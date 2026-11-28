@@ -6822,6 +6822,12 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 .urgency--rush .urgency__fact svg { color: var(--aqua-pale); }
 @keyframes rush-glow { to { box-shadow: 0 12px 36px rgba(129, 140, 248, 0.4); } }
 .urgency--hot { --fire-lift: 1.35; }
+/* Under a day the clock picks up pace: a quicker glow and a jolting icon;
+   in the last hour, quicker again. The streaks and bolts speed up via --rush-speed. */
+.urgency--rush.urgency--hot { animation-duration: 600ms, 1.2s; }
+.urgency--rush.urgency--hot .urgency__pulse { animation: lp-pulse 0.9s ease-in-out infinite, rush-jolt 1.2s ease-in-out infinite; }
+.urgency--rush.urgency--final { animation-duration: 600ms, 0.6s; }
+.urgency--rush.urgency--final .urgency__pulse { animation-duration: 0.5s, 0.7s; }
 .urgency--compact { padding: 10px var(--s3) 20px; }
 .urgency__clock { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .urgency__pulse {
@@ -7165,10 +7171,10 @@ a.icard__photo:hover { transform: scale(1.05) rotate(-1deg); }
 .rush__streak {
   position: absolute; right: 0; top: calc(6% + var(--n) * 10.5%); width: calc(26% + var(--n) * 3%); height: 2px; border-radius: 2px;
   background: linear-gradient(90deg, transparent, rgba(103, 232, 249, 0.9), #fff);
-  opacity: 0; animation: rush-fly calc(0.9s + (var(--n) * 0.13s)) linear infinite; animation-delay: calc(var(--n) * -0.37s);
+  opacity: 0; animation: rush-fly 1s linear infinite; /* each lane's duration and delay are set in Rush */
 }
 .rush__streak:nth-child(3n) { background: linear-gradient(90deg, transparent, rgba(167, 139, 250, 0.9), #fff); height: 1px; }
-.rush--front .rush__streak { height: 1px; animation-duration: 1.6s; }
+.rush--front .rush__streak { height: 1px; }
 .rush__bolt {
   position: absolute; width: 22px; height: 58px; opacity: 0; fill: #FEF9C3;
   filter: drop-shadow(0 0 4px #FDE047) drop-shadow(0 0 14px rgba(103, 232, 249, 0.9));
@@ -7201,7 +7207,7 @@ a.icard__photo:hover { transform: scale(1.05) rotate(-1deg); }
 @keyframes rush-beat { 50% { transform: scale(1.08); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .rail, .railitem, .rail__icon, .rush__streak, .railitem__left, .rush__bolt, .urgency--rush, .rail--rush::after { animation: none; }
+  .rail, .railitem, .rail__icon, .rush__streak, .railitem__left, .rush__bolt, .urgency--rush, .urgency--rush.urgency--hot .urgency__pulse, .rail--rush::after { animation: none; }
   .rush__streak { opacity: 0.35; }
 }
 /* Slow gold light rays turning behind everything, like a vault door catching the light. */
