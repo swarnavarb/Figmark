@@ -115,14 +115,18 @@ export function Fire({ className = '' }: { className?: string }) {
  */
 const BOLTS = [[14, 8, 7.3, 1.2], [58, 30, 9.1, 4.6], [86, 4, 11.7, 8.1], [33, 46, 13.3, 10.4]] as const;
 
-export function Rush({ streaks = 9, front, bolts = true }: { streaks?: number | readonly number[]; front?: boolean; bolts?: boolean }) {
+export function Rush({ streaks = 9, front, bolts = true, speed = 1 }: {
+  streaks?: number | readonly number[]; front?: boolean; bolts?: boolean;
+  /** How hard it races: 1 is the resting pace, higher as the clock runs down. */
+  speed?: number;
+}) {
   const lanes = typeof streaks === 'number' ? Array.from({ length: streaks }, (_, n) => n) : streaks;
   return (
-    <span className={`rush${front ? ' rush--front' : ''}`} aria-hidden="true">
+    <span className={`rush${front ? ' rush--front' : ''}`} aria-hidden="true" style={{ ['--rush-speed' as string]: speed }}>
       {lanes.map((n) => <i key={n} className="rush__streak" style={{ ['--n' as string]: n }} />)}
       {bolts && BOLTS.map(([left, top, beat, delay], n) => (
         <svg key={`b${n}`} className="rush__bolt" viewBox="0 0 24 64"
-          style={{ left: `${left}%`, top: `${top}%`, animationDuration: `${beat}s`, animationDelay: `${-delay}s` }}>
+          style={{ left: `${left}%`, top: `${top}%`, animationDuration: `${beat / speed}s`, animationDelay: `${-delay / speed}s` }}>
           <path d="M14 0 3 30h8L6 64l15-38h-8l6-26Z" />
         </svg>
       ))}
@@ -154,10 +158,12 @@ export function Urgency({ listing, compact }: { listing: Listing; compact?: bool
   // real attention (views plus saves, see `popularity`) rather than one visit.
   if (!ticking && !isInDemand(listing)) return null;
   const hot = ticking && until - now < 24 * 3_600_000;
+  // The last hour races harder still, so the strip speeds up as time runs out.
+  const final = ticking && until - now < 3_600_000;
 
   return (
-    <div className={`urgency${ticking ? ' urgency--rush' : ''}${hot ? ' urgency--hot' : ''}${compact ? ' urgency--compact' : ''}`}>
-      {ticking ? <Rush streaks={7} /> : <Fire />}
+    <div className={`urgency${ticking ? ' urgency--rush' : ''}${hot ? ' urgency--hot' : ''}${final ? ' urgency--final' : ''}${compact ? ' urgency--compact' : ''}`}>
+      {ticking ? <Rush streaks={hot ? 9 : 7} speed={final ? 3 : hot ? 1.8 : 1} /> : <Fire />}
       {ticking ? (
         <div className="urgency__clock">
           <span className="urgency__pulse"><Svg name="clock" size={20} /></span>
