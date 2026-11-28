@@ -1,4 +1,6 @@
 import { api, warmReads } from './api';
+import { viewSourceFor } from './cameFrom';
+import { AFFILIATE_PARAM } from '@shared/affiliate';
 
 /**
  * Each screen's code, as the function that fetches it.
@@ -113,11 +115,30 @@ export function warmPage(path: string, search = ''): void {
   // that page already has its answers.
   if (found[1] === 'feed' && !search && !(booted && location.pathname === '/')) warmShopReads();
   if (found[1] === 'discover' && !(booted && location.pathname.startsWith('/discover'))) warmDiscoverReads();
+  // An item opened straight from a link or a refresh: its read leaves now,
+  // beside the session's, rather than once the session, then the page's code,
+  // have both come back. Only on the first screen - in the app, where the
+  // reader came from (counted with the view) is only settled as the item draws.
+  if (found[1] === 'listing' && !booted) warmListingRead(path, search);
   booted = true;
 }
 
 /** Whether the first screen's warm-up (main.tsx) has run. */
 let booted = false;
+
+/** What ListingPage asks for as it opens, with the same arguments, so its request rides this one. */
+function warmListingRead(path: string, search: string): void {
+  const raw = path.slice('/listing/'.length).split('/')[0];
+  if (!raw) return;
+  let id: string;
+  try {
+    id = decodeURIComponent(raw);
+  } catch {
+    return;
+  }
+  const params = new URLSearchParams(search);
+  warmReads([() => api.listing(id, params.get(AFFILIATE_PARAM), viewSourceFor(params))]);
+}
 
 /** What the catalogue asks for as it draws (FeedPage, Showcase, ShopCards, ServiceCards), with the same arguments. */
 function warmShopReads(): void {
