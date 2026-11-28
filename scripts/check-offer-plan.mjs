@@ -9,7 +9,8 @@
 import assert from 'node:assert/strict';
 
 const plan = await import(new URL('../api/dist/shared/offer-plan.js', import.meta.url));
-const { planOffers, worstCase, regularCase, planOverlaps, planSuggestions, applyPlanAction, driveOverlaps, offerPerUnitMinor, KEEP_WARN_SHARE } = plan;
+const { planOffers, worstCase, regularCase, planOverlaps, planSuggestions, applyPlanAction, driveOverlaps, offerPerUnitMinor, KEEP_WARN_SHARE,
+  driveImpact, suggestDrive, listingPlanInput } = plan;
 
 let passed = 0;
 const check = (name, fn) => {
@@ -145,6 +146,61 @@ check('a new drive is told about items that already welcome new buyers or pay co
   const ids = driveOverlaps({ rewardMinor: 5_000, welcomeMinor: 3_000 }, items).map((entry) => entry.id);
   assert.deepEqual(ids, ['welcome_stack', 'commission_drive']);
   assert.deepEqual(driveOverlaps({ rewardMinor: 0, welcomeMinor: 0 }, items), []);
+});
+
+/* ── A drive across the shop's items ── */
+
+const item = (id, over = {}) => ({ id, title: id, input: base(over) });
+
+check('a saved listing reads as the item form does', () => {
+  const input = listingPlanInput({
+    id: 'l', title: 'L', priceMinor: 50_000, offers: [firstOrder], affiliate: { amountMinor: 4_000, buyerOffMinor: 1_000 },
+    preOrder: null, advancePercent: 20, quantityMode: 'fixed', quantityAvailable: 3, privateFor: null, shippingMinor: 6_000,
+  });
+  assert.equal(input.commissionMinor, 4_000);
+  assert.equal(input.linkOffMinor, 1_000);
+  assert.equal(input.advance, true);
+  assert.equal(input.multiple, true);
+  const deal = listingPlanInput({ id: 'd', title: 'D', priceMinor: 50_000, affiliate: { amountMinor: 4_000 }, privateFor: 'u1', quantityAvailable: 1 });
+  assert.equal(deal.commissionMinor, 0);
+});
+
+check('a shop-wide drive is priced on every item, lowest share first; an item drive only on its item', () => {
+  const items = [item('a'), item('b', { commissionMinor: 30_000, linkOffMinor: 10_000 })];
+  const shop = driveImpact({ rewardMinor: 5_000, welcomeMinor: 3_000 }, { kind: 'shop' }, items);
+  assert.deepEqual(shop.rows.map((row) => row.id), ['b', 'a']);
+  assert.ok(shop.rows.every((row) => row.covered));
+  assert.equal(shop.rows[1].worst.keptMinor, 100_000 - 8_000);
+  assert.ok(shop.rows[0].overlaps.some((overlap) => overlap.id === 'commission_drive'));
+  const one = driveImpact({ rewardMinor: 5_000, welcomeMinor: 0 }, { kind: 'listing', listingId: 'a' }, items);
+  assert.deepEqual(one.rows.map((row) => [row.id, row.covered]), [['b', false], ['a', true]]);
+});
+
+check('the suggested drive keeps every covered item at the safe share and doubles nothing up', () => {
+  const shops = [
+    [item('a'), item('b', { priceMinor: 30_000 })],
+    [item('a'), item('b', { offers: [firstOrder] })],
+    [item('a'), item('b', { commissionMinor: 5_000 })],
+    [item('a', { priceMinor: 20_000, commissionMinor: 8_000 }), item('b')],
+  ];
+  for (const items of shops) {
+    const suggestion = suggestDrive(items);
+    assert.ok(suggestion);
+    assert.ok(suggestion.rewardMinor + suggestion.welcomeMinor >= 1_000);
+    const impact = driveImpact(suggestion, suggestion.target, items);
+    for (const row of impact.rows.filter((entry) => entry.covered)) {
+      assert.ok(row.worst.keptShare >= KEEP_WARN_SHARE, `${row.id} kept ${row.worst.keptShare}`);
+      assert.ok(!row.overlaps.some((overlap) => overlap.id === 'commission_drive' || overlap.id === 'welcome_stack'), row.id);
+    }
+  }
+});
+
+check('the whole shop when it can afford it; the roomiest item without commission when not', () => {
+  assert.deepEqual(suggestDrive([item('a'), item('b')]).target, { kind: 'shop' });
+  assert.deepEqual(suggestDrive([item('a', { commissionMinor: 5_000 }), item('b')]).target, { kind: 'listing', listingId: 'b' });
+  assert.equal(suggestDrive([item('a', { offers: [firstOrder] })]).welcomeMinor, 0);
+  assert.equal(suggestDrive([item('a', { commissionMinor: 60_000 })]), null);
+  assert.equal(suggestDrive([]), null);
 });
 
 console.log(`\n${passed} offer plan checks passed`);
