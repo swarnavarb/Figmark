@@ -93,7 +93,7 @@ const EMBERS = [8, 22, 35, 47, 61, 74, 86, 95];
 
 export function Fire({ className = '' }: { className?: string }) {
   return (
-    <span className={`fire ${className}`} aria-hidden="true">
+    <span className={`fire ${className}`} aria-hidden="true" data-anim-host="">
       {FLAMES.map(([left, scale, delay], n) => (
         <svg key={n} className="fire__flame" viewBox="0 0 40 60"
           style={{ left: `${left}%`, ['--s' as string]: scale, animationDelay: `${-delay}s` }}>
@@ -122,9 +122,11 @@ export function Rush({ streaks = 9, front, bolts = true, speed = 1 }: {
 }) {
   const lanes = typeof streaks === 'number' ? Array.from({ length: streaks }, (_, n) => n) : streaks;
   return (
-    <span className={`rush${front ? ' rush--front' : ''}`} aria-hidden="true" style={{ ['--rush-speed' as string]: speed }}>
-      {/* Timing is worked out here, not with calc() in CSS: Safari drops an
-          animation whose duration is a calc(), and the streaks then never appear. */}
+    // data-anim-host: the off-screen pause (pauseOffscreen.ts) watches this whole
+    // layer. Left to itself it watched each streak, and a streak starting past the
+    // clipped edge counted as off screen - paused there for good, never seen.
+    <span className={`rush${front ? ' rush--front' : ''}`} aria-hidden="true" data-anim-host="" style={{ ['--rush-speed' as string]: speed }}>
+      {/* Each lane's pace, scaled by speed so the strip races harder near the end. */}
       {lanes.map((n) => (
         <i key={n} className="rush__streak" style={{
           ['--n' as string]: n,
