@@ -123,7 +123,15 @@ export function Rush({ streaks = 9, front, bolts = true, speed = 1 }: {
   const lanes = typeof streaks === 'number' ? Array.from({ length: streaks }, (_, n) => n) : streaks;
   return (
     <span className={`rush${front ? ' rush--front' : ''}`} aria-hidden="true" style={{ ['--rush-speed' as string]: speed }}>
-      {lanes.map((n) => <i key={n} className="rush__streak" style={{ ['--n' as string]: n }} />)}
+      {/* Timing is worked out here, not with calc() in CSS: Safari drops an
+          animation whose duration is a calc(), and the streaks then never appear. */}
+      {lanes.map((n) => (
+        <i key={n} className="rush__streak" style={{
+          ['--n' as string]: n,
+          animationDuration: `${((front ? 1.6 : 0.9 + n * 0.13) / speed).toFixed(3)}s`,
+          animationDelay: `${(-(n * 0.37) / speed).toFixed(3)}s`,
+        }} />
+      ))}
       {bolts && BOLTS.map(([left, top, beat, delay], n) => (
         <svg key={`b${n}`} className="rush__bolt" viewBox="0 0 24 64"
           style={{ left: `${left}%`, top: `${top}%`, animationDuration: `${beat / speed}s`, animationDelay: `${-delay / speed}s` }}>
