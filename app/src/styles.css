@@ -7171,7 +7171,7 @@ a.icard__photo:hover { transform: scale(1.05) rotate(-1deg); }
 .rush__streak {
   position: absolute; right: 0; top: calc(6% + var(--n) * 10.5%); width: calc(26% + var(--n) * 3%); height: 2px; border-radius: 2px;
   background: linear-gradient(90deg, transparent, rgba(103, 232, 249, 0.9), #fff);
-  opacity: 0; animation: rush-fly 1s linear infinite; /* duration and delay are set per streak in Rush */
+  opacity: 0; animation: rush-fly 1s linear infinite; /* each lane's duration and delay are set in Rush */
 }
 .rush__streak:nth-child(3n) { background: linear-gradient(90deg, transparent, rgba(167, 139, 250, 0.9), #fff); height: 1px; }
 .rush--front .rush__streak { height: 1px; }
