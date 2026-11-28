@@ -1,0 +1,96 @@
+/* Offers & rewards: the summary on the item form and the popup it opens. */
+.ofc-open { flex: none; }
+.ofc-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.ofc-chips li {
+  font-size: var(--t-xs); font-weight: 700; padding: 3px 10px; border-radius: 999px;
+  background: var(--accent-soft); color: var(--accent);
+}
+.ofc-kept { display: grid; gap: 6px; }
+.ofc-kept__row { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s2); font-size: var(--t-sm); color: var(--text-dim); }
+.ofc-kept__row b { color: var(--text); font-size: var(--t-md); }
+.ofc-kept__row small { color: var(--text-dim); font-weight: 600; font-size: var(--t-xs); }
+.ofc-kept__bar { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.ofc-kept__bar span { display: block; height: 100%; border-radius: inherit; background: var(--ok); transition: width 240ms ease; }
+.ofc-kept--warn .ofc-kept__bar span { background: var(--warn); }
+.ofc-kept--danger .ofc-kept__bar span { background: var(--danger); }
+.ofc-flag, .ofc-tip {
+  display: block; width: 100%; text-align: left; border-radius: var(--r-sm); padding: 8px 12px;
+  font: inherit; font-size: var(--t-sm); font-weight: 700; cursor: pointer;
+}
+.ofc-flag--warn { border: 1px solid var(--warn); background: var(--warn-soft); color: var(--text); }
+.ofc-flag--danger { border: 1px solid var(--danger); background: var(--danger-soft); color: var(--text); }
+.ofc-tip { border: 1px dashed var(--border); background: transparent; color: var(--text-dim); font-weight: 600; }
+.ofc-tip:hover { color: var(--text); border-color: var(--accent); }
+
+/* The popup */
+.ofc { display: grid; gap: var(--s4); min-width: 0; }
+.ofc-sec { display: grid; gap: var(--s2); min-width: 0; }
+.ofc-sec + .ofc-sec { padding-top: var(--s3); border-top: 1px solid var(--border); }
+.ofc-sechead { display: flex; justify-content: space-between; align-items: center; gap: var(--s2); }
+.ofc-h { margin: 0; font-size: var(--t-md); letter-spacing: -0.01em; }
+.ofc-note { margin: 0; font-size: var(--t-sm); color: var(--text-dim); }
+.ofc-done {
+  margin: 0; padding: 8px 12px; border-radius: var(--r-sm); font-size: var(--t-sm); font-weight: 600;
+  background: var(--ok-soft); color: var(--text);
+}
+.ofc-row { display: flex; justify-content: space-between; align-items: center; gap: var(--s2); font-size: var(--t-sm); color: var(--text-dim); }
+
+.ofc-sums { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--s2); }
+.ofc-case {
+  display: grid; gap: 6px; align-content: start; padding: var(--s3); border-radius: var(--r-md);
+  border: 1px solid var(--border); background: var(--surface);
+}
+.ofc-case--worst.ofc-case--warn { border-color: var(--warn); }
+.ofc-case--worst.ofc-case--danger { border-color: var(--danger); background: var(--danger-soft); }
+.ofc-case__who { font-size: var(--t-xs); font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); }
+.ofc-case__title { font-size: var(--t-sm); }
+.ofc-case__lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: var(--t-sm); }
+.ofc-case__lines li { display: flex; justify-content: space-between; gap: var(--s2); color: var(--text-dim); }
+.ofc-case__lines li span:last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ofc-case__lines li:first-child { color: var(--text); }
+.ofc-case__none { font-style: italic; }
+.ofc-case__kept { display: flex; justify-content: space-between; align-items: baseline; padding-top: 6px; border-top: 1px dashed var(--border); }
+.ofc-case__kept b { font-size: var(--t-lg); font-variant-numeric: tabular-nums; }
+.ofc-case__kept small { font-size: var(--t-xs); color: var(--text-dim); font-weight: 700; margin-left: 4px; }
+.ofc-case--warn .ofc-case__kept b { color: var(--warn); }
+.ofc-case--danger .ofc-case__kept b { color: var(--danger-text); }
+
+.ofc-clash { display: grid; gap: 6px; padding: var(--s3); border-radius: var(--r-md); border: 1px solid var(--border); }
+.ofc-clash--warn { border-color: var(--warn); background: var(--warn-soft); }
+.ofc-clash--danger { border-color: var(--danger); background: var(--danger-soft); }
+.ofc-clash--info { background: var(--surface); }
+.ofc-clash p { margin: 0; font-size: var(--t-sm); color: var(--text-dim); }
+.ofc-clash__choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 6px; }
+.ofc-choice {
+  display: grid; gap: 2px; text-align: left; padding: 8px 10px; border-radius: var(--r-sm);
+  border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-size: var(--t-sm); cursor: pointer;
+  transition: border-color 140ms ease, transform 140ms ease;
+}
+.ofc-choice:hover { border-color: var(--accent); }
+.ofc-choice:active { transform: scale(0.98); }
+.ofc-choice span { font-size: var(--t-xs); color: var(--text-dim); }
+
+.ofc-goals { display: flex; flex-wrap: wrap; gap: 6px; }
+.ofc-goal {
+  border: 1px solid var(--border); background: var(--surface); color: var(--text-dim); border-radius: 999px;
+  padding: 6px 12px; font: inherit; font-size: var(--t-sm); font-weight: 700; cursor: pointer;
+}
+.ofc-goal.is-on { background: var(--text); color: var(--bg); border-color: var(--text); }
+.ofc-advice { margin: 0; padding: 8px 12px; border-radius: var(--r-sm); background: var(--accent-soft); font-size: var(--t-sm); }
+.ofc-sugs { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ofc-sug {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--s2); align-items: center;
+  padding: 8px 10px; border-radius: var(--r-sm); border: 1px solid var(--border); background: var(--surface);
+}
+.ofc-sug__icon { font-size: var(--t-xl); }
+.ofc-sug__text { display: grid; gap: 2px; min-width: 0; font-size: var(--t-sm); }
+.ofc-sug__text span { color: var(--text-dim); font-size: var(--t-xs); }
+
+.ofc-drives { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ofc-drives li {
+  display: flex; justify-content: space-between; align-items: center; gap: var(--s2);
+  padding: 8px 10px; border-radius: var(--r-sm); border: 1px solid var(--border); background: var(--surface);
+}
+.ofc-drives li > span { display: grid; gap: 2px; min-width: 0; font-size: var(--t-sm); }
+.ofc-drives small { color: var(--text-dim); font-size: var(--t-xs); }
+.ofc-foot { display: flex; justify-content: flex-end; padding-top: var(--s2); border-top: 1px solid var(--border); }

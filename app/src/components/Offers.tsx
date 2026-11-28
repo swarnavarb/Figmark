@@ -3,7 +3,7 @@ import {
   OFFER_KIND_INFO, OFFER_KINDS, MAX_OFFERS_PER_ITEM, MAX_WHOLESALE_TIERS, cleanOffers, nextStepFor, offerLabel,
   offerSummary, offerTerms, wholesaleHint,
   type AppliedOffer, type ListingOffer, type OfferKind, type OfferScope, type OfferValue, type WholesaleTier,
-  FREE_SHIPPING_TAKEN, freeShipShort, offersInOrder, givesFreeShipping, shippingOfferClash,
+  FREE_SHIPPING_TAKEN, freeShipShort, starterOffer, offersInOrder, givesFreeShipping, shippingOfferClash,
 } from '@shared/offers';
 import { formatMoney } from '../format';
 import { InfoTip } from './InfoTip';
@@ -140,25 +140,6 @@ export function OfferTermsNote({ offers, priceMinor, currency }: { offers: Listi
 
 const rupeesIn = (minor: number | undefined): string => (minor ? String(minor / 100) : '');
 const minorOf = (rupees: string): number => Math.max(0, Math.round((Number(rupees) || 0) * 100));
-const newId = (kind: OfferKind): string => `${kind}_${Math.random().toString(36).slice(2, 8)}`;
-
-function defaultOffer(kind: OfferKind, priceMinor: number): ListingOffer {
-  const id = newId(kind);
-  switch (kind) {
-    case 'free_shipping': return { id, kind, scope: 'lot', minItems: 2 };
-    case 'discount': return { id, kind, scope: 'lot', minItems: 2, discount: { type: 'fixed', value: Math.max(100, Math.round(priceMinor * 0.05 / 100) * 100) } };
-    case 'bundle': return { id, kind, minItems: 3, bundlePriceMinor: Math.max(100, Math.round(priceMinor * 3 * 0.9 / 100) * 100) };
-    case 'wholesale': return { id, kind, tiers: [{ minQty: 10, type: 'percent', value: 10 }] };
-    case 'spend_free_shipping': return { id, kind, minSpendMinor: Math.max(100, priceMinor * 2) };
-    case 'early_bird': return { id, kind, limit: 10, discount: { type: 'percent', value: 10 } };
-    case 'group_fill': return { id, kind, freeShipping: true };
-    case 'buy_x_get_y': return { id, kind, minItems: 2, freeQty: 1 };
-    case 'repeat_buyer': return { id, kind, discount: { type: 'percent', value: 5 } };
-    case 'first_order': return { id, kind, discount: { type: 'percent', value: 5 } };
-    case 'prepay': return { id, kind, discount: { type: 'percent', value: 3 } };
-  }
-}
-
 function ValueFields({ value, onChange, label }: {
   value: OfferValue | undefined;
   onChange: (next: OfferValue) => void;
@@ -366,7 +347,7 @@ export function OfferEditor({ offers, onChange, priceMinor, shippingMinor, preOr
           <span>Add an offer</span>
           <select value="" onChange={(e) => {
             if (!e.target.value) return;
-            const picked = defaultOffer(e.target.value as OfferKind, priceMinor);
+            const picked = starterOffer(e.target.value as OfferKind, priceMinor);
             // A group-buy reward is paid when a pre-order fills: nothing to fill otherwise.
             if (picked.kind === 'group_fill' && notPreOrder) { setGroupRefused(true); return; }
             setGroupRefused(false);

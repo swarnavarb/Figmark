@@ -22,6 +22,8 @@ import { useSession } from '../session';
 import { CREDIT_LIFE_DAYS } from '@shared/play';
 import { PERK_IDEAS, REFERRAL_DEFAULT_PER_PERSON, REFERRAL_MAX_MILESTONES, REFERRAL_MAX_PER_PERSON, REFERRAL_PERK_MAX, TIMING_LABELS } from '@shared/referral';
 import type { SpreadAbout } from './SpreadKit';
+import { affiliateUnitMinor, linkDiscountMinor } from '@shared/affiliate';
+import { driveOverlaps, type DriveAction, type DriveItem } from '@shared/offer-plan';
 import type { Listing } from '@shared/models';
 import type { PowerSaleView } from '../api';
 import '../styles/PostStudio.css';
@@ -115,6 +117,51 @@ interface Answer {
 const blank = (): Answer => ({ label: '', photo: null, item: null });
 
 /** Rupees typed, as paise; null when it is not a sensible amount. */
+/**
+ * The shop's items a drive covers, as the overlap check reads them: every item
+ * for the whole shop (null), one item by id, nothing for a drop (undefined).
+ */
+function driveItems(items: readonly Listing[] | null, only: string | null | undefined): DriveItem[] {
+  if (!items || only === undefined) return [];
+  return items
+    .filter((listing) => only === null || listing.id === only)
+    .map((listing) => {
+      const commissionMinor = affiliateUnitMinor(listing.affiliate, listing.priceMinor);
+      return {
+        title: listing.title,
+        commissionMinor,
+        linkOffMinor: commissionMinor > 0 ? linkDiscountMinor(listing.affiliate) : 0,
+        firstOrder: (listing.offers ?? []).some((offer) => offer.kind === 'first_order'),
+      };
+    });
+}
+
+/** Where a drive doubles up on the shop's item offers, with the shop's choice for each. */
+function DriveOverlapNotes({ overlaps, onPick }: {
+  overlaps: ReturnType<typeof driveOverlaps>;
+  onPick: (id: string, action: DriveAction) => void;
+}) {
+  if (overlaps.length === 0) return null;
+  return (
+    <div className="pstudio__clashes">
+      {overlaps.map((overlap) => (
+        <div key={overlap.id} className="pstudio__clash" role="status">
+          <b>⚠️ {overlap.title}</b>
+          <p>{overlap.body}</p>
+          <div className="pstudio__clashpick">
+            {overlap.choices.map((choice) => (
+              <button key={choice.id} type="button" className="pstudio__clashbtn" onClick={() => onPick(overlap.id, choice.id)}>
+                <b>{choice.label}</b>
+                {choice.hint && <span>{choice.hint}</span>}
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function paise(text: string): number | null {
   const value = Number(text.replace(/[,\s₹]/g, ''));
   if (!text.trim() || !Number.isFinite(value) || value < 0) return null;
@@ -421,6 +468,8 @@ export function PostStudio({
   const [topPrize, setTopPrize] = useState('500');
   const [drops, setDrops] = useState<PowerSaleView[] | null>(null);
   const [ownItems, setOwnItems] = useState<Listing[] | null>(null);
+  /** Overlaps with the shop's item offers that the shop chose to keep. */
+  const [keptOverlaps, setKeptOverlaps] = useState<string[]>([]);
 
   useEffect(() => {
     if (mode !== 'spread' || !storeId || !asShop) return;
@@ -1247,6 +1296,16 @@ export function PostStudio({
                   line="Paid on top, when the timer ends.">
                   <Rupees label="Bonus" value={topPrize} onChange={setTopPrize} placeholder="500" />
                 </Toggle>
+                <DriveOverlapNotes
+                  overlaps={driveOverlaps(
+                    { rewardMinor: paise(perJoin) ?? 0, welcomeMinor: welcomeOn ? (paise(welcome) ?? 0) : 0 },
+                    driveItems(ownItems, spreadOn === 'listing' ? spreadItem : spreadOn === 'shop' ? null : undefined),
+                  ).filter((overlap) => !keptOverlaps.includes(overlap.id))}
+                  onPick={(id, action) => {
+                    if (action === 'no_welcome') setWelcomeOn(false);
+                    else if (action === 'no_per_buyer') setPerJoin('');
+                    else setKeptOverlaps((all) => [...all, id]);
+                  }} />
                 <p className="faint pstudio__cost">
                   At most {formatMoney((paise(perJoin) ?? 0) * Math.max(1, Number(perPerson) || 1)
                     + goals.reduce((sum, goal) => sum + (paise(goal.credit) ?? 0), 0), 'INR')} per sharer
