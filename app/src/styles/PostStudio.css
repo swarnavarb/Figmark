@@ -472,3 +472,20 @@
 }
 .pstudio__clashbtn:hover { border-color: var(--accent); }
 .pstudio__clashbtn span { font-size: var(--t-xs); color: var(--text-dim); }
+
+/* The drive priced on every listed item, and the amounts the planner suggests. */
+.pstudio__check { display: grid; gap: 6px; padding: var(--s3); border-radius: var(--r-md); border: 1px solid var(--border); background: var(--surface); }
+.pstudio__checkhead { display: grid; gap: 2px; margin: 0; }
+.pstudio__checkhead span { font-size: var(--t-xs); color: var(--text-dim); }
+.pstudio__checkok { margin: 0; font-size: var(--t-sm); color: var(--text); }
+.pstudio__checklow { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: var(--t-sm); }
+.pstudio__checklow li { display: flex; justify-content: space-between; gap: var(--s2); }
+.pstudio__checklow li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); }
+.pstudio__checklow li b { color: var(--warn); white-space: nowrap; }
+.pstudio__checklow li.is-loss b { color: var(--danger-text); }
+.pstudio__sug {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2); align-items: center;
+  padding: 8px 10px; border-radius: var(--r-sm); background: var(--accent-soft);
+}
+.pstudio__sug > span { display: grid; gap: 2px; font-size: var(--t-sm); }
+.pstudio__sug small { font-size: var(--t-xs); color: var(--text-dim); }

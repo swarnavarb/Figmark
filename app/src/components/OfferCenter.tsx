@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { rewardWords, type LoyaltyCard } from '@shared/loyalty';
 import {
-  GOAL_INFO, KEEP_WARN_SHARE, PLAN_GOALS, planOffers,
-  type PlanAction, type PlanCase, type PlanDrive, type PlanGoal, type PlanInput, type PlanLoyalty, type PlanOverlap,
+  GOAL_INFO, KEEP_WARN_SHARE, PLAN_GOALS, loyaltyFor, planOffers,
+  type PlanAction, type PlanCase, type PlanDrive, type PlanGoal, type PlanInput, type PlanOverlap,
 } from '@shared/offer-plan';
 import { givesFreeShipping } from '@shared/offers';
 import { api, type ShopDrive } from '../api';
@@ -31,9 +31,9 @@ const money = (minor: number) => formatMoney(minor, 'INR');
 const rupeesOf = (text: string) => Math.max(0, Math.round((Number(text) || 0) * 100));
 
 /** The shop's running drives and loyalty cards, for the item being edited. */
-function useShopRewards(listingId: string | undefined) {
+export function useShopRewards(listingId: string | undefined, storeId?: string, storeName?: string) {
   const { user } = useSession();
-  const shopId = user?.id;
+  const shopId = storeId ?? user?.id;
   const [drives, setDrives] = useState<ShopDrive[] | null>(null);
   const [cards, setCards] = useState<LoyaltyCard[] | null>(null);
   const [tick, setTick] = useState(0);
@@ -51,7 +51,7 @@ function useShopRewards(listingId: string | undefined) {
   const myCards = (cards ?? []).filter((card) => card.active && (!card.listingIds || (listingId && card.listingIds.includes(listingId))));
   return {
     shopId,
-    shopName: user?.sellerProfile?.storefrontName || 'your shop',
+    shopName: storeName || user?.sellerProfile?.storefrontName || 'your shop',
     drives: drives ?? [],
     covering,
     cards: myCards,
@@ -70,24 +70,6 @@ function driveOf(drive: ShopDrive | null): PlanDrive | null {
   };
 }
 
-/** The biggest money reward a card covering this item gives on one unit. */
-function loyaltyOf(cards: readonly LoyaltyCard[], priceMinor: number): PlanLoyalty | null {
-  let best: PlanLoyalty | null = null;
-  for (const card of cards) {
-    for (const reward of card.rewards) {
-      if (!reward) continue;
-      let worth = 0;
-      if (reward.kind === 'cashback_flat') worth = reward.amountMinor ?? 0;
-      if (reward.kind === 'cashback_percent' || reward.kind === 'percent_off') {
-        worth = Math.round(priceMinor * (reward.bp ?? 0) / 10_000);
-        if (reward.capMinor) worth = Math.min(worth, reward.capMinor);
-      }
-      if (worth > 0 && (!best || worth > best.moneyMinor)) best = { name: card.name, moneyMinor: worth, words: rewardWords(reward, money) };
-    }
-  }
-  return best;
-}
-
 export interface OfferCenterProps {
   value: TermsDraft;
   onChange: (next: TermsDraft) => void;
@@ -103,7 +85,7 @@ export interface OfferCenterProps {
 }
 
 /** The settings with a choice from the planner made. */
-function applied(value: TermsDraft, action: PlanAction): TermsDraft {
+export function applied(value: TermsDraft, action: PlanAction): TermsDraft {
   switch (action.type) {
     case 'remove_offer': return { ...value, offers: value.offers.filter((offer) => offer.id !== action.offerId) };
     case 'add_offer': {
@@ -122,6 +104,26 @@ function applied(value: TermsDraft, action: PlanAction): TermsDraft {
   }
 }
 
+/** What the planner reads: the form as it stands, with the shop's drive and cards. */
+export function planInputOf(props: OfferCenterProps, shop: Shop): PlanInput {
+  const { value, priceMinor = 0, shippingMinor, preOrder, noAffiliate = false, forTemplate = false, listingId } = props;
+  return {
+    priceMinor,
+    shippingMinor,
+    offers: value.offers,
+    commissionMinor: !noAffiliate && value.affiliate ? Math.max(100, rupeesOf(value.affiliateAmount)) : 0,
+    linkOffMinor: !noAffiliate && value.affiliate && value.affiliateOff ? Math.max(100, rupeesOf(value.affiliateOffAmount)) : 0,
+    drive: driveOf(shop.covering),
+    anyDrive: shop.drives.length > 0,
+    loyalty: loyaltyFor(shop.cards, listingId, priceMinor, money),
+    preOrder,
+    advance: value.advance,
+    multiple: value.quantityMode === 'multiple' || Number(value.quantity) > 1,
+    affiliateAllowed: !noAffiliate,
+    shopKnown: shop.known && !forTemplate,
+  };
+}
+
 /** The summary on the form, and the popup it opens. */
 export function OfferCenter(props: OfferCenterProps) {
   const { value, onChange, priceMinor = 0, shippingMinor, preOrder, noAffiliate = false, forTemplate = false, listingId } = props;
@@ -130,21 +132,9 @@ export function OfferCenter(props: OfferCenterProps) {
   /** Overlaps the seller chose to keep as they are, so they stop asking. */
   const [kept, setKept] = useState<string[]>([]);
 
-  const input: PlanInput = useMemo(() => ({
-    priceMinor,
-    shippingMinor,
-    offers: value.offers,
-    commissionMinor: !noAffiliate && value.affiliate ? Math.max(100, rupeesOf(value.affiliateAmount)) : 0,
-    linkOffMinor: !noAffiliate && value.affiliate && value.affiliateOff ? Math.max(100, rupeesOf(value.affiliateOffAmount)) : 0,
-    drive: driveOf(shop.covering),
-    anyDrive: shop.drives.length > 0,
-    loyalty: loyaltyOf(shop.cards, priceMinor),
-    preOrder,
-    advance: value.advance,
-    multiple: value.quantityMode === 'multiple' || Number(value.quantity) > 1,
-    affiliateAllowed: !noAffiliate,
-    shopKnown: shop.known && !forTemplate,
-  }), [priceMinor, shippingMinor, value, noAffiliate, shop.covering, shop.drives.length, shop.cards, shop.known, preOrder, forTemplate]);
+  const input = useMemo(() => planInputOf(props, shop),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the props that feed the sums are listed
+    [priceMinor, shippingMinor, value, noAffiliate, shop.covering, shop.drives.length, shop.cards, shop.known, preOrder, forTemplate, listingId]);
   const plan = useMemo(() => planOffers(input), [input]);
   const open_ = plan.overlaps.filter((overlap) => overlap.tone !== 'info' && !kept.includes(overlap.id));
 
@@ -196,9 +186,12 @@ function KeptLine({ worst, priceMinor }: { worst: PlanCase; priceMinor: number }
   );
 }
 
-type Shop = ReturnType<typeof useShopRewards>;
+export type Shop = ReturnType<typeof useShopRewards>;
 
-function OfferPopup({ value, onChange, priceMinor = 0, shippingMinor, preOrder, onShowPreOrder, noAffiliate = false, forTemplate = false, listingId, plan, shop, kept, onKeep, onAction, onClose }: OfferCenterProps & {
+export function OfferPopup({ value, onChange, priceMinor = 0, shippingMinor, preOrder, onShowPreOrder, noAffiliate = false, forTemplate = false, listingId, plan, shop, kept, onKeep, onAction, onClose, title = 'Offers & rewards', footer }: OfferCenterProps & {
+  title?: string;
+  /** In place of the Done button: a dialog that saves on its own puts Save here. */
+  footer?: ReactNode;
   plan: ReturnType<typeof planOffers>;
   shop: Shop;
   kept: string[];
@@ -226,7 +219,7 @@ function OfferPopup({ value, onChange, priceMinor = 0, shippingMinor, preOrder, 
   }
 
   return (
-    <Modal title="Offers & rewards" layout="panel" onClose={onClose}>
+    <Modal title={title} layout="panel" onClose={onClose}>
       <div className="ofc">
         {priceMinor > 0 ? (
           <section className="ofc-sums" aria-label="What you keep">
@@ -366,7 +359,7 @@ function OfferPopup({ value, onChange, priceMinor = 0, shippingMinor, preOrder, 
         )}
 
         <div className="ofc-foot">
-          <button type="button" className="btn" onClick={onClose}>Done</button>
+          {footer ?? <button type="button" className="btn" onClick={onClose}>Done</button>}
         </div>
       </div>
       {spreading && shop.shopId && (

@@ -21,7 +21,9 @@
  * Pure, so the item form, the popup and the checks in scripts/ all agree.
  */
 
-import { AFFILIATE_MIN_MINOR } from './affiliate.js';
+import { AFFILIATE_MIN_MINOR, affiliateUnitMinor, linkDiscountMinor } from './affiliate.js';
+import { rewardWords, type LoyaltyCard } from './loyalty.js';
+import type { Listing } from './models.js';
 import { OFFER_KIND_INFO, offerLabel, offerPerk, priceBasket, starterOffer, type ListingOffer, type OfferKind } from './offers.js';
 
 /** Below this share of the price kept, in the worst case, the planner warns. */
@@ -516,4 +518,178 @@ export function driveOverlaps(drive: { rewardMinor: number; welcomeMinor: number
 function countWords(items: readonly DriveItem[]): string {
   if (items.length === 1) return `"${items[0]!.title}"`;
   return `${items.length} of your items`;
+}
+
+/* ── From a listing ─────────────────────────────────────────────────────── */
+
+/** The biggest money reward an active card covering this item gives on one unit. */
+export function loyaltyFor(cards: readonly LoyaltyCard[], listingId: string | undefined, priceMinor: number, money: (minor: number) => string = rupees): PlanLoyalty | null {
+  let best: PlanLoyalty | null = null;
+  for (const card of cards) {
+    if (!card.active || (card.listingIds && !(listingId && card.listingIds.includes(listingId)))) continue;
+    for (const reward of card.rewards) {
+      if (!reward) continue;
+      let worth = 0;
+      if (reward.kind === 'cashback_flat') worth = reward.amountMinor ?? 0;
+      if (reward.kind === 'cashback_percent' || reward.kind === 'percent_off') {
+        worth = Math.round(priceMinor * (reward.bp ?? 0) / 10_000);
+        if (reward.capMinor) worth = Math.min(worth, reward.capMinor);
+      }
+      if (worth > 0 && (!best || worth > best.moneyMinor)) best = { name: card.name, moneyMinor: worth, words: rewardWords(reward, money) };
+    }
+  }
+  return best;
+}
+
+export type PlanListing = Pick<Listing, 'id' | 'title' | 'priceMinor' | 'offers' | 'affiliate' | 'preOrder' | 'advancePercent' | 'quantityMode' | 'quantityAvailable' | 'privateFor'>
+  & { shippingMinor?: number | null };
+
+/** A saved listing as the planner reads it, with no drive yet. */
+export function listingPlanInput(listing: PlanListing, cards: readonly LoyaltyCard[] = [], money?: (minor: number) => string): PlanInput {
+  const commissionMinor = listing.privateFor ? 0 : affiliateUnitMinor(listing.affiliate, listing.priceMinor);
+  return {
+    priceMinor: listing.priceMinor,
+    shippingMinor: listing.shippingMinor ?? null,
+    offers: listing.offers ?? [],
+    commissionMinor,
+    linkOffMinor: commissionMinor > 0 ? linkDiscountMinor(listing.affiliate) : 0,
+    drive: null,
+    loyalty: loyaltyFor(cards, listing.id, listing.priceMinor, money),
+    preOrder: Boolean(listing.preOrder),
+    advance: Boolean(listing.advancePercent),
+    multiple: listing.quantityMode === 'multiple' || listing.quantityAvailable > 1,
+    affiliateAllowed: !listing.privateFor,
+    shopKnown: true,
+  };
+}
+
+/* ── A drive across the shop's items ────────────────────────────────────── */
+
+/** What a drive is about: the whole shop, or one item. A drop is checked like the shop. */
+export type DriveTarget = { kind: 'shop' } | { kind: 'listing'; listingId: string };
+
+export interface DriveAmounts {
+  rewardMinor: number;
+  welcomeMinor: number;
+}
+
+export interface ItemPlan {
+  id: string;
+  title: string;
+  input: PlanInput;
+}
+
+export interface ItemImpact {
+  id: string;
+  title: string;
+  priceMinor: number;
+  /** Whether the drive covers it. */
+  covered: boolean;
+  worst: PlanCase;
+  /** What needs the seller's choice on this item, the drive counted in. */
+  overlaps: PlanOverlap[];
+}
+
+export interface DriveImpact {
+  rows: ItemImpact[];
+  /** Items under the safe share in the worst case. */
+  under: number;
+  /** Items that could lose money. */
+  losing: number;
+  /** Items with something to choose about. */
+  overlapping: number;
+}
+
+const coversItem = (target: DriveTarget, id: string) => target.kind === 'shop' || target.listingId === id;
+
+/**
+ * Every item, priced with this drive on top of what it already gives, lowest
+ * share kept first. The same sums and overlaps as the item's own popup.
+ */
+export function driveImpact(amounts: DriveAmounts, target: DriveTarget, items: readonly ItemPlan[]): DriveImpact {
+  const drive: PlanDrive = { ...amounts, label: target.kind === 'shop' ? 'your shop' : 'this item' };
+  const rows = items.map((item) => {
+    const covered = coversItem(target, item.id) && (amounts.rewardMinor > 0 || amounts.welcomeMinor > 0);
+    const input = { ...item.input, drive: covered ? drive : item.input.drive };
+    return {
+      id: item.id, title: item.title, priceMinor: item.input.priceMinor, covered,
+      worst: worstCase(input),
+      overlaps: planOverlaps(input).filter((overlap) => overlap.tone !== 'info'),
+    };
+  }).sort((a, b) => a.worst.keptShare - b.worst.keptShare);
+  return {
+    rows,
+    under: rows.filter((row) => row.worst.keptShare < KEEP_WARN_SHARE).length,
+    losing: rows.filter((row) => row.worst.keptMinor <= 0).length,
+    overlapping: rows.filter((row) => row.overlaps.length > 0).length,
+  };
+}
+
+export interface DriveSuggestion {
+  target: DriveTarget;
+  /** The item, when it targets one. */
+  title?: string;
+  rewardMinor: number;
+  welcomeMinor: number;
+  /** Why these numbers, in short sentences. */
+  why: string[];
+}
+
+/** The most a drive may cost on one sale of this item and still leave the safe share. */
+function driveRoom(item: ItemPlan): number {
+  const price = item.input.priceMinor;
+  return Math.max(0, worstCase({ ...item.input, drive: null }).keptMinor - Math.ceil(price * KEEP_WARN_SHARE));
+}
+
+/** A drive is paid per new person, not per item: a tenth of a typical item's price is plenty to ask people to share. */
+function typicalCap(items: readonly ItemPlan[]): number {
+  const prices = items.map((item) => item.input.priceMinor).sort((a, b) => a - b);
+  return Math.round(prices[Math.floor(prices.length / 2)]! * 0.1);
+}
+
+const floor5 = (minor: number) => Math.floor(minor / 500) * 500;
+const pays = (item: ItemPlan) => item.input.commissionMinor > 0;
+const welcomes = (item: ItemPlan) => item.input.linkOffMinor > 0 || item.input.offers.some((offer) => offer.kind === 'first_order');
+
+/** Split a budget into sharer credit and welcome credit, leaving out whichever would double up. */
+function split(budget: number, noWelcome: boolean): DriveAmounts {
+  if (noWelcome) return { rewardMinor: budget, welcomeMinor: 0 };
+  const reward = Math.max(1_000, floor5(budget * 0.6));
+  return { rewardMinor: reward, welcomeMinor: Math.max(0, floor5(budget - reward)) };
+}
+
+/**
+ * A Spread the word that suits the shop's listed items: the whole shop when
+ * every item can afford it, otherwise the one item with most room. Amounts
+ * are the most every covered item can give and still keep the safe share,
+ * and a credit that would double up - welcome credit where items already
+ * welcome new buyers, a drive over items that pay commission - is left out.
+ * Null when no item has room for even ₹10.
+ */
+export function suggestDrive(items: readonly ItemPlan[]): DriveSuggestion | null {
+  if (items.length === 0) return null;
+  const why: string[] = [];
+  const paying = items.filter(pays);
+  const shopBudget = floor5(Math.min(typicalCap(items), ...items.map(driveRoom)));
+  const anyWelcomes = items.some(welcomes);
+
+  if (paying.length === 0 && shopBudget >= 1_000) {
+    const amounts = split(shopBudget, anyWelcomes);
+    why.push(`Every listed item still keeps at least ${Math.round(KEEP_WARN_SHARE * 100)}% of its price in the worst case.`);
+    if (anyWelcomes) why.push('No welcome credit: some items already welcome new buyers with a link discount or a first-order offer.');
+    return { target: { kind: 'shop' }, ...amounts, why };
+  }
+
+  const pool = items.filter((item) => !pays(item)).map((item) => ({ item, room: floor5(Math.min(driveRoom(item), Math.round(item.input.priceMinor * 0.1))) }))
+    .filter((entry) => entry.room >= 1_000).sort((a, b) => b.room - a.room);
+  const best = pool[0];
+  if (!best) return null;
+  if (paying.length > 0) {
+    why.push(`${paying.length === 1 ? 'One item pays' : `${paying.length} items pay`} affiliate commission, so a drive on the whole shop would pay sharers twice there. This one is on a single item that doesn't.`);
+  } else {
+    why.push('Some items have too little room for a drive across the whole shop, so this one is on the item with the most.');
+  }
+  const amounts = split(best.room, welcomes(best.item));
+  if (welcomes(best.item)) why.push('No welcome credit: this item already welcomes new buyers.');
+  return { target: { kind: 'listing', listingId: best.item.id }, title: best.item.title, ...amounts, why };
 }
