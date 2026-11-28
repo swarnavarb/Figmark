@@ -7171,10 +7171,10 @@ a.icard__photo:hover { transform: scale(1.05) rotate(-1deg); }
 .rush__streak {
   position: absolute; right: 0; top: calc(6% + var(--n) * 10.5%); width: calc(26% + var(--n) * 3%); height: 2px; border-radius: 2px;
   background: linear-gradient(90deg, transparent, rgba(103, 232, 249, 0.9), #fff);
-  opacity: 0; animation: rush-fly calc((0.9s + (var(--n) * 0.13s)) / var(--rush-speed, 1)) linear infinite; animation-delay: calc(var(--n) * -0.37s / var(--rush-speed, 1));
+  opacity: 0; animation: rush-fly 1s linear infinite; /* duration and delay are set per streak in Rush */
 }
 .rush__streak:nth-child(3n) { background: linear-gradient(90deg, transparent, rgba(167, 139, 250, 0.9), #fff); height: 1px; }
-.rush--front .rush__streak { height: 1px; animation-duration: calc(1.6s / var(--rush-speed, 1)); }
+.rush--front .rush__streak { height: 1px; }
 .rush__bolt {
   position: absolute; width: 22px; height: 58px; opacity: 0; fill: #FEF9C3;
   filter: drop-shadow(0 0 4px #FDE047) drop-shadow(0 0 14px rgba(103, 232, 249, 0.9));
