@@ -257,11 +257,16 @@ export async function feedCards(
  * buyer's it was made for and the shop's, and nobody else's - so nobody else
  * can save it, comment on it or buy it either.
  */
-async function canSee(repository: Awaited<ReturnType<typeof getRepository>>, listing: Listing, viewerId: string | undefined) {
+async function canSee(
+  repository: Awaited<ReturnType<typeof getRepository>>,
+  listing: Listing,
+  viewerId: string | undefined,
+  manages: () => Promise<boolean> = () => mayManage(repository, listing, viewerId),
+) {
   // A shop that owes platform fees past their due date is hidden from
   // everybody but itself until it pays.
-  if (listing.feeHold) return mayManage(repository, listing, viewerId);
-  return !listing.privateFor || viewerId === listing.privateFor || await mayManage(repository, listing, viewerId);
+  if (listing.feeHold) return manages();
+  return !listing.privateFor || viewerId === listing.privateFor || await manages();
 }
 
 /**
@@ -314,74 +319,96 @@ async function listingDetail(request: HttpRequest, _context: InvocationContext) 
   if (!id) return error(400, 'invalid_request', 'A listing id is required.');
 
   const [repository, auth] = await Promise.all([getRepository(), getAuthService()]);
-  const listing = await repository.getListing(id);
+  // Who is reading does not depend on the listing, so both are asked at once.
+  const [listing, viewer] = await Promise.all([repository.getListing(id), auth.getCurrentUser(request)]);
   if (!listing) return error(404, 'not_found', 'No such listing.');
 
-  const viewer = await auth.getCurrentUser(request);
+  // Whether the reader runs this shop: asked at most once - the visibility
+  // check and the answer's cost sheet both need it, and it reads the shop's account.
+  let managing: Promise<boolean> | null = null;
+  const manages = () => (managing ??= mayManage(repository, listing, viewer?.id));
+
   // A private deal is visible to the buyer it was made for and the shop that
   // made it, and to nobody else - not even as "sold".
-  if (!(await canSee(repository, listing, viewer?.id))) return error(404, 'not_found', 'No such listing.');
+  if (!(await canSee(repository, listing, viewer?.id, manages))) return error(404, 'not_found', 'No such listing.');
   // The shop's own visits are not interest in it.
   // Counted under where the viewer came from, which the app says; never who they are.
   const from = request.query.get('from');
   if (viewer?.id !== listing.sellerId) void repository.countView(listing, isViewSource(from) ? from : 'other');
-  const [sellers, rawComments, likedIds, followed] = await Promise.all([
-    repository.listUsersByIds([listing.sellerId]),
-    repository.listComments(id),
-    viewer ? repository.listLikedListingIds(viewer.id) : Promise.resolve([]),
-    viewer ? repository.listFollowedSellerIds(viewer.id) : Promise.resolve([]),
-  ]);
+
+  // Everything below depends only on the listing and the reader, not on each
+  // other, so it is all asked at once: the page used to wait for each of these
+  // in turn - comments, then their authors, then moderation, the lot, the
+  // pre-order roster, the referral - a dozen database round trips end to end.
 
   // A comment keeps the name it was written under, which is right, but the
   // address has to be current - so it is resolved now rather than frozen into
   // the row. A commenter is a person, so it opens their page, not a shop.
-  const commenters = await repository.listUsersByIds([
-    ...new Set(rawComments.map((comment) => comment.authorId)),
-  ]);
-  const commenterOf = new Map(commenters.map((person) => [person.id, person]));
   // A comment an operator took down after a dispute is gone for every reader;
   // the rest carry what the button under them needs to say.
-  const moderated = await moderation(repository);
-  const comments = rawComments
-    .filter((comment) => !moderated.isRemoved('comment', comment.id))
-    .map((comment) => ({
-      ...publicComment(comment, viewer?.id ?? null),
-      author: personRef(commenterOf.get(comment.authorId), comment.authorName),
-      moderation: moderated.mark('comment', comment.id, viewer?.id),
-    }));
+  const commentsRead = (async () => {
+    const [rawComments, moderated] = await Promise.all([repository.listComments(id), moderation(repository)]);
+    const commenters = await repository.listUsersByIds([
+      ...new Set(rawComments.map((comment) => comment.authorId)),
+    ]);
+    const commenterOf = new Map(commenters.map((person) => [person.id, person]));
+    return rawComments
+      .filter((comment) => !moderated.isRemoved('comment', comment.id))
+      .map((comment) => ({
+        ...publicComment(comment, viewer?.id ?? null),
+        author: personRef(commenterOf.get(comment.authorId), comment.authorName),
+        moderation: moderated.mark('comment', comment.id, viewer?.id),
+      }));
+  })();
 
   // Deliberately not returning the lot: which consignment an item rides in,
   // who else is in it and what stage it is at are the seller's business. The
   // buyer gets the dispatch estimate, and their own order's tracking later.
-  const lot = listing.lotId ? await repository.getLot(listing.sellerId, listing.lotId) : null;
+  const lotRead = listing.lotId ? repository.getLot(listing.sellerId, listing.lotId) : Promise.resolve(null);
 
   // A campaign whose cutoff has passed is noticed by somebody opening it -
   // there is no scheduler here - and the page needs the roster anyway, so the
   // read that draws it is the read that settles it.
-  const settled = listing.preOrder
-    ? await reconcilePreOrder(repository, listing)
-    : { listing, pledges: [], orders: [] };
-  const preOrder = listing.preOrder
-    ? await rosterOf(repository, settled.listing, settled.pledges, settled.orders, viewer?.id ?? null)
-    : null;
+  const preOrderRead = (async () => {
+    const settled = listing.preOrder
+      ? await reconcilePreOrder(repository, listing)
+      : { listing, pledges: [], orders: [] };
+    const preOrder = listing.preOrder
+      ? await rosterOf(repository, settled.listing, settled.pledges, settled.orders, viewer?.id ?? null)
+      : null;
+    return { settled, preOrder };
+  })();
 
   // Affiliate links. Whoever is reading gets their own link to share; whoever
   // arrived through somebody else's is remembered against their account, so
   // the credit holds when they sign up first or come back days later to buy.
   const affiliateOn = offersAffiliate(listing);
-  const linkFrom = affiliateOn ? verifyAffiliateToken(listing.id, request.query.get(AFFILIATE_PARAM)) : null;
-  let referrerId = linkFrom && linkFrom !== viewer?.id && linkFrom !== listing.sellerId ? linkFrom : null;
-  if (viewer && affiliateOn) {
-    // A short link opened before signing in is held in a cookie until now.
-    await claimCookieReferrals(repository, request, viewer.id);
-    const account = await repository.getUserById(viewer.id);
-    if (account && referrerId) await recordReferral(repository, account, listing, referrerId);
-    referrerId ??= account?.referrals?.find((entry) => entry.listingId === listing.id)?.referrerId ?? null;
-  }
-  if (!viewer && affiliateOn) {
-    referrerId ??= referralsInCookie(request).find((entry) => entry.listingId === listing.id)?.referrerId ?? null;
-  }
-  const referredBy = referrerId ? await repository.getUserById(referrerId) : null;
+  const referralRead = (async () => {
+    const linkFrom = affiliateOn ? verifyAffiliateToken(listing.id, request.query.get(AFFILIATE_PARAM)) : null;
+    let referrerId = linkFrom && linkFrom !== viewer?.id && linkFrom !== listing.sellerId ? linkFrom : null;
+    if (viewer && affiliateOn) {
+      // A short link opened before signing in is held in a cookie until now.
+      await claimCookieReferrals(repository, request, viewer.id);
+      const account = await repository.getUserById(viewer.id);
+      if (account && referrerId) await recordReferral(repository, account, listing, referrerId);
+      referrerId ??= account?.referrals?.find((entry) => entry.listingId === listing.id)?.referrerId ?? null;
+    }
+    if (!viewer && affiliateOn) {
+      referrerId ??= referralsInCookie(request).find((entry) => entry.listingId === listing.id)?.referrerId ?? null;
+    }
+    return referrerId ? repository.getUserById(referrerId) : null;
+  })();
+
+  const [sellers, likedIds, followed, comments, lot, { settled, preOrder }, referredBy, isManager] = await Promise.all([
+    repository.listUsersByIds([listing.sellerId]),
+    viewer ? repository.listLikedListingIds(viewer.id) : Promise.resolve([]),
+    viewer ? repository.listFollowedSellerIds(viewer.id) : Promise.resolve([]),
+    commentsRead,
+    lotRead,
+    preOrderRead,
+    referralRead,
+    manages(),
+  ]);
 
   return json(200, {
     affiliate: affiliateOn ? {
@@ -394,7 +421,7 @@ async function listingDetail(request: HttpRequest, _context: InvocationContext) 
       referredBy: referredBy && !referredBy.suspended ? personRef(referredBy) : null,
     } : null,
     // What the item cost the shop is the shop's own business.
-    listing: (await mayManage(repository, listing, viewer?.id)) ? settled.listing : publicListing(settled.listing),
+    listing: isManager ? settled.listing : publicListing(settled.listing),
     /** The group behind the meter: counts, roster, and the reader's own place. */
     preOrder,
     seller: sellers[0] ? toSellerCard(sellers[0]) : null,
