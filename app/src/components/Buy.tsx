@@ -15,10 +15,9 @@ import { Modal } from './LotFields';
 import { PhotoManager } from './PhotoManager';
 import { ErrorNotice } from './ui';
 import { LBox, OptionTiles, Switch, ToggleRow, daysUntil, isoInDays } from './ListingForm';
-import { OfferEditor } from './Offers';
+import { OfferCenter } from './OfferCenter';
 import type { ListingOffer } from '@shared/offers';
 import type { TemplateTerms } from '@shared/templates';
-import { InfoTip } from './InfoTip';
 import { useToast } from './Feedback';
 import '../styles/Buy.css';
 import type { DayRange } from '@shared/step-days';
@@ -308,8 +307,10 @@ export function termsBody(draft: TermsDraft) {
  * date is its expiry, so both questions step aside rather than being asked
  * twice.
  */
-export function TermsFields({ value, onChange, preOrder = false, onShowPreOrder, publicLater = false, privateDeal = false, priceMinor, forTemplate = false, withEta = true, withStock = true }: {
+export function TermsFields({ value, onChange, preOrder = false, onShowPreOrder, publicLater = false, privateDeal = false, priceMinor, forTemplate = false, withEta = true, withStock = true, listingId }: {
   value: TermsDraft;
+  /** The item being edited, once it exists: a Spread the word or loyalty card may cover just it. */
+  listingId?: string;
   /** Takes the seller to the pre-order switch, when the form has one. */
   onShowPreOrder?: () => void;
   /** Ask how many there are here; off where the form asks it beside the price. */
@@ -328,13 +329,6 @@ export function TermsFields({ value, onChange, preOrder = false, onShowPreOrder,
   forTemplate?: boolean;
 }) {
   const set = (patch: Partial<TermsDraft>) => onChange({ ...value, ...patch });
-  // The most a link may take off: commission and discount together leave the
-  // shop at least ₹1. The API holds to the same rule; saying it here means a
-  // discount is never quietly cut to fit after the seller has published.
-  const commissionRupees = Math.max(0, Math.round(Number(value.affiliateAmount) || 0));
-  const offRupees = Math.max(0, Math.round(Number(value.affiliateOffAmount) || 0));
-  const maxOffRupees = priceMinor && priceMinor > 0 ? Math.floor(priceMinor / 100) - commissionRupees - 1 : null;
-  const keptRupees = priceMinor && priceMinor > 0 ? Math.floor(priceMinor / 100) - commissionRupees - offRupees : null;
   return (
     <>
       {withEta && <EtaFields value={value} onChange={onChange} optional={forTemplate} />}
@@ -367,8 +361,8 @@ export function TermsFields({ value, onChange, preOrder = false, onShowPreOrder,
         )}
       </LBox>
 
-      <LBox icon="🚚" title="Shipping & offers"
-        hint={value.shipping === 'unset' ? 'Say what shipping costs, and add offers that win bigger orders.'
+      <LBox icon="🚚" title="Shipping"
+        hint={value.shipping === 'unset' ? 'Say what shipping costs. Offers are set under Offers & rewards.'
           : value.shipping === 'free' ? 'Free shipping.' : `Shipping ₹${value.shippingFee || '—'} per item, shown beside the price - never added to it.`}>
         <OptionTiles label="Shipping inside India" value={value.shipping} onChange={(shipping) => set({ shipping })}
           options={[
@@ -379,70 +373,16 @@ export function TermsFields({ value, onChange, preOrder = false, onShowPreOrder,
           <label className="field">
             <span>Shipping per item (₹)</span>
             <input type="number" inputMode="decimal" min="1" step="1" value={value.shippingFee} onChange={(e) => set({ shippingFee: e.target.value })} />
-            <span className="field__hint">Charged on each item. Offers below can make it free when buyers take more.</span>
+            <span className="field__hint">Charged on each item. An offer under Offers &amp; rewards can make it free when buyers take more.</span>
           </label>
-        )}
-        <OfferEditor offers={value.offers} onChange={(offers) => set({ offers })} priceMinor={priceMinor ?? 0}
-          shippingMinor={shippingMinorOf(value)} preOrder={forTemplate ? undefined : preOrder} onShowPreOrder={onShowPreOrder} />
-        {value.offers.length > 0 && (
-          <span className="field__hint">
-            Offers apply on their own at checkout.{' '}
-            <InfoTip label="Offers and loyalty rewards">
-              <p>An offer and a loyalty reward that give the same thing - money off, a free item, free shipping - can&apos;t both be used. The buyer picks one at checkout. Sell → Engage → Offers marks each clash.</p>
-              <p>Keep loyalty rewards bigger than your offers: they thank people for coming back.</p>
-            </InfoTip>
-          </span>
         )}
       </LBox>
 
-      {/* Not on a power sale: its items are made by the sale, which sets its own terms. */}
-      {!publicLater && !privateDeal && <LBox icon="🤝" title="Affiliate commission"
-        hint={value.affiliate
-          ? `Anyone can share their own link to this item and earns ₹${value.affiliateAmount || '—'} for every unit it sells.`
-          : 'Off: nobody earns for sharing this item.'}
-        right={<Switch checked={value.affiliate} onChange={(affiliate) => set({ affiliate })} label="Affiliate commission" />}>
-        {value.affiliate && (
-          <label className="field">
-            <span>Commission per unit sold (₹)</span>
-            <input type="number" inputMode="decimal" min="1" step="1" value={value.affiliateAmount}
-              onChange={(e) => set({ affiliateAmount: e.target.value })} />
-            <span className="field__hint">
-              A fixed amount, less than the price. Owed once the item is delivered; you pay it to the
-              affiliate and mark it paid on the order.
-            </span>
-          </label>
-        )}
-        {value.affiliate && (
-          <ToggleRow icon="🎁" title="Discount through a link"
-            hint={value.affiliateOff
-              ? `Buyers who come through somebody's link pay ₹${value.affiliateOffAmount || '—'} less. It is printed on every picture and preview they share.`
-              : "Off: a link earns its sharer, but the buyer pays the usual price."}
-            checked={value.affiliateOff} onChange={(affiliateOff) => set({ affiliateOff })} />
-        )}
-        {value.affiliate && value.affiliateOff && (
-          <label className="field">
-            <span>Buyer's discount per unit (₹)</span>
-            <input type="number" inputMode="decimal" min="1" step="1" value={value.affiliateOffAmount}
-              max={maxOffRupees != null && maxOffRupees >= 1 ? maxOffRupees : undefined}
-              onChange={(e) => set({ affiliateOffAmount: e.target.value })} />
-            <span className="field__hint">
-              Comes off what you are paid. With the commission, it must leave you at least ₹1 of the price
-              {maxOffRupees != null && maxOffRupees >= 1 ? ` - at most ₹${maxOffRupees.toLocaleString('en-IN')} here` : ''}.
-            </span>
-            {keptRupees != null && offRupees > 0 && (
-              keptRupees < 1 ? (
-                <span className="notice notice--error">
-                  ₹{commissionRupees.toLocaleString('en-IN')} commission and ₹{offRupees.toLocaleString('en-IN')} off leave you nothing of the price. Lower one of them.
-                </span>
-              ) : (
-                <span className="field__hint">
-                  A sale through a link pays you ₹{keptRupees.toLocaleString('en-IN')} after the commission and the discount.
-                </span>
-              )
-            )}
-          </label>
-        )}
-      </LBox>}
+      {/* Offers, affiliate commission, Spread the word and loyalty, added up in one popup.
+          A power sale item or a private deal pays no commission: the sale sets its own terms. */}
+      <OfferCenter value={value} onChange={onChange} priceMinor={priceMinor} shippingMinor={shippingMinorOf(value)}
+        preOrder={forTemplate ? undefined : preOrder} onShowPreOrder={onShowPreOrder} noAffiliate={publicLater || privateDeal}
+        forTemplate={forTemplate} listingId={listingId} />
 
       {!preOrder && !privateDeal && (
         <LBox icon="⏳" title="Limited time deal" hint={publicLater
@@ -706,7 +646,7 @@ export function EditListingDialog({ listing, onClose, onSaved }: {
           </LBox>
         )}
         <TermsFields value={terms} onChange={setTerms} preOrder={Boolean(listing.preOrder)} privateDeal={privateDeal}
-          priceMinor={Math.round(Number(price) * 100)} />
+          priceMinor={Math.round(Number(price) * 100)} listingId={listing.id} />
         {privateDeal && <DealClock hours={dealHours} onChange={setDealHours} endsAt={listing.expiresAt} />}
         {error && <ErrorNotice message={error} />}
         <div className="row" style={{ flexWrap: 'wrap' }}>

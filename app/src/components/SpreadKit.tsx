@@ -331,13 +331,14 @@ export type SpreadAbout =
 export function SpreadStudio({ storeId, storeName, about, onClose, onPosted }: {
   storeId: string;
   storeName: string;
-  about: SpreadAbout;
+  /** What it starts pointed at; left out, it starts on the whole shop. */
+  about?: SpreadAbout;
   onClose: () => void;
   onPosted: (href: string) => void;
 }) {
   return (
     <Suspense fallback={null}>
-      <PostStudio mode="spread" storeId={storeId} storeName={storeName} presets={{ spread: about }}
+      <PostStudio mode="spread" storeId={storeId} storeName={storeName} presets={about ? { spread: about } : {}}
         onClose={onClose}
         onPosted={(post) => onPosted(`/social/p/${encodeURIComponent(post.channelId)}/${encodeURIComponent(post.id)}`)} />
     </Suspense>
