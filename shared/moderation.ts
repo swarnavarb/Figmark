@@ -19,8 +19,11 @@
  * - `post_comment`: a comment under a social post (parent: `channelId:postId`)
  * - `post`: a post in somebody's channel or the feed (parent: the channel)
  * - `forum_post`: a post in a forum (parent: the forum)
+ * - `listing`: a listing the seller said is one item while its photo read as
+ *   several (parent: the seller). Raised by Figmark, not by a person; kept
+ *   is "one item, as the seller said", removed is "charge it as the photo shows".
  */
-export const REPORT_TARGETS = ['review', 'store_review', 'comment', 'post_comment', 'post', 'forum_post'] as const;
+export const REPORT_TARGETS = ['review', 'store_review', 'comment', 'post_comment', 'post', 'forum_post', 'listing'] as const;
 export type ReportTarget = (typeof REPORT_TARGETS)[number];
 
 export const REPORT_TARGET_LABELS: Record<ReportTarget, string> = {
@@ -30,6 +33,13 @@ export const REPORT_TARGET_LABELS: Record<ReportTarget, string> = {
   post_comment: 'Post comment',
   post: 'Feed post',
   forum_post: 'Forum post',
+  listing: 'Listing: seller says one item',
+};
+
+/** What each decision means for a `listing` report: nothing is taken down. */
+export const LISTING_DECISION_LABELS: Partial<Record<ReportDecision, string>> = {
+  kept: 'One item - fine',
+  removed: 'Charge as the photo shows',
 };
 
 export type ReportKind = 'dispute' | 'validate';

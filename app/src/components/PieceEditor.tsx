@@ -114,6 +114,8 @@ export interface PhotoGroup {
   copies?: number | null;
   /** The seller chose how this photo is sold. */
   chosen?: boolean;
+  /** The photo read as several things, and the seller said it is one item: charged as one, checked by Figmark. */
+  sellerSaysOne?: boolean;
 }
 
 export const emptyGroup = (): PhotoGroup => ({
@@ -168,6 +170,7 @@ export function groupProblems(group: PhotoGroup): string[] {
 export function groupBody(group: PhotoGroup): {
   pieces?: { id?: string; title: string; priceMinor: number; boxes: PhotoBox[]; condition?: string; authenticity?: string }[];
   bundle?: boolean; setItems?: { title: string; boxes: PhotoBox[]; condition?: string; authenticity?: string }[]; seen?: PhotoBox[];
+  oneItem?: boolean;
 } {
   const seen = group.seen ?? [];
   if (group.mode === 'pieces') {
@@ -180,7 +183,7 @@ export function groupBody(group: PhotoGroup): {
     return { bundle: true, setItems: group.pieces.map((piece) => ({ title: piece.title.trim(), boxes: piece.boxes, ...factsBody(piece) })), seen };
   }
   // Sold as one item, the photo is still counted: what was found goes with it.
-  return seen.length ? { seen } : {};
+  return seen.length ? { seen, ...(group.sellerSaysOne ? { oneItem: true } : {}) } : {};
 }
 
 /** The listing's own price: the cheapest piece while sold individually, the set's price as a set. */
@@ -306,7 +309,7 @@ export function PhotoGroupBox({ photoUrl, group, onChange, title = '', onStock, 
     : null;
   const go = (next: PhotoGroup) => { haptic('tap'); onChange({ ...next, chosen: true }); onContinue?.(); };
   const choosing = (group.mode === 'ask' || group.mode === 'single') && !group.chosen;
-  const change = () => onChange({ ...group, chosen: false, copies: null, mode: 'ask' });
+  const change = () => onChange({ ...group, chosen: false, copies: null, mode: 'ask', sellerSaysOne: false });
 
   if (choosing && group.reading) {
     return <div className="pcs-read"><span className="pcs-spin" aria-hidden="true" /> Scanning your photo…</div>;
@@ -320,11 +323,19 @@ export function PhotoGroupBox({ photoUrl, group, onChange, title = '', onStock, 
       <div className="pcs-read is-done">
         <span>✓ {group.copies ? <><b>{group.copies}</b> in stock</> : <b>One item</b>}</span>
         <button type="button" className="pcs-link" onClick={change}>Change</button>
+        {group.sellerSaysOne && <span className="pcs-read__note">Fee for 1 item. Figmark will take a quick look at the photo.</span>}
       </div>
     );
   }
 
-  const pickOne = () => go({ ...group, copies: null, mode: 'single' });
+  const pickOne = () => go({ ...group, copies: null, mode: 'single', sellerSaysOne: false });
+  // The photo read as several, but the seller knows better: a boxed figure, its accessories, the box art.
+  const pickOneAnyway = () => go({ ...group, copies: null, mode: 'single', sellerSaysOne: true });
+  const notSeveral = (
+    <button type="button" className="pcs-link" onClick={pickOneAnyway}>
+      It's 1 item - the rest is packaging or accessories
+    </button>
+  );
   const pickEach = () => go(switchMode({ ...group, copies: null, mode: 'single' }, 'pieces'));
   const pickSet = () => go(switchMode({ ...group, copies: null, mode: 'single' }, 'lot'));
 
@@ -344,6 +355,7 @@ export function PhotoGroupBox({ photoUrl, group, onChange, title = '', onStock, 
             <b>All {n} together</b><span>One price for the lot</span>
           </button>
         </div>
+        {notSeveral}
       </div>
     );
   }
@@ -359,6 +371,7 @@ export function PhotoGroupBox({ photoUrl, group, onChange, title = '', onStock, 
           <button type="button" className="pcs-tile" onClick={pickSet}><b>Multiple items as a set</b><span>One price for all</span></button>
           <button type="button" className="pcs-tile" onClick={pickEach}><b>Multiple items individually</b><span>A price for each</span></button>
         </div>
+        {notSeveral}
       </div>
     );
   }

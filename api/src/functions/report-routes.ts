@@ -8,6 +8,7 @@ import { reviewRevealed } from '../../../shared/orders.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { loadReports, saveReports } from '../moderation.js';
+import { FIND_SLACK } from '../pieces.js';
 import { notify } from './notify.js';
 import { error, handler, json } from './http.js';
 import { audited } from '../audit.js';
@@ -30,6 +31,10 @@ interface Target {
 
 /** The content a report is about, read fresh, or null when it is not there. */
 export async function findTarget(repository: Repo, type: ReportTarget, id: string, parentId: string): Promise<Target | null> {
+  if (type === 'listing') {
+    const listing = await repository.getListing(id);
+    return listing ? { authorId: listing.sellerId, body: listing.title, visible: true } : null;
+  }
   if (type === 'post' || type === 'forum_post') {
     const post = await repository.getPost(parentId, id);
     if (!post || (type === 'forum_post') !== (post.channel === 'forum')) return null;
@@ -80,7 +85,8 @@ async function create(request: HttpRequest, _context: InvocationContext) {
   if (!input) return error(400, 'invalid_body', 'Request body must be JSON.');
 
   const targetType = input.targetType as ReportTarget;
-  if (!REPORT_TARGETS.includes(targetType) || !input.targetId || !input.parentId) {
+  // Listing checks are raised by the photo scan, never by a person.
+  if (!REPORT_TARGETS.includes(targetType) || targetType === 'listing' || !input.targetId || !input.parentId) {
     return error(400, 'invalid_target', 'Say which review, comment or post this is about.');
   }
   const reason = (input.reason ?? '').trim();
@@ -200,7 +206,32 @@ async function resolve(request: HttpRequest, _context: InvocationContext) {
   if (decision === 'removed' && (report.targetType === 'post' || report.targetType === 'forum_post')) {
     await repository.deletePost(report.parentId, report.targetId);
   }
+  // A listing the seller called one item: kept stands as one; otherwise each
+  // order from now on is charged for what the photo showed. Nothing comes down.
+  if (report.targetType === 'listing') {
+    const listing = await repository.getListing(report.targetId);
+    if (decision === 'removed' && listing?.bundleCount?.sellerSaysOne) {
+      const { detected } = listing.bundleCount;
+      await repository.updateListing({
+        ...listing,
+        bundleCount: { declared: 1, detected, charged: Math.max(1, Math.ceil(detected * (1 - FIND_SLACK))) },
+        updatedAt: now,
+      });
+    }
+  }
   await saveReports(repository, settled, user.id);
+
+  if (report.targetType === 'listing') {
+    await notify(repository, [report.authorId], {
+      kind: 'content_report_settled',
+      title: decision === 'removed' ? 'Fee counted on the items in your photo' : 'Checked: listed as one item',
+      body: note ?? (decision === 'removed'
+        ? `Figmark looked at "${report.excerpt}" and found several items in the photo, so the fee counts them.`
+        : `Figmark looked at "${report.excerpt}": one item, as you said.`),
+      link: `/listing/${report.targetId}`,
+    });
+    return json(200, { report: settled.find((entry) => entry.id === id) });
+  }
 
   const answered = settled.filter((entry) => entry.resolvedAt === now);
   const what = REPORT_TARGET_LABELS[report.targetType].toLowerCase();

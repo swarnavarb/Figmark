@@ -326,7 +326,7 @@ export function DirectDealNote({ nothingPaid = false }: { nothingPaid?: boolean 
  * On your own words, the one thing you can ask for is validation.
  */
 export function ContentMenu({ targetType, targetId, parentId, authorId, label, mine, reported, onReported, onDelete }: {
-  targetType: ReportTarget;
+  targetType: Exclude<ReportTarget, 'listing'>;
   targetId: string;
   parentId: string;
   authorId?: string;

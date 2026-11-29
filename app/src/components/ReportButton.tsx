@@ -12,7 +12,7 @@ import { ContentMenu } from './DisputeFlows';
  * saying an operator looked.
  */
 export function ReportButton({ targetType, targetId, parentId, mine, moderation, authorId, label, onDelete }: {
-  targetType: ReportTarget;
+  targetType: Exclude<ReportTarget, 'listing'>;
   targetId: string;
   /** Whose page a review is on, the listing a comment is under, `channelId:postId`, or a post's channel. */
   parentId: string;
