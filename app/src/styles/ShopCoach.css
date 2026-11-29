@@ -854,34 +854,49 @@
 /* ── The card's summary: one line each for what needs you, the next step,
    today's plan and the shop's health - each a tap into the panel ──────── */
 
-.coachglance { display: grid; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--border); }
-.coachglance > li + li { border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+.coachglance { display: grid; margin: 0; padding: var(--s1) 0 0; list-style: none; border-top: 1px solid var(--border); }
+.coachglance__item { --tone: var(--text-dim); display: flex; align-items: center; gap: var(--s2); min-width: 0; }
+.coachglance__item + .coachglance__item { border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
 .coachglance__row {
-  --tone: var(--text-dim);
-  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: var(--s3); width: 100%;
-  padding: 7px 2px; border: 0; background: transparent; color: var(--text-faint); font: inherit; text-align: left; cursor: pointer;
-  transition: transform 140ms var(--ease-out);
+  display: grid; grid-template-columns: auto 4.6em minmax(0, 1fr) auto; align-items: center; gap: var(--s2);
+  flex: 1; min-width: 0; padding: 6px 2px; border: 0; background: transparent; color: var(--text-faint);
+  font: inherit; text-align: left; cursor: pointer; transition: transform 140ms var(--ease-out);
 }
-.coachglance__row:hover .coachglance__text b { color: var(--text); }
-.coachglance__row:hover > svg { color: var(--prime-text); transform: translateX(2px); }
-.coachglance__row > svg { transition: transform 140ms var(--ease-out), color 140ms var(--ease-out); }
 .coachglance__row:active { transform: scale(0.99); }
 .coachglance__row:focus-visible { outline: 2px solid var(--prime); outline-offset: 2px; border-radius: var(--r-sm); }
 .coachglance__icon {
-  display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-sm);
+  display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 7px;
   color: var(--tone); background: color-mix(in srgb, var(--tone) 14%, transparent);
 }
-.coachglance__text { display: grid; gap: 1px; min-width: 0; }
-.coachglance__text small { color: var(--text-faint); font-size: var(--t-2xs); font-weight: var(--w-semi); letter-spacing: 0.04em; text-transform: uppercase; }
-.coachglance__text b {
+.coachglance__row small { color: var(--text-faint); font-size: var(--t-2xs); font-weight: var(--w-semi); letter-spacing: 0.03em; text-transform: uppercase; }
+.coachglance__row b {
   overflow: hidden; color: var(--text-dim); font-size: var(--t-sm); font-weight: var(--w-semi);
   text-overflow: ellipsis; white-space: nowrap; transition: color 140ms var(--ease-out);
 }
-.coachglance__row--hot { --tone: var(--coral); }
-.coachglance__row--warm { --tone: var(--gold); }
-.coachglance__row--calm { --tone: var(--prime-text); }
-.coachglance__row--tips { --tone: var(--violet-text); }
-.coachglance__row--time { --tone: #7DD3FC; }
+.coachglance__row > svg { transition: transform 140ms var(--ease-out), color 140ms var(--ease-out); }
+.coachglance__row:hover b { color: var(--text); }
+.coachglance__row:hover > svg { color: var(--prime-text); transform: translateX(2px); }
+.coachglance__item .shopcoach__go { flex: none; min-height: 0; padding: 3px 10px; font-size: var(--t-xs); }
+.coachglance__item--hot { --tone: var(--coral); }
+.coachglance__item--warm { --tone: var(--gold); }
+.coachglance__item--calm { --tone: var(--prime-text); }
+.coachglance__item--tips { --tone: var(--violet-text); }
+.coachglance__item--time { --tone: #7DD3FC; }
+
+/* "Did you know?" on the card: one line that turns over, opened by a tap. */
+.shopcoach__dykrow { display: block; padding: 0; }
+.shopcoach__dykline {
+  display: flex; align-items: center; gap: var(--s2); width: 100%; padding: 7px var(--s3);
+  border: 0; background: transparent; color: var(--text-faint); font: inherit; text-align: left; cursor: pointer;
+}
+.shopcoach__dykline .shopcoach__dykmark { width: 20px; height: 20px; border-radius: 6px; }
+.shopcoach__dyklinetext {
+  flex: 1; min-width: 0; overflow: hidden; color: var(--text-dim); font-size: var(--t-xs);
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.shopcoach__dyklinetext b { color: var(--gold); font-weight: var(--w-semi); }
+.shopcoach__dykline:hover .shopcoach__dyklinetext { color: var(--text); }
+.shopcoach__dykline:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; border-radius: var(--r-lg); }
 
 .shopcoach__openrow { display: flex; gap: var(--s2); }
 .shopcoach__open {
@@ -909,5 +924,5 @@
 .shopcoach--prime .primechip--admin { color: var(--gold); background: rgba(251, 191, 36, 0.12); border-color: rgba(251, 191, 36, 0.3); }
 
 @media (prefers-reduced-motion: reduce) {
-  .coachglance__row, .coachglance__row > svg, .coachglance__text b { transition: none; }
+  .coachglance__row, .coachglance__row > svg, .coachglance__row b { transition: none; }
 }
