@@ -182,7 +182,7 @@ const {
   routeWordsRoute, opsRouteLibraryRoute, opsRouteSamplesSaveRoute, opsRouteWordsSaveRoute, opsRouteCommonSaveRoute, opsRouteButtonsSaveRoute,
 } = await import(new URL('route-admin-routes.js', apiRoot));
 const {
-  reportCreateRoute, reportMineRoute, opsReportsRoute, opsReportResolveRoute,
+  reportCreateRoute, reportMineRoute, opsReportsRoute, opsReportResolveRoute, opsPhotoLearningRoute,
 } = await import(new URL('report-routes.js', apiRoot));
 
 /**
@@ -424,6 +424,7 @@ const routes = [
   ['POST', '/api/reports', reportCreateRoute],
   ['GET', '/api/reports/mine', reportMineRoute],
   ['GET', '/api/ops/reports', opsReportsRoute],
+  ['GET', '/api/ops/photo-learning', opsPhotoLearningRoute],
   ['POST', '/api/ops/reports/:id/resolve', opsReportResolveRoute],
   ['GET', '/api/me/collection', myCollectionRoute],
   ['POST', '/api/me/collection/add', collectionAddRoute],

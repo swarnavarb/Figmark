@@ -3,7 +3,8 @@ import {
   MAX_BUNDLE_COUNT, cleanBox, cleanPieces, cleanSetItems, fromPriceMinor, hasPieces, isPieceSold, mergePieces, piecesLeft, piecesName, publicPieces, spreadUnits,
   type BundleCount, type ListingPiece, type OrderPiece,
 } from '../../../shared/pieces.js';
-import { FIND_SLACK, analyseThings, countThings, readStoredPieces } from '../pieces.js';
+import { FIND_SLACK, analyseThings, countThings, photoOpinion, readStoredPieces } from '../pieces.js';
+import { WAIT_MS, learnFromListing, opinionWithin, type SellerChoice } from '../photo-check.js';
 import { thingsInPhoto } from '../photo-things.js';
 import { MAX_THINGS } from '../../../shared/photo-things.js';
 import { listedInShop, shopRefusal, shopStatusOf } from '../../../shared/shop-status.js';
@@ -1085,6 +1086,8 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
   // the cheapest of them. Never a private deal or a pre-order, which are
   // promises about one item.
   let pieces: ListingPiece[] | null = null;
+  /** What the scan was sure the lead photo holds, for learning (photo-check.ts); 0 when it was not sure of several. */
+  let scanFound = 0;
   if (body.pieces !== undefined && body.pieces !== null) {
     if (body.privateFor || body.preOrder) return error(400, 'invalid_listing', 'A private deal or a pre-order is one item, not a photo of several.');
     if (photos.length === 0) return error(400, 'invalid_listing', 'Add the photo the items are in.');
@@ -1093,6 +1096,7 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
     // Each row is charged for every different thing in it, as Figmark sees them.
     // Taking found items off the list does not lower it: the rest of the floor is spread over the rows.
     const counted = await countThings(leadBlob, cleaned.pieces.map((piece) => piece.boxes), seen).catch(() => null);
+    scanFound = counted?.found ?? 0;
     const units = spreadUnits(cleaned.pieces.map((_, index) => counted?.perRow[index] ?? 1), counted?.charged ?? 0);
     pieces = cleaned.pieces.map((piece, index) => ({ ...piece, units: units[index] ?? 1 }));
     body.priceMinor = fromPriceMinor(pieces);
@@ -1113,6 +1117,7 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
     }
     const counted = await countThings(leadBlob, (setItems ?? []).map((item) => item.boxes), seen)
       .catch(() => ({ charged: 1, found: 0, perRow: [] as number[] }));
+    scanFound = counted.found;
     const declared = setItems ? setItems.length : Math.round(Number(body.bundleItems ?? 1));
     if (!Number.isFinite(declared) || declared < 1 || declared > MAX_BUNDLE_COUNT) {
       return error(400, 'invalid_listing', `A set holds 1 to ${MAX_BUNDLE_COUNT} items.`);
@@ -1127,8 +1132,15 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
     // Copies stocked: each sale is one of them, so the photo's count is shared over the stock.
     const stock = body.quantityMode === 'multiple' ? 1 : Math.max(1, Math.round(Number(body.quantityAvailable ?? 1)) || 1);
     const charged = counted ? Math.max(1, Math.ceil(counted.found / stock)) : 1;
-    // The seller said it is one item: trusted, charged as one, and checked by an operator.
-    if (counted && charged > 1) bundleCount = body.oneItem === true
+    scanFound = counted?.found ?? 0;
+    // The scan saw several: asked again, of photos confirmed before or of the
+    // free AI. One item by that second look is one item and one fee, with no
+    // operator needed; several stands, unless the seller says otherwise.
+    const opinion = counted && charged > 1 && leadBlob
+      ? await opinionWithin(WAIT_MS, photoOpinion(leadBlob, { title: body.title?.trim(), category: body.category }))
+      : null;
+    if (counted && charged > 1 && opinion?.items !== 1) bundleCount = body.oneItem === true
+      // The seller said it is one item: trusted, charged as one, and checked by an operator.
       ? { declared: 1, detected: counted.found, charged: 1, sellerSaysOne: true }
       : { declared: 1, detected: counted.found, charged };
   }
@@ -1266,6 +1278,14 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
   listing.photos = (await photosWithNamedItems(listing)) ?? listing.photos;
   const created = await repository.createListing(listing);
   if (created.bundleCount?.sellerSaysOne) await raiseOneItemCheck(repository, created).catch(() => undefined);
+  // Every photo the scan saw several things in is a lesson, whatever the seller made of it (photo-check.ts).
+  if (scanFound > 1 && leadBlob) {
+    const seller: SellerChoice = pieces ? 'pieces' : bundleCount && body.bundle === true ? 'set'
+      : body.oneItem === true ? 'one_override' : created.quantityAvailable > 1 ? 'copies' : 'one';
+    await learnFromListing(repository, {
+      listingId: created.id, blob: leadBlob, category: created.category, title: created.title, scanFound, seller,
+    }).catch(() => undefined);
+  }
   await claimPhotos(created.photos.map((photo) => photo.blobName || photo.url), `listing:${created.id}`);
   if (dibs) await announceFirstDibs(repository, created, dibs.optionId).catch(() => undefined);
   // What a shop lists is what it is about: its tags count toward its identity.
@@ -2378,7 +2398,7 @@ async function detectPieces(request: HttpRequest, _context: InvocationContext) {
   const user = await auth.requireCapability(request, ['sell']);
   const slow = await tooFast(user.id, 'photopicture');
   if (slow) return slow;
-  const body = await request.json().catch(() => ({})) as { url?: unknown; blobName?: unknown; boxes?: unknown };
+  const body = await request.json().catch(() => ({})) as { url?: unknown; blobName?: unknown; boxes?: unknown; title?: unknown; category?: unknown };
   const url = typeof body.url === 'string' ? body.url : '';
   const name = (url ? await ownPhotoName(url) : null) ?? (typeof body.blobName === 'string' ? body.blobName : null);
   if (!name || !/^[A-Za-z0-9._-]{8,120}$/.test(name)) return error(400, 'invalid_photo', 'That photo did not come through.');
@@ -2396,7 +2416,11 @@ async function detectPieces(request: HttpRequest, _context: InvocationContext) {
   // With the places found sent back, what they make up: one item, copies of one, or different things.
   if (Array.isArray(body.boxes)) {
     const boxes = body.boxes.slice(0, 120).map(cleanBox).filter((box): box is RegionBox => box !== null);
-    return json(200, { analysis: await analyseThings(name, boxes) });
+    const hint = {
+      ...(typeof body.title === 'string' && body.title.trim() ? { title: body.title.trim().slice(0, 160) } : {}),
+      ...(typeof body.category === 'string' && body.category.trim() ? { category: body.category.trim().slice(0, 60) } : {}),
+    };
+    return json(200, { analysis: await analyseThings(name, boxes, hint) });
   }
   const reading = await readStoredPieces(name);
   return json(200, { pieces: reading.pieces, method: reading.method, vision: visionAvailable() });

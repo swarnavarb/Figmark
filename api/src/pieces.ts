@@ -6,6 +6,8 @@ import { distinctCount, maybeSameThing, thingsInPhoto } from './photo-things.js'
 import { decodeJpeg, type Raw } from './storage/compress.js';
 import { getPhotoStore } from './storage/index.js';
 import { visionAvailable } from './vision.js';
+import { getRepository } from './data/index.js';
+import { WAIT_MS, opinionWithin, secondOpinion, type ItemCount } from './photo-check.js';
 
 /**
  * A sale photo of several things, on the server: what is in it (the same
@@ -33,13 +35,14 @@ export interface PieceReading {
 export const FIND_SLACK = 0.15;
 
 /** Readings already made, by photo: a stored photo never changes, and the seller's publish reads it again. */
-const readings = new Map<string, Promise<{ reading: PieceReading; raw: Raw | null }>>();
+type Stored = { reading: PieceReading; raw: Raw | null; bytes: Uint8Array | null; contentType: string };
+const readings = new Map<string, Promise<Stored>>();
 const READINGS_MAX = 200;
 
-async function read(blobName: string): Promise<{ reading: PieceReading; raw: Raw | null }> {
+async function read(blobName: string): Promise<Stored> {
   const store = await getPhotoStore();
   const found = await store.read(blobName).catch(() => null);
-  if (!found) return { reading: { pieces: [], method: 'none' }, raw: null };
+  if (!found) return { reading: { pieces: [], method: 'none' }, raw: null, bytes: null, contentType: '' };
   let raw: Raw | null = null;
   try {
     raw = decodeJpeg(found.bytes);
@@ -51,6 +54,8 @@ async function read(blobName: string): Promise<{ reading: PieceReading; raw: Raw
   const shaped = things.some((thing) => thing.source !== 'named');
   return {
     raw,
+    bytes: found.bytes,
+    contentType: found.contentType,
     reading: {
       pieces: things.slice(0, MAX_PIECES).map((thing) => ({ label: thing.label, boxes: thing.boxes })),
       method: named && shaped ? 'both' : named ? 'vision' : shaped ? 'shape' : 'none',
@@ -109,9 +114,25 @@ export async function countThings(blobName: string | null, marked: readonly Regi
  * of one thing side by side. `boxes` are the places found on the phone and
  * here, put together.
  */
-export async function analyseThings(blobName: string, boxes: readonly RegionBox[]): Promise<PhotoAnalysis> {
+export async function analyseThings(blobName: string, boxes: readonly RegionBox[], hint: { title?: string; category?: string } = {}): Promise<PhotoAnalysis> {
   const { raw } = await stored(blobName);
-  return scanStored(raw, boxes).analysis;
+  const analysis = scanStored(raw, boxes).analysis;
+  if (!analysis.several) return analysis;
+  // The scan sees several things: asked again, of the memory or the free AI (photo-check.ts).
+  const opinion = await opinionWithin(WAIT_MS, photoOpinion(blobName, hint));
+  if (!opinion) return analysis;
+  if (opinion.items === 1) return { found: 1, kinds: 1, largest: 1, lineup: analysis.lineup, several: false, checked: opinion.source };
+  return { ...analysis, checked: opinion.source };
+}
+
+/**
+ * How many items a stored photo offers, by the memory or the free AI; null
+ * when neither can say. Asked once per photo and kept (photo-check.ts).
+ */
+export async function photoOpinion(blobName: string, hint: { title?: string; category?: string } = {}): Promise<ItemCount | null> {
+  const { raw, bytes, contentType } = await stored(blobName);
+  if (!bytes) return null;
+  return secondOpinion(await getRepository(), blobName, { bytes, contentType, raw }, hint).catch(() => null);
 }
 
 /** The scanning model (shared/photo-scan.ts) on one of our photos: its sharpness, and which places look alike, read from its pixels. */
