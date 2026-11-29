@@ -661,38 +661,10 @@
 }
 .primechip--forever::before { content: '★'; margin-right: 4px; font-size: 0.9em; }
 
-/* The next best step, named, now that it sits under the to-do list. */
-.shopcoach__kicker {
-  grid-column: 1 / -1; margin-bottom: -4px;
-  font-size: var(--t-2xs); font-weight: var(--w-semi); letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-faint);
-}
 
 /* ── Needs attention: one list, worst first ───────────────────────────── */
 
 .coachhub { display: grid; gap: var(--s2); scroll-margin-top: 80px; }
-.coachhub__top { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
-.coachhub__tabs {
-  display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--r-pill);
-  background: var(--surface-2); border: 1px solid var(--border);
-}
-.coachhub__tabs button {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 12px;
-  border: 0; border-radius: var(--r-pill); background: transparent; color: var(--text-dim);
-  font: inherit; font-size: var(--t-sm); font-weight: var(--w-semi); cursor: pointer;
-  transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
-}
-.coachhub__tabs button:hover { color: var(--text); }
-.coachhub__tabs button.is-on {
-  background: var(--surface); color: var(--text);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 1px var(--border);
-}
-.coachhub__count {
-  display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--r-pill);
-  font-size: var(--t-2xs); font-weight: var(--w-bold); line-height: 1; font-variant-numeric: tabular-nums;
-  background: var(--border-strong); color: var(--text);
-}
-.coachhub__count.is-hot { background: var(--coral); color: #fff; }
-.coachhub__count.is-new { background: var(--prime); color: #fff; }
 
 .coachhub__list {
   display: grid; margin: 0; padding: 0; list-style: none;
@@ -745,11 +717,6 @@
 .coachhub__news.is-new .coachhub__dot { background: var(--prime); box-shadow: 0 0 0 3px var(--prime-soft); }
 .coachhub__news:not(.is-new) .coachhub__text b { font-weight: var(--w-medium); color: var(--text-dim); }
 
-.coachhub__more {
-  justify-self: start; display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px;
-  border: 0; background: none; color: var(--prime-text); font: inherit; font-size: var(--t-xs); font-weight: var(--w-semi); cursor: pointer;
-}
-.coachhub__more:hover { text-decoration: underline; text-underline-offset: 3px; }
 .coachhub__quiet { margin: 0; color: var(--text-faint); font-size: var(--t-xs); }
 
 .coachhub__clear {
@@ -770,7 +737,7 @@
 .coachhub__wait i:nth-child(3) { animation-delay: 300ms; }
 @keyframes coachhub-blink { 50% { opacity: 0.3; } }
 
-.coachhub__tabs button:focus-visible, .coachhub__row:focus-visible, .coachhub__news:focus-visible, .coachhub__more:focus-visible {
+.coachpulse__cell:focus-visible, .coachhub__row:focus-visible, .coachhub__news:focus-visible {
   outline: 2px solid var(--prime-text); outline-offset: -2px;
 }
 
@@ -828,15 +795,70 @@
 .shopcoach__chatlock p { max-width: 36ch; margin: 0; color: var(--text-dim); font-size: var(--t-sm); line-height: 1.5; }
 .shopcoach__chatlock .shopcoach__unlock { justify-self: center; }
 .shopcoach__seg button { white-space: nowrap; }
-.shopcoach__seg .probadge { margin-left: 5px; padding: 0 5px; }
+.shopcoach__seglock { display: inline-flex; margin-left: 5px; color: var(--gold); }
 
 @media (max-width: 520px) {
-  .coachhub__tabs { width: 100%; }
-  .coachhub__tabs button { flex: 1; justify-content: center; padding: 4px 8px; }
   .primetrack { padding: var(--s3); }
+  .coachpulse__cell { padding: 8px 10px; }
+  .coachpulse__cell span { font-size: var(--t-2xs); }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .coachhub__list > li, .coachhub__clearmark, .coachhub__wait i { animation: none; }
   .primetrack__bar i, .coachhub__row, .coachhub__row > svg { transition: none; }
+}
+
+/* ── The card's pulse: three numbers in place of a sentence ───────────── */
+
+.coachpulse {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface-2); overflow: hidden;
+}
+.coachpulse__cell {
+  --tone: var(--text);
+  display: grid; align-content: start; gap: 2px; min-width: 0; padding: 10px 12px;
+  border: 0; background: transparent; color: var(--text-dim); font: inherit; text-align: left; cursor: pointer;
+  transition: background-color 140ms var(--ease-out);
+}
+.coachpulse__cell + .coachpulse__cell { border-left: 1px solid var(--border); }
+.coachpulse__cell:hover { background: var(--surface); }
+.coachpulse__cell:active { transform: scale(0.98); }
+.coachpulse__cell b {
+  display: inline-flex; align-items: center; min-height: 26px;
+  font-family: var(--display); font-size: var(--t-xl); font-weight: var(--w-bold); line-height: 1;
+  letter-spacing: -0.03em; font-variant-numeric: tabular-nums; color: var(--tone);
+}
+.coachpulse__cell span { font-size: var(--t-xs); line-height: 1.3; }
+.coachpulse__cell--hot { --tone: var(--coral); }
+.coachpulse__cell--warm { --tone: var(--gold); }
+.coachpulse__cell--calm { --tone: var(--prime-text); }
+.coachpulse__cell--tips { --tone: var(--violet-text); }
+.coachpulse__cell--news { --tone: var(--text-faint); }
+.coachpulse__cell--news.is-new { --tone: var(--prime-text); }
+.coachpulse__cell--hot b::after {
+  content: ''; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--coral);
+  box-shadow: 0 0 0 0 rgba(251, 113, 133, 0.6); animation: coachpulse-ping 2s var(--ease-out) infinite;
+}
+@keyframes coachpulse-ping { 0% { box-shadow: 0 0 0 0 rgba(251, 113, 133, 0.55); } 70%, 100% { box-shadow: 0 0 0 7px rgba(251, 113, 133, 0); } }
+
+/* Needs attention, in the panel: a small heading between the to-do list and the news. */
+.coachhub__kicker {
+  margin: var(--s2) 0 0; font-size: var(--t-2xs); font-weight: var(--w-semi);
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-faint);
+}
+
+/* Four tabs in the panel: each as wide as its words, sliding sideways on a narrow phone. */
+.shopcoach__seg { overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+.shopcoach__seg::-webkit-scrollbar { display: none; }
+.shopcoach__seg button { flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; padding-left: 10px; padding-right: 10px; }
+.shopcoach__segcount {
+  display: inline-grid; place-items: center; min-width: 17px; height: 17px; margin-left: 5px; padding: 0 4px;
+  border-radius: var(--r-pill); background: var(--coral); color: #fff;
+  font-size: var(--t-2xs); font-weight: var(--w-bold); line-height: 1; font-variant-numeric: tabular-nums;
+}
+@media (max-width: 520px) {
+  .shopcoach__seg button { font-size: var(--t-xs); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .coachpulse__cell--hot b::after { animation: none; }
 }
