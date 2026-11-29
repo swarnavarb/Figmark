@@ -72,3 +72,17 @@
 }
 .wsw__more:hover { background: var(--surface-hover); color: var(--text); }
 
+
+/* A row: the workspace, and an arrow to its public page at the end. */
+.wsw__row { display: flex; align-items: center; gap: 2px; border-radius: var(--r-md); }
+.wsw__row.is-on { background: var(--wsw-soft); }
+.wsw__row > .wsw__item { flex: 1 1 auto; min-width: 0; }
+.wsw__row > .wsw__item.is-on { background: transparent; }
+.wsw__row > .wsw__item.is-on:hover { background: var(--surface-hover); }
+.wsw__page {
+  flex: 0 0 auto; display: grid; place-items: center; width: 36px; height: 36px; margin-right: 4px;
+  border-radius: 50%; color: var(--wsw); background: var(--surface); box-shadow: inset 0 0 0 1px var(--wsw-line);
+  transition: transform var(--dur-1) var(--ease), background-color var(--dur-1) var(--ease);
+}
+.wsw__page:hover, .wsw__page:focus-visible { background: var(--wsw-soft); transform: translateX(2px); }
+@media (prefers-reduced-motion: reduce) { .wsw__page { transition: none; } }

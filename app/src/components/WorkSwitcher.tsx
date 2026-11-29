@@ -4,6 +4,7 @@ import type { StoreAccess } from '@shared/stores';
 import { STORE_KIND_LABELS } from '@shared/service-stores';
 import { api, type MyServicesView } from '../api';
 import { useSession } from '../session';
+import { formatCount } from '../format';
 import { Icon, type IconName } from './ui';
 import '../styles/WorkSwitcher.css';
 
@@ -32,6 +33,10 @@ export interface WorkRole {
   to: string;
   /** Things waiting on you there. */
   waiting: number;
+  /** The public page buyers see, for the arrow beside its name; absent when it has none yet. */
+  page?: string | null;
+  /** Followers, for a shop. */
+  followers?: number | null;
 }
 
 const LAST_KEY = 'figmark.work.last';
@@ -80,7 +85,10 @@ export function rolesOf({ services, shops }: WorkData): WorkRole[] {
   const roles: WorkRole[] = [];
   const own = shops.find((shop) => shop.isOwner);
   if (own) {
-    roles.push({ key: 'shop', label: own.name, sub: 'Your shop', icon: 'tag', tone: 'aqua', to: '/shop', waiting: 0 });
+    roles.push({
+      key: 'shop', label: own.name, sub: 'Your shop', icon: 'tag', tone: 'aqua', to: '/shop', waiting: 0,
+      page: own.handle ? `/${encodeURIComponent(own.handle)}` : null, followers: own.followers ?? null,
+    });
   }
   for (const shop of shops) {
     // Packing a shop's lots is supplier work, listed under Supplier: a shop is
@@ -89,6 +97,7 @@ export function rolesOf({ services, shops }: WorkData): WorkRole[] {
     roles.push({
       key: `manage:${shop.ownerId}`, label: shop.name, sub: 'Shop you help run', icon: 'tag', tone: 'violet',
       to: `/services/manage/${encodeURIComponent(shop.ownerId)}`, waiting: 0,
+      page: shop.handle ? `/${encodeURIComponent(shop.handle)}` : null, followers: shop.followers ?? null,
     });
   }
   for (const store of services?.stores ?? []) {
@@ -102,6 +111,7 @@ export function rolesOf({ services, shops }: WorkData): WorkRole[] {
       tone: forwarder ? 'blue' : 'pink',
       to: `/services/store/${store.kind}/${store.ownerId}`,
       waiting: store.waiting,
+      page: store.status === 'approved' && store.slug ? `/services/${store.kind}/${encodeURIComponent(store.slug)}` : null,
     });
   }
   const crew = services?.crew ?? [];
@@ -215,18 +225,28 @@ export function WorkSwitcher({ title, fallback = null, className }: {
         <div className="wsw__menu" role="menu" aria-label="Switch workspace">
           {roles.map((role) => {
             const on = role === current;
+            const followers = typeof role.followers === 'number'
+              ? ` · ${formatCount(role.followers)} follower${role.followers === 1 ? '' : 's'}` : '';
             return (
-              <Link key={role.key} role="menuitemradio" aria-checked={on} to={role.to}
-                className={`wsw__item wsw--${role.tone}${on ? ' is-on' : ''}`}
-                onClick={() => { remember(role.to); setOpen(false); }}>
-                <span className="wsw__icon" aria-hidden="true"><Icon name={role.icon} size={16} /></span>
-                <span className="wsw__text">
-                  <span className="wsw__name">{role.label}</span>
-                  <span className="wsw__kicker">{role.sub}</span>
-                </span>
-                {role.waiting > 0 && <span className="wsw__count">{role.waiting}</span>}
-                {on && <Icon name="check" size={16} className="wsw__tick" />}
-              </Link>
+              <div key={role.key} className={`wsw__row wsw--${role.tone}${on ? ' is-on' : ''}`}>
+                <Link role="menuitemradio" aria-checked={on} to={role.to}
+                  className={`wsw__item wsw--${role.tone}${on ? ' is-on' : ''}`}
+                  onClick={() => { remember(role.to); setOpen(false); }}>
+                  <span className="wsw__icon" aria-hidden="true"><Icon name={role.icon} size={16} /></span>
+                  <span className="wsw__text">
+                    <span className="wsw__name">{role.label}</span>
+                    <span className="wsw__kicker">{role.sub}{followers}</span>
+                  </span>
+                  {role.waiting > 0 && <span className="wsw__count">{role.waiting}</span>}
+                  {on && <Icon name="check" size={16} className="wsw__tick" />}
+                </Link>
+                {role.page && (
+                  <Link role="menuitem" to={role.page} className="wsw__page" onClick={() => setOpen(false)}
+                    aria-label={`Open ${role.label}'s page`} title="Open the shop page">
+                    <Icon name="right" size={16} />
+                  </Link>
+                )}
+              </div>
             );
           })}
           <div className="wsw__foot">

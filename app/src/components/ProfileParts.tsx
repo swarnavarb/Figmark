@@ -461,6 +461,36 @@ export function ShelfCard({ listing, index }: { listing: PublicProfile['listings
   );
 }
 
+/**
+ * An item that has ended, beside live loot cards on a shop's page: the same
+ * frame and proportions, greyed, with the stamp across its picture and its
+ * state where the live card's details would be - so the row stays even
+ * rather than a bare card stretched to its neighbour's height.
+ */
+export function EndedLootCard({ listing, index }: { listing: PublicProfile['listings'][number]; index: number }) {
+  const state = listing.state === 'sold' ? 'sold' : 'expired';
+  return (
+    <Link to={`/listing/${listing.id}`} style={{ ['--i' as string]: Math.min(index, 12) }}
+      className={`qloot qloot--plain qloot--ended qloot--ended-${state}`}>
+      <Thumb seed={listing.id} label={listing.title} photo={leadPhoto(listing)} className="thumb qloot__art">
+        <span className="qgrade" title="Condition">{listing.condition}</span>
+        <span className={`stamp stamp--${state}`}><span>{STAMPS[state]}</span></span>
+      </Thumb>
+      <div className="qloot__body">
+        <span className="qloot__title">{listing.title}</span>
+        <span className="qloot__price qloot__price--ended">{formatMoney(listing.priceMinor, listing.currency)}</span>
+        <span className="qloot__meta">
+          {state === 'sold' ? 'Sold out - ask the shop about a restock' : 'Ended - no longer on sale'}
+        </span>
+        <span className="qloot__foot qloot__endedfoot">
+          <span>{state === 'sold' ? 'Sold out' : 'Expired'}</span>
+          <span><Icon name="heart" size={12} /> {formatCount(listing.likeCount)}</span>
+        </span>
+      </div>
+    </Link>
+  );
+}
+
 /* ── Reviews ───────────────────────────────────────────────────────────── */
 
 /**

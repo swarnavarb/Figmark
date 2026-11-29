@@ -6309,6 +6309,18 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 .qloot--epic { --qb-glow: rgba(168, 85, 247, 0.24); }
 .qloot--new { --qb-glow: rgba(163, 230, 53, 0.14); }
 
+/* An ended item among live loot cards (EndedLootCard): same frame, greyed, stamped. */
+.qloot--ended { --qr: var(--border); --qb-glow: rgba(148, 163, 184, 0.06); }
+.qloot--ended .qloot__art > :is(img, span:first-child) { filter: grayscale(0.85) brightness(0.55); }
+.qloot--ended .qloot__art .stamp > span { font-size: var(--t-sm); background: rgba(10, 12, 20, 0.55); }
+.qloot--ended .qloot__title { color: var(--text-dim); }
+.qloot__price--ended { color: var(--text-faint); text-decoration: line-through; text-decoration-thickness: 1.5px; }
+.qloot--ended .qloot__meta { white-space: normal; }
+.qloot__endedfoot { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); color: var(--text-faint); }
+.qloot__endedfoot > span:first-child { font-weight: var(--w-semi); letter-spacing: 0.06em; text-transform: uppercase; }
+.qloot__endedfoot > span:last-child { display: inline-flex; align-items: center; gap: 4px; }
+.qloot--ended-sold .qloot__endedfoot > span:first-child { color: #F87171; }
+
 /* A tap presses the card in, springs it back, and the stamp wobbles. */
 .qloot { -webkit-tap-highlight-color: transparent; animation: qloot-in 460ms var(--ease) backwards; }
 /* In reading order, a row at a time: left to right, top to bottom. */
