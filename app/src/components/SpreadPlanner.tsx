@@ -2,10 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { LoyaltyCard } from '@shared/loyalty';
 import type { Listing } from '@shared/models';
-import {
-  KEEP_WARN_SHARE, driveImpact, listingPlanInput, planOffers, suggestDrive,
-  type DriveTarget, type ItemImpact, type ItemPlan,
-} from '@shared/offer-plan';
+import { KEEP_WARN_SHARE, planOffers, type ItemImpact } from '@shared/offer-plan';
 import type { StoreAccess } from '@shared/stores';
 import { ApiRequestError, api, type ShopDrive } from '../api';
 import { formatMoney } from '../format';
@@ -14,6 +11,7 @@ import { useToast } from './Feedback';
 import { OfferPopup, applied, planInputOf, useShopRewards } from './OfferCenter';
 import type { StudioPresets } from './PostStudio';
 import { ErrorNotice } from './ui';
+import { driveCheck, drivable } from '../spreadCheck';
 import '../styles/SpreadPlanner.css';
 
 /**
@@ -29,12 +27,6 @@ import '../styles/SpreadPlanner.css';
 const money = (minor: number) => formatMoney(minor, 'INR');
 const pct = (share: number) => `${Math.max(0, Math.round(share * 100))}%`;
 const SHOWN = 6;
-
-/** What a running drive covers, as the check reads it: a drop is checked like the whole shop. */
-function targetOf(drive: ShopDrive): DriveTarget {
-  const target = drive.referral.target;
-  return target.kind === 'listing' ? { kind: 'listing', listingId: target.listingId } : { kind: 'shop' };
-}
 
 function aboutWords(drive: ShopDrive): string {
   const target = drive.referral.target;
@@ -56,7 +48,7 @@ export function SpreadPlanner({ store, onStart }: { store: StoreAccess; onStart:
         api.shopSpread(store.ownerId).catch(() => ({ drive: null, drives: [] as ShopDrive[] })),
         api.myLoyaltyCards().catch(() => ({ cards: [] as LoyaltyCard[] })),
       ]);
-      setItems(listings.listings.filter((listing) => listing.status === 'active' && !listing.privateFor));
+      setItems(drivable(listings.listings));
       setDrives(spread.drives ?? (spread.drive ? [spread.drive] : []));
       setCards(loyalty.cards);
     } catch (err) {
@@ -65,16 +57,7 @@ export function SpreadPlanner({ store, onStart }: { store: StoreAccess; onStart:
   }, [store.ownerId]);
   useEffect(() => { void load(); }, [load]);
 
-  const plans: ItemPlan[] = useMemo(() => (items ?? []).map((listing) => ({
-    id: listing.id, title: listing.title, input: listingPlanInput(listing, cards, money),
-  })), [items, cards]);
-  const running = drives[0] ?? null;
-  const suggestion = useMemo(() => (running ? null : suggestDrive(plans)), [running, plans]);
-  const impact = useMemo(() => {
-    if (running) return driveImpact({ rewardMinor: running.referral.rewardMinor, welcomeMinor: running.referral.welcomeMinor ?? 0 }, targetOf(running), plans);
-    if (suggestion) return driveImpact(suggestion, suggestion.target, plans);
-    return driveImpact({ rewardMinor: 0, welcomeMinor: 0 }, { kind: 'shop' }, plans);
-  }, [running, suggestion, plans]);
+  const { running, suggestion, impact, needs } = useMemo(() => driveCheck(items ?? [], drives, cards), [items, drives, cards]);
 
   if (error) return <ErrorNotice message={error} />;
   if (!items) return null;
@@ -87,11 +70,10 @@ export function SpreadPlanner({ store, onStart }: { store: StoreAccess; onStart:
     );
   }
 
-  const needs = impact.rows.filter((row) => row.overlaps.length > 0 || row.worst.keptShare < KEEP_WARN_SHARE);
   const rows = all ? impact.rows : impact.rows.slice(0, SHOWN);
 
   return (
-    <section className="sengage__block spl">
+    <section id="spread-check" className="sengage__block spl">
       <h3>📣 Spread the word: check your items</h3>
       <p className="spl__note">
         A drive pays on top of what each item already gives. Here is every listed item&apos;s worst case - a new buyer

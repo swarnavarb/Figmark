@@ -5,7 +5,9 @@ import type { Listing } from '@shared/models';
 import type { StoreAccess } from '@shared/stores';
 import { FIX_KIND_LABELS } from '@shared/listing-fix';
 import { PRIME_DAYS, PRIME_FOREVER, PRIME_STEP, type PrimeStatus } from '@shared/prime';
-import { api, type AppNotification, type PostCard } from '../api';
+import { api, type AppNotification, type PostCard, type ShopDrive } from '../api';
+import type { ItemImpact } from '@shared/offer-plan';
+import { driveCheck, drivable } from '../spreadCheck';
 import { waitingOnShop } from '../engage';
 import { timeAgo } from '../format';
 import { EditListingDialog } from './Buy';
@@ -57,12 +59,23 @@ const plural = (count: number, one: string, many = `${one}s`) => `${count} ${cou
  * view: the tabs sit under the coach, so without this the page changed
  * off-screen and the tap looked like it did nothing.
  */
-export function jumpToShopTabs() {
+export function jumpToShopTabs(target?: string) {
+  const scrollTo = (el: Element) => {
+    const top = el.getBoundingClientRect().top + window.scrollY - 72;
+    window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+  };
   window.setTimeout(() => {
     const tabs = document.querySelector('.selltabs');
-    if (!tabs) return;
-    const top = tabs.getBoundingClientRect().top + window.scrollY - 72;
-    window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    if (!target) { if (tabs) scrollTo(tabs); return; }
+    // A block inside the tab loads after it opens: wait for it a little, else stop at the tabs.
+    let tries = 0;
+    const look = () => {
+      const el = document.querySelector(target);
+      if (el) return scrollTo(el);
+      if (++tries < 25) return void window.setTimeout(look, 120);
+      if (tabs) scrollTo(tabs);
+    };
+    look();
   }, 140);
 }
 
@@ -72,6 +85,8 @@ export function useAttention(store: StoreAccess, signals: CoachSignals | null, o
   const [fixes, setFixes] = useState<Listing[]>([]);
   const [games, setGames] = useState<PostCard[]>([]);
   const [editing, setEditing] = useState<Listing | null>(null);
+  /** Items Spread the word says need a fix: the same check as Engage → "check your items". */
+  const [spreadNeeds, setSpreadNeeds] = useState<ItemImpact[]>([]);
   const base = store.isOwner ? '/shop' : `/services/manage/${encodeURIComponent(store.ownerId)}`;
   const canPost = store.permissions.includes('posts');
 
@@ -83,14 +98,23 @@ export function useAttention(store: StoreAccess, signals: CoachSignals | null, o
     if (!canPost) return;
     let live = true;
     void api.shopGames(store.ownerId).then((result) => live && setGames(result.posts)).catch(() => undefined);
+    void Promise.all([
+      api.myListings(store.ownerId),
+      api.shopSpread(store.ownerId).catch(() => ({ drive: null, drives: [] as ShopDrive[] })),
+      api.myLoyaltyCards().catch(() => ({ cards: [] })),
+    ]).then(([listings, spread, loyalty]) => {
+      if (!live) return;
+      const items = drivable(listings.listings);
+      setSpreadNeeds(items.length ? driveCheck(items, spread.drives ?? (spread.drive ? [spread.drive] : []), loyalty.cards).needs : []);
+    }).catch(() => undefined);
     return () => { live = false; };
   }, [store.ownerId, canPost]);
 
   /** A shop tab: close the coach, open the tab, and scroll it into view. */
-  const tab = useCallback((name: string, extra = '') => {
+  const tab = useCallback((name: string, extra = '', target?: string) => {
     onLeave();
     navigate(`${base}?tab=${name}${extra}`);
-    jumpToShopTabs();
+    jumpToShopTabs(target);
   }, [base, navigate, onLeave]);
 
   const rows = useMemo(() => {
@@ -150,6 +174,22 @@ export function useAttention(store: StoreAccess, signals: CoachSignals | null, o
       out.push({ id: 'spread', level: 'soon', icon: 'megaphone', title: `Spread the word ends in ${hours}h`,
         line: `${plural(drive.joined, 'person', 'people')} joined so far. Share it once more before it closes.`, go: () => tab('engage') });
     }
+    // Spread the word's own check: an item whose rewards overlap, or that keeps too little once a drive pays.
+    const SPREAD_SHOWN = 3;
+    for (const item of spreadNeeds.slice(0, SPREAD_SHOWN)) {
+      const issues = item.overlaps.map((overlap) => overlap.title);
+      out.push({
+        id: `spread:${item.id}`, level: 'soon', icon: 'megaphone', title: `Spread the word: fix ${item.title}`,
+        line: `${issues.length ? `${issues.join(' · ')} · ` : ''}keeps ${Math.max(0, Math.round(item.worst.keptShare * 100))}% of its price`,
+        go: () => tab('engage', '', '#spread-check'),
+      });
+    }
+    if (spreadNeeds.length > SPREAD_SHOWN) {
+      out.push({
+        id: 'spread:more', level: 'soon', icon: 'megaphone', title: `${spreadNeeds.length - SPREAD_SHOWN} more items to fix for Spread the word`,
+        line: 'Check your items under Grow → Engage.', go: () => tab('engage', '', '#spread-check'),
+      });
+    }
     if (listings.expired > 0) {
       out.push({ id: 'expired', level: 'later', icon: 'tag', title: `${plural(listings.expired, 'listing')} expired`,
         line: 'Relist the ones still worth selling.', go: () => tab('items', '&shelf=expired') });
@@ -163,7 +203,7 @@ export function useAttention(store: StoreAccess, signals: CoachSignals | null, o
         line: 'Three photos and a clear description sell more.', go: () => tab('items', '&find=thin') });
     }
     return out;
-  }, [fixes, games, signals, tab]);
+  }, [fixes, games, spreadNeeds, signals, tab]);
 
   const dialog = editing && (
     <EditListingDialog listing={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); loadFixes(); }} />
@@ -268,18 +308,18 @@ export function CoachPulse({ attention, urgent, tips, fresh, onOpen }: {
 }) {
   const tone = urgent > 0 ? 'hot' : attention > 0 ? 'warm' : 'calm';
   return (
-    <div className="coachpulse" role="group" aria-label="Your shop today">
+    <div className="coachpulse" role="group" aria-label={`Your shop today${urgent ? `, ${urgent} urgent` : ''}`}>
       <button type="button" className={`coachpulse__cell coachpulse__cell--${tone}`} onClick={() => onOpen('attention')}>
         <b>{attention > 0 ? attention : <Icon name="check" size={16} />}</b>
-        <span>{attention === 0 ? 'All clear' : urgent > 0 ? `Need attention · ${urgent} urgent` : 'Need attention'}</span>
+        <span>{attention === 0 ? 'All clear' : 'Need attention'}</span>
       </button>
       <button type="button" className="coachpulse__cell coachpulse__cell--tips" onClick={() => onOpen('today')}>
         <b>{tips}</b>
-        <span>{tips === 1 ? 'Tip to grow today' : 'Tips to grow today'}</span>
+        <span>{tips === 1 ? 'Tip today' : 'Tips today'}</span>
       </button>
       <button type="button" className={`coachpulse__cell coachpulse__cell--news${fresh ? ' is-new' : ''}`} onClick={() => onOpen('attention')}>
         <b>{fresh}</b>
-        <span>{fresh === 1 ? 'New sell update' : 'New sell updates'}</span>
+        <span>{fresh === 1 ? 'New update' : 'New updates'}</span>
       </button>
     </div>
   );
