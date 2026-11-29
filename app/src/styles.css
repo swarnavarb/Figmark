@@ -9593,6 +9593,15 @@ html.is-installed, html.is-installed body { overscroll-behavior-y: none; }
 @keyframes probadge-sheen { 0%, 60% { transform: translateX(-120%); } 100% { transform: translateX(120%); } }
 @media (prefers-reduced-motion: reduce) { .probadge-sport::after { animation: none; display: none; } }
 
+/* PRIME: the same racing number, in aqua green - the shop coach, earned with followers. */
+.probadge-sport.primebadge {
+  color: #002A22;
+  background:
+    repeating-linear-gradient(115deg, rgba(255, 255, 255, 0.0) 0 6px, rgba(255, 255, 255, 0.24) 6px 8px),
+    linear-gradient(100deg, #A7F3D0 0%, #2DD4BF 42%, #14B8A6 68%, #0EA5E9 100%);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.4) inset, 2px 2px 0 rgba(14, 165, 233, 0.5), 0 0 12px rgba(45, 212, 191, 0.38);
+}
+
 /* A Pro tool, shut: its name, the ⓘ, and the way in. */
 .prolock {
   display: grid; gap: var(--s3); padding: var(--s4); border-radius: var(--r-lg);

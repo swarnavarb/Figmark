@@ -20,7 +20,8 @@ const { coachRoute, coachEventsRoute, opsCoachRoute } = await import(new URL('co
 const coach = await import(new URL('shared/coach.js', dist));
 const clog = await import(new URL('shared/coach-log.js', dist));
 const learn = await import(new URL('shared/coach-learn.js', dist));
-const { coachAnswerRoute } = await import(new URL('coach-routes.js', fns));
+const { coachAnswerRoute, coachChatRoute } = await import(new URL('coach-routes.js', fns));
+const prime = await import(new URL('shared/prime.js', dist));
 const { getRepository } = await import(new URL('api/src/data/index.js', dist));
 
 const ctx = { error: () => {}, log: () => {}, warn: () => {}, info: () => {} };
@@ -523,16 +524,49 @@ console.log('GET /api/me/coach');
 const session = await login(req({ body: { identifier: fixtures.DEMO_EMAIL, password: fixtures.DEMO_PASSWORD } }), ctx);
 const shop = { id: session.jsonBody.user.id, headers: { authorization: `Bearer ${session.jsonBody.token}` } };
 
-await check('the coach is a Pro tool: a shop without Pro is refused by the server, not only hidden', async () => {
+await check('Prime: every 20 followers opens 15 days, a milestone counts once, and 100 opens it for good', () => {
+  const day = 86_400_000;
+  const now = Date.parse('2026-06-01T00:00:00Z');
+  assert.equal(prime.primeAfter(null, 19, now).changed, false, 'nothing below 20');
+  const first = prime.primeAfter(null, 20, now);
+  assert.equal(first.unlocked, 'days');
+  assert.equal(Date.parse(first.prime.until), now + 15 * day);
+  // Dropping back and climbing to 20 again earns nothing more.
+  assert.equal(prime.primeAfter(first.prime, 20, now + day).changed, false);
+  // 40 adds 15 days onto what is left.
+  const second = prime.primeAfter(first.prime, 40, now + day);
+  assert.equal(Date.parse(second.prime.until), now + 30 * day);
+  // A shop already past several milestones is given one window, not a pile.
+  assert.equal(Date.parse(prime.primeAfter(null, 85, now).prime.until), now + 15 * day);
+  const forever = prime.primeAfter(second.prime, 100, now);
+  assert.equal(forever.unlocked, 'forever');
+  assert.equal(prime.primeStatus(forever.prime, 60, false, now + 400 * day).via, 'forever', 'for good, even after followers drop');
+  assert.equal(prime.primeStatus(first.prime, 25, false, now + 16 * day).open, false, 'a window that ran out shuts the coach');
+  assert.equal(prime.primeStatus(first.prime, 25, false, now + 16 * day).next, 40);
+  assert.equal(prime.primeStatus(null, 3, true, now).via, 'pro', 'Pro shops have the coach too');
+});
+
+await check('the coach is Prime: a shop without followers or Pro is refused by the server, not only hidden', async () => {
   const repository = await getRepository();
   const owner = await repository.getUserById(shop.id);
   owner.pro = { until: null, history: [] };
+  owner.sellerProfile.followerCount = 5;
+  owner.sellerProfile.prime = null;
   await repository.updateUser(owner);
   for (const [route, body] of [[coachRoute, undefined], [coachEventsRoute, { seen: ['post'] }], [coachAnswerRoute, { source: 'market', helpful: true }]]) {
     const out = await route(req({ headers: shop.headers, body }), ctx);
     assert.equal(out.status, 402, JSON.stringify(out.jsonBody));
-    assert.equal(out.jsonBody.error, 'pro_required');
+    assert.equal(out.jsonBody.error, 'prime_required');
   }
+  // 20 followers opens it, without Pro - but the AI chat inside stays Pro.
+  const grown = await repository.getUserById(shop.id);
+  grown.sellerProfile.followerCount = 20;
+  await repository.updateUser(grown);
+  assert.equal((await coachRoute(req({ headers: shop.headers }), ctx)).status, 200);
+  assert.ok((await repository.getUserById(shop.id)).sellerProfile.prime.until, 'the window is saved on the shop');
+  const chat = await coachChatRoute(req({ headers: shop.headers, body: { turns: [{ role: 'user', content: 'How do I price?' }] } }), ctx);
+  assert.equal(chat.status, 402, JSON.stringify(chat.jsonBody));
+  assert.equal(chat.jsonBody.error, 'pro_required');
   // From here on the demo shop is Pro.
   const pro = await repository.getUserById(shop.id);
   pro.pro = { until: new Date(Date.now() + 30 * 86_400_000).toISOString(), history: [] };

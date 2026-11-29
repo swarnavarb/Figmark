@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { storeCreditLeft } from '../../shared/play.js';
 import {
-  DEFAULT_PRICING, PRO_FEATURES, buildStatement, reconcileFeeBook, cleanPricing, feeTermsFor, gstFor, gstSplit, platformFee, proLocked, saleFee,
+  DEFAULT_PRICING, PRO_FEATURES, buildStatement, reconcileFeeBook, cleanPricing, feeTermsFor, gstFor, gstSplit, isProActive, platformFee, proLocked, saleFee,
   type FeeBookEntry, type FeeKind, type ProFeatureId, type FeeLine, type FeeSettlement, type FeeStatement, type FeeTerms, type Pricing,
 } from '../../shared/billing.js';
 import type { Order, User } from '../../shared/models.js';
+import { primeAfter, primeStatus, type PrimeStatus } from '../../shared/prime.js';
 import type { OrderStatus } from '../../shared/enums.js';
 import { orderMoney, rupees } from '../../shared/payments.js';
 import { STORE_KINDS, storeOf } from '../../shared/service-stores.js';
@@ -449,4 +450,36 @@ export async function proRefusal(
   if (!proLocked(feature, pricing.pro, owner?.pro ?? null)) return null;
   const title = PRO_FEATURES.find((entry) => entry.id === feature)?.title ?? 'This';
   return { status: 402, jsonBody: { error: 'pro_required', message: `${title} is part of Pro. Subscribe to Pro to unlock it.` } };
+}
+
+/* ── Prime, enforced ─────────────────────────────────────────────────────── */
+
+/**
+ * Whether the shop coach is open for this shop (shared/prime.ts). A shop
+ * that passed a follower milestone before Prime existed, or whose count was
+ * put right since, is caught up here, so the status never lags the count.
+ */
+export async function primeFor(repository: Repo, owner: User, now = Date.now()): Promise<PrimeStatus> {
+  const profile = owner.sellerProfile;
+  if (!profile) return primeStatus(null, 0, isProActive(owner.pro, now), now);
+  const followers = profile.followerCount ?? 0;
+  const next = primeAfter(profile.prime, followers, now);
+  if (next.changed) {
+    profile.prime = next.prime;
+    await repository.updateUser(owner).catch(() => undefined);
+  }
+  return primeStatus(profile.prime, followers, isProActive(owner.pro, now), now);
+}
+
+/** Why the shop coach is shut for this shop, as an HTTP refusal, or null when it is open. */
+export async function primeRefusal(repository: Repo, owner: User) {
+  const status = await primeFor(repository, owner);
+  if (status.open) return null;
+  return {
+    status: 402,
+    jsonBody: {
+      error: 'prime_required',
+      message: `The shop coach is part of Prime. Every 20 followers unlocks it for 15 days, and 100 followers unlocks it for good.`,
+    },
+  };
 }

@@ -1,5 +1,6 @@
 import type { CoachPlan, CoachSignals } from '@shared/coach';
 import type { OwnResults } from '@shared/coach-log';
+import type { PrimeStatus } from '@shared/prime';
 import type { PhotoAnalysis } from '@shared/photo-scan';
 import type { PayoutSummary } from '@shared/payouts';
 import type { DnaAsk, DnaCheck, DnaLinkKind, DnaManage, DnaSummary, DnaView } from '@shared/dna';
@@ -2970,6 +2971,8 @@ export interface ProStatus {
   enabled: boolean;
   active: boolean;
   locked: Record<ProFeatureId, boolean>;
+  /** The shop coach, earned with followers (shared/prime.ts). */
+  prime?: PrimeStatus;
 }
 
 export interface GiftsView {

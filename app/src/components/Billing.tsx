@@ -4,6 +4,7 @@ import {
   PRO_FEATURES, bandFor, bandWords, gstSplit, isProActive, platformFee,
   type FeeKind, type Pricing, type ProFeatureId,
 } from '@shared/billing';
+import type { PrimeStatus } from '@shared/prime';
 import { api, type ProStatus } from '../api';
 import { useSession } from '../session';
 import { formatMoney } from '../format';
@@ -73,6 +74,35 @@ export function useProLocked(feature: ProFeatureId, ownerId?: string | null): bo
   return locked;
 }
 
+/**
+ * Whether the shop coach (Prime, shared/prime.ts) is open for the store in
+ * hand, from the same status read as the Pro locks; null while it is being found out.
+ */
+export function usePrime(ownerId?: string | null): PrimeStatus | null {
+  const { user } = useSession();
+  const fromContext = useContext(ProOwner);
+  const owner = ownerId ?? fromContext ?? user?.id ?? null;
+  const [prime, setPrime] = useState<PrimeStatus | null>(null);
+  useEffect(() => {
+    if (!owner) {
+      setPrime(null);
+      return;
+    }
+    let live = true;
+    let read = statusReads.get(owner);
+    if (!read) {
+      read = api.proStatus(owner);
+      statusReads.set(owner, read);
+      read.catch(() => statusReads.delete(owner));
+    }
+    // A status that cannot be read shows the coach locked; the server decides either way.
+    read.then((status) => live && setPrime(status.prime ?? null))
+      .catch(() => live && setPrime({ open: false, via: null, until: null, daysLeft: 0, followers: 0, next: 20 }));
+    return () => { live = false; };
+  }, [owner]);
+  return prime;
+}
+
 /* ── The badge ───────────────────────────────────────────────────────────── */
 
 /** PRO beside a store's name: slanted, striped, in motion. */
@@ -80,6 +110,15 @@ export function ProBadge({ size = 'sm', title = 'Pro store' }: { size?: 'sm' | '
   return (
     <span className={`probadge-sport probadge-sport--${size}`} title={title} aria-label={title}>
       <span aria-hidden="true">PRO</span>
+    </span>
+  );
+}
+
+/** PRIME beside the shop coach: the Pro badge's shape, in aqua green. */
+export function PrimeBadge({ size = 'sm', title = 'Prime' }: { size?: 'sm' | 'md'; title?: string }) {
+  return (
+    <span className={`probadge-sport probadge-sport--${size} primebadge`} title={title} aria-label={title}>
+      <span aria-hidden="true">PRIME</span>
     </span>
   );
 }
