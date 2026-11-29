@@ -626,3 +626,217 @@
   .needfix__item { grid-template-columns: auto minmax(0, 1fr); }
   .needfix__item .btn { grid-column: 1 / -1; }
 }
+
+/* ── Prime (components/CoachHub.tsx) ──────────────────────────────────────
+   The coach is Prime now: earned with followers. Aqua green carries it - the
+   card's edge, the mark, the track - so it reads apart from Pro's gold. */
+
+.shopcoach--prime {
+  --prime: #14B8A6;
+  --prime-text: #5EEAD4;
+  --prime-soft: rgba(45, 212, 191, 0.14);
+  background:
+    radial-gradient(130% 120% at 0% 0%, rgba(45, 212, 191, 0.16), transparent 58%) padding-box,
+    radial-gradient(90% 80% at 100% 0%, rgba(124, 58, 237, 0.10), transparent 60%) padding-box,
+    linear-gradient(var(--surface), var(--surface)) padding-box,
+    linear-gradient(140deg, rgba(45, 212, 191, 0.8), rgba(14, 165, 233, 0.45) 48%, rgba(124, 58, 237, 0.3)) border-box;
+  box-shadow: 0 18px 40px -26px rgba(20, 184, 166, 0.6);
+}
+.shopcoach--prime .shopcoach__mark {
+  background: linear-gradient(145deg, #2DD4BF, #0E7490);
+  color: #ECFEFF;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 6px 14px -6px rgba(20, 184, 166, 0.8);
+}
+.shopcoach--prime .shopcoach__title { flex-wrap: wrap; row-gap: 4px; }
+.shopcoach--prime .shopcoach__title .probadge-sport { margin-left: 0; }
+.shopcoach--prime.shopcoach--folded:hover { border-color: var(--prime); }
+.shopcoach--prime .shopcoach__act:hover { border-color: var(--prime); }
+.shopcoach__act .probadge { flex: none; }
+
+/* Where the shop stands: days left, for good, or with Pro. */
+.primechip {
+  display: inline-flex; align-items: center; padding: 1px 8px; border-radius: var(--r-pill);
+  font-family: inherit; font-size: var(--t-2xs); font-weight: var(--w-semi); letter-spacing: 0;
+  color: var(--prime-text); background: var(--prime-soft); border: 1px solid color-mix(in srgb, var(--prime) 30%, transparent);
+}
+.primechip--forever::before { content: '★'; margin-right: 4px; font-size: 0.9em; }
+
+/* The next best step, named, now that it sits under the to-do list. */
+.shopcoach__kicker {
+  grid-column: 1 / -1; margin-bottom: -4px;
+  font-size: var(--t-2xs); font-weight: var(--w-semi); letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-faint);
+}
+
+/* ── Needs attention: one list, worst first ───────────────────────────── */
+
+.coachhub { display: grid; gap: var(--s2); scroll-margin-top: 80px; }
+.coachhub__top { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
+.coachhub__tabs {
+  display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--r-pill);
+  background: var(--surface-2); border: 1px solid var(--border);
+}
+.coachhub__tabs button {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 12px;
+  border: 0; border-radius: var(--r-pill); background: transparent; color: var(--text-dim);
+  font: inherit; font-size: var(--t-sm); font-weight: var(--w-semi); cursor: pointer;
+  transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
+}
+.coachhub__tabs button:hover { color: var(--text); }
+.coachhub__tabs button.is-on {
+  background: var(--surface); color: var(--text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 1px var(--border);
+}
+.coachhub__count {
+  display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--r-pill);
+  font-size: var(--t-2xs); font-weight: var(--w-bold); line-height: 1; font-variant-numeric: tabular-nums;
+  background: var(--border-strong); color: var(--text);
+}
+.coachhub__count.is-hot { background: var(--coral); color: #fff; }
+.coachhub__count.is-new { background: var(--prime); color: #fff; }
+
+.coachhub__list {
+  display: grid; margin: 0; padding: 0; list-style: none;
+  border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; background: var(--surface);
+}
+.coachhub__list > li + li { border-top: 1px solid var(--border); }
+.coachhub__list > li { animation: coachhub-in 280ms var(--ease-out) both; }
+.coachhub__list > li:nth-child(2) { animation-delay: 40ms; }
+.coachhub__list > li:nth-child(3) { animation-delay: 80ms; }
+.coachhub__list > li:nth-child(n + 4) { animation-delay: 110ms; }
+@keyframes coachhub-in { from { opacity: 0; transform: translateY(4px); } }
+
+.coachhub__row, .coachhub__news {
+  --lvl: var(--text-faint);
+  --lvl-soft: var(--surface-2);
+  position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s3);
+  width: 100%; padding: 10px var(--s3) 10px 14px; border: 0; background: transparent; color: var(--text);
+  font: inherit; text-align: left; cursor: pointer;
+  transition: background-color 140ms var(--ease-out);
+}
+.coachhub__row::before {
+  content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--lvl);
+}
+.coachhub__row--now { --lvl: var(--coral); --lvl-soft: var(--coral-soft); }
+.coachhub__row--soon { --lvl: var(--gold); --lvl-soft: var(--q-gold-soft); }
+.coachhub__row--later { --lvl: var(--prime); --lvl-soft: var(--prime-soft); }
+.coachhub__row:hover, .coachhub__news:hover { background: var(--surface-2); }
+.coachhub__row:active, .coachhub__news:active { background: var(--surface-2); transform: scale(0.995); }
+.coachhub__row > svg, .coachhub__news > time { color: var(--text-faint); transition: transform 160ms var(--ease-out), color 160ms var(--ease-out); }
+.coachhub__row:hover > svg { transform: translateX(2px); color: var(--text); }
+.coachhub__icon {
+  display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r-md);
+  background: var(--lvl-soft); color: var(--lvl);
+}
+.coachhub__photo { width: 32px; height: 32px; border-radius: var(--r-md); object-fit: cover; box-shadow: 0 0 0 2px var(--lvl-soft); }
+.coachhub__text { display: grid; gap: 1px; min-width: 0; }
+.coachhub__text b {
+  font-size: var(--t-sm); font-weight: var(--w-semi); line-height: 1.35;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.coachhub__text > span {
+  color: var(--text-dim); font-size: var(--t-xs); line-height: 1.4;
+  overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical;
+}
+.coachhub__row:hover .coachhub__text > span, .coachhub__row:focus-visible .coachhub__text > span { -webkit-line-clamp: 2; }
+
+.coachhub__news { grid-template-columns: 8px minmax(0, 1fr) auto; }
+.coachhub__news > time { font-size: var(--t-2xs); white-space: nowrap; align-self: start; padding-top: 2px; }
+.coachhub__dot { width: 8px; height: 8px; border-radius: 50%; background: transparent; }
+.coachhub__news.is-new .coachhub__dot { background: var(--prime); box-shadow: 0 0 0 3px var(--prime-soft); }
+.coachhub__news:not(.is-new) .coachhub__text b { font-weight: var(--w-medium); color: var(--text-dim); }
+
+.coachhub__more {
+  justify-self: start; display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px;
+  border: 0; background: none; color: var(--prime-text); font: inherit; font-size: var(--t-xs); font-weight: var(--w-semi); cursor: pointer;
+}
+.coachhub__more:hover { text-decoration: underline; text-underline-offset: 3px; }
+.coachhub__quiet { margin: 0; color: var(--text-faint); font-size: var(--t-xs); }
+
+.coachhub__clear {
+  display: flex; align-items: center; gap: var(--s3); padding: var(--s3);
+  border: 1px solid color-mix(in srgb, var(--prime) 28%, transparent); border-radius: var(--r-lg); background: var(--prime-soft);
+}
+.coachhub__clear b { font-size: var(--t-sm); }
+.coachhub__clear p { margin: 0; color: var(--text-dim); font-size: var(--t-xs); }
+.coachhub__clearmark {
+  display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 50%;
+  background: var(--prime); color: #fff; animation: coachhub-pop 420ms var(--ease-out) both;
+}
+@keyframes coachhub-pop { 0% { transform: scale(0.6); opacity: 0; } 70% { transform: scale(1.06); } 100% { transform: scale(1); opacity: 1; } }
+
+.coachhub__wait { display: flex; gap: 6px; padding: var(--s3); }
+.coachhub__wait i { width: 6px; height: 6px; border-radius: 50%; background: var(--text-faint); animation: coachhub-blink 1s ease-in-out infinite; }
+.coachhub__wait i:nth-child(2) { animation-delay: 150ms; }
+.coachhub__wait i:nth-child(3) { animation-delay: 300ms; }
+@keyframes coachhub-blink { 50% { opacity: 0.3; } }
+
+.coachhub__tabs button:focus-visible, .coachhub__row:focus-visible, .coachhub__news:focus-visible, .coachhub__more:focus-visible {
+  outline: 2px solid var(--prime-text); outline-offset: -2px;
+}
+
+/* ── Prime, shut: the follower track ──────────────────────────────────── */
+
+.shopcoach--locked.shopcoach--prime {
+  background:
+    radial-gradient(130% 120% at 0% 0%, rgba(45, 212, 191, 0.12), transparent 58%) padding-box,
+    linear-gradient(var(--surface), var(--surface)) padding-box,
+    linear-gradient(140deg, rgba(45, 212, 191, 0.65), rgba(14, 165, 233, 0.3) 50%, rgba(45, 212, 191, 0.15)) border-box;
+}
+.shopcoach--locked.shopcoach--prime .shopcoach__perks svg { color: var(--prime); }
+.shopcoach--locked.shopcoach--prime .shopcoach__perks .probadge-sport { margin-left: 2px; }
+.shopcoach--prime .shopcoach__unlock { background: linear-gradient(120deg, #2DD4BF, #0EA5E9); color: #04241F; }
+
+.primetrack {
+  display: grid; gap: var(--s3); padding: var(--s3) var(--s4) var(--s4);
+  border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface-2);
+}
+.primetrack__now { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; row-gap: 2px; }
+.primetrack__now b {
+  font-family: var(--display); font-size: var(--t-xl); font-weight: var(--w-bold); line-height: 1;
+  letter-spacing: -0.03em; font-variant-numeric: tabular-nums; color: var(--text);
+}
+.primetrack__now span { color: var(--text-dim); font-size: var(--t-sm); }
+.primetrack__now em {
+  flex-basis: 100%; font-style: normal; font-size: var(--t-sm); font-weight: var(--w-semi); color: var(--prime-text);
+}
+.primetrack__steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin: 0; padding: 0; list-style: none; }
+.primetrack__steps li { display: grid; gap: 6px; }
+.primetrack__bar { position: relative; height: 6px; border-radius: var(--r-pill); background: var(--border); overflow: hidden; }
+.primetrack__bar i {
+  position: absolute; inset: 0; transform-origin: left center; border-radius: inherit;
+  background: linear-gradient(90deg, #2DD4BF, #0EA5E9);
+  transition: transform 700ms var(--ease-out);
+}
+.primetrack__steps li.is-next .primetrack__bar { box-shadow: 0 0 0 1px color-mix(in srgb, var(--prime) 45%, transparent); }
+.primetrack__label {
+  display: inline-flex; align-items: center; gap: 3px; justify-self: end;
+  font-size: var(--t-2xs); font-weight: var(--w-semi); color: var(--text-faint); font-variant-numeric: tabular-nums;
+}
+.primetrack__steps li.is-done .primetrack__label, .primetrack__steps li.is-next .primetrack__label { color: var(--prime-text); }
+.primetrack__steps li.is-forever .primetrack__label { color: var(--gold); }
+.primetrack__rule { margin: 0; color: var(--text-dim); font-size: var(--t-xs); line-height: 1.5; }
+.primetrack__rule b { color: var(--text); font-weight: var(--w-semi); }
+.primetrack__acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+
+/* Ask Figgy without Pro, inside an open coach. */
+.shopcoach__chatlock {
+  display: grid; justify-items: center; gap: var(--s2); padding: var(--s6) var(--s4); text-align: center;
+  border: 1px dashed rgba(245, 158, 11, 0.5); border-radius: var(--r-lg);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.08), rgba(236, 72, 153, 0.06));
+}
+.shopcoach__chatlock b { display: inline-flex; align-items: center; font-size: var(--t-md); }
+.shopcoach__chatlock p { max-width: 36ch; margin: 0; color: var(--text-dim); font-size: var(--t-sm); line-height: 1.5; }
+.shopcoach__chatlock .shopcoach__unlock { justify-self: center; }
+.shopcoach__seg button { white-space: nowrap; }
+.shopcoach__seg .probadge { margin-left: 5px; padding: 0 5px; }
+
+@media (max-width: 520px) {
+  .coachhub__tabs { width: 100%; }
+  .coachhub__tabs button { flex: 1; justify-content: center; padding: 4px 8px; }
+  .primetrack { padding: var(--s3); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .coachhub__list > li, .coachhub__clearmark, .coachhub__wait i { animation: none; }
+  .primetrack__bar i, .coachhub__row, .coachhub__row > svg { transition: none; }
+}

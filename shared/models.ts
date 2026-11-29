@@ -9,6 +9,7 @@ import type { DeliveryEta } from './delivery-eta.js';
 import type { ViewLog } from './seller-data.js';
 import type { CoachLog } from './coach-log.js';
 import type { NotificationCategory } from './notifications.js';
+import type { PrimeState } from './prime.js';
 import type { LotRoute } from './routes.js';
 import type { ShopTag } from './shop-tags.js';
 import type { AppliedOffer, ListingOffer, Perk } from './offers.js';
@@ -667,6 +668,8 @@ export interface SellerProfile {
   growth?: StoreGrowthState;
   /** Open, paused or stopped for orders (shared/shop-status.ts). Absent means open. */
   orderStatus?: ShopOrderStatus | null;
+  /** The shop coach's Prime windows, earned with followers (shared/prime.ts). */
+  prime?: PrimeState | null;
 }
 
 /**

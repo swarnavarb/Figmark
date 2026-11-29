@@ -985,7 +985,7 @@ label.rdy__line { cursor: pointer; }
   text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
 }
 .shophead__drop:hover { color: #fff; filter: brightness(1.08); }
-.shophead__drop .probadge { margin-left: 2px; text-shadow: none; }
+.shophead__drop .probadge-sport { margin-left: 2px; text-shadow: none; }
 @keyframes shophead-drop { from { background-position: 0% 50%; } to { background-position: 100% 50%; } }
 @media (prefers-reduced-motion: reduce) { .shophead__drop { animation: none; } }
 .statuspill {

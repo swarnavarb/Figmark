@@ -1,5 +1,5 @@
 import { GiveMoneyPanel } from '../components/GiveMoney';
-import { CancelFlagBanner, FeeLockBanner, ProGate, ProOwnerProvider, useProLocked } from '../components/Billing';
+import { CancelFlagBanner, FeeLockBanner, ProBadge, ProGate, ProOwnerProvider, usePrime, useProLocked } from '../components/Billing';
 import { OfferRefundChoice } from '../components/OfferRefundChoice';
 import { confirmAsk, confirmSentence } from '../components/Ask';
 import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
@@ -419,6 +419,9 @@ function ShopConsole({ store, onChanged }: { store: StoreAccess; onChanged: () =
   };
   const canList = store.permissions.includes('listings');
   const dropLocked = useProLocked('powerSale', store.ownerId) === true;
+  // While the coach (Prime) is open, its Needs attention says all this; "Needs you" steps aside, and comes back if Prime lapses.
+  const coachShown = canList || isAdmin;
+  const coachOpen = usePrime(store.ownerId)?.open === true && coachShown;
   const { data, failed } = useSellData(store.ownerId, active);
 
   return (
@@ -459,16 +462,16 @@ function ShopConsole({ store, onChanged }: { store: StoreAccess; onChanged: () =
             <Link to={dropLocked ? '/pro' : `/shop/power-sale?store=${encodeURIComponent(store.ownerId)}`}
               className="btn shophead__btn shophead__drop"
               title={dropLocked ? 'Live drops are part of Pro' : 'Start a live drop'}>
-              <span aria-hidden="true">⚡️</span> Live Drop <span className="probadge">PRO</span>
+              <span aria-hidden="true">⚡️</span> Live Drop <ProBadge title="Part of Pro" />
             </Link>
           </div>
         )}
       </header>
 
-      <NeedsYou store={store} todo={data?.todo ?? null} section={active} onGo={setSection} />
+      {!coachOpen && <NeedsYou store={store} todo={data?.todo ?? null} section={active} onGo={setSection} />}
 
-      {/* What to do next and when, with a button into the tool for it. */}
-      {(canList || isAdmin) && <ShopCoach store={store} />}
+      {/* What needs the shop, what to do next and when, with a button into the tool for each. */}
+      {coachShown && <ShopCoach store={store} />}
 
       <nav className="selltabs" role="tablist" aria-label="Shop">
         {groups.map((group) => (

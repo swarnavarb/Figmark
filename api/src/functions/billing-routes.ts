@@ -16,7 +16,7 @@ import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { audited } from '../audit.js';
 import {
-  loadFeeIndex, loadPricing, recordEarning, refreshFees, savePricing, settleFees,
+  loadFeeIndex, loadPricing, primeFor, recordEarning, refreshFees, savePricing, settleFees,
 } from '../billing.js';
 import { loadLedger, mutateList } from '../community.js';
 import { tooFast } from '../rate-limit.js';
@@ -177,6 +177,7 @@ async function proStatus(request: HttpRequest, _context: InvocationContext) {
     enabled: pricing.pro.enabled,
     active: isProActive(owner.pro, now),
     locked: Object.fromEntries(PRO_FEATURES.map((feature) => [feature.id, proLocked(feature.id, pricing.pro, owner.pro, now)])),
+    prime: await primeFor(repository, owner, now),
   });
 }
 
