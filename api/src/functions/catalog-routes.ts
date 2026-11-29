@@ -3,8 +3,9 @@ import {
   MAX_BUNDLE_COUNT, cleanBox, cleanPieces, cleanSetItems, fromPriceMinor, hasPieces, isPieceSold, mergePieces, piecesLeft, piecesName, publicPieces, spreadUnits,
   type BundleCount, type ListingPiece, type OrderPiece,
 } from '../../../shared/pieces.js';
-import { FIND_SLACK, analyseThings, countThings, photoOpinion, readStoredPieces } from '../pieces.js';
-import { WAIT_MS, logClaim, opinionWithin, type ItemCount } from '../photo-check.js';
+import { FIND_SLACK, analyseThings, countThings, photoOpinion, readStoredPieces, storedPixels } from '../pieces.js';
+import { fixOpen, fixSettledBy } from '../../../shared/listing-fix.js';
+import { WAIT_MS, learnFromOperator, logCase, opinionWithin, type CaseOutcome, type ItemCount, type SellerChoice } from '../photo-check.js';
 import { thingsInPhoto } from '../photo-things.js';
 import { MAX_THINGS } from '../../../shared/photo-things.js';
 import { listedInShop, shopRefusal, shopStatusOf } from '../../../shared/shop-status.js';
@@ -1086,8 +1087,8 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
   // the cheapest of them. Never a private deal or a pre-order, which are
   // promises about one item.
   let pieces: ListingPiece[] | null = null;
-  /** A seller's "it's 1 item" on a photo the scan saw several things in, and the second look at it (photo-check.ts). */
-  let claim: { scanFound: number; opinion: ItemCount | null } | null = null;
+  /** A photo the scan saw several things in: what the seller made of it, for the log and for learning (photo-check.ts). */
+  let photoCase: { scanFound: number; seller: SellerChoice; sellerCount: number; opinion: ItemCount | null; outcome: CaseOutcome } | null = null;
   if (body.pieces !== undefined && body.pieces !== null) {
     if (body.privateFor || body.preOrder) return error(400, 'invalid_listing', 'A private deal or a pre-order is one item, not a photo of several.');
     if (photos.length === 0) return error(400, 'invalid_listing', 'Add the photo the items are in.');
@@ -1096,6 +1097,7 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
     // Each row is charged for every different thing in it, as Figmark sees them.
     // Taking found items off the list does not lower it: the rest of the floor is spread over the rows.
     const counted = await countThings(leadBlob, cleaned.pieces.map((piece) => piece.boxes), seen).catch(() => null);
+    if (counted && counted.found > 1) photoCase = { scanFound: counted.found, seller: 'pieces', sellerCount: cleaned.pieces.length, opinion: null, outcome: 'agreed' };
     const units = spreadUnits(cleaned.pieces.map((_, index) => counted?.perRow[index] ?? 1), counted?.charged ?? 0);
     pieces = cleaned.pieces.map((piece, index) => ({ ...piece, units: units[index] ?? 1 }));
     body.priceMinor = fromPriceMinor(pieces);
@@ -1117,6 +1119,7 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
     const counted = await countThings(leadBlob, (setItems ?? []).map((item) => item.boxes), seen)
       .catch(() => ({ charged: 1, found: 0, perRow: [] as number[] }));
     const declared = setItems ? setItems.length : Math.round(Number(body.bundleItems ?? 1));
+    if (counted.found > 1) photoCase = { scanFound: counted.found, seller: 'set', sellerCount: Math.max(1, declared || 1), opinion: null, outcome: 'agreed' };
     if (!Number.isFinite(declared) || declared < 1 || declared > MAX_BUNDLE_COUNT) {
       return error(400, 'invalid_listing', `A set holds 1 to ${MAX_BUNDLE_COUNT} items.`);
     }
@@ -1131,18 +1134,18 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
     const stock = body.quantityMode === 'multiple' ? 1 : Math.max(1, Math.round(Number(body.quantityAvailable ?? 1)) || 1);
     const charged = counted ? Math.max(1, Math.ceil(counted.found / stock)) : 1;
     if (counted && charged > 1 && body.oneItem === true && leadBlob) {
-      // The scan saw several and the seller says it is one item: trusted and
-      // charged as one, and checked - an operator's earlier decision on this
-      // very picture, or the free AI - for an operator to decide. A seller who
-      // agrees there are several is never second-guessed: no AI is asked.
+      // The scan saw several and the seller says it is one item: checked - what
+      // Figmark already knows of this very picture, or the free AI. Agreed, it
+      // is one item and one fee, learned on its own; not agreed (or no answer),
+      // one fee until an operator decides. A seller who agrees there are
+      // several is never second-guessed: no AI is asked.
       const opinion = await opinionWithin(WAIT_MS, photoOpinion(leadBlob, { title: body.title?.trim(), category: body.category }));
-      claim = { scanFound: counted.found, opinion };
-      // An operator already decided this very picture is one item: nothing left to check.
-      if (!(opinion?.source === 'memory' && opinion.items === 1)) {
-        bundleCount = { declared: 1, detected: counted.found, charged: 1, sellerSaysOne: true };
-      }
+      const agrees = opinion?.items === 1;
+      photoCase = { scanFound: counted.found, seller: 'one_override', sellerCount: 1, opinion, outcome: agrees ? 'accepted' : 'review' };
+      if (!agrees) bundleCount = { declared: 1, detected: counted.found, charged: 1, sellerSaysOne: true };
     } else if (counted && charged > 1) {
       bundleCount = { declared: 1, detected: counted.found, charged };
+      if (stock > 1) photoCase = { scanFound: counted.found, seller: 'copies', sellerCount: stock, opinion: null, outcome: 'agreed' };
     }
   }
 
@@ -1231,7 +1234,8 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
     ...(pieces ? { quantityMode: 'fixed' as const, pieces } : {}),
     ...(bundleCount ? { bundleCount } : {}),
     ...(setItems ? { setItems } : {}),
-    ...((pieces || setItems || bundleCount) && seen.length ? { foundBoxes: seen } : {}),
+    // Kept wherever the scan saw several things: an operator may send it back to have them marked.
+    ...((pieces || setItems || bundleCount || photoCase) && seen.length ? { foundBoxes: seen } : {}),
     // Pre-order and shipment lot are independent: a listing opts into demand
     // pooling here, and gets tagged into a lot separately, from the seller's
     // lot console.
@@ -1278,11 +1282,12 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
   // Each thing the photo holds, findable on its own from the start.
   listing.photos = (await photosWithNamedItems(listing)) ?? listing.photos;
   const created = await repository.createListing(listing);
-  if (claim && leadBlob) {
-    if (created.bundleCount?.sellerSaysOne) await raiseOneItemCheck(repository, created, claim).catch(() => undefined);
-    await logClaim(repository, {
-      listingId: created.id, sellerId: created.sellerId, blob: leadBlob, category: created.category, title: created.title, ...claim,
-    }).catch(() => undefined);
+  if (photoCase && leadBlob) {
+    if (photoCase.outcome === 'review') await raiseOneItemCheck(repository, created, photoCase).catch(() => undefined);
+    const raw = await storedPixels(leadBlob).catch(() => null);
+    await logCase(repository, {
+      listingId: created.id, sellerId: created.sellerId, blob: leadBlob, category: created.category, title: created.title, ...photoCase,
+    }, raw).catch(() => undefined);
   }
   await claimPhotos(created.photos.map((photo) => photo.blobName || photo.url), `listing:${created.id}`);
   if (dibs) await announceFirstDibs(repository, created, dibs.optionId).catch(() => undefined);
@@ -1925,6 +1930,30 @@ async function mySaved(request: HttpRequest, _context: InvocationContext) {
  * What the Sell tab's Items screen draws. It used to read `/me/activity`,
  * which also fetches every purchase, sale, like and follow on the account.
  */
+/**
+ * GET /api/me/attention?store= - what a shop must act on now: listings
+ * Figmark sent back to fix (shared/listing-fix.ts), paused ones first.
+ * Shown under Needs attention in the shop coach, to every shop, Pro or not.
+ */
+async function attention(request: HttpRequest, _context: InvocationContext) {
+  const auth = await getAuthService();
+  const user = await auth.requireAuth(request);
+  const repository = await getRepository();
+  const storeId = request.query.get('store');
+  let sellerId = user.id;
+  if (storeId && storeId !== user.id) {
+    const owner = await repository.getUserById(storeId);
+    if (!owner?.sellerProfile) return error(404, 'not_found', 'No such store.');
+    if (!can(owner, user.id, 'listings')) return error(403, 'forbidden', 'You cannot see that store\u2019s items.');
+    sellerId = owner.id;
+  }
+  const fixes = (await repository.listListings({ sellerId, includeHidden: true, limit: 10_000 }))
+    .filter((listing) => fixOpen(listing))
+    .sort((a, b) => Number(Boolean(b.fixRequest?.pausedFrom)) - Number(Boolean(a.fixRequest?.pausedFrom))
+      || (a.fixRequest?.requestedAt ?? '').localeCompare(b.fixRequest?.requestedAt ?? ''));
+  return json(200, { fixes });
+}
+
 async function myListings(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   const user = await auth.requireAuth(request);
@@ -2182,7 +2211,8 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
   const leadBlob = (listing.photos.find((photo) => photo.isPrimary) ?? listing.photos[0])?.blobName ?? null;
   let editedPieces: { pieces: ListingPiece[]; ids: (string | null)[] } | null = null;
   if (body.pieces !== undefined && body.pieces !== null) {
-    if (!hasPieces(listing)) return error(400, 'invalid_pieces', 'This item is not sold piece by piece.');
+    // Sent back to mark its items: a 1-item listing may become one sold piece by piece.
+    if (!hasPieces(listing) && !convertible(listing)) return error(400, 'invalid_pieces', 'This item is not sold piece by piece.');
     const sent = Array.isArray(body.pieces) ? body.pieces as { id?: unknown }[] : [];
     const cleaned = cleanPieces(sent);
     if ('error' in cleaned) return error(400, 'invalid_pieces', cleaned.error);
@@ -2198,7 +2228,7 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
   }
   let editedSet: { items: unknown; charged: number; found: number; rows: number } | null = null;
   if (body.setItems !== undefined && body.setItems !== null) {
-    if (!listing.bundle) return error(400, 'invalid_pieces', 'This item is not sold as a set.');
+    if (!listing.bundle && !convertible(listing)) return error(400, 'invalid_pieces', 'This item is not sold as a set.');
     const check = cleanSetItems(body.setItems, listing.priceMinor);
     if ('error' in check) return error(400, 'invalid_pieces', check.error);
     const counted = await countThings(leadBlob, check.items.map((item) => item.boxes), listing.foundBoxes ?? []).catch(() => null);
@@ -2265,7 +2295,14 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
       next.condition = conditionTagFor(current.category, attributes) || current.condition;
     }
     if (photos) next.photos = photos;
-    if (editedPieces && hasPieces(current)) {
+    // Marked into pieces at Figmark's request: what was 1 item is now sold piece by piece.
+    if (editedPieces && !hasPieces(current) && convertible(current)) {
+      next.pieces = editedPieces.pieces;
+      next.priceMinor = fromPriceMinor(editedPieces.pieces);
+      next.quantityAvailable = editedPieces.pieces.length;
+      next.quantityMode = 'fixed';
+      next.bundle = false; next.setItems = null; next.bundleCount = null;
+    } else if (editedPieces && hasPieces(current)) {
       const merged = mergePieces(current.pieces!, editedPieces.pieces, editedPieces.ids);
       const left = piecesLeft(merged).length;
       next.pieces = merged;
@@ -2285,7 +2322,9 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
     }
     if (stockDelta !== 0 && !hasPieces(current)) next.quantityAvailable = Math.max(0, current.quantityAvailable + stockDelta);
     // A set's items share its price as it is now, whichever of the two changed.
-    if (current.bundle && (editedSet || (body.priceMinor !== undefined && current.setItems?.length))) {
+    // Marked as a set at Figmark's request: what was 1 item is now a set of them.
+    if (editedSet && !current.bundle && convertible(current)) next.bundle = true;
+    if (next.bundle && (editedSet || (body.priceMinor !== undefined && current.setItems?.length))) {
       const source: unknown = editedSet?.items ?? current.setItems;
       const items = cleanSetItems(source, next.priceMinor);
       if (!('error' in items)) {
@@ -2303,6 +2342,12 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
       refusal = error(400, 'invalid_expiry', 'Pick an expiry in the future, or none.');
       return null;
     }
+    // A fix this edit settles: done, and back on sale if it was paused for it.
+    if (fixSettledBy(next)) {
+      const paused = next.fixRequest!.pausedFrom;
+      next.fixRequest = { ...next.fixRequest!, fixedAt: next.updatedAt };
+      if (paused && next.status === 'draft') next.status = paused;
+    }
     // Stock decides whether it is on the shelf; a multiple is never sold out.
     if (next.status === 'active' || next.status === 'sold_out') {
       next.status = isMultiple(next) || next.quantityAvailable > 0 ? 'active' : 'sold_out';
@@ -2315,6 +2360,22 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
   let updated = await repository.changeListing(listing.id, listing.sellerId, change);
   if (refusal) return refusal;
   if (!updated) return error(404, 'not_found', 'No such listing.');
+  // Its items marked at Figmark's request: what the seller marked is what the photo shows, from now on.
+  if (listing.fixRequest?.kind === 'items' && fixOpen(listing) && updated.fixRequest?.fixedAt) {
+    const lead = leadPhotoName(updated);
+    const items = updated.pieces?.length || updated.setItems?.length || 0;
+    if (lead && items > 1) {
+      await learnFromOperator(repository, lead, await storedPixels(lead).catch(() => null), items, updated.category).catch(() => undefined);
+    }
+    // An open Photo check on it is settled by the seller's own fix: it was not 1 item.
+    const reports = await loadReports(repository).catch(() => null);
+    const open = reports?.find((report) => report.targetType === 'listing' && report.targetId === updated!.id && report.status === 'open');
+    if (reports && open) {
+      await saveReports(repository, reports.map((report) => (report.id === open.id
+        ? { ...report, status: 'removed' as const, resolvedAt: updated!.updatedAt, resolvedBy: 'Figmark', resolutionNote: 'The seller marked the items after a fix request.' }
+        : report)), 'figmark').catch(() => undefined);
+    }
+  }
   // Pieces moved, or a new lead photo: its items are fingerprinted where the listing now says they are.
   const reprinted = await photosWithNamedItems(updated);
   if (reprinted) {
@@ -2444,6 +2505,7 @@ export const editListingRoute = handler(editListing);
 export const deleteListingRoute = handler(deleteListing);
 export const myActivityRoute = handler(myActivity);
 export const myListingsRoute = handler(myListings);
+export const attentionRoute = handler(attention);
 export const forwardersRoute = handler(forwarders);
 
 const anon = { authLevel: 'anonymous' } as const;
@@ -2471,6 +2533,7 @@ app.http('listing-delete', { ...anon, methods: ['POST'], route: 'listings/{id}/d
 app.http('order-create', { ...anon, methods: ['POST'], route: 'orders', handler: createOrderRoute });
 app.http('pieces-detect', { ...anon, methods: ['POST'], route: 'pieces/detect', handler: detectPiecesRoute });
 app.http('me-activity', { ...anon, methods: ['GET'], route: 'me/activity', handler: myActivityRoute });
+app.http('me-attention', { ...anon, methods: ['GET'], route: 'me/attention', handler: attentionRoute });
 app.http('me-saved', { ...anon, methods: ['GET'], route: 'me/saved', handler: mySavedRoute });
 app.http('me-listings', { ...anon, methods: ['GET'], route: 'me/listings', handler: myListingsRoute });
 app.http('forwarders', { ...anon, methods: ['GET'], route: 'forwarders', handler: forwardersRoute });
@@ -2505,4 +2568,13 @@ async function raiseOneItemCheck(
     resolutionNote: null,
   };
   await saveReports(repository, [...reports, report], 'figmark');
+}
+
+/**
+ * A listing Figmark sent back to mark its items, not yet bought: it may be
+ * turned from 1 item into pieces or a set. Never a private deal or a pre-order.
+ */
+function convertible(listing: Listing): boolean {
+  return fixOpen(listing) && listing.fixRequest!.kind === 'items' && !hasPieces(listing) && !listing.bundle
+    && !listing.privateFor && !listing.preOrder && !((listing.soldCount ?? 0) > 0);
 }

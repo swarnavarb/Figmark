@@ -4,6 +4,7 @@ import {
 } from '@shared/moderation';
 import { ApiRequestError, admin } from './api';
 import { timeAgo } from '../format';
+import { FixRequest } from './FixRequest';
 import { SkelRows } from '../components/PageSkeletons';
 
 type Row = ContentReport & { authorName: string; claimRecord?: ClaimRecord | null };
@@ -96,6 +97,7 @@ function ReportCard({ row, onDone }: { row: Row; onDone: () => void | Promise<vo
       </span>
       <p style={{ margin: 0 }}><b>Why:</b> {row.reason}</p>
       {row.targetType === 'listing' && <PhotoCheck row={row} />}
+      {row.targetType === 'listing' && <SendToFix row={row} />}
       {row.targetType === 'listing'
         ? <a className="faint" href={`/listing/${row.targetId}`} target="_blank" rel="noreferrer">Open the listing and its photo</a>
         : <span className="faint">Where: {row.targetType} {row.targetId} on {row.parentId}</span>}
@@ -149,5 +151,18 @@ function PhotoCheck({ row }: { row: Row }) {
         </span>
       )}
     </div>
+  );
+}
+
+/** Any Photo check's listing can be sent back to its seller to fix, paused or not. */
+function SendToFix({ row }: { row: Row }) {
+  const [open, setOpen] = useState(false);
+  const [sent, setSent] = useState(false);
+  if (sent) return <span className="faint">✓ Sent to the seller to fix.</span>;
+  return (
+    <>
+      <button type="button" className="btn btn--sm btn--quiet" style={{ justifySelf: 'start' }} onClick={() => setOpen(true)}>Send to seller to fix…</button>
+      {open && <FixRequest listingId={row.targetId} title={row.excerpt} onClose={() => setOpen(false)} onSent={() => { setOpen(false); setSent(true); }} />}
+    </>
   );
 }
