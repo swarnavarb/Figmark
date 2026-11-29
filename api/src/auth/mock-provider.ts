@@ -806,7 +806,7 @@ function fromSnapshot(user: AuthUser): AuthUser {
  * it holds. The proof matters - without it, whoever signed up first with a
  * listed address that its owner had not yet registered was an operator.
  */
-function isOperator(user: { email: string; verification: VerificationState }): boolean {
+export function isOperator(user: { email: string; verification: VerificationState }): boolean {
   if (!config.adminEmails.includes(user.email.trim().toLowerCase())) return false;
   const proof = user.verification.proofs?.email;
   return verifiedChecks(user).email && (proof?.address === 'seed' || proof?.address?.toLowerCase() === user.email.trim().toLowerCase());

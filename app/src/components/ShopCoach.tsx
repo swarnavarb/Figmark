@@ -320,15 +320,19 @@ function CoachCard({ store, prime, folded, onFold: fold }: {
   // Urgent tips are already in Needs attention; the next step is the best of the rest.
   const top = plan.tips.find((tip) => tip.area !== 'urgent') ?? plan.tips[0];
   const growTips = plan.tips.filter((tip) => tip.area !== 'urgent').length;
+  const today = plan.week.find((day) => day.isToday);
 
   return (
     <>
       {folded ? (
-        <button type="button" className="shopcoach shopcoach--folded" onClick={() => { fold(false); }}>
-          <span className="shopcoach__mark" aria-hidden="true"><Icon name="spark" size={14} /></span>
-          <span>{top ? top.title : 'Shop coach'}</span>
-          <Icon name="down" size={14} />
-        </button>
+        <section className="shopcoach shopcoach--prime shopcoach--slim" aria-label="Shop coach">
+          <button type="button" className="shopcoach__slimhead" aria-expanded="false" onClick={() => fold(false)}>
+            <span className="shopcoach__mark" aria-hidden="true"><Icon name="spark" size={13} /></span>
+            <span className="shopcoach__slimtitle">Shop coach <PrimeBadge title="Prime" /></span>
+            <Icon name="down" size={14} />
+          </button>
+          <CoachPulse attention={attention.rows.length} urgent={attention.urgent} tips={growTips} fresh={fresh} onOpen={show} />
+        </section>
       ) : (
         <section className="shopcoach shopcoach--prime" aria-label="Shop coach">
           <div className="shopcoach__head">
@@ -341,27 +345,27 @@ function CoachCard({ store, prime, folded, onFold: fold }: {
             </button>
           </div>
           <CoachPulse attention={attention.rows.length} urgent={attention.urgent} tips={growTips} fresh={fresh} onOpen={show} />
-          {top && (
-            <div className="shopcoach__next">
-              <AreaMark area={top.area} />
-              <div className="shopcoach__tiptext">
-                <b>{top.title}</b>
-                <p>{top.why}</p>
-              </div>
-              <ToolButton tool={top.tool} label={top.label} pro={signals.shop.pro} onRun={() => press(top)} />
-            </div>
-          )}
-          <DidYouKnowStrip pro={signals.shop.pro} run={run} />
-          <div className="shopcoach__acts">
-            <button type="button" className="shopcoach__act" onClick={() => show('today')}>
-              <Icon name="check" size={14} /><span>{plan.tips.length > 1 ? `All ${plan.tips.length} tips` : 'Full plan'}</span>
-            </button>
-            <button type="button" className="shopcoach__act" onClick={() => show('week')}>
-              <Icon name="bell" size={14} /><span>Post by {hourName(plan.bestTime.postHour)}</span>
+          <ul className="coachglance" aria-label="Your shop at a glance">
+            <GlanceRow icon="bell" tone={attention.urgent ? 'hot' : attention.rows.length ? 'warm' : 'calm'} label="Needs attention"
+              value={attention.rows[0]
+                ? `${attention.rows[0].title}${attention.rows.length > 1 ? ` · +${attention.rows.length - 1} more` : ''}`
+                : 'Nothing needs you right now'}
+              onOpen={() => show('attention')} />
+            {top && <GlanceRow icon="rising" tone="tips" label="Next step" value={top.title} onOpen={() => show('today')} />}
+            <GlanceRow icon="megaphone" tone="time" label="Today's plan"
+              value={`${today ? today.title : 'Post something new'} · by ${hourName(plan.bestTime.postHour)}`}
+              onOpen={() => show('week')} />
+            <GlanceRow icon="heart" tone={plan.health >= 75 ? 'calm' : plan.health >= 45 ? 'warm' : 'hot'} label="Shop health"
+              value={`${plan.health}/100 · ${plan.health >= 75 ? 'in good shape' : plan.health >= 45 ? 'a few basics to fix' : 'basics missing'}`}
+              onOpen={() => show('today')} />
+          </ul>
+          <div className="shopcoach__openrow">
+            <button type="button" className="btn shopcoach__open" onClick={() => show(attention.rows.length ? 'attention' : 'today')}>
+              Open shop coach <Icon name="right" size={14} />
             </button>
             <button type="button" className="shopcoach__act" onClick={() => show('ask')}>
               <Icon name="message" size={14} /><span>Ask {FIGGY}</span>
-              {chatLocked && <span className="probadge">PRO</span>}
+              {chatLocked && <span className="shopcoach__seglock" title="Part of Pro"><Icon name="lock" size={12} /></span>}
             </button>
           </div>
         </section>
@@ -377,6 +381,21 @@ function CoachCard({ store, prime, folded, onFold: fold }: {
       {attention.dialog}
       {sheet}
     </>
+  );
+}
+
+/** One line of the card's summary: what it is, where it stands, a tap into the panel. */
+function GlanceRow({ icon, tone, label, value, onOpen }: {
+  icon: IconName; tone: string; label: string; value: string; onOpen: () => void;
+}) {
+  return (
+    <li>
+      <button type="button" className={`coachglance__row coachglance__row--${tone}`} onClick={onOpen}>
+        <span className="coachglance__icon" aria-hidden="true"><Icon name={icon} size={14} /></span>
+        <span className="coachglance__text"><small>{label}</small><b>{value}</b></span>
+        <Icon name="right" size={13} />
+      </button>
+    </li>
   );
 }
 
@@ -550,6 +569,7 @@ function CoachPanel({ store, signals, plan, results, guides, view, onView, run, 
             </ul>
           ) : <p className="shopcoach__empty">Nothing to fix. Follow the weekly plan.</p>}
           {results && <Results results={results} />}
+          <DidYouKnowStrip pro={pro} run={run} />
         </>
       )}
 

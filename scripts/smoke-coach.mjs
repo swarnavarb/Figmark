@@ -23,6 +23,7 @@ const learn = await import(new URL('shared/coach-learn.js', dist));
 const { coachAnswerRoute, coachChatRoute } = await import(new URL('coach-routes.js', fns));
 const prime = await import(new URL('shared/prime.js', dist));
 const { getRepository } = await import(new URL('api/src/data/index.js', dist));
+const { config } = await import(new URL('api/src/config.js', dist));
 
 const ctx = { error: () => {}, log: () => {}, warn: () => {}, info: () => {} };
 const req = ({ headers = {}, body, query = {}, params = {} } = {}) => ({
@@ -553,20 +554,30 @@ await check('the coach is Prime: a shop without followers or Pro is refused by t
   owner.sellerProfile.followerCount = 5;
   owner.sellerProfile.prime = null;
   await repository.updateUser(owner);
-  for (const [route, body] of [[coachRoute, undefined], [coachEventsRoute, { seen: ['post'] }], [coachAnswerRoute, { source: 'market', helpful: true }]]) {
-    const out = await route(req({ headers: shop.headers, body }), ctx);
-    assert.equal(out.status, 402, JSON.stringify(out.jsonBody));
-    assert.equal(out.jsonBody.error, 'prime_required');
+  // The demo shop is an operator's: open as an exception, with no followers to speak of.
+  const operatorCoach = await coachRoute(req({ headers: shop.headers }), ctx);
+  assert.equal(operatorCoach.status, 200, 'an operator\'s own shop has the coach');
+  // Every other shop earns it: the same shop, no longer an operator's, is refused.
+  const admins = [...config.adminEmails];
+  config.adminEmails.splice(0, config.adminEmails.length);
+  try {
+    for (const [route, body] of [[coachRoute, undefined], [coachEventsRoute, { seen: ['post'] }], [coachAnswerRoute, { source: 'market', helpful: true }]]) {
+      const out = await route(req({ headers: shop.headers, body }), ctx);
+      assert.equal(out.status, 402, JSON.stringify(out.jsonBody));
+      assert.equal(out.jsonBody.error, 'prime_required');
+    }
+    // 20 followers opens it, without Pro - but the AI chat inside stays Pro.
+    const grown = await repository.getUserById(shop.id);
+    grown.sellerProfile.followerCount = 20;
+    await repository.updateUser(grown);
+    assert.equal((await coachRoute(req({ headers: shop.headers }), ctx)).status, 200);
+    assert.ok((await repository.getUserById(shop.id)).sellerProfile.prime.until, 'the window is saved on the shop');
+    const chat = await coachChatRoute(req({ headers: shop.headers, body: { turns: [{ role: 'user', content: 'How do I price?' }] } }), ctx);
+    assert.equal(chat.status, 402, JSON.stringify(chat.jsonBody));
+    assert.equal(chat.jsonBody.error, 'pro_required');
+  } finally {
+    config.adminEmails.push(...admins);
   }
-  // 20 followers opens it, without Pro - but the AI chat inside stays Pro.
-  const grown = await repository.getUserById(shop.id);
-  grown.sellerProfile.followerCount = 20;
-  await repository.updateUser(grown);
-  assert.equal((await coachRoute(req({ headers: shop.headers }), ctx)).status, 200);
-  assert.ok((await repository.getUserById(shop.id)).sellerProfile.prime.until, 'the window is saved on the shop');
-  const chat = await coachChatRoute(req({ headers: shop.headers, body: { turns: [{ role: 'user', content: 'How do I price?' }] } }), ctx);
-  assert.equal(chat.status, 402, JSON.stringify(chat.jsonBody));
-  assert.equal(chat.jsonBody.error, 'pro_required');
   // From here on the demo shop is Pro.
   const pro = await repository.getUserById(shop.id);
   pro.pro = { until: new Date(Date.now() + 30 * 86_400_000).toISOString(), history: [] };
