@@ -3,8 +3,8 @@
  *
  * Every 20 followers a shop reaches opens the coach for 15 days; reaching
  * 100 opens it for good. A milestone counts once: a shop that drops to 39
- * and climbs back to 40 does not earn 40 twice. Pro shops have it too,
- * since the coach's AI chat (which is Pro) lives inside it.
+ * and climbs back to 40 does not earn 40 twice. Only followers open it:
+ * Pro does not, and the coach's AI chat inside it is Pro on top.
  */
 
 export const PRIME_STEP = 20;
@@ -25,8 +25,8 @@ export interface PrimeState {
 
 export interface PrimeStatus {
   open: boolean;
-  /** Why it is open: earned for good, a follower window, or Pro. */
-  via: 'forever' | 'followers' | 'pro' | null;
+  /** Why it is open: unlocked forever, or a follower window. */
+  via: 'forever' | 'followers' | null;
   until: string | null;
   daysLeft: number;
   followers: number;
@@ -57,14 +57,12 @@ export function primeAfter(
   return { prime: { ...was, until, reached: milestone }, changed: true, unlocked: 'days' };
 }
 
-export function primeStatus(
-  prime: PrimeState | null | undefined, followers: number, pro: boolean, now = Date.now(),
-): PrimeStatus {
+export function primeStatus(prime: PrimeState | null | undefined, followers: number, now = Date.now()): PrimeStatus {
   const forever = Boolean(prime?.foreverAt) || followers >= PRIME_FOREVER;
   const until = prime?.until ?? null;
   const windowOpen = Boolean(until && Date.parse(until) > now);
   const daysLeft = windowOpen ? Math.max(1, Math.ceil((Date.parse(until!) - now) / DAY)) : 0;
-  const via = forever ? 'forever' : windowOpen ? 'followers' : pro ? 'pro' : null;
+  const via = forever ? 'forever' : windowOpen ? 'followers' : null;
   const reached = Math.max(prime?.reached ?? 0, Math.floor(followers / PRIME_STEP) * PRIME_STEP);
   return {
     open: via !== null,

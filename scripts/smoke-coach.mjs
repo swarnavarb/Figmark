@@ -540,10 +540,10 @@ await check('Prime: every 20 followers opens 15 days, a milestone counts once, a
   assert.equal(Date.parse(prime.primeAfter(null, 85, now).prime.until), now + 15 * day);
   const forever = prime.primeAfter(second.prime, 100, now);
   assert.equal(forever.unlocked, 'forever');
-  assert.equal(prime.primeStatus(forever.prime, 60, false, now + 400 * day).via, 'forever', 'for good, even after followers drop');
-  assert.equal(prime.primeStatus(first.prime, 25, false, now + 16 * day).open, false, 'a window that ran out shuts the coach');
-  assert.equal(prime.primeStatus(first.prime, 25, false, now + 16 * day).next, 40);
-  assert.equal(prime.primeStatus(null, 3, true, now).via, 'pro', 'Pro shops have the coach too');
+  assert.equal(prime.primeStatus(forever.prime, 60, now + 400 * day).via, 'forever', 'for good, even after followers drop');
+  assert.equal(prime.primeStatus(first.prime, 25, now + 16 * day).open, false, 'a window that ran out shuts the coach');
+  assert.equal(prime.primeStatus(first.prime, 25, now + 16 * day).next, 40);
+  assert.equal(prime.primeStatus(null, 3, now).open, false, 'Pro or not, a shop needs followers');
 });
 
 await check('the coach is Prime: a shop without followers or Pro is refused by the server, not only hidden', async () => {

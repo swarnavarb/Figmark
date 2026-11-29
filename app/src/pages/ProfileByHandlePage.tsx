@@ -18,7 +18,7 @@ import { brandHueFor, formatDate, timeAgo } from '../format';
 import { useSession } from '../session';
 import { Canopy } from '../components/ListingBlocks';
 import {
-  Bio, FollowCounts, PageActions, RatingSheet, RatingSlab, ReviewsTab, ShelfCard, StoreLevelCard,
+  Bio, FollowCounts, PageActions, RatingSheet, RatingSlab, ReviewsTab, ShelfCard, EndedLootCard, StoreLevelCard,
 } from '../components/ProfileParts';
 import { CollectorProfile } from './CollectorProfile';
 import { ShopsForYou, shortName, tagPath, useShopsForYou } from '../components/ShopCards';
@@ -327,7 +327,9 @@ function Storefront({ data, isMe, onFollow, reload, onPulse }: {
                 const full = live.get(listing.id);
                 return full
                   ? <LootCard key={listing.id} listing={{ ...full, rarity: listingRarity(full, now) }} />
-                  : <ShelfCard key={listing.id} listing={listing} index={i} />;
+                  : listing.state !== 'active'
+                    ? <EndedLootCard key={listing.id} listing={listing} index={i} />
+                    : <ShelfCard key={listing.id} listing={listing} index={i} />;
               })}
             </div>
           </>
