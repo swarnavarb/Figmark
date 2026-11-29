@@ -1,5 +1,5 @@
 import { formatCount } from '../format';
-import { useCallback, useEffect, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import { BUMPS_FOR } from '@shared/quest';
@@ -92,8 +92,21 @@ export function QuestTabs({ tab, onTab, ready, starter = false }: {
   starter?: boolean;
 }) {
   const kinds: QuestTabKind[] = [...(starter ? ['starter' as const] : []), 'daily', 'weekly', 'monthly', 'milestone'];
+  const strip = useRef<HTMLDivElement>(null);
+  // On a narrow phone the strip scrolls: keep the chosen tab in view, whole,
+  // by moving the strip only - never the page.
+  useEffect(() => {
+    const box = strip.current;
+    const on = box?.querySelector<HTMLElement>('.tab.is-on');
+    if (!box || !on || box.scrollWidth <= box.clientWidth) return;
+    const pad = 4;
+    if (on.offsetLeft < box.scrollLeft + pad) box.scrollTo({ left: on.offsetLeft - pad });
+    else if (on.offsetLeft + on.offsetWidth > box.scrollLeft + box.clientWidth - pad) {
+      box.scrollTo({ left: on.offsetLeft + on.offsetWidth - box.clientWidth + pad });
+    }
+  }, [tab]);
   return (
-    <div className="tabs qtabs" role="tablist">
+    <div ref={strip} className="tabs qtabs" role="tablist">
       {kinds.map((kind) => (
         <button key={kind} type="button" role="tab" aria-selected={tab === kind} className={`tab${tab === kind ? ' is-on' : ''}`} onClick={() => onTab(kind)}>
           {KIND_LABELS[kind]}
@@ -132,9 +145,12 @@ export function QuestRow({ title, blurb, tag, step, progress, goal, count, xp, b
         <span className="qtask__head">
           <b>{title}</b>
           {step && step.of > 1 && <span className="qtask__step">{step.index}/{step.of}</span>}
-          {tag && <span className={`qtag qtag--${tag.area}`}>{tag.label}</span>}
-          {marketing && !tag && <span className="qtag qtag--marketing">Grow</span>}
-          <InfoTip label={`About ${title}`}>{blurb}</InfoTip>
+          {/* The area tag and its ⓘ wrap together, so neither is left alone on a line. */}
+          <span className="qtask__tags">
+            {tag && <span className={`qtag qtag--${tag.area}`}>{tag.label}</span>}
+            {marketing && !tag && <span className="qtag qtag--marketing">Grow</span>}
+            <InfoTip label={`About ${title}`}>{blurb}</InfoTip>
+          </span>
         </span>
         <span className="qtask__progress">
           <XpBar progress={goal > 0 ? progress / goal : 0} tone={claimable || claimed ? 'gold' : 'violet'} />
