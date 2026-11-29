@@ -153,7 +153,7 @@ const SECTIONS: { id: Section; label: string }[] = [
   { id: 'storefront', label: 'Storefront' },
   // Quick fills: written here, used on a listing and on a live drop alike.
   { id: 'templates', label: 'Quick fill' },
-  { id: 'people', label: 'People' },
+  { id: 'people', label: 'Crew' },
 ];
 
 /**
@@ -417,6 +417,8 @@ function ShopConsole({ store, onChanged }: { store: StoreAccess; onChanged: () =
   const openGroup = (group: Group) => {
     const first = visible.find((entry) => SECTION_GROUPS[group].includes(entry.id));
     if (first) setSection(first.id);
+    // The tabs are below the coach: bring them into view, or the change happens off-screen.
+    jumpToShopTabs();
   };
   const canList = store.permissions.includes('listings');
   const dropLocked = useProLocked('powerSale', store.ownerId) === true;
@@ -452,7 +454,7 @@ function ShopConsole({ store, onChanged }: { store: StoreAccess; onChanged: () =
                 <Icon name="settings" size={18} />
               </button>
             )}
-            <ShopStatusPill storeId={store.ownerId} onOpen={isAdmin ? () => setSection('storefront') : undefined} />
+            <ShopStatusPill storeId={store.ownerId} onOpen={isAdmin ? () => { setSection('storefront'); jumpToShopTabs(); } : undefined} />
           </div>
         </div>
         {canList && (
@@ -750,7 +752,7 @@ function ShopFigures({ store, group, data, failed, onGo }: {
     const ready = setup.filter((step) => step.done).length;
     tiles = [
       { label: 'Followers', value: count(it.followers), go: () => onGo('storefront') },
-      { label: 'Team', value: count(it.team + 1), go: () => onGo('people') },
+      { label: 'Crew', value: count(it.team + 1), go: () => onGo('people') },
       { label: 'Tier', value: it.tier.charAt(0).toUpperCase() + it.tier.slice(1), go: () => onGo('storefront') },
       { label: 'Set up', value: `${ready}/${setup.length}`, go: () => onGo('storefront') },
     ];
