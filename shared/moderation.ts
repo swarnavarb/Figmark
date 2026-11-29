@@ -89,6 +89,33 @@ export interface ContentReport {
   resolvedAt: string | null;
   resolvedBy: string | null;
   resolutionNote: string | null;
+  /**
+   * A `listing` check only: what Figmark's scan saw, and the second look at
+   * the photo - an operator's earlier decision on the same picture
+   * (`memory`) or the free AI (`ai`); null when neither could say.
+   */
+  photoCheck?: { scanFound: number; opinion: { items: number; source: 'memory' | 'ai' } | null };
+}
+
+/** A seller's "it's 1 item" claims this many times overruled is flagged as likely on purpose. */
+export const WRONG_CLAIMS_FLAG = 3;
+
+/** How a seller's "it's 1 item" claims have gone: all made, decided, overruled, and whether to flag them. */
+export interface ClaimRecord { claims: number; decided: number; wrong: number; flagged: boolean }
+
+/** Every seller's record of "it's 1 item" claims, from the reports queue. */
+export function claimRecords(reports: readonly ContentReport[]): Map<string, ClaimRecord> {
+  const records = new Map<string, ClaimRecord>();
+  for (const report of reports) {
+    if (report.targetType !== 'listing') continue;
+    const record = records.get(report.authorId) ?? { claims: 0, decided: 0, wrong: 0, flagged: false };
+    record.claims += 1;
+    if (report.status !== 'open') record.decided += 1;
+    if (report.status === 'removed') record.wrong += 1;
+    record.flagged = record.wrong >= WRONG_CLAIMS_FLAG;
+    records.set(report.authorId, record);
+  }
+  return records;
 }
 
 /** What a reader of one review or comment is told about its reports. */

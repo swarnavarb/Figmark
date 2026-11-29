@@ -4,7 +4,7 @@ import {
   type BundleCount, type ListingPiece, type OrderPiece,
 } from '../../../shared/pieces.js';
 import { FIND_SLACK, analyseThings, countThings, photoOpinion, readStoredPieces } from '../pieces.js';
-import { WAIT_MS, learnFromListing, opinionWithin, type SellerChoice } from '../photo-check.js';
+import { WAIT_MS, logClaim, opinionWithin, type ItemCount } from '../photo-check.js';
 import { thingsInPhoto } from '../photo-things.js';
 import { MAX_THINGS } from '../../../shared/photo-things.js';
 import { listedInShop, shopRefusal, shopStatusOf } from '../../../shared/shop-status.js';
@@ -1086,8 +1086,8 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
   // the cheapest of them. Never a private deal or a pre-order, which are
   // promises about one item.
   let pieces: ListingPiece[] | null = null;
-  /** What the scan was sure the lead photo holds, for learning (photo-check.ts); 0 when it was not sure of several. */
-  let scanFound = 0;
+  /** A seller's "it's 1 item" on a photo the scan saw several things in, and the second look at it (photo-check.ts). */
+  let claim: { scanFound: number; opinion: ItemCount | null } | null = null;
   if (body.pieces !== undefined && body.pieces !== null) {
     if (body.privateFor || body.preOrder) return error(400, 'invalid_listing', 'A private deal or a pre-order is one item, not a photo of several.');
     if (photos.length === 0) return error(400, 'invalid_listing', 'Add the photo the items are in.');
@@ -1096,7 +1096,6 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
     // Each row is charged for every different thing in it, as Figmark sees them.
     // Taking found items off the list does not lower it: the rest of the floor is spread over the rows.
     const counted = await countThings(leadBlob, cleaned.pieces.map((piece) => piece.boxes), seen).catch(() => null);
-    scanFound = counted?.found ?? 0;
     const units = spreadUnits(cleaned.pieces.map((_, index) => counted?.perRow[index] ?? 1), counted?.charged ?? 0);
     pieces = cleaned.pieces.map((piece, index) => ({ ...piece, units: units[index] ?? 1 }));
     body.priceMinor = fromPriceMinor(pieces);
@@ -1117,7 +1116,6 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
     }
     const counted = await countThings(leadBlob, (setItems ?? []).map((item) => item.boxes), seen)
       .catch(() => ({ charged: 1, found: 0, perRow: [] as number[] }));
-    scanFound = counted.found;
     const declared = setItems ? setItems.length : Math.round(Number(body.bundleItems ?? 1));
     if (!Number.isFinite(declared) || declared < 1 || declared > MAX_BUNDLE_COUNT) {
       return error(400, 'invalid_listing', `A set holds 1 to ${MAX_BUNDLE_COUNT} items.`);
@@ -1132,17 +1130,20 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
     // Copies stocked: each sale is one of them, so the photo's count is shared over the stock.
     const stock = body.quantityMode === 'multiple' ? 1 : Math.max(1, Math.round(Number(body.quantityAvailable ?? 1)) || 1);
     const charged = counted ? Math.max(1, Math.ceil(counted.found / stock)) : 1;
-    scanFound = counted?.found ?? 0;
-    // The scan saw several: asked again, of photos confirmed before or of the
-    // free AI. One item by that second look is one item and one fee, with no
-    // operator needed; several stands, unless the seller says otherwise.
-    const opinion = counted && charged > 1 && leadBlob
-      ? await opinionWithin(WAIT_MS, photoOpinion(leadBlob, { title: body.title?.trim(), category: body.category }))
-      : null;
-    if (counted && charged > 1 && opinion?.items !== 1) bundleCount = body.oneItem === true
-      // The seller said it is one item: trusted, charged as one, and checked by an operator.
-      ? { declared: 1, detected: counted.found, charged: 1, sellerSaysOne: true }
-      : { declared: 1, detected: counted.found, charged };
+    if (counted && charged > 1 && body.oneItem === true && leadBlob) {
+      // The scan saw several and the seller says it is one item: trusted and
+      // charged as one, and checked - an operator's earlier decision on this
+      // very picture, or the free AI - for an operator to decide. A seller who
+      // agrees there are several is never second-guessed: no AI is asked.
+      const opinion = await opinionWithin(WAIT_MS, photoOpinion(leadBlob, { title: body.title?.trim(), category: body.category }));
+      claim = { scanFound: counted.found, opinion };
+      // An operator already decided this very picture is one item: nothing left to check.
+      if (!(opinion?.source === 'memory' && opinion.items === 1)) {
+        bundleCount = { declared: 1, detected: counted.found, charged: 1, sellerSaysOne: true };
+      }
+    } else if (counted && charged > 1) {
+      bundleCount = { declared: 1, detected: counted.found, charged };
+    }
   }
 
   // How long it takes to reach the buyer is the first thing every buyer asks,
@@ -1277,13 +1278,10 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
   // Each thing the photo holds, findable on its own from the start.
   listing.photos = (await photosWithNamedItems(listing)) ?? listing.photos;
   const created = await repository.createListing(listing);
-  if (created.bundleCount?.sellerSaysOne) await raiseOneItemCheck(repository, created).catch(() => undefined);
-  // Every photo the scan saw several things in is a lesson, whatever the seller made of it (photo-check.ts).
-  if (scanFound > 1 && leadBlob) {
-    const seller: SellerChoice = pieces ? 'pieces' : bundleCount && body.bundle === true ? 'set'
-      : body.oneItem === true ? 'one_override' : created.quantityAvailable > 1 ? 'copies' : 'one';
-    await learnFromListing(repository, {
-      listingId: created.id, blob: leadBlob, category: created.category, title: created.title, scanFound, seller,
+  if (claim && leadBlob) {
+    if (created.bundleCount?.sellerSaysOne) await raiseOneItemCheck(repository, created, claim).catch(() => undefined);
+    await logClaim(repository, {
+      listingId: created.id, sellerId: created.sellerId, blob: leadBlob, category: created.category, title: created.title, ...claim,
     }).catch(() => undefined);
   }
   await claimPhotos(created.photos.map((photo) => photo.blobName || photo.url), `listing:${created.id}`);
@@ -2398,7 +2396,7 @@ async function detectPieces(request: HttpRequest, _context: InvocationContext) {
   const user = await auth.requireCapability(request, ['sell']);
   const slow = await tooFast(user.id, 'photopicture');
   if (slow) return slow;
-  const body = await request.json().catch(() => ({})) as { url?: unknown; blobName?: unknown; boxes?: unknown; title?: unknown; category?: unknown };
+  const body = await request.json().catch(() => ({})) as { url?: unknown; blobName?: unknown; boxes?: unknown; check?: unknown; title?: unknown; category?: unknown };
   const url = typeof body.url === 'string' ? body.url : '';
   const name = (url ? await ownPhotoName(url) : null) ?? (typeof body.blobName === 'string' ? body.blobName : null);
   if (!name || !/^[A-Za-z0-9._-]{8,120}$/.test(name)) return error(400, 'invalid_photo', 'That photo did not come through.');
@@ -2416,11 +2414,17 @@ async function detectPieces(request: HttpRequest, _context: InvocationContext) {
   // With the places found sent back, what they make up: one item, copies of one, or different things.
   if (Array.isArray(body.boxes)) {
     const boxes = body.boxes.slice(0, 120).map(cleanBox).filter((box): box is RegionBox => box !== null);
+    return json(200, { analysis: await analyseThings(name, boxes) });
+  }
+  // The seller said "it's 1 item" of a photo the scan saw several things in:
+  // checked now, while they fill the form in, so publishing need not wait.
+  if (body.check === true) {
     const hint = {
       ...(typeof body.title === 'string' && body.title.trim() ? { title: body.title.trim().slice(0, 160) } : {}),
       ...(typeof body.category === 'string' && body.category.trim() ? { category: body.category.trim().slice(0, 60) } : {}),
     };
-    return json(200, { analysis: await analyseThings(name, boxes, hint) });
+    await photoOpinion(name, hint).catch(() => null);
+    return json(200, { ok: true });
   }
   const reading = await readStoredPieces(name);
   return json(200, { pieces: reading.pieces, method: reading.method, vision: visionAvailable() });
@@ -2477,7 +2481,9 @@ app.http('forwarders', { ...anon, methods: ['GET'], route: 'forwarders', handler
  * in the operations console's reports queue: charged as one until an operator
  * decides otherwise (report-routes.ts, target `listing`).
  */
-async function raiseOneItemCheck(repository: Awaited<ReturnType<typeof getRepository>>, listing: Listing): Promise<void> {
+async function raiseOneItemCheck(
+  repository: Awaited<ReturnType<typeof getRepository>>, listing: Listing, claim: { scanFound: number; opinion: ItemCount | null },
+): Promise<void> {
   const reports = await loadReports(repository);
   if (reports.some((report) => report.status === 'open' && report.targetType === 'listing' && report.targetId === listing.id)) return;
   const report: ContentReport = {
@@ -2490,7 +2496,8 @@ async function raiseOneItemCheck(repository: Awaited<ReturnType<typeof getReposi
     excerpt: listing.title.slice(0, 600),
     reporterId: 'figmark',
     reporterName: 'Photo scan',
-    reason: `The photo read as ${listing.bundleCount?.detected ?? 'several'} items; the seller says it is one item (packaging or accessories). Charged as one.`,
+    reason: `Figmark's scan read ${claim.scanFound} items; the seller says it is one item (packaging or accessories). Charged as one until decided.`,
+    photoCheck: { scanFound: claim.scanFound, opinion: claim.opinion ? { items: claim.opinion.items, source: claim.opinion.source } : null },
     status: 'open',
     createdAt: new Date().toISOString(),
     resolvedAt: null,

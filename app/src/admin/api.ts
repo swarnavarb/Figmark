@@ -4,7 +4,7 @@ import type { CancelFlag, CancelSettings, CancelStats, FeeStatement, Pricing, Pr
 import type { HealthResponse } from '@shared/contracts';
 import type { Dispute, DisputeDecision, DisputeSanction, ManagerRights, FeePayment, ReleaseDuty, ReviewRequest, SellerTrustSignals, TradeOverride, TradeRight, TrustSignals } from '@shared/models';
 import type { LearnDoc, LearnTab } from '@shared/learn';
-import type { ContentReport } from '@shared/moderation';
+import type { ClaimRecord, ContentReport } from '@shared/moderation';
 import type { DnaReport } from '@shared/dna';
 import type { MarketSettings } from '@shared/settings';
 import type { SampleRoute } from '@shared/route-samples';
@@ -300,13 +300,13 @@ export const admin = {
     post<MarketSettings>('/ops/settings/save', settings),
 
   /** Disputed reviews and comments, and authors asking for theirs to be validated. */
-  reports: () => request<{ reports: (ContentReport & { authorName: string })[] }>('/ops/reports'),
+  reports: () => request<{ reports: (ContentReport & { authorName: string; claimRecord?: ClaimRecord | null })[] }>('/ops/reports'),
   photoLearning: () => request<{
-    remembered: number; byOperator: number; byCategory: Record<string, number>;
-    cases: number; checked: number; aiSaidOne: number; sellersAgreed: number;
-    recent: { id: string; at: string; listingId: string; category: string; title: string; scanFound: number;
-      opinion: { items: number; same: boolean | null; source: 'memory' | 'ai' } | null;
-      seller: 'one' | 'one_override' | 'copies' | 'set' | 'pieces' }[];
+    remembered: number; byCategory: Record<string, number>;
+    claims: number; checked: number; aiSaidOne: number; fromMemory: number;
+    recent: { id: string; at: string; listingId: string; sellerId: string; category: string; title: string; scanFound: number;
+      opinion: { items: number; same: boolean | null; source: 'memory' | 'ai' } | null }[];
+    sellers: ({ id: string; name: string } & ClaimRecord)[];
   }>('/ops/photo-learning'),
   resolveReport: (id: string, body: { decision: string; note: string }) =>
     post<{ report: ContentReport }>(`/ops/reports/${encodeURIComponent(id)}/resolve`, body),

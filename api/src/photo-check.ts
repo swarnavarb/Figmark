@@ -5,26 +5,25 @@ import type { getRepository } from './data/index.js';
 import type { Raw } from './storage/compress.js';
 
 /**
- * A second opinion on how many items a sale photo offers, and a memory that
- * learns from every listing.
+ * Checking a seller's "it's 1 item", and learning from what operators decide.
  *
- * Figmark's own scan (shared/photo-scan.ts) reads shapes; it cannot tell a
- * boxed figure's printed art, a sneaker's box or a console's controllers from
- * more things for sale. So when it sees several, this asks twice:
+ * Figmark's own scan (shared/photo-scan.ts) reads shapes; it cannot always
+ * tell a boxed figure's printed art, a sneaker's box or a console's
+ * controllers from more things for sale. When it sees several things and the
+ * seller says the photo is one item, the claim is checked - never otherwise:
+ * a seller who agrees there are several is not second-guessed.
  *
- * 1. The memory: has this photo - this product, this packaging - been
- *    confirmed before? Sellers list the same products over and over, so a
- *    photo matching a confirmed one (by fingerprint, image-hash.ts) is
- *    answered at once, free, with no AI.
- * 2. The free AI (free-ai.ts countItems), told the seller's title and
- *    category, for any kind of item.
+ * 1. The memory: has an operator already decided this picture? Sellers reuse
+ *    the same product photos, so a match (by fingerprint, image-hash.ts - the
+ *    same shot, resized or recompressed) is answered at once, with no AI.
+ * 2. Otherwise the free AI (free-ai.ts countItems), told the seller's title
+ *    and category, for any kind of item.
  *
- * Every listing is a lesson. Its case is logged - what the scan saw, what the
- * AI said, what the seller chose - and when the AI and the seller agree, or an
- * operator decides, the photo goes into the memory. The seller's word alone
- * never does: a seller calling a shelf one item to pay one fee teaches
- * nothing. The log is also the dataset for training a detector of Figmark's
- * own one day (docs: scan learning in the operations console).
+ * The answer is shown to the operator with the claim (a "Photo check" in the
+ * reports queue), next to how often this seller's claims were wrong before.
+ * Only the operator's decision is learned: the AI's guess and the seller's
+ * word never are. Every claim is logged - the dataset for a detector of
+ * Figmark's own one day.
  */
 type Repo = Awaited<ReturnType<typeof getRepository>>;
 
@@ -37,13 +36,14 @@ export interface ItemCount {
   source: 'memory' | 'ai';
 }
 
-/** What the seller finally did with a photo the scan saw several things in. */
-export type SellerChoice = 'one' | 'one_override' | 'copies' | 'set' | 'pieces';
+/** What the seller did with a photo the scan saw several things in: only "1 item" is checked and logged. */
+export type SellerChoice = 'one_override';
 
 export interface PhotoCase {
   id: string;
   at: string;
   listingId: string;
+  sellerId: string;
   blob: string;
   category: string;
   title: string;
@@ -57,8 +57,8 @@ interface Remembered {
   hash: string;
   items: number;
   same: boolean | null;
-  /** Agreed by the AI and the seller, or decided by an operator (which wins). */
-  by: 'agreed' | 'operator';
+  /** Decided by an operator: the only way a photo is learned. */
+  by: 'operator';
   category: string;
   at: string;
 }
@@ -112,13 +112,13 @@ async function memory(repository: Repo): Promise<Remembered[]> {
   return entries;
 }
 
-/** The confirmed photo this one is, if any: an operator's decision before an agreement, then the closest. */
+/** The decided photo this one is, if any: the closest. */
 function recall(entries: readonly Remembered[], hash: string): Remembered | null {
   let best: { entry: Remembered; score: number } | null = null;
   for (const entry of entries) {
     if (!matches(entry.hash, hash)) continue;
     const alike = likeness(entry.hash, hash)!;
-    const score = alike.score + (entry.by === 'operator' ? 1 : 0);
+    const score = alike.score;
     if (!best || score > best.score) best = { entry, score };
   }
   return best?.entry ?? null;
@@ -139,10 +139,8 @@ async function remember(repository: Repo, entry: Remembered): Promise<void> {
   await repository.mutateSiteContent(MEMORY_ID, (current) => {
     const now = new Date().toISOString();
     const list = (current?.data as { entries?: Remembered[] } | undefined)?.entries ?? [];
-    const same = (known: Remembered) => matches(known.hash, entry.hash);
-    // An operator's decision stands against any later agreement; otherwise the newest word on a photo replaces the old.
-    const overruled = entry.by === 'agreed' && list.some((known) => known.by === 'operator' && same(known));
-    const entries = overruled ? list : withinBudget([...list.filter((known) => !same(known)), entry].slice(-MEMORY_MAX));
+    // The newest decision on a picture replaces the old.
+    const entries = withinBudget([...list.filter((known) => !matches(known.hash, entry.hash)), entry].slice(-MEMORY_MAX));
     return { id: MEMORY_ID, data: { entries }, updatedBy: 'photo-check', createdAt: current?.createdAt ?? now, updatedAt: now };
   });
   remembered = null;
@@ -236,24 +234,16 @@ export async function opinionWithin(ms: number, ask: Promise<ItemCount | null>):
 const day = (at: Date) => at.toISOString().slice(0, 10);
 
 /**
- * A listing made from a photo the scan saw several things in: its case is
- * logged, and where the AI and the seller agree, the photo is remembered.
+ * A seller called a photo one item although the scan saw several: the claim
+ * is logged with what the memory or the AI said of it. Nothing is learned
+ * here - only an operator's decision teaches (learnFromOperator).
  */
-export async function learnFromListing(repository: Repo, lesson: {
-  listingId: string; blob: string; category: string; title: string; scanFound: number; seller: SellerChoice;
+export async function logClaim(repository: Repo, claim: {
+  listingId: string; sellerId: string; blob: string; category: string; title: string; scanFound: number; opinion: ItemCount | null;
 }): Promise<void> {
-  const known = await stored(repository, lesson.blob);
-  const opinion = known?.opinion ?? null;
   const at = new Date();
-  const entry: PhotoCase = { id: lesson.listingId, at: at.toISOString(), ...lesson, title: lesson.title.slice(0, 160), opinion };
+  const entry: PhotoCase = { id: claim.listingId, at: at.toISOString(), ...claim, title: claim.title.slice(0, 160), seller: 'one_override' };
   await appendToLog(repository, CASES_PREFIX + day(at), 'cases', [entry], 'photo-check', CASES_TTL);
-  // Only a fresh AI answer is news; one the memory gave is already known.
-  if (!opinion || opinion.source !== 'ai' || !known?.hash) return;
-  const sellerSaysOne = lesson.seller === 'one' || lesson.seller === 'one_override';
-  const agreed = sellerSaysOne ? opinion.items === 1 : opinion.items >= 2;
-  if (agreed) {
-    await remember(repository, { hash: known.hash, items: opinion.items, same: opinion.same, by: 'agreed', category: lesson.category, at: at.toISOString() });
-  }
 }
 
 /** An operator's decision on a photo: what the memory holds for it from now on. */
@@ -263,10 +253,10 @@ export async function learnFromOperator(repository: Repo, blob: string, raw: Raw
   await remember(repository, { hash, items: Math.max(1, items), same: null, by: 'operator', category, at: new Date().toISOString() });
 }
 
-/** For the operations console: what has been learned, and how the AI and sellers compare. */
+/** For the operations console: what has been learned, and how the AI compares with what operators decided. */
 export async function learningSummary(repository: Repo, days = 30, now = new Date()): Promise<{
-  remembered: number; byOperator: number; byCategory: Record<string, number>;
-  cases: number; checked: number; aiSaidOne: number; sellersAgreed: number; recent: PhotoCase[];
+  remembered: number; byCategory: Record<string, number>;
+  claims: number; checked: number; aiSaidOne: number; fromMemory: number; recent: PhotoCase[];
 }> {
   const entries = await memory(repository);
   const from = CASES_PREFIX + day(new Date(now.getTime() - days * 86_400_000));
@@ -276,12 +266,11 @@ export async function learningSummary(repository: Repo, days = 30, now = new Dat
   for (const entry of entries) byCategory[entry.category || 'Other'] = (byCategory[entry.category || 'Other'] ?? 0) + 1;
   return {
     remembered: entries.length,
-    byOperator: entries.filter((entry) => entry.by === 'operator').length,
     byCategory,
-    cases: cases.length,
+    claims: cases.length,
     checked: checked.length,
-    aiSaidOne: checked.filter((entry) => entry.opinion!.items === 1).length,
-    sellersAgreed: checked.filter((entry) => (entry.seller === 'one' || entry.seller === 'one_override') === (entry.opinion!.items === 1)).length,
+    aiSaidOne: checked.filter((entry) => entry.opinion!.source === 'ai' && entry.opinion!.items === 1).length,
+    fromMemory: checked.filter((entry) => entry.opinion!.source === 'memory').length,
     recent: cases.slice(-50).reverse(),
   };
 }

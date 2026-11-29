@@ -7,7 +7,7 @@ import { decodeJpeg, type Raw } from './storage/compress.js';
 import { getPhotoStore } from './storage/index.js';
 import { visionAvailable } from './vision.js';
 import { getRepository } from './data/index.js';
-import { WAIT_MS, opinionWithin, secondOpinion, type ItemCount } from './photo-check.js';
+import { secondOpinion, type ItemCount } from './photo-check.js';
 
 /**
  * A sale photo of several things, on the server: what is in it (the same
@@ -114,20 +114,21 @@ export async function countThings(blobName: string | null, marked: readonly Regi
  * of one thing side by side. `boxes` are the places found on the phone and
  * here, put together.
  */
-export async function analyseThings(blobName: string, boxes: readonly RegionBox[], hint: { title?: string; category?: string } = {}): Promise<PhotoAnalysis> {
+export async function analyseThings(blobName: string, boxes: readonly RegionBox[]): Promise<PhotoAnalysis> {
   const { raw } = await stored(blobName);
-  const analysis = scanStored(raw, boxes).analysis;
-  if (!analysis.several) return analysis;
-  // The scan sees several things: asked again, of the memory or the free AI (photo-check.ts).
-  const opinion = await opinionWithin(WAIT_MS, photoOpinion(blobName, hint));
-  if (!opinion) return analysis;
-  if (opinion.items === 1) return { found: 1, kinds: 1, largest: 1, lineup: analysis.lineup, several: false, checked: opinion.source };
-  return { ...analysis, checked: opinion.source };
+  return scanStored(raw, boxes).analysis;
+}
+
+/** A stored photo's pixels, decoded; null when it cannot be read. */
+export async function storedPixels(blobName: string): Promise<Raw | null> {
+  return (await stored(blobName)).raw;
 }
 
 /**
- * How many items a stored photo offers, by the memory or the free AI; null
- * when neither can say. Asked once per photo and kept (photo-check.ts).
+ * How many items a stored photo offers, by an operator's earlier decision on
+ * the same picture or the free AI; null when neither can say. Asked only for
+ * a seller's "it's 1 item" on a photo the scan saw several things in, once
+ * per photo, and kept (photo-check.ts).
  */
 export async function photoOpinion(blobName: string, hint: { title?: string; category?: string } = {}): Promise<ItemCount | null> {
   const { raw, bytes, contentType } = await stored(blobName);
