@@ -838,7 +838,7 @@ async function myStores(request: HttpRequest, _context: InvocationContext) {
 
   if (mine?.sellerProfile) {
     const access = accessFor(mine, user.id);
-    if (access) stores.push(access);
+    if (access) stores.push({ ...access, followers: mine.sellerProfile.followerCount ?? 0 });
   }
 
   // Stores that named this account as a manager, found by the database from
@@ -846,7 +846,7 @@ async function myStores(request: HttpRequest, _context: InvocationContext) {
   for (const owner of await repository.listStoresManagedBy(user.id)) {
     if (owner.id === user.id) continue;
     const access = accessFor(owner, user.id);
-    if (access) stores.push(access);
+    if (access) stores.push({ ...access, followers: owner.sellerProfile?.followerCount ?? 0 });
   }
 
   return json(200, { stores });

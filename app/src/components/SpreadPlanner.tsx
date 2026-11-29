@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import type { LoyaltyCard } from '@shared/loyalty';
 import type { Listing } from '@shared/models';
 import { KEEP_WARN_SHARE, planOffers, type ItemImpact } from '@shared/offer-plan';
@@ -58,6 +58,29 @@ export function SpreadPlanner({ store, onStart }: { store: StoreAccess; onStart:
   useEffect(() => { void load(); }, [load]);
 
   const { running, suggestion, impact, needs } = useMemo(() => driveCheck(items ?? [], drives, cards), [items, drives, cards]);
+
+  /* Sent here from the shop coach's Needs attention (`focus=spread-check`):
+     once the check has drawn, bring it into view - and again as the cards
+     above it settle, so it does not slide off as they load. */
+  const [params, setParams] = useSearchParams();
+  const focused = params.get('focus') === 'spread-check';
+  const loaded = items !== null;
+  useEffect(() => {
+    if (!focused || !loaded) return;
+    const bring = () => {
+      const el = document.getElementById('spread-check');
+      if (!el) return;
+      const top = el.getBoundingClientRect().top + window.scrollY - 72;
+      window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    };
+    const timers = [80, 450, 1100].map((ms) => window.setTimeout(bring, ms));
+    const done = window.setTimeout(() => setParams((current) => {
+      const copy = new URLSearchParams(current);
+      copy.delete('focus');
+      return copy;
+    }, { replace: true }), 1300);
+    return () => { timers.forEach((timer) => window.clearTimeout(timer)); window.clearTimeout(done); };
+  }, [focused, loaded, setParams]);
 
   if (error) return <ErrorNotice message={error} />;
   if (!items) return null;

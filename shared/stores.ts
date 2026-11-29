@@ -23,6 +23,8 @@ export interface StoreAccess {
   handle?: string | null;
   /** What the viewer may do, with ownership and `admin` already expanded. */
   permissions: StorePermission[];
+  /** How many follow the shop, where the list of one's stores says (GET /api/me/stores). */
+  followers?: number;
 }
 
 /**

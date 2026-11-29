@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { storeCreditLeft } from '../../shared/play.js';
 import {
-  DEFAULT_PRICING, PRO_FEATURES, buildStatement, reconcileFeeBook, cleanPricing, feeTermsFor, gstFor, gstSplit, isProActive, platformFee, proLocked, saleFee,
+  DEFAULT_PRICING, PRO_FEATURES, buildStatement, reconcileFeeBook, cleanPricing, feeTermsFor, gstFor, gstSplit, platformFee, proLocked, saleFee,
   type FeeBookEntry, type FeeKind, type ProFeatureId, type FeeLine, type FeeSettlement, type FeeStatement, type FeeTerms, type Pricing,
 } from '../../shared/billing.js';
 import type { Order, User } from '../../shared/models.js';
@@ -461,14 +461,14 @@ export async function proRefusal(
  */
 export async function primeFor(repository: Repo, owner: User, now = Date.now()): Promise<PrimeStatus> {
   const profile = owner.sellerProfile;
-  if (!profile) return primeStatus(null, 0, isProActive(owner.pro, now), now);
+  if (!profile) return primeStatus(null, 0, now);
   const followers = profile.followerCount ?? 0;
   const next = primeAfter(profile.prime, followers, now);
   if (next.changed) {
     profile.prime = next.prime;
     await repository.updateUser(owner).catch(() => undefined);
   }
-  return primeStatus(profile.prime, followers, isProActive(owner.pro, now), now);
+  return primeStatus(profile.prime, followers, now);
 }
 
 /** Why the shop coach is shut for this shop, as an HTTP refusal, or null when it is open. */

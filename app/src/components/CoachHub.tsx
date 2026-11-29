@@ -181,13 +181,13 @@ export function useAttention(store: StoreAccess, signals: CoachSignals | null, o
       out.push({
         id: `spread:${item.id}`, level: 'soon', icon: 'megaphone', title: `Spread the word: fix ${item.title}`,
         line: `${issues.length ? `${issues.join(' · ')} · ` : ''}keeps ${Math.max(0, Math.round(item.worst.keptShare * 100))}% of its price`,
-        go: () => tab('engage', '', '#spread-check'),
+        go: () => tab('engage', '&focus=spread-check', '#spread-check'),
       });
     }
     if (spreadNeeds.length > SPREAD_SHOWN) {
       out.push({
         id: 'spread:more', level: 'soon', icon: 'megaphone', title: `${spreadNeeds.length - SPREAD_SHOWN} more items to fix for Spread the word`,
-        line: 'Check your items under Grow → Engage.', go: () => tab('engage', '', '#spread-check'),
+        line: 'Check your items under Grow → Engage.', go: () => tab('engage', '&focus=spread-check', '#spread-check'),
       });
     }
     if (listings.expired > 0) {
@@ -327,9 +327,7 @@ export function CoachPulse({ attention, urgent, tips, fresh, onOpen }: {
 
 /** Where the shop stands on Prime, as a small chip beside the title. */
 export function PrimeChip({ prime }: { prime: PrimeStatus }) {
-  const words = prime.via === 'forever' ? 'Unlocked forever'
-    : prime.via === 'pro' ? 'With Pro'
-      : `${plural(prime.daysLeft, 'day')} left`;
+  const words = prime.via === 'forever' ? 'Unlocked forever' : `${plural(prime.daysLeft, 'day')} left`;
   const tip = prime.via === 'followers' && prime.next
     ? `Reach ${prime.next} followers to ${prime.next >= PRIME_FOREVER ? 'unlock Prime forever' : `add ${PRIME_DAYS} more days`}.`
     : undefined;
