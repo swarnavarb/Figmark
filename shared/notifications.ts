@@ -90,6 +90,7 @@ const CATEGORY_OF: Record<NotificationKind, NotificationCategory> = {
   drop_soon: 'drops',
 
   lot_moved: 'orders',
+  listing_fix: 'orders',
   offer_applied: 'orders',
   offer_changed: 'orders',
   order_delivered: 'orders',

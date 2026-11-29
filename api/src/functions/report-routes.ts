@@ -9,7 +9,9 @@ import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { loadReports, saveReports } from '../moderation.js';
 import { FIND_SLACK, storedPixels } from '../pieces.js';
-import { learnFromOperator, learningSummary } from '../photo-check.js';
+import { knownFor, learnFromOperator, learningSummary } from '../photo-check.js';
+import { fixOpen, type ListingFix } from '../../../shared/listing-fix.js';
+import type { Listing } from '../../../shared/models.js';
 import { notify } from './notify.js';
 import { error, handler, json } from './http.js';
 import { audited } from '../audit.js';
@@ -157,13 +159,143 @@ async function photoLearning(request: HttpRequest, _context: InvocationContext) 
   await operator(request);
   const repository = await getRepository();
   const [summary, reports] = await Promise.all([learningSummary(repository), loadReports(repository)]);
+  const records = claimRecords(reports);
+  // Each case with where it stands now: the listing's fee, its fix, its Photo check, what Figmark knows of the picture.
+  const listings = new Map((await Promise.all([...new Set(summary.recent.map((entry) => entry.listingId))]
+    .map((id) => repository.getListing(id).catch(() => null)))).filter((listing): listing is Listing => Boolean(listing)).map((listing) => [listing.id, listing]));
+  const sellerIds = [...new Set([...summary.recent.map((entry) => entry.sellerId), ...records.keys()])];
+  const nameOf = new Map((await repository.listUsersByIds(sellerIds)).map((person) => [person.id, person.displayName]));
+  const latestCheck = new Map<string, ContentReport>();
+  for (const report of reports) if (report.targetType === 'listing') latestCheck.set(report.targetId, report);
+  const cases = await Promise.all(summary.recent.map(async (entry) => {
+    const listing = listings.get(entry.listingId) ?? null;
+    const check = latestCheck.get(entry.listingId) ?? null;
+    return {
+      ...entry,
+      sellerName: nameOf.get(entry.sellerId) ?? 'Unknown',
+      gone: !listing,
+      chargedNow: listing?.bundleCount?.charged ?? (listing?.pieces?.length ? listing.pieces.length : 1),
+      fix: listing?.fixRequest ?? null,
+      paused: Boolean(listing && fixOpen(listing) && listing.fixRequest?.pausedFrom),
+      check: check ? { id: check.id, status: check.status } : null,
+      known: await knownFor(repository, entry.blob, null, entry.hash ?? null).catch(() => null),
+      hash: undefined,
+      sellerFlagged: records.get(entry.sellerId)?.flagged ?? false,
+    };
+  }));
   // Sellers whose "it's 1 item" was overruled most, flagged ones first.
-  const records = [...claimRecords(reports)].filter(([, record]) => record.wrong > 0)
-    .sort((a, b) => Number(b[1].flagged) - Number(a[1].flagged) || b[1].wrong - a[1].wrong).slice(0, 50);
-  const people = await repository.listUsersByIds(records.map(([id]) => id));
-  const nameOf = new Map(people.map((person) => [person.id, person.displayName]));
-  return json(200, { ...summary, sellers: records.map(([id, record]) => ({ id, name: nameOf.get(id) ?? 'Unknown', ...record })) });
+  const sellers = [...records].filter(([, record]) => record.wrong > 0)
+    .sort((a, b) => Number(b[1].flagged) - Number(a[1].flagged) || b[1].wrong - a[1].wrong).slice(0, 50)
+    .map(([id, record]) => ({ id, name: nameOf.get(id) ?? 'Unknown', ...record }));
+  return json(200, { ...summary, recent: cases, sellers });
 }
+
+/**
+ * POST /api/ops/photo-cases/{listingId}/correct - an operator corrects what
+ * Figmark made of a photo: `items` is how many things it really shows.
+ *
+ * Learned at once, over anything Figmark learned on its own. A listing sold
+ * as 1 item is charged for what it really is from now on, and the correction
+ * counts on the seller's record as a Photo check decided.
+ */
+async function correctCase(request: HttpRequest, _context: InvocationContext) {
+  const user = await operator(request);
+  const input = await body<{ items?: unknown; note?: unknown }>(request);
+  const items = Math.round(Number(input?.items));
+  if (!Number.isFinite(items) || items < 1 || items > 500) return error(400, 'invalid_items', 'Say how many items the photo shows.');
+  const repository = await getRepository();
+  const listing = await repository.getListing(request.params.listingId ?? '');
+  if (!listing) return error(404, 'not_found', 'That listing is not there any more.');
+  const lead = (listing.photos.find((photo) => photo.isPrimary) ?? listing.photos[0])?.blobName;
+  if (!lead) return error(400, 'no_photo', 'That listing has no photo.');
+  await learnFromOperator(repository, lead, await storedPixels(lead).catch(() => null), items, listing.category);
+
+  // Sold as 1 item: the fee follows the correction, and so does the seller's record.
+  const single = !listing.pieces?.length && !listing.bundle;
+  const claimed = Boolean(listing.bundleCount?.sellerSaysOne) || single;
+  if (claimed) {
+    const detected = Math.max(items, listing.bundleCount?.detected ?? 0);
+    const now = new Date().toISOString();
+    await repository.changeListing(listing.id, listing.sellerId, (current) => ({
+      ...current,
+      bundleCount: items === 1
+        ? (current.bundleCount?.sellerSaysOne ? { ...current.bundleCount, charged: 1 } : null)
+        : { declared: 1, detected, charged: Math.max(1, Math.ceil(items * (1 - FIND_SLACK))) },
+      updatedAt: now,
+    }));
+    const reports = await loadReports(repository);
+    const decision: ReportDecision = items === 1 ? 'kept' : 'removed';
+    const note = typeof input?.note === 'string' && input.note.trim() ? input.note.trim().slice(0, 500) : 'Corrected in Photo learning.';
+    const existing = [...reports].reverse().find((report) => report.targetType === 'listing' && report.targetId === listing.id);
+    const resolved = { status: decision, resolvedAt: now, resolvedBy: user.displayName ?? user.email, resolutionNote: note };
+    const next = existing
+      ? reports.map((report) => (report.id === existing.id ? { ...report, ...resolved } : report))
+      // Accepted on its own, so never a Photo check: one is written, decided, so the seller's record counts it.
+      : items > 1 ? [...reports, {
+        id: `rpt_${randomUUID().slice(0, 12)}`, kind: 'dispute' as const, targetType: 'listing' as const, targetId: listing.id,
+        parentId: listing.sellerId, authorId: listing.sellerId, excerpt: listing.title.slice(0, 600),
+        reporterId: 'figmark', reporterName: 'Photo scan', createdAt: now,
+        reason: `Corrected by an operator: the photo shows ${items} items, not 1.`, ...resolved,
+      }] : reports;
+    if (next !== reports) await saveReports(repository, next, user.id);
+    if (items > 1 && (!existing || existing.status !== 'removed')) {
+      await notify(repository, [listing.sellerId], {
+        kind: 'listing_fix',
+        title: 'Fee counted on the items in your photo',
+        body: `Figmark looked at "${listing.title}": the photo shows ${items} items, so the fee counts them.`,
+        link: `/listing/${listing.id}`,
+      });
+    }
+  }
+  return json(200, { ok: true, items });
+}
+
+/**
+ * POST /api/ops/listings/{id}/fix - send a listing back to its shop to fix,
+ * or (`cancel`) withdraw the request. `pause` takes it off sale until fixed.
+ * The shop is notified, and the fix waits under Needs attention in its coach.
+ */
+async function requestFix(request: HttpRequest, _context: InvocationContext) {
+  const user = await operator(request);
+  const input = await body<{ kind?: unknown; note?: unknown; pause?: unknown; cancel?: unknown }>(request);
+  if (!input) return error(400, 'invalid_body', 'Send the fix as JSON.');
+  const repository = await getRepository();
+  const listing = await repository.getListing(request.params.id ?? '');
+  if (!listing) return error(404, 'not_found', 'That listing is not there any more.');
+  const now = new Date().toISOString();
+
+  if (input.cancel === true) {
+    if (!fixOpen(listing)) return error(409, 'no_fix', 'Nothing is waiting on this listing.');
+    const updated = await repository.changeListing(listing.id, listing.sellerId, (current) => ({
+      ...current,
+      status: current.fixRequest?.pausedFrom && current.status === 'draft' ? current.fixRequest.pausedFrom : current.status,
+      fixRequest: current.fixRequest ? { ...current.fixRequest, cancelledAt: now } : null,
+      updatedAt: now,
+    }));
+    return json(200, { listing: updated });
+  }
+
+  const kind = input.kind === 'details' ? 'details' : 'items';
+  const note = typeof input.note === 'string' ? input.note.trim().slice(0, 600) : '';
+  if (note.length < 5) return error(400, 'invalid_note', 'Tell the seller what to fix, in a sentence.');
+  if (fixOpen(listing)) return error(409, 'already_open', 'This listing is already waiting on a fix.');
+  const pause = input.pause === true && (listing.status === 'active' || listing.status === 'sold_out');
+  const fix: ListingFix = {
+    id: `fix_${randomUUID().slice(0, 12)}`, kind, note, requestedAt: now, requestedBy: user.displayName ?? user.email,
+    pausedFrom: pause ? listing.status : null, fixedAt: null, cancelledAt: null,
+  };
+  const updated = await repository.changeListing(listing.id, listing.sellerId, (current) => ({
+    ...current, fixRequest: fix, ...(pause ? { status: 'draft' as const } : {}), updatedAt: now,
+  }));
+  await notify(repository, [listing.sellerId], {
+    kind: 'listing_fix',
+    title: pause ? `Fix needed - "${listing.title}" is paused` : `Fix needed - "${listing.title}"`,
+    body: note,
+    link: '/shop?attention=1',
+  });
+  return json(200, { listing: updated });
+}
+
 
 /** GET /api/ops/reports - the queue, open first, newest first within each. */
 async function queue(request: HttpRequest, _context: InvocationContext) {
@@ -283,6 +415,8 @@ export const reportCreateRoute = handler(create);
 export const reportMineRoute = handler(mine);
 export const opsReportsRoute = handler(queue);
 export const opsPhotoLearningRoute = handler(photoLearning);
+export const opsPhotoCorrectRoute = audited('photo.correct', handler(correctCase));
+export const opsListingFixRoute = audited('listing.fix', handler(requestFix));
 export const opsReportResolveRoute = audited('report.resolve', handler(resolve));
 
 const anon = { authLevel: 'anonymous' } as const;
@@ -290,4 +424,6 @@ app.http('reports-create', { ...anon, methods: ['POST'], route: 'reports', handl
 app.http('reports-mine', { ...anon, methods: ['GET'], route: 'reports/mine', handler: reportMineRoute });
 app.http('ops-reports', { ...anon, methods: ['GET'], route: 'ops/reports', handler: opsReportsRoute });
 app.http('ops-photo-learning', { ...anon, methods: ['GET'], route: 'ops/photo-learning', handler: opsPhotoLearningRoute });
+app.http('ops-photo-correct', { ...anon, methods: ['POST'], route: 'ops/photo-cases/{listingId}/correct', handler: opsPhotoCorrectRoute });
+app.http('ops-listing-fix', { ...anon, methods: ['POST'], route: 'ops/listings/{id}/fix', handler: opsListingFixRoute });
 app.http('ops-report-resolve', { ...anon, methods: ['POST'], route: 'ops/reports/{id}/resolve', handler: opsReportResolveRoute });
