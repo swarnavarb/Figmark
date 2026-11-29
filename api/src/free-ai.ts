@@ -295,6 +295,25 @@ export function scanPhoto(image: { mimeType: string; base64: string }): Promise<
   return answer('scan', { turns: [{ role: 'user', content: SCAN_PROMPT }], image, temperature: 0, maxTokens: 6000, json: true });
 }
 
+/**
+ * How many separate items a sale photo offers - any category, not only
+ * collectibles. A second opinion for when Figmark's own scan sees several
+ * things (api/src/photo-check.ts). The title and category are the seller's.
+ */
+export function countItems(image: { mimeType: string; base64: string }, hint: { title?: string; category?: string }): Promise<AiReply> {
+  const context = [hint.category ? `Category: ${hint.category.slice(0, 60)}` : '', hint.title ? `Title: ${hint.title.slice(0, 160)}` : '']
+    .filter(Boolean).join('\n');
+  const prompt = `A seller is listing this photo on a marketplace.${context ? `\n${context}` : ''}
+How many separate items are for sale in it? Return ONLY JSON: {"items": <integer>, "same": <true|false>, "why": "<at most 12 words>"}
+Count what a buyer would receive as separate sellable things. Rules:
+- Packaging, box art, printed pictures, stands, manuals, receipts, tags and the background are not items.
+- Accessories, parts, cables, controllers, spare heads or laces that come with an item are part of that item.
+- A pair (shoes, earrings, gloves) is one item. A set sold together and packed together (a box set, a kit) is one item.
+- Several separate products side by side - figures on a shelf, cards laid out, different bags - are each an item.
+"same" is true only when there are 2 or more items and they are copies of one product.`;
+  return answer('scan', { turns: [{ role: 'user', content: prompt }], image, temperature: 0, maxTokens: 300, json: true });
+}
+
 /** The coach's reply to the last turn. */
 export function coachChat(system: string, turns: readonly ChatMessage[]): Promise<AiReply> {
   return answer('chat', { system, turns: [...turns], temperature: 0.4, maxTokens: 1500 });

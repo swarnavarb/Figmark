@@ -10,7 +10,7 @@ import type { OverviewQueues } from '@shared/overview';
 
 export type Tab =
   | 'overview' | 'users' | 'stores' | 'disputes' | 'approvals' | 'payments' | 'reports'
-  | 'devices' | 'photos' | 'routes' | 'challenge' | 'settings' | 'learn' | 'audit' | 'pricing' | 'pro' | 'fees' | 'cancels' | 'coach' | 'dna';
+  | 'devices' | 'photos' | 'routes' | 'challenge' | 'settings' | 'learn' | 'audit' | 'pricing' | 'pro' | 'fees' | 'cancels' | 'coach' | 'dna' | 'scan';
 
 export interface Section {
   tab: Tab;
@@ -53,6 +53,7 @@ export const GROUPS: { title: string | null; sections: Section[] }[] = [
     sections: [
       { tab: 'devices', label: 'Installs & devices', icon: 'phone' },
       { tab: 'photos', label: 'Stored photos', icon: 'image' },
+      { tab: 'scan', label: 'Photo learning', icon: 'camera' },
       { tab: 'routes', label: 'Routes', icon: 'truck' },
       { tab: 'challenge', label: 'Weekly challenge', icon: 'trophy' },
       { tab: 'coach', label: 'Shop coach results', icon: 'spark' },

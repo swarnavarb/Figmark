@@ -4,7 +4,6 @@ import { focusOf, inFocus, oneSubject, viewsLineup } from '../../shared/photo-sc
 import { detectItems, isolatedFingerprints, likeness, regionFingerprint } from './image-hash.js';
 import type { Raw } from './storage/compress.js';
 import { describeItems, visionAvailable, type PhotoDescription } from './vision.js';
-import { scannerBoxes } from './scanner.js';
 
 /**
  * The things in a photo, on the server: the one place photo search and the
@@ -12,7 +11,6 @@ import { scannerBoxes } from './scanner.js';
  * the server's own readers to what the phone found:
  *
  * - Claude, when it is on, naming each thing and every place it appears;
- * - the scanner service (YOLO11), when SCANNER_URL is set (api/src/scanner.ts);
  * - whatever stands off the photo's backdrop, read from its pixels.
  */
 export interface ServerThing extends Thing {
@@ -23,10 +21,7 @@ export interface ServerThing extends Thing {
 export async function thingsInPhoto(
   bytes: Uint8Array, contentType: string, raw: Raw | null, found: readonly RegionBox[] = [],
 ): Promise<{ things: ServerThing[]; descriptions: PhotoDescription[] | null }> {
-  const [read, scanned] = await Promise.all([
-    visionAvailable() ? describeItems(bytes, contentType) : Promise.resolve(null),
-    scannerBoxes(bytes, contentType),
-  ]);
+  const read = visionAvailable() ? await describeItems(bytes, contentType) : null;
   const named = (read ?? []).filter((item) => (item.boxes?.length ?? 0) > 0 || item.box)
     .map((item) => ({ label: item.query || null, boxes: item.boxes?.length ? item.boxes : [item.box!], description: item }));
   const blobs: RegionBox[] = [];
@@ -34,7 +29,7 @@ export async function thingsInPhoto(
     const small = shrinkPixels(raw.data, raw.width, raw.height);
     blobs.push(...backdropBlobs(small.data, small.width, small.height), ...detectItems(raw, MAX_THINGS));
   }
-  const things = combineThings({ named, detected: [...found, ...scanned], blobs });
+  const things = combineThings({ named, detected: [...found], blobs });
   return {
     things: things.map((thing) => ({
       ...thing,

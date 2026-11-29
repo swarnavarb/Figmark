@@ -268,6 +268,11 @@ export interface PhotoAnalysis {
    * Anything less is one item, as the seller says. Absent from older readings.
    */
   several?: boolean;
+  /**
+   * The scan saw several things and was asked again: of photos confirmed
+   * before (`learned`) or of the free AI (`ai`). Absent when not asked.
+   */
+  checked?: 'memory' | 'ai';
 }
 
 export type PhotoVerdict =
