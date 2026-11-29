@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  DECISIONS_FOR, DECISION_LABELS, REPORT_TARGET_LABELS, type ContentReport, type ReportDecision,
+  DECISIONS_FOR, DECISION_LABELS, LISTING_DECISION_LABELS, REPORT_TARGET_LABELS, type ContentReport, type ReportDecision,
 } from '@shared/moderation';
 import { ApiRequestError, admin } from './api';
 import { timeAgo } from '../format';
 import { SkelRows } from '../components/PageSkeletons';
 
 type Row = ContentReport & { authorName: string };
+
+/** A decision's name: a listing check is not about taking anything down. */
+const labelFor = (row: ContentReport, decision: ReportDecision) =>
+  (row.targetType === 'listing' ? LISTING_DECISION_LABELS[decision] : undefined) ?? DECISION_LABELS[decision];
 
 /**
  * Disputed reviews and comments, and authors asking for their own to be
@@ -79,10 +83,10 @@ function ReportCard({ row, onDone }: { row: Row; onDone: () => void | Promise<vo
     <div className="card card--pad stack">
       <div className="row row--between">
         <b>
-          {row.kind === 'validate' ? '✅ Validation request' : '⚠️ Dispute'} · {REPORT_TARGET_LABELS[row.targetType]}
+          {row.targetType === 'listing' ? '🔍 Photo check' : row.kind === 'validate' ? '✅ Validation request' : '⚠️ Dispute'} · {REPORT_TARGET_LABELS[row.targetType]}
         </b>
         <span className={`badge badge--${isOpen ? 'warn' : row.status === 'removed' ? 'danger' : 'ok'}`}>
-          {isOpen ? 'Open' : DECISION_LABELS[row.status as ReportDecision]}
+          {isOpen ? 'Open' : labelFor(row, row.status as ReportDecision)}
         </span>
       </div>
       <blockquote className="notice" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{row.excerpt}</blockquote>
@@ -91,7 +95,9 @@ function ReportCard({ row, onDone }: { row: Row; onDone: () => void | Promise<vo
         {' · '}{timeAgo(row.createdAt)}
       </span>
       <p style={{ margin: 0 }}><b>Why:</b> {row.reason}</p>
-      <span className="faint">Where: {row.targetType} {row.targetId} on {row.parentId}</span>
+      {row.targetType === 'listing'
+        ? <a className="faint" href={`/listing/${row.targetId}`} target="_blank" rel="noreferrer">Open the listing and its photo</a>
+        : <span className="faint">Where: {row.targetType} {row.targetId} on {row.parentId}</span>}
 
       {isOpen ? (
         <>
@@ -105,7 +111,7 @@ function ReportCard({ row, onDone }: { row: Row; onDone: () => void | Promise<vo
               <button key={decision} type="button" disabled={busy !== null}
                 className={`btn btn--sm${decision === 'removed' ? ' btn--danger' : decision === 'kept' || decision === 'declined' ? ' btn--quiet' : ''}`}
                 onClick={() => void decide(decision)}>
-                {busy === decision ? 'Saving…' : DECISION_LABELS[decision]}
+                {busy === decision ? 'Saving…' : labelFor(row, decision)}
               </button>
             ))}
           </div>

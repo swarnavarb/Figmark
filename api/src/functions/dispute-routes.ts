@@ -446,7 +446,7 @@ async function open(request: HttpRequest, _context: InvocationContext) {
  * person as such - a grievance with somebody is about something they wrote
  * or sold, and one about the person would sidestep "one dispute per matter".
  */
-const SUBJECT_TYPES: readonly DisputeSubjectType[] = [...REPORT_TARGETS];
+const SUBJECT_TYPES: readonly DisputeSubjectType[] = REPORT_TARGETS.filter((type): type is Exclude<ReportTarget, 'listing'> => type !== 'listing');
 
 /** Where a piece of content is opened, as the app routes it. */
 async function linkFor(repository: Repo, type: DisputeSubjectType, id: string, parentId: string): Promise<string | null> {

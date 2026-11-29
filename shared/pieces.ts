@@ -78,6 +78,12 @@ export interface BundleCount {
   declared: number;
   detected: number;
   charged: number;
+  /**
+   * The photo read as several things, but the seller said it is one item -
+   * a boxed figure and its accessories, busy box art. Charged as one until
+   * an operator looks (the reports queue, target `listing`).
+   */
+  sellerSaysOne?: boolean;
 }
 
 /** Pieces one listing may carry: a shelf photo, not a warehouse. */

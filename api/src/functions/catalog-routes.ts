@@ -38,7 +38,8 @@ import { emptyGrowth, tidyGrowth } from '../../../shared/store-growth.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import type { SellerCardSource } from '../data/repository.js';
-import { moderation } from '../moderation.js';
+import { loadReports, moderation, saveReports } from '../moderation.js';
+import type { ContentReport } from '../../../shared/moderation.js';
 import { isLive } from '../../../shared/service-stores.js';
 import { claimPhotos, releaseListingPhotos } from '../storage/release.js';
 import { getPhotoStore, ownPhotoName } from '../storage/index.js';
@@ -985,6 +986,12 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
     seen?: unknown;
     /** Older clients: how many things a lot holds. Only ever a floor; the photo is counted too. */
     bundleItems?: number | null;
+    /**
+     * The seller says the photo is one item although it read as several - a
+     * boxed figure with its accessories. Charged as one, and put in front of
+     * an operator to check.
+     */
+    oneItem?: boolean;
   };
   try {
     body = (await request.json()) as typeof body;
@@ -1120,7 +1127,10 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
     // Copies stocked: each sale is one of them, so the photo's count is shared over the stock.
     const stock = body.quantityMode === 'multiple' ? 1 : Math.max(1, Math.round(Number(body.quantityAvailable ?? 1)) || 1);
     const charged = counted ? Math.max(1, Math.ceil(counted.found / stock)) : 1;
-    if (counted && charged > 1) bundleCount = { declared: 1, detected: counted.found, charged };
+    // The seller said it is one item: trusted, charged as one, and checked by an operator.
+    if (counted && charged > 1) bundleCount = body.oneItem === true
+      ? { declared: 1, detected: counted.found, charged: 1, sellerSaysOne: true }
+      : { declared: 1, detected: counted.found, charged };
   }
 
   // How long it takes to reach the buyer is the first thing every buyer asks,
@@ -1255,6 +1265,7 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
   // Each thing the photo holds, findable on its own from the start.
   listing.photos = (await photosWithNamedItems(listing)) ?? listing.photos;
   const created = await repository.createListing(listing);
+  if (created.bundleCount?.sellerSaysOne) await raiseOneItemCheck(repository, created).catch(() => undefined);
   await claimPhotos(created.photos.map((photo) => photo.blobName || photo.url), `listing:${created.id}`);
   if (dibs) await announceFirstDibs(repository, created, dibs.optionId).catch(() => undefined);
   // What a shop lists is what it is about: its tags count toward its identity.
@@ -2435,3 +2446,32 @@ app.http('me-activity', { ...anon, methods: ['GET'], route: 'me/activity', handl
 app.http('me-saved', { ...anon, methods: ['GET'], route: 'me/saved', handler: mySavedRoute });
 app.http('me-listings', { ...anon, methods: ['GET'], route: 'me/listings', handler: myListingsRoute });
 app.http('forwarders', { ...anon, methods: ['GET'], route: 'forwarders', handler: forwardersRoute });
+
+
+/**
+ * A listing the seller called one item while its photo read as several, put
+ * in the operations console's reports queue: charged as one until an operator
+ * decides otherwise (report-routes.ts, target `listing`).
+ */
+async function raiseOneItemCheck(repository: Awaited<ReturnType<typeof getRepository>>, listing: Listing): Promise<void> {
+  const reports = await loadReports(repository);
+  if (reports.some((report) => report.status === 'open' && report.targetType === 'listing' && report.targetId === listing.id)) return;
+  const report: ContentReport = {
+    id: `rpt_${randomUUID().slice(0, 12)}`,
+    kind: 'dispute',
+    targetType: 'listing',
+    targetId: listing.id,
+    parentId: listing.sellerId,
+    authorId: listing.sellerId,
+    excerpt: listing.title.slice(0, 600),
+    reporterId: 'figmark',
+    reporterName: 'Photo scan',
+    reason: `The photo read as ${listing.bundleCount?.detected ?? 'several'} items; the seller says it is one item (packaging or accessories). Charged as one.`,
+    status: 'open',
+    createdAt: new Date().toISOString(),
+    resolvedAt: null,
+    resolvedBy: null,
+    resolutionNote: null,
+  };
+  await saveReports(repository, [...reports, report], 'figmark');
+}
