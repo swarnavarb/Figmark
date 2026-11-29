@@ -13,6 +13,7 @@ import { Icon, type IconName } from './Icon';
 import { ProBadge, useProLocked } from './Billing';
 import { shopBadge, useShareSheet, type ShareSpec } from './ShareKit';
 import { Modal } from './ui';
+import { NeedsAttention } from './NeedsAttention';
 import '../styles/ShopCoach.css';
 
 /**
@@ -241,8 +242,13 @@ export function ShopCoach({ store }: { store: StoreAccess }) {
   // Start the read now; a shop without Pro is simply refused, and nothing shows it.
   useEffect(() => { void readCoach(store.ownerId).catch(() => undefined); }, [store.ownerId]);
   const locked = useProLocked('coach', store.ownerId);
-  if (locked === null) return null;
-  return locked ? <CoachLocked store={store} /> : <CoachCard store={store} />;
+  // What needs the shop now comes first, for every shop: it is not part of Pro.
+  return (
+    <>
+      <NeedsAttention store={store} />
+      {locked === null ? null : locked ? <CoachLocked store={store} /> : <CoachCard store={store} />}
+    </>
+  );
 }
 
 function CoachLocked({ store }: { store: StoreAccess }) {

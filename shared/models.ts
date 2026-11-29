@@ -2,6 +2,7 @@ import type { ShopOrderStatus } from './shop-status.js';
 import type { StoredBoardScore } from './boards.js';
 import type { CancelFlag, FeeTerms, ProState } from './billing.js';
 import type { BundleCount, ListingPiece, OrderPiece } from './pieces.js';
+import type { ListingFix } from './listing-fix.js';
 import type { CostStep, ItemCostSheet, ProfitTemplate, SavedCalc } from './profit.js';
 import type { DealState } from './deals.js';
 import type { DeliveryEta } from './delivery-eta.js';
@@ -1266,6 +1267,8 @@ export interface Listing extends BaseDocument {
    * lots listed before it was asked.
    */
   bundleCount?: BundleCount | null;
+  /** Figmark asked the shop to fix this listing; open until `fixedAt` or `cancelledAt` (shared/listing-fix.ts). */
+  fixRequest?: ListingFix | null;
   /**
    * Sold piece by piece from one photo: each thing in the lead photo with its
    * own title, price and place in the picture. Absent, or empty, for an
@@ -3349,6 +3352,8 @@ export type NotificationKind =
   | 'order_received'
   /** Somebody disputed a review or comment, or asked for one to be validated, and it was decided. */
   | 'content_report_settled'
+  /** Figmark asked a shop to fix one of its listings (shared/listing-fix.ts). */
+  | 'listing_fix'
   /** An operator answered the manual review of your verification you asked for. */
   | 'verification_review'
   | 'preorder_nearly'

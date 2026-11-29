@@ -5,6 +5,19 @@ import type { HealthResponse } from '@shared/contracts';
 import type { Dispute, DisputeDecision, DisputeSanction, ManagerRights, FeePayment, ReleaseDuty, ReviewRequest, SellerTrustSignals, TradeOverride, TradeRight, TrustSignals } from '@shared/models';
 import type { LearnDoc, LearnTab } from '@shared/learn';
 import type { ClaimRecord, ContentReport } from '@shared/moderation';
+import type { ListingFix } from '@shared/listing-fix';
+
+/** One photo the scan saw several things in, what the seller and Figmark made of it, and where it stands now. */
+export interface PhotoCaseRow {
+  id: string; at: string; listingId: string; sellerId: string; sellerName: string; blob: string; category: string; title: string;
+  scanFound: number; seller: 'one_override' | 'pieces' | 'set' | 'copies'; sellerCount: number;
+  opinion: { items: number; same: boolean | null; source: 'memory' | 'ai' } | null;
+  outcome: 'agreed' | 'accepted' | 'review';
+  gone: boolean; chargedNow: number; fix: ListingFix | null; paused: boolean;
+  check: { id: string; status: string } | null;
+  known: { items: number; by: 'auto' | 'operator' } | null;
+  sellerFlagged: boolean;
+}
 import type { DnaReport } from '@shared/dna';
 import type { MarketSettings } from '@shared/settings';
 import type { SampleRoute } from '@shared/route-samples';
@@ -302,12 +315,17 @@ export const admin = {
   /** Disputed reviews and comments, and authors asking for theirs to be validated. */
   reports: () => request<{ reports: (ContentReport & { authorName: string; claimRecord?: ClaimRecord | null })[] }>('/ops/reports'),
   photoLearning: () => request<{
-    remembered: number; byCategory: Record<string, number>;
-    claims: number; checked: number; aiSaidOne: number; fromMemory: number;
-    recent: { id: string; at: string; listingId: string; sellerId: string; category: string; title: string; scanFound: number;
-      opinion: { items: number; same: boolean | null; source: 'memory' | 'ai' } | null }[];
+    remembered: number; byOperator: number; byCategory: Record<string, number>;
+    cases: number; agreed: number; accepted: number; review: number;
+    recent: PhotoCaseRow[];
     sellers: ({ id: string; name: string } & ClaimRecord)[];
   }>('/ops/photo-learning'),
+  /** Correct what Figmark made of a photo: how many items it really shows. */
+  photoCorrect: (listingId: string, items: number, note?: string) =>
+    post<{ ok: true; items: number }>(`/ops/photo-cases/${encodeURIComponent(listingId)}/correct`, { items, ...(note ? { note } : {}) }),
+  /** Send a listing back to its shop to fix, optionally paused off sale; or withdraw the request. */
+  listingFix: (listingId: string, body: { kind: 'items' | 'details'; note: string; pause: boolean } | { cancel: true }) =>
+    post<{ listing: unknown }>(`/ops/listings/${encodeURIComponent(listingId)}/fix`, body),
   resolveReport: (id: string, body: { decision: string; note: string }) =>
     post<{ report: ContentReport }>(`/ops/reports/${encodeURIComponent(id)}/resolve`, body),
 

@@ -603,3 +603,26 @@
   .shopcoach__dykclock { display: none; }
   .shopcoach, .shopcoach__dyktext--next, .shopcoach__dyktext--prev, .shopcoach__typing i, .shopcoach__menu, .shopcoach__act, .shopcoach__votes button, .shopcoach__dyknav button { transition: none; animation: none; }
 }
+
+/* Needs attention: what the shop must act on now, above the coach (components/NeedsAttention.tsx). */
+.needfix {
+  display: grid; gap: var(--s3); margin: 0 0 var(--s4); padding: var(--s4);
+  border: 1px solid rgba(244, 63, 94, 0.45); border-radius: var(--r-xl);
+  background: linear-gradient(var(--danger-soft), var(--danger-soft)), var(--surface);
+}
+.needfix__title { display: flex; align-items: center; gap: var(--s2); margin: 0; font-size: var(--t-md); }
+.needfix__count { padding: 0 8px; border-radius: 999px; background: var(--danger); color: #fff; font-size: var(--t-xs); line-height: 20px; }
+.needfix__list { display: grid; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+.needfix__item {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s3);
+  padding: var(--s3); border-radius: var(--r-lg); background: var(--surface);
+}
+.needfix__photo { width: 56px; height: 56px; border-radius: var(--r-md); object-fit: cover; }
+.needfix__body { display: grid; gap: 4px; min-width: 0; }
+.needfix__body b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.needfix__what { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--t-sm); color: var(--text-dim); }
+.needfix__note { margin: 0; font-size: var(--t-sm); }
+@media (max-width: 480px) {
+  .needfix__item { grid-template-columns: auto minmax(0, 1fr); }
+  .needfix__item .btn { grid-column: 1 / -1; }
+}

@@ -3274,6 +3274,9 @@ export const api = {
 
   activity: () => request<ActivityResponse>('/me/activity'),
   /** Just the seller's own stock - what the Items screen shows, without the rest of the account. */
+  /** What the shop must act on now: listings Figmark sent back to fix (shared/listing-fix.ts). */
+  attention: (storeId?: string) =>
+    request<{ fixes: Listing[] }>(`/me/attention${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`),
   myListings: (storeId?: string) =>
     request<{ listings: Listing[] }>(`/me/listings${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`),
   /** The same change to several listings: each is answered for by name. */

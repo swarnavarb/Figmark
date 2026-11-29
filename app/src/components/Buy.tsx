@@ -24,6 +24,7 @@ import '../styles/Buy.css';
 import type { DayRange } from '@shared/step-days';
 import type { Sourcing } from '@shared/enums';
 import { isPieceSold } from '@shared/pieces';
+import { FIX_KIND_LABELS, fixOpen } from '@shared/listing-fix';
 import { mixedFields, optionsOf } from '@shared/catalog';
 import { PieceList, groupProblems, type DraftPiece, type MixedFact } from './PieceEditor';
 import { CategoryFields } from './CategoryFields';
@@ -595,11 +596,18 @@ export function EditListingDialog({ listing, onClose, onSaved }: {
   const expired = isExpired(listing);
   /* Several things from one photo: each piece sold individually, or what a
      set holds. Edited here like in the sell form; sold pieces stay as they sold. */
-  const pieceMode: 'each' | 'set' | null = listing.pieces?.length ? 'each' : listing.setItems?.length ? 'set' : null;
-  const [items, setItems] = useState<DraftPiece[]>(() => (listing.pieces?.length ? listing.pieces : listing.setItems ?? []).map((piece) => ({
-    key: piece.id, id: piece.id, title: piece.title, price: String(piece.priceMinor / 100), boxes: piece.boxes, sold: isPieceSold(piece),
-    condition: piece.condition, authenticity: piece.authenticity,
-  })));
+  const fix = fixOpen(listing) ? listing.fixRequest! : null;
+  /* Sent back by Figmark to mark the items in its photo: a 1-item listing
+     becomes one sold individually or as a set, starting from what the scan found. */
+  const converting = fix?.kind === 'items' && !listing.pieces?.length && !listing.bundle;
+  const [convertMode, setConvertMode] = useState<'each' | 'set'>('each');
+  const pieceMode: 'each' | 'set' | null = listing.pieces?.length ? 'each' : listing.setItems?.length ? 'set' : converting ? convertMode : null;
+  const [items, setItems] = useState<DraftPiece[]>(() => (converting
+    ? (listing.foundBoxes ?? []).map((box, index) => ({ key: `found${index}`, title: '', price: '', boxes: [box] }))
+    : (listing.pieces?.length ? listing.pieces : listing.setItems ?? []).map((piece) => ({
+      key: piece.id, id: piece.id, title: piece.title, price: String(piece.priceMinor / 100), boxes: piece.boxes, sold: isPieceSold(piece),
+      condition: piece.condition, authenticity: piece.authenticity,
+    }))));
   // Condition or original-or-copy answered "Mixed": each item keeps its own, changeable here.
   const mixed: MixedFact[] = mixedFields(listing.category, listing.attributes ?? {}).map((field) => ({
     key: field.key as MixedFact['key'], label: field.label, options: optionsOf(field, listing.attributes ?? {}),
@@ -653,6 +661,13 @@ export function EditListingDialog({ listing, onClose, onSaved }: {
   return (
     <Modal title={expired ? 'Expired item' : 'Edit item'} onClose={onClose}>
       <form className="stack" onSubmit={save}>
+        {fix && (
+          <div className="notice notice--warn">
+            <b>Figmark asked you to fix this: {FIX_KIND_LABELS[fix.kind].toLowerCase()}.</b>
+            <p style={{ margin: '4px 0 0' }}>“{fix.note}”</p>
+            {fix.pausedFrom && <p style={{ margin: '4px 0 0' }}>It is off sale until you save the fix.</p>}
+          </div>
+        )}
         {expired && (
           <p className="notice notice--warn">
             {privateDeal
@@ -699,8 +714,16 @@ export function EditListingDialog({ listing, onClose, onSaved }: {
           <TagInput value={tags} onChange={setTags} hint="Words buyers search for: resin, sealed, 1/7 scale." fullHint="Six tags is the most a listing carries." />
         </LBox>
         {pieceMode && leadUrl && (
-          <LBox icon={pieceMode === 'each' ? '🏷️' : '📦'} title={pieceMode === 'each' ? 'Items in this photo' : 'What the set holds'}
-            hint={pieceMode === 'each' ? 'Rename, reprice, add or take off items. Sold items stay as they sold.' : 'The set price is shared out over these items.'}>
+          <LBox icon={pieceMode === 'each' ? '🏷️' : '📦'} title={converting ? 'Mark the items in this photo' : pieceMode === 'each' ? 'Items in this photo' : 'What the set holds'}
+            hint={converting ? 'Tag each item in the photo, then sell them individually or as a set.' : pieceMode === 'each' ? 'Rename, reprice, add or take off items. Sold items stay as they sold.' : 'The set price is shared out over these items.'}>
+            {converting && (
+              <div className="pcs-switch" role="radiogroup" aria-label="How these are sold">
+                <button type="button" role="radio" aria-checked={convertMode === 'each'} className={convertMode === 'each' ? 'is-on' : ''}
+                  onClick={() => setConvertMode('each')}>Individually</button>
+                <button type="button" role="radio" aria-checked={convertMode === 'set'} className={convertMode === 'set' ? 'is-on' : ''}
+                  onClick={() => setConvertMode('set')}>As a set</button>
+              </div>
+            )}
             <PieceList photoUrl={leadUrl} mode={pieceMode} pieces={items} onPieces={(update) => setItems(update)}
               setPriceMinor={Math.round(Number(price) * 100)} mixed={mixed} />
           </LBox>

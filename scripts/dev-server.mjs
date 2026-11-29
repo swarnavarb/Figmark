@@ -41,7 +41,7 @@ const {
 } = await import(new URL('verify-routes.js', apiRoot));
 const {
   feedRoute, listingDetailRoute, createListingRoute, toggleLikeRoute, bumpListingRoute,
-  addCommentRoute, reactToCommentRoute, toggleFollowRoute, createOrderRoute, detectPiecesRoute, myActivityRoute, myListingsRoute, forwardersRoute,
+  addCommentRoute, reactToCommentRoute, toggleFollowRoute, createOrderRoute, detectPiecesRoute, myActivityRoute, myListingsRoute, attentionRoute, forwardersRoute,
   editListingRoute, deleteListingRoute, similarListingsRoute, photoSearchRoute, photoSalesRoute, affiliateLinkRoute, openShortLinkRoute, mySavedRoute,
 } = await import(new URL('catalog-routes.js', apiRoot));
 const { myAffiliateRoute, markAffiliatePaidRoute } = await import(new URL('affiliate-routes.js', apiRoot));
@@ -182,7 +182,7 @@ const {
   routeWordsRoute, opsRouteLibraryRoute, opsRouteSamplesSaveRoute, opsRouteWordsSaveRoute, opsRouteCommonSaveRoute, opsRouteButtonsSaveRoute,
 } = await import(new URL('route-admin-routes.js', apiRoot));
 const {
-  reportCreateRoute, reportMineRoute, opsReportsRoute, opsReportResolveRoute, opsPhotoLearningRoute,
+  reportCreateRoute, reportMineRoute, opsReportsRoute, opsReportResolveRoute, opsPhotoLearningRoute, opsPhotoCorrectRoute, opsListingFixRoute,
 } = await import(new URL('report-routes.js', apiRoot));
 
 /**
@@ -224,6 +224,7 @@ const routes = [
   ['GET', '/api/feed', feedRoute],
   ['GET', '/api/forwarders', forwardersRoute],
   ['GET', '/api/me/activity', myActivityRoute],
+  ['GET', '/api/me/attention', attentionRoute],
   ['GET', '/api/me/listings', myListingsRoute],
   ['GET', '/api/me/saved', mySavedRoute],
   ['GET', '/api/me/blocked', blockedListRoute],
@@ -425,6 +426,8 @@ const routes = [
   ['GET', '/api/reports/mine', reportMineRoute],
   ['GET', '/api/ops/reports', opsReportsRoute],
   ['GET', '/api/ops/photo-learning', opsPhotoLearningRoute],
+  ['POST', '/api/ops/photo-cases/:listingId/correct', opsPhotoCorrectRoute],
+  ['POST', '/api/ops/listings/:id/fix', opsListingFixRoute],
   ['POST', '/api/ops/reports/:id/resolve', opsReportResolveRoute],
   ['GET', '/api/me/collection', myCollectionRoute],
   ['POST', '/api/me/collection/add', collectionAddRoute],
