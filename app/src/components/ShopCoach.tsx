@@ -346,19 +346,23 @@ function CoachCard({ store, prime, folded, onFold: fold }: {
           </div>
           <CoachPulse attention={attention.rows.length} urgent={attention.urgent} tips={growTips} fresh={fresh} onOpen={show} />
           <ul className="coachglance" aria-label="Your shop at a glance">
-            <GlanceRow icon="bell" tone={attention.urgent ? 'hot' : attention.rows.length ? 'warm' : 'calm'} label="Needs attention"
+            <GlanceRow icon="bell" tone={attention.urgent ? 'hot' : attention.rows.length ? 'warm' : 'calm'} label="Attention"
               value={attention.rows[0]
-                ? `${attention.rows[0].title}${attention.rows.length > 1 ? ` · +${attention.rows.length - 1} more` : ''}`
-                : 'Nothing needs you right now'}
+                ? `${attention.rows[0].title}${attention.rows.length > 1 ? ` · +${attention.rows.length - 1}` : ''}`
+                : 'All clear'}
               onOpen={() => show('attention')} />
-            {top && <GlanceRow icon="rising" tone="tips" label="Next step" value={top.title} onOpen={() => show('today')} />}
-            <GlanceRow icon="megaphone" tone="time" label="Today's plan"
-              value={`${today ? today.title : 'Post something new'} · by ${hourName(plan.bestTime.postHour)}`}
+            {top && (
+              <GlanceRow icon="rising" tone="tips" label="Next" value={top.title} onOpen={() => show('today')}
+                action={<ToolButton tool={top.tool} label={top.label} pro={signals.shop.pro} onRun={() => press(top)} quiet />} />
+            )}
+            <GlanceRow icon="megaphone" tone="time" label="Today"
+              value={`${today ? today.title : 'Post something new'} · ${hourName(plan.bestTime.postHour)}`}
               onOpen={() => show('week')} />
-            <GlanceRow icon="heart" tone={plan.health >= 75 ? 'calm' : plan.health >= 45 ? 'warm' : 'hot'} label="Shop health"
+            <GlanceRow icon="heart" tone={plan.health >= 75 ? 'calm' : plan.health >= 45 ? 'warm' : 'hot'} label="Health"
               value={`${plan.health}/100 · ${plan.health >= 75 ? 'in good shape' : plan.health >= 45 ? 'a few basics to fix' : 'basics missing'}`}
               onOpen={() => show('today')} />
           </ul>
+          <DidYouKnowStrip pro={signals.shop.pro} run={run} compact />
           <div className="shopcoach__openrow">
             <button type="button" className="btn shopcoach__open" onClick={() => show(attention.rows.length ? 'attention' : 'today')}>
               Open shop coach <Icon name="right" size={14} />
@@ -385,16 +389,20 @@ function CoachCard({ store, prime, folded, onFold: fold }: {
 }
 
 /** One line of the card's summary: what it is, where it stands, a tap into the panel. */
-function GlanceRow({ icon, tone, label, value, onOpen }: {
+function GlanceRow({ icon, tone, label, value, onOpen, action }: {
   icon: IconName; tone: string; label: string; value: string; onOpen: () => void;
+  /** A way to do it right here, beside the row: the next step's own button. */
+  action?: ReactNode;
 }) {
   return (
-    <li>
-      <button type="button" className={`coachglance__row coachglance__row--${tone}`} onClick={onOpen}>
-        <span className="coachglance__icon" aria-hidden="true"><Icon name={icon} size={14} /></span>
-        <span className="coachglance__text"><small>{label}</small><b>{value}</b></span>
-        <Icon name="right" size={13} />
+    <li className={`coachglance__item coachglance__item--${tone}`}>
+      <button type="button" className="coachglance__row" onClick={onOpen} aria-label={`${label}: ${value}`}>
+        <span className="coachglance__icon" aria-hidden="true"><Icon name={icon} size={12} /></span>
+        <small>{label}</small>
+        <b>{value}</b>
+        {!action && <Icon name="right" size={12} />}
       </button>
+      {action}
     </li>
   );
 }
@@ -407,7 +415,12 @@ function GlanceRow({ icon, tone, label, value, onOpen }: {
 /** How long each "Did you know?" tip stays before the next one. */
 const DYK_MS = 8_000;
 
-function DidYouKnowStrip({ pro, run }: { pro: boolean; run: (tool: CoachTool) => void }) {
+function DidYouKnowStrip({ pro, run, compact = false }: {
+  pro: boolean; run: (tool: CoachTool) => void;
+  /** On the card: one line until tapped open, so it costs a line, not a box. */
+  compact?: boolean;
+}) {
+  const [wide, setWide] = useState(!compact);
   const total = DID_YOU_KNOW.length;
   const [at, setAt] = useState(() => Math.floor(Date.now() / 86_400_000) % total);
   const [dir, setDir] = useState<'next' | 'prev' | null>(null);
@@ -446,6 +459,26 @@ function DidYouKnowStrip({ pro, run }: { pro: boolean; run: (tool: CoachTool) =>
     return () => window.clearTimeout(timer);
   }, [running, at]);
 
+  const clock = (
+    <span key={`clock-${at}`} className="shopcoach__dykclock" aria-hidden="true"
+      style={{ animationDuration: `${DYK_MS}ms`, animationPlayState: running ? 'running' : 'paused' }} />
+  );
+  if (!wide) {
+    return (
+      <section ref={box} className="shopcoach__dyk shopcoach__dykrow" aria-label="Did you know?"
+        onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}>
+        <button type="button" className="shopcoach__dykline" aria-expanded="false" onClick={() => { setWide(true); setByHand(true); }}>
+          <span className="shopcoach__dykmark" aria-hidden="true"><Icon name="spark" size={11} /></span>
+          <span key={at} className={`shopcoach__dyklinetext${dir ? ` shopcoach__dyktext--${dir}` : ''}`}>
+            <b>Did you know?</b> {tip.text}
+          </span>
+          <Icon name="down" size={13} />
+        </button>
+        {clock}
+      </section>
+    );
+  }
+
   return (
     <section ref={box} className="shopcoach__dyk" aria-label="Did you know?" aria-roledescription="carousel"
       onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}
@@ -471,10 +504,12 @@ function DidYouKnowStrip({ pro, run }: { pro: boolean; run: (tool: CoachTool) =>
             {paused ? <path d="M3 1.6v8.8L10.2 6Z" /> : <><rect x="2.4" y="1.8" width="2.4" height="8.4" rx="0.8" /><rect x="7.2" y="1.8" width="2.4" height="8.4" rx="0.8" /></>}
           </svg>
         </button>
+        {compact && (
+          <button type="button" aria-label="Fold the tip" title="Fold" onClick={() => setWide(false)}><Icon name="up" size={14} /></button>
+        )}
       </div>
       {/* Time until the next tip, as a thin line along the bottom. */}
-      <span key={`clock-${at}`} className="shopcoach__dykclock" aria-hidden="true"
-        style={{ animationDuration: `${DYK_MS}ms`, animationPlayState: running ? 'running' : 'paused' }} />
+      {clock}
     </section>
   );
 }
