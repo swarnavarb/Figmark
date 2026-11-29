@@ -9,6 +9,7 @@ import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { loadReports, saveReports } from '../moderation.js';
 import { FIND_SLACK } from '../pieces.js';
+import { learnFromOperator, learningSummary } from '../photo-check.js';
 import { notify } from './notify.js';
 import { error, handler, json } from './http.js';
 import { audited } from '../audit.js';
@@ -151,6 +152,12 @@ async function operator(request: HttpRequest) {
   return auth.requireCapability(request, ['admin']);
 }
 
+/** GET /api/ops/photo-learning - what the photo check has learned from listings (photo-check.ts). */
+async function photoLearning(request: HttpRequest, _context: InvocationContext) {
+  await operator(request);
+  return json(200, await learningSummary(await getRepository()));
+}
+
 /** GET /api/ops/reports - the queue, open first, newest first within each. */
 async function queue(request: HttpRequest, _context: InvocationContext) {
   await operator(request);
@@ -210,6 +217,12 @@ async function resolve(request: HttpRequest, _context: InvocationContext) {
   // order from now on is charged for what the photo showed. Nothing comes down.
   if (report.targetType === 'listing') {
     const listing = await repository.getListing(report.targetId);
+    // What the operator decided is what Figmark knows of this photo from now on (photo-check.ts).
+    const lead = listing ? (listing.photos.find((photo) => photo.isPrimary) ?? listing.photos[0])?.blobName : null;
+    if (listing && lead) {
+      await learnFromOperator(repository, lead, null, decision === 'removed' ? listing.bundleCount?.detected ?? 2 : 1, listing.category)
+        .catch(() => undefined);
+    }
     if (decision === 'removed' && listing?.bundleCount?.sellerSaysOne) {
       const { detected } = listing.bundleCount;
       await repository.updateListing({
@@ -256,10 +269,12 @@ async function resolve(request: HttpRequest, _context: InvocationContext) {
 export const reportCreateRoute = handler(create);
 export const reportMineRoute = handler(mine);
 export const opsReportsRoute = handler(queue);
+export const opsPhotoLearningRoute = handler(photoLearning);
 export const opsReportResolveRoute = audited('report.resolve', handler(resolve));
 
 const anon = { authLevel: 'anonymous' } as const;
 app.http('reports-create', { ...anon, methods: ['POST'], route: 'reports', handler: reportCreateRoute });
 app.http('reports-mine', { ...anon, methods: ['GET'], route: 'reports/mine', handler: reportMineRoute });
 app.http('ops-reports', { ...anon, methods: ['GET'], route: 'ops/reports', handler: opsReportsRoute });
+app.http('ops-photo-learning', { ...anon, methods: ['GET'], route: 'ops/photo-learning', handler: opsPhotoLearningRoute });
 app.http('ops-report-resolve', { ...anon, methods: ['POST'], route: 'ops/reports/{id}/resolve', handler: opsReportResolveRoute });

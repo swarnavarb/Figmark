@@ -12,6 +12,7 @@ import { LearnView } from './LearnView';
 import { CoachView } from './CoachView';
 import { ReportsView } from './ReportsView';
 import { DnaReportsView } from './DnaReportsView';
+import { PhotoLearningView } from './PhotoLearningView';
 import { SettingsView } from './SettingsView';
 import { PricingView } from './PricingView';
 import { CancelsAdminView, FeesAdminView, ProAdminView } from './ProAdminView';
@@ -202,6 +203,7 @@ function Console() {
           : tab === 'devices' ? <DevicesView />
           : tab === 'coach' ? <CoachView />
           : tab === 'photos' ? <PhotosView />
+          : tab === 'scan' ? <PhotoLearningView />
           : tab === 'routes' ? <RoutesView />
           : tab === 'challenge' ? <ChallengeView />
           : tab === 'settings' ? <SettingsView />

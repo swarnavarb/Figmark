@@ -1005,7 +1005,7 @@ function SellForm({ serverDraft, draftMissing }: {
             </label>
             {verified && !deal && !preOrderMode && (
               <PhotoGroupBox photoUrl={(photos.find((photo) => photo.isPrimary) ?? photos[0])?.url ?? null}
-                group={group} onChange={setGroup} title={title}
+                group={group} onChange={setGroup} title={title} category={category}
                 onStock={(count) => setTerms((current) => ({ ...current, quantityMode: 'fixed', quantity: String(count) }))}
                 onContinue={() => setStarted(true)} mixed={mixed} bulk={bulk} onBulk={setBulk} />
             )}

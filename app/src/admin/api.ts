@@ -301,6 +301,13 @@ export const admin = {
 
   /** Disputed reviews and comments, and authors asking for theirs to be validated. */
   reports: () => request<{ reports: (ContentReport & { authorName: string })[] }>('/ops/reports'),
+  photoLearning: () => request<{
+    remembered: number; byOperator: number; byCategory: Record<string, number>;
+    cases: number; checked: number; aiSaidOne: number; sellersAgreed: number;
+    recent: { id: string; at: string; listingId: string; category: string; title: string; scanFound: number;
+      opinion: { items: number; same: boolean | null; source: 'memory' | 'ai' } | null;
+      seller: 'one' | 'one_override' | 'copies' | 'set' | 'pieces' }[];
+  }>('/ops/photo-learning'),
   resolveReport: (id: string, body: { decision: string; note: string }) =>
     post<{ report: ContentReport }>(`/ops/reports/${encodeURIComponent(id)}/resolve`, body),
 
