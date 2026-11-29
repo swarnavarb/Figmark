@@ -224,7 +224,7 @@ export function PhotoGroupBox({ photoUrl, group, onChange, title = '', category 
   onChange: Dispatch<SetStateAction<PhotoGroup>>;
   /** The listing's title, read for a hint of how many things it sells. */
   title?: string;
-  /** The listing's category: told to the second look at a photo the scan sees several things in. */
+  /** The listing's category: told to the check of a seller's "it's 1 item" (api/src/photo-check.ts). */
   category?: string;
   /** Copies of one item: list them as this many in stock. */
   onStock?: (count: number) => void;
@@ -287,8 +287,7 @@ export function PhotoGroupBox({ photoUrl, group, onChange, title = '', category 
       const places = mergeThings(named, boxes, MAX_PIECES).flatMap((thing) => thing.boxes);
       const fallback: PhotoAnalysis = { found: Math.min(1, places.length), kinds: Math.min(1, places.length), largest: Math.min(1, places.length), lineup: viewsLineup(places), several: false };
       onChange((now) => (now.photoUrl === photoUrl ? { ...now, analysis: null, reading: true } : now));
-      const hint = { ...(said.current.title.trim() ? { title: said.current.title.trim() } : {}), ...(said.current.category ? { category: said.current.category } : {}) };
-      void (places.length >= 2 ? api.analysePieces(photoUrl, places, hint).then((result) => result.analysis) : Promise.resolve(fallback))
+      void (places.length >= 2 ? api.analysePieces(photoUrl, places).then((result) => result.analysis) : Promise.resolve(fallback))
         .catch(() => fallback)
         .then((analysis) => {
           if (!live) return;
@@ -313,10 +312,6 @@ export function PhotoGroupBox({ photoUrl, group, onChange, title = '', category 
   const titleNote = !group.reading && analysis.several && hint.count !== null && hint.count !== shown && analysis.found > 0
     ? <p className="pcs-note">Title says {hint.count}, photo shows {shown}.</p>
     : null;
-  // The scan saw several things and looked again: say so, so the first choice offered is not a mystery.
-  const checkedNote = !group.reading && analysis.checked
-    ? <p className="pcs-note">{analysis.several ? 'Double-checked' : 'Looked again: this seems to be 1 item'}{analysis.checked === 'memory' ? ' - from photos like this one' : ''}.</p>
-    : null;
   const go = (next: PhotoGroup) => { haptic('tap'); onChange({ ...next, chosen: true }); onContinue?.(); };
   const choosing = (group.mode === 'ask' || group.mode === 'single') && !group.chosen;
   const change = () => onChange({ ...group, chosen: false, copies: null, mode: 'ask', sellerSaysOne: false });
@@ -340,7 +335,12 @@ export function PhotoGroupBox({ photoUrl, group, onChange, title = '', category 
 
   const pickOne = () => go({ ...group, copies: null, mode: 'single', sellerSaysOne: false });
   // The photo read as several, but the seller knows better: a boxed figure, its accessories, the box art.
-  const pickOneAnyway = () => go({ ...group, copies: null, mode: 'single', sellerSaysOne: true });
+  const pickOneAnyway = () => {
+    // Checked while the rest of the form is filled in (api/src/photo-check.ts); publishing never waits on it.
+    const { title: saidTitle, category: saidCategory } = said.current;
+    void api.checkOneItem(photoUrl, { ...(saidTitle.trim() ? { title: saidTitle.trim() } : {}), ...(saidCategory ? { category: saidCategory } : {}) }).catch(() => undefined);
+    go({ ...group, copies: null, mode: 'single', sellerSaysOne: true });
+  };
   const notSeveral = (
     <button type="button" className="pcs-link" onClick={pickOneAnyway}>
       It's 1 item - the rest is packaging or accessories
@@ -357,7 +357,6 @@ export function PhotoGroupBox({ photoUrl, group, onChange, title = '', category 
         <p className="pcs-pick__q">We found approx. <b>{n}</b> of the same item in this photo</p>
         <p className="pcs-pick__sub">How many items in this photo are you listing?</p>
         {titleNote}
-        {checkedNote}
         <div className="pcs-pick__ways">
           <button type="button" className="pcs-tile" onClick={() => { onStock?.(n); go({ ...group, copies: n, mode: 'single' }); }}>
             <b>{n} in stock</b><span>Buyers choose how many</span>
@@ -378,7 +377,6 @@ export function PhotoGroupBox({ photoUrl, group, onChange, title = '', category 
         <p className="pcs-pick__q">We found approx. <b>{shown}</b> different items in this photo</p>
         <p className="pcs-pick__sub">How many items in this photo are you listing?</p>
         {titleNote}
-        {checkedNote}
         <div className="pcs-pick__ways">
           <button type="button" className="pcs-tile" onClick={pickSet}><b>Multiple items as a set</b><span>One price for all</span></button>
           <button type="button" className="pcs-tile" onClick={pickEach}><b>Multiple items individually</b><span>A price for each</span></button>
@@ -393,7 +391,6 @@ export function PhotoGroupBox({ photoUrl, group, onChange, title = '', category 
     return (
       <div className="pcs-pick">
         <p className="pcs-pick__q">How many items in this photo are you listing?</p>
-        {checkedNote}
         <div className="pcs-pick__ways pcs-pick__ways--3">
           <button type="button" className="pcs-tile is-first" onClick={pickOne}><b>1 item to sell</b></button>
           <button type="button" className="pcs-tile" onClick={pickSet}><b>Multiple items as a set</b><span>One price for all</span></button>

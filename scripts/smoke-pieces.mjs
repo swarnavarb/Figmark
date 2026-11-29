@@ -360,68 +360,86 @@ await check('"Mixed" is for several items: each says its own, and a lone item ma
   assert.equal(lone.status, 400, 'one item is never "Mixed"');
 });
 
-console.log('a second look, and learning from listings');
+console.log('checking "it\'s 1 item", and learning from operators');
 const PC = await import(new URL('api/src/photo-check.js', dist));
-const { analyseThings } = await import(new URL('api/src/pieces.js', dist));
-const { decodeJpeg } = await import(new URL('api/src/storage/compress.js', dist));
-const shelfBytes = new Uint8Array(readFileSync(new URL('../test-fixtures/photos/shelf.jpg', import.meta.url)));
+const { opsReportsRoute, opsReportResolveRoute, opsPhotoLearningRoute } = await import(new URL('report-routes.js', fns));
+const { detectPiecesRoute: detectPieces } = await import(new URL('catalog-routes.js', fns));
+const { WRONG_CLAIMS_FLAG } = await import(new URL('shared/moderation.js', dist));
 const scanCases = JSON.parse(readFileSync(new URL('../test-fixtures/scan/cases.json', import.meta.url), 'utf8'));
 const boxesOf = (photo) => scanCases.find((entry) => entry.photo === photo).boxes;
+const upload = async (file) => {
+  const made = await store.upload(new Uint8Array(readFileSync(new URL(`../test-fixtures/${file}`, import.meta.url))), 'image/jpeg', session.jsonBody.user.id);
+  return { blobName: made.blobName, url: made.url, isPrimary: true };
+};
+const listOne = (photo, seen, extra = {}) => createListing(req({ headers: shop, body: {
+  title: 'Boxed figure with accessories', category: 'Figures', priceMinor: 25_00_000, deliveryEta: { minDays: 3, maxDays: 5 }, bundle: false,
+  photos: [photo], seen, ...extra,
+} }), ctx);
+const checkOf = async (listingId) => (await opsReportsRoute(req({ headers: shop }), ctx)).jsonBody.reports
+  .find((report) => report.targetType === 'listing' && report.targetId === listingId);
+const decide = (report, decision) => opsReportResolveRoute(req({ headers: shop, params: { id: report.id }, body: { decision } }), ctx);
+let asked = 0;
+
 await check('the AI\'s answer is read strictly', () => {
   assert.deepEqual(PC.readCount('{"items": 1, "same": false, "why": "one boxed figure"}'), { items: 1, same: null });
   assert.deepEqual(PC.readCount('```json\n{"items": 4, "same": true}\n```'), { items: 4, same: true });
   for (const bad of [null, '', 'four', '{"items": 0}', '{"items": "x"}', '{"items": 9999}']) assert.equal(PC.readCount(bad), null, String(bad));
 });
-await check('the scan sees several, the AI says one: one item first, one fee, no operator, and it is learned', async () => {
-  const photo = await store.upload(shelfBytes, 'image/jpeg', session.jsonBody.user.id);
-  let asked = 0; let told = null;
-  PC.setItemAsker(async (_image, hint) => { asked += 1; told = hint; return '{"items": 1, "same": false}'; });
-  const analysis = await analyseThings(photo.blobName, found, { title: 'Sneakers with box', category: 'Sneakers' });
-  assert.equal(analysis.several, false); assert.equal(analysis.found, 1); assert.equal(analysis.checked, 'ai');
-  assert.deepEqual(told, { title: 'Sneakers with box', category: 'Sneakers' }, 'told the title and category');
-  const made = await createListing(req({ headers: shop, body: {
-    title: 'Sneakers with box', category: 'Sneakers', priceMinor: 25_00_000, deliveryEta: { minDays: 3, maxDays: 5 }, bundle: false,
-    photos: [{ blobName: photo.blobName, url: photo.url, isPrimary: true }], seen: found,
-  } }), ctx);
+await check('the scan sees several and the seller agrees: the AI is never asked', async () => {
+  PC.setItemAsker(async () => { asked += 1; return '{"items": 1}'; });
+  const made = await listOne(await upload('scan/boxed-figures.jpg'), boxesOf('boxed-figures.jpg'));
   assert.equal(made.status, 201, JSON.stringify(made.jsonBody));
-  assert.equal(made.jsonBody.listing.bundleCount, undefined, 'one fee');
-  assert.equal(asked, 1, 'asked once for the photo, not again at publishing');
-  const summary = await PC.learningSummary(repository);
-  assert.ok(summary.recent.some((entry) => entry.listingId === made.jsonBody.listing.id && entry.seller === 'one' && entry.opinion?.items === 1), 'the case is logged');
-  assert.ok(summary.remembered >= 1, 'the AI and the seller agreed: remembered');
+  assert.ok(made.jsonBody.listing.bundleCount.charged > 1, 'charged for what the photo shows');
+  assert.equal(asked, 0, 'no AI');
+  assert.equal(await checkOf(made.jsonBody.listing.id), undefined, 'nothing for an operator');
 });
-await check('the same photo, listed again - even resized - is answered from memory with no AI; other photos are not', async () => {
+let shelfClaim;
+await check('the seller says 1 item: the AI is asked once, and the operator sees its answer', async () => {
+  let told = null;
+  PC.setItemAsker(async (_image, hint) => { asked += 1; told = hint; return '{"items": 1, "same": false}'; });
+  const photo = await upload('photos/shelf.jpg');
+  // Tapping "It's 1 item" checks the photo while the form is filled in.
+  const tapped = await detectPieces(req({ headers: shop, body: { url: photo.url, check: true, title: 'Boxed figure with accessories', category: 'Figures' } }), ctx);
+  assert.equal(tapped.status, 200, JSON.stringify(tapped.jsonBody));
+  const made = await listOne(photo, found, { oneItem: true });
+  assert.equal(made.status, 201, JSON.stringify(made.jsonBody));
+  assert.equal(asked, 1, 'asked once: when the seller said so, not again at publishing');
+  assert.deepEqual(told, { title: 'Boxed figure with accessories', category: 'Figures' });
+  assert.equal(made.jsonBody.listing.bundleCount.sellerSaysOne, true, 'one fee until decided');
+  shelfClaim = await checkOf(made.jsonBody.listing.id);
+  assert.ok(shelfClaim, 'a photo check for the operator');
+  assert.deepEqual(shelfClaim.photoCheck.opinion, { items: 1, source: 'ai' });
+  assert.ok(shelfClaim.photoCheck.scanFound > 1);
+  assert.equal((await PC.learningSummary(repository)).remembered, 0, 'the AI\'s answer alone teaches nothing');
+});
+await check('the operator decides it is 1 item: learned, and the same picture is not asked about again', async () => {
+  assert.equal((await decide(shelfClaim, 'kept')).status, 200);
+  assert.equal((await PC.learningSummary(repository)).remembered, 1);
   PC.setItemAsker(async () => { throw new Error('should not be asked'); });
-  const opinion = await PC.secondOpinion(repository, 'another-upload-of-it', { bytes: shelfBytes, contentType: 'image/jpeg', raw: decodeJpeg(shelfBytes) }, {});
-  assert.deepEqual(opinion, { items: 1, same: null, source: 'memory' });
   // marvel-shelf.jpg is the same shelf picture at another size.
-  const resized = new Uint8Array(readFileSync(new URL('../test-fixtures/scan/marvel-shelf.jpg', import.meta.url)));
-  assert.equal((await PC.secondOpinion(repository, 'resized-copy', { bytes: resized, contentType: 'image/jpeg', raw: decodeJpeg(resized) }, {}))?.source, 'memory');
-  PC.setItemAsker(async () => null);
-  const different = new Uint8Array(readFileSync(new URL('../test-fixtures/scan/t800a.jpg', import.meta.url)));
-  assert.equal(await PC.secondOpinion(repository, 'a-different-photo', { bytes: different, contentType: 'image/jpeg', raw: decodeJpeg(different) }, {}), null);
+  const again = await listOne(await upload('scan/marvel-shelf.jpg'), boxesOf('marvel-shelf.jpg'), { oneItem: true });
+  assert.equal(again.status, 201, JSON.stringify(again.jsonBody));
+  assert.equal(again.jsonBody.listing.bundleCount, undefined, 'one item, as decided before: one fee');
+  assert.equal(await checkOf(again.jsonBody.listing.id), undefined, 'nothing left for an operator');
 });
-await check('the AI agrees there are several: the scan stands, and a seller calling it one teaches nothing', async () => {
-  PC.setItemAsker(async () => '{"items": 30, "same": false}');
-  const bytes = new Uint8Array(readFileSync(new URL('../test-fixtures/scan/boxed-figures.jpg', import.meta.url)));
-  const photo = await store.upload(bytes, 'image/jpeg', session.jsonBody.user.id);
-  const analysis = await analyseThings(photo.blobName, boxesOf('boxed-figures.jpg'), {});
-  assert.equal(analysis.several, true, JSON.stringify(analysis)); assert.equal(analysis.checked, 'ai');
-  const before = (await PC.learningSummary(repository)).remembered;
-  const made = await createListing(req({ headers: shop, body: {
-    title: 'Shelf called one', priceMinor: 25_00_000, deliveryEta: { minDays: 3, maxDays: 5 }, bundle: false,
-    photos: [{ blobName: photo.blobName, url: photo.url, isPrimary: true }], seen: boxesOf('boxed-figures.jpg'), oneItem: true,
-  } }), ctx);
-  assert.equal(made.jsonBody.listing.bundleCount.sellerSaysOne, true, 'still goes to an operator');
-  assert.equal((await PC.learningSummary(repository)).remembered, before, 'not remembered on the seller\'s word');
-});
-await check('no AI and nothing remembered: the scan stands as before', async () => {
-  PC.setItemAsker(async () => null);
-  const bytes = new Uint8Array(readFileSync(new URL('../test-fixtures/scan/wolverine-copies.jpg', import.meta.url)));
-  const photo = await store.upload(bytes, 'image/jpeg', session.jsonBody.user.id);
-  const analysis = await analyseThings(photo.blobName, boxesOf('wolverine-copies.jpg'), {});
-  assert.equal(analysis.several, true, 'the scan\'s own reading');
-  assert.equal(analysis.checked, undefined);
+await check(`a seller whose "1 item" is overruled ${WRONG_CLAIMS_FLAG} times is flagged as doing it on purpose`, async () => {
+  PC.setItemAsker(async () => '{"items": 4, "same": true}');
+  let last;
+  for (let n = 0; n < WRONG_CLAIMS_FLAG; n += 1) {
+    // The same picture each time: after the first decision, it is answered from memory ("decided before").
+    const made = await listOne(await upload('scan/boxed-figures.jpg'), boxesOf('boxed-figures.jpg'), { oneItem: true });
+    last = await checkOf(made.jsonBody.listing.id);
+    assert.ok(last, `claim ${n + 1} goes to an operator`);
+    assert.ok(last.photoCheck.opinion.items > 1, 'the AI (or an earlier decision) says several');
+    if (n < WRONG_CLAIMS_FLAG - 1) assert.equal(last.claimRecord.flagged, false, 'not yet');
+    assert.equal((await decide(last, 'removed')).status, 200);
+    const listing = await repository.getListing(made.jsonBody.listing.id);
+    assert.ok(listing.bundleCount.charged > 1, 'charged as the photo shows');
+  }
+  const record = (await checkOf(last.targetId)).claimRecord;
+  assert.equal(record.wrong, WRONG_CLAIMS_FLAG + 0); assert.equal(record.flagged, true);
+  const learning = (await opsPhotoLearningRoute(req({ headers: shop }), ctx)).jsonBody;
+  assert.ok(learning.sellers.some((seller) => seller.id === session.jsonBody.user.id && seller.flagged), 'listed under sellers to watch');
   PC.setItemAsker(null);
 });
 

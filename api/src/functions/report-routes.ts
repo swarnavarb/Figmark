@@ -1,14 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import {
-  DECISIONS_FOR, DECISION_LABELS, REASON_MAX, REASON_MIN, REPORT_TARGETS, REPORT_TARGET_LABELS,
+  DECISIONS_FOR, DECISION_LABELS, REASON_MAX, REASON_MIN, REPORT_TARGETS, REPORT_TARGET_LABELS, claimRecords,
   type ContentReport, type ReportDecision, type ReportTarget,
 } from '../../../shared/moderation.js';
 import { reviewRevealed } from '../../../shared/orders.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { loadReports, saveReports } from '../moderation.js';
-import { FIND_SLACK } from '../pieces.js';
+import { FIND_SLACK, storedPixels } from '../pieces.js';
 import { learnFromOperator, learningSummary } from '../photo-check.js';
 import { notify } from './notify.js';
 import { error, handler, json } from './http.js';
@@ -155,7 +155,14 @@ async function operator(request: HttpRequest) {
 /** GET /api/ops/photo-learning - what the photo check has learned from listings (photo-check.ts). */
 async function photoLearning(request: HttpRequest, _context: InvocationContext) {
   await operator(request);
-  return json(200, await learningSummary(await getRepository()));
+  const repository = await getRepository();
+  const [summary, reports] = await Promise.all([learningSummary(repository), loadReports(repository)]);
+  // Sellers whose "it's 1 item" was overruled most, flagged ones first.
+  const records = [...claimRecords(reports)].filter(([, record]) => record.wrong > 0)
+    .sort((a, b) => Number(b[1].flagged) - Number(a[1].flagged) || b[1].wrong - a[1].wrong).slice(0, 50);
+  const people = await repository.listUsersByIds(records.map(([id]) => id));
+  const nameOf = new Map(people.map((person) => [person.id, person.displayName]));
+  return json(200, { ...summary, sellers: records.map(([id, record]) => ({ id, name: nameOf.get(id) ?? 'Unknown', ...record })) });
 }
 
 /** GET /api/ops/reports - the queue, open first, newest first within each. */
@@ -166,8 +173,14 @@ async function queue(request: HttpRequest, _context: InvocationContext) {
     Number(b.status === 'open') - Number(a.status === 'open') || b.createdAt.localeCompare(a.createdAt));
   const people = await repository.listUsersByIds([...new Set(reports.map((report) => report.authorId))]);
   const nameOf = new Map(people.map((person) => [person.id, person.displayName]));
+  // A seller's "it's 1 item" claims, overruled again and again, is a seller doing it on purpose: shown with each check.
+  const records = claimRecords(reports);
   return json(200, {
-    reports: reports.map((report) => ({ ...report, authorName: nameOf.get(report.authorId) ?? 'Unknown' })),
+    reports: reports.map((report) => ({
+      ...report,
+      authorName: nameOf.get(report.authorId) ?? 'Unknown',
+      ...(report.targetType === 'listing' ? { claimRecord: records.get(report.authorId) ?? null } : {}),
+    })),
   });
 }
 
@@ -220,7 +233,7 @@ async function resolve(request: HttpRequest, _context: InvocationContext) {
     // What the operator decided is what Figmark knows of this photo from now on (photo-check.ts).
     const lead = listing ? (listing.photos.find((photo) => photo.isPrimary) ?? listing.photos[0])?.blobName : null;
     if (listing && lead) {
-      await learnFromOperator(repository, lead, null, decision === 'removed' ? listing.bundleCount?.detected ?? 2 : 1, listing.category)
+      await learnFromOperator(repository, lead, await storedPixels(lead).catch(() => null), decision === 'removed' ? listing.bundleCount?.detected ?? 2 : 1, listing.category)
         .catch(() => undefined);
     }
     if (decision === 'removed' && listing?.bundleCount?.sellerSaysOne) {

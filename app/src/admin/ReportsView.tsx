@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  DECISIONS_FOR, DECISION_LABELS, LISTING_DECISION_LABELS, REPORT_TARGET_LABELS, type ContentReport, type ReportDecision,
+  DECISIONS_FOR, DECISION_LABELS, LISTING_DECISION_LABELS, REPORT_TARGET_LABELS, type ClaimRecord, type ContentReport, type ReportDecision,
 } from '@shared/moderation';
 import { ApiRequestError, admin } from './api';
 import { timeAgo } from '../format';
 import { SkelRows } from '../components/PageSkeletons';
 
-type Row = ContentReport & { authorName: string };
+type Row = ContentReport & { authorName: string; claimRecord?: ClaimRecord | null };
 
 /** A decision's name: a listing check is not about taking anything down. */
 const labelFor = (row: ContentReport, decision: ReportDecision) =>
@@ -91,10 +91,11 @@ function ReportCard({ row, onDone }: { row: Row; onDone: () => void | Promise<vo
       </div>
       <blockquote className="notice" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{row.excerpt}</blockquote>
       <span className="faint">
-        Written by {row.authorName} · {row.kind === 'validate' ? 'asked by its author' : `disputed by ${row.reporterName}`}
+        {row.targetType === 'listing' ? `Listed by ${row.authorName} · raised by the photo scan` : <>Written by {row.authorName} · {row.kind === 'validate' ? 'asked by its author' : `disputed by ${row.reporterName}`}</>}
         {' · '}{timeAgo(row.createdAt)}
       </span>
       <p style={{ margin: 0 }}><b>Why:</b> {row.reason}</p>
+      {row.targetType === 'listing' && <PhotoCheck row={row} />}
       {row.targetType === 'listing'
         ? <a className="faint" href={`/listing/${row.targetId}`} target="_blank" rel="noreferrer">Open the listing and its photo</a>
         : <span className="faint">Where: {row.targetType} {row.targetId} on {row.parentId}</span>}
@@ -120,6 +121,31 @@ function ReportCard({ row, onDone }: { row: Row; onDone: () => void | Promise<vo
         <span className="faint">
           Decided {row.resolvedAt ? timeAgo(row.resolvedAt) : ''}{row.resolvedBy ? ` by ${row.resolvedBy}` : ''}
           {row.resolutionNote ? ` · “${row.resolutionNote}”` : ''}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A seller's "it's 1 item" on a photo the scan read as several: the second
+ * look at the photo, and how this seller's claims have gone before.
+ */
+function PhotoCheck({ row }: { row: Row }) {
+  const opinion = row.photoCheck?.opinion ?? null;
+  const record = row.claimRecord ?? null;
+  const said = opinion === null
+    ? { tone: 'warn', text: 'Not checked: the free AI could not answer. Look at the photo.' }
+    : opinion.items === 1
+      ? { tone: 'ok', text: opinion.source === 'memory' ? 'Decided before: this picture is 1 item.' : 'AI: 1 item - the seller looks right.' }
+      : { tone: 'danger', text: `${opinion.source === 'memory' ? 'Decided before' : 'AI'}: ${opinion.items} items - the seller looks wrong.` };
+  return (
+    <div className="stack" style={{ gap: 6 }}>
+      <span className={`badge badge--${said.tone}`} style={{ justifySelf: 'start' }}>{said.text}</span>
+      {record && record.claims > 1 && (
+        <span className={record.flagged ? 'notice notice--error' : 'faint'}>
+          {record.flagged ? '⚠️ Likely on purpose: ' : 'This seller: '}
+          {record.wrong} of {record.decided} decided "1 item" claims were wrong ({record.claims} made).
         </span>
       )}
     </div>

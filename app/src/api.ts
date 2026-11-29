@@ -3245,8 +3245,11 @@ export const api = {
     post<{ pieces: { label: string | null; boxes: PhotoBox[] }[]; method: 'vision' | 'shape' | 'both' | 'none'; vision: boolean }>(
       '/pieces/detect', { url }),
   /** What the things found in a sale photo make up: one item, copies of one, or different things. */
-  analysePieces: (url: string, boxes: PhotoBox[], hint: { title?: string; category?: string } = {}) =>
-    post<{ analysis: PhotoAnalysis }>('/pieces/detect', { url, boxes, ...hint }),
+  analysePieces: (url: string, boxes: PhotoBox[]) =>
+    post<{ analysis: PhotoAnalysis }>('/pieces/detect', { url, boxes }),
+  /** The seller says a photo the scan saw several things in is one item: check it now, so publishing need not wait. */
+  checkOneItem: (url: string, hint: { title?: string; category?: string }) =>
+    post<{ ok: true }>('/pieces/detect', { url, check: true, ...hint }),
 
   /**
    * Join a pre-order, or leave it.
