@@ -7,7 +7,8 @@ import { SocialPostCard, postHref } from './SocialPost';
 import { EmptyState, ErrorNotice } from './ui';
 import { Icon } from './Icon';
 import { isOpen, waitingOnShop } from '../engage';
-import type { StudioMode } from './PostStudio';
+import type { StudioMode, StudioPresets } from './PostStudio';
+import { SpreadPlanner } from './SpreadPlanner';
 import { EngageHelp } from './EngageHelp';
 import '../styles/EngagePanel.css';
 
@@ -15,7 +16,7 @@ import { plural } from '../format';
 
 const PostStudio = lazy(() => import('./PostStudio').then((module) => ({ default: module.PostStudio })));
 
-const STARTS: { id: string; emoji: string; label: string; line: string; hue: string; mode: StudioMode; presets?: { stock?: boolean; prize?: boolean } }[] = [
+const STARTS: { id: string; emoji: string; label: string; line: string; hue: string; mode: StudioMode; presets?: StudioPresets }[] = [
   { id: 'contest', emoji: '🏆', label: 'Photo competition', line: 'You set prizes; they or you pick.', hue: 'gold', mode: 'contest' },
   { id: 'guess', emoji: '🎯', label: 'Guess the price', line: 'Sealed till the reveal.', hue: 'violet', mode: 'guess' },
   { id: 'poll', emoji: '📊', label: 'Poll', line: 'Reward whoever picks the winner.', hue: 'aqua', mode: 'poll' },
@@ -38,6 +39,8 @@ export function EngagePanel({ store }: { store: StoreAccess }) {
   const [error, setError] = useState<string | null>(null);
   const [making, setMaking] = useState<(typeof STARTS)[number] | null>(null);
   const [helping, setHelping] = useState<(typeof STARTS)[number] | null>(null);
+  /** Bumped when a post goes up, so the Spread the word check reads the new drive. */
+  const [plannerKey, setPlannerKey] = useState(0);
 
   const load = useCallback(async () => {
     try {
@@ -81,6 +84,11 @@ export function EngagePanel({ store }: { store: StoreAccess }) {
 
       {error && <ErrorNotice message={error} />}
       {!cards && !error && <SkelCards n={2} h={110} />}
+
+      {cards && (
+        <SpreadPlanner key={plannerKey} store={store}
+          onStart={(presets) => setMaking({ ...STARTS.find((entry) => entry.id === 'spread')!, presets })} />
+      )}
 
       {waiting.length > 0 && (
         <section className="sengage__block">
@@ -173,7 +181,7 @@ export function EngagePanel({ store }: { store: StoreAccess }) {
       {making && (
         <Suspense fallback={null}>
           <PostStudio mode={making.mode} presets={making.presets} storeId={store.ownerId} storeName={store.name}
-            onClose={() => setMaking(null)} onPosted={() => { setMaking(null); void load(); }} />
+            onClose={() => setMaking(null)} onPosted={() => { setMaking(null); setPlannerKey((key) => key + 1); void load(); }} />
         </Suspense>
       )}
     </div>

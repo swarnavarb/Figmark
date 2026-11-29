@@ -598,3 +598,25 @@ export function nextStepFor(offer: ListingOffer, have: { items: number; spendMin
   }
   return null;
 }
+
+/* ── Starters ───────────────────────────────────────────────────────────── */
+
+const newOfferId = (kind: OfferKind): string => `${kind}_${Math.random().toString(36).slice(2, 8)}`;
+
+/** A new offer of this kind with sensible numbers for an item at this price, for the seller to adjust. */
+export function starterOffer(kind: OfferKind, priceMinor: number): ListingOffer {
+  const id = newOfferId(kind);
+  switch (kind) {
+    case 'free_shipping': return { id, kind, scope: 'lot', minItems: 2 };
+    case 'discount': return { id, kind, scope: 'lot', minItems: 2, discount: { type: 'fixed', value: Math.max(100, Math.round(priceMinor * 0.05 / 100) * 100) } };
+    case 'bundle': return { id, kind, minItems: 3, bundlePriceMinor: Math.max(100, Math.round(priceMinor * 3 * 0.9 / 100) * 100) };
+    case 'wholesale': return { id, kind, tiers: [{ minQty: 10, type: 'percent', value: 10 }] };
+    case 'spend_free_shipping': return { id, kind, minSpendMinor: Math.max(100, priceMinor * 2) };
+    case 'early_bird': return { id, kind, limit: 10, discount: { type: 'percent', value: 10 } };
+    case 'group_fill': return { id, kind, freeShipping: true };
+    case 'buy_x_get_y': return { id, kind, minItems: 2, freeQty: 1 };
+    case 'repeat_buyer': return { id, kind, discount: { type: 'percent', value: 5 } };
+    case 'first_order': return { id, kind, discount: { type: 'percent', value: 5 } };
+    case 'prepay': return { id, kind, discount: { type: 'percent', value: 3 } };
+  }
+}
