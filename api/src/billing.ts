@@ -5,7 +5,8 @@ import {
   type FeeBookEntry, type FeeKind, type ProFeatureId, type FeeLine, type FeeSettlement, type FeeStatement, type FeeTerms, type Pricing,
 } from '../../shared/billing.js';
 import type { Order, User } from '../../shared/models.js';
-import { primeAfter, primeStatus, type PrimeStatus } from '../../shared/prime.js';
+import { primeAfter, primeForAdmin, primeStatus, type PrimeStatus } from '../../shared/prime.js';
+import { isOperator } from './auth/mock-provider.js';
 import type { OrderStatus } from '../../shared/enums.js';
 import { orderMoney, rupees } from '../../shared/payments.js';
 import { STORE_KINDS, storeOf } from '../../shared/service-stores.js';
@@ -463,6 +464,8 @@ export async function primeFor(repository: Repo, owner: User, now = Date.now()):
   const profile = owner.sellerProfile;
   if (!profile) return primeStatus(null, 0, now);
   const followers = profile.followerCount ?? 0;
+  // An operator's own shop has the coach as an exception; followers still count up underneath.
+  if (isOperator(owner)) return primeForAdmin(followers);
   const next = primeAfter(profile.prime, followers, now);
   if (next.changed) {
     profile.prime = next.prime;

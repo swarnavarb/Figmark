@@ -327,7 +327,7 @@ export function CoachPulse({ attention, urgent, tips, fresh, onOpen }: {
 
 /** Where the shop stands on Prime, as a small chip beside the title. */
 export function PrimeChip({ prime }: { prime: PrimeStatus }) {
-  const words = prime.via === 'forever' ? 'Unlocked forever' : `${plural(prime.daysLeft, 'day')} left`;
+  const words = prime.via === 'admin' ? 'Admin access' : prime.via === 'forever' ? 'Unlocked forever' : `${plural(prime.daysLeft, 'day')} left`;
   const tip = prime.via === 'followers' && prime.next
     ? `Reach ${prime.next} followers to ${prime.next >= PRIME_FOREVER ? 'unlock Prime forever' : `add ${PRIME_DAYS} more days`}.`
     : undefined;

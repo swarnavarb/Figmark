@@ -34,6 +34,7 @@ import type { CardButton } from '@shared/buttons';
 import { ReceivedDialog } from '../components/ReceivedDialog';
 import { SALES_NEWS_EVENT } from '../components/Notifications';
 import { ShopCoach } from '../components/ShopCoach';
+import { jumpToShopTabs } from '../components/CoachHub';
 import { SerialButtons } from '../components/SerialButtons';
 import type { Shipment } from '../components/ShipDialog';
 import { Ladder } from '../components/Ladder';
@@ -626,7 +627,7 @@ function NeedsYou({ store, todo, section, onGo }: {
     <div className="needsyou" role="group" aria-label="Needs you">
       <span className="needsyou__label">Needs you</span>
       {items.map((item) => (
-        <button key={item.id} type="button" className={`needsyou__item${item.hot ? ' is-hot' : ''}`} onClick={item.go}
+        <button key={item.id} type="button" className={`needsyou__item${item.hot ? ' is-hot' : ''}`} onClick={() => { item.go(); jumpToShopTabs(); }}
           aria-label={`${item.count} ${item.label}${item.fresh ? `, ${item.fresh} new` : ''}`}>
           <b>{item.count}</b> {item.label}
           {item.fresh ? <span className="needsyou__new" aria-hidden="true">{item.fresh > 1 ? `${item.fresh} new` : 'new'}</span> : null}
