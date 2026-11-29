@@ -38,7 +38,7 @@ export const REPORT_TARGET_LABELS: Record<ReportTarget, string> = {
 
 /** What each decision means for a `listing` report: nothing is taken down. */
 export const LISTING_DECISION_LABELS: Partial<Record<ReportDecision, string>> = {
-  kept: 'One item - fine',
+  kept: 'Fine - 1 item',
   removed: 'Charge as the photo shows',
 };
 

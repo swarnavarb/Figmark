@@ -182,7 +182,7 @@ const {
   routeWordsRoute, opsRouteLibraryRoute, opsRouteSamplesSaveRoute, opsRouteWordsSaveRoute, opsRouteCommonSaveRoute, opsRouteButtonsSaveRoute,
 } = await import(new URL('route-admin-routes.js', apiRoot));
 const {
-  reportCreateRoute, reportMineRoute, opsReportsRoute, opsReportResolveRoute, opsPhotoLearningRoute, opsPhotoCorrectRoute, opsListingFixRoute,
+  reportCreateRoute, reportMineRoute, opsReportsRoute, opsReportResolveRoute, opsPhotoLearningRoute, opsPhotoCorrectRoute, opsPhotoFineRoute, opsListingFixRoute,
 } = await import(new URL('report-routes.js', apiRoot));
 
 /**
@@ -427,6 +427,7 @@ const routes = [
   ['GET', '/api/ops/reports', opsReportsRoute],
   ['GET', '/api/ops/photo-learning', opsPhotoLearningRoute],
   ['POST', '/api/ops/photo-cases/:listingId/correct', opsPhotoCorrectRoute],
+  ['POST', '/api/ops/photo-cases/:listingId/fine', opsPhotoFineRoute],
   ['POST', '/api/ops/listings/:id/fix', opsListingFixRoute],
   ['POST', '/api/ops/reports/:id/resolve', opsReportResolveRoute],
   ['GET', '/api/me/collection', myCollectionRoute],
