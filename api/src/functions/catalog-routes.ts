@@ -10,6 +10,7 @@ import { thingsInPhoto } from '../photo-things.js';
 import { MAX_THINGS } from '../../../shared/photo-things.js';
 import { listedInShop, shopRefusal, shopStatusOf } from '../../../shared/shop-status.js';
 import { isProActive } from '../../../shared/billing.js';
+import { PRIME_DAYS, PRIME_STEP, primeAfter } from '../../../shared/prime.js';
 import { lockTimedOffers, repriceBasket, snapshotFromListing } from '../offers.js';
 import { cleanOffers, shippingOfferClash } from '../../../shared/offers.js';
 import { randomUUID } from 'node:crypto';
@@ -1615,8 +1616,22 @@ async function toggleFollow(request: HttpRequest, _context: InvocationContext) {
   const step = following ? 1 : -1;
   if (person) target.followerCount = Math.max(0, (target.followerCount ?? 0) + step);
   else target.sellerProfile!.followerCount = Math.max(0, target.sellerProfile!.followerCount + step);
+  // Every 20 followers opens the shop coach's Prime for 15 days; 100 opens it for good.
+  const prime = !person && following ? primeAfter(target.sellerProfile!.prime, target.sellerProfile!.followerCount) : null;
+  if (prime?.changed) target.sellerProfile!.prime = prime.prime;
   target.updatedAt = new Date().toISOString();
   await repository.updateUser(target);
+  if (prime?.unlocked) {
+    const forever = prime.unlocked === 'forever';
+    await notify(repository, storeCrew(target, 'listings'), {
+      kind: 'pro_plan',
+      title: forever ? 'Shop coach Prime is yours for good' : `Shop coach Prime unlocked for ${PRIME_DAYS} days`,
+      body: forever
+        ? `${target.sellerProfile!.storefrontName} reached 100 followers. Your business dashboard stays open.`
+        : `${target.sellerProfile!.storefrontName} reached ${prime.prime.reached} followers. Every ${PRIME_STEP} more adds ${PRIME_DAYS} days.`,
+      link: '/shop?coach=1',
+    }).catch(() => undefined);
+  }
 
   if (following) {
     // "followed you" and "followed Kaiju Imports" are different news to

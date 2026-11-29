@@ -1,5 +1,5 @@
 import { app, type HttpRequest, type HttpResponseInit, type InvocationContext } from '@azure/functions';
-import { proRefusal } from '../billing.js';
+import { primeRefusal, proRefusal } from '../billing.js';
 import type { StorePermission } from '../../../shared/enums.js';
 import type { Listing } from '../../../shared/models.js';
 import { awaitingLot } from '../../../shared/fulfilment.js';
@@ -56,8 +56,8 @@ async function shopAccess(request: HttpRequest) {
   if (!may('listings') && !seesOrders && !seesMoney) {
     return { refusal: error(403, 'forbidden', 'You cannot see that store’s work.') } as const;
   }
-  // The coach is a Pro tool: shut on the server too, not only hidden in the app.
-  const locked = await proRefusal(repository, storeId, 'coach');
+  // The coach is Prime, earned with followers: shut on the server too, not only hidden in the app.
+  const locked = await primeRefusal(repository, owner);
   if (locked) return { refusal: locked as HttpResponseInit } as const;
   return { repository, owner, profile: owner.sellerProfile, storeId, seesOrders, seesMoney } as const;
 }
@@ -430,6 +430,9 @@ async function chat(request: HttpRequest, context: InvocationContext) {
 
   const built = await buildCoach(request);
   if (built.refusal) return built.refusal;
+  // The coach is Prime; its AI chat is Pro on top of that.
+  const proLock = await proRefusal(built.repository, built.owner.id, 'coach');
+  if (proLock) return proLock as HttpResponseInit;
   try {
     return json(200, await coachChat(coachBrief(built.signals, built.plan), turns));
   } catch (cause) {

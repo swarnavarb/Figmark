@@ -121,9 +121,9 @@ export const PRO_FEATURES = [
     benefit: 'All your shop numbers in one place, in easy reports. See your real profit, what is trending, who saved your items and who stopped at Buy. Find your best time to post and what to buy in your next lot. Stop guessing.',
   },
   {
-    id: 'coach', icon: '🧭', title: 'Shop coach & Figgy', punch: 'Get tips to grow your shop',
-    line: 'A smart helper that tells you what to do next to sell more.',
-    benefit: 'The coach looks at your shop and tells you what to do today, and the best time to post. Ask Figgy any selling question.',
+    id: 'coach', icon: '💬', title: 'Ask Figgy, the coach chat', punch: 'Ask any selling question',
+    line: 'Chat with Figgy, the AI coach that knows your shop, inside the shop coach.',
+    benefit: 'Ask Figgy how to list, price, ship or market anything, and get answers that know your shop. The shop coach itself is Prime: every 20 followers unlocks it for 15 days, and 100 followers unlocks it for good.',
   },
   {
     id: 'calculator', icon: '🧮', title: 'Profit calculator', punch: 'Set the right price fast',

@@ -32,7 +32,7 @@ interface Benefit { id: string; icon: string; title: string; say: string; more: 
  */
 const SHORT_NAMES: Partial<Record<ProFeatureId, string>> = {
   insights: 'Pro insights',
-  coach: 'Shop coach (AI)',
+  coach: 'Figgy coach chat',
   costs: 'Cost sheets',
   customers: 'Buyer messages',
   powerSale: 'Limited drops',
