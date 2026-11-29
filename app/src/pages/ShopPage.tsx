@@ -1468,6 +1468,8 @@ const ITEM_SORTS: { id: ItemSort; label: string }[] = [
 const FINDS: Record<string, { label: string; test: (listing: Listing) => boolean }> = {
   low: { label: 'Low on stock', test: (listing) => isLowStock(listing) },
   ending: { label: `Ending in ${EXPIRY_WARNING_HOURS}h`, test: (listing) => expiresSoon(listing) },
+  // The shop coach's "need more detail": fewer than three photos, or a description too short to say much.
+  thin: { label: 'Needs more detail', test: (listing) => listing.photos.length < 3 || (listing.description ?? '').trim().length < 60 },
 };
 
 /**

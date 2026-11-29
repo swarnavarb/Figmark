@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AREA_NAMES, DID_YOU_KNOW, FIGGY, PRO_TOOLS, hourName, PRIVATE_ANSWER, TOOL_LABELS, answerOffline, autoPick, coachBrief, isPrivateQuestion,
@@ -14,7 +14,7 @@ import { PrimeBadge, ProBadge, usePrime, useProLocked } from './Billing';
 import { shopBadge, useShareSheet, type ShareSpec } from './ShareKit';
 import { Modal } from './ui';
 import { NeedsAttention } from './NeedsAttention';
-import { AttentionHub, PrimeChip, PrimeLocked } from './CoachHub';
+import { AttentionView, CoachPulse, PrimeChip, PrimeLocked, jumpToShopTabs, useAttention, useUpdates } from './CoachHub';
 import type { PrimeStatus } from '@shared/prime';
 import '../styles/ShopCoach.css';
 
@@ -29,7 +29,7 @@ import '../styles/ShopCoach.css';
  * and runs on the seller's own free Puter account (coachAi.ts).
  */
 
-type View = 'today' | 'week' | 'ask';
+type View = 'attention' | 'today' | 'week' | 'ask';
 
 const HIDE_KEY = 'figmark:coach-folded';
 
@@ -93,7 +93,8 @@ function useCoachTools(store: StoreAccess, signals: CoachSignals | null, onLeave
   };
 
   const go = (to: string) => { onLeave(); navigate(to); };
-  const tab = (name: string) => go(`${base}?tab=${name}`);
+  // The tabs sit under the coach: scroll to them, or the change happens out of sight.
+  const tab = (name: string) => { go(`${base}?tab=${name}`); jumpToShopTabs(); };
 
   const run = (tool: CoachTool, item?: CoachItem) => {
     const pro = signals?.shop.pro ?? false;
@@ -119,7 +120,8 @@ function useCoachTools(store: StoreAccess, signals: CoachSignals | null, onLeave
       case 'lots': {
         // Straight to what still needs filing, as the "not in a lot" chip does.
         const unlotted = (signals?.orders?.noLot ?? 0) + (signals?.listings.importsNoLot ?? 0) > 0;
-        return go(`${base}?tab=lots${unlotted ? '&view=unlotted' : ''}`);
+        go(`${base}?tab=lots${unlotted ? '&view=unlotted' : ''}`);
+        return jumpToShopTabs();
       }
       case 'routes': return tab('routes');
       case 'storefront': return tab('storefront');
@@ -289,6 +291,9 @@ function CoachCard({ store, prime, folded, onFold: fold }: {
   };
 
   const { run, sheet } = useCoachTools(store, data?.signals ?? null, () => setOpen(null));
+  const attention = useAttention(store, data?.signals ?? null, () => setOpen(null));
+  const updates = useUpdates();
+  const fresh = (updates ?? []).filter((entry) => !entry.read).length;
 
   /* What was on screen, so a tip's week can be measured. Never in the way:
      a record that fails to send costs nothing on screen. */
@@ -300,11 +305,21 @@ function CoachCard({ store, prime, folded, onFold: fold }: {
     if (topId && !folded) record({ seen: [topId] });
   }, [topId, folded, record]);
   const press = (tip: CoachTip) => { record({ pressed: tip.id }); run(tip.tool, tip.item); };
+  // Opened from a notice (a listing fix, or Prime unlocking): straight to Needs attention.
+  const hasData = Boolean(data);
+  useEffect(() => {
+    if (!hasData) return;
+    const query = new URLSearchParams(window.location.search);
+    if (query.has('attention') || query.has('coach')) show('attention');
+    // Once, when the coach first has something to show.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasData]);
   // A coach that cannot read the shop says nothing rather than something wrong.
   if (failed || !data) return null;
   const { plan, signals } = data;
   // Urgent tips are already in Needs attention; the next step is the best of the rest.
   const top = plan.tips.find((tip) => tip.area !== 'urgent') ?? plan.tips[0];
+  const growTips = plan.tips.filter((tip) => tip.area !== 'urgent').length;
 
   return (
     <>
@@ -320,16 +335,14 @@ function CoachCard({ store, prime, folded, onFold: fold }: {
             <span className="shopcoach__mark" aria-hidden="true"><Icon name="spark" size={16} /></span>
             <div className="shopcoach__headtext">
               <h2 className="shopcoach__title">Shop coach <PrimeBadge title="Prime" /> <PrimeChip prime={prime} /></h2>
-              <p>{plan.headline}</p>
             </div>
             <button type="button" className="iconbtn shopcoach__fold" aria-label="Fold the coach" title="Fold" onClick={() => fold(true)}>
               <Icon name="up" size={14} />
             </button>
           </div>
-          <AttentionHub store={store} signals={signals} onLeave={() => setOpen(null)} />
+          <CoachPulse attention={attention.rows.length} urgent={attention.urgent} tips={growTips} fresh={fresh} onOpen={show} />
           {top && (
             <div className="shopcoach__next">
-              <span className="shopcoach__kicker">Next best step</span>
               <AreaMark area={top.area} />
               <div className="shopcoach__tiptext">
                 <b>{top.title}</b>
@@ -356,9 +369,12 @@ function CoachCard({ store, prime, folded, onFold: fold }: {
       {open && (
         <Modal title="Shop coach" layout="panel" onClose={close} badge={<PrimeBadge title="Prime" />}>
           <CoachPanel store={store} signals={signals} plan={plan} results={data.results} guides={data.learned?.guides ?? {}}
-            view={open} onView={show} run={run} press={press} record={record} chatLocked={chatLocked} />
+            view={open} onView={show} run={run} press={press} record={record} chatLocked={chatLocked}
+            attention={<AttentionView rows={attention.rows} updates={updates} onLeave={() => setOpen(null)} />}
+            attentionCount={attention.rows.length} />
         </Modal>
       )}
+      {attention.dialog}
       {sheet}
     </>
   );
@@ -489,7 +505,7 @@ function HealthScore({ health, tone }: { health: number; tone: 'good' | 'fair' |
   );
 }
 
-function CoachPanel({ store, signals, plan, results, guides, view, onView, run, press, record, chatLocked }: {
+function CoachPanel({ store, signals, plan, results, guides, view, onView, run, press, record, chatLocked, attention, attentionCount }: {
   store: StoreAccess;
   signals: CoachSignals;
   plan: CoachPlan;
@@ -501,6 +517,8 @@ function CoachPanel({ store, signals, plan, results, guides, view, onView, run, 
   press: (tip: CoachTip) => void;
   record: (body: { seen?: string[] }) => void;
   chatLocked: boolean;
+  attention: ReactNode;
+  attentionCount: number;
 }) {
   const pro = signals.shop.pro;
   const tipIds = plan.tips.map((tip) => tip.id).join(',');
@@ -511,11 +529,17 @@ function CoachPanel({ store, signals, plan, results, guides, view, onView, run, 
   return (
     <div className={`shopcoach__panel shopcoach__panel--${view}`}>
       <div className="seg shopcoach__seg" role="tablist" aria-label="Coach">
-        {([['today', 'Today'], ['week', 'This week'], ['ask', `Ask ${FIGGY}`]] as const).map(([id, label]) => (
+        {([['attention', 'Needs attention'], ['today', 'Today'], ['week', 'This week'], ['ask', `Ask ${FIGGY}`]] as const).map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? 'is-on' : ''}
-            onClick={() => onView(id)}>{label}{id === 'ask' && chatLocked && <span className="probadge">PRO</span>}</button>
+            onClick={() => onView(id)}>
+            {label}
+            {id === 'attention' && attentionCount > 0 && <span className="shopcoach__segcount">{attentionCount}</span>}
+            {id === 'ask' && chatLocked && <span className="shopcoach__seglock" title="Part of Pro"><Icon name="lock" size={12} /></span>}
+          </button>
         ))}
       </div>
+
+      {view === 'attention' && attention}
 
       {view === 'today' && (
         <>

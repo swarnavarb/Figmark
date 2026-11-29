@@ -299,6 +299,12 @@ const LADDERS: readonly Ladder[] = [
     action: 'orders', have: (t) => t.trust },
   { key: 'fans', name: 'Following', area: 'popularity', steps: [10, 50, 250, 1000], undoable: true,
     blurb: (n) => `Reach ${n} followers.`, action: 'share_shop', have: (t) => t.followers },
+  /* Prime (shared/prime.ts): each step is also what unlocks the shop coach - 15 days at each 20, forever at 100. */
+  { key: 'prime', name: 'Shop coach Prime', area: 'popularity', steps: [20, 40, 60, 80, 100],
+    blurb: (n) => (n >= 100
+      ? 'Reach 100 followers to unlock the shop coach forever.'
+      : `Reach ${n} followers to unlock the shop coach for 15 days.`),
+    action: 'share_shop', have: (t) => t.followers },
   { key: 'hearts', name: 'Crowd favourite', area: 'popularity', steps: [10, 100, 500, 2000], undoable: true,
     blurb: (n) => `Collect ${n} hearts across your items.`, action: 'share_item', have: (t) => t.likes },
   { key: 'sales', name: 'Sales', area: 'sales', steps: [1, 10, 25, 100, 250, 500],

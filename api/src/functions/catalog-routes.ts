@@ -1616,7 +1616,7 @@ async function toggleFollow(request: HttpRequest, _context: InvocationContext) {
   const step = following ? 1 : -1;
   if (person) target.followerCount = Math.max(0, (target.followerCount ?? 0) + step);
   else target.sellerProfile!.followerCount = Math.max(0, target.sellerProfile!.followerCount + step);
-  // Every 20 followers opens the shop coach's Prime for 15 days; 100 opens it for good.
+  // Every 20 followers opens the shop coach's Prime for 15 days; 100 opens it forever.
   const prime = !person && following ? primeAfter(target.sellerProfile!.prime, target.sellerProfile!.followerCount) : null;
   if (prime?.changed) target.sellerProfile!.prime = prime.prime;
   target.updatedAt = new Date().toISOString();
@@ -1625,7 +1625,7 @@ async function toggleFollow(request: HttpRequest, _context: InvocationContext) {
     const forever = prime.unlocked === 'forever';
     await notify(repository, storeCrew(target, 'listings'), {
       kind: 'pro_plan',
-      title: forever ? 'Shop coach Prime is yours for good' : `Shop coach Prime unlocked for ${PRIME_DAYS} days`,
+      title: forever ? 'Shop coach Prime unlocked forever' : `Shop coach Prime unlocked for ${PRIME_DAYS} days`,
       body: forever
         ? `${target.sellerProfile!.storefrontName} reached 100 followers. Your business dashboard stays open.`
         : `${target.sellerProfile!.storefrontName} reached ${prime.prime.reached} followers. Every ${PRIME_STEP} more adds ${PRIME_DAYS} days.`,
