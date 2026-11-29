@@ -25,8 +25,8 @@ export interface PrimeState {
 
 export interface PrimeStatus {
   open: boolean;
-  /** Why it is open: unlocked forever, or a follower window. */
-  via: 'forever' | 'followers' | null;
+  /** Why it is open: unlocked forever, a follower window, or an operator's own shop. */
+  via: 'forever' | 'followers' | 'admin' | null;
   until: string | null;
   daysLeft: number;
   followers: number;
@@ -55,6 +55,11 @@ export function primeAfter(
   const from = Math.max(now, was.until ? Date.parse(was.until) : 0);
   const until = new Date(from + steps * PRIME_DAYS * DAY).toISOString();
   return { prime: { ...was, until, reached: milestone }, changed: true, unlocked: 'days' };
+}
+
+/** The coach for a shop run by a Figmark operator: open as an exception, not earned. */
+export function primeForAdmin(followers: number): PrimeStatus {
+  return { open: true, via: 'admin', until: null, daysLeft: 0, followers, next: null };
 }
 
 export function primeStatus(prime: PrimeState | null | undefined, followers: number, now = Date.now()): PrimeStatus {
