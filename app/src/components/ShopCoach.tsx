@@ -130,7 +130,7 @@ function useCoachTools(store: StoreAccess, signals: CoachSignals | null, onLeave
       case 'customers': return tab('customers');
       case 'money': return tab('analytics');
       case 'calculator': return tab('calculator');
-      case 'quests': return go('/quests');
+      case 'quests': return go(`/quests?shop=${encodeURIComponent(store.ownerId)}`);
       case 'pro': return go('/pro');
       case 'learn': return go('/learn');
       case 'verify': return go('/verify');

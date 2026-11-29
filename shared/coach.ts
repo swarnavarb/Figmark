@@ -151,6 +151,12 @@ export interface CoachSignals {
    * hour (0-23) and weekday (0 = Sunday).
    */
   timing: { hours: number[]; days: number[]; sample: number };
+  /**
+   * The shop's quest board (shared/store-growth.ts): quests finished and not
+   * yet collected, bump points saved up, and quests collected in the last 7
+   * days. Absent when it could not be read.
+   */
+  quests?: { ready: number; bumps: number; collected7: number } | null;
 }
 
 export type CoachArea = 'urgent' | 'listing' | 'marketing' | 'sales' | 'shop';
@@ -411,6 +417,24 @@ export function coachTips(signals: CoachSignals): CoachTip[] {
       why: 'Ask followers which item to import next, or run a guess-the-price game. It gets people talking.' });
   }
 
+  /* Quests: a ready-made plan for growing, that pays in reach. */
+  const quests = signals.quests;
+  if (quests && quests.ready > 0) {
+    add({ id: 'questready', area: 'marketing', priority: 50, tool: 'quests', label: 'Collect',
+      title: `${count(quests.ready, 'quest')} ready to collect`,
+      why: 'You did the work - collect it. Quests pay XP for your shop level, and bump points that put items back on top.' });
+  }
+  if (quests && quests.bumps > 0 && listings.onSale > 0) {
+    add({ id: 'bumps', area: 'marketing', priority: 42, tool: 'quests', label: 'Use a bump',
+      title: `${count(quests.bumps, 'bump point')} not used yet`,
+      why: 'A bump puts an item back at the top of the feed. Use one an hour before your busy time.' });
+  }
+  if (quests && quests.ready === 0 && quests.collected7 === 0 && listings.onSale > 0) {
+    add({ id: 'quests', area: 'marketing', priority: 34, tool: 'quests', label: 'Open quests',
+      title: 'Grow with shop quests',
+      why: 'Quests are a weekly plan for growing: share, post, get good reviews, pay sharers. Each one pays XP and bump points.' });
+  }
+
   /* After the sale. */
   if (orders && orders.delivered30 >= 3) {
     add({ id: 'repeat', area: 'sales', priority: 36, tool: 'loyalty', label: `Set up loyalty${proNote('loyalty')}`,
@@ -563,6 +587,11 @@ export const DID_YOU_KNOW: readonly DidYouKnow[] = [
   { text: 'A booking is a promise to buy, not a sale yet. Accept it only if you can really get the item.', tool: 'orders' },
   { text: 'Quick fills also work for live drops, so a whole drop can be set up fast.', tool: 'templates' },
   { text: 'Your on-time rate shows on your shop card. Promise a delivery time you can beat, and it goes up.', tool: null },
+  { text: 'Weekly quests are a ready-made growth plan. Share twice, post twice, get 2 good reviews. Each one pays XP and a bump point.', tool: 'quests' },
+  { text: 'Monthly quests pay 2 bump points each. Look at them on the 1st, and plan your month around them.', tool: 'quests' },
+  { text: 'Quests unlock tools too. Reach 20 followers, and the shop coach opens for 15 days. Reach 100, and it stays open.', tool: 'quests' },
+  { text: 'The Start quests walk you through Engage, Offers and Spread the word. Try each once, and keep what works for your buyers.', tool: 'quests' },
+  { text: 'Your shop level shows on every picture you share. Finishing quests is how it goes up.', tool: 'quests' },
 ];
 
 /** From simple to complex: the order Figgy lists its topics in. */
@@ -651,7 +680,7 @@ export const GUIDES: readonly Guide[] = [
     steps: '1. Press the gear icon, then People.\n2. Add someone by @username, email or phone.\n3. Give them only what they need: listings, shipments, posts, numbers or admin.\n4. They open your shop from the switcher on their own Sell tab.' },
   { id: 'quests', level: 'growing', ask: 'What are bump points?', title: 'Shop quests and bump points', tools: ['quests'],
     words: ['quest', 'quests', 'xp', 'level', 'bump', 'bumps', 'points', 'boost', 'top of feed'],
-    steps: '1. Shop quests reward you for sharing, posting, sales and good reviews.\n2. Collect finished quests to get bump points.\n3. A bump point puts an item back at the top of the feed. Use it just before your busy time.' },
+    steps: '1. Shop quests reward you for sharing, posting, sales and good reviews.\n2. Collect finished quests to get bump points.\n3. A bump point puts an item back at the top of the feed. Use it just before your busy time.\n4. Treat the weekly quests as your plan for the week. They point at what grows a shop.\n5. The Start quests unlock the shop coach, Engage and Offers. Do them once, early.' },
   { id: 'data', level: 'growing', ask: 'How do I read my insights?', title: 'Reading your numbers', tools: ['insights', 'customers'],
     words: ['insight', 'insights', 'analytics', 'data', 'stats', 'numbers', 'views', 'conversion', 'report', 'performance'],
     steps: '- Overview: your sales and orders.\n- Items: where each item\'s views come from - feed, search or shared links.\n- Customers: who buys again, and who saved an item but did not buy.\n- Operations: how long each shipping stage really takes.\nMany views and no sales? Fix the price or listing. No views? Share the item.' },

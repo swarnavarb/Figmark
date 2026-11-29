@@ -17,6 +17,8 @@ import {
   COACH_STATS_ID, addToStats, emptyCoachLog, notePressed, noteSeen, ownResults, settle, statsView, tidyCoachLog,
   type CoachLog, type CoachStats, type Measure,
 } from '../../../shared/coach-log.js';
+import { growthView } from '../../../shared/store-growth.js';
+import { shopQuestFacts } from '../store-facts.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { AiUnavailable, coachChat, type ChatMessage } from '../free-ai.js';
@@ -80,13 +82,15 @@ async function buildCoach(request: HttpRequest) {
   if (access.refusal) return { refusal: access.refusal } as const;
   const { repository, owner, profile, storeId, seesOrders, seesMoney } = access;
 
-  const [all, figures, drafts, posts, taught] = await Promise.all([
+  const [all, figures, drafts, posts, taught, questFacts] = await Promise.all([
     repository.listListings({ sellerId: storeId, limit: 10_000, includeHidden: true })
       .then((rows) => rows.filter((listing) => listing.status !== 'archived')),
     repository.listOrderFiguresForSeller(storeId),
     repository.listListingDrafts(storeId),
     repository.listPosts(storeId, 50).catch(() => []),
     learned(repository),
+    // The quest board, for the quest tips. A failed read only means no quest tips this time.
+    shopQuestFacts(repository, owner).catch(() => null),
   ]);
 
   const nowDate = new Date();
@@ -201,6 +205,11 @@ async function buildCoach(request: HttpRequest) {
       lastPostAt: posts.map((post) => post.createdAt).sort().pop() ?? null,
     },
     timing: orderTiming(sold.map((order) => order.placedAt ?? order.createdAt).filter((at) => at >= quarterAgo)),
+    quests: questFacts ? {
+      ready: growthView(questFacts.facts, profile.growth, now).tasks.filter((task) => task.claimable).length,
+      bumps: profile.growth?.spotlights ?? 0,
+      collected7: Object.values(profile.growth?.claimed ?? {}).filter((at) => at >= weekAgo).length,
+    } : null,
   };
 
   /* What an episode's week did, from the shop's own timestamped rows. */

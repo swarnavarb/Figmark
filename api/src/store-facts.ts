@@ -150,6 +150,12 @@ export async function shopQuestFacts(repository: Repo, owner: User): Promise<{ f
       bumps: (growth?.spotlightLog ?? []).map((entry) => ({ at: entry.at })),
       timedDrops: all.filter((listing) => listing.status !== 'draft' && listing.expiresAt).map((listing) => ({ at: listing.createdAt })),
       repeatSales: repeatSalesOf(placed),
+      tried: {
+        engage: posts.filter((post) => post.poll || post.debate || post.contest || post.guess || post.referral || post.question || post.compare).length,
+        spread: posts.filter((post) => post.referral).length,
+        offers: live.filter((listing) => (listing.offers ?? []).length > 0).length,
+        coachTips: (owner.coachLog?.episodes ?? []).filter((episode) => episode.pressedAt).length,
+      },
       setup: {
         logo: Boolean(owner.sellerProfile?.photoUrl),
         cover: Boolean(owner.sellerProfile?.coverUrl),
