@@ -1,6 +1,7 @@
 import type { StoreGrowthState } from './models.js';
 import { BUMPS_FOR, TASK_XP, TIER_XP, dayKey, levelFor, monthKey, weekKey } from './quest.js';
 import type { StoreFacts } from './storefront.js';
+import { PRIME_DAYS, PRIME_FOREVER, PRIME_STEP } from './prime.js';
 
 /**
  * A shop's quests, as rules - and the only way a shop earns XP.
@@ -73,9 +74,22 @@ export interface GrowthFacts {
   repeatSales?: Stamp[];
   /** What the shop's page has set up, for Getting started. */
   setup?: { logo: boolean; cover: boolean; bio: boolean; payment: boolean };
+  /** How far the shop has tried the tools beyond listing, for the unlock quests. */
+  tried?: {
+    /** Posts from Grow → Engage: polls, games, competitions, debates, questions, before-and-afters, Spread the word. */
+    engage: number;
+    /** Spread the word drives run. */
+    spread: number;
+    /** Live items with an offer on them. */
+    offers: number;
+    /** Shop coach tips somebody on the shop acted on. */
+    coachTips: number;
+  };
 }
 
-export type GrowthAction = 'share_shop' | 'share_item' | 'post' | 'affiliate' | 'preorder' | 'list' | 'orders' | 'settings' | null;
+export type GrowthAction =
+  | 'share_shop' | 'share_item' | 'post' | 'affiliate' | 'preorder' | 'list' | 'orders' | 'settings'
+  | 'coach' | 'engage' | 'offers' | null;
 
 export interface GrowthTask {
   id: string;
@@ -120,7 +134,7 @@ interface Def {
   goal: number;
   /**
    * Goals that grow with the shop, by size (see `shopSize`); `goal` is the
-   * first. The title and blurb then say the goal in words.
+   * first. The title and blurb then say the goal, in figures.
    */
   grows?: readonly number[];
   action: GrowthAction;
@@ -142,60 +156,60 @@ const DEFS: readonly Def[] = [
   { key: 'sale1', kind: 'daily', area: 'sales', title: 'Make a sale today',
     blurb: 'Any order placed with the shop today counts.',
     goal: 1, action: 'share_item', measure: (f, inPeriod) => within(f.sales, inPeriod) },
-  { key: 'hearts3', kind: 'daily', area: 'popularity', title: 'Three hearts today',
-    blurb: 'Three hearts from shoppers on your items today.',
+  { key: 'hearts3', kind: 'daily', area: 'popularity', title: '3 hearts today',
+    blurb: '3 hearts from shoppers on your items today.',
     goal: 3, action: 'share_item', measure: (f, inPeriod) => within(f.hearts, inPeriod) },
   { key: 'list1', kind: 'daily', area: 'upkeep', title: 'List something new',
     blurb: 'Put one new item up for sale today.',
     goal: 1, action: 'list', measure: (f, inPeriod) => within(f.listed, inPeriod) },
 
   // Weekly.
-  { key: 'good2', kind: 'weekly', area: 'reviews', title: 'Two good reviews',
-    blurb: 'Two buyers rate an order four or five stars this week. Deliver well, then ask.',
+  { key: 'good2', kind: 'weekly', area: 'reviews', title: '2 good reviews',
+    blurb: '2 buyers rate an order 4 or 5 stars this week. Deliver well, then ask.',
     goal: 2, action: 'orders', measure: (f, inPeriod) => within(f.goodReviews, inPeriod) },
-  { key: 'hearts15', kind: 'weekly', area: 'popularity', title: 'Fifteen hearts',
-    blurb: 'Fifteen hearts from shoppers on your items this week.',
+  { key: 'hearts15', kind: 'weekly', area: 'popularity', title: '15 hearts',
+    blurb: '15 hearts from shoppers on your items this week.',
     goal: 15, action: 'share_item', measure: (f, inPeriod) => within(f.hearts, inPeriod) },
   { key: 'follows3', kind: 'weekly', area: 'popularity', title: '{N} new followers',
     blurb: '{N} people follow the shop this week. Share it where your buyers are.',
     goal: 3, grows: [3, 5, 10, 25, 50], action: 'share_shop', measure: (f, inPeriod) => within(f.follows, inPeriod) },
-  { key: 'sales3', kind: 'weekly', area: 'sales', title: 'Three sales',
-    blurb: 'Three orders placed with the shop this week.',
+  { key: 'sales3', kind: 'weekly', area: 'sales', title: '3 sales',
+    blurb: '3 orders placed with the shop this week.',
     goal: 3, action: 'share_item', measure: (f, inPeriod) => within(f.sales, inPeriod) },
-  { key: 'deliver3', kind: 'weekly', area: 'sales', title: 'Deliver three orders',
-    blurb: 'Three orders go all the way to delivered this week.',
+  { key: 'deliver3', kind: 'weekly', area: 'sales', title: 'Deliver 3 orders',
+    blurb: '3 orders go all the way to delivered this week.',
     goal: 3, action: 'orders', measure: (f, inPeriod) => within(f.delivered, inPeriod) },
-  { key: 'share2', kind: 'weekly', area: 'marketing', title: 'Share your shop twice',
-    blurb: 'Send your shop or a drop to WhatsApp, a story or a group - twice this week.',
+  { key: 'share2', kind: 'weekly', area: 'marketing', title: 'Share your shop 2 times',
+    blurb: 'Send your shop or a drop to WhatsApp, a story or a group - 2 times this week.',
     goal: 2, action: 'share_shop', measure: (f, inPeriod) => within(f.shares, inPeriod) },
-  { key: 'visits5', kind: 'weekly', area: 'marketing', title: 'Five visitors from shared links',
-    blurb: 'Five people open a link to your shop or items this week - yours or anybody\'s.',
+  { key: 'visits5', kind: 'weekly', area: 'marketing', title: '5 visitors from shared links',
+    blurb: '5 people open a link to your shop or items this week - yours or anybody\'s.',
     goal: 5, action: 'share_item', measure: (f, inPeriod) => within(f.opens, inPeriod) },
-  { key: 'post2', kind: 'weekly', area: 'marketing', title: 'Post two drops',
-    blurb: 'Two posts in your channel this week, so followers have something to pass on.',
+  { key: 'post2', kind: 'weekly', area: 'marketing', title: 'Post 2 drops',
+    blurb: '2 posts in your channel this week, so followers have something to pass on.',
     goal: 2, action: 'post', measure: (f, inPeriod) => within(f.posts, inPeriod) },
-  { key: 'affiliate3', kind: 'weekly', area: 'marketing', title: 'Pay sharers on three items',
-    blurb: 'Keep a commission on three live items, so buyers earn by sharing them.',
+  { key: 'affiliate3', kind: 'weekly', area: 'marketing', title: 'Pay sharers on 3 items',
+    blurb: 'Keep a commission on 3 live items, so buyers earn by sharing them.',
     goal: 3, action: 'affiliate', measure: (f) => f.affiliateItems },
-  { key: 'list3', kind: 'weekly', area: 'upkeep', title: 'List three items',
-    blurb: 'Keep the shelf fresh: three new items this week.',
+  { key: 'list3', kind: 'weekly', area: 'upkeep', title: 'List 3 items',
+    blurb: 'Keep the shelf fresh: 3 new items this week.',
     goal: 3, action: 'list', measure: (f, inPeriod) => within(f.listed, inPeriod) },
 
   // Monthly.
-  { key: 'good8', kind: 'monthly', area: 'reviews', title: 'Eight good reviews',
-    blurb: 'Eight four- or five-star reviews from buyers this month.',
+  { key: 'good8', kind: 'monthly', area: 'reviews', title: '8 good reviews',
+    blurb: '8 four- or five-star reviews from buyers this month.',
     goal: 8, action: 'orders', measure: (f, inPeriod) => within(f.goodReviews, inPeriod) },
-  { key: 'hearts60', kind: 'monthly', area: 'popularity', title: 'Sixty hearts',
-    blurb: 'Sixty hearts from shoppers on your items this month.',
+  { key: 'hearts60', kind: 'monthly', area: 'popularity', title: '60 hearts',
+    blurb: '60 hearts from shoppers on your items this month.',
     goal: 60, action: 'share_item', measure: (f, inPeriod) => within(f.hearts, inPeriod) },
   { key: 'follows10', kind: 'monthly', area: 'popularity', title: '{N} new followers',
     blurb: '{N} people follow the shop this month. A bigger shop is asked for more.',
     goal: 10, grows: [10, 20, 40, 100, 200], action: 'share_shop', measure: (f, inPeriod) => within(f.follows, inPeriod) },
-  { key: 'sales15', kind: 'monthly', area: 'sales', title: 'Fifteen sales',
-    blurb: 'Fifteen orders placed with the shop this month.',
+  { key: 'sales15', kind: 'monthly', area: 'sales', title: '15 sales',
+    blurb: '15 orders placed with the shop this month.',
     goal: 15, action: 'share_item', measure: (f, inPeriod) => within(f.sales, inPeriod) },
-  { key: 'deliver10', kind: 'monthly', area: 'sales', title: 'Deliver ten orders',
-    blurb: 'Ten orders go all the way to delivered this month.',
+  { key: 'deliver10', kind: 'monthly', area: 'sales', title: 'Deliver 10 orders',
+    blurb: '10 orders go all the way to delivered this month.',
     goal: 10, action: 'orders', measure: (f, inPeriod) => within(f.delivered, inPeriod) },
   { key: 'fill60', kind: 'monthly', area: 'sales', title: 'Fill a pre-order past 60%',
     blurb: 'Share a pre-order until it is more than half full. Pre-orders travel on WhatsApp.',
@@ -203,8 +217,8 @@ const DEFS: readonly Def[] = [
   { key: 'affsale1', kind: 'monthly', area: 'marketing', title: 'A sale a sharer made',
     blurb: 'Somebody buys through another person\'s link this month.',
     goal: 1, action: 'affiliate', measure: (f, inPeriod) => within(f.affiliateSales, inPeriod) },
-  { key: 'visits25', kind: 'monthly', area: 'marketing', title: 'Twenty-five visitors from shared links',
-    blurb: 'Twenty-five people arrive through shared links this month.',
+  { key: 'visits25', kind: 'monthly', area: 'marketing', title: '25 visitors from shared links',
+    blurb: '25 people arrive through shared links this month.',
     goal: 25, action: 'share_shop', measure: (f, inPeriod) => within(f.opens, inPeriod) },
   { key: 'preorder1', kind: 'monthly', area: 'upkeep', title: 'Open a pre-order',
     blurb: 'Run at least one pre-order this month.',
@@ -220,14 +234,15 @@ const DEFS: readonly Def[] = [
   { key: 'game1', kind: 'monthly', area: 'marketing', title: 'Run a competition or a guessing game',
     blurb: 'A photo competition or a guess-the-price brings people to the shop and gets it talked about.',
     goal: 1, action: 'post', measure: (f, inPeriod) => within(f.games ?? [], inPeriod) },
-  { key: 'repeat2', kind: 'monthly', area: 'sales', title: 'Two repeat buyers',
-    blurb: 'Two orders this month from buyers who have ordered from you before.',
+  { key: 'repeat2', kind: 'monthly', area: 'sales', title: '2 repeat buyers',
+    blurb: '2 orders this month from buyers who have ordered from you before.',
     goal: 2, action: 'orders', measure: (f, inPeriod) => within(f.repeatSales ?? [], inPeriod) },
 ];
 
 /*
- * Getting started: one-time steps that set a new shop up to sell. Each pays
- * the starter reward once, whatever its area, and no bump points.
+ * Getting started: one-time steps that set a new shop up to sell, then the
+ * unlocks that walk it through the tools beyond listing. Each pays the starter
+ * reward once, whatever its area, and no bump points.
  */
 interface Starter {
   key: string;
@@ -248,7 +263,7 @@ const STARTERS: readonly Starter[] = [
     goal: 1, action: 'settings', have: (f) => Number(Boolean(f.setup?.bio)) },
   { key: 'payment', area: 'upkeep', title: 'Add your payment details', blurb: 'UPI or bank details, so buyers can pay you.',
     goal: 1, action: 'settings', have: (f) => Number(Boolean(f.setup?.payment)) },
-  { key: 'list3', area: 'upkeep', title: 'List three items', blurb: 'A shelf with a few things on it gets followed.',
+  { key: 'list3', area: 'upkeep', title: 'List 3 items', blurb: 'A shelf with a few things on it gets followed.',
     goal: 3, action: 'list', have: (f) => f.totals.listings },
   { key: 'post1', area: 'marketing', title: 'Post in your channel', blurb: 'Say hello, show what is coming, ask what people want.',
     goal: 1, action: 'post', have: (f) => f.totals.posts },
@@ -264,6 +279,26 @@ const STARTERS: readonly Starter[] = [
     goal: 1, action: 'orders', have: (f) => f.totals.completedSales },
   { key: 'review1', area: 'reviews', title: 'Get your first good review', blurb: 'Four or five stars from a buyer who ordered.',
     goal: 1, action: 'orders', have: (f) => f.totals.tradeGoodReviews },
+
+  /*
+   * Unlocks: the tools beyond listing, one quest each, so a shop finds them.
+   * The coach opens with followers (shared/prime.ts) - 20 opens it for 15 days.
+   */
+  { key: 'coach', area: 'popularity', title: 'Unlock the shop coach',
+    blurb: `Reach ${PRIME_STEP} followers to open the shop coach for ${PRIME_DAYS} days - tips on what to do next, picked for your shop. ${PRIME_FOREVER} opens it for good.`,
+    goal: PRIME_STEP, action: 'share_shop', have: (f) => f.totals.followers },
+  { key: 'coachtip1', area: 'marketing', title: 'Act on a coach tip',
+    blurb: 'Open the shop coach and press the button on one of its tips.',
+    goal: 1, action: 'coach', have: (f) => f.tried?.coachTips ?? 0 },
+  { key: 'engage1', area: 'marketing', title: 'Unlock Engage: run a poll or a game',
+    blurb: 'Grow → Engage: a poll, a guess-the-price, a photo competition or a debate. Followers take part, and talk about the shop.',
+    goal: 1, action: 'engage', have: (f) => f.tried?.engage ?? 0 },
+  { key: 'spread1', area: 'marketing', title: 'Unlock Spread the word',
+    blurb: 'Grow → Engage → Spread the word: pay credit for new buyers people bring in, for a set time.',
+    goal: 1, action: 'engage', have: (f) => f.tried?.spread ?? 0 },
+  { key: 'offer1', area: 'sales', title: 'Unlock Offers: put one on an item',
+    blurb: 'Grow → Offers: money off, buy 2 get 1, or free shipping over a spend. It gives a browser a reason to buy today.',
+    goal: 1, action: 'offers', have: (f) => f.tried?.offers ?? 0 },
 ];
 
 interface Ladder {
@@ -325,7 +360,7 @@ const LADDERS: readonly Ladder[] = [
   { key: 'stickers', name: 'Honour roll', area: 'popularity', steps: [3, 10, 20, 30], undoable: true,
     blurb: (n) => `Earn ${n} honour tiers on your shop's page. Each honour climbs Bronze to Diamond.`,
     action: null, have: (t) => t.stickerSteps ?? 0 },
-  { key: 'five', name: 'Five-star', area: 'reviews', steps: [5, 25, 100, 250],
+  { key: 'five', name: '5-star', area: 'reviews', steps: [5, 25, 100, 250],
     blurb: (n) => `${n} five-star reviews from buyers who ordered.`,
     action: 'orders', have: (t) => t.fiveStarReviews ?? 0 },
   { key: 'dispatch', name: 'Lightning dispatch', area: 'sales', steps: [5, 25, 100, 250],
@@ -435,14 +470,8 @@ export function shopSize(facts: GrowthFacts, state: StoreGrowthState, inPeriod: 
   return Math.max(step(SIZE_FOLLOWERS, followers), step(SIZE_LEVELS, level));
 }
 
-const WORDS: Record<number, string> = {
-  3: 'three', 5: 'five', 10: 'ten', 20: 'twenty', 25: 'twenty-five', 40: 'forty', 50: 'fifty', 100: 'a hundred', 200: 'two hundred',
-};
-/** Puts a goal into a title or blurb, as a word that starts it. */
-const say = (text: string, goal: number) => {
-  const word = WORDS[goal] ?? String(goal);
-  return text.replace('{N}', word.charAt(0).toUpperCase() + word.slice(1));
-};
+/** Puts a goal into a title or blurb, in figures: "5 new followers" reads faster than "Five". */
+const say = (text: string, goal: number) => text.replace('{N}', String(goal));
 
 function periodicTask(def: Def, facts: GrowthFacts, state: StoreGrowthState, now: number): GrowthTask {
   const id = `${def.kind}-${def.key}`;

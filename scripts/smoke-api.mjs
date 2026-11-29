@@ -9919,12 +9919,12 @@ await check('the follower quests ask a bigger shop for more new followers', asyn
   };
   const small = goals(base);
   assert.equal(small.week.goal, 3);
-  assert.equal(small.week.title, 'Three new followers');
+  assert.equal(small.week.title, '3 new followers');
   assert.equal(small.month.goal, 10);
 
   const big = goals({ ...base, totals: { ...totals, followers: 120 } });
   assert.equal(big.week.goal, 10, 'a hundred followers asks for ten a week');
-  assert.equal(big.week.title, 'Ten new followers');
+  assert.equal(big.week.title, '10 new followers');
   assert.equal(big.month.goal, 40);
   assert.equal(goals({ ...base, totals: { ...totals, followers: 5000 } }).week.goal, 50, 'the top size');
 
@@ -9971,6 +9971,36 @@ await check('a shop has Getting started steps and the new marketing quests', asy
     assert.ok(view.tasks.some((task) => task.id === id), `${id} is offered`);
   }
   assert.equal(view.tasks.find((task) => task.id === 'monthly-game1').claimable, true, 'a competition run this month counts');
+});
+
+await check('unlock quests walk a shop to the coach, Engage, Spread the word and Offers', async () => {
+  const growth = await import(new URL('../api/dist/shared/store-growth.js', import.meta.url));
+  const totals = {
+    completedSales: 0, affiliateSales: 0, affiliateItems: 0, posts: 0, followers: 12, likes: 0,
+    ratingAverage: null, ratingCount: 0, stars: [0, 0, 0, 0, 0], tradeGoodReviews: 0, listings: 0, soldOut: 0, trust: 0,
+    preOrders: 0, disputesLost: 0, ageDays: 0,
+  };
+  const facts = {
+    shares: [], opens: [], posts: [], affiliateSales: [], sales: [], delivered: [], goodReviews: [], hearts: [],
+    listed: [], follows: [], preOrdersRun: [], affiliateItems: 0, bestFill: 0, totals,
+    tried: { engage: 1, spread: 0, offers: 2, coachTips: 0 },
+  };
+  const pick = (view, id) => view.tasks.find((task) => task.id === id);
+  const view = growth.growthView(facts, undefined);
+  const coach = pick(view, 'starter-coach');
+  assert.equal(coach.title, 'Unlock the shop coach');
+  assert.deepEqual([coach.progress, coach.goal, coach.claimable], [12, 20, false], '20 followers opens the coach');
+  assert.equal(pick(view, 'starter-engage1').claimable, true, 'a poll or game counts');
+  assert.equal(pick(view, 'starter-spread1').claimable, false);
+  assert.equal(pick(view, 'starter-offer1').claimable, true);
+  assert.equal(pick(view, 'starter-coachtip1').action, 'coach');
+  assert.equal(pick(growth.growthView({ ...facts, totals: { ...totals, followers: 20 } }, undefined), 'starter-coach').claimable, true);
+  // Older shops without the new facts still read: nothing tried yet.
+  const { tried: _tried, ...bare } = facts;
+  assert.equal(pick(growth.growthView(bare, undefined), 'starter-engage1').progress, 0);
+  // Every quest title says its number in figures.
+  assert.equal(pick(view, 'weekly-visits5').title, '5 visitors from shared links');
+  for (const task of view.tasks) assert.ok(!/\b(Two|Three|Five|Eight|Ten|Fifteen|Sixty|Twenty)\b/.test(task.title), task.title);
 });
 
 await check('honours climb five tiers, Bronze to Diamond, and one-off honours wear the top rim', () => {

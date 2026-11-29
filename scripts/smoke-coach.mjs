@@ -731,4 +731,21 @@ await check('Auto: Figgy answers what its guides answer well, the AI takes the r
   assert.equal(pick('How do I get more buyers?', { [top]: 0.7 }), 'ai');
 });
 
+await check('the coach points the shop at its quests: ready to collect, bumps to spend, or a plan to start', () => {
+  const ready = coach.coachTips(healthy({ quests: { ready: 3, bumps: 2, collected7: 1 } }));
+  const collect = ready.find((tip) => tip.id === 'questready');
+  assert.equal(collect.tool, 'quests');
+  assert.match(collect.title, /3 quests ready to collect/);
+  assert.ok(ready.some((tip) => tip.id === 'bumps'), 'unused bump points are worth a tip');
+  assert.ok(!ready.some((tip) => tip.id === 'quests'), 'no "start quests" nag while some are ready');
+  const idle = ids(healthy({ quests: { ready: 0, bumps: 0, collected7: 0 } }));
+  assert.ok(idle.includes('quests'), 'a shop not playing is invited to');
+  assert.ok(!ids(healthy({ quests: { ready: 0, bumps: 0, collected7: 2 } })).includes('quests'), 'a shop playing is left alone');
+  assert.ok(!ids(healthy()).some((id) => ['questready', 'bumps', 'quests'].includes(id)), 'no board read, no quest tips');
+  for (const tip of [...ready, ...coach.coachTips(healthy({ quests: { ready: 0, bumps: 0, collected7: 0 } }))]) {
+    for (const sentence of tip.why.split(/(?<=[.!?:])\s+/)) assert.ok(sentence.split(/\s+/).length <= 24, sentence);
+  }
+  assert.ok(coach.DID_YOU_KNOW.filter((tip) => tip.tool === 'quests').length >= 4, 'quests have their own "Did you know?" lines');
+});
+
 console.log(`\n${passed} coach checks passed`);
