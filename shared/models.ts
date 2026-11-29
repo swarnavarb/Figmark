@@ -2,7 +2,7 @@ import type { ShopOrderStatus } from './shop-status.js';
 import type { StoredBoardScore } from './boards.js';
 import type { CancelFlag, FeeTerms, ProState } from './billing.js';
 import type { BundleCount, ListingPiece, OrderPiece } from './pieces.js';
-import type { ListingFix } from './listing-fix.js';
+import type { ListingFix, PhotoReview } from './listing-fix.js';
 import type { CostStep, ItemCostSheet, ProfitTemplate, SavedCalc } from './profit.js';
 import type { DealState } from './deals.js';
 import type { DeliveryEta } from './delivery-eta.js';
@@ -1269,6 +1269,8 @@ export interface Listing extends BaseDocument {
   bundleCount?: BundleCount | null;
   /** Figmark asked the shop to fix this listing; open until `fixedAt` or `cancelledAt` (shared/listing-fix.ts). */
   fixRequest?: ListingFix | null;
+  /** An operator looked at what Figmark made of this listing's photo (Photo learning). */
+  photoReview?: PhotoReview | null;
   /**
    * Sold piece by piece from one photo: each thing in the lead photo with its
    * own title, price and place in the picture. Absent, or empty, for an

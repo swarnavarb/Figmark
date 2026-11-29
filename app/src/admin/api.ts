@@ -5,7 +5,7 @@ import type { HealthResponse } from '@shared/contracts';
 import type { Dispute, DisputeDecision, DisputeSanction, ManagerRights, FeePayment, ReleaseDuty, ReviewRequest, SellerTrustSignals, TradeOverride, TradeRight, TrustSignals } from '@shared/models';
 import type { LearnDoc, LearnTab } from '@shared/learn';
 import type { ClaimRecord, ContentReport } from '@shared/moderation';
-import type { ListingFix } from '@shared/listing-fix';
+import type { ListingFix, PhotoReview } from '@shared/listing-fix';
 
 /** One photo the scan saw several things in, what the seller and Figmark made of it, and where it stands now. */
 export interface PhotoCaseRow {
@@ -13,6 +13,7 @@ export interface PhotoCaseRow {
   scanFound: number; seller: 'one_override' | 'pieces' | 'set' | 'copies'; sellerCount: number;
   opinion: { items: number; same: boolean | null; source: 'memory' | 'ai' } | null;
   outcome: 'agreed' | 'accepted' | 'review';
+  photos: string[]; review: PhotoReview | null;
   gone: boolean; chargedNow: number; fix: ListingFix | null; paused: boolean;
   check: { id: string; status: string } | null;
   known: { items: number; by: 'auto' | 'operator' } | null;
@@ -313,7 +314,7 @@ export const admin = {
     post<MarketSettings>('/ops/settings/save', settings),
 
   /** Disputed reviews and comments, and authors asking for theirs to be validated. */
-  reports: () => request<{ reports: (ContentReport & { authorName: string; claimRecord?: ClaimRecord | null })[] }>('/ops/reports'),
+  reports: () => request<{ reports: (ContentReport & { authorName: string; claimRecord?: ClaimRecord | null; photos?: string[] })[] }>('/ops/reports'),
   photoLearning: () => request<{
     remembered: number; byOperator: number; byCategory: Record<string, number>;
     cases: number; agreed: number; accepted: number; review: number;
@@ -323,6 +324,9 @@ export const admin = {
   /** Correct what Figmark made of a photo: how many items it really shows. */
   photoCorrect: (listingId: string, items: number, note?: string) =>
     post<{ ok: true; items: number }>(`/ops/photo-cases/${encodeURIComponent(listingId)}/correct`, { items, ...(note ? { note } : {}) }),
+  /** The listing is fine as it is: what the seller listed is what the photo shows. */
+  photoFine: (listingId: string) =>
+    post<{ ok: true; items: number }>(`/ops/photo-cases/${encodeURIComponent(listingId)}/fine`),
   /** Send a listing back to its shop to fix, optionally paused off sale; or withdraw the request. */
   listingFix: (listingId: string, body: { kind: 'items' | 'details'; note: string; pause: boolean } | { cancel: true }) =>
     post<{ listing: unknown }>(`/ops/listings/${encodeURIComponent(listingId)}/fix`, body),

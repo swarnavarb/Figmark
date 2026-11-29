@@ -24,6 +24,15 @@ export interface ListingFix {
   cancelledAt: string | null;
 }
 
+/** An operator looked at what Figmark made of a listing's photo: marked fine as it is, or corrected. */
+export interface PhotoReview {
+  verdict: 'fine' | 'corrected';
+  /** How many items the photo shows, as the operator settled it. */
+  items: number;
+  at: string;
+  by: string;
+}
+
 export const FIX_KIND_LABELS: Record<ListingFix['kind'], string> = {
   items: 'Mark the items in the photo',
   details: 'Fix the listing',
