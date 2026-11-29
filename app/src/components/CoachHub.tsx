@@ -11,14 +11,16 @@ import { timeAgo } from '../format';
 import { EditListingDialog } from './Buy';
 import { Icon, type IconName } from './Icon';
 import { PrimeBadge, ProBadge } from './Billing';
+import { shopBadge, useShareSheet } from './ShareKit';
 
 /**
  * The shop coach's business dashboard: everything that needs the seller, in
- * one list, and the shop's sell news beside it.
+ * one list, and the shop's sell news under it.
  *
  * Nothing here replaces the screens it points to. Each row is a count and
- * one line, and a tap opens the list or the editor where the work is done.
- * Its notices are copies of the bell's - the bell keeps every one of them.
+ * one line, and a tap opens the list or the editor where the work is done -
+ * scrolled into view, so the tap visibly goes somewhere. Its notices are
+ * copies of the bell's; the bell keeps every one of them.
  * Styled in styles/ShopCoach.css.
  */
 
@@ -46,19 +48,31 @@ const SELL_KINDS = new Set([
 ]);
 
 const UPDATE_DAYS = 14;
-const SHOWN = 3;
 const HOUR = 3_600_000;
 
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
-/** What needs the shop, worst first. */
-function useAttention(store: StoreAccess, signals: CoachSignals, onLeave: () => void) {
+/**
+ * After a tap moves the shop console to another tab, bring that tab into
+ * view: the tabs sit under the coach, so without this the page changed
+ * off-screen and the tap looked like it did nothing.
+ */
+export function jumpToShopTabs() {
+  window.setTimeout(() => {
+    const tabs = document.querySelector('.selltabs');
+    if (!tabs) return;
+    const top = tabs.getBoundingClientRect().top + window.scrollY - 72;
+    window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+  }, 140);
+}
+
+/** What needs the shop, worst first. Empty until the coach's signals are in. */
+export function useAttention(store: StoreAccess, signals: CoachSignals | null, onLeave: () => void) {
   const navigate = useNavigate();
   const [fixes, setFixes] = useState<Listing[]>([]);
   const [games, setGames] = useState<PostCard[]>([]);
   const [editing, setEditing] = useState<Listing | null>(null);
   const base = store.isOwner ? '/shop' : `/services/manage/${encodeURIComponent(store.ownerId)}`;
-  const storeQuery = `store=${encodeURIComponent(store.ownerId)}`;
   const canPost = store.permissions.includes('posts');
 
   const loadFixes = useCallback(() => {
@@ -72,10 +86,15 @@ function useAttention(store: StoreAccess, signals: CoachSignals, onLeave: () => 
     return () => { live = false; };
   }, [store.ownerId, canPost]);
 
-  const go = useCallback((to: string) => { onLeave(); navigate(to); }, [navigate, onLeave]);
-  const tab = useCallback((name: string, extra = '') => go(`${base}?tab=${name}${extra}`), [base, go]);
+  /** A shop tab: close the coach, open the tab, and scroll it into view. */
+  const tab = useCallback((name: string, extra = '') => {
+    onLeave();
+    navigate(`${base}?tab=${name}${extra}`);
+    jumpToShopTabs();
+  }, [base, navigate, onLeave]);
 
   const rows = useMemo(() => {
+    if (!signals) return [];
     const out: AttentionRow[] = [];
     const { orders, listings, shop } = signals;
     const now = Date.now();
@@ -87,11 +106,12 @@ function useAttention(store: StoreAccess, signals: CoachSignals, onLeave: () => 
         id: `fix:${listing.id}`, level: fix.pausedFrom ? 'now' : 'soon', icon: 'tag', photo: lead?.thumbUrl ?? lead?.url ?? null,
         title: fix.pausedFrom ? `Fix and relist: ${listing.title}` : `Fix: ${listing.title}`,
         line: `${FIX_KIND_LABELS[fix.kind]} · Figmark asked ${timeAgo(fix.requestedAt)}${fix.pausedFrom ? ' · off sale until fixed' : ''}`,
-        go: () => setEditing(listing),
+        // The editor opens on its own, not stacked over the coach's panel.
+        go: () => { onLeave(); setEditing(listing); },
       });
     }
     if (orders && orders.toAnswer > 0) {
-      out.push({ id: 'answer', level: 'now', icon: 'bell', title: plural(orders.toAnswer, 'order') + ' to answer',
+      out.push({ id: 'answer', level: 'now', icon: 'bell', title: `${plural(orders.toAnswer, 'order')} to answer`,
         line: 'Buyers are waiting for you to accept, or to confirm their payment.', go: () => tab('payments', '&show=answer') });
     }
     if (!shop.setup.payment) {
@@ -99,7 +119,7 @@ function useAttention(store: StoreAccess, signals: CoachSignals, onLeave: () => 
         line: 'Buyers cannot pay you directly until you add UPI or a bank account.', go: () => tab('storefront') });
     }
     if (orders && orders.unpaid > 0) {
-      out.push({ id: 'unpaid', level: 'soon', icon: 'bank', title: plural(orders.unpaid, 'order') + ' not paid yet',
+      out.push({ id: 'unpaid', level: 'soon', icon: 'bank', title: `${plural(orders.unpaid, 'order')} not paid yet`,
         line: 'A friendly reminder usually does it.', go: () => tab('payments', '&show=unpaid') });
     }
     const noLot = (orders?.noLot ?? 0) + listings.importsNoLot;
@@ -108,12 +128,12 @@ function useAttention(store: StoreAccess, signals: CoachSignals, onLeave: () => 
         line: 'File them into a shipment so buyers can follow them.', go: () => tab('lots', '&view=unlotted') });
     }
     if (listings.endingSoon.length > 0) {
-      out.push({ id: 'ending', level: 'soon', icon: 'bolt', title: plural(listings.endingSoon.length, 'listing') + ' ending soon',
+      out.push({ id: 'ending', level: 'soon', icon: 'bolt', title: `${plural(listings.endingSoon.length, 'listing')} ending soon`,
         line: `${listings.endingSoon[0]!.title}${listings.endingSoon.length > 1 ? ` and ${listings.endingSoon.length - 1} more` : ''} - extend, or share a last call.`,
         go: () => tab('items', '&find=ending') });
     }
     if (listings.lowStock.length > 0) {
-      out.push({ id: 'low', level: 'soon', icon: 'box', title: plural(listings.lowStock.length, 'item') + ' low on stock',
+      out.push({ id: 'low', level: 'soon', icon: 'box', title: `${plural(listings.lowStock.length, 'item')} low on stock`,
         line: `${listings.lowStock[0]!.title}${listings.lowStock.length > 1 ? ` and ${listings.lowStock.length - 1} more` : ''} - restock or open pre-orders.`,
         go: () => tab('items', '&find=low') });
     }
@@ -131,28 +151,28 @@ function useAttention(store: StoreAccess, signals: CoachSignals, onLeave: () => 
         line: `${plural(drive.joined, 'person', 'people')} joined so far. Share it once more before it closes.`, go: () => tab('engage') });
     }
     if (listings.expired > 0) {
-      out.push({ id: 'expired', level: 'later', icon: 'tag', title: plural(listings.expired, 'listing') + ' expired',
-        line: 'Relist the ones still worth selling.', go: () => tab('items') });
+      out.push({ id: 'expired', level: 'later', icon: 'tag', title: `${plural(listings.expired, 'listing')} expired`,
+        line: 'Relist the ones still worth selling.', go: () => tab('items', '&shelf=expired') });
     }
     if (listings.drafts > 0) {
-      out.push({ id: 'drafts', level: 'later', icon: 'compose', title: plural(listings.drafts, 'draft') + ' not listed',
-        line: 'Finish and list them - a draft sells nothing.', go: () => go(`/sell?${storeQuery}`) });
+      out.push({ id: 'drafts', level: 'later', icon: 'compose', title: `${plural(listings.drafts, 'draft')} not listed`,
+        line: 'Finish and list them - a draft sells nothing.', go: () => tab('items', '&shelf=drafts') });
     }
     if (listings.thin.length > 0) {
-      out.push({ id: 'thin', level: 'later', icon: 'image', title: plural(listings.thin.length, 'listing') + ' need more detail',
-        line: 'Three photos and a clear description sell more.', go: () => tab('items') });
+      out.push({ id: 'thin', level: 'later', icon: 'image', title: `${plural(listings.thin.length, 'listing')} need${listings.thin.length === 1 ? 's' : ''} more detail`,
+        line: 'Three photos and a clear description sell more.', go: () => tab('items', '&find=thin') });
     }
     return out;
-  }, [fixes, games, signals, tab, go, storeQuery]);
+  }, [fixes, games, signals, tab]);
 
   const dialog = editing && (
     <EditListingDialog listing={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); loadFixes(); }} />
   );
-  return { rows, dialog, go };
+  return { rows, dialog, urgent: rows.filter((row) => row.level === 'now').length };
 }
 
 /** The shop's recent sell news, copied from the bell. */
-function useUpdates() {
+export function useUpdates() {
   const [updates, setUpdates] = useState<AppNotification[] | null>(null);
   useEffect(() => {
     let live = true;
@@ -166,80 +186,55 @@ function useUpdates() {
   return updates;
 }
 
-export function AttentionHub({ store, signals, onLeave }: { store: StoreAccess; signals: CoachSignals; onLeave: () => void }) {
-  const { rows, dialog, go } = useAttention(store, signals, onLeave);
-  const updates = useUpdates();
-  const [view, setView] = useState<'todo' | 'news'>('todo');
-  const [all, setAll] = useState(false);
-  const fresh = (updates ?? []).filter((entry) => !entry.read).length;
-  const urgent = rows.filter((row) => row.level === 'now').length;
-  const shown = all ? rows : rows.slice(0, SHOWN);
-
-  // Opened from a fix notice: bring the list into view.
-  useEffect(() => {
-    if (rows.some((row) => row.id.startsWith('fix:')) && new URLSearchParams(window.location.search).has('attention')) {
-      document.getElementById('needs-attention')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    }
-  }, [rows]);
-
+/**
+ * The panel's first tab: what needs the shop, then the latest sell news.
+ * Two short lists one under the other, never tabs inside a tab.
+ */
+export function AttentionView({ rows, updates, onLeave }: {
+  rows: AttentionRow[]; updates: AppNotification[] | null; onLeave: () => void;
+}) {
+  const navigate = useNavigate();
   const open = (entry: AppNotification) => {
     if (!entry.read) void api.markNotificationsRead(entry.id).catch(() => undefined);
-    go(entry.link);
+    onLeave();
+    navigate(entry.link);
+    if (entry.link.includes('tab=')) jumpToShopTabs();
   };
 
   return (
     <section id="needs-attention" className="coachhub" aria-label="Needs attention">
-      <div className="coachhub__top">
-        <div className="coachhub__tabs" role="tablist" aria-label="Your business">
-          <button type="button" role="tab" aria-selected={view === 'todo'} className={view === 'todo' ? 'is-on' : ''} onClick={() => setView('todo')}>
-            Needs attention
-            {rows.length > 0 && <span className={`coachhub__count${urgent ? ' is-hot' : ''}`}>{rows.length}</span>}
-          </button>
-          <button type="button" role="tab" aria-selected={view === 'news'} className={view === 'news' ? 'is-on' : ''} onClick={() => setView('news')}>
-            Updates
-            {fresh > 0 && <span className="coachhub__count is-new">{fresh}</span>}
-          </button>
-        </div>
-      </div>
-
-      {view === 'todo' && (rows.length === 0 ? (
+      {rows.length === 0 ? (
         <div className="coachhub__clear">
           <span className="coachhub__clearmark" aria-hidden="true"><Icon name="check" size={18} /></span>
           <div>
             <b>All clear</b>
-            <p>Nothing needs you right now. The next best step is below.</p>
+            <p>Nothing needs your attention right now. See Today for ways to grow.</p>
           </div>
         </div>
       ) : (
-        <>
-          <ul className="coachhub__list" key={all ? 'all' : 'some'}>
-            {shown.map((row) => (
-              <li key={row.id}>
-                <button type="button" className={`coachhub__row coachhub__row--${row.level}`} onClick={row.go}>
-                  {row.photo
-                    ? <img className="coachhub__photo" src={row.photo} alt="" loading="lazy" />
-                    : <span className="coachhub__icon" aria-hidden="true"><Icon name={row.icon} size={16} /></span>}
-                  <span className="coachhub__text">
-                    <b>{row.title}</b>
-                    <span>{row.line}</span>
-                  </span>
-                  <Icon name="right" size={16} />
-                </button>
-              </li>
-            ))}
-          </ul>
-          {rows.length > SHOWN && (
-            <button type="button" className="coachhub__more" aria-expanded={all} onClick={() => setAll(!all)}>
-              {all ? 'Show less' : `Show ${rows.length - SHOWN} more`} <Icon name={all ? 'up' : 'down'} size={13} />
-            </button>
-          )}
-        </>
-      ))}
+        <ul className="coachhub__list">
+          {rows.map((row) => (
+            <li key={row.id}>
+              <button type="button" className={`coachhub__row coachhub__row--${row.level}`} onClick={row.go}>
+                {row.photo
+                  ? <img className="coachhub__photo" src={row.photo} alt="" loading="lazy" />
+                  : <span className="coachhub__icon" aria-hidden="true"><Icon name={row.icon} size={16} /></span>}
+                <span className="coachhub__text">
+                  <b>{row.title}</b>
+                  <span>{row.line}</span>
+                </span>
+                <Icon name="right" size={16} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
 
-      {view === 'news' && (updates === null ? (
+      <h3 className="coachhub__kicker">Sell updates</h3>
+      {updates === null ? (
         <div className="coachhub__wait" aria-hidden="true"><i /><i /><i /></div>
       ) : updates.length === 0 ? (
-        <p className="coachhub__quiet">No sell news in the last {UPDATE_DAYS} days. New orders, payments and disputes show here too.</p>
+        <p className="coachhub__quiet">No sell news in the last {UPDATE_DAYS} days. New orders, payments and disputes show here.</p>
       ) : (
         <>
           <ul className="coachhub__list">
@@ -258,37 +253,84 @@ export function AttentionHub({ store, signals, onLeave }: { store: StoreAccess; 
           </ul>
           <p className="coachhub__quiet">Copies of your bell's sell news - the bell keeps every one.</p>
         </>
-      ))}
-      {dialog}
+      )}
     </section>
+  );
+}
+
+/**
+ * The card's summary line, in place of a sentence: what needs attention,
+ * tips for today, and new sell news - each a tap into the panel.
+ */
+export function CoachPulse({ attention, urgent, tips, fresh, onOpen }: {
+  attention: number; urgent: number; tips: number; fresh: number;
+  onOpen: (view: 'attention' | 'today') => void;
+}) {
+  const tone = urgent > 0 ? 'hot' : attention > 0 ? 'warm' : 'calm';
+  return (
+    <div className="coachpulse" role="group" aria-label="Your shop today">
+      <button type="button" className={`coachpulse__cell coachpulse__cell--${tone}`} onClick={() => onOpen('attention')}>
+        <b>{attention > 0 ? attention : <Icon name="check" size={16} />}</b>
+        <span>{attention === 0 ? 'All clear' : urgent > 0 ? `Need attention · ${urgent} urgent` : 'Need attention'}</span>
+      </button>
+      <button type="button" className="coachpulse__cell coachpulse__cell--tips" onClick={() => onOpen('today')}>
+        <b>{tips}</b>
+        <span>{tips === 1 ? 'Tip to grow today' : 'Tips to grow today'}</span>
+      </button>
+      <button type="button" className={`coachpulse__cell coachpulse__cell--news${fresh ? ' is-new' : ''}`} onClick={() => onOpen('attention')}>
+        <b>{fresh}</b>
+        <span>{fresh === 1 ? 'New sell update' : 'New sell updates'}</span>
+      </button>
+    </div>
   );
 }
 
 /** Where the shop stands on Prime, as a small chip beside the title. */
 export function PrimeChip({ prime }: { prime: PrimeStatus }) {
-  const words = prime.via === 'forever' ? 'Yours for good'
+  const words = prime.via === 'forever' ? 'Unlocked forever'
     : prime.via === 'pro' ? 'With Pro'
       : `${plural(prime.daysLeft, 'day')} left`;
   const tip = prime.via === 'followers' && prime.next
-    ? `Reach ${prime.next} followers to add ${prime.next >= PRIME_FOREVER ? 'Prime for good' : `${PRIME_DAYS} more days`}.`
+    ? `Reach ${prime.next} followers to ${prime.next >= PRIME_FOREVER ? 'unlock Prime forever' : `add ${PRIME_DAYS} more days`}.`
     : undefined;
   return <span className={`primechip primechip--${prime.via ?? 'off'}`} title={tip}>{words}</span>;
 }
 
 /**
  * A shop without Prime: how close it is to unlocking the coach, on a track of
- * follower milestones, and what it opens.
+ * follower milestones, and what it opens. Grow followers opens the share
+ * sheet for the shop - the quickest way to new followers.
  */
 export function PrimeLocked({ store, prime, folded, onFold }: {
   store: StoreAccess; prime: PrimeStatus; folded: boolean; onFold: (next: boolean) => void;
 }) {
   const navigate = useNavigate();
-  const base = store.isOwner ? '/shop' : `/services/manage/${encodeURIComponent(store.ownerId)}`;
+  const { open, sheet } = useShareSheet();
   const next = prime.next ?? PRIME_STEP;
   const from = next - PRIME_STEP;
   const toGo = Math.max(0, next - prime.followers);
   const stepFill = Math.min(1, Math.max(0, (prime.followers - from) / PRIME_STEP));
   const milestones = Array.from({ length: PRIME_FOREVER / PRIME_STEP }, (_, index) => (index + 1) * PRIME_STEP);
+
+  const grow = () => {
+    if (!store.handle) {
+      navigate(`${store.isOwner ? '/shop' : `/services/manage/${encodeURIComponent(store.ownerId)}`}?tab=storefront`);
+      jumpToShopTabs();
+      return;
+    }
+    open({
+      kind: 'shop',
+      moment: {
+        photo: null, title: store.name, detail: `${prime.followers} followers`,
+        headline: 'Follow our shop', byline: `@${store.handle} on Figmark`,
+        badge: shopBadge({ storefrontName: store.name, photoUrl: null }, store.name),
+      },
+      link: { to: 'page', handle: store.handle },
+      caption: `Follow ${store.name} on Figmark 🏪 for pre-orders and new drops.`,
+      target: store.handle,
+      storeId: store.ownerId,
+    });
+  };
 
   if (folded) {
     return (
@@ -305,7 +347,7 @@ export function PrimeLocked({ store, prime, folded, onFold }: {
         <span className="shopcoach__mark" aria-hidden="true"><Icon name="lock" size={16} /></span>
         <div className="shopcoach__headtext">
           <h2 className="shopcoach__title">Shop coach <PrimeBadge title="Prime: unlocked with followers" /></h2>
-          <p>Your business dashboard: what needs you, what to do next, and when to post.</p>
+          <p>Your business coach that keeps telling you what needs your attention and what you should do to grow your business.</p>
         </div>
         <button type="button" className="iconbtn shopcoach__fold" aria-label="Fold the coach" title="Fold" onClick={() => onFold(true)}>
           <Icon name="up" size={14} />
@@ -316,7 +358,7 @@ export function PrimeLocked({ store, prime, folded, onFold }: {
         <div className="primetrack__now">
           <b>{prime.followers}</b>
           <span>follower{prime.followers === 1 ? '' : 's'}</span>
-          <em>{toGo} more unlock{toGo === 1 ? 's' : ''} {next >= PRIME_FOREVER ? 'Prime for good' : `${PRIME_DAYS} days of Prime`}</em>
+          <em>{toGo} more unlock{toGo === 1 ? 's' : ''} {next >= PRIME_FOREVER ? 'Prime forever' : `${PRIME_DAYS} days of Prime`}</em>
         </div>
         <ol className="primetrack__steps" aria-label="Follower milestones">
           {milestones.map((at) => {
@@ -331,21 +373,21 @@ export function PrimeLocked({ store, prime, folded, onFold }: {
           })}
         </ol>
         <p className="primetrack__rule">
-          Every <b>{PRIME_STEP} followers</b> unlocks the coach for <b>{PRIME_DAYS} days</b>. Reach <b>{PRIME_FOREVER}</b> and it is yours for good.
+          Every <b>{PRIME_STEP} followers</b> unlocks the coach for <b>{PRIME_DAYS} days</b>. Reach <b>{PRIME_FOREVER}</b> and it unlocks forever. Each step is a shop quest too.
         </p>
       </div>
 
       <ul className="shopcoach__perks">
-        <li><Icon name="check" size={14} /> One place for everything that needs you</li>
-        <li><Icon name="check" size={14} /> Your next best step and a weekly plan</li>
+        <li><Icon name="check" size={14} /> One place for everything that needs your attention</li>
+        <li><Icon name="check" size={14} /> Your next best step and a weekly plan to grow</li>
         <li><Icon name="check" size={14} /> Ask Figgy, the AI chat <ProBadge title="Ask Figgy is part of Pro" /></li>
       </ul>
       <div className="primetrack__acts">
-        <button type="button" className="btn shopcoach__unlock" onClick={() => navigate(`${base}?tab=engage`)}>
+        <button type="button" className="btn shopcoach__unlock" onClick={grow}>
           <Icon name="users" size={14} /> Grow followers
         </button>
-        <button type="button" className="btn btn--quiet btn--sm" onClick={() => navigate('/pro')}>Or unlock now with Pro</button>
       </div>
+      {sheet}
     </section>
   );
 }

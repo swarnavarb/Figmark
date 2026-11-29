@@ -479,7 +479,7 @@ export async function primeRefusal(repository: Repo, owner: User) {
     status: 402,
     jsonBody: {
       error: 'prime_required',
-      message: `The shop coach is part of Prime. Every 20 followers unlocks it for 15 days, and 100 followers unlocks it for good.`,
+      message: `The shop coach is part of Prime. Every 20 followers unlocks it for 15 days, and 100 followers unlocks it forever.`,
     },
   };
 }

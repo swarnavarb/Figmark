@@ -123,7 +123,7 @@ export const PRO_FEATURES = [
   {
     id: 'coach', icon: '💬', title: 'Ask Figgy, the coach chat', punch: 'Ask any selling question',
     line: 'Chat with Figgy, the AI coach that knows your shop, inside the shop coach.',
-    benefit: 'Ask Figgy how to list, price, ship or market anything, and get answers that know your shop. The shop coach itself is Prime: every 20 followers unlocks it for 15 days, and 100 followers unlocks it for good.',
+    benefit: 'Ask Figgy how to list, price, ship or market anything, and get answers that know your shop. The shop coach itself is Prime: every 20 followers unlocks it for 15 days, and 100 followers unlocks it forever.',
   },
   {
     id: 'calculator', icon: '🧮', title: 'Profit calculator', punch: 'Set the right price fast',
