@@ -261,6 +261,21 @@ await check('called one item, a photo of many different figures is still charged
   assert.equal(counted.declared, 1);
 });
 
+await check('the seller says a photo read as several is one item: one fee, and an operator checks it', async () => {
+  const made = await createListing(req({ headers: shop, body: {
+    title: 'Boxed figure, busy box art', priceMinor: 25_00_000, deliveryEta: { minDays: 3, maxDays: 5 }, bundle: false, photos: [shelfPhoto], seen: found, oneItem: true,
+  } }), ctx);
+  assert.equal(made.status, 201, JSON.stringify(made.jsonBody));
+  const counted = made.jsonBody.listing.bundleCount;
+  assert.equal(counted.charged, 1, 'charged as the one item the seller says it is');
+  assert.equal(counted.sellerSaysOne, true);
+  assert.ok(counted.detected > 1, 'what the photo read as is kept for the check');
+  const { loadReports } = await import(new URL('api/src/moderation.js', dist));
+  const reports = await loadReports(await getRepository());
+  const check = reports.find((report) => report.targetType === 'listing' && report.targetId === made.jsonBody.listing.id);
+  assert.ok(check && check.status === 'open', 'put in the operators\' queue');
+});
+
 await check('views of one item side by side - a product collage - are one item, and one fee', async () => {
   const views = [[0.04, 0.29, 0.21, 0.7], [0.32, 0.19, 0.15, 0.63], [0.52, 0.28, 0.2, 0.69], [0.77, 0.23, 0.22, 0.58], [0.66, 0.64, 0.34, 0.36]];
   const T = await import(new URL('shared/photo-scan.js', dist));

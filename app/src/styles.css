@@ -11593,6 +11593,7 @@ html.is-installed, html.is-installed body { overscroll-behavior-y: none; }
 .pcs-read.is-done { border-style: solid; border-color: var(--border); background: var(--surface); }
 .pcs-read b { color: var(--text); }
 .pcs-read .pcs-note { flex-basis: 100%; }
+.pcs-read__note { flex-basis: 100%; color: var(--text-faint); }
 .pcs-tile {
   display: grid; gap: 4px; align-content: start; padding: 14px; border: 1px solid var(--border-strong); border-radius: 14px;
   background: var(--surface); color: var(--text); text-align: left; font: inherit; cursor: pointer;

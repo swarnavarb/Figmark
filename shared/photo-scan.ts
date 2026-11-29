@@ -14,13 +14,14 @@ import { areaOf, insideOf, overlapArea, shrinkPixels, type Box } from './photo-t
  * The rule throughout is the seller's benefit of the doubt: a photo is one
  * item unless it is very sure there are several - three or more separate,
  * sharp subjects of comparable size, spread across it, that are not views of
- * one thing side by side. A figure in its blister with its spare heads and
+ * one thing side by side and do not overlap one another (overlapping blocks
+ * are one thing - a boxed figure's window, card art and badge - read apart). A figure in its blister with its spare heads and
  * guns, a figure held up in front of a cluttered room, a product's collage:
  * one item.
  */
 
 /** Which version of the rules read a photo: bumped whenever they change, kept with what they read. */
-export const SCAN_MODEL = 'figmark-scan-4';
+export const SCAN_MODEL = 'figmark-scan-5';
 
 /* ── Views of one thing ──────────────────────────────────────────────── */
 
@@ -124,10 +125,28 @@ export function clearlySeveral(boxes: readonly Box[], all: readonly Box[] = boxe
   // blister are accessories of one item, not things of their own.
   const found = subjectsOf(boxes);
   const largest = Math.max(0, ...found.map(areaOf));
-  const subjects = found.filter((subject) => areaOf(subject) >= COMPARABLE * largest);
+  const comparable = found.filter((subject) => areaOf(subject) >= COMPARABLE * largest);
+  // Separate things sit side by side - on a shelf, packed in a carton - and
+  // at most touch. Subjects that overlap are one thing read in blocks: a
+  // boxed figure's window, its backing card's art, its badge and its logo.
+  const subjects = overlapClusters(comparable);
   if (subjects.length < SEVERAL) return false;
   const xs = subjects.map((box) => box[0] + box[2] / 2); const ys = subjects.map((box) => box[1] + box[3] / 2);
   return Math.max(...xs) - Math.min(...xs) >= SPREAD || Math.max(...ys) - Math.min(...ys) >= SPREAD;
+}
+
+/** Subjects that overlap one another, each group as the box round it. */
+function overlapClusters(subjects: readonly Box[]): Box[] {
+  const parent = subjects.map((_, index) => index);
+  const root = (index: number): number => (parent[index] === index ? index : (parent[index] = root(parent[index]!)));
+  subjects.forEach((a, i) => subjects.forEach((b, j) => { if (j > i && overlapArea(a, b) > 0) parent[root(i)] = root(j); }));
+  const groups = new Map<number, Box[]>();
+  subjects.forEach((box, index) => groups.set(root(index), [...(groups.get(root(index)) ?? []), box]));
+  return [...groups.values()].map((group) => {
+    const x0 = Math.min(...group.map((box) => box[0])); const y0 = Math.min(...group.map((box) => box[1]));
+    const x1 = Math.max(...group.map((box) => box[0] + box[2])); const y1 = Math.max(...group.map((box) => box[1] + box[3]));
+    return [x0, y0, x1 - x0, y1 - y0] as Box;
+  });
 }
 
 /** A subject under this share of the largest one's area is an accessory beside it, not a thing of its own. */
