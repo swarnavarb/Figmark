@@ -173,6 +173,8 @@ async function photoLearning(request: HttpRequest, _context: InvocationContext) 
     return {
       ...entry,
       sellerName: nameOf.get(entry.sellerId) ?? 'Unknown',
+      photos: photosOf(listing),
+      review: listing?.photoReview ?? null,
       gone: !listing,
       chargedNow: listing?.bundleCount?.charged ?? (listing?.pieces?.length ? listing.pieces.length : 1),
       fix: listing?.fixRequest ?? null,
@@ -203,31 +205,57 @@ async function correctCase(request: HttpRequest, _context: InvocationContext) {
   const input = await body<{ items?: unknown; note?: unknown }>(request);
   const items = Math.round(Number(input?.items));
   if (!Number.isFinite(items) || items < 1 || items > 500) return error(400, 'invalid_items', 'Say how many items the photo shows.');
+  const note = typeof input?.note === 'string' && input.note.trim() ? input.note.trim().slice(0, 500) : null;
+  return settle(request.params.listingId ?? '', items, 'corrected', user, note);
+}
+
+/**
+ * POST /api/ops/photo-cases/{listingId}/fine - the listing is fine as it is:
+ * what the seller listed is what the photo shows. Learned as an operator's
+ * decision, its Photo check (if any) closed as 1 item, and any fix request
+ * waiting on it withdrawn - a paused listing goes back on sale.
+ */
+async function markFine(request: HttpRequest, _context: InvocationContext) {
+  const user = await operator(request);
   const repository = await getRepository();
   const listing = await repository.getListing(request.params.listingId ?? '');
+  if (!listing) return error(404, 'not_found', 'That listing is not there any more.');
+  const items = listing.pieces?.length || listing.setItems?.length || (listing.bundle ? listing.bundleCount?.declared ?? 1 : 1);
+  return settle(listing.id, items, 'fine', user, 'Marked fine in Photo learning.');
+}
+
+/** An operator settles what a listing's photo shows: learned, the fee follows, the seller's record counts it. */
+async function settle(listingId: string, items: number, verdict: 'fine' | 'corrected', user: { displayName?: string | null; email: string; id: string }, note: string | null) {
+  const repository = await getRepository();
+  const listing = await repository.getListing(listingId);
   if (!listing) return error(404, 'not_found', 'That listing is not there any more.');
   const lead = (listing.photos.find((photo) => photo.isPrimary) ?? listing.photos[0])?.blobName;
   if (!lead) return error(400, 'no_photo', 'That listing has no photo.');
   await learnFromOperator(repository, lead, await storedPixels(lead).catch(() => null), items, listing.category);
+  const now = new Date().toISOString();
+  const by = user.displayName ?? user.email;
 
-  // Sold as 1 item: the fee follows the correction, and so does the seller's record.
+  // Sold as 1 item: the fee follows what the operator settled, and so does the seller's record.
   const single = !listing.pieces?.length && !listing.bundle;
-  const claimed = Boolean(listing.bundleCount?.sellerSaysOne) || single;
-  if (claimed) {
-    const detected = Math.max(items, listing.bundleCount?.detected ?? 0);
-    const now = new Date().toISOString();
-    await repository.changeListing(listing.id, listing.sellerId, (current) => ({
-      ...current,
-      bundleCount: items === 1
+  await repository.changeListing(listing.id, listing.sellerId, (current) => {
+    const next: Listing = { ...current, photoReview: { verdict, items, at: now, by }, updatedAt: now };
+    if (single) {
+      next.bundleCount = items === 1
         ? (current.bundleCount?.sellerSaysOne ? { ...current.bundleCount, charged: 1 } : null)
-        : { declared: 1, detected, charged: Math.max(1, Math.ceil(items * (1 - FIND_SLACK))) },
-      updatedAt: now,
-    }));
+        : { declared: 1, detected: Math.max(items, current.bundleCount?.detected ?? 0), charged: Math.max(1, Math.ceil(items * (1 - FIND_SLACK))) };
+    }
+    // Fine as it is: nothing left for the seller to fix, and a paused listing goes back on sale.
+    if (verdict === 'fine' && fixOpen(current)) {
+      next.fixRequest = { ...current.fixRequest!, cancelledAt: now };
+      if (current.fixRequest!.pausedFrom && current.status === 'draft') next.status = current.fixRequest!.pausedFrom;
+    }
+    return next;
+  });
+  if (single) {
     const reports = await loadReports(repository);
     const decision: ReportDecision = items === 1 ? 'kept' : 'removed';
-    const note = typeof input?.note === 'string' && input.note.trim() ? input.note.trim().slice(0, 500) : 'Corrected in Photo learning.';
     const existing = [...reports].reverse().find((report) => report.targetType === 'listing' && report.targetId === listing.id);
-    const resolved = { status: decision, resolvedAt: now, resolvedBy: user.displayName ?? user.email, resolutionNote: note };
+    const resolved = { status: decision, resolvedAt: now, resolvedBy: by, resolutionNote: note ?? (verdict === 'fine' ? 'Marked fine.' : 'Corrected in Photo learning.') };
     const next = existing
       ? reports.map((report) => (report.id === existing.id ? { ...report, ...resolved } : report))
       // Accepted on its own, so never a Photo check: one is written, decided, so the seller's record counts it.
@@ -247,7 +275,13 @@ async function correctCase(request: HttpRequest, _context: InvocationContext) {
       });
     }
   }
-  return json(200, { ok: true, items });
+  return json(200, { ok: true, items, verdict });
+}
+
+/** A listing's photos, the lead first, for operators to look at. */
+function photosOf(listing: Listing | null): string[] {
+  if (!listing) return [];
+  return [...listing.photos].sort((a, b) => Number(Boolean(b.isPrimary)) - Number(Boolean(a.isPrimary))).map((photo) => photo.url).filter((url): url is string => Boolean(url));
 }
 
 /**
@@ -307,11 +341,14 @@ async function queue(request: HttpRequest, _context: InvocationContext) {
   const nameOf = new Map(people.map((person) => [person.id, person.displayName]));
   // A seller's "it's 1 item" claims, overruled again and again, is a seller doing it on purpose: shown with each check.
   const records = claimRecords(reports);
+  // Each Photo check's listing photos, to look at before deciding.
+  const listings = new Map((await Promise.all([...new Set(reports.filter((report) => report.targetType === 'listing').map((report) => report.targetId))]
+    .map((id) => repository.getListing(id).catch(() => null)))).filter((listing): listing is Listing => Boolean(listing)).map((listing) => [listing.id, listing]));
   return json(200, {
     reports: reports.map((report) => ({
       ...report,
       authorName: nameOf.get(report.authorId) ?? 'Unknown',
-      ...(report.targetType === 'listing' ? { claimRecord: records.get(report.authorId) ?? null } : {}),
+      ...(report.targetType === 'listing' ? { claimRecord: records.get(report.authorId) ?? null, photos: photosOf(listings.get(report.targetId) ?? null) } : {}),
     })),
   });
 }
@@ -416,6 +453,7 @@ export const reportMineRoute = handler(mine);
 export const opsReportsRoute = handler(queue);
 export const opsPhotoLearningRoute = handler(photoLearning);
 export const opsPhotoCorrectRoute = audited('photo.correct', handler(correctCase));
+export const opsPhotoFineRoute = audited('photo.fine', handler(markFine));
 export const opsListingFixRoute = audited('listing.fix', handler(requestFix));
 export const opsReportResolveRoute = audited('report.resolve', handler(resolve));
 
@@ -425,5 +463,6 @@ app.http('reports-mine', { ...anon, methods: ['GET'], route: 'reports/mine', han
 app.http('ops-reports', { ...anon, methods: ['GET'], route: 'ops/reports', handler: opsReportsRoute });
 app.http('ops-photo-learning', { ...anon, methods: ['GET'], route: 'ops/photo-learning', handler: opsPhotoLearningRoute });
 app.http('ops-photo-correct', { ...anon, methods: ['POST'], route: 'ops/photo-cases/{listingId}/correct', handler: opsPhotoCorrectRoute });
+app.http('ops-photo-fine', { ...anon, methods: ['POST'], route: 'ops/photo-cases/{listingId}/fine', handler: opsPhotoFineRoute });
 app.http('ops-listing-fix', { ...anon, methods: ['POST'], route: 'ops/listings/{id}/fix', handler: opsListingFixRoute });
 app.http('ops-report-resolve', { ...anon, methods: ['POST'], route: 'ops/reports/{id}/resolve', handler: opsReportResolveRoute });

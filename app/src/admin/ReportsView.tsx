@@ -5,9 +5,10 @@ import {
 import { ApiRequestError, admin } from './api';
 import { timeAgo } from '../format';
 import { FixRequest } from './FixRequest';
+import { AdminPhotos } from './AdminPhotos';
 import { SkelRows } from '../components/PageSkeletons';
 
-type Row = ContentReport & { authorName: string; claimRecord?: ClaimRecord | null };
+type Row = ContentReport & { authorName: string; claimRecord?: ClaimRecord | null; photos?: string[] };
 
 /** A decision's name: a listing check is not about taking anything down. */
 const labelFor = (row: ContentReport, decision: ReportDecision) =>
@@ -96,6 +97,7 @@ function ReportCard({ row, onDone }: { row: Row; onDone: () => void | Promise<vo
         {' · '}{timeAgo(row.createdAt)}
       </span>
       <p style={{ margin: 0 }}><b>Why:</b> {row.reason}</p>
+      {row.targetType === 'listing' && <AdminPhotos photos={row.photos ?? []} title={row.excerpt} />}
       {row.targetType === 'listing' && <PhotoCheck row={row} />}
       {row.targetType === 'listing' && <SendToFix row={row} />}
       {row.targetType === 'listing'

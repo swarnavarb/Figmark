@@ -362,7 +362,7 @@ await check('"Mixed" is for several items: each says its own, and a lone item ma
 
 console.log('photos the scan reads as several: logged, learned, corrected, sent back to fix');
 const PC = await import(new URL('api/src/photo-check.js', dist));
-const { opsReportsRoute, opsReportResolveRoute, opsPhotoLearningRoute, opsPhotoCorrectRoute, opsListingFixRoute } = await import(new URL('report-routes.js', fns));
+const { opsReportsRoute, opsReportResolveRoute, opsPhotoLearningRoute, opsPhotoCorrectRoute, opsPhotoFineRoute, opsListingFixRoute } = await import(new URL('report-routes.js', fns));
 const { detectPiecesRoute: detectPieces, attentionRoute, editListingRoute } = await import(new URL('catalog-routes.js', fns));
 const { WRONG_CLAIMS_FLAG } = await import(new URL('shared/moderation.js', dist));
 const scanCases = JSON.parse(readFileSync(new URL('../test-fixtures/scan/cases.json', import.meta.url), 'utf8'));
@@ -493,6 +493,24 @@ await check('a fix can be withdrawn, putting a paused listing back on sale; and 
   await opsListingFixRoute(req({ headers: shop, params: { id: made.jsonBody.listing.id }, body: { cancel: true } }), ctx);
   const back = await repository.getListing(made.jsonBody.listing.id);
   assert.equal(back.status, 'active'); assert.ok(back.fixRequest.cancelledAt);
+});
+await check('"Fine": the listing stands as listed - learned, its Photo check closed as 1 item, a paused fix withdrawn; photos shown', async () => {
+  await forget(); answer('{"items": 5}');
+  const made = await listOne(await upload('scan/boxed-figures.jpg'), boxesOf('boxed-figures.jpg'), { oneItem: true });
+  const id = made.jsonBody.listing.id;
+  await opsListingFixRoute(req({ headers: shop, params: { id }, body: { kind: 'items', note: 'Please mark each figure.', pause: true } }), ctx);
+  const row = await caseOf(id);
+  assert.equal(row.photos.length, 1, 'the listing\'s photos for the operator');
+  assert.ok((await checkOf(id)).photos.length === 1, 'and on its Photo check');
+  const fine = await opsPhotoFineRoute(req({ headers: shop, params: { listingId: id } }), ctx);
+  assert.equal(fine.status, 200, JSON.stringify(fine.jsonBody));
+  const now = await repository.getListing(id);
+  assert.equal(now.status, 'active', 'back on sale');
+  assert.ok(now.fixRequest.cancelledAt, 'nothing left to fix');
+  assert.equal(now.photoReview.verdict, 'fine');
+  assert.equal(now.bundleCount.charged, 1, 'one fee');
+  assert.equal((await checkOf(id)).status, 'kept');
+  assert.deepEqual((await caseOf(id)).known, { items: 1, by: 'operator' });
 });
 await check(`a seller whose "1 item" is found wrong ${WRONG_CLAIMS_FLAG} times is flagged as doing it on purpose`, async () => {
   answer('{"items": 5}');

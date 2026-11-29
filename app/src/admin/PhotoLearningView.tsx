@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { WRONG_CLAIMS_FLAG } from '@shared/moderation';
 import { ApiRequestError, admin, type PhotoCaseRow } from './api';
 import { FixRequest } from './FixRequest';
+import { AdminPhotos } from './AdminPhotos';
 import { timeAgo } from '../format';
 import { SkelRows } from '../components/PageSkeletons';
 
@@ -88,16 +89,21 @@ function CaseCard({ row, onDone }: { row: PhotoCaseRow; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fixing, setFixing] = useState(false);
-  const outcome = row.outcome === 'review' && row.check && row.check.status !== 'open'
+  const outcome = row.review
+    ? (row.review.verdict === 'fine'
+      ? { label: `Fine ✓ ${row.review.by}`, tone: 'ok' }
+      : { label: `Corrected: ${row.review.items} ${row.review.items === 1 ? 'item' : 'items'}`, tone: row.review.items === 1 ? 'ok' : 'danger' })
+    : row.outcome === 'review' && row.check && row.check.status !== 'open'
     ? { label: row.check.status === 'removed' ? 'Decided: several' : 'Decided: 1 item', tone: row.check.status === 'removed' ? 'danger' : 'ok' }
     : OUTCOME[row.outcome];
   const check = row.opinion
     ? `${row.opinion.source === 'memory' ? 'known' : 'AI'}: ${row.opinion.items}`
     : row.seller === 'one_override' ? 'AI: no answer' : 'not asked';
-  const correct = async (count: number) => {
+  const correct = async (count: number | 'fine') => {
     setBusy(true); setError(null);
     try {
-      await admin.photoCorrect(row.listingId, count);
+      if (count === 'fine') await admin.photoFine(row.listingId);
+      else await admin.photoCorrect(row.listingId, count);
       onDone();
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
@@ -115,6 +121,7 @@ function CaseCard({ row, onDone }: { row: PhotoCaseRow; onDone: () => void }) {
       <span className="faint">
         {row.sellerFlagged ? '⚠️ ' : ''}{row.sellerName} · {row.category} · {timeAgo(row.at)}{row.gone ? ' · listing removed' : ''}
       </span>
+      <AdminPhotos photos={row.photos} title={row.title} />
       <span>
         Scan: {row.scanFound} items · Seller: {CHOICE[row.seller]}{row.seller !== 'one_override' ? ` (${row.sellerCount})` : ''} · Check: {check} · Fee now: {row.chargedNow}
       </span>
@@ -128,7 +135,9 @@ function CaseCard({ row, onDone }: { row: PhotoCaseRow; onDone: () => void }) {
       {error && <p className="notice notice--error">{error}</p>}
       {!row.gone && (
         <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
-          <span className="faint">Correct it - the photo really shows:</span>
+          <button type="button" className="btn btn--sm" disabled={busy} onClick={() => void correct('fine')}
+            title="What the seller listed is what the photo shows. Learned, and any fix request withdrawn.">✓ Fine</button>
+          <span className="faint">or correct it - the photo really shows:</span>
           <button type="button" className="btn btn--sm btn--quiet" disabled={busy} onClick={() => void correct(1)}>1 item</button>
           <input type="number" min={2} max={500} value={items} onChange={(event) => setItems(event.target.value)}
             aria-label="How many items" style={{ width: 72 }} />
