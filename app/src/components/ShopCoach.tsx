@@ -413,7 +413,7 @@ function GlanceRow({ icon, tone, label, value, onOpen, action }: {
  * pressing anything.
  */
 /** How long each "Did you know?" tip stays before the next one. */
-const DYK_MS = 8_000;
+const DYK_MS = 14_000;
 
 function DidYouKnowStrip({ pro, run, compact = false }: {
   pro: boolean; run: (tool: CoachTool) => void;
@@ -472,7 +472,7 @@ function DidYouKnowStrip({ pro, run, compact = false }: {
           <span key={at} className={`shopcoach__dyklinetext${dir ? ` shopcoach__dyktext--${dir}` : ''}`}>
             <b>Did you know?</b> {tip.text}
           </span>
-          <Icon name="down" size={13} />
+          <span className="shopcoach__dykfold" aria-hidden="true"><Icon name="down" size={13} /></span>
         </button>
         {clock}
       </section>
@@ -494,19 +494,18 @@ function DidYouKnowStrip({ pro, run, compact = false }: {
           </button>
         )}
       </div>
-      <div className="shopcoach__dyknav">
+      {compact
+        ? <button type="button" className="shopcoach__dykfold" aria-label="Fold the tip" aria-expanded="true" title="Fold" onClick={() => setWide(false)}><Icon name="up" size={13} /></button>
+        : <span aria-hidden="true" />}
+      <div className="shopcoach__dyknav" aria-label={`Tip ${at + 1} of ${total}`}>
         <button type="button" aria-label="Previous tip" onClick={() => step(-1)}><Icon name="left" size={14} /></button>
-        <span aria-label={`Tip ${at + 1} of ${total}`}>{at + 1}/{total}</span>
-        <button type="button" aria-label="Next tip" onClick={() => step(1)}><Icon name="right" size={14} /></button>
         <button type="button" aria-label={paused ? 'Play tips' : 'Pause tips'} title={paused ? 'Play' : 'Pause'}
           aria-pressed={paused} onClick={() => setPaused(!paused)}>
           <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" fill="currentColor">
             {paused ? <path d="M3 1.6v8.8L10.2 6Z" /> : <><rect x="2.4" y="1.8" width="2.4" height="8.4" rx="0.8" /><rect x="7.2" y="1.8" width="2.4" height="8.4" rx="0.8" /></>}
           </svg>
         </button>
-        {compact && (
-          <button type="button" aria-label="Fold the tip" title="Fold" onClick={() => setWide(false)}><Icon name="up" size={14} /></button>
-        )}
+        <button type="button" aria-label="Next tip" onClick={() => step(1)}><Icon name="right" size={14} /></button>
       </div>
       {/* Time until the next tip, as a thin line along the bottom. */}
       {clock}
@@ -593,7 +592,13 @@ function CoachPanel({ store, signals, plan, results, guides, view, onView, run, 
         ))}
       </div>
 
-      {view === 'attention' && attention}
+      {view === 'attention' && (
+        <>
+          {attention}
+          {results && <Results results={results} />}
+          <DidYouKnowStrip pro={pro} run={run} />
+        </>
+      )}
 
       {view === 'today' && (
         <>
@@ -603,8 +608,6 @@ function CoachPanel({ store, signals, plan, results, guides, view, onView, run, 
               {plan.tips.map((tip) => <TipRow key={tip.id} tip={tip} pro={pro} onRun={() => press(tip)} />)}
             </ul>
           ) : <p className="shopcoach__empty">Nothing to fix. Follow the weekly plan.</p>}
-          {results && <Results results={results} />}
-          <DidYouKnowStrip pro={pro} run={run} />
         </>
       )}
 

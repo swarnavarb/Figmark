@@ -475,7 +475,7 @@
 
 /* Keyboard focus on every control drawn here. */
 .shopcoach__act:focus-visible, .shopcoach__votes button:focus-visible, .shopcoach__pick:focus-visible,
-.shopcoach__option:focus-visible, .shopcoach--folded:focus-visible, .shopcoach__dyknav button:focus-visible, .shopcoach__dyklink:focus-visible {
+.shopcoach__option:focus-visible, .shopcoach--folded:focus-visible, .shopcoach__dyknav button:focus-visible, .shopcoach__dykfold:focus-visible, .shopcoach__dyklink:focus-visible {
   outline: 2px solid var(--violet-text);
   outline-offset: 2px;
 }
@@ -542,21 +542,27 @@
   cursor: pointer;
 }
 .shopcoach__dyklink:hover { text-decoration: underline; text-underline-offset: 3px; }
-.shopcoach__dyknav { display: inline-flex; align-items: center; gap: 2px; color: var(--text-faint); font-size: var(--t-2xs); font-variant-numeric: tabular-nums; }
-.shopcoach__dyknav button {
+.shopcoach__dyknav {
+  display: inline-flex; grid-column: 1 / -1; justify-self: end; align-items: center; gap: var(--s1);
+  margin: calc(-1 * var(--s2)) -6px -6px 0; color: var(--text-faint);
+}
+.shopcoach__dyknav button, .shopcoach__dykfold {
   display: inline-grid;
   place-items: center;
   width: 28px;
   height: 28px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-pill);
-  background: var(--surface);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
   color: var(--text-dim);
   cursor: pointer;
-  transition: color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out);
+  transition: color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out);
 }
-.shopcoach__dyknav button:hover { color: var(--text); border-color: var(--border-strong); }
-.shopcoach__dyknav span { min-width: 34px; text-align: center; }
+.shopcoach__dyknav button:hover, button.shopcoach__dykfold:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
+/* Fold and unfold sit in the same spot: the strip's top right. */
+.shopcoach__dykfold { width: 24px; height: 24px; margin: -4px -6px 0 0; }
+.shopcoach__dykline .shopcoach__dykfold { margin: 0 -6px 0 0; }
 
 /* The two assistants: a small tile each, so the choice reads at a glance. */
 .shopcoach__who {
@@ -578,10 +584,8 @@
   .shopcoach__tip, .shopcoach__week li { grid-template-columns: auto 1fr; row-gap: var(--s2); }
   .shopcoach__tip > .btn, .shopcoach__week li > .btn { grid-column: 2; justify-self: start; align-self: start; }
   .shopcoach__chat { height: min(66vh, 560px); }
-  .shopcoach__dyk { grid-template-columns: auto 1fr; }
   .shopcoach__act { padding: 6px 10px; font-size: var(--t-xs); gap: 5px; }
   .shopcoach__ring { width: 64px; height: 64px; }
-  .shopcoach__dyknav { grid-column: 2; justify-self: start; }
 }
 
 @media (max-width: 360px) {
@@ -690,15 +694,9 @@
 }
 .coachhub__photo { width: 32px; height: 32px; border-radius: var(--r-md); object-fit: cover; box-shadow: 0 0 0 2px var(--lvl-soft); }
 .coachhub__text { display: grid; gap: 1px; min-width: 0; }
-.coachhub__text b {
-  font-size: var(--t-sm); font-weight: var(--w-semi); line-height: 1.35;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.coachhub__text > span {
-  color: var(--text-dim); font-size: var(--t-xs); line-height: 1.4;
-  overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical;
-}
-.coachhub__row:hover .coachhub__text > span, .coachhub__row:focus-visible .coachhub__text > span { -webkit-line-clamp: 2; }
+.coachhub__text b { font-size: var(--t-sm); font-weight: var(--w-semi); line-height: 1.35; overflow-wrap: anywhere; }
+/* The line under each row says what to do: shown whole, never cut short. */
+.coachhub__text > span { color: var(--text-dim); font-size: var(--t-xs); line-height: 1.45; overflow-wrap: anywhere; }
 
 .coachhub__news { grid-template-columns: 8px minmax(0, 1fr) auto; }
 .coachhub__news > time { font-size: var(--t-2xs); white-space: nowrap; align-self: start; padding-top: 2px; }
