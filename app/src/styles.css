@@ -6171,7 +6171,24 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 /* Masonry (useMasonry): rows cut into 2px tracks, each card spanning its own
    height, so a short card leaves no hole under it beside a tall one. The row
    gap is folded into each span. */
-.grid.qgrid.is-masonry { grid-auto-rows: 2px; row-gap: 0; align-items: start; }
+.grid.qgrid.is-masonry { position: relative; grid-auto-rows: 2px; row-gap: 0; align-items: start; }
+
+/* "More from <shop>" in a hole masonry cannot fill (GapTile): it takes the
+   hole's whole height, quieter than a card so it reads as an aside. */
+.qgap {
+  align-self: stretch; display: flex; flex-direction: column; justify-content: center; gap: var(--s2);
+  padding: var(--s3); border-radius: var(--r-lg); text-decoration: none; color: var(--text);
+  border: 1.5px dashed var(--border); background: var(--surface);
+  animation: qloot-in 460ms var(--ease) backwards;
+}
+.qgap__head { display: grid; gap: 1px; min-width: 0; }
+.qgap__kicker { font-size: var(--t-2xs); color: var(--text-faint); font-weight: var(--w-semi); letter-spacing: 0.06em; text-transform: uppercase; }
+.qgap__name { font-size: var(--t-sm); font-weight: var(--w-semi); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qgap__pics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s1); }
+.qgap--tall .qgap__pics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.thumb.qgap__pic { aspect-ratio: 1; border-radius: var(--r-sm); overflow: hidden; font-size: var(--t-2xs); }
+.qgap__empty { font-size: var(--t-2xs); color: var(--text-faint); }
+.qgap__go { font-size: var(--t-2xs); font-weight: var(--w-semi); color: var(--violet-text); }
 .qloot {
   --qr: var(--border); --qr-glow: transparent; --qr-text: var(--violet-text);
   display: flex; flex-direction: column; position: relative; overflow: hidden;
@@ -9566,6 +9583,9 @@ html.is-installed, html.is-installed body { overscroll-behavior-y: none; }
 
 /* Offers and shipping: the two rules written outside the Offers chunk (the feed card and the order page). */
 .offr-chips { display: flex; flex-wrap: wrap; gap: var(--s1); }
+/* On a half-width feed card, tight enough that "+ship" and the wholesale tag share a line on a 375px phone. */
+.qloot .offr-chips { gap: 3px; }
+.qloot .offr-chip { padding-inline: 5px; }
 .offr-warn { margin: 0; padding: var(--s2) var(--s3); border-radius: var(--r-md); background: var(--coral-soft); color: var(--coral); font-size: var(--t-sm); }
 
 /* A photo's own tag: the poster's item it shows, before anything else. */

@@ -40,7 +40,7 @@ import { EmptyState, ErrorNotice, Icon, Thumb, leadPhoto } from '../components/u
 import { SellerLevel, SellerTick, WelcomePanel } from '../components/Trust';
 import { useSave } from '../components/useSave';
 import { formatMoney, timeAgo } from '../format';
-import { useMasonry } from '../masonry';
+import { useMasonry, type MasonryGap } from '../masonry';
 import { useRecentlyViewed } from '../recentViews';
 import {
   AlertMe, DAY_CHOICES, FilterChips, FilterSheet, RecentRail, priceLabel, sheetCount, type FilterValues,
@@ -386,7 +386,7 @@ export function FeedPage() {
   const preOrders = useMemo(() => preOrderPicks(rated), [rated]);
   const base = feedView ? { demand, ending: endingSoon, earn, preorder: preOrders }[feedView] : rated;
   const shown = rarityFilter ? base.filter((listing) => listing.rarity.tier === rarityFilter) : base;
-  const masonry = useMasonry();
+  const [masonry, gaps] = useMasonry(GAP_TILE_MIN);
   const [drawn, sentinel] = useProgressive(shown.length, `${params.toString()}`);
   const fillingLots = useFillingLots();
   const drops = useDrops();
@@ -652,6 +652,7 @@ export function FeedPage() {
             </Fragment>
           ))}
           {drawn < shown.length && <span ref={sentinel} className="qgrid__more" aria-hidden="true" />}
+          {gaps.map((gap) => <GapTile key={`${gap.column}:${gap.rowStart}`} gap={gap} listings={shown} />)}
         </div>
       )}
       {drawn >= shown.length && canShowMore && (
@@ -904,7 +905,7 @@ export const LootCard = memo(function LootCard({ listing, priority = false }: { 
   }
 
   return (
-    <Link to={`/listing/${listing.id}`} onPointerDown={tapFx}
+    <Link to={`/listing/${listing.id}`} onPointerDown={tapFx} data-masonry-id={listing.id}
       className={`qloot qloot--${tier ?? 'plain'}${listing.affiliate ? ' is-affiliate' : ''}`}>
       <Thumb seed={listing.id} label={listing.title} photo={leadPhoto(listing)} className="thumb qloot__art" priority={priority}>
         {tier && <RarityRibbon tier={tier} />}
@@ -991,6 +992,45 @@ export const LootCard = memo(function LootCard({ listing, priority = false }: { 
 }, (before, after) => before.listing.id === after.listing.id
   && before.listing.liked === after.listing.liked
   && JSON.stringify(before.listing.rarity) === JSON.stringify(after.listing.rarity));
+
+/** A hole in the feed shorter than this is left empty: a tile would only be squeezed into it. */
+const GAP_TILE_MIN = 140;
+
+/**
+ * "More from <shop>" in a hole the masonry feed cannot fill: under the shorter
+ * column, above a full-width shelf. The shop is the one whose card is right
+ * above the hole; the pictures are its other items in this feed. Nothing when
+ * that shop has no page to go to.
+ */
+function GapTile({ gap, listings }: { gap: MasonryGap; listings: FeedListing[] }) {
+  const above = listings.find((listing) => listing.id === gap.above);
+  const seller = above?.seller;
+  if (!seller?.username) return null;
+  const others = listings.filter((listing) => listing.seller?.id === seller.id && listing.id !== above!.id);
+  // A tall hole takes a 2 by 2 of pictures; a short one a single row.
+  const tall = gap.height >= 260;
+  const pics = others.slice(0, tall ? 4 : 3);
+  return (
+    <Link to={`/${seller.username}`} data-masonry-fill="" onPointerDown={tapFx}
+      className={`qgap${tall ? ' qgap--tall' : ''}`}
+      style={{ gridColumn: gap.column, gridRow: `${gap.rowStart} / ${gap.rowEnd}` }}>
+      <span className="qgap__head">
+        <span className="qgap__kicker">More from</span>
+        <span className="qgap__name">{seller.storefrontName}</span>
+      </span>
+      {pics.length > 0 ? (
+        <span className="qgap__pics">
+          {pics.map((listing) => (
+            <Thumb key={listing.id} seed={listing.id} label={listing.title} photo={leadPhoto(listing)} className="thumb qgap__pic" />
+          ))}
+        </span>
+      ) : (
+        <span className="qgap__empty">{seller.followerCount > 0 ? `${seller.followerCount} following` : 'See the whole shop'}</span>
+      )}
+      <span className="qgap__go">Visit shop →</span>
+    </Link>
+  );
+}
 
 /**
  * The store's picture over its crest. The address already comes with the
