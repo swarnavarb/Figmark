@@ -245,6 +245,13 @@ export class MemoryRepository implements Repository {
     return draft;
   }
 
+  async listListingDraftsCreatedBefore(beforeIso: string, limit: number): Promise<ListingDraft[]> {
+    return [...this.listingDrafts.values()]
+      .filter((draft) => draft.createdAt < beforeIso)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .slice(0, limit);
+  }
+
   async deleteListingDraft(sellerId: string, draftId: string): Promise<boolean> {
     const draft = this.listingDrafts.get(draftId);
     if (!draft || draft.sellerId !== sellerId) return false;

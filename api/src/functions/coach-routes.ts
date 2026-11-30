@@ -1,14 +1,18 @@
 import { app, type HttpRequest, type HttpResponseInit, type InvocationContext } from '@azure/functions';
 import { primeRefusal, proRefusal } from '../billing.js';
+import { notify } from './notify.js';
 import type { StorePermission } from '../../../shared/enums.js';
-import type { Listing } from '../../../shared/models.js';
+import type { Listing, Order, User } from '../../../shared/models.js';
+import { applyPrefsChange, cleanPrefsChange, istDay, notePrefs, prefsView } from '../../../shared/coach-prefs.js';
+import { coachFeeds } from '../coach-feeds.js';
+import { shopBench } from '../coach-bench.js';
 import { awaitingLot } from '../../../shared/fulfilment.js';
 import { actionsFor, awaitingAcceptance, isCancelledLike, isPlaced } from '../../../shared/orders.js';
 import { expiresSoon, isExpired, isLowStock } from '../../../shared/payments.js';
 import { can } from '../../../shared/stores.js';
 import { isProActive } from '../../../shared/billing.js';
 import { dayKey, viewsBetween } from '../../../shared/seller-data.js';
-import { GUIDES, coachBrief, coachPlan, isPrivateQuestion, orderTiming, type CoachItem, type CoachSignals } from '../../../shared/coach.js';
+import { GUIDES, coachBrief, coachPlan, hourName, isPrivateQuestion, orderTiming, type CoachItem, type CoachSignals } from '../../../shared/coach.js';
 import {
   ANSWER_STATS_ID, addMiss, addRating, answerView, emptyAnswerLog, guideWeights, missWords, ruleNudges, shopFatigue,
   type AnswerStats,
@@ -80,12 +84,23 @@ async function learned(repository: Awaited<ReturnType<typeof getRepository>>) {
 async function buildCoach(request: HttpRequest) {
   const access = await shopAccess(request);
   if (access.refusal) return { refusal: access.refusal } as const;
-  const { repository, owner, profile, storeId, seesOrders, seesMoney } = access;
+  const built = await buildFor(access.repository, access.owner, access.storeId, access.seesOrders, access.seesMoney);
+  return { ...built, refusal: undefined };
+}
 
+type Repo = Awaited<ReturnType<typeof getRepository>>;
+
+/**
+ * Everything the coach reads for one shop, as one person may see it. Also run
+ * by the daily brief's clock, as the owner.
+ */
+export async function buildFor(repository: Repo, owner: User, storeId: string, seesOrders: boolean, seesMoney: boolean) {
+  const profile = owner.sellerProfile!;
   const [all, figures, drafts, posts, taught, questFacts] = await Promise.all([
     repository.listListings({ sellerId: storeId, limit: 10_000, includeHidden: true })
       .then((rows) => rows.filter((listing) => listing.status !== 'archived')),
-    repository.listOrderFiguresForSeller(storeId),
+    // The whole order when the order book is theirs to see: names and items for the message drafts.
+    seesOrders ? repository.listOrdersForSeller(storeId) : repository.listOrderFiguresForSeller(storeId),
     repository.listListingDrafts(storeId),
     repository.listPosts(storeId, 50).catch(() => []),
     learned(repository),
@@ -225,11 +240,40 @@ async function buildCoach(request: HttpRequest) {
     };
   };
 
+  // The later feeds, each on its own: one that cannot be read is left out.
+  Object.assign(signals, await coachFeeds({
+    repository, owner, storeId, seesOrders, seesMoney, now: nowDate, all, onSale, drafts, posts,
+    orders: seesOrders ? figures as Order[] : [],
+    sold, item,
+    slow: uniqueItems([...signals.listings.browsedNotBought, ...signals.listings.unseen]),
+  }));
+  signals.prefs = prefsView(owner.coachPrefs, now);
+
   const plan = coachPlan(signals, {
     nudges: ruleNudges(taught.tips),
     fatigue: shopFatigue(owner.coachLog, nowDate),
   });
   return { ok: true, repository, owner, signals, plan, measure, seesOrders, nowDate, guides: guideWeights(taught.answers) } as const;
+}
+
+/** Each item once, first mention kept. */
+function uniqueItems(items: CoachItem[]): CoachItem[] {
+  const seen = new Set<string>();
+  return items.filter((entry) => (seen.has(entry.id) ? false : (seen.add(entry.id), true)));
+}
+
+/** Notes a cleared day, this week's health and the brief's hour on the shop's prefs, when anything changed. */
+async function notePrefsFor(built: Built): Promise<void> {
+  const urgent = built.plan.tips.filter((tip) => tip.area === 'urgent').length;
+  const next = notePrefs(built.owner.coachPrefs, {
+    now: built.nowDate.getTime(), urgent, health: built.plan.health, postHour: built.plan.bestTime.postHour,
+  });
+  if (!next) return;
+  const fresh = (await built.repository.getUserById(built.owner.id)) ?? built.owner;
+  fresh.coachPrefs = next;
+  await built.repository.updateUser(fresh);
+  built.owner.coachPrefs = next;
+  built.signals.prefs = prefsView(next, built.nowDate.getTime());
 }
 
 type Built = Extract<Awaited<ReturnType<typeof buildCoach>>, { ok: true }>;
@@ -268,6 +312,7 @@ function resultsFor(built: Built, log: CoachLog) {
 async function coach(request: HttpRequest, _context: InvocationContext) {
   const built = await buildCoach(request);
   if (built.refusal) return built.refusal;
+  await notePrefsFor(built).catch(() => undefined);
   const log = await saveLog(built, built.owner.coachLog ?? emptyCoachLog(), false)
     .catch(() => built.owner.coachLog ?? emptyCoachLog());
   // `guides` lets Figgy, in the browser, prefer the guides sellers found helpful.
@@ -451,7 +496,85 @@ async function chat(request: HttpRequest, context: InvocationContext) {
   }
 }
 
+/**
+ * POST /api/me/coach/prefs?store= - the shop's own coach choices: a monthly
+ * goal (`goalMinor`, null to clear), the daily brief (`brief`), or a kind of
+ * tip that was not useful (`dismiss`) or is wanted back (`restore`).
+ */
+async function prefs(request: HttpRequest, _context: InvocationContext) {
+  const change = cleanPrefsChange(await request.json().catch(() => null));
+  if (typeof change === 'string') return error(400, 'invalid_prefs', change);
+  const built = await buildCoach(request);
+  if (built.refusal) return built.refusal;
+  // The goal and the brief are the shop's to set; anybody who works the coach may hide a tip.
+  if (('goalMinor' in change || 'brief' in change) && built.owner.id !== (await requester(request))) {
+    return error(403, 'forbidden', 'Only the shop owner can change this.');
+  }
+  const fresh = (await built.repository.getUserById(built.owner.id)) ?? built.owner;
+  fresh.coachPrefs = applyPrefsChange(fresh.coachPrefs, change, built.nowDate.getTime(), built.plan.bestTime.postHour);
+  await built.repository.updateUser(fresh);
+  return json(200, { prefs: prefsView(fresh.coachPrefs, built.nowDate.getTime()) });
+}
+
+/** The signed-in person's id. */
+async function requester(request: HttpRequest): Promise<string> {
+  const auth = await getAuthService();
+  return (await auth.requireAuth(request)).id;
+}
+
+/**
+ * GET /api/me/coach/bench?store= - the shop beside the middle of shops that
+ * sell the same kind of thing. Medians only (coach-bench.ts). Pro.
+ */
+async function bench(request: HttpRequest, _context: InvocationContext) {
+  const access = await shopAccess(request);
+  if (access.refusal) return access.refusal;
+  const proLock = await proRefusal(access.repository, access.owner.id, 'coach');
+  if (proLock) return proLock as HttpResponseInit;
+  return json(200, await shopBench(access.repository, access.storeId, access.profile.followerCount ?? 0));
+}
+
+/**
+ * The daily brief: at each shop's best hour, its top three jobs and
+ * yesterday's sales, as a notification - for shops that switched it on.
+ * Run by the clock at the top of each hour. Returns how many went.
+ */
+export async function sendCoachBriefs(repository: Repo, at = new Date()): Promise<number> {
+  const hour = new Date(at.getTime() + 330 * 60_000).getUTCHours();
+  const today = istDay(at);
+  const due = (await repository.listStoreOwners()).filter((owner) => owner.coachPrefs?.brief
+    && (owner.coachPrefs.briefHour ?? 19) === hour && owner.coachPrefs.briefSentDay !== today);
+  let sent = 0;
+  for (const owner of due) {
+    try {
+      // Locked shops get no brief: the coach is theirs only while Prime is open.
+      if (await primeRefusal(repository, owner)) continue;
+      const built = await buildFor(repository, owner, owner.id, true, true);
+      const yesterday = istDay(at.getTime() - 86_400_000);
+      const sales = built.signals.money ? built.measure({ id: '', kind: '', shownAt: '' } as never,
+        Date.parse(`${yesterday}T00:00:00+05:30`), Date.parse(`${today}T00:00:00+05:30`)).sales : null;
+      const top = built.plan.tips.slice(0, 3).map((tip, index) => `${index + 1}. ${tip.title}`);
+      await notify(repository, [owner.id], {
+        kind: 'coach_brief',
+        title: `Your shop today${sales !== null ? ` · ${sales} ${sales === 1 ? 'order' : 'orders'} yesterday` : ''}`,
+        body: top.length > 0 ? `${top.join('\n')}\nBest time to post: ${hourName(built.plan.bestTime.postHour)}.`
+          : `Nothing urgent. Best time to post today: ${hourName(built.plan.bestTime.postHour)}.`,
+        link: '/shop?coach=1',
+      }, { key: `brief_${today}` });
+      const fresh = (await repository.getUserById(owner.id)) ?? owner;
+      fresh.coachPrefs = { ...(fresh.coachPrefs ?? {}), briefSentDay: today };
+      await repository.updateUser(fresh);
+      sent += 1;
+    } catch {
+      // One shop's brief failing never stops the next.
+    }
+  }
+  return sent;
+}
+
 export const coachRoute = handler(coach);
+export const coachPrefsRoute = handler(prefs);
+export const coachBenchRoute = handler(bench);
 export const coachChatRoute = handler(chat);
 export const coachEventsRoute = handler(events);
 export const opsCoachRoute = handler(opsCoach);
@@ -483,6 +606,20 @@ app.http('me-coach-answer', {
   methods: ['POST'],
   route: 'me/coach/answer',
   handler: coachAnswerRoute,
+});
+
+app.http('me-coach-prefs', {
+  authLevel: 'anonymous',
+  methods: ['POST'],
+  route: 'me/coach/prefs',
+  handler: coachPrefsRoute,
+});
+
+app.http('me-coach-bench', {
+  authLevel: 'anonymous',
+  methods: ['GET'],
+  route: 'me/coach/bench',
+  handler: coachBenchRoute,
 });
 
 app.http('ops-coach', {

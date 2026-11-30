@@ -1,4 +1,4 @@
-import type { CoachPlan, CoachSignals } from '@shared/coach';
+import type { CoachPlan, CoachPrefsView, CoachSignals } from '@shared/coach';
 import type { OwnResults } from '@shared/coach-log';
 import type { PrimeStatus } from '@shared/prime';
 import type { PhotoAnalysis } from '@shared/photo-scan';
@@ -1843,6 +1843,15 @@ export interface SellDashboard {
 export interface DraftCard {
   id: string; sellerId: string; title: string; priceMinor: number | null; category: string | null;
   photoUrl: string | null; savedBy: string; createdAt: string; updatedAt: string;
+  /** When it is deleted for good, with its photos: three months after it was first saved. */
+  deletesAt?: string;
+}
+
+/** The shop and the medians of shops like it; `reason` says why one side is missing. */
+export interface CoachBench {
+  you: { category: string; onSale: number; viewsPerItem: number; savesPerItem: number; followers: number } | null;
+  shops: { shops: number; onSale: number; viewsPerItem: number; savesPerItem: number; followers: number } | null;
+  reason: string | null;
 }
 
 /** What a request about several things did to each. */
@@ -3290,14 +3299,16 @@ export const api = {
     post<BatchAnswer>('/me/orders/answer', { ids, action }),
   /** Listings started and not yet published, kept with the shop. */
   drafts: (storeId?: string) =>
-    request<{ drafts: DraftCard[] }>(`/me/drafts${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`),
+    request<{ drafts: DraftCard[]; max?: number; keepDays?: number }>(`/me/drafts${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`),
   draft: (id: string, storeId?: string) =>
     request<{ draft: DraftCard & { form: Record<string, unknown> } }>(
       `/me/drafts?id=${encodeURIComponent(id)}${storeId ? `&store=${encodeURIComponent(storeId)}` : ''}`),
   saveDraft: (form: unknown, id?: string | null, storeId?: string) =>
     post<{ draft: DraftCard }>(`/me/drafts/save${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`, { form, ...(id ? { id } : {}) }),
-  deleteDraft: (id: string, storeId?: string) =>
-    post<{ deleted: string }>(`/me/drafts/${encodeURIComponent(id)}/delete${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`, {}),
+  /** `published` when it became a listing: its photos now belong to that listing. */
+  deleteDraft: (id: string, storeId?: string, published = false) =>
+    post<{ deleted: string }>(`/me/drafts/${encodeURIComponent(id)}/delete${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`,
+      published ? { published: true } : {}),
 
   myLots: (storeId?: string) =>
     request<LotsResponse>(`/me/lots${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`),
@@ -3571,6 +3582,12 @@ export const api = {
     record<{ text: string; model: string }>(`/me/coach/chat?store=${encodeURIComponent(storeId)}`, { turns }),
   /** "Scan with AI" on the site's free key: the model's raw list of labels and boxes. */
   aiScan: (image: string) => record<{ text: string; model: string }>('/ai/scan', { image }),
+  /** The shop's own coach choices: a monthly goal, the daily brief, or a kind of tip hidden or brought back. */
+  coachPrefs: (storeId: string, body: { goalMinor: number | null } | { brief: boolean } | { dismiss: string } | { restore: string }) =>
+    post<{ prefs: CoachPrefsView }>(`/me/coach/prefs?store=${encodeURIComponent(storeId)}`, body),
+  /** The shop beside the middle of shops that sell the same kind of thing (Pro). Medians only. */
+  coachBench: (storeId: string) =>
+    request<CoachBench>(`/me/coach/bench?store=${encodeURIComponent(storeId)}`),
   /** Which coach tips were on screen, or pressed: how the coach learns which ones help. */
   coachEvents: (storeId: string, body: { seen?: string[]; pressed?: string }) =>
     post<{ ok: true; recorded: number }>(`/me/coach/events?store=${encodeURIComponent(storeId)}`, body),

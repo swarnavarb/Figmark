@@ -748,4 +748,136 @@ await check('the coach points the shop at its quests: ready to collect, bumps to
   assert.ok(coach.DID_YOU_KNOW.filter((tip) => tip.tool === 'quests').length >= 4, 'quests have their own "Did you know?" lines');
 });
 
+/* ── The later feeds, the coach's own settings and drafts ─────────────── */
+
+const prefsLib = await import(new URL('shared/coach-prefs.js', dist));
+const templates = await import(new URL('shared/templates.js', dist));
+const { coachPrefsRoute, coachBenchRoute, sendCoachBriefs } = await import(new URL('coach-routes.js', fns));
+const { saveDraftRoute, listDraftsRoute, deleteDraftRoute, sweepOldDrafts } = await import(new URL('seller-desk-routes.js', fns));
+
+await check('feeds become tips: disputes first, late shipments, wants, reviews, prices, restocks', () => {
+  const signals = healthy({
+    disputes: { open: [{ id: 'dsp_1', orderId: 'o1', item: 'Gundam', respondByAt: '2026-11-24T06:00:00.000Z', buyerName: 'Riya Shah', buyerHandle: 'riya', reason: 'damaged' }] },
+    lots: { late: [{ id: 'lot_1', name: 'Guangzhou run', buyers: 9, daysLate: 4, people: [{ name: 'Asha', handle: 'asha' }] }] },
+    wants: [{ id: 'w1', buyerId: 'b1', title: 'Hot Wheels Supra', seekers: 4, budgetMinor: 500_00, currency: 'INR', match: { kind: 'draft', id: 'ldr_1', title: 'Hot Wheels Supra STH' } }],
+    reviews: { toAsk: [{ orderId: 'o2', buyerName: 'Kabir', buyerHandle: null, item: 'Tomica' }], low: [{ orderId: 'o3', rating: 2, item: 'Funko', buyerName: 'Meera', buyerHandle: 'meera', at: '2026-11-20T00:00:00.000Z' }], average: 4.2, count: 12 },
+    market: [{ item: item({ id: 'l9', title: 'Bandai RX-78', priceMinor: 6_000_00 }), lowMinor: 3_500_00, highMinor: 4_200_00, count: 6 }],
+    restock: [item({ id: 'l7', title: 'Tomica GT-R', sold30: 5, quantityAvailable: 0 })],
+  });
+  const tips = coach.coachPlan(signals).tips;
+  const ids = tips.map((tip) => tip.id);
+  assert.equal(ids[0], 'dispute:dsp_1', 'a dispute due within two days comes first');
+  assert.ok(tips[0].link.startsWith('/dispute/'), 'and opens the dispute itself');
+  assert.ok(ids.includes('late:lot_1') && tips.find((tip) => tip.id === 'late:lot_1').reply === 'late_lot');
+  const want = tips.find((tip) => tip.id === 'want:w1');
+  assert.match(want.title, /4 people want "Hot Wheels Supra"/);
+  assert.match(want.link, /draft=ldr_1/, 'a matching draft is published from the tip');
+  assert.match(tips.find((tip) => tip.id === 'price:l9').why, /Similar items sell for ₹3,500–₹4,200/);
+  assert.ok(ids.includes('restock:l7') && ids.includes('lowreview:o3') && ids.includes('askreview'));
+  // Every sentence the coach writes stays short.
+  for (const tip of tips) for (const sentence of tip.why.split(/(?<=\.)\s+/)) assert.ok(sentence.split(/\s+/).length <= 30, sentence);
+});
+
+await check('one-tap fixes come with the tips that need them', () => {
+  const tips = coach.coachPlan(healthy({
+    orders: { toAnswer: 0, unpaid: 2, noLot: 0, inTransit: 0, delivered30: 0, cancelled30: 0 },
+    listings: { ...healthy().listings, unseen: [item({ id: 'l3', title: 'Slow one', ageDays: 30 })] },
+    quick: { expired: [{ id: 'l5', title: 'Old', priceMinor: 100_00 }], slow: [{ id: 'l3', title: 'Slow one', priceMinor: 999_00 }], unpaid: [{ orderId: 'o9', buyerName: 'Dev', item: 'Card' }] },
+  })).tips;
+  assert.equal(tips.find((tip) => tip.id === 'unpaid').fix, 'remind');
+  assert.equal(tips.find((tip) => tip.id === 'expired').fix, 'relist');
+  assert.equal(tips.find((tip) => tip.id === 'unseen:l3').fix, 'reprice');
+});
+
+await check('festivals: a heads-up about four weeks before, never on the day', () => {
+  const at = (iso) => Date.parse(iso);
+  assert.equal(coach.seasonAhead(at('2026-11-29T06:00:00Z')).name, 'Christmas');
+  assert.equal(coach.seasonAhead(at('2026-11-29T06:00:00Z')).days, 26);
+  assert.equal(coach.seasonAhead(at('2026-10-20T06:00:00Z')).name, 'Diwali');
+  assert.notEqual(coach.seasonAhead(at('2026-12-24T06:00:00Z'))?.name, 'Christmas', 'too late to get ready the day before');
+  assert.equal(coach.seasonAhead(at('2026-12-24T06:00:00Z'))?.name, 'New Year', 'the next one instead');
+});
+
+await check('message drafts are short, kind and name the person', () => {
+  const text = coach.replyText('ask_review', { shop: 'Toy Den', name: 'Riya Shah', item: 'Gundam' });
+  assert.match(text, /^Hi Riya,/);
+  assert.match(text, /review/);
+  assert.match(coach.replyText('late_lot', { shop: 'Toy Den', name: 'Asha', lot: 'Guangzhou run', days: 4 }), /about 4 days late/);
+});
+
+await check('prefs: a streak counts cleared days in a row, hidden tips stay away, goals are checked', () => {
+  const day = 86_400_000;
+  const now = Date.parse('2026-11-29T06:00:00Z');
+  let prefs;
+  for (let n = 3; n >= 0; n -= 1) prefs = prefsLib.notePrefs(prefs, { now: now - n * day, urgent: 0, health: 70, postHour: 19 }) ?? prefs;
+  assert.equal(prefsLib.prefsView(prefs, now).streak, 4);
+  assert.equal(prefsLib.notePrefs(prefs, { now, urgent: 0, health: 70, postHour: 19 }), null, 'nothing new: nothing written');
+  prefs = prefsLib.applyPrefsChange(prefs, { dismiss: 'engage' }, now, 19);
+  assert.deepEqual(prefsLib.prefsView(prefs, now).dismissed, ['engage']);
+  assert.deepEqual(prefsLib.prefsView(prefs, now + 22 * day).dismissed, [], 'back after three weeks');
+  const hidden = coach.coachPlan(healthy({ prefs: prefsLib.prefsView(prefs, now) })).tips.map((tip) => tip.id);
+  assert.ok(!hidden.includes('engage'), 'a hidden kind is not shown');
+  assert.equal(typeof prefsLib.cleanPrefsChange({ goalMinor: 5 }), 'string', 'a goal under ₹1 is refused');
+  assert.deepEqual(prefsLib.cleanPrefsChange({ goalMinor: 50_000_00 }), { goalMinor: 50_000_00 });
+});
+
+await check('the goal: behind pace brings a catch-up tip', () => {
+  const tips = coach.coachPlan(healthy({
+    prefs: { goalMinor: 100_000_00, brief: false, dismissed: [], streak: 0, bestStreak: 0, healthLastWeek: null },
+    month: { salesMinor: 20_000_00, dayOfMonth: 20, daysInMonth: 30 },
+  })).tips;
+  assert.match(tips.find((tip) => tip.id === 'goal').title, /₹80,000 to go/);
+});
+
+await check('GET /api/me/coach carries the new feeds, and the settings save', async () => {
+  const response = await coachRoute(req({ headers: shop.headers }), ctx);
+  assert.equal(response.status, 200);
+  const { signals } = response.jsonBody;
+  for (const key of ['quick', 'week', 'offers', 'followers', 'verification', 'prefs', 'photos']) assert.ok(key in signals, key);
+  const goal = await coachPrefsRoute(req({ headers: shop.headers, body: { goalMinor: 75_000_00 } }), ctx);
+  assert.equal(goal.status, 200);
+  assert.equal(goal.jsonBody.prefs.goalMinor, 75_000_00);
+  const brief = await coachPrefsRoute(req({ headers: shop.headers, body: { brief: true } }), ctx);
+  assert.equal(brief.jsonBody.prefs.brief, true);
+  const bad = await coachPrefsRoute(req({ headers: shop.headers, body: { dismiss: 'DROP TABLE' } }), ctx);
+  assert.equal(bad.status, 400);
+  // The brief goes once a day, at the shop's hour.
+  const repository = await getRepository();
+  const owner = await repository.getUserById(shop.id);
+  const hour = owner.coachPrefs.briefHour;
+  const at = new Date(Date.UTC(2026, 10, 30, (hour + 24 - 6) % 24, 31));
+  const first = await sendCoachBriefs(repository, at);
+  assert.ok(first >= 1, 'sent at the shop\'s hour');
+  assert.equal(await sendCoachBriefs(repository, at), 0, 'and only once that day');
+  const bench = await coachBenchRoute(req({ headers: shop.headers }), ctx);
+  assert.ok([200, 402].includes(bench.status), 'the comparison is Pro');
+  if (bench.status === 200) assert.ok('reason' in bench.jsonBody);
+});
+
+await check('drafts: five at most, deleted for good after three months', async () => {
+  const repository = await getRepository();
+  const existing = await repository.listListingDrafts(shop.id);
+  for (const draft of existing) await repository.deleteListingDraft(shop.id, draft.id);
+  for (let n = 0; n < templates.MAX_LISTING_DRAFTS; n += 1) {
+    const saved = await saveDraftRoute(req({ headers: shop.headers, body: { form: { title: `Draft ${n}`, photos: [] } } }), ctx);
+    assert.equal(saved.status, 200);
+  }
+  const sixth = await saveDraftRoute(req({ headers: shop.headers, body: { form: { title: 'One too many', photos: [] } } }), ctx);
+  assert.equal(sixth.status, 409);
+  assert.equal(sixth.jsonBody.error, 'too_many_drafts');
+  const list = await listDraftsRoute(req({ headers: shop.headers }), ctx);
+  assert.equal(list.jsonBody.drafts.length, 5);
+  assert.ok(list.jsonBody.drafts[0].deletesAt, 'each says when it is deleted');
+  assert.equal(templates.draftExpiryWords(new Date(Date.now() - 89.5 * 86_400_000).toISOString()), 'Deletes today');
+  // Three months on, the sweep deletes them all.
+  const old = await repository.listListingDrafts(shop.id);
+  for (const draft of old) await repository.saveListingDraft({ ...draft, createdAt: new Date(Date.now() - 91 * 86_400_000).toISOString() });
+  assert.equal(await sweepOldDrafts(repository), 5);
+  assert.equal((await repository.listListingDrafts(shop.id)).length, 0);
+  const again = await saveDraftRoute(req({ headers: shop.headers, body: { form: { title: 'Fresh', photos: [] } } }), ctx);
+  assert.equal(again.status, 200, 'room again once they are gone');
+  const gone = await deleteDraftRoute(req({ headers: shop.headers, params: { id: again.jsonBody.draft.id } }), ctx);
+  assert.equal(gone.status, 200);
+});
+
 console.log(`\n${passed} coach checks passed`);

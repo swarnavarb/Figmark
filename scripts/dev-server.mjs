@@ -107,7 +107,7 @@ const {
 } = await import(new URL('power-sale-routes.js', apiRoot));
 const { fillingLotsRoute, dropsRoute, dropRoute, remindRoute } = await import(new URL('showcase-routes.js', apiRoot));
 const { insightsRoute, interestRoute, marketRoute } = await import(new URL('insight-routes.js', apiRoot));
-const { coachRoute, coachEventsRoute, coachAnswerRoute, coachChatRoute, opsCoachRoute } = await import(new URL('coach-routes.js', apiRoot));
+const { coachRoute, coachEventsRoute, coachAnswerRoute, coachChatRoute, opsCoachRoute, coachPrefsRoute, coachBenchRoute } = await import(new URL('coach-routes.js', apiRoot));
 const { aiScanRoute } = await import(new URL('ai-routes.js', apiRoot));
 const {
   searchShopsRoute, shopsByTagRoute, similarShopsRoute, shopsForYouRoute, shopTagsRoute, tagInsightsRoute,
@@ -520,6 +520,8 @@ const routes = [
   ['POST', '/api/me/coach/events', coachEventsRoute],
   ['POST', '/api/me/coach/answer', coachAnswerRoute],
   ['POST', '/api/me/coach/chat', coachChatRoute],
+  ['POST', '/api/me/coach/prefs', coachPrefsRoute],
+  ['GET', '/api/me/coach/bench', coachBenchRoute],
   ['POST', '/api/ai/scan', aiScanRoute],
   ['GET', '/api/ops/coach', opsCoachRoute],
   ['GET', '/api/me/interest', interestRoute],

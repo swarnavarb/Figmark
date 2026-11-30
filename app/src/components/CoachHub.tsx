@@ -134,6 +134,37 @@ export function useAttention(store: StoreAccess, signals: CoachSignals | null, o
         go: () => { onLeave(); setEditing(listing); },
       });
     }
+    // A path outside the shop's tabs: close the coach and go.
+    const goTo = (path: string) => () => { onLeave(); navigate(path); };
+    for (const dispute of signals.disputes?.open ?? []) {
+      const hours = dispute.respondByAt ? (Date.parse(dispute.respondByAt) - now) / HOUR : null;
+      const when = hours === null ? ' Reply early and offer a fix.'
+        : hours <= 0 ? ' Your time to reply has passed. Reply now.'
+        : ` Reply within ${hours < 48 ? `${Math.max(1, Math.round(hours))}h` : `${Math.round(hours / 24)} days`}, or it can close against you.`;
+      out.push({ id: `dispute:${dispute.id}`, level: 'now', icon: 'bell', title: `Reply to ${dispute.buyerName}'s dispute`,
+        line: `About "${dispute.item}".${when}`,
+        go: goTo(`/dispute/${encodeURIComponent(dispute.id)}`) });
+    }
+    for (const lot of signals.lots?.late ?? []) {
+      out.push({ id: `late:${lot.id}`, level: 'now', icon: 'truck', title: `${lot.name} is ${plural(lot.daysLate, 'day')} late`,
+        line: `${plural(lot.buyers, 'buyer')} waiting. Send them an update with a new date.`, go: goTo(`/lot/${encodeURIComponent(lot.id)}`) });
+    }
+    for (const review of signals.reviews?.low.slice(0, 2) ?? []) {
+      out.push({ id: `review:${review.orderId}`, level: 'soon', icon: 'star', title: `${review.rating}★ review from ${review.buyerName}`,
+        line: `For "${review.item}". Message them and offer to fix it.`, go: goTo(`/order/${encodeURIComponent(review.orderId)}`) });
+    }
+    const endingOffers = signals.offers?.endingToday ?? [];
+    if (endingOffers.length > 0) {
+      out.push({ id: 'offersend', level: 'soon', icon: 'bolt', title: `${plural(endingOffers.length, 'offer')} end today`,
+        line: `${endingOffers[0]!.title}${endingOffers.length > 1 ? ` and ${endingOffers.length - 1} more` : ''} - share a last call, or give more time.`,
+        go: () => tab('offers') });
+    }
+    for (const want of (signals.wants ?? []).filter((entry) => entry.match.kind === 'draft').slice(0, 2)) {
+      out.push({ id: `want:${want.id}`, level: 'soon', icon: 'search',
+        title: `${want.seekers > 1 ? `${want.seekers} people want` : 'A buyer wants'} ${want.title}`,
+        line: `It is in your drafts as "${want.match.title}". Publish it and offer it to them.`,
+        go: goTo(`/sell?${store.isOwner ? '' : `store=${encodeURIComponent(store.ownerId)}&`}draft=${encodeURIComponent(want.match.id ?? '')}`) });
+    }
     if (orders && orders.toAnswer > 0) {
       out.push({ id: 'answer', level: 'now', icon: 'bell', title: `${plural(orders.toAnswer, 'order')} to answer`,
         line: 'Buyers are waiting for you to accept, or to confirm their payment.', go: () => tab('payments', '&show=answer') });
@@ -198,12 +229,16 @@ export function useAttention(store: StoreAccess, signals: CoachSignals | null, o
       out.push({ id: 'drafts', level: 'later', icon: 'compose', title: `${plural(listings.drafts, 'draft')} not listed`,
         line: 'Finish and list them - a draft sells nothing.', go: () => tab('items', '&shelf=drafts') });
     }
+    if ((signals.offers?.dealsWaiting ?? 0) > 0) {
+      out.push({ id: 'deals', level: 'later', icon: 'tag', title: `${plural(signals.offers!.dealsWaiting, 'private deal')} not taken`,
+        line: 'Ask the buyer if they still want it, or put the item back on sale.', go: () => tab('items') });
+    }
     if (listings.thin.length > 0) {
       out.push({ id: 'thin', level: 'later', icon: 'image', title: `${plural(listings.thin.length, 'listing')} need${listings.thin.length === 1 ? 's' : ''} more detail`,
         line: 'Three photos and a clear description sell more.', go: () => tab('items', '&find=thin') });
     }
     return out;
-  }, [fixes, games, spreadNeeds, signals, tab]);
+  }, [fixes, games, spreadNeeds, signals, tab, navigate, onLeave, store.isOwner, store.ownerId]);
 
   const dialog = editing && (
     <EditListingDialog listing={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); loadFixes(); }} />
