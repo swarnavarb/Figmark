@@ -311,6 +311,12 @@ export function WeekReport({ signals, health }: { signals: CoachSignals; health:
           </li>
         ))}
       </ul>
+      {signals.payouts && signals.payouts.heldMinor > 0 && (
+        <p className="coachx__muted coachx__held">
+          <b>{rupees(signals.payouts.heldMinor)}</b> is held under Buyer Protection
+          {signals.payouts.nextReleaseAt ? `. The next payment is released by ${new Date(signals.payouts.nextReleaseAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}.` : ' until buyers confirm delivery.'}
+        </p>
+      )}
     </section>
   );
 }
