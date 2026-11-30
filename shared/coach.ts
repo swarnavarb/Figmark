@@ -200,6 +200,36 @@ export interface CoachSignals {
   month?: { salesMinor: number; dayOfMonth: number; daysInMonth: number } | null;
   /** What the shop chose for its coach, and the streak it has built. */
   prefs?: CoachPrefsView;
+  /** Buyers who came back three times or more. Null without the order book. */
+  repeatBuyers?: { name: string; handle: string | null; orders: number; lastAt: string }[] | null;
+  /** Orders shipped free this month, and what that shipping cost by the items' cost sheets. Null without the money. */
+  shipping?: { freeOrders30: number; costMinor30: number | null; averageOrderMinor: number } | null;
+  /** Live items that make little or nothing after their own cost sheet. Null without the money. */
+  margins?: { item: CoachItem; costMinor: number; profitMinor: number }[] | null;
+  /** Buyers' questions on live items nobody from the shop answered, and how fast the shop usually answers. */
+  questions?: { open: CoachQuestion[]; replyHours: number | null };
+  /** Where the shop's views came from in the last 30 days, biggest first. */
+  sources?: { source: string; label: string; views: number; share: number }[];
+  /** Searches about what this shop sells that mostly found nothing. */
+  searches?: { term: string; count: number; emptyShare: number }[];
+  /** Orders past the day they were promised by. Null without the order book. */
+  overdue?: { orderId: string; item: string; buyerName: string; buyerHandle: string | null; daysLate: number }[] | null;
+  /** Pre-orders a few people from filling. */
+  filling?: { item: CoachItem; left: number }[];
+  /** Platform fees owed, and when they fall due. Null without the money. */
+  fees?: { owedMinor: number; overdueMinor: number; nextDueAt: string | null; locked: boolean } | null;
+  /** The coach's own Prime window: days left and the next follower milestone. */
+  prime?: { via: string | null; daysLeft: number; followers: number; next: number | null } | null;
+  /** Items many people saved and nobody bought: a price drop tells every one of them. */
+  saved?: CoachItem[];
+}
+
+export interface CoachQuestion {
+  listingId: string;
+  title: string;
+  author: string;
+  body: string;
+  at: string;
 }
 
 export interface CoachReviews {
@@ -274,7 +304,7 @@ export interface CoachPrefsView {
 export type CoachFixKind = 'relist' | 'reprice' | 'remind';
 
 /** A message the coach writes for the seller to send, edit or copy. */
-export type ReplyKind = 'ask_review' | 'low_review' | 'dispute' | 'late_lot' | 'loyalty_near' | 'want_offer';
+export type ReplyKind = 'ask_review' | 'low_review' | 'dispute' | 'late_lot' | 'loyalty_near' | 'want_offer' | 'late_order' | 'thank_repeat';
 
 export type CoachArea = 'urgent' | 'listing' | 'marketing' | 'sales' | 'shop';
 
@@ -724,6 +754,8 @@ function feedTips(signals: CoachSignals, add: AddTip, now: number): void {
       why: `Buyers start looking about 10 days before. ${season.tip}` });
   }
 
+  moreFeedTips(signals, add, now);
+
   /* The month's goal. */
   const goal = signals.prefs?.goalMinor ?? null;
   const month = signals.month;
@@ -736,6 +768,105 @@ function feedTips(signals: CoachSignals, add: AddTip, now: number): void {
         title: `${rupeesText(left)} to go for this month's goal`,
         why: `That is about ${rupeesText(left / days)} a day for ${count(days, 'day')}. A short offer at your busy time helps you catch up.` });
     }
+  }
+}
+
+/** The last group of feeds: repeat buyers to the Prime window. */
+function moreFeedTips(signals: CoachSignals, add: AddTip, now: number): void {
+  /* Fees: an account is locked while they are overdue. */
+  const fees = signals.fees;
+  if (fees && fees.overdueMinor > 0) {
+    add({ id: 'feesdue', area: 'urgent', priority: 99, tool: 'money', label: 'Pay fees', link: '/fees',
+      title: `${rupeesText(fees.overdueMinor)} in fees is overdue`,
+      why: fees.locked ? 'Your listings are hidden until it is paid. Pay it now to open your shop again.' : 'Pay it now, or your listings will be hidden.' });
+  } else if (fees && fees.owedMinor > 0 && fees.nextDueAt && Date.parse(fees.nextDueAt) - now < 7 * DAY_MS) {
+    const days = Math.max(0, Math.ceil((Date.parse(fees.nextDueAt) - now) / DAY_MS));
+    add({ id: 'feesdue', area: 'sales', priority: 62, tool: 'money', label: 'See fees', link: '/fees',
+      title: `${rupeesText(fees.owedMinor)} in fees due ${days === 0 ? 'today' : `in ${count(days, 'day')}`}`,
+      why: 'Pay it on time so your listings stay up.' });
+  }
+
+  /* Orders past the day they were promised. */
+  const overdue = signals.overdue ?? [];
+  if (overdue.length > 0) {
+    add({ id: 'lateorders', area: 'urgent', priority: 84, tool: 'orders', reply: 'late_order', label: 'Open orders',
+      title: `${count(overdue.length, 'order')} past the promised date`,
+      why: 'Message those buyers with an update. Then ship them, or mark them delivered if they arrived.' });
+  }
+
+  /* Buyers' questions with no answer. */
+  const questions = signals.questions;
+  if (questions && questions.open.length > 0) {
+    const first = questions.open[0]!;
+    add({ id: 'questions', area: 'urgent', priority: 80, tool: 'items', label: 'Answer', link: `/listing/${encodeURIComponent(first.listingId)}`,
+      title: `${count(questions.open.length, 'question')} waiting for an answer`,
+      why: `${first.author} asked about "${first.title}". People who get an answer are more likely to buy.${questions.replyHours !== null ? ` You usually answer in ${questions.replyHours < 1 ? 'under an hour' : count(Math.round(questions.replyHours), 'hour')}.` : ''}` });
+  }
+
+  /* Pre-orders a few people from filling. */
+  for (const entry of signals.filling?.slice(0, 1) ?? []) {
+    add({ id: `filling:${entry.item.id}`, area: 'sales', priority: 77, tool: 'share_item', item: entry.item, label: 'Share it now',
+      title: `${count(entry.left, 'more person', 'more people')} and "${entry.item.title}" fills`,
+      why: 'Share it in your groups and channel now. A full pre-order goes ahead.' });
+  }
+
+  /* Many saves, no sales: a price drop tells every saver. */
+  const saved = signals.saved?.[0];
+  if (saved) {
+    add({ id: `saved:${saved.id}`, area: 'sales', priority: 67, tool: 'edit_item', item: saved, fix: 'reprice', label: 'Drop price 10%',
+      title: `${saved.saves} people saved "${saved.title}"`,
+      why: 'Nobody has bought it yet. Drop the price, and everyone who saved it gets a notification.' });
+  }
+
+  /* Searches about what the shop sells that found nothing. */
+  const search = signals.searches?.[0];
+  if (search) {
+    add({ id: `search:${search.term}`, area: 'listing', priority: 65, tool: 'list', label: 'List it',
+      title: `"${search.term}" was searched ${count(search.count, 'time')}`,
+      why: `Most of those searches found nothing. If you can get it, list it. Buyers are already looking.` });
+  }
+
+  /* Items that make little after costs. */
+  const thin = signals.margins?.[0];
+  if (thin) {
+    add({ id: `margin:${thin.item.id}`, area: 'sales', priority: thin.profitMinor <= 0 ? 73 : 53, tool: 'edit_item', item: thin.item, label: 'Check price',
+      title: thin.profitMinor <= 0 ? `"${thin.item.title}" sells at a loss` : `"${thin.item.title}" makes only ${rupeesText(thin.profitMinor)}`,
+      why: `It costs you ${rupeesText(thin.costMinor)} by its cost sheet and sells for ${rupeesText(thin.item.priceMinor)}. Raise the price, or cut a cost.` });
+  }
+
+  /* Free shipping that adds up. */
+  const shipping = signals.shipping;
+  if (shipping && shipping.freeOrders30 >= 5) {
+    const minimum = Math.max(100_00, Math.ceil((shipping.averageOrderMinor * 1.5) / 100_00) * 100_00);
+    add({ id: 'shipping', area: 'sales', priority: 46, tool: 'offers', label: 'Set a minimum',
+      title: shipping.costMinor30 ? `Free shipping cost you ${rupeesText(shipping.costMinor30)} this month` : `${count(shipping.freeOrders30, 'order')} shipped free this month`,
+      why: `Offer free shipping only above ${rupeesText(minimum)}. Buyers add one more item, and that covers it.` });
+  }
+
+  /* Buyers who keep coming back. */
+  const loyal = signals.repeatBuyers?.[0];
+  if (loyal) {
+    add({ id: 'repeat3', area: 'sales', priority: 44, tool: 'customers', reply: 'thank_repeat', label: 'Open customers',
+      title: signals.repeatBuyers!.length === 1 ? `${loyal.name} bought ${count(loyal.orders, 'time')}` : `${signals.repeatBuyers!.length} buyers came back 3 times or more`,
+      why: 'Thank them. A small private deal keeps your best buyers coming back.' });
+  }
+
+  /* Where the views come from. */
+  const top = signals.sources?.[0];
+  if (top && top.views >= 20) {
+    add({ id: 'sources', area: 'marketing', priority: 35, tool: 'insights', label: 'See insights',
+      title: `${top.share}% of your views come from ${top.label.toLowerCase()}`,
+      why: top.source === 'share' || top.source === 'external'
+        ? 'Sharing works for you. Keep sharing in the same places.'
+        : 'Share your items outside Figmark too. Then more of your views come from new buyers.' });
+  }
+
+  /* The coach's own window. */
+  const prime = signals.prime;
+  if (prime && prime.via === 'followers' && prime.daysLeft <= 5 && prime.next) {
+    add({ id: 'prime', area: 'shop', priority: 60, tool: 'share_shop', label: 'Share shop',
+      title: `The coach closes in ${count(prime.daysLeft, 'day')}`,
+      why: `${count(Math.max(1, prime.next - prime.followers), 'more follower')} keeps it open 15 more days. Share your shop and ask buyers to follow.` });
   }
 }
 
@@ -816,6 +947,10 @@ export function replyText(kind: ReplyKind, context: ReplyContext): string {
       return `${hi} a quick update on ${context.lot ? `the "${context.lot}" shipment` : 'your shipment'}: it is running about ${context.days ?? 'a few'} days late. I am on it and will tell you the moment it moves. Thank you for your patience!`;
     case 'loyalty_near':
       return `${hi} you are just 1 stamp away from ${context.reward ?? 'a reward'} on your ${context.card ?? 'loyalty'} card at ${context.shop}. Your next order earns it!`;
+    case 'late_order':
+      return `${hi} I am sorry ${item} is taking longer than I promised. It is on its way, and I will send you the tracking as soon as it moves. Thank you for waiting!`;
+    case 'thank_repeat':
+      return `${hi} thank you for shopping with ${context.shop} again! It means a lot. Here is something small for coming back: `;
     case 'want_offer':
       return `${hi} I saw you are looking for ${context.item ? `"${context.item}"` : 'this'}. I have it at ${context.shop}. Would you like me to send you an offer?`;
   }
@@ -1540,6 +1675,16 @@ function feedFacts(signals: CoachSignals, rupees: (minor: number) => string): st
   if (posts) out.push(`Last channel post: ${posts.lastViews} views against ${posts.averageViews} usually.`);
   const season = seasonAhead(Date.parse(signals.now));
   if (season) out.push(`Coming up: ${season.name} in ${season.days} days.`);
+  if (signals.repeatBuyers?.length) out.push(`Repeat buyers (3+ orders): ${signals.repeatBuyers.length}.`);
+  if (signals.shipping) out.push(`Free-shipping orders in 30 days: ${signals.shipping.freeOrders30}${signals.shipping.costMinor30 ? `, costing about ${rupees(signals.shipping.costMinor30)}` : ''}.`);
+  if (signals.margins?.length) out.push(`Low-profit items by cost sheet: ${signals.margins.slice(0, 3).map((entry) => `"${entry.item.title}" makes ${rupees(entry.profitMinor)}`).join('; ')}.`);
+  if (signals.questions) out.push(`Unanswered buyer questions: ${signals.questions.open.length}${signals.questions.replyHours !== null ? `; usual answer time ${Math.round(signals.questions.replyHours)} hours` : ''}.`);
+  if (signals.sources?.length) out.push(`Where views come from (30 days): ${signals.sources.slice(0, 3).map((entry) => `${entry.label} ${entry.share}%`).join(', ')}.`);
+  if (signals.searches?.length) out.push(`Searches about this shop's kind of items that found nothing: ${signals.searches.slice(0, 3).map((entry) => `"${entry.term}" (${entry.count})`).join(', ')}.`);
+  if (signals.overdue?.length) out.push(`Orders past their promised date: ${signals.overdue.length}.`);
+  if (signals.filling?.length) out.push(`Pre-orders close to filling: ${signals.filling.map((entry) => `"${entry.item.title}" needs ${entry.left}`).join('; ')}.`);
+  if (signals.fees && signals.fees.owedMinor > 0) out.push(`Platform fees owed: ${rupees(signals.fees.owedMinor)}${signals.fees.overdueMinor > 0 ? `, ${rupees(signals.fees.overdueMinor)} overdue` : ''}.`);
+  if (signals.saved?.length) out.push(`Saved by many, not bought: ${signals.saved.slice(0, 3).map((item) => `"${item.title}" (${item.saves} saves)`).join(', ')}.`);
   return out;
 }
 
