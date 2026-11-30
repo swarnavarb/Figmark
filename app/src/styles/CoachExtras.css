@@ -89,6 +89,7 @@
 .coachx__cells li { display: grid; gap: 1px; flex: 1 1 96px; padding: 8px 10px; background: var(--surface); }
 .coachx__cells small { font-size: var(--t-2xs); color: var(--text-faint); }
 .coachx__cells b { font-size: var(--t-md); }
+.coachx__held { margin-top: 6px; }
 .coachx__change { font-size: var(--t-2xs); font-weight: var(--w-semi); }
 .coachx__change--up { color: var(--ok); }
 .coachx__change--down { color: var(--danger-text); }
