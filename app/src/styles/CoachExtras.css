@@ -155,3 +155,12 @@
   background: var(--coral-soft); color: var(--text); font: inherit; font-size: var(--t-xs); font-weight: var(--w-semi); text-align: left; cursor: pointer;
 }
 .coachx__urgent > svg:last-child { margin-left: auto; }
+
+/* ── Where views come from ───────────────────────────────────────────── */
+
+.coachx__sources ul { display: grid; gap: 6px; margin: 0; padding: var(--s3); list-style: none; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
+.coachx__sources li { display: grid; grid-template-columns: minmax(0, 9em) 1fr 3em; align-items: center; gap: var(--s2); font-size: var(--t-xs); }
+.coachx__sources li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); }
+.coachx__sources li i { height: 8px; border-radius: var(--r-pill); background: var(--surface-2); overflow: hidden; }
+.coachx__sources li i b { display: block; height: 100%; border-radius: inherit; background: var(--violet); }
+.coachx__sources li em { font-style: normal; font-weight: var(--w-semi); text-align: right; }

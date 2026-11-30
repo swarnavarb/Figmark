@@ -1,12 +1,17 @@
 import type { Listing, Order, Post, User } from '../../shared/models.js';
 import type { ListingDraft } from '../../shared/templates.js';
 import type {
-  CoachDispute, CoachItem, CoachLateLot, CoachQuick, CoachReviews, CoachSignals, CoachWant, CoachWeek,
+  CoachDispute, CoachItem, CoachLateLot, CoachQuestion, CoachQuick, CoachReviews, CoachSignals, CoachWant, CoachWeek,
 } from '../../shared/coach.js';
 import { LOT_STAGES } from '../../shared/enums.js';
 import { STAMPS, nextReward, replayCard, rewardWords } from '../../shared/loyalty.js';
 import { isExpired } from '../../shared/payments.js';
-import { dayKey, viewsBetween } from '../../shared/seller-data.js';
+import { VIEW_SOURCE_LABELS, dayKey, isViewSource, shopWords, termMatches, viewsBetween, viewsBySource } from '../../shared/seller-data.js';
+import { dueBy, punctuality } from '../../shared/delivery-eta.js';
+import { sheetTotal } from '../../shared/profit.js';
+import { primeFor, statementFor } from './billing.js';
+import { mapLimit } from './data/lot-view.js';
+import { readSearches } from './search-log.js';
 import { verifiedChecks, fullyVerified } from '../../shared/verification.js';
 import type { Repository } from './data/repository.js';
 import { loadCards } from './loyalty.js';
@@ -56,7 +61,9 @@ export interface FeedInput {
 
 type Feeds = Partial<Pick<CoachSignals,
   'reviews' | 'disputes' | 'wants' | 'lots' | 'offers' | 'loyalty' | 'affiliates' | 'followers' | 'payouts'
-  | 'verification' | 'market' | 'posts' | 'trends' | 'restock' | 'photos' | 'quick' | 'week' | 'month'>>;
+  | 'verification' | 'market' | 'posts' | 'trends' | 'restock' | 'photos' | 'quick' | 'week' | 'month'
+  | 'repeatBuyers' | 'shipping' | 'margins' | 'questions' | 'sources' | 'searches' | 'overdue' | 'filling' | 'fees'
+  | 'prime' | 'saved'>>;
 
 /** Words too common to match anything on. */
 const STOP = new Set([
@@ -355,11 +362,17 @@ export async function coachFeeds(input: FeedInput): Promise<Feeds> {
     .map((listing) => ({ id: listing.id, title: listing.title, photo: listing.photos[0]?.thumbUrl ?? listing.photos[0]?.url ?? '' }))
     .filter((entry) => entry.photo).slice(0, 24);
 
+  /* Saved by many, bought by nobody: a price drop tells every one of them. */
+  const saved = onSale.map(item).filter((entry) => entry.saves >= SAVED_MANY && entry.sold30 === 0 && entry.ageDays >= 7)
+    .sort((a, b) => b.saves - a.saves).slice(0, 5);
+  out.saved = saved;
+
   /* What one tap can fix, with what it will change. */
   out.quick = {
     expired: all.filter((listing) => !listing.unlisted && listing.status !== 'draft' && !listing.privateFor && isExpired(listing, now))
       .slice(0, 30).map((listing) => ({ id: listing.id, title: listing.title, priceMinor: listing.priceMinor })),
-    slow: input.slow.slice(0, 20).map((entry) => ({ id: entry.id, title: entry.title, priceMinor: entry.priceMinor })),
+    slow: [...saved, ...input.slow.filter((entry) => !saved.some((first) => first.id === entry.id))]
+      .slice(0, 20).map((entry) => ({ id: entry.id, title: entry.title, priceMinor: entry.priceMinor })),
     unpaid: seesOrders ? orders.filter((order) => !isDead(order) && !isDelivered(order)
       && (order.paymentStatus === 'unpaid' || order.paymentStatus === 'partially_paid') && order.placedAt)
       .slice(0, 30).map((order) => ({ orderId: order.id, buyerName: nameOf(order.buyerId), item: order.itemName })) : [],
@@ -394,6 +407,163 @@ export async function coachFeeds(input: FeedInput): Promise<Feeds> {
         daysInMonth,
       };
     } else out.month = null;
+  }
+
+  Object.assign(out, await moreFeeds(input, { nameOf, handleOf }));
+  return out;
+}
+
+/** Saves before "many people saved it" is worth a tip. */
+const SAVED_MANY = 5;
+/** A pre-order at least this full, and not yet full, is "close". */
+const FILLING_FROM = 0.6;
+/** A search counts once it was made this often in 30 days, mostly finding nothing. */
+const SEARCHED_OFTEN = 5;
+const MOSTLY_EMPTY = 0.5;
+/** Profit under this share of the price is thin. */
+const THIN_MARGIN = 0.1;
+/** Live items whose questions are read, at most: each is one read. */
+const QUESTION_ITEMS = 40;
+
+/** The later group: repeat buyers, shipping, margins, questions, view sources, searches, overdue orders, pre-orders, fees, Prime. */
+async function moreFeeds(input: FeedInput, people: { nameOf: (id: string) => string; handleOf: (id: string) => string | null }): Promise<Feeds> {
+  const { repository, owner, storeId, seesOrders, seesMoney, now, all, onSale, orders, item } = input;
+  const nowMs = now.getTime();
+  const monthAgo = new Date(nowMs - 30 * DAY_MS).toISOString();
+  const out: Feeds = {};
+  const live = orders.filter((order) => !isDead(order) && order.placedAt);
+
+  /* Buyers who came back three times or more. */
+  if (seesOrders) {
+    const byBuyer = new Map<string, { orders: number; lastAt: string }>();
+    for (const order of live) {
+      const entry = byBuyer.get(order.buyerId) ?? { orders: 0, lastAt: '' };
+      entry.orders += 1;
+      if ((order.placedAt ?? '') > entry.lastAt) entry.lastAt = order.placedAt ?? '';
+      byBuyer.set(order.buyerId, entry);
+    }
+    out.repeatBuyers = [...byBuyer.entries()].filter(([, entry]) => entry.orders >= 3)
+      .sort((a, b) => b[1].orders - a[1].orders).slice(0, 10)
+      .map(([id, entry]) => ({ name: people.nameOf(id), handle: people.handleOf(id), orders: entry.orders, lastAt: entry.lastAt }));
+  } else out.repeatBuyers = null;
+
+  /* Orders past the day they were promised by. */
+  if (seesOrders) {
+    out.overdue = live.filter((order) => punctuality(order, now) === 'overdue').slice(0, 20).map((order) => ({
+      orderId: order.id, item: order.itemName, buyerName: people.nameOf(order.buyerId), buyerHandle: people.handleOf(order.buyerId),
+      daysLate: Math.max(1, Math.floor((nowMs - Date.parse(dueBy(order)!)) / DAY_MS)),
+    }));
+  } else out.overdue = null;
+
+  /* Free shipping, and what it cost by the items' own cost sheets. */
+  if (seesMoney && seesOrders) {
+    const byId = new Map(all.map((listing) => [listing.id, listing]));
+    const recentOrders = live.filter((order) => (order.placedAt ?? '') >= monthAgo);
+    const free = recentOrders.filter((order) => byId.get(order.listingId)?.shippingMinor === 0);
+    let cost = 0;
+    let known = false;
+    for (const order of free) {
+      const steps = byId.get(order.listingId)?.costSheet?.steps ?? [];
+      const ship = steps.filter((step) => /ship|courier|deliver|post/i.test(step.label)).reduce((sum, step) => sum + step.amountMinor, 0);
+      if (ship > 0) { known = true; cost += ship * order.quantity; }
+    }
+    const total = recentOrders.reduce((sum, order) => sum + order.quantity * order.unitPriceMinor, 0);
+    out.shipping = {
+      freeOrders30: free.length,
+      costMinor30: known ? cost : null,
+      averageOrderMinor: recentOrders.length > 0 ? Math.round(total / recentOrders.length) : 0,
+    };
+  } else out.shipping = null;
+
+  /* Live items that make little after their own costs. */
+  if (seesMoney) {
+    out.margins = onSale.filter((listing) => (listing.costSheet?.steps.length ?? 0) > 0)
+      .map((listing) => {
+        const costMinor = sheetTotal(listing.costSheet);
+        return { item: item(listing), costMinor, profitMinor: listing.priceMinor - costMinor };
+      })
+      .filter((entry) => entry.costMinor > 0 && entry.profitMinor < entry.item.priceMinor * THIN_MARGIN)
+      .sort((a, b) => a.profitMinor - b.profitMinor).slice(0, 5);
+  } else out.margins = null;
+
+  /* Buyers' questions on live items, and how fast the shop answers. */
+  {
+    const team = new Set([storeId, ...(owner.sellerProfile?.managers ?? []).map((entry) => entry.userId)]);
+    const threads = await mapLimit(onSale.slice(0, QUESTION_ITEMS), 6, async (listing) =>
+      ({ listing, comments: (await safely(() => repository.listComments(listing.id))) ?? [] }));
+    const open: CoachQuestion[] = [];
+    const waits: number[] = [];
+    for (const { listing, comments } of threads) {
+      for (const question of comments.filter((comment) => !comment.replyToId && !team.has(comment.authorId))) {
+        const answer = comments.find((comment) => comment.replyToId === question.id && team.has(comment.authorId));
+        if (answer) waits.push((Date.parse(answer.createdAt) - Date.parse(question.createdAt)) / 3_600_000);
+        else if (question.createdAt >= monthAgo) {
+          open.push({ listingId: listing.id, title: listing.title, author: question.authorName, body: question.body.slice(0, 140), at: question.createdAt });
+        }
+      }
+    }
+    waits.sort((a, b) => a - b);
+    out.questions = {
+      open: open.sort((a, b) => a.at.localeCompare(b.at)).slice(0, 10),
+      replyHours: waits.length >= 3 ? Math.max(0, waits[Math.floor(waits.length / 2)]!) : null,
+    };
+  }
+
+  /* Where the views came from in the last 30 days. */
+  {
+    const from = dayKey(nowMs - 29 * DAY_MS);
+    const to = dayKey(now);
+    const totals = new Map<string, number>();
+    for (const listing of all) {
+      for (const [source, count] of Object.entries(viewsBySource(listing.viewLog, from, to))) {
+        totals.set(source, (totals.get(source) ?? 0) + (count ?? 0));
+      }
+    }
+    const sum = [...totals.values()].reduce((a, b) => a + b, 0);
+    out.sources = sum === 0 ? [] : [...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([source, views]) => ({
+      source, views, share: Math.round((views / sum) * 100),
+      label: isViewSource(source) ? VIEW_SOURCE_LABELS[source] : 'Other',
+    }));
+  }
+
+  /* Searches about what the shop sells that mostly found nothing. */
+  {
+    const terms = await safely(() => readSearches(repository, 30, now));
+    if (terms) {
+      const about = shopWords(onSale.map((listing) => ({ title: listing.title, tags: listing.tags, category: listing.category })));
+      // A term the shop already answers - every one of its words is on one item - is not a gap.
+      const answered = (term: string) => onSale.some((listing) => {
+        const text = `${listing.title} ${listing.tags.join(' ')}`.toLowerCase();
+        return term.split(' ').every((word) => text.includes(word));
+      });
+      out.searches = Object.entries(terms)
+        .filter(([term, entry]) => entry.n >= SEARCHED_OFTEN && entry.empty / entry.n >= MOSTLY_EMPTY && termMatches(term, about) && !answered(term))
+        .sort((a, b) => b[1].n - a[1].n).slice(0, 3)
+        .map(([term, entry]) => ({ term, count: entry.n, emptyShare: Math.round((entry.empty / entry.n) * 100) }));
+    }
+  }
+
+  /* Pre-orders a few people from filling. */
+  out.filling = onSale.filter((listing) => listing.preOrder && listing.preOrder.fillThreshold > 0)
+    .map((listing) => {
+      const pre = listing.preOrder!;
+      const have = pre.filledCount + (pre.pledgedCount ?? 0);
+      return { item: item(listing), left: pre.fillThreshold - have, share: have / pre.fillThreshold };
+    })
+    .filter((entry) => entry.left > 0 && entry.share >= FILLING_FROM)
+    .sort((a, b) => a.left - b.left).slice(0, 3)
+    .map(({ item: entry, left }) => ({ item: entry, left }));
+
+  /* Platform fees, for those who may see the money. */
+  if (seesMoney) {
+    const statement = await safely(() => statementFor(repository, owner, nowMs));
+    out.fees = statement ? { owedMinor: statement.owedMinor, overdueMinor: statement.overdueMinor, nextDueAt: statement.nextDueAt, locked: statement.locked } : null;
+  } else out.fees = null;
+
+  /* The coach's own window. */
+  {
+    const prime = await safely(() => primeFor(repository, owner, nowMs));
+    out.prime = prime ? { via: prime.via, daysLeft: prime.daysLeft, followers: prime.followers, next: prime.next } : null;
   }
 
   return out;

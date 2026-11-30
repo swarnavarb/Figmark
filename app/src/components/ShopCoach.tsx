@@ -20,7 +20,7 @@ import {
 import type { PrimeStatus } from '@shared/prime';
 import {
   BriefSwitch, FixPreview, GoalCard, PhotoCheck, ReplyDrafts, ShopsLikeYours, StreakChip,
-  WeekReport, WhatIf, WhenToPost,
+  ViewSources, WeekReport, WhatIf, WhenToPost,
 } from './CoachExtras';
 import '../styles/ShopCoach.css';
 
@@ -670,6 +670,7 @@ function CoachPanel({ store, signals, plan, results, guides, view, onView, run, 
           <HealthScore health={plan.health} tone={tone} />
           <WeekReport signals={signals} health={plan.health} />
           <GoalCard store={store} signals={signals} onSaved={onReload} />
+          <ViewSources signals={signals} />
           <PhotoCheck signals={signals} />
           <section className="coachx__group" aria-label="What to do">
             <h3 className="coachx__kicker">What to do <span>best first</span></h3>
