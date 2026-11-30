@@ -440,12 +440,9 @@ export function EtaFields({ value, onChange, optional = false, suggest = null, s
   const suggested = suggest && !(Number(value.etaMin) === suggest.low && Number(value.etaMax) === suggest.high) ? suggest : null;
   const etaIssue = value.etaMin || value.etaMax ? etaProblem(etaOf(value)) : null;
   const hint = etaOf(value) && !etaIssue
-    ? inPreOrder
-      ? 'Counted from the release, or from the booking if it is already released. Your on-time rate is worked out from it.'
-      : `Buyers see "Arrives in ${etaLabel(etaOf(value))}". Your on-time rate is worked out from it.`
+    ? `Buyers see "Arrives in ${etaLabel(etaOf(value))}". Your on-time rate is worked out from it.`
     : optional ? 'Optional here: left blank, each item says its own. Days from order to the buyer having it.'
-      : inPreOrder ? 'Required. Days from the release to the buyer receiving it in hand - from the booking if it is already released.'
-        : 'Required. Days from the order being placed to the buyer receiving it in hand.';
+      : 'Required. Days from the order being placed to the buyer receiving it in hand.';
   const fields = (
     <>
       <div className="etafields">
@@ -479,12 +476,34 @@ export function EtaFields({ value, onChange, optional = false, suggest = null, s
       </span>
     </>
   );
+  // Inside the pre-order box: one row, the rules in a line beneath it.
   if (inPreOrder) {
     return (
-      <div className="field">
-        <span>🚚 Delivery time</span>
-        <span className="field__hint">{hint}</span>
-        {fields}
+      <div className="pob__row">
+        <span className="pob__label">Delivery</span>
+        <div className="pob__ctl">
+          <span className="pob__inline">
+            <input className="pob__num" type="number" inputMode="numeric" min="1" max={ETA_MAX_DAYS} step="1" aria-label="Quickest (days)"
+              placeholder={ETA_EXAMPLE[sourcing].min} value={value.etaMin} required aria-required
+              onChange={(e) => set({ etaMin: e.target.value, ...(value.etaMax === '' || Number(value.etaMax) < Number(e.target.value) ? { etaMax: e.target.value } : {}) })} />
+            <span className="pob__dim">to</span>
+            <input className="pob__num" type="number" inputMode="numeric" min={value.etaMin || 1} max={ETA_MAX_DAYS} step="1" aria-label="Longest (days)"
+              placeholder={ETA_EXAMPLE[sourcing].max} value={value.etaMax} required aria-required
+              onChange={(e) => set({ etaMax: e.target.value })} />
+            <span className="pob__dim">days</span>
+          </span>
+          {etaIssue && <span className="pob__error">{etaIssue}</span>}
+          <span className="pob__hint">
+            {suggested && (
+              <button type="button" className="pob__chip"
+                title={suggested.source === 'market' ? 'Market trend' : 'From your past orders'}
+                onClick={() => set({ etaMin: String(suggested.low), etaMax: String(suggested.high) })}>
+                💡 Use {suggested.low}–{suggested.high}
+              </button>
+            )}
+            From release (or booking, if already released). Later than the longest day counts as late.
+          </span>
+        </div>
       </div>
     );
   }
