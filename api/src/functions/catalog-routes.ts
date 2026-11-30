@@ -57,7 +57,7 @@ import {
   AFFILIATE_PARAM, SHORT_LINK_PREFIX, affiliateUnitMinor, cleanAffiliateMinor, cleanBuyerOffMinor, linkDiscountMinor,
 } from '../../../shared/affiliate.js';
 import { closeDuePreOrdersSoon, reconcilePreOrder, rosterOf, verifiedReferrer } from './preorder.js';
-import { FULL_RULES, SHORT_RULES, cutoffProblem, deliveryDaysProblem, releaseProblem, thresholdProblem } from '../../../shared/preorder.js';
+import { FULL_RULES, SHORT_RULES, cutoffProblem, releaseProblem, thresholdProblem } from '../../../shared/preorder.js';
 import { ALLOWED_TYPES, MAX_PHOTO_BYTES } from './template-routes.js';
 import { thumbNameOf } from '../storage/types.js';
 import { sniffImageType } from '../storage/sanitize.js';
@@ -960,7 +960,7 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
   const repository = await getRepository();
 
   let body: Partial<Listing> & {
-    preOrder?: { fillThreshold: number; cutoffAt: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; releaseAt?: string | null; released?: boolean; deliveryDays?: number | null };
+    preOrder?: { fillThreshold: number; cutoffAt: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; releaseAt?: string | null; released?: boolean };
     /** The store to list into; absent means the caller's own. */
     storeId?: string;
     quantityMode?: 'fixed' | 'multiple';
@@ -1048,8 +1048,7 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
       ?? (body.preOrder.whenFull !== undefined && !FULL_RULES.includes(body.preOrder.whenFull)
         ? 'Pick what happens once it fills.' : null)
       ?? (body.preOrder.released !== undefined && typeof body.preOrder.released !== 'boolean' ? 'Say whether it is already released.' : null)
-      ?? (body.preOrder.released ? null : releaseProblem(body.preOrder.releaseAt))
-      ?? deliveryDaysProblem(body.preOrder.deliveryDays);
+      ?? (body.preOrder.released ? null : releaseProblem(body.preOrder.releaseAt));
     if (problem) return error(400, 'invalid_preorder', problem);
     // Bookings are one place each: an offer that counts items together has nothing to count.
     const clash = preOrderOfferClash(cleanOffers(body.offers).offers, true);
@@ -1260,7 +1259,6 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
             // Already out: there is no date to wait for, whatever else was sent.
             ...(body.preOrder.released === true ? { released: true }
               : body.preOrder.releaseAt ? { releaseAt: new Date(body.preOrder.releaseAt).toISOString() } : {}),
-            ...(body.preOrder.deliveryDays ? { deliveryDays: Math.round(body.preOrder.deliveryDays) } : {}),
           }
         : null,
     lotId,

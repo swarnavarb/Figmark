@@ -32,7 +32,7 @@ import {
   AdvanceStrip, DealClock, EtaFields, TermsFields, etaOf, shippingMinorOf, termsBody, termsDraft, termsFromTemplate, termsProblem, thenPriceProblem,
 } from '../components/Buy';
 import { NOT_ON_PRE_ORDER, PRE_ORDER_REFUSES, shippingOfferClash } from '@shared/offers';
-import { deliveryDaysProblem, releaseProblem } from '@shared/preorder';
+import { releaseProblem } from '@shared/preorder';
 import { DEAL_DEFAULT_HOURS } from '@shared/deals';
 import {
   LBox, OptionTiles, PreOrderBox, ToggleRow, isoInDays, releaseIso, showOffers, showPreOrderSwitch, type Shape,
@@ -107,8 +107,8 @@ type SellDraft = {
   costSheet: CostSheetDraft | null; terms: ReturnType<typeof termsDraft>;
   shareToChannel: boolean; shareToFeed: boolean; preOrderMode: boolean; fillThreshold: string; preOrderDays: string;
   whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule;
-  /** Tentative release (YYYY-MM-DD) and days to deliver after it, for a pre-order. */
-  release?: string; released?: boolean; deliveryDays?: string;
+  /** Tentative release (YYYY-MM-DD), or already released, for a pre-order. */
+  release?: string; released?: boolean;
   tags: string; calc: SavedCalc | null; templateId: string; photos: PhotoDraft[];
   preLot: RouteStep[] | null; shape: Shape; lotId: string;
   /** The listing already made from this form, when only the step after it failed. */
@@ -356,7 +356,6 @@ function SellForm({ serverDraft, draftMissing }: {
   const [preOrderDays, setPreOrderDays] = useState(restored?.preOrderDays ?? '14');
   const [release, setRelease] = useState(restored?.release ?? '');
   const [released, setReleased] = useState(restored?.released ?? false);
-  const [deliveryDays, setDeliveryDays] = useState(restored?.deliveryDays ?? '');
   const [tags, setTags] = useState(restored?.tags ?? prefill?.tags?.join(', ') ?? '');
   /** A private deal's clock, in hours. */
   const [dealHours, setDealHours] = useState<number>(DEAL_DEFAULT_HOURS);
@@ -419,7 +418,7 @@ function SellForm({ serverDraft, draftMissing }: {
   const published = useRef(false);
   latest.current = {
     title, description, category, attributes, price, costSheet, terms, shareToChannel, shareToFeed,
-    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, release, released, deliveryDays, tags, calc, templateId, photos, preLot, shape, lotId,
+    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, release, released, tags, calc, templateId, photos, preLot, shape, lotId,
     createdListingId, serverDraftId, group, started,
   };
   useEffect(() => {
@@ -428,7 +427,7 @@ function SellForm({ serverDraft, draftMissing }: {
     }, 400);
     return () => window.clearTimeout(timer);
   }, [draftKey, title, description, category, attributes, price, costSheet, terms, shareToChannel, shareToFeed,
-    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, release, released, deliveryDays, tags, calc, templateId, photos, preLot, shape, lotId,
+    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, release, released, tags, calc, templateId, photos, preLot, shape, lotId,
     createdListingId, group]);
   useEffect(() => () => {
     if (!published.current && latest.current) writeDraft(draftKey, latest.current);
@@ -491,7 +490,7 @@ function SellForm({ serverDraft, draftMissing }: {
     const timer = window.setTimeout(autoSaveNow, 2500);
     return () => window.clearTimeout(timer);
   }, [autoSaveNow, title, description, category, attributes, price, costSheet, terms, shareToChannel, shareToFeed,
-    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, release, released, deliveryDays, tags, calc, templateId, photos, preLot, shape, lotId, group]);
+    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, release, released, tags, calc, templateId, photos, preLot, shape, lotId, group]);
 
   // Saved calculations, lots and templates are a verified seller's: an
   // unverified one is not allowed to read them, so the form does not ask.
@@ -675,8 +674,10 @@ function SellForm({ serverDraft, draftMissing }: {
   }, [preOrderMode, deal, terms.offers]);
   useEffect(() => { if (!preOrderMode) setPreOrderDropped(false); }, [preOrderMode]);
   const releaseIssue = preOrderMode && !deal
-    ? (released ? null : releaseProblem(release ? releaseIso(release) : '')) ?? deliveryDaysProblem(deliveryDays === '' ? '' : Number(deliveryDays))
+    ? (released ? null : releaseProblem(release ? releaseIso(release) : ''))
     : null;
+  /** One delivery time for the item: in the pre-order box while it is one, on its own otherwise. */
+  const preOrdering = preOrderMode && !deal;
   const canPublish = title.trim().length > 2 && priceMinor >= MIN_PRICE_MINOR && priceMinor <= MAX_PRICE_MINOR && !etaIssue
     && !shippingClash && !thenIssue && groupNeeded.length === 0;
   // Everything still standing between this form and a listing, said at once
@@ -700,6 +701,10 @@ function SellForm({ serverDraft, draftMissing }: {
   const facts = factsOf({ category, condition, attributes: answers });
   // The lot is the answer: in one means import, out of one means in hand.
   const effectiveSourcing: Sourcing = shape === 'single' ? 'in_hand' : 'import';
+  const eta = (
+    <EtaFields value={terms} onChange={setTerms} suggest={shopDays?.delivery[effectiveSourcing] ?? null} sourcing={effectiveSourcing}
+      inPreOrder={preOrdering} />
+  );
   const chosenTemplate = templates.find((row) => row.id === templateId) ?? null;
   /** Quick Fill is on while a template is picked; its lot steps only travel then. */
   const quickFill = Boolean(chosenTemplate);
@@ -719,7 +724,6 @@ function SellForm({ serverDraft, draftMissing }: {
 
   /** What is switched on under "More options", said on the fold. */
   function moreSummary(): string[] {
-    const preOrdering = preOrderMode && !deal;
     return [
       preOrdering ? `Pre-order · ${fillThreshold || 2} bookings` : null,
       terms.advance ? `${Number(terms.advancePercent) || 20}% advance` : null,
@@ -782,6 +786,12 @@ function SellForm({ serverDraft, draftMissing }: {
       }
       if (groupNeeded.length > 0 && title.trim().length > 2) {
         document.querySelector<HTMLElement>('.pcs-edit, .pcs-pick')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+      // A pre-order's delivery time sits in its box, under "More options": open it first.
+      if (title.trim().length > 2 && etaIssue && preOrdering && priceMinor >= MIN_PRICE_MINOR && priceMinor <= MAX_PRICE_MINOR) {
+        setMore(true);
+        requestAnimationFrame(() => document.querySelector<HTMLElement>('#sell-eta input')?.focus());
         return;
       }
       document.querySelector<HTMLElement>(title.trim().length <= 2 ? '#sell-title' : etaIssue && priceMinor >= MIN_PRICE_MINOR && priceMinor <= MAX_PRICE_MINOR ? '#sell-eta input' : '#sell-price')
@@ -850,7 +860,6 @@ function SellForm({ serverDraft, draftMissing }: {
               whenShort,
               whenFull,
               ...(released ? { released: true } : release ? { releaseAt: releaseIso(release) } : {}),
-              ...(deliveryDays ? { deliveryDays: Math.round(Number(deliveryDays)) } : {}),
             }
           : null,
         sourcing: effectiveSourcing,
@@ -1186,8 +1195,9 @@ function SellForm({ serverDraft, draftMissing }: {
             {where === 'import' && <ServiceNudge kind="forwarder" lead="Need it shipped in? Compare forwarders" />}
           </LBox>
 
-          {/* Asked of every item, never folded away: it is what buyers ask first. */}
-          <div id="sell-eta"><EtaFields value={terms} onChange={setTerms} suggest={shopDays?.delivery[effectiveSourcing] ?? null} sourcing={effectiveSourcing} /></div>
+          {/* Asked of every item: it is what buyers ask first. A pre-order asks
+              it inside its own box instead, next to the release it waits on. */}
+          {!preOrdering && <div id="sell-eta">{eta}</div>}
 
           {deal && <DealClock hours={dealHours} onChange={setDealHours} />}
 
@@ -1208,7 +1218,8 @@ function SellForm({ serverDraft, draftMissing }: {
                   units={fillThreshold} onUnits={setFillThreshold}
                   closes={preOrderDays} onCloses={setPreOrderDays}
                   whenShort={whenShort} onWhenShort={setWhenShort} whenFull={whenFull} onWhenFull={setWhenFull}
-                  release={release} onRelease={setRelease} released={released} onReleased={setReleased} deliveryDays={deliveryDays} onDeliveryDays={setDeliveryDays}
+                  release={release} onRelease={setRelease} released={released} onReleased={setReleased}
+                  delivery={preOrdering ? <div id="sell-eta">{eta}</div> : null}
                   onShowOffers={showOffers}
                   notice={preOrderDropped ? <p className="notice notice--warn" role="status">{PRE_ORDER_REFUSES} It was taken off this item.</p> : null} />
               )}
