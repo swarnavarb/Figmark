@@ -620,7 +620,9 @@ export interface PreOrderEdit {
   whenFull?: PreOrderFullRule;
   /** Tentative release date; null clears it. Changeable at any time: launches slip. */
   releaseAt?: string | null;
-  /** Days from release to delivery; null clears it. */
+  /** Already released: clears any release date. */
+  released?: boolean;
+  /** Delivery time in days; null clears it. */
   deliveryDays?: number | null;
 }
 
@@ -654,7 +656,8 @@ export async function editPreOrder(
   }
   if (edit.whenShort !== undefined && !SHORT_RULES.includes(edit.whenShort)) return { refusal: 'Pick what happens if it comes up short.' };
   if (edit.whenFull !== undefined && !FULL_RULES.includes(edit.whenFull)) return { refusal: 'Pick what happens once it fills.' };
-  const dateProblem = (edit.releaseAt !== undefined ? releaseProblem(edit.releaseAt) : null)
+  if (edit.released !== undefined && typeof edit.released !== 'boolean') return { refusal: 'Say whether it is already released.' };
+  const dateProblem = (edit.releaseAt !== undefined && edit.released !== true ? releaseProblem(edit.releaseAt) : null)
     ?? (edit.deliveryDays !== undefined ? deliveryDaysProblem(edit.deliveryDays) : null);
   if (dateProblem) return { refusal: dateProblem };
 
@@ -671,9 +674,14 @@ export async function editPreOrder(
   if (edit.fillThreshold !== undefined && next.fillThreshold > preOrder.fillThreshold) next.nearlyNotifiedAt = null;
   if (edit.whenShort !== undefined) next.whenShort = edit.whenShort;
   if (edit.whenFull !== undefined) next.whenFull = edit.whenFull;
+  if (edit.released !== undefined) next.released = edit.released;
   if (edit.releaseAt !== undefined) next.releaseAt = edit.releaseAt ? new Date(edit.releaseAt).toISOString() : null;
+  // A released item has no date to wait for; a date given means it is not out yet.
+  if (next.released) next.releaseAt = null;
+  else if (edit.releaseAt) next.released = false;
   if (edit.deliveryDays !== undefined) next.deliveryDays = edit.deliveryDays ? Math.round(edit.deliveryDays) : null;
-  const releaseMoved = (next.releaseAt ?? null) !== (preOrder.releaseAt ?? null);
+  const releaseMoved = (next.releaseAt ?? null) !== (preOrder.releaseAt ?? null)
+    || Boolean(next.released) !== Boolean(preOrder.released);
   const deliveryMoved = (next.deliveryDays ?? null) !== (preOrder.deliveryDays ?? null);
 
   const expiresAt = listing.expiresAt && edit.cutoffAt !== undefined ? later(listing.expiresAt, next.cutoffAt) : listing.expiresAt;
@@ -692,9 +700,9 @@ export async function editPreOrder(
       edit.cutoffAt !== undefined && next.cutoffAt !== preOrder.cutoffAt
         ? `bookings close ${new Date(next.cutoffAt).toUTCString().slice(0, 16)}` : null,
       releaseMoved
-        ? next.releaseAt ? `it is now expected to release around ${new Date(next.releaseAt).toUTCString().slice(5, 16)}` : 'the release date is to be confirmed'
+        ? next.released ? 'it is now released' : next.releaseAt ? `it is now expected to release around ${new Date(next.releaseAt).toUTCString().slice(5, 16)}` : 'the release date is to be confirmed'
         : null,
-      deliveryMoved && next.deliveryDays ? `delivery takes about ${next.deliveryDays} days after release` : null,
+      deliveryMoved && next.deliveryDays ? `the delivery time is now ${next.deliveryDays} days` : null,
     ].filter(Boolean);
     if (said.length > 0) {
       await notify(repository, audience, {

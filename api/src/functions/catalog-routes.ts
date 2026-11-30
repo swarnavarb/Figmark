@@ -960,7 +960,7 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
   const repository = await getRepository();
 
   let body: Partial<Listing> & {
-    preOrder?: { fillThreshold: number; cutoffAt: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; releaseAt?: string | null; deliveryDays?: number | null };
+    preOrder?: { fillThreshold: number; cutoffAt: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; releaseAt?: string | null; released?: boolean; deliveryDays?: number | null };
     /** The store to list into; absent means the caller's own. */
     storeId?: string;
     quantityMode?: 'fixed' | 'multiple';
@@ -1047,7 +1047,8 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
         ? 'Pick what happens if it comes up short.' : null)
       ?? (body.preOrder.whenFull !== undefined && !FULL_RULES.includes(body.preOrder.whenFull)
         ? 'Pick what happens once it fills.' : null)
-      ?? releaseProblem(body.preOrder.releaseAt)
+      ?? (body.preOrder.released !== undefined && typeof body.preOrder.released !== 'boolean' ? 'Say whether it is already released.' : null)
+      ?? (body.preOrder.released ? null : releaseProblem(body.preOrder.releaseAt))
       ?? deliveryDaysProblem(body.preOrder.deliveryDays);
     if (problem) return error(400, 'invalid_preorder', problem);
     // Bookings are one place each: an offer that counts items together has nothing to count.
@@ -1256,7 +1257,9 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
             cutoffAt: new Date(body.preOrder.cutoffAt).toISOString(),
             whenShort: body.preOrder.whenShort ?? 'cancel',
             whenFull: body.preOrder.whenFull ?? 'keep_open',
-            ...(body.preOrder.releaseAt ? { releaseAt: new Date(body.preOrder.releaseAt).toISOString() } : {}),
+            // Already out: there is no date to wait for, whatever else was sent.
+            ...(body.preOrder.released === true ? { released: true }
+              : body.preOrder.releaseAt ? { releaseAt: new Date(body.preOrder.releaseAt).toISOString() } : {}),
             ...(body.preOrder.deliveryDays ? { deliveryDays: Math.round(body.preOrder.deliveryDays) } : {}),
           }
         : null,

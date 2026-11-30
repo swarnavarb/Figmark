@@ -4710,6 +4710,16 @@ await check('a pre-order carries a tentative release date and days to deliver, a
   assert.equal(cleared.jsonBody.preOrder.releaseAt, null);
   const bad = await editPreOrder(req({ headers: auth, params: { id }, body: { deliveryDays: -3 } }), ctx);
   assert.equal(bad.status, 409);
+  // Already out: no date to wait for, even one sent alongside.
+  const out = await editPreOrder(req({ headers: auth, params: { id }, body: { released: true, releaseAt: later } }), ctx);
+  assert.equal(out.status, 200, JSON.stringify(out.jsonBody));
+  assert.equal(out.jsonBody.preOrder.released, true);
+  assert.equal(out.jsonBody.preOrder.releaseAt, null);
+  const madeOut = await openCampaign(5, 'Released campaign', { released: true, releaseAt: 'not a date', deliveryDays: 4 });
+  const outView = (await readPreOrder(req({ params: { id: madeOut } }), ctx)).jsonBody.preOrder;
+  assert.equal(outView.released, true);
+  assert.equal(outView.releaseAt, null);
+  assert.equal(outView.deliveryDays, 4);
 });
 
 await check('a closed campaign takes no bookings, and closing calls off the ones it had', async () => {
