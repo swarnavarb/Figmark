@@ -788,25 +788,23 @@ await check('message drafts are short, kind and name the person', () => {
   assert.match(coach.replyText('late_lot', { shop: 'Toy Den', name: 'Asha', lot: 'Guangzhou run', days: 4 }), /about 4 days late/);
 });
 
-await check('prefs: a streak counts cleared days in a row, hidden tips stay away, goals are checked', () => {
+await check('prefs: a streak counts cleared days in a row, the brief is switched, goals are checked', () => {
   const day = 86_400_000;
   const now = Date.parse('2026-11-29T06:00:00Z');
   let prefs;
   for (let n = 3; n >= 0; n -= 1) prefs = prefsLib.notePrefs(prefs, { now: now - n * day, urgent: 0, health: 70, postHour: 19 }) ?? prefs;
   assert.equal(prefsLib.prefsView(prefs, now).streak, 4);
   assert.equal(prefsLib.notePrefs(prefs, { now, urgent: 0, health: 70, postHour: 19 }), null, 'nothing new: nothing written');
-  prefs = prefsLib.applyPrefsChange(prefs, { dismiss: 'engage' }, now, 19);
-  assert.deepEqual(prefsLib.prefsView(prefs, now).dismissed, ['engage']);
-  assert.deepEqual(prefsLib.prefsView(prefs, now + 22 * day).dismissed, [], 'back after three weeks');
-  const hidden = coach.coachPlan(healthy({ prefs: prefsLib.prefsView(prefs, now) })).tips.map((tip) => tip.id);
-  assert.ok(!hidden.includes('engage'), 'a hidden kind is not shown');
+  prefs = prefsLib.applyPrefsChange(prefs, { brief: true }, now, 19);
+  assert.equal(prefsLib.prefsView(prefs, now).brief, true);
+  assert.equal(prefs.briefHour, 19, 'the brief goes at the best hour to post');
   assert.equal(typeof prefsLib.cleanPrefsChange({ goalMinor: 5 }), 'string', 'a goal under ₹1 is refused');
   assert.deepEqual(prefsLib.cleanPrefsChange({ goalMinor: 50_000_00 }), { goalMinor: 50_000_00 });
 });
 
 await check('the goal: behind pace brings a catch-up tip', () => {
   const tips = coach.coachPlan(healthy({
-    prefs: { goalMinor: 100_000_00, brief: false, dismissed: [], streak: 0, bestStreak: 0, healthLastWeek: null },
+    prefs: { goalMinor: 100_000_00, brief: false, streak: 0, bestStreak: 0, healthLastWeek: null },
     month: { salesMinor: 20_000_00, dayOfMonth: 20, daysInMonth: 30 },
   })).tips;
   assert.match(tips.find((tip) => tip.id === 'goal').title, /₹80,000 to go/);
@@ -822,7 +820,7 @@ await check('GET /api/me/coach carries the new feeds, and the settings save', as
   assert.equal(goal.jsonBody.prefs.goalMinor, 75_000_00);
   const brief = await coachPrefsRoute(req({ headers: shop.headers, body: { brief: true } }), ctx);
   assert.equal(brief.jsonBody.prefs.brief, true);
-  const bad = await coachPrefsRoute(req({ headers: shop.headers, body: { dismiss: 'DROP TABLE' } }), ctx);
+  const bad = await coachPrefsRoute(req({ headers: shop.headers, body: { goalMinor: 'DROP TABLE' } }), ctx);
   assert.equal(bad.status, 400);
   // The brief goes once a day, at the shop's hour.
   const repository = await getRepository();

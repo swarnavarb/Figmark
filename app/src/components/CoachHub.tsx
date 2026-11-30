@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { CoachSignals } from '@shared/coach';
+import type { CoachFixKind, CoachSignals, ReplyKind } from '@shared/coach';
 import type { Listing } from '@shared/models';
 import type { StoreAccess } from '@shared/stores';
 import { FIX_KIND_LABELS } from '@shared/listing-fix';
@@ -37,7 +37,12 @@ export interface AttentionRow {
   /** A listing's own photo, for a listing Figmark sent back. */
   photo?: string | null;
   go: () => void;
+  /** Something to do right from the row: a fix with its preview, or messages the coach writes. */
+  action?: RowAction;
 }
+
+/** A row's own button: a fix (with a preview first) or the messages to send. */
+export type RowAction = { label: string; fix: CoachFixKind } | { label: string; reply: ReplyKind };
 
 /** Notices about selling: the shop's orders, payments, disputes, listings and pre-orders. */
 const SELL_KINDS = new Set([
@@ -143,15 +148,17 @@ export function useAttention(store: StoreAccess, signals: CoachSignals | null, o
         : ` Reply within ${hours < 48 ? `${Math.max(1, Math.round(hours))}h` : `${Math.round(hours / 24)} days`}, or it can close against you.`;
       out.push({ id: `dispute:${dispute.id}`, level: 'now', icon: 'bell', title: `Reply to ${dispute.buyerName}'s dispute`,
         line: `About "${dispute.item}".${when}`,
-        go: goTo(`/dispute/${encodeURIComponent(dispute.id)}`) });
+        go: goTo(`/dispute/${encodeURIComponent(dispute.id)}`), action: { label: 'Write the message', reply: 'dispute' } });
     }
     for (const lot of signals.lots?.late ?? []) {
       out.push({ id: `late:${lot.id}`, level: 'now', icon: 'truck', title: `${lot.name} is ${plural(lot.daysLate, 'day')} late`,
-        line: `${plural(lot.buyers, 'buyer')} waiting. Send them an update with a new date.`, go: goTo(`/lot/${encodeURIComponent(lot.id)}`) });
+        line: `${plural(lot.buyers, 'buyer')} waiting. Send them an update with a new date.`, go: goTo(`/lot/${encodeURIComponent(lot.id)}`),
+        action: { label: 'Message buyers', reply: 'late_lot' } });
     }
     for (const review of signals.reviews?.low.slice(0, 2) ?? []) {
       out.push({ id: `review:${review.orderId}`, level: 'soon', icon: 'star', title: `${review.rating}★ review from ${review.buyerName}`,
-        line: `For "${review.item}". Message them and offer to fix it.`, go: goTo(`/order/${encodeURIComponent(review.orderId)}`) });
+        line: `For "${review.item}". Message them and offer to fix it.`, go: goTo(`/order/${encodeURIComponent(review.orderId)}`),
+        action: { label: 'Write to buyer', reply: 'low_review' } });
     }
     const endingOffers = signals.offers?.endingToday ?? [];
     if (endingOffers.length > 0) {
@@ -175,7 +182,8 @@ export function useAttention(store: StoreAccess, signals: CoachSignals | null, o
     }
     if (orders && orders.unpaid > 0) {
       out.push({ id: 'unpaid', level: 'soon', icon: 'bank', title: `${plural(orders.unpaid, 'order')} not paid yet`,
-        line: 'A friendly reminder usually does it.', go: () => tab('payments', '&show=unpaid') });
+        line: 'A friendly reminder usually does it.', go: () => tab('payments', '&show=unpaid'),
+        action: (signals.quick?.unpaid.length ?? 0) > 0 ? { label: 'Remind them', fix: 'remind' } : undefined });
     }
     const noLot = (orders?.noLot ?? 0) + listings.importsNoLot;
     if (noLot > 0) {
@@ -223,7 +231,14 @@ export function useAttention(store: StoreAccess, signals: CoachSignals | null, o
     }
     if (listings.expired > 0) {
       out.push({ id: 'expired', level: 'later', icon: 'tag', title: `${plural(listings.expired, 'listing')} expired`,
-        line: 'Relist the ones still worth selling.', go: () => tab('items', '&shelf=expired') });
+        line: 'Relist the ones still worth selling.', go: () => tab('items', '&shelf=expired'),
+        action: (signals.quick?.expired.length ?? 0) > 0 ? { label: 'Put back on sale', fix: 'relist' } : undefined });
+    }
+    const slow = signals.quick?.slow ?? [];
+    if (slow.length > 0) {
+      out.push({ id: 'slow', level: 'later', icon: 'rising', title: `${plural(slow.length, 'item')} not selling`,
+        line: 'Looked at but not bought, or not opened in two weeks. A small price drop can move them.',
+        go: () => tab('items'), action: { label: 'Drop price 10%', fix: 'reprice' } });
     }
     if (listings.drafts > 0) {
       out.push({ id: 'drafts', level: 'later', icon: 'compose', title: `${plural(listings.drafts, 'draft')} not listed`,
@@ -265,8 +280,10 @@ export function useUpdates() {
  * The panel's first tab: what needs the shop, then the latest sell news.
  * Two short lists one under the other, never tabs inside a tab.
  */
-export function AttentionView({ rows, updates, onLeave }: {
+export function AttentionView({ rows, updates, onLeave, onAction }: {
   rows: AttentionRow[]; updates: AppNotification[] | null; onLeave: () => void;
+  /** Opens a row's fix or messages, in the panel. */
+  onAction?: (action: RowAction) => void;
 }) {
   const navigate = useNavigate();
   const open = (entry: AppNotification) => {
@@ -300,6 +317,11 @@ export function AttentionView({ rows, updates, onLeave }: {
                 </span>
                 <Icon name="right" size={16} />
               </button>
+              {row.action && onAction && (
+                <button type="button" className="coachhub__act" onClick={() => onAction(row.action!)}>
+                  <Icon name={'fix' in row.action ? 'bolt' : 'message'} size={12} /> {row.action.label}
+                </button>
+              )}
             </li>
           ))}
         </ul>

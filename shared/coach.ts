@@ -263,8 +263,6 @@ export interface CoachPrefsView {
   goalMinor: number | null;
   /** A daily brief by push notification at the shop's best hour. */
   brief: boolean;
-  /** Kinds of tip the seller said were not useful, hidden for a while. */
-  dismissed: string[];
   /** Days in a row with nothing urgent left, and the best run so far. */
   streak: number;
   bestStreak: number;
@@ -884,20 +882,13 @@ export function weekPlan(signals: CoachSignals, best: BestTime): PlanDay[] {
   return [...plan.slice(today), ...plan.slice(0, today)];
 }
 
-/** A tip's kind: its id without the item it names, so "unseen:lst_1" and "unseen:lst_2" are one kind. */
-export function tipKind(id: string): string {
-  return id.split(':')[0] ?? id;
-}
-
 /** Everything the panel shows, from the server's counts. */
 export function coachPlan(
   signals: CoachSignals,
   learn: { nudges?: Record<string, number>; fatigue?: Record<string, number> } = {},
 ): CoachPlan {
   // What the measured results have taught, on top of the rules (coach-learn.ts).
-  // Kinds of tip the seller said were not useful stay away for a while.
-  const dismissed = new Set(signals.prefs?.dismissed ?? []);
-  const tips = applyLearning(coachTips(signals).filter((tip) => !dismissed.has(tipKind(tip.id))), learn.nudges ?? {}, learn.fatigue ?? {});
+  const tips = applyLearning(coachTips(signals), learn.nudges ?? {}, learn.fatigue ?? {});
   const best = bestTime(signals.timing);
   const health = shopHealth(signals);
   const urgent = tips.filter((tip) => tip.area === 'urgent').length;
