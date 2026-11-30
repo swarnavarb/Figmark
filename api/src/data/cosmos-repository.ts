@@ -16,7 +16,7 @@ import type {
 } from '../../../shared/models.js';
 import { handleKey } from '../../../shared/handles.js';
 import type { StoreKind } from '../../../shared/service-stores.js';
-import { newestOrder, popularity, searchWords } from '../../../shared/catalog.js';
+import { BUMP_TOP_MS, newestOrder, popularity, searchWords } from '../../../shared/catalog.js';
 import type { CosmosConfig } from '../config.js';
 import type { BackendStatus, CatalogQuery, OrderFigures, PostPageOptions, Repository, SellerCardSource } from './repository.js';
 import { BUMP_COOLDOWN_MS, feedOrder, inPage, sessionDigest } from './repository.js';
@@ -2179,8 +2179,8 @@ export class CosmosRepository implements Repository {
     const whereSql = 'SELECT * FROM c WHERE ' + (clauses.length > 0 ? clauses.join(' AND ') : 'true') + searched;
     const bound = { parameters };
     const options = query.sellerId ? { partitionKey: query.sellerId } : undefined;
-    const read = (sql: string) =>
-      this.container('listings').items.query<Listing>({ query: sql, parameters: bound.parameters }, options).fetchAll();
+    const read = (sql: string, extra: { name: string; value: string }[] = []) =>
+      this.container('listings').items.query<Listing>({ query: sql, parameters: [...bound.parameters, ...extra] }, options).fetchAll();
 
     // A bump is recency without rewriting createdAt, and Cosmos cannot ORDER BY
     // "the later of two fields". So "newest" also reads the latest bumps and
@@ -2189,7 +2189,9 @@ export class CosmosRepository implements Repository {
     const [listed, bumped] = await Promise.all([
       read(whereSql + catalogOrder(query.sort)),
       ranked
-        ? read(whereSql + ' AND IS_DEFINED(c.bumpedAt) AND NOT IS_NULL(c.bumpedAt) ORDER BY c.bumpedAt DESC OFFSET 0 LIMIT @limit')
+        // Only bumps still within their day at the top; an older bump ranks by when it was listed.
+        ? read(whereSql + ' AND IS_DEFINED(c.bumpedAt) AND NOT IS_NULL(c.bumpedAt) AND c.bumpedAt >= @bumpSince ORDER BY c.bumpedAt DESC OFFSET 0 LIMIT @limit',
+          [{ name: '@bumpSince', value: new Date(Date.now() - BUMP_TOP_MS).toISOString() }])
         : Promise.resolve({ resources: [] as Listing[] }),
     ]);
     if (!ranked) return listed.resources;

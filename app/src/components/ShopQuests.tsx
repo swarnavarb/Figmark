@@ -124,7 +124,7 @@ export function ShopQuests({ store }: { store: StoreAccess }) {
       const result = await bumpItem(listing);
       if (!result) return;
       setData((current) => (current ? { ...current, view: { ...current.view, bumps: result.bumps } } : current));
-      toast(`${listing.title} is back at the top of the feed.`, 'ok');
+      toast(`${listing.title} is at the top of the feed for 24 hours.`, 'ok');
     } catch (err) {
       toast(err instanceof ApiRequestError ? err.message : 'Could not bump that.', 'error');
     } finally {
@@ -237,7 +237,7 @@ export function ShopQuests({ store }: { store: StoreAccess }) {
           <h3><Glyph name="bolt" size={15} /> Share or bump an item</h3>
           <InfoTip label="About sharing and bumping">
             <b>Share or bump</b>
-            <p>Share sends a picture of the item with a link. Bump spends one of the shop's bump points to put it back at the top of the feed - the same as Bump on the item's own page.</p>
+            <p>Share sends a picture of the item with a link. Bump spends one of the shop's bump points to put it at the top of the feed for 24 hours - the same as Bump on the item's own page.</p>
           </InfoTip>
         </div>
         {!items ? <SkeletonText lines={3} /> : items.length === 0 ? (

@@ -275,16 +275,29 @@ interface FreshnessShape {
   sellerId: string;
 }
 
-/** When an item last came to the top: its bump, or when it was listed. */
-export function freshness(listing: FreshnessShape): string {
-  return listing.bumpedAt && listing.bumpedAt > listing.createdAt ? listing.bumpedAt : listing.createdAt;
+/**
+ * How long a bump keeps an item at the top. After that it goes back to where
+ * it was listed: a bump is a day in the spotlight, not a new listing date.
+ */
+export const BUMP_TOP_MS = 24 * 3_600_000;
+
+/**
+ * When an item last came to the top: a bump from the last 24 hours, or when
+ * it was listed. Editing never moves it - only `createdAt` and a recent
+ * `bumpedAt` count, and an edit changes neither.
+ */
+export function freshness(listing: FreshnessShape, now = Date.now()): string {
+  const bumped = listing.bumpedAt && listing.bumpedAt > listing.createdAt
+    && now - Date.parse(listing.bumpedAt) < BUMP_TOP_MS ? listing.bumpedAt : null;
+  return bumped ?? listing.createdAt;
 }
 
 /**
  * The "newest" order of the Buy tab: whatever went up most recently leads,
- * whether it was just listed or just bumped. The same for every reader -
- * following a shop does not push its older stock above a new listing.
+ * whether it was just listed or bumped in the last day. The same for every
+ * reader - following a shop does not push its older stock above a new listing.
  */
 export function newestOrder(a: FreshnessShape, b: FreshnessShape): number {
-  return freshness(b).localeCompare(freshness(a));
+  const now = Date.now();
+  return freshness(b, now).localeCompare(freshness(a, now));
 }
