@@ -167,6 +167,25 @@ export function useAttention(store: StoreAccess, signals: CoachSignals | null, o
       out.push({ id: 'questions', level: 'now', icon: 'message', title: `${plural(questions.length, 'question')} to answer`,
         line: `${first.author} on "${first.title}": "${first.body}"`, go: goTo(`/listing/${encodeURIComponent(first.listingId)}`) });
     }
+    // Chats to the shop where the other person spoke last: each one, oldest wait first.
+    const chats = signals.messages;
+    if (chats && chats.total > 0) {
+      const CHATS_SHOWN = 3;
+      const as = shop.handle ? `?as=${encodeURIComponent(shop.handle)}` : '';
+      for (const chat of chats.waiting.slice(0, CHATS_SHOWN)) {
+        const hours = (now - Date.parse(chat.since)) / HOUR;
+        out.push({
+          id: `chat:${chat.handle}`, level: hours >= 24 ? 'now' : 'soon', icon: 'message',
+          title: `Reply to ${chat.name}${chat.count > 1 ? ` (${chat.count} messages)` : ''}`,
+          line: `"${chat.last}" · sent ${timeAgo(chat.since)}${chat.unread ? ' · not read yet' : ''}`,
+          go: goTo(`/messages/${encodeURIComponent(chat.handle)}${as}`),
+        });
+      }
+      if (chats.total > CHATS_SHOWN) {
+        out.push({ id: 'chat:more', level: 'soon', icon: 'message', title: `${plural(chats.total - CHATS_SHOWN, 'more chat')} waiting for a reply`,
+          line: 'Open your messages to answer them.', go: goTo('/social?view=messages') });
+      }
+    }
     for (const lot of signals.lots?.late ?? []) {
       out.push({ id: `late:${lot.id}`, level: 'now', icon: 'truck', title: `${lot.name} is ${plural(lot.daysLate, 'day')} late`,
         line: `${plural(lot.buyers, 'buyer')} waiting. Send them an update with a new date.`, go: goTo(`/lot/${encodeURIComponent(lot.id)}`),
