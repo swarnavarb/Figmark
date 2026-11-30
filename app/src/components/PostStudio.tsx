@@ -418,7 +418,11 @@ function TermsField({ value, onChange }: { value: string; onChange: (value: stri
 }
 
 /** What a studio can open already set up with. */
-export type StudioPresets = { stock?: boolean; prize?: boolean; spread?: SpreadAbout; spreadAmounts?: DriveAmounts };
+export type StudioPresets = {
+  stock?: boolean; prize?: boolean; spread?: SpreadAbout; spreadAmounts?: DriveAmounts;
+  /** An item not yet published: the drive is handed back rather than posted, and started once the item is live. */
+  spreadLater?: (body: NewPost) => void;
+};
 
 export function PostStudio({
   mode: start, storeId = null, storeName = null, forumId = null, figmark = false, presets = {}, onClose, onPosted,
@@ -688,7 +692,7 @@ export function PostStudio({
       if (topOn && !paise(topPrize)) return 'Set the bonus, or turn it off';
       if (spreadOn === 'drop' && !pickedDrop) return 'Pick the live drop';
       if (spreadOn === 'drop' && dropDone && timing !== 'after') return 'That drop has ended: pick After';
-      if (spreadOn === 'listing' && !spreadItem) return 'Pick the item';
+      if (spreadOn === 'listing' && !spreadItem && !presets.spreadLater) return 'Pick the item';
       return null;
     }
     if (voting) {
@@ -809,6 +813,13 @@ export function PostStudio({
           ...(figmark ? { host: 'figmark' as const } : { terms: tc }),
         },
       };
+    }
+    // For an item still being listed: kept with its form, and posted the moment it is live.
+    if (mode === 'spread' && presets.spreadLater) {
+      draft.keep(body.photoUrls ?? []);
+      presets.spreadLater(body);
+      setBusy(false);
+      return;
     }
     try {
       const { post } = await api.createPost(body);
@@ -1010,7 +1021,7 @@ export function PostStudio({
                 when: spreadOn === 'drop' && timing !== 'after' ? TIMING_LABELS[timing]
                   : `${label(DRIVE_HOURS, driveHours) ?? ''} left`,
                 about: spreadOn === 'drop' ? (pickedDrop?.name ?? 'your live drop')
-                  : spreadOn === 'listing' ? ((ownItems ?? []).find((item) => item.id === spreadItem)?.title ?? 'this item')
+                  : spreadOn === 'listing' ? ((ownItems ?? []).find((item) => item.id === spreadItem)?.title ?? (about?.kind === 'listing' ? about.title : 'this item'))
                     : (storeName ?? 'your shop'),
               } : null,
             }} />
@@ -1256,8 +1267,15 @@ export function PostStudio({
                   <p>Want more people? Spread the word. Want more sales of an item? Affiliate.</p>
                 </InfoTip>
               </p>
-              <Choice label="What are people sharing" value={spreadOn} onChange={setSpreadOn}
-                options={[{ id: 'shop', label: '🏪 Your shop' }, { id: 'drop', label: '⚡ A live drop' }, { id: 'listing', label: '🏷️ An item' }]} />
+              {/* Opened from an item: it is about that item, so there is nothing to choose. */}
+              {about?.kind === 'listing' ? (
+                <p className="pstudio__note">
+                  <span>🏷️ People share <b>{about.title || 'this item'}</b>{presets.spreadLater ? ' - it starts the moment the item is live.' : '.'}</span>
+                </p>
+              ) : (
+                <Choice label="What are people sharing" value={spreadOn} onChange={setSpreadOn}
+                  options={[{ id: 'shop', label: '🏪 Your shop' }, { id: 'drop', label: '⚡ A live drop' }, { id: 'listing', label: '🏷️ An item' }]} />
+              )}
               {spreadOn === 'drop' && (
                 drops === null ? <p className="faint">Loading your live drops…</p>
                   : drops.length === 0 ? <p className="pstudio__note"><Icon name="bolt" size={14} /> No live drops coming up. Plan one first, then spread the word about it.</p>
@@ -1286,7 +1304,7 @@ export function PostStudio({
                       </>
                     )
               )}
-              {spreadOn === 'listing' && (
+              {spreadOn === 'listing' && about?.kind !== 'listing' && (
                 <label className="field">
                   <span>The item</span>
                   <select value={spreadItem} onChange={(event) => setSpreadItem(event.target.value)}>
@@ -1488,7 +1506,7 @@ export function PostStudio({
             {busy ? 'Posting…' : mode === 'photo' ? (spots.length ? `Post flex · ${spots.length} tagged` : 'Post')
               : mode === 'compare' ? 'Post before & after' : mode === 'question' ? 'Ask'
               : mode === 'debate' ? 'Start the debate' : mode === 'poll' ? 'Start the poll'
-                : mode === 'guess' ? 'Start guessing' : mode === 'spread' ? 'Start spreading' : 'Launch competition'}
+                : mode === 'guess' ? 'Start guessing' : mode === 'spread' ? (presets.spreadLater ? 'Start when live' : 'Start spreading') : 'Launch competition'}
           </button>
         </div>
       </div>

@@ -17,6 +17,7 @@ import type {
 import { handleKey } from '../../../shared/handles.js';
 import type { StoreKind } from '../../../shared/service-stores.js';
 import { BUMP_TOP_MS, newestOrder, popularity, searchWords } from '../../../shared/catalog.js';
+import { settleDeal } from '../../../shared/deals.js';
 import type { CosmosConfig } from '../config.js';
 import type { BackendStatus, CatalogQuery, OrderFigures, PostPageOptions, Repository, SellerCardSource } from './repository.js';
 import { BUMP_COOLDOWN_MS, feedOrder, inPage, sessionDigest } from './repository.js';
@@ -2194,8 +2195,8 @@ export class CosmosRepository implements Repository {
           [{ name: '@bumpSince', value: new Date(Date.now() - BUMP_TOP_MS).toISOString() }])
         : Promise.resolve({ resources: [] as Listing[] }),
     ]);
-    if (!ranked) return listed.resources;
-    const resources = [...new Map([...listed.resources, ...bumped.resources].map((l) => [l.id, l])).values()];
+    if (!ranked) return listed.resources.map((l) => settleDeal(l));
+    const resources = [...new Map([...listed.resources, ...bumped.resources].map((l) => [l.id, settleDeal(l)])).values()];
     return resources.sort(newestOrder).slice(0, limit);
   }
 
@@ -2212,7 +2213,9 @@ export class CosmosRepository implements Repository {
   }
 
   async getListing(id: string): Promise<Listing | null> {
-    return this.readById<Listing>('listings', id);
+    // At the price that applies now: a deal that has ended reads at its full price.
+    const listing = await this.readById<Listing>('listings', id);
+    return listing ? settleDeal(listing) : null;
   }
 
   async createListing(listing: Listing): Promise<Listing> {
@@ -2262,7 +2265,7 @@ export class CosmosRepository implements Repository {
         parameters: [{ name: '@lotId', value: lotId }],
       })
       .fetchAll();
-    return resources;
+    return resources.map((l) => settleDeal(l));
   }
 
   async assignListingsToLot(
@@ -2420,7 +2423,7 @@ export class CosmosRepository implements Repository {
         throw error;
       });
       if (!resource) return null;
-      const next = change(resource);
+      const next = change(settleDeal(resource));
       if (!next) return null;
       try {
         const { resource: saved } = await item.replace<Listing>(next, {

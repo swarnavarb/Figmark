@@ -399,8 +399,8 @@ export function planSuggestions(input: PlanInput): PlanSuggestion[] {
   if (input.shopKnown && !input.anyDrive) {
     out.push({
       id: 'spread', icon: '📣', goals: ['new_buyers'],
-      title: 'Start Spread the word for your shop',
-      why: 'For a few days, pay store credit for each new buyer people bring. Good for a new shop or before a drop.',
+      title: 'Start Spread the word for this item',
+      why: 'For a few days, pay store credit for each new buyer people bring by sharing this item. Good for a new shop or a fresh listing.',
       action: { type: 'start_spread' },
     });
   }
