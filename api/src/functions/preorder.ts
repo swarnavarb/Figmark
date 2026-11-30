@@ -2,11 +2,12 @@ import { repriceBasket } from '../offers.js';
 import { returnSpentStoreCredit } from './placement.js';
 import type { Listing, Order, Pledge, PreOrder, PreOrderFullRule, PreOrderShortRule } from '../../../shared/models.js';
 import { isCancelledLike } from '../../../shared/orders.js';
+import { deliveredAtOf } from '../../../shared/delivery-eta.js';
 import { personRef, type PartyRef } from '../../../shared/parties.js';
 import { rupees } from '../../../shared/payments.js';
 import {
   DECISION_HOURS, FULL_RULES, NEARLY_FRACTION, SHORT_RULES, cutoffProblem, fullRuleOf, isGoingAhead, preOrderView,
-  shortRuleOf, thresholdProblem, releaseProblem, type PreOrderState, type PreOrderView,
+  shortRuleOf, thresholdProblem, releaseProblem, releaseWindow, etaStartOf, monthIso, type PreOrderState, type PreOrderView,
 } from '../../../shared/preorder.js';
 import type { getRepository } from '../data/index.js';
 import { callOffOrder } from './call-off.js';
@@ -672,7 +673,7 @@ export async function editPreOrder(
   if (edit.whenShort !== undefined) next.whenShort = edit.whenShort;
   if (edit.whenFull !== undefined) next.whenFull = edit.whenFull;
   if (edit.released !== undefined) next.released = edit.released;
-  if (edit.releaseAt !== undefined) next.releaseAt = edit.releaseAt ? new Date(edit.releaseAt).toISOString() : null;
+  if (edit.releaseAt !== undefined) next.releaseAt = edit.releaseAt ? monthIso(new Date(edit.releaseAt).toISOString()) : null;
   // A released item has no date to wait for; a date given means it is not out yet.
   if (next.released) next.releaseAt = null;
   else if (edit.releaseAt) next.released = false;
@@ -695,9 +696,16 @@ export async function editPreOrder(
       edit.cutoffAt !== undefined && next.cutoffAt !== preOrder.cutoffAt
         ? `bookings close ${new Date(next.cutoffAt).toUTCString().slice(0, 16)}` : null,
       releaseMoved
-        ? next.released ? 'it is now released' : next.releaseAt ? `it is now expected to release around ${new Date(next.releaseAt).toUTCString().slice(5, 16)}` : 'the release date is to be confirmed'
+        ? next.released ? 'it is now released' : next.releaseAt ? `it is now expected to release around ${releaseWindow(next.releaseAt)?.label}` : 'the release month is to be confirmed'
         : null,
     ].filter(Boolean);
+    // The delivery time of every order still on its way counts from the new release.
+    if (releaseMoved) {
+      const from = etaStartOf(next);
+      await Promise.all(orders
+        .filter((order) => order.placedAt && !isCancelledLike(order.status) && !deliveredAtOf(order) && (order.etaFromAt ?? null) !== from)
+        .map((order) => repository.updateOrder({ ...order, etaFromAt: from })));
+    }
     if (said.length > 0) {
       await notify(repository, audience, {
         kind: 'preorder_changed',

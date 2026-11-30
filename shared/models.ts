@@ -2147,6 +2147,12 @@ export interface Order extends BaseDocument {
    * listing cannot move it. The on-time rate measures the order against this.
    */
   deliveryEta?: DeliveryEta | null;
+  /**
+   * Where the delivery time starts counting, when not from placing the order:
+   * a pre-order's days count from the end of its release window. Moves with
+   * the release when the seller moves it.
+   */
+  etaFromAt?: string | null;
   /** Every payment as its own dated transaction; balances are summed from these. */
   payments?: PaymentRecord[];
   /** Money paid over the balance, held for the seller to refund. */

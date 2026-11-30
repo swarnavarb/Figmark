@@ -149,29 +149,93 @@ export function preOrderView(
   };
 }
 
-/** Why a tentative release date cannot be this, or null when it can. Empty is allowed. */
+/*
+ * The release is a month, never a day: a launch is not the seller's to
+ * promise to the day. It is stored as the first of that month (UTC) and read
+ * back in UTC, so no timezone moves it into the month before. Buyers are told
+ * a two-month window - the month and the one after - because launches slip.
+ */
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** A month as a number that counts up: year * 12 + month. */
+const monthIndex = (at: Date): number => at.getUTCFullYear() * 12 + at.getUTCMonth();
+
+/** "2026-11" (as the month picker holds it) as the stored time: the first of that month, UTC. */
+export function monthIso(month: string): string {
+  const match = /^(\d{4})-(\d{2})/.exec(month);
+  return match ? new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, 1)).toISOString() : month;
+}
+
+/** The stored time back as "2026-11", for the picker. */
+export function monthOf(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const at = new Date(iso);
+  return Number.isFinite(at.getTime()) ? `${at.getUTCFullYear()}-${String(at.getUTCMonth() + 1).padStart(2, '0')}` : '';
+}
+
+/** "Nov 2026": a picker option. */
+export function monthLabel(month: string): string {
+  const at = new Date(monthIso(month));
+  return Number.isFinite(at.getTime()) ? `${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}` : month;
+}
+
+/** The months a seller can pick, as "2026-11", from this month on. */
+export function releaseMonths(now = Date.now()): string[] {
+  const start = monthIndex(new Date(now));
+  const count = Math.floor(MAX_RELEASE_DAYS / 30.5);
+  return Array.from({ length: count }, (_, i) => {
+    const index = start + i;
+    return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
+  });
+}
+
+/**
+ * The window buyers are told: "Nov–Dec 2026", or "Dec 2026–Jan 2027" across a
+ * year, and when it ends - the last moment of the second month.
+ */
+export function releaseWindow(releaseAt: string | null | undefined): { label: string; endsAt: string } | null {
+  const at = releaseAt ? new Date(releaseAt) : null;
+  if (!at || !Number.isFinite(at.getTime())) return null;
+  const year = at.getUTCFullYear();
+  const month = at.getUTCMonth();
+  const next = new Date(Date.UTC(year, month + 1, 1));
+  const label = next.getUTCFullYear() === year
+    ? `${MONTHS[month]}–${MONTHS[next.getUTCMonth()]} ${year}`
+    : `${MONTHS[month]} ${year}–${MONTHS[next.getUTCMonth()]} ${next.getUTCFullYear()}`;
+  return { label, endsAt: new Date(Date.UTC(year, month + 2, 1) - 1).toISOString() };
+}
+
+/** Why a release month cannot be this, or null when it can. Empty is allowed. */
 export function releaseProblem(releaseAt: unknown, now = Date.now()): string | null {
   if (releaseAt === undefined || releaseAt === null || releaseAt === '') return null;
-  const at = typeof releaseAt === 'string' ? Date.parse(releaseAt) : NaN;
-  if (!Number.isFinite(at)) return 'Pick a date for when it is expected to release.';
-  // The day itself counts: a release "today" is still to come.
-  if (at < now - 86_400_000) return 'The expected release date has to be today or later.';
-  if (at > now + MAX_RELEASE_DAYS * 86_400_000) return `The expected release can be at most ${MAX_RELEASE_DAYS / 365} years away.`;
+  const at = typeof releaseAt === 'string' ? new Date(releaseAt) : null;
+  if (!at || !Number.isFinite(at.getTime())) return 'Pick the month it is expected to release.';
+  if (monthIndex(at) < monthIndex(new Date(now))) return 'The expected release month has to be this month or later.';
+  if (at.getTime() > now + MAX_RELEASE_DAYS * 86_400_000) return `The expected release can be at most ${MAX_RELEASE_DAYS / 365} years away.`;
   return null;
 }
 
-const shortDate = (at: number): string =>
-  new Date(at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+/**
+ * When it comes, in one line a buyer reads. With the item's delivery time:
+ * "Arrives in 41–48 days, after the release around Nov–Dec 2026", or
+ * "Already released · arrives in 41–48 days from booking". Never a day: the
+ * release is a month and said as a window. Null when the seller said nothing.
+ */
+export function releaseLine(view: Pick<PreOrderView, 'releaseAt' | 'released'>, eta?: string | null): string | null {
+  if (view.released) return eta ? `Already released · arrives in ${eta} from booking` : 'Already released';
+  const window = releaseWindow(view.releaseAt);
+  if (!window) return null;
+  return eta ? `Arrives in ${eta}, after the release around ${window.label}` : `Expected to release around ${window.label}`;
+}
 
 /**
- * When it comes, in one line a buyer reads: "Expected to release around 12
- * Jan 2027", or "Already released". The delivery time is the item's own, said
- * beside it. Null when the seller said nothing.
+ * Where a pre-order's delivery time starts counting: the end of its release
+ * window, when the item is not out yet. Null when it counts from the booking.
  */
-export function releaseLine(view: Pick<PreOrderView, 'releaseAt' | 'released'>): string | null {
-  if (view.released) return 'Already released';
-  const at = view.releaseAt ? Date.parse(view.releaseAt) : NaN;
-  return Number.isFinite(at) ? `Expected to release around ${shortDate(at)}` : null;
+export function etaStartOf(preOrder: Pick<PreOrder, 'releaseAt' | 'released'> | null | undefined): string | null {
+  if (!preOrder || preOrder.released) return null;
+  return releaseWindow(preOrder.releaseAt)?.endsAt ?? null;
 }
 
 /**
