@@ -13,3 +13,5 @@
 .qinfo:hover, .qinfo.is-on { color: var(--text); border-color: var(--violet-lit); background: rgba(124, 58, 237, 0.18); }
 .qinfo:focus-visible { outline: 2px solid var(--violet-lit); outline-offset: 2px; }
 .qinfo__bubble p b { color: #fff; }
+.qinfo__bubble ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; color: #C9C2EA; }
+.qinfo__bubble li b { color: #fff; }

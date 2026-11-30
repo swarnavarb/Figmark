@@ -19,6 +19,7 @@ import { OfferCenter } from './OfferCenter';
 import { givesFreeShipping, shippingOfferClash, type ListingOffer } from '@shared/offers';
 import type { TemplateTerms } from '@shared/templates';
 import { useToast } from './Feedback';
+import { InfoTip } from './InfoTip';
 import '../styles/Buy.css';
 import type { DayRange } from '@shared/step-days';
 import type { Sourcing } from '@shared/enums';
@@ -506,9 +507,9 @@ export function EtaFields({ value, onChange, optional = false, suggest = null, s
   const suggested = suggest && !(Number(value.etaMin) === suggest.low && Number(value.etaMax) === suggest.high) ? suggest : null;
   const etaIssue = value.etaMin || value.etaMax ? etaProblem(etaOf(value)) : null;
   const hint = etaOf(value) && !etaIssue
-    ? `Buyers see "Arrives in ${etaLabel(etaOf(value))}". Your on-time rate is worked out from it.`
+    ? <>Buyers see &ldquo;Arrives in {etaLabel(etaOf(value))}&rdquo;. <DeliveryInfo /></>
     : optional ? 'Optional here: left blank, each item says its own. Days from order to the buyer having it.'
-      : 'Required. Days from the order being placed to the buyer receiving it in hand.';
+      : <>Required. Days from order to the buyer having it. <DeliveryInfo /></>;
   const fields = (
     <>
       <div className="etafields">
@@ -537,43 +538,56 @@ export function EtaFields({ value, onChange, optional = false, suggest = null, s
         </span>
       )}
       {etaIssue && <span className="notice notice--error">{etaIssue}</span>}
-      <span className="field__hint">
-        Orders that reach the buyer after the longest day count as late on your shop's on-time rate.
-      </span>
     </>
   );
-  // Inside the pre-order box: one row, the rules in a line beneath it.
+  // Inside the pre-order box: one row; what the numbers mean is behind the ⓘ.
   if (inPreOrder) {
     return (
       <div className="pob__row">
-        <span className="pob__label">Delivery</span>
+        <span className="pob__label">Delivery <DeliveryInfo preOrder /></span>
         <div className="pob__ctl">
           <span className="pob__inline">
             <input className="pob__num" type="number" inputMode="numeric" min="1" max={ETA_MAX_DAYS} step="1" aria-label="Quickest (days)"
               placeholder={ETA_EXAMPLE[sourcing].min} value={value.etaMin} required aria-required
               onChange={(e) => set({ etaMin: e.target.value, ...(value.etaMax === '' || Number(value.etaMax) < Number(e.target.value) ? { etaMax: e.target.value } : {}) })} />
-            <span className="pob__dim">to</span>
+            <span className="pob__dim">–</span>
             <input className="pob__num" type="number" inputMode="numeric" min={value.etaMin || 1} max={ETA_MAX_DAYS} step="1" aria-label="Longest (days)"
               placeholder={ETA_EXAMPLE[sourcing].max} value={value.etaMax} required aria-required
               onChange={(e) => set({ etaMax: e.target.value })} />
             <span className="pob__dim">days</span>
           </span>
+          {suggested && (
+            <button type="button" className="pob__chip"
+              title={suggested.source === 'market' ? 'Market trend' : 'From your past orders'}
+              onClick={() => set({ etaMin: String(suggested.low), etaMax: String(suggested.high) })}>
+              💡 Use {suggested.low}–{suggested.high} days · {suggested.source === 'market' ? 'market trend' : 'your past orders'}
+            </button>
+          )}
           {etaIssue && <span className="pob__error">{etaIssue}</span>}
-          <span className="pob__hint">
-            {suggested && (
-              <button type="button" className="pob__chip"
-                title={suggested.source === 'market' ? 'Market trend' : 'From your past orders'}
-                onClick={() => set({ etaMin: String(suggested.low), etaMax: String(suggested.high) })}>
-                💡 Use {suggested.low}–{suggested.high}
-              </button>
-            )}
-            From release (or booking, if already released). Later than the longest day counts as late.
-          </span>
         </div>
       </div>
     );
   }
   return <LBox icon="🚚" title="Delivery time" hint={hint}>{fields}</LBox>;
+}
+
+/**
+ * What the delivery days mean, in plain words, behind a small ⓘ: when the
+ * counting starts, and what happens if a parcel is later than the longest day.
+ */
+function DeliveryInfo({ preOrder = false }: { preOrder?: boolean }) {
+  return (
+    <InfoTip label="How delivery time works">
+      <p><b>How many days until the buyer has it in hand.</b></p>
+      {preOrder ? (
+        <ul>
+          <li>Not out yet? The days start <b>after the release month</b>.</li>
+          <li>Already released? The days start <b>the day they book</b>.</li>
+        </ul>
+      ) : <p>The days start the day they order.</p>}
+      <p>If it arrives <b>after the longest day</b>, it counts as late. Too many late parcels lower your shop&rsquo;s on-time score, which buyers can see.</p>
+    </InfoTip>
+  );
 }
 
 /**
