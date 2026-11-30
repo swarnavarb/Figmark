@@ -40,6 +40,7 @@ import { EmptyState, ErrorNotice, Icon, Thumb, leadPhoto } from '../components/u
 import { SellerLevel, SellerTick, WelcomePanel } from '../components/Trust';
 import { useSave } from '../components/useSave';
 import { formatMoney, timeAgo } from '../format';
+import { useMasonry } from '../masonry';
 import { useRecentlyViewed } from '../recentViews';
 import {
   AlertMe, DAY_CHOICES, FilterChips, FilterSheet, RecentRail, priceLabel, sheetCount, type FilterValues,
@@ -385,6 +386,7 @@ export function FeedPage() {
   const preOrders = useMemo(() => preOrderPicks(rated), [rated]);
   const base = feedView ? { demand, ending: endingSoon, earn, preorder: preOrders }[feedView] : rated;
   const shown = rarityFilter ? base.filter((listing) => listing.rarity.tier === rarityFilter) : base;
+  const masonry = useMasonry();
   const [drawn, sentinel] = useProgressive(shown.length, `${params.toString()}`);
   const fillingLots = useFillingLots();
   const drops = useDrops();
@@ -640,7 +642,7 @@ export function FeedPage() {
         {browsing && <ServiceGrid providers={providers} />}
         </>
       ) : (
-        <div className="grid qgrid">
+        <div className="grid qgrid" ref={masonry}>
           {shown.slice(0, drawn).map((listing, n) => (
             <Fragment key={listing.id}>
               <LootCard listing={listing} priority={n < 2} />
@@ -885,6 +887,10 @@ export const LootCard = memo(function LootCard({ listing, priority = false }: { 
   // A closed campaign stays on the listing; the card only advertises one still taking bookings.
   const view = isTakingBookings(listing.preOrder) ? preOrderView(listing.preOrder!) : null;
   const left = listing.quantityMode === 'multiple' ? null : listing.quantityAvailable;
+  // The clock in the meta line already says when it ends; saying it again is a wasted line.
+  const why = rarity.reasons
+    .filter((reason) => rarity.hoursLeft === null || !(reason.startsWith('Ends in') || reason === 'Last hour'))
+    .slice(0, 2);
   const wasPrice = rarity.priceDropPercent
     ? Math.max(...(listing.priceHistory ?? []).map((entry) => entry.priceMinor))
     : null;
@@ -964,9 +970,7 @@ export const LootCard = memo(function LootCard({ listing, priority = false }: { 
           </span>
         )}
 
-        {rarity.reasons.length > 0 && (
-          <span className="qloot__why">{rarity.reasons.slice(0, 2).join(' · ')}</span>
-        )}
+        {why.length > 0 && <span className="qloot__why">{why.join(' · ')}</span>}
 
         {/* The store, then its level under it: side by side they never fit a phone's half-width card. */}
         {listing.seller && (

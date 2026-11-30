@@ -6168,6 +6168,10 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
    service card shifts the count by one) is filled by the next card instead of
    left as a hole. */
 .grid.qgrid { gap: var(--s3); grid-auto-flow: row dense; }
+/* Masonry (useMasonry): rows cut into 2px tracks, each card spanning its own
+   height, so a short card leaves no hole under it beside a tall one. The row
+   gap is folded into each span. */
+.grid.qgrid.is-masonry { grid-auto-rows: 2px; row-gap: 0; align-items: start; }
 .qloot {
   --qr: var(--border); --qr-glow: transparent; --qr-text: var(--violet-text);
   display: flex; flex-direction: column; position: relative; overflow: hidden;
