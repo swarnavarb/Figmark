@@ -17,13 +17,13 @@ import {
 import type { SavedCalc } from '@shared/profit';
 import type { RouteStep } from '@shared/routes';
 import type { Lot, PreOrderFullRule, PreOrderShortRule } from '@shared/models';
-import { fillFrom, type PostTemplate } from '@shared/templates';
+import { MAX_LISTING_DRAFTS, draftExpiryWords, fillFrom, type PostTemplate } from '@shared/templates';
 import { PhotoManager } from '../components/PhotoManager';
 import {
   PhotoGroupBox, emptyGroup, groupBody, groupPriceMinor, groupProblems, mixedProblems, type BulkFact, type MixedFact, type PhotoGroup,
 } from '../components/PieceEditor';
 import { CategoryFields } from '../components/CategoryFields';
-import { ApiRequestError, api, type LotSummary, type PhotoDraft } from '../api';
+import { ApiRequestError, api, type DraftCard, type LotSummary, type PhotoDraft } from '../api';
 import { ErrorNotice, Icon, Modal, Thumb, leadPhoto } from '../components/ui';
 import { formatDate, formatMoney } from '../format';
 import { useSession } from '../session';
@@ -428,9 +428,9 @@ function SellForm({ serverDraft, draftMissing }: {
      too - on the Drafts shelf, on every device - without pressing Save. One
      save at a time; a change made while one is on its way is saved after it.
      A private deal is never a draft, and a published form has nothing to keep. */
-  const [autoSave, setAutoSave] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
-  const autoRef = useRef<{ running: boolean; again: boolean; last: string | null; id: string | null }>({
-    running: false, again: false, last: null, id: restored?.serverDraftId ?? serverDraft?.id ?? null,
+  const [autoSave, setAutoSave] = useState<'idle' | 'saving' | 'saved' | 'failed' | 'full'>('idle');
+  const autoRef = useRef<{ running: boolean; again: boolean; last: string | null; id: string | null; full: boolean }>({
+    running: false, again: false, last: null, id: restored?.serverDraftId ?? serverDraft?.id ?? null, full: false,
   });
   const busyRef = useRef(false);
   busyRef.current = busy;
@@ -438,6 +438,8 @@ function SellForm({ serverDraft, draftMissing }: {
   const autoSaveNow = useCallback(() => {
     const auto = autoRef.current;
     if (deal || published.current || busyRef.current || !latest.current) return;
+    // All the shop's draft places are taken: a new one is not kept until one is freed.
+    if (auto.full && !auto.id) return;
     const form = latest.current;
     if (!form.title.trim() && form.photos.length === 0) return;
     const snapshot = JSON.stringify({ ...form, serverDraftId: null });
@@ -457,7 +459,13 @@ function SellForm({ serverDraft, draftMissing }: {
         setServerDraftId(result.draft.id);
         setAutoSave('saved');
       })
-      .catch(() => { if (!published.current) setAutoSave('failed'); })
+      .catch((err: unknown) => {
+        if (published.current) return;
+        if (err instanceof ApiRequestError && err.code === 'too_many_drafts') {
+          auto.full = true;
+          setAutoSave('full');
+        } else setAutoSave('failed');
+      })
       .finally(() => {
         auto.running = false;
         if (auto.again) { auto.again = false; autoSaveNow(); }
@@ -469,6 +477,7 @@ function SellForm({ serverDraft, draftMissing }: {
       autoRef.current.last = JSON.stringify({ ...latest.current, serverDraftId: null });
     }
     setAutoSave((now) => (now === 'saved' ? 'idle' : now));
+    if (autoRef.current.full && !autoRef.current.id) return;
     const timer = window.setTimeout(autoSaveNow, 2500);
     return () => window.clearTimeout(timer);
   }, [autoSaveNow, title, description, category, attributes, price, costSheet, terms, shareToChannel, shareToFeed,
@@ -848,14 +857,14 @@ function SellForm({ serverDraft, draftMissing }: {
         }
         published.current = true;
         clearDraft(draftKey);
-        if (serverDraftId) await api.deleteDraft(serverDraftId, storeId).catch(() => undefined);
+        if (serverDraftId) await api.deleteDraft(serverDraftId, storeId, true).catch(() => undefined);
         navigate(`/messages/${encodeURIComponent(deal.handle)}?as=${encodeURIComponent(deal.as)}`, { replace: true });
         return;
       }
       published.current = true;
       clearDraft(draftKey);
       // Published, so it is no longer a draft anywhere.
-      if (serverDraftId) await api.deleteDraft(serverDraftId, storeId).catch(() => undefined);
+      if (serverDraftId) await api.deleteDraft(serverDraftId, storeId, true).catch(() => undefined);
       if (another.current) {
         // A clean form for the next one, saying what just went up.
         navigate(`/sell${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`, { replace: true, state: { listed: { id: listingId, title: title.trim() } } });
@@ -973,6 +982,10 @@ function SellForm({ serverDraft, draftMissing }: {
               and already on the last template used. A row of names to tap
               rather than a switch and a dropdown: one tap, and "None" to let
               it go. */}
+          {!deal && !serverDraftId && !title.trim() && photos.length === 0 && (
+            <DraftStart storeId={storeId} />
+          )}
+
           {verified && showRest && (
             <LBox icon="⚡" title="Quick fill" hint="Start from a quick fill - everything stays editable.">
               <QuickFillPicker templates={templates} value={quickFill ? templateId : ''}
@@ -1170,6 +1183,12 @@ function SellForm({ serverDraft, draftMissing }: {
                 Still needs {[...basicsNeeded, ...missing.map((field) => field.label.replace(/\?$/, '').toLowerCase())].join(', ')}.
               </p>
             )}
+            {autoSave === 'full' && !serverDraftId && (
+              <p className="sellform__full" role="status">
+                Your {MAX_LISTING_DRAFTS} drafts are full, so this one is not saved.{' '}
+                {shopHome === '/shop' ? <Link to="/shop?tab=items&shelf=drafts">Publish or delete a draft</Link> : 'Publish or delete a draft'} to keep it.
+              </p>
+            )}
             <div className="sellform__btns">
               <button type="button" className="btn btn--ghost sellform__peek" onClick={() => setPeek(true)}>Preview</button>
               {!deal && (
@@ -1239,4 +1258,35 @@ function lotWhere(lot: Lot): string {
   const at = currentStepOf(lot);
   if (at < lotOffset(route)) return 'Filling';
   return renderStepText(route.steps[at]?.name ?? 'Filling', { origin: lot.originCountry, destination: lot.destinationCountry });
+}
+
+/**
+ * Start from a draft: the shop's saved drafts, on a fresh form, one tap each.
+ * Hidden once the form has a title or a photo, so it never gets in the way of
+ * a listing already being typed.
+ */
+function DraftStart({ storeId }: { storeId?: string }) {
+  const [drafts, setDrafts] = useState<DraftCard[] | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void api.drafts(storeId).then((result) => { if (!cancelled) setDrafts(result.drafts); }).catch(() => { if (!cancelled) setDrafts([]); });
+    return () => { cancelled = true; };
+  }, [storeId]);
+  if (!drafts || drafts.length === 0) return null;
+  const store = storeId ? `store=${encodeURIComponent(storeId)}&` : '';
+  return (
+    <LBox icon="📝" title="Start from a draft" hint={`${drafts.length} of ${MAX_LISTING_DRAFTS} drafts saved. Pick one to carry on, or start fresh below.`}>
+      <div className="draftstart">
+        {drafts.map((draft) => (
+          <Link key={draft.id} className="draftstart__item" to={`/sell?${store}draft=${encodeURIComponent(draft.id)}`}>
+            <Thumb seed={draft.id} label={draft.title || 'Draft'} photo={draft.photoUrl ? { url: draft.photoUrl } : null} className="thumb draftstart__art" />
+            <span className="draftstart__text">
+              <b>{draft.title || 'Untitled draft'}</b>
+              <span>{[draft.priceMinor ? formatMoney(draft.priceMinor) : null, draftExpiryWords(draft.createdAt)].filter(Boolean).join(' · ')}</span>
+            </span>
+          </Link>
+        ))}
+      </div>
+    </LBox>
+  );
 }

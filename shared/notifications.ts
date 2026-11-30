@@ -103,6 +103,7 @@ const CATEGORY_OF: Record<NotificationKind, NotificationCategory> = {
   order_cancelled: 'orders',
   service_store: 'orders',
   commission: 'orders',
+  coach_brief: 'orders',
 
   payment_claimed: 'payments',
   payment_received: 'payments',

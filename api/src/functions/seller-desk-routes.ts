@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type HttpResponseInit, type InvocationContext } from '@azure/functions';
-import { MAX_DRAFT_BYTES, MAX_LISTING_DRAFTS, type ListingDraft } from '../../../shared/templates.js';
+import { DRAFT_KEEP_DAYS, MAX_DRAFT_BYTES, MAX_LISTING_DRAFTS, draftDeletesAt, type ListingDraft } from '../../../shared/templates.js';
+import type { Repository } from '../data/repository.js';
+import { releaseDraftPhotos } from '../storage/release.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { deleteListingRoute, editListingRoute } from './catalog-routes.js';
@@ -125,6 +127,37 @@ async function batchListings(request: HttpRequest, context: InvocationContext) {
 
 /* ── Drafts ────────────────────────────────────────────────────────────── */
 
+const DAY_MS = 86_400_000;
+
+/** The moment before which a draft is past keeping. */
+const keepCutoff = (now = Date.now()) => new Date(now - DRAFT_KEEP_DAYS * DAY_MS).toISOString();
+
+/** A shop's drafts with any past keeping deleted first - record, form and photos. */
+async function liveDrafts(repository: Repository, shopId: string): Promise<ListingDraft[]> {
+  const all = await repository.listListingDrafts(shopId);
+  const cutoff = keepCutoff();
+  const old = all.filter((draft) => draft.createdAt < cutoff);
+  if (old.length === 0) return all;
+  for (const draft of old) await repository.deleteListingDraft(shopId, draft.id);
+  await releaseDraftPhotos(old, repository);
+  return all.filter((draft) => draft.createdAt >= cutoff);
+}
+
+/**
+ * The clock's daily sweep: every shop's drafts past keeping are deleted for
+ * good, with their photos. Returns how many drafts went.
+ */
+export async function sweepOldDrafts(repository: Repository, now = Date.now()): Promise<number> {
+  const old = await repository.listListingDraftsCreatedBefore(keepCutoff(now), 500);
+  if (old.length === 0) return 0;
+  for (const draft of old) await repository.deleteListingDraft(draft.sellerId, draft.id);
+  await releaseDraftPhotos(old, repository);
+  return old.length;
+}
+
+/** What a shelf card carries: everything but the form, and the day it is deleted. */
+const cardOf = ({ form: _form, ...card }: ListingDraft) => ({ ...card, deletesAt: draftDeletesAt(card.createdAt) });
+
 /** GET /api/me/drafts?store= - listings started and not yet published. */
 async function listDrafts(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
@@ -132,14 +165,14 @@ async function listDrafts(request: HttpRequest, _context: InvocationContext) {
   const repository = await getRepository();
   const shop = await listingShop(request, user.id, repository);
   if ('refusal' in shop) return shop.refusal;
-  const drafts = await repository.listListingDrafts(shop.shopId);
+  const drafts = await liveDrafts(repository, shop.shopId);
   // The shelf draws a card from the summary; the form comes with one draft, when it is opened.
   const id = request.query.get('id');
   if (id) {
     const draft = drafts.find((entry) => entry.id === id);
-    return draft ? json(200, { draft }) : error(404, 'not_found', 'No such draft.');
+    return draft ? json(200, { draft: { ...draft, deletesAt: draftDeletesAt(draft.createdAt) } }) : error(404, 'not_found', 'No such draft.');
   }
-  return json(200, { drafts: drafts.map(({ form: _form, ...card }) => card) });
+  return json(200, { drafts: drafts.map(cardOf), max: MAX_LISTING_DRAFTS, keepDays: DRAFT_KEEP_DAYS });
 }
 
 /**
@@ -169,8 +202,8 @@ async function saveDraft(request: HttpRequest, _context: InvocationContext) {
   const lead = photos.find((photo) => photo?.isPrimary) ?? photos[0];
 
   const existing = typeof body?.id === 'string' ? await repository.getListingDraft(shop.shopId, body.id) : null;
-  if (!existing && (await repository.listListingDrafts(shop.shopId)).length >= MAX_LISTING_DRAFTS) {
-    return error(409, 'too_many_drafts', `A shop keeps up to ${MAX_LISTING_DRAFTS} drafts. Publish or delete one first.`);
+  if (!existing && (await liveDrafts(repository, shop.shopId)).length >= MAX_LISTING_DRAFTS) {
+    return error(409, 'too_many_drafts', `You can keep up to ${MAX_LISTING_DRAFTS} drafts. Publish or delete one to save this one.`);
   }
   const now = new Date().toISOString();
   const draft: ListingDraft = {
@@ -187,8 +220,7 @@ async function saveDraft(request: HttpRequest, _context: InvocationContext) {
     updatedAt: now,
   };
   await repository.saveListingDraft(draft);
-  const { form: _form, ...card } = draft;
-  return json(200, { draft: card });
+  return json(200, { draft: cardOf(draft) });
 }
 
 /** POST /api/me/drafts/{id}/delete?store= - published, or given up on. */
@@ -200,8 +232,13 @@ async function deleteDraft(request: HttpRequest, _context: InvocationContext) {
   const repository = await getRepository();
   const shop = await listingShop(request, user.id, repository);
   if ('refusal' in shop) return shop.refusal;
+  // Published: the listing now names the photos, so there is nothing to release.
+  const body = await request.json().catch(() => null) as { published?: unknown } | null;
+  const draft = body?.published === true ? null : await repository.getListingDraft(shop.shopId, id);
   // Gone already is the answer that was wanted.
   await repository.deleteListingDraft(shop.shopId, id);
+  // Deleted for good: its photos go too, unless something else still shows them.
+  if (draft) await releaseDraftPhotos([draft], repository);
   return json(200, { deleted: id });
 }
 

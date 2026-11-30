@@ -173,5 +173,29 @@ export interface ListingDraft extends BaseDocument {
 }
 
 /** How many drafts one shop keeps, and how big one may be. */
-export const MAX_LISTING_DRAFTS = 50;
+export const MAX_LISTING_DRAFTS = 5;
 export const MAX_DRAFT_BYTES = 60_000;
+
+/**
+ * How long a draft is kept, from when it was first saved. After that it is
+ * deleted for good - the record, everything typed in it, and its photos - so
+ * a half-written listing never sits in the database forever.
+ */
+export const DRAFT_KEEP_DAYS = 90;
+const DAY_MS = 86_400_000;
+
+/** When a draft is deleted, from when it was first saved. */
+export function draftDeletesAt(createdAt: string): string {
+  return new Date(Date.parse(createdAt) + DRAFT_KEEP_DAYS * DAY_MS).toISOString();
+}
+
+/** Whole days left before a draft is deleted; 0 on its last day. */
+export function draftDaysLeft(createdAt: string, now = Date.now()): number {
+  return Math.max(0, Math.ceil((Date.parse(draftDeletesAt(createdAt)) - now) / DAY_MS) - 1);
+}
+
+/** "Deletes in 12 days", "Deletes tomorrow", "Deletes today". */
+export function draftExpiryWords(createdAt: string, now = Date.now()): string {
+  const left = draftDaysLeft(createdAt, now);
+  return left === 0 ? 'Deletes today' : left === 1 ? 'Deletes tomorrow' : `Deletes in ${left} days`;
+}

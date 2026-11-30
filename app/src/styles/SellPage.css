@@ -52,3 +52,13 @@
     box-shadow: 0 -10px 24px rgba(0, 0, 0, 0.45);
   }
 }
+
+/* Start from a draft: the shop's saved drafts as a short tap list. */
+.draftstart { display: grid; gap: 6px; }
+.draftstart__item { display: flex; align-items: center; gap: var(--s3); padding: 6px; border: 1px solid var(--border); border-radius: var(--r-md); color: inherit; text-decoration: none; }
+.draftstart__item:hover { background: var(--surface-hover); }
+.draftstart__art { flex: none; width: 40px; height: 40px; border-radius: var(--r-sm); }
+.draftstart__text { min-width: 0; display: grid; gap: 1px; }
+.draftstart__text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-sm); }
+.draftstart__text span { font-size: var(--t-xs); color: var(--text-faint); }
+.sellform__full { margin: 0; font-size: var(--t-xs); color: var(--warn); }

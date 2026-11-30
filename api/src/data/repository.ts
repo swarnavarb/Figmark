@@ -187,6 +187,8 @@ export interface Repository {
   getListingDraft(sellerId: string, draftId: string): Promise<ListingDraft | null>;
   saveListingDraft(draft: ListingDraft): Promise<ListingDraft>;
   deleteListingDraft(sellerId: string, draftId: string): Promise<boolean>;
+  /** Drafts of every shop first saved before this moment, oldest first: the ones past keeping. */
+  listListingDraftsCreatedBefore(beforeIso: string, limit: number): Promise<ListingDraft[]>;
 
   /** The route templates a shop has written. */
   listRoutes(sellerId: string): Promise<TrackingRoute[]>;

@@ -25,6 +25,7 @@ export const COACH_TOOLS = [
   'list', 'drafts', 'items', 'edit_item', 'share_shop', 'share_item', 'post', 'live_drop', 'offers',
   'affiliate', 'loyalty', 'engage', 'orders', 'refunds', 'lots', 'routes', 'storefront', 'templates',
   'insights', 'customers', 'money', 'calculator', 'quests', 'pro', 'learn', 'verify', 'forwarders',
+  'reviews', 'disputes', 'wants', 'goal', 'whatif',
 ] as const;
 export type CoachTool = (typeof COACH_TOOLS)[number];
 
@@ -61,10 +62,15 @@ export const TOOL_LABELS: Record<CoachTool, string> = {
   learn: 'Open guides',
   verify: 'Get verified',
   forwarders: 'Find a forwarder',
+  reviews: 'Open reviews',
+  disputes: 'Open disputes',
+  wants: 'See buyer requests',
+  goal: 'Set a goal',
+  whatif: 'Try what-if',
 };
 
 /** Tools that are part of Pro: the coach says so rather than sending a free shop to a lock. */
-export const PRO_TOOLS: readonly CoachTool[] = ['live_drop', 'loyalty', 'calculator'];
+export const PRO_TOOLS: readonly CoachTool[] = ['live_drop', 'loyalty', 'calculator', 'whatif'];
 
 /** One item, as much of it as a tip needs to name it and open it. */
 export interface CoachItem {
@@ -157,7 +163,126 @@ export interface CoachSignals {
    * days. Absent when it could not be read.
    */
   quests?: { ready: number; bumps: number; collected7: number } | null;
+  /*
+   * The feeds below came later. Each is optional, so a caller that does not
+   * read it (an older test, a shop the person may only list for) simply gets
+   * no tips from it.
+   */
+  /** Reviews buyers left, and delivered orders still without one. Null without the order book. */
+  reviews?: CoachReviews | null;
+  /** Disputes waiting on the shop. Null without the order book. */
+  disputes?: { open: CoachDispute[] } | null;
+  /** Open buyer requests ("wants") this shop could fill, best match first. */
+  wants?: CoachWant[];
+  /** Shipments past the date they were due to leave. Null without the order book. */
+  lots?: { late: CoachLateLot[] } | null;
+  /** Item offers running out today, and private deals nobody has taken up. */
+  offers?: { endingToday: { id: string; title: string }[]; dealsWaiting: number };
+  /** Buyers one stamp from a loyalty reward. Null without the order book. */
+  loyalty?: { cards: number; nearReward: { buyerName: string; buyerHandle: string | null; cardName: string; reward: string }[] } | null;
+  /** Who brings sales through affiliate links. Null without the order book. */
+  affiliates?: { orders30: number; top: { name: string; orders30: number } | null } | null;
+  /** New followers this week, and how many followers have ever bought. */
+  followers?: { gained7: number; buyers: number };
+  /** Money held under Buyer Protection, and when the next of it is released. Null without the money. */
+  payouts?: { heldMinor: number; nextReleaseAt: string | null; releasedMinor30: number } | null;
+  /** The shop's own verification. */
+  verification?: { verified: boolean; missing: string[] };
+  /** Live items priced well above similar items on sale: price bands of public listings only. */
+  market?: { item: CoachItem; lowMinor: number; highMinor: number; count: number }[];
+  /** The channel's latest post against its usual reach. */
+  posts?: { lastViews: number; averageViews: number; lastAt: string; lastHour: number } | null;
+  /** Words collectors are posting about this week that match this shop's items. */
+  trends?: { word: string; posts: number; yourItems: number }[];
+  /** Sold out after selling fast: worth ordering again. */
+  restock?: CoachItem[];
+  /** Live items' lead photos, for the browser's own light and sharpness check. */
+  photos?: { id: string; title: string; photo: string }[];
+  /** Quick fixes the coach can do in one go, after showing what will change. */
+  quick?: CoachQuick;
+  /** This week against last week. */
+  week?: CoachWeek;
+  /** This calendar month so far, for the sales goal. Null without the money. */
+  month?: { salesMinor: number; dayOfMonth: number; daysInMonth: number } | null;
+  /** What the shop chose for its coach, and the streak it has built. */
+  prefs?: CoachPrefsView;
 }
+
+export interface CoachReviews {
+  /** Delivered in the last 30 days and not reviewed yet. */
+  toAsk: { orderId: string; buyerName: string; buyerHandle: string | null; item: string }[];
+  /** Reviews of three stars or fewer in the last 30 days. */
+  low: { orderId: string; rating: number; item: string; buyerName: string; buyerHandle: string | null; at: string }[];
+  average: number | null;
+  count: number;
+}
+
+export interface CoachDispute {
+  id: string;
+  orderId: string;
+  item: string;
+  /** When the shop must answer by, if a clock is running. */
+  respondByAt: string | null;
+  buyerName: string;
+  buyerHandle: string | null;
+  reason: string;
+}
+
+export interface CoachWant {
+  id: string;
+  buyerId: string;
+  title: string;
+  seekers: number;
+  budgetMinor: number | null;
+  currency: string;
+  /** What of the shop's matches it: a draft to publish, a live item to offer, or just the category. */
+  match: { kind: 'draft' | 'listing' | 'category'; id: string | null; title: string | null };
+}
+
+export interface CoachLateLot {
+  id: string;
+  name: string;
+  buyers: number;
+  daysLate: number;
+  /** Buyers to tell, by name and handle, for the message drafts. */
+  people: { name: string; handle: string | null }[];
+}
+
+export interface CoachQuick {
+  /** Expired items that can go back on sale as they were. */
+  expired: { id: string; title: string; priceMinor: number }[];
+  /** Slow items (looked at and not bought, or not opened in two weeks) a price cut may move. */
+  slow: { id: string; title: string; priceMinor: number }[];
+  /** Unpaid orders whose buyer can be reminded. */
+  unpaid: { orderId: string; buyerName: string; item: string }[];
+}
+
+export interface CoachWeek {
+  views: number; viewsPrev: number;
+  orders: number; ordersPrev: number;
+  salesMinor: number; salesPrevMinor: number;
+  newFollowers: number;
+}
+
+export interface CoachPrefsView {
+  /** The monthly sales goal, in paise; null when none is set. */
+  goalMinor: number | null;
+  /** A daily brief by push notification at the shop's best hour. */
+  brief: boolean;
+  /** Kinds of tip the seller said were not useful, hidden for a while. */
+  dismissed: string[];
+  /** Days in a row with nothing urgent left, and the best run so far. */
+  streak: number;
+  bestStreak: number;
+  /** Shop health a week ago, when the coach was opened then. */
+  healthLastWeek: number | null;
+}
+
+/** What one tap can do across many things, after showing them. */
+export type CoachFixKind = 'relist' | 'reprice' | 'remind';
+
+/** A message the coach writes for the seller to send, edit or copy. */
+export type ReplyKind = 'ask_review' | 'low_review' | 'dispute' | 'late_lot' | 'loyalty_near' | 'want_offer';
 
 export type CoachArea = 'urgent' | 'listing' | 'marketing' | 'sales' | 'shop';
 
@@ -177,6 +302,12 @@ export interface CoachTip {
   label: string;
   /** The item the tip is about, when it is about one. */
   item?: CoachItem;
+  /** A one-tap fix the tip can do, with a preview first. */
+  fix?: CoachFixKind;
+  /** Messages the coach can write for this tip. */
+  reply?: ReplyKind;
+  /** Where the tip's button goes, when it is one particular thing (a dispute, a want). */
+  link?: string;
 }
 
 export interface BestTime {
@@ -370,7 +501,8 @@ export function coachTips(signals: CoachSignals): CoachTip[] {
   if (unseen) {
     add({ id: `unseen:${unseen.id}`, area: 'marketing', priority: 58, tool: 'share_item', item: unseen,
       title: `Nobody has opened "${unseen.title}" in two weeks`,
-      why: 'If people cannot see an item, they cannot buy it. Share it, use a bump point, or add words buyers search for to the title.' });
+      why: 'Nobody has looked at it for 14 days. Drop the price by 10%, or bump it to the top. Words buyers search for in the title help too.',
+      fix: 'reprice', label: 'Drop price 10%' });
   }
   if (listings.drafts > 0 && listings.onSale > 0) {
     add({ id: 'drafts', area: 'listing', priority: 56, tool: 'drafts',
@@ -455,7 +587,264 @@ export function coachTips(signals: CoachSignals): CoachTip[] {
       why: 'People follow shops that look real. Add a logo and one line about what you sell.' });
   }
 
+  feedTips(signals, add, now);
+
   return tips.sort((a, b) => b.priority - a.priority);
+}
+
+type AddTip = (tip: Omit<CoachTip, 'label'> & { label?: string }) => void;
+
+const rupeesText = (minor: number) => `₹${Math.round(minor / 100).toLocaleString('en-IN')}`;
+
+/** Tips from the feeds that came later: reviews, disputes, wants, shipments and the rest. */
+function feedTips(signals: CoachSignals, add: AddTip, now: number): void {
+  const { orders } = signals;
+
+  /* One-tap fixes: each tip carries the fix, the panel shows what it will change. */
+  if (orders && orders.unpaid > 0 && (signals.quick?.unpaid.length ?? 0) > 0) {
+    add({ id: 'unpaid', area: 'urgent', priority: 75, tool: 'orders', fix: 'remind', label: 'Remind them',
+      title: `${count(orders.unpaid, 'buyer')} still to pay`,
+      why: 'Send each one a friendly reminder. Most people simply forgot.' });
+  }
+  if ((signals.quick?.expired.length ?? 0) > 0) {
+    add({ id: 'expired', area: 'listing', priority: 57, tool: 'items', fix: 'relist', label: 'Put back on sale',
+      title: `${count(signals.quick!.expired.length, 'item')} expired`,
+      why: 'Expired items cannot be bought. Put them back on sale in one tap.' });
+  }
+
+  /* Disputes have deadlines that cost money. */
+  for (const dispute of signals.disputes?.open.slice(0, 2) ?? []) {
+    const hours = dispute.respondByAt ? (Date.parse(dispute.respondByAt) - now) / 3_600_000 : null;
+    const soon = hours !== null && hours <= 48;
+    const overdue = hours !== null && hours <= 0;
+    add({ id: `dispute:${dispute.id}`, area: 'urgent', priority: soon ? 98 : 86, tool: 'disputes', reply: 'dispute',
+      link: `/dispute/${encodeURIComponent(dispute.id)}`, label: 'Reply now',
+      title: `Reply to ${dispute.buyerName}'s dispute${hours === null || overdue ? '' : hours <= 24 ? ' today' : ` within ${Math.ceil(hours / 24)} days`}`,
+      why: overdue
+        ? `About "${dispute.item}". Your time to reply has passed. Reply now, say sorry, and offer a fix.`
+        : soon
+        ? `About "${dispute.item}". If you do not reply in time, it can close against you. Say sorry, explain, and offer a fix.`
+        : `About "${dispute.item}". Reply early and offer a fix. Most disputes end well when the seller answers fast.` });
+  }
+
+  /* Shipments past their date: buyers worry when nobody says anything. */
+  for (const lot of signals.lots?.late.slice(0, 2) ?? []) {
+    add({ id: `late:${lot.id}`, area: 'urgent', priority: 82, tool: 'lots', reply: 'late_lot', label: 'Tell buyers',
+      link: `/lot/${encodeURIComponent(lot.id)}`,
+      title: `"${lot.name}" is ${count(lot.daysLate, 'day')} late`,
+      why: `${count(lot.buyers, 'buyer')} are waiting. Send them an update with a new date, even if there is no news.` });
+  }
+
+  /* Buyer requests: demand that is already there. */
+  const wants = signals.wants ?? [];
+  for (const want of wants.slice(0, 2)) {
+    const people = want.seekers > 1 ? `${want.seekers} people want` : 'A buyer wants';
+    const budget = want.budgetMinor ? ` (budget ${rupeesText(want.budgetMinor)})` : '';
+    if (want.match.kind === 'draft') {
+      add({ id: `want:${want.id}`, area: 'sales', priority: 80, tool: 'drafts', label: 'Publish draft',
+        link: `/sell?draft=${encodeURIComponent(want.match.id ?? '')}`,
+        title: `${people} "${want.title}"`,
+        why: `You have it in your drafts as "${want.match.title}"${budget}. Publish it, then offer it to them.` });
+    } else if (want.match.kind === 'listing') {
+      add({ id: `want:${want.id}`, area: 'sales', priority: 66, tool: 'wants', reply: 'want_offer', label: 'Offer it',
+        link: `/social?view=wanted&want=${encodeURIComponent(want.id)}&buyer=${encodeURIComponent(want.buyerId)}`,
+        title: `${people} "${want.title}"`,
+        why: `Your "${want.match.title}" looks like a match${budget}. Send them an offer before another shop does.` });
+    } else {
+      add({ id: `want:${want.id}`, area: 'sales', priority: 50, tool: 'wants', label: 'See request',
+        link: `/social?view=wanted&want=${encodeURIComponent(want.id)}&buyer=${encodeURIComponent(want.buyerId)}`,
+        title: `${people} "${want.title}"`,
+        why: `It is in a category you sell${budget}. If you can get it, reply with an offer.` });
+    }
+  }
+
+  /* Reviews. */
+  const reviews = signals.reviews;
+  for (const review of reviews?.low.slice(0, 1) ?? []) {
+    add({ id: `lowreview:${review.orderId}`, area: 'sales', priority: 74, tool: 'reviews', reply: 'low_review', label: 'Write to buyer',
+      title: `${review.buyerName} gave ${review.rating}★ for "${review.item}"`,
+      why: 'Message them, say sorry, and offer to fix it. A kind reply often turns a bad review around.' });
+  }
+  if (reviews && reviews.toAsk.length > 0) {
+    add({ id: 'askreview', area: 'sales', priority: 43, tool: 'reviews', reply: 'ask_review', label: 'Ask for reviews',
+      title: `${count(reviews.toAsk.length, 'buyer')} have not reviewed yet`,
+      why: 'Send a short thank-you and ask for a review. Reviews make new buyers trust you.' });
+  }
+
+  /* Offers running out and deals nobody has taken. */
+  const ending = signals.offers?.endingToday ?? [];
+  if (ending.length > 0) {
+    add({ id: 'offersend', area: 'sales', priority: 63, tool: 'offers', label: 'Check offers',
+      title: `${count(ending.length, 'offer')} end today`,
+      why: 'Share them once more as a last call, or give them more time.' });
+  }
+  if ((signals.offers?.dealsWaiting ?? 0) > 0) {
+    add({ id: 'deals', area: 'sales', priority: 49, tool: 'items', label: 'Open listings',
+      title: `${count(signals.offers!.dealsWaiting, 'private deal')} not taken yet`,
+      why: 'Message the buyer and ask if they still want it. If not, put the item back on sale.' });
+  }
+
+  /* Loyalty and affiliates: people who already help. */
+  const near = signals.loyalty?.nearReward ?? [];
+  if (near.length > 0) {
+    add({ id: 'loyalnear', area: 'sales', priority: 42, tool: 'customers', reply: 'loyalty_near', label: 'Message them',
+      title: near.length === 1 ? `${near[0]!.buyerName} is 1 stamp from a reward` : `${near.length} buyers are 1 stamp from a reward`,
+      why: 'Tell them one more order earns the reward. It is the easiest sale you will make.' });
+  }
+  const top = signals.affiliates?.top;
+  if (top && top.orders30 >= 3) {
+    add({ id: 'topaffiliate', area: 'marketing', priority: 41, tool: 'affiliate', label: 'Raise commission',
+      title: `${top.name} brought ${count(top.orders30, 'order')}`,
+      why: 'Thank them, and think about a higher commission on your best items. Good promoters bring more buyers.' });
+  }
+
+  /* Followers who never buy. */
+  const followers = signals.followers;
+  if (followers && followers.gained7 >= 5 && signals.money && signals.money.orders30 === 0) {
+    add({ id: 'followersnobuy', area: 'sales', priority: 45, tool: 'offers', label: 'Make an offer',
+      title: `${followers.gained7} new followers, no orders yet`,
+      why: 'Give your followers a small first-order offer, and post about it in your channel.' });
+  }
+
+  /* Verification. */
+  if (signals.verification && !signals.verification.verified) {
+    add({ id: 'verify', area: 'shop', priority: 47, tool: 'verify',
+      title: 'Get your shop verified',
+      why: `Buyers trust verified shops more. Still to do: ${signals.verification.missing.join(', ') || 'a few checks'}.` });
+  }
+
+  /* Price against similar items. */
+  for (const entry of signals.market?.slice(0, 1) ?? []) {
+    add({ id: `price:${entry.item.id}`, area: 'listing', priority: 61, tool: 'edit_item', item: entry.item, label: 'Check price',
+      title: `"${entry.item.title}" costs more than similar items`,
+      why: `Similar items sell for ${rupeesText(entry.lowMinor)}–${rupeesText(entry.highMinor)}. Yours is ${rupeesText(entry.item.priceMinor)}. Lower it, or say in the description why it is worth more.` });
+  }
+
+  /* Restock what sold fast. */
+  for (const item of signals.restock?.slice(0, 1) ?? []) {
+    add({ id: `restock:${item.id}`, area: 'listing', priority: 59, tool: 'edit_item', item, label: 'Restock',
+      title: `"${item.title}" sold out fast`,
+      why: `It sold ${count(item.sold30, 'time')} this month. Order more in your next shipment, or take pre-orders now.` });
+  }
+
+  /* A post that did well: do it again at the same time. */
+  const posts = signals.posts;
+  if (posts && posts.averageViews > 0 && posts.lastViews >= posts.averageViews * 2 && daysSince(posts.lastAt, now) <= 7) {
+    add({ id: 'posthit', area: 'marketing', priority: 39, tool: 'post', label: 'Post again',
+      title: `Your last post got ${Math.round(posts.lastViews / posts.averageViews)}x the usual views`,
+      why: `Post again around ${hourName(posts.lastHour)}, the same time. Show something similar.` });
+  }
+
+  /* What collectors are talking about. */
+  for (const trend of signals.trends?.slice(0, 1) ?? []) {
+    add({ id: `trend:${trend.word}`, area: 'marketing', priority: 37, tool: 'post', label: 'Post about it',
+      title: `People are talking about ${trend.word} this week`,
+      why: `You sell ${count(trend.yourItems, 'item')} on this topic. Post about ${trend.yourItems === 1 ? 'it' : 'them'} in your channel and share in groups.` });
+  }
+
+  /* Festivals and sale days ahead. */
+  const season = seasonAhead(now);
+  if (season) {
+    add({ id: `season:${season.key}`, area: 'marketing', priority: season.days <= 14 ? 68 : 55, tool: 'list', label: 'Get ready',
+      title: `${season.name} is in ${count(season.days, 'day')}`,
+      why: `Buyers start looking about 10 days before. ${season.tip}` });
+  }
+
+  /* The month's goal. */
+  const goal = signals.prefs?.goalMinor ?? null;
+  const month = signals.month;
+  if (goal && month) {
+    const expected = Math.round((goal * month.dayOfMonth) / month.daysInMonth);
+    if (month.salesMinor < goal && month.salesMinor < expected * 0.85) {
+      const left = goal - month.salesMinor;
+      const days = Math.max(1, month.daysInMonth - month.dayOfMonth + 1);
+      add({ id: 'goal', area: 'sales', priority: 58, tool: 'offers', label: 'Run an offer',
+        title: `${rupeesText(left)} to go for this month's goal`,
+        why: `That is about ${rupeesText(left / days)} a day for ${count(days, 'day')}. A short offer at your busy time helps you catch up.` });
+    }
+  }
+}
+
+/* ── Festivals and sale days ───────────────────────────────────────────── */
+
+interface Season { key: string; name: string; date: string; tip: string }
+
+/** Days Indian collectors buy gifts and treats. Dates for moving festivals are written out per year. */
+const SEASONS: readonly Season[] = [
+  ...[2026, 2027, 2028].flatMap((year) => [
+    { key: `newyear-${year}`, name: 'New Year', date: `${year}-01-01`, tip: 'Plan a New Year offer and post a "best of the year" list.' },
+    { key: `valentine-${year}`, name: "Valentine's Day", date: `${year}-02-14`, tip: 'Show gift-ready items and say when they will arrive.' },
+    { key: `independence-${year}`, name: 'Independence Day sales', date: `${year}-08-15`, tip: 'Many buyers wait for these sales. Plan a short offer.' },
+    { key: `childrens-${year}`, name: "Children's Day", date: `${year}-11-14`, tip: 'Show items that make good gifts for kids.' },
+    { key: `christmas-${year}`, name: 'Christmas', date: `${year}-12-25`, tip: 'List gift-ready items now and say the last day to order for delivery in time.' },
+  ]),
+  { key: 'holi-2026', name: 'Holi', date: '2026-03-04', tip: 'Run a colourful festive offer and share it in groups.' },
+  { key: 'holi-2027', name: 'Holi', date: '2027-03-22', tip: 'Run a colourful festive offer and share it in groups.' },
+  { key: 'holi-2028', name: 'Holi', date: '2028-03-11', tip: 'Run a colourful festive offer and share it in groups.' },
+  { key: 'rakhi-2026', name: 'Raksha Bandhan', date: '2026-08-28', tip: 'Siblings buy gifts. Show gift sets and say when they will arrive.' },
+  { key: 'rakhi-2027', name: 'Raksha Bandhan', date: '2027-08-17', tip: 'Siblings buy gifts. Show gift sets and say when they will arrive.' },
+  { key: 'rakhi-2028', name: 'Raksha Bandhan', date: '2028-08-05', tip: 'Siblings buy gifts. Show gift sets and say when they will arrive.' },
+  { key: 'dussehra-2026', name: 'Dussehra', date: '2026-10-20', tip: 'Festive buying starts now. Restock your best sellers.' },
+  { key: 'dussehra-2027', name: 'Dussehra', date: '2027-10-09', tip: 'Festive buying starts now. Restock your best sellers.' },
+  { key: 'dussehra-2028', name: 'Dussehra', date: '2028-09-27', tip: 'Festive buying starts now. Restock your best sellers.' },
+  { key: 'diwali-2026', name: 'Diwali', date: '2026-11-08', tip: 'This is the biggest gift season. Restock, plan an offer, and order imports early.' },
+  { key: 'diwali-2027', name: 'Diwali', date: '2027-10-29', tip: 'This is the biggest gift season. Restock, plan an offer, and order imports early.' },
+  { key: 'diwali-2028', name: 'Diwali', date: '2028-10-17', tip: 'This is the biggest gift season. Restock, plan an offer, and order imports early.' },
+];
+
+/** Heads-up starts this many days before a festival, and stops this many days before. */
+const SEASON_LEAD_DAYS = 28;
+const SEASON_LAST_DAYS = 2;
+
+/** The next festival worth getting ready for, if one is close. */
+export function seasonAhead(now: number): { key: string; name: string; days: number; tip: string } | null {
+  const today = Date.parse(new Date(now + IST_MS).toISOString().slice(0, 10));
+  let best: { key: string; name: string; days: number; tip: string } | null = null;
+  for (const season of SEASONS) {
+    const days = Math.round((Date.parse(season.date) - today) / DAY_MS);
+    if (days < SEASON_LAST_DAYS || days > SEASON_LEAD_DAYS) continue;
+    if (!best || days < best.days) best = { key: season.key, name: season.name, days, tip: season.tip };
+  }
+  return best;
+}
+
+/* ── Messages the coach writes ─────────────────────────────────────────── */
+
+/** Who a message is to and what it is about; every field is optional so one shape fits every kind. */
+export interface ReplyContext {
+  shop: string;
+  name?: string;
+  item?: string;
+  lot?: string;
+  days?: number;
+  card?: string;
+  reward?: string;
+}
+
+/** A first name, so the message reads like a person wrote it. */
+const firstName = (name?: string) => (name ?? '').trim().split(/\s+/)[0] || 'there';
+
+/**
+ * A short, kind message for the seller to send, in plain words. Always a
+ * draft: the seller edits it before it goes anywhere.
+ */
+export function replyText(kind: ReplyKind, context: ReplyContext): string {
+  const hi = `Hi ${firstName(context.name)},`;
+  const item = context.item ? `"${context.item}"` : 'your order';
+  switch (kind) {
+    case 'ask_review':
+      return `${hi} thank you for buying ${item} from ${context.shop}! I hope you love it. If you have a minute, a short review on Figmark would really help my shop. Thank you!`;
+    case 'low_review':
+      return `${hi} I am sorry ${item} was not what you hoped for. Please tell me what went wrong, and I will do my best to make it right.`;
+    case 'dispute':
+      return `${hi} I am sorry about the problem with ${item}. I want to fix this. Here is what I can do: `;
+    case 'late_lot':
+      return `${hi} a quick update on ${context.lot ? `the "${context.lot}" shipment` : 'your shipment'}: it is running about ${context.days ?? 'a few'} days late. I am on it and will tell you the moment it moves. Thank you for your patience!`;
+    case 'loyalty_near':
+      return `${hi} you are just 1 stamp away from ${context.reward ?? 'a reward'} on your ${context.card ?? 'loyalty'} card at ${context.shop}. Your next order earns it!`;
+    case 'want_offer':
+      return `${hi} I saw you are looking for ${context.item ? `"${context.item}"` : 'this'}. I have it at ${context.shop}. Would you like me to send you an offer?`;
+  }
 }
 
 /** How much of the basics the shop has in hand, 0-100. */
@@ -519,13 +908,20 @@ export function weekPlan(signals: CoachSignals, best: BestTime): PlanDay[] {
   return [...plan.slice(today), ...plan.slice(0, today)];
 }
 
+/** A tip's kind: its id without the item it names, so "unseen:lst_1" and "unseen:lst_2" are one kind. */
+export function tipKind(id: string): string {
+  return id.split(':')[0] ?? id;
+}
+
 /** Everything the panel shows, from the server's counts. */
 export function coachPlan(
   signals: CoachSignals,
   learn: { nudges?: Record<string, number>; fatigue?: Record<string, number> } = {},
 ): CoachPlan {
   // What the measured results have taught, on top of the rules (coach-learn.ts).
-  const tips = applyLearning(coachTips(signals), learn.nudges ?? {}, learn.fatigue ?? {});
+  // Kinds of tip the seller said were not useful stay away for a while.
+  const dismissed = new Set(signals.prefs?.dismissed ?? []);
+  const tips = applyLearning(coachTips(signals).filter((tip) => !dismissed.has(tipKind(tip.id))), learn.nudges ?? {}, learn.fatigue ?? {});
   const best = bestTime(signals.timing);
   const health = shopHealth(signals);
   const urgent = tips.filter((tip) => tip.area === 'urgent').length;
@@ -1146,6 +1542,7 @@ export function coachBrief(signals: CoachSignals, plan: CoachPlan): string {
     orders ? `Orders: ${orders.toAnswer} waiting for the seller, ${orders.unpaid} unpaid, ${orders.noLot} imports not in a shipment, ${orders.inTransit} in transit, ${orders.delivered30} delivered and ${orders.cancelled30} cancelled in 30 days.` : '',
     money ? `Takings: ${rupees(money.revenue30Minor)} in the last 30 days from ${money.orders30} orders, against ${rupees(money.revenuePrev30Minor)} the 30 days before.` : '',
     `Marketing this week: ${activity.posts7} channel posts, ${activity.shares7} shares outside the app.`,
+    ...feedFacts(signals, rupees),
     `Best time: ${plan.bestTime.advice}`,
     `Shop health: ${plan.health}/100. Coach's top tips: ${plan.tips.slice(0, 5).map((tip) => tip.title).join(' | ') || 'none'}.`,
   ].filter(Boolean);
@@ -1160,6 +1557,28 @@ export function coachBrief(signals: CoachSignals, plan: CoachPlan): string {
     'Facts about this shop right now:',
     ...lines,
   ].join('\n');
+}
+
+/** The later feeds, in a line each, for the AI chat. Only this shop's own rows. */
+function feedFacts(signals: CoachSignals, rupees: (minor: number) => string): string[] {
+  const out: string[] = [];
+  const { reviews, disputes, wants, lots, offers, loyalty, affiliates, followers, payouts, week, month, prefs, restock, posts } = signals;
+  if (reviews) out.push(`Reviews: ${reviews.count} in all${reviews.average !== null ? `, average ${reviews.average.toFixed(1)}★` : ''}; ${reviews.low.length} of 3★ or less in 30 days; ${reviews.toAsk.length} delivered orders not reviewed yet.`);
+  if (disputes && disputes.open.length > 0) out.push(`Open disputes waiting on the seller: ${disputes.open.map((entry) => `"${entry.item}"${entry.respondByAt ? ` (reply by ${entry.respondByAt.slice(0, 10)})` : ''}`).join('; ')}.`);
+  if (wants && wants.length > 0) out.push(`Buyer requests this shop could fill: ${wants.slice(0, 3).map((want) => `"${want.title}" (${want.seekers} people${want.match.kind !== 'category' ? `, matches the seller's ${want.match.kind} "${want.match.title}"` : ''})`).join('; ')}.`);
+  if (lots && lots.late.length > 0) out.push(`Late shipments: ${lots.late.map((lot) => `"${lot.name}" ${lot.daysLate} days late, ${lot.buyers} buyers`).join('; ')}.`);
+  if (offers) out.push(`Offers ending today: ${offers.endingToday.length}. Private deals not taken: ${offers.dealsWaiting}.`);
+  if (loyalty) out.push(`Loyalty: ${loyalty.cards} cards; ${loyalty.nearReward.length} buyers one stamp from a reward.`);
+  if (affiliates) out.push(`Affiliate orders in 30 days: ${affiliates.orders30}${affiliates.top ? `; top promoter brought ${affiliates.top.orders30}` : ''}.`);
+  if (followers) out.push(`Followers: ${followers.gained7} new this week; ${followers.buyers} followers have bought.`);
+  if (payouts) out.push(`Money held under Buyer Protection: ${rupees(payouts.heldMinor)}${payouts.nextReleaseAt ? `, next release ${payouts.nextReleaseAt.slice(0, 10)}` : ''}; released in 30 days: ${rupees(payouts.releasedMinor30)}.`);
+  if (week) out.push(`This week vs last: views ${week.views} vs ${week.viewsPrev}, orders ${week.orders} vs ${week.ordersPrev}, sales ${rupees(week.salesMinor)} vs ${rupees(week.salesPrevMinor)}.`);
+  if (month && prefs?.goalMinor) out.push(`Monthly goal ${rupees(prefs.goalMinor)}; ${rupees(month.salesMinor)} so far on day ${month.dayOfMonth} of ${month.daysInMonth}.`);
+  if (restock && restock.length > 0) out.push(`Sold out after selling fast: ${restock.slice(0, 3).map((item) => `"${item.title}"`).join(', ')}.`);
+  if (posts) out.push(`Last channel post: ${posts.lastViews} views against ${posts.averageViews} usually.`);
+  const season = seasonAhead(Date.parse(signals.now));
+  if (season) out.push(`Coming up: ${season.name} in ${season.days} days.`);
+  return out;
 }
 
 /** A model's reply split into its words and the tool buttons it asked for. */
