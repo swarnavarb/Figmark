@@ -31,7 +31,7 @@ import { confirmLabel } from '@shared/customers';
 import { FillBlock } from '../components/FillMeter';
 import { brandHueFor, daysUntil, formatDate, formatDateTime, formatMoney, timeAgo } from '../format';
 import { PreOrderRules, ReleaseFields, isoInDays, releaseIso } from '../components/ListingForm';
-import { FULL_RULE_LABELS, MAX_DELIVERY_DAYS, SHORT_RULE_LABELS, isTakingBookings, releaseLine } from '@shared/preorder';
+import { FULL_RULE_LABELS, SHORT_RULE_LABELS, isTakingBookings, releaseLine } from '@shared/preorder';
 import { useSession } from '../session';
 import { shopStatusMessage } from '@shared/shop-status';
 import { advanceMinor, isExpired, isMultiple } from '@shared/payments';
@@ -567,6 +567,7 @@ export function ListingPage() {
               listingId={listing.id}
               roster={data.preOrder}
               estimatedDispatchAt={data.estimatedDispatchAt}
+              eta={etaLabel(listing.deliveryEta)}
               canJoin={!data.isOwn}
               shut={shut ? shopStatusMessage(shut) : null}
               canRun={data.isOwn}
@@ -744,6 +745,7 @@ function PreOrderPanel({
   listingId,
   roster,
   estimatedDispatchAt,
+  eta = null,
   canJoin,
   canRun,
   meId,
@@ -754,6 +756,8 @@ function PreOrderPanel({
   listingId: string;
   roster: PreOrderRoster;
   estimatedDispatchAt: string | null;
+  /** The item's own delivery time, "45–50 days", said beside the release. */
+  eta?: string | null;
   canJoin: boolean;
   /** The reader runs this campaign: the seller, or a manager of their store. */
   canRun: boolean;
@@ -838,7 +842,10 @@ function PreOrderPanel({
       <FillBlock view={view} people={roster.people} unlisted={roster.unlisted} />
 
       {view.state !== 'closed' && releaseLine(view) && (
-        <p className="pocard__note"><Svg name="calendar" size={13} /> {releaseLine(view)}.{view.released ? '' : ' Tentative: the seller will tell you if it moves.'}</p>
+        <p className="pocard__note">
+          <Svg name="calendar" size={13} /> {releaseLine(view)}{eta ? ` · arrives in ${eta} from booking` : ''}.
+          {view.released ? '' : ' The release date is tentative: the seller will tell you if it moves.'}
+        </p>
       )}
 
       <p className="pocard__note">
@@ -966,7 +973,6 @@ function PreOrderControls({ listingId, view, onChange }: {
   const [whenFull, setWhenFull] = useState(view.whenFull);
   const [release, setRelease] = useState(view.releaseAt ? view.releaseAt.slice(0, 10) : '');
   const [released, setReleased] = useState(view.released);
-  const [deliveryDays, setDeliveryDays] = useState(view.deliveryDays ? String(view.deliveryDays) : '');
   const [extendDays, setExtendDays] = useState('7');
   const [admitUnits, setAdmitUnits] = useState('');
   const [busy, setBusy] = useState(false);
@@ -993,7 +999,6 @@ function PreOrderControls({ listingId, view, onChange }: {
     // Release and delivery can move at any time: launches slip.
     ...(released !== view.released ? { released } : {}),
     ...(!released && release !== releaseWas ? { releaseAt: release ? releaseIso(release) : null } : {}),
-    ...((Number(deliveryDays) || null) !== (view.deliveryDays ?? null) ? { deliveryDays: Number(deliveryDays) || null } : {}),
     // The number and the date are settled once it is going ahead.
     ...(ahead ? {} : {
       ...(Number(threshold) !== view.fillThreshold ? { fillThreshold: Number(threshold) } : {}),
@@ -1091,8 +1096,7 @@ function PreOrderControls({ listingId, view, onChange }: {
               <input type="number" inputMode="decimal" min="1" max="365" value={days} disabled={ahead} onChange={(e) => setDays(e.target.value)} />
             </label>
           </div>
-          <ReleaseFields release={release} onRelease={setRelease} released={released} onReleased={setReleased}
-            deliveryDays={deliveryDays} onDeliveryDays={setDeliveryDays} />
+          <ReleaseFields release={release} onRelease={setRelease} released={released} onReleased={setReleased} />
           <div className="field-row">
             <PreOrderRules whenShort={whenShort} onWhenShort={setWhenShort} whenFull={whenFull} onWhenFull={setWhenFull} />
           </div>
