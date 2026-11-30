@@ -24,9 +24,8 @@ export const DECISION_HOURS = 72;
 /** The most a campaign can ask for, and the furthest out its cutoff can be. */
 export const MAX_THRESHOLD = 10_000;
 export const MAX_CUTOFF_DAYS = 365;
-/** The furthest out a tentative release can be, and the longest delivery after it. */
+/** The furthest out a tentative release can be. */
 export const MAX_RELEASE_DAYS = 730;
-export const MAX_DELIVERY_DAYS = 180;
 
 export const SHORT_RULES: readonly PreOrderShortRule[] = ['cancel', 'proceed', 'ask'];
 export const FULL_RULES: readonly PreOrderFullRule[] = ['keep_open', 'waitlist', 'close'];
@@ -68,8 +67,6 @@ export interface PreOrderView {
   releaseAt: string | null;
   /** The item is already released. */
   released: boolean;
-  /** Delivery time in days, as the seller estimates it, or null. */
-  deliveryDays: number | null;
 }
 
 export const shortRuleOf = (preOrder: Pick<PreOrder, 'whenShort'>): PreOrderShortRule => preOrder.whenShort ?? 'cancel';
@@ -149,7 +146,6 @@ export function preOrderView(
     proceededShort: Boolean(preOrder.proceededShortAt),
     releaseAt: preOrder.released ? null : preOrder.releaseAt ?? null,
     released: preOrder.released === true,
-    deliveryDays: preOrder.deliveryDays ?? null,
   };
 }
 
@@ -164,36 +160,18 @@ export function releaseProblem(releaseAt: unknown, now = Date.now()): string | n
   return null;
 }
 
-/** Why a delivery estimate cannot be this, or null when it can. Empty is allowed. */
-export function deliveryDaysProblem(days: unknown): string | null {
-  if (days === undefined || days === null || days === '') return null;
-  if (typeof days !== 'number' || !Number.isFinite(days)) return 'Delivery time must be a number of days.';
-  const n = Math.round(days);
-  if (n < 1) return 'Delivery time has to be at least 1 day.';
-  if (n > MAX_DELIVERY_DAYS) return `Delivery time can be at most ${MAX_DELIVERY_DAYS} days.`;
-  return null;
-}
-
 const shortDate = (at: number): string =>
   new Date(at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 
 /**
- * The release and delivery, in one line a buyer reads: "Expected to release
- * around 12 Jan 2027 · delivery time 7 days after release (by about 19 Jan
- * 2027)", or "Already released · delivery time 7 days". Null when the seller
- * said nothing.
+ * When it comes, in one line a buyer reads: "Expected to release around 12
+ * Jan 2027", or "Already released". The delivery time is the item's own, said
+ * beside it. Null when the seller said nothing.
  */
-export function releaseLine(view: Pick<PreOrderView, 'releaseAt' | 'deliveryDays'> & { released?: boolean }): string | null {
+export function releaseLine(view: Pick<PreOrderView, 'releaseAt' | 'released'>): string | null {
+  if (view.released) return 'Already released';
   const at = view.releaseAt ? Date.parse(view.releaseAt) : NaN;
-  const days = view.deliveryDays ?? null;
-  const time = days ? `delivery time ${days} day${days === 1 ? '' : 's'}` : null;
-  if (view.released) return time ? `Already released · ${time} once it goes ahead` : 'Already released';
-  if (Number.isFinite(at) && days) {
-    return `Expected to release around ${shortDate(at)} · ${time} after release (by about ${shortDate(at + days * 86_400_000)})`;
-  }
-  if (Number.isFinite(at)) return `Expected to release around ${shortDate(at)}`;
-  if (time) return `Delivery time ${days} day${days === 1 ? '' : 's'} after release`;
-  return null;
+  return Number.isFinite(at) ? `Expected to release around ${shortDate(at)}` : null;
 }
 
 /**

@@ -1406,7 +1406,7 @@ export interface NewListing {
   affiliateOffMinor?: number | null;
   /** Days from order to delivery. Required on a new listing. */
   deliveryEta?: { minDays: number; maxDays: number } | null;
-  preOrder: { fillThreshold: number; cutoffAt: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; releaseAt?: string | null; released?: boolean; deliveryDays?: number | null } | null;
+  preOrder: { fillThreshold: number; cutoffAt: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; releaseAt?: string | null; released?: boolean } | null;
   /** Omitted when the item goes into a lot, which settles it. */
   sourcing?: Sourcing;
   /** The seller's own lot to file this into, chosen while listing. */
@@ -3275,7 +3275,7 @@ export const api = {
       via: body.via ?? undefined,
     }),
   /** The seller changes a pre-order's number, date, or what happens when it is short or full. */
-  editPreOrder: (id: string, body: { fillThreshold?: number; cutoffAt?: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; releaseAt?: string | null; released?: boolean; deliveryDays?: number | null }) =>
+  editPreOrder: (id: string, body: { fillThreshold?: number; cutoffAt?: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; releaseAt?: string | null; released?: boolean }) =>
     post<PreOrderRoster>(`/listings/${encodeURIComponent(id)}/preorder/edit`, body),
   /** The seller's call: go ahead, cancel, extend, or admit / let go the waitlist. */
   decidePreOrder: (id: string, body:

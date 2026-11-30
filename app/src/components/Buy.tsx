@@ -421,7 +421,7 @@ const ETA_EXAMPLE: Record<Sourcing, { min: string; max: string }> = {
   import: { min: '41', max: '48' },
 };
 
-export function EtaFields({ value, onChange, optional = false, suggest = null, sourcing = 'import' }: {
+export function EtaFields({ value, onChange, optional = false, suggest = null, sourcing = 'import', inPreOrder = false }: {
   value: TermsDraft;
   onChange: (next: TermsDraft) => void;
   /** A quick fill may leave it for each item to say. */
@@ -433,15 +433,19 @@ export function EtaFields({ value, onChange, optional = false, suggest = null, s
   suggest?: Pick<DayRange, 'low' | 'high' | 'source'> | null;
   /** How the item is sourced, for the example in the empty fields. */
   sourcing?: Sourcing;
+  /** Drawn inside the pre-order box rather than as a box of its own. */
+  inPreOrder?: boolean;
 }) {
   const set = (patch: Partial<TermsDraft>) => onChange({ ...value, ...patch });
   const suggested = suggest && !(Number(value.etaMin) === suggest.low && Number(value.etaMax) === suggest.high) ? suggest : null;
   const etaIssue = value.etaMin || value.etaMax ? etaProblem(etaOf(value)) : null;
-  return (
-    <LBox icon="🚚" title="Delivery time" hint={etaOf(value) && !etaIssue
-      ? `Buyers see "Arrives in ${etaLabel(etaOf(value))}". Your on-time rate is worked out from it.`
-      : optional ? 'Optional here: left blank, each item says its own. Days from order to the buyer having it.'
-        : 'Required. Days from the order being placed to the buyer receiving it in hand.'}>
+  const hint = etaOf(value) && !etaIssue
+    ? `Buyers see "Arrives in ${etaLabel(etaOf(value))}". Your on-time rate is worked out from it.`
+    : optional ? 'Optional here: left blank, each item says its own. Days from order to the buyer having it.'
+      : inPreOrder ? 'Required. Days from a booking to the buyer receiving it in hand - count the wait for release too.'
+        : 'Required. Days from the order being placed to the buyer receiving it in hand.';
+  const fields = (
+    <>
       <div className="etafields">
         <label className="field">
           <span>Quickest (days)</span>
@@ -471,8 +475,18 @@ export function EtaFields({ value, onChange, optional = false, suggest = null, s
       <span className="field__hint">
         Orders that reach the buyer after the longest day count as late on your shop's on-time rate.
       </span>
-    </LBox>
+    </>
   );
+  if (inPreOrder) {
+    return (
+      <div className="field">
+        <span>🚚 Delivery time</span>
+        <span className="field__hint">{hint}</span>
+        {fields}
+      </div>
+    );
+  }
+  return <LBox icon="🚚" title="Delivery time" hint={hint}>{fields}</LBox>;
 }
 
 /**
