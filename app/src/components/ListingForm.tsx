@@ -153,7 +153,7 @@ export function PreOrderBox({
   onReleased: (next: boolean) => void;
   /**
    * The item's delivery time, moved in here while it is a pre-order so the
-   * form asks it once, next to the release it depends on.
+   * form asks it once, next to the release it depends on. Drawn as a row.
    */
   delivery?: ReactNode;
   /** The delivery time as buyers read it, "41–48 days", for the preview line. */
@@ -163,39 +163,58 @@ export function PreOrderBox({
   /** Opens the item's offers, for the reach tip. */
   onShowOffers?: () => void;
 }) {
+  const releaseIssue = released ? null : releaseProblem(release ? monthIso(release) : '');
+  const preview = releaseIssue ? null : releaseLine({ released, releaseAt: release ? monthIso(release) : null }, eta);
   return (
     <div id="sell-preorder">
       <LBox icon="📅" title="Pre-order" hint="Buyers book first; you order once enough are in."
         right={<Switch checked={on} onChange={onToggle} label="Take pre-orders" />}>
+        {/* One labelled row per question, so the whole campaign reads at a
+            glance. Every rule is changeable later from the item's page. */}
         {on && (
-          <>
-            <div className="field-row">
-              <label className="field">
-                <span>Bookings needed</span>
-                <input type="number" inputMode="decimal" min="2" max={MAX_THRESHOLD} value={units} onChange={(e) => onUnits(e.target.value)} />
-              </label>
-              <label className="field">
-                <span>Bookings close in (days)</span>
-                <input type="number" inputMode="decimal" min="1" max={MAX_CUTOFF_DAYS} value={closes} onChange={(e) => onCloses(e.target.value)} />
-              </label>
+          <div className="pob">
+            <div className="pob__row">
+              <span className="pob__label">Needs</span>
+              <span className="pob__inline">
+                <input className="pob__num" type="number" inputMode="numeric" min="2" max={MAX_THRESHOLD} aria-label="Bookings needed"
+                  value={units} onChange={(e) => onUnits(e.target.value)} />
+                <span className="pob__dim">bookings</span>
+              </span>
             </div>
-            {/* Both answerable later from the item's page; asked here so nobody
-                finds out what happens at the cutoff by watching it happen. */}
-            <ReleaseFields release={release} onRelease={onRelease} released={released} onReleased={onReleased} eta={eta}>
-              {delivery}
-            </ReleaseFields>
-            <div className="field-row">
-              <PreOrderRules whenShort={whenShort} onWhenShort={onWhenShort} whenFull={whenFull} onWhenFull={onWhenFull} />
+            <div className="pob__row">
+              <span className="pob__label">Closes in</span>
+              <span className="pob__inline">
+                <input className="pob__num" type="number" inputMode="numeric" min="1" max={MAX_CUTOFF_DAYS} aria-label="Bookings close in (days)"
+                  value={closes} onChange={(e) => onCloses(e.target.value)} />
+                <span className="pob__dim">days</span>
+              </span>
+            </div>
+            <div className="pob__row">
+              <span className="pob__label">Release</span>
+              <ReleaseMonth release={release} onRelease={onRelease} released={released} onReleased={onReleased} />
+            </div>
+            {delivery}
+            {preview && <p className="pob__preview"><span>Buyers see</span>{preview}.</p>}
+            <div className="pob__row">
+              <span className="pob__label">If short</span>
+              <Select value={whenShort} aria-label="If it is short when bookings close" onChange={(e) => onWhenShort(e.target.value as PreOrderShortRule)}>
+                {SHORT_RULES.map((rule) => <option key={rule} value={rule}>{SHORT_RULE_LABELS[rule]}</option>)}
+              </Select>
+            </div>
+            <div className="pob__row">
+              <span className="pob__label">Once full</span>
+              <Select value={whenFull} aria-label="Once it fills, new people" onChange={(e) => onWhenFull(e.target.value as PreOrderFullRule)}>
+                {FULL_RULES.map((rule) => <option key={rule} value={rule}>{FULL_RULE_LABELS[rule]}</option>)}
+              </Select>
             </div>
             {notice}
-            <p className="notice notice--info">
-              💡 Fill it faster: add a <b>wholesale price</b> so shops book several at once, pay an <b>affiliate commission</b> so
-              others share it, or start <b>Spread the word</b> for new buyers.{' '}
+            <p className="pob__tip">
+              💡 Fill it faster with a <b>wholesale price</b>, <b>affiliate commission</b> or <b>Spread the word</b>.{' '}
               {onShowOffers && (
                 <a href="#sell-offers" onClick={(e) => { e.preventDefault(); onShowOffers(); }}>Set up offers</a>
               )}
             </p>
-          </>
+          </div>
         )}
       </LBox>
     </div>
@@ -203,14 +222,45 @@ export function PreOrderBox({
 }
 
 /**
- * When a pre-order's item comes out: a month, never a day.
+ * The release month, or "Already released": a month, never a day.
  *
  * A launch is not the seller's to promise to the day, so buyers are told a
  * two-month window ("Nov–Dec 2026"). An item that is already out has nothing
- * to wait for, so the month steps aside. `children` (the delivery time) goes
- * between the two, and the line buyers will see comes last, with both in it.
+ * to wait for, so the month steps aside.
  */
-export function ReleaseFields({ release, onRelease, released, onReleased, eta = null, children }: {
+function ReleaseMonth({ release, onRelease, released, onReleased }: {
+  release: string;
+  onRelease: (next: string) => void;
+  released: boolean;
+  onReleased: (next: boolean) => void;
+}) {
+  const releaseIssue = released ? null : releaseProblem(release ? monthIso(release) : '');
+  const months = releaseMonths();
+  // A month already chosen that has since gone by stays listed, so the picker never shows something else.
+  const options = release && !months.includes(release) ? [release, ...months] : months;
+  return (
+    <div className="pob__ctl">
+      <div className="pob__release">
+        <Select value={released ? '' : release} disabled={released} aria-label="Expected release month (tentative)"
+          onChange={(e) => onRelease(e.target.value)}>
+          <option value="">{released ? 'Out now' : 'Month (tentative)'}</option>
+          {options.map((month) => <option key={month} value={month}>{monthLabel(month)}</option>)}
+        </Select>
+        <button type="button" className={`pob__pill${released ? ' is-on' : ''}`} aria-pressed={released}
+          onClick={() => onReleased(!released)}>
+          {released && <span aria-hidden="true">✓ </span>}Already released
+        </button>
+      </div>
+      {releaseIssue && <span className="pob__error">{releaseIssue}</span>}
+    </div>
+  );
+}
+
+/**
+ * The release, for changing a running pre-order: the same picker as the sell
+ * form, and the line buyers will read.
+ */
+export function ReleaseFields({ release, onRelease, released, onReleased, eta = null }: {
   /** The month, as "2026-11", or empty. */
   release: string;
   onRelease: (next: string) => void;
@@ -218,31 +268,17 @@ export function ReleaseFields({ release, onRelease, released, onReleased, eta = 
   onReleased: (next: boolean) => void;
   /** The item's delivery time, "41–48 days", for the preview. */
   eta?: string | null;
-  children?: ReactNode;
 }) {
   const releaseIssue = released ? null : releaseProblem(release ? monthIso(release) : '');
-  const months = releaseMonths();
-  // A month already chosen that has since gone by stays listed, so the picker never shows something else.
-  const options = release && !months.includes(release) ? [release, ...months] : months;
   const preview = releaseIssue ? null : releaseLine({ released, releaseAt: release ? monthIso(release) : null }, eta);
   return (
-    <>
-      <div className="field">
-        <span>Expected release month (tentative)</span>
-        <Select value={released ? '' : release} disabled={released} aria-label="Expected release month (tentative)"
-          onChange={(e) => onRelease(e.target.value)}>
-          <option value="">{released ? 'Already released' : 'Pick a month…'}</option>
-          {options.map((month) => <option key={month} value={month}>{monthLabel(month)}</option>)}
-        </Select>
-        <label className="row" style={{ gap: 8, marginTop: 6 }}>
-          <input type="checkbox" checked={released} onChange={(e) => onReleased(e.target.checked)} />
-          <span>Already released</span>
-        </label>
-        {releaseIssue && <p className="notice notice--error">{releaseIssue}</p>}
+    <div className="pob">
+      <div className="pob__row">
+        <span className="pob__label">Release</span>
+        <ReleaseMonth release={release} onRelease={onRelease} released={released} onReleased={onReleased} />
       </div>
-      {children}
-      {preview && <p className="field__hint">Buyers will see: <b>{preview}.</b></p>}
-    </>
+      {preview && <p className="pob__preview"><span>Buyers see</span>{preview}.</p>}
+    </div>
   );
 }
 
