@@ -4679,6 +4679,39 @@ await check('a pre-order has to ask for a real number by a real date', async () 
   assert.equal(view.whenFull, 'keep_open');
 });
 
+await check('a pre-order carries a tentative release date and days to deliver, and refuses a multi-item discount', async () => {
+  const day = 86_400_000;
+  const cutoffAt = new Date(Date.now() + 7 * day).toISOString();
+  const releaseAt = new Date(Date.now() + 30 * day).toISOString();
+  for (const extra of [{ releaseAt: 'soon' }, { releaseAt: new Date(Date.now() - 5 * day).toISOString() }, { deliveryDays: 0 }, { deliveryDays: 999 }]) {
+    const made = await createListing(req({ headers: auth, body: { title: 'Bad release', priceMinor: 900, preOrder: { fillThreshold: 5, cutoffAt, ...extra } } }), ctx);
+    assert.equal(made.status, 400, JSON.stringify(extra));
+    assert.equal(made.jsonBody.error, 'invalid_preorder');
+  }
+  const discount = { kind: 'discount', scope: 'lot', minItems: 2, discount: { type: 'fixed', value: 100 } };
+  const refused = await createListing(req({ headers: auth, body: {
+    title: 'Discounted campaign', priceMinor: 900, offers: [discount], preOrder: { fillThreshold: 5, cutoffAt },
+  } }), ctx);
+  assert.equal(refused.status, 400);
+  assert.equal(refused.jsonBody.error, 'invalid_offer');
+  assert.match(refused.jsonBody.message, /pre-order/);
+
+  const id = await openCampaign(5, 'Dated campaign', { releaseAt, deliveryDays: 7 });
+  const view = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
+  assert.equal(view.releaseAt, releaseAt);
+  assert.equal(view.deliveryDays, 7);
+  // Launches slip: the date can move, even with nothing else changing.
+  const later = new Date(Date.now() + 45 * day).toISOString();
+  const moved = await editPreOrder(req({ headers: auth, params: { id }, body: { releaseAt: later, deliveryDays: 10 } }), ctx);
+  assert.equal(moved.status, 200, JSON.stringify(moved.jsonBody));
+  assert.equal(moved.jsonBody.preOrder.releaseAt, later);
+  assert.equal(moved.jsonBody.preOrder.deliveryDays, 10);
+  const cleared = await editPreOrder(req({ headers: auth, params: { id }, body: { releaseAt: null } }), ctx);
+  assert.equal(cleared.jsonBody.preOrder.releaseAt, null);
+  const bad = await editPreOrder(req({ headers: auth, params: { id }, body: { deliveryDays: -3 } }), ctx);
+  assert.equal(bad.status, 409);
+});
+
 await check('a closed campaign takes no bookings, and closing calls off the ones it had', async () => {
   const id = await openCampaign(10, 'Closing campaign');
   const buyer = await newBuyer('Closing Buyer');

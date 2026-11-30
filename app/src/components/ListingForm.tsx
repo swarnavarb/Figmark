@@ -2,7 +2,8 @@ import { daysUntil as daysLeft } from '../format';
 import type { ReactNode } from 'react';
 import type { PreOrderFullRule, PreOrderShortRule } from '@shared/models';
 import {
-  FULL_RULES, FULL_RULE_LABELS, MAX_CUTOFF_DAYS, MAX_THRESHOLD, SHORT_RULES, SHORT_RULE_LABELS,
+  FULL_RULES, FULL_RULE_LABELS, MAX_CUTOFF_DAYS, MAX_DELIVERY_DAYS, MAX_THRESHOLD, SHORT_RULES, SHORT_RULE_LABELS,
+  deliveryDaysProblem, releaseProblem,
 } from '@shared/preorder';
 import { Select } from './Select';
 
@@ -131,6 +132,7 @@ export const SHAPE_OPTIONS: { id: Shape; icon: string; title: string; note: stri
  */
 export function PreOrderBox({
   on, onToggle, units, onUnits, closes, onCloses, whenShort, onWhenShort, whenFull, onWhenFull,
+  release, onRelease, deliveryDays, onDeliveryDays, notice, onShowOffers,
 }: {
   on: boolean;
   onToggle: (next: boolean) => void;
@@ -143,7 +145,19 @@ export function PreOrderBox({
   onWhenShort: (next: PreOrderShortRule) => void;
   whenFull: PreOrderFullRule;
   onWhenFull: (next: PreOrderFullRule) => void;
+  /** Tentative release date, as a date input holds it (YYYY-MM-DD), or empty. */
+  release: string;
+  onRelease: (next: string) => void;
+  /** Days from release to delivery, or empty. */
+  deliveryDays: string;
+  onDeliveryDays: (next: string) => void;
+  /** Something the form did because this was switched on, such as an offer it took away. */
+  notice?: ReactNode;
+  /** Opens the item's offers, for the reach tip. */
+  onShowOffers?: () => void;
 }) {
+  const releaseIssue = releaseProblem(release ? releaseIso(release) : '');
+  const deliveryIssue = deliveryDaysProblem(deliveryDays === '' ? '' : Number(deliveryDays));
   return (
     <div id="sell-preorder">
       <LBox icon="📅" title="Pre-order" hint="Buyers book first; you order once enough are in."
@@ -162,14 +176,59 @@ export function PreOrderBox({
             </div>
             {/* Both answerable later from the item's page; asked here so nobody
                 finds out what happens at the cutoff by watching it happen. */}
+            {/* Said as "around": a launch is not the seller's to promise, but
+                buyers booking ahead deserve to know roughly when it arrives. */}
+            <div className="field-row">
+              <label className="field">
+                <span>Expected release (tentative)</span>
+                <input type="date" value={release} min={new Date().toISOString().slice(0, 10)}
+                  aria-invalid={Boolean(releaseIssue)} onChange={(e) => onRelease(e.target.value)} />
+              </label>
+              <label className="field">
+                <span>Days to deliver after release</span>
+                <input type="number" inputMode="numeric" min="1" max={MAX_DELIVERY_DAYS} placeholder="e.g. 7" value={deliveryDays}
+                  aria-invalid={Boolean(deliveryIssue)} onChange={(e) => onDeliveryDays(e.target.value)} />
+              </label>
+            </div>
+            {(releaseIssue || deliveryIssue) && <p className="notice notice--error">{releaseIssue ?? deliveryIssue}</p>}
+            {!releaseIssue && !deliveryIssue && release && deliveryDays && (
+              <p className="field__hint">
+                Buyers will see: expected around {fmtDay(releaseIso(release))}, delivered by about{' '}
+                {fmtDay(new Date(Date.parse(releaseIso(release)) + Math.round(Number(deliveryDays)) * 86_400_000).toISOString())}.
+              </p>
+            )}
             <div className="field-row">
               <PreOrderRules whenShort={whenShort} onWhenShort={onWhenShort} whenFull={whenFull} onWhenFull={onWhenFull} />
             </div>
+            {notice}
+            <p className="notice notice--info">
+              💡 Fill it faster: add a <b>wholesale price</b> so shops book several at once, pay an <b>affiliate commission</b> so
+              others share it, or start <b>Spread the word</b> for new buyers.{' '}
+              {onShowOffers && (
+                <a href="#sell-offers" onClick={(e) => { e.preventDefault(); onShowOffers(); }}>Set up offers</a>
+              )}
+            </p>
           </>
         )}
       </LBox>
     </div>
   );
+}
+
+/** A date input's day as an ISO time at midday, so no timezone moves it to another day. */
+export function releaseIso(day: string): string {
+  const at = new Date(`${day}T12:00:00`);
+  return Number.isFinite(at.getTime()) ? at.toISOString() : day;
+}
+
+const fmtDay = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+
+/** Opens the item's offers from elsewhere on the form. */
+export function showOffers(): void {
+  const box = document.querySelector<HTMLElement>('#sell-offers');
+  if (!box) return;
+  box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  box.querySelector<HTMLButtonElement>('.ofc-open')?.click();
 }
 
 /**

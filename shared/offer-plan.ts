@@ -197,12 +197,24 @@ export function offerPerUnitMinor(offer: ListingOffer, unitPriceMinor: number): 
 }
 
 /** The single best money offer for a buyer, as the checkout picks it: offers never stack. */
-function bestMoney(offers: readonly ListingOffer[], unitPriceMinor: number, allow: (offer: ListingOffer) => boolean): { offer: ListingOffer; minor: number } | null {
-  let best: { offer: ListingOffer; minor: number } | null = null;
+function bestMoney(offers: readonly ListingOffer[], unitPriceMinor: number, allow: (offer: ListingOffer) => boolean): { offer: ListingOffer; minor: number; label?: string } | null {
+  let best: { offer: ListingOffer; minor: number; label?: string } | null = null;
   for (const offer of offers) {
     if (!allow(offer)) continue;
     const minor = offerPerUnitMinor(offer, unitPriceMinor);
     if (minor > 0 && (!best || minor > best.minor)) best = { offer, minor };
+  }
+  // A group-buy's money off comes on top of the wholesale price: priced together, the way the checkout does.
+  const wholesale = offers.find((offer) => offer.kind === 'wholesale' && allow(offer));
+  const group = offers.find((offer) => offer.kind === 'group_fill' && !offer.freeShipping && allow(offer));
+  if (wholesale && group) {
+    const quantity = qualifyingQty(wholesale);
+    const priced = priceBasket([{
+      id: 'plan', listingId: 'plan', lotId: 'plan-lot', quantity, items: quantity, unitPriceMinor,
+      shippingPerItemMinor: 0, offers: [wholesale, group], groupFilled: true, active: true,
+    }], { repeatBuyer: false }).get('plan');
+    const minor = priced ? Math.round(priced.discountMinor / quantity) : 0;
+    if (minor > (best?.minor ?? 0)) best = { offer: wholesale, minor, label: `Wholesale price + ${offerLabel(group)}` };
   }
   return best;
 }
@@ -231,7 +243,7 @@ export function regularCase(input: PlanInput): PlanCase {
   const best = bestMoney(input.offers, input.priceMinor, (offer) => offer.kind !== 'first_order');
   const loyalty = input.loyalty && input.loyalty.moneyMinor > (best?.minor ?? 0) ? input.loyalty : null;
   return makeCase('A buyer who finds it on their own', input.priceMinor, [
-    loyalty ? { label: `Loyalty reward: ${loyalty.words}`, minor: loyalty.moneyMinor } : { label: best ? offerLabel(best.offer) : 'Offer', minor: best?.minor ?? 0 },
+    loyalty ? { label: `Loyalty reward: ${loyalty.words}`, minor: loyalty.moneyMinor } : { label: best ? best.label ?? offerLabel(best.offer) : 'Offer', minor: best?.minor ?? 0 },
     shippingPart(input),
   ], []);
 }
@@ -250,7 +262,7 @@ export function worstCase(input: PlanInput): PlanCase {
   const loyalty = input.loyalty && input.loyalty.moneyMinor > (best?.minor ?? 0) ? input.loyalty : null;
   return makeCase('A new buyer through a shared link', input.priceMinor, [
     { label: 'Link discount', minor: linkOff },
-    loyalty ? { label: `Loyalty reward: ${loyalty.words}`, minor: Math.min(loyalty.moneyMinor, unit - 100) } : { label: best ? offerLabel(best.offer) : 'Offer', minor: best?.minor ?? 0 },
+    loyalty ? { label: `Loyalty reward: ${loyalty.words}`, minor: Math.min(loyalty.moneyMinor, unit - 100) } : { label: best ? best.label ?? offerLabel(best.offer) : 'Offer', minor: best?.minor ?? 0 },
     shippingPart(input),
     { label: 'Welcome credit (Spread the word)', minor: input.drive?.welcomeMinor ?? 0 },
   ], [
@@ -418,6 +430,10 @@ export function planSuggestions(input: PlanInput): PlanSuggestion[] {
   }
   if (input.preOrder && !has(input, 'group_fill')) {
     out.push({ id: 'group_fill', icon: '👥', goals: ['new_buyers', 'item_sales'], title: 'Free shipping when the group buy fills', why: 'Buyers share the pre-order to fill it faster.', action: add('group_fill', { freeShipping: !(input.shippingMinor === 0) }) });
+  }
+  // Reach, for a pre-order: it only happens if enough people hear about it.
+  if (input.preOrder && !has(input, 'wholesale')) {
+    out.push({ id: 'wholesale', icon: '📦', goals: ['bigger_orders', 'item_sales'], title: 'Wholesale price for bulk buyers', why: 'Shops and resellers book several at once, so the pre-order fills faster.', action: add('wholesale') });
   }
   if (input.preOrder && !has(input, 'early_bird')) {
     out.push({ id: 'early_bird', icon: '🐦', goals: ['item_sales'], title: '10% off for the first 10 buyers', why: 'Gets the first orders in early, so others see it moving.', action: add('early_bird') });

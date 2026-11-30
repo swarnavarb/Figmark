@@ -189,6 +189,7 @@ export function offerTerms(offer: ListingOffer): string[] {
   }
   if (offer.kind === 'group_fill') {
     terms.push('Given only if the group buy goes ahead. If it does not, the order is handled under the pre-order rules instead.');
+    if (!offer.freeShipping) terms.push(STACKS_ON_WHOLESALE);
   }
   if (offer.kind === 'repeat_buyer' || offer.kind === 'first_order') {
     terms.push('Based on your completed orders with this shop at the time you order.');
@@ -196,7 +197,7 @@ export function offerTerms(offer: ListingOffer): string[] {
   if (offer.kind === 'prepay') {
     terms.push('Applies only if you choose to pay the full amount up front.');
   }
-  terms.push('One discount from each offer. If more than one offer gives money off, you get the best one for each item rather than all of them added together.');
+  terms.push('One discount from each offer. If more than one offer gives money off, you get the best one for each item rather than all of them added together - except a group-buy reward, which comes on top of a wholesale price.');
   terms.push('Offers can be changed or removed by the shop for future orders, but never for an order you have already placed.');
   terms.push('Shipping is charged per item unless an offer says otherwise.');
   return terms;
@@ -226,6 +227,24 @@ function cleanValue(raw: unknown): OfferValue | null {
  * Strict on purpose: an offer with a missing number is a promise nobody can
  * price, so it is refused rather than guessed at.
  */
+/** Said wherever a group-buy reward and a wholesale price meet. */
+export const STACKS_ON_WHOLESALE = 'If you also buy at a wholesale price, this comes off on top of the wholesale price once the group fills.';
+
+/**
+ * Offers that cannot go on a pre-order. "Discount on multiple items" counts
+ * items in the same lot or order, and a pre-order books one place at a time -
+ * the bulk saving on a pre-order is the wholesale price.
+ */
+export const NOT_ON_PRE_ORDER: readonly OfferKind[] = ['discount'];
+
+/** What the seller is told when a pre-order turns away an offer. */
+export const PRE_ORDER_REFUSES = `${OFFER_KIND_INFO.discount.name} can't be used on a pre-order. Use a wholesale price for bulk buyers instead.`;
+
+/** Why these offers cannot go on a pre-order, or null when they can. */
+export function preOrderOfferClash(offers: readonly Pick<ListingOffer, 'kind'>[] | null | undefined, preOrder: boolean): string | null {
+  return preOrder && (offers ?? []).some((offer) => NOT_ON_PRE_ORDER.includes(offer.kind)) ? PRE_ORDER_REFUSES : null;
+}
+
 /** What the buyer is told when an item already ships free. */
 export const FREE_SHIPPING_TAKEN = "Free shipping is already selected for this item, so free shipping can't be an offer.";
 
@@ -481,6 +500,8 @@ function groupCount(line: OfferLine, lines: readonly OfferLine[], scope: OfferSc
  *
  * Money off: of every offer that qualifies, a line gets the single best one -
  * offers are not stacked, which keeps both the maths and the promise simple.
+ * The one exception: a group-buy reward's money off comes on top of the
+ * wholesale price (see `STACKS_ON_WHOLESALE`).
  * Shipping: free if any qualifying offer says so.
  */
 export function priceBasket(
@@ -564,13 +585,33 @@ export function priceBasket(
       }
     }
 
-    const best = moneyOffers.sort((a, b) => b.off - a.off)[0];
+    // The one exception to "never stacked": a group-buy's money off is given
+    // on top of the wholesale price, worked out on that lower price - buying
+    // in bulk and filling the group are two different things a buyer did.
+    const wholesale = moneyOffers.find((entry) => entry.offer.kind === 'wholesale');
+    const groupOff = moneyOffers.find((entry) => entry.offer.kind === 'group_fill');
+    const candidates: { parts: { offer: ListingOffer; off: number }[]; off: number }[] =
+      moneyOffers.map((entry) => ({ parts: [entry], off: entry.off }));
+    if (wholesale && groupOff?.offer.discount) {
+      const unitAfter = Math.round(line.unitPriceMinor - wholesale.off / line.quantity);
+      const extra = valueOff(groupOff.offer.discount, unitAfter, line.quantity);
+      if (extra > 0) candidates.push({ parts: [wholesale, { offer: groupOff.offer, off: extra }], off: wholesale.off + extra });
+    }
+    const best = candidates.sort((a, b) => b.off - a.off)[0];
     const discountMinor = Math.min(best?.off ?? 0, Math.max(0, base - 100 * line.quantity));
     const fullShipping = line.shippingPerItemMinor * line.quantity;
     const free = shipFree as { offer: ListingOffer } | null;
     const applied: AppliedOffer[] = [];
     if (best && discountMinor > 0) {
-      applied.push({ offerId: best.offer.id, kind: best.offer.kind, perk: offerPerk(best.offer) === 'freebie' ? 'freebie' : 'money', label: offerLabel(best.offer), savedMinor: discountMinor });
+      // Split what came off between the parts, the last taking any trim to the ₹1 floor.
+      let left = discountMinor;
+      best.parts.forEach((part, index) => {
+        const savedMinor = index === best.parts.length - 1 ? left : Math.min(part.off, left);
+        left -= savedMinor;
+        if (savedMinor > 0) {
+          applied.push({ offerId: part.offer.id, kind: part.offer.kind, perk: offerPerk(part.offer) === 'freebie' ? 'freebie' : 'money', label: offerLabel(part.offer), savedMinor });
+        }
+      });
     }
     if (free && fullShipping > 0) {
       applied.push({ offerId: free.offer.id, kind: free.offer.kind, perk: 'shipping', label: offerLabel(free.offer), savedMinor: fullShipping });

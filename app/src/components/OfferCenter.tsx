@@ -334,7 +334,7 @@ export function OfferPopup({ value, onChange, priceMinor = 0, shippingMinor, pre
 
         {tab === 'offers' && (
           <section className="ofc-sec" aria-label="Item offers">
-            <p className="ofc-note">Buyers get the single best money-off offer, plus free shipping if one gives it - offers never add up.</p>
+            <p className="ofc-note">Buyers get the single best money-off offer, plus free shipping if one gives it. Offers don't add up - except a group-buy reward, which comes on top of a wholesale price.</p>
             <OfferEditor offers={value.offers} onChange={(offers) => set({ offers })} priceMinor={priceMinor}
               shippingMinor={shippingMinor} preOrder={forTemplate ? undefined : preOrder} onShowPreOrder={onShowPreOrder ? () => { onClose(); onShowPreOrder(); } : undefined} />
           </section>

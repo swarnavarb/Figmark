@@ -24,6 +24,9 @@ export const DECISION_HOURS = 72;
 /** The most a campaign can ask for, and the furthest out its cutoff can be. */
 export const MAX_THRESHOLD = 10_000;
 export const MAX_CUTOFF_DAYS = 365;
+/** The furthest out a tentative release can be, and the longest delivery after it. */
+export const MAX_RELEASE_DAYS = 730;
+export const MAX_DELIVERY_DAYS = 180;
 
 export const SHORT_RULES: readonly PreOrderShortRule[] = ['cancel', 'proceed', 'ask'];
 export const FULL_RULES: readonly PreOrderFullRule[] = ['keep_open', 'waitlist', 'close'];
@@ -61,6 +64,10 @@ export interface PreOrderView {
   decisionDueAt: string | null;
   /** The seller chose to go ahead below the threshold. */
   proceededShort: boolean;
+  /** When the seller expects the item to be released (tentative), or null. */
+  releaseAt: string | null;
+  /** Days from release to delivery, as the seller estimates it, or null. */
+  deliveryDays: number | null;
 }
 
 export const shortRuleOf = (preOrder: Pick<PreOrder, 'whenShort'>): PreOrderShortRule => preOrder.whenShort ?? 'cancel';
@@ -138,7 +145,49 @@ export function preOrderView(
     whenFull: fullRuleOf(preOrder),
     decisionDueAt: preOrder.decisionDueAt ?? null,
     proceededShort: Boolean(preOrder.proceededShortAt),
+    releaseAt: preOrder.releaseAt ?? null,
+    deliveryDays: preOrder.deliveryDays ?? null,
   };
+}
+
+/** Why a tentative release date cannot be this, or null when it can. Empty is allowed. */
+export function releaseProblem(releaseAt: unknown, now = Date.now()): string | null {
+  if (releaseAt === undefined || releaseAt === null || releaseAt === '') return null;
+  const at = typeof releaseAt === 'string' ? Date.parse(releaseAt) : NaN;
+  if (!Number.isFinite(at)) return 'Pick a date for when it is expected to release.';
+  // The day itself counts: a release "today" is still to come.
+  if (at < now - 86_400_000) return 'The expected release date has to be today or later.';
+  if (at > now + MAX_RELEASE_DAYS * 86_400_000) return `The expected release can be at most ${MAX_RELEASE_DAYS / 365} years away.`;
+  return null;
+}
+
+/** Why a delivery estimate cannot be this, or null when it can. Empty is allowed. */
+export function deliveryDaysProblem(days: unknown): string | null {
+  if (days === undefined || days === null || days === '') return null;
+  if (typeof days !== 'number' || !Number.isFinite(days)) return 'Days to deliver must be a number.';
+  const n = Math.round(days);
+  if (n < 1) return 'Delivery takes at least 1 day after release.';
+  if (n > MAX_DELIVERY_DAYS) return `Delivery after release can be at most ${MAX_DELIVERY_DAYS} days.`;
+  return null;
+}
+
+const shortDate = (at: number): string =>
+  new Date(at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+
+/**
+ * The release and delivery, in one line a buyer reads: "Expected to release
+ * around 12 Jan 2027 · delivered within 7 days after (by about 19 Jan 2027)".
+ * Null when the seller said neither.
+ */
+export function releaseLine(view: Pick<PreOrderView, 'releaseAt' | 'deliveryDays'>): string | null {
+  const at = view.releaseAt ? Date.parse(view.releaseAt) : NaN;
+  const days = view.deliveryDays ?? null;
+  if (Number.isFinite(at) && days) {
+    return `Expected to release around ${shortDate(at)} · delivered within ${days} day${days === 1 ? '' : 's'} after (by about ${shortDate(at + days * 86_400_000)})`;
+  }
+  if (Number.isFinite(at)) return `Expected to release around ${shortDate(at)}`;
+  if (days) return `Delivered within ${days} day${days === 1 ? '' : 's'} of release`;
+  return null;
 }
 
 /**

@@ -12,7 +12,7 @@ import { listedInShop, shopRefusal, shopStatusOf } from '../../../shared/shop-st
 import { isProActive } from '../../../shared/billing.js';
 import { PRIME_DAYS, PRIME_STEP, primeAfter } from '../../../shared/prime.js';
 import { lockTimedOffers, repriceBasket, snapshotFromListing } from '../offers.js';
-import { cleanOffers, shippingOfferClash } from '../../../shared/offers.js';
+import { cleanOffers, preOrderOfferClash, shippingOfferClash } from '../../../shared/offers.js';
 import { randomUUID } from 'node:crypto';
 import { forgetFollowerCount, realFollowerCount } from '../follower-count.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
@@ -57,7 +57,7 @@ import {
   AFFILIATE_PARAM, SHORT_LINK_PREFIX, affiliateUnitMinor, cleanAffiliateMinor, cleanBuyerOffMinor, linkDiscountMinor,
 } from '../../../shared/affiliate.js';
 import { closeDuePreOrdersSoon, reconcilePreOrder, rosterOf, verifiedReferrer } from './preorder.js';
-import { FULL_RULES, SHORT_RULES, cutoffProblem, thresholdProblem } from '../../../shared/preorder.js';
+import { FULL_RULES, SHORT_RULES, cutoffProblem, deliveryDaysProblem, releaseProblem, thresholdProblem } from '../../../shared/preorder.js';
 import { ALLOWED_TYPES, MAX_PHOTO_BYTES } from './template-routes.js';
 import { thumbNameOf } from '../storage/types.js';
 import { sniffImageType } from '../storage/sanitize.js';
@@ -960,7 +960,7 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
   const repository = await getRepository();
 
   let body: Partial<Listing> & {
-    preOrder?: { fillThreshold: number; cutoffAt: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule };
+    preOrder?: { fillThreshold: number; cutoffAt: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; releaseAt?: string | null; deliveryDays?: number | null };
     /** The store to list into; absent means the caller's own. */
     storeId?: string;
     quantityMode?: 'fixed' | 'multiple';
@@ -1046,8 +1046,13 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
       ?? (body.preOrder.whenShort !== undefined && !SHORT_RULES.includes(body.preOrder.whenShort)
         ? 'Pick what happens if it comes up short.' : null)
       ?? (body.preOrder.whenFull !== undefined && !FULL_RULES.includes(body.preOrder.whenFull)
-        ? 'Pick what happens once it fills.' : null);
+        ? 'Pick what happens once it fills.' : null)
+      ?? releaseProblem(body.preOrder.releaseAt)
+      ?? deliveryDaysProblem(body.preOrder.deliveryDays);
     if (problem) return error(400, 'invalid_preorder', problem);
+    // Bookings are one place each: an offer that counts items together has nothing to count.
+    const clash = preOrderOfferClash(cleanOffers(body.offers).offers, true);
+    if (clash) return error(400, 'invalid_offer', clash);
   }
 
   // A private deal is for one named buyer, never the shop itself.
@@ -1248,6 +1253,8 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
             cutoffAt: new Date(body.preOrder.cutoffAt).toISOString(),
             whenShort: body.preOrder.whenShort ?? 'cancel',
             whenFull: body.preOrder.whenFull ?? 'keep_open',
+            ...(body.preOrder.releaseAt ? { releaseAt: new Date(body.preOrder.releaseAt).toISOString() } : {}),
+            ...(body.preOrder.deliveryDays ? { deliveryDays: Math.round(body.preOrder.deliveryDays) } : {}),
           }
         : null,
     lotId,
@@ -2263,6 +2270,10 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
   if (newPrice === null) return error(400, 'invalid_listing', PRICE_RANGE_MESSAGE);
   const offerProblem = offerRefusal(body, newPrice ?? listing.priceMinor, listing);
   if (offerProblem) return offerProblem;
+  if (body.offers !== undefined && listing.preOrder) {
+    const clash = preOrderOfferClash(cleanOffers(body.offers).offers, true);
+    if (clash) return error(400, 'invalid_offer', clash);
+  }
   // Stock is a change, not a count. The form was drawn minutes ago; a sale
   // since then has already taken its unit, and writing the old number back
   // would hand that unit to a second buyer. So what the seller moved - from
