@@ -23,7 +23,7 @@ export function BumpHelp() {
   return (
     <>
       <b>Bump points</b>
-      <p>One bump point puts one live item back at the top of the feed. Bump on the item's page and Bump on the shop's quest board both spend one.</p>
+      <p>One bump point puts one live item at the top of the feed for 24 hours, then it goes back to where it was listed. Editing an item never moves it. Bump on the item's page and Bump on the shop's quest board both spend one.</p>
       <p>
         Earn them from quests, yours and your shop's: every <b>weekly</b> quest pays {BUMPS_FOR.weekly} and every <b>monthly</b> quest
         pays {BUMPS_FOR.monthly}. Daily quests, milestones and shop upkeep pay XP only.

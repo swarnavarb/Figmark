@@ -2289,7 +2289,12 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
       body.quantityAvailable = undefined;
     }
     const price = hasPieces(current) ? current.priceMinor : newPrice ?? current.priceMinor;
-    const next: Listing = { ...current, ...listingTerms(body, price, current.affiliate), updatedAt: new Date().toISOString() };
+    const next: Listing = {
+      ...current, ...listingTerms(body, price, current.affiliate), updatedAt: new Date().toISOString(),
+      // An edit never moves the item: where it sits is when it was listed, or
+      // a bump in the last day - and only a bump point can change that.
+      createdAt: current.createdAt, bumpedAt: current.bumpedAt ?? null,
+    };
     // A private deal stays one: no commission, and a new clock is at most a day from now.
     if (current.privateFor) {
       next.affiliate = null;

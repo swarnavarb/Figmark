@@ -62,3 +62,42 @@
 .draftstart__text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-sm); }
 .draftstart__text span { font-size: var(--t-xs); color: var(--text-faint); }
 .sellform__full { margin: 0; font-size: var(--t-xs); color: var(--warn); }
+
+/* ── Simpler, calmer form ──────────────────────────────────────────────── */
+/* The coach rides in the form on a phone and beside it on a wide screen. */
+@media (min-width: 900px) { .lcoach--inform { display: none; } }
+.sellpreview { max-width: 300px; }
+@media (min-width: 900px) { .sellgrid { grid-template-columns: minmax(0, 1fr) 300px; } }
+.sellform__rest { display: grid; gap: inherit; }
+/* Revealed once the photo is read: the boxes rise in one after another. */
+.sellform__rest > * { animation: sell-rise 520ms var(--ease-out) both; }
+.sellform__rest > :nth-child(2) { animation-delay: 60ms; }
+.sellform__rest > :nth-child(3) { animation-delay: 120ms; }
+.sellform__rest > :nth-child(4) { animation-delay: 180ms; }
+.sellform__rest > :nth-child(n+5) { animation-delay: 240ms; }
+@keyframes sell-rise { from { opacity: 0; transform: translateY(14px) scale(.99); } to { opacity: 1; transform: none; } }
+.sellsteps .lbox { transition: box-shadow 260ms var(--ease), transform 260ms var(--ease); }
+.sellsteps .lbox:focus-within {
+  box-shadow: inset 0 0 0 1px rgba(var(--tint, 139, 92, 246), 0.6), 0 16px 36px -22px rgba(var(--tint, 139, 92, 246), 0.9);
+}
+.selldetails { display: grid; gap: var(--s3); }
+/* Categories as one swipeable row rather than a wall of chips. */
+.tags--scroll {
+  flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+  margin-inline: -14px; padding: 2px 14px 4px;
+  scroll-snap-type: x proximity;
+  mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 28px), transparent);
+}
+.tags--scroll::-webkit-scrollbar { display: none; }
+.tags--scroll > .tag { flex: none; scroll-snap-align: start; }
+.tags--scroll > .tag.is-on { box-shadow: 0 6px 18px -8px var(--accent); }
+.sellgo { position: relative; overflow: hidden; }
+.sellgo:not(:disabled)::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, .28) 50%, transparent 70%);
+  transform: translateX(-120%); animation: sell-sheen 3.6s var(--ease) 1.2s infinite;
+}
+@keyframes sell-sheen { 0%, 70% { transform: translateX(-120%); } 100% { transform: translateX(120%); } }
+@media (prefers-reduced-motion: reduce) {
+  .sellform__rest > *, .sellgo::after { animation: none; }
+}
