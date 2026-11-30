@@ -860,6 +860,8 @@ code, kbd, samp, pre {
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
   box-shadow: var(--shadow);
+  /* The sheet scrolls inside its body, never as a whole. */
+  overflow: hidden;
 }
 .modal__head {
   display: flex; align-items: center; justify-content: space-between; gap: var(--s3);
@@ -867,7 +869,18 @@ code, kbd, samp, pre {
 }
 .modal__head h2 { font-size: var(--t-md); }
 .modal__badged { display: inline-flex; align-items: center; gap: var(--s2); }
-.modal__body { padding: 18px; overflow-y: auto; }
+.modal__body {
+  padding: 18px; overflow-y: auto;
+  /* Fills what the header leaves, and may shrink below its content so it scrolls. */
+  flex: 1 1 auto; min-height: 0;
+  /* A containing block for anything positioned inside (screen-reader labels,
+     hidden inputs): without it they are placed against the whole overlay,
+     which then scrolls and carries the sheet off the top of the screen. */
+  position: relative;
+  /* Reaching the end does not scroll the page behind. */
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
 .btn--block { width: 100%; }
 .btn--lg { padding: var(--s3) 20px; font-size: var(--t-base); }
 /* .btn--danger is defined once, with the dialogs below: a solid red for what cannot be undone. */
@@ -1721,7 +1734,7 @@ summary::-webkit-details-marker { display: none; }
   .chips > * { flex: 0 0 auto; }
 
   .modal { padding: 0; place-items: end stretch; }
-  .modal__panel { max-height: 92vh; border-radius: var(--r-lg) var(--r-lg) 0 0; border-bottom: none; }
+  .modal__panel { max-height: 92vh; max-height: 92dvh; border-radius: var(--r-lg) var(--r-lg) 0 0; border-bottom: none; }
   .seg button { padding: 9px var(--s2); font-size: var(--t-sm); }
   .listing__body { padding: 9px 10px 11px; gap: 5px; }
   .listing__title { font-size: var(--t-xs); -webkit-line-clamp: 2; }
@@ -2271,6 +2284,7 @@ summary::-webkit-details-marker { display: none; }
      context with rather than being trapped beneath. */
   position: fixed; inset: 0; z-index: var(--z-modal);
   display: grid; place-items: center; padding: 20px;
+  overscroll-behavior: contain;
   background: rgba(0, 0, 0, 0.6);
   backdrop-filter: blur(2px);
 }
@@ -2283,6 +2297,8 @@ summary::-webkit-details-marker { display: none; }
 .modal__box {
   width: min(520px, 100%);
   max-height: 86vh; overflow-y: auto;
+  /* Positioned children stay inside the box, and its end does not scroll the page. */
+  position: relative; overscroll-behavior: contain;
   padding: 20px;
   border: 1px solid var(--border-strong);
   border-radius: var(--r-lg);

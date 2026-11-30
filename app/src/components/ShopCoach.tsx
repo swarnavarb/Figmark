@@ -2,12 +2,11 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { useNavigate } from 'react-router-dom';
 import {
   AREA_NAMES, DID_YOU_KNOW, FIGGY, PRO_TOOLS, hourName, PRIVATE_ANSWER, TOOL_LABELS, answerOffline, autoPick, coachBrief, isPrivateQuestion,
-  tipKind,
   type CoachAnswer, type CoachFixKind, type CoachItem, type CoachPlan, type CoachSignals, type CoachTip, type CoachTool, type ReplyKind,
 } from '@shared/coach';
 import type { StoreAccess } from '@shared/stores';
 import type { OwnResults } from '@shared/coach-log';
-import { api } from '../api';
+import { api, type AppNotification } from '../api';
 import { askCoachAi, warmCoachAi, type ChatTurn } from '../coachAi';
 import { formatMoney } from '../format';
 import { Icon, type IconName } from './Icon';
@@ -15,11 +14,13 @@ import { PrimeBadge, ProBadge, usePrime, useProLocked } from './Billing';
 import { shopBadge, useShareSheet, type ShareSpec } from './ShareKit';
 import { Modal } from './ui';
 import { NeedsAttention } from './NeedsAttention';
-import { AttentionView, CoachPulse, PrimeChip, PrimeLocked, jumpToShopTabs, useAttention, useUpdates } from './CoachHub';
+import {
+  AttentionView, CoachPulse, PrimeChip, PrimeLocked, jumpToShopTabs, useAttention, useUpdates, type AttentionRow,
+} from './CoachHub';
 import type { PrimeStatus } from '@shared/prime';
 import {
-  BriefSwitch, FixPreview, GoalCard, HiddenTips, PhotoCheck, QuickFixes, ReplyDrafts, ShopsLikeYours, StreakChip,
-  WeekReport, WhatIf, WhenToPost, canHide,
+  BriefSwitch, FixPreview, GoalCard, PhotoCheck, ReplyDrafts, ShopsLikeYours, StreakChip,
+  WeekReport, WhatIf, WhenToPost,
 } from './CoachExtras';
 import '../styles/ShopCoach.css';
 
@@ -177,14 +178,12 @@ function AreaMark({ area }: { area: CoachTip['area'] }) {
   );
 }
 
-function TipRow({ tip, pro, onRun, onFix, onReply, onHide }: {
+function TipRow({ tip, pro, onRun, onFix, onReply }: {
   tip: CoachTip; pro: boolean; onRun: () => void;
   /** Opens the tip's one-tap fix, with its preview. */
   onFix?: () => void;
   /** Opens the messages the coach wrote for this tip. */
   onReply?: () => void;
-  /** "Not useful": hides this kind of tip for a while. */
-  onHide?: () => void;
 }) {
   return (
     <li className="shopcoach__tip">
@@ -202,11 +201,6 @@ function TipRow({ tip, pro, onRun, onFix, onReply, onHide }: {
         {onFix && tip.fix
           ? <button type="button" className={`btn btn--sm shopcoach__go${tip.area !== 'urgent' ? ' btn--quiet' : ''}`} onClick={onFix}>{tip.label}</button>
           : <ToolButton tool={tip.tool} label={tip.label} pro={pro} onRun={onRun} quiet={tip.area !== 'urgent'} />}
-        {onHide && (
-          <button type="button" className="shopcoach__hide" aria-label={`Not useful: hide tips like "${tip.title}"`} title="Not useful" onClick={onHide}>
-            <Icon name="close" size={12} />
-          </button>
-        )}
       </div>
     </li>
   );
@@ -419,8 +413,7 @@ function CoachCard({ store, prime, folded, onFold: fold }: {
         <Modal title="Shop coach" layout="panel" onClose={close} badge={<PrimeBadge title="Prime" />}>
           <CoachPanel store={store} signals={signals} plan={plan} results={data.results} guides={data.learned?.guides ?? {}}
             view={open} onView={show} run={run} press={press} record={record} chatLocked={chatLocked} onReload={reload}
-            attention={<AttentionView rows={attention.rows} updates={updates} onLeave={() => setOpen(null)} />}
-            attentionCount={attention.rows.length} />
+            attentionRows={attention.rows} updates={updates} onLeave={() => setOpen(null)} />
         </Modal>
       )}
       {attention.dialog}
@@ -599,7 +592,7 @@ function HealthScore({ health, tone }: { health: number; tone: 'good' | 'fair' |
   );
 }
 
-function CoachPanel({ store, signals, plan, results, guides, view, onView, run, press, record, chatLocked, attention, attentionCount, onReload }: {
+function CoachPanel({ store, signals, plan, results, guides, view, onView, run, press, record, chatLocked, attentionRows, updates, onLeave, onReload }: {
   store: StoreAccess;
   signals: CoachSignals;
   plan: CoachPlan;
@@ -611,8 +604,10 @@ function CoachPanel({ store, signals, plan, results, guides, view, onView, run, 
   press: (tip: CoachTip) => void;
   record: (body: { seen?: string[] }) => void;
   chatLocked: boolean;
-  attention: ReactNode;
-  attentionCount: number;
+  attentionRows: AttentionRow[];
+  updates: AppNotification[] | null;
+  /** Close the panel before going elsewhere. */
+  onLeave: () => void;
   /** Read the coach again, after a fix or a change of settings. */
   onReload: () => void;
 }) {
@@ -627,14 +622,10 @@ function CoachPanel({ store, signals, plan, results, guides, view, onView, run, 
     setAction(next);
     requestAnimationFrame(() => top.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
   };
-  const hide = (tip: CoachTip) => {
-    void api.coachPrefs(store.ownerId, { dismiss: tipKind(tip.id) }).then(onReload).catch(() => undefined);
-  };
   const tipRow = (tip: CoachTip) => (
     <TipRow key={tip.id} tip={tip} pro={pro} onRun={() => press(tip)}
       onFix={tip.fix ? () => openAction({ fix: tip.fix! }) : undefined}
-      onReply={tip.reply ? () => openAction({ reply: tip.reply! }) : undefined}
-      onHide={canHide(tipKind(tip.id)) ? () => hide(tip) : undefined} />
+      onReply={tip.reply ? () => openAction({ reply: tip.reply! }) : undefined} />
   );
   const sheet = action && (
     'fix' in action
@@ -646,6 +637,9 @@ function CoachPanel({ store, signals, plan, results, guides, view, onView, run, 
     if (view === 'today' && tipIds) record({ seen: tipIds.split(',') });
   }, [view, tipIds, record]);
   const tone = plan.health >= 75 ? 'good' : plan.health >= 45 ? 'fair' : 'low';
+  // Urgent jobs live in Needs attention, with their own buttons; Today is for growing.
+  const growth = plan.tips.filter((tip) => tip.area !== 'urgent');
+  const urgentTips = plan.tips.length - growth.length;
   return (
     <div ref={top} className={`shopcoach__panel shopcoach__panel--${view}`}>
       <div className="seg shopcoach__seg" role="tablist" aria-label="Coach">
@@ -653,7 +647,7 @@ function CoachPanel({ store, signals, plan, results, guides, view, onView, run, 
           <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? 'is-on' : ''}
             onClick={() => onView(id)}>
             {label}
-            {id === 'attention' && attentionCount > 0 && <span className="shopcoach__segcount">{attentionCount}</span>}
+            {id === 'attention' && attentionRows.length > 0 && <span className="shopcoach__segcount">{attentionRows.length}</span>}
             {id === 'ask' && chatLocked && <span className="shopcoach__seglock" title="Part of Pro"><Icon name="lock" size={12} /></span>}
           </button>
         ))}
@@ -663,8 +657,8 @@ function CoachPanel({ store, signals, plan, results, guides, view, onView, run, 
 
       {view === 'attention' && (
         <>
-          <QuickFixes signals={signals} onPick={(fix) => openAction({ fix })} />
-          {attention}
+          <AttentionView rows={attentionRows} updates={updates} onLeave={onLeave}
+            onAction={(action) => openAction('fix' in action ? { fix: action.fix } : { reply: action.reply })} />
           {results && <Results results={results} />}
           <DidYouKnowStrip pro={pro} run={run} />
         </>
@@ -672,22 +666,30 @@ function CoachPanel({ store, signals, plan, results, guides, view, onView, run, 
 
       {view === 'today' && (
         <>
-          <div className="shopcoach__todayhead">
-            <StreakChip prefs={signals.prefs} />
-          </div>
-          <WhenToPost plan={plan} />
+          <WhenToPost plan={plan} aside={<StreakChip prefs={signals.prefs} />} />
           <HealthScore health={plan.health} tone={tone} />
           <WeekReport signals={signals} health={plan.health} />
           <GoalCard store={store} signals={signals} onSaved={onReload} />
           <PhotoCheck signals={signals} />
-          {plan.tips.length > 0 ? (
-            <ul className="shopcoach__tips">
-              {plan.tips.map(tipRow)}
-            </ul>
-          ) : <p className="shopcoach__empty">Nothing to fix. Follow the weekly plan.</p>}
-          <HiddenTips store={store} prefs={signals.prefs} onChanged={onReload} />
-          <WhatIf signals={signals} locked={toolsLocked} />
-          <ShopsLikeYours store={store} locked={toolsLocked} />
+          <section className="coachx__group" aria-label="What to do">
+            <h3 className="coachx__kicker">What to do <span>best first</span></h3>
+            {urgentTips > 0 && (
+              <button type="button" className="coachx__urgent" onClick={() => onView('attention')}>
+                <Icon name="bell" size={13} /> {urgentTips === 1 ? '1 urgent job is' : `${urgentTips} urgent jobs are`} in Needs attention
+                <Icon name="right" size={13} />
+              </button>
+            )}
+            {growth.length > 0 ? (
+              <ul className="shopcoach__tips">
+                {growth.map(tipRow)}
+              </ul>
+            ) : <p className="shopcoach__empty">Nothing to fix. Follow the weekly plan.</p>}
+          </section>
+          <section className="coachx__group" aria-label="Tools">
+            <h3 className="coachx__kicker">Tools</h3>
+            <WhatIf signals={signals} locked={toolsLocked} />
+            <ShopsLikeYours store={store} locked={toolsLocked} />
+          </section>
         </>
       )}
 

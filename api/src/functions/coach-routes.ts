@@ -80,11 +80,43 @@ async function learned(repository: Awaited<ReturnType<typeof getRepository>>) {
   };
 }
 
-/** The shop's signals and plan, and what the log needs to measure outcomes - or the refusal. */
-async function buildCoach(request: HttpRequest) {
+/**
+ * The last coach worked out for each shop and view, for a short while.
+ *
+ * Reading the coach touches listings, orders, reviews, disputes, requests,
+ * shipments, follows and public prices. The panel's own follow-ups - "these
+ * tips were on screen", "this one was pressed", a question for Figgy, a goal
+ * saved - come seconds after a read and need the same plan, not a fresh one.
+ * The account itself is always read fresh, so nothing is written from a stale
+ * copy of it. Kept per server instance; a cold instance simply works it out.
+ */
+const REUSE_MS = 60_000;
+const recent = new Map<string, { at: number; built: Omit<Awaited<ReturnType<typeof buildFor>>, 'owner' | 'repository'> }>();
+const REUSE_MAX = 200;
+
+/** Forget a shop's remembered coach: its settings or its shelf just changed. */
+function forgetCoach(storeId: string): void {
+  for (const key of recent.keys()) if (key.startsWith(`${storeId}|`)) recent.delete(key);
+}
+
+/**
+ * The shop's signals and plan, and what the log needs to measure outcomes - or
+ * the refusal. `reuse` takes the coach worked out in the last minute, when there is one.
+ */
+async function buildCoach(request: HttpRequest, reuse = false) {
   const access = await shopAccess(request);
   if (access.refusal) return { refusal: access.refusal } as const;
+  const key = `${access.storeId}|${access.seesOrders ? 1 : 0}${access.seesMoney ? 1 : 0}`;
+  const kept = recent.get(key);
+  if (reuse && kept && Date.now() - kept.at < REUSE_MS) {
+    return { ...kept.built, owner: access.owner, repository: access.repository, refusal: undefined };
+  }
   const built = await buildFor(access.repository, access.owner, access.storeId, access.seesOrders, access.seesMoney);
+  const { owner: _owner, repository: _repository, ...rest } = built;
+  recent.delete(key);
+  recent.set(key, { at: Date.now(), built: rest });
+  // Oldest first out, so a busy instance holds a bounded number.
+  while (recent.size > REUSE_MAX) recent.delete(recent.keys().next().value!);
   return { ...built, refusal: undefined };
 }
 
@@ -333,7 +365,7 @@ async function events(request: HttpRequest, _context: InvocationContext) {
   } catch {
     return error(400, 'invalid_body', 'Request body must be JSON.');
   }
-  const built = await buildCoach(request);
+  const built = await buildCoach(request, true);
   if (built.refusal) return built.refusal;
   const current = new Map(built.plan.tips.map((tip) => [tip.id, tip]));
   const seen = (Array.isArray(body.seen) ? body.seen : []).filter((id): id is string => typeof id === 'string')
@@ -482,7 +514,7 @@ async function chat(request: HttpRequest, context: InvocationContext) {
   if (!last || last.role !== 'user') return error(400, 'bad_request', 'Ask a question.');
   if (isPrivateQuestion(last.content)) return error(400, 'private_question', 'That is not something the coach can answer.');
 
-  const built = await buildCoach(request);
+  const built = await buildCoach(request, true);
   if (built.refusal) return built.refusal;
   // The coach is Prime; its AI chat is Pro on top of that.
   const proLock = await proRefusal(built.repository, built.owner.id, 'coach');
@@ -498,21 +530,22 @@ async function chat(request: HttpRequest, context: InvocationContext) {
 
 /**
  * POST /api/me/coach/prefs?store= - the shop's own coach choices: a monthly
- * goal (`goalMinor`, null to clear), the daily brief (`brief`), or a kind of
- * tip that was not useful (`dismiss`) or is wanted back (`restore`).
+ * goal (`goalMinor`, null to clear) or the daily brief (`brief`). The
+ * owner's to set.
  */
 async function prefs(request: HttpRequest, _context: InvocationContext) {
   const change = cleanPrefsChange(await request.json().catch(() => null));
   if (typeof change === 'string') return error(400, 'invalid_prefs', change);
-  const built = await buildCoach(request);
+  const built = await buildCoach(request, true);
   if (built.refusal) return built.refusal;
-  // The goal and the brief are the shop's to set; anybody who works the coach may hide a tip.
-  if (('goalMinor' in change || 'brief' in change) && built.owner.id !== (await requester(request))) {
+  if (built.owner.id !== (await requester(request))) {
     return error(403, 'forbidden', 'Only the shop owner can change this.');
   }
   const fresh = (await built.repository.getUserById(built.owner.id)) ?? built.owner;
   fresh.coachPrefs = applyPrefsChange(fresh.coachPrefs, change, built.nowDate.getTime(), built.plan.bestTime.postHour);
   await built.repository.updateUser(fresh);
+  // The goal changes the tips: the next read works them out again.
+  forgetCoach(built.owner.id);
   return json(200, { prefs: prefsView(fresh.coachPrefs, built.nowDate.getTime()) });
 }
 

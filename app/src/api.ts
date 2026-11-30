@@ -3582,8 +3582,8 @@ export const api = {
     record<{ text: string; model: string }>(`/me/coach/chat?store=${encodeURIComponent(storeId)}`, { turns }),
   /** "Scan with AI" on the site's free key: the model's raw list of labels and boxes. */
   aiScan: (image: string) => record<{ text: string; model: string }>('/ai/scan', { image }),
-  /** The shop's own coach choices: a monthly goal, the daily brief, or a kind of tip hidden or brought back. */
-  coachPrefs: (storeId: string, body: { goalMinor: number | null } | { brief: boolean } | { dismiss: string } | { restore: string }) =>
+  /** The shop's own coach choices: a monthly goal or the daily brief. */
+  coachPrefs: (storeId: string, body: { goalMinor: number | null } | { brief: boolean }) =>
     post<{ prefs: CoachPrefsView }>(`/me/coach/prefs?store=${encodeURIComponent(storeId)}`, body),
   /** The shop beside the middle of shops that sell the same kind of thing (Pro). Medians only. */
   coachBench: (storeId: string) =>

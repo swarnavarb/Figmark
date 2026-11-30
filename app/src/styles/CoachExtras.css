@@ -16,26 +16,10 @@
 .coachx__ok { margin: 0; font-size: var(--t-sm); color: var(--ok); }
 .coachx__err { margin: 0; font-size: var(--t-xs); color: var(--danger-text); }
 
-/* ── Quick fixes ─────────────────────────────────────────────────────── */
-
-.coachx__fixes { margin-bottom: var(--s3); }
-.coachx__fixrow { display: flex; flex-wrap: wrap; gap: 6px; }
-.coachx__fix {
-  display: inline-flex; align-items: center; gap: 6px; padding: 7px 10px;
-  border: 1px solid var(--border-strong); border-radius: var(--r-pill); background: var(--surface);
-  color: var(--text); font-size: var(--t-xs); font-weight: var(--w-semi); cursor: pointer;
-}
-.coachx__fix:hover { background: var(--surface-hover); }
-.coachx__fix span { display: inline-flex; align-items: center; gap: 6px; }
-.coachx__fix b {
-  min-width: 18px; padding: 0 5px; border-radius: var(--r-pill);
-  background: var(--violet-soft); color: var(--violet-text); font-size: var(--t-2xs); text-align: center;
-}
-
 /* ── The sheet: a fix's preview, or a tip's messages ─────────────────── */
 
 .coachx__sheet {
-  display: grid; gap: var(--s2); margin-bottom: var(--s3); padding: var(--s3);
+  display: grid; gap: var(--s2); padding: var(--s3);
   border: 1px solid var(--violet-line); border-radius: var(--r-md);
   background: color-mix(in srgb, var(--violet-soft) 45%, var(--surface));
 }
@@ -67,7 +51,7 @@
 /* ── When to post ────────────────────────────────────────────────────── */
 
 .coachx__when {
-  display: flex; align-items: flex-start; gap: var(--s3); margin-bottom: var(--s3); padding: var(--s3);
+  display: flex; align-items: flex-start; gap: var(--s3); padding: var(--s3);
   border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface);
 }
 .coachx__whenmark {
@@ -76,11 +60,14 @@
 }
 .coachx__when small { display: block; font-size: var(--t-2xs); color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.04em; }
 .coachx__when b { display: block; font-size: var(--t-md); }
+.coachx__whentext { flex: 1 1 auto; min-width: 0; }
+.coachx__wait { font-size: var(--t-sm); font-weight: var(--w-normal); color: var(--text-dim); white-space: nowrap; }
+.coachx__when .coachx__streak { flex: none; align-self: flex-start; }
 .coachx__when p { margin: 2px 0 0; font-size: var(--t-xs); color: var(--text-dim); }
 
 /* ── The week's report and the what-if numbers ───────────────────────── */
 
-.coachx__report { margin: var(--s3) 0; }
+.coachx__report { margin: 0; }
 .coachx__cells {
   display: flex; flex-wrap: wrap; gap: 1px; margin: 0; padding: 0; list-style: none;
   border: 1px solid var(--border); border-radius: var(--r-md); background: var(--border); overflow: hidden;
@@ -97,7 +84,7 @@
 
 /* ── The month's goal ────────────────────────────────────────────────── */
 
-.coachx__goal { display: grid; gap: 6px; margin: var(--s3) 0; padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
+.coachx__goal { display: grid; gap: 6px; margin: 0; padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
 .coachx__goalhead { display: flex; align-items: center; justify-content: space-between; }
 .coachx__goalhead .coachx__kicker { margin: 0; }
 .coachx__bar { position: relative; height: 10px; border-radius: var(--r-pill); background: var(--surface-2); }
@@ -121,7 +108,7 @@
 
 /* ── The daily brief ─────────────────────────────────────────────────── */
 
-.coachx__brief { margin: var(--s3) 0; padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
+.coachx__brief { margin: 0; padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
 .coachx__switch { display: flex; align-items: flex-start; gap: var(--s3); cursor: pointer; }
 .coachx__switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .coachx__track { position: relative; flex: none; width: 36px; height: 20px; margin-top: 2px; border-radius: var(--r-pill); background: var(--border-strong); transition: background 160ms var(--ease-out); }
@@ -132,15 +119,9 @@
 .coachx__switch b { display: block; font-size: var(--t-sm); }
 .coachx__switch small { display: block; font-size: var(--t-xs); color: var(--text-dim); }
 
-/* ── Hidden tips ─────────────────────────────────────────────────────── */
-
-.coachx__hidden { margin: var(--s2) 0; font-size: var(--t-xs); }
-.coachx__hidden ul { display: grid; gap: 4px; margin: 6px 0 0; padding: 0; list-style: none; }
-.coachx__hidden li { display: flex; justify-content: space-between; gap: var(--s2); color: var(--text-dim); }
-
 /* ── Photo check ─────────────────────────────────────────────────────── */
 
-.coachx__photos { margin: var(--s3) 0; }
+.coachx__photos { margin: 0; }
 .coachx__photolist { display: grid; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; }
 .coachx__photolist a { display: flex; align-items: center; gap: var(--s2); padding: 6px; border: 1px solid var(--border); border-radius: var(--r-sm); color: inherit; text-decoration: none; background: var(--surface); }
 .coachx__photolist img { width: 40px; height: 40px; flex: none; border-radius: var(--r-sm); object-fit: cover; }
@@ -150,7 +131,7 @@
 
 /* ── Pro tools: what-if and shops like yours ─────────────────────────── */
 
-.coachx__tool { display: grid; gap: var(--s2); margin: var(--s3) 0; padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
+.coachx__tool { display: grid; gap: var(--s2); margin: 0; padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
 .coachx__tool .coachx__kicker { margin: 0; }
 .coachx__tool--locked .btn { justify-self: start; display: inline-flex; align-items: center; gap: 4px; }
 .coachx__slider { display: grid; gap: 4px; font-size: var(--t-sm); }
@@ -162,3 +143,15 @@
 .coachx__bench thead th { border-top: 0; font-size: var(--t-2xs); color: var(--text-faint); font-weight: var(--w-semi); }
 .coachx__bench td.is-good { color: var(--ok); font-weight: var(--w-semi); }
 .coachx__bench td.is-low { color: var(--warn); font-weight: var(--w-semi); }
+
+/* A heading over a group of the Today tab: "What to do", "Tools". */
+.coachx__group { display: grid; gap: var(--s2); }
+.coachx__group > .coachx__kicker { margin: 0; }
+
+/* Today's pointer to the urgent jobs, which live in Needs attention. */
+.coachx__urgent {
+  display: flex; align-items: center; gap: 6px; padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--coral) 40%, var(--border)); border-radius: var(--r-md);
+  background: var(--coral-soft); color: var(--text); font: inherit; font-size: var(--t-xs); font-weight: var(--w-semi); text-align: left; cursor: pointer;
+}
+.coachx__urgent > svg:last-child { margin-left: auto; }
