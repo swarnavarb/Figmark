@@ -108,7 +108,7 @@ type SellDraft = {
   shareToChannel: boolean; shareToFeed: boolean; preOrderMode: boolean; fillThreshold: string; preOrderDays: string;
   whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule;
   /** Tentative release (YYYY-MM-DD) and days to deliver after it, for a pre-order. */
-  release?: string; deliveryDays?: string;
+  release?: string; released?: boolean; deliveryDays?: string;
   tags: string; calc: SavedCalc | null; templateId: string; photos: PhotoDraft[];
   preLot: RouteStep[] | null; shape: Shape; lotId: string;
   /** The listing already made from this form, when only the step after it failed. */
@@ -355,6 +355,7 @@ function SellForm({ serverDraft, draftMissing }: {
   /** Days until bookings close - also the item's expiry, so a pre-order has one date, not two. */
   const [preOrderDays, setPreOrderDays] = useState(restored?.preOrderDays ?? '14');
   const [release, setRelease] = useState(restored?.release ?? '');
+  const [released, setReleased] = useState(restored?.released ?? false);
   const [deliveryDays, setDeliveryDays] = useState(restored?.deliveryDays ?? '');
   const [tags, setTags] = useState(restored?.tags ?? prefill?.tags?.join(', ') ?? '');
   /** A private deal's clock, in hours. */
@@ -416,7 +417,7 @@ function SellForm({ serverDraft, draftMissing }: {
   const published = useRef(false);
   latest.current = {
     title, description, category, attributes, price, costSheet, terms, shareToChannel, shareToFeed,
-    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, release, deliveryDays, tags, calc, templateId, photos, preLot, shape, lotId,
+    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, release, released, deliveryDays, tags, calc, templateId, photos, preLot, shape, lotId,
     createdListingId, serverDraftId, group, started,
   };
   useEffect(() => {
@@ -425,7 +426,7 @@ function SellForm({ serverDraft, draftMissing }: {
     }, 400);
     return () => window.clearTimeout(timer);
   }, [draftKey, title, description, category, attributes, price, costSheet, terms, shareToChannel, shareToFeed,
-    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, release, deliveryDays, tags, calc, templateId, photos, preLot, shape, lotId,
+    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, release, released, deliveryDays, tags, calc, templateId, photos, preLot, shape, lotId,
     createdListingId, group]);
   useEffect(() => () => {
     if (!published.current && latest.current) writeDraft(draftKey, latest.current);
@@ -488,7 +489,7 @@ function SellForm({ serverDraft, draftMissing }: {
     const timer = window.setTimeout(autoSaveNow, 2500);
     return () => window.clearTimeout(timer);
   }, [autoSaveNow, title, description, category, attributes, price, costSheet, terms, shareToChannel, shareToFeed,
-    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, release, deliveryDays, tags, calc, templateId, photos, preLot, shape, lotId, group]);
+    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, release, released, deliveryDays, tags, calc, templateId, photos, preLot, shape, lotId, group]);
 
   // Saved calculations, lots and templates are a verified seller's: an
   // unverified one is not allowed to read them, so the form does not ask.
@@ -670,7 +671,7 @@ function SellForm({ serverDraft, draftMissing }: {
   }, [preOrderMode, deal, terms.offers]);
   useEffect(() => { if (!preOrderMode) setPreOrderDropped(false); }, [preOrderMode]);
   const releaseIssue = preOrderMode && !deal
-    ? releaseProblem(release ? releaseIso(release) : '') ?? deliveryDaysProblem(deliveryDays === '' ? '' : Number(deliveryDays))
+    ? (released ? null : releaseProblem(release ? releaseIso(release) : '')) ?? deliveryDaysProblem(deliveryDays === '' ? '' : Number(deliveryDays))
     : null;
   const canPublish = title.trim().length > 2 && priceMinor >= MIN_PRICE_MINOR && priceMinor <= MAX_PRICE_MINOR && !etaIssue
     && !shippingClash && groupNeeded.length === 0;
@@ -843,7 +844,7 @@ function SellForm({ serverDraft, draftMissing }: {
               cutoffAt: closesAt,
               whenShort,
               whenFull,
-              ...(release ? { releaseAt: releaseIso(release) } : {}),
+              ...(released ? { released: true } : release ? { releaseAt: releaseIso(release) } : {}),
               ...(deliveryDays ? { deliveryDays: Math.round(Number(deliveryDays)) } : {}),
             }
           : null,
@@ -1197,7 +1198,7 @@ function SellForm({ serverDraft, draftMissing }: {
                   units={fillThreshold} onUnits={setFillThreshold}
                   closes={preOrderDays} onCloses={setPreOrderDays}
                   whenShort={whenShort} onWhenShort={setWhenShort} whenFull={whenFull} onWhenFull={setWhenFull}
-                  release={release} onRelease={setRelease} deliveryDays={deliveryDays} onDeliveryDays={setDeliveryDays}
+                  release={release} onRelease={setRelease} released={released} onReleased={setReleased} deliveryDays={deliveryDays} onDeliveryDays={setDeliveryDays}
                   onShowOffers={showOffers}
                   notice={preOrderDropped ? <p className="notice notice--warn" role="status">{PRE_ORDER_REFUSES} It was taken off this item.</p> : null} />
               )}

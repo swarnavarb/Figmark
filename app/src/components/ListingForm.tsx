@@ -132,7 +132,7 @@ export const SHAPE_OPTIONS: { id: Shape; icon: string; title: string; note: stri
  */
 export function PreOrderBox({
   on, onToggle, units, onUnits, closes, onCloses, whenShort, onWhenShort, whenFull, onWhenFull,
-  release, onRelease, deliveryDays, onDeliveryDays, notice, onShowOffers,
+  release, onRelease, released, onReleased, deliveryDays, onDeliveryDays, notice, onShowOffers,
 }: {
   on: boolean;
   onToggle: (next: boolean) => void;
@@ -148,7 +148,10 @@ export function PreOrderBox({
   /** Tentative release date, as a date input holds it (YYYY-MM-DD), or empty. */
   release: string;
   onRelease: (next: string) => void;
-  /** Days from release to delivery, or empty. */
+  /** The item is already out: no release date. */
+  released: boolean;
+  onReleased: (next: boolean) => void;
+  /** Delivery time in days, or empty. */
   deliveryDays: string;
   onDeliveryDays: (next: string) => void;
   /** Something the form did because this was switched on, such as an offer it took away. */
@@ -156,8 +159,6 @@ export function PreOrderBox({
   /** Opens the item's offers, for the reach tip. */
   onShowOffers?: () => void;
 }) {
-  const releaseIssue = releaseProblem(release ? releaseIso(release) : '');
-  const deliveryIssue = deliveryDaysProblem(deliveryDays === '' ? '' : Number(deliveryDays));
   return (
     <div id="sell-preorder">
       <LBox icon="📅" title="Pre-order" hint="Buyers book first; you order once enough are in."
@@ -176,27 +177,8 @@ export function PreOrderBox({
             </div>
             {/* Both answerable later from the item's page; asked here so nobody
                 finds out what happens at the cutoff by watching it happen. */}
-            {/* Said as "around": a launch is not the seller's to promise, but
-                buyers booking ahead deserve to know roughly when it arrives. */}
-            <div className="field-row">
-              <label className="field">
-                <span>Expected release (tentative)</span>
-                <input type="date" value={release} min={new Date().toISOString().slice(0, 10)}
-                  aria-invalid={Boolean(releaseIssue)} onChange={(e) => onRelease(e.target.value)} />
-              </label>
-              <label className="field">
-                <span>Days to deliver after release</span>
-                <input type="number" inputMode="numeric" min="1" max={MAX_DELIVERY_DAYS} placeholder="e.g. 7" value={deliveryDays}
-                  aria-invalid={Boolean(deliveryIssue)} onChange={(e) => onDeliveryDays(e.target.value)} />
-              </label>
-            </div>
-            {(releaseIssue || deliveryIssue) && <p className="notice notice--error">{releaseIssue ?? deliveryIssue}</p>}
-            {!releaseIssue && !deliveryIssue && release && deliveryDays && (
-              <p className="field__hint">
-                Buyers will see: expected around {fmtDay(releaseIso(release))}, delivered by about{' '}
-                {fmtDay(new Date(Date.parse(releaseIso(release)) + Math.round(Number(deliveryDays)) * 86_400_000).toISOString())}.
-              </p>
-            )}
+            <ReleaseFields release={release} onRelease={onRelease} released={released} onReleased={onReleased}
+              deliveryDays={deliveryDays} onDeliveryDays={onDeliveryDays} />
             <div className="field-row">
               <PreOrderRules whenShort={whenShort} onWhenShort={onWhenShort} whenFull={whenFull} onWhenFull={onWhenFull} />
             </div>
@@ -212,6 +194,55 @@ export function PreOrderBox({
         )}
       </LBox>
     </div>
+  );
+}
+
+/**
+ * When a pre-order's item comes out, and how long it then takes to arrive.
+ *
+ * Said as "around": a launch is not the seller's to promise, but buyers
+ * booking ahead deserve to know roughly when it arrives. An item that is
+ * already out has no date to wait for, so the date steps aside.
+ */
+export function ReleaseFields({ release, onRelease, released, onReleased, deliveryDays, onDeliveryDays }: {
+  release: string;
+  onRelease: (next: string) => void;
+  released: boolean;
+  onReleased: (next: boolean) => void;
+  deliveryDays: string;
+  onDeliveryDays: (next: string) => void;
+}) {
+  const releaseIssue = released ? null : releaseProblem(release ? releaseIso(release) : '');
+  const deliveryIssue = deliveryDaysProblem(deliveryDays === '' ? '' : Number(deliveryDays));
+  const days = Math.round(Number(deliveryDays));
+  const preview = releaseIssue || deliveryIssue ? null
+    : released
+      ? `already released${deliveryDays ? `, delivery time ${days} day${days === 1 ? '' : 's'}` : ''}`
+      : release && deliveryDays
+        ? `expected around ${fmtDay(releaseIso(release))}, delivered by about ${fmtDay(new Date(Date.parse(releaseIso(release)) + days * 86_400_000).toISOString())}`
+        : null;
+  return (
+    <>
+      <div className="field-row">
+        <div className="field">
+          <span>Expected release (tentative)</span>
+          <input type="date" value={released ? '' : release} min={new Date().toISOString().slice(0, 10)} disabled={released}
+            aria-label="Expected release (tentative)" aria-invalid={Boolean(releaseIssue)} onChange={(e) => onRelease(e.target.value)} />
+          <label className="row" style={{ gap: 8, marginTop: 6 }}>
+            <input type="checkbox" checked={released} onChange={(e) => onReleased(e.target.checked)} />
+            <span>Already released</span>
+          </label>
+        </div>
+        <label className="field">
+          <span>Delivery time (days)</span>
+          <input type="number" inputMode="numeric" min="1" max={MAX_DELIVERY_DAYS} placeholder="e.g. 7" value={deliveryDays}
+            aria-invalid={Boolean(deliveryIssue)} onChange={(e) => onDeliveryDays(e.target.value)} />
+          <span className="field__hint">{released ? 'From the pre-order going ahead to the buyer.' : 'From release to the buyer.'}</span>
+        </label>
+      </div>
+      {(releaseIssue || deliveryIssue) && <p className="notice notice--error">{releaseIssue ?? deliveryIssue}</p>}
+      {preview && <p className="field__hint">Buyers will see: {preview}.</p>}
+    </>
   );
 }
 
