@@ -138,50 +138,86 @@
 .etasuggest--market .etasuggest__src { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
 
 /*
- * The pre-order box: one labelled row per question, label on the left, so a
- * whole campaign reads in a glance instead of a column of stacked fields.
- * Stays two columns on a phone - the labels are short on purpose.
+ * The pre-order box. Two number tiles on top, then the questions in grouped
+ * lists (hairlines between rows, like a settings screen), the line buyers will
+ * read, and a quiet tip. Two columns everywhere: the labels are short on purpose.
+ * Tinted with the box's own colour (--tint, set by .lbox--rose).
  */
-.pob { display: grid; gap: 12px; }
-.pob__row { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: start; gap: var(--s3); min-width: 0; }
-/* Top-aligned, level with the first control, so a row that wraps keeps its label in place. */
-.pob__label { padding-top: 9px; font-size: var(--t-xs); font-weight: var(--w-semi); color: var(--text-dim); letter-spacing: 0.01em; }
-.pob__ctl { display: grid; gap: 4px; min-width: 0; }
-.pob__inline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; font-size: var(--t-sm); }
-.pob__dim { color: var(--text-dim); }
-.pob__num {
-  width: 58px; padding: 7px 4px; text-align: center; font-variant-numeric: tabular-nums;
-  border-radius: var(--r-sm); font-weight: var(--w-semi);
+.pob { --pob-tint: var(--tint, 236, 72, 153); display: grid; gap: 12px; }
+.pob__eyebrow {
+  display: block; font-size: var(--t-2xs); font-weight: var(--w-semi);
+  text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-dim);
+}
+.pob__dim { color: var(--text-dim); font-size: var(--t-sm); }
+
+.pob__stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pob__stat {
+  display: grid; gap: 6px; padding: 10px 12px; border-radius: var(--r-md); cursor: text;
+  background: rgba(var(--pob-tint), 0.07); box-shadow: inset 0 0 0 1px rgba(var(--pob-tint), 0.18);
+  transition: box-shadow var(--dur-1, 0.15s) ease;
+}
+.pob__stat:focus-within { box-shadow: inset 0 0 0 1px rgba(var(--pob-tint), 0.55); }
+.pob__statval { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.pob .pob__big {
+  /* As wide as the number in it (set inline), so the unit sits right beside it. */
+  width: 3ch; min-width: 0; padding: 0; border: 0; background: transparent;
+  font-size: var(--t-xl); font-weight: var(--w-bold); font-variant-numeric: tabular-nums; color: var(--text);
+}
+.pob .pob__big:focus { outline: none; }
+
+.pob__group {
+  display: grid; border-radius: var(--r-md); overflow: hidden;
+  background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border);
+}
+.pob__row {
+  display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; gap: var(--s3);
+  min-width: 0; padding: 10px 12px;
+}
+.pob__row + .pob__row { border-top: 1px solid var(--border); }
+.pob__label {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: var(--t-xs); font-weight: var(--w-semi); color: var(--text-dim);
+}
+.pob__ctl { display: grid; gap: 6px; min-width: 0; justify-items: start; }
+.pob__inline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.pob .pob__num {
+  width: 54px; padding: 7px 4px; text-align: center; font-variant-numeric: tabular-nums;
+  border-radius: var(--r-sm); font-weight: var(--w-semi); background: var(--surface);
 }
 .pob__row > .fmselect, .pob__release > .fmselect {
-  min-width: 0; padding: 8px var(--s3); font-size: var(--t-sm);
-  border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-2);
+  min-width: 0; width: 100%; padding: 8px var(--s3); font-size: var(--t-sm);
+  border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface);
 }
-.pob__release { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
+.pob__release { display: flex; align-items: center; gap: var(--s2); min-width: 0; width: 100%; }
 .pob__release > .fmselect { flex: 1 1 auto; }
 .pob__pill, .pob__chip {
-  flex: none; padding: 7px 11px; border-radius: var(--r-pill); cursor: pointer; white-space: nowrap;
-  font-size: var(--t-xs); font-weight: var(--w-semi);
-  border: 1px solid var(--border); background: transparent; color: var(--text-dim);
+  flex: none; border-radius: var(--r-pill); cursor: pointer; white-space: nowrap;
+  font-size: var(--t-xs); font-weight: var(--w-semi); background: transparent;
+  transition: background var(--dur-1, 0.15s) ease, border-color var(--dur-1, 0.15s) ease, color var(--dur-1, 0.15s) ease;
 }
-.pob__pill.is-on {
-  color: var(--text); border-color: rgba(var(--tint, 236, 72, 153), 0.55);
-  background: rgba(var(--tint, 236, 72, 153), 0.16);
+.pob__pill { padding: 7px 11px; border: 1px solid var(--border); color: var(--text-dim); }
+.pob__pill:hover { color: var(--text); }
+.pob__pill.is-on { color: var(--text); border-color: rgba(var(--pob-tint), 0.6); background: rgba(var(--pob-tint), 0.18); }
+.pob__chip {
+  padding: 3px 9px; white-space: normal; text-align: left;
+  border: 1px solid color-mix(in srgb, var(--aqua) 40%, transparent); color: var(--aqua);
 }
-.pob__chip { margin-right: 6px; padding: 2px 8px; vertical-align: 1px; border-color: color-mix(in srgb, var(--aqua) 40%, transparent); color: var(--aqua); }
-.pob__hint { font-size: var(--t-2xs); color: var(--text-dim); line-height: 1.4; }
+.pob__chip:hover { background: color-mix(in srgb, var(--aqua) 12%, transparent); }
 .pob__error { font-size: var(--t-xs); color: var(--danger-text); }
+
 /* What buyers will read, built from the answers above. */
 .pob__preview {
-  margin: 0; padding: 8px var(--s3); border-radius: var(--r-md);
-  background: rgba(var(--tint, 236, 72, 153), 0.08); font-size: var(--t-sm); line-height: 1.45;
+  margin: 0; display: grid; gap: 3px; padding: 10px 12px 10px 14px; border-radius: var(--r-md);
+  font-size: var(--t-sm); line-height: 1.45; color: var(--text);
+  background: linear-gradient(90deg, rgba(var(--pob-tint), 0.12), rgba(var(--pob-tint), 0.03));
+  box-shadow: inset 3px 0 0 rgba(var(--pob-tint), 0.75);
 }
-.pob__preview span {
-  display: block; margin-bottom: 2px; font-size: var(--t-2xs); font-weight: var(--w-semi);
-  text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim);
+.pob__tip {
+  margin: 0; display: flex; gap: 8px; align-items: baseline;
+  font-size: var(--t-xs); color: var(--text-dim); line-height: 1.5;
 }
-.pob__tip { margin: 0; padding-top: 10px; border-top: 1px dashed var(--border); font-size: var(--t-xs); color: var(--text-dim); line-height: 1.45; }
 .pob__tip b { color: var(--text); font-weight: var(--w-semi); }
+.pob__tip a { white-space: nowrap; font-weight: var(--w-semi); }
 .pob .notice { margin: 0; }
 
 /* An item somebody has bought: what stays as it sold. */
