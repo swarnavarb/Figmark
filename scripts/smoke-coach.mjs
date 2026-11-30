@@ -865,7 +865,7 @@ await check('GET /api/me/coach carries the new feeds, and the settings save', as
   assert.equal(response.status, 200);
   const { signals } = response.jsonBody;
   for (const key of ['quick', 'week', 'offers', 'followers', 'verification', 'prefs', 'photos', 'repeatBuyers', 'shipping', 'margins',
-    'questions', 'sources', 'searches', 'overdue', 'filling', 'fees', 'prime', 'saved']) assert.ok(key in signals, key);
+    'questions', 'messages', 'sources', 'searches', 'overdue', 'filling', 'fees', 'prime', 'saved']) assert.ok(key in signals, key);
   const goal = await coachPrefsRoute(req({ headers: shop.headers, body: { goalMinor: 75_000_00 } }), ctx);
   assert.equal(goal.status, 200);
   assert.equal(goal.jsonBody.prefs.goalMinor, 75_000_00);
@@ -884,6 +884,44 @@ await check('GET /api/me/coach carries the new feeds, and the settings save', as
   const bench = await coachBenchRoute(req({ headers: shop.headers }), ctx);
   assert.ok([200, 402].includes(bench.status), 'the comparison is Pro');
   if (bench.status === 200) assert.ok('reason' in bench.jsonBody);
+});
+
+await check('chats the shop has not replied to are listed, oldest wait first; answered and old ones are not', async () => {
+  const { buildFor } = await import(new URL('coach-routes.js', fns));
+  const repository = await getRepository();
+  const owner = await repository.getUserById(shop.id);
+  const handle = owner.sellerProfile.username;
+  assert.ok(handle, 'the demo shop has a handle');
+  const us = { handle, userId: owner.id, isStore: true, displayName: owner.sellerProfile.storefrontName };
+  const person = (name) => ({ handle: `chat_${name}`, userId: `chat-user-${name}`, isStore: false, displayName: name });
+  const at = (hoursAgo) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
+  const say = (from, to, hoursAgo, body, readAt = null) => repository.sendMessage({
+    id: `chat-${from.handle}-${to.handle}-${hoursAgo}`, threadId: [from.handle, to.handle].sort().join('|'),
+    from, to, body, readAt, createdAt: at(hoursAgo), updatedAt: at(hoursAgo),
+  });
+  const [asha, ravi, meera, old] = ['Asha', 'Ravi', 'Meera', 'Old'].map(person);
+  await say(asha, us, 30, 'Is the Gundam still there?', at(29));
+  await say(asha, us, 5, 'Hello?');
+  await say(ravi, us, 10, 'Can you ship to Pune?');
+  await say(us, ravi, 9, 'Yes, two days.');
+  await say(ravi, us, 2, 'Great, thanks');
+  await say(meera, us, 20, 'Price for two?');
+  await say(us, meera, 19, 'Rs 900 for both.');
+  await say(old, us, 24 * 40, 'Still selling?');
+
+  const silent = await buildFor(repository, owner, owner.id, true, true, false);
+  assert.equal(silent.signals.messages, null, 'nobody who may not speak as the shop reads its chats');
+  const { signals, plan } = await buildFor(repository, owner, owner.id, true, true, true);
+  const waiting = signals.messages.waiting.filter((chat) => chat.handle.startsWith('chat_'));
+  assert.deepEqual(waiting.map((chat) => chat.name), ['Asha', 'Ravi'], 'Meera was answered; a 40-day-old chat is history');
+  assert.equal(waiting[0].count, 2, 'both of Asha\'s messages since the shop last wrote');
+  assert.equal(waiting[0].last, 'Hello?');
+  assert.equal(waiting[0].unread, true);
+  assert.equal(waiting[1].count, 1, 'only what Ravi wrote after the reply');
+  const tip = plan.tips.find((entry) => entry.id === 'messages');
+  assert.ok(tip, 'the plan asks the shop to reply');
+  assert.match(tip.title, /waiting for a reply/);
+  assert.doesNotMatch(coach.coachBrief(signals, plan), /Gundam still there|Hello\?/, 'the AI is told the count, never what people wrote');
 });
 
 await check('drafts: five at most, deleted for good after three months', async () => {

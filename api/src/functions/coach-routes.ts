@@ -59,13 +59,15 @@ async function shopAccess(request: HttpRequest) {
   const may = (permission: StorePermission) => storeId === user.id || can(owner, user.id, permission);
   const seesOrders = may('admin');
   const seesMoney = may('analytics');
+  // The shop's chats are read by whoever may speak as the shop.
+  const seesMessages = may('posts');
   if (!may('listings') && !seesOrders && !seesMoney) {
     return { refusal: error(403, 'forbidden', 'You cannot see that store’s work.') } as const;
   }
   // The coach is Prime, earned with followers: shut on the server too, not only hidden in the app.
   const locked = await primeRefusal(repository, owner);
   if (locked) return { refusal: locked as HttpResponseInit } as const;
-  return { repository, owner, profile: owner.sellerProfile, storeId, seesOrders, seesMoney } as const;
+  return { repository, owner, profile: owner.sellerProfile, storeId, seesOrders, seesMoney, seesMessages } as const;
 }
 
 /** The anonymous totals the coach learns from. A failed read only means nothing learned this time. */
@@ -106,12 +108,12 @@ function forgetCoach(storeId: string): void {
 async function buildCoach(request: HttpRequest, reuse = false) {
   const access = await shopAccess(request);
   if (access.refusal) return { refusal: access.refusal } as const;
-  const key = `${access.storeId}|${access.seesOrders ? 1 : 0}${access.seesMoney ? 1 : 0}`;
+  const key = `${access.storeId}|${access.seesOrders ? 1 : 0}${access.seesMoney ? 1 : 0}${access.seesMessages ? 1 : 0}`;
   const kept = recent.get(key);
   if (reuse && kept && Date.now() - kept.at < REUSE_MS) {
     return { ...kept.built, owner: access.owner, repository: access.repository, refusal: undefined };
   }
-  const built = await buildFor(access.repository, access.owner, access.storeId, access.seesOrders, access.seesMoney);
+  const built = await buildFor(access.repository, access.owner, access.storeId, access.seesOrders, access.seesMoney, access.seesMessages);
   const { owner: _owner, repository: _repository, ...rest } = built;
   recent.delete(key);
   recent.set(key, { at: Date.now(), built: rest });
@@ -126,7 +128,7 @@ type Repo = Awaited<ReturnType<typeof getRepository>>;
  * Everything the coach reads for one shop, as one person may see it. Also run
  * by the daily brief's clock, as the owner.
  */
-export async function buildFor(repository: Repo, owner: User, storeId: string, seesOrders: boolean, seesMoney: boolean) {
+export async function buildFor(repository: Repo, owner: User, storeId: string, seesOrders: boolean, seesMoney: boolean, seesMessages = false) {
   const profile = owner.sellerProfile!;
   const [all, figures, drafts, posts, taught, questFacts] = await Promise.all([
     repository.listListings({ sellerId: storeId, limit: 10_000, includeHidden: true })
@@ -274,7 +276,7 @@ export async function buildFor(repository: Repo, owner: User, storeId: string, s
 
   // The later feeds, each on its own: one that cannot be read is left out.
   Object.assign(signals, await coachFeeds({
-    repository, owner, storeId, seesOrders, seesMoney, now: nowDate, all, onSale, drafts, posts,
+    repository, owner, storeId, seesOrders, seesMoney, seesMessages, now: nowDate, all, onSale, drafts, posts,
     orders: seesOrders ? figures as Order[] : [],
     sold, item,
     slow: uniqueItems([...signals.listings.browsedNotBought, ...signals.listings.unseen]),
@@ -582,7 +584,7 @@ export async function sendCoachBriefs(repository: Repo, at = new Date()): Promis
     try {
       // Locked shops get no brief: the coach is theirs only while Prime is open.
       if (await primeRefusal(repository, owner)) continue;
-      const built = await buildFor(repository, owner, owner.id, true, true);
+      const built = await buildFor(repository, owner, owner.id, true, true, true);
       const yesterday = istDay(at.getTime() - 86_400_000);
       const sales = built.signals.money ? built.measure({ id: '', kind: '', shownAt: '' } as never,
         Date.parse(`${yesterday}T00:00:00+05:30`), Date.parse(`${today}T00:00:00+05:30`)).sales : null;

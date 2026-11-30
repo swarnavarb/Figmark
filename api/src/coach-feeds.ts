@@ -1,7 +1,7 @@
 import type { Listing, Order, Post, User } from '../../shared/models.js';
 import type { ListingDraft } from '../../shared/templates.js';
 import type {
-  CoachDispute, CoachItem, CoachLateLot, CoachQuestion, CoachQuick, CoachReviews, CoachSignals, CoachWant, CoachWeek,
+  CoachChat, CoachDispute, CoachItem, CoachLateLot, CoachQuestion, CoachQuick, CoachReviews, CoachSignals, CoachWant, CoachWeek,
 } from '../../shared/coach.js';
 import { LOT_STAGES } from '../../shared/enums.js';
 import { STAMPS, nextReward, replayCard, rewardWords } from '../../shared/loyalty.js';
@@ -44,6 +44,8 @@ export interface FeedInput {
   storeId: string;
   seesOrders: boolean;
   seesMoney: boolean;
+  /** May speak as the shop, so may read its chats. */
+  seesMessages?: boolean;
   now: Date;
   /** The shop's listings, archived ones left out. */
   all: Listing[];
@@ -62,7 +64,7 @@ export interface FeedInput {
 type Feeds = Partial<Pick<CoachSignals,
   'reviews' | 'disputes' | 'wants' | 'lots' | 'offers' | 'loyalty' | 'affiliates' | 'followers' | 'payouts'
   | 'verification' | 'market' | 'posts' | 'trends' | 'restock' | 'photos' | 'quick' | 'week' | 'month'
-  | 'repeatBuyers' | 'shipping' | 'margins' | 'questions' | 'sources' | 'searches' | 'overdue' | 'filling' | 'fees'
+  | 'repeatBuyers' | 'shipping' | 'margins' | 'questions' | 'messages' | 'sources' | 'searches' | 'overdue' | 'filling' | 'fees'
   | 'prime' | 'saved'>>;
 
 /** Words too common to match anything on. */
@@ -509,6 +511,9 @@ async function moreFeeds(input: FeedInput, people: { nameOf: (id: string) => str
     };
   }
 
+  /* Chats to the shop that nobody from the shop has answered yet. */
+  out.messages = input.seesMessages ? await waitingChats(input) : null;
+
   /* Where the views came from in the last 30 days. */
   {
     const from = dayKey(nowMs - 29 * DAY_MS);
@@ -567,4 +572,65 @@ async function moreFeeds(input: FeedInput, people: { nameOf: (id: string) => str
   }
 
   return out;
+}
+
+/** Chats older than this are history, not something to reply to now. */
+const CHAT_DAYS = 30;
+const CHATS_SHOWN = 10;
+
+/**
+ * The shop's conversations where the other person spoke last: they are
+ * waiting for the shop. Only the shop's own handle - an owner's personal
+ * chats are not shop work - and never a blocked or muted conversation, or
+ * one with the shop's own people. Also how fast the shop usually replies.
+ */
+async function waitingChats(input: FeedInput): Promise<CoachSignals['messages']> {
+  const { repository, owner, storeId, now } = input;
+  const handle = owner.sellerProfile?.username?.toLowerCase();
+  if (!handle) return { waiting: [], total: 0, replyHours: null };
+  const messages = await safely(() => repository.listMessagesForHandles([handle], 500));
+  if (!messages) return undefined;
+  const team = new Set([storeId, ...(owner.sellerProfile?.managers ?? []).map((entry) => entry.userId)]);
+  const blocked = new Set(owner.messageBlocks ?? []);
+  const muted = new Set(owner.mutedThreads ?? []);
+  const since = new Date(now.getTime() - CHAT_DAYS * DAY_MS).toISOString();
+
+  const threads = new Map<string, typeof messages>();
+  for (const message of messages) {
+    const list = threads.get(message.threadId);
+    if (list) list.push(message); else threads.set(message.threadId, [message]);
+  }
+  const waiting: CoachChat[] = [];
+  const waits: number[] = [];
+  for (const [threadId, list] of threads) {
+    list.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const fromShop = (message: (typeof list)[number]) => message.from.handle === handle;
+    // How long each reply took: the first of their run of messages to the shop's next one.
+    let asked: string | null = null;
+    for (const message of list) {
+      if (fromShop(message)) {
+        if (asked) waits.push((Date.parse(message.createdAt) - Date.parse(asked)) / 3_600_000);
+        asked = null;
+      } else if (!asked) asked = message.createdAt;
+    }
+    const last = list[list.length - 1]!;
+    if (fromShop(last) || last.to.handle !== handle) continue;
+    const them = last.from;
+    if (team.has(them.userId) || blocked.has(them.userId) || muted.has(threadId) || last.createdAt < since) continue;
+    let start = list.length - 1;
+    while (start > 0 && !fromShop(list[start - 1]!)) start -= 1;
+    const run = list.slice(start);
+    const text = last.body.trim() || (last.photos?.length ? 'Sent a photo' : last.deal ? 'Sent a deal' : last.item ? `About ${last.item.title}` : '');
+    waiting.push({
+      handle: them.handle, name: them.displayName, last: text.slice(0, 140),
+      since: run[0]!.createdAt, count: run.length, unread: run.some((message) => !message.readAt),
+    });
+  }
+  waits.sort((a, b) => a - b);
+  waiting.sort((a, b) => a.since.localeCompare(b.since));
+  return {
+    waiting: waiting.slice(0, CHATS_SHOWN),
+    total: waiting.length,
+    replyHours: waits.length >= 3 ? Math.max(0, waits[Math.floor(waits.length / 2)]!) : null,
+  };
 }

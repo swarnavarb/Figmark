@@ -214,6 +214,12 @@ export interface CoachSignals {
   margins?: { item: CoachItem; costMinor: number; profitMinor: number }[] | null;
   /** Buyers' questions on live items nobody from the shop answered, and how fast the shop usually answers. */
   questions?: { open: CoachQuestion[]; replyHours: number | null };
+  /**
+   * Chats to the shop where the other person spoke last and nobody from the
+   * shop has replied, longest waiting first, and how fast the shop usually
+   * replies. Null when this person may not speak as the shop.
+   */
+  messages?: { waiting: CoachChat[]; total: number; replyHours: number | null } | null;
   /** Where the shop's views came from in the last 30 days, biggest first. */
   sources?: { source: string; label: string; views: number; share: number }[];
   /** Searches about what this shop sells that mostly found nothing. */
@@ -236,6 +242,20 @@ export interface CoachQuestion {
   author: string;
   body: string;
   at: string;
+}
+
+export interface CoachChat {
+  /** Their handle: the chat opens at `/messages/<handle>?as=<shop>`. */
+  handle: string;
+  name: string;
+  /** Their last message, cut short. */
+  last: string;
+  /** Their first message since the shop last wrote: how long they have waited. */
+  since: string;
+  /** Their messages since the shop last wrote. */
+  count: number;
+  /** Not opened by anyone at the shop yet. */
+  unread: boolean;
 }
 
 export interface CoachReviews {
@@ -825,6 +845,19 @@ function moreFeedTips(signals: CoachSignals, add: AddTip, now: number): void {
     add({ id: 'questions', area: 'urgent', priority: 80, tool: 'items', label: 'Answer', link: `/listing/${encodeURIComponent(first.listingId)}`,
       title: `${count(questions.open.length, 'question')} waiting for an answer`,
       why: `${first.author} asked about "${first.title}". People who get an answer are more likely to buy.${questions.replyHours !== null ? ` You usually answer in ${questions.replyHours < 1 ? 'under an hour' : count(Math.round(questions.replyHours), 'hour')}.` : ''}` });
+  }
+
+  /* Chats to the shop nobody has replied to. */
+  const chats = signals.messages;
+  if (chats && chats.total > 0) {
+    const first = chats.waiting[0]!;
+    const waited = Math.max(0, (now - Date.parse(first.since)) / 3_600_000);
+    add({ id: 'messages', area: 'urgent', priority: 82, tool: 'customers', label: chats.total === 1 ? 'Reply' : 'Open messages',
+      link: chats.total === 1 && signals.shop.handle
+        ? `/messages/${encodeURIComponent(first.handle)}?as=${encodeURIComponent(signals.shop.handle)}`
+        : '/social?view=messages',
+      title: `${count(chats.total, 'message')} waiting for a reply`,
+      why: `${first.name} has waited ${waited < 1 ? 'under an hour' : waited < 48 ? count(Math.round(waited), 'hour') : count(Math.round(waited / 24), 'day')}. A quick reply often turns a chat into a sale.${chats.replyHours !== null ? ` You usually reply in ${chats.replyHours < 1 ? 'under an hour' : count(Math.round(chats.replyHours), 'hour')}.` : ''}` });
   }
 
   /* Pre-orders a few people from filling. */
@@ -1707,6 +1740,7 @@ function feedFacts(signals: CoachSignals, rupees: (minor: number) => string): st
   if (signals.repeatBuyers?.length) out.push(`Repeat buyers (3+ orders): ${signals.repeatBuyers.length}.`);
   if (signals.shipping) out.push(`Free-shipping orders in 30 days: ${signals.shipping.freeOrders30}${signals.shipping.costMinor30 ? `, costing about ${rupees(signals.shipping.costMinor30)}` : ''}.`);
   if (signals.margins?.length) out.push(`Low-profit items by cost sheet: ${signals.margins.slice(0, 3).map((entry) => `"${entry.item.title}" makes ${rupees(entry.profitMinor)}`).join('; ')}.`);
+  if (signals.messages) out.push(`Chats waiting for the shop's reply: ${signals.messages.total}${signals.messages.replyHours !== null ? `; usual reply time ${Math.round(signals.messages.replyHours)} hours` : ''}.`);
   if (signals.questions) out.push(`Unanswered buyer questions: ${signals.questions.open.length}${signals.questions.replyHours !== null ? `; usual answer time ${Math.round(signals.questions.replyHours)} hours` : ''}.`);
   if (signals.sources?.length) out.push(`Where views come from (30 days): ${signals.sources.slice(0, 3).map((entry) => `${entry.label} ${entry.share}%`).join(', ')}.`);
   if (signals.searches?.length) out.push(`Searches about this shop's kind of items that found nothing: ${signals.searches.slice(0, 3).map((entry) => `"${entry.term}" (${entry.count})`).join(', ')}.`);
