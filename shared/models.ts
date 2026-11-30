@@ -1480,7 +1480,12 @@ export interface PreOrder {
    * "around", never promised. Absent when the seller gave none.
    */
   releaseAt?: string | null;
-  /** Days from release to the buyer's door, as the seller estimates it. */
+  /** The item is already out, so there is no release date to wait for. */
+  released?: boolean;
+  /**
+   * Delivery time in days, as the seller estimates it: from release, or from
+   * the pre-order going ahead when the item is already released.
+   */
   deliveryDays?: number | null;
 }
 

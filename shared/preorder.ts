@@ -66,7 +66,9 @@ export interface PreOrderView {
   proceededShort: boolean;
   /** When the seller expects the item to be released (tentative), or null. */
   releaseAt: string | null;
-  /** Days from release to delivery, as the seller estimates it, or null. */
+  /** The item is already released. */
+  released: boolean;
+  /** Delivery time in days, as the seller estimates it, or null. */
   deliveryDays: number | null;
 }
 
@@ -145,7 +147,8 @@ export function preOrderView(
     whenFull: fullRuleOf(preOrder),
     decisionDueAt: preOrder.decisionDueAt ?? null,
     proceededShort: Boolean(preOrder.proceededShortAt),
-    releaseAt: preOrder.releaseAt ?? null,
+    releaseAt: preOrder.released ? null : preOrder.releaseAt ?? null,
+    released: preOrder.released === true,
     deliveryDays: preOrder.deliveryDays ?? null,
   };
 }
@@ -164,10 +167,10 @@ export function releaseProblem(releaseAt: unknown, now = Date.now()): string | n
 /** Why a delivery estimate cannot be this, or null when it can. Empty is allowed. */
 export function deliveryDaysProblem(days: unknown): string | null {
   if (days === undefined || days === null || days === '') return null;
-  if (typeof days !== 'number' || !Number.isFinite(days)) return 'Days to deliver must be a number.';
+  if (typeof days !== 'number' || !Number.isFinite(days)) return 'Delivery time must be a number of days.';
   const n = Math.round(days);
-  if (n < 1) return 'Delivery takes at least 1 day after release.';
-  if (n > MAX_DELIVERY_DAYS) return `Delivery after release can be at most ${MAX_DELIVERY_DAYS} days.`;
+  if (n < 1) return 'Delivery time has to be at least 1 day.';
+  if (n > MAX_DELIVERY_DAYS) return `Delivery time can be at most ${MAX_DELIVERY_DAYS} days.`;
   return null;
 }
 
@@ -176,17 +179,20 @@ const shortDate = (at: number): string =>
 
 /**
  * The release and delivery, in one line a buyer reads: "Expected to release
- * around 12 Jan 2027 · delivered within 7 days after (by about 19 Jan 2027)".
- * Null when the seller said neither.
+ * around 12 Jan 2027 · delivery time 7 days after release (by about 19 Jan
+ * 2027)", or "Already released · delivery time 7 days". Null when the seller
+ * said nothing.
  */
-export function releaseLine(view: Pick<PreOrderView, 'releaseAt' | 'deliveryDays'>): string | null {
+export function releaseLine(view: Pick<PreOrderView, 'releaseAt' | 'deliveryDays'> & { released?: boolean }): string | null {
   const at = view.releaseAt ? Date.parse(view.releaseAt) : NaN;
   const days = view.deliveryDays ?? null;
+  const time = days ? `delivery time ${days} day${days === 1 ? '' : 's'}` : null;
+  if (view.released) return time ? `Already released · ${time} once it goes ahead` : 'Already released';
   if (Number.isFinite(at) && days) {
-    return `Expected to release around ${shortDate(at)} · delivered within ${days} day${days === 1 ? '' : 's'} after (by about ${shortDate(at + days * 86_400_000)})`;
+    return `Expected to release around ${shortDate(at)} · ${time} after release (by about ${shortDate(at + days * 86_400_000)})`;
   }
   if (Number.isFinite(at)) return `Expected to release around ${shortDate(at)}`;
-  if (days) return `Delivered within ${days} day${days === 1 ? '' : 's'} of release`;
+  if (time) return `Delivery time ${days} day${days === 1 ? '' : 's'} after release`;
   return null;
 }
 
