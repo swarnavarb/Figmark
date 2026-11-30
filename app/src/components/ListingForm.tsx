@@ -173,46 +173,64 @@ export function PreOrderBox({
             glance. Every rule is changeable later from the item's page. */}
         {on && (
           <div className="pob">
-            <div className="pob__row">
-              <span className="pob__label">Needs</span>
-              <span className="pob__inline">
-                <input className="pob__num" type="number" inputMode="numeric" min="2" max={MAX_THRESHOLD} aria-label="Bookings needed"
-                  value={units} onChange={(e) => onUnits(e.target.value)} />
-                <span className="pob__dim">bookings</span>
-              </span>
+            <div className="pob__stats">
+              <label className="pob__stat">
+                <span className="pob__eyebrow">Bookings needed</span>
+                <span className="pob__statval">
+                  <input className="pob__big" type="number" inputMode="numeric" min="2" max={MAX_THRESHOLD} aria-label="Bookings needed"
+                    value={units} style={{ width: `${Math.max(2, units.length) + 0.6}ch` }} onChange={(e) => onUnits(e.target.value)} />
+                  <span className="pob__dim">people</span>
+                </span>
+              </label>
+              <label className="pob__stat">
+                <span className="pob__eyebrow">Bookings close in</span>
+                <span className="pob__statval">
+                  <input className="pob__big" type="number" inputMode="numeric" min="1" max={MAX_CUTOFF_DAYS} aria-label="Bookings close in (days)"
+                    value={closes} style={{ width: `${Math.max(2, closes.length) + 0.6}ch` }} onChange={(e) => onCloses(e.target.value)} />
+                  <span className="pob__dim">days</span>
+                </span>
+              </label>
             </div>
-            <div className="pob__row">
-              <span className="pob__label">Closes in</span>
-              <span className="pob__inline">
-                <input className="pob__num" type="number" inputMode="numeric" min="1" max={MAX_CUTOFF_DAYS} aria-label="Bookings close in (days)"
-                  value={closes} onChange={(e) => onCloses(e.target.value)} />
-                <span className="pob__dim">days</span>
-              </span>
+
+            <div className="pob__group">
+              <div className="pob__row">
+                <span className="pob__label">Release</span>
+                <ReleaseMonth release={release} onRelease={onRelease} released={released} onReleased={onReleased} />
+              </div>
+              {delivery}
             </div>
-            <div className="pob__row">
-              <span className="pob__label">Release</span>
-              <ReleaseMonth release={release} onRelease={onRelease} released={released} onReleased={onReleased} />
+
+            {preview && (
+              <p className="pob__preview">
+                <span className="pob__eyebrow">👀 Buyers see</span>
+                {preview}.
+              </p>
+            )}
+
+            <div className="pob__group">
+              <div className="pob__row">
+                <span className="pob__label">If short</span>
+                <Select value={whenShort} aria-label="If it is short when bookings close" onChange={(e) => onWhenShort(e.target.value as PreOrderShortRule)}>
+                  {SHORT_RULES.map((rule) => <option key={rule} value={rule}>{SHORT_RULE_LABELS[rule]}</option>)}
+                </Select>
+              </div>
+              <div className="pob__row">
+                <span className="pob__label">Once full</span>
+                <Select value={whenFull} aria-label="Once it fills, new people" onChange={(e) => onWhenFull(e.target.value as PreOrderFullRule)}>
+                  {FULL_RULES.map((rule) => <option key={rule} value={rule}>{FULL_RULE_LABELS[rule]}</option>)}
+                </Select>
+              </div>
             </div>
-            {delivery}
-            {preview && <p className="pob__preview"><span>Buyers see</span>{preview}.</p>}
-            <div className="pob__row">
-              <span className="pob__label">If short</span>
-              <Select value={whenShort} aria-label="If it is short when bookings close" onChange={(e) => onWhenShort(e.target.value as PreOrderShortRule)}>
-                {SHORT_RULES.map((rule) => <option key={rule} value={rule}>{SHORT_RULE_LABELS[rule]}</option>)}
-              </Select>
-            </div>
-            <div className="pob__row">
-              <span className="pob__label">Once full</span>
-              <Select value={whenFull} aria-label="Once it fills, new people" onChange={(e) => onWhenFull(e.target.value as PreOrderFullRule)}>
-                {FULL_RULES.map((rule) => <option key={rule} value={rule}>{FULL_RULE_LABELS[rule]}</option>)}
-              </Select>
-            </div>
+
             {notice}
             <p className="pob__tip">
-              💡 Fill it faster with a <b>wholesale price</b>, <b>affiliate commission</b> or <b>Spread the word</b>.{' '}
-              {onShowOffers && (
-                <a href="#sell-offers" onClick={(e) => { e.preventDefault(); onShowOffers(); }}>Set up offers</a>
-              )}
+              <span aria-hidden="true">💡</span>
+              <span>
+                Fill it faster with a <b>wholesale price</b>, <b>affiliate commission</b> or <b>Spread the word</b>.{' '}
+                {onShowOffers && (
+                  <a href="#sell-offers" onClick={(e) => { e.preventDefault(); onShowOffers(); }}>Set up offers →</a>
+                )}
+              </span>
             </p>
           </div>
         )}
@@ -243,7 +261,7 @@ function ReleaseMonth({ release, onRelease, released, onReleased }: {
       <div className="pob__release">
         <Select value={released ? '' : release} disabled={released} aria-label="Expected release month (tentative)"
           onChange={(e) => onRelease(e.target.value)}>
-          <option value="">{released ? 'Out now' : 'Month (tentative)'}</option>
+          <option value="">{released ? '—' : 'Month (tentative)'}</option>
           {options.map((month) => <option key={month} value={month}>{monthLabel(month)}</option>)}
         </Select>
         <button type="button" className={`pob__pill${released ? ' is-on' : ''}`} aria-pressed={released}
@@ -273,11 +291,13 @@ export function ReleaseFields({ release, onRelease, released, onReleased, eta = 
   const preview = releaseIssue ? null : releaseLine({ released, releaseAt: release ? monthIso(release) : null }, eta);
   return (
     <div className="pob">
-      <div className="pob__row">
-        <span className="pob__label">Release</span>
-        <ReleaseMonth release={release} onRelease={onRelease} released={released} onReleased={onReleased} />
+      <div className="pob__group">
+        <div className="pob__row">
+          <span className="pob__label">Release</span>
+          <ReleaseMonth release={release} onRelease={onRelease} released={released} onReleased={onReleased} />
+        </div>
       </div>
-      {preview && <p className="pob__preview"><span>Buyers see</span>{preview}.</p>}
+      {preview && <p className="pob__preview"><span className="pob__eyebrow">👀 Buyers see</span>{preview}.</p>}
     </div>
   );
 }
