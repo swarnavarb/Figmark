@@ -468,7 +468,7 @@ const TIP_KIND_NAMES: Record<string, string> = {
   lowreview: 'Low reviews', want: 'Buyer requests', offersend: 'Offers ending', deals: 'Private deals', loyalnear: 'Loyalty rewards',
   topaffiliate: 'Top promoter', followersnobuy: 'Followers who do not buy', verify: 'Verification', price: 'Price checks',
   restock: 'Restocking', posthit: 'Posts that did well', trend: 'Trending topics', season: 'Festivals', goal: 'Monthly goal',
-  expired: 'Expired items', unpaid: 'Unpaid orders',
+  expired: 'Expired items', unpaid: 'Unpaid orders', questready: 'Quests to collect', bumps: 'Bump points', quests: 'Shop quests',
 };
 
 /** Hide-able: every kind but the ones about money waiting or deadlines. */
