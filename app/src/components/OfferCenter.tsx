@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { rewardWords, type LoyaltyCard } from '@shared/loyalty';
 import {
@@ -6,13 +6,18 @@ import {
   type PlanAction, type PlanCase, type PlanDrive, type PlanGoal, type PlanInput, type PlanOverlap,
 } from '@shared/offer-plan';
 import { givesFreeShipping } from '@shared/offers';
-import { api, type ShopDrive } from '../api';
+import { ApiRequestError, api, type ShopDrive } from '../api';
 import { formatMoney } from '../format';
 import { useSession } from '../session';
 import { LBox, Switch, ToggleRow } from './ListingForm';
 import { OfferEditor } from './Offers';
 import { SpreadStudio } from './SpreadKit';
 import { Modal } from './ui';
+import { Spinner } from './Spinner';
+import { ProGate } from './Billing';
+
+// Opened from the popup now and then; loaded only then.
+const LoyaltyManager = lazy(() => import('./LoyaltyManager').then((module) => ({ default: module.LoyaltyManager })));
 import type { TermsDraft } from './Buy';
 import '../styles/OfferCenter.css';
 
@@ -51,6 +56,8 @@ export function useShopRewards(listingId: string | undefined, storeId?: string, 
   const myCards = (cards ?? []).filter((card) => card.active && (!card.listingIds || (listingId && card.listingIds.includes(listingId))));
   return {
     shopId,
+    /** Every live card the shop has, whether or not it covers this item. */
+    allCards: (cards ?? []).filter((card) => card.active),
     shopName: storeName || user?.sellerProfile?.storefrontName || 'your shop',
     drives: drives ?? [],
     covering,
@@ -82,6 +89,15 @@ export interface OfferCenterProps {
   forTemplate?: boolean;
   /** The item being edited, once it exists: a drive or card may cover just it. */
   listingId?: string;
+  /** A new item: cards picked for it are joined once it is published (value.loyaltyCardIds). */
+  cardsAfterPublish?: boolean;
+}
+
+/** The cards that will cover this item: those that do now, and those picked for it before it is published. */
+function cardsFor(shop: Shop, value: TermsDraft, listingId: string | undefined, afterPublish: boolean): LoyaltyCard[] {
+  if (listingId || !afterPublish) return shop.cards;
+  const picked = new Set(value.loyaltyCardIds ?? []);
+  return [...shop.cards, ...shop.allCards.filter((card) => card.listingIds && picked.has(card.id)).map((card) => ({ ...card, listingIds: null }))];
 }
 
 /** The settings with a choice from the planner made. */
@@ -106,7 +122,7 @@ export function applied(value: TermsDraft, action: PlanAction): TermsDraft {
 
 /** What the planner reads: the form as it stands, with the shop's drive and cards. */
 export function planInputOf(props: OfferCenterProps, shop: Shop): PlanInput {
-  const { value, priceMinor = 0, shippingMinor, preOrder, noAffiliate = false, forTemplate = false, listingId } = props;
+  const { value, priceMinor = 0, shippingMinor, preOrder, noAffiliate = false, forTemplate = false, listingId, cardsAfterPublish = false } = props;
   return {
     priceMinor,
     shippingMinor,
@@ -115,7 +131,7 @@ export function planInputOf(props: OfferCenterProps, shop: Shop): PlanInput {
     linkOffMinor: !noAffiliate && value.affiliate && value.affiliateOff ? Math.max(100, rupeesOf(value.affiliateOffAmount)) : 0,
     drive: driveOf(shop.covering),
     anyDrive: shop.drives.length > 0,
-    loyalty: loyaltyFor(shop.cards, listingId, priceMinor, money),
+    loyalty: loyaltyFor(cardsFor(shop, value, listingId, cardsAfterPublish), listingId, priceMinor, money),
     preOrder,
     advance: value.advance,
     multiple: value.quantityMode === 'multiple' || Number(value.quantity) > 1,
@@ -134,12 +150,12 @@ export function OfferCenter(props: OfferCenterProps) {
 
   const input = useMemo(() => planInputOf(props, shop),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the props that feed the sums are listed
-    [priceMinor, shippingMinor, value, noAffiliate, shop.covering, shop.drives.length, shop.cards, shop.known, preOrder, forTemplate, listingId]);
+    [priceMinor, shippingMinor, value, noAffiliate, shop.covering, shop.drives.length, shop.cards, shop.allCards, shop.known, preOrder, forTemplate, listingId]);
   const plan = useMemo(() => planOffers(input), [input]);
   const open_ = plan.overlaps.filter((overlap) => overlap.tone !== 'info' && !kept.includes(overlap.id));
 
   return (
-    <>
+    <div id="sell-offers">
       <LBox icon="🎁" title="Offers & rewards"
         hint={plan.on.length ? 'Everything this item gives away, in one place.' : 'Nothing on yet. See what suits this item.'}
         right={<button type="button" className="btn btn--sm ofc-open" onClick={() => setOpen(true)}>{plan.on.length ? 'Manage' : 'Set up'}</button>}>
@@ -166,17 +182,17 @@ export function OfferCenter(props: OfferCenterProps) {
           onAction={(action) => onChange(applied(value, action))}
           onClose={() => setOpen(false)} />
       )}
-    </>
+    </div>
   );
 }
 
-function KeptLine({ worst, priceMinor }: { worst: PlanCase; priceMinor: number }) {
+function KeptLine({ worst, priceMinor, label = 'Worst case you keep' }: { worst: PlanCase; priceMinor: number; label?: string }) {
   const share = Math.max(0, Math.min(1, worst.keptShare));
   const tone = worst.keptMinor <= 0 ? 'danger' : worst.keptShare < KEEP_WARN_SHARE ? 'warn' : 'ok';
   return (
     <div className={`ofc-kept ofc-kept--${tone}`}>
       <div className="ofc-kept__row">
-        <span>Worst case you keep</span>
+        <span>{label}</span>
         <b>{money(Math.max(0, worst.keptMinor))} <small>of {money(priceMinor)}</small></b>
       </div>
       <div className="ofc-kept__bar" role="img" aria-label={`${Math.round(share * 100)}% of the price kept`}>
@@ -188,7 +204,9 @@ function KeptLine({ worst, priceMinor }: { worst: PlanCase; priceMinor: number }
 
 export type Shop = ReturnType<typeof useShopRewards>;
 
-export function OfferPopup({ value, onChange, priceMinor = 0, shippingMinor, preOrder, onShowPreOrder, noAffiliate = false, forTemplate = false, listingId, plan, shop, kept, onKeep, onAction, onClose, title = 'Offers & rewards', footer }: OfferCenterProps & {
+type PopTab = 'ideas' | 'offers' | 'rewards';
+
+export function OfferPopup({ value, onChange, priceMinor = 0, shippingMinor, preOrder, onShowPreOrder, noAffiliate = false, forTemplate = false, listingId, cardsAfterPublish = false, plan, shop, kept, onKeep, onAction, onClose, title = 'Offers & rewards', footer }: OfferCenterProps & {
   title?: string;
   /** In place of the Done button: a dialog that saves on its own puts Save here. */
   footer?: ReactNode;
@@ -201,10 +219,20 @@ export function OfferPopup({ value, onChange, priceMinor = 0, shippingMinor, pre
 }) {
   const [goal, setGoal] = useState<PlanGoal | null>(null);
   const [spreading, setSpreading] = useState(false);
+  const [managing, setManaging] = useState(false);
   const [done, setDone] = useState<string | null>(null);
+  const [breakdown, setBreakdown] = useState(false);
+  // A first look starts on ideas; an item already set up starts on its offers.
+  const [tab, setTab] = useState<PopTab>(plan.on.length ? 'offers' : 'ideas');
   const set = (patch: Partial<TermsDraft>) => onChange({ ...value, ...patch });
   const overlaps = plan.overlaps.filter((overlap) => !kept.includes(overlap.id));
   const suggestions = goal ? plan.suggestions.filter((entry) => entry.goals.includes(goal)) : plan.suggestions.slice(0, 3);
+  const rewardsOn = (value.affiliate ? 1 : 0) + (shop.covering ? 1 : 0) + cardsFor(shop, value, listingId, cardsAfterPublish).length;
+  const tabs: { id: PopTab; label: string; count?: number }[] = [
+    { id: 'ideas', label: '💡 Ideas', count: plan.suggestions.length || undefined },
+    { id: 'offers', label: '🏷️ Offers', count: value.offers.length || undefined },
+    ...(forTemplate && noAffiliate ? [] : [{ id: 'rewards' as const, label: '🎟️ Rewards', count: rewardsOn || undefined }]),
+  ];
 
   function choose(overlap: PlanOverlap, action: PlanAction, label: string) {
     if (action.type === 'keep') onKeep(overlap.id);
@@ -222,15 +250,25 @@ export function OfferPopup({ value, onChange, priceMinor = 0, shippingMinor, pre
     <Modal title={title} layout="panel" onClose={onClose}>
       <div className="ofc">
         {priceMinor > 0 ? (
-          <section className="ofc-sums" aria-label="What you keep">
-            <CaseCard c={plan.regular} priceMinor={priceMinor} />
-            <CaseCard c={plan.worst} priceMinor={priceMinor} worst />
+          <section className="ofc-top" aria-label="What you keep">
+            <KeptLine worst={plan.worst} priceMinor={priceMinor} label={plan.on.length ? 'Worst case you keep' : 'You keep'} />
+            {plan.on.length > 0 && (
+              <button type="button" className="ofc-more" aria-expanded={breakdown} onClick={() => setBreakdown(!breakdown)}>
+                {breakdown ? 'Hide the sums' : 'See the sums'}
+              </button>
+            )}
+            <div className={`ofc-fold${breakdown ? ' is-open' : ''}`}>
+              <div className="ofc-sums">
+                <CaseCard c={plan.regular} priceMinor={priceMinor} />
+                <CaseCard c={plan.worst} priceMinor={priceMinor} worst />
+              </div>
+            </div>
           </section>
         ) : (
           <p className="ofc-note">Enter the price to see what each sale leaves you.</p>
         )}
 
-        {done && <p className="ofc-done" role="status">✓ {done}</p>}
+        {done && <p key={done} className="ofc-done" role="status">✓ {done}</p>}
 
         {overlaps.length > 0 && (
           <section className="ofc-sec" aria-label="Choose what to keep">
@@ -252,111 +290,110 @@ export function OfferPopup({ value, onChange, priceMinor = 0, shippingMinor, pre
           </section>
         )}
 
-        <section className="ofc-sec" aria-label="Suggestions">
-          <h3 className="ofc-h">What do you want from this item?</h3>
-          <div className="ofc-goals" role="radiogroup" aria-label="Your goal">
-            {PLAN_GOALS.map((id) => (
-              <button key={id} type="button" role="radio" aria-checked={goal === id} className={`ofc-goal${goal === id ? ' is-on' : ''}`}
-                onClick={() => setGoal(goal === id ? null : id)}>
-                <span aria-hidden="true">{GOAL_INFO[id].icon}</span> {GOAL_INFO[id].label}
-              </button>
-            ))}
-          </div>
-          {goal && <p className="ofc-advice">{GOAL_INFO[goal].advice}</p>}
-          {suggestions.length > 0 ? (
-            <ul className="ofc-sugs">
-              {suggestions.map((entry) => (
-                <li key={entry.id} className="ofc-sug">
-                  <span className="ofc-sug__icon" aria-hidden="true">{entry.icon}</span>
-                  <span className="ofc-sug__text"><b>{entry.title}</b><span>{entry.why}</span></span>
-                  <button type="button" className="btn btn--sm" onClick={() => take(entry.action, entry.title)}>
-                    {entry.action.type === 'start_spread' ? 'Start' : 'Add'}
-                  </button>
-                </li>
+        <div className="ofc-tabs" role="tablist" aria-label="Offers and rewards">
+          <span className="ofc-tabs__pill" aria-hidden="true"
+            style={{ width: `calc(${100 / tabs.length}% - 4px)`, transform: `translateX(calc(${tabs.findIndex((entry) => entry.id === tab)} * (100% + 4px)))` }} />
+          {tabs.map((entry) => (
+            <button key={entry.id} type="button" role="tab" aria-selected={tab === entry.id} className={tab === entry.id ? 'is-on' : ''}
+              onClick={() => setTab(entry.id)}>
+              {entry.label}{entry.count ? <span className="ofc-tabs__n">{entry.count}</span> : null}
+            </button>
+          ))}
+        </div>
+
+        <div key={tab} className="ofc-pane" role="tabpanel">
+        {tab === 'ideas' && (
+          <section className="ofc-sec" aria-label="Suggestions">
+            <h3 className="ofc-h">What do you want from this item?</h3>
+            <div className="ofc-goals" role="radiogroup" aria-label="Your goal">
+              {PLAN_GOALS.map((id) => (
+                <button key={id} type="button" role="radio" aria-checked={goal === id} className={`ofc-goal${goal === id ? ' is-on' : ''}`}
+                  onClick={() => setGoal(goal === id ? null : id)}>
+                  <span aria-hidden="true">{GOAL_INFO[id].icon}</span> {GOAL_INFO[id].label}
+                </button>
               ))}
-            </ul>
-          ) : (
-            <p className="ofc-note">{goal ? 'You already have what suits this goal, or adding more would cost too much of the price.' : 'Nothing more to suggest - this item is well set up.'}</p>
-          )}
-        </section>
-
-        <section className="ofc-sec" aria-label="Item offers">
-          <h3 className="ofc-h">🏷️ Offers on this item</h3>
-          <p className="ofc-note">Buyers get the single best money-off offer, plus free shipping if one gives it - offers never add up.</p>
-          <OfferEditor offers={value.offers} onChange={(offers) => set({ offers })} priceMinor={priceMinor}
-            shippingMinor={shippingMinor} preOrder={forTemplate ? undefined : preOrder} onShowPreOrder={onShowPreOrder ? () => { onClose(); onShowPreOrder(); } : undefined} />
-        </section>
-
-        <section className="ofc-sec" aria-label="Affiliate commission">
-          <div className="ofc-sechead">
-            <h3 className="ofc-h">🤝 Affiliate commission</h3>
-            {!noAffiliate && <Switch checked={value.affiliate} onChange={(affiliate) => set({ affiliate, ...(affiliate ? {} : { affiliateOff: false }) })} label="Affiliate commission" />}
-          </div>
-          {noAffiliate ? (
-            <p className="ofc-note">Not on this kind of listing.</p>
-          ) : (
-            <AffiliateFields value={value} set={set} priceMinor={priceMinor} />
-          )}
-        </section>
-
-        {!forTemplate && (
-          <section className="ofc-sec" aria-label="Spread the word">
-            <h3 className="ofc-h">📣 Spread the word</h3>
-            <p className="ofc-note">Runs on your whole shop, an item or a drop for a set time, and pays store credit for each new buyer people bring - whether or not they buy this.</p>
-            {!shop.known ? <p className="ofc-note">Checking your shop…</p> : shop.drives.length === 0 ? (
-              <div className="ofc-row">
-                <span>None running.</span>
-                <button type="button" className="btn btn--sm btn--quiet" onClick={() => setSpreading(true)}>Start one</button>
-              </div>
-            ) : (
-              <ul className="ofc-drives">
-                {shop.drives.map((drive) => {
-                  const r = drive.referral;
-                  const about = r.target.kind === 'shop' ? 'Your shop' : r.target.kind === 'listing' ? r.target.title : r.target.name;
-                  const covers = shop.covering?.postId === drive.postId;
-                  return (
-                    <li key={drive.postId}>
-                      <span>
-                        <b>{about}</b>{covers ? ' · covers this item' : ''}
-                        <small>
-                          {r.rewardMinor > 0 ? `${money(r.rewardMinor)} per new buyer` : 'Goals only'}
-                          {r.welcomeMinor ? ` · ${money(r.welcomeMinor)} welcome credit` : ''}
-                          {` · ${r.phase === 'soon' ? 'starts' : 'ends'} ${new Date(r.phase === 'soon' ? r.startsAt : r.endsAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}`}
-                        </small>
-                      </span>
-                      <Link className="btn btn--sm btn--quiet" target="_blank" rel="noreferrer"
-                        to={`/social/p/${encodeURIComponent(drive.channelId)}/${encodeURIComponent(drive.postId)}`}>Board</Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
-        )}
-
-        {!forTemplate && (
-          <section className="ofc-sec" aria-label="Loyalty cards">
-            <h3 className="ofc-h">🎟️ Loyalty cards</h3>
-            {!shop.known ? <p className="ofc-note">Checking your shop…</p> : shop.cards.length === 0 ? (
-              <div className="ofc-row">
-                <span>None cover this item.</span>
-                <Link className="btn btn--sm btn--quiet" to="/shop?tab=loyalty" target="_blank" rel="noreferrer">Loyalty cards</Link>
-              </div>
-            ) : (
-              <ul className="ofc-drives">
-                {shop.cards.map((card) => (
-                  <li key={card.id}>
-                    <span>
-                      <b>{card.name}</b>
-                      <small>{card.rewards.filter(Boolean).map((reward) => rewardWords(reward!, money)).join(' · ') || 'No rewards yet'}</small>
-                    </span>
-                    <Link className="btn btn--sm btn--quiet" to="/shop?tab=loyalty" target="_blank" rel="noreferrer">Edit</Link>
+            </div>
+            {goal && <p className="ofc-advice">{GOAL_INFO[goal].advice}</p>}
+            {suggestions.length > 0 ? (
+              <ul className="ofc-sugs">
+                {suggestions.map((entry) => (
+                  <li key={entry.id} className="ofc-sug">
+                    <span className="ofc-sug__icon" aria-hidden="true">{entry.icon}</span>
+                    <span className="ofc-sug__text"><b>{entry.title}</b><span>{entry.why}</span></span>
+                    <button type="button" className="btn btn--sm" onClick={() => take(entry.action, entry.title)}>
+                      {entry.action.type === 'start_spread' ? 'Start' : 'Add'}
+                    </button>
                   </li>
                 ))}
               </ul>
+            ) : (
+              <p className="ofc-note">{goal ? 'You already have what suits this goal, or adding more would cost too much of the price.' : 'Nothing more to suggest - this item is well set up.'}</p>
             )}
           </section>
         )}
+
+        {tab === 'offers' && (
+          <section className="ofc-sec" aria-label="Item offers">
+            <p className="ofc-note">Buyers get the single best money-off offer, plus free shipping if one gives it - offers never add up.</p>
+            <OfferEditor offers={value.offers} onChange={(offers) => set({ offers })} priceMinor={priceMinor}
+              shippingMinor={shippingMinor} preOrder={forTemplate ? undefined : preOrder} onShowPreOrder={onShowPreOrder ? () => { onClose(); onShowPreOrder(); } : undefined} />
+          </section>
+        )}
+
+        {tab === 'rewards' && (<>
+          <section className="ofc-sec" aria-label="Affiliate commission">
+            <div className="ofc-sechead">
+              <h3 className="ofc-h">🤝 Affiliate commission</h3>
+              {!noAffiliate && <Switch checked={value.affiliate} onChange={(affiliate) => set({ affiliate, ...(affiliate ? {} : { affiliateOff: false }) })} label="Affiliate commission" />}
+            </div>
+            {noAffiliate ? (
+              <p className="ofc-note">Not on this kind of listing.</p>
+            ) : (
+              <AffiliateFields value={value} set={set} priceMinor={priceMinor} />
+            )}
+          </section>
+
+          {!forTemplate && (
+            <LoyaltyPicks shop={shop} value={value} set={set} listingId={listingId} afterPublish={cardsAfterPublish}
+              onManage={() => setManaging(true)} onDone={setDone} />
+          )}
+
+          {!forTemplate && (
+            <section className="ofc-sec" aria-label="Spread the word">
+              <h3 className="ofc-h">📣 Spread the word</h3>
+              <p className="ofc-note">Store credit for every new buyer people bring, on your shop or one item, for a set time.</p>
+              {!shop.known ? <p className="ofc-note">Checking your shop…</p> : shop.drives.length === 0 ? (
+                <div className="ofc-row">
+                  <span>None running.</span>
+                  <button type="button" className="btn btn--sm btn--quiet" onClick={() => setSpreading(true)}>Start one</button>
+                </div>
+              ) : (
+                <ul className="ofc-drives">
+                  {shop.drives.map((drive) => {
+                    const r = drive.referral;
+                    const about = r.target.kind === 'shop' ? 'Your shop' : r.target.kind === 'listing' ? r.target.title : r.target.name;
+                    const covers = shop.covering?.postId === drive.postId;
+                    return (
+                      <li key={drive.postId}>
+                        <span>
+                          <b>{about}</b>{covers ? ' · covers this item' : ''}
+                          <small>
+                            {r.rewardMinor > 0 ? `${money(r.rewardMinor)} per new buyer` : 'Goals only'}
+                            {r.welcomeMinor ? ` · ${money(r.welcomeMinor)} welcome credit` : ''}
+                            {` · ${r.phase === 'soon' ? 'starts' : 'ends'} ${new Date(r.phase === 'soon' ? r.startsAt : r.endsAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}`}
+                          </small>
+                        </span>
+                        <Link className="btn btn--sm btn--quiet" onClick={onClose}
+                          to={`/social/p/${encodeURIComponent(drive.channelId)}/${encodeURIComponent(drive.postId)}`}>Board</Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          )}
+        </>)}
+        </div>
 
         <div className="ofc-foot">
           {footer ?? <button type="button" className="btn" onClick={onClose}>Done</button>}
@@ -368,7 +405,98 @@ export function OfferPopup({ value, onChange, priceMinor = 0, shippingMinor, pre
           onClose={() => setSpreading(false)}
           onPosted={() => { setSpreading(false); shop.reload(); setDone('Spread the word started.'); }} />
       )}
+      {/* Here, over the item, rather than in a new tab: the form waits underneath. */}
+      {managing && (
+        <Modal title="Loyalty cards" layout="panel" onClose={() => { setManaging(false); shop.reload(); }}>
+          <ProGate feature="loyalty" ownerId={shop.shopId ?? ''}>
+            <Suspense fallback={<Spinner />}><LoyaltyManager ownerId={shop.shopId ?? ''} forListing={listingId} /></Suspense>
+          </ProGate>
+        </Modal>
+      )}
     </Modal>
+  );
+}
+
+/** A card as the save takes it, covering these items. */
+export function cardBody(card: LoyaltyCard, listingIds: string[] | null) {
+  return {
+    id: card.id, name: card.name, theme: card.theme, active: card.active, listingIds,
+    minOrderMinor: card.minOrderMinor, rewards: card.rewards, cashbackDays: card.cashbackDays ?? null,
+  };
+}
+
+/**
+ * The shop's loyalty cards, each with a switch for this item: on, and buying
+ * this item stamps that card. A card for every item is always on. For an item
+ * not yet published, the switch is remembered and applied once it is.
+ */
+function LoyaltyPicks({ shop, value, set, listingId, afterPublish, onManage, onDone }: {
+  shop: Shop;
+  value: TermsDraft;
+  set: (patch: Partial<TermsDraft>) => void;
+  listingId?: string;
+  afterPublish: boolean;
+  onManage: () => void;
+  onDone: (text: string) => void;
+}) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const picked = new Set(value.loyaltyCardIds ?? []);
+  const canPick = Boolean(listingId) || afterPublish;
+
+  async function toggle(card: LoyaltyCard, on: boolean) {
+    setError(null);
+    if (!listingId) {
+      set({ loyaltyCardIds: on ? [...picked, card.id] : [...picked].filter((id) => id !== card.id) });
+      onDone(on ? `${card.name} will cover this item once it is live.` : `${card.name} taken off this item.`);
+      return;
+    }
+    setBusy(card.id);
+    try {
+      const ids = card.listingIds ?? [];
+      await api.saveLoyaltyCard(cardBody(card, on ? [...new Set([...ids, listingId])] : ids.filter((id) => id !== listingId)));
+      shop.reload();
+      onDone(on ? `${card.name} now covers this item.` : `${card.name} taken off this item.`);
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'That card did not change.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section className="ofc-sec" aria-label="Loyalty cards">
+      <div className="ofc-sechead">
+        <h3 className="ofc-h">🎟️ Loyalty cards</h3>
+        <button type="button" className="btn btn--sm btn--quiet" onClick={onManage}>{shop.allCards.length ? 'Manage' : '+ New card'}</button>
+      </div>
+      {!shop.known ? <p className="ofc-note">Checking your shop…</p> : shop.allCards.length === 0 ? (
+        <p className="ofc-note">No cards yet. A card stamps every order and pays a reward on the stamps you pick - the best way to turn first buyers into regulars.</p>
+      ) : (
+        <ul className="ofc-cards">
+          {shop.allCards.map((card) => {
+            const everything = card.listingIds === null;
+            const on = everything || Boolean(listingId && card.listingIds?.includes(listingId)) || (!listingId && picked.has(card.id));
+            return (
+              <li key={card.id} className={`ofc-card${on ? ' is-on' : ''} ofc-card--${card.theme}`}>
+                <span className="ofc-card__chip" aria-hidden="true">🎟️</span>
+                <span className="ofc-card__text">
+                  <b>{card.name}</b>
+                  <small>{card.rewards.filter(Boolean).map((reward) => rewardWords(reward!, money)).join(' · ') || 'No rewards yet'}</small>
+                </span>
+                {everything ? (
+                  <span className="ofc-card__all">Every item</span>
+                ) : canPick ? (
+                  <Switch checked={on} onChange={(next) => void toggle(card, next)} label={`${card.name} covers this item`} />
+                ) : null}
+                {busy === card.id && <span className="ofc-card__busy" aria-hidden="true" />}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {error && <p className="notice notice--error">{error}</p>}
+    </section>
   );
 }
 

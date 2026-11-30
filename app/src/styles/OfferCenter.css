@@ -94,3 +94,62 @@
 .ofc-drives li > span { display: grid; gap: 2px; min-width: 0; font-size: var(--t-sm); }
 .ofc-drives small { color: var(--text-dim); font-size: var(--t-xs); }
 .ofc-foot { display: flex; justify-content: flex-end; padding-top: var(--s2); border-top: 1px solid var(--border); }
+
+/* ── The popup, calmer: what you keep, then three tabs ─────────────────── */
+.ofc-top { display: grid; gap: var(--s2); padding: var(--s3); border-radius: var(--r-lg); background: var(--surface-2); }
+.ofc-more {
+  justify-self: start; padding: 0; border: 0; background: none; color: var(--accent-text);
+  font: inherit; font-size: var(--t-xs); font-weight: 700; cursor: pointer;
+}
+.ofc-fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 320ms var(--ease-out); }
+.ofc-fold.is-open { grid-template-rows: 1fr; }
+.ofc-fold > * { overflow: hidden; min-height: 0; }
+.ofc-done { animation: ofc-pop 360ms var(--ease-out); }
+.ofc-tabs {
+  position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px;
+  border-radius: var(--r-pill); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border);
+}
+.ofc-tabs__pill {
+  position: absolute; top: 4px; bottom: 4px; left: 4px; border-radius: var(--r-pill);
+  background: var(--grad-blue); box-shadow: 0 6px 18px -8px var(--violet);
+  transition: transform 360ms var(--ease-out);
+}
+.ofc-tabs button {
+  position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 9px 6px; border: 0; border-radius: var(--r-pill); background: none; color: var(--text-dim);
+  font: inherit; font-size: var(--t-sm); font-weight: 700; cursor: pointer; white-space: nowrap;
+  transition: color 200ms var(--ease);
+}
+.ofc-tabs button.is-on { color: #fff; }
+.ofc-tabs__n {
+  min-width: 18px; padding: 0 5px; border-radius: var(--r-pill); font-size: var(--t-2xs); line-height: 18px;
+  background: rgba(255, 255, 255, .16);
+}
+.ofc-pane { display: grid; gap: var(--s4); min-width: 0; animation: ofc-in 320ms var(--ease-out); }
+.ofc-sug { animation: ofc-in 360ms var(--ease-out) both; }
+.ofc-sug:nth-child(2) { animation-delay: 50ms; }
+.ofc-sug:nth-child(3) { animation-delay: 100ms; }
+/* Loyalty cards, each a small card with its switch. */
+.ofc-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
+.ofc-card {
+  position: relative; display: flex; align-items: center; gap: var(--s3); padding: 10px 12px; border-radius: var(--r-md);
+  background: var(--surface); box-shadow: inset 0 0 0 1px var(--border);
+  transition: box-shadow 240ms var(--ease), background 240ms var(--ease);
+}
+.ofc-card.is-on { background: linear-gradient(135deg, var(--violet-soft), transparent 70%), var(--surface); box-shadow: inset 0 0 0 1px var(--violet-line); }
+.ofc-card__chip { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--grad-gold); font-size: var(--t-md); }
+.ofc-card--violet .ofc-card__chip { background: var(--grad-blue); }
+.ofc-card--mint .ofc-card__chip { background: var(--grad-play); }
+.ofc-card--pink .ofc-card__chip { background: var(--grad-warm); }
+.ofc-card--ink .ofc-card__chip { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.ofc-card__text { display: grid; gap: 1px; min-width: 0; flex: 1 1 auto; }
+.ofc-card__text b { font-size: var(--t-sm); }
+.ofc-card__text small { font-size: var(--t-xs); color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ofc-card__all { flex: none; padding: 3px 9px; border-radius: var(--r-pill); font-size: var(--t-2xs); font-weight: 800; background: var(--ok-soft); color: var(--ok); }
+.ofc-card__busy { position: absolute; inset: 0; border-radius: inherit; background: rgba(0, 0, 0, .25); }
+@keyframes ofc-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes ofc-pop { 0% { opacity: 0; transform: scale(.96); } 100% { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .ofc-fold, .ofc-tabs__pill { transition: none; }
+  .ofc-pane, .ofc-sug, .ofc-done { animation: none; }
+}

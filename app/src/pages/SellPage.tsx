@@ -43,6 +43,8 @@ import { lotLabel } from '../components/LotName';
 import { NewLotForm } from './LotsPage';
 import { OpenBusinessChooser } from '../components/OpenBusiness';
 import { QuickFillPicker } from '../components/QuickFillPicker';
+import { ListingCoach, type CoachInput } from '../components/ListingCoach';
+import { cardBody } from '../components/OfferCenter';
 import '../styles/SellPage.css';
 import { Select } from '../components/Select';
 
@@ -837,6 +839,8 @@ function SellForm({ serverDraft, draftMissing }: {
       })).listing.id;
       const eta = etaOf(terms);
       if (eta) rememberEta(eta);
+      // Loyalty cards picked under Offers & rewards: the item joins each, now that it exists.
+      if (!deal && terms.loyaltyCardIds?.length) await joinCards(listingId, terms.loyaltyCardIds);
       if (!createdListingId) {
         setCreatedListingId(listingId);
         // Remembered for the next item, which is the point of a template.
@@ -925,6 +929,15 @@ function SellForm({ serverDraft, draftMissing }: {
   // or a listing made from another starts with everything.
   const showRest = !(verified && !deal && !preOrderMode && !prefill) || started;
 
+  /* What would help this listing sell, worked out from the form as it stands. */
+  const coachInput: CoachInput = {
+    photos: photos.length, title, priceMinor, missingDetails: missing.length, description,
+    tags: splitTags(tags).length, hasEta: Boolean(etaOf(terms)),
+    hasPerk: terms.offers.length > 0 || terms.shipping === 'free',
+  };
+  // The offers live under "More options": opened before the coach goes there.
+  const beforeGo = (target: string) => { if (target === 'sell-offers' && !more) setMore(true); };
+
   return (
     <main className="page">
       <BackBar onBack={goBack} title={deal ? `Private deal for ${deal.displayName}` : 'List an item'} />
@@ -977,7 +990,7 @@ function SellForm({ serverDraft, draftMissing }: {
       )}
 
       <div className="sellgrid">
-        <form className="sellform" onSubmit={publish}>
+        <form className="sellform sellsteps" onSubmit={publish}>
           {/* Quick Fill first, because it fills in most of what is below it,
               and already on the last template used. A row of names to tap
               rather than a switch and a dropdown: one tap, and "None" to let
@@ -1007,7 +1020,8 @@ function SellForm({ serverDraft, draftMissing }: {
           {/* The start: a photo and a title. From them Figmark reads what is for
               sale - one item, copies of one, or different items - and offers
               the ways to sell that fit, before anything else is asked. */}
-          <LBox icon="📸" title="Photo and title">
+          <div id="sell-photos">
+          <LBox icon="📸" title="Photo and title" hint={showRest ? undefined : 'Start with a clear photo and a title buyers would search for.'}>
             {verified
               ? <PhotoManager photos={photos} onChange={setPhotos} label={null} />
               : <span className="lbox__hint">Add photos once you are verified - the rest of the draft is kept.</span>}
@@ -1023,9 +1037,13 @@ function SellForm({ serverDraft, draftMissing }: {
                 onContinue={() => setStarted(true)} mixed={mixed} bulk={bulk} onBulk={setBulk} />
             )}
           </LBox>
+          </div>
 
-          {showRest && (<>
-          <LBox icon="🏷️" title="The item">
+          {showRest && !deal && <ListingCoach input={coachInput} compact className="lcoach--inform" beforeGo={beforeGo} />}
+
+          {showRest && (<div className="sellform__rest">
+          <div id="sell-pricebox">
+          <LBox icon="💰" title="Price and stock" hint={separately || asLot ? undefined : 'Tip: a round price just under a mark (₹1,450 not ₹1,500) feels like a deal.'}>
             {/* Price and stock side by side: the two numbers every listing has.
                 Stock used to sit under "More options", three taps from here. */}
             {separately || asLot ? (
@@ -1058,11 +1076,16 @@ function SellForm({ serverDraft, draftMissing }: {
             </div>
             <FeeHint kind="shop" priceMinor={priceMinor} />
             </>)}
+          </LBox>
+          </div>
+
+          <LBox icon="📝" title="Details" hint="What buyers filter and search by.">
             {/* What is it? Tags, not a dropdown: every category is visible at
                 once, and the line under them says what lives in the one picked. */}
+            <div id="sell-details" className="selldetails">
             <div className="field" role="group" aria-label="Category">
               <span>Category</span>
-              <div className="tags">
+              <div className="tags tags--scroll">
                 {CATEGORIES.map((entry) => (
                   <button key={entry} type="button" className={`tag${category === entry ? ' is-on' : ''}`}
                     aria-pressed={category === entry}
@@ -1080,15 +1103,18 @@ function SellForm({ serverDraft, draftMissing }: {
                 has a box grade; one shared form asked everybody the wrong things. */}
             <CategoryFields category={category} value={attributes} onChange={setAttributes}
               showMissing={triedPublish} hide={several ? MIXABLE_FIELDS : []} />
+            </div>
             <label className="field">
               <span>Description</span>
-              <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3}
-                placeholder="Condition, what's included…" />
+              <textarea id="sell-desc" value={description} onChange={(e) => setDescription(e.target.value)} rows={3}
+                placeholder="What's in the box, any marks or wear, how it ships…" />
             </label>
             {/* Chips, not a comma-typed line: each tag is one thing to add or
                 take off, and the shop's own tags are one tap each. */}
+            <div id="sell-tags">
             <TagInput value={splitTags(tags)} onChange={(next) => setTags(next.join(', '))} ideas={tagIdeas}
               hint="Words buyers search for: resin, sealed, 1/7 scale." fullHint="Six tags is the most a listing carries." />
+            </div>
           </LBox>
 
           {/* One question - where is it? - and the lot only for an import,
@@ -1148,7 +1174,7 @@ function SellForm({ serverDraft, draftMissing }: {
                   whenShort={whenShort} onWhenShort={setWhenShort} whenFull={whenFull} onWhenFull={setWhenFull} />
               )}
 
-              <TermsFields value={terms} onChange={setTerms} preOrder={preOrderMode && !deal} privateDeal={Boolean(deal)} priceMinor={priceMinor} withEta={false} withStock={false}
+              <TermsFields value={terms} onChange={setTerms} preOrder={preOrderMode && !deal} privateDeal={Boolean(deal)} priceMinor={priceMinor} withEta={false} withStock={false} cardsAfterPublish={!deal}
                 onShowPreOrder={deal ? undefined : showPreOrderSwitch} />
 
               {/* Telling people is part of listing, not a second job to remember
@@ -1166,7 +1192,7 @@ function SellForm({ serverDraft, draftMissing }: {
             </>
           )}
 
-          </>)}
+          </div>)}
 
           {error && <ErrorNotice message={error} />}
 
@@ -1198,7 +1224,7 @@ function SellForm({ serverDraft, draftMissing }: {
                 </button>
               )}
               {verified ? (
-                <button type="submit" className="btn btn--lg sellform__go" disabled={busy} onClick={() => { another.current = false; }}>
+                <button type="submit" className="btn btn--lg sellform__go sellgo" disabled={busy} onClick={() => { another.current = false; }}>
                   {busy ? (deal ? 'Sending…' : 'Publishing…') : deal ? 'Send private deal' : 'Publish'}
                 </button>
               ) : (
@@ -1222,7 +1248,8 @@ function SellForm({ serverDraft, draftMissing }: {
             behind the Preview button on a phone, where it used to sit under
             the whole form. */}
         <aside className="sellpreview" hidden={!showRest}>
-          <span className="lbox__hint">Preview</span>
+          {!deal && <ListingCoach input={coachInput} beforeGo={beforeGo} />}
+          <span className="lbox__hint">How buyers see it</span>
           {previewCard}
         </aside>
       </div>
@@ -1250,6 +1277,14 @@ function SellForm({ serverDraft, draftMissing }: {
       )}
     </main>
   );
+}
+
+/** Add a new item to the loyalty cards picked for it. A card that will not take it leaves the item listed. */
+async function joinCards(listingId: string, cardIds: readonly string[]): Promise<void> {
+  const cards = await api.myLoyaltyCards().then((result) => result.cards).catch(() => []);
+  await Promise.all(cards
+    .filter((card) => cardIds.includes(card.id) && card.listingIds && !card.listingIds.includes(listingId))
+    .map((card) => api.saveLoyaltyCard(cardBody(card, [...card.listingIds!, listingId])).catch(() => undefined)));
 }
 
 /** Where a lot is, in a seller's words: still filling, or the step it is on. */

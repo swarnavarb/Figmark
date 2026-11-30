@@ -238,7 +238,7 @@ export function ListingPage() {
   const bump = () =>
     run('', async () => {
       const result = await bumpItem(listing);
-      if (result) setAction({ text: `Bumped to the top of the feed. ${result.bumps} bump point${result.bumps === 1 ? '' : 's'} left.`, ok: true });
+      if (result) setAction({ text: `Top of the feed for 24 hours. ${result.bumps} bump point${result.bumps === 1 ? '' : 's'} left.`, ok: true });
     });
 
   const shareSpec = listingShareSpec(data);
@@ -300,7 +300,7 @@ export function ListingPage() {
           <span className="buybox__bump">
             <button className="buybox__bumpbtn" onClick={() => void bump()} disabled={busy}>
               <span className="buybox__bumpicon" aria-hidden="true"><Glyph name="bolt" size={14} /></span>
-              <span className="buybox__bumptext"><b>Bump</b><small>To the top of the feed</small></span>
+              <span className="buybox__bumptext"><b>Bump</b><small>Top of the feed for 24h</small></span>
             </button>
             <InfoTip label="What Bump does"><BumpHelp /></InfoTip>
           </span>

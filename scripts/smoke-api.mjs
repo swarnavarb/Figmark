@@ -814,7 +814,8 @@ await check('a bumped item goes to the top of the Buy tab', async () => {
       const after = (await feed(req({ headers }), ctx)).jsonBody.listings;
       assert.equal(after[0].id, oldest.id, 'the item bumped a moment ago must lead the feed');
     }
-    // A bump is recency: anything listed after it goes above it.
+    // A bump is recency for a day: anything listed after it goes above it, and
+    // a bump older than 24 hours goes back to where the item was listed.
     const { newestOrder } = await import(new URL('../api/dist/shared/catalog.js', import.meta.url));
     const at = (h) => new Date(Date.now() - h * 3600_000).toISOString();
     const items = [
@@ -823,7 +824,7 @@ await check('a bumped item goes to the top of the Buy tab', async () => {
       { id: 'fresh', sellerId: 'b', createdAt: at(1), bumpedAt: null },
       { id: 'bumped', sellerId: 'b', createdAt: at(80), bumpedAt: at(2) },
     ];
-    assert.deepEqual(items.sort(newestOrder).map((l) => l.id), ['fresh', 'bumped', 'stale_bump', 'older']);
+    assert.deepEqual(items.sort(newestOrder).map((l) => l.id), ['fresh', 'bumped', 'older', 'stale_bump']);
   } finally {
     row.bumpedAt = saved;
     await repository.updateListing(row);

@@ -201,6 +201,12 @@ export interface TermsDraft {
   shippingFee: string;
   /** What the shop offers on the item, in the units the API takes. */
   offers: ListingOffer[];
+  /**
+   * Loyalty cards picked for an item not yet published: once it is, the item
+   * is added to each of them. An item that already exists changes its cards
+   * straight away instead.
+   */
+  loyaltyCardIds?: string[];
 }
 
 export function termsDraft(listing?: Partial<Terms & Pick<Listing, 'advancePercent' | 'affiliate' | 'priceMinor' | 'shippingMinor' | 'offers' | 'deliveryEta'>>): TermsDraft {
@@ -308,8 +314,10 @@ export function termsBody(draft: TermsDraft) {
  * date is its expiry, so both questions step aside rather than being asked
  * twice.
  */
-export function TermsFields({ value, onChange, preOrder = false, onShowPreOrder, publicLater = false, privateDeal = false, priceMinor, forTemplate = false, withEta = true, withStock = true, listingId }: {
+export function TermsFields({ value, onChange, preOrder = false, onShowPreOrder, publicLater = false, privateDeal = false, priceMinor, forTemplate = false, withEta = true, withStock = true, listingId, cardsAfterPublish = false }: {
   value: TermsDraft;
+  /** A new item: loyalty cards picked for it are joined once it is published. */
+  cardsAfterPublish?: boolean;
   /** The item being edited, once it exists: a Spread the word or loyalty card may cover just it. */
   listingId?: string;
   /** Takes the seller to the pre-order switch, when the form has one. */
@@ -383,7 +391,7 @@ export function TermsFields({ value, onChange, preOrder = false, onShowPreOrder,
           A power sale item or a private deal pays no commission: the sale sets its own terms. */}
       <OfferCenter value={value} onChange={onChange} priceMinor={priceMinor} shippingMinor={shippingMinorOf(value)}
         preOrder={forTemplate ? undefined : preOrder} onShowPreOrder={onShowPreOrder} noAffiliate={publicLater || privateDeal}
-        forTemplate={forTemplate} listingId={listingId} />
+        forTemplate={forTemplate} listingId={listingId} cardsAfterPublish={cardsAfterPublish} />
 
       {!preOrder && !privateDeal && (
         <LBox icon="⏳" title="Limited time deal" hint={publicLater
