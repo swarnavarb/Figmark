@@ -35,36 +35,6 @@ const FIX_WORDS: Record<CoachFixKind, { title: string; button: string; done: str
 /** A new price 10% lower, to a whole rupee, never under ₹1. */
 const cut = (minor: number) => Math.max(100, Math.round((minor * 0.9) / 100) * 100);
 
-/** The fixes this shop has something for, with how many each would touch. */
-export function availableFixes(signals: CoachSignals): { kind: CoachFixKind; count: number }[] {
-  const quick = signals.quick;
-  if (!quick) return [];
-  return ([
-    { kind: 'remind', count: quick.unpaid.length },
-    { kind: 'relist', count: quick.expired.length },
-    { kind: 'reprice', count: quick.slow.length },
-  ] as const).filter((entry) => entry.count > 0);
-}
-
-/** The row of fixes at the top of Needs attention. */
-export function QuickFixes({ signals, onPick }: { signals: CoachSignals; onPick: (kind: CoachFixKind) => void }) {
-  const fixes = availableFixes(signals);
-  if (fixes.length === 0) return null;
-  return (
-    <section className="coachx__fixes" aria-label="Quick fixes">
-      <h3 className="coachx__kicker">Quick fixes</h3>
-      <div className="coachx__fixrow">
-        {fixes.map((fix) => (
-          <button key={fix.kind} type="button" className="coachx__fix" onClick={() => onPick(fix.kind)}>
-            <Icon name={fix.kind === 'remind' ? 'bell' : fix.kind === 'relist' ? 'tag' : 'rising'} size={14} />
-            <span>{FIX_WORDS[fix.kind].title}<b>{fix.count}</b></span>
-          </button>
-        ))}
-      </div>
-    </section>
-  );
-}
-
 /**
  * What a fix will change, item by item, with a box to leave any out - and the
  * one button that does it. Nothing changes until that button is pressed.
@@ -245,7 +215,7 @@ function indianNow(now = Date.now()) {
 }
 
 /** Today's best time to post, how long until it, and the day that matters most. */
-export function WhenToPost({ plan }: { plan: CoachPlan }) {
+export function WhenToPost({ plan, aside }: { plan: CoachPlan; aside?: ReactNode }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
@@ -255,21 +225,17 @@ export function WhenToPost({ plan }: { plan: CoachPlan }) {
   const post = plan.bestTime.postHour;
   const minutesLeft = (post - at.hour) * 60 - at.minute;
   const bigDay = at.day === plan.bestTime.peakDay;
-  const line = minutesLeft > 60
-    ? `Today at ${hourName(post)} · in ${Math.floor(minutesLeft / 60)}h ${minutesLeft % 60}m`
-    : minutesLeft > 0
-      ? `Today at ${hourName(post)} · in ${minutesLeft} min`
-      : minutesLeft > -60
-        ? 'Now is a great time to post'
-        : `Tomorrow at ${hourName(post)}`;
+  const line = minutesLeft > -60 && minutesLeft <= 0 ? 'Now is a great time' : minutesLeft > 0 ? `Today at ${hourName(post)}` : `Tomorrow at ${hourName(post)}`;
+  const wait = minutesLeft > 60 ? `in ${Math.floor(minutesLeft / 60)}h ${minutesLeft % 60}m` : minutesLeft > 0 ? `in ${minutesLeft} min` : null;
   return (
     <section className="coachx__when" aria-label="Best time to post">
       <span className="coachx__whenmark" aria-hidden="true"><Icon name="megaphone" size={16} /></span>
-      <div>
+      <div className="coachx__whentext">
         <small>Best time to post</small>
-        <b>{line}</b>
+        <b>{line}{wait && <span className="coachx__wait"> · {wait}</span>}</b>
         <p>{bigDay ? `${plan.bestTime.dayName} is your busiest day. Post your best item today.` : `Your busiest day is ${plan.bestTime.dayName}.`}</p>
       </div>
+      {aside}
     </section>
   );
 }
@@ -297,7 +263,8 @@ export function WeekReport({ signals, health }: { signals: CoachSignals; health:
     { label: 'Orders', value: String(week.orders), change: <Change now={week.orders} before={week.ordersPrev} /> },
     ...(signals.money ? [{ label: 'Sales', value: rupees(week.salesMinor), change: <Change now={week.salesMinor} before={week.salesPrevMinor} money /> }] : []),
     { label: 'New followers', value: String(week.newFollowers), change: null },
-    { label: 'Health', value: `${health}/100`, change: healthBefore !== null ? <Change now={health} before={healthBefore} /> : null },
+    // Health has its own card above; here only when there is last week's to compare with.
+    ...(healthBefore !== null ? [{ label: 'Health', value: `${health}/100`, change: <Change now={health} before={healthBefore} /> }] : []),
   ];
   return (
     <section className="coachx__report" aria-label="This week">
@@ -437,51 +404,6 @@ export function BriefSwitch({ store, signals, plan, onSaved }: {
   );
 }
 
-/* ── Hidden tips ───────────────────────────────────────────────────────── */
-
-/** Tip kinds the seller hid, with a way to bring each back. */
-export function HiddenTips({ store, prefs, onChanged }: { store: StoreAccess; prefs: CoachPrefsView | undefined; onChanged: () => void }) {
-  const [open, setOpen] = useState(false);
-  const hidden = prefs?.dismissed ?? [];
-  if (hidden.length === 0) return null;
-  return (
-    <div className="coachx__hidden">
-      <button type="button" className="linkbtn" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {plural(hidden.length, 'kind')} of tip hidden {open ? '▴' : '▾'}
-      </button>
-      {open && (
-        <ul>
-          {hidden.map((kind) => (
-            <li key={kind}>
-              <span>{TIP_KIND_NAMES[kind] ?? kind}</span>
-              <button type="button" className="linkbtn" onClick={() => void api.coachPrefs(store.ownerId, { restore: kind }).then(onChanged).catch(() => undefined)}>
-                Show again
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-/** Plain names for the kinds of tip a seller may hide. */
-const TIP_KIND_NAMES: Record<string, string> = {
-  post: 'Channel posts', share: 'Sharing the shop', fresh: 'Listing something new', affiliate: 'Affiliate commission',
-  best: 'Best seller', engage: 'Polls and games', repeat: 'Loyalty cards', setup: 'Shop page', thin: 'Better listings',
-  unseen: 'Items nobody opens', browsed: 'Looked at, not bought', low: 'Low stock', ending: 'Ending soon', drafts: 'Drafts',
-  importsnolot: 'Imports with no shipment', slump: 'Sales down', cancels: 'Cancelled orders', askreview: 'Asking for reviews',
-  lowreview: 'Low reviews', want: 'Buyer requests', offersend: 'Offers ending', deals: 'Private deals', loyalnear: 'Loyalty rewards',
-  topaffiliate: 'Top promoter', followersnobuy: 'Followers who do not buy', verify: 'Verification', price: 'Price checks',
-  restock: 'Restocking', posthit: 'Posts that did well', trend: 'Trending topics', season: 'Festivals', goal: 'Monthly goal',
-  expired: 'Expired items', unpaid: 'Unpaid orders', questready: 'Quests to collect', bumps: 'Bump points', quests: 'Shop quests',
-};
-
-/** Hide-able: every kind but the ones about money waiting or deadlines. */
-export function canHide(kind: string): boolean {
-  return !['answer', 'payment', 'first', 'nolot', 'dispute', 'late', 'unpaid'].includes(kind);
-}
-
 /* ── Photo check ───────────────────────────────────────────────────────── */
 
 type PhotoProblem = 'dark' | 'blurry';
@@ -542,24 +464,45 @@ const DARK_MEAN = 55;
 /** Edge variance under which a photo reads as blurry, on a 64-pixel copy. */
 const BLUR_VARIANCE = 30;
 
-/** Live items whose lead photo looks too dark or blurry, checked once per visit. */
+/** What each photo came out as, for this visit: a photo is checked once, however often Today opens. */
+const photoResults = new Map<string, Promise<PhotoProblem | null | 'ok'>>();
+const PHOTO_CHECKS_AT_ONCE = 4;
+
+function photoResult(url: string) {
+  let result = photoResults.get(url);
+  if (!result) {
+    result = checkPhoto(url);
+    photoResults.set(url, result);
+  }
+  return result;
+}
+
+/** Live items whose lead photo looks too dark or blurry. */
 export function PhotoCheck({ signals }: { signals: CoachSignals }) {
   const photos = signals.photos ?? [];
-  const key = photos.map((entry) => entry.id).join(',');
+  const key = photos.map((entry) => entry.photo).join(',');
   const [found, setFound] = useState<{ id: string; title: string; photo: string; problem: PhotoProblem }[] | null>(null);
   useEffect(() => {
     let live = true;
-    setFound(null);
     void (async () => {
-      const out: { id: string; title: string; photo: string; problem: PhotoProblem }[] = [];
-      for (const entry of photos) {
-        const result = await checkPhoto(entry.photo);
-        if (result === 'dark' || result === 'blurry') out.push({ ...entry, problem: result });
-      }
-      if (live) setFound(out);
+      const results: (PhotoProblem | null | 'ok')[] = new Array(photos.length);
+      let next = 0;
+      // A few at a time: quick, without opening two dozen downloads at once on a phone.
+      const worker = async () => {
+        while (next < photos.length) {
+          const index = next++;
+          results[index] = await photoResult(photos[index]!.photo);
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(PHOTO_CHECKS_AT_ONCE, photos.length) }, worker));
+      if (!live) return;
+      setFound(photos.flatMap((entry, index) => {
+        const problem = results[index];
+        return problem === 'dark' || problem === 'blurry' ? [{ ...entry, problem }] : [];
+      }));
     })();
     return () => { live = false; };
-    // Only when the set of items changes.
+    // Only when the set of photos changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   if (!found || found.length === 0) return null;
@@ -598,7 +541,7 @@ export function WhatIf({ signals, locked }: { signals: CoachSignals; locked: boo
   if (!money || money.orders30 < 3) {
     return (
       <section className="coachx__tool" aria-label="What-if calculator">
-        <h3 className="coachx__kicker">What-if calculator</h3>
+        <h3 className="coachx__kicker">What-if calculator <ProBadge title="Part of Pro" /></h3>
         <p className="coachx__muted">You need at least 3 orders in the last 30 days for this. Come back after a few more sales.</p>
       </section>
     );
@@ -631,6 +574,9 @@ export function WhatIf({ signals, locked }: { signals: CoachSignals; locked: boo
 
 /* ── Shops like yours (Pro) ────────────────────────────────────────────── */
 
+/** The comparison, read once a visit per shop: it changes once a day at most. */
+const benches = new Map<string, Promise<CoachBench>>();
+
 /** The shop beside the middle shop of the same kind. Medians only, never another shop's name. */
 export function ShopsLikeYours({ store, locked }: { store: StoreAccess; locked: boolean }) {
   const [data, setData] = useState<CoachBench | null>(null);
@@ -638,7 +584,14 @@ export function ShopsLikeYours({ store, locked }: { store: StoreAccess; locked: 
   useEffect(() => {
     if (locked) return;
     let live = true;
-    void api.coachBench(store.ownerId).then((next) => live && setData(next))
+    let read = benches.get(store.ownerId);
+    if (!read) {
+      read = api.coachBench(store.ownerId);
+      benches.set(store.ownerId, read);
+      // A failed read is tried again next time, not remembered.
+      read.catch(() => benches.delete(store.ownerId));
+    }
+    void read.then((next) => live && setData(next))
       .catch((err: unknown) => live && setError(err instanceof ApiRequestError ? err.message : 'Could not compare right now.'));
     return () => { live = false; };
   }, [store.ownerId, locked]);

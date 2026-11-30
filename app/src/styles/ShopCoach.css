@@ -233,13 +233,6 @@
 .shopcoach__tipacts { display: flex; align-items: center; gap: 4px; }
 .shopcoach__tipextra { margin-top: 4px; }
 .shopcoach__tipextra .linkbtn { display: inline-flex; align-items: center; gap: 4px; font-size: var(--t-xs); }
-/* "Not useful": quiet until hovered, so it never competes with the tip's own button. */
-.shopcoach__hide {
-  display: grid; place-items: center; width: 24px; height: 24px; padding: 0;
-  border: 0; border-radius: var(--r-sm); background: none; color: var(--text-faint); cursor: pointer;
-}
-.shopcoach__hide:hover, .shopcoach__hide:focus-visible { background: var(--surface-2); color: var(--text); }
-.shopcoach__todayhead { display: flex; justify-content: flex-end; }
 .shopcoach__tip + .shopcoach__tip, .shopcoach__week li + li, .shopcoach__outcomes li + li { border-top: 1px solid var(--border); }
 
 .shopcoach__week li.is-today { background: color-mix(in srgb, var(--violet-soft) 70%, var(--surface)); }
@@ -699,6 +692,13 @@
 .coachhub__row:active, .coachhub__news:active { background: var(--surface-2); transform: scale(0.995); }
 .coachhub__row > svg, .coachhub__news > time { color: var(--text-faint); transition: transform 160ms var(--ease-out), color 160ms var(--ease-out); }
 .coachhub__row:hover > svg { transform: translateX(2px); color: var(--text); }
+/* A row's own action, under its text: messages to send, or a fix with its preview. */
+.coachhub__act {
+  display: inline-flex; align-items: center; gap: 5px; margin: -4px 0 10px 60px; padding: 5px 10px;
+  border: 1px solid var(--border-strong); border-radius: var(--r-pill); background: var(--surface-2);
+  color: var(--text); font: inherit; font-size: var(--t-xs); font-weight: var(--w-semi); cursor: pointer;
+}
+.coachhub__act:hover { background: var(--surface-hover); }
 .coachhub__icon {
   display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r-md);
   background: var(--lvl-soft); color: var(--lvl);
