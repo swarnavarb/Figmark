@@ -1133,6 +1133,12 @@ export interface PhotoRegion {
   imageHash: string;
 }
 
+/** What a limited time deal becomes when it ends, when that is a new price rather than the item coming off sale. */
+export interface AfterDeal {
+  at: string;
+  priceMinor: number;
+}
+
 export interface Listing extends BaseDocument {
   /** Partition key. */
   sellerId: string;
@@ -1366,6 +1372,12 @@ export interface Listing extends BaseDocument {
    * seller edits the price. Absent for items never repriced.
    */
   priceHistory?: { priceMinor: number; at: string }[];
+  /**
+   * A limited time deal that ends in a price rise rather than the item coming
+   * off sale: from `at`, the item sells at `priceMinor`. Read from the clock
+   * (shared/deals.ts, settleDeal), never written by a job.
+   */
+  afterDeal?: AfterDeal | null;
   /** Last time it went from sold out back on sale. */
   restockedAt?: string | null;
   /**

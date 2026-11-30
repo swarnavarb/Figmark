@@ -16,6 +16,7 @@ import type {
 import { handleKey } from '../../../shared/handles.js';
 import { STORE_KINDS, storeOf, type StoreKind } from '../../../shared/service-stores.js';
 import { matchesKind, matchesSearch, newestOrder, popularity } from '../../../shared/catalog.js';
+import { settleDeal } from '../../../shared/deals.js';
 import type { BackendStatus, CatalogQuery, OrderFigures, PostPageOptions, Repository, SellerCardSource } from './repository.js';
 import { BUMP_COOLDOWN_MS, ORDER_FIGURE_FIELDS, feedOrder, inPage, sessionDigest } from './repository.js';
 import { photoNamesIn } from '../storage/unused.js';
@@ -359,7 +360,7 @@ export class MemoryRepository implements Repository {
     // item is buyable from the channel post that dropped it, and nowhere else,
     // until its members' window closes. The operations console is the one
     // caller that has to see them, because it deletes what an account made.
-    let items = [...this.listings.values()].filter(
+    let items = [...this.listings.values()].map((l) => this.settled(l)).filter(
       (l) => query.includeHidden || (l.status === 'active' && !l.unlisted && !l.feeHold),
     );
 
@@ -413,7 +414,14 @@ export class MemoryRepository implements Repository {
   async getListing(id: string): Promise<Listing | null> {
     const listing = this.listings.get(id);
     if (!listing) return null;
-    return listing;
+    return this.settled(listing);
+  }
+
+  /** A listing at the price that applies now: a deal that has ended is at its full price, and kept so. */
+  private settled(listing: Listing): Listing {
+    const now = settleDeal(listing);
+    if (now !== listing) this.listings.set(listing.id, now);
+    return now;
   }
 
   async createListing(listing: Listing): Promise<Listing> {
@@ -535,7 +543,7 @@ export class MemoryRepository implements Repository {
   }
 
   async listListingsInLot(lotId: string): Promise<Listing[]> {
-    return [...this.listings.values()].filter((listing) => listing.lotId === lotId);
+    return [...this.listings.values()].filter((listing) => listing.lotId === lotId).map((l) => this.settled(l));
   }
 
   async assignListingsToLot(
@@ -893,8 +901,9 @@ export class MemoryRepository implements Repository {
   }
 
   async changeListing(id: string, sellerId: string, change: (listing: Listing) => Listing | null): Promise<Listing | null> {
-    const current = this.listings.get(id);
-    if (!current || current.sellerId !== sellerId) return null;
+    const stored = this.listings.get(id);
+    if (!stored || stored.sellerId !== sellerId) return null;
+    const current = this.settled(stored);
     const next = change(structuredClone(current));
     if (!next) return null;
     this.listings.set(id, next);

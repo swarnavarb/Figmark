@@ -29,7 +29,7 @@ import { formatDate, formatMoney } from '../format';
 import { useSession } from '../session';
 import { useShopDays } from '../components/StepDays';
 import {
-  AdvanceStrip, DealClock, EtaFields, TermsFields, etaOf, shippingMinorOf, termsBody, termsDraft, termsFromTemplate, termsProblem,
+  AdvanceStrip, DealClock, EtaFields, TermsFields, etaOf, shippingMinorOf, termsBody, termsDraft, termsFromTemplate, termsProblem, thenPriceProblem,
 } from '../components/Buy';
 import { shippingOfferClash } from '@shared/offers';
 import { DEAL_DEFAULT_HOURS } from '@shared/deals';
@@ -397,6 +397,8 @@ function SellForm({ serverDraft, draftMissing }: {
   const [savedNote, setSavedNote] = useState<string | null>(null);
   /** The buyer's-eye card, opened over the form on a phone. */
   const [peek, setPeek] = useState(false);
+  /** The publish bar's list of what is left, opened from its one-line summary. */
+  const [needsOpen, setNeedsOpen] = useState(false);
   /** Which publish button was pressed: back to a fresh form, or on to the listing. */
   const another = useRef(false);
 
@@ -655,8 +657,10 @@ function SellForm({ serverDraft, draftMissing }: {
   const etaIssue = termsProblem(terms);
   // Free shipping on the item and a free-shipping offer: the offer would give nothing.
   const shippingClash = shippingOfferClash(terms.offers, shippingMinorOf(terms));
+  // A deal that ends in a price rise needs that price, above the deal price.
+  const thenIssue = thenPriceProblem(terms, priceMinor);
   const canPublish = title.trim().length > 2 && priceMinor >= MIN_PRICE_MINOR && priceMinor <= MAX_PRICE_MINOR && !etaIssue
-    && !shippingClash && groupNeeded.length === 0;
+    && !shippingClash && !thenIssue && groupNeeded.length === 0;
   // Everything still standing between this form and a listing, said at once
   // and from the start - not one line at a time beside a button that will not press.
   const basicsNeeded = [
@@ -665,6 +669,7 @@ function SellForm({ serverDraft, draftMissing }: {
       : priceMinor > MAX_PRICE_MINOR ? `a price of at most ${formatMoney(MAX_PRICE_MINOR)}` : null,
     etaIssue ? 'a delivery time' : null,
     shippingClash ? 'free shipping taken off the offers (the item already ships free)' : null,
+    thenIssue ? 'a price after the deal, above the deal price' : null,
     ...groupNeeded,
   ].filter((text): text is string => Boolean(text));
   // The category's required questions are asked after the first press of
@@ -841,6 +846,11 @@ function SellForm({ serverDraft, draftMissing }: {
       if (eta) rememberEta(eta);
       // Loyalty cards picked under Offers & rewards: the item joins each, now that it exists.
       if (!deal && terms.loyaltyCardIds?.length) await joinCards(listingId, terms.loyaltyCardIds);
+      // Spread the word set up for this item before it existed: started now, about it.
+      if (!deal && terms.spreadLater?.referral && !createdListingId) {
+        await api.createPost({ ...terms.spreadLater, referral: { ...terms.spreadLater.referral, target: { kind: 'listing', listingId } } })
+          .catch(() => undefined);
+      }
       if (!createdListingId) {
         setCreatedListingId(listingId);
         // Remembered for the next item, which is the point of a template.
@@ -1174,7 +1184,7 @@ function SellForm({ serverDraft, draftMissing }: {
                   whenShort={whenShort} onWhenShort={setWhenShort} whenFull={whenFull} onWhenFull={setWhenFull} />
               )}
 
-              <TermsFields value={terms} onChange={setTerms} preOrder={preOrderMode && !deal} privateDeal={Boolean(deal)} priceMinor={priceMinor} withEta={false} withStock={false} cardsAfterPublish={!deal}
+              <TermsFields value={terms} onChange={setTerms} preOrder={preOrderMode && !deal} privateDeal={Boolean(deal)} priceMinor={priceMinor} withEta={false} withStock={false} cardsAfterPublish={!deal} itemTitle={title.trim()}
                 onShowPreOrder={deal ? undefined : showPreOrderSwitch} />
 
               {/* Telling people is part of listing, not a second job to remember
@@ -1204,31 +1214,51 @@ function SellForm({ serverDraft, draftMissing }: {
           {/* Pinned to the bottom of a phone screen, so it is never a scroll away. */}
           {showRest && (<>
           <div className="sellform__bar">
-            {verified && (basicsNeeded.length > 0 || missing.length > 0) && (
-              <p className={`sellform__needs${triedPublish ? ' is-shown' : ''}`} role="status">
-                Still needs {[...basicsNeeded, ...missing.map((field) => field.label.replace(/\?$/, '').toLowerCase())].join(', ')}.
-              </p>
-            )}
-            {autoSave === 'full' && !serverDraftId && (
-              <p className="sellform__full" role="status">
-                Your {MAX_LISTING_DRAFTS} drafts are full, so this one is not saved.{' '}
-                {shopHome === '/shop' ? <Link to="/shop?tab=items&shelf=drafts">Publish or delete a draft</Link> : 'Publish or delete a draft'} to keep it.
-              </p>
-            )}
+            {/* One short line, never three: what is left, tapped open for the list. */}
+            {(() => {
+              const needs = verified ? [...basicsNeeded, ...missing.map((field) => field.label.replace(/\?$/, '').toLowerCase())] : [];
+              const full = autoSave === 'full' && !serverDraftId;
+              if (needs.length === 0 && !full) return null;
+              return (
+                <>
+                  <div className="sellbar__status">
+                    {needs.length > 0 && (
+                      <button type="button" className={`sellbar__needs${triedPublish ? ' is-shown' : ''}`} aria-expanded={needsOpen}
+                        onClick={() => setNeedsOpen(!needsOpen)}>
+                        <b>{needs.length} left</b>
+                        <span className="sellbar__first">{needs[0]}{needs.length > 1 ? ` +${needs.length - 1}` : ''}</span>
+                        <Icon name={needsOpen ? 'down' : 'up'} size={12} />
+                      </button>
+                    )}
+                    {full && (
+                      <span className="sellbar__full" role="status" title={`Your ${MAX_LISTING_DRAFTS} drafts are full, so this one is not saved.`}>
+                        Drafts full - not saved
+                        {shopHome === '/shop' && <>{' · '}<Link to="/shop?tab=items&shelf=drafts">Free one</Link></>}
+                      </span>
+                    )}
+                  </div>
+                  {needsOpen && needs.length > 0 && (
+                    <ul className="sellbar__list" role="status">
+                      {needs.map((text) => <li key={text}>{text}</li>)}
+                    </ul>
+                  )}
+                </>
+              );
+            })()}
             <div className="sellform__btns">
               <button type="button" className="btn btn--ghost sellform__peek" onClick={() => setPeek(true)}>Preview</button>
               {!deal && (
                 <button type="button" className="btn btn--ghost" disabled={savingDraft || busy}
                   onClick={() => void saveServerDraft()}>
-                  {savingDraft || autoSave === 'saving' ? 'Saving…' : autoSave === 'saved' ? 'Saved ✓' : serverDraftId ? 'Save' : 'Save draft'}
+                  {savingDraft || autoSave === 'saving' ? 'Saving…' : autoSave === 'saved' ? 'Saved ✓' : 'Save'}
                 </button>
               )}
               {verified ? (
-                <button type="submit" className="btn btn--lg sellform__go sellgo" disabled={busy} onClick={() => { another.current = false; }}>
+                <button type="submit" className="btn sellform__go sellgo" disabled={busy} onClick={() => { another.current = false; }}>
                   {busy ? (deal ? 'Sending…' : 'Publishing…') : deal ? 'Send private deal' : 'Publish'}
                 </button>
               ) : (
-                <button type="button" className="btn btn--lg sellform__go" disabled={savingDraft} onClick={() => void saveForLater()}>
+                <button type="button" className="btn sellform__go" disabled={savingDraft} onClick={() => void saveForLater()}>
                   Save and verify
                 </button>
               )}

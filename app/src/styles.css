@@ -11870,3 +11870,7 @@ html.is-installed, html.is-installed body { overscroll-behavior-y: none; }
 .orc__problem { margin: 0; }
 .orc__chat { justify-self: start; font-size: var(--t-sm); font-weight: 600; color: var(--accent-text); }
 @media (max-width: 360px) { .orc__opts { grid-template-columns: minmax(0, 1fr); } }
+
+/* Free shipping on the item and a free-shipping offer: said with its fixes, on the listing forms. */
+.shipclash { display: grid; gap: var(--s2); margin: 0; }
+.shipclash__fixes { display: flex; flex-wrap: wrap; gap: var(--s2); }
