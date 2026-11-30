@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { driveTag, TIMING_LABELS, type ReferralTiming, type ReferralView } from '@shared/referral';
-import { ApiRequestError, api, type PostCard, type ShopDrive } from '../api';
+import { ApiRequestError, api, type NewPost, type PostCard, type ShopDrive } from '../api';
 import { formatMoney } from '../format';
 import { useNow } from '../clock';
 import { useSession } from '../session';
@@ -328,9 +328,11 @@ export type SpreadAbout =
   | { kind: 'listing'; listingId: string; title: string };
 
 /** The studio, opened over the page already pointed at what it is about. */
-export function SpreadStudio({ storeId, storeName, about, onClose, onPosted }: {
+export function SpreadStudio({ storeId, storeName, about, onClose, onPosted, later }: {
   storeId: string;
   storeName: string;
+  /** An item not yet published: the drive set up here is handed back, to start once it is live. */
+  later?: (body: NewPost) => void;
   /** What it starts pointed at; left out, it starts on the whole shop. */
   about?: SpreadAbout;
   onClose: () => void;
@@ -338,7 +340,7 @@ export function SpreadStudio({ storeId, storeName, about, onClose, onPosted }: {
 }) {
   return (
     <Suspense fallback={null}>
-      <PostStudio mode="spread" storeId={storeId} storeName={storeName} presets={about ? { spread: about } : {}}
+      <PostStudio mode="spread" storeId={storeId} storeName={storeName} presets={{ ...(about ? { spread: about } : {}), ...(later ? { spreadLater: later } : {}) }}
         onClose={onClose}
         onPosted={(post) => onPosted(`/social/p/${encodeURIComponent(post.channelId)}/${encodeURIComponent(post.id)}`)} />
     </Suspense>

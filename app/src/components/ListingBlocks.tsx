@@ -151,7 +151,8 @@ export function Rush({ streaks = 9, front, bolts = true, speed = 1 }: {
  * quieter strip, or none.
  */
 export function Urgency({ listing, compact }: { listing: Listing; compact?: boolean }) {
-  const until = listing.expiresAt ? Date.parse(listing.expiresAt) : null;
+  // A deal that ends in a price rise counts down to the rise; one that ends the sale, to the end.
+  const until = listing.afterDeal ? Date.parse(listing.afterDeal.at) : listing.expiresAt ? Date.parse(listing.expiresAt) : null;
   const now = useTick(until !== null && until > Date.now());
   const rarity = listingRarity(listing, now);
   const left = isMultiple(listing) ? null : listing.quantityAvailable;
@@ -177,7 +178,11 @@ export function Urgency({ listing, compact }: { listing: Listing; compact?: bool
       {ticking ? (
         <div className="urgency__clock">
           <span className="urgency__pulse"><Svg name="clock" size={20} /></span>
-          <span className="urgency__label">{hot ? 'Ending soon' : 'Offer ends in'}</span>
+          <span className="urgency__label">
+            {listing.afterDeal
+              ? `Deal price - then ${formatMoney(listing.afterDeal.priceMinor, listing.currency)} in`
+              : hot ? 'Ending soon' : 'Offer ends in'}
+          </span>
           <Countdown until={until} now={now} />
         </div>
       ) : (
@@ -249,7 +254,13 @@ export function DetailBlocks({ listing }: { listing: Listing }) {
     });
   }
   if (listing.channelDrop) tiles.push({ tone: 'warm', icon: 'bolt', label: 'Drop', value: 'Exclusive channel drop' });
-  if (listing.expiresAt) {
+  if (listing.afterDeal) {
+    tiles.push({
+      tone: 'blue', icon: 'calendar', label: 'Deal price until',
+      value: formatDateTime(listing.afterDeal.at),
+      note: `Then ${formatMoney(listing.afterDeal.priceMinor, listing.currency)}`,
+    });
+  } else if (listing.expiresAt) {
     tiles.push({
       tone: 'blue', icon: 'calendar', label: 'Available until',
       value: formatDateTime(listing.expiresAt),

@@ -5,7 +5,7 @@ import {
   GOAL_INFO, KEEP_WARN_SHARE, PLAN_GOALS, loyaltyFor, planOffers,
   type PlanAction, type PlanCase, type PlanDrive, type PlanGoal, type PlanInput, type PlanOverlap,
 } from '@shared/offer-plan';
-import { givesFreeShipping } from '@shared/offers';
+import { FREE_SHIPPING_TAKEN, givesFreeShipping, shippingOfferClash } from '@shared/offers';
 import { ApiRequestError, api, type ShopDrive } from '../api';
 import { formatMoney } from '../format';
 import { useSession } from '../session';
@@ -67,6 +67,12 @@ export function useShopRewards(listingId: string | undefined, storeId?: string, 
   };
 }
 
+/** A drive set up for this item before it is published, counted as if it were running. */
+function pendingDrive(value: TermsDraft): PlanDrive | null {
+  const referral = value.spreadLater?.referral;
+  return referral ? { rewardMinor: referral.rewardMinor ?? 0, welcomeMinor: referral.welcomeMinor ?? 0, label: 'this item' } : null;
+}
+
 function driveOf(drive: ShopDrive | null): PlanDrive | null {
   if (!drive) return null;
   const target = drive.referral.target;
@@ -91,6 +97,8 @@ export interface OfferCenterProps {
   listingId?: string;
   /** A new item: cards picked for it are joined once it is published (value.loyaltyCardIds). */
   cardsAfterPublish?: boolean;
+  /** The item's title, for Spread the word. */
+  itemTitle?: string;
 }
 
 /** The cards that will cover this item: those that do now, and those picked for it before it is published. */
@@ -129,8 +137,8 @@ export function planInputOf(props: OfferCenterProps, shop: Shop): PlanInput {
     offers: value.offers,
     commissionMinor: !noAffiliate && value.affiliate ? Math.max(100, rupeesOf(value.affiliateAmount)) : 0,
     linkOffMinor: !noAffiliate && value.affiliate && value.affiliateOff ? Math.max(100, rupeesOf(value.affiliateOffAmount)) : 0,
-    drive: driveOf(shop.covering),
-    anyDrive: shop.drives.length > 0,
+    drive: driveOf(shop.covering) ?? pendingDrive(value),
+    anyDrive: shop.drives.length > 0 || Boolean(value.spreadLater),
     loyalty: loyaltyFor(cardsFor(shop, value, listingId, cardsAfterPublish), listingId, priceMinor, money),
     preOrder,
     advance: value.advance,
@@ -165,6 +173,16 @@ export function OfferCenter(props: OfferCenterProps) {
           </ul>
         )}
         {priceMinor > 0 && plan.on.length > 0 && <KeptLine worst={plan.worst} priceMinor={priceMinor} />}
+        {shippingOfferClash(value.offers, shippingMinor) && (
+          <div className="notice notice--error shipclash" role="alert">
+            <span>{FREE_SHIPPING_TAKEN} This item can&apos;t be published until one of them goes.</span>
+            <span className="shipclash__fixes">
+              <button type="button" className="btn btn--sm" onClick={() => onChange({ ...value, offers: value.offers.filter((offer) => !givesFreeShipping(offer)) })}>
+                Remove the offer
+              </button>
+            </span>
+          </div>
+        )}
         {open_.length > 0 && (
           <button type="button" className={`ofc-flag ofc-flag--${open_.some((overlap) => overlap.tone === 'danger') ? 'danger' : 'warn'}`} onClick={() => setOpen(true)}>
             ⚠️ {open_.length === 1 ? open_[0]!.title : `${open_.length} things to check`} - choose what to keep
@@ -206,7 +224,7 @@ export type Shop = ReturnType<typeof useShopRewards>;
 
 type PopTab = 'ideas' | 'offers' | 'rewards';
 
-export function OfferPopup({ value, onChange, priceMinor = 0, shippingMinor, preOrder, onShowPreOrder, noAffiliate = false, forTemplate = false, listingId, cardsAfterPublish = false, plan, shop, kept, onKeep, onAction, onClose, title = 'Offers & rewards', footer }: OfferCenterProps & {
+export function OfferPopup({ value, onChange, priceMinor = 0, shippingMinor, preOrder, onShowPreOrder, noAffiliate = false, forTemplate = false, listingId, cardsAfterPublish = false, itemTitle, plan, shop, kept, onKeep, onAction, onClose, title = 'Offers & rewards', footer }: OfferCenterProps & {
   title?: string;
   /** In place of the Done button: a dialog that saves on its own puts Save here. */
   footer?: ReactNode;
@@ -227,7 +245,11 @@ export function OfferPopup({ value, onChange, priceMinor = 0, shippingMinor, pre
   const set = (patch: Partial<TermsDraft>) => onChange({ ...value, ...patch });
   const overlaps = plan.overlaps.filter((overlap) => !kept.includes(overlap.id));
   const suggestions = goal ? plan.suggestions.filter((entry) => entry.goals.includes(goal)) : plan.suggestions.slice(0, 3);
-  const rewardsOn = (value.affiliate ? 1 : 0) + (shop.covering ? 1 : 0) + cardsFor(shop, value, listingId, cardsAfterPublish).length;
+  // What Spread the word is about from here: this item - the one being listed, if it is not live yet.
+  const spreadAbout = listingId ? { kind: 'listing' as const, listingId, title: itemTitle || 'this item' }
+    : cardsAfterPublish ? { kind: 'listing' as const, listingId: '', title: itemTitle || 'this item' } : undefined;
+  const spreadLater = !listingId && cardsAfterPublish;
+  const rewardsOn = (value.affiliate ? 1 : 0) + (shop.covering || value.spreadLater ? 1 : 0) + cardsFor(shop, value, listingId, cardsAfterPublish).length;
   const tabs: { id: PopTab; label: string; count?: number }[] = [
     { id: 'ideas', label: '💡 Ideas', count: plan.suggestions.length || undefined },
     { id: 'offers', label: '🏷️ Offers', count: value.offers.length || undefined },
@@ -362,11 +384,23 @@ export function OfferPopup({ value, onChange, priceMinor = 0, shippingMinor, pre
             <section className="ofc-sec" aria-label="Spread the word">
               <h3 className="ofc-h">📣 Spread the word</h3>
               <p className="ofc-note">Store credit for every new buyer people bring, on your shop or one item, for a set time.</p>
-              {!shop.known ? <p className="ofc-note">Checking your shop…</p> : shop.drives.length === 0 ? (
-                <div className="ofc-row">
-                  <span>None running.</span>
-                  <button type="button" className="btn btn--sm btn--quiet" onClick={() => setSpreading(true)}>Start one</button>
+              {value.spreadLater?.referral && (
+                <div className="ofc-row ofc-pending">
+                  <span>
+                    <b>Starts when this item is live</b>
+                    <small>{money(value.spreadLater.referral.rewardMinor ?? 0)} per new buyer
+                      {value.spreadLater.referral.welcomeMinor ? ` · ${money(value.spreadLater.referral.welcomeMinor)} welcome credit` : ''}</small>
+                  </span>
+                  <button type="button" className="btn btn--sm btn--quiet" onClick={() => { set({ spreadLater: null }); setDone('Spread the word taken off.'); }}>Remove</button>
                 </div>
+              )}
+              {!shop.known ? <p className="ofc-note">Checking your shop…</p> : shop.drives.length === 0 ? (
+                !value.spreadLater && (
+                  <div className="ofc-row">
+                    <span>None running.</span>
+                    <button type="button" className="btn btn--sm btn--quiet" onClick={() => setSpreading(true)}>Start one for this item</button>
+                  </div>
+                )
               ) : (
                 <ul className="ofc-drives">
                   {shop.drives.map((drive) => {
@@ -390,6 +424,10 @@ export function OfferPopup({ value, onChange, priceMinor = 0, shippingMinor, pre
                   })}
                 </ul>
               )}
+              {/* Only drives about the whole shop or other items: one just for this item is a tap away. */}
+              {shop.known && shop.drives.length > 0 && !value.spreadLater && !shop.drives.some((drive) => drive.referral.target.kind === 'listing' && drive.referral.target.listingId === listingId) && (
+                <button type="button" className="btn btn--sm btn--quiet ofc-spreadhere" onClick={() => setSpreading(true)}>+ Start one for this item</button>
+              )}
             </section>
           )}
         </>)}
@@ -401,7 +439,8 @@ export function OfferPopup({ value, onChange, priceMinor = 0, shippingMinor, pre
       </div>
       {spreading && shop.shopId && (
         <SpreadStudio storeId={shop.shopId} storeName={shop.shopName}
-          about={listingId ? { kind: 'listing', listingId, title: 'this item' } : undefined}
+          about={spreadAbout}
+          later={spreadLater ? (body) => { set({ spreadLater: body }); setSpreading(false); setDone('Spread the word will start the moment this item is live.'); } : undefined}
           onClose={() => setSpreading(false)}
           onPosted={() => { setSpreading(false); shop.reload(); setDone('Spread the word started.'); }} />
       )}

@@ -153,3 +153,8 @@
   .ofc-fold, .ofc-tabs__pill { transition: none; }
   .ofc-pane, .ofc-sug, .ofc-done { animation: none; }
 }
+.ofc-pending { padding: 8px 10px; border-radius: var(--r-md); background: var(--violet-soft); box-shadow: inset 0 0 0 1px var(--violet-line); animation: ofc-pop 360ms var(--ease-out); }
+.ofc-pending > span { display: grid; gap: 1px; }
+.ofc-pending b { color: var(--text); }
+.ofc-pending small { font-size: var(--t-xs); }
+.ofc-spreadhere { justify-self: start; }

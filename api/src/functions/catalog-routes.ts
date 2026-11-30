@@ -33,7 +33,7 @@ import { REACTIONS, REACTION_META, isReaction, type ReactionKind } from '../../.
 import { actorName, andOthers, gistOf, toWhom, whose } from '../../../shared/notifications.js';
 import { notify, storeCrew } from './notify.js';
 import { isExpired, isMultiple } from '../../../shared/payments.js';
-import { dealEndsAt } from '../../../shared/deals.js';
+import { afterDealProblem, dealEndsAt } from '../../../shared/deals.js';
 import { cleanEta, etaProblem, type DeliveryEta } from '../../../shared/delivery-eta.js';
 import { cleanCostSheet } from '../../../shared/profit.js';
 import { BUMP_GUARD_MS, emptyQuestState, tidyQuestState } from '../../../shared/quest.js';
@@ -1214,6 +1214,9 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
 
   const offerProblem = offerRefusal(body, priceMinor);
   if (offerProblem) return offerProblem;
+  const dealProblem = afterDealRefusal(body, priceMinor,
+    Boolean(pieces?.length) || Boolean(setItems?.length) || Boolean(body.preOrder) || Boolean(privateFor));
+  if (dealProblem) return dealProblem;
 
   const now = new Date().toISOString();
   const listing: Listing = {
@@ -2040,8 +2043,10 @@ function listingTerms(body: {
   shippingMinor?: number | null;
   /** The shop's offers on the item; checked by `offerRefusal` before they get here. */
   offers?: unknown;
-}, priceMinor: number, previous?: Listing['affiliate']): Partial<Pick<Listing, 'quantityMode' | 'expiresAt' | 'advancePercent' | 'affiliate' | 'shippingMinor' | 'offers' | 'deliveryEta'>> {
-  const terms: Partial<Pick<Listing, 'quantityMode' | 'expiresAt' | 'advancePercent' | 'affiliate' | 'shippingMinor' | 'offers' | 'deliveryEta'>> = {};
+  /** A deal that ends in a new price; checked by `afterDealRefusal` before it gets here. */
+  afterDeal?: { at?: string; priceMinor?: number } | null;
+}, priceMinor: number, previous?: Listing['affiliate']): Partial<Pick<Listing, 'quantityMode' | 'expiresAt' | 'advancePercent' | 'affiliate' | 'shippingMinor' | 'offers' | 'deliveryEta' | 'afterDeal'>> {
+  const terms: Partial<Pick<Listing, 'quantityMode' | 'expiresAt' | 'advancePercent' | 'affiliate' | 'shippingMinor' | 'offers' | 'deliveryEta' | 'afterDeal'>> = {};
   if (body.deliveryEta !== undefined) {
     const eta = cleanEta(body.deliveryEta);
     if (eta) terms.deliveryEta = eta;
@@ -2070,7 +2075,27 @@ function listingTerms(body: {
     const percent = Math.round(Number(body.advancePercent) || 0);
     terms.advancePercent = percent > 0 && percent < 100 ? percent : null;
   }
+  if (body.afterDeal !== undefined) {
+    terms.afterDeal = body.afterDeal
+      ? { at: new Date(String(body.afterDeal.at)).toISOString(), priceMinor: Math.round(Number(body.afterDeal.priceMinor)) }
+      : null;
+    // A deal that ends in a new price keeps the item on sale: it has no expiry.
+    if (terms.afterDeal) terms.expiresAt = null;
+  }
   return terms;
+}
+
+/**
+ * Why this deal's ending cannot be saved, or null when it can. Only a single
+ * item on sale now can change price when a deal ends: pieces and sets carry
+ * their own prices, a pre-order closes on its own date, and a private deal
+ * runs on hours.
+ */
+function afterDealRefusal(body: { afterDeal?: { at?: unknown; priceMinor?: unknown } | null }, priceMinor: number, notSingle: boolean): ReturnType<typeof error> | null {
+  if (!body.afterDeal) return null;
+  if (notSingle) return error(400, 'invalid_listing', 'Only a single item on sale now can go to a new price when its deal ends.');
+  const problem = afterDealProblem(body.afterDeal, priceMinor);
+  return problem ? error(400, 'invalid_listing', problem) : null;
 }
 
 /** The listing, if the caller may manage the store it is in. */
@@ -2184,6 +2209,8 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
     /** The stock the seller's form showed, so the new number is read as a change from it. */
     quantityWas?: number;
     quantityMode?: 'fixed' | 'multiple'; expiresAt?: string | null; advancePercent?: number | null; shippingMinor?: number | null; offers?: unknown;
+    /** A limited time deal that ends in a new price: when, and at what. Null takes it off. */
+    afterDeal?: { at?: string; priceMinor?: number } | null;
     affiliateMinor?: number | null;
     affiliateOffMinor?: number | null;
     deliveryEta?: DeliveryEta | null;
@@ -2263,6 +2290,9 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
   if (newPrice === null) return error(400, 'invalid_listing', PRICE_RANGE_MESSAGE);
   const offerProblem = offerRefusal(body, newPrice ?? listing.priceMinor, listing);
   if (offerProblem) return offerProblem;
+  const dealProblem = afterDealRefusal(body, newPrice ?? listing.priceMinor,
+    hasPieces(listing) || Boolean(listing.setItems?.length) || Boolean(listing.preOrder) || Boolean(listing.privateFor));
+  if (dealProblem) return dealProblem;
   // Stock is a change, not a count. The form was drawn minutes ago; a sale
   // since then has already taken its unit, and writing the old number back
   // would hand that unit to a second buyer. So what the seller moved - from
