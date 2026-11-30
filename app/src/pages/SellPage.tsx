@@ -32,10 +32,11 @@ import {
   AdvanceStrip, DealClock, EtaFields, TermsFields, etaOf, shippingMinorOf, termsBody, termsDraft, termsFromTemplate, termsProblem,
 } from '../components/Buy';
 import { NOT_ON_PRE_ORDER, PRE_ORDER_REFUSES, shippingOfferClash } from '@shared/offers';
-import { releaseProblem } from '@shared/preorder';
+import { monthIso, releaseProblem } from '@shared/preorder';
+import { etaLabel } from '@shared/delivery-eta';
 import { DEAL_DEFAULT_HOURS } from '@shared/deals';
 import {
-  LBox, OptionTiles, PreOrderBox, ToggleRow, isoInDays, releaseIso, showOffers, showPreOrderSwitch, type Shape,
+  LBox, OptionTiles, PreOrderBox, ToggleRow, isoInDays, showOffers, showPreOrderSwitch, type Shape,
 } from '../components/ListingForm';
 import { RarityRibbon } from '../components/Quest';
 import { CostSheetField, type CostSheetDraft } from '../components/CostSheetField';
@@ -107,7 +108,7 @@ type SellDraft = {
   costSheet: CostSheetDraft | null; terms: ReturnType<typeof termsDraft>;
   shareToChannel: boolean; shareToFeed: boolean; preOrderMode: boolean; fillThreshold: string; preOrderDays: string;
   whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule;
-  /** Tentative release (YYYY-MM-DD), or already released, for a pre-order. */
+  /** Tentative release month ("2026-11"), or already released, for a pre-order. */
   release?: string; released?: boolean;
   tags: string; calc: SavedCalc | null; templateId: string; photos: PhotoDraft[];
   preLot: RouteStep[] | null; shape: Shape; lotId: string;
@@ -354,7 +355,8 @@ function SellForm({ serverDraft, draftMissing }: {
   const [fillThreshold, setFillThreshold] = useState(restored?.fillThreshold ?? '20');
   /** Days until bookings close - also the item's expiry, so a pre-order has one date, not two. */
   const [preOrderDays, setPreOrderDays] = useState(restored?.preOrderDays ?? '14');
-  const [release, setRelease] = useState(restored?.release ?? '');
+  // A month, "2026-11": an older draft may hold a day, which keeps its month.
+  const [release, setRelease] = useState((restored?.release ?? '').slice(0, 7));
   const [released, setReleased] = useState(restored?.released ?? false);
   const [tags, setTags] = useState(restored?.tags ?? prefill?.tags?.join(', ') ?? '');
   /** A private deal's clock, in hours. */
@@ -670,7 +672,7 @@ function SellForm({ serverDraft, draftMissing }: {
   }, [preOrderMode, deal, terms.offers]);
   useEffect(() => { if (!preOrderMode) setPreOrderDropped(false); }, [preOrderMode]);
   const releaseIssue = preOrderMode && !deal
-    ? (released ? null : releaseProblem(release ? releaseIso(release) : ''))
+    ? (released ? null : releaseProblem(release ? monthIso(release) : ''))
     : null;
   /** One delivery time for the item: in the pre-order box while it is one, on its own otherwise. */
   const preOrdering = preOrderMode && !deal;
@@ -854,7 +856,7 @@ function SellForm({ serverDraft, draftMissing }: {
               cutoffAt: closesAt,
               whenShort,
               whenFull,
-              ...(released ? { released: true } : release ? { releaseAt: releaseIso(release) } : {}),
+              ...(released ? { released: true } : release ? { releaseAt: monthIso(release) } : {}),
             }
           : null,
         sourcing: effectiveSourcing,
@@ -1210,6 +1212,7 @@ function SellForm({ serverDraft, draftMissing }: {
                   whenShort={whenShort} onWhenShort={setWhenShort} whenFull={whenFull} onWhenFull={setWhenFull}
                   release={release} onRelease={setRelease} released={released} onReleased={setReleased}
                   delivery={preOrdering ? <div id="sell-eta">{eta}</div> : null}
+                  eta={etaLabel(etaOf(terms))}
                   onShowOffers={showOffers}
                   notice={preOrderDropped ? <p className="notice notice--warn" role="status">{PRE_ORDER_REFUSES} It was taken off this item.</p> : null} />
               )}

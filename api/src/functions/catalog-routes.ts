@@ -57,7 +57,7 @@ import {
   AFFILIATE_PARAM, SHORT_LINK_PREFIX, affiliateUnitMinor, cleanAffiliateMinor, cleanBuyerOffMinor, linkDiscountMinor,
 } from '../../../shared/affiliate.js';
 import { closeDuePreOrdersSoon, reconcilePreOrder, rosterOf, verifiedReferrer } from './preorder.js';
-import { FULL_RULES, SHORT_RULES, cutoffProblem, releaseProblem, thresholdProblem } from '../../../shared/preorder.js';
+import { FULL_RULES, SHORT_RULES, cutoffProblem, monthIso, releaseProblem, thresholdProblem } from '../../../shared/preorder.js';
 import { ALLOWED_TYPES, MAX_PHOTO_BYTES } from './template-routes.js';
 import { thumbNameOf } from '../storage/types.js';
 import { sniffImageType } from '../storage/sanitize.js';
@@ -1255,7 +1255,8 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
             whenFull: body.preOrder.whenFull ?? 'keep_open',
             // Already out: there is no date to wait for, whatever else was sent.
             ...(body.preOrder.released === true ? { released: true }
-              : body.preOrder.releaseAt ? { releaseAt: new Date(body.preOrder.releaseAt).toISOString() } : {}),
+              // A month, never a day: kept as the first of it.
+              : body.preOrder.releaseAt ? { releaseAt: monthIso(new Date(body.preOrder.releaseAt).toISOString()) } : {}),
           }
         : null,
     lotId,
