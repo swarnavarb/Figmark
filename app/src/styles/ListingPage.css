@@ -141,6 +141,13 @@
 /* The seller's own controls, set apart from what buyers see by a rule above them. */
 .pocard__run { padding-top: var(--s3); border-top: 1px dashed var(--border); font-size: var(--t-sm); }
 .pocard__run input[type="number"] { padding: 6px var(--s2); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface); color: inherit; font: inherit; }
+.pocard__rules { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); }
+.pocard__rule { display: grid; gap: 2px; padding: 10px 12px; border-radius: var(--r-md); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); font-weight: var(--w-semi); color: var(--text); }
+.pocard__rule small { font-size: var(--t-2xs); font-weight: var(--w-semi); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-faint); }
+.pocard__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.pocard__actions .btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.pocard__stop { margin-left: auto; background: var(--danger-soft); border-color: rgba(244, 63, 94, 0.35); color: var(--danger-text); box-shadow: none; }
+.pocard__stop:hover:not(:disabled) { background: rgba(244, 63, 94, 0.24); box-shadow: none; filter: none; }
 .fillring__track { fill: none; stroke: rgba(255, 255, 255, 0.08); stroke-width: 6; }
 .gallery__badges .qribbon { position: static; transform: none; border-radius: var(--r-pill); padding: var(--s1) 10px; }
 .hashtag__hash {

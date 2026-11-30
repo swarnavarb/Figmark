@@ -115,7 +115,7 @@ export function ListingPosts({ listingId, sellerId, shopName, dnaId, posts, onCh
 
       {threads.length === 0 && (
         <p className="posts__empty">
-          {isSeller ? 'No questions yet. Buyers\u2019 questions and your answers show here.' : `No questions yet - be the first to ask ${shopName ?? 'the seller'}.`}
+          {isSeller ? 'No buyer questions yet.' : `No questions yet - be the first to ask ${shopName ?? 'the seller'}.`}
         </p>
       )}
 

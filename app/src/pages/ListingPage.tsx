@@ -1044,17 +1044,6 @@ function PreOrderControls({ listingId, view, onChange }: {
         </div>
       )}
 
-      {(view.state === 'open' || view.state === 'nearly') && (
-        <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
-          {view.committed > 0 && (
-            <button className="btn btn--ghost" onClick={() => void proceed()} disabled={busy}>
-              Go ahead now with {view.committed}
-            </button>
-          )}
-          <button className="btn btn--ghost" onClick={cancel} disabled={busy}>Call it off</button>
-        </div>
-      )}
-
       {ahead && (
         <div className="stack" style={{ gap: 8 }}>
           {view.whenFull === 'waitlist' && (
@@ -1111,12 +1100,27 @@ function PreOrderControls({ listingId, view, onChange }: {
           </div>
         </div>
       ) : (
-        <div className="row" style={{ gap: 8 }}>
-          <button className="btn btn--ghost" onClick={() => setEditing(true)} disabled={busy}>Edit pre-order</button>
-          <span className="faint">
-            Short: {SHORT_RULE_LABELS[view.whenShort].toLowerCase()} · Full: {FULL_RULE_LABELS[view.whenFull].toLowerCase()}
-          </span>
-        </div>
+        <>
+          <div className="pocard__rules">
+            <span className="pocard__rule"><small>If it falls short</small>{SHORT_RULE_LABELS[view.whenShort]}</span>
+            <span className="pocard__rule"><small>If it fills up</small>{FULL_RULE_LABELS[view.whenFull]}</span>
+          </div>
+          <div className="pocard__actions">
+            {(view.state === 'open' || view.state === 'nearly') && view.committed > 0 && (
+              <button className="btn btn--sm" onClick={() => void proceed()} disabled={busy}>
+                Go ahead now with {view.committed}
+              </button>
+            )}
+            <button className="btn btn--ghost btn--sm" onClick={() => setEditing(true)} disabled={busy}>
+              <Svg name="edit" size={14} /> Edit pre-order
+            </button>
+            {(view.state === 'open' || view.state === 'nearly') && (
+              <button className="btn btn--sm pocard__stop" onClick={cancel} disabled={busy}>
+                <Svg name="ban" size={14} /> Call it off
+              </button>
+            )}
+          </div>
+        </>
       )}
 
       {problem && <p className="notice notice--error">{problem}</p>}
