@@ -4,6 +4,7 @@ import {
   offerSummary, offerTerms, wholesaleHint,
   type AppliedOffer, type ListingOffer, type OfferKind, type OfferScope, type OfferValue, type WholesaleTier,
   FREE_SHIPPING_TAKEN, freeShipShort, starterOffer, offersInOrder, givesFreeShipping, shippingOfferClash,
+  NOT_ON_PRE_ORDER, PRE_ORDER_REFUSES, STACKS_ON_WHOLESALE, preOrderOfferClash,
 } from '@shared/offers';
 import { formatMoney } from '../format';
 import { InfoTip } from './InfoTip';
@@ -305,6 +306,9 @@ export function OfferEditor({ offers, onChange, priceMinor, shippingMinor, preOr
 }) {
   const shipsFree = shippingMinor === 0;
   const notPreOrder = preOrder === false;
+  /** Said when an offer that a pre-order cannot carry was picked for one. */
+  const [preOrderRefused, setPreOrderRefused] = useState(false);
+  const hasWholesale = offers.some((offer) => offer.kind === 'wholesale');
   /** Said when a free-shipping offer was picked for an item that already ships free. */
   const [refused, setRefused] = useState(false);
   /** Said when a group-buy reward was picked for an item that is not a pre-order. */
@@ -318,7 +322,7 @@ export function OfferEditor({ offers, onChange, priceMinor, shippingMinor, preOr
     </p>
   );
   const problem = (priceMinor > 0 ? cleanOffers(offers, priceMinor).error : cleanOffers(offers).error)
-    ?? shippingOfferClash(offers, shippingMinor);
+    ?? shippingOfferClash(offers, shippingMinor) ?? preOrderOfferClash(offers, preOrder === true);
   // One of each kind, except the two that are about different numbers of items.
   const available = OFFER_KINDS.filter((kind) =>
     kind === 'free_shipping' || kind === 'discount' || !offers.some((offer) => offer.kind === kind));
@@ -337,11 +341,15 @@ export function OfferEditor({ offers, onChange, priceMinor, shippingMinor, preOr
             <p className="notice notice--warn">{FREE_SHIPPING_TAKEN} Remove it, or choose &quot;Shipping extra&quot; above.</p>
           )}
           {notPreOrder && offer.kind === 'group_fill' && preOrderOnly}
+          {offer.kind === 'group_fill' && !offer.freeShipping && hasWholesale && (
+            <p className="field__hint">{STACKS_ON_WHOLESALE}</p>
+          )}
         </div>
       ))}
       {problem && problem !== FREE_SHIPPING_TAKEN && <p className="notice notice--error">{problem}</p>}
       {refused && shipsFree && <p className="notice notice--warn" role="status">{FREE_SHIPPING_TAKEN}</p>}
       {groupRefused && notPreOrder && !offers.some((offer) => offer.kind === 'group_fill') && preOrderOnly}
+      {preOrderRefused && preOrder === true && <p className="notice notice--warn" role="status">{PRE_ORDER_REFUSES}</p>}
       {offers.length < MAX_OFFERS_PER_ITEM && available.length > 0 && (
         <label className="field">
           <span>Add an offer</span>
@@ -351,6 +359,9 @@ export function OfferEditor({ offers, onChange, priceMinor, shippingMinor, preOr
             // A group-buy reward is paid when a pre-order fills: nothing to fill otherwise.
             if (picked.kind === 'group_fill' && notPreOrder) { setGroupRefused(true); return; }
             setGroupRefused(false);
+            // Bookings are one place each: a multi-item discount has nothing to count.
+            if (preOrder === true && NOT_ON_PRE_ORDER.includes(picked.kind)) { setPreOrderRefused(true); return; }
+            setPreOrderRefused(false);
             // A group buy on an item that already ships free rewards money off instead.
             const offer: ListingOffer = shipsFree && picked.kind === 'group_fill'
               ? { ...picked, freeShipping: false, discount: { type: 'percent', value: 5 } } : picked;
@@ -364,7 +375,7 @@ export function OfferEditor({ offers, onChange, priceMinor, shippingMinor, preOr
             {available.map((kind) => <option key={kind} value={kind}>{OFFER_KIND_INFO[kind].name}</option>)}
           </select>
           <span className="field__hint">
-            Buyers see these under Offers on the item. They get the best money-off, not every one added together.
+            Buyers see these under Offers on the item. They get the best money-off, not every one added together - except a group-buy reward, which comes on top of a wholesale price.
           </span>
         </label>
       )}

@@ -1474,6 +1474,14 @@ export interface PreOrder {
   lastCallAt?: string | null;
   /** Units queued after it filled. Denormalised like the other two counts. */
   waitlistCount?: number;
+  /**
+   * When the seller expects the item to be released, tentatively. A date the
+   * seller does not control (a launch, a factory run), so it is said as
+   * "around", never promised. Absent when the seller gave none.
+   */
+  releaseAt?: string | null;
+  /** Days from release to the buyer's door, as the seller estimates it. */
+  deliveryDays?: number | null;
 }
 
 export type PreOrderShortRule = 'cancel' | 'proceed' | 'ask';

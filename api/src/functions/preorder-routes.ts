@@ -217,6 +217,8 @@ async function edit(request: HttpRequest, _context: InvocationContext) {
     ...(body.cutoffAt !== undefined ? { cutoffAt: body.cutoffAt } : {}),
     ...(body.whenShort !== undefined ? { whenShort: body.whenShort } : {}),
     ...(body.whenFull !== undefined ? { whenFull: body.whenFull } : {}),
+    ...(body.releaseAt !== undefined ? { releaseAt: body.releaseAt } : {}),
+    ...(body.deliveryDays !== undefined ? { deliveryDays: body.deliveryDays } : {}),
   };
   if (Object.keys(changes).length === 0) return error(400, 'invalid_preorder', 'Nothing to change.');
 
