@@ -8,6 +8,7 @@ import type { DealState } from './deals.js';
 import type { DeliveryEta } from './delivery-eta.js';
 import type { ViewLog } from './seller-data.js';
 import type { CoachLog } from './coach-log.js';
+import type { CoachPrefs } from './coach-prefs.js';
 import type { NotificationCategory } from './notifications.js';
 import type { PrimeState } from './prime.js';
 import type { LotRoute } from './routes.js';
@@ -428,6 +429,8 @@ export interface User extends BaseDocument {
    * (shared/coach-log.ts). The shop's own: never read for anybody else.
    */
   coachLog?: CoachLog;
+  /** What the shop chose for its coach: goal, daily brief, hidden tips, streak (shared/coach-prefs.ts). */
+  coachPrefs?: CoachPrefs;
   /** This person's invite code, for `/i/<code>`: made the first time they invite anybody. */
   inviteCode?: string;
   /** Who brought this account to Figmark, if anybody did. Set once, at sign-up. */
@@ -3414,6 +3417,8 @@ export type NotificationKind =
   /** A service store's application was decided, or a lot was booked with one. */
   | 'service_store'
   /** An artist commission moved: quoted, paid, finished, shipped. */
+  /** The shop coach's daily brief: the day's top jobs, at the shop's best hour. */
+  | 'coach_brief'
   | 'commission'
   /** The asker marked your comment as the answer to their question. */
   | 'answer_accepted'

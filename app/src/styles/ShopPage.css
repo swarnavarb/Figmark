@@ -1099,6 +1099,9 @@ button.statuspill:hover { border-color: var(--border-strong); color: var(--text)
 .draftrow__text { flex: 1 1 auto; min-width: 0; display: grid; gap: 1px; }
 .draftrow__text b, .draftrow__text span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .draftrow__text span { font-size: var(--t-xs); }
+.draftlist__note { margin: 0; padding: 8px var(--s3); font-size: var(--t-xs); }
+.draftrow__text .draftrow__ends { color: var(--text-faint); }
+.draftrow__text .draftrow__ends--soon { color: var(--warn); font-weight: var(--w-semi); }
 .draftrow__go { flex: none; font-size: var(--t-sm); font-weight: var(--w-semi); color: var(--accent-text); }
 .importlist { display: grid; gap: 6px; padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); }
 .importlist__row { display: flex; justify-content: space-between; gap: var(--s3); font-size: var(--t-sm); }

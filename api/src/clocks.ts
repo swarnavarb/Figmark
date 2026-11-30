@@ -29,6 +29,8 @@ import { getPhotoStore } from './storage/index.js';
 import { deleteUnused } from './storage/unused.js';
 import { sweepEndedWants } from './functions/want-routes.js';
 import { sweepFollows } from './dna-follow.js';
+import { sweepOldDrafts } from './functions/seller-desk-routes.js';
+import { sendCoachBriefs } from './functions/coach-routes.js';
 
 /**
  * How old an unsaved photo must be before the nightly sweep deletes it. Forms
@@ -73,6 +75,10 @@ app.timer('clock', {
     /* Hunts past the end their poster chose are deleted with their answers and photos. */
     await run(context, 'want-clock', () => sweepEndedWants(repository), (n) => `deleted ${n} ended hunt(s)`);
 
+    /* The shop coach's daily brief, at each shop's best hour: once an hour, on its first run. */
+    if (new Date().getUTCMinutes() < 5) {
+      await run(context, 'coach-brief-clock', () => sendCoachBriefs(repository), (n) => `sent ${n} daily brief(s)`);
+    }
     /* Dispute deadlines and the release of money they hold: once an hour, on the first run of it. */
     if (new Date().getUTCMinutes() < 5) await disputeClock(timer, context);
     /* Product DNA follows: prices moved by edits and sales nobody was looking at, once an hour. */
@@ -92,6 +98,10 @@ app.timer('clock', {
     /* Platform fees, once a day just after midnight India time: lock what is overdue, open what was paid, remind what is due soon. */
     if (at.getUTCHours() === 18 && at.getUTCMinutes() >= 35 && at.getUTCMinutes() < 40) {
       await run(context, 'fee-clock', () => sweepFees(repository), (n) => `locked or opened ${n} account(s)`);
+    }
+    /* Listing drafts past three months: deleted for good with their photos, once a day before the photo sweep. */
+    if (at.getUTCHours() === 21 && at.getUTCMinutes() < 5) {
+      await run(context, 'draft-sweep', () => sweepOldDrafts(repository), (n) => `deleted ${n} old draft(s)`);
     }
     /* Photos uploaded and never saved - no record anywhere names them - once a day, at a quiet hour in India. */
     if (at.getUTCHours() === 21 && at.getUTCMinutes() >= 10 && at.getUTCMinutes() < 15) {

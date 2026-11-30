@@ -590,6 +590,17 @@ export class CosmosRepository implements Repository {
     return resource ?? draft;
   }
 
+  async listListingDraftsCreatedBefore(beforeIso: string, limit: number): Promise<ListingDraft[]> {
+    // Across shops, once a day, and only the few past keeping: a cross-partition read is fine here.
+    const { resources } = await this.container('postTemplates')
+      .items.query<ListingDraft>({
+        query: "SELECT TOP @limit * FROM c WHERE c.docType = 'listingDraft' AND c.createdAt < @before",
+        parameters: [{ name: '@before', value: beforeIso }, { name: '@limit', value: limit }],
+      })
+      .fetchAll();
+    return resources.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
   async deleteListingDraft(sellerId: string, draftId: string): Promise<boolean> {
     try {
       await this.container('postTemplates').item(draftId, sellerId).delete();

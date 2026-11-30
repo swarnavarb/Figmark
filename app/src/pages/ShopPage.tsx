@@ -29,7 +29,7 @@ import { BackBar } from '../components/ScrollManager';
 import { RarityRibbon, XpBar } from '../components/Quest';
 import { ShipmentChip, StatusBanner, sellerStatus } from '../components/OrderStatus';
 import { LBox, OptionTiles } from '../components/ListingForm';
-import { preLotRouteOf, type PostTemplate } from '@shared/templates';
+import { MAX_LISTING_DRAFTS, draftDaysLeft, draftExpiryWords, preLotRouteOf, type PostTemplate } from '@shared/templates';
 import type { CardButton } from '@shared/buttons';
 import { ReceivedDialog } from '../components/ReceivedDialog';
 import { SALES_NEWS_EVENT } from '../components/Notifications';
@@ -1709,10 +1709,13 @@ function MyItems({ store }: { store: StoreAccess }) {
       ) : shelf === 'drafts' ? (
         !drafts ? <SkelCards n={2} h={72} /> : shownDrafts.length + unpublished.length === 0 ? (
           <EmptyState title={query ? 'No draft matches that' : 'No drafts'}>
-            A listing you start and leave is kept here, on every device, until you publish it.
+            A listing you start and leave is kept here, on every device, for 3 months. You can keep up to {MAX_LISTING_DRAFTS}.
           </EmptyState>
         ) : (
           <div className="draftlist">
+            <p className="draftlist__note faint">
+              {drafts.length} of {MAX_LISTING_DRAFTS} drafts used. Each draft, with its photos, is deleted for good 3 months after you start it.
+            </p>
             {shownDrafts.map((draft) => (
               <div key={draft.id} className="draftrow">
                 <Link to={`/sell?store=${encodeURIComponent(store.ownerId)}&draft=${encodeURIComponent(draft.id)}`} className="draftrow__main">
@@ -1722,6 +1725,9 @@ function MyItems({ store }: { store: StoreAccess }) {
                     <span className="faint">
                       {[draft.priceMinor ? formatMoney(draft.priceMinor) : 'No price yet', draft.category, `edited ${timeAgo(draft.updatedAt)}`]
                         .filter(Boolean).join(' · ')}
+                    </span>
+                    <span className={`draftrow__ends${draftDaysLeft(draft.createdAt) <= 7 ? ' draftrow__ends--soon' : ''}`}>
+                      {draftExpiryWords(draft.createdAt)}
                     </span>
                   </span>
                   <span className="draftrow__go">Continue</span>
