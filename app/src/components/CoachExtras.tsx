@@ -153,6 +153,12 @@ function recipientsFor(kind: ReplyKind, signals: CoachSignals): Recipient[] {
     case 'loyalty_near':
       return (signals.loyalty?.nearReward ?? []).map((entry, index) => ({ key: `${index}`, name: entry.buyerName, handle: entry.buyerHandle,
         text: replyText(kind, { shop, name: entry.buyerName, card: entry.cardName, reward: entry.reward }) }));
+    case 'late_order':
+      return (signals.overdue ?? []).map((entry) => ({ key: entry.orderId, name: entry.buyerName, handle: entry.buyerHandle,
+        text: replyText(kind, { shop, name: entry.buyerName, item: entry.item }) }));
+    case 'thank_repeat':
+      return (signals.repeatBuyers ?? []).map((entry, index) => ({ key: `${index}`, name: entry.name, handle: entry.handle,
+        text: replyText(kind, { shop, name: entry.name }) }));
     case 'want_offer':
       return (signals.wants ?? []).filter((want) => want.match.kind === 'listing').map((want) => ({ key: want.id, name: 'the buyer', handle: null,
         text: replyText(kind, { shop, item: want.title }) }));
@@ -162,6 +168,7 @@ function recipientsFor(kind: ReplyKind, signals: CoachSignals): Recipient[] {
 const REPLY_TITLES: Record<ReplyKind, string> = {
   ask_review: 'Ask for reviews', low_review: 'Reply to a low review', dispute: 'Reply to a dispute',
   late_lot: 'Tell buyers about the delay', loyalty_near: 'Tell buyers about their reward', want_offer: 'Offer it to the buyer',
+  late_order: 'Tell buyers their order is late', thank_repeat: 'Thank your best buyers',
 };
 
 /** Ready-to-send messages, one per person, each editable, with copy and open-chat buttons. */
@@ -284,6 +291,28 @@ export function WeekReport({ signals, health }: { signals: CoachSignals; health:
           {signals.payouts.nextReleaseAt ? `. The next payment is released by ${new Date(signals.payouts.nextReleaseAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}.` : ' until buyers confirm delivery.'}
         </p>
       )}
+    </section>
+  );
+}
+
+/* ── Where views come from ──────────────────────────────────────────── */
+
+/** The shop's views of the last 30 days by where buyers were just before, as bars. */
+export function ViewSources({ signals }: { signals: CoachSignals }) {
+  const sources = signals.sources ?? [];
+  if (sources.length === 0) return null;
+  return (
+    <section className="coachx__sources" aria-label="Where your views come from">
+      <h3 className="coachx__kicker">Where your views come from <span>last 30 days</span></h3>
+      <ul>
+        {sources.map((entry) => (
+          <li key={entry.source}>
+            <span>{entry.label}</span>
+            <i aria-hidden="true"><b style={{ width: `${Math.max(3, entry.share)}%` }} /></i>
+            <em>{entry.share}%</em>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

@@ -778,6 +778,39 @@ await check('feeds become tips: disputes first, late shipments, wants, reviews, 
   for (const tip of tips) for (const sentence of tip.why.split(/(?<=\.)\s+/)) assert.ok(sentence.split(/\s+/).length <= 30, sentence);
 });
 
+await check('the second group of feeds: fees, late orders, questions, searches, saves, pre-orders and the rest', () => {
+  const now = Date.parse(healthy().now);
+  const tips = coach.coachPlan(healthy({
+    fees: { owedMinor: 1_200_00, overdueMinor: 1_200_00, nextDueAt: null, locked: true },
+    overdue: [{ orderId: 'o5', item: 'Gundam', buyerName: 'Ravi', buyerHandle: 'ravi', daysLate: 3 }],
+    questions: { open: [{ listingId: 'l2', title: 'Funko Goku', author: 'Isha', body: 'Is the box mint?', at: '2026-11-22T00:00:00.000Z' }], replyHours: 5 },
+    searches: [{ term: 'tomica supra', count: 40, emptyShare: 90 }],
+    saved: [item({ id: 'l4', title: 'RX-78 Ver.Ka', saves: 12 })],
+    filling: [{ item: item({ id: 'l6', title: 'MG Zaku', fill: 0.8 }), left: 3 }],
+    margins: [{ item: item({ id: 'l8', title: 'Card sleeves', priceMinor: 200_00 }), costMinor: 230_00, profitMinor: -30_00 }],
+    shipping: { freeOrders30: 9, costMinor30: 900_00, averageOrderMinor: 700_00 },
+    repeatBuyers: [{ name: 'Riya', handle: 'riya', orders: 4, lastAt: '2026-11-20T00:00:00.000Z' }],
+    sources: [{ source: 'feed', label: 'Buy feed', views: 120, share: 60 }],
+    prime: { via: 'followers', daysLeft: 3, followers: 32, next: 40 },
+  })).tips;
+  const byId = (id) => tips.find((tip) => tip.id === id);
+  assert.equal(tips[0].id, 'feesdue', 'overdue fees come first: the shop is hidden until they are paid');
+  assert.match(byId('feesdue').why, /listings are hidden/);
+  assert.equal(byId('lateorders').reply, 'late_order');
+  assert.match(byId('questions').why, /You usually answer in 5 hours/);
+  assert.match(byId('search:tomica supra').title, /searched 40 times/);
+  assert.equal(byId('saved:l4').fix, 'reprice');
+  assert.match(byId('saved:l4').why, /everyone who saved it gets a notification/);
+  assert.match(byId('filling:l6').title, /3 more people and "MG Zaku" fills/);
+  assert.match(byId('margin:l8').title, /sells at a loss/);
+  assert.match(byId('shipping').why, /above ₹1,100/);
+  assert.equal(byId('repeat3').reply, 'thank_repeat');
+  assert.match(byId('sources').title, /60% of your views come from buy feed/);
+  assert.match(byId('prime').why, /8 more followers keeps it open 15 more days/);
+  for (const tip of tips) for (const sentence of tip.why.split(/(?<=\.)\s+/)) assert.ok(sentence.split(/\s+/).length <= 30, sentence);
+  assert.ok(now > 0);
+});
+
 await check('one-tap fixes come with the tips that need them', () => {
   const tips = coach.coachPlan(healthy({
     orders: { toAnswer: 0, unpaid: 2, noLot: 0, inTransit: 0, delivered30: 0, cancelled30: 0 },
@@ -831,7 +864,8 @@ await check('GET /api/me/coach carries the new feeds, and the settings save', as
   const response = await coachRoute(req({ headers: shop.headers }), ctx);
   assert.equal(response.status, 200);
   const { signals } = response.jsonBody;
-  for (const key of ['quick', 'week', 'offers', 'followers', 'verification', 'prefs', 'photos']) assert.ok(key in signals, key);
+  for (const key of ['quick', 'week', 'offers', 'followers', 'verification', 'prefs', 'photos', 'repeatBuyers', 'shipping', 'margins',
+    'questions', 'sources', 'searches', 'overdue', 'filling', 'fees', 'prime', 'saved']) assert.ok(key in signals, key);
   const goal = await coachPrefsRoute(req({ headers: shop.headers, body: { goalMinor: 75_000_00 } }), ctx);
   assert.equal(goal.status, 200);
   assert.equal(goal.jsonBody.prefs.goalMinor, 75_000_00);

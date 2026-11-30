@@ -9,7 +9,7 @@ import { api, type AppNotification, type PostCard, type ShopDrive } from '../api
 import type { ItemImpact } from '@shared/offer-plan';
 import { driveCheck, drivable } from '../spreadCheck';
 import { waitingOnShop } from '../engage';
-import { timeAgo } from '../format';
+import { formatMoney, timeAgo } from '../format';
 import { EditListingDialog } from './Buy';
 import { Icon, type IconName } from './Icon';
 import { PrimeBadge, ProBadge } from './Billing';
@@ -149,6 +149,23 @@ export function useAttention(store: StoreAccess, signals: CoachSignals | null, o
       out.push({ id: `dispute:${dispute.id}`, level: 'now', icon: 'bell', title: `Reply to ${dispute.buyerName}'s dispute`,
         line: `About "${dispute.item}".${when}`,
         go: goTo(`/dispute/${encodeURIComponent(dispute.id)}`), action: { label: 'Write the message', reply: 'dispute' } });
+    }
+    const fees = signals.fees;
+    if (fees && fees.overdueMinor > 0) {
+      out.push({ id: 'fees', level: 'now', icon: 'bank', title: `${formatMoney(fees.overdueMinor, 'INR')} in fees overdue`,
+        line: fees.locked ? 'Your listings are hidden until it is paid.' : 'Pay it now, or your listings will be hidden.', go: goTo('/fees') });
+    }
+    const late = signals.overdue ?? [];
+    if (late.length > 0) {
+      out.push({ id: 'lateorders', level: 'now', icon: 'box', title: `${plural(late.length, 'order')} past the promised date`,
+        line: `${late[0]!.item}${late.length > 1 ? ` and ${late.length - 1} more` : ''} - tell the buyer, then ship or mark delivered.`,
+        go: () => tab('payments'), action: { label: 'Message buyers', reply: 'late_order' } });
+    }
+    const questions = signals.questions?.open ?? [];
+    if (questions.length > 0) {
+      const first = questions[0]!;
+      out.push({ id: 'questions', level: 'now', icon: 'message', title: `${plural(questions.length, 'question')} to answer`,
+        line: `${first.author} on "${first.title}": "${first.body}"`, go: goTo(`/listing/${encodeURIComponent(first.listingId)}`) });
     }
     for (const lot of signals.lots?.late ?? []) {
       out.push({ id: `late:${lot.id}`, level: 'now', icon: 'truck', title: `${lot.name} is ${plural(lot.daysLate, 'day')} late`,
