@@ -4679,11 +4679,14 @@ await check('a pre-order has to ask for a real number by a real date', async () 
   assert.equal(view.whenFull, 'keep_open');
 });
 
-await check('a pre-order carries a tentative release date or already released, and refuses a multi-item discount', async () => {
+await check('a pre-order carries a release month or already released, counts delivery from the release, and refuses a multi-item discount', async () => {
   const day = 86_400_000;
+  const firstOf = (offsetMonths) => {
+    const now = new Date();
+    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offsetMonths, 1)).toISOString();
+  };
   const cutoffAt = new Date(Date.now() + 7 * day).toISOString();
-  const releaseAt = new Date(Date.now() + 30 * day).toISOString();
-  for (const extra of [{ releaseAt: 'soon' }, { releaseAt: new Date(Date.now() - 5 * day).toISOString() }, { released: 'yes' }]) {
+  for (const extra of [{ releaseAt: 'soon' }, { releaseAt: firstOf(-1) }, { released: 'yes' }]) {
     const made = await createListing(req({ headers: auth, body: { title: 'Bad release', priceMinor: 900, preOrder: { fillThreshold: 5, cutoffAt, ...extra } } }), ctx);
     assert.equal(made.status, 400, JSON.stringify(extra));
     assert.equal(made.jsonBody.error, 'invalid_preorder');
@@ -4696,28 +4699,32 @@ await check('a pre-order carries a tentative release date or already released, a
   assert.equal(refused.jsonBody.error, 'invalid_offer');
   assert.match(refused.jsonBody.message, /pre-order/);
 
-  const id = await openCampaign(5, 'Dated campaign', { releaseAt });
+  // A day inside a month is kept as that month: the release is never a day.
+  const inMonth = new Date(Date.parse(firstOf(2)) + 17 * day).toISOString();
+  const id = await openCampaign(5, 'Dated campaign', { releaseAt: inMonth });
   const view = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
-  assert.equal(view.releaseAt, releaseAt);
-  // Launches slip: the date can move, even with nothing else changing.
-  const later = new Date(Date.now() + 45 * day).toISOString();
-  const moved = await editPreOrder(req({ headers: auth, params: { id }, body: { releaseAt: later } }), ctx);
+  assert.equal(view.releaseAt, firstOf(2));
+
+  // Booked now, its delivery days count from the end of the two-month window.
+  const buyer = await newBuyer('Release Buyer');
+  await createOrder(req({ headers: buyer.headers, body: { listingId: id } }), ctx);
+  const windowEnd = new Date(Date.parse(firstOf(4)) - 1).toISOString();
+  assert.equal((await orderFor(id, buyer.id)).etaFromAt, windowEnd);
+
+  // Launches slip: moving the month moves the order's start with it.
+  const moved = await editPreOrder(req({ headers: auth, params: { id }, body: { releaseAt: firstOf(5) } }), ctx);
   assert.equal(moved.status, 200, JSON.stringify(moved.jsonBody));
-  assert.equal(moved.jsonBody.preOrder.releaseAt, later);
-  const cleared = await editPreOrder(req({ headers: auth, params: { id }, body: { releaseAt: null } }), ctx);
-  assert.equal(cleared.jsonBody.preOrder.releaseAt, null);
+  assert.equal(moved.jsonBody.preOrder.releaseAt, firstOf(5));
+  assert.equal((await orderFor(id, buyer.id)).etaFromAt, new Date(Date.parse(firstOf(7)) - 1).toISOString());
   const bad = await editPreOrder(req({ headers: auth, params: { id }, body: { releaseAt: 'whenever' } }), ctx);
   assert.equal(bad.status, 409);
-  // Already out: no date to wait for, even one sent alongside.
-  const out = await editPreOrder(req({ headers: auth, params: { id }, body: { released: true, releaseAt: later } }), ctx);
+
+  // Already out: no month to wait for, even one sent alongside, and the days count from the booking.
+  const out = await editPreOrder(req({ headers: auth, params: { id }, body: { released: true, releaseAt: firstOf(3) } }), ctx);
   assert.equal(out.status, 200, JSON.stringify(out.jsonBody));
   assert.equal(out.jsonBody.preOrder.released, true);
   assert.equal(out.jsonBody.preOrder.releaseAt, null);
-  const madeOut = await openCampaign(5, 'Released campaign', { released: true, releaseAt: 'not a date' });
-  const outView = (await readPreOrder(req({ params: { id: madeOut } }), ctx)).jsonBody.preOrder;
-  assert.equal(outView.released, true);
-  assert.equal(outView.releaseAt, null);
-
+  assert.equal((await orderFor(id, buyer.id)).etaFromAt, null);
 });
 
 await check('a closed campaign takes no bookings, and closing calls off the ones it had', async () => {

@@ -30,8 +30,8 @@ import { etaLabel } from '@shared/delivery-eta';
 import { confirmLabel } from '@shared/customers';
 import { FillBlock } from '../components/FillMeter';
 import { brandHueFor, daysUntil, formatDate, formatDateTime, formatMoney, timeAgo } from '../format';
-import { PreOrderRules, ReleaseFields, isoInDays, releaseIso } from '../components/ListingForm';
-import { FULL_RULE_LABELS, SHORT_RULE_LABELS, isTakingBookings, releaseLine } from '@shared/preorder';
+import { PreOrderRules, ReleaseFields, isoInDays } from '../components/ListingForm';
+import { FULL_RULE_LABELS, SHORT_RULE_LABELS, isTakingBookings, monthIso, monthOf, releaseLine, releaseWindow } from '@shared/preorder';
 import { useSession } from '../session';
 import { shopStatusMessage } from '@shared/shop-status';
 import { advanceMinor, isExpired, isMultiple } from '@shared/payments';
@@ -268,7 +268,11 @@ export function ListingPage() {
       </div>
       {listing.deliveryEta ? (
         <p className="buybox__adv">
-          <Svg name="ship" size={15} /> Arrives in <b>{etaLabel(listing.deliveryEta)}</b> from the order
+          {/* A pre-order waiting on its release counts the days from then, in a window, never a day. */}
+          <Svg name="ship" size={15} />{' '}
+          {listing.preOrder && !listing.preOrder.released && releaseWindow(listing.preOrder.releaseAt)
+            ? <>Arrives in <b>{etaLabel(listing.deliveryEta)}</b>, after the release around <b>{releaseWindow(listing.preOrder.releaseAt)!.label}</b></>
+            : <>Arrives in <b>{etaLabel(listing.deliveryEta)}</b> from the order</>}
         </p>
       ) : null}
       {/* Shipping is said beside the price and never added to it. */}
@@ -843,8 +847,8 @@ function PreOrderPanel({
 
       {view.state !== 'closed' && releaseLine(view) && (
         <p className="pocard__note">
-          <Svg name="calendar" size={13} /> {releaseLine(view)}{eta ? ` · arrives in ${eta} from booking` : ''}.
-          {view.released ? '' : ' The release date is tentative: the seller will tell you if it moves.'}
+          <Svg name="calendar" size={13} /> {releaseLine(view, eta)}.
+          {view.released ? '' : ' The release month is tentative: the seller will tell you if it moves.'}
         </p>
       )}
 
@@ -971,7 +975,7 @@ function PreOrderControls({ listingId, view, onChange }: {
   const [days, setDays] = useState(String(Math.max(1, daysUntil(view.cutoffAt))));
   const [whenShort, setWhenShort] = useState(view.whenShort);
   const [whenFull, setWhenFull] = useState(view.whenFull);
-  const [release, setRelease] = useState(view.releaseAt ? view.releaseAt.slice(0, 10) : '');
+  const [release, setRelease] = useState(monthOf(view.releaseAt));
   const [released, setReleased] = useState(view.released);
   const [extendDays, setExtendDays] = useState('7');
   const [admitUnits, setAdmitUnits] = useState('');
@@ -992,13 +996,13 @@ function PreOrderControls({ listingId, view, onChange }: {
     }
   }
 
-  const releaseWas = view.releaseAt ? view.releaseAt.slice(0, 10) : '';
+  const releaseWas = monthOf(view.releaseAt);
   const save = () => run(() => api.editPreOrder(listingId, {
     whenShort,
     whenFull,
     // Release and delivery can move at any time: launches slip.
     ...(released !== view.released ? { released } : {}),
-    ...(!released && release !== releaseWas ? { releaseAt: release ? releaseIso(release) : null } : {}),
+    ...(!released && release !== releaseWas ? { releaseAt: release ? monthIso(release) : null } : {}),
     // The number and the date are settled once it is going ahead.
     ...(ahead ? {} : {
       ...(Number(threshold) !== view.fillThreshold ? { fillThreshold: Number(threshold) } : {}),

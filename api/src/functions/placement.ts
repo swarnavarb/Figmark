@@ -2,7 +2,7 @@ import { termsFor } from '../billing.js';
 import { shopRefusal } from '../../../shared/shop-status.js';
 import { randomUUID } from 'node:crypto';
 import type { Listing, Order, Pledge } from '../../../shared/models.js';
-import { fullRuleOf, isGoingAhead } from '../../../shared/preorder.js';
+import { etaStartOf, fullRuleOf, isGoingAhead } from '../../../shared/preorder.js';
 import { isPieceSold } from '../../../shared/pieces.js';
 import { creditLeft, isExpired, isMultiple, orderMoney, rupees } from '../../../shared/payments.js';
 import { orderTotalMinor } from '../../../shared/service-stores.js';
@@ -204,6 +204,8 @@ export async function placeOrder(
   // The delivery time promised is the one on the item as it is placed: the
   // on-time rate measures this order against it, from this moment.
   order.deliveryEta = listing.deliveryEta ?? order.deliveryEta ?? null;
+  // A pre-order's days count from its release window, not from today.
+  order.etaFromAt = etaStartOf(listing.preOrder);
   await repository.updateOrder(order);
 
   // Stock comes off next, in one checked write: the check above can be beaten

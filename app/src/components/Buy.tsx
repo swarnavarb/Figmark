@@ -506,9 +506,11 @@ export function EtaFields({ value, onChange, optional = false, suggest = null, s
   const suggested = suggest && !(Number(value.etaMin) === suggest.low && Number(value.etaMax) === suggest.high) ? suggest : null;
   const etaIssue = value.etaMin || value.etaMax ? etaProblem(etaOf(value)) : null;
   const hint = etaOf(value) && !etaIssue
-    ? `Buyers see "Arrives in ${etaLabel(etaOf(value))}". Your on-time rate is worked out from it.`
+    ? inPreOrder
+      ? 'Counted from the release, or from the booking if it is already released. Your on-time rate is worked out from it.'
+      : `Buyers see "Arrives in ${etaLabel(etaOf(value))}". Your on-time rate is worked out from it.`
     : optional ? 'Optional here: left blank, each item says its own. Days from order to the buyer having it.'
-      : inPreOrder ? 'Required. Days from a booking to the buyer receiving it in hand - count the wait for release too.'
+      : inPreOrder ? 'Required. Days from the release to the buyer receiving it in hand - from the booking if it is already released.'
         : 'Required. Days from the order being placed to the buyer receiving it in hand.';
   const fields = (
     <>
