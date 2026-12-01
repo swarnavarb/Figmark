@@ -28,10 +28,10 @@ import { listingRarity } from '@shared/quest';
 import { factsOf, pieceFactsLine } from '@shared/catalog';
 import { etaLabel } from '@shared/delivery-eta';
 import { confirmLabel } from '@shared/customers';
-import { FillBlock } from '../components/FillMeter';
+import { FillKey, FillMeter } from '../components/FillMeter';
 import { brandHueFor, daysUntil, formatDate, formatDateTime, formatMoney, timeAgo } from '../format';
 import { PreOrderRules, ReleaseFields, isoInDays } from '../components/ListingForm';
-import { FULL_RULE_LABELS, SHORT_RULE_LABELS, isTakingBookings, monthIso, monthOf, releaseLine, releaseWindow } from '@shared/preorder';
+import { FULL_RULE_LABELS, SHORT_RULE_LABELS, allowsMultiple, isTakingBookings, monthIso, monthOf, releaseLine, releaseWindow } from '@shared/preorder';
 import { useSession } from '../session';
 import { shopStatusMessage } from '@shared/shop-status';
 import { advanceMinor, isExpired, isMultiple } from '@shared/payments';
@@ -248,12 +248,18 @@ export function ListingPage() {
   const inStock = isMultiple(listing) || listing.quantityAvailable > 0;
   // What can be bought from here at all: not the shop's own, not taken down or expired.
   const buyable = !data.isOwn && listing.status !== 'archived' && !isExpired(listing);
-  // A pre-order books one place at a time; anything else up to what is left.
-  const maxQuantity = listing.preOrder ? 1 : isMultiple(listing) ? 20 : Math.min(20, listing.quantityAvailable);
-
   // A full pre-order with the waitlist on: buyers join the waitlist instead of
   // buying, until the seller accepts them - then they buy their place.
   const pre = data.preOrder;
+  // A pre-order: one place each unless the seller allows more - never past the
+  // places left while a waitlist waits behind them, and an accepted buyer buys
+  // what they were accepted for. Anything else: up to what is left.
+  const maxQuantity = listing.preOrder
+    ? !allowsMultiple(listing.preOrder) ? 1
+      : pre?.mine?.accepted ? Math.max(1, pre.mine.units - pre.mine.booked)
+      : pre && pre.preOrder.whenFull === 'waitlist' && pre.preOrder.toGo > 0 ? Math.min(20, pre.preOrder.toGo)
+      : 20
+    : isMultiple(listing) ? 20 : Math.min(20, listing.quantityAvailable);
   const waitlistMode = Boolean(
     pre && !data.isOwn && pre.preOrder.whenFull === 'waitlist' && !pre.mine?.accepted
     && (pre.preOrder.state === 'called' || pre.preOrder.state === 'going')
@@ -263,7 +269,7 @@ export function ListingPage() {
   const toggleWaitlist = () =>
     run('', async () => {
       haptic();
-      const roster = await api.toggleWaitlist(listing.id);
+      const roster = await api.toggleWaitlist(listing.id, quantity);
       setData((prev) => (prev ? { ...prev, preOrder: roster } : prev));
       toast(roster.mine?.waitlisted ? `You are on the waitlist, #${roster.mine.waitlisted}.` : 'You left the waitlist.', 'ok');
     });
@@ -278,21 +284,46 @@ export function ListingPage() {
             <s className="buybox__was">{formatMoney(listing.priceMinor, listing.currency)}</s>
           </span>
         ) : <span className="buybox__price">{byPiece && <small className="buybox__from">from </small>}{formatMoney(listing.priceMinor, listing.currency)}</span>}
-        {byPiece && listing.quantityAvailable > 0
+        {listing.preOrder && pre
+          ? <span className={`pochip${pre.preOrder.toGo > 0 ? ' pochip--left' : ''}`}>
+              {pre.preOrder.toGo > 0 ? `🎟 ${pre.preOrder.toGo} place${pre.preOrder.toGo === 1 ? '' : 's'} left` : '✅ Fully booked'}
+            </span>
+          : byPiece && listing.quantityAvailable > 0
           ? <span className="badge badge--accent">{piecesCount(pieces)}</span>
           : isMultiple(listing) || listing.quantityAvailable > 0
           ? <StockChip listing={listing} />
           : <span className="badge badge--danger">Sold out</span>}
       </div>
-      {listing.deliveryEta ? (
-        <p className="buybox__adv">
-          {/* A pre-order waiting on its release counts the days from then, in a window, never a day. */}
-          <Svg name="ship" size={15} />{' '}
-          {listing.preOrder && !listing.preOrder.released && releaseWindow(listing.preOrder.releaseAt)
-            ? <>Arrives in <b>{etaLabel(listing.deliveryEta)}</b>, after the release around <b>{releaseWindow(listing.preOrder.releaseAt)!.label}</b></>
-            : <>Arrives in <b>{etaLabel(listing.deliveryEta)}</b> from the order</>}
-        </p>
-      ) : null}
+      {/* When it comes, as two small facts rather than one long sentence. A
+          pre-order waiting on its release counts the days from then, in a
+          window, never a day. */}
+      {(listing.deliveryEta || listing.preOrder) && (() => {
+        const window = listing.preOrder && !listing.preOrder.released ? releaseWindow(listing.preOrder.releaseAt) : null;
+        return (
+          <div className="buyfacts">
+            {listing.deliveryEta && (
+              <div className="buyfact">
+                <span className="buyfact__icon"><Svg name="ship" size={16} /></span>
+                <span className="buyfact__text">
+                  <small>Arrives in</small>
+                  <b>{etaLabel(listing.deliveryEta)}</b>
+                  <em>{window ? 'after the release' : 'from the order'}</em>
+                </span>
+              </div>
+            )}
+            {listing.preOrder && (
+              <div className="buyfact buyfact--release">
+                <span className="buyfact__icon"><Svg name="calendar" size={16} /></span>
+                <span className="buyfact__text">
+                  <small>Release</small>
+                  <b>{listing.preOrder.released ? 'Out now' : window ? window.label : 'To be announced'}</b>
+                  <em>{listing.preOrder.released ? 'already released' : 'tentative'}</em>
+                </span>
+              </div>
+            )}
+          </div>
+        );
+      })()}
       {/* Shipping is said beside the price and never added to it. */}
       <ShippingLine shippingMinor={listing.shippingMinor} offers={listing.offers} currency={listing.currency} />
       {listing.advancePercent ? (
@@ -834,7 +865,10 @@ function PreOrderPanel({
         <span className={`badge badge--${badge.tone}`}>{badge.label}</span>
       </div>
 
-      <FillBlock view={view} people={roster.people} unlisted={roster.unlisted} />
+      <div className="fillblock">
+        <FillMeter view={view} />
+        <FillKey view={view} />
+      </div>
 
       {view.state !== 'closed' && releaseLine(view) && (
         <p className="pocard__note">
@@ -875,10 +909,15 @@ function PreOrderPanel({
         )}
       </p>
 
+      {mine && mine.booked > 0 && (
+        <p className="notice notice--ok">
+          You have booked {mine.booked} place{mine.booked === 1 ? '' : 's'}.
+        </p>
+      )}
       {mine?.accepted && (
         <p className="notice notice--ok">
-          The seller accepted you off the waitlist. Buy your place{mine.dueAt && ` by ${formatDateTime(mine.dueAt)}`} or
-          it goes to someone else.
+          The seller accepted you off the waitlist. Buy your place{mine.dueAt && ` by ${formatDateTime(mine.dueAt)}`} -
+          it counts as booked once you have, and goes to someone else if you do not.
         </p>
       )}
       {mine?.waitlisted && (
@@ -892,7 +931,6 @@ function PreOrderPanel({
       )}
 
       {canJoin && shut && (open || ahead) && <p className="notice notice--warn">{shut}</p>}
-      <Roster roster={roster} />
     </section>
   );
 }
@@ -918,6 +956,7 @@ function PreOrderControls({ listingId, view, waitlist, onChange }: {
   const [days, setDays] = useState(String(Math.max(1, daysUntil(view.cutoffAt))));
   const [whenShort, setWhenShort] = useState(view.whenShort);
   const [whenFull, setWhenFull] = useState(view.whenFull);
+  const [allowMultiple, setAllowMultiple] = useState(view.allowMultiple);
   const [release, setRelease] = useState(monthOf(view.releaseAt));
   const [released, setReleased] = useState(view.released);
   const [extendDays, setExtendDays] = useState('7');
@@ -942,6 +981,7 @@ function PreOrderControls({ listingId, view, waitlist, onChange }: {
   const save = () => run(() => api.editPreOrder(listingId, {
     whenShort,
     whenFull,
+    ...(allowMultiple !== view.allowMultiple ? { allowMultiple } : {}),
     // Release and delivery can move at any time: launches slip.
     ...(released !== view.released ? { released } : {}),
     ...(!released && release !== releaseWas ? { releaseAt: release ? monthIso(release) : null } : {}),
@@ -992,8 +1032,8 @@ function PreOrderControls({ listingId, view, waitlist, onChange }: {
             waitlist.length > 0 ? (
               <div className="stack" style={{ gap: 6 }}>
                 <span>
-                  {waitlist.length} on the waitlist. Accept someone and they count as booked, with a day to buy
-                  their place; reject them and they are let go.
+                  {view.waitlistCount} on the waitlist. Accept someone and they have a day to buy their place - it
+                  counts as booked once they have. Reject them and they are let go.
                 </span>
                 <div className="pocard__waitlist">
                   {waitlist.map((entry, index) => (
@@ -1001,8 +1041,16 @@ function PreOrderControls({ listingId, view, waitlist, onChange }: {
                       <Avatar name={entry.ref.name} size={30} />
                       <div className="roster__who">
                         <PersonLink party={entry.ref} className="roster__name" />
-                        <span className="faint">#{index + 1} · joined {timeAgo(entry.joinedAt)}</span>
+                        <span className="faint">
+                          {entry.units > 1 ? `${entry.units} places · ` : ''}
+                          {entry.acceptedAt
+                            ? `Accepted · to buy by ${entry.dueAt ? formatDateTime(entry.dueAt) : 'soon'}`
+                            : `#${index + 1 - waitlist.filter((e) => e.acceptedAt).length} · joined ${timeAgo(entry.joinedAt)}`}
+                        </span>
                       </div>
+                      {entry.acceptedAt ? (
+                        <span className="badge badge--ok">Awaiting payment</span>
+                      ) : (
                       <div className="row" style={{ gap: 6 }}>
                         <button className="btn btn--sm" disabled={busy} aria-label={`Accept ${entry.ref.name}`}
                           onClick={() => void run(() => api.decidePreOrder(listingId, { action: 'admit', entryId: entry.id }))}>
@@ -1013,6 +1061,7 @@ function PreOrderControls({ listingId, view, waitlist, onChange }: {
                           Reject
                         </button>
                       </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -1039,7 +1088,8 @@ function PreOrderControls({ listingId, view, waitlist, onChange }: {
           </div>
           <ReleaseFields release={release} onRelease={setRelease} released={released} onReleased={setReleased} />
           <div className="stack" style={{ gap: 8 }}>
-            <PreOrderRules whenShort={whenShort} onWhenShort={setWhenShort} whenFull={whenFull} onWhenFull={setWhenFull} />
+            <PreOrderRules whenShort={whenShort} onWhenShort={setWhenShort} whenFull={whenFull} onWhenFull={setWhenFull}
+              allowMultiple={allowMultiple} onAllowMultiple={setAllowMultiple} />
           </div>
           {ahead && <span className="faint">It is going ahead, so the number and the date are settled.</span>}
           <div className="row" style={{ gap: 8 }}>
@@ -1052,6 +1102,7 @@ function PreOrderControls({ listingId, view, waitlist, onChange }: {
           <div className="pocard__rules">
             <span className="pocard__rule"><small>If it falls short</small>{SHORT_RULE_LABELS[view.whenShort]}</span>
             <span className="pocard__rule"><small>Join the waitlist</small>{view.whenFull === 'waitlist' ? 'On' : FULL_RULE_LABELS[view.whenFull]}</span>
+            <span className="pocard__rule"><small>More than one each</small>{view.allowMultiple ? 'Allowed' : 'One place per buyer'}</span>
           </div>
           <div className="pocard__actions">
             {(view.state === 'open' || view.state === 'nearly') && view.committed > 0 && (
@@ -1091,55 +1142,6 @@ function FillRing({ done, of }: { done: number; of: number }) {
     </span>
   );
 }
-
-/**
- * Who is in, and who is only counted.
- *
- * Naming is opt in and off by default. Being one of twenty is a fact about a
- * group; being named tells strangers what you buy and roughly what you spend,
- * and which of those somebody is comfortable with is not a decision to make on
- * their behalf by displaying it.
- */
-function Roster({ roster }: { roster: PreOrderRoster }) {
-  if (roster.people.length === 0 && roster.unlisted === 0) {
-    return <p className="faint">Nobody yet. Whoever goes first gets the bar off zero.</p>;
-  }
-
-  return (
-    <div className="roster">
-      {roster.people.map((person, index) => (
-        <div key={`${person.ref.name}-${index}`} className="roster__row">
-          <Avatar name={person.ref.name} size={30} />
-          <div className="roster__who">
-            <PersonLink party={person.ref} className="roster__name" />
-            <span className="faint">
-              {person.booked ? 'Booked' : 'Accepted, buying their place'} · {person.units}{' '}
-              {person.units === 1 ? 'unit' : 'units'} · {timeAgo(person.joinedAt)}
-            </span>
-          </div>
-          {/* Three states, not two: an order exists, the money arrived, or
-              neither yet. Calling an unpaid order "Paid" would tell the other
-              nineteen people something false about how safe this is. */}
-          <span className={`badge${person.paid ? ' badge--ok' : ''}`}>
-            {person.paid ? 'Paid' : person.booked ? 'Booked' : 'Accepted'}
-          </span>
-        </div>
-      ))}
-      {roster.unlisted > 0 && (
-        <div className="roster__row">
-          <span className="roster__quiet">{roster.unlisted}</span>
-          <div className="roster__who">
-            <span className="roster__name muted">
-              {roster.unlisted} {roster.unlisted === 1 ? 'other' : 'others'}, not listed
-            </span>
-            <span className="faint">Counted, not named</span>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
 
 /**
  * The item as a picture to share. A pre-order still filling asks for help

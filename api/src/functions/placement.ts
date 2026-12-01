@@ -2,7 +2,7 @@ import { termsFor } from '../billing.js';
 import { shopRefusal } from '../../../shared/shop-status.js';
 import { randomUUID } from 'node:crypto';
 import type { Listing, Order, Pledge } from '../../../shared/models.js';
-import { etaStartOf, fullRuleOf, isGoingAhead } from '../../../shared/preorder.js';
+import { allowsMultiple, etaStartOf, fullRuleOf, isGoingAhead } from '../../../shared/preorder.js';
 import { isPieceSold } from '../../../shared/pieces.js';
 import { creditLeft, isExpired, isMultiple, orderMoney, rupees } from '../../../shared/payments.js';
 import { orderTotalMinor } from '../../../shared/service-stores.js';
@@ -117,6 +117,30 @@ export function preOrderRefusal(listing: Listing, pledges: readonly Pledge[], bu
 }
 
 /**
+ * Why this many places cannot be booked, or null when they can.
+ *
+ * One place each unless the seller allows more. With the waitlist on, nobody
+ * books past the number the seller needs - the rest is for the waitlist - and
+ * somebody accepted off it buys the places they were accepted for.
+ */
+export function preOrderQuantityRefusal(listing: Listing, pledges: readonly Pledge[], order: Pick<Order, 'buyerId' | 'quantity'>): string | null {
+  const preOrder = listing.preOrder;
+  if (!preOrder) return null;
+  if (order.quantity > 1 && !allowsMultiple(preOrder)) return 'This pre-order is one place per buyer.';
+  const accepted = pledges.find((pledge) => pledge.userId === order.buyerId && holdsPlace(pledge));
+  if (accepted) {
+    return order.quantity > accepted.units
+      ? `You were accepted for ${accepted.units} place${accepted.units === 1 ? '' : 's'}.`
+      : null;
+  }
+  if (fullRuleOf(preOrder) === 'waitlist' && !isGoingAhead(preOrder)) {
+    const left = Math.max(0, preOrder.fillThreshold - preOrder.filledCount);
+    if (order.quantity > left) return `Only ${left} place${left === 1 ? '' : 's'} left - join the waitlist for more once it is full.`;
+  }
+  return null;
+}
+
+/**
  * Bring a checkout up to the item's price now.
  *
  * A cart item keeps the price Buy was pressed at, and a seller can change the
@@ -174,7 +198,8 @@ export async function placeOrder(
   if (shopClosed) return { code: 'unavailable', message: shopClosed };
 
   if (listing.preOrder) {
-    const refused = preOrderRefusal(listing, await repository.listPledges(listing.id), order.buyerId);
+    const pledges = await repository.listPledges(listing.id);
+    const refused = preOrderRefusal(listing, pledges, order.buyerId) ?? preOrderQuantityRefusal(listing, pledges, order);
     if (refused) return { code: 'unavailable', message: refused };
   }
 
