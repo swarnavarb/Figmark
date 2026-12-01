@@ -122,7 +122,7 @@ export function loadImage(src: string | null | undefined): Promise<HTMLImageElem
 
 function fillLine(fill: { joined: number; threshold: number }): string {
   const left = Math.max(0, fill.threshold - fill.joined);
-  return left > 0 ? `${fill.joined} of ${fill.threshold} joined, ${left} spot${left === 1 ? '' : 's'} left` : 'Pre-order full';
+  return left > 0 ? `${fill.joined} of ${fill.threshold} booked, ${left} spot${left === 1 ? '' : 's'} left` : 'Pre-order full';
 }
 
 /** The card for a moment, given which of its pictures actually loaded. */

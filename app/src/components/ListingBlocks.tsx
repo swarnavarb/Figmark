@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { listingRarity, RARITY_LABELS } from '@shared/quest';
 import { isInDemand } from '@shared/catalog';
 import { SOURCING_LABELS } from '@shared/enums';
+import { releaseWindow } from '@shared/preorder';
 import { advanceMinor, isMultiple } from '@shared/payments';
 import type { Listing } from '@shared/models';
 import { formatMoney, formatDateTime } from '../format';
@@ -250,9 +251,12 @@ export function DetailBlocks({ listing }: { listing: Listing }) {
     });
   }
   if (listing.preOrder) {
+    // The release is a month the seller does not control, so it is said as a window.
+    const window = releaseWindow(listing.preOrder.releaseAt);
     tiles.push({
-      tone: 'hero', icon: 'users', label: 'Pre-order', value: `${listing.preOrder.filledCount + (listing.preOrder.pledgedCount ?? 0)} of ${listing.preOrder.fillThreshold} joined`,
-      note: 'Ordered once enough people join',
+      tone: 'hero', icon: 'calendar', label: 'Release date (tentative)',
+      value: listing.preOrder.released ? 'Already released' : window ? window.label : 'To be announced',
+      note: listing.preOrder.released || !window ? undefined : 'The seller will tell you if it moves',
     });
   }
   if (listing.channelDrop) tiles.push({ tone: 'warm', icon: 'bolt', label: 'Drop', value: 'Exclusive channel drop' });
@@ -261,6 +265,11 @@ export function DetailBlocks({ listing }: { listing: Listing }) {
       tone: 'blue', icon: 'calendar', label: 'Deal price until',
       value: formatDateTime(listing.afterDeal.at),
       note: `Then ${formatMoney(listing.afterDeal.priceMinor, listing.currency)}`,
+    });
+  } else if (listing.preOrder?.cutoffAt) {
+    tiles.push({
+      tone: 'blue', icon: 'calendar', label: 'Booking open till',
+      value: formatDateTime(listing.preOrder.cutoffAt),
     });
   } else if (listing.expiresAt) {
     tiles.push({

@@ -566,6 +566,10 @@ export function ListingPage() {
             </div>
           </div>
 
+          <ListingPosts listingId={listing.id} sellerId={listing.sellerId} posts={comments}
+            shopName={seller?.storefrontName} dnaId={listing.privateFor ? null : dnaId}
+            onChange={(posts) => setData((prev) => (prev ? { ...prev, comments: posts } : prev))} />
+
           {data.preOrder && (
             <PreOrderPanel
               listingId={listing.id}
@@ -575,15 +579,10 @@ export function ListingPage() {
               canJoin={!data.isOwn}
               shut={shut ? shopStatusMessage(shut) : null}
               canRun={data.isOwn}
-              meId={user?.id ?? null}
               via={via}
               onChange={(roster) => setData((prev) => (prev ? { ...prev, preOrder: roster } : prev))}
             />
           )}
-
-          <ListingPosts listingId={listing.id} sellerId={listing.sellerId} posts={comments}
-            shopName={seller?.storefrontName} dnaId={listing.privateFor ? null : dnaId}
-            onChange={(posts) => setData((prev) => (prev ? { ...prev, comments: posts } : prev))} />
         </div>
 
         {/* ── Purchase rail ── */}
@@ -752,7 +751,6 @@ function PreOrderPanel({
   eta = null,
   canJoin,
   canRun,
-  meId,
   via,
   onChange,
   shut = null,
@@ -765,8 +763,6 @@ function PreOrderPanel({
   canJoin: boolean;
   /** The reader runs this campaign: the seller, or a manager of their store. */
   canRun: boolean;
-  /** The reader's own id, which is what a share link credits. */
-  meId: string | null;
   via: string | null;
   onChange: (roster: PreOrderRoster) => void;
   /** Why nobody can join right now: the shop is paused or closed. */
@@ -774,7 +770,6 @@ function PreOrderPanel({
 }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
   const { user, gate } = useSession();
 
   const view = roster.preOrder;
@@ -807,35 +802,13 @@ function PreOrderPanel({
     }
   }
 
-  /**
-   * The share link, carrying who is sharing it.
-   *
-   * Written as a full URL rather than a route because it leaves the app: the
-   * point of sharing a group-buy is the people who are not in it yet.
-   */
-  async function share() {
-    // Credited only when the person sharing it is actually in the thing they
-    // are recommending. Recruiting for a lot you would not join yourself is
-    // how somebody spends their reputation without noticing.
-    const url = `${window.location.origin}/listing/${listingId}${
-      mine && meId ? `?via=${encodeURIComponent(meId)}` : ''
-    }`;
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2500);
-    } catch {
-      setProblem(url);
-    }
-  }
-
   return (
     <section className="pocard rise" style={{ ['--i' as string]: 2 }}>
       <div className="pocard__head">
         <FillRing done={view.committed} of={view.fillThreshold} />
         <div className="pocard__what">
           <span className="pocard__eyebrow"><Svg name="users" size={13} /> Group pre-order</span>
-          <b className="pocard__title">{view.committed} of {view.fillThreshold} joined</b>
+          <b className="pocard__title">{view.committed} of {view.fillThreshold} booked</b>
           <span className="faint">
             {view.committed >= view.fillThreshold ? 'Filled' : `${view.fillThreshold - view.committed} more to go`}
           </span>
@@ -858,7 +831,7 @@ function PreOrderPanel({
             {view.committed >= view.fillThreshold
               ? 'The seller called it off, so no order was placed.'
               : `It closed ${view.fillThreshold - view.committed} short, so the seller placed no order.`}{' '}
-            Bookings are refunded in full and pledges were never charged.
+            Bookings are refunded in full.
           </>
         ) : view.state === 'deciding' ? (
           <>
@@ -878,9 +851,8 @@ function PreOrderPanel({
           </>
         ) : (
           <>
-            The seller places the order at {view.fillThreshold}. A pledge (“I&rsquo;m in”) costs nothing
-            now and is called in for payment — within a day — the moment it fills. Nobody pays a pledge
-            for a lot that does not happen. “Buy a place now” is an ordinary checkout instead.{view.whenShort === 'proceed' && ' If it is short at the close, the seller goes ahead anyway.'}
+            The seller places the order at {view.fillThreshold} bookings. “Buy a place now” books yours; if it
+            does not fill, your booking is refunded in full.{view.whenShort === 'proceed' && ' If it is short at the close, the seller goes ahead anyway.'}
           </>
         )}
       </p>
@@ -908,49 +880,6 @@ function PreOrderPanel({
       )}
 
       {canJoin && shut && (open || canQueue) && <p className="notice notice--warn">{shut}</p>}
-      {canJoin && open && (
-        <div className="stack" style={{ gap: 10 }}>
-          <div className="row">
-            <button className={`btn${mine?.pledged ? ' btn--ghost' : ''}${user ? '' : ' is-locked'}`} style={{ flex: 1 }}
-              onClick={gate(() => change(), 'Sign in to join this pre-order.')} disabled={busy || Boolean(shut && !mine?.pledged)}>
-              {!user && <span className="lockmark" aria-hidden="true">🔒</span>}
-              {mine?.pledged ? (
-                <><Icon name="check" size={14} /> You&rsquo;re in</>
-              ) : mine?.booked ? (
-                '+ One more'
-              ) : (
-                "+ I'm in"
-              )}
-            </button>
-            <button className="btn btn--ghost" onClick={() => void share()} disabled={busy}>
-              {copied ? 'Link copied' : '↗ Bring someone in'}
-            </button>
-          </div>
-
-          {mine?.pledged && (
-            <label className="row" style={{ gap: 8, fontSize: 'var(--t-sm)', color: 'var(--text-dim)' }}>
-              <input type="checkbox" checked={mine.listed} disabled={busy}
-                onChange={(event) => void change({ listed: event.target.checked })} />
-              Show my name to other people looking at this
-            </label>
-          )}
-        </div>
-      )}
-
-      {roster.brought.length > 0 && (
-        <p className="notice notice--info">
-          You brought {roster.brought.length}{' '}
-          {roster.brought.length === 1 ? 'person' : 'people'} in:{' '}
-          {roster.brought.map((ref, index) => (
-            <span key={`${ref.name}-${index}`}>
-              {index > 0 && ', '}
-              <PersonLink party={ref} />
-            </span>
-          ))}
-          .
-        </p>
-      )}
-
       <Roster roster={roster} />
     </section>
   );
