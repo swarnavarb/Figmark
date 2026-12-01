@@ -4450,26 +4450,54 @@ await check('nobody waits on their own campaign, and nothing else has a waitlist
   assert.equal(refused.jsonBody.error, 'not_a_preorder');
 });
 
-await check('strangers see the count, each buyer their own row, and the seller everyone', async () => {
+await check('nobody who booked is named - to strangers, to each other, or on the seller\'s page', async () => {
   const id = await openCampaign(10);
   const one = await newBuyer('Roster One');
   const two = await newBuyer('Roster Two');
   await book(one, id);
   await book(two, id);
 
-  const outside = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody;
-  assert.equal(outside.preOrder.committed, 2);
-  assert.deepEqual(outside.people, []);
-  assert.equal(outside.unlisted, 2);
-  assert.equal(outside.waitlist, null, 'the waitlist is the seller\'s');
-
+  for (const headers of [undefined, one.headers, auth]) {
+    const roster = (await readPreOrder(req({ headers, params: { id } }), ctx)).jsonBody;
+    assert.equal(roster.preOrder.committed, 2);
+    assert.deepEqual(roster.people, []);
+    assert.ok(!JSON.stringify(roster).includes('Roster Two'), 'no booked buyer\'s name anywhere in it');
+  }
+  // Each buyer still learns their own place.
   const theirs = (await readPreOrder(req({ headers: one.headers, params: { id } }), ctx)).jsonBody;
-  assert.deepEqual(theirs.people.map((row) => row.ref.name), ['Roster One']);
-  assert.equal(theirs.unlisted, 1);
+  assert.equal(theirs.mine.booked, 1);
+  assert.equal((await readPreOrder(req({ params: { id } }), ctx)).jsonBody.waitlist, null, 'the waitlist is the seller\'s');
+  assert.deepEqual((await readPreOrder(req({ headers: auth, params: { id } }), ctx)).jsonBody.waitlist, []);
+});
 
-  const seller = (await readPreOrder(req({ headers: auth, params: { id } }), ctx)).jsonBody;
-  assert.deepEqual(seller.people.map((row) => row.ref.name).sort(), ['Roster One', 'Roster Two']);
-  assert.deepEqual(seller.waitlist, []);
+await check('a checkout nobody finished is not a booking', async () => {
+  const id = await openCampaign(10);
+  const browser = await newBuyer('Unfinished Checkout');
+  const opened = await openCheckout(req({ headers: browser.headers, body: { listingId: id } }), ctx);
+  assert.equal(opened.status, 201, JSON.stringify(opened.jsonBody));
+  assert.equal(opened.jsonBody.order.placedAt, null);
+  const view = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
+  assert.equal(view.committed, 0, 'booked only once paid or booked at the checkout');
+});
+
+await check('one buyer can book several places - unless the seller says one each', async () => {
+  const many = await openCampaign(10, 'Several each');
+  const buyer = await newBuyer('Several Buyer');
+  await book(buyer, many, 3);
+  const view = (await readPreOrder(req({ headers: buyer.headers, params: { id: many } }), ctx)).jsonBody;
+  assert.equal(view.preOrder.committed, 3);
+  assert.equal(view.preOrder.allowMultiple, true, 'on by default');
+
+  const single = await openCampaign(10, 'One each', { allowMultiple: false });
+  const refused = await createOrder(req({ headers: buyer.headers, body: { listingId: single, quantity: 2 } }), ctx).catch((err) => err);
+  assert.match(String(refused.message ?? refused.jsonBody?.message), /one place per buyer/);
+  await book(buyer, single, 1);
+
+  // With the waitlist on, nobody books past the number: the rest is the waitlist's.
+  const nearly = await openCampaign(3, 'Places left', { whenFull: 'waitlist' });
+  await book(buyer, nearly, 2);
+  const over = await createOrder(req({ headers: (await newBuyer('Over Buyer')).headers, body: { listingId: nearly, quantity: 2 } }), ctx).catch((err) => err);
+  assert.match(String(over.message ?? over.jsonBody?.message), /Only 1 place left/);
 });
 
 await check('nearly there tells everyone who is in, once', async () => {
@@ -4507,9 +4535,6 @@ await check('filling tells everyone it is going ahead, and bills nobody', async 
   const roster = (await readPreOrder(req({ headers: two.headers, params: { id } }), ctx)).jsonBody;
   assert.equal(roster.preOrder.committed, 4);
   assert.equal(roster.preOrder.state, 'going');
-  // An order exists, but the buyer has not paid yet - they choose how on the
-  // next screen. The roster must not say otherwise.
-  assert.equal(roster.people.find((row) => row.booked).paid, false, 'an unpaid order must not be shown as paid');
 
   for (const person of [one, two]) {
     assert.equal((await noticesFor(person.id)).filter((r) => r.kind === 'preorder_filled').length, 1);
@@ -4686,13 +4711,15 @@ await check('a place accepted off the waitlist and not bought in time is let go'
   await toggleWaitlist(req({ headers: waiter.headers, params: { id } }), ctx);
   const entry = await entryOf(id, waiter.id);
   const accepted = await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'admit', entryId: entry.id } }), ctx);
-  assert.equal(accepted.jsonBody.preOrder.committed, 3);
+  assert.equal(accepted.jsonBody.preOrder.committed, 2, 'not booked until bought');
+  assert.equal(accepted.jsonBody.preOrder.waitlistCount, 1, 'still on the waitlist until bought');
+  assert.equal(accepted.jsonBody.preOrder.acceptedCount, 1);
 
   const repository = await getRepository();
   await repository.savePledge({ ...(await entryOf(id, waiter.id)), offerDueAt: lapseDeadline() });
   const view = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
-  assert.equal(view.committed, 2, 'the unbought place no longer counts');
-  assert.equal(view.pledgedCount, 0);
+  assert.equal(view.committed, 2);
+  assert.equal(view.waitlistCount, 0, 'the unbought place is off the waitlist');
   assert.equal((await noticesFor(waiter.id)).filter((r) => r.kind === 'preorder_lapsed').length, 1);
   assert.equal(view.state, 'going', 'still full, so still going ahead');
 });
@@ -4824,13 +4851,15 @@ await check('the seller accepts or rejects each person on the waitlist', async (
   const buyerView = (await readPreOrder(req({ headers: waiters[0].headers, params: { id } }), ctx)).jsonBody;
   assert.equal(buyerView.waitlist, null, 'only the seller sees who is waiting');
 
-  // Accept one: booked goes up past the number, the waitlist goes down.
+  // Accept one: they are told, and stay on the waitlist until they buy.
   const [f, g] = seller.waitlist;
   const accepted = await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'admit', entryId: f.id } }), ctx);
   assert.equal(accepted.status, 200, JSON.stringify(accepted.jsonBody));
-  assert.equal(accepted.jsonBody.preOrder.committed, 6, '6 of 5 booked');
-  assert.equal(accepted.jsonBody.preOrder.waitlistCount, 2);
-  assert.deepEqual(accepted.jsonBody.waitlist.map((entry) => entry.ref.name), ['Waiter G', 'Waiter H']);
+  assert.equal(accepted.jsonBody.preOrder.committed, 5, 'not booked until they buy');
+  assert.equal(accepted.jsonBody.preOrder.waitlistCount, 3);
+  assert.equal(accepted.jsonBody.preOrder.acceptedCount, 1);
+  assert.deepEqual(accepted.jsonBody.waitlist.map((entry) => [entry.ref.name, Boolean(entry.acceptedAt)]),
+    [['Waiter F', true], ['Waiter G', false], ['Waiter H', false]]);
   assert.equal((await noticesFor(waiters[0].id)).filter((r) => r.kind === 'preorder_offer').length, 1);
 
   // The accepted buyer holds a place, with a day to buy it - and can.
@@ -4839,9 +4868,9 @@ await check('the seller accepts or rejects each person on the waitlist', async (
   assert.ok(mine.dueAt);
   assert.equal(await bookingRefusal(waiters[0], id), null, 'an accepted place can be bought');
   const after = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
-  assert.equal(after.filledCount, 6);
-  assert.equal(after.pledgedCount, 0, 'the place became the order rather than counting twice');
-  assert.equal(after.committed, 6);
+  assert.equal(after.committed, 6, 'bought: now it is booked - 6 of 5');
+  assert.equal(after.waitlistCount, 2, 'and off the waitlist');
+  assert.equal(after.acceptedCount, 0);
 
   // Reject one: they are let go and told; the last one still waits.
   const rejected = await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'dismiss', entryId: g.id } }), ctx);
@@ -4891,9 +4920,9 @@ await check('the listing page carries the group, not just the counter', async ()
   const page = (await listingDetail(req({ params: { id } }), ctx)).jsonBody;
   assert.equal(page.preOrder.preOrder.committed, 1);
   assert.equal(page.preOrder.unlisted, 1);
-  // The seller's page carries the names and the waitlist.
+  // The seller's page carries the waitlist, and still no booked buyer's name.
   const own = (await listingDetail(req({ headers: auth, params: { id } }), ctx)).jsonBody;
-  assert.deepEqual(own.preOrder.people.map((row) => row.ref.name), ['Detail Buyer']);
+  assert.deepEqual(own.preOrder.people, []);
   assert.deepEqual(own.preOrder.waitlist, []);
 
   // An ordinary listing has none of it rather than an empty one.

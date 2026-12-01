@@ -46,9 +46,9 @@ export interface PreOrderView {
   fillThreshold: number;
   /** Units somebody has actually ordered. */
   filledCount: number;
-  /** Units accepted off the waitlist and not bought yet. Counted as booked. */
+  /** Always 0: kept for cards that still add it. */
   pledgedCount: number;
-  /** Booked: the two together, which is what the threshold is measured against. */
+  /** Booked: what the threshold is measured against. */
   committed: number;
   /** How many more units it needs. Never negative. */
   toGo: number;
@@ -56,8 +56,12 @@ export interface PreOrderView {
   state: PreOrderState;
   pledgeDueAt: string | null;
   closedAt: string | null;
-  /** Units queued behind a full campaign. Never part of `committed`. */
+  /** Units on the waitlist, accepted-and-not-bought included. Never part of `committed`. */
   waitlistCount: number;
+  /** Of those, accepted by the seller and not bought yet. */
+  acceptedCount: number;
+  /** Whether one buyer may book more than one place. */
+  allowMultiple: boolean;
   whenShort: PreOrderShortRule;
   whenFull: PreOrderFullRule;
   decisionDueAt: string | null;
@@ -71,6 +75,8 @@ export interface PreOrderView {
 
 export const shortRuleOf = (preOrder: Pick<PreOrder, 'whenShort'>): PreOrderShortRule => preOrder.whenShort ?? 'cancel';
 export const fullRuleOf = (preOrder: Pick<PreOrder, 'whenFull'>): PreOrderFullRule => preOrder.whenFull ?? 'keep_open';
+/** Whether one buyer may book more than one place: on unless the seller turned it off. */
+export const allowsMultiple = (preOrder: Pick<PreOrder, 'allowMultiple'>): boolean => preOrder.allowMultiple !== false;
 
 /** The seller has said it goes ahead - by filling, or by choosing to with fewer. */
 export const isGoingAhead = (preOrder: PreOrder): boolean =>
@@ -119,11 +125,12 @@ export function stateOf(preOrder: PreOrder, filledCount: number, committed: numb
  */
 export function preOrderView(
   preOrder: PreOrder,
-  counts?: { filledCount: number; pledgedCount: number; waitlistCount?: number },
+  counts?: { filledCount: number; pledgedCount: number; waitlistCount?: number; acceptedCount?: number },
 ): PreOrderView {
   const filledCount = counts?.filledCount ?? preOrder.filledCount;
-  const pledgedCount = counts?.pledgedCount ?? preOrder.pledgedCount ?? 0;
-  const committed = filledCount + pledgedCount;
+  // Accepted places are not booked until bought; old stored counts are ignored.
+  const pledgedCount = 0;
+  const committed = filledCount;
 
   return {
     fillThreshold: preOrder.fillThreshold,
@@ -136,6 +143,8 @@ export function preOrderView(
     pledgeDueAt: preOrder.pledgeDueAt ?? null,
     closedAt: preOrder.closedAt ?? null,
     waitlistCount: counts?.waitlistCount ?? preOrder.waitlistCount ?? 0,
+    acceptedCount: counts?.acceptedCount ?? 0,
+    allowMultiple: allowsMultiple(preOrder),
     whenShort: shortRuleOf(preOrder),
     whenFull: fullRuleOf(preOrder),
     decisionDueAt: preOrder.decisionDueAt ?? null,

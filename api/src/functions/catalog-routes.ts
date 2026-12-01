@@ -960,7 +960,7 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
   const repository = await getRepository();
 
   let body: Partial<Listing> & {
-    preOrder?: { fillThreshold: number; cutoffAt: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; releaseAt?: string | null; released?: boolean };
+    preOrder?: { fillThreshold: number; cutoffAt: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; releaseAt?: string | null; released?: boolean; allowMultiple?: boolean };
     /** The store to list into; absent means the caller's own. */
     storeId?: string;
     quantityMode?: 'fixed' | 'multiple';
@@ -1048,6 +1048,7 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
       ?? (body.preOrder.whenFull !== undefined && !FULL_RULES.includes(body.preOrder.whenFull)
         ? 'Pick what happens once it fills.' : null)
       ?? (body.preOrder.released !== undefined && typeof body.preOrder.released !== 'boolean' ? 'Say whether it is already released.' : null)
+      ?? (body.preOrder.allowMultiple !== undefined && typeof body.preOrder.allowMultiple !== 'boolean' ? 'Say whether a buyer may book more than one.' : null)
       ?? (body.preOrder.released ? null : releaseProblem(body.preOrder.releaseAt));
     if (problem) return error(400, 'invalid_preorder', problem);
     // Bookings are one place each: an offer that counts items together has nothing to count.
@@ -1257,6 +1258,8 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
             whenShort: body.preOrder.whenShort ?? 'cancel',
             // The waitlist is on unless the seller turns it off.
             whenFull: body.preOrder.whenFull ?? 'waitlist',
+            // More than one place per buyer, unless the seller turns it off.
+            allowMultiple: body.preOrder.allowMultiple !== false,
             // Already out: there is no date to wait for, whatever else was sent.
             ...(body.preOrder.released === true ? { released: true }
               // A month, never a day: kept as the first of it.

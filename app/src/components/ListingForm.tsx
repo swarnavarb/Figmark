@@ -132,7 +132,7 @@ export const SHAPE_OPTIONS: { id: Shape; icon: string; title: string; note: stri
  */
 export function PreOrderBox({
   on, onToggle, units, onUnits, closes, onCloses, whenShort, onWhenShort, whenFull, onWhenFull,
-  release, onRelease, released, onReleased, delivery, eta, notice, onShowOffers,
+  allowMultiple, onAllowMultiple, release, onRelease, released, onReleased, delivery, eta, notice, onShowOffers,
 }: {
   on: boolean;
   onToggle: (next: boolean) => void;
@@ -145,6 +145,9 @@ export function PreOrderBox({
   onWhenShort: (next: PreOrderShortRule) => void;
   whenFull: PreOrderFullRule;
   onWhenFull: (next: PreOrderFullRule) => void;
+  /** Whether one buyer may book more than one place. */
+  allowMultiple: boolean;
+  onAllowMultiple: (next: boolean) => void;
   /** Tentative release month, as "2026-11", or empty. */
   release: string;
   onRelease: (next: string) => void;
@@ -216,7 +219,10 @@ export function PreOrderBox({
               </div>
             </div>
 
-            <WaitlistToggle whenFull={whenFull} onWhenFull={onWhenFull} />
+            <div className="pob__toggles">
+              <WaitlistToggle whenFull={whenFull} onWhenFull={onWhenFull} />
+              <MultipleToggle allowMultiple={allowMultiple} onAllowMultiple={onAllowMultiple} />
+            </div>
 
             {notice}
             <p className="pob__tip">
@@ -322,11 +328,13 @@ export function showPreOrderSwitch(): void {
 }
 
 /** The two choices a seller makes about a pre-order: when it is short, and the waitlist once it is full. */
-export function PreOrderRules({ whenShort, onWhenShort, whenFull, onWhenFull, disabled }: {
+export function PreOrderRules({ whenShort, onWhenShort, whenFull, onWhenFull, allowMultiple, onAllowMultiple, disabled }: {
   whenShort: PreOrderShortRule;
   onWhenShort: (next: PreOrderShortRule) => void;
   whenFull: PreOrderFullRule;
   onWhenFull: (next: PreOrderFullRule) => void;
+  allowMultiple: boolean;
+  onAllowMultiple: (next: boolean) => void;
   disabled?: boolean;
 }) {
   return (
@@ -338,7 +346,19 @@ export function PreOrderRules({ whenShort, onWhenShort, whenFull, onWhenFull, di
         </Select>
       </label>
       <WaitlistToggle whenFull={whenFull} onWhenFull={onWhenFull} />
+      <MultipleToggle allowMultiple={allowMultiple} onAllowMultiple={onAllowMultiple} />
     </>
+  );
+}
+
+/** More than one place per buyer, on by default. */
+export function MultipleToggle({ allowMultiple, onAllowMultiple }: {
+  allowMultiple: boolean;
+  onAllowMultiple: (next: boolean) => void;
+}) {
+  return (
+    <ToggleRow icon="🛒" title="Allow buying more than one" checked={allowMultiple} onChange={onAllowMultiple}
+      hint="A buyer can book several places at once. Off, it is one place per buyer." />
   );
 }
 

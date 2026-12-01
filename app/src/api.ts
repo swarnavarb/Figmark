@@ -545,6 +545,10 @@ export interface WaitlistEntry {
   ref: PartyRef;
   units: number;
   joinedAt: string;
+  /** Accepted and not bought yet: still on the waitlist until they buy. */
+  acceptedAt: string | null;
+  /** When an accepted place must be bought by. */
+  dueAt: string | null;
 }
 
 export interface PreOrderRoster {
@@ -1415,7 +1419,7 @@ export interface NewListing {
   affiliateOffMinor?: number | null;
   /** Days from order to delivery. Required on a new listing. */
   deliveryEta?: { minDays: number; maxDays: number } | null;
-  preOrder: { fillThreshold: number; cutoffAt: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; releaseAt?: string | null; released?: boolean } | null;
+  preOrder: { fillThreshold: number; cutoffAt: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; releaseAt?: string | null; released?: boolean; allowMultiple?: boolean } | null;
   /** Omitted when the item goes into a lot, which settles it. */
   sourcing?: Sourcing;
   /** The seller's own lot to file this into, chosen while listing. */
@@ -3273,10 +3277,10 @@ export const api = {
     post<{ ok: true }>('/pieces/detect', { url, check: true, ...hint }),
 
   /** Join a full pre-order's waitlist, or leave it: the call toggles. */
-  toggleWaitlist: (id: string) =>
-    post<PreOrderRoster>(`/listings/${encodeURIComponent(id)}/waitlist`, {}),
+  toggleWaitlist: (id: string, units = 1) =>
+    post<PreOrderRoster>(`/listings/${encodeURIComponent(id)}/waitlist`, { units }),
   /** The seller changes a pre-order's number, date, or what happens when it is short or full. */
-  editPreOrder: (id: string, body: { fillThreshold?: number; cutoffAt?: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; releaseAt?: string | null; released?: boolean }) =>
+  editPreOrder: (id: string, body: { fillThreshold?: number; cutoffAt?: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; releaseAt?: string | null; released?: boolean; allowMultiple?: boolean }) =>
     post<PreOrderRoster>(`/listings/${encodeURIComponent(id)}/preorder/edit`, body),
   /** The seller's call: go ahead, cancel, extend, or accept / reject somebody on the waitlist. */
   decidePreOrder: (id: string, body:
