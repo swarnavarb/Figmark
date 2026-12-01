@@ -76,6 +76,7 @@ const CATEGORY_OF: Record<NotificationKind, NotificationCategory> = {
   preorder_closed: 'drops',
   preorder_lapsed: 'drops',
   preorder_offer: 'drops',
+  preorder_waitlist: 'drops',
   preorder_decide: 'drops',
   preorder_changed: 'drops',
   preorder_last_call: 'drops',

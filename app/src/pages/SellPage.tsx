@@ -351,7 +351,7 @@ function SellForm({ serverDraft, draftMissing }: {
   const askedPreOrder = params.get('preorder') === '1';
   const [preOrderMode, setPreOrderMode] = useState(restored?.preOrderMode ?? askedPreOrder);
   const [whenShort, setWhenShort] = useState<PreOrderShortRule>(restored?.whenShort ?? 'cancel');
-  const [whenFull, setWhenFull] = useState<PreOrderFullRule>(restored?.whenFull ?? 'keep_open');
+  const [whenFull, setWhenFull] = useState<PreOrderFullRule>(restored?.whenFull ?? 'waitlist');
   const [fillThreshold, setFillThreshold] = useState(restored?.fillThreshold ?? '20');
   /** Days until bookings close - also the item's expiry, so a pre-order has one date, not two. */
   const [preOrderDays, setPreOrderDays] = useState(restored?.preOrderDays ?? '14');
