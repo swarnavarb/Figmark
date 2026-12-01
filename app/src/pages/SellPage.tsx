@@ -107,7 +107,7 @@ type SellDraft = {
   title: string; description: string; category: string; attributes?: Attributes; price: string;
   costSheet: CostSheetDraft | null; terms: ReturnType<typeof termsDraft>;
   shareToChannel: boolean; shareToFeed: boolean; preOrderMode: boolean; fillThreshold: string; preOrderDays: string;
-  whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule;
+  whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; allowMultiple?: boolean;
   /** Tentative release month ("2026-11"), or already released, for a pre-order. */
   release?: string; released?: boolean;
   tags: string; calc: SavedCalc | null; templateId: string; photos: PhotoDraft[];
@@ -352,6 +352,7 @@ function SellForm({ serverDraft, draftMissing }: {
   const [preOrderMode, setPreOrderMode] = useState(restored?.preOrderMode ?? askedPreOrder);
   const [whenShort, setWhenShort] = useState<PreOrderShortRule>(restored?.whenShort ?? 'cancel');
   const [whenFull, setWhenFull] = useState<PreOrderFullRule>(restored?.whenFull ?? 'waitlist');
+  const [allowMultiple, setAllowMultiple] = useState(restored?.allowMultiple ?? true);
   const [fillThreshold, setFillThreshold] = useState(restored?.fillThreshold ?? '20');
   /** Days until bookings close - also the item's expiry, so a pre-order has one date, not two. */
   const [preOrderDays, setPreOrderDays] = useState(restored?.preOrderDays ?? '14');
@@ -420,7 +421,7 @@ function SellForm({ serverDraft, draftMissing }: {
   const published = useRef(false);
   latest.current = {
     title, description, category, attributes, price, costSheet, terms, shareToChannel, shareToFeed,
-    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, release, released, tags, calc, templateId, photos, preLot, shape, lotId,
+    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, allowMultiple, release, released, tags, calc, templateId, photos, preLot, shape, lotId,
     createdListingId, serverDraftId, group, started,
   };
   useEffect(() => {
@@ -429,7 +430,7 @@ function SellForm({ serverDraft, draftMissing }: {
     }, 400);
     return () => window.clearTimeout(timer);
   }, [draftKey, title, description, category, attributes, price, costSheet, terms, shareToChannel, shareToFeed,
-    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, release, released, tags, calc, templateId, photos, preLot, shape, lotId,
+    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, allowMultiple, release, released, tags, calc, templateId, photos, preLot, shape, lotId,
     createdListingId, group]);
   useEffect(() => () => {
     if (!published.current && latest.current) writeDraft(draftKey, latest.current);
@@ -492,7 +493,7 @@ function SellForm({ serverDraft, draftMissing }: {
     const timer = window.setTimeout(autoSaveNow, 2500);
     return () => window.clearTimeout(timer);
   }, [autoSaveNow, title, description, category, attributes, price, costSheet, terms, shareToChannel, shareToFeed,
-    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, release, released, tags, calc, templateId, photos, preLot, shape, lotId, group]);
+    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, allowMultiple, release, released, tags, calc, templateId, photos, preLot, shape, lotId, group]);
 
   // Saved calculations, lots and templates are a verified seller's: an
   // unverified one is not allowed to read them, so the form does not ask.
@@ -861,6 +862,7 @@ function SellForm({ serverDraft, draftMissing }: {
               cutoffAt: closesAt,
               whenShort,
               whenFull,
+              allowMultiple,
               ...(released ? { released: true } : release ? { releaseAt: monthIso(release) } : {}),
             }
           : null,
@@ -1220,6 +1222,7 @@ function SellForm({ serverDraft, draftMissing }: {
                   units={fillThreshold} onUnits={setFillThreshold}
                   closes={preOrderDays} onCloses={setPreOrderDays}
                   whenShort={whenShort} onWhenShort={setWhenShort} whenFull={whenFull} onWhenFull={setWhenFull}
+                  allowMultiple={allowMultiple} onAllowMultiple={setAllowMultiple}
                   release={release} onRelease={setRelease} released={released} onReleased={setReleased}
                   delivery={preOrdering ? <div id="sell-eta">{eta}</div> : null}
                   eta={etaLabel(etaOf(terms))}

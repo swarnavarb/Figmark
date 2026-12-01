@@ -59,6 +59,10 @@ export interface WaitlistEntry {
   ref: PartyRef;
   units: number;
   joinedAt: string;
+  /** Accepted and not bought yet: still counted on the waitlist until they buy. */
+  acceptedAt: string | null;
+  /** When an accepted place must be bought by. */
+  dueAt: string | null;
 }
 
 export interface PreOrderRoster {
@@ -80,7 +84,7 @@ export interface PreOrderRoster {
     /** When an accepted place must be bought by. */
     dueAt: string | null;
   } | null;
-  /** Everybody waiting, oldest first - only for whoever runs the campaign. */
+  /** Everybody accepted and not bought, then everybody waiting - only for whoever runs the campaign. */
   waitlist: WaitlistEntry[] | null;
 }
 
@@ -99,19 +103,21 @@ export const isWaiting = (pledge: Pledge): boolean =>
 /** Order statuses a closing campaign can still call off: nothing has shipped. */
 const CALLABLE: ReadonlySet<Order['status']> = new Set(['pending_payment', 'confirmed', 'in_fulfilment']);
 
+/** Orders that book a place: placed (paid, part-paid or booked) and not called off. */
+const booking = (order: Order): boolean => order.placedAt !== null && !isCancelledLike(order.status);
+
 function counts(pledges: readonly Pledge[], orders: readonly Order[]) {
   const live = pledges.filter(holdsPlace);
   const waiting = pledges.filter(isWaiting).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  const pledgedCount = live.reduce((total, pledge) => total + pledge.units, 0);
-  const waitlistCount = waiting.reduce((total, pledge) => total + pledge.units, 0);
+  // Accepted off the waitlist and not bought yet: still on the waitlist as far
+  // as the numbers go. A place is booked when it is bought, not when it is offered.
+  const acceptedCount = live.reduce((total, pledge) => total + pledge.units, 0);
+  const waitlistCount = waiting.reduce((total, pledge) => total + pledge.units, 0) + acceptedCount;
   // Orders are the truth about what has been bought; the denormalised counter
-  // on the listing is a cache of it, and a cache is not what a roster is drawn
-  // from. Cancelled orders are not in it - somebody who pulled out is not still
-  // holding a place.
-  const filledCount = orders
-    .filter((order) => !isCancelledLike(order.status))
-    .reduce((total, order) => total + order.quantity, 0);
-  return { live, waiting, pledgedCount, waitlistCount, filledCount, committed: filledCount + pledgedCount };
+  // on the listing is a cache of it. A checkout nobody finished is not a
+  // booking, and somebody who pulled out is not still holding a place.
+  const filledCount = orders.filter(booking).reduce((total, order) => total + order.quantity, 0);
+  return { live, waiting, acceptedCount, pledgedCount: 0, waitlistCount, filledCount, committed: filledCount };
 }
 
 const hoursFrom = (now: Date, hours: number) => new Date(now.getTime() + hours * 3_600_000).toISOString();
@@ -156,7 +162,7 @@ const audienceOf = (work: Working) => {
   return [
     ...live.map((pledge) => pledge.userId),
     ...waiting.map((pledge) => pledge.userId),
-    ...work.orders.filter((order) => !isCancelledLike(order.status)).map((order) => order.buyerId),
+    ...work.orders.filter(booking).map((order) => order.buyerId),
   ];
 };
 
@@ -363,7 +369,7 @@ export async function reconcilePreOrder(
     await notify(repository, names.crew, {
       kind: 'preorder_lapsed',
       title: `${units} accepted place${units === 1 ? '' : 's'} let go in ${names.item}`,
-      body: 'Accepted off the waitlist and not bought in time, so no longer booked.',
+      body: 'Accepted off the waitlist and not bought in time, so off the waitlist now.',
       link: names.link,
     });
   }
@@ -594,6 +600,8 @@ export interface PreOrderEdit {
   releaseAt?: string | null;
   /** Already released: clears any release date. */
   released?: boolean;
+  /** Whether one buyer may book more than one place. */
+  allowMultiple?: boolean;
 }
 
 /**
@@ -627,6 +635,7 @@ export async function editPreOrder(
   if (edit.whenShort !== undefined && !SHORT_RULES.includes(edit.whenShort)) return { refusal: 'Pick what happens if it comes up short.' };
   if (edit.whenFull !== undefined && !FULL_RULES.includes(edit.whenFull)) return { refusal: 'Pick what happens once it fills.' };
   if (edit.released !== undefined && typeof edit.released !== 'boolean') return { refusal: 'Say whether it is already released.' };
+  if (edit.allowMultiple !== undefined && typeof edit.allowMultiple !== 'boolean') return { refusal: 'Say whether a buyer may book more than one.' };
   const dateProblem = edit.releaseAt !== undefined && edit.released !== true ? releaseProblem(edit.releaseAt) : null;
   if (dateProblem) return { refusal: dateProblem };
 
@@ -644,6 +653,7 @@ export async function editPreOrder(
   if (edit.whenShort !== undefined) next.whenShort = edit.whenShort;
   if (edit.whenFull !== undefined) next.whenFull = edit.whenFull;
   if (edit.released !== undefined) next.released = edit.released;
+  if (edit.allowMultiple !== undefined) next.allowMultiple = edit.allowMultiple;
   if (edit.releaseAt !== undefined) next.releaseAt = edit.releaseAt ? monthIso(new Date(edit.releaseAt).toISOString()) : null;
   // A released item has no date to wait for; a date given means it is not out yet.
   if (next.released) next.releaseAt = null;
@@ -659,7 +669,7 @@ export async function editPreOrder(
     const [pledges, orders] = await Promise.all([repository.listPledges(saved.id), repository.listOrdersForListing(saved.id)]);
     const audience = [
       ...pledges.filter((pledge) => holdsPlace(pledge) || isWaiting(pledge)).map((pledge) => pledge.userId),
-      ...orders.filter((order) => !isCancelledLike(order.status)).map((order) => order.buyerId),
+      ...orders.filter(booking).map((order) => order.buyerId),
     ];
     const said = [
       edit.fillThreshold !== undefined && next.fillThreshold !== preOrder.fillThreshold
@@ -735,17 +745,16 @@ export async function verifiedReferrer(
  */
 export function viewOf(listing: Listing, pledges: readonly Pledge[], orders: readonly Order[]): PreOrderView | null {
   if (!listing.preOrder) return null;
-  const { pledgedCount, filledCount, waitlistCount } = counts(pledges, orders);
-  return preOrderView(listing.preOrder, { filledCount, pledgedCount, waitlistCount });
+  const { pledgedCount, filledCount, waitlistCount, acceptedCount } = counts(pledges, orders);
+  return preOrderView(listing.preOrder, { filledCount, pledgedCount, waitlistCount, acceptedCount });
 }
 
 /**
- * The roster: who is in, and who is only counted.
+ * The roster: how many are in, never who.
  *
- * Strangers see the count, not the names: being named tells people what you
- * buy and roughly what you spend. Whoever is reading always sees their own
- * row, and whoever runs the campaign sees everybody - they ship to them - and
- * the waitlist, to accept or reject each person on it.
+ * Nobody who booked is named - not to strangers, not to each other. Each
+ * reader learns only their own place in it; whoever runs the campaign also
+ * gets the waitlist, by name, to accept or reject each person on it.
  */
 export async function rosterOf(
   repository: Repo,
@@ -759,62 +768,42 @@ export async function rosterOf(
   if (!view) return null;
 
   const { live, waiting } = counts(pledges, orders);
-  const placed = orders.filter((order) => !isCancelledLike(order.status));
+  const placed = orders.filter(booking);
 
-  const rows = [
-    ...placed.map((order) => ({
-      userId: order.buyerId,
-      units: order.quantity,
-      booked: true,
-      paid: order.paymentStatus === 'paid',
-      joinedAt: order.createdAt,
-    })),
-    ...live.map((pledge) => ({
-      userId: pledge.userId,
-      units: pledge.units,
-      booked: false,
-      paid: false,
-      joinedAt: pledge.admittedAt ?? pledge.createdAt,
-    })),
-  ].sort((a, b) => a.joinedAt.localeCompare(b.joinedAt));
-
-  const named = rows.filter((row) => canRun || row.userId === viewerId);
-  const people = await repository.listUsersByIds([
-    ...new Set([...named.map((row) => row.userId), ...(canRun ? waiting.map((pledge) => pledge.userId) : [])]),
-  ]);
-  const personOf = new Map(people.map((person) => [person.id, person]));
-
-  const mineRows = viewerId ? rows.filter((row) => row.userId === viewerId) : [];
+  const myBooked = viewerId
+    ? placed.filter((order) => order.buyerId === viewerId).reduce((total, order) => total + order.quantity, 0)
+    : 0;
   const myPlace = viewerId ? live.find((pledge) => pledge.userId === viewerId) ?? null : null;
   const myWait = viewerId ? waiting.findIndex((pledge) => pledge.userId === viewerId) : -1;
 
+  // The seller sees who is waiting - or accepted and not bought yet - to decide about them.
+  const queue = canRun ? [...live, ...waiting] : [];
+  const people = await repository.listUsersByIds([...new Set(queue.map((pledge) => pledge.userId))]);
+  const personOf = new Map(people.map((person) => [person.id, person]));
+
   return {
     preOrder: view,
-    people: named.map((row) => ({
-      ref: personRef(personOf.get(row.userId), 'Someone'),
-      units: row.units,
-      booked: row.booked,
-      paid: row.paid,
-      joinedAt: row.joinedAt,
-    })),
-    unlisted: rows.length - named.length,
+    people: [],
+    unlisted: placed.length,
     mine:
-      mineRows.length === 0 && myWait < 0
+      myBooked === 0 && !myPlace && myWait < 0
         ? null
         : {
-            booked: mineRows.filter((row) => row.booked).reduce((total, row) => total + row.units, 0),
-            units: mineRows.reduce((total, row) => total + row.units, 0),
+            booked: myBooked,
+            units: myBooked + (myPlace?.units ?? 0),
             accepted: Boolean(myPlace),
             // Where they stand on the waitlist, counting from 1.
             waitlisted: myWait >= 0 ? myWait + 1 : null,
             dueAt: myPlace?.offerDueAt ?? null,
           },
     waitlist: canRun
-      ? waiting.map((pledge) => ({
+      ? queue.map((pledge) => ({
           id: pledge.id,
           ref: personRef(personOf.get(pledge.userId), 'Someone'),
           units: pledge.units,
           joinedAt: pledge.createdAt,
+          acceptedAt: holdsPlace(pledge) ? pledge.admittedAt ?? pledge.updatedAt : null,
+          dueAt: holdsPlace(pledge) ? pledge.offerDueAt ?? null : null,
         }))
       : null,
   };

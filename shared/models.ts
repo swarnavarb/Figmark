@@ -1415,9 +1415,9 @@ export interface PreOrder {
   /** Units booked so far. Denormalised from orders for cheap list reads. */
   filledCount: number;
   /**
-   * Units accepted off the waitlist and not yet bought. Denormalised from the
-   * waitlist entries (the `pledges` container, a name kept for stored data).
-   * They count as booked: the seller said yes to them.
+   * Always 0 now: somebody accepted off the waitlist is not booked until they
+   * buy their place, so they are counted in `waitlistCount` instead. Kept so
+   * stored campaigns and the cards that add it still read.
    */
   pledgedCount?: number;
   /** ISO-8601 after which no further pre-bookings are accepted. */
@@ -1463,7 +1463,10 @@ export interface PreOrder {
   proceededShortAt?: string | null;
   /** When the one "last call" before the cutoff went out, so it goes out once. */
   lastCallAt?: string | null;
-  /** Units queued after it filled. Denormalised like the other two counts. */
+  /**
+   * Units on the waitlist: queued, or accepted by the seller and not bought
+   * yet. Denormalised like the other counts.
+   */
   waitlistCount?: number;
   /**
    * When the seller expects the item to be released, tentatively. A date the
@@ -1473,6 +1476,11 @@ export interface PreOrder {
   releaseAt?: string | null;
   /** The item is already out, so there is no release date to wait for. */
   released?: boolean;
+  /**
+   * Whether one buyer may book more than one place. On unless the seller
+   * turns it off; absent reads as on.
+   */
+  allowMultiple?: boolean;
 }
 
 export type PreOrderShortRule = 'cancel' | 'proceed' | 'ask';

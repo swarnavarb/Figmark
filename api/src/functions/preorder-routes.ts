@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { Listing, Pledge } from '../../../shared/models.js';
 import { gistOf } from '../../../shared/notifications.js';
-import { fullRuleOf, isGoingAhead } from '../../../shared/preorder.js';
+import { allowsMultiple, fullRuleOf, isGoingAhead } from '../../../shared/preorder.js';
 import { can } from '../../../shared/stores.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
@@ -24,6 +24,9 @@ import {
  */
 
 type Repo = Awaited<ReturnType<typeof getRepository>>;
+
+/** The most places one person can wait for, so one account cannot fill a waitlist. */
+const MAX_WAIT_UNITS = 20;
 
 async function campaign(
   request: HttpRequest,
@@ -101,6 +104,13 @@ async function waitlist(request: HttpRequest, _context: InvocationContext) {
     return error(409, 'preorder_paused', 'The seller is deciding whether this goes ahead. Check back soon.');
   }
 
+  let body: { units?: unknown } = {};
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    // A bare tap: one place.
+  }
+
   const pledges = await repository.listPledges(listing.id);
   const queued = pledges.find((entry) => entry.userId === user.id && isWaiting(entry));
   if (queued) {
@@ -120,13 +130,18 @@ async function waitlist(request: HttpRequest, _context: InvocationContext) {
       return error(409, 'preorder_closed', 'Booking closed for this one.');
     }
 
+    // As many places as they would buy, where the seller lets one buyer have more than one.
+    const asked = typeof body.units === 'number' && Number.isFinite(body.units) ? Math.round(body.units) : 1;
+    if (asked > 1 && !allowsMultiple(preOrder)) return error(409, 'one_each', 'This pre-order is one place per buyer.');
+    const units = Math.min(MAX_WAIT_UNITS, Math.max(1, asked));
+
     const now = new Date().toISOString();
     const row: Pledge = {
       id: `pdg_${randomUUID().slice(0, 12)}`,
       listingId: listing.id,
       userId: user.id,
       sellerId: listing.sellerId,
-      units: 1,
+      units,
       listed: false,
       broughtBy: null,
       convertedOrderId: null,
@@ -197,6 +212,7 @@ async function edit(request: HttpRequest, _context: InvocationContext) {
     ...(body.whenFull !== undefined ? { whenFull: body.whenFull } : {}),
     ...(body.releaseAt !== undefined ? { releaseAt: body.releaseAt } : {}),
     ...(body.released !== undefined ? { released: body.released } : {}),
+    ...(body.allowMultiple !== undefined ? { allowMultiple: body.allowMultiple } : {}),
   };
   if (Object.keys(changes).length === 0) return error(400, 'invalid_preorder', 'Nothing to change.');
 
