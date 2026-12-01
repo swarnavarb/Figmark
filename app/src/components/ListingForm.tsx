@@ -2,7 +2,7 @@ import { daysUntil as daysLeft } from '../format';
 import type { ReactNode } from 'react';
 import type { PreOrderFullRule, PreOrderShortRule } from '@shared/models';
 import {
-  FULL_RULES, FULL_RULE_LABELS, MAX_CUTOFF_DAYS, MAX_THRESHOLD, SHORT_RULES, SHORT_RULE_LABELS,
+  MAX_CUTOFF_DAYS, MAX_THRESHOLD, SHORT_RULES, SHORT_RULE_LABELS,
   monthIso, monthLabel, releaseLine, releaseMonths, releaseProblem,
 } from '@shared/preorder';
 import { Select } from './Select';
@@ -214,13 +214,9 @@ export function PreOrderBox({
                   {SHORT_RULES.map((rule) => <option key={rule} value={rule}>{SHORT_RULE_LABELS[rule]}</option>)}
                 </Select>
               </div>
-              <div className="pob__row">
-                <span className="pob__label">Once full</span>
-                <Select value={whenFull} aria-label="Once it fills, new people" onChange={(e) => onWhenFull(e.target.value as PreOrderFullRule)}>
-                  {FULL_RULES.map((rule) => <option key={rule} value={rule}>{FULL_RULE_LABELS[rule]}</option>)}
-                </Select>
-              </div>
             </div>
+
+            <WaitlistToggle whenFull={whenFull} onWhenFull={onWhenFull} />
 
             {notice}
             <p className="pob__tip">
@@ -325,7 +321,7 @@ export function showPreOrderSwitch(): void {
   window.setTimeout(() => toggle.classList.remove('is-flash'), 1800);
 }
 
-/** The two choices a seller makes about a pre-order: when it is short, and once it is full. */
+/** The two choices a seller makes about a pre-order: when it is short, and the waitlist once it is full. */
 export function PreOrderRules({ whenShort, onWhenShort, whenFull, onWhenFull, disabled }: {
   whenShort: PreOrderShortRule;
   onWhenShort: (next: PreOrderShortRule) => void;
@@ -341,13 +337,24 @@ export function PreOrderRules({ whenShort, onWhenShort, whenFull, onWhenFull, di
           {SHORT_RULES.map((rule) => <option key={rule} value={rule}>{SHORT_RULE_LABELS[rule]}</option>)}
         </Select>
       </label>
-      <label className="field">
-        <span>Once it fills, new people</span>
-        <Select value={whenFull} disabled={disabled} onChange={(e) => onWhenFull(e.target.value as PreOrderFullRule)}>
-          {FULL_RULES.map((rule) => <option key={rule} value={rule}>{FULL_RULE_LABELS[rule]}</option>)}
-        </Select>
-      </label>
+      <WaitlistToggle whenFull={whenFull} onWhenFull={onWhenFull} />
     </>
+  );
+}
+
+/**
+ * The waitlist, on by default: once every place is booked before bookings
+ * close, buyers join a waitlist instead of buying, and the seller accepts or
+ * rejects each of them. Off, it keeps taking bookings until the close.
+ */
+export function WaitlistToggle({ whenFull, onWhenFull }: {
+  whenFull: PreOrderFullRule;
+  onWhenFull: (next: PreOrderFullRule) => void;
+}) {
+  return (
+    <ToggleRow icon="⏳" title="Enable join the waitlist" checked={whenFull === 'waitlist'}
+      onChange={(on) => onWhenFull(on ? 'waitlist' : 'keep_open')}
+      hint="When every place is booked before bookings close, buyers join a waitlist instead of buying. You accept or reject each one." />
   );
 }
 

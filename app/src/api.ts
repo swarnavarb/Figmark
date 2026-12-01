@@ -533,27 +533,36 @@ export interface CollectorPage {
 export interface PreOrderMember {
   ref: PartyRef;
   units: number;
-  /** They have an order. Whether the money arrived is `paid`. */
+  /** They have an order; false is accepted off the waitlist, not bought yet. */
   booked: boolean;
   paid: boolean;
-  broughtBy: string | null;
+  joinedAt: string;
+}
+
+/** Somebody waiting for a place, as the seller sees them to accept or reject. */
+export interface WaitlistEntry {
+  id: string;
+  ref: PartyRef;
+  units: number;
   joinedAt: string;
 }
 
 export interface PreOrderRoster {
   preOrder: PreOrderView;
   people: PreOrderMember[];
-  /** In it, but not named: being named is opt in. */
+  /** In it, but not named to this reader. */
   unlisted: number;
   mine: {
-    pledged: boolean; booked: number; units: number; listed: boolean;
+    booked: number; units: number;
+    /** Accepted off the waitlist and not bought yet. */
+    accepted: boolean;
     /** Their place on the waitlist, from 1, or null when not waiting. */
     waitlisted: number | null;
-    /** When their called-in place or waitlist offer must be booked by. */
+    /** When an accepted place must be bought by. */
     dueAt: string | null;
   } | null;
-  /** Who this reader brought in, which is the only reason sharing is worth doing. */
-  brought: PartyRef[];
+  /** Everybody waiting, oldest first - only for whoever runs the pre-order. */
+  waitlist: WaitlistEntry[] | null;
 }
 
 /** A post under a listing, with its reactions tallied for this reader. */
@@ -3263,25 +3272,17 @@ export const api = {
   checkOneItem: (url: string, hint: { title?: string; category?: string }) =>
     post<{ ok: true }>('/pieces/detect', { url, check: true, ...hint }),
 
-  /**
-   * Join a pre-order, or leave it.
-   *
-   * A bare call toggles; passing units or a naming choice always joins, so
-   * changing your mind about being named is not a way to leave by accident.
-   */
-  pledge: (id: string, body: { units?: number; listed?: boolean; via?: string | null } = {}) =>
-    post<PreOrderRoster>(`/listings/${encodeURIComponent(id)}/pledge`, {
-      ...body,
-      via: body.via ?? undefined,
-    }),
+  /** Join a full pre-order's waitlist, or leave it: the call toggles. */
+  toggleWaitlist: (id: string) =>
+    post<PreOrderRoster>(`/listings/${encodeURIComponent(id)}/waitlist`, {}),
   /** The seller changes a pre-order's number, date, or what happens when it is short or full. */
   editPreOrder: (id: string, body: { fillThreshold?: number; cutoffAt?: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; releaseAt?: string | null; released?: boolean }) =>
     post<PreOrderRoster>(`/listings/${encodeURIComponent(id)}/preorder/edit`, body),
-  /** The seller's call: go ahead, cancel, extend, or admit / let go the waitlist. */
+  /** The seller's call: go ahead, cancel, extend, or accept / reject somebody on the waitlist. */
   decidePreOrder: (id: string, body:
-    | { action: 'proceed' | 'cancel' | 'dismiss' }
+    | { action: 'proceed' | 'cancel' }
     | { action: 'extend'; cutoffAt: string }
-    | { action: 'admit'; units?: number }) =>
+    | { action: 'admit' | 'dismiss'; entryId?: string }) =>
     post<PreOrderRoster>(`/listings/${encodeURIComponent(id)}/preorder/decide`, body),
 
   activity: () => request<ActivityResponse>('/me/activity'),

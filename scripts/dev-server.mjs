@@ -100,7 +100,7 @@ const { deviceReportRoute, deviceFiguresRoute } = await import(new URL('device-r
 const { opsOverviewRoute } = await import(new URL('overview-routes.js', apiRoot));
 const { notificationsRoute, notificationsReadRoute, notificationSettingsRoute, notificationSettingsSaveRoute } =
   await import(new URL('notification-routes.js', apiRoot));
-const { preOrderReadRoute, preOrderPledgeRoute, preOrderEditRoute, preOrderDecideRoute } =
+const { preOrderReadRoute, preOrderWaitlistRoute, preOrderEditRoute, preOrderDecideRoute } =
   await import(new URL('preorder-routes.js', apiRoot));
 const {
   powerSalesRoute, powerSaleCreateRoute, powerSaleReadRoute, powerSaleStopRoute,
@@ -629,7 +629,7 @@ const routes = [
   ['GET', '/api/showcase/drops/:sellerId/:id', dropRoute],
   ['POST', '/api/showcase/drops/:sellerId/:id/remind', remindRoute],
   ['GET', '/api/listings/:id/preorder', preOrderReadRoute],
-  ['POST', '/api/listings/:id/pledge', preOrderPledgeRoute],
+  ['POST', '/api/listings/:id/waitlist', preOrderWaitlistRoute],
   ['POST', '/api/listings/:id/preorder/edit', preOrderEditRoute],
   ['POST', '/api/listings/:id/preorder/decide', preOrderDecideRoute],
   ['GET', '/api/notifications', notificationsRoute],

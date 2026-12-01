@@ -803,7 +803,7 @@ const LISTINGS: ListingSeed[] = [
 /**
  * The two pre-order counters, summed from the rows they are a cache of.
  *
- * Typed by hand they drift the first time a fixture order or pledge is edited,
+ * Typed by hand they drift the first time a fixture order is edited,
  * and the symptom is a bar in the feed that disagrees with the list of people
  * on the listing page - which is worse than having no bar, because one of them
  * is lying and the reader cannot tell which.
@@ -1155,59 +1155,11 @@ export function seedWants(): Want[] {
 }
 
 /**
- * People already in the two open group-buys.
- *
- * Without these the meter demonstrates nothing: a bar at 2 of 20 with nobody
- * named looks like an item nobody wants rather than a thing you can join. The
- * units and the naming choices are mixed on purpose, because both halves of the
- * bar and both privacy answers have to be visible somewhere.
- *
- * The counts here are what make one campaign read as filling and the other as
- * nearly there, which are the two states worth seeing before you have used it.
+ * Waitlist entries (stored as `pledges`). None in the demo: neither fixture
+ * campaign is fully booked, and a waitlist only opens once one is.
  */
 export function seedPledges(): Pledge[] {
-  const at = (listingId: string, sellerId: string) =>
-    (
-      buyerIndex: number,
-      units: number,
-      listed: boolean,
-      days: number,
-      broughtBy: string | null = null,
-    ): Pledge => {
-      const [userId] = LOT_BUYERS[buyerIndex % LOT_BUYERS.length]!;
-      return {
-        id: `pdg_${listingId.replace('lst_', '')}_${buyerIndex}`,
-        listingId,
-        userId,
-        sellerId,
-        units,
-        listed,
-        broughtBy,
-        convertedOrderId: null,
-        createdAt: iso(days),
-        updatedAt: iso(days),
-      };
-    };
-
-  const dragon = at('lst_dragon_knight', 'usr_kaiju');
-  const iem = at('lst_iem_audio', 'usr_gadgetgrid');
-  const [first] = LOT_BUYERS[0]!;
-
-  return [
-    // Filling: 2 booked and 5 pledged against 20, so the card asks for 13.
-    dragon(0, 2, true, -5),
-    dragon(1, 1, true, -4),
-    dragon(2, 1, false, -3),
-    // One of these came in through the first pledger's link, so the credit
-    // line has something true to say the moment anybody looks.
-    dragon(3, 1, true, -2, first),
-    // Nearly there: 1 booked and 10 pledged against 12, so it needs one more.
-    iem(4, 3, true, -6),
-    iem(5, 2, false, -5),
-    iem(6, 2, true, -4),
-    iem(7, 2, true, -3),
-    iem(8, 1, false, -1),
-  ];
+  return [];
 }
 
 /** One answer already on the board, so it does not read as a place nobody uses. */

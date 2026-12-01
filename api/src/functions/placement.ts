@@ -95,11 +95,11 @@ export function unavailableReason(listing: Listing | null, order: Order): string
 /**
  * Why this buyer cannot book this pre-order now, or null when they can.
  *
- * Before it goes ahead, anyone can book until the cutoff. After, only somebody
- * whose place is being called in - a pledge, or an offer off the waitlist -
- * unless the seller chose to keep taking bookings, and then only until the
- * cutoff. Closed and paused campaigns take nobody: a booking into either is
- * money held for something that is not happening, or not yet decided.
+ * Before it fills, anyone can book until the cutoff. After, only somebody the
+ * seller accepted off the waitlist - unless the seller chose to keep taking
+ * bookings, and then only until the cutoff. Closed and paused campaigns take
+ * nobody: a booking into either is money held for something that is not
+ * happening, or not yet decided.
  */
 export function preOrderRefusal(listing: Listing, pledges: readonly Pledge[], buyerId: string): string | null {
   const preOrder = listing.preOrder;
@@ -112,7 +112,7 @@ export function preOrderRefusal(listing: Listing, pledges: readonly Pledge[], bu
   if (holding) return null;
   const rule = fullRuleOf(preOrder);
   if (rule === 'keep_open') return beforeCutoff ? null : 'Booking closed for this one.';
-  if (rule === 'waitlist') return "It's full. Join the waitlist and you'll be offered a place if one opens.";
+  if (rule === 'waitlist') return "It's full. Join the waitlist and the seller can accept you.";
   return 'This one is full, and the seller is not taking more.';
 }
 
@@ -240,15 +240,12 @@ export async function placeOrder(
   order.stageHistory = order.stageHistory.map((event) =>
     event.kind === 'joined' || event.note === 'Order placed.' ? { ...event, enteredAt: now } : event);
 
-  // A pre-order booking is also a pledge made good. The pledge row is kept:
-  // it carries who brought this person in.
+  // Somebody accepted off the waitlist has bought their place: the place
+  // becomes this order rather than being counted beside it.
   if (listing.preOrder) {
     const pledges = await repository.listPledges(listing.id);
-    const mine = pledges.find((entry) => entry.userId === order.buyerId && entry.convertedOrderId === null);
-    if (mine) {
-      await repository.savePledge({ ...mine, convertedOrderId: order.id, updatedAt: now });
-      if (mine.broughtBy && !order.broughtBy) order.broughtBy = mine.broughtBy;
-    }
+    const mine = pledges.find((entry) => entry.userId === order.buyerId && holdsPlace(entry));
+    if (mine) await repository.savePledge({ ...mine, convertedOrderId: order.id, updatedAt: now });
   }
 
   // A booking moves no money until the seller has said yes - kept credit
