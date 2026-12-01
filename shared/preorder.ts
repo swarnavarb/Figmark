@@ -38,7 +38,7 @@ export const SHORT_RULE_LABELS: Record<PreOrderShortRule, string> = {
 
 export const FULL_RULE_LABELS: Record<PreOrderFullRule, string> = {
   keep_open: 'Keep taking bookings',
-  waitlist: 'Put them on a waitlist',
+  waitlist: 'Waitlist on',
   close: 'Stop taking anyone',
 };
 
@@ -46,9 +46,9 @@ export interface PreOrderView {
   fillThreshold: number;
   /** Units somebody has actually ordered. */
   filledCount: number;
-  /** Units somebody said they would take if enough others did. */
+  /** Units accepted off the waitlist and not bought yet. Counted as booked. */
   pledgedCount: number;
-  /** The two together, which is what the threshold is measured against. */
+  /** Booked: the two together, which is what the threshold is measured against. */
   committed: number;
   /** How many more units it needs. Never negative. */
   toGo: number;
@@ -86,23 +86,19 @@ export const isGoingAhead = (preOrder: PreOrder): boolean =>
  */
 export const isTakingBookings = (preOrder: PreOrder | null | undefined, now = Date.now()): boolean => {
   if (!preOrder || preOrder.closedAt || preOrder.decisionDueAt) return false;
-  // The same rule booking is refused by (preOrderRefusal), seen by a stranger:
-  // once it has gone ahead a waitlist still takes names past the cutoff.
-  if (isGoingAhead(preOrder)) {
-    const rule = fullRuleOf(preOrder);
-    if (rule === 'close') return false;
-    if (rule === 'waitlist') return true;
-  }
+  // The same rule booking is refused by (preOrderRefusal), seen by a stranger.
+  // A full campaign with the waitlist on takes names until the cutoff too.
+  if (isGoingAhead(preOrder) && fullRuleOf(preOrder) === 'close') return false;
   return Date.parse(preOrder.cutoffAt) > now;
 };
 
 /**
  * The states, in the order they exclude each other.
  *
- * `going` before `called` because enough money has actually arrived, which is a
- * stronger claim than enough people having promised - and the difference is the
- * whole reason the two counts are kept apart. A campaign the seller took ahead
- * short is measured against what is in it rather than the threshold it missed.
+ * `going` when everything booked has been bought; `called` when it is full but
+ * somebody accepted off the waitlist has still to buy their place. A campaign
+ * the seller took ahead short is measured against what is in it rather than
+ * the threshold it missed.
  */
 export function stateOf(preOrder: PreOrder, filledCount: number, committed: number): PreOrderState {
   if (preOrder.closedAt) return 'closed';
@@ -118,8 +114,8 @@ export function stateOf(preOrder: PreOrder, filledCount: number, committed: numb
  * The view, from the counters as stored.
  *
  * `counts` overrides them where something authoritative is to hand - the API
- * counts the pledges and orders themselves rather than trusting a denormalised
- * number it is about to rewrite.
+ * counts the waitlist and orders themselves rather than trusting a
+ * denormalised number it is about to rewrite.
  */
 export function preOrderView(
   preOrder: PreOrder,

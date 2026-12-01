@@ -1405,13 +1405,9 @@ export interface Listing extends BaseDocument {
 /**
  * A buyer-facing pre-order campaign attached to one listing.
  *
- * Two counters rather than one, because a group-buy has two kinds of member.
- * `filledCount` is money: units somebody has actually ordered. `pledgedCount`
- * is intent: units somebody said they would take if enough others did, which
- * costs nothing and is called in for payment the moment the two together reach
- * the threshold. The cheap first click is what gets a bar off zero, and a bar
- * at zero recruits nobody - but a pledge is not a sale and is never counted as
- * one, which is why they are stored and displayed apart.
+ * Buyers book a place by buying it. Once it has filled, a seller who keeps the
+ * waitlist on queues newcomers instead, and accepts or rejects each of them;
+ * somebody accepted holds a place - and counts as booked - while they pay.
  */
 export interface PreOrder {
   /** Units that must be committed before the seller places the order. */
@@ -1419,9 +1415,9 @@ export interface PreOrder {
   /** Units booked so far. Denormalised from orders for cheap list reads. */
   filledCount: number;
   /**
-   * Units pledged but not yet paid for. Denormalised from the `pledges`
-   * container the same way, and optional because campaigns written before
-   * pledges existed carry no such field.
+   * Units accepted off the waitlist and not yet bought. Denormalised from the
+   * waitlist entries (the `pledges` container, a name kept for stored data).
+   * They count as booked: the seller said yes to them.
    */
   pledgedCount?: number;
   /** ISO-8601 after which no further pre-bookings are accepted. */
@@ -1434,15 +1430,9 @@ export interface PreOrder {
    * cost more trust than the extra unit is worth.
    */
   nearlyNotifiedAt?: string | null;
-  /** When booked + pledged first reached the threshold. */
+  /** When the bookings first reached the threshold. */
   filledAt?: string | null;
-  /**
-   * The deadline for pledges to become bookings, set when the meter fills.
-   *
-   * A pledge that is never called in is a promise nobody has to keep, which
-   * makes the hatched half of the bar a lie. After this passes the place is
-   * offered to whoever is behind it.
-   */
+  /** No longer set: kept so campaigns stored with it still read. */
   pledgeDueAt?: string | null;
   /** When the campaign ended without going ahead: short at the cutoff, or called off. */
   closedAt?: string | null;
@@ -1458,9 +1448,10 @@ export interface PreOrder {
   /**
    * What happens to people who come after it fills.
    *
-   * `keep_open` takes more bookings until the cutoff; `waitlist` queues them
-   * behind the places that are taken, for the seller to admit; `close` stops
-   * taking anyone. Absent reads as `keep_open`, which is what it always did.
+   * `waitlist` (the default for new campaigns) queues them for the seller to
+   * accept or reject one by one; `keep_open` takes more bookings until the
+   * cutoff; `close` stops taking anyone. Absent reads as `keep_open`, which is
+   * what campaigns made before the waitlist did.
    */
   whenFull?: PreOrderFullRule;
   /**
@@ -1488,14 +1479,12 @@ export type PreOrderShortRule = 'cancel' | 'proceed' | 'ask';
 export type PreOrderFullRule = 'keep_open' | 'waitlist' | 'close';
 
 /**
- * "I am in, if enough others are."
+ * A place on a full pre-order's waitlist.
  *
- * A soft commitment on one pre-order: no money moves, nothing is reserved, and
- * it converts into a real order when the campaign fills. It exists because the
- * first person to pay into a group-buy is taking the whole risk of it never
- * happening, and most people will not - so the bar stays at zero and the item
- * never gets imported, which is a worse outcome for everybody than a softer
- * first step.
+ * Named `Pledge` because it is stored in the `pledges` container, which is
+ * kept so existing data still reads; there are no pledges any more. An entry
+ * waits until the seller accepts it (it then holds a place, counted as booked,
+ * until the buyer buys it or the offer runs out) or rejects it.
  */
 export interface Pledge extends BaseDocument {
   /** Partition key: a campaign and everyone in it are read together. */
@@ -1516,20 +1505,17 @@ export interface Pledge extends BaseDocument {
   broughtBy: string | null;
   /** The order this became, once the pledge was called in and paid. */
   convertedOrderId: string | null;
-  /**
-   * Joined after it filled, under `whenFull: 'waitlist'`: queued, not counted,
-   * until the seller admits them or a place frees up.
-   */
+  /** Queued, not counted, until the seller accepts or rejects them. */
   waitlisted?: boolean;
-  /**
-   * Admitted off the waitlist: their own deadline to book, in place of the
-   * campaign's `pledgeDueAt`, which had already started before they were in.
-   */
+  /** When the seller accepted them off the waitlist. */
+  admittedAt?: string | null;
+  /** After accepting: the deadline to buy the place before it is let go. */
   offerDueAt?: string | null;
+  /** When the seller rejected them off the waitlist. */
+  rejectedAt?: string | null;
   /**
-   * No longer holding a place: called in and not paid in time, or let go from
-   * the waitlist. Kept rather than deleted, because it carries who brought
-   * them in and the seller can see who dropped out.
+   * No longer in it: accepted and not bought in time, or rejected. Kept
+   * rather than deleted, so the seller can see who dropped out.
    */
   lapsedAt?: string | null;
 }
@@ -3394,17 +3380,19 @@ export type NotificationKind =
   | 'preorder_filled'
   | 'preorder_due'
   | 'preorder_closed'
-  /** A called-in pledge was not paid in time, and the place was let go. */
+  /** A place accepted off the waitlist was not bought in time, and was let go. */
   | 'preorder_lapsed'
-  /** A place opened for somebody on the waitlist. */
+  /** The seller accepted you off the waitlist. */
   | 'preorder_offer'
+  /** Somebody joined the waitlist of your full pre-order. */
+  | 'preorder_waitlist'
   /** A pre-order came up short and the seller has to decide what happens. */
   | 'preorder_decide'
   /** The seller changed the threshold, the cutoff or the outcome of a pre-order you are in. */
   | 'preorder_changed'
   /** One day left and still short: the one reminder before a cutoff. */
   | 'preorder_last_call'
-  /** Somebody joined a pre-order through your link. */
+  /** No longer sent: kept so stored notifications still read. */
   | 'preorder_brought'
   | 'sale_opened'
   | 'sale_item'

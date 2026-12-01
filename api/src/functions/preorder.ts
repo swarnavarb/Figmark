@@ -19,20 +19,15 @@ type Repo = Awaited<ReturnType<typeof getRepository>>;
 /**
  * A pre-order as a group rather than a progress bar.
  *
- * The rule the whole feature rests on: a pledge is intent, an order is money,
- * and the threshold is met by the two of them together. The first person to
- * pay into a group-buy carries the whole risk of it never happening, and most
- * people will not - so the bar sits at zero, nothing gets imported, and the
- * seller concludes there was no demand. A free first step gets the number off
- * zero, and the number is what recruits everybody after that.
- *
- * What keeps it honest is that the two halves are never added up into one
- * figure and shown as sales. They are counted apart, drawn apart, and the
- * pledges are called in for payment the moment the threshold is reached.
+ * Buyers book a place by buying it, and the threshold is met by bookings.
+ * Once it has filled, a seller with the waitlist on queues whoever comes next
+ * and accepts or rejects each of them. Somebody accepted holds a place - and
+ * counts as booked, so "7 of 5 booked" is a seller who said yes to two more -
+ * while they buy it, and loses it if they do not in time.
  */
 
-/** How long a pledge has to become an order once the meter fills. */
-export const PLEDGE_GRACE_HOURS = 24;
+/** How long somebody accepted off the waitlist has to buy their place. */
+export const OFFER_HOURS = 24;
 
 /** How close to the cutoff the one last call goes out. */
 export const LAST_CALL_HOURS = 24;
@@ -44,7 +39,7 @@ export interface PreOrderMember {
   /** Null when they chose to be counted rather than named. */
   ref: PartyRef | null;
   units: number;
-  /** They have an order, whether or not they have paid for it yet. */
+  /** They have an order; false is accepted off the waitlist, not bought yet. */
   booked: boolean;
   /**
    * The money has actually arrived.
@@ -55,34 +50,49 @@ export interface PreOrderMember {
    * false about how safe this campaign is.
    */
   paid: boolean;
-  /** Who brought them in, when somebody did. */
-  broughtBy: string | null;
+  joinedAt: string;
+}
+
+/** Somebody waiting for a place, as the seller sees them to accept or reject. */
+export interface WaitlistEntry {
+  id: string;
+  ref: PartyRef;
+  units: number;
   joinedAt: string;
 }
 
 export interface PreOrderRoster {
   preOrder: PreOrderView;
-  /** Named members, oldest first. Whoever is reading is always in this list. */
+  /**
+   * Named members, oldest first. Whoever is reading is always in this list;
+   * whoever runs the campaign sees everybody, because they ship to them.
+   */
   people: PreOrderMember[];
   /** How many are in it but not named. */
   unlisted: number;
   /** The reader's own place in it, or null when they have none. */
   mine: {
-    pledged: boolean; booked: number; units: number; listed: boolean;
+    booked: number; units: number;
+    /** Accepted off the waitlist and not bought yet. */
+    accepted: boolean;
     /** Their place in the waitlist, from 1, or null when they are not waiting. */
     waitlisted: number | null;
-    /** When a called-in pledge or a waitlist offer must be booked by. */
+    /** When an accepted place must be bought by. */
     dueAt: string | null;
   } | null;
-  /** Who the reader brought in, which is the only reason sharing is worth doing. */
-  brought: PartyRef[];
+  /** Everybody waiting, oldest first - only for whoever runs the campaign. */
+  waitlist: WaitlistEntry[] | null;
 }
 
-/** A pledge holding a place: not yet an order, not let go, not queued. */
+/**
+ * Accepted off the waitlist and not bought yet: holds a place. Rows from the
+ * days of pledges were never accepted, so they hold nothing.
+ */
 export const holdsPlace = (pledge: Pledge): boolean =>
-  pledge.convertedOrderId === null && !pledge.lapsedAt && !pledge.waitlisted;
+  pledge.convertedOrderId === null && !pledge.lapsedAt && !pledge.waitlisted
+  && Boolean(pledge.admittedAt || pledge.offerDueAt);
 
-/** A pledge queued behind a full campaign. */
+/** Queued behind a full campaign, for the seller to accept or reject. */
 export const isWaiting = (pledge: Pledge): boolean =>
   pledge.convertedOrderId === null && !pledge.lapsedAt && pledge.waitlisted === true;
 
@@ -155,50 +165,50 @@ function keepOpenUntil(work: Working, dueAt: string) {
   if (work.expiresAt) work.expiresAt = later(work.expiresAt, dueAt);
 }
 
-/** Give somebody off the waitlist a place, and a day to book it. */
+/** Accept somebody off the waitlist: they hold a place, and have a day to buy it. */
 async function admit(work: Working, pledge: Pledge): Promise<void> {
-  const dueAt = hoursFrom(work.now, PLEDGE_GRACE_HOURS);
+  const dueAt = hoursFrom(work.now, OFFER_HOURS);
   pledge.waitlisted = false;
+  pledge.admittedAt = work.iso;
   pledge.offerDueAt = dueAt;
   pledge.updatedAt = work.iso;
   await work.repository.savePledge(pledge);
   keepOpenUntil(work, dueAt);
   await notify(work.repository, [pledge.userId], {
     kind: 'preorder_offer',
-    title: `A place opened in ${work.names.item} at ${work.names.shop}`,
-    body: `You were on the waitlist. Book within ${PLEDGE_GRACE_HOURS} hours or it goes to whoever is next.`,
+    title: `${work.names.shop} accepted you for ${work.names.item}`,
+    body: `You were on the waitlist. Buy your place within ${OFFER_HOURS} hours or it goes to someone else.`,
     link: work.names.link,
   });
 }
 
-/**
- * It goes ahead below the threshold, because the seller said so - in advance,
- * or when asked. Pledges are called in exactly as they are when it fills.
- */
-async function goAheadShort(work: Working, options: { callIn: boolean }): Promise<void> {
+/** Turn somebody on the waitlist away. */
+async function reject(work: Working, pledge: Pledge): Promise<void> {
+  pledge.lapsedAt = work.iso;
+  pledge.rejectedAt = work.iso;
+  pledge.updatedAt = work.iso;
+  await work.repository.savePledge(pledge);
+  await notify(work.repository, [pledge.userId], {
+    kind: 'preorder_changed',
+    title: `${work.names.shop} could not take you for ${work.names.item}`,
+    body: 'The places are all taken this round, so you were let go from the waitlist. Nothing was charged.',
+    link: work.names.link,
+  });
+}
+
+/** It goes ahead below the threshold, because the seller said so - in advance, or when asked. */
+async function goAheadShort(work: Working): Promise<void> {
   const { next, names } = work;
-  const { live, committed } = counts(work.pledges, work.orders);
+  const { committed } = counts(work.pledges, work.orders);
   next.proceededShortAt = work.iso;
   next.decisionDueAt = null;
   next.filledAt = next.filledAt ?? work.iso;
-  if (options.callIn) {
-    next.pledgeDueAt = hoursFrom(work.now, PLEDGE_GRACE_HOURS);
-    keepOpenUntil(work, next.pledgeDueAt);
-  }
   await notify(work.repository, audienceOf(work), {
     kind: 'preorder_filled',
     title: `${names.item} at ${names.shop} is going ahead`,
-    body: `${names.shop} is going ahead with the ${committed} committed, short of ${next.fillThreshold}.`,
+    body: `${names.shop} is going ahead with the ${committed} booked, short of ${next.fillThreshold}.`,
     link: names.link,
   }, { except: work.actorId });
-  if (options.callIn && live.length > 0) {
-    await notify(work.repository, live.map((pledge) => pledge.userId), {
-      kind: 'preorder_due',
-      title: `Pay ${names.shop} for your place in ${names.item}`,
-      body: `It is going ahead, so pledges are being called in. Pay within ${PLEDGE_GRACE_HOURS} hours or the place is let go.`,
-      link: names.link,
-    });
-  }
 }
 
 /**
@@ -249,7 +259,7 @@ async function closeCampaign(work: Working, how: 'short' | 'called_off' | 'undec
     title,
     body:
       filledCount > 0
-        ? `${names.shop} placed no order. Every booking is refunded in full, and pledges were never charged.`
+        ? `${names.shop} placed no order. Every booking is refunded in full.`
         : `${names.shop} placed no order. Nothing was charged.`,
     link: names.link,
   }, { except: work.actorId });
@@ -264,7 +274,7 @@ async function closeCampaign(work: Working, how: 'short' | 'called_off' | 'undec
 }
 
 /** Short, by the cutoff or by people dropping out: do what the seller chose. */
-async function whenShort(work: Working, moment: 'cutoff' | 'lapse'): Promise<void> {
+async function whenShort(work: Working): Promise<void> {
   const { committed } = counts(work.pledges, work.orders);
   const rule = shortRuleOf(work.next);
   if (rule === 'cancel' || committed === 0) {
@@ -272,7 +282,7 @@ async function whenShort(work: Working, moment: 'cutoff' | 'lapse'): Promise<voi
     return;
   }
   if (rule === 'proceed') {
-    await goAheadShort(work, { callIn: moment === 'cutoff' });
+    await goAheadShort(work);
     return;
   }
   // Ask. Paused, and the seller has a few days to say; silence cancels it,
@@ -282,7 +292,7 @@ async function whenShort(work: Working, moment: 'cutoff' | 'lapse'): Promise<voi
   await notify(work.repository, names.crew, {
     kind: 'preorder_decide',
     title: `${capital(whose(names.shopName))} pre-order is ${work.next.fillThreshold - committed} short: go ahead?`,
-    body: `${names.item}: ${committed} of ${work.next.fillThreshold} committed. Go ahead, extend or cancel within ${DECISION_HOURS / 24} days, or it cancels and refunds.`,
+    body: `${names.item}: ${committed} of ${work.next.fillThreshold} booked. Go ahead, extend or cancel within ${DECISION_HOURS / 24} days, or it cancels and refunds.`,
     link: names.link,
   });
   await notify(work.repository, audienceOf(work), {
@@ -331,46 +341,31 @@ export async function reconcilePreOrder(
   const { next, names } = work;
   const settled = () => Boolean(next.closedAt);
 
-  // Called in and not paid in time: the place is let go, and whoever is
-  // behind it is offered it. A pledge nobody has to keep makes the hatched
-  // half of the bar a lie.
+  // Accepted off the waitlist and not bought in time: the place is let go.
+  // Who gets it next is the seller's call, from the waitlist.
   const lapsed: Pledge[] = [];
-  if (isGoingAhead(next)) {
-    for (const pledge of counts(pledges, orders).live) {
-      const dueAt = pledge.offerDueAt ?? next.pledgeDueAt;
-      if (!dueAt || Date.parse(dueAt) > now.getTime()) continue;
-      pledge.lapsedAt = work.iso;
-      pledge.updatedAt = work.iso;
-      await repository.savePledge(pledge);
-      lapsed.push(pledge);
-    }
-    if (lapsed.length > 0) {
-      await notify(repository, lapsed.map((pledge) => pledge.userId), {
-        kind: 'preorder_lapsed',
-        title: `Your place in ${names.item} at ${names.shop} was let go`,
-        body: 'It was not booked in time, so it went to whoever was behind you. Nothing was charged.',
-        link: names.link,
-      });
-      const units = lapsed.reduce((total, pledge) => total + pledge.units, 0);
-      await notify(repository, names.crew, {
-        kind: 'preorder_lapsed',
-        title: `${units} unpaid place${units === 1 ? '' : 's'} let go in ${names.item}`,
-        body: 'Pledges called in and not paid in time no longer count.',
-        link: names.link,
-      });
-    }
-
-    // Freed places go to the waitlist, oldest first, up to the threshold - more
-    // than that is the seller's call, from the waitlist controls.
-    if (fullRuleOf(next) === 'waitlist') {
-      let free = next.fillThreshold - counts(pledges, orders).committed;
-      for (const pledge of counts(pledges, orders).waiting) {
-        if (free <= 0) break;
-        if (pledge.units > free) continue;
-        await admit(work, pledge);
-        free -= pledge.units;
-      }
-    }
+  for (const pledge of counts(pledges, orders).live) {
+    const dueAt = pledge.offerDueAt;
+    if (!dueAt || Date.parse(dueAt) > now.getTime()) continue;
+    pledge.lapsedAt = work.iso;
+    pledge.updatedAt = work.iso;
+    await repository.savePledge(pledge);
+    lapsed.push(pledge);
+  }
+  if (lapsed.length > 0) {
+    await notify(repository, lapsed.map((pledge) => pledge.userId), {
+      kind: 'preorder_lapsed',
+      title: `Your place in ${names.item} at ${names.shop} was let go`,
+      body: 'It was not bought in time, so the seller can offer it to somebody else. Nothing was charged.',
+      link: names.link,
+    });
+    const units = lapsed.reduce((total, pledge) => total + pledge.units, 0);
+    await notify(repository, names.crew, {
+      kind: 'preorder_lapsed',
+      title: `${units} accepted place${units === 1 ? '' : 's'} let go in ${names.item}`,
+      body: 'Accepted off the waitlist and not bought in time, so no longer booked.',
+      link: names.link,
+    });
   }
 
   let { committed } = counts(pledges, orders);
@@ -386,7 +381,7 @@ export async function reconcilePreOrder(
     await notify(repository, audienceOf(work), {
       kind: 'preorder_nearly',
       title: `${next.fillThreshold - committed} more and ${names.item} at ${names.shop} goes ahead`,
-      body: `${committed} of ${next.fillThreshold} are in at ${names.shop}. Bring someone in and they place the order.`,
+      body: `${committed} of ${next.fillThreshold} booked at ${names.shop}. Share it and they place the order.`,
       link: names.link,
     });
   }
@@ -403,55 +398,42 @@ export async function reconcilePreOrder(
     await notify(repository, [...new Set([...audienceOf(work), ...savers])].filter((id) => id !== listing.sellerId), {
       kind: 'preorder_last_call',
       title: `Last day: ${names.item} at ${names.shop} needs ${next.fillThreshold - committed} more`,
-      body: `${committed} of ${next.fillThreshold} are in, and bookings close ${new Date(cutoff).toUTCString().slice(0, 22)}.`,
+      body: `${committed} of ${next.fillThreshold} booked, and bookings close ${new Date(cutoff).toUTCString().slice(0, 22)}.`,
       link: names.link,
     });
   }
 
-  // It filled. Everyone in it is told it is happening; the ones who only
-  // pledged are told separately, because for them it is a bill.
+  // It filled. Everyone in it is told it is happening.
   if (!next.filledAt && !settled() && committed >= next.fillThreshold) {
-    const { live } = counts(pledges, orders);
     next.filledAt = work.iso;
     next.decisionDueAt = null;
-    next.pledgeDueAt = hoursFrom(now, PLEDGE_GRACE_HOURS);
-    keepOpenUntil(work, next.pledgeDueAt);
     await notify(repository, audienceOf(work), {
       kind: 'preorder_filled',
       title: `${names.item} at ${names.shop} is going ahead`,
-      body: `${committed} of ${next.fillThreshold} committed. ${names.shop} places the order now.`,
+      body: `${committed} of ${next.fillThreshold} booked. ${names.shop} places the order now.`,
       link: names.link,
     });
     // The shop is the one with something to do now.
     await notify(repository, names.crew, {
       kind: 'preorder_filled',
       title: `${capital(whose(names.shopName))} pre-order filled`,
-      body: `${names.item}: ${committed} of ${next.fillThreshold} committed. Place the order with your supplier.`,
+      body: `${names.item}: ${committed} of ${next.fillThreshold} booked. Place the order with your supplier.`,
       link: names.link,
     }, { except: options.actorId });
-    if (live.length > 0) {
-      await notify(repository, live.map((pledge) => pledge.userId), {
-        kind: 'preorder_due',
-        title: `Pay ${names.shop} for your place in ${names.item}`,
-        body: `It filled, so pledges are being called in. Pay within ${PLEDGE_GRACE_HOURS} hours or the place is offered to whoever is behind you.`,
-        link: names.link,
-      });
-    }
   }
 
   // The cutoff passed and it did not make it: whatever the seller chose.
   if (!settled() && !next.filledAt && !next.proceededShortAt && !next.decisionDueAt && cutoff <= now.getTime()) {
-    await whenShort(work, 'cutoff');
+    await whenShort(work);
   }
 
-  // It had filled, then enough people failed to pay that it no longer has -
-  // and nobody was waiting to take their places.
+  // It had filled, then enough accepted places went unbought that it no longer has.
   ({ committed } = counts(pledges, orders));
   if (
     lapsed.length > 0 && next.filledAt && !next.proceededShortAt && !settled() && !next.decisionDueAt &&
     committed < next.fillThreshold
   ) {
-    await whenShort(work, 'lapse');
+    await whenShort(work);
   }
 
   // Asked, and no answer in time.
@@ -522,8 +504,10 @@ export type SellerAction =
   | { action: 'proceed' }
   | { action: 'cancel' }
   | { action: 'extend'; cutoffAt: string }
-  | { action: 'admit'; units?: number }
-  | { action: 'dismiss' };
+  /** Accept one person off the waitlist by `entryId`, or everybody waiting. */
+  | { action: 'admit'; entryId?: string }
+  /** Reject one person off the waitlist by `entryId`, or everybody waiting. */
+  | { action: 'dismiss'; entryId?: string };
 
 /**
  * A seller's decision, applied and told to the people it affects. Returns a
@@ -559,8 +543,8 @@ export async function sellerDecides(
       if (next.proceededShortAt || (next.filledAt && committed >= next.fillThreshold)) {
         return { refusal: 'It is already going ahead.' };
       }
-      if (committed === 0) return { refusal: 'Nobody is in it yet, so there is nothing to go ahead with.' };
-      await goAheadShort(work, { callIn: !next.filledAt || !next.pledgeDueAt });
+      if (committed === 0) return { refusal: 'Nobody has booked yet, so there is nothing to go ahead with.' };
+      await goAheadShort(work);
       break;
     }
     case 'cancel': {
@@ -578,35 +562,22 @@ export async function sellerDecides(
       await notify(repository, audienceOf(work), {
         kind: 'preorder_changed',
         title: `${names.item} at ${names.shop} has more time`,
-        body: `Bookings now close ${new Date(next.cutoffAt).toUTCString().slice(0, 16)}. ${committed} of ${next.fillThreshold} are in.`,
+        body: `Bookings now close ${new Date(next.cutoffAt).toUTCString().slice(0, 16)}. ${committed} of ${next.fillThreshold} booked.`,
         link: names.link,
       }, { except: actorId });
       break;
     }
-    case 'admit': {
-      if (!isGoingAhead(next)) return { refusal: 'Nobody waits until it has filled.' };
-      if (waiting.length === 0) return { refusal: 'Nobody is on the waitlist.' };
-      let room = decision.units === undefined ? Infinity : Math.max(1, Math.round(decision.units));
-      for (const pledge of waiting) {
-        if (room <= 0) break;
-        await admit(work, pledge);
-        room -= pledge.units;
-      }
-      break;
-    }
+    case 'admit':
     case 'dismiss': {
       if (waiting.length === 0) return { refusal: 'Nobody is on the waitlist.' };
-      for (const pledge of waiting) {
-        pledge.lapsedAt = work.iso;
-        pledge.updatedAt = work.iso;
-        await repository.savePledge(pledge);
+      const chosen = decision.entryId === undefined
+        ? waiting
+        : waiting.filter((pledge) => pledge.id === decision.entryId);
+      if (chosen.length === 0) return { refusal: 'That person is no longer on the waitlist.' };
+      for (const pledge of chosen) {
+        if (decision.action === 'admit') await admit(work, pledge);
+        else await reject(work, pledge);
       }
-      await notify(repository, waiting.map((pledge) => pledge.userId), {
-        kind: 'preorder_changed',
-        title: `${names.shop} is not taking more for ${names.item}`,
-        body: 'The places are all taken this round, so the waitlist was let go. Nothing was charged.',
-        link: names.link,
-      });
       break;
     }
   }
@@ -735,7 +706,7 @@ export function referrer(via: unknown, selfId: string, sellerId: string): string
 
 /**
  * The same, checked against the record: a link only credits somebody who is
- * actually in the thing they are recommending - pledged to it or ordered it.
+ * actually in the thing they are recommending - ordered it, or holds a place.
  * Otherwise anybody could put any id in `?via=` and hand out credit.
  */
 export async function verifiedReferrer(
@@ -750,7 +721,7 @@ export async function verifiedReferrer(
     repository.listPledges(listing.id),
     repository.listOrdersForListing(listing.id),
   ]);
-  const inIt = pledges.some((entry) => entry.userId === id && !entry.lapsedAt && !entry.waitlisted)
+  const inIt = pledges.some((entry) => entry.userId === id && holdsPlace(entry))
     || orders.some((entry) => entry.buyerId === id && !isCancelledLike(entry.status));
   return inIt ? id : null;
 }
@@ -758,7 +729,7 @@ export async function verifiedReferrer(
 /**
  * The campaign as a meter reads it.
  *
- * Counted from the pledges and orders rather than from the numbers cached on
+ * Counted from the waitlist and orders rather than from the numbers cached on
  * the listing: this is the read that draws the roster beside it, and a bar that
  * disagrees with the list under it is worse than no bar.
  */
@@ -771,17 +742,10 @@ export function viewOf(listing: Listing, pledges: readonly Pledge[], orders: rea
 /**
  * The roster: who is in, and who is only counted.
  *
- * Naming is opt in and off by default. Being one of twenty is a fact about a
- * group; being named tells strangers what you buy and roughly what you spend,
- * and which of those you are comfortable with is not a decision to make on
- * somebody's behalf by displaying it. Whoever is reading always sees their own
- * row, named or not - it is their place in it.
- *
- * The choice lives on the pledge, which means somebody who books outright
- * without ever pledging is counted and never named. That is the safe direction
- * to be wrong in, and it is the direction this errs in deliberately: the cost
- * is a shorter list, and the cost of the other way round is publishing what
- * somebody bought because they were never asked.
+ * Strangers see the count, not the names: being named tells people what you
+ * buy and roughly what you spend. Whoever is reading always sees their own
+ * row, and whoever runs the campaign sees everybody - they ship to them - and
+ * the waitlist, to accept or reject each person on it.
  */
 export async function rosterOf(
   repository: Repo,
@@ -789,6 +753,7 @@ export async function rosterOf(
   pledges: readonly Pledge[],
   orders: readonly Order[],
   viewerId: string | null,
+  canRun = false,
 ): Promise<PreOrderRoster | null> {
   const view = viewOf(listing, pledges, orders);
   if (!view) return null;
@@ -802,11 +767,6 @@ export async function rosterOf(
       units: order.quantity,
       booked: true,
       paid: order.paymentStatus === 'paid',
-      // A booking is public in the sense that the seller ships to them, but the
-      // roster is a different audience, so the same opt-in applies: a buyer is
-      // named here only if they pledged first and said they could be.
-      listed: pledges.some((pledge) => pledge.userId === order.buyerId && pledge.listed),
-      broughtBy: order.broughtBy ?? null,
       joinedAt: order.createdAt,
     })),
     ...live.map((pledge) => ({
@@ -814,22 +774,18 @@ export async function rosterOf(
       units: pledge.units,
       booked: false,
       paid: false,
-      listed: pledge.listed,
-      broughtBy: pledge.broughtBy,
-      joinedAt: pledge.createdAt,
+      joinedAt: pledge.admittedAt ?? pledge.createdAt,
     })),
   ].sort((a, b) => a.joinedAt.localeCompare(b.joinedAt));
 
-  const named = rows.filter((row) => row.listed || row.userId === viewerId);
-  const people = await repository.listUsersByIds([...new Set(named.map((row) => row.userId))]);
+  const named = rows.filter((row) => canRun || row.userId === viewerId);
+  const people = await repository.listUsersByIds([
+    ...new Set([...named.map((row) => row.userId), ...(canRun ? waiting.map((pledge) => pledge.userId) : [])]),
+  ]);
   const personOf = new Map(people.map((person) => [person.id, person]));
 
-  const brought = rows.filter((row) => viewerId && row.broughtBy === viewerId);
-  const broughtPeople = await repository.listUsersByIds([...new Set(brought.map((row) => row.userId))]);
-  const broughtOf = new Map(broughtPeople.map((person) => [person.id, person]));
-
   const mineRows = viewerId ? rows.filter((row) => row.userId === viewerId) : [];
-  const myPledge = viewerId ? live.find((pledge) => pledge.userId === viewerId) ?? null : null;
+  const myPlace = viewerId ? live.find((pledge) => pledge.userId === viewerId) ?? null : null;
   const myWait = viewerId ? waiting.findIndex((pledge) => pledge.userId === viewerId) : -1;
 
   return {
@@ -839,7 +795,6 @@ export async function rosterOf(
       units: row.units,
       booked: row.booked,
       paid: row.paid,
-      broughtBy: row.broughtBy,
       joinedAt: row.joinedAt,
     })),
     unlisted: rows.length - named.length,
@@ -847,19 +802,20 @@ export async function rosterOf(
       mineRows.length === 0 && myWait < 0
         ? null
         : {
-            pledged: mineRows.some((row) => !row.booked),
             booked: mineRows.filter((row) => row.booked).reduce((total, row) => total + row.units, 0),
             units: mineRows.reduce((total, row) => total + row.units, 0),
-            listed: mineRows.some((row) => row.listed) || (myWait >= 0 && waiting[myWait]!.listed),
-            // Where they stand behind a full campaign, counting from 1.
+            accepted: Boolean(myPlace),
+            // Where they stand on the waitlist, counting from 1.
             waitlisted: myWait >= 0 ? myWait + 1 : null,
-            // Their own deadline to book, when they have one.
-            dueAt: myPledge && view.state !== 'open' && view.state !== 'nearly'
-              ? myPledge.offerDueAt ?? view.pledgeDueAt
-              : null,
+            dueAt: myPlace?.offerDueAt ?? null,
           },
-    // Named whether or not they opted into the roster: they arrived through
-    // this person's link, so this person already knows who they are.
-    brought: brought.map((row) => personRef(broughtOf.get(row.userId), 'Someone')),
+    waitlist: canRun
+      ? waiting.map((pledge) => ({
+          id: pledge.id,
+          ref: personRef(personOf.get(pledge.userId), 'Someone'),
+          units: pledge.units,
+          joinedAt: pledge.createdAt,
+        }))
+      : null,
   };
 }

@@ -124,7 +124,7 @@ const {
 const { notificationsRoute: notifications, notificationsReadRoute: markRead } =
   await import(new URL('notification-routes.js', fns));
 const {
-  preOrderReadRoute: readPreOrder, preOrderPledgeRoute: pledge,
+  preOrderReadRoute: readPreOrder, preOrderWaitlistRoute: toggleWaitlist,
   preOrderEditRoute: editPreOrder, preOrderDecideRoute: decidePreOrder,
 } = await import(new URL('preorder-routes.js', fns));
 const {
@@ -4397,7 +4397,7 @@ const newBuyer = async (name) => {
   const made = await signup(req({
     body: { acceptTerms: true,
       displayName: name,
-      email: `pledger${buyerSeq}@figmark.example`,
+      email: `preorder${buyerSeq}@figmark.example`,
       phone: `+91900007${String(1000 + buyerSeq).slice(-4)}`,
       password: 'longenough1',
     },
@@ -4409,67 +4409,67 @@ const newBuyer = async (name) => {
   };
 };
 
-await check('pledging joins the number without paying anything', async () => {
+// Booking a place in a pre-order is buying it: one order per place.
+const book = async (buyer, id, quantity = 1) => {
+  const made = await createOrder(req({ headers: buyer.headers, body: { listingId: id, quantity } }), ctx);
+  assert.equal(made.status, 201, JSON.stringify(made.jsonBody));
+  return made.jsonBody.order;
+};
+
+await check('booking a place moves the number, and there is no free pledge any more', async () => {
   const id = await openCampaign(10);
-  const buyer = await newBuyer('Pledger One');
+  const buyer = await newBuyer('Booker One');
+  await book(buyer, id, 2);
 
-  const joined = await pledge(req({ headers: buyer.headers, params: { id }, body: { units: 2 } }), ctx);
-  assert.equal(joined.status, 200);
+  const roster = (await readPreOrder(req({ headers: buyer.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(roster.preOrder.filledCount, 2);
+  assert.equal(roster.preOrder.pledgedCount, 0);
+  assert.equal(roster.preOrder.committed, 2);
+  assert.equal(roster.preOrder.toGo, 8);
+  assert.equal(roster.preOrder.state, 'open');
+  assert.deepEqual(roster.mine, { booked: 2, units: 2, accepted: false, waitlisted: null, dueAt: null });
 
-  const view = joined.jsonBody.preOrder;
-  assert.equal(view.pledgedCount, 2);
-  // The half that is money has not moved, which is the whole point of it.
-  assert.equal(view.filledCount, 0);
-  assert.equal(view.committed, 2);
-  assert.equal(view.toGo, 8);
-  assert.equal(view.state, 'open');
-  assert.deepEqual(joined.jsonBody.mine, { pledged: true, booked: 0, units: 2, listed: false, waitlisted: null, dueAt: null });
+  // While places are left there is nothing to wait for: the waitlist is shut.
+  const early = await toggleWaitlist(req({ headers: (await newBuyer('Too Early')).headers, params: { id } }), ctx);
+  assert.equal(early.status, 409);
+  assert.equal(early.jsonBody.error, 'preorder_open');
 });
 
-await check('a second tap is leaving, and the number goes back down', async () => {
+await check('nobody waits on their own campaign, and nothing else has a waitlist', async () => {
   const id = await openCampaign(10);
-  const buyer = await newBuyer('Pledger Two');
-
-  await pledge(req({ headers: buyer.headers, params: { id } }), ctx);
-  const left = await pledge(req({ headers: buyer.headers, params: { id } }), ctx);
-  assert.equal(left.jsonBody.preOrder.pledgedCount, 0);
-  assert.equal(left.jsonBody.mine, null);
-});
-
-await check('nobody pledges their own campaign, and nothing else is one', async () => {
-  const id = await openCampaign(10);
-  const own = await pledge(req({ headers: auth, params: { id } }), ctx);
+  const own = await toggleWaitlist(req({ headers: auth, params: { id } }), ctx);
   assert.equal(own.status, 400);
   assert.equal(own.jsonBody.error, 'own_listing');
 
-  // An ordinary listing has no meter to join.
+  // An ordinary listing has no waitlist to join.
   const plain = await createListing(req({ headers: auth, body: { title: 'Just a thing', priceMinor: 900 } }), ctx);
-  const buyer = await newBuyer('Pledger Three');
-  const refused = await pledge(req({
-    headers: buyer.headers, params: { id: plain.jsonBody.listing.id },
+  const refused = await toggleWaitlist(req({
+    headers: (await newBuyer('Plain Waiter')).headers, params: { id: plain.jsonBody.listing.id },
   }), ctx);
   assert.equal(refused.status, 409);
   assert.equal(refused.jsonBody.error, 'not_a_preorder');
 });
 
-await check('being named is opt in, and being counted is not optional', async () => {
+await check('strangers see the count, each buyer their own row, and the seller everyone', async () => {
   const id = await openCampaign(10);
-  const shy = await newBuyer('Shy Pledger');
-  const loud = await newBuyer('Loud Pledger');
+  const one = await newBuyer('Roster One');
+  const two = await newBuyer('Roster Two');
+  await book(one, id);
+  await book(two, id);
 
-  await pledge(req({ headers: shy.headers, params: { id }, body: { units: 1 } }), ctx);
-  await pledge(req({ headers: loud.headers, params: { id }, body: { units: 1, listed: true } }), ctx);
-
-  // A stranger sees the count in full and one name.
   const outside = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody;
-  assert.equal(outside.preOrder.pledgedCount, 2);
-  assert.deepEqual(outside.people.map((row) => row.ref.name), ['Loud Pledger']);
-  assert.equal(outside.unlisted, 1);
+  assert.equal(outside.preOrder.committed, 2);
+  assert.deepEqual(outside.people, []);
+  assert.equal(outside.unlisted, 2);
+  assert.equal(outside.waitlist, null, 'the waitlist is the seller\'s');
 
-  // ...and the shy one still sees their own place in it.
-  const theirs = (await readPreOrder(req({ headers: shy.headers, params: { id } }), ctx)).jsonBody;
-  assert.ok(theirs.people.some((row) => row.ref.name === 'Shy Pledger'));
-  assert.equal(theirs.unlisted, 0, 'their own row is named to them, so nobody is left uncounted');
+  const theirs = (await readPreOrder(req({ headers: one.headers, params: { id } }), ctx)).jsonBody;
+  assert.deepEqual(theirs.people.map((row) => row.ref.name), ['Roster One']);
+  assert.equal(theirs.unlisted, 1);
+
+  const seller = (await readPreOrder(req({ headers: auth, params: { id } }), ctx)).jsonBody;
+  assert.deepEqual(seller.people.map((row) => row.ref.name).sort(), ['Roster One', 'Roster Two']);
+  assert.deepEqual(seller.waitlist, []);
 });
 
 await check('nearly there tells everyone who is in, once', async () => {
@@ -4477,11 +4477,12 @@ await check('nearly there tells everyone who is in, once', async () => {
   const first = await newBuyer('Nearly One');
   const second = await newBuyer('Nearly Two');
 
-  await pledge(req({ headers: first.headers, params: { id }, body: { units: 5 } }), ctx);
-  assert.equal((await noticesFor(first.id)).length, 0, 'halfway is not news');
+  await book(first, id, 5);
+  assert.equal((await noticesFor(first.id)).filter((r) => r.kind === 'preorder_nearly').length, 0, 'halfway is not news');
 
-  const near = await pledge(req({ headers: second.headers, params: { id }, body: { units: 4 } }), ctx);
-  assert.equal(near.jsonBody.preOrder.state, 'nearly');
+  await book(second, id, 4);
+  const near = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody;
+  assert.equal(near.preOrder.state, 'nearly');
 
   for (const person of [first, second]) {
     const notices = (await noticesFor(person.id)).filter((row) => row.kind === 'preorder_nearly');
@@ -4496,59 +4497,32 @@ await check('nearly there tells everyone who is in, once', async () => {
   assert.equal((await noticesFor(first.id)).filter((r) => r.kind === 'preorder_nearly').length, 1);
 });
 
-await check('filling calls the pledges in, and says so to the right people', async () => {
+await check('filling tells everyone it is going ahead, and bills nobody', async () => {
   const id = await openCampaign(4);
-  const pledger = await newBuyer('Filling Pledger');
-  const buyer = await newBuyer('Filling Buyer');
+  const one = await newBuyer('Filling One');
+  const two = await newBuyer('Filling Two');
+  await book(one, id, 2);
+  await book(two, id, 2);
 
-  await pledge(req({ headers: pledger.headers, params: { id }, body: { units: 2 } }), ctx);
-  const bought = await createOrder(req({ headers: buyer.headers, body: { listingId: id, quantity: 2 } }), ctx);
-  assert.equal(bought.status, 201);
-
-  // Read as the buyer, who is always shown their own row whether or not they
-  // asked to be named.
-  const roster = (await readPreOrder(req({ headers: buyer.headers, params: { id } }), ctx)).jsonBody;
-  const view = roster.preOrder;
-  assert.equal(view.filledCount, 2);
-  assert.equal(view.pledgedCount, 2);
+  const roster = (await readPreOrder(req({ headers: two.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(roster.preOrder.committed, 4);
+  assert.equal(roster.preOrder.state, 'going');
   // An order exists, but the buyer has not paid yet - they choose how on the
-  // next screen. The roster must not say otherwise to the people weighing up
-  // whether to join.
-  const booker = roster.people.find((row) => row.booked);
-  assert.equal(booker.paid, false, 'an unpaid order must not be shown as paid');
-  // Committed, not sold: two of these four are still only promised, and the
-  // state says which.
-  assert.equal(view.state, 'called');
-  assert.ok(view.pledgeDueAt, 'a called-in pledge has a deadline to be called in by');
+  // next screen. The roster must not say otherwise.
+  assert.equal(roster.people.find((row) => row.booked).paid, false, 'an unpaid order must not be shown as paid');
 
-  // Everybody hears it is happening; only the one who has not paid is billed.
-  for (const person of [pledger, buyer]) {
+  for (const person of [one, two]) {
     assert.equal((await noticesFor(person.id)).filter((r) => r.kind === 'preorder_filled').length, 1);
+    assert.equal((await noticesFor(person.id)).filter((r) => r.kind === 'preorder_due').length, 0);
   }
-  assert.equal((await noticesFor(pledger.id)).filter((r) => r.kind === 'preorder_due').length, 1);
-  assert.equal((await noticesFor(buyer.id)).filter((r) => r.kind === 'preorder_due').length, 0);
-});
-
-await check('booking a pledge you already made does not count you twice', async () => {
-  const id = await openCampaign(10);
-  const buyer = await newBuyer('Converting Buyer');
-
-  await pledge(req({ headers: buyer.headers, params: { id }, body: { units: 3 } }), ctx);
-  await createOrder(req({ headers: buyer.headers, body: { listingId: id, quantity: 3 } }), ctx);
-
-  const after = (await readPreOrder(req({ headers: buyer.headers, params: { id } }), ctx)).jsonBody;
-  assert.equal(after.preOrder.filledCount, 3);
-  assert.equal(after.preOrder.pledgedCount, 0, 'the pledge became the order rather than joining it');
-  assert.equal(after.preOrder.committed, 3);
-  assert.deepEqual(after.mine, { pledged: false, booked: 3, units: 3, listed: false, waitlisted: null, dueAt: null });
 });
 
 await check('a campaign that runs out of time says so, and says what happened to the money', async () => {
   const id = await openCampaign(10);
-  const pledger = await newBuyer('Short Pledger');
-  const buyer = await newBuyer('Short Buyer');
-  await pledge(req({ headers: pledger.headers, params: { id }, body: { units: 1 } }), ctx);
-  await createOrder(req({ headers: buyer.headers, body: { listingId: id, quantity: 1 } }), ctx);
+  const one = await newBuyer('Short One');
+  const two = await newBuyer('Short Two');
+  await book(one, id);
+  await book(two, id);
 
   await expireCampaign(id);
 
@@ -4556,17 +4530,15 @@ await check('a campaign that runs out of time says so, and says what happened to
   assert.equal(closed.state, 'closed');
   assert.ok(closed.closedAt);
 
-  for (const person of [pledger, buyer]) {
+  for (const person of [one, two]) {
     const notices = (await noticesFor(person.id)).filter((r) => r.kind === 'preorder_closed');
     assert.equal(notices.length, 1);
     assert.match(notices[0].title, /8 short/);
+    assert.match(notices[0].body, /refunded/);
   }
-  // A refund is only mentioned to a campaign that took money.
-  assert.match((await noticesFor(buyer.id)).find((r) => r.kind === 'preorder_closed').body, /refunded/);
 
-  // And a closed campaign takes no more pledges.
-  const late = await newBuyer('Late Pledger');
-  const refused = await pledge(req({ headers: late.headers, params: { id } }), ctx);
+  // And a closed campaign takes nobody onto a waitlist.
+  const refused = await toggleWaitlist(req({ headers: (await newBuyer('Late Waiter')).headers, params: { id } }), ctx);
   assert.equal(refused.status, 409);
 });
 
@@ -4575,7 +4547,7 @@ await check('the pre-order clock closes a campaign whose cutoff passed with nobo
   const repository = await getRepository();
   const id = await openCampaign(10);
   const buyer = await newBuyer('Unseen Buyer');
-  await createOrder(req({ headers: buyer.headers, body: { listingId: id, quantity: 1 } }), ctx);
+  await book(buyer, id);
 
   await expireCampaign(id);
   // Nobody has opened it since, so the stored copy - the one the feed draws - still says open.
@@ -4589,54 +4561,19 @@ await check('the pre-order clock closes a campaign whose cutoff passed with nobo
   assert.ok(!(await repository.listPreOrdersDue(new Date().toISOString(), 1000)).some((l) => l.id === id));
 });
 
-await check('whoever brought someone in gets the credit, and cannot give it to themselves', async () => {
-  const id = await openCampaign(10);
-  const recruiter = await newBuyer('Recruiter');
-  const recruited = await newBuyer('Recruited');
-
-  await pledge(req({ headers: recruiter.headers, params: { id }, body: { listed: true } }), ctx);
-  await pledge(req({
-    headers: recruited.headers, params: { id }, body: { listed: true, via: recruiter.id },
-  }), ctx);
-
-  const theirs = (await readPreOrder(req({ headers: recruiter.headers, params: { id } }), ctx)).jsonBody;
-  assert.deepEqual(theirs.brought.map((ref) => ref.name), ['Recruited']);
-
-  // Nobody credits themselves, and the seller does not recruit for their own.
-  const selfMade = await newBuyer('Self Made');
-  await pledge(req({
-    headers: selfMade.headers, params: { id }, body: { via: selfMade.id },
-  }), ctx);
-  const sellerId = (await getRepository()).getListing(id).then((l) => l.sellerId);
-  const viaSeller = await newBuyer('Via Seller');
-  await pledge(req({
-    headers: viaSeller.headers, params: { id }, body: { via: await sellerId },
-  }), ctx);
-
-  const own = (await readPreOrder(req({ headers: selfMade.headers, params: { id } }), ctx)).jsonBody;
-  assert.deepEqual(own.brought, []);
-
-  // Nor can a link credit somebody who is not in it at all.
-  const outsider = await newBuyer('Outsider');
-  const lured = await newBuyer('Lured');
-  await pledge(req({ headers: lured.headers, params: { id }, body: { via: outsider.id } }), ctx);
-  const outsiders = (await readPreOrder(req({ headers: outsider.headers, params: { id } }), ctx)).jsonBody;
-  assert.deepEqual(outsiders.brought, [], 'only somebody in the group buy can bring people in');
-});
-
-await check('the credit follows a pledge into the order it becomes', async () => {
+await check('a share link credits somebody who booked, and nobody else', async () => {
   const id = await openCampaign(10);
   const recruiter = await newBuyer('Credit Recruiter');
   const recruited = await newBuyer('Credit Recruited');
+  await book(recruiter, id);
+  const bought = await createOrder(req({ headers: recruited.headers, body: { listingId: id, via: recruiter.id } }), ctx);
+  assert.equal(bought.jsonBody.order.broughtBy, recruiter.id);
 
-  // The recruiter is in it themselves: a link only credits somebody who is.
-  await pledge(req({ headers: recruiter.headers, params: { id } }), ctx);
-  await pledge(req({ headers: recruited.headers, params: { id }, body: { via: recruiter.id } }), ctx);
-  const bought = await createOrder(req({ headers: recruited.headers, body: { listingId: id } }), ctx);
-  assert.equal(bought.jsonBody.order.broughtBy, recruiter.id, 'paying does not lose the recruiter their credit');
-
-  const theirs = (await readPreOrder(req({ headers: recruiter.headers, params: { id } }), ctx)).jsonBody;
-  assert.deepEqual(theirs.brought.map((ref) => ref.name), ['Credit Recruited']);
+  // A link from somebody who is not in it credits nobody.
+  const outsider = await newBuyer('Credit Outsider');
+  const lured = await newBuyer('Credit Lured');
+  const viaOutsider = await createOrder(req({ headers: lured.headers, body: { listingId: id, via: outsider.id } }), ctx);
+  assert.equal(viaOutsider.jsonBody.order.broughtBy ?? null, null);
 });
 
 /* ── what the seller decides ── */
@@ -4676,7 +4613,7 @@ await check('a pre-order has to ask for a real number by a real date', async () 
   const id = await openCampaign(5, 'Rules default');
   const view = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
   assert.equal(view.whenShort, 'cancel');
-  assert.equal(view.whenFull, 'keep_open');
+  assert.equal(view.whenFull, 'waitlist', 'the waitlist is on unless the seller turns it off');
 });
 
 await check('a pre-order carries a release month or already released, counts delivery from the release, and refuses a multi-item discount', async () => {
@@ -4738,27 +4675,33 @@ await check('a closed campaign takes no bookings, and closing calls off the ones
   assert.equal((await orderFor(id, buyer.id)).status, 'cancelled', 'nothing paid, so it is simply cancelled');
 });
 
-await check('a called-in pledge that is not paid in time is let go', async () => {
-  const id = await openCampaign(2, 'Lapsing campaign', { whenShort: 'proceed' });
-  const buyer = await newBuyer('Lapse Buyer');
-  const pledger = await newBuyer('Lapse Pledger');
-  await createOrder(req({ headers: buyer.headers, body: { listingId: id } }), ctx);
-  await pledge(req({ headers: pledger.headers, params: { id } }), ctx);
+// Somebody's waitlist entry, straight from the store.
+const entryOf = async (id, userId) =>
+  (await (await getRepository()).listPledges(id)).find((entry) => entry.userId === userId && !entry.lapsedAt);
 
-  await patchCampaign(id, { pledgeDueAt: lapseDeadline() });
+await check('a place accepted off the waitlist and not bought in time is let go', async () => {
+  const id = await openCampaign(2, 'Lapsing campaign', { whenFull: 'waitlist' });
+  for (const name of ['Lapse A', 'Lapse B']) await book(await newBuyer(name), id);
+  const waiter = await newBuyer('Lapse Waiter');
+  await toggleWaitlist(req({ headers: waiter.headers, params: { id } }), ctx);
+  const entry = await entryOf(id, waiter.id);
+  const accepted = await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'admit', entryId: entry.id } }), ctx);
+  assert.equal(accepted.jsonBody.preOrder.committed, 3);
+
+  const repository = await getRepository();
+  await repository.savePledge({ ...(await entryOf(id, waiter.id)), offerDueAt: lapseDeadline() });
   const view = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
-  assert.equal(view.pledgedCount, 0, 'the unpaid place no longer counts');
-  assert.equal((await noticesFor(pledger.id)).filter((r) => r.kind === 'preorder_lapsed').length, 1);
-  // Short again, and the seller said in advance to go ahead regardless.
-  assert.equal(view.proceededShort, true);
-  assert.equal(view.state, 'going');
+  assert.equal(view.committed, 2, 'the unbought place no longer counts');
+  assert.equal(view.pledgedCount, 0);
+  assert.equal((await noticesFor(waiter.id)).filter((r) => r.kind === 'preorder_lapsed').length, 1);
+  assert.equal(view.state, 'going', 'still full, so still going ahead');
 });
 
 await check('short at the cutoff under "ask me": paused, and the seller decides', async () => {
   const id = await openCampaign(10, 'Asking campaign', { whenShort: 'ask' });
-  const pledger = await newBuyer('Ask Pledger');
+  const buyer = await newBuyer('Ask Buyer');
   const sellerId = (await (await getRepository()).getListing(id)).sellerId;
-  await pledge(req({ headers: pledger.headers, params: { id }, body: { units: 3 } }), ctx);
+  await book(buyer, id, 3);
   await expireCampaign(id);
 
   const paused = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
@@ -4768,22 +4711,20 @@ await check('short at the cutoff under "ask me": paused, and the seller decides'
   assert.match(await bookingRefusal(await newBuyer('Ask Late'), id), /deciding/);
 
   // Somebody who is not the seller cannot decide for them.
-  const outsider = await decidePreOrder(req({ headers: pledger.headers, params: { id }, body: { action: 'proceed' } }), ctx);
+  const outsider = await decidePreOrder(req({ headers: buyer.headers, params: { id }, body: { action: 'proceed' } }), ctx);
   assert.ok(outsider.status === 403 || outsider.status === 401, `got ${outsider.status}`);
 
   const going = await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'proceed' } }), ctx);
   assert.equal(going.status, 200, JSON.stringify(going.jsonBody));
-  assert.equal(going.jsonBody.preOrder.state, 'called', 'going ahead, with the pledges being called in');
+  assert.equal(going.jsonBody.preOrder.state, 'going', 'everybody in it has booked');
   assert.equal(going.jsonBody.preOrder.proceededShort, true);
-  assert.equal((await noticesFor(pledger.id)).filter((r) => r.kind === 'preorder_due').length, 1);
-  // ...and the pledger can book their place after the cutoff.
-  assert.equal(await bookingRefusal(pledger, id), null);
+  assert.ok((await noticesFor(buyer.id)).some((r) => r.kind === 'preorder_filled' && /going ahead/.test(r.title)));
 });
 
 await check('a paused campaign can be given more time, and cancels itself if nobody decides', async () => {
   const id = await openCampaign(10, 'Extend campaign', { whenShort: 'ask' });
-  const pledger = await newBuyer('Extend Pledger');
-  await pledge(req({ headers: pledger.headers, params: { id } }), ctx);
+  const buyer = await newBuyer('Extend Buyer');
+  await book(buyer, id);
   await expireCampaign(id);
   await readPreOrder(req({ params: { id } }), ctx);
 
@@ -4792,10 +4733,10 @@ await check('a paused campaign can be given more time, and cancels itself if nob
   assert.equal(extended.status, 200, JSON.stringify(extended.jsonBody));
   assert.equal(extended.jsonBody.preOrder.state, 'open');
   assert.equal(extended.jsonBody.preOrder.cutoffAt, cutoffAt);
-  assert.ok((await noticesFor(pledger.id)).some((r) => r.kind === 'preorder_changed' && /more time/.test(r.title)));
+  assert.ok((await noticesFor(buyer.id)).some((r) => r.kind === 'preorder_changed' && /more time/.test(r.title)));
 
   const idle = await openCampaign(10, 'Undecided campaign', { whenShort: 'ask' });
-  await pledge(req({ headers: pledger.headers, params: { id: idle } }), ctx);
+  await book(buyer, idle);
   await expireCampaign(idle);
   await readPreOrder(req({ params: { id: idle } }), ctx);
   await patchCampaign(idle, { decisionDueAt: lapseDeadline() });
@@ -4820,107 +4761,140 @@ await check('the seller can go ahead early with fewer, or call it off and refund
 
 await check('the seller edits the number, the date and the rules', async () => {
   const id = await openCampaign(10, 'Edited campaign');
-  const pledger = await newBuyer('Edit Pledger');
-  await pledge(req({ headers: pledger.headers, params: { id }, body: { units: 3 } }), ctx);
+  const buyer = await newBuyer('Edit Buyer');
+  await book(buyer, id, 3);
 
-  const stranger = await editPreOrder(req({ headers: pledger.headers, params: { id }, body: { fillThreshold: 3 } }), ctx);
+  const stranger = await editPreOrder(req({ headers: buyer.headers, params: { id }, body: { fillThreshold: 3 } }), ctx);
   assert.ok(stranger.status === 403 || stranger.status === 401, `got ${stranger.status}`);
 
   const past = await editPreOrder(req({ headers: auth, params: { id }, body: { cutoffAt: lapseDeadline() } }), ctx);
   assert.equal(past.status, 409);
 
-  const rules = await editPreOrder(req({ headers: auth, params: { id }, body: { whenShort: 'ask', whenFull: 'waitlist' } }), ctx);
+  const rules = await editPreOrder(req({ headers: auth, params: { id }, body: { whenShort: 'ask', whenFull: 'keep_open' } }), ctx);
   assert.equal(rules.status, 200, JSON.stringify(rules.jsonBody));
   assert.equal(rules.jsonBody.preOrder.whenShort, 'ask');
-  assert.equal(rules.jsonBody.preOrder.whenFull, 'waitlist');
+  assert.equal(rules.jsonBody.preOrder.whenFull, 'keep_open');
 
   // Lowered to what is already in: it fills on the spot.
   const lowered = await editPreOrder(req({ headers: auth, params: { id }, body: { fillThreshold: 3 } }), ctx);
-  assert.equal(lowered.jsonBody.preOrder.state, 'called');
-  assert.ok((await noticesFor(pledger.id)).some((r) => r.kind === 'preorder_changed'));
-  assert.equal((await noticesFor(pledger.id)).filter((r) => r.kind === 'preorder_filled').length, 1);
+  assert.equal(lowered.jsonBody.preOrder.state, 'going');
+  assert.ok((await noticesFor(buyer.id)).some((r) => r.kind === 'preorder_changed'));
+  assert.equal((await noticesFor(buyer.id)).filter((r) => r.kind === 'preorder_filled').length, 1);
 
   const settled = await editPreOrder(req({ headers: auth, params: { id }, body: { fillThreshold: 20 } }), ctx);
   assert.equal(settled.status, 409, 'the number is settled once it is going ahead');
 });
 
-await check('after it fills, newcomers wait in line, and freed places go to them', async () => {
+await check('once every place is booked, newcomers join the waitlist instead of buying', async () => {
   const id = await openCampaign(2, 'Waitlist campaign', { whenFull: 'waitlist' });
-  const first = await newBuyer('Wait First');
-  const second = await newBuyer('Wait Second');
+  const sellerId = (await (await getRepository()).getListing(id)).sellerId;
+  await book(await newBuyer('Wait First'), id);
+  await book(await newBuyer('Wait Second'), id);
   const third = await newBuyer('Wait Third');
-  await pledge(req({ headers: first.headers, params: { id } }), ctx);
-  await pledge(req({ headers: second.headers, params: { id } }), ctx);
 
-  const queued = await pledge(req({ headers: third.headers, params: { id } }), ctx);
+  assert.match(await bookingRefusal(third, id), /waitlist/, 'full: no more buying');
+  const queued = await toggleWaitlist(req({ headers: third.headers, params: { id } }), ctx);
   assert.equal(queued.status, 200, JSON.stringify(queued.jsonBody));
   assert.equal(queued.jsonBody.preOrder.waitlistCount, 1);
-  assert.equal(queued.jsonBody.preOrder.committed, 2, 'waiting is not being in');
+  assert.equal(queued.jsonBody.preOrder.committed, 2, 'waiting is not booked');
   assert.equal(queued.jsonBody.mine.waitlisted, 1);
-  assert.match(await bookingRefusal(third, id), /waitlist/);
+  assert.equal(queued.jsonBody.mine.accepted, false);
+  assert.ok((await noticesFor(sellerId)).some((r) => r.kind === 'preorder_waitlist' && /Wait Third/.test(r.title)),
+    'the seller hears somebody is waiting');
 
-  // The first books; the second does not pay in time, which frees a place.
-  await createOrder(req({ headers: first.headers, body: { listingId: id } }), ctx);
-  await patchCampaign(id, { pledgeDueAt: lapseDeadline() });
-  const after = (await readPreOrder(req({ headers: third.headers, params: { id } }), ctx)).jsonBody;
-  assert.equal(after.preOrder.waitlistCount, 0);
-  assert.equal(after.mine.waitlisted, null);
-  assert.ok(after.mine.dueAt, 'an offer comes with its own deadline');
-  assert.equal((await noticesFor(third.id)).filter((r) => r.kind === 'preorder_offer').length, 1);
-  assert.equal(await bookingRefusal(third, id), null, 'an offered place can be booked');
+  // A second tap is leaving.
+  const left = await toggleWaitlist(req({ headers: third.headers, params: { id } }), ctx);
+  assert.equal(left.jsonBody.preOrder.waitlistCount, 0);
+  assert.equal(left.jsonBody.mine, null);
 });
 
-await check('the seller admits the waitlist, or lets it go', async () => {
-  const id = await openCampaign(2, 'Admit campaign', { whenFull: 'waitlist' });
-  const people = [];
-  for (const name of ['Admit A', 'Admit B', 'Admit C', 'Admit D', 'Admit E']) people.push(await newBuyer(name));
-  for (const person of people) await pledge(req({ headers: person.headers, params: { id } }), ctx);
+await check('the seller accepts or rejects each person on the waitlist', async () => {
+  const id = await openCampaign(5, 'Accept campaign', { whenFull: 'waitlist' });
+  for (const name of ['Admit A', 'Admit B', 'Admit C', 'Admit D', 'Admit E']) await book(await newBuyer(name), id);
+  const waiters = [];
+  for (const name of ['Waiter F', 'Waiter G', 'Waiter H']) {
+    const person = await newBuyer(name);
+    await toggleWaitlist(req({ headers: person.headers, params: { id } }), ctx);
+    waiters.push(person);
+  }
 
-  const before = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
-  assert.equal(before.waitlistCount, 3);
+  const seller = (await readPreOrder(req({ headers: auth, params: { id } }), ctx)).jsonBody;
+  assert.equal(seller.preOrder.waitlistCount, 3);
+  assert.deepEqual(seller.waitlist.map((entry) => entry.ref.name), ['Waiter F', 'Waiter G', 'Waiter H']);
+  const buyerView = (await readPreOrder(req({ headers: waiters[0].headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(buyerView.waitlist, null, 'only the seller sees who is waiting');
 
-  const admitted = await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'admit', units: 1 } }), ctx);
-  assert.equal(admitted.status, 200, JSON.stringify(admitted.jsonBody));
-  assert.equal(admitted.jsonBody.preOrder.waitlistCount, 2);
-  assert.equal(admitted.jsonBody.preOrder.committed, 3, 'the seller chose to take one more than the threshold');
-  assert.equal((await noticesFor(people[2].id)).filter((r) => r.kind === 'preorder_offer').length, 1);
+  // Accept one: booked goes up past the number, the waitlist goes down.
+  const [f, g] = seller.waitlist;
+  const accepted = await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'admit', entryId: f.id } }), ctx);
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.jsonBody));
+  assert.equal(accepted.jsonBody.preOrder.committed, 6, '6 of 5 booked');
+  assert.equal(accepted.jsonBody.preOrder.waitlistCount, 2);
+  assert.deepEqual(accepted.jsonBody.waitlist.map((entry) => entry.ref.name), ['Waiter G', 'Waiter H']);
+  assert.equal((await noticesFor(waiters[0].id)).filter((r) => r.kind === 'preorder_offer').length, 1);
 
-  const dismissed = await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'dismiss' } }), ctx);
-  assert.equal(dismissed.jsonBody.preOrder.waitlistCount, 0);
-  assert.ok((await noticesFor(people[4].id)).some((r) => r.kind === 'preorder_changed'));
+  // The accepted buyer holds a place, with a day to buy it - and can.
+  const mine = (await readPreOrder(req({ headers: waiters[0].headers, params: { id } }), ctx)).jsonBody.mine;
+  assert.equal(mine.accepted, true);
+  assert.ok(mine.dueAt);
+  assert.equal(await bookingRefusal(waiters[0], id), null, 'an accepted place can be bought');
+  const after = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
+  assert.equal(after.filledCount, 6);
+  assert.equal(after.pledgedCount, 0, 'the place became the order rather than counting twice');
+  assert.equal(after.committed, 6);
+
+  // Reject one: they are let go and told; the last one still waits.
+  const rejected = await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'dismiss', entryId: g.id } }), ctx);
+  assert.equal(rejected.jsonBody.preOrder.waitlistCount, 1);
+  assert.equal(rejected.jsonBody.preOrder.committed, 6);
+  assert.ok((await noticesFor(waiters[1].id)).some((r) => r.kind === 'preorder_changed'));
+  assert.match(await bookingRefusal(waiters[1], id), /waitlist/);
+
+  const gone = await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'admit', entryId: g.id } }), ctx);
+  assert.equal(gone.status, 409, 'somebody rejected is no longer there to accept');
+  const stranger = await decidePreOrder(req({ headers: waiters[2].headers, params: { id }, body: { action: 'admit' } }), ctx);
+  assert.ok(stranger.status === 403 || stranger.status === 401, `got ${stranger.status}`);
+});
+
+await check('with the waitlist off, it keeps taking bookings or stops - nobody queues', async () => {
+  const open = await openCampaign(2, 'Keep-open campaign', { whenFull: 'keep_open' });
+  for (const name of ['Open A', 'Open B']) await book(await newBuyer(name), open);
+  const late = await newBuyer('Open Late');
+  assert.equal(await bookingRefusal(late, open), null, 'still taking bookings');
+  const noQueue = await toggleWaitlist(req({ headers: late.headers, params: { id: open } }), ctx);
+  assert.equal(noQueue.status, 409);
+  assert.equal(noQueue.jsonBody.error, 'preorder_open');
 
   const closed = await openCampaign(2, 'Full-stop campaign', { whenFull: 'close' });
-  await pledge(req({ headers: people[0].headers, params: { id: closed } }), ctx);
-  await pledge(req({ headers: people[1].headers, params: { id: closed } }), ctx);
-  const turnedAway = await pledge(req({ headers: people[2].headers, params: { id: closed } }), ctx);
+  for (const name of ['Stop A', 'Stop B']) await book(await newBuyer(name), closed);
+  const turnedAway = await toggleWaitlist(req({ headers: late.headers, params: { id: closed } }), ctx);
   assert.equal(turnedAway.status, 409);
   assert.equal(turnedAway.jsonBody.error, 'preorder_full');
 });
 
-await check('one last call on the final day, and the recruiter hears who came', async () => {
+await check('one last call on the final day, said once', async () => {
   const id = await openCampaign(10, 'Last call campaign');
-  const recruiter = await newBuyer('Last Recruiter');
-  const recruited = await newBuyer('Last Recruited');
-  await pledge(req({ headers: recruiter.headers, params: { id } }), ctx);
-  await pledge(req({ headers: recruited.headers, params: { id }, body: { via: recruiter.id } }), ctx);
-  const told = (await noticesFor(recruiter.id)).filter((r) => r.kind === 'preorder_brought');
-  assert.equal(told.length, 1);
-  assert.match(told[0].title, /Last Recruited/);
+  const buyer = await newBuyer('Last Caller');
+  await book(buyer, id);
 
   await patchCampaign(id, { cutoffAt: new Date(Date.now() + 6 * 3_600_000).toISOString() });
   await readPreOrder(req({ params: { id } }), ctx);
   await readPreOrder(req({ params: { id } }), ctx);
-  assert.equal((await noticesFor(recruited.id)).filter((r) => r.kind === 'preorder_last_call').length, 1);
+  assert.equal((await noticesFor(buyer.id)).filter((r) => r.kind === 'preorder_last_call').length, 1);
 });
 
 await check('the listing page carries the group, not just the counter', async () => {
   const id = await openCampaign(10, 'Detail campaign');
-  const buyer = await newBuyer('Detail Pledger');
-  await pledge(req({ headers: buyer.headers, params: { id }, body: { listed: true } }), ctx);
+  const buyer = await newBuyer('Detail Buyer');
+  await book(buyer, id);
 
   const page = (await listingDetail(req({ params: { id } }), ctx)).jsonBody;
-  assert.equal(page.preOrder.preOrder.pledgedCount, 1);
-  assert.deepEqual(page.preOrder.people.map((row) => row.ref.name), ['Detail Pledger']);
+  assert.equal(page.preOrder.preOrder.committed, 1);
+  assert.equal(page.preOrder.unlisted, 1);
+  // The seller's page carries the names and the waitlist.
+  const own = (await listingDetail(req({ headers: auth, params: { id } }), ctx)).jsonBody;
+  assert.deepEqual(own.preOrder.people.map((row) => row.ref.name), ['Detail Buyer']);
+  assert.deepEqual(own.preOrder.waitlist, []);
 
   // An ordinary listing has none of it rather than an empty one.
   const plain = await createListing(req({ headers: auth, body: { title: 'No meter', priceMinor: 500 } }), ctx);
@@ -4930,7 +4904,7 @@ await check('the listing page carries the group, not just the counter', async ()
 
 await check('the bar and the list under it are the same set of people', async () => {
   // The one way this feature can lie: counters cached on the listing drifting
-  // from the pledges and orders the roster is drawn from. Checked against the
+  // from the waitlist and orders the roster is drawn from. Checked against the
   // fixtures rather than something built here, because those are the rows that
   // predate the counters and would drift first.
   const board = (await feed(req({ query: { kind: 'pre_order' } }), ctx)).jsonBody.listings;
@@ -4943,11 +4917,11 @@ await check('the bar and the list under it are the same set of people', async ()
     assert.equal(view.committed, view.filledCount + view.pledgedCount, card.id);
 
     const booked = roster.people.filter((row) => row.booked).reduce((n, row) => n + row.units, 0);
-    const pledged = roster.people.filter((row) => !row.booked).reduce((n, row) => n + row.units, 0);
+    const accepted = roster.people.filter((row) => !row.booked).reduce((n, row) => n + row.units, 0);
     // Named people only, so the roster can be short of the count - but never
     // over it, which would mean somebody is on the list and not in the number.
     assert.ok(booked <= view.filledCount, `${card.id}: more booked rows than booked units`);
-    assert.ok(pledged <= view.pledgedCount, `${card.id}: more pledged rows than pledged units`);
+    assert.ok(accepted <= view.pledgedCount, `${card.id}: more accepted rows than accepted units`);
     assert.equal(
       roster.people.length + roster.unlisted >= 1 || view.committed === 0,
       true,

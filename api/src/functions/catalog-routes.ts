@@ -378,7 +378,7 @@ async function listingDetail(request: HttpRequest, _context: InvocationContext) 
       ? await reconcilePreOrder(repository, listing)
       : { listing, pledges: [], orders: [] };
     const preOrder = listing.preOrder
-      ? await rosterOf(repository, settled.listing, settled.pledges, settled.orders, viewer?.id ?? null)
+      ? await rosterOf(repository, settled.listing, settled.pledges, settled.orders, viewer?.id ?? null, await manages())
       : null;
     return { settled, preOrder };
   })();
@@ -1255,7 +1255,8 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
             filledCount: 0,
             cutoffAt: new Date(body.preOrder.cutoffAt).toISOString(),
             whenShort: body.preOrder.whenShort ?? 'cancel',
-            whenFull: body.preOrder.whenFull ?? 'keep_open',
+            // The waitlist is on unless the seller turns it off.
+            whenFull: body.preOrder.whenFull ?? 'waitlist',
             // Already out: there is no date to wait for, whatever else was sent.
             ...(body.preOrder.released === true ? { released: true }
               // A month, never a day: kept as the first of it.
@@ -1865,9 +1866,7 @@ async function createOrder(request: HttpRequest, _context: InvocationContext) {
       autoReleaseAt: null,
       disputeId: null,
     },
-    // Whoever brought them in, if they arrived through a share link - or
-    // whoever brought them in when they first pledged, because the credit
-    // belongs to that moment rather than to the click that finally paid.
+    // Whoever brought them in, if they arrived through a share link.
     broughtBy: await verifiedReferrer(repository, body.via, user.id, listing),
     affiliate,
     fromPost,

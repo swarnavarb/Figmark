@@ -14,14 +14,6 @@
 .meter--social { position: relative; }
 .meter--social .meter__fill { position: absolute; top: 0; bottom: 0; left: 0; height: auto; }
 .meter__fill--booked { background: var(--accent); z-index: 2; }
-.meter__fill--pledged {
-  z-index: 1;
-  background: repeating-linear-gradient(
-    115deg,
-    color-mix(in srgb, var(--accent) 45%, transparent) 0 4px,
-    color-mix(in srgb, var(--accent) 10%, transparent) 4px 9px
-  );
-}
 .fillblock { display: grid; gap: var(--s2); }
 .fillblock__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
 .gap--warn { color: var(--warn); }
@@ -29,13 +21,6 @@
 .gap--dead { color: var(--text-faint); }
 .fillkey { display: flex; flex-wrap: wrap; gap: var(--s1) 10px; align-items: center; }
 .fillkey__booked { background: var(--accent); }
-.fillkey__pledged {
-  background: repeating-linear-gradient(
-    115deg,
-    color-mix(in srgb, var(--accent) 45%, transparent) 0 3px,
-    color-mix(in srgb, var(--accent) 10%, transparent) 3px 7px
-  );
-}
 .pile { display: flex; align-items: center; }
 .pile b.pile__more { background: var(--surface-2); color: var(--text-dim); margin-right: 0; font-size: var(--t-2xs); }
 .roster__row {
@@ -137,6 +122,15 @@
 .buybox__buy:active:not(:disabled) { transform: scale(0.97); }
 .buybox__fine { margin: 0; font-size: var(--t-2xs); color: var(--text-faint); }
 .pocard__title { font-family: var(--display); font-size: var(--t-lg); line-height: 1.15; }
+/* The waitlist count, right under the booked number it feeds. */
+.pocard__wait {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: var(--t-sm); font-weight: var(--w-semi); color: var(--warn);
+}
+/* The seller's waitlist: one row per person, Accept and Reject on each. */
+.pocard__waitlist { display: grid; gap: var(--s2); }
+.pocard__waitlist .roster__row { align-items: center; }
+.buybox__note { margin: 6px 0 0; font-size: var(--t-xs); line-height: 1.45; }
 .pocard__note { margin: 0; font-size: var(--t-sm); color: var(--text-dim); line-height: 1.55; }
 /* The seller's own controls, set apart from what buyers see by a rule above them. */
 .pocard__run { padding-top: var(--s3); border-top: 1px dashed var(--border); font-size: var(--t-sm); }
