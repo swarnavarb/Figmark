@@ -5,6 +5,8 @@ import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { error, handler, json } from './http.js';
 import { notify } from './notify.js';
+import { freeUnits, heldPieceIds, otherHolds } from '../../../shared/stock-holds.js';
+import { piecesLeft } from '../../../shared/pieces.js';
 
 type Repo = Awaited<ReturnType<typeof getRepository>>;
 
@@ -25,6 +27,91 @@ export const RESTOCK_WATCH_MAX = 2000;
 export const FIRST_DIBS_HOURS = 24;
 
 const listingLink = (listing: Pick<Listing, 'id'>) => `/listing/${listing.id}`;
+
+/**
+ * Whether nobody but the holders could buy any of it right now: everything
+ * left is set aside for buyers paying the seller directly.
+ */
+export function allHeld(listing: Listing, viewerOrderId: string | null = null, now = Date.now()): boolean {
+  if (listing.status !== 'active' || otherHolds(listing, viewerOrderId, now).length === 0) return false;
+  if (listing.pieces?.length) {
+    const held = heldPieceIds(listing, viewerOrderId, now);
+    const left = piecesLeft(listing.pieces);
+    return left.length > 0 && left.every((piece) => held.has(piece.id));
+  }
+  if (listing.quantityMode === 'multiple') return false;
+  return listing.quantityAvailable > 0 && freeUnits(listing, viewerOrderId, now) === 0;
+}
+
+/** "Someone is buying this right now", as a reader sees it: when it may be back, and whether the holder is them. */
+export function holdView(listing: Listing, viewerId: string | null, now = Date.now()) {
+  const holds = otherHolds(listing, null, now);
+  const mine = viewerId ? holds.find((hold) => hold.buyerId === viewerId) : undefined;
+  const blocked = allHeld(listing, mine?.orderId ?? null, now);
+  // Nothing to say while some of it is free and none of it is the reader's.
+  if (!mine && !blocked) return null;
+  const others = holds.filter((hold) => hold !== mine).map((hold) => hold.until).sort();
+  return {
+    /** When the reader's own hold ends, or else the soonest other one: if that buyer does not pay, it is back then. */
+    until: mine ? mine.until : others[0]!,
+    mine: Boolean(mine),
+    /** Everything left is set aside for somebody else. */
+    blocked,
+  };
+}
+
+/**
+ * Tell whoever asked that an item somebody was paying for is on sale again:
+ * the buyer it was set aside for did not pay in time. Marks each lapsed hold
+ * told, so this happens once per hold. Returns how many listings it settled.
+ */
+export async function tellHoldsLapsed(repository: Repo, listings: readonly Listing[], now = Date.now()): Promise<number> {
+  let settled = 0;
+  const at = new Date(now).toISOString();
+  for (const listing of listings) {
+    try {
+      let watchers: string[] = [];
+      const saved = await repository.changeListing(listing.id, listing.sellerId, (current) => {
+        const holds = current.stockHolds ?? [];
+        const lapsed = holds.filter((hold) => Date.parse(hold.until) <= now && !hold.toldAt);
+        if (lapsed.length === 0) return null;
+        // Told holds are dropped; those still counting stay.
+        const kept = holds.filter((hold) => Date.parse(hold.until) > now);
+        const next = { ...current, stockHolds: kept };
+        // Back on sale only if some of it is buyable now: the seller may have sold it elsewhere meanwhile.
+        const back = next.status === 'active' && !isExpiredAt(next, now) && (next.pieces?.length
+          ? piecesLeft(next.pieces).some((piece) => !heldPieceIds(next, null, now).has(piece.id))
+          : next.quantityMode === 'multiple' || freeUnits(next, null, now) > 0);
+        watchers = back ? next.restockWatch ?? [] : [];
+        return back ? { ...next, restockWatch: [] } : next;
+      });
+      if (!saved) continue;
+      settled += 1;
+      if (watchers.length > 0) {
+        const shop = await repository.getUserById(saved.sellerId);
+        const shopName = shop?.sellerProfile?.storefrontName ?? 'The shop';
+        await notify(repository, watchers, {
+          kind: 'back_in_stock',
+          title: `Available again: ${saved.title}`,
+          body: `The buyer at ${actorName(shopName)} did not finish paying, so it is on sale again. You asked to be told.`,
+          link: listingLink(saved),
+        });
+      }
+    } catch {
+      /* Still lapsed and untold: the next run tries again. */
+    }
+  }
+  return settled;
+}
+
+/** Holds lapsed since the last run, for the clock. */
+export async function sweepLapsedHolds(repository: Repo, now = Date.now()): Promise<number> {
+  return tellHoldsLapsed(repository, await repository.listListingsWithLapsedHolds(new Date(now).toISOString(), 200), now);
+}
+
+function isExpiredAt(listing: Listing, now: number): boolean {
+  return Boolean(listing.expiresAt && Date.parse(listing.expiresAt) <= now);
+}
 
 /** The reader's side of an item's back-in-stock list. */
 export function restockView(listing: Listing, viewerId: string | null) {
@@ -107,8 +194,10 @@ function rupees(minor: number): string {
 }
 
 /**
- * POST /api/listings/{id}/restock-alert - `{ on }`: be told when this sold-out
- * item is back, or stop. Not on your own item, and only while it is sold out.
+ * POST /api/listings/{id}/restock-alert - `{ on }`: be told when this item is
+ * back, or stop. Not on your own item; only while it is sold out, or while
+ * somebody else is paying for the last of it - then they are told if that
+ * buyer does not finish, or, if they do, when the shop puts it on sale again.
  */
 async function restockAlert(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
@@ -125,7 +214,8 @@ async function restockAlert(request: HttpRequest, _context: InvocationContext) {
     return error(400, 'invalid_body', 'Request body must be JSON.');
   }
   const on = body.on !== false;
-  if (on && listing.status !== 'sold_out') return error(409, 'in_stock', 'It is on sale now - no need to wait.');
+  // Sold out, or everything left is set aside for somebody paying for it right now.
+  if (on && listing.status !== 'sold_out' && !allHeld(listing)) return error(409, 'in_stock', 'It is on sale now - no need to wait.');
   if (on && (listing.restockWatch ?? []).length >= RESTOCK_WATCH_MAX) {
     return error(409, 'too_many', 'Too many people are waiting on this one already.');
   }

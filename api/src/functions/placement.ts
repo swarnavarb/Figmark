@@ -15,6 +15,9 @@ import { notify, orderNames } from './notify.js';
 import { holdsPlace, preOrderMoneyMoved, reconcilePreOrder } from './preorder.js';
 import { storeCreditLeft } from '../../../shared/play.js';
 import { refreshLoyaltyOff } from '../loyalty.js';
+import {
+  blockedByHold, freeUnits, HOLD_MESSAGE, HOLD_MINUTES, holdsStock, LAPSE_WINDOW_HOURS, MAX_LAPSES, MAX_LIVE_HOLDS, pruneHolds,
+} from '../../../shared/stock-holds.js';
 
 type Repo = Awaited<ReturnType<typeof getRepository>>;
 
@@ -28,7 +31,7 @@ const HOW_TEXT: Record<PlacedHow, string> = {
 
 /** Why a checkout could not be placed. `price_changed` means: look again, then pay. */
 export interface Refusal {
-  code: 'unavailable' | 'price_changed';
+  code: 'unavailable' | 'price_changed' | 'too_many_holds' | 'holds_paused';
   message: string;
 }
 
@@ -85,13 +88,20 @@ export function unavailableReason(listing: Listing | null, order: Order): string
       if (!now) return `${piece.title} is no longer for sale.`;
       if (isPieceSold(now) && now.soldOrderId !== order.id) return `${piece.title} has just sold. Pick again from what is left.`;
     }
-    return null;
+    return blockedByHold(listing, order) ? HELD_REFUSAL : null;
   }
   if (!isMultiple(listing) && order.quantity > listing.quantityAvailable) {
     return listing.quantityAvailable > 0 ? `Only ${listing.quantityAvailable} left.` : 'This item has sold out.';
   }
+  if (blockedByHold(listing, order)) {
+    const free = freeUnits(listing, order.id);
+    return free > 0 ? `Only ${free} left right now. ${HELD_REFUSAL}` : HELD_REFUSAL;
+  }
   return null;
 }
+
+/** Said to anybody who cannot buy because another buyer is paying for it right now. */
+export const HELD_REFUSAL = `${HOLD_MESSAGE} If they don't finish paying, it comes back on sale within ${HOLD_MINUTES} minutes.`;
 
 /**
  * Why this buyer cannot book this pre-order now, or null when they can.
@@ -260,6 +270,9 @@ export async function placeOrder(
     };
   }
   if (listing.privateFor) order.privateDeal = true;
+  // Whatever was set aside for paying is now the order's own stock.
+  order.stockHold = null;
+  order.lapsedHolds = undefined;
 
   // Whoever's link brought the buyer, if the checkout opened before they
   // followed it - the account remembers, so the credit is not lost.
@@ -606,4 +619,95 @@ export async function returnKeptCredit(repository: Repo, order: Order, actorId: 
   const totalMinor = orderTotalMinor(order);
   order.paymentStatus = paidMinor === 0 ? 'unpaid' : paidMinor >= totalMinor ? 'paid' : 'partially_paid';
   return returned;
+}
+
+/** What setting stock aside came to. `until` is null when nothing needs holding. */
+export type HoldResult = { until: string | null } | Refusal;
+
+/**
+ * Set the stock aside for this checkout while its buyer pays the seller
+ * directly, before they are shown where to send the money.
+ *
+ * The write is checked, so of two buyers pressing at the same moment for the
+ * last one, exactly one gets it; the other is told somebody is buying it,
+ * before they have sent anything. Asking again while the hold is live answers
+ * with the same hold: it is never stretched, so one buyer cannot keep an item
+ * off sale by pressing again.
+ */
+export async function holdStock(repository: Repo, order: Order): Promise<HoldResult> {
+  if (order.placedAt !== null) return { until: null };
+  if (holdsStock(order)) return { until: order.stockHold!.until };
+
+  let fetched = await repository.getListing(order.listingId);
+  if (fetched?.preOrder) fetched = (await reconcilePreOrder(repository, fetched)).listing;
+  const unavailable = unavailableReason(fetched, order);
+  if (unavailable) return { code: 'unavailable', message: unavailable };
+  const listing = fetched!;
+  const shopClosed = shopRefusal((await repository.getUserById(order.sellerId))?.sellerProfile?.orderStatus);
+  if (shopClosed) return { code: 'unavailable', message: shopClosed };
+  const preOrderRefused = await preOrderBlock(repository, listing, order);
+  if (preOrderRefused) return { code: 'unavailable', message: preOrderRefused };
+  // Nothing runs out on an item that never sells out.
+  if (isMultiple(listing) && !order.pieces?.length) return { until: null };
+
+  // One buyer must not be able to keep many items off sale.
+  const now = Date.now();
+  const mine = (await repository.listOrdersForBuyer(order.buyerId))
+    .filter((other) => other.id !== order.id && other.placedAt === null);
+  if (mine.filter((other) => holdsStock(other, now)).length >= MAX_LIVE_HOLDS) {
+    return {
+      code: 'too_many_holds',
+      message: `You already have ${MAX_LIVE_HOLDS} items set aside while you pay. Finish one of those first.`,
+    };
+  }
+  const since = now - LAPSE_WINDOW_HOURS * 3_600_000;
+  const lapses = [...mine, order]
+    .flatMap((other) => [...(other.lapsedHolds ?? []), ...(other.stockHold && !holdsStock(other, now) ? [other.stockHold.until] : [])])
+    .filter((at) => Date.parse(at) > since)
+    .sort();
+  if (lapses.length >= MAX_LAPSES) {
+    const reopens = new Date(Date.parse(lapses[lapses.length - MAX_LAPSES]!) + LAPSE_WINDOW_HOURS * 3_600_000);
+    return {
+      code: 'holds_paused',
+      message: `${MAX_LAPSES} items were set aside for you and not paid for in time, so paying the seller directly is paused `
+        + `until ${reopens.toUTCString().slice(0, 22)} UTC. You can still book.`,
+    };
+  }
+
+  const until = new Date(now + HOLD_MINUTES * 60_000).toISOString();
+  const held = await repository.changeListing(listing.id, listing.sellerId, (current) => {
+    // Checked again on what is stored now: another buyer may have just won it.
+    if (unavailableReason(current, order)) return null;
+    const kept = pruneHolds(current, order.id, now);
+    return {
+      ...kept,
+      stockHolds: [...(kept.stockHolds ?? []), {
+        orderId: order.id,
+        buyerId: order.buyerId,
+        units: order.pieces?.length ? 0 : order.quantity,
+        ...(order.pieces?.length ? { pieceIds: order.pieces.map((piece) => piece.id) } : {}),
+        until,
+        toldAt: null,
+      }],
+    };
+  });
+  if (!held) {
+    const again = await repository.getListing(order.listingId);
+    return { code: 'unavailable', message: unavailableReason(again, order) ?? HELD_REFUSAL };
+  }
+
+  // A hold that lapsed on this checkout before counts against the buyer.
+  if (order.stockHold) order.lapsedHolds = [...(order.lapsedHolds ?? []), order.stockHold.until].slice(-MAX_LAPSES);
+  order.stockHold = { until };
+  order.updatedAt = new Date().toISOString();
+  await repository.updateOrder(order);
+  return { until };
+}
+
+/** Give back what this checkout set aside: it was deleted, or its buyer gave up. */
+export async function releaseHold(repository: Repo, order: Order): Promise<void> {
+  if (!order.stockHold) return;
+  await repository.changeListing(order.listingId, order.sellerId, (current) =>
+    (current.stockHolds ?? []).some((hold) => hold.orderId === order.id) ? pruneHolds(current, order.id) : null,
+  ).catch(() => null);
 }

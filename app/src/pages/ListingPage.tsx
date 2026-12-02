@@ -246,6 +246,8 @@ export function ListingPage() {
   const linkOff = data.affiliate?.referredBy && !data.isOwn ? data.affiliate.buyerOffMinor ?? 0 : 0;
 
   const inStock = isMultiple(listing) || listing.quantityAvailable > 0;
+  // Everything left is set aside for somebody paying the seller right now.
+  const heldByOther = Boolean(data.stockHold?.blocked && !data.stockHold.mine && !data.isOwn);
   // What can be bought from here at all: not the shop's own, not taken down or expired.
   const buyable = !data.isOwn && listing.status !== 'archived' && !isExpired(listing);
   // A full pre-order with the waitlist on: buyers join the waitlist instead of
@@ -419,14 +421,14 @@ export function ListingPage() {
               {busy ? <span className="buybox__opening">Working on it</span> : <>{lockMark}{onWaitlist && <Icon name="check" size={16} />} {waitlistLabel}</>}
             </button>
           ) : (
-            <button className={`btn btn--lg buybox__buy${lock}`} onClick={gate(() => buy(), 'Sign in to buy this item.')}
-              disabled={busy || !inStock}>
-              {busy ? <span className="buybox__opening">Working on it</span> : <>{lockMark}{listing.preOrder ? (pre?.mine?.accepted ? 'Buy your place' : 'Buy a place now') : 'Buy now'}</>}
+            <button className={`btn btn--lg buybox__buy${lock}${heldByOther ? ' is-shut' : ''}`} onClick={gate(() => buy(), 'Sign in to buy this item.')}
+              disabled={busy || !inStock || heldByOther}>
+              {busy ? <span className="buybox__opening">Working on it</span> : heldByOther ? 'Someone is buying this' : <>{lockMark}{listing.preOrder ? (pre?.mine?.accepted ? 'Buy your place' : 'Buy a place now') : 'Buy now'}</>}
             </button>
           )}
           {!shut && !byPiece && !waitlistMode && !bookingsClosed && (
             <button type="button" className={`btn btn--ghost buybox__cart${lock}`} aria-label="Add to cart" title="Add to cart"
-              onClick={gate(() => addToCart(), 'Sign in to add it to your cart.')} disabled={busy || !inStock}>
+              onClick={gate(() => addToCart(), 'Sign in to add it to your cart.')} disabled={busy || !inStock || heldByOther}>
               <Svg name="cart" size={18} />
             </button>
           )}
@@ -455,9 +457,24 @@ export function ListingPage() {
             : <>Stocked from a poll: the people who voted get first dibs until <b>{formatDateTime(data.firstDibs.until)}</b>. Then anybody can buy.</>}
         </p>
       )}
-      {/* Sold out: be told the moment it is back, instead of checking. */}
-      {!data.isOwn && listing.status === 'sold_out' && !isExpired(listing) && (
-        <RestockButton listingId={listing.id} initial={data.restockAlert ?? { on: false, count: 0 }} lock={lock} />
+      {/* Somebody is paying the seller for the last of it right now. It stays
+          on show; nobody else can start paying until they finish or run out of time. */}
+      {heldByOther && data.stockHold && (
+        <p className="notice notice--warn buybox__dibs">
+          🛒 <b>Someone is buying this right now.</b> If they don't finish paying, it comes back on sale
+          at <b>{new Date(data.stockHold.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</b>.
+        </p>
+      )}
+      {data.stockHold?.mine && !data.isOwn && (
+        <p className="notice notice--ok buybox__dibs">
+          ⏳ Set aside for you until <b>{new Date(data.stockHold.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</b>.
+          Finish paying from your cart.
+        </p>
+      )}
+      {/* Sold out, or held by somebody else: be told the moment it is back, instead of checking. */}
+      {!data.isOwn && (listing.status === 'sold_out' || heldByOther) && !isExpired(listing) && (
+        <RestockButton listingId={listing.id} initial={data.restockAlert ?? { on: false, count: 0 }} lock={lock}
+          held={heldByOther} />
       )}
       {/* A question, a bargain, "is it still there" - asked with the item
           attached, so the shop knows exactly which one. */}
@@ -1270,10 +1287,12 @@ function spotsLeft(spec: ShareSpec): string {
  * shop puts stock back the bell rings. How many are waiting is shown, which
  * is also something the shop reads.
  */
-function RestockButton({ listingId, initial, lock }: {
+function RestockButton({ listingId, initial, lock, held = false }: {
   listingId: string;
   initial: { on: boolean; count: number };
   lock: string;
+  /** Somebody else is paying for it: told if they do not finish, or when the seller puts it on sale again. */
+  held?: boolean;
 }) {
   const { gate } = useSession();
   const [state, setState] = useState(initial);
@@ -1297,8 +1316,13 @@ function RestockButton({ listingId, initial, lock }: {
     <div className="buybox__restock">
       <button type="button" className={`btn btn--block ${state.on ? 'btn--quiet' : 'btn--ghost'}${lock}`} aria-pressed={state.on}
         disabled={busy} onClick={gate(() => void toggle(), 'Sign in to be told when it is back.')}>
-        🔔 {state.on ? 'We will tell you when it is back' : 'Tell me when it is back'}
+        🔔 {held
+          ? state.on ? 'We will tell you if it becomes available' : 'Notify me if it becomes available'
+          : state.on ? 'We will tell you when it is back' : 'Tell me when it is back'}
       </button>
+      {held && state.on && (
+        <small className="faint">If this buyer does not finish, or the seller puts it on sale again later.</small>
+      )}
       {state.count > 0 && (
         <small className="faint">{state.count === 1 ? '1 person is' : `${state.count} people are`} waiting for it</small>
       )}
