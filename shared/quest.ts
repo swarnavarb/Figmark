@@ -1,6 +1,6 @@
 import type { Listing, QuestState, WantTally } from './models.js';
 import { FORUM_UNLOCK_LEVELS } from './enums.js';
-import { clockEndsAt } from './preorder.js';
+import { clockEndsAt, isTakingBookings } from './preorder.js';
 
 /**
  * The collector game, as rules.
@@ -101,6 +101,8 @@ export function listingRarity(listing: RarityInput, now: number = Date.now()): L
   }
 
   let heat = sold * 8 + likes * 1.5 + views * 0.05 + fill * 40;
+  // A pre-order nobody can book any more is not news, nor nearly full to join.
+  const bookingClosed = Boolean(listing.preOrder) && !isTakingBookings(listing.preOrder, now);
 
   // A pre-order's clock is its booking cutoff, and stops once bookings close.
   const endsAt = clockEndsAt(listing, now);
@@ -119,7 +121,7 @@ export function listingRarity(listing: RarityInput, now: number = Date.now()): L
 
   if (sold >= 5) reasons.push('Selling fast');
   if (likes >= 25) reasons.push('Most saved');
-  if (fill >= 0.8 && fill < 1) reasons.push('Almost full');
+  if (fill >= 0.8 && fill < 1 && !bookingClosed) reasons.push('Almost full');
   if (scarce) reasons.push(`Only ${left} left`);
   if (hoursLeft !== null && hoursLeft <= 72) reasons.push(hoursLeft < 1 ? 'Last hour' : `Ends in ${formatHours(hoursLeft)}`);
 
@@ -130,7 +132,7 @@ export function listingRarity(listing: RarityInput, now: number = Date.now()): L
   const lastCall = hoursLeft !== null && hoursLeft <= 6 && heat >= 20;
   if (heat >= LEGENDARY_HEAT || fill >= 0.9 || lastCall) tier = 'legendary';
   else if (heat >= EPIC_HEAT || fill >= 0.6 || (hoursLeft !== null && hoursLeft <= 72 && heat >= 15)) tier = 'epic';
-  else {
+  else if (!bookingClosed) {
     const fresh = [listing.createdAt, listing.restockedAt]
       .filter((at): at is string => Boolean(at))
       .some((at) => now - Date.parse(at) <= NEW_WINDOW_HOURS * 3_600_000);
