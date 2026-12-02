@@ -36,6 +36,7 @@ try {
 const {
   CONTAINER_LIST,
   RETIRED_CONTAINERS,
+  DROPPED_CONTAINERS,
   containerBody,
   DATABASE_NAME,
   SHARED_THROUGHPUT_RU,
@@ -109,6 +110,16 @@ console.log(
 // emptied into its new home and deleted first, before a new definition asks
 // for the slot it frees.
 const existing = new Set((await database.containers.readAll().fetchAll()).resources.map((container) => container.id));
+// Dropped containers hold nothing worth moving: deleted outright.
+for (const name of DROPPED_CONTAINERS) {
+  if (!existing.has(name)) {
+    console.log(`  dropped   ${name.padEnd(10)} already gone`);
+    continue;
+  }
+  await database.container(name).delete();
+  existing.delete(name);
+  console.log(`  dropped   ${name.padEnd(10)} deleted`);
+}
 for (const retired of RETIRED_CONTAINERS) {
   if (!existing.has(retired.name)) {
     console.log(`  retired   ${retired.name.padEnd(10)} already gone`);

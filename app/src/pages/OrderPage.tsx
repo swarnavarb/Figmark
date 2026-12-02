@@ -1113,7 +1113,7 @@ function OrderMoment({ data, state }: { data: OrderTracking; state: OrderState }
       headline: 'I\'m in on this pre-order',
       caption: left > 0
         ? `I just booked a spot in this pre-order on Figmark - ${left} spot${left === 1 ? '' : 's'} left. Join me before it fills 👇`
-        : `I'm in on this pre-order on Figmark 🎟`,
+        : `I booked a place in this pre-order on Figmark 🎟`,
       title: 'You\'re in! Help it fill', note: 'Pre-orders ship when they fill. Every friend who joins gets it moving - and counts for your quests.',
     },
     purchased: {

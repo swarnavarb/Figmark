@@ -158,12 +158,11 @@ export const CONTAINERS = {
       'Opinions left on somebody\'s page, read as "everything said about this account", which is exactly one partition. Separate from `reviews` because these are not earned by a transaction and must never be averaged in with the ones that are - and because the unique key differs: one per author here, one per order there.',
     uniqueKeyPaths: [['/authorId']],
   },
-  pledges: {
-    name: 'pledges',
+  waitlist: {
+    name: 'waitlist',
     partitionKeyPath: '/listingId',
     rationale:
-      'A campaign and everyone in it are read together - to draw the meter, to name the roster, and to call the pledges in when it fills - which is exactly one partition. One per person per campaign, enforced by the unique key rather than by remembering to check: a bar anyone can push twice measures enthusiasm, not demand.',
-    uniqueKeyPaths: [['/userId']],
+      'A full pre-order and everyone waiting on it are read together - to count the waitlist, to show the seller who is waiting, and to accept or reject them - which is exactly one partition. One entry per person per pre-order, by its id rather than a unique key, so somebody turned away can join again on the same document.',
   },
   routes: {
     name: 'routes',
@@ -277,6 +276,14 @@ export const CONTAINER_LIST: ContainerDefinition[] = Object.values(CONTAINERS);
  * then deletes it, before it creates anything new - so the slot is free by the
  * time the container that replaces it is created.
  */
+/**
+ * Containers whose data has no further use: dropped, contents and all, the
+ * next time the API starts - before any new container is created, since the
+ * database holds at most 25. `pledges` held the free "I'm in" pledges of the
+ * first group pre-orders, removed in favour of the waitlist.
+ */
+export const DROPPED_CONTAINERS = ['pledges'] as const;
+
 export const RETIRED_CONTAINERS = [
   {
     name: 'sessions',

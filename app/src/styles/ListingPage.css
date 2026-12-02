@@ -15,14 +15,8 @@
 .meter--social .meter__fill { position: absolute; top: 0; bottom: 0; left: 0; height: auto; }
 .meter__fill--booked { background: var(--accent); z-index: 2; }
 .fillblock { display: grid; gap: var(--s2); }
-.fillblock__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
-.gap--warn { color: var(--warn); }
-.gap--ok { color: var(--ok); }
-.gap--dead { color: var(--text-faint); }
 .fillkey { display: flex; flex-wrap: wrap; gap: var(--s1) 10px; align-items: center; }
 .fillkey__booked { background: var(--accent); }
-.pile { display: flex; align-items: center; }
-.pile b.pile__more { background: var(--surface-2); color: var(--text-dim); margin-right: 0; font-size: var(--t-2xs); }
 .post__foot { display: flex; align-items: center; gap: 14px; color: var(--text-faint); font-size: var(--t-xs); }
 .lp__private {
   display: flex; align-items: center; gap: var(--s3); margin: 10px 0; padding: var(--s3) 14px; border-radius: var(--r-lg);
@@ -124,7 +118,6 @@
 .meter.is-hot .meter__fill { background: linear-gradient(135deg, var(--coral), var(--warn)); }
 .meter.is-full .meter__fill { background: var(--grad-play); }
 /* Dashed: they are in, but they have not paid. The bar says the same thing. */
-.pile b.pile__soft { border-style: dashed; border-color: var(--text-faint); opacity: 0.8; }
 .lp__title { margin: 0; font-family: var(--display); font-size: clamp(26px, 4vw, 38px); line-height: 1.1; letter-spacing: -0.02em; }
 .buybox__price { font-family: var(--display); font-size: calc(30px * var(--text-scale)); font-weight: var(--w-bold); letter-spacing: -0.03em; line-height: 1; }
 .buybox__was { font-size: var(--t-md); font-weight: var(--w-medium); color: var(--text-faint); letter-spacing: 0; }

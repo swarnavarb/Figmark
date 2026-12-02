@@ -59,7 +59,7 @@ export function ListingPage() {
   // Anything here a guest reaches for opens the sign-in popup; they stay on this item.
   const lock = user ? '' : ' is-locked';
   const lockMark = user ? null : <span className="lockmark" aria-hidden="true">🔒</span>;
-  // Who sent them here, if anybody. Carried into the pledge and the order so
+  // Who sent them here, if anybody. Carried into the order so
   // whoever recruited them is credited for it - the only thing that makes
   // sharing a group-buy worth a person's own reputation.
   const [params] = useSearchParams();
@@ -1206,7 +1206,7 @@ function listingShareSpec(data: ListingDetail): ShareSpec {
   const { listing, seller } = data;
   const lead = [...(listing.photos ?? [])].sort((a, b) => Number(Boolean(b.isPrimary)) - Number(Boolean(a.isPrimary)))[0]?.url ?? null;
   const pre = listing.preOrder && listing.preOrder.fillThreshold > 0 ? listing.preOrder : null;
-  const joined = pre ? Math.min(pre.fillThreshold, pre.filledCount + (pre.pledgedCount ?? 0)) : 0;
+  const joined = pre ? Math.min(pre.fillThreshold, pre.filledCount) : 0;
   const left = pre ? pre.fillThreshold - joined : 0;
   const filling = Boolean(pre && left > 0);
   const shop = seller?.storefrontName ?? 'Figmark';

@@ -9,10 +9,10 @@ import { createHash } from 'node:crypto';
 import { CosmosClient, type Container, type ContainerRequest, type Database, type IndexingPolicy } from '@azure/cosmos';
 import { DefaultAzureCredential } from '@azure/identity';
 import type { BackendKind, DemoAccount } from '../../../shared/contracts.js';
-import { CONTAINER_LIST, CONTAINERS, RETIRED_CONTAINERS, containerBody } from '../../../shared/containers.js';
+import { CONTAINER_LIST, CONTAINERS, DROPPED_CONTAINERS, RETIRED_CONTAINERS, containerBody } from '../../../shared/containers.js';
 import type {
   ClientDevice,
-  Dispute, Follow, Forum, Like, Listing, ListingComment, Lot, Message, Order, Pledge, Post, Notification, PowerSale, Review, SiteContent, StoreReview, User, Want, WantOffer, WantSeeker,
+  Dispute, Follow, Forum, WaitlistEntry, Like, Listing, ListingComment, Lot, Message, Order, Post, Notification, PowerSale, Review, SiteContent, StoreReview, User, Want, WantOffer, WantSeeker,
 } from '../../../shared/models.js';
 import { handleKey } from '../../../shared/handles.js';
 import type { StoreKind } from '../../../shared/service-stores.js';
@@ -140,6 +140,7 @@ export class CosmosRepository implements Repository {
     // idempotent, and removes the manual step from between a deploy and a
     // working feature.
     const containers = await this.ensureContainers();
+    await this.stripPledgeFields();
     let created = '';
     if (containers.created.length > 0) {
       created = ` Created missing container(s): ${containers.created.join(', ')}.`;
@@ -201,6 +202,28 @@ export class CosmosRepository implements Repository {
    * refused create leaves a feature broken, and the whole point is that the
    * status page says which one rather than every request answering 500.
    */
+  /**
+   * Pre-orders written while pledges existed carry their counters. Stripped
+   * once: after that the query finds nothing. Best effort - a failure here
+   * must not keep the API from starting, and nothing reads these fields.
+   */
+  private async stripPledgeFields(): Promise<void> {
+    try {
+      const { resources } = await this.container('listings').items.query<Listing>({
+        query: 'SELECT * FROM c WHERE IS_DEFINED(c.preOrder.pledgedCount) OR IS_DEFINED(c.preOrder.pledgeDueAt)',
+      }).fetchAll();
+      for (const listing of resources) {
+        const stale = listing.preOrder as (Record<string, unknown> | null | undefined);
+        if (!stale || (!('pledgedCount' in stale) && !('pledgeDueAt' in stale))) continue;
+        const { pledgedCount: _count, pledgeDueAt: _due, ...preOrder } =
+          listing.preOrder as NonNullable<Listing['preOrder']> & { pledgedCount?: unknown; pledgeDueAt?: unknown };
+        await this.container('listings').items.upsert<Listing>({ ...listing, preOrder });
+      }
+    } catch {
+      // Left for the next start.
+    }
+  }
+
   private async ensureContainers(): Promise<{ created: string[]; missing: string[]; failure: string | null }> {
     let present: Set<string>;
     try {
@@ -219,6 +242,17 @@ export class CosmosRepository implements Repository {
     const created: string[] = [];
     const missing: string[] = [];
     let failure: string | null = null;
+    // Dropped containers go first: their data has no further use, and their
+    // slot under the 25-container ceiling may be what a new one needs.
+    for (const name of DROPPED_CONTAINERS) {
+      if (!present.has(name)) continue;
+      try {
+        await this.database.container(name).delete();
+        present.delete(name);
+      } catch {
+        // Refused (a data-plane identity cannot drop): left for provisioning.
+      }
+    }
     for (const definition of CONTAINER_LIST) {
       if (present.has(definition.name)) continue;
       try {
@@ -1412,31 +1446,30 @@ export class CosmosRepository implements Repository {
     return resources[0] ?? 0;
   }
 
-  async listPledges(listingId: string): Promise<Pledge[]> {
-    const { resources } = await this.container('pledges')
-      .items.query<Pledge>({ query: 'SELECT * FROM c ORDER BY c.createdAt ASC' }, { partitionKey: listingId })
+  async listWaitlist(listingId: string): Promise<WaitlistEntry[]> {
+    const { resources } = await this.container('waitlist')
+      .items.query<WaitlistEntry>({ query: 'SELECT * FROM c ORDER BY c.createdAt ASC' }, { partitionKey: listingId })
       .fetchAll();
     return resources;
   }
 
-  async savePledge(pledge: Pledge): Promise<Pledge> {
-    const { resource } = await this.container('pledges').items.upsert<Pledge>(pledge);
+  async saveWaitlistEntry(entry: WaitlistEntry): Promise<WaitlistEntry> {
+    const { resource } = await this.container('waitlist').items.upsert<WaitlistEntry>(entry);
     return resource!;
   }
 
-  async deletePledge(id: string, listingId: string): Promise<void> {
+  async deleteWaitlistEntry(id: string, listingId: string): Promise<void> {
     try {
-      await this.container('pledges').item(id, listingId).delete();
+      await this.container('waitlist').item(id, listingId).delete();
     } catch (error) {
-      // Leaving is idempotent: a second tap on "I'm in" must not answer 500.
+      // Leaving is idempotent: a second tap must not answer 500.
       if (!isNotFound(error)) throw error;
     }
   }
 
-  async listPledgedListingIds(userId: string): Promise<string[]> {
-    // Cross-partition, and small: bounded by how many campaigns one person has
-    // joined, not by how many exist.
-    const { resources } = await this.container('pledges')
+  async listWaitlistListingIds(userId: string): Promise<string[]> {
+    // Cross-partition, and small: bounded by how many waitlists one person is on.
+    const { resources } = await this.container('waitlist')
       .items.query<string>({
         query: 'SELECT VALUE c.listingId FROM c WHERE c.userId = @userId',
         parameters: [{ name: '@userId', value: userId }],
@@ -1624,7 +1657,7 @@ export class CosmosRepository implements Repository {
   /**
    * What only made sense with the account: its notices, saves, hunts, who it
    * followed and who followed it, and what was said about it. What it took
-   * part in on somebody else's page - a pledge, an answer to a hunt, a review
+   * part in on somebody else's page - a waitlist place, an answer to a hunt, a review
    * it wrote - stays, the way its orders do: those are counted there.
    */
   private async deleteBelongings(userId: string): Promise<void> {
@@ -1681,7 +1714,7 @@ export class CosmosRepository implements Repository {
     // Its thread and its campaign have nothing left to hang from; the saves
     // pointing at it would only ever be skipped.
     await this.deleteMatching('comments', { query: 'SELECT c.id, c.listingId AS pk FROM c' }, id);
-    await this.deleteMatching('pledges', { query: 'SELECT c.id, c.listingId AS pk FROM c' }, id);
+    await this.deleteMatching('waitlist', { query: 'SELECT c.id, c.listingId AS pk FROM c' }, id);
     await this.deleteMatching('likes', {
       query: 'SELECT c.id, c.userId AS pk FROM c WHERE c.listingId = @listingId',
       parameters: [{ name: '@listingId', value: id }],

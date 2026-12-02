@@ -95,7 +95,7 @@ export function listingRarity(listing: RarityInput, now: number = Date.now()): L
 
   let fill = 0;
   if (listing.preOrder && listing.preOrder.fillThreshold > 0) {
-    const committed = listing.preOrder.filledCount + (listing.preOrder.pledgedCount ?? 0);
+    const committed = listing.preOrder.filledCount;
     fill = Math.min(1, committed / listing.preOrder.fillThreshold);
   }
 
@@ -355,7 +355,6 @@ export interface QuestFacts {
   posts: { createdAt: string }[];
   /** Wanted posts, counted as they were posted (see WantTally). */
   wants: WantTally;
-  pledges: number;
   disputesLost: number;
   /** XP community managers' approved decisions took away. */
   penaltyXp?: number;
@@ -1193,7 +1192,7 @@ const STICKERS: readonly StickerDef[] = [
   { id: 'backer', name: 'Backer', hue: 'violet', glyph: 'bolt', tiers: [1, 5, 25, 75, 200],
     meaning: 'Helps pre-orders reach their goal, so shops can import things the community wants.',
     how: 'Join pre-orders',
-    have: ({ facts }) => facts.orders.filter((order) => order.preOrder).length + facts.pledges },
+    have: ({ facts }) => facts.orders.filter((order) => order.preOrder).length },
   { id: 'early-backer', name: 'Early Backer', hue: 'lime', glyph: 'clock', tiers: [1, 5, 15, 40, 100],
     meaning: `Gets into pre-orders in their first ${EARLY_BACK_HOURS} hours - the push that tells a shop the import is worth it.`,
     how: `Join pre-orders within ${EARLY_BACK_HOURS} hours of them opening`,

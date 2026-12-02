@@ -697,7 +697,7 @@ async function sellDashboard(request: HttpRequest, _context: InvocationContext) 
   const monthAgo = new Date(now - 30 * dayMs).toISOString();
   const twoMonthsAgo = new Date(now - 60 * dayMs).toISOString();
   const placed = figures.filter((order) => isPlaced(order));
-  // A booking the seller has not yet said yes to is a pledge, not a sale.
+  // A booking the seller has not yet said yes to is a promise, not a sale.
   const sold = placed.filter((order) => !isCancelledLike(order.status) && order.status !== 'cancelled_reversed'
     && !awaitingAcceptance(order));
   const value = (order: (typeof figures)[number]) => order.quantity * order.unitPriceMinor;

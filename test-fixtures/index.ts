@@ -10,7 +10,7 @@ import type { Fixtures } from '../api/src/data/memory-repository.js';
 import {
   ARTIST_EMAIL, DEMO_EMAIL, DEMO_PASSWORD, DEMO_PHONE, FORWARDER_EMAIL, HANDLER_EMAIL, MANAGER_EMAIL, PACKER_EMAIL,
   seedComments, seedDisputes, seedFollows, seedForums, seedLikes, seedListings, seedLiveSale, seedLotBuyers,
-  seedLotOrders, seedLots, seedOpenLot, seedOrders, seedPledges, seedPosts, seedReviews, seedShippedLot, seedUsers,
+  seedLotOrders, seedLots, seedOpenLot, seedOrders, seedWaitlist, seedPosts, seedReviews, seedShippedLot, seedUsers,
   seedWantOffers, seedWants,
 } from './seed.js';
 import { seedFeedDemoPosts } from './seed-feed-demo.js';
@@ -44,7 +44,7 @@ export function fixtureSet(): Fixtures {
     disputes: seedDisputes(),
     wants: seedWants(),
     wantOffers: seedWantOffers(),
-    pledges: seedPledges(),
+    waitlist: seedWaitlist(),
     // The accounts that can actually be signed into: the shop, the two people
     // who work its lots at either end of the water, and a community manager.
     demoAccounts: [

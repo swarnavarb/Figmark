@@ -1081,7 +1081,7 @@ code, kbd, samp, pre {
 /*
  * The fill gets more energetic the closer the lot is to going.
  *
- * Empty is a calm blue-violet; as pledges land it warms through pink toward
+ * Empty is a calm blue-violet; as bookings land it warms through pink toward
  * coral, and a full lot lights up in lime and holds there. The gradient is
  * painted at a fixed width and revealed by a transform rather than by
  * animating `width`, which was thrashing layout on every frame.
@@ -1099,29 +1099,12 @@ code, kbd, samp, pre {
 /* A campaign that did not make it keeps its shape and loses its colour: the
    number still happened, it just stopped meaning anything is coming. */
 .meter__fill--booked.is-dead { background: var(--border-strong); }
-.meter__fill--pledged.is-dead {
-  background: repeating-linear-gradient(
-    115deg,
-    color-mix(in srgb, var(--text-faint) 55%, transparent) 0 4px,
-    color-mix(in srgb, var(--text-faint) 16%, transparent) 4px 9px
-  );
-}
 
-.gap { font-size: var(--t-sm); font-weight: var(--w-bold); color: var(--accent-text); letter-spacing: -0.01em; white-space: nowrap; }
 .fillkey span {
   display: inline-flex; align-items: center; gap: 5px;
   font-size: var(--t-xs); color: var(--text-faint);
 }
 .fillkey u { width: 10px; height: 8px; border-radius: 3px; display: block; text-decoration: none; flex: none; }
-.pile b {
-  width: 26px; height: 26px; flex: none;
-  margin-right: -6px;
-  border: 2px solid var(--surface);
-  border-radius: var(--r-pill);
-  display: grid; place-items: center;
-  font-size: var(--t-2xs); font-weight: var(--w-bold); letter-spacing: -0.02em;
-  color: #fff;
-}
 
 /* The roster. One row per person, and one row for everybody who chose to be
    counted rather than named. */
@@ -1593,17 +1576,17 @@ summary::-webkit-details-marker { display: none; }
 /*
  * Marks in the brand's own hues.
  *
- * Shared by avatars and by the pledger pile on a fill meter, because they are
+ * Shared by avatars, because they are
  * the same object: somebody's initials in the colour that person always gets.
  * Each carries the ink that passes on it, which is why half are white and
  * half are near-black.
  */
-.avatar--violet, .pledger--violet { background: var(--violet); color: var(--violet-ink); }
-.avatar--coral,  .pledger--coral  { background: var(--coral);  color: var(--coral-ink); }
-.avatar--aqua,   .pledger--aqua   { background: var(--aqua);   color: var(--aqua-ink); }
-.avatar--blue,   .pledger--blue   { background: var(--blue);   color: var(--blue-ink); }
-.avatar--pink,   .pledger--pink   { background: var(--pink);   color: var(--pink-ink); }
-.avatar--lime,   .pledger--lime   { background: var(--lime);   color: var(--lime-ink); }
+.avatar--violet { background: var(--violet); color: var(--violet-ink); }
+.avatar--coral { background: var(--coral);  color: var(--coral-ink); }
+.avatar--aqua { background: var(--aqua);   color: var(--aqua-ink); }
+.avatar--blue { background: var(--blue);   color: var(--blue-ink); }
+.avatar--pink { background: var(--pink);   color: var(--pink-ink); }
+.avatar--lime { background: var(--lime);   color: var(--lime-ink); }
 
 .comment { display: grid; gap: var(--s1); padding: var(--s3) 0; border-bottom: 1px solid var(--border); }
 .comment:last-child { border-bottom: 0; }

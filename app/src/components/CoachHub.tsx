@@ -50,7 +50,7 @@ const SELL_KINDS = new Set([
   'payment_reversal_pending', 'reversal_details_updated', 'reversal_ack', 'dispute_raised_reversal',
   'payment_dispute', 'dispute_opened', 'dispute_replied', 'dispute_settled', 'dispute_decided', 'dispute_escalated',
   'listing_fix', 'dna_report', 'want_matched', 'review_received', 'platform_fees', 'cancel_flag',
-  'preorder_nearly', 'preorder_filled', 'preorder_decide', 'preorder_lapsed', 'preorder_waitlist', 'preorder_brought',
+  'preorder_nearly', 'preorder_filled', 'preorder_decide', 'preorder_lapsed', 'preorder_waitlist',
   'credit_refund_answered', 'commission', 'service_store', 'pro_plan',
 ]);
 

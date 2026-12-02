@@ -4435,7 +4435,7 @@ await check('booking a place moves the number, and there is no free pledge any m
 
   const roster = (await readPreOrder(req({ headers: buyer.headers, params: { id } }), ctx)).jsonBody;
   assert.equal(roster.preOrder.filledCount, 2);
-  assert.equal(roster.preOrder.pledgedCount, 0);
+  assert.equal('pledgedCount' in roster.preOrder, false, 'pledges are gone');
   assert.equal(roster.preOrder.committed, 2);
   assert.equal(roster.preOrder.toGo, 8);
   assert.equal(roster.preOrder.state, 'open');
@@ -4779,7 +4779,7 @@ await check('a closed campaign takes no bookings, and closing calls off the ones
 
 // Somebody's waitlist entry, straight from the store.
 const entryOf = async (id, userId) =>
-  (await (await getRepository()).listPledges(id)).find((entry) => entry.userId === userId && !entry.lapsedAt);
+  (await (await getRepository()).listWaitlist(id)).find((entry) => entry.userId === userId && !entry.rejectedAt);
 
 await check('an accepted place has no clock: it waits for payment until the seller rejects it', async () => {
   const id = await openCampaign(2, 'No clock campaign', { whenFull: 'waitlist' });
@@ -4791,7 +4791,7 @@ await check('an accepted place has no clock: it waits for payment until the sell
 
   // A day and more goes by: still accepted, still on the waitlist.
   const repository = await getRepository();
-  await repository.savePledge({ ...(await entryOf(id, waiter.id)), admittedAt: new Date(Date.now() - 3 * 86_400_000).toISOString() });
+  await repository.saveWaitlistEntry({ ...(await entryOf(id, waiter.id)), admittedAt: new Date(Date.now() - 3 * 86_400_000).toISOString() });
   let view = (await readPreOrder(req({ headers: waiter.headers, params: { id } }), ctx)).jsonBody;
   assert.equal(view.mine.accepted, true);
   assert.equal(view.preOrder.waitlistCount, 1);
@@ -5071,6 +5071,20 @@ await check('the 7-day mark clears accepted buyers who have not paid, too', asyn
   assert.equal(roster.mine, null, 'their accepted place is cleared');
 });
 
+await check('somebody rejected can join the waitlist again, on the same entry', async () => {
+  const id = await openCampaign(2, 'Rejoin', { whenFull: 'waitlist' });
+  for (const name of ['Rejoin A', 'Rejoin B']) await book(await newBuyer(name), id);
+  const waiter = await newBuyer('Rejoin Waiter');
+  await toggleWaitlist(req({ headers: waiter.headers, params: { id } }), ctx);
+  const first = await entryOf(id, waiter.id);
+  await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'dismiss', entryId: first.id } }), ctx);
+  const again = await toggleWaitlist(req({ headers: waiter.headers, params: { id } }), ctx);
+  assert.equal(again.status, 200, JSON.stringify(again.jsonBody));
+  assert.equal(again.jsonBody.mine.waitlisted, 1);
+  const entries = await (await getRepository()).listWaitlist(id);
+  assert.equal(entries.filter((entry) => entry.userId === waiter.id).length, 1, 'one entry per person per pre-order');
+});
+
 await check('the shop sees every waitlist request on its Orders tab and in "needs you"', async () => {
   const { waitlistRequestsRoute: waitlistRequests } = await import(new URL('preorder-routes.js', fns));
   const id = await openCampaign(2, 'Orders waitlist', { whenFull: 'waitlist' });
@@ -5151,14 +5165,14 @@ await check('the bar and the list under it are the same set of people', async ()
     const roster = (await readPreOrder(req({ params: { id: card.id } }), ctx)).jsonBody;
     const view = roster.preOrder;
 
-    assert.equal(view.committed, view.filledCount + view.pledgedCount, card.id);
+    assert.equal(view.committed, view.filledCount, card.id);
 
     const booked = roster.people.filter((row) => row.booked).reduce((n, row) => n + row.units, 0);
     const accepted = roster.people.filter((row) => !row.booked).reduce((n, row) => n + row.units, 0);
     // Named people only, so the roster can be short of the count - but never
     // over it, which would mean somebody is on the list and not in the number.
     assert.ok(booked <= view.filledCount, `${card.id}: more booked rows than booked units`);
-    assert.ok(accepted <= view.pledgedCount, `${card.id}: more accepted rows than accepted units`);
+    assert.equal(accepted, 0, `${card.id}: nobody is named who has not booked`);
     assert.equal(
       roster.people.length + roster.unlisted >= 1 || view.committed === 0,
       true,
@@ -10042,7 +10056,7 @@ await check('rarity reads sales and saves, and a timer turns the heat up', () =>
   assert.equal(quest.listingRarity({ ...base, likeCount: 12 }, now).tier, null, 'twelve saves alone is not enough');
   assert.equal(quest.listingRarity(timed, now).tier, 'epic', 'the same interest with a day left is');
   assert.equal(quest.listingRarity({ ...timed, expiresAt: '2026-09-27T15:00:00Z' }, now).tier, 'legendary', 'last call');
-  const nearlyFull = { ...base, preOrder: { fillThreshold: 10, filledCount: 7, pledgedCount: 2, cutoffAt: '2026-10-10T00:00:00Z' } };
+  const nearlyFull = { ...base, preOrder: { fillThreshold: 10, filledCount: 9, cutoffAt: '2026-10-10T00:00:00Z' } };
   assert.equal(quest.listingRarity(nearlyFull, now).tier, 'legendary', 'a group buy at 90% is legendary');
   const dropped = quest.listingRarity({ ...base, priceHistory: [{ priceMinor: 12_500, at: base.createdAt }] }, now);
   assert.equal(dropped.priceDropPercent, 20);
@@ -11002,7 +11016,7 @@ await check('a quest claimed on saves opens again, and pays nothing, once the sa
   const at = new Date(now).toISOString();
   const facts = (saves) => ({
     orders: [], reviewsWritten: [], ratingsReceived: [], pageRatings: [], follows: [], posts: [], wants: { total: 0, week: '', inWeek: 0, month: '', inMonth: 0 },
-    pledges: 0, disputesLost: 0, collection: [], hasBio: false, hasTags: false, shares: 0, referredSales: 0,
+    disputesLost: 0, collection: [], hasBio: false, hasTags: false, shares: 0, referredSales: 0,
     shareOpens: [], sharesSent: [], invites: [], invitedSellers: 0,
     likes: Array.from({ length: saves }, () => ({ createdAt: at })),
   });

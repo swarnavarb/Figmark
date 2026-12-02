@@ -82,8 +82,8 @@ await check('a name is the title without its selling words', () => {
 });
 
 await check('heat climbs with demand and never passes 100', () => {
-  const none = dna.heatOf({ hunting: 0, saves: 0, views: 0, sold: 0, pledged: 0, waiting: 0 });
-  const lots = dna.heatOf({ hunting: 500, saves: 9000, views: 1e6, sold: 900, pledged: 90, waiting: 90 });
+  const none = dna.heatOf({ hunting: 0, saves: 0, views: 0, sold: 0, preOrdered: 0, waiting: 0 });
+  const lots = dna.heatOf({ hunting: 500, saves: 9000, views: 1e6, sold: 900, preOrdered: 90, waiting: 90 });
   assert.equal(none.heat, 0);
   assert.equal(lots.heat, 100);
   assert.equal(lots.label, 'On fire');

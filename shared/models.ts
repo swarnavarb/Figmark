@@ -1419,12 +1419,6 @@ export interface PreOrder {
   fillThreshold: number;
   /** Units booked so far. Denormalised from orders for cheap list reads. */
   filledCount: number;
-  /**
-   * Always 0 now: somebody accepted off the waitlist is not booked until they
-   * buy their place, so they are counted in `waitlistCount` instead. Kept so
-   * stored campaigns and the cards that add it still read.
-   */
-  pledgedCount?: number;
   /** ISO-8601 after which no further pre-bookings are accepted. */
   cutoffAt: string;
   /**
@@ -1437,8 +1431,6 @@ export interface PreOrder {
   nearlyNotifiedAt?: string | null;
   /** When the bookings first reached the threshold. */
   filledAt?: string | null;
-  /** No longer set: kept so campaigns stored with it still read. */
-  pledgeDueAt?: string | null;
   /**
    * The next moment the waitlist needs the clock: bookings closing (to tell the
    * seller to decide), then the end of the seller's window to decide (to turn
@@ -1502,45 +1494,24 @@ export type PreOrderFullRule = 'keep_open' | 'waitlist' | 'close';
 /**
  * A place on a full pre-order's waitlist.
  *
- * Named `Pledge` because it is stored in the `pledges` container, which is
- * kept so existing data still reads; there are no pledges any more. An entry
- * waits until the seller accepts it (it then holds a place, counted as booked,
- * until the buyer buys it or the offer runs out) or rejects it.
+ * One per person per pre-order (its id is made from both), reused if they
+ * join again. It waits until the seller accepts it - it then holds a place,
+ * and the buyer is asked to pay - or rejects it; once the payment arrives it
+ * becomes the order.
  */
-export interface Pledge extends BaseDocument {
-  /** Partition key: a campaign and everyone in it are read together. */
+export interface WaitlistEntry extends BaseDocument {
+  /** Partition key: a pre-order and its waitlist are read together. */
   listingId: string;
   userId: string;
-  /** Denormalised so the seller can find what was pledged in their shop. */
+  /** Denormalised so the shop can find its waitlists. */
   sellerId: string;
   units: number;
-  /**
-   * Whether this person may be named in the roster.
-   *
-   * Off by default. Being one of twenty is a fact about a group; being named
-   * tells strangers what you buy and roughly what you spend, and that is the
-   * person's call to make rather than a side effect of joining.
-   */
-  listed: boolean;
-  /** Who brought them in, when they arrived through somebody's share link. */
-  broughtBy: string | null;
-  /** The order this became, once the pledge was called in and paid. */
-  convertedOrderId: string | null;
-  /** Queued, not counted, until the seller accepts or rejects them. */
-  waitlisted?: boolean;
-  /** When the seller accepted them off the waitlist. */
-  admittedAt?: string | null;
-  /** No longer set: accepted places have no deadline - the seller decides. */
-  offerDueAt?: string | null;
-  /** When the seller rejected them off the waitlist. */
-  rejectedAt?: string | null;
-  /** When they were reminded that their accepted place is about to run out. */
-  remindedAt?: string | null;
-  /**
-   * No longer in it: accepted and not bought in time, or rejected. Kept
-   * rather than deleted, so the seller can see who dropped out.
-   */
-  lapsedAt?: string | null;
+  /** When the seller accepted them: they hold a place until they pay or are rejected. */
+  admittedAt: string | null;
+  /** The order the place became, once it was paid for. */
+  orderId: string | null;
+  /** When the seller - or the end of the decision window - turned them away. */
+  rejectedAt: string | null;
 }
 
 /** Public Q&A on a listing, visible to everyone - distinct from private chat. */
@@ -3403,7 +3374,6 @@ export type NotificationKind =
   | 'verification_review'
   | 'preorder_nearly'
   | 'preorder_filled'
-  | 'preorder_due'
   | 'preorder_closed'
   /** A place accepted off the waitlist was not bought in time, and was let go. */
   | 'preorder_lapsed'
@@ -3417,8 +3387,6 @@ export type NotificationKind =
   | 'preorder_changed'
   /** One day left and still short: the one reminder before a cutoff. */
   | 'preorder_last_call'
-  /** No longer sent: kept so stored notifications still read. */
-  | 'preorder_brought'
   | 'sale_opened'
   | 'sale_item'
   | 'order_placed'

@@ -8,7 +8,7 @@ import type {
   Lot,
   Order,
   Dispute,
-  Pledge,
+  WaitlistEntry,
   Post,
   Review,
   SellerTrustSignals,
@@ -808,15 +808,12 @@ const LISTINGS: ListingSeed[] = [
  * on the listing page - which is worse than having no bar, because one of them
  * is lying and the reader cannot tell which.
  */
-function seededCounts(listingId: string): { filledCount: number; pledgedCount: number } {
+function seededCounts(listingId: string): { filledCount: number } {
   const orders = [...seedOrders(), seedLiveSale(), ...seedLotOrders()];
   return {
     filledCount: orders
       .filter((order) => order.listingId === listingId && !isCancelledLike(order.status))
       .reduce((total, order) => total + order.quantity, 0),
-    pledgedCount: seedPledges()
-      .filter((pledge) => pledge.listingId === listingId)
-      .reduce((total, pledge) => total + pledge.units, 0),
   };
 }
 
@@ -1155,10 +1152,10 @@ export function seedWants(): Want[] {
 }
 
 /**
- * Waitlist entries (stored as `pledges`). None in the demo: neither fixture
- * campaign is fully booked, and a waitlist only opens once one is.
+ * Waitlist entries. None in the demo: neither fixture campaign is fully
+ * booked, and a waitlist only opens once one is.
  */
-export function seedPledges(): Pledge[] {
+export function seedWaitlist(): WaitlistEntry[] {
   return [];
 }
 

@@ -1206,7 +1206,7 @@ function Lots({ data }: { data: InsightsResponse | null }) {
             </div>
           )}
           {preOrders.map((row) => {
-            const percent = Math.min(100, Math.round(((row.booked + row.pledged) / Math.max(1, row.threshold)) * 100));
+            const percent = Math.min(100, Math.round((row.booked / Math.max(1, row.threshold)) * 100));
             return (
               <div key={row.listingId} className="ins__lot">
                 <div className="ins__row">
@@ -1217,7 +1217,7 @@ function Lots({ data }: { data: InsightsResponse | null }) {
                 </div>
                 <span className="ins__track"><span className="ins__fill" style={{ width: `${percent}%` }} /></span>
                 <span className="faint">
-                  {row.booked} paid{row.pledged > 0 && ` · ${row.pledged} pledged`} of {row.threshold} needed
+                  {row.booked} paid of {row.threshold} needed{row.waitlist > 0 && ` · ${row.waitlist} on the waitlist`}
                 </span>
               </div>
             );

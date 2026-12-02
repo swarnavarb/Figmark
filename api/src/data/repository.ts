@@ -7,7 +7,7 @@ import type { BackendKind, DemoAccount } from '../../../shared/contracts.js';
 import type { ViewSource } from '../../../shared/seller-data.js';
 import type {
   ClientDevice,
-  Dispute, Follow, Forum, SiteContent, Like, Listing, ListingComment, Lot, Message, Order, Pledge, Post, Notification, PowerSale, Review, StoreReview, User, Want, WantOffer, WantSeeker,
+  Dispute, Follow, Forum, SiteContent, WaitlistEntry, Like, Listing, ListingComment, Lot, Message, Order, Post, Notification, PowerSale, Review, StoreReview, User, Want, WantOffer, WantSeeker,
 } from '../../../shared/models.js';
 
 export interface BackendStatus {
@@ -310,12 +310,10 @@ export interface Repository {
   deleteWant(id: string, buyerId: string): Promise<void>;
   deleteWantOffer(id: string, wantId: string): Promise<void>;
   /**
-   * Everyone who has pledged to one pre-order.
-   *
-   * Read to draw the meter, to name the roster, and to call the pledges in the
-   * moment it fills - all three want the whole set, which is one partition.
+   * One pre-order's waitlist, oldest first - waiting, accepted, rejected and
+   * bought alike. One partition.
    */
-  listPledges(listingId: string): Promise<Pledge[]>;
+  listWaitlist(listingId: string): Promise<WaitlistEntry[]>;
   /**
    * A forwarder or artist store's work of one type - requests, channel
    * messages, followers - newest first. One partition: the store's.
@@ -344,16 +342,10 @@ export interface Repository {
    * list - it closes, goes ahead or waits on the seller - so the list drains.
    */
   listPreOrdersDue(nowIso: string, limit: number): Promise<Listing[]>;
-  savePledge(pledge: Pledge): Promise<Pledge>;
-  deletePledge(id: string, listingId: string): Promise<void>;
-  /**
-   * The listing ids this person has pledged to.
-   *
-   * One query rather than a partition read per card, for the same reason as
-   * `listWantIdsSeekingBy`: the feed needs to know which of fifty cards the
-   * reader is already in, and asking fifty times is fifty times too many.
-   */
-  listPledgedListingIds(userId: string): Promise<string[]>;
+  saveWaitlistEntry(entry: WaitlistEntry): Promise<WaitlistEntry>;
+  deleteWaitlistEntry(id: string, listingId: string): Promise<void>;
+  /** The pre-orders this person has a waitlist entry on: one query, across them all. */
+  listWaitlistListingIds(userId: string): Promise<string[]>;
   /**
    * Rewrite one listing, whole.
    *

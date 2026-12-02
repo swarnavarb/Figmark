@@ -162,7 +162,7 @@ async function buildView(repository: Repo, dna: ProductDna, viewerId: string | n
     views: listings.reduce((sum, listing) => sum + (listing.viewCount ?? 0), 0),
     sold: Math.max(sales.reduce((sum, order) => sum + order.quantity, 0),
       listings.reduce((sum, listing) => sum + (listing.soldCount ?? 0), 0)),
-    pledged: listings.reduce((sum, listing) => sum + (listing.preOrder?.pledgedCount ?? 0), 0),
+    preOrdered: listings.reduce((sum, listing) => sum + (listing.preOrder ? listing.preOrder.filledCount + (listing.preOrder.waitlistCount ?? 0) : 0), 0),
     waiting: listings.reduce((sum, listing) => sum + (listing.restockWatch?.length ?? 0), 0),
   };
   const demand = { ...counts, ...heatOf(counts) };

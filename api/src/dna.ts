@@ -997,7 +997,7 @@ export function summaryOf(dna: ProductDna, byId: Map<string, Listing>): DnaSumma
     saves: listings.reduce((sum, listing) => sum + (listing.likeCount ?? 0), 0),
     views: listings.reduce((sum, listing) => sum + (listing.viewCount ?? 0), 0),
     sold: listings.reduce((sum, listing) => sum + (listing.soldCount ?? 0), 0),
-    pledged: listings.reduce((sum, listing) => sum + (listing.preOrder?.pledgedCount ?? 0), 0),
+    preOrdered: listings.reduce((sum, listing) => sum + (listing.preOrder ? listing.preOrder.filledCount + (listing.preOrder.waitlistCount ?? 0) : 0), 0),
     waiting: listings.reduce((sum, listing) => sum + (listing.restockWatch?.length ?? 0), 0),
   });
   const { cover, coverBox } = coverOf(dna, items);
