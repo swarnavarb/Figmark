@@ -539,6 +539,19 @@ export interface PreOrderMember {
   joinedAt: string;
 }
 
+/** One pre-order's waitlist, as the shop's Orders tab lists it. */
+export interface ShopWaitlistGroup {
+  listingId: string;
+  title: string;
+  photo: string | null;
+  priceMinor: number;
+  currency: string;
+  /** Set once bookings have closed: decide by then, or the rest are rejected. */
+  decideBy: string | null;
+  waiting: WaitlistEntry[];
+  accepted: WaitlistEntry[];
+}
+
 /** A pre-order waitlist the reader is on, as My Purchases lists it. */
 export interface MyWaitlistEntry {
   listingId: string;
@@ -1873,6 +1886,8 @@ export interface SellDashboard {
   todo: {
     answer: number | null; answerSince: string[] | null; noLot: number | null; noLotListings: number | null;
     lowStock: number | null;
+    /** Waitlist requests waiting for the seller to accept or reject. */
+    waitlist?: number | null;
   };
 }
 
@@ -3527,6 +3542,9 @@ export const api = {
   myItems: () => request<{ groups: ItemGroup[] }>('/me/items'),
   /** Every pre-order waitlist this buyer is on: where they stand, or accepted and when to buy by. */
   myWaitlist: () => request<{ entries: MyWaitlistEntry[] }>('/me/waitlist'),
+  /** Every waitlist in the shop that needs the seller: who is waiting, and who was accepted and has not paid. */
+  waitlistRequests: (storeId?: string) =>
+    request<{ groups: ShopWaitlistGroup[] }>(`/me/waitlist-requests${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`),
   fillingLots: () => request<{ lots: FillingLot[] }>('/showcase/lots'),
   drops: () => request<{ drops: DropCardData[] }>('/showcase/drops'),
   /** Every Spread the word drive running or about to, for Discover's section. */

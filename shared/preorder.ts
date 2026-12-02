@@ -18,6 +18,17 @@ export type PreOrderState = 'open' | 'nearly' | 'called' | 'going' | 'deciding' 
 /** How full it has to get before everyone in it is told it nearly made it. */
 export const NEARLY_FRACTION = 0.9;
 
+/**
+ * Once bookings close, how long the seller has to accept or reject whoever is
+ * still on the waitlist. After that the rest are turned away on their own:
+ * nobody is left waiting on a pre-order that has moved on.
+ */
+export const WAITLIST_DECIDE_DAYS = 7;
+
+/** The moment the waitlist is turned away if the seller has not decided. */
+export const waitlistDecideBy = (preOrder: Pick<PreOrder, 'cutoffAt'>): string =>
+  new Date(Date.parse(preOrder.cutoffAt) + WAITLIST_DECIDE_DAYS * 86_400_000).toISOString();
+
 /** How long a seller has to decide about a short campaign before it cancels itself. */
 export const DECISION_HOURS = 72;
 
