@@ -47,7 +47,7 @@ import { isLive } from '../../../shared/service-stores.js';
 import { claimPhotos, releaseListingPhotos } from '../storage/release.js';
 import { getPhotoStore, ownPhotoName } from '../storage/index.js';
 import { error, handler, json } from './http.js';
-import { checkoutUnitPriceMinor, placeOrder, repriceCheckout } from './placement.js';
+import { checkoutUnitPriceMinor, placeOrder, releaseHold, repriceCheckout } from './placement.js';
 import {
   affiliateFor, claimCookieReferrals, offersAffiliate, recordReferral, referralCookie, referralsInCookie,
   resolveShortCode, shortCodeFor, verifyAffiliateToken,
@@ -71,7 +71,7 @@ import {
   type LearnedHash,
 } from '../photo-search.js';
 import { alreadyRead, everListed, findSales, onSale, type PhotoSales } from '../photo-sales.js';
-import { announceFirstDibs, firstDibsView, restockView, startFirstDibs, tellPriceDropped, tellRestocked } from './stock-alert-routes.js';
+import { announceFirstDibs, firstDibsView, holdView, restockView, startFirstDibs, tellHoldsLapsed, tellPriceDropped, tellRestocked } from './stock-alert-routes.js';
 import { tooFast, clientIp } from '../rate-limit.js';
 import { describeItems, describePhoto, visionAvailable, type PhotoDescription } from '../vision.js';
 import { refreshIdentity } from '../shop-identity.js';
@@ -282,6 +282,8 @@ async function canSee(
 function publicListing(listing: Listing): Listing {
   const {
     costSheet: _cost, costSheetPrevious: _history, orderCosts: _orders, priceHistory, restockWatch: _watch, firstDibs,
+    // Who is paying for it right now is nobody else's business; readers get `stockHold` instead.
+    stockHolds: _holds,
     ...rest
   } = listing;
   // Who voted is the voters' business: a reader sees only when it opens.
@@ -339,6 +341,10 @@ async function listingDetail(request: HttpRequest, _context: InvocationContext) 
   // Counted under where the viewer came from, which the app says; never who they are.
   const from = request.query.get('from');
   if (viewer?.id !== listing.sellerId) void repository.countView(listing, isViewSource(from) ? from : 'other');
+  // A buyer it was set aside for let the time run out: whoever asked hears now, not at the next clock run.
+  if ((listing.stockHolds ?? []).some((hold) => Date.parse(hold.until) <= Date.now() && !hold.toldAt)) {
+    void tellHoldsLapsed(repository, [listing]).catch(() => 0);
+  }
 
   // Everything below depends only on the listing and the reader, not on each
   // other, so it is all asked at once: the page used to wait for each of these
@@ -438,6 +444,8 @@ async function listingDetail(request: HttpRequest, _context: InvocationContext) 
     restockAlert: restockView(listing, viewer?.id ?? null),
     /** A stock poll's voters' head start, as this reader stands in it. */
     firstDibs: firstDibsView(listing, viewer?.id ?? null),
+    /** "Someone is buying this right now": set while what is left is set aside for a buyer paying directly. */
+    stockHold: holdView(listing, viewer?.id ?? null),
   });
 }
 
@@ -1770,6 +1778,12 @@ async function createOrder(request: HttpRequest, _context: InvocationContext) {
       // Nothing is paid at a checkout, so its price follows both the link
       // that brought the buyer and whatever the seller charges now.
       if (affiliate && open.affiliate?.referrerId !== affiliate.referrerId) open.affiliate = affiliate;
+      // Something else to buy than what was set aside: the hold no longer fits it.
+      const samePieces = (open.pieces ?? []).map((piece) => piece.id).join() === (pieces ?? open.pieces ?? []).map((piece) => piece.id).join();
+      if (open.stockHold && (open.quantity !== quantity || !samePieces)) {
+        await releaseHold(repository, open);
+        open.stockHold = null;
+      }
       open.quantity = quantity;
       // A checkout of pieces is what was ticked this time.
       if (pieces) {

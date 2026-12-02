@@ -1,4 +1,5 @@
 import { takePieces } from '../../../shared/pieces.js';
+import { blockedByHold, pruneHolds } from '../../../shared/stock-holds.js';
 import { isPersonFollow, personFollowId } from '../../../shared/storefront.js';
 import type { CustomQuote, ServiceRequest, ServiceWorkDoc } from '../../../shared/service-work.js';
 import { AWAITING_LOT_ID } from '../../../shared/fulfilment.js';
@@ -1352,6 +1353,17 @@ export class CosmosRepository implements Repository {
     return resources;
   }
 
+  async listListingsWithLapsedHolds(nowIso: string, limit: number): Promise<Listing[]> {
+    // Every seller's, so cross-partition. Few listings ever carry a hold, and a told one is pruned.
+    const { resources } = await this.container('listings').items.query<Listing>({
+      query: 'SELECT * FROM c WHERE IS_ARRAY(c.stockHolds) AND EXISTS('
+        + 'SELECT VALUE h FROM h IN c.stockHolds WHERE h.until <= @now AND NOT IS_STRING(h.toldAt))'
+        + ' OFFSET 0 LIMIT @limit',
+      parameters: [{ name: '@now', value: nowIso }, { name: '@limit', value: limit }],
+    }).fetchAll();
+    return resources;
+  }
+
   async listServiceWork<T extends ServiceWorkDoc>(storeId: string, type: T['type'], limit = 500): Promise<T[]> {
     const { resources } = await this.container('serviceWork')
       .items.query<T>({
@@ -2410,7 +2422,11 @@ export class CosmosRepository implements Repository {
   async takeStock(order: Order): Promise<boolean> {
     const listing = await this.getListing(order.listingId);
     if (!listing) return false;
-    const taken = await this.mutateListing(listing.id, listing.sellerId, (current) => {
+    const taken = await this.mutateListing(listing.id, listing.sellerId, (found) => {
+      // Somebody else paying the seller for it right now keeps it until their hold lapses.
+      if (blockedByHold(found, order)) return null;
+      // This order's own hold, if it had one, is spent by taking the stock.
+      const current = pruneHolds(found, order.id);
       // Pieces from one photo: every one ticked, or none of them.
       if (order.pieces?.length) {
         const next = takePieces(current, order, new Date().toISOString());

@@ -1,4 +1,5 @@
 import { takePieces } from '../../../shared/pieces.js';
+import { blockedByHold, pruneHolds } from '../../../shared/stock-holds.js';
 import { StaleWriteError } from './concurrency.js';
 import { isPersonFollow, personFollowId } from '../../../shared/storefront.js';
 import type { CustomQuote, ServiceRequest, ServiceWorkDoc } from '../../../shared/service-work.js';
@@ -481,6 +482,10 @@ export class MemoryRepository implements Repository {
   async takeStock(order: Order): Promise<boolean> {
     const listing = this.listings.get(order.listingId);
     if (!listing) return false;
+    // Somebody else paying the seller for it right now keeps it until their hold lapses.
+    if (blockedByHold(listing, order)) return false;
+    // This order's own hold, if it had one, is spent by taking the stock.
+    listing.stockHolds = pruneHolds(listing, order.id).stockHolds;
     // Pieces from one photo: every one ticked, or none of them.
     if (order.pieces?.length) {
       const next = takePieces(listing, order, new Date().toISOString());
@@ -808,6 +813,12 @@ export class MemoryRepository implements Repository {
       || (Boolean(pre.decisionDueAt) && pre.decisionDueAt! <= nowIso)
       || (Boolean(pre.offerCheckAt) && pre.offerCheckAt! <= nowIso)
     )).slice(0, limit);
+  }
+
+  async listListingsWithLapsedHolds(nowIso: string, limit: number): Promise<Listing[]> {
+    return [...this.listings.values()]
+      .filter((listing) => (listing.stockHolds ?? []).some((hold) => hold.until <= nowIso && !hold.toldAt))
+      .slice(0, limit);
   }
 
   private readonly serviceWork = new Map<string, ServiceWorkDoc>();

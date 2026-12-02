@@ -28,6 +28,7 @@ import { ReportButton } from '../components/ReportButton';
 import { ProofPicker } from '../components/ProofPicker';
 import { PaymentHistory } from '../components/Buy';
 import { creditLeft, orderMoney } from '@shared/payments';
+import { HOLD_MINUTES } from '@shared/stock-holds';
 import { ErrorNotice, Icon, Modal, PersonLink, PageError } from '../components/ui';
 import { ShipmentChip, StatusBanner, buyerStatus, factsFromOrder, sellerStatus } from '../components/OrderStatus';
 import { ShareTracking } from '../components/ShareTracking';
@@ -1249,6 +1250,30 @@ function BuyPanel({ order, busy, onPaid, onBook, onCancel }: {
   const [route, setRoute] = useState<'direct' | 'protected' | null>(null);
   // Bumped when the buyer picks between an offer and a loyalty reward, to price it again.
   const [repriced, setRepriced] = useState(0);
+  // The item set aside for this buyer to pay the seller directly, and where to send the money.
+  const [held, setHeld] = useState<{ until: string | null; payment: SellerPaymentDetails } | null>(null);
+  const [holding, setHolding] = useState(false);
+  // Beaten to it: somebody else is paying for it right now.
+  const [holdRefusal, setHoldRefusal] = useState<{ message: string; heldUntil: string | null } | null>(null);
+
+  /** Set the item aside, then show where to pay. Asked again while it is held, the same hold comes back. */
+  async function startDirect() {
+    setHolding(true);
+    setHoldRefusal(null);
+    try {
+      const answer = await api.holdForPayment(order.id);
+      setHeld({ until: answer.until, payment: answer.sellerPayment });
+      setRoute('direct');
+    } catch (err) {
+      const heldUntil = err instanceof ApiRequestError && typeof err.detail?.heldUntil === 'string' ? err.detail.heldUntil : null;
+      setHoldRefusal({ message: err instanceof ApiRequestError ? err.message : 'Could not set it aside for you.', heldUntil });
+      setRoute(null);
+      // Show the checkout as it is now.
+      setRepriced((n) => n + 1);
+    } finally {
+      setHolding(false);
+    }
+  }
 
   useEffect(() => {
     void api
@@ -1264,6 +1289,17 @@ function BuyPanel({ order, busy, onPaid, onBook, onCancel }: {
   if (error) return <ErrorNotice message={error} />;
   if (!quote) return <SkelBlock h={86} r={14} />;
 
+  if (quote.unavailable && quote.heldUntil) {
+    return (
+      <div className="stack">
+        <HeldNotice listingId={order.listingId} until={quote.heldUntil} message={quote.unavailable} />
+        <button type="button" className="btn btn--quiet" style={{ justifySelf: 'start' }} onClick={onCancel}>
+          Close
+        </button>
+      </div>
+    );
+  }
+
   if (quote.unavailable) {
     return (
       <div className="stack">
@@ -1277,7 +1313,7 @@ function BuyPanel({ order, busy, onPaid, onBook, onCancel }: {
 
   const protectionFee = quote.protectionFeeMinor;
   const canProtect = quote.protectionAvailable;
-  const canPayDirect = quote.sellerPayment !== null && !quote.directPaused;
+  const canPayDirect = (quote.directReady ?? quote.sellerPayment !== null) && !quote.directPaused;
 
   /* Credit the seller kept for this buyer counts towards what is due now -
      an advance first, then the balance - so the price on every way to buy
@@ -1290,12 +1326,17 @@ function BuyPanel({ order, busy, onPaid, onBook, onCancel }: {
   const dueNow = Math.max(0, planDue - credit);
   const coveredByCredit = credit > 0 && dueNow === 0;
 
-  if (route === 'direct' && quote.sellerPayment) {
+  // Where to pay: from setting it aside just now, or a hold still running from before a reload.
+  const directPayment = held?.payment ?? (quote.holdUntil ? quote.sellerPayment : null);
+  if (route === 'direct' && directPayment) {
     return (
       <DirectPay
         orderId={order.id}
         quote={{ ...quote, itemMinor: dueNow }}
-        payment={quote.sellerPayment}
+        payment={directPayment}
+        until={held ? held.until : quote.holdUntil ?? null}
+        rehold={() => void startDirect()}
+        reholding={holding}
         busy={busy === 'claim'}
         onPaid={(body) => onPaid({ ...body, plan })}
         onBack={() => setRoute(null)}
@@ -1350,19 +1391,25 @@ function BuyPanel({ order, busy, onPaid, onBook, onCancel }: {
         </p>
       )}
 
+      {holdRefusal && (holdRefusal.heldUntil
+        ? <HeldNotice listingId={order.listingId} until={holdRefusal.heldUntil} message={holdRefusal.message} />
+        : <ErrorNotice message={holdRefusal.message} />)}
+
       <div className="buyway__headrow">
         <span className="buyway__head">Choose how to buy</span>
         <CreditChip storeId={order.sellerId} inline />
       </div>
       <button type="button" className="buyway buyway--sea" disabled={!canPayDirect || coveredByCredit} style={{ ['--i' as string]: 0 }}
-        onClick={() => setRoute('direct')}>
+        aria-busy={holding} onClick={() => void startDirect()}>
         <span className="buyway__icon"><Svg name="coin" size={22} /></span>
         <span className="buyway__title">Buy directly from the seller</span>
         <span className="buyway__note">
           {quote.directPaused
             ? <>Paused for this shop for now - pay through Figmark with Buyer Protection instead.</>
+            : holding
+            ? <>Setting it aside for you…</>
             : canPayDirect
-            ? <>Pay <PersonLink party={quote.seller} bare /> yourself, then show them it went through. Nothing is held: if something goes wrong, a community manager can act against the seller, but cannot get your money back. Only Buyer Protection can.</>
+            ? <>We set it aside for you for {HOLD_MINUTES} minutes so nobody else can buy it while you pay. Pay <PersonLink party={quote.seller} bare /> yourself, then show them it went through. Nothing is held: if something goes wrong, a community manager can act against the seller, but cannot get your money back. Only Buyer Protection can.</>
             : <><PersonLink party={quote.seller} bare /> has not added any payment details, so there is nowhere to send the money.</>}
         </span>
         <span className="buyway__price">{formatMoney(dueNow, quote.currency)}</span>
@@ -1433,11 +1480,16 @@ function BuyPanel({ order, busy, onPaid, onBook, onCancel }: {
  * make the buyer's proof part of the order, because the screenshot is the whole
  * of their case if the seller later says nothing arrived.
  */
-function DirectPay({ orderId, quote, payment, busy, onPaid, onBack }: {
+function DirectPay({ orderId, quote, payment, until, rehold, reholding, busy, onPaid, onBack }: {
   /** Quoted in the payment note, so the seller can match the money to the order. */
   orderId: string;
   quote: Checkout;
   payment: SellerPaymentDetails;
+  /** When the item set aside for this buyer stops being theirs; null when nothing needs holding. */
+  until: string | null;
+  /** Set it aside again, once the time ran out. */
+  rehold: () => void;
+  reholding: boolean;
   busy: boolean;
   onPaid: (body: { reference: string; screenshot: string | null }) => void | Promise<void>;
   onBack: () => void;
@@ -1468,9 +1520,27 @@ function DirectPay({ orderId, quote, payment, busy, onPaid, onBack }: {
     ['IFSC', payment.ifsc],
   ];
 
+  const left = useSecondsLeft(until);
+
   return (
     <div className="stack">
       <BackBar onBack={onBack}>Pay another way</BackBar>
+
+      {until && (left > 0 ? (
+        <p className="notice notice--ok" role="timer" aria-live="off">
+          ⏳ Set aside for you for <b>{clock(left)}</b>. Nobody else can buy it while you pay.
+        </p>
+      ) : (
+        <div className="notice notice--warn stack">
+          <span>
+            <b>Your {HOLD_MINUTES} minutes are up</b> and it is back on sale. If you have already sent the money,
+            tell the seller below straight away. If not, set it aside again before you pay.
+          </span>
+          <button type="button" className="btn btn--ghost" style={{ justifySelf: 'start' }} disabled={reholding} onClick={rehold}>
+            {reholding ? 'Setting it aside…' : 'Set it aside again'}
+          </button>
+        </div>
+      ))}
 
       <div className="card card--pad stack">
         <div className="row row--between">
@@ -1537,6 +1607,63 @@ function DirectPay({ orderId, quote, payment, busy, onPaid, onBack }: {
           )}
         </>
       )}
+    </div>
+  );
+}
+
+/** Seconds until `until`, ticking down once a second; 0 once it has passed or when there is none. */
+function useSecondsLeft(until: string | null): number {
+  const count = () => (until ? Math.max(0, Math.ceil((Date.parse(until) - Date.now()) / 1000)) : 0);
+  const [left, setLeft] = useState(count);
+  useEffect(() => {
+    setLeft(count());
+    if (!until) return;
+    const timer = window.setInterval(() => setLeft(count()), 1000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [until]);
+  return left;
+}
+
+/** 7:05 */
+function clock(seconds: number): string {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+/**
+ * Somebody else is paying the seller for this right now. Said before this
+ * buyer sends anything, with a way to be told if it comes back.
+ */
+function HeldNotice({ listingId, until, message }: { listingId: string; until: string; message: string }) {
+  const [on, setOn] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function ask() {
+    setBusy(true);
+    setError(null);
+    try {
+      setOn((await api.restockAlert(listingId, !on)).on);
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'Could not set that.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="notice notice--warn stack">
+      <span>
+        <b>🛒 {message.split('.')[0]}.</b>{' '}
+        If they don't finish paying, it comes back on sale at {new Date(until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.
+        Nothing has been charged to you.
+      </span>
+      <button type="button" className={`btn ${on ? 'btn--quiet' : 'btn--ghost'}`} style={{ justifySelf: 'start' }}
+        aria-pressed={on} disabled={busy} onClick={() => void ask()}>
+        🔔 {on ? 'We will tell you if it comes back' : 'Notify me if it becomes available'}
+      </button>
+      {on && <small className="faint">We tell you if this buyer does not finish, or when the seller puts it on sale again.</small>}
+      {error && <small className="notice notice--error">{error}</small>}
     </div>
   );
 }

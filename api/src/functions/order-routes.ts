@@ -46,7 +46,7 @@ import { availableManagers, bringUpToDate, feeGst, managerName, pickManager, quo
 import { actorName, gistOf, stars, toWhom } from '../../../shared/notifications.js';
 import { notify, orderNames } from './notify.js';
 import { openDisputeRecord } from './dispute-routes.js';
-import { adjustHeldCredit, heldCreditMinor, placeOrder, preOrderBlock, repriceCheckout, returnKeptCredit, returnSpentStoreCredit, unavailableReason } from './placement.js';
+import { adjustHeldCredit, heldCreditMinor, holdStock, placeOrder, preOrderBlock, releaseHold, repriceCheckout, returnKeptCredit, returnSpentStoreCredit, unavailableReason } from './placement.js';
 import { preOrderMoneyMoved, reconcilePreOrder } from './preorder.js';
 import { error, handler, json } from './http.js';
 import { callOffOrder } from './call-off.js';
@@ -55,6 +55,7 @@ import { claimPhotos } from '../storage/release.js';
 import { tooFast } from '../rate-limit.js';
 import { milestone } from '../play.js';
 import { tellRestocked } from './stock-alert-routes.js';
+import { blockedByHold, holdsStock, soonestHoldEnd } from '../../../shared/stock-holds.js';
 import { SALE_MILESTONES } from '../../../shared/play.js';
 
 /**
@@ -342,8 +343,11 @@ async function checkout(request: HttpRequest, _context: InvocationContext) {
   // it was when Buy was pressed: the seller may have repriced it, sold the
   // last one or taken it down since.
   let unavailable: string | null = null;
+  // When another buyer's hold on it ends, if that is all that is in the way.
+  let heldUntil: string | null = null;
   if (order.placedAt === null) {
     let listing = await repository.getListing(order.listingId);
+    if (listing && blockedByHold(listing, order)) heldUntil = soonestHoldEnd(listing, order.id);
     if (listing?.preOrder) listing = (await reconcilePreOrder(repository, listing)).listing;
     unavailable = unavailableReason(listing, order)
       ?? shopRefusal((await repository.getUserById(order.sellerId))?.sellerProfile?.orderStatus)
@@ -404,7 +408,17 @@ async function checkout(request: HttpRequest, _context: InvocationContext) {
      * How to pay them, if they have said. Null means a direct sale cannot be
      * offered at all - there is nowhere to send the money.
      */
-    sellerPayment: payment && hasAnyDetail(payment) ? payment : null,
+    sellerPayment: payment && hasAnyDetail(payment) && (order.placedAt !== null || holdsStock(order)) ? payment : null,
+    /**
+     * Whether paying the seller directly can be offered. Their details are
+     * only sent once the item is set aside for this buyer (POST .../hold), so
+     * nobody sends money for something somebody else is buying.
+     */
+    directReady: Boolean(payment && hasAnyDetail(payment)),
+    /** When the item set aside for this buyer stops being theirs, while it is. */
+    holdUntil: order.placedAt === null && holdsStock(order) ? order.stockHold!.until : null,
+    /** Somebody else is paying for it right now; when their hold ends. */
+    heldUntil,
     /** Buyer Protection: Figmark holds the payment until the buyer has the item. */
     protectionFeeMinor: protectionFeeMinor(totalMinor, protectionFlat),
     /** False when no community manager could be assigned - neither party, and available. */
@@ -784,6 +798,45 @@ async function orderState(request: HttpRequest, _context: InvocationContext) {
  * Refusing with the actual size beats a write that fails deep in the store.
  */
 const MAX_SCREENSHOT_BYTES = 400_000;
+
+/**
+ * POST /api/orders/{id}/hold - set the item aside before paying the seller directly.
+ *
+ * A direct payment happens outside the app, so the stock has to be this
+ * buyer's before they are shown where to send the money, not after they say
+ * they sent it. Answers with when the hold ends and the seller's details; a
+ * buyer beaten to it is told somebody else is buying it, before paying.
+ */
+async function holdForPayment(request: HttpRequest, _context: InvocationContext) {
+  const auth = await getAuthService();
+  const user = await auth.requireCapability(request, ['buy']);
+  const repository = await getRepository();
+
+  const found = await ownOrder(request, repository, user.id);
+  if ('refusal' in found) return found.refusal;
+  const order = found.order;
+  if (order.buyerId !== user.id) return error(403, 'not_the_buyer', 'Only the buyer can pay for this.');
+  if (order.placedAt !== null || !actionsFor(order, user.id).includes('pay')) {
+    return error(409, 'not_payable', 'This order is not waiting for payment.');
+  }
+  const paused = await directRefusal(repository, order.sellerId);
+  if (paused) return error(409, 'direct_paused', paused);
+  const seller = await repository.getUserById(order.sellerId);
+  const payment = seller?.sellerProfile?.payment ?? null;
+  if (!payment || !hasAnyDetail(payment)) {
+    return error(409, 'no_payment_details', 'This seller has not added any payment details, so there is nowhere to send the money.');
+  }
+
+  const result = await holdStock(repository, order);
+  if ('code' in result) {
+    const listing = await repository.getListing(order.listingId);
+    return json(409, {
+      error: result.code, message: result.message,
+      heldUntil: listing && blockedByHold(listing, order) ? soonestHoldEnd(listing, order.id) : null,
+    });
+  }
+  return json(200, { until: result.until, sellerPayment: payment });
+}
 
 /**
  * POST /api/orders/{id}/claim-payment - the buyer says they have sent it.
@@ -2038,6 +2091,7 @@ async function pendingReviews(request: HttpRequest, _context: InvocationContext)
 export const pendingReviewsRoute = handler(pendingReviews);
 
 export const claimPaymentRoute = handler(claimPayment);
+export const holdForPaymentRoute = handler(holdForPayment);
 /**
  * POST /api/orders/{id}/reject - the seller cannot serve this order.
  *
@@ -2332,8 +2386,9 @@ async function acceptOrder(request: HttpRequest, _context: InvocationContext) {
  * is recorded - see `submitReversal`.
  */
 /**
- * Takes an item out of the cart: a Buy that was never paid or booked. Nothing
- * is held for a checkout and the seller was never told, so it simply goes.
+ * Takes an item out of the cart: a Buy that was never paid or booked. The
+ * seller was never told, so it simply goes, and anything set aside while the
+ * buyer was paying goes back on sale.
  * With `save`, the item is kept on the buyer's Saved list instead.
  */
 async function discardCheckout(request: HttpRequest, _context: InvocationContext) {
@@ -2356,6 +2411,8 @@ async function discardCheckout(request: HttpRequest, _context: InvocationContext
     saved = (await repository.listLikedListingIds(user.id)).includes(order.listingId)
       || (await repository.toggleLike(user.id, order.listingId));
   }
+  // Anything set aside while they were paying goes straight back on sale.
+  await releaseHold(repository, order);
   await repository.deleteOrder(order);
   await repriceBasket(repository, order.sellerId, order.buyerId, 'cancelled', { actorId: user.id });
   return json(200, { removed: order.id, saved });
@@ -2821,6 +2878,7 @@ app.http('my-refunds', { ...anon, methods: ['GET'], route: 'me/refunds', handler
 app.http('order-credit-hold', { ...anon, methods: ['POST'], route: 'orders/{id}/credit-hold', handler: holdCreditRoute });
 app.http('order-pay', { ...anon, methods: ['POST'], route: 'orders/{id}/pay', handler: payRoute });
 app.http('order-claim-payment', { ...anon, methods: ['POST'], route: 'orders/{id}/claim-payment', handler: claimPaymentRoute });
+app.http('order-hold', { ...anon, methods: ['POST'], route: 'orders/{id}/hold', handler: holdForPaymentRoute });
 app.http('order-settle-claim', { ...anon, methods: ['POST'], route: 'orders/{id}/settle-claim', handler: settleClaimRoute });
 app.http('order-reject', { ...anon, methods: ['POST'], route: 'orders/{id}/reject', handler: rejectOrderRoute });
 app.http('order-close', { ...anon, methods: ['POST'], route: 'orders/{id}/close', handler: closeOrderRoute });
