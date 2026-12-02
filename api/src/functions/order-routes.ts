@@ -46,8 +46,8 @@ import { availableManagers, bringUpToDate, feeGst, managerName, pickManager, quo
 import { actorName, gistOf, stars, toWhom } from '../../../shared/notifications.js';
 import { notify, orderNames } from './notify.js';
 import { openDisputeRecord } from './dispute-routes.js';
-import { adjustHeldCredit, heldCreditMinor, placeOrder, repriceCheckout, returnKeptCredit, returnSpentStoreCredit, unavailableReason } from './placement.js';
-import { preOrderMoneyMoved } from './preorder.js';
+import { adjustHeldCredit, heldCreditMinor, placeOrder, preOrderBlock, repriceCheckout, returnKeptCredit, returnSpentStoreCredit, unavailableReason } from './placement.js';
+import { preOrderMoneyMoved, reconcilePreOrder } from './preorder.js';
 import { error, handler, json } from './http.js';
 import { callOffOrder } from './call-off.js';
 import { ownPhotos } from '../storage/index.js';
@@ -343,9 +343,11 @@ async function checkout(request: HttpRequest, _context: InvocationContext) {
   // last one or taken it down since.
   let unavailable: string | null = null;
   if (order.placedAt === null) {
-    const listing = await repository.getListing(order.listingId);
+    let listing = await repository.getListing(order.listingId);
+    if (listing?.preOrder) listing = (await reconcilePreOrder(repository, listing)).listing;
     unavailable = unavailableReason(listing, order)
-      ?? shopRefusal((await repository.getUserById(order.sellerId))?.sellerProfile?.orderStatus);
+      ?? shopRefusal((await repository.getUserById(order.sellerId))?.sellerProfile?.orderStatus)
+      ?? (listing ? await preOrderBlock(repository, listing, order) : null);
     if (listing) await repriceCheckout(repository, order, listing);
     // Whether they pay in full is decided when they pay, not before: a checkout
     // opened again starts from the price without the pay-in-full offer.
