@@ -107,12 +107,13 @@ export function preOrderRefusal(listing: Listing, pledges: readonly Pledge[], bu
   if (!preOrder) return null;
   if (preOrder.closedAt) return 'This pre-order is over.';
   if (preOrder.decisionDueAt) return 'The seller is deciding whether this goes ahead, so booking is paused.';
-  const holding = pledges.some((pledge) => pledge.userId === buyerId && holdsPlace(pledge));
-  const beforeCutoff = Date.parse(preOrder.cutoffAt) > Date.now();
-  if (!isGoingAhead(preOrder)) return beforeCutoff ? null : 'Booking closed for this one.';
-  if (holding) return null;
+  // Accepted off the waitlist: theirs to buy, even after bookings close.
+  if (pledges.some((pledge) => pledge.userId === buyerId && holdsPlace(pledge))) return null;
+  if (Date.parse(preOrder.cutoffAt) <= Date.now()) return 'Bookings for this pre-order have closed.';
+  // Going ahead with fewer than the number still has places, until bookings close.
+  if (!isGoingAhead(preOrder) || preOrder.filledCount < preOrder.fillThreshold) return null;
   const rule = fullRuleOf(preOrder);
-  if (rule === 'keep_open') return beforeCutoff ? null : 'Booking closed for this one.';
+  if (rule === 'keep_open') return null;
   if (rule === 'waitlist') return "It's full. Join the waitlist and the seller can accept you.";
   return 'This one is full, and the seller is not taking more.';
 }

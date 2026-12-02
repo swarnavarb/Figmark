@@ -11,7 +11,7 @@ import {
 } from '../../../shared/preorder.js';
 import type { getRepository } from '../data/index.js';
 import { callOffOrder } from './call-off.js';
-import { capital, notify, storeCrew } from './notify.js';
+import { capital, notify, shopLink, storeCrew } from './notify.js';
 import { actorName, gistOf, whose } from '../../../shared/notifications.js';
 
 type Repo = Awaited<ReturnType<typeof getRepository>>;
@@ -230,7 +230,7 @@ async function reject(work: Working, pledge: Pledge, why: 'seller' | 'auto' = 's
     kind: 'preorder_changed',
     title: `${work.names.shop} could not take you for ${work.names.item}`,
     body: why === 'auto'
-      ? 'Bookings closed and the seller did not get to your request in time, so you were let go from the waitlist. Nothing was charged.'
+      ? 'Bookings closed and your place was not paid for or confirmed in time, so you were let go from the waitlist. Nothing was charged.'
       : 'The places are all taken this round, so you were let go from the waitlist. Nothing was charged.',
     link: work.names.link,
   });
@@ -391,28 +391,29 @@ export async function reconcilePreOrder(
     await repository.savePledge(pledge);
   }
 
-  // Bookings have closed and people are still waiting: the seller has
+  // Bookings have closed and people are still on the waitlist: the seller has
   // WAITLIST_DECIDE_DAYS to accept or reject them, told once when the window
-  // opens - and whoever is still waiting when it ends is turned away.
-  const stillWaiting = counts(pledges, orders).waiting;
+  // opens. When it ends, whoever is still waiting - or was accepted and has
+  // not paid - is cleared, so the pre-order can move on.
+  const stillWaiting = [...counts(pledges, orders).waiting, ...counts(pledges, orders).live];
   const decideBy = waitlistDecideBy(next);
   if (stillWaiting.length > 0 && !settled() && Date.parse(next.cutoffAt) <= now.getTime()) {
     if (Date.parse(decideBy) <= now.getTime()) {
       for (const pledge of stillWaiting) await reject(work, pledge, 'auto');
       await notify(repository, names.crew, {
         kind: 'preorder_waitlist',
-        title: `${stillWaiting.length} waitlist request${stillWaiting.length === 1 ? '' : 's'} for ${names.item} turned away`,
-        body: `Nobody decided within ${WAITLIST_DECIDE_DAYS} days of bookings closing, so they were rejected automatically.`,
-        link: names.link,
-      });
+        title: `${stillWaiting.length} waitlist request${stillWaiting.length === 1 ? '' : 's'} for ${names.item} cleared`,
+        body: `${WAITLIST_DECIDE_DAYS} days after bookings closed, everyone still waiting or accepted and not paid was rejected automatically.`,
+        link: '/shop?tab=payments',
+      }, { linkFor: shopLink(listing.sellerId, '?tab=payments') });
     } else if (!next.waitlistNoticeAt) {
       next.waitlistNoticeAt = work.iso;
       await notify(repository, names.crew, {
         kind: 'preorder_waitlist',
-        title: `Bookings closed: ${stillWaiting.length} waiting on the waitlist for ${names.item}`,
-        body: `Accept or reject them by ${new Date(decideBy).toUTCString().slice(0, 16)} under Orders. Anyone still waiting then is rejected automatically.`,
+        title: `Bookings closed: ${stillWaiting.length} on the waitlist for ${names.item}`,
+        body: `Accept or reject them by ${new Date(decideBy).toUTCString().slice(0, 16)} under Orders. Anyone still waiting, or accepted and not paid, is then rejected automatically.`,
         link: '/shop?tab=payments',
-      });
+      }, { linkFor: shopLink(listing.sellerId, '?tab=payments') });
     }
   }
 
@@ -535,10 +536,10 @@ export function closeDuePreOrdersSoon(repository: Repo, now = Date.now()): void 
 
 /** Write the campaign back when anything about it moved. */
 async function save(work: Working, was: PreOrder): Promise<{ listing: Listing; pledges: Pledge[]; orders: Order[] }> {
-  const { pledgedCount, waitlistCount, filledCount, waiting } = counts(work.pledges, work.orders);
+  const { pledgedCount, waitlistCount, filledCount, waiting, live } = counts(work.pledges, work.orders);
   // When the clock next has something to do for the waitlist: tell the seller
   // bookings closed, then turn away whoever is still waiting.
-  const offerCheckAt = waiting.length > 0 && !work.next.closedAt
+  const offerCheckAt = waiting.length + live.length > 0 && !work.next.closedAt
     ? work.next.waitlistNoticeAt ? waitlistDecideBy(work.next) : work.next.cutoffAt
     : null;
   const next: PreOrder = { ...work.next, filledCount, pledgedCount, waitlistCount, offerCheckAt };
@@ -609,11 +610,15 @@ export async function sellerDecides(
       break;
     }
     case 'extend': {
-      if (next.filledAt || next.proceededShortAt) return { refusal: 'It is already going ahead; there is nothing to extend.' };
+      // Filled is settled. Going ahead with fewer can still take more time to fill.
+      if (next.filledAt && !next.proceededShortAt) return { refusal: 'It is already going ahead; there is nothing to extend.' };
       const problem = cutoffProblem(decision.cutoffAt, now.getTime());
       if (problem) return { refusal: problem };
       next.cutoffAt = new Date(decision.cutoffAt).toISOString();
       next.decisionDueAt = null;
+      next.proceededShortAt = null;
+      next.filledAt = null;
+      next.waitlistNoticeAt = null;
       next.lastCallAt = null;
       keepOpenUntil(work, next.cutoffAt);
       await notify(repository, audienceOf(work), {
@@ -674,7 +679,9 @@ export async function editPreOrder(
   if (preOrder.closedAt) return { refusal: 'That pre-order is over.' };
 
   const terms = edit.fillThreshold !== undefined || edit.cutoffAt !== undefined;
-  if (terms && isGoingAhead(preOrder)) {
+  // Going ahead with fewer than the number is not settled: more time can still fill it.
+  const short = Boolean(preOrder.proceededShortAt) && preOrder.filledCount < preOrder.fillThreshold;
+  if (terms && isGoingAhead(preOrder) && !short) {
     return { refusal: 'It is already going ahead, so the number and the date are settled.' };
   }
   if (edit.fillThreshold !== undefined) {
@@ -697,6 +704,12 @@ export async function editPreOrder(
   if (edit.cutoffAt !== undefined) {
     next.cutoffAt = new Date(edit.cutoffAt).toISOString();
     next.lastCallAt = null;
+    // A new close date takes a short campaign back to filling.
+    if (short) {
+      next.proceededShortAt = null;
+      next.filledAt = null;
+      next.waitlistNoticeAt = null;
+    }
   }
   // A new date answers the question a paused campaign was waiting on; a lower
   // number that is already met answers it too, when the reconcile below fills it.

@@ -265,7 +265,13 @@ export function ListingPage() {
   const waitlistMode = Boolean(
     pre && !data.isOwn && pre.preOrder.whenFull === 'waitlist' && !pre.mine?.accepted
     && (pre.preOrder.state === 'called' || pre.preOrder.state === 'going')
+    && pre.preOrder.committed >= pre.preOrder.fillThreshold
     && Date.parse(pre.preOrder.cutoffAt) > Date.now(),
+  );
+  // Bookings closed: nobody new can book - only somebody the seller accepted can still buy.
+  const bookingsClosed = Boolean(
+    listing.preOrder && pre && !data.isOwn && !pre.mine?.accepted
+    && (pre.preOrder.state === 'closed' || Date.parse(pre.preOrder.cutoffAt) <= Date.now()),
   );
   const onWaitlist = pre?.mine?.waitlisted ?? null;
   const toggleWaitlist = () =>
@@ -405,7 +411,9 @@ export function ListingPage() {
             <button className="btn btn--lg buybox__buy is-shut" disabled aria-describedby="buybox-shut">
               {shut.state === 'paused' ? 'Orders paused' : 'Shop closed'}
             </button>
-          ) : byPiece ? null : waitlistMode ? (
+          ) : byPiece ? null : bookingsClosed ? (
+            <button className="btn btn--lg buybox__buy is-shut" disabled>Bookings closed</button>
+          ) : waitlistMode ? (
             <button className={`btn btn--lg buybox__buy${onWaitlist ? ' btn--ghost' : ''}${lock}`}
               onClick={gate(() => toggleWaitlist(), 'Sign in to join the waitlist.')} disabled={busy}>
               {busy ? <span className="buybox__opening">Working on it</span> : <>{lockMark}{onWaitlist && <Icon name="check" size={16} />} {waitlistLabel}</>}
@@ -416,7 +424,7 @@ export function ListingPage() {
               {busy ? <span className="buybox__opening">Working on it</span> : <>{lockMark}{listing.preOrder ? (pre?.mine?.accepted ? 'Buy your place' : 'Buy a place now') : 'Buy now'}</>}
             </button>
           )}
-          {!shut && !byPiece && !waitlistMode && (
+          {!shut && !byPiece && !waitlistMode && !bookingsClosed && (
             <button type="button" className={`btn btn--ghost buybox__cart${lock}`} aria-label="Add to cart" title="Add to cart"
               onClick={gate(() => addToCart(), 'Sign in to add it to your cart.')} disabled={busy || !inStock}>
               <Svg name="cart" size={18} />
@@ -474,7 +482,10 @@ export function ListingPage() {
       )}
       {/* Buyer's words, for a buyer: not on the seller's own item, nor on one
           that can no longer be bought. */}
-      {!data.isOwn && !isExpired(listing) && !waitlistMode && (
+      {bookingsClosed && (
+        <p className="buybox__note faint">Bookings for this pre-order have closed.</p>
+      )}
+      {!data.isOwn && !isExpired(listing) && !waitlistMode && !bookingsClosed && (
         <p className="buybox__fine">
           {!user ? '🔒 Sign in to buy or save. ' : ''}Nothing is charged yet — you choose how to pay on the next screen.
           {' '}Save it and you are told if the price drops.
@@ -765,7 +776,7 @@ export function ListingPage() {
       {/* The price and Buy, kept in reach once the buy box has scrolled away.
           Sold piece by piece, Pick & buy floats from the start, until the photo
           to pick from is open: its own bar takes over from there. */}
-      {buyable && !shut && (byPiece || boxGone) && createPortal(
+      {buyable && !shut && !bookingsClosed && (byPiece || boxGone) && createPortal(
         <div className="buybar" role="region" aria-label="Buy this item">
           <span className="buybar__what">
             <span className="buybar__title">{listing.title}</span>
@@ -965,6 +976,8 @@ function PreOrderControls({ listingId, view, waitlist, onChange }: {
   onChange: (roster: PreOrderRoster) => void;
 }) {
   const ahead = view.state === 'called' || view.state === 'going';
+  // Going ahead with fewer than the number can still be given more time to fill.
+  const settled = ahead && !(view.proceededShort && view.committed < view.fillThreshold);
   const [editing, setEditing] = useState(false);
   const [threshold, setThreshold] = useState(String(view.fillThreshold));
   const [days, setDays] = useState(String(Math.max(1, daysUntil(view.cutoffAt))));
@@ -1000,7 +1013,7 @@ function PreOrderControls({ listingId, view, waitlist, onChange }: {
     ...(released !== view.released ? { released } : {}),
     ...(!released && release !== releaseWas ? { releaseAt: release ? monthIso(release) : null } : {}),
     // The number and the date are settled once it is going ahead.
-    ...(ahead ? {} : {
+    ...(settled ? {} : {
       ...(Number(threshold) !== view.fillThreshold ? { fillThreshold: Number(threshold) } : {}),
       ...(Number(days) !== Math.max(1, daysUntil(view.cutoffAt)) ? { cutoffAt: isoInDays(days) } : {}),
     }),
@@ -1054,8 +1067,8 @@ function PreOrderControls({ listingId, view, waitlist, onChange }: {
               </p>
               {Date.parse(view.cutoffAt) <= Date.now() && (
                 <p className="powait__due">
-                  Bookings have closed. Decide by {formatDate(waitlistDecideBy(view))}, or anyone still waiting is
-                  rejected automatically.
+                  Bookings have closed. Decide by {formatDate(waitlistDecideBy(view))} - anyone still waiting, or
+                  accepted and not paid, is then rejected automatically.
                 </p>
               )}
               <div className="pocard__waitlist">
@@ -1109,11 +1122,11 @@ function PreOrderControls({ listingId, view, waitlist, onChange }: {
           <div className="field-row">
             <label className="field">
               <span>Bookings needed</span>
-              <input type="number" inputMode="decimal" min="2" value={threshold} disabled={ahead} onChange={(e) => setThreshold(e.target.value)} />
+              <input type="number" inputMode="decimal" min="2" value={threshold} disabled={settled} onChange={(e) => setThreshold(e.target.value)} />
             </label>
             <label className="field">
               <span>Bookings close in (days)</span>
-              <input type="number" inputMode="decimal" min="1" max="365" value={days} disabled={ahead} onChange={(e) => setDays(e.target.value)} />
+              <input type="number" inputMode="decimal" min="1" max="365" value={days} disabled={settled} onChange={(e) => setDays(e.target.value)} />
             </label>
           </div>
           <ReleaseFields release={release} onRelease={setRelease} released={released} onReleased={setReleased} />
@@ -1121,7 +1134,7 @@ function PreOrderControls({ listingId, view, waitlist, onChange }: {
             <PreOrderRules whenShort={whenShort} onWhenShort={setWhenShort} whenFull={whenFull} onWhenFull={setWhenFull}
               allowMultiple={allowMultiple} onAllowMultiple={setAllowMultiple} />
           </div>
-          {ahead && <span className="faint">It is going ahead, so the number and the date are settled.</span>}
+          {settled && <span className="faint">It is going ahead, so the number and the date are settled.</span>}
           <div className="row" style={{ gap: 8 }}>
             <button className="btn" onClick={() => void save()} disabled={busy}>Save</button>
             <button className="btn btn--ghost" onClick={() => setEditing(false)} disabled={busy}>Cancel</button>
