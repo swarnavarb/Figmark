@@ -109,6 +109,26 @@ export const isTakingBookings = (preOrder: PreOrder | null | undefined, now = Da
 };
 
 /**
+ * When a listing's countdown runs out, in epoch ms, or null when it shows none.
+ *
+ * Its offer end - except that a pre-order refuses bookings from its cutoff,
+ * and the listing usually outlives the cutoff (moving the cutoff only ever
+ * pushes `expiresAt` later). So a pre-order's clock runs to whichever comes
+ * first, and stops the moment it stops taking bookings: a clock still running
+ * over a buy box that says "closed" is a promise the app cannot keep.
+ */
+export function clockEndsAt(
+  listing: { expiresAt?: string | null; preOrder?: PreOrder | null },
+  now = Date.now(),
+): number | null {
+  const end = listing.expiresAt ? Date.parse(listing.expiresAt) : null;
+  const preOrder = listing.preOrder;
+  if (!preOrder || end === null) return end;
+  if (!isTakingBookings(preOrder, now)) return null;
+  return Math.min(end, Date.parse(preOrder.cutoffAt));
+}
+
+/**
  * The states, in the order they exclude each other.
  *
  * `going` when everything booked has been bought; `called` when it is full but
