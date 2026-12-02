@@ -360,7 +360,8 @@ export function ListingPage() {
       {data.isOwn ? (
         <div className="buybox__acts buybox__acts--own">
           <button className="btn buybox__buy" onClick={() => setEditing(true)}>
-            {isExpired(listing) ? 'Make available again' : 'Edit, quantity or delete'}
+            {/* A pre-order comes back by reopening its bookings, in its panel below, not by this edit. */}
+            {isExpired(listing) && !listing.preOrder ? 'Make available again' : 'Edit, quantity or delete'}
           </button>
           {byPiece && photos[0] && (
             <button type="button" className="btn btn--ghost buybox__see" onClick={openBoard}>
@@ -975,9 +976,51 @@ function PreOrderPanel({
       {canRun && view.state !== 'closed' && (
         <PreOrderControls listingId={listingId} view={view} waitlist={roster.waitlist ?? []} onChange={onChange} />
       )}
+      {/* Closed, or past its cutoff with nothing left to decide: a new run, on this same listing. */}
+      {canRun && (view.state === 'closed' || (Date.parse(view.cutoffAt) <= Date.now() && view.state !== 'deciding')) && (
+        <ReopenBookings listingId={listingId} onChange={onChange} />
+      )}
 
       {canJoin && shut && (open || ahead) && <p className="notice notice--warn">{shut}</p>}
     </section>
+  );
+}
+
+/**
+ * Bookings again, for the seller, once they closed: a fresh run on this same
+ * listing - never a copy of it. The count starts at nothing; the last run's
+ * orders carry on as they were, shipped or refunded.
+ */
+function ReopenBookings({ listingId, onChange }: { listingId: string; onChange: (roster: PreOrderRoster) => void }) {
+  const [days, setDays] = useState('14');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  async function reopen() {
+    setBusy(true);
+    setProblem(null);
+    try {
+      onChange(await api.decidePreOrder(listingId, { action: 'reopen', cutoffAt: isoInDays(days) }));
+    } catch (err) {
+      setProblem(err instanceof ApiRequestError ? err.message : 'Could not reopen it.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="pocard__run stack" style={{ gap: 8 }}>
+      <b className="pocard__eyebrow"><Svg name="users" size={13} /> Your pre-order · only you see this</b>
+      <span>Bookings have closed. Reopen them for a fresh run on this same listing: the count starts again from 0, and orders from the last run carry on as they were.</span>
+      <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <label className="row" style={{ gap: 6 }}>
+          <span>Close in</span>
+          <input type="number" inputMode="decimal" min="1" max="365" value={days} aria-label="Bookings close in days"
+            onChange={(e) => setDays(e.target.value)} style={{ width: 64 }} />
+          <span>days</span>
+        </label>
+        <button className="btn" onClick={() => void reopen()} disabled={busy}>Reopen bookings</button>
+      </div>
+      {problem && <p className="notice notice--error">{problem}</p>}
+    </div>
   );
 }
 

@@ -376,15 +376,21 @@ export function FeedPage() {
   const now = useNow(60_000);
 
   const rated: Rated[] = useMemo(
-    () => (data?.listings ?? []).map((listing) => ({ ...listing, rarity: listingRarity(listing, now) })),
+    // Something that ended earns no rarity: it is in a search to be found, not sold.
+    () => (data?.listings ?? []).map((listing) => ({
+      ...listing,
+      rarity: listing.ended ? { ...listingRarity(listing, now), tier: null, reasons: [], hoursLeft: null } : listingRarity(listing, now),
+    })),
     [data, now],
   );
+  // The shelves are for buying: only what is on sale.
+  const onSale = useMemo(() => rated.filter((listing) => !listing.ended), [rated]);
   const viewParam = params.get('view') ?? '';
   const feedView = isFeedView(viewParam) ? viewParam : null;
-  const demand = useMemo(() => demandPicks(rated), [rated]);
-  const endingSoon = useMemo(() => endingPicks(rated, now), [rated, now]);
-  const earn = useMemo(() => earnPicks(rated), [rated]);
-  const preOrders = useMemo(() => preOrderPicks(rated), [rated]);
+  const demand = useMemo(() => demandPicks(onSale), [onSale]);
+  const endingSoon = useMemo(() => endingPicks(onSale, now), [onSale, now]);
+  const earn = useMemo(() => earnPicks(onSale), [onSale]);
+  const preOrders = useMemo(() => preOrderPicks(onSale), [onSale]);
   const base = feedView ? { demand, ending: endingSoon, earn, preorder: preOrders }[feedView] : rated;
   const shown = rarityFilter ? base.filter((listing) => listing.rarity.tier === rarityFilter) : base;
   const [masonry, gaps] = useMasonry(GAP_TILE_MIN);
@@ -907,7 +913,7 @@ export const LootCard = memo(function LootCard({ listing, priority = false }: { 
 
   return (
     <Link to={`/listing/${listing.id}`} onPointerDown={tapFx} data-masonry-id={listing.id}
-      className={`qloot qloot--${tier ?? 'plain'}${listing.affiliate ? ' is-affiliate' : ''}`}>
+      className={`qloot qloot--${tier ?? 'plain'}${listing.affiliate ? ' is-affiliate' : ''}${listing.ended ? ' is-ended' : ''}`}>
       <Thumb seed={listing.id} label={listing.title} photo={leadPhoto(listing)} className="thumb qloot__art" priority={priority}>
         {tier && <RarityRibbon tier={tier} />}
         <span className="qgrade" title="Condition">{factsOf(listing).condition}</span>
@@ -917,8 +923,12 @@ export const LootCard = memo(function LootCard({ listing, priority = false }: { 
           <PixelHeart full={liked} />
           {pop && <HeartPop key={pop.id} gain={pop.gain} />}
         </button>
-        {rarity.priceDropPercent && <span className="qsticker-tag qsticker-tag--drop">−{rarity.priceDropPercent}%</span>}
-        {view && !rarity.priceDropPercent && <span className="qsticker-tag">Pre-order</span>}
+        {listing.ended
+          ? <span className="qsticker-tag qsticker-tag--drop">{ENDED_LABELS[listing.ended]}</span>
+          : <>
+              {rarity.priceDropPercent && <span className="qsticker-tag qsticker-tag--drop">−{rarity.priceDropPercent}%</span>}
+              {view && !rarity.priceDropPercent && <span className="qsticker-tag">Pre-order</span>}
+            </>}
       </Thumb>
       {/* Under the picture rather than on it: on the picture it sat on the
           condition stamp. With a booking amount too, the two share one strip
@@ -992,7 +1002,15 @@ export const LootCard = memo(function LootCard({ listing, priority = false }: { 
 // minute, and most cards have nothing on that clock.
 }, (before, after) => before.listing.id === after.listing.id
   && before.listing.liked === after.listing.liked
+  && before.listing.ended === after.listing.ended
   && JSON.stringify(before.listing.rarity) === JSON.stringify(after.listing.rarity));
+
+/** What an ended card in a search says, on its picture. */
+const ENDED_LABELS: Record<NonNullable<FeedListing['ended']>, string> = {
+  sold_out: 'Sold out',
+  expired: 'Expired',
+  bookings_closed: 'Bookings closed',
+};
 
 /** A hole in the feed shorter than this is left empty: a tile would only be squeezed into it. */
 const GAP_TILE_MIN = 140;

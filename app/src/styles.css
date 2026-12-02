@@ -6310,6 +6310,9 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
   background: var(--violet); color: #fff;
 }
 .qsticker-tag--drop { background: var(--coral); color: var(--coral-ink); }
+/* In a search, after everything on sale: still findable, plainly not buyable. */
+.qloot.is-ended .qloot__art img { filter: grayscale(0.7); opacity: 0.7; }
+.qloot.is-ended .qloot__body { opacity: 0.75; }
 
 .qloot__body { padding: 10px 11px 11px; gap: 5px; }
 .qloot__title {

@@ -12,7 +12,7 @@ import { affiliateCommissionMinor } from '../../../shared/affiliate.js';
 import { affiliateFor, creditAffiliate } from '../affiliate.js';
 import type { getRepository } from '../data/index.js';
 import { notify, orderNames } from './notify.js';
-import { holdsPlace, preOrderMoneyMoved, reconcilePreOrder } from './preorder.js';
+import { holdsPlace, preOrderMoneyMoved, reconcilePreOrder, roundRows } from './preorder.js';
 import { storeCreditLeft } from '../../../shared/play.js';
 import { refreshLoyaltyOff } from '../loyalty.js';
 import {
@@ -196,9 +196,10 @@ export async function repriceCheckout(repository: Repo, order: Order, listing: L
  */
 export async function preOrderBlock(repository: Repo, listing: Listing, order: Order): Promise<string | null> {
   if (!listing.preOrder) return null;
-  const entries = await repository.listWaitlist(listing.id);
+  // This run only: a place accepted, or a booking unpaid, in an earlier run is not one in this.
+  const { entries, orders } = await roundRows(repository, listing);
   // Bookings still waiting on payment hold their places too, so nobody books past the number meanwhile.
-  const pending = (await repository.listOrdersForListing(listing.id))
+  const pending = orders
     .filter((other) => other.id !== order.id && other.placedAt !== null && !isCancelledLike(other.status) && orderMoney(other).paidMinor === 0)
     .reduce((total, other) => total + other.quantity, 0);
   return preOrderRefusal(listing, entries, order.buyerId) ?? preOrderQuantityRefusal(listing, entries, order, pending);

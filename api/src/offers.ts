@@ -3,6 +3,7 @@ import type { LinePricing, OfferLine, ListingOffer } from '../../shared/offers.j
 import type { Listing, Order } from '../../shared/models.js';
 import { inLot } from '../../shared/fulfilment.js';
 import { isStopped } from '../../shared/orders.js';
+import { inRound } from '../../shared/preorder.js';
 import { hasAdvance, orderMoney, rupees } from '../../shared/payments.js';
 import { orderTotalMinor } from '../../shared/service-stores.js';
 import type { getRepository } from './data/index.js';
@@ -43,7 +44,9 @@ export async function lockTimedOffers(repository: Repo, order: Order, listing: L
   const timed = (listing.offers ?? []).filter((offer) => ['early_bird', 'first_order', 'repeat_buyer'].includes(offer.kind));
   if (timed.length === 0) return;
   const before = (await repository.listOrdersForListing(listing.id))
-    .filter((other) => other.id !== order.id && !isStopped(other.status) && other.placedAt !== null).length;
+    // A reopened pre-order's early birds are this run's first, not the listing's.
+    .filter((other) => other.id !== order.id && !isStopped(other.status) && other.placedAt !== null
+      && inRound(listing.preOrder, other.placedAt ?? other.createdAt)).length;
   const repeat = (await repository.listOrdersForBuyer(order.buyerId))
     .some((other) => other.sellerId === order.sellerId && other.id !== order.id && other.trustCountedAt && !isStopped(other.status));
   order.lockedOfferIds = timed

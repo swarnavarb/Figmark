@@ -11,6 +11,7 @@ import { notify, shopLink, storeCrew } from './notify.js';
 import {
   editPreOrder, holdsPlace, isWaiting, reconcilePreOrder, rosterOf, sellerDecides, shopWaitlist,
   type PreOrderEdit, type SellerAction,
+  roundRows,
 } from './preorder.js';
 
 /**
@@ -110,7 +111,7 @@ async function waitlist(request: HttpRequest, _context: InvocationContext) {
     // A bare tap: one place.
   }
 
-  const entries = await repository.listWaitlist(listing.id);
+  const { entries } = await roundRows(repository, listing);
   const queued = entries.find((entry) => entry.userId === user.id && isWaiting(entry));
   if (queued) {
     // A second tap is leaving, and leaving is always allowed.
@@ -220,7 +221,7 @@ async function edit(request: HttpRequest, _context: InvocationContext) {
   return json(200, await rosterOf(repository, result.listing, result.entries, result.orders, user.id, true));
 }
 
-const DECISIONS = new Set(['proceed', 'cancel', 'extend', 'admit', 'dismiss']);
+const DECISIONS = new Set(['proceed', 'cancel', 'extend', 'admit', 'dismiss', 'reopen']);
 
 /**
  * POST /api/listings/{id}/preorder/decide - the seller's call.
@@ -228,6 +229,7 @@ const DECISIONS = new Set(['proceed', 'cancel', 'extend', 'admit', 'dismiss']);
  * `proceed` goes ahead with whoever is in; `cancel` calls it off and refunds;
  * `extend` gives it a new cutoff. `admit` accepts somebody off the waitlist
  * and `dismiss` rejects them - one person by `entryId`, or everybody waiting.
+ * `reopen` starts a fresh run of bookings on the same listing once they closed.
  */
 async function decide(request: HttpRequest, _context: InvocationContext) {
   const found = await runnable(request);
@@ -236,10 +238,10 @@ async function decide(request: HttpRequest, _context: InvocationContext) {
 
   const body = await bodyOf<{ action?: string; cutoffAt?: string; entryId?: string }>(request);
   if (!body?.action || !DECISIONS.has(body.action)) {
-    return error(400, 'invalid_decision', 'Say proceed, cancel, extend, admit or dismiss.');
+    return error(400, 'invalid_decision', 'Say proceed, cancel, extend, admit, dismiss or reopen.');
   }
-  if (body.action === 'extend' && typeof body.cutoffAt !== 'string') {
-    return error(400, 'invalid_decision', 'Extending needs a new date for bookings to close.');
+  if ((body.action === 'extend' || body.action === 'reopen') && typeof body.cutoffAt !== 'string') {
+    return error(400, 'invalid_decision', `${body.action === 'extend' ? 'Extending' : 'Reopening'} needs a new date for bookings to close.`);
   }
   if (body.entryId !== undefined && (typeof body.entryId !== 'string' || !body.entryId)) {
     return error(400, 'invalid_decision', 'Say who on the waitlist.');
@@ -265,7 +267,7 @@ async function myWaitlist(request: HttpRequest, _context: InvocationContext) {
   for (const id of ids) {
     const listing = await repository.getListing(id);
     if (!listing?.preOrder || listing.preOrder.closedAt) continue;
-    const entries = await repository.listWaitlist(id);
+    const { entries } = await roundRows(repository, listing);
     const waiting = entries.filter(isWaiting).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     const mine = entries.find((entry) => entry.userId === user.id && (isWaiting(entry) || holdsPlace(entry)));
     if (!mine) continue;
