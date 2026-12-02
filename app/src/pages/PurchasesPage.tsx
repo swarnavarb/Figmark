@@ -8,7 +8,7 @@ import { BuyerLotBox, ItemRow, LotPeek, ShelfTrack } from '../components/BuyerLo
 import { Modal } from '../components/LotFields';
 import { EmptyState, ErrorNotice, Thumb } from '../components/ui';
 import { ItemCard, PriceChangeNote, Svg } from '../components/ListingBlocks';
-import { formatDateTime, formatMoney, timeAgo } from '../format';
+import { formatMoney, timeAgo } from '../format';
 import { useToast } from '../components/Feedback';
 import { SkelCards } from '../components/PageSkeletons';
 
@@ -130,9 +130,7 @@ export function PurchasesPage() {
               <b>{entry.title}</b>
               <span className="faint">{entry.shopName} · {formatMoney(entry.priceMinor, entry.currency)}{entry.units > 1 ? ` × ${entry.units}` : ''}</span>
               {entry.accepted ? (
-                <span className="waitcard__tag waitcard__tag--ok">
-                  ✓ Accepted - buy your place{entry.dueAt ? ` by ${formatDateTime(entry.dueAt)}` : ''}
-                </span>
+                <span className="waitcard__tag waitcard__tag--ok">✓ Accepted - pay now, or it goes to the next buyer</span>
               ) : (
                 <span className="waitcard__tag">#{entry.position} on the waitlist · joined {timeAgo(entry.joinedAt)}</span>
               )}
@@ -335,7 +333,7 @@ export function PurchasesPage() {
 function AcceptedRow({ entries }: { entries: MyWaitlistEntry[] }) {
   return (
     <div className="needs__row needs__row--pay">
-      <span>🎟 Accepted off the waitlist - buy {entries.length === 1 ? 'your place' : `${entries.length} places`} before {entries.length === 1 ? 'it goes' : 'they go'} to someone else</span>
+      <span>🎟 Accepted off the waitlist - pay now for {entries.length === 1 ? 'your place' : `${entries.length} places`}, or {entries.length === 1 ? 'it goes' : 'they go'} to the next buyer</span>
       <div className="needs__chips">
         {entries.map((entry) => (
           <Link key={entry.listingId} to={`/listing/${entry.listingId}`} className="needs__chip">{entry.title} →</Link>

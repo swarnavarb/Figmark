@@ -787,6 +787,7 @@ await check('the second group of feeds: fees, late orders, questions, searches, 
     searches: [{ term: 'tomica supra', count: 40, emptyShare: 90 }],
     saved: [item({ id: 'l4', title: 'RX-78 Ver.Ka', saves: 12 })],
     filling: [{ item: item({ id: 'l6', title: 'MG Zaku', fill: 0.8 }), left: 3 }],
+    waitlist: [{ item: item({ id: 'l9', title: 'RG Nu' }), waiting: 2, decideBy: new Date(now + 3 * 86_400_000).toISOString() }],
     margins: [{ item: item({ id: 'l8', title: 'Card sleeves', priceMinor: 200_00 }), costMinor: 230_00, profitMinor: -30_00 }],
     shipping: { freeOrders30: 9, costMinor30: 900_00, averageOrderMinor: 700_00 },
     repeatBuyers: [{ name: 'Riya', handle: 'riya', orders: 4, lastAt: '2026-11-20T00:00:00.000Z' }],
@@ -802,6 +803,9 @@ await check('the second group of feeds: fees, late orders, questions, searches, 
   assert.equal(byId('saved:l4').fix, 'reprice');
   assert.match(byId('saved:l4').why, /everyone who saved it gets a notification/);
   assert.match(byId('filling:l6').title, /3 more people and "MG Zaku" fills/);
+  assert.match(byId('waitlist').title, /2 people on your waitlist for "RG Nu"/);
+  assert.equal(byId('waitlist').tool, 'orders');
+  assert.match(byId('waitlist').why, /within 3 days, or they are turned away automatically/);
   assert.match(byId('margin:l8').title, /sells at a loss/);
   assert.match(byId('shipping').why, /above ₹1,100/);
   assert.equal(byId('repeat3').reply, 'thank_repeat');
@@ -865,7 +869,7 @@ await check('GET /api/me/coach carries the new feeds, and the settings save', as
   assert.equal(response.status, 200);
   const { signals } = response.jsonBody;
   for (const key of ['quick', 'week', 'offers', 'followers', 'verification', 'prefs', 'photos', 'repeatBuyers', 'shipping', 'margins',
-    'questions', 'messages', 'sources', 'searches', 'overdue', 'filling', 'fees', 'prime', 'saved']) assert.ok(key in signals, key);
+    'questions', 'messages', 'sources', 'searches', 'overdue', 'filling', 'waitlist', 'fees', 'prime', 'saved']) assert.ok(key in signals, key);
   const goal = await coachPrefsRoute(req({ headers: shop.headers, body: { goalMinor: 75_000_00 } }), ctx);
   assert.equal(goal.status, 200);
   assert.equal(goal.jsonBody.prefs.goalMinor, 75_000_00);

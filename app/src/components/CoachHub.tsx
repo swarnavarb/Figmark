@@ -9,7 +9,7 @@ import { api, type AppNotification, type PostCard, type ShopDrive } from '../api
 import type { ItemImpact } from '@shared/offer-plan';
 import { driveCheck, drivable } from '../spreadCheck';
 import { waitingOnShop } from '../engage';
-import { formatMoney, timeAgo } from '../format';
+import { formatDate, formatMoney, timeAgo } from '../format';
 import { EditListingDialog } from './Buy';
 import { Icon, type IconName } from './Icon';
 import { PrimeBadge, ProBadge } from './Billing';
@@ -207,6 +207,18 @@ export function useAttention(store: StoreAccess, signals: CoachSignals | null, o
         title: `${want.seekers > 1 ? `${want.seekers} people want` : 'A buyer wants'} ${want.title}`,
         line: `It is in your drafts as "${want.match.title}". Publish it and offer it to them.`,
         go: goTo(`/sell?${store.isOwner ? '' : `store=${encodeURIComponent(store.ownerId)}&`}draft=${encodeURIComponent(want.match.id ?? '')}`) });
+    }
+    // Waitlist requests: people waiting to hear whether they are in.
+    const waits = signals.waitlist ?? [];
+    if (waits.length > 0) {
+      const total = waits.reduce((sum, entry) => sum + entry.waiting, 0);
+      const first = waits[0]!;
+      out.push({ id: 'waitlist', level: first.decideBy ? 'now' : 'soon', icon: 'bell',
+        title: `${plural(total, 'waitlist request')} to accept or reject`,
+        line: first.decideBy
+          ? `Bookings closed on "${first.item.title}". Decide by ${formatDate(first.decideBy)}, or they are rejected automatically.`
+          : `${first.waiting} waiting on "${first.item.title}"${waits.length > 1 ? ` and more on ${plural(waits.length - 1, 'other pre-order')}` : ''}. Accepted buyers are asked to pay right away.`,
+        go: () => tab('payments') });
     }
     if (orders && orders.toAnswer > 0) {
       out.push({ id: 'answer', level: 'now', icon: 'bell', title: `${plural(orders.toAnswer, 'order')} to answer`,

@@ -1440,10 +1440,13 @@ export interface PreOrder {
   /** No longer set: kept so campaigns stored with it still read. */
   pledgeDueAt?: string | null;
   /**
-   * The next moment an accepted waitlist place needs the clock: its reminder,
-   * or its deadline. Denormalised so the clock can find it without a page read.
+   * The next moment the waitlist needs the clock: bookings closing (to tell the
+   * seller to decide), then the end of the seller's window to decide (to turn
+   * away whoever is still waiting). Denormalised so the clock can find it.
    */
   offerCheckAt?: string | null;
+  /** When the seller was told bookings closed with people still on the waitlist. */
+  waitlistNoticeAt?: string | null;
   /** When the campaign ended without going ahead: short at the cutoff, or called off. */
   closedAt?: string | null;
   /**
@@ -1527,7 +1530,7 @@ export interface Pledge extends BaseDocument {
   waitlisted?: boolean;
   /** When the seller accepted them off the waitlist. */
   admittedAt?: string | null;
-  /** After accepting: the deadline to buy the place before it is let go. */
+  /** No longer set: accepted places have no deadline - the seller decides. */
   offerDueAt?: string | null;
   /** When the seller rejected them off the waitlist. */
   rejectedAt?: string | null;

@@ -10,7 +10,7 @@ import { getRepository } from '../data/index.js';
 import { error, handler, json } from './http.js';
 import { notify, storeCrew } from './notify.js';
 import {
-  editPreOrder, holdsPlace, isWaiting, reconcilePreOrder, rosterOf, sellerDecides,
+  editPreOrder, holdsPlace, isWaiting, reconcilePreOrder, rosterOf, sellerDecides, shopWaitlist,
   type PreOrderEdit, type SellerAction,
 } from './preorder.js';
 
@@ -156,8 +156,8 @@ async function waitlist(request: HttpRequest, _context: InvocationContext) {
     await notify(repository, seller?.sellerProfile ? storeCrew(seller, 'listings') : [listing.sellerId], {
       kind: 'preorder_waitlist',
       title: `${user.displayName ?? 'Someone'} joined the waitlist for ${gistOf(listing.title, 'your pre-order', 40)}`,
-      body: 'Accept them and they have a day to buy a place, or reject them.',
-      link: `/listing/${listing.id}`,
+      body: 'Accept them and they are asked to pay right away, or reject them. See it under Orders.',
+      link: '/shop?tab=payments',
     });
   }
 
@@ -291,7 +291,30 @@ async function myWaitlist(request: HttpRequest, _context: InvocationContext) {
   return json(200, { entries: rows });
 }
 
+/**
+ * GET /api/me/waitlist-requests?store= - every pre-order waitlist in the shop
+ * that needs the seller, for the Orders tab: who is waiting, who was accepted
+ * and has not paid, and the date bookings-closed waitlists must be decided by.
+ */
+async function waitlistRequests(request: HttpRequest, _context: InvocationContext) {
+  const auth = await getAuthService();
+  const user = await auth.requireAuth(request);
+  const repository = await getRepository();
+  const storeId = request.query.get('store') ?? user.id;
+  if (storeId !== user.id) {
+    const owner = await repository.getUserById(storeId);
+    if (!owner || !can(owner, user.id, 'listings')) return error(403, 'forbidden', 'That is not a store you manage.');
+  }
+  const listings = (await repository.listListings({ sellerId: storeId, limit: 10_000, includeHidden: true }))
+    .filter((listing) => listing.preOrder && listing.status !== 'archived');
+  // Brought up to date first, so a window that just ended is acted on, not shown.
+  const fresh = [];
+  for (const listing of listings) fresh.push((await reconcilePreOrder(repository, listing)).listing);
+  return json(200, { groups: await shopWaitlist(repository, fresh) });
+}
+
 export const preOrderReadRoute = handler(read);
+export const waitlistRequestsRoute = handler(waitlistRequests);
 export const myWaitlistRoute = handler(myWaitlist);
 export const preOrderWaitlistRoute = handler(waitlist);
 export const preOrderEditRoute = handler(edit);
@@ -302,5 +325,6 @@ const anon = { authLevel: 'anonymous' } as const;
 app.http('preorder-read', { ...anon, methods: ['GET'], route: 'listings/{id}/preorder', handler: preOrderReadRoute });
 app.http('preorder-waitlist', { ...anon, methods: ['POST'], route: 'listings/{id}/waitlist', handler: preOrderWaitlistRoute });
 app.http('preorder-edit', { ...anon, methods: ['POST'], route: 'listings/{id}/preorder/edit', handler: preOrderEditRoute });
+app.http('me-waitlist-requests', { ...anon, methods: ['GET'], route: 'me/waitlist-requests', handler: waitlistRequestsRoute });
 app.http('me-waitlist', { ...anon, methods: ['GET'], route: 'me/waitlist', handler: myWaitlistRoute });
 app.http('preorder-decide', { ...anon, methods: ['POST'], route: 'listings/{id}/preorder/decide', handler: preOrderDecideRoute });

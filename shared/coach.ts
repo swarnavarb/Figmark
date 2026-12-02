@@ -228,6 +228,11 @@ export interface CoachSignals {
   overdue?: { orderId: string; item: string; buyerName: string; buyerHandle: string | null; daysLate: number }[] | null;
   /** Pre-orders a few people from filling. */
   filling?: { item: CoachItem; left: number }[];
+  /**
+   * Waitlist requests waiting for the seller to accept or reject, per
+   * pre-order, most urgent first; `decideBy` once bookings have closed.
+   */
+  waitlist?: { item: CoachItem; waiting: number; decideBy: string | null }[];
   /** Platform fees owed, and when they fall due. Null without the money. */
   fees?: { owedMinor: number; overdueMinor: number; nextDueAt: string | null; locked: boolean } | null;
   /** The coach's own Prime window: days left and the next follower milestone. */
@@ -858,6 +863,19 @@ function moreFeedTips(signals: CoachSignals, add: AddTip, now: number): void {
         : '/social?view=messages',
       title: `${count(chats.total, 'message')} waiting for a reply`,
       why: `${first.name} has waited ${waited < 1 ? 'under an hour' : waited < 48 ? count(Math.round(waited), 'hour') : count(Math.round(waited / 24), 'day')}. A quick reply often turns a chat into a sale.${chats.replyHours !== null ? ` You usually reply in ${chats.replyHours < 1 ? 'under an hour' : count(Math.round(chats.replyHours), 'hour')}.` : ''}` });
+  }
+
+  /* Waitlist requests the seller has to answer. */
+  const waits = signals.waitlist ?? [];
+  if (waits.length > 0) {
+    const total = waits.reduce((sum, entry) => sum + entry.waiting, 0);
+    const first = waits[0]!;
+    const closing = first.decideBy ? Math.max(0, Math.ceil((Date.parse(first.decideBy) - now) / DAY_MS)) : null;
+    add({ id: 'waitlist', area: 'urgent', priority: closing !== null ? 88 : 83, tool: 'orders', label: 'Accept or reject',
+      title: `${count(total, 'person', 'people')} on your waitlist${waits.length === 1 ? ` for "${first.item.title}"` : ''}`,
+      why: closing !== null
+        ? `Bookings have closed. Accept or reject them ${closing === 0 ? 'today' : `within ${count(closing, 'day')}`}, or they are turned away automatically.`
+        : 'Accept them and they are asked to pay right away, or reject them. They are waiting to hear.' });
   }
 
   /* Pre-orders a few people from filling. */
@@ -1745,6 +1763,7 @@ function feedFacts(signals: CoachSignals, rupees: (minor: number) => string): st
   if (signals.sources?.length) out.push(`Where views come from (30 days): ${signals.sources.slice(0, 3).map((entry) => `${entry.label} ${entry.share}%`).join(', ')}.`);
   if (signals.searches?.length) out.push(`Searches about this shop's kind of items that found nothing: ${signals.searches.slice(0, 3).map((entry) => `"${entry.term}" (${entry.count})`).join(', ')}.`);
   if (signals.overdue?.length) out.push(`Orders past their promised date: ${signals.overdue.length}.`);
+  if (signals.waitlist?.length) out.push(`Waitlist requests to answer: ${signals.waitlist.map((entry) => `"${entry.item.title}" has ${entry.waiting} waiting${entry.decideBy ? ` (decide by ${entry.decideBy.slice(0, 10)})` : ''}`).join('; ')}.`);
   if (signals.filling?.length) out.push(`Pre-orders close to filling: ${signals.filling.map((entry) => `"${entry.item.title}" needs ${entry.left}`).join('; ')}.`);
   if (signals.fees && signals.fees.owedMinor > 0) out.push(`Platform fees owed: ${rupees(signals.fees.owedMinor)}${signals.fees.overdueMinor > 0 ? `, ${rupees(signals.fees.overdueMinor)} overdue` : ''}.`);
   if (signals.saved?.length) out.push(`Saved by many, not bought: ${signals.saved.slice(0, 3).map((item) => `"${item.title}" (${item.saves} saves)`).join(', ')}.`);
