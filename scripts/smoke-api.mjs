@@ -10078,6 +10078,11 @@ await check('rarity reads sales and saves, and a timer turns the heat up', () =>
   assert.equal(quest.listingRarity(closedPre, now).hoursLeft, null, 'no clock once bookings close');
   const earlyCut = { ...closedPre, expiresAt: '2026-09-29T12:00:00Z', preOrder: { ...closedPre.preOrder, cutoffAt: '2026-09-27T18:00:00Z' } };
   assert.equal(quest.listingRarity(earlyCut, now).hoursLeft, 6, 'the clock runs to the cutoff');
+  const freshPre = { ...base, createdAt: '2026-09-26T12:00:00Z', preOrder: { fillThreshold: 10, filledCount: 2, cutoffAt: '2026-10-10T00:00:00Z' } };
+  assert.equal(quest.listingRarity(freshPre, now).tier, 'new', 'a fresh pre-order taking bookings is new');
+  const freshClosed = quest.listingRarity({ ...freshPre, preOrder: { ...freshPre.preOrder, cutoffAt: '2026-09-27T11:00:00Z' } }, now);
+  assert.equal(freshClosed.tier, null, 'a closed pre-order is not new');
+  assert.ok(!freshClosed.reasons.includes('Just listed'), 'nor "just listed"');
   const dropped = quest.listingRarity({ ...base, priceHistory: [{ priceMinor: 12_500, at: base.createdAt }] }, now);
   assert.equal(dropped.priceDropPercent, 20);
 });
