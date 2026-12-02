@@ -294,7 +294,11 @@ export function ListingPage() {
             <s className="buybox__was">{formatMoney(listing.priceMinor, listing.currency)}</s>
           </span>
         ) : <span className="buybox__price">{byPiece && <small className="buybox__from">from </small>}{formatMoney(listing.priceMinor, listing.currency)}</span>}
-        {listing.preOrder && pre
+        {/* Places nobody can book are not "left": once bookings close the count
+            would only contradict the "Bookings closed" button below it. */}
+        {listing.preOrder && pre && bookingsClosed && placesLeft > 0
+          ? null
+          : listing.preOrder && pre
           ? <span className={`pochip${placesLeft > 0 ? ' pochip--left' : ''}`}>
               {placesLeft > 0 ? `🎟 ${placesLeft} place${placesLeft === 1 ? '' : 's'} left`
                 : pre.preOrder.toGo > 0 ? '⏳ Waiting on payments' : '✅ Fully booked'}
