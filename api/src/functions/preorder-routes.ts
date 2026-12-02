@@ -8,7 +8,7 @@ import { can } from '../../../shared/stores.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { error, handler, json } from './http.js';
-import { notify, storeCrew } from './notify.js';
+import { notify, shopLink, storeCrew } from './notify.js';
 import {
   editPreOrder, holdsPlace, isWaiting, reconcilePreOrder, rosterOf, sellerDecides, shopWaitlist,
   type PreOrderEdit, type SellerAction,
@@ -120,7 +120,7 @@ async function waitlist(request: HttpRequest, _context: InvocationContext) {
     if (pledges.some((entry) => entry.userId === user.id && holdsPlace(entry))) {
       return error(409, 'preorder_accepted', 'The seller accepted you already - buy your place to keep it.');
     }
-    if (!isGoingAhead(preOrder)) {
+    if (!isGoingAhead(preOrder) || preOrder.filledCount < preOrder.fillThreshold) {
       return error(409, 'preorder_open', 'There are places left - buy one now.');
     }
     const rule = fullRuleOf(preOrder);
@@ -158,7 +158,7 @@ async function waitlist(request: HttpRequest, _context: InvocationContext) {
       title: `${user.displayName ?? 'Someone'} joined the waitlist for ${gistOf(listing.title, 'your pre-order', 40)}`,
       body: 'Accept them and they are asked to pay right away, or reject them. See it under Orders.',
       link: '/shop?tab=payments',
-    });
+    }, { linkFor: shopLink(listing.sellerId, '?tab=payments') });
   }
 
   const settled = await reconcilePreOrder(repository, current, { actorId: user.id });

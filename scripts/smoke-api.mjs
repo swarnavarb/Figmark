@@ -5028,7 +5028,47 @@ await check('once bookings close the seller has 7 days to decide, then the waitl
   for (const person of waiters) {
     assert.ok((await noticesFor(person.id)).some((r) => r.kind === 'preorder_changed' && /could not take you/.test(r.title)));
   }
-  assert.ok((await noticesFor(sellerId)).some((r) => r.kind === 'preorder_waitlist' && /turned away/.test(r.title)));
+  assert.ok((await noticesFor(sellerId)).some((r) => r.kind === 'preorder_waitlist' && /cleared/.test(r.title)));
+});
+
+await check('going ahead with fewer: closed bookings say closed, open ones still sell, and the seller can extend', async () => {
+  // The listing in the report: going ahead with fewer, nobody paid, bookings closed.
+  const id = await openCampaign(5, 'Short and closed', { whenFull: 'waitlist' });
+  const past = new Date(Date.now() - 3_600_000).toISOString();
+  await patchCampaign(id, { cutoffAt: past, filledAt: past, proceededShortAt: past });
+  const late = await newBuyer('Short Late');
+  const refused = await bookingRefusal(late, id);
+  assert.match(refused, /closed/, 'not "full" - bookings have closed');
+  assert.doesNotMatch(refused, /full/);
+
+  // Before the cutoff, going ahead with places left still sells them.
+  const open = await openCampaign(5, 'Short and open', { whenFull: 'waitlist' });
+  await patchCampaign(open, { filledAt: past, proceededShortAt: past });
+  assert.equal(await bookingRefusal(await newBuyer('Short Early'), open), null);
+
+  // The seller can give the closed one more time, and it fills again.
+  const cutoffAt = new Date(Date.now() + 5 * 86_400_000).toISOString();
+  const extended = await editPreOrder(req({ headers: auth, params: { id }, body: { cutoffAt } }), ctx);
+  assert.equal(extended.status, 200, JSON.stringify(extended.jsonBody));
+  assert.equal(extended.jsonBody.preOrder.proceededShort, false);
+  assert.equal(extended.jsonBody.preOrder.state, 'open');
+  assert.equal(await bookingRefusal(late, id), null);
+});
+
+await check('the 7-day mark clears accepted buyers who have not paid, too', async () => {
+  const { closeDuePreOrders } = await import(new URL('preorder.js', fns));
+  const repository = await getRepository();
+  const id = await openCampaign(2, 'Clears accepted', { whenFull: 'waitlist' });
+  for (const name of ['Clear A', 'Clear B']) await book(await newBuyer(name), id);
+  const accepted = await newBuyer('Clear Accepted');
+  await toggleWaitlist(req({ headers: accepted.headers, params: { id } }), ctx);
+  await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'admit', entryId: (await entryOf(id, accepted.id)).id } }), ctx);
+  const longAgo = new Date(Date.now() - 8 * 86_400_000).toISOString();
+  await patchCampaign(id, { cutoffAt: longAgo, offerCheckAt: longAgo, waitlistNoticeAt: longAgo });
+  assert.ok(await closeDuePreOrders(repository) >= 1);
+  assert.equal((await repository.getListing(id)).preOrder.waitlistCount, 0);
+  const roster = (await readPreOrder(req({ headers: accepted.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(roster.mine, null, 'their accepted place is cleared');
 });
 
 await check('the shop sees every waitlist request on its Orders tab and in "needs you"', async () => {

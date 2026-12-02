@@ -2665,7 +2665,7 @@ function WaitlistRequests({ store, onChanged }: { store: StoreAccess; onChanged?
             <span>
               <b>{group.title}</b>
               {group.decideBy
-                ? <small className="wlreq__due">Bookings closed · decide by {formatDate(group.decideBy)} or they are rejected automatically</small>
+                ? <small className="wlreq__due">Bookings closed · by {formatDate(group.decideBy)} anyone not accepted and paid is rejected automatically</small>
                 : <small className="faint">{formatMoney(group.priceMinor, group.currency)} · pre-order</small>}
             </span>
           </Link>
