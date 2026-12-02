@@ -5041,6 +5041,18 @@ await check('going ahead with fewer: closed bookings say closed, open ones still
   assert.match(refused, /closed/, 'not "full" - bookings have closed');
   assert.doesNotMatch(refused, /full/);
 
+  // A checkout opened while it was open says so before any money is sent, not after.
+  const early = await openCampaign(5, 'Closed while in the cart', { whenFull: 'waitlist' });
+  const carted = await newBuyer('Cart Holder');
+  assert.equal(await bookingRefusal(carted, early), null);
+  const draft = await orderFor(early, carted.id);
+  await patchCampaign(early, { cutoffAt: past, filledAt: past, proceededShortAt: past });
+  // Still in the cart: not placed yet.
+  await (await getRepository()).updateOrder({ ...draft, placedAt: null, status: 'pending_payment' });
+  const quote = await checkout(req({ headers: carted.headers, params: { id: draft.id } }), ctx);
+  assert.equal(quote.status, 200);
+  assert.match(quote.jsonBody.unavailable ?? '', /closed/, 'the checkout stops them before the payment form');
+
   // Before the cutoff, going ahead with places left still sells them.
   const open = await openCampaign(5, 'Short and open', { whenFull: 'waitlist' });
   await patchCampaign(open, { filledAt: past, proceededShortAt: past });
