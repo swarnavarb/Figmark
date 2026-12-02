@@ -575,6 +575,8 @@ export interface PreOrderRoster {
   unlisted: number;
   mine: {
     booked: number; units: number;
+    /** Places they ordered that the seller has not been paid for yet: not booked until then. */
+    awaitingPayment: number;
     /** Accepted off the waitlist and not bought yet. */
     accepted: boolean;
     /** Their place on the waitlist, from 1, or null when not waiting. */

@@ -47,6 +47,7 @@ import { actorName, gistOf, stars, toWhom } from '../../../shared/notifications.
 import { notify, orderNames } from './notify.js';
 import { openDisputeRecord } from './dispute-routes.js';
 import { adjustHeldCredit, heldCreditMinor, placeOrder, repriceCheckout, returnKeptCredit, returnSpentStoreCredit, unavailableReason } from './placement.js';
+import { preOrderMoneyMoved } from './preorder.js';
 import { error, handler, json } from './http.js';
 import { callOffOrder } from './call-off.js';
 import { ownPhotos } from '../storage/index.js';
@@ -312,6 +313,7 @@ async function pay(request: HttpRequest, _context: InvocationContext) {
 
   const saved = await repository.updateOrder(order);
   if (fee) await recordFee(repository, fee.input, fee.payment);
+  await preOrderMoneyMoved(repository, [saved]);
 
   return json(200, {
     order: saved,
@@ -869,6 +871,7 @@ async function claimPayment(request: HttpRequest, _context: InvocationContext) {
     statusFromMoney(order);
     note(order, 'Paid with the credit the seller kept for you.', user.id);
     const saved = await repository.updateOrder(order);
+    await preOrderMoneyMoved(repository, [saved]);
     const named = await orderNames(repository, order);
     await notify(repository, [order.sellerId], {
       kind: 'order_placed',
@@ -1008,6 +1011,7 @@ async function settleClaim(request: HttpRequest, _context: InvocationContext) {
 
   order.updatedAt = now;
   await repository.updateOrder(order);
+  await preOrderMoneyMoved(repository, [order]);
 
   // The buyer has sent money somewhere and is waiting to hear. A denial is the
   // one they most need, because it is the one they have to act on.
@@ -1117,6 +1121,7 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
     }
     const saved: Order[] = [];
     for (const order of touched.values()) saved.push(await repository.updateOrder({ ...order, updatedAt: now }));
+  await preOrderMoneyMoved(repository, saved);
 
     const named = await orderNames(repository, first);
     await notify(repository, [first.sellerId], {
@@ -1164,6 +1169,7 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
 
   const saved: Order[] = [];
   for (const order of touched.values()) saved.push(await repository.updateOrder({ ...order, updatedAt: now }));
+  await preOrderMoneyMoved(repository, saved);
 
   const named = await orderNames(repository, first);
   await notify(repository, [first.sellerId], {
@@ -1739,6 +1745,7 @@ async function applyCredit(request: HttpRequest, _context: InvocationContext) {
   source.updatedAt = now;
 
   const [savedSource, savedTarget] = [await repository.updateOrder(source), await repository.updateOrder(target)];
+  await preOrderMoneyMoved(repository, [savedSource, savedTarget]);
 
   const named = await orderNames(repository, source);
   await notify(repository, [source.buyerId], {

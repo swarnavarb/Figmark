@@ -251,13 +251,15 @@ export function ListingPage() {
   // A full pre-order with the waitlist on: buyers join the waitlist instead of
   // buying, until the seller accepts them - then they buy their place.
   const pre = data.preOrder;
+  // Places nobody has: not booked, and not held by an order waiting on payment.
+  const placesLeft = pre ? Math.max(0, pre.preOrder.toGo - pre.preOrder.awaitingCount) : 0;
   // A pre-order: one place each unless the seller allows more - never past the
   // places left while a waitlist waits behind them, and an accepted buyer buys
   // what they were accepted for. Anything else: up to what is left.
   const maxQuantity = listing.preOrder
     ? !allowsMultiple(listing.preOrder) ? 1
       : pre?.mine?.accepted ? Math.max(1, pre.mine.units - pre.mine.booked)
-      : pre && pre.preOrder.whenFull === 'waitlist' && pre.preOrder.toGo > 0 ? Math.min(20, pre.preOrder.toGo)
+      : pre && pre.preOrder.whenFull === 'waitlist' && placesLeft > 0 ? Math.min(20, placesLeft)
       : 20
     : isMultiple(listing) ? 20 : Math.min(20, listing.quantityAvailable);
   const waitlistMode = Boolean(
@@ -285,8 +287,9 @@ export function ListingPage() {
           </span>
         ) : <span className="buybox__price">{byPiece && <small className="buybox__from">from </small>}{formatMoney(listing.priceMinor, listing.currency)}</span>}
         {listing.preOrder && pre
-          ? <span className={`pochip${pre.preOrder.toGo > 0 ? ' pochip--left' : ''}`}>
-              {pre.preOrder.toGo > 0 ? `🎟 ${pre.preOrder.toGo} place${pre.preOrder.toGo === 1 ? '' : 's'} left` : '✅ Fully booked'}
+          ? <span className={`pochip${placesLeft > 0 ? ' pochip--left' : ''}`}>
+              {placesLeft > 0 ? `🎟 ${placesLeft} place${placesLeft === 1 ? '' : 's'} left`
+                : pre.preOrder.toGo > 0 ? '⏳ Waiting on payments' : '✅ Fully booked'}
             </span>
           : byPiece && listing.quantityAvailable > 0
           ? <span className="badge badge--accent">{piecesCount(pieces)}</span>
@@ -907,8 +910,8 @@ function PreOrderPanel({
           </>
         ) : (
           <>
-            The seller places the order at {view.fillThreshold} bookings. “Buy a place now” books yours; if it
-            does not fill, your booking is refunded in full.{view.whenShort === 'proceed' && ' If it is short at the close, the seller goes ahead anyway.'}
+            The seller places the order at {view.fillThreshold} bookings. A place counts as booked once the
+            seller has your payment; if it does not fill, it is refunded in full.{view.whenShort === 'proceed' && ' If it is short at the close, the seller goes ahead anyway.'}
             {waitlistOn && ' Once every place is booked, newcomers join a waitlist.'}
           </>
         )}
@@ -917,6 +920,12 @@ function PreOrderPanel({
       {mine && mine.booked > 0 && (
         <p className="notice notice--ok">
           You have booked {mine.booked} place{mine.booked === 1 ? '' : 's'}.
+        </p>
+      )}
+      {mine && mine.awaitingPayment > 0 && (
+        <p className="notice notice--warn">
+          {mine.awaitingPayment} place{mine.awaitingPayment === 1 ? ' is' : 's are'} waiting on payment. A place counts
+          as booked once the seller has received your payment.
         </p>
       )}
       {mine?.accepted && (
