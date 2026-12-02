@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import { listingRarity, RARITY_LABELS } from '@shared/quest';
 import { isInDemand } from '@shared/catalog';
 import { SOURCING_LABELS } from '@shared/enums';
-import { releaseWindow } from '@shared/preorder';
+import { isTakingBookings, releaseWindow } from '@shared/preorder';
 import { advanceDueMinor, hasAdvance, isMultiple } from '@shared/payments';
 import type { Listing } from '@shared/models';
 import { formatMoney, formatDateTime } from '../format';
@@ -155,7 +155,17 @@ export function Rush({ streaks = 9, front, bolts = true, speed = 1 }: {
  */
 export function Urgency({ listing, compact }: { listing: Listing; compact?: boolean }) {
   // A deal that ends in a price rise counts down to the rise; one that ends the sale, to the end.
-  const until = listing.afterDeal ? Date.parse(listing.afterDeal.at) : listing.expiresAt ? Date.parse(listing.expiresAt) : null;
+  const offerEnd = listing.afterDeal ? Date.parse(listing.afterDeal.at) : listing.expiresAt ? Date.parse(listing.expiresAt) : null;
+  // A pre-order cannot be booked after its cutoff, and the listing usually
+  // outlives the cutoff (editing the cutoff only ever pushes expiresAt later).
+  // So its clock runs to whichever comes first, and stops once booking does -
+  // otherwise it says "Ending soon" over a buy box that says "closed".
+  const pre = listing.preOrder;
+  const cutoff = pre ? Date.parse(pre.cutoffAt) : null;
+  const until = !pre || offerEnd === null ? offerEnd
+    : !isTakingBookings(pre) ? null
+    : Math.min(offerEnd, cutoff!);
+  const toCutoff = cutoff !== null && until === cutoff;
   const now = useTick(until !== null && until > Date.now());
   const rarity = listingRarity(listing, now);
   const left = isMultiple(listing) ? null : listing.quantityAvailable;
@@ -184,6 +194,7 @@ export function Urgency({ listing, compact }: { listing: Listing; compact?: bool
           <span className="urgency__label">
             {listing.afterDeal
               ? `Deal price - then ${formatMoney(listing.afterDeal.priceMinor, listing.currency)} in`
+              : toCutoff ? (hot ? 'Bookings closing soon' : 'Bookings close in')
               : hot ? 'Ending soon' : 'Offer ends in'}
           </span>
           <Countdown until={until} now={now} />
