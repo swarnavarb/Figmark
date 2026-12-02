@@ -4781,24 +4781,29 @@ await check('a closed campaign takes no bookings, and closing calls off the ones
 const entryOf = async (id, userId) =>
   (await (await getRepository()).listPledges(id)).find((entry) => entry.userId === userId && !entry.lapsedAt);
 
-await check('a place accepted off the waitlist and not bought in time is let go', async () => {
-  const id = await openCampaign(2, 'Lapsing campaign', { whenFull: 'waitlist' });
-  for (const name of ['Lapse A', 'Lapse B']) await book(await newBuyer(name), id);
-  const waiter = await newBuyer('Lapse Waiter');
+await check('an accepted place has no clock: it waits for payment until the seller rejects it', async () => {
+  const id = await openCampaign(2, 'No clock campaign', { whenFull: 'waitlist' });
+  for (const name of ['Clock A', 'Clock B']) await book(await newBuyer(name), id);
+  const waiter = await newBuyer('Clock Waiter');
   await toggleWaitlist(req({ headers: waiter.headers, params: { id } }), ctx);
   const entry = await entryOf(id, waiter.id);
-  const accepted = await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'admit', entryId: entry.id } }), ctx);
-  assert.equal(accepted.jsonBody.preOrder.committed, 2, 'not booked until bought');
-  assert.equal(accepted.jsonBody.preOrder.waitlistCount, 1, 'still on the waitlist until bought');
-  assert.equal(accepted.jsonBody.preOrder.acceptedCount, 1);
+  await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'admit', entryId: entry.id } }), ctx);
 
+  // A day and more goes by: still accepted, still on the waitlist.
   const repository = await getRepository();
-  await repository.savePledge({ ...(await entryOf(id, waiter.id)), offerDueAt: lapseDeadline() });
-  const view = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
-  assert.equal(view.committed, 2);
-  assert.equal(view.waitlistCount, 0, 'the unbought place is off the waitlist');
-  assert.equal((await noticesFor(waiter.id)).filter((r) => r.kind === 'preorder_lapsed').length, 1);
-  assert.equal(view.state, 'going', 'still full, so still going ahead');
+  await repository.savePledge({ ...(await entryOf(id, waiter.id)), admittedAt: new Date(Date.now() - 3 * 86_400_000).toISOString() });
+  let view = (await readPreOrder(req({ headers: waiter.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(view.mine.accepted, true);
+  assert.equal(view.preOrder.waitlistCount, 1);
+  assert.equal((await noticesFor(waiter.id)).filter((r) => r.kind === 'preorder_lapsed').length, 0);
+
+  // The seller gives the place to someone else by rejecting them.
+  const rejected = await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'dismiss', entryId: entry.id } }), ctx);
+  assert.equal(rejected.status, 200, JSON.stringify(rejected.jsonBody));
+  view = (await readPreOrder(req({ headers: waiter.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(view.preOrder.waitlistCount, 0);
+  assert.equal(view.mine, null);
+  assert.ok((await noticesFor(waiter.id)).some((r) => r.kind === 'preorder_changed'));
 });
 
 await check('short at the cutoff under "ask me": paused, and the seller decides', async () => {
@@ -4942,7 +4947,8 @@ await check('the seller accepts or rejects each person on the waitlist', async (
   // The accepted buyer holds a place, with a day to buy it - and can.
   const mine = (await readPreOrder(req({ headers: waiters[0].headers, params: { id } }), ctx)).jsonBody.mine;
   assert.equal(mine.accepted, true);
-  assert.ok(mine.dueAt);
+  assert.equal(mine.dueAt, null, 'no clock on an accepted place: the seller decides');
+  assert.match((await noticesFor(waiters[0].id)).find((r) => r.kind === 'preorder_offer').title, /Pay now/);
   const placed = await orderUnpaid(waiters[0], id);
   const pending = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
   assert.equal(pending.committed, 5, 'ordered, not paid: still on the waitlist');
@@ -4983,36 +4989,68 @@ await check('my purchases lists the waitlists a buyer is on, and an accepted pla
   await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'admit', entryId: entry.id } }), ctx);
   entries = (await myWaitlist(req({ headers: waiter.headers }), ctx)).jsonBody.entries;
   assert.equal(entries[0].accepted, true);
-  assert.ok(entries[0].dueAt);
+  assert.equal(entries[0].dueAt, null);
 
   // Bought: no longer a waitlist, it is an order in My Purchases.
   await book(waiter, id);
   assert.deepEqual((await myWaitlist(req({ headers: waiter.headers }), ctx)).jsonBody.entries, []);
 });
 
-await check('an accepted place gets one reminder, and the clock lets it go with nobody looking', async () => {
+await check('once bookings close the seller has 7 days to decide, then the waitlist is turned away - with nobody looking', async () => {
   const { closeDuePreOrders } = await import(new URL('preorder.js', fns));
   const repository = await getRepository();
-  const id = await openCampaign(2, 'Reminder campaign', { whenFull: 'waitlist' });
-  for (const name of ['Remind A', 'Remind B']) await book(await newBuyer(name), id);
-  const waiter = await newBuyer('Remind Waiter');
-  await toggleWaitlist(req({ headers: waiter.headers, params: { id } }), ctx);
-  await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'admit', entryId: (await entryOf(id, waiter.id)).id } }), ctx);
-  assert.ok((await repository.getListing(id)).preOrder.offerCheckAt, 'the clock knows when to look');
+  const id = await openCampaign(2, 'Closing waitlist', { whenFull: 'waitlist' });
+  const sellerId = (await repository.getListing(id)).sellerId;
+  for (const name of ['Window A', 'Window B']) await book(await newBuyer(name), id);
+  const waiters = [await newBuyer('Window Waiter 1'), await newBuyer('Window Waiter 2')];
+  for (const person of waiters) await toggleWaitlist(req({ headers: person.headers, params: { id } }), ctx);
+  assert.equal((await repository.getListing(id)).preOrder.offerCheckAt, (await repository.getListing(id)).preOrder.cutoffAt,
+    'the clock looks again when bookings close');
 
-  // An hour left: reminded, once.
-  await repository.savePledge({ ...(await entryOf(id, waiter.id)), offerDueAt: new Date(Date.now() + 3_600_000).toISOString() });
-  await readPreOrder(req({ params: { id } }), ctx);
-  await readPreOrder(req({ params: { id } }), ctx);
-  assert.equal((await noticesFor(waiter.id)).filter((r) => r.kind === 'preorder_due').length, 1);
-
-  // Out of time, and nobody opens it: the clock lets it go and says so.
-  await repository.savePledge({ ...(await entryOf(id, waiter.id)), offerDueAt: lapseDeadline() });
-  await patchCampaign(id, { offerCheckAt: lapseDeadline() });
+  // Bookings close: the seller is told, once, and by when to decide.
+  const closedAt = new Date(Date.now() - 60_000).toISOString();
+  await patchCampaign(id, { cutoffAt: closedAt, offerCheckAt: closedAt });
   assert.ok(await closeDuePreOrders(repository) >= 1);
-  assert.equal((await noticesFor(waiter.id)).filter((r) => r.kind === 'preorder_lapsed').length, 1);
-  assert.equal((await repository.getListing(id)).preOrder.waitlistCount, 0);
-  assert.equal((await repository.getListing(id)).preOrder.offerCheckAt ?? null, null);
+  await readPreOrder(req({ params: { id } }), ctx);
+  const told = (await noticesFor(sellerId)).filter((r) => r.kind === 'preorder_waitlist' && /Bookings closed/.test(r.title));
+  assert.equal(told.length, 1);
+  assert.match(told[0].body, /rejected automatically/);
+  const { waitlistDecideBy } = await import(new URL('../api/dist/shared/preorder.js', import.meta.url));
+  assert.equal((await repository.getListing(id)).preOrder.offerCheckAt, waitlistDecideBy({ cutoffAt: closedAt }));
+
+  // The window ends and nobody decided: the clock turns them away, and tells everyone.
+  const longAgo = new Date(Date.now() - 8 * 86_400_000).toISOString();
+  await patchCampaign(id, { cutoffAt: longAgo, offerCheckAt: longAgo });
+  assert.ok(await closeDuePreOrders(repository) >= 1);
+  const after = (await repository.getListing(id)).preOrder;
+  assert.equal(after.waitlistCount, 0);
+  assert.equal(after.offerCheckAt ?? null, null);
+  for (const person of waiters) {
+    assert.ok((await noticesFor(person.id)).some((r) => r.kind === 'preorder_changed' && /could not take you/.test(r.title)));
+  }
+  assert.ok((await noticesFor(sellerId)).some((r) => r.kind === 'preorder_waitlist' && /turned away/.test(r.title)));
+});
+
+await check('the shop sees every waitlist request on its Orders tab and in "needs you"', async () => {
+  const { waitlistRequestsRoute: waitlistRequests } = await import(new URL('preorder-routes.js', fns));
+  const id = await openCampaign(2, 'Orders waitlist', { whenFull: 'waitlist' });
+  for (const name of ['Orders A', 'Orders B']) await book(await newBuyer(name), id);
+  const first = await newBuyer('Orders Waiter 1');
+  const second = await newBuyer('Orders Waiter 2');
+  for (const person of [first, second]) await toggleWaitlist(req({ headers: person.headers, params: { id } }), ctx);
+  await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'admit', entryId: (await entryOf(id, first.id)).id } }), ctx);
+
+  const { groups } = (await waitlistRequests(req({ headers: auth }), ctx)).jsonBody;
+  const group = groups.find((entry) => entry.listingId === id);
+  assert.ok(group, 'the pre-order is listed');
+  assert.deepEqual(group.waiting.map((entry) => entry.ref.name), ['Orders Waiter 2']);
+  assert.deepEqual(group.accepted.map((entry) => entry.ref.name), ['Orders Waiter 1']);
+  assert.equal(group.decideBy, null, 'bookings are still open');
+
+  const todo = (await sellDashboard(req({ headers: auth }), ctx)).jsonBody.todo;
+  assert.ok(todo.waitlist >= 1, 'counted under needs you');
+  const stranger = await waitlistRequests(req({ headers: first.headers, query: { store: 'usr_demo' } }), ctx);
+  assert.equal(stranger.status, 403);
 });
 
 await check('with the waitlist off, it keeps taking bookings or stops - nobody queues', async () => {

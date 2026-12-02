@@ -80,13 +80,14 @@ import {
   type ShopCredit,
   type RefundableOrder,
   type RoutesResponse,
+  type ShopWaitlistGroup,
 } from '../api';
 import { ItemHead } from '../components/ItemHead';
 import { Avatar, EmptyState, ErrorNotice, Icon, type IconName, Modal, Thumb, leadPhoto, PageError } from '../components/ui';
 import { PageLoading } from '../components/Feedback';
 import { SkelBlock, SkelCards, SkelInline, SkelRows, SkelTiles } from '../components/PageSkeletons';
 import {
-  currencySymbol, formatCount, formatDateOrdinal, formatMoney, formatTotals, fromMinor, timeAgo, toMinor,
+  currencySymbol, formatCount, formatDate, formatDateOrdinal, formatMoney, formatTotals, fromMinor, timeAgo, toMinor,
 } from '../format';
 import { useSession } from '../session';
 import { Svg } from '../components/ListingBlocks';
@@ -622,6 +623,8 @@ function NeedsYou({ store, todo, section, onGo }: {
        carries yet: either one is a job on the lots, and one page lists both. */
     { id: 'nolot', count: noLot, label: 'not in a lot', go: () => onGo('lots', { view: 'unlotted' }) },
     { id: 'low', count: low, label: 'low on stock', go: () => onGo('items', { find: 'low' }) },
+    { id: 'waitlist', count: todo.waitlist ?? 0, label: (todo.waitlist ?? 0) === 1 ? 'waitlist request' : 'waitlist requests', hot: true,
+      go: () => onGo('payments') },
   ].filter((item) => item.count > 0);
   if (items.length === 0) return null;
 
@@ -2390,6 +2393,9 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
       {error && <ErrorNotice message={error} />}
       {notice && <p className="notice notice--ok" role="status">{notice}</p>}
 
+      {/* Waitlist requests first: people waiting to hear from the shop. */}
+      {!lotId && <WaitlistRequests store={store} onChanged={() => void load()} />}
+
       {lotId && <LotPulse rows={book} />}
 
       {/* Three big tiles for where orders are, each in its own colour, then
@@ -2605,6 +2611,95 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
  * money still out, how far along the route the orders have got step by step,
  * and which couriers took the ones already sent.
  */
+/**
+ * Every pre-order waitlist in the shop that needs the seller, on the Orders
+ * tab: accept someone and they are asked to pay right away; reject them and
+ * they are let go. An accepted buyer who has not paid can be rejected too,
+ * so the place goes to the next one. Once bookings close the seller has a
+ * week to decide, and the date is said.
+ */
+function WaitlistRequests({ store, onChanged }: { store: StoreAccess; onChanged?: () => void }) {
+  const [groups, setGroups] = useState<ShopWaitlistGroup[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    try {
+      setGroups((await api.waitlistRequests(store.ownerId)).groups);
+    } catch {
+      setGroups([]);
+    }
+  }, [store.ownerId]);
+  useEffect(() => { void load(); }, [load]);
+
+  async function decide(listingId: string, action: 'admit' | 'dismiss', entryId: string) {
+    setBusy(entryId);
+    setProblem(null);
+    try {
+      await api.decidePreOrder(listingId, { action, entryId });
+      await load();
+      onChanged?.();
+    } catch (err) {
+      setProblem(err instanceof ApiRequestError ? err.message : 'Could not do that.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (!groups || groups.length === 0) return null;
+  const waiting = groups.reduce((sum, group) => sum + group.waiting.length, 0);
+
+  return (
+    <section className="wlreq" aria-label="Waitlist requests">
+      <header className="wlreq__head">
+        <span className="wlreq__icon" aria-hidden="true">⏳</span>
+        <span>
+          <b>Waitlist requests</b>
+          <small>{waiting > 0 ? `${waiting} waiting for you to accept or reject` : 'Accepted buyers still to pay'}</small>
+        </span>
+      </header>
+      {problem && <p className="notice notice--error">{problem}</p>}
+      {groups.map((group) => (
+        <div key={group.listingId} className="wlreq__group">
+          <Link to={`/listing/${group.listingId}`} className="wlreq__item">
+            <Thumb seed={group.listingId} label={group.title} photo={group.photo ? { url: group.photo } : null} />
+            <span>
+              <b>{group.title}</b>
+              {group.decideBy
+                ? <small className="wlreq__due">Bookings closed · decide by {formatDate(group.decideBy)} or they are rejected automatically</small>
+                : <small className="faint">{formatMoney(group.priceMinor, group.currency)} · pre-order</small>}
+            </span>
+          </Link>
+          {[...group.accepted, ...group.waiting].map((entry) => (
+            <div key={entry.id} className={`wlreq__row${entry.acceptedAt ? ' is-accepted' : ''}`}>
+              <span className="wlreq__who">
+                <b>{entry.ref.name}</b>
+                <small className="faint">
+                  {entry.units > 1 ? `${entry.units} places · ` : ''}
+                  {entry.acceptedAt ? 'Accepted · waiting for their payment' : `joined ${timeAgo(entry.joinedAt)}`}
+                </small>
+              </span>
+              <span className="wlreq__acts">
+                {!entry.acceptedAt && (
+                  <button type="button" className="btn btn--sm" disabled={busy !== null}
+                    aria-label={`Accept ${entry.ref.name} for ${group.title}`}
+                    onClick={() => void decide(group.listingId, 'admit', entry.id)}>
+                    <Icon name="check" size={13} /> Accept
+                  </button>
+                )}
+                <button type="button" className="btn btn--ghost btn--sm" disabled={busy !== null}
+                  aria-label={`Reject ${entry.ref.name} for ${group.title}`}
+                  onClick={() => void decide(group.listingId, 'dismiss', entry.id)}>
+                  Reject
+                </button>
+              </span>
+            </div>
+          ))}
+        </div>
+      ))}
+    </section>
+  );
+}
+
 function LotPulse({ rows }: { rows: readonly SaleRow[] }) {
   const live = rows.filter((row) => !isClosed(row));
   const people = new Set(live.map(customerKey)).size;

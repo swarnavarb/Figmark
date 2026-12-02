@@ -1263,3 +1263,31 @@ button.statuspill:hover { border-color: var(--border-strong); color: var(--text)
 .crewpick__who b { font-weight: var(--w-semi); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crewpick__who span { font-size: var(--t-xs); color: var(--text-faint); }
 @media (prefers-reduced-motion: reduce) { .sfsec.is-flash .sfsec__title { animation: none; } }
+
+/* Waitlist requests on the Orders tab: one card, a block per pre-order, a row per person. */
+.wlreq {
+  display: grid; gap: var(--s3); padding: var(--s4); border-radius: var(--r-lg);
+  background: var(--surface); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 45%, transparent);
+}
+.wlreq__head { display: flex; align-items: center; gap: var(--s3); }
+.wlreq__head > span:last-child { display: grid; gap: 2px; }
+.wlreq__head small { font-size: var(--t-xs); color: var(--text-dim); }
+.wlreq__icon {
+  display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; font-size: var(--t-md);
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+}
+.wlreq__group { display: grid; gap: var(--s2); padding: var(--s3); border-radius: var(--r-md); background: var(--surface-2); }
+.wlreq__item { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: var(--s3); color: inherit; text-decoration: none; }
+.wlreq__item > :first-child { width: 44px; height: 44px; border-radius: var(--r-sm); overflow: hidden; }
+.wlreq__item > span { display: grid; gap: 2px; min-width: 0; }
+.wlreq__item b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wlreq__item small { font-size: var(--t-xs); }
+.wlreq__due { color: var(--warn); font-weight: var(--w-semi); }
+.wlreq__row {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2);
+  padding: 10px 12px; border-radius: var(--r-md); background: var(--surface);
+}
+.wlreq__row.is-accepted { box-shadow: inset 3px 0 0 var(--ok); }
+.wlreq__who { display: grid; gap: 2px; min-width: 0; }
+.wlreq__who small { font-size: var(--t-xs); }
+.wlreq__acts { display: flex; gap: 6px; }

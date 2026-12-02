@@ -31,7 +31,7 @@ import { confirmLabel } from '@shared/customers';
 import { FillKey, FillMeter } from '../components/FillMeter';
 import { brandHueFor, daysUntil, formatDate, formatDateTime, formatMoney, timeAgo } from '../format';
 import { PreOrderRules, ReleaseFields, isoInDays } from '../components/ListingForm';
-import { FULL_RULE_LABELS, SHORT_RULE_LABELS, allowsMultiple, isTakingBookings, monthIso, monthOf, releaseLine, releaseWindow } from '@shared/preorder';
+import { FULL_RULE_LABELS, SHORT_RULE_LABELS, allowsMultiple, isTakingBookings, monthIso, monthOf, releaseLine, releaseWindow, waitlistDecideBy } from '@shared/preorder';
 import { useSession } from '../session';
 import { shopStatusMessage } from '@shared/shop-status';
 import { advanceDueMinor, hasAdvance, isExpired, isMultiple } from '@shared/payments';
@@ -929,9 +929,9 @@ function PreOrderPanel({
         </p>
       )}
       {mine?.accepted && (
-        <p className="notice notice--ok">
-          The seller accepted you off the waitlist. Buy your place{mine.dueAt && ` by ${formatDateTime(mine.dueAt)}`} -
-          it counts as booked once you have, and goes to someone else if you do not.
+        <p className="notice notice--warn pocard__urgent">
+          <b>The seller accepted you - pay now.</b> Your place is held, not booked: it counts once the seller has
+          your payment. If you do not pay, it goes to the next buyer on the waitlist.
         </p>
       )}
       {mine?.waitlisted && (
@@ -1049,9 +1049,15 @@ function PreOrderControls({ listingId, view, waitlist, onChange }: {
           {waitlist.length > 0 ? (
             <>
               <p className="powait__hint">
-                Accept someone and they have a day to buy their place - it counts as booked once they have.
-                Reject them and they are let go.
+                Accept someone and they are asked to pay right away - it counts as booked once you have the money.
+                Reject them, or an accepted buyer who has not paid, and the place goes to the next one.
               </p>
+              {Date.parse(view.cutoffAt) <= Date.now() && (
+                <p className="powait__due">
+                  Bookings have closed. Decide by {formatDate(waitlistDecideBy(view))}, or anyone still waiting is
+                  rejected automatically.
+                </p>
+              )}
               <div className="pocard__waitlist">
                 {waitlist.map((entry, index) => (
                   <div key={entry.id} className={`powait__row${entry.acceptedAt ? ' is-accepted' : ''}`}>
@@ -1061,12 +1067,18 @@ function PreOrderControls({ listingId, view, waitlist, onChange }: {
                       <span className="faint">
                         {entry.units > 1 ? `${entry.units} places · ` : ''}
                         {entry.acceptedAt
-                          ? `Accepted · buy by ${entry.dueAt ? formatDateTime(entry.dueAt) : 'soon'}`
+                          ? 'Accepted · waiting for their payment'
                           : `#${index + 1 - waitlist.filter((e) => e.acceptedAt).length} in line · joined ${timeAgo(entry.joinedAt)}`}
                       </span>
                     </div>
                     {entry.acceptedAt ? (
-                      <span className="badge badge--ok">Awaiting payment</span>
+                      <div className="powait__acts">
+                        <span className="badge badge--ok">Awaiting payment</span>
+                        <button className="btn btn--ghost btn--sm" disabled={busy} aria-label={`Reject ${entry.ref.name}`}
+                          onClick={() => void run(() => api.decidePreOrder(listingId, { action: 'dismiss', entryId: entry.id }))}>
+                          Reject
+                        </button>
+                      </div>
                     ) : (
                       <div className="powait__acts">
                         <button className="btn btn--sm" disabled={busy} aria-label={`Accept ${entry.ref.name}`}

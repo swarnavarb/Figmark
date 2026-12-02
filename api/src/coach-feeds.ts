@@ -15,6 +15,7 @@ import { readSearches } from './search-log.js';
 import { verifiedChecks, fullyVerified } from '../../shared/verification.js';
 import type { Repository } from './data/repository.js';
 import { loadCards } from './loyalty.js';
+import { shopWaitlist } from './functions/preorder.js';
 
 /**
  * The coach's later feeds: reviews, disputes, buyer requests, late shipments,
@@ -64,7 +65,7 @@ export interface FeedInput {
 type Feeds = Partial<Pick<CoachSignals,
   'reviews' | 'disputes' | 'wants' | 'lots' | 'offers' | 'loyalty' | 'affiliates' | 'followers' | 'payouts'
   | 'verification' | 'market' | 'posts' | 'trends' | 'restock' | 'photos' | 'quick' | 'week' | 'month'
-  | 'repeatBuyers' | 'shipping' | 'margins' | 'questions' | 'messages' | 'sources' | 'searches' | 'overdue' | 'filling' | 'fees'
+  | 'repeatBuyers' | 'shipping' | 'margins' | 'questions' | 'messages' | 'sources' | 'searches' | 'overdue' | 'filling' | 'waitlist' | 'fees'
   | 'prime' | 'saved'>>;
 
 /** Words too common to match anything on. */
@@ -558,6 +559,17 @@ async function moreFeeds(input: FeedInput, people: { nameOf: (id: string) => str
     .filter((entry) => entry.left > 0 && entry.share >= FILLING_FROM)
     .sort((a, b) => a.left - b.left).slice(0, 3)
     .map(({ item: entry, left }) => ({ item: entry, left }));
+
+  /* Waitlist requests waiting for the seller. */
+  {
+    const groups = await safely(() => shopWaitlist(repository, all));
+    if (groups) {
+      out.waitlist = groups.filter((group) => group.waiting.length > 0).slice(0, 5).map((group) => {
+        const listing = all.find((entry) => entry.id === group.listingId)!;
+        return { item: item(listing), waiting: group.waiting.length, decideBy: group.decideBy };
+      });
+    }
+  }
 
   /* Platform fees, for those who may see the money. */
   if (seesMoney) {

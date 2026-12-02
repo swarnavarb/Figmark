@@ -18,6 +18,7 @@ import { mapLimit } from '../data/lot-view.js';
 
 type Repo = Awaited<ReturnType<typeof getRepository>>;
 import { error, handler, json } from './http.js';
+import { shopWaitlist } from './preorder.js';
 import { getPhotoStore, ownPhotoName } from '../storage/index.js';
 import { tooFast } from '../rate-limit.js';
 import { readPhoto } from './template-routes.js';
@@ -776,6 +777,10 @@ async function sellDashboard(request: HttpRequest, _context: InvocationContext) 
       noLot: seesLots ? ordersNoLot : null,
       noLotListings: seesLots ? listingsNoLot : null,
       lowStock: seesListings ? onSale.filter((listing) => isLowStock(listing)).length : null,
+      // Waitlist requests waiting for the seller to accept or reject.
+      waitlist: seesListings
+        ? (await shopWaitlist(repository, listings)).reduce((total, group) => total + group.waiting.length, 0)
+        : null,
     },
     money: seesMoney ? {
       revenue30Minor: revenue,
