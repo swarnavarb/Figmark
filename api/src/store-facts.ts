@@ -124,7 +124,7 @@ export async function shopQuestFacts(repository: Repo, owner: User): Promise<{ f
   const live = all.filter((listing) => isLive(listing, now));
   const fills = live
     .filter((listing) => listing.preOrder && listing.preOrder.fillThreshold > 0)
-    .map((listing) => (listing.preOrder!.filledCount + (listing.preOrder!.pledgedCount ?? 0)) / listing.preOrder!.fillThreshold);
+    .map((listing) => (listing.preOrder!.filledCount) / listing.preOrder!.fillThreshold);
   const growth = owner.sellerProfile?.growth;
   const placed = sales.filter(counts);
   return {

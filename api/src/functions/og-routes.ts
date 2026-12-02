@@ -133,7 +133,7 @@ function firstName(user: User | null): string {
 function fillLine(listing: Listing, now: number): { line: string; left: number } | null {
   const pre = listing.preOrder;
   if (!pre || pre.fillThreshold <= 0) return null;
-  const joined = Math.min(pre.fillThreshold, pre.filledCount + (pre.pledgedCount ?? 0));
+  const joined = Math.min(pre.fillThreshold, pre.filledCount);
   const left = Math.max(0, pre.fillThreshold - joined);
   const days = Math.ceil((Date.parse(pre.cutoffAt) - now) / 86_400_000);
   const clock = days > 1 ? ` · closes in ${days} days` : days === 1 ? ' · closes tomorrow' : '';
@@ -316,7 +316,7 @@ function versionOf(...parts: unknown[]): string {
 }
 
 function listingCardUrl(origin: string, listing: Listing, seller: User | null, offMinor: number, code: string | null): string {
-  const v = versionOf(listing.updatedAt, listing.title, listing.priceMinor, listing.preOrder?.filledCount, listing.preOrder?.pledgedCount,
+  const v = versionOf(listing.updatedAt, listing.title, listing.priceMinor, listing.preOrder?.filledCount, listing.preOrder?.waitlistCount,
     seller?.sellerProfile?.levelCache, seller?.sellerProfile?.storefrontName, seller?.sellerProfile?.photoUrl?.length, offMinor, leadPhoto(listing));
   const via = offMinor > 0 && code ? `&r=${encodeURIComponent(code)}` : '';
   return `${origin}/api/og/card/l/${encodeURIComponent(listing.id)}.jpg?v=${v}${via}`;
@@ -379,7 +379,7 @@ async function listingCard(repository: Repo, origin: string, listing: Listing, c
       ...(listing.condition ? [{ label: listing.condition.toUpperCase(), fill: 'rgba(8,11,18,0.62)', ink: '#FFFFFF' }] : []),
     ],
     meter: pre && fill && pre.fillThreshold > 0
-      ? { joined: Math.min(pre.fillThreshold, pre.filledCount + (pre.pledgedCount ?? 0)), total: pre.fillThreshold, line: fill.line.split(' · ')[0]! }
+      ? { joined: Math.min(pre.fillThreshold, pre.filledCount), total: pre.fillThreshold, line: fill.line.split(' · ')[0]! }
       : null,
     headline: offMinor > 0 ? `Get ${rupees(offMinor)} off with my link` : null,
     title: listing.title,

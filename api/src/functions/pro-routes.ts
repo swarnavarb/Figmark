@@ -412,11 +412,11 @@ async function deep(request: HttpRequest, _context: InvocationContext) {
       const recent = kept.filter((order) => order.listingId === listing.id && now - Date.parse(placedAt(order)) < 28 * DAY);
       const perWeek = recent.reduce((sum, order) => sum + order.quantity, 0) / 4;
       const waiting = likes.filter((like) => like.listingId === listing.id && !bought.has(`${like.userId}:${like.listingId}`)).length;
-      const pledged = listing.preOrder ? (listing.preOrder.pledgedCount ?? 0) : 0;
-      const next = Math.ceil(perWeek * (cycleDays / 7) + waiting * conversion + pledged);
+      const waitlisted = listing.preOrder ? (listing.preOrder.waitlistCount ?? 0) : 0;
+      const next = Math.ceil(perWeek * (cycleDays / 7) + waiting * conversion + waitlisted);
       return {
         listingId: listing.id, title: listing.title, photo: photoOf(listing),
-        perWeek: Math.round(perWeek * 10) / 10, waiting, pledged,
+        perWeek: Math.round(perWeek * 10) / 10, waiting, waitlisted,
         inStock: listing.quantityMode === 'multiple' ? null : listing.quantityAvailable,
         next,
       };
@@ -533,7 +533,7 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
     const time = Date.parse(placedAt(order));
     return time >= start && time < end;
   };
-  // A booking the seller has not yet said yes to is a pledge, not a sale.
+  // A booking the seller has not yet said yes to is a promise, not a sale.
   const period = kept.filter((order) => inRange(order, from, now) && !awaitingAcceptance(order));
   const before = kept.filter((order) => inRange(order, from - days * DAY, from));
   const sum = (rows: Order[]) => ({

@@ -148,7 +148,7 @@ export function Forecast({ deep }: { deep: DeepResponse }) {
     <div className="stack">
       <p className="faint">
         How many to bring in the next lot: the last 4 weeks' sales carried over your usual {cycleDays}-day gap between lots,
-        plus {conversionPercent}% of the people who saved it and have not bought (your save-to-order rate), plus pledges.
+        plus {conversionPercent}% of the people who saved it and have not bought (your save-to-order rate), plus anyone on a pre-order waitlist.
       </p>
       <ul className="insleads">
         {rows.map((row) => (
@@ -156,7 +156,7 @@ export function Forecast({ deep }: { deep: DeepResponse }) {
             <span className="insleads__who">
               <Link to={`/listing/${row.listingId}`}>{row.title}</Link>
               <small>
-                {row.perWeek}/wk · {row.waiting} waiting{row.pledged ? ` · ${row.pledged} pledged` : ''}
+                {row.perWeek}/wk · {row.waiting} waiting{row.waitlisted ? ` · ${row.waitlisted} on a waitlist` : ''}
                 {row.inStock !== null ? ` · ${row.inStock} in stock` : ''}
               </small>
             </span>

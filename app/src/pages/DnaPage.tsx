@@ -649,7 +649,7 @@ function DemandStrand({ view }: { view: DnaView }) {
     { label: 'Saved', value: demand.saves, icon: 'heart' },
     { label: 'Views', value: demand.views, icon: 'eye' },
     { label: 'Sold here', value: demand.sold, icon: 'check' },
-    { label: 'Pre-ordered', value: demand.pledged, icon: 'box' },
+    { label: 'Pre-ordered', value: demand.preOrdered, icon: 'box' },
     { label: 'Waiting for restock', value: demand.waiting, icon: 'bell' },
   ];
   return (

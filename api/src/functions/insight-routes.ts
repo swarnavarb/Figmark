@@ -225,7 +225,7 @@ async function insights(request: HttpRequest, _context: InvocationContext) {
       title: listing.title,
       threshold: listing.preOrder!.fillThreshold,
       booked: listing.preOrder!.filledCount,
-      pledged: listing.preOrder!.pledgedCount ?? 0,
+      waitlist: listing.preOrder!.waitlistCount ?? 0,
       filled: Boolean(listing.preOrder!.filledAt),
       closedShort: Boolean(listing.preOrder!.closedAt),
     }));

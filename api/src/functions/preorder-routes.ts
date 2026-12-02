@@ -1,7 +1,6 @@
 import { shopRefusal } from '../../../shared/shop-status.js';
-import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
-import type { Listing, Pledge } from '../../../shared/models.js';
+import type { Listing, WaitlistEntry } from '../../../shared/models.js';
 import { gistOf } from '../../../shared/notifications.js';
 import { allowsMultiple, fullRuleOf, isGoingAhead } from '../../../shared/preorder.js';
 import { can } from '../../../shared/stores.js';
@@ -65,8 +64,8 @@ async function read(request: HttpRequest, _context: InvocationContext) {
   const found = await campaign(request, repository);
   if ('refusal' in found) return found.refusal;
 
-  const { listing, pledges, orders } = await reconcilePreOrder(repository, found.listing);
-  return json(200, await rosterOf(repository, listing, pledges, orders, viewer?.id ?? null,
+  const { listing, entries, orders } = await reconcilePreOrder(repository, found.listing);
+  return json(200, await rosterOf(repository, listing, entries, orders, viewer?.id ?? null,
     await runsIt(repository, listing, viewer?.id)));
 }
 
@@ -111,13 +110,13 @@ async function waitlist(request: HttpRequest, _context: InvocationContext) {
     // A bare tap: one place.
   }
 
-  const pledges = await repository.listPledges(listing.id);
-  const queued = pledges.find((entry) => entry.userId === user.id && isWaiting(entry));
+  const entries = await repository.listWaitlist(listing.id);
+  const queued = entries.find((entry) => entry.userId === user.id && isWaiting(entry));
   if (queued) {
     // A second tap is leaving, and leaving is always allowed.
-    await repository.deletePledge(queued.id, listing.id);
+    await repository.deleteWaitlistEntry(queued.id, listing.id);
   } else {
-    if (pledges.some((entry) => entry.userId === user.id && holdsPlace(entry))) {
+    if (entries.some((entry) => entry.userId === user.id && holdsPlace(entry))) {
       return error(409, 'preorder_accepted', 'The seller accepted you already - buy your place to keep it.');
     }
     if (!isGoingAhead(preOrder) || preOrder.filledCount < preOrder.fillThreshold) {
@@ -136,20 +135,20 @@ async function waitlist(request: HttpRequest, _context: InvocationContext) {
     const units = Math.min(MAX_WAIT_UNITS, Math.max(1, asked));
 
     const now = new Date().toISOString();
-    const row: Pledge = {
-      id: `pdg_${randomUUID().slice(0, 12)}`,
+    const row: WaitlistEntry = {
+      // One per person per pre-order: joining again after a rejection reuses it, at the back of the line.
+      id: `wl_${listing.id}_${user.id}`,
       listingId: listing.id,
       userId: user.id,
       sellerId: listing.sellerId,
       units,
-      listed: false,
-      broughtBy: null,
-      convertedOrderId: null,
-      waitlisted: true,
+      admittedAt: null,
+      orderId: null,
+      rejectedAt: null,
       createdAt: now,
       updatedAt: now,
     };
-    await repository.savePledge(row);
+    await repository.saveWaitlistEntry(row);
 
     // The shop has a decision to make, so it hears about it.
     const seller = await repository.getUserById(listing.sellerId);
@@ -162,7 +161,7 @@ async function waitlist(request: HttpRequest, _context: InvocationContext) {
   }
 
   const settled = await reconcilePreOrder(repository, current, { actorId: user.id });
-  return json(200, await rosterOf(repository, settled.listing, settled.pledges, settled.orders, user.id));
+  return json(200, await rosterOf(repository, settled.listing, settled.entries, settled.orders, user.id));
 }
 
 /**
@@ -218,7 +217,7 @@ async function edit(request: HttpRequest, _context: InvocationContext) {
 
   const result = await editPreOrder(repository, listing, changes, user.id);
   if ('refusal' in result) return error(409, 'invalid_preorder', result.refusal);
-  return json(200, await rosterOf(repository, result.listing, result.pledges, result.orders, user.id, true));
+  return json(200, await rosterOf(repository, result.listing, result.entries, result.orders, user.id, true));
 }
 
 const DECISIONS = new Set(['proceed', 'cancel', 'extend', 'admit', 'dismiss']);
@@ -248,7 +247,7 @@ async function decide(request: HttpRequest, _context: InvocationContext) {
 
   const result = await sellerDecides(repository, listing, body as SellerAction, user.id);
   if ('refusal' in result) return error(409, 'invalid_decision', result.refusal);
-  return json(200, await rosterOf(repository, result.listing, result.pledges, result.orders, user.id, true));
+  return json(200, await rosterOf(repository, result.listing, result.entries, result.orders, user.id, true));
 }
 
 /**
@@ -261,14 +260,14 @@ async function myWaitlist(request: HttpRequest, _context: InvocationContext) {
   const user = await auth.requireAuth(request);
   const repository = await getRepository();
 
-  const ids = [...new Set(await repository.listPledgedListingIds(user.id))];
+  const ids = [...new Set(await repository.listWaitlistListingIds(user.id))];
   const rows = [];
   for (const id of ids) {
     const listing = await repository.getListing(id);
     if (!listing?.preOrder || listing.preOrder.closedAt) continue;
-    const pledges = await repository.listPledges(id);
-    const waiting = pledges.filter(isWaiting).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    const mine = pledges.find((entry) => entry.userId === user.id && (isWaiting(entry) || holdsPlace(entry)));
+    const entries = await repository.listWaitlist(id);
+    const waiting = entries.filter(isWaiting).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const mine = entries.find((entry) => entry.userId === user.id && (isWaiting(entry) || holdsPlace(entry)));
     if (!mine) continue;
     const seller = await repository.getUserById(listing.sellerId);
     const photos = listing.photos ?? [];
@@ -283,7 +282,7 @@ async function myWaitlist(request: HttpRequest, _context: InvocationContext) {
       accepted: holdsPlace(mine),
       // Where they stand, counting from 1; null once accepted.
       position: isWaiting(mine) ? waiting.findIndex((entry) => entry.id === mine.id) + 1 : null,
-      dueAt: holdsPlace(mine) ? mine.offerDueAt ?? null : null,
+      dueAt: null,
       joinedAt: mine.createdAt,
     });
   }

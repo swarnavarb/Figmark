@@ -29,7 +29,7 @@ export interface MomentBadge {
 
 export interface Moment {
   kind: ShareKind;
-  /** The big line at the top: "I'm in on this pre-order". */
+  /** The big line at the top: "I booked a place in this pre-order". */
   headline: string;
   /** Who, and their level. Shown only when there is no badge to say it. */
   byline: string;

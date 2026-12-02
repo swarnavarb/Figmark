@@ -67,7 +67,7 @@ export function ShopQuests({ store }: { store: StoreAccess }) {
 
   const itemSpec = (listing: Listing): ShareSpec => {
     const pre = listing.preOrder && listing.preOrder.fillThreshold > 0 ? listing.preOrder : null;
-    const joined = pre ? Math.min(pre.fillThreshold, pre.filledCount + (pre.pledgedCount ?? 0)) : 0;
+    const joined = pre ? Math.min(pre.fillThreshold, pre.filledCount) : 0;
     const left = pre ? pre.fillThreshold - joined : 0;
     const price = formatMoney(listing.priceMinor, listing.currency);
     const filling = Boolean(pre && left > 0);

@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto';
 import type { BackendKind, DemoAccount } from '../../../shared/contracts.js';
 import type {
   ClientDevice,
-  Dispute, Follow, Forum, Like, Listing, ListingComment, Lot, Message, Order, Pledge, Post, Notification, PowerSale, Review, SiteContent, StoreReview, User, Want, WantOffer, WantSeeker,
+  Dispute, Follow, Forum, WaitlistEntry, Like, Listing, ListingComment, Lot, Message, Order, Post, Notification, PowerSale, Review, SiteContent, StoreReview, User, Want, WantOffer, WantSeeker,
 } from '../../../shared/models.js';
 import { handleKey } from '../../../shared/handles.js';
 import { STORE_KINDS, storeOf, type StoreKind } from '../../../shared/service-stores.js';
@@ -40,7 +40,7 @@ export interface Fixtures {
   disputes: Dispute[];
   wants: Want[];
   wantOffers: WantOffer[];
-  pledges: Pledge[];
+  waitlist: WaitlistEntry[];
   /** The accounts the sign-in page offers, with their published password. */
   demoAccounts: DemoAccount[];
 }
@@ -76,7 +76,7 @@ export class MemoryRepository implements Repository {
   private readonly wants = new Map<string, Want>();
   private readonly wantOffers = new Map<string, WantOffer>();
   private readonly wantSeekers = new Map<string, WantSeeker>();
-  private readonly pledges = new Map<string, Pledge>();
+  private readonly waitlist = new Map<string, WaitlistEntry>();
   private readonly powerSales = new Map<string, PowerSale>();
   private readonly notifications = new Map<string, Notification>();
   /** When each person's notices were last written, in whole seconds, as Cosmos keeps `_ts`. */
@@ -111,7 +111,7 @@ export class MemoryRepository implements Repository {
     for (const record of set.disputes) this.disputes.set(record.id, record);
     for (const record of set.wants) this.wants.set(record.id, record);
     for (const record of set.wantOffers) this.wantOffers.set(record.id, record);
-    for (const record of set.pledges) this.pledges.set(record.id, record);
+    for (const record of set.waitlist) this.waitlist.set(record.id, record);
   }
 
   private indexUser(user: User): void {
@@ -874,25 +874,25 @@ export class MemoryRepository implements Repository {
     return [...this.serviceWork.values()].filter((doc) => doc.storeId === storeId && doc.type === 'follow').length;
   }
 
-  async listPledges(listingId: string): Promise<Pledge[]> {
-    return [...this.pledges.values()]
-      .filter((pledge) => pledge.listingId === listingId)
+  async listWaitlist(listingId: string): Promise<WaitlistEntry[]> {
+    return [...this.waitlist.values()]
+      .filter((entry) => entry.listingId === listingId)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
 
-  async savePledge(pledge: Pledge): Promise<Pledge> {
-    this.pledges.set(pledge.id, pledge);
-    return pledge;
+  async saveWaitlistEntry(entry: WaitlistEntry): Promise<WaitlistEntry> {
+    this.waitlist.set(entry.id, entry);
+    return entry;
   }
 
-  async deletePledge(id: string): Promise<void> {
-    this.pledges.delete(id);
+  async deleteWaitlistEntry(id: string): Promise<void> {
+    this.waitlist.delete(id);
   }
 
-  async listPledgedListingIds(userId: string): Promise<string[]> {
-    return [...this.pledges.values()]
-      .filter((pledge) => pledge.userId === userId)
-      .map((pledge) => pledge.listingId);
+  async listWaitlistListingIds(userId: string): Promise<string[]> {
+    return [...this.waitlist.values()]
+      .filter((entry) => entry.userId === userId)
+      .map((entry) => entry.listingId);
   }
 
   async updateListing(listing: Listing): Promise<Listing> {
@@ -1162,7 +1162,7 @@ export class MemoryRepository implements Repository {
 
   async deleteListing(_sellerId: string, id: string): Promise<void> {
     this.listings.delete(id);
-    for (const map of [this.comments, this.pledges, this.likes] as Map<string, { listingId: string }>[]) {
+    for (const map of [this.comments, this.waitlist, this.likes] as Map<string, { listingId: string }>[]) {
       for (const [key, row] of map) if (row.listingId === id) map.delete(key);
     }
   }

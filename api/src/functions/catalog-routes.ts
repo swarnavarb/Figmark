@@ -376,9 +376,9 @@ async function listingDetail(request: HttpRequest, _context: InvocationContext) 
   const preOrderRead = (async () => {
     const settled = listing.preOrder
       ? await reconcilePreOrder(repository, listing)
-      : { listing, pledges: [], orders: [] };
+      : { listing, entries: [], orders: [] };
     const preOrder = listing.preOrder
-      ? await rosterOf(repository, settled.listing, settled.pledges, settled.orders, viewer?.id ?? null, await manages())
+      ? await rosterOf(repository, settled.listing, settled.entries, settled.orders, viewer?.id ?? null, await manages())
       : null;
     return { settled, preOrder };
   })();
@@ -1879,7 +1879,7 @@ async function createOrder(request: HttpRequest, _context: InvocationContext) {
     completedAt: null,
     createdAt: now,
     updatedAt: now,
-    // Book: a pledge to buy with no payment yet. Payment is asked for once
+    // Book: a promise to buy with no payment yet. Payment is asked for once
     // the seller has accepted - see acceptOrder in order-routes.ts.
     bookingOnly: body.plan === 'book',
     accepted: false,

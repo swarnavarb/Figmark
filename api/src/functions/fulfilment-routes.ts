@@ -1047,7 +1047,7 @@ async function orderTracking(request: HttpRequest, _context: InvocationContext) 
       // What a shared picture of this order says: how full the group buy is,
       // and whether a link to it pays whoever shares it.
       preOrder: listing.preOrder ? {
-        joined: listing.preOrder.filledCount + (listing.preOrder.pledgedCount ?? 0),
+        joined: listing.preOrder.filledCount,
         threshold: listing.preOrder.fillThreshold,
         cutoffAt: listing.preOrder.cutoffAt,
       } : null,

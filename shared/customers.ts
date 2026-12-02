@@ -4,7 +4,7 @@
  * Everything here is a pure function of orders, saves, checkouts and the
  * like, so the API, the tests and any later screen read one set of rules.
  * Nothing here names a person for browsing: a customer is somebody who
- * ordered, saved, checked out, pledged, followed, voted or commented - acts
+ * ordered, saved, checked out, joined a waitlist, followed, voted or commented - acts
  * a buyer knows a shop sees.
  */
 import type { OrderStatus } from './enums.js';

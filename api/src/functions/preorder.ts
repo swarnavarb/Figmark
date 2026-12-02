@@ -1,6 +1,6 @@
 import { repriceBasket } from '../offers.js';
 import { returnSpentStoreCredit } from './placement.js';
-import type { Listing, Order, Pledge, PreOrder, PreOrderFullRule, PreOrderShortRule } from '../../../shared/models.js';
+import type { Listing, Order, WaitlistEntry, PreOrder, PreOrderFullRule, PreOrderShortRule } from '../../../shared/models.js';
 import { isCancelledLike } from '../../../shared/orders.js';
 import { deliveredAtOf } from '../../../shared/delivery-eta.js';
 import { personRef, type PartyRef } from '../../../shared/parties.js';
@@ -53,7 +53,7 @@ export interface PreOrderMember {
 }
 
 /** Somebody waiting for a place, as the seller sees them to accept or reject. */
-export interface WaitlistEntry {
+export interface WaitlistView {
   id: string;
   ref: PartyRef;
   units: number;
@@ -86,20 +86,16 @@ export interface PreOrderRoster {
     dueAt: string | null;
   } | null;
   /** Everybody accepted and not bought, then everybody waiting - only for whoever runs the campaign. */
-  waitlist: WaitlistEntry[] | null;
+  waitlist: WaitlistView[] | null;
 }
 
-/**
- * Accepted off the waitlist and not bought yet: holds a place. Rows from the
- * days of pledges were never accepted, so they hold nothing.
- */
-export const holdsPlace = (pledge: Pledge): boolean =>
-  pledge.convertedOrderId === null && !pledge.lapsedAt && !pledge.waitlisted
-  && Boolean(pledge.admittedAt || pledge.offerDueAt);
+/** Accepted off the waitlist and not paid for yet: holds a place. */
+export const holdsPlace = (entry: WaitlistEntry): boolean =>
+  Boolean(entry.admittedAt) && !entry.orderId && !entry.rejectedAt;
 
 /** Queued behind a full campaign, for the seller to accept or reject. */
-export const isWaiting = (pledge: Pledge): boolean =>
-  pledge.convertedOrderId === null && !pledge.lapsedAt && pledge.waitlisted === true;
+export const isWaiting = (entry: WaitlistEntry): boolean =>
+  !entry.admittedAt && !entry.orderId && !entry.rejectedAt;
 
 /** Order statuses a closing campaign can still call off: nothing has shipped. */
 const CALLABLE: ReadonlySet<Order['status']> = new Set(['pending_payment', 'confirmed', 'in_fulfilment']);
@@ -133,20 +129,20 @@ export async function preOrderMoneyMoved(repository: Repo, orders: readonly Pick
   }
 }
 
-function counts(pledges: readonly Pledge[], orders: readonly Order[]) {
-  const live = pledges.filter(holdsPlace);
-  const waiting = pledges.filter(isWaiting).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+function counts(entries: readonly WaitlistEntry[], orders: readonly Order[]) {
+  const live = entries.filter(holdsPlace);
+  const waiting = entries.filter(isWaiting).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   // Accepted off the waitlist and not bought yet: still on the waitlist as far
   // as the numbers go. A place is booked when it is bought, not when it is offered.
-  const acceptedCount = live.reduce((total, pledge) => total + pledge.units, 0);
-  const waitlistCount = waiting.reduce((total, pledge) => total + pledge.units, 0) + acceptedCount;
+  const acceptedCount = live.reduce((total, entry) => total + entry.units, 0);
+  const waitlistCount = waiting.reduce((total, entry) => total + entry.units, 0) + acceptedCount;
   // Orders are the truth about what has been bought; the denormalised counter
   // on the listing is a cache of it. A checkout nobody finished is not a
   // booking, and somebody who pulled out is not still holding a place.
   const filledCount = orders.filter(booking).reduce((total, order) => total + order.quantity, 0);
   // Ordered and waiting on payment: not booked, but holding places meanwhile.
   const awaitingCount = orders.filter(unpaidBooking).reduce((total, order) => total + order.quantity, 0);
-  return { live, waiting, acceptedCount, pledgedCount: 0, waitlistCount, filledCount, awaitingCount, committed: filledCount };
+  return { live, waiting, acceptedCount, waitlistCount, filledCount, awaitingCount, committed: filledCount };
 }
 
 const hoursFrom = (now: Date, hours: number) => new Date(now.getTime() + hours * 3_600_000).toISOString();
@@ -176,7 +172,7 @@ interface Working {
   repository: Repo;
   listing: Listing;
   next: PreOrder;
-  pledges: Pledge[];
+  entries: WaitlistEntry[];
   orders: Order[];
   names: Names;
   now: Date;
@@ -187,10 +183,10 @@ interface Working {
 }
 
 const audienceOf = (work: Working) => {
-  const { live, waiting } = counts(work.pledges, work.orders);
+  const { live, waiting } = counts(work.entries, work.orders);
   return [
-    ...live.map((pledge) => pledge.userId),
-    ...waiting.map((pledge) => pledge.userId),
+    ...live.map((entry) => entry.userId),
+    ...waiting.map((entry) => entry.userId),
     // Everybody with an order hears about it, paid for yet or not.
     ...work.orders.filter((order) => booking(order) || unpaidBooking(order)).map((order) => order.buyerId),
   ];
@@ -206,13 +202,11 @@ function keepOpenUntil(work: Working, dueAt: string) {
  * There is no clock on it - the seller decides, and can reject an accepted
  * buyer who does not pay and accept the next one.
  */
-async function admit(work: Working, pledge: Pledge): Promise<void> {
-  pledge.waitlisted = false;
-  pledge.admittedAt = work.iso;
-  pledge.offerDueAt = null;
-  pledge.updatedAt = work.iso;
-  await work.repository.savePledge(pledge);
-  await notify(work.repository, [pledge.userId], {
+async function admit(work: Working, entry: WaitlistEntry): Promise<void> {
+  entry.admittedAt = work.iso;
+  entry.updatedAt = work.iso;
+  await work.repository.saveWaitlistEntry(entry);
+  await notify(work.repository, [entry.userId], {
     kind: 'preorder_offer',
     title: `Pay now: ${work.names.shop} accepted you for ${work.names.item}`,
     body: 'Your place is held for you, not booked. Pay for it right away - if you do not, it goes to the next buyer on the waitlist.',
@@ -221,12 +215,11 @@ async function admit(work: Working, pledge: Pledge): Promise<void> {
 }
 
 /** Turn somebody on the waitlist away - or an accepted buyer who has not paid. */
-async function reject(work: Working, pledge: Pledge, why: 'seller' | 'auto' = 'seller'): Promise<void> {
-  pledge.lapsedAt = work.iso;
-  pledge.rejectedAt = work.iso;
-  pledge.updatedAt = work.iso;
-  await work.repository.savePledge(pledge);
-  await notify(work.repository, [pledge.userId], {
+async function reject(work: Working, entry: WaitlistEntry, why: 'seller' | 'auto' = 'seller'): Promise<void> {
+  entry.rejectedAt = work.iso;
+  entry.updatedAt = work.iso;
+  await work.repository.saveWaitlistEntry(entry);
+  await notify(work.repository, [entry.userId], {
     kind: 'preorder_changed',
     title: `${work.names.shop} could not take you for ${work.names.item}`,
     body: why === 'auto'
@@ -239,7 +232,7 @@ async function reject(work: Working, pledge: Pledge, why: 'seller' | 'auto' = 's
 /** It goes ahead below the threshold, because the seller said so - in advance, or when asked. */
 async function goAheadShort(work: Working): Promise<void> {
   const { next, names } = work;
-  const { committed } = counts(work.pledges, work.orders);
+  const { committed } = counts(work.entries, work.orders);
   next.proceededShortAt = work.iso;
   next.decisionDueAt = null;
   next.filledAt = next.filledAt ?? work.iso;
@@ -259,7 +252,7 @@ async function goAheadShort(work: Working): Promise<void> {
 async function closeCampaign(work: Working, how: 'short' | 'called_off' | 'undecided'): Promise<void> {
   const { next, names, repository } = work;
   const audience = audienceOf(work);
-  const { filledCount, committed } = counts(work.pledges, work.orders);
+  const { filledCount, committed } = counts(work.entries, work.orders);
   next.closedAt = work.iso;
   next.decisionDueAt = null;
 
@@ -315,7 +308,7 @@ async function closeCampaign(work: Working, how: 'short' | 'called_off' | 'undec
 
 /** Short, by the cutoff or by people dropping out: do what the seller chose. */
 async function whenShort(work: Working): Promise<void> {
-  const { committed } = counts(work.pledges, work.orders);
+  const { committed } = counts(work.entries, work.orders);
   const rule = shortRuleOf(work.next);
   if (rule === 'cancel' || committed === 0) {
     await closeCampaign(work, 'short');
@@ -360,18 +353,18 @@ export async function reconcilePreOrder(
   repository: Repo,
   listing: Listing,
   options: { actorId?: string; now?: Date } = {},
-): Promise<{ listing: Listing; pledges: Pledge[]; orders: Order[] }> {
-  const [pledges, orders] = await Promise.all([
-    repository.listPledges(listing.id),
+): Promise<{ listing: Listing; entries: WaitlistEntry[]; orders: Order[] }> {
+  const [entries, orders] = await Promise.all([
+    repository.listWaitlist(listing.id),
     repository.listOrdersForListing(listing.id),
   ]);
 
   const preOrder = listing.preOrder;
-  if (!preOrder) return { listing, pledges, orders };
+  if (!preOrder) return { listing, entries, orders };
 
   const now = options.now ?? new Date();
   const work: Working = {
-    repository, listing, pledges, orders, now,
+    repository, listing, entries, orders, now,
     next: { ...preOrder },
     names: await namesFor(repository, listing),
     iso: now.toISOString(),
@@ -382,24 +375,24 @@ export async function reconcilePreOrder(
   const settled = () => Boolean(next.closedAt);
 
   // Accepted, and now paid for: the place has become the order.
-  for (const pledge of counts(pledges, orders).live) {
-    const bought = orders.find((order) => order.buyerId === pledge.userId && booking(order)
-      && (!pledge.admittedAt || order.createdAt >= pledge.admittedAt));
+  for (const entry of counts(entries, orders).live) {
+    const bought = orders.find((order) => order.buyerId === entry.userId && booking(order)
+      && (!entry.admittedAt || order.createdAt >= entry.admittedAt));
     if (!bought) continue;
-    pledge.convertedOrderId = bought.id;
-    pledge.updatedAt = work.iso;
-    await repository.savePledge(pledge);
+    entry.orderId = bought.id;
+    entry.updatedAt = work.iso;
+    await repository.saveWaitlistEntry(entry);
   }
 
   // Bookings have closed and people are still on the waitlist: the seller has
   // WAITLIST_DECIDE_DAYS to accept or reject them, told once when the window
   // opens. When it ends, whoever is still waiting - or was accepted and has
   // not paid - is cleared, so the pre-order can move on.
-  const stillWaiting = [...counts(pledges, orders).waiting, ...counts(pledges, orders).live];
+  const stillWaiting = [...counts(entries, orders).waiting, ...counts(entries, orders).live];
   const decideBy = waitlistDecideBy(next);
   if (stillWaiting.length > 0 && !settled() && Date.parse(next.cutoffAt) <= now.getTime()) {
     if (Date.parse(decideBy) <= now.getTime()) {
-      for (const pledge of stillWaiting) await reject(work, pledge, 'auto');
+      for (const entry of stillWaiting) await reject(work, entry, 'auto');
       await notify(repository, names.crew, {
         kind: 'preorder_waitlist',
         title: `${stillWaiting.length} waitlist request${stillWaiting.length === 1 ? '' : 's'} for ${names.item} cleared`,
@@ -417,10 +410,10 @@ export async function reconcilePreOrder(
     }
   }
 
-  let { committed } = counts(pledges, orders);
+  let { committed } = counts(entries, orders);
 
   // It had filled, and is no longer full: bookings cancelled or refunded, or
-  // filled under older rules that counted unpaid orders or pledges. Before the
+  // filled under older rules that counted unpaid orders or entries. Before the
   // cutoff it simply opens again - otherwise it would refuse every buyer as
   // "full" while showing places left. After the cutoff, the short rule decides.
   const cutoffPassed = Date.parse(next.cutoffAt) <= now.getTime();
@@ -535,25 +528,25 @@ export function closeDuePreOrdersSoon(repository: Repo, now = Date.now()): void 
 }
 
 /** Write the campaign back when anything about it moved. */
-async function save(work: Working, was: PreOrder): Promise<{ listing: Listing; pledges: Pledge[]; orders: Order[] }> {
-  const { pledgedCount, waitlistCount, filledCount, waiting, live } = counts(work.pledges, work.orders);
+async function save(work: Working, was: PreOrder): Promise<{ listing: Listing; entries: WaitlistEntry[]; orders: Order[] }> {
+  const { waitlistCount, filledCount, waiting, live } = counts(work.entries, work.orders);
   // When the clock next has something to do for the waitlist: tell the seller
   // bookings closed, then turn away whoever is still waiting.
   const offerCheckAt = waiting.length + live.length > 0 && !work.next.closedAt
     ? work.next.waitlistNoticeAt ? waitlistDecideBy(work.next) : work.next.cutoffAt
     : null;
-  const next: PreOrder = { ...work.next, filledCount, pledgedCount, waitlistCount, offerCheckAt };
+  const next: PreOrder = { ...work.next, filledCount, waitlistCount, offerCheckAt };
   const keys = new Set([...Object.keys(was), ...Object.keys(next)]) as Set<keyof PreOrder>;
   const changed = [...keys].some((key) => (next[key] ?? null) !== (was[key] ?? null))
     || (work.expiresAt ?? null) !== (work.listing.expiresAt ?? null);
-  if (!changed) return { listing: work.listing, pledges: work.pledges, orders: work.orders };
+  if (!changed) return { listing: work.listing, entries: work.entries, orders: work.orders };
 
   const saved = await work.repository.updateListing({
     ...work.listing,
     preOrder: next,
     ...(work.expiresAt ? { expiresAt: work.expiresAt } : {}),
   });
-  return { listing: saved, pledges: work.pledges, orders: work.orders };
+  return { listing: saved, entries: work.entries, orders: work.orders };
 }
 
 /* ── What the seller can do ───────────────────────────────────────────── */
@@ -576,7 +569,7 @@ export async function sellerDecides(
   listing: Listing,
   decision: SellerAction,
   actorId: string,
-): Promise<{ refusal: string } | { listing: Listing; pledges: Pledge[]; orders: Order[] }> {
+): Promise<{ refusal: string } | { listing: Listing; entries: WaitlistEntry[]; orders: Order[] }> {
   // Brought up to date first: a decision about a campaign is a decision about
   // it as it is now, not as somebody last looked at it.
   const fresh = await reconcilePreOrder(repository, listing, { actorId });
@@ -586,7 +579,7 @@ export async function sellerDecides(
 
   const now = new Date();
   const work: Working = {
-    repository, listing: fresh.listing, pledges: fresh.pledges, orders: fresh.orders, now,
+    repository, listing: fresh.listing, entries: fresh.entries, orders: fresh.orders, now,
     next: { ...preOrder },
     names: await namesFor(repository, fresh.listing),
     iso: now.toISOString(),
@@ -594,7 +587,7 @@ export async function sellerDecides(
     expiresAt: fresh.listing.expiresAt ?? null,
   };
   const { next, names } = work;
-  const { committed, waiting, live } = counts(work.pledges, work.orders);
+  const { committed, waiting, live } = counts(work.entries, work.orders);
 
   switch (decision.action) {
     case 'proceed': {
@@ -636,11 +629,11 @@ export async function sellerDecides(
       if (pool.length === 0) return { refusal: 'Nobody is on the waitlist.' };
       const chosen = decision.entryId === undefined
         ? waiting
-        : pool.filter((pledge) => pledge.id === decision.entryId);
+        : pool.filter((entry) => entry.id === decision.entryId);
       if (chosen.length === 0) return { refusal: 'That person is no longer on the waitlist.' };
-      for (const pledge of chosen) {
-        if (decision.action === 'admit') await admit(work, pledge);
-        else await reject(work, pledge);
+      for (const entry of chosen) {
+        if (decision.action === 'admit') await admit(work, entry);
+        else await reject(work, entry);
       }
       break;
     }
@@ -673,7 +666,7 @@ export async function editPreOrder(
   listing: Listing,
   edit: PreOrderEdit,
   actorId: string,
-): Promise<{ refusal: string } | { listing: Listing; pledges: Pledge[]; orders: Order[] }> {
+): Promise<{ refusal: string } | { listing: Listing; entries: WaitlistEntry[]; orders: Order[] }> {
   const preOrder = listing.preOrder;
   if (!preOrder) return { refusal: 'This item is not being pre-ordered.' };
   if (preOrder.closedAt) return { refusal: 'That pre-order is over.' };
@@ -732,9 +725,9 @@ export async function editPreOrder(
 
   if (terms || releaseMoved) {
     const names = await namesFor(repository, saved);
-    const [pledges, orders] = await Promise.all([repository.listPledges(saved.id), repository.listOrdersForListing(saved.id)]);
+    const [entries, orders] = await Promise.all([repository.listWaitlist(saved.id), repository.listOrdersForListing(saved.id)]);
     const audience = [
-      ...pledges.filter((pledge) => holdsPlace(pledge) || isWaiting(pledge)).map((pledge) => pledge.userId),
+      ...entries.filter((entry) => holdsPlace(entry) || isWaiting(entry)).map((entry) => entry.userId),
       ...orders.filter((order) => booking(order) || unpaidBooking(order)).map((order) => order.buyerId),
     ];
     const said = [
@@ -793,11 +786,11 @@ export async function verifiedReferrer(
 ): Promise<string | null> {
   const id = referrer(via, selfId, listing.sellerId);
   if (!id) return null;
-  const [pledges, orders] = await Promise.all([
-    repository.listPledges(listing.id),
+  const [entries, orders] = await Promise.all([
+    repository.listWaitlist(listing.id),
     repository.listOrdersForListing(listing.id),
   ]);
-  const inIt = pledges.some((entry) => entry.userId === id && holdsPlace(entry))
+  const inIt = entries.some((entry) => entry.userId === id && holdsPlace(entry))
     || orders.some((entry) => entry.buyerId === id && !isCancelledLike(entry.status));
   return inIt ? id : null;
 }
@@ -809,10 +802,10 @@ export async function verifiedReferrer(
  * the listing: this is the read that draws the roster beside it, and a bar that
  * disagrees with the list under it is worse than no bar.
  */
-export function viewOf(listing: Listing, pledges: readonly Pledge[], orders: readonly Order[]): PreOrderView | null {
+export function viewOf(listing: Listing, entries: readonly WaitlistEntry[], orders: readonly Order[]): PreOrderView | null {
   if (!listing.preOrder) return null;
-  const { pledgedCount, filledCount, waitlistCount, acceptedCount, awaitingCount } = counts(pledges, orders);
-  return preOrderView(listing.preOrder, { filledCount, pledgedCount, waitlistCount, acceptedCount, awaitingCount });
+  const { filledCount, waitlistCount, acceptedCount, awaitingCount } = counts(entries, orders);
+  return preOrderView(listing.preOrder, { filledCount, waitlistCount, acceptedCount, awaitingCount });
 }
 
 /** One pre-order's waitlist as the shop's Orders and coach list it. */
@@ -825,9 +818,9 @@ export interface ShopWaitlistGroup {
   /** Set once bookings have closed: the seller decides by then, or the rest are rejected. */
   decideBy: string | null;
   /** Waiting for a decision, oldest first. */
-  waiting: WaitlistEntry[];
+  waiting: WaitlistView[];
   /** Accepted and not paid yet. */
-  accepted: WaitlistEntry[];
+  accepted: WaitlistView[];
 }
 
 /**
@@ -840,18 +833,18 @@ export async function shopWaitlist(repository: Repo, listings: readonly Listing[
   for (const listing of listings) {
     const pre = listing.preOrder;
     if (!pre || pre.closedAt || !(pre.waitlistCount ?? 0)) continue;
-    const pledges = await repository.listPledges(listing.id);
-    const waiting = pledges.filter(isWaiting).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    const accepted = pledges.filter(holdsPlace);
+    const entries = await repository.listWaitlist(listing.id);
+    const waiting = entries.filter(isWaiting).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const accepted = entries.filter(holdsPlace);
     if (waiting.length === 0 && accepted.length === 0) continue;
-    const people = await repository.listUsersByIds([...new Set([...waiting, ...accepted].map((pledge) => pledge.userId))]);
+    const people = await repository.listUsersByIds([...new Set([...waiting, ...accepted].map((entry) => entry.userId))]);
     const personOf = new Map(people.map((person) => [person.id, person]));
-    const entry = (pledge: Pledge): WaitlistEntry => ({
-      id: pledge.id,
-      ref: personRef(personOf.get(pledge.userId), 'Someone'),
-      units: pledge.units,
-      joinedAt: pledge.createdAt,
-      acceptedAt: holdsPlace(pledge) ? pledge.admittedAt ?? pledge.updatedAt : null,
+    const toEntry = (entry: WaitlistEntry): WaitlistView => ({
+      id: entry.id,
+      ref: personRef(personOf.get(entry.userId), 'Someone'),
+      units: entry.units,
+      joinedAt: entry.createdAt,
+      acceptedAt: holdsPlace(entry) ? entry.admittedAt ?? entry.updatedAt : null,
       dueAt: null,
     });
     const photos = listing.photos ?? [];
@@ -862,8 +855,8 @@ export async function shopWaitlist(repository: Repo, listings: readonly Listing[
       priceMinor: listing.priceMinor,
       currency: listing.currency,
       decideBy: Date.parse(pre.cutoffAt) <= Date.now() ? waitlistDecideBy(pre) : null,
-      waiting: waiting.map(entry),
-      accepted: accepted.map(entry),
+      waiting: waiting.map(toEntry),
+      accepted: accepted.map(toEntry),
     });
   }
   return groups.sort((a, b) => (a.decideBy ?? '9').localeCompare(b.decideBy ?? '9')
@@ -880,15 +873,15 @@ export async function shopWaitlist(repository: Repo, listings: readonly Listing[
 export async function rosterOf(
   repository: Repo,
   listing: Listing,
-  pledges: readonly Pledge[],
+  entries: readonly WaitlistEntry[],
   orders: readonly Order[],
   viewerId: string | null,
   canRun = false,
 ): Promise<PreOrderRoster | null> {
-  const view = viewOf(listing, pledges, orders);
+  const view = viewOf(listing, entries, orders);
   if (!view) return null;
 
-  const { live, waiting } = counts(pledges, orders);
+  const { live, waiting } = counts(entries, orders);
   const placed = orders.filter(booking);
 
   const myBooked = viewerId
@@ -897,12 +890,12 @@ export async function rosterOf(
   const myUnpaid = viewerId
     ? orders.filter((order) => order.buyerId === viewerId && unpaidBooking(order)).reduce((total, order) => total + order.quantity, 0)
     : 0;
-  const myPlace = viewerId ? live.find((pledge) => pledge.userId === viewerId) ?? null : null;
-  const myWait = viewerId ? waiting.findIndex((pledge) => pledge.userId === viewerId) : -1;
+  const myPlace = viewerId ? live.find((entry) => entry.userId === viewerId) ?? null : null;
+  const myWait = viewerId ? waiting.findIndex((entry) => entry.userId === viewerId) : -1;
 
   // The seller sees who is waiting - or accepted and not bought yet - to decide about them.
   const queue = canRun ? [...live, ...waiting] : [];
-  const people = await repository.listUsersByIds([...new Set(queue.map((pledge) => pledge.userId))]);
+  const people = await repository.listUsersByIds([...new Set(queue.map((entry) => entry.userId))]);
   const personOf = new Map(people.map((person) => [person.id, person]));
 
   return {
@@ -922,12 +915,12 @@ export async function rosterOf(
             dueAt: null,
           },
     waitlist: canRun
-      ? queue.map((pledge) => ({
-          id: pledge.id,
-          ref: personRef(personOf.get(pledge.userId), 'Someone'),
-          units: pledge.units,
-          joinedAt: pledge.createdAt,
-          acceptedAt: holdsPlace(pledge) ? pledge.admittedAt ?? pledge.updatedAt : null,
+      ? queue.map((entry) => ({
+          id: entry.id,
+          ref: personRef(personOf.get(entry.userId), 'Someone'),
+          units: entry.units,
+          joinedAt: entry.createdAt,
+          acceptedAt: holdsPlace(entry) ? entry.admittedAt ?? entry.updatedAt : null,
           dueAt: null,
         }))
       : null,

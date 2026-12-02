@@ -297,7 +297,7 @@ export function seedTestListings(base = Date.now()): Listing[] {
       ...(variant === 'expiring' ? { expiresAt: from(base, 5 * HOUR) } : {}),
       ...(variant === 'advance' ? { advancePercent: 30 } : {}),
       preOrder: variant === 'pre_order'
-        ? { fillThreshold: 10, filledCount: 0, pledgedCount: 0, cutoffAt: from(base, 21 * DAY) }
+        ? { fillThreshold: 10, filledCount: 0, cutoffAt: from(base, 21 * DAY) }
         : null,
       lotId: null,
       sourcing: import_ ? 'import' : 'in_hand',

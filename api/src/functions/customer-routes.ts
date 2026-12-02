@@ -11,7 +11,7 @@
  *
  * Pro screens are open to every shop for now and marked as Pro on the page;
  * nothing here checks the tier. A customer is somebody who did something
- * toward the shop - ordered, saved, checked out, pledged, followed, voted,
+ * toward the shop - ordered, saved, checked out, waited on a pre-order, followed, voted,
  * commented. Browsing is counted (views), never named.
  */
 import { proRefusal } from '../billing.js';
@@ -102,13 +102,13 @@ async function gather(repository: Repo, shopId: string) {
   const likes = (await repository.listLikesForListings(listings.map((listing) => listing.id)))
     .filter((like) => !staff.has(like.userId));
   const preOrders = listings.filter((listing) => listing.preOrder);
-  const pledges = (await Promise.all(preOrders.map((listing) => repository.listPledges(listing.id)))).flat()
-    .filter((pledge) => !staff.has(pledge.userId));
+  const waitlist = (await Promise.all(preOrders.map((listing) => repository.listWaitlist(listing.id)))).flat()
+    .filter((entry) => !staff.has(entry.userId) && !entry.rejectedAt && !entry.orderId);
   const powerSales = await repository.listPowerSales(shopId).catch(() => []);
   const saleListings = new Set(powerSales.flatMap((sale) => sale.items.map((item) => item.listingId)).filter((id): id is string => Boolean(id)));
   const preOrderListings = new Set(preOrders.map((listing) => listing.id));
   return {
-    shop, staff, listings, likes, pledges, posts,
+    shop, staff, listings, likes, waitlist, posts,
     orders: orders.filter((order) => !staff.has(order.buyerId) && order.placedAt !== null),
     drafts: drafts.filter((order) => !staff.has(order.buyerId) && order.placedAt === null && order.status === 'pending_payment'),
     follows: follows.filter((follow) => !staff.has(follow.followerId)),
@@ -273,13 +273,13 @@ async function proReadings(
     for (const step of PATH_STEPS.slice(1, PATH_STEPS.indexOf(furthest) + 1)) reached[step] += 1;
   }
 
-  /* People worth reaching: saved and not bought, stopped at Buy, pledged and not booked. */
+  /* People worth reaching: saved and not bought, stopped at Buy, on a pre-order waitlist. */
   const bought = new Set(data.orders.map((order) => `${order.buyerId}:${order.listingId}`));
   const savedNotBought = data.likes
     .filter((like) => !bought.has(`${like.userId}:${like.listingId}`) && listingById.get(like.listingId)?.status === 'active')
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 40);
   const stalled = [...data.drafts].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 40);
-  const pledgedOpen = data.pledges.filter((pledge) => !bought.has(`${pledge.userId}:${pledge.listingId}`)).slice(0, 40);
+  const waitingOpen = data.waitlist.filter((entry) => !bought.has(`${entry.userId}:${entry.listingId}`)).slice(0, 40);
   const words = shopWords(data.listings.filter((listing) => listing.status === 'active'));
   const wants = (await repository.listOpenWants({ limit: 200 }).catch(() => []))
     .filter((want) => !data.staff.has(want.buyerId) && termMatches(`${want.title} ${want.category}`.toLowerCase(), words))
@@ -336,7 +336,7 @@ async function proReadings(
   /* Everybody named below, in one read. */
   const named = await names(repository, [
     ...savedNotBought.map((like) => like.userId), ...stalled.map((order) => order.buyerId),
-    ...pledgedOpen.map((pledge) => pledge.userId), ...matches.flatMap((row) => row.fits.map((fit) => fit.buyerId)),
+    ...waitingOpen.map((entry) => entry.userId), ...matches.flatMap((row) => row.fits.map((fit) => fit.buyerId)),
     ...[...acts].sort((a, b) => total(b[1]) - total(a[1])).slice(0, 12).map(([id]) => id),
   ]);
   const party = (id: string): { id: string; who: PartyRef } => ({ id, who: named.get(id) ?? { name: 'Customer', handle: null } });
@@ -353,7 +353,7 @@ async function proReadings(
     signals: {
       saved: savedNotBought.map((like) => ({ ...party(like.userId), ...item(like.listingId), at: like.createdAt })),
       checkout: stalled.map((order) => ({ ...party(order.buyerId), ...item(order.listingId), at: order.updatedAt, orderId: order.id, clicks: order.buyClicks ?? 1 })),
-      pledged: pledgedOpen.map((pledge) => ({ ...party(pledge.userId), ...item(pledge.listingId), at: pledge.createdAt, units: pledge.units })),
+      waitlisted: waitingOpen.map((entry) => ({ ...party(entry.userId), ...item(entry.listingId), at: entry.createdAt, units: entry.units })),
       wants: wants.map((want) => ({
         id: want.buyerId, who: { name: want.buyerName, handle: want.buyerHandle }, wantId: want.id, title: want.title,
         budgetMinor: want.budgetMinor, at: want.createdAt,
@@ -392,11 +392,11 @@ async function customer(request: HttpRequest, _context: InvocationContext) {
   const rows = data.orders.filter((order) => order.buyerId === buyerId).sort((a, b) => placedOf(b).localeCompare(placedOf(a)));
   const saves = data.likes.filter((like) => like.userId === buyerId);
   const checkouts = data.drafts.filter((order) => order.buyerId === buyerId);
-  const pledges = data.pledges.filter((pledge) => pledge.userId === buyerId);
+  const waitlist = data.waitlist.filter((entry) => entry.userId === buyerId);
   const follows = data.follows.some((follow) => follow.followerId === buyerId);
   const acts = participation(data.posts, data.staff).get(buyerId) ?? null;
   // Only somebody who did something toward the shop is a customer of it.
-  if (rows.length === 0 && saves.length === 0 && checkouts.length === 0 && pledges.length === 0 && !follows && !acts) {
+  if (rows.length === 0 && saves.length === 0 && checkouts.length === 0 && waitlist.length === 0 && !follows && !acts) {
     return error(404, 'not_found', 'They have not ordered, saved, followed or taken part here.');
   }
 
@@ -468,7 +468,7 @@ async function customer(request: HttpRequest, _context: InvocationContext) {
       live: listingById.get(like.listingId)?.status === 'active',
     })),
     checkouts: checkouts.map((order) => ({ orderId: order.id, listingId: order.listingId, itemName: order.itemName, at: order.updatedAt, clicks: order.buyClicks ?? 1 })),
-    pledges: pledges.map((pledge) => ({ listingId: pledge.listingId, title: listingById.get(pledge.listingId)?.title ?? 'Item', units: pledge.units, at: pledge.createdAt })),
+    waitlist: waitlist.map((entry) => ({ listingId: entry.listingId, title: listingById.get(entry.listingId)?.title ?? 'Item', units: entry.units, at: entry.createdAt })),
     engagement: acts,
     reviews: {
       aboutShop: aboutShop.filter((row) => row.revealed && orderIds.has(row.orderId) && row.authorId === buyerId).map(review),
@@ -508,7 +508,7 @@ async function messageGroup(request: HttpRequest, _context: InvocationContext) {
   const data = await gather(repository, shopId);
   const known = new Set([
     ...data.orders.map((order) => order.buyerId), ...data.likes.map((like) => like.userId),
-    ...data.follows.map((follow) => follow.followerId), ...data.pledges.map((pledge) => pledge.userId),
+    ...data.follows.map((follow) => follow.followerId), ...data.waitlist.map((entry) => entry.userId),
     ...participation(data.posts, data.staff).keys(),
   ]);
   const shopName = data.shop?.sellerProfile?.storefrontName || data.shop?.displayName || 'A shop';

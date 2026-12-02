@@ -165,6 +165,11 @@ function repositoryOn(containers, { reachable = true } = {}) {
         policies.set(id, body);
         return { resource: body };
       },
+      async delete() {
+        calls.writes += 1;
+        containers.delete(id);
+        return {};
+      },
     }),
   };
   repository.client = { database: () => database };
@@ -207,7 +212,7 @@ function populated() {
   for (const [name, items] of [
     ['lots', [...set.routedLots, ...set.lots]], ['orders', set.orders], ['powerSales', set.powerSales],
     ['comments', set.comments], ['forums', set.forums], ['posts', set.posts], ['reviews', set.reviews],
-    ['disputes', set.disputes], ['wants', set.wants], ['wantOffers', set.wantOffers], ['pledges', set.pledges],
+    ['disputes', set.disputes], ['wants', set.wants], ['wantOffers', set.wantOffers], ['waitlist', set.waitlist],
   ]) {
     for (const item of items) put(name, structuredClone(item));
   }
@@ -271,6 +276,25 @@ await check('is left exactly as it is', async () => {
   // nothing was written into it, which is the promise that matters.
   assert.equal(existing.get('listings').size, 0, 'nothing else should have been written');
   assert.deepEqual(untouched.listDemoAccounts(), [], 'never advertise a password against real accounts');
+});
+
+await check('pledges are gone: their container is dropped, and listings lose their counters', async () => {
+  const containers = populated();
+  containers.delete('waitlist');
+  containers.set('pledges', new Map([['pdg_1', { id: 'pdg_1', listingId: 'lst_x', userId: 'usr_x', units: 1 }]]));
+  const listing = [...containers.get('listings').values()][0];
+  containers.get('listings').set(listing.id, {
+    ...listing, preOrder: { fillThreshold: 5, filledCount: 1, pledgedCount: 3, pledgeDueAt: null, cutoffAt: '2026-12-31T00:00:00.000Z' },
+  });
+  const repository = repositoryOn(containers);
+  await repository.init();
+  await repository.settled();
+  assert.equal(containers.has('pledges'), false, 'the pledges container is dropped');
+  assert.equal(containers.has('waitlist'), true, 'and the waitlist takes its place');
+  const after = containers.get('listings').get(listing.id).preOrder;
+  assert.equal('pledgedCount' in after, false);
+  assert.equal('pledgeDueAt' in after, false);
+  assert.equal(after.filledCount, 1, 'the rest of the pre-order is untouched');
 });
 
 await check('starting against an up-to-date database is cheap', async () => {
