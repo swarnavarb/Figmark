@@ -14616,6 +14616,12 @@ await check('two buyers after the last one: one gets it set aside, the other is 
   assert.ok(after.restockWatch.includes(loser.id), 'the loser waits for the seller to put it on sale again');
 });
 
+await check('no response anywhere says who an item is set aside for or who is waiting on it', async () => {
+  const { json: respond } = await import(new URL('http.js', fns));
+  const sent = respond(200, { listings: [{ id: 'x', stockHolds: [{ buyerId: 'u1' }], restockWatch: ['u2'], nested: { restockWatch: ['u3'] } }] }).jsonBody;
+  assert.deepEqual(sent, { listings: [{ id: 'x', nested: {} }] });
+});
+
 await check('asking again while it is held gives the same hold, never a longer one', async () => {
   const buyer = await newBuyer('Hold Again');
   const listing = (await createListing(req({
