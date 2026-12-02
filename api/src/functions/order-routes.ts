@@ -10,7 +10,7 @@ import {
   type Review, type SellerPaymentDetails, type User,
 } from '../../../shared/models.js';
 import {
-  PAYMENT_KIND_LABELS, advanceMinor, allocatePayment, creditIsLive, creditLeft, methodOf, orderMoney, rupees,
+  PAYMENT_KIND_LABELS, advanceDueMinor, allocatePayment, hasAdvance, creditIsLive, creditLeft, methodOf, orderMoney, rupees,
 } from '../../../shared/payments.js';
 import { orderTotalMinor } from '../../../shared/service-stores.js';
 import { applyLoyaltyOff, checkoutLoyalty } from '../loyalty.js';
@@ -138,7 +138,7 @@ function statusFromMoney(order: Order): void {
  * is worked out - the buyer is charged the figure the checkout showed.
  */
 async function settlePayInFull(repository: Repo, order: Order, plan: unknown): Promise<void> {
-  if (!order.advancePercent) return;
+  if (!hasAdvance(order)) return;
   const full = plan !== 'advance';
   if ((order.paidInFull === true) === full) return;
   order.paidInFull = full;
@@ -148,8 +148,8 @@ async function settlePayInFull(repository: Repo, order: Order, plan: unknown): P
 function planAmount(order: Order, plan: unknown): { plan: 'full' | 'advance'; amountMinor: number } | null {
   const totalMinor = orderTotalMinor(order);
   if (plan !== 'advance') return { plan: 'full', amountMinor: totalMinor };
-  if (!order.advancePercent) return null;
-  return { plan: 'advance', amountMinor: advanceMinor(totalMinor, order.advancePercent) };
+  if (!hasAdvance(order)) return null;
+  return { plan: 'advance', amountMinor: advanceDueMinor(totalMinor, order, order.quantity) };
 }
 
 /**
@@ -390,8 +390,10 @@ async function checkout(request: HttpRequest, _context: InvocationContext) {
     /** Credit this seller kept for this buyer, spent on the order the moment it is placed. */
     creditMinor: Math.min(totalMinor, await heldCreditMinor(repository, order)),
     /** Null when the seller does not take an advance on this item. */
-    advanceMinor: order.advancePercent ? advanceMinor(totalMinor, order.advancePercent) : null,
-    advancePercent: order.advancePercent ?? null,
+    advanceMinor: hasAdvance(order) ? advanceDueMinor(totalMinor, order, order.quantity) : null,
+    advancePercent: order.advanceFlatMinor ? null : order.advancePercent ?? null,
+    /** The flat advance per item, when the shop asks one instead of a percentage. */
+    advanceFlatMinor: order.advanceFlatMinor ?? null,
     currency: order.currency,
     seller: sellerRef(seller),
     /**

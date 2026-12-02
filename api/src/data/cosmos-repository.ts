@@ -1310,7 +1310,8 @@ export class CosmosRepository implements Repository {
         + ' AND NOT IS_STRING(c.preOrder.closedAt) AND ('
         + '(c.preOrder.cutoffAt <= @now AND NOT IS_STRING(c.preOrder.filledAt)'
         + ' AND NOT IS_STRING(c.preOrder.proceededShortAt) AND NOT IS_STRING(c.preOrder.decisionDueAt))'
-        + ' OR (IS_STRING(c.preOrder.decisionDueAt) AND c.preOrder.decisionDueAt <= @now))'
+        + ' OR (IS_STRING(c.preOrder.decisionDueAt) AND c.preOrder.decisionDueAt <= @now)'
+        + ' OR (IS_STRING(c.preOrder.offerCheckAt) AND c.preOrder.offerCheckAt <= @now))'
         + ' OFFSET 0 LIMIT @limit',
       parameters: [{ name: '@now', value: nowIso }, { name: '@limit', value: limit }],
     }).fetchAll();

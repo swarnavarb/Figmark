@@ -74,6 +74,42 @@ export function advanceMinor(totalMinor: number, percent: number | null | undefi
   return Math.min(totalMinor, Math.ceil((totalMinor * percent) / 100 / 100) * 100);
 }
 
+/**
+ * How an advance is asked for: a share of the price, or a flat amount per item.
+ * A flat amount, when set, wins.
+ */
+export interface AdvanceTerms {
+  advancePercent?: number | null;
+  /** In paise, per item. */
+  advanceFlatMinor?: number | null;
+}
+
+/** Whether these terms take an advance at all. */
+export function hasAdvance(terms: AdvanceTerms | null | undefined): boolean {
+  if (!terms) return false;
+  if (terms.advanceFlatMinor && terms.advanceFlatMinor > 0) return true;
+  return Boolean(terms.advancePercent && terms.advancePercent > 0 && terms.advancePercent < 100);
+}
+
+/**
+ * The advance on `totalMinor` for `quantity` items: the flat amount per item
+ * (never more than the total), or the percentage, rounded up to a whole rupee.
+ * The full total when the terms take no advance.
+ */
+export function advanceDueMinor(totalMinor: number, terms: AdvanceTerms | null | undefined, quantity = 1): number {
+  if (terms?.advanceFlatMinor && terms.advanceFlatMinor > 0) {
+    return Math.min(totalMinor, terms.advanceFlatMinor * Math.max(1, quantity));
+  }
+  return advanceMinor(totalMinor, terms?.advancePercent);
+}
+
+/** The advance in a few words: "20%" or "₹500 per item". Null when there is none. */
+export function advanceLabel(terms: AdvanceTerms | null | undefined): string | null {
+  if (!hasAdvance(terms)) return null;
+  if (terms!.advanceFlatMinor && terms!.advanceFlatMinor > 0) return `${rupees(terms!.advanceFlatMinor)} per item`;
+  return `${terms!.advancePercent}%`;
+}
+
 /* ── Money on an order ─────────────────────────────────────────────────── */
 
 export interface OrderMoney {

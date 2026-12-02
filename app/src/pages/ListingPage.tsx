@@ -34,7 +34,7 @@ import { PreOrderRules, ReleaseFields, isoInDays } from '../components/ListingFo
 import { FULL_RULE_LABELS, SHORT_RULE_LABELS, allowsMultiple, isTakingBookings, monthIso, monthOf, releaseLine, releaseWindow } from '@shared/preorder';
 import { useSession } from '../session';
 import { shopStatusMessage } from '@shared/shop-status';
-import { advanceMinor, isExpired, isMultiple } from '@shared/payments';
+import { advanceDueMinor, hasAdvance, isExpired, isMultiple } from '@shared/payments';
 import { EditListingDialog, StockChip } from '../components/Buy';
 import { AffiliateCard, ReferredBy, SimilarItems } from '../components/Affiliate';
 import { ShippingLine } from '../components/Offers';
@@ -326,11 +326,13 @@ export function ListingPage() {
       })()}
       {/* Shipping is said beside the price and never added to it. */}
       <ShippingLine shippingMinor={listing.shippingMinor} offers={listing.offers} currency={listing.currency} />
-      {listing.advancePercent ? (
+      {hasAdvance(listing) ? (
         <p className="buybox__adv">
-          <Svg name="coin" size={15} /> Book with{' '}
-          <b>{formatMoney(advanceMinor(listing.priceMinor, listing.advancePercent), listing.currency)}</b>{' '}
-          ({listing.advancePercent}%) now, the rest later
+          <Svg name="coin" size={15} />
+          <span>
+            Book with <b>{formatMoney(advanceDueMinor(listing.priceMinor, listing), listing.currency)}</b>
+            {listing.advanceFlatMinor ? ' per item' : ` (${listing.advancePercent}%)`} now, the rest later
+          </span>
         </p>
       ) : null}
 
@@ -853,13 +855,13 @@ function PreOrderPanel({
           <span className="pocard__eyebrow"><Svg name="users" size={13} /> Group pre-order</span>
           <b className="pocard__title">{view.committed} of {view.fillThreshold} booked</b>
           {/* The waitlist, right under the booked number it feeds. */}
-          {waitlistOn && view.state !== 'closed' && (
-            <span className="pocard__wait">
-              <Svg name="clock" size={13} /> {view.waitlistCount} on the waitlist
-            </span>
-          )}
-          <span className="faint">
-            {view.committed >= view.fillThreshold ? 'Fully booked' : `${view.fillThreshold - view.committed} more to go`}
+          <span className="pocard__chips">
+            {waitlistOn && view.state !== 'closed' && (
+              <span className="pocard__wait"><Svg name="clock" size={12} /> {view.waitlistCount} on the waitlist</span>
+            )}
+            {view.state !== 'closed' && view.committed < view.fillThreshold && (
+              <span className="pocard__togo">{view.fillThreshold - view.committed} more to go</span>
+            )}
           </span>
         </div>
         <span className={`badge badge--${badge.tone}`}>{badge.label}</span>
@@ -871,9 +873,12 @@ function PreOrderPanel({
       </div>
 
       {view.state !== 'closed' && releaseLine(view) && (
-        <p className="pocard__note">
-          <Svg name="calendar" size={13} /> {releaseLine(view, eta)}.
-          {view.released ? '' : ' The release month is tentative: the seller will tell you if it moves.'}
+        <p className="pocard__info">
+          <span className="pocard__infoicon"><Svg name="calendar" size={15} /></span>
+          <span>
+            {releaseLine(view, eta)}.
+            {view.released ? '' : <small> The release month is tentative: the seller will tell you if it moves.</small>}
+          </span>
         </p>
       )}
 
@@ -1006,7 +1011,7 @@ function PreOrderControls({ listingId, view, waitlist, onChange }: {
   return (
     <div className="pocard__run stack" style={{ gap: 10 }}>
       {dialog}
-      <b className="pocard__eyebrow"><Svg name="users" size={13} /> Your pre-order</b>
+      <b className="pocard__eyebrow"><Svg name="users" size={13} /> Your pre-order · only you see this</b>
 
       {view.state === 'deciding' && (
         <div className="notice notice--warn stack" style={{ gap: 8 }}>
@@ -1026,32 +1031,35 @@ function PreOrderControls({ listingId, view, waitlist, onChange }: {
         </div>
       )}
 
-      {ahead && (
-        <div className="stack" style={{ gap: 8 }}>
-          {view.whenFull === 'waitlist' && (
-            waitlist.length > 0 ? (
-              <div className="stack" style={{ gap: 6 }}>
-                <span>
-                  {view.waitlistCount} on the waitlist. Accept someone and they have a day to buy their place - it
-                  counts as booked once they have. Reject them and they are let go.
-                </span>
-                <div className="pocard__waitlist">
-                  {waitlist.map((entry, index) => (
-                    <div key={entry.id} className="roster__row">
-                      <Avatar name={entry.ref.name} size={30} />
-                      <div className="roster__who">
-                        <PersonLink party={entry.ref} className="roster__name" />
-                        <span className="faint">
-                          {entry.units > 1 ? `${entry.units} places · ` : ''}
-                          {entry.acceptedAt
-                            ? `Accepted · to buy by ${entry.dueAt ? formatDateTime(entry.dueAt) : 'soon'}`
-                            : `#${index + 1 - waitlist.filter((e) => e.acceptedAt).length} · joined ${timeAgo(entry.joinedAt)}`}
-                        </span>
-                      </div>
-                      {entry.acceptedAt ? (
-                        <span className="badge badge--ok">Awaiting payment</span>
-                      ) : (
-                      <div className="row" style={{ gap: 6 }}>
+      {ahead && view.whenFull === 'waitlist' && (
+        <div className="powait">
+          <div className="powait__head">
+            <b>Waitlist</b>
+            <span className="powait__count">{view.waitlistCount}</span>
+          </div>
+          {waitlist.length > 0 ? (
+            <>
+              <p className="powait__hint">
+                Accept someone and they have a day to buy their place - it counts as booked once they have.
+                Reject them and they are let go.
+              </p>
+              <div className="pocard__waitlist">
+                {waitlist.map((entry, index) => (
+                  <div key={entry.id} className={`powait__row${entry.acceptedAt ? ' is-accepted' : ''}`}>
+                    <Avatar name={entry.ref.name} size={34} />
+                    <div className="powait__who">
+                      <PersonLink party={entry.ref} className="roster__name" />
+                      <span className="faint">
+                        {entry.units > 1 ? `${entry.units} places · ` : ''}
+                        {entry.acceptedAt
+                          ? `Accepted · buy by ${entry.dueAt ? formatDateTime(entry.dueAt) : 'soon'}`
+                          : `#${index + 1 - waitlist.filter((e) => e.acceptedAt).length} in line · joined ${timeAgo(entry.joinedAt)}`}
+                      </span>
+                    </div>
+                    {entry.acceptedAt ? (
+                      <span className="badge badge--ok">Awaiting payment</span>
+                    ) : (
+                      <div className="powait__acts">
                         <button className="btn btn--sm" disabled={busy} aria-label={`Accept ${entry.ref.name}`}
                           onClick={() => void run(() => api.decidePreOrder(listingId, { action: 'admit', entryId: entry.id }))}>
                           <Icon name="check" size={13} /> Accept
@@ -1061,16 +1069,17 @@ function PreOrderControls({ listingId, view, waitlist, onChange }: {
                           Reject
                         </button>
                       </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
+                    )}
+                  </div>
+                ))}
               </div>
-            ) : <span className="faint">Nobody is on the waitlist.</span>
+            </>
+          ) : (
+            <p className="powait__empty">
+              <span aria-hidden="true">⏳</span>
+              <span>Nobody is waiting yet. Anyone who joins shows up here for you to accept or reject.</span>
+            </p>
           )}
-          <div className="row">
-            <button className="btn btn--ghost" onClick={cancel} disabled={busy}>Call it off and refund</button>
-          </div>
         </div>
       )}
 
@@ -1099,11 +1108,23 @@ function PreOrderControls({ listingId, view, waitlist, onChange }: {
         </div>
       ) : (
         <>
-          <div className="pocard__rules">
-            <span className="pocard__rule"><small>If it falls short</small>{SHORT_RULE_LABELS[view.whenShort]}</span>
-            <span className="pocard__rule"><small>Join the waitlist</small>{view.whenFull === 'waitlist' ? 'On' : FULL_RULE_LABELS[view.whenFull]}</span>
-            <span className="pocard__rule"><small>More than one each</small>{view.allowMultiple ? 'Allowed' : 'One place per buyer'}</span>
-          </div>
+          <ul className="posettings">
+            <li>
+              <span className="posettings__icon" aria-hidden="true">📉</span>
+              <span className="posettings__label">If it falls short</span>
+              <b>{SHORT_RULE_LABELS[view.whenShort]}</b>
+            </li>
+            <li>
+              <span className="posettings__icon" aria-hidden="true">⏳</span>
+              <span className="posettings__label">Join the waitlist</span>
+              <b className={view.whenFull === 'waitlist' ? 'is-on' : ''}>{view.whenFull === 'waitlist' ? 'On' : FULL_RULE_LABELS[view.whenFull]}</b>
+            </li>
+            <li>
+              <span className="posettings__icon" aria-hidden="true">🛒</span>
+              <span className="posettings__label">More than one each</span>
+              <b className={view.allowMultiple ? 'is-on' : ''}>{view.allowMultiple ? 'Allowed' : 'One per buyer'}</b>
+            </li>
+          </ul>
           <div className="pocard__actions">
             {(view.state === 'open' || view.state === 'nearly') && view.committed > 0 && (
               <button className="btn btn--sm" onClick={() => void proceed()} disabled={busy}>
@@ -1113,11 +1134,9 @@ function PreOrderControls({ listingId, view, waitlist, onChange }: {
             <button className="btn btn--ghost btn--sm" onClick={() => setEditing(true)} disabled={busy}>
               <Svg name="edit" size={14} /> Edit pre-order
             </button>
-            {(view.state === 'open' || view.state === 'nearly') && (
-              <button className="btn btn--sm pocard__stop" onClick={cancel} disabled={busy}>
-                <Svg name="ban" size={14} /> Call it off
-              </button>
-            )}
+            <button className="btn btn--sm pocard__stop" onClick={cancel} disabled={busy}>
+              <Svg name="ban" size={14} /> {ahead ? 'Call off & refund' : 'Call it off'}
+            </button>
           </div>
         </>
       )}

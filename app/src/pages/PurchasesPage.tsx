@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { PAYMENT_METHOD_LABELS, allocatePayment } from '@shared/payments';
-import { ApiRequestError, api, type ItemGroup, type QuoteRow, type RequestRow } from '../api';
+import { ApiRequestError, api, type ItemGroup, type MyWaitlistEntry, type QuoteRow, type RequestRow } from '../api';
 import { requestIsOpen } from '@shared/service-work';
 import { QuoteRowCard, RequestRowCard } from '../components/ServiceWorkKit';
 import { BuyerLotBox, ItemRow, LotPeek, ShelfTrack } from '../components/BuyerLots';
 import { Modal } from '../components/LotFields';
 import { EmptyState, ErrorNotice, Thumb } from '../components/ui';
 import { ItemCard, PriceChangeNote, Svg } from '../components/ListingBlocks';
-import { formatMoney, timeAgo } from '../format';
+import { formatDateTime, formatMoney, timeAgo } from '../format';
 import { useToast } from '../components/Feedback';
 import { SkelCards } from '../components/PageSkeletons';
 
@@ -67,6 +67,7 @@ export function PurchasesPage() {
   const [peeking, setPeeking] = useState<ItemGroup | null>(null);
   const [cartCount, setCartCount] = useState(0);
   const [services, setServices] = useState<{ requests: RequestRow[]; quotes: QuoteRow[] } | null>(null);
+  const [waitlists, setWaitlists] = useState<MyWaitlistEntry[]>([]);
   // `?pay=<order>` - the order page's "Pay more" lands here with its dialog open.
   const [params, setParams] = useSearchParams();
   const payFor = params.get('pay');
@@ -81,6 +82,10 @@ export function PurchasesPage() {
     }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  // Pre-orders they joined the waitlist of: not orders yet, but theirs to follow.
+  useEffect(() => {
+    void api.myWaitlist().then((result) => setWaitlists(result.entries)).catch(() => setWaitlists([]));
+  }, []);
   // Parcels sent with a forwarder and work asked of an artist: tracked here with everything else bought.
   useEffect(() => {
     void Promise.all([api.myServiceRequests(), api.myServiceQuotes()])
@@ -113,6 +118,31 @@ export function PurchasesPage() {
   const doneWork = (services?.requests ?? []).filter((row) => !requestIsOpen(row.request)).slice(0, 5);
   const quotes = services?.quotes ?? [];
   const hasServices = openWork.length + doneWork.length + quotes.length > 0;
+  const acceptedPlaces = waitlists.filter((entry) => entry.accepted);
+  const waitlistSection = waitlists.length > 0 && (
+    <section className="purch__section">
+      <h2 className="purch__h">⏳ On a waitlist <span className="faint">full pre-orders - the seller accepts or rejects you</span></h2>
+      <div className="stack" style={{ gap: 10 }}>
+        {waitlists.map((entry) => (
+          <Link key={entry.listingId} to={`/listing/${entry.listingId}`} className={`waitcard${entry.accepted ? ' is-accepted' : ''}`}>
+            <Thumb seed={entry.listingId} label={entry.title} photo={entry.photo ? { url: entry.photo } : null} />
+            <span className="waitcard__text">
+              <b>{entry.title}</b>
+              <span className="faint">{entry.shopName} · {formatMoney(entry.priceMinor, entry.currency)}{entry.units > 1 ? ` × ${entry.units}` : ''}</span>
+              {entry.accepted ? (
+                <span className="waitcard__tag waitcard__tag--ok">
+                  ✓ Accepted - buy your place{entry.dueAt ? ` by ${formatDateTime(entry.dueAt)}` : ''}
+                </span>
+              ) : (
+                <span className="waitcard__tag">#{entry.position} on the waitlist · joined {timeAgo(entry.joinedAt)}</span>
+              )}
+            </span>
+            <span className="waitcard__go" aria-hidden="true">→</span>
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
   const serviceSection = hasServices && (
     <section className="purch__section">
       <h2 className="purch__h">✈️ Shipping & services <span className="faint">parcels with forwarders, work with artists</span></h2>
@@ -167,8 +197,12 @@ export function PurchasesPage() {
       {error && <ErrorNotice message={error} />}
       {!groups ? (
         <SkelCards n={3} h={120} />
-      ) : groups.length === 0 && hasServices ? (
-        <div className="stack purch">{serviceSection}</div>
+      ) : groups.length === 0 && (hasServices || waitlists.length > 0) ? (
+        <div className="stack purch">
+          {acceptedPlaces.length > 0 && <AcceptedNeeds entries={acceptedPlaces} />}
+          {waitlistSection}
+          {serviceSection}
+        </div>
       ) : groups.length === 0 ? (
         <EmptyState icon="🛍️" title="No purchases yet">
           Orders you pay for or book show up here.{' '}
@@ -178,7 +212,7 @@ export function PurchasesPage() {
         <div className="stack purch">
           {/* What needs them, and nothing else, first. Money is said plainly. */}
           <section className="needs" aria-label="Needs you">
-            {owing.length === 0 && toConfirm.length === 0 ? (
+            {owing.length === 0 && toConfirm.length === 0 && acceptedPlaces.length === 0 ? (
               <p className="needs__calm">✨ Nothing needs you right now — sit back, we will shout when something does.</p>
             ) : (
               <>
@@ -206,6 +240,7 @@ export function PurchasesPage() {
                     </div>
                   </div>
                 )}
+                {acceptedPlaces.length > 0 && <AcceptedRow entries={acceptedPlaces} />}
                 {toConfirm.length > 0 && (
                   <div className="needs__row needs__row--confirm">
                     <span>📬 {toConfirm.length === 1 ? '1 item has' : `${toConfirm.length} items have`} arrived — tell the shop it reached you</span>
@@ -219,6 +254,8 @@ export function PurchasesPage() {
               </>
             )}
           </section>
+
+          {waitlistSection}
 
           {serviceSection}
 
@@ -291,6 +328,30 @@ export function PurchasesPage() {
           onPaid={async () => { setPaying(null); await load(); }} />
       )}
     </main>
+  );
+}
+
+/** Accepted off a waitlist: a place to buy before it runs out, said under "Needs you". */
+function AcceptedRow({ entries }: { entries: MyWaitlistEntry[] }) {
+  return (
+    <div className="needs__row needs__row--pay">
+      <span>🎟 Accepted off the waitlist - buy {entries.length === 1 ? 'your place' : `${entries.length} places`} before {entries.length === 1 ? 'it goes' : 'they go'} to someone else</span>
+      <div className="needs__chips">
+        {entries.map((entry) => (
+          <Link key={entry.listingId} to={`/listing/${entry.listingId}`} className="needs__chip">{entry.title} →</Link>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The same, on its own, when there is nothing else to need them. */
+function AcceptedNeeds({ entries }: { entries: MyWaitlistEntry[] }) {
+  return (
+    <section className="needs" aria-label="Needs you">
+      <span className="needs__title">Needs you</span>
+      <AcceptedRow entries={entries} />
+    </section>
   );
 }
 

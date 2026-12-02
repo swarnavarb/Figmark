@@ -172,3 +172,21 @@ button.needs__chip { border: 0; font-family: inherit; cursor: pointer; }
 .cartshop__name { font-weight: var(--w-bold); color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cartshop__sum { flex: none; font-size: var(--t-sm); color: var(--text-dim); font-variant-numeric: tabular-nums; }
 .cartshop__sum b { color: var(--text); }
+
+/* A waitlist the buyer is on: the item, the shop, and where they stand. */
+.waitcard {
+  display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: var(--s3);
+  padding: 10px 12px; border-radius: var(--r-lg); background: var(--surface); box-shadow: inset 0 0 0 1px var(--border);
+  color: inherit; text-decoration: none;
+}
+.waitcard.is-accepted { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok) 55%, transparent); }
+.waitcard > .thumb, .waitcard > :first-child { width: 56px; height: 56px; border-radius: var(--r-md); overflow: hidden; }
+.waitcard__text { display: grid; gap: 3px; min-width: 0; }
+.waitcard__text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.waitcard__text .faint { font-size: var(--t-xs); }
+.waitcard__tag {
+  justify-self: start; padding: 2px 9px; border-radius: var(--r-pill); font-size: var(--t-xs); font-weight: var(--w-semi);
+  color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent);
+}
+.waitcard__tag--ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.waitcard__go { color: var(--text-faint); }

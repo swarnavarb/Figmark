@@ -236,13 +236,15 @@ function listingOptions(entry: Record<string, unknown>): Partial<PowerSaleItem> 
 
   const expires = typeof entry.expiresAt === 'string' ? new Date(entry.expiresAt) : null;
   const advance = Math.round(Number(entry.advancePercent) || 0);
+  const flat = Math.round(Number(entry.advanceFlatMinor) || 0);
   return {
     photos,
     tags,
     sourcing: entry.sourcing === 'import' ? 'import' : 'in_hand',
     quantityMode: entry.quantityMode === 'multiple' ? 'multiple' : 'fixed',
     expiresAt: expires && !Number.isNaN(expires.getTime()) ? expires.toISOString() : null,
-    advancePercent: advance > 0 && advance < 100 ? advance : null,
+    advancePercent: flat >= 100 ? null : advance > 0 && advance < 100 ? advance : null,
+    advanceFlatMinor: flat >= 100 ? flat : null,
     deliveryEta: cleanEta(entry.deliveryEta),
     lotId: typeof entry.lotId === 'string' && entry.lotId ? entry.lotId : null,
     limitedDays: Math.min(365, Math.max(0, Math.round(Number(entry.limitedDays) || 0))) || null,

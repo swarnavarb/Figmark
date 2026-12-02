@@ -21,6 +21,7 @@
  * Pure, so the item form, the popup and the checks in scripts/ all agree.
  */
 
+import { hasAdvance } from './payments.js';
 import { AFFILIATE_MIN_MINOR, affiliateUnitMinor, linkDiscountMinor } from './affiliate.js';
 import { rewardWords, type LoyaltyCard } from './loyalty.js';
 import type { Listing } from './models.js';
@@ -557,7 +558,7 @@ export function loyaltyFor(cards: readonly LoyaltyCard[], listingId: string | un
   return best;
 }
 
-export type PlanListing = Pick<Listing, 'id' | 'title' | 'priceMinor' | 'offers' | 'affiliate' | 'preOrder' | 'advancePercent' | 'quantityMode' | 'quantityAvailable' | 'privateFor'>
+export type PlanListing = Pick<Listing, 'id' | 'title' | 'priceMinor' | 'offers' | 'affiliate' | 'preOrder' | 'advancePercent' | 'advanceFlatMinor' | 'quantityMode' | 'quantityAvailable' | 'privateFor'>
   & { shippingMinor?: number | null };
 
 /** A saved listing as the planner reads it, with no drive yet. */
@@ -572,7 +573,7 @@ export function listingPlanInput(listing: PlanListing, cards: readonly LoyaltyCa
     drive: null,
     loyalty: loyaltyFor(cards, listing.id, listing.priceMinor, money),
     preOrder: Boolean(listing.preOrder),
-    advance: Boolean(listing.advancePercent),
+    advance: hasAdvance(listing),
     multiple: listing.quantityMode === 'multiple' || listing.quantityAvailable > 1,
     affiliateAllowed: !listing.privateFor,
     shopKnown: true,

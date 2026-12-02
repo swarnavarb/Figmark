@@ -1,3 +1,4 @@
+import { advanceLabel, hasAdvance } from '@shared/payments';
 import { ProBadge } from '../components/Billing';
 import { HeartPop, PixelHeart } from '../components/PixelHeart';
 import { ShippingChip, WholesaleChip } from '../components/Offers';
@@ -922,15 +923,15 @@ export const LootCard = memo(function LootCard({ listing, priority = false }: { 
       {/* Under the picture rather than on it: on the picture it sat on the
           condition stamp. With a booking amount too, the two share one strip
           rather than stacking into two bands of different heights. */}
-      {listing.channelDrop && listing.advancePercent ? (
+      {listing.channelDrop && hasAdvance(listing) ? (
         <span className="qloot__strips">
           <span className="qloot__drop" title="Exclusive channel drop"><Glyph name="bolt" size={11} /><span>Exclusive</span></span>
-          <span className="qloot__book" title={`Book with ${listing.advancePercent}% of the price`}>Book {listing.advancePercent}%</span>
+          <span className="qloot__book" title={`Book with ${advanceLabel(listing)}`}>Book {advanceLabel(listing)}</span>
         </span>
       ) : listing.channelDrop ? (
         <span className="qloot__drop" title="Exclusive channel drop"><Glyph name="bolt" size={11} /><span>Channel exclusive</span></span>
       ) : (
-        <AdvanceStrip percent={listing.advancePercent} />
+        <AdvanceStrip percent={listing.advancePercent} flatMinor={listing.advanceFlatMinor} />
       )}
 
       <div className="qloot__body">

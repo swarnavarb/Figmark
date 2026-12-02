@@ -1963,7 +1963,7 @@ function ShelfCard({ listing, onEdit, onOpenLot, onTag, picked, onPick }: {
             : isTakingBookings(listing.preOrder) && <span className="qsticker-tag">Pre-order</span>}
         <DropTag on={listing.channelDrop} />
       </Thumb>
-      <AdvanceStrip percent={listing.advancePercent} />
+      <AdvanceStrip percent={listing.advancePercent} flatMinor={listing.advanceFlatMinor} />
 
       <div className="qloot__body">
         <span className="qloot__title">{listing.title}</span>

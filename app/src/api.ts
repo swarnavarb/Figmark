@@ -539,6 +539,23 @@ export interface PreOrderMember {
   joinedAt: string;
 }
 
+/** A pre-order waitlist the reader is on, as My Purchases lists it. */
+export interface MyWaitlistEntry {
+  listingId: string;
+  title: string;
+  photo: string | null;
+  shopName: string;
+  priceMinor: number;
+  currency: string;
+  units: number;
+  /** The seller accepted them: they have until `dueAt` to buy. */
+  accepted: boolean;
+  /** Where they stand, from 1; null once accepted. */
+  position: number | null;
+  dueAt: string | null;
+  joinedAt: string;
+}
+
 /** Somebody waiting for a place, as the seller sees them to accept or reject. */
 export interface WaitlistEntry {
   id: string;
@@ -899,6 +916,8 @@ export interface Checkout {
   /** Null when the seller takes no advance on this item. */
   advanceMinor: number | null;
   advancePercent: number | null;
+  /** The flat advance per item, when the shop asks one instead of a percentage. */
+  advanceFlatMinor?: number | null;
   currency: string;
   seller: PartyRef;
   /** Where to send the money on a direct sale. Null when the seller has set none. */
@@ -1315,6 +1334,7 @@ export interface PowerSaleDraft {
     quantityMode?: 'fixed' | 'multiple';
     expiresAt?: string | null;
     advancePercent?: number | null;
+    advanceFlatMinor?: number | null;
     deliveryEta?: { minDays: number; maxDays: number } | null;
     lotId?: string | null;
     limitedDays?: number | null;
@@ -1413,6 +1433,8 @@ export interface NewListing {
   quantityMode?: 'fixed' | 'multiple';
   expiresAt?: string | null;
   advancePercent?: number | null;
+  /** A flat advance per item, in paise, in place of the percentage. */
+  advanceFlatMinor?: number | null;
   /** Commission per unit sold, in paise; null turns it off. */
   affiliateMinor?: number | null;
   /** What a buyer through a link saves per unit, in paise; null turns it off. */
@@ -3501,6 +3523,8 @@ export const api = {
   stepItem: (id: string, body: { to?: number; note?: string; at?: number; trackingId?: string; shipper?: string; undoOf?: string }) =>
     post<{ order: Order; undo?: UndoOffer & { to: number } }>(`/orders/${encodeURIComponent(id)}/step`, body),
   myItems: () => request<{ groups: ItemGroup[] }>('/me/items'),
+  /** Every pre-order waitlist this buyer is on: where they stand, or accepted and when to buy by. */
+  myWaitlist: () => request<{ entries: MyWaitlistEntry[] }>('/me/waitlist'),
   fillingLots: () => request<{ lots: FillingLot[] }>('/showcase/lots'),
   drops: () => request<{ drops: DropCardData[] }>('/showcase/drops'),
   /** Every Spread the word drive running or about to, for Discover's section. */
