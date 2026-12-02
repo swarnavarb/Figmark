@@ -12,6 +12,8 @@
  * mixes them makes both harder to read.
  */
 import { CATEGORY_SPECS, canonicalCategory } from './category-specs.js';
+import { clockEndsAt } from './preorder.js';
+import type { PreOrder } from './models.js';
 
 /**
  * The categories a seller may choose from.
@@ -157,14 +159,20 @@ export function isInDemand(listing: PopularityShape): boolean {
 /** How far ahead a timer has to end for the listing to count as ending soon. */
 export const ENDING_SOON_HOURS = 7 * 24;
 
-/** Hours until a listing's offer ends, or null when it has no timer or it already ended. */
-export function hoursToEnd(listing: { expiresAt?: string | null }, now: number = Date.now()): number | null {
-  if (!listing.expiresAt) return null;
-  const left = (Date.parse(listing.expiresAt) - now) / 3_600_000;
+type Timed = { expiresAt?: string | null; preOrder?: PreOrder | null };
+
+/**
+ * Hours until a listing's clock runs out, or null when it has no timer or it
+ * already ended. A pre-order's clock is its booking cutoff (see clockEndsAt).
+ */
+export function hoursToEnd(listing: Timed, now: number = Date.now()): number | null {
+  const end = clockEndsAt(listing, now);
+  if (end === null) return null;
+  const left = (end - now) / 3_600_000;
   return left > 0 ? left : null;
 }
 
-export function isEndingSoon(listing: { expiresAt?: string | null }, now: number = Date.now()): boolean {
+export function isEndingSoon(listing: Timed, now: number = Date.now()): boolean {
   const left = hoursToEnd(listing, now);
   return left !== null && left <= ENDING_SOON_HOURS;
 }
