@@ -4511,6 +4511,36 @@ await check('unpaid orders still hold their places, so nobody books past the num
   assert.match(String(late.message ?? late.jsonBody?.message), /Only 0 places left/);
 });
 
+await check('paying the seller directly for every place left is not refused as full', async () => {
+  const id = await openCampaign(5, 'Direct for all', { whenFull: 'waitlist' });
+  const buyer = await newBuyer('Direct All');
+  const opened = (await openCheckout(req({ headers: buyer.headers, body: { listingId: id, quantity: 5 } }), ctx)).jsonBody.order;
+  assert.equal((await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder.committed, 0);
+  const claimed = await claimPayment(req({ headers: buyer.headers, params: { id: opened.id }, body: { reference: '1234', plan: 'full' } }), ctx);
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.jsonBody));
+  const view = (await readPreOrder(req({ headers: buyer.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(view.preOrder.committed, 0, 'claimed, not confirmed: not booked yet');
+  assert.equal(view.mine.awaitingPayment, 5);
+  await settleClaim(req({ headers: auth, params: { id: opened.id }, body: { accept: true } }), ctx);
+  assert.equal((await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder.committed, 5);
+});
+
+await check('a campaign that filled and is no longer full opens again, rather than refusing everyone as full', async () => {
+  // Filled under older rules (unpaid orders, pledges) or by bookings since cancelled: the flag stayed behind.
+  const id = await openCampaign(5, 'Stale fill', { whenFull: 'waitlist' });
+  const store = await getRepository();
+  const stale = await store.getListing(id);
+  await store.updateListing({ ...stale, preOrder: { ...stale.preOrder, filledAt: new Date(Date.now() - 3_600_000).toISOString() } });
+  const view = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
+  assert.equal(view.state, 'open');
+  assert.equal((await (await getRepository()).getListing(id)).preOrder.filledAt ?? null, null);
+
+  const buyer = await newBuyer('After Stale');
+  const opened = (await openCheckout(req({ headers: buyer.headers, body: { listingId: id, quantity: 5 } }), ctx)).jsonBody.order;
+  const claimed = await claimPayment(req({ headers: buyer.headers, params: { id: opened.id }, body: { reference: '1234', plan: 'full' } }), ctx);
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.jsonBody));
+});
+
 await check('a checkout nobody finished is not a booking', async () => {
   const id = await openCampaign(10);
   const browser = await newBuyer('Unfinished Checkout');

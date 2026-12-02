@@ -444,6 +444,19 @@ export async function reconcilePreOrder(
 
   let { committed } = counts(pledges, orders);
 
+  // It had filled, and is no longer full: bookings cancelled or refunded, or
+  // filled under older rules that counted unpaid orders or pledges. Before the
+  // cutoff it simply opens again - otherwise it would refuse every buyer as
+  // "full" while showing places left. After the cutoff, the short rule decides.
+  const cutoffPassed = Date.parse(next.cutoffAt) <= now.getTime();
+  if (next.filledAt && !next.proceededShortAt && !settled() && !next.decisionDueAt && committed < next.fillThreshold) {
+    if (!cutoffPassed) {
+      next.filledAt = null;
+    } else {
+      await whenShort(work);
+    }
+  }
+
   // Nearly there. The one moment the app asks everybody for something, so it
   // has to be worth the interruption: it names the gap, not the deadline.
   const nearlyAt = Math.ceil(next.fillThreshold * NEARLY_FRACTION);
@@ -498,15 +511,6 @@ export async function reconcilePreOrder(
 
   // The cutoff passed and it did not make it: whatever the seller chose.
   if (!settled() && !next.filledAt && !next.proceededShortAt && !next.decisionDueAt && cutoff <= now.getTime()) {
-    await whenShort(work);
-  }
-
-  // It had filled, then enough accepted places went unbought that it no longer has.
-  ({ committed } = counts(pledges, orders));
-  if (
-    lapsed.length > 0 && next.filledAt && !next.proceededShortAt && !settled() && !next.decisionDueAt &&
-    committed < next.fillThreshold
-  ) {
     await whenShort(work);
   }
 
