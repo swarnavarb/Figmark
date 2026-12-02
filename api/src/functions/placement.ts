@@ -178,6 +178,22 @@ export async function repriceCheckout(repository: Repo, order: Order, listing: L
  * had - it may have sold out, expired or been taken down while the buyer sat
  * at the checkout. Does nothing for an order that is already placed.
  */
+/**
+ * Why this order cannot book its pre-order places right now, or null.
+ *
+ * Asked at checkout and in the cart as well as when the order is placed, so a
+ * buyer learns bookings have closed before they send the seller any money.
+ */
+export async function preOrderBlock(repository: Repo, listing: Listing, order: Order): Promise<string | null> {
+  if (!listing.preOrder) return null;
+  const entries = await repository.listWaitlist(listing.id);
+  // Bookings still waiting on payment hold their places too, so nobody books past the number meanwhile.
+  const pending = (await repository.listOrdersForListing(listing.id))
+    .filter((other) => other.id !== order.id && other.placedAt !== null && !isCancelledLike(other.status) && orderMoney(other).paidMinor === 0)
+    .reduce((total, other) => total + other.quantity, 0);
+  return preOrderRefusal(listing, entries, order.buyerId) ?? preOrderQuantityRefusal(listing, entries, order, pending);
+}
+
 export async function placeOrder(
   repository: Repo,
   order: Order,
@@ -199,15 +215,8 @@ export async function placeOrder(
   const shopClosed = shopRefusal((await repository.getUserById(order.sellerId))?.sellerProfile?.orderStatus);
   if (shopClosed) return { code: 'unavailable', message: shopClosed };
 
-  if (listing.preOrder) {
-    const entries = await repository.listWaitlist(listing.id);
-    // Bookings still waiting on payment hold their places too, so nobody books past the number meanwhile.
-    const pending = (await repository.listOrdersForListing(listing.id))
-      .filter((other) => other.id !== order.id && other.placedAt !== null && !isCancelledLike(other.status) && orderMoney(other).paidMinor === 0)
-      .reduce((total, other) => total + other.quantity, 0);
-    const refused = preOrderRefusal(listing, entries, order.buyerId) ?? preOrderQuantityRefusal(listing, entries, order, pending);
-    if (refused) return { code: 'unavailable', message: refused };
-  }
+  const refused = await preOrderBlock(repository, listing, order);
+  if (refused) return { code: 'unavailable', message: refused };
 
   // Paid at the price on the item now, never the one from when Buy was
   // pressed - and never at a price the buyer has not been shown. A change
