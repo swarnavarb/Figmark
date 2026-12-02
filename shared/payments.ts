@@ -1,4 +1,5 @@
-import type { CreditRecord, Listing, Order } from './models.js';
+import type { CreditRecord, Listing, Order, PreOrder } from './models.js';
+import { bookingsClosed } from './preorder.js';
 import { orderTotalMinor } from './service-stores.js';
 
 /**
@@ -42,6 +43,22 @@ export const EXPIRY_WARNING_HOURS = 48;
  */
 export function isExpired(listing: Pick<Listing, 'expiresAt'>, now = new Date()): boolean {
   return Boolean(listing.expiresAt && new Date(listing.expiresAt).getTime() <= now.getTime());
+}
+
+/**
+ * Off sale to the public: expired, or a pre-order whose bookings have closed.
+ *
+ * A pre-order's listing deliberately outlives its cutoff (somebody accepted off
+ * the waitlist can still pay for their place), so its expiry alone would keep
+ * it in the feed, and on the seller's Available shelf, with nothing to buy.
+ * The listing page itself stays reachable; it says bookings closed.
+ */
+export function isOffSale(
+  listing: { expiresAt?: string | null; preOrder?: Pick<PreOrder, 'closedAt' | 'cutoffAt'> | null },
+  now = new Date(),
+): boolean {
+  return isExpired({ expiresAt: listing.expiresAt ?? null }, now)
+    || Boolean(listing.preOrder && bookingsClosed(listing.preOrder, now.getTime()));
 }
 
 export function expiresSoon(listing: Pick<Listing, 'expiresAt'>, now = new Date()): boolean {

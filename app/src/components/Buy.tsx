@@ -1,11 +1,12 @@
 import { confirmSentence } from './Ask';
 import { useState, type FormEvent, type CSSProperties } from 'react';
-import type { CreditRecord, Listing, Order } from '@shared/models';
+import type { CreditRecord, Listing, Order, PreOrder } from '@shared/models';
+import { clockEndsAt } from '@shared/preorder';
 import { affiliateUnitMinor, linkDiscountMinor } from '@shared/affiliate';
 import { DEAL_DEFAULT_HOURS, DEAL_HOUR_CHOICES, DEAL_MAX_HOURS } from '@shared/deals';
 import { ETA_MAX_DAYS, etaLabel, etaProblem, type DeliveryEta } from '@shared/delivery-eta';
 import {
-  PAYMENT_KIND_LABELS, PAYMENT_METHOD_LABELS, REFUND_ORIGIN_LABELS, availabilityLabel, creditIsLive, creditLeft, expiresSoon, isExpired,
+  PAYMENT_KIND_LABELS, PAYMENT_METHOD_LABELS, REFUND_ORIGIN_LABELS, availabilityLabel, creditIsLive, creditLeft, expiresSoon, isExpired, isOffSale,
   advanceLabel, hasAdvance, isMultiple, methodOf, orderMoney, timeLeft,
 } from '@shared/payments';
 import { Link } from 'react-router-dom';
@@ -49,15 +50,22 @@ export function StockChip({ listing }: { listing: Pick<Listing, 'quantityMode' |
   );
 }
 
-/** Time left, hot when it is nearly up, and plainly Expired once it is. */
-export function ExpiryChip({ listing, big = false }: { listing: Pick<Listing, 'expiresAt'>; big?: boolean }) {
+/**
+ * Time left, hot when it is nearly up, and plainly Expired once it is. A
+ * pre-order counts down to its booking cutoff when that comes first, and
+ * reads Bookings closed after it, though the listing itself runs on.
+ */
+export function ExpiryChip({ listing, big = false }: { listing: Pick<Listing, 'expiresAt'> & { preOrder?: PreOrder | null }; big?: boolean }) {
   if (!listing.expiresAt) return null;
-  const expired = isExpired(listing);
-  const soon = expiresSoon(listing);
+  const closed = !isExpired(listing) && isOffSale(listing);
+  const expired = closed || isExpired(listing);
+  const endsAt = clockEndsAt(listing);
+  const until = endsAt !== null ? new Date(endsAt).toISOString() : listing.expiresAt;
+  const soon = !expired && expiresSoon({ expiresAt: until });
   return (
     <span className={`expchip${expired ? ' expchip--gone' : soon ? ' expchip--soon' : ''}${big ? ' expchip--big' : ''}`}
-      title={`Expires ${formatDate(listing.expiresAt)}`}>
-      {expired ? '⛔ Expired' : `⏳ ${timeLeft(listing.expiresAt)}`}
+      title={closed && listing.preOrder ? `Bookings closed ${formatDate(listing.preOrder.cutoffAt)}` : `Expires ${formatDate(until)}`}>
+      {closed ? '⛔ Bookings closed' : expired ? '⛔ Expired' : `⏳ ${timeLeft(until)}`}
     </span>
   );
 }

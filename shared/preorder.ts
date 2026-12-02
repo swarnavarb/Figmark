@@ -109,6 +109,16 @@ export const isTakingBookings = (preOrder: PreOrder | null | undefined, now = Da
 };
 
 /**
+ * Bookings have closed for good: the cutoff passed, or the campaign ended.
+ *
+ * The same moment the buy check starts refusing ("Bookings for this pre-order
+ * have closed"). Unlike isTakingBookings, a campaign that is merely full or
+ * paused before its cutoff is not closed.
+ */
+export const bookingsClosed = (preOrder: Pick<PreOrder, 'closedAt' | 'cutoffAt'>, now = Date.now()): boolean =>
+  Boolean(preOrder.closedAt) || Date.parse(preOrder.cutoffAt) <= now;
+
+/**
  * When a listing's countdown runs out, in epoch ms, or null when it shows none.
  *
  * Its offer end - except that a pre-order refuses bookings from its cutoff,
