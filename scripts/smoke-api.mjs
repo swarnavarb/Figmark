@@ -10072,6 +10072,12 @@ await check('rarity reads sales and saves, and a timer turns the heat up', () =>
   assert.equal(quest.listingRarity({ ...timed, expiresAt: '2026-09-27T15:00:00Z' }, now).tier, 'legendary', 'last call');
   const nearlyFull = { ...base, preOrder: { fillThreshold: 10, filledCount: 9, cutoffAt: '2026-10-10T00:00:00Z' } };
   assert.equal(quest.listingRarity(nearlyFull, now).tier, 'legendary', 'a group buy at 90% is legendary');
+  // A pre-order's clock is its booking cutoff: none once that has passed, even
+  // while the listing itself still runs, and the cutoff when it comes first.
+  const closedPre = { ...base, expiresAt: '2026-09-27T13:00:00Z', preOrder: { fillThreshold: 10, filledCount: 2, cutoffAt: '2026-09-27T11:00:00Z' } };
+  assert.equal(quest.listingRarity(closedPre, now).hoursLeft, null, 'no clock once bookings close');
+  const earlyCut = { ...closedPre, expiresAt: '2026-09-29T12:00:00Z', preOrder: { ...closedPre.preOrder, cutoffAt: '2026-09-27T18:00:00Z' } };
+  assert.equal(quest.listingRarity(earlyCut, now).hoursLeft, 6, 'the clock runs to the cutoff');
   const dropped = quest.listingRarity({ ...base, priceHistory: [{ priceMinor: 12_500, at: base.createdAt }] }, now);
   assert.equal(dropped.priceDropPercent, 20);
 });

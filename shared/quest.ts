@@ -1,5 +1,6 @@
 import type { Listing, QuestState, WantTally } from './models.js';
 import { FORUM_UNLOCK_LEVELS } from './enums.js';
+import { clockEndsAt } from './preorder.js';
 
 /**
  * The collector game, as rules.
@@ -101,9 +102,9 @@ export function listingRarity(listing: RarityInput, now: number = Date.now()): L
 
   let heat = sold * 8 + likes * 1.5 + views * 0.05 + fill * 40;
 
-  const hoursLeft = listing.expiresAt
-    ? Math.max(0, (Date.parse(listing.expiresAt) - now) / 3_600_000)
-    : null;
+  // A pre-order's clock is its booking cutoff, and stops once bookings close.
+  const endsAt = clockEndsAt(listing, now);
+  const hoursLeft = endsAt !== null ? Math.max(0, (endsAt - now) / 3_600_000) : null;
   if (hoursLeft !== null) {
     if (hoursLeft <= 24) heat *= 1.6;
     else if (hoursLeft <= 72) heat *= 1.3;
