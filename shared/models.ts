@@ -1139,6 +1139,20 @@ export interface AfterDeal {
   priceMinor: number;
 }
 
+/** Stock set aside for one checkout while its buyer pays the seller directly. */
+export interface StockHold {
+  orderId: string;
+  buyerId: string;
+  /** Units of a counted item; 0 when the hold is on pieces instead. */
+  units: number;
+  /** Pieces from one photo, when that is what is held. */
+  pieceIds?: string[];
+  /** When it stops counting. */
+  until: string;
+  /** Set once the people waiting were told it lapsed, so they are told once. */
+  toldAt?: string | null;
+}
+
 export interface Listing extends BaseDocument {
   /** Partition key. */
   sellerId: string;
@@ -1262,6 +1276,13 @@ export interface Listing extends BaseDocument {
    * tells only whoever asked since.
    */
   restockWatch?: string[];
+  /**
+   * Stock set aside for buyers who are paying the seller directly right now,
+   * one entry per checkout. Each lapses on its own at `until`: a lapsed hold
+   * simply stops counting, so nothing has to clear it for the item to be on
+   * sale again (see shared/stock-holds.ts).
+   */
+  stockHolds?: StockHold[];
   /**
    * Stocked because a stock poll asked for it: until `until`, only the
    * people who voted for it may buy. Everybody else sees it and when they
@@ -2109,6 +2130,13 @@ export interface Order extends BaseDocument {
    * answered with the order as it was saved, not charged a second time.
    */
   payKey?: string | null;
+  /**
+   * While this is a checkout: when the stock set aside for this buyer to pay
+   * the seller directly stops being theirs. Null or past means nothing is held.
+   */
+  stockHold?: { until: string } | null;
+  /** When earlier holds on this checkout ran out unpaid: counted to stop one buyer blocking items. */
+  lapsedHolds?: string[];
   /**
    * Set while this is still a checkout and the item's price has moved since
    * Buy was pressed: what it was then and what it is now. The checkout is

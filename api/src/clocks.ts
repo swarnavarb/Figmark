@@ -31,6 +31,7 @@ import { sweepEndedWants } from './functions/want-routes.js';
 import { sweepFollows } from './dna-follow.js';
 import { sweepOldDrafts } from './functions/seller-desk-routes.js';
 import { sendCoachBriefs } from './functions/coach-routes.js';
+import { sweepLapsedHolds } from './functions/stock-alert-routes.js';
 
 /**
  * How old an unsaved photo must be before the nightly sweep deletes it. Forms
@@ -64,6 +65,8 @@ app.timer('clock', {
     await run(context, 'power-sale-clock', () => tickPowerSales(repository), (n) => `advanced ${n} live sale(s) on ${store}`);
     /* Notices held while their step could still be undone go out once the hold ends. */
     await run(context, 'push-clock', () => sendHeldPushes(repository), (n) => `sent ${n} held notice(s)`);
+    /* Items set aside for a buyer who did not pay in time: whoever asked is told it is on sale again. */
+    await run(context, 'hold-clock', () => sweepLapsedHolds(repository), (n) => `settled ${n} lapsed hold(s)`);
     /* Campaigns past their cutoff or the seller's decision deadline are settled. */
     await run(context, 'preorder-clock', () => closeDuePreOrders(repository), (n) => `settled ${n} pre-order(s)`);
     /* Debates, polls, guesses and competitions: results, payouts and "ending soon" reminders. */

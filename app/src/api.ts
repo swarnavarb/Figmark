@@ -625,6 +625,12 @@ export interface ListingDetail {
   restockAlert?: { on: boolean; count: number };
   /** A stock poll's voters' head start, as this reader stands in it. */
   firstDibs?: FirstDibsView | null;
+  /**
+   * "Someone is buying this right now": what is left is set aside for a buyer
+   * paying the seller directly. `blocked` when the reader cannot buy any of it
+   * meanwhile; `mine` when it is set aside for the reader.
+   */
+  stockHold?: { until: string; mine: boolean; blocked: boolean } | null;
 }
 
 export interface ListingAffiliate {
@@ -935,8 +941,17 @@ export interface Checkout {
   advanceFlatMinor?: number | null;
   currency: string;
   seller: PartyRef;
-  /** Where to send the money on a direct sale. Null when the seller has set none. */
+  /**
+   * Where to send the money on a direct sale. Only sent once the item is set
+   * aside for this buyer (`holdForPayment`); null before that, or when the seller has set none.
+   */
   sellerPayment: SellerPaymentDetails | null;
+  /** Whether the seller has said where to send the money, so paying them directly can be offered. */
+  directReady?: boolean;
+  /** When the item set aside for this buyer stops being theirs, while it is. */
+  holdUntil?: string | null;
+  /** Somebody else is paying for it right now: when their hold ends, if they do not pay. */
+  heldUntil?: string | null;
   /** Buyer Protection: Figmark holds the payment until the buyer has the item, for this fee. */
   protectionFeeMinor: number;
   /** False when no community manager can be assigned to it right now. */
@@ -3213,7 +3228,7 @@ export const api = {
   markAffiliatePaid: (orderId: string, reference?: string) =>
     post<{ order: Order }>(`/orders/${encodeURIComponent(orderId)}/affiliate-paid`, { reference }),
   createListing: (body: NewListing) => post<{ listing: Listing }>('/listings', body),
-  /** Be told when a sold-out item is back, or stop. */
+  /** Be told when a sold-out item, or one somebody else is paying for, is back - or stop. */
   restockAlert: (id: string, on: boolean) =>
     post<{ on: boolean; count: number }>(`/listings/${encodeURIComponent(id)}/restock-alert`, { on }),
   like: (id: string) => post<{ liked: boolean }>(`/listings/${encodeURIComponent(id)}/like`),
@@ -3598,6 +3613,9 @@ export const api = {
   orderTracking: (id: string) => request<OrderTracking>(`/orders/${encodeURIComponent(id)}`),
   orderState: (id: string) => request<OrderState>(`/orders/${encodeURIComponent(id)}/state`),
   checkout: (id: string) => request<Checkout>(`/orders/${encodeURIComponent(id)}/checkout`),
+  /** Set the item aside for this buyer before they pay the seller directly; answers with where to send the money. */
+  holdForPayment: (id: string) =>
+    post<{ until: string | null; sellerPayment: SellerPaymentDetails }>(`/orders/${encodeURIComponent(id)}/hold`),
   claimPayment: (id: string, body: { reference: string; screenshot: string | null; plan?: 'full' | 'advance' }) =>
     post<{ order: Order }>(`/orders/${encodeURIComponent(id)}/claim-payment`, body),
   settleClaim: (id: string, body: { accept: boolean; reason?: string }) =>

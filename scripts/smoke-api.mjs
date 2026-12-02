@@ -29,7 +29,8 @@ const {
   myActivityRoute: myActivity, forwardersRoute: forwarders,
 } = await import(new URL('catalog-routes.js', fns));
 const { placeOrder, unavailableReason } = await import(new URL('placement.js', fns));
-const { restockAlertRoute: restockAlert } = await import(new URL('stock-alert-routes.js', fns));
+const { restockAlertRoute: restockAlert, sweepLapsedHolds } = await import(new URL('stock-alert-routes.js', fns));
+const { holdForPaymentRoute: holdForPayment } = await import(new URL('order-routes.js', fns));
 /**
  * Pressing Buy only opens a checkout now; the order reaches the seller when
  * the buyer pays, pays an advance or books. Every fixture below was written
@@ -2802,9 +2803,10 @@ await check('a stranger cannot see or touch an order', async () => {
 console.log('\nbuying directly from the seller');
 
 await check('the checkout carries the seller\'s details, so there is somewhere to send it', async () => {
+  // A placed order: nothing to set aside, so the details come with it.
   const body = (await checkout(req({ headers: auth, params: { id: 'ord_1005' } }), ctx)).jsonBody;
-  assert.ok(body.sellerPayment, 'the seller can be paid directly');
-  assert.ok(body.sellerPayment.upiId, 'and the UPI id is what a buyer needs');
+  assert.equal(body.directReady, true, 'the seller can be paid directly');
+  assert.ok(body.sellerPayment?.upiId, 'and the UPI id is what a buyer needs');
 });
 
 /* A whole direct sale, end to end, on an order of its own. */
@@ -14550,6 +14552,150 @@ await check('naming somebody who never signed up to handle parcels gives them no
   assert.equal(tagged.status, 200, JSON.stringify(tagged.jsonBody));
   assert.equal(tagged.jsonBody.lot.handler.handlerUserId, null, 'the name stays, the seat does not');
   assert.ok(tagged.jsonBody.lot.handler.name, 'their name is still on the lot');
+});
+
+/* ── setting the item aside before a direct payment ────────────────────── */
+console.log('\nsetting the item aside before paying the seller directly');
+
+await check('two buyers after the last one: one gets it set aside, the other is told before paying anything', async () => {
+  const one = await newBuyer('Hold First');
+  const two = await newBuyer('Hold Second');
+  const listing = (await createListing(req({
+    headers: auth, body: { title: 'Only one of these', priceMinor: 30_000, sourcing: 'in_hand', quantityAvailable: 1 },
+  }), ctx)).jsonBody.listing;
+  const open = async (buyer) => (await openCheckout(req({ headers: buyer.headers, body: { listingId: listing.id, quantity: 1 } }), ctx)).jsonBody.order;
+  const [a, b] = [await open(one), await open(two)];
+
+  // Both press at the same moment.
+  const [first, second] = await Promise.all([
+    holdForPayment(req({ headers: one.headers, params: { id: a.id } }), ctx),
+    holdForPayment(req({ headers: two.headers, params: { id: b.id } }), ctx),
+  ]);
+  const won = [first, second].filter((r) => r.status === 200);
+  const lost = [first, second].filter((r) => r.status === 409);
+  assert.equal(won.length, 1, 'exactly one gets it');
+  assert.equal(lost.length, 1);
+  assert.ok(won[0].jsonBody.sellerPayment, 'the winner is shown where to pay');
+  assert.ok(Date.parse(won[0].jsonBody.until) - Date.now() > 7 * 60_000, 'for about eight minutes');
+  assert.match(lost[0].jsonBody.message, /Someone is buying this right now/);
+  assert.equal(lost[0].jsonBody.sellerPayment, undefined, 'the loser never sees where to send money');
+  assert.ok(lost[0].jsonBody.heldUntil, 'and is told when it may come back');
+
+  const [winner, loser, winnerOrder, loserOrder] = first.status === 200 ? [one, two, a, b] : [two, one, b, a];
+  const quote = (await checkout(req({ headers: loser.headers, params: { id: loserOrder.id } }), ctx)).jsonBody;
+  assert.ok(quote.heldUntil, 'the loser\'s checkout says it is held');
+  assert.equal(quote.directReady, true);
+  assert.equal(quote.sellerPayment, null, 'a checkout without a hold does not carry where to send money');
+
+  // Still on show to everybody, with the message.
+  const page = (await listingDetail(req({ headers: loser.headers, params: { id: listing.id } }), ctx)).jsonBody;
+  assert.equal(page.listing.status, 'active', 'not shown as sold out');
+  assert.equal(page.stockHold.blocked, true);
+  assert.equal(page.stockHold.mine, false);
+  assert.equal(page.listing.stockHolds, undefined, 'who holds it is not shown');
+  const mine = (await listingDetail(req({ headers: winner.headers, params: { id: listing.id } }), ctx)).jsonBody;
+  assert.equal(mine.stockHold.mine, true);
+
+  // The loser cannot pay around the hold either.
+  const sneak = await claimPayment(req({ headers: loser.headers, params: { id: loserOrder.id }, body: { reference: 'UTR-LOSER' } }), ctx);
+  assert.equal(sneak.status, 409);
+
+  // The loser asks to be told.
+  const alert = await restockAlert(req({ headers: loser.headers, params: { id: listing.id }, body: { on: true } }), ctx);
+  assert.equal(alert.status, 200, JSON.stringify(alert.jsonBody));
+  assert.equal(alert.jsonBody.on, true);
+
+  // The winner pays and claims: the order goes through on the stock that was set aside.
+  const claimed = await claimPayment(req({ headers: winner.headers, params: { id: winnerOrder.id }, body: { reference: 'UTR-WINNER' } }), ctx);
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.jsonBody));
+  const repository = await getRepository();
+  const after = await repository.getListing(listing.id);
+  assert.equal(after.quantityAvailable, 0);
+  assert.equal(after.status, 'sold_out');
+  assert.equal((after.stockHolds ?? []).length, 0, 'the hold is spent by the sale');
+  assert.ok(after.restockWatch.includes(loser.id), 'the loser waits for the seller to put it on sale again');
+});
+
+await check('asking again while it is held gives the same hold, never a longer one', async () => {
+  const buyer = await newBuyer('Hold Again');
+  const listing = (await createListing(req({
+    headers: auth, body: { title: 'Held twice', priceMinor: 12_000, sourcing: 'in_hand', quantityAvailable: 1 },
+  }), ctx)).jsonBody.listing;
+  const order = (await openCheckout(req({ headers: buyer.headers, body: { listingId: listing.id, quantity: 1 } }), ctx)).jsonBody.order;
+  const first = await holdForPayment(req({ headers: buyer.headers, params: { id: order.id } }), ctx);
+  const again = await holdForPayment(req({ headers: buyer.headers, params: { id: order.id } }), ctx);
+  assert.equal(first.status, 200);
+  assert.equal(again.jsonBody.until, first.jsonBody.until);
+});
+
+await check('a hold that runs out puts the item back on sale and tells whoever asked', async () => {
+  const holder = await newBuyer('Hold Lapses');
+  const waiter = await newBuyer('Hold Waits');
+  const listing = (await createListing(req({
+    headers: auth, body: { title: 'Back if unpaid', priceMinor: 15_000, sourcing: 'in_hand', quantityAvailable: 1 },
+  }), ctx)).jsonBody.listing;
+  const order = (await openCheckout(req({ headers: holder.headers, body: { listingId: listing.id, quantity: 1 } }), ctx)).jsonBody.order;
+  assert.equal((await holdForPayment(req({ headers: holder.headers, params: { id: order.id } }), ctx)).status, 200);
+  assert.equal((await restockAlert(req({ headers: waiter.headers, params: { id: listing.id }, body: { on: true } }), ctx)).status, 200);
+
+  // Time passes: the hold runs out.
+  const repository = await getRepository();
+  await repository.changeListing(listing.id, listing.sellerId, (current) => ({
+    ...current, stockHolds: current.stockHolds.map((hold) => ({ ...hold, until: new Date(Date.now() - 1000).toISOString() })),
+  }));
+  const before = (await repository.listNotifications?.(waiter.id))?.length ?? null;
+  assert.ok(await sweepLapsedHolds(repository) >= 1);
+  const stored = await repository.getListing(listing.id);
+  assert.deepEqual(stored.stockHolds, [], 'the told hold is gone');
+  assert.deepEqual(stored.restockWatch, [], 'whoever asked was told');
+  if (before !== null) assert.ok((await repository.listNotifications(waiter.id)).length > before);
+  assert.equal(await sweepLapsedHolds(repository), 0, 'and only once');
+
+  // Anybody can set it aside now, the waiter included.
+  const theirs = (await openCheckout(req({ headers: waiter.headers, body: { listingId: listing.id, quantity: 1 } }), ctx)).jsonBody.order;
+  assert.equal((await holdForPayment(req({ headers: waiter.headers, params: { id: theirs.id } }), ctx)).status, 200);
+});
+
+await check('taking it out of the cart gives the hold back at once', async () => {
+  const buyer = await newBuyer('Hold Discards');
+  const other = await newBuyer('Hold Next');
+  const listing = (await createListing(req({
+    headers: auth, body: { title: 'Changed my mind', priceMinor: 9_000, sourcing: 'in_hand', quantityAvailable: 1 },
+  }), ctx)).jsonBody.listing;
+  const order = (await openCheckout(req({ headers: buyer.headers, body: { listingId: listing.id, quantity: 1 } }), ctx)).jsonBody.order;
+  assert.equal((await holdForPayment(req({ headers: buyer.headers, params: { id: order.id } }), ctx)).status, 200);
+  assert.equal((await discardCheckout(req({ headers: buyer.headers, params: { id: order.id }, body: {} }), ctx)).status, 200);
+  const theirs = (await openCheckout(req({ headers: other.headers, body: { listingId: listing.id, quantity: 1 } }), ctx)).jsonBody.order;
+  assert.equal((await holdForPayment(req({ headers: other.headers, params: { id: theirs.id } }), ctx)).status, 200);
+});
+
+await check('one buyer cannot keep more than three items off sale at once', async () => {
+  const buyer = await newBuyer('Hold Hoarder');
+  for (let index = 0; index < 4; index += 1) {
+    const listing = (await createListing(req({
+      headers: auth, body: { title: `Hoarded ${index}`, priceMinor: 5_000, sourcing: 'in_hand', quantityAvailable: 1 },
+    }), ctx)).jsonBody.listing;
+    const order = (await openCheckout(req({ headers: buyer.headers, body: { listingId: listing.id, quantity: 1 } }), ctx)).jsonBody.order;
+    const held = await holdForPayment(req({ headers: buyer.headers, params: { id: order.id } }), ctx);
+    if (index < 3) assert.equal(held.status, 200, JSON.stringify(held.jsonBody));
+    else assert.equal(held.jsonBody.error, 'too_many_holds');
+  }
+});
+
+await check('with two left, one held still leaves one to buy', async () => {
+  const one = await newBuyer('Hold Of Two');
+  const two = await newBuyer('Hold Other Of Two');
+  const listing = (await createListing(req({
+    headers: auth, body: { title: 'Two of these', priceMinor: 8_000, sourcing: 'in_hand', quantityAvailable: 2 },
+  }), ctx)).jsonBody.listing;
+  const a = (await openCheckout(req({ headers: one.headers, body: { listingId: listing.id, quantity: 1 } }), ctx)).jsonBody.order;
+  assert.equal((await holdForPayment(req({ headers: one.headers, params: { id: a.id } }), ctx)).status, 200);
+  const page = (await listingDetail(req({ headers: two.headers, params: { id: listing.id } }), ctx)).jsonBody;
+  assert.equal(page.stockHold, null, 'nothing to say: one is free');
+  const b = (await openCheckout(req({ headers: two.headers, body: { listingId: listing.id, quantity: 2 } }), ctx)).jsonBody.order;
+  const both = await holdForPayment(req({ headers: two.headers, params: { id: b.id } }), ctx);
+  assert.equal(both.status, 409);
+  assert.match(both.jsonBody.message, /Only 1 left right now/);
 });
 
 console.log(`\n${passed} checks passed`);

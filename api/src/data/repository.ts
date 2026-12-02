@@ -342,6 +342,12 @@ export interface Repository {
    * list - it closes, goes ahead or waits on the seller - so the list drains.
    */
   listPreOrdersDue(nowIso: string, limit: number): Promise<Listing[]>;
+  /**
+   * Listings with a stock hold that has lapsed and whose waiting buyers have
+   * not been told yet (see shared/stock-holds.ts). Telling them marks the
+   * hold, so the list drains.
+   */
+  listListingsWithLapsedHolds(nowIso: string, limit: number): Promise<Listing[]>;
   saveWaitlistEntry(entry: WaitlistEntry): Promise<WaitlistEntry>;
   deleteWaitlistEntry(id: string, listingId: string): Promise<void>;
   /** The pre-orders this person has a waitlist entry on: one query, across them all. */

@@ -79,7 +79,7 @@ const { inboxRoute, threadRoute, sendMessageRoute, publicProfileRoute, setUserna
   await import(new URL('message-routes.js', apiRoot));
 const {
   payRoute, confirmRoute, reviewRoute, unboxingRoute, orderStateRoute, checkoutRoute,
-  claimPaymentRoute, settleClaimRoute, rejectOrderRoute, closeOrderRoute, payMoreRoute, refundCreditRoute,
+  claimPaymentRoute, holdForPaymentRoute, settleClaimRoute, rejectOrderRoute, closeOrderRoute, payMoreRoute, refundCreditRoute,
   acceptOrderRoute, cancelOrderRoute, discardCheckoutRoute, requestReversalDetailsRoute, confirmReversalDetailsRoute,
   submitReversalRoute, ackReversalRoute, raiseDisputeRoute, bookOrderRoute,
   ackCreditRefundRoute, applyCreditRoute, holdCreditRoute, startRefundRoute, offerMoreCreditRoute, chooseOfferRefundRoute, myRefundsRoute, pendingReviewsRoute, flagDisputeRoute, myDisputesRoute,
@@ -363,6 +363,7 @@ const routes = [
   ['POST', '/api/orders/:id/flag-dispute', flagDisputeRoute],
   ['POST', '/api/me/purchases/pay', payMoreRoute],
   ['POST', '/api/orders/:id/claim-payment', claimPaymentRoute],
+  ['POST', '/api/orders/:id/hold', holdForPaymentRoute],
   ['POST', '/api/orders/:id/settle-claim', settleClaimRoute],
   ['POST', '/api/orders/:id/reject', rejectOrderRoute],
   ['POST', '/api/orders/:id/close', closeOrderRoute],
