@@ -4382,6 +4382,8 @@ const openCampaign = async (threshold, title = 'Group-buy fixture', rules = {}) 
       preOrder: {
         fillThreshold: threshold,
         cutoffAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+        // These checks were written when a short campaign closed by default.
+        whenShort: 'cancel',
         ...rules,
       },
       quantityAvailable: 50,
@@ -4635,9 +4637,15 @@ await check('a pre-order has to ask for a real number by a real date', async () 
     assert.equal(made.status, 400, JSON.stringify(preOrder));
     assert.equal(made.jsonBody.error, 'invalid_preorder');
   }
-  const id = await openCampaign(5, 'Rules default');
+  // Nothing said: the defaults a seller gets on the form.
+  const plain = await createListing(req({ headers: auth, body: {
+    title: 'Rules default', priceMinor: 120_000, category: 'Figures', quantityAvailable: 50,
+    preOrder: { fillThreshold: 5, cutoffAt: new Date(Date.now() + 7 * 86_400_000).toISOString() },
+  } }), ctx);
+  const id = plain.jsonBody.listing.id;
   const view = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
-  assert.equal(view.whenShort, 'cancel');
+  assert.equal(view.whenShort, 'ask', 'short at the close asks the seller by default');
+  assert.equal(view.allowMultiple, true);
   assert.equal(view.whenFull, 'waitlist', 'the waitlist is on unless the seller turns it off');
 });
 
@@ -4883,6 +4891,55 @@ await check('the seller accepts or rejects each person on the waitlist', async (
   assert.equal(gone.status, 409, 'somebody rejected is no longer there to accept');
   const stranger = await decidePreOrder(req({ headers: waiters[2].headers, params: { id }, body: { action: 'admit' } }), ctx);
   assert.ok(stranger.status === 403 || stranger.status === 401, `got ${stranger.status}`);
+});
+
+await check('my purchases lists the waitlists a buyer is on, and an accepted place', async () => {
+  const { myWaitlistRoute: myWaitlist } = await import(new URL('preorder-routes.js', fns));
+  const id = await openCampaign(2, 'Listed waitlist', { whenFull: 'waitlist' });
+  for (const name of ['Listed A', 'Listed B']) await book(await newBuyer(name), id);
+  const waiter = await newBuyer('Listed Waiter');
+  await toggleWaitlist(req({ headers: waiter.headers, params: { id } }), ctx);
+
+  let entries = (await myWaitlist(req({ headers: waiter.headers }), ctx)).jsonBody.entries;
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].listingId, id);
+  assert.equal(entries[0].position, 1);
+  assert.equal(entries[0].accepted, false);
+
+  const entry = await entryOf(id, waiter.id);
+  await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'admit', entryId: entry.id } }), ctx);
+  entries = (await myWaitlist(req({ headers: waiter.headers }), ctx)).jsonBody.entries;
+  assert.equal(entries[0].accepted, true);
+  assert.ok(entries[0].dueAt);
+
+  // Bought: no longer a waitlist, it is an order in My Purchases.
+  await book(waiter, id);
+  assert.deepEqual((await myWaitlist(req({ headers: waiter.headers }), ctx)).jsonBody.entries, []);
+});
+
+await check('an accepted place gets one reminder, and the clock lets it go with nobody looking', async () => {
+  const { closeDuePreOrders } = await import(new URL('preorder.js', fns));
+  const repository = await getRepository();
+  const id = await openCampaign(2, 'Reminder campaign', { whenFull: 'waitlist' });
+  for (const name of ['Remind A', 'Remind B']) await book(await newBuyer(name), id);
+  const waiter = await newBuyer('Remind Waiter');
+  await toggleWaitlist(req({ headers: waiter.headers, params: { id } }), ctx);
+  await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'admit', entryId: (await entryOf(id, waiter.id)).id } }), ctx);
+  assert.ok((await repository.getListing(id)).preOrder.offerCheckAt, 'the clock knows when to look');
+
+  // An hour left: reminded, once.
+  await repository.savePledge({ ...(await entryOf(id, waiter.id)), offerDueAt: new Date(Date.now() + 3_600_000).toISOString() });
+  await readPreOrder(req({ params: { id } }), ctx);
+  await readPreOrder(req({ params: { id } }), ctx);
+  assert.equal((await noticesFor(waiter.id)).filter((r) => r.kind === 'preorder_due').length, 1);
+
+  // Out of time, and nobody opens it: the clock lets it go and says so.
+  await repository.savePledge({ ...(await entryOf(id, waiter.id)), offerDueAt: lapseDeadline() });
+  await patchCampaign(id, { offerCheckAt: lapseDeadline() });
+  assert.ok(await closeDuePreOrders(repository) >= 1);
+  assert.equal((await noticesFor(waiter.id)).filter((r) => r.kind === 'preorder_lapsed').length, 1);
+  assert.equal((await repository.getListing(id)).preOrder.waitlistCount, 0);
+  assert.equal((await repository.getListing(id)).preOrder.offerCheckAt ?? null, null);
 });
 
 await check('with the waitlist off, it keeps taking bookings or stops - nobody queues', async () => {
@@ -8475,6 +8532,29 @@ await check('an advance is a whole rupee, so advance and balance add up to the t
   assert.equal(advanceMinor(99_900, 25), 25_000);
   assert.equal(advanceMinor(100_000, 20), 20_000);
   assert.equal(advanceMinor(150, 50), 100, 'never more than the total, never a fraction of a rupee');
+});
+
+await check('an advance can be a flat amount per item instead of a share of the price', async () => {
+  const { advanceDueMinor, advanceLabel, hasAdvance } = await import(new URL('../api/dist/shared/payments.js', import.meta.url));
+  assert.equal(advanceDueMinor(300_000, { advanceFlatMinor: 50_000 }, 2), 100_000, 'per item, times the quantity');
+  assert.equal(advanceDueMinor(80_000, { advanceFlatMinor: 50_000 }, 2), 80_000, 'never more than the total');
+  assert.equal(advanceLabel({ advanceFlatMinor: 50_000 }), '₹500 per item');
+  assert.equal(advanceLabel({ advancePercent: 30 }), '30%');
+  assert.equal(hasAdvance({}), false);
+
+  const item = await list({ title: 'Flat advance', priceMinor: 150_000, advanceFlatMinor: 50_000, advancePercent: 30 });
+  assert.equal(item.advanceFlatMinor, 50_000);
+  assert.equal(item.advancePercent, null, 'a flat amount takes the place of the percentage');
+  const opened = (await buy(item.id)).jsonBody.order;
+  const quote = (await checkout(req({ headers: payAuth, params: { id: opened.id } }), ctx)).jsonBody;
+  assert.equal(quote.advanceMinor, 50_000);
+  assert.equal(quote.advanceFlatMinor, 50_000);
+  const order = await paidBy(opened.id, 'advance');
+  assert.deepEqual(order.payments.map((p) => [p.kind, p.amountMinor]), [['advance', 50_000]]);
+
+  // A flat amount at or above the price is no advance at all.
+  const tooBig = await list({ title: 'Flat too big', priceMinor: 40_000, advanceFlatMinor: 50_000 });
+  assert.equal(tooBig.advanceFlatMinor ?? null, null);
 });
 
 await check('a group paid two different ways is refused rather than switched', async () => {

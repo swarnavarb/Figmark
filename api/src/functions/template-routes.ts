@@ -94,6 +94,7 @@ function readTerms(raw: Partial<TemplateTerms> | null | undefined): TemplateTerm
     quantityMode: raw.quantityMode === 'multiple' ? 'multiple' : 'fixed',
     quantity: whole(raw.quantity, 1, 9999) ?? 1,
     advancePercent: raw.advancePercent == null ? null : whole(raw.advancePercent, 1, 99),
+    advanceFlatMinor: raw.advanceFlatMinor == null ? null : whole(raw.advanceFlatMinor, 100, 100_000_000),
     limitedDays: raw.limitedDays == null ? null : whole(raw.limitedDays, 1, 365),
     allowMultiple: Boolean(raw.allowMultiple),
     deliveryEta: cleanEta(raw.deliveryEta),

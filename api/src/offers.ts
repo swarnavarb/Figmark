@@ -3,7 +3,7 @@ import type { LinePricing, OfferLine, ListingOffer } from '../../shared/offers.j
 import type { Listing, Order } from '../../shared/models.js';
 import { inLot } from '../../shared/fulfilment.js';
 import { isStopped } from '../../shared/orders.js';
-import { orderMoney, rupees } from '../../shared/payments.js';
+import { hasAdvance, orderMoney, rupees } from '../../shared/payments.js';
 import { orderTotalMinor } from '../../shared/service-stores.js';
 import type { getRepository } from './data/index.js';
 import { notify, orderNames } from './functions/notify.js';
@@ -242,7 +242,7 @@ export async function cancellationImpact(
  * advance - the pay-in-full offer, read before the buyer chooses.
  */
 export async function prepaySavingMinor(repository: Repo, order: Order): Promise<number> {
-  if (!order.advancePercent || !(order.offerRules ?? []).some((offer) => offer.kind === 'prepay')) return 0;
+  if (!hasAdvance(order) || !(order.offerRules ?? []).some((offer) => offer.kind === 'prepay')) return 0;
   const current = await priceBuyerBasket(repository, order.sellerId, order.buyerId, { include: [{ ...order, paidInFull: false }] });
   const full = await priceBuyerBasket(repository, order.sellerId, order.buyerId, { include: [{ ...order, paidInFull: true }] });
   const a = current.pricing.get(order.id);

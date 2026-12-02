@@ -1183,6 +1183,11 @@ export interface Listing extends BaseDocument {
   /** Buyers may pay this percentage up front instead of the full amount. Null or absent: full only. */
   advancePercent?: number | null;
   /**
+   * Or a flat amount per item up front, in paise. Wins over `advancePercent`
+   * when set. Null or absent: none.
+   */
+  advanceFlatMinor?: number | null;
+  /**
    * Days from the order being placed to the buyer receiving it in hand - "45-50 days".
    * Asked on every new listing; absent only on listings from before it was.
    * Each order copies it, and the shop's on-time rate is measured against it.
@@ -1434,6 +1439,11 @@ export interface PreOrder {
   filledAt?: string | null;
   /** No longer set: kept so campaigns stored with it still read. */
   pledgeDueAt?: string | null;
+  /**
+   * The next moment an accepted waitlist place needs the clock: its reminder,
+   * or its deadline. Denormalised so the clock can find it without a page read.
+   */
+  offerCheckAt?: string | null;
   /** When the campaign ended without going ahead: short at the cutoff, or called off. */
   closedAt?: string | null;
   /**
@@ -1521,6 +1531,8 @@ export interface Pledge extends BaseDocument {
   offerDueAt?: string | null;
   /** When the seller rejected them off the waitlist. */
   rejectedAt?: string | null;
+  /** When they were reminded that their accepted place is about to run out. */
+  remindedAt?: string | null;
   /**
    * No longer in it: accepted and not bought in time, or rejected. Kept
    * rather than deleted, so the seller can see who dropped out.
@@ -2136,6 +2148,8 @@ export interface Order extends BaseDocument {
   paymentMethod?: PaymentMethod;
   /** Copied from the listing at purchase, so editing the listing cannot move it. */
   advancePercent?: number | null;
+  /** The flat advance per item, copied from the listing at purchase like the percentage. */
+  advanceFlatMinor?: number | null;
   /**
    * The delivery time promised when the checkout opened, copied so editing the
    * listing cannot move it. The on-time rate measures the order against this.
@@ -3555,6 +3569,8 @@ export interface PowerSaleItem {
   quantityMode?: 'fixed' | 'multiple';
   expiresAt?: string | null;
   advancePercent?: number | null;
+  /** A flat advance per item, in paise, in place of the percentage. */
+  advanceFlatMinor?: number | null;
   deliveryEta?: DeliveryEta | null;
   /** The lot it travels in, when the shop picked one. */
   lotId?: string | null;

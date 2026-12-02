@@ -6,7 +6,7 @@ import { listingRarity, RARITY_LABELS } from '@shared/quest';
 import { isInDemand } from '@shared/catalog';
 import { SOURCING_LABELS } from '@shared/enums';
 import { releaseWindow } from '@shared/preorder';
-import { advanceMinor, isMultiple } from '@shared/payments';
+import { advanceDueMinor, hasAdvance, isMultiple } from '@shared/payments';
 import type { Listing } from '@shared/models';
 import { formatMoney, formatDateTime } from '../format';
 import type { PriceChange } from '../api';
@@ -243,10 +243,11 @@ export function DetailBlocks({ listing }: { listing: Listing }) {
     note: sourcing === 'in_hand' ? 'Ships straight from the seller'
       : listing.lotId ? 'Imported in a shipment lot' : 'Coming in from abroad - the shop puts it in a shipment lot',
   });
-  if (listing.advancePercent) {
-    const now = advanceMinor(listing.priceMinor, listing.advancePercent);
+  if (hasAdvance(listing)) {
+    const now = advanceDueMinor(listing.priceMinor, listing);
     tiles.push({
-      tone: 'warm', icon: 'coin', label: 'Booking amount', value: `${listing.advancePercent}% · ${formatMoney(now, listing.currency)}`,
+      tone: 'warm', icon: 'coin', label: 'Booking amount',
+      value: listing.advanceFlatMinor ? `${formatMoney(now, listing.currency)} per item` : `${listing.advancePercent}% · ${formatMoney(now, listing.currency)}`,
       note: `Pay this now, ${formatMoney(listing.priceMinor - now, listing.currency)} later`,
     });
   }

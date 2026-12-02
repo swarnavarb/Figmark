@@ -350,7 +350,7 @@ function SellForm({ serverDraft, draftMissing }: {
   // The Create sheet's "Pre-order" opens this form already set to take them.
   const askedPreOrder = params.get('preorder') === '1';
   const [preOrderMode, setPreOrderMode] = useState(restored?.preOrderMode ?? askedPreOrder);
-  const [whenShort, setWhenShort] = useState<PreOrderShortRule>(restored?.whenShort ?? 'cancel');
+  const [whenShort, setWhenShort] = useState<PreOrderShortRule>(restored?.whenShort ?? 'ask');
   const [whenFull, setWhenFull] = useState<PreOrderFullRule>(restored?.whenFull ?? 'waitlist');
   const [allowMultiple, setAllowMultiple] = useState(restored?.allowMultiple ?? true);
   const [fillThreshold, setFillThreshold] = useState(restored?.fillThreshold ?? '20');
@@ -729,7 +729,7 @@ function SellForm({ serverDraft, draftMissing }: {
   function moreSummary(): string[] {
     return [
       preOrdering ? `Pre-order · ${fillThreshold || 2} bookings` : null,
-      terms.advance ? `${Number(terms.advancePercent) || 20}% advance` : null,
+      terms.advance ? (terms.advanceMode === 'flat' ? `₹${Number(terms.advanceFlat) || 0} advance` : `${Number(terms.advancePercent) || 20}% advance`) : null,
       terms.limited && !deal ? `Ends in ${terms.days} ${Number(terms.days) === 1 ? 'day' : 'days'}` : null,
       terms.affiliate && !deal ? 'Affiliate commission' : null,
       !deal ? (shareToChannel || shareToFeed
@@ -955,7 +955,9 @@ function SellForm({ serverDraft, draftMissing }: {
         <span className="qgrade">{answers['condition'] ? facts.condition : 'Pick a condition'}</span>
         {preOrderMode && !deal && <span className="qsticker-tag">Pre-order</span>}
       </Thumb>
-      {terms.advance && <AdvanceStrip percent={Number(terms.advancePercent) || 20} />}
+      {terms.advance && (terms.advanceMode === 'flat'
+        ? <AdvanceStrip percent={null} flatMinor={Math.round((Number(terms.advanceFlat) || 0) * 100)} />
+        : <AdvanceStrip percent={Number(terms.advancePercent) || 20} />)}
       <div className="qloot__body">
         <span className="qloot__title">{title || 'Your listing title'}</span>
         <span className="qloot__price">{priceMinor > 0 ? formatMoney(priceMinor) : '₹—'}</span>

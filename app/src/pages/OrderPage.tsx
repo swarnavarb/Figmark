@@ -1345,7 +1345,7 @@ function BuyPanel({ order, busy, onPaid, onBook, onCancel }: {
       )}
       {plan === 'advance' && quote.advanceMinor != null && (
         <p className="block block--play buyway__adv">
-          <b>Booking amount:</b> {quote.advancePercent}% now, {formatMoney(quote.itemMinor - quote.advanceMinor, quote.currency)} later
+          <b>Booking amount:</b> {quote.advanceFlatMinor ? formatMoney(quote.advanceMinor, quote.currency) : `${quote.advancePercent}%`} now, {formatMoney(quote.itemMinor - quote.advanceMinor, quote.currency)} later
           from My Purchases — using the same payment method you pick here.
         </p>
       )}

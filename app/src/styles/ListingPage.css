@@ -23,12 +23,6 @@
 .fillkey__booked { background: var(--accent); }
 .pile { display: flex; align-items: center; }
 .pile b.pile__more { background: var(--surface-2); color: var(--text-dim); margin-right: 0; font-size: var(--t-2xs); }
-.roster__row {
-  display: flex; align-items: center; gap: 10px;
-  padding: 9px 0;
-  border-bottom: 1px solid var(--border);
-}
-.roster__who { flex: 1; min-width: 0; }
 .post__foot { display: flex; align-items: center; gap: 14px; color: var(--text-faint); font-size: var(--t-xs); }
 .lp__private {
   display: flex; align-items: center; gap: var(--s3); margin: 10px 0; padding: var(--s3) 14px; border-radius: var(--r-lg);
@@ -131,29 +125,60 @@
 .meter.is-full .meter__fill { background: var(--grad-play); }
 /* Dashed: they are in, but they have not paid. The bar says the same thing. */
 .pile b.pile__soft { border-style: dashed; border-color: var(--text-faint); opacity: 0.8; }
-.roster__row:last-child { border-bottom: 0; }
 .lp__title { margin: 0; font-family: var(--display); font-size: clamp(26px, 4vw, 38px); line-height: 1.1; letter-spacing: -0.02em; }
 .buybox__price { font-family: var(--display); font-size: calc(30px * var(--text-scale)); font-weight: var(--w-bold); letter-spacing: -0.03em; line-height: 1; }
 .buybox__was { font-size: var(--t-md); font-weight: var(--w-medium); color: var(--text-faint); letter-spacing: 0; }
 .buybox__buy:active:not(:disabled) { transform: scale(0.97); }
 .buybox__fine { margin: 0; font-size: var(--t-2xs); color: var(--text-faint); }
 .pocard__title { font-family: var(--display); font-size: var(--t-lg); line-height: 1.15; }
-/* The waitlist count, right under the booked number it feeds. */
-.pocard__wait {
-  display: inline-flex; align-items: center; gap: 5px;
-  font-size: var(--t-sm); font-weight: var(--w-semi); color: var(--warn);
+/* Under the booked number: the waitlist it feeds, and how many more to go, as chips. */
+.pocard__chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.pocard__wait, .pocard__togo {
+  display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: var(--r-pill);
+  font-size: var(--t-xs); font-weight: var(--w-semi);
 }
+.pocard__wait { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.pocard__togo { color: var(--text-dim); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); }
+/* The release, as a soft info row rather than a paragraph. */
+.pocard__info {
+  display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 10px 12px; border-radius: var(--r-md);
+  background: var(--surface-2); font-size: var(--t-sm); line-height: 1.45; color: var(--text);
+}
+.pocard__info small { display: block; margin-top: 2px; font-size: var(--t-xs); color: var(--text-faint); }
+.pocard__infoicon {
+  flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px;
+  color: var(--violet-text); background: var(--violet-soft);
+}
+/* The seller's waitlist: a card of its own, one row per person. */
+.powait { display: grid; gap: var(--s2); padding: 12px; border-radius: var(--r-md); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); }
+.powait__head { display: flex; align-items: center; gap: 8px; }
+.powait__head b { font-size: var(--t-sm); }
+.powait__count {
+  min-width: 22px; padding: 1px 7px; border-radius: var(--r-pill); text-align: center;
+  font-size: var(--t-xs); font-weight: var(--w-bold); color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent);
+}
+.powait__hint { margin: 0; font-size: var(--t-xs); color: var(--text-dim); line-height: 1.45; }
+.powait__row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px 10px; padding: 10px; border-radius: var(--r-md); background: var(--surface); }
+.powait__row.is-accepted { box-shadow: inset 3px 0 0 var(--ok); }
+.powait__who { display: grid; gap: 2px; min-width: 0; font-size: var(--t-xs); }
+.powait__row > .badge, .powait__acts { grid-column: 1 / -1; justify-self: start; }
+.powait__acts { display: flex; gap: 6px; }
+.powait__empty { display: flex; gap: 8px; align-items: flex-start; margin: 0; font-size: var(--t-xs); color: var(--text-dim); line-height: 1.45; }
+/* The seller's three settings, as one tidy list. */
+.posettings { display: grid; margin: 0; padding: 0; list-style: none; border-radius: var(--r-md); overflow: hidden; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); }
+.posettings li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 11px 12px; }
+.posettings li + li { border-top: 1px solid var(--border); }
+.posettings__icon { font-size: var(--t-md); }
+.posettings__label { font-size: var(--t-sm); color: var(--text-dim); }
+.posettings b { font-size: var(--t-sm); text-align: right; }
+.posettings b.is-on { color: var(--ok); }
 /* The seller's waitlist: one row per person, Accept and Reject on each. */
 .pocard__waitlist { display: grid; gap: var(--s2); }
-.pocard__waitlist .roster__row { align-items: center; }
 .buybox__note { margin: 6px 0 0; font-size: var(--t-xs); line-height: 1.45; }
 .pocard__note { margin: 0; font-size: var(--t-sm); color: var(--text-dim); line-height: 1.55; }
 /* The seller's own controls, set apart from what buyers see by a rule above them. */
 .pocard__run { padding-top: var(--s3); border-top: 1px dashed var(--border); font-size: var(--t-sm); }
 .pocard__run input[type="number"] { padding: 6px var(--s2); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface); color: inherit; font: inherit; }
-.pocard__rules { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); }
-.pocard__rule { display: grid; gap: 2px; padding: 10px 12px; border-radius: var(--r-md); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); font-weight: var(--w-semi); color: var(--text); }
-.pocard__rule small { font-size: var(--t-2xs); font-weight: var(--w-semi); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-faint); }
 .pocard__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .pocard__actions .btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .pocard__stop { margin-left: auto; background: var(--danger-soft); border-color: rgba(244, 63, 94, 0.35); color: var(--danger-text); box-shadow: none; }

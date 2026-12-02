@@ -111,6 +111,11 @@ await check('names that fit are said; long ones become "you" and "your store"', 
   assert.equal(andOthers(['Sana', 'Ravi', 'Meera']), 'Sana and 2 others');
   assert.equal(categoryOf('message'), 'messages');
   assert.equal(categoryOf('payment_received'), 'payments');
+  // What someone in a pre-order has to act on is an order, so muting drops never hides it.
+  for (const kind of ['preorder_offer', 'preorder_waitlist', 'preorder_due', 'preorder_lapsed', 'preorder_decide']) {
+    assert.equal(categoryOf(kind), 'orders', kind);
+  }
+  assert.equal(categoryOf('preorder_nearly'), 'drops');
 });
 
 await check('a message to a store says it reached the store, by name, and opens that conversation', async () => {

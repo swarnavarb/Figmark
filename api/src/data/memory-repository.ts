@@ -806,6 +806,7 @@ export class MemoryRepository implements Repository {
     return [...this.listings.values()].filter(({ preOrder: pre }) => pre && !pre.closedAt && (
       (pre.cutoffAt <= nowIso && !pre.filledAt && !pre.proceededShortAt && !pre.decisionDueAt)
       || (Boolean(pre.decisionDueAt) && pre.decisionDueAt! <= nowIso)
+      || (Boolean(pre.offerCheckAt) && pre.offerCheckAt! <= nowIso)
     )).slice(0, limit);
   }
 

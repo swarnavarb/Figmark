@@ -966,6 +966,7 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
     quantityMode?: 'fixed' | 'multiple';
     expiresAt?: string | null;
     advancePercent?: number | null;
+    advanceFlatMinor?: number | null;
     shippingMinor?: number | null;
     offers?: unknown;
     affiliateMinor?: number | null;
@@ -1255,7 +1256,8 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
             fillThreshold: Math.round(body.preOrder.fillThreshold),
             filledCount: 0,
             cutoffAt: new Date(body.preOrder.cutoffAt).toISOString(),
-            whenShort: body.preOrder.whenShort ?? 'cancel',
+            // Short at the close: ask the seller, unless they chose otherwise.
+            whenShort: body.preOrder.whenShort ?? 'ask',
             // The waitlist is on unless the seller turns it off.
             whenFull: body.preOrder.whenFull ?? 'waitlist',
             // More than one place per buyer, unless the seller turns it off.
@@ -1843,6 +1845,7 @@ async function createOrder(request: HttpRequest, _context: InvocationContext) {
     status: 'pending_payment',
     paymentStatus: 'unpaid',
     advancePercent: listing.advancePercent ?? null,
+    advanceFlatMinor: listing.advanceFlatMinor ?? null,
     deliveryEta: listing.deliveryEta ?? null,
     payments: [],
     credits: [],
@@ -2044,6 +2047,8 @@ function listingTerms(body: {
   quantityMode?: 'fixed' | 'multiple';
   expiresAt?: string | null;
   advancePercent?: number | null;
+  /** A flat advance per item, in paise; null or 0 turns it off. Wins over the percentage. */
+  advanceFlatMinor?: number | null;
   /** Commission per unit sold, in paise; null or 0 turns it off. */
   affiliateMinor?: number | null;
   /** What a buyer through a link saves per unit, in paise; null or 0 turns it off. */
@@ -2056,8 +2061,8 @@ function listingTerms(body: {
   offers?: unknown;
   /** A deal that ends in a new price; checked by `afterDealRefusal` before it gets here. */
   afterDeal?: { at?: string; priceMinor?: number } | null;
-}, priceMinor: number, previous?: Listing['affiliate']): Partial<Pick<Listing, 'quantityMode' | 'expiresAt' | 'advancePercent' | 'affiliate' | 'shippingMinor' | 'offers' | 'deliveryEta' | 'afterDeal'>> {
-  const terms: Partial<Pick<Listing, 'quantityMode' | 'expiresAt' | 'advancePercent' | 'affiliate' | 'shippingMinor' | 'offers' | 'deliveryEta' | 'afterDeal'>> = {};
+}, priceMinor: number, previous?: Listing['affiliate']): Partial<Pick<Listing, 'quantityMode' | 'expiresAt' | 'advancePercent' | 'advanceFlatMinor' | 'affiliate' | 'shippingMinor' | 'offers' | 'deliveryEta' | 'afterDeal'>> {
+  const terms: Partial<Pick<Listing, 'quantityMode' | 'expiresAt' | 'advancePercent' | 'advanceFlatMinor' | 'affiliate' | 'shippingMinor' | 'offers' | 'deliveryEta' | 'afterDeal'>> = {};
   if (body.deliveryEta !== undefined) {
     const eta = cleanEta(body.deliveryEta);
     if (eta) terms.deliveryEta = eta;
@@ -2085,6 +2090,12 @@ function listingTerms(body: {
   if (body.advancePercent !== undefined) {
     const percent = Math.round(Number(body.advancePercent) || 0);
     terms.advancePercent = percent > 0 && percent < 100 ? percent : null;
+  }
+  // A flat amount per item, less than the price; it takes the place of a percentage.
+  if (body.advanceFlatMinor !== undefined) {
+    const flat = Math.round(Number(body.advanceFlatMinor) || 0);
+    terms.advanceFlatMinor = flat >= 100 && flat < priceMinor ? flat : null;
+    if (terms.advanceFlatMinor) terms.advancePercent = null;
   }
   if (body.afterDeal !== undefined) {
     terms.afterDeal = body.afterDeal
@@ -2219,7 +2230,7 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
     title?: string; description?: string; priceMinor?: number; quantityAvailable?: number;
     /** The stock the seller's form showed, so the new number is read as a change from it. */
     quantityWas?: number;
-    quantityMode?: 'fixed' | 'multiple'; expiresAt?: string | null; advancePercent?: number | null; shippingMinor?: number | null; offers?: unknown;
+    quantityMode?: 'fixed' | 'multiple'; expiresAt?: string | null; advancePercent?: number | null; advanceFlatMinor?: number | null; shippingMinor?: number | null; offers?: unknown;
     /** A limited time deal that ends in a new price: when, and at what. Null takes it off. */
     afterDeal?: { at?: string; priceMinor?: number } | null;
     affiliateMinor?: number | null;
