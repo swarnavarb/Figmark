@@ -17,7 +17,7 @@ import { CategoryFields } from '../components/CategoryFields';
 import { countryFlag } from '@shared/countries';
 import { CONDITION_TAGS, SOURCING_LABELS, type Sourcing } from '@shared/enums';
 import { lotIsDone, lotPhase } from '@shared/fulfilment';
-import { isTakingBookings, preOrderView } from '@shared/preorder';
+import { bookingsClosed, isTakingBookings, preOrderView } from '@shared/preorder';
 import { listingRarity } from '@shared/quest';
 import { LotName, LotPhaseBadge, lotLabel } from '../components/LotName';
 import { useUndo } from '../components/Undo';
@@ -54,7 +54,7 @@ import { RestockChoice } from '../components/RestockChoice';
 import { ConditionTag } from '../components/ConditionTag';
 import { SlideToConfirm } from '../components/SlideToConfirm';
 import { Spinner } from '../components/Spinner';
-import { EXPIRY_WARNING_HOURS, REFUND_ORIGIN_LABELS, expiresSoon, isExpired, isLowStock } from '@shared/payments';
+import { EXPIRY_WARNING_HOURS, REFUND_ORIGIN_LABELS, expiresSoon, isExpired, isLowStock, isOffSale } from '@shared/payments';
 import { isOpen, waitingOnShop } from '../engage';
 import {
   AdvanceStrip, DropTag, EditListingDialog, ExpiryChip, StockChip, TermsFields, termsDraft, termsFromTemplate, termsProblem, termsToTemplate,
@@ -1473,7 +1473,7 @@ const ITEM_SORTS: { id: ItemSort; label: string }[] = [
 /** A narrower look at the shelf, reached from a count above it. */
 const FINDS: Record<string, { label: string; test: (listing: Listing) => boolean }> = {
   low: { label: 'Low on stock', test: (listing) => isLowStock(listing) },
-  ending: { label: `Ending in ${EXPIRY_WARNING_HOURS}h`, test: (listing) => expiresSoon(listing) },
+  ending: { label: `Ending in ${EXPIRY_WARNING_HOURS}h`, test: (listing) => !isOffSale(listing) && expiresSoon(listing) },
   // The shop coach's "need more detail": fewer than three photos, or a description too short to say much.
   thin: { label: 'Needs more detail', test: (listing) => listing.photos.length < 3 || (listing.description ?? '').trim().length < 60 },
 };
@@ -1534,9 +1534,10 @@ function MyItems({ store }: { store: StoreAccess }) {
   if (error) return <ErrorNotice message={error} />;
 
   const all = data?.listings ?? [];
-  // Expired is read off the clock; sold out only ever applies to a counted item.
+  // Expired is read off the clock, and takes in a pre-order whose bookings
+  // closed; sold out only ever applies to a counted item.
   const shelfOf = (listing: Listing): Shelf =>
-    listing.status === 'draft' ? 'drafts' : isExpired(listing) ? 'expired' : listing.status === 'sold_out' ? 'sold_out' : 'available';
+    listing.status === 'draft' ? 'drafts' : isOffSale(listing) ? 'expired' : listing.status === 'sold_out' ? 'sold_out' : 'available';
   const counts = { available: 0, expired: 0, sold_out: 0, drafts: 0 };
   for (const listing of all) counts[shelfOf(listing) as keyof typeof counts] += 1;
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -1672,7 +1673,17 @@ function MyItems({ store }: { store: StoreAccess }) {
           )}
           {shelf === 'expired' && (
             <button type="button" className="btn btn--sm" disabled={bulkBusy || chosen.length === 0}
-              onClick={() => void applyToPicked('back on sale', (listing) => ({ id: listing.id, edit: { expiresAt: null } }))}>
+              onClick={() => {
+                // Clearing the expiry cannot reopen a pre-order: its booking cutoff
+                // has passed. That is moved on the listing, under its pre-order.
+                const closed = chosen.filter((listing) => listing.preOrder && bookingsClosed(listing.preOrder));
+                if (closed.length > 0) {
+                  setNotice(null);
+                  setBulkError(`${closed.map((listing) => listing.title).join(', ')}: bookings closed. Open ${closed.length === 1 ? 'it' : 'each'} and extend the booking cutoff to sell again, or unpick ${closed.length === 1 ? 'it' : 'them'}.`);
+                  return;
+                }
+                void applyToPicked('back on sale', (listing) => ({ id: listing.id, edit: { expiresAt: null } }));
+              }}>
               Make available again
             </button>
           )}
@@ -1950,7 +1961,7 @@ function ShelfCard({ listing, onEdit, onOpenLot, onTag, picked, onPick }: {
   const tier = rarity.tier;
   const view = listing.preOrder ? preOrderView(listing.preOrder) : null;
   const sourcing = listing.sourcing;
-  const expired = isExpired(listing);
+  const expired = isOffSale(listing);
   return (
     <Link to={`/listing/${listing.id}`} className={`qloot qloot--${tier ?? 'plain'}${picked ? ' qpicked' : ''}`}
       aria-pressed={picked === undefined ? undefined : picked}

@@ -4659,6 +4659,28 @@ await check('the pre-order clock closes a campaign whose cutoff passed with nobo
   assert.ok(!(await repository.listPreOrdersDue(new Date().toISOString(), 1000)).some((l) => l.id === id));
 });
 
+await check('a pre-order whose bookings closed is off sale: out of the feed though its listing runs on', async () => {
+  const { isOffSale } = await import(new URL('../api/dist/shared/payments.js', import.meta.url));
+  const { feedCards: cardsOf } = await import(new URL('catalog-routes.js', fns));
+  const repository = await getRepository();
+  const id = await openCampaign(10);
+  const inFeed = async () => (await cardsOf(repository, [await repository.getListing(id)], new Set())).some((c) => c.id === id);
+  assert.ok(await inFeed(), 'open for bookings, it is on sale');
+
+  // Bookings close with the listing itself still an hour from its end.
+  const listing = await repository.getListing(id);
+  await repository.updateListing({ ...listing, expiresAt: new Date(Date.now() + 3_600_000).toISOString() });
+  await expireCampaign(id);
+  const closed = await repository.getListing(id);
+  assert.ok(isOffSale(closed), 'cutoff passed is off sale');
+  assert.ok(!(await inFeed()), 'and out of the feed');
+
+  const ahead = { expiresAt: closed.expiresAt, preOrder: { ...closed.preOrder, cutoffAt: new Date(Date.now() + 86_400_000).toISOString() } };
+  assert.ok(!isOffSale(ahead), 'a cutoff still ahead is on sale');
+  assert.ok(isOffSale({ ...ahead, preOrder: { ...ahead.preOrder, closedAt: new Date().toISOString() } }), 'a called-off campaign is not');
+  assert.ok(isOffSale({ expiresAt: new Date(Date.now() - 1000).toISOString(), preOrder: null }), 'plain expiry still counts');
+});
+
 await check('a share link credits somebody who booked, and nobody else', async () => {
   const id = await openCampaign(10);
   const recruiter = await newBuyer('Credit Recruiter');

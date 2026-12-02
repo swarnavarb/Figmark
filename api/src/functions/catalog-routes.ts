@@ -32,7 +32,7 @@ import { personRef } from '../../../shared/parties.js';
 import { REACTIONS, REACTION_META, isReaction, type ReactionKind } from '../../../shared/social.js';
 import { actorName, andOthers, gistOf, toWhom, whose } from '../../../shared/notifications.js';
 import { notify, storeCrew } from './notify.js';
-import { isExpired, isMultiple } from '../../../shared/payments.js';
+import { isExpired, isMultiple, isOffSale } from '../../../shared/payments.js';
 import { afterDealProblem, dealEndsAt } from '../../../shared/deals.js';
 import { cleanEta, etaProblem, type DeliveryEta } from '../../../shared/delivery-eta.js';
 import { cleanCostSheet } from '../../../shared/profit.js';
@@ -188,7 +188,7 @@ async function feed(request: HttpRequest, _context: InvocationContext) {
   ]);
   const likedIds = new Set(liked);
   // Expired is read off the clock, so it is filtered here rather than stored.
-  const listings = catalog.filter((listing) => !isExpired(listing));
+  const listings = catalog.filter((listing) => !isOffSale(listing));
   // A shop that stopped taking orders leaves the Shop feed and search; its
   // own page (asked for with ?seller=) still shows everything it has up.
   const all = await feedCards(repository, listings, likedIds, { keepStopped: Boolean(request.query.get('seller')) });
@@ -235,7 +235,7 @@ export async function feedCards(
   repository: Awaited<ReturnType<typeof getRepository>>, catalog: readonly Listing[], likedIds: ReadonlySet<string>,
   { keepStopped = false }: { keepStopped?: boolean } = {},
 ) {
-  const listings = catalog.filter((listing) => !isExpired(listing));
+  const listings = catalog.filter((listing) => !isOffSale(listing));
   // Only the lots these listings ride in, not every lot on the site.
   const lotKeys = [...new Map(listings.filter((l) => l.lotId).map((l) => [l.lotId!, l.sellerId])).entries()];
   const [sellers, lots] = await Promise.all([
@@ -463,7 +463,7 @@ async function similarListings(request: HttpRequest, _context: InvocationContext
 
   const tags = new Set(listing.tags.map((tag) => tag.toLowerCase()));
   const pool = (await repository.listListings({})).filter((entry) =>
-    entry.id !== listing.id && !isExpired(entry) && !entry.privateFor);
+    entry.id !== listing.id && !isOffSale(entry) && !entry.privateFor);
   const score = (entry: Listing) =>
     (entry.category === listing.category ? 10 : 0)
     + entry.tags.filter((tag) => tags.has(tag.toLowerCase())).length * 4
@@ -1439,7 +1439,7 @@ async function bumpListing(request: HttpRequest, _context: InvocationContext) {
   const owner = await repository.getUserById(listing.sellerId);
   const allowed = owner && (owner.sellerProfile ? can(owner, principal.id, 'listings') : owner.id === principal.id);
   if (!owner || !allowed) return error(403, 'forbidden', 'Only the seller can bump this item.');
-  if (listing.status !== 'active' || isExpired(listing)) return error(409, 'not_active', 'Only a live item can be bumped.');
+  if (listing.status !== 'active' || isOffSale(listing)) return error(409, 'not_active', 'Only a live item can be bumped.');
 
   const presser = owner.id === principal.id ? owner : await repository.getUserById(principal.id);
   const shopLeft = owner.sellerProfile?.growth?.spotlights ?? 0;
@@ -1964,8 +1964,8 @@ async function mySaved(request: HttpRequest, _context: InvocationContext) {
       liked: true,
       seller: sellerById.get(listing.sellerId) ?? null,
       estimatedDispatchAt: null,
-      // Sold out or past its date: still yours to look back at, but not buyable.
-      gone: listing.status !== 'active' || isExpired(listing),
+      // Sold out, past its date or bookings closed: still yours to look back at, but not buyable.
+      gone: listing.status !== 'active' || isOffSale(listing),
     })),
   });
 }
