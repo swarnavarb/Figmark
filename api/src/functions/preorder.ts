@@ -29,6 +29,9 @@ type Repo = Awaited<ReturnType<typeof getRepository>>;
 /** How long somebody accepted off the waitlist has to buy their place. */
 export const OFFER_HOURS = 24;
 
+/** How long before an accepted place runs out its buyer is reminded, once. */
+export const OFFER_REMIND_HOURS = 3;
+
 /** How close to the cutoff the one last call goes out. */
 export const LAST_CALL_HOURS = 24;
 
@@ -347,6 +350,27 @@ export async function reconcilePreOrder(
   const { next, names } = work;
   const settled = () => Boolean(next.closedAt);
 
+  // Accepted and nearly out of time: one reminder, so a place is not lost to a
+  // notification read too late.
+  const reminded: Pledge[] = [];
+  for (const pledge of counts(pledges, orders).live) {
+    const due = pledge.offerDueAt ? Date.parse(pledge.offerDueAt) : NaN;
+    if (pledge.remindedAt || !Number.isFinite(due) || due <= now.getTime()) continue;
+    if (due - now.getTime() > OFFER_REMIND_HOURS * 3_600_000) continue;
+    pledge.remindedAt = work.iso;
+    pledge.updatedAt = work.iso;
+    await repository.savePledge(pledge);
+    reminded.push(pledge);
+  }
+  if (reminded.length > 0) {
+    await notify(repository, reminded.map((pledge) => pledge.userId), {
+      kind: 'preorder_due',
+      title: `A few hours left to buy your place in ${names.item}`,
+      body: `${names.shop} accepted you off the waitlist. Buy it before the time runs out, or it goes to someone else.`,
+      link: names.link,
+    });
+  }
+
   // Accepted off the waitlist and not bought in time: the place is let go.
   // Who gets it next is the seller's call, from the waitlist.
   const lapsed: Pledge[] = [];
@@ -489,8 +513,14 @@ export function closeDuePreOrdersSoon(repository: Repo, now = Date.now()): void 
 
 /** Write the campaign back when anything about it moved. */
 async function save(work: Working, was: PreOrder): Promise<{ listing: Listing; pledges: Pledge[]; orders: Order[] }> {
-  const { pledgedCount, waitlistCount, filledCount } = counts(work.pledges, work.orders);
-  const next: PreOrder = { ...work.next, filledCount, pledgedCount, waitlistCount };
+  const { pledgedCount, waitlistCount, filledCount, live } = counts(work.pledges, work.orders);
+  // When the clock next has something to do for an accepted place: remind, or let it go.
+  const checks = live
+    .filter((pledge) => pledge.offerDueAt)
+    .map((pledge) => Date.parse(pledge.offerDueAt!) - (pledge.remindedAt ? 0 : OFFER_REMIND_HOURS * 3_600_000))
+    .filter(Number.isFinite);
+  const offerCheckAt = checks.length > 0 && !work.next.closedAt ? new Date(Math.min(...checks)).toISOString() : null;
+  const next: PreOrder = { ...work.next, filledCount, pledgedCount, waitlistCount, offerCheckAt };
   const keys = new Set([...Object.keys(was), ...Object.keys(next)]) as Set<keyof PreOrder>;
   const changed = [...keys].some((key) => (next[key] ?? null) !== (was[key] ?? null))
     || (work.expiresAt ?? null) !== (work.listing.expiresAt ?? null);

@@ -6,7 +6,7 @@ import { DEAL_DEFAULT_HOURS, DEAL_HOUR_CHOICES, DEAL_MAX_HOURS } from '@shared/d
 import { ETA_MAX_DAYS, etaLabel, etaProblem, type DeliveryEta } from '@shared/delivery-eta';
 import {
   PAYMENT_KIND_LABELS, PAYMENT_METHOD_LABELS, REFUND_ORIGIN_LABELS, availabilityLabel, creditIsLive, creditLeft, expiresSoon, isExpired,
-  isMultiple, methodOf, orderMoney, timeLeft,
+  advanceLabel, hasAdvance, isMultiple, methodOf, orderMoney, timeLeft,
 } from '@shared/payments';
 import { Link } from 'react-router-dom';
 import { ApiRequestError, api, type NewPost, type PhotoDraft } from '../api';
@@ -68,9 +68,10 @@ export function DropTag({ on }: { on: boolean | undefined }) {
 }
 
 /** The highlighted line under a card's picture: this can be booked with part of the price. */
-export function AdvanceStrip({ percent }: { percent: number | null | undefined }) {
-  if (!percent) return null;
-  return <span className="advstrip">💸 Booking Amt · {percent}%</span>;
+export function AdvanceStrip({ percent, flatMinor }: { percent: number | null | undefined; flatMinor?: number | null }) {
+  const label = advanceLabel({ advancePercent: percent, advanceFlatMinor: flatMinor });
+  if (!label) return null;
+  return <span className="advstrip">💸 Booking Amt · {label}</span>;
 }
 
 /** Total, paid, balance and credit: the four numbers that must never be ambiguous. */
@@ -188,7 +189,11 @@ export interface TermsDraft {
   /** In rupees: the price once the deal is over. */
   thenPrice?: string;
   advance: boolean;
+  /** A share of the price, or a flat amount per item. */
+  advanceMode: 'percent' | 'flat';
   advancePercent: string;
+  /** In rupees, per item. */
+  advanceFlat: string;
   /** Pay a commission to whoever brings the buyer through their own link. */
   affiliate: boolean;
   /** In rupees, per unit sold. */
@@ -216,7 +221,7 @@ export interface TermsDraft {
   spreadLater?: NewPost | null;
 }
 
-export function termsDraft(listing?: Partial<Terms & Pick<Listing, 'advancePercent' | 'affiliate' | 'priceMinor' | 'shippingMinor' | 'offers' | 'deliveryEta'>>): TermsDraft {
+export function termsDraft(listing?: Partial<Terms & Pick<Listing, 'advancePercent' | 'advanceFlatMinor' | 'affiliate' | 'priceMinor' | 'shippingMinor' | 'offers' | 'deliveryEta'>>): TermsDraft {
   const commission = affiliateUnitMinor(listing?.affiliate, listing?.priceMinor ?? 0);
   const off = commission > 0 ? linkDiscountMinor(listing?.affiliate) : 0;
   return {
@@ -228,8 +233,10 @@ export function termsDraft(listing?: Partial<Terms & Pick<Listing, 'advancePerce
       : listing?.expiresAt ? { at: listing.expiresAt, days: String(daysUntil(listing.expiresAt)) } : null,
     then: listing?.afterDeal ? 'price' : 'end',
     thenPrice: listing?.afterDeal ? String(listing.afterDeal.priceMinor / 100) : '',
-    advance: Boolean(listing?.advancePercent),
+    advance: hasAdvance(listing),
+    advanceMode: listing?.advanceFlatMinor ? 'flat' : 'percent',
     advancePercent: String(listing?.advancePercent ?? 20),
+    advanceFlat: listing?.advanceFlatMinor ? String(listing.advanceFlatMinor / 100) : '',
     affiliate: commission > 0,
     affiliateAmount: commission > 0 ? String(commission / 100) : '50',
     affiliateOff: off > 0,
@@ -256,6 +263,7 @@ export function termsToTemplate(draft: TermsDraft): TemplateTerms {
     quantityMode: draft.quantityMode,
     quantity: Math.max(1, Number(draft.quantity) || 1),
     advancePercent: body.advancePercent,
+    advanceFlatMinor: body.advanceFlatMinor,
     limitedDays: draft.limited ? Math.max(1, Number(draft.days) || 7) : null,
     allowMultiple: false,
     shippingMinor: shippingMinorOf(draft),
@@ -273,8 +281,10 @@ export function termsFromTemplate(draft: TermsDraft, terms: TemplateTerms | null
     ...draft,
     quantityMode: terms.quantityMode,
     quantity: String(terms.quantity),
-    advance: terms.advancePercent != null,
+    advance: terms.advancePercent != null || Boolean(terms.advanceFlatMinor),
+    advanceMode: terms.advanceFlatMinor ? 'flat' : 'percent',
     advancePercent: String(terms.advancePercent ?? 20),
+    advanceFlat: terms.advanceFlatMinor ? String(terms.advanceFlatMinor / 100) : draft.advanceFlat,
     limited: terms.limitedDays != null,
     days: String(terms.limitedDays ?? 7),
     was: null,
@@ -323,7 +333,8 @@ export function termsBody(draft: TermsDraft) {
     expiresAt: !draft.limited || draft.then === 'price' ? null : dealEndOf(draft),
     afterDeal: draft.limited && draft.then === 'price'
       ? { at: dealEndOf(draft), priceMinor: Math.round((Number(draft.thenPrice) || 0) * 100) } : null,
-    advancePercent: draft.advance ? Math.min(99, Math.max(1, Number(draft.advancePercent) || 20)) : null,
+    advancePercent: draft.advance && draft.advanceMode === 'percent' ? Math.min(99, Math.max(1, Number(draft.advancePercent) || 20)) : null,
+    advanceFlatMinor: draft.advance && draft.advanceMode === 'flat' ? Math.max(100, Math.round((Number(draft.advanceFlat) || 0) * 100)) : null,
     affiliateMinor: draft.affiliate ? Math.max(100, Math.round((Number(draft.affiliateAmount) || 0) * 100)) : null,
     affiliateOffMinor: draft.affiliate && draft.affiliateOff
       ? Math.max(100, Math.round((Number(draft.affiliateOffAmount) || 0) * 100)) : null,
@@ -390,11 +401,34 @@ export function TermsFields({ value, onChange, preOrder = false, onShowPreOrder,
         <ToggleRow icon="💳" title="Accept an advance" hint="Buyers pay part now, the rest later."
           checked={value.advance} onChange={(advance) => set({ advance })} />
         {value.advance && (
-          <label className="field">
-            <span>Advance (% of the price)</span>
-            <input type="number" inputMode="decimal" min="1" max="99" value={value.advancePercent}
-              onChange={(e) => set({ advancePercent: e.target.value })} />
-          </label>
+          <div className="advpick">
+            <div className="advpick__modes" role="radiogroup" aria-label="How the advance is set">
+              <button type="button" role="radio" aria-checked={value.advanceMode === 'percent'}
+                className={`advpick__mode${value.advanceMode === 'percent' ? ' is-on' : ''}`}
+                onClick={() => set({ advanceMode: 'percent' })}>% of the price</button>
+              <button type="button" role="radio" aria-checked={value.advanceMode === 'flat'}
+                className={`advpick__mode${value.advanceMode === 'flat' ? ' is-on' : ''}`}
+                onClick={() => set({ advanceMode: 'flat' })}>Flat amount</button>
+            </div>
+            {value.advanceMode === 'percent' ? (
+              <label className="field">
+                <span>Advance (% of the price)</span>
+                <input type="number" inputMode="decimal" min="1" max="99" value={value.advancePercent}
+                  onChange={(e) => set({ advancePercent: e.target.value })} />
+              </label>
+            ) : (
+              <label className="field">
+                <span>Advance (₹ per item)</span>
+                <input type="number" inputMode="decimal" min="1" step="1" placeholder="500" value={value.advanceFlat}
+                  onChange={(e) => set({ advanceFlat: e.target.value })} />
+                {priceMinor ? (
+                  Math.round((Number(value.advanceFlat) || 0) * 100) >= priceMinor
+                    ? <small className="advpick__err">Keep it below the price, or buyers just pay in full.</small>
+                    : <small className="faint">Buyers pay this per item now, the rest later.</small>
+                ) : null}
+              </label>
+            )}
+          </div>
         )}
       </LBox>
 

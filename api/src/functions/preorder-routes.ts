@@ -251,7 +251,48 @@ async function decide(request: HttpRequest, _context: InvocationContext) {
   return json(200, await rosterOf(repository, result.listing, result.pledges, result.orders, user.id, true));
 }
 
+/**
+ * GET /api/me/waitlist - every pre-order waitlist the signed-in buyer is on,
+ * for My Purchases: where they stand, or that the seller accepted them and
+ * when to buy by. Newest first.
+ */
+async function myWaitlist(request: HttpRequest, _context: InvocationContext) {
+  const auth = await getAuthService();
+  const user = await auth.requireAuth(request);
+  const repository = await getRepository();
+
+  const ids = [...new Set(await repository.listPledgedListingIds(user.id))];
+  const rows = [];
+  for (const id of ids) {
+    const listing = await repository.getListing(id);
+    if (!listing?.preOrder || listing.preOrder.closedAt) continue;
+    const pledges = await repository.listPledges(id);
+    const waiting = pledges.filter(isWaiting).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const mine = pledges.find((entry) => entry.userId === user.id && (isWaiting(entry) || holdsPlace(entry)));
+    if (!mine) continue;
+    const seller = await repository.getUserById(listing.sellerId);
+    const photos = listing.photos ?? [];
+    rows.push({
+      listingId: listing.id,
+      title: listing.title,
+      photo: (photos.find((photo) => photo.isPrimary) ?? photos[0])?.url ?? null,
+      shopName: seller?.sellerProfile?.storefrontName ?? seller?.displayName ?? 'The shop',
+      priceMinor: listing.priceMinor,
+      currency: listing.currency,
+      units: mine.units,
+      accepted: holdsPlace(mine),
+      // Where they stand, counting from 1; null once accepted.
+      position: isWaiting(mine) ? waiting.findIndex((entry) => entry.id === mine.id) + 1 : null,
+      dueAt: holdsPlace(mine) ? mine.offerDueAt ?? null : null,
+      joinedAt: mine.createdAt,
+    });
+  }
+  rows.sort((a, b) => b.joinedAt.localeCompare(a.joinedAt));
+  return json(200, { entries: rows });
+}
+
 export const preOrderReadRoute = handler(read);
+export const myWaitlistRoute = handler(myWaitlist);
 export const preOrderWaitlistRoute = handler(waitlist);
 export const preOrderEditRoute = handler(edit);
 export const preOrderDecideRoute = handler(decide);
@@ -261,4 +302,5 @@ const anon = { authLevel: 'anonymous' } as const;
 app.http('preorder-read', { ...anon, methods: ['GET'], route: 'listings/{id}/preorder', handler: preOrderReadRoute });
 app.http('preorder-waitlist', { ...anon, methods: ['POST'], route: 'listings/{id}/waitlist', handler: preOrderWaitlistRoute });
 app.http('preorder-edit', { ...anon, methods: ['POST'], route: 'listings/{id}/preorder/edit', handler: preOrderEditRoute });
+app.http('me-waitlist', { ...anon, methods: ['GET'], route: 'me/waitlist', handler: myWaitlistRoute });
 app.http('preorder-decide', { ...anon, methods: ['POST'], route: 'listings/{id}/preorder/decide', handler: preOrderDecideRoute });

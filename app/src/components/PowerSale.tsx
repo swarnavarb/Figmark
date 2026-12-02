@@ -570,6 +570,7 @@ function PowerSaleBuilderOpen() {
             expiresAt: null,
             limitedDays: own.terms.limited ? Math.max(1, Number(own.terms.days) || 2) : null,
             advancePercent: terms.advancePercent,
+            advanceFlatMinor: terms.advanceFlatMinor,
             deliveryEta: terms.deliveryEta,
           };
         }),

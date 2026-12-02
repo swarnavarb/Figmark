@@ -70,6 +70,8 @@ export interface TemplateTerms {
   quantityMode: 'fixed' | 'multiple';
   quantity: number;
   advancePercent: number | null;
+  /** A flat advance per item, in paise, in place of the percentage; absent on older quick fills. */
+  advanceFlatMinor?: number | null;
   /** A limited time deal's length in days; null when it is not one. */
   limitedDays: number | null;
   /** Days from order to delivery the filled items promise; absent on older quick fills. */
