@@ -1679,7 +1679,7 @@ function MyItems({ store }: { store: StoreAccess }) {
                 const closed = chosen.filter((listing) => listing.preOrder && bookingsClosed(listing.preOrder));
                 if (closed.length > 0) {
                   setNotice(null);
-                  setBulkError(`${closed.map((listing) => listing.title).join(', ')}: bookings closed. Open ${closed.length === 1 ? 'it' : 'each'} and extend the booking cutoff to sell again, or unpick ${closed.length === 1 ? 'it' : 'them'}.`);
+                  setBulkError(`${closed.map((listing) => listing.title).join(', ')}: bookings closed. Open ${closed.length === 1 ? 'it' : 'each'} and tap Reopen bookings to start a fresh run on the same listing, or unpick ${closed.length === 1 ? 'it' : 'them'}.`);
                   return;
                 }
                 void applyToPicked('back on sale', (listing) => ({ id: listing.id, edit: { expiresAt: null } }));

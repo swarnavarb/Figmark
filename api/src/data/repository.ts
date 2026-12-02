@@ -76,6 +76,12 @@ export interface CatalogQuery {
    * list is how a row outlives the account that made it.
    */
   includeHidden?: boolean;
+  /**
+   * Sold out too, not only active: for a search, which shows what has ended
+   * after what can be bought. Still never a draft, an archived item or one
+   * hidden behind a members' window.
+   */
+  withEnded?: boolean;
   /** The most an item may cost, in paise. Absent, zero or less means no ceiling. */
   maxPriceMinor?: number;
   /** The least an item may cost, in paise. Absent, zero or less means no floor. */

@@ -8,6 +8,7 @@ import { orderMoney, rupees } from '../../../shared/payments.js';
 import {
   DECISION_HOURS, FULL_RULES, WAITLIST_DECIDE_DAYS, waitlistDecideBy, NEARLY_FRACTION, SHORT_RULES, cutoffProblem, fullRuleOf, isGoingAhead, preOrderView,
   shortRuleOf, thresholdProblem, releaseProblem, releaseWindow, etaStartOf, monthIso, type PreOrderState, type PreOrderView,
+  inRound,
 } from '../../../shared/preorder.js';
 import type { getRepository } from '../data/index.js';
 import { callOffOrder } from './call-off.js';
@@ -118,6 +119,21 @@ const unpaidBooking = (order: Order): boolean =>
  * the "it filled" notices and the accepted places move now rather than on the
  * next read. Never fails the payment that called it.
  */
+/**
+ * The waitlist and orders of the campaign's current run. A reopened campaign
+ * counts, closes and refunds only what came after it opened; earlier runs'
+ * orders go on as they were.
+ */
+export async function roundRows(repository: Repo, listing: Pick<Listing, 'id' | 'preOrder'>): Promise<{ entries: WaitlistEntry[]; orders: Order[] }> {
+  const [entries, orders] = await Promise.all([repository.listWaitlist(listing.id), repository.listOrdersForListing(listing.id)]);
+  return {
+    entries: entries.filter((entry) => inRound(listing.preOrder, entry.createdAt)),
+    // An order belongs to the run it was placed in: a checkout started before
+    // a reopen and placed after it is a booking in the new run.
+    orders: orders.filter((order) => inRound(listing.preOrder, order.placedAt ?? order.createdAt)),
+  };
+}
+
 export async function preOrderMoneyMoved(repository: Repo, orders: readonly Pick<Order, 'listingId'>[]): Promise<void> {
   for (const listingId of new Set(orders.map((order) => order.listingId))) {
     try {
@@ -354,10 +370,7 @@ export async function reconcilePreOrder(
   listing: Listing,
   options: { actorId?: string; now?: Date } = {},
 ): Promise<{ listing: Listing; entries: WaitlistEntry[]; orders: Order[] }> {
-  const [entries, orders] = await Promise.all([
-    repository.listWaitlist(listing.id),
-    repository.listOrdersForListing(listing.id),
-  ]);
+  const { entries, orders } = await roundRows(repository, listing);
 
   const preOrder = listing.preOrder;
   if (!preOrder) return { listing, entries, orders };
@@ -558,7 +571,62 @@ export type SellerAction =
   /** Accept one person off the waitlist by `entryId`, or everybody waiting. */
   | { action: 'admit'; entryId?: string }
   /** Reject one person off the waitlist by `entryId`, or everybody waiting. */
-  | { action: 'dismiss'; entryId?: string };
+  | { action: 'dismiss'; entryId?: string }
+  /** A fresh run of bookings on the same listing, once the last one closed. */
+  | { action: 'reopen'; cutoffAt: string };
+
+/**
+ * Open bookings again on the same listing, as a new run.
+ *
+ * Only once bookings have closed: before that, more time is the cutoff moved,
+ * which keeps everything booked. The new run starts at nothing - its count,
+ * its notices, its early birds - while every order from earlier runs carries
+ * on untouched: shipped if it went ahead, refunded if it did not. Never a
+ * second listing: the item, its link, its saves and its reviews stay one.
+ */
+async function reopenPreOrder(
+  repository: Repo,
+  fresh: { listing: Listing; entries: WaitlistEntry[]; orders: Order[] },
+  cutoffAt: string,
+  actorId: string,
+): Promise<{ refusal: string } | { listing: Listing; entries: WaitlistEntry[]; orders: Order[] }> {
+  const { listing } = fresh;
+  const preOrder = listing.preOrder!;
+  const now = new Date();
+  if (!preOrder.closedAt && Date.parse(preOrder.cutoffAt) > now.getTime()) {
+    return { refusal: 'Bookings are still open. To give it more time, move the date bookings close.' };
+  }
+  if (!preOrder.closedAt && preOrder.decisionDueAt) {
+    return { refusal: 'It came up short and is waiting on you: go ahead, give it more time, or cancel.' };
+  }
+  const { live, waiting } = counts(fresh.entries, fresh.orders);
+  if (live.length + waiting.length > 0) {
+    return { refusal: 'Accept or reject everybody on the waitlist first: they joined this run.' };
+  }
+  const problem = cutoffProblem(cutoffAt, now.getTime());
+  if (problem) return { refusal: problem };
+
+  const iso = now.toISOString();
+  const next: PreOrder = {
+    ...preOrder,
+    cutoffAt: new Date(cutoffAt).toISOString(),
+    roundFrom: iso,
+    round: (preOrder.round ?? 1) + 1,
+    filledCount: 0, waitlistCount: 0,
+    filledAt: null, closedAt: null, proceededShortAt: null, decisionDueAt: null,
+    nearlyNotifiedAt: null, lastCallAt: null, waitlistNoticeAt: null, offerCheckAt: null,
+  };
+  const saved = await repository.updateListing({
+    ...listing,
+    preOrder: next,
+    // It comes down with its new bookings, and reads as back on sale meanwhile.
+    expiresAt: next.cutoffAt,
+    status: listing.status === 'sold_out' ? 'active' : listing.status,
+    restockedAt: iso,
+    updatedAt: iso,
+  });
+  return reconcilePreOrder(repository, saved, { actorId, now });
+}
 
 /**
  * A seller's decision, applied and told to the people it affects. Returns a
@@ -575,7 +643,8 @@ export async function sellerDecides(
   const fresh = await reconcilePreOrder(repository, listing, { actorId });
   const preOrder = fresh.listing.preOrder;
   if (!preOrder) return { refusal: 'This item is not being pre-ordered.' };
-  if (preOrder.closedAt) return { refusal: 'That pre-order is over.' };
+  if (decision.action === 'reopen') return reopenPreOrder(repository, fresh, decision.cutoffAt, actorId);
+  if (preOrder.closedAt) return { refusal: 'That pre-order is over. Reopen it to take bookings again.' };
 
   const now = new Date();
   const work: Working = {
@@ -720,12 +789,18 @@ export async function editPreOrder(
   const releaseMoved = (next.releaseAt ?? null) !== (preOrder.releaseAt ?? null)
     || Boolean(next.released) !== Boolean(preOrder.released);
 
-  const expiresAt = listing.expiresAt && edit.cutoffAt !== undefined ? later(listing.expiresAt, next.cutoffAt) : listing.expiresAt;
+  // The listing comes down with its bookings: a new cutoff, earlier or later,
+  // is its new end. Only somebody accepted off the waitlist keeps it up longer,
+  // to pay for their place.
+  const holding = edit.cutoffAt !== undefined
+    && (await roundRows(repository, listing)).entries.some((entry) => holdsPlace(entry));
+  const expiresAt = edit.cutoffAt === undefined ? listing.expiresAt
+    : holding && listing.expiresAt ? later(listing.expiresAt, next.cutoffAt) : next.cutoffAt;
   const saved = await repository.updateListing({ ...listing, preOrder: next, expiresAt });
 
   if (terms || releaseMoved) {
     const names = await namesFor(repository, saved);
-    const [entries, orders] = await Promise.all([repository.listWaitlist(saved.id), repository.listOrdersForListing(saved.id)]);
+    const { entries, orders } = await roundRows(repository, saved);
     const audience = [
       ...entries.filter((entry) => holdsPlace(entry) || isWaiting(entry)).map((entry) => entry.userId),
       ...orders.filter((order) => booking(order) || unpaidBooking(order)).map((order) => order.buyerId),
@@ -833,7 +908,7 @@ export async function shopWaitlist(repository: Repo, listings: readonly Listing[
   for (const listing of listings) {
     const pre = listing.preOrder;
     if (!pre || pre.closedAt || !(pre.waitlistCount ?? 0)) continue;
-    const entries = await repository.listWaitlist(listing.id);
+    const { entries } = await roundRows(repository, listing);
     const waiting = entries.filter(isWaiting).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     const accepted = entries.filter(holdsPlace);
     if (waiting.length === 0 && accepted.length === 0) continue;

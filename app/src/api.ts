@@ -443,6 +443,8 @@ export interface FeedListing extends Listing {
   seller: SellerCard | null;
   /** Inherited from the item's shipment lot; the lot itself stays private. */
   estimatedDispatchAt: string | null;
+  /** In a search only: no longer on sale, and why. Shown after everything that is. */
+  ended?: 'sold_out' | 'expired' | 'bookings_closed';
 }
 
 export interface FeedResponse {
@@ -3339,7 +3341,7 @@ export const api = {
   /** The seller's call: go ahead, cancel, extend, or accept / reject somebody on the waitlist. */
   decidePreOrder: (id: string, body:
     | { action: 'proceed' | 'cancel' }
-    | { action: 'extend'; cutoffAt: string }
+    | { action: 'extend' | 'reopen'; cutoffAt: string }
     | { action: 'admit' | 'dismiss'; entryId?: string }) =>
     post<PreOrderRoster>(`/listings/${encodeURIComponent(id)}/preorder/decide`, body),
 

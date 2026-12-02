@@ -2199,7 +2199,9 @@ export class CosmosRepository implements Repository {
       // The operations console reads everything, because it deletes what an
       // account made and cannot do that from a filtered list. Everybody else
       // gets the catalog: active, and not hidden behind a members' window.
-      clauses.push('c.status = "active"', '(NOT IS_DEFINED(c.unlisted) OR c.unlisted = false)', '(NOT IS_DEFINED(c.feeHold) OR c.feeHold = false)');
+      // A search also shows what sold out, after what is on sale (see withEnded).
+      clauses.push(query.withEnded === true ? '(c.status = "active" OR c.status = "sold_out")' : 'c.status = "active"',
+        '(NOT IS_DEFINED(c.unlisted) OR c.unlisted = false)', '(NOT IS_DEFINED(c.feeHold) OR c.feeHold = false)');
     }
     if (query.sellerId) where('c.sellerId = @seller', '@seller', query.sellerId);
     if (query.category) where('c.category = @cat', '@cat', query.category);

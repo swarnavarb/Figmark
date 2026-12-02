@@ -108,6 +108,10 @@ export const isTakingBookings = (preOrder: PreOrder | null | undefined, now = Da
   return Date.parse(preOrder.cutoffAt) > now;
 };
 
+/** Whether a row made at `at` (an order, a waitlist entry) belongs to the campaign's current run. */
+export const inRound = (preOrder: Pick<PreOrder, 'roundFrom'> | null | undefined, at: string): boolean =>
+  !preOrder?.roundFrom || at >= preOrder.roundFrom;
+
 /**
  * Bookings have closed for good: the cutoff passed, or the campaign ended.
  *
@@ -133,9 +137,10 @@ export function clockEndsAt(
 ): number | null {
   const end = listing.expiresAt ? Date.parse(listing.expiresAt) : null;
   const preOrder = listing.preOrder;
-  if (!preOrder || end === null) return end;
+  if (!preOrder) return end;
   if (!isTakingBookings(preOrder, now)) return null;
-  return Math.min(end, Date.parse(preOrder.cutoffAt));
+  // Its cutoff is a real deadline even on a listing with no end of its own.
+  return Math.min(end ?? Infinity, Date.parse(preOrder.cutoffAt));
 }
 
 /**
