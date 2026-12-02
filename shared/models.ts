@@ -1507,6 +1507,15 @@ export interface PreOrder {
    * turns it off; absent reads as on.
    */
   allowMultiple?: boolean;
+  /**
+   * When this run of bookings opened, on a campaign the seller reopened on the
+   * same listing. Orders and waitlist entries from before it belong to earlier
+   * runs: kept, shipped and refunded as they were, never counted in this one.
+   * Absent on a campaign that was never reopened.
+   */
+  roundFrom?: string | null;
+  /** Which run this is, from 1. Absent reads as 1. */
+  round?: number;
 }
 
 export type PreOrderShortRule = 'cancel' | 'proceed' | 'ask';

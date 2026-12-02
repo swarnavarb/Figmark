@@ -362,7 +362,8 @@ export class MemoryRepository implements Repository {
     // until its members' window closes. The operations console is the one
     // caller that has to see them, because it deletes what an account made.
     let items = [...this.listings.values()].map((l) => this.settled(l)).filter(
-      (l) => query.includeHidden || (l.status === 'active' && !l.unlisted && !l.feeHold),
+      (l) => query.includeHidden
+        || ((l.status === 'active' || (query.withEnded === true && l.status === 'sold_out')) && !l.unlisted && !l.feeHold),
     );
 
     if (query.sellerId) items = items.filter((l) => l.sellerId === query.sellerId);

@@ -4681,6 +4681,89 @@ await check('a pre-order whose bookings closed is off sale: out of the feed thou
   assert.ok(isOffSale({ expiresAt: new Date(Date.now() - 1000).toISOString(), preOrder: null }), 'plain expiry still counts');
 });
 
+await check('a search shows what ended after what is on sale, and browsing shows only what is on sale', async () => {
+  const repository = await getRepository();
+  const make = async (title) => {
+    const made = await createListing(req({ headers: auth, body: { title, priceMinor: 9_000, category: 'Figures', quantityAvailable: 3 } }), ctx);
+    assert.equal(made.status, 201);
+    return made.jsonBody.listing.id;
+  };
+  const gone = await make('Quorvane sold-out figure');
+  const old = await make('Quorvane expired figure');
+  const live = await make('Quorvane boxed figure');
+  const soldOut = await repository.getListing(gone);
+  await repository.updateListing({ ...soldOut, quantityAvailable: 0, status: 'sold_out' });
+  const expired = await repository.getListing(old);
+  await repository.updateListing({ ...expired, expiresAt: new Date(Date.now() - 60_000).toISOString() });
+
+  const found = (await feed(req({ query: { q: 'quorvane' } }), ctx)).jsonBody.listings.filter((l) => [gone, old, live].includes(l.id));
+  assert.deepEqual(found.map((l) => l.id)[0], live, 'what can be bought comes first');
+  assert.equal(found[0].ended, undefined);
+  assert.deepEqual(new Set(found.slice(1).map((l) => l.id)), new Set([gone, old]));
+  assert.equal(found.find((l) => l.id === gone).ended, 'sold_out');
+  assert.equal(found.find((l) => l.id === old).ended, 'expired');
+
+  const browsing = (await feed(req({ query: { limit: '400' } }), ctx)).jsonBody.listings.map((l) => l.id);
+  assert.ok(!browsing.includes(gone) && !browsing.includes(old), 'browsing leaves them out');
+});
+
+await check("a pre-order's listing ends with its bookings: an edit cannot push it past the cutoff", async () => {
+  const repository = await getRepository();
+  const id = await openCampaign(10);
+  const start = await repository.getListing(id);
+  await repository.updateListing({ ...start, expiresAt: start.preOrder.cutoffAt });
+
+  // The edit form sends its day count back on every save; on a pre-order it moves nothing.
+  const later = new Date(Date.now() + 30 * 86_400_000).toISOString();
+  const saved = await editListing(req({ headers: auth, params: { id }, body: { title: 'Group-buy fixture, boxed', expiresAt: later } }), ctx);
+  assert.equal(saved.status, 200);
+  assert.equal((await repository.getListing(id)).expiresAt, start.preOrder.cutoffAt);
+
+  // An earlier cutoff brings the listing's end in with it.
+  const sooner = new Date(Date.now() + 2 * 86_400_000).toISOString();
+  assert.equal((await editPreOrder(req({ headers: auth, params: { id }, body: { cutoffAt: sooner } }), ctx)).status, 200);
+  const moved = await repository.getListing(id);
+  assert.equal(moved.expiresAt, moved.preOrder.cutoffAt);
+  assert.equal(moved.expiresAt, new Date(sooner).toISOString());
+});
+
+await check('a closed pre-order reopens on the same listing as a fresh run, and its old orders carry on', async () => {
+  const repository = await getRepository();
+  const id = await openCampaign(10, 'Reopen fixture');
+  const early = await newBuyer('First Run');
+  await book(early, id, 2);
+  const cutoffNext = () => new Date(Date.now() + 5 * 86_400_000).toISOString();
+
+  // Still open: more time is a moved cutoff, not a new run.
+  const tooSoon = await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'reopen', cutoffAt: cutoffNext() } }), ctx);
+  assert.equal(tooSoon.status, 409);
+  assert.match(tooSoon.jsonBody.message, /still open/);
+
+  await expireCampaign(id);
+  const over = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
+  assert.equal(over.state, 'closed');
+  const oldOrders = (await repository.listOrdersForListing(id)).map((o) => [o.id, o.status]);
+  const shelf = (await repository.listListings({ sellerId: 'usr_demo', limit: 10_000, includeHidden: true })).length;
+
+  const reopened = await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'reopen', cutoffAt: cutoffNext() } }), ctx);
+  assert.equal(reopened.status, 200);
+  const fresh = reopened.jsonBody.preOrder;
+  assert.equal(fresh.committed, 0, 'the count starts again');
+  assert.equal(fresh.closedAt, null);
+  assert.notEqual(fresh.state, 'closed');
+
+  const listing = await repository.getListing(id);
+  assert.equal(listing.preOrder.round, 2);
+  assert.equal(listing.expiresAt, listing.preOrder.cutoffAt, 'it comes down with its new bookings');
+  assert.equal((await repository.listListings({ sellerId: 'usr_demo', limit: 10_000, includeHidden: true })).length, shelf, 'no second listing');
+  assert.deepEqual((await repository.listOrdersForListing(id)).map((o) => [o.id, o.status]), oldOrders, 'the last run is untouched');
+  assert.equal((await noticesFor(early.id)).filter((r) => r.kind === 'preorder_closed').length, 1, 'told once, not again');
+
+  // The new run counts only its own bookings.
+  await book(await newBuyer('Second Run'), id);
+  assert.equal((await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder.committed, 1);
+});
+
 await check('a share link credits somebody who booked, and nobody else', async () => {
   const id = await openCampaign(10);
   const recruiter = await newBuyer('Credit Recruiter');
@@ -8247,8 +8330,11 @@ await check('an expired item cannot be bought, and can be made available again',
   const refused = await buy(item.id);
   assert.equal(refused.status, 409);
   assert.equal(refused.jsonBody.error, 'expired');
-  const catalog = (await feed(req({ query: { q: 'flash drop' } }), ctx)).jsonBody.listings;
+  // Out of the catalog; a search still finds it, after what is on sale, marked as ended.
+  const catalog = (await feed(req({ query: { limit: '400' } }), ctx)).jsonBody.listings;
   assert.ok(!catalog.some((l) => l.id === item.id), 'expired items leave the catalog');
+  const searched = (await feed(req({ query: { q: 'flash drop' } }), ctx)).jsonBody.listings;
+  assert.equal(searched.find((l) => l.id === item.id)?.ended, 'expired', 'a search shows it as expired');
   const mine = (await myActivity(req({ headers: auth }), ctx)).jsonBody.listings;
   assert.ok(mine.some((l) => l.id === item.id), 'the seller still sees it, for the Expired tab');
   assert.ok(await repo.getOrder(earlier.id), 'history survives expiry');

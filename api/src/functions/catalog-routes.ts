@@ -161,6 +161,10 @@ async function feed(request: HttpRequest, _context: InvocationContext) {
       : authenticityParam === 'copies'
         ? authenticityValues(false)
         : [authenticityParam];
+  // Searching for something by name: what ended is still worth finding - to
+  // see what it sold for, save it, or follow the shop - so it comes back too,
+  // after everything that can be bought. Browsing shows only what is on sale.
+  const searching = Boolean(searchTerm(request.query.get('q'))) && !request.query.get('seller');
   const catalogRead = repository.listListings({
     limit,
     search: request.query.get('q') ?? undefined,
@@ -176,6 +180,8 @@ async function feed(request: HttpRequest, _context: InvocationContext) {
     minPriceMinor: priceCeiling(request.query.get('minPrice')),
     // One shop's live stock, for its storefront.
     sellerId: request.query.get('seller') ?? undefined,
+    // A search shows what has ended too, after what can be bought.
+    withEnded: searching,
   });
   catalogRead.catch(() => undefined);
   // Every feed load is a chance to settle campaigns whose cutoff passed unseen.
@@ -188,10 +194,15 @@ async function feed(request: HttpRequest, _context: InvocationContext) {
   ]);
   const likedIds = new Set(liked);
   // Expired is read off the clock, so it is filtered here rather than stored.
-  const listings = catalog.filter((listing) => !isOffSale(listing));
+  const listings = catalog.filter((listing) => listing.status === 'active' && !isOffSale(listing));
+  const ended = searching ? catalog.filter((listing) => !listings.includes(listing)) : [];
   // A shop that stopped taking orders leaves the Shop feed and search; its
   // own page (asked for with ?seller=) still shows everything it has up.
-  const all = await feedCards(repository, listings, likedIds, { keepStopped: Boolean(request.query.get('seller')) });
+  const all = [
+    ...await feedCards(repository, listings, likedIds, { keepStopped: Boolean(request.query.get('seller')) }),
+    // Last, and saying why it cannot be bought.
+    ...(await feedCards(repository, ended, likedIds, { keepEnded: true })).map((card) => ({ ...card, ended: endedWhy(card) })),
+  ];
   // Two questions asked of the shop and the promise rather than the item row:
   // how far the shop is trusted, and how soon it says the parcel arrives.
   // Answered here, after the shops are read, so the stored query stays the same.
@@ -223,6 +234,12 @@ async function feed(request: HttpRequest, _context: InvocationContext) {
   });
 }
 
+/** Why an ended listing in a search cannot be bought. */
+function endedWhy(listing: Listing): 'sold_out' | 'expired' | 'bookings_closed' {
+  if (listing.status === 'sold_out') return 'sold_out';
+  return isExpired(listing) ? 'expired' : 'bookings_closed';
+}
+
 /**
  * Listings as catalogue cards: one photo, a cut description, the shop's card,
  * when its lot ships, and whether this reader saved it. Expired items and the
@@ -233,9 +250,9 @@ async function feed(request: HttpRequest, _context: InvocationContext) {
  */
 export async function feedCards(
   repository: Awaited<ReturnType<typeof getRepository>>, catalog: readonly Listing[], likedIds: ReadonlySet<string>,
-  { keepStopped = false }: { keepStopped?: boolean } = {},
+  { keepStopped = false, keepEnded = false }: { keepStopped?: boolean; keepEnded?: boolean } = {},
 ) {
-  const listings = catalog.filter((listing) => !isOffSale(listing));
+  const listings = keepEnded ? [...catalog] : catalog.filter((listing) => !isOffSale(listing));
   // Only the lots these listings ride in, not every lot on the site.
   const lotKeys = [...new Map(listings.filter((l) => l.lotId).map((l) => [l.lotId!, l.sellerId])).entries()];
   const [sellers, lots] = await Promise.all([
@@ -2370,6 +2387,14 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
       next.affiliate = null;
       if (body.expiresAt !== undefined) next.expiresAt = dealEndsAt(body.expiresAt);
     }
+    // A pre-order's clock is its booking cutoff, moved under its pre-order and
+    // never by this form: the form's day count, sent back on every save, would
+    // otherwise push the listing past its cutoff and leave it on sale with
+    // bookings closed.
+    if (current.preOrder) {
+      next.expiresAt = current.expiresAt ?? null;
+      next.afterDeal = current.afterDeal ?? null;
+    }
     // A cheaper price can leave an old commission bigger than the item; it is
     // brought back under the new price rather than left owing more than it took.
     if (next.affiliate?.amountMinor && body.affiliateMinor === undefined && body.affiliateOffMinor === undefined) {
@@ -2428,7 +2453,7 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
         }
       }
     }
-    if (next.expiresAt && isExpired(next) && body.expiresAt !== undefined) {
+    if (next.expiresAt && isExpired(next) && body.expiresAt !== undefined && !current.preOrder) {
       refusal = error(400, 'invalid_expiry', 'Pick an expiry in the future, or none.');
       return null;
     }
