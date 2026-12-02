@@ -57,15 +57,12 @@ export interface PreOrderView {
   fillThreshold: number;
   /** Units somebody has actually ordered. */
   filledCount: number;
-  /** Always 0: kept for cards that still add it. */
-  pledgedCount: number;
   /** Booked: what the threshold is measured against. */
   committed: number;
   /** How many more units it needs. Never negative. */
   toGo: number;
   cutoffAt: string;
   state: PreOrderState;
-  pledgeDueAt: string | null;
   closedAt: string | null;
   /** Units on the waitlist, accepted-and-not-bought included. Never part of `committed`. */
   waitlistCount: number;
@@ -138,22 +135,18 @@ export function stateOf(preOrder: PreOrder, filledCount: number, committed: numb
  */
 export function preOrderView(
   preOrder: PreOrder,
-  counts?: { filledCount: number; pledgedCount: number; waitlistCount?: number; acceptedCount?: number; awaitingCount?: number },
+  counts?: { filledCount: number; waitlistCount?: number; acceptedCount?: number; awaitingCount?: number },
 ): PreOrderView {
   const filledCount = counts?.filledCount ?? preOrder.filledCount;
-  // Accepted places are not booked until bought; old stored counts are ignored.
-  const pledgedCount = 0;
   const committed = filledCount;
 
   return {
     fillThreshold: preOrder.fillThreshold,
     filledCount,
-    pledgedCount,
     committed,
     toGo: Math.max(0, preOrder.fillThreshold - committed),
     cutoffAt: preOrder.cutoffAt,
     state: stateOf(preOrder, filledCount, committed),
-    pledgeDueAt: preOrder.pledgeDueAt ?? null,
     closedAt: preOrder.closedAt ?? null,
     waitlistCount: counts?.waitlistCount ?? preOrder.waitlistCount ?? 0,
     acceptedCount: counts?.acceptedCount ?? 0,

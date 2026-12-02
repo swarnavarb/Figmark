@@ -3,7 +3,7 @@
  *
  * - open:    everything works.
  * - paused:  a short break - at most three days. The shop's items still show
- *            everywhere, but nobody can buy, book or pledge until it reopens.
+ *            everywhere, but nobody can buy or book until it reopens.
  *            The pause lifts on its own when its time is up, so a shop that
  *            forgets does not stay shut.
  * - stopped: closed (the switch reads "Closed") until the shop says otherwise. Its items leave the Shop
@@ -75,7 +75,7 @@ export function shopStatusLabel(state: ShopOrderState): string {
 
 /** What a buyer reads when they tap the pill, or when a purchase is refused. */
 export function shopStatusMessage(status: { state: ShopOrderState; until: string | null }, now = Date.now()): string {
-  if (status.state === 'open') return 'This shop is open for orders. Buy, book or pledge as usual.';
+  if (status.state === 'open') return 'This shop is open for orders. Buy or book as usual.';
   if (status.state === 'paused') {
     const left = status.until ? ` It reopens in ${timeLeft(status.until, now)}.` : '';
     return `This shop has paused orders for a short break.${left} You can still browse, save and message it.`;

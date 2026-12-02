@@ -38,14 +38,13 @@ async function saveQuest(repository: Repo, user: User): Promise<void> {
 
 /** Everything the rules count, read from the rows rather than from a tally. */
 export async function factsFor(repository: Repo, user: User): Promise<QuestFacts> {
-  const [allOrders, likes, follows, posts, wants, pledged, reviewsAbout, pageReviews, invitedSellers] = await Promise.all([
+  const [allOrders, likes, follows, posts, wants, reviewsAbout, pageReviews, invitedSellers] = await Promise.all([
     repository.listOrdersForBuyer(user.id),
     repository.listLikesBy(user.id),
     repository.listFollowsBy(user.id),
     repository.listPostsByAuthor(user.id),
     // Read only for somebody whose hunts were never counted (see wantTally).
     user.quest?.wantTally ? Promise.resolve([]) : repository.listWantsBy(user.id),
-    repository.listPledgedListingIds(user.id),
     repository.listReviewsAbout(user.id),
     repository.listStoreReviews(user.id),
     invitedSellerCount(repository, user),
@@ -97,7 +96,6 @@ export async function factsFor(repository: Repo, user: User): Promise<QuestFacts
     wants: user.quest?.wantTally
       ? currentWantTally(user.quest.wantTally)
       : wantTallyFrom(wants.map((want) => want.createdAt)),
-    pledges: pledged.length,
     disputesLost: user.buyerTrust?.disputesLost ?? 0,
     penaltyXp: user.standing?.xpPenalty ?? 0,
     collection: (user.collection ?? []).map((item) => ({ addedAt: item.addedAt })),

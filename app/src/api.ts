@@ -1995,7 +1995,7 @@ export interface DeepResponse {
   forecast: {
     cycleDays: number;
     conversionPercent: number;
-    rows: { listingId: string; title: string; photo: string | null; perWeek: number; waiting: number; pledged: number; inStock: number | null; next: number }[];
+    rows: { listingId: string; title: string; photo: string | null; perWeek: number; waiting: number; waitlisted: number; inStock: number | null; next: number }[];
   };
   reminders: {
     buyerId: string; who: PartyRef; listingId: string; title: string; photo: string | null; currency: string;
@@ -2152,7 +2152,7 @@ export interface InsightsResponse {
     title: string;
     threshold: number;
     booked: number;
-    pledged: number;
+    waitlist: number;
     filled: boolean;
     closedShort: boolean;
   }[];
@@ -4163,7 +4163,7 @@ export interface CustomersResponse {
     signals: {
       saved: (Named & ItemRef & { at: string })[];
       checkout: (Named & ItemRef & { at: string; orderId: string; clicks: number })[];
-      pledged: (Named & ItemRef & { at: string; units: number })[];
+      waitlisted: (Named & ItemRef & { at: string; units: number })[];
       wants: (Named & { wantId: string; title: string; budgetMinor: number | null; at: string })[];
     };
     engagement: {
@@ -4208,7 +4208,7 @@ export interface CustomerPage {
   }[];
   saves: (ItemRef & { at: string; bought: boolean; live: boolean })[];
   checkouts: { orderId: string; listingId: string; itemName: string; at: string; clicks: number }[];
-  pledges: { listingId: string; title: string; units: number; at: string }[];
+  waitlist: { listingId: string; title: string; units: number; at: string }[];
   engagement: { votes: number; comments: number; entries: number; guesses: number; reactions: number; firstAt: string } | null;
   reviews: {
     aboutShop: { orderId: string; rating: number; body: string; at: string }[];

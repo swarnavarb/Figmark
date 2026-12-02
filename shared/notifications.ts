@@ -75,9 +75,7 @@ const CATEGORY_OF: Record<NotificationKind, NotificationCategory> = {
   // "you were accepted, buy within a day" or "someone is waiting for you".
   preorder_nearly: 'drops',
   preorder_last_call: 'drops',
-  preorder_brought: 'drops',
   preorder_filled: 'orders',
-  preorder_due: 'orders',
   preorder_closed: 'orders',
   preorder_lapsed: 'orders',
   preorder_offer: 'orders',

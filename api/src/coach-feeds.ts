@@ -553,7 +553,7 @@ async function moreFeeds(input: FeedInput, people: { nameOf: (id: string) => str
   out.filling = onSale.filter((listing) => listing.preOrder && listing.preOrder.fillThreshold > 0)
     .map((listing) => {
       const pre = listing.preOrder!;
-      const have = pre.filledCount + (pre.pledgedCount ?? 0);
+      const have = pre.filledCount;
       return { item: item(listing), left: pre.fillThreshold - have, share: have / pre.fillThreshold };
     })
     .filter((entry) => entry.left > 0 && entry.share >= FILLING_FROM)

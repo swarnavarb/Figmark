@@ -119,7 +119,7 @@ export function actionsFor(
   const actions: OrderAction[] = [];
 
   // Only the buyer pays, and only while nothing has been paid. A booking is
-  // a pledge, not a payment - it asks for money only once the seller has
+  // a promise, not a payment - it asks for money only once the seller has
   // said yes, per the tagline on the Book option itself.
   const mayPayNow = !order.bookingOnly || order.accepted === true;
   // An accepted booking the seller sent out on trust is still owed: its buyer
@@ -330,7 +330,7 @@ export function isStopped(status: OrderStatus): boolean {
 /**
  * A booking the seller has not yet said yes to.
  *
- * It is a pledge, not a sale: nothing may ship it or mark it delivered until
+ * It is a promise, not a sale: nothing may ship it or mark it delivered until
  * the seller accepts it. Otherwise it walks past the one place Accept and
  * Reject are offered, and a buyer who was never told yes ends up with a
  * delivered order they may not even have paid for.

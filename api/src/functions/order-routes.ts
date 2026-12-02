@@ -2760,7 +2760,7 @@ async function raiseDispute(request: HttpRequest, _context: InvocationContext) {
 /**
  * POST /api/orders/{id}/book - the buyer chooses Book instead of paying now.
  *
- * Booking is not a payment: it turns a fresh, unpaid order into a pledge that
+ * Booking is not a payment: it turns a fresh, unpaid order into a promise that
  * asks the seller to confirm availability first. Only available while the
  * order is still exactly what `pay` would otherwise apply to.
  */

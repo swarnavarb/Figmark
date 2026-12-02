@@ -205,11 +205,11 @@ const BUY: LearnTab = {
       title: 'Pre-orders',
       body: 'A pre-order is how a shop buys together with its buyers: the seller only orders the item from abroad once enough people want it. That is how rare imports become affordable.',
       steps: [
-        step('Read the bar', 'The LV bar and the pre-order panel on the listing show how many places are taken out of the goal, who is in, and when it closes.', '/learn/buy-preorder.jpg', 'A pre-order panel with its fill bar and the people in it.'),
-        step('Book or pledge', '**Book a place** pays (or books) a unit now. **+ I\'m in** is a free pledge: you are counted, and only asked to pay - within a day - once the pre-order fills.'),
-        step('Bring people in', 'Tap **Bring someone in** to copy a link. The fuller it gets, the sooner it goes ahead.'),
-        step('When it fills', 'The seller places the order, pledges are called in for payment, and you can follow the shipment in My Purchases.'),
-        step('If it closes short', 'Nothing is lost: bookings are refunded in full and pledges were never charged.'),
+        step('Read the bar', 'The pre-order panel on the listing shows how many places are booked out of the goal, how many are on the waitlist, and when bookings close.', '/learn/buy-preorder.jpg', 'A pre-order panel with its fill bar.'),
+        step('Book a place', '**Buy a place now** books it. A place counts as booked once the seller has your payment - an order still waiting on payment holds the place meanwhile.'),
+        step('If it is full', 'Tap **Join the waitlist**. The seller accepts or rejects you; once accepted, pay right away or the place goes to the next buyer. You can follow it in My Purchases.'),
+        step('When it fills', 'The seller places the order, and you can follow the shipment in My Purchases.'),
+        step('If it closes short', 'Nothing is lost: bookings are refunded in full.'),
       ],
     },
     {

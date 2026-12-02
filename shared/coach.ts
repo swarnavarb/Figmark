@@ -1294,7 +1294,7 @@ export const GUIDES: readonly Guide[] = [
     words: ['quick fill', 'template', 'templates', 'copy listing', 'duplicate', 'duplicate a listing', 'list faster', 'faster', 'similar items', 'many items'],
     steps: '1. Open shop settings, then Quick fill. Save what most of your listings have in common: category, condition, delivery time, shipping and description.\n2. On the sell form, pick the Quick fill. Then add only photos, title and price.\n3. Make one for each kind of stock, like "sealed kit" or "pre-order import".\n4. Quick fills also work for live drops.' },
   { id: 'booking', level: 'everyday', ask: 'What is a booking and how do I accept it?', title: 'Bookings', tools: ['orders'],
-    words: ['booking', 'a booking', 'bookings', 'book instead', 'reserve', 'reservation', 'pledge'],
+    words: ['booking', 'a booking', 'bookings', 'book instead', 'reserve', 'reservation'],
     steps: '1. A buyer can book an item instead of paying now. It is a promise to buy, not a sale yet.\n2. It waits for you on the Orders tab. Accept it only if you can really get the item.\n3. After you accept, agree when they will pay. Remind them politely if they are late.\n4. Cannot fill a booking? Turn it down with a reason, so someone else can have it.' },
   { id: 'advance', level: 'everyday', ask: 'Can buyers pay an advance and the balance later?', title: 'Advances and balances', tools: ['items', 'orders'],
     words: ['advance', 'balance', 'part payment', 'partial', 'remaining amount', 'deposit', 'pay later', 'pay the rest'],

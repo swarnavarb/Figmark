@@ -1,7 +1,7 @@
 import { termsFor } from '../billing.js';
 import { shopRefusal } from '../../../shared/shop-status.js';
 import { randomUUID } from 'node:crypto';
-import type { Listing, Order, Pledge } from '../../../shared/models.js';
+import type { Listing, Order, WaitlistEntry } from '../../../shared/models.js';
 import { isCancelledLike } from '../../../shared/orders.js';
 import { allowsMultiple, etaStartOf, fullRuleOf, isGoingAhead } from '../../../shared/preorder.js';
 import { isPieceSold } from '../../../shared/pieces.js';
@@ -102,13 +102,13 @@ export function unavailableReason(listing: Listing | null, order: Order): string
  * nobody: a booking into either is money held for something that is not
  * happening, or not yet decided.
  */
-export function preOrderRefusal(listing: Listing, pledges: readonly Pledge[], buyerId: string): string | null {
+export function preOrderRefusal(listing: Listing, entries: readonly WaitlistEntry[], buyerId: string): string | null {
   const preOrder = listing.preOrder;
   if (!preOrder) return null;
   if (preOrder.closedAt) return 'This pre-order is over.';
   if (preOrder.decisionDueAt) return 'The seller is deciding whether this goes ahead, so booking is paused.';
   // Accepted off the waitlist: theirs to buy, even after bookings close.
-  if (pledges.some((pledge) => pledge.userId === buyerId && holdsPlace(pledge))) return null;
+  if (entries.some((entry) => entry.userId === buyerId && holdsPlace(entry))) return null;
   if (Date.parse(preOrder.cutoffAt) <= Date.now()) return 'Bookings for this pre-order have closed.';
   // Going ahead with fewer than the number still has places, until bookings close.
   if (!isGoingAhead(preOrder) || preOrder.filledCount < preOrder.fillThreshold) return null;
@@ -125,11 +125,11 @@ export function preOrderRefusal(listing: Listing, pledges: readonly Pledge[], bu
  * books past the number the seller needs - the rest is for the waitlist - and
  * somebody accepted off it buys the places they were accepted for.
  */
-export function preOrderQuantityRefusal(listing: Listing, pledges: readonly Pledge[], order: Pick<Order, 'buyerId' | 'quantity'>, pendingUnits = 0): string | null {
+export function preOrderQuantityRefusal(listing: Listing, entries: readonly WaitlistEntry[], order: Pick<Order, 'buyerId' | 'quantity'>, pendingUnits = 0): string | null {
   const preOrder = listing.preOrder;
   if (!preOrder) return null;
   if (order.quantity > 1 && !allowsMultiple(preOrder)) return 'This pre-order is one place per buyer.';
-  const accepted = pledges.find((pledge) => pledge.userId === order.buyerId && holdsPlace(pledge));
+  const accepted = entries.find((entry) => entry.userId === order.buyerId && holdsPlace(entry));
   if (accepted) {
     return order.quantity > accepted.units
       ? `You were accepted for ${accepted.units} place${accepted.units === 1 ? '' : 's'}.`
@@ -172,7 +172,7 @@ export async function repriceCheckout(repository: Repo, order: Order, listing: L
  * Pressing Buy only opens the checkout (`placedAt: null`) - it holds no stock
  * and nobody is told, because a click is not a decision. Everything a new
  * order used to do on that click happens here instead: the stock comes off
- * the shelf, a pre-order pledge is made good, and the seller is told.
+ * the shelf, a pre-order entry is made good, and the seller is told.
  *
  * Saves the order. Returns a refusal message when the item can no longer be
  * had - it may have sold out, expired or been taken down while the buyer sat
@@ -188,7 +188,7 @@ export async function placeOrder(
   if (order.placedAt !== null) return null;
 
   let fetched = await repository.getListing(order.listingId);
-  // A pre-order as it is now: a cutoff passing or a pledge lapsing is noticed
+  // A pre-order as it is now: a cutoff passing or a entry lapsing is noticed
   // on read - and going ahead can keep it open past its expiry for the people
   // called in to book.
   if (fetched?.preOrder) fetched = (await reconcilePreOrder(repository, fetched)).listing;
@@ -200,12 +200,12 @@ export async function placeOrder(
   if (shopClosed) return { code: 'unavailable', message: shopClosed };
 
   if (listing.preOrder) {
-    const pledges = await repository.listPledges(listing.id);
+    const entries = await repository.listWaitlist(listing.id);
     // Bookings still waiting on payment hold their places too, so nobody books past the number meanwhile.
     const pending = (await repository.listOrdersForListing(listing.id))
       .filter((other) => other.id !== order.id && other.placedAt !== null && !isCancelledLike(other.status) && orderMoney(other).paidMinor === 0)
       .reduce((total, other) => total + other.quantity, 0);
-    const refused = preOrderRefusal(listing, pledges, order.buyerId) ?? preOrderQuantityRefusal(listing, pledges, order, pending);
+    const refused = preOrderRefusal(listing, entries, order.buyerId) ?? preOrderQuantityRefusal(listing, entries, order, pending);
     if (refused) return { code: 'unavailable', message: refused };
   }
 

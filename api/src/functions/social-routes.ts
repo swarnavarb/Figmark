@@ -348,7 +348,7 @@ function saleState(listing: Listing) {
     left: !multiple && !pre && listing.quantityAvailable <= 10 ? listing.quantityAvailable : null,
     fill: pre && pre.fillThreshold > 0
       ? {
-          joined: Math.min(pre.fillThreshold, pre.filledCount + (pre.pledgedCount ?? 0)),
+          joined: Math.min(pre.fillThreshold, pre.filledCount),
           total: pre.fillThreshold,
           cutoffAt: pre.cutoffAt,
         }

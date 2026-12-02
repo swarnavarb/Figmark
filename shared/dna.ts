@@ -322,7 +322,7 @@ export function nameFrom(title: string): string {
 
 export type DnaHeatLabel = 'Quiet' | 'Warm' | 'Hot' | 'On fire';
 
-/** Demand, from what people already do: hunts, saves, views, sales, pledges, restock waits. */
+/** Demand, from what people already do: hunts, saves, views, sales, pre-orders, restock waits. */
 export interface DnaDemand {
   /** 0 to 100. */
   heat: number;
@@ -331,13 +331,14 @@ export interface DnaDemand {
   saves: number;
   views: number;
   sold: number;
-  pledged: number;
+  /** Places booked or waited for on pre-orders. */
+  preOrdered: number;
   waiting: number;
 }
 
 /** 0 to 100 from the raw counts; a log scale so one viral listing cannot peg it. */
 export function heatOf(counts: Omit<DnaDemand, 'heat' | 'label'>): { heat: number; label: DnaHeatLabel } {
-  const points = counts.hunting * 6 + counts.saves * 2 + counts.views * 0.1 + counts.sold * 5 + counts.pledged * 4
+  const points = counts.hunting * 6 + counts.saves * 2 + counts.views * 0.1 + counts.sold * 5 + counts.preOrdered * 4
     + counts.waiting * 3;
   const heat = Math.max(0, Math.min(100, Math.round(Math.log10(1 + points) * 25)));
   const label: DnaHeatLabel = heat >= 80 ? 'On fire' : heat >= 55 ? 'Hot' : heat >= 25 ? 'Warm' : 'Quiet';

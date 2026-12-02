@@ -422,11 +422,11 @@ export function CustomersSection({ store }: { store: StoreAccess }) {
 }
 
 function Signals({ pro, shop, onOpen }: { pro: CustomersResponse['pro']; shop?: string; onOpen: (id: string) => void }) {
-  const [tab, setTab] = useState<'checkout' | 'saved' | 'pledged' | 'wants'>('checkout');
+  const [tab, setTab] = useState<'checkout' | 'saved' | 'waitlisted' | 'wants'>('checkout');
   const tabs = [
     { id: 'checkout' as const, label: '🛒 Stopped at Buy', count: pro.signals.checkout.length },
     { id: 'saved' as const, label: '❤️ Saved, not bought', count: pro.signals.saved.length },
-    { id: 'pledged' as const, label: '🙋 Pledged', count: pro.signals.pledged.length },
+    { id: 'waitlisted' as const, label: '⏳ On a waitlist', count: pro.signals.waitlisted.length },
     { id: 'wants' as const, label: '🔎 Wanted posts', count: pro.signals.wants.length },
   ];
   return (
@@ -454,10 +454,10 @@ function Signals({ pro, shop, onOpen }: { pro: CustomersResponse['pro']; shop?: 
             <NudgeButton request={{ kind: 'saved', listingId: row.listingId, buyerId: row.id }} shop={shop} />
           </li>
         ))}
-        {tab === 'pledged' && pro.signals.pledged.map((row) => (
+        {tab === 'waitlisted' && pro.signals.waitlisted.map((row) => (
           <li key={`${row.id}:${row.listingId}`} className="dsig__row">
             <button type="button" className="linkish" onClick={() => onOpen(row.id)}>{row.who.name}</button>
-            <span>pledged {row.units} for <Link to={`/listing/${row.listingId}`}>{row.title}</Link> · {timeAgo(row.at)}</span>
+            <span>waiting for {row.units} on <Link to={`/listing/${row.listingId}`}>{row.title}</Link> · {timeAgo(row.at)}</span>
           </li>
         ))}
         {tab === 'wants' && pro.signals.wants.map((row) => (
@@ -611,7 +611,7 @@ function CustomerSheet({ buyerId, shop, asStore, onClose }: { buyerId: string; s
             )}
           </section>
 
-          {(data.saves.length > 0 || data.checkouts.length > 0 || data.pledges.length > 0) && (
+          {(data.saves.length > 0 || data.checkouts.length > 0 || data.waitlist.length > 0) && (
             <section className="stack">
               <h3>Wants</h3>
               <ul className="dsig">
@@ -623,8 +623,8 @@ function CustomerSheet({ buyerId, shop, asStore, onClose }: { buyerId: string; s
                   <li key={row.listingId} className="dsig__row"><span>❤️ Saved <Link to={`/listing/${row.listingId}`}>{row.title}</Link> · {timeAgo(row.at)}</span>
                     {row.live && <NudgeButton request={{ kind: 'saved', listingId: row.listingId, buyerId: data.id }} shop={shop} />}</li>
                 ))}
-                {data.pledges.map((row) => (
-                  <li key={row.listingId} className="dsig__row"><span>🙋 Pledged {row.units} for <Link to={`/listing/${row.listingId}`}>{row.title}</Link></span></li>
+                {data.waitlist.map((row) => (
+                  <li key={row.listingId} className="dsig__row"><span>⏳ On the waitlist for {row.units} of <Link to={`/listing/${row.listingId}`}>{row.title}</Link></span></li>
                 ))}
               </ul>
             </section>

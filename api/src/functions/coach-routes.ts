@@ -172,7 +172,7 @@ export async function buildFor(repository: Repo, owner: User, storeId: string, s
       ageDays: Math.max(0, Math.floor((now - Date.parse(listing.createdAt)) / DAY_MS)),
       expiresAt: listing.expiresAt ?? null,
       quantityAvailable: listing.quantityAvailable,
-      fill: pre ? Math.min(1, (pre.filledCount + (pre.pledgedCount ?? 0)) / pre.fillThreshold) : null,
+      fill: pre ? Math.min(1, (pre.filledCount) / pre.fillThreshold) : null,
     };
   };
 

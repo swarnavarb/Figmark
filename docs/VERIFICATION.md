@@ -1,7 +1,7 @@
 # Verification
 
 Browsing is open to everyone. **Buying and selling** - listings, private deals,
-power sales, offers on wants, pre-order pledges, checkout and payment - need all
+power sales, offers on wants, pre-order waitlists, checkout and payment - need all
 three checks below, or an operator's grant.
 
 | Check | How it is proved | Cost |
