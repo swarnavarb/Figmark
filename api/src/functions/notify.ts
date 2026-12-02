@@ -68,6 +68,8 @@ export async function notify(
      * work written ahead that a later pass, or a racing one, may write again.
      */
     key?: string;
+    /** Each person's own link, where it differs by who they are - see shopLink. */
+    linkFor?: (userId: string) => string;
   } = {},
 ): Promise<void> {
   const now = new Date().toISOString();
@@ -98,7 +100,7 @@ export async function notify(
           kind: draft.kind,
           title: draft.title,
           body: draft.body,
-          link: draft.link,
+          link: options.linkFor ? options.linkFor(userId) : draft.link,
           readAt: null,
           ...(options.notBefore ? { notBefore: options.notBefore } : later ? { notBefore: now } : {}),
           ...(options.undoId ? { undoId: options.undoId } : {}),
@@ -233,6 +235,13 @@ export async function notifySides(
     drafts.seller ? notify(repository, [order.sellerId], drafts.seller(names), options) : null,
   ]);
 }
+
+/**
+ * A link into a shop's own console, for whoever on its team gets it: the
+ * owner's is /shop, a manager's is the shop they manage.
+ */
+export const shopLink = (ownerId: string, tail: string) => (userId: string): string =>
+  userId === ownerId ? `/shop${tail}` : `/services/manage/${encodeURIComponent(ownerId)}${tail}`;
 
 /** The first letter up, for a name that opens a sentence: "your store's" → "Your store's". */
 export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
