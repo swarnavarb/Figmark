@@ -2,6 +2,7 @@ import { termsFor } from '../billing.js';
 import { shopRefusal } from '../../../shared/shop-status.js';
 import { randomUUID } from 'node:crypto';
 import type { Listing, Order, Pledge } from '../../../shared/models.js';
+import { isCancelledLike } from '../../../shared/orders.js';
 import { allowsMultiple, etaStartOf, fullRuleOf, isGoingAhead } from '../../../shared/preorder.js';
 import { isPieceSold } from '../../../shared/pieces.js';
 import { creditLeft, isExpired, isMultiple, orderMoney, rupees } from '../../../shared/payments.js';
@@ -11,7 +12,7 @@ import { affiliateCommissionMinor } from '../../../shared/affiliate.js';
 import { affiliateFor, creditAffiliate } from '../affiliate.js';
 import type { getRepository } from '../data/index.js';
 import { notify, orderNames } from './notify.js';
-import { holdsPlace, reconcilePreOrder } from './preorder.js';
+import { holdsPlace, preOrderMoneyMoved, reconcilePreOrder } from './preorder.js';
 import { storeCreditLeft } from '../../../shared/play.js';
 import { refreshLoyaltyOff } from '../loyalty.js';
 
@@ -123,7 +124,7 @@ export function preOrderRefusal(listing: Listing, pledges: readonly Pledge[], bu
  * books past the number the seller needs - the rest is for the waitlist - and
  * somebody accepted off it buys the places they were accepted for.
  */
-export function preOrderQuantityRefusal(listing: Listing, pledges: readonly Pledge[], order: Pick<Order, 'buyerId' | 'quantity'>): string | null {
+export function preOrderQuantityRefusal(listing: Listing, pledges: readonly Pledge[], order: Pick<Order, 'buyerId' | 'quantity'>, pendingUnits = 0): string | null {
   const preOrder = listing.preOrder;
   if (!preOrder) return null;
   if (order.quantity > 1 && !allowsMultiple(preOrder)) return 'This pre-order is one place per buyer.';
@@ -134,7 +135,7 @@ export function preOrderQuantityRefusal(listing: Listing, pledges: readonly Pled
       : null;
   }
   if (fullRuleOf(preOrder) === 'waitlist' && !isGoingAhead(preOrder)) {
-    const left = Math.max(0, preOrder.fillThreshold - preOrder.filledCount);
+    const left = Math.max(0, preOrder.fillThreshold - preOrder.filledCount - pendingUnits);
     if (order.quantity > left) return `Only ${left} place${left === 1 ? '' : 's'} left - join the waitlist for more once it is full.`;
   }
   return null;
@@ -199,7 +200,11 @@ export async function placeOrder(
 
   if (listing.preOrder) {
     const pledges = await repository.listPledges(listing.id);
-    const refused = preOrderRefusal(listing, pledges, order.buyerId) ?? preOrderQuantityRefusal(listing, pledges, order);
+    // Bookings still waiting on payment hold their places too, so nobody books past the number meanwhile.
+    const pending = (await repository.listOrdersForListing(listing.id))
+      .filter((other) => other.id !== order.id && other.placedAt !== null && !isCancelledLike(other.status) && orderMoney(other).paidMinor === 0)
+      .reduce((total, other) => total + other.quantity, 0);
+    const refused = preOrderRefusal(listing, pledges, order.buyerId) ?? preOrderQuantityRefusal(listing, pledges, order, pending);
     if (refused) return { code: 'unavailable', message: refused };
   }
 
@@ -265,13 +270,8 @@ export async function placeOrder(
   order.stageHistory = order.stageHistory.map((event) =>
     event.kind === 'joined' || event.note === 'Order placed.' ? { ...event, enteredAt: now } : event);
 
-  // Somebody accepted off the waitlist has bought their place: the place
-  // becomes this order rather than being counted beside it.
-  if (listing.preOrder) {
-    const pledges = await repository.listPledges(listing.id);
-    const mine = pledges.find((entry) => entry.userId === order.buyerId && holdsPlace(entry));
-    if (mine) await repository.savePledge({ ...mine, convertedOrderId: order.id, updatedAt: now });
-  }
+  // Somebody accepted off the waitlist keeps their place - on the waitlist -
+  // until the money for it arrives; the pre-order turns it into this order then.
 
   // A booking moves no money until the seller has said yes - kept credit
   // included. Spending it here left a booking part-paid before anybody had
@@ -317,6 +317,8 @@ export async function placeOrder(
       link: `/order/${order.id}`,
     });
   }
+  // Kept credit spent on it may already have paid for a pre-order place.
+  if (listing.preOrder) await preOrderMoneyMoved(repository, [order]);
   return null;
 }
 

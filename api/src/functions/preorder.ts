@@ -4,7 +4,7 @@ import type { Listing, Order, Pledge, PreOrder, PreOrderFullRule, PreOrderShortR
 import { isCancelledLike } from '../../../shared/orders.js';
 import { deliveredAtOf } from '../../../shared/delivery-eta.js';
 import { personRef, type PartyRef } from '../../../shared/parties.js';
-import { rupees } from '../../../shared/payments.js';
+import { orderMoney, rupees } from '../../../shared/payments.js';
 import {
   DECISION_HOURS, FULL_RULES, NEARLY_FRACTION, SHORT_RULES, cutoffProblem, fullRuleOf, isGoingAhead, preOrderView,
   shortRuleOf, thresholdProblem, releaseProblem, releaseWindow, etaStartOf, monthIso, type PreOrderState, type PreOrderView,
@@ -80,6 +80,8 @@ export interface PreOrderRoster {
   /** The reader's own place in it, or null when they have none. */
   mine: {
     booked: number; units: number;
+    /** Places they ordered that the seller has not been paid for yet: not booked until then. */
+    awaitingPayment: number;
     /** Accepted off the waitlist and not bought yet. */
     accepted: boolean;
     /** Their place in the waitlist, from 1, or null when they are not waiting. */
@@ -106,8 +108,34 @@ export const isWaiting = (pledge: Pledge): boolean =>
 /** Order statuses a closing campaign can still call off: nothing has shipped. */
 const CALLABLE: ReadonlySet<Order['status']> = new Set(['pending_payment', 'confirmed', 'in_fulfilment']);
 
-/** Orders that book a place: placed (paid, part-paid or booked) and not called off. */
-const booking = (order: Order): boolean => order.placedAt !== null && !isCancelledLike(order.status);
+/**
+ * Orders that book a place: placed, not called off, and with money received -
+ * paid in full or an advance the seller has. A checkout, a booking the seller
+ * has not been paid for, or a payment the buyer says they sent and the seller
+ * has not confirmed, does not hold a place.
+ */
+export const booking = (order: Order): boolean =>
+  order.placedAt !== null && !isCancelledLike(order.status) && orderMoney(order).paidMinor > 0;
+
+/** Placed and not called off, but no money received yet: waiting on payment. */
+const unpaidBooking = (order: Order): boolean =>
+  order.placedAt !== null && !isCancelledLike(order.status) && orderMoney(order).paidMinor === 0;
+
+/**
+ * Money arrived on some orders: bring their pre-orders up to date, so the count,
+ * the "it filled" notices and the accepted places move now rather than on the
+ * next read. Never fails the payment that called it.
+ */
+export async function preOrderMoneyMoved(repository: Repo, orders: readonly Pick<Order, 'listingId'>[]): Promise<void> {
+  for (const listingId of new Set(orders.map((order) => order.listingId))) {
+    try {
+      const listing = await repository.getListing(listingId);
+      if (listing?.preOrder) await reconcilePreOrder(repository, listing);
+    } catch {
+      // The next read settles it.
+    }
+  }
+}
 
 function counts(pledges: readonly Pledge[], orders: readonly Order[]) {
   const live = pledges.filter(holdsPlace);
@@ -120,7 +148,9 @@ function counts(pledges: readonly Pledge[], orders: readonly Order[]) {
   // on the listing is a cache of it. A checkout nobody finished is not a
   // booking, and somebody who pulled out is not still holding a place.
   const filledCount = orders.filter(booking).reduce((total, order) => total + order.quantity, 0);
-  return { live, waiting, acceptedCount, pledgedCount: 0, waitlistCount, filledCount, committed: filledCount };
+  // Ordered and waiting on payment: not booked, but holding places meanwhile.
+  const awaitingCount = orders.filter(unpaidBooking).reduce((total, order) => total + order.quantity, 0);
+  return { live, waiting, acceptedCount, pledgedCount: 0, waitlistCount, filledCount, awaitingCount, committed: filledCount };
 }
 
 const hoursFrom = (now: Date, hours: number) => new Date(now.getTime() + hours * 3_600_000).toISOString();
@@ -165,7 +195,8 @@ const audienceOf = (work: Working) => {
   return [
     ...live.map((pledge) => pledge.userId),
     ...waiting.map((pledge) => pledge.userId),
-    ...work.orders.filter(booking).map((order) => order.buyerId),
+    // Everybody with an order hears about it, paid for yet or not.
+    ...work.orders.filter((order) => booking(order) || unpaidBooking(order)).map((order) => order.buyerId),
   ];
 };
 
@@ -371,12 +402,25 @@ export async function reconcilePreOrder(
     });
   }
 
-  // Accepted off the waitlist and not bought in time: the place is let go.
+  // Accepted, and now paid for: the place has become the order.
+  for (const pledge of counts(pledges, orders).live) {
+    const bought = orders.find((order) => order.buyerId === pledge.userId && booking(order)
+      && (!pledge.admittedAt || order.createdAt >= pledge.admittedAt));
+    if (!bought) continue;
+    pledge.convertedOrderId = bought.id;
+    pledge.updatedAt = work.iso;
+    await repository.savePledge(pledge);
+  }
+
+  // Accepted off the waitlist and not paid for in time: the place is let go.
   // Who gets it next is the seller's call, from the waitlist.
   const lapsed: Pledge[] = [];
   for (const pledge of counts(pledges, orders).live) {
     const dueAt = pledge.offerDueAt;
     if (!dueAt || Date.parse(dueAt) > now.getTime()) continue;
+    // Bought in time and waiting on the seller to confirm the money: not lapsed.
+    if (orders.some((order) => order.buyerId === pledge.userId && unpaidBooking(order)
+      && (!pledge.admittedAt || order.createdAt >= pledge.admittedAt))) continue;
     pledge.lapsedAt = work.iso;
     pledge.updatedAt = work.iso;
     await repository.savePledge(pledge);
@@ -699,7 +743,7 @@ export async function editPreOrder(
     const [pledges, orders] = await Promise.all([repository.listPledges(saved.id), repository.listOrdersForListing(saved.id)]);
     const audience = [
       ...pledges.filter((pledge) => holdsPlace(pledge) || isWaiting(pledge)).map((pledge) => pledge.userId),
-      ...orders.filter(booking).map((order) => order.buyerId),
+      ...orders.filter((order) => booking(order) || unpaidBooking(order)).map((order) => order.buyerId),
     ];
     const said = [
       edit.fillThreshold !== undefined && next.fillThreshold !== preOrder.fillThreshold
@@ -775,8 +819,8 @@ export async function verifiedReferrer(
  */
 export function viewOf(listing: Listing, pledges: readonly Pledge[], orders: readonly Order[]): PreOrderView | null {
   if (!listing.preOrder) return null;
-  const { pledgedCount, filledCount, waitlistCount, acceptedCount } = counts(pledges, orders);
-  return preOrderView(listing.preOrder, { filledCount, pledgedCount, waitlistCount, acceptedCount });
+  const { pledgedCount, filledCount, waitlistCount, acceptedCount, awaitingCount } = counts(pledges, orders);
+  return preOrderView(listing.preOrder, { filledCount, pledgedCount, waitlistCount, acceptedCount, awaitingCount });
 }
 
 /**
@@ -803,6 +847,9 @@ export async function rosterOf(
   const myBooked = viewerId
     ? placed.filter((order) => order.buyerId === viewerId).reduce((total, order) => total + order.quantity, 0)
     : 0;
+  const myUnpaid = viewerId
+    ? orders.filter((order) => order.buyerId === viewerId && unpaidBooking(order)).reduce((total, order) => total + order.quantity, 0)
+    : 0;
   const myPlace = viewerId ? live.find((pledge) => pledge.userId === viewerId) ?? null : null;
   const myWait = viewerId ? waiting.findIndex((pledge) => pledge.userId === viewerId) : -1;
 
@@ -816,10 +863,11 @@ export async function rosterOf(
     people: [],
     unlisted: placed.length,
     mine:
-      myBooked === 0 && !myPlace && myWait < 0
+      myBooked === 0 && myUnpaid === 0 && !myPlace && myWait < 0
         ? null
         : {
             booked: myBooked,
+            awaitingPayment: myUnpaid,
             units: myBooked + (myPlace?.units ?? 0),
             accepted: Boolean(myPlace),
             // Where they stand on the waitlist, counting from 1.

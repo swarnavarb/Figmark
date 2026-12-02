@@ -1020,8 +1020,8 @@ function OrderMomentSheet({ name, order, sellerName, onClose }: {
   }
   if (name === 'book') {
     return (
-      <SuccessMoment title="Your spot is booked" detail={order.itemName}
-        body="We'll tell you as the pre-order fills and when it is time to pay the rest."
+      <SuccessMoment title="Booking sent" detail={order.itemName}
+        body="The seller confirms it, then asks you to pay. On a pre-order, your place counts as booked once they have your payment."
         primary={{ label: 'See my order', onClick: toTop }} onClose={onClose} />
     );
   }
