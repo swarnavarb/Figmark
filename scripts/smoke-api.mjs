@@ -4411,12 +4411,22 @@ const newBuyer = async (name) => {
   };
 };
 
-// Booking a place in a pre-order is buying it: one order per place.
-const book = async (buyer, id, quantity = 1) => {
+// Ordering a place, without paying: placed, but not booked yet.
+const orderUnpaid = async (buyer, id, quantity = 1) => {
   const made = await createOrder(req({ headers: buyer.headers, body: { listingId: id, quantity } }), ctx);
   assert.equal(made.status, 201, JSON.stringify(made.jsonBody));
   return made.jsonBody.order;
 };
+// The buyer says they paid; the seller (the demo shop, which runs these campaigns) confirms it arrived.
+const payFor = async (buyer, orderId) => {
+  const claimed = await claimPayment(req({ headers: buyer.headers, params: { id: orderId }, body: { reference: `UTR-${orderId}`, plan: 'full' } }), ctx);
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.jsonBody));
+  const settled = await settleClaim(req({ headers: auth, params: { id: orderId }, body: { accept: true } }), ctx);
+  assert.equal(settled.status, 200, JSON.stringify(settled.jsonBody));
+  return settled.jsonBody.order;
+};
+// Booking a place is buying it and paying for it: a place counts once the money arrives.
+const book = async (buyer, id, quantity = 1) => payFor(buyer, (await orderUnpaid(buyer, id, quantity)).id);
 
 await check('booking a place moves the number, and there is no free pledge any more', async () => {
   const id = await openCampaign(10);
@@ -4429,7 +4439,7 @@ await check('booking a place moves the number, and there is no free pledge any m
   assert.equal(roster.preOrder.committed, 2);
   assert.equal(roster.preOrder.toGo, 8);
   assert.equal(roster.preOrder.state, 'open');
-  assert.deepEqual(roster.mine, { booked: 2, units: 2, accepted: false, waitlisted: null, dueAt: null });
+  assert.deepEqual(roster.mine, { booked: 2, units: 2, awaitingPayment: 0, accepted: false, waitlisted: null, dueAt: null });
 
   // While places are left there is nothing to wait for: the waitlist is shut.
   const early = await toggleWaitlist(req({ headers: (await newBuyer('Too Early')).headers, params: { id } }), ctx);
@@ -4470,6 +4480,35 @@ await check('nobody who booked is named - to strangers, to each other, or on the
   assert.equal(theirs.mine.booked, 1);
   assert.equal((await readPreOrder(req({ params: { id } }), ctx)).jsonBody.waitlist, null, 'the waitlist is the seller\'s');
   assert.deepEqual((await readPreOrder(req({ headers: auth, params: { id } }), ctx)).jsonBody.waitlist, []);
+});
+
+await check('a place counts as booked only once the seller has the money', async () => {
+  const id = await openCampaign(10, 'Paid to count');
+  const buyer = await newBuyer('Pays Later');
+  const order = await orderUnpaid(buyer, id, 2);
+  let roster = (await readPreOrder(req({ headers: buyer.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(roster.preOrder.committed, 0, 'ordered, not paid: not booked');
+  assert.equal(roster.mine.awaitingPayment, 2);
+
+  // Claimed but not confirmed by the seller is still not money received.
+  await claimPayment(req({ headers: buyer.headers, params: { id: order.id }, body: { reference: 'UTR-CLAIM', plan: 'full' } }), ctx);
+  assert.equal((await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder.committed, 0, 'a claim is not a payment');
+
+  await settleClaim(req({ headers: auth, params: { id: order.id }, body: { accept: true } }), ctx);
+  roster = (await readPreOrder(req({ headers: buyer.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(roster.preOrder.committed, 2, 'paid: booked');
+  assert.equal(roster.mine.booked, 2);
+  assert.equal(roster.mine.awaitingPayment, 0);
+  // And the stored count the feed draws moved with the payment, without a page read.
+  assert.equal((await (await getRepository()).getListing(id)).preOrder.filledCount, 2);
+});
+
+await check('unpaid orders still hold their places, so nobody books past the number', async () => {
+  const id = await openCampaign(2, 'Held places', { whenFull: 'waitlist' });
+  await orderUnpaid(await newBuyer('Holds One'), id);
+  await orderUnpaid(await newBuyer('Holds Two'), id);
+  const late = await createOrder(req({ headers: (await newBuyer('Holds Late')).headers, body: { listingId: id } }), ctx).catch((err) => err);
+  assert.match(String(late.message ?? late.jsonBody?.message), /Only 0 places left/);
 });
 
 await check('a checkout nobody finished is not a booking', async () => {
@@ -4781,7 +4820,7 @@ await check('a paused campaign can be given more time, and cancels itself if nob
 await check('the seller can go ahead early with fewer, or call it off and refund', async () => {
   const id = await openCampaign(10, 'Early campaign');
   const buyer = await newBuyer('Early Buyer');
-  await createOrder(req({ headers: buyer.headers, body: { listingId: id } }), ctx);
+  await book(buyer, id);
   const early = await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'proceed' } }), ctx);
   assert.equal(early.jsonBody.preOrder.state, 'going', 'everybody in it has booked');
 
@@ -4874,7 +4913,11 @@ await check('the seller accepts or rejects each person on the waitlist', async (
   const mine = (await readPreOrder(req({ headers: waiters[0].headers, params: { id } }), ctx)).jsonBody.mine;
   assert.equal(mine.accepted, true);
   assert.ok(mine.dueAt);
-  assert.equal(await bookingRefusal(waiters[0], id), null, 'an accepted place can be bought');
+  const placed = await orderUnpaid(waiters[0], id);
+  const pending = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
+  assert.equal(pending.committed, 5, 'ordered, not paid: still on the waitlist');
+  assert.equal(pending.waitlistCount, 3);
+  await payFor(waiters[0], placed.id);
   const after = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
   assert.equal(after.committed, 6, 'bought: now it is booked - 6 of 5');
   assert.equal(after.waitlistCount, 2, 'and off the waitlist');
@@ -5711,16 +5754,19 @@ await check('a rejected pre-order gives its place back too', async () => {
   const buyer = await newBuyer('Rejected Booker');
   const placed = await createOrder(req({ headers: buyer.headers, body: { listingId: id, quantity: 2 } }), ctx);
 
-  const filled = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
-  assert.equal(filled.filledCount, 2);
+  // Not paid yet, so not booked - but it holds its places while it waits.
+  const filled = (await readPreOrder(req({ headers: buyer.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(filled.preOrder.filledCount, 0);
+  assert.equal(filled.mine.awaitingPayment, 2);
 
   await rejectOrder(req({
     headers: auth, params: { id: placed.jsonBody.order.id },
     body: { reason: 'The supplier pulled this line.' },
   }), ctx);
 
-  const after = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
-  assert.equal(after.filledCount, 0, 'a cancelled order must not hold a place nobody can take');
+  const after = (await readPreOrder(req({ headers: buyer.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(after.preOrder.filledCount, 0);
+  assert.equal(after.mine, null, 'a cancelled order must not hold a place nobody can take');
 });
 
 await check('the buyer cannot turn down their own order, and neither side can once money is held', async () => {

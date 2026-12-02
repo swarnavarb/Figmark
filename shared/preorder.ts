@@ -60,6 +60,8 @@ export interface PreOrderView {
   waitlistCount: number;
   /** Of those, accepted by the seller and not bought yet. */
   acceptedCount: number;
+  /** Units ordered and waiting on payment: not booked, but holding places meanwhile. */
+  awaitingCount: number;
   /** Whether one buyer may book more than one place. */
   allowMultiple: boolean;
   whenShort: PreOrderShortRule;
@@ -125,7 +127,7 @@ export function stateOf(preOrder: PreOrder, filledCount: number, committed: numb
  */
 export function preOrderView(
   preOrder: PreOrder,
-  counts?: { filledCount: number; pledgedCount: number; waitlistCount?: number; acceptedCount?: number },
+  counts?: { filledCount: number; pledgedCount: number; waitlistCount?: number; acceptedCount?: number; awaitingCount?: number },
 ): PreOrderView {
   const filledCount = counts?.filledCount ?? preOrder.filledCount;
   // Accepted places are not booked until bought; old stored counts are ignored.
@@ -144,6 +146,7 @@ export function preOrderView(
     closedAt: preOrder.closedAt ?? null,
     waitlistCount: counts?.waitlistCount ?? preOrder.waitlistCount ?? 0,
     acceptedCount: counts?.acceptedCount ?? 0,
+    awaitingCount: counts?.awaitingCount ?? 0,
     allowMultiple: allowsMultiple(preOrder),
     whenShort: shortRuleOf(preOrder),
     whenFull: fullRuleOf(preOrder),
