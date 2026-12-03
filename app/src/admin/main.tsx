@@ -22,6 +22,7 @@ import { PhotosView } from './PhotosView';
 import { RoutesView } from './RoutesView';
 import { ChallengeView } from './ChallengeView';
 import { DashboardView } from './DashboardView';
+import { OpsBell } from './OpsBell';
 import { GROUPS, SECTIONS, isTab, type Tab } from './sections';
 import { backOps, goOps, useOpsPath } from './nav';
 import { BackBar } from '../components/ScrollManager';
@@ -186,6 +187,8 @@ function Console() {
           </button>
         </div>
       </aside>
+
+      <OpsBell />
 
       <main className="opsx__main ops">
         {/* A screen opened inside a tab draws its own back control; a tab's is back to the overview. */}

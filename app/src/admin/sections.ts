@@ -21,7 +21,7 @@ export interface Section {
 }
 
 export const GROUPS: { title: string | null; sections: Section[] }[] = [
-  { title: null, sections: [{ tab: 'overview', label: 'Overview', icon: 'home' }] },
+  { title: null, sections: [{ tab: 'overview', label: 'Dashboard', icon: 'home' }] },
   {
     title: 'People',
     sections: [

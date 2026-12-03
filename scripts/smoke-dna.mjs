@@ -816,7 +816,9 @@ await check('a shop saying "not this product" while the photos say it is: moved,
   const mine = ironMine;
   assert.ok(mine);
   const from = await of(mine);
-  const before = (await repository.listNotifications(me.id, 100)).length;
+  const { loadOpsInbox } = await import(new URL('api/src/ops-inbox.js', dist));
+  const before = (await loadOpsInbox(repository)).length;
+  const personal = (await repository.listNotifications(me.id, 100)).length;
   const moved = await routes.dnaFixRoute(req({ headers: me.headers, body: { kind: 'listing', id: mine.id, partition: me.id, action: 'new' } }), ctx);
   assert.equal(moved.status, 200, JSON.stringify(moved.jsonBody));
   forgetDnaIndex();
@@ -825,7 +827,11 @@ await check('a shop saying "not this product" while the photos say it is: moved,
   assert.equal(report.status, 'open');
   assert.equal(report.dnaId, from.id);
   assert.equal(report.doubt?.why, 'same-photo', JSON.stringify(report.doubt));
-  assert.ok((await repository.listNotifications(me.id, 100)).length > before, 'operators told');
+  const alerts = await loadOpsInbox(repository);
+  assert.equal(alerts.length, before + 1, 'operators told, in the console inbox');
+  assert.equal(alerts[0].kind, 'dna');
+  assert.equal(alerts[0].link, 'dna');
+  assert.equal((await repository.listNotifications(me.id, 100)).length, personal, 'not in the operator\'s personal bell');
   // A move the pictures agree with raises nothing.
   const lone = await list(me.id, 'Sideshow Darth Vader Premium Format', { authenticity: 'Original' }, 3000000, { category: 'Figures', photos: await stored('cyclops-in-hand') });
   forgetCatalogue();

@@ -42,6 +42,7 @@ import './functions/template-routes.js';
 import './functions/seller-desk-routes.js';
 import './functions/admin-routes.js';
 import './functions/overview-routes.js';
+import './functions/action-centre-routes.js';
 import './functions/quest-routes.js';
 import './functions/board-routes.js';
 import './functions/collection-routes.js';
