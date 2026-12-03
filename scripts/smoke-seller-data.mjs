@@ -23,7 +23,13 @@ const {
   editListingRoute: editListing, createOrderRoute: openCheckout, toggleLikeRoute: toggleLike,
   toggleFollowRoute: toggleFollow,
 } = await import(new URL('catalog-routes.js', fns));
-const { bookOrderRoute: bookOrder } = await import(new URL('order-routes.js', fns));
+const { placeOrder } = await import(new URL('placement.js', fns));
+/** Places a checkout as the pay routes do, before any money is recorded. */
+const placeUnpaid = async (request) => {
+  const order = await repository.getOrder(request.params.id);
+  const refusal = await placeOrder(repository, order, 'paid', order.buyerId);
+  return refusal ? { status: 409, jsonBody: refusal } : { status: 200, jsonBody: { order: await repository.getOrder(order.id) } };
+};
 const { powerSaleCreateRoute: schedulePowerSale } = await import(new URL('power-sale-routes.js', fns));
 const {
   customersRoute: customers, customerRoute: customer, messageGroupRoute: messageGroup, dataOverviewRoute: overview,
@@ -170,7 +176,7 @@ await check('an order keeps the delivery time promised when it was placed, whate
   buyer = await newPerson('Promise Priya');
   const opened = await openCheckout(req({ headers: buyer.headers, body: { listingId: listing.id, quantity: 1 } }), ctx);
   assert.equal(opened.status, 201, JSON.stringify(opened.jsonBody));
-  const placed = await bookOrder(req({ headers: buyer.headers, params: { id: opened.jsonBody.order.id }, body: {} }), ctx);
+  const placed = await placeUnpaid(req({ headers: buyer.headers, params: { id: opened.jsonBody.order.id }, body: {} }), ctx);
   assert.equal(placed.status, 200, JSON.stringify(placed.jsonBody));
   booked = await repository.getOrder(opened.jsonBody.order.id);
   assert.deepEqual(booked.deliveryEta, { minDays: 30, maxDays: 35 });
@@ -207,7 +213,7 @@ await check("a shop's sales total is never on its public card; its confirm time 
   assert.equal(card.completedSales, undefined, 'how many a shop has sold stays private');
   assert.ok(card.confirmHours === null || typeof card.confirmHours === 'number');
   const at = (hoursAfter) => new Date(Date.parse(ago(5)) + hoursAfter * 3_600_000).toISOString();
-  const answered = (h) => ({ placedAt: ago(5), createdAt: ago(5), status: 'accepted', bookingOnly: true, acceptedAt: at(h) });
+  const answered = (h) => ({ placedAt: ago(5), createdAt: ago(5), status: 'confirmed', paymentClaim: { claimedAt: ago(5), decidedAt: at(h) } });
   assert.equal(cust.confirmHours([answered(2), answered(4)]), null, 'two answers are not a record');
   assert.equal(cust.confirmHours([answered(2), answered(4), answered(30)]), 4, 'the middle answer, not the average');
   assert.equal(cust.confirmLabel(0.4), 'Under 1h');
@@ -353,7 +359,7 @@ await check('the overview compares the period with the one before, and lists lat
   assert.ok(body.onTime.lateOrders.some((row) => row.state === 'overdue'), 'a parcel past its promise is on the list');
   assert.equal(typeof body.onTime.late, 'number', 'the count of late orders stays a number');
   assert.ok(body.onTime.measured >= 5);
-  assert.ok('bookingHours' in body.reply);
+  assert.ok('claimHours' in body.reply);
   assert.ok(body.searches.unmet.some((row) => row.term === 'zzqx unobtainium'));
   assert.ok(body.searches.matching.some((row) => row.term === 'gogeta'), 'a search for what the shop sells is shown to it');
   assert.equal((await overview(req({ headers: shop.headers, query: { days: '7' } }), ctx)).jsonBody.views.daily.length, 7);

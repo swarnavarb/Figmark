@@ -102,19 +102,20 @@
    My Purchases, sorted by what each thing is waiting on: what needs the
    buyer, the boxes on their way, things straight from a shop's shelf, things
    waiting for a box, and the shelf of what has arrived. */
-.purch { gap: 22px; }
-.purch__section { display: grid; gap: var(--s3); }
+.purch { gap: 22px; min-width: 0; }
+.purch > * { min-width: 0; }
+.purch__section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); min-width: 0; }
 .purch__h { margin: 0; font-size: var(--t-lg); display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s1) 10px; }
 .needs__title { font-size: var(--t-2xs); font-weight: var(--w-semi); letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-faint); }
 .needs__calm { margin: 0; color: var(--text-dim); font-size: var(--t-sm); }
-.needs__row { display: grid; gap: var(--s2); padding: 10px var(--s3); border-radius: var(--r-md); font-size: var(--t-sm); }
+.needs__row { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--s2); padding: 10px var(--s3); border-radius: var(--r-md); font-size: var(--t-sm); }
 .needs__row--pay { background: rgba(248, 113, 113, 0.1); border: 1px solid rgba(248, 113, 113, 0.35); }
 .needs__row--confirm { background: rgba(52, 211, 153, 0.1); border: 1px solid rgba(52, 211, 153, 0.35); }
 .needs__chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .needs__chip {
   padding: var(--s1) 10px; border-radius: var(--r-pill); background: rgba(255, 255, 255, 0.08);
   color: var(--text); font-size: var(--t-xs); font-weight: var(--w-semi); text-decoration: none;
-  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  max-width: 100%; overflow-wrap: anywhere;
 }
 button.needs__chip { border: 0; font-family: inherit; cursor: pointer; }
 /* The buyer's box: the seller's carton, with their items peeking over the rim. */

@@ -346,3 +346,28 @@
 
 /* The shop's own answers stand out from the questions. */
 .post--seller .post__bubble { background: rgba(168, 85, 247, 0.12); box-shadow: inset 2px 0 0 var(--violet-text); }
+
+/* Pre-order buy box: one status line and the sum in full. */
+.pstatline { margin: 0; padding: 8px 12px; border-radius: var(--r-md); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); font-size: var(--t-sm); color: var(--text-muted, inherit); line-height: 1.4; }
+.pstatline--go { box-shadow: inset 0 0 0 1px var(--accent-line); background: var(--accent-soft); }
+.pstatline--wait { box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.4); background: var(--warn-soft); }
+.pstatline--done { box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.4); background: var(--ok-soft); }
+.pmath { display: grid; gap: 4px; padding: 10px 12px; border-radius: var(--r-md); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
+.pmath__row { display: flex; justify-content: space-between; gap: 12px; }
+.pmath__row > span:last-child { text-align: right; white-space: nowrap; }
+.pmath__row--off { color: var(--ok); }
+.pmath__row--total { padding-top: 6px; margin-top: 2px; border-top: 1px solid var(--border); font-weight: 700; font-size: var(--t-md); }
+.pmath__row--fills { color: var(--accent-text); font-size: var(--t-xs); }
+
+/* Seller: who bought, how they paid. */
+.pobuyers { display: grid; gap: 8px; }
+.pobuyers__head { display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.pobuyers__head > span:last-child { margin-left: auto; }
+.pobuyers__list { display: grid; margin: 0; padding: 0; list-style: none; border-radius: var(--r-md); overflow: hidden; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); }
+.pobuyers__list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 10px; padding: 9px 12px; font-size: var(--t-sm); }
+.pobuyers__list li + li { border-top: 1px solid var(--border); }
+.pobuyers__pay { padding: 2px 8px; border-radius: var(--r-pill); font-size: var(--t-xs); background: var(--surface); }
+.pobuyers__pay--paid { background: var(--ok-soft); color: var(--ok); }
+.pobuyers__pay--deposit { background: var(--accent-soft); color: var(--accent-text); }
+.pobuyers__pay--claimed { background: var(--warn-soft); color: var(--warn); }
+.pobuyers__pay--refund_due { background: var(--danger-soft); color: var(--danger-text); }

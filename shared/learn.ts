@@ -165,7 +165,7 @@ const BUY: LearnTab = {
     {
       id: 'reading-a-card',
       title: 'Reading a listing card',
-      body: 'Each card tells you enough to decide whether to tap it:\n\n- **Rarity ribbon** at the top: Legendary, Epic or New (see the next section).\n- **Condition stamp** at the bottom left: MISB (mint in sealed box), MIB (mint in box), BIB (box in box, opened), LOOSE, and so on.\n- **Chest** at the top right: saves the item to your wishlist.\n- **Price**, and a struck-through old price when it has dropped.\n- **In hand** (ships from the seller now) or **Import** (comes in a shipment), the category, and how many are left.\n- **LV bar** on a pre-order: how many places are taken out of how many are needed.\n- **Countdown** when the seller set an end time - it turns red in the last day.\n- **Crest** next to the shop name: bronze, silver or gold for the shop\'s trust score.',
+      body: 'Each card tells you enough to decide whether to tap it:\n\n- **Rarity ribbon** at the top: Legendary, Epic or New (see the next section).\n- **Condition stamp** at the bottom left: MISB (mint in sealed box), MIB (mint in box), BIB (box in box, opened), LOOSE, and so on.\n- **Chest** at the top right: saves the item to your wishlist.\n- **Price**, and a struck-through old price when it has dropped.\n- **In hand** (ships from the seller now) or **Import** (comes in a shipment), the category, and how many are left.\n- **LV bar** on a pre-order: how many spots are taken out of how many are needed.\n- **Countdown** when the seller set an end time - it turns red in the last day.\n- **Crest** next to the shop name: bronze, silver or gold for the shop\'s trust score.',
       steps: [
         step('Look closer', 'Tap anywhere on a card to open the full listing with photos, description, the seller and questions from other buyers.', '/learn/buy-cards.jpg', 'Legendary, Epic and plain cards side by side.'),
       ],
@@ -193,9 +193,9 @@ const BUY: LearnTab = {
       steps: [
         step('Open the listing', 'Check the photos, the condition, how many are left, whether it is **In hand** or an **Import**, and any end time. Read the questions other buyers asked.', '/learn/buy-listing.jpg', 'A listing, with the Buy button and the seller\'s record.'),
         step('Check the seller', 'The seller card shows their trust score, their on-time rate (orders that arrived within the days the listing promised), repeat buyers and followers. Tap their name to see reviews from earlier buyers.'),
-        step('Tap Buy now', 'On a pre-order the button says **Book a place** instead. This opens checkout - it does not charge you.'),
+        step('Tap Buy now', 'On a pre-order the button says **Book a spot** instead. This opens checkout - it does not charge you.'),
         step('Full or advance', 'If the seller accepts an advance you can pay a percentage now and the rest later from **My Purchases**, with the same payment method.'),
-        step('Choose how to pay', '- **Buy directly from the seller**: you pay them yourself (UPI, bank transfer - whatever they list). Nothing is held, so anything that goes wrong is between the two of you.\n- **Add Buyer Protection**: the payment is held by an approved Buyer Protection agent until you confirm the item arrived, and settled by Figmark if you disagree. A small fee is added.\n- **Book**: reserve it now and pay the moment the seller confirms it is available. Booking is not payment.', '/learn/buy-checkout.jpg', 'The three ways to pay, with the total for each.'),
+        step('Choose how to pay', '- **Buy directly from the seller**: you pay them yourself (UPI, bank transfer - whatever they list). Nothing is held, so anything that goes wrong is between the two of you.\n- **Add Buyer Protection**: the payment is held by an approved Buyer Protection agent until you confirm the item arrived, and settled by Figmark if you disagree. A small fee is added.', '/learn/buy-checkout.jpg', 'The ways to pay, with the total for each - price × quantity, any discount, and shipping.'),
         step('Pay and show it went through', 'Pay using the details shown, then enter the payment reference and, if you like, a screenshot of the confirmation. The seller confirms the money arrived before the order moves on.'),
         step('Done', 'Your order is in **My Purchases** (profile menu). You will get a notification at every step.'),
       ],
@@ -205,11 +205,12 @@ const BUY: LearnTab = {
       title: 'Pre-orders',
       body: 'A pre-order is how a shop buys together with its buyers: the seller only orders the item from abroad once enough people want it. That is how rare imports become affordable.',
       steps: [
-        step('Read the bar', 'The pre-order panel on the listing shows how many places are booked out of the goal, how many are on the waitlist, and when bookings close.', '/learn/buy-preorder.jpg', 'A pre-order panel with its fill bar.'),
-        step('Book a place', '**Buy a place now** books it. A place counts as booked once the seller has your payment - an order still waiting on payment holds the place meanwhile.'),
-        step('If it is full', 'Tap **Join the waitlist**. The seller accepts or rejects you; once accepted, pay right away or the place goes to the next buyer. You can follow it in My Purchases.'),
+        step('Read the bar', 'The pre-order panel on the listing shows how many spots are booked out of the goal, how many are on the waitlist, and when bookings close.', '/learn/buy-preorder.jpg', 'A pre-order panel with its fill bar.'),
+        step('Book a spot', '**Book a spot** takes you to checkout. A spot counts as booked once the seller has your payment - an order still waiting on payment holds the spot meanwhile.'),
+        step('If it is full', 'Tap **Join the waitlist**. The seller accepts or rejects you; once accepted, pay by the deadline the seller set (shown on the listing and in the notification) or the spot goes to the next buyer. You can follow it in My Purchases.'),
         step('When it fills', 'The seller places the order, and you can follow the shipment in My Purchases.'),
         step('If it closes short', 'Nothing is lost: bookings are refunded in full.'),
+        step('If the release date moves', 'Every buyer is told the new release and delivery date. If the seller allows it, you can tap **I\'d like a refund instead** on the order.'),
       ],
     },
     {

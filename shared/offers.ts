@@ -1,3 +1,4 @@
+import { shippingFor } from './shipping-bands.js';
 /**
  * Seller offers: what a shop promises on an item, and how the price follows.
  *
@@ -34,6 +35,7 @@ export const OFFER_KINDS = [
   'repeat_buyer',
   'first_order',
   'prepay',
+  'fill_tiers',
 ] as const;
 export type OfferKind = (typeof OFFER_KINDS)[number];
 
@@ -91,6 +93,7 @@ export const OFFER_KIND_INFO: Record<OfferKind, { name: string; blurb: string; g
   repeat_buyer: { name: 'Repeat-buyer perk', blurb: 'Money off for buyers who have bought from this shop before.', groups: false },
   first_order: { name: 'First-order offer', blurb: 'Money off a buyer\'s first purchase from this shop.', groups: false },
   prepay: { name: 'Pay-in-full discount', blurb: 'Money off for paying the whole amount instead of an advance.', groups: false },
+  fill_tiers: { name: 'Price drops as it fills', blurb: 'A pre-order gets cheaper for everyone - early spots too - as more spots are booked.', groups: false },
 };
 
 /* ── Text ───────────────────────────────────────────────────────────────── */
@@ -122,6 +125,7 @@ export function offerLabel(offer: ListingOffer): string {
     case 'repeat_buyer': return `${moneyOff(offer.discount)} for repeat buyers`;
     case 'first_order': return `${moneyOff(offer.discount)} on your first order`;
     case 'prepay': return `${moneyOff(offer.discount)} if you pay in full`;
+    case 'fill_tiers': return 'Price drops as it fills';
   }
 }
 
@@ -160,6 +164,9 @@ export function offerSummary(offer: ListingOffer): string {
       return `${moneyOff(offer.discount)} if this is your first purchase from this shop.`;
     case 'prepay':
       return `${moneyOff(offer.discount)} when you pay the full amount rather than an advance.`;
+    case 'fill_tiers':
+      return (offer.tiers ?? []).map((tier) =>
+        `${tier.minQty}+ spots booked: ${tier.type === 'percent' ? `${tier.value}% off` : `${rupees(tier.value)} each`}`).join(' · ') + ' - for everyone in it.';
   }
 }
 
@@ -196,6 +203,10 @@ export function offerTerms(offer: ListingOffer): string[] {
   }
   if (offer.kind === 'prepay') {
     terms.push('Applies only if you choose to pay the full amount up front.');
+  }
+  if (offer.kind === 'fill_tiers') {
+    terms.push('Counts spots booked and paid for by everyone. When a step is reached, everyone already in pays the lower price too - anything paid over it comes back as a refund or store credit, your choice.');
+    terms.push('If people drop out and the count falls below a step, the price goes back up for orders not yet paid.');
   }
   terms.push('One discount from each offer. If more than one offer gives money off, you get the best one for each item rather than all of them added together - except a group-buy reward, which comes on top of a wholesale price.');
   terms.push('Offers can be changed or removed by the shop for future orders, but never for an order you have already placed.');
@@ -242,6 +253,7 @@ export const PRE_ORDER_REFUSES = `${OFFER_KIND_INFO.discount.name} can't be used
 
 /** Why these offers cannot go on a pre-order, or null when they can. */
 export function preOrderOfferClash(offers: readonly Pick<ListingOffer, 'kind'>[] | null | undefined, preOrder: boolean): string | null {
+  if (!preOrder && (offers ?? []).some((offer) => offer.kind === 'fill_tiers')) return `${OFFER_KIND_INFO.fill_tiers.name} is for pre-orders only.`;
   return preOrder && (offers ?? []).some((offer) => NOT_ON_PRE_ORDER.includes(offer.kind)) ? PRE_ORDER_REFUSES : null;
 }
 
@@ -340,7 +352,7 @@ export function cleanOffers(raw: unknown, unitPriceMinor?: number): { offers: Li
         offer.until = until;
       }
     }
-    if (kind === 'wholesale') {
+    if (kind === 'wholesale' || kind === 'fill_tiers') {
       const tiers = Array.isArray(source.tiers) ? source.tiers : [];
       if (tiers.length === 0 || tiers.length > MAX_WHOLESALE_TIERS) {
         return { offers: [], error: `${where} add between 1 and ${MAX_WHOLESALE_TIERS} price steps.` };
@@ -415,11 +427,15 @@ export interface OfferLine {
   unitPriceMinor: number;
   /** What the shop charges to ship one of it, before any offer. */
   shippingPerItemMinor: number;
+  /** Shipping by quantity, when the shop set it that way (see shared/shipping-bands.ts). */
+  shippingBands?: readonly number[] | null;
   offers: readonly ListingOffer[];
   /** Offers earned at the moment of ordering - early bird, first order, repeat buyer - and kept. */
   lockedOfferIds?: readonly string[];
   /** The group buy this line belongs to has filled. */
   groupFilled?: boolean;
+  /** Spots booked in the pre-order this line belongs to, for a price that drops as it fills. */
+  groupBooked?: number;
   /** The buyer is paying the full amount rather than an advance. */
   paidInFull?: boolean;
   /** Called off or cancelled lines are left out of every count. */
@@ -539,8 +555,10 @@ export function priceBasket(
           if (sets > 0 && per > 0) moneyOffers.push({ offer, off: sets * per });
           break;
         }
+        case 'fill_tiers':
         case 'wholesale': {
-          const tier = [...(offer.tiers ?? [])].filter((t) => line.quantity >= t.minQty).sort((a, b) => b.minQty - a.minQty)[0];
+          const count = offer.kind === 'fill_tiers' ? line.groupBooked ?? 0 : line.quantity;
+          const tier = [...(offer.tiers ?? [])].filter((t) => count >= t.minQty).sort((a, b) => b.minQty - a.minQty)[0];
           if (!tier) break;
           const off = tier.type === 'percent'
             ? Math.min(percentOf(line.unitPriceMinor, tier.value), line.unitPriceMinor - 100) * line.quantity
@@ -599,7 +617,7 @@ export function priceBasket(
     }
     const best = candidates.sort((a, b) => b.off - a.off)[0];
     const discountMinor = Math.min(best?.off ?? 0, Math.max(0, base - 100 * line.quantity));
-    const fullShipping = line.shippingPerItemMinor * line.quantity;
+    const fullShipping = shippingFor(line.shippingPerItemMinor, line.shippingBands, line.quantity);
     const free = shipFree as { offer: ListingOffer } | null;
     const applied: AppliedOffer[] = [];
     if (best && discountMinor > 0) {
@@ -659,5 +677,47 @@ export function starterOffer(kind: OfferKind, priceMinor: number): ListingOffer 
     case 'repeat_buyer': return { id, kind, discount: { type: 'percent', value: 5 } };
     case 'first_order': return { id, kind, discount: { type: 'percent', value: 5 } };
     case 'prepay': return { id, kind, discount: { type: 'percent', value: 3 } };
+    case 'fill_tiers': return { id, kind, tiers: [{ minQty: 10, type: 'percent', value: 5 }, { minQty: 20, type: 'percent', value: 10 }] };
   }
+}
+
+/* ── Price that drops as it fills ───────────────────────────────────────── */
+
+/** The steps of a pre-order's "price drops as it fills" offer, as prices per spot, lowest count first. */
+export function fillTierSteps(offers: readonly ListingOffer[] | null | undefined, unitPriceMinor: number): { atCount: number; priceMinor: number }[] {
+  const offer = (offers ?? []).find((entry) => entry.kind === 'fill_tiers');
+  return [...(offer?.tiers ?? [])]
+    .sort((a, b) => a.minQty - b.minQty)
+    .map((tier) => ({
+      atCount: tier.minQty,
+      priceMinor: tier.type === 'price' ? tier.value : Math.max(100, unitPriceMinor - Math.round(unitPriceMinor * tier.value / 100)),
+    }));
+}
+
+/** Which step a count has reached: -1 before the first. Moving it reprices everybody in the pre-order. */
+export function fillTierIndex(offers: readonly ListingOffer[] | null | undefined, booked: number): number {
+  const offer = (offers ?? []).find((entry) => entry.kind === 'fill_tiers');
+  if (!offer?.tiers?.length) return -1;
+  return [...offer.tiers].sort((a, b) => a.minQty - b.minQty).filter((tier) => booked >= tier.minQty).length - 1;
+}
+
+/**
+ * What a spot costs now, and what it will cost at the next step and once the
+ * pre-order fills - for the buyer to see what they stand to save.
+ */
+export function fillTierOutlook(
+  offers: readonly ListingOffer[] | null | undefined,
+  unitPriceMinor: number,
+  booked: number,
+  threshold: number,
+): { nowMinor: number; next: { atCount: number; priceMinor: number; toGo: number } | null; atFillMinor: number } | null {
+  const steps = fillTierSteps(offers, unitPriceMinor);
+  if (steps.length === 0) return null;
+  const priceAt = (count: number) => steps.filter((step) => count >= step.atCount).pop()?.priceMinor ?? unitPriceMinor;
+  const upcoming = steps.find((step) => step.atCount > booked) ?? null;
+  return {
+    nowMinor: priceAt(booked),
+    next: upcoming ? { ...upcoming, toGo: upcoming.atCount - booked } : null,
+    atFillMinor: priceAt(Math.max(booked, threshold)),
+  };
 }

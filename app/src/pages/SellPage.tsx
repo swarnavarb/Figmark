@@ -108,6 +108,7 @@ type SellDraft = {
   costSheet: CostSheetDraft | null; terms: ReturnType<typeof termsDraft>;
   shareToChannel: boolean; shareToFeed: boolean; preOrderMode: boolean; fillThreshold: string; preOrderDays: string;
   whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; allowMultiple?: boolean;
+  waitlistPayHours?: number; slipRefund?: boolean;
   /** Tentative release month ("2026-11"), or already released, for a pre-order. */
   release?: string; released?: boolean;
   tags: string; calc: SavedCalc | null; templateId: string; photos: PhotoDraft[];
@@ -319,6 +320,19 @@ function SellForm({ serverDraft, draftMissing }: {
   // under its current name.
   const [category, setCategory] = useState<string>(
     canonicalCategory(restored?.category ?? prefill?.category) ?? CATEGORIES[0]!);
+  // Until the seller picks one, the category follows what the title says it is:
+  // a "booster box" is trading cards, not the first category in the list.
+  const categoryPicked = useRef(Boolean(restored?.category ?? prefill?.category));
+  useEffect(() => {
+    if (categoryPicked.current) return;
+    const guess = categoryFromTitle(title);
+    if (guess && guess !== category) {
+      setCategory(guess);
+      setAttributes((current) => pruneAttributes(guess, current));
+    }
+    // Follows the title only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [title]);
   // What this category asks - kind, condition, original or copy, size - kept as
   // one map so a new question is an edit to the category definition and not
   // another piece of state here. A grade ("MISB") from a prefill becomes this
@@ -353,6 +367,8 @@ function SellForm({ serverDraft, draftMissing }: {
   const [whenShort, setWhenShort] = useState<PreOrderShortRule>(restored?.whenShort ?? 'ask');
   const [whenFull, setWhenFull] = useState<PreOrderFullRule>(restored?.whenFull ?? 'waitlist');
   const [allowMultiple, setAllowMultiple] = useState(restored?.allowMultiple ?? true);
+  const [waitlistPayHours, setWaitlistPayHours] = useState(restored?.waitlistPayHours ?? 0);
+  const [slipRefund, setSlipRefund] = useState(restored?.slipRefund ?? true);
   const [fillThreshold, setFillThreshold] = useState(restored?.fillThreshold ?? '20');
   /** Days until bookings close - also the item's expiry, so a pre-order has one date, not two. */
   const [preOrderDays, setPreOrderDays] = useState(restored?.preOrderDays ?? '14');
@@ -421,7 +437,7 @@ function SellForm({ serverDraft, draftMissing }: {
   const published = useRef(false);
   latest.current = {
     title, description, category, attributes, price, costSheet, terms, shareToChannel, shareToFeed,
-    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, allowMultiple, release, released, tags, calc, templateId, photos, preLot, shape, lotId,
+    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, allowMultiple, waitlistPayHours, slipRefund, release, released, tags, calc, templateId, photos, preLot, shape, lotId,
     createdListingId, serverDraftId, group, started,
   };
   useEffect(() => {
@@ -430,7 +446,7 @@ function SellForm({ serverDraft, draftMissing }: {
     }, 400);
     return () => window.clearTimeout(timer);
   }, [draftKey, title, description, category, attributes, price, costSheet, terms, shareToChannel, shareToFeed,
-    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, allowMultiple, release, released, tags, calc, templateId, photos, preLot, shape, lotId,
+    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, allowMultiple, waitlistPayHours, slipRefund, release, released, tags, calc, templateId, photos, preLot, shape, lotId,
     createdListingId, group]);
   useEffect(() => () => {
     if (!published.current && latest.current) writeDraft(draftKey, latest.current);
@@ -493,7 +509,7 @@ function SellForm({ serverDraft, draftMissing }: {
     const timer = window.setTimeout(autoSaveNow, 2500);
     return () => window.clearTimeout(timer);
   }, [autoSaveNow, title, description, category, attributes, price, costSheet, terms, shareToChannel, shareToFeed,
-    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, allowMultiple, release, released, tags, calc, templateId, photos, preLot, shape, lotId, group]);
+    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, allowMultiple, waitlistPayHours, slipRefund, release, released, tags, calc, templateId, photos, preLot, shape, lotId, group]);
 
   // Saved calculations, lots and templates are a verified seller's: an
   // unverified one is not allowed to read them, so the form does not ask.
@@ -863,6 +879,8 @@ function SellForm({ serverDraft, draftMissing }: {
               whenShort,
               whenFull,
               allowMultiple,
+              waitlistPayHours: whenFull === 'waitlist' ? waitlistPayHours : 0,
+              slipRefund,
               ...(released ? { released: true } : release ? { releaseAt: monthIso(release) } : {}),
             }
           : null,
@@ -1141,6 +1159,7 @@ function SellForm({ serverDraft, draftMissing }: {
                   <button key={entry} type="button" className={`tag${category === entry ? ' is-on' : ''}`}
                     aria-pressed={category === entry}
                     onClick={() => {
+                      categoryPicked.current = true;
                       setCategory(entry);
                       setAttributes((current) => pruneAttributes(entry, current));
                     }}>
@@ -1225,6 +1244,8 @@ function SellForm({ serverDraft, draftMissing }: {
                   closes={preOrderDays} onCloses={setPreOrderDays}
                   whenShort={whenShort} onWhenShort={setWhenShort} whenFull={whenFull} onWhenFull={setWhenFull}
                   allowMultiple={allowMultiple} onAllowMultiple={setAllowMultiple}
+                  waitlistPayHours={waitlistPayHours} onWaitlistPayHours={setWaitlistPayHours}
+                  slipRefund={slipRefund} onSlipRefund={setSlipRefund}
                   release={release} onRelease={setRelease} released={released} onReleased={setReleased}
                   delivery={preOrdering ? <div id="sell-eta">{eta}</div> : null}
                   eta={etaLabel(etaOf(terms))}
@@ -1402,4 +1423,20 @@ function DraftStart({ storeId }: { storeId?: string }) {
       </div>
     </LBox>
   );
+}
+
+/** Words in a title that say which category it is, checked in order. */
+const TITLE_CATEGORIES: [RegExp, string][] = [
+  [/\b(booster|tcg|trading card|elite trainer|etb|card ?game|pok[eé]mon cards?|yu-?gi-?oh|one piece card|psa ?\d|bgs|graded card|sealed pack|display box)\b/i, 'Trading cards'],
+  [/\b(gunpla|model kit|master grade|real grade|high grade|\bmg\b|\brg\b|\bhg\b|pg unleashed)\b/i, 'Model kits'],
+  [/\b(sneakers?|jordan|yeezy|dunk|air max|new balance)\b/i, 'Sneakers'],
+  [/\b(manga|light novel|artbook|art book|volume \d+)\b/i, 'Books & manga'],
+  [/\b(ps5|ps4|xbox|switch|nintendo|console|game boy)\b/i, 'Games & consoles'],
+  [/\b(nendoroid|figma|figure|figuarts|statue|scale figure|pop up parade)\b/i, 'Figures'],
+];
+
+function categoryFromTitle(title: string): string | null {
+  const text = title.trim();
+  if (text.length < 4) return null;
+  return TITLE_CATEGORIES.find(([words]) => words.test(text))?.[1] ?? null;
 }

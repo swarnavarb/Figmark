@@ -86,6 +86,9 @@ function oneEach(rows: readonly AppNotification[]): AppNotification[] {
   });
 }
 
+/** Kinds that ask the reader to act, so being on the page is not having dealt with them. */
+const ASKS = new Set<string>(['preorder_offer', 'preorder_decide']);
+
 export function Notifications() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -184,7 +187,8 @@ export function Notifications() {
   /* Being on the page a notice points at is having seen it, whether you got
      there from the bell, the lock screen, the inbox or a link. */
   useEffect(() => {
-    const seen = rows.filter((row) => !row.read && isAt(row.link, location.pathname, location.search));
+    // A notice that asks for something - pay by a deadline, decide - stays unread until it is opened from the bell.
+    const seen = rows.filter((row) => !row.read && !ASKS.has(row.kind) && isAt(row.link, location.pathname, location.search));
     if (seen.length === 0) return;
     const ids = new Set(seen.map((row) => row.id));
     setRows((current) => current.map((row) => (ids.has(row.id) ? { ...row, read: true } : row)));

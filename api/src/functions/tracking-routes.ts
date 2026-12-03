@@ -7,7 +7,7 @@ import { preOrderBlock, repriceCheckout, unavailableReason } from './placement.j
 import {
   BUILT_IN_ROUTE, coarseStage, currentStepOf, learnedStepDays, lotNo, lotNumberFrom, lotRefOf, itemStepOn, lotEndIndex, lotOffset, normaliseSteps, routeJoinsLot, routeOf, sameSteps, stepForStage, stepId, type LotRoute, type StageIcon, type StepAssignee, type StepSide, type StepTrigger, type TrackingRoute, ticksOf
 } from '../../../shared/routes.js';
-import { NOT_ACCEPTED_MESSAGE, actionsFor, awaitingAcceptance, isCancelledLike, isStopped, travellingStatus } from '../../../shared/orders.js';
+import { actionsFor, isCancelledLike, isStopped, travellingStatus } from '../../../shared/orders.js';
 import { methodOf, orderMoney } from '../../../shared/payments.js';
 import { AuthError, getAuthService } from '../auth/index.js';
 import { forwarderWorks } from '../service-access.js';
@@ -1011,9 +1011,6 @@ async function stepItem(request: HttpRequest, _context: InvocationContext) {
   };
 
   const last = Boolean(route) && target === route!.steps.length - 1;
-  if (moving && last && awaitingAcceptance(order)) {
-    return error(409, 'not_accepted', NOT_ACCEPTED_MESSAGE);
-  }
   if (moving && isStopped(order.status)) {
     return error(409, 'order_stopped', 'That order was called off or refunded, so it no longer moves along the route.');
   }
@@ -1211,8 +1208,7 @@ async function myItems(request: HttpRequest, _context: InvocationContext) {
         receivedAt: order.receivedAt ?? null,
         /** Whether this buyer can tap "I received it" / "It arrived" now. */
         canConfirm: actionsFor(order, user.id).includes('confirm'),
-        /** The status line on the card: booked, accepted, paid, and so on. */
-        bookingOnly: order.bookingOnly ?? false,
+        /** The status line on the card: accepted, paid, and so on. */
         accepted: order.accepted ?? false,
         canPay: actionsFor(order, user.id).includes('pay'),
         claimDenied: order.paymentClaim?.decision === 'denied' && order.paymentStatus !== 'paid',

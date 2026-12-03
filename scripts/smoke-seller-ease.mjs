@@ -312,12 +312,15 @@ await check('several listings change in one request, each by the single edit\'s 
 
 await check('several orders are answered in one request; one with nothing to accept is named, not fatal', async () => {
   const [order] = await repository.listOrdersForSeller(shop.id);
-  const answer = await desk.answerOrdersRoute(req({ headers: shop.headers, body: { ids: [order.id, 'ord_not_there'], action: 'accept' } }), ctx);
+  const answer = await desk.answerOrdersRoute(req({ headers: shop.headers, body: { ids: [order.id, 'ord_not_there'], action: 'received' } }), ctx);
   assert.equal(answer.status, 200, JSON.stringify(answer.jsonBody));
   assert.equal(answer.jsonBody.results.length, 2);
   assert.equal(answer.jsonBody.results[1].ok, false);
   const bad = await desk.answerOrdersRoute(req({ headers: shop.headers, body: { ids: [order.id], action: 'deny' } }), ctx);
   assert.equal(bad.status, 400);
+  // There is no booking to accept any more: an order is placed by paying for it.
+  const gone = await desk.answerOrdersRoute(req({ headers: shop.headers, body: { ids: [order.id], action: 'accept' } }), ctx);
+  assert.equal(gone.status, 400);
 });
 
 console.log(`\n${passed} seller-ease checks passed`);

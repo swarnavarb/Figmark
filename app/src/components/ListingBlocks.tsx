@@ -161,12 +161,14 @@ export function Urgency({ listing, compact }: { listing: Listing; compact?: bool
   const now = useTick(until !== null && until > Date.now());
   const rarity = listingRarity(listing, now);
   const left = isMultiple(listing) ? null : listing.quantityAvailable;
-  const sold = listing.soldCount ?? 0;
+  // A pre-order counts spots booked and still held: one refunded or called off
+  // is not "sold", which the running sale counter would still say.
+  const sold = listing.preOrder ? listing.preOrder.filledCount ?? 0 : listing.soldCount ?? 0;
   const facts: { icon: Glyph; text: string }[] = [];
   if (left !== null && left > 0 && left <= 5) facts.push({ icon: 'box', text: left === 1 ? 'Last one left' : `Only ${left} left` });
-  if (sold > 0) facts.push({ icon: 'flame', text: `${sold} sold` });
+  if (sold > 0) facts.push({ icon: 'flame', text: listing.preOrder ? `${sold} booked` : `${sold} sold` });
   if (listing.likeCount > 0) facts.push({ icon: 'heart', text: `${listing.likeCount} saved it` });
-  if (listing.viewCount > 0) facts.push({ icon: 'views', text: `${listing.viewCount} views` });
+  if (listing.viewCount > 0) facts.push({ icon: 'views', text: `${listing.viewCount} view${listing.viewCount === 1 ? "" : "s"}` });
   if (rarity.priceDropPercent) facts.push({ icon: 'tag', text: `${rarity.priceDropPercent}% off` });
 
   const ticking = until !== null && until > now;

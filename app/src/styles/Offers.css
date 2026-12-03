@@ -51,6 +51,7 @@
 .offr-sum__row--off { color: var(--ok); }
 .offr-sum__row--loyal { color: var(--gold); font-weight: var(--w-semi); }
 .offr-sum__row--total { font-weight: var(--w-bold); border-top: 1px solid var(--border); padding-top: var(--s1); }
+.offr-sum__row--fills { color: var(--accent-text); font-size: var(--t-xs); }
 
 /* ── The seller's editor ───────────────────────────────────────────────── */
 .offr-edit { display: grid; gap: var(--s3); min-width: 0; }

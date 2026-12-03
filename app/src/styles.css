@@ -7797,7 +7797,7 @@ a.ocust__name:hover { color: var(--accent-text); }
 
 /* What needs them: one calm line when nothing does. */
 .needs {
-  display: grid; gap: 10px; padding: 14px;
+  display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 10px; padding: 14px;
   border-radius: var(--r-lg); border: 1px solid var(--border);
   background: var(--surface);
 }

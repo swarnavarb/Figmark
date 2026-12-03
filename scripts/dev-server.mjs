@@ -80,8 +80,8 @@ const { inboxRoute, threadRoute, sendMessageRoute, publicProfileRoute, setUserna
 const {
   payRoute, confirmRoute, reviewRoute, unboxingRoute, orderStateRoute, checkoutRoute,
   claimPaymentRoute, holdForPaymentRoute, settleClaimRoute, rejectOrderRoute, closeOrderRoute, payMoreRoute, refundCreditRoute,
-  acceptOrderRoute, cancelOrderRoute, discardCheckoutRoute, requestReversalDetailsRoute, confirmReversalDetailsRoute,
-  submitReversalRoute, ackReversalRoute, raiseDisputeRoute, bookOrderRoute,
+  cancelOrderRoute, slipRefundRoute, discardCheckoutRoute, requestReversalDetailsRoute, confirmReversalDetailsRoute,
+  submitReversalRoute, ackReversalRoute, raiseDisputeRoute,
   ackCreditRefundRoute, applyCreditRoute, holdCreditRoute, startRefundRoute, offerMoreCreditRoute, chooseOfferRefundRoute, myRefundsRoute, pendingReviewsRoute, flagDisputeRoute, myDisputesRoute,
 } = await import(new URL('order-routes.js', apiRoot));
 const {
@@ -372,9 +372,8 @@ const routes = [
   ['POST', '/api/orders/:id/review', reviewRoute],
   ['PUT', '/api/orders/:id/review', reviewRoute],
   ['POST', '/api/orders/:id/unboxing', unboxingRoute],
-  ['POST', '/api/orders/:id/book', bookOrderRoute],
-  ['POST', '/api/orders/:id/accept', acceptOrderRoute],
   ['POST', '/api/orders/:id/cancel', cancelOrderRoute],
+  ['POST', '/api/orders/:id/slip-refund', slipRefundRoute],
   ['POST', '/api/orders/:id/discard', discardCheckoutRoute],
   ['POST', '/api/orders/:id/reversal/request-details', requestReversalDetailsRoute],
   ['POST', '/api/orders/:id/reversal/confirm-details', confirmReversalDetailsRoute],

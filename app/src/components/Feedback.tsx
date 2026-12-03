@@ -163,7 +163,9 @@ export function ToastHost({ children }: { children: ReactNode }) {
   const push = useCallback((text: string, tone: ToastTone = 'ok') => {
     seq.current += 1;
     const id = seq.current;
-    setToasts((current) => [...current, { id, tone, text }]);
+    // The same words twice at once (a button and the page it reloads both
+    // confirming) say nothing new: the one already showing stays, alone.
+    setToasts((current) => (current.some((entry) => entry.text === text) ? current : [...current, { id, tone, text }]));
     const timer = window.setTimeout(
       () => setToasts((current) => current.filter((entry) => entry.id !== id)),
       LIFETIME,
