@@ -121,6 +121,22 @@ await check('pricing an operator sends is checked: bands rise, percentages are c
   assert.equal(fine.pricing.pro.plans.length, 3, 'every plan is kept; the ones not sent keep their defaults');
 });
 
+await check('a seller is flagged for cancelling only after the admin\'s count of cancellations, and the rate', () => {
+  const now = Date.parse('2026-11-20T12:00:00Z');
+  const order = (cancelled) => ({ placedAt: '2026-11-10T10:00:00Z', sellerCancelledAt: cancelled ? '2026-11-11T10:00:00Z' : null });
+  const shop = (orders, cancels) => [...Array(orders - cancels).fill(0).map(() => order(false)), ...Array(cancels).fill(0).map(() => order(true))];
+  const rules = B.DEFAULT_PRICING.cancels;
+  assert.equal(rules.minCancels, 10, 'ten by default');
+  assert.equal(B.cancelStats(shop(8, 2), rules, now).over, false, 'two cancellations on a quiet shop (25%) are not a pattern');
+  assert.equal(B.cancelStats(shop(40, 9), rules, now).over, false, 'nine is still under the count');
+  assert.equal(B.cancelStats(shop(40, 10), rules, now).over, true, 'ten at 25% is flagged');
+  assert.equal(B.cancelStats(shop(100, 10), rules, now).over, false, 'ten at 10% is under the rate');
+  assert.equal(B.cancelStats(shop(8, 2), { ...rules, minCancels: 2 }, now).over, true, 'the admin can lower the count');
+  assert.equal(B.cleanPricing({ cancels: { minCancels: 3 } }).pricing.cancels.minCancels, 3);
+  assert.match(B.cleanPricing({ cancels: { minCancels: 0 } }).error, /1 to 1,000 cancellations/);
+  assert.equal(B.cleanPricing({ cancels: { maxPct: 30 } }).pricing.cancels.minCancels, 10, 'a stored copy from before the setting keeps the default');
+});
+
 /* ── The console ───────────────────────────────────────────────────────── */
 console.log('pricing in the console');
 
@@ -352,24 +368,32 @@ console.log('cancellations');
 await check('a seller over the limit is flagged, told, and direct buying pauses; an appeal reaches the console, which clears it', async () => {
   const seller = await newPerson('Cancels A Lot');
   const ids = [];
-  for (let index = 0; index < 6; index += 1) {
-    const id = `ord_cx_${index}_${seller.id.slice(-4)}`;
-    await repository.createOrder({
-      ...structuredClone(anyOrder), id, sellerId: seller.id, placedAt: ago(2), createdAt: ago(2), updatedAt: ago(2),
-      status: index < 2 ? 'cancelled' : 'confirmed', sellerCancelledAt: index < 2 ? ago(1) : null, feeTerms: terms,
-    });
-    ids.push(id);
-  }
+  const addOrders = async (from, count, cancelled) => {
+    for (let index = from; index < from + count; index += 1) {
+      const id = `ord_cx_${index}_${seller.id.slice(-4)}`;
+      const off = index - from < cancelled;
+      await repository.createOrder({
+        ...structuredClone(anyOrder), id, sellerId: seller.id, placedAt: ago(2), createdAt: ago(2), updatedAt: ago(2),
+        status: off ? 'cancelled' : 'confirmed', sellerCancelledAt: off ? ago(1) : null, feeTerms: terms,
+      });
+      ids.push(id);
+    }
+  };
+  await addOrders(0, 6, 2);
   await billing.opsFeesRoute(req({ headers: shop.headers }), ctx);
   const { noteFeeAccount } = await import(new URL('api/src/billing.js', dist));
   await noteFeeAccount(repository, seller.id, 'Cancels A Lot');
+  // Two cancellations on a quiet shop (33%) are under the admin's count of ten.
+  assert.equal(await noteSellerCancel(repository, seller.id), null, '2 of 6 is not flagged any more');
+  assert.equal(await directRefusal(repository, seller.id), null, 'direct buying stays on');
+  await addOrders(6, 34, 8);
   const flag = await noteSellerCancel(repository, seller.id);
-  assert.equal(flag.status, 'flagged', '2 of 6 is 33%, over 20%');
+  assert.equal(flag.status, 'flagged', '10 of 40 is ten cancellations at 25%, over 20%');
   assert.equal(flag.directPaused, true);
   assert.ok(await directRefusal(repository, seller.id), 'direct buying refused');
   const mine = (await cancels.myCancelsRoute(req({ headers: seller.headers }), ctx)).jsonBody;
   assert.equal(mine.directPaused, true);
-  assert.equal(mine.stats.cancelled, 2);
+  assert.equal(mine.stats.cancelled, 10);
   assert.equal((await cancels.cancelAppealRoute(req({ headers: seller.headers, body: { text: 'short' } }), ctx)).status, 400);
   const appealed = await cancels.cancelAppealRoute(req({ headers: seller.headers, body: { text: 'A supplier shipment was lost at customs.' } }), ctx);
   assert.equal(appealed.jsonBody.flag.status, 'appealed');

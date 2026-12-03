@@ -312,7 +312,7 @@ export const DEFAULT_PRICING: Pricing = {
     trialDays: 0,
     features: { insights: true, coach: true, calculator: true, costs: true, customers: true, powerSale: true, loyalty: true },
   },
-  cancels: { enabled: true, windowDays: 30, maxPct: 20, minOrders: 5, pauseDirect: true },
+  cancels: { enabled: true, windowDays: 30, maxPct: 20, minOrders: 5, minCancels: 10, pauseDirect: true },
   loyalty: DEFAULT_LOYALTY,
 };
 
@@ -421,6 +421,7 @@ export function cleanPricing(input: unknown): { pricing: Pricing } | { error: st
     ['windowDays', 7, 180, 'Cancellations are counted over 7 to 180 days.'],
     ['maxPct', 1, 100, 'The cancellation limit is 1% to 100%.'],
     ['minOrders', 1, 1_000, 'Count a seller from 1 to 1,000 orders.'],
+    ['minCancels', 1, 1_000, 'Flag a seller from 1 to 1,000 cancellations.'],
   ] as const) {
     if (cancels[key] === undefined) continue;
     const value = int(cancels[key]);
@@ -451,6 +452,11 @@ export interface CancelSettings {
   maxPct: number;
   /** Too few orders to judge below this. */
   minOrders: number;
+  /**
+   * Cancellations in the window before a seller can be flagged at all, however
+   * high the rate: a couple of honest call-offs on a quiet shop are not a pattern.
+   */
+  minCancels: number;
   /** Pause direct buying for a flagged seller. */
   pauseDirect: boolean;
 }
@@ -481,7 +487,10 @@ export function cancelStats(
   const placed = orders.filter((order) => Boolean(order.placedAt) && order.placedAt! >= from);
   const cancelled = placed.filter((order) => order.sellerCancelledAt).length;
   const ratePct = placed.length ? Math.round((cancelled / placed.length) * 1000) / 10 : 0;
-  return { orders: placed.length, cancelled, ratePct, over: settings.enabled && placed.length >= settings.minOrders && ratePct >= settings.maxPct };
+  return {
+    orders: placed.length, cancelled, ratePct,
+    over: settings.enabled && placed.length >= settings.minOrders && cancelled >= (settings.minCancels ?? 1) && ratePct >= settings.maxPct,
+  };
 }
 
 /* ── Fee terms, fixed on each sale ───────────────────────────────────────── */
