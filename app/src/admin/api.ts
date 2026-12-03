@@ -249,6 +249,8 @@ export interface OpsAlert {
   link: string;
   at: string;
   read: boolean;
+  /** An operator already acted on it. */
+  done: boolean;
 }
 
 export interface PersonHistory {

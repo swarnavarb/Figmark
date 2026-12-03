@@ -328,8 +328,9 @@ async function actionCentre(request: HttpRequest, context: InvocationContext) {
 async function inbox(request: HttpRequest, _context: InvocationContext) {
   const me = await operator(request);
   const items = await loadOpsInbox(await getRepository());
-  const view = items.slice(0, 100).map(({ readBy, ...item }) => ({ ...item, read: readBy.includes(me.id) }));
-  return json(200, { items: view, unread: items.filter((item) => !item.readBy.includes(me.id)).length });
+  const read = (item: (typeof items)[number]) => Boolean(item.doneAt) || item.readBy.includes(me.id);
+  const view = items.slice(0, 100).map(({ readBy: _readBy, doneAt, ...item }) => ({ ...item, done: Boolean(doneAt), read: read({ ...item, readBy: _readBy, doneAt }) }));
+  return json(200, { items: view, unread: items.filter((item) => !read(item)).length });
 }
 
 /** POST /api/ops/inbox/read - { ids? }: mark alerts read for this operator; all of them without ids. */
