@@ -1158,6 +1158,12 @@ export interface StockHold {
   toldAt?: string | null;
 }
 
+/** An order's selling price (per unit, paise) and quantity as the profit book has them, where the seller changed them. */
+export interface BookFigures {
+  unitPriceMinor?: number;
+  quantity?: number;
+}
+
 export interface Listing extends BaseDocument {
   /** Partition key. */
   sellerId: string;
@@ -1406,6 +1412,12 @@ export interface Listing extends BaseDocument {
    * read, and this is the shop's.
    */
   orderCosts?: Record<string, CostStep[]>;
+  /**
+   * The profit book's own selling price and quantity for an order, by order
+   * id - for the shop's sums only. The buyer's order, what they owe and what
+   * they paid stay exactly as they are.
+   */
+  orderBook?: Record<string, BookFigures>;
   /**
    * Every price this item has been on sale at, oldest first, appended when the
    * seller edits the price. Absent for items never repriced.
