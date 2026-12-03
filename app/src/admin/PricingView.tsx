@@ -274,8 +274,9 @@ export function PricingView() {
       <div className="card card--pad stack">
         <h2>Warning signs</h2>
         <p className="field__hint" style={{ margin: 0 }}>
-          Patterns worth a look. Crossing a limit puts a warning on the person under People and tells them once.
-          Nothing is paused or blocked - that stays your call.
+          Every time one of these happens the person is warned, with how many they have left. At the limit you are
+          notified and they wait under People for your decision: no action, a final warning, or a pause. Nothing is
+          paused unless you decide it.
         </p>
         <label className="row" style={{ gap: 8 }}>
           <input type="checkbox" checked={draft.behaviour.enabled} onChange={(e) => change({ behaviour: { ...draft.behaviour, enabled: e.target.checked } })} />

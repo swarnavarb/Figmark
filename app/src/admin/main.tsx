@@ -221,10 +221,11 @@ function Console() {
 }
 
 const waitingTotal = (queues: OverviewQueues) =>
-  (queues.disputesOpen ?? 0) + (queues.actionsPending ?? 0) + (queues.reportsOpen ?? 0) + (queues.dnaReportsOpen ?? 0) + (queues.storesPending ?? 0);
+  (queues.disputesOpen ?? 0) + (queues.actionsPending ?? 0) + (queues.reportsOpen ?? 0) + (queues.dnaReportsOpen ?? 0) + (queues.storesPending ?? 0) + (queues.warningsOpen ?? 0);
 
 /** How long the overview counts as fresh: opening another tab inside it does not ask again. */
 const OVERVIEW_FRESH_MS = 30_000;
+const QUEUES_CHANGED = 'figmark:ops-queues';
 
 /**
  * The overview, held by the console: the dashboard draws it and the menu's
@@ -254,6 +255,13 @@ function useOverview(ready: boolean, tab: Tab) {
   useEffect(() => {
     if (ready && Date.now() - asked.current > OVERVIEW_FRESH_MS) reload();
   }, [ready, tab, reload]);
+
+  // A screen that just cleared something off a queue says so, and the counts follow at once.
+  useEffect(() => {
+    const on = () => reload();
+    window.addEventListener(QUEUES_CHANGED, on);
+    return () => window.removeEventListener(QUEUES_CHANGED, on);
+  }, [reload]);
 
   return { data, error, busy, reload };
 }

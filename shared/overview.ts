@@ -40,6 +40,8 @@ export interface OverviewQueues {
   reportsOpen: number | null;
   /** Listings people said are on the wrong Product DNA, not yet fixed. */
   dnaReportsOpen: number | null;
+  /** People over a warning-sign limit with no operator decision yet. */
+  warningsOpen: number | null;
 }
 
 export interface OverviewMoney {

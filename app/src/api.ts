@@ -139,9 +139,10 @@ export function setSessionRejectedHandler(handler: ((method: string) => void) | 
  * has not finished verifying. Every such refusal opens the same prompt, with
  * the way to fix it, rather than leaving each screen to word its own error.
  */
-let onVerificationRequired: ((message: string) => void) | null = null;
+let onVerificationRequired: ((message: string, paused?: boolean) => void) | null = null;
 
-export function setVerificationRequiredHandler(handler: ((message: string) => void) | null): void {
+/** Also called, with `paused`, when an operator has paused the account's buying or selling. */
+export function setVerificationRequiredHandler(handler: ((message: string, paused?: boolean) => void) | null): void {
   onVerificationRequired = handler;
 }
 
@@ -348,8 +349,9 @@ async function send<T>(path: string, init?: RequestInit): Promise<T> {
     }
     // Only for something they pressed: a screen's own reads refusing would
     // otherwise pop this up just for looking. Those screens say it inline.
-    if (response.status === 403 && body?.error === 'verification_required' && (init?.method ?? 'GET').toUpperCase() !== 'GET') {
-      onVerificationRequired?.(body.message);
+    if (response.status === 403 && (body?.error === 'verification_required' || body?.error === 'trade_paused')
+      && (init?.method ?? 'GET').toUpperCase() !== 'GET') {
+      onVerificationRequired?.(body.message, body.error === 'trade_paused');
     }
     throw new ApiRequestError(
       response.status,

@@ -226,7 +226,7 @@ const {
   communityNoticesRoute: communityNotices, communityStandingRoute: communityStanding, communityTeamRoute: communityTeam,
 } = await import(new URL('dispute-routes.js', fns));
 const {
-  adminUsersRoute: adminUsers, adminUserDetailRoute: adminUser,
+  adminUsersRoute: adminUsers, adminUserDetailRoute: adminUser, adminBehaviourReviewsRoute: behaviourQueue, adminBehaviourReviewRoute: decideWarnings,
   adminSuspendRoute: adminSuspend, adminDeleteUserRoute: adminDeleteUser,
   adminDeleteResourceRoute: adminDeleteResource, adminManagerRoute: adminManager,
   adminDisputesRoute: adminDisputes, adminReassignRoute: adminReassign,
@@ -4032,9 +4032,12 @@ await check('a claimed payment tells the seller, and nobody else', async () => {
     body: { accept: false, reason: 'Nothing against that reference yet.' },
   }), ctx);
   const answered = (await notifications(req({ headers: theirs }), ctx)).jsonBody;
-  assert.equal(answered.notifications[0].kind, 'payment_settled');
+  const settled = answered.notifications.find((entry) => entry.kind === 'payment_settled');
+  assert.ok(settled);
   // A denial is the one they have to act on, so it carries the reason.
-  assert.match(answered.notifications[0].body, /Nothing against that reference/);
+  assert.match(settled.body, /Nothing against that reference/);
+  // And it is a warning sign: they are warned, with how many before the team reviews.
+  assert.match(answered.notifications.find((entry) => entry.kind === 'behaviour_warning').title, /\(1 of 3\)/);
 });
 
 await check('a lot moving tells everybody who bought into it', async () => {
@@ -4988,32 +4991,84 @@ await check('over the number with accepted waitlist buyers, a cancelled spot can
 /* ── Warning signs ─────────────────────────────────────────────────────── */
 const watch = await import(new URL('../behaviour-watch.js', fns));
 
-await check('payment claims a seller says never arrived warn the buyer at the limit, and the console shows it', async () => {
+await check('every payment claim a seller says never arrived warns the buyer; at the limit the operators are told and the console asks for a decision', async () => {
   const id = await openCampaign(10, 'Warning signs: claims', {}, 'Books & manga');
   const buyer = await newBuyer('Claims Not Received');
-  for (let index = 0; index < 3; index += 1) {
+  const reviewsFor = async () => (await noticesFor('usr_demo')).filter((n) => n.kind === 'behaviour_review' && n.link === `/admin.html#users/${buyer.id}`);
+  const deny = async (index) => {
     const order = await orderUnpaid(buyer, id);
     const claimed = await claimPayment(req({ headers: buyer.headers, params: { id: order.id }, body: { reference: `UTR-NOPE-${index}`, plan: 'full' } }), ctx);
     assert.equal(claimed.status, 200, JSON.stringify(claimed.jsonBody));
     const denied = await settleClaim(req({ headers: auth, params: { id: order.id }, body: { accept: false, reason: 'Nothing in my bank account' } }), ctx);
     assert.equal(denied.status, 200, JSON.stringify(denied.jsonBody));
+  };
+  for (let index = 0; index < 3; index += 1) {
+    await deny(index);
     const warned = (await noticesFor(buyer.id)).filter((n) => n.kind === 'behaviour_warning');
-    assert.equal(warned.length, index < 2 ? 0 : 1, `${index + 1} denial(s)`);
+    assert.equal(warned.length, index + 1, `warned for denial ${index + 1}`);
+    assert.ok(warned.some((n) => (index < 2 ? new RegExp(`\\(${index + 1} of 3\\)`) : /reviewing/).test(n.title)), `warning ${index + 1} says where they stand`);
+    assert.equal((await reviewsFor()).length, index < 2 ? 0 : 1, 'operators told only at the limit');
   }
   const repository = await getRepository();
   assert.deepEqual((await repository.getUserById(buyer.id)).behaviour.warnings.map((w) => [w.kind, w.count]), [['fake_claims', 3]]);
   const rows = (await adminUsers(req({ headers: auth, query: { q: 'Claims Not Received' } }), ctx)).jsonBody.users;
-  assert.deepEqual(rows.find((row) => row.id === buyer.id).warnings.map((w) => w.kind), ['fake_claims'], 'the row in People carries it');
+  const listed = rows.find((row) => row.id === buyer.id);
+  assert.deepEqual(listed.warnings.map((w) => w.kind), ['fake_claims'], 'the row in People carries it');
+  assert.equal(listed.needsReview, true);
+  assert.ok((await behaviourQueue(req({ headers: auth }), ctx)).jsonBody.users.some((row) => row.id === buyer.id), 'on the queue');
+  const overview = await import(new URL('./overview-routes.js', fns));
+  assert.ok((await overview.opsOverviewRoute(req({ headers: auth }), ctx)).jsonBody.queues.warningsOpen >= 1, 'counted on the overview');
   const detail = (await adminUser(req({ headers: auth, params: { id: buyer.id } }), ctx)).jsonBody;
   assert.deepEqual(detail.behaviour.find((row) => row.kind === 'fake_claims'), {
     kind: 'fake_claims', label: 'Payment claims not received', hint: detail.behaviour[0].hint, count: 3, limit: 3,
   });
-  // A fourth denial is counted, but the person is not told twice.
-  const order = await orderUnpaid(buyer, id);
-  await claimPayment(req({ headers: buyer.headers, params: { id: order.id }, body: { reference: 'UTR-NOPE-4', plan: 'full' } }), ctx);
-  await settleClaim(req({ headers: auth, params: { id: order.id }, body: { accept: false, reason: 'Still nothing arrived' } }), ctx);
-  assert.equal((await noticesFor(buyer.id)).filter((n) => n.kind === 'behaviour_warning').length, 1, 'told once');
+  // Past the limit: warned again, and the operators hear again.
+  await deny(4);
+  assert.equal((await noticesFor(buyer.id)).filter((n) => n.kind === 'behaviour_warning').length, 4);
+  assert.equal((await reviewsFor()).length, 2);
   assert.equal((await repository.getUserById(buyer.id)).behaviour.warnings[0].count, 4);
+
+  // The operator decides. A pause needs a note, which the person is sent.
+  const decide = (body) => decideWarnings(req({ headers: auth, params: { id: buyer.id }, body }), ctx);
+  assert.equal((await decide({ decision: 'pause_buying', note: '' })).status, 400);
+  assert.equal((await decide({ decision: 'banish', note: 'x' })).status, 400);
+  const paused = await decide({ decision: 'pause_buying', note: 'Four payments you reported never arrived.' });
+  assert.equal(paused.status, 200, JSON.stringify(paused.jsonBody));
+  assert.equal(paused.jsonBody.user.canBuy, false, 'buying paused');
+  assert.equal(paused.jsonBody.user.tradeOverride.buy, 'block');
+  assert.equal(paused.jsonBody.user.needsReview, false, 'decided');
+  assert.equal(paused.jsonBody.user.behaviourReview.decision, 'pause_buying');
+  const told = (await noticesFor(buyer.id)).find((n) => /paused your buying/.test(n.title));
+  assert.ok(told);
+  assert.match(told.body, /Four payments you reported never arrived/);
+  assert.ok(!(await behaviourQueue(req({ headers: auth }), ctx)).jsonBody.users.some((row) => row.id === buyer.id), 'off the queue');
+  // Trying to buy now says it is a pause, with the reason - not that they still have to verify.
+  const refused = await createOrder(req({ headers: buyer.headers, body: { listingId: id } }), ctx);
+  assert.equal(refused.status, 403);
+  assert.equal(refused.jsonBody.error, 'trade_paused', JSON.stringify(refused.jsonBody));
+  assert.match(refused.jsonBody.message, /paused your buying\. Four payments you reported never arrived/);
+});
+
+await check('no action is kept quietly, and a new warning after it asks the operators again', async () => {
+  const repository = await getRepository();
+  const buyer = await newBuyer('Quiet Decision');
+  const base = Date.now();
+  const at = (minutes) => new Date(base - minutes * 60_000).toISOString();
+  await watch.noteUnpaidHolds(repository, ['a', 'b', 'c'].map((tag, index) => ({ buyerId: buyer.id, orderId: `ord_quiet_${tag}`, at: at(40 - index) })));
+  assert.equal((await repository.getUserById(buyer.id)).behaviour.warnings[0].count, 3);
+  const noticed = (await noticesFor(buyer.id)).length;
+  const kept = await decideWarnings(req({ headers: auth, params: { id: buyer.id }, body: { decision: 'none', note: '' } }), ctx);
+  assert.equal(kept.status, 200, JSON.stringify(kept.jsonBody));
+  assert.equal(kept.jsonBody.user.needsReview, false);
+  assert.equal(kept.jsonBody.user.canBuy, true, 'nothing paused');
+  assert.equal((await noticesFor(buyer.id)).length, noticed, 'the person is not told about no action');
+  await watch.noteUnpaidHolds(repository, [{ buyerId: buyer.id, orderId: 'ord_quiet_d', at: at(5) }]);
+  assert.equal((await repository.getUserById(buyer.id)).behaviour.warnings[0].count, 4);
+  const again = (await adminUsers(req({ headers: auth, query: { q: 'Quiet Decision' } }), ctx)).jsonBody.users.find((row) => row.id === buyer.id);
+  assert.equal(again.needsReview, true, 'a fourth asks again');
+  const warned = await decideWarnings(req({ headers: auth, params: { id: buyer.id }, body: { decision: 'warn', note: 'Pay for what you reserve.' } }), ctx);
+  assert.equal(warned.status, 200);
+  assert.ok((await noticesFor(buyer.id)).some((n) => /final warning/i.test(n.title)));
 });
 
 await check('a denied claim that is paid in the end does not count against the buyer', async () => {
@@ -5037,12 +5092,14 @@ await check('items set aside and left unpaid warn the buyer at the limit; one bo
     { buyerId: buyer.id, orderId: 'ord_hold_b', at: at(20) },
   ]);
   assert.equal((await repository.getUserById(buyer.id)).behaviour?.warnings.length ?? 0, 0, 'two is under three');
+  assert.match((await noticesFor(buyer.id)).find((n) => n.kind === 'behaviour_warning').title, /\(2 of 3\)/, 'warned even under the limit');
   // The same lapse seen twice by the clock is one lapse.
   await watch.noteUnpaidHolds(repository, [{ buyerId: buyer.id, orderId: 'ord_hold_b', at: at(20) }]);
   assert.equal((await repository.getUserById(buyer.id)).unpaidHolds.length, 2);
   await watch.noteUnpaidHolds(repository, [{ buyerId: buyer.id, orderId: 'ord_hold_c', at: at(10) }]);
   assert.deepEqual((await repository.getUserById(buyer.id)).behaviour.warnings.map((w) => [w.kind, w.count]), [['unpaid_orders', 3]]);
-  assert.ok((await noticesFor(buyer.id)).some((n) => n.kind === 'behaviour_warning' && /set aside/.test(n.title)));
+  assert.equal((await noticesFor(buyer.id)).filter((n) => n.kind === 'behaviour_warning').length, 2, 'one notice per lapse seen, the repeat not counted');
+  assert.ok((await noticesFor(buyer.id)).some((n) => /orders left unpaid - Figmark's team is reviewing/.test(n.title)));
 });
 
 await check('accepted waitlist spots left unpaid warn the buyer at the limit', async () => {
@@ -5060,7 +5117,10 @@ await check('accepted waitlist spots left unpaid warn the buyer at the limit', a
     await readPreOrder(req({ headers: late.headers, params: { id } }), ctx);
   }
   assert.deepEqual((await repository.getUserById(late.id)).behaviour.warnings.map((w) => [w.kind, w.count]), [['waitlist_no_shows', 2]]);
-  assert.ok((await noticesFor(late.id)).some((n) => n.kind === 'behaviour_warning' && /pre-order spots/.test(n.title)));
+  const told = (await noticesFor(late.id)).filter((n) => n.kind === 'behaviour_warning');
+  assert.equal(told.length, 2, 'warned for each lapse');
+  assert.ok(told.some((n) => /\(1 of 2\)/.test(n.title)));
+  assert.ok(told.some((n) => /reviewing/.test(n.title)));
 });
 
 await check('a refund left unsent past the limit warns the seller once a day, and lifts once it is sent', async () => {
@@ -5078,7 +5138,10 @@ await check('a refund left unsent past the limit warns the seller once a day, an
   await watch.sweepOverdueRefunds(repository);
   const warned = (await repository.getUserById(sellerId)).behaviour.warnings.find((w) => w.kind === 'unreturned_refunds');
   assert.ok(warned && warned.count >= 1, 'warned');
-  assert.ok((await noticesFor(sellerId)).some((n) => n.kind === 'behaviour_warning' && /refund/.test(n.title)));
+  assert.ok((await noticesFor(sellerId)).some((n) => n.kind === 'behaviour_warning' && /refunds not returned/.test(n.title)));
+  const reminders = (await noticesFor(sellerId)).filter((n) => n.kind === 'behaviour_warning').length;
+  await watch.sweepOverdueRefunds(repository);
+  assert.equal((await noticesFor(sellerId)).filter((n) => n.kind === 'behaviour_warning').length, reminders, 'the same overdue refund is not warned about twice');
   // Sent and recorded: no longer owed, and the warning lifts once nothing else is overdue.
   await repository.updateOrder({ ...(await repository.getOrder(paid.id)), status: 'cancelled_reversed' });
   await watch.sweepOverdueRefunds(repository);

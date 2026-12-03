@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { verifiedChecks } from '@shared/verification';
 import { Icon, useDialog } from './ui';
-import { useSession } from '../session';
+import { useSession, type VerifyPromptState } from '../session';
 
 /*
  * The verification reminders shown around the app. Kept apart from the
@@ -122,21 +122,25 @@ export function VerifyPrompt() {
   const { verifyPrompt, closeVerifyPrompt } = useSession();
   if (!verifyPrompt) return null;
   // On the body, so it stays usable over a sheet that has made the page inert.
-  return createPortal(<VerifyPromptBox message={verifyPrompt} onClose={closeVerifyPrompt} />, document.body);
+  return createPortal(<VerifyPromptBox prompt={verifyPrompt} onClose={closeVerifyPrompt} />, document.body);
 }
 
-function VerifyPromptBox({ message: verifyPrompt, onClose: closeVerifyPrompt }: { message: string; onClose: () => void }) {
+function VerifyPromptBox({ prompt, onClose: closeVerifyPrompt }: { prompt: VerifyPromptState; onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   useDialog(box, closeVerifyPrompt);
   return (
-    <div ref={box} tabIndex={-1} className="authpop" role="dialog" aria-modal="true" aria-label="Verification needed"
+    <div ref={box} tabIndex={-1} className="authpop" role="dialog" aria-modal="true"
+      aria-label={prompt.paused ? 'Paused by Figmark' : 'Verification needed'}
       onMouseDown={(event) => event.target === event.currentTarget && closeVerifyPrompt()}>
       <div className="authpop__panel stack">
-        <h2 style={{ margin: 0 }}>Verify to continue</h2>
-        <p style={{ margin: 0 }}>{verifyPrompt}</p>
+        {/* A pause is the operators' decision, not a step left undone: verifying again would not lift it. */}
+        <h2 style={{ margin: 0 }}>{prompt.paused ? 'Paused by Figmark\'s team' : 'Verify to continue'}</h2>
+        <p style={{ margin: 0 }}>{prompt.message}</p>
         <div className="row" style={{ justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-          <button type="button" className="btn btn--quiet" onClick={closeVerifyPrompt}>Not now</button>
-          <Link to="/verify" className="btn" onClick={closeVerifyPrompt}>Verify now</Link>
+          <button type="button" className="btn btn--quiet" onClick={closeVerifyPrompt}>{prompt.paused ? 'Close' : 'Not now'}</button>
+          {prompt.paused
+            ? <a href="mailto:support@figmark.in" className="btn" onClick={closeVerifyPrompt}>Write to support</a>
+            : <Link to="/verify" className="btn" onClick={closeVerifyPrompt}>Verify now</Link>}
         </div>
       </div>
     </div>

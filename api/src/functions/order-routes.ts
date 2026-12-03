@@ -1074,7 +1074,7 @@ async function settleClaim(request: HttpRequest, _context: InvocationContext) {
   await preOrderMoneyMoved(repository, [order]);
   if (body.accept) await saleMilestones(repository, order.sellerId);
   // A denial may cross the buyer's limit; a payment confirmed may lift one.
-  await checkBehaviour(repository, order.buyerId);
+  await checkBehaviour(repository, order.buyerId, Date.now(), 'fake_claims');
 
   if (owedBack > 0) {
     const named = await orderNames(repository, order);

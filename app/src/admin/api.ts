@@ -2,7 +2,7 @@ import type { StatsView as CoachStatsView } from '@shared/coach-log';
 import type { AnswerView } from '@shared/coach-learn';
 import type { CancelFlag, CancelSettings, CancelStats, FeeStatement, Pricing, ProState, ProVoucher } from '@shared/billing';
 import type { HealthResponse } from '@shared/contracts';
-import type { BehaviourKind, BehaviourWarning } from '@shared/behaviour';
+import type { BehaviourDecision, BehaviourKind, BehaviourReview, BehaviourWarning } from '@shared/behaviour';
 import type { Dispute, DisputeDecision, DisputeSanction, ManagerRights, FeePayment, ReleaseDuty, ReviewRequest, SellerTrustSignals, TradeOverride, TradeRight, TrustSignals } from '@shared/models';
 import type { LearnDoc, LearnTab } from '@shared/learn';
 import type { ClaimRecord, ContentReport } from '@shared/moderation';
@@ -58,6 +58,9 @@ export interface AdminUserRow {
   managerRights: ManagerRights | null;
   /** Warning signs over the operators' limits at the last check. */
   warnings: BehaviourWarning[];
+  /** A warning no operator has decided on yet. */
+  needsReview: boolean;
+  behaviourReview: BehaviourReview | null;
   buyerTrust: TrustSignals;
   sellerTrust: SellerTrustSignals;
   signInAccount: boolean;
@@ -241,6 +244,11 @@ export const admin = {
   emailUsage: () => request<{ providers: EmailProviderUsage[] }>('/ops/email-usage'),
   /** People who cannot finish verifying and asked an operator to look, oldest first. */
   reviews: () => request<{ users: AdminUserRow[] }>('/ops/reviews'),
+  /** People over a warning-sign limit waiting for a decision, longest waiting first. */
+  behaviourReviews: () => request<{ users: (AdminUserRow & { waitingSince: string | null })[] }>('/ops/behaviour-reviews'),
+  /** Decide what follows someone's warning signs; anything but no action sends them the note. */
+  decideBehaviour: (id: string, body: { decision: BehaviourDecision; note: string }) =>
+    post<{ user: AdminUserRow }>(`/ops/users/${encodeURIComponent(id)}/behaviour-review`, body),
   /** Grant, block or hand back to verification: who may buy and who may sell. Answers any review request. */
   setRights: (id: string, body: { buy: TradeRight; sell: TradeRight; reason: string }) =>
     post<{ user: AdminUserRow }>(`/ops/users/${encodeURIComponent(id)}/rights`, body),
