@@ -236,7 +236,8 @@ export function PricingView() {
         <h2>Sellers who cancel too often</h2>
         <p className="field__hint" style={{ margin: 0 }}>
           A seller calling off a paid order is the easy way round a platform fee. Over the limit, they are flagged under
-          Cancellations, told, and can appeal from their shop.
+          Cancellations, told, and can appeal from their shop. Both have to be true: at least the number of
+          cancellations below, and a share of orders at or over the limit.
         </p>
         <label className="row" style={{ gap: 8 }}>
           <input type="checkbox" checked={draft.cancels.enabled} onChange={(e) => change({ cancels: { ...draft.cancels, enabled: e.target.checked } })} />
@@ -252,6 +253,11 @@ export function PricingView() {
             <span>Counted over (days)</span>
             <input type="number" inputMode="numeric" value={draft.cancels.windowDays}
               onChange={(e) => change({ cancels: { ...draft.cancels, windowDays: Math.round(Number(e.target.value) || 0) } })} />
+          </label>
+          <label className="field" style={{ maxWidth: 180 }}>
+            <span>Only after this many cancellations</span>
+            <input type="number" inputMode="numeric" value={draft.cancels.minCancels}
+              onChange={(e) => change({ cancels: { ...draft.cancels, minCancels: Math.round(Number(e.target.value) || 0) } })} />
           </label>
           <label className="field" style={{ maxWidth: 180 }}>
             <span>Only after this many orders</span>

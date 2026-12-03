@@ -285,7 +285,7 @@ export function CancelsAdminView() {
               <div><div className="faint">Direct buying</div><b>{data.limit.pauseDirect ? 'Paused when flagged' : 'Left on'}</b></div>
             </div>
             <p className="field__hint" style={{ margin: '8px 0 0' }}>
-              A seller is counted from {data.limit.minOrders} orders. The limit and the pause are set under Pricing.
+              A seller is flagged only after {data.limit.minCancels} cancellations and {data.limit.minOrders} orders in the window. The limit and the pause are set under Pricing.
             </p>
           </div>
           <div className="tabs">
