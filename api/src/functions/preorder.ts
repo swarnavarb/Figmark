@@ -964,6 +964,12 @@ export async function editPreOrder(
   if (slipped) {
     next.releaseSlippedAt = new Date().toISOString();
     next.releaseWasAt = preOrder.releaseAt ?? null;
+  } else if (preOrder.releaseSlippedAt && preOrder.releaseWasAt
+    && (next.released || (next.releaseAt && Date.parse(next.releaseAt) <= Date.parse(preOrder.releaseWasAt)))) {
+    // Brought forward to the date buyers ordered against, or out already: nobody
+    // waits longer than they signed up for, so the refund offer closes.
+    next.releaseSlippedAt = null;
+    next.releaseWasAt = null;
   }
 
   // The listing comes down with its bookings: a new cutoff, earlier or later,
