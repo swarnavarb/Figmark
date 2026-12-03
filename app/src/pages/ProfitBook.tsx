@@ -315,6 +315,9 @@ function partsFor(columns: Column[], rows: BookRow[], tones: Map<string, number>
 
 const partName = (part: Part) => `${part.column.label} ${part.unit}`;
 
+/** The item price in rupees: what a cost price typed straight in moves. */
+const ITEM_PART: Part = { column: ITEM_PRICE, kind: 'inr', key: ITEM_PRICE.key, currency: 'INR', tone: 0, unit: '₹' };
+
 /**
  * Whether a column is one this order's calculator has: rupees always; a
  * setting or a currency when its cost has it - or, a cost not worked out yet,
@@ -424,8 +427,15 @@ function readHidden(): string[] {
   }
 }
 
-/** One order's costs changing: as it was, as it shows until saved, and what to save. */
-interface Change { before: BookRow; after: BookRow; steps: CostStep[] | null }
+/** The profit book's own selling price and quantity for an order; a figure null puts the order's back. */
+type BookChange = { unitPriceMinor?: number | null; quantity?: number | null };
+
+/**
+ * One order changing: as it was, as it shows until saved, and what to save -
+ * its costs (null: back to the item's; left out: as they are) and the book's
+ * own selling price and quantity.
+ */
+interface Change { before: BookRow; after: BookRow; steps?: CostStep[] | null; book?: BookChange }
 
 /** How to put a change back: the orders as they were, and the columns. */
 interface Undo { label: string; rows: BookRow[]; extra: Column[]; hidden: string[] }
@@ -620,11 +630,17 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
     if (changes.length === 0) return;
     for (const change of changes) onChange(change.after);
     try {
-      const saved = await api.saveOrderCostsBatch(changes.map((change) => ({ orderId: change.before.orderId, steps: change.steps })), shop);
+      const saved = await api.saveOrderCostsBatch(changes.map((change) => ({
+        orderId: change.before.orderId,
+        ...(change.steps !== undefined ? { steps: change.steps } : {}),
+        ...(change.book !== undefined ? { book: change.book } : {}),
+      })), shop);
       const byId = new Map(saved.rows.map((row) => [row.orderId, row]));
       for (const { after } of changes) {
         const answer = byId.get(after.orderId);
-        if (answer) onChange({ ...after, steps: answer.steps, own: answer.own });
+        if (answer) {
+          onChange({ ...after, steps: answer.steps, own: answer.own, quantity: answer.quantity, unitPriceMinor: answer.unitPriceMinor });
+        }
       }
     } catch (err) {
       for (const { before } of changes) onChange(before);
@@ -657,6 +673,7 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
       after: was,
       // An order that had the item's costs goes back to them, not to a copy.
       steps: was.own ? was.steps : null,
+      book: { unitPriceMinor: was.unitPriceMinor, quantity: was.quantity },
     })));
   }
   undoRef.current = undo;
@@ -668,6 +685,76 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
 
   function typePart(row: BookRow, part: Part, value: number | null) {
     save(`${partName(part)} for ${row.itemName}`, row, setPart(row, part, value, formulaOf(row, part.column, rows, sourceFor(row))));
+  }
+
+  /**
+   * The selling price a unit, for the book only: the buyer's order and what
+   * they owe stay as they are. Costs that are a percentage of it follow.
+   * Cleared, it is the order's again.
+   */
+  function typeSelling(row: BookRow, value: number | null) {
+    const unitPriceMinor = value === null ? row.orderUnitPriceMinor : Math.round(value * 100);
+    if (unitPriceMinor === row.unitPriceMinor) return;
+    const steps = row.steps.length ? settleSteps(row.steps, unitPriceMinor / 100) : row.steps;
+    const moved = JSON.stringify(steps) !== JSON.stringify(row.steps);
+    void commit(`selling price for ${row.itemName}`, [{
+      before: row,
+      after: { ...row, unitPriceMinor, steps, own: row.own || moved },
+      ...(moved ? { steps } : {}),
+      book: { unitPriceMinor },
+    }]);
+  }
+
+  /** How many, for the book only. Cleared, it is the order's again. */
+  function typeQuantity(row: BookRow, value: number | null): boolean {
+    const quantity = value === null ? row.orderQuantity : Math.round(value);
+    if (quantity === row.quantity) return true;
+    if (!(quantity >= 1)) {
+      setFailed('A quantity is at least 1.');
+      return false;
+    }
+    void commit(`quantity for ${row.itemName}`, [{ before: row, after: { ...row, quantity }, book: { quantity } }]);
+    return true;
+  }
+
+  /**
+   * The cost price a unit typed straight in: the item price moves to make it
+   * so - through its own sums, and with every percentage that leans on it -
+   * and the other costs stay. Cleared, the order has no costs.
+   */
+  function typeCost(row: BookRow, value: number | null): boolean {
+    if (value === null) {
+      if (row.steps.length) save(`cost price for ${row.itemName}`, row, []);
+      return true;
+    }
+    const target = Math.round(value * 100);
+    if (target === unitCost(row) && costed(row)) return true;
+    const guess = formulaOf(row, ITEM_PRICE, rows, sourceFor(row));
+    const at = (rupees: number) => setPart(row, ITEM_PART, rupees, guess);
+    const now = (stepIn(row, ITEM_PRICE)?.amountMinor ?? 0) / 100;
+    const here = at(now) ?? row.steps;
+    const there = at(now + 100);
+    const t0 = unitCost({ steps: here });
+    // How much the cost price moves for each rupee of item price: more than one where a percentage leans on it.
+    const slope = there ? (unitCost({ steps: there }) - t0) / 100 : 100;
+    const item = now + (target - t0) / (slope > 0 ? slope : 100);
+    if (item < 0) {
+      setFailed(`The other costs already come to ${money(t0 - Math.round(now * 100))} a unit. Lower them in their columns first.`);
+      return false;
+    }
+    save(`cost price for ${row.itemName}`, row, at(round4(item)));
+    return true;
+  }
+
+  /** The profit on the order typed in: the cost price a unit becomes what leaves it. */
+  function typeProfit(row: BookRow, value: number | null): boolean {
+    if (value === null) return false;
+    const cost = (salesOf(row) / 100 - value) / row.quantity;
+    if (cost < 0) {
+      setFailed(`A profit of more than ${money(salesOf(row))} would need a cost below nothing. Change the selling price instead.`);
+      return false;
+    }
+    return typeCost(row, cost);
   }
 
   function addColumn() {
@@ -733,6 +820,7 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
   }
 
   const owing = groups.filter((group) => group.totals.pendingMinor > 0);
+  const hiddenCount = parts.filter((part) => hidden.includes(part.key)).length;
   const last = history[history.length - 1];
   const splitPart = split ? splitParts.find((part) => part.key === split.partKey) : undefined;
   // Ticked orders from a calculator without that field: left out of the split, and said so.
@@ -750,7 +838,8 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
 
   return (
     <div className="stack">
-      {failed && <ErrorNotice message={failed} />}
+      {/* Kept in sight while the sheet scrolls: a refused cell is usually far below the top. */}
+      {failed && <div className="pbook__failed"><ErrorNotice message={failed} /></div>}
 
       {owing.length > 0 && (
         <section className="card card--pad stack pbook__owed">
@@ -848,8 +937,19 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
 
       <p className="faint pbook__hint">
         Per unit, for that order only - saved as you leave a cell, Enter moves down. Each cost as its calculator line works it
-        out, in its own colour; ƒx shows the sums. The calculator itself never changes.
+        out, in its own colour; ƒx shows the sums and every number in them. Type a cost price or a profit and the item price
+        moves to match. A changed quantity or selling price is the book’s only - the buyer’s order stays as it is. The
+        calculator itself never changes.
       </p>
+
+      {hiddenCount > 0 && (
+        <p className="notice notice--info pbook__hiddennote">
+          {plural(hiddenCount, 'cost column')} hidden - {hiddenCount === 1 ? 'it still counts' : 'they still count'} in the cost price.{' '}
+          <button type="button" className="btn btn--quiet btn--sm" onClick={() => void commit('show all columns', [], { hidden: [] })}>
+            Show {hiddenCount === 1 ? 'it' : 'them'}
+          </button>
+        </p>
+      )}
 
       {groups.map((group) => {
         const who = customers[group.buyerId];
@@ -923,8 +1023,17 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
                             </button>
                           )}
                         </td>
-                        <td className="pbook__num">{row.quantity}</td>
-                        <td className="pbook__num">{cell(row.unitPriceMinor)}</td>
+                        <td className={`pbook__cell${row.quantity !== row.orderQuantity ? ' is-own' : ''}`}
+                          title={row.quantity !== row.orderQuantity ? `The order says ${row.orderQuantity}. Clear the cell to use it again.` : undefined}>
+                          <NumberCell value={row.quantity} label={`Quantity for ${row.itemName}`} column="qty" places={0}
+                            disabled={Boolean(split)} onCommit={(value) => typeQuantity(row, value)} />
+                        </td>
+                        <td className={`pbook__cell${row.unitPriceMinor !== row.orderUnitPriceMinor ? ' is-own' : ''}`}
+                          title={row.unitPriceMinor !== row.orderUnitPriceMinor
+                            ? `The order says ${money(row.orderUnitPriceMinor)}. Clear the cell to use it again.` : undefined}>
+                          <NumberCell value={row.unitPriceMinor / 100} label={`Selling price for ${row.itemName}`} column="selling"
+                            disabled={Boolean(split)} onCommit={(value) => typeSelling(row, value)} />
+                        </td>
                         {groupParts.map((part) => {
                           const step = stepIn(row, part.column);
                           if (!fits(row, part)) {
@@ -946,10 +1055,20 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
                             </td>
                           );
                         })}
-                        <td className="pbook__num">{costed(row) ? cell(unitCost(row)) : '—'}</td>
-                        <td className={`pbook__num${costed(row) && profit < 0 ? ' is-loss' : ''}`}>{costed(row) ? cell(profit) : '—'}</td>
-                        <td className="pbook__num">{cell(row.paidMinor)}</td>
-                        <td className={`pbook__num${row.pendingMinor > 0 ? ' is-owed' : ''}`}>{cell(row.pendingMinor)}</td>
+                        <td className="pbook__cell">
+                          <NumberCell value={costed(row) ? unitCost(row) / 100 : null} label={`Cost price for ${row.itemName}`} column="cost"
+                            disabled={Boolean(split)} onCommit={(value) => typeCost(row, value)} />
+                          <button type="button" className={`pbook__fx${stepIn(row, ITEM_PRICE)?.formula ? ' has-formula' : ''}`}
+                            title="How the item price is worked out" disabled={Boolean(split)}
+                            onClick={() => setEditing({ orderId: row.orderId, column: ITEM_PRICE })}>ƒx</button>
+                        </td>
+                        <td className={`pbook__cell${costed(row) && profit < 0 ? ' is-loss' : ''}`}>
+                          <NumberCell value={costed(row) ? profit / 100 : null} label={`Profit for ${row.itemName}`} column="profit"
+                            negative disabled={Boolean(split)} onCommit={(value) => typeProfit(row, value)} />
+                        </td>
+                        <td className="pbook__num" title="From the payments on the order - recorded on the order itself">{cell(row.paidMinor)}</td>
+                        <td className={`pbook__num${row.pendingMinor > 0 ? ' is-owed' : ''}`}
+                          title="What the buyer still owes on the order - recorded on the order itself">{cell(row.pendingMinor)}</td>
                       </tr>
                     );
                   })}
@@ -987,7 +1106,7 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
 }
 
 /** One number cell, saved when you leave it; empty clears it. Enter goes to the same cell a row down. */
-function NumberCell({ value, label, column, places = 2, prefix, disabled, onCommit }: {
+function NumberCell({ value, label, column, places = 2, prefix, disabled, negative = false, onCommit }: {
   value: number | null;
   label: string;
   /** Cells of one column share it, for Enter to find the next. */
@@ -995,7 +1114,10 @@ function NumberCell({ value, label, column, places = 2, prefix, disabled, onComm
   places?: number;
   prefix?: string;
   disabled?: boolean;
-  onCommit: (value: number | null) => void;
+  /** Whether it may go below nothing - a profit can be a loss. */
+  negative?: boolean;
+  /** False when the value was refused: the cell shows what it had. */
+  onCommit: (value: number | null) => boolean | void;
 }) {
   // Rounded to read; what is kept underneath stays exact unless the cell is typed over.
   const shown = value === null ? '' : String(Math.round(value * 10 ** places) / 10 ** places);
@@ -1004,10 +1126,13 @@ function NumberCell({ value, label, column, places = 2, prefix, disabled, onComm
   function commit() {
     const clean = text.replace(/[₹¥$€£,\s]/g, '');
     if (clean === shown) return;
-    if (clean === '') return onCommit(null);
-    const number = Number(clean);
-    if (!Number.isFinite(number) || number < 0) return setText(shown);
-    onCommit(number);
+    if (clean === '') {
+      if (onCommit(null) === false) setText(shown);
+      return;
+    }
+    const number = Number(clean.replace('−', '-'));
+    if (!Number.isFinite(number) || (number < 0 && !negative)) return setText(shown);
+    if (onCommit(number) === false) setText(shown);
   }
   function next(input: HTMLInputElement) {
     input.blur();
@@ -1212,15 +1337,36 @@ function FormulaEditor({ row, column, start, onClose, onSave }: {
               <span className="pbook__sign">=</span>
               <b className="pbook__answer">{result ? `${sym(result.currency)}${short(result.amount)}` : '?'}</b>
             </div>
-            {result && result.currency !== 'INR' && (
-              <div className="pbook__sum">
-                <span className="pbook__x">{sym(result.currency)}{short(result.amount)}</span>
-                {tokenize(result.expr).filter((token) => token.kind !== 'x' && token.text.trim()).map((token, at) => (
-                  <span key={at} className="pbook__sign">{SIGNS[token.text] ?? token.text}</span>
-                ))}
-                <span className="pbook__sign">=</span>
-                <b className="pbook__answer">{settled ? money(settled.amountMinor) : '?'}</b>
-              </div>
+            {(currency !== 'INR' || via) && (
+              <>
+                {via && (
+                  <div className="field">
+                    <span className="pbook__step">Into {via.currency}</span>
+                    <Sum tokens={via.tokens} onTokens={(next) => setVia({ ...via, tokens: next })}
+                      x={<>{sym(currency)}{result ? short(result.amount) : '?'}</>} value={result?.amount ?? null}
+                      answer={paid !== null ? `${sym(via.currency)}${short(paid)}` : '?'} />
+                    {writing && (
+                      <input className="pbook__exprinput" value={joined(via.tokens)} spellCheck={false} aria-label="Formula to the paid currency"
+                        onChange={(event) => setVia({ ...via, tokens: tokenize(event.target.value) })} />
+                    )}
+                  </div>
+                )}
+                <div className="field">
+                  <span className="pbook__step">Into ₹</span>
+                  <Sum tokens={tokens} onTokens={setTokens}
+                    x={<>{sym(paidIn)}{via ? (paid !== null ? short(paid) : '?') : result ? short(result.amount) : '?'}</>}
+                    value={via ? paid : result?.amount ?? null}
+                    answer={works && settled ? money(settled.amountMinor) : '?'} />
+                  {writing ? (
+                    <input className="pbook__exprinput" value={joined(tokens)} spellCheck={false} aria-label="Formula to rupees"
+                      onChange={(event) => setTokens(tokenize(event.target.value))} />
+                  ) : (
+                    <button type="button" className="btn btn--quiet btn--sm pbook__rewrite" onClick={() => setWriting(true)}>
+                      Change the formulas themselves
+                    </button>
+                  )}
+                </div>
+              </>
             )}
             <span className="field__hint">
               Follows what it is a percentage of{result && result.currency !== 'INR' ? `, in ${result.currency} like them` : ''}.
