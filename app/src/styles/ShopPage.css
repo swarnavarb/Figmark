@@ -672,6 +672,13 @@ label.rdy__line { cursor: pointer; }
 .pbook__numcell { display: flex; align-items: center; }
 .pbook__numcell .pbook__cur { padding-left: var(--s1); font-size: var(--t-2xs); color: var(--tone, var(--text-faint)); }
 .pbook__input:disabled { opacity: 0.85; }
+.pbook__cell.is-loss .pbook__input { color: var(--coral-pale); }
+/* A quantity or selling price the book changed from the order's: marked, and the order's on hover. */
+.pbook__cell.is-own .pbook__input { color: var(--warn); font-weight: var(--w-semi); }
+.pbook__cell.is-own .pbook__numcell::before { content: '✎'; padding-left: var(--s1); font-size: var(--t-2xs); color: var(--warn); }
+.pbook__failed { position: sticky; top: calc(var(--nav-h, 64px) + 8px); z-index: 3; }
+.pbook__failed .notice { margin: 0; box-shadow: var(--shadow); }
+.pbook__hiddennote { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0; }
 .pbook__fx:disabled { visibility: hidden; }
 .pbook__chip.is-on { border-color: var(--tone-line); color: var(--tone); }
 .pbook__money {

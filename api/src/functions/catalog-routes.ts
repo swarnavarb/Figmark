@@ -299,7 +299,7 @@ async function canSee(
  */
 function publicListing(listing: Listing): Listing {
   const {
-    costSheet: _cost, costSheetPrevious: _history, orderCosts: _orders, priceHistory, restockWatch: _watch, firstDibs,
+    costSheet: _cost, costSheetPrevious: _history, orderCosts: _orders, orderBook: _book, priceHistory, restockWatch: _watch, firstDibs,
     // Who is paying for it right now is nobody else's business; readers get `stockHold` instead.
     stockHolds: _holds,
     ...rest

@@ -2017,8 +2017,12 @@ export interface BookRow {
   buyerId: string;
   status: OrderStatus;
   placedAt: string;
+  /** As the profit book counts them: the seller's own where changed there, else the order's. */
   quantity: number;
   unitPriceMinor: number;
+  /** The order's own quantity and price, which the buyer sees and owes on. */
+  orderQuantity: number;
+  orderUnitPriceMinor: number;
   totalMinor: number;
   paidMinor: number;
   pendingMinor: number;
@@ -3921,9 +3925,16 @@ export const api = {
   saveOrderCosts: (orderId: string, steps: CostStep[] | null, storeId?: string) =>
     post<{ orderId: string; own: boolean; steps: CostStep[] }>(
       `/me/orders/${encodeURIComponent(orderId)}/costs${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`, { steps }),
-  /** Several orders' costs at once - a split supplier payment, an undo. `steps: null` is back to the item's. */
-  saveOrderCostsBatch: (changes: { orderId: string; steps: CostStep[] | null }[], storeId?: string) =>
-    post<{ rows: { orderId: string; own: boolean; steps: CostStep[] }[] }>(
+  /**
+   * Several orders' costs at once - a split supplier payment, an undo. `steps: null` is back to the item's.
+   * `book` is the profit book's own selling price and quantity - a figure null is back to the order's; the order never changes.
+   */
+  saveOrderCostsBatch: (changes: {
+    orderId: string;
+    steps?: CostStep[] | null;
+    book?: { unitPriceMinor?: number | null; quantity?: number | null } | null;
+  }[], storeId?: string) =>
+    post<{ rows: { orderId: string; own: boolean; steps: CostStep[]; quantity: number; unitPriceMinor: number }[] }>(
       `/me/order-costs${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`, { changes }),
   saveCostSheet: (listingId: string, sheet: { templateId: string | null; templateName: string | null; steps: CostStep[] } | null, storeId?: string) =>
     post<{ listingId: string; sheet: ItemCostSheet | null; costMinor: number }>(
