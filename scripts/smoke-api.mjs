@@ -5113,13 +5113,19 @@ await check('the action centre says in plain words what is waiting, the inbox is
   await centre.opsInboxReadRoute(req({ headers: auth, body: {} }), ctx);
   assert.equal((await centre.opsInboxRoute(req({ headers: auth }), ctx)).jsonBody.unread, 0, 'mark all read');
   assert.equal((await centre.opsInboxRoute(req({ headers: buyer.headers }), ctx)).status, 403);
+  // A new alert, then a decision: the alert is done and unread for nobody.
+  await watch.noteUnpaidHolds(repository, [{ buyerId: buyer.id, orderId: 'ord_centre_d', at: new Date(base - 60_000).toISOString() }]);
+  assert.equal((await centre.opsInboxRoute(req({ headers: auth }), ctx)).jsonBody.unread, 1, 'a fourth alerts again');
 
   // History: the warnings sent, and the decision with who made it (on the trail when it is on).
   const settings = await repository.getSiteContent('settings');
   await repository.saveSiteContent({ id: 'settings', data: { ...(settings?.data ?? {}), auditTrail: true }, updatedBy: 'smoke', createdAt: at0(), updatedAt: at0() });
   await decideWarnings(req({ headers: auth, params: { id: buyer.id }, body: { decision: 'warn', note: 'Pay for what you reserve.' } }), ctx);
+  const closed = (await centre.opsInboxRoute(req({ headers: auth }), ctx)).jsonBody;
+  assert.equal(closed.unread, 0, 'deciding closes the alert');
+  assert.ok(closed.items.filter((entry) => entry.link === `users/${buyer.id}`).every((entry) => entry.done && entry.read));
   const history = (await centre.opsUserHistoryRoute(req({ headers: auth, params: { id: buyer.id } }), ctx)).jsonBody;
-  assert.equal(history.summary.warningsSent, 2, 'the warning and the final one');
+  assert.equal(history.summary.warningsSent, 3, 'two warnings and the final one');
   assert.ok(history.events.some((event) => event.kind === 'warning' && /left unpaid/i.test(event.text)));
   assert.ok(history.events.some((event) => event.kind === 'decision' && /Pay for what you reserve/.test(event.text)));
   assert.ok(history.events.some((event) => event.kind === 'team' && /user behaviour/.test(event.text)));

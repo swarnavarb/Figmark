@@ -92,7 +92,7 @@ export function OpsBell() {
                       <span className="opsbell__text">
                         <strong>{item.title}</strong>
                         <span>{item.body}</span>
-                        <span className="faint">{timeAgo(item.at)}</span>
+                        <span className="faint">{item.done ? '✓ Done · ' : ''}{timeAgo(item.at)}</span>
                       </span>
                     </button>
                   </li>

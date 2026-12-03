@@ -451,3 +451,5 @@
 .pa__msg--mine { justify-self: end; background: var(--accent-soft); }
 .pa__msg-who { font-size: var(--t-2xs); color: var(--text-dim); }
 .pa__msg-body { font-size: var(--t-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Room for the alerts bell fixed at the top right. */
+.opsdash__head { padding-right: 52px; }
