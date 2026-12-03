@@ -15,6 +15,7 @@ import {
 import type { getRepository } from '../data/index.js';
 import { callOffOrder } from './call-off.js';
 import { capital, notify, shopLink, storeCrew } from './notify.js';
+import { checkBehaviour } from '../behaviour-watch.js';
 import { actorName, gistOf, whose } from '../../../shared/notifications.js';
 
 type Repo = Awaited<ReturnType<typeof getRepository>>;
@@ -328,6 +329,8 @@ async function minderWaitlist(work: Working): Promise<void> {
   const lapsed = counts(work.entries, work.orders).live
     .filter((entry) => entry.payBy && Date.parse(entry.payBy) <= work.now.getTime());
   for (const entry of lapsed) await reject(work, entry, 'lapsed');
+  // Each lapse counts towards that buyer's warning signs.
+  for (const userId of new Set(lapsed.map((entry) => entry.userId))) await checkBehaviour(repository, userId);
   if (lapsed.length > 0) {
     const units = lapsed.reduce((total, entry) => total + entry.units, 0);
     const next = counts(work.entries, work.orders).waiting[0];

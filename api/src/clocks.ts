@@ -32,6 +32,7 @@ import { sweepFollows } from './dna-follow.js';
 import { sweepOldDrafts } from './functions/seller-desk-routes.js';
 import { sendCoachBriefs } from './functions/coach-routes.js';
 import { sweepLapsedHolds } from './functions/stock-alert-routes.js';
+import { sweepOverdueRefunds } from './behaviour-watch.js';
 
 /**
  * How old an unsaved photo must be before the nightly sweep deletes it. Forms
@@ -81,6 +82,10 @@ app.timer('clock', {
     /* The shop coach's daily brief, at each shop's best hour: once an hour, on its first run. */
     if (new Date().getUTCMinutes() < 5) {
       await run(context, 'coach-brief-clock', () => sendCoachBriefs(repository), (n) => `sent ${n} daily brief(s)`);
+    }
+    /* Sellers whose refunds have waited too long: warned once, and the warning lifted once sent. Daily. */
+    if (new Date().getUTCHours() === 3 && new Date().getUTCMinutes() < 5) {
+      await run(context, 'refund-watch-clock', () => sweepOverdueRefunds(repository), (n) => `warned ${n} seller(s) about overdue refunds`);
     }
     /* Dispute deadlines and the release of money they hold: once an hour, on the first run of it. */
     if (new Date().getUTCMinutes() < 5) await disputeClock(timer, context);

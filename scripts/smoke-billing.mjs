@@ -137,6 +137,35 @@ await check('a seller is flagged for cancelling only after the admin\'s count of
   assert.equal(B.cleanPricing({ cancels: { maxPct: 30 } }).pricing.cancels.minCancels, 10, 'a stored copy from before the setting keeps the default');
 });
 
+await check('warning signs count what the operators set, over their window', async () => {
+  const W = await import(new URL('shared/behaviour.js', dist));
+  const now = Date.parse('2026-11-20T12:00:00Z');
+  const rules = B.DEFAULT_PRICING.behaviour;
+  assert.deepEqual([rules.windowDays, rules.fakeClaims, rules.unpaidOrders, rules.waitlistNoShows, rules.refundOverdueDays], [30, 3, 3, 2, 7]);
+  const counts = W.countBehaviour({
+    purchases: [
+      { id: 'a', placedAt: 'x', status: 'pending_payment', paidMinor: 0, claimsDeniedAt: ['2026-11-01T00:00:00Z', '2026-11-02T00:00:00Z'] },
+      { id: 'b', placedAt: 'x', status: 'confirmed', paidMinor: 500, claimsDeniedAt: ['2026-11-03T00:00:00Z'] },
+      { id: 'c', placedAt: 'x', status: 'pending_payment', paidMinor: 0, claimsDeniedAt: ['2026-09-01T00:00:00Z'] },
+      { id: 'held-then-bought', placedAt: '2026-11-05T00:00:00Z', status: 'confirmed', paidMinor: 500 },
+    ],
+    sales: [
+      { id: 's1', status: 'payment_reversal_pending', paidMinor: 500, reversal: { initiatedAt: '2026-11-01T00:00:00Z' } },
+      { id: 's2', status: 'payment_reversal_pending', paidMinor: 500, reversal: { initiatedAt: '2026-11-18T00:00:00Z' } },
+    ],
+    entries: [{ rejectedWhy: 'lapsed', rejectedAt: '2026-11-10T00:00:00Z' }, { rejectedWhy: 'seller', rejectedAt: '2026-11-10T00:00:00Z' }],
+    holds: [{ orderId: 'gone', at: '2026-11-04T00:00:00Z' }, { orderId: 'held-then-bought', at: '2026-11-04T00:00:00Z' }],
+  }, rules, now);
+  assert.deepEqual(counts, { fake_claims: 2, unpaid_orders: 1, waitlist_no_shows: 1, unreturned_refunds: 1 },
+    'a paid order and an old denial do not count; a bought hold does not; only the overdue refund counts');
+  const warnings = W.warningsFor({ ...counts, fake_claims: 3 }, rules, [{ kind: 'fake_claims', count: 2, limit: 3, at: 'earlier' }], 'now');
+  assert.deepEqual(warnings.map((w) => [w.kind, w.at]), [['fake_claims', 'earlier'], ['unreturned_refunds', 'now']]);
+  assert.deepEqual(W.warningsFor(counts, { ...rules, enabled: false }, [], 'now'), [], 'switched off warns nobody');
+  assert.equal(B.cleanPricing({ behaviour: { fakeClaims: 5 } }).pricing.behaviour.fakeClaims, 5);
+  assert.match(B.cleanPricing({ behaviour: { waitlistNoShows: 0 } }).error, /waitlist/);
+  assert.match(B.cleanPricing({ behaviour: { refundOverdueDays: 90 } }).error, /1 to 60 days/);
+});
+
 /* ── The console ───────────────────────────────────────────────────────── */
 console.log('pricing in the console');
 

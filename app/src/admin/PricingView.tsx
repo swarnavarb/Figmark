@@ -272,6 +272,33 @@ export function PricingView() {
       </div>
 
       <div className="card card--pad stack">
+        <h2>Warning signs</h2>
+        <p className="field__hint" style={{ margin: 0 }}>
+          Patterns worth a look. Crossing a limit puts a warning on the person under People and tells them once.
+          Nothing is paused or blocked - that stays your call.
+        </p>
+        <label className="row" style={{ gap: 8 }}>
+          <input type="checkbox" checked={draft.behaviour.enabled} onChange={(e) => change({ behaviour: { ...draft.behaviour, enabled: e.target.checked } })} />
+          <span>Warn about these patterns</span>
+        </label>
+        <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
+          {([
+            ['windowDays', 'Counted over (days)'],
+            ['fakeClaims', 'Payment claims not received'],
+            ['unpaidOrders', 'Items set aside and not paid'],
+            ['waitlistNoShows', 'Waitlist spots not paid'],
+            ['refundOverdueDays', 'Refund not returned after (days)'],
+          ] as const).map(([key, label]) => (
+            <label key={key} className="field" style={{ maxWidth: 180 }}>
+              <span>{label}</span>
+              <input type="number" inputMode="numeric" value={draft.behaviour[key]}
+                onChange={(e) => change({ behaviour: { ...draft.behaviour, [key]: Math.round(Number(e.target.value) || 0) } })} />
+            </label>
+          ))}
+        </div>
+      </div>
+
+      <div className="card card--pad stack">
         <h2>Loyalty cards</h2>
         <label className="row" style={{ gap: 8 }}>
           <input type="checkbox" checked={draft.loyalty.enabled} onChange={(e) => change({ loyalty: { ...draft.loyalty, enabled: e.target.checked } })} />

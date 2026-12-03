@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { TradeRight } from '@shared/models';
+import { BEHAVIOUR_LABELS } from '@shared/behaviour';
 import { ApiRequestError, admin, type AdminUserDetail, type AdminUserRow, type EmailProviderUsage } from './api';
 import { Confirm } from './Confirm';
 import { formatDate, formatMoney } from '../format';
@@ -141,6 +142,11 @@ export function UsersView() {
               {row.tradeOverride && <span className="badge badge--accent">operator override</span>}
               {row.reviewRequest && <span className="badge badge--warn">asked for review</span>}
               {row.suspended && <span className="badge badge--warn">suspended</span>}
+              {row.warnings.map((warning) => (
+                <span key={warning.kind} className="badge badge--danger" title={BEHAVIOUR_LABELS[warning.kind].hint}>
+                  ⚠ {BEHAVIOUR_LABELS[warning.kind].label} · {warning.count}
+                </span>
+              ))}
               {!row.signInAccount && <span className="badge">no login</span>}
               {row.store && <span className="badge">store</span>}
               {row.managerRights && (
@@ -244,6 +250,8 @@ function UserDetail({ id, onClose }: { id: string; onClose: () => void }) {
           </div>
         </dl>
       </div>
+
+      <BehaviourPanel rows={data.behaviour} />
 
       <RightsPanel user={user} onChanged={load} />
 
@@ -616,6 +624,35 @@ function ResourceList({ title, items, empty, onDelete }: {
           </div>
         ))
       )}
+    </div>
+  );
+}
+
+/**
+ * Warning signs on one account, counted now against the limits set under
+ * Pricing. Over a limit, the person has been told once and the row in the
+ * list carries a warning; nothing is paused - what to do is the operator's call.
+ */
+function BehaviourPanel({ rows }: { rows: AdminUserDetail['behaviour'] }) {
+  const over = rows.filter((row) => row.count >= row.limit).length;
+  return (
+    <div className="card card--pad stack">
+      <div className="row row--between">
+        <h3 style={{ margin: 0 }}>Warning signs</h3>
+        <span className={`badge ${over > 0 ? 'badge--danger' : 'badge--ok'}`}>{over > 0 ? `${over} over the limit` : 'None over the limit'}</span>
+      </div>
+      <dl style={{ margin: 0 }}>
+        {rows.map((row) => (
+          <div key={row.kind} className="kv">
+            <dt title={row.hint}>{row.label}</dt>
+            <dd>
+              <b style={row.count >= row.limit ? { color: 'var(--danger, #e5484d)' } : undefined}>{row.count}</b>
+              <span className="faint"> / limit {row.limit}</span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className="field__hint" style={{ margin: 0 }}>Counted over the window set under Pricing. The person was told when they crossed a limit.</p>
     </div>
   );
 }

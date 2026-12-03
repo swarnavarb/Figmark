@@ -118,6 +118,7 @@ const CATEGORY_OF: Record<NotificationKind, NotificationCategory> = {
   store_gift: 'payments',
   credit_lapsing: 'payments',
   cancel_flag: 'payments',
+  behaviour_warning: 'payments',
   loyalty: 'payments',
   payment_dispute: 'payments',
   payment_settled: 'payments',
