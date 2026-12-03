@@ -51,6 +51,7 @@ import { freedSpots, sellerDecides, slipRefundOpen, preOrderMoneyMoved, reconcil
 import { releaseWindow } from '../../../shared/preorder.js';
 import { error, handler, json } from './http.js';
 import { callOffOrder } from './call-off.js';
+import { checkBehaviour } from '../behaviour-watch.js';
 import { ownPhotos } from '../storage/index.js';
 import { claimPhotos } from '../storage/release.js';
 import { tooFast } from '../rate-limit.js';
@@ -1057,6 +1058,8 @@ async function settleClaim(request: HttpRequest, _context: InvocationContext) {
   } else {
     statusFromMoney(order);
     note(order, `Seller says the payment has not arrived: ${reason}`, user.id);
+    // Counted towards the buyer's warning signs, unless the order is paid after all.
+    order.claimsDeniedAt = [...(order.claimsDeniedAt ?? []), now].slice(-20);
   }
 
   // Called off while the claim waited: the money has arrived for an order that
@@ -1070,6 +1073,8 @@ async function settleClaim(request: HttpRequest, _context: InvocationContext) {
   await repository.updateOrder(order);
   await preOrderMoneyMoved(repository, [order]);
   if (body.accept) await saleMilestones(repository, order.sellerId);
+  // A denial may cross the buyer's limit; a payment confirmed may lift one.
+  await checkBehaviour(repository, order.buyerId);
 
   if (owedBack > 0) {
     const named = await orderNames(repository, order);
@@ -2695,6 +2700,8 @@ async function submitReversal(request: HttpRequest, _context: InvocationContext)
   order.updatedAt = now;
   note(order, `Payment reversed — ${rupees(amountMinor)}`, user.id);
   await repository.updateOrder(order);
+  // The refund went back: a warning for an overdue one can lift.
+  await checkBehaviour(repository, order.sellerId);
 
   const named = await orderNames(repository, order);
   await notify(repository, [order.buyerId], {

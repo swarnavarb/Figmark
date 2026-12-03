@@ -2,6 +2,7 @@ import type { StatsView as CoachStatsView } from '@shared/coach-log';
 import type { AnswerView } from '@shared/coach-learn';
 import type { CancelFlag, CancelSettings, CancelStats, FeeStatement, Pricing, ProState, ProVoucher } from '@shared/billing';
 import type { HealthResponse } from '@shared/contracts';
+import type { BehaviourKind, BehaviourWarning } from '@shared/behaviour';
 import type { Dispute, DisputeDecision, DisputeSanction, ManagerRights, FeePayment, ReleaseDuty, ReviewRequest, SellerTrustSignals, TradeOverride, TradeRight, TrustSignals } from '@shared/models';
 import type { LearnDoc, LearnTab } from '@shared/learn';
 import type { ClaimRecord, ContentReport } from '@shared/moderation';
@@ -55,6 +56,8 @@ export interface AdminUserRow {
     managers: number;
   } | null;
   managerRights: ManagerRights | null;
+  /** Warning signs over the operators' limits at the last check. */
+  warnings: BehaviourWarning[];
   buyerTrust: TrustSignals;
   sellerTrust: SellerTrustSignals;
   signInAccount: boolean;
@@ -88,6 +91,8 @@ export interface AdminUserDetail {
   reviews: { id: string; subjectId: string; rating: number; body: string; revealed: boolean; createdAt: string }[];
   /** Why this account cannot be deleted yet. Empty means it can. */
   blockers: string[];
+  /** Each warning sign, counted now, with its limit. */
+  behaviour: { kind: BehaviourKind; label: string; hint: string; count: number; limit: number }[];
 }
 
 export interface AdminDisputeRow {
