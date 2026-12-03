@@ -29,6 +29,8 @@ export function preModeOf(pre: PreOrderRoster, stored: PreOrder, placesLeft: num
   if (full && !(view.proceededShort && view.committed < view.fillThreshold)) {
     return view.whenFull === 'waitlist' ? 'waitlist' : 'full';
   }
+  // Every free spot is held for somebody accepted off the waitlist: newcomers queue behind them.
+  if (placesLeft <= 0 && view.whenFull === 'waitlist' && view.acceptedCount > 0) return 'waitlist';
   if (placesLeft <= 0) return 'held';
   return 'open';
 }
