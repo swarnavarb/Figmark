@@ -1,0 +1,102 @@
+import { randomUUID } from 'node:crypto';
+import type { getRepository } from './data/index.js';
+
+/**
+ * The operators' own inbox: alerts about the marketplace, kept apart from the
+ * personal notifications an operator gets as a buyer or a seller. Read in the
+ * console's bell; each operator marks their own as read.
+ *
+ * Also a small day-by-day tally of things the action centre charts and that
+ * nothing else stores by day (warnings sent to people, alerts raised).
+ */
+
+type Repo = Awaited<ReturnType<typeof getRepository>>;
+
+export type OpsAlertKind = 'behaviour' | 'dispute' | 'dna' | 'other';
+
+export interface OpsAlert {
+  id: string;
+  kind: OpsAlertKind;
+  title: string;
+  body: string;
+  /** Where in the console to act, as a hash path ("users/usr_1"). */
+  link: string;
+  at: string;
+  /** Operators who have read it. */
+  readBy: string[];
+}
+
+const INBOX_ID = 'ops-inbox';
+const STATS_ID = 'ops-daily-stats';
+const KEEP = 300;
+const STAT_DAYS = 60;
+
+export async function loadOpsInbox(repository: Repo): Promise<OpsAlert[]> {
+  const saved = await repository.getSiteContent(INBOX_ID);
+  const items = (saved?.data as { items?: OpsAlert[] } | undefined)?.items;
+  return Array.isArray(items) ? items : [];
+}
+
+/** Raise an alert for every operator. Never throws. */
+export async function addOpsAlert(
+  repository: Repo, draft: { kind?: OpsAlertKind; title: string; body: string; link: string }, now = new Date(),
+): Promise<void> {
+  try {
+    const at = now.toISOString();
+    const alert: OpsAlert = {
+      id: `opsa_${randomUUID()}`, kind: draft.kind ?? 'other', title: draft.title.slice(0, 200),
+      body: draft.body.slice(0, 600), link: draft.link, at, readBy: [],
+    };
+    await repository.mutateSiteContent(INBOX_ID, (current) => {
+      const items = (current?.data as { items?: OpsAlert[] } | undefined)?.items ?? [];
+      return { id: INBOX_ID, data: { items: [alert, ...items].slice(0, KEEP) }, updatedBy: 'system', createdAt: current?.createdAt ?? at, updatedAt: at };
+    });
+    await bumpOpsStat(repository, 'alerts', now);
+  } catch {
+    // An alert is never worth failing the action that raised it.
+  }
+}
+
+/** Mark alerts read for one operator: the ones named, or all of them. */
+export async function markOpsRead(repository: Repo, operatorId: string, ids: readonly string[] | null): Promise<void> {
+  const at = new Date().toISOString();
+  const pick = ids ? new Set(ids) : null;
+  await repository.mutateSiteContent(INBOX_ID, (current) => {
+    const items = ((current?.data as { items?: OpsAlert[] } | undefined)?.items ?? []).map((item) =>
+      (!pick || pick.has(item.id)) && !item.readBy.includes(operatorId) ? { ...item, readBy: [...item.readBy, operatorId] } : item);
+    return { id: INBOX_ID, data: { items }, updatedBy: operatorId, createdAt: current?.createdAt ?? at, updatedAt: at };
+  });
+}
+
+export type OpsStat = 'alerts' | 'warnings' | 'decisions';
+
+type DailyStats = Record<string, Partial<Record<OpsStat, number>>>;
+
+const dayOf = (date: Date) => date.toISOString().slice(0, 10);
+
+/** Count one more of something for today. Never throws. */
+export async function bumpOpsStat(repository: Repo, stat: OpsStat, now = new Date()): Promise<void> {
+  try {
+    const day = dayOf(now);
+    await repository.mutateSiteContent(STATS_ID, (current) => {
+      const days: DailyStats = { ...((current?.data as { days?: DailyStats } | undefined)?.days ?? {}) };
+      days[day] = { ...days[day], [stat]: (days[day]?.[stat] ?? 0) + 1 };
+      const keep = Object.keys(days).sort().slice(-STAT_DAYS);
+      const kept = Object.fromEntries(keep.map((key) => [key, days[key]!]));
+      const at = now.toISOString();
+      return { id: STATS_ID, data: { days: kept }, updatedBy: 'system', createdAt: current?.createdAt ?? at, updatedAt: at };
+    });
+  } catch {
+    // A missed tally only makes a chart a little low.
+  }
+}
+
+/** One stat per day for the last `days` days, oldest first. */
+export async function dailyOpsStat(repository: Repo, stat: OpsStat, days: number, now = Date.now()): Promise<number[]> {
+  const saved = await repository.getSiteContent(STATS_ID);
+  const all = (saved?.data as { days?: DailyStats } | undefined)?.days ?? {};
+  return Array.from({ length: days }, (_, index) => {
+    const day = dayOf(new Date(now - (days - 1 - index) * 86_400_000));
+    return all[day]?.[stat] ?? 0;
+  });
+}

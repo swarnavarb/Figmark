@@ -96,6 +96,22 @@ const ASKS = new Set<string>(['preorder_offer', 'preorder_decide', 'behaviour_wa
 /** Kinds read in full in the bell: a warning's what-to-do and what-can-follow is the point of it. */
 const WHOLE = new Set<string>(['behaviour_warning', 'behaviour_review']);
 
+/** Warnings about the person's own behaviour: drawn to alarm, never to blend in. */
+const WARNINGS = new Set<string>(['behaviour_warning']);
+
+/** The words on a warning's tag: a pause and a final warning say so. */
+function warningTag(title: string): string {
+  if (/has paused/i.test(title)) return 'Account paused';
+  if (/final warning/i.test(title)) return 'Final warning';
+  return 'Warning';
+}
+
+/** The title without its "Warning:" lead, which the tag already says. */
+function warningTitle(title: string): string {
+  const rest = title.replace(/^warning:\s*/i, '');
+  return rest.charAt(0).toUpperCase() + rest.slice(1);
+}
+
 export function Notifications() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -258,18 +274,26 @@ export function Notifications() {
   }
 
   const shownUnread = filter ? byCategory[filter] ?? 0 : unread;
-  const fresh = rows.filter((row) => !row.read);
+  // Unread warnings first: they are the ones that must not be missed.
+  const fresh = rows.filter((row) => !row.read)
+    .sort((a, b) => Number(WARNINGS.has(b.kind)) - Number(WARNINGS.has(a.kind)));
+  const warned = fresh.some((row) => WARNINGS.has(row.kind));
   const earlier = rows.filter((row) => row.read);
 
-  const line = (row: AppNotification) => (
+  const line = (row: AppNotification) => {
+    const warning = WARNINGS.has(row.kind);
+    return (
     <button key={row.id} type="button"
-      className={`bell__row${row.read ? '' : ' is-unread'}`}
+      className={`bell__row${row.read ? '' : ' is-unread'}${warning ? ' bell__row--warning' : ''}`}
       onClick={() => follow(row)}>
-      <span className={`bell__glyph bell__glyph--${row.category}`} aria-hidden="true">
-        <Icon name={CATEGORY_ICON[row.category] ?? 'bell'} size={15} />
-      </span>
+      {warning ? <span className="bell__warnglyph" aria-hidden="true">⚠️</span> : (
+        <span className={`bell__glyph bell__glyph--${row.category}`} aria-hidden="true">
+          <Icon name={CATEGORY_ICON[row.category] ?? 'bell'} size={15} />
+        </span>
+      )}
       <span className="bell__text">
-        <span className="bell__title">{row.title}</span>
+        {warning && <span className="bell__warntag">{warningTag(row.title)}</span>}
+        <span className="bell__title">{warning ? warningTitle(row.title) : row.title}</span>
         {row.body && <span className={`faint bell__body${WHOLE.has(row.kind) ? ' bell__body--whole' : ''}`}>{row.body}</span>}
         <span className="faint bell__when">{timeAgo(row.createdAt)}</span>
       </span>
@@ -277,15 +301,16 @@ export function Notifications() {
         ? <span className="bell__count" aria-label={`${row.count} new`}>{row.count > 99 ? '99+' : row.count}</span>
         : <span className="bell__unread" aria-label="Unread" />)}
     </button>
-  );
+    );
+  };
 
   return (
     <div className="bell" ref={panel}>
-      <button type="button" className="bell__button" aria-label={
-        unread > 0 ? `${unread} unread notification${unread === 1 ? '' : 's'}` : 'Notifications'
+      <button type="button" className={`bell__button${warned ? ' bell__button--warning' : ''}`} aria-label={
+        unread > 0 ? `${unread} unread notification${unread === 1 ? '' : 's'}${warned ? ', including a warning' : ''}` : 'Notifications'
       } aria-expanded={open} onClick={() => setOpen(!open)}>
         {<Icon name="bell" size={18} />}
-        {unread > 0 && <span className="bell__dot">{unread > 9 ? '9+' : unread}</span>}
+        {unread > 0 && <span className="bell__dot">{warned ? '!' : unread > 9 ? '9+' : unread}</span>}
       </button>
 
       {open && (

@@ -121,7 +121,8 @@ export async function weighShopsNo(
   await notifyOperators(repository, {
     title: 'Product DNA: a shop said "not this product" - worth a look',
     body: `“${listing.title.slice(0, 60)}” left “${from.name.slice(0, 60)}”${to ? ` for “${to.name.slice(0, 60)}”` : ' for a product of its own'}, but ${said}.`,
-    link: `/dna/${encodeURIComponent(from.id)}`,
+    kind: 'dna',
+    link: 'dna',
   }).catch(() => undefined);
   return doubt;
 }
@@ -277,7 +278,8 @@ async function vote(request: HttpRequest, _context: InvocationContext) {
     await notifyOperators(repository, {
       title: 'Product DNA: a listing may be on the wrong product',
       body: `“${listing.title.slice(0, 60)}” on “${dna.name.slice(0, 60)}”. Fix it from the product page, or in the console's Product DNA queue.`,
-      link: `/dna/${encodeURIComponent(dna.id)}`,
+      kind: 'dna',
+      link: 'dna',
     }).catch(() => undefined);
   }
   return json(200, { ok: true, reported: !right, yes: report ? (report as DnaReport).yes : null });

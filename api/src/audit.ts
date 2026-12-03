@@ -58,9 +58,10 @@ function bounded(detail: unknown): unknown {
   return text.length > DETAIL_MAX_CHARS ? `${text.slice(0, DETAIL_MAX_CHARS)}…` : clean;
 }
 
-export async function recordAudit(entry: Omit<AuditEntry, 'id' | 'at'>, at = new Date()): Promise<void> {
+export async function recordAudit(entry: Omit<AuditEntry, 'id' | 'at'>, at = new Date(), always = false): Promise<void> {
   const repository = await getRepository();
-  if (!(await marketSettings(repository)).auditTrail) return;
+  // `always`: kept whatever the switch says - reading someone's private chat is one.
+  if (!always && !(await marketSettings(repository)).auditTrail) return;
   const full: AuditEntry = { id: `aud_${at.getTime().toString(36)}${Math.random().toString(36).slice(2, 8)}`, at: at.toISOString(), ...entry };
   await appendToLog(repository, dayId(at), 'entries', [full], entry.actorId ?? 'system', AUDIT_KEEP_DAYS * 86_400);
 }

@@ -4,6 +4,7 @@ import { BEHAVIOUR_DECISIONS, BEHAVIOUR_LABELS, DECISION_LABELS, type BehaviourD
 import { backOps, goOps, useOpsPath } from './nav';
 import { ApiRequestError, admin, type AdminUserDetail, type AdminUserRow, type EmailProviderUsage } from './api';
 import { Confirm } from './Confirm';
+import { ChatsPanel, HistoryPanel } from './PersonActivity';
 import { formatDate, formatMoney } from '../format';
 import { SkelCards, SkelRows } from '../components/PageSkeletons';
 import { Spinner } from '../components/Spinner';
@@ -283,6 +284,10 @@ function UserDetail({ id, onClose }: { id: string; onClose: () => void }) {
       </div>
 
       <BehaviourPanel rows={data.behaviour} user={user} onChanged={load} />
+
+      <HistoryPanel id={user.id} />
+
+      <ChatsPanel id={user.id} />
 
       <RightsPanel key={JSON.stringify(user.tradeOverride)} user={user} onChanged={load} />
 

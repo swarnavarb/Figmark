@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
 import type { OpsOverview, OverviewActivity, OverviewPeople } from '@shared/overview';
 import { formatMoney, timeAgo } from '../format';
-import { Icon, type IconName } from '../components/Icon';
+import { Icon } from '../components/Icon';
+import { ActionCentre } from './ActionCentre';
 import { goOps } from './nav';
-import type { Tab } from './sections';
 
 /**
  * The console's first screen: what needs an operator now, then how many people
@@ -23,7 +23,7 @@ export function DashboardView({ data, error, busy, onRefresh }: {
     <div className="opsdash">
       <header className="opsdash__head">
         <div className="opsdash__title">
-          <h1>Overview</h1>
+          <h1>Dashboard</h1>
           <span className="faint" aria-live="polite">
             {busy ? 'Updating…' : data ? `Updated ${timeAgo(data.at)}` : ''}
           </span>
@@ -38,7 +38,7 @@ export function DashboardView({ data, error, busy, onRefresh }: {
 
       {!data ? (error ? null : <DashSkeleton />) : (
         <>
-          <Attention queues={data.queues} />
+          <ActionCentre stamp={Date.parse(data.at)} />
           <Headline people={data.people} activity={data.activity} />
           <div className="opsdash__grid">
             <Signups people={data.people} />
@@ -61,74 +61,6 @@ const count = new Intl.NumberFormat('en-IN');
 const compact = new Intl.NumberFormat('en-IN', { notation: 'compact', maximumFractionDigits: 1 });
 const big = (value: number) => (value >= 100_000 ? compact.format(value) : count.format(value));
 const share = (part: number, whole: number) => (whole === 0 ? 0 : Math.round((part / whole) * 100));
-
-/* ── What is waiting ──────────────────────────────────────────────────── */
-
-interface Queue {
-  tab: Tab;
-  label: string;
-  icon: IconName;
-  value: number | null;
-  /** Said under the number; the most urgent fact about this queue. */
-  note: string;
-  tone: 'danger' | 'warn' | 'calm';
-}
-
-function Attention({ queues }: { queues: OpsOverview['queues'] }) {
-  const overdue = queues.disputesOverdue ?? 0;
-  const list: Queue[] = [
-    {
-      tab: 'disputes', label: 'Open disputes', icon: 'forum', value: queues.disputesOpen,
-      note: overdue > 0 ? `${overdue} past deadline` : queues.releasesPending ? `${queues.releasesPending} awaiting release` : 'None overdue',
-      tone: overdue > 0 ? 'danger' : queues.disputesOpen ? 'warn' : 'calm',
-    },
-    {
-      tab: 'approvals', label: 'Approvals', icon: 'check', value: queues.actionsPending,
-      note: 'Sanctions to decide', tone: queues.actionsPending ? 'warn' : 'calm',
-    },
-    {
-      tab: 'reports', label: 'Reports', icon: 'megaphone', value: queues.reportsOpen,
-      note: 'Reviews and comments', tone: queues.reportsOpen ? 'warn' : 'calm',
-    },
-    {
-      tab: 'dna', label: 'Product DNA', icon: 'dna', value: queues.dnaReportsOpen,
-      note: 'Listings on the wrong product', tone: queues.dnaReportsOpen ? 'warn' : 'calm',
-    },
-    {
-      tab: 'users', label: 'Warning signs', icon: 'users', value: queues.warningsOpen,
-      note: 'People over a limit, waiting for your decision', tone: queues.warningsOpen ? 'warn' : 'calm',
-    },
-    {
-      tab: 'stores', label: 'Store applications', icon: 'box', value: queues.storesPending,
-      note: 'Forwarders and artists', tone: queues.storesPending ? 'warn' : 'calm',
-    },
-  ];
-  const waiting = list.reduce((sum, queue) => sum + (queue.value ?? 0), 0);
-
-  return (
-    <section className="opsdash__section" aria-labelledby="opsopsdash-attention">
-      <div className="opsdash__label">
-        <h2 id="opsopsdash-attention">Needs attention</h2>
-        {waiting === 0 && list.every((queue) => queue.value !== null) && (
-          <span className="badge badge--ok"><Icon name="check" size={12} /> All clear</span>
-        )}
-      </div>
-      <div className="opsdash__queues">
-        {list.map((queue) => (
-          <button key={queue.tab} type="button" className={`opsdash__queue opsdash__queue--${queue.tone}`} onClick={() => goOps(queue.tab)}>
-            <span className="opsdash__queue-icon" aria-hidden="true"><Icon name={queue.icon} size={18} /></span>
-            <span className="opsdash__queue-text">
-              <span className="opsdash__queue-label">{queue.label}</span>
-              <strong className="opsdash__queue-value">{queue.value === null ? '—' : count.format(queue.value)}</strong>
-              <span className="opsdash__queue-note">{queue.value === null ? 'Could not be counted' : queue.note}</span>
-            </span>
-            <span className="opsdash__queue-go" aria-hidden="true"><Icon name="right" size={16} /></span>
-          </button>
-        ))}
-      </div>
-    </section>
-  );
-}
 
 /* ── The headline numbers ─────────────────────────────────────────────── */
 

@@ -261,6 +261,9 @@ const repository_dispute = async (id) => (await getRepository()).getDisputeById(
 // Fixture buyers have no password, so their notifications are read through the
 // same repository the routes write them to rather than by signing in as them.
 const noticesFor = async (id) => (await getRepository()).listNotifications(id, 40);
+/** The console's own inbox, where operator alerts go instead of anyone's personal bell. */
+const opsInbox = await import(new URL('../api/dist/api/src/ops-inbox.js', import.meta.url));
+const opsAlerts = async () => opsInbox.loadOpsInbox(await getRepository());
 
 /*
  * Every sale now waits at least 30 minutes between its opening message and
@@ -4994,7 +4997,7 @@ const watch = await import(new URL('../behaviour-watch.js', fns));
 await check('every payment claim a seller says never arrived warns the buyer; at the limit the operators are told and the console asks for a decision', async () => {
   const id = await openCampaign(10, 'Warning signs: claims', {}, 'Books & manga');
   const buyer = await newBuyer('Claims Not Received');
-  const reviewsFor = async () => (await noticesFor('usr_demo')).filter((n) => n.kind === 'behaviour_review' && n.link === `/admin.html#users/${buyer.id}`);
+  const reviewsFor = async () => (await opsAlerts()).filter((n) => n.kind === 'behaviour' && n.link === `users/${buyer.id}`);
   const deny = async (index) => {
     const order = await orderUnpaid(buyer, id);
     const claimed = await claimPayment(req({ headers: buyer.headers, params: { id: order.id }, body: { reference: `UTR-NOPE-${index}`, plan: 'full' } }), ctx);
@@ -5026,6 +5029,7 @@ await check('every payment claim a seller says never arrived warns the buyer; at
   await deny(4);
   assert.equal((await noticesFor(buyer.id)).filter((n) => n.kind === 'behaviour_warning').length, 4);
   assert.equal((await reviewsFor()).length, 2);
+  assert.ok(!(await noticesFor('usr_demo')).some((n) => n.kind === 'behaviour_review' || /limit 3/.test(n.title)), 'never in the operator\'s personal bell');
   assert.equal((await repository.getUserById(buyer.id)).behaviour.warnings[0].count, 4);
 
   // The operator decides. A pause needs a note, which the person is sent.
@@ -5069,6 +5073,79 @@ await check('no action is kept quietly, and a new warning after it asks the oper
   const warned = await decideWarnings(req({ headers: auth, params: { id: buyer.id }, body: { decision: 'warn', note: 'Pay for what you reserve.' } }), ctx);
   assert.equal(warned.status, 200);
   assert.ok((await noticesFor(buyer.id)).some((n) => /final warning/i.test(n.title)));
+});
+
+await check('the action centre says in plain words what is waiting, the inbox is the console\'s own, and a person\'s history and chats can be read', async () => {
+  const centre = await import(new URL('./action-centre-routes.js', fns));
+  const at0 = () => new Date().toISOString();
+  const { loadAudit } = await import(new URL('../audit.js', fns));
+  const repository = await getRepository();
+  const buyer = await newBuyer('Centre Person');
+  const base = Date.now();
+  await watch.noteUnpaidHolds(repository, ['a', 'b', 'c'].map((tag, index) => ({
+    buyerId: buyer.id, orderId: `ord_centre_${tag}`, at: new Date(base - (30 - index) * 60_000).toISOString(),
+  })));
+
+  const view = await centre.opsActionCentreRoute(req({ headers: auth }), ctx);
+  assert.equal(view.status, 200, JSON.stringify(view.jsonBody));
+  const item = view.jsonBody.items.find((entry) => entry.id === `behaviour:${buyer.id}`);
+  assert.ok(item, 'the person is on the to-do list');
+  assert.equal(item.urgency, 'today');
+  assert.equal(item.title, 'Centre Person keeps breaking a rule');
+  assert.match(item.what, /3 times \(the limit is 3\)\. We already warned them/);
+  assert.match(item.todo, /no action, a final warning, or pause their buying or selling/);
+  assert.equal(item.link, `users/${buyer.id}`);
+  assert.ok(['good', 'watch', 'bad'].includes(view.jsonBody.health.score));
+  assert.ok(view.jsonBody.health.items.some((entry) => entry.label === 'Your to-do list' && entry.state !== 'good'));
+  assert.equal(view.jsonBody.charts.warnings.length, 14);
+  assert.ok(view.jsonBody.charts.warnings.at(-1) >= 3, 'warnings sent today are charted');
+  assert.equal((await centre.opsActionCentreRoute(req({ headers: buyer.headers }), ctx)).status, 403, 'operators only');
+
+  // The inbox: the alert is there, unread, and each operator reads their own.
+  const inbox = (await centre.opsInboxRoute(req({ headers: auth }), ctx)).jsonBody;
+  const alert = inbox.items.find((entry) => entry.link === `users/${buyer.id}`);
+  assert.ok(alert && !alert.read, 'in the console inbox');
+  assert.match(alert.title, /Centre Person: orders left unpaid \(3, limit 3\)/);
+  await centre.opsInboxReadRoute(req({ headers: auth, body: { ids: [alert.id] } }), ctx);
+  const after = (await centre.opsInboxRoute(req({ headers: auth }), ctx)).jsonBody;
+  assert.equal(after.items.find((entry) => entry.id === alert.id).read, true);
+  assert.equal(after.unread, inbox.unread - 1);
+  await centre.opsInboxReadRoute(req({ headers: auth, body: {} }), ctx);
+  assert.equal((await centre.opsInboxRoute(req({ headers: auth }), ctx)).jsonBody.unread, 0, 'mark all read');
+  assert.equal((await centre.opsInboxRoute(req({ headers: buyer.headers }), ctx)).status, 403);
+
+  // History: the warnings sent, and the decision with who made it (on the trail when it is on).
+  const settings = await repository.getSiteContent('settings');
+  await repository.saveSiteContent({ id: 'settings', data: { ...(settings?.data ?? {}), auditTrail: true }, updatedBy: 'smoke', createdAt: at0(), updatedAt: at0() });
+  await decideWarnings(req({ headers: auth, params: { id: buyer.id }, body: { decision: 'warn', note: 'Pay for what you reserve.' } }), ctx);
+  const history = (await centre.opsUserHistoryRoute(req({ headers: auth, params: { id: buyer.id } }), ctx)).jsonBody;
+  assert.equal(history.summary.warningsSent, 2, 'the warning and the final one');
+  assert.ok(history.events.some((event) => event.kind === 'warning' && /left unpaid/i.test(event.text)));
+  assert.ok(history.events.some((event) => event.kind === 'decision' && /Pay for what you reserve/.test(event.text)));
+  assert.ok(history.events.some((event) => event.kind === 'team' && /user behaviour/.test(event.text)));
+  assert.equal(history.events.at(-1).kind, 'joined');
+  if (settings) await repository.saveSiteContent(settings);
+  else await repository.deleteSiteContent('settings');
+
+  // Chats: listed, opened, and the opening recorded.
+  const person = await repository.getUserById(buyer.id);
+  await repository.updateUser({ ...person, username: 'centreperson' });
+  const threadId = 'centreperson|someshop';
+  const at = new Date().toISOString();
+  await repository.sendMessage({
+    id: 'msg_centre_1', threadId, body: 'I paid already, promise', readAt: null, createdAt: at, updatedAt: at,
+    from: { handle: 'centreperson', userId: buyer.id, isStore: false, displayName: 'Centre Person' },
+    to: { handle: 'someshop', userId: 'usr_someone', isStore: true, displayName: 'Some Shop' },
+  });
+  const threads = (await centre.opsUserChatsRoute(req({ headers: auth, params: { id: buyer.id } }), ctx)).jsonBody.threads;
+  assert.deepEqual(threads.map((t) => [t.with, t.count, t.last]), [['Some Shop', 1, 'I paid already, promise']]);
+  const chat = await centre.opsUserChatRoute(req({ headers: auth, params: { id: buyer.id, thread: encodeURIComponent(threadId) } }), ctx);
+  assert.equal(chat.status, 200, JSON.stringify(chat.jsonBody));
+  assert.deepEqual(chat.jsonBody.messages.map((m) => [m.mine, m.body]), [[true, 'I paid already, promise']]);
+  assert.equal((await centre.opsUserChatRoute(req({ headers: auth, params: { id: buyer.id, thread: 'a|b' } }), ctx)).status, 404, 'not their chat');
+  assert.equal((await centre.opsUserChatsRoute(req({ headers: buyer.headers, params: { id: buyer.id } }), ctx)).status, 403);
+  assert.ok((await loadAudit(1)).some((entry) => entry.action === 'user.chat.read' && entry.target.id === buyer.id),
+    'reading a chat is in the audit trail, even with the trail switched off');
 });
 
 await check('a denied claim that is paid in the end does not count against the buyer', async () => {
@@ -11893,9 +11970,12 @@ await check('a manager who does not release in time is reported, then replaced a
   const overdue = await repository_dispute(id);
   overdue.releaseDuty.dueBy = new Date(Date.now() - 60_000).toISOString();
   await repository.updateDispute(overdue);
+  const alertsBefore = (await opsAlerts()).filter((alert) => alert.kind === 'dispute').length;
   await readDispute(req({ headers: auth, params: { id } }), ctx);
-  // The operators (in the demo, the demo account) are told.
-  assert.ok((await noticesFor('usr_demo')).some((notice) => notice.kind === 'dispute_overdue' && notice.link === `/dispute/${id}`));
+  // The operators are told in the console's inbox, not in anyone's personal bell.
+  assert.equal((await opsAlerts()).filter((alert) => alert.kind === 'dispute' && /released a held payment/.test(alert.title)).length > 0, true);
+  assert.equal((await opsAlerts()).filter((alert) => alert.kind === 'dispute').length, alertsBefore + 1);
+  assert.ok(!(await noticesFor('usr_demo')).some((notice) => notice.kind === 'dispute_overdue' && notice.link === `/dispute/${id}`));
   assert.equal((await repository_dispute(id)).releaseDuty.managerId, first, 'not moved yet: the operators get their two days');
 
   const stale = await repository_dispute(id);
@@ -11969,10 +12049,17 @@ await check('a manager past their decision deadline is reported to the operators
   const record = await repository_dispute(id);
   record.rounds.at(-1).decideBy = new Date(Date.now() - 60_000).toISOString();
   await (await getRepository()).updateDispute(record);
+  const alertsBefore = (await opsAlerts()).length;
   await readDispute(req({ headers: auth, params: { id } }), ctx);
   const round = (await repository_dispute(id)).rounds.at(-1);
   assert.ok(round.adminNotifiedAt, 'told once');
-  assert.ok((await noticesFor('usr_demo')).some((notice) => notice.kind === 'dispute_overdue' && notice.link === `/dispute/${id}`));
+  const alerts = await opsAlerts();
+  assert.equal(alerts.length, alertsBefore + 1);
+  assert.equal(alerts[0].kind, 'dispute');
+  assert.equal(alerts[0].link, 'disputes');
+  assert.ok(!(await noticesFor('usr_demo')).some((notice) => notice.kind === 'dispute_overdue' && notice.link === `/dispute/${id}`));
+  await readDispute(req({ headers: auth, params: { id } }), ctx);
+  assert.equal((await opsAlerts()).length, alertsBefore + 1, 'and only once');
 });
 
 await check('a dispute is about something somebody wrote, not about a person', async () => {
