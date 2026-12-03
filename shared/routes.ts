@@ -835,7 +835,7 @@ export const ROUTE_PRESETS: readonly RoutePreset[] = [
     name: 'Pre-order',
     blurb: 'Bought before it exists. Months of waiting before anything moves.',
     steps: [
-      { name: 'Pre-order placed', description: 'Your place is reserved against the release.', side: 'pre' },
+      { name: 'Pre-order placed', description: 'Your spot is reserved against the release.', side: 'pre' },
       { name: 'Release month reached', description: 'The maker has reached the announced release window.', side: 'pre' },
       { name: 'Produced', description: 'The piece has been made and shipped to the warehouse.', side: 'pre' },
       { name: 'At {origin} warehouse', description: 'Arrived in {origin} and waiting for a lot.', side: 'pre', trigger: 'china_received' },

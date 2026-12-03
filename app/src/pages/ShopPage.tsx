@@ -2247,33 +2247,6 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
     }
   }
 
-  async function accept(row: SaleRow) {
-    setBusy(row.id);
-    setError(null);
-    try {
-      await api.acceptOrder(row.id);
-      await load();
-    } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : 'Could not accept that.');
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  /* Every order waiting on a yes, said yes to in one go: a Monday morning
-     after a weekend drop is thirty taps otherwise. One request per order so
-     one refused (sold out since, cancelled by the buyer) is named and the rest
-     still go through. */
-  async function acceptAll(rows: SaleRow[]) {
-    if (rows.length === 0) return;
-    if (!await confirmAsk({
-      title: `Accept ${rows.length} orders?`,
-      body: `Each buyer is told their order is accepted, the same as pressing Accept on each one.`,
-      action: `Accept all ${rows.length}`,
-    })) return;
-    await answerMany(rows, 'accept', 'accepted');
-  }
-
   /* Several claimed payments confirmed at once - for the seller who has just
      been through their bank statement and found every one of them there. */
   async function receivedAll(rows: SaleRow[]) {
@@ -2288,7 +2261,7 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
 
   /* One request for the lot of them; one refused (sold out since, cancelled
      by the buyer) is named and the rest still go through. */
-  async function answerMany(rows: SaleRow[], action: 'accept' | 'received', done: string) {
+  async function answerMany(rows: SaleRow[], action: 'received', done: string) {
     setBusy(rows[0]!.id);
     setError(null);
     setNotice(null);
@@ -2375,7 +2348,6 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
         : navigate(`${base}?tab=lots&lot=${encodeURIComponent(row.lotId ?? '')}&view=tracking`))}
       onFile={() => setFiling(row)}
       onReject={() => setRejecting(row)}
-      onAccept={() => void accept(row)}
       onCancel={() => setCancelling(row)}
       onSettleReceived={() => void settleReceived(row)}
       onSettleDenied={() => setDenyingClaim(row)}
@@ -2486,19 +2458,9 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
       })()}
 
       {statusFilter === 'active' && chip === 'answer' && (() => {
-        const acceptable = shown.filter((row) => row.canAccept);
-        const claimed = shown.filter((row) => !row.canAccept && row.paymentStatus === 'claimed' && row.claim);
-        return acceptable.length > 1 || claimed.length > 1 ? (
+        const claimed = shown.filter((row) => row.paymentStatus === 'claimed' && row.claim);
+        return claimed.length > 1 ? (
           <div className="bulkbar" role="group" aria-label="Answer several orders">
-            {acceptable.length > 1 && (
-              <>
-                <span><b>{acceptable.length}</b> waiting for your yes</span>
-                <button type="button" className="btn btn--sm" disabled={busy !== null}
-                  onClick={() => void acceptAll(acceptable)}>
-                  <Icon name="check" size={14} /> Accept all {acceptable.length}
-                </button>
-              </>
-            )}
             {claimed.length > 1 && (
               <>
                 <span><b>{claimed.length}</b> payments to confirm</span>
@@ -2837,7 +2799,6 @@ function shortStep(row: SaleRow): string {
   if (isClosed(row)) return ORDER_STATE_LABELS.closed;
   if (isCompleted(row)) return 'Delivered';
   if (row.done) return row.done.label;
-  if (row.bookingOnly && !row.accepted) return 'Booked';
   return 'Not started';
 }
 
@@ -2853,8 +2814,7 @@ function shortStep(row: SaleRow): string {
  */
 /** The orders a ready press can still mean something for: live, and not gone out yet. */
 function readyable(rows: readonly SaleRow[]): SaleRow[] {
-  return rows.filter((row) => !isClosed(row) && !isCompleted(row) && !row.dispatchedAt && !row.inHand
-    && !(row.bookingOnly && !row.accepted));
+  return rows.filter((row) => !isClosed(row) && !isCompleted(row) && !row.dispatchedAt && !row.inHand && !row.canReject);
 }
 
 function CustomerOrders({ customer, shopName, open, needsAnswer, onToggle, busy, working = false, onReady, children }: {
@@ -3478,7 +3438,7 @@ function orderTone(row: SaleRow, needsAnswer: boolean): { tone: string; label: s
   if (row.status === 'cancelled') return { tone: 'quiet', label: 'Cancelled' };
   if (row.holdState === 'disputed') return { tone: 'danger', label: 'In dispute' };
   if (row.closure) return { tone: 'quiet', label: 'Closed unpaid' };
-  if (row.bookingOnly && !row.accepted) return { tone: 'warn', label: '📘 Book — awaiting acceptance' };
+  if (row.canReject) return { tone: 'warn', label: 'Unpaid — nothing sent yet' };
   if (needsAnswer) return { tone: 'warn', label: PAYMENT_WORDS[row.paymentStatus] ?? 'To answer' };
   if (row.paymentStatus === 'paid') return { tone: 'ok', label: 'Paid' };
   if (row.paymentStatus === 'partially_paid') return { tone: 'purple', label: 'Partially paid' };
@@ -3502,7 +3462,7 @@ const LAST_MILE = new Set<string>(['dispatched', 'delivered']);
  */
 function OrderRow({
   index, row, store, from, inLot = false, glowing, busy, needsAnswer, onPress, onPhotos, onLotTracking, onFile, onReject,
-  onAccept, onCancel, onSettleReceived, onSettleDenied,
+  onCancel, onSettleReceived, onSettleDenied,
 }: {
   index: number;
   row: SaleRow;
@@ -3523,7 +3483,6 @@ function OrderRow({
   onLotTracking: () => void;
   onFile: () => void;
   onReject: () => void;
-  onAccept: () => void;
   onCancel: () => void;
   onSettleReceived: () => void;
   onSettleDenied: () => void;
@@ -3532,8 +3491,8 @@ function OrderRow({
   const awaitingClaim = Boolean(row.claim && row.claim.decision === null);
   /* The lot's own page, the same place its Lot button on the route line opens. */
   const lotHref = row.lotId ? `${base}?tab=lots&lot=${encodeURIComponent(row.lotId)}` : null;
-  /* Something to press: not called off, and not a booking still waiting to be taken on. */
-  const working = !isClosed(row) && !(row.bookingOnly && !row.accepted);
+  /* Something to press: not called off, and not an unpaid order nobody has taken on. */
+  const working = !isClosed(row) && !row.canReject;
   const { tone, label } = orderTone(row, needsAnswer);
   const paidShare = row.totalMinor > 0 ? Math.min(100, Math.round((row.paidMinor / row.totalMinor) * 100)) : 0;
   const orderLink = { pathname: `/order/${row.id}` };
@@ -3542,7 +3501,6 @@ function OrderRow({
     placed: true,
     status: row.status,
     paymentStatus: row.paymentStatus,
-    bookingOnly: row.bookingOnly,
     accepted: row.accepted,
     canPay: false,
     claimDenied: row.claim?.decision === 'denied' && row.paymentStatus !== 'paid',
@@ -3610,17 +3568,12 @@ function OrderRow({
             {row.claim.reference && <span className="ocard__ref"> · ref {row.claim.reference}</span>}
           </div>
         )}
-        {(row.canAccept || awaitingClaim) && (
+        {(row.canReject || awaitingClaim) && (
           <div className="ocard__decide lrow__wide">
-            {row.canAccept ? (
-              <>
-                <button type="button" className="orow__decide orow__decide--ok" disabled={busy} onClick={onAccept}>
-                  <Icon name="check" size={15} /> Accept
-                </button>
-                <button type="button" className="orow__decide orow__decide--danger" disabled={busy} onClick={onReject}>
-                  <Icon name="close" size={15} /> Reject
-                </button>
-              </>
+            {row.canReject ? (
+              <button type="button" className="orow__decide orow__decide--danger" disabled={busy} onClick={onReject}>
+                <Icon name="close" size={15} /> Reject
+              </button>
             ) : (
               <>
                 <button type="button" className="orow__decide orow__decide--ok" disabled={busy}
@@ -3743,19 +3696,13 @@ function OrderRow({
 
       {/* The decision, when there is one, gets a row of its own: two equal
           buttons, yes on the left in green and no on the right in red. */}
-      {(row.canAccept || awaitingClaim) && (
+      {(row.canReject || awaitingClaim) && (
         <div className="ocard__decide">
-          {row.canAccept ? (
-            <>
-              <button type="button" className="orow__decide orow__decide--ok" disabled={busy}
-                aria-label="Accept this order" onClick={onAccept}>
-                <Icon name="check" size={15} /> Accept
-              </button>
-              <button type="button" className="orow__decide orow__decide--danger" disabled={busy}
-                aria-label="Reject this order" onClick={onReject}>
-                <Icon name="close" size={15} /> Reject
-              </button>
-            </>
+          {row.canReject ? (
+            <button type="button" className="orow__decide orow__decide--danger" disabled={busy}
+              aria-label="Reject this order" onClick={onReject}>
+              <Icon name="close" size={15} /> Reject
+            </button>
           ) : (
             <>
               <button type="button" className="orow__decide orow__decide--ok" disabled={busy}

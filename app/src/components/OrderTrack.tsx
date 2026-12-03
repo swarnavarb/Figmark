@@ -99,13 +99,9 @@ function directSteps(order: Order): Step[] {
   const dispatchedAt = order.checkpoints?.dispatched ?? null;
   const delivered = order.status === 'delivered';
   return [
-    { key: 'placed', icon: '🧾', label: order.bookingOnly ? 'Booked' : 'Order placed',
+    { key: 'placed', icon: '🧾', label: 'Order placed',
       // Pressing Buy only opens a checkout; it is placed once they choose how to pay.
       at: order.placedAt ?? order.createdAt, done: order.placedAt !== null },
-    {
-      key: 'accepted', icon: '🤝', label: 'Seller accepted',
-      at: order.acceptedAt ?? null, done: Boolean(order.accepted) || paid,
-    },
     {
       key: 'paid', icon: '💳', label: order.paymentStatus === 'partially_paid' ? 'Advance paid' : 'Paid',
       at: paidAt, done: paid,

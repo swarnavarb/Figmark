@@ -309,7 +309,7 @@ export function ProfilePage() {
                     <span className="listing__price">{formatMoney(listing.priceMinor, listing.currency)}</span>
                     <EarnPill amountMinor={earnOf(listing)} currency={listing.currency} />
                   </span>
-                  <span className="faint">{listing.viewCount} views · {listing.likeCount} saved</span>
+                  <span className="faint">{listing.viewCount} view{listing.viewCount === 1 ? "" : "s"} · {listing.likeCount} saved</span>
                 </div>
               </Link>
             ))}

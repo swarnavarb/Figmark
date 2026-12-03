@@ -1,3 +1,4 @@
+import { shippingBandsProblem } from '../../../shared/shipping-bands.js';
 import { lockedChange } from '../../../shared/listing-lock.js';
 import {
   MAX_BUNDLE_COUNT, cleanBox, cleanPieces, cleanSetItems, fromPriceMinor, hasPieces, isPieceSold, mergePieces, piecesLeft, piecesName, publicPieces, spreadUnits,
@@ -47,7 +48,7 @@ import { isLive } from '../../../shared/service-stores.js';
 import { claimPhotos, releaseListingPhotos } from '../storage/release.js';
 import { getPhotoStore, ownPhotoName } from '../storage/index.js';
 import { error, handler, json } from './http.js';
-import { checkoutUnitPriceMinor, placeOrder, releaseHold, repriceCheckout } from './placement.js';
+import { checkoutUnitPriceMinor, releaseHold, repriceCheckout } from './placement.js';
 import {
   affiliateFor, claimCookieReferrals, offersAffiliate, recordReferral, referralCookie, referralsInCookie,
   resolveShortCode, shortCodeFor, verifyAffiliateToken,
@@ -56,7 +57,7 @@ import { recordOpen } from '../share.js';
 import {
   AFFILIATE_PARAM, SHORT_LINK_PREFIX, affiliateUnitMinor, cleanAffiliateMinor, cleanBuyerOffMinor, linkDiscountMinor,
 } from '../../../shared/affiliate.js';
-import { closeDuePreOrdersSoon, reconcilePreOrder, rosterOf, verifiedReferrer } from './preorder.js';
+import { closeDuePreOrdersSoon, reconcilePreOrder, rosterOf, verifiedReferrer, waitlistPayProblem } from './preorder.js';
 import { FULL_RULES, SHORT_RULES, cutoffProblem, monthIso, releaseProblem, thresholdProblem } from '../../../shared/preorder.js';
 import { ALLOWED_TYPES, MAX_PHOTO_BYTES } from './template-routes.js';
 import { thumbNameOf } from '../storage/types.js';
@@ -985,7 +986,7 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
   const repository = await getRepository();
 
   let body: Partial<Listing> & {
-    preOrder?: { fillThreshold: number; cutoffAt: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; releaseAt?: string | null; released?: boolean; allowMultiple?: boolean };
+    preOrder?: { fillThreshold: number; cutoffAt: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; releaseAt?: string | null; released?: boolean; allowMultiple?: boolean; waitlistPayHours?: number | null; slipRefund?: boolean };
     /** The store to list into; absent means the caller's own. */
     storeId?: string;
     quantityMode?: 'fixed' | 'multiple';
@@ -993,6 +994,7 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
     advancePercent?: number | null;
     advanceFlatMinor?: number | null;
     shippingMinor?: number | null;
+    shippingBands?: number[] | null;
     offers?: unknown;
     affiliateMinor?: number | null;
     affiliateOffMinor?: number | null;
@@ -1075,6 +1077,8 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
         ? 'Pick what happens once it fills.' : null)
       ?? (body.preOrder.released !== undefined && typeof body.preOrder.released !== 'boolean' ? 'Say whether it is already released.' : null)
       ?? (body.preOrder.allowMultiple !== undefined && typeof body.preOrder.allowMultiple !== 'boolean' ? 'Say whether a buyer may book more than one.' : null)
+      ?? waitlistPayProblem(body.preOrder.waitlistPayHours)
+      ?? (body.preOrder.slipRefund !== undefined && typeof body.preOrder.slipRefund !== 'boolean' ? 'Say whether buyers may take a refund if the release moves.' : null)
       ?? (body.preOrder.released ? null : releaseProblem(body.preOrder.releaseAt));
     if (problem) return error(400, 'invalid_preorder', problem);
     // Bookings are one place each: an offer that counts items together has nothing to count.
@@ -1287,6 +1291,10 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
             whenFull: body.preOrder.whenFull ?? 'waitlist',
             // More than one place per buyer, unless the seller turns it off.
             allowMultiple: body.preOrder.allowMultiple !== false,
+            // Accepted waitlist buyers pay before bookings close unless the seller gives them longer.
+            waitlistPayHours: body.preOrder.waitlistPayHours ? Math.round(body.preOrder.waitlistPayHours) : 0,
+            // A slip offers a refund instead, unless the seller turns it off.
+            slipRefund: body.preOrder.slipRefund !== false,
             // Already out: there is no date to wait for, whatever else was sent.
             ...(body.preOrder.released === true ? { released: true }
               // A month, never a day: kept as the first of it.
@@ -1725,7 +1733,7 @@ async function createOrder(request: HttpRequest, _context: InvocationContext) {
   const user = await auth.requireCapability(request, ['buy']);
   const repository = await getRepository();
 
-  let body: { listingId?: string; quantity?: number; via?: string; plan?: 'book'; ref?: string; fromPost?: unknown; pieceIds?: unknown };
+  let body: { listingId?: string; quantity?: number; via?: string; ref?: string; fromPost?: unknown; pieceIds?: unknown };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -1767,7 +1775,6 @@ async function createOrder(request: HttpRequest, _context: InvocationContext) {
       if (isPieceSold(piece)) return error(409, 'insufficient_stock', `${piece.title} has already sold.`);
       pieces.push({ id: piece.id, title: piece.title, priceMinor: piece.priceMinor, box: piece.boxes[0] ?? null, ...(piece.units && piece.units > 1 ? { units: piece.units } : {}) });
     }
-    if (body.plan === 'book') return error(400, 'invalid_order', 'Pick pay or advance for items from a photo.');
     quantity = 1;
   } else if (!isMultiple(listing) && quantity > listing.quantityAvailable) {
     return error(409, 'insufficient_stock', `Only ${listing.quantityAvailable} left.`);
@@ -1788,7 +1795,7 @@ async function createOrder(request: HttpRequest, _context: InvocationContext) {
 
   // Pressing Buy again on an item already at the checkout goes back to that
   // checkout rather than opening a second one nobody asked for.
-  if (body.plan !== 'book') {
+  {
     const open = (await repository.listOrdersForBuyer(user.id)).find((entry) =>
       entry.listingId === listing.id && entry.placedAt === null && entry.status === 'pending_payment');
     if (open) {
@@ -1814,12 +1821,6 @@ async function createOrder(request: HttpRequest, _context: InvocationContext) {
       open.updatedAt = new Date().toISOString();
       return json(200, { order: await repository.updateOrder(open) });
     }
-  } else {
-    // Booking again while the last booking still waits on the shop is the
-    // same booking: the shop is not told twice.
-    const waiting = (await repository.listOrdersForBuyer(user.id)).find((entry) =>
-      entry.listingId === listing.id && entry.bookingOnly && !entry.accepted && entry.status === 'pending_payment');
-    if (waiting) return json(200, { order: waiting });
   }
 
   const now = new Date().toISOString();
@@ -1910,11 +1911,8 @@ async function createOrder(request: HttpRequest, _context: InvocationContext) {
     completedAt: null,
     createdAt: now,
     updatedAt: now,
-    // Book: a promise to buy with no payment yet. Payment is asked for once
-    // the seller has accepted - see acceptOrder in order-routes.ts.
-    bookingOnly: body.plan === 'book',
     accepted: false,
-    // A checkout until the buyer picks pay, advance or book - see placement.ts.
+    // A checkout until the buyer picks pay or advance - see placement.ts.
     placedAt: null,
     buyClicks: 1,
   };
@@ -1925,12 +1923,6 @@ async function createOrder(request: HttpRequest, _context: InvocationContext) {
   await lockTimedOffers(repository, order, listing);
   const placed = await repository.createOrder(order);
   await repriceBasket(repository, placed.sellerId, placed.buyerId, 'ordered', { include: [placed], quiet: true, actorId: user.id });
-
-  // Book straight from the item page: the choice is made, so it is an order.
-  if (body.plan === 'book') {
-    const refusal = await placeOrder(repository, placed, 'booked', user.id);
-    if (refusal) return error(409, refusal.code, refusal.message);
-  }
 
   return json(201, { order: placed });
 }
@@ -2043,7 +2035,7 @@ async function myListings(request: HttpRequest, _context: InvocationContext) {
 
 /** Why this shipping fee or these offers cannot be saved, or null when they can. */
 function offerRefusal(
-  body: { shippingMinor?: number | null; offers?: unknown },
+  body: { shippingMinor?: number | null; shippingBands?: unknown; offers?: unknown },
   priceMinor: number,
   /** On an edit, what the listing has now, for whichever of the two the edit leaves alone. */
   current?: Pick<Listing, 'shippingMinor' | 'offers'>,
@@ -2054,6 +2046,8 @@ function offerRefusal(
       return error(400, 'invalid_listing', 'Shipping has to be between free and \u20b9100,000 per item.');
     }
   }
+  const bandsProblem = shippingBandsProblem(body.shippingBands);
+  if (bandsProblem) return error(400, 'invalid_listing', bandsProblem);
   if (body.offers !== undefined) {
     const { error: problem } = cleanOffers(body.offers, priceMinor);
     if (problem) return error(400, 'invalid_offer', problem);
@@ -2088,18 +2082,27 @@ function listingTerms(body: {
   deliveryEta?: DeliveryEta | null;
   /** Shipping per item inside India, in paise; 0 is free, null says nothing. */
   shippingMinor?: number | null;
+  /** Shipping by quantity (see shared/shipping-bands.ts); null or empty goes back to per piece. */
+  shippingBands?: number[] | null;
   /** The shop's offers on the item; checked by `offerRefusal` before they get here. */
   offers?: unknown;
   /** A deal that ends in a new price; checked by `afterDealRefusal` before it gets here. */
   afterDeal?: { at?: string; priceMinor?: number } | null;
-}, priceMinor: number, previous?: Listing['affiliate']): Partial<Pick<Listing, 'quantityMode' | 'expiresAt' | 'advancePercent' | 'advanceFlatMinor' | 'affiliate' | 'shippingMinor' | 'offers' | 'deliveryEta' | 'afterDeal'>> {
-  const terms: Partial<Pick<Listing, 'quantityMode' | 'expiresAt' | 'advancePercent' | 'advanceFlatMinor' | 'affiliate' | 'shippingMinor' | 'offers' | 'deliveryEta' | 'afterDeal'>> = {};
+}, priceMinor: number, previous?: Listing['affiliate']): Partial<Pick<Listing, 'quantityMode' | 'expiresAt' | 'advancePercent' | 'advanceFlatMinor' | 'affiliate' | 'shippingMinor' | 'shippingBands' | 'offers' | 'deliveryEta' | 'afterDeal'>> {
+  const terms: Partial<Pick<Listing, 'quantityMode' | 'expiresAt' | 'advancePercent' | 'advanceFlatMinor' | 'affiliate' | 'shippingMinor' | 'shippingBands' | 'offers' | 'deliveryEta' | 'afterDeal'>> = {};
   if (body.deliveryEta !== undefined) {
     const eta = cleanEta(body.deliveryEta);
     if (eta) terms.deliveryEta = eta;
   }
   if (body.shippingMinor !== undefined) {
     terms.shippingMinor = body.shippingMinor === null ? null : Math.round(Number(body.shippingMinor));
+  }
+  if (body.shippingBands !== undefined) {
+    terms.shippingBands = Array.isArray(body.shippingBands) && body.shippingBands.length > 0
+      ? body.shippingBands.map((band) => Math.round(Number(band)))
+      : null;
+    // The first step is what one piece costs to ship, which is what the price line shows.
+    if (terms.shippingBands) terms.shippingMinor = terms.shippingBands[0];
   }
   if (body.offers !== undefined) terms.offers = cleanOffers(body.offers, priceMinor).offers;
   if (body.affiliateMinor !== undefined || body.affiliateOffMinor !== undefined) {
@@ -2261,7 +2264,7 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
     title?: string; description?: string; priceMinor?: number; quantityAvailable?: number;
     /** The stock the seller's form showed, so the new number is read as a change from it. */
     quantityWas?: number;
-    quantityMode?: 'fixed' | 'multiple'; expiresAt?: string | null; advancePercent?: number | null; advanceFlatMinor?: number | null; shippingMinor?: number | null; offers?: unknown;
+    quantityMode?: 'fixed' | 'multiple'; expiresAt?: string | null; advancePercent?: number | null; advanceFlatMinor?: number | null; shippingMinor?: number | null; shippingBands?: number[] | null; offers?: unknown;
     /** A limited time deal that ends in a new price: when, and at what. Null takes it off. */
     afterDeal?: { at?: string; priceMinor?: number } | null;
     affiliateMinor?: number | null;

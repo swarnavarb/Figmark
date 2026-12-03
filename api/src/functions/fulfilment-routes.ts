@@ -15,11 +15,14 @@ import { COUNTRIES } from '../../../shared/countries.js';
 import { cleanLotCosts } from '../../../shared/lot-costs.js';
 import { UNDO_EXPIRED, canUndo, undoTag, withoutUndo } from './undo.js';
 import { RECEIVED_AS_MAX, ladderBeforeLot, withButtons, withReceivedAs } from '../../../shared/buttons.js';
-import { NOT_ACCEPTED_MESSAGE, awaitingAcceptance, daysFrom, isCancelledLike, isStopped } from '../../../shared/orders.js';
+import { daysFrom, isCancelledLike, isStopped } from '../../../shared/orders.js';
 import {
   AWAITING_LOT_ID, asBuyerSees, awaitingLot, furthestStage, inLot, lotPhase, settledHistory, stagesFor,
 } from '../../../shared/fulfilment.js';
-import type { Lot, LotCrewSettings, LotSupplier, Order, StageEvent, User } from '../../../shared/models.js';
+import type { Listing, Lot, LotCrewSettings, LotSupplier, Order, StageEvent, User } from '../../../shared/models.js';
+import { releaseWindow } from '../../../shared/preorder.js';
+import { dueBy } from '../../../shared/delivery-eta.js';
+import { slipRefundOpen } from './preorder.js';
 import { AuthError } from '../auth/errors.js';
 import { getAuthService } from '../auth/index.js';
 import { bookingFor, forwarderWorks } from '../service-access.js';
@@ -1046,11 +1049,7 @@ async function orderTracking(request: HttpRequest, _context: InvocationContext) 
       id: listing.id, title: listing.title, photoUrl: leadPhoto?.url ?? null,
       // What a shared picture of this order says: how full the group buy is,
       // and whether a link to it pays whoever shares it.
-      preOrder: listing.preOrder ? {
-        joined: listing.preOrder.filledCount,
-        threshold: listing.preOrder.fillThreshold,
-        cutoffAt: listing.preOrder.cutoffAt,
-      } : null,
+      preOrder: listing.preOrder ? preOrderFacts(listing.preOrder, order) : null,
       affiliate: offersAffiliate(listing),
       /** What a friend saves through the sharer's link, in paise; 0 when the shop offers none. */
       buyerOffMinor: offersAffiliate(listing) ? linkDiscountMinor(listing.affiliate) : 0,
@@ -1312,12 +1311,6 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
   if (undoing && !canUndo(order.stageHistory, undoing)) return error(409, 'undo_expired', UNDO_EXPIRED);
   const tag = undoing ? null : undoTag(now);
   const undoReply = (key: string) => (tag ? { undo: { id: tag.undoId, until: tag.undoUntil, checkpoint: key, on: !on } } : {});
-
-  // Shipping or handing over a booking is serving it, and the seller has not
-  // yet said they will. Undoing a tick is always allowed.
-  if (on && (checkpoint === 'dispatched' || checkpoint === 'delivered') && awaitingAcceptance(order)) {
-    return error(409, 'not_accepted', NOT_ACCEPTED_MESSAGE);
-  }
 
   /* A step the route says changes hands with a courier (`forward`) takes the
      courier name and AWB with its button, whichever button that is. Kept on
@@ -1657,3 +1650,32 @@ app.http('order-checkpoint', { ...anon, methods: ['POST'], route: 'orders/{id}/c
 app.http('order-checkpoints', { ...anon, methods: ['POST'], route: 'orders/checkpoints', handler: setCheckpointsRoute });
 app.http('order-payment-reminder', { ...anon, methods: ['POST'], route: 'orders/payment-reminder', handler: paymentReminderRoute });
 app.http('order-tracking', { ...anon, methods: ['GET'], route: 'orders/{id}', handler: orderTrackingRoute });
+
+/**
+ * What the order page says about the pre-order this order is in: where it has
+ * got to, when it is expected, and - after a release slip - the new date and
+ * whether the buyer may swap the order for a refund.
+ */
+function preOrderFacts(pre: NonNullable<Listing['preOrder']>, order: Order) {
+  const inThisRun = !pre.roundFrom || (order.placedAt ?? order.createdAt) >= pre.roundFrom;
+  const stage = !inThisRun ? 'going'
+    : pre.closedAt ? 'closed'
+      : pre.decisionDueAt ? 'deciding'
+        : pre.filledAt || pre.proceededShortAt ? 'going' : 'filling';
+  const slipped = Boolean(pre.releaseSlippedAt && pre.releaseWasAt && order.placedAt && order.placedAt < pre.releaseSlippedAt);
+  return {
+    joined: pre.filledCount,
+    threshold: pre.fillThreshold,
+    cutoffAt: pre.cutoffAt,
+    stage,
+    released: pre.released === true,
+    release: pre.released ? null : releaseWindow(pre.releaseAt)?.label ?? null,
+    slip: slipped ? {
+      at: pre.releaseSlippedAt!,
+      was: releaseWindow(pre.releaseWasAt)?.label ?? null,
+      now: releaseWindow(pre.releaseAt)?.label ?? null,
+      dueBy: dueBy(order),
+    } : null,
+    slipRefundable: slipped && pre.slipRefund === true && slipRefundOpen(order),
+  };
+}

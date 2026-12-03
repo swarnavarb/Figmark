@@ -18,18 +18,20 @@ type Repo = Awaited<ReturnType<typeof getRepository>>;
  * Lots are often decided after the sale, so the commonest reason is the shop
  * filing items into one lot - and the price follows the moment it does.
  */
-export type RepriceCause = 'ordered' | 'lot' | 'cancelled' | 'placed';
+export type RepriceCause = 'ordered' | 'lot' | 'cancelled' | 'placed' | 'tier';
 
 const CAUSE_WORDS: Record<RepriceCause, string> = {
   ordered: 'because of what is in your basket',
   placed: 'because of what is in your basket',
   lot: 'because the shop put your items in a lot together',
   cancelled: 'because an item was cancelled or called off',
+  tier: 'because the pre-order reached a new price step as more spots were booked',
 };
 
 /** The ways an order can be priced before anybody pays: what the listing says now. */
 export function snapshotFromListing(order: Order, listing: Listing): void {
   order.shipPerItemMinor = Math.max(0, listing.shippingMinor ?? 0);
+  order.shipBands = listing.shippingBands?.length ? [...listing.shippingBands] : null;
   order.offerRules = (listing.offers ?? []).map((offer) => ({ ...offer }));
 }
 
@@ -54,7 +56,7 @@ export async function lockTimedOffers(repository: Repo, order: Order, listing: L
     .map((offer) => offer.id);
 }
 
-function lineOf(order: Order, listing: Listing | null, groupFilled: boolean): OfferLine {
+function lineOf(order: Order, listing: Listing | null, groupFilled: boolean, groupBooked = 0): OfferLine {
   const placed = order.placedAt !== null;
   // A placed order keeps the offers it was bought under; a checkout follows the item.
   const all: readonly ListingOffer[] = placed ? (order.offerRules ?? []) : (listing?.offers ?? order.offerRules ?? []);
@@ -71,9 +73,11 @@ function lineOf(order: Order, listing: Listing | null, groupFilled: boolean): Of
     items: order.pieces?.length ? order.pieces.length * order.quantity : order.quantity,
     unitPriceMinor: order.unitPriceMinor,
     shippingPerItemMinor: shipping,
+    shippingBands: placed ? order.shipBands ?? null : listing ? listing.shippingBands ?? null : order.shipBands ?? null,
     offers: rules,
     lockedOfferIds: order.lockedOfferIds,
     groupFilled,
+    groupBooked,
     paidInFull: order.paidInFull === true,
     active: !isStopped(order.status),
   };
@@ -99,7 +103,7 @@ export async function priceBuyerBasket(
   const lines = orders.map((order) => {
     const listing = listings.get(order.listingId) ?? null;
     const filled = Boolean(listing?.preOrder?.filledAt || listing?.preOrder?.proceededShortAt);
-    return lineOf(order, listing, filled);
+    return lineOf(order, listing, filled, listing?.preOrder?.filledCount ?? 0);
   });
   return { orders, pricing: priceBasket(lines, { repeatBuyer }) };
 }

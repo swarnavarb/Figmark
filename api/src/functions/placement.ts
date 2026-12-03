@@ -21,12 +21,11 @@ import {
 
 type Repo = Awaited<ReturnType<typeof getRepository>>;
 
-export type PlacedHow = 'paid' | 'advance' | 'booked';
+export type PlacedHow = 'paid' | 'advance';
 
 const HOW_TEXT: Record<PlacedHow, string> = {
   paid: 'to pay in full',
   advance: 'to pay an advance',
-  booked: 'to book',
 };
 
 /** Why a checkout could not be placed. `price_changed` means: look again, then pay. */
@@ -116,7 +115,7 @@ export function preOrderRefusal(listing: Listing, entries: readonly WaitlistEntr
   const preOrder = listing.preOrder;
   if (!preOrder) return null;
   if (preOrder.closedAt) return 'This pre-order is over.';
-  if (preOrder.decisionDueAt) return 'The seller is deciding whether this goes ahead, so booking is paused.';
+  if (preOrder.decisionDueAt) return 'The seller is deciding whether this goes ahead, so new spots are paused.';
   // Accepted off the waitlist: theirs to buy, even after bookings close.
   if (entries.some((entry) => entry.userId === buyerId && holdsPlace(entry))) return null;
   if (Date.parse(preOrder.cutoffAt) <= Date.now()) return 'Bookings for this pre-order have closed.';
@@ -138,16 +137,22 @@ export function preOrderRefusal(listing: Listing, entries: readonly WaitlistEntr
 export function preOrderQuantityRefusal(listing: Listing, entries: readonly WaitlistEntry[], order: Pick<Order, 'buyerId' | 'quantity'>, pendingUnits = 0): string | null {
   const preOrder = listing.preOrder;
   if (!preOrder) return null;
-  if (order.quantity > 1 && !allowsMultiple(preOrder)) return 'This pre-order is one place per buyer.';
+  if (order.quantity > 1 && !allowsMultiple(preOrder)) return 'This pre-order is one spot per buyer.';
   const accepted = entries.find((entry) => entry.userId === order.buyerId && holdsPlace(entry));
   if (accepted) {
     return order.quantity > accepted.units
-      ? `You were accepted for ${accepted.units} place${accepted.units === 1 ? '' : 's'}.`
+      ? `You were accepted for ${accepted.units} spot${accepted.units === 1 ? '' : 's'}.`
       : null;
   }
   if (fullRuleOf(preOrder) === 'waitlist' && !isGoingAhead(preOrder)) {
     const left = Math.max(0, preOrder.fillThreshold - preOrder.filledCount - pendingUnits);
-    if (order.quantity > left) return `Only ${left} place${left === 1 ? '' : 's'} left - join the waitlist for more once it is full.`;
+    if (order.quantity > left) {
+      return left === 0
+        ? pendingUnits > 0
+          ? `Every spot is taken for now - ${pendingUnits} ${pendingUnits === 1 ? 'is' : 'are'} waiting on payment and may free up. Check back soon.`
+          : 'Every spot is taken.'
+        : `Only ${left} spot${left === 1 ? ' is' : 's are'} free right now - lower the quantity to ${left}.`;
+    }
   }
   return null;
 }
@@ -176,8 +181,7 @@ export async function repriceCheckout(repository: Repo, order: Order, listing: L
 }
 
 /**
- * Turns a checkout into an order: the moment the buyer chose pay, advance or
- * book, and so the moment the seller hears of it.
+ * Turns a checkout into an order: the moment the buyer chose pay or advance, and so the moment the seller hears of it.
  *
  * Pressing Buy only opens the checkout (`placedAt: null`) - it holds no stock
  * and nobody is told, because a click is not a decision. Everything a new
@@ -219,6 +223,9 @@ export async function placeOrder(
   // on read - and going ahead can keep it open past its expiry for the people
   // called in to book.
   if (fetched?.preOrder) fetched = (await reconcilePreOrder(repository, fetched)).listing;
+  // A pre-order's own reason (closed, paused, full) says more than "expired".
+  const preOrderFirst = fetched?.preOrder ? await preOrderBlock(repository, fetched, order) : null;
+  if (preOrderFirst) return { code: 'unavailable', message: preOrderFirst };
   const unavailable = unavailableReason(fetched, order);
   if (unavailable) return { code: 'unavailable', message: unavailable };
   const listing = fetched!;
@@ -297,11 +304,8 @@ export async function placeOrder(
   // Somebody accepted off the waitlist keeps their place - on the waitlist -
   // until the money for it arrives; the pre-order turns it into this order then.
 
-  // A booking moves no money until the seller has said yes - kept credit
-  // included. Spending it here left a booking part-paid before anybody had
-  // accepted it, which took the Accept and Reject buttons away from the
-  // seller. It is spent when the buyer pays for the accepted booking instead.
-  if (!order.bookingOnly) await adjustHeldCredit(repository, order, actorId);
+  // Credit the seller kept for this buyer goes toward it first.
+  await adjustHeldCredit(repository, order, actorId);
 
   await repository.updateOrder(order);
 

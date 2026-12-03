@@ -807,8 +807,7 @@ export function OperationsSection({ store }: { store: StoreAccess }) {
           <h2>Reply time</h2>
           <span className="field__hint">How long buyers wait for you, from your orders. Half your answers are quicker than this.</span>
         </div>
-        <div className="dfigs dfigs--three">
-          <Figure label="Answering a booking" now={reply.bookingHours} render={(value) => hours(value)} note={`${reply.bookings} booking${reply.bookings === 1 ? '' : 's'}`} />
+        <div className="dfigs">
           <Figure label="Confirming a payment" now={reply.claimHours} render={(value) => hours(value)} note={`${reply.claims} payment${reply.claims === 1 ? '' : 's'}`} />
           <Figure label="Waiting over a day" now={reply.waitingOverDay} />
         </div>

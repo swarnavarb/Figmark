@@ -186,27 +186,18 @@ export function furthestStep(facts: {
 /* ── How fast the shop answers ─────────────────────────────────────────── */
 
 export interface ReplyTimes {
-  /** Median hours from a booking being placed to the shop accepting or turning it down. */
-  bookingHours: number | null;
-  bookings: number;
   /** Median hours from a buyer saying they paid to the shop confirming or denying it. */
   claimHours: number | null;
   claims: number;
-  /** Claims and bookings still unanswered after a day. */
+  /** Claims still unanswered after a day. */
   waitingOverDay: number;
 }
 
 export function replyTimes(orders: readonly Order[], now = Date.now()): ReplyTimes {
-  const booking: number[] = [];
   const claim: number[] = [];
   let waiting = 0;
   for (const order of orders) {
     if (order.placedAt === null) continue;
-    if (order.bookingOnly) {
-      const answered = order.acceptedAt ?? (order.status === 'rejected' ? order.updatedAt : null);
-      if (answered) booking.push(Math.max(0, (Date.parse(answered) - Date.parse(placedOf(order))) / 3_600_000));
-      else if (!GONE_STATUSES.has(order.status) && now - Date.parse(placedOf(order)) > DAY) waiting += 1;
-    }
     const asked = order.paymentClaim;
     if (asked) {
       if (asked.decidedAt) claim.push(Math.max(0, (Date.parse(asked.decidedAt) - Date.parse(asked.claimedAt)) / 3_600_000));
@@ -215,7 +206,6 @@ export function replyTimes(orders: readonly Order[], now = Date.now()): ReplyTim
   }
   const round = (value: number | null) => (value === null ? null : Math.round(value * 10) / 10);
   return {
-    bookingHours: round(median(booking)), bookings: booking.length,
     claimHours: round(median(claim)), claims: claim.length,
     waitingOverDay: waiting,
   };
@@ -225,8 +215,7 @@ export function replyTimes(orders: readonly Order[], now = Date.now()): ReplyTim
 export const CONFIRM_MIN_ANSWERS = 3;
 
 /**
- * The shop's public confirm time: median hours from a booking or a payment
- * claim to the shop answering it, over the last `days`. Null below
+ * The shop's public confirm time: median hours from a payment claim to the shop answering it, over the last `days`. Null below
  * CONFIRM_MIN_ANSWERS, so one quick reply is not a promise.
  */
 export function confirmHours(orders: readonly Order[], now = Date.now(), days = 90): number | null {
@@ -234,10 +223,6 @@ export function confirmHours(orders: readonly Order[], now = Date.now(), days = 
   const recent = orders.filter((order) => order.placedAt !== null && Date.parse(placedOf(order)) >= since);
   const answers: number[] = [];
   for (const order of recent) {
-    if (order.bookingOnly) {
-      const answered = order.acceptedAt ?? (order.status === 'rejected' ? order.updatedAt : null);
-      if (answered) answers.push(Math.max(0, (Date.parse(answered) - Date.parse(placedOf(order))) / 3_600_000));
-    }
     const asked = order.paymentClaim;
     if (asked?.decidedAt) answers.push(Math.max(0, (Date.parse(asked.decidedAt) - Date.parse(asked.claimedAt)) / 3_600_000));
   }

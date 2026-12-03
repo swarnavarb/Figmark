@@ -47,8 +47,8 @@ export const REVIEW_REVEAL_DAYS = 14;
 
 export type OrderAction =
   | 'pay' | 'settle_claim' | 'confirm' | 'dispute' | 'review' | 'reject' | 'pay_more' | 'refund_credit'
-  // Accepting a fresh order or booking, and calling one off once it is.
-  | 'accept' | 'cancel'
+  // Calling an order off once it is under way.
+  | 'cancel'
   // The reversal of a paid, cancelled order, and the dispute at the end of it.
   | 'request_reversal_details' | 'submit_reversal' | 'confirm_reversal_details' | 'ack_reversal' | 'raise_dispute'
   // The buyer answering whether a returned extra payment reached them.
@@ -74,7 +74,7 @@ export function sideOf(order: Pick<Order, 'buyerId' | 'sellerId'>, viewerId: str
 }
 
 /**
- * Whether the buyer has gone past Buy - paid, paid an advance, or booked.
+ * Whether the buyer has gone past Buy - paid, or paid an advance.
  * Until then the order is the buyer's checkout and nobody else's business.
  */
 export function isPlaced(order: Pick<Order, 'placedAt'>): boolean {
@@ -106,7 +106,7 @@ export function actionsFor(
   order: Pick<
     Order,
     'buyerId' | 'sellerId' | 'status' | 'paymentStatus' | 'hold' | 'completedAt' | 'protection'
-  > & Partial<Pick<Order, 'credits' | 'accepted' | 'paymentClaim' | 'reversal' | 'bookingOnly' | 'payments' | 'detailsCheck' | 'placedAt' | 'receivedAt'
+  > & Partial<Pick<Order, 'credits' | 'accepted' | 'paymentClaim' | 'reversal' | 'payments' | 'detailsCheck' | 'placedAt' | 'receivedAt'
     | 'unitPriceMinor' | 'quantity' | 'addOns' | 'closure'>>,
   viewerId: string,
   reviewed = false,
@@ -118,17 +118,14 @@ export function actionsFor(
 
   const actions: OrderAction[] = [];
 
-  // Only the buyer pays, and only while nothing has been paid. A booking is
-  // a promise, not a payment - it asks for money only once the seller has
-  // said yes, per the tagline on the Book option itself.
-  const mayPayNow = !order.bookingOnly || order.accepted === true;
-  // An accepted booking the seller sent out on trust is still owed: its buyer
-  // can pay once it is on its way or has arrived, too.
+  // Only the buyer pays, and only while nothing has been paid. An order the
+  // seller sent out on trust is still owed: its buyer can pay once it is on
+  // its way or has arrived, too.
   const payableStatus = order.status === 'pending_payment'
     || (order.placedAt != null && (order.status === 'shipped' || order.status === 'delivered'));
   // A seller who closed it unpaid has stopped asking for the money.
   const closed = Boolean(order.closure);
-  if (side === 'buyer' && mayPayNow && !closed && order.paymentStatus === 'unpaid' && payableStatus) {
+  if (side === 'buyer' && !closed && order.paymentStatus === 'unpaid' && payableStatus) {
     actions.push('pay');
   }
 
@@ -151,31 +148,16 @@ export function actionsFor(
     actions.push('ack_credit_refund');
   }
 
-  // A brand new order or booking is waiting on the seller to say yes before
-  // anything else happens to it - nobody has paid, nobody has claimed to, and
-  // the seller has not yet said either way.
-  //
-  // Credit the seller kept for this buyer is not the buyer paying: it is the
-  // seller's own money moving between two of their orders. A booking placed
-  // before bookings stopped spending it (see placeOrder) carries a credit
-  // payment and so reads as part-paid, and must still be accepted or rejected.
+  // An order placed with nothing paid and nothing claimed - only ever left
+  // over from before checkout always asked for the money - may be declined
+  // by the seller, so it never sits in their list for good.
   const payments = order.payments ?? [];
-  const onlyKeptCredit = payments.length > 0 && payments.every((payment) => payment.kind === 'credit');
-  const fresh = order.status === 'pending_payment'
-    && (order.paymentStatus === 'unpaid' || (onlyKeptCredit && order.paymentStatus !== 'claimed'))
-    && !order.accepted && !order.paymentClaim;
-  if (side === 'seller' && fresh) actions.push('accept');
+  const unanswered = order.placedAt != null && order.status === 'pending_payment'
+    && order.paymentStatus === 'unpaid' && payments.length === 0 && !order.accepted && !order.paymentClaim;
+  if (side === 'seller' && unanswered && order.hold.state !== 'held') actions.push('reject');
 
-  // The seller cannot serve it. Every order on this marketplace is a promise
-  // made before anything moves - the stock may be gone, the supplier may have
-  // pulled the line, the lot may not go - so the seller needs a way to say so
-  // that is not silence. Only before it is accepted, and never once money is
-  // held: after that it is `cancel`, a different button with a different
-  // ending, because the buyer was already told yes.
-  if (side === 'seller' && fresh && order.hold.state !== 'held') actions.push('reject');
-
-  // Once accepted or placed, the same X button means something else: the
-  // order is being called off after the buyer was told it would happen.
+  // Once under way, the X button calls the order off after the buyer was
+  // told it would happen.
   const acceptedOrPlaced =
     (order.status === 'pending_payment' && order.accepted === true)
     || order.status === 'confirmed' || order.status === 'in_fulfilment' || order.status === 'shipped';
@@ -328,20 +310,6 @@ export function isStopped(status: OrderStatus): boolean {
 }
 
 /**
- * A booking the seller has not yet said yes to.
- *
- * It is a promise, not a sale: nothing may ship it or mark it delivered until
- * the seller accepts it. Otherwise it walks past the one place Accept and
- * Reject are offered, and a buyer who was never told yes ends up with a
- * delivered order they may not even have paid for.
- */
-export function awaitingAcceptance(order: Pick<Order, 'status'> & Partial<Pick<Order, 'bookingOnly' | 'accepted'>>): boolean {
-  return order.bookingOnly === true && order.accepted !== true && !isStopped(order.status);
-}
-
-export const NOT_ACCEPTED_MESSAGE = 'Accept this booking before you dispatch or deliver it.';
-
-/**
  * The status an order takes when its lot (or the seller) moves it along the
  * route short of delivery.
  *
@@ -356,8 +324,8 @@ export function travellingStatus(status: OrderStatus): OrderStatus {
 
 /**
  * Placed, but nothing has happened that two people could disagree about: no
- * money paid or claimed, and nothing sent. A booking still waiting on the
- * seller, or an order they declined before anyone paid, is one of these -
+ * money paid or claimed, and nothing sent. An order the seller declined
+ * before anyone paid is one of these -
  * raising a paid dispute over it would charge the fee for nothing.
  */
 export function nothingAtStake(

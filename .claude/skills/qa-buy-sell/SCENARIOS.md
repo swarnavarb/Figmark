@@ -48,9 +48,8 @@ J wants, deals & extras · K edge cases & abuse.
 - **C5 Pay directly - screenshot only.** Same with a screenshot and no reference. → Accepted ("one of these two is enough"); seller can open the picture.
 - **C6 Claim with nothing.** Tick sent, leave both empty. → "Tell the seller I have paid" stays disabled.
 - **C7 Buyer Protection.** Choose "Add Buyer Protection". → Fee shown, total = due + fee, "Work in progress" notice, Pay disabled. (Expected today - report only if the numbers or wording are wrong.)
-- **C8 Seller without payment details.** Buy from a seeded shop with no UPI (try several, e.g. Gadget Grid). → "Buy directly" disabled with the reason; Book still possible.
-- **C9 Book.** Choose Book. → Order placed as a booking, no payment asked yet; seller sees "✅ Accept booking" / "❌ Reject".
-- **C10 Book → accepted → pay.** Arjun accepts. → Meera notified, now gets "Pay ₹X"; completing C4 from here works.
+- **C8 Seller without payment details.** Buy from a seeded shop with no UPI (try several, e.g. Gadget Grid). → "Buy directly" disabled with the reason; no other way to pay is offered while Buyer Protection is in progress.
+- **C10 No Book option.** At any checkout (in-hand, import, pre-order). → Only "Buy directly" and "Add Buyer Protection" are offered; there is no Book button.
 - **C11 Pre-order "Buy a place now".** On B6's listing. → Place booked, fill meter moves (1/5); a second booking by another buyer moves it again.
 - **C12 Sold out / expired.** Buy the last unit (qty 1 item) as `meera`; as `arjun` buying from someone else's sold-out item, or reload Meera's listing page. → "Sold out", Buy disabled; expired items cannot be bought.
 - **C13 Last unit race.** `meera` and a desktop persona both open a qty-1 item and press Buy near-simultaneously; both try to place. → Only one order can be placed; the other gets a clear message, not a phantom order.

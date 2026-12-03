@@ -33,10 +33,9 @@ const { restockAlertRoute: restockAlert, sweepLapsedHolds } = await import(new U
 const { holdForPaymentRoute: holdForPayment } = await import(new URL('order-routes.js', fns));
 /**
  * Pressing Buy only opens a checkout now; the order reaches the seller when
- * the buyer pays, pays an advance or books. Every fixture below was written
+ * the buyer pays or pays an advance. Every fixture below was written
  * when Buy was the order, and is about what happens after it - so this places
- * the checkout straight away, through the same function the pay and book
- * routes use (quietly, so no fixture's notification count moves). The tests
+ * the checkout straight away, through the same function the pay routes use (quietly, so no fixture's notification count moves). The tests
  * about the checkout itself call `openCheckout`.
  */
 const createOrder = async (request, ctx) => {
@@ -47,6 +46,33 @@ const createOrder = async (request, ctx) => {
   const refusal = await placeOrder(repository, order, 'paid', order.buyerId, { tellSeller: false });
   if (refusal) throw new Error(refusal.message);
   return { ...opened, status: 201, jsonBody: { ...opened.jsonBody, order: await repository.getOrder(order.id) } };
+};
+/**
+ * An order placed with nothing paid yet - the shape orders placed by the old
+ * Book option still have in real data. Placed through the same function the
+ * pay routes use, telling the seller as they do. Fixtures that need a placed
+ * order and are not about money use it.
+ */
+const placeUnpaid = async (request) => {
+  const id = request.params.id;
+  const repository = await (await import(new URL('../api/dist/api/src/data/index.js', import.meta.url))).getRepository();
+  const order = await repository.getOrder(id);
+  const refusal = await placeOrder(repository, order, 'paid', order.buyerId);
+  if (refusal) return { status: 409, jsonBody: { error: refusal.code, message: refusal.message } };
+  return { status: 200, jsonBody: { order: await repository.getOrder(id) } };
+};
+/**
+ * The seller's yes on an unpaid order, from before every checkout asked for
+ * the money. Nothing in the app sets it any more, but orders that carry it
+ * still decide between Reject and Cancel, so fixtures put it there directly.
+ */
+const acceptOrder = async (request) => {
+  const repository = await (await import(new URL('../api/dist/api/src/data/index.js', import.meta.url))).getRepository();
+  const order = await repository.getOrder(request.params.id);
+  if (!order || order.placedAt === null) return { status: 409, jsonBody: { error: 'cannot_accept' } };
+  const now = new Date().toISOString();
+  const saved = await repository.updateOrder({ ...order, accepted: true, acceptedAt: now, updatedAt: now });
+  return { status: 200, jsonBody: { order: saved } };
 };
 const {
   myLotsRoute: myLots, createLotRoute: createLotHandler, lotContentsRoute: lotContents,
@@ -115,6 +141,7 @@ const {
   payMoreRoute: payMore, refundCreditRoute: refundCredit,
   ackCreditRefundRoute: ackCreditRefund, applyCreditRoute: applyCredit, holdCreditRoute: holdCredit,
   startRefundRoute: startRefund, myRefundsRoute: myRefunds, flagDisputeRoute: flagDispute, myDisputesRoute: myDisputes,
+  slipRefundRoute: slipRefund,
 } = await import(new URL('order-routes.js', fns));
 const { editListingRoute: editListing, deleteListingRoute: deleteListing } =
   await import(new URL('catalog-routes.js', fns));
@@ -139,7 +166,7 @@ const { rejectOrderRoute: rejectOrder } = await import(new URL('order-routes.js'
 const { closeOrderRoute: closeOrder } = await import(new URL('order-routes.js', fns));
 const { discardCheckoutRoute: discardCheckout } = await import(new URL('order-routes.js', fns));
 const {
-  acceptOrderRoute: acceptOrder, cancelOrderRoute: cancelOrder, bookOrderRoute: bookOrder,
+  cancelOrderRoute: cancelOrder,
   requestReversalDetailsRoute: requestReversalDetails, confirmReversalDetailsRoute: confirmReversalDetails,
   submitReversalRoute: submitReversal, ackReversalRoute: ackReversal, raiseDisputeRoute: raiseDispute,
 } = await import(new URL('order-routes.js', fns));
@@ -4374,13 +4401,13 @@ console.log('\nfilling a pre-order together');
  * fixtures: these checks are about numbers moving, and a fixture another check
  * has already bought into has numbers that moved for reasons of its own.
  */
-const openCampaign = async (threshold, title = 'Group-buy fixture', rules = {}) => {
+const openCampaign = async (threshold, title = 'Group-buy fixture', rules = {}, category = 'Figures') => {
   const made = await createListing(req({
     headers: auth,
     body: {
       title,
       priceMinor: 120_000,
-      category: 'Figures',
+      category,
       preOrder: {
         fillThreshold: threshold,
         cutoffAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
@@ -4441,7 +4468,7 @@ await check('booking a place moves the number, and there is no free pledge any m
   assert.equal(roster.preOrder.committed, 2);
   assert.equal(roster.preOrder.toGo, 8);
   assert.equal(roster.preOrder.state, 'open');
-  assert.deepEqual(roster.mine, { booked: 2, units: 2, awaitingPayment: 0, accepted: false, waitlisted: null, dueAt: null });
+  assert.deepEqual(roster.mine, { booked: 2, units: 2, awaitingPayment: 0, accepted: false, acceptedUnits: 0, waitlisted: null, dueAt: null });
 
   // While places are left there is nothing to wait for: the waitlist is shut.
   const early = await toggleWaitlist(req({ headers: (await newBuyer('Too Early')).headers, params: { id } }), ctx);
@@ -4471,12 +4498,17 @@ await check('nobody who booked is named - to strangers, to each other, or on the
   await book(one, id);
   await book(two, id);
 
-  for (const headers of [undefined, one.headers, auth]) {
+  for (const headers of [undefined, one.headers]) {
     const roster = (await readPreOrder(req({ headers, params: { id } }), ctx)).jsonBody;
     assert.equal(roster.preOrder.committed, 2);
     assert.deepEqual(roster.people, []);
+    assert.equal(roster.seller, null, 'the buyer list is the seller\'s alone');
     assert.ok(!JSON.stringify(roster).includes('Roster Two'), 'no booked buyer\'s name anywhere in it');
   }
+  // The seller sees who bought - in their own panel, never in the public people list.
+  const own = (await readPreOrder(req({ headers: auth, params: { id } }), ctx)).jsonBody;
+  assert.deepEqual(own.people, []);
+  assert.equal(own.seller.buyers.length, 2);
   // Each buyer still learns their own place.
   const theirs = (await readPreOrder(req({ headers: one.headers, params: { id } }), ctx)).jsonBody;
   assert.equal(theirs.mine.booked, 1);
@@ -4510,7 +4542,7 @@ await check('unpaid orders still hold their places, so nobody books past the num
   await orderUnpaid(await newBuyer('Holds One'), id);
   await orderUnpaid(await newBuyer('Holds Two'), id);
   const late = await createOrder(req({ headers: (await newBuyer('Holds Late')).headers, body: { listingId: id } }), ctx).catch((err) => err);
-  assert.match(String(late.message ?? late.jsonBody?.message), /Only 0 places left/);
+  assert.match(String(late.message ?? late.jsonBody?.message), /Every spot is taken for now/);
 });
 
 await check('paying the seller directly for every place left is not refused as full', async () => {
@@ -4563,14 +4595,14 @@ await check('one buyer can book several places - unless the seller says one each
 
   const single = await openCampaign(10, 'One each', { allowMultiple: false });
   const refused = await createOrder(req({ headers: buyer.headers, body: { listingId: single, quantity: 2 } }), ctx).catch((err) => err);
-  assert.match(String(refused.message ?? refused.jsonBody?.message), /one place per buyer/);
+  assert.match(String(refused.message ?? refused.jsonBody?.message), /one spot per buyer/);
   await book(buyer, single, 1);
 
   // With the waitlist on, nobody books past the number: the rest is the waitlist's.
   const nearly = await openCampaign(3, 'Places left', { whenFull: 'waitlist' });
   await book(buyer, nearly, 2);
   const over = await createOrder(req({ headers: (await newBuyer('Over Buyer')).headers, body: { listingId: nearly, quantity: 2 } }), ctx).catch((err) => err);
-  assert.match(String(over.message ?? over.jsonBody?.message), /Only 1 place left/);
+  assert.match(String(over.message ?? over.jsonBody?.message), /Only 1 spot is free right now/);
 });
 
 await check('nearly there tells everyone who is in, once', async () => {
@@ -4799,6 +4831,89 @@ const bookingRefusal = async (buyer, id) => {
 };
 const orderFor = async (id, buyerId) =>
   (await (await getRepository()).listOrdersForListing(id)).find((order) => order.buyerId === buyerId);
+
+await check('a slipped release tells every buyer the new date, and offers a refund only when the seller allows it', async () => {
+  const firstOf = (offsetMonths) => {
+    const now = new Date();
+    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offsetMonths, 1)).toISOString();
+  };
+  const id = await openCampaign(5, 'Slipping campaign', { releaseAt: firstOf(2) }, 'Books & manga');
+  assert.equal((await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder.slipRefund, true, 'on unless the seller turns it off');
+  const buyer = await newBuyer('Slip Buyer');
+  const bought = await book(buyer, id);
+  const early = await slipRefund(req({ headers: buyer.headers, params: { id: bought.id } }), ctx);
+  assert.equal(early.status, 409, 'nothing slipped yet');
+
+  assert.equal((await editPreOrder(req({ headers: auth, params: { id }, body: { releaseAt: firstOf(4) } }), ctx)).status, 200);
+  const told = (await noticesFor(buyer.id)).find((n) => /New delivery date/.test(n.body ?? ''));
+  assert.ok(told, 'the buyer is told the new delivery date');
+  assert.match(told.body, /refund/i);
+
+  const stranger = await newBuyer('Slip Stranger');
+  assert.equal((await slipRefund(req({ headers: stranger.headers, params: { id: bought.id } }), ctx)).status, 403);
+  const out = await slipRefund(req({ headers: buyer.headers, params: { id: bought.id } }), ctx);
+  assert.equal(out.status, 200, JSON.stringify(out.jsonBody));
+  // Paid in full, so the seller now owes it back: the usual reversal flow takes over.
+  assert.equal((await orderFor(id, buyer.id)).status, 'payment_reversal_pending');
+  assert.equal((await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder.committed, 0, 'the spot is free again');
+
+  // A seller who turned it off: the date still reaches everyone, the refund button does not.
+  const fixed = await openCampaign(5, 'No-slip campaign', { releaseAt: firstOf(2), slipRefund: false }, 'Books & manga');
+  const held = await newBuyer('Held Buyer');
+  const order = await book(held, fixed);
+  assert.equal((await editPreOrder(req({ headers: auth, params: { id: fixed }, body: { releaseAt: firstOf(4) } }), ctx)).status, 200);
+  const note = (await noticesFor(held.id)).find((n) => /New delivery date/.test(n.body ?? ''));
+  assert.ok(note);
+  assert.doesNotMatch(note.body, /refund instead/i);
+  const refused = await slipRefund(req({ headers: held.headers, params: { id: order.id } }), ctx);
+  assert.equal(refused.status, 409);
+  assert.equal(refused.jsonBody.error, 'no_slip_refund');
+});
+
+await check('the seller sets how long an accepted waitlist buyer has to pay, and an unpaid spot is released', async () => {
+  const bad = await createListing(req({ headers: auth, body: { title: 'Bad window', priceMinor: 900, category: 'Figures',
+    preOrder: { fillThreshold: 2, cutoffAt: new Date(Date.now() + 7 * 86_400_000).toISOString(), waitlistPayHours: 999 } } }), ctx);
+  assert.equal(bad.status, 400, 'more than two weeks is refused');
+
+  const id = await openCampaign(2, 'Pay-window campaign', { whenFull: 'waitlist', waitlistPayHours: 48 }, 'Books & manga');
+  await book(await newBuyer('Window First'), id);
+  await book(await newBuyer('Window Second'), id);
+  const late = await newBuyer('Window Late');
+  await toggleWaitlist(req({ headers: late.headers, params: { id } }), ctx);
+  const [entry] = (await readPreOrder(req({ headers: auth, params: { id } }), ctx)).jsonBody.waitlist;
+  await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'admit', entryId: entry.id } }), ctx);
+  const view = (await readPreOrder(req({ headers: late.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(Date.parse(view.mine.dueAt), Date.parse(view.preOrder.cutoffAt) + 48 * 3_600_000, 'two days after bookings close');
+
+  // The deadline passes unpaid: the spot goes back and both sides hear about it.
+  const repository = await getRepository();
+  const stored = (await repository.listWaitlist(id)).find((e) => e.id === entry.id);
+  await repository.saveWaitlistEntry({ ...stored, payBy: new Date(Date.now() - 60_000).toISOString() });
+  const after = (await readPreOrder(req({ headers: late.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(after.mine?.accepted ?? false, false, 'no longer held');
+  assert.equal(after.preOrder.acceptedCount, 0);
+  assert.ok((await noticesFor(late.id)).some((n) => /not paid|in time/i.test(`${n.title} ${n.body ?? ''}`)), 'the buyer hears the spot went');
+});
+
+await check('shipping can be one charge, or a figure for 1, 2, 3 or more', async () => {
+  const make = (shippingBands) => createListing(req({ headers: auth, body: {
+    title: 'Banded shipping', priceMinor: 50_000, category: 'Figures', quantityAvailable: 10, quantityMode: 'multiple',
+    shippingMinor: 10_000, shippingBands,
+  } }), ctx);
+  assert.equal((await make([10_000, -5])).status, 400, 'a negative step is refused');
+  assert.equal((await make([1, 2, 3, 4, 5, 6])).status, 400, 'too many steps is refused');
+  const made = await make([10_000, 15_000, 18_000]);
+  assert.equal(made.status, 201, JSON.stringify(made.jsonBody));
+  assert.deepEqual(made.jsonBody.listing.shippingBands, [10_000, 15_000, 18_000]);
+  const buyer = await newBuyer('Band Buyer');
+  for (const [quantity, shipping] of [[1, 10_000], [2, 15_000], [5, 18_000]]) {
+    const order = await orderUnpaid(buyer, made.jsonBody.listing.id, quantity);
+    assert.equal(orderMoney(order).totalMinor, 50_000 * quantity + shipping, `${quantity} ships for ${shipping}`);
+    await discardCheckout(req({ headers: buyer.headers, params: { id: order.id } }), ctx);
+  }
+  // Leave the catalog as it was: later checks count what the feed shows.
+  assert.equal((await deleteListing(req({ headers: auth, params: { id: made.jsonBody.listing.id } }), ctx)).status, 200);
+});
 
 await check('a pre-order has to ask for a real number by a real date', async () => {
   const cases = [
@@ -5054,8 +5169,10 @@ await check('the seller accepts or rejects each person on the waitlist', async (
   // The accepted buyer holds a place, with a day to buy it - and can.
   const mine = (await readPreOrder(req({ headers: waiters[0].headers, params: { id } }), ctx)).jsonBody.mine;
   assert.equal(mine.accepted, true);
-  assert.equal(mine.dueAt, null, 'no clock on an accepted place: the seller decides');
-  assert.match((await noticesFor(waiters[0].id)).find((r) => r.kind === 'preorder_offer').title, /Pay now/);
+  // The seller left the default: pay while bookings are open, so the deadline is the cutoff.
+  const cutoffAt = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder.cutoffAt;
+  assert.equal(mine.dueAt, cutoffAt, 'an accepted spot is paid for by the time bookings close');
+  assert.match((await noticesFor(waiters[0].id)).find((r) => r.kind === 'preorder_offer').title, /^Pay by /);
   const placed = await orderUnpaid(waiters[0], id);
   const pending = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
   assert.equal(pending.committed, 5, 'ordered, not paid: still on the waitlist');
@@ -5096,7 +5213,8 @@ await check('my purchases lists the waitlists a buyer is on, and an accepted pla
   await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'admit', entryId: entry.id } }), ctx);
   entries = (await myWaitlist(req({ headers: waiter.headers }), ctx)).jsonBody.entries;
   assert.equal(entries[0].accepted, true);
-  assert.equal(entries[0].dueAt, null);
+  // The pay-by deadline shows in My Purchases too - here, when bookings close.
+  assert.equal(entries[0].dueAt, (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder.cutoffAt);
 
   // Bought: no longer a waitlist, it is an order in My Purchases.
   await book(waiter, id);
@@ -8665,97 +8783,6 @@ await check('credit kept for later is taken off the buyer\'s next order on its o
   assert.equal(kept.status, 'applied');
 });
 
-await check('a booking leaves kept credit alone until it is accepted, so the seller can still say yes or no', async () => {
-  const repository = await getRepository();
-  const source = await repository.getOrder(oA.id);
-  await repository.updateOrder({
-    ...source,
-    credits: [...(source.credits ?? []), {
-      id: 'cr_book', createdAt: new Date().toISOString(), amountMinor: 50_000, batchId: null,
-      refundedMinor: 0, refundedAt: null, refundedBy: null, status: 'held',
-    }],
-  });
-  const open = async (title, priceMinor) =>
-    (await openCheckout(req({ headers: payAuth, body: { listingId: (await list({ title, priceMinor })).id } }), ctx)).jsonBody.order;
-
-  // Booked: nothing moves, and the seller has the decision in front of them.
-  const first = await open('Item J', 30_000);
-  const booked = await bookOrder(req({ headers: payAuth, params: { id: first.id }, body: {} }), ctx);
-  assert.equal(booked.status, 200, JSON.stringify(booked.jsonBody));
-  assert.equal(booked.jsonBody.order.paymentStatus, 'unpaid');
-  assert.deepEqual(booked.jsonBody.order.payments, []);
-  const seen = (await orderState(req({ headers: auth, params: { id: first.id } }), ctx)).jsonBody;
-  assert.ok(seen.actions.includes('accept') && seen.actions.includes('reject'), JSON.stringify(seen.actions));
-  const row = (await sales(req({ headers: auth }), ctx)).jsonBody.placed.find((entry) => entry.id === first.id);
-  assert.ok(row?.canAccept, 'in the pile waiting on the seller, with the button');
-  assert.equal((await repository.getOrder(oA.id)).credits.find((c) => c.id === 'cr_book').appliedMinor ?? 0, 0);
-
-  // Accepted, then paid: the credit covers it and no proof is needed.
-  await acceptOrder(req({ headers: auth, params: { id: first.id }, body: {} }), ctx);
-  const paid = await claimPayment(req({ headers: payAuth, params: { id: first.id }, body: { plan: 'full' } }), ctx);
-  assert.equal(paid.status, 200, JSON.stringify(paid.jsonBody));
-  assert.equal(paid.jsonBody.order.paymentStatus, 'paid');
-  assert.deepEqual(paid.jsonBody.order.payments.map((p) => [p.kind, p.amountMinor]), [['credit', 30_000]]);
-});
-
-await check('a booking stuck part-paid by kept credit can still be accepted or rejected, and rejecting gives the credit back', async () => {
-  // The shape bookings had before they stopped spending credit on placement.
-  const repository = await getRepository();
-  const listing = await list({ title: 'Item K', priceMinor: 40_000 });
-  const opened = (await openCheckout(req({ headers: payAuth, body: { listingId: listing.id } }), ctx)).jsonBody.order;
-  const booked = (await bookOrder(req({ headers: payAuth, params: { id: opened.id }, body: {} }), ctx)).jsonBody.order;
-  const sourceBefore = await repository.getOrder(oA.id);
-  const at = new Date().toISOString();
-  await repository.updateOrder({
-    ...sourceBefore,
-    credits: sourceBefore.credits.map((c) => c.id === 'cr_book'
-      ? { ...c, appliedMinor: 50_000, status: 'applied', applications: [...(c.applications ?? []), { orderId: booked.id, itemName: 'Item K', amountMinor: 20_000, at }] }
-      : c),
-  });
-  await repository.updateOrder({
-    ...booked,
-    paymentStatus: 'partially_paid',
-    payments: [{ id: 'pay_stuck', at, kind: 'credit', method: 'direct', amountMinor: 20_000, batchId: null, batchTotalMinor: null, reference: null, recordedBy: booked.buyerId }],
-  });
-
-  const seen = (await orderState(req({ headers: auth, params: { id: booked.id } }), ctx)).jsonBody;
-  assert.ok(seen.actions.includes('accept') && seen.actions.includes('reject'), JSON.stringify(seen.actions));
-
-  const rejected = await rejectOrder(req({ headers: auth, params: { id: booked.id }, body: { reason: 'Out of stock' } }), ctx);
-  assert.equal(rejected.status, 200, JSON.stringify(rejected.jsonBody));
-  assert.equal(rejected.jsonBody.order.status, 'rejected');
-  assert.equal(rejected.jsonBody.order.paymentStatus, 'unpaid');
-  assert.deepEqual(rejected.jsonBody.order.payments, []);
-  const back = (await repository.getOrder(oA.id)).credits.find((c) => c.id === 'cr_book');
-  assert.equal(back.status, 'held');
-  assert.equal(back.appliedMinor, 30_000);
-  assert.ok(!back.applications.some((entry) => entry.orderId === booked.id));
-
-  // Leave the shop as the checks after this one expect it: nothing kept.
-  const tidy = await repository.getOrder(oA.id);
-  await repository.updateOrder({ ...tidy, credits: tidy.credits.filter((c) => c.id !== 'cr_book') });
-});
-
-await check('a booking cannot be dispatched or delivered until the seller accepts it', async () => {
-  const listing = await list({ title: 'Item L', priceMinor: 25_000 });
-  const opened = (await openCheckout(req({ headers: payAuth, body: { listingId: listing.id } }), ctx)).jsonBody.order;
-  const booked = (await bookOrder(req({ headers: payAuth, params: { id: opened.id }, body: {} }), ctx)).jsonBody.order;
-  const tick = (checkpoint) => setCheckpoint(req({ headers: auth, params: { id: booked.id }, body: { checkpoint, on: true } }), ctx);
-
-  for (const checkpoint of ['dispatched', 'delivered']) {
-    const refused = await tick(checkpoint);
-    assert.equal(refused.status, 409, `${checkpoint}: ${JSON.stringify(refused.jsonBody)}`);
-    assert.equal(refused.jsonBody.error, 'not_accepted');
-  }
-  const still = (await orderState(req({ headers: auth, params: { id: booked.id } }), ctx)).jsonBody;
-  assert.equal(still.order.status, 'pending_payment', 'nothing moved');
-  assert.ok(still.actions.includes('accept') && still.actions.includes('reject'), 'and the decision is still there');
-
-  await acceptOrder(req({ headers: auth, params: { id: booked.id }, body: {} }), ctx);
-  const shipped = await tick('dispatched');
-  assert.equal(shipped.status, 200, JSON.stringify(shipped.jsonBody));
-});
-
 await check('a payment the buyer claimed is answered before the order ships', async () => {
   const listing = await list({ title: 'Item Claimed', priceMinor: 30_000 });
   const opened = (await openCheckout(req({ headers: payAuth, body: { listingId: listing.id } }), ctx)).jsonBody.order;
@@ -8768,10 +8795,10 @@ await check('a payment the buyer claimed is answered before the order ships', as
   }
 });
 
-await check('an accepted booking sent out before payment can still be paid for', async () => {
+await check('an accepted order sent out before payment can still be paid for', async () => {
   const listing = await list({ title: 'Item Trust', priceMinor: 30_000 });
   const opened = (await openCheckout(req({ headers: payAuth, body: { listingId: listing.id } }), ctx)).jsonBody.order;
-  await bookOrder(req({ headers: payAuth, params: { id: opened.id }, body: {} }), ctx);
+  await placeUnpaid(req({ headers: payAuth, params: { id: opened.id } }));
   await acceptOrder(req({ headers: auth, params: { id: opened.id }, body: {} }), ctx);
   const shipped = await setCheckpoint(req({ headers: auth, params: { id: opened.id }, body: { checkpoint: 'dispatched', on: true } }), ctx);
   assert.equal(shipped.status, 200, JSON.stringify(shipped.jsonBody));
@@ -8795,7 +8822,7 @@ await check('cancelling an accepted order puts the stock back only when the sell
   const listing = await list({ title: 'Item Restock', priceMinor: 30_000, quantityAvailable: 3 });
   const cancelWith = async (restock) => {
     const opened = (await openCheckout(req({ headers: payAuth, body: { listingId: listing.id } }), ctx)).jsonBody.order;
-    await bookOrder(req({ headers: payAuth, params: { id: opened.id }, body: {} }), ctx);
+    await placeUnpaid(req({ headers: payAuth, params: { id: opened.id } }));
     await acceptOrder(req({ headers: auth, params: { id: opened.id }, body: {} }), ctx);
     const cancelled = await cancelOrder(req({ headers: auth, params: { id: opened.id }, body: { reason: 'Damaged on the shelf', restock } }), ctx);
     assert.equal(cancelled.status, 200, JSON.stringify(cancelled.jsonBody));
@@ -8868,10 +8895,10 @@ await check('my purchases group by store, then lot, with the money on every item
   assert.equal(a.method, 'direct');
 });
 
-/* ── booking, accepting, cancelling and reversing a paid order ───────────── */
-console.log('\naccepting, cancelling and reversing an order');
+/* ── declining, cancelling and reversing an order ───────────────────────── */
+console.log('\ndeclining, cancelling and reversing an order');
 
-await check('a fresh order waits on Accept or Reject, and Accept opens the door to pay', async () => {
+await check('an unpaid order left over from booking can be rejected, and nobody can accept anything any more', async () => {
   const listed = await createListing(req({
     headers: auth, body: { title: 'Fresh Order Item', priceMinor: 10_000, quantityAvailable: 3 },
   }), ctx);
@@ -8880,8 +8907,10 @@ await check('a fresh order waits on Accept or Reject, and Accept opens the door 
   const orderId = placed.jsonBody.order.id;
 
   const state = (await orderState(req({ headers: auth, params: { id: orderId } }), ctx)).jsonBody;
-  assert.ok(state.actions.includes('accept'));
+  assert.ok(!state.actions.includes('accept'), 'there is no accept: checkout always asks for the money');
   assert.ok(state.actions.includes('reject'));
+  const buyerSide = (await orderState(req({ headers: buyer.headers, params: { id: orderId } }), ctx)).jsonBody;
+  assert.ok(buyerSide.actions.includes('pay'), 'and its buyer can pay for it');
 
   const accepted = await acceptOrder(req({ headers: auth, params: { id: orderId } }), ctx);
   assert.equal(accepted.status, 200);
@@ -8891,31 +8920,6 @@ await check('a fresh order waits on Accept or Reject, and Accept opens the door 
   const after = (await orderState(req({ headers: auth, params: { id: orderId } }), ctx)).jsonBody;
   assert.ok(!after.actions.includes('reject'));
   assert.ok(after.actions.includes('cancel'));
-});
-
-await check('booking does not count as payment, and asks the seller to confirm first', async () => {
-  const listed = await createListing(req({
-    headers: auth, body: { title: 'Bookable Item', priceMinor: 25_000, quantityAvailable: 2 },
-  }), ctx);
-  const buyer = await newBuyer('Booking Buyer');
-  const placed = await createOrder(req({ headers: buyer.headers, body: { listingId: listed.jsonBody.listing.id } }), ctx);
-  const orderId = placed.jsonBody.order.id;
-
-  const booked = await bookOrder(req({ headers: buyer.headers, params: { id: orderId } }), ctx);
-  assert.equal(booked.status, 200);
-  assert.equal(booked.jsonBody.order.bookingOnly, true);
-
-  // Payment is not on the table until the seller accepts.
-  const beforeAccept = (await orderState(req({ headers: buyer.headers, params: { id: orderId } }), ctx)).jsonBody;
-  assert.ok(!beforeAccept.actions.includes('pay'));
-
-  const accepted = await acceptOrder(req({ headers: auth, params: { id: orderId } }), ctx);
-  assert.equal(accepted.status, 200);
-  const told = (await noticesFor(buyer.id)).filter((row) => row.kind === 'booking_accepted');
-  assert.equal(told.length, 1);
-
-  const afterAccept = (await orderState(req({ headers: buyer.headers, params: { id: orderId } }), ctx)).jsonBody;
-  assert.ok(afterAccept.actions.includes('pay'), 'payment opens up once the seller has accepted');
 });
 
 /** Places, accepts and pays an order in full, and returns its id and buyer. */
@@ -9480,22 +9484,8 @@ await check('a cart item can be removed, or moved to saved; a placed order canno
   const again = await discardCheckout(req({ headers: buyer.headers, params: { id: second }, body: { save: true } }), ctx);
   assert.equal(again.jsonBody.saved, true, 'saving twice keeps it saved');
   const third = (await openCheckout(req({ headers: buyer.headers, body: { listingId } }), ctx)).jsonBody.order.id;
-  await bookOrder(req({ headers: buyer.headers, params: { id: third } }), ctx);
+  await placeUnpaid(req({ headers: buyer.headers, params: { id: third } }));
   assert.equal((await discardCheckout(req({ headers: buyer.headers, params: { id: third }, body: {} }), ctx)).status, 409);
-});
-
-await check('booking from the checkout places the order and tells the seller', async () => {
-  const listed = await createListing(req({ headers: auth, body: { title: 'Booked Later', priceMinor: 9_000, quantityAvailable: 2 } }), ctx);
-  const listingId = listed.jsonBody.listing.id;
-  const buyer = await newBuyer('Booker');
-  const orderId = (await openCheckout(req({ headers: buyer.headers, body: { listingId } }), ctx)).jsonBody.order.id;
-  const booked = await bookOrder(req({ headers: buyer.headers, params: { id: orderId } }), ctx);
-  assert.equal(booked.status, 200);
-  assert.ok(booked.jsonBody.order.placedAt);
-  assert.equal((await listingDetail(req({ params: { id: listingId } }), ctx)).jsonBody.listing.quantityAvailable, 1);
-  assert.ok(await sellerSees(orderId));
-  assert.ok((await noticesFor('usr_demo')).some((n) => n.kind === 'order_placed' && n.link === `/order/${orderId}`));
-  assert.ok((await orderState(req({ headers: auth, params: { id: orderId } }), ctx)).jsonBody.actions.includes('accept'));
 });
 
 await check('saying you paid places the order too, with the claim as the only notice', async () => {
@@ -9517,8 +9507,8 @@ await check('a checkout cannot be placed once the item has gone', async () => {
   const fast = await newBuyer('Fast Buyer');
   const slowId = (await openCheckout(req({ headers: slow.headers, body: { listingId } }), ctx)).jsonBody.order.id;
   const fastId = (await openCheckout(req({ headers: fast.headers, body: { listingId } }), ctx)).jsonBody.order.id;
-  assert.equal((await bookOrder(req({ headers: fast.headers, params: { id: fastId } }), ctx)).status, 200);
-  const late = await bookOrder(req({ headers: slow.headers, params: { id: slowId } }), ctx);
+  assert.equal((await claimPayment(req({ headers: fast.headers, params: { id: fastId }, body: { reference: 'UTR-FAST' } }), ctx)).status, 200);
+  const late = await claimPayment(req({ headers: slow.headers, params: { id: slowId }, body: { reference: 'UTR-SLOW' } }), ctx);
   assert.equal(late.status, 409);
   assert.equal(late.jsonBody.error, 'unavailable');
 });
@@ -9738,7 +9728,7 @@ const listItem = async (title, priceMinor, quantityAvailable = 5) =>
   (await createListing(req({ headers: auth, body: { title, priceMinor, quantityAvailable } }), ctx)).jsonBody.listing.id;
 const bookFor = async (buyer, listingId) => {
   const orderId = (await openCheckout(req({ headers: buyer.headers, body: { listingId } }), ctx)).jsonBody.order.id;
-  const booked = await bookOrder(req({ headers: buyer.headers, params: { id: orderId } }), ctx);
+  const booked = await placeUnpaid(req({ headers: buyer.headers, params: { id: orderId } }));
   assert.equal(booked.status, 200, JSON.stringify(booked.jsonBody));
   return orderId;
 };
@@ -9943,7 +9933,7 @@ await check('a private deal is for one buyer, and becomes an ordinary order', as
     body: { as: 'arjun', deal: { kind: 'offer', listingId: listing.id } } }), ctx)).status, 400, 'only the shop that made it can offer it');
 
   const orderId = (await openCheckout(req({ headers: buyer.headers, body: { listingId: listing.id } }), ctx)).jsonBody.order.id;
-  assert.equal((await bookOrder(req({ headers: buyer.headers, params: { id: orderId } }), ctx)).status, 200);
+  assert.equal((await placeUnpaid(req({ headers: buyer.headers, params: { id: orderId } }))).status, 200);
   const row = (await sales(req({ headers: auth }), ctx)).jsonBody.orders.find((entry) => entry.id === orderId);
   assert.ok(row, 'in the order book like any other');
   assert.equal(row.privateDeal, true);
@@ -11919,7 +11909,7 @@ await check('a person cannot refer themselves', async () => {
 
 await check('the commission is pending until delivery, then earned, then paid by the shop', async () => {
   const open = (await openCheckout(req({ headers: referredBuyer.headers, body: { listingId: affListed.id, quantity: 2 } }), ctx)).jsonBody.order;
-  const booked = (await bookOrder(req({ headers: referredBuyer.headers, params: { id: open.id }, body: {} }), ctx)).jsonBody.order;
+  const booked = (await placeUnpaid(req({ headers: referredBuyer.headers, params: { id: open.id } }))).jsonBody.order;
   const wallet = async () => (await myAffiliate(req({ headers: affiliatePerson.headers }), ctx)).jsonBody.earnings
     .find((entry) => entry.orderId === booked.id);
 
@@ -11948,7 +11938,7 @@ await check('the commission is pending until delivery, then earned, then paid by
 
 await check('a cancelled referred sale owes nothing', async () => {
   const open = (await openCheckout(req({ headers: referredBuyer.headers, body: { listingId: affListed.id } }), ctx)).jsonBody.order;
-  const booked = (await bookOrder(req({ headers: referredBuyer.headers, params: { id: open.id }, body: {} }), ctx)).jsonBody.order;
+  const booked = (await placeUnpaid(req({ headers: referredBuyer.headers, params: { id: open.id } }))).jsonBody.order;
   await rejectOrder(req({ headers: auth, params: { id: booked.id }, body: { reason: 'Out of stock' } }), ctx);
   const entry = (await myAffiliate(req({ headers: affiliatePerson.headers }), ctx)).jsonBody.earnings.find((e) => e.orderId === booked.id);
   assert.equal(entry.status, 'void');

@@ -67,7 +67,6 @@
 .buyway[class*='buyway--']:disabled { filter: grayscale(0.8); }
 .buyway--sea  { --bw-grad: var(--grad-sea);  --bw-glow: rgba(6, 214, 231, 0.3); }
 .buyway--cool { --bw-grad: var(--grad-cool); --bw-glow: rgba(124, 58, 237, 0.35); }
-.buyway--warm { --bw-grad: var(--grad-warm); --bw-glow: rgba(236, 72, 153, 0.35); }
 .buyway[class*='buyway--'] .buyway__title { grid-column: 2; grid-row: 1; font-size: var(--t-md); font-weight: var(--w-bold); }
 .buyway[class*='buyway--'] .buyway__price { grid-column: 3; grid-row: 1; font-size: var(--t-md); font-weight: var(--w-bold); }
 .buyway[class*='buyway--'] .buyway__note { grid-column: 2 / -1; color: rgba(255, 255, 255, 0.9); }
@@ -136,3 +135,10 @@
 .sharetrack__text { display: grid; gap: 2px; }
 .sharetrack__acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .sharetrack__url { width: 100%; font-size: var(--t-sm); }
+
+/* Pre-order on an order: the summary at checkout and a slipped release. */
+.presum { display: grid; gap: 6px; }
+.presum__head { margin: 0; }
+.presum__list { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: var(--t-sm); color: var(--text-faint); }
+.slipnote { border: 1px solid rgba(251, 191, 36, 0.4); background: var(--warn-soft); }
+.slipnote__head, .slipnote__due { margin: 0; }

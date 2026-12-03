@@ -7,7 +7,7 @@ import { applyPrefsChange, cleanPrefsChange, istDay, notePrefs, prefsView } from
 import { coachFeeds } from '../coach-feeds.js';
 import { shopBench } from '../coach-bench.js';
 import { awaitingLot } from '../../../shared/fulfilment.js';
-import { actionsFor, awaitingAcceptance, isCancelledLike, isPlaced } from '../../../shared/orders.js';
+import { actionsFor, isCancelledLike, isPlaced } from '../../../shared/orders.js';
 import { expiresSoon, isExpired, isLowStock } from '../../../shared/payments.js';
 import { can } from '../../../shared/stores.js';
 import { isProActive } from '../../../shared/billing.js';
@@ -152,8 +152,7 @@ export async function buildFor(repository: Repo, owner: User, storeId: string, s
   const weekAgo = iso(now - 7 * DAY_MS);
 
   const placed = figures.filter(isPlaced);
-  const sold = placed.filter((order) => !isCancelledLike(order.status) && order.status !== 'cancelled_reversed'
-    && !awaitingAcceptance(order));
+  const sold = placed.filter((order) => !isCancelledLike(order.status) && order.status !== 'cancelled_reversed');
   const recent = sold.filter((order) => order.createdAt >= monthAgo);
   const soldBy = new Map<string, number>();
   for (const order of recent) soldBy.set(order.listingId, (soldBy.get(order.listingId) ?? 0) + order.quantity);
@@ -187,7 +186,7 @@ export async function buildFor(repository: Repo, owner: User, storeId: string, s
 
   const waiting = figures.filter((order) => !isDone(order) && (
     ((order.paymentStatus === 'claimed' || order.status === 'payment_reversal_pending') && !isCancelledLike(order.status))
-    || actionsFor(order, storeId).includes('accept')));
+    || actionsFor(order, storeId).includes('reject')));
   const active = placed.filter((order) => !isDone(order));
   const value = (order: (typeof figures)[number]) => order.quantity * order.unitPriceMinor;
   const shares = profile.growth?.shares ?? [];

@@ -1,12 +1,14 @@
+import { AWAITING_LOT_ID, DIRECT_LOT_ID } from '../../../shared/fulfilment.js';
 import { repriceBasket } from '../offers.js';
+import { fillTierIndex } from '../../../shared/offers.js';
 import { returnSpentStoreCredit } from './placement.js';
 import type { Listing, Order, WaitlistEntry, PreOrder, PreOrderFullRule, PreOrderShortRule } from '../../../shared/models.js';
-import { isCancelledLike } from '../../../shared/orders.js';
-import { deliveredAtOf } from '../../../shared/delivery-eta.js';
+import { isCancelledLike, isStopped } from '../../../shared/orders.js';
+import { deliveredAtOf, dueBy } from '../../../shared/delivery-eta.js';
 import { personRef, type PartyRef } from '../../../shared/parties.js';
 import { orderMoney, rupees } from '../../../shared/payments.js';
 import {
-  DECISION_HOURS, FULL_RULES, WAITLIST_DECIDE_DAYS, waitlistDecideBy, NEARLY_FRACTION, SHORT_RULES, cutoffProblem, fullRuleOf, isGoingAhead, preOrderView,
+  DECISION_HOURS, FULL_RULES, WAITLIST_DECIDE_DAYS, waitlistDecideBy, waitlistPayBy, NEARLY_FRACTION, SHORT_RULES, cutoffProblem, fullRuleOf, isGoingAhead, preOrderView,
   shortRuleOf, thresholdProblem, releaseProblem, releaseWindow, etaStartOf, monthIso, type PreOrderState, type PreOrderView,
   inRound,
 } from '../../../shared/preorder.js';
@@ -83,11 +85,37 @@ export interface PreOrderRoster {
     accepted: boolean;
     /** Their place in the waitlist, from 1, or null when they are not waiting. */
     waitlisted: number | null;
+    /** How many spots they were accepted for and have not bought yet. */
+    acceptedUnits: number;
     /** When an accepted place must be bought by. */
     dueAt: string | null;
   } | null;
   /** Everybody accepted and not bought, then everybody waiting - only for whoever runs the campaign. */
   waitlist: WaitlistView[] | null;
+  /** For whoever runs it: who is in, what calling it off would refund, and payments to check. */
+  seller: SellerSide | null;
+}
+
+/** One buyer in a campaign, as its seller lists, exports and messages them. */
+export interface PreOrderBuyer {
+  buyerId: string;
+  ref: PartyRef;
+  orderId: string;
+  units: number;
+  /** paid: money in; claimed: the buyer says they paid and the seller has not checked; unpaid: nothing yet. */
+  payment: 'paid' | 'deposit' | 'claimed' | 'unpaid' | 'refund_due';
+  paidMinor: number;
+  totalMinor: number;
+  placedAt: string;
+}
+
+export interface SellerSide {
+  buyers: PreOrderBuyer[];
+  /** What calling it off now would put on the Refunds list, and to how many. */
+  refundMinor: number;
+  refundBuyers: number;
+  /** Spots whose buyers say they paid, waiting on the seller to confirm. */
+  claimedUnits: number;
 }
 
 /** Accepted off the waitlist and not paid for yet: holds a place. */
@@ -97,6 +125,32 @@ export const holdsPlace = (entry: WaitlistEntry): boolean =>
 /** Queued behind a full campaign, for the seller to accept or reject. */
 export const isWaiting = (entry: WaitlistEntry): boolean =>
   !entry.admittedAt && !entry.orderId && !entry.rejectedAt;
+
+/** A day as people in India read it: "17 Jun 2027". */
+const dayOf = (iso: string): string =>
+  new Date(iso).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' });
+
+/** Orders a buyer can still swap for a refund after a release slip: not shipped yet. */
+export const SLIP_REFUNDABLE: ReadonlySet<Order['status']> = new Set(['pending_payment', 'confirmed', 'in_fulfilment']);
+
+/**
+ * Whether this order can still be swapped for a refund after the release
+ * slipped: not on its way, and not yet packed into a real lot. "Direct" and
+ * "awaiting a lot" are placeholders, not lots.
+ */
+export function slipRefundOpen(order: Pick<Order, 'status' | 'lotId'>): boolean {
+  if (!SLIP_REFUNDABLE.has(order.status)) return false;
+  return !order.lotId || order.lotId === DIRECT_LOT_ID || order.lotId === AWAITING_LOT_ID;
+}
+
+/** Why this waitlist payment window cannot be saved, or null. */
+export function waitlistPayProblem(hours: unknown): string | null {
+  if (hours === undefined || hours === null) return null;
+  if (typeof hours !== 'number' || !Number.isFinite(hours) || hours < 0 || hours > 24 * 14) {
+    return 'Accepted waitlist buyers can be given up to 14 days after bookings close to pay.';
+  }
+  return null;
+}
 
 /** Order statuses a closing campaign can still call off: nothing has shipped. */
 const CALLABLE: ReadonlySet<Order['status']> = new Set(['pending_payment', 'confirmed', 'in_fulfilment']);
@@ -108,11 +162,13 @@ const CALLABLE: ReadonlySet<Order['status']> = new Set(['pending_payment', 'conf
  * has not confirmed, does not hold a place.
  */
 export const booking = (order: Order): boolean =>
-  order.placedAt !== null && !isCancelledLike(order.status) && orderMoney(order).paidMinor > 0;
+  order.placedAt !== null && !isStopped(order.status) && orderMoney(order).paidMinor > 0;
 
 /** Placed and not called off, but no money received yet: waiting on payment. */
 const unpaidBooking = (order: Order): boolean =>
-  order.placedAt !== null && !isCancelledLike(order.status) && orderMoney(order).paidMinor === 0;
+  order.placedAt !== null && !isStopped(order.status) && orderMoney(order).paidMinor === 0;
+// Stopped, not just cancelled: a paid order called off waits on the seller to
+// return the money ('payment_reversal_pending'), and it no longer holds a spot.
 
 /**
  * Money arrived on some orders: bring their pre-orders up to date, so the count,
@@ -160,6 +216,13 @@ function counts(entries: readonly WaitlistEntry[], orders: readonly Order[]) {
   const awaitingCount = orders.filter(unpaidBooking).reduce((total, order) => total + order.quantity, 0);
   return { live, waiting, acceptedCount, waitlistCount, filledCount, awaitingCount, committed: filledCount };
 }
+
+/** A moment as people in India read it: "5 Dec, 3:53 am". Notices never say UTC. */
+export const when = (iso: string): string =>
+  new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+
+/** How long before an accepted place's payment deadline the one reminder goes out. */
+const PAY_REMINDER_HOURS = 6;
 
 const hoursFrom = (now: Date, hours: number) => new Date(now.getTime() + hours * 3_600_000).toISOString();
 const later = (a: string | null | undefined, b: string): string => (a && Date.parse(a) > Date.parse(b) ? a : b);
@@ -220,29 +283,96 @@ function keepOpenUntil(work: Working, dueAt: string) {
  */
 async function admit(work: Working, entry: WaitlistEntry): Promise<void> {
   entry.admittedAt = work.iso;
+  entry.payBy = waitlistPayBy(work.next, work.now);
+  entry.remindedAt = null;
   entry.updatedAt = work.iso;
   await work.repository.saveWaitlistEntry(entry);
+  // The listing stays up for them until they have had their time to pay.
+  keepOpenUntil(work, entry.payBy);
+  const spots = entry.units === 1 ? 'Your spot is' : `Your ${entry.units} spots are`;
   await notify(work.repository, [entry.userId], {
     kind: 'preorder_offer',
-    title: `Pay now: ${work.names.shop} accepted you for ${work.names.item}`,
-    body: 'Your place is held for you, not booked. Pay for it right away - if you do not, it goes to the next buyer on the waitlist.',
+    title: `Pay by ${when(entry.payBy)}: ${work.names.shop} accepted you for ${work.names.item}`,
+    body: `${spots} held for you until ${when(entry.payBy)}. Pay before then - if you do not, ${entry.units === 1 ? 'it goes' : 'they go'} to the next buyer on the waitlist.`,
     link: work.names.link,
   });
 }
 
 /** Turn somebody on the waitlist away - or an accepted buyer who has not paid. */
-async function reject(work: Working, entry: WaitlistEntry, why: 'seller' | 'auto' = 'seller'): Promise<void> {
+async function reject(work: Working, entry: WaitlistEntry, why: 'seller' | 'auto' | 'lapsed' = 'seller'): Promise<void> {
   entry.rejectedAt = work.iso;
+  entry.rejectedWhy = why;
   entry.updatedAt = work.iso;
   await work.repository.saveWaitlistEntry(entry);
   await notify(work.repository, [entry.userId], {
     kind: 'preorder_changed',
-    title: `${work.names.shop} could not take you for ${work.names.item}`,
-    body: why === 'auto'
-      ? 'Bookings closed and your place was not paid for or confirmed in time, so you were let go from the waitlist. Nothing was charged.'
-      : 'The places are all taken this round, so you were let go from the waitlist. Nothing was charged.',
+    title: why === 'lapsed'
+      ? `Your held spot for ${work.names.item} has gone to the next buyer`
+      : `${work.names.shop} could not take you for ${work.names.item}`,
+    body: why === 'lapsed'
+      ? `It was held until ${when(entry.payBy ?? work.iso)} and was not paid for, so it was released. Nothing was charged.`
+      : why === 'auto'
+        ? 'Bookings closed and your spot was not paid for or confirmed in time, so you were let go from the waitlist. Nothing was charged.'
+        : 'The spots are all taken this round, so you were let go from the waitlist. Nothing was charged.',
     link: work.names.link,
   });
+}
+
+/**
+ * Accepted places whose time to pay ran out go back: the buyer is told, the
+ * seller is told who is next in line. Then one reminder to anybody accepted
+ * whose deadline is close, and a word to everybody waiting who moved up.
+ */
+async function minderWaitlist(work: Working): Promise<void> {
+  const { names, repository } = work;
+  const lapsed = counts(work.entries, work.orders).live
+    .filter((entry) => entry.payBy && Date.parse(entry.payBy) <= work.now.getTime());
+  for (const entry of lapsed) await reject(work, entry, 'lapsed');
+  if (lapsed.length > 0) {
+    const units = lapsed.reduce((total, entry) => total + entry.units, 0);
+    const next = counts(work.entries, work.orders).waiting[0];
+    await notify(repository, names.crew, {
+      kind: 'preorder_waitlist',
+      title: `${units} accepted spot${units === 1 ? '' : 's'} for ${names.item} ${units === 1 ? 'was' : 'were'} not paid in time`,
+      body: next
+        ? `Released automatically. ${counts(work.entries, work.orders).waiting.length} still waiting - accept the next under Orders.`
+        : 'Released automatically. Nobody else is waiting.',
+      link: '/shop?tab=payments',
+    }, { linkFor: shopLink(work.listing.sellerId, '?tab=payments') });
+  }
+
+  for (const entry of counts(work.entries, work.orders).live) {
+    if (!entry.payBy || entry.remindedAt) continue;
+    const left = Date.parse(entry.payBy) - work.now.getTime();
+    if (left <= 0 || left > PAY_REMINDER_HOURS * 3_600_000) continue;
+    entry.remindedAt = work.iso;
+    entry.updatedAt = work.iso;
+    await repository.saveWaitlistEntry(entry);
+    await notify(repository, [entry.userId], {
+      kind: 'preorder_offer',
+      title: `Reminder: pay for ${names.item} by ${when(entry.payBy)}`,
+      body: `${names.shop} is holding ${entry.units === 1 ? 'your spot' : `your ${entry.units} spots`} until then. After that ${entry.units === 1 ? 'it goes' : 'they go'} to the next buyer.`,
+      link: names.link,
+    });
+  }
+
+  // Moving up the line is news; standing still is not.
+  const waiting = counts(work.entries, work.orders).waiting;
+  for (const [index, entry] of waiting.entries()) {
+    const position = index + 1;
+    if (entry.toldPosition !== undefined && entry.toldPosition !== null && position < entry.toldPosition) {
+      await notify(repository, [entry.userId], {
+        kind: 'preorder_changed',
+        title: position === 1 ? `You're next in line for ${names.item}` : `You moved up to #${position} for ${names.item}`,
+        body: `${names.shop} accepts the waitlist in order. Nothing is charged until you are accepted and pay.`,
+        link: names.link,
+      });
+    }
+    if (entry.toldPosition !== position) {
+      entry.toldPosition = position;
+      await repository.saveWaitlistEntry(entry);
+    }
+  }
 }
 
 /** It goes ahead below the threshold, because the seller said so - in advance, or when asked. */
@@ -265,26 +395,35 @@ async function goAheadShort(work: Working): Promise<void> {
  * off - refunded through the seller's Refunds list where money was paid - and
  * everybody in it is told, with what happens to their money.
  */
-async function closeCampaign(work: Working, how: 'short' | 'called_off' | 'undecided'): Promise<void> {
+async function closeCampaign(work: Working, how: 'short' | 'called_off' | 'undecided', why = ''): Promise<void> {
   const { next, names, repository } = work;
   const audience = audienceOf(work);
   const { filledCount, committed } = counts(work.entries, work.orders);
   next.closedAt = work.iso;
+  // The count at the moment it closed stays the record: the call-offs below
+  // stop every order, and a closed campaign should still say how far it got.
+  next.filledCount = filledCount;
   next.decisionDueAt = null;
 
   const reason = how === 'called_off'
-    ? `${names.shop} called off the pre-order for ${names.item}.`
+    ? `${names.shop} called off the pre-order for ${names.item}.${why ? ` Reason: ${why}` : ''}`
     : `The pre-order for ${names.item} closed ${Math.max(0, next.fillThreshold - committed)} short.`;
   let refunds = 0;
+  let unchecked = 0;
+  let refundTotal = 0;
   for (const order of work.orders) {
     // A checkout never placed is not a booking; the guard keeps it from becoming one.
     if (order.placedAt === null || !CALLABLE.has(order.status)) continue;
     // Store credit spent on it goes back as credit, with the time it was held; the rest is a refund.
     await returnSpentStoreCredit(repository, order, work.actorId ?? work.listing.sellerId);
-    const owed = callOffOrder(order, reason, work.actorId ?? work.listing.sellerId);
+    const by = how === 'called_off' ? 'seller' : 'the pre-order closing';
+    const claimOpen = Boolean(order.paymentClaim && !order.paymentClaim.decision);
+    const owed = callOffOrder(order, reason, work.actorId ?? work.listing.sellerId, by);
+    if (claimOpen && owed === 0) unchecked += 1;
     await repository.updateOrder(order);
     if (owed > 0) {
       refunds += 1;
+      refundTotal += owed;
       await notify(repository, [order.buyerId], {
         kind: 'payment_reversal_pending',
         title: `${names.shop} is returning ${rupees(owed)} for ${names.item}`,
@@ -308,16 +447,19 @@ async function closeCampaign(work: Working, how: 'short' | 'called_off' | 'undec
     title,
     body:
       filledCount > 0
-        ? `${names.shop} placed no order. Every booking is refunded in full.`
+        ? `${names.shop} placed no order. Every booking is refunded in full.${how === 'called_off' && why ? ` Reason: ${why}` : ''}`
         : `${names.shop} placed no order. Nothing was charged.`,
     link: names.link,
   }, { except: work.actorId });
   await notify(repository, names.crew, {
     kind: 'preorder_closed',
     title: how === 'called_off'
-      ? `${capital(whose(names.shopName))} pre-order was called off`
-      : `${capital(whose(names.shopName))} pre-order closed ${short} short${how === 'undecided' ? ' (no decision in time)' : ''}`,
-    body: refunds > 0 ? `${names.item}: ${refunds} paid booking${refunds === 1 ? '' : 's'} to refund, on your Refunds list.` : `${names.item}: nothing was charged.`,
+      ? `Your pre-order was called off`
+      : `Your pre-order closed ${short} short${how === 'undecided' ? ' (no decision in time)' : ''}`,
+    body: [
+      refunds > 0 ? `${names.item}: refund ${rupees(refundTotal)} to ${refunds} buyer${refunds === 1 ? '' : 's'} - it is on your Refunds list.` : `${names.item}: nothing confirmed was charged.`,
+      unchecked > 0 ? `${unchecked} buyer${unchecked === 1 ? ' says they' : 's say they'} paid and you have not checked yet - open Orders and answer "Did this payment arrive?". If it did, it goes straight onto your Refunds list.` : '',
+    ].filter(Boolean).join(' '),
     link: names.link,
   }, { except: work.actorId });
 }
@@ -340,7 +482,7 @@ async function whenShort(work: Working): Promise<void> {
   const { names } = work;
   await notify(work.repository, names.crew, {
     kind: 'preorder_decide',
-    title: `${capital(whose(names.shopName))} pre-order is ${work.next.fillThreshold - committed} short: go ahead?`,
+    title: `Your pre-order is ${work.next.fillThreshold - committed} short: go ahead?`,
     body: `${names.item}: ${committed} of ${work.next.fillThreshold} booked. Go ahead, extend or cancel within ${DECISION_HOURS / 24} days, or it cancels and refunds.`,
     link: names.link,
   });
@@ -388,14 +530,20 @@ export async function reconcilePreOrder(
   const settled = () => Boolean(next.closedAt);
 
   // Accepted, and now paid for: the place has become the order.
+  // Accepted for several and bought some: the rest stay held for them.
   for (const entry of counts(entries, orders).live) {
-    const bought = orders.find((order) => order.buyerId === entry.userId && booking(order)
+    const counted = new Set(entry.paidOrderIds ?? []);
+    const bought = orders.filter((order) => order.buyerId === entry.userId && booking(order) && !counted.has(order.id)
       && (!entry.admittedAt || order.createdAt >= entry.admittedAt));
-    if (!bought) continue;
-    entry.orderId = bought.id;
+    if (bought.length === 0) continue;
+    const got = bought.reduce((total, order) => total + order.quantity, 0);
+    entry.paidOrderIds = [...counted, ...bought.map((order) => order.id)];
+    if (got >= entry.units) entry.orderId = bought[0]!.id;
+    else entry.units -= got;
     entry.updatedAt = work.iso;
     await repository.saveWaitlistEntry(entry);
   }
+  if (!settled()) await minderWaitlist(work);
 
   // Bookings have closed and people are still on the waitlist: the seller has
   // WAITLIST_DECIDE_DAYS to accept or reject them, told once when the window
@@ -417,7 +565,7 @@ export async function reconcilePreOrder(
       await notify(repository, names.crew, {
         kind: 'preorder_waitlist',
         title: `Bookings closed: ${stillWaiting.length} on the waitlist for ${names.item}`,
-        body: `Accept or reject them by ${new Date(decideBy).toUTCString().slice(0, 16)} under Orders. Anyone still waiting, or accepted and not paid, is then rejected automatically.`,
+        body: `Accept or reject them by ${when(decideBy)} under Orders. Anyone still waiting, or accepted and not paid, is then rejected automatically.`,
         link: '/shop?tab=payments',
       }, { linkFor: shopLink(listing.sellerId, '?tab=payments') });
     }
@@ -466,7 +614,7 @@ export async function reconcilePreOrder(
     await notify(repository, [...new Set([...audienceOf(work), ...savers])].filter((id) => id !== listing.sellerId), {
       kind: 'preorder_last_call',
       title: `Last day: ${names.item} at ${names.shop} needs ${next.fillThreshold - committed} more`,
-      body: `${committed} of ${next.fillThreshold} booked, and bookings close ${new Date(cutoff).toUTCString().slice(0, 22)}.`,
+      body: `${committed} of ${next.fillThreshold} booked, and bookings close ${when(new Date(cutoff).toISOString())}.`,
       link: names.link,
     });
   }
@@ -484,7 +632,7 @@ export async function reconcilePreOrder(
     // The shop is the one with something to do now.
     await notify(repository, names.crew, {
       kind: 'preorder_filled',
-      title: `${capital(whose(names.shopName))} pre-order filled`,
+      title: `Your pre-order filled`,
       body: `${names.item}: ${committed} of ${next.fillThreshold} booked. Place the order with your supplier.`,
       link: names.link,
     }, { except: options.actorId });
@@ -542,7 +690,9 @@ export function closeDuePreOrdersSoon(repository: Repo, now = Date.now()): void 
 
 /** Write the campaign back when anything about it moved. */
 async function save(work: Working, was: PreOrder): Promise<{ listing: Listing; entries: WaitlistEntry[]; orders: Order[] }> {
-  const { waitlistCount, filledCount, waiting, live } = counts(work.entries, work.orders);
+  const counted = counts(work.entries, work.orders);
+  const { waitlistCount, waiting, live } = counted;
+  const filledCount = work.next.closedAt ? work.next.filledCount ?? counted.filledCount : counted.filledCount;
   // When the clock next has something to do for the waitlist: tell the seller
   // bookings closed, then turn away whoever is still waiting.
   const offerCheckAt = waiting.length + live.length > 0 && !work.next.closedAt
@@ -559,6 +709,17 @@ async function save(work: Working, was: PreOrder): Promise<{ listing: Listing; e
     preOrder: next,
     ...(work.expiresAt ? { expiresAt: work.expiresAt } : {}),
   });
+  // A price that drops as it fills: crossing a step reprices everybody in it,
+  // the early ones included - what they paid over comes back to them.
+  if (fillTierIndex(saved.offers, was.filledCount) !== fillTierIndex(saved.offers, filledCount)) {
+    for (const buyerId of new Set(work.orders.filter((order) => order.placedAt !== null && !isCancelledLike(order.status)).map((order) => order.buyerId))) {
+      try {
+        await repriceBasket(work.repository, saved.sellerId, buyerId, 'tier');
+      } catch {
+        // The next reprice catches it up.
+      }
+    }
+  }
   return { listing: saved, entries: work.entries, orders: work.orders };
 }
 
@@ -566,7 +727,7 @@ async function save(work: Working, was: PreOrder): Promise<{ listing: Listing; e
 
 export type SellerAction =
   | { action: 'proceed' }
-  | { action: 'cancel' }
+  | { action: 'cancel'; reason?: string }
   | { action: 'extend'; cutoffAt: string }
   /** Accept one person off the waitlist by `entryId`, or everybody waiting. */
   | { action: 'admit'; entryId?: string }
@@ -668,7 +829,7 @@ export async function sellerDecides(
       break;
     }
     case 'cancel': {
-      await closeCampaign(work, 'called_off');
+      await closeCampaign(work, 'called_off', typeof decision.reason === 'string' ? decision.reason.trim().slice(0, 300) : '');
       break;
     }
     case 'extend': {
@@ -686,7 +847,7 @@ export async function sellerDecides(
       await notify(repository, audienceOf(work), {
         kind: 'preorder_changed',
         title: `${names.item} at ${names.shop} has more time`,
-        body: `Bookings now close ${new Date(next.cutoffAt).toUTCString().slice(0, 16)}. ${committed} of ${next.fillThreshold} booked.`,
+        body: `Bookings now close ${when(next.cutoffAt)}. ${committed} of ${next.fillThreshold} booked.`,
         link: names.link,
       }, { except: actorId });
       break;
@@ -722,6 +883,10 @@ export interface PreOrderEdit {
   released?: boolean;
   /** Whether one buyer may book more than one place. */
   allowMultiple?: boolean;
+  /** How long accepted waitlist buyers get to pay, in hours after bookings close (0: until they close). */
+  waitlistPayHours?: number | null;
+  /** Buyers may take a refund instead when the release moves later. */
+  slipRefund?: boolean;
 }
 
 /**
@@ -758,6 +923,9 @@ export async function editPreOrder(
   if (edit.whenFull !== undefined && !FULL_RULES.includes(edit.whenFull)) return { refusal: 'Pick what happens once it fills.' };
   if (edit.released !== undefined && typeof edit.released !== 'boolean') return { refusal: 'Say whether it is already released.' };
   if (edit.allowMultiple !== undefined && typeof edit.allowMultiple !== 'boolean') return { refusal: 'Say whether a buyer may book more than one.' };
+  const payProblem = waitlistPayProblem(edit.waitlistPayHours);
+  if (payProblem) return { refusal: payProblem };
+  if (edit.slipRefund !== undefined && typeof edit.slipRefund !== 'boolean') return { refusal: 'Say whether buyers may take a refund if the release moves.' };
   const dateProblem = edit.releaseAt !== undefined && edit.released !== true ? releaseProblem(edit.releaseAt) : null;
   if (dateProblem) return { refusal: dateProblem };
 
@@ -782,12 +950,21 @@ export async function editPreOrder(
   if (edit.whenFull !== undefined) next.whenFull = edit.whenFull;
   if (edit.released !== undefined) next.released = edit.released;
   if (edit.allowMultiple !== undefined) next.allowMultiple = edit.allowMultiple;
+  if (edit.waitlistPayHours !== undefined) next.waitlistPayHours = edit.waitlistPayHours ? Math.round(edit.waitlistPayHours) : 0;
+  if (edit.slipRefund !== undefined) next.slipRefund = edit.slipRefund;
   if (edit.releaseAt !== undefined) next.releaseAt = edit.releaseAt ? monthIso(new Date(edit.releaseAt).toISOString()) : null;
   // A released item has no date to wait for; a date given means it is not out yet.
   if (next.released) next.releaseAt = null;
   else if (edit.releaseAt) next.released = false;
   const releaseMoved = (next.releaseAt ?? null) !== (preOrder.releaseAt ?? null)
     || Boolean(next.released) !== Boolean(preOrder.released);
+  // Later than it was: a slip. Remembered, so each order can show the new date
+  // and - where the seller allows it - offer a refund instead.
+  const slipped = Boolean(preOrder.releaseAt && next.releaseAt && Date.parse(next.releaseAt) > Date.parse(preOrder.releaseAt));
+  if (slipped) {
+    next.releaseSlippedAt = new Date().toISOString();
+    next.releaseWasAt = preOrder.releaseAt ?? null;
+  }
 
   // The listing comes down with its bookings: a new cutoff, earlier or later,
   // is its new end. Only somebody accepted off the waitlist keeps it up longer,
@@ -809,7 +986,7 @@ export async function editPreOrder(
       edit.fillThreshold !== undefined && next.fillThreshold !== preOrder.fillThreshold
         ? `it now needs ${next.fillThreshold}` : null,
       edit.cutoffAt !== undefined && next.cutoffAt !== preOrder.cutoffAt
-        ? `bookings close ${new Date(next.cutoffAt).toUTCString().slice(0, 16)}` : null,
+        ? `bookings close ${when(next.cutoffAt)}` : null,
       releaseMoved
         ? next.released ? 'it is now released' : next.releaseAt ? `it is now expected to release around ${releaseWindow(next.releaseAt)?.label}` : 'the release month is to be confirmed'
         : null,
@@ -817,11 +994,32 @@ export async function editPreOrder(
     // The delivery time of every order still on its way counts from the new release.
     if (releaseMoved) {
       const from = etaStartOf(next);
-      await Promise.all(orders
-        .filter((order) => order.placedAt && !isCancelledLike(order.status) && !deliveredAtOf(order) && (order.etaFromAt ?? null) !== from)
-        .map((order) => repository.updateOrder({ ...order, etaFromAt: from })));
+      const moving = orders.filter((order) => order.placedAt && !isCancelledLike(order.status) && !deliveredAtOf(order) && (order.etaFromAt ?? null) !== from);
+      await Promise.all(moving.map((order) => repository.updateOrder({ ...order, etaFromAt: from })));
+      // A slip is told to every buyer about their own order: the new date, and
+      // the way out where the seller offers one.
+      if (slipped) {
+        for (const order of moving) {
+          const due = dueBy({ ...order, etaFromAt: from });
+          const refundable = next.slipRefund === true && slipRefundOpen(order);
+          await notify(repository, [order.buyerId], {
+            kind: 'preorder_changed',
+            title: `${names.item} is delayed: now around ${releaseWindow(next.releaseAt)?.label}`,
+            body: [
+              due ? `New delivery date: by ${dayOf(due)}.` : `Expected to release around ${releaseWindow(next.releaseAt)?.label}.`,
+              refundable ? 'Rather not wait? Open your order and tap "I\'d like a refund instead".' : null,
+            ].filter(Boolean).join(' '),
+            link: `/order/${order.id}`,
+          }, { except: actorId });
+        }
+      }
     }
-    if (said.length > 0) {
+    if (slipped) {
+      // Everybody with an order has been told on their own; the waitlist hears the general news.
+      const orderBuyers = new Set(orders.filter((order) => order.placedAt && !isCancelledLike(order.status)).map((order) => order.buyerId));
+      audience.splice(0, audience.length, ...audience.filter((id) => !orderBuyers.has(id)));
+    }
+    if (said.length > 0 && audience.length > 0) {
       await notify(repository, audience, {
         kind: 'preorder_changed',
         title: `${names.shop} changed ${names.item}`,
@@ -879,7 +1077,10 @@ export async function verifiedReferrer(
  */
 export function viewOf(listing: Listing, entries: readonly WaitlistEntry[], orders: readonly Order[]): PreOrderView | null {
   if (!listing.preOrder) return null;
-  const { filledCount, waitlistCount, acceptedCount, awaitingCount } = counts(entries, orders);
+  const counted = counts(entries, orders);
+  const { waitlistCount, acceptedCount, awaitingCount } = counted;
+  // Closed: how far it got, frozen when it closed - its orders are all called off now.
+  const filledCount = listing.preOrder.closedAt ? listing.preOrder.filledCount ?? counted.filledCount : counted.filledCount;
   return preOrderView(listing.preOrder, { filledCount, waitlistCount, acceptedCount, awaitingCount });
 }
 
@@ -920,7 +1121,7 @@ export async function shopWaitlist(repository: Repo, listings: readonly Listing[
       units: entry.units,
       joinedAt: entry.createdAt,
       acceptedAt: holdsPlace(entry) ? entry.admittedAt ?? entry.updatedAt : null,
-      dueAt: null,
+      dueAt: holdsPlace(entry) ? entry.payBy ?? null : null,
     });
     const photos = listing.photos ?? [];
     groups.push({
@@ -987,8 +1188,10 @@ export async function rosterOf(
             accepted: Boolean(myPlace),
             // Where they stand on the waitlist, counting from 1.
             waitlisted: myWait >= 0 ? myWait + 1 : null,
-            dueAt: null,
+            acceptedUnits: myPlace?.units ?? 0,
+            dueAt: myPlace?.payBy ?? null,
           },
+    seller: canRun ? await sellerSide(repository, orders) : null,
     waitlist: canRun
       ? queue.map((entry) => ({
           id: entry.id,
@@ -996,8 +1199,41 @@ export async function rosterOf(
           units: entry.units,
           joinedAt: entry.createdAt,
           acceptedAt: holdsPlace(entry) ? entry.admittedAt ?? entry.updatedAt : null,
-          dueAt: null,
+          dueAt: holdsPlace(entry) ? entry.payBy ?? null : null,
         }))
       : null,
+  };
+}
+
+/** The seller's view of who is in the current run and what they paid. */
+async function sellerSide(repository: Repo, orders: readonly Order[]): Promise<SellerSide> {
+  // Called off and still owed back stays on the list, marked, so the seller
+  // sees who to repay; anything else stopped is over and gone from it.
+  const inIt = orders.filter((order) => order.placedAt !== null
+    && (!isStopped(order.status) || order.status === 'payment_reversal_pending'));
+  const people = await repository.listUsersByIds([...new Set(inIt.map((order) => order.buyerId))]);
+  const personOf = new Map(people.map((person) => [person.id, person]));
+  const buyers = inIt.map((order): PreOrderBuyer => {
+    const money = orderMoney(order);
+    const claimed = Boolean(order.paymentClaim && !order.paymentClaim.decision);
+    return {
+      buyerId: order.buyerId,
+      ref: personRef(personOf.get(order.buyerId), 'Someone'),
+      orderId: order.id,
+      units: order.quantity,
+      payment: order.status === 'payment_reversal_pending' ? 'refund_due'
+        : money.paidMinor > 0 ? (money.outstandingMinor > 0 ? 'deposit' : 'paid') : claimed ? 'claimed' : 'unpaid',
+      paidMinor: money.paidMinor,
+      totalMinor: money.totalMinor,
+      placedAt: order.placedAt!,
+    };
+  }).sort((a, b) => a.placedAt.localeCompare(b.placedAt));
+  // What calling it off would still have to return: refunds already owed are counted already.
+  const paying = buyers.filter((buyer) => buyer.paidMinor > 0 && buyer.payment !== 'refund_due');
+  return {
+    buyers,
+    refundMinor: paying.reduce((total, buyer) => total + buyer.paidMinor, 0),
+    refundBuyers: new Set(paying.map((buyer) => buyer.buyerId)).size,
+    claimedUnits: buyers.filter((buyer) => buyer.payment === 'claimed').reduce((total, buyer) => total + buyer.units, 0),
   };
 }

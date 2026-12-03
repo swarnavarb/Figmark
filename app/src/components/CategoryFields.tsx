@@ -14,6 +14,7 @@ import {
   MIXABLE_FIELDS, MIXED, optionsOf, pruneAttributes, splitMulti, visibleFields,
   type Attributes, type CategoryField,
 } from '@shared/catalog';
+import { useEffect } from 'react';
 import { Select } from './Select';
 
 /** More options than this and a row of tags stops being a row. */
@@ -31,6 +32,22 @@ export function CategoryFields({ category, value, onChange, showMissing, allowMi
   hide?: readonly string[];
 }) {
   const fields = visibleFields(category, value).filter((field) => !hide.includes(field.key));
+
+  // A required question with only one possible answer (a sealed box is only
+  // ever "Factory sealed") is answered for the seller, not left to fail publish.
+  const only = fields
+    .filter((field) => field.required && field.kind === 'choice' && !value[field.key])
+    .map((field) => ({ key: field.key, options: optionsOf(field, value) }))
+    .filter((entry) => entry.options.length === 1);
+  const onlyKey = only.map((entry) => `${entry.key}=${entry.options[0]!.value}`).join('&');
+  useEffect(() => {
+    if (only.length === 0) return;
+    const next = { ...value };
+    for (const entry of only) next[entry.key] = entry.options[0]!.value;
+    onChange(pruneAttributes(category, next));
+    // Only when the set of single-answer questions changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onlyKey]);
 
   /** Set one answer, then drop whatever it made irrelevant. */
   function set(key: string, answer: string) {

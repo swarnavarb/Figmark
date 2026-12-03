@@ -2,7 +2,7 @@ import { daysUntil as daysLeft } from '../format';
 import type { ReactNode } from 'react';
 import type { PreOrderFullRule, PreOrderShortRule } from '@shared/models';
 import {
-  MAX_CUTOFF_DAYS, MAX_THRESHOLD, SHORT_RULES, SHORT_RULE_LABELS,
+  MAX_CUTOFF_DAYS, MAX_THRESHOLD, SHORT_RULES, SHORT_RULE_LABELS, FULL_RULE_LABELS, WAITLIST_PAY_CHOICES, WAITLIST_LATE_PAY_HOURS, waitlistPayLabel,
   monthIso, monthLabel, releaseLine, releaseMonths, releaseProblem,
 } from '@shared/preorder';
 import { Select } from './Select';
@@ -133,7 +133,14 @@ export const SHAPE_OPTIONS: { id: Shape; icon: string; title: string; note: stri
 export function PreOrderBox({
   on, onToggle, units, onUnits, closes, onCloses, whenShort, onWhenShort, whenFull, onWhenFull,
   allowMultiple, onAllowMultiple, release, onRelease, released, onReleased, delivery, eta, notice, onShowOffers,
+  waitlistPayHours, onWaitlistPayHours, slipRefund, onSlipRefund,
 }: {
+  /** How long accepted waitlist buyers get to pay, in hours after bookings close; 0 is until they close. */
+  waitlistPayHours: number;
+  onWaitlistPayHours: (next: number) => void;
+  /** Buyers may take a refund instead when the release moves later. */
+  slipRefund: boolean;
+  onSlipRefund: (next: boolean) => void;
   on: boolean;
   onToggle: (next: boolean) => void;
   units: string;
@@ -178,11 +185,11 @@ export function PreOrderBox({
           <div className="pob">
             <div className="pob__stats">
               <label className="pob__stat">
-                <span className="pob__eyebrow">Bookings needed</span>
+                <span className="pob__eyebrow">Spots needed</span>
                 <span className="pob__statval">
-                  <input className="pob__big" type="number" inputMode="numeric" min="2" max={MAX_THRESHOLD} aria-label="Bookings needed"
+                  <input className="pob__big" type="number" inputMode="numeric" min="2" max={MAX_THRESHOLD} aria-label="Spots needed"
                     value={units} style={{ width: `${Math.max(2, units.length) + 0.6}ch` }} onChange={(e) => onUnits(e.target.value)} />
-                  <span className="pob__dim">people</span>
+                  <span className="pob__dim">spots</span>
                 </span>
               </label>
               <label className="pob__stat">
@@ -219,9 +226,14 @@ export function PreOrderBox({
               </div>
             </div>
 
+            <div className="pob__group">
+              <FullRuleRow whenFull={whenFull} onWhenFull={onWhenFull} />
+              {whenFull === 'waitlist' && <WaitlistPayRow hours={waitlistPayHours} onHours={onWaitlistPayHours} />}
+            </div>
+
             <div className="pob__toggles">
-              <WaitlistToggle whenFull={whenFull} onWhenFull={onWhenFull} />
               <MultipleToggle allowMultiple={allowMultiple} onAllowMultiple={onAllowMultiple} />
+              <SlipRefundToggle slipRefund={slipRefund} onSlipRefund={onSlipRefund} />
             </div>
 
             {notice}
@@ -328,7 +340,11 @@ export function showPreOrderSwitch(): void {
 }
 
 /** The two choices a seller makes about a pre-order: when it is short, and the waitlist once it is full. */
-export function PreOrderRules({ whenShort, onWhenShort, whenFull, onWhenFull, allowMultiple, onAllowMultiple, disabled }: {
+export function PreOrderRules({ whenShort, onWhenShort, whenFull, onWhenFull, allowMultiple, onAllowMultiple, disabled, waitlistPayHours, onWaitlistPayHours, slipRefund, onSlipRefund }: {
+  waitlistPayHours: number;
+  onWaitlistPayHours: (next: number) => void;
+  slipRefund: boolean;
+  onSlipRefund: (next: boolean) => void;
   whenShort: PreOrderShortRule;
   onWhenShort: (next: PreOrderShortRule) => void;
   whenFull: PreOrderFullRule;
@@ -345,8 +361,10 @@ export function PreOrderRules({ whenShort, onWhenShort, whenFull, onWhenFull, al
           {SHORT_RULES.map((rule) => <option key={rule} value={rule}>{SHORT_RULE_LABELS[rule]}</option>)}
         </Select>
       </label>
-      <WaitlistToggle whenFull={whenFull} onWhenFull={onWhenFull} />
+      <FullRuleRow whenFull={whenFull} onWhenFull={onWhenFull} />
+      {whenFull === 'waitlist' && <WaitlistPayRow hours={waitlistPayHours} onHours={onWaitlistPayHours} />}
       <MultipleToggle allowMultiple={allowMultiple} onAllowMultiple={onAllowMultiple} />
+      <SlipRefundToggle slipRefund={slipRefund} onSlipRefund={onSlipRefund} />
     </>
   );
 }
@@ -358,7 +376,7 @@ export function MultipleToggle({ allowMultiple, onAllowMultiple }: {
 }) {
   return (
     <ToggleRow icon="🛒" title="Allow buying more than one" checked={allowMultiple} onChange={onAllowMultiple}
-      hint="A buyer can book several places at once. Off, it is one place per buyer." />
+      hint="A buyer can book several spots at once. Off, it is one spot per buyer." />
   );
 }
 
@@ -374,7 +392,54 @@ export function WaitlistToggle({ whenFull, onWhenFull }: {
   return (
     <ToggleRow icon="⏳" title="Enable join the waitlist" checked={whenFull === 'waitlist'}
       onChange={(on) => onWhenFull(on ? 'waitlist' : 'keep_open')}
-      hint="When every place is booked before bookings close, buyers join a waitlist instead of buying. You accept or reject each one." />
+      hint="When every spot is booked before bookings close, buyers join a waitlist instead of buying. You accept or reject each one." />
   );
 }
 
+
+const FULL_RULE_HINTS: Record<PreOrderFullRule, string> = {
+  waitlist: 'Newcomers join a waitlist. You accept or reject each one, and accepted buyers pay within the time you set.',
+  keep_open: 'Keeps selling spots past the number until bookings close.',
+  close: 'Stops taking anyone the moment every spot is booked.',
+};
+
+/** What happens once every spot is booked: a waitlist, keep selling, or stop. */
+export function FullRuleRow({ whenFull, onWhenFull }: {
+  whenFull: PreOrderFullRule;
+  onWhenFull: (next: PreOrderFullRule) => void;
+}) {
+  return (
+    <div className="pob__row pob__row--stack">
+      <span className="pob__label">When full</span>
+      <Select value={whenFull} aria-label="Once every spot is booked" onChange={(e) => onWhenFull(e.target.value as PreOrderFullRule)}>
+        {(['waitlist', 'keep_open', 'close'] as const).map((rule) => <option key={rule} value={rule}>{FULL_RULE_LABELS[rule]}</option>)}
+      </Select>
+      <span className="field__hint">{FULL_RULE_HINTS[whenFull]}</span>
+    </div>
+  );
+}
+
+/** How long an accepted waitlist buyer has to pay: until bookings close, or some days more. */
+export function WaitlistPayRow({ hours, onHours }: { hours: number; onHours: (next: number) => void }) {
+  return (
+    <div className="pob__row pob__row--stack">
+      <span className="pob__label">Waitlist pays by</span>
+      <Select value={String(hours)} aria-label="Accepted waitlist buyers pay by" onChange={(e) => onHours(Number(e.target.value))}>
+        {WAITLIST_PAY_CHOICES.map((choice) => <option key={choice} value={choice}>{waitlistPayLabel(choice)}</option>)}
+      </Select>
+      <span className="field__hint">
+        Unpaid accepted spots go back automatically and the next in line can be accepted. Anyone you accept after that gets {WAITLIST_LATE_PAY_HOURS} hours. They get a reminder {6} hours before.
+      </span>
+    </div>
+  );
+}
+
+/** Whether a later release lets buyers take a refund instead of waiting. */
+export function SlipRefundToggle({ slipRefund, onSlipRefund }: { slipRefund: boolean; onSlipRefund: (next: boolean) => void }) {
+  return (
+    <ToggleRow icon="📅" title="Refund if the release slips" checked={slipRefund} onChange={onSlipRefund}
+      hint={slipRefund
+        ? 'If you move the release later, every buyer is told the new delivery date and can tap "I\'d like a refund instead" until it ships.'
+        : 'If you move the release later, buyers are told the new delivery date, but cannot cancel for it.'} />
+  );
+}

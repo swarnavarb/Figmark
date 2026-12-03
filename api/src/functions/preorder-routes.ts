@@ -118,10 +118,10 @@ async function waitlist(request: HttpRequest, _context: InvocationContext) {
     await repository.deleteWaitlistEntry(queued.id, listing.id);
   } else {
     if (entries.some((entry) => entry.userId === user.id && holdsPlace(entry))) {
-      return error(409, 'preorder_accepted', 'The seller accepted you already - buy your place to keep it.');
+      return error(409, 'preorder_accepted', 'The seller accepted you already - buy your spot to keep it.');
     }
     if (!isGoingAhead(preOrder) || preOrder.filledCount < preOrder.fillThreshold) {
-      return error(409, 'preorder_open', 'There are places left - buy one now.');
+      return error(409, 'preorder_open', 'There are spots left - buy one now.');
     }
     const rule = fullRuleOf(preOrder);
     if (rule === 'keep_open') return error(409, 'preorder_open', 'The seller is still taking bookings - buy one now.');
@@ -132,7 +132,7 @@ async function waitlist(request: HttpRequest, _context: InvocationContext) {
 
     // As many places as they would buy, where the seller lets one buyer have more than one.
     const asked = typeof body.units === 'number' && Number.isFinite(body.units) ? Math.round(body.units) : 1;
-    if (asked > 1 && !allowsMultiple(preOrder)) return error(409, 'one_each', 'This pre-order is one place per buyer.');
+    if (asked > 1 && !allowsMultiple(preOrder)) return error(409, 'one_each', 'This pre-order is one spot per buyer.');
     const units = Math.min(MAX_WAIT_UNITS, Math.max(1, asked));
 
     const now = new Date().toISOString();
@@ -213,6 +213,8 @@ async function edit(request: HttpRequest, _context: InvocationContext) {
     ...(body.releaseAt !== undefined ? { releaseAt: body.releaseAt } : {}),
     ...(body.released !== undefined ? { released: body.released } : {}),
     ...(body.allowMultiple !== undefined ? { allowMultiple: body.allowMultiple } : {}),
+    ...(body.waitlistPayHours !== undefined ? { waitlistPayHours: body.waitlistPayHours } : {}),
+    ...(body.slipRefund !== undefined ? { slipRefund: body.slipRefund } : {}),
   };
   if (Object.keys(changes).length === 0) return error(400, 'invalid_preorder', 'Nothing to change.');
 
@@ -236,7 +238,7 @@ async function decide(request: HttpRequest, _context: InvocationContext) {
   if ('refusal' in found) return found.refusal;
   const { listing, repository, user } = found;
 
-  const body = await bodyOf<{ action?: string; cutoffAt?: string; entryId?: string }>(request);
+  const body = await bodyOf<{ action?: string; cutoffAt?: string; entryId?: string; reason?: string }>(request);
   if (!body?.action || !DECISIONS.has(body.action)) {
     return error(400, 'invalid_decision', 'Say proceed, cancel, extend, admit, dismiss or reopen.');
   }
@@ -284,7 +286,7 @@ async function myWaitlist(request: HttpRequest, _context: InvocationContext) {
       accepted: holdsPlace(mine),
       // Where they stand, counting from 1; null once accepted.
       position: isWaiting(mine) ? waiting.findIndex((entry) => entry.id === mine.id) + 1 : null,
-      dueAt: null,
+      dueAt: holdsPlace(mine) ? mine.payBy ?? null : null,
       joinedAt: mine.createdAt,
     });
   }

@@ -10,6 +10,7 @@ import { formatMoney } from '../format';
 import { useSession } from '../session';
 import { CheckoutLoyalty, LoyaltyHow, StampCard, StampDots, nextLine } from './LoyaltyCard';
 import { PriceBreakdown } from './Offers';
+import { ifItFills } from '../preorderPrice';
 import { Modal } from './ui';
 import '../styles/OffersBlock.css';
 
@@ -21,7 +22,7 @@ import '../styles/OffersBlock.css';
 
 const ICON: Record<OfferKind, string> = {
   free_shipping: '🚚', spend_free_shipping: '🚚', discount: '🏷️', bundle: '🧺', wholesale: '📦', early_bird: '🐦',
-  group_fill: '👥', buy_x_get_y: '🎁', repeat_buyer: '🔁', first_order: '👋', prepay: '💳',
+  group_fill: '👥', buy_x_get_y: '🎁', repeat_buyer: '🔁', first_order: '👋', prepay: '💳', fill_tiers: '📉',
 };
 
 /** Offers that apply by themselves when more goes in the same lot or the same basket. */
@@ -231,8 +232,10 @@ export function DealsSheet({ offers: given, priceMinor, currency, quantity, loya
  * the pick when one clashes with an offer) - and one link to every offer's
  * details, its terms and the buyer's own loyalty card.
  */
-export function CheckoutDeals({ order, quote, payingFull, onRepriced }: {
+export function CheckoutDeals({ order, quote, payingFull, onRepriced, fill = null }: {
   order: Order; quote: Checkout; payingFull: boolean; onRepriced: () => void;
+  /** A pre-order still filling: how full, so the saving still to come once it fills can be shown. */
+  fill?: { joined: number; threshold: number } | null;
 }) {
   const [open, setOpen] = useState(false);
   const loyalty = useShopLoyalty(order.sellerId, order.listingId);
@@ -242,7 +245,14 @@ export function CheckoutDeals({ order, quote, payingFull, onRepriced }: {
     <div className={hasMore || quote.loyalty ? 'ckdeals' : undefined}>
       <PriceBreakdown goodsMinor={quote.goodsMinor ?? quote.itemMinor} shippingMinor={quote.shippingMinor}
         discountMinor={quote.offerDiscountMinor} applied={quote.appliedOffers} rules={rules}
-        totalMinor={quote.itemMinor} currency={quote.currency} loyalty={quote.loyaltyApplied}
+        totalMinor={quote.itemMinor} currency={quote.currency} loyalty={quote.loyaltyApplied} quantity={order.quantity}
+        ifFills={fill ? (() => {
+          const more = ifItFills({
+            unitPriceMinor: order.unitPriceMinor, quantity: order.quantity, shippingPerItemMinor: order.shipPerItemMinor,
+            shippingBands: order.shipBands, offers: rules, booked: fill.joined, lockedOfferIds: order.lockedOfferIds, paidInFull: payingFull,
+          }, fill.threshold);
+          return more ? { savedMinor: more.savedMinor, totalMinor: quote.itemMinor - more.savedMinor } : null;
+        })() : null}
         prepaySavingMinor={payingFull ? quote.prepaySavingMinor : 0} onTerms={hasMore ? () => setOpen(true) : undefined} />
       {quote.loyalty && <CheckoutLoyalty orderId={order.id} loyalty={quote.loyalty} onChanged={onRepriced} />}
       {hasMore && (

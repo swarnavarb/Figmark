@@ -14,13 +14,13 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { BackBar, canGoBack } from '../components/ScrollManager';
 import { isDirect, isLotEvent } from '@shared/fulfilment';
 import { WAITING_FOR_A_LOT, lotNo, WAITING_FOR_LOT, itemLeaveIndex, renderStepText } from '@shared/routes';
-import { awaitingAcceptance, isCancelledLike, isOpenUnpaid, isStopped, nothingAtStake, type OrderSide } from '@shared/orders';
+import { isCancelledLike, isOpenUnpaid, isStopped, nothingAtStake, type OrderSide } from '@shared/orders';
 import { DISPUTE_TOPIC_LABELS, reasonsFor } from '@shared/disputes';
 import { DISPUTE_REASON_LABELS, type OrderCheckpoint } from '@shared/enums';
 import type { BuyerReversalDetails, Order, SellerPaymentDetails } from '@shared/models';
 import {
   ApiRequestError, api,
-  type Checkout, type EvidenceDraft, type LotSummary, type OrderState, type OrderTracking,
+  type Checkout, type EvidenceDraft, type LotSummary, type OrderPreOrder, type OrderState, type OrderTracking,
 } from '../api';
 import { LotPhaseBadge, lotLabel } from '../components/LotName';
 import { Ladder } from '../components/Ladder';
@@ -38,7 +38,7 @@ import { daysLeftRange } from '@shared/step-days';
 import { useStepActs } from '../components/StepActs';
 import { ItemCard, PriceChangeNote, Svg, Urgency } from '../components/ListingBlocks';
 import type { Listing } from '@shared/models';
-import { formatDate, formatDateOrdinal, formatMoney, timeAgo } from '../format';
+import { formatDate, formatDateOrdinal, formatDateTime, formatMoney, timeAgo } from '../format';
 import { AffiliateOwed, ReferredBy } from '../components/Affiliate';
 import { MomentBanner, shopBadge, type ShareSpec } from '../components/ShareKit';
 import { OrderPhotos } from '../components/OrderPhotos';
@@ -137,7 +137,11 @@ export function OrderPage() {
   const latestLotAt = [...order.stageHistory].reverse().find(isLotEvent)?.enteredAt ?? null;
   /* The same headline the list showed for this item, so opening it never
      reads differently from the card that was tapped. */
-  const facts = factsFromOrder(order, state.actions);
+  const pre = data.listing?.preOrder ?? null;
+  const facts = {
+    ...factsFromOrder(order, state.actions),
+    preOrder: pre ? { stage: pre.released && pre.stage === 'going' ? 'released' as const : pre.stage ?? 'filling', release: pre.release ?? null } : null,
+  };
   const statusLine = state.side === 'seller'
     ? sellerStatus({ ...facts, claimOpen: Boolean(order.paymentClaim && order.paymentClaim.decision === null) })
     : buyerStatus(facts);
@@ -192,8 +196,10 @@ export function OrderPage() {
         facts={[
           { label: 'Total', value: formatMoney(orderTotalMinor(order), order.currency), tone: 'accent' },
           { label: 'Qty', value: order.quantity },
-          { label: 'Stock', value: isDirect(order) ? <><Svg name="home" size={13} /> In hand</> : <><Svg name="ship" size={13} /> Import</>, tone: isDirect(order) ? 'ok' : undefined },
-          { label: 'Status', value: !placed ? 'Not placed' : awaitingAcceptance(order) && order.paymentStatus === 'unpaid' ? 'booked' : order.status.replace(/_/g, ' '), tone: placed ? statusTone(order.status) : 'warn' },
+          pre && !pre.released
+            ? { label: 'Stock', value: <><Svg name="calendar" size={13} /> Pre-order</> }
+            : { label: 'Stock', value: isDirect(order) ? <><Svg name="home" size={13} /> In hand</> : <><Svg name="ship" size={13} /> Import</>, tone: isDirect(order) ? 'ok' as const : undefined },
+          { label: 'Status', value: !placed ? 'Not placed' : STATUS_SHORT[order.status] ?? order.status.replace(/_/g, ' '), tone: placed ? statusTone(order.status) : 'warn' },
         ]}>
         {!placed && (
           <p className="icard__note">
@@ -221,7 +227,8 @@ export function OrderPage() {
       {/* What to do about it comes before where it is: someone opening this
           screen with a payment to make should not have to scroll past a
           timeline to find the button. */}
-      <OrderActions state={state} onDone={load} />
+      {placed && !seller && pre?.slip && !isStopped(order.status) && <SlipNotice orderId={order.id} slip={pre.slip} refundable={Boolean(pre.slipRefundable)} onDone={load} />}
+      <OrderActions state={state} onDone={load} preOrder={pre} />
       {acts.dialogs}
       <OrderMoment data={data} state={state} />
       <CollectionPrompt state={state} />
@@ -389,7 +396,7 @@ export function OrderPage() {
               </span>
             </div>
             {(order.shippingMinor !== undefined || (order.appliedOffers?.length ?? 0) > 0 || (order.offerRules?.length ?? 0) > 0 || (order.loyaltyOffMinor ?? 0) > 0) && (
-              <PriceBreakdown goodsMinor={order.unitPriceMinor * order.quantity} shippingMinor={order.shippingMinor}
+              <PriceBreakdown goodsMinor={order.unitPriceMinor * order.quantity} shippingMinor={order.shippingMinor} quantity={order.quantity}
                 discountMinor={order.offerDiscountMinor} applied={order.appliedOffers} rules={order.offerRules}
                 loyalty={order.loyaltyApplied} totalMinor={orderTotalMinor(order)} currency={order.currency} />
             )}
@@ -505,7 +512,7 @@ function PromiseRow({ order }: { order: Order }) {
     <div className="kv">
       <dt>Promised delivery</dt>
       <dd>
-        {etaLabel(order.deliveryEta)}{due ? ` · by ${formatDate(due)}` : ''}
+        {etaLabel(order.deliveryEta)}{order.etaFromAt ? ' after the release' : ''}{due ? ` · by ${formatDate(due)}` : ''}{' '}
         {note && <span className={`badge ${state === 'on_time' || state === 'pending' ? 'badge--ok' : 'badge--warn'}`} style={{ marginLeft: 6 }}>{note}</span>}
       </dd>
     </div>
@@ -594,7 +601,63 @@ function ChangeLotDialog({ orderId, current, onClose, onDone }: {
  * The list comes from the server rather than being re-derived here, so a button
  * can never appear for something the API is about to refuse.
  */
-function OrderActions({ state, onDone }: { state: OrderState; onDone: () => Promise<void> }) {
+/**
+ * The release moved later after this order was placed: the new delivery date,
+ * and - where the seller allows it - a one-tap refund instead.
+ */
+function SlipNotice({ orderId, slip, refundable, onDone }: {
+  orderId: string; slip: NonNullable<OrderPreOrder['slip']>; refundable: boolean; onDone: () => Promise<void>;
+}) {
+  const toast = useToast();
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function refund() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.slipRefund(orderId);
+      toast('Order cancelled - the seller owes you a refund.', 'ok');
+      setAsking(false);
+      await onDone();
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'Could not ask for the refund.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="card card--pad stack slipnote" role="status">
+      <p className="slipnote__head">📅 <b>The release moved{slip.now ? ` to ${slip.now}` : ' later'}</b>{slip.was ? <span className="faint"> (was {slip.was})</span> : null}</p>
+      {slip.dueBy && <p className="slipnote__due">New delivery date: <b>by {formatDate(slip.dueBy)}</b></p>}
+      {refundable ? (
+        asking ? (
+          <div className="stack">
+            <p style={{ margin: 0 }}>Your order is cancelled and anything you paid goes on the seller&apos;s Refunds list. Your spot goes to someone else.</p>
+            {error && <ErrorNotice message={error} />}
+            <span className="row" style={{ flexWrap: 'wrap' }}>
+              <button type="button" className="btn btn--danger" disabled={busy} onClick={() => void refund()}>{busy ? 'Asking…' : 'Yes, refund me'}</button>
+              <button type="button" className="btn btn--quiet" disabled={busy} onClick={() => setAsking(false)}>Keep my order</button>
+            </span>
+          </div>
+        ) : (
+          <button type="button" className="btn btn--ghost" style={{ justifySelf: 'start' }} onClick={() => setAsking(true)}>
+            I&apos;d like a refund instead
+          </button>
+        )
+      ) : <p className="faint" style={{ margin: 0 }}>Happy to wait? Nothing to do - your order carries on.</p>}
+    </section>
+  );
+}
+
+/** Statuses whose plain name is too long for the facts grid. */
+const STATUS_SHORT: Partial<Record<Order['status'], string>> = {
+  payment_reversal_pending: 'Refund due',
+  cancelled_reversed: 'Refunded',
+  dispute_raised: 'In dispute',
+};
+
+function OrderActions({ state, onDone, preOrder = null }: { state: OrderState; onDone: () => Promise<void>; preOrder?: OrderPreOrder | null }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // An unpaid order is a checkout, so it opens as one. There is nothing else to
@@ -638,7 +701,7 @@ function OrderActions({ state, onDone }: { state: OrderState; onDone: () => Prom
       setReversing(false);
       setRejecting(false);
       // The big moments get a sheet of their own; the rest a quiet line.
-      if (name === 'claim' || name === 'book' || name === 'confirm') setMoment(name);
+      if (name === 'claim' || name === 'confirm') setMoment(name);
       else if (DONE_WORDS[name]) {
         haptic('success');
         toast(DONE_WORDS[name]!);
@@ -664,7 +727,7 @@ function OrderActions({ state, onDone }: { state: OrderState; onDone: () => Prom
    * action without a button can no longer produce an empty rounded rectangle.
    */
   const DRAWN_HERE = [
-    'pay', 'settle_claim', 'confirm', 'dispute', 'pay_more', 'accept', 'reject', 'cancel', 'close',
+    'pay', 'settle_claim', 'confirm', 'dispute', 'pay_more', 'reject', 'cancel', 'close',
     'submit_reversal', 'confirm_reversal_details', 'ack_reversal', 'raise_dispute', 'ack_credit_refund',
   ] as const;
   const returned = (order.credits ?? []).filter((credit) => credit.status === 'refund_pending' && credit.pendingRefund);
@@ -797,12 +860,6 @@ function OrderActions({ state, onDone }: { state: OrderState; onDone: () => Prom
                 Something is wrong
               </button>
             )}
-            {actions.includes('accept') && (
-              <button className="btn btn--ok" disabled={busy !== null}
-                onClick={() => void run('accept', () => api.acceptOrder(order.id))}>
-                {busy === 'accept' ? 'Accepting…' : `✅ Accept${order.bookingOnly ? ' booking' : ''}`}
-              </button>
-            )}
             {actions.includes('reject') && !rejecting && (
               <button type="button" className="btn btn--danger" disabled={busy !== null}
                 onClick={() => setRejecting(true)}>
@@ -907,6 +964,7 @@ function OrderActions({ state, onDone }: { state: OrderState; onDone: () => Prom
           {cancelling && (
             <CancelOrder
               order={order}
+              preOrder={Boolean(preOrder)}
               impact={state.offerImpact ?? null}
               busy={busy}
               onCancel={(body) => run('cancel', () => api.cancelOrder(order.id, body))}
@@ -929,9 +987,9 @@ function OrderActions({ state, onDone }: { state: OrderState; onDone: () => Prom
           {paying && (
             <BuyPanel
               order={order}
+              preOrder={preOrder}
               busy={busy}
               onPaid={(body) => run('claim', () => api.claimPayment(order.id, body))}
-              onBook={() => run('book', () => api.bookOrder(order.id))}
               onCancel={() => setPaying(false)}
             />
           )}
@@ -977,7 +1035,6 @@ function FirstSale({ itemName }: { itemName: string }) {
 
 /** What a toast says once an order action went through, for the ones without a sheet of their own. */
 const DONE_WORDS: Record<string, string> = {
-  accept: 'Order accepted. The buyer has been told.',
   reject: 'Order turned down. The buyer has been told.',
   close: 'Order closed.',
   cancel: 'Order cancelled.',
@@ -994,7 +1051,7 @@ const DONE_WORDS: Record<string, string> = {
 };
 
 /**
- * The sheet after the order's big steps: paid, booked, received.
+ * The sheet after the order's big steps: paid, received.
  *
  * Paid through Buyer Protection is a tick - the money is with Figmark. Paid
  * directly is an hourglass: the buyer says it was sent, and nobody has
@@ -1017,13 +1074,6 @@ function OrderMomentSheet({ name, order, sellerName, onClose }: {
           : 'Thanks for confirming it arrived.'}
         primary={{ label: '⭐ Rate the seller', onClick: () => document.getElementById('order-review')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }}
         onClose={onClose} />
-    );
-  }
-  if (name === 'book') {
-    return (
-      <SuccessMoment title="Booking sent" detail={order.itemName}
-        body="The seller confirms it, then asks you to pay. On a pre-order, your place counts as booked once they have your payment."
-        primary={{ label: 'See my order', onClick: toTop }} onClose={onClose} />
     );
   }
   if (order.paymentStatus === 'paid') {
@@ -1093,7 +1143,7 @@ function OrderMoment({ data, state }: { data: OrderTracking; state: OrderState }
     };
     return (
       <>
-        <FirstSale itemName={order.itemName} />
+        {!pre && <FirstSale itemName={order.itemName} />}
         <MomentBanner spec={spec} title={filled ? 'It filled! Tell everyone' : 'Sold! Tell your followers'}
           note="A sale is the best advert you have. Post it to your Status - it brings the next buyer, and counts for your Grow quests." />
       </>
@@ -1114,7 +1164,7 @@ function OrderMoment({ data, state }: { data: OrderTracking; state: OrderState }
       headline: 'I\'m in on this pre-order',
       caption: left > 0
         ? `I just booked a spot in this pre-order on Figmark - ${left} spot${left === 1 ? '' : 's'} left. Join me before it fills 👇`
-        : `I booked a place in this pre-order on Figmark 🎟`,
+        : `I booked a spot in this pre-order on Figmark 🎟`,
       title: 'You\'re in! Help it fill', note: 'Pre-orders ship when they fill. Every friend who joins gets it moving - and counts for your quests.',
     },
     purchased: {
@@ -1237,11 +1287,11 @@ function DisputePanel({ state }: { state: OrderState }) {
  * with what each one costs and gives up written on it, rather than a tick box
  * on a single Pay button.
  */
-function BuyPanel({ order, busy, onPaid, onBook, onCancel }: {
+function BuyPanel({ order, preOrder = null, busy, onPaid, onCancel }: {
   order: Order;
+  preOrder?: OrderPreOrder | null;
   busy: string | null;
   onPaid: (body: { reference: string; screenshot: string | null; plan?: 'full' | 'advance' }) => void | Promise<void>;
-  onBook: () => void | Promise<void>;
   onCancel: () => void;
 }) {
   const [plan, setPlan] = useState<'full' | 'advance'>('full');
@@ -1303,10 +1353,13 @@ function BuyPanel({ order, busy, onPaid, onBook, onCancel }: {
   if (quote.unavailable) {
     return (
       <div className="stack">
-        <p className="cartnote cartnote--gone"><Svg name="box" size={14} /> {quote.unavailable} It cannot be bought right now.</p>
-        <button type="button" className="btn btn--quiet" style={{ justifySelf: 'start' }} onClick={onCancel}>
-          Close
-        </button>
+        <p className="cartnote cartnote--gone"><Svg name="box" size={14} /> {quote.unavailable}</p>
+        <span className="row" style={{ flexWrap: 'wrap' }}>
+          <Link className="btn btn--ghost" to={`/listing/${order.listingId}`}>Back to the item</Link>
+          <button type="button" className="btn btn--quiet" onClick={() => void api.discardCheckout(order.id).then(() => window.dispatchEvent(new Event('figmark:cart'))).finally(() => window.history.back())}>
+            Remove from cart
+          </button>
+        </span>
       </div>
     );
   }
@@ -1346,8 +1399,10 @@ function BuyPanel({ order, busy, onPaid, onBook, onCancel }: {
 
   return (
     <div className="stack">
+      {preOrder && order.placedAt === null && <PreOrderSummary pre={preOrder} />}
       {quote.priceChange && <PriceChangeNote change={quote.priceChange} currency={quote.currency} />}
-      <CheckoutDeals order={order} quote={quote} payingFull={plan !== 'advance'} onRepriced={() => setRepriced((n) => n + 1)} />
+      <CheckoutDeals order={order} quote={quote} payingFull={plan !== 'advance'} onRepriced={() => setRepriced((n) => n + 1)}
+        fill={preOrder && preOrder.stage === 'filling' ? { joined: preOrder.joined, threshold: preOrder.threshold } : null} />
       {credit > 0 && (
         <>
           <div className="kv kv--credit">
@@ -1409,7 +1464,7 @@ function BuyPanel({ order, busy, onPaid, onBook, onCancel }: {
             : holding
             ? <>Setting it aside for you…</>
             : canPayDirect
-            ? <>We set it aside for you for {HOLD_MINUTES} minutes so nobody else can buy it while you pay. Pay <PersonLink party={quote.seller} bare /> yourself, then show them it went through. Nothing is held: if something goes wrong, a community manager can act against the seller, but cannot get your money back. Only Buyer Protection can.</>
+            ? <>{preOrder ? <>Pay <PersonLink party={quote.seller} bare /> yourself, then show them it went through - your spot counts once they confirm it arrived.</> : <>We set it aside for you for {HOLD_MINUTES} minutes so nobody else can buy it while you pay. Pay <PersonLink party={quote.seller} bare /> yourself, then show them it went through.</>} Nothing is held: if something goes wrong, a community manager can act against the seller, but cannot get your money back. Only Buyer Protection can.</>
             : <><PersonLink party={quote.seller} bare /> has not added any payment details, so there is nowhere to send the money.</>}
         </span>
         <span className="buyway__price">{formatMoney(dueNow, quote.currency)}</span>
@@ -1428,17 +1483,6 @@ function BuyPanel({ order, busy, onPaid, onBook, onCancel }: {
         </span>
         <span className="buyway__price">{formatMoney(dueNow + protectionFee, quote.currency)}</span>
       </button>
-
-      {!order.bookingOnly && (
-        <button type="button" className="buyway buyway--warm" style={{ ['--i' as string]: 2 }} onClick={() => void onBook()}>
-          <span className="buyway__icon"><Svg name="calendar" size={22} /></span>
-          <span className="buyway__title">Book</span>
-          <span className="buyway__note">
-            Payment to be done immediately as the seller confirms the availability of the item. Booking
-            itself does not count as payment.
-          </span>
-        </button>
-      )}
 
       {route === 'protected' && (
         <div className="card card--pad stack">
@@ -1873,8 +1917,10 @@ function CloseOrder({ order, busy, onCloseOrder, onClose }: {
  * instead of finishing straight away — the money needs somewhere to go
  * first.
  */
-function CancelOrder({ order, impact, busy, onCancel, onClose }: {
+function CancelOrder({ order, preOrder = false, impact, busy, onCancel, onClose }: {
   order: Order;
+  /** A pre-order spot is not stock: it simply goes back to the pre-order. */
+  preOrder?: boolean;
   /** What the buyer's other items lose if this one goes. */
   impact: { extraMinor: number; lost: string[] } | null;
   busy: string | null;
@@ -1885,7 +1931,7 @@ function CancelOrder({ order, impact, busy, onCancel, onClose }: {
   const [message, setMessage] = useState('');
   const [restock, setRestock] = useState<boolean | null>(null);
   const paid = orderMoney(order).paidMinor > 0;
-  const askStock = order.status !== 'shipped';
+  const askStock = order.status !== 'shipped' && !preOrder;
 
   return (
     <div className="stack">
@@ -2301,5 +2347,20 @@ function Stars({ value }: { value: number }) {
       {'★'.repeat(value)}
       <span className="stars__off">{'★'.repeat(5 - value)}</span>
     </span>
+  );
+}
+
+/** What a checkout for a pre-order spot is: when it comes, what if it does not fill, how full it is. */
+function PreOrderSummary({ pre }: { pre: OrderPreOrder }) {
+  const toGo = Math.max(0, pre.threshold - pre.joined);
+  return (
+    <div className="card card--pad presum">
+      <p className="presum__head">🎟 <b>Pre-order</b> · {pre.joined} of {pre.threshold} spots booked{toGo > 0 ? ` · ${toGo} to go` : ' · going ahead'}</p>
+      <ul className="presum__list">
+        <li>{pre.released ? 'Already released.' : pre.release ? <>Expected to release around <b>{pre.release}</b>.</> : 'Release date to be announced.'}</li>
+        {toGo > 0 && <li>Bookings close <b>{formatDateTime(pre.cutoffAt)}</b>. If it does not fill, you are refunded in full.</li>}
+        <li>Your spot counts as booked once the seller confirms your payment.</li>
+      </ul>
+    </div>
   );
 }

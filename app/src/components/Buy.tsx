@@ -1,3 +1,4 @@
+import { MAX_SHIPPING_BANDS, shippingModeOf, type ShippingMode } from '@shared/shipping-bands';
 import { confirmSentence } from './Ask';
 import { useState, type FormEvent, type CSSProperties } from 'react';
 import type { CreditRecord, Listing, Order, PreOrder } from '@shared/models';
@@ -217,6 +218,10 @@ export interface TermsDraft {
   shipping: 'unset' | 'free' | 'paid';
   /** In rupees, per item. */
   shippingFee: string;
+  /** How a paid shipping charge counts the quantity: each piece, one charge, or a figure for 1, 2, 3+. */
+  shippingMode: ShippingMode;
+  /** In rupees: the whole parcel for 1, 2, ... pieces, the last covering that many and more. */
+  shippingBands: string[];
   /** What the shop offers on the item, in the units the API takes. */
   offers: ListingOffer[];
   /**
@@ -229,7 +234,7 @@ export interface TermsDraft {
   spreadLater?: NewPost | null;
 }
 
-export function termsDraft(listing?: Partial<Terms & Pick<Listing, 'advancePercent' | 'advanceFlatMinor' | 'affiliate' | 'priceMinor' | 'shippingMinor' | 'offers' | 'deliveryEta'>>): TermsDraft {
+export function termsDraft(listing?: Partial<Terms & Pick<Listing, 'advancePercent' | 'advanceFlatMinor' | 'affiliate' | 'priceMinor' | 'shippingMinor' | 'shippingBands' | 'offers' | 'deliveryEta'>>): TermsDraft {
   const commission = affiliateUnitMinor(listing?.affiliate, listing?.priceMinor ?? 0);
   const off = commission > 0 ? linkDiscountMinor(listing?.affiliate) : 0;
   return {
@@ -253,14 +258,37 @@ export function termsDraft(listing?: Partial<Terms & Pick<Listing, 'advancePerce
     etaMax: listing?.deliveryEta ? String(listing.deliveryEta.maxDays) : '',
     shipping: listing?.shippingMinor == null ? 'unset' : listing.shippingMinor === 0 ? 'free' : 'paid',
     shippingFee: listing?.shippingMinor ? String(listing.shippingMinor / 100) : '',
+    shippingMode: shippingModeOf(listing?.shippingBands),
+    shippingBands: listing?.shippingBands?.length && listing.shippingBands.length > 1
+      ? listing.shippingBands.map((band) => String(band / 100))
+      : bandStarter(listing?.shippingMinor),
     offers: listing?.offers ?? [],
   };
 }
 
+/** Three steps to start from: 1, 2, 3 or more - from a per-piece fee where there is one. */
+function bandStarter(perPieceMinor: number | null | undefined): string[] {
+  const one = perPieceMinor ? perPieceMinor / 100 : 0;
+  return one ? [String(one), String(Math.round(one * 1.5)), String(Math.round(one * 2))] : ['', '', ''];
+}
+
+/** Shipping by quantity as the API takes it: null for per piece (or free, or nothing said). */
+export function shippingBandsOf(draft: Pick<TermsDraft, 'shipping' | 'shippingFee' | 'shippingMode' | 'shippingBands'>): number[] | null {
+  if (draft.shipping !== 'paid') return null;
+  if (draft.shippingMode === 'flat') return [Math.max(0, Math.round((Number(draft.shippingFee) || 0) * 100))];
+  if (draft.shippingMode === 'by_quantity') {
+    const bands = draft.shippingBands.map((band) => Math.max(0, Math.round((Number(band) || 0) * 100)));
+    return bands.length > 0 ? bands : null;
+  }
+  return null;
+}
+
 /** The shipping and offers of a draft, as the API takes them. */
-export function shippingMinorOf(draft: Pick<TermsDraft, 'shipping' | 'shippingFee'>): number | null {
+export function shippingMinorOf(draft: Pick<TermsDraft, 'shipping' | 'shippingFee'> & Partial<Pick<TermsDraft, 'shippingMode' | 'shippingBands'>>): number | null {
   if (draft.shipping === 'unset') return null;
   if (draft.shipping === 'free') return 0;
+  // By quantity: what one piece costs to ship is the first step.
+  if (draft.shippingMode === 'by_quantity' && draft.shippingBands?.length) return Math.max(0, Math.round((Number(draft.shippingBands[0]) || 0) * 100));
   return Math.max(0, Math.round((Number(draft.shippingFee) || 0) * 100));
 }
 
@@ -298,6 +326,7 @@ export function termsFromTemplate(draft: TermsDraft, terms: TemplateTerms | null
     was: null,
     shipping: terms.shippingMinor == null ? 'unset' : terms.shippingMinor === 0 ? 'free' : 'paid',
     shippingFee: terms.shippingMinor ? String(terms.shippingMinor / 100) : '',
+    shippingMode: 'per_item',
     offers: terms.offers ?? [],
     affiliate: terms.affiliateMinor != null,
     affiliateAmount: terms.affiliateMinor != null ? String(terms.affiliateMinor / 100) : draft.affiliateAmount,
@@ -348,6 +377,7 @@ export function termsBody(draft: TermsDraft) {
       ? Math.max(100, Math.round((Number(draft.affiliateOffAmount) || 0) * 100)) : null,
     deliveryEta: etaOf(draft),
     shippingMinor: shippingMinorOf(draft),
+    shippingBands: shippingBandsOf(draft),
     offers: draft.offers,
   };
 }
@@ -442,18 +472,54 @@ export function TermsFields({ value, onChange, preOrder = false, onShowPreOrder,
 
       <LBox icon="🚚" title="Shipping"
         hint={value.shipping === 'unset' ? 'Say what shipping costs. Offers are set under Offers & rewards.'
-          : value.shipping === 'free' ? 'Free shipping.' : `Shipping ₹${value.shippingFee || '—'} per item, shown beside the price - never added to it.`}>
+          : value.shipping === 'free' ? 'Free shipping.'
+          : value.shippingMode === 'flat' ? `One charge of ₹${value.shippingFee || '—'}, however many they buy.`
+          : value.shippingMode === 'by_quantity' ? `By quantity: ${value.shippingBands.map((band, i) => `${i + 1}${i === value.shippingBands.length - 1 ? '+' : ''} → ₹${band || '—'}`).join(' · ')}.`
+          : `Shipping ₹${value.shippingFee || '—'} per item, shown beside the price - never added to it.`}>
         <OptionTiles label="Shipping inside India" value={value.shipping} onChange={(shipping) => set({ shipping })}
           options={[
             { id: 'free', icon: '🎁', title: 'Free shipping' },
-            { id: 'paid', icon: '📮', title: 'Shipping extra', note: 'Per item' },
+            { id: 'paid', icon: '📮', title: 'Shipping extra', note: 'You choose how' },
           ]} />
         {value.shipping === 'paid' && (
-          <label className="field">
-            <span>Shipping per item (₹)</span>
-            <input type="number" inputMode="decimal" min="1" step="1" value={value.shippingFee} onChange={(e) => set({ shippingFee: e.target.value })} />
-            <span className="field__hint">Charged on each item. An offer under Offers &amp; rewards can make it free when buyers take more.</span>
-          </label>
+          <>
+            <OptionTiles label="When someone buys more than one" value={value.shippingMode} onChange={(shippingMode) => set({ shippingMode })}
+              options={[
+                { id: 'per_item', icon: '✖️', title: 'Charge for each', note: 'Same per piece' },
+                { id: 'flat', icon: '📦', title: 'One charge', note: 'Any quantity' },
+                { id: 'by_quantity', icon: '🪜', title: 'By quantity', note: '1, 2, 3 or more' },
+              ]} />
+            {value.shippingMode !== 'by_quantity' ? (
+              <label className="field">
+                <span>{value.shippingMode === 'flat' ? 'Shipping for the whole order (₹)' : 'Shipping per piece (₹)'}</span>
+                <input type="number" inputMode="decimal" min="1" step="1" value={value.shippingFee} onChange={(e) => set({ shippingFee: e.target.value })} />
+                <span className="field__hint">
+                  {value.shippingMode === 'flat'
+                    ? 'The same whether they buy 1 or 10.'
+                    : 'Charged on each piece: 2 pieces cost twice this. An offer under Offers & rewards can make it free when buyers take more.'}
+                </span>
+              </label>
+            ) : (
+              <div className="shipbands">
+                {value.shippingBands.map((band, index) => (
+                  <label key={index} className="field shipbands__step">
+                    <span>{index + 1}{index === value.shippingBands.length - 1 ? ' or more' : index === 0 ? ' piece' : ' pieces'} (₹ total)</span>
+                    <input type="number" inputMode="decimal" min="0" step="1" value={band}
+                      onChange={(e) => set({ shippingBands: value.shippingBands.map((entry, i) => (i === index ? e.target.value : entry)) })} />
+                  </label>
+                ))}
+                <span className="row" style={{ gap: 8 }}>
+                  {value.shippingBands.length < MAX_SHIPPING_BANDS && (
+                    <button type="button" className="btn btn--ghost btn--sm" onClick={() => set({ shippingBands: [...value.shippingBands, value.shippingBands[value.shippingBands.length - 1] ?? ''] })}>Add a step</button>
+                  )}
+                  {value.shippingBands.length > 2 && (
+                    <button type="button" className="btn btn--quiet btn--sm" onClick={() => set({ shippingBands: value.shippingBands.slice(0, -1) })}>Remove last</button>
+                  )}
+                </span>
+                <span className="field__hint">The total shipping for the whole parcel. The last step covers that many and more.</span>
+              </div>
+            )}
+          </>
         )}
         {/* Free shipping on the item and a free-shipping offer: the offer gives nothing, and it will not save. */}
         {shippingOfferClash(value.offers, shippingMinorOf(value)) && (

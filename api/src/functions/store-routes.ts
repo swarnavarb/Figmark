@@ -1040,7 +1040,10 @@ async function orderServices(request: HttpRequest, _context: InvocationContext) 
 
   const job = order.artistJob ?? null;
   const artistOwner = job ? await repository.getUserById(job.artistId) : null;
-  const artists = side === 'buyer' && !jobIsLive(job)
+  // A sealed box, or a pre-order not made yet, is not something to send to an artist.
+  const item = await repository.getListing(order.listingId);
+  const customisable = !item?.preOrder && !/sealed/i.test(`${item?.condition ?? ''} ${JSON.stringify(item?.attributes ?? {})}`);
+  const artists = side === 'buyer' && !jobIsLive(job) && customisable
     ? (await liveStores(repository, 'artist'))
       .filter((owner) => owner.artistProfile?.acceptingWork !== false && owner.id !== user.id && owner.id !== order.sellerId)
       .map((owner) => publicStore(owner, 'artist'))
