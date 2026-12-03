@@ -6,7 +6,7 @@ import { releaseDraftPhotos } from '../storage/release.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { deleteListingRoute, editListingRoute } from './catalog-routes.js';
-import { acceptOrderRoute, settleClaimRoute } from './order-routes.js';
+import { settleClaimRoute } from './order-routes.js';
 import { listingShop } from './template-routes.js';
 import { error, handler, json } from './http.js';
 
@@ -67,12 +67,10 @@ function cleanIds(raw: unknown): string[] {
 }
 
 /**
- * POST /api/me/orders/answer - say yes to several orders, or that several
- * claimed payments arrived.
+ * POST /api/me/orders/answer - say that several claimed payments arrived.
  *
- * `accept` is the seller's yes to a fresh order; `received` confirms a payment
- * the buyer says they sent. Denying a payment is not here: it needs a reason,
- * and a reason is written about one order.
+ * `received` confirms a payment the buyer says they sent. Denying a payment is
+ * not here: it needs a reason, and a reason is written about one order.
  */
 async function answerOrders(request: HttpRequest, context: InvocationContext) {
   const auth = await getAuthService();
@@ -80,15 +78,13 @@ async function answerOrders(request: HttpRequest, context: InvocationContext) {
   const body = await request.json().catch(() => null) as { ids?: unknown; action?: unknown } | null;
   const ids = cleanIds(body?.ids);
   if (ids.length === 0) return error(400, 'invalid_request', 'Name the orders to answer.');
-  if (body?.action !== 'accept' && body?.action !== 'received') {
-    return error(400, 'invalid_request', 'Say whether to accept the orders or confirm their payments.');
+  if (body?.action !== 'received') {
+    return error(400, 'invalid_request', 'Say which payments to confirm.');
   }
   const results: BatchResult[] = [];
   // One at a time: two of a shop's orders can draw on the same stock.
   for (const id of ids) {
-    results.push(body.action === 'accept'
-      ? await runOne(acceptOrderRoute as Route, request, context, id, {})
-      : await runOne(settleClaimRoute as Route, request, context, id, { accept: true }));
+    results.push(await runOne(settleClaimRoute as Route, request, context, id, { accept: true }));
   }
   return summary(results);
 }

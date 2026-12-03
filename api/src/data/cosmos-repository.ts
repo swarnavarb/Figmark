@@ -1796,7 +1796,7 @@ export class CosmosRepository implements Repository {
       .items.query<OrderFigures>({
         query:
           'SELECT c.id, c.lotId, c.sellerId, c.buyerId, c.listingId, c.status, c.paymentStatus, c.hold, c.completedAt,'
-          + ' c.protection, c.credits, c.accepted, c.paymentClaim, c.reversal, c.bookingOnly, c.payments, c.detailsCheck,'
+          + ' c.protection, c.credits, c.accepted, c.paymentClaim, c.reversal, c.payments, c.detailsCheck,'
           + ' c.placedAt, c.receivedAt, c.createdAt, c.updatedAt, c.quantity, c.unitPriceMinor, c.currency, c.checkpoints'
           + ' FROM c WHERE c.sellerId = @sellerId',
         parameters: [{ name: '@sellerId', value: sellerId }],
@@ -2434,7 +2434,7 @@ export class CosmosRepository implements Repository {
         const next = takePieces(current, order, new Date().toISOString());
         return next && {
           ...next,
-          soldCount: (current.soldCount ?? 0) + (order.bookingOnly ? 0 : order.pieces.length),
+          soldCount: (current.soldCount ?? 0) + order.pieces.length,
           updatedAt: new Date().toISOString(),
         };
       }
@@ -2450,7 +2450,7 @@ export class CosmosRepository implements Repository {
           ? { ...current.preOrder, filledCount: current.preOrder.filledCount + order.quantity }
           : null,
         // A booking holds the stock but is not a sale until the seller says yes.
-        soldCount: (current.soldCount ?? 0) + (order.bookingOnly ? 0 : order.quantity),
+        soldCount: (current.soldCount ?? 0) + order.quantity,
         updatedAt: new Date().toISOString(),
       };
     });

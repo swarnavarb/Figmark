@@ -5,7 +5,7 @@ import { awaitingLot, inLot, isDirect, lotIsDone } from '../../../shared/fulfilm
 import { currentStepOf, itemStepOn, lotEndIndex, lotNo, lotNumberFrom, lotOffset, renderStepText, routeOf, type RouteStep, ticksOf } from '../../../shared/routes.js';
 import { cardButtons, holdsLotBack, ladderBeforeLot, serialButtons, withLastMile, withReceivedAs } from '../../../shared/buttons.js';
 import { accessFor, can, managerEntry, type StoreAccess } from '../../../shared/stores.js';
-import { actionsFor, awaitingAcceptance, disputeSubjects, isCancelledLike, isPlaced } from '../../../shared/orders.js';
+import { actionsFor, disputeSubjects, isCancelledLike, isPlaced } from '../../../shared/orders.js';
 import { creditIsLive, creditLeft, expiresSoon, isExpired, isLowStock, keptCreditMinor, orderMoney } from '../../../shared/payments.js';
 import { orderTotalMinor } from '../../../shared/service-stores.js';
 import { payoutsOf } from '../../../shared/payouts.js';
@@ -511,14 +511,12 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
        * template once, and the buyer's whole journey is configured.
        */
       lotRouteId: listing?.lotRouteId ?? null,
-      /** Whether the buyer chose Book: no charge yet, waiting on acceptance. */
-      bookingOnly: order.bookingOnly ?? false,
       accepted: order.accepted ?? false,
       cancelReason: order.cancelReason ?? null,
       reversal: order.reversal ?? null,
       /** From the one shared rule, so this card never offers a button the
        *  server would refuse. */
-      canAccept: actions.includes('accept'),
+      canReject: actions.includes('reject'),
       canCancel: actions.includes('cancel'),
     };
   };
@@ -539,7 +537,7 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
   const placed = orders
     // The same rule that draws the Accept button, so an order or booking is in
     // this pile exactly when the seller has a yes or no to give on it.
-    .filter((order) => actionsFor(order, storeId).includes('accept'))
+    .filter((order) => actionsFor(order, storeId).includes('reject'))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 
   /*
@@ -697,9 +695,7 @@ async function sellDashboard(request: HttpRequest, _context: InvocationContext) 
   const monthAgo = new Date(now - 30 * dayMs).toISOString();
   const twoMonthsAgo = new Date(now - 60 * dayMs).toISOString();
   const placed = figures.filter((order) => isPlaced(order));
-  // A booking the seller has not yet said yes to is a promise, not a sale.
-  const sold = placed.filter((order) => !isCancelledLike(order.status) && order.status !== 'cancelled_reversed'
-    && !awaitingAcceptance(order));
+  const sold = placed.filter((order) => !isCancelledLike(order.status) && order.status !== 'cancelled_reversed');
   const value = (order: (typeof figures)[number]) => order.quantity * order.unitPriceMinor;
   const recent = sold.filter((order) => order.createdAt >= monthAgo);
   const before = sold.filter((order) => order.createdAt >= twoMonthsAgo && order.createdAt < monthAgo);
@@ -710,7 +706,7 @@ async function sellDashboard(request: HttpRequest, _context: InvocationContext) 
   const waiting = seesOrders
     ? figures.filter((order) => !isFinished(order) && (
       ((order.paymentStatus === 'claimed' || order.status === 'payment_reversal_pending') && !isCancelledLike(order.status))
-      || actionsFor(order, storeId).includes('accept')))
+      || actionsFor(order, storeId).includes('reject')))
     : null;
   const ordersNoLot = figures.filter((order) => !isFinished(order) && awaitingLot(order)).length;
   const listingsNoLot = onSale.filter((listing) => !listing.lotId && listing.sourcing === 'import').length;

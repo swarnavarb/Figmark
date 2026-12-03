@@ -29,6 +29,31 @@ export const WAITLIST_DECIDE_DAYS = 7;
 export const waitlistDecideBy = (preOrder: Pick<PreOrder, 'cutoffAt'>): string =>
   new Date(Date.parse(preOrder.cutoffAt) + WAITLIST_DECIDE_DAYS * 86_400_000).toISOString();
 
+/** Somebody accepted after the seller's payment window has passed still gets this long. */
+export const WAITLIST_LATE_PAY_HOURS = 24;
+
+/** The choices a seller has for how long accepted waitlist buyers get to pay. 0 is until bookings close. */
+export const WAITLIST_PAY_CHOICES: readonly number[] = [0, 24, 48, 72, 168];
+
+/** "Until bookings close", "1 day after bookings close"... */
+export function waitlistPayLabel(hours: number | null | undefined): string {
+  if (!hours) return 'Until bookings close';
+  const days = hours / 24;
+  return Number.isInteger(days) ? `${days} day${days === 1 ? '' : 's'} after bookings close` : `${hours} hours after bookings close`;
+}
+
+/**
+ * When somebody accepted off the waitlist now must pay by: the seller's window
+ * (bookings close, plus any extra time they chose), or - accepted after that -
+ * WAITLIST_LATE_PAY_HOURS from now. Never past the seller's 7-day window to
+ * decide, when that is later than the late-pay grace.
+ */
+export function waitlistPayBy(preOrder: Pick<PreOrder, 'cutoffAt' | 'waitlistPayHours'>, now: Date = new Date()): string {
+  const windowEnds = Date.parse(preOrder.cutoffAt) + Math.max(0, preOrder.waitlistPayHours ?? 0) * 3_600_000;
+  const late = now.getTime() + WAITLIST_LATE_PAY_HOURS * 3_600_000;
+  return new Date(windowEnds > late ? windowEnds : late).toISOString();
+}
+
 /** How long a seller has to decide about a short campaign before it cancels itself. */
 export const DECISION_HOURS = 72;
 
@@ -81,6 +106,13 @@ export interface PreOrderView {
   releaseAt: string | null;
   /** The item is already released. */
   released: boolean;
+  /** How long accepted waitlist buyers get to pay (0: until bookings close). */
+  waitlistPayHours: number;
+  /** Buyers may take a refund instead when the release moves later. */
+  slipRefund: boolean;
+  /** When the release last moved later, and from what - for the "new date" notice on orders. */
+  releaseSlippedAt: string | null;
+  releaseWasAt: string | null;
 }
 
 export const shortRuleOf = (preOrder: Pick<PreOrder, 'whenShort'>): PreOrderShortRule => preOrder.whenShort ?? 'cancel';
@@ -193,6 +225,10 @@ export function preOrderView(
     proceededShort: Boolean(preOrder.proceededShortAt),
     releaseAt: preOrder.released ? null : preOrder.releaseAt ?? null,
     released: preOrder.released === true,
+    waitlistPayHours: preOrder.waitlistPayHours ?? 0,
+    slipRefund: preOrder.slipRefund === true,
+    releaseSlippedAt: preOrder.releaseSlippedAt ?? null,
+    releaseWasAt: preOrder.releaseWasAt ?? null,
   };
 }
 

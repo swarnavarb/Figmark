@@ -492,7 +492,7 @@ export class MemoryRepository implements Repository {
       const next = takePieces(listing, order, new Date().toISOString());
       if (!next) return false;
       Object.assign(listing, next, {
-        soldCount: (listing.soldCount ?? 0) + (order.bookingOnly ? 0 : order.pieces.length),
+        soldCount: (listing.soldCount ?? 0) + order.pieces.length,
         updatedAt: new Date().toISOString(),
       });
       return true;
@@ -508,7 +508,7 @@ export class MemoryRepository implements Repository {
       // order rather than being counted at read time.
       if (listing.preOrder) listing.preOrder.filledCount += order.quantity;
       // A booking holds the stock but is not a sale until the seller says yes.
-      if (!order.bookingOnly) listing.soldCount = (listing.soldCount ?? 0) + order.quantity;
+      listing.soldCount = (listing.soldCount ?? 0) + order.quantity;
     }
     return true;
   }

@@ -4,7 +4,7 @@ import { inLot, isDirect } from '@shared/fulfilment';
 import { useNavigate } from 'react-router-dom';
 import { ReceivedDialog } from './ReceivedDialog';
 import type { OrderCheckpoint } from '@shared/enums';
-import { NOT_ACCEPTED_MESSAGE, awaitingAcceptance, isStopped, owedMinor } from '@shared/orders';
+import { isStopped, owedMinor } from '@shared/orders';
 import { stepButtonLabel, stepTickKey, ticksOf, type RouteStep, type StepAssignee } from '@shared/routes';
 import { ApiRequestError, api, type OrderState } from '../api';
 import { formatDate, formatMoney } from '../format';
@@ -233,11 +233,6 @@ export function useStepActs(
       }
       const pressed = pressedNow(checkpoint);
       const { state: shown, undoable } = buttonStateAt(steps, index, current, at.next, pressedNow);
-      // A booking the seller has not accepted cannot be shipped or handed
-      // over; the Accept button above is the way forward.
-      if (shown === 'next' && (checkpoint === 'dispatched' || checkpoint === 'delivered') && awaitingAcceptance(order!)) {
-        return <span className="field__hint">{NOT_ACCEPTED_MESSAGE}</span>;
-      }
       /* Undoing is not offered where it would undo something else too: a
          dispatch once delivered, a delivery the buyer has already confirmed. */
       const frozen = pressed && ((checkpoint === 'dispatched' && delivered) || (checkpoint === 'delivered' && (received || released)));

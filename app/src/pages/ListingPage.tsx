@@ -31,7 +31,9 @@ import { confirmLabel } from '@shared/customers';
 import { FillKey, FillMeter } from '../components/FillMeter';
 import { brandHueFor, daysUntil, formatDate, formatDateTime, formatMoney, timeAgo } from '../format';
 import { PreOrderRules, ReleaseFields, isoInDays } from '../components/ListingForm';
-import { FULL_RULE_LABELS, SHORT_RULE_LABELS, allowsMultiple, isTakingBookings, monthIso, monthOf, releaseLine, releaseWindow, waitlistDecideBy } from '@shared/preorder';
+import { FULL_RULE_LABELS, SHORT_RULE_LABELS, allowsMultiple, isTakingBookings, monthIso, monthOf, releaseLine, releaseWindow, waitlistDecideBy, waitlistPayLabel } from '@shared/preorder';
+import { PRE_BUTTON, PRE_CHIP, PreStatusLine, PriceMath, preModeOf, type PreMode } from '../components/PreOrderBits';
+import { ifItFills, priceLine } from '../preorderPrice';
 import { useSession } from '../session';
 import { shopStatusMessage } from '@shared/shop-status';
 import { advanceDueMinor, hasAdvance, isExpired, isMultiple } from '@shared/payments';
@@ -78,6 +80,9 @@ export function ListingPage() {
   /** What the last press said, and whether it went through. */
   const [action, setAction] = useState<{ text: string; ok: boolean } | null>(null);
   const [quantity, setQuantity] = useState(1);
+  const { confirm, dialog: confirmDialog } = useConfirm();
+  // The most that can be bought right now, worked out further down; read when buying.
+  const maxQuantityRef = useRef(20);
   /** The offer whose details and terms are open, from the row or the wholesale callout. */
   const [busy, setBusy] = useState(false);
   /** On a listing sold piece by piece, "Pick & buy" (or the shop's "See the listings") opens the photo to pick from, as a popup. */
@@ -200,7 +205,7 @@ export function ListingPage() {
   const buy = () =>
     byPiece ? openBoard() : run('', async () => {
       haptic();
-      const placed = await api.order(listing.id, quantity, via, ref, fromPost);
+      const placed = await api.order(listing.id, Math.min(quantity, maxQuantityRef.current), via, ref, fromPost);
       navigate(`/order/${placed.order.id}`);
     });
   // Pieces ticked on the photo: one checkout for all of them, or the cart.
@@ -222,7 +227,7 @@ export function ListingPage() {
   const addToCart = () =>
     byPiece ? openBoard() : run('', async () => {
       haptic();
-      await api.order(listing.id, quantity, via, ref, fromPost);
+      await api.order(listing.id, Math.min(quantity, maxQuantityRef.current), via, ref, fromPost);
       window.dispatchEvent(new Event('figmark:cart'));
       toast(`${listing.title} is in your cart.`, 'ok');
     });
@@ -253,37 +258,55 @@ export function ListingPage() {
   // A full pre-order with the waitlist on: buyers join the waitlist instead of
   // buying, until the seller accepts them - then they buy their place.
   const pre = data.preOrder;
-  // Places nobody has: not booked, and not held by an order waiting on payment.
+  // Spots nobody has: not booked, and not held by an order waiting on payment.
   const placesLeft = pre ? Math.max(0, pre.preOrder.toGo - pre.preOrder.awaitingCount) : 0;
-  // A pre-order: one place each unless the seller allows more - never past the
-  // places left while a waitlist waits behind them, and an accepted buyer buys
+  const accepted = Boolean(pre?.mine?.accepted);
+  // What a buyer can do with this pre-order right now - one answer, so the
+  // chip, the status line and the button never disagree.
+  const preMode: PreMode | null = !listing.preOrder || !pre ? null : preModeOf(pre, listing.preOrder, placesLeft, data.isOwn);
+  // A pre-order: one spot each unless the seller allows more - never past the
+  // spots left while a waitlist waits behind them, and an accepted buyer buys
   // what they were accepted for. Anything else: up to what is left.
   const maxQuantity = listing.preOrder
     ? !allowsMultiple(listing.preOrder) ? 1
-      : pre?.mine?.accepted ? Math.max(1, pre.mine.units - pre.mine.booked)
-      : pre && pre.preOrder.whenFull === 'waitlist' && placesLeft > 0 ? Math.min(20, placesLeft)
+      : accepted ? Math.max(1, pre?.mine?.acceptedUnits ?? 1)
+      : pre && pre.preOrder.whenFull !== 'keep_open' ? Math.max(1, Math.min(20, placesLeft))
       : 20
     : isMultiple(listing) ? 20 : Math.min(20, listing.quantityAvailable);
-  const waitlistMode = Boolean(
-    pre && !data.isOwn && pre.preOrder.whenFull === 'waitlist' && !pre.mine?.accepted
-    && (pre.preOrder.state === 'called' || pre.preOrder.state === 'going')
-    && pre.preOrder.committed >= pre.preOrder.fillThreshold
-    && Date.parse(pre.preOrder.cutoffAt) > Date.now(),
-  );
-  // Bookings closed: nobody new can book - only somebody the seller accepted can still buy.
-  const bookingsClosed = Boolean(
-    listing.preOrder && pre && !data.isOwn && !pre.mine?.accepted
-    && (pre.preOrder.state === 'closed' || Date.parse(pre.preOrder.cutoffAt) <= Date.now()),
-  );
+  // Never more than can be bought: a stepper left at 3 when 2 are free is a dead end at checkout.
+  const qty = Math.min(quantity, maxQuantity);
+  maxQuantityRef.current = maxQuantity;
+  const waitlistMode = preMode === 'waitlist';
+  // Bookings closed, paused, or full with nobody more taken: nothing to buy.
+  const bookingsClosed = preMode === 'closed' || preMode === 'deciding' || preMode === 'full' || preMode === 'held';
   const onWaitlist = pre?.mine?.waitlisted ?? null;
   const toggleWaitlist = () =>
     run('', async () => {
+      // Leaving gives up a place in line, so it is asked once - a double tap should not lose it.
+      if (onWaitlist && !(await confirm({ title: 'Leave the waitlist?', body: `You are #${onWaitlist} in line. If you leave and join again, you go to the back.`, action: 'Leave the waitlist', danger: true }))) return;
       haptic();
-      const roster = await api.toggleWaitlist(listing.id, quantity);
+      const roster = await api.toggleWaitlist(listing.id, qty);
       setData((prev) => (prev ? { ...prev, preOrder: roster } : prev));
       toast(roster.mine?.waitlisted ? `You are on the waitlist, #${roster.mine.waitlisted}.` : 'You left the waitlist.', 'ok');
     });
   const waitlistLabel = onWaitlist ? `On the waitlist · #${onWaitlist}` : 'Join the waitlist';
+  // The money, as the server will work it out: price × quantity, the offer, shipping, and - while it fills - what filling saves.
+  const linePrice = priceLine({
+    unitPriceMinor: Math.max(100, listing.priceMinor - linkOff), quantity: qty,
+    shippingPerItemMinor: listing.shippingMinor, shippingBands: listing.shippingBands, offers: listing.offers,
+    filled: Boolean(listing.preOrder?.filledAt || listing.preOrder?.proceededShortAt), booked: pre?.preOrder.committed ?? 0,
+  });
+  const fills = listing.preOrder && pre && (pre.preOrder.state === 'open' || pre.preOrder.state === 'nearly')
+    ? ifItFills({
+        unitPriceMinor: Math.max(100, listing.priceMinor - linkOff), quantity: qty,
+        shippingPerItemMinor: listing.shippingMinor, shippingBands: listing.shippingBands, offers: listing.offers,
+        booked: pre.preOrder.committed,
+      }, pre.preOrder.fillThreshold)
+    : null;
+  const unitWord = listing.preOrder ? (qty === 1 ? 'spot' : 'spots') : (qty === 1 ? 'item' : 'items');
+  const buyLabel = listing.preOrder
+    ? `${accepted ? 'Pay for' : 'Buy'} ${qty} ${unitWord} · ${formatMoney(linePrice.totalMinor, listing.currency)}`
+    : `Buy now · ${formatMoney(linePrice.totalMinor, listing.currency)}`;
 
   const buyBox = (
     <div className="buybox rise" style={{ ['--i' as string]: 1 }} ref={boxRef}>
@@ -296,19 +319,15 @@ export function ListingPage() {
         ) : <span className="buybox__price">{byPiece && <small className="buybox__from">from </small>}{formatMoney(listing.priceMinor, listing.currency)}</span>}
         {/* Places nobody can book are not "left": once bookings close the count
             would only contradict the "Bookings closed" button below it. */}
-        {listing.preOrder && pre && bookingsClosed && placesLeft > 0
-          ? null
-          : listing.preOrder && pre
-          ? <span className={`pochip${placesLeft > 0 ? ' pochip--left' : ''}`}>
-              {placesLeft > 0 ? `🎟 ${placesLeft} place${placesLeft === 1 ? '' : 's'} left`
-                : pre.preOrder.toGo > 0 ? '⏳ Waiting on payments' : '✅ Fully booked'}
-            </span>
+        {listing.preOrder && pre && preMode
+          ? <span className={`pochip pochip--${preMode}`}>{PRE_CHIP[preMode](placesLeft)}</span>
           : byPiece && listing.quantityAvailable > 0
           ? <span className="badge badge--accent">{piecesCount(pieces)}</span>
           : isMultiple(listing) || listing.quantityAvailable > 0
           ? <StockChip listing={listing} />
           : <span className="badge badge--danger">Sold out</span>}
       </div>
+      {pre && preMode && <PreStatusLine pre={pre} mode={preMode} placesLeft={placesLeft} own={data.isOwn} />}
       {/* When it comes, as two small facts rather than one long sentence. A
           pre-order waiting on its release counts the days from then, in a
           window, never a day. */}
@@ -340,13 +359,13 @@ export function ListingPage() {
         );
       })()}
       {/* Shipping is said beside the price and never added to it. */}
-      <ShippingLine shippingMinor={listing.shippingMinor} offers={listing.offers} currency={listing.currency} />
+      <ShippingLine shippingMinor={listing.shippingMinor} offers={listing.offers} currency={listing.currency} bands={listing.shippingBands} />
       {hasAdvance(listing) ? (
         <p className="buybox__adv">
           <Svg name="coin" size={15} />
           <span>
-            Book with <b>{formatMoney(advanceDueMinor(listing.priceMinor, listing), listing.currency)}</b>
-            {listing.advanceFlatMinor ? ' per item' : ` (${listing.advancePercent}%)`} now, the rest later
+            {listing.preOrder ? 'Deposit' : 'Book with'} <b>{formatMoney(advanceDueMinor(listing.priceMinor, listing), listing.currency)}</b>
+            {listing.advanceFlatMinor ? (listing.preOrder ? ' per spot' : ' per item') : ` (${listing.advancePercent}%)`} now, the rest {listing.preOrder ? 'when it goes ahead' : 'later'}
           </span>
         </p>
       ) : null}
@@ -398,18 +417,18 @@ export function ListingPage() {
         </div>
       ) : listing.status === 'archived' ? (
         <p className="notice notice--warn">The seller has taken this item down. It can no longer be bought.</p>
-      ) : isExpired(listing) ? (
+      ) : isExpired(listing) && !(listing.preOrder && accepted) && !listing.preOrder ? (
         <p className="notice notice--warn">This item has expired and can no longer be bought.</p>
       ) : byPiece && !shut ? null : (
         <div className="buybox__acts">
           {/* More than one to be had: how many, before the checkout opens. */}
-          {maxQuantity > 1 && !byPiece && (
+          {maxQuantity > 1 && !byPiece && !bookingsClosed && (
             <span className="qtystep" role="group" aria-label="Quantity">
-              <button type="button" onClick={() => setQuantity((n) => Math.max(1, n - 1))}
-                disabled={busy || quantity <= 1} aria-label="One fewer">−</button>
-              <b aria-live="polite">{quantity}</b>
-              <button type="button" onClick={() => setQuantity((n) => Math.min(maxQuantity, n + 1))}
-                disabled={busy || quantity >= maxQuantity} aria-label="One more">+</button>
+              <button type="button" onClick={() => setQuantity(Math.max(1, qty - 1))}
+                disabled={busy || qty <= 1} aria-label="One fewer">−</button>
+              <b aria-live="polite">{qty}</b>
+              <button type="button" onClick={() => setQuantity(Math.min(maxQuantity, qty + 1))}
+                disabled={busy || qty >= maxQuantity} aria-label="One more">+</button>
             </span>
           )}
           {/* No purchase on an expired item. The server refuses it too. */}
@@ -419,7 +438,7 @@ export function ListingPage() {
               {shut.state === 'paused' ? 'Orders paused' : 'Shop closed'}
             </button>
           ) : byPiece ? null : bookingsClosed ? (
-            <button className="btn btn--lg buybox__buy is-shut" disabled>Bookings closed</button>
+            <button className="btn btn--lg buybox__buy is-shut" disabled>{PRE_BUTTON[preMode!]}</button>
           ) : waitlistMode ? (
             <button className={`btn btn--lg buybox__buy${onWaitlist ? ' btn--ghost' : ''}${lock}`}
               onClick={gate(() => toggleWaitlist(), 'Sign in to join the waitlist.')} disabled={busy}>
@@ -428,7 +447,7 @@ export function ListingPage() {
           ) : (
             <button className={`btn btn--lg buybox__buy${lock}${heldByOther ? ' is-shut' : ''}`} onClick={gate(() => buy(), 'Sign in to buy this item.')}
               disabled={busy || !inStock || heldByOther}>
-              {busy ? <span className="buybox__opening">Working on it</span> : heldByOther ? 'Someone is buying this' : <>{lockMark}{listing.preOrder ? (pre?.mine?.accepted ? 'Buy your place' : 'Buy a place now') : 'Buy now'}</>}
+              {busy ? <span className="buybox__opening">Working on it</span> : heldByOther ? 'Someone is buying this' : <>{lockMark}{buyLabel}</>}
             </button>
           )}
           {!shut && !byPiece && !waitlistMode && !bookingsClosed && (
@@ -442,9 +461,17 @@ export function ListingPage() {
       {waitlistMode && !shut && (
         <p className="buybox__note faint">
           {onWaitlist
-            ? 'Every place is booked. The seller will accept or reject you; tap again to leave the waitlist.'
-            : 'Every place is booked. Join the waitlist and the seller can accept you - nothing is charged until you buy.'}
+            ? `Every spot is booked. You are #${onWaitlist} in line - the seller accepts in order, and you hear the moment you move up.`
+            : `Every spot is booked. Join the waitlist and the seller can accept you - nothing is charged until you buy.${pre?.preOrder.waitlistPayHours ? ` If accepted, you have until ${waitlistPayLabel(pre.preOrder.waitlistPayHours).toLowerCase()} to pay.` : ' If accepted, you pay before bookings close.'}`}
         </p>
+      )}
+      {/* The sum, shown before anybody presses anything. */}
+      {!data.isOwn && !waitlistMode && !bookingsClosed && !byPiece && (qty > 1 || linePrice.discountMinor > 0 || linePrice.shippingMinor > 0 || fills) && (
+        <PriceMath price={linePrice} quantity={qty} unitMinor={Math.max(100, listing.priceMinor - linkOff)} currency={listing.currency}
+          fills={fills} spot={Boolean(listing.preOrder)} fillAt={pre?.preOrder.fillThreshold} />
+      )}
+      {accepted && pre?.mine?.dueAt && (
+        <p className="notice notice--warn buybox__dibs">⏰ <b>The seller accepted you.</b> Pay for {pre.mine.acceptedUnits === 1 ? 'your spot' : `your ${pre.mine.acceptedUnits} spots`} by <b>{formatDateTime(pre.mine.dueAt)}</b>, or {pre.mine.acceptedUnits === 1 ? 'it goes' : 'they go'} to the next buyer.</p>
       )}
       {/* Nobody can buy right now, but the items in the photo can still be looked at. */}
       {byPiece && photos[0] && !data.isOwn && (!buyable || shut) && (
@@ -524,6 +551,7 @@ export function ListingPage() {
       {/* Back to where they were - filters, search and scroll - when they came
           from inside the app; a link opened cold goes to the catalogue. */}
       <BackLink to="/">{listing.category || 'Item'}</BackLink>
+      {confirmDialog}
 
       <div className="detail">
         <div>
@@ -613,7 +641,7 @@ export function ListingPage() {
                 canJoin={!data.isOwn}
                 shut={shut ? shopStatusMessage(shut) : null}
                 canRun={data.isOwn}
-                onChange={(roster) => setData((prev) => (prev ? { ...prev, preOrder: roster } : prev))}
+                onChange={(roster) => setData((prev) => (prev ? { ...prev, preOrder: roster, listing: withView(prev.listing, roster) } : prev))}
               />
             )}
             {/* A price made for one buyer is not a price to pass round. */}
@@ -678,7 +706,7 @@ export function ListingPage() {
             </div>
           </div>
 
-          <ListingPosts listingId={listing.id} sellerId={listing.sellerId} posts={comments}
+          <ListingPosts listingId={listing.id} preOrder={Boolean(listing.preOrder)} sellerId={listing.sellerId} posts={comments}
             shopName={seller?.storefrontName} dnaId={listing.privateFor ? null : dnaId}
             onChange={(posts) => setData((prev) => (prev ? { ...prev, comments: posts } : prev))} />
         </div>
@@ -818,7 +846,7 @@ export function ListingPage() {
           ) : (
             <button type="button" className={`btn buybar__buy${lock}`} onClick={byPiece ? openBoard : gate(() => buy(), 'Sign in to buy this item.')}
               disabled={busy || !inStock}>
-              {inStock ? (listing.preOrder ? (pre?.mine?.accepted ? 'Buy your place' : 'Buy a place') : byPiece ? 'Pick & buy' : 'Buy now') : 'Sold out'}
+              {inStock ? (listing.preOrder ? (pre?.mine?.accepted ? 'Buy your spot' : 'Buy a spot') : byPiece ? 'Pick & buy' : 'Buy now') : 'Sold out'}
             </button>
           )}
         </div>,
@@ -879,7 +907,7 @@ function PreOrderPanel({
     called: { tone: 'ok', label: 'Going ahead' },
     going: { tone: 'ok', label: 'Going ahead' },
     deciding: { tone: 'warn', label: 'Seller deciding' },
-    closed: { tone: 'danger', label: view.committed >= view.fillThreshold ? 'Called off' : "Didn't fill" },
+    closed: { tone: 'danger', label: view.committed >= view.fillThreshold ? 'Called off' : 'Closed' },
   };
   const badge = BADGE[view.state];
 
@@ -895,7 +923,7 @@ function PreOrderPanel({
             {waitlistOn && view.state !== 'closed' && (
               <span className="pocard__wait"><Svg name="clock" size={12} /> {view.waitlistCount} on the waitlist</span>
             )}
-            {view.state !== 'closed' && view.committed < view.fillThreshold && (
+            {(view.state === 'open' || view.state === 'nearly') && view.committed < view.fillThreshold && (
               <span className="pocard__togo">{view.fillThreshold - view.committed} more to go</span>
             )}
           </span>
@@ -938,43 +966,44 @@ function PreOrderPanel({
               ? `The seller is going ahead with the ${view.committed} booked.`
               : `It reached ${view.fillThreshold}, so the seller is placing the order.`}
             {estimatedDispatchAt && ` Ships around ${formatDate(estimatedDispatchAt)}.`}
-            {waitlistOn && ' New buyers join the waitlist, and the seller accepts or rejects each one.'}
+            {waitlistOn && Date.parse(view.cutoffAt) > Date.now() && ' New buyers join the waitlist, and the seller accepts or rejects each one.'}
             {view.whenFull === 'close' && ' The seller is not taking more.'}
           </>
         ) : (
           <>
-            The seller places the order at {view.fillThreshold} bookings. A place counts as booked once the
-            seller has your payment; if it does not fill, it is refunded in full.{view.whenShort === 'proceed' && ' If it is short at the close, the seller goes ahead anyway.'}
-            {waitlistOn && ' Once every place is booked, newcomers join a waitlist.'}
+            The seller orders it once {view.fillThreshold} spots are booked. A spot counts as booked once the
+            seller has your payment; if it does not fill, you are refunded in full.{view.whenShort === 'proceed' && ' If it is short at the close, the seller goes ahead anyway.'}
+            {waitlistOn && ' Once every spot is booked, newcomers join a waitlist.'}
+            {view.whenFull === 'close' && ' Once every spot is booked, it stops taking anyone.'}
           </>
         )}
       </p>
 
       {mine && mine.booked > 0 && (
         <p className="notice notice--ok">
-          You have booked {mine.booked} place{mine.booked === 1 ? '' : 's'}.
+          You have booked {mine.booked} spot{mine.booked === 1 ? '' : 's'}.
         </p>
       )}
       {mine && mine.awaitingPayment > 0 && (
         <p className="notice notice--warn">
-          {mine.awaitingPayment} place{mine.awaitingPayment === 1 ? ' is' : 's are'} waiting on payment. A place counts
+          {mine.awaitingPayment} spot{mine.awaitingPayment === 1 ? ' is' : 's are'} waiting on payment. A spot counts
           as booked once the seller has received your payment.
         </p>
       )}
       {mine?.accepted && (
         <p className="notice notice--warn pocard__urgent">
-          <b>The seller accepted you - pay now.</b> Your place is held, not booked: it counts once the seller has
-          your payment. If you do not pay, it goes to the next buyer on the waitlist.
+          <b>The seller accepted you - pay{mine.dueAt ? ` by ${formatDateTime(mine.dueAt)}` : ' now'}.</b> {(mine.acceptedUnits ?? 1) === 1 ? 'Your spot is' : `Your ${mine.acceptedUnits} spots are`} held, not booked: it counts once the seller has
+          your payment. If you do not pay in time, it goes to the next buyer on the waitlist.
         </p>
       )}
       {mine?.waitlisted && (
         <p className="notice notice--info">
-          You are #{mine.waitlisted} on the waitlist. The seller will accept or reject you.
+          You are #{mine.waitlisted} on the waitlist. The seller accepts in order - you are told when you move up.
         </p>
       )}
 
       {canRun && view.state !== 'closed' && (
-        <PreOrderControls listingId={listingId} view={view} waitlist={roster.waitlist ?? []} onChange={onChange} />
+        <PreOrderControls listingId={listingId} view={view} waitlist={roster.waitlist ?? []} seller={roster.seller ?? null} onChange={onChange} />
       )}
       {/* Closed, or past its cutoff with nothing left to decide: a new run, on this same listing. */}
       {canRun && (view.state === 'closed' || (Date.parse(view.cutoffAt) <= Date.now() && view.state !== 'deciding')) && (
@@ -996,6 +1025,7 @@ function ReopenBookings({ listingId, onChange }: { listingId: string; onChange: 
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   async function reopen() {
+    if (!(Number(days) >= 1)) { setProblem('Say how many days bookings stay open - 1 or more.'); return; }
     setBusy(true);
     setProblem(null);
     try {
@@ -1032,8 +1062,9 @@ function ReopenBookings({ listingId, onChange }: { listingId: string; onChange: 
  * Every one of these is told to the people in it by the server, so nothing
  * here has to say "remember to let your buyers know".
  */
-function PreOrderControls({ listingId, view, waitlist, onChange }: {
+function PreOrderControls({ listingId, view, waitlist, seller, onChange }: {
   listingId: string;
+  seller: PreOrderRoster['seller'];
   view: PreOrderRoster['preOrder'];
   /** Everybody waiting, oldest first, to accept or reject one at a time. */
   waitlist: WaitlistEntry[];
@@ -1050,6 +1081,10 @@ function PreOrderControls({ listingId, view, waitlist, onChange }: {
   const [allowMultiple, setAllowMultiple] = useState(view.allowMultiple);
   const [release, setRelease] = useState(monthOf(view.releaseAt));
   const [released, setReleased] = useState(view.released);
+  const [waitlistPayHours, setWaitlistPayHours] = useState(view.waitlistPayHours);
+  const [slipRefund, setSlipRefund] = useState(view.slipRefund);
+  const [callingOff, setCallingOff] = useState(false);
+  const [offReason, setOffReason] = useState('');
   const [extendDays, setExtendDays] = useState('7');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -1073,6 +1108,8 @@ function PreOrderControls({ listingId, view, waitlist, onChange }: {
     whenShort,
     whenFull,
     ...(allowMultiple !== view.allowMultiple ? { allowMultiple } : {}),
+    ...(waitlistPayHours !== view.waitlistPayHours ? { waitlistPayHours } : {}),
+    ...(slipRefund !== view.slipRefund ? { slipRefund } : {}),
     // Release and delivery can move at any time: launches slip.
     ...(released !== view.released ? { released } : {}),
     ...(!released && release !== releaseWas ? { releaseAt: release ? monthIso(release) : null } : {}),
@@ -1082,14 +1119,24 @@ function PreOrderControls({ listingId, view, waitlist, onChange }: {
       ...(Number(days) !== Math.max(1, daysUntil(view.cutoffAt)) ? { cutoffAt: isoInDays(days) } : {}),
     }),
   }));
-  const cancel = async () => {
+  const cancel = () => { setOffReason(''); setCallingOff(true); };
+  const callOff = () => run(async () => {
+    const next = await api.decidePreOrder(listingId, { action: 'cancel', reason: offReason.trim() || undefined });
+    setCallingOff(false);
+    return next;
+  });
+  // A whole waitlist at once: accept everybody waiting, or turn everybody away.
+  const waitingCount = waitlist.filter((entry) => !entry.acceptedAt).length;
+  const allAtOnce = async (action: 'admit' | 'dismiss') => {
     const sure = await confirm({
-      title: 'Call off this pre-order?',
-      body: 'Everybody in it is told, and every booking is refunded.',
-      action: 'Call it off',
-      danger: true,
+      title: action === 'admit' ? `Accept all ${waitingCount} waiting?` : `Reject all ${waitingCount} waiting?`,
+      body: action === 'admit'
+        ? `Each is asked to pay by ${waitlistPayLabel(view.waitlistPayHours).toLowerCase()}. Unpaid spots go back on their own.`
+        : 'Each is told the spots are taken this round. Nothing was charged.',
+      action: action === 'admit' ? 'Accept all' : 'Reject all',
+      danger: action === 'dismiss',
     });
-    if (sure) void run(() => api.decidePreOrder(listingId, { action: 'cancel' }));
+    if (sure) void run(() => api.decidePreOrder(listingId, { action }));
   };
   const proceed = () => run(() => api.decidePreOrder(listingId, { action: 'proceed' }));
   const extend = () => run(() => api.decidePreOrder(listingId, { action: 'extend', cutoffAt: isoInDays(extendDays) }));
@@ -1098,6 +1145,38 @@ function PreOrderControls({ listingId, view, waitlist, onChange }: {
     <div className="pocard__run stack" style={{ gap: 10 }}>
       {dialog}
       <b className="pocard__eyebrow"><Svg name="users" size={13} /> Your pre-order · only you see this</b>
+
+      {seller && seller.claimedUnits > 0 && (
+        <p className="notice notice--warn" style={{ margin: 0 }}>
+          💸 <b>{seller.claimedUnits} spot{seller.claimedUnits === 1 ? '' : 's'}: the buyer says they paid.</b> They count once you confirm the money arrived.{' '}
+          <Link to="/shop?tab=payments">Check under Orders →</Link>
+        </p>
+      )}
+      {view.awaitingCount > 0 && seller && view.awaitingCount > seller.claimedUnits && (
+        <p className="faint" style={{ margin: 0 }}>⏳ {view.awaitingCount - seller.claimedUnits} more spot{view.awaitingCount - seller.claimedUnits === 1 ? '' : 's'} ordered and not paid yet - they hold their spots meanwhile.</p>
+      )}
+
+      {callingOff && (
+        <Modal title="Call off this pre-order?" onClose={() => setCallingOff(false)}>
+          <div className="stack">
+            <p style={{ margin: 0 }}>
+              {seller && seller.refundMinor > 0
+                ? <>You will owe <b>{formatMoney(seller.refundMinor, 'INR')}</b> back to <b>{seller.refundBuyers} buyer{seller.refundBuyers === 1 ? '' : 's'}</b>. It goes on your Refunds list.</>
+                : 'Nobody has paid yet, so there is nothing to refund.'}
+              {seller && seller.claimedUnits > 0 && <> {seller.claimedUnits} more say they paid - if you confirm those, they are added to the refunds.</>}
+            </p>
+            <label className="field">
+              <span>Why? (buyers see this)</span>
+              <textarea rows={2} value={offReason} maxLength={300} onChange={(e) => setOffReason(e.target.value)}
+                placeholder="The supplier cancelled the run, the price went up…" />
+            </label>
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+              <button className="btn btn--danger" onClick={() => void callOff()} disabled={busy}>Call it off and refund</button>
+              <button className="btn btn--ghost" onClick={() => setCallingOff(false)} disabled={busy}>Keep it running</button>
+            </div>
+          </div>
+        </Modal>
+      )}
 
       {view.state === 'deciding' && (
         <div className="notice notice--warn stack" style={{ gap: 8 }}>
@@ -1126,9 +1205,15 @@ function PreOrderControls({ listingId, view, waitlist, onChange }: {
           {waitlist.length > 0 ? (
             <>
               <p className="powait__hint">
-                Accept someone and they are asked to pay right away - it counts as booked once you have the money.
-                Reject them, or an accepted buyer who has not paid, and the place goes to the next one.
+                Accept someone and they have until {view.waitlistPayHours ? waitlistPayLabel(view.waitlistPayHours).toLowerCase() : 'bookings close'} to pay - it counts as booked once you have the money.
+                If they don&apos;t pay in time the spot goes back on its own; reject someone and it goes to the next in line.
               </p>
+              {waitingCount > 1 && (
+                <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                  <button className="btn btn--sm" disabled={busy} onClick={() => void allAtOnce('admit')}><Icon name="check" size={13} /> Accept all {waitingCount}</button>
+                  <button className="btn btn--ghost btn--sm" disabled={busy} onClick={() => void allAtOnce('dismiss')}>Reject all</button>
+                </div>
+              )}
               {Date.parse(view.cutoffAt) <= Date.now() && (
                 <p className="powait__due">
                   Bookings have closed. Decide by {formatDate(waitlistDecideBy(view))} - anyone still waiting, or
@@ -1142,9 +1227,9 @@ function PreOrderControls({ listingId, view, waitlist, onChange }: {
                     <div className="powait__who">
                       <PersonLink party={entry.ref} className="roster__name" />
                       <span className="faint">
-                        {entry.units > 1 ? `${entry.units} places · ` : ''}
+                        {entry.units > 1 ? `${entry.units} spots · ` : ''}
                         {entry.acceptedAt
-                          ? 'Accepted · waiting for their payment'
+                          ? `Accepted · pays by ${entry.dueAt ? formatDateTime(entry.dueAt) : 'soon'}`
                           : `#${index + 1 - waitlist.filter((e) => e.acceptedAt).length} in line · joined ${timeAgo(entry.joinedAt)}`}
                       </span>
                     </div>
@@ -1185,7 +1270,7 @@ function PreOrderControls({ listingId, view, waitlist, onChange }: {
         <div className="stack" style={{ gap: 8 }}>
           <div className="field-row">
             <label className="field">
-              <span>Bookings needed</span>
+              <span>Spots needed</span>
               <input type="number" inputMode="decimal" min="2" value={threshold} disabled={settled} onChange={(e) => setThreshold(e.target.value)} />
             </label>
             <label className="field">
@@ -1196,6 +1281,7 @@ function PreOrderControls({ listingId, view, waitlist, onChange }: {
           <ReleaseFields release={release} onRelease={setRelease} released={released} onReleased={setReleased} />
           <div className="stack" style={{ gap: 8 }}>
             <PreOrderRules whenShort={whenShort} onWhenShort={setWhenShort} whenFull={whenFull} onWhenFull={setWhenFull}
+              waitlistPayHours={waitlistPayHours} onWaitlistPayHours={setWaitlistPayHours} slipRefund={slipRefund} onSlipRefund={setSlipRefund}
               allowMultiple={allowMultiple} onAllowMultiple={setAllowMultiple} />
           </div>
           {settled && <span className="faint">It is going ahead, so the number and the date are settled.</span>}
@@ -1214,8 +1300,20 @@ function PreOrderControls({ listingId, view, waitlist, onChange }: {
             </li>
             <li>
               <span className="posettings__icon" aria-hidden="true">⏳</span>
-              <span className="posettings__label">Join the waitlist</span>
-              <b className={view.whenFull === 'waitlist' ? 'is-on' : ''}>{view.whenFull === 'waitlist' ? 'On' : FULL_RULE_LABELS[view.whenFull]}</b>
+              <span className="posettings__label">When full</span>
+              <b className={view.whenFull === 'waitlist' ? 'is-on' : ''}>{FULL_RULE_LABELS[view.whenFull]}</b>
+            </li>
+            {view.whenFull === 'waitlist' && (
+              <li>
+                <span className="posettings__icon" aria-hidden="true">⏰</span>
+                <span className="posettings__label">Waitlist pays by</span>
+                <b>{waitlistPayLabel(view.waitlistPayHours)}</b>
+              </li>
+            )}
+            <li>
+              <span className="posettings__icon" aria-hidden="true">📅</span>
+              <span className="posettings__label">Refund if release slips</span>
+              <b className={view.slipRefund ? 'is-on' : ''}>{view.slipRefund ? 'Allowed' : 'No'}</b>
             </li>
             <li>
               <span className="posettings__icon" aria-hidden="true">🛒</span>
@@ -1239,9 +1337,114 @@ function PreOrderControls({ listingId, view, waitlist, onChange }: {
         </>
       )}
 
+      {seller && seller.buyers.length > 0 && <BuyerList listingId={listingId} buyers={seller.buyers} />}
+
       {problem && <p className="notice notice--error">{problem}</p>}
     </div>
   );
+}
+
+/**
+ * Everybody in the current run, for the seller: who, how many, paid or not -
+ * downloadable as a spreadsheet, and one message to all of them at once.
+ */
+function BuyerList({ listingId, buyers }: { listingId: string; buyers: NonNullable<PreOrderRoster['seller']>['buyers'] }) {
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [writing, setWriting] = useState(false);
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  // Refunds still owed are listed, but they hold no spot and are not in it any more.
+  const holding = buyers.filter((buyer) => buyer.payment !== 'refund_due');
+  const units = holding.reduce((total, buyer) => total + buyer.units, 0);
+  const PAY: Record<string, string> = { paid: 'Paid', deposit: 'Deposit paid', claimed: 'Says paid - check', unpaid: 'Not paid', refund_due: 'Refund due' };
+  function download() {
+    const quote = (value: string | number) => (/[",\n]/.test(String(value)) ? `"${String(value).replace(/"/g, '""')}"` : String(value));
+    const rows = [
+      ['Buyer', 'Handle', 'Spots', 'Payment', 'Paid (INR)', 'Total (INR)', 'Ordered', 'Order'],
+      ...buyers.map((buyer) => [buyer.ref.name, buyer.ref.handle ? `@${buyer.ref.handle}` : '', buyer.units, PAY[buyer.payment] ?? buyer.payment,
+        (buyer.paidMinor / 100).toFixed(2), (buyer.totalMinor / 100).toFixed(2), new Date(buyer.placedAt).toLocaleString('en-IN'), buyer.orderId]),
+    ];
+    const blob = new Blob([rows.map((row) => row.map(quote).join(',')).join('\n')], { type: 'text/csv' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `preorder-${listingId}-buyers.csv`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  }
+  async function send() {
+    setSending(true);
+    setProblem(null);
+    try {
+      const result = await api.messageCustomers({ buyerIds: [...new Set(holding.map((buyer) => buyer.buyerId))], text: text.trim(), listingId });
+      toast(`Sent to ${result.sent} buyer${result.sent === 1 ? '' : 's'}.`, 'ok');
+      setWriting(false);
+      setText('');
+    } catch (err) {
+      setProblem(err instanceof ApiRequestError ? err.message : 'Could not send it.');
+    } finally {
+      setSending(false);
+    }
+  }
+  return (
+    <div className="pobuyers">
+      <button type="button" className="pobuyers__head" aria-expanded={open} onClick={() => setOpen((now) => !now)}>
+        <b>Buyers</b> <span className="faint">{holding.length} order{holding.length === 1 ? '' : 's'} · {units} spot{units === 1 ? '' : 's'}{buyers.length > holding.length ? ` · ${buyers.length - holding.length} refund due` : ''}</span>
+        <span aria-hidden="true">{open ? '▾' : '▸'}</span>
+      </button>
+      {open && (
+        <>
+          <ul className="pobuyers__list">
+            {buyers.map((buyer) => (
+              <li key={buyer.orderId}>
+                <PersonLink party={buyer.ref} />
+                <span className="faint">{buyer.units} spot{buyer.units === 1 ? '' : 's'}</span>
+                <span className={`pobuyers__pay pobuyers__pay--${buyer.payment}`}>{PAY[buyer.payment]}</span>
+                <Link to={`/order/${buyer.orderId}`} className="faint">Order ›</Link>
+              </li>
+            ))}
+          </ul>
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn--ghost btn--sm" onClick={download}>Download CSV</button>
+            <button type="button" className="btn btn--ghost btn--sm" onClick={() => setWriting(true)}>Message everyone</button>
+          </div>
+          {writing && (
+            <div className="stack" style={{ gap: 6 }}>
+              <textarea rows={3} maxLength={500} value={text} onChange={(e) => setText(e.target.value)} aria-label="Message to every buyer"
+                placeholder="An update for everyone in this pre-order…" />
+              {problem && <p className="notice notice--error">{problem}</p>}
+              <div className="row" style={{ gap: 8 }}>
+                <button type="button" className="btn btn--sm" disabled={sending || text.trim().length < 4} onClick={() => void send()}>{sending ? 'Sending…' : 'Send to all'}</button>
+                <button type="button" className="btn btn--quiet btn--sm" onClick={() => setWriting(false)}>Cancel</button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The listing's own copy of the campaign, brought in line with a roster the
+ * server just answered with - so the tiles above ("Booking open till") show
+ * the new date at once rather than after a reload.
+ */
+function withView(listing: ListingDetail['listing'], roster: PreOrderRoster): ListingDetail['listing'] {
+  if (!listing.preOrder) return listing;
+  const view = roster.preOrder;
+  return {
+    ...listing,
+    preOrder: {
+      ...listing.preOrder,
+      cutoffAt: view.cutoffAt, fillThreshold: view.fillThreshold, filledCount: view.filledCount,
+      closedAt: view.closedAt, decisionDueAt: view.decisionDueAt, whenShort: view.whenShort, whenFull: view.whenFull,
+      allowMultiple: view.allowMultiple, releaseAt: view.releaseAt, released: view.released,
+      waitlistPayHours: view.waitlistPayHours, slipRefund: view.slipRefund,
+      proceededShortAt: view.proceededShort ? listing.preOrder.proceededShortAt ?? new Date().toISOString() : null,
+    },
+  };
 }
 
 /** How full the group buy is, as a ring that fills in when it arrives. */

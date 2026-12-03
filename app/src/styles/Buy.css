@@ -174,6 +174,7 @@
   min-width: 0; padding: 10px 12px;
 }
 .pob__row + .pob__row { border-top: 1px solid var(--border); }
+.pob__row--stack > .field__hint { grid-column: 1 / -1; margin: 0; }
 .pob__label {
   display: inline-flex; align-items: center; gap: 5px;
   font-size: var(--t-xs); font-weight: var(--w-semi); color: var(--text-dim);
@@ -240,3 +241,8 @@
 }
 .advpick__mode.is-on { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25), inset 0 0 0 1px var(--border-strong); }
 .advpick__err { color: var(--warn); }
+
+/* Shipping by quantity: a figure for 1, 2, 3 or more. */
+.shipbands { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+.shipbands > .row, .shipbands > .field__hint { grid-column: 1 / -1; }
+.shipbands__step { margin: 0; }

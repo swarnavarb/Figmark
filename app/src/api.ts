@@ -596,11 +596,32 @@ export interface PreOrderRoster {
     accepted: boolean;
     /** Their place on the waitlist, from 1, or null when not waiting. */
     waitlisted: number | null;
+    /** Spots they were accepted for and have not bought yet. */
+    acceptedUnits?: number;
     /** When an accepted place must be bought by. */
     dueAt: string | null;
   } | null;
   /** Everybody waiting, oldest first - only for whoever runs the pre-order. */
   waitlist: WaitlistEntry[] | null;
+  /** For whoever runs it: who is in, what calling it off would refund, and payments to check. */
+  seller?: {
+    buyers: PreOrderBuyer[];
+    refundMinor: number;
+    refundBuyers: number;
+    claimedUnits: number;
+  } | null;
+}
+
+/** One buyer in a pre-order, as its seller lists, exports and messages them. */
+export interface PreOrderBuyer {
+  buyerId: string;
+  ref: PartyRef;
+  orderId: string;
+  units: number;
+  payment: 'paid' | 'deposit' | 'claimed' | 'unpaid' | 'refund_due';
+  paidMinor: number;
+  totalMinor: number;
+  placedAt: string;
 }
 
 /** A post under a listing, with its reactions tallied for this reader. */
@@ -828,11 +849,26 @@ export interface OrderTracking {
   /** The item bought, as it is now - for the Details tab's product card. */
   listing: {
     id: string; title: string; photoUrl: string | null;
-    preOrder?: { joined: number; threshold: number; cutoffAt: string } | null;
+    preOrder?: OrderPreOrder | null;
     affiliate?: boolean;
     /** What a friend saves through the sharer's link, in paise. */
     buyerOffMinor?: number;
   } | null;
+}
+
+/** The pre-order an order is in, as the order page tells it. */
+export interface OrderPreOrder {
+  joined: number;
+  threshold: number;
+  cutoffAt: string;
+  stage?: 'filling' | 'going' | 'closed' | 'deciding';
+  released?: boolean;
+  /** The release window, e.g. "Mar–Apr 2027", or null when it is out or not set. */
+  release?: string | null;
+  /** The release moved later after this order was placed. */
+  slip?: { at: string; was: string | null; now: string | null; dueBy: string | null } | null;
+  /** The buyer may swap the order for a refund, because the seller allows it after a slip. */
+  slipRefundable?: boolean;
 }
 
 /* ── The order lifecycle ───────────────────────────────────────────────── */
@@ -1046,12 +1082,11 @@ export interface SaleRow {
   done: CardButton | null;
   /** Nothing to press because its lot has to move it first. */
   waitingOnLot: boolean;
-  /** True once the buyer chose Book: no charge yet, waiting on acceptance. */
-  bookingOnly: boolean;
   accepted: boolean;
   cancelReason: string | null;
   reversal: Order['reversal'];
-  canAccept: boolean;
+  /** Placed with nothing paid or claimed (left from before checkout asked for payment): the seller may decline it. */
+  canReject: boolean;
   canCancel: boolean;
   photoUrl: string | null;
   paidMinor: number;
@@ -1473,7 +1508,7 @@ export interface NewListing {
   affiliateOffMinor?: number | null;
   /** Days from order to delivery. Required on a new listing. */
   deliveryEta?: { minDays: number; maxDays: number } | null;
-  preOrder: { fillThreshold: number; cutoffAt: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; releaseAt?: string | null; released?: boolean; allowMultiple?: boolean } | null;
+  preOrder: { fillThreshold: number; cutoffAt: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; releaseAt?: string | null; released?: boolean; allowMultiple?: boolean; waitlistPayHours?: number; slipRefund?: boolean } | null;
   /** Omitted when the item goes into a lot, which settles it. */
   sourcing?: Sourcing;
   /** The seller's own lot to file this into, chosen while listing. */
@@ -2412,8 +2447,6 @@ export interface ItemGroup {
     receivedAt: string | null;
     /** The buyer can tap "I received it" (or "Yes, it arrived") now. */
     canConfirm: boolean;
-    /** Placed as a booking: no payment until the seller accepts. */
-    bookingOnly: boolean;
     /** The seller has said yes. */
     accepted: boolean;
     /** The buyer may pay for it now. */
@@ -3336,11 +3369,12 @@ export const api = {
   toggleWaitlist: (id: string, units = 1) =>
     post<PreOrderRoster>(`/listings/${encodeURIComponent(id)}/waitlist`, { units }),
   /** The seller changes a pre-order's number, date, or what happens when it is short or full. */
-  editPreOrder: (id: string, body: { fillThreshold?: number; cutoffAt?: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; releaseAt?: string | null; released?: boolean; allowMultiple?: boolean }) =>
+  editPreOrder: (id: string, body: { fillThreshold?: number; cutoffAt?: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; releaseAt?: string | null; released?: boolean; allowMultiple?: boolean; waitlistPayHours?: number; slipRefund?: boolean }) =>
     post<PreOrderRoster>(`/listings/${encodeURIComponent(id)}/preorder/edit`, body),
   /** The seller's call: go ahead, cancel, extend, or accept / reject somebody on the waitlist. */
   decidePreOrder: (id: string, body:
-    | { action: 'proceed' | 'cancel' }
+    | { action: 'proceed' }
+    | { action: 'cancel'; reason?: string }
     | { action: 'extend' | 'reopen'; cutoffAt: string }
     | { action: 'admit' | 'dismiss'; entryId?: string }) =>
     post<PreOrderRoster>(`/listings/${encodeURIComponent(id)}/preorder/decide`, body),
@@ -3355,8 +3389,8 @@ export const api = {
   /** The same change to several listings: each is answered for by name. */
   batchListings: (items: { id: string; edit?: Partial<NewListing> & { quantityWas?: number }; expire?: boolean; remove?: boolean }[]) =>
     post<BatchAnswer>('/me/listings/batch', { items }),
-  /** Yes to several orders, or "received" to several claimed payments. */
-  answerOrders: (ids: readonly string[], action: 'accept' | 'received') =>
+  /** "Received" to several claimed payments at once. */
+  answerOrders: (ids: readonly string[], action: 'received') =>
     post<BatchAnswer>('/me/orders/answer', { ids, action }),
   /** Listings started and not yet published, kept with the shop. */
   drafts: (storeId?: string) =>
@@ -3670,12 +3704,10 @@ export const api = {
   closeOrder: (id: string, reason: string) =>
     post<{ order: Order }>(`/orders/${encodeURIComponent(id)}/close`, { reason }),
 
-  /** The buyer chooses Book instead of paying now. */
-  bookOrder: (id: string) => post<{ order: Order }>(`/orders/${encodeURIComponent(id)}/book`, {}),
-  /** The seller says yes to a fresh order or booking. */
-  acceptOrder: (id: string) => post<{ order: Order }>(`/orders/${encodeURIComponent(id)}/accept`, {}),
   /** The seller calls off an already-accepted order. */
   /** Takes a never-paid Buy out of the cart; `save` keeps the item on Saved. */
+  /** After a release slip, swap the order for a refund - where the seller allows it. */
+  slipRefund: (id: string) => post<{ order: Order }>(`/orders/${encodeURIComponent(id)}/slip-refund`),
   discardCheckout: (id: string, save = false) =>
     post<{ removed: string; saved: boolean }>(`/orders/${encodeURIComponent(id)}/discard`, { save }),
   cancelOrder: (id: string, body: { reason: string; message?: string; restock?: boolean }) =>
@@ -4260,7 +4292,7 @@ export interface DataOverview {
     dueSoon: DataOrderRow[];
     listingsWithoutEta: { listingId: string; title: string }[];
   };
-  reply: { bookingHours: number | null; bookings: number; claimHours: number | null; claims: number; waitingOverDay: number };
+  reply: { claimHours: number | null; claims: number; waitingOverDay: number };
   cancellations: { orders: number; calledOff: number; rate: number | null; turnedDown: number; reasons: { reason: string; count: number }[] };
   views: {
     daily: { day: string; views: number }[];

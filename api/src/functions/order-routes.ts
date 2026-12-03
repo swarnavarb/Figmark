@@ -44,10 +44,11 @@ import { confirmReceived, settleDue } from '../delivery.js';
 import { autoReleaseDays, marketSettings } from '../settings.js';
 import { availableManagers, bringUpToDate, feeGst, managerName, pickManager, quoteFee, recordFee, type FeeInput } from '../community.js';
 import { actorName, gistOf, stars, toWhom } from '../../../shared/notifications.js';
-import { notify, orderNames } from './notify.js';
+import { notify, orderNames, storeCrew } from './notify.js';
 import { openDisputeRecord } from './dispute-routes.js';
 import { adjustHeldCredit, heldCreditMinor, holdStock, placeOrder, preOrderBlock, releaseHold, repriceCheckout, returnKeptCredit, returnSpentStoreCredit, unavailableReason } from './placement.js';
-import { preOrderMoneyMoved, reconcilePreOrder } from './preorder.js';
+import { slipRefundOpen, preOrderMoneyMoved, reconcilePreOrder } from './preorder.js';
+import { releaseWindow } from '../../../shared/preorder.js';
 import { error, handler, json } from './http.js';
 import { callOffOrder } from './call-off.js';
 import { ownPhotos } from '../storage/index.js';
@@ -292,15 +293,6 @@ async function pay(request: HttpRequest, _context: InvocationContext) {
     order.protection = null;
     order.hold = { ...order.hold, state: 'none', heldAt: null, autoReleaseAt: null };
     note(order, 'Paid directly to the seller, without protection.', user.id);
-  }
-
-  // A booking was placed without touching kept credit; paying for it is when
-  // that money moves. That spends credit on the buyer's other orders, so this
-  // one is saved first: a second payment made at the same moment is refused
-  // here, before it can spend the same credit again.
-  if (order.bookingOnly) {
-    await repository.updateOrder(order);
-    await adjustHeldCredit(repository, order, user.id);
   }
 
   // Credit the seller kept for this buyer was spent when the order was
@@ -816,7 +808,7 @@ async function holdForPayment(request: HttpRequest, _context: InvocationContext)
   if ('refusal' in found) return found.refusal;
   const order = found.order;
   if (order.buyerId !== user.id) return error(403, 'not_the_buyer', 'Only the buyer can pay for this.');
-  if (order.placedAt !== null || !actionsFor(order, user.id).includes('pay')) {
+  if (!actionsFor(order, user.id).includes('pay')) {
     return error(409, 'not_payable', 'This order is not waiting for payment.');
   }
   const paused = await directRefusal(repository, order.sellerId);
@@ -827,6 +819,9 @@ async function holdForPayment(request: HttpRequest, _context: InvocationContext)
     return error(409, 'no_payment_details', 'This seller has not added any payment details, so there is nowhere to send the money.');
   }
 
+  // A placed order already owns its stock: there is nothing to set aside, only
+  // somewhere to send the money.
+  if (order.placedAt !== null) return json(200, { until: null, sellerPayment: payment });
   const result = await holdStock(repository, order);
   if ('code' in result) {
     const listing = await repository.getListing(order.listingId);
@@ -911,7 +906,6 @@ async function claimPayment(request: HttpRequest, _context: InvocationContext) {
       + 'message the shop from this page and ask them to send it back.');
   }
   if (refusal) return error(409, refusal.code, refusal.message);
-  if (order.bookingOnly) await adjustHeldCredit(repository, order, user.id);
 
   const now = new Date().toISOString();
   const dueMinor = dueAfterCredit(order, terms.amountMinor);
@@ -1005,6 +999,7 @@ async function settleClaim(request: HttpRequest, _context: InvocationContext) {
   }
 
   const now = new Date().toISOString();
+  const wasCancelled = order.status === 'cancelled';
   const claim = order.paymentClaim;
   if (claim) {
     claim.decision = body.accept ? 'accepted' : 'denied';
@@ -1064,9 +1059,28 @@ async function settleClaim(request: HttpRequest, _context: InvocationContext) {
     note(order, `Seller says the payment has not arrived: ${reason}`, user.id);
   }
 
+  // Called off while the claim waited: the money has arrived for an order that
+  // is no longer happening, so it is owed straight back, on the Refunds list.
+  let owedBack = 0;
+  if (body.accept && order.status !== 'payment_reversal_pending' && order.cancelReason && wasCancelled) {
+    owedBack = callOffOrder(order, order.cancelReason, user.id, 'seller');
+  }
+
   order.updatedAt = now;
   await repository.updateOrder(order);
   await preOrderMoneyMoved(repository, [order]);
+  if (body.accept) await saleMilestones(repository, order.sellerId);
+
+  if (owedBack > 0) {
+    const named = await orderNames(repository, order);
+    await notify(repository, [order.buyerId], {
+      kind: 'payment_reversal_pending',
+      title: `${named.shop} is returning ${rupees(owedBack)} for ${order.itemName}`,
+      body: `Your payment arrived after the order was called off: ${order.cancelReason}`,
+      link: `/order/${order.id}`,
+    });
+    return json(200, { order });
+  }
 
   // The buyer has sent money somewhere and is waiting to hear. A denial is the
   // one they most need, because it is the one they have to act on.
@@ -2313,68 +2327,6 @@ async function systemMessage(repository: Repo, from: User, to: User, body: strin
 }
 
 /**
- * POST /api/orders/{id}/accept - the seller says yes to a fresh order or booking.
- *
- * The line the X button's meaning turns on: before this, calling the order
- * off is `reject`; after it, `cancel`. For a booking specifically, saying yes
- * does not move any money - it only opens the door for the buyer to pay,
- * which they are told to do.
- */
-async function acceptOrder(request: HttpRequest, _context: InvocationContext) {
-  const auth = await getAuthService();
-  const user = await auth.requireAuth(request);
-  const repository = await getRepository();
-
-  const found = await ownOrder(request, repository, user.id);
-  if ('refusal' in found) return found.refusal;
-  const order = found.order;
-
-  if (!actionsFor(order, user.id).includes('accept')) {
-    return error(409, 'cannot_accept', 'There is nothing new on this order to accept.');
-  }
-
-  const now = new Date().toISOString();
-  order.accepted = true;
-  order.acceptedAt = now;
-  order.updatedAt = now;
-  // A booking that kept credit already covers in full has nothing left to pay
-  // for, so saying yes is what confirms it.
-  const covered = (order.payments ?? []).length > 0 && orderMoney(order).outstandingMinor === 0;
-  if (covered) {
-    order.status = 'confirmed';
-    order.paymentStatus = 'paid';
-    order.paymentMethod = order.paymentMethod ?? 'direct';
-  }
-  note(order, order.bookingOnly ? 'Booking accepted by seller.' : 'Order accepted by seller.', user.id);
-  await repository.updateOrder(order);
-  await saleMilestones(repository, order.sellerId);
-  // A booking becomes a sale the moment it is accepted, and only then.
-  if (order.bookingOnly) {
-    const listing = await repository.getListing(order.listingId);
-    if (listing) await repository.updateListing({ ...listing, soldCount: (listing.soldCount ?? 0) + order.quantity });
-  }
-
-  const named = await orderNames(repository, order);
-  await notify(repository, [order.buyerId], order.bookingOnly
-    ? {
-        kind: 'booking_accepted',
-        title: `${named.shop} accepted your booking`,
-        body: covered
-          ? `${order.itemName} · paid with the credit they kept for you`
-          : `${order.itemName} · make the payment to lock it in`,
-        link: `/order/${order.id}`,
-      }
-    : {
-        kind: 'order_accepted',
-        title: `${named.shop} accepted your order`,
-        body: order.itemName,
-        link: `/order/${order.id}`,
-      });
-
-  return json(200, { order });
-}
-
-/**
  * POST /api/orders/{id}/cancel - the seller calls off an order already
  * accepted or placed.
  *
@@ -2816,14 +2768,16 @@ async function raiseDispute(request: HttpRequest, _context: InvocationContext) {
   return json(200, { order, dispute });
 }
 
+
 /**
- * POST /api/orders/{id}/book - the buyer chooses Book instead of paying now.
+ * POST /api/orders/{id}/slip-refund - the buyer would rather have their money
+ * back than wait for a release that moved later.
  *
- * Booking is not a payment: it turns a fresh, unpaid order into a promise that
- * asks the seller to confirm availability first. Only available while the
- * order is still exactly what `pay` would otherwise apply to.
+ * Only where the seller chose to allow it, only for an order placed before the
+ * slip, and only until it ships. Paid money becomes a reversal on the seller's
+ * Refunds list, like any called-off order; the spot goes back to the pre-order.
  */
-async function bookOrder(request: HttpRequest, _context: InvocationContext) {
+async function slipRefund(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   const user = await auth.requireAuth(request);
   const repository = await getRepository();
@@ -2831,30 +2785,48 @@ async function bookOrder(request: HttpRequest, _context: InvocationContext) {
   const found = await ownOrder(request, repository, user.id);
   if ('refusal' in found) return found.refusal;
   const order = found.order;
+  if (order.buyerId !== user.id) return error(403, 'forbidden', 'Only the buyer can ask for this.');
 
-  if (order.buyerId !== user.id || !actionsFor(order, user.id).includes('pay') || order.bookingOnly) {
-    return error(409, 'cannot_book', 'This order cannot be booked.');
+  const listing = await repository.getListing(order.listingId);
+  const pre = listing?.preOrder;
+  const slipped = Boolean(pre?.releaseSlippedAt && order.placedAt && order.placedAt < pre.releaseSlippedAt);
+  if (!pre || !slipped) return error(409, 'no_slip', 'The release date has not moved since you ordered.');
+  if (pre.slipRefund !== true) return error(409, 'no_slip_refund', 'This seller does not offer a refund when the release moves.');
+  if (!slipRefundOpen(order)) {
+    return error(409, 'cannot_cancel', 'This order is already on its way, so it can no longer be swapped for a refund.');
   }
 
-  // Marked before placing, so the order is a booking from its first save -
-  // placing reads it to leave kept credit alone, and the seller's first look
-  // at it must be a booking waiting on their yes.
-  order.bookingOnly = true;
-  const refusal = await placeOrder(repository, order, 'booked', user.id);
-  if (refusal) {
-    order.bookingOnly = false;
-    return error(409, refusal.code, refusal.message);
-  }
-
-  order.updatedAt = new Date().toISOString();
-  note(order, 'Buyer chose to book — payment is due once the seller confirms availability.', user.id);
+  const was = releaseWindow(pre.releaseWasAt)?.label ?? 'the old date';
+  const now = releaseWindow(pre.releaseAt)?.label ?? 'a later date';
+  const reason = `The buyer chose a refund after the release moved from ${was} to ${now}.`;
+  await returnSpentStoreCredit(repository, order, user.id);
+  const owed = callOffOrder(order, reason, user.id, 'buyer');
   await repository.updateOrder(order);
+  await restock(repository, order, new Date().toISOString(), false);
+  await repriceBasket(repository, order.sellerId, order.buyerId, 'cancelled', { actorId: user.id });
+  await preOrderMoneyMoved(repository, [order]);
 
+  const named = await orderNames(repository, order);
+  const seller = await repository.getUserById(order.sellerId);
+  await notify(repository, seller?.sellerProfile ? storeCrew(seller, 'lots') : [order.sellerId], {
+    kind: owed > 0 ? 'payment_reversal_pending' : 'order_cancelled',
+    title: owed > 0
+      ? `Refund ${rupees(owed)}: a buyer took a refund for ${order.itemName} after the delay`
+      : `A buyer cancelled ${order.itemName} after the delay`,
+    body: owed > 0 ? `${reason} It is on your Refunds list.` : reason,
+    link: `/order/${order.id}`,
+  });
+  if (owed > 0) {
+    await notify(repository, [order.buyerId], {
+      kind: 'payment_reversal_pending',
+      title: `${named.shop} owes you ${rupees(owed)} for ${order.itemName}`,
+      body: 'Your order is cancelled and the refund is with the seller.',
+      link: `/order/${order.id}`,
+    });
+  }
   return json(200, { order });
 }
-
-export const bookOrderRoute = handler(bookOrder);
-export const acceptOrderRoute = handler(acceptOrder);
+export const slipRefundRoute = handler(slipRefund);
 export const cancelOrderRoute = handler(cancelOrder);
 export const requestReversalDetailsRoute = handler(requestReversalDetails);
 export const confirmReversalDetailsRoute = handler(confirmReversalDetails);
@@ -2887,11 +2859,10 @@ app.http('order-review', { ...anon, methods: ['POST', 'PUT'], route: 'orders/{id
 app.http('order-unboxing', { ...anon, methods: ['POST'], route: 'orders/{id}/unboxing', handler: unboxingRoute });
 app.http('order-state', { ...anon, methods: ['GET'], route: 'orders/{id}/state', handler: orderStateRoute });
 app.http('order-checkout', { ...anon, methods: ['GET'], route: 'orders/{id}/checkout', handler: checkoutRoute });
-app.http('order-book', { ...anon, methods: ['POST'], route: 'orders/{id}/book', handler: bookOrderRoute });
-app.http('order-accept', { ...anon, methods: ['POST'], route: 'orders/{id}/accept', handler: acceptOrderRoute });
 export const discardCheckoutRoute = handler(discardCheckout);
 app.http('order-discard', { ...anon, methods: ['POST'], route: 'orders/{id}/discard', handler: discardCheckoutRoute });
 app.http('order-cancel', { ...anon, methods: ['POST'], route: 'orders/{id}/cancel', handler: cancelOrderRoute });
+app.http('order-slip-refund', { ...anon, methods: ['POST'], route: 'orders/{id}/slip-refund', handler: slipRefundRoute });
 app.http('order-reversal-request-details', { ...anon, methods: ['POST'], route: 'orders/{id}/reversal/request-details', handler: requestReversalDetailsRoute });
 app.http('order-reversal-confirm-details', { ...anon, methods: ['POST'], route: 'orders/{id}/reversal/confirm-details', handler: confirmReversalDetailsRoute });
 app.http('order-reversal-submit', { ...anon, methods: ['POST'], route: 'orders/{id}/reversal/submit', handler: submitReversalRoute });

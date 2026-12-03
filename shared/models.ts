@@ -1190,6 +1190,14 @@ export interface Listing extends BaseDocument {
    * about it. Shown beside the price, never added to it.
    */
   shippingMinor?: number | null;
+  /**
+   * Shipping by how many are bought, when it is not simply `shippingMinor`
+   * per piece: what the whole parcel costs for 1, 2, ... pieces, the last
+   * figure covering that many and more. One figure is one charge whatever the
+   * quantity. Absent or empty: `shippingMinor` for each piece. See
+   * `shippingFor` in shared/shipping-bands.ts.
+   */
+  shippingBands?: number[] | null;
   /** What the shop offers on this item: see `shared/offers.ts`. */
   offers?: ListingOffer[];
   /** When it stops being buyable. Read against the clock; null or absent never expires. */
@@ -1516,7 +1524,24 @@ export interface PreOrder {
   roundFrom?: string | null;
   /** Which run this is, from 1. Absent reads as 1. */
   round?: number;
+  /**
+   * How long somebody accepted off the waitlist has to pay, chosen by the
+   * seller: null or 0 is until bookings close; a number is that many hours
+   * after bookings close. Somebody accepted after that moment gets
+   * WAITLIST_LATE_PAY_HOURS from being accepted. See `waitlistPayBy`.
+   */
+  waitlistPayHours?: number | null;
+  /**
+   * Whether buyers may take a refund instead when the release date moves
+   * later, chosen by the seller. On, every buyer is told the new delivery date
+   * with a one-tap "I'd like a refund instead" until the item ships.
+   */
+  slipRefund?: boolean;
+  /** When the release last moved later, and the release it moved from. */
+  releaseSlippedAt?: string | null;
+  releaseWasAt?: string | null;
 }
+
 
 export type PreOrderShortRule = 'cancel' | 'proceed' | 'ask';
 export type PreOrderFullRule = 'keep_open' | 'waitlist' | 'close';
@@ -1542,6 +1567,16 @@ export interface WaitlistEntry extends BaseDocument {
   orderId: string | null;
   /** When the seller - or the end of the decision window - turned them away. */
   rejectedAt: string | null;
+  /** When an accepted place must be paid for, or it goes to the next buyer. */
+  payBy?: string | null;
+  /** When the one "pay soon" reminder went out. */
+  remindedAt?: string | null;
+  /** Orders already counted against an acceptance for several places, bought one at a time. */
+  paidOrderIds?: string[];
+  /** Why it was turned away: by the seller, or the payment window ran out. */
+  rejectedWhy?: 'seller' | 'auto' | 'lapsed' | null;
+  /** Where they stood in line when last told, so a move up is told once. */
+  toldPosition?: number | null;
 }
 
 /** Public Q&A on a listing, visible to everyone - distinct from private chat. */
@@ -2076,6 +2111,8 @@ export interface Order extends BaseDocument {
    * already placed. A checkout that has not been placed follows the listing.
    */
   shipPerItemMinor?: number;
+  /** The listing's shipping by quantity when ordered (see Listing.shippingBands). */
+  shipBands?: number[] | null;
   offerRules?: ListingOffer[];
   /** The buyer chose to pay everything rather than an advance (see the pay-in-full offer). */
   paidInFull?: boolean;
@@ -2184,16 +2221,9 @@ export interface Order extends BaseDocument {
   /** Every dispute raised on this order, of any topic; the records themselves live with the disputes. */
   disputeLinks?: DisputeLink[];
   /**
-   * Placed as a booking - the buyer's word that they want it, with no payment
-   * yet. Payment is asked for only once the seller has accepted; on any other
-   * order this is simply absent.
-   */
-  bookingOnly?: boolean;
-  /**
-   * The seller has said yes to this order or booking. Drawn separately from
-   * `status` because a booking is accepted before a rupee moves, and because
-   * this is exactly the line the X button's meaning turns on: `reject` before
-   * it, `cancel` after.
+   * The seller said yes to this order before any money moved. Only orders
+   * from before checkout always asked for payment carry it; it still decides
+   * whether the X button reads `reject` or `cancel` on those.
    */
   accepted?: boolean;
   acceptedAt?: string | null;
@@ -3429,8 +3459,6 @@ export type NotificationKind =
   | 'order_placed'
   | 'order_rejected'
   | 'order_closed'
-  | 'order_accepted'
-  | 'booking_accepted'
   | 'order_cancelled'
   | 'payment_reversal_pending'
   | 'reversal_details_needed'

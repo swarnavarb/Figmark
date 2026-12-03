@@ -1,3 +1,4 @@
+import { shippingModeOf, shippingSummary } from '@shared/shipping-bands';
 import { useState } from 'react';
 import {
   OFFER_KIND_INFO, OFFER_KINDS, MAX_OFFERS_PER_ITEM, MAX_WHOLESALE_TIERS, cleanOffers, nextStepFor, offerLabel,
@@ -60,17 +61,22 @@ function groupLine(offer: ListingOffer): string | null {
  * Shipping, said plainly under the price on the item page: the fee per item,
  * and any way the shop makes it free. Never added to the price above it.
  */
-export function ShippingLine({ shippingMinor, offers, currency }: {
+export function ShippingLine({ shippingMinor, offers, currency, bands = null }: {
   shippingMinor?: number | null; offers?: ListingOffer[]; currency: string;
+  /** Shipping by quantity, when the shop set it that way. */
+  bands?: readonly number[] | null;
 }) {
-  if (shippingMinor === null || shippingMinor === undefined) return null;
+  if ((shippingMinor === null || shippingMinor === undefined) && !bands?.length) return null;
   const ways = offersInOrder(offers ?? []).map(groupLine).filter((line): line is string => Boolean(line));
+  const byQty = shippingModeOf(bands) !== 'per_item';
+  const free = byQty ? bands!.every((band) => band === 0) : shippingMinor === 0;
+  const byQtyText = byQty ? shippingSummary(shippingMinor, bands, (minor) => formatMoney(minor, currency)) : null;
   return (
     <div className="offr-ship">
-      <span className={`offr-ship__fee${shippingMinor === 0 ? ' is-free' : ''}`}>
-        {shippingMinor === 0 ? 'Free shipping' : `+ ${formatMoney(shippingMinor, currency)} shipping per item`}
+      <span className={`offr-ship__fee${free ? ' is-free' : ''}`}>
+        {free ? 'Free shipping' : byQty ? `+ shipping: ${byQtyText}` : `+ ${formatMoney(shippingMinor!, currency)} shipping per item`}
       </span>
-      {shippingMinor > 0 && ways.map((line) => <span key={line} className="offr-ship__way">{line}</span>)}
+      {!free && ways.map((line) => <span key={line} className="offr-ship__way">{line}</span>)}
     </div>
   );
 }
@@ -83,9 +89,9 @@ function OfferSheet({ offer, priceMinor, currency, quantity, onClose }: {
     <Modal title={offerLabel(offer)} onClose={onClose}>
       <div className="offr-sheet">
         <p className="offr-sheet__summary">{offerSummary(offer)}</p>
-        {offer.kind === 'wholesale' && (
+        {(offer.kind === 'wholesale' || offer.kind === 'fill_tiers') && (
           <table className="offr-tiers">
-            <thead><tr><th>Buy</th><th>Each</th><th>You save</th></tr></thead>
+            <thead><tr><th>{offer.kind === 'fill_tiers' ? 'Spots booked' : 'Buy'}</th><th>Each</th><th>You save</th></tr></thead>
             <tbody>
               {(offer.tiers ?? []).map((tier) => {
                 const each = tier.type === 'price' ? tier.value : Math.round(priceMinor * (100 - tier.value) / 100);
@@ -223,6 +229,11 @@ function OfferFields({ offer, onChange }: { offer: ListingOffer; onChange: (next
           <input type="number" inputMode="decimal" min="1" step="1" value={rupeesIn(offer.bundlePriceMinor)} onChange={(e) => set({ bundlePriceMinor: minorOf(e.target.value) })} /></label></>;
     case 'wholesale':
       return <WholesaleFields tiers={offer.tiers ?? []} onChange={(tiers) => set({ tiers })} />;
+    case 'fill_tiers':
+      return <>
+        <WholesaleFields tiers={offer.tiers ?? []} onChange={(tiers) => set({ tiers })} countLabel="Once this many spots are booked" addLabel="Add another step" />
+        <p className="field__hint">Everyone in it pays the lower price once a step is reached - early buyers too. Anything they paid over comes back as a refund or store credit.</p>
+      </>;
     case 'spend_free_shipping':
       return <label className="field"><span>Free shipping when the order from your shop reaches (₹)</span>
         <input type="number" inputMode="decimal" min="1" step="1" value={rupeesIn(offer.minSpendMinor)} onChange={(e) => set({ minSpendMinor: minorOf(e.target.value) })} /></label>;
@@ -256,14 +267,16 @@ function OfferFields({ offer, onChange }: { offer: ListingOffer; onChange: (next
   }
 }
 
-function WholesaleFields({ tiers, onChange }: { tiers: WholesaleTier[]; onChange: (next: WholesaleTier[]) => void }) {
+function WholesaleFields({ tiers, onChange, countLabel = 'Buy at least', addLabel = 'Add a bigger-quantity step' }: {
+  tiers: WholesaleTier[]; onChange: (next: WholesaleTier[]) => void; countLabel?: string; addLabel?: string;
+}) {
   const update = (index: number, patch: Partial<WholesaleTier>) =>
     onChange(tiers.map((tier, i) => (i === index ? { ...tier, ...patch } : tier)));
   return (
     <div className="offr-edit__tiers">
       {tiers.map((tier, index) => (
         <div key={index} className="offr-edit__tier">
-          <label className="field"><span>Buy at least</span>
+          <label className="field"><span>{countLabel}</span>
             <input type="number" inputMode="decimal" min="2" step="1" value={tier.minQty || ''} onChange={(e) => update(index, { minQty: Math.round(Number(e.target.value) || 0) })} /></label>
           <label className="field"><span>Price</span>
             <select value={tier.type} onChange={(e) => update(index, { type: e.target.value as 'percent' | 'price', value: e.target.value === 'percent' ? 10 : 0 })}>
@@ -281,7 +294,7 @@ function WholesaleFields({ tiers, onChange }: { tiers: WholesaleTier[]; onChange
       {tiers.length < MAX_WHOLESALE_TIERS && (
         <button type="button" className="btn btn--ghost btn--sm"
           onClick={() => onChange([...tiers, { minQty: (tiers[tiers.length - 1]?.minQty ?? 5) * 2, type: 'percent', value: 15 }])}>
-          Add a bigger-quantity step
+          {addLabel}
         </button>
       )}
     </div>
@@ -316,7 +329,7 @@ export function OfferEditor({ offers, onChange, priceMinor, shippingMinor, preOr
   const [groupRefused, setGroupRefused] = useState(false);
   const preOrderOnly = (
     <p className="notice notice--warn" role="status">
-      Group-buy reward can only be applied when listing a{' '}
+      Group-buy rewards and prices that drop as it fills can only be used when listing a{' '}
       {onShowPreOrder
         ? <a href="#sell-preorder" onClick={(e) => { e.preventDefault(); onShowPreOrder(); }}>pre-order</a>
         : 'pre-order'}.
@@ -341,7 +354,7 @@ export function OfferEditor({ offers, onChange, priceMinor, shippingMinor, preOr
           {shipsFree && givesFreeShipping(offer) && (
             <p className="notice notice--warn">{FREE_SHIPPING_TAKEN} Remove it, or choose &quot;Shipping extra&quot; above.</p>
           )}
-          {notPreOrder && offer.kind === 'group_fill' && preOrderOnly}
+          {notPreOrder && (offer.kind === 'group_fill' || offer.kind === 'fill_tiers') && preOrderOnly}
           {offer.kind === 'group_fill' && !offer.freeShipping && hasWholesale && (
             <p className="field__hint">{STACKS_ON_WHOLESALE}</p>
           )}
@@ -358,7 +371,7 @@ export function OfferEditor({ offers, onChange, priceMinor, shippingMinor, preOr
             if (!e.target.value) return;
             const picked = starterOffer(e.target.value as OfferKind, priceMinor);
             // A group-buy reward is paid when a pre-order fills: nothing to fill otherwise.
-            if (picked.kind === 'group_fill' && notPreOrder) { setGroupRefused(true); return; }
+            if ((picked.kind === 'group_fill' || picked.kind === 'fill_tiers') && notPreOrder) { setGroupRefused(true); return; }
             setGroupRefused(false);
             // Bookings are one place each: a multi-item discount has nothing to count.
             if (preOrder === true && NOT_ON_PRE_ORDER.includes(picked.kind)) { setPreOrderRefused(true); return; }
@@ -390,8 +403,12 @@ export function OfferEditor({ offers, onChange, priceMinor, shippingMinor, preOr
  * price above it, and an order with neither shipping nor an offer reads as a
  * single line, the way it always did.
  */
-export function PriceBreakdown({ goodsMinor, shippingMinor = 0, discountMinor = 0, applied = [], rules = [], totalMinor, currency, prepaySavingMinor = 0, loyalty = [], onTerms }: {
+export function PriceBreakdown({ goodsMinor, shippingMinor = 0, discountMinor = 0, applied = [], rules = [], totalMinor, currency, prepaySavingMinor = 0, loyalty = [], onTerms, quantity = 1, ifFills = null }: {
   goodsMinor: number; shippingMinor?: number; discountMinor?: number; applied?: AppliedOffer[]; rules?: ListingOffer[];
+  /** How many: the item line reads "₹1,000 × 2 = ₹2,000", and a money-off line the same way. */
+  quantity?: number;
+  /** A pre-order's saving still to come if it fills: what comes off, and the total then. */
+  ifFills?: { savedMinor: number; totalMinor: number } | null;
   totalMinor: number; currency: string;
   /** Shown as a saving line when the buyer is paying everything. */
   prepaySavingMinor?: number;
@@ -400,12 +417,14 @@ export function PriceBreakdown({ goodsMinor, shippingMinor = 0, discountMinor = 
   /** Opens every offer's details and terms in one place, instead of the terms note. */
   onTerms?: () => void;
 }) {
-  const plain = shippingMinor === 0 && discountMinor === 0 && applied.length === 0 && rules.length === 0 && prepaySavingMinor === 0 && loyalty.length === 0;
-  if (plain) return <div className="kv"><dt>Item</dt><dd>{formatMoney(totalMinor, currency)}</dd></div>;
+  const plain = shippingMinor === 0 && discountMinor === 0 && applied.length === 0 && rules.length === 0 && prepaySavingMinor === 0 && loyalty.length === 0 && !ifFills;
+  const q = Math.max(1, quantity);
+  const times = (minor: number) => (q > 1 && minor % q === 0 ? `${formatMoney(minor / q, currency)} × ${q} = ` : '');
+  if (plain) return <div className="kv"><dt>{q > 1 ? `Item × ${q}` : 'Item'}</dt><dd>{times(totalMinor)}{formatMoney(totalMinor, currency)}</dd></div>;
   const shippingSaved = applied.filter((offer) => offer.savedMinor > 0 && shippingMinor === 0 && /shipping/i.test(offer.label));
   return (
     <div className="offr-sum">
-      <div className="offr-sum__row"><span>Items</span><span>{formatMoney(goodsMinor, currency)}</span></div>
+      <div className="offr-sum__row"><span>{q > 1 ? `Items × ${q}` : 'Item'}</span><span>{times(goodsMinor)}{formatMoney(goodsMinor, currency)}</span></div>
       <div className="offr-sum__row">
         <span>Shipping</span>
         <span>{shippingMinor === 0 ? 'Free' : formatMoney(shippingMinor, currency)}</span>
@@ -413,7 +432,7 @@ export function PriceBreakdown({ goodsMinor, shippingMinor = 0, discountMinor = 
       {applied.map((offer) => (
         <div key={offer.offerId} className="offr-sum__row offr-sum__row--off">
           <span>{offer.label}</span>
-          <span>{shippingSaved.includes(offer) ? `saves ${formatMoney(offer.savedMinor, currency)}` : `−${formatMoney(offer.savedMinor, currency)}`}</span>
+          <span>{shippingSaved.includes(offer) ? `saves ${formatMoney(offer.savedMinor, currency)}` : `−${times(offer.savedMinor)}−${formatMoney(offer.savedMinor, currency)}`}</span>
         </div>
       ))}
       {loyalty.map((row) => (
@@ -425,6 +444,12 @@ export function PriceBreakdown({ goodsMinor, shippingMinor = 0, discountMinor = 
         <div className="offr-sum__row offr-sum__row--off"><span>Pay-in-full offer</span><span>−{formatMoney(prepaySavingMinor, currency)}</span></div>
       )}
       <div className="offr-sum__row offr-sum__row--total"><span>Total</span><span>{formatMoney(totalMinor - prepaySavingMinor, currency)}</span></div>
+      {ifFills && ifFills.savedMinor > 0 && (
+        <div className="offr-sum__row offr-sum__row--fills">
+          <span>If it fills: −{times(ifFills.savedMinor)}−{formatMoney(ifFills.savedMinor, currency)}</span>
+          <span>{formatMoney(ifFills.totalMinor - prepaySavingMinor, currency)}</span>
+        </div>
+      )}
       {onTerms ? null : <OfferTermsNote offers={rules} priceMinor={goodsMinor} currency={currency} />}
     </div>
   );

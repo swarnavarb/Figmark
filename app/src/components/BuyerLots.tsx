@@ -1,3 +1,5 @@
+import type { OrderStatus } from '@shared/enums';
+import { isStopped } from '@shared/orders';
 import { lotNo } from '@shared/routes';
 import { daysLeftRange } from '@shared/step-days';
 import { DaysChip, useShopDays } from './StepDays';
@@ -47,13 +49,10 @@ export function PhaseTrack({ phase, size = 'sm' }: { phase: LotBuyerPhase; size?
   );
 }
 
-/** The money on one item, said in the fewest words: paid, booked, or what is due. */
+/** The money on one item, said in the fewest words: paid, or what is due. */
 export function PayChip({ item }: { item: BuyerItem }) {
   if (item.closure) {
     return <span className="paychip paychip--info">🔒 Closed · {formatMoney(item.closure.owedMinor, item.currency)} unpaid</span>;
-  }
-  if (item.outstandingMinor > 0 && item.paidMinor === 0 && item.bookingOnly) {
-    return <span className="paychip paychip--info">🔖 Booked · {formatMoney(item.outstandingMinor, item.currency)} to pay</span>;
   }
   if (item.outstandingMinor > 0) {
     return <span className="paychip paychip--due">💳 {formatMoney(item.outstandingMinor, item.currency)} due</span>;
@@ -68,7 +67,6 @@ export function factsOf(item: BuyerItem): StatusFacts {
     placed: item.placed,
     status: item.status,
     paymentStatus: item.paymentStatus,
-    bookingOnly: item.bookingOnly,
     accepted: item.accepted,
     canPay: item.canPay,
     claimDenied: item.claimDenied,
@@ -240,6 +238,8 @@ export function ItemRow({ item, note }: { item: BuyerItem; note?: string }) {
  * three stops of its own instead of a box.
  */
 export function ShelfTrack({ item }: { item: BuyerItem }) {
+  // Called off: there is nothing on its way to track.
+  if (isStopped(item.status as OrderStatus)) return null;
   const stops = [
     { key: 'ready', label: 'Packing', done: true },
     { key: 'sent', label: 'Sent', done: item.status === 'shipped' || Boolean(item.checkpoints.dispatched) || item.status === 'delivered' },

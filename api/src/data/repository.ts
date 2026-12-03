@@ -98,7 +98,7 @@ export interface CatalogQuery {
 /** What `listOrderFiguresForSeller` reads of each order. */
 export const ORDER_FIGURE_FIELDS = [
   'id', 'lotId', 'sellerId', 'buyerId', 'listingId', 'status', 'paymentStatus', 'hold', 'completedAt',
-  'protection', 'credits', 'accepted', 'paymentClaim', 'reversal', 'bookingOnly', 'payments', 'detailsCheck',
+  'protection', 'credits', 'accepted', 'paymentClaim', 'reversal', 'payments', 'detailsCheck',
   'placedAt', 'receivedAt', 'createdAt', 'updatedAt', 'quantity', 'unitPriceMinor', 'currency', 'checkpoints',
   'closure',
 ] as const;

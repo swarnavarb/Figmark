@@ -15,8 +15,10 @@ import { Svg } from './ListingBlocks';
  * the messenger uses. There is deliberately no share: a post only means
  * anything next to the listing it is under.
  */
-export function ListingPosts({ listingId, sellerId, shopName, dnaId, posts, onChange }: {
+export function ListingPosts({ listingId, sellerId, shopName, dnaId, posts, onChange, preOrder = false }: {
   listingId: string;
+  /** A pre-order: "is it still available?" is not a question it has. */
+  preOrder?: boolean;
   /** The shop's name, for the invitation to ask. */
   shopName?: string;
   /** The Product DNA this listing is part of, for product talk that belongs there. */
@@ -107,7 +109,7 @@ export function ListingPosts({ listingId, sellerId, shopName, dnaId, posts, onCh
       {/* One tap writes a common question in the box, ready to send or change. */}
       {!isSeller && (
         <div className="posts__starters" role="group" aria-label="Quick questions">
-          {STARTERS.map((question) => (
+          {(preOrder ? PRE_ORDER_STARTERS : STARTERS).map((question) => (
             <button key={question} type="button" className="posts__starter" onClick={() => ask(question)}>{question}</button>
           ))}
         </div>
@@ -174,6 +176,7 @@ export function ListingPosts({ listingId, sellerId, shopName, dnaId, posts, onCh
 }
 
 /** Questions buyers ask most, one tap each. */
+const PRE_ORDER_STARTERS = ['When is it expected to release?', 'Is the price final?', 'Is it factory sealed?', 'How will it be shipped?'];
 const STARTERS = ['Is it still available?', 'Any flaws or damage?', 'Can you share more photos?', 'When will it ship?', 'Is the box included?'];
 
 /** One post: hold it for React and Reply. */
