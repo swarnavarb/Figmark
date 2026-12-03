@@ -1016,6 +1016,21 @@ export interface CheckoutReward {
   offMinor: number;
 }
 
+/** What cancelling a pre-order booking frees, and what the seller can do with it. */
+export interface FreedSpots {
+  /** Spots the booking held; 0 when it is not a pre-order booking. */
+  spots: number;
+  /** People on the waitlist, not yet accepted. */
+  waiting: number;
+  /** How many of the freed spots the people next in line fit into. */
+  offerable: number;
+  /** Whether new buyers could book the freed spots. */
+  canOpen: boolean;
+}
+
+/** Where a cancelled booking's spots go: offered to the waitlist, or left for new buyers. */
+export type SpotChoice = { to: 'waitlist'; payDays: number } | { to: 'open' };
+
 /** One order waiting on the seller to say whether the money arrived. */
 export interface SaleRow {
   id: string;
@@ -3710,8 +3725,10 @@ export const api = {
   slipRefund: (id: string) => post<{ order: Order }>(`/orders/${encodeURIComponent(id)}/slip-refund`),
   discardCheckout: (id: string, save = false) =>
     post<{ removed: string; saved: boolean }>(`/orders/${encodeURIComponent(id)}/discard`, { save }),
-  cancelOrder: (id: string, body: { reason: string; message?: string; restock?: boolean }) =>
-    post<{ order: Order }>(`/orders/${encodeURIComponent(id)}/cancel`, body),
+  cancelOrder: (id: string, body: { reason: string; message?: string; restock?: boolean; spot?: SpotChoice }) =>
+    post<{ order: Order; offered?: number }>(`/orders/${encodeURIComponent(id)}/cancel`, body),
+  /** Before the seller cancels a pre-order booking: where its spots could go. */
+  freedSpots: (id: string) => request<FreedSpots>(`/orders/${encodeURIComponent(id)}/freed-spots`),
   requestReversalDetails: (id: string, message?: string) =>
     post<{ sent: boolean }>(`/orders/${encodeURIComponent(id)}/reversal/request-details`, { message }),
   confirmReversalDetails: (id: string) =>

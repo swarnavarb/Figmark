@@ -166,7 +166,7 @@ const { rejectOrderRoute: rejectOrder } = await import(new URL('order-routes.js'
 const { closeOrderRoute: closeOrder } = await import(new URL('order-routes.js', fns));
 const { discardCheckoutRoute: discardCheckout } = await import(new URL('order-routes.js', fns));
 const {
-  cancelOrderRoute: cancelOrder,
+  cancelOrderRoute: cancelOrder, freedSpotsRoute: readFreedSpots,
   requestReversalDetailsRoute: requestReversalDetails, confirmReversalDetailsRoute: confirmReversalDetails,
   submitReversalRoute: submitReversal, ackReversalRoute: ackReversal, raiseDisputeRoute: raiseDispute,
 } = await import(new URL('order-routes.js', fns));
@@ -4893,6 +4893,80 @@ await check('the seller sets how long an accepted waitlist buyer has to pay, and
   assert.equal(after.mine?.accepted ?? false, false, 'no longer held');
   assert.equal(after.preOrder.acceptedCount, 0);
   assert.ok((await noticesFor(late.id)).some((n) => /not paid|in time/i.test(`${n.title} ${n.body ?? ''}`)), 'the buyer hears the spot went');
+});
+
+await check('a seller cancelling a booking on a full pre-order offers the spot to the waitlist, with days to pay', async () => {
+  const id = await openCampaign(2, 'Freed spot to waitlist', { whenFull: 'waitlist' }, 'Books & manga');
+  const first = await newBuyer('Freed First');
+  const booked = await book(first, id);
+  await book(await newBuyer('Freed Second'), id);
+  const waiting = await newBuyer('Freed Waiting');
+  await toggleWaitlist(req({ headers: waiting.headers, params: { id } }), ctx);
+
+  const choice = await readFreedSpots(req({ headers: auth, params: { id: booked.id } }), ctx);
+  assert.equal(choice.status, 200, JSON.stringify(choice.jsonBody));
+  assert.deepEqual(choice.jsonBody, { spots: 1, waiting: 1, offerable: 1, canOpen: true });
+  assert.equal((await readFreedSpots(req({ headers: first.headers, params: { id: booked.id } }), ctx)).status, 403, 'only the seller decides');
+
+  const cancelled = await cancelOrder(req({ headers: auth, params: { id: booked.id },
+    body: { reason: 'Could not get enough stock', spot: { to: 'waitlist', payDays: 3 } } }), ctx);
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled.jsonBody));
+  assert.equal(cancelled.jsonBody.offered, 1);
+  const view = (await readPreOrder(req({ headers: waiting.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(view.mine.accepted, true, 'the next in line is accepted');
+  assert.ok(Math.abs(Date.parse(view.mine.dueAt) - (Date.now() + 3 * 86_400_000)) < 60_000, 'with three days to pay');
+  assert.ok((await noticesFor(waiting.id)).some((n) => /pay by/i.test(n.title)), 'and told to pay');
+
+  // The spot is theirs: a newcomer cannot book it out from under them.
+  const newcomer = await newBuyer('Freed Newcomer');
+  await assert.rejects(createOrder(req({ headers: newcomer.headers, body: { listingId: id, quantity: 1 } }), ctx),
+    /full/i, 'the held spot is not open to newcomers');
+  // They pay, and it is full again.
+  await book(waiting, id);
+  assert.equal((await readPreOrder(req({ headers: auth, params: { id } }), ctx)).jsonBody.preOrder.filledCount, 2);
+});
+
+await check('a seller can open a freed spot for booking instead, and with nobody waiting it simply opens', async () => {
+  const id = await openCampaign(2, 'Freed spot to booking', { whenFull: 'waitlist' }, 'Books & manga');
+  const booked = await book(await newBuyer('Open First'), id);
+  await book(await newBuyer('Open Second'), id);
+  const waiting = await newBuyer('Open Waiting');
+  await toggleWaitlist(req({ headers: waiting.headers, params: { id } }), ctx);
+  const cancelled = await cancelOrder(req({ headers: auth, params: { id: booked.id },
+    body: { reason: 'Buyer asked to cancel', spot: { to: 'open' } } }), ctx);
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled.jsonBody));
+  assert.equal(cancelled.jsonBody.offered, 0);
+  const view = (await readPreOrder(req({ headers: waiting.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(view.mine.accepted, false, 'the waitlist stays as it was');
+  assert.equal(view.preOrder.filledCount, 1, 'the count comes down');
+  await book(await newBuyer('Open Newcomer'), id);
+  assert.equal((await readPreOrder(req({ headers: auth, params: { id } }), ctx)).jsonBody.preOrder.filledCount, 2, 'a newcomer books it');
+
+  const lone = await openCampaign(2, 'Freed spot, nobody waiting', { whenFull: 'waitlist' }, 'Books & manga');
+  const only = await book(await newBuyer('Lone First'), lone);
+  await book(await newBuyer('Lone Second'), lone);
+  assert.deepEqual((await readFreedSpots(req({ headers: auth, params: { id: only.id } }), ctx)).jsonBody,
+    { spots: 1, waiting: 0, offerable: 0, canOpen: true }, 'nothing to offer: it opens');
+});
+
+await check('over the number with accepted waitlist buyers, a cancelled spot can still go to whoever is waiting', async () => {
+  const id = await openCampaign(2, 'Freed spot over target', { whenFull: 'waitlist' }, 'Books & manga');
+  const booked = await book(await newBuyer('Over First'), id);
+  await book(await newBuyer('Over Second'), id);
+  const early = await newBuyer('Over Early');
+  const later = await newBuyer('Over Later');
+  await toggleWaitlist(req({ headers: early.headers, params: { id } }), ctx);
+  await toggleWaitlist(req({ headers: later.headers, params: { id } }), ctx);
+  const [entry] = (await readPreOrder(req({ headers: auth, params: { id } }), ctx)).jsonBody.waitlist;
+  await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'admit', entryId: entry.id } }), ctx);
+  await book(early, id);
+
+  const choice = (await readFreedSpots(req({ headers: auth, params: { id: booked.id } }), ctx)).jsonBody;
+  assert.deepEqual(choice, { spots: 1, waiting: 1, offerable: 1, canOpen: false }, 'still full: nothing opens, but the waitlist fits');
+  const cancelled = await cancelOrder(req({ headers: auth, params: { id: booked.id },
+    body: { reason: 'Duplicate order', spot: { to: 'waitlist', payDays: 2 } } }), ctx);
+  assert.equal(cancelled.jsonBody.offered, 1);
+  assert.equal((await readPreOrder(req({ headers: later.headers, params: { id } }), ctx)).jsonBody.mine.accepted, true);
 });
 
 await check('shipping can be one charge, or a figure for 1, 2, 3 or more', async () => {

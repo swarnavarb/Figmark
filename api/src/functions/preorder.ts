@@ -281,9 +281,9 @@ function keepOpenUntil(work: Working, dueAt: string) {
  * There is no clock on it - the seller decides, and can reject an accepted
  * buyer who does not pay and accept the next one.
  */
-async function admit(work: Working, entry: WaitlistEntry): Promise<void> {
+async function admit(work: Working, entry: WaitlistEntry, payBy?: string): Promise<void> {
   entry.admittedAt = work.iso;
-  entry.payBy = waitlistPayBy(work.next, work.now);
+  entry.payBy = payBy ?? waitlistPayBy(work.next, work.now);
   entry.remindedAt = null;
   entry.updatedAt = work.iso;
   await work.repository.saveWaitlistEntry(entry);
@@ -733,6 +733,12 @@ export type SellerAction =
   | { action: 'admit'; entryId?: string }
   /** Reject one person off the waitlist by `entryId`, or everybody waiting. */
   | { action: 'dismiss'; entryId?: string }
+  /**
+   * Spots a cancelled booking freed, offered to the people next in line: each
+   * accepted whose request fits, with `payDays` to pay. Internal only - asked
+   * for when the seller cancels, never sent straight from the client.
+   */
+  | { action: 'offer'; spots: number; payDays: number }
   /** A fresh run of bookings on the same listing, once the last one closed. */
   | { action: 'reopen'; cutoffAt: string };
 
@@ -852,6 +858,13 @@ export async function sellerDecides(
       }, { except: actorId });
       break;
     }
+    case 'offer': {
+      const chosen = nextInLine(waiting, decision.spots);
+      if (chosen.length === 0) return { refusal: 'Nobody waiting fits the freed spots.' };
+      const payBy = new Date(now.getTime() + decision.payDays * 86_400_000).toISOString();
+      for (const entry of chosen) await admit(work, entry, payBy);
+      break;
+    }
     case 'admit':
     case 'dismiss': {
       // Rejecting reaches an accepted buyer who has not paid too: their place goes to the next one.
@@ -869,6 +882,48 @@ export async function sellerDecides(
     }
   }
   return save(work, preOrder);
+}
+
+/** The people next in line whose requests fit into `spots`, in the order they joined. */
+function nextInLine(waiting: readonly WaitlistEntry[], spots: number): WaitlistEntry[] {
+  const chosen: WaitlistEntry[] = [];
+  let left = spots;
+  for (const entry of waiting) {
+    if (entry.units > left) continue;
+    chosen.push(entry);
+    left -= entry.units;
+  }
+  return chosen;
+}
+
+/** What a seller can do with the spots a booking frees when they cancel it. */
+export interface FreedSpots {
+  /** Spots the booking held; 0 when it is not a booking in a running pre-order. */
+  spots: number;
+  /** People on the waitlist, not yet accepted. */
+  waiting: number;
+  /** How many of the freed spots the people next in line fit into. */
+  offerable: number;
+  /** Whether new buyers could book the spots: bookings are open and it is below the number. */
+  canOpen: boolean;
+}
+
+export async function freedSpots(repository: Repo, order: Order): Promise<FreedSpots> {
+  const none: FreedSpots = { spots: 0, waiting: 0, offerable: 0, canOpen: false };
+  if (order.placedAt === null || isStopped(order.status)) return none;
+  const listing = await repository.getListing(order.listingId);
+  const preOrder = listing?.preOrder;
+  if (!listing || !preOrder || preOrder.closedAt) return none;
+  const { entries, orders } = await roundRows(repository, listing);
+  if (!orders.some((other) => other.id === order.id)) return none;
+  const { waiting, acceptedCount, filledCount, awaitingCount } = counts(entries, orders);
+  const spots = order.quantity;
+  const offerable = nextInLine(waiting, spots).reduce((total, entry) => total + entry.units, 0);
+  // Every place still taken once this one goes: booked, waiting on payment, or held for somebody accepted.
+  const taken = filledCount + awaitingCount + acceptedCount - spots;
+  const bookingsOpen = Date.parse(preOrder.cutoffAt) > Date.now() && !preOrder.decisionDueAt;
+  const canOpen = bookingsOpen && (fullRuleOf(preOrder) === 'keep_open' || taken < preOrder.fillThreshold);
+  return { spots, waiting: waiting.length, offerable, canOpen };
 }
 
 /** What a seller may change on a running campaign. */
