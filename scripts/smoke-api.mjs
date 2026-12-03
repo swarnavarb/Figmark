@@ -4926,6 +4926,22 @@ await check('a seller cancelling a booking on a full pre-order offers the spot t
   assert.equal((await readPreOrder(req({ headers: auth, params: { id } }), ctx)).jsonBody.preOrder.filledCount, 2);
 });
 
+await check('a buyer cannot cancel a booking once it is paid, nor leave the waitlist to undo it', async () => {
+  const id = await openCampaign(2, 'Buyer cannot cancel', { whenFull: 'waitlist' }, 'Books & manga');
+  const buyer = await newBuyer('No Cancel Buyer');
+  const paid = await book(buyer, id);
+  const tried = await cancelOrder(req({ headers: buyer.headers, params: { id: paid.id }, body: { reason: 'Changed my mind' } }), ctx);
+  assert.equal(tried.status, 409, JSON.stringify(tried.jsonBody));
+  assert.equal(tried.jsonBody.error, 'cannot_cancel');
+  assert.equal((await readFreedSpots(req({ headers: buyer.headers, params: { id: paid.id } }), ctx)).status, 403);
+  // Tapping the waitlist button again cannot touch a paid booking either.
+  await toggleWaitlist(req({ headers: buyer.headers, params: { id } }), ctx);
+  const view = (await readPreOrder(req({ headers: buyer.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(view.preOrder.filledCount, 1, 'the paid spot is still booked');
+  const repository = await getRepository();
+  assert.equal((await repository.getOrder(paid.id)).status, paid.status, 'the order is untouched');
+});
+
 await check('a seller can open a freed spot for booking instead, and with nobody waiting it simply opens', async () => {
   const id = await openCampaign(2, 'Freed spot to booking', { whenFull: 'waitlist' }, 'Books & manga');
   const booked = await book(await newBuyer('Open First'), id);

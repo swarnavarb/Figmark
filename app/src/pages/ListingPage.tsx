@@ -258,8 +258,10 @@ export function ListingPage() {
   // A full pre-order with the waitlist on: buyers join the waitlist instead of
   // buying, until the seller accepts them - then they buy their place.
   const pre = data.preOrder;
-  // Spots nobody has: not booked, and not held by an order waiting on payment.
-  const placesLeft = pre ? Math.max(0, pre.preOrder.toGo - pre.preOrder.awaitingCount) : 0;
+  // Spots nobody has: not booked, not held by an order waiting on payment, and
+  // not held for somebody the seller accepted off the waitlist.
+  const placesLeft = pre ? Math.max(0, pre.preOrder.toGo - pre.preOrder.awaitingCount
+    - (pre.preOrder.whenFull === 'waitlist' ? pre.preOrder.acceptedCount : 0)) : 0;
   const accepted = Boolean(pre?.mine?.accepted);
   // What a buyer can do with this pre-order right now - one answer, so the
   // chip, the status line and the button never disagree.
@@ -1473,7 +1475,9 @@ function listingShareSpec(data: ListingDetail): ShareSpec {
   const { listing, seller } = data;
   const lead = [...(listing.photos ?? [])].sort((a, b) => Number(Boolean(b.isPrimary)) - Number(Boolean(a.isPrimary)))[0]?.url ?? null;
   const pre = listing.preOrder && listing.preOrder.fillThreshold > 0 ? listing.preOrder : null;
-  const joined = pre ? Math.min(pre.fillThreshold, pre.filledCount) : 0;
+  // A spot held for somebody accepted off the waitlist is not one a friend can fill.
+  const held = data.preOrder?.preOrder.whenFull === 'waitlist' ? data.preOrder.preOrder.acceptedCount : 0;
+  const joined = pre ? Math.min(pre.fillThreshold, pre.filledCount + held) : 0;
   const left = pre ? pre.fillThreshold - joined : 0;
   const filling = Boolean(pre && left > 0);
   const shop = seller?.storefrontName ?? 'Figmark';
