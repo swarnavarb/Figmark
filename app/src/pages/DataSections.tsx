@@ -1,20 +1,21 @@
 import { ProLock, useProLocked } from '../components/Billing';
 import { SkelFigures } from '../components/PageSkeletons';
 import type { ProFeatureId } from '@shared/billing';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { StoreAccess } from '@shared/stores';
 import { ORDER_SOURCE_LABELS, PATH_STEP_LABELS, VALUE_LABEL_NAMES } from '@shared/customers';
 import { VIEW_SOURCE_LABELS, type ViewSource } from '@shared/seller-data';
 import {
   ApiRequestError, api, type CustomerLabel, type CustomerListRow, type CustomerPage, type CustomersResponse,
-  type DataOverview, type DataPeriodFigures,
+  type CostsResponse, type DataOverview, type DataPeriodFigures,
 } from '../api';
 import { formatDate, formatMoney, timeAgo } from '../format';
 import { EmptyState, ErrorNotice, Modal, PersonLink, Thumb } from '../components/ui';
 
 import { NudgeButton } from '../components/NudgeButton';
 import { InsightsPanel } from './InsightsPanel';
+import { ProfitBook } from './ProfitBook';
 import '../styles/DataSections.css';
 
 /**
@@ -200,7 +201,7 @@ export function DataOverviewSection({ store, onGo }: { store: StoreAccess; onGo:
         <button type="button" className="dgo__card" onClick={() => onGo('customers')}><b>👥 Customers</b><small>Who buys, who comes back, who to reach</small></button>
         <button type="button" className="dgo__card" onClick={() => onGo('itemdata')}><b>🏷️ Items</b><small>Views, where they come from, what buyers search</small></button>
         <button type="button" className="dgo__card" onClick={() => onGo('operations')}><b>🚚 Operations</b><small>On time, reply time, cancellations</small></button>
-        <button type="button" className="dgo__card" onClick={() => onGo('analytics')}><b>💰 Money</b><small>Sales, what is owed, real profit</small></button>
+        <button type="button" className="dgo__card" onClick={() => onGo('analytics')}><b>💰 Money</b><small>Sales and what is owed</small></button>
       </div>
     </div>
   );
@@ -835,9 +836,32 @@ export function OperationsSection({ store }: { store: StoreAccess }) {
   );
 }
 
-/** The money section's Pro half: the profit book, filed here from Insights. */
-export function MoneyProBlock({ store }: { store: StoreAccess }) {
-  return <InsightsPanel store={store} only={['profit']} title="Real profit" />;
+/**
+ * Real profit, a section of its own beside the calculator: what each lot and
+ * each sale from hand made once its costs are in, and what is still to
+ * collect. Pro, like the calculator next to it.
+ */
+export function RealProfitSection({ store }: { store: StoreAccess }) {
+  const shop = shopOf(store);
+  const [costs, setCosts] = useState<CostsResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => {
+    void api.costs(shop)
+      .then((next) => { setCosts(next); setError(null); })
+      .catch((err: unknown) => setError(err instanceof ApiRequestError ? err.message : 'Could not load your profit book.'));
+  }, [shop]);
+  useEffect(load, [load]);
+  return (
+    <div className="stack ins prozone">
+      <section className="inshero">
+        <div className="inshero__title">
+          <h2><span aria-hidden="true">💰</span> Real profit <span className="probadge">PRO</span></h2>
+          <p>Per lot and in hand, order by order: cost, profit and what is still to collect.</p>
+        </div>
+      </section>
+      {error ? <ErrorNotice message={error} /> : <ProfitBook shop={shop} data={costs} reload={load} />}
+    </div>
+  );
 }
 
 export type { DataPeriodFigures };

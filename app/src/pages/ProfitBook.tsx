@@ -11,6 +11,7 @@ import { formatMoney } from '../format';
 import { ErrorNotice, Modal, PersonLink, Tile } from '../components/ui';
 
 import { Select } from '../components/Select';
+import { scrollToTopOf } from '../components/ScrollManager';
 
 /**
  * Real profit as a book: lots, and what was sold from hand. A lot opens to
@@ -76,7 +77,15 @@ export function ProfitBook({ shop, data, reload }: { shop?: string; data: CostsR
   // Edits land here first, so a typed cell changes the sums at once.
   const [rows, setRows] = useState<BookRow[]>(data?.rows ?? []);
   useEffect(() => setRows(data?.rows ?? []), [data]);
-  useEffect(() => window.scrollTo(0, 0), [lotId]);
+  // Opening a lot, or going back to the list, starts at the book's top -
+  // not the page's, which is the header above the shop's tabs.
+  const top = useRef<HTMLDivElement>(null);
+  const shownLot = useRef(lotId);
+  useEffect(() => {
+    if (shownLot.current === lotId) return;
+    shownLot.current = lotId;
+    if (top.current && top.current.getBoundingClientRect().top < 0) scrollToTopOf(top.current);
+  }, [lotId]);
 
   const { inHand, inLots } = useMemo(() => ({
     inHand: rows.filter((row) => !row.lotId),
@@ -90,7 +99,7 @@ export function ProfitBook({ shop, data, reload }: { shop?: string; data: CostsR
   const change = (next: BookRow) => setRows((now) => now.map((row) => (row.orderId === next.orderId ? next : row)));
 
   return (
-    <div className="stack">
+    <div className="stack" ref={top}>
       {lot ? (
         <div className="pbook__lothead">
           <button type="button" className="btn btn--ghost btn--sm" onClick={() => setLotId(null)}>‹ All lots</button>
