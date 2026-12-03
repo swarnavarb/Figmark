@@ -61,12 +61,12 @@ const DEEP_VIEWS: Category[] = ['loyalty', 'pricing', 'forecast', 'reminders', '
  * is still here, filed under the job it helps with, and an old link to
  * `?tab=insights&view=…` lands in the right one.
  */
-export const INSIGHT_HOME: Record<Category, 'customers' | 'itemdata' | 'operations' | 'analytics'> = {
+export const INSIGHT_HOME: Record<Category, 'customers' | 'itemdata' | 'operations' | 'profit'> = {
   saved: 'customers', checkout: 'customers', customers: 'customers', leads: 'customers', loyalty: 'customers', reminders: 'customers',
   trending: 'itemdata', market: 'itemdata', tags: 'itemdata', funnel: 'itemdata', pricing: 'itemdata', bundles: 'itemdata',
   returns: 'itemdata', timing: 'itemdata',
   packing: 'operations', lots: 'operations', forecast: 'operations',
-  profit: 'analytics',
+  profit: 'profit',
 };
 
 export const isInsightCategory = (value: string | null): value is Category =>

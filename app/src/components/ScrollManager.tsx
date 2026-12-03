@@ -91,6 +91,8 @@ export function scrollToTopOf(element: Element | null) {
 }
 
 const GIVE_UP_MS = 5000;
+/** How long the page must keep its height before a restored spot is left alone. */
+const SETTLE_MS = 400;
 
 function readSaved(): Record<string, number> {
   try {
@@ -161,14 +163,31 @@ export function ScrollManager() {
     const target = saved.current[location.key] ?? 0;
     const started = Date.now();
     let frame = 0;
+    // The height last seen, and since when, to tell a page still filling in
+    // from one that has settled.
+    let height = -1;
+    let heightSince = started;
     const stop = () => {
       cancelAnimationFrame(frame);
       for (const kind of ['wheel', 'touchstart', 'keydown', 'mousedown'] as const) window.removeEventListener(kind, stop);
       restoring.current = null;
     };
     const attempt = () => {
-      window.scrollTo(0, target);
-      if (Math.abs(window.scrollY - target) <= 1 || Date.now() - started > GIVE_UP_MS) {
+      const now = Date.now();
+      const tall = document.documentElement.scrollHeight;
+      if (tall !== height) {
+        height = tall;
+        heightSince = now;
+      }
+      // Only once the spot exists. Scrolling to it before then lands on the
+      // bottom of a page still loading - its footer - and the browser keeps
+      // the footer in view as the content arrives above it.
+      const reachable = tall - window.innerHeight >= target - 1;
+      if (reachable && Math.abs(window.scrollY - target) > 1) window.scrollTo(0, target);
+      // Held until the page stops growing: content that arrives above the
+      // spot would otherwise push it down after it was reached.
+      const settled = reachable && now - heightSince > SETTLE_MS && Math.abs(window.scrollY - target) <= 1;
+      if (settled || now - started > GIVE_UP_MS) {
         stop();
         return;
       }
