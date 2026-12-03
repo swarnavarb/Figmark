@@ -5,6 +5,7 @@ import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { error, handler, json } from './http.js';
 import { notify } from './notify.js';
+import { noteUnpaidHolds } from '../behaviour-watch.js';
 import { freeUnits, heldPieceIds, otherHolds } from '../../../shared/stock-holds.js';
 import { piecesLeft } from '../../../shared/pieces.js';
 
@@ -71,10 +72,12 @@ export async function tellHoldsLapsed(repository: Repo, listings: readonly Listi
   for (const listing of listings) {
     try {
       let watchers: string[] = [];
+      let ranOut: { buyerId: string; orderId: string; at: string }[] = [];
       const saved = await repository.changeListing(listing.id, listing.sellerId, (current) => {
         const holds = current.stockHolds ?? [];
         const lapsed = holds.filter((hold) => Date.parse(hold.until) <= now && !hold.toldAt);
         if (lapsed.length === 0) return null;
+        ranOut = lapsed.map((hold) => ({ buyerId: hold.buyerId, orderId: hold.orderId, at: hold.until }));
         // Told holds are dropped; those still counting stay.
         const kept = holds.filter((hold) => Date.parse(hold.until) > now);
         const next = { ...current, stockHolds: kept };
@@ -87,6 +90,8 @@ export async function tellHoldsLapsed(repository: Repo, listings: readonly Listi
       });
       if (!saved) continue;
       settled += 1;
+      // Each buyer who let a hold run out: counted towards their warning signs.
+      await noteUnpaidHolds(repository, ranOut);
       if (watchers.length > 0) {
         const shop = await repository.getUserById(saved.sellerId);
         const shopName = shop?.sellerProfile?.storefrontName ?? 'The shop';

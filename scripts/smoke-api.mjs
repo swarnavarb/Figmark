@@ -4985,6 +4985,107 @@ await check('over the number with accepted waitlist buyers, a cancelled spot can
   assert.equal((await readPreOrder(req({ headers: later.headers, params: { id } }), ctx)).jsonBody.mine.accepted, true);
 });
 
+/* ── Warning signs ─────────────────────────────────────────────────────── */
+const watch = await import(new URL('../behaviour-watch.js', fns));
+
+await check('payment claims a seller says never arrived warn the buyer at the limit, and the console shows it', async () => {
+  const id = await openCampaign(10, 'Warning signs: claims', {}, 'Books & manga');
+  const buyer = await newBuyer('Claims Not Received');
+  for (let index = 0; index < 3; index += 1) {
+    const order = await orderUnpaid(buyer, id);
+    const claimed = await claimPayment(req({ headers: buyer.headers, params: { id: order.id }, body: { reference: `UTR-NOPE-${index}`, plan: 'full' } }), ctx);
+    assert.equal(claimed.status, 200, JSON.stringify(claimed.jsonBody));
+    const denied = await settleClaim(req({ headers: auth, params: { id: order.id }, body: { accept: false, reason: 'Nothing in my bank account' } }), ctx);
+    assert.equal(denied.status, 200, JSON.stringify(denied.jsonBody));
+    const warned = (await noticesFor(buyer.id)).filter((n) => n.kind === 'behaviour_warning');
+    assert.equal(warned.length, index < 2 ? 0 : 1, `${index + 1} denial(s)`);
+  }
+  const repository = await getRepository();
+  assert.deepEqual((await repository.getUserById(buyer.id)).behaviour.warnings.map((w) => [w.kind, w.count]), [['fake_claims', 3]]);
+  const rows = (await adminUsers(req({ headers: auth, query: { q: 'Claims Not Received' } }), ctx)).jsonBody.users;
+  assert.deepEqual(rows.find((row) => row.id === buyer.id).warnings.map((w) => w.kind), ['fake_claims'], 'the row in People carries it');
+  const detail = (await adminUser(req({ headers: auth, params: { id: buyer.id } }), ctx)).jsonBody;
+  assert.deepEqual(detail.behaviour.find((row) => row.kind === 'fake_claims'), {
+    kind: 'fake_claims', label: 'Payment claims not received', hint: detail.behaviour[0].hint, count: 3, limit: 3,
+  });
+  // A fourth denial is counted, but the person is not told twice.
+  const order = await orderUnpaid(buyer, id);
+  await claimPayment(req({ headers: buyer.headers, params: { id: order.id }, body: { reference: 'UTR-NOPE-4', plan: 'full' } }), ctx);
+  await settleClaim(req({ headers: auth, params: { id: order.id }, body: { accept: false, reason: 'Still nothing arrived' } }), ctx);
+  assert.equal((await noticesFor(buyer.id)).filter((n) => n.kind === 'behaviour_warning').length, 1, 'told once');
+  assert.equal((await repository.getUserById(buyer.id)).behaviour.warnings[0].count, 4);
+});
+
+await check('a denied claim that is paid in the end does not count against the buyer', async () => {
+  const id = await openCampaign(10, 'Warning signs: slow bank', {}, 'Books & manga');
+  const buyer = await newBuyer('Slow Bank Buyer');
+  const order = await orderUnpaid(buyer, id);
+  await claimPayment(req({ headers: buyer.headers, params: { id: order.id }, body: { reference: 'UTR-SLOW-1', plan: 'full' } }), ctx);
+  await settleClaim(req({ headers: auth, params: { id: order.id }, body: { accept: false, reason: 'Not arrived yet' } }), ctx);
+  assert.equal((await adminUser(req({ headers: auth, params: { id: buyer.id } }), ctx)).jsonBody.behaviour[0].count, 1);
+  await payFor(buyer, order.id);
+  assert.equal((await adminUser(req({ headers: auth, params: { id: buyer.id } }), ctx)).jsonBody.behaviour[0].count, 0, 'paid after all');
+});
+
+await check('items set aside and left unpaid warn the buyer at the limit; one bought in the end does not count', async () => {
+  const repository = await getRepository();
+  const buyer = await newBuyer('Holds Run Out');
+  const base = Date.now();
+  const at = (minutes) => new Date(base - minutes * 60_000).toISOString();
+  await watch.noteUnpaidHolds(repository, [
+    { buyerId: buyer.id, orderId: 'ord_hold_a', at: at(30) },
+    { buyerId: buyer.id, orderId: 'ord_hold_b', at: at(20) },
+  ]);
+  assert.equal((await repository.getUserById(buyer.id)).behaviour?.warnings.length ?? 0, 0, 'two is under three');
+  // The same lapse seen twice by the clock is one lapse.
+  await watch.noteUnpaidHolds(repository, [{ buyerId: buyer.id, orderId: 'ord_hold_b', at: at(20) }]);
+  assert.equal((await repository.getUserById(buyer.id)).unpaidHolds.length, 2);
+  await watch.noteUnpaidHolds(repository, [{ buyerId: buyer.id, orderId: 'ord_hold_c', at: at(10) }]);
+  assert.deepEqual((await repository.getUserById(buyer.id)).behaviour.warnings.map((w) => [w.kind, w.count]), [['unpaid_orders', 3]]);
+  assert.ok((await noticesFor(buyer.id)).some((n) => n.kind === 'behaviour_warning' && /set aside/.test(n.title)));
+});
+
+await check('accepted waitlist spots left unpaid warn the buyer at the limit', async () => {
+  const repository = await getRepository();
+  const late = await newBuyer('Waitlist No Show');
+  for (const round of [1, 2]) {
+    const id = await openCampaign(2, `Warning signs: no show ${round}`, { whenFull: 'waitlist' }, 'Books & manga');
+    await book(await newBuyer(`No Show Filler ${round}a`), id);
+    await book(await newBuyer(`No Show Filler ${round}b`), id);
+    await toggleWaitlist(req({ headers: late.headers, params: { id } }), ctx);
+    const [entry] = (await readPreOrder(req({ headers: auth, params: { id } }), ctx)).jsonBody.waitlist;
+    await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'admit', entryId: entry.id } }), ctx);
+    const stored = (await repository.listWaitlist(id)).find((e) => e.id === entry.id);
+    await repository.saveWaitlistEntry({ ...stored, payBy: new Date(Date.now() - 60_000).toISOString() });
+    await readPreOrder(req({ headers: late.headers, params: { id } }), ctx);
+  }
+  assert.deepEqual((await repository.getUserById(late.id)).behaviour.warnings.map((w) => [w.kind, w.count]), [['waitlist_no_shows', 2]]);
+  assert.ok((await noticesFor(late.id)).some((n) => n.kind === 'behaviour_warning' && /pre-order spots/.test(n.title)));
+});
+
+await check('a refund left unsent past the limit warns the seller once a day, and lifts once it is sent', async () => {
+  const repository = await getRepository();
+  const id = await openCampaign(10, 'Warning signs: refund owed', {}, 'Books & manga');
+  const buyer = await newBuyer('Refund Owed Buyer');
+  const paid = await book(buyer, id);
+  const cancelled = await cancelOrder(req({ headers: auth, params: { id: paid.id }, body: { reason: 'Supplier let me down' } }), ctx);
+  assert.equal(cancelled.jsonBody.order.status, 'payment_reversal_pending');
+  const sellerId = paid.sellerId;
+  const before = (await repository.getUserById(sellerId)).behaviour?.warnings.some((w) => w.kind === 'unreturned_refunds') ?? false;
+  assert.equal(before, false, 'a fresh reversal is not overdue');
+  const stored = await repository.getOrder(paid.id);
+  await repository.updateOrder({ ...stored, reversal: { ...stored.reversal, initiatedAt: new Date(Date.now() - 8 * 86_400_000).toISOString() } });
+  await watch.sweepOverdueRefunds(repository);
+  const warned = (await repository.getUserById(sellerId)).behaviour.warnings.find((w) => w.kind === 'unreturned_refunds');
+  assert.ok(warned && warned.count >= 1, 'warned');
+  assert.ok((await noticesFor(sellerId)).some((n) => n.kind === 'behaviour_warning' && /refund/.test(n.title)));
+  // Sent and recorded: no longer owed, and the warning lifts once nothing else is overdue.
+  await repository.updateOrder({ ...(await repository.getOrder(paid.id)), status: 'cancelled_reversed' });
+  await watch.sweepOverdueRefunds(repository);
+  const after = (await repository.getUserById(sellerId)).behaviour.warnings.find((w) => w.kind === 'unreturned_refunds');
+  assert.ok(!after || after.count < warned.count, 'lifted or fewer');
+});
+
 await check('shipping can be one charge, or a figure for 1, 2, 3 or more', async () => {
   const make = (shippingBands) => createListing(req({ headers: auth, body: {
     title: 'Banded shipping', priceMinor: 50_000, category: 'Figures', quantityAvailable: 10, quantityMode: 'multiple',

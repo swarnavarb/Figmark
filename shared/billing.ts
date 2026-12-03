@@ -18,6 +18,7 @@
  */
 
 import { DEFAULT_LOYALTY, cleanLoyaltySettings, type LoyaltySettings } from './loyalty.js';
+import { DEFAULT_BEHAVIOUR, cleanBehaviourSettings, type BehaviourSettings } from './behaviour.js';
 
 /* ── Platform fee ────────────────────────────────────────────────────────── */
 
@@ -280,6 +281,8 @@ export interface Pricing {
   gst: GstSettings;
   pro: ProSettings;
   cancels: CancelSettings;
+  /** Warning signs on buyers and sellers: see behaviour.ts. */
+  behaviour: BehaviourSettings;
   loyalty: LoyaltySettings;
   updatedAt?: string | null;
   updatedBy?: string | null;
@@ -313,6 +316,7 @@ export const DEFAULT_PRICING: Pricing = {
     features: { insights: true, coach: true, calculator: true, costs: true, customers: true, powerSale: true, loyalty: true },
   },
   cancels: { enabled: true, windowDays: 30, maxPct: 20, minOrders: 5, minCancels: 10, pauseDirect: true },
+  behaviour: { ...DEFAULT_BEHAVIOUR },
   loyalty: DEFAULT_LOYALTY,
 };
 
@@ -428,6 +432,10 @@ export function cleanPricing(input: unknown): { pricing: Pricing } | { error: st
     if (value === null || value < low || value > high) return { error: message };
     pricing.cancels[key] = value;
   }
+
+  const behaviour = cleanBehaviourSettings(raw.behaviour, pricing.behaviour);
+  if ('error' in behaviour) return behaviour;
+  pricing.behaviour = behaviour.behaviour;
 
   const loyalty = cleanLoyaltySettings(raw.loyalty, pricing.loyalty);
   if ('error' in loyalty) return loyalty;

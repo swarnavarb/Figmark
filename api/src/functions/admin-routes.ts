@@ -12,6 +12,7 @@ import {
   pickManagerFor, reassignRelease, reassignRound,
 } from '../community.js';
 import { notify } from './notify.js';
+import { behaviourFor } from '../behaviour-watch.js';
 import { error, handler, json } from './http.js';
 import { getPhotoStore } from '../storage/index.js';
 import { releaseListingPhotos, releasePostPhotos } from '../storage/release.js';
@@ -67,6 +68,8 @@ function row(user: User) {
         }
       : null,
     managerRights: user.managerRights ?? null,
+    // Warning signs standing at their last check: see behaviour.ts.
+    warnings: user.behaviour?.warnings ?? [],
     buyerTrust: user.buyerTrust,
     sellerTrust: user.sellerTrust,
     // Whether they can be signed into at all. A catalog fixture is not an
@@ -224,6 +227,8 @@ async function userDetail(request: HttpRequest, _context: InvocationContext) {
     })),
     // What stands between this account and deletion, if anything.
     blockers: await deletionBlockers(id, repository),
+    // Warning signs counted now, against the operators' limits.
+    behaviour: (await behaviourFor(repository, id)).rows,
   });
 }
 

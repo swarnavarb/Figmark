@@ -1,6 +1,7 @@
 import type { ShopOrderStatus } from './shop-status.js';
 import type { StoredBoardScore } from './boards.js';
 import type { CancelFlag, FeeTerms, ProState } from './billing.js';
+import type { BehaviourWatch } from './behaviour.js';
 import type { BundleCount, ListingPiece, OrderPiece } from './pieces.js';
 import type { ListingFix, PhotoReview } from './listing-fix.js';
 import type { CostStep, ItemCostSheet, ProfitTemplate, SavedCalc } from './profit.js';
@@ -276,6 +277,10 @@ export interface User extends BaseDocument {
   feeLock?: { since: string; overdueMinor: number } | null;
   /** Flagged for calling off too many orders: see `CancelFlag`. */
   cancelFlag?: CancelFlag | null;
+  /** Warning signs standing at the last check: see behaviour.ts. */
+  behaviour?: BehaviourWatch | null;
+  /** Items set aside for them to pay the seller directly that ran out unpaid, newest last. Counted for warning signs. */
+  unpaidHolds?: { orderId: string; at: string }[];
   /**
    * The shop's profit-calculator cost sheets (Pro). Stored beside the account
    * in its `profit` part (see api/src/data/user-parts.ts): a shop has a handful
@@ -2168,6 +2173,8 @@ export interface Order extends BaseDocument {
    * argument and deleting the evidence would leave only one side of it.
    */
   paymentClaim?: PaymentClaim | null;
+  /** Each time the seller said a claimed payment never arrived. Counted for warning signs. */
+  claimsDeniedAt?: string[];
   /** Full or advance, as the buyer chose at checkout. */
   paymentPlan?: 'full' | 'advance';
   /**
@@ -3408,6 +3415,8 @@ export type NotificationKind =
   | 'credit_lapsing'
   /** Flagged for cancelling too often, an appeal, or the flag cleared. */
   | 'cancel_flag'
+  /** A warning sign crossed the operators' limit: see behaviour.ts. */
+  | 'behaviour_warning'
   /** A loyalty stamp, or a reward it earned. */
   | 'loyalty'
   | 'payment_dispute'
