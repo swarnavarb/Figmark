@@ -9,7 +9,7 @@ import type { getRepository } from './data/index.js';
 import { mapLimit } from './data/lot-view.js';
 import { loadFeeIndex, loadPricing } from './billing.js';
 import { notify } from './functions/notify.js';
-import { bumpOpsStat } from './ops-inbox.js';
+import { bumpOpsStat, resolveOpsAlerts } from './ops-inbox.js';
 
 /**
  * Warning signs, checked when something that counts happens: a payment claim
@@ -203,6 +203,8 @@ export async function decideBehaviour(
   }
   const saved = await repository.updateUser(next);
   await bumpOpsStat(repository, 'decisions');
+  // Decided: the alerts that asked for it are done, for every operator.
+  await resolveOpsAlerts(repository, `users/${encodeURIComponent(userId)}`);
   await markReview(repository, userId, user.displayName, false, at);
   if (decision !== 'none') {
     const paused = decision === 'pause_both' ? 'buying and selling' : decision === 'pause_buying' ? 'buying' : 'selling';

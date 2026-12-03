@@ -24,6 +24,8 @@ export interface OpsAlert {
   at: string;
   /** Operators who have read it. */
   readBy: string[];
+  /** Set once an operator has acted on it: then it is read for everyone. */
+  doneAt?: string | null;
 }
 
 const INBOX_ID = 'ops-inbox';
@@ -66,6 +68,22 @@ export async function markOpsRead(repository: Repo, operatorId: string, ids: rea
       (!pick || pick.has(item.id)) && !item.readBy.includes(operatorId) ? { ...item, readBy: [...item.readBy, operatorId] } : item);
     return { id: INBOX_ID, data: { items }, updatedBy: operatorId, createdAt: current?.createdAt ?? at, updatedAt: at };
   });
+}
+
+/** Close every open alert pointing at `link` - someone has acted on it. Never throws. */
+export async function resolveOpsAlerts(repository: Repo, link: string, now = new Date()): Promise<void> {
+  try {
+    const at = now.toISOString();
+    const items = await loadOpsInbox(repository);
+    if (!items.some((item) => item.link === link && !item.doneAt)) return;
+    await repository.mutateSiteContent(INBOX_ID, (current) => {
+      const list = ((current?.data as { items?: OpsAlert[] } | undefined)?.items ?? [])
+        .map((item) => (item.link === link && !item.doneAt ? { ...item, doneAt: at } : item));
+      return { id: INBOX_ID, data: { items: list }, updatedBy: 'system', createdAt: current?.createdAt ?? at, updatedAt: at };
+    });
+  } catch {
+    // Left unread: the operator can still mark it.
+  }
 }
 
 export type OpsStat = 'alerts' | 'warnings' | 'decisions';
