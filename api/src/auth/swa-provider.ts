@@ -78,6 +78,8 @@ export class StaticWebAppsAuthProvider implements AuthService {
   ): Promise<AuthUser> {
     const user = await this.requireAuth(request);
     if (!hasAnyCapability(user.capabilities, capabilities)) {
+      const paused = AuthError.tradePaused(user, capabilities);
+      if (paused) throw paused;
       if (capabilities.includes('buy') || capabilities.includes('sell')) throw AuthError.verificationRequired(capabilities, verifiedChecks(user));
       throw AuthError.forbidden(
         `This action requires one of: ${capabilities.join(', ')}.`,

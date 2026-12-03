@@ -86,8 +86,15 @@ function oneEach(rows: readonly AppNotification[]): AppNotification[] {
   });
 }
 
-/** Kinds that ask the reader to act, so being on the page is not having dealt with them. */
-const ASKS = new Set<string>(['preorder_offer', 'preorder_decide']);
+/**
+ * Kinds that ask the reader to act, so being on the page is not having dealt
+ * with them. A warning is one: it links to the purchases page the person may
+ * already be on, and has to be read to count as seen.
+ */
+const ASKS = new Set<string>(['preorder_offer', 'preorder_decide', 'behaviour_warning', 'behaviour_review']);
+
+/** Kinds read in full in the bell: a warning's what-to-do and what-can-follow is the point of it. */
+const WHOLE = new Set<string>(['behaviour_warning', 'behaviour_review']);
 
 export function Notifications() {
   const navigate = useNavigate();
@@ -235,7 +242,9 @@ export function Notifications() {
      server first only made every tap feel slow. */
   function follow(row: AppNotification) {
     setOpen(false);
-    navigate(row.link);
+    // The operators' console is its own page, not a screen of this app.
+    if (row.link.startsWith('/admin.html')) window.location.assign(row.link);
+    else navigate(row.link);
     if (row.read) return;
     setRows((current) => current.map((item) => (item.id === row.id ? { ...item, read: true } : item)));
     setUnread((count) => Math.max(0, count - 1));
@@ -261,7 +270,7 @@ export function Notifications() {
       </span>
       <span className="bell__text">
         <span className="bell__title">{row.title}</span>
-        {row.body && <span className="faint bell__body">{row.body}</span>}
+        {row.body && <span className={`faint bell__body${WHOLE.has(row.kind) ? ' bell__body--whole' : ''}`}>{row.body}</span>}
         <span className="faint bell__when">{timeAgo(row.createdAt)}</span>
       </span>
       {!row.read && (row.count > 1
@@ -345,7 +354,7 @@ export function NotificationLinks() {
       // Mid-way through reloading onto a new version, moving in place is lost:
       // the reload comes back to the address it started from. Loading the
       // page the tap is for instead overrides the reload, on the new version.
-      if (isReloading()) {
+      if (isReloading() || link.startsWith('/admin.html')) {
         loadFresh(link);
         return;
       }

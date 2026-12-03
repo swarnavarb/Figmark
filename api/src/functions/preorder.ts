@@ -330,7 +330,7 @@ async function minderWaitlist(work: Working): Promise<void> {
     .filter((entry) => entry.payBy && Date.parse(entry.payBy) <= work.now.getTime());
   for (const entry of lapsed) await reject(work, entry, 'lapsed');
   // Each lapse counts towards that buyer's warning signs.
-  for (const userId of new Set(lapsed.map((entry) => entry.userId))) await checkBehaviour(repository, userId);
+  for (const userId of new Set(lapsed.map((entry) => entry.userId))) await checkBehaviour(repository, userId, Date.now(), 'waitlist_no_shows');
   if (lapsed.length > 0) {
     const units = lapsed.reduce((total, entry) => total + entry.units, 0);
     const next = counts(work.entries, work.orders).waiting[0];

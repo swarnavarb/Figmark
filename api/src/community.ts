@@ -5,7 +5,7 @@ import {
 } from '../../shared/disputes.js';
 import type { ContentReport, ReportTarget } from '../../shared/moderation.js';
 import type {
-  CommunityStanding, Dispute, DisputeRound, DisputeSanction, FeePayment, Order, User,
+  CommunityStanding, Dispute, DisputeRound, DisputeSanction, FeePayment, Order, User, NotificationKind,
 } from '../../shared/models.js';
 import { splitFee, type MarketSettings } from '../../shared/settings.js';
 import { gstFor, gstSplit, type GstTerms } from '../../shared/billing.js';
@@ -370,7 +370,7 @@ export async function reassignRound(
  */
 export async function notifyOperators(
   repository: Repo,
-  draft: { title: string; body: string; link: string },
+  draft: { title: string; body: string; link: string; kind?: NotificationKind },
 ): Promise<void> {
   const operators = await Promise.all(config.adminEmails.map((email) => repository.getUserByIdentifier(email)));
   const ids = operators.filter((user): user is User => Boolean(user)).map((user) => user.id);

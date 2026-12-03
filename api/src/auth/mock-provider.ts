@@ -204,6 +204,8 @@ export class MockAuthProvider implements AuthService {
     if (!hasAnyCapability(user.capabilities, capabilities)) {
       // Buying and selling are closed until verification is done, and the
       // person needs to be told what to do rather than that they may not.
+      const paused = AuthError.tradePaused(user, capabilities);
+      if (paused) throw paused;
       if (capabilities.includes('buy') || capabilities.includes('sell')) throw AuthError.verificationRequired(capabilities, verifiedChecks(user));
       throw AuthError.forbidden(
         `This action requires one of: ${capabilities.join(', ')}.`,
@@ -830,6 +832,9 @@ export function toAuthUser(user: User): AuthUser {
     pro: user.pro ?? null,
     feeLock: user.feeLock ?? null,
     cancelFlag: user.cancelFlag ?? null,
+    tradePause: user.tradeOverride && (user.tradeOverride.buy === 'block' || user.tradeOverride.sell === 'block')
+      ? { buy: user.tradeOverride.buy === 'block', sell: user.tradeOverride.sell === 'block', reason: user.tradeOverride.reason }
+      : null,
     mfaEnabled: mfaOn(user),
     mfaRequired: config.staffMfa && !mfaOn(user) && (operator || Boolean(user.managerRights)),
     bio: user.bio ?? '',

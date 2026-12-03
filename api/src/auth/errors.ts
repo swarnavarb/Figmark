@@ -138,6 +138,28 @@ export class AuthError extends Error {
     );
   }
 
+  /**
+   * Buying or selling an operator has paused: said as that, with their reason,
+   * not as missing verification the person has already done. Null when the
+   * refusal is not a pause.
+   */
+  static tradePaused(
+    user: { tradePause?: { buy: boolean; sell: boolean; reason: string } | null },
+    capabilities: readonly string[],
+  ): AuthError | null {
+    const pause = user.tradePause;
+    if (!pause) return null;
+    const buying = capabilities.includes('buy') && pause.buy;
+    const selling = capabilities.includes('sell') && pause.sell;
+    if (!buying && !selling) return null;
+    const what = buying && selling ? 'buying and selling' : buying ? 'buying' : 'selling';
+    return new AuthError(
+      403,
+      'trade_paused',
+      `Figmark's team has paused your ${what}.${pause.reason ? ` ${pause.reason}` : ''} Write to support@figmark.in if you think it is a mistake.`,
+    );
+  }
+
   static signInUnavailable(detail: string): AuthError {
     return new AuthError(503, 'sign_in_unavailable', detail);
   }

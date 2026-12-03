@@ -2,10 +2,10 @@
  * Warning signs: patterns of behaviour the operators want to hear about.
  *
  * Seller cancellations have their own flag (see `cancelStats` in billing.ts),
- * with an appeal and a pause on direct buying. These are lighter: each is a
- * count over a window, and crossing the operators' limit puts a warning on the
- * person's row in the console and tells the person once. Nothing is paused or
- * blocked; an operator decides what, if anything, to do.
+ * with an appeal and a pause on direct buying. These are counts over a window:
+ * each new one warns the person; at the operators' limit the operators are
+ * told and the person waits on the console's queue until one decides - no
+ * action, a final warning, or a pause. Nothing is paused on its own.
  *
  *  - fake_claims: the buyer said they paid, the seller said it never arrived,
  *    and the order was never paid after all.
@@ -64,10 +64,47 @@ export interface BehaviourWarning {
   at: string;
 }
 
+/** What an operator decided about someone's warnings. */
+export const BEHAVIOUR_DECISIONS = ['none', 'warn', 'pause_buying', 'pause_selling', 'pause_both'] as const;
+export type BehaviourDecision = (typeof BEHAVIOUR_DECISIONS)[number];
+
+export const DECISION_LABELS: Record<BehaviourDecision, { label: string; hint: string }> = {
+  none: { label: 'No action', hint: 'Keep watching. The person is not told; a new warning asks you again.' },
+  warn: { label: 'Send a final warning', hint: 'Your note is sent to them as a warning from Figmark\'s team.' },
+  pause_buying: { label: 'Pause buying', hint: 'They cannot buy until you hand it back under Buying and selling.' },
+  pause_selling: { label: 'Pause selling', hint: 'They cannot list or sell until you hand it back under Buying and selling.' },
+  pause_both: { label: 'Pause buying and selling', hint: 'Both, until you hand them back under Buying and selling.' },
+};
+
+/** The last decision, with the counts it was made on. */
+export interface BehaviourReview {
+  decision: BehaviourDecision;
+  note: string;
+  by: string;
+  byEmail?: string | null;
+  at: string;
+  counts: Partial<Record<BehaviourKind, number>>;
+}
+
 /** What is stored on the person: the warnings standing at the last check. */
 export interface BehaviourWatch {
   warnings: BehaviourWarning[];
   checkedAt: string;
+  /** Every count at the last check, so the next one can tell what is new. */
+  counts?: Partial<Record<BehaviourKind, number>>;
+  /** The operators' last decision. */
+  review?: BehaviourReview | null;
+}
+
+/**
+ * Whether the operators owe a decision: a warning stands that no decision has
+ * seen yet - a new kind, or more of one than when they last decided.
+ */
+export function needsReview(watch: BehaviourWatch | null | undefined): boolean {
+  if (!watch || watch.warnings.length === 0) return false;
+  const seen = watch.review?.counts;
+  if (!seen) return true;
+  return watch.warnings.some((warning) => warning.count > (seen[warning.kind] ?? 0));
 }
 
 interface CountedOrder {

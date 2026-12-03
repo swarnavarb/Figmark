@@ -3415,8 +3415,10 @@ export type NotificationKind =
   | 'credit_lapsing'
   /** Flagged for cancelling too often, an appeal, or the flag cleared. */
   | 'cancel_flag'
-  /** A warning sign crossed the operators' limit: see behaviour.ts. */
+  /** A warning sign, each time one happens, or an operator's decision on them: see behaviour.ts. */
   | 'behaviour_warning'
+  /** To operators: someone crossed a warning-sign limit and needs a decision. */
+  | 'behaviour_review'
   /** A loyalty stamp, or a reward it earned. */
   | 'loyalty'
   | 'payment_dispute'

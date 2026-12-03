@@ -25,7 +25,7 @@ export const GROUPS: { title: string | null; sections: Section[] }[] = [
   {
     title: 'People',
     sections: [
-      { tab: 'users', label: 'People and stores', icon: 'users' },
+      { tab: 'users', label: 'People and stores', icon: 'users', queue: 'warningsOpen' },
       { tab: 'stores', label: 'Service stores', icon: 'box', queue: 'storesPending' },
     ],
   },
