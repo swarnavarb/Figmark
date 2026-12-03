@@ -1312,7 +1312,7 @@ function PreOrderControls({ listingId, view, waitlist, seller, onChange }: {
             )}
             <li>
               <span className="posettings__icon" aria-hidden="true">📅</span>
-              <span className="posettings__label">Refund if release slips</span>
+              <span className="posettings__label">Refund if release date changes</span>
               <b className={view.slipRefund ? 'is-on' : ''}>{view.slipRefund ? 'Allowed' : 'No'}</b>
             </li>
             <li>
