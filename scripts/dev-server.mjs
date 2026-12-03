@@ -154,7 +154,7 @@ const {
 const {
   adminUsersRoute, adminUserDetailRoute, adminSuspendRoute, adminDeleteUserRoute,
   adminDeleteResourceRoute, adminPhotoScanRoute, adminPhotoCleanupRoute, adminManagerRoute, adminRightsRoute, adminEmailUsageRoute, adminDisputesRoute,
-  adminReassignRoute, adminActionsRoute, adminDecideActionRoute, adminLedgerRoute, adminAuditRoute, adminReviewsRoute,
+  adminReassignRoute, adminActionsRoute, adminDecideActionRoute, adminLedgerRoute, adminAuditRoute, adminReviewsRoute, adminBehaviourReviewsRoute, adminBehaviourReviewRoute,
 } = await import(new URL('admin-routes.js', apiRoot));
 const {
   questMeRoute, questCheckInRoute, questClaimRoute, questRevealRoute, questRepairRoute, collectorRoute,
@@ -452,6 +452,8 @@ const routes = [
   ['POST', '/api/ops/actions/:id/decide', adminDecideActionRoute],
   ['GET', '/api/ops/ledger', adminLedgerRoute],
   ['GET', '/api/ops/reviews', adminReviewsRoute],
+  ['GET', '/api/ops/behaviour-reviews', adminBehaviourReviewsRoute],
+  ['POST', '/api/ops/users/:id/behaviour-review', adminBehaviourReviewRoute],
   ['GET', '/api/pricing', pricingRoute],
   ['GET', '/api/me/fees', myFeesRoute],
   ['POST', '/api/me/fees/pay', payFeesRoute],

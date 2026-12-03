@@ -1,8 +1,9 @@
 import {
-  BEHAVIOUR_KINDS, BEHAVIOUR_LABELS, behaviourLimit, countBehaviour, warningsFor,
-  type BehaviourKind, type BehaviourWarning, type BehaviourWatch,
+  BEHAVIOUR_KINDS, BEHAVIOUR_LABELS, behaviourLimit, countBehaviour, needsReview, warningsFor,
+  type BehaviourDecision, type BehaviourKind, type BehaviourWatch,
 } from '../../shared/behaviour.js';
-import type { Order } from '../../shared/models.js';
+import type { Order, User } from '../../shared/models.js';
+import { notifyOperators } from './community.js';
 import { orderMoney } from '../../shared/payments.js';
 import type { getRepository } from './data/index.js';
 import { mapLimit } from './data/lot-view.js';
@@ -11,9 +12,9 @@ import { notify } from './functions/notify.js';
 
 /**
  * Warning signs, checked when something that counts happens: a payment claim
- * denied, an unpaid order ended, a waitlist spot lapsed - and, once a day, for
- * refunds left waiting. The standing warnings are kept on the person for the
- * console's list; the person is told once each time one is crossed.
+ * denied, an item set aside left unpaid, a waitlist spot lapsed - and, once a
+ * day, for refunds left waiting. The person is warned each time; the operators
+ * hear at the limit and decide what follows.
  */
 
 type Repo = Awaited<ReturnType<typeof getRepository>>;
@@ -42,59 +43,176 @@ export async function behaviourFor(repository: Repo, userId: string, now = Date.
   };
 }
 
-const TOLD: Record<BehaviourKind, (warning: BehaviourWarning, days: number) => { title: string; body: string; link: string }> = {
-  fake_claims: (warning, days) => ({
-    title: 'Sellers say payments you reported never arrived',
-    body: `${warning.count} times in the last ${days} days you told a seller you had paid and they did not receive it. `
-      + 'Only tap "I have sent the payment" once the money has left your account. Figmark\'s team has been told.',
-    link: '/purchases',
-  }),
-  unpaid_orders: (warning, days) => ({
-    title: 'Items set aside for you went unpaid',
-    body: `${warning.count} times in the last ${days} days a seller held an item for you to pay and the time ran out. `
-      + 'Tap Buy only when you are ready to pay. Figmark\'s team has been told.',
-    link: '/purchases',
-  }),
-  waitlist_no_shows: (warning, days) => ({
-    title: 'You let held pre-order spots go unpaid',
-    body: `${warning.count} times in the last ${days} days a seller accepted you off a waitlist and the spot ran out unpaid. `
-      + 'Leave a waitlist if you no longer want the item, so the next buyer gets it. Figmark\'s team has been told.',
-    link: '/purchases',
-  }),
-  unreturned_refunds: (warning, days) => ({
-    title: `You owe ${warning.count === 1 ? 'a buyer a refund' : `${warning.count} buyers refunds`}`,
-    body: `${warning.count === 1 ? 'A cancelled order has' : `${warning.count} cancelled orders have`} waited more than ${days} days for the money to go back. `
-      + 'Send it and record it on the order. Figmark\'s team has been told.',
-    link: '/shop?tab=payments',
-  }),
+/** Where the person goes to put it right. */
+const LINK: Record<BehaviourKind, string> = {
+  fake_claims: '/purchases', unpaid_orders: '/purchases', waitlist_no_shows: '/purchases', unreturned_refunds: '/shop?tab=payments',
 };
 
+/** What happened, and what to do, in the person's words. */
+const WHAT: Record<BehaviourKind, { one: string; many: (n: number) => string; fix: string; risk: string }> = {
+  fake_claims: {
+    one: 'A seller says a payment you told them you had sent never reached them.',
+    many: (n) => `Sellers say ${n} payments you told them you had sent never reached them.`,
+    fix: 'Only tap "I have sent the payment" once the money has left your account.',
+    risk: 'pausing your buying',
+  },
+  unpaid_orders: {
+    one: 'An item a seller set aside for you ran out before you paid for it.',
+    many: (n) => `${n} items sellers set aside for you ran out before you paid for them.`,
+    fix: 'Tap Buy only when you are ready to pay.',
+    risk: 'pausing your buying',
+  },
+  waitlist_no_shows: {
+    one: 'A seller accepted you off a pre-order waitlist and the time to pay ran out.',
+    many: (n) => `${n} times a seller accepted you off a pre-order waitlist and the time to pay ran out.`,
+    fix: 'Leave a waitlist if you no longer want the item, so the next buyer gets the spot.',
+    risk: 'pausing your buying',
+  },
+  unreturned_refunds: {
+    one: 'A cancelled order is still waiting for its refund.',
+    many: (n) => `${n} cancelled orders are still waiting for their refunds.`,
+    fix: 'Send the money back and record it on the order.',
+    risk: 'pausing your selling',
+  },
+};
+
+/** The notice for one more of a kind: a warning below the limit, a review at or over it. */
+export function warningNotice(kind: BehaviourKind, fresh: number, count: number, limit: number, days: number) {
+  const what = WHAT[kind];
+  const over = count >= limit;
+  const label = BEHAVIOUR_LABELS[kind].label;
+  const when = kind === 'unreturned_refunds' ? `more than ${days} days` : `in the last ${days} days`;
+  const tally = kind === 'unreturned_refunds'
+    ? `${count === 1 ? 'It has' : `${count} have`} waited ${when}.`
+    : `That is ${count} ${when}; the limit is ${limit}.`;
+  return {
+    title: over ? `Warning: ${label.toLowerCase()} - Figmark's team is reviewing this` : `Warning: ${label.toLowerCase()} (${count} of ${limit})`,
+    body: `${fresh === 1 ? what.one : what.many(fresh)} ${tally} ${what.fix} `
+      + (over
+        ? `Figmark's team has been told and will decide what happens next, which can include ${what.risk}.`
+        : `At ${limit}, Figmark's team reviews your account and can decide on ${what.risk}.`),
+    link: LINK[kind],
+  };
+}
+
+const REVIEW_INDEX_ID = 'behaviour-reviews';
+
+interface ReviewIndexEntry { name: string; at: string }
+
+/** People with warnings the operators have not decided on, for the console's queue. */
+export async function loadReviewIndex(repository: Repo): Promise<Record<string, ReviewIndexEntry>> {
+  const saved = await repository.getSiteContent(REVIEW_INDEX_ID);
+  const pending = (saved?.data as { pending?: Record<string, ReviewIndexEntry> } | undefined)?.pending;
+  return pending && typeof pending === 'object' ? pending : {};
+}
+
+/** Put someone on the queue, or take them off it, when that changes. */
+async function markReview(repository: Repo, userId: string, name: string, waiting: boolean, at: string): Promise<void> {
+  const index = await loadReviewIndex(repository);
+  if (Boolean(index[userId]) === waiting) return;
+  await repository.mutateSiteContent(REVIEW_INDEX_ID, (current) => {
+    const pending = { ...((current?.data as { pending?: Record<string, ReviewIndexEntry> } | undefined)?.pending ?? {}) };
+    if (waiting) pending[userId] = pending[userId] ?? { name, at };
+    else delete pending[userId];
+    return { id: REVIEW_INDEX_ID, data: { pending }, updatedBy: 'system', createdAt: current?.createdAt ?? at, updatedAt: at };
+  });
+}
+
 /**
- * Bring one person's warnings up to date: store the ones standing, and tell
- * them about any newly crossed. Never throws - a warning is never worth
- * failing the action that prompted it.
+ * Bring one person's warnings up to date. Each new thing that counts warns the
+ * person straight away; at or over a limit the operators are told too, and
+ * the person waits on the console's queue until an operator decides. Never
+ * throws - a warning is never worth failing the action that prompted it.
+ *
+ * `cause` is the kind the caller has just seen happen: on someone checked for
+ * the first time, it is the only one taken as new, so history from before
+ * the counts were kept is not warned about all at once.
  */
-export async function checkBehaviour(repository: Repo, userId: string, now = Date.now()): Promise<BehaviourWatch | null> {
+export async function checkBehaviour(
+  repository: Repo, userId: string, now = Date.now(), cause?: BehaviourKind,
+): Promise<BehaviourWatch | null> {
   try {
     const user = await repository.getUserById(userId);
     if (!user) return null;
     const { settings, counts } = await behaviourFor(repository, userId, now);
     const at = new Date(now).toISOString();
-    const was = user.behaviour?.warnings ?? [];
-    const warnings = warningsFor(counts, settings, was, at);
-    const fresh = warnings.filter((warning) => !was.some((old) => old.kind === warning.kind));
-    const same = warnings.length === was.length
-      && warnings.every((warning) => was.some((old) => old.kind === warning.kind && old.count === warning.count));
-    const watch: BehaviourWatch = { warnings, checkedAt: at };
-    if (!same) await repository.updateUser({ ...user, behaviour: watch });
-    for (const warning of fresh) {
-      const days = warning.kind === 'unreturned_refunds' ? settings.refundOverdueDays : settings.windowDays;
-      await notify(repository, [userId], { kind: 'behaviour_warning', ...TOLD[warning.kind](warning, days) });
+    const was = user.behaviour ?? null;
+    const before = (kind: BehaviourKind) => was?.counts?.[kind]
+      ?? (kind === cause ? Math.max(0, counts[kind] - 1) : counts[kind]);
+    const warnings = warningsFor(counts, settings, was?.warnings ?? [], at);
+    const watch: BehaviourWatch = { warnings, checkedAt: at, counts: { ...counts }, review: was?.review ?? null };
+    const changed = JSON.stringify([was?.warnings ?? [], was?.counts ?? null]) !== JSON.stringify([warnings, watch.counts]);
+    if (changed) await repository.updateUser({ ...user, behaviour: watch });
+
+    if (settings.enabled) {
+      for (const kind of BEHAVIOUR_KINDS) {
+        const fresh = counts[kind] - before(kind);
+        if (fresh <= 0) continue;
+        const limit = behaviourLimit(settings, kind);
+        const days = kind === 'unreturned_refunds' ? settings.refundOverdueDays : settings.windowDays;
+        await notify(repository, [userId], { kind: 'behaviour_warning', ...warningNotice(kind, fresh, counts[kind], limit, days) });
+        if (counts[kind] >= limit) {
+          const label = BEHAVIOUR_LABELS[kind].label;
+          await notifyOperators(repository, {
+            kind: 'behaviour_review',
+            title: `${user.displayName}: ${label.toLowerCase()} (${counts[kind]}, limit ${limit})`,
+            body: `${BEHAVIOUR_LABELS[kind].hint} They have been warned. Open their account to decide what happens next.`,
+            link: `/admin.html#users/${encodeURIComponent(userId)}`,
+          });
+        }
+      }
     }
+    await markReview(repository, userId, user.displayName, needsReview(watch), at);
     return watch;
   } catch {
     return null;
   }
+}
+
+/**
+ * An operator's decision on someone's warnings. Pausing uses the same
+ * override as the rights panel, so it is lifted there; a final warning or a
+ * pause is sent to the person with the operator's note.
+ */
+export async function decideBehaviour(
+  repository: Repo, userId: string, operator: { id: string; email?: string | null },
+  decision: BehaviourDecision, note: string,
+): Promise<User | null> {
+  const user = await repository.getUserById(userId);
+  if (!user) return null;
+  const at = new Date().toISOString();
+  const watch: BehaviourWatch = user.behaviour ?? { warnings: [], checkedAt: at };
+  const counts = { ...(watch.counts ?? {}) };
+  for (const warning of watch.warnings) counts[warning.kind] = Math.max(counts[warning.kind] ?? 0, warning.count);
+  const next: User = {
+    ...user,
+    behaviour: { ...watch, review: { decision, note, by: operator.id, byEmail: operator.email ?? null, at, counts } },
+    updatedAt: at,
+  };
+  if (decision.startsWith('pause_')) {
+    const kept = user.tradeOverride;
+    next.tradeOverride = {
+      buy: decision === 'pause_buying' || decision === 'pause_both' ? 'block' : kept?.buy ?? 'auto',
+      sell: decision === 'pause_selling' || decision === 'pause_both' ? 'block' : kept?.sell ?? 'auto',
+      reason: note,
+      by: operator.id,
+      at,
+    };
+  }
+  const saved = await repository.updateUser(next);
+  await markReview(repository, userId, user.displayName, false, at);
+  if (decision !== 'none') {
+    const paused = decision === 'pause_both' ? 'buying and selling' : decision === 'pause_buying' ? 'buying' : 'selling';
+    await notify(repository, [userId], {
+      kind: 'behaviour_warning',
+      title: decision === 'warn' ? 'A final warning from Figmark\'s team' : `Figmark's team has paused your ${paused}`,
+      body: decision === 'warn'
+        ? `${note} If it happens again, your buying or selling can be paused.`
+        : `${note} Write to support@figmark.in if you think it is a mistake.`,
+      link: decision === 'pause_buying' ? '/purchases' : decision === 'warn' ? '/purchases' : '/shop',
+    });
+  }
+  return saved;
 }
 
 /** Note items that were set aside for a buyer and ran out unpaid, then check them. */
@@ -108,7 +226,7 @@ export async function noteUnpaidHolds(repository: Repo, holds: readonly { buyerI
         .map(({ orderId, at }) => ({ orderId, at }));
       if (fresh.length === 0) continue;
       await repository.updateUser({ ...user, unpaidHolds: [...(user.unpaidHolds ?? []), ...fresh].slice(-50) });
-      await checkBehaviour(repository, buyerId);
+      await checkBehaviour(repository, buyerId, Date.now(), 'unpaid_orders');
     } catch {
       // The next lapse notes it again.
     }
@@ -122,7 +240,7 @@ export async function sweepOverdueRefunds(repository: Repo, now = Date.now()): P
     const before = (await repository.getUserById(sellerId))?.behaviour?.warnings.some((w) => w.kind === 'unreturned_refunds') ?? false;
     const owing = (await repository.listOrdersForSeller(sellerId)).some((order) => order.status === 'payment_reversal_pending');
     if (!before && !owing) return 0;
-    const watch = await checkBehaviour(repository, sellerId, now);
+    const watch = await checkBehaviour(repository, sellerId, now, 'unreturned_refunds');
     return watch?.warnings.some((w) => w.kind === 'unreturned_refunds') && !before ? 1 : 0;
   });
   return warned.reduce<number>((total, n) => total + n, 0);

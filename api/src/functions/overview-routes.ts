@@ -8,6 +8,7 @@ import { getRepository } from '../data/index.js';
 import { loadActions, loadLedger } from '../community.js';
 import { loadReports } from '../moderation.js';
 import { loadAudit } from '../audit.js';
+import { loadReviewIndex } from '../behaviour-watch.js';
 import { emailUsage } from '../verification/email-providers.js';
 import { handler, json } from './http.js';
 
@@ -39,7 +40,7 @@ async function overview(request: HttpRequest, context: InvocationContext) {
   const now = Date.now();
   const since = new Date(now - SIGNUP_DAYS * DAY_MS).toISOString();
 
-  const [total, signups, devices, owners, disputes, actions, reports, ledger, email, audit, dnaReports] = await Promise.all([
+  const [total, signups, devices, owners, disputes, actions, reports, ledger, email, audit, dnaReports, warned] = await Promise.all([
     settle(context, 'people', async () => (await repository.pageUsers({ limit: 1 })).total),
     settle(context, 'signups', () => repository.listSignupTimes(since)),
     settle(context, 'devices', () => repository.listClientDevices()),
@@ -52,6 +53,7 @@ async function overview(request: HttpRequest, context: InvocationContext) {
     settle(context, 'audit', () => loadAudit(3)),
     settle(context, 'dnaReports', async () => (await repository.listSiteContentRange(DNA_REPORT_PREFIX, 'dnarep;'))
       .filter((row) => (row.data as DnaReport | null)?.status === 'open').length),
+    settle(context, 'warnings', async () => Object.keys(await loadReviewIndex(repository)).length),
   ]);
 
   const openDisputes = disputes?.filter((dispute) => !isClosed(dispute)) ?? null;
@@ -85,6 +87,7 @@ async function overview(request: HttpRequest, context: InvocationContext) {
       actionsPending: actions && actions.filter((action) => action.status === 'pending').length,
       reportsOpen: reports && reports.filter((report) => report.status === 'open').length,
       dnaReportsOpen: dnaReports,
+      warningsOpen: warned,
     },
     money: ledger && {
       collectedMinor: sum(ledger, (entry) => entry.amountMinor),

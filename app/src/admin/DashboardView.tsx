@@ -95,6 +95,10 @@ function Attention({ queues }: { queues: OpsOverview['queues'] }) {
       note: 'Listings on the wrong product', tone: queues.dnaReportsOpen ? 'warn' : 'calm',
     },
     {
+      tab: 'users', label: 'Warning signs', icon: 'users', value: queues.warningsOpen,
+      note: 'People over a limit, waiting for your decision', tone: queues.warningsOpen ? 'warn' : 'calm',
+    },
+    {
       tab: 'stores', label: 'Store applications', icon: 'box', value: queues.storesPending,
       note: 'Forwarders and artists', tone: queues.storesPending ? 'warn' : 'calm',
     },

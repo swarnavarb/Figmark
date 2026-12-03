@@ -59,11 +59,14 @@ interface SessionValue {
    * Non-null when the server refused a purchase or a listing because this
    * account has not finished verifying: the message to show with the way out.
    */
-  verifyPrompt: string | null;
+  verifyPrompt: VerifyPromptState | null;
   closeVerifyPrompt: () => void;
 }
 
 const SessionContext = createContext<SessionValue | null>(null);
+
+/** Why buying or selling was refused: verification to finish, or a pause by Figmark's team. */
+export interface VerifyPromptState { message: string; paused: boolean }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -76,10 +79,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [testEnvironment, setTestEnvironment] = useState<string | null>(null);
   const [authPrompt, setAuthPrompt] = useState<{ reason: string | null; mode?: 'signin' | 'signup' } | null>(null);
   const [signupEmail, setSignupEmail] = useState<SignupResponse['emailCode'] | null>(null);
-  const [verifyPrompt, setVerifyPrompt] = useState<string | null>(null);
+  const [verifyPrompt, setVerifyPrompt] = useState<VerifyPromptState | null>(null);
 
   useEffect(() => {
-    setVerificationRequiredHandler((message) => setVerifyPrompt(message));
+    setVerificationRequiredHandler((message, paused) => setVerifyPrompt({ message, paused: paused === true }));
     return () => setVerificationRequiredHandler(null);
   }, []);
   const userRef = useRef<AuthUser | null>(null);

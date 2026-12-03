@@ -12,7 +12,8 @@ import {
   pickManagerFor, reassignRelease, reassignRound,
 } from '../community.js';
 import { notify } from './notify.js';
-import { behaviourFor } from '../behaviour-watch.js';
+import { behaviourFor, decideBehaviour, loadReviewIndex } from '../behaviour-watch.js';
+import { BEHAVIOUR_DECISIONS, needsReview, type BehaviourDecision } from '../../../shared/behaviour.js';
 import { error, handler, json } from './http.js';
 import { getPhotoStore } from '../storage/index.js';
 import { releaseListingPhotos, releasePostPhotos } from '../storage/release.js';
@@ -70,6 +71,9 @@ function row(user: User) {
     managerRights: user.managerRights ?? null,
     // Warning signs standing at their last check: see behaviour.ts.
     warnings: user.behaviour?.warnings ?? [],
+    // A warning no operator has decided on yet, and the last decision.
+    needsReview: needsReview(user.behaviour),
+    behaviourReview: user.behaviour?.review ?? null,
     buyerTrust: user.buyerTrust,
     sellerTrust: user.sellerTrust,
     // Whether they can be signed into at all. A catalog fixture is not an
@@ -97,6 +101,45 @@ async function reviews(request: HttpRequest, _context: InvocationContext) {
   await operator(request);
   const waiting = await (await getRepository()).listReviewRequests();
   return json(200, { users: waiting.map(row) });
+}
+
+/**
+ * GET /api/ops/behaviour-reviews - people over a warning-sign limit that no
+ * operator has decided on yet, longest waiting first.
+ */
+async function behaviourReviews(request: HttpRequest, _context: InvocationContext) {
+  await operator(request);
+  const repository = await getRepository();
+  const index = await loadReviewIndex(repository);
+  const ids = Object.entries(index).sort(([, a], [, b]) => a.at.localeCompare(b.at)).map(([id]) => id);
+  const users = (await Promise.all(ids.map((id) => repository.getUserById(id))))
+    .filter((user): user is NonNullable<typeof user> => Boolean(user) && needsReview(user!.behaviour));
+  return json(200, { users: users.map((user) => ({ ...row(user), waitingSince: index[user.id]?.at ?? null })) });
+}
+
+/**
+ * POST /api/ops/users/{id}/behaviour-review - { decision, note }: what follows
+ * someone's warning signs. No action, a final warning, or a pause on buying,
+ * selling or both. Anything but no action needs a note: the person is sent it.
+ */
+async function behaviourReview(request: HttpRequest, _context: InvocationContext) {
+  const admin = await operator(request);
+  const repository = await getRepository();
+  const id = request.params.id;
+  if (!id) return error(400, 'invalid_request', 'A user id is required.');
+  let body: { decision?: unknown; note?: unknown };
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    return error(400, 'invalid_body', 'Request body must be JSON.');
+  }
+  const decision = body.decision as BehaviourDecision;
+  if (!BEHAVIOUR_DECISIONS.includes(decision)) return error(400, 'invalid_decision', 'Choose what happens next.');
+  const note = typeof body.note === 'string' ? body.note.trim().slice(0, 500) : '';
+  if (decision !== 'none' && !note) return error(400, 'note_required', 'Write the note: it is sent to them.');
+  const saved = await decideBehaviour(repository, id, admin, decision, note);
+  if (!saved) return error(404, 'not_found', 'No such account.');
+  return json(200, { user: row(saved) });
 }
 
 /** GET /api/ops/email-usage - how much of each free email tier today has used. */
@@ -664,11 +707,15 @@ export const adminDecideActionRoute = audited('dispute.action.decide', handler(d
 export const adminAuditRoute = handler(auditTrail);
 export const adminLedgerRoute = handler(ledger);
 export const adminReviewsRoute = handler(reviews);
+export const adminBehaviourReviewsRoute = handler(behaviourReviews);
+export const adminBehaviourReviewRoute = audited('user.behaviour', handler(behaviourReview));
 
 const anon = { authLevel: 'anonymous' } as const;
 
 app.http('admin-users', { ...anon, methods: ['GET'], route: 'ops/users', handler: adminUsersRoute });
 app.http('admin-reviews', { ...anon, methods: ['GET'], route: 'ops/reviews', handler: adminReviewsRoute });
+app.http('admin-behaviour-reviews', { ...anon, methods: ['GET'], route: 'ops/behaviour-reviews', handler: adminBehaviourReviewsRoute });
+app.http('admin-behaviour-review', { ...anon, methods: ['POST'], route: 'ops/users/{id}/behaviour-review', handler: adminBehaviourReviewRoute });
 app.http('admin-user', { ...anon, methods: ['GET'], route: 'ops/users/{id}', handler: adminUserDetailRoute });
 app.http('admin-suspend', { ...anon, methods: ['POST'], route: 'ops/users/{id}/suspend', handler: adminSuspendRoute });
 app.http('admin-delete-user', { ...anon, methods: ['POST'], route: 'ops/users/{id}/delete', handler: adminDeleteUserRoute });
