@@ -9,6 +9,7 @@ import type { getRepository } from './data/index.js';
 import { mapLimit } from './data/lot-view.js';
 import { loadFeeIndex, loadPricing } from './billing.js';
 import { notify } from './functions/notify.js';
+import { bumpOpsStat } from './ops-inbox.js';
 
 /**
  * Warning signs, checked when something that counts happens: a payment claim
@@ -151,13 +152,14 @@ export async function checkBehaviour(
         const limit = behaviourLimit(settings, kind);
         const days = kind === 'unreturned_refunds' ? settings.refundOverdueDays : settings.windowDays;
         await notify(repository, [userId], { kind: 'behaviour_warning', ...warningNotice(kind, fresh, counts[kind], limit, days) });
+        await bumpOpsStat(repository, 'warnings', new Date(now));
         if (counts[kind] >= limit) {
           const label = BEHAVIOUR_LABELS[kind].label;
           await notifyOperators(repository, {
-            kind: 'behaviour_review',
+            kind: 'behaviour',
             title: `${user.displayName}: ${label.toLowerCase()} (${counts[kind]}, limit ${limit})`,
             body: `${BEHAVIOUR_LABELS[kind].hint} They have been warned. Open their account to decide what happens next.`,
-            link: `/admin.html#users/${encodeURIComponent(userId)}`,
+            link: `users/${encodeURIComponent(userId)}`,
           });
         }
       }
@@ -200,6 +202,7 @@ export async function decideBehaviour(
     };
   }
   const saved = await repository.updateUser(next);
+  await bumpOpsStat(repository, 'decisions');
   await markReview(repository, userId, user.displayName, false, at);
   if (decision !== 'none') {
     const paused = decision === 'pause_both' ? 'buying and selling' : decision === 'pause_buying' ? 'buying' : 'selling';

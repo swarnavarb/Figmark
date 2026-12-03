@@ -1,3 +1,4 @@
+import { addOpsAlert, type OpsAlertKind } from './ops-inbox.js';
 import { randomUUID } from 'node:crypto';
 import {
   NEEDS_ADMIN, XP_PENALTY, inDays, autoReassignDue, currentRound, decisionOverdue, finalDue, holdsMoney, isClosed,
@@ -370,11 +371,10 @@ export async function reassignRound(
  */
 export async function notifyOperators(
   repository: Repo,
-  draft: { title: string; body: string; link: string; kind?: NotificationKind },
+  draft: { title: string; body: string; link: string; kind?: OpsAlertKind },
 ): Promise<void> {
-  const operators = await Promise.all(config.adminEmails.map((email) => repository.getUserByIdentifier(email)));
-  const ids = operators.filter((user): user is User => Boolean(user)).map((user) => user.id);
-  if (ids.length > 0) await notify(repository, ids, { kind: 'dispute_overdue', ...draft });
+  // The console's own inbox, never the operators' personal notifications.
+  await addOpsAlert(repository, draft);
 }
 
 /* ── The clock ───────────────────────────────────────────────────────────── */
@@ -427,7 +427,8 @@ export async function bringUpToDate(repository: Repo, dispute: Dispute, now = ne
     await notifyOperators(repository, {
       title: `${late.managerName} has not decided a dispute in time`,
       body: `Round ${late.n} was due ${late.decideBy.slice(0, 10)}. Reassign it, or it moves to another manager in two days.`,
-      link: `/dispute/${dispute.id}`,
+      kind: 'dispute',
+      link: 'disputes',
     });
     changed = true;
   }
@@ -626,7 +627,8 @@ export async function bringReleaseUpToDate(repository: Repo, dispute: Dispute, n
       await notifyOperators(repository, {
         title: `${current.managerName} has not released a held payment in time`,
         body: `It was due ${current.dueBy.slice(0, 10)}. Reassign it, or it moves to another manager in two days.`,
-        link: `/dispute/${dispute.id}`,
+        kind: 'dispute',
+        link: 'disputes',
       });
       changed = true;
     }

@@ -212,6 +212,56 @@ export interface PhotoScan {
   storage: { backend: 'azure_blob' | 'memory'; connected: boolean; detail: string };
 }
 
+/** One thing waiting on an operator, in plain words. */
+export interface ActionItem {
+  id: string;
+  urgency: 'now' | 'today' | 'soon';
+  title: string;
+  what: string;
+  todo: string;
+  link: string;
+  button: string;
+  at: string | null;
+}
+
+export interface ActionCentre {
+  at: string;
+  items: ActionItem[];
+  health: { score: 'good' | 'watch' | 'bad'; items: { label: string; state: 'good' | 'watch' | 'bad'; says: string }[] };
+  totals: { people: number | null; waiting: number };
+  charts: {
+    days: number;
+    signups: number[] | null;
+    warnings: number[] | null;
+    decisions: number[] | null;
+    alerts: number[] | null;
+    disputes: number[] | null;
+    moneyMinor: number[] | null;
+  };
+}
+
+/** An alert in the console's own inbox. */
+export interface OpsAlert {
+  id: string;
+  kind: 'behaviour' | 'dispute' | 'dna' | 'other';
+  title: string;
+  body: string;
+  link: string;
+  at: string;
+  read: boolean;
+}
+
+export interface PersonHistory {
+  events: { at: string; kind: string; text: string; tone?: 'bad' | 'good' }[];
+  summary: {
+    purchases: number; sales: number; listings: number; disputesRaised: number; disputesAgainst: number;
+    warningsSent: number; averageRating: number | null; signs: { kind: string; label: string; count: number }[];
+  };
+}
+
+export interface ChatThread { threadId: string; with: string; withHandle: string; asShop: boolean; count: number; last: string; lastAt: string }
+export interface ChatLine { id: string; at: string; fromName: string; fromHandle: string; mine: boolean; body: string; photos: number; deal: boolean }
+
 export const admin = {
   me: marketplace.me,
   signIn: marketplace.login,
@@ -259,6 +309,19 @@ export const admin = {
     post<{ ok: true; status: StoreStatus }>(`/ops/stores/${kind}/${encodeURIComponent(ownerId)}/review`, body),
   /** A demo forwarder and artist with the operator on both teams. Development only. */
   demoStores: () => post<{ stores: { kind: StoreKind; slug: string; ownerId: string; name: string }[] }>('/ops/demo-stores', {}),
+
+  /** Everything waiting on an operator, the health report and the charts. */
+  actionCentre: () => request<ActionCentre>('/ops/action-centre'),
+  /** The console's own alerts; never an operator's personal notifications. */
+  inbox: () => request<{ items: OpsAlert[]; unread: number }>('/ops/inbox'),
+  /** Mark alerts read for this operator: the ones named, or all. */
+  inboxRead: (ids?: string[]) => post<{ ok: true }>('/ops/inbox/read', ids ? { ids } : {}),
+  /** What a person has done and what was done about them, newest first. */
+  history: (id: string) => request<PersonHistory>(`/ops/users/${encodeURIComponent(id)}/history`),
+  chats: (id: string) => request<{ threads: ChatThread[] }>(`/ops/users/${encodeURIComponent(id)}/chats`),
+  /** One conversation. Opening it is recorded in the audit trail. */
+  chat: (id: string, threadId: string) =>
+    request<{ messages: ChatLine[] }>(`/ops/users/${encodeURIComponent(id)}/chats/${encodeURIComponent(threadId)}`),
 
   /** The first screen: people, activity, queues and money, counted in one request. */
   overview: () => request<OpsOverview>('/ops/overview'),
