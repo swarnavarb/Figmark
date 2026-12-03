@@ -437,9 +437,9 @@ export function WaitlistPayRow({ hours, onHours }: { hours: number; onHours: (ne
 /** Whether a later release lets buyers take a refund instead of waiting. */
 export function SlipRefundToggle({ slipRefund, onSlipRefund }: { slipRefund: boolean; onSlipRefund: (next: boolean) => void }) {
   return (
-    <ToggleRow icon="📅" title="Refund if the release slips" checked={slipRefund} onChange={onSlipRefund}
+    <ToggleRow icon="📅" title="Refund if the release date changes" checked={slipRefund} onChange={onSlipRefund}
       hint={slipRefund
-        ? 'If you move the release later, every buyer is told the new delivery date and can tap "I\'d like a refund instead" until it ships.'
-        : 'If you move the release later, buyers are told the new delivery date, but cannot cancel for it.'} />
+        ? 'If the item doesn\'t get released on the release date and you update the new date, your customers will be notified and will have the option to cancel their order and claim a refund. If the date moves earlier, they can\'t cancel.'
+        : 'If you update the release date, your customers will be notified of the new date, but cannot cancel their order for it.'} />
   );
 }
