@@ -119,8 +119,11 @@ export function preOrderRefusal(listing: Listing, entries: readonly WaitlistEntr
   // Accepted off the waitlist: theirs to buy, even after bookings close.
   if (entries.some((entry) => entry.userId === buyerId && holdsPlace(entry))) return null;
   if (Date.parse(preOrder.cutoffAt) <= Date.now()) return 'Bookings for this pre-order have closed.';
-  // Going ahead with fewer than the number still has places, until bookings close.
-  if (!isGoingAhead(preOrder) || preOrder.filledCount < preOrder.fillThreshold) return null;
+  // Going ahead with fewer than the number still has places, until bookings close -
+  // less any held for somebody accepted off the waitlist after a cancellation.
+  if (!isGoingAhead(preOrder)) return null;
+  const held = entries.filter(holdsPlace).reduce((total, entry) => total + entry.units, 0);
+  if (preOrder.filledCount + held < preOrder.fillThreshold) return null;
   const rule = fullRuleOf(preOrder);
   if (rule === 'keep_open') return null;
   if (rule === 'waitlist') return "It's full. Join the waitlist and the seller can accept you.";
@@ -144,11 +147,14 @@ export function preOrderQuantityRefusal(listing: Listing, entries: readonly Wait
       ? `You were accepted for ${accepted.units} spot${accepted.units === 1 ? '' : 's'}.`
       : null;
   }
-  if (fullRuleOf(preOrder) === 'waitlist' && !isGoingAhead(preOrder)) {
-    const left = Math.max(0, preOrder.fillThreshold - preOrder.filledCount - pendingUnits);
+  if (fullRuleOf(preOrder) === 'waitlist') {
+    // Places held for people accepted off the waitlist are theirs, not open to newcomers.
+    const held = entries.filter(holdsPlace).reduce((total, entry) => total + entry.units, 0);
+    const left = Math.max(0, preOrder.fillThreshold - preOrder.filledCount - pendingUnits - held);
     if (order.quantity > left) {
       return left === 0
-        ? pendingUnits > 0
+        ? held > 0 ? "It's full. Join the waitlist and the seller can accept you."
+        : pendingUnits > 0
           ? `Every spot is taken for now - ${pendingUnits} ${pendingUnits === 1 ? 'is' : 'are'} waiting on payment and may free up. Check back soon.`
           : 'Every spot is taken.'
         : `Only ${left} spot${left === 1 ? ' is' : 's are'} free right now - lower the quantity to ${left}.`;

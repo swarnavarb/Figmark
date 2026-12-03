@@ -5,6 +5,7 @@ import { InfoTip } from '../components/InfoTip';
 import { liveAddOns, orderTotalMinor } from '@shared/service-stores';
 import { DirectDealNote, RaiseDisputeModal } from '../components/DisputeFlows';
 import { RestockChoice } from '../components/RestockChoice';
+import { FreedSpotChoice, spotFor } from '../components/FreedSpotChoice';
 import { ManagerMark } from '../components/ManagerBadge';
 import { compressImage } from '../imageCompress';
 import { OrderServices } from '../components/OrderServices';
@@ -21,6 +22,8 @@ import type { BuyerReversalDetails, Order, SellerPaymentDetails } from '@shared/
 import {
   ApiRequestError, api,
   type Checkout, type EvidenceDraft, type LotSummary, type OrderPreOrder, type OrderState, type OrderTracking,
+  type FreedSpots,
+  type SpotChoice,
 } from '../api';
 import { LotPhaseBadge, lotLabel } from '../components/LotName';
 import { Ladder } from '../components/Ladder';
@@ -1924,12 +1927,16 @@ function CancelOrder({ order, preOrder = false, impact, busy, onCancel, onClose 
   /** What the buyer's other items lose if this one goes. */
   impact: { extraMinor: number; lost: string[] } | null;
   busy: string | null;
-  onCancel: (body: { reason: string; message?: string; restock?: boolean }) => void | Promise<void>;
+  onCancel: (body: { reason: string; message?: string; restock?: boolean; spot?: SpotChoice }) => void | Promise<void>;
   onClose: () => void;
 }) {
   const [reason, setReason] = useState('');
   const [message, setMessage] = useState('');
   const [restock, setRestock] = useState<boolean | null>(null);
+  // A pre-order booking frees spots: the seller says where they go.
+  const [spot, setSpot] = useState<SpotChoice | 'leave' | null>(null);
+  const [freed, setFreed] = useState<FreedSpots | null>(null);
+  const spotPending = preOrder && (freed === null || (freed.spots > 0 && spot === null));
   const paid = orderMoney(order).paidMinor > 0;
   const askStock = order.status !== 'shipped' && !preOrder;
 
@@ -1949,6 +1956,7 @@ function CancelOrder({ order, preOrder = false, impact, busy, onCancel, onClose 
       {askStock && (
         <RestockChoice quantity={order.quantity} value={restock} onChange={setRestock} />
       )}
+      {preOrder && <FreedSpotChoice orderId={order.id} value={spot} onChange={setSpot} onLoaded={setFreed} />}
       {impact && impact.extraMinor > 0 && (
         <p className="notice notice--warn" style={{ margin: 0 }}>
           <strong>This changes the buyer's other prices.</strong> Cancelling ends {impact.lost.join(', ') || 'an offer'} on
@@ -1964,8 +1972,8 @@ function CancelOrder({ order, preOrder = false, impact, busy, onCancel, onClose 
       )}
       <div className="row">
         <button type="button" className="btn btn--danger"
-          disabled={busy !== null || reason.trim().length < 4 || (askStock && restock === null)}
-          onClick={() => void onCancel({ reason: reason.trim(), message: message.trim() || undefined, restock: restock === true })}>
+          disabled={busy !== null || reason.trim().length < 4 || (askStock && restock === null) || spotPending}
+          onClick={() => void onCancel({ reason: reason.trim(), message: message.trim() || undefined, restock: restock === true, spot: spotFor(spot) })}>
           {busy === 'cancel' ? 'Cancelling…' : 'Cancel order'}
         </button>
         <button type="button" className="btn btn--quiet" onClick={onClose}>Back</button>

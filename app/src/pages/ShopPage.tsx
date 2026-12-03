@@ -51,6 +51,7 @@ import { SHOP_NAME_MAX } from '@shared/storefront';
 import type { BuyerReversalDetails, Listing, Lot, OrderPhoto, SellerPaymentDetails, SellerProfile, StoreManager } from '@shared/models';
 import { OrderPhotos } from '../components/OrderPhotos';
 import { RestockChoice } from '../components/RestockChoice';
+import { FreedSpotChoice, spotFor } from '../components/FreedSpotChoice';
 import { ConditionTag } from '../components/ConditionTag';
 import { SlideToConfirm } from '../components/SlideToConfirm';
 import { Spinner } from '../components/Spinner';
@@ -81,6 +82,8 @@ import {
   type RefundableOrder,
   type RoutesResponse,
   type ShopWaitlistGroup,
+  type FreedSpots,
+  type SpotChoice,
 } from '../api';
 import { ItemHead } from '../components/ItemHead';
 import { Avatar, EmptyState, ErrorNotice, Icon, type IconName, Modal, Thumb, leadPhoto, PageError } from '../components/ui';
@@ -4797,17 +4800,22 @@ function CancelOrderRow({ row, onClose, onDone }: {
   const [reason, setReason] = useState('');
   const [message, setMessage] = useState('');
   const [restock, setRestock] = useState<boolean | null>(null);
+  // A pre-order booking frees spots rather than stock: the seller says where they go.
+  const [spot, setSpot] = useState<SpotChoice | 'leave' | null>(null);
+  const [freed, setFreed] = useState<FreedSpots | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const paid = row.paymentStatus === 'paid' || row.paymentStatus === 'partially_paid';
-  const askStock = row.status !== 'shipped';
+  const isBooking = freed !== null && freed.spots > 0;
+  const askStock = row.status !== 'shipped' && freed !== null && !isBooking;
+  const spotPending = freed === null || (isBooking && spot === null);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      await api.cancelOrder(row.id, { reason: reason.trim(), message: message.trim() || undefined, restock: restock === true });
+      await api.cancelOrder(row.id, { reason: reason.trim(), message: message.trim() || undefined, restock: restock === true, spot: spotFor(spot) });
       rememberReply('cancel', reason);
       onDone();
     } catch (err) {
@@ -4836,6 +4844,7 @@ function CancelOrderRow({ row, onClose, onDone }: {
           <span className="field__hint">Edit it, or leave it blank for the default.</span>
         </label>
         {askStock && <RestockChoice quantity={row.quantity} value={restock} onChange={setRestock} />}
+        <FreedSpotChoice orderId={row.id} value={spot} onChange={setSpot} onLoaded={setFreed} />
         {error && <p className="notice notice--error">{error}</p>}
         {paid ? (
           <p className="notice notice--warn" style={{ margin: 0 }}>
@@ -4847,7 +4856,7 @@ function CancelOrderRow({ row, onClose, onDone }: {
             The order becomes <strong>Cancelled</strong>. This cannot be undone.
           </p>
         )}
-        <button type="submit" className="btn btn--danger btn--block" disabled={busy || reason.trim().length < 4 || (askStock && restock === null)}>
+        <button type="submit" className="btn btn--danger btn--block" disabled={busy || reason.trim().length < 4 || (askStock && restock === null) || spotPending}>
           {busy ? 'Cancelling…' : 'Cancel order'}
         </button>
       </form>

@@ -47,7 +47,7 @@ import { actorName, gistOf, stars, toWhom } from '../../../shared/notifications.
 import { notify, orderNames, storeCrew } from './notify.js';
 import { openDisputeRecord } from './dispute-routes.js';
 import { adjustHeldCredit, heldCreditMinor, holdStock, placeOrder, preOrderBlock, releaseHold, repriceCheckout, returnKeptCredit, returnSpentStoreCredit, unavailableReason } from './placement.js';
-import { slipRefundOpen, preOrderMoneyMoved, reconcilePreOrder } from './preorder.js';
+import { freedSpots, sellerDecides, slipRefundOpen, preOrderMoneyMoved, reconcilePreOrder } from './preorder.js';
 import { releaseWindow } from '../../../shared/preorder.js';
 import { error, handler, json } from './http.js';
 import { callOffOrder } from './call-off.js';
@@ -2383,7 +2383,7 @@ async function cancelOrder(request: HttpRequest, _context: InvocationContext) {
     return error(409, 'cannot_cancel', 'This order cannot be cancelled here.');
   }
 
-  let body: { reason?: string; message?: string; restock?: boolean };
+  let body: { reason?: string; message?: string; restock?: boolean; spot?: { to?: string; payDays?: number } };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -2391,6 +2391,14 @@ async function cancelOrder(request: HttpRequest, _context: InvocationContext) {
   }
   const reason = (body.reason ?? '').trim();
   if (reason.length < 4) return error(400, 'no_reason', 'Say why, so the buyer knows where they stand.');
+  // A seller cancelling a pre-order booking says where its spot goes: to the
+  // people next on the waitlist, with days to pay, or back open for booking.
+  const offerWaitlist = body.spot?.to === 'waitlist';
+  const payDays = Number(body.spot?.payDays ?? 2);
+  if (offerWaitlist && !(Number.isInteger(payDays) && payDays >= 1 && payDays <= 7)) {
+    return error(400, 'invalid_pay_days', 'Give the waitlist between 1 and 7 days to pay.');
+  }
+  const freed = user.id === order.sellerId ? await freedSpots(repository, order) : null;
 
   const buyer = await repository.getUserById(order.buyerId);
   const seller = await repository.getUserById(order.sellerId);
@@ -2408,6 +2416,7 @@ async function cancelOrder(request: HttpRequest, _context: InvocationContext) {
   await restock(repository, order, new Date().toISOString(), body.restock === true && !shippedOut);
   // The rest of this buyer's basket loses whatever this item was earning it.
   await repriceBasket(repository, order.sellerId, order.buyerId, 'cancelled', { actorId: user.id });
+  const offered = await placeFreedSpots(repository, order, freed, offerWaitlist ? payDays : null, user.id);
 
   if (owed <= 0) {
     const named = await orderNames(repository, order);
@@ -2422,7 +2431,7 @@ async function cancelOrder(request: HttpRequest, _context: InvocationContext) {
         || `Your order for ${order.itemName} has been cancelled: ${reason}`;
       await systemMessage(repository, seller, buyer, text, order.sellerId);
     }
-    return json(200, { order });
+    return json(200, { order, offered });
   }
 
   const named = await orderNames(repository, order);
@@ -2448,8 +2457,47 @@ async function cancelOrder(request: HttpRequest, _context: InvocationContext) {
     }
   }
 
-  return json(200, { order });
+  return json(200, { order, offered });
 }
+
+/**
+ * Where the spots of a cancelled pre-order booking go. Offered to the waitlist
+ * when the seller chose that - whoever is next and fits is accepted and given
+ * `payDays` to pay, and any spot nobody fits stays open for booking. Otherwise
+ * the count simply comes down and new buyers can book them. Returns how many
+ * spots were offered; a failure here never undoes the cancellation.
+ */
+async function placeFreedSpots(repository: Repo, order: Order, freed: Awaited<ReturnType<typeof freedSpots>> | null, payDays: number | null, actorId: string): Promise<number> {
+  if (!freed || freed.spots === 0) return 0;
+  try {
+    const listing = await repository.getListing(order.listingId);
+    if (!listing?.preOrder) return 0;
+    if (payDays !== null && freed.offerable > 0) {
+      const done = await sellerDecides(repository, listing, { action: 'offer', spots: freed.spots, payDays }, actorId);
+      return 'refusal' in done ? 0 : freed.offerable;
+    }
+    await reconcilePreOrder(repository, listing, { actorId });
+  } catch {
+    // The next read settles the count; the waitlist can still be accepted by hand.
+  }
+  return 0;
+}
+
+/**
+ * GET /api/orders/{id}/freed-spots - before a seller cancels a pre-order
+ * booking: how many spots it frees, whether people on the waitlist fit them,
+ * and whether new buyers could book them instead.
+ */
+async function freedSpotsOf(request: HttpRequest, _context: InvocationContext) {
+  const auth = await getAuthService();
+  const user = await auth.requireAuth(request);
+  const repository = await getRepository();
+  const found = await ownOrder(request, repository, user.id);
+  if ('refusal' in found) return found.refusal;
+  if (found.order.sellerId !== user.id) return error(403, 'forbidden', 'Only the seller decides where a spot goes.');
+  return json(200, await freedSpots(repository, found.order));
+}
+export const freedSpotsRoute = handler(freedSpotsOf);
 
 /**
  * POST /api/orders/{id}/reversal/request-details - the seller nudges a buyer
@@ -2862,6 +2910,7 @@ app.http('order-checkout', { ...anon, methods: ['GET'], route: 'orders/{id}/chec
 export const discardCheckoutRoute = handler(discardCheckout);
 app.http('order-discard', { ...anon, methods: ['POST'], route: 'orders/{id}/discard', handler: discardCheckoutRoute });
 app.http('order-cancel', { ...anon, methods: ['POST'], route: 'orders/{id}/cancel', handler: cancelOrderRoute });
+app.http('order-freed-spots', { ...anon, methods: ['GET'], route: 'orders/{id}/freed-spots', handler: freedSpotsRoute });
 app.http('order-slip-refund', { ...anon, methods: ['POST'], route: 'orders/{id}/slip-refund', handler: slipRefundRoute });
 app.http('order-reversal-request-details', { ...anon, methods: ['POST'], route: 'orders/{id}/reversal/request-details', handler: requestReversalDetailsRoute });
 app.http('order-reversal-confirm-details', { ...anon, methods: ['POST'], route: 'orders/{id}/reversal/confirm-details', handler: confirmReversalDetailsRoute });
