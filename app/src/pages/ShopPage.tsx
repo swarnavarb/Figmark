@@ -2,8 +2,8 @@ import { GiveMoneyPanel } from '../components/GiveMoney';
 import { CancelFlagBanner, FeeLockBanner, ProBadge, ProGate, ProOwnerProvider, usePrime, useProLocked } from '../components/Billing';
 import { OfferRefundChoice } from '../components/OfferRefundChoice';
 import { confirmAsk, confirmSentence } from '../components/Ask';
-import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
-import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
+import { Link, Navigate, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom';
 import { lotDraftWaitingAt } from '../lotDraft';
 import {
   STORE_PERMISSIONS, STORE_PERMISSION_LABELS,
@@ -22,10 +22,10 @@ import { listingRarity } from '@shared/quest';
 import { LotName, LotPhaseBadge, lotLabel } from '../components/LotName';
 import { useUndo } from '../components/Undo';
 import { INSIGHT_HOME, isInsightCategory } from './InsightsPanel';
-import { CustomersSection, DataOverviewSection, ItemsDataSection, MoneyProBlock, OperationsSection } from './DataSections';
+import { CustomersSection, DataOverviewSection, ItemsDataSection, OperationsSection, RealProfitSection } from './DataSections';
 import { ProfitCalculator } from './ProfitCalculator';
 import { SalesPanel } from './SalesPanel';
-import { BackBar } from '../components/ScrollManager';
+import { BackBar, scrollToTopOf } from '../components/ScrollManager';
 import { RarityRibbon, XpBar } from '../components/Quest';
 import { ShipmentChip, StatusBanner, sellerStatus } from '../components/OrderStatus';
 import { LBox, OptionTiles } from '../components/ListingForm';
@@ -126,7 +126,7 @@ function Later({ children }: { children: ReactNode }) {
   return <Suspense fallback={<SkelCards n={2} />}>{children}</Suspense>;
 }
 
-type Section = 'items' | 'payments' | 'calculator' | 'refunds' | 'lots' | 'routes' | 'analytics' | 'storefront' | 'people' | 'engage'
+type Section = 'items' | 'payments' | 'calculator' | 'profit' | 'refunds' | 'lots' | 'routes' | 'analytics' | 'storefront' | 'people' | 'engage'
   | 'overview' | 'customers' | 'itemdata' | 'operations' | 'offers' | 'loyalty' | 'templates';
 
 const SECTIONS: { id: Section; label: string }[] = [
@@ -150,8 +150,10 @@ const SECTIONS: { id: Section; label: string }[] = [
   { id: 'customers', label: 'Customers' },
   { id: 'itemdata', label: 'Items' },
   { id: 'operations', label: 'Operations' },
-  // Payouts, the orders report and the profit book. The id stays `analytics`: links and rights name it.
+  // Payouts and the orders report. The id stays `analytics`: links and rights name it.
   { id: 'analytics', label: 'Money' },
+  // The profit book, per lot and in hand - Pro, set apart just before the calculator.
+  { id: 'profit', label: 'Real profit' },
   // Landed cost and margin on the seller's own rates - Pro.
   { id: 'calculator', label: 'Calculator' },
   { id: 'storefront', label: 'Storefront' },
@@ -164,10 +166,10 @@ const SECTIONS: { id: Section; label: string }[] = [
  * Sections that are wholly Pro: they wear the gold chip and the PRO badge.
  * The other Insights sections are free with Pro parts, marked where they sit.
  */
-const PRO_SECTIONS: readonly Section[] = ['calculator', 'loyalty'];
+const PRO_SECTIONS: readonly Section[] = ['profit', 'calculator', 'loyalty'];
 
 /** Sections that read the shop's numbers, and so need its analytics right. */
-const DATA_SECTIONS: readonly Section[] = ['overview', 'customers', 'itemdata', 'operations', 'analytics', 'calculator'];
+const DATA_SECTIONS: readonly Section[] = ['overview', 'customers', 'itemdata', 'operations', 'analytics', 'profit', 'calculator'];
 
 /**
  * The five places a shop's daily work lives, named after the job rather than
@@ -182,7 +184,7 @@ const SECTION_GROUPS: Record<Group, Section[]> = {
   orders: ['payments', 'refunds'],
   lots: ['lots', 'routes'],
   grow: ['engage', 'offers', 'loyalty'],
-  insights: ['overview', 'customers', 'itemdata', 'operations', 'analytics', 'calculator'],
+  insights: ['overview', 'customers', 'itemdata', 'operations', 'analytics', 'profit', 'calculator'],
   settings: ['storefront', 'templates', 'people'],
 };
 
@@ -415,6 +417,20 @@ function ShopConsole({ store, onChanged }: { store: StoreAccess; onChanged: () =
   // the console never opens on an empty space under its buttons.
   const active = visible.find((entry) => entry.id === requested)?.id ?? visible[0]?.id ?? null;
   const activeGroup = active ? groupOf(active) : null;
+  // A section opened from further down - a card at the foot of Overview, a
+  // chip or a tab - starts at its top. Left where the old one was scrolled
+  // to, it opens on the footer while its content loads. Going back is the
+  // history's job: the spot it left is restored instead.
+  const navigationType = useNavigationType();
+  const shownSection = useRef(active);
+  useLayoutEffect(() => {
+    if (shownSection.current === active) return;
+    shownSection.current = active;
+    if (navigationType === 'POP') return;
+    const tabs = document.querySelector('.selltabs');
+    const header = document.querySelector('.nav')?.getBoundingClientRect().height ?? 0;
+    if (tabs && tabs.getBoundingClientRect().top < header) scrollToTopOf(tabs);
+  }, [active, navigationType]);
   const chips = active ? visible.filter((entry) => SECTION_GROUPS[groupOf(active)].includes(entry.id)) : [];
   const groups = GROUP_TABS.filter((group) => visible.some((entry) => SECTION_GROUPS[group.id].includes(entry.id)));
   const hasSettings = visible.some((entry) => SECTION_GROUPS.settings.includes(entry.id));
@@ -528,6 +544,7 @@ function ShopConsole({ store, onChanged }: { store: StoreAccess; onChanged: () =
           {active === 'customers' && <CustomersSection store={store} />}
           {active === 'itemdata' && <ItemsDataSection store={store} />}
           {active === 'operations' && <OperationsSection store={store} />}
+          {active === 'profit' && <ProGate feature="insights" ownerId={store.ownerId}><RealProfitSection store={store} /></ProGate>}
           {active === 'calculator' && <ProGate feature="calculator" ownerId={store.ownerId}><ProfitCalculator store={store} /></ProGate>}
           {active === 'refunds' && <Refunds store={store} />}
           {active === 'lots' && <Lots store={store} spotlightNew={params.get('spotlight') === 'new'} />}
@@ -5516,7 +5533,6 @@ function MoneySection({ store }: { store: StoreAccess }) {
       {proError && <p className="faint">{proError}</p>}
       {pro && <RunningShop data={pro} />}
       <SalesPanel shop={shop} />
-      <MoneyProBlock store={store} />
     </div>
   );
 }
