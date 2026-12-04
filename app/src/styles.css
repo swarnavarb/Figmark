@@ -1928,6 +1928,9 @@ summary::-webkit-details-marker { display: none; }
    A standing notice is exempt: it is a strip at the top of the screen, and
    96px of clearance under it was opening a 96px hole above whatever followed. */
 .shell--tabbed .page:not(.page--notice) { padding-bottom: 96px; }
+/* Where the footer follows, the footer carries that clearance itself, so the
+   page only needs a breath before it - 96px here was a hole above every footer. */
+.shell--tabbed:where(:not(.shell--social, .shell--room)) .page:not(.page--notice) { padding-bottom: 28px; }
 
 @media (prefers-reduced-motion: reduce) {
   .tabbar__pill,
@@ -11913,3 +11916,45 @@ html.is-installed, html.is-installed body { overscroll-behavior-y: none; }
 /* Free shipping on the item and a free-shipping offer: said with its fixes, on the listing forms. */
 .shipclash { display: grid; gap: var(--s2); margin: 0; }
 .shipclash__fixes { display: flex; flex-wrap: wrap; gap: var(--s2); }
+
+/* ── Not in a lot yet ──
+   The one missing step that stalls an import order after the warehouse, so it
+   is drawn as an alert to act on: amber, a beacon that pulses outward and a
+   mark that blinks, on a loop slow enough to notice without nagging. */
+.lot-alert {
+  position: relative;
+  display: inline-flex; align-items: center; gap: 10px;
+  min-height: 40px; padding: 8px 14px 8px 8px;
+  border-radius: 999px; border: 1px solid rgba(251, 191, 36, 0.75);
+  background: linear-gradient(90deg, rgba(251, 191, 36, 0.22), rgba(249, 115, 22, 0.14));
+  color: var(--gold-text); font: inherit; font-size: var(--t-sm); text-align: left;
+  cursor: pointer;
+  animation: lot-alert-ring 1.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 160ms var(--ease, ease), background 160ms ease;
+}
+.lot-alert:hover { background: linear-gradient(90deg, rgba(251, 191, 36, 0.32), rgba(249, 115, 22, 0.22)); }
+.lot-alert:active { transform: scale(0.97); }
+.lot-alert:focus-visible { outline: 2px solid var(--warn); outline-offset: 3px; }
+.lot-alert b { color: var(--gold-pale); font-weight: 700; }
+.lot-alert__text { flex: 1; min-width: 0; }
+.lot-alert__icon {
+  flex: none; display: grid; place-items: center;
+  width: 24px; height: 24px; border-radius: 50%;
+  background: var(--warn); color: #1A1204;
+  font-weight: 800; font-size: var(--t-sm); line-height: 1;
+  animation: lot-alert-blink 1.6s steps(1, end) infinite;
+}
+.lot-alert--wide { display: flex; width: 100%; margin-top: 14px; border-radius: 14px; padding: 12px 14px 12px 10px; }
+@keyframes lot-alert-ring {
+  0%   { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.55); }
+  70%  { box-shadow: 0 0 0 10px rgba(251, 191, 36, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0); }
+}
+@keyframes lot-alert-blink {
+  0%, 60% { opacity: 1; }
+  80%     { opacity: 0.25; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lot-alert, .lot-alert__icon { animation: none; }
+}

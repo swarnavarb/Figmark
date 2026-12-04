@@ -3702,7 +3702,16 @@ function OrderRow({
                   : row.lotStep && <span className="ocard__chipstep">· {row.lotStep}</span>}
               </Link>
             )
-            : <span className="ocard__chip ocard__chip--none">No lot yet</span>}
+            : (
+              /* Not in a lot is the one gap that stalls everything after the
+                 warehouse, so it asks to be fixed rather than sitting as a chip. */
+              <button type="button" className="lot-alert" onClick={onFile}
+                aria-label="Not in a lot yet - add this order to a lot">
+                <span className="lot-alert__icon" aria-hidden="true">!</span>
+                <span className="lot-alert__text"><b>Not in a lot</b> · Add to a lot</span>
+                <Icon name="right" size={13} />
+              </button>
+            )}
           {!row.serial && row.done && <span className="ocard__chip ocard__chip--ok">✓ {row.done.label}</span>}
         </div>
       )}
@@ -3782,12 +3791,7 @@ function OrderRow({
         {working && !row.serial && !row.next && row.waitingOnLot && (
           <span className="ocard__wait">🚢 Moves with the lot</span>
         )}
-        {!row.inHand && !isClosed(row) && !lotHref && (
-          <button type="button" className="orow__toggle" aria-label="Add this order to a lot" onClick={onFile}>
-            <Icon name="plus" size={13} />
-            <span>Lot</span>
-          </button>
-        )}
+        {/* Adding it to a lot is the alert above, not a small button here. */}
         <span className="ocard__spacer" />
         <MoreMenu label={`More for ${row.itemName}`} items={moreItems} />
         <Link to={orderLink} state={linkState} className="ocard__open" aria-label="Open this order">
