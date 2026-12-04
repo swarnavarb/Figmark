@@ -32,7 +32,7 @@ import { ProofPicker } from '../components/ProofPicker';
 import { PaymentHistory } from '../components/Buy';
 import { creditLeft, orderMoney } from '@shared/payments';
 import { HOLD_MINUTES } from '@shared/stock-holds';
-import { ErrorNotice, Icon, Modal, PersonLink, PageError } from '../components/ui';
+import { ErrorNotice, Icon, LevelChip, Modal, PersonLink, PageError } from '../components/ui';
 import { ShipmentChip, StatusBanner, buyerStatus, factsFromOrder, sellerStatus } from '../components/OrderStatus';
 import { ShareTracking } from '../components/ShareTracking';
 import { DirectTrack, TrackHero, endedOf, stepEmoji, withLastMile } from '../components/OrderTrack';
@@ -92,6 +92,9 @@ export function OrderPage() {
   const [state, setState] = useState<OrderState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [changing, setChanging] = useState(false);
+  /** Presses of the header's Cancel order and Dispute, each opening its panel below. */
+  const [cancelAsk, setCancelAsk] = useState(0);
+  const [disputeAsk, setDisputeAsk] = useState(0);
   const [tab, setTab] = useState<'tracking' | 'details'>('tracking');
 
   // Two calls because they answer different questions - where the parcel is,
@@ -158,6 +161,10 @@ export function OrderPage() {
   const leaveAt = data.route ? itemLeaveIndex(data.route) : undefined;
   const leftLot = data.route && leaveAt !== undefined ? data.route.currentStep + 1 >= leaveAt : false;
   const seller = state.side === 'seller';
+  /* The item card's row: calling the order off, and a dispute about anything on
+     it - not on a checkout nobody else can see yet, nor before anything is at stake. */
+  const canCancel = state.actions.includes('cancel');
+  const canDispute = placed && !nothingAtStake(order);
 
   /* The lot's route with the last mile on it, the position carried over. */
   const lotTrack = data.route ? withLastMile(data.route.steps) : null;
@@ -195,7 +202,17 @@ export function OrderPage() {
         photo={data.listing?.photoUrl ?? null}
         name={order.itemName}
         eyebrow={placed ? (state.side === 'seller' ? 'Order' : 'Your order') : <><Svg name="cart" size={13} /> In your cart</>}
-        meta={<>{state.side === 'seller' ? 'Sold to' : 'From'} <PersonLink party={state.counterparty} /> · {timeAgo(order.createdAt)}</>}
+        meta={
+          <span className="icard__party">
+            <span className="icard__partywho">
+              {state.side === 'seller' ? 'Sold to' : 'From'} <PersonLink bare party={state.counterparty} />
+            </span>
+            <span className="icard__partysub">
+              <LevelChip tag={state.counterparty?.level} />
+              <span className="icard__partywhen">{timeAgo(order.createdAt)}</span>
+            </span>
+          </span>
+        }
         facts={[
           { label: 'Total', value: formatMoney(orderTotalMinor(order), order.currency), tone: 'accent' },
           { label: 'Qty', value: order.quantity },
@@ -213,10 +230,26 @@ export function OrderPage() {
           ? <AffiliateOwed order={order} onDone={load} />
           : <ReferredBy party={{ name: order.affiliate.referrerName, handle: order.affiliate.referrerHandle }}
             offLabel={order.affiliate.buyerOffMinor ? formatMoney(order.affiliate.buyerOffMinor, order.currency) : null} />)}
-        {data.listing && (
-          <Link to={`/listing/${data.listing.id}`} className="icard__open">
-            View listing <Svg name="open" size={14} />
-          </Link>
+        {/* What can be done to the order as a whole, in one row with the
+            listing: calling it off, taking it to a manager, and the item. */}
+        {(canCancel || canDispute || data.listing) && (
+          <div className="icard__acts">
+            {canCancel && (
+              <button type="button" className="icard__act icard__act--danger" onClick={() => setCancelAsk((n) => n + 1)}>
+                <Svg name="ban" size={15} /> Cancel order
+              </button>
+            )}
+            {canDispute && (
+              <button type="button" className="icard__act icard__act--warn" onClick={() => setDisputeAsk((n) => n + 1)}>
+                <Svg name="shield" size={15} /> Dispute
+              </button>
+            )}
+            {data.listing && (
+              <Link to={`/listing/${data.listing.id}`} className="icard__act">
+                <Svg name="open" size={15} /> View listing
+              </Link>
+            )}
+          </div>
         )}
       </ItemCard>
 
@@ -231,11 +264,11 @@ export function OrderPage() {
           screen with a payment to make should not have to scroll past a
           timeline to find the button. */}
       {placed && !seller && pre?.slip && !isStopped(order.status) && <SlipNotice orderId={order.id} slip={pre.slip} refundable={Boolean(pre.slipRefundable)} onDone={load} />}
-      <OrderActions state={state} onDone={load} preOrder={pre} />
+      <OrderActions state={state} onDone={load} preOrder={pre} cancelAsk={cancelAsk} />
       {acts.dialogs}
       <OrderMoment data={data} state={state} />
       <CollectionPrompt state={state} />
-      <DisputePanel state={state} />
+      <DisputePanel state={state} raiseAsk={disputeAsk} />
       {/* Cover from the forwarder flying it, and a commission with an artist:
           what can be added to this item, by the people who would do it. */}
       <OrderServices orderId={order.id} onChanged={load} />
@@ -674,7 +707,11 @@ const STATUS_SHORT: Partial<Record<Order['status'], string>> = {
   dispute_raised: 'In dispute',
 };
 
-function OrderActions({ state, onDone, preOrder = null }: { state: OrderState; onDone: () => Promise<void>; preOrder?: OrderPreOrder | null }) {
+function OrderActions({ state, onDone, preOrder = null, cancelAsk = 0 }: {
+  state: OrderState; onDone: () => Promise<void>; preOrder?: OrderPreOrder | null;
+  /** Counts the header's Cancel order presses: each opens the cancel panel here. */
+  cancelAsk?: number;
+}) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // An unpaid order is a checkout, so it opens as one. There is nothing else to
@@ -684,6 +721,12 @@ function OrderActions({ state, onDone, preOrder = null }: { state: OrderState; o
   const [settling, setSettling] = useState(false);
   const [disputing, setDisputing] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  useEffect(() => {
+    if (cancelAsk === 0) return;
+    setCancelling(true);
+    // The panel opens below the fold on a phone: bring it up to where the press was.
+    requestAnimationFrame(() => document.getElementById('cancel-order')?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+  }, [cancelAsk]);
   const [reversing, setReversing] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [closing, setClosing] = useState(false);
@@ -823,13 +866,7 @@ function OrderActions({ state, onDone, preOrder = null }: { state: OrderState; o
       )}
 
 
-      {/* Cancel on its own is not something to do, only something that can
-          be done: a quiet button, not a card of its own. */}
-      {onlyCancel && !cancelling && (
-        <button type="button" className="btn btn--quiet btn--sm order-cancel" onClick={() => setCancelling(true)}>
-          Cancel order
-        </button>
-      )}
+      {/* Cancel order is pressed from the item card's row at the top. */}
 
       {/* An overpayment waiting on the seller: said here, on the order it
           came from, not only on the shop's Refunds screen. */}
@@ -887,11 +924,6 @@ function OrderActions({ state, onDone, preOrder = null }: { state: OrderState; o
               <button type="button" className="btn btn--quiet" disabled={busy !== null}
                 onClick={() => setClosing(true)}>
                 🔒 Close the order
-              </button>
-            )}
-            {actions.includes('cancel') && !cancelling && !onlyCancel && (
-              <button className="btn btn--quiet" onClick={() => setCancelling(true)}>
-                ❌ Cancel order
               </button>
             )}
             {(actions.includes('submit_reversal') || actions.includes('request_reversal_details')) && !reversing && (
@@ -979,14 +1011,14 @@ function OrderActions({ state, onDone, preOrder = null }: { state: OrderState; o
           )}
 
           {cancelling && (
-            <CancelOrder
+            <div id="cancel-order"><CancelOrder
               order={order}
               preOrder={Boolean(preOrder)}
               impact={state.offerImpact ?? null}
               busy={busy}
               onCancel={(body) => run('cancel', () => api.cancelOrder(order.id, body))}
               onClose={() => setCancelling(false)}
-            />
+            /></div>
           )}
 
           {reversing && (
@@ -1239,9 +1271,16 @@ function CollectionCard({ state }: { state: OrderState }) {
  * else, with a reason. Both only put it on record - on the timeline, in
  * My disputes for both people, and in a notification to the other side.
  */
-function DisputePanel({ state }: { state: OrderState }) {
+function DisputePanel({ state, raiseAsk = 0 }: {
+  state: OrderState;
+  /** Counts the header's Dispute presses: each opens the raise popup here. */
+  raiseAsk?: number;
+}) {
   const [raising, setRaising] = useState<{ subject?: string; label: string } | null>(null);
   const { order } = state;
+  useEffect(() => {
+    if (raiseAsk > 0) setRaising({ label: order.itemName });
+  }, [raiseAsk, order.itemName]);
   // Every dispute on the order, of any kind, each opening the one page it is
   // worked on.
   const raised = order.disputeLinks ?? [];
@@ -1275,13 +1314,7 @@ function DisputePanel({ state }: { state: OrderState }) {
       {/* Not on a checkout: the seller cannot see it yet, so there is nobody
           to raise it with. */}
       {/* Nor before anything was paid or sent: there is nothing at stake yet. */}
-      {order.placedAt !== null && !nothingAtStake(order) && (
-        <button type="button" className="btn btn--quiet btn--sm" style={{ justifySelf: 'start' }}
-          onClick={() => setRaising({ label: order.itemName })}>
-          {/* Beside a specific "Dispute this", say this one is for anything else. */}
-          ⚖️ {state.disputable.length > 0 ? 'Something else? Raise a dispute' : 'Raise a dispute'}
-        </button>
-      )}
+      {/* Raising one about anything else is the Dispute button in the item card's row. */}
       {raising && (
         <RaiseDisputeModal onClose={() => setRaising(null)} orderSubject={raising.subject}
           side={state.side ?? undefined}

@@ -76,6 +76,8 @@ export interface ShopQuestBoard {
 export interface PartyRef {
   name: string;
   handle: string | null;
+  /** Their level and its title, where the server sends it. */
+  level?: LevelTag;
 }
 
 /** Evidence as the form collects it: a link and a caption. */
