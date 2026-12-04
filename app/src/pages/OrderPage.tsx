@@ -346,15 +346,6 @@ export function OrderPage() {
                 now={endedOf(order)?.label ?? data.preLot.steps[data.preLot.currentStep]?.name ?? 'Ordered'}
                 sub="Not in a shipment lot yet — the rest of the journey appears once it is."
                 done={data.preLot.currentStep + 1} total={preTrack.steps.length + 1}>
-                {/* The seller's one missing step before the journey can go on. */}
-                {seller && !endedOf(order) && (
-                  <button type="button" className="lot-alert lot-alert--wide" onClick={() => setChanging(true)}
-                    aria-label="Not in a lot yet - add this order to a lot">
-                    <span className="lot-alert__icon" aria-hidden="true">!</span>
-                    <span className="lot-alert__text"><b>Not in a lot yet</b> · Add it to a lot to unlock the rest of the journey</span>
-                    <Icon name="right" size={14} />
-                  </button>
-                )}
                 <div className="trk__ladder">
                   <Ladder brief vars={places} steps={preTrack.steps} current={data.preLot.currentStep}
                     history={data.order.stageHistory} days={shopDays?.steps}
@@ -366,6 +357,16 @@ export function OrderPage() {
                     lockFrom={data.preLot.steps.length}
                     waitingFor={data.preLot.waitingForLot ? WAITING_FOR_A_LOT : null} />
                 </div>
+                {/* The seller's one missing step before the journey can go on,
+                    under the steps it unlocks. */}
+                {seller && !endedOf(order) && (
+                  <button type="button" className="lot-alert lot-alert--wide" onClick={() => setChanging(true)}
+                    aria-label="Not in a lot yet - add this order to a lot">
+                    <span className="lot-alert__icon" aria-hidden="true">!</span>
+                    <span className="lot-alert__text"><b>Not in a lot yet</b> · Add it to a lot to unlock the rest of the journey</span>
+                    <Icon name="right" size={14} />
+                  </button>
+                )}
               </TrackHero>
             )
           ) : (
