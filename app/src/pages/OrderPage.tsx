@@ -346,6 +346,15 @@ export function OrderPage() {
                 now={endedOf(order)?.label ?? data.preLot.steps[data.preLot.currentStep]?.name ?? 'Ordered'}
                 sub="Not in a shipment lot yet — the rest of the journey appears once it is."
                 done={data.preLot.currentStep + 1} total={preTrack.steps.length + 1}>
+                {/* The seller's one missing step before the journey can go on. */}
+                {seller && !endedOf(order) && (
+                  <button type="button" className="lot-alert lot-alert--wide" onClick={() => setChanging(true)}
+                    aria-label="Not in a lot yet - add this order to a lot">
+                    <span className="lot-alert__icon" aria-hidden="true">!</span>
+                    <span className="lot-alert__text"><b>Not in a lot yet</b> · Add it to a lot to unlock the rest of the journey</span>
+                    <Icon name="right" size={14} />
+                  </button>
+                )}
                 <div className="trk__ladder">
                   <Ladder brief vars={places} steps={preTrack.steps} current={data.preLot.currentStep}
                     history={data.order.stageHistory} days={shopDays?.steps}
@@ -479,10 +488,10 @@ export function OrderPage() {
         </div>
       )}
 
-      {changing && data.route && (
+      {changing && (
         <ChangeLotDialog
           orderId={order.id}
-          current={{ id: data.route.lotId, name: data.route.lotName }}
+          current={data.route ? { id: data.route.lotId, name: data.route.lotName } : null}
           onClose={() => setChanging(false)}
           onDone={() => { setChanging(false); void load(); }}
         />
@@ -524,7 +533,8 @@ function PromiseRow({ order }: { order: Order }) {
 
 function ChangeLotDialog({ orderId, current, onClose, onDone }: {
   orderId: string;
-  current: { id: string; name: string };
+  /** Null when it is in no lot yet: then this files it rather than moving it. */
+  current: { id: string; name: string } | null;
   onClose: () => void;
   onDone: () => void;
 }) {
@@ -536,9 +546,9 @@ function ChangeLotDialog({ orderId, current, onClose, onDone }: {
 
   useEffect(() => {
     void api.myLots()
-      .then((result) => setLots(result.lots.filter((row) => row.lot.id !== current.id)))
+      .then((result) => setLots(result.lots.filter((row) => row.lot.id !== current?.id)))
       .catch(() => setLots([]));
-  }, [current.id]);
+  }, [current?.id]);
 
   async function submit() {
     setBusy(true);
@@ -554,15 +564,18 @@ function ChangeLotDialog({ orderId, current, onClose, onDone }: {
   }
 
   return (
-    <Modal title="Change lot" onClose={onClose}>
+    <Modal title={current ? 'Change lot' : 'Add to a lot'} onClose={onClose}>
       <div className="stack">
         <p className="muted" style={{ marginTop: 0 }}>
-          Travelling with <strong>{current.name}</strong>. Moving it starts this item on the new
-          lot's route where that lot has got to.
+          {current
+            ? <>Travelling with <strong>{current.name}</strong>. Moving it starts this item on the new
+              lot's route where that lot has got to.</>
+            : <>This item is in no shipment lot yet. Adding it starts it on the lot's route where that
+              lot has got to, and the rest of its journey appears.</>}
         </p>
 
         <label className="field">
-          <span>Move it to</span>
+          <span>{current ? 'Move it to' : 'Add it to'}</span>
           <Select value={lotId} onChange={(event) => setLotId(event.target.value)}>
             <option value="">Pick a lot…</option>
             {(lots ?? []).map((row) => (
@@ -573,7 +586,7 @@ function ChangeLotDialog({ orderId, current, onClose, onDone }: {
           </Select>
           {lots !== null && lots.length === 0 && (
             <span className="field__hint">
-              No other lot to move it to. Open one on the Track tab first.
+              {current ? 'No other lot to move it to.' : 'No lot is open yet.'} Open one on the Track tab first.
             </span>
           )}
         </label>
@@ -589,7 +602,7 @@ function ChangeLotDialog({ orderId, current, onClose, onDone }: {
         <div className="row">
           <button type="button" className="btn" disabled={busy || !lotId}
             onClick={() => void submit()}>
-            {busy ? 'Moving…' : 'Move it'}
+            {busy ? (current ? 'Moving…' : 'Adding…') : (current ? 'Move it' : 'Add to lot')}
           </button>
           <button type="button" className="btn btn--quiet" onClick={onClose}>Cancel</button>
         </div>
