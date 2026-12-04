@@ -46,7 +46,39 @@
   flex: 1 1 100%; margin: 0; padding: 9px var(--s3); border-radius: var(--r-sm); font-size: var(--t-xs); color: var(--text-dim); line-height: 1.5;
   background: rgba(251, 191, 36, 0.07); box-shadow: inset 3px 0 0 var(--warn);
 }
-.icard__open:hover { background: var(--surface-hover); transform: translateY(-1px); }
+/* Who the order is with, their level and when - one row that wraps as a whole. */
+.icard__party { display: grid; gap: 6px; justify-items: start; }
+.icard__partywho { min-width: 0; overflow-wrap: anywhere; }
+.icard__partywho .personlink { font-weight: var(--w-semi); }
+.icard__partysub { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.icard__partywhen { color: var(--text-faint); white-space: nowrap; }
+.icard__partysub > .lvtag + .icard__partywhen::before { content: '·'; margin-right: 8px; }
+
+/* The order's own actions beside the listing: three equal pills that share
+   one row, each tinted for what it does. */
+.icard__acts {
+  flex: 1 1 100%;
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px;
+  padding-top: var(--s3); border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.icard__act {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: 40px;
+  padding: 8px 10px; border-radius: var(--r-pill);
+  font: inherit; font-size: var(--t-xs); font-weight: var(--w-semi); white-space: nowrap; line-height: 1.1;
+  color: var(--text); text-decoration: none; cursor: pointer;
+  background: var(--surface-2); border: 1px solid rgba(255, 255, 255, 0.08);
+  -webkit-tap-highlight-color: transparent;
+  transition: background var(--dur-2) var(--ease), border-color var(--dur-2) var(--ease), transform 140ms var(--ease);
+}
+.icard__act svg { flex: none; }
+.icard__act:hover { background: var(--surface-hover); border-color: rgba(255, 255, 255, 0.16); }
+.icard__act:active { transform: scale(0.96); }
+.icard__act:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.icard__act--danger { color: var(--coral-pale); background: rgba(248, 113, 113, 0.08); border-color: rgba(248, 113, 113, 0.28); }
+.icard__act--danger:hover { background: rgba(248, 113, 113, 0.16); border-color: rgba(248, 113, 113, 0.45); }
+.icard__act--warn { color: var(--gold-text); background: rgba(251, 191, 36, 0.08); border-color: rgba(251, 191, 36, 0.28); }
+.icard__act--warn:hover { background: rgba(251, 191, 36, 0.16); border-color: rgba(251, 191, 36, 0.45); }
+@media (prefers-reduced-motion: reduce) { .icard__act { transition: none; } }
 .os-card__top > span:nth-child(2) { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .os-flow li.is-on { background: var(--grad-warm); }
 

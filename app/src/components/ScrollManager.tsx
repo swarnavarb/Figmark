@@ -129,7 +129,7 @@ function anchorNow(): Spot {
     while (node && node !== document.body) {
       // Not the app's own mount point, nor anything that is the whole page:
       // its top is the page's top, and anchoring to it is scrolling to zero.
-      if (node.id && node.id !== 'root' && node.getBoundingClientRect().top + window.scrollY > 1 && !node.closest('.nav, .tabbar, .sitefoot')) {
+      if (node.id && node.id !== 'root' && node.getBoundingClientRect().top + window.scrollY > 1 && !node.closest('.nav, .tabbar, footer')) {
         return { y, id: node.id, off: node.getBoundingClientRect().top };
       }
       node = node.parentElement;

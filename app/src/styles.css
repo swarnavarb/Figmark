@@ -7109,11 +7109,6 @@ a.icard__photo:hover { transform: scale(1.05) rotate(-1deg); }
 .icard__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .icard__note b { color: var(--text); }
 .icard__go { background: var(--acid); color: var(--ink-black); border: 0; box-shadow: 0 6px 16px var(--acid-glow); }
-.icard__open {
-  display: inline-flex; align-items: center; gap: 5px; margin-left: auto; padding: 6px var(--s3); border-radius: var(--r-pill);
-  font-size: var(--t-xs); font-weight: var(--w-semi); color: var(--text); text-decoration: none; background: var(--surface-2);
-  transition: background var(--dur-2), transform var(--spring-bouncy-dur) var(--spring-bouncy);
-}
 /* A cart item that changed since Buy: its price moved, or it can no longer be had. */
 .cartnote {
   flex: 1 1 100%; margin: 0;
@@ -9152,7 +9147,6 @@ html.is-installed, html.is-installed body { overscroll-behavior-y: none; }
 .mktsearch__shop { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; flex: 0 0 auto; }
 /* A notice that is one line and an ⓘ. */
 .notice--line { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.order-cancel { justify-self: end; }
 /* An ⓘ beside a heading or a step's name sits just after the words. */
 .ladder__name .qinfo { margin-left: 6px; vertical-align: middle; }
 @media (max-width: 720px) {
