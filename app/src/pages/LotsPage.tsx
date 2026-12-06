@@ -286,7 +286,7 @@ function CrewButtonsCard({ lot, busy, onRun }: {
           <div className="crewbtns__opt is-on crewbtns__fixed">
             <span className="crewbtns__label">✓ You clear each customer: Ready to dispatch</span>
             <span className="faint">
-              Always on. You press Ready to dispatch for each customer on the lot’s Customers list, and
+              Always on. You press Ready to dispatch for each customer on the lot’s Orders tab, and
               {' '}{lot.handler?.name || 'the handler'} cannot dispatch their parcel until you have.
             </span>
           </div>
@@ -996,11 +996,11 @@ function AddItemsPanel({ lotId, onClose, onAdded }: {
 type LotSection = 'people' | 'tracking' | 'crew' | 'costs' | 'settings';
 
 const LOT_SECTIONS: { id: LotSection; label: string; icon: IconName; hint: string }[] = [
-  { id: 'people', label: 'Customers', icon: 'users', hint: 'Customers & Orders: every order, customer by customer, and what each still owes' },
+  { id: 'people', label: 'Orders', icon: 'users', hint: 'Customers & Orders: every order, customer by customer, and what each still owes' },
   { id: 'tracking', label: 'Tracking', icon: 'truck', hint: 'Where the whole lot is, and every item in it' },
   { id: 'crew', label: 'Crew', icon: 'plane', hint: 'Who moves it' },
   { id: 'costs', label: 'Costs', icon: 'bank', hint: 'Freight, duty and fees, split into landed cost and margin per item' },
-  { id: 'settings', label: 'Settings', icon: 'tag', hint: 'Its name and its route' },
+  { id: 'settings', label: 'Settings', icon: 'settings', hint: 'Its name and its route' },
 ];
 
 /**
@@ -1155,6 +1155,8 @@ export function LotDetail({ lotId, onBack, customers }: {
   const status = lotIsDone(lot) ? 'Delivered' : lotStep < 0 ? 'Filling' : renderStepText(lotSteps[lotStep]?.name ?? 'Filling', lane);
   const done = lotIsDone(lot) || lotStep >= lotSteps.length - 1;
   const phase = lotPhase(lot);
+  /** One colour per state: amber while filling, blue on the move, green once delivered. */
+  const tone = done ? 'done' : lotStep < 0 ? 'filling' : 'moving';
 
   /** `membership` for anything that moves an item or listing in or out of this lot. */
   async function run(label: string, fn: () => Promise<void>, membership = false) {
@@ -1285,30 +1287,28 @@ export function LotDetail({ lotId, onBack, customers }: {
 
       {/* The lot, said once and properly: what it is called, which one it is,
           and what it is doing. Everything else is a section below. */}
-      <header className={`lothero lothero--${done ? 'done' : lotStep < 0 ? 'filling' : 'moving'}`}>
+      {/* The lot, said once and plainly: its name, where it is as one coloured
+          word, how far along, and the one thing to do next. Everything else is
+          a section below. */}
+      <header className={`lothero lothero--${tone}`}>
         <div className="lothero__top">
           <h1 className="lothero__name">{lot.name}</h1>
-          <span className="lothero__id">LOT {lotNo(route.lotNumber)}</span>
+          <span className="lothero__id">#{lotNo(route.lotNumber)}</span>
         </div>
         <div className="lothero__now">
-          <span className="lothero__pulse" aria-hidden="true" />
-          {/* Keyed by the step, so a move replays its arrival: the new step
-              rises into place where it used to just swap text. */}
-          <span className="lothero__state lothero__state--arrive" key={lotStep}>{status}</span>
+          {/* Keyed by the step, so a move replays its arrival. */}
+          <span className="lothero__badge lothero__state--arrive" key={lotStep}>
+            <span className="lothero__pulse" aria-hidden="true" />
+            {status}
+          </span>
+          <span className="lothero__step">Step {Math.max(0, lotStep + 1)} of {lotSteps.length}</span>
           <InfoTip label="What customers see">
             Customers see this lot as <b><LotPhaseBadge phase={phase} /></b> on their order&apos;s tracking.
-            {phase === 'filling' && ' Close the lot when nothing more is going in; they then see it being prepped for dispatch.'}
           </InfoTip>
-          <span className="lothero__step">Step {Math.max(0, lotStep + 1)}/{lotSteps.length}</span>
         </div>
-        {contactNow && (
-          <p className="lothero__pace">
-            {contactNow.role} for this step: <b>{contactNow.name}</b>
-            {contactNow.contact && <> · {/^[+\d][\d\s-]{6,}$/.test(contactNow.contact)
-              ? <a href={`tel:${contactNow.contact.replace(/[\s-]/g, '')}`}>{contactNow.contact}</a>
-              : /@/.test(contactNow.contact) ? <a href={`mailto:${contactNow.contact}`}>{contactNow.contact}</a> : contactNow.contact}</>}
-          </p>
-        )}
+        <div className="lothero__bar" aria-hidden="true">
+          <span style={{ '--p': `${((lotStep + 1) / Math.max(1, lotSteps.length)) * 100}%` } as CSSProperties} />
+        </div>
         {(usualDays !== null || daysLeft !== null) && daysOnStep !== null && !lotIsDone(lot) && (
           <p className={`lothero__pace${late ? ' is-late' : ''}`} role={late ? 'status' : undefined}>
             Day {daysOnStep + 1} on this step{late ? ' - running late' : ''}
@@ -1316,9 +1316,46 @@ export function LotDetail({ lotId, onBack, customers }: {
             {daysLeft !== null && daysLeft.high > 0 && <> <DaysChip range={{ ...daysLeft, low: Math.max(1, daysLeft.low) }} lead="About" /> to go</>}
           </p>
         )}
-        <div className="lothero__bar" aria-hidden="true">
-          <span style={{ '--p': `${((lotStep + 1) / Math.max(1, lotSteps.length)) * 100}%` } as CSSProperties} />
+        {contactNow && (
+          <p className="lothero__pace">
+            {contactNow.role}: <b>{contactNow.name}</b>
+            {contactNow.contact && <> · {/^[+\d][\d\s-]{6,}$/.test(contactNow.contact)
+              ? <a href={`tel:${contactNow.contact.replace(/[\s-]/g, '')}`}>{contactNow.contact}</a>
+              : /@/.test(contactNow.contact) ? <a href={`mailto:${contactNow.contact}`}>{contactNow.contact}</a> : contactNow.contact}</>}
+          </p>
+        )}
+
+        {/* What to do now, in one sentence, beside the button that does it. */}
+        <div className="lothero__next">
+          <div className="lothero__nexttext">
+            <span className="lothero__nextlabel">{lotIsDone(lot) || done ? 'All done' : 'Next'}</span>
+            <span>
+              {phase === 'filling'
+                ? 'Add orders. Close the lot when nothing more is going in.'
+                : phase === 'closed' && lotStep < 0
+                  ? 'Lot is closed. Move it to its first step when it ships.'
+                  : nextStep && !done
+                    ? <>Move it to <b>{renderStepText(nextStep.name, lane)}</b> when it gets there.</>
+                    : done
+                      ? 'Every order has reached its customer.'
+                      : 'Tick Dispatched and Delivered on each order.'}
+            </span>
+          </div>
+          {phase === 'filling' ? (
+            <button type="button" className="btn btn--sm lothero__cta" disabled={busy}
+              onClick={() => void run(
+                'Lot closed. Customers now see it is being prepped for dispatch.',
+                async () => { await api.closeLot(lot.id, true); },
+              )}>
+              Close lot
+            </button>
+          ) : nextStep && !done ? (
+            <button type="button" className="btn btn--sm lothero__cta" onClick={() => setSection('tracking')}>
+              Move lot ›
+            </button>
+          ) : null}
         </div>
+
         <div className="lothero__foot">
           <p className="lothero__line">
             {[
@@ -1327,23 +1364,21 @@ export function LotDetail({ lotId, onBack, customers }: {
               totals.weightGrams > 0 ? formatWeight(totals.weightGrams) : null,
             ].filter(Boolean).join(' · ')}
           </p>
-          {(phase === 'filling' || (phase === 'closed' && lotStep < 0)) && (
-            <button type="button" className="btn btn--ghost btn--sm" disabled={busy}
-              onClick={() => void run(
-                phase === 'filling' ? 'Lot closed. Customers now see it is being prepped for dispatch.' : 'Lot reopened for orders.',
-                async () => { await api.closeLot(lot.id, phase === 'filling'); },
-              )}>
-              {phase === 'filling' ? 'Close lot' : 'Reopen lot'}
-            </button>
-          )}
-          {items.length > 0 && (
-            <button type="button" className="btn btn--ghost btn--sm"
-              onClick={() => downloadManifest(lot, route, items)}>
-              ⬇ Manifest (CSV)
-            </button>
-          )}
+          <span className="lothero__tools">
+            {phase === 'closed' && lotStep < 0 && (
+              <button type="button" className="lothero__link" disabled={busy}
+                onClick={() => void run('Lot reopened for orders.', async () => { await api.closeLot(lot.id, false); })}>
+                Reopen lot
+              </button>
+            )}
+            {items.length > 0 && (
+              <button type="button" className="lothero__link"
+                onClick={() => downloadManifest(lot, route, items)}>
+                ⬇ Manifest
+              </button>
+            )}
+          </span>
         </div>
-        {/* The lane and the route are on Settings; here only what changes day to day. */}
       </header>
 
       <nav className="lotnav" aria-label="This lot">
