@@ -18,7 +18,7 @@ type Repo = Awaited<ReturnType<typeof getRepository>>;
  * Lots are often decided after the sale, so the commonest reason is the shop
  * filing items into one lot - and the price follows the moment it does.
  */
-export type RepriceCause = 'ordered' | 'lot' | 'cancelled' | 'placed' | 'tier';
+export type RepriceCause = 'ordered' | 'lot' | 'cancelled' | 'placed' | 'tier' | 'filled';
 
 const CAUSE_WORDS: Record<RepriceCause, string> = {
   ordered: 'because of what is in your basket',
@@ -26,6 +26,7 @@ const CAUSE_WORDS: Record<RepriceCause, string> = {
   lot: 'because the shop put your items in a lot together',
   cancelled: 'because an item was cancelled or called off',
   tier: 'because the pre-order reached a new price step as more spots were booked',
+  filled: 'because the pre-order filled and is going ahead',
 };
 
 /** The ways an order can be priced before anybody pays: what the listing says now. */
