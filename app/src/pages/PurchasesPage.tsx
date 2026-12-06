@@ -124,28 +124,39 @@ export function PurchasesPage() {
     <section className="purch__section">
       <h2 className="purch__h">⏳ On a waitlist <span className="faint">full pre-orders - the seller accepts or rejects you</span></h2>
       <div className="stack" style={{ gap: 10 }}>
-        {waitlistsInOrder.map((entry) => (
-          <Link key={entry.listingId} to={`/listing/${entry.listingId}`} className={`waitcard${entry.accepted ? ' is-accepted' : ''}`}>
+        {waitlistsInOrder.map((entry) => entry.accepted ? (
+          // Accepted: money to pay against a clock - the item, the deal, the countdown, one button.
+          <Link key={entry.listingId} to={`/listing/${entry.listingId}`} className="waitcard is-accepted"
+            aria-label={`${entry.title}: accepted, pay for ${entry.units === 1 ? '1 spot' : `${entry.units} spots`}`}>
+            <Thumb seed={entry.listingId} label={entry.title} photo={entry.photo ? { url: entry.photo } : null} />
+            <span className="waitcard__text">
+              <span className="waitcard__badge">✓ Accepted off the waitlist</span>
+              <b>{entry.title}</b>
+              <span className="faint">{entry.shopName} · {formatMoney(entry.priceMinor, entry.currency)}{entry.units > 1 ? ` × ${entry.units}` : ''}</span>
+            </span>
+            <span className="waitcard__deal">
+              Pay for <b>exactly {entry.units === 1 ? '1 spot' : `${entry.units} spots`}</b> before the clock runs out, or {entry.units === 1 ? 'it goes' : 'they go'} to the next buyer.
+              {entry.unitsWas != null && entry.unitsWas !== entry.units && (
+                <span className="waitcard__note">
+                  The seller changed your spots from {entry.unitsWas} to {entry.units}{entry.requestedUnits && entry.requestedUnits !== entry.unitsWas ? ` (you asked for ${entry.requestedUnits})` : ''}.
+                </span>
+              )}
+            </span>
+            {entry.dueAt && <PayClock dueAt={entry.dueAt} fromAt={entry.payFrom} size="sm" />}
+            <span className="waitcard__pay" aria-hidden="true">
+              <span>Pay for {entry.units === 1 ? '1 spot' : `${entry.units} spots`}</span>
+              <span className="waitcard__payamt">{formatMoney(entry.priceMinor * entry.units, entry.currency)} <i>→</i></span>
+            </span>
+          </Link>
+        ) : (
+          <Link key={entry.listingId} to={`/listing/${entry.listingId}`} className="waitcard">
             <Thumb seed={entry.listingId} label={entry.title} photo={entry.photo ? { url: entry.photo } : null} />
             <span className="waitcard__text">
               <b>{entry.title}</b>
               <span className="faint">{entry.shopName} · {formatMoney(entry.priceMinor, entry.currency)}{entry.units > 1 ? ` × ${entry.units}` : ''}</span>
-              {entry.accepted ? (
-                <>
-                  <span className="waitcard__tag waitcard__tag--ok">✓ Accepted - pay for exactly {entry.units === 1 ? '1 spot' : `${entry.units} spots`}, or {entry.units === 1 ? 'it goes' : 'they go'} to the next buyer</span>
-                  {entry.unitsWas != null && entry.unitsWas !== entry.units && (
-                    <span className="waitcard__tag">The seller changed your spots from {entry.unitsWas} to {entry.units}{entry.requestedUnits && entry.requestedUnits !== entry.unitsWas ? ` (you asked for ${entry.requestedUnits})` : ''}</span>
-                  )}
-                  {entry.dueAt && <PayClock dueAt={entry.dueAt} fromAt={entry.payFrom} size="sm" />}
-                  <span className="itemneed itemneed--pay" aria-hidden="true">💳 Pay now →</span>
-                </>
-              ) : (
-                <>
-                  <span className="waitcard__tag">#{entry.position} on the waitlist · joined {timeAgo(entry.joinedAt)}</span>
-                  {entry.unitsWas != null && entry.unitsWas !== entry.units && (
-                    <span className="waitcard__tag">The seller changed your request from {entry.unitsWas} to {entry.units} spot{entry.units === 1 ? '' : 's'}</span>
-                  )}
-                </>
+              <span className="waitcard__tag">#{entry.position} on the waitlist · joined {timeAgo(entry.joinedAt)}</span>
+              {entry.unitsWas != null && entry.unitsWas !== entry.units && (
+                <span className="waitcard__tag">The seller changed your request from {entry.unitsWas} to {entry.units} spot{entry.units === 1 ? '' : 's'}</span>
               )}
             </span>
             <span className="waitcard__go" aria-hidden="true">→</span>
