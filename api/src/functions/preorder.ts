@@ -278,9 +278,9 @@ function keepOpenUntil(work: Working, dueAt: string) {
 }
 
 /**
- * Accept somebody off the waitlist: they hold a place, and are told to pay now.
- * There is no clock on it - the seller decides, and can reject an accepted
- * buyer who does not pay and accept the next one.
+ * Accept somebody off the waitlist: they hold a place until `payBy`, and are
+ * told to pay before then. If they do not, the place goes back by itself (see
+ * `minderWaitlist`); the seller can also reject them sooner.
  */
 async function admit(work: Working, entry: WaitlistEntry, payBy?: string): Promise<void> {
   entry.admittedAt = work.iso;
@@ -326,6 +326,16 @@ async function reject(work: Working, entry: WaitlistEntry, why: 'seller' | 'auto
  */
 async function minderWaitlist(work: Working): Promise<void> {
   const { names, repository } = work;
+  // A place accepted before every acceptance carried a deadline still needs
+  // one: the buyer is shown a clock, and the place must go back if it is not
+  // paid. It runs from now, so nobody loses a place they were never timed on.
+  for (const entry of counts(work.entries, work.orders).live) {
+    if (entry.payBy) continue;
+    entry.payBy = waitlistPayBy(work.next, work.now);
+    entry.updatedAt = work.iso;
+    await repository.saveWaitlistEntry(entry);
+    keepOpenUntil(work, entry.payBy);
+  }
   const lapsed = counts(work.entries, work.orders).live
     .filter((entry) => entry.payBy && Date.parse(entry.payBy) <= work.now.getTime());
   for (const entry of lapsed) await reject(work, entry, 'lapsed');

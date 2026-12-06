@@ -174,3 +174,12 @@
 .presum__list { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: var(--t-sm); color: var(--text-faint); }
 .slipnote { border: 1px solid rgba(251, 191, 36, 0.4); background: var(--warn-soft); }
 .slipnote__head, .slipnote__due { margin: 0; }
+
+/* The buyer's message to the shop about an order not in a lot yet: ready lines to pick, or their own. */
+.askshop__presets { display: grid; gap: 8px; }
+.askshop__preset {
+  text-align: left; padding: 10px 12px; border-radius: var(--r-md); font: inherit; font-size: var(--t-sm);
+  color: var(--text-dim); background: var(--surface); border: 1px solid var(--border); cursor: pointer;
+}
+.askshop__preset:hover { color: var(--text); border-color: var(--border-strong); }
+.askshop__preset.is-on { color: var(--text); border-color: var(--accent, var(--ok)); background: color-mix(in srgb, var(--accent, var(--ok)) 10%, var(--surface)); }
