@@ -10,7 +10,7 @@ import { orderMoney, rupees } from '../../../shared/payments.js';
 import {
   DECISION_HOURS, FULL_RULES, WAITLIST_DECIDE_DAYS, waitlistDecideBy, waitlistPayBy, NEARLY_FRACTION, SHORT_RULES, cutoffProblem, fullRuleOf, isGoingAhead, preOrderView,
   shortRuleOf, thresholdProblem, releaseProblem, releaseWindow, etaStartOf, monthIso, type PreOrderState, type PreOrderView,
-  inRound,
+  inRound, payDaysProblem,
 } from '../../../shared/preorder.js';
 import type { getRepository } from '../data/index.js';
 import { callOffOrder } from './call-off.js';
@@ -66,6 +66,10 @@ export interface WaitlistView {
   acceptedAt: string | null;
   /** When an accepted place must be bought by. */
   dueAt: string | null;
+  /** How many the buyer asked for: the seller can accept them for fewer, never more. */
+  requestedUnits: number;
+  /** What the seller last changed the spots from, or null when they never did. */
+  unitsWas: number | null;
 }
 
 export interface PreOrderRoster {
@@ -88,6 +92,12 @@ export interface PreOrderRoster {
     waitlisted: number | null;
     /** How many spots they were accepted for and have not bought yet. */
     acceptedUnits: number;
+    /** How many they asked for when they joined the waitlist. */
+    requestedUnits: number;
+    /** Spots they are waiting for now - fewer than asked when the seller changed it. */
+    waitingUnits: number;
+    /** What the seller changed their spots from, or null when unchanged. */
+    unitsWas: number | null;
     /** When an accepted place must be bought by. */
     dueAt: string | null;
   } | null;
@@ -126,6 +136,13 @@ export const holdsPlace = (entry: WaitlistEntry): boolean =>
 /** Queued behind a full campaign, for the seller to accept or reject. */
 export const isWaiting = (entry: WaitlistEntry): boolean =>
   !entry.admittedAt && !entry.orderId && !entry.rejectedAt;
+
+/** How many spots somebody asked for: the most the seller can accept them for. */
+export const askedUnits = (entry: Pick<WaitlistEntry, 'units' | 'requestedUnits'>): number =>
+  Math.max(entry.units, entry.requestedUnits ?? 0);
+
+/** "1 spot", "2 spots". */
+const spotsWord = (units: number): string => `${units} spot${units === 1 ? '' : 's'}`;
 
 /** A day as people in India read it: "17 Jun 2027". */
 const dayOf = (iso: string): string =>
@@ -282,7 +299,13 @@ function keepOpenUntil(work: Working, dueAt: string) {
  * told to pay before then. If they do not, the place goes back by itself (see
  * `minderWaitlist`); the seller can also reject them sooner.
  */
-async function admit(work: Working, entry: WaitlistEntry, payBy?: string): Promise<void> {
+async function admit(work: Working, entry: WaitlistEntry, payBy?: string, units?: number): Promise<void> {
+  if (units !== undefined && units !== entry.units) {
+    entry.requestedUnits = askedUnits(entry);
+    entry.unitsWas = entry.units;
+    entry.units = units;
+    entry.changedAt = work.iso;
+  }
   entry.admittedAt = work.iso;
   entry.payBy = payBy ?? waitlistPayBy(work.next, work.now);
   entry.remindedAt = null;
@@ -291,10 +314,11 @@ async function admit(work: Working, entry: WaitlistEntry, payBy?: string): Promi
   // The listing stays up for them until they have had their time to pay.
   keepOpenUntil(work, entry.payBy);
   const spots = entry.units === 1 ? 'Your spot is' : `Your ${entry.units} spots are`;
+  const fewer = entry.units < askedUnits(entry) ? ` You asked for ${askedUnits(entry)}; ${work.names.shop} accepted ${entry.units}.` : '';
   await notify(work.repository, [entry.userId], {
     kind: 'preorder_offer',
     title: `Pay by ${when(entry.payBy)}: ${work.names.shop} accepted you for ${work.names.item}`,
-    body: `${spots} held for you until ${when(entry.payBy)}. Pay before then - if you do not, ${entry.units === 1 ? 'it goes' : 'they go'} to the next buyer on the waitlist.`,
+    body: `${spots} held for you until ${when(entry.payBy)}.${fewer} Pay before then - if you do not, ${entry.units === 1 ? 'it goes' : 'they go'} to the next buyer on the waitlist.`,
     link: work.names.link,
   });
 }
@@ -752,8 +776,17 @@ export type SellerAction =
   | { action: 'proceed' }
   | { action: 'cancel'; reason?: string }
   | { action: 'extend'; cutoffAt: string }
-  /** Accept one person off the waitlist by `entryId`, or everybody waiting. */
-  | { action: 'admit'; entryId?: string }
+  /**
+   * Accept one person off the waitlist by `entryId`, or everybody waiting. `payDays`
+   * gives them that many days from now to pay, in place of the campaign's own
+   * window; `units` accepts one person for fewer spots than they asked for.
+   */
+  | { action: 'admit'; entryId?: string; payDays?: number; units?: number }
+  /**
+   * Change one person's request before they pay: how many spots (never more than
+   * they asked for), and - once accepted - how many days from now they have to pay.
+   */
+  | { action: 'adjust'; entryId: string; units?: number; payDays?: number }
   /** Reject one person off the waitlist by `entryId`, or everybody waiting. */
   | { action: 'dismiss'; entryId?: string }
   /**
@@ -897,14 +930,108 @@ export async function sellerDecides(
         ? waiting
         : pool.filter((entry) => entry.id === decision.entryId);
       if (chosen.length === 0) return { refusal: 'That person is no longer on the waitlist.' };
-      for (const entry of chosen) {
-        if (decision.action === 'admit') await admit(work, entry);
-        else await reject(work, entry);
+      if (decision.action === 'admit') {
+        const days = decision.payDays;
+        const dayProblem = payDaysProblem(days);
+        if (dayProblem) return { refusal: dayProblem };
+        const units = decision.units;
+        if (units !== undefined) {
+          if (decision.entryId === undefined) return { refusal: 'Say whose spots to change.' };
+          const problem = unitsProblem(units, chosen[0]!);
+          if (problem) return { refusal: problem };
+        }
+        const payBy = days ? new Date(now.getTime() + days * 86_400_000).toISOString() : undefined;
+        for (const entry of chosen) await admit(work, entry, payBy, units);
+      } else {
+        for (const entry of chosen) await reject(work, entry);
       }
+      break;
+    }
+    case 'adjust': {
+      const entry = [...live, ...waiting].find((one) => one.id === decision.entryId);
+      if (!entry) return { refusal: 'That person is no longer on the waitlist - they may have paid already.' };
+      const { units, payDays } = decision;
+      if (units === undefined && payDays === undefined) return { refusal: 'Nothing to change.' };
+      if (units !== undefined) {
+        const problem = unitsProblem(units, entry);
+        if (problem) return { refusal: problem };
+      }
+      const dayProblem = payDaysProblem(payDays);
+      if (dayProblem) return { refusal: dayProblem };
+      if (payDays !== undefined && !holdsPlace(entry)) return { refusal: 'Accept them first, then give them time to pay.' };
+      // An order they placed and have not paid for is theirs to finish or cancel:
+      // its spots and price are already in front of them, and maybe their bank.
+      const placed = holdsPlace(entry) && units !== undefined && units !== entry.units
+        && work.orders.some((order) => order.buyerId === entry.userId && order.placedAt !== null && !isStopped(order.status)
+          && (!entry.admittedAt || order.createdAt >= entry.admittedAt) && !(entry.paidOrderIds ?? []).includes(order.id));
+      if (placed) return { refusal: 'They have already placed their order for these spots. Wait for their payment, or reject them.' };
+      await adjust(work, entry, units, payDays);
       break;
     }
   }
   return save(work, preOrder);
+}
+
+/** Why this person cannot be given `units` spots, or null. */
+function unitsProblem(units: unknown, entry: WaitlistEntry): string | null {
+  if (typeof units !== 'number' || !Number.isInteger(units) || units < 1) return 'Spots must be a whole number, at least 1.';
+  const asked = askedUnits(entry);
+  if (units > asked) return `They asked for ${spotsWord(asked)} - you can accept fewer, never more.`;
+  return null;
+}
+
+/**
+ * The seller changes somebody's spots, or their time to pay, before they pay.
+ * The buyer is told what changed; a checkout they already opened for the
+ * spots follows the new number, at the price as it is now.
+ */
+async function adjust(work: Working, entry: WaitlistEntry, units?: number, payDays?: number): Promise<void> {
+  const { repository, names } = work;
+  const said: string[] = [];
+  if (units !== undefined && units !== entry.units) {
+    entry.requestedUnits = askedUnits(entry);
+    entry.unitsWas = entry.units;
+    said.push(`changed your spots from ${entry.units} to ${units}`);
+    entry.units = units;
+  }
+  if (payDays !== undefined) {
+    entry.payBy = new Date(work.now.getTime() + payDays * 86_400_000).toISOString();
+    entry.remindedAt = null;
+    keepOpenUntil(work, entry.payBy);
+    said.push(`gave you until ${when(entry.payBy)} to pay`);
+  }
+  if (said.length === 0) return;
+  entry.changedAt = work.iso;
+  entry.updatedAt = work.iso;
+  await repository.saveWaitlistEntry(entry);
+
+  // A checkout already open for these spots buys exactly what is held now.
+  if (units !== undefined && holdsPlace(entry)) {
+    const open = (await repository.listOrdersForBuyer(entry.userId)).filter((order) =>
+      order.listingId === work.listing.id && order.placedAt === null && order.status === 'pending_payment');
+    for (const order of open) {
+      if (order.quantity === entry.units) continue;
+      order.quantity = entry.units;
+      order.hold = { ...order.hold, amountMinor: order.unitPriceMinor * entry.units };
+      order.updatedAt = work.iso;
+      await repository.updateOrder(order);
+      try {
+        await repriceBasket(repository, order.sellerId, order.buyerId, 'placed', { include: [order], quiet: true });
+      } catch {
+        // The checkout reprices itself when it is opened.
+      }
+    }
+  }
+
+  const held = holdsPlace(entry);
+  await notify(repository, [entry.userId], {
+    kind: held ? 'preorder_offer' : 'preorder_changed',
+    title: `${names.shop} ${said.join(' and ')} for ${names.item}`,
+    body: held
+      ? `${entry.units === 1 ? 'Your spot is' : `Your ${entry.units} spots are`} held until ${when(entry.payBy ?? work.iso)}. Pay for exactly ${spotsWord(entry.units)} before then.`
+      : `You are still on the waitlist, now for ${spotsWord(entry.units)}. Nothing is charged until you are accepted and pay.`,
+    link: names.link,
+  });
 }
 
 /** The people next in line whose requests fit into `spots`, in the order they joined. */
@@ -1177,6 +1304,8 @@ export interface ShopWaitlistGroup {
   currency: string;
   /** Set once bookings have closed: the seller decides by then, or the rest are rejected. */
   decideBy: string | null;
+  /** The pre-order's standard time to pay after accepting, in hours after bookings close. */
+  waitlistPayHours: number;
   /** Waiting for a decision, oldest first. */
   waiting: WaitlistView[];
   /** Accepted and not paid yet. */
@@ -1206,6 +1335,8 @@ export async function shopWaitlist(repository: Repo, listings: readonly Listing[
       joinedAt: entry.createdAt,
       acceptedAt: holdsPlace(entry) ? entry.admittedAt ?? entry.updatedAt : null,
       dueAt: holdsPlace(entry) ? entry.payBy ?? null : null,
+      requestedUnits: askedUnits(entry),
+      unitsWas: entry.unitsWas ?? null,
     });
     const photos = listing.photos ?? [];
     groups.push({
@@ -1215,6 +1346,7 @@ export async function shopWaitlist(repository: Repo, listings: readonly Listing[
       priceMinor: listing.priceMinor,
       currency: listing.currency,
       decideBy: Date.parse(pre.cutoffAt) <= Date.now() ? waitlistDecideBy(pre) : null,
+      waitlistPayHours: pre.waitlistPayHours ?? 0,
       waiting: waiting.map(toEntry),
       accepted: accepted.map(toEntry),
     });
@@ -1273,6 +1405,9 @@ export async function rosterOf(
             // Where they stand on the waitlist, counting from 1.
             waitlisted: myWait >= 0 ? myWait + 1 : null,
             acceptedUnits: myPlace?.units ?? 0,
+            requestedUnits: myPlace ? askedUnits(myPlace) : myWait >= 0 ? askedUnits(waiting[myWait]!) : 0,
+            waitingUnits: myWait >= 0 ? waiting[myWait]!.units : 0,
+            unitsWas: (myPlace ?? (myWait >= 0 ? waiting[myWait] : null))?.unitsWas ?? null,
             dueAt: myPlace?.payBy ?? null,
           },
     seller: canRun ? await sellerSide(repository, orders) : null,
@@ -1284,6 +1419,8 @@ export async function rosterOf(
           joinedAt: entry.createdAt,
           acceptedAt: holdsPlace(entry) ? entry.admittedAt ?? entry.updatedAt : null,
           dueAt: holdsPlace(entry) ? entry.payBy ?? null : null,
+          requestedUnits: askedUnits(entry),
+          unitsWas: entry.unitsWas ?? null,
         }))
       : null,
   };
