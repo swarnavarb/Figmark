@@ -4419,11 +4419,12 @@ function ListingIntoLot({ listing, store, onClose, onDone }: {
   onClose: () => void;
   onDone: (said: string) => void;
 }) {
-  const base = useShopBase();
   const [lots, setLots] = useState<LotSummary[] | null>(null);
   const [lotId, setLotId] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The new-lot form, open in place of the picker; the listing goes in once it is saved. */
+  const [creating, setCreating] = useState(false);
 
   useEffect(() => {
     void api.myLots(store.isOwner ? undefined : store.ownerId)
@@ -4435,9 +4436,9 @@ function ListingIntoLot({ listing, store, onClose, onDone }: {
       .catch(() => setLots([]));
   }, [store.ownerId, store.isOwner]);
 
-  const picked = lots?.find((entry) => entry.lot.id === lotId)?.lot ?? null;
+  const chosen = lots?.find((entry) => entry.lot.id === lotId)?.lot ?? null;
 
-  async function submit() {
+  async function submit(picked: Lot | null = chosen) {
     if (!picked) return;
     setBusy(true);
     setError(null);
@@ -4451,10 +4452,21 @@ function ListingIntoLot({ listing, store, onClose, onDone }: {
       onDone(`${listing.title} now goes into ${name}${waiting.length > 0
         ? `, with the ${waiting.length === 1 ? 'order' : `${waiting.length} orders`} already waiting` : ''}.`);
     } catch (err) {
+      setCreating(false);
       setError(err instanceof ApiRequestError ? err.message : 'That did not work.');
     } finally {
       setBusy(false);
     }
+  }
+
+  if (creating) {
+    return (
+      <Modal title="New lot" onClose={onClose}>
+        {busy ? <p className="muted">Adding {listing.title}…</p> : (
+          <Later><NewLotForm bare onCancel={() => setCreating(false)} onDone={(lot) => void submit(lot)} /></Later>
+        )}
+      </Modal>
+    );
   }
 
   return (
@@ -4465,11 +4477,7 @@ function ListingIntoLot({ listing, store, onClose, onDone }: {
         </span>
         {lots === null ? (
           <SkelRows n={2} />
-        ) : lots.length === 0 ? (
-          <p className="muted" style={{ margin: 0 }}>
-            No lots open yet. <Link to={`${base}?tab=lots&spotlight=new`} onClick={onClose}>Create one</Link> first.
-          </p>
-        ) : (
+        ) : lots.length === 0 ? null : (
           <fieldset className="pickset">
             <legend>Choose a lot</legend>
             {lots.map(({ lot }) => (
@@ -4485,10 +4493,14 @@ function ListingIntoLot({ listing, store, onClose, onDone }: {
             ))}
           </fieldset>
         )}
+        <NewLotButton disabled={busy} onClick={() => setCreating(true)}
+          note={lots?.length === 0 ? 'You have no open lots yet; this listing goes in once it is saved' : 'This listing goes in once it is saved'} />
         {error && <ErrorNotice message={error} />}
-        <button type="button" className="btn btn--block" disabled={busy || !picked} onClick={() => void submit()}>
-          {busy ? 'Adding…' : picked ? 'Add to lot' : 'Pick a lot first'}
-        </button>
+        {lots?.length !== 0 && (
+          <button type="button" className="btn btn--block" disabled={busy || !chosen} onClick={() => void submit()}>
+            {busy ? 'Adding…' : chosen ? 'Add to lot' : 'Pick a lot first'}
+          </button>
+        )}
       </div>
     </Modal>
   );

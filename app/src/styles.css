@@ -6690,7 +6690,6 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 .rsprev__title .faint { font-size: var(--t-2xs); }
 .rsprev__who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rsprev__who .faint { font-size: var(--t-2xs); }
-.rcvd__text span { font-size: var(--t-2xs); color: var(--text-dim); }
 .rcvd__own input { min-width: 0; padding: 9px 10px; font-size: var(--t-sm); }
 
 /* Kept credit, taken off the checkout. */
