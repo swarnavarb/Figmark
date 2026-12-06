@@ -2717,35 +2717,52 @@ function LotPulse({ rows }: { rows: readonly SaleRow[] }) {
 
   return (
     <section className="lpulse lpulse--slim" aria-label="This lot at a glance">
-      {/* Who and how many on one line, then the money the same way an order card says it. */}
-      <div className="lpulse__sum">
-        <span><b>{people}</b> {people === 1 ? 'customer' : 'customers'}</span>
-        <span><b>{live.length}</b> {live.length === 1 ? 'order' : 'orders'}</span>
-        {pendingCount > 0 && <span className="is-due"><b>{pendingCount}</b> owe money</span>}
-      </div>
-      <MoneyLine due={pendingCount > 0}
-        share={(() => {
-          const total = live.reduce((acc, row) => acc + row.totalMinor, 0);
-          const paid = live.reduce((acc, row) => acc + Math.min(row.paidMinor, row.totalMinor), 0);
-          return total > 0 ? Math.min(100, Math.round((paid / total) * 100)) : 0;
-        })()}
-        total={money((row) => row.totalMinor)}
-        paid={money((row) => Math.min(row.paidMinor, row.totalMinor))}
-        balance={money((row) => row.outstandingMinor)} />
+      {/* Money first, as three tiles: what it comes to, what is in, and - the
+          one that needs chasing - what is still owed, bigger and in amber. */}
+      {(() => {
+        const totalMinor = live.reduce((acc, row) => acc + row.totalMinor, 0);
+        const paidMinor = live.reduce((acc, row) => acc + Math.min(row.paidMinor, row.totalMinor), 0);
+        const share = totalMinor > 0 ? Math.min(100, Math.round((paidMinor / totalMinor) * 100)) : 0;
+        return (
+          <>
+          <small className="lpulse__head">{people} {people === 1 ? 'customer' : 'customers'} · {live.length} {live.length === 1 ? 'order' : 'orders'}</small>
+          <div className="lpulse__money">
+            <div className="lpulse__tile">
+              <small>Total</small>
+              <b>{money((row) => row.totalMinor)}</b>
+              <span>Order value</span>
+            </div>
+            <div className="lpulse__tile lpulse__tile--paid">
+              <small>Paid</small>
+              <b>{money((row) => Math.min(row.paidMinor, row.totalMinor))}</b>
+              <span>{share}% collected</span>
+            </div>
+            <div className={`lpulse__tile lpulse__tile--${pendingCount > 0 ? 'due' : 'clear'}`}>
+              <small>{pendingCount > 0 ? 'To collect' : 'Balance'}</small>
+              <b>{money((row) => row.outstandingMinor)}</b>
+              <span>{pendingCount > 0 ? `${pendingCount} ${pendingCount === 1 ? 'order owes' : 'orders owe'}` : 'All paid ✓'}</span>
+            </div>
+          </div>
+          </>
+        );
+      })()}
 
       {steps.length > 0 && live.length > 0 && (
-        <ol className="lpulse__strip" aria-label="Orders at each step">
-          {steps.map((step, index) => {
-            const state = step.done === live.length ? 'all' : step.done > 0 ? 'some' : 'none';
-            return (
-              <li key={index} className={`lpulse__chip lpulse__chip--${state}`}
-                title={`${step.label}: ${step.done} of ${live.length} orders`}>
-                <span className="lpulse__chipname">{step.label}</span>
-                <b>{state === 'all' ? '✓' : `${step.done}/${live.length}`}</b>
-              </li>
-            );
-          })}
-        </ol>
+        <div className="lpulse__progress">
+          <small className="lpulse__head">Orders done at each step</small>
+          <ol className="lpulse__strip" aria-label="Orders at each step">
+            {steps.map((step, index) => {
+              const state = step.done === live.length ? 'all' : step.done > 0 ? 'some' : 'none';
+              return (
+                <li key={index} className={`lpulse__chip lpulse__chip--${state}`}
+                  title={`${step.label}: ${step.done} of ${live.length} orders`}>
+                  <span className="lpulse__chipname">{step.label}</span>
+                  <b>{state === 'all' ? '✓' : `${step.done}/${live.length}`}</b>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
       )}
 
       {couriers.size > 0 && (
