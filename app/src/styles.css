@@ -4339,20 +4339,81 @@ a.psheet__row:hover { background: var(--surface-hover); }
 
 /* The avatar menu. */
 .pmenu { position: relative; }
-.pmenu__btn { display: grid; padding: 2px; border: 0; border-radius: 50%; background: var(--grad-hero); cursor: pointer; }
+/* The avatar: a press that gives, and a lit ring that turns while its menu is open. */
+.pmenu__btn {
+  position: relative; display: grid; padding: 2px; border: 0; border-radius: 50%; background: var(--grad-hero); cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 160ms var(--ease-out), box-shadow 240ms var(--ease-out);
+}
+.pmenu__btn:active { transform: scale(0.92); }
+.pmenu__btn::before {
+  content: ''; position: absolute; inset: -4px; border-radius: 50%; pointer-events: none;
+  background: conic-gradient(from 0deg, var(--violet), var(--pink), var(--coral), var(--acid), var(--violet));
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+  opacity: 0; transform: scale(0.85);
+  transition: opacity 220ms var(--ease-out), transform 320ms var(--ease-out);
+}
+.pmenu__btn.is-open { box-shadow: 0 0 0 4px rgba(236, 72, 153, 0.14), 0 6px 22px -6px rgba(236, 72, 153, 0.7); }
+.pmenu__btn.is-open::before { opacity: 1; transform: scale(1); animation: pmenu-ring 3.2s linear infinite; }
+@keyframes pmenu-ring { to { rotate: 360deg; } }
+
+/* The panel: frosted, lit from its top corner, unfolding out of the avatar
+   and folding back into it. Its rows rise in one after another. */
 .pmenu__panel {
-  position: absolute; right: 0; top: calc(100% + 8px); z-index: var(--z-header); width: min(300px, calc(100vw - 24px));
-  display: grid; gap: 4px; padding: 8px; border-radius: 18px;
-  background: var(--surface); border: 1px solid var(--border-strong); box-shadow: var(--shadow);
-  animation: pmenu-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both; transform-origin: top right;
-  max-height: calc(100vh - 80px); max-height: calc(100dvh - 80px); overflow: auto;
+  position: absolute; right: 0; top: calc(100% + 10px); z-index: var(--z-header); width: min(312px, calc(100vw - 24px));
+  display: grid; gap: 4px; padding: 8px; border-radius: 22px; isolation: isolate;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.05), transparent 120px),
+    color-mix(in srgb, var(--surface) 90%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(160%); backdrop-filter: blur(22px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 2px 6px rgba(0, 0, 0, 0.25),
+    0 28px 70px -18px rgba(0, 0, 0, 0.7),
+    0 18px 50px -30px rgba(236, 72, 153, 0.55);
+  transform-origin: calc(100% - 18px) -6px;
+  animation: pmenu-in 360ms var(--ease-out) both;
+  max-height: calc(100vh - 80px); max-height: calc(100dvh - 80px); overflow: auto; overscroll-behavior: contain;
+  scrollbar-width: none;
 }
-@keyframes pmenu-in { from { opacity: 0; transform: translateY(-6px) scale(0.97); } }
+.pmenu__panel::-webkit-scrollbar { display: none; }
+.pmenu__panel[data-state='closed'] { pointer-events: none; animation: pmenu-out 160ms cubic-bezier(0.4, 0, 1, 1) both; }
+@keyframes pmenu-in { from { opacity: 0; transform: translateY(-10px) scale(0.9); } }
+@keyframes pmenu-out { to { opacity: 0; transform: translateY(-6px) scale(0.95); } }
+.pmenu__glow {
+  position: absolute; z-index: -1; top: -90px; right: -70px; width: 240px; height: 200px; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(236, 72, 153, 0.28), rgba(124, 58, 237, 0.14) 55%, transparent);
+  filter: blur(6px);
+  animation: pmenu-glow 900ms var(--ease-out) both;
+}
+@keyframes pmenu-glow { from { opacity: 0; transform: scale(0.6); } }
+.pmenu__panel[data-state='open'] > :not(.pmenu__glow) { animation: pmenu-rise 420ms var(--ease-out) backwards; animation-delay: calc(40ms + var(--d, 12) * 26ms); }
+.pmenu__panel > :nth-child(2) { --d: 0; }
+.pmenu__panel > :nth-child(3) { --d: 1; }
+.pmenu__panel > :nth-child(4) { --d: 2; }
+.pmenu__panel > :nth-child(5) { --d: 4; }
+.pmenu__panel > :nth-child(6) { --d: 5; }
+.pmenu__panel > :nth-child(7) { --d: 6; }
+.pmenu__panel > :nth-child(8) { --d: 7; }
+.pmenu__panel > :nth-child(9) { --d: 8; }
+.pmenu__panel > :nth-child(10) { --d: 9; }
+.pmenu__panel > :nth-child(11) { --d: 10; }
+.pmenu__panel > :nth-child(12) { --d: 11; }
+@keyframes pmenu-rise { from { opacity: 0; transform: translateY(8px); } }
 .pmenu__card {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center;
-  padding: 10px; border-radius: 14px; color: var(--text); text-decoration: none; background: var(--surface-2);
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center;
+  padding: 12px; border-radius: 16px; color: var(--text); text-decoration: none;
+  background: linear-gradient(135deg, rgba(124, 58, 237, 0.16), rgba(236, 72, 153, 0.08) 60%, transparent), var(--surface-2);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  transition: background 160ms ease, transform 160ms var(--ease-out);
 }
-.pmenu__card:hover { background: var(--surface-hover); }
+.pmenu__card > :first-child { border-radius: 50%; box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px rgba(236, 72, 153, 0.5); }
+.pmenu__card:hover { background: linear-gradient(135deg, rgba(124, 58, 237, 0.22), rgba(236, 72, 153, 0.12) 60%, transparent), var(--surface-hover); }
+.pmenu__card:active, .pmenu__pro:active { transform: scale(0.98); }
+.pmenu__card .pmenu__arrow, .pmenu__pro .pmenu__arrow, .pmenu__item .pmenu__arrow { transition: transform 200ms var(--ease-out); }
+.pmenu__card:hover .pmenu__arrow, .pmenu__pro:hover .pmenu__arrow { transform: translateX(3px); }
 .pmenu__id { display: grid; gap: 2px; min-width: 0; }
 .pmenu__id b { display: flex; align-items: center; gap: 6px; font-size: var(--t-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pmenu__id small { color: var(--text-faint); font-size: var(--t-xs); }
@@ -4366,6 +4427,15 @@ a.psheet__row:hover { background: var(--surface-hover); }
   transition: transform 140ms ease, box-shadow 140ms ease;
 }
 .pmenu__pro:hover { transform: translateY(-1px); box-shadow: 0 8px 20px -10px var(--pink); }
+/* A single sheen crosses the Pro card as the menu opens, and again on hover. */
+.pmenu__pro::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.5) 50%, transparent 65%);
+  transform: translateX(-120%);
+}
+.pmenu__panel[data-state='open'] .pmenu__pro::after { animation: pmenu-sheen 900ms var(--ease) 380ms; }
+.pmenu__panel[data-state='open'] .pmenu__pro:hover::after { animation: pmenu-sheen 900ms var(--ease); }
+@keyframes pmenu-sheen { from { transform: translateX(-120%); } to { transform: translateX(120%); } }
 .pmenu__pro.is-on { color: var(--text); background: linear-gradient(100deg, rgba(245, 158, 11, 0.16), rgba(236, 72, 153, 0.14)); box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.4); }
 .pmenu__probolt {
   display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; font-size: var(--t-md);
@@ -4377,19 +4447,28 @@ a.psheet__row:hover { background: var(--surface-hover); }
 .pmenu__pro .pmenu__arrow { color: inherit; }
 .pmenu__tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin-block: 4px; }
 .pmenu__tile {
-  display: grid; justify-items: center; gap: 4px; padding: 10px 2px; border-radius: 12px; text-decoration: none;
+  display: grid; justify-items: center; gap: 6px; padding: 12px 2px 10px; border-radius: 14px; text-decoration: none;
   color: var(--text-dim); font-size: var(--t-2xs); font-weight: 700; background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04); -webkit-tap-highlight-color: transparent;
   transition: background 120ms ease, color 120ms ease, transform 120ms ease;
 }
-.pmenu__tile span { font-size: calc(20px * var(--text-scale)); line-height: 1; }
+.pmenu__tile span { font-size: calc(20px * var(--text-scale)); line-height: 1; transition: transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1); }
 .pmenu__tile:hover { color: var(--text); background: var(--surface-hover); transform: translateY(-1px); }
+.pmenu__tile:hover span { transform: translateY(-2px) scale(1.15); }
+.pmenu__tile:active { transform: scale(0.94); }
+.pmenu__panel[data-state='open'] .pmenu__tile { animation: pmenu-pop 460ms cubic-bezier(0.34, 1.4, 0.64, 1) backwards; animation-delay: calc(110ms + var(--i, 0) * 28ms); }
+@keyframes pmenu-pop { from { opacity: 0; transform: translateY(8px) scale(0.82); } }
 .pmenu__group { padding: 8px 10px 2px; color: var(--text-faint); font-size: var(--t-2xs); font-weight: 800; text-transform: uppercase; letter-spacing: 0.1em; }
 .pmenu__item {
   display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border: 0; border-radius: var(--r-md);
   background: transparent; color: var(--text); text-align: left; text-decoration: none;
   font: inherit; font-weight: var(--w-medium); cursor: pointer;
 }
+.pmenu__item { -webkit-tap-highlight-color: transparent; transition: background 140ms ease, transform 140ms var(--ease-out); }
+.pmenu__item > span[aria-hidden='true']:first-child { display: inline-grid; transition: transform 220ms var(--ease-out); }
 .pmenu__item:hover { background: var(--surface-2); }
+.pmenu__item:hover > span[aria-hidden='true']:first-child { transform: translateX(2px) scale(1.1); }
+.pmenu__item:active { transform: scale(0.98); }
 .pmenu__item--out { color: var(--coral); margin-top: 4px; border-top: 1px solid var(--border); border-radius: 0 0 var(--r-md) var(--r-md); }
 .pmenu__flag { margin-left: auto; }
 .pmenu__item--switch { justify-content: flex-start; }
@@ -4415,6 +4494,14 @@ a.psheet__row:hover { background: var(--surface-hover); }
 @media (prefers-reduced-motion: reduce) {
   .expchip--soon, .purch__lot, .pmenu__panel { animation: none; }
 }
+@media (prefers-reduced-motion: reduce) {
+  .pmenu__panel *, .pmenu__panel *::after, .pmenu__btn::before { animation: none !important; }
+}
+:root[data-motion='reduced'] .pmenu__panel,
+:root[data-motion='reduced'] .pmenu__panel *,
+:root[data-motion='reduced'] .pmenu__panel *::after,
+:root[data-motion='reduced'] .pmenu__btn::before { animation: none !important; }
+:root[data-motion='reduced'] .pmenu__glow { display: none; }
 .inshero {
   display: grid; gap: 14px; padding: 18px; border-radius: var(--r-xl);
   background:
@@ -9942,38 +10029,6 @@ html.is-installed, html.is-installed body { overscroll-behavior-y: none; }
   .slide__knob, .slide__fill { transition: none; }
   .slide__hint { animation: none; }
 }
-
-/* ── Your orders, at the top of Shop (components/ActiveOrders.tsx) ────── */
-.actord { display: grid; gap: 8px; margin: 4px 0 14px; }
-.actord__head { display: flex; align-items: baseline; justify-content: space-between; }
-.actord__head h2 { margin: 0; font-size: var(--t-md); }
-.actord__all { font-size: var(--t-sm); font-weight: var(--w-semi); color: var(--accent-text); text-decoration: none; }
-.actord__row {
-  display: flex; gap: 8px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory;
-  margin-inline: calc(-1 * var(--page-pad)); padding: 2px var(--page-pad) 4px;
-  scrollbar-width: none; overscroll-behavior-x: contain;
-}
-.actord__row::-webkit-scrollbar { display: none; }
-.actord__card {
-  flex: 0 0 auto; width: min(240px, 72vw); scroll-snap-align: start;
-  display: flex; align-items: center; gap: 10px; padding: 8px;
-  border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface);
-  color: var(--text); text-decoration: none;
-  transition: border-color var(--dur-1) var(--ease), transform var(--dur-1) var(--ease);
-}
-.actord__card:active { transform: scale(0.98); }
-.actord__card.is-act { border-color: var(--accent-line); background: linear-gradient(180deg, var(--accent-soft), transparent 70%), var(--surface); }
-.actord__thumb {
-  flex: none; width: 48px; height: 48px; border-radius: var(--r-md); overflow: hidden;
-  display: grid; place-items: center; font-weight: 800; font-size: var(--t-sm);
-}
-.actord__thumb .thumb__img { width: 100%; height: 100%; object-fit: cover; }
-.actord__text { min-width: 0; display: grid; gap: 2px; }
-.actord__text b { font-size: var(--t-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.actord__text small { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: var(--t-xs); }
-.actord__card.is-act small { color: var(--accent-text); font-weight: var(--w-bold); }
-.actord__dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: actord-blink 1.6s ease-in-out infinite; }
-@keyframes actord-blink { 50% { opacity: 0.35; } }
 
 /* ── Service cards (components/ServiceCards.tsx) ──────────────────────────
    In the Shop grid at an item card's size, but nothing like one - and not

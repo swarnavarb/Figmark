@@ -34,7 +34,6 @@ import {
 } from '../components/FeedRails';
 import { DropsStage, FillingBoxes, useDrops, useFillingLots } from '../components/Showcase';
 import { SkeletonGrid } from '../components/Feedback';
-import { ActiveOrders } from '../components/ActiveOrders';
 import { FeedSkeletonParts } from '../components/PageSkeletons';
 import { CollectorChip, Glyph, RarityRibbon, StoreChip, XpBar, useQuest } from '../components/Quest';
 import { EmptyState, ErrorNotice, Icon, Thumb, leadPhoto } from '../components/ui';
@@ -533,8 +532,6 @@ export function FeedPage() {
       {/* A first visit starts with what this place is and why it is safe to pay here. */}
       {browsing && <WelcomePanel />}
       <QuestBar />
-      {/* Orders still on their way, first: after paying, "where is it?" is the question. */}
-      {browsing && <ActiveOrders />}
 
       {/* Until a section can show, its place holds a skeleton and nothing below it draws. */}
       {!showDaily && pending(true)}
