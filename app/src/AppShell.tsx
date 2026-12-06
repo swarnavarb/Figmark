@@ -484,12 +484,12 @@ export function ProfileMenu({ name, onSignOut }: { name: string; onSignOut: () =
             <section className="pmenu__group">
               <h3>Selling</h3>
               <Link to="/fees" className="pmenu__row">
-                <span className="pmenu__glyph hue-gold"><Icon name="receipt" size={17} /></span>
+                <span className="pmenu__glyph hue-gold"><Icon name="receipt" size={15} /></span>
                 <span className="pmenu__label">Platform fees</span>
                 {feeLocked ? <span className="badge badge--danger">Due</span> : <Icon name="right" size={16} className="pmenu__go" />}
               </Link>
               <Link to="/shop?tab=offers" className="pmenu__row">
-                <span className="pmenu__glyph hue-pink"><Icon name="ticket" size={17} /></span>
+                <span className="pmenu__glyph hue-pink"><Icon name="ticket" size={15} /></span>
                 <span className="pmenu__label">Offers &amp; loyalty</span>
                 <Icon name="right" size={16} className="pmenu__go" />
               </Link>
@@ -501,7 +501,7 @@ export function ProfileMenu({ name, onSignOut }: { name: string; onSignOut: () =
             {/* Stays open on a flip, so the change can be seen and undone. */}
             <button role="switch" type="button" aria-checked={still}
               className="pmenu__row" onClick={() => setMotion(still ? 'full' : 'reduced')}>
-              <span className="pmenu__glyph hue-aqua"><Icon name="motion" size={17} /></span>
+              <span className="pmenu__glyph hue-aqua"><Icon name="motion" size={15} /></span>
               <span className="pmenu__label">
                 Reduce motion
                 <small>{still ? 'Still and light on battery' : 'Full animation'}</small>
@@ -513,12 +513,12 @@ export function ProfileMenu({ name, onSignOut }: { name: string; onSignOut: () =
           <section className="pmenu__group">
             <h3>Help</h3>
             <Link to="/learn" className="pmenu__row">
-              <span className="pmenu__glyph hue-blue"><Icon name="book" size={17} /></span>
+              <span className="pmenu__glyph hue-blue"><Icon name="book" size={15} /></span>
               <span className="pmenu__label">Learn</span>
               <Icon name="right" size={16} className="pmenu__go" />
             </Link>
             <Link to="/legal" className="pmenu__row">
-              <span className="pmenu__glyph hue-violet"><Icon name="file" size={17} /></span>
+              <span className="pmenu__glyph hue-violet"><Icon name="file" size={15} /></span>
               <span className="pmenu__label">Terms &amp; policies</span>
               <Icon name="right" size={16} className="pmenu__go" />
             </Link>
