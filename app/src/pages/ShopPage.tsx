@@ -5077,7 +5077,7 @@ function ShipTogether({ store, orders, listings, onClose, onDone }: {
   onDone: (said: string) => void;
 }) {
   const [lots, setLots] = useState<LotSummary[] | null>(null);
-  /** An open lot's id, or 'new' to open one here. */
+  /** The open lot picked to fill. */
   const [lotId, setLotId] = useState('');
   const [orderIds, setOrderIds] = useState<Set<string>>(() => new Set(orders.map((row) => row.id)));
   const [listingIds, setListingIds] = useState<Set<string>>(() => new Set(listings.map((listing) => listing.id)));
@@ -5091,9 +5091,9 @@ function ShipTogether({ store, orders, listings, onClose, onDone }: {
       .then((result) => {
         const open = result.lots.filter((entry) => !lotIsDone(entry.lot));
         setLots(open);
-        setLotId(open.length === 1 ? open[0]!.lot.id : open.length === 0 ? 'new' : '');
+        setLotId(open.length === 1 ? open[0]!.lot.id : '');
       })
-      .catch(() => { setLots([]); setLotId('new'); });
+      .catch(() => setLots([]));
   }, [store.ownerId, store.isOwner]);
 
   const toggle = (set: Set<string>, id: string) => {
@@ -5162,7 +5162,7 @@ function ShipTogether({ store, orders, listings, onClose, onDone }: {
   return (
     <Modal title="Ship them together" onClose={onClose}>
       <div className="stack">
-        <fieldset className="pickset">
+        {lots?.length !== 0 && <fieldset className="pickset">
           <legend>Choose a lot</legend>
           {lots === null ? (
             <SkelRows n={2} />
@@ -5179,16 +5179,16 @@ function ShipTogether({ store, orders, listings, onClose, onDone }: {
                   </span>
                 </label>
               ))}
-              <label className={`pick${lotId === 'new' ? ' is-on' : ''}`}>
-                <input type="radio" name="ship-lot" checked={lotId === 'new'} onChange={() => setLotId('new')} />
-                <span className="pick__body">
-                  <span className="pick__name">✨ Create a new lot</span>
-                  <span className="faint" style={{ fontSize: 'var(--t-xs)' }}>Set it up next; what you tick below goes in once it is saved.</span>
-                </span>
-              </label>
             </>
           )}
-        </fieldset>
+        </fieldset>}
+
+        <button type="button" className="silkcta" disabled={busy || count === 0} onClick={() => setCreating(true)}>
+          <span className="silkcta__label">✨ Create a new lot</span>
+          <span className="silkcta__note">
+            {count === 0 ? 'Tick something below to ship first' : 'Set it up next; what you tick below goes in once it is saved'}
+          </span>
+        </button>
 
         {group('Active orders', orders, (row) => row.id, orderIds, setOrderIds, (row) => (
           <>
@@ -5208,14 +5208,15 @@ function ShipTogether({ store, orders, listings, onClose, onDone }: {
         ))}
 
         {error && <ErrorNotice message={error} />}
-        <button type="button" className="btn btn--block" disabled={busy || !lotId || count === 0}
-          onClick={() => (lotId === 'new' ? setCreating(true) : picked && void fill(picked))}>
-          {busy ? 'Filing…'
-            : !lotId ? 'Pick a lot first'
-              : count === 0 ? 'Tick something to ship'
-                : lotId === 'new' ? `Next: set up the lot (${count})`
-                  : `Put ${count === 1 ? '1 item' : `${count} items`} in ${picked ? lotLabel(picked) : 'the lot'}`}
-        </button>
+        {(lots === null || lots.length > 0) && (
+          <button type="button" className="btn btn--block" disabled={busy || !picked || count === 0}
+            onClick={() => picked && void fill(picked)}>
+            {busy ? 'Filing…'
+              : !picked ? 'Pick a lot first'
+                : count === 0 ? 'Tick something to ship'
+                  : `Put ${count === 1 ? '1 item' : `${count} items`} in ${lotLabel(picked)}`}
+          </button>
+        )}
       </div>
     </Modal>
   );
