@@ -99,25 +99,14 @@
   border-top: 1px solid rgba(255, 255, 255, 0.08); font-size: var(--t-sm); color: var(--text-dim);
 }
 /* ── The buyer's boxes ───────────────────────────────────────────────────
-   My Purchases, sorted by what each thing is waiting on: what needs the
-   buyer, the boxes on their way, things straight from a shop's shelf, things
-   waiting for a box, and the shelf of what has arrived. */
+   My Purchases, sorted by what each thing is waiting on: the boxes on their
+   way, things straight from a shop's shelf, orders placed and not in a lot
+   yet, and the shelf of what has arrived. What an item needs from the buyer
+   is said on the item itself. */
 .purch { gap: 22px; min-width: 0; }
 .purch > * { min-width: 0; }
 .purch__section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); min-width: 0; }
 .purch__h { margin: 0; font-size: var(--t-lg); display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s1) 10px; }
-.needs__title { font-size: var(--t-2xs); font-weight: var(--w-semi); letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-faint); }
-.needs__calm { margin: 0; color: var(--text-dim); font-size: var(--t-sm); }
-.needs__row { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--s2); padding: 10px var(--s3); border-radius: var(--r-md); font-size: var(--t-sm); }
-.needs__row--pay { background: rgba(248, 113, 113, 0.1); border: 1px solid rgba(248, 113, 113, 0.35); }
-.needs__row--confirm { background: rgba(52, 211, 153, 0.1); border: 1px solid rgba(52, 211, 153, 0.35); }
-.needs__chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.needs__chip {
-  padding: var(--s1) 10px; border-radius: var(--r-pill); background: rgba(255, 255, 255, 0.08);
-  color: var(--text); font-size: var(--t-xs); font-weight: var(--w-semi); text-decoration: none;
-  max-width: 100%; overflow-wrap: anywhere;
-}
-button.needs__chip { border: 0; font-family: inherit; cursor: pointer; }
 /* The buyer's box: the seller's carton, with their items peeking over the rim. */
 .lot-grid--buyer { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 30px var(--s3); padding-top: 20px; }
 .lotbox__peekitem:nth-child(3) { transform: rotate(8deg); }
@@ -140,6 +129,7 @@ button.needs__chip { border: 0; font-family: inherit; cursor: pointer; }
   .ptrack__stop.is-here .ptrack__dot { animation: none; }
 }
 .lotbox .paychip--due { background: rgba(220, 38, 38, 0.12); color: #9B1C1C; }
+.lotbox .paychip--ok { background: rgba(5, 150, 105, 0.12); color: #065F46; }
 .irow__status { font-size: var(--t-xs); color: var(--text-dim); }
 .irow__note { font-size: var(--t-2xs); color: var(--text-faint); }
 .irow__go { font-size: calc(22px * var(--text-scale)); color: var(--text-faint); }
@@ -191,3 +181,18 @@ button.needs__chip { border: 0; font-family: inherit; cursor: pointer; }
 }
 .waitcard__tag--ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
 .waitcard__go { color: var(--text-faint); }
+
+/* What one item needs from the buyer, said on the item rather than in a box above. */
+.itemneed {
+  justify-self: start; display: inline-flex; align-items: center; gap: 6px; min-height: 36px;
+  padding: 6px 14px; border-radius: var(--r-pill); font: inherit; font-size: var(--t-sm); font-weight: var(--w-semi);
+  text-decoration: none; cursor: pointer; border: 1px solid transparent;
+}
+.itemneed--pay { background: rgba(248, 113, 113, 0.12); border-color: rgba(248, 113, 113, 0.4); color: var(--coral-pale); }
+.itemneed--ok { background: rgba(52, 211, 153, 0.12); border-color: rgba(52, 211, 153, 0.4); color: var(--ok-pale); }
+.waitcard .itemneed { min-height: 0; padding: 4px 12px; font-size: var(--t-xs); }
+
+/* Time left to pay for a place held off a waitlist. */
+.payclock { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px; font-size: var(--t-xs); color: var(--text-dim); }
+.payclock b { color: var(--text); font-variant-numeric: tabular-nums; }
+.payclock.is-urgent b { color: var(--coral-pale); }

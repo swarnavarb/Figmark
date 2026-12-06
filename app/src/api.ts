@@ -3866,6 +3866,9 @@ export const api = {
       body, as, ...(deal ? { deal } : {}), ...(replyToId ? { replyToId } : {}), ...(itemId ? { itemId } : {}),
       ...(photos?.length ? { photos } : {}),
     }),
+  /** A message about one order, to the other side of it: it carries a button to the order. */
+  messageAboutOrder: (handle: string, body: string, orderId: string) =>
+    post<{ message: Message }>(`/messages/${encodeURIComponent(handle)}/send`, { body, orderId }),
   /** A picture for a chat, in: a private name out, with no address of its own. */
   uploadChatPhoto: (dataUrl: string) => postPhoto<{ blobName: string }>('/message-photos', dataUrl),
   discardChatPhoto: (blobName: string) => post<{ discarded: boolean }>('/message-photos/discard', { blobName }).catch(() => null),

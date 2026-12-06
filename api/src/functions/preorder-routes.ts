@@ -267,8 +267,12 @@ async function myWaitlist(request: HttpRequest, _context: InvocationContext) {
   const ids = [...new Set(await repository.listWaitlistListingIds(user.id))];
   const rows = [];
   for (const id of ids) {
-    const listing = await repository.getListing(id);
-    if (!listing?.preOrder || listing.preOrder.closedAt) continue;
+    const stored = await repository.getListing(id);
+    if (!stored?.preOrder || stored.preOrder.closedAt) continue;
+    // Brought up to date first, so a lapsed place is not shown and every
+    // accepted one has the deadline its countdown runs to.
+    const listing = (await reconcilePreOrder(repository, stored)).listing;
+    if (!listing.preOrder || listing.preOrder.closedAt) continue;
     const { entries } = await roundRows(repository, listing);
     const waiting = entries.filter(isWaiting).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     const mine = entries.find((entry) => entry.userId === user.id && (isWaiting(entry) || holdsPlace(entry)));

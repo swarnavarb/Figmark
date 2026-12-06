@@ -149,6 +149,7 @@ export function BuyerLotBox({ group, onOpen }: { group: ItemGroup; onOpen: () =>
           {others > 0 ? ` · ${others} ${others === 1 ? 'other' : 'others'} in it` : ''}
         </span>
         {owed > 0 && <span className="paychip paychip--due">💳 {formatMoney(owed, group.items[0]?.currency)} due</span>}
+        {group.items.some((item) => item.canConfirm) && <span className="paychip paychip--ok">📬 Arrived? Confirm it inside</span>}
       </div>
     </article>
   );
