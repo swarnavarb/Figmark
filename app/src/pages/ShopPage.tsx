@@ -17,7 +17,8 @@ import { CategoryFields } from '../components/CategoryFields';
 import { countryFlag } from '@shared/countries';
 import { CONDITION_TAGS, SOURCING_LABELS, type Sourcing } from '@shared/enums';
 import { lotIsDone, lotPhase } from '@shared/fulfilment';
-import { bookingsClosed, isTakingBookings, preOrderView } from '@shared/preorder';
+import { bookingsClosed, isTakingBookings, preOrderView, waitlistPayLabel } from '@shared/preorder';
+import { WaitlistDecide, type WaitlistDecision } from '../components/WaitlistDecide';
 import { listingRarity } from '@shared/quest';
 import { LotName, LotPhaseBadge, lotLabel } from '../components/LotName';
 import { useUndo } from '../components/Undo';
@@ -2624,11 +2625,11 @@ function WaitlistRequests({ store, onChanged }: { store: StoreAccess; onChanged?
   }, [store.ownerId]);
   useEffect(() => { void load(); }, [load]);
 
-  async function decide(listingId: string, action: 'admit' | 'dismiss', entryId: string) {
-    setBusy(entryId);
+  async function decide(listingId: string, decision: WaitlistDecision) {
+    setBusy(decision.entryId);
     setProblem(null);
     try {
-      await api.decidePreOrder(listingId, { action, entryId });
+      await api.decidePreOrder(listingId, decision);
       await load();
       onChanged?.();
     } catch (err) {
@@ -2667,24 +2668,14 @@ function WaitlistRequests({ store, onChanged }: { store: StoreAccess; onChanged?
               <span className="wlreq__who">
                 <b>{entry.ref.name}</b>
                 <small className="faint">
-                  {entry.units > 1 ? `${entry.units} places · ` : ''}
-                  {entry.acceptedAt ? 'Accepted · waiting for their payment' : `joined ${timeAgo(entry.joinedAt)}`}
+                  {entry.acceptedAt
+                    ? 'Accepted · waiting for their payment'
+                    : `joined ${timeAgo(entry.joinedAt)}`}
                 </small>
               </span>
-              <span className="wlreq__acts">
-                {!entry.acceptedAt && (
-                  <button type="button" className="btn btn--sm" disabled={busy !== null}
-                    aria-label={`Accept ${entry.ref.name} for ${group.title}`}
-                    onClick={() => void decide(group.listingId, 'admit', entry.id)}>
-                    <Icon name="check" size={13} /> Accept
-                  </button>
-                )}
-                <button type="button" className="btn btn--ghost btn--sm" disabled={busy !== null}
-                  aria-label={`Reject ${entry.ref.name} for ${group.title}`}
-                  onClick={() => void decide(group.listingId, 'dismiss', entry.id)}>
-                  Reject
-                </button>
-              </span>
+              <WaitlistDecide entry={entry} name={`${entry.ref.name} for ${group.title}`} busy={busy !== null}
+                standardPay={waitlistPayLabel(group.waitlistPayHours).toLowerCase()}
+                onDecide={(decision) => void decide(group.listingId, decision)} />
             </div>
           ))}
         </div>

@@ -4495,7 +4495,8 @@ await check('booking a place moves the number, and there is no free pledge any m
   assert.equal(roster.preOrder.committed, 2);
   assert.equal(roster.preOrder.toGo, 8);
   assert.equal(roster.preOrder.state, 'open');
-  assert.deepEqual(roster.mine, { booked: 2, units: 2, awaitingPayment: 0, accepted: false, acceptedUnits: 0, waitlisted: null, dueAt: null });
+  assert.deepEqual(roster.mine, { booked: 2, units: 2, awaitingPayment: 0, accepted: false, acceptedUnits: 0, waitlisted: null, dueAt: null,
+    requestedUnits: 0, waitingUnits: 0, unitsWas: null });
 
   // While places are left there is nothing to wait for: the waitlist is shut.
   const early = await toggleWaitlist(req({ headers: (await newBuyer('Too Early')).headers, params: { id } }), ctx);
@@ -5384,6 +5385,66 @@ await check('an accepted place has no clock: it waits for payment until the sell
   assert.equal(view.preOrder.waitlistCount, 0);
   assert.equal(view.mine, null);
   assert.ok((await noticesFor(waiter.id)).some((r) => r.kind === 'preorder_changed'));
+});
+
+await check('an accepted waitlist buyer pays for exactly the spots the seller set, even after the item expired', async () => {
+  const id = await openCampaign(2, 'Accepted after expiry', { whenFull: 'waitlist', allowMultiple: true }, 'Books & manga');
+  for (const name of ['Expiry A', 'Expiry B']) await book(await newBuyer(name), id);
+  const late = await newBuyer('Expiry Late');
+  await toggleWaitlist(req({ headers: late.headers, params: { id }, body: { units: 2 } }), ctx);
+  const entry = await entryOf(id, late.id);
+  assert.equal(entry.units, 2);
+  const decide = (body) => decidePreOrder(req({ headers: auth, params: { id }, body: { entryId: entry.id, ...body } }), ctx);
+
+  // Never more than they asked for, and only a sensible number of days.
+  assert.equal((await decide({ action: 'admit', units: 3 })).status, 409, 'more than asked is refused');
+  assert.equal((await decide({ action: 'admit', payDays: 30 })).status, 409, 'more than two weeks is refused');
+  assert.equal((await decide({ action: 'adjust', payDays: 2 })).status, 409, 'no time to pay before they are accepted');
+
+  // Accepted for both, with three days to pay.
+  const accepted = await decide({ action: 'admit', units: 2, payDays: 3 });
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.jsonBody));
+  let view = (await readPreOrder(req({ headers: late.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(view.mine.acceptedUnits, 2);
+  assert.ok(Math.abs(Date.parse(view.mine.dueAt) - (Date.now() + 3 * 86_400_000)) < 60_000, 'three days from now');
+
+  // The seller drops it to one: the buyer and the seller both see it, and the deadline moves.
+  const fewer = await decide({ action: 'adjust', units: 1, payDays: 1 });
+  assert.equal(fewer.status, 200, JSON.stringify(fewer.jsonBody));
+  const row = fewer.jsonBody.waitlist.find((one) => one.id === entry.id);
+  assert.deepEqual([row.units, row.requestedUnits, row.unitsWas], [1, 2, 2], 'the seller sees what changed');
+  view = (await readPreOrder(req({ headers: late.headers, params: { id } }), ctx)).jsonBody;
+  assert.deepEqual([view.mine.acceptedUnits, view.mine.requestedUnits, view.mine.unitsWas], [1, 2, 2], 'and so does the buyer');
+  assert.ok(Math.abs(Date.parse(view.mine.dueAt) - (Date.now() + 86_400_000)) < 60_000, 'one day from now');
+  assert.ok((await noticesFor(late.id)).some((n) => /changed your spots from 2 to 1/.test(n.title)), 'the buyer is told');
+  assert.equal((await decide({ action: 'adjust', units: 3 })).status, 409, 'still never more than asked');
+  // Back up to what they asked for is fine.
+  assert.equal((await decide({ action: 'adjust', units: 2 })).status, 200);
+  assert.equal((await decide({ action: 'adjust', units: 1 })).status, 200);
+
+  // The listing runs out its time: a stranger cannot buy, the accepted buyer can.
+  const repository = await getRepository();
+  const listing = await repository.getListing(id);
+  await repository.updateListing({ ...listing, expiresAt: new Date(Date.now() - 60_000).toISOString() });
+  const stranger = await createOrder(req({ headers: (await newBuyer('Expiry Stranger')).headers, body: { listingId: id } }), ctx);
+  assert.equal(stranger.status, 409);
+  // Asking for more than was accepted buys exactly what was accepted.
+  const made = await createOrder(req({ headers: late.headers, body: { listingId: id, quantity: 2 } }), ctx);
+  assert.equal(made.status, 201, JSON.stringify(made.jsonBody));
+  assert.equal(made.jsonBody.order.quantity, 1, 'exactly the one spot the seller accepted');
+  const paid = await payFor(late, made.jsonBody.order.id);
+  assert.ok(paid.placedAt, 'placed and paid after the item expired');
+  view = (await readPreOrder(req({ headers: late.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(view.mine.accepted, false, 'the held spot is now the order');
+  assert.equal(view.mine.booked, 1);
+  // Once paid, there is nothing left to change.
+  assert.equal((await decide({ action: 'adjust', units: 1 })).status, 409);
+
+  // Kept out of the demo shop's trending list, which later checks read the top of.
+  const longAgo = new Date(Date.now() - 60 * 86_400_000).toISOString();
+  for (const order of await repository.listOrdersForListing(id)) {
+    await repository.updateOrder({ ...order, createdAt: longAgo, placedAt: order.placedAt ? longAgo : null });
+  }
 });
 
 await check('short at the cutoff under "ask me": paused, and the seller decides', async () => {

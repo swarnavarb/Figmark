@@ -48,7 +48,7 @@ import { isLive } from '../../../shared/service-stores.js';
 import { claimPhotos, releaseListingPhotos } from '../storage/release.js';
 import { getPhotoStore, ownPhotoName } from '../storage/index.js';
 import { error, handler, json } from './http.js';
-import { checkoutUnitPriceMinor, releaseHold, repriceCheckout } from './placement.js';
+import { acceptedPlace, checkoutUnitPriceMinor, releaseHold, repriceCheckout } from './placement.js';
 import {
   affiliateFor, claimCookieReferrals, offersAffiliate, recordReferral, referralCookie, referralsInCookie,
   resolveShortCode, shortCodeFor, verifyAffiliateToken,
@@ -1748,10 +1748,20 @@ async function createOrder(request: HttpRequest, _context: InvocationContext) {
   }
   if (listing.privateFor && listing.privateFor !== user.id) return error(404, 'not_found', 'No such listing.');
 
+  // Accepted off a pre-order's waitlist: the spots are held for this buyer until
+  // their own payment deadline, so the listing running out its time does not
+  // take them away. Up to date first, so a deadline that just passed counts.
+  const held = listing.preOrder
+    ? await acceptedPlace(repository, (await reconcilePreOrder(repository, listing)).listing, user.id)
+    : null;
   // Enforced here, not only by hiding the button: an expired or withdrawn item
   // is not for sale whatever the client sends.
-  if (isExpired(listing)) return error(409, 'expired', 'This item has expired and cannot be bought.');
-  if (listing.status !== 'active') return error(409, 'unavailable', 'This item is not for sale.');
+  if (!held) {
+    if (isExpired(listing)) return error(409, 'expired', 'This item has expired and cannot be bought.');
+    if (listing.status !== 'active') return error(409, 'unavailable', 'This item is not for sale.');
+  } else if (listing.status !== 'active' && listing.status !== 'sold_out') {
+    return error(409, 'unavailable', 'This item is not for sale.');
+  }
   // A shop that paused or stopped orders takes none, whatever the client sends.
   const shopClosed = shopRefusal((await repository.getUserById(listing.sellerId))?.sellerProfile?.orderStatus);
   if (shopClosed) return error(409, 'shop_closed', shopClosed);
@@ -1762,7 +1772,8 @@ async function createOrder(request: HttpRequest, _context: InvocationContext) {
   if (typeof asked !== 'number' || !Number.isInteger(asked) || asked < 1 || asked > MAX_ORDER_QUANTITY) {
     return error(400, 'invalid_quantity', `Quantity must be a whole number from 1 to ${MAX_ORDER_QUANTITY}.`);
   }
-  let quantity = asked;
+  // Exactly the spots the seller accepted them for: not fewer, not more.
+  let quantity = held ? held.units : asked;
   // Pieces from one photo: the buyer ticks which, and checks them out together.
   let pieces: OrderPiece[] | null = null;
   if (hasPieces(listing)) {
@@ -1776,7 +1787,7 @@ async function createOrder(request: HttpRequest, _context: InvocationContext) {
       pieces.push({ id: piece.id, title: piece.title, priceMinor: piece.priceMinor, box: piece.boxes[0] ?? null, ...(piece.units && piece.units > 1 ? { units: piece.units } : {}) });
     }
     quantity = 1;
-  } else if (!isMultiple(listing) && quantity > listing.quantityAvailable) {
+  } else if (!held && !isMultiple(listing) && quantity > listing.quantityAvailable) {
     return error(409, 'insufficient_stock', `Only ${listing.quantityAvailable} left.`);
   }
   const itemName = pieces ? piecesName(pieces) : listing.title;

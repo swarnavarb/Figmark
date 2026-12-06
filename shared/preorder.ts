@@ -32,6 +32,21 @@ export const waitlistDecideBy = (preOrder: Pick<PreOrder, 'cutoffAt'>): string =
 /** Somebody accepted after the seller's payment window has passed still gets this long. */
 export const WAITLIST_LATE_PAY_HOURS = 24;
 
+/** The most days a seller can give one accepted waitlist buyer to pay, from the moment they accept. */
+export const MAX_WAITLIST_PAY_DAYS = 14;
+
+/** The choices offered when accepting somebody off the waitlist: days from now to pay. */
+export const WAITLIST_ACCEPT_DAY_CHOICES: readonly number[] = [1, 2, 3, 5, 7, 14];
+
+/** Why this many days to pay cannot be given, or null. */
+export function payDaysProblem(days: unknown): string | null {
+  if (days === undefined || days === null) return null;
+  if (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > MAX_WAITLIST_PAY_DAYS) {
+    return `Give them from 1 to ${MAX_WAITLIST_PAY_DAYS} days to pay.`;
+  }
+  return null;
+}
+
 /** The choices a seller has for how long accepted waitlist buyers get to pay. 0 is until bookings close. */
 export const WAITLIST_PAY_CHOICES: readonly number[] = [0, 24, 48, 72, 168];
 

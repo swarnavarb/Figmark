@@ -1,0 +1,6 @@
+/* A countdown to a waitlist payment deadline: the buyer's and the seller's. */
+.payclock { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px; font-size: var(--t-xs); color: var(--text-dim); }
+.payclock b { color: var(--text); font-variant-numeric: tabular-nums; }
+.payclock.is-urgent b { color: var(--coral-pale); }
+.payclock.is-up b { color: var(--text-dim); }
+.payclock--compact { gap: 3px; }

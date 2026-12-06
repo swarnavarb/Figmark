@@ -9,7 +9,7 @@ import { getRepository } from '../data/index.js';
 import { error, handler, json } from './http.js';
 import { notify, shopLink, storeCrew } from './notify.js';
 import {
-  editPreOrder, holdsPlace, isWaiting, reconcilePreOrder, rosterOf, sellerDecides, shopWaitlist,
+  askedUnits, editPreOrder, holdsPlace, isWaiting, reconcilePreOrder, rosterOf, sellerDecides, shopWaitlist,
   type PreOrderEdit, type SellerAction,
   roundRows,
 } from './preorder.js';
@@ -143,6 +143,8 @@ async function waitlist(request: HttpRequest, _context: InvocationContext) {
       userId: user.id,
       sellerId: listing.sellerId,
       units,
+      // What they asked for: the seller can accept them for fewer, never more.
+      requestedUnits: units,
       admittedAt: null,
       orderId: null,
       rejectedAt: null,
@@ -223,7 +225,7 @@ async function edit(request: HttpRequest, _context: InvocationContext) {
   return json(200, await rosterOf(repository, result.listing, result.entries, result.orders, user.id, true));
 }
 
-const DECISIONS = new Set(['proceed', 'cancel', 'extend', 'admit', 'dismiss', 'reopen']);
+const DECISIONS = new Set(['proceed', 'cancel', 'extend', 'admit', 'dismiss', 'adjust', 'reopen']);
 
 /**
  * POST /api/listings/{id}/preorder/decide - the seller's call.
@@ -231,16 +233,26 @@ const DECISIONS = new Set(['proceed', 'cancel', 'extend', 'admit', 'dismiss', 'r
  * `proceed` goes ahead with whoever is in; `cancel` calls it off and refunds;
  * `extend` gives it a new cutoff. `admit` accepts somebody off the waitlist
  * and `dismiss` rejects them - one person by `entryId`, or everybody waiting.
- * `reopen` starts a fresh run of bookings on the same listing once they closed.
+ * Accepting can say `payDays` (how many days from now to pay) and `units` (fewer
+ * spots than they asked for). `adjust` changes one person's `units` or `payDays`
+ * at any time before they pay. `reopen` starts a fresh run of bookings on the same listing once they closed.
  */
 async function decide(request: HttpRequest, _context: InvocationContext) {
   const found = await runnable(request);
   if ('refusal' in found) return found.refusal;
   const { listing, repository, user } = found;
 
-  const body = await bodyOf<{ action?: string; cutoffAt?: string; entryId?: string; reason?: string }>(request);
+  const body = await bodyOf<{ action?: string; cutoffAt?: string; entryId?: string; reason?: string; payDays?: unknown; units?: unknown }>(request);
   if (!body?.action || !DECISIONS.has(body.action)) {
-    return error(400, 'invalid_decision', 'Say proceed, cancel, extend, admit, dismiss or reopen.');
+    return error(400, 'invalid_decision', 'Say proceed, cancel, extend, admit, dismiss, adjust or reopen.');
+  }
+  if (body.action === 'adjust' && typeof body.entryId !== 'string') {
+    return error(400, 'invalid_decision', 'Say whose request to change.');
+  }
+  for (const key of ['payDays', 'units'] as const) {
+    if (body[key] !== undefined && (typeof body[key] !== 'number' || !Number.isInteger(body[key]))) {
+      return error(400, 'invalid_decision', key === 'payDays' ? 'Days to pay must be a whole number.' : 'Spots must be a whole number.');
+    }
   }
   if ((body.action === 'extend' || body.action === 'reopen') && typeof body.cutoffAt !== 'string') {
     return error(400, 'invalid_decision', `${body.action === 'extend' ? 'Extending' : 'Reopening'} needs a new date for bookings to close.`);
@@ -287,6 +299,8 @@ async function myWaitlist(request: HttpRequest, _context: InvocationContext) {
       priceMinor: listing.priceMinor,
       currency: listing.currency,
       units: mine.units,
+      requestedUnits: askedUnits(mine),
+      unitsWas: mine.unitsWas ?? null,
       accepted: holdsPlace(mine),
       // Where they stand, counting from 1; null once accepted.
       position: isWaiting(mine) ? waiting.findIndex((entry) => entry.id === mine.id) + 1 : null,

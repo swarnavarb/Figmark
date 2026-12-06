@@ -46,7 +46,7 @@ import { availableManagers, bringUpToDate, feeGst, managerName, pickManager, quo
 import { actorName, gistOf, stars, toWhom } from '../../../shared/notifications.js';
 import { notify, orderNames, storeCrew } from './notify.js';
 import { openDisputeRecord } from './dispute-routes.js';
-import { adjustHeldCredit, heldCreditMinor, holdStock, placeOrder, preOrderBlock, releaseHold, repriceCheckout, returnKeptCredit, returnSpentStoreCredit, unavailableReason } from './placement.js';
+import { acceptedPlace, adjustHeldCredit, heldCreditMinor, holdStock, placeOrder, preOrderBlock, releaseHold, repriceCheckout, returnKeptCredit, returnSpentStoreCredit, unavailableReason } from './placement.js';
 import { freedSpots, sellerDecides, slipRefundOpen, preOrderMoneyMoved, reconcilePreOrder } from './preorder.js';
 import { releaseWindow } from '../../../shared/preorder.js';
 import { error, handler, json } from './http.js';
@@ -338,11 +338,15 @@ async function checkout(request: HttpRequest, _context: InvocationContext) {
   let unavailable: string | null = null;
   // When another buyer's hold on it ends, if that is all that is in the way.
   let heldUntil: string | null = null;
+  // Spots the seller accepted this buyer for off a pre-order's waitlist: when they must be paid for by.
+  let acceptedPayBy: string | null = null;
   if (order.placedAt === null) {
     let listing = await repository.getListing(order.listingId);
     if (listing && blockedByHold(listing, order)) heldUntil = soonestHoldEnd(listing, order.id);
     if (listing?.preOrder) listing = (await reconcilePreOrder(repository, listing)).listing;
-    unavailable = unavailableReason(listing, order)
+    const place = await acceptedPlace(repository, listing, order.buyerId);
+    acceptedPayBy = place?.payBy ?? null;
+    unavailable = unavailableReason(listing, order, { accepted: Boolean(place) })
       ?? shopRefusal((await repository.getUserById(order.sellerId))?.sellerProfile?.orderStatus)
       ?? (listing ? await preOrderBlock(repository, listing, order) : null);
     if (listing) await repriceCheckout(repository, order, listing);
@@ -412,6 +416,8 @@ async function checkout(request: HttpRequest, _context: InvocationContext) {
     holdUntil: order.placedAt === null && holdsStock(order) ? order.stockHold!.until : null,
     /** Somebody else is paying for it right now; when their hold ends. */
     heldUntil,
+    /** Accepted off a pre-order's waitlist: the deadline to pay for the spots held for them. */
+    acceptedPayBy,
     /** Buyer Protection: Figmark holds the payment until the buyer has the item. */
     protectionFeeMinor: protectionFeeMinor(totalMinor, protectionFlat),
     /** False when no community manager could be assigned - neither party, and available. */

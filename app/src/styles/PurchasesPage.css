@@ -193,6 +193,3 @@
 .waitcard .itemneed { min-height: 0; padding: 4px 12px; font-size: var(--t-xs); }
 
 /* Time left to pay for a place held off a waitlist. */
-.payclock { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px; font-size: var(--t-xs); color: var(--text-dim); }
-.payclock b { color: var(--text); font-variant-numeric: tabular-nums; }
-.payclock.is-urgent b { color: var(--coral-pale); }
