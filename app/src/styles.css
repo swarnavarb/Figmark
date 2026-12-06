@@ -11956,8 +11956,8 @@ html.is-installed, html.is-installed body { overscroll-behavior-y: none; }
 
 /* The member card. */
 .pmenu__card {
-  position: relative; isolation: isolate; overflow: hidden; display: grid; gap: 18px;
-  padding: 16px 16px 14px; border-radius: 22px; color: #fff; text-decoration: none;
+  position: relative; isolation: isolate; overflow: hidden; display: grid; gap: 10px;
+  padding: 12px 14px 10px; border-radius: 20px; color: #fff; text-decoration: none;
   background:
     radial-gradient(80% 90% at 0% 0%, rgba(167, 139, 250, 0.35), transparent 60%),
     linear-gradient(135deg, #2A1556 0%, #3B1240 50%, #121829 100%);
@@ -11994,32 +11994,31 @@ html.is-installed, html.is-installed body { overscroll-behavior-y: none; }
 }
 .pmenu[data-state='open'] .pmenu__card::after { animation: pmenu-sheen 1100ms var(--ease) 520ms; }
 @keyframes pmenu-sheen { from { transform: translateX(-130%); } to { transform: translateX(130%); } }
-.pmenu__cardhead { display: flex; align-items: center; justify-content: space-between; }
-.pmenu__brand { color: rgba(255, 255, 255, 0.72); font-size: var(--t-2xs); font-weight: 800; letter-spacing: 0.18em; text-transform: uppercase; }
+.pmenu__brand { color: rgba(255, 255, 255, 0.62); font-size: calc(9px * var(--text-scale)); font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase; }
 .pmenu__chip {
-  width: 32px; height: 24px; border-radius: 6px;
+  align-self: start; width: 26px; height: 19px; border-radius: 5px;
   background:
     linear-gradient(90deg, transparent 32%, rgba(0, 0, 0, 0.28) 32% 36%, transparent 36% 64%, rgba(0, 0, 0, 0.28) 64% 68%, transparent 68%),
     linear-gradient(transparent 46%, rgba(0, 0, 0, 0.28) 46% 54%, transparent 54%),
     linear-gradient(135deg, #F8DC8A, #C08A2E 55%, #F1D07C);
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25), 0 1px 2px rgba(0, 0, 0, 0.3);
 }
-.pmenu__who { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px; align-items: center; }
+.pmenu__who { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; }
 .pmenu__ava {
   display: grid; padding: 2.5px; border-radius: 50%;
   background: conic-gradient(from 200deg, var(--violet-lit), var(--pink), var(--coral), var(--acid), var(--violet-lit));
 }
 .pmenu__ava .avatar { box-shadow: 0 0 0 2.5px #1C1233; }
-.pmenu__id { display: grid; gap: 3px; min-width: 0; }
-.pmenu__id b { font-size: var(--t-lg); font-weight: 800; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pmenu__id { display: grid; gap: 1px; min-width: 0; }
+.pmenu__id b { font-size: var(--t-md); font-weight: 800; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pmenu__id small { color: rgba(255, 255, 255, 0.66); font-size: var(--t-xs); font-weight: 600; }
 .pmenu__go { flex: none; opacity: 0.5; transition: transform 240ms var(--ease-out), opacity 160ms ease; }
 .pmenu__card:hover .pmenu__go, .pmenu__pro:hover .pmenu__go, .pmenu__row:hover .pmenu__go { opacity: 0.9; transform: translateX(3px); }
-.pmenu__stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, 0.12); }
-.pmenu__stats > span { display: grid; gap: 1px; }
-.pmenu__stats > span + span { padding-left: 14px; border-left: 1px solid rgba(255, 255, 255, 0.12); }
-.pmenu__stats b { display: flex; align-items: center; height: 1.35em; font-size: var(--t-lg); font-weight: 800; font-variant-numeric: tabular-nums; }
-.pmenu__stats small { color: rgba(255, 255, 255, 0.6); font-size: var(--t-2xs); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.pmenu__stats { display: flex; align-items: center; gap: 12px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.12); }
+.pmenu__stats > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.pmenu__stats > span + span { padding-left: 12px; border-left: 1px solid rgba(255, 255, 255, 0.12); }
+.pmenu__stats b { display: inline-flex; line-height: 1; font-size: var(--t-sm); font-weight: 800; font-variant-numeric: tabular-nums; }
+.pmenu__stats small { color: rgba(255, 255, 255, 0.6); font-size: calc(9px * var(--text-scale)); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
 .pmenu__stats .is-ok b { color: var(--acid); }
 .pmenu__stats .is-todo b { color: rgba(255, 255, 255, 0.45); }
 
