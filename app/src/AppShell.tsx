@@ -2,7 +2,7 @@ import { OfflineBar } from './components/OfflineBar';
 import { isProActive, proDaysLeft } from '@shared/billing';
 import { ProBadge } from './components/Billing';
 import { notePath } from './cameFrom';
-import { type ReactNode, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type CSSProperties, type ReactNode, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { FloatingCalc } from './components/FloatingCalcFab';
 import { Notifications } from './components/Notifications';
@@ -315,6 +315,13 @@ export function ProfileMenu({ name, onSignOut }: { name: string; onSignOut: () =
   const feeLocked = Boolean(user?.feeLock);
   const still = useReducedMotion();
 
+  // Mounted a beat past closing, so the panel can fold back into the avatar.
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (open) { setShown(true); return; }
+    if (still) setShown(false);
+  }, [open, still]);
+
   useEffect(() => setOpen(false), [pathname]);
   useEffect(() => {
     if (!open) return;
@@ -332,12 +339,14 @@ export function ProfileMenu({ name, onSignOut }: { name: string; onSignOut: () =
 
   return (
     <div className="pmenu" ref={box}>
-      <button type="button" className="pmenu__btn" aria-haspopup="menu" aria-expanded={open}
+      <button type="button" className={`pmenu__btn${open ? ' is-open' : ''}`} aria-haspopup="menu" aria-expanded={open}
         title={name} onClick={() => setOpen((now) => !now)}>
         <Avatar name={name} size={30} />
       </button>
-      {open && (
-        <div className="pmenu__panel" role="menu">
+      {shown && (
+        <div className="pmenu__panel" role="menu" data-state={open ? 'open' : 'closed'}
+          onAnimationEnd={(event) => { if (!open && event.target === event.currentTarget) setShown(false); }}>
+          <span className="pmenu__glow" aria-hidden="true" />
           <Link role="menuitem" to="/me" className="pmenu__card">
             <Avatar name={name} size={44} />
             <span className="pmenu__id">
@@ -357,15 +366,15 @@ export function ProfileMenu({ name, onSignOut }: { name: string; onSignOut: () =
           </Link>
 
           <div className="pmenu__tiles">
-            <Link role="menuitem" to="/purchases" className="pmenu__tile"><span aria-hidden="true">🛍️</span>Purchases</Link>
-            <Link role="menuitem" to="/wallet" className="pmenu__tile"><span aria-hidden="true">👛</span>Wallet</Link>
-            <Link role="menuitem" to="/me?tab=saved" className="pmenu__tile"><span aria-hidden="true">♥</span>Saves</Link>
-            <Link role="menuitem" to="/me?tab=collection" className="pmenu__tile"><span aria-hidden="true">🗂️</span>Collection</Link>
+            <Link role="menuitem" to="/purchases" className="pmenu__tile" style={{ '--i': 1 } as CSSProperties}><span aria-hidden="true">🛍️</span>Purchases</Link>
+            <Link role="menuitem" to="/wallet" className="pmenu__tile" style={{ '--i': 2 } as CSSProperties}><span aria-hidden="true">👛</span>Wallet</Link>
+            <Link role="menuitem" to="/me?tab=saved" className="pmenu__tile" style={{ '--i': 3 } as CSSProperties}><span aria-hidden="true">♥</span>Saves</Link>
+            <Link role="menuitem" to="/me?tab=collection" className="pmenu__tile" style={{ '--i': 4 } as CSSProperties}><span aria-hidden="true">🗂️</span>Collection</Link>
             {/* Off the tab bar, which keeps four sections (TabBar's BAR_TABS); reached from here instead. */}
-            <Link role="menuitem" to="/quests" className="pmenu__tile"><span aria-hidden="true">🏆</span>Quests</Link>
-            <Link role="menuitem" to="/services" className="pmenu__tile"><span aria-hidden="true">🛠️</span>Services</Link>
-            <Link role="menuitem" to="/social?view=messages" className="pmenu__tile"><span aria-hidden="true">💬</span>Messages</Link>
-            <Link role="menuitem" to="/disputes" className="pmenu__tile"><span aria-hidden="true">⚖️</span>Disputes</Link>
+            <Link role="menuitem" to="/quests" className="pmenu__tile" style={{ '--i': 5 } as CSSProperties}><span aria-hidden="true">🏆</span>Quests</Link>
+            <Link role="menuitem" to="/services" className="pmenu__tile" style={{ '--i': 6 } as CSSProperties}><span aria-hidden="true">🛠️</span>Services</Link>
+            <Link role="menuitem" to="/social?view=messages" className="pmenu__tile" style={{ '--i': 7 } as CSSProperties}><span aria-hidden="true">💬</span>Messages</Link>
+            <Link role="menuitem" to="/disputes" className="pmenu__tile" style={{ '--i': 8 } as CSSProperties}><span aria-hidden="true">⚖️</span>Disputes</Link>
           </div>
 
           {hasStore && (
