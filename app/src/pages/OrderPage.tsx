@@ -49,7 +49,7 @@ import { PageLoading, useToast } from '../components/Feedback';
 import { SuccessMoment, firstTime } from '../components/SuccessMoment';
 import { SlideToConfirm } from '../components/SlideToConfirm';
 import { haptic } from '../haptics';
-import { PayClock } from '../components/PayClock';
+import { PayCard } from '../components/PayClock';
 import '../styles/OrderPage.css';
 import { Select } from '../components/Select';
 import { PriceBreakdown } from '../components/Offers';
@@ -1545,10 +1545,10 @@ function BuyPanel({ order, preOrder = null, busy, onPaid, onCancel }: {
   return (
     <div className="stack">
       {quote.acceptedPayBy && (
-        <p className="notice notice--warn" style={{ margin: 0, display: 'grid', gap: 4 }}>
-          <span>⏰ <b>Held for you off the waitlist.</b> Pay for exactly {order.quantity === 1 ? '1 spot' : `${order.quantity} spots`} before the clock runs out, or {order.quantity === 1 ? 'it goes' : 'they go'} to the next buyer.</span>
-          <PayClock dueAt={quote.acceptedPayBy} />
-        </p>
+        <PayCard dueAt={quote.acceptedPayBy} fromAt={quote.acceptedPayFrom} badge="Held for you off the waitlist"
+          title={<>Pay for exactly {order.quantity === 1 ? '1 spot' : `${order.quantity} spots`} before the clock runs out</>}>
+          <p>Or {order.quantity === 1 ? 'it goes' : 'they go'} to the next buyer on the waitlist.</p>
+        </PayCard>
       )}
       {preOrder && order.placedAt === null && <PreOrderSummary pre={preOrder} />}
       {quote.priceChange && <PriceChangeNote change={quote.priceChange} currency={quote.currency} />}

@@ -578,6 +578,8 @@ export interface MyWaitlistEntry {
   /** Where they stand, from 1; null once accepted. */
   position: number | null;
   dueAt: string | null;
+  /** When their time to pay began. */
+  payFrom?: string | null;
   joinedAt: string;
 }
 
@@ -591,6 +593,8 @@ export interface WaitlistEntry {
   acceptedAt: string | null;
   /** When an accepted place must be bought by. */
   dueAt: string | null;
+  /** When their time to pay began. */
+  payFrom?: string | null;
   /** How many they asked for: the seller can accept fewer, never more. */
   requestedUnits?: number;
   /** What the seller last changed the spots from, or null when never. */
@@ -620,6 +624,8 @@ export interface PreOrderRoster {
     unitsWas?: number | null;
     /** When an accepted place must be bought by. */
     dueAt: string | null;
+    /** When their time to pay began. */
+    payFrom?: string | null;
   } | null;
   /** Everybody waiting, oldest first - only for whoever runs the pre-order. */
   waitlist: WaitlistEntry[] | null;
@@ -1012,6 +1018,8 @@ export interface Checkout {
   heldUntil?: string | null;
   /** Accepted off a pre-order's waitlist: the deadline to pay for the spots held for them. */
   acceptedPayBy?: string | null;
+  /** When that time to pay began. */
+  acceptedPayFrom?: string | null;
   /** Buyer Protection: Figmark holds the payment until the buyer has the item, for this fee. */
   protectionFeeMinor: number;
   /** False when no community manager can be assigned to it right now. */

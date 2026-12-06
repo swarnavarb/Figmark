@@ -44,7 +44,7 @@ import { AFFILIATE_PARAM } from '@shared/affiliate';
 import { shopBadge, useShareSheet, type ShareSpec } from '../components/ShareKit';
 import { themeOf } from '../components/momentCard';
 import { ShopDriveBanner, SpreadNudge, SpreadStudio } from '../components/SpreadKit';
-import { PayClock } from '../components/PayClock';
+import { PayCard } from '../components/PayClock';
 import { WaitlistDecide } from '../components/WaitlistDecide';
 import '../styles/ListingPage.css';
 
@@ -483,21 +483,23 @@ export function ListingPage() {
           fills={fills} spot={Boolean(listing.preOrder)} fillAt={pre?.preOrder.fillThreshold} />
       )}
       {accepted && pre?.mine && (
-        <div className="notice notice--warn buybox__dibs buybox__accepted">
-          <span>
-            ⏰ <b>The seller accepted you for exactly {acceptedUnits === 1 ? '1 spot' : `${acceptedUnits} spots`}.</b>{' '}
-            {pre.mine.dueAt
-              ? <>Pay by <b>{formatDateTime(pre.mine.dueAt)}</b>, or {acceptedUnits === 1 ? 'it goes' : 'they go'} to the next buyer.</>
-              : 'Pay now to keep it.'}
-          </span>
-          {pre.mine.unitsWas != null && pre.mine.unitsWas !== acceptedUnits && (
-            <span className="faint">
-              The seller changed your spots from {pre.mine.unitsWas} to {acceptedUnits}
-              {pre.mine.requestedUnits && pre.mine.requestedUnits !== pre.mine.unitsWas ? ` - you asked for ${pre.mine.requestedUnits}` : ''}.
-              They can change it until you pay.
-            </span>
-          )}
-          {pre.mine.dueAt && <PayClock dueAt={pre.mine.dueAt} />}
+        <div className="buybox__dibs buybox__accepted">
+          <PayCard dueAt={pre.mine.dueAt} fromAt={pre.mine.payFrom}
+            badge="Accepted off the waitlist"
+            title={<>The seller accepted you for exactly {acceptedUnits === 1 ? '1 spot' : `${acceptedUnits} spots`}</>}>
+            <p>
+              {pre.mine.dueAt
+                ? <>Pay by <b>{formatDateTime(pre.mine.dueAt)}</b>, or {acceptedUnits === 1 ? 'it goes' : 'they go'} to the next buyer.</>
+                : 'Pay now to keep it.'}
+            </p>
+            {pre.mine.unitsWas != null && pre.mine.unitsWas !== acceptedUnits && (
+              <p className="faint">
+                The seller changed your spots from {pre.mine.unitsWas} to {acceptedUnits}
+                {pre.mine.requestedUnits && pre.mine.requestedUnits !== pre.mine.unitsWas ? ` - you asked for ${pre.mine.requestedUnits}` : ''}.
+                They can change it until you pay.
+              </p>
+            )}
+          </PayCard>
         </div>
       )}
       {/* Nobody can buy right now, but the items in the photo can still be looked at. */}
@@ -1026,12 +1028,14 @@ function PreOrderPanel({
         </p>
       )}
       {mine?.accepted && (
-        <div className="notice notice--warn pocard__urgent">
-          <p style={{ margin: 0 }}>
-            <b>The seller accepted you - pay{mine.dueAt ? ` by ${formatDateTime(mine.dueAt)}` : ' now'}.</b> {(mine.acceptedUnits ?? 1) === 1 ? 'Your spot is' : `Your ${mine.acceptedUnits} spots are`} held, not booked: it counts once the seller has
-            your payment. If you do not pay in time, it goes to the next buyer on the waitlist.
-          </p>
-          {mine.dueAt && <PayClock dueAt={mine.dueAt} />}
+        <div className="pocard__urgent">
+          <PayCard dueAt={mine.dueAt} fromAt={mine.payFrom} size="sm"
+            title={<>The seller accepted you - pay{mine.dueAt ? ` by ${formatDateTime(mine.dueAt)}` : ' now'}</>}>
+            <p>
+              {(mine.acceptedUnits ?? 1) === 1 ? 'Your spot is' : `Your ${mine.acceptedUnits} spots are`} held, not booked: it counts once the seller has
+              your payment. If you do not pay in time, it goes to the next buyer on the waitlist.
+            </p>
+          </PayCard>
         </div>
       )}
       {mine?.waitlisted && (

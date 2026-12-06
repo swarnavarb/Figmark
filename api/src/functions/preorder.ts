@@ -66,6 +66,8 @@ export interface WaitlistView {
   acceptedAt: string | null;
   /** When an accepted place must be bought by. */
   dueAt: string | null;
+  /** When the time to pay began, to show how much of it is gone. */
+  payFrom: string | null;
   /** How many the buyer asked for: the seller can accept them for fewer, never more. */
   requestedUnits: number;
   /** What the seller last changed the spots from, or null when they never did. */
@@ -100,6 +102,8 @@ export interface PreOrderRoster {
     unitsWas: number | null;
     /** When an accepted place must be bought by. */
     dueAt: string | null;
+    /** When their time to pay began. */
+    payFrom: string | null;
   } | null;
   /** Everybody accepted and not bought, then everybody waiting - only for whoever runs the campaign. */
   waitlist: WaitlistView[] | null;
@@ -294,6 +298,11 @@ function keepOpenUntil(work: Working, dueAt: string) {
   if (work.expiresAt) work.expiresAt = later(work.expiresAt, dueAt);
 }
 
+/** When an accepted place's time to pay began: older entries began when accepted. */
+export function payFromOf(entry: WaitlistEntry): string | null {
+  return entry.payFrom ?? entry.admittedAt ?? null;
+}
+
 /**
  * Accept somebody off the waitlist: they hold a place until `payBy`, and are
  * told to pay before then. If they do not, the place goes back by itself (see
@@ -308,6 +317,7 @@ async function admit(work: Working, entry: WaitlistEntry, payBy?: string, units?
   }
   entry.admittedAt = work.iso;
   entry.payBy = payBy ?? waitlistPayBy(work.next, work.now);
+  entry.payFrom = work.iso;
   entry.remindedAt = null;
   entry.updatedAt = work.iso;
   await work.repository.saveWaitlistEntry(entry);
@@ -356,6 +366,7 @@ async function minderWaitlist(work: Working): Promise<void> {
   for (const entry of counts(work.entries, work.orders).live) {
     if (entry.payBy) continue;
     entry.payBy = waitlistPayBy(work.next, work.now);
+    entry.payFrom = work.iso;
     entry.updatedAt = work.iso;
     await repository.saveWaitlistEntry(entry);
     keepOpenUntil(work, entry.payBy);
@@ -996,6 +1007,7 @@ async function adjust(work: Working, entry: WaitlistEntry, units?: number, payDa
   }
   if (payDays !== undefined) {
     entry.payBy = new Date(work.now.getTime() + payDays * 86_400_000).toISOString();
+    entry.payFrom = work.iso;
     entry.remindedAt = null;
     keepOpenUntil(work, entry.payBy);
     said.push(`gave you until ${when(entry.payBy)} to pay`);
@@ -1335,6 +1347,7 @@ export async function shopWaitlist(repository: Repo, listings: readonly Listing[
       joinedAt: entry.createdAt,
       acceptedAt: holdsPlace(entry) ? entry.admittedAt ?? entry.updatedAt : null,
       dueAt: holdsPlace(entry) ? entry.payBy ?? null : null,
+      payFrom: holdsPlace(entry) ? payFromOf(entry) : null,
       requestedUnits: askedUnits(entry),
       unitsWas: entry.unitsWas ?? null,
     });
@@ -1409,6 +1422,7 @@ export async function rosterOf(
             waitingUnits: myWait >= 0 ? waiting[myWait]!.units : 0,
             unitsWas: (myPlace ?? (myWait >= 0 ? waiting[myWait] : null))?.unitsWas ?? null,
             dueAt: myPlace?.payBy ?? null,
+            payFrom: myPlace ? payFromOf(myPlace) : null,
           },
     seller: canRun ? await sellerSide(repository, orders) : null,
     waitlist: canRun
@@ -1419,6 +1433,7 @@ export async function rosterOf(
           joinedAt: entry.createdAt,
           acceptedAt: holdsPlace(entry) ? entry.admittedAt ?? entry.updatedAt : null,
           dueAt: holdsPlace(entry) ? entry.payBy ?? null : null,
+          payFrom: holdsPlace(entry) ? payFromOf(entry) : null,
           requestedUnits: askedUnits(entry),
           unitsWas: entry.unitsWas ?? null,
         }))

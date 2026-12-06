@@ -9,7 +9,7 @@ import { getRepository } from '../data/index.js';
 import { error, handler, json } from './http.js';
 import { notify, shopLink, storeCrew } from './notify.js';
 import {
-  askedUnits, editPreOrder, holdsPlace, isWaiting, reconcilePreOrder, rosterOf, sellerDecides, shopWaitlist,
+  askedUnits, editPreOrder, payFromOf, holdsPlace, isWaiting, reconcilePreOrder, rosterOf, sellerDecides, shopWaitlist,
   type PreOrderEdit, type SellerAction,
   roundRows,
 } from './preorder.js';
@@ -305,6 +305,7 @@ async function myWaitlist(request: HttpRequest, _context: InvocationContext) {
       // Where they stand, counting from 1; null once accepted.
       position: isWaiting(mine) ? waiting.findIndex((entry) => entry.id === mine.id) + 1 : null,
       dueAt: holdsPlace(mine) ? mine.payBy ?? null : null,
+      payFrom: holdsPlace(mine) ? payFromOf(mine) : null,
       joinedAt: mine.createdAt,
     });
   }
