@@ -668,6 +668,8 @@ export function ListingPage() {
                 canJoin={!data.isOwn}
                 shut={shut ? shopStatusMessage(shut) : null}
                 canRun={data.isOwn}
+                title={listing.title}
+                shopHandle={seller?.username ?? null}
                 onChange={(roster) => setData((prev) => (prev ? { ...prev, preOrder: roster, listing: withView(prev.listing, roster) } : prev))}
               />
             )}
@@ -909,6 +911,8 @@ function PreOrderPanel({
   canRun,
   onChange,
   shut = null,
+  title = '',
+  shopHandle = null,
 }: {
   listingId: string;
   roster: PreOrderRoster;
@@ -921,6 +925,10 @@ function PreOrderPanel({
   onChange: (roster: PreOrderRoster) => void;
   /** Why nobody can book right now: the shop is paused or closed. */
   shut?: string | null;
+  /** The item's name, for messages to people on the waitlist. */
+  title?: string;
+  /** The shop's handle, to message them as the shop. */
+  shopHandle?: string | null;
 }) {
   const view = roster.preOrder;
   const mine = roster.mine;
@@ -1034,7 +1042,8 @@ function PreOrderPanel({
       )}
 
       {canRun && view.state !== 'closed' && (
-        <PreOrderControls listingId={listingId} view={view} waitlist={roster.waitlist ?? []} seller={roster.seller ?? null} onChange={onChange} />
+        <PreOrderControls listingId={listingId} view={view} waitlist={roster.waitlist ?? []} seller={roster.seller ?? null} onChange={onChange}
+          message={{ item: title || 'this pre-order', as: shopHandle }} />
       )}
       {/* Closed, or past its cutoff with nothing left to decide: a new run, on this same listing. */}
       {canRun && (view.state === 'closed' || (Date.parse(view.cutoffAt) <= Date.now() && view.state !== 'deciding')) && (
@@ -1093,8 +1102,10 @@ function ReopenBookings({ listingId, onChange }: { listingId: string; onChange: 
  * Every one of these is told to the people in it by the server, so nothing
  * here has to say "remember to let your buyers know".
  */
-function PreOrderControls({ listingId, view, waitlist, seller, onChange }: {
+function PreOrderControls({ listingId, view, waitlist, seller, onChange, message }: {
   listingId: string;
+  /** The item's name and the shop's handle, for messages to people on the waitlist. */
+  message: { item: string; as: string | null };
   seller: PreOrderRoster['seller'];
   view: PreOrderRoster['preOrder'];
   /** Everybody waiting, oldest first, to accept or reject one at a time. */
@@ -1266,7 +1277,8 @@ function PreOrderControls({ listingId, view, waitlist, seller, onChange }: {
                     </div>
                     <WaitlistDecide entry={entry} name={entry.ref.name} busy={busy}
                       standardPay={waitlistPayLabel(view.waitlistPayHours).toLowerCase()}
-                      onDecide={(decision) => void run(() => api.decidePreOrder(listingId, decision))} />
+                      onDecide={(decision) => void run(() => api.decidePreOrder(listingId, decision))}
+                      message={{ ...message, listingId }} />
                   </div>
                 ))}
               </div>
