@@ -1608,6 +1608,8 @@ export interface WaitlistEntry extends BaseDocument {
   unitsWas?: number | null;
   /** When the seller last changed how many spots, or how long they have to pay. */
   changedAt?: string | null;
+  /** When the time to pay by `payBy` began: accepted, or the deadline last reset. */
+  payFrom?: string | null;
   /** Where they stood in line when last told, so a move up is told once. */
   toldPosition?: number | null;
 }

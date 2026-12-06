@@ -66,11 +66,11 @@ export function WaitlistDecide({ entry, name, standardPay, busy, onDecide, messa
     <div className="wldec">
       <div className="wldec__facts">
         <span className="wldec__spots">
-          <b>{entry.units} spot{entry.units === 1 ? '' : 's'}</b>
+          <b className="wldec__chip">🎟 {entry.units} spot{entry.units === 1 ? '' : 's'}</b>
           {entry.units < asked && <span className="faint"> · asked for {asked}</span>}
           {entry.unitsWas != null && entry.unitsWas !== entry.units && entry.unitsWas !== asked && <span className="faint"> · was {entry.unitsWas}</span>}
         </span>
-        {accepted && entry.dueAt && <PayClock dueAt={entry.dueAt} who="seller" />}
+        {accepted && entry.dueAt && <PayClock dueAt={entry.dueAt} fromAt={entry.payFrom} who="seller" size="sm" />}
       </div>
 
       {mode === 'message' && message ? (
@@ -111,7 +111,6 @@ export function WaitlistDecide({ entry, name, standardPay, busy, onDecide, messa
         <div className="wldec__acts">
           {accepted ? (
             <>
-              <span className="badge badge--ok">Awaiting payment</span>
               <button type="button" className="btn btn--ghost btn--sm" disabled={busy} onClick={() => begin('change')} aria-label={`Change ${name}'s spots or time to pay`}>
                 Change
               </button>

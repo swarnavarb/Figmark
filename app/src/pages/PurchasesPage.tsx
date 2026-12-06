@@ -136,7 +136,7 @@ export function PurchasesPage() {
                   {entry.unitsWas != null && entry.unitsWas !== entry.units && (
                     <span className="waitcard__tag">The seller changed your spots from {entry.unitsWas} to {entry.units}{entry.requestedUnits && entry.requestedUnits !== entry.unitsWas ? ` (you asked for ${entry.requestedUnits})` : ''}</span>
                   )}
-                  {entry.dueAt && <PayClock dueAt={entry.dueAt} />}
+                  {entry.dueAt && <PayClock dueAt={entry.dueAt} fromAt={entry.payFrom} size="sm" />}
                   <span className="itemneed itemneed--pay" aria-hidden="true">💳 Pay now →</span>
                 </>
               ) : (

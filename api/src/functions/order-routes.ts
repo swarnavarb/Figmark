@@ -47,7 +47,7 @@ import { actorName, gistOf, stars, toWhom } from '../../../shared/notifications.
 import { notify, orderNames, storeCrew } from './notify.js';
 import { openDisputeRecord } from './dispute-routes.js';
 import { acceptedPlace, adjustHeldCredit, heldCreditMinor, holdStock, placeOrder, preOrderBlock, releaseHold, repriceCheckout, returnKeptCredit, returnSpentStoreCredit, unavailableReason } from './placement.js';
-import { freedSpots, sellerDecides, slipRefundOpen, preOrderMoneyMoved, reconcilePreOrder } from './preorder.js';
+import { freedSpots, sellerDecides, slipRefundOpen, preOrderMoneyMoved, reconcilePreOrder, payFromOf } from './preorder.js';
 import { releaseWindow } from '../../../shared/preorder.js';
 import { error, handler, json } from './http.js';
 import { callOffOrder } from './call-off.js';
@@ -340,12 +340,14 @@ async function checkout(request: HttpRequest, _context: InvocationContext) {
   let heldUntil: string | null = null;
   // Spots the seller accepted this buyer for off a pre-order's waitlist: when they must be paid for by.
   let acceptedPayBy: string | null = null;
+  let acceptedPayFrom: string | null = null;
   if (order.placedAt === null) {
     let listing = await repository.getListing(order.listingId);
     if (listing && blockedByHold(listing, order)) heldUntil = soonestHoldEnd(listing, order.id);
     if (listing?.preOrder) listing = (await reconcilePreOrder(repository, listing)).listing;
     const place = await acceptedPlace(repository, listing, order.buyerId);
     acceptedPayBy = place?.payBy ?? null;
+    acceptedPayFrom = place ? payFromOf(place) : null;
     unavailable = unavailableReason(listing, order, { accepted: Boolean(place) })
       ?? shopRefusal((await repository.getUserById(order.sellerId))?.sellerProfile?.orderStatus)
       ?? (listing ? await preOrderBlock(repository, listing, order) : null);
@@ -418,6 +420,8 @@ async function checkout(request: HttpRequest, _context: InvocationContext) {
     heldUntil,
     /** Accepted off a pre-order's waitlist: the deadline to pay for the spots held for them. */
     acceptedPayBy,
+    /** When that time to pay began. */
+    acceptedPayFrom,
     /** Buyer Protection: Figmark holds the payment until the buyer has the item. */
     protectionFeeMinor: protectionFeeMinor(totalMinor, protectionFlat),
     /** False when no community manager could be assigned - neither party, and available. */
