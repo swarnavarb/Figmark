@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { AWAITING_LOT_ID, DIRECT_LOT_ID, asBuyerSees, inLot, isDirect, lotIsDone, lotPhase } from '../../../shared/fulfilment.js';
 import type { Listing, Lot, Order, StageEvent, User } from '../../../shared/models.js';
-import { preOrderBlock, repriceCheckout, unavailableReason } from './placement.js';
+import { acceptedPlace, preOrderBlock, repriceCheckout, unavailableReason } from './placement.js';
 import {
   BUILT_IN_ROUTE, coarseStage, currentStepOf, learnedStepDays, lotNo, lotNumberFrom, lotRefOf, itemStepOn, lotEndIndex, lotOffset, normaliseSteps, routeJoinsLot, routeOf, sameSteps, stepForStage, stepId, type LotRoute, type StageIcon, type StepAssignee, type StepSide, type StepTrigger, type TrackingRoute, ticksOf
 } from '../../../shared/routes.js';
@@ -1118,7 +1118,8 @@ async function myItems(request: HttpRequest, _context: InvocationContext) {
   for (const order of orders) {
     if (order.placedAt !== null) continue;
     const listing = listingOf.get(order.listingId) ?? null;
-    unavailableOf.set(order.id, unavailableReason(listing, order) ?? (listing ? await preOrderBlock(repository, listing, order) : null));
+    const accepted = Boolean(await acceptedPlace(repository, listing, order.buyerId));
+    unavailableOf.set(order.id, unavailableReason(listing, order, { accepted }) ?? (listing ? await preOrderBlock(repository, listing, order) : null));
     if (listing) await repriceCheckout(repository, order, listing).catch(() => false);
   }
 

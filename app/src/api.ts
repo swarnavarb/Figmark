@@ -554,6 +554,8 @@ export interface ShopWaitlistGroup {
   currency: string;
   /** Set once bookings have closed: decide by then, or the rest are rejected. */
   decideBy: string | null;
+  /** The pre-order's standard time to pay after accepting, in hours after bookings close. */
+  waitlistPayHours?: number;
   waiting: WaitlistEntry[];
   accepted: WaitlistEntry[];
 }
@@ -567,6 +569,10 @@ export interface MyWaitlistEntry {
   priceMinor: number;
   currency: string;
   units: number;
+  /** How many they asked for: the seller may accept fewer. */
+  requestedUnits?: number;
+  /** What the seller changed their spots from, or null when unchanged. */
+  unitsWas?: number | null;
   /** The seller accepted them: they have until `dueAt` to buy. */
   accepted: boolean;
   /** Where they stand, from 1; null once accepted. */
@@ -585,6 +591,10 @@ export interface WaitlistEntry {
   acceptedAt: string | null;
   /** When an accepted place must be bought by. */
   dueAt: string | null;
+  /** How many they asked for: the seller can accept fewer, never more. */
+  requestedUnits?: number;
+  /** What the seller last changed the spots from, or null when never. */
+  unitsWas?: number | null;
 }
 
 export interface PreOrderRoster {
@@ -602,6 +612,12 @@ export interface PreOrderRoster {
     waitlisted: number | null;
     /** Spots they were accepted for and have not bought yet. */
     acceptedUnits?: number;
+    /** How many they asked for when they joined the waitlist. */
+    requestedUnits?: number;
+    /** Spots they are waiting for now - fewer than asked when the seller changed it. */
+    waitingUnits?: number;
+    /** What the seller changed their spots from, or null when unchanged. */
+    unitsWas?: number | null;
     /** When an accepted place must be bought by. */
     dueAt: string | null;
   } | null;
@@ -994,6 +1010,8 @@ export interface Checkout {
   holdUntil?: string | null;
   /** Somebody else is paying for it right now: when their hold ends, if they do not pay. */
   heldUntil?: string | null;
+  /** Accepted off a pre-order's waitlist: the deadline to pay for the spots held for them. */
+  acceptedPayBy?: string | null;
   /** Buyer Protection: Figmark holds the payment until the buyer has the item, for this fee. */
   protectionFeeMinor: number;
   /** False when no community manager can be assigned to it right now. */
@@ -3399,7 +3417,9 @@ export const api = {
     | { action: 'proceed' }
     | { action: 'cancel'; reason?: string }
     | { action: 'extend' | 'reopen'; cutoffAt: string }
-    | { action: 'admit' | 'dismiss'; entryId?: string }) =>
+    | { action: 'admit'; entryId?: string; payDays?: number; units?: number }
+    | { action: 'dismiss'; entryId?: string }
+    | { action: 'adjust'; entryId: string; units?: number; payDays?: number }) =>
     post<PreOrderRoster>(`/listings/${encodeURIComponent(id)}/preorder/decide`, body),
 
   activity: () => request<ActivityResponse>('/me/activity'),

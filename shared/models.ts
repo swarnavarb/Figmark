@@ -1598,6 +1598,16 @@ export interface WaitlistEntry extends BaseDocument {
   paidOrderIds?: string[];
   /** Why it was turned away: by the seller, or the payment window ran out. */
   rejectedWhy?: 'seller' | 'auto' | 'lapsed' | null;
+  /**
+   * How many spots the buyer asked for when they joined. The seller can accept
+   * them for fewer - never more - and change it again until they pay. Absent on
+   * entries made before sellers could change it: `units` was what they asked for.
+   */
+  requestedUnits?: number | null;
+  /** What `units` was before the seller last changed it, so both sides can be told. */
+  unitsWas?: number | null;
+  /** When the seller last changed how many spots, or how long they have to pay. */
+  changedAt?: string | null;
   /** Where they stood in line when last told, so a move up is told once. */
   toldPosition?: number | null;
 }

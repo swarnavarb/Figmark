@@ -44,6 +44,8 @@ import { AFFILIATE_PARAM } from '@shared/affiliate';
 import { shopBadge, useShareSheet, type ShareSpec } from '../components/ShareKit';
 import { themeOf } from '../components/momentCard';
 import { ShopDriveBanner, SpreadNudge, SpreadStudio } from '../components/SpreadKit';
+import { PayClock } from '../components/PayClock';
+import { WaitlistDecide } from '../components/WaitlistDecide';
 import '../styles/ListingPage.css';
 
 /** What each verification tier means, in a line. */
@@ -81,8 +83,8 @@ export function ListingPage() {
   const [action, setAction] = useState<{ text: string; ok: boolean } | null>(null);
   const [quantity, setQuantity] = useState(1);
   const { confirm, dialog: confirmDialog } = useConfirm();
-  // The most that can be bought right now, worked out further down; read when buying.
-  const maxQuantityRef = useRef(20);
+  // How many the buy button buys, as drawn - worked out further down; read when buying.
+  const qtyRef = useRef(1);
   /** The offer whose details and terms are open, from the row or the wholesale callout. */
   const [busy, setBusy] = useState(false);
   /** On a listing sold piece by piece, "Pick & buy" (or the shop's "See the listings") opens the photo to pick from, as a popup. */
@@ -205,7 +207,7 @@ export function ListingPage() {
   const buy = () =>
     byPiece ? openBoard() : run('', async () => {
       haptic();
-      const placed = await api.order(listing.id, Math.min(quantity, maxQuantityRef.current), via, ref, fromPost);
+      const placed = await api.order(listing.id, qtyRef.current, via, ref, fromPost);
       navigate(`/order/${placed.order.id}`);
     });
   // Pieces ticked on the photo: one checkout for all of them, or the cart.
@@ -227,7 +229,7 @@ export function ListingPage() {
   const addToCart = () =>
     byPiece ? openBoard() : run('', async () => {
       haptic();
-      await api.order(listing.id, Math.min(quantity, maxQuantityRef.current), via, ref, fromPost);
+      await api.order(listing.id, qtyRef.current, via, ref, fromPost);
       window.dispatchEvent(new Event('figmark:cart'));
       toast(`${listing.title} is in your cart.`, 'ok');
     });
@@ -276,8 +278,10 @@ export function ListingPage() {
       : 20
     : isMultiple(listing) ? 20 : Math.min(20, listing.quantityAvailable);
   // Never more than can be bought: a stepper left at 3 when 2 are free is a dead end at checkout.
-  const qty = Math.min(quantity, maxQuantity);
-  maxQuantityRef.current = maxQuantity;
+  // Accepted off the waitlist: exactly the spots the seller accepted, no more and no fewer.
+  const acceptedUnits = accepted ? Math.max(1, pre?.mine?.acceptedUnits ?? 1) : 0;
+  const qty = accepted ? acceptedUnits : Math.min(quantity, maxQuantity);
+  qtyRef.current = qty;
   const waitlistMode = preMode === 'waitlist';
   // Bookings closed, paused, or full with nobody more taken: nothing to buy.
   const bookingsClosed = preMode === 'closed' || preMode === 'deciding' || preMode === 'full' || preMode === 'held';
@@ -424,7 +428,13 @@ export function ListingPage() {
       ) : byPiece && !shut ? null : (
         <div className="buybox__acts">
           {/* More than one to be had: how many, before the checkout opens. */}
-          {maxQuantity > 1 && !byPiece && !bookingsClosed && (
+          {accepted && !byPiece && acceptedUnits > 1 && (
+            <span className="qtystep qtystep--fixed" role="note" aria-label={`${acceptedUnits} spots, as the seller accepted`}
+              title="The seller accepted you for exactly this many">
+              <b>{acceptedUnits}</b>
+            </span>
+          )}
+          {!accepted && maxQuantity > 1 && !byPiece && !bookingsClosed && (
             <span className="qtystep" role="group" aria-label="Quantity">
               <button type="button" onClick={() => setQuantity(Math.max(1, qty - 1))}
                 disabled={busy || qty <= 1} aria-label="One fewer">−</button>
@@ -472,8 +482,23 @@ export function ListingPage() {
         <PriceMath price={linePrice} quantity={qty} unitMinor={Math.max(100, listing.priceMinor - linkOff)} currency={listing.currency}
           fills={fills} spot={Boolean(listing.preOrder)} fillAt={pre?.preOrder.fillThreshold} />
       )}
-      {accepted && pre?.mine?.dueAt && (
-        <p className="notice notice--warn buybox__dibs">⏰ <b>The seller accepted you.</b> Pay for {pre.mine.acceptedUnits === 1 ? 'your spot' : `your ${pre.mine.acceptedUnits} spots`} by <b>{formatDateTime(pre.mine.dueAt)}</b>, or {pre.mine.acceptedUnits === 1 ? 'it goes' : 'they go'} to the next buyer.</p>
+      {accepted && pre?.mine && (
+        <div className="notice notice--warn buybox__dibs buybox__accepted">
+          <span>
+            ⏰ <b>The seller accepted you for exactly {acceptedUnits === 1 ? '1 spot' : `${acceptedUnits} spots`}.</b>{' '}
+            {pre.mine.dueAt
+              ? <>Pay by <b>{formatDateTime(pre.mine.dueAt)}</b>, or {acceptedUnits === 1 ? 'it goes' : 'they go'} to the next buyer.</>
+              : 'Pay now to keep it.'}
+          </span>
+          {pre.mine.unitsWas != null && pre.mine.unitsWas !== acceptedUnits && (
+            <span className="faint">
+              The seller changed your spots from {pre.mine.unitsWas} to {acceptedUnits}
+              {pre.mine.requestedUnits && pre.mine.requestedUnits !== pre.mine.unitsWas ? ` - you asked for ${pre.mine.requestedUnits}` : ''}.
+              They can change it until you pay.
+            </span>
+          )}
+          {pre.mine.dueAt && <PayClock dueAt={pre.mine.dueAt} />}
+        </div>
       )}
       {/* Nobody can buy right now, but the items in the photo can still be looked at. */}
       {byPiece && photos[0] && !data.isOwn && (!buyable || shut) && (
@@ -993,14 +1018,18 @@ function PreOrderPanel({
         </p>
       )}
       {mine?.accepted && (
-        <p className="notice notice--warn pocard__urgent">
-          <b>The seller accepted you - pay{mine.dueAt ? ` by ${formatDateTime(mine.dueAt)}` : ' now'}.</b> {(mine.acceptedUnits ?? 1) === 1 ? 'Your spot is' : `Your ${mine.acceptedUnits} spots are`} held, not booked: it counts once the seller has
-          your payment. If you do not pay in time, it goes to the next buyer on the waitlist.
-        </p>
+        <div className="notice notice--warn pocard__urgent">
+          <p style={{ margin: 0 }}>
+            <b>The seller accepted you - pay{mine.dueAt ? ` by ${formatDateTime(mine.dueAt)}` : ' now'}.</b> {(mine.acceptedUnits ?? 1) === 1 ? 'Your spot is' : `Your ${mine.acceptedUnits} spots are`} held, not booked: it counts once the seller has
+            your payment. If you do not pay in time, it goes to the next buyer on the waitlist.
+          </p>
+          {mine.dueAt && <PayClock dueAt={mine.dueAt} />}
+        </div>
       )}
       {mine?.waitlisted && (
         <p className="notice notice--info">
-          You are #{mine.waitlisted} on the waitlist. The seller accepts in order - you are told when you move up.
+          You are #{mine.waitlisted} on the waitlist{(mine.waitingUnits ?? 0) > 1 ? ` for ${mine.waitingUnits} spots` : ''}. The seller accepts in order - you are told when you move up.
+          {mine.unitsWas != null && mine.unitsWas !== mine.waitingUnits && ` The seller changed your request from ${mine.unitsWas} to ${mine.waitingUnits} spot${mine.waitingUnits === 1 ? '' : 's'}.`}
         </p>
       )}
 
@@ -1207,7 +1236,8 @@ function PreOrderControls({ listingId, view, waitlist, seller, onChange }: {
           {waitlist.length > 0 ? (
             <>
               <p className="powait__hint">
-                Accept someone and they have until {view.waitlistPayHours ? waitlistPayLabel(view.waitlistPayHours).toLowerCase() : 'bookings close'} to pay - it counts as booked once you have the money.
+                Accept someone - for the spots they asked for or fewer - and choose how many days they get to pay; it counts as booked once you have the money.
+                You can change their spots or time to pay until they pay.
                 If they don&apos;t pay in time the spot goes back on its own; reject someone and it goes to the next in line.
               </p>
               {waitingCount > 1 && (
@@ -1229,32 +1259,14 @@ function PreOrderControls({ listingId, view, waitlist, seller, onChange }: {
                     <div className="powait__who">
                       <PersonLink party={entry.ref} className="roster__name" />
                       <span className="faint">
-                        {entry.units > 1 ? `${entry.units} spots · ` : ''}
                         {entry.acceptedAt
-                          ? `Accepted · pays by ${entry.dueAt ? formatDateTime(entry.dueAt) : 'soon'}`
+                          ? 'Accepted · waiting for their payment'
                           : `#${index + 1 - waitlist.filter((e) => e.acceptedAt).length} in line · joined ${timeAgo(entry.joinedAt)}`}
                       </span>
                     </div>
-                    {entry.acceptedAt ? (
-                      <div className="powait__acts">
-                        <span className="badge badge--ok">Awaiting payment</span>
-                        <button className="btn btn--ghost btn--sm" disabled={busy} aria-label={`Reject ${entry.ref.name}`}
-                          onClick={() => void run(() => api.decidePreOrder(listingId, { action: 'dismiss', entryId: entry.id }))}>
-                          Reject
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="powait__acts">
-                        <button className="btn btn--sm" disabled={busy} aria-label={`Accept ${entry.ref.name}`}
-                          onClick={() => void run(() => api.decidePreOrder(listingId, { action: 'admit', entryId: entry.id }))}>
-                          <Icon name="check" size={13} /> Accept
-                        </button>
-                        <button className="btn btn--ghost btn--sm" disabled={busy} aria-label={`Reject ${entry.ref.name}`}
-                          onClick={() => void run(() => api.decidePreOrder(listingId, { action: 'dismiss', entryId: entry.id }))}>
-                          Reject
-                        </button>
-                      </div>
-                    )}
+                    <WaitlistDecide entry={entry} name={entry.ref.name} busy={busy}
+                      standardPay={waitlistPayLabel(view.waitlistPayHours).toLowerCase()}
+                      onDecide={(decision) => void run(() => api.decidePreOrder(listingId, decision))} />
                   </div>
                 ))}
               </div>

@@ -8,10 +8,10 @@ import { BuyerLotBox, ItemRow, LotPeek, ShelfTrack } from '../components/BuyerLo
 import { Modal } from '../components/LotFields';
 import { EmptyState, ErrorNotice, Thumb } from '../components/ui';
 import { ItemCard, PriceChangeNote, Svg } from '../components/ListingBlocks';
-import { formatDateTime, formatMoney, timeAgo } from '../format';
+import { formatMoney, timeAgo } from '../format';
 import { useToast } from '../components/Feedback';
 import { SkelCards } from '../components/PageSkeletons';
-import { useNow } from '../clock';
+import { PayClock } from '../components/PayClock';
 
 type Item = ItemGroup['items'][number];
 
@@ -132,12 +132,20 @@ export function PurchasesPage() {
               <span className="faint">{entry.shopName} · {formatMoney(entry.priceMinor, entry.currency)}{entry.units > 1 ? ` × ${entry.units}` : ''}</span>
               {entry.accepted ? (
                 <>
-                  <span className="waitcard__tag waitcard__tag--ok">✓ Accepted - pay for {entry.units === 1 ? 'your spot' : `your ${entry.units} spots`}, or {entry.units === 1 ? 'it goes' : 'they go'} to the next buyer</span>
+                  <span className="waitcard__tag waitcard__tag--ok">✓ Accepted - pay for exactly {entry.units === 1 ? '1 spot' : `${entry.units} spots`}, or {entry.units === 1 ? 'it goes' : 'they go'} to the next buyer</span>
+                  {entry.unitsWas != null && entry.unitsWas !== entry.units && (
+                    <span className="waitcard__tag">The seller changed your spots from {entry.unitsWas} to {entry.units}{entry.requestedUnits && entry.requestedUnits !== entry.unitsWas ? ` (you asked for ${entry.requestedUnits})` : ''}</span>
+                  )}
                   {entry.dueAt && <PayClock dueAt={entry.dueAt} />}
                   <span className="itemneed itemneed--pay" aria-hidden="true">💳 Pay now →</span>
                 </>
               ) : (
-                <span className="waitcard__tag">#{entry.position} on the waitlist · joined {timeAgo(entry.joinedAt)}</span>
+                <>
+                  <span className="waitcard__tag">#{entry.position} on the waitlist · joined {timeAgo(entry.joinedAt)}</span>
+                  {entry.unitsWas != null && entry.unitsWas !== entry.units && (
+                    <span className="waitcard__tag">The seller changed your request from {entry.unitsWas} to {entry.units} spot{entry.units === 1 ? '' : 's'}</span>
+                  )}
+                </>
               )}
             </span>
             <span className="waitcard__go" aria-hidden="true">→</span>
@@ -326,27 +334,6 @@ function ItemNeed({ item, onPayMore }: { item: Item; onPayMore: () => void }) {
     );
   }
   return null;
-}
-
-/** "Time left to pay" for a place held off a waitlist, ticking down. */
-function PayClock({ dueAt }: { dueAt: string }) {
-  const due = Date.parse(dueAt);
-  const now = useNow(1000);
-  const left = Math.max(0, due - now);
-  const urgent = left < 6 * 3_600_000;
-  const days = Math.floor(left / 86_400_000);
-  const hours = Math.floor((left % 86_400_000) / 3_600_000);
-  const minutes = Math.floor((left % 3_600_000) / 60_000);
-  const seconds = Math.floor((left % 60_000) / 1000);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const text = left === 0
-    ? 'Time is up'
-    : days > 0 ? `${days}d ${hours}h ${pad(minutes)}m left` : `${hours}h ${pad(minutes)}m ${pad(seconds)}s left`;
-  return (
-    <span className={`payclock${urgent ? ' is-urgent' : ''}`} role="timer" aria-label={`${text} to pay, until ${formatDateTime(dueAt)}`}>
-      ⏱ <b>{text}</b> <span className="faint">to pay · by {formatDateTime(dueAt)}</span>
-    </span>
-  );
 }
 
 /**
