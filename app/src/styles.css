@@ -2806,6 +2806,7 @@ a.ins__name:hover, a.ins__who:hover { color: var(--accent-text); }
   transition: transform var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease);
 }
 .silkcta:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(236, 72, 153, 0.45); }
+.silkcta:disabled { opacity: 0.55; cursor: not-allowed; transform: none; box-shadow: none; }
 .silkcta__label { font-size: var(--t-sm); font-weight: var(--w-bold); }
 .silkcta__note { font-size: var(--t-2xs); opacity: 0.85; }
 
