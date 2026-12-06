@@ -6188,14 +6188,19 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
    gap is folded into each span. */
 .grid.qgrid.is-masonry { position: relative; grid-auto-rows: 2px; row-gap: 0; align-items: start; }
 
-/* "More from <shop>" in a hole masonry cannot fill (GapTile): it takes the
-   hole's whole height, quieter than a card so it reads as an aside. */
+/* A hole masonry cannot fill (GapTile): laid over the hole's grid lines with
+   position: absolute, so it takes no part in placing the cards and cannot
+   push the shelf below it down (which made the hole, and the tile, grow on
+   every scroll). Quieter than a card so it reads as an aside. */
 .qgap {
-  align-self: stretch; display: flex; flex-direction: column; justify-content: center; gap: var(--s2);
-  padding: var(--s3); border-radius: var(--r-lg); text-decoration: none; color: var(--text);
+  position: absolute; inset: 0; overflow: hidden;
+  display: flex; flex-direction: column; justify-content: center; gap: var(--s3);
+  padding: var(--s3); border-radius: var(--r-lg); color: var(--text);
   border: 1.5px dashed var(--border); background: var(--surface);
   animation: qloot-in 460ms var(--ease) backwards;
 }
+.qgap--trend { justify-content: flex-start; }
+.qgap__shop { display: flex; flex-direction: column; gap: var(--s2); flex: none; text-decoration: none; color: inherit; }
 .qgap__head { display: grid; gap: 1px; min-width: 0; }
 .qgap__kicker { font-size: var(--t-2xs); color: var(--text-faint); font-weight: var(--w-semi); letter-spacing: 0.06em; text-transform: uppercase; }
 .qgap__name { font-size: var(--t-sm); font-weight: var(--w-semi); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -6204,6 +6209,30 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 .thumb.qgap__pic { aspect-ratio: 1; border-radius: var(--r-sm); overflow: hidden; font-size: var(--t-2xs); }
 .qgap__empty { font-size: var(--t-2xs); color: var(--text-faint); }
 .qgap__go { font-size: var(--t-2xs); font-weight: var(--w-semi); color: var(--violet-text); }
+
+/* What is trending in this feed, under the shop in a tall hole: as many rows
+   as fit (TREND_ROW in FeedPage.tsx is a row's height, its gap included). */
+.qtrend { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--s2); padding-top: var(--s3); border-top: 1px solid var(--border); }
+.qtrend__title { display: inline-flex; align-items: center; gap: 4px; height: 16px; }
+.qtrend__title svg { color: var(--coral); }
+.qtrend__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.qtrend__row {
+  display: flex; align-items: center; gap: var(--s2); height: 40px; padding: 0 4px; margin: 0 -4px;
+  border-radius: var(--r-sm); text-decoration: none; color: var(--text);
+  transition: background var(--dur-1) var(--ease);
+}
+.qtrend__row:hover { background: var(--surface-hover); }
+.qtrend__rank { flex: none; width: 12px; font-size: var(--t-2xs); font-weight: var(--w-bold); color: var(--text-faint); font-variant-numeric: tabular-nums; text-align: center; }
+.thumb.qtrend__pic { flex: none; width: 32px; height: 32px; border-radius: 6px; overflow: hidden; font-size: calc(9px * var(--text-scale)); }
+.qtrend__text { display: grid; min-width: 0; line-height: 1.25; }
+.qtrend__name { font-size: var(--t-2xs); font-weight: var(--w-semi); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qtrend__price { font-size: var(--t-2xs); color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.qtrend__cats { display: flex; flex-wrap: wrap; gap: 4px; margin-top: auto; }
+.qtrend__cat {
+  padding: 3px 8px; border-radius: 999px; border: 1px solid var(--border);
+  font-size: var(--t-2xs); color: var(--text-dim); text-decoration: none; white-space: nowrap;
+}
+.qtrend__cat:hover { color: var(--text); border-color: var(--text-faint); }
 .qloot {
   --qr: var(--border); --qr-glow: transparent; --qr-text: var(--violet-text);
   display: flex; flex-direction: column; position: relative; overflow: hidden;
