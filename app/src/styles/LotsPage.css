@@ -15,11 +15,6 @@
   font-size: var(--t-2xs); font-weight: var(--w-semi); letter-spacing: 0.06em;
   color: var(--text-dim); font-variant-numeric: tabular-nums;
 }
-.lothero__state {
-  padding: 3px 10px; border-radius: var(--r-pill);
-  font-size: var(--t-2xs); font-weight: var(--w-semi); letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
 .lothero__line { margin: 0; font-size: var(--t-xs); color: var(--text-faint); }
 .lothero__bar { height: 3px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
 .lotnav {
@@ -119,11 +114,6 @@
 @media (prefers-reduced-motion: reduce) {
   .lothero__pulse { animation: none; }
 }
-.lothero__now .lothero__state {
-  flex: 1; min-width: 0; padding: 0; background: none;
-  font-size: var(--t-sm); font-weight: var(--w-semi); letter-spacing: 0; text-transform: none;
-  color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
 .lothero__step { flex: none; font-family: var(--mono); font-size: var(--t-xs); color: var(--text-faint); }
 .lothero .lothero__bar { height: 6px; border-radius: var(--r-pill); background: rgba(255, 255, 255, 0.07); }
 .lothero__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); }
@@ -188,3 +178,63 @@
 /* How long the lot has sat on its step, against how long it usually takes. */
 .lothero__pace { margin: 0; font-size: var(--t-xs); color: var(--text-faint); font-variant-numeric: tabular-nums; }
 .lothero__pace.is-late { color: var(--warn); font-weight: var(--w-semi); }
+
+/*
+ * A lot, made plain. One colour per state, carried by the badge, the bar
+ * and the edge of the card: amber filling, blue moving, green delivered.
+ * Below it, the one next thing to do, with its button.
+ */
+.lothero { --hue: 96 165 250; gap: 12px; padding: var(--s4); }
+.lothero--moving { --hue: 96 165 250; }
+.lothero--filling { --hue: 251 191 36; }
+.lothero--done { --hue: 52 211 153; }
+.lothero {
+  background: linear-gradient(160deg, var(--surface-2), var(--surface));
+  box-shadow: inset 4px 0 0 rgb(var(--hue)), inset 0 0 0 1px rgb(var(--hue) / 0.22);
+}
+.lothero__top { align-items: center; }
+.lothero__top .lothero__id {
+  margin-top: 0; padding: 2px 8px; border: 0; background: rgba(255, 255, 255, 0.06);
+  font-size: var(--t-2xs); color: var(--text-faint); letter-spacing: 0.04em;
+}
+.lothero__now { gap: 10px; }
+.lothero__badge {
+  display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 70%;
+  padding: 5px 12px; border-radius: var(--r-pill);
+  background: rgb(var(--hue) / 0.16); color: rgb(var(--hue));
+  font-size: var(--t-md); font-weight: var(--w-bold);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.lothero__step { flex: 1; font-family: inherit; font-size: var(--t-sm); color: var(--text-dim); }
+.lothero .lothero__bar { height: 8px; }
+.lothero .lothero__bar span { background: rgb(var(--hue)); }
+
+.lothero__next {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--s3);
+  padding: 12px 14px; border-radius: var(--r-lg);
+  background: rgb(var(--hue) / 0.10); box-shadow: inset 0 0 0 1px rgb(var(--hue) / 0.28);
+}
+.lothero__nexttext { display: grid; gap: 2px; min-width: 0; font-size: var(--t-sm); color: var(--text); line-height: 1.35; }
+.lothero__nextlabel {
+  font-size: var(--t-2xs); font-weight: var(--w-bold); letter-spacing: 0.08em; text-transform: uppercase;
+  color: rgb(var(--hue));
+}
+.lothero__cta {
+  flex: none; border: 0; background: rgb(var(--hue)); color: #0b0d12; font-weight: var(--w-bold);
+}
+.lothero__cta:hover:not(:disabled) { filter: brightness(1.08); }
+
+.lothero__foot { gap: var(--s2) var(--s3); }
+.lothero__line { font-size: var(--t-sm); color: var(--text-dim); }
+.lothero__tools { display: inline-flex; gap: var(--s3); }
+.lothero__link {
+  padding: 4px 0; border: 0; background: none; cursor: pointer;
+  font: inherit; font-size: var(--t-xs); font-weight: var(--w-semi); color: var(--text-dim);
+}
+.lothero__link:hover:not(:disabled) { color: var(--text); }
+
+/* Five sections, one row, always: no tab left alone on a second line. */
+.lotnav { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 520px) {
+  .lotnav__tab { padding: 7px 2px; }
+}
