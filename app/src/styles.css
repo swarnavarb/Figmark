@@ -4338,170 +4338,13 @@ a.psheet__row:hover { background: var(--surface-hover); }
 .alloc__nums small { color: var(--text-faint); }
 
 /* The avatar menu. */
-.pmenu { position: relative; }
-/* The avatar: a press that gives, and a lit ring that turns while its menu is open. */
-.pmenu__btn {
-  position: relative; display: grid; padding: 2px; border: 0; border-radius: 50%; background: var(--grad-hero); cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  transition: transform 160ms var(--ease-out), box-shadow 240ms var(--ease-out);
-}
-.pmenu__btn:active { transform: scale(0.92); }
-.pmenu__btn::before {
-  content: ''; position: absolute; inset: -4px; border-radius: 50%; pointer-events: none;
-  background: conic-gradient(from 0deg, var(--violet), var(--pink), var(--coral), var(--acid), var(--violet));
-  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
-  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
-  opacity: 0; transform: scale(0.85);
-  transition: opacity 220ms var(--ease-out), transform 320ms var(--ease-out);
-}
-.pmenu__btn.is-open { box-shadow: 0 0 0 4px rgba(236, 72, 153, 0.14), 0 6px 22px -6px rgba(236, 72, 153, 0.7); }
-.pmenu__btn.is-open::before { opacity: 1; transform: scale(1); animation: pmenu-ring 3.2s linear infinite; }
-@keyframes pmenu-ring { to { rotate: 360deg; } }
-
-/* The panel: frosted, lit from its top corner, unfolding out of the avatar
-   and folding back into it. Its rows rise in one after another. */
-.pmenu__panel {
-  position: absolute; right: 0; top: calc(100% + 10px); z-index: var(--z-header); width: min(312px, calc(100vw - 24px));
-  display: grid; gap: 4px; padding: 8px; border-radius: 22px; isolation: isolate;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.05), transparent 120px),
-    color-mix(in srgb, var(--surface) 90%, transparent);
-  -webkit-backdrop-filter: blur(22px) saturate(160%); backdrop-filter: blur(22px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 2px 6px rgba(0, 0, 0, 0.25),
-    0 28px 70px -18px rgba(0, 0, 0, 0.7),
-    0 18px 50px -30px rgba(236, 72, 153, 0.55);
-  transform-origin: calc(100% - 18px) -6px;
-  animation: pmenu-in 360ms var(--ease-out) both;
-  max-height: calc(100vh - 80px); max-height: calc(100dvh - 80px); overflow: auto; overscroll-behavior: contain;
-  scrollbar-width: none;
-}
-.pmenu__panel::-webkit-scrollbar { display: none; }
-.pmenu__panel[data-state='closed'] { pointer-events: none; animation: pmenu-out 160ms cubic-bezier(0.4, 0, 1, 1) both; }
-@keyframes pmenu-in { from { opacity: 0; transform: translateY(-10px) scale(0.9); } }
-@keyframes pmenu-out { to { opacity: 0; transform: translateY(-6px) scale(0.95); } }
-.pmenu__glow {
-  position: absolute; z-index: -1; top: -90px; right: -70px; width: 240px; height: 200px; pointer-events: none;
-  background: radial-gradient(closest-side, rgba(236, 72, 153, 0.28), rgba(124, 58, 237, 0.14) 55%, transparent);
-  filter: blur(6px);
-  animation: pmenu-glow 900ms var(--ease-out) both;
-}
-@keyframes pmenu-glow { from { opacity: 0; transform: scale(0.6); } }
-.pmenu__panel[data-state='open'] > :not(.pmenu__glow) { animation: pmenu-rise 420ms var(--ease-out) backwards; animation-delay: calc(40ms + var(--d, 12) * 26ms); }
-.pmenu__panel > :nth-child(2) { --d: 0; }
-.pmenu__panel > :nth-child(3) { --d: 1; }
-.pmenu__panel > :nth-child(4) { --d: 2; }
-.pmenu__panel > :nth-child(5) { --d: 4; }
-.pmenu__panel > :nth-child(6) { --d: 5; }
-.pmenu__panel > :nth-child(7) { --d: 6; }
-.pmenu__panel > :nth-child(8) { --d: 7; }
-.pmenu__panel > :nth-child(9) { --d: 8; }
-.pmenu__panel > :nth-child(10) { --d: 9; }
-.pmenu__panel > :nth-child(11) { --d: 10; }
-.pmenu__panel > :nth-child(12) { --d: 11; }
-@keyframes pmenu-rise { from { opacity: 0; transform: translateY(8px); } }
-.pmenu__card {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center;
-  padding: 12px; border-radius: 16px; color: var(--text); text-decoration: none;
-  background: linear-gradient(135deg, rgba(124, 58, 237, 0.16), rgba(236, 72, 153, 0.08) 60%, transparent), var(--surface-2);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
-  transition: background 160ms ease, transform 160ms var(--ease-out);
-}
-.pmenu__card > :first-child { border-radius: 50%; box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px rgba(236, 72, 153, 0.5); }
-.pmenu__card:hover { background: linear-gradient(135deg, rgba(124, 58, 237, 0.22), rgba(236, 72, 153, 0.12) 60%, transparent), var(--surface-hover); }
-.pmenu__card:active, .pmenu__pro:active { transform: scale(0.98); }
-.pmenu__card .pmenu__arrow, .pmenu__pro .pmenu__arrow, .pmenu__item .pmenu__arrow { transition: transform 200ms var(--ease-out); }
-.pmenu__card:hover .pmenu__arrow, .pmenu__pro:hover .pmenu__arrow { transform: translateX(3px); }
-.pmenu__id { display: grid; gap: 2px; min-width: 0; }
-.pmenu__id b { display: flex; align-items: center; gap: 6px; font-size: var(--t-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pmenu__id small { color: var(--text-faint); font-size: var(--t-xs); }
-.pmenu__arrow { color: var(--text-faint); font-size: var(--t-lg); line-height: 1; }
-.pmenu__pro {
-  position: relative; overflow: hidden; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center;
-  padding: 10px 12px; border-radius: 14px; text-decoration: none; color: var(--gold-ink);
-  background:
-    repeating-linear-gradient(115deg, rgba(255, 255, 255, 0.12) 0 2px, transparent 2px 14px),
-    linear-gradient(100deg, var(--gold-text), var(--gold) 45%, var(--pink));
-  transition: transform 140ms ease, box-shadow 140ms ease;
-}
-.pmenu__pro:hover { transform: translateY(-1px); box-shadow: 0 8px 20px -10px var(--pink); }
-/* A single sheen crosses the Pro card as the menu opens, and again on hover. */
-.pmenu__pro::after {
-  content: ''; position: absolute; inset: 0; pointer-events: none;
-  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.5) 50%, transparent 65%);
-  transform: translateX(-120%);
-}
-.pmenu__panel[data-state='open'] .pmenu__pro::after { animation: pmenu-sheen 900ms var(--ease) 380ms; }
-.pmenu__panel[data-state='open'] .pmenu__pro:hover::after { animation: pmenu-sheen 900ms var(--ease); }
-@keyframes pmenu-sheen { from { transform: translateX(-120%); } to { transform: translateX(120%); } }
-.pmenu__pro.is-on { color: var(--text); background: linear-gradient(100deg, rgba(245, 158, 11, 0.16), rgba(236, 72, 153, 0.14)); box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.4); }
-.pmenu__probolt {
-  display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; font-size: var(--t-md);
-  background: rgba(0, 0, 0, 0.14); transform: skewX(-10deg);
-}
-.pmenu__protext { display: grid; gap: 1px; min-width: 0; }
-.pmenu__protext b { font-style: italic; font-weight: 900; text-transform: uppercase; letter-spacing: 0.03em; font-size: var(--t-sm); }
-.pmenu__protext small { font-size: var(--t-xs); font-weight: 600; opacity: 0.85; }
-.pmenu__pro .pmenu__arrow { color: inherit; }
-.pmenu__tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin-block: 4px; }
-.pmenu__tile {
-  display: grid; justify-items: center; gap: 6px; padding: 12px 2px 10px; border-radius: 14px; text-decoration: none;
-  color: var(--text-dim); font-size: var(--t-2xs); font-weight: 700; background: var(--surface-2);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04); -webkit-tap-highlight-color: transparent;
-  transition: background 120ms ease, color 120ms ease, transform 120ms ease;
-}
-.pmenu__tile span { font-size: calc(20px * var(--text-scale)); line-height: 1; transition: transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1); }
-.pmenu__tile:hover { color: var(--text); background: var(--surface-hover); transform: translateY(-1px); }
-.pmenu__tile:hover span { transform: translateY(-2px) scale(1.15); }
-.pmenu__tile:active { transform: scale(0.94); }
-.pmenu__panel[data-state='open'] .pmenu__tile { animation: pmenu-pop 460ms cubic-bezier(0.34, 1.4, 0.64, 1) backwards; animation-delay: calc(110ms + var(--i, 0) * 28ms); }
-@keyframes pmenu-pop { from { opacity: 0; transform: translateY(8px) scale(0.82); } }
-.pmenu__group { padding: 8px 10px 2px; color: var(--text-faint); font-size: var(--t-2xs); font-weight: 800; text-transform: uppercase; letter-spacing: 0.1em; }
-.pmenu__item {
-  display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border: 0; border-radius: var(--r-md);
-  background: transparent; color: var(--text); text-align: left; text-decoration: none;
-  font: inherit; font-weight: var(--w-medium); cursor: pointer;
-}
-.pmenu__item { -webkit-tap-highlight-color: transparent; transition: background 140ms ease, transform 140ms var(--ease-out); }
-.pmenu__item > span[aria-hidden='true']:first-child { display: inline-grid; transition: transform 220ms var(--ease-out); }
-.pmenu__item:hover { background: var(--surface-2); }
-.pmenu__item:hover > span[aria-hidden='true']:first-child { transform: translateX(2px) scale(1.1); }
-.pmenu__item:active { transform: scale(0.98); }
-.pmenu__item--out { color: var(--coral); margin-top: 4px; border-top: 1px solid var(--border); border-radius: 0 0 var(--r-md) var(--r-md); }
-.pmenu__flag { margin-left: auto; }
-.pmenu__item--switch { justify-content: flex-start; }
-.pmenu__switchtext { display: grid; gap: 1px; min-width: 0; }
-.pmenu__switchtext small { color: var(--text-faint); font-size: var(--t-2xs); font-weight: var(--w-medium); }
-/* An on/off switch: the track lights when reduced motion is on. */
-.pmenu__switch {
-  flex: none; position: relative; margin-left: auto; width: 40px; height: 24px; border-radius: 999px;
-  background: var(--border-strong);
-  transition: background var(--dur-1) var(--ease);
-}
-.pmenu__switch::after {
-  content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%;
-  background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
-  transition: transform var(--dur-1) var(--ease-out);
-}
-.pmenu__item[aria-checked='true'] .pmenu__switch { background: var(--acid); box-shadow: none; }
-.pmenu__item[aria-checked='true'] .pmenu__switch::after { transform: translateX(16px); }
 .photogrid__cell { display: block; aspect-ratio: 1; background: var(--surface-2); overflow: hidden; }
 .photogrid__cell img { width: 100%; height: 100%; object-fit: cover; transition: transform var(--dur-2) ease; }
 .photogrid__cell:hover img { transform: scale(1.04); }
 
 @media (prefers-reduced-motion: reduce) {
-  .expchip--soon, .purch__lot, .pmenu__panel { animation: none; }
+  .expchip--soon, .purch__lot { animation: none; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .pmenu__panel *, .pmenu__panel *::after, .pmenu__btn::before { animation: none !important; }
-}
-:root[data-motion='reduced'] .pmenu__panel,
-:root[data-motion='reduced'] .pmenu__panel *,
-:root[data-motion='reduced'] .pmenu__panel *::after,
-:root[data-motion='reduced'] .pmenu__btn::before { animation: none !important; }
-:root[data-motion='reduced'] .pmenu__glow { display: none; }
 .inshero {
   display: grid; gap: 14px; padding: 18px; border-radius: var(--r-xl);
   background:
@@ -5527,7 +5370,6 @@ body.is-locked { overflow: hidden; }
 .soctop .bell__dot { background: var(--sx-volt); color: var(--sx-ink); }
 .soctop .bell__panel { top: calc(env(safe-area-inset-top, 0px) + 60px); color: var(--text); }
 .soctop .pmenu__btn { background: #fff; }
-.soctop .pmenu__panel { color: var(--text); }
 /* A narrow phone: the title and the four buttons, a little closer together. */
 @media (max-width: 360px) {
   .soctop__bar { gap: var(--s2); }
@@ -5678,7 +5520,7 @@ body.is-locked { overflow: hidden; }
 }
 .nav .navcart:hover, .nav .bell__button:hover { background: rgba(255, 255, 255, 0.28); border-color: rgba(255, 255, 255, 0.5); }
 .nav .navcart.is-active { border-color: #fff; color: #fff; background: rgba(255, 255, 255, 0.3); }
-.nav .bell__panel, .nav .pmenu__panel { color: var(--text); }
+.nav .bell__panel { color: var(--text); }
 .nav .pmenu__btn { background: #fff; }
 .nav .navlogin { background: #fff; border-color: #fff; color: #0B0F1A; }
 /* The Buy header is acid green: ink black on it, chalk white frosted buttons. */
@@ -12035,4 +11877,240 @@ html.is-installed, html.is-installed body { overscroll-behavior-y: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .lot-alert, .lot-alert__icon { animation: none; }
+}
+
+/* ── Profile menu (AppShell ProfileMenu) ─────────────────────────────────
+   A drawer from the right edge. A member card leads: a foil that catches the
+   light where the finger is, the account's trust, deals and verification.
+   Then eight places in their own hues, grouped settings, and the way out.
+   It slides in, its parts rise one after another, and a swipe right puts it
+   back. Only the list scrolls, and only up and down. */
+.pmenu__anchor { position: relative; }
+.pmenu__btn {
+  position: relative; display: grid; padding: 2px; border: 0; border-radius: 50%; background: var(--grad-hero); cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 160ms var(--ease-out), box-shadow 240ms var(--ease-out);
+}
+.pmenu__btn:active { transform: scale(0.92); }
+.pmenu__btn.is-open { box-shadow: 0 0 0 4px rgba(236, 72, 153, 0.18), 0 6px 22px -6px rgba(236, 72, 153, 0.7); }
+
+.pmenu { position: fixed; inset: 0; z-index: var(--z-sheet); }
+.pmenu__scrim {
+  position: absolute; inset: 0; background: rgba(4, 6, 12, 0.6);
+  -webkit-backdrop-filter: blur(8px) saturate(120%); backdrop-filter: blur(8px) saturate(120%);
+  animation: pmenu-fade 320ms ease backwards;
+}
+.pmenu[data-state='closed'] .pmenu__scrim { animation: pmenu-fade-out 240ms ease both; }
+@keyframes pmenu-fade { from { opacity: 0; } }
+@keyframes pmenu-fade-out { to { opacity: 0; } }
+
+.pmenu__panel {
+  position: absolute; top: 0; right: 0; bottom: 0; width: min(384px, 88vw);
+  display: flex; flex-direction: column; overflow: hidden; color: var(--text);
+  padding-top: env(safe-area-inset-top, 0px);
+  border-radius: 28px 0 0 28px;
+  background:
+    radial-gradient(120% 50% at 100% 0%, rgba(124, 58, 237, 0.26), transparent 62%),
+    radial-gradient(90% 40% at 0% 100%, rgba(236, 72, 153, 0.14), transparent 60%),
+    var(--bg);
+  box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.08), -30px 0 80px -20px rgba(0, 0, 0, 0.75);
+  touch-action: pan-y;
+  animation: pmenu-in 520ms var(--ease-out) backwards;
+  transition: transform 340ms var(--ease-out);
+}
+.pmenu__panel.is-dragging { transition: none; }
+.pmenu[data-state='closed'] .pmenu__panel { animation: pmenu-out 280ms cubic-bezier(0.4, 0, 1, 1) both; }
+@keyframes pmenu-in { from { transform: translateX(100%); } }
+@keyframes pmenu-out { from { transform: translateX(var(--from, 0px)); } to { transform: translateX(104%); } }
+/* A handle on the inner edge: the drawer can be swiped away. */
+.pmenu__grab {
+  position: absolute; left: 7px; top: 50%; width: 4px; height: 44px; margin-top: -22px; border-radius: 4px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.pmenu__top { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 6px 24px; }
+.pmenu__title { color: var(--text-faint); font-size: var(--t-2xs); font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase; }
+.pmenu__close {
+  display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; cursor: pointer;
+  color: var(--text); background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.08);
+  -webkit-tap-highlight-color: transparent;
+  transition: background 160ms ease, transform 260ms var(--ease-out);
+}
+.pmenu__close:hover { background: rgba(255, 255, 255, 0.12); transform: rotate(90deg); }
+.pmenu__close:active { transform: scale(0.9); }
+
+.pmenu__body {
+  flex: 1; min-height: 0; display: grid; align-content: start; grid-auto-rows: max-content; gap: 16px;
+  padding: 8px 18px calc(24px + env(safe-area-inset-bottom, 0px)) 22px;
+  overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+}
+.pmenu__body::-webkit-scrollbar { display: none; }
+.pmenu[data-state='open'] .pmenu__body > * { animation: pmenu-rise 560ms var(--ease-out) backwards; animation-delay: calc(120ms + var(--d, 6) * 50ms); }
+.pmenu__body > :nth-child(1) { --d: 0; }
+.pmenu__body > :nth-child(2) { --d: 1; }
+.pmenu__body > :nth-child(3) { --d: 2; }
+.pmenu__body > :nth-child(4) { --d: 3; }
+.pmenu__body > :nth-child(5) { --d: 4; }
+.pmenu__body > :nth-child(6) { --d: 5; }
+@keyframes pmenu-rise { from { opacity: 0; transform: translateX(24px); } }
+
+/* The member card. */
+.pmenu__card {
+  position: relative; isolation: isolate; overflow: hidden; display: grid; gap: 18px;
+  padding: 16px 16px 14px; border-radius: 22px; color: #fff; text-decoration: none;
+  background:
+    radial-gradient(80% 90% at 0% 0%, rgba(167, 139, 250, 0.35), transparent 60%),
+    linear-gradient(135deg, #2A1556 0%, #3B1240 50%, #121829 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 22px 44px -20px rgba(124, 58, 237, 0.8);
+  transform: perspective(800px) rotateX(calc((var(--py, 0.5) - 0.5) * -8deg)) rotateY(calc((var(--px, 0.5) - 0.5) * 10deg));
+  transition: transform 420ms var(--ease-out);
+  -webkit-tap-highlight-color: transparent;
+}
+.pmenu__card.is-pro {
+  background:
+    radial-gradient(80% 90% at 0% 0%, rgba(245, 210, 122, 0.35), transparent 60%),
+    linear-gradient(135deg, #3D2B0B 0%, #4A1A30 52%, #141826 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(245, 210, 122, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 22px 44px -20px rgba(245, 158, 11, 0.7);
+}
+/* Holographic foil: bands of colour that slide with the finger, and a light where it is. */
+.pmenu__foil {
+  position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: 0.5; mix-blend-mode: color-dodge;
+  background:
+    radial-gradient(circle at calc(var(--px, 0.25) * 100%) calc(var(--py, 0.15) * 100%), rgba(255, 255, 255, 0.4), transparent 42%),
+    repeating-linear-gradient(115deg, transparent 0 6%, rgba(124, 58, 237, 0.3) 10%, rgba(45, 212, 191, 0.24) 14%, rgba(250, 204, 21, 0.22) 18%, transparent 24%);
+  background-size: 100% 100%, 260% 260%;
+  background-position: 0 0, calc(var(--px, 0.3) * 100%) calc(var(--py, 0.3) * 100%);
+  transition: background-position 420ms var(--ease-out);
+}
+/* One sweep of light as the card arrives. */
+.pmenu__card::after {
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(105deg, transparent 38%, rgba(255, 255, 255, 0.28) 50%, transparent 62%);
+  transform: translateX(-130%);
+}
+.pmenu[data-state='open'] .pmenu__card::after { animation: pmenu-sheen 1100ms var(--ease) 520ms; }
+@keyframes pmenu-sheen { from { transform: translateX(-130%); } to { transform: translateX(130%); } }
+.pmenu__cardhead { display: flex; align-items: center; justify-content: space-between; }
+.pmenu__brand { color: rgba(255, 255, 255, 0.72); font-size: var(--t-2xs); font-weight: 800; letter-spacing: 0.18em; text-transform: uppercase; }
+.pmenu__chip {
+  width: 32px; height: 24px; border-radius: 6px;
+  background:
+    linear-gradient(90deg, transparent 32%, rgba(0, 0, 0, 0.28) 32% 36%, transparent 36% 64%, rgba(0, 0, 0, 0.28) 64% 68%, transparent 68%),
+    linear-gradient(transparent 46%, rgba(0, 0, 0, 0.28) 46% 54%, transparent 54%),
+    linear-gradient(135deg, #F8DC8A, #C08A2E 55%, #F1D07C);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25), 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+.pmenu__who { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px; align-items: center; }
+.pmenu__ava {
+  display: grid; padding: 2.5px; border-radius: 50%;
+  background: conic-gradient(from 200deg, var(--violet-lit), var(--pink), var(--coral), var(--acid), var(--violet-lit));
+}
+.pmenu__ava .avatar { box-shadow: 0 0 0 2.5px #1C1233; }
+.pmenu__id { display: grid; gap: 3px; min-width: 0; }
+.pmenu__id b { font-size: var(--t-lg); font-weight: 800; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pmenu__id small { color: rgba(255, 255, 255, 0.66); font-size: var(--t-xs); font-weight: 600; }
+.pmenu__go { flex: none; opacity: 0.5; transition: transform 240ms var(--ease-out), opacity 160ms ease; }
+.pmenu__card:hover .pmenu__go, .pmenu__pro:hover .pmenu__go, .pmenu__row:hover .pmenu__go { opacity: 0.9; transform: translateX(3px); }
+.pmenu__stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, 0.12); }
+.pmenu__stats > span { display: grid; gap: 1px; }
+.pmenu__stats > span + span { padding-left: 14px; border-left: 1px solid rgba(255, 255, 255, 0.12); }
+.pmenu__stats b { display: flex; align-items: center; height: 1.35em; font-size: var(--t-lg); font-weight: 800; font-variant-numeric: tabular-nums; }
+.pmenu__stats small { color: rgba(255, 255, 255, 0.6); font-size: var(--t-2xs); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.pmenu__stats .is-ok b { color: var(--acid); }
+.pmenu__stats .is-todo b { color: rgba(255, 255, 255, 0.45); }
+
+/* Pro. */
+.pmenu__pro {
+  position: relative; overflow: hidden; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center;
+  padding: 11px 14px 11px 11px; border-radius: 18px; color: var(--gold-ink); text-decoration: none;
+  background:
+    repeating-linear-gradient(115deg, rgba(255, 255, 255, 0.12) 0 2px, transparent 2px 14px),
+    linear-gradient(100deg, var(--gold-text), var(--gold) 45%, var(--pink));
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 160ms var(--ease-out), box-shadow 200ms ease;
+}
+.pmenu__pro:hover { box-shadow: 0 10px 24px -12px var(--pink); }
+.pmenu__pro:active, .pmenu__card:active { transform: scale(0.98); }
+.pmenu__pro.is-on { color: var(--text); background: linear-gradient(100deg, rgba(245, 158, 11, 0.16), rgba(236, 72, 153, 0.14)); box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.4); }
+.pmenu__probolt { box-sizing: content-box; padding: 8px; border-radius: 11px; background: rgba(0, 0, 0, 0.16); }
+.pmenu__protext { display: grid; gap: 1px; min-width: 0; }
+.pmenu__protext b { font-size: var(--t-sm); font-weight: 900; font-style: italic; letter-spacing: 0.03em; text-transform: uppercase; }
+.pmenu__protext small { font-size: var(--t-xs); font-weight: 600; opacity: 0.85; }
+
+/* Eight places, each in its own hue. */
+.pmenu .hue-violet { --tone: var(--violet-text); }
+.pmenu .hue-lime { --tone: var(--acid); }
+.pmenu .hue-pink { --tone: var(--pink-text); }
+.pmenu .hue-gold { --tone: var(--gold-text); }
+.pmenu .hue-aqua { --tone: var(--aqua); }
+.pmenu .hue-blue { --tone: var(--blue-text); }
+.pmenu .hue-coral { --tone: var(--coral); }
+.pmenu__tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 6px; padding-block: 2px; }
+.pmenu__tile {
+  display: grid; justify-items: center; gap: 7px; min-width: 0; color: var(--text-dim); text-decoration: none;
+  font-size: var(--t-2xs); font-weight: 700; -webkit-tap-highlight-color: transparent;
+  transition: color 160ms ease;
+}
+.pmenu__tile:hover { color: var(--text); }
+.pmenu__well {
+  display: grid; place-items: center; width: 54px; height: 54px; border-radius: 18px; color: var(--tone);
+  background: linear-gradient(160deg, color-mix(in srgb, var(--tone) 24%, transparent), color-mix(in srgb, var(--tone) 6%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 30%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  transition: transform 340ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 240ms ease;
+}
+.pmenu__tile:hover .pmenu__well { transform: translateY(-3px); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 45%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 12px 24px -12px var(--tone); }
+.pmenu__tile:active .pmenu__well { transform: scale(0.9); transition-duration: 120ms; }
+.pmenu[data-state='open'] .pmenu__tile { animation: pmenu-pop 520ms cubic-bezier(0.34, 1.4, 0.64, 1) backwards; animation-delay: calc(260ms + var(--i, 0) * 38ms); }
+@keyframes pmenu-pop { from { opacity: 0; transform: translateY(10px) scale(0.7); } }
+
+/* Grouped rows. */
+.pmenu__group {
+  display: grid; padding: 4px; border-radius: 20px;
+  background: rgba(255, 255, 255, 0.035); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+.pmenu__group h3 { margin: 0; padding: 9px 12px 5px; color: var(--text-faint); font-size: var(--t-2xs); font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase; }
+.pmenu__row {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 10px; border: 0; border-radius: 16px;
+  background: transparent; color: var(--text); font: inherit; font-weight: 600; text-align: left; text-decoration: none; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 160ms ease, transform 160ms var(--ease-out);
+}
+.pmenu__row:hover { background: rgba(255, 255, 255, 0.05); }
+.pmenu__row:active { transform: scale(0.98); }
+.pmenu__glyph {
+  flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 12px;
+  color: var(--tone); background: color-mix(in srgb, var(--tone) 15%, transparent);
+}
+.pmenu__label { flex: 1; display: grid; gap: 1px; min-width: 0; }
+.pmenu__label small { color: var(--text-faint); font-size: var(--t-2xs); font-weight: var(--w-medium); }
+/* An on/off switch: the track lights when reduced motion is on. */
+.pmenu__switch {
+  flex: none; position: relative; width: 44px; height: 26px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.3);
+  transition: background var(--dur-1) var(--ease);
+}
+.pmenu__switch::after {
+  content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%;
+  background: #fff; box-shadow: 0 2px 4px rgba(0, 0, 0, 0.35);
+  transition: transform 280ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.pmenu__row[aria-checked='true'] .pmenu__switch { background: var(--acid); }
+.pmenu__row[aria-checked='true'] .pmenu__switch::after { transform: translateX(18px); }
+
+.pmenu__out {
+  display: flex; align-items: center; justify-content: center; gap: 8px; padding: 14px; border-radius: 18px; cursor: pointer;
+  color: var(--coral); background: var(--coral-soft); border: 1px solid var(--coral-line);
+  font: inherit; font-weight: 700; -webkit-tap-highlight-color: transparent;
+  transition: background 160ms ease, transform 160ms var(--ease-out);
+}
+.pmenu__out:hover { background: rgba(255, 90, 95, 0.24); }
+.pmenu__out:active { transform: scale(0.98); }
+
+@media (prefers-reduced-motion: reduce) {
+  .pmenu__panel, .pmenu__scrim, .pmenu *, .pmenu *::after { animation: none !important; }
+  .pmenu__card { transform: none; }
 }
