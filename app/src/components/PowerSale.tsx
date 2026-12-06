@@ -17,6 +17,7 @@ import {
 import { TermsFields, termsBody, termsDraft, termsFromTemplate, termsProblem, type TermsDraft } from './Buy';
 import { LBox, OptionTiles, SHAPE_OPTIONS, Switch, ToggleRow, type Shape } from './ListingForm';
 import { PhotoManager } from './PhotoManager';
+import { NewLotButton } from './NewLotButton';
 import { EmptyState, ErrorNotice, Icon } from './ui';
 import type { SavedCalc } from '@shared/profit';
 import { CostSheetField, type CostSheetDraft } from './CostSheetField';
@@ -411,9 +412,7 @@ function FillFields({ value, onChange, lots }: {
       <OptionTiles label="Ships from" value={value.shape} onChange={(shape) => set({ shape })} options={SHAPE_OPTIONS} />
       {value.shape === 'lot' && (
         lots.length === 0 ? (
-          <Link to="/shop?tab=lots&spotlight=new" className="lotpick__new">
-            + New lot <span aria-hidden="true">→</span> <small>no open lots yet</small>
-          </Link>
+          <NewLotButton to="/shop?tab=lots&spotlight=new" note="You have no open lots yet" />
         ) : (
           <div className="lotpick" role="radiogroup" aria-label="Lot">
             {lots.map(({ lot, listingCount }) => (

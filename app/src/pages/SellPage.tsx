@@ -43,6 +43,7 @@ import { CostSheetField, type CostSheetDraft } from '../components/CostSheetFiel
 import { BackBar, useGoBack } from '../components/ScrollManager';
 import { lotLabel } from '../components/LotName';
 import { NewLotForm } from './LotsPage';
+import { NewLotButton } from '../components/NewLotButton';
 import { OpenBusinessChooser } from '../components/OpenBusiness';
 import { QuickFillPicker } from '../components/QuickFillPicker';
 import { ListingCoach, type CoachInput } from '../components/ListingCoach';
@@ -203,7 +204,6 @@ const WHERE_OPTIONS: { id: 'in_hand' | 'import'; icon: string; title: string; no
 
 /** The lot picker's own choices, beside the lots themselves. */
 const LOT_LATER = '';
-const LOT_NEW = '__new';
 
 
 const ETA_KEY = 'figmark:last-eta';
@@ -736,7 +736,6 @@ function SellForm({ serverDraft, draftMissing }: {
     else setShape(lotId && lots.some((entry) => entry.lot.id === lotId) ? 'lot' : 'waiting');
   }
   function pickLot(value: string) {
-    if (value === LOT_NEW) { setOpeningLot(true); return; }
     setLotId(value);
     setShape(value === LOT_LATER ? 'waiting' : 'lot');
   }
@@ -1207,7 +1206,6 @@ function SellForm({ serverDraft, draftMissing }: {
                       ].filter(Boolean).join(' · ')}
                     </option>
                   ))}
-                  {verified && <option value={LOT_NEW}>+ Open a new lot…</option>}
                 </Select>
                 <span className="field__hint">
                   {shape === 'lot'
@@ -1215,6 +1213,10 @@ function SellForm({ serverDraft, draftMissing }: {
                     : 'Buyers see it as an import; file it into a lot whenever the shipment is packed.'}
                 </span>
               </label>
+            )}
+            {where === 'import' && verified && (
+              <NewLotButton onClick={() => setOpeningLot(true)}
+                note={lots.length === 0 ? 'You have no open lots yet; it comes back picked' : 'Set one up here; it comes back picked'} />
             )}
             {/* The seller is the one who brings an import in, so this is where a forwarder is some use. */}
             {where === 'import' && <ServiceNudge kind="forwarder" lead="Need it shipped in? Compare forwarders" />}
