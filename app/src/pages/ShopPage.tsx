@@ -2675,7 +2675,8 @@ function WaitlistRequests({ store, onChanged }: { store: StoreAccess; onChanged?
               </span>
               <WaitlistDecide entry={entry} name={`${entry.ref.name} for ${group.title}`} busy={busy !== null}
                 standardPay={waitlistPayLabel(group.waitlistPayHours).toLowerCase()}
-                onDecide={(decision) => void decide(group.listingId, decision)} />
+                onDecide={(decision) => void decide(group.listingId, decision)}
+                message={{ item: group.title, listingId: group.listingId, as: store.handle ?? null }} />
             </div>
           ))}
         </div>
