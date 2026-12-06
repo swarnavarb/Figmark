@@ -1003,6 +1003,32 @@ const LOT_SECTIONS: { id: LotSection; label: string; icon: IconName; hint: strin
   { id: 'settings', label: 'Settings', icon: 'settings', hint: 'Its name and its route' },
 ];
 
+/*
+ * What an order that holds a lot back is still missing, said in plain words
+ * a seller reads at a glance: "not in the 🇨🇳 China warehouse yet". One
+ * sentence per checkpoint, the country filled in from the lot; a button of
+ * the seller's own falls back to its step's name.
+ */
+type Lane = { origin?: string | null; destination?: string | null };
+function placeName(country: string | null | undefined, fallback: string) {
+  const name = country?.trim();
+  return name ? renderStepText('{origin}', { origin: name }) : fallback;
+}
+function notYet(key: string, step: string, lane: Lane): { short: string; fix: string | null } {
+  const origin = `the ${placeName(lane.origin, 'origin')} warehouse`;
+  const dest = `the ${placeName(lane.destination, 'destination')} warehouse`;
+  switch (key) {
+    case 'china_received': return { short: `not in ${origin} yet`, fix: 'received' };
+    case 'china_packed': return { short: `not packed at ${origin} yet`, fix: 'packed' };
+    case 'india_received': return { short: `not in ${dest} yet`, fix: 'received' };
+    case 'ready_to_dispatch': return { short: 'not ready to send yet', fix: 'ready' };
+    case 'packed': return { short: 'not packed yet', fix: 'packed' };
+    case 'dispatched': return { short: 'not sent out yet', fix: 'sent' };
+    case 'delivered': return { short: 'not delivered yet', fix: 'delivered' };
+    default: return { short: `not at “${step}” yet`, fix: null };
+  }
+}
+
 /**
  * One lot, in five faces.
  *
@@ -1478,13 +1504,11 @@ export function LotDetail({ lotId, onBack, customers }: {
 
             {nextStep && !done && holding.length > 0 && (
               <p className="notice notice--info lotgate__hint">
-                ⏳ {holding.length === 1 ? '1 order' : `${holding.length} orders`} still{' '}
-                {holding.length === 1 ? 'needs' : 'need'} progressing before the lot can move to{' '}
-                <b>{renderStepText(nextStep.name, lane)}</b> - press{' '}
-                {holding.length === 1 ? 'its' : 'their'} next button, or cancel {holding.length === 1 ? 'it' : 'them'}.{' '}
+                ⏳ {holding.length === 1 ? '1 order is' : `${holding.length} orders are`} not ready yet, so the
+                lot can&apos;t go to <b>{renderStepText(nextStep.name, lane)}</b>.{' '}
                 <button type="button" className="ladder__act ladder__act--move"
                   onClick={() => setGate({ targetAbsolute: nextAt, label: `Now: ${renderStepText(nextStep.name, lane)}.`, missing: holding })}>
-                  See which
+                  Show which
                 </button>
               </p>
             )}
@@ -1583,56 +1607,73 @@ export function LotDetail({ lotId, onBack, customers }: {
             )}
           </div>
 
-          {gate && (
-            <Modal
-              title={confirmingBypass ? 'Press and move the lot?' : `${gate.missing.length === 1 ? 'One order is' : `${gate.missing.length} orders are`} not ready to move`}
-              onClose={() => { setGate(null); setConfirmingBypass(false); }}>
+          {gate && (() => {
+            const count = gate.missing.length;
+            const one = count === 1;
+            const it = one ? 'it' : 'them';
+            const target = renderStepText(route.steps[gate.targetAbsolute]?.name ?? 'the next step', lane);
+            const rows = gate.missing.map((row) => ({ ...row, plain: notYet(row.needs.key, row.needs.step, lane) }));
+            /* All held back for the same reason: say that reason in the title. */
+            const same = rows.every((row) => row.needs.key === rows[0]!.needs.key) ? rows[0]!.plain : null;
+            const orders = one ? '1 order is' : `${count} orders are`;
+            const title = confirmingBypass
+              ? (one ? 'Mark it done and move the lot?' : 'Mark them done and move the lot?')
+              : same ? `${orders} ${same.short}` : `${orders} not ready yet`;
+            return (
+            <Modal title={title} onClose={() => { setGate(null); setConfirmingBypass(false); }}>
               {!confirmingBypass ? (
                 <div className="stack">
                   <p style={{ margin: 0 }}>
-                    The lot moves every order in it together, so it can&apos;t go to{' '}
-                    <strong>{renderStepText(route.steps[gate.targetAbsolute]?.name ?? 'the next step', lane)}</strong> until{' '}
-                    {gate.missing.length === 1 ? 'this order catches up' : 'these orders catch up'}.
-                    {gate.missing.length === 1
-                      ? 'Progress it, or cancel it if it isn\'t going, then move the lot.'
-                      : 'Progress each one, or cancel the ones that aren\'t going, then move the lot.'}
+                    All orders in a lot move together. The lot can&apos;t go to <strong>{target}</strong> until{' '}
+                    {one ? 'this order is ready' : 'every order is ready'}.
                   </p>
                   <ul className="lotgate">
-                    {gate.missing.map(({ item, needs }) => (
+                    {rows.map(({ item, plain }) => (
                       <li key={item.id} className="lotgate__row">
                         <span className="lotgate__who">
                           <b>{item.itemName}</b>
-                          <span className="faint">{item.buyerName} · still needs <b>⚡ {needs.label}</b></span>
+                          <span className="faint">{item.buyerName}</span>
+                          <span className="lotgate__why">⏳ {plain.short.charAt(0).toUpperCase() + plain.short.slice(1)}</span>
                         </span>
                         <Link className="ladder__act ladder__act--move" to={`/order/${encodeURIComponent(item.id)}`}>
-                          Open order
+                          Open
                         </Link>
                       </li>
                     ))}
                   </ul>
+                  <div className="lotgate__todo">
+                    <b>What to do</b>
+                    <ol>
+                      <li>Find {it} in the list and {same?.fix ? `mark ${it} as ${same.fix}` : 'press the next button'}.</li>
+                      <li>Not coming? Cancel {it}.</li>
+                      <li>Then move the lot.</li>
+                    </ol>
+                  </div>
                   <button type="button" className="btn btn--block"
                     onClick={() => {
                       setGate(null);
                       setConfirmingBypass(false);
                       document.getElementById('lot-items')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                     }}>
-                    {gate.missing.length === 1 ? 'Progress it in the list' : 'Progress them in the list'}
+                    {one ? 'Show me the order' : 'Show me the orders'}
                   </button>
                   <button type="button" className="btn btn--ghost btn--block"
                     onClick={() => setConfirmingBypass(true)}>
-                    {gate.missing.length === 1 ? 'Already done? Press it and move the lot' : 'Already done? Press them all and move the lot'}
+                    {one ? 'It is done. Mark it and move the lot' : 'They are done. Mark them and move the lot'}
                   </button>
                 </div>
               ) : (
                 <div className="stack">
                   <p style={{ margin: 0 }}>
-                    This presses the buttons still missing on {gate.missing.length}{' '}
-                    {gate.missing.length === 1 ? 'order' : 'orders'} - their customers read each step - and then
-                    moves the lot to <strong>{renderStepText(route.steps[gate.targetAbsolute]?.name ?? 'the next step', lane)}</strong>.
+                    We will mark {one ? 'this order' : `these ${count} orders`} as done. Then the lot moves to{' '}
+                    <strong>{target}</strong>.
+                  </p>
+                  <p className="faint" style={{ margin: 0 }}>
+                    {one ? 'The customer gets' : 'Each customer gets'} an update for every step.
                   </p>
                   <button type="button" className="btn btn--block" disabled={busy}
                     onClick={() => void confirmBypass()}>
-                    {busy ? 'Updating…' : 'Press them and move the lot'}
+                    {busy ? 'Updating…' : 'Yes, mark and move'}
                   </button>
                   <button type="button" className="btn btn--quiet btn--block"
                     onClick={() => setConfirmingBypass(false)}>
@@ -1641,7 +1682,8 @@ export function LotDetail({ lotId, onBack, customers }: {
                 </div>
               )}
             </Modal>
-          )}
+            );
+          })()}
         </div>
       )}
 
