@@ -442,23 +442,20 @@ export function ProfileMenu({ name, onSignOut }: { name: string; onSignOut: () =
         <div className="pmenu__body">
           <Link to="/me" className={`pmenu__card${isPro ? ' is-pro' : ''}`} onPointerMove={tilt} onPointerLeave={untilt}>
             <span className="pmenu__foil" aria-hidden="true" />
-            <span className="pmenu__cardhead">
-              <span className="pmenu__brand">Figmark · {isPro ? 'Pro member' : 'Collector'}</span>
-              <span className="pmenu__chip" aria-hidden="true" />
-            </span>
             <span className="pmenu__who">
-              <span className="pmenu__ava"><Avatar name={name} size={52} /></span>
+              <span className="pmenu__ava"><Avatar name={name} size={40} /></span>
               <span className="pmenu__id">
+                <span className="pmenu__brand">Figmark · {isPro ? 'Pro member' : 'Collector'}</span>
                 <b>{name}</b>
                 <small>{user?.username ? `@${user.username}` : 'View your page'}</small>
               </span>
-              <Icon name="right" size={18} className="pmenu__go" />
+              <span className="pmenu__chip" aria-hidden="true" />
             </span>
             <span className="pmenu__stats">
               <span><b>{trust}</b><small>Trust</small></span>
               <span><b>{deals}</b><small>{deals === 1 ? 'Deal' : 'Deals'}</small></span>
               <span className={verified ? 'is-ok' : 'is-todo'}>
-                <b>{verified ? <Icon name="check" size={16} /> : '—'}</b>
+                <b>{verified ? <Icon name="check" size={13} /> : '—'}</b>
                 <small>{verified ? 'Verified' : 'Unverified'}</small>
               </span>
             </span>
