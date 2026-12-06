@@ -10,7 +10,9 @@ import { ManagerMark } from '../components/ManagerBadge';
 import { compressImage } from '../imageCompress';
 import { OrderServices } from '../components/OrderServices';
 import { OfferRefundChoice } from '../components/OfferRefundChoice';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState, type FormEvent } from 'react';
+import { NewLotButton } from '../components/NewLotButton';
+import type { Lot } from '@shared/models';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { BackBar, canGoBack } from '../components/ScrollManager';
 import { isDirect, isLotEvent } from '@shared/fulfilment';
@@ -660,6 +662,8 @@ function PromiseRow({ order }: { order: Order }) {
   );
 }
 
+const NewLotForm = lazy(() => import('./LotsPage').then((module) => ({ default: module.NewLotForm })));
+
 function ChangeLotDialog({ orderId, current, onClose, onDone }: {
   orderId: string;
   /** Null when it is in no lot yet: then this files it rather than moving it. */
@@ -672,6 +676,8 @@ function ChangeLotDialog({ orderId, current, onClose, onDone }: {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The new-lot form, open in place of the picker. */
+  const [creating, setCreating] = useState(false);
 
   useEffect(() => {
     void api.myLots()
@@ -679,17 +685,31 @@ function ChangeLotDialog({ orderId, current, onClose, onDone }: {
       .catch(() => setLots([]));
   }, [current?.id]);
 
-  async function submit() {
+  async function submit(into = lotId) {
     setBusy(true);
     setError(null);
     try {
-      await api.assignOrderToLot(orderId, { lotId, note: note.trim() || undefined });
+      await api.assignOrderToLot(orderId, { lotId: into, note: note.trim() || undefined });
       onDone();
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'That did not work.');
     } finally {
       setBusy(false);
     }
+  }
+
+  // A lot made here takes this order straight away: no second trip to pick it.
+  if (creating) {
+    return (
+      <Modal title="New lot" onClose={onClose}>
+        {busy ? <p className="muted">Adding it to the new lot…</p> : (
+          <Suspense fallback={<p className="muted">Loading…</p>}>
+            <NewLotForm bare onCancel={() => setCreating(false)}
+              onDone={(lot: Lot) => { setCreating(false); setLotId(lot.id); void submit(lot.id); }} />
+          </Suspense>
+        )}
+      </Modal>
+    );
   }
 
   return (
@@ -703,22 +723,24 @@ function ChangeLotDialog({ orderId, current, onClose, onDone }: {
               lot has got to, and the rest of its journey appears.</>}
         </p>
 
-        <label className="field">
-          <span>{current ? 'Move it to' : 'Add it to'}</span>
-          <Select value={lotId} onChange={(event) => setLotId(event.target.value)}>
-            <option value="">Pick a lot…</option>
-            {(lots ?? []).map((row) => (
-              <option key={row.lot.id} value={row.lot.id}>
-                {lotLabel(row.lot)}
-              </option>
-            ))}
-          </Select>
-          {lots !== null && lots.length === 0 && (
-            <span className="field__hint">
-              {current ? 'No other lot to move it to.' : 'No lot is open yet.'} Open one on the Track tab first.
-            </span>
-          )}
-        </label>
+        {lots?.length !== 0 && (
+          <label className="field">
+            <span>{current ? 'Move it to' : 'Add it to'}</span>
+            <Select value={lotId} onChange={(event) => setLotId(event.target.value)}>
+              <option value="">Pick a lot…</option>
+              {(lots ?? []).map((row) => (
+                <option key={row.lot.id} value={row.lot.id}>
+                  {lotLabel(row.lot)}
+                </option>
+              ))}
+            </Select>
+          </label>
+        )}
+
+        <NewLotButton disabled={busy} onClick={() => setCreating(true)}
+          note={lots?.length === 0
+            ? `${current ? 'No other lot to move it to' : 'No lot is open yet'}; this order goes in once it is saved`
+            : 'This order goes in once it is saved'} />
 
         <label className="field">
           <span>Note (optional)</span>
