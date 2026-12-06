@@ -23,7 +23,8 @@ export type IconName =
   | 'box' | 'truck' | 'users' | 'spark' | 'forum' | 'send' | 'image' | 'camera'
   | 'trash' | 'sort' | 'filter' | 'settings' | 'external' | 'home' | 'phone'
   | 'share' | 'repost' | 'more' | 'poll' | 'smile' | 'link' | 'copy' | 'rising'
-  | 'bookmark' | 'trophy' | 'mute' | 'hide' | 'dna';
+  | 'bookmark' | 'trophy' | 'mute' | 'hide' | 'dna'
+  | 'bag' | 'wallet' | 'layers' | 'wrench' | 'scale' | 'receipt' | 'ticket' | 'book' | 'file' | 'logout' | 'motion' | 'user';
 
 const PATHS: Record<IconName, ReactNode> = {
   // Two strands and their rungs, for a product's DNA.
@@ -91,6 +92,19 @@ const PATHS: Record<IconName, ReactNode> = {
   compose: (<><path d="M4.4 19.6h15.2" /><path d="M14.8 5.2l3.2 3.2-8.8 8.8H6v-3.2Z" /></>),
   /** A new post climbing: a line going up and to the right. */
   rising: (<><path d="m3.6 17.4 5.6-5.6 3.8 3.8 7.4-7.4" /><path d="M14.6 8.2h5.8v5.8" /></>),
+  // The profile menu's set (AppShell ProfileMenu).
+  bag: (<><path d="M5.2 8h13.6l-1 11.2a1.6 1.6 0 0 1-1.6 1.4H7.8a1.6 1.6 0 0 1-1.6-1.4Z" /><path d="M9 10.4V6.8a3 3 0 0 1 6 0v3.6" /></>),
+  wallet: (<><path d="M4 7.2A2.4 2.4 0 0 1 6.4 4.8h10.4v2.4" /><rect x="4" y="7.2" width="16" height="12" rx="2.4" /><path d="M20 11.2h-3.6a2 2 0 0 0 0 4H20" /></>),
+  layers: (<><path d="m12 3.6 8.4 4.4-8.4 4.4L3.6 8Z" /><path d="m3.6 12 8.4 4.4 8.4-4.4M3.6 16l8.4 4.4 8.4-4.4" /></>),
+  wrench: <path d="M14.6 4.2a4.6 4.6 0 0 0-5 6.2L4.4 15.6a2.1 2.1 0 0 0 3 3l5.2-5.2a4.6 4.6 0 0 0 6.2-5l-2.8 2.8-2.6-.6-.6-2.6Z" />,
+  scale: (<><path d="M12 4v16M8 20h8M5.6 7.2h12.8M12 4.8v2.4" /><path d="m5.6 7.2-2.4 6a2.6 2.6 0 0 0 4.8 0ZM18.4 7.2l-2.4 6a2.6 2.6 0 0 0 4.8 0Z" /></>),
+  receipt: (<><path d="M6 3.6h12v16.8l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4-2 1.4Z" /><path d="M9 8.4h6M9 12h6M9 15.6h3.6" /></>),
+  ticket: (<><path d="M3.6 9.6V8a1.6 1.6 0 0 1 1.6-1.6h13.6A1.6 1.6 0 0 1 20.4 8v1.6a2.4 2.4 0 0 0 0 4.8V16a1.6 1.6 0 0 1-1.6 1.6H5.2A1.6 1.6 0 0 1 3.6 16v-1.6a2.4 2.4 0 0 0 0-4.8Z" /><path d="M14.4 8.4v1.2M14.4 11.4v1.2M14.4 14.4v1.2" /></>),
+  book: (<><path d="M12 6.4c-1.8-1.4-4.4-2-7.6-1.6v13.6c3.2-.4 5.8.2 7.6 1.6 1.8-1.4 4.4-2 7.6-1.6V4.8c-3.2-.4-5.8.2-7.6 1.6Z" /><path d="M12 6.4V20" /></>),
+  file: (<><path d="M13.6 3.6H7.2a1.6 1.6 0 0 0-1.6 1.6v13.6a1.6 1.6 0 0 0 1.6 1.6h9.6a1.6 1.6 0 0 0 1.6-1.6V8.4Z" /><path d="M13.6 3.6v4.8h4.8M9.2 12.8h5.6M9.2 16h4" /></>),
+  logout: (<><path d="M14 4.4H7.2a1.6 1.6 0 0 0-1.6 1.6v12a1.6 1.6 0 0 0 1.6 1.6H14" /><path d="M10.4 12h9.6M16.8 8.4 20.4 12l-3.6 3.6" /></>),
+  motion: (<><path d="M3.6 9.2c2.8-2.4 5.6-2.4 8.4 0s5.6 2.4 8.4 0" /><path d="M3.6 14.8c2.8-2.4 5.6-2.4 8.4 0s5.6 2.4 8.4 0" /></>),
+  user: (<><circle cx="12" cy="8.4" r="3.6" /><path d="M4.8 20c.8-3.6 3.6-5.6 7.2-5.6s6.4 2 7.2 5.6" /></>),
 };
 
 /** Glyphs that read better filled than stroked. */
