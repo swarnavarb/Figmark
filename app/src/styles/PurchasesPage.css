@@ -170,7 +170,12 @@
   padding: 10px 12px; border-radius: var(--r-lg); background: var(--surface); box-shadow: inset 0 0 0 1px var(--border);
   color: inherit; text-decoration: none;
 }
-.waitcard.is-accepted { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok) 55%, transparent); }
+.waitcard.is-accepted {
+  align-items: start;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--ok) 7%, var(--surface)), var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok) 45%, transparent), var(--shadow);
+}
+.waitcard.is-accepted > .waitcard__go { align-self: center; }
 .waitcard > .thumb, .waitcard > :first-child { width: 56px; height: 56px; border-radius: var(--r-md); overflow: hidden; }
 .waitcard__text { display: grid; gap: 3px; min-width: 0; }
 .waitcard__text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

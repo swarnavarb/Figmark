@@ -1240,14 +1240,18 @@ button.statuspill:hover { border-color: var(--border-strong); color: var(--text)
 /* Waitlist requests on the Orders tab: one card, a block per pre-order, a row per person. */
 .wlreq {
   display: grid; gap: var(--s3); padding: var(--s4); border-radius: var(--r-lg);
-  background: var(--surface); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 45%, transparent);
+  background:
+    radial-gradient(80% 60% at 100% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%),
+    var(--surface);
+  box-shadow: inset 0 0 0 1px var(--accent-line), var(--shadow);
 }
 .wlreq__head { display: flex; align-items: center; gap: var(--s3); }
 .wlreq__head > span:last-child { display: grid; gap: 2px; }
 .wlreq__head small { font-size: var(--t-xs); color: var(--text-dim); }
 .wlreq__icon {
   display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; font-size: var(--t-md);
-  background: color-mix(in srgb, var(--warn) 16%, transparent);
+  background: linear-gradient(145deg, var(--accent-soft), color-mix(in srgb, var(--lime) 14%, transparent));
+  box-shadow: inset 0 0 0 1px var(--accent-line);
 }
 .wlreq__group { display: grid; gap: var(--s2); padding: var(--s3); border-radius: var(--r-md); background: var(--surface-2); }
 .wlreq__item { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: var(--s3); color: inherit; text-decoration: none; }
@@ -1260,7 +1264,11 @@ button.statuspill:hover { border-color: var(--border-strong); color: var(--text)
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2);
   padding: 10px 12px; border-radius: var(--r-md); background: var(--surface);
 }
-.wlreq__row.is-accepted { box-shadow: inset 3px 0 0 var(--ok); }
+.wlreq__row { box-shadow: inset 0 0 0 1px var(--border); }
+.wlreq__row.is-accepted {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--ok) 7%, var(--surface)), var(--surface));
+  box-shadow: inset 3px 0 0 var(--ok), inset 0 0 0 1px color-mix(in srgb, var(--ok) 30%, transparent);
+}
 .wlreq__who { display: grid; gap: 2px; min-width: 0; }
 .wlreq__who small { font-size: var(--t-xs); }
 .wlreq__row > .wldec { flex: 1 1 100%; }

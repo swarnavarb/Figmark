@@ -4496,7 +4496,7 @@ await check('booking a place moves the number, and there is no free pledge any m
   assert.equal(roster.preOrder.toGo, 8);
   assert.equal(roster.preOrder.state, 'open');
   assert.deepEqual(roster.mine, { booked: 2, units: 2, awaitingPayment: 0, accepted: false, acceptedUnits: 0, waitlisted: null, dueAt: null,
-    requestedUnits: 0, waitingUnits: 0, unitsWas: null });
+    requestedUnits: 0, waitingUnits: 0, unitsWas: null, payFrom: null });
 
   // While places are left there is nothing to wait for: the waitlist is shut.
   const early = await toggleWaitlist(req({ headers: (await newBuyer('Too Early')).headers, params: { id } }), ctx);

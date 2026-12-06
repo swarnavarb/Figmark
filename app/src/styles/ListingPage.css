@@ -154,13 +154,16 @@
   font-size: var(--t-xs); font-weight: var(--w-bold); color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent);
 }
 .powait__due { margin: 0; font-size: var(--t-xs); font-weight: var(--w-semi); color: var(--warn); line-height: 1.45; }
-.pocard__urgent b { display: block; margin-bottom: 2px; }
 .powait__hint { margin: 0; font-size: var(--t-xs); color: var(--text-dim); line-height: 1.45; }
 .powait__row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px 10px; padding: 10px; border-radius: var(--r-md); background: var(--surface); }
-.powait__row.is-accepted { box-shadow: inset 3px 0 0 var(--ok); }
+.powait__row.is-accepted {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--ok) 7%, var(--surface)), var(--surface));
+  box-shadow: inset 3px 0 0 var(--ok), inset 0 0 0 1px color-mix(in srgb, var(--ok) 30%, transparent);
+}
 .powait__who { display: grid; gap: 2px; min-width: 0; font-size: var(--t-xs); }
 .powait__row > .badge { grid-column: 1 / -1; justify-self: start; }
 .powait__row > .wldec { grid-column: 1 / -1; }
+.pocard__urgent { display: grid; }
 .powait__empty { display: flex; gap: 8px; align-items: flex-start; margin: 0; font-size: var(--t-xs); color: var(--text-dim); line-height: 1.45; }
 /* The seller's three settings, as one tidy list. */
 .posettings { display: grid; margin: 0; padding: 0; list-style: none; border-radius: var(--r-md); overflow: hidden; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); }
