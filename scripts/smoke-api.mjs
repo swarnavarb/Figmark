@@ -4463,6 +4463,27 @@ const payFor = async (buyer, orderId) => {
 // Booking a place is buying it and paying for it: a place counts once the money arrives.
 const book = async (buyer, id, quantity = 1) => payFor(buyer, (await orderUnpaid(buyer, id, quantity)).id);
 
+await check('a reward for filling reaches the orders placed before it filled', async () => {
+  const made = await createListing(req({
+    headers: auth,
+    body: {
+      title: 'Fill reward fixture', priceMinor: 480_000, category: 'Figures', quantityAvailable: 50,
+      preOrder: { fillThreshold: 2, cutoffAt: new Date(Date.now() + 7 * 86_400_000).toISOString(), whenShort: 'cancel' },
+      offers: [{ id: 'off_fill', kind: 'group_fill', discount: { type: 'fixed', value: 5_000 } }],
+    },
+  }), ctx);
+  assert.equal(made.status, 201, JSON.stringify(made.jsonBody));
+  const id = made.jsonBody.listing.id;
+  const repository = await (await import(new URL('../api/dist/api/src/data/index.js', import.meta.url))).getRepository();
+  const early = await newBuyer('Early Filler');
+  const earlyOrder = await orderUnpaid(early, id);
+  await payFor(early, earlyOrder.id);
+  assert.equal((await repository.getOrder(earlyOrder.id)).offerDiscountMinor ?? 0, 0, 'nothing off before it fills');
+  await book(await newBuyer('Late Filler'), id);
+  assert.ok((await repository.getListing(id)).preOrder.filledAt, 'it filled');
+  assert.equal((await repository.getOrder(earlyOrder.id)).offerDiscountMinor, 5_000, 'the early order gets the reward once it fills');
+});
+
 await check('booking a place moves the number, and there is no free pledge any more', async () => {
   const id = await openCampaign(10);
   const buyer = await newBuyer('Booker One');

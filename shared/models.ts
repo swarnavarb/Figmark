@@ -1478,6 +1478,12 @@ export interface PreOrder {
   /** When the bookings first reached the threshold. */
   filledAt?: string | null;
   /**
+   * When everybody in it was repriced for it going ahead, so a reward for
+   * filling reaches orders placed before it did. Set once; also catches up
+   * pre-orders that filled before this was recorded.
+   */
+  fillRepricedAt?: string | null;
+  /**
    * The next moment the waitlist needs the clock: bookings closing (to tell the
    * seller to decide), then the end of the seller's window to decide (to turn
    * away whoever is still waiting). Denormalised so the clock can find it.
