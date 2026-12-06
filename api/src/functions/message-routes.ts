@@ -545,6 +545,8 @@ async function send(request: HttpRequest, _context: InvocationContext) {
     body?: string; as?: string; deal?: Partial<MessageDeal> | null; replyToId?: string | null;
     /** An item this message is about: one either side of the chat sells. */
     itemId?: string | null;
+    /** An order between these two that the message is about: it carries a button to it. */
+    orderId?: string | null;
     /** Names from POST /api/message-photos, uploaded by the sender. */
     photos?: unknown;
   };
@@ -563,7 +565,7 @@ async function send(request: HttpRequest, _context: InvocationContext) {
     }
     photoNames = [...new Set(body.photos as string[])];
   }
-  if (!text && !body.deal && !body.itemId && photoNames.length === 0) {
+  if (!text && !body.deal && !body.itemId && !body.orderId && photoNames.length === 0) {
     return error(400, 'invalid_message', 'Write something first.');
   }
   if (text.length > 4000) return error(400, 'invalid_message', 'Keep a message under 4000 characters.');
@@ -635,10 +637,30 @@ async function send(request: HttpRequest, _context: InvocationContext) {
     return error(400, 'invalid_deal', 'A deal is an offer or a request.');
   }
 
+  // An order the message is about: one between these two, and nobody else.
+  // The button to it is written here, never taken from the sender, so it is
+  // only ever this order's own page - the shop has it to hand when it replies.
+  let item: MessageItem | null = null;
+  let link: MessageLink | null = null;
+  if (body.orderId) {
+    const order = await repository.getOrder(String(body.orderId));
+    const ends = new Set([us.userId, them.userId]);
+    if (!order || !ends.has(order.buyerId) || !ends.has(order.sellerId)) {
+      return error(404, 'not_found', 'That order is not one between the two of you.');
+    }
+    link = { href: `/order/${encodeURIComponent(order.id)}`, label: 'Open the order' };
+    const listing = await repository.getListing(order.listingId);
+    const photo = listing ? listing.photos.find((row) => row.isPrimary) ?? listing.photos[0] : null;
+    item = {
+      listingId: order.listingId, title: order.itemName, photo: photo?.url || null,
+      priceMinor: order.unitPriceMinor, currency: order.currency, condition: listing?.condition ?? '',
+    };
+    text ||= `About my order: ${order.itemName}`;
+  }
+
   // An item the message is about: one this chat's shop sells, and that the
   // writer can see - a private deal is its own buyer's and its shop's only.
-  let item: MessageItem | null = null;
-  if (body.itemId) {
+  if (body.itemId && !item) {
     const listing = await repository.getListing(String(body.itemId));
     const sellers = new Set([us.userId, them.userId]);
     const visible = listing && listing.status !== 'draft' && listing.status !== 'archived'
@@ -678,6 +700,7 @@ async function send(request: HttpRequest, _context: InvocationContext) {
     ...(deal ? { deal } : {}),
     ...(item ? { item } : {}),
     ...(replyTo ? { replyTo } : {}),
+    ...(link ? { link } : {}),
     createdAt: now,
     updatedAt: now,
   };

@@ -11,6 +11,7 @@ import { ItemCard, PriceChangeNote, Svg } from '../components/ListingBlocks';
 import { formatDateTime, formatMoney, timeAgo } from '../format';
 import { useToast } from '../components/Feedback';
 import { SkelCards } from '../components/PageSkeletons';
+import { useNow } from '../clock';
 
 type Item = ItemGroup['items'][number];
 
@@ -104,7 +105,6 @@ export function PurchasesPage() {
   const toPay = items.filter((item) => item.canPay);
   // A balance after an advance is money owed too, and has its own button.
   const toPayMore = items.filter((item) => item.canPayMore && !item.canPay);
-  const toConfirm = items.filter((item) => item.canConfirm);
   const owing = [...toPay, ...toPayMore];
   const owedMinor = owing.reduce((sum, item) => sum + item.outstandingMinor, 0);
   const groupOf = (item: Item) => all.find((group) => group.items.some((entry) => entry.id === item.id)) ?? null;
@@ -118,19 +118,24 @@ export function PurchasesPage() {
   const doneWork = (services?.requests ?? []).filter((row) => !requestIsOpen(row.request)).slice(0, 5);
   const quotes = services?.quotes ?? [];
   const hasServices = openWork.length + doneWork.length + quotes.length > 0;
-  const acceptedPlaces = waitlists.filter((entry) => entry.accepted);
+  // Accepted places are money to pay against a clock: they lead the list.
+  const waitlistsInOrder = [...waitlists.filter((entry) => entry.accepted), ...waitlists.filter((entry) => !entry.accepted)];
   const waitlistSection = waitlists.length > 0 && (
     <section className="purch__section">
       <h2 className="purch__h">⏳ On a waitlist <span className="faint">full pre-orders - the seller accepts or rejects you</span></h2>
       <div className="stack" style={{ gap: 10 }}>
-        {waitlists.map((entry) => (
+        {waitlistsInOrder.map((entry) => (
           <Link key={entry.listingId} to={`/listing/${entry.listingId}`} className={`waitcard${entry.accepted ? ' is-accepted' : ''}`}>
             <Thumb seed={entry.listingId} label={entry.title} photo={entry.photo ? { url: entry.photo } : null} />
             <span className="waitcard__text">
               <b>{entry.title}</b>
               <span className="faint">{entry.shopName} · {formatMoney(entry.priceMinor, entry.currency)}{entry.units > 1 ? ` × ${entry.units}` : ''}</span>
               {entry.accepted ? (
-                <span className="waitcard__tag waitcard__tag--ok">✓ Accepted - pay {entry.dueAt ? `by ${formatDateTime(entry.dueAt)}` : 'now'}, or it goes to the next buyer</span>
+                <>
+                  <span className="waitcard__tag waitcard__tag--ok">✓ Accepted - pay for {entry.units === 1 ? 'your spot' : `your ${entry.units} spots`}, or {entry.units === 1 ? 'it goes' : 'they go'} to the next buyer</span>
+                  {entry.dueAt && <PayClock dueAt={entry.dueAt} />}
+                  <span className="itemneed itemneed--pay" aria-hidden="true">💳 Pay now →</span>
+                </>
               ) : (
                 <span className="waitcard__tag">#{entry.position} on the waitlist · joined {timeAgo(entry.joinedAt)}</span>
               )}
@@ -141,6 +146,8 @@ export function PurchasesPage() {
       </div>
     </section>
   );
+  // What an item needs from them sits on the item itself.
+  const needFor = (item: Item) => <ItemNeed item={item} onPayMore={() => { const group = groupOf(item); if (group) setPaying(group); }} />;
   const serviceSection = hasServices && (
     <section className="purch__section">
       <h2 className="purch__h">✈️ Shipping & services <span className="faint">parcels with forwarders, work with artists</span></h2>
@@ -197,7 +204,6 @@ export function PurchasesPage() {
         <SkelCards n={3} h={120} />
       ) : groups.length === 0 && (hasServices || waitlists.length > 0) ? (
         <div className="stack purch">
-          {acceptedPlaces.length > 0 && <AcceptedNeeds entries={acceptedPlaces} />}
           {waitlistSection}
           {serviceSection}
         </div>
@@ -208,51 +214,6 @@ export function PurchasesPage() {
         </EmptyState>
       ) : (
         <div className="stack purch">
-          {/* What needs them, and nothing else, first. Money is said plainly. */}
-          <section className="needs" aria-label="Needs you">
-            {owing.length === 0 && toConfirm.length === 0 && acceptedPlaces.length === 0 ? (
-              <p className="needs__calm">✨ Nothing needs you right now — sit back, we will shout when something does.</p>
-            ) : (
-              <>
-                <span className="needs__title">Needs you</span>
-                {toPay.length > 0 && (
-                  <div className="needs__row needs__row--pay">
-                    <span>💳 Pay <b>{formatMoney(owedMinor, toPay[0]?.currency)}</b> for {toPay.length === 1 ? '1 item' : `${toPay.length} items`}</span>
-                    <div className="needs__chips">
-                      {toPay.map((item) => (
-                        <Link key={item.id} to={`/order/${item.id}`} className="needs__chip">{item.itemName} →</Link>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {toPayMore.length > 0 && (
-                  <div className="needs__row needs__row--pay">
-                    <span>💳 Balance left on {toPayMore.length === 1 ? '1 item' : `${toPayMore.length} items`}</span>
-                    <div className="needs__chips">
-                      {toPayMore.map((item) => (
-                        <button key={item.id} type="button" className="needs__chip"
-                          onClick={() => { const group = groupOf(item); if (group) setPaying(group); }}>
-                          💳 Pay more · {item.itemName} · {formatMoney(item.outstandingMinor, item.currency)} left
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {acceptedPlaces.length > 0 && <AcceptedRow entries={acceptedPlaces} />}
-                {toConfirm.length > 0 && (
-                  <div className="needs__row needs__row--confirm">
-                    <span>📬 {toConfirm.length === 1 ? '1 item has' : `${toConfirm.length} items have`} arrived — tell the shop it reached you</span>
-                    <div className="needs__chips">
-                      {toConfirm.map((item) => (
-                        <Link key={item.id} to={`/order/${item.id}`} className="needs__chip">{item.itemName} →</Link>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
-          </section>
-
           {waitlistSection}
 
           {serviceSection}
@@ -276,6 +237,7 @@ export function PurchasesPage() {
                   <div key={item.id} className="shelfcard">
                     <ItemRow item={item} />
                     <ShelfTrack item={item} />
+                    {needFor(item)}
                   </div>
                 ))}
               </div>
@@ -284,9 +246,17 @@ export function PurchasesPage() {
 
           {waiting.length > 0 && (
             <section className="purch__section">
-              <h2 className="purch__h">⏳ Waiting for a box <span className="faint">the shop puts these in a lot soon</span></h2>
+              <h2 className="purch__h">🧾 Orders placed <span className="faint">not in a shipment lot yet</span></h2>
               <div className="stack" style={{ gap: 10 }}>
-                {waiting.map((item) => <ItemRow key={item.id} item={item} note="Not in a lot yet — you will see its box here once it is." />)}
+                {waiting.map((item) => {
+                  const need = needFor(item);
+                  return item.canPay || item.canPayMore || item.canConfirm ? (
+                    <div key={item.id} className="shelfcard">
+                      <ItemRow item={item} note="Not in a lot yet — you will see its box here once it is." />
+                      {need}
+                    </div>
+                  ) : <ItemRow key={item.id} item={item} note="Not in a lot yet — you will see its box here once it is." />;
+                })}
               </div>
             </section>
           )}
@@ -329,29 +299,53 @@ export function PurchasesPage() {
   );
 }
 
-/** Accepted off a waitlist: a place to buy before it runs out, said under "Needs you". */
-function AcceptedRow({ entries }: { entries: MyWaitlistEntry[] }) {
-  return (
-    <div className="needs__row needs__row--pay">
-      <span>🎟 Accepted off the waitlist - pay for {entries.length === 1 ? 'your spot' : `${entries.length} spots`}, or {entries.length === 1 ? 'it goes' : 'they go'} to the next buyer when time runs out</span>
-      <div className="needs__chips">
-        {entries.map((entry) => (
-          <Link key={entry.listingId} to={`/listing/${entry.listingId}`} className="needs__chip">
-            {entry.title}{entry.dueAt ? ` · pay by ${formatDateTime(entry.dueAt)}` : ''} →
-          </Link>
-        ))}
-      </div>
-    </div>
-  );
+/**
+ * What one item needs from the buyer, on the item: pay for it, pay the
+ * balance after an advance, or say it arrived. Nothing when it needs nothing.
+ */
+function ItemNeed({ item, onPayMore }: { item: Item; onPayMore: () => void }) {
+  if (item.canPay) {
+    return (
+      <Link to={`/order/${item.id}`} className="itemneed itemneed--pay">
+        💳 Pay {formatMoney(item.outstandingMinor, item.currency)} →
+      </Link>
+    );
+  }
+  if (item.canPayMore) {
+    return (
+      <button type="button" className="itemneed itemneed--pay" onClick={onPayMore}>
+        💳 Pay the balance · {formatMoney(item.outstandingMinor, item.currency)} left
+      </button>
+    );
+  }
+  if (item.canConfirm) {
+    return (
+      <Link to={`/order/${item.id}`} className="itemneed itemneed--ok">
+        📬 It arrived? Tell the shop →
+      </Link>
+    );
+  }
+  return null;
 }
 
-/** The same, on its own, when there is nothing else to need them. */
-function AcceptedNeeds({ entries }: { entries: MyWaitlistEntry[] }) {
+/** "Time left to pay" for a place held off a waitlist, ticking down. */
+function PayClock({ dueAt }: { dueAt: string }) {
+  const due = Date.parse(dueAt);
+  const now = useNow(1000);
+  const left = Math.max(0, due - now);
+  const urgent = left < 6 * 3_600_000;
+  const days = Math.floor(left / 86_400_000);
+  const hours = Math.floor((left % 86_400_000) / 3_600_000);
+  const minutes = Math.floor((left % 3_600_000) / 60_000);
+  const seconds = Math.floor((left % 60_000) / 1000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const text = left === 0
+    ? 'Time is up'
+    : days > 0 ? `${days}d ${hours}h ${pad(minutes)}m left` : `${hours}h ${pad(minutes)}m ${pad(seconds)}s left`;
   return (
-    <section className="needs" aria-label="Needs you">
-      <span className="needs__title">Needs you</span>
-      <AcceptedRow entries={entries} />
-    </section>
+    <span className={`payclock${urgent ? ' is-urgent' : ''}`} role="timer" aria-label={`${text} to pay, until ${formatDateTime(dueAt)}`}>
+      ⏱ <b>{text}</b> <span className="faint">to pay · by {formatDateTime(dueAt)}</span>
+    </span>
   );
 }
 

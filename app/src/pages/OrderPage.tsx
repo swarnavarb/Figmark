@@ -92,6 +92,7 @@ export function OrderPage() {
   const [state, setState] = useState<OrderState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [changing, setChanging] = useState(false);
+  const [asking, setAsking] = useState(false);
   /** Presses of the header's Cancel order and Dispute, each opening its panel below. */
   const [cancelAsk, setCancelAsk] = useState(0);
   const [disputeAsk, setDisputeAsk] = useState(0);
@@ -400,6 +401,18 @@ export function OrderPage() {
                     <Icon name="right" size={14} />
                   </button>
                 )}
+                {/* The buyer's side of the same gap: they cannot file it, but
+                    they can ask the shop to, with the order already attached. */}
+                {!seller && !endedOf(order) && state.counterparty.handle && (
+                  <button type="button" className="lot-alert lot-alert--wide" onClick={() => setAsking(true)}
+                    aria-label="Not in a lot yet - ask the shop to put it in one">
+                    <span className="lot-alert__icon" aria-hidden="true">!</span>
+                    <span className="lot-alert__text">
+                      <b>Not in a lot yet</b> · Ask {state.counterparty.name} to put it in a lot so you can track it end to end
+                    </span>
+                    <Icon name="right" size={14} />
+                  </button>
+                )}
               </TrackHero>
             )
           ) : (
@@ -522,6 +535,10 @@ export function OrderPage() {
         </div>
       )}
 
+      {asking && state.counterparty.handle && (
+        <AskShopDialog order={order} shopName={state.counterparty.name} shopHandle={state.counterparty.handle}
+          onClose={() => setAsking(false)} />
+      )}
       {changing && (
         <ChangeLotDialog
           orderId={order.id}
@@ -531,6 +548,83 @@ export function OrderPage() {
         />
       )}
     </main>
+  );
+}
+
+/** What a buyer most often wants to say about an order still waiting for a lot. */
+const ASK_SHOP_PRESETS = [
+  'Could you put my order in a shipment lot? I would like to track it end to end.',
+  'Any update on when my order will be added to a lot?',
+  'Has my item been ordered from the supplier yet?',
+  'Is the delivery date still on track?',
+] as const;
+
+/**
+ * The buyer asks the shop about an order not in a lot yet: a ready line to
+ * pick, or their own words. It goes to the chat with the order attached, so
+ * the shop has the reference to hand and opens the order in one tap.
+ */
+function AskShopDialog({ order, shopName, shopHandle, onClose }: {
+  order: Order;
+  shopName: string;
+  shopHandle: string;
+  onClose: () => void;
+}) {
+  const toast = useToast();
+  const [picked, setPicked] = useState<string>(ASK_SHOP_PRESETS[0]);
+  const [own, setOwn] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const writing = picked === '';
+  const text = (writing ? own : picked).trim();
+
+  async function send() {
+    if (!text || busy) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      const quantity = order.quantity > 1 ? ` ×${order.quantity}` : '';
+      await api.messageAboutOrder(shopHandle, `${text}\n\nOrder: ${order.itemName}${quantity} · ref ${order.id}`, order.id);
+      toast(`Sent to ${shopName}. Their reply comes to your messages.`);
+      onClose();
+    } catch (err) {
+      setProblem(err instanceof ApiRequestError ? err.message : 'Could not send that. Try again.');
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal title={`Message ${shopName}`} onClose={onClose}>
+      <div className="form">
+        <p className="muted" style={{ margin: 0 }}>
+          About <b>{order.itemName}{order.quantity > 1 ? ` ×${order.quantity}` : ''}</b>. The order goes with your message,
+          so {shopName} can open it straight away.
+        </p>
+        <div className="askshop__presets" role="radiogroup" aria-label="Pick a message">
+          {ASK_SHOP_PRESETS.map((line) => (
+            <button key={line} type="button" role="radio" aria-checked={picked === line}
+              className={`askshop__preset${picked === line ? ' is-on' : ''}`} onClick={() => setPicked(line)}>
+              {line}
+            </button>
+          ))}
+          <button type="button" role="radio" aria-checked={writing}
+            className={`askshop__preset${writing ? ' is-on' : ''}`} onClick={() => setPicked('')}>
+            ✍️ Write my own
+          </button>
+        </div>
+        {writing && (
+          <label className="field">
+            <span>Your message</span>
+            <textarea value={own} onChange={(event) => setOwn(event.target.value)} rows={3} maxLength={1000} autoFocus
+              placeholder="Hi! Just checking on my order…" />
+          </label>
+        )}
+        {problem && <ErrorNotice message={problem} />}
+        <button type="button" className="btn btn--block" disabled={busy || !text} onClick={() => void send()}>
+          {busy ? 'Sending…' : 'Send message'}
+        </button>
+      </div>
+    </Modal>
   );
 }
 
