@@ -711,7 +711,15 @@ async function save(work: Working, was: PreOrder): Promise<{ listing: Listing; e
   const offerCheckAt = waiting.length + live.length > 0 && !work.next.closedAt
     ? work.next.waitlistNoticeAt ? waitlistDecideBy(work.next) : work.next.cutoffAt
     : null;
-  const next: PreOrder = { ...work.next, filledCount, waitlistCount, offerCheckAt };
+  // It is going ahead and its buyers have not been repriced for that yet: a
+  // reward for filling is owed to everybody already in it, not just to whoever
+  // orders next. Marked here so it is written with the rest, and done once.
+  const goingAhead = Boolean(work.next.filledAt || work.next.proceededShortAt);
+  const repriceForFill = goingAhead && !work.next.fillRepricedAt;
+  const next: PreOrder = {
+    ...work.next, filledCount, waitlistCount, offerCheckAt,
+    ...(repriceForFill ? { fillRepricedAt: work.iso } : {}),
+  };
   const keys = new Set([...Object.keys(was), ...Object.keys(next)]) as Set<keyof PreOrder>;
   const changed = [...keys].some((key) => (next[key] ?? null) !== (was[key] ?? null))
     || (work.expiresAt ?? null) !== (work.listing.expiresAt ?? null);
@@ -723,11 +731,13 @@ async function save(work: Working, was: PreOrder): Promise<{ listing: Listing; e
     ...(work.expiresAt ? { expiresAt: work.expiresAt } : {}),
   });
   // A price that drops as it fills: crossing a step reprices everybody in it,
-  // the early ones included - what they paid over comes back to them.
-  if (fillTierIndex(saved.offers, was.filledCount) !== fillTierIndex(saved.offers, filledCount)) {
+  // the early ones included - what they paid over comes back to them. Going
+  // ahead does the same, for a reward given once it fills.
+  const tierMoved = fillTierIndex(saved.offers, was.filledCount) !== fillTierIndex(saved.offers, filledCount);
+  if (repriceForFill || tierMoved) {
     for (const buyerId of new Set(work.orders.filter((order) => order.placedAt !== null && !isCancelledLike(order.status)).map((order) => order.buyerId))) {
       try {
-        await repriceBasket(work.repository, saved.sellerId, buyerId, 'tier');
+        await repriceBasket(work.repository, saved.sellerId, buyerId, repriceForFill ? 'filled' : 'tier');
       } catch {
         // The next reprice catches it up.
       }
