@@ -3,6 +3,7 @@ import { WAITLIST_ACCEPT_DAY_CHOICES } from '@shared/preorder';
 import type { WaitlistEntry } from '../api';
 import { Icon } from './ui';
 import { PayClock } from './PayClock';
+import { WaitlistMessage, type WaitlistMessageAbout } from './WaitlistMessage';
 import '../styles/WaitlistDecide.css';
 
 /** What the seller sends for one person on the waitlist. */
@@ -21,7 +22,7 @@ const daysLabel = (days: number) => (days === 1 ? '1 day' : days === 7 ? '1 week
  * `standardPay` says what "the usual time" is for this pre-order, so leaving
  * the days alone still says what the buyer gets.
  */
-export function WaitlistDecide({ entry, name, standardPay, busy, onDecide }: {
+export function WaitlistDecide({ entry, name, standardPay, busy, onDecide, message }: {
   entry: WaitlistEntry;
   /** Who, for the buttons' labels. */
   name: string;
@@ -29,12 +30,15 @@ export function WaitlistDecide({ entry, name, standardPay, busy, onDecide }: {
   standardPay: string;
   busy: boolean;
   onDecide: (decision: WaitlistDecision) => void;
+  /** What a message to them is about: offers a Message button with ready-made texts. */
+  message?: WaitlistMessageAbout;
 }) {
   const asked = Math.max(entry.units, entry.requestedUnits ?? entry.units);
   const accepted = Boolean(entry.acceptedAt);
   // Accepting, or changing what was asked (waiting) or held (accepted).
-  const [mode, setMode] = useState<'accept' | 'change' | null>(null);
-  const open = mode !== null;
+  const [mode, setMode] = useState<'accept' | 'change' | 'message' | null>(null);
+  const open = mode === 'accept' || mode === 'change';
+  const canMessage = Boolean(message && entry.ref.handle);
   // Days to pay is part of accepting, and of changing somebody already accepted.
   const withDays = mode === 'accept' || accepted;
   const [units, setUnits] = useState(entry.units);
@@ -69,7 +73,9 @@ export function WaitlistDecide({ entry, name, standardPay, busy, onDecide }: {
         {accepted && entry.dueAt && <PayClock dueAt={entry.dueAt} who="seller" />}
       </div>
 
-      {open ? (
+      {mode === 'message' && message ? (
+        <WaitlistMessage entry={entry} about={message} onClose={() => setMode(null)} />
+      ) : open ? (
         <div className="wldec__panel" role="group" aria-label={mode === 'accept' ? `Accept ${name}` : `Change ${name}'s request`}>
           {asked > 1 && (
             <label className="wldec__field">
@@ -119,6 +125,12 @@ export function WaitlistDecide({ entry, name, standardPay, busy, onDecide }: {
             <button type="button" className="btn btn--ghost btn--sm" disabled={busy} onClick={() => begin('change')}
               aria-label={`Change how many spots ${name} waits for`}>
               Spots
+            </button>
+          )}
+          {canMessage && (
+            <button type="button" className="btn btn--ghost btn--sm" disabled={busy} onClick={() => setMode('message')}
+              aria-label={`Message ${name}`}>
+              <Icon name="message" size={13} /> Message
             </button>
           )}
           <button type="button" className="btn btn--ghost btn--sm" disabled={busy} aria-label={`Reject ${name}`}
