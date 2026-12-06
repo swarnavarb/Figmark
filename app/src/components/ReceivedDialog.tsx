@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { RECEIVED_AS_MAX, RECEIVED_AS_OPTIONS } from '@shared/buttons';
 import { Modal } from './ui';
+import { NewLotButton } from './NewLotButton';
 import '../styles/ReceivedDialog.css';
 
 /**
@@ -33,13 +34,7 @@ export function ReceivedDialog({ itemName, busy = false, onLot, onPick, onClose 
           your words; the button works the same either way.
         </p>
 
-        <button type="button" className="rcvd__lot" disabled={busy} onClick={onLot}>
-          <span aria-hidden="true">📦</span>
-          <span className="rcvd__text">
-            <b>Put it in a lot</b>
-            <span>The lot's route takes it from there.</span>
-          </span>
-        </button>
+        <NewLotButton label="Put it in a lot" note="The lot's route takes it from there" disabled={busy} onClick={onLot} />
 
         <span className="rcvd__or">or mark it received as</span>
 
