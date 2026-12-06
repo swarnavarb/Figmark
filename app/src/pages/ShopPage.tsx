@@ -1,3 +1,4 @@
+import { NewLotButton } from '../components/NewLotButton';
 import { GiveMoneyPanel } from '../components/GiveMoney';
 import { CancelFlagBanner, FeeLockBanner, ProBadge, ProGate, ProOwnerProvider, usePrime, useProLocked } from '../components/Billing';
 import { OfferRefundChoice } from '../components/OfferRefundChoice';
@@ -4596,10 +4597,7 @@ function FileIntoLot({ row, store, onClose, onDone }: {
           )}
         </fieldset>
 
-        <button type="button" className="silkcta" onClick={goCreateLot}>
-          <span className="silkcta__label">✨ Create a new lot</span>
-          <span className="silkcta__note">Opens the lots tab, and adds this order to it once saved</span>
-        </button>
+        <NewLotButton onClick={goCreateLot} note="Opens the lots tab, and adds this order to it once saved" />
 
         <label className="tick">
           <input type="checkbox" checked={feed} onChange={(event) => setFeed(event.target.checked)} />
@@ -5183,12 +5181,8 @@ function ShipTogether({ store, orders, listings, onClose, onDone }: {
           )}
         </fieldset>}
 
-        <button type="button" className="silkcta" disabled={busy || count === 0} onClick={() => setCreating(true)}>
-          <span className="silkcta__label">✨ Create a new lot</span>
-          <span className="silkcta__note">
-            {count === 0 ? 'Tick something below to ship first' : 'Set it up next; what you tick below goes in once it is saved'}
-          </span>
-        </button>
+        <NewLotButton disabled={busy || count === 0} onClick={() => setCreating(true)}
+          note={count === 0 ? 'Tick something below to ship first' : 'Set it up next; what you tick below goes in once it is saved'} />
 
         {group('Active orders', orders, (row) => row.id, orderIds, setOrderIds, (row) => (
           <>
@@ -5367,9 +5361,7 @@ function Lots({ store, spotlightNew = false }: { store: StoreAccess; spotlightNe
       ) : (
         // Routes now live on their own Sell-home card, not beside this button.
         <span className="spotlight-row" style={{ justifySelf: 'start' }}>
-          <button type="button" className="btn" onClick={() => setCreating(true)}>
-            <Icon name="plus" size={15} /> New lot
-          </button>
+          <NewLotButton fit onClick={() => setCreating(true)} note="Orders that ship together, tracked as one" />
           {spotlightNew && (
             <span className="spotlight-badge" aria-hidden="true">
               <Icon name="left" size={18} />

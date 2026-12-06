@@ -2805,10 +2805,30 @@ a.ins__name:hover, a.ins__who:hover { color: var(--accent-text); }
   font: inherit; cursor: pointer;
   transition: transform var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease);
 }
-.silkcta:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(236, 72, 153, 0.45); }
+.silkcta:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(236, 72, 153, 0.45); }
 .silkcta:disabled { opacity: 0.55; cursor: not-allowed; transform: none; box-shadow: none; }
 .silkcta__label { font-size: var(--t-sm); font-weight: var(--w-bold); }
 .silkcta__note { font-size: var(--t-2xs); opacity: 0.85; }
+
+/* "Create a new lot", one look everywhere (NewLotButton): the warm CTA with a
+   plus tile on the left and an arrow that leans in on hover. */
+.newlot {
+  flex-direction: row; align-items: center; gap: var(--s3);
+  padding: var(--s3) var(--s3) var(--s3) var(--s3);
+  color: #fff;
+}
+.newlot--fit { width: auto; max-width: 100%; justify-self: start; padding-right: var(--s4); }
+.newlot__icon {
+  display: grid; place-items: center; flex: none;
+  width: 36px; height: 36px; border-radius: var(--r-md);
+  background: rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+}
+.newlot__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.newlot__go { flex: none; opacity: 0.8; transition: transform var(--dur-1) var(--ease); }
+.newlot:hover:not(:disabled) .newlot__go { transform: translateX(3px); }
+.newlot:active:not(:disabled) { transform: translateY(0) scale(0.98); }
+.newlot:focus-visible { outline: 2px solid var(--pink); outline-offset: 3px; }
 
 /*
  * The route as it will be read, beside the fields that write it.
@@ -6729,12 +6749,6 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 .lbox__body > .row > select:focus, .lbox__body > .row > input:focus, .sellform > .row > select:focus, .lbox__body > .row > .fmselect:focus, .sellform > .row > .fmselect:focus {
   outline: none; border-color: var(--accent-line); background: var(--surface-hover);
 }
-.lotpick__new {
-  display: flex; align-items: center; gap: 6px; justify-self: start; padding: var(--s2) var(--s3); border-radius: var(--r-pill);
-  color: var(--aqua); font-weight: var(--w-semi); font-size: var(--t-sm); text-decoration: none;
-  box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.4);
-}
-.lotpick__new small { color: var(--text-faint); font-weight: 400; }
 .saleline__name small { color: var(--coral); font-weight: 400; }
 
 /* ── Power sale drop, as the channel sees it ── */
