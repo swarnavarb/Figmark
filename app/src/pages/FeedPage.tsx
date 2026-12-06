@@ -41,6 +41,7 @@ import { EmptyState, ErrorNotice, Icon, Thumb, leadPhoto } from '../components/u
 import { SellerLevel, SellerTick, WelcomePanel } from '../components/Trust';
 import { useSave } from '../components/useSave';
 import { formatMoney, timeAgo } from '../format';
+import { popularity } from '@shared/catalog';
 import { useMasonry, type MasonryGap } from '../masonry';
 import { useRecentlyViewed } from '../recentViews';
 import {
@@ -659,7 +660,7 @@ export function FeedPage() {
             </Fragment>
           ))}
           {drawn < shown.length && <span ref={sentinel} className="qgrid__more" aria-hidden="true" />}
-          {gaps.map((gap) => <GapTile key={`${gap.column}:${gap.rowStart}`} gap={gap} listings={shown} />)}
+          {gaps.map((gap, n) => <GapTile key={`${gap.column}:${gap.rowStart}`} gap={gap} listings={shown} slot={n} />)}
         </div>
       )}
       {drawn >= shown.length && canShowMore && (
@@ -1014,40 +1015,128 @@ const ENDED_LABELS: Record<NonNullable<FeedListing['ended']>, string> = {
 
 /** A hole in the feed shorter than this is left empty: a tile would only be squeezed into it. */
 const GAP_TILE_MIN = 140;
+/** A hole at least this tall takes the shop's pictures as a 2 by 2. */
+const GAP_TALL = 260;
+/** A hole at least this tall keeps the shop to one row and lists what is trending under it. */
+const GAP_TRENDING = 420;
+/** One trending row's height in pixels, its gap included (see .qtrend__row). */
+const TREND_ROW = 44;
+/** Most trending rows one tile lists. */
+const TREND_MAX = 5;
+
+/** Items in this feed people are looking at, most first; newest first when nobody has looked yet. */
+function trendingOf(listings: FeedListing[]): { items: FeedListing[]; hot: boolean } {
+  const live = listings.filter((listing) => !listing.ended);
+  const scored = live.filter((listing) => popularity(listing) > 0)
+    .sort((a, b) => popularity(b) - popularity(a));
+  if (scored.length >= 3) return { items: scored, hot: true };
+  return { items: [...live].sort((a, b) => b.createdAt.localeCompare(a.createdAt)), hot: false };
+}
+
+/** The categories the trending items are in, busiest first. */
+function hotCategories(items: FeedListing[]): string[] {
+  const count = new Map<string, number>();
+  items.slice(0, 24).forEach((listing) => count.set(listing.category, (count.get(listing.category) ?? 0) + 1));
+  return [...count.entries()].sort((a, b) => b[1] - a[1]).map(([name]) => name);
+}
 
 /**
- * "More from <shop>" in a hole the masonry feed cannot fill: under the shorter
- * column, above a full-width shelf. The shop is the one whose card is right
- * above the hole; the pictures are its other items in this feed. Nothing when
- * that shop has no page to go to.
+ * A hole the masonry feed cannot fill: under the shorter column, above a
+ * full-width shelf. It is laid over the hole (position: absolute on the
+ * hole's grid lines), never in the grid's flow, so it cannot push the shelf
+ * down and make the hole it measures any bigger.
+ *
+ * What it holds grows with the hole: "More from <shop>" (the shop whose card
+ * is right above) as one row of pictures, then as a 2 by 2; a tall hole keeps
+ * the shop to one row and lists what is trending in this feed under it, and
+ * the busiest categories if there is room left. `slot` keeps two holes side
+ * by side from listing the same items.
  */
-function GapTile({ gap, listings }: { gap: MasonryGap; listings: FeedListing[] }) {
+function GapTile({ gap, listings, slot }: { gap: MasonryGap; listings: FeedListing[]; slot: number }) {
   const above = listings.find((listing) => listing.id === gap.above);
-  const seller = above?.seller;
-  if (!seller?.username) return null;
-  const others = listings.filter((listing) => listing.seller?.id === seller.id && listing.id !== above!.id);
-  // A tall hole takes a 2 by 2 of pictures; a short one a single row.
-  const tall = gap.height >= 260;
+  const seller = above?.seller ?? null;
+  const shop = seller?.username ? seller : null;
+  const others = shop ? listings.filter((listing) => listing.seller?.id === shop.id && listing.id !== above!.id) : [];
+  const trending = gap.height >= GAP_TRENDING;
+  const tall = !trending && gap.height >= GAP_TALL;
   const pics = others.slice(0, tall ? 4 : 3);
+
+  // How many trending rows fit is measured, not guessed: the pictures above scale with the column.
+  const list = useRef<HTMLDivElement | null>(null);
+  const [room, setRoom] = useState(0);
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const read = () => setRoom(el.clientHeight);
+    read();
+    const watch = new ResizeObserver(read);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [trending]);
+
+  const { items, hot } = useMemo(() => trendingOf(listings), [listings]);
+  const shopIds = new Set([above?.id, ...others.map((listing) => listing.id)]);
+  const pool = items.filter((listing) => !shopIds.has(listing.id));
+  const rows = Math.max(0, Math.min(TREND_MAX, Math.floor((room - 24) / TREND_ROW)));
+  const picks = pool.slice(slot * TREND_MAX, slot * TREND_MAX + rows);
+  const spare = room - 24 - picks.length * TREND_ROW;
+  const categories = spare >= 96 ? hotCategories(pool).slice(0, 6) : [];
+
+  if (!shop && (!trending || pool.length === 0)) return null;
   return (
-    <Link to={`/${seller.username}`} data-masonry-fill="" onPointerDown={tapFx}
-      className={`qgap${tall ? ' qgap--tall' : ''}`}
+    <div data-masonry-fill="" className={`qgap${tall ? ' qgap--tall' : ''}${trending ? ' qgap--trend' : ''}`}
       style={{ gridColumn: gap.column, gridRow: `${gap.rowStart} / ${gap.rowEnd}` }}>
-      <span className="qgap__head">
-        <span className="qgap__kicker">More from</span>
-        <span className="qgap__name">{seller.storefrontName}</span>
-      </span>
-      {pics.length > 0 ? (
-        <span className="qgap__pics">
-          {pics.map((listing) => (
-            <Thumb key={listing.id} seed={listing.id} label={listing.title} photo={leadPhoto(listing)} className="thumb qgap__pic" />
-          ))}
-        </span>
-      ) : (
-        <span className="qgap__empty">{seller.followerCount > 0 ? `${seller.followerCount} following` : 'See the whole shop'}</span>
+      {shop && (
+        <Link to={`/${shop.username}`} onPointerDown={tapFx} className="qgap__shop">
+          <span className="qgap__head">
+            <span className="qgap__kicker">More from</span>
+            <span className="qgap__name">{shop.storefrontName}</span>
+          </span>
+          {pics.length > 0 ? (
+            <span className="qgap__pics">
+              {pics.map((listing) => (
+                <Thumb key={listing.id} seed={listing.id} label={listing.title} photo={leadPhoto(listing)} className="thumb qgap__pic" />
+              ))}
+            </span>
+          ) : (
+            <span className="qgap__empty">{shop.followerCount > 0 ? `${shop.followerCount} following` : 'See the whole shop'}</span>
+          )}
+          <span className="qgap__go">Visit shop →</span>
+        </Link>
       )}
-      <span className="qgap__go">Visit shop →</span>
-    </Link>
+      {trending && (
+        <div className="qtrend" ref={list}>
+          {picks.length > 0 && (
+            <>
+              <span className="qgap__kicker qtrend__title">
+                <Glyph name="flame" size={11} />{hot ? 'Trending here' : 'Just listed'}
+              </span>
+              <ol className="qtrend__list">
+                {picks.map((listing, n) => (
+                  <li key={listing.id}>
+                    <Link to={`/listing/${listing.id}`} onPointerDown={tapFx} className="qtrend__row">
+                      <span className="qtrend__rank">{slot * TREND_MAX + n + 1}</span>
+                      <Thumb seed={listing.id} label={listing.title} photo={leadPhoto(listing)} className="thumb qtrend__pic" />
+                      <span className="qtrend__text">
+                        <span className="qtrend__name">{listing.title}</span>
+                        <span className="qtrend__price">{formatMoney(listing.priceMinor, listing.currency)}</span>
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
+          {categories.length > 0 && (
+            <span className="qtrend__cats">
+              {categories.map((name) => (
+                <Link key={name} to={`/?category=${encodeURIComponent(name)}`} onPointerDown={tapFx} className="qtrend__cat">{name}</Link>
+              ))}
+            </span>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
