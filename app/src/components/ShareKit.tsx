@@ -131,12 +131,7 @@ function canShareFiles(): boolean {
   }
 }
 
-export function ShareSheet({ spec, onClose, startPosting = false }: {
-  spec: ShareSpec;
-  onClose: () => void;
-  /** Open with Post in Figmark already showing, for a door that said that is where it goes. */
-  startPosting?: boolean;
-}) {
+export function ShareSheet({ spec, onClose }: { spec: ShareSpec; onClose: () => void }) {
   const uploads = useDraftUploads();
   const { user } = useSession();
   const { view, refresh } = useQuest();
@@ -145,7 +140,7 @@ export function ShareSheet({ spec, onClose, startPosting = false }: {
   const [picture, setPicture] = useState<{ blob: Blob; url: string } | null>(null);
   const [failed, setFailed] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [posting, setPosting] = useState(startPosting);
+  const [posting, setPosting] = useState(false);
   const urls = useRef<string[]>([]);
   const files = useMemo(canShareFiles, []);
   /* Android's WhatsApp takes a shared picture as a photo with a caption: no

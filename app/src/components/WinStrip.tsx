@@ -57,7 +57,7 @@ export function MedalStrip({ podiums, profileHref, onOpen }: {
               <span className="minimedal__disc" aria-hidden="true"><b>{finish.place}</b></span>
               <span className="minimedal__text">
                 <b>{board?.glyph ?? '#'} {name}</b>
-                <small>{PLACE_NAME[finish.place]} · {shortSeason(finish.season)} · Monthly</small>
+                <small>{PLACE_NAME[finish.place]} · {shortSeason(finish.season)}</small>
               </span>
             </Tag>
           );

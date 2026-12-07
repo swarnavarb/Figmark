@@ -10291,14 +10291,14 @@ html.is-installed, html.is-installed body { overscroll-behavior-y: none; }
 
 /* One medal up close: where its news opens, with the ways to share it. */
 .medalpop { display: grid; gap: var(--s3); justify-items: center; text-align: center; }
-.medalpop__card { width: min(100%, 240px); padding-bottom: 18px; }
+.medalpop__card { width: min(100%, 260px); padding-bottom: 18px; box-shadow: 0 0 48px rgba(var(--glow), 0.28), 0 10px 24px rgba(0, 0, 0, 0.32); }
 .medalpop__card:hover { transform: none; }
 .medalpop__card .medalcard__ribbon { width: 64px; height: 46px; margin-bottom: -16px; }
 .medalpop__card .medalcard__medal { width: 96px; height: 96px; }
 .medalpop__card .medalcard__medal b { font-size: calc(2.4rem * var(--text-scale)); }
 .medalpop__card .medalcard__board { font-size: var(--t-md); }
 .medalpop__note { margin: 0; color: var(--text-dim); font-size: var(--t-sm); line-height: 1.45; }
-.medalpop__acts { display: grid; gap: 8px; width: 100%; }
+.medalpop__share { font-size: var(--t-md); box-shadow: 0 8px 24px rgba(245, 197, 66, 0.3); }
 
 /* The same medals, small: your own wins in a strip above a leaderboard. */
 .winstrip { display: grid; gap: 6px; }

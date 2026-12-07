@@ -115,13 +115,7 @@ export function HobbyBoards() {
         <>
           {user && <MedalStrip podiums={list.podiums ?? []} profileHref="/me?tab=wins" onOpen={openMedal} />}
           {medal && (
-            <MedalDialog finish={medal} onClose={closeMedal} onSeeBoard={() => {
-              setChosen(medal.board);
-              setSeason(medal.season);
-              setPicking(false);
-              closeMedal();
-              document.getElementById('boards')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            }} />
+            <MedalDialog finish={medal} onClose={closeMedal} />
           )}
           <div className="chips qboards__mine">
             {mine.map((board) => (
