@@ -332,8 +332,6 @@
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 .ocard__chipname { flex: none; }
-.ocard__chipstep { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; opacity: 0.8; }
-.ocard__chipstep--ok { color: var(--ok); font-weight: var(--w-semi); opacity: 1; }
 .lpulse { gap: var(--s2); padding: 0; border-radius: 0; background: none; box-shadow: none; }
 .ocust__fold {
   display: grid; place-items: center; width: 30px; height: 30px; padding: 0;
@@ -1302,3 +1300,43 @@ button.statuspill:hover { border-color: var(--border-strong); color: var(--text)
 
 /* The chosen tab is chalk-white, so its count goes dark to stay readable. */
 .segtab.is-on .segtab__n { background: rgba(0, 0, 0, 0.12); color: var(--ink-black); }
+
+/* The lot an order rides, named on the card's bottom row next to Open. */
+.ocard__lot {
+  display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 55%;
+  height: 32px; padding: 0 var(--s3); border-radius: var(--r-pill);
+  font-size: var(--t-xs); font-weight: var(--w-semi); text-decoration: none;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  color: var(--accent-text); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+.ocard__lot:hover { filter: brightness(1.12); }
+
+/* How the Orders list is grouped: newest first, by lot, or by customer. */
+.ogroup { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ogroup__label {
+  margin-right: 2px; font-size: var(--t-2xs); font-weight: var(--w-semi);
+  letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-faint);
+}
+.ogroup__opt {
+  height: 30px; padding: 0 12px; border: 0; border-radius: var(--r-pill); cursor: pointer;
+  font: inherit; font-size: var(--t-xs); font-weight: var(--w-semi);
+  color: var(--text-dim); background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+.ogroup__opt:hover { background: rgba(255, 255, 255, 0.09); }
+.ogroup__opt.is-on { color: var(--accent-text); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); }
+
+/* A group's mark where a customer has their picture. */
+.ogrp__icon {
+  display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px;
+  border-radius: 50%; font-size: var(--t-md); background: rgba(255, 255, 255, 0.06);
+}
+.ogrp__icon--nolot { font-weight: var(--w-bold); color: var(--warn); background: rgba(251, 191, 36, 0.14); }
+.ogrp__file {
+  height: 28px; padding: 0 12px; border: 0; border-radius: var(--r-pill); cursor: pointer; white-space: nowrap;
+  font: inherit; font-size: var(--t-2xs); font-weight: var(--w-bold);
+  color: #fff; background: var(--accent); box-shadow: 0 6px 16px -8px rgba(124, 58, 237, 0.75);
+}
+.ogrp__file:disabled { opacity: 0.55; cursor: default; }
+/* A group's head always has its mark beside the fold, folded or open. */
+.ocust__head.ogrp__head--icon { grid-template-columns: auto auto minmax(0, 1fr) auto; }
