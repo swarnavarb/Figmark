@@ -213,11 +213,6 @@ export function inviteCookie(code: string, seller: boolean, drive: string | null
   return cookie(INVITE_COOKIE, value, COOKIE_DAYS);
 }
 
-/** The drive an invite cookie carries, if any. */
-export function heldDrive(request: HttpRequest): string | null {
-  return readCookie(request, INVITE_COOKIE)?.split('~')[2] || null;
-}
-
 /**
  * Files a brand-new account under whoever invited it, from the invite cookie.
  *

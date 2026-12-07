@@ -647,11 +647,6 @@ function segment(raw: Raw, given?: View, max = MAX_REGIONS): Segmented {
   return { subject, items: merged.length >= 2 ? merged : [] };
 }
 
-/** Where the thing in a photo is - everything that is not backdrop - or null when that cannot be told. */
-export function subjectBox(raw: Raw): RegionBox | null {
-  return segment(workingCopy(raw)).subject;
-}
-
 /** The separate items in a photo, largest first; empty when it shows one thing, or nothing can be told apart. */
 export function detectItems(raw: Raw, max = MAX_REGIONS): RegionBox[] {
   return segment(workingCopy(raw), undefined, max).items;
@@ -1041,11 +1036,6 @@ export function isCurrent(hash: string): boolean {
   return known?.version === HASH_VERSION && known.adjacency !== null;
 }
 
-/** Whether a stored hash carries the look, or predates it. */
-export function hasLook(hash: string): boolean {
-  return parse(hash)?.look != null;
-}
-
 /** Weighted overlap of two histograms, 0 to 1. */
 /*
  * Comparison runs once per photo in the catalogue for every search, so these
@@ -1391,11 +1381,6 @@ export async function storedFingerprint(blobName: string): Promise<string | null
 export function printsFor(blobName: string, bytes: Uint8Array, contentType: string): Prints | null {
   if (!known.has(blobName)) remember(blobName, printsOf(bytes, contentType));
   return known.get(blobName) ?? null;
-}
-
-/** The fingerprint of a stored photo whose bytes are already to hand. */
-export function fingerprintOf(blobName: string, bytes: Uint8Array, contentType: string): string | null {
-  return printsFor(blobName, bytes, contentType)?.hash ?? null;
 }
 
 /** Whether this blob's fingerprint is already to hand, so costs nothing to ask. */

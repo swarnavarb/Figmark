@@ -742,11 +742,8 @@ function signedOutEverywhere(user: User, payload: SessionPayload): boolean {
   if (!user.sessionsValidAfter) return false;
   const after = Date.parse(user.sessionsValidAfter);
   if (!Number.isFinite(after)) return false;
-  // A token from before `iam` existed only knows its second, so any token from
-  // the second of the sign-out could have been the one in use: refused.
-  return typeof payload.iam === 'number'
-    ? payload.iam < after
-    : payload.iat * 1000 < Math.ceil(after / 1000) * 1000;
+  // Every token this API issues carries `iam`; one without it is refused.
+  return typeof payload.iam !== 'number' || payload.iam < after;
 }
 
 /** True when the request presented a session cookie, whatever its state. */

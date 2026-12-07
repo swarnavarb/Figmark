@@ -1,10 +1,9 @@
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
-import { directPaused } from '../../../shared/billing.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { audited } from '../audit.js';
 import { loadPricing } from '../billing.js';
-import { cancelReport, decideFlag, statsFor } from '../cancel-watch.js';
+import { cancelReport, decideFlag } from '../cancel-watch.js';
 import { tooFast } from '../rate-limit.js';
 import { error, handler, json } from './http.js';
 
@@ -24,20 +23,6 @@ async function readBody<T>(request: HttpRequest): Promise<T | null> {
   } catch {
     return null;
   }
-}
-
-async function mine(request: HttpRequest, _context: InvocationContext) {
-  const user = await (await getAuthService()).requireAuth(request);
-  const repository = await getRepository();
-  const [account, stats, pricing] = await Promise.all([
-    repository.getUserById(user.id), statsFor(repository, user.id), loadPricing(repository),
-  ]);
-  return json(200, {
-    stats,
-    limit: pricing.cancels,
-    flag: account?.cancelFlag ?? null,
-    directPaused: directPaused(account?.cancelFlag),
-  });
 }
 
 async function appeal(request: HttpRequest, _context: InvocationContext) {
@@ -83,12 +68,10 @@ async function opsDecide(request: HttpRequest, _context: InvocationContext) {
   return json(200, { flag });
 }
 
-export const myCancelsRoute = handler(mine);
 export const cancelAppealRoute = handler(appeal);
 export const opsCancelsRoute = handler(opsList);
 export const opsCancelDecideRoute = audited('cancels.decide', handler(opsDecide));
 
-app.http('my-cancels', { ...anon, methods: ['GET'], route: 'me/cancels', handler: myCancelsRoute });
 app.http('my-cancels-appeal', { ...anon, methods: ['POST'], route: 'me/cancels/appeal', handler: cancelAppealRoute });
 app.http('ops-cancels', { ...anon, methods: ['GET'], route: 'ops/cancels', handler: opsCancelsRoute });
 app.http('ops-cancels-decide', { ...anon, methods: ['POST'], route: 'ops/cancels/{id}/decide', handler: opsCancelDecideRoute });

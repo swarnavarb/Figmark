@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { CosmosClient, type Container, type ContainerRequest, type Database, type IndexingPolicy } from '@azure/cosmos';
 import { DefaultAzureCredential } from '@azure/identity';
 import type { BackendKind, DemoAccount } from '../../../shared/contracts.js';
-import { CONTAINER_LIST, CONTAINERS, DROPPED_CONTAINERS, RETIRED_CONTAINERS, containerBody } from '../../../shared/containers.js';
+import { CONTAINER_LIST, CONTAINERS, containerBody } from '../../../shared/containers.js';
 import type {
   ClientDevice,
   Dispute, Follow, Forum, WaitlistEntry, Like, Listing, ListingComment, Lot, Message, Order, Post, Notification, PowerSale, Review, SiteContent, StoreReview, User, Want, WantOffer, WantSeeker,
@@ -37,14 +37,9 @@ const CONTAINER_POLICY_MARKER = 'migration:container-policies';
 /** How long a refused policy update waits before it is tried again. */
 const POLICY_RETRY_MS = 24 * 60 * 60 * 1000;
 
-/** The container sign-outs were kept in before they moved to siteContent. */
-const LEGACY_SESSIONS = RETIRED_CONTAINERS[0].name;
-/** How often an instance re-asks whether that container is still there. */
-const LEGACY_CHECK_MS = 10 * 60 * 1000;
-
 /** The siteContent id a revoked token is recorded under. */
 function revocationId(token: string): string {
-  return `${RETIRED_CONTAINERS[0].revocationPrefix}${sessionDigest(token)}`;
+  return `revoked:${sessionDigest(token)}`;
 }
 
 /**
@@ -141,7 +136,6 @@ export class CosmosRepository implements Repository {
     // idempotent, and removes the manual step from between a deploy and a
     // working feature.
     const containers = await this.ensureContainers();
-    await this.stripPledgeFields();
     let created = '';
     if (containers.created.length > 0) {
       created = ` Created missing container(s): ${containers.created.join(', ')}.`;
@@ -203,28 +197,6 @@ export class CosmosRepository implements Repository {
    * refused create leaves a feature broken, and the whole point is that the
    * status page says which one rather than every request answering 500.
    */
-  /**
-   * Pre-orders written while pledges existed carry their counters. Stripped
-   * once: after that the query finds nothing. Best effort - a failure here
-   * must not keep the API from starting, and nothing reads these fields.
-   */
-  private async stripPledgeFields(): Promise<void> {
-    try {
-      const { resources } = await this.container('listings').items.query<Listing>({
-        query: 'SELECT * FROM c WHERE IS_DEFINED(c.preOrder.pledgedCount) OR IS_DEFINED(c.preOrder.pledgeDueAt)',
-      }).fetchAll();
-      for (const listing of resources) {
-        const stale = listing.preOrder as (Record<string, unknown> | null | undefined);
-        if (!stale || (!('pledgedCount' in stale) && !('pledgeDueAt' in stale))) continue;
-        const { pledgedCount: _count, pledgeDueAt: _due, ...preOrder } =
-          listing.preOrder as NonNullable<Listing['preOrder']> & { pledgedCount?: unknown; pledgeDueAt?: unknown };
-        await this.container('listings').items.upsert<Listing>({ ...listing, preOrder });
-      }
-    } catch {
-      // Left for the next start.
-    }
-  }
-
   private async ensureContainers(): Promise<{ created: string[]; missing: string[]; failure: string | null }> {
     let present: Set<string>;
     try {
@@ -243,17 +215,6 @@ export class CosmosRepository implements Repository {
     const created: string[] = [];
     const missing: string[] = [];
     let failure: string | null = null;
-    // Dropped containers go first: their data has no further use, and their
-    // slot under the 25-container ceiling may be what a new one needs.
-    for (const name of DROPPED_CONTAINERS) {
-      if (!present.has(name)) continue;
-      try {
-        await this.database.container(name).delete();
-        present.delete(name);
-      } catch {
-        // Refused (a data-plane identity cannot drop): left for provisioning.
-      }
-    }
     for (const definition of CONTAINER_LIST) {
       if (present.has(definition.name)) continue;
       try {
@@ -265,12 +226,6 @@ export class CosmosRepository implements Repository {
         missing.push(definition.name);
         failure ??= `Creating them was refused: ${describeError(error)}.`;
       }
-    }
-    // A retired container still holds its slot under the ceiling, which is the
-    // likeliest reason a new one was refused: provisioning deletes it.
-    const lingering = RETIRED_CONTAINERS.map((retired) => retired.name).filter((name) => present.has(name));
-    if (missing.length > 0 && lingering.length > 0) {
-      failure = `${failure ?? ''} Retired container(s) still in the database: ${lingering.join(', ')}.`.trim();
     }
     return { created, missing, failure };
   }
@@ -2100,37 +2055,7 @@ export class CosmosRepository implements Repository {
     } catch (error) {
       if (!isNotFound(error)) throw error;
     }
-    return this.revokedInLegacySessions(token);
-  }
-
-  /** Whether the retired `sessions` container is still in the database, re-asked every few minutes. */
-  private legacySessions: { at: number; present: Promise<boolean> } | null = null;
-
-  /**
-   * A sign-out recorded before revocations moved to siteContent.
-   *
-   * Between this code going out and `azure:provision` copying the old rows
-   * across, a token somebody signed out of would otherwise work again. Once
-   * the old container is deleted this costs nothing: the check that it exists
-   * is remembered, and answers no.
-   */
-  private async revokedInLegacySessions(token: string): Promise<boolean> {
-    const now = Date.now();
-    if (!this.legacySessions || now - this.legacySessions.at > LEGACY_CHECK_MS) {
-      const present = this.database.container(LEGACY_SESSIONS).read().then(() => true, () => false);
-      this.legacySessions = { at: now, present };
-    }
-    if (!(await this.legacySessions.present)) return false;
-    const digest = sessionDigest(token);
-    try {
-      const { resource } = await this.database.container(LEGACY_SESSIONS).item(digest, digest).read();
-      return resource !== undefined;
-    } catch (error) {
-      // Never revoked there, or the container went between the check and the
-      // read. Anything else - a throttle - must not wave a signed-out token through.
-      if (isNotFound(error)) return false;
-      throw error;
-    }
+    return false;
   }
 
   async listLots(query: CatalogQuery = {}): Promise<Lot[]> {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { creditStoreId, type StoreGift } from '@shared/billing';
-import { STAMPS, rewardWords, type CardProgress } from '@shared/loyalty';
+import { rewardWords, type CardProgress } from '@shared/loyalty';
 import { BADGE_META, storeCreditLeft, type Badge, type StoreCredit } from '@shared/play';
 import { ApiRequestError, api, type MyRefund } from '../api';
 import { formatDateOrdinal, formatMoney } from '../format';

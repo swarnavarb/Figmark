@@ -3,9 +3,9 @@
  *
  * - Fake a payment: on a production site, every route that records money as
  *   moved through the (still simulated) gateway refuses, unless an operator
- *   sets FIGMARK_SIMULATED_BILLING=on. That includes POST /orders/:id/pay,
- *   which the app no longer calls but which stayed reachable, and marked an
- *   order paid on the buyer's word alone.
+ *   sets FIGMARK_SIMULATED_BILLING=on. That includes POST /orders/:id/pay
+ *   (Buyer Protection), which would otherwise mark an order paid on the
+ *   buyer's word alone.
  * - Prompt-inject your AI: text people typed (item titles, buyer requests,
  *   search words, shop names) reaches the coach's prompt only as one inert,
  *   quoted line that cannot close its quotes, open a tool tag or start a new
@@ -83,7 +83,7 @@ await check('production refuses a store paying somebody "through the gateway", b
 await check('an operator can still allow simulated money deliberately (FIGMARK_SIMULATED_BILLING=on)', async () => {
   process.env.FIGMARK_SIMULATED_BILLING = 'on';
   try {
-    const response = await pay(req({ headers: buyer, params: { id: 'ord_does_not_exist' }, body: { protection: false } }), ctx);
+    const response = await pay(req({ headers: buyer, params: { id: 'ord_does_not_exist' }, body: { protection: true } }), ctx);
     // Past the gate: now it is only an order that does not exist.
     assert.equal(response.status, 404);
   } finally {

@@ -351,11 +351,6 @@ export async function dnasForListing(repository: Repo, listing: Listing, catalog
   return found;
 }
 
-/** The first DNA a listing is on, linking it if it is not yet. See `dnasForListing`. */
-export async function dnaForListing(repository: Repo, listing: Listing, catalogue: Listing[]): Promise<ProductDna | null> {
-  return (await dnasForListing(repository, listing, catalogue))[0] ?? null;
-}
-
 /**
  * The DNA one thing a listing sells belongs to, linking it now if it is not
  * yet: to the DNA of the same product, or to a new one it starts, under the

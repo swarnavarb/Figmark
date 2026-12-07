@@ -304,13 +304,11 @@ async function listBoards(request: HttpRequest, _context: InvocationContext) {
   return json(200, { boards, mine, suggestions, podiums, limit: BOARD_LIMIT });
 }
 
-/** The board a request names: `{ board }`, or `{ tag }` from older apps, read as the board that hobby is on. */
+/** The board a request names: `{ board }`. */
 async function boardBody(request: HttpRequest): Promise<string | null> {
   try {
-    const body = (await request.json()) as { board?: unknown; tag?: unknown };
-    if (typeof body.board === 'string') return currentBoardId(body.board);
-    if (typeof body.tag === 'string') return boardForHobby(body.tag);
-    return null;
+    const body = (await request.json()) as { board?: unknown };
+    return typeof body.board === 'string' ? currentBoardId(body.board) : null;
   } catch {
     return null;
   }

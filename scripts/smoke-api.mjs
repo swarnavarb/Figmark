@@ -108,12 +108,12 @@ const {
   sellDashboardRoute: sellDashboard,
 } = await import(new URL('seller-routes.js', fns));
 const {
-  socialFeedRoute: socialFeed, channelsRoute: channels, channelThreadRoute: channelThread,
+  channelsRoute: channels, channelThreadRoute: channelThread,
   createPostRoute: createPost, listForumsRoute: listForums, createForumRoute: createForum,
   readPostRoute: readPost, reactRoute: reactTo, reactorsRoute: reactors,
   addPostCommentRoute: commentOn, likeCommentRoute: likeComment,
   deletePostCommentRoute: deleteComment, sharePostRoute: sharePost, voteRoute: vote,
-  removePostRoute: removePost, trendingRoute: trending, homeRoute: socialHome, followingRoute: socialFollowing, shareableRoute: shareable, pinPostRoute: pinPost,
+  removePostRoute: removePost, trendingRoute: trending, followingRoute: socialFollowing, shareableRoute: shareable, pinPostRoute: pinPost,
   editPostRoute: editPost, acceptAnswerRoute: acceptAnswer,
   joinForumRoute: joinForum, socialSearchRoute: socialSearch,
   forumMembersRoute: forumMembers, moderateForumRoute: moderateForum, shopFeedRoute: shopFeed, followsRoute: follows,
@@ -121,9 +121,9 @@ const {
   enterContestRoute: enterContest, guessPriceRoute: guessPrice, judgeRoute: judgeGame, myRewardsRoute: myRewards,
 } = await import(new URL('social-routes.js', fns));
 const {
-  assignToLotRoute: assignToLot, advanceStageRoute: advanceStage,
+  assignToLotRoute: assignToLot,
   setTrackingRoute: setTracking, orderTrackingRoute: orderTracking,
-  lotsBoardRoute: lotsBoard, lotBoardRoute: lotBoard, setCheckpointRoute: setCheckpoint, setCheckpointsRoute: setCheckpoints,
+  lotBoardRoute: lotBoard, setCheckpointRoute: setCheckpoint, setCheckpointsRoute: setCheckpoints,
   paymentReminderRoute: paymentReminder,
 } = await import(new URL('fulfilment-routes.js', fns));
 const {
@@ -152,9 +152,22 @@ const {
 const { notificationsRoute: notifications, notificationsReadRoute: markRead } =
   await import(new URL('notification-routes.js', fns));
 const {
-  preOrderReadRoute: readPreOrder, preOrderWaitlistRoute: toggleWaitlist,
+  preOrderWaitlistRoute: toggleWaitlist,
   preOrderEditRoute: editPreOrder, preOrderDecideRoute: decidePreOrder,
 } = await import(new URL('preorder-routes.js', fns));
+/** A pre-order's roster, as the app reads it: from the listing page, which settles it on the way. */
+const readPreOrder = async (request, ctx) => {
+  // Without counting a view: these checks look at the roster, not the traffic.
+  const repository = await (await import(new URL('../api/dist/api/src/data/index.js', import.meta.url))).getRepository();
+  const countView = repository.countView;
+  repository.countView = async () => {};
+  try {
+    const page = await listingDetail(request, ctx);
+    return page.status === 200 ? { ...page, jsonBody: page.jsonBody.preOrder } : page;
+  } finally {
+    repository.countView = countView;
+  }
+};
 const {
   powerSalesRoute: powerSales, powerSaleCreateRoute: schedulePowerSaleRaw,
   powerSaleReadRoute: readPowerSale, powerSaleStopRoute: stopPowerSale,
@@ -181,11 +194,11 @@ const {
 } = await import(new URL('profit-routes.js', fns));
 const { calculateProfit, starterLines, sheetTotal, SCENARIOS } = await import(new URL('../api/dist/shared/profit.js', import.meta.url));
 const {
-  costsRoute: costsRead, saveCostSheetRoute: saveCostSheet, saveOrderCostsRoute: saveOrderCosts, saveOrderCostsBatchRoute: saveOrderCostsBatch, deepRoute: deepRead, salesReportRoute: salesReport, nudgeRoute: nudge,
+  costsRoute: costsRead, saveCostSheetRoute: saveCostSheet, saveOrderCostsBatchRoute: saveOrderCostsBatch, deepRoute: deepRead, salesReportRoute: salesReport, nudgeRoute: nudge,
 } = await import(new URL('pro-routes.js', fns));
 const {
   servicesHubRoute: servicesHub, serviceDirectoryRoute: serviceDirectory,
-  offerServiceRoute: offerService, consignmentsRoute: consignments,
+  consignmentsRoute: consignments,
   distributionRoute: distribution, distributionDetailRoute: distributionDetail,
 } = await import(new URL('service-routes.js', fns));
 const {
@@ -234,7 +247,6 @@ const {
   adminPhotoScanRoute: adminPhotoScan, adminPhotoCleanupRoute: adminPhotoCleanup,
 } = await import(new URL('admin-routes.js', fns));
 const { isAnnouncement } = await import(new URL('../api/dist/shared/posts.js', import.meta.url));
-const { LOT_STAGES } = await import(new URL('../api/dist/shared/enums.js', import.meta.url));
 const {
   aggregateBox, boxClassFor, checkpointProgress, doorToDoor, packingEstimate,
   phaseOf, phaseOfCounts, timingsOf,
@@ -1089,7 +1101,7 @@ await check('listing it can tell the channel and the feed at the same time', asy
     'and the post points at the item',
   );
 
-  const feedPosts = (await socialFeed(req({ headers: auth }), ctx)).jsonBody.posts;
+  const feedPosts = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody.posts;
   assert.ok(
     feedPosts.some((card) => card.post.listingId === made.jsonBody.listing.id),
     'the feed heard about it too',
@@ -1100,7 +1112,7 @@ await check('listing it can tell the channel and the feed at the same time', asy
   const quiet = await createListing(req({
     headers: auth, body: { title: 'Told the room only', priceMinor: 4_000, shareToChannel: true },
   }), ctx);
-  const quietFeed = (await socialFeed(req({ headers: auth }), ctx)).jsonBody.posts;
+  const quietFeed = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody.posts;
   assert.ok(!quietFeed.some((card) => card.post.listingId === quiet.jsonBody.listing.id));
 });
 
@@ -1153,17 +1165,10 @@ await check('items can be tagged into and out of a lot', async () => {
 await check("a seller cannot touch someone else's lot", async () => {
   for (const call of [
     lotContents(req({ headers: auth, params: { id: 'lot_gz_sep' } }), ctx),
-    advanceStage(req({ headers: auth, params: { id: 'lot_gz_sep' }, body: { stage: 'qc_repack' } }), ctx),
+    stepLotRaw(req({ headers: auth, params: { id: 'lot_gz_sep' }, body: {} }), ctx),
   ]) {
     assert.equal((await call).status, 403);
   }
-});
-
-await check('stages only move forward', async () => {
-  const back = await advanceStage(req({ headers: auth, params: { id: lotId }, body: { stage: 'ordering' } }), ctx);
-  assert.equal(back.status, 409);
-  const bogus = await advanceStage(req({ headers: auth, params: { id: lotId }, body: { stage: 'teleported' } }), ctx);
-  assert.equal(bogus.status, 400);
 });
 
 await check('advancing a lot writes tracking onto every order in it', async () => {
@@ -1177,13 +1182,11 @@ await check('advancing a lot writes tracking onto every order in it', async () =
   assert.equal(placed.status, 201);
   assert.equal(placed.jsonBody.order.lotId, lotId, 'the order inherits the item\'s lot');
 
-  const moved = await advanceStage(req({ headers: auth, params: { id: lotId }, body: { stage: 'china_wh_received', note: 'Checked in' } }), ctx);
-  assert.equal(moved.status, 200);
-  assert.ok(moved.jsonBody.ordersUpdated >= 1);
-
-  const tracked = (await orderTracking(req({ headers: buyerAuth, params: { id: placed.jsonBody.order.id } }), ctx)).jsonBody;
-  assert.equal(tracked.currentStage, 'china_wh_received');
-  assert.ok(tracked.order.stageHistory.some((e) => e.note === 'Checked in'));
+  const track = async () => (await orderTracking(req({ headers: buyerAuth, params: { id: placed.jsonBody.order.id } }), ctx)).jsonBody;
+  const before = (await track()).order.stageHistory.length;
+  const moved = await stepLot(req({ headers: auth, params: { id: lotId }, body: {} }), ctx);
+  assert.equal(moved.status, 200, JSON.stringify(moved.jsonBody));
+  assert.ok((await track()).order.stageHistory.length > before, 'the order records the lot moving');
 });
 
 await check("the buyer's order view never names the lot", async () => {
@@ -1342,17 +1345,18 @@ await check('the dispatch region guess never asks the browser, and says nothing 
 console.log('\nsocial');
 
 await check('the feed carries posts from the sellers you follow', async () => {
-  const body = (await socialFeed(req({ headers: auth }), ctx)).jsonBody;
+  const body = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody;
   assert.ok(body.posts.length > 0);
   const authors = new Set(body.posts.map((card) => card.post.channelId));
   assert.ok(authors.has('usr_kaiju'), 'expected a followed seller in the feed');
-  // Newest first, so the feed reads as a feed.
-  const dates = body.posts.map((card) => card.post.createdAt);
+  // Newest first, so the feed reads as a feed. (A debate result the reader
+  // voted in is placed by hand, under their own fresh posts.)
+  const dates = body.posts.filter((card) => !card.badges?.includes('result')).map((card) => card.post.createdAt);
   assert.deepEqual(dates, [...dates].sort().reverse());
 });
 
 await check('a sale post carries the item, so it can be rendered inline', async () => {
-  const body = (await socialFeed(req({ headers: auth }), ctx)).jsonBody;
+  const body = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody;
   const sale = body.posts.find((card) => card.post.kind === 'sale');
   assert.ok(sale, 'expected a sale post');
   assert.ok(sale.listing, 'a sale post must carry its listing');
@@ -1360,9 +1364,10 @@ await check('a sale post carries the item, so it can be rendered inline', async 
 });
 
 await check('the feed never carries someone you do not follow', async () => {
-  const body = (await socialFeed(req({ headers: auth }), ctx)).jsonBody;
+  const body = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody;
   const followed = new Set([...(await feed(req({ headers: auth }), ctx)).jsonBody.followedSellerIds, 'usr_demo']);
-  for (const card of body.posts) {
+  // The one exception is the result of a debate they voted in.
+  for (const card of body.posts.filter((entry) => !entry.badges?.includes('result'))) {
     // A forum post arrives by its author's wall, so it is the author who is followed.
     const via = card.forum ? card.post.authorId : card.post.channelId;
     assert.ok(followed.has(via), `${via} is not followed`);
@@ -1439,14 +1444,14 @@ await check('the shop speaking in its own room speaks as the shop', async () => 
 await check('a channel message stays in the channel', async () => {
   // The whole point of having one: somewhere to say "customs cleared" without
   // it being an announcement to everybody's feed in the same breath.
-  const before = (await socialFeed(req({ headers: auth }), ctx)).jsonBody.posts.length;
+  const before = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody.posts.length;
 
   const said = await createPost(req({
     headers: auth, body: { body: 'Two units short on the mecha kits.', channelId: 'usr_demo' },
   }), ctx);
   assert.equal(said.jsonBody.post.reach, 'channel');
 
-  const after = (await socialFeed(req({ headers: auth }), ctx)).jsonBody;
+  const after = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody;
   assert.equal(after.posts.length, before, 'the feed did not grow');
   assert.equal(after.posts.some((card) => card.post.id === said.jsonBody.post.id), false);
 
@@ -1461,7 +1466,7 @@ await check('posting from the feed still reaches followers', async () => {
   }), ctx);
   assert.equal(said.jsonBody.post.reach ?? 'feed', 'feed');
 
-  const feedNow = (await socialFeed(req({ headers: auth }), ctx)).jsonBody;
+  const feedNow = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody;
   assert.ok(feedNow.posts.some((card) => card.post.id === said.jsonBody.post.id));
 });
 
@@ -1529,7 +1534,7 @@ await check('who reacted is a list of names and how each reacted', async () => {
 });
 
 await check('the feed summarises reactions without handing out the list', async () => {
-  const cards = (await socialFeed(req({ headers: auth }), ctx)).jsonBody.posts;
+  const cards = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody.posts;
   const card = cards.find((entry) => entry.post.id === 'pst_kaiju_1');
   assert.ok(card.social.reactions.total > 0);
   assert.equal(card.post.reactions, undefined, 'who reacted is its own request');
@@ -1591,7 +1596,7 @@ await check('a repost reaches your followers and points at the original', async 
   const repost = shared.jsonBody.repost;
   assert.equal(repost.original.post.id, 'pst_tokyo_1');
 
-  const feedNow = (await socialFeed(req({ headers: auth }), ctx)).jsonBody.posts;
+  const feedNow = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody.posts;
   const inFeed = feedNow.find((card) => card.post.id === repost.post.id);
   assert.ok(inFeed, 'the repost is in the feed');
   assert.equal(inFeed.original.post.id, 'pst_tokyo_1');
@@ -1694,7 +1699,7 @@ await check('nobody speaks for a shop they do not run', async () => {
   assert.equal((await commentOn(req({
     headers: auth, params: on(post), query: { as: 'usr_kaiju' }, body: { body: 'hi' },
   }), ctx)).status, 403);
-  assert.equal((await socialFeed(req({ headers: auth, query: { as: 'usr_kaiju' } }), ctx)).status, 403);
+  assert.equal((await socialFollowing(req({ headers: auth, query: { as: 'usr_kaiju' } }), ctx)).status, 403);
 });
 
 await check('trending brings in people and shops you do not follow', async () => {
@@ -1708,7 +1713,7 @@ await check('trending brings in people and shops you do not follow', async () =>
 
   // Following from trending puts them in the feed.
   await toggleFollow(req({ headers: auth, params: { id: 'usr_courtside' } }), ctx);
-  const feedNow = (await socialFeed(req({ headers: auth }), ctx)).jsonBody.posts;
+  const feedNow = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody.posts;
   const courtside = feedNow.find((card) => card.post.channelId === 'usr_courtside');
   assert.ok(courtside);
   assert.equal(courtside.following, true);
@@ -2081,28 +2086,6 @@ await check('removing someone takes the store away with it', async () => {
 
 /* ── the lot board ─────────────────────────────────────────────────────── */
 console.log('\nthe lot board');
-
-await check('the board counts orders past each checkpoint, never a lot state', async () => {
-  const body = (await lotsBoard(req({ headers: auth }), ctx)).jsonBody;
-  const open = body.lots.find((entry) => entry.lot.id === 'lot_open_24');
-  assert.ok(open, 'expected the open lot');
-  assert.equal(open.tally.customers, 15);
-  assert.equal(open.tally.orders, 34);
-
-  // The straggler is the whole point: 33 of 34 landed, one has not.
-  const china = open.tally.counts.find((row) => row.checkpoint === 'china_received');
-  assert.equal(china.done, 33);
-  assert.equal(china.total, 34);
-});
-
-await check('the card charts three checkpoints, in travel order', async () => {
-  const body = (await lotsBoard(req({ headers: auth }), ctx)).jsonBody;
-  const open = body.lots.find((entry) => entry.lot.id === 'lot_open_24');
-  assert.deepEqual(
-    open.tally.progress.map((row) => row.checkpoint),
-    ['china_received', 'china_packed', 'india_received'],
-  );
-});
 
 await check('a lot is grouped by customer, because a parcel goes to a person', async () => {
   const body = (await lotBoard(req({ headers: auth, params: { id: 'lot_open_24' } }), ctx)).jsonBody;
@@ -2750,37 +2733,32 @@ await check('ticking protection makes Figmark hold the money, with a neutral man
   assert.equal(paid.jsonBody.order.hold.autoReleaseAt, null);
 });
 
-await check('declining it pays the seller directly, and holds nothing', async () => {
-  const paid = await payOrder(req({
-    headers: { ...auth, 'idempotency-key': 'pay-ord_1003-a' }, params: { id: 'ord_1003' }, body: { protection: false },
-  }), ctx);
-  assert.equal(paid.status, 200);
-  assert.equal(paid.jsonBody.order.paymentStatus, 'paid');
-  assert.equal(paid.jsonBody.order.hold.state, 'none');
-  assert.equal(paid.jsonBody.order.protection, null);
+await check('the pay route takes Buyer Protection only: paying directly is a claim the seller confirms', async () => {
+  for (const body of [{ protection: false }, {}]) {
+    const refused = await payOrder(req({ headers: auth, params: { id: 'ord_1003' }, body }), ctx);
+    assert.equal(refused.status, 400);
+    assert.equal(refused.jsonBody.error, 'protection_required');
+  }
 });
 
 await check('a retried payment with the same key is answered, not charged again', async () => {
+  const pay = (key) => payOrder(req({ headers: { ...auth, 'idempotency-key': key }, params: { id: 'ord_1003' }, body: { protection: true } }), ctx);
+  assert.equal((await pay('pay-ord_1003-a')).status, 200);
   const before = (await (await getRepository()).getOrder('ord_1003')).payments.length;
-  const again = await payOrder(req({
-    headers: { ...auth, 'idempotency-key': 'pay-ord_1003-a' }, params: { id: 'ord_1003' }, body: { protection: false },
-  }), ctx);
+  const again = await pay('pay-ord_1003-a');
   assert.equal(again.status, 200);
   assert.equal(again.jsonBody.replayed, true);
   assert.equal((await (await getRepository()).getOrder('ord_1003')).payments.length, before, 'no second payment');
   // A different key is a different attempt, and this order is already paid.
-  const other = await payOrder(req({
-    headers: { ...auth, 'idempotency-key': 'pay-ord_1003-b' }, params: { id: 'ord_1003' }, body: { protection: false },
-  }), ctx);
-  assert.equal(other.status, 409);
+  assert.equal((await pay('pay-ord_1003-b')).status, 409);
 });
 
 await check('an unprotected order has nothing to dispute, and says so', async () => {
-  const body = (await orderState(req({ headers: auth, params: { id: 'ord_1003' } }), ctx)).jsonBody;
+  const body = (await orderState(req({ headers: auth, params: { id: 'ord_1004' } }), ctx)).jsonBody;
   assert.equal(body.actions.includes('dispute'), false);
 
   const refused = await openDispute(req({
-    headers: auth, params: { id: 'ord_1003' },
+    headers: auth, params: { id: 'ord_1004' },
     body: { reasonCode: 'not_received', reason: 'Never turned up.' },
   }), ctx);
   assert.equal(refused.status, 409);
@@ -2788,7 +2766,7 @@ await check('an unprotected order has nothing to dispute, and says so', async ()
 });
 
 await check('paying twice is refused rather than charging twice', async () => {
-  assert.equal((await payOrder(req({ headers: auth, params: { id: 'ord_1005' }, body: {} }), ctx)).status, 409);
+  assert.equal((await payOrder(req({ headers: auth, params: { id: 'ord_1005' }, body: { protection: true } }), ctx)).status, 409);
 });
 
 await check('the seller ticking dispatched is what starts the clock', async () => {
@@ -4063,14 +4041,7 @@ await check('a lot moving tells everybody who bought into it', async () => {
   // Whatever comes next from where the lot actually is: earlier tests move
   // it, and a hard-coded stage fails for a reason that has nothing to do with
   // whether anybody was told.
-  const lot = await (await getRepository()).getLot('usr_demo', 'lot_my_batch');
-  const stages = LOT_STAGES;
-  const next = stages[stages.indexOf(lot.stage) + 1];
-  assert.ok(next, 'the lot has somewhere left to go');
-
-  const moved = await advanceStage(req({
-    headers: auth, params: { id: 'lot_my_batch' }, body: { stage: next },
-  }), ctx);
+  const moved = await stepLot(req({ headers: auth, params: { id: 'lot_my_batch' }, body: {} }), ctx);
   assert.equal(moved.status, 200, JSON.stringify(moved.jsonBody));
 
   const after = await Promise.all(
@@ -6851,53 +6822,6 @@ await check('an unlisted handler is a working handler, not a listed one', async 
   assert.deepEqual(filtered.providers.map((row) => row.userId), ['usr_hnd_southline']);
 });
 
-await check('offering a service puts you on the list, and withdrawing takes you off', async () => {
-  const made = await signup(req({
-    body: {
-      acceptTerms: true, displayName: 'Kochi Parcel Co', email: 'kochi@figmark.example',
-      phone: '+919000078811', password: 'longenough1',
-    },
-  }), ctx);
-  assert.equal(made.status, 201, JSON.stringify(made.jsonBody));
-  const theirs = { authorization: `Bearer ${made.jsonBody.token}` };
-
-  const offered = await offerService(req({
-    headers: theirs,
-    body: {
-      kind: 'handler', companyName: 'Kochi Parcel Co', places: ['Kochi', 'Thrissur'],
-      description: 'Same-day breakdown at COK.', contactPhone: '+919000078811',
-    },
-  }), ctx);
-  assert.equal(offered.status, 200, JSON.stringify(offered.jsonBody));
-  assert.deepEqual(offered.jsonBody.profile.cities, ['Kochi', 'Thrissur']);
-
-  const listed = (await serviceDirectory(req({ params: { kind: 'handler' } }), ctx)).jsonBody;
-  assert.ok(listed.providers.some((row) => row.name === 'Kochi Parcel Co'));
-
-  // And it is now one of their own.
-  const hub = (await servicesHub(req({ headers: theirs }), ctx)).jsonBody;
-  assert.deepEqual(hub.mine, ['handler']);
-
-  // Withdrawing is a flag, not a delete: the lots they have already carried
-  // still have to resolve to a name.
-  const withdrawn = await offerService(req({ headers: theirs, body: { kind: 'handler', listed: false } }), ctx);
-  assert.equal(withdrawn.status, 200);
-  assert.equal(withdrawn.jsonBody.profile.companyName, 'Kochi Parcel Co', 'the entry survives');
-  const after = (await serviceDirectory(req({ params: { kind: 'handler' } }), ctx)).jsonBody;
-  assert.equal(after.providers.some((row) => row.name === 'Kochi Parcel Co'), false);
-  // Still theirs, still on their own screen - just not on offer.
-  assert.deepEqual((await servicesHub(req({ headers: theirs }), ctx)).jsonBody.mine, ['handler']);
-});
-
-await check('what you cannot sign up for, you cannot sign up for', async () => {
-  for (const kind of ['supplier', 'plumber']) {
-    const refused = await offerService(req({ headers: auth, body: { kind } }), ctx);
-    assert.equal(refused.status, 400, `${kind} should not be self-service`);
-    assert.equal(refused.jsonBody.error, 'invalid_service');
-  }
-
-});
-
 await check('a shop names a handler, and the lot turns up on their screen', async () => {
   const handlerAuth = { authorization: `Bearer ${(await login(req({
     body: { identifier: HANDLER_EMAIL, password: DEMO_PASSWORD },
@@ -7058,7 +6982,7 @@ const forwarderApplication = (name) => ({
 await check('a forwarder finally has a screen of their own', async () => {
   // The directory has existed since the first week and led nowhere: a forwarder
   // could be listed, chosen and consigned to, and had no way to see any of it.
-  // Listing yourself is gone too - a forwarder applies for a store now.
+  // A forwarder applies for a store.
   const made = await signup(req({
     body: {
       acceptTerms: true, displayName: 'Harbour Air Cargo', email: 'harbour@figmark.example',
@@ -7066,12 +6990,6 @@ await check('a forwarder finally has a screen of their own', async () => {
     },
   }), ctx);
   const theirs = { authorization: `Bearer ${made.jsonBody.token}` };
-  const listed = await offerService(req({
-    headers: theirs,
-    body: { kind: 'forwarder', companyName: 'Harbour Air Cargo', places: ['Guangzhou → Mumbai'] },
-  }), ctx);
-  assert.equal(listed.status, 400);
-  assert.equal(listed.jsonBody.error, 'apply_instead');
 
   assert.equal((await applyStore(req({ headers: theirs, body: forwarderApplication('Harbour Air Cargo') }), ctx)).status, 200);
   assert.equal((await opsReview(req({ headers: auth, params: { kind: 'forwarder', ownerId: made.jsonBody.user.id }, body: { decision: 'approved' } }), ctx)).status, 200);
@@ -7697,28 +7615,6 @@ await check('the buyer sees one timeline per lot, not one per item', async () =>
   // What is waiting sorts first: it is the only thing a buyer might act on.
   const waiting = after.groups.find((row) => row.kind === 'awaiting');
   if (waiting) assert.equal(after.groups[0].kind, 'awaiting');
-});
-
-await check('the two ways to move a lot cannot disagree about where it is', async () => {
-  // `advanceStage` names one of the seven fixed stages and the route screen
-  // names a step. They are two doors onto one lot, so both have to set its
-  // position - otherwise a lot advanced through the old door reads as still
-  // at step zero and every buyer in it is told nothing happened.
-  // Short of the landing: on a route the lot ends there and items go on alone.
-  const made = await createLot(req({ headers: auth, body: { name: 'Two doors' } }), ctx);
-  const id = made.jsonBody.lot.id;
-
-  const moved = await advanceStage(req({
-    headers: auth, params: { id }, body: { stage: 'dispatched_from_china' },
-  }), ctx);
-  assert.equal(moved.status, 200, JSON.stringify(moved.jsonBody));
-
-  const body = (await lotContents(req({ headers: auth, params: { id } }), ctx)).jsonBody;
-  assert.equal(body.lot.stage, 'dispatched_from_china');
-  assert.equal(body.route.steps[body.route.currentStep].name, 'Dispatched from origin');
-  // And the history says what happened in the same words the ladder shows.
-  const last = body.lot.stageHistory[body.lot.stageHistory.length - 1];
-  assert.equal(last.step, 'Dispatched from origin');
 });
 
 await check('a route can be dropped, and the lots on it carry on', async () => {
@@ -9341,6 +9237,15 @@ await check('an unpaid order left over from booking can be rejected, and nobody 
   assert.ok(after.actions.includes('cancel'));
 });
 
+/** Pays an order directly, the way the app does: the buyer says so, the shop confirms. */
+const payDirect = async (buyerHeaders, orderId, sellerHeaders = auth) => {
+  const claimed = await claimPayment(req({ headers: buyerHeaders, params: { id: orderId }, body: { reference: `UTR${orderId}` } }), ctx);
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.jsonBody));
+  const settled = await settleClaim(req({ headers: sellerHeaders, params: { id: orderId }, body: { accept: true } }), ctx);
+  assert.equal(settled.status, 200, JSON.stringify(settled.jsonBody));
+  return settled;
+};
+
 /** Places, accepts and pays an order in full, and returns its id and buyer. */
 let paidOrderSeq = 0;
 async function paidAcceptedOrder(title, priceMinor, { details = false } = {}) {
@@ -9350,8 +9255,7 @@ async function paidAcceptedOrder(title, priceMinor, { details = false } = {}) {
   const placed = await createOrder(req({ headers: buyer.headers, body: { listingId: listed.jsonBody.listing.id } }), ctx);
   const orderId = placed.jsonBody.order.id;
   await acceptOrder(req({ headers: auth, params: { id: orderId } }), ctx);
-  const paid = await payOrder(req({ headers: buyer.headers, params: { id: orderId }, body: {} }), ctx);
-  assert.equal(paid.status, 200, JSON.stringify(paid.jsonBody));
+  await payDirect(buyer.headers, orderId);
   // A refund needs somewhere to go; the tests that refund say so.
   if (details) {
     await saveReversalDetails(req({ headers: buyer.headers,
@@ -10152,6 +10056,13 @@ const bookFor = async (buyer, listingId) => {
   return orderId;
 };
 
+// One order's costs, through the batch door the app uses.
+const saveOrderCosts = async (request, context) => {
+  const { steps } = await request.json();
+  const response = await saveOrderCostsBatch({ ...request, json: async () => ({ changes: [{ orderId: request.params.id, steps }] }) }, context);
+  return response.status === 200 ? { ...response, jsonBody: response.jsonBody.rows[0] } : response;
+};
+
 await check('the profit book: every order with its costs, an order can have its own, and what is still owed', async () => {
   const listingId = await listItem('Costed Figure', 12_000);
   const buyer = await newBuyer('Costed Buyer');
@@ -10483,7 +10394,7 @@ await check('a forum post can go on your wall too, as one conversation', async (
   const forumPost = posted.jsonBody.post;
   assert.ok(forumPost.wallPostId, 'the forum post knows its wall entry');
 
-  const mine = (await socialFeed(req({ headers: auth }), ctx)).jsonBody.posts;
+  const mine = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody.posts;
   const onWall = mine.filter((card) => card.post.id === forumPost.id);
   assert.equal(onWall.length, 1, 'read once, as the forum post');
   assert.deepEqual(onWall[0].forum, { id: 'frm_imports', name: 'Import questions' });
@@ -10496,12 +10407,12 @@ await check('a forum post can go on your wall too, as one conversation', async (
 
   // Deleting it takes the wall entry with it.
   await removePost(req({ headers: auth, params: { channel: 'frm_imports', id: forumPost.id } }), ctx);
-  const after = (await socialFeed(req({ headers: auth }), ctx)).jsonBody.posts;
+  const after = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody.posts;
   assert.ok(!after.some((card) => card.post.id === forumPost.id));
 });
 
 await check('a followed person\'s forum post reaches the feed with the forum named', async () => {
-  const feedPosts = (await socialFeed(req({ headers: auth }), ctx)).jsonBody.posts;
+  const feedPosts = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody.posts;
   const sana = feedPosts.find((card) => card.post.id === 'pst_frm_deals_1');
   assert.ok(sana, 'Sana put it on her wall and is followed');
   assert.equal(sana.forum.name, 'Deal spotting');
@@ -11135,8 +11046,7 @@ await check('joining boards: up to three, and leaving makes room', async () => {
   assert.equal((await boardJoin(req({ headers: player.headers, body: { tag: 'my own thing' } }), ctx)).status, 400, 'no made-up boards');
   assert.equal((await boardJoin(req({ headers: player.headers, body: { board: 'cat:figures' } }), ctx)).status, 200);
   assert.equal((await boardJoin(req({ headers: player.headers, body: { board: 'cat:figures' } }), ctx)).status, 200, 'twice is fine');
-  const tag = (await boardJoin(req({ headers: player.headers, body: { tag: '#Gunpla' } }), ctx)).jsonBody;
-  assert.equal(tag.joined.id, 'cat:models', 'an older app sending a hobby joins its board');
+  assert.equal((await boardJoin(req({ headers: player.headers, body: { board: 'cat:models' } }), ctx)).jsonBody.joined.id, 'cat:models');
   await boardJoin(req({ headers: player.headers, body: { board: 'cat:sneakers' } }), ctx);
   const full = await boardJoin(req({ headers: player.headers, body: { board: 'cat:cards' } }), ctx);
   assert.equal(full.status, 409);
@@ -11290,7 +11200,7 @@ await check('a guide that could not be drawn is refused with the reason', async 
 console.log('\ndelivery, protection window and disputed reviews');
 
 const {
-  settingsRoute: readSettings, opsSettingsRoute: opsSettings, opsSettingsSaveRoute: saveSettings,
+  opsSettingsRoute: opsSettings, opsSettingsSaveRoute: saveSettings,
 } = await import(new URL('settings-routes.js', fns));
 const {
   reportCreateRoute: createReport, opsReportsRoute: opsReports, opsReportResolveRoute: resolveReport,
@@ -11308,10 +11218,9 @@ const sale = async (name, { protection = false } = {}) => {
     headers: buyer.headers, body: { listingId: listing.jsonBody.listing.id },
   }), ctx);
   assert.ok(opened.jsonBody.order, JSON.stringify(opened.jsonBody));
-  const paid = await payOrder(req({
-    headers: buyer.headers, params: { id: opened.jsonBody.order.id },
-    body: protection ? { protection: true } : {},
-  }), ctx);
+  const paid = protection
+    ? await payOrder(req({ headers: buyer.headers, params: { id: opened.jsonBody.order.id }, body: { protection: true } }), ctx)
+    : await payDirect(buyer.headers, opened.jsonBody.order.id);
   assert.equal(paid.status, 200, JSON.stringify(paid.jsonBody));
   return { buyer, order: paid.jsonBody.order };
 };
@@ -11319,7 +11228,7 @@ const tick = (id, checkpoint, on = true) =>
   setCheckpoint(req({ headers: auth, params: { id }, body: { checkpoint, on } }), ctx);
 
 await check('the protection window is 10 days unless an operator changes it', async () => {
-  assert.equal((await readSettings(req(), ctx)).jsonBody.autoReleaseDays, 10);
+  assert.equal((await opsSettings(req({ headers: auth }), ctx)).jsonBody.autoReleaseDays, 10);
   const buyer = await newBuyer('Not An Operator');
   assert.equal((await opsSettings(req({ headers: buyer.headers }), ctx)).status, 403);
   assert.equal((await saveSettings(req({ headers: buyer.headers, body: { autoReleaseDays: 3 } }), ctx)).status, 403);
@@ -11511,10 +11420,9 @@ await check('direct and protected buyers in one lot go through the same unpack-a
     }), ctx);
     const buyer = await newBuyer(`${name} buyer`);
     const opened = await openCheckout(req({ headers: buyer.headers, body: { listingId: listing.jsonBody.listing.id } }), ctx);
-    const paid = await payOrder(req({
-      headers: buyer.headers, params: { id: opened.jsonBody.order.id },
-      body: protection ? { protection: true } : {},
-    }), ctx);
+    const paid = protection
+      ? await payOrder(req({ headers: buyer.headers, params: { id: opened.jsonBody.order.id }, body: { protection: true } }), ctx)
+      : await payDirect(buyer.headers, opened.jsonBody.order.id);
     assert.equal(paid.status, 200, JSON.stringify(paid.jsonBody));
     return { buyer, order: paid.jsonBody.order };
   };
@@ -11906,7 +11814,7 @@ await check('operators set every fee centrally, and the next escalation charges 
   assert.equal(saved.status, 200, JSON.stringify(saved.jsonBody));
   assert.equal(saved.jsonBody.escalationFeeMinor, 25_000);
   assert.equal(saved.jsonBody.autoReleaseDays, 10, 'what was not sent is left as it was');
-  const pub = (await readSettings(req(), ctx)).jsonBody;
+  const pub = (await opsSettings(req({ headers: auth }), ctx)).jsonBody;
   assert.equal(pub.escalationFeeMinor, 25_000);
   assert.equal(pub.protectionFeeMinor, 4_900, 'buyer protection is a flat ₹ amount');
   const bad = await saveSettings(req({ headers: auth, body: { disputeFeeMinor: -1 } }), ctx);
@@ -12991,41 +12899,6 @@ await check('two buyers pressing at once cannot both take the last one', async (
   assert.equal((await repository.getListing(id)).quantityAvailable, 0);
 });
 
-await check('the home feed is who you follow, with trending and rising mixed in and badged', async () => {
-  const home = await socialHome(req({ headers: auth }), ctx);
-  assert.equal(home.status, 200);
-  const cards = home.jsonBody.posts;
-  assert.ok(cards.length > 0);
-  assert.ok(cards.some((card) => card.badges?.includes('trending')), 'something is trending');
-  assert.ok(cards.every((card) => card.following || card.post.channelId === 'usr_demo' || card.badges?.length),
-    'a stranger is only here with a reason');
-  assert.equal(new Set(cards.map((card) => card.post.id)).size, cards.length, 'nothing twice');
-  // A forum post put on somebody's wall is read as the forum post, as on the old feed.
-  assert.ok(cards.every((card) => card.post.channel === 'forum' || (card.post.reach ?? 'feed') === 'feed'),
-    'never a shop room message');
-  assert.ok(cards.every((card) => card.post.sharedBy === undefined), 'who shared is not on the wire');
-  assert.equal((await socialHome(req({ headers: auth, query: { as: 'usr_kaiju' } }), ctx)).status, 403);
-});
-
-await check('a new post from a stranger rises to everyone once enough people engage', async () => {
-  const author = await newBuyer('Rising Author');
-  const made = await createPost(req({ headers: author.headers, body: { body: 'Just landed: a sealed box from Osaka.' } }), ctx);
-  assert.equal(made.status, 201);
-  const post = made.jsonBody.post;
-  const fans = [await newBuyer('Rising Fan One'), await newBuyer('Rising Fan Two'), await newBuyer('Rising Fan Three')];
-  for (const fan of fans) {
-    assert.equal((await reactTo(req({ headers: fan.headers, params: on(post), body: { kind: 'fire' } }), ctx)).status, 200);
-  }
-  const cards = (await socialHome(req({ headers: auth }), ctx)).jsonBody.posts;
-  const found = cards.find((card) => card.post.id === post.id);
-  assert.ok(found, 'proven, so shown beyond its followers');
-  assert.ok(found.badges.includes('rising'));
-  assert.equal(found.following, false);
-  // The author's own feed does not offer them their own post as a discovery.
-  const theirs = (await socialHome(req({ headers: author.headers }), ctx)).jsonBody.posts;
-  assert.ok(!theirs.find((card) => card.post.id === post.id)?.badges?.includes('rising'));
-});
-
 await check('what is said in a shop\'s room cannot be touched from outside it', async () => {
   const room = (await createPost(req({
     headers: auth, body: { body: 'Followers only: restock at noon.', channelId: 'usr_demo' },
@@ -13134,11 +13007,11 @@ await check('a blocked person cannot write, a muted thread is not counted, and l
   assert.equal((await sendMessage(req({ headers: pest.headers, params: { handle: 'quiet_person' }, body: { body: 'sorry' } }), ctx)).status, 201);
 });
 
-await check('the home feed pages back through followed posts', async () => {
-  const first = (await socialHome(req({ headers: auth }), ctx)).jsonBody;
+await check('the Social tab pages back through followed posts', async () => {
+  const first = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody;
   assert.ok('next' in first);
   if (first.next) {
-    const second = (await socialHome(req({ headers: auth, query: { before: first.next } }), ctx)).jsonBody;
+    const second = (await socialFollowing(req({ headers: auth, query: { before: first.next } }), ctx)).jsonBody;
     assert.ok(second.posts.every((card) => card.post.createdAt < first.next || card.forum));
   }
 });
@@ -13166,28 +13039,6 @@ await check('a sale post can be bought from, and the post counts what it sold', 
   const other = await newBuyer('Other Buyer');
   const stray = await createOrder(req({ headers: other.headers, body: { listingId: item.id, fromPost: { channelId: 'usr_tokyoline', postId: 'pst_tokyo_1' } } }), ctx);
   assert.equal(stray.jsonBody.order.fromPost ?? null, null);
-});
-
-await check('a saved item and an answered hunt reach the people who wanted them', async () => {
-  const stock = (await shareable(req({ headers: auth, query: { as: 'usr_demo' } }), ctx)).jsonBody.listings;
-  const fan = await newBuyer('Item Fan');
-  await toggleLike(req({ headers: fan.headers, params: { id: stock[0].id } }), ctx);
-  const made = (await createPost(req({ headers: auth, body: { body: 'Restocked', storeId: 'usr_demo', listingId: stock[0].id } }), ctx)).jsonBody.post;
-  const fanFeed = (await socialHome(req({ headers: fan.headers }), ctx)).jsonBody.posts;
-  assert.ok(fanFeed.find((card) => card.post.id === made.id)?.badges?.includes('rising'), 'saved it, so sees the new post');
-
-  const hunter = await newBuyer('Hunter One');
-  const hunt = (await postWant(req({ headers: hunter.headers, body: { title: 'ISO restocked thing', category: 'Model kits' } }), ctx)).jsonBody.want;
-  const answered = await offerOnWant(req({
-    headers: auth, params: { id: hunt.id }, query: { buyer: hunter.id },
-    body: { message: 'Have one right here.', storeId: 'usr_demo', listingId: stock[0].id },
-  }), ctx);
-  assert.equal(answered.status, 201);
-  const hunterFeed = (await socialHome(req({ headers: hunter.headers }), ctx)).jsonBody.posts;
-  const answer = hunterFeed.find((card) => card.post.answersWant?.id === hunt.id);
-  assert.ok(answer, 'the hunter sees the answer on their feed');
-  assert.ok(answer.badges.includes('rising'));
-  assert.equal(answer.post.audience, undefined, 'who it was tried on is not on the wire');
 });
 
 await check('a buyer shows off what arrived in the shop\'s channel, without a rating', async () => {
@@ -13501,7 +13352,7 @@ console.log('\nshop tags');
 {
   const tagsLib = await import(new URL('../api/dist/shared/shop-tags.js', import.meta.url));
   const {
-    searchShopsRoute: searchShops, shopsByTagRoute: shopsByTag, similarShopsRoute: similarShops,
+    searchShopsRoute: searchShops, shopsByTagRoute: shopsByTag,
     shopsForYouRoute: shopsForYou, shopTagsRoute: shopTags, tagInsightsRoute: tagInsights,
   } = await import(new URL('shop-tag-routes.js', fns));
   const { forgetIndex } = await import(new URL('../api/dist/api/src/shop-identity.js', import.meta.url));
@@ -13580,9 +13431,7 @@ console.log('\nshop tags');
     assert.equal(page.shops[0].id, 'usr_demo');
   });
 
-  await check('similar shops and shops for you leave out the shop itself, and work signed out', async () => {
-    const similar = (await similarShops(req({ params: { id: 'usr_demo' } }), ctx)).jsonBody.shops;
-    assert.equal(similar.some((shop) => shop.id === 'usr_demo'), false);
+  await check('shops for you leave out your own shop, and work signed out', async () => {
     const mine = (await shopsForYou(req({ headers: auth }), ctx)).jsonBody;
     assert.equal(mine.shops.some((shop) => shop.id === 'usr_demo'), false, 'never your own shop');
     const anyone = (await shopsForYou(req(), ctx)).jsonBody.shops;
@@ -13692,7 +13541,7 @@ await check('operators set the short forms every button is drawn with', async ()
 
 
 await check('the Social tab reads who you follow and nobody else, newest first', async () => {
-  const home = await socialHome(req({ headers: auth, query: { following: '1' } }), ctx);
+  const home = await socialFollowing(req({ headers: auth }), ctx);
   assert.equal(home.status, 200);
   // The one exception is the ending of a debate this person voted in, which
   // leads the feed with its result wherever the debate was had.
@@ -13704,9 +13553,6 @@ await check('the Social tab reads who you follow and nobody else, newest first',
   assert.ok(cards.every((card) => !card.badges), 'nothing slotted in from outside');
   const times = cards.map((card) => card.post.createdAt);
   assert.deepEqual(times, [...times].sort().reverse(), 'in the order it was said');
-  // Without it, the old mixed feed is unchanged.
-  const mixed = (await socialHome(req({ headers: auth }), ctx)).jsonBody.posts;
-  assert.ok(mixed.some((card) => card.badges?.length), 'the mixed feed still finds new people');
 });
 
 let flexPost = null;
@@ -13953,7 +13799,7 @@ await check('a closed debate tells its voters which side won, and comes back on 
   await discover(req(), ctx);
   assert.equal((await noticesFor(voter.id)).filter((notice) => notice.kind === 'debate_result').length, 1, 'once');
 
-  const feed = (await socialHome(req({ headers: voter.headers, query: { following: '1' } }), ctx)).jsonBody.posts;
+  const feed = (await socialFollowing(req({ headers: voter.headers }), ctx)).jsonBody.posts;
   assert.equal(feed[0].post.id, made.id, 'the result is on top of their feed');
   assert.ok(feed[0].badges.includes('result'));
 });
@@ -14288,7 +14134,7 @@ await check('the week\'s best ranks loved shelves and argued debates', async () 
 await check('the feed says how many new posts are waiting, and where the last visit stopped', async () => {
   const fan = await newBuyer('Feed Fan');
   await toggleFollow(req({ headers: fan.headers, params: { id: 'usr_demo' } }), ctx);
-  const first = (await socialHome(req({ headers: fan.headers, query: { following: '1' } }), ctx)).jsonBody;
+  const first = (await socialFollowing(req({ headers: fan.headers }), ctx)).jsonBody;
   const newest = first.posts.find((card) => !card.badges)?.post.createdAt;
   assert.ok(newest, 'the shop has posts');
   assert.equal(first.lastVisit, null, 'a first visit has nothing to be caught up on');
@@ -14298,7 +14144,7 @@ await check('the feed says how many new posts are waiting, and where the last vi
   const waiting = (await homeNew(req({ headers: fan.headers, query: { since: newest } }), ctx)).jsonBody;
   assert.equal(waiting.count, 1);
   assert.equal(waiting.names.length, 1);
-  const second = (await socialHome(req({ headers: fan.headers, query: { following: '1' } }), ctx)).jsonBody;
+  const second = (await socialFollowing(req({ headers: fan.headers }), ctx)).jsonBody;
   assert.equal(second.lastVisit, newest, 'the last visit read up to the newest post then');
   assert.equal((await homeNew(req({ headers: fan.headers }), ctx)).status, 400);
 });
@@ -14329,7 +14175,7 @@ await check('the Social tab carries the people you follow, not only shops, and t
   const card = page.posts.find((entry) => entry.post.id === made.id);
   assert.ok(card, 'a followed person\'s post is in the Social tab');
   assert.equal(card.following, true);
-  const legacy = (await socialHome(req({ headers: fan.headers, query: { following: '1' } }), ctx)).jsonBody;
+  const legacy = (await socialFollowing(req({ headers: fan.headers }), ctx)).jsonBody;
   assert.ok(legacy.posts.some((entry) => entry.post.id === made.id), 'the older address answers the same');
   const pill = (await homeNew(req({ headers: fan.headers, query: { since } }), ctx)).jsonBody;
   assert.equal(pill.count, 1);

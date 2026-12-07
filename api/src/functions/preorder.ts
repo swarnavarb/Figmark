@@ -16,7 +16,7 @@ import type { getRepository } from '../data/index.js';
 import { callOffOrder } from './call-off.js';
 import { capital, notify, shopLink, storeCrew } from './notify.js';
 import { checkBehaviour } from '../behaviour-watch.js';
-import { actorName, gistOf, whose } from '../../../shared/notifications.js';
+import { actorName, gistOf } from '../../../shared/notifications.js';
 
 type Repo = Awaited<ReturnType<typeof getRepository>>;
 

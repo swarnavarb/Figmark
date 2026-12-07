@@ -34,7 +34,7 @@ import { notify, orderNames } from './notify.js';
 import { error, handler, json } from './http.js';
 import { audited } from '../audit.js';
 import { config } from '../config.js';
-import { createDemoStore, createDemoStores } from '../demo-stores.js';
+import { createDemoStores } from '../demo-stores.js';
 import { insightsOf } from '../../../shared/service-insights.js';
 import { ownPhotoName, ownPhotos } from '../storage/index.js';
 
@@ -1641,28 +1641,6 @@ async function opsDemoStores(request: HttpRequest, _context: InvocationContext) 
 }
 export const opsDemoStoresRoute = audited('store.demo', handler(opsDemoStores));
 
-/**
- * POST /api/dev/demo-store - {kind}: put yourself on a demo store's team.
- *
- * The development site only, and nowhere else - not production, not a site
- * whose environment is unset. Lets anyone testing there run the demo
- * forwarder or artist from their own account without an operator.
- */
-async function devDemoStore(request: HttpRequest, _context: InvocationContext) {
-  if (config.siteEnvironment !== 'development') return error(404, 'not_found', 'Not here.');
-  const auth = await getAuthService();
-  const user = await auth.requireAuth(request);
-  const input = await body<{ kind?: string }>(request);
-  const kind = input?.kind === 'artist' ? 'artist' : input?.kind === 'forwarder' ? 'forwarder' : null;
-  if (!kind) return error(400, 'invalid_kind', 'Say forwarder or artist.');
-  const repository = await getRepository();
-  const account = await repository.getUserById(user.id);
-  if (!account) return error(404, 'not_found', 'No such account.');
-  const store = await createDemoStore(repository, kind, account);
-  forgetPageStats(store.kind, store.ownerId);
-  return json(200, { store });
-}
-export const devDemoStoreRoute = handler(devDemoStore);
 
 const anon = { authLevel: 'anonymous' } as const;
 
@@ -1686,6 +1664,5 @@ app.http('order-insurance', { ...anon, methods: ['POST'], route: 'orders/{id}/in
 app.http('order-commission', { ...anon, methods: ['POST'], route: 'orders/{id}/commission', handler: commissionRoute });
 app.http('order-commission-act', { ...anon, methods: ['POST'], route: 'orders/{id}/commission/act', handler: commissionActRoute });
 app.http('ops-stores', { ...anon, methods: ['GET'], route: 'ops/stores', handler: opsStoresRoute });
-app.http('dev-demo-store', { ...anon, methods: ['POST'], route: 'dev/demo-store', handler: devDemoStoreRoute });
 app.http('ops-demo-stores', { ...anon, methods: ['POST'], route: 'ops/demo-stores', handler: opsDemoStoresRoute });
 app.http('ops-store-review', { ...anon, methods: ['POST'], route: 'ops/stores/{kind}/{ownerId}/review', handler: opsReviewRoute });
