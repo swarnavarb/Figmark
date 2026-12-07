@@ -11167,6 +11167,27 @@ await check('an account on old boards is read onto the boards they became', asyn
   assert.equal(view.joined, true);
 });
 
+await check('a finished season tells its podium, once, with a link that opens the medal to share', async () => {
+  const repository = await getRepository();
+  const winner = await newBuyer('Podium Winner');
+  const last = boardsRules.seasonsBack(Date.now(), 2)[1];
+  const account = await repository.getUserById(winner.id);
+  await repository.updateUser({ ...account, boards: ['cat:home'], boardScores: {
+    'cat:home': { at: new Date().toISOString(), seasons: { [last]: { points: 10, delivered: 1, collected: 0, reviews: 0, posts: 0 } } },
+  } });
+  // Read by somebody else, so the winner's stored score stands as it is.
+  await boardRead(req({ params: { id: 'cat:home' } }), ctx);
+  const saved = await repository.getUserById(winner.id);
+  const medal = (saved.podiums ?? []).find((entry) => entry.board === 'cat:home' && entry.season === last);
+  assert.equal(medal?.place, 1, 'the medal is recorded');
+  assert.ok(medal.toldAt, 'and marked as told');
+  const told = (await noticesFor(winner.id)).filter((notice) => notice.link === boardsRules.medalLink('cat:home', last));
+  assert.equal(told.length, 1, 'the winner hears about it');
+  assert.equal(told[0].kind, 'prize_won');
+  assert.match(told[0].title, /1st on the .*Home & decor board/);
+  assert.deepEqual(boardsRules.parseMedalKey(new URLSearchParams(told[0].link.split('?')[1]).get('medal')), { board: 'cat:home', season: last });
+});
+
 await check('a board ranks this month by activity in the hobby, and the viewer sees whether they are on it', async () => {
   const repository = await getRepository();
   const listing = await repository.getListing('lst_kbeauty');

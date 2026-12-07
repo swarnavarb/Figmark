@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { BADGE_META, badgeDetail, type Badge, type BadgeKind } from '@shared/play';
-import { boardInfo, seasonLabel } from '@shared/boards';
+import { boardInfo, medalLink, seasonLabel } from '@shared/boards';
 import type { CollectionItem } from '@shared/models';
 import {
   ApiRequestError, api,
@@ -330,11 +330,11 @@ type Podium = CollectorPage['podiums'][number];
 const PLACE = { 1: { tone: 'gold', name: '1st' }, 2: { tone: 'silver', name: '2nd' }, 3: { tone: 'bronze', name: '3rd' } } as const;
 
 /** One top-3 finish on a monthly leaderboard, as a medal on its ribbon. */
-function MedalCard({ finish, index }: { finish: Podium; index: number }) {
+function MedalCard({ finish, index, isMe }: { finish: Podium; index: number; isMe: boolean }) {
   const board = boardInfo(finish.board);
   const place = PLACE[finish.place];
   return (
-    <Link to="/quests" className={`medalcard medalcard--${place.tone}`} style={{ ['--i' as string]: index }}
+    <Link to={isMe ? medalLink(finish.board, finish.season) : '/quests'} className={`medalcard medalcard--${place.tone}`} style={{ ['--i' as string]: index }}
       aria-label={`${place.name} on the ${board?.label ?? 'hobby'} leaderboard, ${seasonLabel(finish.season)}`}>
       <span className="medalcard__ribbon" aria-hidden="true" />
       <span className="medalcard__medal" aria-hidden="true"><b>{finish.place}</b></span>
@@ -377,7 +377,7 @@ export function WinsTab({ wins, podiums, isMe, name }: {
         <section className="winsec" aria-label="Leaderboard">
           <h3 className="winsec__title"><Glyph name="crown" size={14} /> Leaderboard <small>{medals.length}</small></h3>
           <div className="medalcards">
-            {medals.map((finish, i) => <MedalCard key={`${finish.board}-${finish.season}`} finish={finish} index={i} />)}
+            {medals.map((finish, i) => <MedalCard key={`${finish.board}-${finish.season}`} finish={finish} index={i} isMe={isMe} />)}
           </div>
         </section>
       )}

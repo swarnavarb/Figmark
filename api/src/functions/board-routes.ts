@@ -1,7 +1,7 @@
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import {
   BOARD_LIMIT, BOARD_TOP, EMPTY_SCORE, HALL_SEASONS, SCORE_SEASONS, boardForHobby, boardInfo, categoryBoards,
-  currentBoardId, currentBoards, gapFor, idsFor, listingOnBoard, podiumOf, postOnBoard, rankRows, seasonEndsAt,
+  currentBoardId, currentBoards, gapFor, idsFor, listingOnBoard, medalLink, medalNews, podiumOf, postOnBoard, rankRows, seasonEndsAt,
   seasonsBack, storedScore, type BoardActivity, type BoardRow, type BoardScope, type BoardView, type StoredBoardScore,
 } from '../../../shared/boards.js';
 import type { Listing, User } from '../../../shared/models.js';
@@ -11,6 +11,7 @@ import { getAuthService } from '../auth/index.js';
 import { inBatches } from '../data/concurrency.js';
 import { getRepository } from '../data/index.js';
 import { error, handler, json } from './http.js';
+import { notify } from './notify.js';
 
 /**
  * Hobby leaderboards: which boards there are, joining and leaving them, and
@@ -198,13 +199,31 @@ async function recordPodiums(repository: Repo, boardId: string, read: BoardRead)
     if (recorded.has(memo)) continue;
     const ended = Date.parse(seasonEndsAt(season));
     if (read.members.some((member) => member.at < ended)) continue;
+    // Only the season that just ended is news; a medal from months back is
+    // recorded quietly rather than announced late.
+    const fresh = index === 1;
     for (const row of podiumOf(read.rows[index] ?? [])) {
       const place = row.rank as 1 | 2 | 3;
       const user = await repository.getUserById(row.userId);
-      if (!user || (user.podiums ?? []).some((entry) => (currentBoardId(entry.board) ?? entry.board) === boardId && entry.season === season)) continue;
-      user.podiums = [...(user.podiums ?? []), { board: boardId, season, place }];
-      user.updatedAt = new Date().toISOString();
+      if (!user) continue;
+      const podiums = user.podiums ?? [];
+      const at = podiums.findIndex((entry) => (currentBoardId(entry.board) ?? entry.board) === boardId && entry.season === season);
+      const existing = at >= 0 ? podiums[at]! : null;
+      // Recorded and told, or recorded from before winners were told and too old to be news.
+      if (existing && (existing.toldAt || !fresh)) continue;
+      const stamp = new Date().toISOString();
+      const entry = { ...(existing ?? { board: boardId, season, place }), ...(fresh ? { toldAt: stamp } : {}) };
+      user.podiums = existing ? podiums.map((item, spot) => (spot === at ? entry : item)) : [...podiums, entry];
+      user.updatedAt = stamp;
       await repository.updateUser(user);
+      if (fresh) {
+        // Keyed, so two instances settling the same season at once still write one notice.
+        await notify(repository, [user.id], {
+          kind: 'prize_won',
+          ...medalNews(boardId, season, entry.place),
+          link: medalLink(boardId, season),
+        }, { key: `medal_${boardId.replace(/\W/g, '-')}_${season}` });
+      }
     }
     recorded.add(memo);
   }

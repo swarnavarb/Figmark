@@ -401,7 +401,11 @@ export interface User extends BaseDocument {
    */
   boardScores?: Record<string, StoredBoardScore>;
   /** Top-three finishes in hobby leaderboard seasons that have ended, recorded once each. */
-  podiums?: { board: string; season: string; place: 1 | 2 | 3 }[];
+  podiums?: {
+    board: string; season: string; place: 1 | 2 | 3;
+    /** When the winner was told, so the news goes out once. Absent on medals from before winners were told. */
+    toldAt?: string;
+  }[];
   /**
    * Delivered purchases the person chose to show off, as cards on their page.
    * Stored in the account's `collection` part, since it grows by a card per
@@ -475,7 +479,7 @@ export interface ShareEvent {
 
 export type ShareKind =
   | 'item' | 'fill' | 'booked' | 'purchased' | 'delivered' | 'sold' | 'filled'
-  | 'level' | 'shop' | 'invite' | 'invite_seller' | 'profile';
+  | 'level' | 'shop' | 'invite' | 'invite_seller' | 'profile' | 'medal';
 
 /**
  * A shop's growth quests: which it collected, and the bump points they paid.

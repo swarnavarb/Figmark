@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { BOARD_POINTS, BOARD_POST_CAP, seasonLabel, type BoardRow, type BoardScope, type BoardView } from '@shared/boards';
+import { Link, useSearchParams } from 'react-router-dom';
+import { BOARD_POINTS, BOARD_POST_CAP, medalKey, parseMedalKey, seasonLabel, type BoardRow, type BoardScope, type BoardView } from '@shared/boards';
 import { ApiRequestError, api, type BoardList } from '../api';
 import { useSession } from '../session';
 import { SkeletonText, useToast } from './Feedback';
 import { Glyph } from './Quest';
 import { InfoTip } from './QuestKit';
 import { Avatar } from './ui';
-import { MedalStrip, PeriodTag } from './WinStrip';
+import { MedalDialog } from './MedalDialog';
+import { MedalStrip, PeriodTag, type PodiumFinish } from './WinStrip';
 
 /**
  * Hobby leaderboards on the Quests page.
@@ -28,6 +29,20 @@ export function HobbyBoards() {
   const [picking, setPicking] = useState(false);
   const [scope, setScope] = useState<BoardScope>('all');
   const [busy, setBusy] = useState(false);
+  // `?medal=cat:figures~2026-11` - where the news of a medal opens - shows that medal up close.
+  const [params, setParams] = useSearchParams();
+  const asked = parseMedalKey(params.get('medal'));
+  const medal = asked && list
+    ? (list.podiums ?? []).find((finish) => finish.board === asked.board && finish.season === asked.season) ?? null
+    : null;
+  const openMedal = useCallback((finish: PodiumFinish) => setParams((current) => {
+    current.set('medal', medalKey(finish.board, finish.season));
+    return current;
+  }, { replace: true }), [setParams]);
+  const closeMedal = useCallback(() => setParams((current) => {
+    current.delete('medal');
+    return current;
+  }, { replace: true }), [setParams]);
 
   const loadList = useCallback(() => api.boards().then((next) => {
     setList(next);
@@ -98,7 +113,16 @@ export function HobbyBoards() {
 
       {!list ? <SkeletonText lines={3} /> : (
         <>
-          {user && <MedalStrip podiums={list.podiums ?? []} profileHref="/me?tab=wins" />}
+          {user && <MedalStrip podiums={list.podiums ?? []} profileHref="/me?tab=wins" onOpen={openMedal} />}
+          {medal && (
+            <MedalDialog finish={medal} onClose={closeMedal} onSeeBoard={() => {
+              setChosen(medal.board);
+              setSeason(medal.season);
+              setPicking(false);
+              closeMedal();
+              document.getElementById('boards')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }} />
+          )}
           <div className="chips qboards__mine">
             {mine.map((board) => (
               <button key={board.id} type="button" className={`chip${chosen === board.id ? ' is-on' : ''}`}
