@@ -50,6 +50,7 @@ import { acceptedPlace, adjustHeldCredit, heldCreditMinor, holdStock, placeOrder
 import { freedSpots, sellerDecides, slipRefundOpen, preOrderMoneyMoved, reconcilePreOrder, payFromOf } from './preorder.js';
 import { releaseWindow } from '../../../shared/preorder.js';
 import { error, handler, json } from './http.js';
+import { simulatedMoneyRefused } from '../simulated-money.js';
 import { callOffOrder } from './call-off.js';
 import { checkBehaviour } from '../behaviour-watch.js';
 import { ownPhotos } from '../storage/index.js';
@@ -194,6 +195,11 @@ function idempotencyKey(raw: unknown): string | null {
 async function pay(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   const user = await auth.requireCapability(request, ['buy']);
+  // Records the money as paid on the buyer's word alone - both the protected
+  // hold and "paid directly". The app pays through claim-payment now, which the
+  // seller confirms; this stays for test sites and is refused on production.
+  const simulated = simulatedMoneyRefused();
+  if (simulated) return simulated;
   const repository = await getRepository();
 
   const found = await ownOrder(request, repository, user.id);
@@ -1179,6 +1185,11 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
   // seller before it counts as paid. A further instalment is no different -
   // it went outside the app the same way the first one did, so it gets the
   // same "did this arrive?" before it is recorded.
+  // Anything else is a Buyer Protection top-up through the simulated gateway.
+  if (method !== 'direct') {
+    const simulated = simulatedMoneyRefused();
+    if (simulated) return simulated;
+  }
   if (method === 'direct') {
     for (const line of plan.lines) {
       const order = byId.get(line.orderId)!;

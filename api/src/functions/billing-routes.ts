@@ -25,6 +25,7 @@ import { storeKey, type ServiceRequest } from '../../../shared/service-work.js';
 import { notify } from './notify.js';
 import { error, handler, json } from './http.js';
 import { config } from '../config.js';
+import { simulatedMoneyRefused } from '../simulated-money.js';
 
 /**
  * Figmark's money, as the people paying it and the operators setting it see it:
@@ -55,18 +56,8 @@ const money = (value: unknown): number => {
 };
 const gatewayRef = () => `gw_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
 
-/**
- * Whether Pro and platform fees may be "paid" without a payment gateway.
- *
- * There is no gateway yet: a purchase is granted the moment it is asked for.
- * That is right for a test site and wrong for the real one, where it hands
- * out Pro for nothing. So production refuses until a gateway is wired in, or
- * an operator deliberately sets FIGMARK_SIMULATED_BILLING=on.
- */
-function simulatedBillingRefused() {
-  if (config.siteEnvironment !== 'production' || process.env.FIGMARK_SIMULATED_BILLING === 'on') return null;
-  return error(503, 'payments_unavailable', 'Online payment is not available yet. Please try again later.');
-}
+/** Pro and platform fees are paid through a gateway that is simulated: refused on production (simulated-money.ts). */
+const simulatedBillingRefused = simulatedMoneyRefused;
 
 /** What a visitor may read of the pricing: everything but who last edited it. */
 function publicPricing(pricing: Pricing) {
@@ -410,6 +401,11 @@ async function give(request: HttpRequest, _context: InvocationContext) {
 
   const reference = text(input.reference, 80) || null;
   if (input.method === 'direct' && !reference) return error(400, 'no_reference', 'Add the UPI or bank reference, so they can find it.');
+  // Through the gateway is simulated money: refused on production until one is wired in.
+  if (input.method === 'gateway') {
+    const refused = simulatedMoneyRefused();
+    if (refused) return refused;
+  }
   // Credit given by hand lasts as long as the store says - unless it is a
   // refund. Money owed back is the buyer's and never lapses.
   const asRefund = input.refund === true;
