@@ -1,8 +1,4 @@
 /* Moved from styles.css: rules only this chunk's code can match. */
-.chat__conv-name {
-  font-size: var(--t-sm); font-weight: var(--w-semi); color: var(--text);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
 .cl-page { max-width: 960px; }
 .cl-head { display: grid; gap: 6px; margin: var(--s1) 0 var(--s4); }
 .cl-head__top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }

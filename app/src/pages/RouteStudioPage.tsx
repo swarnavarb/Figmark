@@ -8,7 +8,7 @@ import { assignButtons, checkButtons, stepChoices, type ButtonChange, type StepK
 import { setButtonLibrary, stepKinds } from '@shared/route-buttons';
 import {
   DEFAULT_WAIT_MESSAGES, NO_WAIT_MESSAGE, WAIT_MESSAGE_PRESETS, joinIndexOf, leaveIndexOf,
-  renderStepText, sideOf, stepButtonLabel, stepId, stepTickKey, tagStepPlaces, waitMessageFor,
+  renderStepText, sideOf, stepButtonLabel, stepId, stepTickKey, tagStepPlaces,
   routeParts, routePartsLine, routeJoinsLot,
   type RouteStep, type StepAssignee, type StepTrigger, type TrackingRoute,
 } from '@shared/routes';

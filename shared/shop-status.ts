@@ -37,11 +37,6 @@ export function shopStatusOf(status: ShopOrderStatus | null | undefined, now = D
   return { state: 'stopped', until: null };
 }
 
-/** Whether a buyer may place an order with this shop right now. */
-export function takesOrders(status: ShopOrderStatus | null | undefined, now = Date.now()): boolean {
-  return shopStatusOf(status, now).state === 'open';
-}
-
 /** Whether its items belong on the Shop feed and in search. */
 export function listedInShop(status: ShopOrderStatus | null | undefined, now = Date.now()): boolean {
   return shopStatusOf(status, now).state !== 'stopped';

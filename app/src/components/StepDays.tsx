@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { dayRangeLabel, type DayRange, type DaySource, type ShopDays } from '@shared/step-days';
+import { dayRangeLabel, type DayRange, type ShopDays } from '@shared/step-days';
 import { api } from '../api';
 
 /**
@@ -23,10 +23,6 @@ export function DaysChip({ range, lead, className = '' }: {
       {range.source === 'market' && <span className="dayschip__src">Market trend</span>}
     </span>
   );
-}
-
-export function sourceNote(source: DaySource): string {
-  return source === 'market' ? 'Market trend' : 'From your past orders';
 }
 
 const loaded = new Map<string, Promise<ShopDays | null>>();

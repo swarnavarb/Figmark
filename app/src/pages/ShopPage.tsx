@@ -11,12 +11,12 @@ import {
   type StorePermission,
 } from '@shared/enums';
 import {
-  CATEGORIES, CONDITION_BUCKETS, canonicalCategory, conditionValueForTag, factsOf, pruneAttributes, specFor, type Attributes,
+  CATEGORIES, canonicalCategory, conditionValueForTag, factsOf, pruneAttributes, specFor, type Attributes,
 } from '@shared/catalog';
 import { etaLabel } from '@shared/delivery-eta';
 import { CategoryFields } from '../components/CategoryFields';
 import { countryFlag } from '@shared/countries';
-import { CONDITION_TAGS, SOURCING_LABELS, type Sourcing } from '@shared/enums';
+import { SOURCING_LABELS, type Sourcing } from '@shared/enums';
 import { lotIsDone, lotPhase } from '@shared/fulfilment';
 import { bookingsClosed, isTakingBookings, preOrderView, waitlistPayLabel } from '@shared/preorder';
 import { WaitlistDecide, type WaitlistDecision } from '../components/WaitlistDecide';
@@ -31,7 +31,7 @@ import { BackBar, scrollToTopOf } from '../components/ScrollManager';
 import { RarityRibbon, XpBar } from '../components/Quest';
 import { ShipmentChip, StatusBanner, sellerStatus } from '../components/OrderStatus';
 import { LBox, OptionTiles } from '../components/ListingForm';
-import { MAX_LISTING_DRAFTS, draftDaysLeft, draftExpiryWords, preLotRouteOf, type PostTemplate } from '@shared/templates';
+import { MAX_LISTING_DRAFTS, draftDaysLeft, draftExpiryWords, type PostTemplate } from '@shared/templates';
 import type { CardButton } from '@shared/buttons';
 import { ReceivedDialog } from '../components/ReceivedDialog';
 import { SALES_NEWS_EVENT } from '../components/Notifications';
@@ -40,12 +40,11 @@ import { jumpToShopTabs } from '../components/CoachHub';
 import { SerialButtons } from '../components/SerialButtons';
 import { AwayLine, ReadyPanel } from '../components/ReadyStrip';
 import type { Shipment } from '../components/ShipDialog';
-import { Ladder } from '../components/Ladder';
 import { SetupChecklist } from '../components/VerifyNudges';
 import { OpenBusinessChooser, OpenBusinessHead } from '../components/OpenBusiness';
 import { WorkSwitcher } from '../components/WorkSwitcher';
 import {
-  BUILT_IN_ROUTE, currentStepOf as currentStepOfLot, lotOffset as lotOffsetOf, preSteps as preStepsOf,
+ currentStepOf as currentStepOfLot, lotOffset as lotOffsetOf,
   lotNo, lotNumberFrom, renderStepText, routeOf as routeOfLot,
 } from '@shared/routes';
 import { checkUsername, suggestUsername, USERNAME_PROBLEMS } from '@shared/handles';
@@ -56,8 +55,6 @@ import { OrderPhotos } from '../components/OrderPhotos';
 import { RestockChoice } from '../components/RestockChoice';
 import { FreedSpotChoice, spotFor } from '../components/FreedSpotChoice';
 import { ConditionTag } from '../components/ConditionTag';
-import { SlideToConfirm } from '../components/SlideToConfirm';
-import { Spinner } from '../components/Spinner';
 import { EXPIRY_WARNING_HOURS, REFUND_ORIGIN_LABELS, expiresSoon, isExpired, isLowStock, isOffSale } from '@shared/payments';
 import { isOpen, waitingOnShop } from '../engage';
 import {
@@ -83,7 +80,7 @@ import {
   type SalesResponse,
   type ShopCredit,
   type RefundableOrder,
-  type RoutesResponse,
+
   type ShopWaitlistGroup,
   type FreedSpots,
   type SpotChoice,
@@ -91,7 +88,7 @@ import {
 import { ItemHead } from '../components/ItemHead';
 import { Avatar, EmptyState, ErrorNotice, Icon, type IconName, Modal, Thumb, leadPhoto, PageError } from '../components/ui';
 import { PageLoading } from '../components/Feedback';
-import { SkelBlock, SkelCards, SkelInline, SkelRows, SkelTiles } from '../components/PageSkeletons';
+import { SkelBlock, SkelCards, SkelInline, SkelRows } from '../components/PageSkeletons';
 import {
   currencySymbol, formatCount, formatDate, formatDateOrdinal, formatMoney, formatTotals, fromMinor, timeAgo, toMinor,
 } from '../format';
@@ -368,7 +365,6 @@ function useSellData(storeId: string, section: Section | null) {
  */
 function ShopConsole({ store, onChanged }: { store: StoreAccess; onChanged: () => void | Promise<void> }) {
   const base = shopBaseFor(store);
-  const navigate = useNavigate();
   /*
    * The open section lives in the URL, not in this component.
    *

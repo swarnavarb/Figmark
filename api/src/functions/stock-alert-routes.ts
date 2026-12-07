@@ -68,7 +68,6 @@ export function holdView(listing: Listing, viewerId: string | null, now = Date.n
  */
 export async function tellHoldsLapsed(repository: Repo, listings: readonly Listing[], now = Date.now()): Promise<number> {
   let settled = 0;
-  const at = new Date(now).toISOString();
   for (const listing of listings) {
     try {
       let watchers: string[] = [];

@@ -115,11 +115,6 @@ export function fromPriceMinor(pieces: readonly ListingPiece[]): number {
   return pool.length > 0 ? Math.min(...pool.map((piece) => piece.priceMinor)) : 0;
 }
 
-/** The fee is worked out on the larger of what the seller said and what Figmark counted. */
-export function chargedUnits(declared: number, detected: number): number {
-  return Math.max(1, Math.round(declared) || 1, Math.round(detected) || 0);
-}
-
 /** A box sent by a client, made safe; null when it is not one. */
 export function cleanBox(value: unknown): RegionBox | null {
   if (!Array.isArray(value) || value.length !== 4) return null;

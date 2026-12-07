@@ -43,33 +43,6 @@ async function campaign(
   return { listing };
 }
 
-/** Whether this person runs the campaign: the seller, or a manager of their store. */
-async function runsIt(repository: Repo, listing: Listing, userId: string | null | undefined): Promise<boolean> {
-  if (!userId) return false;
-  if (listing.sellerId === userId) return true;
-  const owner = await repository.getUserById(listing.sellerId);
-  return Boolean(owner && can(owner, userId, 'listings'));
-}
-
-/**
- * GET /api/listings/{id}/preorder - the meter and everyone behind it.
- *
- * Public, because the whole point of showing a group is that somebody outside
- * it can see how close it is. A signed-out reader sees the counts and nothing
- * that is theirs; the seller also sees who is waiting.
- */
-async function read(request: HttpRequest, _context: InvocationContext) {
-  const [repository, auth] = await Promise.all([getRepository(), getAuthService()]);
-  const viewer = await auth.getCurrentUser(request);
-
-  const found = await campaign(request, repository);
-  if ('refusal' in found) return found.refusal;
-
-  const { listing, entries, orders } = await reconcilePreOrder(repository, found.listing);
-  return json(200, await rosterOf(repository, listing, entries, orders, viewer?.id ?? null,
-    await runsIt(repository, listing, viewer?.id)));
-}
-
 /**
  * POST /api/listings/{id}/waitlist - join the waitlist of a full pre-order, or
  * leave it with a second tap.
@@ -335,7 +308,6 @@ async function waitlistRequests(request: HttpRequest, _context: InvocationContex
   return json(200, { groups: await shopWaitlist(repository, fresh) });
 }
 
-export const preOrderReadRoute = handler(read);
 export const waitlistRequestsRoute = handler(waitlistRequests);
 export const myWaitlistRoute = handler(myWaitlist);
 export const preOrderWaitlistRoute = handler(waitlist);
@@ -344,7 +316,6 @@ export const preOrderDecideRoute = handler(decide);
 
 const anon = { authLevel: 'anonymous' } as const;
 
-app.http('preorder-read', { ...anon, methods: ['GET'], route: 'listings/{id}/preorder', handler: preOrderReadRoute });
 app.http('preorder-waitlist', { ...anon, methods: ['POST'], route: 'listings/{id}/waitlist', handler: preOrderWaitlistRoute });
 app.http('preorder-edit', { ...anon, methods: ['POST'], route: 'listings/{id}/preorder/edit', handler: preOrderEditRoute });
 app.http('me-waitlist-requests', { ...anon, methods: ['GET'], route: 'me/waitlist-requests', handler: waitlistRequestsRoute });

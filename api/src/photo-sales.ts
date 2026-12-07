@@ -226,11 +226,6 @@ function readItems(blobName: string, bytes: Uint8Array, contentType: string): Pr
   return reading;
 }
 
-/** For tests: forget every reading. */
-export function forgetReadings(): void {
-  readings.clear();
-}
-
 /**
  * What every answer works out from the catalogue alone - the pool, its title
  * index, what each shop deals in - kept per catalogue snapshot. The caller

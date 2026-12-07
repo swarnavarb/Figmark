@@ -24,7 +24,6 @@ import { AuthError } from '../auth/errors.js';
 import { storeKey, type ServiceRequest } from '../../../shared/service-work.js';
 import { notify } from './notify.js';
 import { error, handler, json } from './http.js';
-import { config } from '../config.js';
 import { simulatedMoneyRefused } from '../simulated-money.js';
 
 /**
@@ -661,7 +660,6 @@ async function opsGrantPro(request: HttpRequest, _context: InvocationContext) {
   if (!account) return error(404, 'not_found', 'No such account.');
   const days = Math.round(Number(input?.days));
   if (!Number.isInteger(days) || days === 0 || Math.abs(days) > 1_000) return error(400, 'bad_days', 'Give -1,000 to 1,000 days, not zero.');
-  const pricing = await loadPricing(repository);
   const grant: ProGrant = { id: `pro_${randomUUID().slice(0, 12)}`, at: new Date().toISOString(), source: 'admin', days, by: user.displayName ?? user.email };
   if (days > 0) {
     account.pro = extendPro(account.pro, days, grant);

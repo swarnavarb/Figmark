@@ -1,6 +1,5 @@
 import { OfflineBar } from './components/OfflineBar';
 import { isProActive, proDaysLeft } from '@shared/billing';
-import { ProBadge } from './components/Billing';
 import { notePath } from './cameFrom';
 import { type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom';

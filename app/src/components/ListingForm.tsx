@@ -380,22 +380,6 @@ export function MultipleToggle({ allowMultiple, onAllowMultiple }: {
   );
 }
 
-/**
- * The waitlist, on by default: once every place is booked before bookings
- * close, buyers join a waitlist instead of buying, and the seller accepts or
- * rejects each of them. Off, it keeps taking bookings until the close.
- */
-export function WaitlistToggle({ whenFull, onWhenFull }: {
-  whenFull: PreOrderFullRule;
-  onWhenFull: (next: PreOrderFullRule) => void;
-}) {
-  return (
-    <ToggleRow icon="⏳" title="Enable join the waitlist" checked={whenFull === 'waitlist'}
-      onChange={(on) => onWhenFull(on ? 'waitlist' : 'keep_open')}
-      hint="When every spot is booked before bookings close, buyers join a waitlist instead of buying. You accept or reject each one." />
-  );
-}
-
 
 const FULL_RULE_HINTS: Record<PreOrderFullRule, string> = {
   waitlist: 'Newcomers join a waitlist. You accept or reject each one, and accepted buyers pay within the time you set.',

@@ -24,7 +24,7 @@ import { personRef, sellerRef } from '../../../shared/parties.js';
 import {
   actionsFor,
   protectionFeeMinor,
-  daysFrom,
+
   disputeSubjects,
   isCancelledLike,
   REVIEW_PROMPT_DAYS,
@@ -46,7 +46,7 @@ import { availableManagers, bringUpToDate, feeGst, managerName, pickManager, quo
 import { actorName, gistOf, stars, toWhom } from '../../../shared/notifications.js';
 import { notify, orderNames, storeCrew } from './notify.js';
 import { openDisputeRecord } from './dispute-routes.js';
-import { acceptedPlace, adjustHeldCredit, heldCreditMinor, holdStock, placeOrder, preOrderBlock, releaseHold, repriceCheckout, returnKeptCredit, returnSpentStoreCredit, unavailableReason } from './placement.js';
+import { acceptedPlace, heldCreditMinor, holdStock, placeOrder, preOrderBlock, releaseHold, repriceCheckout, returnKeptCredit, returnSpentStoreCredit, unavailableReason } from './placement.js';
 import { freedSpots, sellerDecides, slipRefundOpen, preOrderMoneyMoved, reconcilePreOrder, payFromOf } from './preorder.js';
 import { releaseWindow } from '../../../shared/preorder.js';
 import { error, handler, json } from './http.js';

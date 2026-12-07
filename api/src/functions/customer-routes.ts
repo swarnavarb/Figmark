@@ -21,7 +21,7 @@ import type { PartyRef } from '../../../shared/parties.js';
 import {
   GONE_STATUSES, ORDER_SOURCES, PATH_STEPS, VALUE_LABELS, furthestStep, interestOf, matchScore, nextOrderDue, orderSource,
   owedBy, placedOf, reliabilityOf, reliabilityWord, replyTimes, valueLabel, valueOf, vipCutoff,
-  type OrderSource, type PathStep, type Spend, type ValueLabel,
+ type PathStep, type Spend, type ValueLabel,
 } from '../../../shared/customers.js';
 import { daysAgainstPromise, dueBy, onTimeStats, punctuality } from '../../../shared/delivery-eta.js';
 import {

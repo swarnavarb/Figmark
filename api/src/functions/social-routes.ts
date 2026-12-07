@@ -663,23 +663,6 @@ const shopsStayHome = () => error(403, 'people_only', 'Only people read and writ
 const shopInSomebodyElsesRoom = (post: Post, actor: Actor) =>
   post.channel === 'seller' && post.reach === 'channel' && Boolean(actor.storeId) && actor.storeId !== post.channelId;
 
-/** GET /api/social/feed - posts from everyone you follow, newest first. */
-async function socialFeed(request: HttpRequest, _context: InvocationContext) {
-  const auth = await getAuthService();
-  const user = await auth.requireAuth(request);
-  const repository = await getRepository();
-  const actor = await actorFor(request, user, repository);
-  if (!actor) return notYours();
-
-  const followed = await repository.listFollowedSellerIds(user.id);
-  const channelIds = [...new Set([...followed, user.id])];
-  const posts = await repository.listPostsForChannels(channelIds, 60, { feedOnly: true });
-  // Channel messages stay in their channel. A post written before the two were
-  // separate carries no reach and was a broadcast, so absent reads as 'feed'.
-  const broadcast = posts.filter((post) => (post.reach ?? 'feed') === 'feed');
-  return json(200, { posts: await decorate(broadcast, repository, actor, { followed: new Set(followed) }) });
-}
-
 /**
  * How much is happening on a post, discounted by age.
  *
@@ -855,21 +838,12 @@ function bucket(postId: string, viewerId: string): number {
 export const isBroadcast = (post: Post) =>
   post.channel === 'seller' && (post.reach ?? 'feed') === 'feed' && !post.wallOf;
 
-/** How many of the hottest posts count as trending. */
-const TRENDING_SIZE = 12;
-/**
- * And never more than this share of the posts anybody engaged with: on a quiet
- * day the top twelve is most of them, and a lightning on everything means nothing.
- */
-const TRENDING_SHARE = 0.25;
 /** How long a post counts as new, and so may rise. */
 const RISING_WINDOW_MS = 48 * 3_600_000;
 /** Different people engaging before a new post is shown to everyone. */
 const RISING_GRADUATE = 3;
 /** Followed posts per page of the home feed. */
 const HOME_PAGE = 40;
-/** One followed post, then one found post, in this rhythm. */
-const DISCOVER_EVERY = 3;
 /** How long after a debate closes its result is put back in front of the people who voted. */
 const RESULT_WINDOW_MS = 72 * 3_600_000;
 
@@ -888,17 +862,6 @@ interface Reader {
   screen: FeedScreen;
   /** Forums they joined. */
   forums: ReadonlySet<string>;
-}
-
-/** Channels whose posts this reader reacted to, commented on or voted in, lately. */
-function affinityOf(recent: readonly Post[], reader: Reader): Set<string> {
-  const affinity = new Set<string>();
-  if (!reader.userId) return affinity;
-  for (const post of recent) {
-    const who = engagedActors(post);
-    if (who.has(reader.userId) || (reader.actorKey && who.has(reader.actorKey))) affinity.add(post.channelId);
-  }
-  return affinity;
 }
 
 const followedActed = (post: Post, watched: ReadonlySet<string>) =>
@@ -1014,85 +977,37 @@ async function settleDebates(recent: Post[], repository: Repo): Promise<Post[]> 
   return recent.map((post) => fresh.get(post.id) ?? post);
 }
 
-/**
- * GET /api/social/home - one feed: who you follow, with what is catching on mixed in.
- *
- * Followed posts keep their order, newest first, so "what did my people say"
- * stays reliable; every few of them, one post from outside is slotted in. Two
- * kinds come from outside, and each carries a badge saying why it is there:
- *
- * - trending: among the liveliest posts anywhere right now (see `heat`).
- * - rising: see `risingFor`.
- *
- * A followed post that is also trending or rising stays where it is and gets
- * the badge, rather than showing twice. A debate the viewer voted in that has
- * closed comes back once, on top, badged as its result.
- *
- * The first page also says where the viewer read up to last time
- * (`lastVisit`) and moves that mark to the newest post shown now, so the app
- * can draw "You're all caught up" between the new and the already seen.
- */
-async function home(request: HttpRequest, _context: InvocationContext) {
-  return feedFor(request, false);
-}
-
-/** GET /api/social/following - the Social tab: the people and shops followed, newest first, and nobody else. */
-async function following(request: HttpRequest, _context: InvocationContext) {
-  return feedFor(request, true);
-}
-
 /** How long the reader's own post keeps the top of their feed over a debate result. */
 const OWN_ON_TOP_MS = 24 * 3_600_000;
 
-async function feedFor(request: HttpRequest, followingOnly: boolean) {
+/** GET /api/social/following - the Social tab: the people and shops followed, newest first, and nobody else. */
+async function following(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   const user = await auth.requireAuth(request);
   const repository = await getRepository();
   const actor = await actorFor(request, user, repository);
   if (!actor) return notYours();
 
-  // `before` is the next page: older followed posts only. What is catching on
-  // is chosen once, on the first page, so it is not offered twice.
+  // `before` is the next page: older followed posts only. Finding new people
+  // is Discover's job, so nobody unfollowed is mixed in.
   const before = parseFeedCursor(request.query?.get('before'));
-  // The Social tab (`/social/following`, or `following=1`): who you chose, in
-  // order, and nobody else. Finding new people is Discover's job.
-  const onlyFollowed = followingOnly || request.query?.get('following') === '1';
-  const findNew = !before && !onlyFollowed;
   const limit = pageSizeOf(request.query?.get('limit'));
   const kind = feedKindOf(request.query?.get('kind'));
-  // One read of who they follow - shops and people both - serves the page,
-  // the ranking and the cards.
+  // One read of who they follow - shops and people both - serves the page and the cards.
   const [watched, me] = await Promise.all([watchedBy(user.id, repository), repository.getUserById(user.id)]);
   const screen = screenOf(me);
   const channelIds = [...watched, user.id];
   // The first unfiltered page also carries the results of debates this person
-  // voted in. Those, and what is catching on, come from the recent window -
-  // one read every feed on this instance shares for a few seconds.
+  // voted in, from the recent window - one read every feed on this instance
+  // shares for a few seconds.
   const wantResults = !before && !kind;
-  const [paged, recentRead, liked] = await Promise.all([
+  const [paged, recent] = await Promise.all([
     followedPage(repository, channelIds, limit, before, kind, screen),
     wantResults ? repository.listRecentPosts(200) : Promise.resolve([] as Post[]),
-    findNew ? repository.listLikedListingIds(user.id) : Promise.resolve([] as string[]),
   ]);
   const now = Date.now();
-  // Games that have come due are settled before they are drawn. The home feed
-  // ranks the whole window, so settles it all; the Social tab settles only what
-  // it is about to show.
+  // Games that have come due are settled before they are drawn: only what is about to be shown.
   const ownFeed = await settleDue(paged.posts, now, repository);
-  const recent = findNew ? await settleDebates(recentRead, repository) : recentRead;
-  const reader: Reader = { userId: user.id, actorKey: actor.key, watched, wished: new Set(liked), screen, forums: new Set() };
-  const scores = new Map(recent.map((post) => [post.id, heat(post, now)]));
-
-  const trendingIds = new Set<string>();
-  const risingIds = new Set<string>();
-  if (findNew) {
-    const lively = recent.filter((post) => isBroadcast(post) && scores.get(post.id)! > 0 && !screens(screen, post));
-    lively
-      .sort((a, b) => scores.get(b.id)! - scores.get(a.id)!)
-      .slice(0, Math.min(TRENDING_SIZE, Math.ceil(lively.length * TRENDING_SHARE)))
-      .forEach((post) => trendingIds.add(post.id));
-    risingFor(recent, reader, now, affinityOf(recent, reader)).forEach((id) => risingIds.add(id));
-  }
 
   // Debates this viewer voted in, closed lately: the ending of an argument
   // they took part in is news, wherever it was had.
@@ -1101,33 +1016,16 @@ async function feedFor(request: HttpRequest, followingOnly: boolean) {
     && now - Date.parse(post.poll.closesAt) < RESULT_WINDOW_MS
     && post.poll.options.some((option) => option.voterIds.includes(user.id))
     && !screen.hidden.has(post.id));
-  const results = findNew ? voted : await settleDue(voted, now, repository);
+  const results = await settleDue(voted, now, repository);
   const resultIds = new Set(results.map((post) => post.id));
 
   const followedPosts = ownFeed.filter((post) => !resultIds.has(post.id));
-  const inFeed = new Set(followedPosts.map((post) => post.id));
-  // Trending first, hottest first; then rising, proven before merely tried.
-  // Somebody marked "not interested" sinks to the end of what is found.
-  const sink = (post: Post) => (lessFrom(screen, post) ? 1 : 0);
-  const found = [
-    ...recent.filter((post) => trendingIds.has(post.id))
-      .sort((a, b) => sink(a) - sink(b) || scores.get(b.id)! - scores.get(a.id)!),
-    ...recent.filter((post) => risingIds.has(post.id) && !trendingIds.has(post.id))
-      .sort((a, b) => sink(a) - sink(b) || engagedActors(b).size - engagedActors(a).size || b.createdAt.localeCompare(a.createdAt)),
-  ].filter((post) => !inFeed.has(post.id) && !resultIds.has(post.id) && post.authorId !== user.id && post.channelId !== user.id);
-
   // What the reader has just said themselves stays where they left it, on
   // top: a debate result is news, but not above their own fresh post.
   const ownFirst = results.length === 0 ? 0
     : followedPosts.findIndex((post) => post.authorId !== user.id || now - Date.parse(post.createdAt) > OWN_ON_TOP_MS);
   const leading = followedPosts.slice(0, ownFirst === -1 ? followedPosts.length : ownFirst);
-  const merged: Post[] = [...leading, ...results];
-  let next = 0;
-  followedPosts.slice(leading.length).forEach((post, index) => {
-    merged.push(post);
-    if ((index + 1) % DISCOVER_EVERY === 0 && next < found.length) merged.push(found[next++]!);
-  });
-  merged.push(...found.slice(next));
+  const merged: Post[] = [...leading, ...results, ...followedPosts.slice(leading.length)];
 
   // Where the reader got up to: read before it moves, moved on the first
   // unfiltered page only, and written only when it actually moves.
@@ -1139,25 +1037,12 @@ async function feedFor(request: HttpRequest, followingOnly: boolean) {
     await repository.updateUser({ ...me, feedPrefs: { ...me.feedPrefs, seenFeedAt: newest } }).catch(() => undefined);
   }
 
-  // The Live strip rides on the first page: the same cards, one decorate.
-  const live = findNew ? liveFor(recent.filter((post) => !screens(screen, post)), user.id, now, (post) => scores.get(post.id) ?? 0) : [];
-  const shown = new Set(merged.map((post) => post.id));
-  const cards = await decorate([...merged, ...live.filter((post) => !shown.has(post.id))], repository, actor, {
-    followed: watched, watched, me,
-  });
-  const cardById = new Map(cards.map((card) => [card.post.id, card]));
+  const cards = await decorate(merged, repository, actor, { followed: watched, watched, me });
   return json(200, {
-    live: live.map((post) => cardById.get(post.id)).filter((card): card is PostCard => Boolean(card)),
     /** Pass back as `before` for the next page; null when there is none. */
     next: paged.next,
     lastVisit: before ? null : lastVisit,
-    posts: merged.map((post) => cardById.get(post.id)).filter((card): card is PostCard => Boolean(card)).map((card) => {
-      const badges: Boost[] = [];
-      if (resultIds.has(card.post.id)) badges.push('result');
-      if (trendingIds.has(card.post.id)) badges.push('trending');
-      if (risingIds.has(card.post.id)) badges.push('rising');
-      return badges.length ? { ...card, badges } : card;
-    }),
+    posts: cards.map((card) => (resultIds.has(card.post.id) ? { ...card, badges: ['result' as Boost] } : card)),
   });
 }
 
@@ -1181,11 +1066,6 @@ function feedKindOf(raw: string | null | undefined): FeedKind | null {
 
 /** Where a feed page stopped: the last post's time, and its id to break a tie. */
 export interface FeedCursor { at: string; id?: string }
-
-/** `<time>|<id>`; a bare time - what older apps send - still pages, without the tie-break. */
-export function feedCursorOf(post: Pick<Post, 'createdAt' | 'id'>): string {
-  return `${post.createdAt}|${post.id}`;
-}
 
 export function parseFeedCursor(raw: string | null | undefined): FeedCursor | null {
   if (!raw) return null;
@@ -1276,8 +1156,6 @@ const DISCOVER_FLEXES = 10;
 const DISCOVER_RISING = 10;
 /** Pages of Discover there are at most: past this, it is the archive, not discovery. */
 const DISCOVER_PAGES = 10;
-/** Posts Discover ranks from. */
-const DISCOVER_WINDOW = 500;
 /** Comments before a conversation counts as a hot debate. */
 const HOT_THREAD_COMMENTS = 3;
 /**
@@ -1285,8 +1163,6 @@ const HOT_THREAD_COMMENTS = 3;
  * twice as far: so one busy shop cannot fill a page, without dropping it.
  */
 const SPREAD_GAP = 6;
-/** How far down a post under an open report sits until somebody decides. */
-const REPORTED_LIFT = 0.3;
 /** Topic chips, hunts and spotted items on the first page. */
 const DISCOVER_TOPICS = 24;
 /** Listings read for Discover's finds: the most wanted, the newest, and the reader's own categories. */
@@ -4041,7 +3917,6 @@ async function follows(request: HttpRequest, _context: InvocationContext) {
   });
 }
 
-export const socialFeedRoute = handler(socialFeed);
 export const myPostsRoute = handler(myPosts);
 export const personPostsRoute = handler(personPosts);
 export const channelsRoute = handler(channels);
@@ -4051,7 +3926,6 @@ export const listForumsRoute = handler(listForums);
 export const createForumRoute = handler(createForum);
 export const readPostRoute = handler(readPost);
 export const trendingRoute = handler(trending);
-export const homeRoute = handler(home);
 export const followingRoute = handler(following);
 export const shareableRoute = handler(shareable);
 export const reactRoute = handler(react);
@@ -4443,7 +4317,6 @@ export const shopSpreadRoute = handler(shopSpread);
 export const allSpreadsRoute = handler(allSpreads);
 app.http('me-posts', { ...anon, methods: ['GET'], route: 'me/posts', handler: myPostsRoute });
 app.http('person-posts', { ...anon, methods: ['GET'], route: 'users/{id}/posts', handler: personPostsRoute });
-app.http('social-feed', { ...anon, methods: ['GET'], route: 'social/feed', handler: socialFeedRoute });
 app.http('social-channels', { ...anon, methods: ['GET'], route: 'social/channels', handler: channelsRoute });
 app.http('social-channel', { ...anon, methods: ['GET'], route: 'social/channels/{id}', handler: channelThreadRoute });
 app.http('social-post', { ...anon, methods: ['POST'], route: 'social/posts', handler: createPostRoute });
@@ -4460,7 +4333,6 @@ app.http('social-post-share', { ...anon, methods: ['POST'], route: 'social/posts
 app.http('social-post-vote', { ...anon, methods: ['POST'], route: 'social/posts/{channel}/{id}/vote', handler: voteRoute });
 app.http('social-post-delete', { ...anon, methods: ['POST'], route: 'social/posts/{channel}/{id}/delete', handler: removePostRoute });
 app.http('social-trending', { ...anon, methods: ['GET'], route: 'social/trending', handler: trendingRoute });
-app.http('social-home', { ...anon, methods: ['GET'], route: 'social/home', handler: homeRoute });
 app.http('social-following', { ...anon, methods: ['GET'], route: 'social/following', handler: followingRoute });
 app.http('social-home-new', { ...anon, methods: ['GET'], route: 'social/home/new', handler: homeNewRoute });
 app.http('social-discover', { ...anon, methods: ['GET'], route: 'social/discover', handler: discoverRoute });

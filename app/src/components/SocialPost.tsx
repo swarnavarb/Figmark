@@ -9,8 +9,8 @@ import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router-dom';
 import { ApiRequestError, api, type PostBoost, type PostCard } from '../api';
 import {
-  BLUR_LABELS, HOTSPOT_LABELS, POST_BLURS, REACTIONS, REACTION_META, VIBE_MAX_CHARS,
-  type CommentThread, type CommentView, type PostBlur, type PostHotspot, type ReactionKind, type ReactionSummary,
+  BLUR_LABELS, POST_BLURS, REACTIONS, REACTION_META, VIBE_MAX_CHARS,
+  type CommentThread, type CommentView, type PostBlur, type ReactionKind, type ReactionSummary,
   type ReactorRow,
 } from '@shared/social';
 import { CompareSlider } from './CompareSlider';
