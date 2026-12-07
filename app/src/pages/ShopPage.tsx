@@ -2699,8 +2699,12 @@ function LotPulse({ rows }: { rows: readonly SaleRow[] }) {
   const template = live.find((row) => row.serial && row.serial.length > 0)?.serial ?? [];
   const steps = template.flatMap((button, index) => button.kind === 'lot' ? [] : [{
     label: button.label,
+    index,
     done: live.filter((row) => row.serial?.[index]?.done).length,
   }]);
+  /** The step whose who's-there-and-who-isn't is open. */
+  const [shown, setShown] = useState<number | null>(null);
+  const shownStep = steps.find((step) => step.index === shown) ?? null;
 
   const couriers = new Map<string, number>();
   for (const row of live) {
@@ -2747,15 +2751,22 @@ function LotPulse({ rows }: { rows: readonly SaleRow[] }) {
             {steps.map((step, index) => {
               const state = step.done === live.length ? 'all' : step.done > 0 ? 'some' : 'none';
               return (
-                <li key={index} className={`lpulse__chip lpulse__chip--${state}`}
-                  title={`${step.label}: ${step.done} of ${live.length} orders`}>
-                  <span className="lpulse__chipname">{step.label}</span>
-                  <b>{state === 'all' ? '✓' : `${step.done}/${live.length}`}</b>
+                <li key={index}>
+                  <button type="button" className={`lpulse__chip lpulse__chip--${state}`}
+                    aria-haspopup="dialog" aria-label={`${step.label}: ${step.done} of ${live.length} orders. See who`}
+                    onClick={() => setShown(step.index)}>
+                    <span className="lpulse__chipname">{step.label}</span>
+                    <b>{state === 'all' ? '✓' : `${step.done}/${live.length}`}</b>
+                  </button>
                 </li>
               );
             })}
           </ol>
         </div>
+      )}
+      {shownStep && (
+        <StepWhoDialog label={shownStep.label} rows={live}
+          isDone={(row) => Boolean(row.serial?.[shownStep.index]?.done)} onClose={() => setShown(null)} />
       )}
 
       {couriers.size > 0 && (
@@ -2767,6 +2778,53 @@ function LotPulse({ rows }: { rows: readonly SaleRow[] }) {
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * One step of the lot's route, opened from its chip: whose orders have
+ * reached it and whose have not, each side grouped by customer.
+ */
+function StepWhoDialog({ label, rows, isDone, onClose }: {
+  label: string;
+  rows: readonly SaleRow[];
+  isDone: (row: SaleRow) => boolean;
+  onClose: () => void;
+}) {
+  const reached = byCustomer(rows.filter(isDone));
+  const waiting = byCustomer(rows.filter((row) => !isDone(row)));
+  const count = (groups: CustomerGroup[]) => groups.reduce((sum, group) => sum + group.rows.length, 0);
+  const side = (title: string, tone: 'ok' | 'wait', groups: CustomerGroup[]) => (
+    <section className={`stepwho__side stepwho__side--${tone}`}>
+      <h3 className="stepwho__head">
+        <span aria-hidden="true">{tone === 'ok' ? '✓' : '…'}</span> {title}
+        <b>{count(groups)} {count(groups) === 1 ? 'order' : 'orders'}</b>
+      </h3>
+      {groups.length === 0
+        ? <p className="stepwho__none">{tone === 'ok' ? 'Nobody yet.' : 'Everyone is here.'}</p>
+        : (
+          <ul className="stepwho__people">
+            {groups.map((group) => (
+              <li key={group.key} className="stepwho__person">
+                <Avatar name={group.buyer.name} size={28} />
+                <span className="stepwho__who">
+                  <b>{group.buyer.name}</b>
+                  <small>{group.rows.map((row) => row.quantity > 1 ? `${row.itemName} ×${row.quantity}` : row.itemName).join(' · ')}</small>
+                </span>
+                {group.rows.length > 1 && <span className="stepwho__n">{group.rows.length}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+    </section>
+  );
+  return (
+    <Modal title={label} layout="panel" onClose={onClose}>
+      <div className="stepwho">
+        {side('Reached', 'ok', reached)}
+        {side('Not yet', 'wait', waiting)}
+      </div>
+    </Modal>
   );
 }
 
@@ -3112,10 +3170,13 @@ function ReadyPanel({ rows, buyerName, busy, working = false, onReady }: {
         </ul>
       )}
 
-      <div className="rdy__row">
-        <SlideToConfirm on={mode === 'hold'} label={label} onLabel={onLabel}
-          disabled={busy || mode === 'wait' || chosen.length === 0} working={working}
-          onChange={(next) => onReady(chosen.map((row) => row.id), next)} />
+      {(mode !== 'wait' || owedAll.length > 0) && <div className="rdy__row">
+        {/* Nothing has arrived yet: there is nothing to clear, so no slide. */}
+        {mode !== 'wait' && (
+          <SlideToConfirm on={mode === 'hold'} label={label} onLabel={onLabel}
+            disabled={busy || chosen.length === 0} working={working}
+            onChange={(next) => onReady(chosen.map((row) => row.id), next)} />
+        )}
         {owedAll.length > 0 && (
           <button type="button" className={`rdy__notify${notice?.state === 'sent' ? ' is-sent' : ''}`}
             aria-busy={notice?.state === 'busy'}
@@ -3126,7 +3187,7 @@ function ReadyPanel({ rows, buyerName, busy, working = false, onReady }: {
             {notice?.state === 'sent' ? 'Notified' : notice?.state === 'busy' ? 'Sending' : 'Notify'}
           </button>
         )}
-      </div>
+      </div>}
       {notice?.text && (
         <small className={`rdy__note${notice.state === 'error' ? ' is-error' : ''}`} role="status">
           {notice.text}
@@ -3490,6 +3551,42 @@ const LAST_MILE = new Set<string>(['dispatched', 'delivered']);
  * for yes, red for no - because touch has no hover and a bare glyph is a
  * guess.
  */
+/** Everything about one order's money, in full: what the strip on its card has to shorten. */
+function OrderMoneyDialog({ row, onClose }: { row: SaleRow; onClose: () => void }) {
+  const money = (minor: number) => formatMoney(minor, row.currency);
+  const paid = Math.min(row.paidMinor, row.totalMinor);
+  const due = Math.max(0, row.outstandingMinor);
+  const share = row.totalMinor > 0 ? Math.min(100, Math.round((paid / row.totalMinor) * 100)) : 0;
+  const lines: { label: string; value: string; tone?: 'ok' | 'warn' | 'dim' }[] = [
+    ...(row.quantity > 1 ? [
+      { label: 'Each', value: money(Math.round(row.totalMinor / row.quantity)) },
+      { label: 'Quantity', value: `×${row.quantity}` },
+    ] : []),
+    { label: 'Total', value: money(row.totalMinor) },
+    { label: 'Paid', value: money(paid), tone: 'ok' },
+    { label: 'Due', value: money(due), tone: due > 0 ? 'warn' : 'dim' },
+    { label: 'Collected', value: `${share}%` },
+    ...(row.creditMinor > 0 ? [{ label: 'Paid extra', value: money(row.creditMinor), tone: 'ok' as const }] : []),
+    ...(row.keptCreditMinor > 0 ? [{ label: 'Kept as credit', value: money(row.keptCreditMinor) }] : []),
+    ...(row.claim && row.claim.decision === null
+      ? [{ label: 'Says they paid', value: money(row.claim.amountMinor ?? row.totalMinor), tone: 'warn' as const }] : []),
+    ...(row.closure ? [{ label: 'Closed owing', value: money(row.closure.owedMinor), tone: 'warn' as const }] : []),
+  ];
+  return (
+    <Modal title={row.itemName} onClose={onClose}>
+      <dl className="omoney">
+        {lines.map((line) => (
+          <div key={line.label} className={`omoney__line${line.tone ? ` omoney__line--${line.tone}` : ''}`}>
+            <dt>{line.label}</dt>
+            <dd>{line.value}</dd>
+          </div>
+        ))}
+      </dl>
+      <span className="omoney__bar" aria-hidden="true"><span style={{ width: `${share}%` }} /></span>
+    </Modal>
+  );
+}
+
 function OrderRow({
   index, row, store, from, inLot = false, glowing, busy, needsAnswer, onPress, onPhotos, onLotTracking, onFile, onReject,
   onCancel, onSettleReceived, onSettleDenied,
@@ -3518,6 +3615,8 @@ function OrderRow({
   onSettleDenied: () => void;
 }) {
   const base = useShopBase();
+  /** The money strip's full breakdown, opened by pressing it. */
+  const [moneyOpen, setMoneyOpen] = useState(false);
   const awaitingClaim = Boolean(row.claim && row.claim.decision === null);
   /* The lot's own page, the same place its Lot button on the route line opens. */
   const lotHref = row.lotId ? `${base}?tab=lots&lot=${encodeURIComponent(row.lotId)}` : null;
@@ -3574,13 +3673,15 @@ function OrderRow({
         </div>
 
         {/* The money, always: what it costs, what has landed, what is left. */}
-        <div className={`lrow__money lrow__wide${row.outstandingMinor > 0 ? ' is-due' : ' is-clear'}`}>
+        <button type="button" className={`lrow__money lrow__wide${row.outstandingMinor > 0 ? ' is-due' : ' is-clear'}`}
+          aria-haspopup="dialog" aria-label={`Money for ${row.itemName}: see the breakdown`} onClick={() => setMoneyOpen(true)}>
           <span className="lrow__cell"><small>Total</small><b>{formatMoney(row.totalMinor, row.currency)}</b></span>
           <span className="lrow__cell lrow__cell--paid"><small>Paid</small><b>{formatMoney(Math.min(row.paidMinor, row.totalMinor), row.currency)}</b></span>
           <span className="lrow__cell lrow__cell--due"><small>Due</small><b>{formatMoney(Math.max(0, row.outstandingMinor), row.currency)}</b></span>
           <span className="lrow__bar" aria-hidden="true"><span style={{ width: `${paidShare}%` }} /></span>
           {row.creditMinor > 0 && <span className="ocard__extra lrow__extra">{formatMoney(row.creditMinor, row.currency)} extra</span>}
-        </div>
+        </button>
+        {moneyOpen && <OrderMoneyDialog row={row} onClose={() => setMoneyOpen(false)} />}
 
         {/* Where it stands, in words: accepted and waiting to be paid, paid, on its way... */}
         {/* Where it stands, unless that is only "paid": the badge and the
