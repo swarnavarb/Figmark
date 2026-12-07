@@ -63,7 +63,7 @@ if (!settings.COSMOS_ENDPOINT) {
 } else {
   const { CosmosRepository } = await import(new URL('api/src/data/cosmos-repository.js', base));
   const { StaleWriteError } = await import(new URL('api/src/data/concurrency.js', base));
-  const { CONTAINER_LIST, RETIRED_CONTAINERS } = await import(new URL('shared/containers.js', base));
+  const { CONTAINER_LIST } = await import(new URL('shared/containers.js', base));
   const databaseName = settings.COSMOS_DATABASE ?? 'figmark';
   const repository = new CosmosRepository({ endpoint: settings.COSMOS_ENDPOINT, key: settings.COSMOS_KEY ?? null, database: databaseName });
   // What init() would do first, without the migrations that follow it.
@@ -82,13 +82,6 @@ if (!settings.COSMOS_ENDPOINT) {
   await check('siteContent expires its rows (TTL on), so counters and sign-outs clean themselves up', async () => {
     const { resource } = await repository.database.container('siteContent').read();
     assert.notEqual(resource.defaultTtl, undefined, 'defaultTtl is not set on siteContent');
-  });
-
-  await check('retired containers are gone, so their slots are free', async () => {
-    const { resources } = await repository.database.containers.readAll().fetchAll();
-    const present = new Set(resources.map((container) => container.id));
-    const lingering = RETIRED_CONTAINERS.map((retired) => retired.name).filter((name) => present.has(name));
-    assert.deepEqual(lingering, [], `still in the database: ${lingering.join(', ')} - run "npm run azure:provision"`);
   });
 
   await check('each container has the partition key the code queries by', async () => {

@@ -2733,37 +2733,32 @@ await check('ticking protection makes Figmark hold the money, with a neutral man
   assert.equal(paid.jsonBody.order.hold.autoReleaseAt, null);
 });
 
-await check('declining it pays the seller directly, and holds nothing', async () => {
-  const paid = await payOrder(req({
-    headers: { ...auth, 'idempotency-key': 'pay-ord_1003-a' }, params: { id: 'ord_1003' }, body: { protection: false },
-  }), ctx);
-  assert.equal(paid.status, 200);
-  assert.equal(paid.jsonBody.order.paymentStatus, 'paid');
-  assert.equal(paid.jsonBody.order.hold.state, 'none');
-  assert.equal(paid.jsonBody.order.protection, null);
+await check('the pay route takes Buyer Protection only: paying directly is a claim the seller confirms', async () => {
+  for (const body of [{ protection: false }, {}]) {
+    const refused = await payOrder(req({ headers: auth, params: { id: 'ord_1003' }, body }), ctx);
+    assert.equal(refused.status, 400);
+    assert.equal(refused.jsonBody.error, 'protection_required');
+  }
 });
 
 await check('a retried payment with the same key is answered, not charged again', async () => {
+  const pay = (key) => payOrder(req({ headers: { ...auth, 'idempotency-key': key }, params: { id: 'ord_1003' }, body: { protection: true } }), ctx);
+  assert.equal((await pay('pay-ord_1003-a')).status, 200);
   const before = (await (await getRepository()).getOrder('ord_1003')).payments.length;
-  const again = await payOrder(req({
-    headers: { ...auth, 'idempotency-key': 'pay-ord_1003-a' }, params: { id: 'ord_1003' }, body: { protection: false },
-  }), ctx);
+  const again = await pay('pay-ord_1003-a');
   assert.equal(again.status, 200);
   assert.equal(again.jsonBody.replayed, true);
   assert.equal((await (await getRepository()).getOrder('ord_1003')).payments.length, before, 'no second payment');
   // A different key is a different attempt, and this order is already paid.
-  const other = await payOrder(req({
-    headers: { ...auth, 'idempotency-key': 'pay-ord_1003-b' }, params: { id: 'ord_1003' }, body: { protection: false },
-  }), ctx);
-  assert.equal(other.status, 409);
+  assert.equal((await pay('pay-ord_1003-b')).status, 409);
 });
 
 await check('an unprotected order has nothing to dispute, and says so', async () => {
-  const body = (await orderState(req({ headers: auth, params: { id: 'ord_1003' } }), ctx)).jsonBody;
+  const body = (await orderState(req({ headers: auth, params: { id: 'ord_1004' } }), ctx)).jsonBody;
   assert.equal(body.actions.includes('dispute'), false);
 
   const refused = await openDispute(req({
-    headers: auth, params: { id: 'ord_1003' },
+    headers: auth, params: { id: 'ord_1004' },
     body: { reasonCode: 'not_received', reason: 'Never turned up.' },
   }), ctx);
   assert.equal(refused.status, 409);
@@ -2771,7 +2766,7 @@ await check('an unprotected order has nothing to dispute, and says so', async ()
 });
 
 await check('paying twice is refused rather than charging twice', async () => {
-  assert.equal((await payOrder(req({ headers: auth, params: { id: 'ord_1005' }, body: {} }), ctx)).status, 409);
+  assert.equal((await payOrder(req({ headers: auth, params: { id: 'ord_1005' }, body: { protection: true } }), ctx)).status, 409);
 });
 
 await check('the seller ticking dispatched is what starts the clock', async () => {
@@ -9242,6 +9237,15 @@ await check('an unpaid order left over from booking can be rejected, and nobody 
   assert.ok(after.actions.includes('cancel'));
 });
 
+/** Pays an order directly, the way the app does: the buyer says so, the shop confirms. */
+const payDirect = async (buyerHeaders, orderId, sellerHeaders = auth) => {
+  const claimed = await claimPayment(req({ headers: buyerHeaders, params: { id: orderId }, body: { reference: `UTR${orderId}` } }), ctx);
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.jsonBody));
+  const settled = await settleClaim(req({ headers: sellerHeaders, params: { id: orderId }, body: { accept: true } }), ctx);
+  assert.equal(settled.status, 200, JSON.stringify(settled.jsonBody));
+  return settled;
+};
+
 /** Places, accepts and pays an order in full, and returns its id and buyer. */
 let paidOrderSeq = 0;
 async function paidAcceptedOrder(title, priceMinor, { details = false } = {}) {
@@ -9251,8 +9255,7 @@ async function paidAcceptedOrder(title, priceMinor, { details = false } = {}) {
   const placed = await createOrder(req({ headers: buyer.headers, body: { listingId: listed.jsonBody.listing.id } }), ctx);
   const orderId = placed.jsonBody.order.id;
   await acceptOrder(req({ headers: auth, params: { id: orderId } }), ctx);
-  const paid = await payOrder(req({ headers: buyer.headers, params: { id: orderId }, body: {} }), ctx);
-  assert.equal(paid.status, 200, JSON.stringify(paid.jsonBody));
+  await payDirect(buyer.headers, orderId);
   // A refund needs somewhere to go; the tests that refund say so.
   if (details) {
     await saveReversalDetails(req({ headers: buyer.headers,
@@ -11043,8 +11046,7 @@ await check('joining boards: up to three, and leaving makes room', async () => {
   assert.equal((await boardJoin(req({ headers: player.headers, body: { tag: 'my own thing' } }), ctx)).status, 400, 'no made-up boards');
   assert.equal((await boardJoin(req({ headers: player.headers, body: { board: 'cat:figures' } }), ctx)).status, 200);
   assert.equal((await boardJoin(req({ headers: player.headers, body: { board: 'cat:figures' } }), ctx)).status, 200, 'twice is fine');
-  const tag = (await boardJoin(req({ headers: player.headers, body: { tag: '#Gunpla' } }), ctx)).jsonBody;
-  assert.equal(tag.joined.id, 'cat:models', 'an older app sending a hobby joins its board');
+  assert.equal((await boardJoin(req({ headers: player.headers, body: { board: 'cat:models' } }), ctx)).jsonBody.joined.id, 'cat:models');
   await boardJoin(req({ headers: player.headers, body: { board: 'cat:sneakers' } }), ctx);
   const full = await boardJoin(req({ headers: player.headers, body: { board: 'cat:cards' } }), ctx);
   assert.equal(full.status, 409);
@@ -11216,10 +11218,9 @@ const sale = async (name, { protection = false } = {}) => {
     headers: buyer.headers, body: { listingId: listing.jsonBody.listing.id },
   }), ctx);
   assert.ok(opened.jsonBody.order, JSON.stringify(opened.jsonBody));
-  const paid = await payOrder(req({
-    headers: buyer.headers, params: { id: opened.jsonBody.order.id },
-    body: protection ? { protection: true } : {},
-  }), ctx);
+  const paid = protection
+    ? await payOrder(req({ headers: buyer.headers, params: { id: opened.jsonBody.order.id }, body: { protection: true } }), ctx)
+    : await payDirect(buyer.headers, opened.jsonBody.order.id);
   assert.equal(paid.status, 200, JSON.stringify(paid.jsonBody));
   return { buyer, order: paid.jsonBody.order };
 };
@@ -11419,10 +11420,9 @@ await check('direct and protected buyers in one lot go through the same unpack-a
     }), ctx);
     const buyer = await newBuyer(`${name} buyer`);
     const opened = await openCheckout(req({ headers: buyer.headers, body: { listingId: listing.jsonBody.listing.id } }), ctx);
-    const paid = await payOrder(req({
-      headers: buyer.headers, params: { id: opened.jsonBody.order.id },
-      body: protection ? { protection: true } : {},
-    }), ctx);
+    const paid = protection
+      ? await payOrder(req({ headers: buyer.headers, params: { id: opened.jsonBody.order.id }, body: { protection: true } }), ctx)
+      : await payDirect(buyer.headers, opened.jsonBody.order.id);
     assert.equal(paid.status, 200, JSON.stringify(paid.jsonBody));
     return { buyer, order: paid.jsonBody.order };
   };

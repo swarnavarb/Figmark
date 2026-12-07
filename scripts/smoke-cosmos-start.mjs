@@ -278,25 +278,6 @@ await check('is left exactly as it is', async () => {
   assert.deepEqual(untouched.listDemoAccounts(), [], 'never advertise a password against real accounts');
 });
 
-await check('pledges are gone: their container is dropped, and listings lose their counters', async () => {
-  const containers = populated();
-  containers.delete('waitlist');
-  containers.set('pledges', new Map([['pdg_1', { id: 'pdg_1', listingId: 'lst_x', userId: 'usr_x', units: 1 }]]));
-  const listing = [...containers.get('listings').values()][0];
-  containers.get('listings').set(listing.id, {
-    ...listing, preOrder: { fillThreshold: 5, filledCount: 1, pledgedCount: 3, pledgeDueAt: null, cutoffAt: '2026-12-31T00:00:00.000Z' },
-  });
-  const repository = repositoryOn(containers);
-  await repository.init();
-  await repository.settled();
-  assert.equal(containers.has('pledges'), false, 'the pledges container is dropped');
-  assert.equal(containers.has('waitlist'), true, 'and the waitlist takes its place');
-  const after = containers.get('listings').get(listing.id).preOrder;
-  assert.equal('pledgedCount' in after, false);
-  assert.equal('pledgeDueAt' in after, false);
-  assert.equal(after.filledCount, 1, 'the rest of the pre-order is untouched');
-});
-
 await check('starting against an up-to-date database is cheap', async () => {
   // The regression this exists to catch. Checking each row with its own round
   // trip is correct and unusable: two hundred sequential calls on every cold

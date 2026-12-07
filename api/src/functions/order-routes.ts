@@ -182,22 +182,19 @@ function idempotencyKey(raw: unknown): string | null {
 }
 
 /**
- * POST /api/orders/{id}/pay - the buyer pays, with or without protection.
+ * POST /api/orders/{id}/pay - the buyer pays with Buyer Protection.
  *
- * Protection is what makes Figmark hold the money. Bought, Figmark holds the
- * payment and the system assigns a community manager to the purchase: they
- * hear any dispute over it, release the money once the result is agreed, and
- * are paid a share of the fee. Declined, the money goes to the seller and the
- * buyer is on their own with them. That is a real choice
- * with a real cost either way, so the checkout states both halves rather than
- * defaulting the buyer into one quietly.
+ * Protection is what makes Figmark hold the money: Figmark holds the payment
+ * and the system assigns a community manager to the purchase. They hear any
+ * dispute over it, release the money once the result is agreed, and are paid
+ * a share of the fee.
  */
 async function pay(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   const user = await auth.requireCapability(request, ['buy']);
-  // Records the money as paid on the buyer's word alone - both the protected
-  // hold and "paid directly". The app pays through claim-payment now, which the
-  // seller confirms; this stays for test sites and is refused on production.
+  // Buyer Protection only: Figmark holds the money through the (still
+  // simulated) gateway, so production refuses it. Paying the seller directly
+  // goes through claim-payment, which the seller confirms.
   const simulated = simulatedMoneyRefused();
   if (simulated) return simulated;
   const repository = await getRepository();
@@ -210,9 +207,11 @@ async function pay(request: HttpRequest, _context: InvocationContext) {
   try {
     body = (await request.json()) as typeof body;
   } catch {
-    // Paying without a body is paying without protection. Explicit is better,
-    // but a missing body must not become an accidental purchase of it.
     body = {};
+  }
+  // Explicit, so a missing body never becomes an accidental purchase of protection.
+  if (body.protection !== true) {
+    return error(400, 'protection_required', 'This pays with Buyer Protection. To pay the seller directly, send them the money and tell them it is paid.');
   }
 
   // A retry of a payment that already went through gets the same answer, not
@@ -228,16 +227,10 @@ async function pay(request: HttpRequest, _context: InvocationContext) {
     return error(409, 'not_payable', 'This order is not waiting for payment.');
   }
 
-  const protect = body.protection === true;
-  // A seller flagged for cancelling too often takes protected payments only.
-  if (!protect) {
-    const paused = await directRefusal(repository, order.sellerId);
-    if (paused) return error(409, 'direct_paused', `${paused.replace('Pay with the gateway', 'Turn on Buyer Protection')}`);
-  }
   // Whoever is available, carrying the fewest cases - never either end of
   // the trade, who cannot be neutral in it.
-  const manager = protect ? await pickManager(repository, [order.buyerId, order.sellerId]) : null;
-  if (protect && !manager) {
+  const manager = await pickManager(repository, [order.buyerId, order.sellerId]);
+  if (!manager) {
     return error(409, 'protection_unavailable', 'No community manager is available for Buyer Protection right now. Try again soon, or buy directly.');
   }
 
@@ -257,62 +250,55 @@ async function pay(request: HttpRequest, _context: InvocationContext) {
   order.acceptedAt = order.acceptedAt ?? now;
   order.updatedAt = now;
   order.paymentPlan = terms.plan;
-  order.paymentMethod = protect ? 'protected' : 'direct';
+  order.paymentMethod = 'protected';
   order.payKey = payKey;
 
   // Worked out now, charged only once the order is saved: of two payments made
   // at the same moment, the one that loses the write must not have paid for
   // protection on the way.
-  let fee: { input: FeeInput; payment: ReturnType<typeof quoteFee> } | null = null;
-  if (manager) {
-    // Set centrally by the operators, and paid through the gateway like every
-    // other fee: Figmark keeps its commission, the assigned manager the rest.
-    const settings = await marketSettings(repository);
-    const feeMinor = protectionFeeMinor(totalMinor, settings.protectionFeeMinor);
-    const input = {
-      kind: 'protection' as const, payerId: user.id, amountMinor: feeMinor, currency: order.currency,
-      reference: order.id, managerId: manager.id,
-    };
-    fee = { input, payment: quoteFee(input, settings, await feeGst(repository, 'protection')) };
-    order.protection = {
-      managerId: manager.id,
-      // Their name as it was today: a later rename must not rewrite the terms.
-      managerName: managerName(manager),
-      // The fee is copied onto the order, not looked up later: it is a term of
-      // this transaction and must not move when the setting changes.
-      feeMinor,
-      commissionMinor: fee.payment.commissionMinor,
-      gatewayRef: fee.payment.gatewayRef,
-      boughtAt: now,
-      refundedAt: null,
-    };
-    order.hold = {
-      ...order.hold,
-      state: 'held',
-      heldAt: now,
-      // Deliberately not set yet. The clock starts at dispatch, because an
-      // import can sit in a lot for weeks and a window opened at checkout would
-      // pay the seller for a box still with their supplier.
-      autoReleaseAt: null,
-    };
-    note(order, `Paid with Buyer Protection. Figmark is holding it; ${order.protection.managerName} is the community manager on it.`, user.id);
-  } else {
-    order.protection = null;
-    order.hold = { ...order.hold, state: 'none', heldAt: null, autoReleaseAt: null };
-    note(order, 'Paid directly to the seller, without protection.', user.id);
-  }
+  // Set centrally by the operators, and paid through the gateway like every
+  // other fee: Figmark keeps its commission, the assigned manager the rest.
+  const settings = await marketSettings(repository);
+  const feeMinor = protectionFeeMinor(totalMinor, settings.protectionFeeMinor);
+  const input = {
+    kind: 'protection' as const, payerId: user.id, amountMinor: feeMinor, currency: order.currency,
+    reference: order.id, managerId: manager.id,
+  };
+  const fee = { input, payment: quoteFee(input, settings, await feeGst(repository, 'protection')) };
+  order.protection = {
+    managerId: manager.id,
+    // Their name as it was today: a later rename must not rewrite the terms.
+    managerName: managerName(manager),
+    // The fee is copied onto the order, not looked up later: it is a term of
+    // this transaction and must not move when the setting changes.
+    feeMinor,
+    commissionMinor: fee.payment.commissionMinor,
+    gatewayRef: fee.payment.gatewayRef,
+    boughtAt: now,
+    refundedAt: null,
+  };
+  order.hold = {
+    ...order.hold,
+    state: 'held',
+    heldAt: now,
+    // Deliberately not set yet. The clock starts at dispatch, because an
+    // import can sit in a lot for weeks and a window opened at checkout would
+    // pay the seller for a box still with their supplier.
+    autoReleaseAt: null,
+  };
+  note(order, `Paid with Buyer Protection. Figmark is holding it; ${order.protection.managerName} is the community manager on it.`, user.id);
 
   // Credit the seller kept for this buyer was spent when the order was
   // placed, so only what it did not cover is asked for now.
   const dueMinor = dueAfterCredit(order, terms.amountMinor);
-  if (manager) order.hold = { ...order.hold, amountMinor: dueMinor };
+  order.hold = { ...order.hold, amountMinor: dueMinor };
   if (dueMinor > 0) {
     record(order, { kind: terms.plan, method: order.paymentMethod, amountMinor: dueMinor, recordedBy: user.id });
   }
   statusFromMoney(order);
 
   const saved = await repository.updateOrder(order);
-  if (fee) await recordFee(repository, fee.input, fee.payment);
+  await recordFee(repository, fee.input, fee.payment);
   await preOrderMoneyMoved(repository, [saved]);
 
   return json(200, {

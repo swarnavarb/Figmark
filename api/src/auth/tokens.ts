@@ -32,7 +32,7 @@ export interface SessionPayload {
   /**
    * Issued-at in milliseconds. `iat` is whole seconds, too coarse to tell a
    * token from just before "sign out everywhere" from one signed in just
-   * after it in the same second. Absent on older tokens.
+   * after it in the same second.
    */
   iam?: number;
   /**
