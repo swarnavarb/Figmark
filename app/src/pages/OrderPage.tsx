@@ -369,7 +369,7 @@ export function OrderPage() {
                               moves nothing for it - the item's own card does. */}
                           {!leftLot && (
                             <Link className="ladder__act ladder__act--move"
-                              to={`/shop?tab=lots&lot=${encodeURIComponent(data.route!.lotId)}`}>
+                              to={`/shop?tab=lots&lot=${encodeURIComponent(data.route!.lotId)}&view=tracking&focus=move`}>
                               Record progress to the lot
                             </Link>
                           )}

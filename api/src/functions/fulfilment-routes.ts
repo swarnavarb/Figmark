@@ -940,7 +940,7 @@ async function orderTracking(request: HttpRequest, _context: InvocationContext) 
           originCountry: lot!.originCountry ?? null,
           destinationCountry: lot!.destinationCountry ?? null,
           /** The lot as a whole, in a few words: filling, closed, in transit, received. */
-          lotPhase: lotPhase(lot!),
+          lotPhase: lotPhase(lot!, { asBuyer: stored.sellerId !== user.id }),
         }
       : null,
     /** True while it is sold, bound for a lot, and not in one. */

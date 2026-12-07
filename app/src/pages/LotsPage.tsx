@@ -1,7 +1,9 @@
 import { LotCostCard } from '../components/LotCosts';
 import { haptic } from '../haptics';
+import { reducedMotion } from '../motion';
+import { useToast } from '../components/Feedback';
 import { confirmSentence } from '../components/Ask';
-import { Fragment, useCallback, useEffect, useState, type FormEvent, type ReactNode, type CSSProperties } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode, type CSSProperties } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { clearLotDraft, readLotDraft, writeLotDraft } from '../lotDraft';
 import { BackBar } from '../components/ScrollManager';
@@ -1079,8 +1081,16 @@ export function LotDetail({ lotId, onBack, customers }: {
   /* Customers & Orders first: it's where every item's own tracking - and
      the one tick that ends it, "Delivered" - actually happens. */
   /* `view=tracking` opens straight onto Tracking: the Lot button on an order card lands here. */
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const [section, setSection] = useState<LotSection>(params.get('view') === 'tracking' ? 'tracking' : 'people');
+  /*
+   * `focus=move`: sent here by a Move lot button - on an order card, or on an
+   * order's timeline. Tracking opens on the very rung the lot moves to next,
+   * not at the top of the page, so the press that brought the seller here is
+   * finished by one more press where they land.
+   */
+  const [focusing, setFocusing] = useState(() => params.get('focus') === 'move');
+  const toast = useToast();
   const [editing, setEditing] = useState(false);
   const [rerouting, setRerouting] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -1121,6 +1131,69 @@ export function LotDetail({ lotId, onBack, customers }: {
       .catch((err: unknown) =>
         setError(err instanceof ApiRequestError ? err.message : 'Could not load who is in this lot.'));
   }, [section, people, lotId, customers]);
+
+  /* Landed from a Move lot button: scroll to the rung it moves to, and if the
+     lot is still taking orders, say that it has to be closed first. */
+  const filling = data ? lotPhase(data.lot) === 'filling' : false;
+  const focusTimers = useRef<number[]>([]);
+  useEffect(() => () => { focusTimers.current.forEach(window.clearTimeout); }, []);
+  useEffect(() => {
+    if (!focusing || !data || section !== 'tracking') return undefined;
+    setFocusing(false);
+    if (params.get('focus')) {
+      setParams((current) => {
+        const copy = new URLSearchParams(current);
+        copy.delete('focus');
+        return copy;
+      }, { replace: true });
+    }
+    /* Once now, and once more after what loads above it (the shop's header,
+       its coach) has had time to push it down. Not cancelled when this effect
+       re-runs for `focusing` going false - only when the lot is closed. */
+    const find = () => {
+      const box = document.getElementById('lot-tracking');
+      // The rung with its Move here button, else the one the lot is on.
+      return box?.querySelector('.ladder__move')?.closest('li') ?? box?.querySelector('li.is-current') ?? box;
+    };
+    focusTimers.current.push(window.setTimeout(() => {
+      const rung = find();
+      if (!rung) return;
+      rung.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center' });
+      spotlight(rung);
+    }, 160), window.setTimeout(() => {
+      const rung = find();
+      if (!rung) return;
+      const box = rung.getBoundingClientRect();
+      const middle = box.top + box.height / 2;
+      if (Math.abs(middle - window.innerHeight / 2) > window.innerHeight / 3) {
+        rung.scrollIntoView({ behavior: 'auto', block: 'center' });
+      }
+    }, 1100));
+    if (filling) askToClose();
+    return undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusing, data, section]);
+
+  /** Bring the seller to Tracking, on the rung the lot moves to next. */
+  function goMove() {
+    setSection('tracking');
+    setFocusing(true);
+  }
+
+  /** A lot moves only once it is closed: say so, and take them to the button that does it. */
+  function askToClose() {
+    haptic('tap');
+    toast('Close the lot before moving it - no more orders can join once it is closed.', 'info', {
+      label: 'Go to Close lot',
+      onClick: () => {
+        const button = document.getElementById('lot-close');
+        if (!button) return;
+        button.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center' });
+        spotlight(button);
+        (button as HTMLButtonElement).focus({ preventScroll: true });
+      },
+    });
+  }
 
   // A <div>, not a <main>: this is drawn inside the Sell tab's own <main>.
   /* How long each step usually takes - measured, never typed: the late flag and the time to go. */
@@ -1178,9 +1251,13 @@ export function LotDetail({ lotId, onBack, customers }: {
       })
     : []);
   const holding = nextStep ? holdingAt(nextAt) : [];
-  const status = lotIsDone(lot) ? 'Delivered' : lotStep < 0 ? 'Filling' : renderStepText(lotSteps[lotStep]?.name ?? 'Filling', lane);
   const done = lotIsDone(lot) || lotStep >= lotSteps.length - 1;
   const phase = lotPhase(lot);
+  /* Before its first step a lot is Filling, or Closed once the seller shuts it;
+     after that, the step it is on - and the phase badge follows on its own. */
+  const status = lotIsDone(lot) ? 'Delivered'
+    : lotStep < 0 ? (phase === 'closed' ? 'Closed' : 'Filling')
+      : renderStepText(lotSteps[lotStep]?.name ?? 'Filling', lane);
   /** One colour per state: amber while filling, blue on the move, green once delivered. */
   const tone = done ? 'done' : lotStep < 0 ? 'filling' : 'moving';
 
@@ -1231,6 +1308,11 @@ export function LotDetail({ lotId, onBack, customers }: {
     label: string,
     confirmed = false,
   ) {
+    // Only a closed lot sets off: until then orders can still join it.
+    if (phase === 'filling' && targetAbsolute > route.currentStep) {
+      askToClose();
+      return;
+    }
     if (targetAbsolute > crateEnd) {
       setFlash({
         text: 'This lot is unpacked. Mark each item dispatched and delivered on its own; the lot closes when the last one arrives.',
@@ -1269,6 +1351,19 @@ export function LotDetail({ lotId, onBack, customers }: {
       until: undo.until,
       undo: async () => { await api.stepLot(lot.id, { to: undo.to, undoOf: undo.id }); },
       onUndone: () => { setFlash({ text: 'Move undone. Nobody was told.', ok: true }); void load(); },
+    });
+  }
+
+  /** After closing the lot: three minutes to open it again, as if it never shut. */
+  function offerCloseUndo(result: { undo?: { id: string; until: string } }) {
+    haptic();
+    const undo = result.undo;
+    if (!undo) return;
+    offerUndo({
+      label: `${lot.name} closed`,
+      until: undo.until,
+      undo: async () => { await api.closeLot(lot.id, false, undo.id); },
+      onUndone: () => { setFlash({ text: 'Close undone. The lot is taking orders again, and nobody was told.', ok: true }); void load(); },
     });
   }
 
@@ -1368,15 +1463,15 @@ export function LotDetail({ lotId, onBack, customers }: {
             </span>
           </div>
           {phase === 'filling' ? (
-            <button type="button" className="btn btn--sm lothero__cta" disabled={busy}
+            <button type="button" id="lot-close" className="btn btn--sm lothero__cta" disabled={busy}
               onClick={() => void run(
-                'Lot closed. Customers now see it is being prepped for dispatch.',
-                async () => { await api.closeLot(lot.id, true); },
+                'Lot closed. It can move now.',
+                async () => offerCloseUndo(await api.closeLot(lot.id, true)),
               )}>
               Close lot
             </button>
           ) : nextStep && !done ? (
-            <button type="button" className="btn btn--sm lothero__cta" onClick={() => setSection('tracking')}>
+            <button type="button" className="btn btn--sm lothero__cta" onClick={goMove}>
               Move lot ›
             </button>
           ) : null}
@@ -1427,7 +1522,7 @@ export function LotDetail({ lotId, onBack, customers }: {
         <div className="stack">
           {customers
             ? <Fragment key={joined}>
-                {customers({ onChanged: () => void load(), onTracking: () => setSection('tracking') })}
+                {customers({ onChanged: () => void load(), onTracking: goMove })}
               </Fragment>
             : people
               ? <LotPeople board={people} onChanged={setPeople} onError={setError} />
@@ -1460,7 +1555,7 @@ export function LotDetail({ lotId, onBack, customers }: {
             <div>
               <span className="faint">Where the lot is</span>
               <div className="card__title">
-                {lotStep < 0 ? 'Filling — nothing dispatched yet' : status}
+                {lotStep < 0 ? (phase === 'closed' ? 'Closed — ready to move to its first step' : 'Filling — nothing dispatched yet') : status}
               </div>
               <span className="field__hint">
                 {route.name}
@@ -1829,4 +1924,13 @@ function downloadManifest(lot: Lot, route: LotRouteView, items: LotItem[]) {
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** A brief glow on what the seller was just brought to, so the eye lands on it. */
+function spotlight(el: Element) {
+  el.classList.remove('is-spotlit');
+  // Restarted, not stacked, when the same thing is pointed at twice.
+  void (el as HTMLElement).offsetWidth;
+  el.classList.add('is-spotlit');
+  window.setTimeout(() => el.classList.remove('is-spotlit'), 2400);
 }

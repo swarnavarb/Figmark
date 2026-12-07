@@ -450,6 +450,13 @@ async function stepLot(request: HttpRequest, _context: InvocationContext) {
     return error(409, 'lot_done', 'Every item in this lot has been delivered, so the lot no longer moves. Move a single item from its order instead.');
   }
   if (target === from) return json(200, { lot, ordersUpdated: 0 });
+  /* A lot sets off only once it is shut: until then orders can still join,
+     and a box that is on its way cannot take another piece. Closing it is
+     its own press (POST /lots/{id}/close), so the seller decides when the
+     box is full rather than finding out it was shut by a move. */
+  if (target > from && from < lotOffset(route) && lot.status !== 'filled') {
+    return error(409, 'lot_open', LOT_OPEN);
+  }
   /* The crate stops where it is unpacked. From there each item goes to its own
      buyer - dispatched and delivered one at a time - and the lot closes
      itself once the last of them has arrived. */
@@ -782,6 +789,9 @@ async function applyRoute(request: HttpRequest, _context: InvocationContext) {
   return json(200, { lotsUpdated, lotsFailed, ordersUpdated });
 }
 
+/** Said when a lot still taking orders is asked to move. */
+export const LOT_OPEN = 'Close this lot before moving it. Once it is closed no more orders can join, and it can set off.';
+
 /** Said wherever a lot shut to new orders is offered one. */
 export const LOT_CLOSED = 'This lot is closed to new orders. Reopen it, or pick a lot that is still filling.';
 
@@ -798,7 +808,7 @@ async function closeLot(request: HttpRequest, _context: InvocationContext) {
   if (!id) return error(400, 'invalid_request', 'A lot id is required.');
   const { lot, userId } = await ownedLot(request, id);
 
-  let body: { closed?: boolean };
+  let body: { closed?: boolean; undoOf?: string };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -810,9 +820,29 @@ async function closeLot(request: HttpRequest, _context: InvocationContext) {
   if (!closed && currentStepOf(lot) >= lotOffset(route)) {
     return error(409, 'lot_moving', 'This lot has already set off, so it cannot take new orders again.');
   }
-  if ((lot.status === 'filled') === closed) return json(200, { lot });
 
   const repository = await getRepository();
+  /* Taking back a close made in the last three minutes: open again, with the
+     close gone from the history and its notices withdrawn - its buyers were
+     never told, so as far as they know it never shut. */
+  if (body.undoOf) {
+    const undoId = body.undoOf;
+    if (closed || lot.status !== 'filled' || !canUndo(lot.stageHistory, undoId)
+      || !lot.stageHistory.some((event) => event.undoId === undoId && event.closedLot)) {
+      return error(409, 'undo_expired', UNDO_EXPIRED);
+    }
+    const orders = await repository.listOrdersForLot(lot.id);
+    const restored = await repository.updateLot({
+      ...lot,
+      status: 'open',
+      stageHistory: withoutUndo(lot.stageHistory, undoId),
+      updatedAt: new Date().toISOString(),
+    });
+    await withdrawNotices(repository, orders.map((order) => order.buyerId), undoId);
+    return json(200, { lot: restored, undone: true });
+  }
+  if ((lot.status === 'filled') === closed) return json(200, { lot });
+
   const now = new Date().toISOString();
   const said = closed ? 'Lot closed – prepping for dispatch.' : 'Lot reopened for orders.';
   const event: StageEvent = {
@@ -822,6 +852,8 @@ async function closeLot(request: HttpRequest, _context: InvocationContext) {
     kind: 'note',
     note: said,
     recordedBy: userId,
+    // A close is news its buyers are told, so it can be taken back like a move.
+    ...(closed ? { ...undoTag(now), closedLot: true } : {}),
   };
   const updated = await repository.updateLot({
     ...lot,
@@ -836,9 +868,12 @@ async function closeLot(request: HttpRequest, _context: InvocationContext) {
       kind: 'lot_moved',
       title: `${capital(items)} from ${shop}: ${said.replace(/\.$/, '')}`,
       body: `Travelling with ${lot.name}.`,
-    }), { except: lot.sellerId, track: lot.id });
+    }), { except: lot.sellerId, track: lot.id, notBefore: event.undoUntil, undoId: event.undoId });
   }
-  return json(200, { lot: updated });
+  return json(200, {
+    lot: updated,
+    ...(closed && event.undoId ? { undo: { id: event.undoId, until: event.undoUntil } } : {}),
+  });
 }
 
 /* ── Notes, and one item that travels differently ──────────────────────── */
@@ -1164,7 +1199,7 @@ async function myItems(request: HttpRequest, _context: InvocationContext) {
             estimatedDispatchAt: lot.estimatedDispatchAt,
             trackingReference: lot.forwarder?.trackingReference ?? null,
             /** Filling, closed, in transit or received: the lot as its buyers see it. */
-            phase: lotPhase(lot),
+            phase: lotPhase(lot, { asBuyer: true }),
             /** Where the lot itself is - not the furthest of the buyer's items. */
             lotStep: currentStepOf(lot),
             originCountry: lot.originCountry ?? null,

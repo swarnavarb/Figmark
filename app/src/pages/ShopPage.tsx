@@ -2376,7 +2376,7 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
       })}
       onLotTracking={() => (onTracking
         ? onTracking()
-        : navigate(`${base}?tab=lots&lot=${encodeURIComponent(row.lotId ?? '')}&view=tracking`))}
+        : navigate(`${base}?tab=lots&lot=${encodeURIComponent(row.lotId ?? '')}&view=tracking&focus=move`))}
       onFile={() => setFiling([row])}
       onReject={() => setRejecting(row)}
       onCancel={() => setCancelling(row)}
@@ -5462,6 +5462,7 @@ function Lots({ store, spotlightNew = false }: { store: StoreAccess; spotlightNe
       if (next) copy.set('lot', next);
       else copy.delete('lot');
       copy.delete('view');
+      copy.delete('focus');
       return copy;
     }, { replace: true });
 
