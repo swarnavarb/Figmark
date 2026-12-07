@@ -2,8 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { SkelRows } from '../components/PageSkeletons';
 import { Link, useParams } from 'react-router-dom';
 import { BackLink } from '../components/ScrollManager';
-import { LOT_PHASE_HINTS } from '@shared/fulfilment';
-import { lotNo, renderStepText, type RouteStep } from '@shared/routes';
+import { LOT_PHASE_HINTS, kindOf } from '@shared/fulfilment';
+import { WAITING_FOR_LOT, itemLeaveIndex, lotNo, renderStepText, type RouteStep } from '@shared/routes';
+import { TrackHero, endedOf, stepEmoji, withLastMile } from '../components/OrderTrack';
 import { ApiRequestError, api, type ItemGroup, type OrderTracking } from '../api';
 import { MoneyBar } from '../components/Buy';
 import { PayChip, PhaseTrack, factsOf, hueOfLot, laneFlags, type BuyerItem } from '../components/BuyerLots';
@@ -93,13 +94,12 @@ export function BuyerLotPage() {
         </div>
       </header>
 
-      <section className="card card--pad stack">
+      <section className="stack">
         <div className="row row--between">
           <h2 className="blot__h">The lot's journey</h2>
           <span className="faint">{lot.routeName}</span>
         </div>
-        {now && <p className="blot__now">Now: <b>{renderStepText(now.name, vars)}</b></p>}
-        <Ladder steps={lot.steps} current={lot.lotStep} vars={vars} days={shopDays?.steps} />
+        <LotJourney items={group.items} days={shopDays?.steps} fallback={{ steps: lot.steps, current: lot.lotStep, vars, now }} />
       </section>
 
       <section className="stack">
@@ -122,6 +122,80 @@ export function BuyerLotPage() {
           onPaid={async () => { setPaying(false); await load(); }} />
       )}
     </main>
+  );
+}
+
+/**
+ * The lot's journey as the buyer's order page draws it: the hero with where
+ * it is now and how far along, then the dated timeline with what the shop
+ * said along the way - read-only, one journey, whoever is pushing it.
+ *
+ * Drawn from the buyer's own item in the lot, since an item can be ahead of
+ * its lot (at the warehouse, waiting for the lot to move). With several
+ * items, the per-item notes and payments stay on each item's own timeline
+ * below; this one keeps only the steps and the lot changes they share.
+ */
+function LotJourney({ items, days, fallback }: {
+  items: BuyerItem[];
+  days: Parameters<typeof Ladder>[0]['days'];
+  fallback: {
+    steps: RouteStep[];
+    current: number;
+    vars: { origin?: string | null; destination?: string | null };
+    now: RouteStep | undefined;
+  };
+}) {
+  const first = items[0]?.id ?? null;
+  const [track, setTrack] = useState<OrderTracking | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (!first) return;
+    let cancelled = false;
+    setTrack(null);
+    setFailed(false);
+    api.orderTracking(first)
+      .then((found) => { if (!cancelled) setTrack(found); })
+      .catch(() => { if (!cancelled) setFailed(true); });
+    return () => { cancelled = true; };
+  }, [first]);
+
+  const route = track?.route ?? null;
+  if (!route) {
+    if (!failed && first) return <div className="card card--pad"><SkelRows n={4} /></div>;
+    // Nothing of the item's to draw from: the lot's own ladder, undated.
+    return (
+      <div className="card card--pad stack">
+        {fallback.now && <p className="blot__now">Now: <b>{renderStepText(fallback.now.name, fallback.vars)}</b></p>}
+        <Ladder steps={fallback.steps} current={fallback.current} vars={fallback.vars} days={days} />
+      </div>
+    );
+  }
+
+  const order = track!.order;
+  const places = { origin: route.originCountry, destination: route.destinationCountry };
+  const ended = endedOf(order);
+  const leaveAt = itemLeaveIndex(route);
+  const lotTrack = withLastMile(route.steps);
+  const lotAt = lotTrack.at(route.currentStep);
+  const lotLock = Math.min(leaveAt !== undefined ? lotTrack.at(leaveAt) : lotTrack.steps.length,
+    lotTrack.steps.findIndex((step) => step.trigger === 'dispatched'));
+  const history = items.length > 1
+    ? order.stageHistory.filter((event) => kindOf(event) !== 'note')
+    : order.stageHistory;
+  const at = lotTrack.steps[lotAt];
+
+  return (
+    <TrackHero icon={ended ? '🚫' : route.waitingForLot ? '⏳' : at ? stepEmoji(at, lotAt) : '🚢'}
+      now={ended?.label ?? (route.waitingForLot ? 'Waiting for the lot to move' : (at ? renderStepText(at.name, places) : 'On its way'))}
+      done={lotAt + 1} total={lotTrack.steps.length}>
+      <div className="trk__ladder">
+        <Ladder brief vars={places} steps={lotTrack.steps} current={lotAt}
+          history={history} days={days} ended={ended}
+          lockFrom={lotLock >= 0 ? lotLock : undefined}
+          waitingFor={route.waitingForLot ? WAITING_FOR_LOT : null} />
+      </div>
+    </TrackHero>
   );
 }
 
