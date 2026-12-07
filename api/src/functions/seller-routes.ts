@@ -464,9 +464,15 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
       lotId: lot?.id ?? null,
       lotName: lot?.name ?? null,
       lotNumber: lot ? lotNo(lot.lotNumber) ?? lotNumberFrom(lot.id, lot.createdAt) : null,
+      /* A lot still behind its own first step is filling: the steps before
+         that are each item's own presses, not somewhere the crate has been. */
       lotStep: lot
-        ? renderStepText(routeOf(lot).steps[currentStepOf(lot)]?.name ?? '', { origin: lot.originCountry, destination: lot.destinationCountry }) || null
+        ? currentStepOf(lot) < lotOffset(routeOf(lot))
+          ? 'Filling'
+          : renderStepText(routeOf(lot).steps[currentStepOf(lot)]?.name ?? '', { origin: lot.originCountry, destination: lot.destinationCountry }) || null
         : null,
+      /** Bought on a pre-order, so the Orders list can keep a pre-order's buyers together. */
+      preOrder: Boolean(listing?.preOrder),
       /**
        * Where this order is on its lot's route, counted over every step of
        * it - the same "step 3 of 6" the Studio, the lot and the buyer's

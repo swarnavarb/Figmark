@@ -2106,7 +2106,7 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
   const [error, setError] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState<SaleRow | null>(null);
   const [cancelling, setCancelling] = useState<SaleRow | null>(null);
-  const [filing, setFiling] = useState<SaleRow | null>(null);
+  const [filing, setFiling] = useState<SaleRow[] | null>(null);
   /** Said once something is filed, so the order leaving the list is not a mystery. */
   const [notice, setNotice] = useState<string | null>(null);
   const [denyingClaim, setDenyingClaim] = useState<SaleRow | null>(null);
@@ -2187,7 +2187,13 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
     }
     /* It was drawn open to be found; keep it open once the request is forgotten. */
     const row = data.orders.find((entry) => entry.id === focusOrder);
-    if (row) setOpenOverride((current) => ({ ...current, [customerKey(row)]: true }));
+    if (row) {
+      setOpenOverride((current) => ({
+        ...current,
+        [customerKey(row)]: true,
+        ...Object.fromEntries(groupKeysOf(row).map((key) => [key, true])),
+      }));
+    }
     navigate(here, { replace: true, state: null });
     const timer = window.setTimeout(() => setGlowing(null), 1800);
     return () => window.clearTimeout(timer);
@@ -2345,6 +2351,12 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
   const isOpen = (customer: CustomerGroup) =>
     openOverride[customer.key] ?? (allOpen || customer.rows.some((row) => row.id === focusOrder));
   const everyOpen = customers ? customers.every(isOpen) : true;
+  /* Off a lot: newest first with each pre-order kept together, or grouped by
+     lot or by customer. The choice lives in the URL with the other filters. */
+  const grouping: Grouping | null = lotId ? null
+    : (['lot', 'customer'] as const).find((entry) => entry === params.get('group')) ?? 'recent';
+  const laid = grouping ? groupOrders(shown, grouping) : null;
+  const groupIsOpen = (group: OrderGroupOf) => openOverride[group.key] ?? group.rows.some((row) => row.id === focusOrder);
 
   const card = (row: SaleRow, index: number) => (
     <OrderRow
@@ -2365,7 +2377,7 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
       onLotTracking={() => (onTracking
         ? onTracking()
         : navigate(`${base}?tab=lots&lot=${encodeURIComponent(row.lotId ?? '')}&view=tracking`))}
-      onFile={() => setFiling(row)}
+      onFile={() => setFiling([row])}
       onReject={() => setRejecting(row)}
       onCancel={() => setCancelling(row)}
       onSettleReceived={() => void settleReceived(row)}
@@ -2472,6 +2484,20 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
               }, { replace: true })}
               tabs={tabs.filter((tab) => tab.id === 'all' || tab.id === view || (tab.count ?? 0) > 0)} />
           </div>
+          <div className="ogroup" role="group" aria-label="Group orders">
+            <span className="ogroup__label">Group</span>
+            {GROUPINGS.map((entry) => (
+              <button key={entry.id} type="button" className={`ogroup__opt${grouping === entry.id ? ' is-on' : ''}`}
+                aria-pressed={grouping === entry.id} title={entry.hint}
+                onClick={() => setParams((current) => {
+                  const copy = new URLSearchParams(current);
+                  if (entry.id === 'recent') copy.delete('group'); else copy.set('group', entry.id);
+                  return copy;
+                }, { replace: true })}>
+                {entry.label}
+              </button>
+            ))}
+          </div>
           </>
         );
       })()}
@@ -2542,6 +2568,26 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
             </CustomerOrders>
           ))}
         </div>
+      ) : laid ? (
+        <div className="orows">
+          {(() => {
+            /* Cards keep counting through the groups, for the stagger. */
+            let at = 0;
+            return laid.map((entry) => {
+              if (entry.kind === 'row') return card(entry.row, at++);
+              const start = at;
+              at += entry.rows.length;
+              return (
+                <OrderGroup key={entry.key} group={entry} open={groupIsOpen(entry)} needsAnswer={needsAnswer}
+                  busy={busy !== null}
+                  onToggle={(open) => setOpenOverride((current) => ({ ...current, [entry.key]: open }))}
+                  onFile={(rows) => setFiling(rows)}>
+                  {entry.rows.map((row, index) => card(row, start + index))}
+                </OrderGroup>
+              );
+            });
+          })()}
+        </div>
       ) : (
         <div className="orows">
           {shown.map((row, index) => card(row, index))}
@@ -2581,17 +2627,17 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
 
       {receiving && (
         <ReceivedDialog itemName={receiving.row.itemName} busy={busy === receiving.row.id}
-          onLot={() => { setFiling(receiving.row); setReceiving(null); }}
+          onLot={() => { setFiling([receiving.row]); setReceiving(null); }}
           onPick={(label) => void press(receiving.row, { ...receiving.button, label }, true, label)}
           onClose={() => setReceiving(null)} />
       )}
 
       {filing && (
         <FileIntoLot
-          row={filing}
+          rows={filing}
           store={store}
           onClose={() => setFiling(null)}
-          onDone={(said) => { const id = filing.id; setFiling(null); setNotice(said); void refresh([id]); }}
+          onDone={(said) => { const ids = filing.map((row) => row.id); setFiling(null); setNotice(said); void refresh(ids); }}
         />
       )}
     </div>
@@ -2822,6 +2868,186 @@ function StepWhoDialog({ label, rows, isDone, onClose }: {
         {side('Not yet', 'wait', waiting)}
       </div>
     </Modal>
+  );
+}
+
+/* ── Grouping the Orders list ───────────────────────────────────────────── */
+
+/** How the Orders list is laid out, off a lot. */
+type Grouping = 'recent' | 'lot' | 'customer';
+
+const GROUPINGS: { id: Grouping; label: string; hint: string }[] = [
+  { id: 'recent', label: 'Newest', hint: 'Newest first, each pre-order kept together' },
+  { id: 'lot', label: 'By lot', hint: 'One group per lot, and the orders in none' },
+  { id: 'customer', label: 'By customer', hint: 'One group per customer' },
+];
+
+/** A group of orders on the list: one pre-order, one lot, the ones in no lot, or one customer. */
+interface OrderGroupOf {
+  kind: 'group';
+  key: string;
+  type: 'preorder' | 'lot' | 'nolot' | 'inhand' | 'customer';
+  title: string;
+  rows: SaleRow[];
+  lotId: string | null;
+  buyer: PartyRef | null;
+}
+
+/** What the list draws, top to bottom: an order on its own, or a group of them. */
+type Laid = { kind: 'row'; row: SaleRow } | OrderGroupOf;
+
+/** Every group an order could sit in, so the one it is in opens when it is asked for. */
+function groupKeysOf(row: SaleRow): string[] {
+  return [
+    `grp-pre-${row.listingId}`,
+    row.lotId ? `grp-lot-${row.lotId}` : row.inHand ? 'grp-inhand' : 'grp-nolot',
+    `grp-buyer-${customerKey(row)}`,
+  ];
+}
+
+/**
+ * The list laid out newest first. Grouped, each group sits where its newest
+ * order would, and its orders keep their newest-first order inside it.
+ *
+ * - recent: every order on its own, except a pre-order's, which go together
+ *   so a pre-order reads (and can be put in a lot) as the one thing it is.
+ * - lot: one group per lot; the orders in no lot first, as the ones that need
+ *   filing, then the in-hand ones that never need a lot.
+ * - customer: one group per buyer.
+ */
+function groupOrders(rows: readonly SaleRow[], grouping: Grouping): Laid[] {
+  const newest = [...rows].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  const out: Laid[] = [];
+  const groups = new Map<string, OrderGroupOf>();
+  const into = (row: SaleRow, key: string, make: () => Omit<OrderGroupOf, 'kind' | 'key' | 'rows'>) => {
+    let group = groups.get(key);
+    if (!group) {
+      group = { kind: 'group', key, rows: [], ...make() };
+      groups.set(key, group);
+      out.push(group);
+    }
+    group.rows.push(row);
+  };
+  for (const row of newest) {
+    if (grouping === 'recent') {
+      if (row.preOrder) into(row, `grp-pre-${row.listingId}`, () => ({ type: 'preorder', title: row.itemName, lotId: null, buyer: null }));
+      else out.push({ kind: 'row', row });
+    } else if (grouping === 'lot') {
+      if (row.lotId) into(row, `grp-lot-${row.lotId}`, () => ({ type: 'lot', title: lotTag(row), lotId: row.lotId, buyer: null }));
+      else if (row.inHand) into(row, 'grp-inhand', () => ({ type: 'inhand', title: 'In hand · no lot needed', lotId: null, buyer: null }));
+      else into(row, 'grp-nolot', () => ({ type: 'nolot', title: 'Not in a lot', lotId: null, buyer: null }));
+    } else {
+      into(row, `grp-buyer-${customerKey(row)}`, () => ({ type: 'customer', title: row.buyer.name, lotId: null, buyer: row.buyer }));
+    }
+  }
+  if (grouping === 'lot') {
+    const rank = (entry: Laid) => (entry.kind === 'group' && entry.type === 'nolot' ? 0 : entry.kind === 'group' && entry.type === 'inhand' ? 1 : 2);
+    out.sort((a, b) => rank(a) - rank(b));
+  }
+  return out;
+}
+
+const GROUP_ICONS: Record<OrderGroupOf['type'], string> = {
+  preorder: '⏳', lot: '📦', nolot: '!', inhand: '🏠', customer: '',
+};
+
+/**
+ * One group on the Orders list, shaped like a lot's customer: a head with
+ * what the group is, how many orders and what is still owed, folding to one
+ * line of its orders. A pre-order, or the orders in no lot, can go into a lot
+ * from the head in one go.
+ */
+function OrderGroup({ group, open, needsAnswer, busy, onToggle, onFile, children }: {
+  group: OrderGroupOf;
+  open: boolean;
+  needsAnswer: ReadonlySet<string>;
+  busy: boolean;
+  onToggle: (open: boolean) => void;
+  /** Put these orders into a lot together. */
+  onFile: (rows: SaleRow[]) => void;
+  children: ReactNode;
+}) {
+  const base = useShopBase();
+  const { rows, type } = group;
+  const live = rows.filter((row) => !isClosed(row));
+  const currency = rows[0]?.currency;
+  const owing = live.filter((row) => row.outstandingMinor > 0);
+  const paid = live.reduce((acc, row) => acc + Math.min(row.paidMinor, row.totalMinor), 0);
+  const tone = live.length === 0 ? 'quiet' : owing.length > 0 ? (paid > 0 ? 'purple' : 'warn') : 'ok';
+  /* The ones a lot could still take: live, imported, and in none yet. */
+  const fileable = live.filter((row) => !row.lotId && !row.inHand);
+  const canFile = fileable.length > 0 && (type === 'preorder' || type === 'nolot');
+  /* A pre-order whose orders all ride one lot names it. */
+  const lots = new Set(live.map((row) => row.lotId));
+  const sharedLot = type === 'preorder' && lots.size === 1 && live[0]?.lotId ? live[0] : null;
+  const panelId = `ogrp-${group.key.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+  const kindWord = type === 'preorder' ? 'Pre-order' : null;
+
+  return (
+    <section className={`ocust ocust--${tone} ogrp ogrp--${type}${open ? ' is-open' : ' is-folded'}`}>
+      <header className={`ocust__head${open ? '' : ' ocust__head--slim'}${type === 'customer' ? '' : ' ogrp__head--icon'}`}>
+        <button type="button" className="ocust__fold" aria-expanded={open} aria-controls={panelId}
+          aria-label={`${open ? 'Collapse' : 'Expand'} ${group.title}`}
+          onClick={() => onToggle(!open)}>
+          <Icon name={open ? 'down' : 'right'} size={16} />
+        </button>
+        {type === 'customer'
+          ? (open && <Avatar name={group.title} size={32} />)
+          : <span className={`ogrp__icon ogrp__icon--${type}`} aria-hidden="true">{GROUP_ICONS[type]}</span>}
+        <div className="ocust__who">
+          {type === 'lot' && group.lotId
+            ? <Link to={`${base}?tab=lots&lot=${encodeURIComponent(group.lotId)}`} className="ocust__name">{group.title}</Link>
+            : type === 'customer' && group.buyer?.handle
+              ? <Link to={`/${group.buyer.handle}`} className="ocust__name">{group.title}</Link>
+              : <span className="ocust__name">{group.title}</span>}
+          <span className="ocust__meta">
+            {kindWord && <>{kindWord} · </>}
+            {live.length} {live.length === 1 ? 'order' : 'orders'}
+            {rows.length !== live.length && ` · ${rows.length - live.length} cancelled`}
+            {type === 'lot' && rows[0]?.lotStep && <> · {rows[0].lotStep}</>}
+            {sharedLot && <> · {lotTag(sharedLot)}</>}
+            {type === 'preorder' && !sharedLot && fileable.length > 0 && fileable.length < live.length && <> · {fileable.length} not in a lot</>}
+          </span>
+        </div>
+        <div className="ocust__total">
+          <span className={`badge badge--${tone === 'quiet' ? 'accent' : tone}`}>
+            {live.length === 0 ? 'Nothing owed'
+              : owing.length > 0 ? `${formatTotals(owing.map((row) => ({ amountMinor: row.outstandingMinor, currency: row.currency })), currency)} due`
+                : 'Paid'}
+          </span>
+          {canFile && (
+            <button type="button" className="ogrp__file" disabled={busy} onClick={() => onFile(fileable)}>
+              📦 {fileable.length === 1 ? 'Add to a lot' : `Add all ${fileable.length} to a lot`}
+            </button>
+          )}
+        </div>
+      </header>
+
+      {!open && (
+        <div className="ocust__line" onClick={() => onToggle(true)}>
+          {rows.map((row) => {
+            const { tone: rowTone, label } = orderTone(row, needsAnswer.has(row.id));
+            /* A customer's group names the item; every other group the buyer. */
+            const name = type === 'customer' ? row.itemName : row.buyer.name;
+            const step = shortStep(row);
+            return (
+              <span key={row.id} className={`ocust__chip ocust__chip--${rowTone}`}
+                title={`${row.itemName} · ${row.buyer.name} · ${step} · ${label}`}>
+                <i aria-hidden="true" />
+                <span className="ocust__chipname">{name}</span>
+                <span className="ocust__chipstep">{step}</span>
+              </span>
+            );
+          })}
+        </div>
+      )}
+
+      {open && (
+        <div id={panelId} className="ocust__body">
+          <div className="orows">{children}</div>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -3348,6 +3574,32 @@ function orderTone(row: SaleRow, needsAnswer: boolean): { tone: string; label: s
   return { tone: 'quiet', label: PAYMENT_WORDS[row.paymentStatus] ?? row.paymentStatus };
 }
 
+/** "Lot - PO", "Lot - 0042": the lot an order rides, as the card names it. */
+function lotTag(row: Pick<SaleRow, 'lotName' | 'lotNumber'>): string {
+  /* A lot already named "Lot 24" reads "Lot - 24", not "Lot - Lot 24". */
+  const name = row.lotName?.trim().replace(/^lot\b[\s:#-]*/i, '') || lotNo(row.lotNumber) || '?';
+  return `Lot - ${name}`;
+}
+
+/**
+ * Where the item itself has got to, in its route's words: the furthest of
+ * its own steps done - its own presses, or the lot's moves it rode along on -
+ * or, before any, the first one it is waiting for. Never the lot's step on its
+ * own: a lot filling at the warehouse says nothing about whether this item has
+ * been checked in there.
+ */
+function itemWhere(row: SaleRow): { text: string; done: boolean } | null {
+  if (isCompleted(row)) return { text: 'Delivered', done: true };
+  const steps = row.serial ?? [];
+  let last = -1;
+  steps.forEach((button, index) => { if (button.done) last = index; });
+  if (last >= 0) return { text: steps[last]!.step, done: true };
+  const first = steps[0];
+  if (first) return { text: `Not yet: ${first.step}`, done: false };
+  if (row.done) return { text: row.done.label, done: true };
+  return null;
+}
+
 /** The two presses a buyer is told about, which ask before they happen. */
 const LAST_MILE = new Set<string>(['dispatched', 'delivered']);
 
@@ -3609,21 +3861,20 @@ function OrderRow({
         </div>
       )}
 
-      {/* Which lot it rides and where that lot is - one chip. Inside the lot
-          it is said above, and the route line below says what is done. */}
+      {/* Where the item itself is - read off its own presses, never the
+          lot's, so an order not yet checked in never reads as received. The
+          lot it rides is named on the bottom row, by Open. */}
       {!row.inHand && !inLot && (lotHref || !isClosed(row)) && (
         <div className="ocard__chips">
           {lotHref
-            ? (
-              <Link to={lotHref} className="ocard__chip ocard__chip--lot"
-                title={row.lotNumber ? `LOT ${lotNo(row.lotNumber)}` : undefined}>
-                <span className="ocard__chipname">📦 {row.lotName ?? `LOT ${lotNo(row.lotNumber)}`}</span>
-                {/* Delivered is where this item ended, whatever the crate did after. */}
-                {isCompleted(row)
-                  ? <span className="ocard__chipstep ocard__chipstep--ok">· ✓ Delivered</span>
-                  : row.lotStep && <span className="ocard__chipstep">· {row.lotStep}</span>}
-              </Link>
-            )
+            ? (() => {
+              const where = itemWhere(row);
+              return where && (
+                <span className={`ocard__chip ocard__chip--${where.done ? 'ok' : 'none'}`}>
+                  <span className="ocard__chipname">{where.done ? '✓' : '⏳'} {where.text}</span>
+                </span>
+              );
+            })()
             : (
               /* Not in a lot is the one gap that stalls everything after the
                  warehouse, so it asks to be fixed rather than sitting as a chip. */
@@ -3634,7 +3885,6 @@ function OrderRow({
                 <Icon name="right" size={13} />
               </button>
             )}
-          {!row.serial && row.done && <span className="ocard__chip ocard__chip--ok">✓ {row.done.label}</span>}
         </div>
       )}
 
@@ -3714,6 +3964,11 @@ function OrderRow({
           <span className="ocard__wait">🚢 Moves with the lot</span>
         )}
         {/* Adding it to a lot is the alert above, not a small button here. */}
+        {lotHref && !inLot && (
+          <Link to={lotHref} className="ocard__lot" title={row.lotStep ? `Lot now: ${row.lotStep}` : undefined}>
+            📦 {lotTag(row)}
+          </Link>
+        )}
         <span className="ocard__spacer" />
         <MoreMenu label={`More for ${row.itemName}`} items={moreItems} />
         <Link to={orderLink} state={linkState} className="ocard__open" aria-label="Open this order">
@@ -4427,8 +4682,9 @@ function ListingIntoLot({ listing, store, onClose, onDone }: {
  * buyer waits without a timeline. This asks for a name and a route and does
  * both jobs in one request.
  */
-function FileIntoLot({ row, store, onClose, onDone }: {
-  row: SaleRow;
+function FileIntoLot({ rows, store, onClose, onDone }: {
+  /** One order, or a whole group - a pre-order's buyers - going in together. */
+  rows: readonly SaleRow[];
   store: StoreAccess;
   onClose: () => void;
   /** Handed what to tell the seller, now the order has left this list. */
@@ -4460,7 +4716,7 @@ function FileIntoLot({ row, store, onClose, onDone }: {
      lot and then having to find the order again. */
   function goCreateLot() {
     onClose();
-    navigate(`${base}?tab=lots&spotlight=new&file=${encodeURIComponent(row.id)}`);
+    navigate(`${base}?tab=lots&spotlight=new&file=${encodeURIComponent(rows.map((row) => row.id).join(','))}`);
   }
 
   const picked = lots?.find((entry) => entry.lot.id === lotId)?.lot ?? null;
@@ -4470,14 +4726,16 @@ function FileIntoLot({ row, store, onClose, onDone }: {
     setBusy(true);
     setError(null);
     try {
-      await api.assignOrderToLot(row.id, { lotId });
+      for (const row of rows) await api.assignOrderToLot(row.id, { lotId });
       let fed = false;
       if (feed) {
-        // Best effort: the order is filed either way, which is what was asked.
-        fed = await api.assignToLot(lotId, [row.listingId]).then(() => true, () => false);
+        // Best effort: the orders are filed either way, which is what was asked.
+        const listingIds = [...new Set(rows.map((row) => row.listingId))];
+        fed = await api.assignToLot(lotId, listingIds).then(() => true, () => false);
       }
       const name = lotLabel(picked);
-      onDone(`${row.itemName} is in ${name}.${fed ? ' New orders of this listing will go straight in too.' : ''}`);
+      const what = rows.length === 1 ? `${rows[0]!.itemName} is` : `${rows.length} orders are`;
+      onDone(`${what} in ${name}.${fed ? ` New orders of ${rows.length === 1 ? 'this listing' : 'these listings'} will go straight in too.` : ''}`);
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'That did not work.');
     } finally {
@@ -4486,7 +4744,7 @@ function FileIntoLot({ row, store, onClose, onDone }: {
   }
 
   return (
-    <Modal title={`Add ${row.itemName} to a lot`} onClose={onClose}>
+    <Modal title={rows.length === 1 ? `Add ${rows[0]!.itemName} to a lot` : `Add ${rows.length} orders to a lot`} onClose={onClose}>
       <div className="stack">
         <fieldset className="pickset">
           <legend>Choose a lot</legend>
@@ -4521,11 +4779,11 @@ function FileIntoLot({ row, store, onClose, onDone }: {
           )}
         </fieldset>
 
-        <NewLotButton onClick={goCreateLot} note="Opens the lots tab, and adds this order to it once saved" />
+        <NewLotButton onClick={goCreateLot} note={`Opens the lots tab, and adds ${rows.length === 1 ? 'this order' : 'these orders'} to it once saved`} />
 
         <label className="tick">
           <input type="checkbox" checked={feed} onChange={(event) => setFeed(event.target.checked)} />
-          <span>Send future orders of this listing straight into this lot</span>
+          <span>Send future orders of {new Set(rows.map((row) => row.listingId)).size === 1 ? 'this listing' : 'these listings'} straight into this lot</span>
         </label>
 
         {error && <ErrorNotice message={error} />}
@@ -4912,7 +5170,7 @@ function Unlotted({ store, onBack }: {
           onDone={(said) => { setTagging(null); setNotice(said); load(); }} />
       )}
       {filing && (
-        <FileIntoLot row={filing} store={store} onClose={() => setFiling(null)}
+        <FileIntoLot rows={[filing]} store={store} onClose={() => setFiling(null)}
           onDone={(said) => { setFiling(null); setNotice(said); load(); }} />
       )}
       {shipping && orders && listings && (
@@ -5177,9 +5435,11 @@ function Lots({ store, spotlightNew = false }: { store: StoreAccess; spotlightNe
       void load();
       return;
     }
+    /* A whole pre-order can come along: its orders, comma-separated. */
+    const ids = fileOrder.split(',').filter(Boolean);
     try {
-      await api.assignOrderToLot(fileOrder, { lotId: lot.id });
-      navigate(`${base}?tab=payments`, { replace: true, state: { focusOrder: fileOrder } });
+      for (const id of ids) await api.assignOrderToLot(id, { lotId: lot.id });
+      navigate(`${base}?tab=payments`, { replace: true, state: { focusOrder: ids[0] } });
     } catch (err) {
       dropFileOrder();
       // Read first: a reload clears the error, and this one has to stay up.

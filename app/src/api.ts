@@ -1122,6 +1122,8 @@ export interface SaleRow {
   lotName: string | null;
   lotNumber: string | null;
   lotStep: string | null;
+  /** Bought on a pre-order: grouped with the rest of that pre-order on the Orders list. */
+  preOrder?: boolean;
   /**
    * The lot's own next move, the same one its Tracking section offers: `to` is
    * the step index, `unchecked` how many of its items the move would carry past
