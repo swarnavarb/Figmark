@@ -3880,8 +3880,13 @@ export const api = {
     ),
   /** `checkpoint` is one of the seven, or `custom:<step id>` for a route's own button. */
   /** A message from the shop: these orders are ready to go out once the balance is paid. */
-  paymentReminder: (orderIds: string[]) =>
-    post<{ sent: true; via: 'message' | 'bell'; thread: string | null }>('/orders/payment-reminder', { orderIds }),
+  /** Send the reminder: in the seller's own words when `text` is given. */
+  paymentReminder: (orderIds: string[], text?: string) =>
+    post<{ sent: true; via: 'message' | 'bell'; thread: string | null }>('/orders/payment-reminder', { orderIds, ...(text ? { text } : {}) }),
+  /** What the reminder would say, without sending it: for the seller to read and edit first. */
+  paymentReminderDraft: (orderIds: string[]) =>
+    post<{ draft: true; text: string; button: { label: string }; owedMinor: number; currency: string; via: 'message' | 'bell'; tooSoon: boolean }>(
+      '/orders/payment-reminder', { orderIds, draft: true }),
   /** The same tick on several orders in one request; each one refused is listed with why. */
   setCheckpoints: (orderIds: readonly string[], checkpoint: OrderCheckpoint | string, on: boolean) =>
     post<{

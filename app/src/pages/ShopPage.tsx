@@ -2996,7 +2996,10 @@ function CustomerOrders({ customer, shopName, open, needsAnswer, onToggle, busy,
         <div id={panelId} className="ocust__body">
           {/* One press for the whole parcel: everything of theirs can go. The
               lot's handler waits for exactly this before dispatching. */}
-          {toGo.length > 0 && (
+          {/* Before anything of theirs has arrived there is nothing to clear
+              or chase yet: just where it stands, in one line. */}
+          {toGo.length > 0 && toGo.every((row) => !row.arrived && !row.readyAt) && <AwayLine rows={toGo} />}
+          {toGo.length > 0 && toGo.some((row) => row.arrived || row.readyAt) && (
             <ReadyPanel rows={toGo} buyerName={buyer.name} busy={busy} working={working} onReady={onReady} />
           )}
           {/* Then their orders, in a tray of their own under the customer. */}
@@ -3006,6 +3009,124 @@ function CustomerOrders({ customer, shopName, open, needsAnswer, onToggle, busy,
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * Where a customer's orders stand before any has reached the destination: the
+ * first step on the route not done yet, in the route's own words - "Not
+ * arrived at 🇩🇪 WH" - for the order furthest behind.
+ */
+function AwayLine({ rows }: { rows: readonly SaleRow[] }) {
+  /* The earliest step any of their orders still waits on. */
+  let at = -1;
+  let label: string | null = null;
+  for (const row of rows) {
+    const index = row.serial?.findIndex((button) => button.kind === 'item' && !button.done) ?? -1;
+    if (index >= 0 && (at < 0 || index < at)) {
+      at = index;
+      label = row.serial![index]!.label;
+    }
+  }
+  /* "At 🇩🇪 WH" and "Received at dest. WH" both name a place: say that. */
+  const place = label?.match(/(?:^|\s)at\s+(.+)$/i)?.[1] ?? null;
+  const text = place ? `Not arrived at ${place}` : label ? `Not arrived · next: ${label}` : 'Not arrived yet';
+  return (
+    <div className="rdy rdy--wait rdy--away" role="status">
+      <span className="rdy__dot" aria-hidden="true">…</span>
+      <span className="rdy__status">
+        {text}
+        {rows.length > 1 && <span className="faint"> · {rows.length} orders on the way</span>}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Notify, opened: the reminder the customer will get, in words the seller can
+ * change before it goes, with the pay button that goes under them.
+ */
+function NotifyDialog({ rows, buyerName, onClose, onSent }: {
+  rows: SaleRow[];
+  buyerName: string;
+  onClose: () => void;
+  onSent: (sent: { via: 'message' | 'bell'; thread: string | null }) => void;
+}) {
+  const ids = rows.map((row) => row.id);
+  const key = ids.join(',');
+  const [draft, setDraft] = useState<Awaited<ReturnType<typeof api.paymentReminderDraft>> | null>(null);
+  const [text, setText] = useState('');
+  const [state, setState] = useState<'loading' | 'ready' | 'sending'>('loading');
+  const [problem, setProblem] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    api.paymentReminderDraft(key.split(',')).then((answer) => {
+      if (!live) return;
+      setDraft(answer);
+      setText(answer.text);
+      setState('ready');
+    }).catch((err) => {
+      if (!live) return;
+      setProblem(err instanceof ApiRequestError ? err.message : 'Could not load the message.');
+      setState('ready');
+    });
+    return () => { live = false; };
+  }, [key]);
+
+  async function send() {
+    setState('sending');
+    setProblem(null);
+    try {
+      const sent = await api.paymentReminder(ids, text.trim() === draft?.text ? undefined : text.trim());
+      onSent(sent);
+      onClose();
+    } catch (err) {
+      setProblem(err instanceof ApiRequestError ? err.message : 'Could not send that.');
+      setState('ready');
+    }
+  }
+
+  const first = buyerName.split(/\s+/)[0] || buyerName;
+  const blocked = Boolean(draft?.tooSoon);
+  return (
+    <Modal title={`Remind ${first} to pay`} onClose={onClose}>
+      <div className="stack">
+        {state === 'loading' ? <Spinner size={20} label="Loading the message" /> : draft && (
+          <>
+            <p className="nfy__lead">
+              <b>{formatMoney(draft.owedMinor, draft.currency)}</b> due.{' '}
+              {draft.via === 'message'
+                ? <>Goes to {first} as a message from your shop.</>
+                : <>{first} has no chat handle yet, so it goes to their notifications.</>}
+            </p>
+            <label className="nfy__field">
+              <span>Message</span>
+              <textarea value={text} rows={6} maxLength={1000} disabled={state === 'sending'}
+                onChange={(event) => setText(event.target.value)} />
+            </label>
+            {/* What lands under the words in their chat: one tap to pay. */}
+            <div className="nfy__preview" aria-label="The button they get">
+              <span className="nfy__btn">💳 {draft.button.label}</span>
+              <small className="faint">Added under your message - it opens their order to pay.</small>
+            </div>
+            {text.trim() !== draft.text && (
+              <button type="button" className="linkbtn nfy__reset" onClick={() => setText(draft.text)}>Use the suggested words</button>
+            )}
+            {blocked && <p className="notice">{first} was already reminded in the last 24 hrs. You can send again tomorrow.</p>}
+          </>
+        )}
+        {problem && <p className="notice notice--error">{problem}</p>}
+        <div className="nfy__acts">
+          <button type="button" className="btn btn--quiet" onClick={onClose}>Cancel</button>
+          <button type="button" className="btn nfy__send" disabled={!draft || blocked || state !== 'ready' || text.trim().length === 0}
+            onClick={() => void send()}>
+            {state === 'sending' ? <Spinner size={16} label="Sending" /> : <span aria-hidden="true">🔔</span>}
+            {state === 'sending' ? 'Sending' : 'Send'}
+          </button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 
@@ -3094,18 +3215,14 @@ function ReadyPanel({ rows, buyerName, busy, working = false, onReady }: {
     ? total === 1 ? 'Ready to dispatch' : `All ${total} ready to dispatch`
     : `${cleared.length} of ${total} ready to dispatch`;
 
-  async function remind() {
-    setNotice({ state: 'busy' });
-    try {
-      const sent = await api.paymentReminder(owedAll.map((row) => row.id));
-      setNotice({
-        state: 'sent',
-        thread: sent.thread,
-        text: sent.via === 'message' ? `Message sent to ${first}.` : `${first} has no chat handle yet, so it went to their notifications.`,
-      });
-    } catch (err) {
-      setNotice({ state: 'error', text: err instanceof ApiRequestError ? err.message : 'Could not send that.' });
-    }
+  /** Notify's popup, where the seller reads and edits the reminder before it goes. */
+  const [composing, setComposing] = useState(false);
+  function sent(answer: { via: 'message' | 'bell'; thread: string | null }) {
+    setNotice({
+      state: 'sent',
+      thread: answer.thread,
+      text: answer.via === 'message' ? `Message sent to ${first}.` : `${first} has no chat handle yet, so it went to their notifications.`,
+    });
   }
 
   const infoId = `rdy-info-${rows[0]?.id ?? 'x'}`;
@@ -3170,24 +3287,23 @@ function ReadyPanel({ rows, buyerName, busy, working = false, onReady }: {
         </ul>
       )}
 
-      {(mode !== 'wait' || owedAll.length > 0) && <div className="rdy__row">
-        {/* Nothing has arrived yet: there is nothing to clear, so no slide. */}
-        {mode !== 'wait' && (
-          <SlideToConfirm on={mode === 'hold'} label={label} onLabel={onLabel}
-            disabled={busy || chosen.length === 0} working={working}
-            onChange={(next) => onReady(chosen.map((row) => row.id), next)} />
-        )}
+      <div className="rdy__row">
+        <SlideToConfirm on={mode === 'hold'} label={label} onLabel={onLabel}
+          disabled={busy || mode === 'wait' || chosen.length === 0} working={working}
+          onChange={(next) => onReady(chosen.map((row) => row.id), next)} />
         {owedAll.length > 0 && (
           <button type="button" className={`rdy__notify${notice?.state === 'sent' ? ' is-sent' : ''}`}
             aria-busy={notice?.state === 'busy'}
-            disabled={busy || notice?.state === 'busy' || notice?.state === 'sent'} onClick={() => void remind()}>
+            aria-haspopup="dialog"
+            disabled={busy || notice?.state === 'busy' || notice?.state === 'sent'} onClick={() => setComposing(true)}>
             {notice?.state === 'busy'
               ? <Spinner size={16} label="Sending" />
               : <span aria-hidden="true">{notice?.state === 'sent' ? '✓' : '🔔'}</span>}
             {notice?.state === 'sent' ? 'Notified' : notice?.state === 'busy' ? 'Sending' : 'Notify'}
           </button>
         )}
-      </div>}
+      </div>
+      {composing && <NotifyDialog rows={owedAll} buyerName={buyerName} onClose={() => setComposing(false)} onSent={sent} />}
       {notice?.text && (
         <small className={`rdy__note${notice.state === 'error' ? ' is-error' : ''}`} role="status">
           {notice.text}

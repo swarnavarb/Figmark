@@ -12823,18 +12823,30 @@ await check('the seller tags people, picks their buttons, gates dispatch and sha
     const packedRefused = await setCheckpoint(req({ headers: handlerHeaders, params: { id: order.id }, body: { checkpoint: 'india_received' } }), ctx);
     assert.equal(packedRefused.status, 403, 'a stock button the seller left off is refused');
     // Unpaid, the shop can tell the customer - as a message, once a day.
-    const reminded = await paymentReminder(req({ headers: auth, body: { orderIds: [order.id] } }), ctx);
+    // A draft first: the words and the button, for the seller to edit - nothing sent.
+    const drafted = await paymentReminder(req({ headers: auth, body: { orderIds: [order.id], draft: true } }), ctx);
+    assert.equal(drafted.status, 200);
+    assert.equal(drafted.jsonBody.draft, true);
+    assert.ok(drafted.jsonBody.text.includes('still due'), 'the suggested words say what is owed');
+    assert.equal(drafted.jsonBody.button.label, 'View order & pay');
+    assert.equal(drafted.jsonBody.tooSoon, false);
+    assert.equal((await paymentReminder(req({ headers: auth, body: { orderIds: [order.id], text: '   ' } }), ctx)).status, 400, 'blank words are refused');
+    const ownWords = 'Hi! Your figure is in - please clear the balance and I will send it out today.';
+    const reminded = await paymentReminder(req({ headers: auth, body: { orderIds: [order.id], text: ownWords } }), ctx);
     assert.equal(reminded.status, 200);
     assert.ok(['message', 'bell'].includes(reminded.jsonBody.via));
     const tooSoon = await paymentReminder(req({ headers: auth, body: { orderIds: [order.id] } }), ctx);
-    assert.equal(tooSoon.status, 429, 'not again within 24 hrs');
+    assert.equal(tooSoon.status, 429, 'not again within 24 hrs, even in other words');
     assert.equal(tooSoon.jsonBody.message, 'They were reminded about this in the last 24 hrs.');
+    assert.equal((await paymentReminder(req({ headers: auth, body: { orderIds: [order.id], draft: true } }), ctx)).jsonBody.tooSoon, true,
+      'the draft says it cannot go yet');
     if (reminded.jsonBody.via === 'message') {
       assert.ok(reminded.jsonBody.thread.startsWith('/messages/'), 'the seller gets a link to the chat');
       const sent = (await repository.listMessagesForHandles([reminded.jsonBody.thread.split('?as=')[1]]))
         .find((message) => message.link?.href === `/order/${order.id}`);
       assert.ok(sent, 'the message carries a button to the order');
       assert.equal(sent.link.label, 'View order & pay');
+      assert.equal(sent.body, ownWords, 'the seller’s own words are what went');
     }
     assert.equal((await paymentReminder(req({ headers: inkwellTeam, body: { orderIds: [order.id] } }), ctx)).status, 403);
     assert.equal((await paymentReminder(req({ headers: auth, body: { orderIds: [] } }), ctx)).status, 400);

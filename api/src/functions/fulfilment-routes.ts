@@ -1557,13 +1557,21 @@ async function setCheckpoints(request: HttpRequest, context: InvocationContext) 
  * every order of one customer: `{ orderIds }`. It goes as a message from the
  * shop, in the thread the two of them already have, so the customer can answer
  * it; a customer with no handle yet gets it on their bell instead. Once a day
- * for the same orders: a reminder on every tap is how a shop gets muted.
+ * for the same customer: a reminder on every tap is how a shop gets muted.
+ *
+ * `{ draft: true }` sends nothing: it answers with the words the shop would
+ * send, the button under them, and whether it can go now, for the seller to
+ * read and edit first. `{ text }` sends the seller's own words in place of
+ * ours; the pay button goes under them either way.
  */
+/** The longest payment reminder a seller can write. */
+const REMINDER_TEXT_MAX = 1000;
+
 async function paymentReminder(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   const user = await auth.requireCapability(request, ['sell']);
 
-  let body: { orderIds?: unknown };
+  let body: { orderIds?: unknown; text?: unknown; draft?: unknown };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -1571,6 +1579,10 @@ async function paymentReminder(request: HttpRequest, _context: InvocationContext
   }
   const ids = Array.isArray(body.orderIds) ? [...new Set(body.orderIds.filter((id): id is string => typeof id === 'string'))] : [];
   if (ids.length === 0 || ids.length > 50) return error(400, 'invalid_orders', 'Name the orders to remind them about.');
+  const draft = body.draft === true;
+  const own = typeof body.text === 'string' ? body.text.trim() : null;
+  if (body.text !== undefined && (own === null || own.length === 0)) return error(400, 'invalid_text', 'Write something to send.');
+  if (own && own.length > REMINDER_TEXT_MAX) return error(400, 'invalid_text', `Keep it under ${REMINDER_TEXT_MAX} characters.`);
 
   const repository = await getRepository();
   const found = await Promise.all(ids.map((id) => repository.getOrder(id)));
@@ -1594,29 +1606,39 @@ async function paymentReminder(request: HttpRequest, _context: InvocationContext
   const what = due.length === 1
     ? `your ${due[0]!.itemName} is ready to go out`
     : `your ${due.length} orders (${due.map((order) => order.itemName).join(', ')}) are ready to go out`;
-  const text = `${hello}${what}. ${rupees(owedMinor)} is still due - please pay it so we can dispatch `
+  const ours = `${hello}${what}. ${rupees(owedMinor)} is still due - please pay it so we can dispatch `
     + `${due.length === 1 ? 'it' : 'them'} to you. Thank you! - ${shopName}`;
+  const text = own ?? ours;
   const link = `/order/${due[0]!.id}`;
+  const button = due.length === 1 ? { href: link, label: 'View order & pay' } : { href: '/purchases', label: `View your ${due.length} orders & pay` };
+  const title = `A reminder from ${shopName}`;
 
-  /* Once a day. The words carry the orders and the amount, so the same
-     reminder again is the same text - and a changed balance is news. */
+  /* Once a day for this customer, whatever the words: the seller can edit
+     them, so the same reminder again need not be the same text. */
   const DAY = 86_400_000;
   const recent = await repository.listNotifications(first!.buyerId, 50);
-  const sentBell = recent.some((row) => row.kind === 'seller_nudge' && row.body === text && Date.now() - Date.parse(row.createdAt) < DAY);
+  const sentBell = recent.some((row) => row.kind === 'seller_nudge' && row.title === title && Date.now() - Date.parse(row.createdAt) < DAY);
   const handles = [shop?.sellerProfile?.username, buyer?.username];
   const thread = handles.every(Boolean) ? threadIdFor(handles[0]!, handles[1]!) : null;
   const sentMessage = thread
-    ? (await repository.listMessages(thread, 30)).some((message) => message.body === text && Date.now() - Date.parse(message.createdAt) < DAY)
+    ? (await repository.listMessages(thread, 30)).some((message) => message.from.userId === first!.sellerId
+      && Boolean(message.link?.label.endsWith('& pay')) && Date.now() - Date.parse(message.createdAt) < DAY)
     : false;
-  if (sentBell || sentMessage) return error(429, 'too_soon', 'They were reminded about this in the last 24 hrs.');
+  const tooSoon = sentBell || sentMessage;
+  if (draft) {
+    return json(200, {
+      draft: true, text: ours, button: { label: button.label }, owedMinor, currency: due[0]!.currency,
+      via: thread ? 'message' : 'bell', tooSoon,
+    });
+  }
+  if (tooSoon) return error(429, 'too_soon', 'They were reminded about this in the last 24 hrs.');
 
-  const message = await messageFromShop(repository, first!.sellerId, first!.buyerId, text, user.id,
-    due.length === 1 ? { href: link, label: 'View order & pay' } : { href: '/purchases', label: `View your ${due.length} orders & pay` });
+  const message = await messageFromShop(repository, first!.sellerId, first!.buyerId, text, user.id, button);
   if (message) {
     // Where the seller can read the conversation it went into.
     return json(200, { sent: true, via: 'message', thread: `/messages/${encodeURIComponent(message.to.handle)}?as=${encodeURIComponent(message.from.handle)}` });
   }
-  await notify(repository, [first!.buyerId], { kind: 'seller_nudge', title: `A reminder from ${shopName}`, body: text, link }, { except: user.id });
+  await notify(repository, [first!.buyerId], { kind: 'seller_nudge', title, body: text, link }, { except: user.id });
   return json(200, { sent: true, via: 'bell', thread: null });
 }
 
