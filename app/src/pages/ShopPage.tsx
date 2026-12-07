@@ -2981,7 +2981,6 @@ function OrderGroup({ group, open, needsAnswer, busy, onToggle, onFile, children
   const lots = new Set(live.map((row) => row.lotId));
   const sharedLot = type === 'preorder' && lots.size === 1 && live[0]?.lotId ? live[0] : null;
   const panelId = `ogrp-${group.key.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
-  const kindWord = type === 'preorder' ? 'Pre-order' : null;
 
   return (
     <section className={`ocust ocust--${tone} ogrp ogrp--${type}${open ? ' is-open' : ' is-folded'}`}>
@@ -2995,13 +2994,15 @@ function OrderGroup({ group, open, needsAnswer, busy, onToggle, onFile, children
           ? (open && <Avatar name={group.title} size={32} />)
           : <span className={`ogrp__icon ogrp__icon--${type}`} aria-hidden="true">{GROUP_ICONS[type]}</span>}
         <div className="ocust__who">
+          {/* The two groups that are not just a heading wear their own label. */}
+          {type === 'preorder' && <span className="ogrp__eyebrow ogrp__eyebrow--preorder">Pre-order</span>}
+          {type === 'nolot' && <span className="ogrp__eyebrow ogrp__eyebrow--nolot">Needs a lot</span>}
           {type === 'lot' && group.lotId
             ? <Link to={`${base}?tab=lots&lot=${encodeURIComponent(group.lotId)}`} className="ocust__name">{group.title}</Link>
             : type === 'customer' && group.buyer?.handle
               ? <Link to={`/${group.buyer.handle}`} className="ocust__name">{group.title}</Link>
               : <span className="ocust__name">{group.title}</span>}
           <span className="ocust__meta">
-            {kindWord && <>{kindWord} · </>}
             {live.length} {live.length === 1 ? 'order' : 'orders'}
             {rows.length !== live.length && ` · ${rows.length - live.length} cancelled`}
             {type === 'lot' && rows[0]?.lotStep && <> · {rows[0].lotStep}</>}

@@ -1340,3 +1340,53 @@ button.statuspill:hover { border-color: var(--border-strong); color: var(--text)
 .ogrp__file:disabled { opacity: 0.55; cursor: default; }
 /* A group's head always has its mark beside the fold, folded or open. */
 .ocust__head.ogrp__head--icon { grid-template-columns: auto auto minmax(0, 1fr) auto; }
+
+/*
+ * A pre-order is one campaign, not a heading: a ticket in pink and violet,
+ * whatever its money says, with a perforated line under its head.
+ */
+.ocust.ogrp--preorder {
+  --tone: 236 72 153; --tone-2: 168 85 247;
+  background:
+    repeating-linear-gradient(135deg, rgb(var(--tone) / 0.045) 0 10px, transparent 10px 20px),
+    radial-gradient(120% 90% at 0% 0%, rgb(var(--tone-2) / 0.16), transparent 60%),
+    rgba(255, 255, 255, 0.025);
+  box-shadow: inset 0 0 0 1px rgb(var(--tone) / 0.42), 0 12px 30px -20px rgb(var(--tone) / 0.8);
+}
+.ocust.ogrp--preorder::before { background: linear-gradient(180deg, rgb(var(--tone)), rgb(var(--tone-2))); }
+.ogrp--preorder .ocust__head {
+  background: linear-gradient(90deg, rgb(var(--tone) / 0.28), rgb(var(--tone-2) / 0.16) 60%, rgb(var(--tone-2) / 0.04));
+  border-bottom: 1px dashed rgb(var(--tone) / 0.55);
+}
+.ogrp__icon--preorder {
+  background: linear-gradient(135deg, rgb(236 72 153 / 0.35), rgb(168 85 247 / 0.35));
+  box-shadow: inset 0 0 0 1px var(--pink-line);
+}
+
+/*
+ * The orders in no lot are a job, not a group: amber, a dashed edge and
+ * hazard stripes on the head, with the button that fixes it in the same amber.
+ */
+.ocust.ogrp--nolot {
+  --tone: 251 191 36; --tone-2: 249 115 22;
+  background: rgba(251, 191, 36, 0.04);
+  box-shadow: none;
+  border: 1.5px dashed rgb(var(--tone) / 0.6);
+}
+.ocust.ogrp--nolot::before {
+  background: repeating-linear-gradient(180deg, rgb(var(--tone)) 0 8px, rgb(var(--tone-2)) 8px 16px);
+}
+.ogrp--nolot .ocust__head {
+  background: repeating-linear-gradient(135deg, rgb(var(--tone) / 0.16) 0 10px, rgb(var(--tone) / 0.06) 10px 20px);
+  border-bottom: 1px dashed rgb(var(--tone) / 0.45);
+}
+.ogrp--nolot .ogrp__file { color: var(--warn-ink); background: var(--warn); box-shadow: 0 6px 16px -8px rgb(251 191 36 / 0.8); }
+
+/* The label over a pre-order's or the no-lot group's name. */
+.ogrp__eyebrow {
+  justify-self: start; display: inline-flex; align-items: center; margin-bottom: 2px;
+  padding: 1px 8px; border-radius: var(--r-pill);
+  font-size: var(--t-2xs); font-weight: var(--w-bold); letter-spacing: 0.08em; text-transform: uppercase;
+}
+.ogrp__eyebrow--preorder { color: var(--pink-pale); background: var(--pink-soft); box-shadow: inset 0 0 0 1px var(--pink-line); }
+.ogrp__eyebrow--nolot { color: var(--warn-ink); background: var(--warn); }
