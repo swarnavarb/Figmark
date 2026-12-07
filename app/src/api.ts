@@ -4241,7 +4241,7 @@ export const api = {
   /** One by id, several by ids, a whole category, or (nothing given) everything. */
   markNotificationsRead: (which?: string | { ids?: string[]; category?: NotificationCategory }) =>
     post<{ read: number }>('/notifications/read', typeof which === 'string' ? { id: which } : which ?? {}),
-  notificationSettings: () => request<{ prefs: NotificationPrefs }>('/notifications/settings'),
+  notificationSettings: () => request<{ prefs: NotificationPrefs; whatsappUpdates?: boolean }>('/notifications/settings'),
   saveNotificationSettings: (prefs: Partial<NotificationPrefs> & { whatsappConsent?: true }) =>
     post<{ prefs: NotificationPrefs }>('/notifications/settings/save', prefs),
   pushKey: () => request<{ publicKey: string | null }>('/push/key'),
