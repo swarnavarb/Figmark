@@ -40,6 +40,24 @@ const AuthModal = lazy(() => import('./pages/AuthPage').then((module) => ({ defa
 // bar takes it too rather than the Social tab's pink.
 const FORUM_STATUS = '#C627CB';
 
+/**
+ * The first thing a keyboard reaches: past the header's links straight to the
+ * page (WCAG 2.4.1). Hidden until focused. Each page draws its own <main>, so
+ * it is found when pressed rather than named by id.
+ */
+function SkipLink() {
+  return (
+    <a href="#main" className="skiplink" onClick={(event) => {
+      const main = document.querySelector<HTMLElement>('main:not([aria-hidden="true"])');
+      if (!main) return;
+      event.preventDefault();
+      if (!main.hasAttribute('tabindex')) main.setAttribute('tabindex', '-1');
+      main.focus();
+      main.scrollIntoView({ block: 'start' });
+    }}>Skip to content</a>
+  );
+}
+
 export function AppShell() {
   const { user, warning, sessionsInsecure, missingContainers, dataPerWorker, testEnvironment, signOut, authPrompt, closeAuth, promptAuth } = useSession();
   const isStaff = Boolean(user?.capabilities?.isAdmin);
@@ -116,6 +134,7 @@ export function AppShell() {
           section: Safari samples its status bar colour again when the bar
           at the top is replaced, but not when its colour changes. */}
       <div key={pathname.startsWith('/social/f/') ? `${tone}-forum` : tone} className="topstrip" aria-hidden="true" />
+      <SkipLink />
       <ScrollManager />
       <ScrollBars />
       <ViewportSync />

@@ -316,7 +316,36 @@ function request<T>(path: string, init?: RequestInit): Promise<T> {
 /** Longest a request may take before it is given up on. Reads only: a write or an upload may legitimately take longer. */
 const REQUEST_TIMEOUT_MS = 30_000;
 
+/**
+ * A screen stuck asking the same thing over and over - an effect that sets
+ * the state it depends on, a retry that retries itself - runs up the server
+ * bill in the background while looking fine. Past this many of one request in
+ * this window the app stops sending it and reports the loop, rather than
+ * leave it running all night. Far above anything a person can press.
+ */
+const RUNAWAY = { max: 60, ms: 10_000 } as const;
+const recent = new Map<string, number[]>();
+let runawayReported = false;
+
+function runaway(method: string, path: string): boolean {
+  const key = `${method} ${path.split('?')[0]}`;
+  const now = Date.now();
+  const times = (recent.get(key) ?? []).filter((at) => now - at < RUNAWAY.ms);
+  times.push(now);
+  recent.set(key, times);
+  if (recent.size > 500) for (const [other, list] of recent) if (now - list[list.length - 1]! >= RUNAWAY.ms) recent.delete(other);
+  if (times.length <= RUNAWAY.max) return false;
+  if (!runawayReported) {
+    runawayReported = true;
+    console.error(`Runaway request loop stopped: ${key} sent ${times.length} times in ${RUNAWAY.ms / 1000}s`);
+  }
+  return true;
+}
+
 async function send<T>(path: string, init?: RequestInit): Promise<T> {
+  if (runaway((init?.method ?? 'GET').toUpperCase(), path)) {
+    throw new ApiRequestError(0, 'runaway_loop', 'Something on this screen kept repeating, so it was stopped. Reload the page.');
+  }
   let response: Response;
   try {
     // A request that never answers must end, so a screen waiting on it can say
@@ -4213,7 +4242,7 @@ export const api = {
   markNotificationsRead: (which?: string | { ids?: string[]; category?: NotificationCategory }) =>
     post<{ read: number }>('/notifications/read', typeof which === 'string' ? { id: which } : which ?? {}),
   notificationSettings: () => request<{ prefs: NotificationPrefs }>('/notifications/settings'),
-  saveNotificationSettings: (prefs: Partial<NotificationPrefs>) =>
+  saveNotificationSettings: (prefs: Partial<NotificationPrefs> & { whatsappConsent?: true }) =>
     post<{ prefs: NotificationPrefs }>('/notifications/settings/save', prefs),
   pushKey: () => request<{ publicKey: string | null }>('/push/key'),
   pushSubscribe: (subscription: PushSubscriptionJSON) =>

@@ -607,6 +607,41 @@ await check('a flood of writes hits the backstop; reads and other sessions are n
   }
 });
 
+await check('a flood of reads hits the read backstop; declared scrapers are refused, link previews are not', async () => {
+  const { readBackstop } = await import(new URL('api/src/rate-limit.js', base));
+  const was = process.env.FIGMARK_WRITE_BACKSTOP;
+  process.env.FIGMARK_WRITE_BACKSTOP = 'on';
+  try {
+    resetRateLimits();
+    const now = Date.now();
+    const read = ({ session, ip = '198.51.100.93', agent = 'Mozilla/5.0 (iPhone)', method = 'GET' } = {}) => readBackstop({
+      method,
+      headers: new Headers({
+        'x-client-ip': ip, 'user-agent': agent,
+        ...(session ? { cookie: `${SESSION_COOKIE_NAME}=payload.${session}` } : {}),
+      }),
+    }, now);
+    const one = 'c'.repeat(43);
+    for (let i = 0; i < 600; i += 1) assert.equal(read({ session: one }), null, `read ${i + 1} of the session's 600`);
+    assert.equal(read({ session: one })?.status, 429, 'the 601st read in a minute from one session');
+    assert.equal(read({ session: one, method: 'POST' }), null, 'writes are the write backstop\'s');
+    assert.equal(read({ session: 'd'.repeat(43) }), null, 'another session on the address carries on');
+    let refused = 0;
+    for (let i = 0; i < 3001; i += 1) if (read({ ip: '198.51.100.94' })) refused += 1;
+    assert.equal(refused, 1, 'only the 3001st from one address is refused');
+    for (const agent of ['Mozilla/5.0 (compatible; GPTBot/1.2)', 'CCBot/2.0', 'Bytespider', 'python-requests/2.31', 'Scrapy/2.11']) {
+      assert.equal(read({ ip: '198.51.100.95', agent })?.status, 403, agent);
+    }
+    for (const agent of ['WhatsApp/2.23.20.0', 'facebookexternalhit/1.1', 'TelegramBot (like TwitterBot)', 'Googlebot/2.1']) {
+      assert.equal(read({ ip: '198.51.100.96', agent }), null, `${agent} still reads, so shared links unfurl`);
+    }
+  } finally {
+    if (was === undefined) delete process.env.FIGMARK_WRITE_BACKSTOP;
+    else process.env.FIGMARK_WRITE_BACKSTOP = was;
+    resetRateLimits();
+  }
+});
+
 await check('an email address is masked before it reaches the log', async () => {
   const { maskEmail } = await import(new URL('api/src/verification/email-providers.js', base));
   assert.equal(maskEmail('priya.sharma@example.com'), 'p***@example.com');
