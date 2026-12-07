@@ -6,7 +6,7 @@ import {
   canPromptInstall, deviceBrowser, devicePlatform, isInstalled, onInstallPromptChange, onHomeScreenElsewhere, promptInstall, reportDevice,
 } from '../device';
 import { disablePush, enablePush, pushState, syncPush, type PushState } from '../push';
-import type { NotificationPrefs } from '@shared/models';
+import { WHATSAPP_UPDATES_CONSENT, type NotificationPrefs } from '@shared/models';
 import { pushChanged } from '../live';
 import {
   CATEGORY_LABELS, NOTIFICATION_CATEGORIES, QUIET_FROM_HOUR, QUIET_UNTIL_HOUR, type NotificationCategory,
@@ -211,9 +211,10 @@ function PhoneSettings({ on }: { on: boolean }) {
 
   if (!prefs) return null;
 
-  async function save(next: Partial<NotificationPrefs>) {
+  async function save(next: Partial<NotificationPrefs> & { whatsappConsent?: true }) {
     const before = prefs;
-    setPrefs({ ...prefs!, ...next });
+    const { whatsappConsent: _consent, ...shown } = next;
+    setPrefs({ ...prefs!, ...shown });
     try {
       const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
       setPrefs((await api.saveNotificationSettings({ ...next, timeZone })).prefs);
@@ -270,11 +271,15 @@ function PhoneSettings({ on }: { on: boolean }) {
         <span>
           Shipment updates on WhatsApp
           <span className="faint phoneprefs__hint">
-            When a lot carrying your order moves - customs cleared, out for delivery - a message to your verified WhatsApp number.
+            When a lot carrying your order moves - customs cleared, out for delivery. Off until you turn it on.
+            {' '}{WHATSAPP_UPDATES_CONSENT}
           </span>
         </span>
         <input type="checkbox" role="switch" className="phoneprefs__switch"
-          checked={!prefs.whatsappUpdatesOff} onChange={() => void save({ whatsappUpdatesOff: !prefs.whatsappUpdatesOff })} />
+          checked={!prefs.whatsappUpdatesOff}
+          onChange={() => void save(prefs.whatsappUpdatesOff
+            ? { whatsappUpdatesOff: false, whatsappConsent: true }
+            : { whatsappUpdatesOff: true })} />
       </label>
     </div>
   );

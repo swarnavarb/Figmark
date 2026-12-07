@@ -5,7 +5,7 @@
   },
   "navigationFallback": {
     "rewrite": "/index.html",
-    "exclude": ["/api/*", "/admin*", "/assets/*", "*.{png,jpg,jpeg,svg,webp,ico,css,js,map}"]
+    "exclude": ["/api/*", "/admin*", "/assets/*", "/robots.txt", "*.{png,jpg,jpeg,svg,webp,ico,css,js,map,txt}"]
   },
   "routes": [
     {

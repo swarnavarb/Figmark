@@ -1,11 +1,12 @@
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
-import type { Notification, NotificationPrefs } from '../../../shared/models.js';
+import { WHATSAPP_UPDATES_CONSENT, type Notification, type NotificationPrefs } from '../../../shared/models.js';
 import {
   categoryOf, isCategory, NOTIFICATION_CATEGORIES, type NotificationCategory,
 } from '../../../shared/notifications.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { isVisibleNotice, sendHeldPushesSoon } from '../push.js';
+import { whatsappUpdatesAllowed } from '../whatsapp-updates.js';
 import { error, handler, json } from './http.js';
 
 /**
@@ -234,7 +235,8 @@ function prefsOf(prefs: NotificationPrefs | undefined): NotificationPrefs {
   return {
     pushOff: prefs?.pushOff ?? [], quietHours: prefs?.quietHours ?? false, timeZone: prefs?.timeZone ?? null,
     shopMessagesOff: prefs?.shopMessagesOff ?? false,
-    whatsappUpdatesOff: prefs?.whatsappUpdatesOff ?? false,
+    whatsappUpdatesOff: !whatsappUpdatesAllowed(prefs),
+    whatsappUpdatesConsent: whatsappUpdatesAllowed(prefs) ? prefs!.whatsappUpdatesConsent! : null,
   };
 }
 
@@ -264,13 +266,18 @@ async function settings(request: HttpRequest, _context: InvocationContext) {
  * `{ pushOff?: category[], quietHours?: boolean, timeZone?: string }`. What
  * is left out stays as it was. The bell gets everything either way: this is
  * only about the lock screen.
+ *
+ * Turning WhatsApp updates on (`whatsappUpdatesOff: false`) also needs
+ * `whatsappConsent: true`, sent only by the switch that shows the words of
+ * WHATSAPP_UPDATES_CONSENT; the time and those words are stored as the record
+ * of the yes. Turning them off drops it.
  */
 async function saveSettings(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   const user = await auth.requireAuth(request);
   const repository = await getRepository();
 
-  let body: { pushOff?: unknown; quietHours?: unknown; timeZone?: unknown; shopMessagesOff?: unknown; whatsappUpdatesOff?: unknown };
+  let body: { pushOff?: unknown; quietHours?: unknown; timeZone?: unknown; shopMessagesOff?: unknown; whatsappUpdatesOff?: unknown; whatsappConsent?: unknown };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -288,6 +295,9 @@ async function saveSettings(request: HttpRequest, _context: InvocationContext) {
   if (body.whatsappUpdatesOff !== undefined && typeof body.whatsappUpdatesOff !== 'boolean') {
     return error(400, 'invalid_settings', 'WhatsApp updates are on or off.');
   }
+  if (body.whatsappUpdatesOff === false && body.whatsappConsent !== true) {
+    return error(400, 'consent_required', 'Agree to get shipment updates on WhatsApp to turn them on.');
+  }
 
   const me = await repository.getUserById(user.id);
   if (!me) return error(404, 'not_found', 'No such account.');
@@ -300,6 +310,10 @@ async function saveSettings(request: HttpRequest, _context: InvocationContext) {
     timeZone: validTimeZone(body.timeZone) ?? current.timeZone,
     shopMessagesOff: typeof body.shopMessagesOff === 'boolean' ? body.shopMessagesOff : current.shopMessagesOff,
     whatsappUpdatesOff: typeof body.whatsappUpdatesOff === 'boolean' ? body.whatsappUpdatesOff : current.whatsappUpdatesOff,
+    whatsappUpdatesConsent: body.whatsappUpdatesOff === false
+      // Already on: keep the original record rather than a fresh time.
+      ? current.whatsappUpdatesConsent ?? { at: new Date().toISOString(), wording: WHATSAPP_UPDATES_CONSENT }
+      : body.whatsappUpdatesOff === true ? null : current.whatsappUpdatesConsent,
   };
   await repository.updateUser({ ...me, notificationPrefs: next, updatedAt: new Date().toISOString() });
   return json(200, { prefs: next });

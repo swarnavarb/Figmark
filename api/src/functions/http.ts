@@ -5,7 +5,7 @@ import type { ApiError } from '../../../shared/contracts.js';
 import { AuthError } from '../auth/errors.js';
 import { StaleWriteError } from '../data/concurrency.js';
 import { getRepository } from '../data/index.js';
-import { writeBackstop } from '../rate-limit.js';
+import { readBackstop, writeBackstop } from '../rate-limit.js';
 import { syncRouteWords } from '../route-library.js';
 
 /**
@@ -192,6 +192,13 @@ function backstop(request: unknown): HttpResponseInit | null {
   return writeBackstop(request as HttpRequest);
 }
 
+/** The read backstop and scraper refusal: once per browser request, never for a route another calls in-process. */
+function readCeiling(request: unknown): HttpResponseInit | null {
+  const req = request as { headers?: { get?: unknown } } | undefined;
+  if (typeof req?.headers?.get !== 'function') return null;
+  return readBackstop(request as HttpRequest);
+}
+
 /**
  * Set while a route is answering, so a route another route calls in-process
  * (the bootstrap's nine reads, a batch's one item at a time) knows it is not
@@ -263,6 +270,8 @@ export function handler<Args extends unknown[]>(
   return async (...args) => {
     // Called from inside another route: answer as before, for that route to read.
     if (answering.getStore()) return answer(...args);
+    const tooMany = readCeiling(args[0]);
+    if (tooMany) return tooMany;
     const response = await answering.run(true, () => answer(...args));
     return compressed(args[0], response);
   };

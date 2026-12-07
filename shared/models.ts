@@ -3355,9 +3355,27 @@ export interface NotificationPrefs {
   timeZone: string | null;
   /** No group messages from shops - "new drop for our VIPs" and the like. Order news still comes. */
   shopMessagesOff?: boolean;
-  /** No shipment updates on WhatsApp. Absent means on, for a verified number. */
+  /**
+   * No shipment updates on WhatsApp. They go only to somebody who turned them
+   * on themselves (whatsappUpdatesConsent below); absent with no consent means off.
+   */
   whatsappUpdatesOff?: boolean;
+  /**
+   * When they turned WhatsApp updates on, and the words they were shown, kept
+   * as the record that they asked for them. A verified number is proof of
+   * who somebody is, not a yes to being messaged. Null once turned off.
+   */
+  whatsappUpdatesConsent?: { at: string; wording: string } | null;
 }
+
+/**
+ * What somebody agrees to by turning on WhatsApp shipment updates. Shown
+ * beside the switch and stored with the consent, so a change here is a new
+ * agreement: people who agreed to the old words keep their record of them.
+ */
+export const WHATSAPP_UPDATES_CONSENT =
+  'I agree to get shipment updates for my orders from Figmark on WhatsApp at my verified number. '
+  + 'These are order updates only, never marketing. I can turn them off here at any time.';
 
 export const CLIENT_PLATFORMS = ['ios', 'android', 'mac', 'windows', 'linux', 'other'] as const;
 export type ClientPlatform = (typeof CLIENT_PLATFORMS)[number];
