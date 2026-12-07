@@ -425,6 +425,14 @@ h1 { font-size: var(--t-xl); }
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
   overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
 }
+/* "Skip to content": off screen until a keyboard reaches it, then the first thing on it. */
+.skiplink {
+  position: fixed; top: 8px; left: 8px; z-index: 1000; transform: translateY(-200%);
+  padding: 10px 14px; border-radius: 10px; background: var(--text); color: var(--bg);
+  font-weight: var(--w-semi);
+}
+.skiplink:focus-visible { transform: none; outline: 2px solid var(--accent); outline-offset: 2px; }
+main:focus { outline: none; }
 h2 { font-size: var(--t-lg); }
 h3 { font-size: var(--t-md); }
 p { margin: 0; }

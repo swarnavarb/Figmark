@@ -1,4 +1,4 @@
-import type { Notification } from '../../shared/models.js';
+import type { Notification, NotificationPrefs } from '../../shared/models.js';
 import { config } from './config.js';
 import type { getRepository } from './data/index.js';
 
@@ -16,6 +16,9 @@ type Repo = Awaited<ReturnType<typeof getRepository>>;
  * body variables - {{1}} the notice's title ("Your item from Shop: Customs
  * cleared") and {{2}} a link to the order. Without the template, or without
  * the WhatsApp Cloud API keys, nothing is sent and nothing else changes.
+ *
+ * Only to people who turned it on themselves, with the time and the words
+ * they agreed to stored (whatsappUpdatesAllowed).
  *
  * It rides the held-notice clock (push.ts), so a move the seller undoes inside
  * its three minutes never reaches WhatsApp either.
@@ -40,6 +43,15 @@ function settings() {
 
 export function whatsappUpdatesEnabled(): boolean {
   return settings() !== null;
+}
+
+/**
+ * Whether this person asked for WhatsApp updates. Only a recorded yes counts:
+ * a verified number alone is not consent to be messaged on it (WhatsApp's
+ * Business policy requires an opt-in), so an account that never chose is off.
+ */
+export function whatsappUpdatesAllowed(prefs: NotificationPrefs | undefined | null): boolean {
+  return Boolean(prefs?.whatsappUpdatesConsent?.at) && prefs?.whatsappUpdatesOff !== true;
 }
 
 /** The message body Meta is sent, kept apart so a test can read it without a network. */
@@ -70,7 +82,7 @@ export async function whatsappNotice(repository: Repo, notice: Notification): Pr
   try {
     const user = await repository.getUserById(notice.userId);
     const number = user?.verification?.proofs?.phone?.number;
-    if (!user || !number || user.notificationPrefs?.whatsappUpdatesOff) return false;
+    if (!user || !number || !whatsappUpdatesAllowed(user.notificationPrefs)) return false;
     const response = await fetch(`https://graph.facebook.com/v21.0/${on.phoneNumberId}/messages`, {
       method: 'POST',
       headers: { authorization: `Bearer ${on.token}`, 'content-type': 'application/json' },
