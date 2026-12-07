@@ -6,7 +6,7 @@ import {
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { isVisibleNotice, sendHeldPushesSoon } from '../push.js';
-import { whatsappUpdatesAllowed } from '../whatsapp-updates.js';
+import { whatsappUpdatesAllowed, whatsappUpdatesEnabled } from '../whatsapp-updates.js';
 import { error, handler, json } from './http.js';
 
 /**
@@ -257,7 +257,8 @@ async function settings(request: HttpRequest, _context: InvocationContext) {
   const repository = await getRepository();
   const me = await repository.getUserById(user.id);
   if (!me) return error(404, 'not_found', 'No such account.');
-  return json(200, { prefs: prefsOf(me.notificationPrefs) });
+  // Whether WhatsApp sending is set up here at all: off, the app shows no switch for it.
+  return json(200, { prefs: prefsOf(me.notificationPrefs), whatsappUpdates: whatsappUpdatesEnabled() });
 }
 
 /**
@@ -294,6 +295,9 @@ async function saveSettings(request: HttpRequest, _context: InvocationContext) {
   }
   if (body.whatsappUpdatesOff !== undefined && typeof body.whatsappUpdatesOff !== 'boolean') {
     return error(400, 'invalid_settings', 'WhatsApp updates are on or off.');
+  }
+  if (body.whatsappUpdatesOff === false && !whatsappUpdatesEnabled()) {
+    return error(400, 'whatsapp_updates_unavailable', 'WhatsApp updates are not available yet.');
   }
   if (body.whatsappUpdatesOff === false && body.whatsappConsent !== true) {
     return error(400, 'consent_required', 'Agree to get shipment updates on WhatsApp to turn them on.');

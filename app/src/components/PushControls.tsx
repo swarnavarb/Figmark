@@ -200,10 +200,16 @@ export function PushCard() {
 function PhoneSettings({ on }: { on: boolean }) {
   const toast = useToast();
   const [prefs, setPrefs] = useState<NotificationPrefs | null>(null);
+  // WhatsApp sending is not set up everywhere; until it is, there is no switch for it.
+  const [whatsappUpdates, setWhatsappUpdates] = useState(false);
 
   useEffect(() => {
     let live = true;
-    void api.notificationSettings().then((result) => live && setPrefs(result.prefs)).catch(() => undefined);
+    void api.notificationSettings().then((result) => {
+      if (!live) return;
+      setPrefs(result.prefs);
+      setWhatsappUpdates(result.whatsappUpdates === true);
+    }).catch(() => undefined);
     return () => {
       live = false;
     };
@@ -267,7 +273,7 @@ function PhoneSettings({ on }: { on: boolean }) {
         <input type="checkbox" role="switch" className="phoneprefs__switch"
           checked={!prefs.shopMessagesOff} onChange={() => void save({ shopMessagesOff: !prefs.shopMessagesOff })} />
       </label>
-      <label className="phoneprefs__row">
+      {whatsappUpdates && <label className="phoneprefs__row">
         <span>
           Shipment updates on WhatsApp
           <span className="faint phoneprefs__hint">
@@ -280,7 +286,7 @@ function PhoneSettings({ on }: { on: boolean }) {
           onChange={() => void save(prefs.whatsappUpdatesOff
             ? { whatsappUpdatesOff: false, whatsappConsent: true }
             : { whatsappUpdatesOff: true })} />
-      </label>
+      </label>}
     </div>
   );
 }
