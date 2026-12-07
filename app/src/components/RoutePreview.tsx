@@ -10,6 +10,7 @@ import { StepButton, buttonStateAt, timelineButtons } from './StepActs';
 import type { Shipment } from './ShipDialog';
 import { daysLeftRange, rangeForStep, type StepDayRanges } from '@shared/step-days';
 import { DaysChip } from './StepDays';
+import { AwayLine, ReadyPanel, type Remind } from './ReadyStrip';
 
 type Vars = { origin?: string | null; destination?: string | null };
 
@@ -19,6 +20,11 @@ type Action = { kind: 'item'; key: string; shipment?: Shipment } | { kind: 'lot'
 const SAMPLE_LOT = { id: 'lot_sample', name: 'October run', number: 'W4F889' };
 const SAMPLE_SHIPMENT: Shipment = { courier: 'Delhivery', awb: '1234567890' };
 const DAY = 24 * 60 * 60 * 1000;
+/** The sample order's money: its price, and the advance the history says came in. */
+const SAMPLE_TOTAL = 249900;
+const SAMPLE_ADVANCE = 84000;
+const SAMPLE_TEXT = 'Hi Asha, your Labubu Big Into Energy is ready to go out. ₹1,659 is still due - please pay it so we can '
+  + 'dispatch it to you. Thank you! - Your shop';
 
 /**
  * A route tried on a pretend order before it is saved.
@@ -44,6 +50,10 @@ export function RoutePreview({ steps, joinAt, leaveAt, vars, days }: {
   /** The walkthrough: which of its cards is showing, or null when it is closed. */
   const [tour, setTour] = useState<number | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  /** The sample's Ready to dispatch, slid or not, where the route has no button of its own for it. */
+  const [readyLocal, setReadyLocal] = useState(false);
+  /** Whether Asha has paid the rest: the preview's stand-in for a real payment. */
+  const [paidUp, setPaidUp] = useState(false);
 
   const hasLot = joinAt < leaveAt;
   const { ticks, lotStep, shipment } = replay(done);
@@ -84,7 +94,40 @@ export function RoutePreview({ steps, joinAt, leaveAt, vars, days }: {
   function reset() {
     setDone([]);
     setSaid(null);
+    setReadyLocal(false);
+    setPaidUp(false);
   }
+
+  /* The customer's Ready to dispatch, as a real lot shows it under their name.
+     Arrived as the server counts it: checked in at the destination, or the
+     crate has made its last move. */
+  const readyKey = steps.some((step) => stepTickKey(step) === 'ready_to_dispatch') ? 'ready_to_dispatch' : null;
+  const arrived = !hasLot || pressed('india_received') || lotStep >= leaveAt - 1;
+  const isReady = readyKey ? pressed(readyKey) : readyLocal;
+  const gone = pressed('dispatched') || pressed('delivered');
+  const dueMinor = paidUp ? 0 : SAMPLE_TOTAL - SAMPLE_ADVANCE;
+  const sampleRow = {
+    id: 'ord_sample', itemName: 'Labubu Big Into Energy', currency: 'INR', outstandingMinor: dueMinor,
+    readyAt: isReady ? new Date().toISOString() : null, arrived, lotCrew: null, serial: buttons,
+  };
+  function sampleReady(_ids: string[], on: boolean) {
+    if (readyKey) {
+      if (pressed(readyKey) !== on) act({ kind: 'item', key: readyKey });
+    } else {
+      setReadyLocal(on);
+    }
+    setSaid(on ? '✓ Ready to dispatch - on a real lot your handler is told they can send it.' : '↩ Held back again.');
+  }
+  /* Notify, pretend: the same popup and words, and nothing leaves. */
+  const sampleRemind: Remind = {
+    draft: async () => ({
+      draft: true, text: SAMPLE_TEXT, button: { label: 'View order & pay' }, owedMinor: dueMinor, currency: 'INR', via: 'message', tooSoon: false,
+    }),
+    send: async () => {
+      setSaid('🔔 On a real order Asha gets this in her chat, with a View order & pay button. Nothing was sent.');
+      return { via: 'message', thread: null };
+    },
+  };
 
   /* The walkthrough: card k explains the k-th press and lights up its button;
      its Next presses it. Going back replays everything before it. */
@@ -142,10 +185,24 @@ export function RoutePreview({ steps, joinAt, leaveAt, vars, days }: {
             <span className="rsprev__photo" aria-hidden="true">🧸</span>
             <span className="rsprev__who">
               <b>Labubu Big Into Energy</b>
-              <span className="faint">Sold to Asha · ₹2,499 · Paid</span>
+              <span className="faint">
+                Sold to Asha · ₹2,499 · {dueMinor > 0 ? <>₹1,659 due{' '}
+                  <button type="button" className="linkbtn rsprev__pay" onClick={() => {
+                    setPaidUp(true);
+                    setSaid('💳 Asha paid the rest - on a real order, when you confirm her payment.');
+                  }}>Mark paid</button></> : 'Paid'}
+              </span>
             </span>
             <span className="badge badge--accent">Sample</span>
           </div>
+          {/* The customer's strip, exactly as on a lot: one line until it arrives, then the slide and Notify. */}
+          {!gone && (
+            <div className="rsprev__ready">
+              {arrived || isReady
+                ? <ReadyPanel rows={[sampleRow]} buyerName="Asha" busy={false} onReady={sampleReady} remind={sampleRemind} />
+                : <AwayLine rows={[sampleRow]} />}
+            </div>
+          )}
           <SerialButtons fold shipHere buttons={buttons} busy={false}
             who={{ itemName: 'Labubu Big Into Energy', buyerName: 'Asha' }}
             stepOf={{ at: current, of: steps.length }}
