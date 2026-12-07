@@ -29,7 +29,6 @@ import { error, handler, json } from './http.js';
  * Reading a chat is recorded in the audit trail.
  */
 
-type Repo = Awaited<ReturnType<typeof getRepository>>;
 
 async function operator(request: HttpRequest) {
   return (await getAuthService()).requireCapability(request, ['admin']);

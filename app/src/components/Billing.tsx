@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  PRO_FEATURES, bandFor, bandWords, gstSplit, isProActive, platformFee,
+  PRO_FEATURES, bandFor, bandWords, gstSplit, platformFee,
   type FeeKind, type Pricing, type ProFeatureId,
 } from '@shared/billing';
 import type { PrimeStatus } from '@shared/prime';
@@ -205,11 +205,6 @@ export function CreditChip({ storeId, inline = false }: { storeId: string | null
   );
 }
 
-/** After a purchase spends credit, the corner reads again. */
-export function forgetStoreCredit(): void {
-  creditRead = null;
-}
-
 /* ── The platform fee, under a price ─────────────────────────────────────── */
 
 /**
@@ -218,7 +213,6 @@ export function forgetStoreCredit(): void {
  */
 export function FeeHint({ kind, priceMinor, perKg = false }: { kind: FeeKind; priceMinor?: number; perKg?: boolean }) {
   const pricing = usePricing();
-  const { user } = useSession();
   if (!pricing) return null;
   const gst = pricing.gst.enabled && pricing.gst.applyTo.platform ? { rateBp: pricing.gst.rateBp, mode: pricing.gst.mode } : null;
   const gstNote = gst ? ` ${gst.mode === 'inclusive' ? 'incl.' : '+'} ${gst.rateBp / 100}% GST` : '';
@@ -276,12 +270,6 @@ export function FeeLockBanner({ owner }: { owner?: { feeLock?: { overdueMinor: n
       {mine && <Link to="/fees" className="btn btn--sm">Pay now</Link>}
     </div>
   );
-}
-
-/** Whether this account is Pro right now, from the session: for its own badge. */
-export function useIAmPro(): boolean {
-  const { user } = useSession();
-  return isProActive(user?.pro ?? null);
 }
 
 /* ── Flagged for cancelling too often ────────────────────────────────────── */

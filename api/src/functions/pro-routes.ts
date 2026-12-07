@@ -193,46 +193,6 @@ async function costs(request: HttpRequest, _context: InvocationContext) {
 }
 
 /**
- * POST /api/me/orders/{id}/costs - one order's own cost steps, per unit, as
- * typed into the profit book; `steps: null` goes back to the item's costs.
- *
- * Kept on the item, keyed by order, because the item is where costs already
- * live out of a buyer's sight - the order itself is read by the buyer.
- */
-async function saveOrderCosts(request: HttpRequest, _context: InvocationContext) {
-  const { repository, shopId } = await open(request);
-  if (!shopId) return error(403, 'forbidden', 'You cannot change the costs for that shop.');
-  const order = await repository.getOrder(request.params.id ?? '');
-  if (!order || order.sellerId !== shopId) return error(404, 'not_found', 'No such order in this shop.');
-  const listing = await repository.getListing(order.listingId);
-  if (!listing || listing.sellerId !== shopId) return error(404, 'not_found', 'That order’s item is gone.');
-
-  let body: { steps?: unknown };
-  try {
-    body = (await request.json()) as typeof body;
-  } catch {
-    return error(400, 'invalid_body', 'Request body must be JSON.');
-  }
-  const now = new Date().toISOString();
-  const orderCosts = { ...(listing.orderCosts ?? {}) };
-  if (body.steps === null) {
-    delete orderCosts[order.id];
-  } else {
-    let sheet: ItemCostSheet | null;
-    try {
-      sheet = cleanCostSheet({ steps: body.steps }, now, bookFigures(order, listing).unitPriceMinor / 100);
-    } catch (err) {
-      return error(400, 'invalid_sheet', (err as Error).message);
-    }
-    // No steps at all is a real answer for one order: it cost nothing more.
-    orderCosts[order.id] = sheet?.steps ?? [];
-  }
-  const saved = await repository.updateListing({ ...listing, orderCosts, updatedAt: now });
-  const own = saved.orderCosts?.[order.id];
-  return json(200, { orderId: order.id, own: Boolean(own), steps: own ?? saved.costSheet?.steps ?? [] });
-}
-
-/**
  * POST /api/me/order-costs - several orders' costs in one go: a supplier paid
  * once for many items, split across them, or an undo of a change that touched
  * many. Body `{ changes: [{ orderId, steps?, book? }] }`, `steps: null` for back
@@ -790,7 +750,6 @@ async function nudge(request: HttpRequest, _context: InvocationContext) {
 
 export const costsRoute = handler(costs);
 export const saveCostSheetRoute = handler(saveCostSheet);
-export const saveOrderCostsRoute = handler(saveOrderCosts);
 export const saveOrderCostsBatchRoute = handler(saveOrderCostsBatch);
 export const deepRoute = handler(deep);
 export const salesReportRoute = handler(sales);
@@ -799,9 +758,6 @@ export const nudgeRoute = handler(nudge);
 app.http('me-costs', { authLevel: 'anonymous', methods: ['GET'], route: 'me/costs', handler: costsRoute });
 app.http('me-cost-sheet', {
   authLevel: 'anonymous', methods: ['POST'], route: 'me/listings/{id}/cost-sheet', handler: saveCostSheetRoute,
-});
-app.http('me-order-costs', {
-  authLevel: 'anonymous', methods: ['POST'], route: 'me/orders/{id}/costs', handler: saveOrderCostsRoute,
 });
 app.http('me-order-costs-batch', {
   authLevel: 'anonymous', methods: ['POST'], route: 'me/order-costs', handler: saveOrderCostsBatchRoute,

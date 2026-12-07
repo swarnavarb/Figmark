@@ -231,11 +231,6 @@ export async function secondOpinion(
   }
 }
 
-/** The opinion already given for a photo, without asking again. */
-export async function opinionOf(repository: Repo, blob: string): Promise<ItemCount | null> {
-  return (await stored(repository, blob))?.opinion ?? null;
-}
-
 /** `secondOpinion`, or null once `ms` have passed (it carries on, and is kept for publishing). */
 export async function opinionWithin(ms: number, ask: Promise<ItemCount | null>): Promise<ItemCount | null> {
   let timer: NodeJS.Timeout | undefined;

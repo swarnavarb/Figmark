@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
-import { LOT_STAGES, LOT_STAGE_LABELS, ORDER_CHECKPOINTS, type LotStage, type OrderCheckpoint } from '../../../shared/enums.js';
+import { ORDER_CHECKPOINTS, type OrderCheckpoint } from '../../../shared/enums.js';
 import { byCustomer, tally } from '../../../shared/board.js';
 import { hasAnyCapability } from '../../../shared/capabilities.js';
 import { can } from '../../../shared/stores.js';
@@ -8,7 +8,7 @@ import { TAGGED_ROLES, crewMayPress, crewSlots, hasArrived, photosFor, readyGate
 import { preLotRouteOf } from '../../../shared/templates.js';
 import {
   atSellerYet, coarseStage, currentStepOf, lotNo, lotNumberFrom, normaliseSteps,
-  itemStepOn, joinIndexOf, lotEndIndex, lotOffset, routeJoinsLot, routeOf, stepForStage, stepTickKey, triggeredStep,
+  itemStepOn, joinIndexOf, lotOffset, routeJoinsLot, routeOf, stepTickKey, triggeredStep,
   type LotRoute, type RouteStep, type StageIcon, type StepSide, type StepTrigger, ticksOf
 } from '../../../shared/routes.js';
 import { COUNTRIES } from '../../../shared/countries.js';
@@ -27,7 +27,7 @@ import { AuthError } from '../auth/errors.js';
 import { getAuthService } from '../auth/index.js';
 import { bookingFor, forwarderWorks } from '../service-access.js';
 import { getRepository } from '../data/index.js';
-import { mapLimit, tellLot } from '../data/lot-view.js';
+import { mapLimit } from '../data/lot-view.js';
 import {
   afterDelivered, deliver, dropFromCollection, isDeliveryLocked, lockedReason, syncLotDelivery, undeliver,
 } from '../delivery.js';
@@ -35,7 +35,7 @@ import { autoReleaseDays } from '../settings.js';
 import { offersAffiliate } from '../affiliate.js';
 import { linkDiscountMinor } from '../../../shared/affiliate.js';
 import { storeTag } from '../../../shared/storefront.js';
-import { capital, notify, notifyBuyers } from './notify.js';
+import { notify, notifyBuyers } from './notify.js';
 import { messageFromShop } from './message-routes.js';
 import { threadIdFor } from '../../../shared/handles.js';
 import { orderMoney, rupees } from '../../../shared/payments.js';
@@ -655,95 +655,6 @@ async function assignToLot(request: HttpRequest, _context: InvocationContext) {
   return json(200, { changed });
 }
 
-/**
- * POST /api/lots/{id}/stage - advance the lot one stage.
- *
- * The write that matters: it appends to the lot's history *and* to every order
- * inside it, which is what the buyer's tracking reads. Appending rather than
- * recomputing is what stops a re-tagged item rewinding someone's timeline.
- */
-async function advanceStage(request: HttpRequest, _context: InvocationContext) {
-  const id = request.params.id;
-  if (!id) return error(400, 'invalid_request', 'A lot id is required.');
-  const { lot, userId } = await ownedLot(request, id);
-
-  let body: { stage?: LotStage; note?: string };
-  try {
-    body = (await request.json()) as typeof body;
-  } catch {
-    return error(400, 'invalid_body', 'Request body must be JSON.');
-  }
-
-  const target = body.stage;
-  if (!target || !LOT_STAGES.includes(target)) {
-    return error(400, 'invalid_stage', 'Unknown stage.');
-  }
-  if (LOT_STAGES.indexOf(target) <= LOT_STAGES.indexOf(lot.stage)) {
-    return error(409, 'stage_not_forward', 'A lot can only move forward through its stages.');
-  }
-  // A landed lot is unpacked and its items go out one by one, so the crate is
-  // never "delivered" as a whole: each item is, and the lot closes itself once
-  // the last of them has.
-  if (target === 'delivered' || stepForStage(routeOf(lot), target) > lotEndIndex(routeOf(lot))) {
-    return error(
-      409,
-      'deliver_individually',
-      'After a lot is unpacked each item is dispatched and delivered on its own. Mark the items delivered one by one.',
-    );
-  }
-
-  // One lot, one position. This route names a stage and the route screen names
-  // a step, and they are two doors onto the same thing: a lot advanced through
-  // here without moving its step would read as still at the start, and every
-  // buyer in it would be told nothing had happened.
-  const route = routeOf(lot);
-  const step = stepForStage(route, target);
-  const now = new Date().toISOString();
-  const event: StageEvent = {
-    stage: target,
-    step: route.steps[step]?.name,
-    enteredAt: now,
-    note: body.note?.trim() || null,
-    recordedBy: userId,
-  };
-
-  // The lot alone: every order still riding in it reads the move off the lot
-  // (data/lot-view.ts). Called-off orders stay as they are, and an item
-  // already delivered on its own has left the crate - the crate's later news
-  // is not about it.
-  const repository = await getRepository();
-  const updated = await repository.updateLot({
-    ...lot,
-    stage: target,
-    currentStep: step,
-    ...tellLot(lot, event, { moved: true }),
-    updatedAt: now,
-  });
-
-  const orders = (await repository.listOrdersForLot(lot.id))
-    .filter((order) => !isStopped(order.status) && order.status !== 'delivered');
-
-  // Every buyer in the lot, in one go. This is the notification the whole
-  // product is really for: twenty people paid for one shipment weeks ago and
-  // have no way of knowing it cleared customs unless somebody tells them.
-  // Without this they ask the seller one at a time, which is the conversation
-  // the channel exists to stop happening twenty times.
-  // To their own order rather than to the lot, which is the seller's view of
-  // it and shows them everybody else's purchases.
-  await notifyBuyers(
-    repository,
-    orders,
-    ({ items, shop }) => ({
-      kind: 'lot_moved',
-      title: `${capital(items)} from ${shop}: ${LOT_STAGE_LABELS[target]}`,
-      body: `Travelling with ${lot.name}. Tap to see where it is.`,
-    }),
-    { except: lot.sellerId, track: lot.id },
-  );
-
-  return json(200, { lot: updated, ordersUpdated: orders.length });
-}
-
 /** POST /api/lots/{id}/tracking - record the forwarder's tracking reference. */
 async function setTracking(request: HttpRequest, _context: InvocationContext) {
   const id = request.params.id;
@@ -1091,49 +1002,6 @@ export async function lotsStoreFor(
   const owner = await repository.getUserById(storeId);
   if (!owner?.sellerProfile) return null;
   return can(owner, user.id, 'lots') ? owner.id : null;
-}
-
-/**
- * GET /api/me/lots/board - the tracking screen.
- *
- * One card per lot, with the counts it is read by. Every number is derived from
- * the orders in the lot rather than stored on it, so a card can never claim
- * progress the items themselves have not made.
- */
-async function lotsBoard(request: HttpRequest, _context: InvocationContext) {
-  const auth = await getAuthService();
-  const user = await auth.requireCapability(request, ['sell']);
-
-  const sellerId = await lotsStoreFor(request, user, request.query.get('store') ?? undefined);
-  if (!sellerId) return error(403, 'forbidden', 'You cannot work the lots in that store.');
-
-  const repository = await getRepository();
-  const lots = await repository.listLots({ sellerId });
-
-  const cards = await Promise.all(
-    lots.map(async (lot) => {
-      const orders = await repository.listOrdersForLot(lot.id);
-      return {
-        lot: {
-          id: lot.id,
-          name: lot.name,
-          stage: lot.stage,
-          status: lot.status,
-          origin: lot.origin ?? '',
-          estimatedDispatchAt: lot.estimatedDispatchAt,
-          updatedAt: lot.updatedAt,
-        },
-        tally: tally(orders),
-      };
-    }),
-  );
-
-  // Most recently touched first: the lot that just moved is the lot being
-  // worked, which is what the board is for. Creation order would put a quiet
-  // old lot above the one filling up right now.
-  cards.sort((a, b) => b.lot.id.localeCompare(a.lot.id));
-  cards.sort((a, b) => (a.lot.updatedAt < b.lot.updatedAt ? 1 : -1));
-  return json(200, { lots: cards });
 }
 
 /**
@@ -1642,7 +1510,6 @@ async function paymentReminder(request: HttpRequest, _context: InvocationContext
   return json(200, { sent: true, via: 'bell', thread: null });
 }
 
-export const lotsBoardRoute = handler(lotsBoard);
 export const lotBoardRoute = handler(lotBoard);
 export const setCheckpointRoute = handler(setCheckpoint);
 export const setCheckpointsRoute = handler(setCheckpoints);
@@ -1651,7 +1518,6 @@ export const myLotsRoute = handler(myLots);
 export const createLotRoute = handler(createLot);
 export const lotContentsRoute = handler(lotContents);
 export const assignToLotRoute = handler(assignToLot);
-export const advanceStageRoute = handler(advanceStage);
 export const setTrackingRoute = handler(setTracking);
 export const setCrewRoute = handler(setCrew);
 export const updateLotDetailsRoute = handler(updateLotDetails);
@@ -1663,10 +1529,8 @@ app.http('me-lots', { ...anon, methods: ['GET'], route: 'me/lots', handler: myLo
 app.http('lot-create', { ...anon, methods: ['POST'], route: 'lots', handler: createLotRoute });
 app.http('lot-contents', { ...anon, methods: ['GET'], route: 'lots/{id}/contents', handler: lotContentsRoute });
 app.http('lot-assign', { ...anon, methods: ['POST'], route: 'lots/{id}/assign', handler: assignToLotRoute });
-app.http('lot-stage', { ...anon, methods: ['POST'], route: 'lots/{id}/stage', handler: advanceStageRoute });
 app.http('lot-tracking', { ...anon, methods: ['POST'], route: 'lots/{id}/tracking', handler: setTrackingRoute });
 app.http('lot-details', { ...anon, methods: ['POST'], route: 'lots/{id}/details', handler: updateLotDetailsRoute });
-app.http('lots-board', { ...anon, methods: ['GET'], route: 'me/lots/board', handler: lotsBoardRoute });
 app.http('lot-board', { ...anon, methods: ['GET'], route: 'lots/{id}/board', handler: lotBoardRoute });
 app.http('order-checkpoint', { ...anon, methods: ['POST'], route: 'orders/{id}/checkpoint', handler: setCheckpointRoute });
 app.http('order-checkpoints', { ...anon, methods: ['POST'], route: 'orders/checkpoints', handler: setCheckpointsRoute });

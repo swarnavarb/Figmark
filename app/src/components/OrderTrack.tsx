@@ -1,6 +1,6 @@
 import type { ReactNode, CSSProperties } from 'react';
 import type { Order } from '@shared/models';
-import { renderStepText, type RouteStep, type StageIcon } from '@shared/routes';
+import { type RouteStep, type StageIcon } from '@shared/routes';
 import { settledHistory } from '@shared/fulfilment';
 import { formatDateOrdinal, timeAgo } from '../format';
 import { ShipmentChip } from './OrderStatus';

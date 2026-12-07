@@ -139,16 +139,6 @@ async function create(request: HttpRequest, _context: InvocationContext) {
   return json(201, { report });
 }
 
-/** GET /api/reports/mine - what this person has disputed or asked to validate, and what came of it. */
-async function mine(request: HttpRequest, _context: InvocationContext) {
-  const auth = await getAuthService();
-  const user = await auth.requireAuth(request);
-  const reports = (await loadReports(await getRepository()))
-    .filter((report) => report.reporterId === user.id)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  return json(200, { reports });
-}
-
 async function operator(request: HttpRequest) {
   const auth = await getAuthService();
   return auth.requireCapability(request, ['admin']);
@@ -449,7 +439,6 @@ async function resolve(request: HttpRequest, _context: InvocationContext) {
 }
 
 export const reportCreateRoute = handler(create);
-export const reportMineRoute = handler(mine);
 export const opsReportsRoute = handler(queue);
 export const opsPhotoLearningRoute = handler(photoLearning);
 export const opsPhotoCorrectRoute = audited('photo.correct', handler(correctCase));
@@ -459,7 +448,6 @@ export const opsReportResolveRoute = audited('report.resolve', handler(resolve))
 
 const anon = { authLevel: 'anonymous' } as const;
 app.http('reports-create', { ...anon, methods: ['POST'], route: 'reports', handler: reportCreateRoute });
-app.http('reports-mine', { ...anon, methods: ['GET'], route: 'reports/mine', handler: reportMineRoute });
 app.http('ops-reports', { ...anon, methods: ['GET'], route: 'ops/reports', handler: opsReportsRoute });
 app.http('ops-photo-learning', { ...anon, methods: ['GET'], route: 'ops/photo-learning', handler: opsPhotoLearningRoute });
 app.http('ops-photo-correct', { ...anon, methods: ['POST'], route: 'ops/photo-cases/{listingId}/correct', handler: opsPhotoCorrectRoute });

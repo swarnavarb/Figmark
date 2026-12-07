@@ -34,16 +34,6 @@ import { orderTotalMinor } from './service-stores.js';
  */
 export const DEFAULT_AUTO_RELEASE_DAYS = 10;
 
-/**
- * Days a blind review stays hidden when only one side has written.
- *
- * Two-sided rating is worthless if the second person can read the first: the
- * honest review gets answered with a retaliatory one. So neither is visible
- * until both are in, and this window stops a review being buried forever by a
- * counterparty who simply never writes theirs.
- */
-export const REVIEW_REVEAL_DAYS = 14;
-
 
 export type OrderAction =
   | 'pay' | 'settle_claim' | 'confirm' | 'dispute' | 'review' | 'reject' | 'pay_more' | 'refund_credit'

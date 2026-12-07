@@ -68,11 +68,6 @@ await check('a lot pays per item in it, the price shared out', () => {
   // Shares in whole paise (333, 334, 334) add back up, and each is rounded on its own.
   assert.equal(B.saleFee({ ...terms, feeBands: [{ upToMinor: null, mode: 'percent', value: 1_000 }] }, { amountMinor: 1_001, units: 3 }).totalMinor, 33 * 3);
 });
-await check('saying fewer than the photo shows does not lower the count', () => {
-  assert.equal(P.chargedUnits(3, 12), 12);
-  assert.equal(P.chargedUnits(15, 12), 15);
-  assert.equal(P.chargedUnits(4, 0), 4);
-});
 await check('pieces need a title, a price and a place; ids are made when missing', () => {
   const box = [0.1, 0.1, 0.2, 0.3];
   assert.ok('error' in P.cleanPieces([{ title: 'One', priceMinor: 10_000, boxes: [box] }]), 'one piece is not a group');

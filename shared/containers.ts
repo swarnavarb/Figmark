@@ -268,36 +268,6 @@ export const CONTAINERS = {
 
 export const CONTAINER_LIST: ContainerDefinition[] = Object.values(CONTAINERS);
 
-/**
- * Containers the schema no longer defines, which still count towards the
- * 25-container ceiling until they are deleted from the database.
- *
- * `npm run azure:provision` copies whatever is still live out of each one and
- * then deletes it, before it creates anything new - so the slot is free by the
- * time the container that replaces it is created.
- */
-/**
- * Containers whose data has no further use: dropped, contents and all, the
- * next time the API starts - before any new container is created, since the
- * database holds at most 25. `pledges` held the free "I'm in" pledges of the
- * first group pre-orders, removed in favour of the waitlist.
- */
-export const DROPPED_CONTAINERS = ['pledges'] as const;
-
-export const RETIRED_CONTAINERS = [
-  {
-    name: 'sessions',
-    /** Where its rows went. */
-    movedTo: 'siteContent',
-    /**
-     * Revocations are copied under `revoked:<digest>` with what is left of
-     * their TTL. Rate-limit counters are not copied: each is a window of at
-     * most a day that simply starts again.
-     */
-    revocationPrefix: 'revoked:',
-  },
-] as const;
-
 /** Blob container holding listing and condition photos. */
 export const PHOTO_CONTAINER_NAME = 'listing-photos';
 /**

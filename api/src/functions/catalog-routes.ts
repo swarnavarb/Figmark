@@ -63,7 +63,7 @@ import { ALLOWED_TYPES, MAX_PHOTO_BYTES } from './template-routes.js';
 import { thumbNameOf } from '../storage/types.js';
 import { sniffImageType } from '../storage/sanitize.js';
 import {
-  MAX_REGIONS, coversNamed, cropPixels, detectItems, overlapOfBoxes, isolatedFingerprints, itemColour, printsOfPixels, readBox, regionFingerprint, storedPrints,
+ coversNamed, cropPixels, overlapOfBoxes, isolatedFingerprints, itemColour, printsOfPixels, readBox, regionFingerprint, storedPrints,
   storedPrintsAt, tiltedFingerprints,
 } from '../image-hash.js';
 import { decodeJpeg, encodeJpeg, type Raw } from '../storage/compress.js';
@@ -74,7 +74,7 @@ import {
 import { alreadyRead, everListed, findSales, onSale, type PhotoSales } from '../photo-sales.js';
 import { announceFirstDibs, firstDibsView, holdView, restockView, startFirstDibs, tellHoldsLapsed, tellPriceDropped, tellRestocked } from './stock-alert-routes.js';
 import { tooFast, clientIp } from '../rate-limit.js';
-import { describeItems, describePhoto, visionAvailable, type PhotoDescription } from '../vision.js';
+import { describePhoto, visionAvailable, type PhotoDescription } from '../vision.js';
 import { refreshIdentity } from '../shop-identity.js';
 import { refreshIfStale } from '../seller-stats.js';
 import { isViewSource, searchTerm } from '../../../shared/seller-data.js';

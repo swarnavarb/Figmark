@@ -14,12 +14,6 @@ export type ShippingMode = 'per_item' | 'flat' | 'by_quantity';
 /** The most steps a seller can set. */
 export const MAX_SHIPPING_BANDS = 5;
 
-export const SHIPPING_MODE_LABELS: Record<ShippingMode, string> = {
-  per_item: 'Same for each piece',
-  flat: 'One charge, any quantity',
-  by_quantity: 'Set by quantity',
-};
-
 export function shippingModeOf(bands: readonly number[] | null | undefined): ShippingMode {
   if (!bands || bands.length === 0) return 'per_item';
   return bands.length === 1 ? 'flat' : 'by_quantity';

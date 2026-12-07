@@ -6,7 +6,7 @@ import {
 } from '../../shared/disputes.js';
 import type { ContentReport, ReportTarget } from '../../shared/moderation.js';
 import type {
-  CommunityStanding, Dispute, DisputeRound, DisputeSanction, FeePayment, Order, User, NotificationKind,
+  CommunityStanding, Dispute, DisputeRound, DisputeSanction, FeePayment, Order, User,
 } from '../../shared/models.js';
 import { splitFee, type MarketSettings } from '../../shared/settings.js';
 import { gstFor, gstSplit, type GstTerms } from '../../shared/billing.js';
@@ -17,7 +17,6 @@ import { marketSettings } from './settings.js';
 import { appendToLog, readLog, withinBudget } from './site-log.js';
 import { notify } from './functions/notify.js';
 import { AuthError } from './auth/errors.js';
-import { config } from './config.js';
 
 /** A refusal thrown from deep in a flow, answered like any other by the route's handler. */
 export class Refusal extends AuthError {}

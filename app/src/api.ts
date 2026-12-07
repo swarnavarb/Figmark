@@ -6,7 +6,7 @@ import type { PayoutSummary } from '@shared/payouts';
 import type { DnaAsk, DnaCheck, DnaLinkKind, DnaManage, DnaSummary, DnaView } from '@shared/dna';
 import type { DayRange, DaySource, ShopDays } from '@shared/step-days';
 import type { LotCostKey, LotSplit } from '@shared/lot-costs';
-import type { CancelFlag, CancelSettings, CancelStats, FeeSettlement, FeeStatement, GiftMethod, GiverKind, PlatformFees, Pricing, ProFeatureId, ProGrant, ProPlan, ProVoucherPreview, StoreGift } from '@shared/billing';
+import type { CancelFlag, FeeSettlement, FeeStatement, GiftMethod, GiverKind, PlatformFees, Pricing, ProFeatureId, ProGrant, ProPlan, ProVoucherPreview, StoreGift } from '@shared/billing';
 import type { CardProgress, IssuedReward, LoyaltyApplied, LoyaltyCard, LoyaltyReward, LoyaltySettings } from '@shared/loyalty';
 import type { StoreInsights } from '@shared/service-insights';
 import type { AppliedOffer, ListingOffer } from '@shared/offers';
@@ -53,7 +53,6 @@ import type {
   PollStyle,
 } from '@shared/social';
 import type { CommunityAction } from '@shared/disputes';
-import type { MarketSettings } from '@shared/settings';
 import type { Allocation, OrderMoney } from '@shared/payments';
 import type { QuestView, StickerView } from '@shared/quest';
 import type { BoardInfo, BoardScope, BoardView } from '@shared/boards';
@@ -1359,8 +1358,6 @@ export interface CommunityStanding {
   flags: { disputeId: string; message: string; at: string }[];
   disputes: { won: number; lost: number; settled: number };
 }
-
-export type PublicSettings = Omit<MarketSettings, 'updatedAt' | 'updatedBy'>;
 
 export interface SalesResponse {
   credits: ShopCredit[];
@@ -3210,7 +3207,6 @@ export const api = {
   giftsReceived: () => request<{ gifts: StoreGift[] }>('/me/gifts/received'),
   answerGift: (id: string, arrived: boolean) => post<{ status: StoreGift['status'] }>(`/me/gifts/${encodeURIComponent(id)}/answer`, { arrived }),
   myStoreCredit: () => request<{ credits: { storeId: string; storeName: string; leftMinor: number }[] }>('/me/store-credit'),
-  myCancels: () => request<{ stats: CancelStats; limit: CancelSettings; flag: CancelFlag | null; directPaused: boolean }>('/me/cancels'),
   appealCancels: (text: string) => post<{ flag: CancelFlag }>('/me/cancels/appeal', { text }),
   shopLoyalty: (ownerId: string, listingId?: string) =>
     request<ShopLoyalty>(`/loyalty/shop/${encodeURIComponent(ownerId)}${listingId ? `?listing=${encodeURIComponent(listingId)}` : ''}`),
@@ -3601,12 +3597,6 @@ export const api = {
     post<{ order: Order }>(`/orders/${encodeURIComponent(orderId)}/commission/act`, body),
   serviceDirectory: (kind: ServiceKind, q?: string) =>
     request<ServiceDirectory>(`/services/${encodeURIComponent(kind)}${q ? `?q=${encodeURIComponent(q)}` : ''}`),
-  offerService: (body: {
-    kind: 'forwarder' | 'handler';
-    companyName?: string; description?: string; places?: string[];
-    contactEmail?: string; contactPhone?: string; perParcelFeeMinor?: number | null;
-    listed?: boolean;
-  }) => post<{ kind: ServiceKind; profile: unknown }>('/me/service', body),
   consignments: () => request<{ consignments: ConsignmentRow[] }>('/me/service/consignments'),
   distribution: () => request<{ lots: DistributionRow[] }>('/me/service/distribution'),
   distributionLot: (id: string) =>
@@ -3705,7 +3695,6 @@ export const api = {
   /** Every shop carrying one tag. */
   shopsByTag: (slug: string) =>
     request<{ tag: { key: string; label: string }; shops: ShopCard[] }>(`/shop-tags/${encodeURIComponent(slug)}`),
-  similarShops: (id: string) => request<{ shops: ShopCard[] }>(`/shops/${encodeURIComponent(id)}/similar`),
   /** Shops to follow, from what this buyer likes and buys. */
   shopsForYou: () => request<{ shops: ShopCard[]; basis: string[] }>('/shops/for-you'),
   /** A shop's tags, most used first, for filling in a listing. */
@@ -3852,7 +3841,6 @@ export const api = {
   /** Every appointed community manager, for the badge beside their name. Public. */
   communityTeam: () => request<{ managers: CommunityTeamMember[] }>('/community/team'),
   communityStanding: (userId: string) => request<CommunityStanding>(`/community/standing/${encodeURIComponent(userId)}`),
-  marketSettings: () => request<PublicSettings>('/settings'),
   reviewOrder: (id: string, rating: number, body: string, photoUrls: string[] = []) =>
     post<{ review: Review }>(`/orders/${encodeURIComponent(id)}/review`, { rating, body, photoUrls }),
   editReview: (id: string, rating: number, body: string, photoUrls?: string[]) =>
@@ -3989,9 +3977,6 @@ export const api = {
     post<{ calc: SavedCalc; calcs: SavedCalc[] }>(`/me/calcs/save${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`, calc),
   deleteCalc: (id: string, storeId?: string) =>
     post<{ calcs: SavedCalc[] }>(`/me/calcs/${encodeURIComponent(id)}/delete${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`, {}),
-  saveOrderCosts: (orderId: string, steps: CostStep[] | null, storeId?: string) =>
-    post<{ orderId: string; own: boolean; steps: CostStep[] }>(
-      `/me/orders/${encodeURIComponent(orderId)}/costs${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`, { steps }),
   /**
    * Several orders' costs at once - a split supplier payment, an undo. `steps: null` is back to the item's.
    * `book` is the profit book's own selling price and quantity - a figure null is back to the order's; the order never changes.
@@ -4026,12 +4011,7 @@ export const api = {
   dataOverview: (days: number, storeId?: string) =>
     request<DataOverview>(`/me/data/overview?days=${days}${storeId ? `&store=${encodeURIComponent(storeId)}` : ''}`),
 
-  socialFeed: (as?: string | null) => request<{ posts: PostCard[] }>(`/social/feed${voice(as)}`),
   trending: (as?: string | null) => request<{ posts: PostCard[] }>(`/social/trending${voice(as)}`),
-  /**
-   * Who you follow, with trending and rising posts mixed in and badged - or,
-   * with `following`, who you follow and nobody else, newest first.
-   */
   /** How many followed posts arrived after `since`, for the "new posts" pill. */
   socialHomeNew: (since: string) =>
     request<{ count: number; names: string[] }>(`/social/home/new?since=${encodeURIComponent(since)}`),
@@ -4093,14 +4073,6 @@ export const api = {
     post<{ want: { id: string; buyerId: string; expiresAt: string }; existing: boolean }>(`/dna/view/${encodeURIComponent(id)}/want`, body),
   topicPosts: (slug: string) =>
     request<{ topic: { key: string; label: string }; posts: PostCard[] }>(`/social/topics/${encodeURIComponent(slug)}`),
-  socialHome: (as?: string | null, before?: string, following = false) => {
-    const query = new URLSearchParams();
-    if (as) query.set('as', as);
-    if (before) query.set('before', before);
-    if (following) query.set('following', '1');
-    const tail = query.toString();
-    return request<{ posts: PostCard[]; next: string | null; lastVisit?: string | null; live?: PostCard[] }>(`/social/home${tail ? `?${tail}` : ''}`);
-  },
   /**
    * The Social tab: who you follow - shops and people - newest first, a small
    * page at a time. `kind` cuts it to one kind of post on the server, so a

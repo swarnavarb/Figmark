@@ -1,7 +1,7 @@
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { tally } from '../../../shared/board.js';
 import { isCancelledLike } from '../../../shared/orders.js';
-import type { FreightLane, HandlerProfile, Lot, Order, User } from '../../../shared/models.js';
+import type { FreightLane, Lot, Order, User } from '../../../shared/models.js';
 import {
   SERVICES,
   SERVICE_ORDER,
@@ -243,86 +243,6 @@ async function serviceDirectory(request: HttpRequest, _context: InvocationContex
 
 /* ── Offering one ──────────────────────────────────────────────────────── */
 
-interface ListingBody {
-  kind?: ServiceKind;
-  companyName?: string;
-  description?: string;
-  /** Forwarder: routes as "Guangzhou → Mumbai". Handler: cities. */
-  places?: string[];
-  contactEmail?: string;
-  contactPhone?: string;
-  perParcelFeeMinor?: number | null;
-  /** False withdraws the entry without deleting the history behind it. */
-  listed?: boolean;
-}
-
-/**
- * POST /api/me/service - put yourself on the handler list, or take yourself off it.
- *
- * Only the kind anyone may offer. A forwarder or an artist applies for a store,
- * and a supplier is named by a shop - none of those is something to sign up for, and
- * letting this route write them would be a way around every one of those rules.
- */
-async function offerService(request: HttpRequest, _context: InvocationContext) {
-  const auth = await getAuthService();
-  const user = await auth.requireAuth(request);
-
-  let body: ListingBody;
-  try {
-    body = (await request.json()) as ListingBody;
-  } catch {
-    return error(400, 'invalid_body', 'Request body must be JSON.');
-  }
-
-  const kind = body.kind;
-  if (kind === 'forwarder') {
-    // A forwarder runs a store now, which opens on approval rather than by
-    // writing yourself onto a list.
-    return error(400, 'apply_instead', 'Apply for a forwarding store from My services.');
-  }
-  if (kind !== 'handler') {
-    return error(400, 'invalid_service', 'You can offer domestic handling here.');
-  }
-
-  const repository = await getRepository();
-  const account = await repository.getUserById(user.id);
-  if (!account) return error(404, 'not_found', 'No such account.');
-
-  const existing = account.handlerProfile;
-  const name = (body.companyName ?? '').trim() || existing?.companyName || account.displayName;
-  const places = (body.places ?? []).map((place) => place.trim()).filter(Boolean);
-
-  // Withdrawing is a flag, not a delete: the lots they have already carried
-  // are somebody else's history too, and it has to keep resolving to a name.
-  const listed = body.listed !== false;
-
-  const profile: HandlerProfile = {
-    companyName: name,
-    directorySlug: existing?.directorySlug ?? slugOf(name, account.id),
-    description: (body.description ?? existing?.description ?? '').trim(),
-    cities: places.length > 0 ? places : (existing?.cities ?? []),
-    contactEmail: (body.contactEmail ?? existing?.contactEmail ?? account.email ?? '').trim(),
-    contactPhone: (body.contactPhone ?? existing?.contactPhone ?? account.phone ?? '').trim(),
-    perParcelFeeMinor:
-      body.perParcelFeeMinor === undefined
-        ? (existing?.perParcelFeeMinor ?? null)
-        : body.perParcelFeeMinor,
-    trust: existing?.trust ?? { score: 0, completedTransactions: 0, disputesLost: 0, computedAt: null },
-    listedInDirectory: listed,
-  };
-  account.handlerProfile = profile;
-
-  account.updatedAt = new Date().toISOString();
-  const saved = await repository.updateUser(account);
-  return json(200, { kind, profile: saved.handlerProfile });
-}
-
-/** A readable slug that cannot collide with another account's. */
-function slugOf(name: string, userId: string): string {
-  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'service';
-  return `${base}-${userId.slice(-6)}`;
-}
-
 /* ── Doing the work ────────────────────────────────────────────────────── */
 
 /** Every lot across every shop that names this account in the given role. */
@@ -483,7 +403,6 @@ async function distributionDetail(request: HttpRequest, _context: InvocationCont
 
 export const servicesHubRoute = handler(servicesHub);
 export const serviceDirectoryRoute = handler(serviceDirectory);
-export const offerServiceRoute = handler(offerService);
 export const consignmentsRoute = handler(consignments);
 export const distributionRoute = handler(distribution);
 export const distributionDetailRoute = handler(distributionDetail);
@@ -494,7 +413,6 @@ app.http('services-hub', { ...anon, methods: ['GET'], route: 'services', handler
 app.http('services-directory', {
   ...anon, methods: ['GET'], route: 'services/{kind}', handler: serviceDirectoryRoute,
 });
-app.http('service-offer', { ...anon, methods: ['POST'], route: 'me/service', handler: offerServiceRoute });
 app.http('service-consignments', {
   ...anon, methods: ['GET'], route: 'me/service/consignments', handler: consignmentsRoute,
 });

@@ -52,8 +52,8 @@ const {
 const { ogRoute, ogCardRoute, linkPreviewRoute } = await import(new URL('og-routes.js', apiRoot));
 const {
   myLotsRoute, createLotRoute, lotContentsRoute, assignToLotRoute,
-  advanceStageRoute, setTrackingRoute, updateLotDetailsRoute, orderTrackingRoute,
-  lotsBoardRoute, lotBoardRoute, setCheckpointRoute, setCheckpointsRoute, paymentReminderRoute,
+  setTrackingRoute, updateLotDetailsRoute, orderTrackingRoute,
+  lotBoardRoute, setCheckpointRoute, setCheckpointsRoute, paymentReminderRoute,
   setCrewRoute,
 } = await import(new URL('fulfilment-routes.js', apiRoot));
 const { suggestPeopleRoute, addOrderPhotoRoute, updateOrderPhotoRoute } = await import(new URL('crew-routes.js', apiRoot));
@@ -63,10 +63,10 @@ const { answerOrdersRoute, batchListingsRoute, listDraftsRoute, saveDraftRoute, 
   await import(new URL('seller-desk-routes.js', apiRoot));
 const { makeTrackLinkRoute, publicTrackingRoute } = await import(new URL('public-track-routes.js', apiRoot));
 const {
-  socialFeedRoute, channelsRoute, channelThreadRoute, createPostRoute, myPostsRoute, personPostsRoute,
+  channelsRoute, channelThreadRoute, createPostRoute, myPostsRoute, personPostsRoute,
   listForumsRoute, createForumRoute, readPostRoute, reactRoute, reactorsRoute,
   addPostCommentRoute, likeCommentRoute, deletePostCommentRoute, sharePostRoute, voteRoute,
-  removePostRoute, trendingRoute, homeRoute, followingRoute, shareableRoute, pinPostRoute, editPostRoute, acceptAnswerRoute, joinForumRoute, socialSearchRoute,
+  removePostRoute, trendingRoute, followingRoute, shareableRoute, pinPostRoute, editPostRoute, acceptAnswerRoute, joinForumRoute, socialSearchRoute,
   forumMembersRoute, moderateForumRoute, shopFeedRoute, followsRoute, discoverRoute, homeNewRoute,
   enterContestRoute, guessPriceRoute, judgeRoute, myRewardsRoute, shopGamesRoute, joinSpreadRoute, shopSpreadRoute, allSpreadsRoute,
 } = await import(new URL('social-routes.js', apiRoot));
@@ -103,7 +103,7 @@ const {
 } = await import(new URL('action-centre-routes.js', apiRoot));
 const { notificationsRoute, notificationsReadRoute, notificationSettingsRoute, notificationSettingsSaveRoute } =
   await import(new URL('notification-routes.js', apiRoot));
-const { preOrderReadRoute, preOrderWaitlistRoute, preOrderEditRoute, preOrderDecideRoute, myWaitlistRoute, waitlistRequestsRoute } =
+const { preOrderWaitlistRoute, preOrderEditRoute, preOrderDecideRoute, myWaitlistRoute, waitlistRequestsRoute } =
   await import(new URL('preorder-routes.js', apiRoot));
 const {
   powerSalesRoute, powerSaleCreateRoute, powerSaleReadRoute, powerSaleStopRoute,
@@ -113,13 +113,13 @@ const { insightsRoute, interestRoute, marketRoute } = await import(new URL('insi
 const { coachRoute, coachEventsRoute, coachAnswerRoute, coachChatRoute, opsCoachRoute, coachPrefsRoute, coachBenchRoute } = await import(new URL('coach-routes.js', apiRoot));
 const { aiScanRoute } = await import(new URL('ai-routes.js', apiRoot));
 const {
-  searchShopsRoute, shopsByTagRoute, similarShopsRoute, shopsForYouRoute, shopTagsRoute, tagInsightsRoute,
+  searchShopsRoute, shopsByTagRoute, shopsForYouRoute, shopTagsRoute, tagInsightsRoute,
 } = await import(new URL('shop-tag-routes.js', apiRoot));
 const {
   listProfitTemplatesRoute, saveProfitTemplateRoute, deleteProfitTemplateRoute,
   listSavedCalcsRoute, saveSavedCalcRoute, deleteSavedCalcRoute,
 } = await import(new URL('profit-routes.js', apiRoot));
-const { costsRoute, saveCostSheetRoute, saveOrderCostsRoute, saveOrderCostsBatchRoute, deepRoute, salesReportRoute, nudgeRoute } = await import(new URL('pro-routes.js', apiRoot));
+const { costsRoute, saveCostSheetRoute, saveOrderCostsBatchRoute, deepRoute, salesReportRoute, nudgeRoute } = await import(new URL('pro-routes.js', apiRoot));
 const { customersRoute, customerRoute, messageGroupRoute, dataOverviewRoute } = await import(new URL('customer-routes.js', apiRoot));
 const {
   listRoutesRoute, stepDaysRoute, saveRouteRoute, deleteRouteRoute, applyRouteRoute, closeLotRoute,
@@ -131,12 +131,11 @@ const {
   uploadRoute, discardUploadRoute, photoRoute, assignOrderToLotRoute,
 } = await import(new URL('template-routes.js', apiRoot));
 const {
-  servicesHubRoute, serviceDirectoryRoute, offerServiceRoute,
-  consignmentsRoute, distributionRoute, distributionDetailRoute,
+  servicesHubRoute, serviceDirectoryRoute, consignmentsRoute, distributionRoute, distributionDetailRoute,
 } = await import(new URL('service-routes.js', apiRoot));
 const {
   myServicesRoute, myServiceStoresRoute, storeInsightsRoute, serviceSearchRoute, applyStoreRoute, storeConsoleRoute, saveStoreRoute, storeTeamRoute, storeWorkRoute,
-  respondLotRoute, artistActRoute, storePageRoute, opsDemoStoresRoute, devDemoStoreRoute, lotForwarderOptionsRoute, bookForwarderRoute,
+  respondLotRoute, artistActRoute, storePageRoute, opsDemoStoresRoute, lotForwarderOptionsRoute, bookForwarderRoute,
   orderServicesRoute, setInsuranceRoute, commissionRoute, commissionActRoute, crewLotRoute, opsStoresRoute, opsReviewRoute,
 } = await import(new URL('store-routes.js', apiRoot));
 const {
@@ -170,14 +169,14 @@ const {
   collectionRemoveRoute, collectionGroupsRoute,
 } = await import(new URL('collection-routes.js', apiRoot));
 const { learnRoute, opsLearnRoute, opsLearnSaveRoute, opsLearnResetRoute } = await import(new URL('learn-routes.js', apiRoot));
-const { settingsRoute, opsSettingsRoute, opsSettingsSaveRoute } = await import(new URL('settings-routes.js', apiRoot));
+const { opsSettingsRoute, opsSettingsSaveRoute } = await import(new URL('settings-routes.js', apiRoot));
 const {
   pricingRoute, myFeesRoute, payFeesRoute, myProRoute, proStatusRoute, buyProRoute, checkVoucherRoute, redeemVoucherRoute, startTrialRoute,
   listGivenRoute, giveRoute, receivedGiftsRoute, answerGiftRoute, myStoreCreditRoute,
   opsPricingRoute, opsSavePricingRoute, opsVouchersRoute, opsMakeVouchersRoute, opsToggleVoucherRoute, opsEditVoucherRoute, opsGrantProRoute,
   opsFeesRoute, opsRefreshFeesRoute, opsWaiveFeesRoute,
 } = await import(new URL('billing-routes.js', apiRoot));
-const { myCancelsRoute, cancelAppealRoute, opsCancelsRoute, opsCancelDecideRoute } = await import(new URL('cancel-routes.js', apiRoot));
+const { cancelAppealRoute, opsCancelsRoute, opsCancelDecideRoute } = await import(new URL('cancel-routes.js', apiRoot));
 const {
   shopLoyaltyRoute, myLoyaltyRoute, myCardsRoute, saveCardRoute, deleteCardRoute, shopRewardsRoute, useRewardRoute, pickAtCheckoutRoute,
 } = await import(new URL('loyalty-routes.js', apiRoot));
@@ -185,7 +184,7 @@ const {
   routeWordsRoute, opsRouteLibraryRoute, opsRouteSamplesSaveRoute, opsRouteWordsSaveRoute, opsRouteCommonSaveRoute, opsRouteButtonsSaveRoute,
 } = await import(new URL('route-admin-routes.js', apiRoot));
 const {
-  reportCreateRoute, reportMineRoute, opsReportsRoute, opsReportResolveRoute, opsPhotoLearningRoute, opsPhotoCorrectRoute, opsPhotoFineRoute, opsListingFixRoute,
+  reportCreateRoute, opsReportsRoute, opsReportResolveRoute, opsPhotoLearningRoute, opsPhotoCorrectRoute, opsPhotoFineRoute, opsListingFixRoute,
 } = await import(new URL('report-routes.js', apiRoot));
 
 /**
@@ -259,7 +258,6 @@ const routes = [
   ['POST', '/api/listings/:id/comments', addCommentRoute],
   ['POST', '/api/listings/:id/comments/:commentId/react', reactToCommentRoute],
   ['POST', '/api/sellers/:id/follow', toggleFollowRoute],
-  ['GET', '/api/me/lots/board', lotsBoardRoute],
   ['GET', '/api/me/lots', myLotsRoute],
   ['GET', '/api/lots/:id/board', lotBoardRoute],
   ['POST', '/api/orders/payment-reminder', paymentReminderRoute],
@@ -271,7 +269,6 @@ const routes = [
   ['POST', '/api/lots', createLotRoute],
   ['GET', '/api/lots/:id/contents', lotContentsRoute],
   ['POST', '/api/lots/:id/assign', assignToLotRoute],
-  ['POST', '/api/lots/:id/stage', advanceStageRoute],
   ['POST', '/api/lots/:id/tracking', setTrackingRoute],
   ['POST', '/api/lots/:id/details', updateLotDetailsRoute],
   ['GET', '/api/orders/:id', orderTrackingRoute],
@@ -288,7 +285,6 @@ const routes = [
   ['POST', '/api/me/storefront/orders', orderStatusRoute],
   ['GET', '/api/shops/:id/pulse', shopPulseRoute],
   ['POST', '/api/me/storefront/managers', updateManagersRoute],
-  ['GET', '/api/social/feed', socialFeedRoute],
   ['GET', '/api/me/posts', myPostsRoute],
   ['GET', '/api/users/:id/posts', personPostsRoute],
   ['GET', '/api/social/channels', channelsRoute],
@@ -308,7 +304,6 @@ const routes = [
   ['GET', '/api/users/:id/follows', followsRoute],
   ['GET', '/api/social/search', socialSearchRoute],
   ['GET', '/api/social/trending', trendingRoute],
-  ['GET', '/api/social/home', homeRoute],
   ['GET', '/api/social/following', followingRoute],
   ['GET', '/api/social/home/new', homeNewRoute],
   ['POST', '/api/social/posts/:channel/:id/save', savePostRoute],
@@ -417,7 +412,6 @@ const routes = [
   ['GET', '/api/ops/learn', opsLearnRoute],
   ['POST', '/api/ops/learn/save', opsLearnSaveRoute],
   ['POST', '/api/ops/learn/reset', opsLearnResetRoute],
-  ['GET', '/api/settings', settingsRoute],
   ['GET', '/api/ops/settings', opsSettingsRoute],
   ['POST', '/api/ops/settings/save', opsSettingsSaveRoute],
   ['GET', '/api/route-words', routeWordsRoute],
@@ -427,7 +421,6 @@ const routes = [
   ['POST', '/api/ops/route-common/save', opsRouteCommonSaveRoute],
   ['POST', '/api/ops/route-buttons/save', opsRouteButtonsSaveRoute],
   ['POST', '/api/reports', reportCreateRoute],
-  ['GET', '/api/reports/mine', reportMineRoute],
   ['GET', '/api/ops/reports', opsReportsRoute],
   ['GET', '/api/ops/photo-learning', opsPhotoLearningRoute],
   ['POST', '/api/ops/photo-cases/:listingId/correct', opsPhotoCorrectRoute],
@@ -481,7 +474,6 @@ const routes = [
   ['GET', '/api/ops/fees', opsFeesRoute],
   ['POST', '/api/ops/fees/:id/refresh', opsRefreshFeesRoute],
   ['POST', '/api/ops/fees/:id/waive', opsWaiveFeesRoute],
-  ['GET', '/api/me/cancels', myCancelsRoute],
   ['POST', '/api/me/cancels/appeal', cancelAppealRoute],
   ['GET', '/api/ops/cancels', opsCancelsRoute],
   ['POST', '/api/ops/cancels/:id/decide', opsCancelDecideRoute],
@@ -534,7 +526,6 @@ const routes = [
   ['GET', '/api/me/market', marketRoute],
   ['GET', '/api/shops/search', searchShopsRoute],
   ['GET', '/api/shops/for-you', shopsForYouRoute],
-  ['GET', '/api/shops/:id/similar', similarShopsRoute],
   ['GET', '/api/shops/:id/tags', shopTagsRoute],
   ['GET', '/api/shop-tags/:slug', shopsByTagRoute],
   ['GET', '/api/me/tag-insights', tagInsightsRoute],
@@ -546,7 +537,6 @@ const routes = [
   ['POST', '/api/me/calcs/:id/delete', deleteSavedCalcRoute],
   ['GET', '/api/me/costs', costsRoute],
   ['POST', '/api/me/listings/:id/cost-sheet', saveCostSheetRoute],
-  ['POST', '/api/me/orders/:id/costs', saveOrderCostsRoute],
   ['POST', '/api/me/order-costs', saveOrderCostsBatchRoute],
   ['GET', '/api/me/deep', deepRoute],
   ['GET', '/api/me/sales-report', salesReportRoute],
@@ -594,7 +584,6 @@ const routes = [
   ['POST', '/api/service-stores/:kind/:ownerId/team', storeTeamRoute],
   ['GET', '/api/service-stores/:kind/:ownerId/work', storeWorkRoute],
   ['POST', '/api/ops/demo-stores', opsDemoStoresRoute],
-  ['POST', '/api/dev/demo-store', devDemoStoreRoute],
   ['GET', '/api/service-store/:kind/:slug', storePageRoute],
   ['POST', '/api/service-store/:kind/:ownerId/requests', submitRequestRoute],
   ['GET', '/api/service-store/:kind/:ownerId/channel', channelRoute],
@@ -620,7 +609,6 @@ const routes = [
   ['POST', '/api/orders/:id/commission/act', commissionActRoute],
   ['GET', '/api/ops/stores', opsStoresRoute],
   ['POST', '/api/ops/stores/:kind/:ownerId/review', opsReviewRoute],
-  ['POST', '/api/me/service', offerServiceRoute],
   ['GET', '/api/me/service/consignments', consignmentsRoute],
   ['GET', '/api/me/service/distribution', distributionRoute],
   ['GET', '/api/me/service/distribution/:id', distributionDetailRoute],
@@ -634,7 +622,6 @@ const routes = [
   ['GET', '/api/showcase/drops', dropsRoute],
   ['GET', '/api/showcase/drops/:sellerId/:id', dropRoute],
   ['POST', '/api/showcase/drops/:sellerId/:id/remind', remindRoute],
-  ['GET', '/api/listings/:id/preorder', preOrderReadRoute],
   ['POST', '/api/listings/:id/waitlist', preOrderWaitlistRoute],
   ['GET', '/api/me/waitlist', myWaitlistRoute],
   ['GET', '/api/me/waitlist-requests', waitlistRequestsRoute],

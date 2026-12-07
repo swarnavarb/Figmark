@@ -64,15 +64,6 @@ function rank(shops: IndexedShop[], interest: Map<string, number>, skip: Set<str
     .map((row) => shopCard(row.shop, row.shop.identity.filter((tag) => interest.has(tag.k)).slice(0, 2).map((tag) => tag.l)));
 }
 
-/** GET /api/shops/{id}/similar - shops about the same things as this one. */
-async function similarShops(request: HttpRequest, _context: InvocationContext) {
-  const shops = await shopIndex(await getRepository());
-  const me = shops.find((shop) => shop.id === request.params.id);
-  if (!me) return json(200, { shops: [] });
-  const interest = new Map(me.identity.map((tag) => [tag.k, Math.log2(1 + tag.n) + (tag.own ? 1 : 0)]));
-  return json(200, { shops: rank(shops, interest, new Set([me.id]), 8) });
-}
-
 /**
  * GET /api/shops/for-you - shops to follow, from what this buyer likes and buys.
  *
@@ -224,7 +215,6 @@ async function tagInsights(request: HttpRequest, _context: InvocationContext) {
 
 export const searchShopsRoute = handler(searchShops);
 export const shopsByTagRoute = handler(shopsByTag);
-export const similarShopsRoute = handler(similarShops);
 export const shopsForYouRoute = handler(shopsForYou);
 export const shopTagsRoute = handler(shopTags);
 export const tagInsightsRoute = handler(tagInsights);
@@ -233,7 +223,6 @@ const anon = { authLevel: 'anonymous' } as const;
 
 app.http('shops-search', { ...anon, methods: ['GET'], route: 'shops/search', handler: searchShopsRoute });
 app.http('shops-for-you', { ...anon, methods: ['GET'], route: 'shops/for-you', handler: shopsForYouRoute });
-app.http('shops-similar', { ...anon, methods: ['GET'], route: 'shops/{id}/similar', handler: similarShopsRoute });
 app.http('shops-tags', { ...anon, methods: ['GET'], route: 'shops/{id}/tags', handler: shopTagsRoute });
 app.http('shop-tag', { ...anon, methods: ['GET'], route: 'shop-tags/{slug}', handler: shopsByTagRoute });
 app.http('me-tag-insights', { ...anon, methods: ['GET'], route: 'me/tag-insights', handler: tagInsightsRoute });
