@@ -12410,10 +12410,19 @@ await check('a closed lot takes no new orders, and its buyers are told it is pre
   const refused = await assignOrderToLot(req({ headers: auth, params: { id: second.id }, body: { lotId: lot.id } }), ctx);
   assert.equal(refused.status, 409);
   assert.equal(refused.jsonBody.error, 'lot_closed');
+  assert.match(refused.jsonBody.message, /nothing can be added/, 'it says why, and that reopening is the way in');
+  // Nor does a listing start feeding it.
+  const feedRefused = await assignToLot(req({ headers: auth, params: { id: lot.id }, body: { listingIds: [listing.id] } }), ctx);
+  assert.equal(feedRefused.status, 409);
 
-  // Reopened, it fills again.
+  // Reopened, it fills again - and its buyers are told, on their tracking and in a notification.
   const reopened = await closeLot(req({ headers: auth, params: { id: lot.id }, body: { closed: false } }), ctx);
   assert.equal(reopened.jsonBody.lot.status, 'open');
+  tracked = (await orderTracking(req({ headers: buyer.headers, params: { id: first.id } }), ctx)).jsonBody;
+  assert.equal(tracked.route.lotPhase, 'reopened', 'a buyer reads it as reopened, not filling');
+  assert.ok(tracked.order.stageHistory.some((event) => /reopened/i.test(event.note ?? '')), 'the reopen is on their timeline');
+  assert.ok(tracked.order.stageHistory.some((event) => /closed/i.test(event.note ?? '')), 'and so is the close before it');
+  assert.ok((await noticesFor(buyer.id)).some((row) => /reopened/i.test(row.title)), 'and they were notified');
   const filed = await assignOrderToLot(req({ headers: auth, params: { id: second.id }, body: { lotId: lot.id } }), ctx);
   assert.equal(filed.status, 200, JSON.stringify(filed.jsonBody));
 });
@@ -12531,6 +12540,12 @@ await check('a lot still filling will not move until it is closed, and a close u
     assert.equal(undone.status, 200, JSON.stringify(undone.jsonBody));
     assert.equal(undone.jsonBody.lot.status, 'open');
     assert.ok(!undone.jsonBody.lot.stageHistory.some((event) => event.undoId === closed.jsonBody.undo.id), 'the close is gone from its history');
+
+    // Reopened inside the window: the close is taken back, and nobody hears of either.
+    const shut = await closeLot(req({ headers: auth, params: { id: lot.id }, body: { closed: true } }), ctx);
+    const quiet = await closeLot(req({ headers: auth, params: { id: lot.id }, body: { closed: false } }), ctx);
+    assert.equal(quiet.jsonBody.undone, true);
+    assert.ok(!quiet.jsonBody.lot.stageHistory.some((event) => event.undoId === shut.jsonBody.undo.id || event.reopenedLot));
 
     await closeLot(req({ headers: auth, params: { id: lot.id }, body: { closed: true } }), ctx);
     const moved = await stepLotRaw(req({ headers: auth, params: { id: lot.id }, body: { to: first } }), ctx);
