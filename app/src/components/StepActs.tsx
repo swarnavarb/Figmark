@@ -11,6 +11,7 @@ import { formatDate, formatMoney } from '../format';
 import { ErrorNotice, Modal } from './ui';
 import { useUndo } from './Undo';
 import { haptic } from '../haptics';
+import '../styles/StepActButtons.css';
 
 /** A button on a rung: the one to press next, one already pressed, or one further on, not open yet. */
 export type StepButtonState = 'done' | 'next' | 'later';
