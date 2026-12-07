@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { CONDITION_TAGS, type ConditionTag } from '../../../shared/enums.js';
 import { cleanEta } from '../../../shared/delivery-eta.js';
-import { inLot, isDirect, lotIsDone } from '../../../shared/fulfilment.js';
+import { LOT_CLOSED_MESSAGE, inLot, isDirect, lotIsDone } from '../../../shared/fulfilment.js';
 import { isCancelledLike } from '../../../shared/orders.js';
 import type { Order, StageEvent } from '../../../shared/models.js';
 import { coarseStage, currentStepOf, itemStepOn, lotRefOf, normaliseSteps, routeOf, ticksOf } from '../../../shared/routes.js';
@@ -419,7 +419,7 @@ async function assignOrderToLot(request: HttpRequest, _context: InvocationContex
     return error(409, 'lot_done', 'That lot is finished. Pick an open lot, or start a new one.');
   }
   if (lot && lot.status === 'filled') {
-    return error(409, 'lot_closed', 'This lot is closed to new orders. Reopen it, or pick a lot that is still filling.');
+    return error(409, 'lot_closed', LOT_CLOSED_MESSAGE);
   }
 
   if (!lot) {

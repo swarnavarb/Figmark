@@ -1,7 +1,7 @@
 import { repriceBasket } from '../offers.js';
 import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
-import { AWAITING_LOT_ID, DIRECT_LOT_ID, asBuyerSees, inLot, isDirect, lotIsDone, lotPhase } from '../../../shared/fulfilment.js';
+import { AWAITING_LOT_ID, DIRECT_LOT_ID, LOT_CLOSED_MESSAGE, asBuyerSees, inLot, isDirect, lotIsDone, lotPhase } from '../../../shared/fulfilment.js';
 import type { Listing, Lot, Order, StageEvent, User } from '../../../shared/models.js';
 import { acceptedPlace, preOrderBlock, repriceCheckout, unavailableReason } from './placement.js';
 import {
@@ -793,7 +793,7 @@ async function applyRoute(request: HttpRequest, _context: InvocationContext) {
 export const LOT_OPEN = 'Close this lot before moving it. Once it is closed no more orders can join, and it can set off.';
 
 /** Said wherever a lot shut to new orders is offered one. */
-export const LOT_CLOSED = 'This lot is closed to new orders. Reopen it, or pick a lot that is still filling.';
+export const LOT_CLOSED = LOT_CLOSED_MESSAGE;
 
 /**
  * POST /api/lots/{id}/close - shut a lot to new orders, or open it again.
@@ -825,6 +825,13 @@ async function closeLot(request: HttpRequest, _context: InvocationContext) {
   /* Taking back a close made in the last three minutes: open again, with the
      close gone from the history and its notices withdrawn - its buyers were
      never told, so as far as they know it never shut. */
+  /* Reopened while the close can still be taken back: its buyers never heard
+     it closed, so telling them it reopened would be news of nothing. The
+     close is simply taken back. */
+  const pendingClose = !closed && !body.undoOf && lot.status === 'filled'
+    ? [...lot.stageHistory].reverse().find((event) => event.closedLot)
+    : undefined;
+  if (pendingClose?.undoId && canUndo(lot.stageHistory, pendingClose.undoId)) body.undoOf = pendingClose.undoId;
   if (body.undoOf) {
     const undoId = body.undoOf;
     if (closed || lot.status !== 'filled' || !canUndo(lot.stageHistory, undoId)
@@ -853,12 +860,15 @@ async function closeLot(request: HttpRequest, _context: InvocationContext) {
     note: said,
     recordedBy: userId,
     // A close is news its buyers are told, so it can be taken back like a move.
-    ...(closed ? { ...undoTag(now), closedLot: true } : {}),
+    ...(closed ? { ...undoTag(now), closedLot: true } : { reopenedLot: true }),
   };
+  /* Lot news either way: every buyer in it reads the close, or the reopen,
+     on their own order's tracking - a box that shut and opened again is
+     something they were waiting on. */
   const updated = await repository.updateLot({
     ...lot,
     status: closed ? 'filled' : 'open',
-    stageHistory: [...lot.stageHistory, event],
+    ...tellLot(lot, event),
     updatedAt: now,
   });
   const orders = (await repository.listOrdersForLot(lot.id))
@@ -869,6 +879,12 @@ async function closeLot(request: HttpRequest, _context: InvocationContext) {
       title: `${capital(items)} from ${shop}: ${said.replace(/\.$/, '')}`,
       body: `Travelling with ${lot.name}.`,
     }), { except: lot.sellerId, track: lot.id, notBefore: event.undoUntil, undoId: event.undoId });
+  } else {
+    await notifyBuyers(repository, orders, ({ items, shop }) => ({
+      kind: 'lot_moved',
+      title: `${capital(items)} from ${shop}: lot reopened`,
+      body: `${lot.name} is taking a few more orders before it closes again. Nothing has left yet.`,
+    }), { except: lot.sellerId, track: lot.id });
   }
   return json(200, {
     lot: updated,

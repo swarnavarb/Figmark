@@ -1749,6 +1749,8 @@ export interface StageEvent {
   movedLot?: boolean;
   /** The seller shut the lot to new orders here (POST /lots/{id}/close): undoable like a move. */
   closedLot?: boolean;
+  /** The seller opened a closed lot to orders again: its buyers see it as Reopened until it closes. */
+  reopenedLot?: boolean;
   /**
    * On an order as read: the lot whose news this event is. Put there by the
    * repository when it lays the lot's history over the item's own, and taken
