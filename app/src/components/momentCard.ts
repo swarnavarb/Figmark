@@ -43,6 +43,8 @@ export interface Moment {
   fill?: { joined: number; threshold: number } | null;
   /** A level-up draws its ring. */
   level?: { level: number; title: string } | null;
+  /** A leaderboard medal draws its disc, with the board's emoji. */
+  medal?: { place: 1 | 2 | 3; glyph?: string | null } | null;
   /** What a friend saves through the sharer's link, formatted: "₹200". Drawn as a ticket. */
   discount?: string | null;
   /** What that friend pays, with the discount taken off. */
@@ -132,7 +134,9 @@ export function cardFor(m: Moment, loaded: { photo: boolean; avatar: boolean }):
   const badgePhoto = loaded.avatar ? m.badge?.photo ?? null : null;
 
   let hero: CardHero;
-  if (m.level) {
+  if (m.medal) {
+    hero = { kind: 'medal', place: m.medal.place, glyph: m.medal.glyph ?? null };
+  } else if (m.level) {
     hero = { kind: 'level', level: m.level.level };
   } else if (m.kind === 'shop' || m.kind === 'profile') {
     hero = { kind: 'avatar', name: m.title, photo, level: m.badge?.level ?? null };
