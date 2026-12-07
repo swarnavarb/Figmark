@@ -474,20 +474,20 @@ function Podium({ contest, me }: { contest: PostContest; me: string | null }) {
   const order = [2, 1, 3].map((place) => winners.find((winner) => winner.place === place)).filter(Boolean) as NonNullable<PostContest['winners']>;
   const won = winners.some((winner) => winner.userId === me);
   return (
-    <div className="podium">
+    <div className="ppodium">
       <Confetti run={won ? 1 : 0} />
       {order.map((winner, index) => (
-        <figure key={winner.entryId} className={`podium__step podium__step--${winner.place}`} style={{ animationDelay: `${index * 90}ms` }}>
-          <div className="podium__photo">
+        <figure key={winner.entryId} className={`ppodium__step ppodium__step--${winner.place}`} style={{ animationDelay: `${index * 90}ms` }}>
+          <div className="ppodium__photo">
             <img src={winner.photoUrl} alt={`${PLACE_LABELS[winner.place]}: ${winner.name}`} loading="lazy" />
-            <span className="podium__medal" aria-hidden="true">{PLACE_MEDALS[winner.place]}</span>
+            <span className="ppodium__medal" aria-hidden="true">{PLACE_MEDALS[winner.place]}</span>
           </div>
           <figcaption>
             <strong>{winner.name}{winner.userId === me ? ' (you!)' : ''}</strong>
             {winner.votes !== null && <span className="faint">{winner.votes} vote{winner.votes === 1 ? '' : 's'}</span>}
-            {prizeText(contest, winner.place) && <span className="podium__prize">{prizeText(contest, winner.place)}</span>}
+            {prizeText(contest, winner.place) && <span className="ppodium__prize">{prizeText(contest, winner.place)}</span>}
           </figcaption>
-          <span className="podium__block" aria-hidden="true">{winner.place}</span>
+          <span className="ppodium__block" aria-hidden="true">{winner.place}</span>
         </figure>
       ))}
     </div>
