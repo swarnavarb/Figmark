@@ -103,13 +103,25 @@ export function AssigneeTag({ who }: { who: StepAssignee }) {
   );
 }
 
-/** What sits on the rung after the item's own when the lot, not a button, moves it next. */
-export function LotMoves({ onOpen }: { onOpen?: () => void }) {
+/** Where a Move lot button goes: the lot's Tracking, scrolled to the rung it moves to next. */
+export function lotMoveHref(lotId: string): string {
+  return `/shop?tab=lots&lot=${encodeURIComponent(lotId)}&view=tracking&focus=move`;
+}
+
+/**
+ * What sits on the rung after the item's own when the lot, not a button,
+ * moves it next. The same Move lot button the order card carries, a size
+ * smaller to sit on a timeline rung.
+ */
+export function LotMoves({ n, onOpen }: { n?: number; onOpen?: () => void }) {
   return (
     <span className="stepact">
       <span className="stepact__wait">🚢 Moved from the lot's Tracking</span>
       {onOpen && (
-        <button type="button" className="ladder__act ladder__act--move" onClick={onOpen}>Open the lot →</button>
+        <button type="button" className="lotmove" title="Open the lot's Tracking to move it" onClick={onOpen}>
+          {n !== undefined && <span className="lotmove__n" aria-hidden="true">{n}</span>}
+          <span>Move lot</span>
+        </button>
       )}
     </span>
   );
@@ -228,7 +240,7 @@ export function useStepActs(
       const checkpoint = stepTickKey(step);
       if (!checkpoint) {
         return at.waitingOnLot && index === current + 1
-          ? <LotMoves onOpen={order!.lotId ? () => navigate(`/shop?tab=lots&lot=${encodeURIComponent(order!.lotId!)}`) : undefined} />
+          ? <LotMoves n={index + 1} onOpen={order!.lotId ? () => navigate(lotMoveHref(order!.lotId!)) : undefined} />
           : null;
       }
       const pressed = pressedNow(checkpoint);

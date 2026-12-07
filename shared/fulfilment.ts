@@ -47,14 +47,23 @@ export const LOT_PHASE_HINTS: Record<LotBuyerPhase, string> = {
   cancelled: 'This lot was called off.',
 };
 
-export function lotPhase(lot: Pick<Lot, 'status' | 'stage' | 'route' | 'currentStep'>): LotBuyerPhase {
+export function lotPhase(
+  lot: Pick<Lot, 'status' | 'stage' | 'route' | 'currentStep'> & { stageHistory?: readonly StageEvent[] },
+  /** Read for a buyer: a close the seller can still take back has not happened yet for them. */
+  options: { asBuyer?: boolean; now?: number } = {},
+): LotBuyerPhase {
   if (lot.status === 'cancelled') return 'cancelled';
   if (lot.stage === 'delivered' || lot.status === 'closed') return 'received';
   const route = routeOf(lot);
   const at = currentStepOf(lot);
   const offset = lotOffset(route);
   // Not one of its own steps taken: still filling, unless the seller shut it.
-  if (at < offset) return lot.status === 'filled' ? 'closed' : 'filling';
+  if (at < offset) {
+    if (lot.status !== 'filled') return 'filling';
+    const pending = options.asBuyer && (lot.stageHistory ?? [])
+      .some((event) => event.closedLot && isPendingUndo(event, options.now));
+    return pending ? 'filling' : 'closed';
+  }
   /* The steps are the seller's own words, so where the lot is is read from
      what the steps it has taken say: nothing about leaving yet is a box shut
      and waiting; anything about arriving is a box that has landed. Past the
