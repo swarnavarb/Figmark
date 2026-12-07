@@ -17,7 +17,7 @@ import { UNDO_EXPIRED, canUndo, undoTag, withoutUndo } from './undo.js';
 import { RECEIVED_AS_MAX, ladderBeforeLot, withButtons, withReceivedAs } from '../../../shared/buttons.js';
 import { daysFrom, isCancelledLike, isStopped } from '../../../shared/orders.js';
 import {
-  AWAITING_LOT_ID, asBuyerSees, awaitingLot, furthestStage, inLot, lotPhase, settledHistory, stagesFor,
+  AWAITING_LOT_ID, LOT_CLOSED_MESSAGE, asBuyerSees, awaitingLot, furthestStage, inLot, lotPhase, settledHistory, stagesFor,
 } from '../../../shared/fulfilment.js';
 import type { Listing, Lot, LotCrewSettings, LotSupplier, Order, StageEvent, User } from '../../../shared/models.js';
 import { releaseWindow } from '../../../shared/preorder.js';
@@ -646,6 +646,8 @@ async function assignToLot(request: HttpRequest, _context: InvocationContext) {
     return error(400, 'invalid_request', 'Pick at least one listing.');
   }
 
+  // Nothing new goes into a closed lot: it is reopened first, and its buyers told.
+  if (!body.remove && lot.status === 'filled') return error(409, 'lot_closed', LOT_CLOSED_MESSAGE);
   const repository = await getRepository();
   const changed = await repository.assignListingsToLot(
     userId,

@@ -18,6 +18,7 @@ import { CategoryFields } from '../components/CategoryFields';
 import { countryFlag } from '@shared/countries';
 import { SOURCING_LABELS, type Sourcing } from '@shared/enums';
 import { lotIsDone, lotPhase } from '@shared/fulfilment';
+import { ClosedLotNotice } from '../components/ClosedLotNotice';
 import { bookingsClosed, isTakingBookings, preOrderView, waitlistPayLabel } from '@shared/preorder';
 import { WaitlistDecide, type WaitlistDecision } from '../components/WaitlistDecide';
 import { listingRarity } from '@shared/quest';
@@ -4721,6 +4722,10 @@ function FileIntoLot({ rows, store, onClose, onDone }: {
   }
 
   const picked = lots?.find((entry) => entry.lot.id === lotId)?.lot ?? null;
+  /* Nothing goes into a closed lot: it is said here, with the way to reopen it. */
+  const pickedClosed = picked?.status === 'filled';
+  const reopened = (lot: Lot) => setLots((current) => current && current.map((entry) => (
+    entry.lot.id === lot.id ? { ...entry, lot } : entry)));
 
   async function submit() {
     if (!picked) return;
@@ -4765,6 +4770,7 @@ function FileIntoLot({ rows, store, onClose, onDone }: {
                 <span className="pick__body">
                   <span className="pick__name">
                     <LotName name={lot.name} number={lot.lotNumber} />
+                    {lot.status === 'filled' && <span className="faint"> · 🔒 Closed</span>}
                   </span>
                   <span className="faint" style={{ display: 'grid', gap: 4, marginTop: 6, fontSize: 'var(--t-xs)' }}>
                     <span>
@@ -4780,6 +4786,10 @@ function FileIntoLot({ rows, store, onClose, onDone }: {
           )}
         </fieldset>
 
+        {picked && pickedClosed && (
+          <ClosedLotNotice lotId={picked.id} moved={lotHasMoved(picked)} onReopened={reopened} />
+        )}
+
         <NewLotButton onClick={goCreateLot} note={`Opens the lots tab, and adds ${rows.length === 1 ? 'this order' : 'these orders'} to it once saved`} />
 
         <label className="tick">
@@ -4789,13 +4799,18 @@ function FileIntoLot({ rows, store, onClose, onDone }: {
 
         {error && <ErrorNotice message={error} />}
         <button type="button" className="btn btn--block"
-          disabled={busy || !picked}
+          disabled={busy || !picked || pickedClosed}
           onClick={() => void submit()}>
-          {busy ? 'Adding…' : picked ? 'Add to lot' : 'Pick a lot first'}
+          {busy ? 'Adding…' : !picked ? 'Pick a lot first' : pickedClosed ? 'Lot is closed' : 'Add to lot'}
         </button>
       </div>
     </Modal>
   );
+}
+
+/** Taken a step of its own: past reopening, and past taking anything new. */
+function lotHasMoved(lot: Lot): boolean {
+  return currentStepOfLot(lot) >= lotOffsetOf(routeOfLot(lot));
 }
 
 /** Where a lot is, in a word or two, for a picker: filling, or the step it is on. */
@@ -5285,6 +5300,10 @@ function ShipTogether({ store, orders, listings, onClose, onDone }: {
   };
   const count = orderIds.size + listingIds.size;
   const picked = lots?.find((entry) => entry.lot.id === lotId)?.lot ?? null;
+  /* Nothing goes into a closed lot: it is said here, with the way to reopen it. */
+  const pickedClosed = picked?.status === 'filled';
+  const reopened = (lot: Lot) => setLots((current) => current && current.map((entry) => (
+    entry.lot.id === lot.id ? { ...entry, lot } : entry)));
 
   async function fill(lot: Lot) {
     setBusy(true);
@@ -5353,7 +5372,10 @@ function ShipTogether({ store, orders, listings, onClose, onDone }: {
                 <label key={lot.id} className={`pick${lotId === lot.id ? ' is-on' : ''}`}>
                   <input type="radio" name="ship-lot" checked={lotId === lot.id} onChange={() => setLotId(lot.id)} />
                   <span className="pick__body">
-                    <span className="pick__name"><LotName name={lot.name} number={lot.lotNumber} /></span>
+                    <span className="pick__name">
+                      <LotName name={lot.name} number={lot.lotNumber} />
+                      {lot.status === 'filled' && <span className="faint"> · 🔒 Closed</span>}
+                    </span>
                     <span className="faint" style={{ fontSize: 'var(--t-xs)' }}>
                       {lot.route?.name ?? 'Generic route'} · now: {lotStepLabel(lot)}
                     </span>
@@ -5363,6 +5385,10 @@ function ShipTogether({ store, orders, listings, onClose, onDone }: {
             </>
           )}
         </fieldset>}
+
+        {picked && pickedClosed && (
+          <ClosedLotNotice lotId={picked.id} moved={lotHasMoved(picked)} onReopened={reopened} />
+        )}
 
         <NewLotButton disabled={busy || count === 0} onClick={() => setCreating(true)}
           note={count === 0 ? 'Tick something below to ship first' : 'Set it up next; what you tick below goes in once it is saved'} />
@@ -5386,10 +5412,11 @@ function ShipTogether({ store, orders, listings, onClose, onDone }: {
 
         {error && <ErrorNotice message={error} />}
         {(lots === null || lots.length > 0) && (
-          <button type="button" className="btn btn--block" disabled={busy || !picked || count === 0}
+          <button type="button" className="btn btn--block" disabled={busy || !picked || count === 0 || pickedClosed}
             onClick={() => picked && void fill(picked)}>
             {busy ? 'Filing…'
               : !picked ? 'Pick a lot first'
+                : pickedClosed ? 'Lot is closed'
                 : count === 0 ? 'Tick something to ship'
                   : `Put ${count === 1 ? '1 item' : `${count} items`} in ${lotLabel(picked)}`}
           </button>

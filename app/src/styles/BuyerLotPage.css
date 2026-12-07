@@ -32,7 +32,7 @@
 .blot__hint { margin: 0; font-size: var(--t-sm); color: var(--card-dim); }
 .blot__facts { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
 .blot__front .lotphase { background: rgba(124, 58, 237, 0.12); color: #5B21B6; border-color: rgba(124, 58, 237, 0.35); }
-.blot__front .lotphase--filling { background: rgba(217, 119, 6, 0.14); color: #8A4B05; border-color: rgba(217, 119, 6, 0.35); }
+.blot__front .lotphase--filling, .blot__front .lotphase--reopened { background: rgba(217, 119, 6, 0.14); color: #8A4B05; border-color: rgba(217, 119, 6, 0.35); }
 .blot__front .lotphase--in_transit { background: rgba(37, 99, 235, 0.12); color: #1E4FB8; border-color: rgba(37, 99, 235, 0.35); }
 .blot__front .lotphase--received { background: rgba(5, 150, 105, 0.13); color: #05684A; border-color: rgba(5, 150, 105, 0.35); }
 .blot__h { margin: 0; font-size: var(--t-lg); }

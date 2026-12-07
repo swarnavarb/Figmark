@@ -25,22 +25,27 @@ export function lotIsDone(lot: Pick<Lot, 'status' | 'stage'>): boolean {
  * still being filled, has been shut and is getting ready to go, is on its
  * way, or has arrived - not which of the seller's eleven steps it is on.
  */
-export type LotBuyerPhase = 'filling' | 'closed' | 'in_transit' | 'received' | 'cancelled';
+export type LotBuyerPhase = 'filling' | 'reopened' | 'closed' | 'in_transit' | 'received' | 'cancelled';
 
 export const LOT_PHASE_LABELS: Record<LotBuyerPhase, string> = {
   filling: 'Filling',
+  reopened: 'Reopened',
   closed: 'Closed',
   in_transit: 'In transit',
   received: 'Received',
   cancelled: 'Called off',
 };
 
-/** The four a lot goes through, in order - the stops on a buyer's track. */
+/**
+ * The four a lot goes through, in order - the stops on a buyer's track.
+ * Reopened is not a stop of its own: it is the first stop again.
+ */
 export const LOT_PHASES: readonly LotBuyerPhase[] = ['filling', 'closed', 'in_transit', 'received'];
 
 /** What each one means, in a line a buyer reads under it. */
 export const LOT_PHASE_HINTS: Record<LotBuyerPhase, string> = {
   filling: 'Still taking orders - the box is filling up.',
+  reopened: 'The seller opened it again for a few more orders. It closes again before it ships.',
   closed: 'Sealed and taped - being prepped for dispatch.',
   in_transit: 'On its way across.',
   received: 'Landed - items are being sent out to their buyers.',
@@ -59,10 +64,12 @@ export function lotPhase(
   const offset = lotOffset(route);
   // Not one of its own steps taken: still filling, unless the seller shut it.
   if (at < offset) {
-    if (lot.status !== 'filled') return 'filling';
-    const pending = options.asBuyer && (lot.stageHistory ?? [])
-      .some((event) => event.closedLot && isPendingUndo(event, options.now));
-    return pending ? 'filling' : 'closed';
+    if (lot.status !== 'filled') return wasReopened(lot.stageHistory ?? []) ? 'reopened' : 'filling';
+    const history = lot.stageHistory ?? [];
+    const pending = (event: StageEvent) => Boolean(event.closedLot) && isPendingUndo(event, options.now);
+    if (!options.asBuyer || !history.some(pending)) return 'closed';
+    // Not closed yet for a buyer: as it stood before the close.
+    return wasReopened(history.filter((event) => !pending(event))) ? 'reopened' : 'filling';
   }
   /* The steps are the seller's own words, so where the lot is is read from
      what the steps it has taken say: nothing about leaving yet is a box shut
@@ -75,8 +82,26 @@ export function lotPhase(
   return 'closed';
 }
 
+/** Still taking orders: filling for the first time, or opened again after a close. */
+export function lotTakesOrders(phase: LotBuyerPhase): boolean {
+  return phase === 'filling' || phase === 'reopened';
+}
+
+/** The last close or reopen in a lot's history was a reopen. */
+function wasReopened(history: readonly StageEvent[]): boolean {
+  for (let index = history.length - 1; index >= 0; index -= 1) {
+    const event = history[index]!;
+    if (event.reopenedLot || event.note === 'Lot reopened for orders.') return true;
+    if (event.closedLot || event.note === 'Lot closed – prepping for dispatch.') return false;
+  }
+  return false;
+}
+
 const LEFT = /dispatch|ship|transit|sail|flight|flown|fly|depart|forwards?\b|on (its|the) way|left/i;
 const ARRIVED = /receiv|land|arriv|customs|clear|destination warehouse/i;
+
+/** Said wherever something is added to a lot that is closed. */
+export const LOT_CLOSED_MESSAGE = 'This lot is closed, so nothing can be added to it. Reopen the lot to add orders - its customers are told it reopened, and it shows on their tracking.';
 
 /** How long a step forward can be taken back before it shows on the timeline. */
 export const UNDO_WINDOW_MS = 3 * 60 * 1000;

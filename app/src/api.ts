@@ -3653,7 +3653,7 @@ export const api = {
   /** Put the lot on a different ladder, carrying its position across. */
   /** Shut a lot to new orders (prepping for dispatch), or open it again. */
   closeLot: (id: string, closed: boolean, undoOf?: string) =>
-    post<{ lot: Lot; undo?: UndoOffer }>(`/lots/${encodeURIComponent(id)}/close`, { closed, ...(undoOf ? { undoOf } : {}) }),
+    post<{ lot: Lot; undo?: UndoOffer; undone?: boolean }>(`/lots/${encodeURIComponent(id)}/close`, { closed, ...(undoOf ? { undoOf } : {}) }),
   setLotRoute: (id: string, routeId: string | null, note?: string) =>
     post<{ lot: Lot; ordersUpdated: number }>(`/lots/${encodeURIComponent(id)}/route`, { routeId, note }),
   /** Say something about the lot, at a step, without moving it. Every buyer in it reads it. */

@@ -6,7 +6,7 @@ import { DaysChip, useShopDays } from './StepDays';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { countryFlag } from '@shared/countries';
-import { LOT_PHASES, LOT_PHASE_HINTS, LOT_PHASE_LABELS, type LotBuyerPhase } from '@shared/fulfilment';
+import { LOT_PHASES, LOT_PHASE_HINTS, LOT_PHASE_LABELS, lotTakesOrders, type LotBuyerPhase } from '@shared/fulfilment';
 import type { ItemGroup } from '../api';
 import { formatMoney } from '../format';
 import { buyerStatus, type StatusFacts } from './OrderStatus';
@@ -27,6 +27,7 @@ export type BuyerItem = ItemGroup['items'][number];
 
 const PHASE_STOP: Record<LotBuyerPhase, { icon: string; short: string }> = {
   filling: { icon: '📥', short: 'Filling' },
+  reopened: { icon: '🔓', short: 'Reopened' },
   closed: { icon: '📦', short: 'Closed' },
   in_transit: { icon: '🚚', short: 'In transit' },
   received: { icon: '🏁', short: 'Received' },
@@ -35,14 +36,16 @@ const PHASE_STOP: Record<LotBuyerPhase, { icon: string; short: string }> = {
 
 /** The four stops a lot passes, with the box sitting on the one it is at. */
 export function PhaseTrack({ phase, size = 'sm' }: { phase: LotBuyerPhase; size?: 'sm' | 'lg' }) {
-  const at = LOT_PHASES.indexOf(phase);
+  // Reopened sits on the first stop again, named for what happened.
+  const at = LOT_PHASES.indexOf(phase === 'reopened' ? 'filling' : phase);
+  const here = (stop: LotBuyerPhase) => (stop === 'filling' && phase === 'reopened' ? 'reopened' : stop);
   return (
     <ol className={`ptrack ptrack--${size}`} aria-label={`Lot status: ${LOT_PHASE_LABELS[phase]}`}>
       {LOT_PHASES.map((stop, index) => (
         <li key={stop} className={`ptrack__stop${index < at ? ' is-done' : ''}${index === at ? ' is-here' : ''}`}
           aria-current={index === at ? 'step' : undefined}>
-          <span className="ptrack__dot" aria-hidden="true">{index === at ? PHASE_STOP[stop].icon : index < at ? '✓' : ''}</span>
-          <span className="ptrack__label">{PHASE_STOP[stop].short}</span>
+          <span className="ptrack__dot" aria-hidden="true">{index === at ? PHASE_STOP[here(stop)].icon : index < at ? '✓' : ''}</span>
+          <span className="ptrack__label">{PHASE_STOP[here(stop)].short}</span>
         </li>
       ))}
     </ol>
@@ -179,7 +182,7 @@ export function LotPeek({ group, onClose, onPayMore }: {
         {(() => {
           /* How long each step usually takes, measured by the system, added
              up from where the lot is: a rough arrival, never a promise. */
-          if (lot.phase === 'filling') return null;
+          if (lotTakesOrders(lot.phase)) return null;
           const left = daysLeftRange(lot.steps, lot.lotStep, shopDays?.steps);
           return left !== null && left.high > 0
             ? <p className="peek__eta"><DaysChip range={{ ...left, low: Math.max(1, left.low) }} lead="About" /> more</p>

@@ -12,7 +12,8 @@ import {
   type RouteStep, type TrackingRoute, lotNo,
   atSellerYet,
 } from '@shared/routes';
-import { lotIsDone, lotPhase } from '@shared/fulfilment';
+import { lotIsDone, lotPhase, lotTakesOrders } from '@shared/fulfilment';
+import { ClosedLotNotice, REOPEN_WARNING } from '../components/ClosedLotNotice';
 import type { Lot, Order } from '@shared/models';
 import { COUNTRIES } from '@shared/countries';
 import {
@@ -907,10 +908,15 @@ function itemsByCustomer(items: readonly LotItem[]) {
  * three weeks before the run was opened simply sat there, and the buyer was
  * shown a domestic timeline for something that had not been bought yet.
  */
-function AddItemsPanel({ lotId, onClose, onAdded }: {
+function AddItemsPanel({ lotId, closed = false, moved = false, onClose, onAdded, onReopened }: {
   lotId: string;
+  /** Shut to new orders: nothing goes in until it is reopened. */
+  closed?: boolean;
+  /** Taken a step of its own, so it cannot be reopened. */
+  moved?: boolean;
   onClose: () => void;
   onAdded: () => void;
+  onReopened?: (quiet: boolean) => void;
 }) {
   const [items, setItems] = useState<CandidateItem[] | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
@@ -953,6 +959,10 @@ function AddItemsPanel({ lotId, onClose, onAdded }: {
         <button type="button" className="btn btn--quiet btn--sm" onClick={onClose}>Close</button>
       </div>
 
+      {closed ? (
+        <ClosedLotNotice lotId={lotId} moved={moved} onReopened={(_lot, quiet) => onReopened?.(quiet)} />
+      ) : (<>
+
       <div className="search">
         <span className="search__icon"><Icon name="search" /></span>
         <input value={query} onChange={(event) => setQuery(event.target.value)}
@@ -989,6 +999,7 @@ function AddItemsPanel({ lotId, onClose, onAdded }: {
       <button type="button" className="btn" disabled={busy || picked.length === 0} onClick={() => void add()}>
         {busy ? 'Adding…' : `Add selected${picked.length > 0 ? ` (${picked.length})` : ''}`}
       </button>
+      </>)}
     </div>
   );
 }
@@ -1069,6 +1080,8 @@ export function LotDetail({ lotId, onBack, customers }: {
     missing: { item: LotItem; needs: { key: string; label: string; step: string } }[];
   } | null>(null);
   const [confirmingBypass, setConfirmingBypass] = useState(false);
+  /** Asking before a closed lot opens again: its customers are told. */
+  const [reopening, setReopening] = useState(false);
   /* Every move made from Tracking asks first - the lot's and one item's
      alike - because each one changes what a buyer reads. The gate above is a
      second question, asked only where items would pass the warehouse unticked. */
@@ -1134,7 +1147,7 @@ export function LotDetail({ lotId, onBack, customers }: {
 
   /* Landed from a Move lot button: scroll to the rung it moves to, and if the
      lot is still taking orders, say that it has to be closed first. */
-  const filling = data ? lotPhase(data.lot) === 'filling' : false;
+  const filling = data ? lotTakesOrders(lotPhase(data.lot)) : false;
   const focusTimers = useRef<number[]>([]);
   useEffect(() => () => { focusTimers.current.forEach(window.clearTimeout); }, []);
   useEffect(() => {
@@ -1256,7 +1269,7 @@ export function LotDetail({ lotId, onBack, customers }: {
   /* Before its first step a lot is Filling, or Closed once the seller shuts it;
      after that, the step it is on - and the phase badge follows on its own. */
   const status = lotIsDone(lot) ? 'Delivered'
-    : lotStep < 0 ? (phase === 'closed' ? 'Closed' : 'Filling')
+    : lotStep < 0 ? (phase === 'closed' ? 'Closed' : phase === 'reopened' ? 'Reopened' : 'Filling')
       : renderStepText(lotSteps[lotStep]?.name ?? 'Filling', lane);
   /** One colour per state: amber while filling, blue on the move, green once delivered. */
   const tone = done ? 'done' : lotStep < 0 ? 'filling' : 'moving';
@@ -1309,7 +1322,7 @@ export function LotDetail({ lotId, onBack, customers }: {
     confirmed = false,
   ) {
     // Only a closed lot sets off: until then orders can still join it.
-    if (phase === 'filling' && targetAbsolute > route.currentStep) {
+    if (lotTakesOrders(phase) && targetAbsolute > route.currentStep) {
       askToClose();
       return;
     }
@@ -1406,6 +1419,34 @@ export function LotDetail({ lotId, onBack, customers }: {
     <div className="lotdetail">
       <BackBar onBack={onBack}>Lot</BackBar>
 
+      {reopening && (
+        <Modal title="Reopen this lot?" onClose={() => setReopening(false)}>
+          <div className="stack">
+            <p style={{ margin: 0 }}>
+              <strong>{lot.name}</strong> takes orders again until you close it.
+            </p>
+            <p className="notice notice--warn" style={{ margin: 0 }}>⚠️ {REOPEN_WARNING}</p>
+            <button type="button" className="btn btn--block" disabled={busy}
+              onClick={() => {
+                setReopening(false);
+                void (async () => {
+                  let quiet = false;
+                  await run('Lot reopened.', async () => { quiet = Boolean((await api.closeLot(lot.id, false)).undone); });
+                  setFlash((current) => (current?.ok ? {
+                    ok: true,
+                    text: quiet ? 'Lot reopened. It had only just closed, so its customers were never told either way.' : 'Lot reopened. Its customers have been told.',
+                  } : current));
+                })();
+              }}>
+              Reopen lot
+            </button>
+            <button type="button" className="btn btn--quiet btn--block" onClick={() => setReopening(false)}>
+              Keep it closed
+            </button>
+          </div>
+        </Modal>
+      )}
+
       {/* The lot, said once and properly: what it is called, which one it is,
           and what it is doing. Everything else is a section below. */}
       {/* The lot, said once and plainly: its name, where it is as one coloured
@@ -1451,7 +1492,7 @@ export function LotDetail({ lotId, onBack, customers }: {
           <div className="lothero__nexttext">
             <span className="lothero__nextlabel">{lotIsDone(lot) || done ? 'All done' : 'Next'}</span>
             <span>
-              {phase === 'filling'
+              {lotTakesOrders(phase)
                 ? 'Add orders. Close the lot when nothing more is going in.'
                 : phase === 'closed' && lotStep < 0
                   ? 'Lot is closed. Move it to its first step when it ships.'
@@ -1462,7 +1503,7 @@ export function LotDetail({ lotId, onBack, customers }: {
                       : 'Tick Dispatched and Delivered on each order.'}
             </span>
           </div>
-          {phase === 'filling' ? (
+          {lotTakesOrders(phase) ? (
             <button type="button" id="lot-close" className="btn btn--sm lothero__cta" disabled={busy}
               onClick={() => void run(
                 'Lot closed. It can move now.',
@@ -1488,7 +1529,7 @@ export function LotDetail({ lotId, onBack, customers }: {
           <span className="lothero__tools">
             {phase === 'closed' && lotStep < 0 && (
               <button type="button" className="lothero__link" disabled={busy}
-                onClick={() => void run('Lot reopened for orders.', async () => { await api.closeLot(lot.id, false); })}>
+                onClick={() => setReopening(true)}>
                 Reopen lot
               </button>
             )}
@@ -1541,6 +1582,12 @@ export function LotDetail({ lotId, onBack, customers }: {
             {adding && (
               <AddItemsPanel
                 lotId={lot.id}
+                closed={!lotTakesOrders(phase)}
+                moved={lotStep >= 0}
+                onReopened={(quiet) => {
+                  setFlash({ text: quiet ? 'Lot reopened. It had only just closed, so its customers were never told either way.' : 'Lot reopened. Its customers have been told, and you can add orders now.', ok: true });
+                  void load();
+                }}
                 onClose={() => setAdding(false)}
                 onAdded={() => { setAdding(false); setJoined((count) => count + 1); void load(); }}
               />
@@ -1555,7 +1602,7 @@ export function LotDetail({ lotId, onBack, customers }: {
             <div>
               <span className="faint">Where the lot is</span>
               <div className="card__title">
-                {lotStep < 0 ? (phase === 'closed' ? 'Closed — ready to move to its first step' : 'Filling — nothing dispatched yet') : status}
+                {lotStep < 0 ? (phase === 'closed' ? 'Closed — ready to move to its first step' : phase === 'reopened' ? 'Reopened — taking a few more orders' : 'Filling — nothing dispatched yet') : status}
               </div>
               <span className="field__hint">
                 {route.name}

@@ -28,6 +28,7 @@ export function lotLabel(lot: { name: string; lotNumber?: number | string | null
 /** The lot as its buyers see it: one word-picture of where the box is. */
 const PHASE_ICON: Record<LotBuyerPhase, string> = {
   filling: '📥',
+  reopened: '🔓',
   closed: '📦',
   in_transit: '🚚',
   received: '🏁',
