@@ -3146,6 +3146,13 @@ a.ins__name:hover, a.ins__who:hover { color: var(--accent-text); }
   color: var(--text-faint); display: grid; place-items: center;
 }
 .toast__x:hover { color: var(--text); }
+/* A toast that takes you somewhere: the whole message is the button. */
+.toast__go {
+  display: grid; gap: 2px; padding: 0; border: 0; background: none; cursor: pointer;
+  font: inherit; color: inherit; text-align: left;
+}
+.toast__golabel { font-size: var(--t-xs); font-weight: var(--w-semi); color: var(--accent-text); }
+.toast--act { border-left-color: var(--warn); }
 
 @keyframes toast-in {
   from { opacity: 0; transform: translateY(10px) scale(0.98); }
@@ -7734,6 +7741,12 @@ a.ocust__name:hover { color: var(--accent-text); }
 }
 @media (min-width: 720px) {
   .undobar { left: auto; width: min(420px, 44vw); bottom: var(--s5); right: var(--s5); }
+}
+/* Both sit in the same spot: while the undo bar is up, toasts stack above it
+   rather than under it, where they could be read but not tapped. */
+body:has(.undobar) .toasts { bottom: calc(var(--tabbar-h) + 17px + 96px); }
+@media (min-width: 720px) {
+  body:has(.undobar) .toasts { bottom: calc(var(--s5) + 96px); }
 }
 /* A ring that empties as the window closes. */
 .undobar__ring {

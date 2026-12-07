@@ -1747,6 +1747,8 @@ export interface StageEvent {
   seq?: number;
   /** On lot news that moved the lot. An item delivered on its own has left the crate and hears only the rest. */
   movedLot?: boolean;
+  /** The seller shut the lot to new orders here (POST /lots/{id}/close): undoable like a move. */
+  closedLot?: boolean;
   /**
    * On an order as read: the lot whose news this event is. Put there by the
    * repository when it lays the lot's history over the item's own, and taken

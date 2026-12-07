@@ -134,9 +134,11 @@ export function Loading({ label = 'Loading', size }: { label?: string; size?: 's
 /* ── Toasts ──────────────────────────────────────────────────────────────── */
 
 export type ToastTone = 'ok' | 'error' | 'info';
-interface Toast { id: number; tone: ToastTone; text: string }
+/** A toast that does something when tapped: "Close the lot first" takes you to the button. */
+export interface ToastAction { onClick: () => void; label?: string }
+interface Toast { id: number; tone: ToastTone; text: string; action?: ToastAction }
 
-const ToastContext = createContext<(text: string, tone?: ToastTone) => void>(() => {});
+const ToastContext = createContext<(text: string, tone?: ToastTone, action?: ToastAction) => void>(() => {});
 
 /** Say so when something worked. */
 export function useToast() {
@@ -160,15 +162,16 @@ export function ToastHost({ children }: { children: ReactNode }) {
   const seq = useRef(0);
   const timers = useRef<number[]>([]);
 
-  const push = useCallback((text: string, tone: ToastTone = 'ok') => {
+  const push = useCallback((text: string, tone: ToastTone = 'ok', action?: ToastAction) => {
     seq.current += 1;
     const id = seq.current;
     // The same words twice at once (a button and the page it reloads both
     // confirming) say nothing new: the one already showing stays, alone.
-    setToasts((current) => (current.some((entry) => entry.text === text) ? current : [...current, { id, tone, text }]));
+    setToasts((current) => (current.some((entry) => entry.text === text) ? current : [...current, { id, tone, text, action }]));
     const timer = window.setTimeout(
       () => setToasts((current) => current.filter((entry) => entry.id !== id)),
-      LIFETIME,
+      // One that asks for something stays long enough to be read and tapped.
+      action ? LIFETIME * 2 : LIFETIME,
     );
     timers.current.push(timer);
   }, []);
@@ -185,9 +188,18 @@ export function ToastHost({ children }: { children: ReactNode }) {
       {toasts.length > 0 && createPortal(
         <div className="toasts" role="status" aria-live="polite">
           {toasts.map((toast) => (
-            <div key={toast.id} className={`toast toast--${toast.tone}`}>
+            <div key={toast.id} className={`toast toast--${toast.tone}${toast.action ? ' toast--act' : ''}`}>
               <Icon name={toast.tone === 'error' ? 'close' : toast.tone === 'info' ? 'bell' : 'check'} size={15} />
-              <span>{toast.text}</span>
+              {toast.action ? (
+                <button type="button" className="toast__go"
+                  onClick={() => {
+                    setToasts((current) => current.filter((e) => e.id !== toast.id));
+                    toast.action!.onClick();
+                  }}>
+                  <span>{toast.text}</span>
+                  {toast.action.label && <span className="toast__golabel">{toast.action.label} ›</span>}
+                </button>
+              ) : <span>{toast.text}</span>}
               <button
                 type="button"
                 className="toast__x"

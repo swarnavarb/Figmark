@@ -362,6 +362,10 @@ const readyLot = async (request) => {
   let to = board.route.currentStep + 1;
   try { const body = await request.json(); if (typeof body?.to === 'number') to = body.to; } catch { /* no body: one step on */ }
   if (to <= board.route.currentStep) return;
+  /* A lot sets off only once it is closed: the seller presses Close lot first. */
+  if (board.route.currentStep < board.route.offset && board.lot?.status === 'open') {
+    await closeLot(req({ headers, params: { id } }), ctx);
+  }
   for (const item of board.items) {
     if (STOPPED.has(item.status)) continue;
     for (let index = 0; index < to && index < board.route.steps.length; index += 1) {
@@ -7309,7 +7313,10 @@ await check('filling a lot moves the item into it, and tells the buyer', async (
 await check('a lot waits for an order whose own buttons are not pressed yet, and says which', async () => {
   const before = (await lotContents(req({ headers: auth, params: { id: routedLot.id } }), ctx)).jsonBody;
   assert.ok(before.items.some((item) => !item.ticks.china_received), 'an item here has not been checked in');
+  // Shut first, as a seller must before moving it; opened again after, for the checks below.
+  await closeLot(req({ headers: auth, params: { id: routedLot.id }, body: { closed: true } }), ctx);
   const held = await stepLotRaw(req({ headers: auth, params: { id: routedLot.id }, body: {} }), ctx);
+  await closeLot(req({ headers: auth, params: { id: routedLot.id }, body: { closed: false } }), ctx);
   assert.equal(held.status, 409);
   assert.equal(held.jsonBody.error, 'orders_not_ready');
   assert.match(held.jsonBody.message, /cancel/, 'it says the order can be progressed or cancelled');
@@ -12504,6 +12511,33 @@ await check('a finished lot stays finished', async () => {
   assert.equal(back.status, 409);
   assert.equal(back.jsonBody.error, 'lot_done');
   assert.equal((await lotContents(req({ headers: auth, params: { id: routedLot.id } }), ctx)).jsonBody.lot.status, 'closed');
+});
+
+await check('a lot still filling will not move until it is closed, and a close undoes for three minutes', async () => {
+  process.env.FIGMARK_UNDO_WINDOW_MS = String(3 * 60 * 1000);
+  try {
+    const lot = (await createLot(req({ headers: auth, body: { name: 'Shut first' } }), ctx)).jsonBody.lot;
+    const board = (await lotContents(req({ headers: auth, params: { id: lot.id } }), ctx)).jsonBody;
+    const first = board.route.offset;
+    const refused = await stepLotRaw(req({ headers: auth, params: { id: lot.id }, body: { to: first } }), ctx);
+    assert.equal(refused.status, 409);
+    assert.equal(refused.jsonBody.error, 'lot_open');
+
+    const closed = await closeLot(req({ headers: auth, params: { id: lot.id }, body: { closed: true } }), ctx);
+    assert.equal(closed.status, 200);
+    assert.equal(closed.jsonBody.lot.status, 'filled');
+    assert.ok(closed.jsonBody.undo?.id, 'a close can be taken back');
+    const undone = await closeLot(req({ headers: auth, params: { id: lot.id }, body: { closed: false, undoOf: closed.jsonBody.undo.id } }), ctx);
+    assert.equal(undone.status, 200, JSON.stringify(undone.jsonBody));
+    assert.equal(undone.jsonBody.lot.status, 'open');
+    assert.ok(!undone.jsonBody.lot.stageHistory.some((event) => event.undoId === closed.jsonBody.undo.id), 'the close is gone from its history');
+
+    await closeLot(req({ headers: auth, params: { id: lot.id }, body: { closed: true } }), ctx);
+    const moved = await stepLotRaw(req({ headers: auth, params: { id: lot.id }, body: { to: first } }), ctx);
+    assert.equal(moved.status, 200, JSON.stringify(moved.jsonBody));
+  } finally {
+    process.env.FIGMARK_UNDO_WINDOW_MS = '0';
+  }
 });
 
 await check('moving a lot before its own first step says so, not that it is at the end', async () => {

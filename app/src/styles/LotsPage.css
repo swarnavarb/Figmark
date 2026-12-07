@@ -240,3 +240,13 @@
 @media (max-width: 520px) {
   .lotnav__tab { padding: 7px 2px; }
 }
+
+/* Where a Move lot button, or the "close it first" toast, brought the seller. */
+.lotdetail .is-spotlit { animation: lot-spotlit 0.8s var(--ease) 3; border-radius: var(--r-md); }
+@keyframes lot-spotlit {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(6, 214, 231, 0); }
+  50% { box-shadow: 0 0 0 4px rgba(6, 214, 231, 0.45); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lotdetail .is-spotlit { animation: none; outline: 2px solid var(--aqua); outline-offset: 3px; }
+}
