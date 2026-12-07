@@ -142,6 +142,14 @@ export const THEMES: Record<ShareKind, Theme> = {
   profile: { stamp: 'COLLECTOR', from: '#EC4899', to: '#7C3AED', ink: '#FFFFFF', glyph: '💎' },
   invite: { stamp: "YOU'RE INVITED", from: '#7C3AED', to: '#FF5A5F', ink: '#FFFFFF', glyph: '💌' },
   invite_seller: { stamp: 'SELL WITH ME', from: '#A3E635', to: '#06D6E7', ink: '#16250A', glyph: '🚀' },
+  medal: { stamp: 'PODIUM', from: '#FBBF24', to: '#F97316', ink: '#2B1D00', glyph: '🏅' },
+};
+
+/** A medal's two golds (or silvers, or bronzes), light to deep. */
+const MEDAL_TONES: Record<1 | 2 | 3, [string, string]> = {
+  1: ['#FDE68A', '#D97706'],
+  2: ['#F1F5F9', '#94A3B8'],
+  3: ['#FDBA74', '#B45309'],
 };
 
 const BG = '#080B12';
@@ -160,6 +168,8 @@ export type CardHero =
   /** A shop or a person, ringed in their level's colours. */
   | { kind: 'avatar'; name: string; photo?: string | null; level?: number | null }
   | { kind: 'level'; level: number }
+  /** A leaderboard medal: a struck disc in gold, silver or bronze, with the board's emoji on its corner. */
+  | { kind: 'medal'; place: 1 | 2 | 3; glyph?: string | null }
   /** Figmark's own mark: for invites. */
   | { kind: 'brand'; glyph?: string | null };
 
@@ -400,6 +410,28 @@ function hero(spec: CardSpec, measure: Measure, x: number, y: number, size: numb
       text(cx, cy - r * 0.36, 'LEVEL', 28, DIM, true, 'middle'),
       text(cx, cy + r * 0.42, String(h.level), r * 0.95, TEXT, true, 'middle'),
     );
+    edge();
+    return ops;
+  }
+
+  if (h.kind === 'medal') {
+    const [light, deep] = MEDAL_TONES[h.place];
+    const cx = x + size / 2;
+    const cy = y + size / 2 + size * 0.04;
+    const r = size * 0.3;
+    lift();
+    ops.push(
+      { op: 'fill', shape: box, paint: SURFACE },
+      { op: 'clip', shape: box, ops: [{ op: 'fill', shape: rect(x, y, size, size), paint: { radial: [cx, cy, size * 0.66], stops: [[0, light, 0.5], [1, SURFACE, 0]] } }] },
+      // The ribbon it hangs from.
+      { op: 'fill', shape: { kind: 'path', d: `M${cx - r * 0.62} ${y} L${cx - r * 0.12} ${y} L${cx + r * 0.2} ${cy - r * 0.8} L${cx - r * 0.3} ${cy - r * 0.8} Z` }, paint: '#7C3AED' },
+      { op: 'fill', shape: { kind: 'path', d: `M${cx + r * 0.12} ${y} L${cx + r * 0.62} ${y} L${cx + r * 0.3} ${cy - r * 0.8} L${cx - r * 0.2} ${cy - r * 0.8} Z` }, paint: '#EC4899' },
+      { op: 'fill', shape: { kind: 'circle', cx, cy: cy + 12, r }, paint: '#000000', opacity: 0.35 },
+      { op: 'fill', shape: { kind: 'circle', cx, cy, r }, paint: linear(cx - r, cy - r, cx + r, cy + r, light, deep) },
+      { op: 'stroke', shape: { kind: 'circle', cx, cy, r: r * 0.8 }, paint: '#FFFFFF', width: 6, opacity: 0.35 },
+      text(cx, cy + r * 0.36, String(h.place), r * 1.05, '#2B1D00', true, 'middle'),
+    );
+    if (h.glyph) ops.push({ op: 'text', x: x + size - 70, y: y + size - 44, text: h.glyph, size: 72, bold: false, paint: '#FFFFFF', anchor: 'middle', emoji: true });
     edge();
     return ops;
   }

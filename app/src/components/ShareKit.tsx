@@ -50,6 +50,8 @@ export interface ShareSpec {
   target?: string | null;
   /** The shop this counts for, when the sharer runs it. */
   storeId?: string | null;
+  /** Post the picture in Figmark even when the link draws a card of its own: a medal, which the page's card cannot show. */
+  postPicture?: boolean;
 }
 
 /* ── Links ──────────────────────────────────────────────────────────────── */
@@ -224,7 +226,7 @@ export function ShareSheet({ spec, onClose }: { spec: ShareSpec; onClose: () => 
 
   // An item or a page is posted as its link, which the post draws as a card;
   // only a share with nothing behind its link to draw carries the picture.
-  const carded = spec.link.to === 'item' || spec.link.to === 'page';
+  const carded = !spec.postPicture && (spec.link.to === 'item' || spec.link.to === 'page');
   // The picture goes up once, however many times the sharer posts it.
   const uploaded = useRef<Promise<string> | null>(null);
   const upload = useCallback(() => {

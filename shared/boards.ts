@@ -310,3 +310,34 @@ export function gapFor(rows: readonly BoardRow[], userId: string): BoardGap | nu
   if (!ahead) return null;
   return { rank: mine.rank, aheadRank: ahead.rank, points: Math.max(1, ahead.points - mine.points) };
 }
+
+/* ── Medals ─────────────────────────────────────────────────────────────── */
+
+export const PLACE_NAMES = { 1: '1st', 2: '2nd', 3: '3rd' } as const;
+
+/** One medal as a query value: `cat:figures~2026-11`. */
+export function medalKey(board: string, season: string): string {
+  return `${board}~${season}`;
+}
+
+/** The board and season a medal value names, or null for one that does not parse. */
+export function parseMedalKey(value: string | null | undefined): { board: string; season: string } | null {
+  const match = value?.match(/^(.+)~(\d{4}-\d{2})$/);
+  return match ? { board: match[1]!, season: match[2]! } : null;
+}
+
+/** Where the news of a medal opens: the Quests page, with the medal up to look at and share. */
+export function medalLink(board: string, season: string): string {
+  return `/quests?medal=${encodeURIComponent(medalKey(board, season))}`;
+}
+
+/** "You took 1st on the Action figures board" - the news of a medal, in words. */
+export function medalNews(board: string, season: string, place: 1 | 2 | 3): { title: string; body: string } {
+  const info = boardInfo(board);
+  const name = info ? `${info.glyph} ${info.label}` : 'a hobby';
+  const medal = place === 1 ? 'gold' : place === 2 ? 'silver' : 'bronze';
+  return {
+    title: `You finished ${PLACE_NAMES[place]} on the ${name} board!`,
+    body: `${seasonLabel(season)} is in the Hall of Fame with your ${medal} medal. Tap to see it and share it.`,
+  };
+}

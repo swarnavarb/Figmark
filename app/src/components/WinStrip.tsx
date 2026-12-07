@@ -32,7 +32,12 @@ export interface PodiumFinish {
 }
 
 /** Your top-three finishes on the monthly hobby boards, newest first. */
-export function MedalStrip({ podiums, profileHref }: { podiums: readonly PodiumFinish[]; profileHref: string | null }) {
+export function MedalStrip({ podiums, profileHref, onOpen }: {
+  podiums: readonly PodiumFinish[];
+  profileHref: string | null;
+  /** Opens one medal up close, to share. Without it the medals are only shown. */
+  onOpen?: (finish: PodiumFinish) => void;
+}) {
   if (podiums.length === 0) return null;
   return (
     <div className="winstrip" aria-label="Your leaderboard medals">
@@ -44,15 +49,17 @@ export function MedalStrip({ podiums, profileHref }: { podiums: readonly PodiumF
         {podiums.map((finish) => {
           const board = boardInfo(finish.board);
           const name = board?.label ?? finish.board.replace(/^\w+:/, '');
+          const Tag = onOpen ? 'button' : 'span';
           return (
-            <span key={`${finish.board}-${finish.season}`} className={`minimedal minimedal--${PLACE_TONE[finish.place]}`}
-              title={`${PLACE_NAME[finish.place]} on the ${name} board, ${seasonLabel(finish.season)}`}>
+            <Tag key={`${finish.board}-${finish.season}`} className={`minimedal minimedal--${PLACE_TONE[finish.place]}`}
+              title={`${PLACE_NAME[finish.place]} on the ${name} board, ${seasonLabel(finish.season)}`}
+              {...(onOpen ? { type: 'button' as const, onClick: () => onOpen(finish) } : {})}>
               <span className="minimedal__disc" aria-hidden="true"><b>{finish.place}</b></span>
               <span className="minimedal__text">
                 <b>{board?.glyph ?? '#'} {name}</b>
-                <small>{PLACE_NAME[finish.place]} · {shortSeason(finish.season)} · Monthly</small>
+                <small>{PLACE_NAME[finish.place]} · {shortSeason(finish.season)}</small>
               </span>
-            </span>
+            </Tag>
           );
         })}
       </div>

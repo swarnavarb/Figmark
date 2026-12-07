@@ -10289,6 +10289,17 @@ html.is-installed, html.is-installed body { overscroll-behavior-y: none; }
 .medalcard__board { font-size: var(--t-sm); line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .medalcard__season { font-size: var(--t-xs); color: var(--text-dim); }
 
+/* One medal up close: where its news opens, with the ways to share it. */
+.medalpop { display: grid; gap: var(--s3); justify-items: center; text-align: center; }
+.medalpop__card { width: min(100%, 260px); padding-bottom: 18px; box-shadow: 0 0 48px rgba(var(--glow), 0.28), 0 10px 24px rgba(0, 0, 0, 0.32); }
+.medalpop__card:hover { transform: none; }
+.medalpop__card .medalcard__ribbon { width: 64px; height: 46px; margin-bottom: -16px; }
+.medalpop__card .medalcard__medal { width: 96px; height: 96px; }
+.medalpop__card .medalcard__medal b { font-size: calc(2.4rem * var(--text-scale)); }
+.medalpop__card .medalcard__board { font-size: var(--t-md); }
+.medalpop__note { margin: 0; color: var(--text-dim); font-size: var(--t-sm); line-height: 1.45; }
+.medalpop__share { font-size: var(--t-md); box-shadow: 0 8px 24px rgba(245, 197, 66, 0.3); }
+
 /* The same medals, small: your own wins in a strip above a leaderboard. */
 .winstrip { display: grid; gap: 6px; }
 .winstrip__label { display: flex; align-items: baseline; gap: var(--s2); font-size: var(--t-2xs); color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.08em; }
@@ -10312,6 +10323,9 @@ html.is-installed, html.is-installed body { overscroll-behavior-y: none; }
 }
 .minimedal__disc b { font-size: var(--t-xs); line-height: 1; color: var(--metal-lo); text-shadow: 0 1px 0 rgba(255, 255, 255, 0.6); }
 .winchip__emoji { display: grid; place-items: center; width: 26px; height: 26px; flex: 0 0 auto; border-radius: 50%; background: rgba(var(--glow), 0.18); font-size: var(--t-sm); }
+button.minimedal { font: inherit; text-align: left; cursor: pointer; transition: border-color 180ms ease, transform 160ms ease; }
+button.minimedal:hover { border-color: rgba(var(--glow), 0.85); }
+button.minimedal:active { transform: scale(0.97); }
 .minimedal__text { display: grid; min-width: 0; line-height: 1.2; }
 .minimedal__text b { font-size: var(--t-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .minimedal__text small { font-size: var(--t-2xs); color: var(--text-dim); white-space: nowrap; }
