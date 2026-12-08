@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import { Modal } from './ui';
+import { StepPhotoPick } from './StepPhoto';
 
-export type Shipment = { courier?: string; awb?: string };
+/** `photo`: an optional photo of the press, as a compressed data URL. */
+export type Shipment = { courier?: string; awb?: string; photo?: string };
 
 /**
  * Courier and AWB, asked as Dispatched is pressed - on the spot, without
@@ -9,7 +11,9 @@ export type Shipment = { courier?: string; awb?: string };
  * keyboard over the question before it has been read; both fields are
  * optional, because the AWB often comes only once the courier has collected.
  */
-export function ShipDialog({ intro, awb: askAwb = true, hint = 'No AWB yet? Dispatch now and add it later.', busy = false, title = '🚚 Dispatch it', submit = '🚚 Mark dispatched', onClose, onSave }: {
+export function ShipDialog({ intro, awb: askAwb = true, hint = 'No AWB yet? Dispatch now and add it later.', busy = false, title = '🚚 Dispatch it', submit = '🚚 Mark dispatched', photo: askPhoto = false, onClose, onSave }: {
+  /** Offer an optional photo of the parcel, shown on the step for the buyer. */
+  photo?: boolean;
   intro: ReactNode;
   /** For a hand-over step other than Dispatched: the dialog's title and its button. */
   title?: string;
@@ -23,11 +27,15 @@ export function ShipDialog({ intro, awb: askAwb = true, hint = 'No AWB yet? Disp
 }) {
   const [courier, setCourier] = useState('');
   const [awb, setAwb] = useState('');
+  const [photo, setPhoto] = useState<string | null>(null);
   return (
     <Modal title={title} onClose={onClose}>
       <form className="stack" onSubmit={(event) => {
         event.preventDefault();
-        onSave({ courier: courier.trim() || undefined, awb: askAwb ? awb.trim() || undefined : undefined });
+        onSave({
+          courier: courier.trim() || undefined, awb: askAwb ? awb.trim() || undefined : undefined,
+          ...(askPhoto && photo ? { photo } : {}),
+        });
       }}>
         <p style={{ margin: 0 }}>{intro}</p>
         <label className="field">
@@ -42,6 +50,7 @@ export function ShipDialog({ intro, awb: askAwb = true, hint = 'No AWB yet? Disp
               placeholder="e.g. 1234567890" className="mono" />
           </label>
         )}
+        {askPhoto && <StepPhotoPick value={photo} onChange={setPhoto} disabled={busy} />}
         <span className="field__hint">{hint}</span>
         <button type="submit" className="btn btn--block" disabled={busy}>{busy ? 'Saving…' : submit}</button>
         <button type="button" className="btn btn--quiet btn--block" onClick={onClose}>Cancel</button>

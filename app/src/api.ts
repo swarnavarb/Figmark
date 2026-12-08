@@ -2975,6 +2975,8 @@ export interface CrewLotView {
     photoUrl: string | null;
     /** Photos of this piece the shop shared with this role, and the ones they took. */
     photos: OrderPhoto[];
+    /** The photo on each of this person's pressed buttons, by tick key. */
+    stepPhotos?: Record<string, StepPhoto>;
     /** Cleared by the shop to go out; null when the shop does not gate dispatch. */
     cleared: boolean | null;
     payment: { status: string; totalMinor: number; paidMinor: number; outstandingMinor: number; currency: string } | null;

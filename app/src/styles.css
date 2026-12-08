@@ -12137,7 +12137,7 @@ button.minimedal:active { transform: scale(0.97); }
 @media (prefers-reduced-motion: reduce) { .stepphoto { transition: none; } }
 
 .stepact__photo {
-  display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; overflow: hidden;
+  flex: 0 0 auto; display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; overflow: hidden;
   border: 1.5px dashed var(--border-strong); border-radius: var(--r-pill);
   background: none; color: var(--text-dim); cursor: pointer;
 }
@@ -12159,3 +12159,5 @@ button.minimedal:active { transform: scale(0.97); }
 .stepphoto-pick__text { flex: 1 1 auto; font-size: var(--t-xs); color: var(--text-dim); }
 .stepphoto-pick__error { color: var(--danger-text); }
 .stepphoto-dialog__img { display: block; width: 100%; max-height: 50vh; object-fit: contain; border-radius: var(--r-sm); background: var(--surface-2); }
+/* The camera with its step named beside it, where several sit together (the crew's screen). */
+.stepact__photo.has-label { display: inline-flex; align-items: center; width: auto; gap: 4px; padding: 0 9px; font: inherit; font-size: var(--t-2xs); font-weight: var(--w-semi); }
