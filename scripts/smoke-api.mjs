@@ -9619,6 +9619,37 @@ await check('somebody else’s refunds are not on your list', async () => {
 /* ── disputes: the record of "I paid, they say it never came" ───────────── */
 console.log('\ndisputes');
 
+await check('the header Dispute with "Payment dispute" raises the same record as "Dispute this"', async () => {
+  const listed = await createListing(req({ headers: auth, body: { title: 'Payment Dispute Item', priceMinor: 9_000, quantityAvailable: 2 } }), ctx);
+  const buyer = await newBuyer('Payment Dispute Buyer');
+  const orderId = (await createOrder(req({ headers: buyer.headers, body: { listingId: listed.jsonBody.listing.id } }), ctx)).jsonBody.order.id;
+  await claimPayment(req({ headers: buyer.headers, params: { id: orderId }, body: { reference: 'UTR-PD-1' } }), ctx);
+  await settleClaim(req({ headers: auth, params: { id: orderId }, body: { accept: false, reason: 'Not in my account' } }), ctx);
+  const raised = await flagDispute(req({ headers: buyer.headers, params: { id: orderId },
+    body: { reasonCode: 'payment_not_accepted', reason: 'I paid, here is the UTR' } }), ctx);
+  assert.equal(raised.status, 201, JSON.stringify(raised.jsonBody));
+  assert.equal(raised.jsonBody.dispute.topic, 'payment_rejected');
+  assert.equal(raised.jsonBody.dispute.reasonCode, 'payment_not_accepted');
+  assert.deepEqual((await orderState(req({ headers: buyer.headers, params: { id: orderId } }), ctx)).jsonBody.disputable, [],
+    'the denied payment is now disputed, so "Dispute this" is gone');
+});
+
+await check('a payment turned down, then paid and confirmed, no longer counts as a warning', async () => {
+  const listed = await createListing(req({ headers: auth, body: { title: 'Cleared Warning Item', priceMinor: 8_000, quantityAvailable: 2 } }), ctx);
+  const buyer = await newBuyer('Cleared Warning Buyer');
+  const orderId = (await createOrder(req({ headers: buyer.headers, body: { listingId: listed.jsonBody.listing.id } }), ctx)).jsonBody.order.id;
+  await claimPayment(req({ headers: buyer.headers, params: { id: orderId }, body: { reference: 'UTR-CW-1' } }), ctx);
+  await settleClaim(req({ headers: auth, params: { id: orderId }, body: { accept: false, reason: 'Not yet' } }), ctx);
+  const repository = await getRepository();
+  assert.equal((await repository.getUserById(buyer.id)).behaviour.counts.fake_claims, 1);
+  await claimPayment(req({ headers: buyer.headers, params: { id: orderId }, body: { reference: 'UTR-CW-2' } }), ctx);
+  await settleClaim(req({ headers: auth, params: { id: orderId }, body: { accept: true } }), ctx);
+  assert.equal((await repository.getUserById(buyer.id)).behaviour.counts.fake_claims, 0, 'back to 0');
+  const told = (await notifications(req({ headers: buyer.headers }), ctx)).jsonBody.notifications;
+  assert.ok(told.some((entry) => entry.kind === 'behaviour_warning' && /Warning cleared: .*\(0 of 3\)/.test(entry.title)),
+    JSON.stringify(told.map((entry) => entry.title)));
+});
+
 await check('a buyer whose payment the seller denies can dispute it, once', async () => {
   const listed = await createListing(req({ headers: auth, body: { title: 'Denied Payment Item', priceMinor: 12_000, quantityAvailable: 2 } }), ctx);
   const buyer = await newBuyer('Denied Buyer');

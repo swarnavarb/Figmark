@@ -96,6 +96,18 @@ export function warningNotice(kind: BehaviourKind, fresh: number, count: number,
   };
 }
 
+/** The notice for a warning taken back, because what earned it was put right. */
+export function clearedNotice(kind: BehaviourKind, count: number, limit: number) {
+  const label = BEHAVIOUR_LABELS[kind].label.toLowerCase();
+  return {
+    title: count === 0 ? `Warning cleared: ${label} (0 of ${limit})` : `Warning reduced: ${label} (${count} of ${limit})`,
+    body: kind === 'fake_claims'
+      ? 'The seller has now confirmed your payment, so the earlier "payment not received" no longer counts against you.'
+      : 'What it was about has been put right, so it no longer counts against you.',
+    link: LINK[kind],
+  };
+}
+
 const REVIEW_INDEX_ID = 'behaviour-reviews';
 
 interface ReviewIndexEntry { name: string; at: string }
@@ -148,6 +160,14 @@ export async function checkBehaviour(
     if (settings.enabled) {
       for (const kind of BEHAVIOUR_KINDS) {
         const fresh = counts[kind] - before(kind);
+        // Put right by the very thing the caller saw happen - a payment once
+        // turned down, now confirmed - so the warning it earned is taken back
+        // and the person is told the count is lower again. Not for counts
+        // that only aged out of the window: nobody did anything to say so about.
+        if (fresh < 0 && kind === cause && was?.counts?.[kind] !== undefined) {
+          await notify(repository, [userId], { kind: 'behaviour_warning', ...clearedNotice(kind, counts[kind], behaviourLimit(settings, kind)) });
+          continue;
+        }
         if (fresh <= 0) continue;
         const limit = behaviourLimit(settings, kind);
         const days = kind === 'unreturned_refunds' ? settings.refundOverdueDays : settings.windowDays;

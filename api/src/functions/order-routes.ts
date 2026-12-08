@@ -1946,6 +1946,12 @@ async function flagDispute(request: HttpRequest, _context: InvocationContext) {
   let subject: string | undefined;
   let amountMinor: number | null = null;
   let reason: string;
+  // A payment dispute without a subject is about the payment the seller
+  // turned down, when there is one still to dispute: the same record the
+  // "Dispute this" beside it raises.
+  if (!body.subject && reasonCode === 'payment_not_accepted') {
+    body.subject = disputeSubjects(order, user.id).find((entry) => entry.kind === 'payment_rejected')?.subject;
+  }
   if (body.subject) {
     const offered = disputeSubjects(order, user.id).find((entry) => entry.subject === body.subject);
     if (!offered) return error(409, 'not_disputable', 'There is nothing of yours to dispute there, or it is already disputed.');

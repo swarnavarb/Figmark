@@ -136,11 +136,16 @@ export function ReportModal({ targetType, targetId, parentId, kind, onClose, onS
  * and nothing to pay - its assigned manager hears it - but the reason is one of the
  * structured ones, because that decides what happens to the held money.
  */
-export function RaiseDisputeModal({ target, onClose, protectedOrder, side, orderSubject, nothingPaid }: {
+export function RaiseDisputeModal({ target, onClose, protectedOrder, side, orderSubject, paymentSubject, nothingPaid }: {
   target: DisputeTarget;
   onClose: () => void;
   /** On an order: the particular rejected payment or refund being disputed. */
   orderSubject?: string;
+  /**
+   * On a purchase: the payment the seller said never arrived, if there is one
+   * still to dispute. Picking "Payment dispute" raises it about that payment.
+   */
+  paymentSubject?: string;
   /** A purchase whose protection is still holding the payment. */
   protectedOrder?: boolean;
   /** For a purchase: which end of it the raiser is. */
@@ -151,7 +156,10 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
   const navigate = useNavigate();
   const toast = useToast();
   const [reason, setReason] = useState('');
-  const [reasonCode, setReasonCode] = useState('');
+  // Opened about a payment the seller turned down: it is a payment dispute
+  // until the raiser says otherwise.
+  const aboutPayment = Boolean(orderSubject && orderSubject === paymentSubject);
+  const [reasonCode, setReasonCode] = useState(aboutPayment ? 'payment_not_accepted' : '');
   const [shots, setShots] = useState<EvidenceDraft[]>([]);
   const [managers, setManagers] = useState<ManagerOption[] | null>(null);
   const [fee, setFee] = useState<{ feeMinor: number; currency: string } | null>(null);
@@ -178,10 +186,20 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
       .catch((err: unknown) => setError(err instanceof ApiRequestError ? err.message : 'Could not load the community managers.'));
   }, [free, target.againstId]);
 
-  const reasons = side === 'seller' ? SELLER_DISPUTE_REASONS : BUYER_DISPUTE_REASONS;
-  // An order dispute that is not about a specific rejected payment says what
-  // went wrong from a list, the same as a protection claim does.
-  const picksReason = claim || (target.type === 'order' && !orderSubject);
+  // A protection claim is about money Figmark already holds, so the seller
+  // cannot have turned the payment down: no payment dispute there.
+  const reasons = (side === 'seller' ? SELLER_DISPUTE_REASONS : BUYER_DISPUTE_REASONS)
+    .filter((code) => !(claim && code === 'payment_not_accepted'));
+  // An order dispute says what went wrong from a list, the same as a
+  // protection claim does - including one opened about a turned-down
+  // payment, where the payment dispute is already picked. A refund or
+  // reversal the other side turned down needs no list: it says itself.
+  const picksReason = claim || (target.type === 'order' && (!orderSubject || aboutPayment));
+  // The payment dispute is about the turned-down payment; anything else
+  // picked instead is about the order as a whole.
+  const subject = aboutPayment || (!orderSubject && paymentSubject)
+    ? (reasonCode === 'payment_not_accepted' ? paymentSubject : undefined)
+    : orderSubject;
   const ready = reason.trim().length >= REASON_MIN && (!picksReason || Boolean(reasonCode)) && (free || Boolean(managerId));
   /** A buyer who paid the seller directly, raising one about the purchase. */
   const directBuyer = target.type === 'order' && side === 'buyer' && !free;
@@ -196,7 +214,7 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
         id = claim
           ? (await api.openDispute(target.id, { reasonCode, reason: reason.trim(), evidence })).dispute.id
           : (await api.flagDispute(target.id, {
-            subject: orderSubject, reason: reason.trim(), reasonCode: reasonCode || undefined,
+            subject, reason: reason.trim(), reasonCode: reasonCode || undefined,
             managerId: free ? undefined : managerId, evidence,
           })).dispute.id;
       } else {
