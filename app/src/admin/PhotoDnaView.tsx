@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ApiRequestError, admin, type PhotoDnaRow } from './api';
 import { timeAgo } from '../format';
 import { SkelRows } from '../components/PageSkeletons';
+import { useConfirm } from '../components/ui';
 
 const STATE: Record<PhotoDnaRow['state'], { label: string; tone: string }> = {
   doubt: { label: 'Scanner unsure', tone: 'warn' },
@@ -64,8 +65,11 @@ export function PhotoDnaView() {
 function PhotoCard({ row, onDone }: { row: PhotoDnaRow; onDone: () => Promise<void> }) {
   const [busy, setBusy] = useState<'removed' | 'kept' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { confirm, dialog } = useConfirm();
   const decide = async (state: 'removed' | 'kept') => {
-    if (state === 'removed' && !window.confirm('Delete the Product DNA of this photo? It goes from every post that shows it, for everybody.')) return;
+    if (state === 'removed' && !(await confirm({
+      title: 'Delete the Product DNA of this photo?', body: 'It goes from every post that shows it, for everybody.', action: 'Delete', danger: true,
+    }))) return;
     setBusy(state);
     setError(null);
     try {
@@ -82,6 +86,7 @@ function PhotoCard({ row, onDone }: { row: PhotoDnaRow; onDone: () => Promise<vo
   const closed = row.state === 'removed' || row.state === 'none' || row.state === 'card';
   return (
     <div className="card card--pad stack">
+      {dialog}
       <div className="row row--between">
         <b>{open ? '🧬 Does this photo show a product?' : '🧬 Photo'}</b>
         <span className={`badge badge--${state.tone}`}>{state.label}</span>
