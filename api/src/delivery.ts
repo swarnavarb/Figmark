@@ -172,7 +172,11 @@ export async function countCompleted(order: Order, repository: Repo): Promise<vo
  * After an order has been marked delivered and saved: count it if there is no
  * money left to wait for, and tell the buyer what to do next.
  */
-export async function afterDelivered(order: Order, repository: Repo, by: string): Promise<Order> {
+export async function afterDelivered(
+  order: Order, repository: Repo, by: string,
+  /** Held while the delivery can still be undone: sent once that time has passed, withdrawn if it is undone. */
+  hold?: { notBefore: string; undoId: string },
+): Promise<Order> {
   let saved = order;
   // Only an order with no money in play is finished by arriving. Held money
   // counts when released; disputed money counts when the dispute settles.
@@ -199,7 +203,7 @@ export async function afterDelivered(order: Order, repository: Repo, by: string)
         : `${order.itemName}. Tap "I received it" once it is in your hands, then leave a review - it raises your trust and reputation.`,
       link: `/order/${encodeURIComponent(order.id)}`,
     },
-    { except: by },
+    { except: by, ...(hold ?? {}) },
   );
   return saved;
 }

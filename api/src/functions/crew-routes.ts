@@ -1,17 +1,13 @@
-import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { hasAnyCapability, type UserCapabilities } from '../../../shared/capabilities.js';
 import { inLot } from '../../../shared/fulfilment.js';
-import { PHOTO_AUDIENCES, type Order, type OrderPhoto, type PhotoAudience } from '../../../shared/models.js';
+import type { Order, PhotoAudience } from '../../../shared/models.js';
 import { crewMayPress, photosFor } from '../../../shared/services.js';
 import { stepTickKey } from '../../../shared/routes.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
-import { getPhotoStore } from '../storage/index.js';
-import { tooFast } from '../rate-limit.js';
 import { crewRolesOn, lotsStoreFor, routeStepsOf } from './fulfilment-routes.js';
-import { readPhoto } from './template-routes.js';
-import { deleteStepPhotos, latestPressOf, stepPhotosOf, storeStepPhoto } from './step-photos.js';
+import { cleanAudience, hideFromBuyer, isPressed, removePhotos, showToBuyer, storeOrderPhoto, type AfterSave } from './step-photos.js';
 import { error, handler, json } from './http.js';
 
 /**
@@ -28,9 +24,6 @@ import { error, handler, json } from './http.js';
  */
 
 type Repo = Awaited<ReturnType<typeof getRepository>>;
-
-/** A piece is photographed a handful of times, not catalogued. */
-const MAX_ORDER_PHOTOS = 12;
 
 /** GET /api/people/suggest?q= - people to tag on a lot, by name or handle. Never shops. */
 async function suggestPeople(request: HttpRequest, _context: InvocationContext) {
@@ -65,16 +58,23 @@ async function seatOn(request: HttpRequest, repository: Repo, userId: string, ca
   return role ? { as: role, lot } : null;
 }
 
-/** POST /api/orders/{id}/photos - a photo of this piece, from its shop or its crew. */
+/**
+ * POST /api/orders/{id}/photos - a photo of this piece, from its shop or its crew.
+ *
+ * `{ dataUrl }` for a photo of the order; with `step` (a button's tick key)
+ * it is a photo of that step, which must have been pressed, by whoever may
+ * press it. The shop says who sees it with `showTo` - a step photo goes to
+ * the buyer unless it says otherwise, a general one to nobody yet - and the
+ * crew's own photo starts out theirs alone. Shown to the buyer, it is a
+ * dated line on their timeline and a notice once the undo time has passed.
+ */
 async function addOrderPhoto(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   const user = await auth.requireAuth(request);
-  const slow = await tooFast(user.id, 'upload');
-  if (slow) return slow;
   const id = request.params.id;
   if (!id) return error(400, 'invalid_order', 'An order id is required.');
 
-  let body: { dataUrl?: string };
+  let body: { dataUrl?: string; step?: string; showTo?: unknown };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -86,29 +86,38 @@ async function addOrderPhoto(request: HttpRequest, _context: InvocationContext) 
   if (!order) return error(404, 'not_found', 'No such order.');
   const seat = await seatOn(request, repository, user.id, user.capabilities, order);
   if (!seat) return error(403, 'forbidden', 'That order is not yours to photograph.');
-  if ((order.photos ?? []).length >= MAX_ORDER_PHOTOS) {
-    return error(409, 'too_many_photos', `An order holds ${MAX_ORDER_PHOTOS} photos. Remove one first.`);
+
+  const key = typeof body.step === 'string' && body.step ? body.step : null;
+  let stepName: string | undefined;
+  if (key) {
+    const steps = await routeStepsOf(repository, order, seat.lot ?? (inLot(order) ? await repository.getLot(order.sellerId, order.lotId) : null));
+    const step = steps.find((each) => stepTickKey(each) === key);
+    if (!step) return error(404, 'no_such_step', 'That route has no such step.');
+    if (!await mayPhotoStep(request, repository, user, order, key)) {
+      return error(403, 'forbidden', 'Only the shop, or whoever it handed that button to, adds a photo to it.');
+    }
+    if (!isPressed(order, key)) return error(409, 'not_pressed', 'Press that step first - a photo goes on a step that has happened.');
+    stepName = key === 'china_received' && order.receivedAs ? order.receivedAs : step.name;
+  }
+  let showTo: PhotoAudience[];
+  if (seat.as === 'seller') {
+    const chosen = body.showTo === undefined ? (key ? ['buyer' as const] : []) : cleanAudience(body.showTo);
+    if (!chosen) return error(400, 'invalid_audience', 'Show a photo to the buyer, the supplier or the handler.');
+    showTo = chosen;
+  } else {
+    // The crew's own photo shows on their own screen; anyone else is the seller's call.
+    showTo = [seat.as];
   }
 
-  const read = await readPhoto(body.dataUrl);
-  if ('refusal' in read) return read.refusal;
-  const stored = await (await getPhotoStore()).upload(read.photo.bytes, read.photo.contentType, user.id, read.photo.thumb);
-
-  const photo: OrderPhoto = {
-    id: `oph_${randomUUID().slice(0, 12)}`,
-    url: stored.url,
-    blobName: stored.blobName,
-    addedAt: new Date().toISOString(),
-    addedBy: user.id,
-    addedAs: seat.as,
-    // The crew's own photo shows on their own screen; anyone else is the seller's call.
-    showTo: seat.as === 'seller' ? [] : [seat.as],
-  };
+  const now = new Date().toISOString();
+  const shot = await storeOrderPhoto(body.dataUrl ?? '', user.id, order, now, { addedAs: seat.as, showTo, ...(key ? { step: key, stepName } : {}) });
+  if ('refusal' in shot) return shot.refusal;
+  const { photo } = shot;
   order.photos = [...(order.photos ?? []), photo];
-  order.updatedAt = photo.addedAt;
+  const after = photo.showTo.includes('buyer') ? showToBuyer(order, photo, user.id, now) : null;
+  order.updatedAt = now;
   const saved = await repository.updateOrder(order);
-  // Owned by the order, so no other screen's clean-up can take it.
-  await (await getPhotoStore()).claimPublic(stored.blobName, `order:${order.id}`).catch(() => false);
+  if (after) await after(repository);
   return json(201, { photo, photos: photosFor(saved, seat.as, user.id) });
 }
 
@@ -116,7 +125,9 @@ async function addOrderPhoto(request: HttpRequest, _context: InvocationContext) 
  * POST /api/orders/{id}/photos/{photoId} - who sees it, or take it down.
  *
  * Who sees it is the seller's alone. Taking it down is the seller's, or the
- * person who took it.
+ * person who took it. Shown to the buyer for the first time, it goes on their
+ * timeline and they are told; taken down after they saw it, that is on their
+ * timeline too.
  */
 async function updateOrderPhoto(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
@@ -139,28 +150,29 @@ async function updateOrderPhoto(request: HttpRequest, _context: InvocationContex
   const photo = (order.photos ?? []).find((each) => each.id === photoId);
   if (!photo) return error(404, 'not_found', 'No such photo.');
 
+  const now = new Date().toISOString();
+  let after: AfterSave | null = null;
   if (body.remove) {
     if (seat.as !== 'seller' && photo.addedBy !== user.id) {
       return error(403, 'forbidden', 'Only the shop or whoever took it can remove a photo.');
     }
-    order.photos = (order.photos ?? []).filter((each) => each.id !== photoId);
+    after = removePhotos(order, [photo], user.id, now);
   } else if (body.showTo !== undefined) {
     if (seat.as !== 'seller') return error(403, 'forbidden', 'The shop decides who sees a photo.');
-    if (!Array.isArray(body.showTo) || body.showTo.some((who) => !PHOTO_AUDIENCES.includes(who as PhotoAudience))) {
-      return error(400, 'invalid_audience', 'Show a photo to the buyer, the supplier or the handler.');
-    }
-    photo.showTo = [...new Set(body.showTo as PhotoAudience[])];
+    const showTo = cleanAudience(body.showTo);
+    if (!showTo) return error(400, 'invalid_audience', 'Show a photo to the buyer, the supplier or the handler.');
+    const was = photo.showTo.includes('buyer');
+    photo.showTo = showTo;
+    const shown = showTo.includes('buyer');
+    if (!was && shown) after = showToBuyer(order, photo, user.id, now);
+    if (was && !shown) after = hideFromBuyer(order, photo, user.id, now, false);
   } else {
     return error(400, 'invalid_body', 'Say who sees the photo, or remove it.');
   }
 
-  order.updatedAt = new Date().toISOString();
+  order.updatedAt = now;
   const saved = await repository.updateOrder(order);
-  if (body.remove) {
-    // Deleted means deleted: the file goes too, not just the line naming it.
-    // A file that cannot be removed now is still caught by the operator's unused-photo scan.
-    await (await getPhotoStore()).remove('public', photo.blobName).catch(() => false);
-  }
+  if (after) await after(repository);
   return json(200, { photos: photosFor(saved, seat.as, user.id) });
 }
 
@@ -174,70 +186,14 @@ async function mayPhotoStep(
   const lot = inLot(order) ? await repository.getLot(order.sellerId, order.lotId) : null;
   const button = (await routeStepsOf(repository, order, lot)).find((step) => stepTickKey(step) === key) ?? null;
   const roles = await crewRolesOn(repository, user.id, order, lot);
-  return roles.some((role) => crewMayPress(lot, role, key, button?.assignee ?? null));
-}
-
-/**
- * POST /api/orders/{id}/step-photo - a photo on a step already pressed.
- *
- * `{ checkpoint, dataUrl }` puts one on that button's latest press, in place
- * of any it had; `{ checkpoint, remove: true }` takes it off. Either way a
- * replaced or removed photo is deleted from the store. The shop's, and the
- * crew's on exactly the buttons they may press - the same rule as pressing
- * them, since whoever was there with the parcel is who has the photo.
- */
-async function setStepPhoto(request: HttpRequest, _context: InvocationContext) {
-  const auth = await getAuthService();
-  const user = await auth.requireAuth(request);
-  const id = request.params.id;
-  if (!id) return error(400, 'invalid_order', 'An order id is required.');
-
-  let body: { checkpoint?: string; dataUrl?: string; remove?: boolean };
-  try {
-    body = (await request.json()) as typeof body;
-  } catch {
-    return error(400, 'invalid_body', 'Request body must be JSON.');
-  }
-  const key = typeof body.checkpoint === 'string' ? body.checkpoint : '';
-  if (!key) return error(400, 'invalid_checkpoint', 'Name the step the photo is for.');
-  if (!body.remove && !body.dataUrl) return error(400, 'invalid_body', 'Send a photo, or remove the one there.');
-
-  const repository = await getRepository();
-  const order = await repository.getOrder(id);
-  if (!order) return error(404, 'not_found', 'No such order.');
-  if (!await mayPhotoStep(request, repository, user, order, key)) {
-    return error(403, 'forbidden', 'Only the shop, or whoever it handed that button to, adds a photo to it.');
-  }
-
-  const at = latestPressOf(order, key);
-  if (at < 0) return error(409, 'not_pressed', 'Press that step first - a photo goes on a step that has happened.');
-  const event = order.stageHistory[at]!;
-  const old = event.photo ?? null;
-
-  const now = new Date().toISOString();
-  if (body.remove) {
-    if (!old) return json(200, { photo: null, stepPhotos: stepPhotosOf(order.stageHistory) });
-    const { photo: _gone, ...rest } = event;
-    order.stageHistory = order.stageHistory.map((each, index) => (index === at ? rest : each));
-  } else {
-    const shot = await storeStepPhoto(body.dataUrl!, user.id, order.id, now);
-    if ('refusal' in shot) return shot.refusal;
-    order.stageHistory = order.stageHistory.map((each, index) => (index === at ? { ...each, photo: shot.photo } : each));
-  }
-  order.updatedAt = now;
-  const saved = await repository.updateOrder(order);
-  // Replaced or removed means deleted: the file goes too.
-  await deleteStepPhotos([old]);
-  return json(200, { photo: saved.stageHistory[at]?.photo ?? null, stepPhotos: stepPhotosOf(saved.stageHistory) });
+  return roles.some((role) => role !== 'forwarder' && crewMayPress(lot, role, key, button?.assignee ?? null));
 }
 
 export const suggestPeopleRoute = handler(suggestPeople);
 export const addOrderPhotoRoute = handler(addOrderPhoto);
 export const updateOrderPhotoRoute = handler(updateOrderPhoto);
-export const setStepPhotoRoute = handler(setStepPhoto);
 
 const anon = { authLevel: 'anonymous' as const };
 app.http('people-suggest', { ...anon, methods: ['GET'], route: 'people/suggest', handler: suggestPeopleRoute });
 app.http('order-photos', { ...anon, methods: ['POST'], route: 'orders/{id}/photos', handler: addOrderPhotoRoute });
 app.http('order-photo', { ...anon, methods: ['POST'], route: 'orders/{id}/photos/{photoId}', handler: updateOrderPhotoRoute });
-app.http('order-step-photo', { ...anon, methods: ['POST'], route: 'orders/{id}/step-photo', handler: setStepPhotoRoute });

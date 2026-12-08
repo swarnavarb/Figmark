@@ -124,7 +124,9 @@ export function OrderPage() {
   // Opened from an order card's Dispatched or Delivered button: that press asks first, here.
   /* The lot's countries fill {origin} and {destination} in the steps and on the buttons. */
   const places = data?.route ? { origin: data.route.originCountry, destination: data.route.destinationCountry } : undefined;
-  const acts = useStepActs(state, load, arrived?.act ?? null, places, () => setChanging(true), data?.order.stepPhotos);
+  /* A step photo changes the timeline as well as the photos: read both again. */
+  const acts = useStepActs(state, load, arrived?.act ?? null, places, () => setChanging(true),
+    data ? { list: data.order.photos ?? [], onChange: () => void load() } : undefined);
   /* How long each step usually takes, measured by the system - the same
      ranges for the buyer and the seller. */
   const shopDays = useShopDays(data?.order.sellerId ?? state?.order.sellerId ?? null);
@@ -443,7 +445,7 @@ export function OrderPage() {
           </h2>
           {seller ? (
             <OrderPhotos orderId={order.id} photos={order.photos ?? []} seller
-              onChange={(photos) => setData((current) => current && { ...current, order: { ...current.order, photos } })} />
+              onChange={(photos) => { setData((current) => current && { ...current, order: { ...current.order, photos } }); void load(); }} />
           ) : (
             <OrderPhotos orderId={order.id} photos={order.photos ?? []} readOnly onChange={() => {}} />
           )}
@@ -757,7 +759,9 @@ function ChangeLotDialog({ orderId, current, onClose, onDone }: {
             onClick={() => void submit()}>
             {busy ? (current ? 'Moving…' : 'Adding…') : (current ? 'Move it' : 'Add to lot')}
           </button>
-          <button type="button" className="btn btn--quiet" onClick={onClose}>Cancel</button>
+          {/* Nothing lost by leaving it for now: the warehouse tick stands, and
+              the lot alert on the order brings this back. */}
+          <button type="button" className="btn btn--quiet" onClick={onClose}>{current ? 'Cancel' : 'Add later'}</button>
         </div>
       </div>
     </Modal>

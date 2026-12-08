@@ -212,7 +212,6 @@ const { orderMoney } = await import(new URL('../api/dist/shared/payments.js', im
 const { setCrewRoute: setCrew } = await import(new URL('fulfilment-routes.js', fns));
 const {
   suggestPeopleRoute: suggestPeople, addOrderPhotoRoute: addOrderPhoto, updateOrderPhotoRoute: updateOrderPhoto,
-  setStepPhotoRoute: setStepPhoto,
 } = await import(new URL('crew-routes.js', fns));
 const {
   listRoutesRoute: listRoutes, saveRouteRoute: saveRoute, deleteRouteRoute: deleteRoute,
@@ -4067,8 +4066,11 @@ await check('a lot moving tells everybody who bought into it', async () => {
   const buyerIds = [...new Set(inLot.map((order) => order.buyerId))];
   assert.ok(buyerIds.length > 0, 'somebody bought into this lot');
 
+  // Counted with what folded in: a lot's news joins the buyer's unread row for
+  // that lot (their own steps there included), rather than adding a row.
+  const told = (rows) => rows.reduce((sum, row) => sum + (row.count ?? 1), 0);
   const before = await Promise.all(
-    buyerIds.map(async (id) => (await noticesFor(id)).length),
+    buyerIds.map(async (id) => told(await noticesFor(id))),
   );
 
   // Whatever comes next from where the lot actually is: earlier tests move
@@ -4078,7 +4080,7 @@ await check('a lot moving tells everybody who bought into it', async () => {
   assert.equal(moved.status, 200, JSON.stringify(moved.jsonBody));
 
   const after = await Promise.all(
-    buyerIds.map(async (id) => (await noticesFor(id)).length),
+    buyerIds.map(async (id) => told(await noticesFor(id))),
   );
   for (const [index, id] of buyerIds.entries()) {
     assert.ok(after[index] > before[index], `${id} was told`);
@@ -12906,25 +12908,27 @@ await check('the seller tags people, picks their buttons, gates dispatch and sha
     assert.equal((await paymentReminder(req({ headers: auth, body: { orderIds: [] } }), ctx)).status, 400);
     assert.equal((await setCheckpoint(req({ headers: auth, params: { id: order.id }, body: { checkpoint: 'india_received' } }), ctx)).status, 200);
     assert.equal((await setCheckpoint(req({ headers: auth, params: { id: order.id }, body: { checkpoint: 'ready_to_dispatch' } }), ctx)).status, 200);
-    const sent = await setCheckpoint(req({ headers: handlerHeaders, params: { id: order.id }, body: { checkpoint: 'dispatched', photo: tinyPhoto('handler-step') } }), ctx);
+    const sent = await setCheckpoint(req({ headers: handlerHeaders, params: { id: order.id }, body: { checkpoint: 'dispatched', photo: tinyPhoto('handler-step'), photoShowTo: ['buyer'] } }), ctx);
     assert.equal(sent.status, 200, 'the crew’s press can carry a photo too');
-
-    // The handler's step photo: on their own button, changeable by them, and on the customer's timeline.
+    const stepShot = (await repository.getOrder(order.id)).photos.find((photo) => photo.step === 'dispatched');
+    assert.deepEqual(stepShot.showTo, ['handler'], 'the crew’s photo is theirs until the shop shares it - whatever they asked');
+    const buyerLines = async () => (await orderTracking(req({ headers: buyer.headers, params: { id: order.id } }), ctx)).jsonBody.order.stageHistory
+      .filter((event) => event.photoAction === 'added');
+    assert.equal((await buyerLines()).length, 0, 'not on the customer’s tracking yet');
     const crewView = async () => (await crewLot(req({ headers: handlerHeaders, params: { sellerId: 'usr_demo', lotId: 'lot_open_24' }, query: { role: 'handler' } }), ctx))
       .jsonBody.items.find((item) => item.id === order.id);
-    const firstShot = (await crewView()).stepPhotos.dispatched;
-    assert.ok(firstShot, 'the handler sees the photo on their pressed button');
-    assert.equal((await crewView()).stepPhotos.india_received, undefined, 'only their own buttons');
-    const buyerSees = (await orderTracking(req({ headers: buyer.headers, params: { id: order.id } }), ctx)).jsonBody.order.stageHistory;
-    assert.ok(buyerSees.some((event) => event.tick === 'dispatched' && event.photo?.blobName === firstShot.blobName), 'the customer sees it on that step');
-    const notTheirStep = await setStepPhoto(req({ headers: handlerHeaders, params: { id: order.id }, body: { checkpoint: 'india_received', dataUrl: tinyPhoto('no') } }), ctx);
+    assert.ok((await crewView()).photos.some((photo) => photo.id === stepShot.id && photo.step === 'dispatched'), 'the handler sees it on their step');
+    const notTheirStep = await addOrderPhoto(req({ headers: handlerHeaders, params: { id: order.id }, body: { dataUrl: tinyPhoto('no'), step: 'india_received' } }), ctx);
     assert.equal(notTheirStep.status, 403, 'not on a button the shop kept for itself');
-    const swapped = await setStepPhoto(req({ headers: handlerHeaders, params: { id: order.id }, body: { checkpoint: 'dispatched', dataUrl: tinyPhoto('swap') } }), ctx);
-    assert.equal(swapped.status, 200);
-    assert.equal(await (await photoStore()).publicInfo(firstShot.blobName), null, 'the replaced photo is deleted');
-    const cleared = await setStepPhoto(req({ headers: handlerHeaders, params: { id: order.id }, body: { checkpoint: 'dispatched', remove: true } }), ctx);
-    assert.equal(cleared.status, 200);
-    assert.equal(await (await photoStore()).publicInfo(swapped.jsonBody.photo.blobName), null);
+    const another = await addOrderPhoto(req({ headers: handlerHeaders, params: { id: order.id }, body: { dataUrl: tinyPhoto('more'), step: 'dispatched' } }), ctx);
+    assert.equal(another.status, 201, 'another of their step, any time');
+    const shownNow = await updateOrderPhoto(req({ headers: auth, params: { id: order.id, photoId: stepShot.id }, body: { showTo: ['handler', 'buyer'] } }), ctx);
+    assert.equal(shownNow.status, 200);
+    assert.equal((await buyerLines()).length, 1, 'shown by the shop: now on the customer’s tracking');
+    for (const photo of [stepShot, another.jsonBody.photo]) {
+      assert.equal((await updateOrderPhoto(req({ headers: handlerHeaders, params: { id: order.id, photoId: photo.id }, body: { remove: true } }), ctx)).status, 200);
+      assert.equal(await (await photoStore()).publicInfo(photo.blobName), null);
+    }
 
     // A photo from the handler: theirs and the seller's until the seller shares it.
     const added = await addOrderPhoto(req({ headers: handlerHeaders, params: { id: order.id }, body: { dataUrl: tinyPhoto('crew') } }), ctx);
@@ -12955,59 +12959,88 @@ await check('the seller tags people, picks their buttons, gates dispatch and sha
   }
 });
 
-await check('a step press can carry a photo: on the timeline for both sides, deleted when the press is undone', async () => {
+await check('step photos: who sees them, the buyer’s timeline and notices, and undoing the step deletes them', async () => {
   const repository = await getRepository();
   const store = await photoStore();
   const buyer = await newMember('Step Photo Buyer', 'stepphoto@figmark.example', '+919000078960');
   const order = await repository.updateOrder({ ...(await freshOrder('ord_step_photo', 'lot_open_24', buyer.id)), sellerId: 'usr_demo' });
   const press = (body, headers = auth) => setCheckpoint(req({ headers, params: { id: order.id }, body }), ctx);
   const seen = async (headers) => (await orderTracking(req({ headers, params: { id: order.id } }), ctx)).jsonBody.order;
-  const photoOn = (view) => view.stageHistory.find((event) => event.tick === 'india_received' && event.photo)?.photo ?? null;
+  const lines = (view, action) => view.stageHistory.filter((event) => event.photoAction === action);
+  const stored = () => repository.getOrder(order.id);
+  const bell = async () => repository.listNotifications(buyer.id, 50);
+  // Unread news about one lot folds into one row, so count what folded in.
+  const told = async () => (await bell()).reduce((sum, row) => sum + (row.count ?? 1), 0);
 
   // Not a picture: the press is refused whole, so no tick stands without the photo it was sent with.
-  const bad = await press({ checkpoint: 'india_received', photo: 'data:application/pdf;base64,AAAA' });
-  assert.equal(bad.status, 400);
-  assert.equal((await repository.getOrder(order.id)).checkpoints?.india_received ?? null, null);
+  assert.equal((await press({ checkpoint: 'india_received', photo: 'data:application/pdf;base64,AAAA' })).status, 400);
+  assert.equal((await stored()).checkpoints?.india_received ?? null, null);
 
-  const ticked = await press({ checkpoint: 'india_received', photo: tinyPhoto('step') });
-  assert.equal(ticked.status, 200);
-  const first = photoOn(await seen(auth));
-  assert.ok(first, 'the seller sees it on the step');
+  // A photo with the press: one of the order's photos, of that step, shown to the customer by default.
+  assert.equal((await press({ checkpoint: 'india_received', photo: tinyPhoto('step') })).status, 200);
+  const [first] = (await stored()).photos;
+  assert.equal(first.step, 'india_received');
+  assert.ok(first.stepName, 'captioned with its step');
+  assert.deepEqual(first.showTo, ['buyer']);
   assert.ok(await store.read(first.blobName), 'stored');
-  assert.equal(photoOn(await seen(buyer.headers))?.url, first.url, 'the buyer sees it on the same step');
-  assert.equal((await seen(auth)).stepPhotos?.india_received?.blobName, first.blobName, 'and on the seller’s button');
-  assert.equal((await seen(buyer.headers)).stepPhotos, undefined, 'the button map is the seller’s alone');
+  for (const headers of [auth, buyer.headers]) {
+    const added = lines(await seen(headers), 'added');
+    assert.equal(added.length, 1, 'a dated line on the timeline, the same for both sides');
+    assert.equal(added[0].photo.url, first.url, 'showing the photo');
+    assert.equal(added[0].step, undefined, 'filed where the tracking has got to, not under a step of its own');
+  }
+  assert.ok((await bell()).some((row) => row.kind === 'lot_moved' && row.body.includes('with a photo')),
+    'the buyer is told of the step, and that it came with a photo - one notice, not two');
 
-  // Changed later: the old file is deleted, not left behind.
-  const stranger = await setStepPhoto(req({ headers: buyer.headers, params: { id: order.id }, body: { checkpoint: 'india_received', dataUrl: tinyPhoto('x') } }), ctx);
-  assert.equal(stranger.status, 403, 'only the shop puts photos on its steps');
-  const notPressed = await setStepPhoto(req({ headers: auth, params: { id: order.id }, body: { checkpoint: 'dispatched', dataUrl: tinyPhoto('x') } }), ctx);
-  assert.equal(notPressed.status, 409);
-  const replaced = await setStepPhoto(req({ headers: auth, params: { id: order.id }, body: { checkpoint: 'india_received', dataUrl: tinyPhoto('again') } }), ctx);
-  assert.equal(replaced.status, 200);
-  assert.notEqual(replaced.jsonBody.photo.blobName, first.blobName);
-  assert.equal(await store.publicInfo(first.blobName), null, 'the replaced photo is deleted');
-  const second = replaced.jsonBody.photo;
+  // A photo for the crew only: not on the buyer's tracking, nothing told.
+  const toldBefore = await told();
+  const crewOnly = await addOrderPhoto(req({ headers: auth, params: { id: order.id }, body: { dataUrl: tinyPhoto('crew-only'), step: 'india_received', showTo: ['supplier'] } }), ctx);
+  assert.equal(crewOnly.status, 201);
+  assert.equal(lines(await seen(buyer.headers), 'added').length, 1);
+  assert.ok(!(await seen(buyer.headers)).photos.some((photo) => photo.id === crewOnly.jsonBody.photo.id));
+  assert.equal(await told(), toldBefore, 'nothing to tell the buyer');
+  // Shown to the buyer later: on their tracking from then, and they are told.
+  const shared = await updateOrderPhoto(req({ headers: auth, params: { id: order.id, photoId: crewOnly.jsonBody.photo.id }, body: { showTo: ['supplier', 'buyer'] } }), ctx);
+  assert.equal(shared.status, 200);
+  assert.equal(lines(await seen(buyer.headers), 'added').length, 2);
+  assert.equal(await told(), toldBefore + 1, 'and they are told');
+  assert.ok((await bell()).some((row) => row.title.includes('added a photo')));
+  // A step not pressed yet takes no photo.
+  const early = await addOrderPhoto(req({ headers: auth, params: { id: order.id }, body: { dataUrl: tinyPhoto('early'), step: 'dispatched' } }), ctx);
+  assert.equal(early.status, 409);
 
-  // Taken back after the window, as an ordinary press: the photo goes, from the timeline and the store.
+  // Removed after the buyer saw it: a line says so, and the file is deleted.
+  const removed = await updateOrderPhoto(req({ headers: auth, params: { id: order.id, photoId: first.id }, body: { remove: true } }), ctx);
+  assert.equal(removed.status, 200);
+  assert.equal(lines(await seen(buyer.headers), 'removed').length, 1, 'removing it is on the timeline');
+  assert.equal(await store.publicInfo(first.blobName), null, 'deleted from storage, not just hidden');
+
+  // The step taken back: its photos go, from the order and the store.
+  const second = crewOnly.jsonBody.photo;
   assert.equal((await press({ checkpoint: 'india_received', on: false })).status, 200);
-  assert.equal(photoOn(await seen(auth)), null);
-  assert.equal(photoOn(await seen(buyer.headers)), null);
-  assert.equal(await store.publicInfo(second.blobName), null, 'deleted from storage, not just hidden');
+  assert.ok(!((await stored()).photos ?? []).some((photo) => photo.step === 'india_received'));
+  assert.equal(await store.publicInfo(second.blobName), null);
+  assert.equal(lines(await seen(buyer.headers), 'removed').length, 2);
 
-  // Undone inside the three minutes: the press and its photo leave no trace.
+  // Inside the three minutes: off the buyer's timeline, the notice held - and undone, no trace.
   process.env.FIGMARK_UNDO_WINDOW_MS = String(3 * 60 * 1000);
   try {
+    const before = (await bell()).length;
     const again = await press({ checkpoint: 'india_received', photo: tinyPhoto('undo') });
     assert.equal(again.status, 200);
-    const pending = (await repository.getOrder(order.id)).stageHistory.find((event) => event.photo)?.photo;
-    assert.ok(pending, 'kept while the press can still be undone');
-    assert.equal(photoOn(await seen(buyer.headers)), null, 'and off the buyer’s timeline until then');
-    assert.equal((await seen(auth)).stepPhotos?.india_received?.blobName, pending.blobName, 'the seller’s button shows it straight away');
-    const undone = await press({ checkpoint: 'india_received', on: false, undoOf: again.jsonBody.undo.id });
-    assert.equal(undone.status, 200);
-    assert.ok(!(await repository.getOrder(order.id)).stageHistory.some((event) => event.photo));
+    const pending = (await stored()).photos.find((photo) => photo.step === 'india_received');
+    assert.ok(!(await seen(buyer.headers)).stageHistory.some((event) => event.photoId === pending.id), 'not on the buyer’s timeline yet');
+    const gone = lines(await seen(buyer.headers), 'added');
+    assert.ok(gone.length === 2 && gone.every((event) => event.photo === null), 'deleted photos keep their line, without the picture');
+    // Rows written in the same millisecond list in any order: pick the held ones out, not the top few.
+    const now = await bell();
+    const held = now.filter((row) => row.notBefore && Date.parse(row.notBefore) > Date.now());
+    assert.ok(held.length >= 1 && held.length === now.length - before, 'the buyer’s notices wait for the undo time to pass');
+    assert.equal((await press({ checkpoint: 'india_received', on: false, undoOf: again.jsonBody.undo.id })).status, 200);
+    assert.equal((await bell()).length, before, 'undone in time: every notice withdrawn');
+    assert.ok(!((await stored()).photos ?? []).some((photo) => photo.id === pending.id));
     assert.equal(await store.publicInfo(pending.blobName), null, 'deleted with the undo');
+    assert.ok(!(await stored()).stageHistory.some((event) => event.photoId === pending.id), 'no trace of it');
   } finally {
     process.env.FIGMARK_UNDO_WINDOW_MS = '0';
   }
