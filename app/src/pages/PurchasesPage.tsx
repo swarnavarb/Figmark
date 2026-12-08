@@ -9,6 +9,7 @@ import { Modal } from '../components/LotFields';
 import { EmptyState, ErrorNotice, Thumb } from '../components/ui';
 import { ItemCard, PriceChangeNote, Svg } from '../components/ListingBlocks';
 import { formatMoney, timeAgo } from '../format';
+import { compressImage } from '../imageCompress';
 import { useToast } from '../components/Feedback';
 import { SkelCards } from '../components/PageSkeletons';
 import { PayClock } from '../components/PayClock';
@@ -469,8 +470,24 @@ export function PayMore({ group, onClose, onPaid }: {
   const [picked, setPicked] = useState<string[]>(() => eligible.slice(0, 1).map((item) => item.id));
   const [amount, setAmount] = useState('');
   const [reference, setReference] = useState('');
+  const [screenshot, setScreenshot] = useState<string | null>(null);
+  const [shrinking, setShrinking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  /** The payment's screenshot, shrunk on this device before it is sent. */
+  async function pickShot(file: File | undefined) {
+    if (!file) return;
+    setShrinking(true);
+    setError(null);
+    try {
+      setScreenshot(await compressImage(file));
+    } catch {
+      setError('That image could not be read. A PNG or JPEG screenshot works.');
+    } finally {
+      setShrinking(false);
+    }
+  }
 
   const currency = eligible[0]?.currency ?? 'INR';
   const byId = new Map(eligible.map((item) => [item.id, item]));
@@ -492,7 +509,7 @@ export function PayMore({ group, onClose, onPaid }: {
     setBusy(true);
     setError(null);
     try {
-      await api.payMore({ orderIds: picked, amountMinor, reference: reference.trim() || undefined });
+      await api.payMore({ orderIds: picked, amountMinor, reference: reference.trim() || undefined, screenshot: screenshot ?? undefined });
       await onPaid();
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'That payment did not go through.');
@@ -532,6 +549,21 @@ export function PayMore({ group, onClose, onPaid }: {
           <span>Transaction reference (optional)</span>
           <input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="UTR / UPI ref" />
         </label>
+        {method === 'direct' && (
+          <label className="field">
+            <span>Screenshot of the payment (optional)</span>
+            <input type="file" accept="image/*" onChange={(e) => void pickShot(e.target.files?.[0])} />
+            <span className="field__hint">
+              {shrinking ? 'Reading it…' : 'The seller sees it when they check the money arrived. The reference, the screenshot, or both.'}
+            </span>
+          </label>
+        )}
+        {screenshot && (
+          <div className="row" style={{ alignItems: 'flex-start', gap: 8 }}>
+            <img loading="lazy" decoding="async" src={screenshot} alt="Your payment screenshot" className="proof" style={{ maxWidth: 160 }} />
+            <button type="button" className="btn btn--sm btn--quiet" onClick={() => setScreenshot(null)}>Remove</button>
+          </div>
+        )}
 
         {amountMinor > 0 && selected.length > 0 && (
           <div className="alloc">
@@ -565,7 +597,7 @@ export function PayMore({ group, onClose, onPaid }: {
         )}
         {error && <ErrorNotice message={error} />}
         <button type="button" className="btn btn--lg btn--block"
-          disabled={busy || amountMinor <= 0 || selected.length === 0 || methods.size > 1}
+          disabled={busy || shrinking || amountMinor <= 0 || selected.length === 0 || methods.size > 1}
           onClick={() => void confirm()}>
           {busy ? 'Paying…' : `Confirm ${amountMinor > 0 ? formatMoney(amountMinor, currency) : ''}`}
         </button>

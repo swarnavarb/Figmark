@@ -3373,7 +3373,7 @@ export const api = {
   /** Off sale and out of the shop for good. Orders that name it keep it. */
   removeListing: (id: string) =>
     post<{ expired: boolean; removed: boolean }>(`/listings/${encodeURIComponent(id)}/delete`, { remove: true }),
-  payMore: (body: { orderIds: string[]; amountMinor: number; reference?: string }) =>
+  payMore: (body: { orderIds: string[]; amountMinor: number; reference?: string; screenshot?: string }) =>
     post<{ allocation: Allocation; method: PaymentMethod; orders: Order[] }>('/me/purchases/pay', body),
   refundCredit: (id: string, body: {
     creditId?: string; reference?: string; screenshotUrl?: string; message?: string; amountMinor?: number;
