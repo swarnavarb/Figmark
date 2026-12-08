@@ -551,10 +551,10 @@ export function PayMore({ group, onClose, onPaid }: {
         </label>
         {method === 'direct' && (
           <label className="field">
-            <span>Screenshot of the payment (optional)</span>
-            <input type="file" accept="image/*" onChange={(e) => void pickShot(e.target.files?.[0])} />
+            <span>Screenshot of the payment (required)</span>
+            <input type="file" accept="image/*" required onChange={(e) => void pickShot(e.target.files?.[0])} />
             <span className="field__hint">
-              {shrinking ? 'Reading it…' : 'The seller sees it when they check the money arrived. The reference, the screenshot, or both.'}
+              {shrinking ? 'Compressing it…' : 'Compressed on this device before it is sent. The seller checks it before confirming.'}
             </span>
           </label>
         )}
@@ -597,10 +597,14 @@ export function PayMore({ group, onClose, onPaid }: {
         )}
         {error && <ErrorNotice message={error} />}
         <button type="button" className="btn btn--lg btn--block"
-          disabled={busy || shrinking || amountMinor <= 0 || selected.length === 0 || methods.size > 1}
+          disabled={busy || shrinking || amountMinor <= 0 || selected.length === 0 || methods.size > 1
+            || (method === 'direct' && !screenshot)}
           onClick={() => void confirm()}>
           {busy ? 'Paying…' : `Confirm ${amountMinor > 0 ? formatMoney(amountMinor, currency) : ''}`}
         </button>
+        {method === 'direct' && !screenshot && (
+          <span className="field__hint" style={{ marginTop: -6 }}>Add the screenshot of the payment first.</span>
+        )}
       </div>
     </Modal>
   );

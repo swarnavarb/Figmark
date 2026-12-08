@@ -41,6 +41,7 @@ import { DISPUTE_SUBJECT_LABELS, DISPUTE_TOPIC_LABELS, currentRound, reasonsFor 
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { confirmReceived, settleDue } from '../delivery.js';
+import { compressPhotoAsync } from '../storage/compress.js';
 import { autoReleaseDays, marketSettings } from '../settings.js';
 import { availableManagers, bringUpToDate, feeGst, managerName, pickManager, quoteFee, recordFee, type FeeInput } from '../community.js';
 import { actorName, gistOf, stars, toWhom } from '../../../shared/notifications.js';
@@ -794,6 +795,34 @@ async function orderState(request: HttpRequest, _context: InvocationContext) {
  */
 const MAX_SCREENSHOT_BYTES = 400_000;
 
+/** What a payment screenshot may weigh once compressed, in bytes: the app sends one at 70-90 KB. */
+const SCREENSHOT_KEPT_BYTES = 150 * 1024;
+
+/**
+ * A payment screenshot, checked and compressed the same way every photo is
+ * (see storage/compress.ts), as the data URL the order keeps. The app
+ * compresses it before sending; this is the backstop, so a client that skips
+ * that still cannot store a large one. Empty in, empty out.
+ */
+async function compactScreenshot(raw: string | undefined): Promise<{ screenshot: string } | { refusal: ReturnType<typeof error> }> {
+  const text = (raw ?? '').trim();
+  if (!text) return { screenshot: '' };
+  const match = /^data:(image\/[\w.+-]+);base64,([A-Za-z0-9+/=\s]+)$/.exec(text);
+  if (!match) return { refusal: error(400, 'invalid_screenshot', 'That does not look like an image.') };
+  if (text.length > MAX_SCREENSHOT_BYTES * 4) {
+    return { refusal: error(413, 'screenshot_too_large', 'That screenshot is too large. Send it again from the app, which makes it smaller first.') };
+  }
+  const contentType = match[1]!.toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1]!.toLowerCase();
+  const out = await compressPhotoAsync(new Uint8Array(Buffer.from(match[2]!, 'base64')), contentType);
+  if (out.bytes.byteLength > SCREENSHOT_KEPT_BYTES) {
+    return {
+      refusal: error(413, 'screenshot_too_large',
+        `That screenshot is ${Math.round(out.bytes.byteLength / 1024)} KB even compressed, and the limit is ${SCREENSHOT_KEPT_BYTES / 1024} KB. A smaller crop of the confirmation is enough.`),
+    };
+  }
+  return { screenshot: out.recompressed ? `data:${out.contentType};base64,${Buffer.from(out.bytes).toString('base64')}` : text };
+}
+
 /**
  * POST /api/orders/{id}/hold - set the item aside before paying the seller directly.
  *
@@ -872,7 +901,9 @@ async function claimPayment(request: HttpRequest, _context: InvocationContext) {
   if (!terms) return error(400, 'no_advance', 'This item does not take an advance.');
 
   const reference = (body.reference ?? '').trim();
-  const screenshot = (body.screenshot ?? '').trim();
+  const shot = await compactScreenshot(body.screenshot);
+  if ('refusal' in shot) return shot.refusal;
+  const { screenshot } = shot;
 
   // Kept credit that covers the whole of what is due needs no proof: no money
   // is moving, so there is nothing for the seller to check.
@@ -882,21 +913,10 @@ async function claimPayment(request: HttpRequest, _context: InvocationContext) {
     if (paused) return error(409, 'direct_paused', paused);
   }
 
-  // One of the two, at minimum. A claim with neither is just a button press,
-  // and the seller has nothing to check it against.
-  if (!covered && !reference && !screenshot) {
-    return error(400, 'no_proof', 'Add the transaction reference or a screenshot of it.');
-  }
-  if (screenshot && !screenshot.startsWith('data:image/')) {
-    return error(400, 'invalid_screenshot', 'That does not look like an image.');
-  }
-  if (screenshot.length > MAX_SCREENSHOT_BYTES) {
-    return error(
-      413,
-      'screenshot_too_large',
-      `That screenshot is ${Math.round(screenshot.length / 1000)} KB and the limit is ` +
-        `${MAX_SCREENSHOT_BYTES / 1000} KB. A smaller crop of the confirmation is enough.`,
-    );
+  // The screenshot, always: a reference alone is a string anyone can type,
+  // and the seller - or a community manager, later - has nothing to look at.
+  if (!covered && !screenshot) {
+    return error(400, 'no_screenshot', 'Add a screenshot of the payment. The transaction reference is optional.');
   }
 
   // The claim itself tells the seller, so placing stays quiet.
@@ -1154,14 +1174,9 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
   if (ids.length === 0) return error(400, 'no_items', 'Choose at least one item to pay towards.');
   if (ids.length > 100) return error(400, 'too_many_items', 'Up to 100 items at a time.');
   if (amountMinor <= 0) return error(400, 'invalid_amount', 'Enter an amount above zero.');
-  const screenshot = typeof body.screenshot === 'string' ? body.screenshot.trim() : '';
-  if (screenshot && !screenshot.startsWith('data:image/')) {
-    return error(400, 'invalid_screenshot', 'That does not look like an image.');
-  }
-  if (screenshot.length > MAX_SCREENSHOT_BYTES) {
-    return error(413, 'screenshot_too_large',
-      `That screenshot is ${Math.round(screenshot.length / 1000)} KB and the limit is ${MAX_SCREENSHOT_BYTES / 1000} KB. A smaller crop of the confirmation is enough.`);
-  }
+  const shot = await compactScreenshot(typeof body.screenshot === 'string' ? body.screenshot : undefined);
+  if ('refusal' in shot) return shot.refusal;
+  const { screenshot } = shot;
 
   const selected: Order[] = [];
   // Read together, then judged in the order they were asked for.
@@ -1207,6 +1222,9 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
   if (method !== 'direct') {
     const simulated = simulatedMoneyRefused();
     if (simulated) return simulated;
+  }
+  if (method === 'direct' && !screenshot) {
+    return error(400, 'no_screenshot', 'Add a screenshot of the payment. The transaction reference is optional.');
   }
   if (method === 'direct') {
     for (const line of plan.lines) {
@@ -2696,15 +2714,11 @@ async function submitReversal(request: HttpRequest, _context: InvocationContext)
     body = {};
   }
   const reference = (body.reference ?? '').trim();
-  const screenshot = (body.screenshot ?? '').trim();
+  const shot = await compactScreenshot(body.screenshot);
+  if ('refusal' in shot) return shot.refusal;
+  const { screenshot } = shot;
   if (!reference && !screenshot) {
     return error(400, 'no_proof', 'Add the reversal transaction reference or a screenshot of it.');
-  }
-  if (screenshot && !screenshot.startsWith('data:image/')) {
-    return error(400, 'invalid_screenshot', 'That does not look like an image.');
-  }
-  if (screenshot.length > MAX_SCREENSHOT_BYTES) {
-    return error(413, 'screenshot_too_large', 'That screenshot is too large. A smaller crop is enough.');
   }
 
   const reversal = order.reversal as NonNullable<Order['reversal']>;

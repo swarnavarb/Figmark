@@ -1783,16 +1783,16 @@ function DirectPay({ orderId, quote, payment, until, rehold, reholding, busy, on
       {paid && (
         <>
           <label className="field">
-            <span>Transaction reference</span>
+            <span>Transaction reference (optional)</span>
             <input value={reference} onChange={(e) => setReference(e.target.value)}
               placeholder="The UTR or reference your app gave you" />
           </label>
 
           <label className="field">
-            <span>Screenshot of the confirmation</span>
-            <input type="file" accept="image/*" onChange={(e) => void pick(e.target.files?.[0])} />
+            <span>Screenshot of the payment (required)</span>
+            <input type="file" accept="image/*" required onChange={(e) => void pick(e.target.files?.[0])} />
             <span className="field__hint">
-              {shrinking ? 'Reading it…' : 'Shrunk on this device before it is sent. One of these two is enough, both is better.'}
+              {shrinking ? 'Compressing it…' : 'Compressed on this device before it is sent. The seller checks it before confirming.'}
             </span>
           </label>
 
@@ -1805,10 +1805,10 @@ function DirectPay({ orderId, quote, payment, until, rehold, reholding, busy, on
           {/* A slide, not a tap: this tells somebody money is on its way to them,
               and should never happen from a stray touch. */}
           <SlideToConfirm on={false} label="Slide to tell the seller I paid" onLabel="Telling the seller"
-            disabled={busy || shrinking || (!reference.trim() && !screenshot)} working={busy}
+            disabled={busy || shrinking || !screenshot} working={busy}
             onChange={(next) => { if (next) void onPaid({ reference: reference.trim(), screenshot }); }} />
-          {!reference.trim() && !screenshot && (
-            <span className="field__hint" style={{ marginTop: -6 }}>Add the reference or a screenshot first.</span>
+          {!screenshot && (
+            <span className="field__hint" style={{ marginTop: -6 }}>Add the screenshot of the payment first.</span>
           )}
         </>
       )}
