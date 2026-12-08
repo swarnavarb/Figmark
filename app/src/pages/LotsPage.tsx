@@ -1344,7 +1344,7 @@ export function LotDetail({ lotId, onBack, customers }: {
         recheck: latest,
         go: (pending) => void run(pending ? 'Move undone. Nobody was told.' : label, () => (pending
           ? api.stepLot(lot.id, { to: targetAbsolute, undoOf: pending.id }).then(() => {})
-          : api.stepLot(lot.id, { to: targetAbsolute, ...details }).then(offerLotUndo))),
+          : api.stepLot(lot.id, { to: targetAbsolute, ...details }).then((result) => offerLotUndo(result, true)))),
       });
       return;
     }
@@ -1381,16 +1381,22 @@ export function LotDetail({ lotId, onBack, customers }: {
   }
 
   /** After a move of the whole lot: three minutes to take it back. */
-  function offerLotUndo(result: { undo?: { id: string; until: string; to: number } }) {
+  function offerLotUndo(result: { undo?: { id: string; until: string; to: number } }, back = false) {
     // Felt as well as seen: the whole crate just moved.
     haptic();
     const undo = result.undo;
     if (!undo) return;
+    /* A step taken back: undoing it puts the step back. */
     offerUndo({
-      label: `${lot.name} moved`,
+      label: back ? `${lot.name} moved back` : `${lot.name} moved`,
       until: undo.until,
       undo: async () => { await api.stepLot(lot.id, { to: undo.to, undoOf: undo.id }); },
-      onUndone: () => { setFlash({ text: 'Move undone. Nobody was told.', ok: true }); void load(); },
+      onUndone: () => {
+        setFlash({ text: back ? 'Step put back. Nobody was told.' : 'Move undone. Nobody was told.', ok: true });
+        void load();
+      },
+      redo: back,
+      onSettled: () => void load(),
     });
   }
 
@@ -1408,13 +1414,15 @@ export function LotDetail({ lotId, onBack, customers }: {
   }
 
   /** After an item's button or move: three minutes to take it back. */
-  function offerItemUndo(itemName: string, undo: { id: string; until: string } | undefined, back: () => Promise<unknown>) {
+  function offerItemUndo(itemName: string, undo: { id: string; until: string } | undefined, back: () => Promise<unknown>, redo = false) {
     if (!undo) return;
     offerUndo({
-      label: `${itemName} updated`,
+      label: redo ? `Undone: a step of ${itemName}` : `${itemName} updated`,
       until: undo.until,
       undo: async () => { await back(); },
-      onUndone: () => { setFlash({ text: 'Undone. Nobody was told.', ok: true }); void load(); },
+      onUndone: () => { setFlash({ text: redo ? 'Step put back. Nobody was told.' : 'Undone. Nobody was told.', ok: true }); void load(); },
+      redo,
+      onSettled: () => void load(),
     });
   }
 
@@ -1763,7 +1771,7 @@ export function LotDetail({ lotId, onBack, customers }: {
                   onTick={(key, on) =>
                     run('Item updated.', () => api.setCheckpoint(item.id, key, on).then((result) =>
                       offerItemUndo(item.itemName, result.undo, () =>
-                        api.setCheckpoint(item.id, key, !on, undefined, result.undo!.id))))}
+                        api.setCheckpoint(item.id, key, !on, undefined, result.undo!.id), !on)))}
                   onLot={() => document.getElementById('lot-tracking')
                     ?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
                   onMove={(to, details) => (to < item.currentStep ? setUndoAsk({
@@ -1775,7 +1783,7 @@ export function LotDetail({ lotId, onBack, customers }: {
                       ? api.stepItem(item.id, { to, undoOf: pending.id }).then(() => {})
                       : api.stepItem(item.id, { to, ...details }).then((result) =>
                         offerItemUndo(item.itemName, result.undo, () =>
-                          api.stepItem(item.id, { to: result.undo!.to, undoOf: result.undo!.id }))))),
+                          api.stepItem(item.id, { to: result.undo!.to, undoOf: result.undo!.id }), true)))),
                   }) : setAsking({
                     title: 'Move this one item?',
                     text: <>Only <strong>{item.itemName}</strong> moves, to <strong>{route.steps[to]?.name ?? 'that step'}</strong>.

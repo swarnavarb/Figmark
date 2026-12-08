@@ -140,9 +140,11 @@ export function CrewLotPage() {
         if (ids.length === 1 && result.undo) {
           const undo = result.undo;
           offerUndo({
-            label: on ? 'Pressed' : 'Taken back',
+            label: on ? 'Pressed' : 'Step undone',
             until: undo.until,
             undo: async () => { await api.setCheckpoint(id, key, !on, undefined, undo.id); await load(); },
+            redo: !on,
+            onSettled: () => void load(),
           });
         }
       }
@@ -474,6 +476,7 @@ function CrateMoves({ view, onMoved }: { view: CrewLotView; onMoved: () => Promi
             await api.forwarderStepLot(view.lot.sellerId, view.lot.id, undo.to, { undoOf: undo.id });
             await onMoved();
           },
+          onSettled: () => void onMoved(),
         });
       }
       await onMoved();
