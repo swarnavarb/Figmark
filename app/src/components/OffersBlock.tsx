@@ -265,7 +265,7 @@ export function CheckoutDeals({ order, quote, payingFull, onRepriced, fill = nul
     <div className={hasMore || quote.loyalty ? 'ckdeals' : undefined}>
       <PriceBreakdown goodsMinor={quote.goodsMinor ?? quote.itemMinor} shippingMinor={quote.shippingMinor}
         discountMinor={quote.offerDiscountMinor} applied={quote.appliedOffers} rules={rules}
-        totalMinor={quote.itemMinor} currency={quote.currency} loyalty={quote.loyaltyApplied} quantity={order.quantity}
+        totalMinor={quote.itemMinor} currency={quote.currency} loyalty={quote.loyaltyApplied} quantity={order.quantity} pieces={order.pieces}
         ifFills={fill ? (() => {
           const more = ifItFills({
             unitPriceMinor: order.unitPriceMinor, quantity: order.quantity, shippingPerItemMinor: order.shipPerItemMinor,

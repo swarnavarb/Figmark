@@ -403,10 +403,12 @@ export function OfferEditor({ offers, onChange, priceMinor, shippingMinor, preOr
  * price above it, and an order with neither shipping nor an offer reads as a
  * single line, the way it always did.
  */
-export function PriceBreakdown({ goodsMinor, shippingMinor = 0, discountMinor = 0, applied = [], rules = [], totalMinor, currency, prepaySavingMinor = 0, loyalty = [], onTerms, quantity = 1, ifFills = null }: {
+export function PriceBreakdown({ goodsMinor, shippingMinor = 0, discountMinor = 0, applied = [], rules = [], totalMinor, currency, prepaySavingMinor = 0, loyalty = [], onTerms, quantity = 1, ifFills = null, pieces = null }: {
   goodsMinor: number; shippingMinor?: number; discountMinor?: number; applied?: AppliedOffer[]; rules?: ListingOffer[];
   /** How many: the item line reads "₹1,000 × 2 = ₹2,000", and a money-off line the same way. */
   quantity?: number;
+  /** Several items picked from one listing: each is listed with its own price in place of one item line. */
+  pieces?: readonly { id: string; title: string; priceMinor: number }[] | null;
   /** A pre-order's saving still to come if it fills: what comes off, and the total then. */
   ifFills?: { savedMinor: number; totalMinor: number } | null;
   totalMinor: number; currency: string;
@@ -422,17 +424,32 @@ export function PriceBreakdown({ goodsMinor, shippingMinor = 0, discountMinor = 
   const times = (minor: number) => (q > 1 && minor % q === 0 ? `${formatMoney(minor / q, currency)} × ${q} = ` : '');
   if (plain) return <div className="kv"><dt>{q > 1 ? `Item × ${q}` : 'Item'}</dt><dd>{times(totalMinor)}{formatMoney(totalMinor, currency)}</dd></div>;
   const shippingSaved = applied.filter((offer) => offer.savedMinor > 0 && shippingMinor === 0 && /shipping/i.test(offer.label));
+  const listed = pieces && pieces.length > 1 && q === 1 ? pieces : null;
   return (
     <div className="offr-sum">
-      <div className="offr-sum__row"><span>{q > 1 ? `Items × ${q}` : 'Item'}</span><span>{times(goodsMinor)}{formatMoney(goodsMinor, currency)}</span></div>
-      <div className="offr-sum__row">
-        <span>Shipping</span>
-        <span>{shippingMinor === 0 ? 'Free' : formatMoney(shippingMinor, currency)}</span>
-      </div>
+      {listed ? (
+        <div className="offr-sum__items">
+          <div className="offr-sum__row"><span>{listed.length} items</span><span>{formatMoney(goodsMinor, currency)}</span></div>
+          {listed.map((piece) => (
+            <div key={piece.id} className="offr-sum__row offr-sum__row--piece">
+              <span>{piece.title}</span><span>{formatMoney(piece.priceMinor, currency)}</span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="offr-sum__row"><span>{q > 1 ? `Items × ${q}` : 'Item'}</span><span>{times(goodsMinor)}{formatMoney(goodsMinor, currency)}</span></div>
+      )}
+      {/* An offer that made shipping free says so on its own line: no second "Shipping: Free" above it. */}
+      {shippingSaved.length === 0 && (
+        <div className="offr-sum__row">
+          <span>Shipping</span>
+          <span>{shippingMinor === 0 ? 'Free' : formatMoney(shippingMinor, currency)}</span>
+        </div>
+      )}
       {applied.map((offer) => (
         <div key={offer.offerId} className="offr-sum__row offr-sum__row--off">
           <span>{offer.label}</span>
-          <span>{shippingSaved.includes(offer) ? `−${formatMoney(offer.savedMinor, currency)}` : `${times(offer.savedMinor)}−${formatMoney(offer.savedMinor, currency)}`}</span>
+          <span>{shippingSaved.includes(offer) ? 'Free' : `${times(offer.savedMinor)}−${formatMoney(offer.savedMinor, currency)}`}</span>
         </div>
       ))}
       {loyalty.map((row) => (
@@ -446,7 +463,7 @@ export function PriceBreakdown({ goodsMinor, shippingMinor = 0, discountMinor = 
       <div className="offr-sum__row offr-sum__row--total"><span>Total</span><span>{formatMoney(totalMinor - prepaySavingMinor, currency)}</span></div>
       {ifFills && ifFills.savedMinor > 0 && (
         <div className="offr-sum__row offr-sum__row--fills">
-          <span>If it fills: −{times(ifFills.savedMinor)}−{formatMoney(ifFills.savedMinor, currency)}</span>
+          <span>If it fills: {times(ifFills.savedMinor)}−{formatMoney(ifFills.savedMinor, currency)}</span>
           <span>{formatMoney(ifFills.totalMinor - prepaySavingMinor, currency)}</span>
         </div>
       )}

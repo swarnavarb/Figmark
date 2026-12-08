@@ -459,7 +459,7 @@ export function OrderPage() {
               </span>
             </div>
             {(order.shippingMinor !== undefined || (order.appliedOffers?.length ?? 0) > 0 || (order.offerRules?.length ?? 0) > 0 || (order.loyaltyOffMinor ?? 0) > 0) && (
-              <PriceBreakdown goodsMinor={order.unitPriceMinor * order.quantity} shippingMinor={order.shippingMinor} quantity={order.quantity}
+              <PriceBreakdown goodsMinor={order.unitPriceMinor * order.quantity} shippingMinor={order.shippingMinor} quantity={order.quantity} pieces={order.pieces}
                 discountMinor={order.offerDiscountMinor} applied={order.appliedOffers} rules={order.offerRules}
                 loyalty={order.loyaltyApplied} totalMinor={orderTotalMinor(order)} currency={order.currency} />
             )}
@@ -1627,6 +1627,7 @@ function BuyPanel({ order, preOrder = null, busy, onPaid }: {
           </span>
         </span>
         <span className="buyway__price">{formatMoney(dueNow, quote.currency)}</span>
+        <span className="buyway__go" aria-hidden="true"><Icon name="right" size={16} /></span>
       </button>
 
       <button type="button" className={`buyway buyway--cool${route === 'protected' ? ' is-on' : ''}`}
@@ -1640,6 +1641,7 @@ function BuyPanel({ order, preOrder = null, busy, onPaid }: {
           </span>
         </span>
         <span className="buyway__price">{formatMoney(dueNow + protectionFee, quote.currency)}</span>
+        <span className="buyway__go" aria-hidden="true"><Icon name="right" size={16} /></span>
       </button>
 
       {route === 'protected' && (

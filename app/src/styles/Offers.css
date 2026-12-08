@@ -49,6 +49,9 @@
 .offr-sum { display: grid; gap: var(--s1); font-size: var(--t-sm); }
 .offr-sum__row { display: flex; justify-content: space-between; gap: var(--s3); }
 .offr-sum__row--off { color: var(--ok); }
+.offr-sum__items { display: grid; gap: 2px; }
+.offr-sum__row--piece { padding-left: var(--s3); color: var(--text-dim); font-size: var(--t-xs); }
+.offr-sum__row--piece span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .offr-sum__row--loyal { color: var(--gold); font-weight: var(--w-semi); }
 .offr-sum__row--total { font-weight: var(--w-bold); border-top: 1px solid var(--border); padding-top: var(--s1); }
 .offr-sum__row--fills { color: var(--accent-text); font-size: var(--t-xs); }
