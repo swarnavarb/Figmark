@@ -10,7 +10,7 @@ import { useToast } from '../components/Feedback';
 import { Icon } from '../components/Icon';
 import { ReviewPhotoPicker, ReviewPhotoStrip } from '../components/ReviewPhotos';
 import { Lightbox } from '../components/SocialPost';
-import { Modal, PageError } from '../components/ui';
+import { Modal, PageError, useConfirm } from '../components/ui';
 import { TimedPicker } from '../components/TimedPicker';
 import { DEFAULT_TIMED_DAYS, timeLeft } from '@shared/timed';
 import { formatMoney, timeAgo } from '../format';
@@ -932,7 +932,27 @@ function FixPanel({ view, onChanged }: { view: DnaView; onChanged: () => Promise
   const [moving, setMoving] = useState<DnaView['yourLinks'][number] | null>(null);
   const [merging, setMerging] = useState(false);
   const [splitting, setSplitting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const { confirm, dialog } = useConfirm();
   if (view.yourLinks.length === 0 && !view.staff) return null;
+  const remove = async () => {
+    const yes = await confirm({
+      title: `Delete the Product DNA of “${view.dna.name}”?`,
+      body: 'Its page and every tag of it go at once, on every listing, post and hunt. Nothing on it will be matched to a product again by itself; sellers and posters can still tag their own.',
+      action: 'Delete',
+      danger: true,
+    });
+    if (!yes) return;
+    setDeleting(true);
+    try {
+      await api.deleteDna(view.dna.id);
+      toast('Product DNA deleted.', 'ok');
+      navigate('/discover?lens=products', { replace: true });
+    } catch (err) {
+      toast(err instanceof ApiRequestError ? err.message : 'Could not delete it.', 'error');
+      setDeleting(false);
+    }
+  };
   const here: DnaSummary = {
     id: view.dna.id, name: view.dna.name, category: view.dna.category, cover: view.dna.cover, coverBox: view.dna.coverBox,
     lowMinor: view.price?.lowMinor ?? null, highMinor: view.price?.highMinor ?? null, currency: view.price?.currency ?? 'INR',
@@ -949,6 +969,7 @@ function FixPanel({ view, onChanged }: { view: DnaView; onChanged: () => Promise
           <p className="dnap__fixnote">Something on the wrong product? Put it where it belongs.</p>
         </span>
       </header>
+      {dialog}
       <ul className="dnap__fixrows">
         {view.yourLinks.map((own) => (
           <li key={`${own.kind}${own.id}${own.piece ?? ''}`} className="dnap__fixrow">
@@ -975,6 +996,13 @@ function FixPanel({ view, onChanged }: { view: DnaView; onChanged: () => Promise
               <span className="dnap__fixtag dnap__fixtag--staff">Staff</span>
               <span className="dnap__fixtext">Something here is another product? Split it off.</span>
               <button type="button" className="dnap__fixbtn" onClick={() => setSplitting(true)}><Icon name="copy" size={14} /> Split off…</button>
+            </li>
+            <li className="dnap__fixrow">
+              <span className="dnap__fixtag dnap__fixtag--staff">Staff</span>
+              <span className="dnap__fixtext">Not a product at all? Delete its DNA everywhere.</span>
+              <button type="button" className="dnap__fixbtn dnap__fixbtn--danger" disabled={deleting} onClick={() => void remove()}>
+                <Icon name="trash" size={14} /> {deleting ? 'Deleting…' : 'Delete Product DNA'}
+              </button>
             </li>
           </>
         )}
