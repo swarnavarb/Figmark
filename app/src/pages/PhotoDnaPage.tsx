@@ -6,7 +6,7 @@ import { BackLink } from '../components/ScrollManager';
 import { CropPic, DnaHelix, PostDna, dnaHref, sequenceOf } from '../components/DnaKit';
 import { Icon } from '../components/Icon';
 import { AddPhotoDna, SalesDetails, forgetPhotoSales, type PhotoPoster } from '../components/PhotoSales';
-import { PageError } from '../components/ui';
+import { PageError, useConfirm } from '../components/ui';
 import { formatMoney } from '../format';
 import { useSession } from '../session';
 import '../styles/PhotoDnaPage.css';
@@ -72,10 +72,13 @@ export function PhotoDnaPage() {
   const [deciding, setDeciding] = useState(false);
   const [decideError, setDecideError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
+  const { confirm, dialog } = useConfirm();
 
   // Staff only: delete this photo's Product DNA for good, or bring it back.
   async function decide(state: 'removed' | 'kept') {
-    if (state === 'removed' && !window.confirm('Delete the Product DNA of this photo? It goes from every post that shows it, for everybody.')) return;
+    if (state === 'removed' && !(await confirm({
+      title: 'Delete the Product DNA of this photo?', body: 'It goes from every post that shows it, for everybody.', action: 'Delete', danger: true,
+    }))) return;
     setDeciding(true);
     setDecideError(null);
     try {
@@ -136,7 +139,6 @@ export function PhotoDnaPage() {
             <AddPhotoDna url={url} tone="dark" onAdded={() => { forgetPhotoSales(url); setReload((n) => n + 1); }} />
           </div>
         </header>
-        {staffTools}
       </main>
     );
   }
@@ -276,6 +278,7 @@ export function PhotoDnaPage() {
         </section>
       )}
       {staffTools}
+      {dialog}
     </main>
   );
 }
