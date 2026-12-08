@@ -53,7 +53,7 @@ import {
 import { checkUsername, suggestUsername, USERNAME_PROBLEMS } from '@shared/handles';
 import { ALSO_SELLS_GROUPS, ALSO_SELLS_MAX, tagKey } from '@shared/shop-tags';
 import { SHOP_NAME_MAX } from '@shared/storefront';
-import type { BuyerReversalDetails, Listing, Lot, OrderPhoto, SellerPaymentDetails, SellerProfile, StoreManager } from '@shared/models';
+import type { BuyerReversalDetails, Listing, Lot, OrderPhoto, PhotoAudience, SellerPaymentDetails, SellerProfile, StoreManager } from '@shared/models';
 import { OrderPhotos } from '../components/OrderPhotos';
 import { RestockChoice } from '../components/RestockChoice';
 import { FreedSpotChoice, spotFor } from '../components/FreedSpotChoice';
@@ -2214,6 +2214,7 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
   const [receiving, setReceiving] = useState<{ row: SaleRow; button: CardButton } | null>(null);
   /** An optional photo picked in that dialog, compressed; it goes with the press. */
   const [receivedPhoto, setReceivedPhoto] = useState<string | null>(null);
+  const [receivedShowTo, setReceivedShowTo] = useState<PhotoAudience[]>(['buyer']);
 
   async function refresh(ids: string[]) {
     await refreshRows(ids);
@@ -2225,6 +2226,7 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
     const needsLot = on && button.checkpoint === 'china_received' && !row.lotId && !row.inHand;
     if (needsLot && receiving?.row.id !== row.id) {
       setReceivedPhoto(null);
+      setReceivedShowTo(['buyer']);
       setReceiving({ row, button });
       return;
     }
@@ -2239,7 +2241,7 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
     setBusy(row.id);
     setError(null);
     try {
-      const photo = needsLot && receivedPhoto ? { photo: receivedPhoto } : {};
+      const photo = needsLot && receivedPhoto ? { photo: receivedPhoto, photoShowTo: receivedShowTo } : {};
       const result = await api.setCheckpoint(row.id, button.checkpoint, on, { ...(label ? { label } : shipment), ...photo });
       setReceiving(null);
       setReceivedPhoto(null);
@@ -2638,7 +2640,7 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
 
       {receiving && (
         <ReceivedDialog itemName={receiving.row.itemName} busy={busy === receiving.row.id}
-          photo={receivedPhoto} onPhoto={setReceivedPhoto}
+          photo={receivedPhoto} onPhoto={setReceivedPhoto} showTo={receivedShowTo} onShowTo={setReceivedShowTo}
           onConfirm={() => void press(receiving.row, receiving.button, true)}
           onClose={() => setReceiving(null)} />
       )}

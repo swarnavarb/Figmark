@@ -1763,12 +1763,20 @@ export interface StageEvent {
    */
   tick?: string;
   /**
-   * A photo the seller attached to this press: the parcel at the warehouse,
-   * the box handed to the courier. Optional, one per press, shown on the
-   * timeline beside the line it belongs to, to the seller and the buyer
-   * alike. Deleted from the store, not just from here, when the press is undone.
+   * A photo of the order being shown to the buyer (`added`), or one they had
+   * been shown being taken down (`removed`): its own dated line, filed where
+   * the tracking was when it happened. `photoId` names the `OrderPhoto`;
+   * the photo itself is looked up when the timeline is read, so a photo no
+   * longer shown to the buyer is no longer drawn.
    */
-  photo?: StepPhoto | null;
+  photoId?: string;
+  photoAction?: 'added' | 'removed';
+  /**
+   * On a timeline as read: the photo an `added` line shows, put there from
+   * `photoId` when the order is read. Never stored on events written since
+   * step photos became order photos.
+   */
+  photo?: Pick<StepPhoto, 'url' | 'thumbUrl'> | null;
   /** On lot news that moved the lot. An item delivered on its own has left the crate and hears only the rest. */
   movedLot?: boolean;
   /** The seller shut the lot to new orders here (POST /lots/{id}/close): undoable like a move. */
@@ -1914,6 +1922,16 @@ export interface OrderPhoto {
   addedBy: string;
   addedAs: 'seller' | 'supplier' | 'handler';
   showTo: PhotoAudience[];
+  /** The small copy, when one was made. */
+  thumbUrl?: string;
+  /**
+   * The step it is a photo of: the button's tick key (`china_received`,
+   * `custom:<id>`), on a photo taken from a step's button or dialog. Absent on
+   * a photo of the order in general. Undoing that step deletes it.
+   */
+  step?: string;
+  /** That step's name when the photo was taken, for its caption and the timeline. */
+  stepName?: string;
 }
 
 export interface LotHandler {

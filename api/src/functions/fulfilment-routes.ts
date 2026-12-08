@@ -4,7 +4,7 @@ import { ORDER_CHECKPOINTS, type OrderCheckpoint } from '../../../shared/enums.j
 import { byCustomer, tally } from '../../../shared/board.js';
 import { hasAnyCapability } from '../../../shared/capabilities.js';
 import { can } from '../../../shared/stores.js';
-import { TAGGED_ROLES, crewMayPress, crewSlots, hasArrived, photosFor, readyGated, supplierIdOf, type CrewRole } from '../../../shared/services.js';
+import { TAGGED_ROLES, crewMayPress, crewSlots, hasArrived, photosFor, readyGated, supplierIdOf, withPhotoLines, type CrewRole } from '../../../shared/services.js';
 import { preLotRouteOf } from '../../../shared/templates.js';
 import {
   atSellerYet, coarseStage, currentStepOf, lotNo, lotNumberFrom, normaliseSteps,
@@ -14,13 +14,14 @@ import {
 import { COUNTRIES } from '../../../shared/countries.js';
 import { cleanLotCosts } from '../../../shared/lot-costs.js';
 import { UNDO_EXPIRED, canUndo, undoTag, withoutUndo } from './undo.js';
-import { deleteStepPhotos, stepPhotosOf, storeStepPhoto, takeStepPhotos } from './step-photos.js';
+import { cleanAudience, removePhotos, showToBuyer, storeOrderPhoto, type AfterSave } from './step-photos.js';
+import { withdrawNotices } from './undo.js';
 import { RECEIVED_AS_MAX, ladderBeforeLot, withButtons, withReceivedAs } from '../../../shared/buttons.js';
 import { daysFrom, isCancelledLike, isStopped } from '../../../shared/orders.js';
 import {
   AWAITING_LOT_ID, LOT_CLOSED_MESSAGE, asBuyerSees, awaitingLot, furthestStage, inLot, lotPhase, settledHistory, stagesFor,
 } from '../../../shared/fulfilment.js';
-import type { Listing, Lot, LotCrewSettings, LotSupplier, Order, StageEvent, User } from '../../../shared/models.js';
+import type { Listing, Lot, LotCrewSettings, LotSupplier, Order, OrderPhoto, StageEvent, User } from '../../../shared/models.js';
 import { releaseWindow } from '../../../shared/preorder.js';
 import { dueBy } from '../../../shared/delivery-eta.js';
 import { slipRefundOpen } from './preorder.js';
@@ -872,12 +873,10 @@ async function orderTracking(request: HttpRequest, _context: InvocationContext) 
   // A step that can still be undone is in effect but on no timeline yet.
   const orderForClient = {
     ...order,
-    stageHistory: settledHistory(healedHistory),
+    // Photo lines show the photo, and only while the buyer is shown it.
+    stageHistory: withPhotoLines(settledHistory(healedHistory), order),
     // The buyer sees the photos the shop shared with them, and no others.
     photos: order.sellerId === user.id ? order.photos ?? [] : photosFor(order, 'buyer'),
-    /* The seller's own buttons show each press's photo straight away, even
-       inside the three minutes its line is still off the timeline. */
-    ...(order.sellerId === user.id ? { stepPhotos: stepPhotosOf(order.stageHistory) } : {}),
   };
 
   /*
@@ -1126,6 +1125,8 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
     checkpoint?: string; on?: boolean; orderIds?: string[]; courier?: string; awb?: string; label?: string; undoOf?: string;
     /** An optional photo of this press, as a data URL; see step-photos.ts. */
     photo?: string;
+    /** Who sees that photo, the shop's choice: the buyer, the supplier, the handler. The crew's starts as theirs. */
+    photoShowTo?: string[];
   };
   try {
     body = (await request.json()) as typeof body;
@@ -1153,6 +1154,8 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
   if (customId && !button) return error(404, 'no_such_button', 'That route has no such button.');
 
   const sellerId = await lotsStoreFor(request, user, order.sellerId);
+  /** Who is pressing, as a photo of it is labelled; null for a forwarder, who keeps no order photos. */
+  let pressedAs: 'seller' | 'supplier' | 'handler' | null = 'seller';
   if (sellerId === order.sellerId) {
     // Working it as the store, which is a selling action like any other.
     if (!hasAnyCapability(user.capabilities, ['sell'])) {
@@ -1182,6 +1185,7 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
             : 'The shop has not handed you that button on this lot.',
       );
     }
+    pressedAs = role === 'forwarder' ? null : role;
     /* The ready gate: the seller says a customer's parcel can go - paid up,
        nothing still to add - and until then the handler holds it. */
     if (role === 'handler' && readyGated(lot) && checkpoint === 'dispatched' && body.on !== false
@@ -1207,21 +1211,61 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
   const tag = undoing ? null : undoTag(now);
   const undoReply = (key: string) => (tag ? { undo: { id: tag.undoId, until: tag.undoUntil, checkpoint: key, on: !on } } : {});
 
-  /* The press's photo, if one came with it: stored only once nothing else
-     can refuse the press, so a refusal never leaves a photo behind. */
-  const wantsPhoto = on && !undoing && typeof body.photo === 'string' && body.photo.length > 0;
+  /* The step as the buyer reads it, for a photo's caption and the notice. */
+  const stepLabel = () => {
+    // The name the tick is filed under on the timeline, so the photo's caption matches it.
+    const said = typeof body.label === 'string' ? body.label.trim().slice(0, RECEIVED_AS_MAX) : '';
+    if (checkpoint === 'china_received' && (said || order.receivedAs)) return said || order.receivedAs!;
+    const filed = customId ? null : stepForCheckpoint(lot ? routeOf(lot).steps : preLotRouteOf(order).steps, checkpoint, order);
+    return filed?.name || button?.name || (customId ? key : CHECKPOINT_EVENT_TEXT[checkpoint].replace(/\.$/, ''));
+  };
+
+  /* The press's photo, if one came with it: one of the order's photos, of
+     this step, shown to whoever the shop chose (the crew's to themselves).
+     Stored only once nothing else can refuse the press, so a refusal never
+     leaves a photo behind. */
+  const wantsPhoto = on && !undoing && pressedAs !== null && typeof body.photo === 'string' && body.photo.length > 0;
+  const audience = body.photoShowTo === undefined ? ['buyer' as const] : cleanAudience(body.photoShowTo);
+  if (wantsPhoto && pressedAs === 'seller' && !audience) return error(400, 'invalid_audience', 'Show a photo to the buyer, the supplier or the handler.');
+  /** What to do once the order is saved: notices, deleted files. */
+  const afters: AfterSave[] = [];
   const takePhoto = async () => {
     if (!wantsPhoto) return { photo: null };
-    return storeStepPhoto(body.photo!, user.id, order.id, now);
+    return storeOrderPhoto(body.photo!, user.id, order, now, {
+      addedAs: pressedAs!, showTo: pressedAs === 'seller' ? audience! : [pressedAs!], step: key, stepName: stepLabel(),
+    });
   };
-  /* Taking a press back takes its photo with it: off the timeline here,
-     out of the store once the order is saved. */
-  let dropped: ReturnType<typeof takeStepPhotos>['photos'] = [];
+  /** A photo that came with the press and is shown to the buyer: told with the step, one notice not two. */
+  let withPhoto = false;
+  const addPhoto = (photo: OrderPhoto | null) => {
+    if (!photo) return;
+    order.photos = [...(order.photos ?? []), photo];
+    withPhoto = photo.showTo.includes('buyer');
+    if (withPhoto) afters.push(showToBuyer(order, photo, user.id, now, true));
+  };
+  /* Taking a press back takes its photos with it: off the order and the
+     timeline here, out of the store once the order is saved. */
   const dropPhotos = () => {
     if (on) return;
-    const taken = takeStepPhotos(order.stageHistory, key);
-    order.stageHistory = taken.history;
-    dropped = taken.photos;
+    afters.push(removePhotos(order, (order.photos ?? []).filter((photo) => photo.step === key), user.id, now));
+  };
+  /* The buyer hears of every press once the three minutes it can be undone
+     in have passed - and never, if it is undone in them. */
+  const tellBuyer = async (saved: Order) => {
+    if (undoing) {
+      await withdrawNotices(repository, [order.buyerId], undoing);
+      return;
+    }
+    if (!tag) return;
+    const name = stepLabel();
+    await notifyBuyers(repository, [saved], ({ items, shop }) => ({
+      kind: 'lot_moved',
+      title: on ? `${items.charAt(0).toUpperCase()}${items.slice(1)} from ${shop}: ${name}` : `${shop} updated ${items}`,
+      body: on ? (withPhoto ? 'It moved on - with a photo. Tap to see it.' : 'It moved on. Tap to see where it is.') : `${name} - taken back.`,
+    }), { except: order.sellerId, notBefore: tag.undoUntil, undoId: tag.undoId, track: order.lotId ?? order.id });
+  };
+  const finish = async () => {
+    for (const after of afters) await after(repository);
   };
 
   /* A step the route says changes hands with a courier (`forward`) takes the
@@ -1253,11 +1297,13 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
           ...order.stageHistory,
           {
             stage: order.stage, step: button.name, enteredAt: now, note: on ? `${button.name}.` : `${button.name} — undone.`,
-            recordedBy: user.id, ...(on ? { tick: key } : {}), ...(shot.photo ? { photo: shot.photo } : {}), ...handOver, ...tag,
+            recordedBy: user.id, ...(on ? { tick: key } : {}), ...handOver, ...tag,
           },
         ];
+    addPhoto(shot.photo);
     const saved = await repository.updateOrder(order);
-    await deleteStepPhotos(dropped);
+    await finish();
+    await tellBuyer(saved);
     return json(200, {
       order: { id: saved.id, checkpoints: saved.checkpoints ?? {}, customTicks: saved.customTicks ?? {}, status: saved.status },
       ...undoReply(key),
@@ -1366,7 +1412,6 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
       note: on ? receivedNote ?? `${CHECKPOINT_EVENT_TEXT[checkpoint]}` : `${CHECKPOINT_EVENT_TEXT[checkpoint]} — undone.`,
       recordedBy: user.id,
       ...(on ? { tick: key } : {}),
-      ...(shot.photo ? { photo: shot.photo } : {}),
       ...handOver,
       ...tag,
       ...(undoBefore ? { undoBefore } : {}),
@@ -1408,9 +1453,12 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
     }
   }
 
+  addPhoto(shot.photo);
   let saved = await repository.updateOrder(order);
-  await deleteStepPhotos(dropped);
-  if (delivered) saved = await afterDelivered(saved, repository, user.id);
+  await finish();
+  // A delivery sends its own notice, with what to do next - held the same way.
+  if (delivered) saved = await afterDelivered(saved, repository, user.id, tag ? { notBefore: tag.undoUntil, undoId: tag.undoId } : undefined);
+  if (!delivered || undoing) await tellBuyer(saved);
 
   // A lot is done once every live item in it has reached its buyer; a direct
   // sale has no lot, and its board is this shop's own direct orders only.

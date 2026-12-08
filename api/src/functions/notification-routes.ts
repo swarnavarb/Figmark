@@ -28,20 +28,35 @@ const SCAN_PASSES = 4;
 const UNREAD_WINDOW = 100;
 
 /**
- * The newest row of each group, the rest dropped.
+ * The newest row of each group, the rest dropped - counting the unread ones
+ * it stands for.
  *
  * New events fold into one row per thing (see notify.ts), but rows written
  * before that rule - or past how far back it looks - can leave a conversation
- * on several lines. Newest first in, so the one kept is the latest.
+ * on several lines, and so does a notice held while its step can be undone,
+ * which is written as its own row because it cannot fold into a row the buyer
+ * may not see yet. Newest first in, so the one kept is the latest; while it is
+ * unread its count takes in the unread rows under it, so three steps sent one
+ * after another read "3 updates", not one update and two lost.
  */
 function oneEach(rows: readonly Notification[]): Notification[] {
-  const seen = new Set<string>();
-  return rows.filter((row) => {
-    if (!row.group) return true;
-    if (seen.has(row.group)) return false;
-    seen.add(row.group);
-    return true;
-  });
+  const kept = new Map<string, Notification>();
+  const out: Notification[] = [];
+  for (const row of rows) {
+    if (!row.group) {
+      out.push(row);
+      continue;
+    }
+    const top = kept.get(row.group);
+    if (!top) {
+      const copy = { ...row };
+      kept.set(row.group, copy);
+      out.push(copy);
+    } else if (top.readAt === null && row.readAt === null) {
+      top.count = (top.count ?? 1) + (row.count ?? 1);
+    }
+  }
+  return out;
 }
 
 function wire(row: Notification) {
@@ -148,22 +163,27 @@ async function list(request: HttpRequest, _context: InvocationContext) {
      The cursor is the stored time of the last row looked at, so the next page
      carries on from exactly there, whatever this one skipped. */
   const page: Notification[] = [];
-  const groups = new Set<string>();
+  const groups = new Map<string, Notification>();
   let cursor = before;
   let more = false;
   let resume: string | null = null;
   for (let pass = 0; pass < SCAN_PASSES; pass += 1) {
     const batch = await repository.listNotifications(user.id, SCAN_BATCH, cursor);
     for (const row of batch) {
-      if (isVisibleNotice(row, now) && (!category || categoryOf(row.kind) === category)
-        && !(row.group && groups.has(row.group))) {
+      const shown = isVisibleNotice(row, now) && (!category || categoryOf(row.kind) === category);
+      const top = shown && row.group ? groups.get(row.group) : undefined;
+      if (top) {
+        // Under its group's line: an unread one adds to the line's count (see oneEach).
+        if (top.readAt === null && row.readAt === null) top.count = (top.count ?? 1) + (row.count ?? 1);
+      } else if (shown) {
         // One more than fits: there is a next page, starting with this row.
         if (page.length === limit) {
           more = true;
           break;
         }
-        page.push(row);
-        if (row.group) groups.add(row.group);
+        const copy = { ...row };
+        page.push(copy);
+        if (row.group) groups.set(row.group, copy);
       }
       resume = row.createdAt;
     }

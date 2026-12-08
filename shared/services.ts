@@ -1,5 +1,5 @@
 import type { OrderCheckpoint } from './enums.js';
-import type { Lot, Order, OrderPhoto, PhotoAudience, User } from './models.js';
+import type { Lot, Order, OrderPhoto, PhotoAudience, StageEvent, User } from './models.js';
 import { currentStepOf, itemLeaveIndex, joinIndexOf, lotEndIndex, renderStepText, routeOf, stepButtonLabel, stepTickKey } from './routes.js';
 import { isLive } from './service-stores.js';
 
@@ -317,4 +317,29 @@ export function photosFor(order: Pick<Order, 'photos'>, as: 'seller' | PhotoAudi
   const all = order.photos ?? [];
   if (as === 'seller') return all;
   return all.filter((photo) => photo.showTo.includes(as) || (as !== 'buyer' && userId !== undefined && photo.addedBy === userId));
+}
+
+/**
+ * A timeline as the buyer's tracking draws it, photos included.
+ *
+ * A photo's line names the photo rather than carrying it, so it is looked up
+ * here: the latest "Photo added" line of each photo the buyer can see now
+ * shows it; one they no longer see (unshared since) is not drawn at all; one
+ * deleted since keeps its line, without the picture, beside "Photo removed".
+ * Seller and buyer read the same lines, so the shop sees what its buyer sees.
+ */
+export function withPhotoLines<T extends StageEvent>(history: readonly T[], order: Pick<Order, 'photos'>): T[] {
+  const shown = new Map(photosFor(order, 'buyer').map((photo) => [photo.id, photo]));
+  const kept = new Set((order.photos ?? []).map((photo) => photo.id));
+  const latest = new Map<string, number>();
+  history.forEach((event, at) => {
+    if (event.photoId && event.photoAction === 'added') latest.set(event.photoId, at);
+  });
+  return history.flatMap((event, at) => {
+    if (!event.photoId || event.photoAction !== 'added') return [event];
+    if (latest.get(event.photoId) !== at) return [];
+    if (kept.has(event.photoId) && !shown.has(event.photoId)) return [];
+    const photo = shown.get(event.photoId);
+    return [{ ...event, photo: photo ? { url: photo.url, ...(photo.thumbUrl ? { thumbUrl: photo.thumbUrl } : {}) } : null }];
+  });
 }

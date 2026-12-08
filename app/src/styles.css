@@ -12161,3 +12161,7 @@ button.minimedal:active { transform: scale(0.97); }
 .stepphoto-dialog__img { display: block; width: 100%; max-height: 50vh; object-fit: contain; border-radius: var(--r-sm); background: var(--surface-2); }
 /* The camera with its step named beside it, where several sit together (the crew's screen). */
 .stepact__photo.has-label { display: inline-flex; align-items: center; width: auto; gap: 4px; padding: 0 9px; font: inherit; font-size: var(--t-2xs); font-weight: var(--w-semi); }
+.stepphoto-pick__who { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--t-xs); }
+.stepphoto-pick__chip { min-height: 32px; padding: 4px 12px; border: 1px solid var(--border-strong); border-radius: var(--r-pill); background: none; color: var(--text-dim); font: inherit; font-size: var(--t-xs); font-weight: var(--w-semi); cursor: pointer; }
+.stepphoto-pick__chip.is-on { border-color: var(--ok); background: var(--ok-soft); color: var(--ok); }
+.stepact__photo-n { min-width: 16px; padding: 0 4px; border-radius: var(--r-pill); background: var(--ok); color: var(--ok-ink); font-size: calc(10px * var(--text-scale)); font-weight: var(--w-bold); line-height: 16px; }

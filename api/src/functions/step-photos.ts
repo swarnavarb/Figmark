@@ -1,96 +1,168 @@
-import type { Order, StageEvent, StepPhoto } from '../../../shared/models.js';
+import { randomUUID } from 'node:crypto';
+import { isPendingUndo } from '../../../shared/fulfilment.js';
+import { PHOTO_AUDIENCES, type Order, type OrderPhoto, type PhotoAudience, type StageEvent } from '../../../shared/models.js';
+import type { getRepository } from '../data/index.js';
 import { getPhotoStore } from '../storage/index.js';
 import { tooFast } from '../rate-limit.js';
 import { readPhoto } from './template-routes.js';
-import type { error } from './http.js';
+import { notifyBuyers } from './notify.js';
+import { undoTag, withdrawNotices } from './undo.js';
+import { error } from './http.js';
 
 /**
- * A photo on one press of a step.
+ * Photos of an order, and what the buyer's timeline says about them.
  *
- * Optional, one per press: the parcel on the warehouse shelf, the box handed
- * to the courier. It rides on the press's own timeline event, so it shows
- * exactly where that line does, to whoever reads the timeline - the seller and
- * the buyer - and it is hidden with the press for the three minutes it can be
- * undone. Undoing the press deletes it from the store, not just from the
- * timeline: a photo of something that did not happen is not kept.
+ * Every photo - of the order in general, or of one step, taken from that
+ * step's button or dialog - is one `OrderPhoto`, listed under "Photos of this
+ * order", and the shop decides photo by photo who sees it: the buyer, the
+ * supplier, the handler. The crew's own photo starts out theirs alone.
+ *
+ * The buyer's timeline hears about a photo only when it is shown to them: a
+ * dated "Photo added" line, filed wherever the tracking has got to by then
+ * (a photo of the warehouse step taken after the lot sailed is news from the
+ * sea, not from the warehouse). Taking down a photo they had been shown is a
+ * "Photo removed" line. Each line, like every step, is held for the three
+ * minutes it can be undone - off the timeline, its notice waiting - so a
+ * photo shared and unshared in a breath leaves no trace.
  *
  * Compressed twice, like every photo: by the app before it is sent, and again
  * here (`readPhoto`), so a client that skips the first still stores a small one.
  */
 
+type Repo = Awaited<ReturnType<typeof getRepository>>;
+/** Work for once the order is saved: notices to send or withdraw, files to delete. */
+export type AfterSave = (repository: Repo) => Promise<void>;
+
+/** A piece is photographed a handful of times, not catalogued. */
+export const MAX_ORDER_PHOTOS = 12;
+
+/** Who may see a photo, as sent by the app: known audiences only, each once. */
+export function cleanAudience(raw: unknown): PhotoAudience[] | null {
+  if (!Array.isArray(raw) || raw.some((who) => !PHOTO_AUDIENCES.includes(who as PhotoAudience))) return null;
+  return [...new Set(raw as PhotoAudience[])];
+}
+
 /**
- * Read, compress and store one step photo.
- *
- * Done before anything about the press is saved, so a photo that is refused
- * refuses the press with it rather than leaving a tick with a missing photo.
+ * Read, compress and store one photo of `order`, ready to add to its photos.
+ * Stored before anything about the order is saved, so a refused photo
+ * refuses whatever it came with.
  */
-export async function storeStepPhoto(
-  dataUrl: string, userId: string, orderId: string, now: string,
-): Promise<{ photo: StepPhoto } | { refusal: ReturnType<typeof error> }> {
+export async function storeOrderPhoto(
+  dataUrl: string, userId: string, order: Order, now: string,
+  meta: { addedAs: OrderPhoto['addedAs']; showTo: PhotoAudience[]; step?: string; stepName?: string },
+): Promise<{ photo: OrderPhoto } | { refusal: ReturnType<typeof error> }> {
   const slow = await tooFast(userId, 'upload');
   if (slow) return { refusal: slow };
+  if ((order.photos ?? []).length >= MAX_ORDER_PHOTOS) {
+    return { refusal: error(409, 'too_many_photos', `An order holds ${MAX_ORDER_PHOTOS} photos. Remove one first.`) };
+  }
   const read = await readPhoto(dataUrl);
   if ('refusal' in read) return read;
   const store = await getPhotoStore();
   const stored = await store.upload(read.photo.bytes, read.photo.contentType, userId, read.photo.thumb);
-  // Claimed by the order, so the unused-photo sweep never takes it while the press stands.
-  await store.claimPublic(stored.blobName, `order:${orderId}`).catch(() => false);
+  // Owned by the order, so no other screen's clean-up can take it.
+  await store.claimPublic(stored.blobName, `order:${order.id}`).catch(() => false);
   return {
     photo: {
+      id: `oph_${randomUUID().slice(0, 12)}`,
       url: stored.url,
       ...(stored.thumbUrl ? { thumbUrl: stored.thumbUrl } : {}),
       blobName: stored.blobName,
       addedAt: now,
       addedBy: userId,
+      addedAs: meta.addedAs,
+      showTo: meta.showTo,
+      ...(meta.step ? { step: meta.step, stepName: meta.stepName } : {}),
     },
   };
 }
 
-/** Delete stored step photos. One that cannot be removed now is still caught by the unused-photo sweep. */
-export async function deleteStepPhotos(photos: readonly (StepPhoto | null | undefined)[]): Promise<void> {
-  const names = photos.filter((photo): photo is StepPhoto => Boolean(photo?.blobName)).map((photo) => photo.blobName);
-  if (names.length === 0) return;
-  const store = await getPhotoStore();
-  await Promise.all(names.map((name) => store.remove('public', name).catch(() => false)));
+const what = (photo: OrderPhoto) => (photo.stepName ? ` · ${photo.stepName}` : '');
+
+/**
+ * The photo is now shown to the buyer: a dated line on their timeline, and a
+ * notice once the three minutes it can be taken back in have passed.
+ */
+export function showToBuyer(
+  order: Order, photo: OrderPhoto, by: string, now: string,
+  /** Told as part of something else - the step it came with - rather than on its own. */
+  quiet = false,
+): AfterSave {
+  const tag = undoTag(now);
+  order.stageHistory = [
+    ...order.stageHistory,
+    {
+      // No step of its own: the timeline files it where the tracking has got to.
+      stage: order.stage, enteredAt: now, note: `📷 Photo added${what(photo)}.`, recordedBy: by,
+      photoId: photo.id, photoAction: 'added', ...tag,
+    },
+  ];
+  if (quiet) return async () => {};
+  return (repository) => notifyBuyers(repository, [order], ({ items, shop }) => ({
+    kind: 'lot_moved',
+    title: `${shop} added a photo of ${items}`,
+    body: photo.stepName ? `${photo.stepName}. Tap to see it on your tracking.` : 'Tap to see it on your tracking.',
+  }), { except: order.sellerId, notBefore: tag.undoUntil, undoId: tag.undoId, track: order.lotId ?? order.id });
 }
 
 /**
- * The photos on presses of `key`, and the history without them.
+ * The buyer no longer sees the photo: unshared (`removed` false) or deleted.
  *
- * Called when that button is undone - inside the three minutes, where the
- * press itself is also taken off, or after, where it stays as history - so
- * the photo goes either way.
+ * A line still inside its three minutes goes without a trace, its notice with
+ * it. One the buyer may already have seen stays as history, and a deleted
+ * photo they were shown gets its own "Photo removed" line, told to them the
+ * same way as every other change.
  */
-export function takeStepPhotos(history: readonly StageEvent[], key: string): { history: StageEvent[]; photos: StepPhoto[] } {
-  const photos: StepPhoto[] = [];
-  const next = history.map((event) => {
-    if (event.tick !== key || !event.photo) return event;
-    photos.push(event.photo);
-    const { photo: _gone, ...rest } = event;
-    return rest;
-  });
-  return { history: next, photos };
+export function hideFromBuyer(order: Order, photo: OrderPhoto, by: string, now: string, removed: boolean): AfterSave {
+  const lines = order.stageHistory.filter((event) => event.photoId === photo.id && event.photoAction === 'added');
+  const pending = lines.filter((event) => isPendingUndo(event));
+  const seen = lines.some((event) => !isPendingUndo(event));
+  const withdraw = pending.map((event) => event.undoId).filter((id): id is string => Boolean(id));
+  order.stageHistory = order.stageHistory.filter((event) => !pending.includes(event));
+
+  let told: AfterSave | null = null;
+  if (removed && seen) {
+    const tag = undoTag(now);
+    const line: StageEvent = {
+      stage: order.stage, enteredAt: now, note: `📷 Photo removed${what(photo)}.`, recordedBy: by,
+      photoId: photo.id, photoAction: 'removed', ...tag,
+    };
+    order.stageHistory = [...order.stageHistory, line];
+    told = (repository) => notifyBuyers(repository, [order], ({ items, shop }) => ({
+      kind: 'lot_moved',
+      title: `${shop} removed a photo of ${items}`,
+      body: photo.stepName ? `${photo.stepName}.` : 'It is no longer on your tracking.',
+    }), { except: order.sellerId, notBefore: tag.undoUntil, undoId: tag.undoId, track: order.lotId ?? order.id });
+  }
+  return async (repository) => {
+    await Promise.all(withdraw.map((id) => withdrawNotices(repository, [order.buyerId], id)));
+    if (told) await told(repository);
+  };
 }
 
 /**
- * The press of `key` a photo belongs on: its latest event that ticked it on.
- * Presses undone since are not candidates - their undo already took the photo.
+ * Take photos off the order for good: off its photos, off the buyer's
+ * timeline as `hideFromBuyer` says, and - once saved - out of the store.
  */
-export function latestPressOf(order: Pick<Order, 'stageHistory' | 'checkpoints' | 'customTicks'>, key: string): number {
-  const on = key.startsWith('custom:')
-    ? Boolean(order.customTicks?.[key.slice('custom:'.length)])
-    : Boolean(order.checkpoints?.[key as keyof NonNullable<Order['checkpoints']>]);
-  if (!on) return -1;
-  for (let at = order.stageHistory.length - 1; at >= 0; at -= 1) {
-    const event = order.stageHistory[at]!;
-    if (event.tick === key && !event.note?.endsWith('— undone.')) return at;
-  }
-  return -1;
+export function removePhotos(order: Order, photos: readonly OrderPhoto[], by: string, now: string): AfterSave {
+  if (photos.length === 0) return async () => {};
+  const gone = new Set(photos.map((photo) => photo.id));
+  const afters = photos.map((photo) => (photo.showTo.includes('buyer') || order.stageHistory.some((event) => event.photoId === photo.id)
+    ? hideFromBuyer(order, photo, by, now, true)
+    : null));
+  order.photos = (order.photos ?? []).filter((photo) => !gone.has(photo.id));
+  return async (repository) => {
+    for (const after of afters) if (after) await after(repository);
+    // Deleted means deleted: the file goes too. One that cannot be removed now
+    // is still caught by the operator's unused-photo sweep.
+    const store = await getPhotoStore();
+    await Promise.all(photos.map((photo) => store.remove('public', photo.blobName).catch(() => false)));
+  };
 }
 
-/** The newest photo on each button's presses, for the seller's own buttons. */
-export function stepPhotosOf(history: readonly StageEvent[]): Record<string, StepPhoto> {
-  const out: Record<string, StepPhoto> = {};
-  for (const event of history) if (event.tick && event.photo) out[event.tick] = event.photo;
-  return out;
+/** Whether `key` is pressed on this order: a step a photo can be of. */
+export function isPressed(order: Pick<Order, 'checkpoints' | 'customTicks' | 'status'>, key: string): boolean {
+  if (key.startsWith('custom:')) return Boolean(order.customTicks?.[key.slice('custom:'.length)]);
+  if (key === 'delivered' && order.status === 'delivered') return true;
+  return Boolean(order.checkpoints?.[key as keyof NonNullable<Order['checkpoints']>]);
 }

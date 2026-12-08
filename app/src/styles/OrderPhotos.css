@@ -20,3 +20,4 @@
 .ophotos__add.is-busy { opacity: 0.6; cursor: progress; }
 .ophotos__add:focus-within { outline: 2px solid var(--accent); }
 .ophotos__error { flex-basis: 100%; font-size: var(--t-xs); color: var(--danger-text); }
+.ophotos__step { overflow: hidden; font-size: var(--t-2xs); color: var(--text-dim); white-space: nowrap; text-overflow: ellipsis; }

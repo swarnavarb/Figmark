@@ -1092,7 +1092,7 @@ async function stepItem(request: HttpRequest, _context: InvocationContext) {
   }
   const wasDelivered = order.status === 'delivered';
   let updated = await repository.updateOrder(next);
-  if (delivered) updated = await afterDelivered(updated, repository, userId);
+  if (delivered) updated = await afterDelivered(updated, repository, userId, event.undoId && event.undoUntil ? { notBefore: event.undoUntil, undoId: event.undoId } : undefined);
   // Only arriving, or being taken back, can finish or reopen the lot.
   if (moving && (updated.status === 'delivered') !== wasDelivered) await syncLotDelivery(updated, repository);
 
