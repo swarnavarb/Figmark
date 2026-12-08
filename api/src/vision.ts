@@ -76,10 +76,18 @@ const ITEM_SCHEMA = {
   required: [...SCHEMA.required, 'boxes'],
 } as const;
 
+/** What kind of picture it is: one showing things to buy, one that shows none, or one that cannot be told. */
+export const PHOTO_CONTENTS = ['products', 'no-products', 'unsure'] as const;
+export type PhotoContents = (typeof PHOTO_CONTENTS)[number];
+
 const ITEMS_SCHEMA = {
   type: 'object',
-  properties: { items: { type: 'array', items: ITEM_SCHEMA } },
-  required: ['items'],
+  properties: {
+    contents: { type: 'string', enum: [...PHOTO_CONTENTS] },
+    why: { type: 'string' },
+    items: { type: 'array', items: ITEM_SCHEMA },
+  },
+  required: ['contents', 'why', 'items'],
   additionalProperties: false,
 } as const;
 
@@ -100,6 +108,12 @@ const ITEMS_SYSTEM = [
   `"item", "toy" or "collectible". Each category must be one of: ${CATEGORIES.join(', ')} - or null if none fits.`,
   'Each box is [left, top, right, bottom] drawn tight around the thing, each a fraction from 0 to 1 of the photo\'s',
   'width (left, right) or height (top, bottom).',
+  'Also say what kind of picture it is, in `contents`: "products" when it shows real things one could buy;',
+  '"no-products" when it does not - a designed graphic, an achievement or leaderboard card, a badge or medal',
+  'drawing, a screenshot of an app or a chat, text on a background, a meme, a poster of words, a selfie, a',
+  'landscape or a room with nothing for sale in it; "unsure" when you cannot tell. An illustration of a medal,',
+  'trophy or icon is not a product. A photo of a real figure, card, shoe or box is, even with text over it.',
+  'Put the reason in a few words in `why`. With "no-products", list no items.',
 ].join(' ');
 
 /**
@@ -108,8 +122,22 @@ const ITEMS_SYSTEM = [
  * null, as with `describePhoto`, when the photo could not be read at all.
  */
 export async function describeItems(bytes: Uint8Array, contentType: string): Promise<PhotoDescription[] | null> {
+  return (await readItemsOf(bytes, contentType))?.items ?? null;
+}
+
+/**
+ * The same look as `describeItems`, with what kind of picture Claude took it
+ * for: Product DNA is never offered on a graphic, a screenshot or a share card.
+ */
+export async function readItemsOf(bytes: Uint8Array, contentType: string): Promise<{ items: PhotoDescription[]; contents: PhotoContents; why: string } | null> {
   const raw = await ask(bytes, contentType, ITEMS_SYSTEM, ITEMS_SCHEMA, 'What items are in this photo? Answer with the search terms to find each.');
   if (!raw) return null;
+  const said = (raw as { contents?: unknown }).contents;
+  const contents: PhotoContents = PHOTO_CONTENTS.includes(said as PhotoContents) ? said as PhotoContents : 'products';
+  const whyRaw = (raw as { why?: unknown }).why;
+  const why = typeof whyRaw === 'string' ? whyRaw.slice(0, 200) : '';
+  // A picture with nothing to buy names nothing, whatever else came back.
+  if (contents === 'no-products') return { items: [], contents, why };
   const items = Array.isArray((raw as { items?: unknown }).items) ? (raw as { items: unknown[] }).items : [];
   const named = items
     .filter((item): item is Partial<PhotoDescription> => typeof item === 'object' && item !== null)
@@ -128,7 +156,7 @@ export async function describeItems(bytes: Uint8Array, contentType: string): Pro
     if (known) known.boxes = [...(known.boxes ?? []), ...(item.boxes ?? [])].slice(0, 4);
     else byKey.set(key, item);
   }
-  return [...byKey.values()].slice(0, MAX_ITEMS);
+  return { items: [...byKey.values()].slice(0, MAX_ITEMS), contents, why };
 }
 
 /** One structured look at a photo; the parsed answer, or null for any failure. */

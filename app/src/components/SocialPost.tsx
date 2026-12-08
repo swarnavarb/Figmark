@@ -1803,7 +1803,7 @@ function PostShareSheet({ card, onClose, onShared }: {
           </button>
         </div>
         {elsewhere && (
-          <PostInFigmark feed={false} asStore={Boolean(voice.storeId)}
+          <PostInFigmark feed={false}
             text={`${thought.trim() ? `${thought.trim()}\n` : ''}${window.location.origin}${shareHref(target)}`}
             onPosted={() => void count('link').catch(() => undefined)} />
         )}

@@ -264,6 +264,18 @@ export interface PersonHistory {
 export interface ChatThread { threadId: string; with: string; withHandle: string; asShop: boolean; count: number; last: string; lastAt: string }
 export interface ChatLine { id: string; at: string; fromName: string; fromHandle: string; mine: boolean; body: string; photos: number; deal: boolean }
 
+/** A photo whose Product DNA is off, or that the scanner doubted. */
+export interface PhotoDnaRow {
+  blobName: string;
+  url: string;
+  state: 'card' | 'none' | 'doubt' | 'removed' | 'kept';
+  why: string;
+  about: string;
+  by: string | null;
+  at: string;
+  decidedBy: string | null;
+}
+
 export const admin = {
   me: marketplace.me,
   signIn: marketplace.login,
@@ -412,6 +424,9 @@ export const admin = {
     post<{ report: ContentReport }>(`/ops/reports/${encodeURIComponent(id)}/resolve`, body),
 
   /** Listings people said are on the wrong Product DNA. */
+  photoDna: () => request<{ photos: PhotoDnaRow[] }>('/ops/photo-dna'),
+  decidePhotoDna: (url: string, state: 'removed' | 'kept', why?: string) =>
+    post<{ photo: PhotoDnaRow }>('/ops/photo-dna/decide', { url, state, why }),
   dnaReports: () => request<{ reports: (Omit<DnaReport, 'voters'> & { dnaNow: { id: string; name: string } | null })[] }>('/ops/dna-reports'),
   resolveDnaReport: (id: string, status: 'fixed' | 'right' | 'open') =>
     post<{ ok: true }>(`/ops/dna-reports/${encodeURIComponent(id)}/resolve`, { status }),

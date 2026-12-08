@@ -3,7 +3,7 @@ import { MAX_THINGS, backdropBlobs, combineThings, sameness, shrinkPixels, type 
 import { focusOf, inFocus, oneSubject, viewsLineup } from '../../shared/photo-scan.js';
 import { detectItems, isolatedFingerprints, likeness, regionFingerprint } from './image-hash.js';
 import type { Raw } from './storage/compress.js';
-import { describeItems, visionAvailable, type PhotoDescription } from './vision.js';
+import { readItemsOf, visionAvailable, type PhotoContents, type PhotoDescription } from './vision.js';
 
 /**
  * The things in a photo, on the server: the one place photo search and the
@@ -20,8 +20,9 @@ export interface ServerThing extends Thing {
 
 export async function thingsInPhoto(
   bytes: Uint8Array, contentType: string, raw: Raw | null, found: readonly RegionBox[] = [],
-): Promise<{ things: ServerThing[]; descriptions: PhotoDescription[] | null }> {
-  const read = visionAvailable() ? await describeItems(bytes, contentType) : null;
+): Promise<{ things: ServerThing[]; descriptions: PhotoDescription[] | null; verdict: { contents: PhotoContents; why: string } | null }> {
+  const look = visionAvailable() ? await readItemsOf(bytes, contentType) : null;
+  const read = look?.items ?? null;
   const named = (read ?? []).filter((item) => (item.boxes?.length ?? 0) > 0 || item.box)
     .map((item) => ({ label: item.query || null, boxes: item.boxes?.length ? item.boxes : [item.box!], description: item }));
   const blobs: RegionBox[] = [];
@@ -36,6 +37,7 @@ export async function thingsInPhoto(
       description: thing.source === 'named' ? named.find((entry) => entry.boxes[0] === thing.boxes[0])?.description ?? null : null,
     })),
     descriptions: read,
+    verdict: look ? { contents: look.contents, why: look.why } : null,
   };
 }
 
