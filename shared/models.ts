@@ -2211,6 +2211,12 @@ export interface Order extends BaseDocument {
    * argument and deleting the evidence would leave only one side of it.
    */
   paymentClaim?: PaymentClaim | null;
+  /**
+   * Earlier payment claims on this order, oldest first, each kept with its
+   * reference and screenshot when a newer one replaced it - so every
+   * "Buyer paid directly - reference …" on the timeline can still show its proof.
+   */
+  pastClaims?: PaymentClaim[];
   /** Each time the seller said a claimed payment never arrived. Counted for warning signs. */
   claimsDeniedAt?: string[];
   /** Full or advance, as the buyer chose at checkout. */

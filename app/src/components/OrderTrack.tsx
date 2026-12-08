@@ -1,5 +1,5 @@
 import type { ReactNode, CSSProperties } from 'react';
-import type { Order } from '@shared/models';
+import type { Order, StageEvent } from '@shared/models';
 import { type RouteStep, type StageIcon } from '@shared/routes';
 import { settledHistory } from '@shared/fulfilment';
 import { formatDateOrdinal, timeAgo } from '../format';
@@ -141,7 +141,9 @@ export function endedOf(order: Pick<Order, 'status' | 'updatedAt'> & { cancelRea
   return label ? { label, at: order.updatedAt, note: order.cancelReason ?? null } : null;
 }
 
-export function DirectTrack({ order, actFor }: {
+export function DirectTrack({ order, actFor, noteView }: {
+  /** A note drawn as more than text; null keeps the text. */
+  noteView?: (event: StageEvent) => ReactNode;
   order: Order;
   /** The seller's buttons, on the rungs they reach. */
   actFor?: (step: RouteStep, index: number, steps: readonly RouteStep[]) => ReactNode;
@@ -183,7 +185,7 @@ export function DirectTrack({ order, actFor }: {
           <span className="trk__eyebrow">Updates</span>
           {notes.map((event, index) => (
             <p key={`${event.enteredAt}-${index}`} className="trk__note">
-              <span>{event.note}</span>
+              <span>{noteView?.(event) ?? event.note}</span>
               <span className="faint">{timeAgo(event.enteredAt)}</span>
             </p>
           ))}

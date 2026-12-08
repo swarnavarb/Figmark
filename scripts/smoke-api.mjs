@@ -9642,8 +9642,17 @@ await check('a payment turned down, then paid and confirmed, no longer counts as
   await settleClaim(req({ headers: auth, params: { id: orderId }, body: { accept: false, reason: 'Not yet' } }), ctx);
   const repository = await getRepository();
   assert.equal((await repository.getUserById(buyer.id)).behaviour.counts.fake_claims, 1);
-  await claimPayment(req({ headers: buyer.headers, params: { id: orderId }, body: { reference: 'UTR-CW-2' } }), ctx);
+  await claimPayment(req({ headers: buyer.headers, params: { id: orderId },
+    body: { reference: 'UTR-CW-2', screenshot: 'data:image/jpeg;base64,QUJD' } }), ctx);
+  // The turned-down claim is kept, reference and all, for the timeline's proof link.
+  const reclaimed = await repository.getOrder(orderId);
+  assert.deepEqual(reclaimed.pastClaims.map((claim) => [claim.reference, claim.decision]), [['UTR-CW-1', 'denied']]);
+  assert.equal(reclaimed.paymentClaim.screenshot, 'data:image/jpeg;base64,QUJD');
   await settleClaim(req({ headers: auth, params: { id: orderId }, body: { accept: true } }), ctx);
+  // A shop with sales behind it is not told this one is its first.
+  const tracked = (await orderTracking(req({ headers: auth, params: { id: orderId } }), ctx)).jsonBody;
+  assert.equal(tracked.firstSale, false);
+  assert.equal(tracked.order.pastClaims.length, 1, 'both sides read the earlier claim');
   assert.equal((await repository.getUserById(buyer.id)).behaviour.counts.fake_claims, 0, 'back to 0');
   const told = (await notifications(req({ headers: buyer.headers }), ctx)).jsonBody.notifications;
   assert.ok(told.some((entry) => entry.kind === 'behaviour_warning' && /Warning cleared: .*\(0 of 3\)/.test(entry.title)),

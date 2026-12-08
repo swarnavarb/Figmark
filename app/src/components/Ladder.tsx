@@ -30,7 +30,7 @@ import '../styles/Ladder.css';
  * belongs ("still waiting on the airline, booked for Thursday" is not a step).
  */
 export function Ladder({
-  steps, current, history, onMove, onNote, busy, whose, waitingFor, lotAction, vars, forwardExample,
+  steps, current, history, onMove, onNote, busy, whose, waitingFor, lotAction, noteView, vars, forwardExample,
   leaveAt, leaveNote, actFor, lockFrom, zones, moveFrom = 0, moveUpTo, backTo, ended, brief = false, days,
 }: {
   steps: RouteStep[];
@@ -60,6 +60,8 @@ export function Ladder({
   waitingFor?: string | null;
   /** Rendered inside the lot marker, for whoever may change which lot it is. */
   lotAction?: (event: StageEvent) => ReactNode;
+  /** A note drawn as more than text (a payment reference that opens its proof); null keeps the text. */
+  noteView?: (event: StageEvent) => ReactNode;
   /**
    * Show, on every step handed over to a courier, an illustrative example of
    * the tracking ID/courier fields that step will ask for - read-only, for a
@@ -274,7 +276,7 @@ export function Ladder({
                   : (
                     <span key={`${event.enteredAt}-${at}`} className="ladder__note">
                       <span className="ladder__note-body">
-                        {event.note && <span className="ladder__note-text">{event.note}</span>}
+                        {event.note && <span className="ladder__note-text">{noteView?.(event) ?? event.note}</span>}
                         {(event.trackingId || event.shipper) && (
                           <span className="ladder__note-text">
                             {event.shipper && <>Shipper: <strong>{event.shipper}</strong></>}

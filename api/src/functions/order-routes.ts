@@ -6,7 +6,7 @@ import { REVIEW_DIRECTIONS, type DisputeReason } from '../../../shared/enums.js'
 import { threadIdFor } from '../../../shared/handles.js';
 import {
   REVIEW_PHOTO_MAX,
-  type CreditRecord, type Dispute, type DisputeTopic, type Message, type MessageParty, type Order, type PaymentRecord,
+  type CreditRecord, type Dispute, type DisputeTopic, type Message, type MessageParty, type Order, type PaymentClaim, type PaymentRecord,
   type Review, type SellerPaymentDetails, type User,
 } from '../../../shared/models.js';
 import {
@@ -935,7 +935,7 @@ async function claimPayment(request: HttpRequest, _context: InvocationContext) {
   }
   order.paymentStatus = 'claimed';
   order.updatedAt = now;
-  order.paymentClaim = {
+  putClaim(order, {
     claimedAt: now,
     reference: reference || null,
     screenshot: screenshot || null,
@@ -944,7 +944,7 @@ async function claimPayment(request: HttpRequest, _context: InvocationContext) {
     decidedReason: null,
     plan: terms.plan,
     amountMinor: dueMinor,
-  };
+  });
   order.paymentPlan = terms.plan;
   order.paymentMethod = 'direct';
   note(order, reference ? `Buyer paid directly — reference ${reference}.` : 'Buyer paid directly.', user.id);
@@ -961,6 +961,18 @@ async function claimPayment(request: HttpRequest, _context: InvocationContext) {
   });
 
   return json(200, { order, awaiting: 'seller' });
+}
+
+/** How many replaced payment claims an order keeps, screenshots and all. */
+const PAST_CLAIMS_KEPT = 8;
+
+/**
+ * A new payment claim on the order. The one it replaces is kept on
+ * `pastClaims`, so its reference and screenshot stay on the timeline.
+ */
+function putClaim(order: Order, claim: PaymentClaim): void {
+  if (order.paymentClaim) order.pastClaims = [...(order.pastClaims ?? []), order.paymentClaim].slice(-PAST_CLAIMS_KEPT);
+  order.paymentClaim = claim;
 }
 
 /**
@@ -1180,11 +1192,11 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
     for (const line of plan.lines) {
       const order = byId.get(line.orderId)!;
       order.paymentStatus = 'claimed';
-      order.paymentClaim = {
+      putClaim(order, {
         claimedAt: now, reference, screenshot: null, decision: null, decidedAt: null, decidedReason: null,
         plan: 'additional', amountMinor: line.amountMinor, batchId, batchTotalMinor: amountMinor,
         excessMinor: line.orderId === holderId ? plan.extraMinor : undefined,
-      };
+      });
       note(order, reference ? `Buyer paid directly — reference ${reference}.` : 'Buyer paid directly.', user.id);
       touched.set(order.id, order);
     }
@@ -1193,10 +1205,10 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
     if (plan.extraMinor > 0 && !touched.has(holderId)) {
       const holder = byId.get(holderId)!;
       holder.paymentStatus = 'claimed';
-      holder.paymentClaim = {
+      putClaim(holder, {
         claimedAt: now, reference, screenshot: null, decision: null, decidedAt: null, decidedReason: null,
         plan: 'additional', amountMinor: 0, batchId, batchTotalMinor: amountMinor, excessMinor: plan.extraMinor,
-      };
+      });
       note(holder, reference ? `Buyer paid directly — reference ${reference}.` : 'Buyer paid directly.', user.id);
       touched.set(holder.id, holder);
     }

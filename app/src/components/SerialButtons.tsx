@@ -1,8 +1,9 @@
-import { useState, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import type { SerialButton } from '@shared/buttons';
 import { shortButtonLabel } from '@shared/routes';
 import { Modal } from './ui';
+import { Spinner } from './Spinner';
 import { ShipDialog, type Shipment } from './ShipDialog';
 import '../styles/SerialButtons.css';
 
@@ -53,6 +54,9 @@ export function SerialButtons({ buttons, busy, who, onItem, onLot, orderLink, st
   const [asking, setAsking] = useState<{ button: ItemButton; on: boolean } | null>(null);
   const [unfolded, setUnfolded] = useState(false);
   const [shipping, setShipping] = useState<ItemButton | null>(null);
+  /** The button last pressed: it turns a spinner until the save lands. */
+  const [pending, setPending] = useState<string | null>(null);
+  useEffect(() => { if (!busy) setPending(null); }, [busy]);
 
   /* The lot's moves fold into one stop, where the first of them falls. */
   const entries: Entry[] = [];
@@ -82,6 +86,7 @@ export function SerialButtons({ buttons, busy, who, onItem, onLot, orderLink, st
     if (!asking) return;
     const { button, on } = asking;
     setAsking(null);
+    setPending(button.key);
     void onItem(button.key, on);
   }
 
@@ -90,7 +95,7 @@ export function SerialButtons({ buttons, busy, who, onItem, onLot, orderLink, st
       {shipping && (
         <ShipDialog busy={busy} onClose={() => setShipping(null)}
           intro={<><b>{who.itemName}</b> for <b>{who.buyerName}</b>. Add the courier and AWB so they can track their parcel.</>}
-          onSave={(shipment) => { const button = shipping; setShipping(null); void onItem(button.key, true, shipment); }} />
+          onSave={(shipment) => { const button = shipping; setShipping(null); setPending(button.key); void onItem(button.key, true, shipment); }} />
       )}
 
       {asking && (
@@ -149,7 +154,9 @@ export function SerialButtons({ buttons, busy, who, onItem, onLot, orderLink, st
     const { button } = entry;
     const body = (
       <>
-        <span className="serial__n" aria-hidden="true">{done ? '✓' : index + 1}</span>
+        {busy && pending === button.key
+          ? <Spinner size={14} label="Saving" />
+          : <span className="serial__n" aria-hidden="true">{done ? '✓' : index + 1}</span>}
         <span className="serial__label">{compact ? shortButtonLabel(button.key, button.label) : button.label}</span>
       </>
     );
