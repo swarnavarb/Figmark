@@ -4067,6 +4067,8 @@ export const api = {
     post<{ ok: true }>(`/dna/view/${encodeURIComponent(id)}/reviews`, body),
   fixDna: (body: { kind: DnaLinkKind; id: string; partition: string; action: 'remove' | 'move' | 'tag' | 'new'; from?: string; to?: string; piece?: string | null }) =>
     post<{ dna: string | null }>('/dna/fix', body),
+  /** Staff: delete a product's DNA for good. */
+  deleteDna: (id: string) => post<{ deleted: string }>(`/dna/view/${encodeURIComponent(id)}/delete`, {}),
   mergeDna: (id: string, into: string) => post<{ dna: string }>(`/dna/view/${encodeURIComponent(id)}/merge`, { into }),
   /** Staff: everything on a product and the products that may be it, for the fold and split previews. */
   /** The seller's own listing: what to ask about its product, if anything. */

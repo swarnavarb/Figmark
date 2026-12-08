@@ -56,6 +56,12 @@ export interface ProductDna {
   blocked: string[];
   /** Set when staff fold this into another; readers are sent there. */
   mergedInto: string | null;
+  /**
+   * Set when staff deleted it. It is gone for every reader - no page, no card,
+   * no tag - and nothing that was on it is put on a DNA by the matcher again;
+   * its owner or staff can still tag it by hand.
+   */
+  deleted?: { by: string; at: string } | null;
   /** A few lines about the product from a free public source, kept when they were plainly about it. */
   background: { text: string; source: string; title: string } | null;
   /** When the background was last looked for, found or not. */

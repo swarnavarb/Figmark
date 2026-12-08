@@ -89,7 +89,7 @@ const {
 } = await import(new URL('want-routes.js', apiRoot));
 const {
   dnaViewRoute, dnaOfListingRoute, dnaOfPostRoute, dnaOfWantRoute, dnaTrendingRoute, dnaSearchRoute,
-  dnaReviewRoute, dnaFixRoute, dnaMergeRoute, dnaManageRoute, dnaSplitRoute, dnaFollowRoute, dnaWantRoute,
+  dnaReviewRoute, dnaFixRoute, dnaMergeRoute, dnaDeleteRoute, dnaManageRoute, dnaSplitRoute, dnaFollowRoute, dnaWantRoute,
 } = await import(new URL('dna-routes.js', apiRoot));
 const {
   dnaCheckRoute, dnaFocusRoute, dnaConfirmRoute, dnaVoteRoute, dnaReportsRoute, dnaReportResolveRoute, dnaRenameRoute, dnaAskRoute,
@@ -490,6 +490,7 @@ const routes = [
   ['GET', '/api/dna/view/:id', dnaViewRoute],
   ['POST', '/api/dna/view/:id/reviews', dnaReviewRoute],
   ['POST', '/api/dna/view/:id/merge', dnaMergeRoute],
+  ['POST', '/api/dna/view/:id/delete', dnaDeleteRoute],
   ['GET', '/api/dna/view/:id/manage', dnaManageRoute],
   ['POST', '/api/dna/view/:id/split', dnaSplitRoute],
   ['POST', '/api/dna/view/:id/rename', dnaRenameRoute],
