@@ -285,7 +285,8 @@ await check('a different photo of the same thing, with a caption that names noth
 
   // The poster's own listing is a fair guess even when the colours say little.
   forgetCatalogue();
-  const unlike = await store.upload(picture(640, 480, (x, y) => (Math.floor((x + y) * 6) % 2 ? [40, 170, 60] : [230, 210, 40]), 80), 'image/jpeg');
+  // A real photo, so it is read as holding products: a flat drawing is offered nothing.
+  const unlike = await store.upload(new Uint8Array(readFileSync(new URL('../test-fixtures/scan/clark-kent.jpg', import.meta.url))), 'image/jpeg');
   const own = (await photoSalesRoute(req({ body: { url: unlike.url, about: 'How is this?', by: template.sellerId } }), ctx)).jsonBody;
   assert.ok(own.probable.some((listing) => listing.sellerId === template.sellerId), 'the poster lists it, so it may be this');
   assert.ok(own.probable.filter((listing) => listing.chance < 0.2).length <= 3, 'only a few on that alone');
@@ -305,7 +306,8 @@ await check('several photos are answered in one request, in order, and an answer
   // Its fingerprint was stored on it by the first look, so no instance reads its photo again.
   assert.match(listed.photos[0].imageHash ?? '', /^v2:[0-9a-f]{16}:[0-9a-f]{64}:[0-9a-f]{28}(:[0-9a-f]{16}){3}:[0-9a-f]{12}:[0-9a-f]{16}:[0-9a-f]{106}$/);
   forgetCatalogue();
-  const other = await store.upload(picture(640, 480, (x, y) => (Math.floor((x + y) * 6) % 2 ? [40, 170, 60] : [230, 210, 40]), 80), 'image/jpeg');
+  // A real photo: the words with a drawn picture are not read for products.
+  const other = await store.upload(new Uint8Array(readFileSync(new URL('../test-fixtures/scan/poison-ivy-boxed.jpg', import.meta.url))), 'image/jpeg');
   const response = await photoSalesRoute(req({ body: { photos: [
     { url: listed.photos[0].url },
     { url: 'https://example.com/haul.jpg' },

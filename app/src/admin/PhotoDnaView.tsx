@@ -8,7 +8,8 @@ const STATE: Record<PhotoDnaRow['state'], { label: string; tone: string }> = {
   none: { label: 'No product (scanner)', tone: 'accent' },
   card: { label: 'Share card', tone: 'accent' },
   removed: { label: 'Deleted by staff', tone: 'danger' },
-  kept: { label: 'Kept by staff', tone: 'ok' },
+  kept: { label: 'On, by staff', tone: 'ok' },
+  added: { label: 'Added by the poster', tone: 'ok' },
 };
 
 /** Where a photo's Product DNA page is, so staff can see it the way people do. */
@@ -23,8 +24,8 @@ const pageOf = (row: PhotoDnaRow) => {
  * Photos and their Product DNA. The scanner reads every photo it is asked
  * about; a picture with nothing to buy in it - a share card, a screenshot,
  * a graphic - gets no Product DNA, and one it could not tell about is put
- * here first, for staff to keep or delete. Everything closed is listed below,
- * and can be brought back.
+ * here first, for staff to keep or delete. Everything decided is listed
+ * below: staff overrule the poster either way.
  */
 export function PhotoDnaView() {
   const [rows, setRows] = useState<PhotoDnaRow[] | null>(null);
@@ -103,7 +104,7 @@ function PhotoCard({ row, onDone }: { row: PhotoDnaRow; onDone: () => Promise<vo
         )}
         {(open || closed) && (
           <button type="button" className="btn btn--sm btn--ok" disabled={busy !== null} onClick={() => void decide('kept')}>
-            {busy === 'kept' ? 'Saving…' : open ? 'It shows a product: keep' : 'Bring Product DNA back'}
+            {busy === 'kept' ? 'Saving…' : open ? 'It shows a product: keep' : 'Add Product DNA'}
           </button>
         )}
       </div>

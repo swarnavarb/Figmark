@@ -232,6 +232,8 @@ export function PhotoSales({ url, about = '', by = '', poster = null, onLeave, t
   tone?: 'dark' | 'light' | 'inline';
 }) {
   const [found, setFound] = useState<{ url: string; sales: PhotoSalesResponse | null } | null>(null);
+  // Asked again after the reader turned the photo's Product DNA on.
+  const [round, setRound] = useState(0);
   const inline = tone === 'inline';
   const slot = useRef<HTMLDivElement>(null);
   // A feed is scrolled past far more than it is read: only ask about photos
@@ -265,7 +267,7 @@ export function PhotoSales({ url, about = '', by = '', poster = null, onLeave, t
     let live = true;
     void salesFor(url, about, by).then((sales) => { if (live) setFound({ url, sales }); });
     return () => { live = false; };
-  }, [url, about, by, inView, settled, single]);
+  }, [url, about, by, inView, settled, single, round]);
 
   const sales = found && found.url === url ? found.sales : null;
   const loading = !settled || (!single && Boolean(url) && found?.url !== url);
@@ -273,8 +275,12 @@ export function PhotoSales({ url, about = '', by = '', poster = null, onLeave, t
   const own = sales?.own ?? [];
   // Somebody else's photo with nothing of theirs on it: they can be asked.
   const askable = Boolean(poster?.handle && by && user?.id !== by && own.length === 0 && !sales?.noDna);
-  const any = Boolean(sales && (own.length > 0 || sales.items.length > 0 || sales.likely.length > 0
+  const any = Boolean(sales && !sales.noDna && (sales.dnaOn || own.length > 0 || sales.items.length > 0 || sales.likely.length > 0
     || sales.probable.length > 0 || (sales.things?.length ?? 0) > 0));
+  // Hidden here - a share card, a drawn picture, nothing found - and the reader may turn it on.
+  const addLine = url && sales?.noDna && sales.canAdd
+    ? <AddPhotoDna url={url} tone={tone} onAdded={() => { forgetPhotoSales(url); setFound(null); setRound((n) => n + 1); }} />
+    : null;
   const line = sales ? (askable ? [any ? summary(sales) : '', `Ask ${poster!.name.split(' ')[0]}`].filter(Boolean).join(' · ') : barLine(sales, poster)) : '';
   const button = (
     <Link to={photoDnaHref(url ?? '', about, by, askable ? poster : null)} className={`pdna pdna--${tone}${own.length > 0 ? ' pdna--tagged' : ''}`}
@@ -312,7 +318,7 @@ export function PhotoSales({ url, about = '', by = '', poster = null, onLeave, t
     return inline ? <div ref={slot} className="psales-slot">{direct}</div> : direct;
   }
   if (inline) {
-    return <div ref={slot} className="psales-slot">{!loading && sales && (any || askable) && button}</div>;
+    return <div ref={slot} className="psales-slot">{!loading && sales && (any || askable) && button}{!loading && addLine}</div>;
   }
   if (loading) {
     return (
@@ -322,8 +328,33 @@ export function PhotoSales({ url, about = '', by = '', poster = null, onLeave, t
       </div>
     );
   }
+  if (addLine) return addLine;
   if (!url || !sales || !(any || askable)) return null;
   return button;
+}
+
+/**
+ * The small line under a photo with no Product DNA, for the only people who
+ * may turn it on: staff, and whoever posted the photo. Nobody else sees a thing.
+ */
+export function AddPhotoDna({ url, tone = 'inline', onAdded }: { url: string; tone?: string; onAdded: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  return (
+    <span className={`pdna-add pdna-add--${tone}`}>
+      <button type="button" className="pdna-add__btn" disabled={busy}
+        onClick={(event) => {
+          event.stopPropagation();
+          setBusy(true);
+          setProblem(null);
+          void api.addPhotoDna(url).then(onAdded,
+            (err) => setProblem(err instanceof ApiRequestError ? err.message : 'Could not add it.')).finally(() => setBusy(false));
+        }}>
+        <Icon name="plus" size={12} /> {busy ? 'Adding…' : 'Add Product DNA'}
+      </button>
+      {problem && <span className="pdna-add__problem">{problem}</span>}
+    </span>
+  );
 }
 
 /**

@@ -268,7 +268,7 @@ export interface ChatLine { id: string; at: string; fromName: string; fromHandle
 export interface PhotoDnaRow {
   blobName: string;
   url: string;
-  state: 'card' | 'none' | 'doubt' | 'removed' | 'kept';
+  state: 'card' | 'none' | 'doubt' | 'removed' | 'kept' | 'added';
   why: string;
   about: string;
   by: string | null;

@@ -562,7 +562,7 @@ async function ofPost(request: HttpRequest, _context: InvocationContext) {
   const byId = new Map(catalogue.map((entry) => [entry.id, entry]));
   const dnas = (await dnasForPost(repository, post, catalogue)).filter((dna) => isShown(dna, byId));
   const user = await viewer(request);
-  return json(200, { dnas: dnas.map((dna) => summaryOf(dna, byId)), yours: user?.id === post.authorId });
+  return json(200, { dnas: dnas.map((dna) => summaryOf(dna, byId)), yours: user?.id === post.authorId || Boolean(user?.capabilities.isAdmin) });
 }
 
 /** GET /api/dna/of/want/{buyer}/{id} - the product a hunt is for. */
@@ -764,12 +764,15 @@ async function fix(request: HttpRequest, _context: InvocationContext) {
   // Only the owner of the thing may say what it is about.
   const catalogue = await everyListing(repository);
   let listing: Listing | null = null;
+  let isOwnPost = false;
   if (kind === 'listing') {
     listing = await repository.getListing(id);
     if (!listing || listing.sellerId !== user.id) return error(403, 'not_yours', 'Only the shop that listed it can change this.');
   } else if (kind === 'post') {
     const post = await repository.getPost(partition, id);
-    if (!post || post.authorId !== user.id) return error(403, 'not_yours', 'Only whoever posted it can change this.');
+    // Whoever posted it says what it is about; staff can overrule them.
+    if (!post || (post.authorId !== user.id && !user.capabilities.isAdmin)) return error(403, 'not_yours', 'Only whoever posted it can change this.');
+    isOwnPost = post.authorId === user.id;
   } else {
     const want = await repository.getWant(id, partition);
     if (!want || want.buyerId !== user.id) return error(403, 'not_yours', 'Only whoever is hunting it can change this.');
@@ -786,7 +789,7 @@ async function fix(request: HttpRequest, _context: InvocationContext) {
     return error(400, 'other_line', 'That product is listed as something else. Check what your listing says it is.');
   }
   const entry = {
-    kind, id, partition: linkPartition, by: 'owner' as const, at: new Date().toISOString(), ...(piece ? { piece } : {}),
+    kind, id, partition: linkPartition, by: (kind === 'post' && user.capabilities.isAdmin && !isOwnPost ? 'staff' : 'owner') as 'staff' | 'owner', at: new Date().toISOString(), ...(piece ? { piece } : {}),
   };
   const only = kind === 'listing' ? piece : undefined;
 

@@ -4083,6 +4083,16 @@ a.psheet__row:hover { background: var(--surface-hover); }
 /* Under a photo in the feed: the whole width. */
 .pdna--inline { display: flex; width: 100%; max-width: none; margin-top: var(--s2); border-radius: var(--r-md); }
 .pdna--inline .pdna__text { flex: 1; }
+/* A photo with no Product DNA: one small line, only for staff and the photo's poster. */
+.pdna-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.pdna-add__btn {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 0; border: 0; background: none;
+  color: var(--text-dim); font: inherit; font-size: var(--t-xs); font-weight: 600; cursor: pointer;
+}
+.pdna-add__btn:hover { color: var(--violet-text); }
+.pdna-add__btn:disabled { opacity: .6; cursor: default; }
+.pdna-add--dark .pdna-add__btn { color: rgba(255, 255, 255, 0.7); }
+.pdna-add__problem { font-size: var(--t-xs); color: var(--danger-text); }
 .pdna--tagged { border-color: rgba(200, 255, 60, 0.6); }
 
 /* ── Vibes: a line set on a brand gradient ────────────────────────────── */
