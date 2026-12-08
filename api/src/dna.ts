@@ -11,6 +11,7 @@ import { cropPixels, overlapOfBoxes, printsOfPixels } from './image-hash.js';
 import { decodeJpeg, encodeJpeg } from './storage/compress.js';
 import { sameProductInPhotos, visionAvailable } from './vision.js';
 import { everListed, findSales, onSale, textSales } from './photo-sales.js';
+import { isCardPost } from './photo-dna-gate.js';
 import { listingHashes, pictureLooks, type PictureLook } from './photo-search.js';
 import { getPhotoStore, ownPhotoName } from './storage/index.js';
 
@@ -904,6 +905,17 @@ const LOOK_AGAIN_MS = 10 * 60_000;
  */
 export async function dnasForPost(repository: Repo, post: Post, catalogue: Listing[]): Promise<ProductDna[]> {
   const linked = await dnasLinked(repository, 'post', post.id);
+  // A medal, a level, an invite: Figmark's own card is about no product. What
+  // the matcher put on one comes off, for good; what staff tagged stays.
+  if (await isCardPost(repository, post)) {
+    const kept: ProductDna[] = [];
+    for (const dna of linked) {
+      const mine = dna.links.filter((entry) => entry.kind === 'post' && entry.id === post.id);
+      if (mine.length > 0 && mine.every((entry) => entry.by === 'auto')) await removeLink(repository, dna.id, 'post', post.id, true);
+      else kept.push(dna);
+    }
+    return kept;
+  }
   const key = `${post.channelId}/${post.id}`;
   if (linked.length > 0 || Date.now() - (looked.get(key) ?? 0) < LOOK_AGAIN_MS) return linked;
   if ((await dnaIndex(repository)).noAuto.has(linkKey('post', post.id))) return [];

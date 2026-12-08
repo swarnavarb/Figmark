@@ -27,7 +27,8 @@ import { PostInFigmark } from './PostInFigmark';
 import { figmarkLink, LinkCard } from './LinkCard';
 import { OpeningCard } from './Showcase';
 import { useToast } from './Feedback';
-import { PhotoSales, type PhotoPoster } from './PhotoSales';
+import { PhotoSales, type PhotoPost, type PhotoPoster } from './PhotoSales';
+import { isShareCaption } from '@shared/share-captions';
 import { ContestPlay, GuessPlay, PollPlay, TeamChip } from './PostPlay';
 import { SpreadPlay, driveShareSpec } from './SpreadKit';
 import { linkFor } from './ShareKit';
@@ -774,14 +775,14 @@ function SocialPostCardView({
               <FlexShelf photos={photos} hotspots={post.flex.hotspots} alt={post.body || `Collection of ${post.authorName}`}
                 onOpen={(index) => { if (user) markOpened(post); setLightbox(index); }} />
             ) : (
-              <Carousel photos={photos} alt={post.body || `Photo by ${post.authorName}`} burst={burst}
+              <Carousel photos={photos} alt={isShareCaption(post.body) ? `A Figmark achievement card: ${post.body}` : post.body || `Photo by ${post.authorName}`} burst={burst}
                 onOpen={(index) => { if (user) markOpened(post); setLightbox(index); }} onDoubleTap={nested ? undefined : loveFromPhoto} />
             ))}
             {/* Whether what is in the photo can be bought here, without opening it. */}
             {/* Not on a guess: matching shops would give the answer away. */}
             {photos.length > 0 && !versus && !nested && !social.guess && (
               <PhotoSales url={photos[0]} about={post.body} by={post.authorId} tone="inline" listingId={post.listingId ?? undefined}
-                poster={{ name: post.authorName, handle: author.handle, link: postHref(post) }} />
+                poster={{ name: post.authorName, handle: author.handle, link: postHref(post) }} post={{ channelId: post.channelId, id: post.id }} />
             )}
             {social.poll && <PollPlay card={card} photos={photos} disabled={nested || !user} vote={vote} />}
             {social.guess && <GuessPlay card={card} disabled={nested || !user} onCard={setCard} />}
@@ -863,7 +864,8 @@ function SocialPostCardView({
 
       {lightbox !== null && (
         <Lightbox photos={photos} start={lightbox} about={post.body} by={post.authorId} listingId={post.listingId ?? undefined}
-          poster={{ name: post.authorName, handle: author.handle, link: postHref(post) }} onClose={() => setLightbox(null)} />
+          poster={{ name: post.authorName, handle: author.handle, link: postHref(post) }} post={{ channelId: post.channelId, id: post.id }}
+          onClose={() => setLightbox(null)} />
       )}
     </article>
   );
@@ -1104,7 +1106,9 @@ function Carousel({ photos, alt, burst, onOpen, onDoubleTap }: {
 }
 
 /** A photo filling the screen, with the rest a swipe or an arrow key away. */
-export function Lightbox({ photos, start, onClose, title, caption, about, by, poster, origin, royal, listingId }: {
+export function Lightbox({ photos, start, onClose, title, caption, about, by, poster, post, origin, royal, listingId }: {
+  /** The post the photos are in, for staff on each photo's Product DNA page. */
+  post?: PhotoPost | null;
   photos: string[];
   /** The listing these photos are of: one thing sold sends Product DNA straight to its product. */
   listingId?: string;
@@ -1206,7 +1210,7 @@ export function Lightbox({ photos, start, onClose, title, caption, about, by, po
       )}
       <img loading="lazy" decoding="async" ref={img} key={index} className="lightbox__img" src={photos[index]} alt={`Photo ${index + 1} of ${photos.length}`} />
       {/* Following a link out of it leaves the photo behind, without the shrink back into the page. */}
-      <PhotoSales url={photos[index]} about={about ?? title} by={by} poster={poster} onLeave={onClose} listingId={listingId} />
+      <PhotoSales url={photos[index]} about={about ?? title} by={by} poster={poster} post={post} onLeave={onClose} listingId={listingId} />
       {photos.length > 1 && (
         <>
           <span className="lightbox__count">{index + 1} / {photos.length}</span>

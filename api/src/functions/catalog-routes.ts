@@ -8,7 +8,8 @@ import { FIND_SLACK, analyseThings, countThings, photoOpinion, readStoredPieces,
 import { fixOpen, fixSettledBy } from '../../../shared/listing-fix.js';
 import { WAIT_MS, learnFromOperator, logCase, opinionWithin, type CaseOutcome, type ItemCount, type SellerChoice } from '../photo-check.js';
 import { thingsInPhoto } from '../photo-things.js';
-import { blocksDna, noteScan, photoDnaRecord } from '../photo-dna-gate.js';
+import { blocksDna, noteScan, photoDnaRecord, savePhotoDna } from '../photo-dna-gate.js';
+import { isShareCaption } from '../../../shared/share-captions.js';
 import { MAX_THINGS } from '../../../shared/photo-things.js';
 import { listedInShop, shopRefusal, shopStatusOf } from '../../../shared/shop-status.js';
 import { isProActive } from '../../../shared/billing.js';
@@ -825,6 +826,15 @@ async function photoSales(request: HttpRequest, _context: InvocationContext) {
   // Photos with no Product DNA - a share card, a drawn picture, or deleted by
   // staff - are not looked at at all.
   const gates = await Promise.all(asks.map((ask) => (ask.name ? photoDnaRecord(repository, ask.name) : null)));
+  // A picture under words Figmark wrote for its own share card is one of its
+  // cards, posted before cards were marked: known for certain, never doubted.
+  await Promise.all(asks.map(async (ask, at) => {
+    if (!ask.name || gates[at] || !isShareCaption(ask.about)) return;
+    gates[at] = await savePhotoDna(repository, {
+      blobName: ask.name, url: ask.url, state: 'card', why: 'Share card', about: ask.about.slice(0, 300), by: ask.by, decidedBy: null,
+    }).catch(() => null);
+  }));
+  const isCard = asks.map((_, at) => gates[at]?.state === 'card');
   const shut = asks.map((_, at) => blocksDna(gates[at]?.state));
   // The poster or staff turned it on: it shows whatever the scan finds, even nothing.
   const forced = asks.map((_, at) => gates[at]?.state === 'added' || gates[at]?.state === 'kept');
@@ -852,7 +862,8 @@ async function photoSales(request: HttpRequest, _context: InvocationContext) {
   const canAdd = await Promise.all(asks.map(async (ask, at) => {
     if (!shut[at] || !viewer || !ask.name) return false;
     if (staff) return true;
-    if (gates[at]?.state === 'removed') return false;
+    // A card Figmark drew is shut for certain: only staff can say otherwise.
+    if (gates[at]?.state === 'removed' || isCard[at]) return false;
     return (await (await getPhotoStore()).publicInfo(ask.name).catch(() => null))?.uploadedBy === viewer.id;
   }));
   const found = read.map((entry, at) => (shut[at] ? null : entry));
@@ -928,8 +939,9 @@ async function photoSales(request: HttpRequest, _context: InvocationContext) {
       photoThings = scanned;
     }
   }
-  const reply = (entry: PhotoSales | null, by: string | null, at: number) => (!entry ? { things: [], items: [], sellers: [], likely: [], probable: [], own: [], vision, noDna: shut[at], canAdd: canAdd[at], dnaOn: forced[at] } : {
+  const reply = (entry: PhotoSales | null, by: string | null, at: number) => (!entry ? { things: [], items: [], sellers: [], likely: [], probable: [], own: [], vision, noDna: shut[at], canAdd: canAdd[at], dnaOn: forced[at], card: isCard[at] } : {
     dnaOn: forced[at],
+    card: isCard[at],
     own: ownOf(entry, by),
     things: photoThings ?? entry.things,
     items: entry.items.map((item) => ({

@@ -451,6 +451,7 @@ async function photoDnaAdd(request: HttpRequest, _context: InvocationContext) {
     const info = await (await getPhotoStore()).publicInfo(blobName).catch(() => null);
     if (info?.uploadedBy !== user.id) return error(403, 'not_yours', 'Only whoever posted the photo can add its Product DNA.');
     if (current?.state === 'removed') return error(403, 'staff_removed', 'Figmark staff took the Product DNA off this photo.');
+    if (current?.state === 'card') return error(403, 'share_card', 'This is a Figmark achievement card: it carries no Product DNA.');
   }
   const saved = await savePhotoDna(repository, {
     blobName, url, state: staff ? 'kept' : 'added', why: staff ? 'Added by staff' : 'Added by the poster',
