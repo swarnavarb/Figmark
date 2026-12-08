@@ -4093,7 +4093,7 @@ a.psheet__row:hover { background: var(--surface-hover); }
 .pdna-add__btn:disabled { opacity: .6; cursor: default; }
 .pdna-add--dark .pdna-add__btn { color: rgba(255, 255, 255, 0.7); }
 .pdna-add__problem { font-size: var(--t-xs); color: var(--danger-text); }
-.pdna-card__text { font-size: var(--t-xs); color: var(--text-dim); text-decoration: none; }
+.pdna-card__text { display: inline-flex; align-items: center; gap: 4px; font-size: var(--t-xs); color: var(--text-dim); text-decoration: none; }
 a.pdna-card__text:hover { color: var(--violet-text); }
 .pdna-card__text u { text-underline-offset: 2px; }
 .pdna-add--dark .pdna-card__text { color: rgba(255, 255, 255, 0.7); }
