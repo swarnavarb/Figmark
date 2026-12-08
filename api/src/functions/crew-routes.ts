@@ -165,7 +165,7 @@ async function updateOrderPhoto(request: HttpRequest, _context: InvocationContex
     photo.showTo = showTo;
     const shown = showTo.includes('buyer');
     if (!was && shown) after = showToBuyer(order, photo, user.id, now);
-    if (was && !shown) after = hideFromBuyer(order, photo, user.id, now, false);
+    if (was && !shown) after = hideFromBuyer(order, photo, user.id, now);
   } else {
     return error(400, 'invalid_body', 'Say who sees the photo, or remove it.');
   }
