@@ -24,7 +24,7 @@ export type IconName =
   | 'trash' | 'sort' | 'filter' | 'settings' | 'external' | 'home' | 'phone'
   | 'share' | 'repost' | 'more' | 'poll' | 'smile' | 'link' | 'copy' | 'rising'
   | 'bookmark' | 'trophy' | 'mute' | 'hide' | 'dna'
-  | 'bag' | 'wallet' | 'layers' | 'wrench' | 'scale' | 'receipt' | 'ticket' | 'book' | 'file' | 'logout' | 'motion' | 'user';
+  | 'bag' | 'wallet' | 'layers' | 'wrench' | 'scale' | 'receipt' | 'ticket' | 'book' | 'file' | 'logout' | 'motion' | 'user' | 'undo';
 
 const PATHS: Record<IconName, ReactNode> = {
   // Two strands and their rungs, for a product's DNA.
@@ -42,6 +42,8 @@ const PATHS: Record<IconName, ReactNode> = {
   heart: <path d="M12 20s-7-4.5-7-9a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 4.5-7 9-7 9Z" />,
   plus: <path d="M12 5v14M5 12h14" />,
   back: <path d="M15 19l-7-7 7-7" />,
+  // An arrow turning back on itself, for taking a step back.
+  undo: (<><path d="M9 14 4.4 9.4 9 4.8" /><path d="M4.8 9.4h9.6a5.4 5.4 0 0 1 0 10.8h-3.6" /></>),
   check: <path d="m5 13 4 4L19 7" />,
   close: <path d="M6 6l12 12M18 6L6 18" />,
   chevron: <path d="m6 9 6 6 6-6" />,

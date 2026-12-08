@@ -23,6 +23,7 @@ import {
 } from '../api';
 import { LotPhaseBadge, lotLabel } from '../components/LotName';
 import { useUndo } from '../components/Undo';
+import { UndoStepDialog, pendingOf } from '../components/UndoStepDialog';
 import { Ladder } from '../components/Ladder';
 import { SerialButtons } from '../components/SerialButtons';
 import { holdsLotBack, serialButtons, withReceivedAs } from '@shared/buttons';
@@ -1086,6 +1087,16 @@ export function LotDetail({ lotId, onBack, customers }: {
      alike - because each one changes what a buyer reads. The gate above is a
      second question, asked only where items would pass the warehouse unticked. */
   const [asking, setAsking] = useState<{ title: string; text: ReactNode; yes: string; go: () => void } | null>(null);
+  /**
+   * The latest step being taken back, the lot's or one item's: asked first,
+   * saying whether anyone will be told. `recheck` reads whether it is still
+   * inside its three minutes when the answer comes, not when it was asked.
+   */
+  const [undoAsk, setUndoAsk] = useState<{
+    name: string; who: string; pending: boolean;
+    recheck: () => { id: string } | null;
+    go: (pending: { id: string } | null) => void;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   /* Whether it worked is decided where it happened, not guessed from the
      wording afterwards - which is what a growing regular expression over
@@ -1321,6 +1332,22 @@ export function LotDetail({ lotId, onBack, customers }: {
     label: string,
     confirmed = false,
   ) {
+    /* Back a step: the undo of the latest move, asked first. Inside its three
+       minutes it comes off with no trace; after them it is a move of its own. */
+    if (targetAbsolute < route.currentStep && !confirmed) {
+      const latest = () => pendingOf([...(data?.history ?? [])].reverse().find((event) => event.movedLot));
+      const customers = new Set(items.map((item) => item.buyerName)).size;
+      setUndoAsk({
+        name: renderStepText(route.steps[route.currentStep]?.name ?? 'This step', lane),
+        who: customers === 0 ? 'nobody' : customers === 1 ? 'the customer in this lot' : `each of the ${customers} customers in this lot`,
+        pending: Boolean(latest()),
+        recheck: latest,
+        go: (pending) => void run(pending ? 'Move undone. Nobody was told.' : label, () => (pending
+          ? api.stepLot(lot.id, { to: targetAbsolute, undoOf: pending.id }).then(() => {})
+          : api.stepLot(lot.id, { to: targetAbsolute, ...details }).then(offerLotUndo))),
+      });
+      return;
+    }
     // Only a closed lot sets off: until then orders can still join it.
     if (lotTakesOrders(phase) && targetAbsolute > route.currentStep) {
       askToClose();
@@ -1672,6 +1699,19 @@ export function LotDetail({ lotId, onBack, customers }: {
             )}
           </div>
 
+          {undoAsk && (
+            <UndoStepDialog name={undoAsk.name} pending={undoAsk.pending} who={undoAsk.who} busy={busy}
+              onConfirm={() => {
+                const pending = undoAsk.recheck();
+                // The three minutes ran out while it was open: say what happens now instead.
+                if (undoAsk.pending && !pending) { setUndoAsk({ ...undoAsk, pending: false }); return; }
+                const go = undoAsk.go;
+                setUndoAsk(null);
+                go(pending);
+              }}
+              onClose={() => setUndoAsk(null)} />
+          )}
+
           {asking && (
             <Modal title={asking.title} onClose={() => setAsking(null)}>
               <div className="stack">
@@ -1726,7 +1766,17 @@ export function LotDetail({ lotId, onBack, customers }: {
                         api.setCheckpoint(item.id, key, !on, undefined, result.undo!.id))))}
                   onLot={() => document.getElementById('lot-tracking')
                     ?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-                  onMove={(to, details) => setAsking({
+                  onMove={(to, details) => (to < item.currentStep ? setUndoAsk({
+                    name: route.steps[item.currentStep]?.name ?? 'This step',
+                    who: item.buyerName,
+                    pending: Boolean(pendingOf([...item.history].reverse().find((event) => typeof event.undoFrom === 'number'))),
+                    recheck: () => pendingOf([...item.history].reverse().find((event) => typeof event.undoFrom === 'number')),
+                    go: (pending) => void run(pending ? 'Undone. Nobody was told.' : `Item moved back to ${route.steps[to]?.name ?? 'that step'}.`, () => (pending
+                      ? api.stepItem(item.id, { to, undoOf: pending.id }).then(() => {})
+                      : api.stepItem(item.id, { to, ...details }).then((result) =>
+                        offerItemUndo(item.itemName, result.undo, () =>
+                          api.stepItem(item.id, { to: result.undo!.to, undoOf: result.undo!.id }))))),
+                  }) : setAsking({
                     title: 'Move this one item?',
                     text: <>Only <strong>{item.itemName}</strong> moves, to <strong>{route.steps[to]?.name ?? 'that step'}</strong>.
                       {' '}{item.buyerName} reads it; the rest of the lot stays where it is.</>,
@@ -1735,7 +1785,7 @@ export function LotDetail({ lotId, onBack, customers }: {
                       api.stepItem(item.id, { to, ...details }).then((result) =>
                         offerItemUndo(item.itemName, result.undo, () =>
                           api.stepItem(item.id, { to: result.undo!.to, undoOf: result.undo!.id })))),
-                  })}
+                  }))}
                   onNote={(text, at) =>
                     run('Note added.', () => api.stepItem(item.id, { note: text, at }).then(() => {}))}
                   onRelot={(to) =>

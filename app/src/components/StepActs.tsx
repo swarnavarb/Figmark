@@ -5,10 +5,11 @@ import { useNavigate } from 'react-router-dom';
 import { ReceivedDialog } from './ReceivedDialog';
 import { StepPhotoPick } from './StepPhoto';
 import { StepPhotoButton } from './StepPhotoButton';
+import { UndoStepButton, UndoStepDialog, pendingOf } from './UndoStepDialog';
 import type { OrderCheckpoint } from '@shared/enums';
 import type { OrderPhoto, PhotoAudience } from '@shared/models';
 import { isStopped, owedMinor } from '@shared/orders';
-import { stepButtonLabel, stepTickKey, ticksOf, type RouteStep, type StepAssignee } from '@shared/routes';
+import { renderStepText, stepButtonLabel, stepTickKey, ticksOf, type RouteStep, type StepAssignee } from '@shared/routes';
 import { ApiRequestError, api, type OrderState } from '../api';
 import { formatDate, formatMoney } from '../format';
 import { ErrorNotice, Modal } from './ui';
@@ -80,19 +81,29 @@ export function StepButton({ step, state, undoable = state === 'done', busy = fa
   /* A button further on is not drawn: it appears when it is the one to press. */
   if (state === 'later') return null;
   const label = stepButtonLabel(step, vars);
-  const shut = state === 'done' && !undoable;
+  /* Pressed: a tick that says so, and - on the latest one only - an undo
+     icon beside it that asks before it takes anything back. */
+  if (state === 'done') {
+    return (
+      <span className="stepact">
+        <span className="stepact__btn is-done"
+          title={undoable ? `${label} - pressed.` : `${label} - pressed. Undo the steps after it first.`}>
+          <span aria-hidden="true">✓</span>
+          {label}
+        </span>
+        {undoable && <UndoStepButton name={label} busy={busy} onClick={onPress} />}
+        {children}
+      </span>
+    );
+  }
   return (
     <span className="stepact">
-      <button type="button" className={`stepact__btn is-${state}`} disabled={busy || shut} aria-pressed={state === 'done'}
-        title={state === 'done'
-          ? (undoable ? `${label} - pressed. Tap to undo.` : `${label} - pressed. Undo the steps after it first.`)
-          : `Press when this has happened: ${step.name}`}
+      <button type="button" className={`stepact__btn is-${state}`} disabled={busy}
+        title={`Press when this has happened: ${step.name}`}
         onClick={onPress}>
-        {state === 'done' && <span aria-hidden="true">✓</span>}
         {label}
-        {state === 'done' && undoable && <span className="stepact__undo">undo</span>}
       </button>
-      {step.assignee && state === 'next' && <AssigneeTag who={step.assignee} />}
+      {step.assignee && <AssigneeTag who={step.assignee} />}
       {children}
     </span>
   );
@@ -167,6 +178,8 @@ export function useStepActs(
   const [photo, setPhoto] = useState<string | null>(null);
   /** Who sees it: the customer to start with, as on any step photo. */
   const [photoShowTo, setPhotoShowTo] = useState<PhotoAudience[]>(['buyer']);
+  /** The latest step, being taken back: asking first, and saying what the buyer will see. */
+  const [takingBack, setTakingBack] = useState<{ checkpoint: string; name: string; pending: boolean } | null>(null);
 
   const order = state?.order;
   const offerUndo = useUndo();
@@ -196,6 +209,7 @@ export function useStepActs(
       setAsking(false);
       setReceiving(false);
       setHanding(null);
+      setTakingBack(null);
       setPhoto(null);
       setPhotoShowTo(['buyer']);
       await onDone();
@@ -236,10 +250,46 @@ export function useStepActs(
     setShipping(true);
   }
 
+  /** The press of this button still inside its three minutes, if it is: nobody has seen it yet. */
+  function pendingPress(checkpoint: string) {
+    return pendingOf([...order!.stageHistory].reverse().find((event) => event.tick === checkpoint));
+  }
+
+  /**
+   * Taking the latest step back, once the seller has said yes. Inside its
+   * three minutes it comes off as if never pressed; after them it is an undo of
+   * its own, held three minutes like any step and then told to the buyer.
+   */
+  async function takeBack(asked: { checkpoint: string; name: string; pending: boolean }) {
+    const pending = pendingPress(asked.checkpoint);
+    /* The three minutes ran out while the question was open: what was said no
+       longer holds, so say the other thing and let them answer again. */
+    if (asked.pending && !pending) {
+      setTakingBack({ ...asked, pending: false });
+      return;
+    }
+    if (!pending) {
+      await tick(asked.checkpoint, false);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await api.setCheckpoint(order!.id, asked.checkpoint, false, undefined, pending.id);
+      haptic('tap');
+      setTakingBack(null);
+      await onDone();
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function press(step: RouteStep, pressed: boolean) {
     const checkpoint = stepTickKey(step)!;
     if (pressed) {
-      void tick(checkpoint, false);
+      setTakingBack({ checkpoint, name: renderStepText(step.name, vars ?? {}), pending: Boolean(pendingPress(checkpoint)) });
       return;
     }
     if (checkpoint === 'dispatched') { openShipping(); return; }
@@ -266,10 +316,7 @@ export function useStepActs(
       const { state: shown, undoable } = buttonStateAt(steps, index, current, at.next, pressedNow);
       /* Undoing is not offered where it would undo something else too: a
          dispatch once delivered, a delivery the buyer has already confirmed. */
-      /* Received at the origin warehouse with no lot yet: the undo bar takes
-         it back for three minutes, and after that the way on is a lot. */
-      const frozen = pressed && ((checkpoint === 'dispatched' && delivered) || (checkpoint === 'delivered' && (received || released))
-        || (checkpoint === 'china_received' && !inLot(order!) && !isDirect(order!)));
+      const frozen = pressed && ((checkpoint === 'dispatched' && delivered) || (checkpoint === 'delivered' && (received || released)));
       return (
         <StepButton step={step} state={shown} undoable={undoable && !frozen} busy={busy} vars={vars}
           onPress={() => press(step, pressed)}>
@@ -393,6 +440,20 @@ export function useStepActs(
           </div>
         </Modal>
       )}
+
+      {takingBack && (() => {
+        const shots = (photos?.list ?? []).filter((photo) => photo.step === takingBack.checkpoint).length;
+        return (
+          <UndoStepDialog name={takingBack.name} pending={takingBack.pending} who={state.counterparty.name} busy={busy}
+            extra={shots > 0 && (
+              <p className="field__hint" style={{ margin: 0 }}>
+                📷 {shots === 1 ? 'Its photo is' : `Its ${shots} photos are`} deleted too.
+              </p>
+            )}
+            onConfirm={() => void takeBack(takingBack)}
+            onClose={() => setTakingBack(null)} />
+        );
+      })()}
 
       {receiving && (
         <ReceivedDialog itemName={order.itemName} busy={busy} photo={photo} onPhoto={setPhoto}
