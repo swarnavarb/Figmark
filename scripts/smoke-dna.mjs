@@ -873,4 +873,51 @@ await check('staff delete a product\'s DNA for good: gone everywhere, and nothin
   assert.ok(own.jsonBody.dna && own.jsonBody.dna !== doomed.id);
 });
 
+await check('Figmark\'s own share cards are known for certain: nothing tagged, only staff can tag one', async () => {
+  const { isShareCaption } = await import(new URL('shared/share-captions.js', dist));
+  // The words the app writes under its cards, as it writes them.
+  for (const caption of [
+    '🥇 I finished 1st on the Action figures leaderboard on Figmark in November 2026!\nhttps://figmark.in/quests?board=figures#boards',
+    'Just hit level 4 (Collector) on Figmark ⭐ Come play - pre-orders, quests and hobby leaderboards.',
+    'We\'re on Figmark 🏪 Follow Toy Vault for pre-orders and new drops.',
+    'Follow Toy Vault on Figmark 🏪 for pre-orders and new drops.',
+    'Join me on Figmark - pre-orders from verified sellers, quests and leaderboards for what you collect. Here is my invite:',
+    'Selling imports? Open a shop on Figmark with my invite:',
+  ]) assert.ok(isShareCaption(caption), caption);
+  // Anything a person writes is scanned as always - a doubt still goes to staff.
+  for (const words of ['Rotation this week: my Dunk Low Panda', 'I finished my Dunk Low Panda restoration!', '', null]) {
+    assert.equal(isShareCaption(words), false, String(words));
+  }
+
+  const person = await login(req({ body: { identifier: 'meera@figmark.in', password: fixtures.DEMO_PASSWORD } }), ctx);
+  assert.equal(person.status, 200, JSON.stringify(person.jsonBody));
+  const poster = { id: person.jsonBody.user.id, headers: { authorization: `Bearer ${person.jsonBody.token}` } };
+  const medal = await repository.createPost({
+    ...structuredClone(post), id: 'pst_dna_card', authorId: poster.id, channelId: poster.id,
+    // A card's words name a board - here one that sounds like a product.
+    body: '🥇 I finished 1st on the Dunk Low Panda leaderboard on Figmark in November 2026!',
+    createdAt: new Date().toISOString(),
+  });
+  // Tagged before cards were known, by the matcher: it comes off.
+  await (await import(new URL('api/src/dna.js', dist))).addLink(repository, panda.id, {
+    kind: 'post', id: medal.id, partition: medal.channelId, by: 'auto', at: new Date().toISOString(),
+  });
+  const ask = (who) => routes.dnaOfPostRoute(req({ params: { channel: medal.channelId, id: medal.id }, headers: who?.headers ?? {} }), ctx);
+  const seen = await ask(poster);
+  assert.equal(seen.status, 200, JSON.stringify(seen.jsonBody));
+  assert.deepEqual(seen.jsonBody.dnas, [], 'no product on a medal');
+  assert.equal(seen.jsonBody.card, true);
+  assert.equal(seen.jsonBody.yours, false, 'its poster gets no Tag products');
+  const tag = (who) => routes.dnaFixRoute(req({ headers: who.headers, body: {
+    kind: 'post', id: medal.id, partition: medal.channelId, action: 'tag', to: panda.id,
+  } }), ctx);
+  assert.equal((await tag(poster)).status, 403, 'its poster cannot tag one');
+  // Staff can, and what staff tagged stays.
+  assert.equal((await ask(me)).jsonBody.yours, true);
+  const tagged = await tag(me);
+  assert.equal(tagged.status, 200, JSON.stringify(tagged.jsonBody));
+  forgetDnaIndex();
+  assert.deepEqual((await ask(poster)).jsonBody.dnas.map((entry) => entry.id), [panda.id]);
+});
+
 console.log(`\n${passed} DNA checks passed`);

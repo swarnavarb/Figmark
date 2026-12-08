@@ -196,3 +196,4 @@
 
 /* Staff: one small line to delete a photo's Product DNA. */
 .pdnap__staff { margin: 4px 0; }
+.pdnap__stafftools { border-top: 1px dashed var(--line, rgba(127, 127, 127, 0.3)); padding-top: 14px; }

@@ -1,4 +1,5 @@
 import { isProActive } from '../../../shared/billing.js';
+import { isShareCaption } from '../../../shared/share-captions.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { FORUM_CAP, FORUM_MODERATORS_MAX, FORUM_UNLOCK_LEVELS, forumLockedMessage, forumSlotsAt } from '../../../shared/enums.js';
@@ -2678,7 +2679,7 @@ async function createPost(request: HttpRequest, _context: InvocationContext) {
   const saved = await repository.createPost(post);
   await claimPhotos([...photoUrls, ...optionPhotos], `post:${saved.id}`);
   // A share card holds no product: it never carries Product DNA, and is never scanned for one.
-  if (body.card === true) await markCards(repository, photoUrls, text, user.id);
+  if (body.card === true || isShareCaption(text)) await markCards(repository, photoUrls, text, user.id);
   if (forumName && post.wallPostId) {
     await repository.createPost({
       ...post,

@@ -5,6 +5,7 @@ import { ApiRequestError, api, type PhotoSalesResponse } from '../api';
 import { useSession } from '../session';
 import { formatMoney } from '../format';
 import type { DnaSummary } from '@shared/dna';
+import { CARD_NOTE } from '@shared/share-captions';
 import { Icon } from './Icon';
 import { Avatar, Thumb, leadPhoto } from './ui';
 
@@ -173,6 +174,12 @@ function summary(found: PhotoSalesResponse): string {
 }
 
 /** Who posted a photo, for "ask them about it". */
+/** The post a photo is in. */
+export interface PhotoPost {
+  channelId: string;
+  id: string;
+}
+
 export interface PhotoPoster {
   name: string;
   handle: string | null;
@@ -189,8 +196,9 @@ const QUICK_ASKS = [
 ];
 
 /** Where a photo's Product DNA page is: the photo, the words with it, and who posted it. */
-export function photoDnaHref(url: string, about = '', by = '', poster: PhotoPoster | null = null): string {
+export function photoDnaHref(url: string, about = '', by = '', poster: PhotoPoster | null = null, post: PhotoPost | null = null): string {
   const query = new URLSearchParams({ u: url });
+  if (post) { query.set('pc', post.channelId); query.set('pi', post.id); }
   if (about) query.set('a', about.slice(0, 300));
   if (by) query.set('b', by);
   if (poster?.name) query.set('pn', poster.name);
@@ -206,8 +214,10 @@ export function photoDnaHref(url: string, about = '', by = '', poster: PhotoPost
  * Product DNA page, where each thing in it is cut out and followed to its
  * product, and everything about where to get it is laid out.
  */
-export function PhotoSales({ url, about = '', by = '', poster = null, onLeave, tone = 'dark', listingId }: {
+export function PhotoSales({ url, about = '', by = '', poster = null, post = null, onLeave, tone = 'dark', listingId }: {
   url: string | undefined;
+  /** The post the photo is in: on the photo's page, staff tag the products it is about. */
+  post?: PhotoPost | null;
   /**
    * The listing the photo is of. When it sells one thing, the button goes
    * straight to that product's DNA page; a lot or a set of several things
@@ -278,12 +288,18 @@ export function PhotoSales({ url, about = '', by = '', poster = null, onLeave, t
   const any = Boolean(sales && !sales.noDna && (sales.dnaOn || own.length > 0 || sales.items.length > 0 || sales.likely.length > 0
     || sales.probable.length > 0 || (sales.things?.length ?? 0) > 0));
   // Hidden here - a share card, a drawn picture, nothing found - and the reader may turn it on.
-  const addLine = url && sales?.noDna && sales.canAdd
-    ? <AddPhotoDna url={url} tone={tone} onAdded={() => { forgetPhotoSales(url); setFound(null); setRound((n) => n + 1); }} />
-    : null;
+  const staff = Boolean(user?.capabilities?.isAdmin);
+  const onAdded = () => { if (url) forgetPhotoSales(url); setFound(null); setRound((n) => n + 1); };
+  // Figmark's own card - a medal, a level: certain, so nobody is asked. Its
+  // poster and staff see why it has none; only staff can turn it on, from its page.
+  const addLine = url && sales?.noDna && sales.card && (staff || (user && user.id === by))
+    ? <CardNote tone={tone} to={staff ? photoDnaHref(url, about, by, null, post) : null} onLeave={onLeave} />
+    : url && sales?.noDna && sales.canAdd
+      ? <AddPhotoDna url={url} tone={tone} onAdded={onAdded} />
+      : null;
   const line = sales ? (askable ? [any ? summary(sales) : '', `Ask ${poster!.name.split(' ')[0]}`].filter(Boolean).join(' · ') : barLine(sales, poster)) : '';
   const button = (
-    <Link to={photoDnaHref(url ?? '', about, by, askable ? poster : null)} className={`pdna pdna--${tone}${own.length > 0 ? ' pdna--tagged' : ''}`}
+    <Link to={photoDnaHref(url ?? '', about, by, askable ? poster : null, post)} className={`pdna pdna--${tone}${own.length > 0 ? ' pdna--tagged' : ''}`}
       onClick={(event) => { event.stopPropagation(); onLeave?.(); }}
       onTouchStart={(event) => event.stopPropagation()} onTouchEnd={(event) => event.stopPropagation()}>
       <span className="pdna__mark" aria-hidden="true">
@@ -331,6 +347,22 @@ export function PhotoSales({ url, about = '', by = '', poster = null, onLeave, t
   if (addLine) return addLine;
   if (!url || !sales || !(any || askable)) return null;
   return button;
+}
+
+/**
+ * Where Product DNA would be, under one of Figmark's own share cards: says
+ * what it is, so its poster knows why there is none. Staff follow it to the
+ * photo's page, to turn it on or tag a product after all.
+ */
+export function CardNote({ tone = 'inline', to, onLeave }: { tone?: string; to: string | null; onLeave?: () => void }) {
+  const text = <><span aria-hidden="true">🏅</span> {CARD_NOTE}</>;
+  return (
+    <span className={`pdna-add pdna-card pdna-add--${tone}`}>
+      {to ? (
+        <Link to={to} className="pdna-card__text" onClick={(event) => { event.stopPropagation(); onLeave?.(); }}>{text} · <u>Staff tools</u></Link>
+      ) : <span className="pdna-card__text">{text}</span>}
+    </span>
+  );
 }
 
 /**
