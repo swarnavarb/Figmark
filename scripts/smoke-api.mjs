@@ -13059,6 +13059,21 @@ await check('step photos: who sees them, the buyer’s timeline and notices, and
   // Inside the three minutes: off the buyer's timeline, the notice held - and undone, no trace.
   process.env.FIGMARK_UNDO_WINDOW_MS = String(3 * 60 * 1000);
   try {
+    // Added and deleted inside its three minutes: neither line is ever drawn, and nobody is told.
+    {
+      assert.equal((await press({ checkpoint: 'india_received' })).status, 200);
+      const rows = (await bell()).length;
+      const quick = await addOrderPhoto(req({ headers: auth, params: { id: order.id }, body: { dataUrl: tinyPhoto('quick'), step: 'india_received' } }), ctx);
+      assert.equal(quick.status, 201);
+      assert.deepEqual(quick.jsonBody.photo.showTo, ['buyer']);
+      assert.equal((await updateOrderPhoto(req({ headers: auth, params: { id: order.id, photoId: quick.jsonBody.photo.id }, body: { remove: true } }), ctx)).status, 200);
+      assert.ok(!(await stored()).stageHistory.some((event) => event.photoId === quick.jsonBody.photo.id),
+        'no "Photo added" and no "Photo removed" line, now or once the three minutes pass');
+      assert.equal((await bell()).length, rows, 'its notice withdrawn, none for the removal');
+      assert.equal(await store.publicInfo(quick.jsonBody.photo.blobName), null);
+      const pressed = [...(await stored()).stageHistory].reverse().find((event) => event.tick === 'india_received');
+      assert.equal((await press({ checkpoint: 'india_received', on: false, undoOf: pressed.undoId })).status, 200);
+    }
     const before = (await bell()).length;
     const again = await press({ checkpoint: 'india_received', photo: tinyPhoto('undo') });
     assert.equal(again.status, 200);
