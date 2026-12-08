@@ -1347,7 +1347,7 @@ async function refundCredit(request: HttpRequest, _context: InvocationContext) {
     creditId: string; reference: string; screenshotUrl: string; message: string; amountMinor: number; inPerson: boolean;
   }>(request);
   const reference = body.reference?.trim() || null;
-  const proof = refundProof(reference, body.screenshotUrl);
+  const proof = refundProof(reference, body.screenshotUrl, body.inPerson === true);
   if ('refusal' in proof) return proof.refusal;
   const screenshotUrl = proof.screenshotUrl;
   const blocked = await refundBlocked(repository, order, body.inPerson === true);
@@ -1386,14 +1386,24 @@ async function refundCredit(request: HttpRequest, _context: InvocationContext) {
  * is uploaded to the photo store first and arrives here as its address.
  */
 function refundProof(
-  reference: string | null, rawUrl: string | undefined,
+  reference: string | null, rawUrl: string | undefined, inPerson = false,
 ): { screenshotUrl: string | null } | { refusal: ReturnType<typeof error> } {
   const screenshotUrl = rawUrl?.trim() || null;
   if (screenshotUrl && !screenshotUrl.startsWith('/api/photos/') && !screenshotUrl.startsWith('https://')) {
     return { refusal: error(400, 'invalid_screenshot', 'That screenshot did not upload properly. Try attaching it again.') };
   }
-  if (!reference && !screenshotUrl) {
-    return { refusal: error(400, 'no_proof', 'Add the transaction id or attach a screenshot of the transfer.') };
+  // Cash across a counter has no transfer to show: when and where it was
+  // handed over is what the buyer is asked to recognise.
+  if (inPerson) {
+    if (!reference && !screenshotUrl) {
+      return { refusal: error(400, 'no_proof', 'Say when and where you handed it back.') };
+    }
+    return { screenshotUrl };
+  }
+  // A transfer always carries its screenshot, the same as a buyer's payment:
+  // a typed id alone gives the buyer, or a manager later, nothing to look at.
+  if (!screenshotUrl) {
+    return { refusal: error(400, 'no_screenshot', 'Attach a screenshot of the transfer. The transaction id is optional.') };
   }
   return { screenshotUrl };
 }
@@ -1482,7 +1492,7 @@ async function startRefund(request: HttpRequest, _context: InvocationContext) {
   const reference = body.reference?.trim() || null;
   if (amountMinor <= 0) return error(400, 'invalid_amount', 'Enter the amount you are refunding.');
   if (reason.length < 3) return error(400, 'no_reason', 'Say what this refund is for, so the buyer knows.');
-  const proof = refundProof(reference, body.screenshotUrl);
+  const proof = refundProof(reference, body.screenshotUrl, body.inPerson === true);
   if ('refusal' in proof) return proof.refusal;
   const blocked = await refundBlocked(repository, order, body.inPerson === true);
   if (blocked) return blocked;
@@ -2717,8 +2727,8 @@ async function submitReversal(request: HttpRequest, _context: InvocationContext)
   const shot = await compactScreenshot(body.screenshot);
   if ('refusal' in shot) return shot.refusal;
   const { screenshot } = shot;
-  if (!reference && !screenshot) {
-    return error(400, 'no_proof', 'Add the reversal transaction reference or a screenshot of it.');
+  if (!screenshot) {
+    return error(400, 'no_screenshot', 'Attach a screenshot of the reversal. The transaction reference is optional.');
   }
 
   const reversal = order.reversal as NonNullable<Order['reversal']>;

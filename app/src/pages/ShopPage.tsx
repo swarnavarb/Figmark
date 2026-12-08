@@ -4307,7 +4307,7 @@ function RefundCard({ credit, onChanged }: { credit: ShopCredit; onChanged: () =
           <div className="row" style={{ flexWrap: 'wrap' }}>
             <button type="button" className="btn btn--ok"
               disabled={busy !== null || typedMinor <= 0 || typedMinor > cap || (mode === 'apply' && !target)
-                || (mode === 'refund' && ((!reference.trim() && !shot)
+                || (mode === 'refund' && ((inPerson ? !reference.trim() : !shot)
                   || (!inPerson && !payoutReady(credit.buyerDetails, credit.detailsCheck))))}
               onClick={() => void run(mode, () => (mode === 'refund'
                 ? api.refundCredit(credit.orderId, {
@@ -4477,13 +4477,13 @@ function ProofFields({ inPerson, reference, onReference, shot, onShot }: {
   return (
     <>
       <label className="field">
-        <span>Transaction id (UTR)</span>
+        <span>Transaction id (UTR, optional)</span>
         <input value={reference} onChange={(e) => onReference(e.target.value)} placeholder="e.g. 412345678901" />
       </label>
       <div className="field">
-        <span>Screenshot of the transfer</span>
+        <span>Screenshot of the transfer (required)</span>
         <ProofPicker value={shot} onChange={onShot} />
-        <span className="field__hint">The transaction id or a screenshot - at least one of the two.</span>
+        <span className="field__hint">Compressed before it is sent. The buyer checks it before confirming the money arrived.</span>
       </div>
     </>
   );
@@ -4584,7 +4584,7 @@ function NewRefund({ refundable, onClose, onDone, onChanged }: {
           <div className="row" style={{ flexWrap: 'wrap' }}>
             <button type="button" className="btn btn--ok"
               disabled={busy || !chosen || typedMinor <= 0 || typedMinor > (chosen?.refundableMinor ?? 0)
-                || reason.trim().length < 3 || (!reference.trim() && !shot)
+                || reason.trim().length < 3 || (inPerson ? !reference.trim() : !shot)
                 || (!inPerson && !payoutReady(chosen?.buyerDetails ?? null, chosen?.detailsCheck ?? null))}
               onClick={() => void submit()}>
               {busy ? 'Sending…' : typedMinor > 0 && chosen ? `Refund ${formatMoney(typedMinor, chosen.currency)}` : 'Refund'}

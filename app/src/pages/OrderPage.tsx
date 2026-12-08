@@ -2200,17 +2200,17 @@ function ReversalPanel({ order, buyerHasReversalDetails, buyerDetails, busy, onR
         </div>
       )}
       <label className="field">
-        <span>Transaction reference</span>
+        <span>Transaction reference (optional)</span>
         <input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="UTR / reference" />
       </label>
       <label className="field">
-        <span>Screenshot of the reversal (optional if you have a reference)</span>
+        <span>Screenshot of the reversal (required)</span>
         <input type="file" accept="image/*"
           onChange={(e) => { const file = e.target.files?.[0]; if (file) void downscale(file).then(setScreenshot); }} />
       </label>
       {screenshot && <img loading="lazy" decoding="async" src={screenshot} alt="Reversal proof" className="proof" />}
       <div className="row">
-        <button type="button" className="btn" disabled={busy !== null || (!reference.trim() && !screenshot)}
+        <button type="button" className="btn" disabled={busy !== null || !screenshot}
           onClick={() => void onSubmit({ reference: reference.trim() || undefined, screenshot: screenshot ?? undefined })}>
           {busy === 'submit-reversal' ? 'Recording…' : 'Payment Reversed'}
         </button>
