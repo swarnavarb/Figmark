@@ -2219,8 +2219,9 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
   }
 
   async function press(row: SaleRow, button: CardButton, on: boolean, label?: string, shipment?: Shipment) {
-    /* No lot yet: ask where it was received, or offer to put it in a lot. */
-    if (on && button.checkpoint === 'china_received' && !row.lotId && !row.inHand && label === undefined) {
+    /* No lot yet: ask whether it really arrived, then put it in a lot. */
+    const needsLot = on && button.checkpoint === 'china_received' && !row.lotId && !row.inHand;
+    if (needsLot && receiving?.row.id !== row.id) {
       setReceiving({ row, button });
       return;
     }
@@ -2247,6 +2248,8 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
         });
       }
       await refresh([row.id]);
+      /* Received, and still not in a lot: that is the next and only step. */
+      if (needsLot) setFiling([row]);
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
     } finally {
@@ -2630,8 +2633,7 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
 
       {receiving && (
         <ReceivedDialog itemName={receiving.row.itemName} busy={busy === receiving.row.id}
-          onLot={() => { setFiling([receiving.row]); setReceiving(null); }}
-          onPick={(label) => void press(receiving.row, { ...receiving.button, label }, true, label)}
+          onConfirm={() => void press(receiving.row, receiving.button, true)}
           onClose={() => setReceiving(null)} />
       )}
 
