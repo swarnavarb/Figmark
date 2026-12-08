@@ -13,6 +13,7 @@ import { Icon } from './Icon';
 import { StepMark, WaveLoader } from './ui';
 import { InfoTip } from './InfoTip';
 import { StepPhotoThumb } from './StepPhoto';
+import { UndoStepButton } from './UndoStepDialog';
 import { STAGE_ICON_META } from './RouteBuilder';
 import '../styles/Ladder.css';
 
@@ -239,11 +240,11 @@ export function Ladder({
                   if (index === current && current - 1 >= (backTo ?? moveFrom)) {
                     return (
                       <span className="stepact">
-                        <button type="button" className="stepact__btn is-done" disabled={busy}
-                          title="Moved here. Tap to take the lot back one step."
-                          onClick={() => void onMove(current - 1)}>
-                          <span aria-hidden="true">✓</span> Moved here <span className="stepact__undo">undo</span>
-                        </button>
+                        <span className="stepact__btn is-done" title="Moved here.">
+                          <span aria-hidden="true">✓</span> Moved here
+                        </span>
+                        {/* Back one step - asked first, by whoever moves it. */}
+                        <UndoStepButton name={renderStepText(step.name, vars ?? {})} busy={busy} onClick={() => void onMove(current - 1)} />
                       </span>
                     );
                   }

@@ -6649,7 +6649,18 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 .stepact__btn.is-done:disabled { opacity: 1; }
 /* The lot's Move here, scrolled to from the order card's Lot stop. */
 .ladder__move { scroll-margin: 120px; }
-.stepact__undo { margin-left: 2px; font-weight: var(--w-normal); color: var(--text-faint); text-decoration: underline; }
+/* A pressed step is a label, not a button: the undo beside it is the only thing to tap. */
+.stepact__btn.is-done { cursor: default; }
+.stepact__btn.is-done:active { transform: none; }
+/* Undo, on the latest step only: a round icon that asks before it takes anything back. */
+.stepact__undo {
+  display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0;
+  border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--surface-2);
+  color: var(--text-dim); cursor: pointer; transition: transform var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
+}
+@media (hover: hover) { .stepact__undo:hover:not(:disabled) { color: var(--text); border-color: var(--text-faint); } }
+.stepact__undo:active:not(:disabled) { transform: scale(0.92); }
+.stepact__undo:disabled { opacity: 0.6; cursor: default; }
 @keyframes pip-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2.5px); } }
 @keyframes pip-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
 @keyframes pip-glow { 0%, 100% { opacity: 0.65; } 50% { opacity: 1; } }

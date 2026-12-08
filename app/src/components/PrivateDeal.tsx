@@ -304,7 +304,9 @@ export function DealCard({ message, mine, us, onAnswer }: {
 /**
  * The item a message is about, the way both sides see it: so a question, a
  * bargain or a "still there?" is never about the wrong thing. The shop gets a
- * way to answer it with a private deal made from that very item.
+ * way to answer it with a private deal made from that very item - unless the
+ * message is about an order already bought, sent from its tracking, which is
+ * a question about where it is and not an offer to buy.
  */
 export function ItemRefCard({ message, mine, us, onDealFrom }: {
   message: Message;
@@ -318,6 +320,8 @@ export function ItemRefCard({ message, mine, us, onDealFrom }: {
   const changed = item.nowMinor != null && item.nowMinor !== item.priceMinor;
   // The shop's side of the conversation: it sells this, so it can make a deal of it.
   const shopSide = us.isStore && (mine ? message.from.isStore : message.to.isStore);
+  // Sent from an order's tracking: the server writes its Open the order button, and only then.
+  const aboutOrder = Boolean(message.link?.href.startsWith('/order/'));
   return (
     <div className={`itemref is-${state}`}>
       <Link to={`/listing/${item.listingId}`} className="itemref__item">
@@ -325,7 +329,9 @@ export function ItemRefCard({ message, mine, us, onDealFrom }: {
           ? <img className="itemref__photo" src={item.photo} alt="" loading="lazy" />
           : <Thumb seed={item.listingId} label={item.title} className="thumb itemref__photo" />}
         <span className="itemref__body">
-          <span className="itemref__tag">{mine && !shopSide ? 'You asked about' : 'About this item'}</span>
+          <span className="itemref__tag">
+            {aboutOrder ? (shopSide ? 'About their order' : 'About your order') : mine && !shopSide ? 'You asked about' : 'About this item'}
+          </span>
           <b className="itemref__title">{item.title}</b>
           <span className="itemref__meta">
             <span className="itemref__price">
@@ -338,7 +344,7 @@ export function ItemRefCard({ message, mine, us, onDealFrom }: {
         </span>
         <Icon name="right" size={14} />
       </Link>
-      {shopSide && (
+      {shopSide && !aboutOrder && (
         <button type="button" className="itemref__deal" onClick={() => onDealFrom(item.listingId)}>
           🤝 Make a private deal from this
         </button>
