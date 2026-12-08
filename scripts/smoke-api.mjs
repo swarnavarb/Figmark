@@ -1367,11 +1367,17 @@ await check('a sale post carries the item, so it can be rendered inline', async 
   assert.equal(typeof sale.listing.priceMinor, 'number');
 });
 
-await check('the feed never carries someone you do not follow', async () => {
+await check('the feed carries someone you do not follow only when it is new, and says so', async () => {
   const body = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody;
   const followed = new Set([...(await feed(req({ headers: auth }), ctx)).jsonBody.followedSellerIds, 'usr_demo']);
-  // The one exception is the result of a debate they voted in.
-  for (const card of body.posts.filter((entry) => !entry.badges?.includes('result'))) {
+  // New posts from others are mixed in, each marked as such and under three days old.
+  const others = body.posts.filter((entry) => entry.why?.kind === 'new');
+  for (const card of others) {
+    assert.ok(Date.now() - Date.parse(card.post.createdAt) < 3 * 86_400_000, 'only new posts from others');
+    assert.ok(!followed.has(card.post.channelId), 'a followed post is not marked new');
+  }
+  // The other exception is the result of a debate they voted in.
+  for (const card of body.posts.filter((entry) => !entry.badges?.includes('result') && entry.why?.kind !== 'new')) {
     // A forum post arrives by its author's wall, so it is the author who is followed.
     const via = card.forum ? card.post.authorId : card.post.channelId;
     assert.ok(followed.has(via), `${via} is not followed`);
@@ -13589,7 +13595,7 @@ await check('operators set the short forms every button is drawn with', async ()
 });
 
 
-await check('the Social tab reads who you follow and nobody else, newest first', async () => {
+await check('the Social tab reads who you follow, with new posts from others among them, newest first', async () => {
   const home = await socialFollowing(req({ headers: auth }), ctx);
   assert.equal(home.status, 200);
   // The one exception is the ending of a debate this person voted in, which
@@ -13598,7 +13604,8 @@ await check('the Social tab reads who you follow and nobody else, newest first',
   assert.ok(results.every((card) => card.post.debate && card.social.poll.closed && card.social.poll.myVote));
   const cards = home.jsonBody.posts.slice(results.length);
   assert.ok(cards.length > 0);
-  assert.ok(cards.every((card) => card.following || card.post.channelId === 'usr_demo'), 'only people you follow');
+  // Others appear only while new, and each says it is new on Figmark.
+  assert.ok(cards.every((card) => card.following || card.post.channelId === 'usr_demo' || card.why?.kind === 'new'), 'people you follow, or marked new');
   assert.ok(cards.every((card) => !card.badges), 'nothing slotted in from outside');
   const times = cards.map((card) => card.post.createdAt);
   assert.deepEqual(times, [...times].sort().reverse(), 'in the order it was said');
@@ -14184,7 +14191,8 @@ await check('the feed says how many new posts are waiting, and where the last vi
   const fan = await newBuyer('Feed Fan');
   await toggleFollow(req({ headers: fan.headers, params: { id: 'usr_demo' } }), ctx);
   const first = (await socialFollowing(req({ headers: fan.headers }), ctx)).jsonBody;
-  const newest = first.posts.find((card) => !card.badges)?.post.createdAt;
+  // The newest followed post: new posts from others are mixed in, but do not move the bookmark.
+  const newest = first.posts.find((card) => !card.badges && card.why?.kind !== 'new')?.post.createdAt;
   assert.ok(newest, 'the shop has posts');
   assert.equal(first.lastVisit, null, 'a first visit has nothing to be caught up on');
   assert.equal((await homeNew(req({ headers: fan.headers, query: { since: newest } }), ctx)).jsonBody.count, 0);
@@ -14250,19 +14258,52 @@ await check('the Social tab pages small, loses nothing at a page edge, and filte
     made.push(copy.id);
   }
   const seen = [];
+  const others = [];
   let before = null;
   for (let round = 0; round < 10; round += 1) {
     const page = (await socialFollowing(req({ headers: fan.headers, query: { limit: '5', ...(before ? { before } : {}) } }), ctx)).jsonBody;
-    assert.ok(page.posts.length <= 5);
-    seen.push(...page.posts.map((card) => card.post.id));
+    // New posts from others ride along between them; the page size counts followed posts.
+    const followed = page.posts.filter((card) => card.why?.kind !== 'new');
+    assert.ok(followed.length <= 5);
+    seen.push(...followed.map((card) => card.post.id));
+    others.push(...page.posts.filter((card) => card.why?.kind === 'new').map((card) => card.post.id));
     before = page.next;
     if (!before) break;
   }
   assert.deepEqual([...seen].sort(), [...made].sort(), 'every post once, ties and all');
   assert.equal(new Set(seen).size, seen.length);
+  assert.equal(new Set(others).size, others.length, 'a new post from somebody else turns up once');
   const polls = (await socialFollowing(req({ headers: fan.headers, query: { kind: 'polls', limit: '5' } }), ctx)).jsonBody;
   assert.deepEqual(polls.posts.map((card) => card.post.id), ['pst_pager_7'], 'a filter reaches past the first page');
   assert.equal((await socialFollowing(req({ headers: fan.headers, query: { kind: 'nonsense' } }), ctx)).status, 200);
+});
+
+await check('new posts from people you do not follow show in Social: all when few, the best when many', async () => {
+  const reader = await newBuyer('Quiet Reader');
+  const stranger = await newBuyer('New Voice');
+  resetRateLimits();
+  const made = (await createPost(req({ headers: stranger.headers, body: { body: 'My first post on Figmark' } }), ctx)).jsonBody.post;
+  const home = (await socialFollowing(req({ headers: reader.headers }), ctx)).jsonBody;
+  const card = home.posts.find((entry) => entry.post.id === made.id);
+  assert.ok(card, 'a stranger\'s new post reaches somebody who follows nobody');
+  assert.equal(card.why?.kind, 'new');
+  const times = home.posts.map((entry) => entry.post.createdAt);
+  assert.deepEqual(times, [...times].sort().reverse(), 'mixed in by time');
+  // Many new posts at once: only the thirty that suit the reader best come along.
+  const repository = await getRepository();
+  const stored = await repository.getPost(made.channelId, made.id);
+  for (let index = 0; index < 40; index += 1) {
+    await repository.createPost({ ...structuredClone(stored), id: `pst_crowd_${index}`, body: `crowd ${index}`,
+      createdAt: new Date(Date.now() - index * 60_000).toISOString() });
+  }
+  const crowded = (await socialFollowing(req({ headers: reader.headers }), ctx)).jsonBody;
+  const fresh = crowded.posts.filter((entry) => entry.why?.kind === 'new');
+  assert.ok(fresh.length > 0 && fresh.length <= 30, `at most thirty: ${fresh.length}`);
+  // Somebody muted is never mixed in.
+  resetRateLimits();
+  await feedMute(req({ headers: reader.headers, body: { id: stranger.id, on: true } }), ctx);
+  const muted = (await socialFollowing(req({ headers: reader.headers }), ctx)).jsonBody;
+  assert.ok(!muted.posts.some((entry) => entry.post.authorId === stranger.id), 'a muted voice stays out');
 });
 
 await check('reacting and saving teach taste; your own posts teach nothing', async () => {

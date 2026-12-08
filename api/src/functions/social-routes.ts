@@ -989,8 +989,9 @@ async function following(request: HttpRequest, _context: InvocationContext) {
   const actor = await actorFor(request, user, repository);
   if (!actor) return notYours();
 
-  // `before` is the next page: older followed posts only. Finding new people
-  // is Discover's job, so nobody unfollowed is mixed in.
+  // `before` is the next page: older followed posts. New posts from people
+  // the reader does not follow are mixed in by time (see `othersFor`), so a
+  // new voice is seen here before Discover has had a chance to promote it.
   const before = parseFeedCursor(request.query?.get('before'));
   const limit = pageSizeOf(request.query?.get('limit'));
   const kind = feedKindOf(request.query?.get('kind'));
@@ -1002,13 +1003,21 @@ async function following(request: HttpRequest, _context: InvocationContext) {
   // voted in, from the recent window - one read every feed on this instance
   // shares for a few seconds.
   const wantResults = !before && !kind;
-  const [paged, recent] = await Promise.all([
+  const now = Date.now();
+  const [paged, recent, others] = await Promise.all([
     followedPage(repository, channelIds, limit, before, kind, screen),
     wantResults ? repository.listRecentPosts(200) : Promise.resolve([] as Post[]),
+    kind ? Promise.resolve([] as Post[]) : othersFor(user.id, me, watched, screen, repository, now),
   ]);
-  const now = Date.now();
+  // The others that fall between this page's followed posts - or, on the
+  // last page, everything older too - so each turns up once, in its place.
+  const oldest = paged.posts.at(-1)?.createdAt ?? null;
+  const othersHere = others.filter((post) => (!before || post.createdAt < before.at)
+    && (paged.next === null || !oldest || post.createdAt >= oldest));
+  const otherIds = new Set(othersHere.map((post) => post.id));
   // Games that have come due are settled before they are drawn: only what is about to be shown.
-  const ownFeed = await settleDue(paged.posts, now, repository);
+  const ownFeed = await settleDue([...paged.posts, ...othersHere]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)), now, repository);
 
   // Debates this viewer voted in, closed lately: the ending of an argument
   // they took part in is news, wherever it was had.
@@ -1031,7 +1040,7 @@ async function following(request: HttpRequest, _context: InvocationContext) {
   // Where the reader got up to: read before it moves, moved on the first
   // unfiltered page only, and written only when it actually moves.
   const lastVisit = me?.feedPrefs?.seenFeedAt ?? null;
-  const newest = !before && !kind ? followedPosts.find((post) => post.authorId !== user.id)?.createdAt ?? null : null;
+  const newest = !before && !kind ? followedPosts.find((post) => post.authorId !== user.id && !otherIds.has(post.id))?.createdAt ?? null : null;
   // Only a bookmark: two loads of the feed at once both move it, and the one
   // that loses must still show its page rather than "someone else changed this".
   if (me && newest && (!lastVisit || newest > lastVisit)) {
@@ -1043,8 +1052,71 @@ async function following(request: HttpRequest, _context: InvocationContext) {
     /** Pass back as `before` for the next page; null when there is none. */
     next: paged.next,
     lastVisit: before ? null : lastVisit,
-    posts: cards.map((card) => (resultIds.has(card.post.id) ? { ...card, badges: ['result' as Boost] } : card)),
+    posts: cards.map((card) => (resultIds.has(card.post.id) ? { ...card, badges: ['result' as Boost] }
+      : otherIds.has(card.post.id) ? { ...card, why: OTHERS_WHY } : card)),
   });
+}
+
+/** How far back the home feed looks for posts from people the reader does not follow. */
+const OTHERS_WINDOW_MS = 3 * 86_400_000;
+/** Recent posts read to find them: the same read Discover's stream shares on this instance. */
+const OTHERS_READ = DISCOVER_TUNING.window;
+/**
+ * At or under this many such posts, every one is shown: a quiet Figmark
+ * should never look emptier than it is. Over it, only this many - the ones
+ * that suit the reader best - so the people they chose still lead the feed.
+ */
+const OTHERS_ALL = 30;
+const OTHERS_WHY: DiscoverWhy = { kind: 'new', label: 'New on Figmark' };
+/**
+ * Of those places, how many are kept for the newest posts few people have
+ * seen yet: those have had no time to earn reactions, and are exactly what
+ * Discover has not shown around.
+ */
+const OTHERS_UNSEEN = 10;
+
+/**
+ * New public posts from people and shops the reader does not follow, newest
+ * first. All of them when there are few; when there are many, the ones this
+ * reader is likeliest to care about - Discover's own ranking of how lively a
+ * post is, lifted by the topics, formats and shops they engage with and what
+ * people they follow took part in - then put back in time order.
+ */
+async function othersFor(
+  userId: string, me: User | null, watched: ReadonlySet<string>, screen: FeedScreen, repository: Repo, now: number,
+): Promise<Post[]> {
+  const [recent, moderated] = await Promise.all([repository.listRecentPosts(OTHERS_READ), moderation(repository)]);
+  const fresh = recent.filter((post) => !post.repostOf && !post.wallOf
+    // Feed posts only: a forum's talk stays in the forum and in Discover.
+    && post.channel !== 'forum' && (post.reach ?? 'feed') === 'feed'
+    && post.authorId !== userId && post.channelId !== userId
+    && !watched.has(post.channelId) && !watched.has(post.authorId)
+    && now - Date.parse(post.createdAt) < OTHERS_WINDOW_MS
+    && !moderated.isRemoved('post', post.id) && !screens(screen, post));
+  if (fresh.length <= OTHERS_ALL) return fresh;
+  const index = indexOf(recent, engagedActors, topicKeysOf);
+  const byId = new Map(recent.map((post) => [post.id, post]));
+  const reader: Reader = { userId, actorKey: null, watched, wished: new Set(), screen, forums: new Set() };
+  const taken = engagedBy(reader, index, byId);
+  const tasted = tasteLiftFor(tasteAt(me?.feedPrefs?.taste, now), taken, screen);
+  const L = DISCOVER_TUNING.lift;
+  const worth = (post: Post) => excitement(post, now, heat(post, now))
+    * tasted(post, index.topics.get(post.id) ?? [])
+    * (taken.channels.has(post.channelId) ? L.affinity : 1)
+    * (followedActed(post, watched) ? L.followedActed : 1)
+    * lessFromLift(screen, post);
+  const newestFirst = (a: Post, b: Post) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id);
+  const unseen = fresh.filter((post) => (post.views ?? 0) < DISCOVER_TUNING.explore.undiscoveredViews)
+    .sort((a, b) => tasted(b, index.topics.get(b.id) ?? []) * lessFromLift(screen, b) - tasted(a, index.topics.get(a.id) ?? []) * lessFromLift(screen, a)
+      || newestFirst(a, b))
+    .slice(0, OTHERS_UNSEEN);
+  const kept = new Set(unseen.map((post) => post.id));
+  const best = fresh.filter((post) => !kept.has(post.id))
+    .map((post) => ({ post, score: worth(post) }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, OTHERS_ALL - unseen.length)
+    .map((entry) => entry.post);
+  return [...unseen, ...best].sort(newestFirst);
 }
 
 /** Followed posts per page of the home feed, unless the app asks for fewer. */

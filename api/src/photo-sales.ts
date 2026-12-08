@@ -338,7 +338,17 @@ export async function findSales(
     // A drawn picture: nothing in it is guessed at, and its words are not
     // read for products. Only a listing that uses this very picture - a
     // product shot on a plain background reads as drawn - still names it.
-    const same = prints ? answer(ready, await looksFor(ready.pool, prints, by, []), [], '', by) : null;
+    // The same thing, never a picture that is only laid out alike: every medal
+    // card has the same layout, so two of them read as one photo recoloured -
+    // and a dark card is near enough to many dark photos to pass for one.
+    const looks = prints ? await looksFor(ready.pool, prints, by, []) : null;
+    // A flat picture has no item for the likeness to agree on, so the listing
+    // that uses this very stored photo counts too.
+    const uses = new Set(ready.pool.filter((listing) => listing.photos.some((photo) => photo.blobName === blobName)).map((listing) => listing.id));
+    const exact = looks ? new Map([...looks.whole].filter(([id, look]) => look.same || look.sameItem || uses.has(id))) : new Map<string, PictureLook>();
+    const same = looks && exact.size > 0
+      ? answer(ready, { looks: exact, whole: exact, items: [], learned: looks.learned }, [], '', by)
+      : null;
     const listed = same && same.items.length > 0;
     const none: PhotoSales = listed
       ? { ...same, things: [], likely: [], probable: [], product: 'yes', productWhy: '' }
