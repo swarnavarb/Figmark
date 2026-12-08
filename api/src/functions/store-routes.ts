@@ -29,6 +29,7 @@ import { getRepository } from '../data/index.js';
 import { withOwners } from '../data/lot-owners.js';
 import { forwarderTookLot } from '../service-access.js';
 import { ownedLot } from './fulfilment-routes.js';
+import { isPendingUndo } from '../../../shared/fulfilment.js';
 import { gistOf } from '../../../shared/notifications.js';
 import { notify, orderNames } from './notify.js';
 import { error, handler, json } from './http.js';
@@ -1503,6 +1504,11 @@ async function crewLot(request: HttpRequest, _context: InvocationContext) {
         parcel: role === 'handler' ? order.buyerId : null,
         buyer: role === 'handler' ? { name: buyer?.displayName ?? 'A buyer', phone: buyer?.phone ?? null } : null,
         ticks: ticksOf(order),
+        /* Presses still inside their three minutes, by button: taking one back
+           then leaves no trace, and the crew are told so before they do. */
+        pending: Object.fromEntries(order.stageHistory
+          .filter((event) => event.tick && event.undoId && event.undoUntil && isPendingUndo(event))
+          .map((event) => [event.tick!, { id: event.undoId!, until: event.undoUntil! }])),
         covered: liveAddOns(order).some((addOn) => addOn.kind === 'insurance'),
         toStudio: jobIsLive(order.artistJob) && ['paid', 'working'].includes(order.artistJob!.status),
         photoUrl: leadPhoto.get(order.listingId) ?? null,

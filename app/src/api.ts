@@ -2970,6 +2970,8 @@ export interface CrewLotView {
     id: string; itemName: string; condition: string; quantity: number; weightGrams: number;
     parcel: string | null; buyer: { name: string; phone: string | null } | null;
     ticks: Record<string, string | null>; covered: boolean; toStudio: boolean;
+    /** Presses still inside their three minutes, by button: taken back with no trace. */
+    pending?: Record<string, { id: string; until: string }>;
     /** The listing's lead photo, for the tiles. */
     photoUrl: string | null;
     /** Photos of this piece the shop shared with this role, and the ones they took. */
