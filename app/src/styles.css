@@ -12116,3 +12116,46 @@ button.minimedal:active { transform: scale(0.97); }
   .pmenu__panel, .pmenu__scrim, .pmenu *, .pmenu *::after { animation: none !important; }
   .pmenu__card { transform: none; }
 }
+
+/* ── Step photos ────────────────────────────────────────────────────────────
+   A photo the seller attached to one press of a step: a small print, tilted,
+   beside the timeline line it belongs to (the Ladder, any page), and the
+   camera beside a pressed button (StepActs). Here, not split out, because
+   the Ladder draws on many pages. */
+.stepphoto {
+  flex: 0 0 auto; display: block; width: 34px; height: 34px; padding: 2px; margin: -2px 2px 0;
+  border: 0; border-radius: 4px; background: #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  transform: rotate(-6deg); transition: transform 160ms ease-out;
+  cursor: zoom-in;
+}
+.ladder__note:nth-child(even) .stepphoto { transform: rotate(5deg); }
+.stepphoto img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 2px; }
+@media (hover: hover) { .stepphoto:hover { transform: rotate(0deg) scale(1.08); } }
+.stepphoto:active { transform: rotate(0deg) scale(0.96); }
+.stepphoto:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .stepphoto { transition: none; } }
+
+.stepact__photo {
+  display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; overflow: hidden;
+  border: 1.5px dashed var(--border-strong); border-radius: var(--r-pill);
+  background: none; color: var(--text-dim); cursor: pointer;
+}
+.stepact__photo.has-photo { border-style: solid; border-color: var(--ok); background: var(--ok-soft); color: var(--ok); }
+.stepact__photo:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.stepphoto-pick { display: grid; gap: 4px; }
+.stepphoto-pick__add {
+  position: relative; display: flex; align-items: center; justify-content: center; gap: var(--s2);
+  min-height: 44px; padding: 8px 12px;
+  border: 1.5px dashed var(--border-strong); border-radius: var(--r-sm);
+  color: var(--text-dim); font-size: var(--t-sm); cursor: pointer;
+}
+.stepphoto-pick__add input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.stepphoto-pick__add.is-busy { opacity: 0.6; cursor: progress; }
+.stepphoto-pick__add:focus-within { outline: 2px solid var(--accent); }
+.stepphoto-pick__has { display: flex; align-items: center; gap: var(--s2); }
+.stepphoto-pick__img { width: 52px; height: 52px; object-fit: cover; border: 2px solid #fff; border-radius: 4px; transform: rotate(-4deg); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35); }
+.stepphoto-pick__text { flex: 1 1 auto; font-size: var(--t-xs); color: var(--text-dim); }
+.stepphoto-pick__error { color: var(--danger-text); }
+.stepphoto-dialog__img { display: block; width: 100%; max-height: 50vh; object-fit: contain; border-radius: var(--r-sm); background: var(--surface-2); }

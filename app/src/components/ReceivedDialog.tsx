@@ -1,4 +1,5 @@
 import { Modal } from './ui';
+import { StepPhotoPick } from './StepPhoto';
 import '../styles/ReceivedDialog.css';
 
 /**
@@ -9,9 +10,12 @@ import '../styles/ReceivedDialog.css';
  * minutes, and kept off the buyer's tracking until then - and the very next
  * thing asked is to put it in a lot, the only way on from there.
  */
-export function ReceivedDialog({ itemName, busy = false, onConfirm, onClose }: {
+export function ReceivedDialog({ itemName, busy = false, photo = null, onPhoto, onConfirm, onClose }: {
   itemName: string;
   busy?: boolean;
+  /** An optional photo of it on arrival, compressed; shown on the timeline beside this step. */
+  photo?: string | null;
+  onPhoto?: (dataUrl: string | null) => void;
   /** Mark it received; the caller then asks for a lot. */
   onConfirm: () => void;
   onClose: () => void;
@@ -26,6 +30,7 @@ export function ReceivedDialog({ itemName, busy = false, onConfirm, onClose }: {
           ↩️ You can undo this for <b>3 minutes</b> - it stays off the buyer's tracking until then.
           <br />📦 Next, put it in a lot: that is what moves it on from here.
         </p>
+        {onPhoto && <StepPhotoPick value={photo} onChange={onPhoto} disabled={busy} />}
         <button type="button" className="btn btn--block" disabled={busy} onClick={onConfirm}>
           {busy ? 'Saving…' : 'Yes, received - next: add to a lot'}
         </button>

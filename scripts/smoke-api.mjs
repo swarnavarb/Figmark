@@ -212,6 +212,7 @@ const { orderMoney } = await import(new URL('../api/dist/shared/payments.js', im
 const { setCrewRoute: setCrew } = await import(new URL('fulfilment-routes.js', fns));
 const {
   suggestPeopleRoute: suggestPeople, addOrderPhotoRoute: addOrderPhoto, updateOrderPhotoRoute: updateOrderPhoto,
+  setStepPhotoRoute: setStepPhoto,
 } = await import(new URL('crew-routes.js', fns));
 const {
   listRoutesRoute: listRoutes, saveRouteRoute: saveRoute, deleteRouteRoute: deleteRoute,
@@ -12933,6 +12934,64 @@ await check('the seller tags people, picks their buttons, gates dispatch and sha
     // Later checks read this lot as the seed left it.
     const current = await repository.getLot('usr_demo', 'lot_open_24');
     await repository.updateLot({ ...current, crew: original.crew ?? null, handler: original.handler });
+  }
+});
+
+await check('a step press can carry a photo: on the timeline for both sides, deleted when the press is undone', async () => {
+  const repository = await getRepository();
+  const store = await photoStore();
+  const buyer = await newMember('Step Photo Buyer', 'stepphoto@figmark.example', '+919000078960');
+  const order = await repository.updateOrder({ ...(await freshOrder('ord_step_photo', 'lot_open_24', buyer.id)), sellerId: 'usr_demo' });
+  const press = (body, headers = auth) => setCheckpoint(req({ headers, params: { id: order.id }, body }), ctx);
+  const seen = async (headers) => (await orderTracking(req({ headers, params: { id: order.id } }), ctx)).jsonBody.order;
+  const photoOn = (view) => view.stageHistory.find((event) => event.tick === 'india_received' && event.photo)?.photo ?? null;
+
+  // Not a picture: the press is refused whole, so no tick stands without the photo it was sent with.
+  const bad = await press({ checkpoint: 'india_received', photo: 'data:application/pdf;base64,AAAA' });
+  assert.equal(bad.status, 400);
+  assert.equal((await repository.getOrder(order.id)).checkpoints?.india_received ?? null, null);
+
+  const ticked = await press({ checkpoint: 'india_received', photo: tinyPhoto('step') });
+  assert.equal(ticked.status, 200);
+  const first = photoOn(await seen(auth));
+  assert.ok(first, 'the seller sees it on the step');
+  assert.ok(await store.read(first.blobName), 'stored');
+  assert.equal(photoOn(await seen(buyer.headers))?.url, first.url, 'the buyer sees it on the same step');
+  assert.equal((await seen(auth)).stepPhotos?.india_received?.blobName, first.blobName, 'and on the seller’s button');
+  assert.equal((await seen(buyer.headers)).stepPhotos, undefined, 'the button map is the seller’s alone');
+
+  // Changed later: the old file is deleted, not left behind.
+  const stranger = await setStepPhoto(req({ headers: buyer.headers, params: { id: order.id }, body: { checkpoint: 'india_received', dataUrl: tinyPhoto('x') } }), ctx);
+  assert.equal(stranger.status, 403, 'only the shop puts photos on its steps');
+  const notPressed = await setStepPhoto(req({ headers: auth, params: { id: order.id }, body: { checkpoint: 'dispatched', dataUrl: tinyPhoto('x') } }), ctx);
+  assert.equal(notPressed.status, 409);
+  const replaced = await setStepPhoto(req({ headers: auth, params: { id: order.id }, body: { checkpoint: 'india_received', dataUrl: tinyPhoto('again') } }), ctx);
+  assert.equal(replaced.status, 200);
+  assert.notEqual(replaced.jsonBody.photo.blobName, first.blobName);
+  assert.equal(await store.publicInfo(first.blobName), null, 'the replaced photo is deleted');
+  const second = replaced.jsonBody.photo;
+
+  // Taken back after the window, as an ordinary press: the photo goes, from the timeline and the store.
+  assert.equal((await press({ checkpoint: 'india_received', on: false })).status, 200);
+  assert.equal(photoOn(await seen(auth)), null);
+  assert.equal(photoOn(await seen(buyer.headers)), null);
+  assert.equal(await store.publicInfo(second.blobName), null, 'deleted from storage, not just hidden');
+
+  // Undone inside the three minutes: the press and its photo leave no trace.
+  process.env.FIGMARK_UNDO_WINDOW_MS = String(3 * 60 * 1000);
+  try {
+    const again = await press({ checkpoint: 'india_received', photo: tinyPhoto('undo') });
+    assert.equal(again.status, 200);
+    const pending = (await repository.getOrder(order.id)).stageHistory.find((event) => event.photo)?.photo;
+    assert.ok(pending, 'kept while the press can still be undone');
+    assert.equal(photoOn(await seen(buyer.headers)), null, 'and off the buyer’s timeline until then');
+    assert.equal((await seen(auth)).stepPhotos?.india_received?.blobName, pending.blobName, 'the seller’s button shows it straight away');
+    const undone = await press({ checkpoint: 'india_received', on: false, undoOf: again.jsonBody.undo.id });
+    assert.equal(undone.status, 200);
+    assert.ok(!(await repository.getOrder(order.id)).stageHistory.some((event) => event.photo));
+    assert.equal(await store.publicInfo(pending.blobName), null, 'deleted with the undo');
+  } finally {
+    process.env.FIGMARK_UNDO_WINDOW_MS = '0';
   }
 });
 

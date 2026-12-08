@@ -12,6 +12,7 @@ import { formatDateOrdinal } from '../format';
 import { Icon } from './Icon';
 import { StepMark, WaveLoader } from './ui';
 import { InfoTip } from './InfoTip';
+import { StepPhotoThumb } from './StepPhoto';
 import { STAGE_ICON_META } from './RouteBuilder';
 import '../styles/Ladder.css';
 
@@ -293,6 +294,8 @@ export function Ladder({
                           </span>
                         )}
                       </span>
+                      {/* The seller's photo of this press, beside the very line it belongs to. */}
+                      {event.photo && <StepPhotoThumb photo={event.photo} label={`Photo: ${event.step ?? step.name}`} />}
                       <span className="ladder__note-when">{when(event.enteredAt)}</span>
                     </span>
                   )
