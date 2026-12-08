@@ -5,7 +5,7 @@ import { ApiRequestError, api, type PhotoBox, type PhotoSalesResponse } from '..
 import { BackLink } from '../components/ScrollManager';
 import { CropPic, DnaHelix, PostDna, dnaHref, sequenceOf } from '../components/DnaKit';
 import { Icon } from '../components/Icon';
-import { AddPhotoDna, CardNote, SalesDetails, forgetPhotoSales, type PhotoPoster } from '../components/PhotoSales';
+import { AddPhotoDna, SalesDetails, forgetPhotoSales, type PhotoPoster } from '../components/PhotoSales';
 import { PageError } from '../components/ui';
 import { formatMoney } from '../format';
 import { useSession } from '../session';
@@ -133,7 +133,6 @@ export function PhotoDnaPage() {
         <header className="pdnap__hero">
           <div className="pdnap__photo"><img src={url} alt={sales.card ? 'A Figmark achievement card' : 'The photo'} decoding="async" /></div>
           <div className="pdnap__herotext">
-            {sales.card && <CardNote tone="dark" to={null} />}
             <AddPhotoDna url={url} tone="dark" onAdded={() => { forgetPhotoSales(url); setReload((n) => n + 1); }} />
           </div>
         </header>
