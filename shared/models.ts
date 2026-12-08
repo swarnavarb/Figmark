@@ -1678,6 +1678,16 @@ export interface OrderLotView {
   reach: 'all' | 'notes' | 'none';
 }
 
+/** A photo on one press of a step; see `StageEvent.photo`. */
+export interface StepPhoto {
+  url: string;
+  /** The small copy the timeline draws, when one was made. */
+  thumbUrl?: string;
+  blobName: string;
+  addedAt: string;
+  addedBy: string;
+}
+
 export interface StageEvent {
   stage: FulfilmentStage;
   enteredAt: string;
@@ -1745,6 +1755,20 @@ export interface StageEvent {
    * before lot news stopped being copied onto each order.
    */
   seq?: number;
+  /**
+   * The button this event is the press of - a checkpoint like
+   * `china_received`, or `custom:<step id>` - on presses recorded since step
+   * photos existed. What a step's photo is found by, and taken away with
+   * when the press is undone.
+   */
+  tick?: string;
+  /**
+   * A photo the seller attached to this press: the parcel at the warehouse,
+   * the box handed to the courier. Optional, one per press, shown on the
+   * timeline beside the line it belongs to, to the seller and the buyer
+   * alike. Deleted from the store, not just from here, when the press is undone.
+   */
+  photo?: StepPhoto | null;
   /** On lot news that moved the lot. An item delivered on its own has left the crate and hears only the rest. */
   movedLot?: boolean;
   /** The seller shut the lot to new orders here (POST /lots/{id}/close): undoable like a move. */

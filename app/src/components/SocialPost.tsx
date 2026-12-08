@@ -1106,7 +1106,9 @@ function Carousel({ photos, alt, burst, onOpen, onDoubleTap }: {
 }
 
 /** A photo filling the screen, with the rest a swipe or an arrow key away. */
-export function Lightbox({ photos, start, onClose, title, caption, about, by, poster, post, origin, royal, listingId }: {
+export function Lightbox({ photos, start, onClose, title, caption, about, by, poster, post, origin, royal, listingId, plain = false }: {
+  /** Just the photo: no where-to-buy or Product DNA under it - a parcel on its way is not for sale. */
+  plain?: boolean;
   /** The post the photos are in, for staff on each photo's Product DNA page. */
   post?: PhotoPost | null;
   photos: string[];
@@ -1210,7 +1212,7 @@ export function Lightbox({ photos, start, onClose, title, caption, about, by, po
       )}
       <img loading="lazy" decoding="async" ref={img} key={index} className="lightbox__img" src={photos[index]} alt={`Photo ${index + 1} of ${photos.length}`} />
       {/* Following a link out of it leaves the photo behind, without the shrink back into the page. */}
-      <PhotoSales url={photos[index]} about={about ?? title} by={by} poster={poster} post={post} onLeave={onClose} listingId={listingId} />
+      {!plain && <PhotoSales url={photos[index]} about={about ?? title} by={by} poster={poster} post={post} onLeave={onClose} listingId={listingId} />}
       {photos.length > 1 && (
         <>
           <span className="lightbox__count">{index + 1} / {photos.length}</span>

@@ -14,6 +14,7 @@ import {
 import { COUNTRIES } from '../../../shared/countries.js';
 import { cleanLotCosts } from '../../../shared/lot-costs.js';
 import { UNDO_EXPIRED, canUndo, undoTag, withoutUndo } from './undo.js';
+import { deleteStepPhotos, stepPhotosOf, storeStepPhoto, takeStepPhotos } from './step-photos.js';
 import { RECEIVED_AS_MAX, ladderBeforeLot, withButtons, withReceivedAs } from '../../../shared/buttons.js';
 import { daysFrom, isCancelledLike, isStopped } from '../../../shared/orders.js';
 import {
@@ -874,6 +875,9 @@ async function orderTracking(request: HttpRequest, _context: InvocationContext) 
     stageHistory: settledHistory(healedHistory),
     // The buyer sees the photos the shop shared with them, and no others.
     photos: order.sellerId === user.id ? order.photos ?? [] : photosFor(order, 'buyer'),
+    /* The seller's own buttons show each press's photo straight away, even
+       inside the three minutes its line is still off the timeline. */
+    ...(order.sellerId === user.id ? { stepPhotos: stepPhotosOf(order.stageHistory) } : {}),
   };
 
   /*
@@ -1118,7 +1122,11 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
   const orderId = request.params.id;
   if (!orderId) return error(400, 'invalid_order', 'An order id is required.');
 
-  let body: { checkpoint?: string; on?: boolean; orderIds?: string[]; courier?: string; awb?: string; label?: string; undoOf?: string };
+  let body: {
+    checkpoint?: string; on?: boolean; orderIds?: string[]; courier?: string; awb?: string; label?: string; undoOf?: string;
+    /** An optional photo of this press, as a data URL; see step-photos.ts. */
+    photo?: string;
+  };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -1199,6 +1207,23 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
   const tag = undoing ? null : undoTag(now);
   const undoReply = (key: string) => (tag ? { undo: { id: tag.undoId, until: tag.undoUntil, checkpoint: key, on: !on } } : {});
 
+  /* The press's photo, if one came with it: stored only once nothing else
+     can refuse the press, so a refusal never leaves a photo behind. */
+  const wantsPhoto = on && !undoing && typeof body.photo === 'string' && body.photo.length > 0;
+  const takePhoto = async () => {
+    if (!wantsPhoto) return { photo: null };
+    return storeStepPhoto(body.photo!, user.id, order.id, now);
+  };
+  /* Taking a press back takes its photo with it: off the timeline here,
+     out of the store once the order is saved. */
+  let dropped: ReturnType<typeof takeStepPhotos>['photos'] = [];
+  const dropPhotos = () => {
+    if (on) return;
+    const taken = takeStepPhotos(order.stageHistory, key);
+    order.stageHistory = taken.history;
+    dropped = taken.photos;
+  };
+
   /* A step the route says changes hands with a courier (`forward`) takes the
      courier name and AWB with its button, whichever button that is. Kept on
      the step's own event, where the buyer's timeline already reads a lot's
@@ -1217,15 +1242,22 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
     if (isStopped(order.status)) {
       return error(409, 'order_stopped', 'That order was called off or refunded, so it no longer moves along the route.');
     }
+    const shot = await takePhoto();
+    if ('refusal' in shot) return shot.refusal;
+    dropPhotos();
     order.customTicks = { ...(order.customTicks ?? {}), [customId]: on ? now : null };
     order.updatedAt = now;
     order.stageHistory = undoing
       ? withoutUndo(order.stageHistory, undoing)
       : [
           ...order.stageHistory,
-          { stage: order.stage, step: button.name, enteredAt: now, note: on ? `${button.name}.` : `${button.name} — undone.`, recordedBy: user.id, ...handOver, ...tag },
+          {
+            stage: order.stage, step: button.name, enteredAt: now, note: on ? `${button.name}.` : `${button.name} — undone.`,
+            recordedBy: user.id, ...(on ? { tick: key } : {}), ...(shot.photo ? { photo: shot.photo } : {}), ...handOver, ...tag,
+          },
         ];
     const saved = await repository.updateOrder(order);
+    await deleteStepPhotos(dropped);
     return json(200, {
       order: { id: saved.id, checkpoints: saved.checkpoints ?? {}, customTicks: saved.customTicks ?? {}, status: saved.status },
       ...undoReply(key),
@@ -1299,6 +1331,10 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
     }
   }
 
+  const shot = await takePhoto();
+  if ('refusal' in shot) return shot.refusal;
+  dropPhotos();
+
   order.checkpoints = { ...(order.checkpoints ?? {}), [checkpoint]: on ? now : null };
   order.updatedAt = now;
 
@@ -1329,6 +1365,8 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
       enteredAt: now,
       note: on ? receivedNote ?? `${CHECKPOINT_EVENT_TEXT[checkpoint]}` : `${CHECKPOINT_EVENT_TEXT[checkpoint]} — undone.`,
       recordedBy: user.id,
+      ...(on ? { tick: key } : {}),
+      ...(shot.photo ? { photo: shot.photo } : {}),
       ...handOver,
       ...tag,
       ...(undoBefore ? { undoBefore } : {}),
@@ -1371,6 +1409,7 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
   }
 
   let saved = await repository.updateOrder(order);
+  await deleteStepPhotos(dropped);
   if (delivered) saved = await afterDelivered(saved, repository, user.id);
 
   // A lot is done once every live item in it has reached its buyer; a direct

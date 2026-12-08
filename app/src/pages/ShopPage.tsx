@@ -2212,6 +2212,8 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
    */
   /** The order whose warehouse button was pressed with no lot to say what that means. */
   const [receiving, setReceiving] = useState<{ row: SaleRow; button: CardButton } | null>(null);
+  /** An optional photo picked in that dialog, compressed; it goes with the press. */
+  const [receivedPhoto, setReceivedPhoto] = useState<string | null>(null);
 
   async function refresh(ids: string[]) {
     await refreshRows(ids);
@@ -2222,6 +2224,7 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
     /* No lot yet: ask whether it really arrived, then put it in a lot. */
     const needsLot = on && button.checkpoint === 'china_received' && !row.lotId && !row.inHand;
     if (needsLot && receiving?.row.id !== row.id) {
+      setReceivedPhoto(null);
       setReceiving({ row, button });
       return;
     }
@@ -2236,8 +2239,10 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
     setBusy(row.id);
     setError(null);
     try {
-      const result = await api.setCheckpoint(row.id, button.checkpoint, on, label ? { label } : shipment);
+      const photo = needsLot && receivedPhoto ? { photo: receivedPhoto } : {};
+      const result = await api.setCheckpoint(row.id, button.checkpoint, on, { ...(label ? { label } : shipment), ...photo });
       setReceiving(null);
+      setReceivedPhoto(null);
       const undo = result.undo;
       if (undo) {
         offerUndo({
@@ -2633,6 +2638,7 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
 
       {receiving && (
         <ReceivedDialog itemName={receiving.row.itemName} busy={busy === receiving.row.id}
+          photo={receivedPhoto} onPhoto={setReceivedPhoto}
           onConfirm={() => void press(receiving.row, receiving.button, true)}
           onClose={() => setReceiving(null)} />
       )}
