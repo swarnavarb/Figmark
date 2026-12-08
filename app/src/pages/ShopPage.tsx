@@ -1,3 +1,4 @@
+import { Spinner } from '../components/Spinner';
 import { NewLotButton } from '../components/NewLotButton';
 import { GiveMoneyPanel } from '../components/GiveMoney';
 import { CancelFlagBanner, FeeLockBanner, ProBadge, ProGate, ProOwnerProvider, usePrime, useProLocked } from '../components/Billing';
@@ -3682,6 +3683,9 @@ function OrderRow({
   const base = useShopBase();
   /** The money strip's full breakdown, opened by pressing it. */
   const [moneyOpen, setMoneyOpen] = useState(false);
+  /** The decision button last pressed: it turns a spinner while the card is busy. */
+  const [pressed, setPressed] = useState<'received' | 'denied' | 'reject' | null>(null);
+  useEffect(() => { if (!busy) setPressed(null); }, [busy]);
   const awaitingClaim = Boolean(row.claim && row.claim.decision === null);
   /* The lot's own page, the same place its Lot button on the route line opens. */
   const lotHref = row.lotId ? `${base}?tab=lots&lot=${encodeURIComponent(row.lotId)}` : null;
@@ -3767,18 +3771,18 @@ function OrderRow({
         {(row.canReject || awaitingClaim) && (
           <div className="ocard__decide lrow__wide">
             {row.canReject ? (
-              <button type="button" className="orow__decide orow__decide--danger" disabled={busy} onClick={onReject}>
-                <Icon name="close" size={15} /> Reject
+              <button type="button" className="orow__decide orow__decide--danger" disabled={busy} onClick={() => { setPressed("reject"); onReject(); }}>
+                {busy && pressed === "reject" ? <Spinner size={15} label="Saving" /> : <Icon name="close" size={15} />} Reject
               </button>
             ) : (
               <>
                 <button type="button" className="orow__decide orow__decide--ok" disabled={busy}
-                  aria-label="Confirm the payment arrived" onClick={onSettleReceived}>
-                  <Icon name="check" size={15} /> Received
+                  aria-label="Confirm the payment arrived" onClick={() => { setPressed("received"); onSettleReceived(); }}>
+                  {busy && pressed === "received" ? <Spinner size={15} label="Saving" /> : <Icon name="check" size={15} />} Received
                 </button>
                 <button type="button" className="orow__decide orow__decide--danger" disabled={busy}
-                  aria-label="Say the payment has not arrived" onClick={onSettleDenied}>
-                  <Icon name="close" size={15} /> Not received
+                  aria-label="Say the payment has not arrived" onClick={() => { setPressed("denied"); onSettleDenied(); }}>
+                  {busy && pressed === "denied" ? <Spinner size={15} label="Saving" /> : <Icon name="close" size={15} />} Not received
                 </button>
               </>
             )}
@@ -3903,18 +3907,18 @@ function OrderRow({
         <div className="ocard__decide">
           {row.canReject ? (
             <button type="button" className="orow__decide orow__decide--danger" disabled={busy}
-              aria-label="Reject this order" onClick={onReject}>
-              <Icon name="close" size={15} /> Reject
+              aria-label="Reject this order" onClick={() => { setPressed("reject"); onReject(); }}>
+              {busy && pressed === "reject" ? <Spinner size={15} label="Saving" /> : <Icon name="close" size={15} />} Reject
             </button>
           ) : (
             <>
               <button type="button" className="orow__decide orow__decide--ok" disabled={busy}
-                aria-label="Confirm the payment arrived" onClick={onSettleReceived}>
-                <Icon name="check" size={15} /> Received
+                aria-label="Confirm the payment arrived" onClick={() => { setPressed("received"); onSettleReceived(); }}>
+                {busy && pressed === "received" ? <Spinner size={15} label="Saving" /> : <Icon name="check" size={15} />} Received
               </button>
               <button type="button" className="orow__decide orow__decide--danger" disabled={busy}
-                aria-label="Say the payment has not arrived" onClick={onSettleDenied}>
-                <Icon name="close" size={15} /> Not received
+                aria-label="Say the payment has not arrived" onClick={() => { setPressed("denied"); onSettleDenied(); }}>
+                {busy && pressed === "denied" ? <Spinner size={15} label="Saving" /> : <Icon name="close" size={15} />} Not received
               </button>
             </>
           )}
@@ -4924,7 +4928,7 @@ function DenyClaimRow({ row, onClose, onDone }: {
         </label>
         {error && <p className="notice notice--error">{error}</p>}
         <button type="submit" className="btn btn--danger btn--block" disabled={busy || reason.trim().length < 4}>
-          {busy ? 'Sending…' : 'It has not arrived'}
+          {busy ? <><Spinner size={15} label="Sending" /> Sending…</> : 'It has not arrived'}
         </button>
       </form>
     </Modal>

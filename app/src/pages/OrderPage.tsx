@@ -37,6 +37,7 @@ import { HOLD_MINUTES } from '@shared/stock-holds';
 import { ErrorNotice, Icon, LevelChip, Modal, PersonLink, PageError } from '../components/ui';
 import { ShipmentChip, StatusBanner, buyerStatus, factsFromOrder, sellerStatus } from '../components/OrderStatus';
 import { ShareTracking } from '../components/ShareTracking';
+import { paymentNote } from '../components/PaymentProof';
 import { DirectTrack, TrackHero, endedOf, stepEmoji, withLastMile } from '../components/OrderTrack';
 import { DaysChip, useShopDays } from '../components/StepDays';
 import { daysLeftRange } from '@shared/step-days';
@@ -345,7 +346,7 @@ export function OrderPage() {
                     after the parcel reached the warehouse reads under the
                     warehouse tick, not above it. */}
                 <Ladder brief vars={places} steps={lotTrack!.steps} current={lotAt}
-                  history={data.order.stageHistory} days={shopDays?.steps}
+                  history={data.order.stageHistory} days={shopDays?.steps} noteView={(event) => paymentNote(order, event)}
                   ended={endedOf(order)}
                   /* Only the seller is told who moves the tracking from here:
                      for the buyer it is one journey, whoever is pushing it. */
@@ -386,7 +387,7 @@ export function OrderPage() {
                 done={data.preLot.currentStep + 1} total={preTrack.steps.length + 1}>
                 <div className="trk__ladder">
                   <Ladder brief vars={places} steps={preTrack.steps} current={data.preLot.currentStep}
-                    history={data.order.stageHistory} days={shopDays?.steps}
+                    history={data.order.stageHistory} days={shopDays?.steps} noteView={(event) => paymentNote(order, event)}
                     ended={endedOf(order)}
                     /* Only its own steps have buttons before a lot: the last mile
                        is drawn, locked, and waits for one. */
@@ -422,7 +423,7 @@ export function OrderPage() {
           ) : (
             /* In hand: no lot and no warehouse - the seller's shelf, a
                courier, and the buyer's door. */
-            <DirectTrack order={order} actFor={acts.actFor(-1)} />
+            <DirectTrack order={order} actFor={acts.actFor(-1)} noteView={(event) => paymentNote(order, event)} />
           )}
           {!endedOf(order) && <ShareTracking orderId={order.id} itemName={order.itemName} seller={seller} />}
         </div>
@@ -1176,9 +1177,9 @@ function OrderActions({ state, onDone, preOrder = null, cancelAsk = 0 }: {
   );
 }
 
-/** A seller's first ever paid sale, marked once on this device. */
-function FirstSale({ itemName }: { itemName: string }) {
-  const [show, setShow] = useState(() => firstTime('sale'));
+/** A shop's first ever paid sale - as the server counts it - marked once on this device. */
+function FirstSale({ itemName, storeId }: { itemName: string; storeId: string }) {
+  const [show, setShow] = useState(() => firstTime(`sale:${storeId}`));
   if (!show) return null;
   return (
     <SuccessMoment title="Your first sale!" confetti detail={itemName}
@@ -1297,7 +1298,7 @@ function OrderMoment({ data, state }: { data: OrderTracking; state: OrderState }
     };
     return (
       <>
-        {!pre && <FirstSale itemName={order.itemName} />}
+        {data.firstSale && <FirstSale itemName={order.itemName} storeId={order.sellerId} />}
         <MomentBanner spec={spec} title={filled ? 'It filled! Tell everyone' : 'Sold! Tell your followers'}
           note="A sale is the best advert you have. Post it to your Status - it brings the next buyer, and counts for your Grow quests." />
       </>

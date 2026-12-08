@@ -917,8 +917,25 @@ async function orderTracking(request: HttpRequest, _context: InvocationContext) 
     route && position === join - 1 && currentStepOf(lot!) < join && join < route.steps.length,
   );
 
+  // The shop's very first sale is the order whose money reached it first,
+  // pre-orders included - worked out here, so "Your first sale!" is never
+  // shown on a second sale just because this phone had not shown it yet.
+  const firstPaidAt = (entry: { payments?: readonly { at: string; kind: string; amountMinor: number }[] | null }) =>
+    (entry.payments ?? []).filter((payment) => payment.kind !== 'refund' && payment.amountMinor > 0)
+      .reduce<string | null>((first, payment) => (first === null || payment.at < first ? payment.at : first), null);
+  let firstSale = false;
+  if (stored.buyerId !== user.id && firstPaidAt(order) !== null) {
+    const sold = (await repository.listOrdersForSeller(order.sellerId))
+      .map((entry) => ({ id: entry.id, at: firstPaidAt(entry) }))
+      .filter((entry): entry is { id: string; at: string } => entry.at !== null)
+      .sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
+    firstSale = sold[0]?.id === order.id;
+  }
+
   return json(200, {
     order: orderForClient,
+    /** For the shop: this is the first order it was ever paid for. */
+    firstSale,
     stages: stagesFor(order),
     currentStage: furthestStage(order),
     preLot: {
