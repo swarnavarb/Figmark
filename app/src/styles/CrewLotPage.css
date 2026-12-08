@@ -121,3 +121,6 @@
 }
 .ctile > .cond { justify-self: center; }
 .hx-tick__count { font-family: var(--mono); font-size: var(--t-2xs); color: var(--text-dim); }
+/* A tile's button with the camera for that step's photo beside it, once pressed. */
+.ctile__step { display: grid; gap: 6px; justify-items: center; min-width: 0; }
+.ctile__step > .ctile__btn { width: 100%; }

@@ -3,12 +3,13 @@ import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { hasAnyCapability, type UserCapabilities } from '../../../shared/capabilities.js';
 import { inLot } from '../../../shared/fulfilment.js';
 import { PHOTO_AUDIENCES, type Order, type OrderPhoto, type PhotoAudience } from '../../../shared/models.js';
-import { photosFor } from '../../../shared/services.js';
+import { crewMayPress, photosFor } from '../../../shared/services.js';
+import { stepTickKey } from '../../../shared/routes.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { getPhotoStore } from '../storage/index.js';
 import { tooFast } from '../rate-limit.js';
-import { crewRolesOn, lotsStoreFor } from './fulfilment-routes.js';
+import { crewRolesOn, lotsStoreFor, routeStepsOf } from './fulfilment-routes.js';
 import { readPhoto } from './template-routes.js';
 import { deleteStepPhotos, latestPressOf, stepPhotosOf, storeStepPhoto } from './step-photos.js';
 import { error, handler, json } from './http.js';
@@ -163,13 +164,27 @@ async function updateOrderPhoto(request: HttpRequest, _context: InvocationContex
   return json(200, { photos: photosFor(saved, seat.as, user.id) });
 }
 
+/** The shop, or crew handed this button on this order's route. */
+async function mayPhotoStep(
+  request: HttpRequest, repository: Repo, user: { id: string; capabilities: UserCapabilities }, order: Order, key: string,
+): Promise<boolean> {
+  if (await lotsStoreFor(request, user, order.sellerId) === order.sellerId) {
+    return hasAnyCapability(user.capabilities, ['sell']);
+  }
+  const lot = inLot(order) ? await repository.getLot(order.sellerId, order.lotId) : null;
+  const button = (await routeStepsOf(repository, order, lot)).find((step) => stepTickKey(step) === key) ?? null;
+  const roles = await crewRolesOn(repository, user.id, order, lot);
+  return roles.some((role) => crewMayPress(lot, role, key, button?.assignee ?? null));
+}
+
 /**
  * POST /api/orders/{id}/step-photo - a photo on a step already pressed.
  *
  * `{ checkpoint, dataUrl }` puts one on that button's latest press, in place
  * of any it had; `{ checkpoint, remove: true }` takes it off. Either way a
- * replaced or removed photo is deleted from the store. The shop's alone: the
- * timeline is what the buyer reads, and the shop answers for it.
+ * replaced or removed photo is deleted from the store. The shop's, and the
+ * crew's on exactly the buttons they may press - the same rule as pressing
+ * them, since whoever was there with the parcel is who has the photo.
  */
 async function setStepPhoto(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
@@ -190,8 +205,9 @@ async function setStepPhoto(request: HttpRequest, _context: InvocationContext) {
   const repository = await getRepository();
   const order = await repository.getOrder(id);
   if (!order) return error(404, 'not_found', 'No such order.');
-  const seat = await seatOn(request, repository, user.id, user.capabilities, order);
-  if (!seat || seat.as !== 'seller') return error(403, 'forbidden', 'Only the shop adds photos to its steps.');
+  if (!await mayPhotoStep(request, repository, user, order, key)) {
+    return error(403, 'forbidden', 'Only the shop, or whoever it handed that button to, adds a photo to it.');
+  }
 
   const at = latestPressOf(order, key);
   if (at < 0) return error(409, 'not_pressed', 'Press that step first - a photo goes on a step that has happened.');
