@@ -3,9 +3,10 @@ import { nextButton } from '@shared/buttons';
 import { inLot, isDirect } from '@shared/fulfilment';
 import { useNavigate } from 'react-router-dom';
 import { ReceivedDialog } from './ReceivedDialog';
-import { StepPhotoButton, StepPhotoPick } from './StepPhoto';
+import { StepPhotoPick } from './StepPhoto';
+import { StepPhotoButton } from './StepPhotoButton';
 import type { OrderCheckpoint } from '@shared/enums';
-import type { StepPhoto } from '@shared/models';
+import type { OrderPhoto, PhotoAudience } from '@shared/models';
 import { isStopped, owedMinor } from '@shared/orders';
 import { stepButtonLabel, stepTickKey, ticksOf, type RouteStep, type StepAssignee } from '@shared/routes';
 import { ApiRequestError, api, type OrderState } from '../api';
@@ -147,8 +148,8 @@ export function useStepActs(
   vars?: Vars,
   /** Received at the origin warehouse with no lot yet: what comes next is putting it in one. */
   onNeedsLot?: () => void,
-  /** The photo on each pressed button, by tick key: the seller's to add, change or remove. */
-  stepPhotos?: Record<string, StepPhoto>,
+  /** The order's photos, the seller's view: each pressed button's camera opens its step's. */
+  photos?: { list: OrderPhoto[]; onChange: (photos: OrderPhoto[]) => void },
 ) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -164,6 +165,8 @@ export function useStepActs(
   const [handing, setHanding] = useState<RouteStep | null>(null);
   /** The optional photo picked in whichever step dialog is open, compressed. */
   const [photo, setPhoto] = useState<string | null>(null);
+  /** Who sees it: the customer to start with, as on any step photo. */
+  const [photoShowTo, setPhotoShowTo] = useState<PhotoAudience[]>(['buyer']);
 
   const order = state?.order;
   const offerUndo = useUndo();
@@ -177,7 +180,7 @@ export function useStepActs(
     setError(null);
     try {
       /* The dialog's photo goes with the press it was picked for, and never with a take-back. */
-      const withPhoto = on && photo ? { ...shipment, photo } : shipment;
+      const withPhoto = on && photo ? { ...shipment, photo, photoShowTo } : shipment;
       const result = await api.setCheckpoint(order.id, checkpoint, on, withPhoto);
       haptic(on ? 'success' : 'tap');
       const undo = result.undo;
@@ -194,6 +197,7 @@ export function useStepActs(
       setReceiving(false);
       setHanding(null);
       setPhoto(null);
+      setPhotoShowTo(['buyer']);
       await onDone();
       if (on && checkpoint === 'china_received' && !inLot(order) && !isDirect(order)) onNeedsLot?.();
     } catch (err) {
@@ -270,8 +274,8 @@ export function useStepActs(
         <StepButton step={step} state={shown} undoable={undoable && !frozen} busy={busy} vars={vars}
           onPress={() => press(step, pressed)}>
           {/* A photo of this press: optional, added or changed any time after it. */}
-          {pressed && shown === 'done' && (
-            <StepPhotoButton orderId={order!.id} checkpoint={checkpoint} photo={stepPhotos?.[checkpoint] ?? null} onDone={onDone} />
+          {pressed && shown === 'done' && photos && (
+            <StepPhotoButton orderId={order!.id} checkpoint={checkpoint} photos={photos.list} seller onChange={photos.onChange} />
           )}
           {checkpoint === 'dispatched' && dispatched && !delivered && (
             <button type="button" className="ladder__act" disabled={busy} onClick={openShipping}>
@@ -325,7 +329,7 @@ export function useStepActs(
               <input value={awb} onChange={(event) => setAwb(event.target.value)} maxLength={80}
                 placeholder="e.g. 1234567890" className="mono" />
             </label>
-            {!dispatched && <StepPhotoPick value={photo} onChange={setPhoto} disabled={busy} />}
+            {!dispatched && <StepPhotoPick value={photo} onChange={setPhoto} disabled={busy} showTo={photoShowTo} onShowTo={setPhotoShowTo} />}
             {!dispatched && (
               <span className="field__hint">
                 No AWB yet? Dispatch now and add it later.
@@ -358,7 +362,7 @@ export function useStepActs(
               <input value={awb} onChange={(event) => setAwb(event.target.value)} maxLength={80}
                 placeholder="e.g. 1234567890" className="mono" />
             </label>
-            <StepPhotoPick value={photo} onChange={setPhoto} disabled={busy} />
+            <StepPhotoPick value={photo} onChange={setPhoto} disabled={busy} showTo={photoShowTo} onShowTo={setPhotoShowTo} />
             <button type="submit" className="btn btn--block" disabled={busy}>
               {busy ? 'Saving…' : `✓ ${stepButtonLabel(handing, vars)}`}
             </button>
@@ -380,7 +384,7 @@ export function useStepActs(
                 ⚠️ <b>{formatMoney(unpaidMinor, order.currency)} is not paid yet.</b> The order stays open until it is.
               </p>
             )}
-            <StepPhotoPick value={photo} onChange={setPhoto} disabled={busy} />
+            <StepPhotoPick value={photo} onChange={setPhoto} disabled={busy} showTo={photoShowTo} onShowTo={setPhotoShowTo} />
             <button type="button" className="btn btn--block" disabled={busy}
               onClick={() => void tick('delivered', true)}>
               {busy ? 'Marking…' : 'Mark delivered'}
@@ -392,6 +396,7 @@ export function useStepActs(
 
       {receiving && (
         <ReceivedDialog itemName={order.itemName} busy={busy} photo={photo} onPhoto={setPhoto}
+          showTo={photoShowTo} onShowTo={setPhotoShowTo}
           onConfirm={() => void tick('china_received', true)}
           onClose={() => setReceiving(false)} />
       )}

@@ -56,7 +56,7 @@ const {
   lotBoardRoute, setCheckpointRoute, setCheckpointsRoute, paymentReminderRoute,
   setCrewRoute,
 } = await import(new URL('fulfilment-routes.js', apiRoot));
-const { suggestPeopleRoute, addOrderPhotoRoute, updateOrderPhotoRoute, setStepPhotoRoute } = await import(new URL('crew-routes.js', apiRoot));
+const { suggestPeopleRoute, addOrderPhotoRoute, updateOrderPhotoRoute } = await import(new URL('crew-routes.js', apiRoot));
 const { storefrontRoute, updateStorefrontRoute, storefrontPhotoRoute, regionGuessRoute, myStoresRoute, updateManagersRoute, salesRoute, sellDashboardRoute, orderStatusRoute, shopPulseRoute, payoutsRoute } =
   await import(new URL('seller-routes.js', apiRoot));
 const { answerOrdersRoute, batchListingsRoute, listDraftsRoute, saveDraftRoute, deleteDraftRoute } =
@@ -266,7 +266,6 @@ const routes = [
   ['POST', '/api/orders/:id/checkpoint', setCheckpointRoute],
   ['POST', '/api/orders/:id/photos', addOrderPhotoRoute],
   ['POST', '/api/orders/:id/photos/:photoId', updateOrderPhotoRoute],
-  ['POST', '/api/orders/:id/step-photo', setStepPhotoRoute],
   ['GET', '/api/people/suggest', suggestPeopleRoute],
   ['POST', '/api/lots', createLotRoute],
   ['GET', '/api/lots/:id/contents', lotContentsRoute],

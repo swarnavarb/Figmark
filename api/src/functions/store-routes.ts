@@ -15,7 +15,6 @@ import {
   type ServiceRequest, type Standing,
 } from '../../../shared/service-work.js';
 import type { BatteryContent, BatteryRule, ServiceFormField, StoreWarehouse } from '../../../shared/models.js';
-import { stepPhotosOf } from './step-photos.js';
 import { crewButtons, photosFor, readyGated, supplierIdOf, type CrewRole } from '../../../shared/services.js';
 import {
   currentStepOf, lotEndIndex, lotNo, lotNumberFrom, lotOffset, renderStepText, routeOf, stepTickKey, ticksOf,
@@ -1484,7 +1483,6 @@ async function crewLot(request: HttpRequest, _context: InvocationContext) {
     .filter((row) => row.role === role && row.lot.status !== 'cancelled')
     .map((row) => ({ sellerId: row.owner.id, lotId: row.lot.id, name: row.lot.name, number: lotRef(row.lot).number }));
 
-  const crewKeys = new Set(buttonsFor(lot, role).map((button) => button.key));
   return json(200, {
     role,
     roles: seats.map((row) => row.role),
@@ -1509,8 +1507,6 @@ async function crewLot(request: HttpRequest, _context: InvocationContext) {
         toStudio: jobIsLive(order.artistJob) && ['paid', 'working'].includes(order.artistJob!.status),
         photoUrl: leadPhoto.get(order.listingId) ?? null,
         photos: audience ? photosFor(order, audience, user.id) : [],
-        /* The photo on each of this person's own buttons, pressed: theirs to add or change. */
-        stepPhotos: Object.fromEntries(Object.entries(stepPhotosOf(order.stageHistory)).filter(([key]) => crewKeys.has(key))),
         // Cleared by the shop to go out; only meaningful with the gate on.
         cleared: readyGate ? Boolean(order.checkpoints?.ready_to_dispatch) : null,
         payment: seesPayment

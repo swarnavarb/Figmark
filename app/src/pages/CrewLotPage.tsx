@@ -10,7 +10,7 @@ import { ShipDialog, type Shipment } from '../components/ShipDialog';
 import { formatMoney, formatWeight } from '../format';
 import { useUndo } from '../components/Undo';
 import { OrderPhotos } from '../components/OrderPhotos';
-import { StepPhotoButton } from '../components/StepPhoto';
+import { StepPhotoButton } from '../components/StepPhotoButton';
 import { ConditionTag } from '../components/ConditionTag';
 import { shrink } from '../components/PhotoManager';
 import { useSession } from '../session';
@@ -350,7 +350,7 @@ export function CrewLotPage() {
                           );
                         })}
                         {view.buttons.map((button) => (
-                          <StepCam key={`cam-${button.key}`} item={item} button={button} label={view.buttons.length > 1} onDone={load} />
+                          <StepCam key={`cam-${button.key}`} item={item} button={button} label={view.buttons.length > 1} onPhotos={setPhotos} />
                         ))}
                       </span>
                     </article>
@@ -787,7 +787,7 @@ function HandlerParcel({ view, group, busy, me, onPress, onPhotos, onReload }: {
                     })}
                     {/* A photo on each step pressed for this order, shown to its customer on that step. */}
                     {view.buttons.map((button) => (
-                      <StepCam key={`cam-${button.key}`} item={item} button={button} label={view.buttons.length > 1 || !several} onDone={onReload} />
+                      <StepCam key={`cam-${button.key}`} item={item} button={button} label={view.buttons.length > 1 || !several} onPhotos={onPhotos} />
                     ))}
                     <OrderPhotos orderId={item.id} photos={item.photos} me={me} compact onChange={(photos) => onPhotos(item.id, photos)} />
                   </div>
@@ -892,7 +892,7 @@ function CrewTiles({ view, items, busy, onPress, onPhotos, onReload }: {
                       onClick={() => void onPress([item.id], button.key, !on)}>
                       {on ? '✓ ' : ''}{button.label}
                     </button>
-                    <StepCam item={item} button={button} text="Step photo" onDone={onReload} />
+                    <StepCam item={item} button={button} text="Step photo" onPhotos={onPhotos} />
                   </div>
                 );
               })}
@@ -906,20 +906,22 @@ function CrewTiles({ view, items, busy, onPress, onPhotos, onReload }: {
 
 /**
  * The camera beside one of this person's buttons, once pressed on this order:
- * an optional photo of that step, which its customer sees on their timeline.
+ * that step's photos, as they see them. The shop decides whether the
+ * customer sees one; until then it is theirs and the shop's.
  */
-function StepCam({ item, button, label = false, text, onDone }: {
-  /** Words of its own beside the camera, in place of the step's name. */
-  text?: string;
+function StepCam({ item, button, label = false, text, onPhotos }: {
   item: CrewItem;
   button: CrewButtonRef;
   /** Name the step beside the camera, where several cameras sit together. */
   label?: boolean;
-  onDone: () => Promise<void>;
+  /** Words of its own beside the camera, in place of the step's name. */
+  text?: string;
+  onPhotos: (id: string, photos: OrderPhoto[]) => void;
 }) {
+  const { user } = useSession();
   if (!item.ticks[button.key]) return null;
   return (
-    <StepPhotoButton orderId={item.id} checkpoint={button.key} photo={item.stepPhotos?.[button.key] ?? null}
-      label={text ?? (label ? shortLabel(button) : undefined)} onDone={onDone} />
+    <StepPhotoButton orderId={item.id} checkpoint={button.key} photos={item.photos} me={user?.id}
+      label={text ?? (label ? shortLabel(button) : undefined)} onChange={(photos) => onPhotos(item.id, photos)} />
   );
 }

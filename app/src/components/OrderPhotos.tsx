@@ -17,8 +17,14 @@ const AUDIENCE_LABEL: Record<PhotoAudience, string> = { buyer: 'Customer', suppl
  * handler. `audiences` is the choice the seller is offered: a lot with no
  * handler tagged has nobody to show the handler.
  */
-export function OrderPhotos({ orderId, photos, onChange, seller = false, audiences = ['buyer', 'supplier', 'handler'], me, readOnly = false, compact = false }: {
+export function OrderPhotos({ orderId, photos: all, onChange, seller = false, audiences = ['buyer', 'supplier', 'handler'], me, readOnly = false, compact = false, step }: {
   orderId: string;
+  /**
+   * One step's photos only, a button's tick key: what its camera opens. A
+   * photo added here is of that step - on the customer's tracking unless the
+   * shop untick Customer. Without it, every photo, each captioned with its step.
+   */
+  step?: string;
   photos: OrderPhoto[];
   onChange: (photos: OrderPhoto[]) => void;
   /** The shop: sees every photo and sets who else does. */
@@ -31,6 +37,7 @@ export function OrderPhotos({ orderId, photos, onChange, seller = false, audienc
   /** Small thumbnails and a camera-only add button, for a slim row. */
   compact?: boolean;
 }) {
+  const photos = step ? all.filter((photo) => photo.step === step) : all;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** The photo open full screen, and the thumbnail it grows out of. */
@@ -60,8 +67,9 @@ export function OrderPhotos({ orderId, photos, onChange, seller = false, audienc
         <figure key={photo.id} className="ophotos__item">
           <button type="button" className="ophotos__open" aria-label="Open photo full screen"
             onClick={(event) => setOpen({ at: photos.indexOf(photo), origin: event.currentTarget.getBoundingClientRect() })}>
-            <img src={photo.url} alt="Photo of this order" loading="lazy" />
+            <img src={photo.thumbUrl ?? photo.url} alt={photo.stepName ? `Photo: ${photo.stepName}` : 'Photo of this order'} loading="lazy" />
           </button>
+          {!step && !compact && photo.stepName && <span className="ophotos__step" title={photo.stepName}>📍 {photo.stepName}</span>}
           {seller && !compact && (
             <figcaption className="ophotos__who">
               {audiences.map((who) => (
@@ -94,14 +102,14 @@ export function OrderPhotos({ orderId, photos, onChange, seller = false, audienc
           onChange={(event) => {
             const file = event.target.files?.[0];
             event.target.value = '';
-            if (file) void run(async () => (await api.addOrderPhoto(orderId, await shrink(file))).photos);
+            if (file) void run(async () => (await api.addOrderPhoto(orderId, await shrink(file), step ? { step } : undefined)).photos);
           }} />
         <Icon name="camera" size={16} />
         {!compact && <span>{busy ? 'Saving…' : 'Photo'}</span>}
       </label>}
       {error && <span className="ophotos__error">{error}</span>}
       {open && (
-        <Lightbox photos={photos.map((photo) => photo.url)} start={open.at} origin={open.origin} royal
+        <Lightbox plain photos={photos.map((photo) => photo.url)} start={open.at} origin={open.origin} royal
           onClose={() => setOpen(null)} />
       )}
       {dialog}

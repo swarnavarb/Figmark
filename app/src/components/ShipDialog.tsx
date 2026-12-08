@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from 'react';
 import { Modal } from './ui';
 import { StepPhotoPick } from './StepPhoto';
+import type { PhotoAudience } from '@shared/models';
 
 /** `photo`: an optional photo of the press, as a compressed data URL. */
-export type Shipment = { courier?: string; awb?: string; photo?: string };
+export type Shipment = { courier?: string; awb?: string; photo?: string; photoShowTo?: PhotoAudience[] };
 
 /**
  * Courier and AWB, asked as Dispatched is pressed - on the spot, without
