@@ -199,10 +199,12 @@ export function useStepActs(
       const undo = result.undo;
       if (undo) {
         offerUndo({
-          label: `${order.itemName} updated`,
+          label: on ? `${order.itemName} updated` : `Undone: ${takingBack?.name ?? 'a step'}`,
           until: undo.until,
           undo: async () => { await api.setCheckpoint(order.id, checkpoint, !on, undefined, undo.id); },
           onUndone: () => void onDone(),
+          redo: !on,
+          onSettled: () => void onDone(),
         });
       }
       setShipping(false);
