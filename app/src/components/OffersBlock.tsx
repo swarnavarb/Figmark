@@ -41,6 +41,18 @@ function useShopLoyalty(ownerId: string, listingId?: string): ShopLoyalty | null
   return data && data.live && data.cards.length > 0 ? data : null;
 }
 
+/** Why an offer the checkout was priced without does not apply, when nothing more can be added to earn it. */
+function notApplying(offer: ListingOffer): string {
+  switch (offer.kind) {
+    case 'first_order': return 'You have ordered from this shop before';
+    case 'repeat_buyer': return 'For buyers with an order from this shop delivered';
+    case 'early_bird': return 'The early-bird spots have gone';
+    case 'prepay': return 'Applies when you pay in full';
+    case 'group_fill': return 'Applies once the group fills';
+    default: return 'Does not apply to this order';
+  }
+}
+
 /** The short line under an offer: what it takes from here, or that it is on. */
 function hintFor(offer: ListingOffer, quantity: number, priceMinor: number, short = false): string | null {
   const next = nextStepFor(offer, { items: quantity, spendMinor: priceMinor * quantity });
@@ -124,9 +136,12 @@ export function OffersBlock({ offers: given = [], priceMinor, currency, quantity
  * Everything in one sheet: each offer with what it takes and its terms, then
  * the buyer's own loyalty card, stamped in as it opens.
  */
-export function DealsSheet({ offers: given, priceMinor, currency, quantity, loyalty, mine = false, focus, onClose }: {
+export function DealsSheet({ offers: given, priceMinor, currency, quantity, loyalty, mine = false, focus, applied, onClose }: {
   offers: ListingOffer[]; priceMinor: number; currency: string; quantity: number;
-  loyalty: ShopLoyalty | null; mine?: boolean; focus?: string; onClose: () => void;
+  loyalty: ShopLoyalty | null; mine?: boolean; focus?: string;
+  /** At checkout: the offers the order was actually priced with. Only these read "Applies". */
+  applied?: readonly string[];
+  onClose: () => void;
 }) {
   const offers = offersInOrder(given);
   const body = useRef<HTMLDivElement>(null);
@@ -149,7 +164,10 @@ export function DealsSheet({ offers: given, priceMinor, currency, quantity, loya
             )}
             <ul className="dsheet__list">
               {offers.map((offer, index) => {
-                const hint = hintFor(offer, quantity, priceMinor);
+                const on = applied ? applied.includes(offer.id) : false;
+                const next = on ? null : hintFor(offer, quantity, priceMinor);
+                const off = Boolean(applied && !on && !next);
+                const hint = next ?? (off ? notApplying(offer) : null);
                 return (
                   <li key={offer.id} data-ditem={offer.id} className={`ditem${focus === offer.id ? ' is-focus' : ''}`}
                     style={{ '--i': index } as CSSProperties}>
@@ -157,7 +175,7 @@ export function DealsSheet({ offers: given, priceMinor, currency, quantity, loya
                       <span className="ditem__icon" aria-hidden="true">{ICON[offer.kind]}</span>
                       <span className="ditem__titles">
                         <b className="ditem__name">{offerLabel(offer)}</b>
-                        <span className={`ditem__state${hint ? '' : ' is-on'}`}>{hint ?? '✓ Applies'}</span>
+                        <span className={`ditem__state${off ? ' is-off' : hint ? '' : ' is-on'}`}>{hint ?? '✓ Applies'}</span>
                       </span>
                     </div>
                     <p className="ditem__sum">{offerSummary(offer)}</p>
@@ -239,6 +257,8 @@ export function CheckoutDeals({ order, quote, payingFull, onRepriced, fill = nul
 }) {
   const [open, setOpen] = useState(false);
   const loyalty = useShopLoyalty(order.sellerId, order.listingId);
+  // Pieces picked from one listing are one line of quantity 1: the offers count what was picked.
+  const items = order.pieces?.length ? order.pieces.length * order.quantity : order.quantity;
   const rules = quote.offerRules ?? [];
   const hasMore = rules.length > 0 || loyalty !== null;
   return (
@@ -261,7 +281,8 @@ export function CheckoutDeals({ order, quote, payingFull, onRepriced, fill = nul
         </button>
       )}
       {open && (
-        <DealsSheet offers={rules} priceMinor={order.unitPriceMinor} currency={quote.currency} quantity={order.quantity}
+        <DealsSheet offers={rules} priceMinor={Math.round((order.unitPriceMinor * order.quantity) / Math.max(1, items))}
+          currency={quote.currency} quantity={items} applied={(quote.appliedOffers ?? []).map((offer) => offer.offerId)}
           loyalty={loyalty} onClose={() => setOpen(false)} />
       )}
     </div>
