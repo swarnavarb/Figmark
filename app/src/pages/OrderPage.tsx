@@ -17,7 +17,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { BackBar, canGoBack } from '../components/ScrollManager';
 import { isDirect, isLotEvent } from '@shared/fulfilment';
 import { WAITING_FOR_A_LOT, lotNo, WAITING_FOR_LOT, itemLeaveIndex, renderStepText } from '@shared/routes';
-import { isOpenUnpaid, isStopped, nothingAtStake, type OrderSide } from '@shared/orders';
+import { isOpenUnpaid, isStopped, nothingAtStake, type DisputeSubject, type OrderSide } from '@shared/orders';
 import { DISPUTE_TOPIC_LABELS, reasonsFor } from '@shared/disputes';
 import { DISPUTE_REASON_LABELS, type OrderCheckpoint } from '@shared/enums';
 import type { BuyerReversalDetails, Order, SellerPaymentDetails } from '@shared/models';
@@ -944,12 +944,7 @@ function OrderActions({ state, onDone, preOrder = null, cancelAsk = 0 }: {
         </p>
       )}
 
-      {order.paymentClaim?.decision === 'denied' && state.side === 'buyer' && (
-        <p className="notice notice--warn">
-          The seller says the payment has not arrived: {order.paymentClaim.decidedReason} You can
-          send it again and tell them.
-        </p>
-      )}
+      {/* A denied payment is said once, in the status banner above, with the seller's own words. */}
 
       {/* What protection did or did not buy, once the choice has been made. */}
       {(order.paymentStatus === 'paid' || order.paymentStatus === 'refunded') && (
@@ -1388,9 +1383,17 @@ function DisputePanel({ state, raiseAsk = 0 }: {
 }) {
   const [raising, setRaising] = useState<{ subject?: string; label: string } | null>(null);
   const { order } = state;
+  // A payment the seller said never came is what the header's Dispute is
+  // about, so it opens exactly what "Dispute this" opens: the payment dispute.
+  const paymentEntry = state.disputable.find((entry) => entry.kind === 'payment_rejected') ?? null;
+  const raiseFor = (entry: DisputeSubject) => setRaising({ subject: entry.subject, label: `${order.itemName} — ${entry.label}` });
   useEffect(() => {
-    if (raiseAsk > 0) setRaising({ label: order.itemName });
-  }, [raiseAsk, order.itemName]);
+    if (raiseAsk <= 0) return;
+    if (paymentEntry) raiseFor(paymentEntry);
+    else setRaising({ label: order.itemName });
+    // Only a fresh press opens it, not the order reloading under it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [raiseAsk]);
   // Every dispute on the order, of any kind, each opening the one page it is
   // worked on.
   const raised = order.disputeLinks ?? [];
@@ -1402,7 +1405,7 @@ function DisputePanel({ state, raiseAsk = 0 }: {
         <div key={entry.subject} className="disputebar">
           <span>⚠️ {entry.label}.</span>
           <button type="button" className="btn btn--sm btn--danger"
-            onClick={() => setRaising({ subject: entry.subject, label: `${order.itemName} — ${entry.label}` })}>
+            onClick={() => raiseFor(entry)}>
             ⚖️ Dispute this
           </button>
         </div>
@@ -1427,6 +1430,7 @@ function DisputePanel({ state, raiseAsk = 0 }: {
       {/* Raising one about anything else is the Dispute button in the item card's row. */}
       {raising && (
         <RaiseDisputeModal onClose={() => setRaising(null)} orderSubject={raising.subject}
+          paymentSubject={paymentEntry?.subject}
           side={state.side ?? undefined}
           nothingPaid={orderMoney(order).paidMinor === 0}
           protectedOrder={Boolean(order.protection && (order.hold.state === 'held' || order.hold.state === 'disputed'))}
