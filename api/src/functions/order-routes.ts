@@ -965,6 +965,8 @@ async function claimPayment(request: HttpRequest, _context: InvocationContext) {
 
 /** How many replaced payment claims an order keeps, screenshots and all. */
 const PAST_CLAIMS_KEPT = 8;
+/** Room for the replaced claims' screenshots together, beside the current one's 400 KB. */
+const PAST_SCREENSHOTS_BUDGET = 800_000;
 
 /**
  * A new payment claim on the order. The one it replaces is kept on
@@ -973,6 +975,16 @@ const PAST_CLAIMS_KEPT = 8;
 function putClaim(order: Order, claim: PaymentClaim): void {
   if (order.paymentClaim) order.pastClaims = [...(order.pastClaims ?? []), order.paymentClaim].slice(-PAST_CLAIMS_KEPT);
   order.paymentClaim = claim;
+  // An order is one database item, and that stops at 2 MB: the screenshots
+  // it carries share a budget, and the oldest give way first. Their
+  // reference, amount and answer stay.
+  let room = PAST_SCREENSHOTS_BUDGET;
+  order.pastClaims = (order.pastClaims ?? []).slice().reverse().map((past) => {
+    const size = past.screenshot?.length ?? 0;
+    if (size === 0) return past;
+    if (size <= room) { room -= size; return past; }
+    return { ...past, screenshot: null };
+  }).reverse();
 }
 
 /**
@@ -1131,7 +1143,7 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
   const user = await auth.requireAuth(request);
   const repository = await getRepository();
 
-  let body: { orderIds?: string[]; amountMinor?: number; reference?: string };
+  let body: { orderIds?: string[]; amountMinor?: number; reference?: string; screenshot?: string };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -1142,6 +1154,14 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
   if (ids.length === 0) return error(400, 'no_items', 'Choose at least one item to pay towards.');
   if (ids.length > 100) return error(400, 'too_many_items', 'Up to 100 items at a time.');
   if (amountMinor <= 0) return error(400, 'invalid_amount', 'Enter an amount above zero.');
+  const screenshot = typeof body.screenshot === 'string' ? body.screenshot.trim() : '';
+  if (screenshot && !screenshot.startsWith('data:image/')) {
+    return error(400, 'invalid_screenshot', 'That does not look like an image.');
+  }
+  if (screenshot.length > MAX_SCREENSHOT_BYTES) {
+    return error(413, 'screenshot_too_large',
+      `That screenshot is ${Math.round(screenshot.length / 1000)} KB and the limit is ${MAX_SCREENSHOT_BYTES / 1000} KB. A smaller crop of the confirmation is enough.`);
+  }
 
   const selected: Order[] = [];
   // Read together, then judged in the order they were asked for.
@@ -1193,7 +1213,7 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
       const order = byId.get(line.orderId)!;
       order.paymentStatus = 'claimed';
       putClaim(order, {
-        claimedAt: now, reference, screenshot: null, decision: null, decidedAt: null, decidedReason: null,
+        claimedAt: now, reference, screenshot: screenshot || null, decision: null, decidedAt: null, decidedReason: null,
         plan: 'additional', amountMinor: line.amountMinor, batchId, batchTotalMinor: amountMinor,
         excessMinor: line.orderId === holderId ? plan.extraMinor : undefined,
       });
@@ -1206,7 +1226,7 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
       const holder = byId.get(holderId)!;
       holder.paymentStatus = 'claimed';
       putClaim(holder, {
-        claimedAt: now, reference, screenshot: null, decision: null, decidedAt: null, decidedReason: null,
+        claimedAt: now, reference, screenshot: screenshot || null, decision: null, decidedAt: null, decidedReason: null,
         plan: 'additional', amountMinor: 0, batchId, batchTotalMinor: amountMinor, excessMinor: plan.extraMinor,
       });
       note(holder, reference ? `Buyer paid directly — reference ${reference}.` : 'Buyer paid directly.', user.id);

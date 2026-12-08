@@ -8925,11 +8925,13 @@ const payMoreAndSettle = async (orderIds, amountMinor) => {
 };
 
 await check('an additional payment asks the seller before it counts, same as the first', async () => {
-  const claimed = await payMore(req({ headers: payAuth, body: { orderIds: [oA.id], amountMinor: 50_000 } }), ctx);
+  assert.equal((await payMore(req({ headers: payAuth, body: { orderIds: [oA.id], amountMinor: 50_000, screenshot: 'not an image' } }), ctx)).status, 400);
+  const claimed = await payMore(req({ headers: payAuth, body: { orderIds: [oA.id], amountMinor: 50_000, screenshot: 'data:image/png;base64,UE5H' } }), ctx);
   assert.equal(claimed.status, 200);
   assert.equal(claimed.jsonBody.method, 'direct', 'the original method is kept');
   const claimedOrder = claimed.jsonBody.orders.find((o) => o.id === oA.id);
   assert.equal(claimedOrder.paymentStatus, 'claimed');
+  assert.equal(claimedOrder.paymentClaim.screenshot, 'data:image/png;base64,UE5H', 'the screenshot goes to the seller with the claim');
   const state = (await orderState(req({ headers: auth, params: { id: oA.id } }), ctx)).jsonBody;
   assert.ok(state.actions.includes('settle_claim'), 'the seller is asked whether it arrived');
   const denied = await settleClaim(req({ headers: auth, params: { id: oA.id }, body: { accept: false, reason: 'Never landed' } }), ctx);

@@ -1,4 +1,5 @@
 import { Spinner } from '../components/Spinner';
+import { PaymentProofModal } from '../components/PaymentProof';
 import { NewLotButton } from '../components/NewLotButton';
 import { GiveMoneyPanel } from '../components/GiveMoney';
 import { CancelFlagBanner, FeeLockBanner, ProBadge, ProGate, ProOwnerProvider, usePrime, useProLocked } from '../components/Billing';
@@ -3685,6 +3686,8 @@ function OrderRow({
   const [moneyOpen, setMoneyOpen] = useState(false);
   /** The decision button last pressed: it turns a spinner while the card is busy. */
   const [pressed, setPressed] = useState<'received' | 'denied' | 'reject' | null>(null);
+  /** The claimed payment's proof - reference and screenshot - opened from its line. */
+  const [proofOpen, setProofOpen] = useState(false);
   useEffect(() => { if (!busy) setPressed(null); }, [busy]);
   const awaitingClaim = Boolean(row.claim && row.claim.decision === null);
   /* The lot's own page, the same place its Lot button on the route line opens. */
@@ -3762,10 +3765,17 @@ function OrderRow({
           </div>
         )}
 
+        {proofOpen && row.claim && (
+          <PaymentProofModal reference={row.claim.reference} claim={row.claim} currency={row.currency} onClose={() => setProofOpen(false)} />
+        )}
         {awaitingClaim && row.claim && (
           <div className="ocard__claim lrow__wide">
             💸 Customer says they paid <b>{formatMoney(row.claim.amountMinor ?? row.totalMinor, row.currency)}</b>
-            {row.claim.reference && <span className="ocard__ref"> · ref {row.claim.reference}</span>}
+            {(row.claim.reference || row.claim.screenshot) && (
+              <> · <button type="button" className="ocard__ref ocard__ref--link" onClick={() => setProofOpen(true)}>
+                {row.claim.reference ? `ref ${row.claim.reference}` : 'see screenshot'}{row.claim.reference && row.claim.screenshot ? ' 🖼' : ''}
+              </button></>
+            )}
           </div>
         )}
         {(row.canReject || awaitingClaim) && (
@@ -3894,10 +3904,17 @@ function OrderRow({
         </div>
       )}
 
+      {proofOpen && row.claim && (
+        <PaymentProofModal reference={row.claim.reference} claim={row.claim} currency={row.currency} onClose={() => setProofOpen(false)} />
+      )}
       {awaitingClaim && row.claim && (
         <div className="ocard__claim">
           💸 Customer says they paid <b>{formatMoney(row.claim.amountMinor ?? row.totalMinor, row.currency)}</b>
-          {row.claim.reference && <span className="ocard__ref"> · ref {row.claim.reference}</span>}
+          {(row.claim.reference || row.claim.screenshot) && (
+              <> · <button type="button" className="ocard__ref ocard__ref--link" onClick={() => setProofOpen(true)}>
+                {row.claim.reference ? `ref ${row.claim.reference}` : 'see screenshot'}{row.claim.reference && row.claim.screenshot ? ' 🖼' : ''}
+              </button></>
+            )}
         </div>
       )}
 
