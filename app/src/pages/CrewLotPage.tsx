@@ -10,6 +10,7 @@ import { ShipDialog, type Shipment } from '../components/ShipDialog';
 import { formatMoney, formatWeight } from '../format';
 import { useUndo } from '../components/Undo';
 import { OrderPhotos } from '../components/OrderPhotos';
+import { StepPhotoButton } from '../components/StepPhoto';
 import { ConditionTag } from '../components/ConditionTag';
 import { shrink } from '../components/PhotoManager';
 import { useSession } from '../session';
@@ -251,7 +252,7 @@ export function CrewLotPage() {
               The shop has not handed the {ROLE_LABEL[view.role].toLowerCase()} a button on this lot yet. You can still
               see the orders and add photos; ask them to choose your buttons on the lot’s Crew tab.
             </p>
-            <CrewTiles view={view} items={view.items} busy={busy} onPress={press} onPhotos={setPhotos} />
+            <CrewTiles view={view} items={view.items} busy={busy} onPress={press} onPhotos={setPhotos} onReload={load} />
           </>
         )
       ) : (
@@ -311,10 +312,10 @@ export function CrewLotPage() {
           )}
           {layout === 'tiles' ? (
             <CrewTiles view={view} items={view.items.filter((item) => filter === 'all' || view.buttons.some((button) => visible(button.key) && !item.ticks[button.key]))}
-              busy={busy} onPress={press} onPhotos={setPhotos} />
+              busy={busy} onPress={press} onPhotos={setPhotos} onReload={load} />
           ) : view.role === 'handler' ? (
             <HandlerParcels view={view} groups={shown} total={groups.length} query={query} busy={busy} me={user?.id}
-              onClear={() => { setQuery(''); setFilter('all'); }} onPress={press} onPhotos={setPhotos} />
+              onClear={() => { setQuery(''); setFilter('all'); }} onPress={press} onPhotos={setPhotos} onReload={load} />
           ) : (
           <section className="stack">
             {groups.map((group) => {
@@ -348,6 +349,9 @@ export function CrewLotPage() {
                             </button>
                           );
                         })}
+                        {view.buttons.map((button) => (
+                          <StepCam key={`cam-${button.key}`} item={item} button={button} label={view.buttons.length > 1} onDone={load} />
+                        ))}
                       </span>
                     </article>
                   ))}
@@ -386,7 +390,7 @@ function CrewShipDialog({ view, ids, button, onClose, onSave }: {
   const one = people.length === 1;
   const who = items[0]?.buyer?.name ?? 'the customer';
   return (
-    <ShipDialog awb={one} onClose={onClose} onSave={onSave}
+    <ShipDialog awb={one} photo={items.length === 1} onClose={onClose} onSave={onSave}
       {...(button && button.key !== 'dispatched'
         ? { title: '🚚 Courier & AWB', submit: `✓ ${button.label}`, hint: 'Both are optional. The customer sees what you fill in.' }
         : { hint: 'No AWB yet? Dispatch now; the shop can add it later.' })}
@@ -600,7 +604,8 @@ function HandlerSummary({ view, groups, busy, filter, onFilter, onPress }: {
 }
 
 /** The handler's customers: one section each, the customer first, then their orders. */
-function HandlerParcels({ view, groups, total, query, busy, me, onClear, onPress, onPhotos }: {
+function HandlerParcels({ view, groups, total, query, busy, me, onClear, onPress, onPhotos, onReload }: {
+  onReload: () => Promise<void>;
   view: CrewLotView;
   groups: ParcelGroup[];
   total: number;
@@ -630,7 +635,7 @@ function HandlerParcels({ view, groups, total, query, busy, me, onClear, onPress
       <ul className="hx-parcels">
         {groups.map((group) => (
           <li key={group.id}>
-            <HandlerParcel view={view} group={group} busy={busy} me={me} onPress={onPress} onPhotos={onPhotos} />
+            <HandlerParcel view={view} group={group} busy={busy} me={me} onPress={onPress} onPhotos={onPhotos} onReload={onReload} />
           </li>
         ))}
       </ul>
@@ -661,7 +666,8 @@ function gateOf(view: CrewLotView, items: CrewItem[]): { tone: 'ok' | 'warn' | '
  * 3"), and then the orders themselves - each on a slim row with its own
  * buttons when there is more than one, and a camera for a photo.
  */
-function HandlerParcel({ view, group, busy, me, onPress, onPhotos }: {
+function HandlerParcel({ view, group, busy, me, onPress, onPhotos, onReload }: {
+  onReload: () => Promise<void>;
   view: CrewLotView;
   group: ParcelGroup;
   busy: Set<string>;
@@ -779,6 +785,10 @@ function HandlerParcel({ view, group, busy, me, onPress, onPhotos }: {
                         </button>
                       );
                     })}
+                    {/* A photo on each step pressed for this order, shown to its customer on that step. */}
+                    {view.buttons.map((button) => (
+                      <StepCam key={`cam-${button.key}`} item={item} button={button} label={view.buttons.length > 1 || !several} onDone={onReload} />
+                    ))}
                     <OrderPhotos orderId={item.id} photos={item.photos} me={me} compact onChange={(photos) => onPhotos(item.id, photos)} />
                   </div>
                 </li>
@@ -815,7 +825,8 @@ function ParcelMoney({ items }: { items: CrewItem[] }) {
  * picture is the latest photo the shop shared of this very piece, or the
  * listing's; the camera on each tile adds one without leaving the grid.
  */
-function CrewTiles({ view, items, busy, onPress, onPhotos }: {
+function CrewTiles({ view, items, busy, onPress, onPhotos, onReload }: {
+  onReload: () => Promise<void>;
   view: CrewLotView;
   items: CrewItem[];
   busy: Set<string>;
@@ -875,11 +886,14 @@ function CrewTiles({ view, items, busy, onPress, onPhotos }: {
                 const on = Boolean(item.ticks[button.key]);
                 const held = heldBack(view, item, button);
                 return (
-                  <button key={button.key} type="button" className={`ctile__btn${on ? ' is-on' : ''}`} aria-pressed={on}
-                    disabled={busy.has(`${item.id}:${button.key}`) || Boolean(held)} title={held ?? undefined}
-                    onClick={() => void onPress([item.id], button.key, !on)}>
-                    {on ? '✓ ' : ''}{button.label}
-                  </button>
+                  <div key={button.key} className="ctile__step">
+                    <button type="button" className={`ctile__btn${on ? ' is-on' : ''}`} aria-pressed={on}
+                      disabled={busy.has(`${item.id}:${button.key}`) || Boolean(held)} title={held ?? undefined}
+                      onClick={() => void onPress([item.id], button.key, !on)}>
+                      {on ? '✓ ' : ''}{button.label}
+                    </button>
+                    <StepCam item={item} button={button} text="Step photo" onDone={onReload} />
+                  </div>
                 );
               })}
             </article>
@@ -887,5 +901,25 @@ function CrewTiles({ view, items, busy, onPress, onPhotos }: {
         })}
       </div>
     </>
+  );
+}
+
+/**
+ * The camera beside one of this person's buttons, once pressed on this order:
+ * an optional photo of that step, which its customer sees on their timeline.
+ */
+function StepCam({ item, button, label = false, text, onDone }: {
+  /** Words of its own beside the camera, in place of the step's name. */
+  text?: string;
+  item: CrewItem;
+  button: CrewButtonRef;
+  /** Name the step beside the camera, where several cameras sit together. */
+  label?: boolean;
+  onDone: () => Promise<void>;
+}) {
+  if (!item.ticks[button.key]) return null;
+  return (
+    <StepPhotoButton orderId={item.id} checkpoint={button.key} photo={item.stepPhotos?.[button.key] ?? null}
+      label={text ?? (label ? shortLabel(button) : undefined)} onDone={onDone} />
   );
 }

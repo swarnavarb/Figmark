@@ -74,7 +74,7 @@ function stepForCheckpoint(
  * The route steps an order is worked along: its lot's, or - before it has a
  * lot - the before-lot half of the route its listing chose.
  */
-async function routeStepsOf(
+export async function routeStepsOf(
   repository: Awaited<ReturnType<typeof getRepository>>,
   order: Order,
   lot: Lot | null,

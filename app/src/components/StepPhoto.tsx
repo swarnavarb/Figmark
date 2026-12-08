@@ -79,8 +79,10 @@ export function StepPhotoPick({ value, onChange, disabled = false }: {
  * The camera beside a step already pressed: add a photo to it, change it, or
  * take it off. A replaced or removed photo is deleted for good.
  */
-export function StepPhotoButton({ orderId, checkpoint, photo, onDone }: {
+export function StepPhotoButton({ orderId, checkpoint, photo, onDone, label }: {
   orderId: string;
+  /** Words beside the camera, where several steps' cameras sit together. */
+  label?: string;
   /** The button's tick key: a checkpoint, or `custom:<step id>`. */
   checkpoint: string;
   photo: StepPhoto | null;
@@ -108,12 +110,13 @@ export function StepPhotoButton({ orderId, checkpoint, photo, onDone }: {
 
   return (
     <>
-      <button type="button" className={`stepact__photo${photo ? ' has-photo' : ''}`}
+      <button type="button" className={`stepact__photo${photo ? ' has-photo' : ''}${label ? ' has-label' : ''}`}
         title={photo ? 'Change or remove this step\'s photo' : 'Add a photo to this step'}
-        aria-label={photo ? 'Change or remove this step\'s photo' : 'Add a photo to this step'}
+        aria-label={`${photo ? 'Change or remove the photo on' : 'Add a photo to'} ${label ?? 'this step'}`}
         onClick={() => { setPicked(null); setError(null); setOpen(true); }}>
         {/* The photo itself is on the timeline line; the button only says there is one. */}
         <Icon name="camera" size={13} />
+        {label && <span>{label}</span>}
       </button>
       {open && (
         <Modal title={photo ? 'This step\'s photo' : 'Add a photo to this step'} onClose={() => setOpen(false)}>

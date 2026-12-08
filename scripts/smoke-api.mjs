@@ -12906,7 +12906,25 @@ await check('the seller tags people, picks their buttons, gates dispatch and sha
     assert.equal((await paymentReminder(req({ headers: auth, body: { orderIds: [] } }), ctx)).status, 400);
     assert.equal((await setCheckpoint(req({ headers: auth, params: { id: order.id }, body: { checkpoint: 'india_received' } }), ctx)).status, 200);
     assert.equal((await setCheckpoint(req({ headers: auth, params: { id: order.id }, body: { checkpoint: 'ready_to_dispatch' } }), ctx)).status, 200);
-    assert.equal((await setCheckpoint(req({ headers: handlerHeaders, params: { id: order.id }, body: { checkpoint: 'dispatched' } }), ctx)).status, 200);
+    const sent = await setCheckpoint(req({ headers: handlerHeaders, params: { id: order.id }, body: { checkpoint: 'dispatched', photo: tinyPhoto('handler-step') } }), ctx);
+    assert.equal(sent.status, 200, 'the crew’s press can carry a photo too');
+
+    // The handler's step photo: on their own button, changeable by them, and on the customer's timeline.
+    const crewView = async () => (await crewLot(req({ headers: handlerHeaders, params: { sellerId: 'usr_demo', lotId: 'lot_open_24' }, query: { role: 'handler' } }), ctx))
+      .jsonBody.items.find((item) => item.id === order.id);
+    const firstShot = (await crewView()).stepPhotos.dispatched;
+    assert.ok(firstShot, 'the handler sees the photo on their pressed button');
+    assert.equal((await crewView()).stepPhotos.india_received, undefined, 'only their own buttons');
+    const buyerSees = (await orderTracking(req({ headers: buyer.headers, params: { id: order.id } }), ctx)).jsonBody.order.stageHistory;
+    assert.ok(buyerSees.some((event) => event.tick === 'dispatched' && event.photo?.blobName === firstShot.blobName), 'the customer sees it on that step');
+    const notTheirStep = await setStepPhoto(req({ headers: handlerHeaders, params: { id: order.id }, body: { checkpoint: 'india_received', dataUrl: tinyPhoto('no') } }), ctx);
+    assert.equal(notTheirStep.status, 403, 'not on a button the shop kept for itself');
+    const swapped = await setStepPhoto(req({ headers: handlerHeaders, params: { id: order.id }, body: { checkpoint: 'dispatched', dataUrl: tinyPhoto('swap') } }), ctx);
+    assert.equal(swapped.status, 200);
+    assert.equal(await (await photoStore()).publicInfo(firstShot.blobName), null, 'the replaced photo is deleted');
+    const cleared = await setStepPhoto(req({ headers: handlerHeaders, params: { id: order.id }, body: { checkpoint: 'dispatched', remove: true } }), ctx);
+    assert.equal(cleared.status, 200);
+    assert.equal(await (await photoStore()).publicInfo(swapped.jsonBody.photo.blobName), null);
 
     // A photo from the handler: theirs and the seller's until the seller shares it.
     const added = await addOrderPhoto(req({ headers: handlerHeaders, params: { id: order.id }, body: { dataUrl: tinyPhoto('crew') } }), ctx);
