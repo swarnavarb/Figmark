@@ -28,5 +28,3 @@ export function isShareCaption(text: string | null | undefined): boolean {
   return start.length > 0 && SHARE_CAPTIONS.some((pattern) => pattern.test(start));
 }
 
-/** What a share card is called where its Product DNA would be. */
-export const CARD_NOTE = 'Figmark achievement card · no Product DNA';

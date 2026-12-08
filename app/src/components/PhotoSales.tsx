@@ -5,7 +5,6 @@ import { ApiRequestError, api, type PhotoSalesResponse } from '../api';
 import { useSession } from '../session';
 import { formatMoney } from '../format';
 import type { DnaSummary } from '@shared/dna';
-import { CARD_NOTE } from '@shared/share-captions';
 import { Icon } from './Icon';
 import { Avatar, Thumb, leadPhoto } from './ui';
 
@@ -290,10 +289,10 @@ export function PhotoSales({ url, about = '', by = '', poster = null, post = nul
   // Hidden here - a share card, a drawn picture, nothing found - and the reader may turn it on.
   const staff = Boolean(user?.capabilities?.isAdmin);
   const onAdded = () => { if (url) forgetPhotoSales(url); setFound(null); setRound((n) => n + 1); };
-  // Figmark's own card - a medal, a level: certain, so nobody is asked. Its
-  // poster and staff see why it has none; only staff can turn it on, from its page.
-  const addLine = url && sales?.noDna && sales.card && (staff || (user && user.id === by))
-    ? <CardNote tone={tone} to={staff ? photoDnaHref(url, about, by, null, post) : null} onLeave={onLeave} />
+  // Figmark's own card - a medal, a level: certain, so nobody is asked and
+  // nobody sees a word about it. Staff alone get a small way to its page.
+  const addLine = url && sales?.noDna && sales.card
+    ? (staff ? <CardNote tone={tone} to={photoDnaHref(url, about, by, null, post)} onLeave={onLeave} /> : null)
     : url && sales?.noDna && sales.canAdd
       ? <AddPhotoDna url={url} tone={tone} onAdded={onAdded} />
       : null;
@@ -350,17 +349,16 @@ export function PhotoSales({ url, about = '', by = '', poster = null, post = nul
 }
 
 /**
- * Where Product DNA would be, under one of Figmark's own share cards: says
- * what it is, so its poster knows why there is none. Staff follow it to the
- * photo's page, to turn it on or tag a product after all.
+ * Staff only, under one of Figmark's own share cards: the way to the photo's
+ * page, to turn its Product DNA on or tag a product after all. Nobody else
+ * sees anything there.
  */
-export function CardNote({ tone = 'inline', to, onLeave }: { tone?: string; to: string | null; onLeave?: () => void }) {
-  const text = <><span aria-hidden="true">🏅</span> {CARD_NOTE}</>;
+export function CardNote({ tone = 'inline', to, onLeave }: { tone?: string; to: string; onLeave?: () => void }) {
   return (
     <span className={`pdna-add pdna-card pdna-add--${tone}`}>
-      {to ? (
-        <Link to={to} className="pdna-card__text" onClick={(event) => { event.stopPropagation(); onLeave?.(); }}>{text} · <u>Staff tools</u></Link>
-      ) : <span className="pdna-card__text">{text}</span>}
+      <Link to={to} className="pdna-card__text" onClick={(event) => { event.stopPropagation(); onLeave?.(); }}>
+        <Icon name="dna" size={12} /> <u>Product DNA staff tools</u>
+      </Link>
     </span>
   );
 }
