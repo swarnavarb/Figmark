@@ -52,6 +52,12 @@ export interface ShareSpec {
   storeId?: string | null;
   /** Post the picture in Figmark even when the link draws a card of its own: a medal, which the page's card cannot show. */
   postPicture?: boolean;
+  /**
+   * Where people in Figmark can take part, posted in place of the share link:
+   * a medal's board. A post in Figmark is read by people already on it, so
+   * the invite link means nothing there; this is shown as a pressable line.
+   */
+  join?: string;
 }
 
 /* ── Links ──────────────────────────────────────────────────────────────── */
@@ -227,6 +233,8 @@ export function ShareSheet({ spec, onClose }: { spec: ShareSpec; onClose: () => 
   // An item or a page is posted as its link, which the post draws as a card;
   // only a share with nothing behind its link to draw carries the picture.
   const carded = !spec.postPicture && (spec.link.to === 'item' || spec.link.to === 'page');
+  // A post in Figmark carries no invite address: only the card's own link, or where to join in.
+  const postText = carded ? text : spec.join ? `${spec.caption}\n${window.location.origin}${spec.join}` : spec.caption;
   // The picture goes up once, however many times the sharer posts it.
   const uploaded = useRef<Promise<string> | null>(null);
   const upload = useCallback(() => {
@@ -279,7 +287,7 @@ export function ShareSheet({ spec, onClose }: { spec: ShareSpec; onClose: () => 
           )}
         </div>
         {user && posting && (
-          <PostInFigmark text={text} photo={picture && !carded ? upload : undefined} onPosted={() => sent('post')} />
+          <PostInFigmark text={postText} photo={picture && !carded ? upload : undefined} onPosted={() => sent('post')} />
         )}
         {user ? (
           <p className="shs__note">Sharing counts toward today's quest. Every friend who opens your link, joins or buys earns you more.</p>

@@ -16,6 +16,7 @@ import {
 import { CompareSlider } from './CompareSlider';
 import { isAnnouncement } from '@shared/posts';
 import { conditionWords } from '@shared/enums';
+import { boardOfPath } from '@shared/boards';
 import { MentionSuggest } from './MentionSuggest';
 import { formatMoney, timeAgo } from '../format';
 import { ManagerMark } from './ManagerBadge';
@@ -975,11 +976,13 @@ export function Linked({ text }: { text: string }) {
         } catch {
           return part;
         }
-        const shown = url.replace(/^https?:\/\//, '').replace(/[?#].*$/, '');
+        // A board reads as an invitation to it, not as its address.
+        const board = inside ? boardOfPath(inside) : null;
+        const shown = board ? `${board.glyph} Join the ${board.label} board →` : url.replace(/^https?:\/\//, '').replace(/[?#].*$/, '');
         return (
           <span key={index}>
             {inside
-              ? <Link className="spost__link" to={inside} onClick={(event) => event.stopPropagation()}>{shown}</Link>
+              ? <Link className={`spost__link${board ? ' spost__link--join' : ''}`} to={inside} onClick={(event) => event.stopPropagation()}>{shown}</Link>
               : <a className="spost__link" href={url} target="_blank" rel="noopener noreferrer nofollow ugc" onClick={(event) => event.stopPropagation()}>{shown}</a>}
             {tail}
           </span>
