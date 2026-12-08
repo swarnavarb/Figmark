@@ -138,9 +138,9 @@ const {
   payRoute: payOrder, confirmRoute: confirmOrder, reviewRoute: reviewOrder,
   orderStateRoute: orderState, checkoutRoute: checkout,
   claimPaymentRoute: claimPaymentRaw, settleClaimRoute: settleClaim,
-  payMoreRoute: payMoreRaw, refundCreditRoute: refundCredit,
+  payMoreRoute: payMoreRaw, refundCreditRoute: refundCreditRaw,
   ackCreditRefundRoute: ackCreditRefund, applyCreditRoute: applyCredit, holdCreditRoute: holdCredit,
-  startRefundRoute: startRefund, myRefundsRoute: myRefunds, flagDisputeRoute: flagDispute, myDisputesRoute: myDisputes,
+  startRefundRoute: startRefundRaw, myRefundsRoute: myRefunds, flagDisputeRoute: flagDispute, myDisputesRoute: myDisputes,
   slipRefundRoute: slipRefund,
 } = await import(new URL('order-routes.js', fns));
 const { editListingRoute: editListing, deleteListingRoute: deleteListing } =
@@ -181,7 +181,7 @@ const { discardCheckoutRoute: discardCheckout } = await import(new URL('order-ro
 const {
   cancelOrderRoute: cancelOrder, freedSpotsRoute: readFreedSpots,
   requestReversalDetailsRoute: requestReversalDetails, confirmReversalDetailsRoute: confirmReversalDetails,
-  submitReversalRoute: submitReversal, ackReversalRoute: ackReversal, raiseDisputeRoute: raiseDispute,
+  submitReversalRoute: submitReversalRaw, ackReversalRoute: ackReversal, raiseDisputeRoute: raiseDispute,
 } = await import(new URL('order-routes.js', fns));
 const {
   saveReversalDetailsRoute: saveReversalDetails, reversalDetailsRoute: readReversalDetails,
@@ -327,18 +327,23 @@ const expireCampaign = async (id) => {
  * the test says otherwise (`screenshot: null` sends none).
  */
 const PAY_SHOT = 'data:image/png;base64,iVBORw0KGgo=';
-const withShot = (request) => {
+/** The same for a refund the seller sends: its screenshot, uploaded first, arrives as an address. */
+const TRANSFER_SHOT = 'https://example.com/transfer-screenshot.jpg';
+const withShot = (request, field = 'screenshot', value = PAY_SHOT) => {
   const read = request.json;
   return { ...request, json: async () => {
     const body = await read();
-    if (!body || typeof body !== 'object' || 'screenshot' in body) {
-      return body && typeof body === 'object' && body.screenshot === null ? { ...body, screenshot: undefined } : body;
+    if (!body || typeof body !== 'object' || field in body || body.inPerson === true) {
+      return body && typeof body === 'object' && body[field] === null ? { ...body, [field]: undefined } : body;
     }
-    return { ...body, screenshot: PAY_SHOT };
+    return { ...body, [field]: value };
   } };
 };
 const claimPayment = (request, context) => claimPaymentRaw(withShot(request), context);
 const payMore = (request, context) => payMoreRaw(withShot(request), context);
+const submitReversal = (request, context) => submitReversalRaw(withShot(request), context);
+const refundCredit = (request, context) => refundCreditRaw(withShot(request, 'screenshotUrl', TRANSFER_SHOT), context);
+const startRefund = (request, context) => startRefundRaw(withShot(request, 'screenshotUrl', TRANSFER_SHOT), context);
 const req = ({ headers = {}, body, query = {}, params = {}, bytes, method } = {}) => ({
   method,
   headers: new Headers(headers),
@@ -9392,8 +9397,9 @@ await check('Scenario B: cancel after payment reverses cleanly once the buyer ha
   assert.equal(state.buyerHasReversalDetails, true);
   assert.ok(state.actions.includes('submit_reversal'));
 
-  const missingProof = await submitReversal(req({ headers: auth, params: { id: orderId }, body: {} }), ctx);
+  const missingProof = await submitReversalRaw(req({ headers: auth, params: { id: orderId }, body: { reference: 'REV-TYPED-ONLY' } }), ctx);
   assert.equal(missingProof.status, 400);
+  assert.equal(missingProof.jsonBody.error, 'no_screenshot', 'a reversal carries its screenshot');
 
   const reversed = await submitReversal(req({
     headers: auth, params: { id: orderId }, body: { reference: 'REV123' },
@@ -9554,9 +9560,9 @@ await check('a cancelled paid order lands on Refunds, and part-refunds leave the
   assert.equal(listed.leftMinor, 30_000);
   assert.equal(listed.reason, 'Supplier ran out.');
 
-  const noProof = await refundCredit(req({ headers: auth, params: { id: orderId },
-    body: { creditId: listed.creditId, amountMinor: 10_000 } }), ctx);
-  assert.equal(noProof.jsonBody.error, 'no_proof', 'a transaction id or a screenshot, at least one');
+  const noProof = await refundCreditRaw(req({ headers: auth, params: { id: orderId },
+    body: { creditId: listed.creditId, amountMinor: 10_000, reference: 'UTR-TYPED-ONLY' } }), ctx);
+  assert.equal(noProof.jsonBody.error, 'no_screenshot', 'a transfer carries its screenshot; the id alone is not enough');
   const badShot = await refundCredit(req({ headers: auth, params: { id: orderId },
     body: { creditId: listed.creditId, amountMinor: 10_000, screenshotUrl: 'javascript:alert(1)' } }), ctx);
   assert.equal(badShot.jsonBody.error, 'invalid_screenshot');
@@ -9601,8 +9607,8 @@ await check('a seller can start a refund themselves, for an amount they type and
     'no amount, no refund - nothing is filled in for a fresh one');
   assert.equal((await startRefund(req({ headers: auth, params: { id: orderId }, body: { amountMinor: 5_000 } }), ctx)).status, 400,
     'and it has to say what it is for');
-  assert.equal((await startRefund(req({ headers: auth, params: { id: orderId },
-    body: { amountMinor: 5_000, reason: 'No proof' } }), ctx)).jsonBody.error, 'no_proof');
+  assert.equal((await startRefundRaw(req({ headers: auth, params: { id: orderId },
+    body: { amountMinor: 5_000, reason: 'No proof', reference: 'UTR-TYPED-ONLY' } }), ctx)).jsonBody.error, 'no_screenshot');
   assert.equal((await startRefund(req({ headers: auth, params: { id: orderId },
     body: { amountMinor: 60_000, reason: 'Too much', reference: 'X' } }), ctx)).jsonBody.error, 'too_much', 'never more than was paid');
   assert.equal((await startRefund(req({ headers: buyer.headers, params: { id: orderId },
