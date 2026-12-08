@@ -77,6 +77,7 @@
 .ditem__name { font-size: var(--t-md); line-height: 1.2; }
 .ditem__state { font-size: var(--t-xs); font-weight: 700; color: var(--gold); }
 .ditem__state.is-on { color: var(--ok); }
+.ditem__state.is-off { color: var(--text-dim); font-weight: 600; }
 .ditem__sum { margin: 0; font-size: var(--t-sm); color: var(--text-dim); }
 .ditem__tiers { width: 100%; border-collapse: collapse; font-size: var(--t-sm); }
 .ditem__tiers th, .ditem__tiers td { text-align: left; padding: 4px var(--s2); border-bottom: 1px solid var(--border); }
