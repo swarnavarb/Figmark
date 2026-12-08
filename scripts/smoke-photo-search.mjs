@@ -326,6 +326,26 @@ await check('several photos are answered in one request, in order, and an answer
   assert.equal((await photoSalesRoute(req({ body: { photos: Array(11).fill({ url: other.url }) } }), ctx)).status, 400);
 });
 
+await check('a medal card posted by a shop is not taken for the shop\'s item, even one shown on another medal card', async () => {
+  const repository = await getRepository();
+  const store = await getPhotoStore();
+  const template = (await repository.listListings({}))[0];
+  const card = (name) => new Uint8Array(readFileSync(new URL(`../test-fixtures/kind/${name}`, import.meta.url)));
+  // Every medal card has the same layout: the fingerprint reads two of them as one photo recoloured.
+  const listed = await store.upload(card('medal-card-silver.jpg'), 'image/jpeg');
+  const posted = await store.upload(card('medal-card-gold.jpg'), 'image/jpeg');
+  const now = new Date().toISOString();
+  await repository.createListing({ ...template, id: 'lst_medal_lookalike', title: 'Action figures mixed', createdAt: now, updatedAt: now,
+    privateFor: null, expiresAt: null, unlisted: false, soldCount: 0, status: 'active',
+    photos: [{ blobName: listed.blobName, url: listed.url, imageHash: null, isPrimary: true }] });
+  const body = (await photoSalesRoute(req({ body: { url: posted.url, about: 'I finished 1st on the Action figures leaderboard', by: template.sellerId } }), ctx)).jsonBody;
+  assert.equal(body.noDna, true, JSON.stringify({ own: body.own, items: body.items?.length }));
+  assert.deepEqual(body.own ?? [], []);
+  // The listing's own picture is still its own.
+  const same = (await photoSalesRoute(req({ body: { url: listed.url } }), ctx)).jsonBody;
+  assert.ok(same.items.some((item) => item.listings.some((listing) => listing.id === 'lst_medal_lookalike')));
+});
+
 await check('photos from anywhere else are not looked at', async () => {
   const outside = await photoSalesRoute(req({ body: { url: 'https://example.com/haul.jpg' } }), ctx);
   assert.equal(outside.status, 200);
