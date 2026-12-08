@@ -420,6 +420,10 @@ async function open(request: HttpRequest, _context: InvocationContext) {
   if (!reasonsFor(side).includes(reasonCode)) {
     return error(400, 'invalid_dispute', 'That reason is not one your side can give.');
   }
+  // Figmark holds this payment, so the seller cannot have turned it down.
+  if (reasonCode === 'payment_not_accepted') {
+    return error(400, 'invalid_dispute', 'Figmark is holding this payment, so it cannot be one the seller did not receive. Pick another reason.');
+  }
 
   const reason = body.reason?.trim();
   if (!reason) return error(400, 'invalid_dispute', 'Say what happened, in your own words.');

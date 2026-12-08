@@ -21,6 +21,8 @@ export interface StatusLine {
   icon: string;
   title: string;
   note?: string;
+  /** The other side's own words, quoted under the note on the order itself. */
+  quote?: { who: string; text: string } | null;
 }
 
 /** What the status line is worked out from - the same few facts on both screens. */
@@ -33,6 +35,8 @@ export interface StatusFacts {
   canPay: boolean;
   /** The seller said a claimed payment never arrived. */
   claimDenied: boolean;
+  /** What the seller wrote when they said it never arrived. */
+  claimDeniedReason?: string | null;
   outstandingMinor: number;
   currency: string;
   dispatched: boolean;
@@ -68,6 +72,7 @@ export function factsFromOrder(order: Order, actions: readonly OrderAction[]): S
     accepted: order.accepted ?? false,
     canPay: actions.includes('pay'),
     claimDenied: order.paymentClaim?.decision === 'denied' && order.paymentStatus !== 'paid',
+    claimDeniedReason: order.paymentClaim?.decision === 'denied' ? order.paymentClaim.decidedReason ?? null : null,
     outstandingMinor: orderMoney(order).outstandingMinor,
     currency: order.currency,
     dispatched: Boolean(order.checkpoints?.dispatched) || order.status === 'shipped',
@@ -174,7 +179,11 @@ export function buyerStatus(f: StatusFacts): StatusLine {
       : { tone: 'sent', icon: '📨', title: 'Payment sent', note: 'Waiting for the seller to confirm it arrived.' };
   }
   if (f.claimDenied) {
-    return { tone: 'danger', icon: '⚠️', title: 'The seller has not received your payment', note: 'Check it and send it again.' };
+    return {
+      tone: 'danger', icon: '⚠️', title: 'The seller has not accepted your payment',
+      note: 'They say it has not reached them. Pay again below and send the screenshot and transaction ID (UTR), or raise a payment dispute.',
+      quote: f.claimDeniedReason?.trim() ? { who: 'Seller', text: f.claimDeniedReason.trim() } : null,
+    };
   }
   if (f.canPay && f.accepted) {
     return { tone: 'urgent', icon: '🔔', title: 'Seller accepted — pay now!', note: 'Pay to lock it in. The seller is waiting on you.' };
@@ -290,6 +299,9 @@ export function StatusBanner({ line, compact = false, children }: {
       <span className="sbanner__text">
         <b className="sbanner__title">{line.title}</b>
         {line.note && <span className="sbanner__note">{line.note}</span>}
+        {line.quote && !compact && (
+          <span className="sbanner__quote"><b>{line.quote.who}:</b> “{line.quote.text}”</span>
+        )}
       </span>
       {children}
     </div>

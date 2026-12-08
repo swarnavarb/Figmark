@@ -24,6 +24,11 @@
 .sbanner__icon { font-size: calc(22px * var(--text-scale)); line-height: 1; flex: none; }
 .sbanner__title { font-size: var(--t-base); font-weight: var(--w-bold); color: var(--sb); letter-spacing: -0.01em; }
 .sbanner__note { font-size: var(--t-xs); color: var(--text-dim); }
+.sbanner__quote {
+  margin-top: 4px; padding: 6px 10px; border-radius: var(--r-sm);
+  background: rgba(255, 255, 255, 0.05); font-size: var(--t-xs); color: var(--text);
+  overflow-wrap: anywhere;
+}
 .sbanner--urgent {
   --sb: #FFD1D3; --sb-soft: rgba(255, 90, 95, 0.32); --sb-line: var(--coral-line);
   border-left-color: var(--coral);
