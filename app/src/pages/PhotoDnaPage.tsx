@@ -5,7 +5,7 @@ import { ApiRequestError, api, type PhotoBox, type PhotoSalesResponse } from '..
 import { BackLink } from '../components/ScrollManager';
 import { CropPic, DnaHelix, dnaHref, sequenceOf } from '../components/DnaKit';
 import { Icon } from '../components/Icon';
-import { SalesDetails, type PhotoPoster } from '../components/PhotoSales';
+import { SalesDetails, forgetPhotoSales, type PhotoPoster } from '../components/PhotoSales';
 import { PageError } from '../components/ui';
 import { formatMoney } from '../format';
 import { useSession } from '../session';
@@ -65,6 +65,26 @@ export function PhotoDnaPage() {
   const [error, setError] = useState<string | null>(null);
   const [ratio, setRatio] = useState<number | null>(null);
   const [lit, setLit] = useState<string | null>(null);
+  const staff = Boolean(user?.capabilities?.isAdmin);
+  const [deciding, setDeciding] = useState(false);
+  const [decideError, setDecideError] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
+
+  // Staff only: delete this photo's Product DNA for good, or bring it back.
+  async function decide(state: 'removed' | 'kept') {
+    if (state === 'removed' && !window.confirm('Delete the Product DNA of this photo? It goes from every post that shows it, for everybody.')) return;
+    setDeciding(true);
+    setDecideError(null);
+    try {
+      await api.decidePhotoDna(url, state);
+      forgetPhotoSales(url);
+      setReload((n) => n + 1);
+    } catch (err) {
+      setDecideError(err instanceof ApiRequestError ? err.message : 'Could not save that.');
+    } finally {
+      setDeciding(false);
+    }
+  }
 
   useEffect(() => {
     if (!url) { setError('No photo to read.'); return; }
@@ -76,10 +96,40 @@ export function PhotoDnaPage() {
       (err) => { if (live) setError(err instanceof ApiRequestError ? err.message : 'Could not read this photo.'); },
     );
     return () => { live = false; };
-  }, [url, about, by]);
+  }, [url, about, by, reload]);
 
   const title = <span className="pdnap__backtitle"><Icon name="dna" size={15} /> Product DNA</span>;
   if (error) return <main className="page"><BackLink to="/discover?lens=products" title={title} /><PageError message={error} /></main>;
+
+  const staffBar = staff && sales && (
+    <div className="pdnap__staff" role="group" aria-label="Staff">
+      <span className="pdnap__stafflabel">Staff</span>
+      {sales.noDna ? (
+        <button type="button" className="btn btn--sm" disabled={deciding} onClick={() => void decide('kept')}>
+          {deciding ? 'Saving…' : 'Bring Product DNA back'}
+        </button>
+      ) : (
+        <button type="button" className="btn btn--sm btn--danger" disabled={deciding} onClick={() => void decide('removed')}>
+          {deciding ? 'Deleting…' : 'Delete this Product DNA'}
+        </button>
+      )}
+      {decideError && <span className="notice notice--error">{decideError}</span>}
+    </div>
+  );
+
+  if (sales?.noDna) {
+    return (
+      <main className="page pdnap">
+        <BackLink to="/discover?lens=products" title={title} />
+        <div className="pdnap__none">
+          <DnaHelix rungs={5} still />
+          <h1 className="pdnap__title">No Product DNA here</h1>
+          <p className="pdnap__lede">This picture does not show a product, so it has no Product DNA.</p>
+          {staffBar}
+        </div>
+      </main>
+    );
+  }
 
   const things = sales ? thingsOf(sales) : [];
   const placed = things.filter((thing) => thing.box);
@@ -126,6 +176,7 @@ export function PhotoDnaPage() {
                 : things.length === 1 ? (things[0]!.dna?.name ?? capital(things[0]!.label ?? 'One thing'))
                   : `${things.length} things in this photo`}
           </h1>
+          {staffBar}
           {sales && (
             <p className="pdnap__lede">
               {things.length > 1 && `${named} of them ${named === 1 ? 'has' : 'have'} a Product DNA. `}

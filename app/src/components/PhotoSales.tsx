@@ -92,6 +92,14 @@ function askable(url: string): boolean {
   return url.startsWith('/api/photos/') || url.startsWith('https://');
 }
 
+/** Forget every answer about this photo: staff just changed its Product DNA. */
+export function forgetPhotoSales(url: string): void {
+  for (const key of [...answers.keys()]) if (key.startsWith(`${url}\n`)) answers.delete(key);
+  const kept = readKept();
+  for (const key of Object.keys(kept)) if (key.startsWith(`${url}\n`)) delete kept[key];
+  try { sessionStorage.setItem(STORE_KEY, JSON.stringify(kept)); } catch { /* memory is enough */ }
+}
+
 function salesFor(url: string, about: string, by: string): Promise<PhotoSalesResponse | null> {
   if (!askable(url)) return Promise.resolve(null);
   const key = `${url}\n${about}\n${by}`;
@@ -264,7 +272,7 @@ export function PhotoSales({ url, about = '', by = '', poster = null, onLeave, t
   const { user } = useSession();
   const own = sales?.own ?? [];
   // Somebody else's photo with nothing of theirs on it: they can be asked.
-  const askable = Boolean(poster?.handle && by && user?.id !== by && own.length === 0);
+  const askable = Boolean(poster?.handle && by && user?.id !== by && own.length === 0 && !sales?.noDna);
   const any = Boolean(sales && (own.length > 0 || sales.items.length > 0 || sales.likely.length > 0
     || sales.probable.length > 0 || (sales.things?.length ?? 0) > 0));
   const line = sales ? (askable ? [any ? summary(sales) : '', `Ask ${poster!.name.split(' ')[0]}`].filter(Boolean).join(' · ') : barLine(sales, poster)) : '';
