@@ -9,6 +9,7 @@ import { EmptyState, ErrorNotice, Icon, Thumb } from '../components/ui';
 import { ShipDialog, type Shipment } from '../components/ShipDialog';
 import { formatMoney, formatWeight } from '../format';
 import { useUndo } from '../components/Undo';
+import { UndoStepDialog } from '../components/UndoStepDialog';
 import { OrderPhotos } from '../components/OrderPhotos';
 import { StepPhotoButton } from '../components/StepPhotoButton';
 import { ConditionTag } from '../components/ConditionTag';
@@ -80,6 +81,29 @@ export function CrewLotPage() {
 
   /** The orders waiting on a courier and AWB before they are marked dispatched. */
   const [shipping, setShipping] = useState<{ ids: string[]; key: string } | null>(null);
+  /** A press being taken back: asked first. `pending` while every one of them is inside its three minutes. */
+  const [takingBack, setTakingBack] = useState<{ ids: string[]; key: string; pending: boolean } | null>(null);
+
+  /** This item's press of `key`, while it is still inside its three minutes. */
+  function pendingFor(id: string, key: string) {
+    const pressed = view?.items.find((item) => item.id === id)?.pending?.[key];
+    return pressed && Date.parse(pressed.until) > Date.now() ? pressed : null;
+  }
+
+  /** Taken back, once they said yes: inside its three minutes with no trace, after them as an undo of its own. */
+  async function takeBack(asked: { ids: string[]; key: string; pending: boolean }) {
+    const quiet = Object.fromEntries(asked.ids.flatMap((id) => {
+      const pending = pendingFor(id, asked.key);
+      return pending ? [[id, pending.id]] : [];
+    }));
+    // The three minutes ran out while it was open: say what happens now, and ask again.
+    if (asked.pending && Object.keys(quiet).length < asked.ids.length) {
+      setTakingBack({ ...asked, pending: false });
+      return;
+    }
+    setTakingBack(null);
+    await save(asked.ids, asked.key, false, undefined, quiet);
+  }
 
   /**
    * Press (or take back) one button on some items. Dispatched asks first for
@@ -87,6 +111,11 @@ export function CrewLotPage() {
    * gets their tracking with the news.
    */
   async function press(ids: string[], key: string, on: boolean) {
+    // Taking a press back asks first, saying whether the customer will see it.
+    if (!on) {
+      setTakingBack({ ids, key, pending: ids.every((id) => pendingFor(id, key)) });
+      return;
+    }
     /* Dispatched, and any step the route marked as a hand-over, ask for the
        courier and AWB first - the customer reads them on that step. */
     if (on && (key === 'dispatched' || view?.buttons.some((button) => button.key === key && button.courier))) {
@@ -97,7 +126,7 @@ export function CrewLotPage() {
   }
 
   /** Save one button on some items, and show it at once. */
-  async function save(ids: string[], key: string, on: boolean, shipment?: Shipment) {
+  async function save(ids: string[], key: string, on: boolean, shipment?: Shipment, undoOf: Record<string, string> = {}) {
     if (!view) return;
     const tags = ids.map((id) => `${id}:${key}`);
     setBusy((current) => new Set([...current, ...tags]));
@@ -107,7 +136,7 @@ export function CrewLotPage() {
     setError(null);
     try {
       for (const id of ids) {
-        const result = await api.setCheckpoint(id, key, on, shipment);
+        const result = await api.setCheckpoint(id, key, on, shipment, undoOf[id]);
         if (ids.length === 1 && result.undo) {
           const undo = result.undo;
           offerUndo({
@@ -362,6 +391,28 @@ export function CrewLotPage() {
           )}
         </>
       )}
+
+      {takingBack && (() => {
+        const button = view.buttons.find((entry) => entry.key === takingBack.key);
+        const items = view.items.filter((item) => takingBack.ids.includes(item.id));
+        // Only the handler knows who the customers are; everyone else says it by order.
+        const names = [...new Set(items.flatMap((item) => (item.buyer ? [item.buyer.name] : [])))];
+        const who = names.length === 1 ? names[0]! : items.length === 1 ? 'the customer'
+          : names.length > 1 ? `each of the ${names.length} customers` : 'each order’s customer';
+        const shots = items.reduce((sum, item) => sum + item.photos.filter((photo) => photo.step === takingBack.key).length, 0);
+        return (
+          <UndoStepDialog name={button?.step || button?.label || 'This step'} pending={takingBack.pending} who={who}
+            busy={takingBack.ids.some((id) => busy.has(`${id}:${takingBack.key}`))}
+            extra={(items.length > 1 || shots > 0) && (
+              <p className="field__hint" style={{ margin: 0 }}>
+                {items.length > 1 && `On all ${items.length} orders. `}
+                {shots > 0 && `📷 ${shots === 1 ? 'Its photo is' : `The step's ${shots} photos are`} deleted too.`}
+              </p>
+            )}
+            onConfirm={() => void takeBack(takingBack)}
+            onClose={() => setTakingBack(null)} />
+        );
+      })()}
 
       {shipping && (
         <CrewShipDialog view={view} ids={shipping.ids} button={view.buttons.find((button) => button.key === shipping.key) ?? null}
