@@ -124,7 +124,7 @@ export function OrderPage() {
   // Opened from an order card's Dispatched or Delivered button: that press asks first, here.
   /* The lot's countries fill {origin} and {destination} in the steps and on the buttons. */
   const places = data?.route ? { origin: data.route.originCountry, destination: data.route.destinationCountry } : undefined;
-  const acts = useStepActs(state, load, arrived?.act ?? null, places);
+  const acts = useStepActs(state, load, arrived?.act ?? null, places, () => setChanging(true));
   /* How long each step usually takes, measured by the system - the same
      ranges for the buyer and the seller. */
   const shopDays = useShopDays(data?.order.sellerId ?? state?.order.sellerId ?? null);

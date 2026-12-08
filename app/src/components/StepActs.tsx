@@ -143,12 +143,14 @@ export function useStepActs(
   opening?: OrderCheckpoint | null,
   /** The lot's countries, for the words on the buttons. */
   vars?: Vars,
+  /** Received at the origin warehouse with no lot yet: what comes next is putting it in one. */
+  onNeedsLot?: () => void,
 ) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [shipping, setShipping] = useState(false);
   const [asking, setAsking] = useState(false);
-  /** The warehouse button pressed with no lot yet: asking where, or to put it in one. */
+  /** The warehouse button pressed with no lot yet: asking whether it really arrived. */
   const [receiving, setReceiving] = useState(false);
   const navigate = useNavigate();
   const opened = useRef(false);
@@ -184,6 +186,7 @@ export function useStepActs(
       setReceiving(false);
       setHanding(null);
       await onDone();
+      if (on && checkpoint === 'china_received' && !inLot(order) && !isDirect(order)) onNeedsLot?.();
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
     } finally {
@@ -248,7 +251,10 @@ export function useStepActs(
       const { state: shown, undoable } = buttonStateAt(steps, index, current, at.next, pressedNow);
       /* Undoing is not offered where it would undo something else too: a
          dispatch once delivered, a delivery the buyer has already confirmed. */
-      const frozen = pressed && ((checkpoint === 'dispatched' && delivered) || (checkpoint === 'delivered' && (received || released)));
+      /* Received at the origin warehouse with no lot yet: the undo bar takes
+         it back for three minutes, and after that the way on is a lot. */
+      const frozen = pressed && ((checkpoint === 'dispatched' && delivered) || (checkpoint === 'delivered' && (received || released))
+        || (checkpoint === 'china_received' && !inLot(order!) && !isDirect(order!)));
       return (
         <StepButton step={step} state={shown} undoable={undoable && !frozen} busy={busy} vars={vars}
           onPress={() => press(step, pressed)}>
@@ -368,8 +374,7 @@ export function useStepActs(
 
       {receiving && (
         <ReceivedDialog itemName={order.itemName} busy={busy}
-          onLot={() => navigate(`/shop?tab=lots&spotlight=new&file=${encodeURIComponent(order.id)}`)}
-          onPick={(label) => void tick('china_received', true, { label })}
+          onConfirm={() => void tick('china_received', true)}
           onClose={() => setReceiving(false)} />
       )}
 
