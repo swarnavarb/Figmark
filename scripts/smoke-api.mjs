@@ -137,8 +137,8 @@ const { resetRateLimits } = await import(new URL('../rate-limit.js', fns));
 const {
   payRoute: payOrder, confirmRoute: confirmOrder, reviewRoute: reviewOrder,
   orderStateRoute: orderState, checkoutRoute: checkout,
-  claimPaymentRoute: claimPayment, settleClaimRoute: settleClaim,
-  payMoreRoute: payMore, refundCreditRoute: refundCredit,
+  claimPaymentRoute: claimPaymentRaw, settleClaimRoute: settleClaim,
+  payMoreRoute: payMoreRaw, refundCreditRoute: refundCredit,
   ackCreditRefundRoute: ackCreditRefund, applyCreditRoute: applyCredit, holdCreditRoute: holdCredit,
   startRefundRoute: startRefund, myRefundsRoute: myRefunds, flagDisputeRoute: flagDispute, myDisputesRoute: myDisputes,
   slipRefundRoute: slipRefund,
@@ -322,6 +322,23 @@ const expireCampaign = async (id) => {
     preOrder: { ...listing.preOrder, cutoffAt: new Date(Date.now() - 1000).toISOString() },
   });
 };
+/**
+ * A payment's screenshot is required, so every claim here carries one unless
+ * the test says otherwise (`screenshot: null` sends none).
+ */
+const PAY_SHOT = 'data:image/png;base64,iVBORw0KGgo=';
+const withShot = (request) => {
+  const read = request.json;
+  return { ...request, json: async () => {
+    const body = await read();
+    if (!body || typeof body !== 'object' || 'screenshot' in body) {
+      return body && typeof body === 'object' && body.screenshot === null ? { ...body, screenshot: undefined } : body;
+    }
+    return { ...body, screenshot: PAY_SHOT };
+  } };
+};
+const claimPayment = (request, context) => claimPaymentRaw(withShot(request), context);
+const payMore = (request, context) => payMoreRaw(withShot(request), context);
 const req = ({ headers = {}, body, query = {}, params = {}, bytes, method } = {}) => ({
   method,
   headers: new Headers(headers),
@@ -2842,12 +2859,12 @@ const directOrder = (await createOrder(req({
   headers: directAuth, body: { listingId: directListing.jsonBody.listing.id, quantity: 1 },
 }), ctx)).jsonBody.order;
 
-await check('a claim needs proof, not just a button press', async () => {
-  const empty = await claimPayment(req({
-    headers: directAuth, params: { id: directOrder.id }, body: {},
-  }), ctx);
-  assert.equal(empty.status, 400);
-  assert.equal(empty.jsonBody.error, 'no_proof');
+await check('a claim needs a screenshot, not just a button press or a typed reference', async () => {
+  for (const body of [{}, { reference: 'UTR-TYPED-ONLY' }]) {
+    const bare = await claimPaymentRaw(req({ headers: directAuth, params: { id: directOrder.id }, body }), ctx);
+    assert.equal(bare.status, 400);
+    assert.equal(bare.jsonBody.error, 'no_screenshot');
+  }
 });
 
 await check('a screenshot that is not an image is refused', async () => {
@@ -2865,7 +2882,7 @@ await check('an oversized screenshot is refused with its actual size', async () 
     body: { screenshot: `data:image/jpeg;base64,${'A'.repeat(500_000)}` },
   }), ctx);
   assert.equal(huge.status, 413);
-  assert.match(huge.jsonBody.message, /KB and the limit is/);
+  assert.match(huge.jsonBody.message, /KB even compressed, and the limit is/);
 });
 
 await check('only the buyer can say they have paid', async () => {
@@ -8926,6 +8943,9 @@ const payMoreAndSettle = async (orderIds, amountMinor) => {
 
 await check('an additional payment asks the seller before it counts, same as the first', async () => {
   assert.equal((await payMore(req({ headers: payAuth, body: { orderIds: [oA.id], amountMinor: 50_000, screenshot: 'not an image' } }), ctx)).status, 400);
+  const bare = await payMore(req({ headers: payAuth, body: { orderIds: [oA.id], amountMinor: 50_000, reference: 'UTR-ONLY', screenshot: null } }), ctx);
+  assert.equal(bare.status, 400, 'a direct payment needs its screenshot');
+  assert.equal(bare.jsonBody.error, 'no_screenshot');
   const claimed = await payMore(req({ headers: payAuth, body: { orderIds: [oA.id], amountMinor: 50_000, screenshot: 'data:image/png;base64,UE5H' } }), ctx);
   assert.equal(claimed.status, 200);
   assert.equal(claimed.jsonBody.method, 'direct', 'the original method is kept');
@@ -9620,6 +9640,28 @@ await check('somebody else’s refunds are not on your list', async () => {
 
 /* ── disputes: the record of "I paid, they say it never came" ───────────── */
 console.log('\ndisputes');
+
+await check('a direct payment needs its screenshot, and a big one is compressed before it is kept', async () => {
+  const listed = await createListing(req({ headers: auth, body: { title: 'Screenshot Proof Item', priceMinor: 7_000, quantityAvailable: 2 } }), ctx);
+  const buyer = await newBuyer('Screenshot Proof Buyer');
+  const orderId = (await createOrder(req({ headers: buyer.headers, body: { listingId: listed.jsonBody.listing.id } }), ctx)).jsonBody.order.id;
+  const bare = await claimPaymentRaw(req({ headers: buyer.headers, params: { id: orderId }, body: { reference: 'UTR-NO-SHOT' } }), ctx);
+  assert.equal(bare.status, 400);
+  assert.equal(bare.jsonBody.error, 'no_screenshot');
+  // A phone photo sent as it is: noisy, 700 px, high quality - far over what is kept.
+  const { encodeJpeg } = await import(new URL('../storage/compress.js', fns));
+  const side = 700;
+  const data = new Uint8Array(side * side * 4);
+  for (let i = 0; i < data.length; i += 1) data[i] = (i * 2654435761) >>> 24;
+  const big = Buffer.from(encodeJpeg({ data, width: side, height: side }, 95));
+  assert.ok(big.byteLength > 150 * 1024, `the test photo is big (${big.byteLength})`);
+  const claimed = await claimPaymentRaw(req({ headers: buyer.headers, params: { id: orderId },
+    body: { screenshot: `data:image/jpeg;base64,${big.toString('base64')}` } }), ctx);
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.jsonBody));
+  const kept = (await (await getRepository()).getOrder(orderId)).paymentClaim.screenshot;
+  const keptBytes = Buffer.from(kept.split(',')[1], 'base64').byteLength;
+  assert.ok(keptBytes <= 150 * 1024 && keptBytes < big.byteLength, `compressed: ${big.byteLength} -> ${keptBytes}`);
+});
 
 await check('the header Dispute with "Payment dispute" raises the same record as "Dispute this"', async () => {
   const listed = await createListing(req({ headers: auth, body: { title: 'Payment Dispute Item', priceMinor: 9_000, quantityAvailable: 2 } }), ctx);
