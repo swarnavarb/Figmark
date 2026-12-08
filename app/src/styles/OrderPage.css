@@ -30,11 +30,26 @@
 .disputebar--done:hover { color: var(--text); }
 .buyway[class*='buyway--']::after {
   content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  background: radial-gradient(120% 90% at 10% 0%, rgba(255, 255, 255, 0.22), transparent 58%);
+  background: radial-gradient(120% 100% at 0% 0%, rgba(255, 255, 255, 0.28), transparent 55%);
 }
+/* A slow sheen crossing each button in turn, so the two read as the live choices on the screen. */
+.buyway[class*='buyway--']::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(105deg, transparent 38%, rgba(255, 255, 255, 0.32) 50%, transparent 62%);
+  transform: translateX(-110%);
+  animation: bw-sheen 4.2s cubic-bezier(0.4, 0, 0.2, 1) infinite; animation-delay: calc(1.2s + var(--i, 0) * 0.5s);
+}
+@keyframes bw-sheen { 0% { transform: translateX(-110%); } 32%, 100% { transform: translateX(110%); } }
+.buyway[class*='buyway--']:disabled::before { animation: none; }
 .buyway__icon {
-  display: grid; place-items: center; width: 36px; height: 36px; flex: none;
-  border-radius: var(--r-pill); background: rgba(255, 255, 255, 0.22);
+  display: grid; place-items: center; width: 44px; height: 44px; flex: none;
+  border-radius: 14px; background: rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35), 0 4px 10px rgba(0, 0, 0, 0.12);
+  transition: transform 220ms var(--lp-ease);
+}
+.buyway__go {
+  display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.22); transition: transform 220ms var(--lp-ease), background 220ms;
 }
 .buyway__text { display: grid; gap: 2px; min-width: 0; }
 .buyway__adv { margin: 0; padding: var(--s3) 14px; font-size: var(--t-sm); }
@@ -90,14 +105,25 @@
 .buyway:disabled { opacity: 0.55; cursor: not-allowed; }
 .buyway__headrow { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); flex-wrap: wrap; }
 .buyway__head { font-family: var(--display); font-size: var(--t-lg); font-weight: var(--w-bold); }
-.buyway[class*='buyway--']:hover:not(:disabled) { transform: translateY(-3px); box-shadow: 0 16px 34px var(--bw-glow); background: var(--bw-grad); }
-.buyway[class*='buyway--']:active:not(:disabled) { transform: scale(0.98); }
-.buyway[class*='buyway--'].is-on { box-shadow: 0 0 0 3px #fff, 0 16px 34px var(--bw-glow); background: var(--bw-grad); }
+@media (hover: hover) {
+  .buyway[class*='buyway--']:hover:not(:disabled) {
+    transform: translateY(-2px); background: var(--bw-grad);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 -2px 0 rgba(0, 0, 0, 0.18), 0 14px 30px var(--bw-glow);
+  }
+  .buyway[class*='buyway--']:hover:not(:disabled) .buyway__go { transform: translateX(3px); background: rgba(255, 255, 255, 0.34); }
+  .buyway[class*='buyway--']:hover:not(:disabled) .buyway__icon { transform: rotate(-6deg) scale(1.05); }
+}
+.buyway[class*='buyway--']:active:not(:disabled) { transform: scale(0.97); transition-duration: 90ms; }
+.buyway[class*='buyway--'].is-on {
+  background: var(--bw-grad);
+  box-shadow: 0 0 0 2px var(--bg, #0b0f1a), 0 0 0 4px rgba(255, 255, 255, 0.9), 0 14px 30px var(--bw-glow);
+}
+.buyway[class*='buyway--'].is-on .buyway__go { transform: rotate(90deg); }
 .buyway[class*='buyway--']:disabled { filter: grayscale(0.8); }
 .buyway--sea  { --bw-grad: var(--grad-sea);  --bw-glow: rgba(6, 214, 231, 0.3); }
 .buyway--cool { --bw-grad: var(--grad-cool); --bw-glow: rgba(124, 58, 237, 0.35); }
-.buyway[class*='buyway--'] .buyway__title { font-size: var(--t-md); font-weight: var(--w-bold); }
-.buyway[class*='buyway--'] .buyway__price { font-size: var(--t-md); font-weight: var(--w-bold); }
+.buyway[class*='buyway--'] .buyway__title { font-size: var(--t-md); font-weight: var(--w-bold); letter-spacing: -0.01em; }
+.buyway[class*='buyway--'] .buyway__price { font-size: var(--t-lg); font-weight: var(--w-bold); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .buyway[class*='buyway--'] .buyway__note { color: rgba(255, 255, 255, 0.88); line-height: 1.3; }
 .buyway[class*='buyway--'] .buyway__note a { color: #fff; text-decoration: underline; }
 .trk-photos { margin-top: 14px; }

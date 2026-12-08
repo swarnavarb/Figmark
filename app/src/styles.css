@@ -6979,11 +6979,11 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 
 /* ── Checkout: the three ways to buy, as gradient buttons ────────────── */
 .buyway[class*='buyway--'] {
-  position: relative; isolation: isolate; overflow: hidden; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px;
-  min-height: 60px; padding: 10px var(--s4) 10px 12px; border: 0; border-radius: var(--r-pill); color: #fff; background: var(--bw-grad);
-  box-shadow: 0 6px 16px var(--bw-glow);
+  position: relative; isolation: isolate; overflow: hidden; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 12px;
+  min-height: 68px; padding: 12px 14px 12px 12px; border: 0; border-radius: 22px; color: #fff; background: var(--bw-grad);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 -2px 0 rgba(0, 0, 0, 0.18), 0 8px 22px var(--bw-glow);
   animation: lp-pop 520ms var(--lp-bounce) both; animation-delay: calc(var(--i, 0) * 90ms);
-  transition: transform var(--spring-bouncy-dur) var(--spring-bouncy), box-shadow var(--dur-2) var(--lp-ease), filter var(--dur-2);
+  transition: transform 160ms var(--lp-ease), box-shadow var(--dur-2) var(--lp-ease), filter var(--dur-2);
 }
 .seg--vivid button { transition: background var(--dur-2) var(--lp-ease), color var(--dur-2), transform var(--spring-bouncy-dur) var(--spring-bouncy); }
 .seg--vivid button:active { transform: scale(0.97); }
@@ -6996,7 +6996,7 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 
 @media (prefers-reduced-motion: reduce) {
   .lp .rise, .dtile, .urgency, .urgency::after, .urgency__pulse, .lpclock__num, .gallery, .lightbox--royal,
-  .buyway[class*='buyway--'], .lp .trk, .lp .trk__bar span, .lp .ladder__row,
+  .buyway[class*='buyway--'], .buyway[class*='buyway--']::before, .lp .trk, .lp .trk__bar span, .lp .ladder__row,
   .fillring__bar,  .revcard, .canopy, .storefront__open i { animation: none; }
   .gallery__img, .gallery__thumb, .dtile, .buyway[class*='buyway--'], .buybox__buy { transition: none; }
 }
