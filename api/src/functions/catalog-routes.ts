@@ -820,11 +820,14 @@ async function photoSales(request: HttpRequest, _context: InvocationContext) {
     asks.push(ask);
   }
 
-  const vision = visionAvailable();
-  // Photos with no Product DNA - a share card, nothing to buy, or deleted by
+  // Photos are read on Figmark's own servers, from their pixels: no outside AI.
+  const vision = false;
+  // Photos with no Product DNA - a share card, a drawn picture, or deleted by
   // staff - are not looked at at all.
   const gates = await Promise.all(asks.map((ask) => (ask.name ? photoDnaRecord(repository, ask.name) : null)));
   const shut = asks.map((_, at) => blocksDna(gates[at]?.state));
+  // The poster or staff turned it on: it shows whatever the scan finds, even nothing.
+  const forced = asks.map((_, at) => gates[at]?.state === 'added' || gates[at]?.state === 'kept');
   const viewer = asks.some((ask) => ask.name) ? await auth.getCurrentUser(request) : null;
   // Opening a photo somebody already opened costs nothing; reading a new one may be a call to Claude.
   for (const [at, ask] of asks.entries()) {
@@ -835,12 +838,22 @@ async function photoSales(request: HttpRequest, _context: InvocationContext) {
 
   const catalogue = asks.some((ask) => ask.name) ? await everyListing(repository) : [];
   const read = await Promise.all(asks.map((ask, at) => (ask.name && !shut[at] ? findSales(ask.name, catalogue, ask.about, ask.by) : null)));
-  // What the scanner made of each: nothing to buy closes the photo; a doubt goes to staff.
+  // What the scanner made of each: a drawn picture closes the photo; nothing
+  // found hides it; a doubt goes to staff. The poster or staff can turn it on.
   await Promise.all(read.map(async (entry, at) => {
-    if (!entry || entry.product === 'yes') return;
+    if (!entry || entry.product === 'yes' || forced[at]) return;
+    if (entry.product === 'empty') { shut[at] = true; return; }
     const ask = asks[at]!;
     const record = await noteScan(repository, ask.name!, ask.url, entry.product, entry.productWhy, ask.about, ask.by).catch(() => null);
     if (blocksDna(record?.state)) shut[at] = true;
+  }));
+  // Who may turn a hidden photo's Product DNA on: staff, and whoever posted the photo - unless staff took it off.
+  const staff = Boolean(viewer?.capabilities.isAdmin);
+  const canAdd = await Promise.all(asks.map(async (ask, at) => {
+    if (!shut[at] || !viewer || !ask.name) return false;
+    if (staff) return true;
+    if (gates[at]?.state === 'removed') return false;
+    return (await (await getPhotoStore()).publicInfo(ask.name).catch(() => null))?.uploadedBy === viewer.id;
   }));
   const found = read.map((entry, at) => (shut[at] ? null : entry));
   const answered = found.filter((entry): entry is PhotoSales => entry !== null);
@@ -915,7 +928,8 @@ async function photoSales(request: HttpRequest, _context: InvocationContext) {
       photoThings = scanned;
     }
   }
-  const reply = (entry: PhotoSales | null, by: string | null, at: number) => (!entry ? { things: [], items: [], sellers: [], likely: [], probable: [], own: [], vision, noDna: shut[at] } : {
+  const reply = (entry: PhotoSales | null, by: string | null, at: number) => (!entry ? { things: [], items: [], sellers: [], likely: [], probable: [], own: [], vision, noDna: shut[at], canAdd: canAdd[at], dnaOn: forced[at] } : {
+    dnaOn: forced[at],
     own: ownOf(entry, by),
     things: photoThings ?? entry.things,
     items: entry.items.map((item) => ({

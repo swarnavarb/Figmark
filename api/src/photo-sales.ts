@@ -5,10 +5,13 @@ import { isExpired } from '../../shared/payments.js';
 import type { RegionBox } from '../../shared/models.js';
 import { isFingerprinted, overlapOfBoxes, printsFor, printsOfPixels, storedPrints, type Prints } from './image-hash.js';
 import { describedScore, onlyAlike, pictureLooksEach, pictureScore, type LearnedHash, type PictureLook } from './photo-search.js';
-import { thingsInPhoto } from './photo-things.js';
+import { thingsInPhoto, type ServerThing } from './photo-things.js';
+import { readingOrder } from '../../shared/photo-things.js';
 import { decodeJpeg, type Raw } from './storage/compress.js';
 import { getPhotoStore } from './storage/index.js';
-import { visionAvailable, type PhotoContents, type PhotoDescription } from './vision.js';
+import type { PhotoDescription } from './vision.js';
+import { readPicture, sharpSubject, type PictureKind, type PictureReading } from './photo-kind.js';
+import { focusOf, inFocus } from '../../shared/photo-scan.js';
 
 /**
  * Where the things in a photo are, or were, for sale.
@@ -84,10 +87,11 @@ export interface PhotoThing {
 
 /**
  * Whether the photo holds anything to buy at all, as the scan read it: `no`
- * for a designed graphic, a share card, a screenshot - Product DNA is never
- * offered on those - and `doubt` when it could not tell, for staff to look at.
+ * for a drawn picture - a share card, a screenshot, a badge - which never
+ * carries Product DNA; `empty` for a photo in which nothing was found; and
+ * `doubt` when the scan could not tell photo from drawing, for staff to look at.
  */
-export type ProductVerdict = 'yes' | 'no' | 'doubt';
+export type ProductVerdict = 'yes' | 'no' | 'empty' | 'doubt';
 
 export interface PhotoSales {
   product: ProductVerdict;
@@ -176,7 +180,7 @@ function hasSold(listing: Listing): boolean {
  */
 const readings = new Map<string, Promise<ScannedItem[] | null>>();
 /** What kind of picture each read photo is, by blob name: kept beside its reading. */
-const verdicts = new Map<string, { contents: PhotoContents; why: string }>();
+const verdicts = new Map<string, { kind: PictureKind; why: string }>();
 const READINGS_MAX = 5_000;
 
 /** A thing found in a photo: what was read for it - nothing, for one only seen - and its own fingerprint. */
@@ -187,52 +191,78 @@ const UNNAMED_MAX = 12;
 /** Things fingerprinted one by one per photo, at most. */
 const PRINTED_MAX = 30;
 
-/** Whether looking at this photo again would cost nothing - no call to Claude to make, or already made. */
-export function alreadyRead(blobName: string, vision: boolean): boolean {
-  return !vision || readings.has(blobName);
+/** Whether looking at this photo again would cost nothing: it is read on Figmark's own servers, so always. */
+export function alreadyRead(_blobName: string, _vision: boolean): boolean {
+  return true;
 }
 
 /**
- * The things in a photo, read as image search and the sell form read one:
- * named by Claude and boxed, then anything standing off the backdrop it did
- * not name, each fingerprinted by the part of the picture it sits in. Null
- * when Claude was asked and could not read it, so the next look tries again.
+ * The things in a photo, read from its pixels alone - no photo leaves
+ * Figmark for this. First what kind of picture it is (`photo-kind.ts`): a
+ * drawn one has nothing in it to buy and is not looked into. Then whatever
+ * stands off the backdrop, as the sell form finds it, keeping only shapes
+ * with the texture of a photographed thing - a printed word, a flat sticker
+ * or a drawn badge laid over a photo is not a thing - each fingerprinted by
+ * the part of the picture it sits in.
  */
 async function scanItems(blobName: string, bytes: Uint8Array, contentType: string): Promise<ScannedItem[] | null> {
   let raw: Raw | null = null;
   if (contentType === 'image/jpeg') {
     try { raw = decodeJpeg(bytes); } catch { raw = null; }
   }
-  const { things, descriptions, verdict } = await thingsInPhoto(bytes, contentType, raw);
-  if (visionAvailable() && descriptions === null) return null;
-  // Claude's word on what kind of picture it is; without Claude, the pixels':
-  // a drawn card or a screenshot is flat colour in a few shades, a photo is not.
-  const drawn = raw ? looksDrawn(raw) : false;
-  verdicts.set(blobName, verdict ?? (drawn
-    ? { contents: 'unsure', why: 'Looks like a drawn graphic, not a photo' }
-    : { contents: 'products', why: '' }));
-  if (verdicts.size > READINGS_MAX) verdicts.delete(verdicts.keys().next().value!);
-  // Nothing to buy in it: no things, not even the shapes off its backdrop.
-  if (verdict?.contents === 'no-products') return [];
-  const named = things.filter((thing) => thing.description);
-  const seen = things.filter((thing) => !thing.description).slice(0, UNNAMED_MAX);
-  const kept = [...named, ...seen];
+  if (verdicts.size >= READINGS_MAX) verdicts.delete(verdicts.keys().next().value!);
+  if (!raw) {
+    // Pixels it cannot open hold nothing it can point at.
+    verdicts.set(blobName, { kind: 'unsure', why: 'A picture the scanner cannot open' });
+    return [];
+  }
+  const { picture, things: kept } = await localThings(raw, bytes, contentType);
+  verdicts.set(blobName, { kind: picture.kind, why: picture.why });
+  if (picture.kind === 'graphic') return [];
   const boxes = kept.map((thing) => thing.boxes[0]!).slice(0, PRINTED_MAX);
-  const prints = raw && boxes.length > 0 ? printsOfPixels(raw, boxes) : null;
+  const prints = boxes.length > 0 ? printsOfPixels(raw, boxes) : null;
   const hashOf = (box: RegionBox) => prints?.regions.find((region) => region.box === box)?.imageHash ?? null;
   const items: ScannedItem[] = kept.map((thing) => ({
-    ...(thing.description ?? { query: '', keywords: [], category: null }),
+    query: '', keywords: [], category: null,
     box: thing.boxes[0] ?? null,
     boxes: thing.boxes,
     hash: hashOf(thing.boxes[0]!),
-    named: Boolean(thing.description),
+    named: false,
   }));
-  // Things Claude named but could not place: their words still count.
-  const placed = new Set(named.map((thing) => thing.description));
-  for (const description of descriptions ?? []) {
-    if (!placed.has(description)) items.push({ ...description, box: null, boxes: [], hash: null, named: true });
-  }
   return items;
+}
+
+/**
+ * The things in a photo, from its pixels alone: what kind of picture it is,
+ * and - unless it is drawn - whatever stands off the backdrop with the
+ * texture of a photographed thing, plus where the camera focused, less
+ * anything far softer than the sharpest (the room behind). Exported for the
+ * checks in scripts/check-photo-kind.mjs.
+ */
+export async function localThings(raw: Raw, bytes: Uint8Array, contentType: string): Promise<{ picture: PictureReading; things: ServerThing[] }> {
+  const picture = readPicture(raw);
+  if (picture.kind === 'graphic') return { picture, things: [] };
+  const { things } = await thingsInPhoto(bytes, contentType, raw, [], { vision: false });
+  const textured = things.filter((thing) => thing.boxes[0] && picture.photographic(thing.boxes[0]));
+  // What the camera focused on is a thing, whatever its colour against the room behind.
+  const focused = sharpSubject(raw);
+  if (focused && picture.photographic(focused) && !textured.some((thing) => thing.boxes.some((box) => overlapOfBoxes(box, focused) >= 0.3))) {
+    textured.push({ boxes: [focused], label: null, source: 'backdrop', description: null });
+  }
+  // A thing far softer than the sharpest is the blurred room behind, not what the photo is of.
+  const focus = focusOf(raw.data, raw.width, raw.height, textured.map((thing) => thing.boxes[0]!));
+  const sharpEnough = new Set(inFocus(textured.map((thing) => thing.boxes[0]!), focus));
+  // Beside a thing held up to the camera, a speck a twelfth its size is a watch or a button, not a second thing.
+  const speck = focused ? (focused[2] * focused[3]) / 12 : 0;
+  const kept = textured.filter((thing) => sharpEnough.has(thing.boxes[0]!) && thing.boxes[0]![2] * thing.boxes[0]![3] >= speck)
+    .slice(0, UNNAMED_MAX);
+  // A photo nothing stood out in - blurred, or one thing filling the frame - is
+  // still a photo of something: its photographed part is the thing.
+  const subject = picture.subject;
+  if (kept.length === 0 && picture.kind === 'photo' && subject && subject[2] * subject[3] >= 0.03) {
+    kept.push({ boxes: [subject], label: null, source: 'backdrop', description: null });
+  }
+  return { picture, things: kept.sort(readingOrder) };
 }
 
 function readItems(blobName: string, bytes: Uint8Array, contentType: string): Promise<ScannedItem[] | null> {
@@ -304,17 +334,25 @@ export async function findSales(
   }
 
   const verdict = verdicts.get(blobName);
-  if (verdict?.contents === 'no-products') {
-    // Nothing to buy in it: nothing is looked up, nothing is guessed.
-    const none: PhotoSales = { product: 'no', productWhy: verdict.why || 'No product in the picture', things: [], items: [], sellers: [], likely: [], probable: [], learned: [] };
-    ready.answers.set(key, none);
+  if (verdict?.kind === 'graphic') {
+    // A drawn picture: nothing in it is guessed at, and its words are not
+    // read for products. Only a listing that uses this very picture - a
+    // product shot on a plain background reads as drawn - still names it.
+    const same = prints ? answer(ready, await looksFor(ready.pool, prints, by, []), [], '', by) : null;
+    const listed = same && same.items.length > 0;
+    const none: PhotoSales = listed
+      ? { ...same, things: [], likely: [], probable: [], product: 'yes', productWhy: '' }
+      : { product: 'no', productWhy: verdict.why, things: [], items: [], sellers: [], likely: [], probable: [], learned: [] };
+    if (ready.answers.size >= ANSWERS_MAX) ready.answers.delete(ready.answers.keys().next().value!);
+    ready.answers.set(key, { ...none, learned: [] });
     return none;
   }
   const looked = answer(ready, prints ? await looksFor(ready.pool, prints, by, described ?? []) : noLooks(),
     described ?? [], about, by);
-  // A doubt the pixels raised is settled by a listing the photo plainly is.
-  const doubt = verdict?.contents === 'unsure' && (verdict.why.startsWith('Looks like a drawn') ? looked.items.length === 0 : true);
-  const found: PhotoSales = { ...looked, product: doubt ? 'doubt' : 'yes', productWhy: doubt ? verdict!.why || 'Could not tell' : '' };
+  // Nothing found in it, and nothing it surely is: no Product DNA to offer.
+  const empty = looked.things.length === 0 && looked.items.length === 0;
+  const product: ProductVerdict = empty ? 'empty' : verdict?.kind === 'unsure' ? 'doubt' : 'yes';
+  const found: PhotoSales = { ...looked, product, productWhy: product === 'doubt' ? verdict!.why : product === 'empty' ? 'Nothing found in the photo' : '' };
   // A reading that failed is tried again on the next look, so its answer is not kept.
   if (described) {
     if (ready.answers.size >= ANSWERS_MAX) ready.answers.delete(ready.answers.keys().next().value!);
@@ -371,44 +409,6 @@ async function looksFor(pool: Listing[], prints: Prints, by: string | null, item
 export function forgetPhoto(blobName: string): void {
   readings.delete(blobName);
   verdicts.delete(blobName);
-}
-
-/**
- * Whether a picture looks drawn rather than photographed: most of it flat
- * colour, in a handful of shades - a share card, a badge, a screenshot. A
- * photo, even of a thing on a plain backdrop, has grain and light in it.
- */
-export function looksDrawn(raw: Raw): boolean {
-  const edge = 96;
-  const scale = Math.min(1, edge / Math.max(raw.width, raw.height));
-  const w = Math.max(2, Math.round(raw.width * scale));
-  const h = Math.max(2, Math.round(raw.height * scale));
-  const at = (x: number, y: number) => {
-    const sx = Math.min(raw.width - 1, Math.floor(x / scale));
-    const sy = Math.min(raw.height - 1, Math.floor(y / scale));
-    return (sy * raw.width + sx) * 4;
-  };
-  const step = raw.data.length >= raw.width * raw.height * 4 ? 4 : 3;
-  const px = (x: number, y: number) => {
-    const i = (at(x, y) / 4) * step;
-    return [raw.data[i]!, raw.data[i + 1]!, raw.data[i + 2]!] as const;
-  };
-  let flat = 0;
-  let count = 0;
-  const bins = new Map<number, number>();
-  for (let y = 0; y < h - 1; y += 1) {
-    for (let x = 0; x < w - 1; x += 1) {
-      const here = px(x, y); const right = px(x + 1, y); const down = px(x, y + 1);
-      const diff = (a: readonly number[], b: readonly number[]) => Math.abs(a[0]! - b[0]!) + Math.abs(a[1]! - b[1]!) + Math.abs(a[2]! - b[2]!);
-      if (diff(here, right) <= 6 && diff(here, down) <= 6) flat += 1;
-      const bin = ((here[0] >> 5) << 6) | ((here[1] >> 5) << 3) | (here[2] >> 5);
-      bins.set(bin, (bins.get(bin) ?? 0) + 1);
-      count += 1;
-    }
-  }
-  if (count === 0) return false;
-  const top = [...bins.values()].sort((a, b) => b - a).slice(0, 6).reduce((sum, n) => sum + n, 0);
-  return flat / count > 0.6 && top / count > 0.6;
 }
 
 function answer(

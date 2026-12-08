@@ -2640,6 +2640,10 @@ export interface PhotoSalesResponse {
    * buy in it, or one whose Product DNA staff deleted.
    */
   noDna?: boolean;
+  /** The reader may turn a hidden photo's Product DNA on: staff, or whoever posted the photo. */
+  canAdd?: boolean;
+  /** Turned on by the poster or staff: shown whatever the scan found. */
+  dnaOn?: boolean;
 }
 
 export interface StoredPhoto {
@@ -3314,6 +3318,8 @@ export const api = {
   photoSales: (url: string, about?: string, by?: string) =>
     ask<PhotoSalesResponse>('/search/photo/sales', { url, about, by }),
   /** The same, with the Product DNA of each thing in it: the photo's own Product DNA page. */
+  /** The photo's poster or staff: turn a hidden photo's Product DNA on. */
+  addPhotoDna: (url: string) => post<{ photo: { state: string } }>('/dna/photo/add', { url }),
   /** Staff: delete a photo's Product DNA for good, or say it does show products. */
   decidePhotoDna: (url: string, state: 'removed' | 'kept', why?: string) =>
     post<{ photo: { state: string } }>('/ops/photo-dna/decide', { url, state, why }),

@@ -93,7 +93,7 @@ const {
 } = await import(new URL('dna-routes.js', apiRoot));
 const {
   dnaCheckRoute, dnaFocusRoute, dnaConfirmRoute, dnaVoteRoute, dnaReportsRoute, dnaReportResolveRoute, dnaRenameRoute, dnaAskRoute,
-  photoDnaListRoute, photoDnaDecideRoute,
+  photoDnaListRoute, photoDnaDecideRoute, photoDnaAddRoute,
 } = await import(new URL('dna-check-routes.js', apiRoot));
 const { pushKeyRoute, pushSubscribeRoute, pushUnsubscribeRoute, pushTestRoute } =
   await import(new URL('push-routes.js', apiRoot));
@@ -501,6 +501,7 @@ const routes = [
   ['GET', '/api/ops/dna-reports', dnaReportsRoute],
   ['POST', '/api/ops/dna-reports/:id/resolve', dnaReportResolveRoute],
   ['GET', '/api/ops/photo-dna', photoDnaListRoute],
+  ['POST', '/api/dna/photo/add', photoDnaAddRoute],
   ['POST', '/api/ops/photo-dna/decide', photoDnaDecideRoute],
   ['POST', '/api/dna/view/:id/follow', dnaFollowRoute],
   ['POST', '/api/dna/view/:id/want', dnaWantRoute],

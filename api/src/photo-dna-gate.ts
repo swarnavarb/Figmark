@@ -14,12 +14,16 @@ import { forgetPhoto } from './photo-sales.js';
  * - `none`: the scanner read it as holding nothing to buy.
  * - `doubt`: the scanner could not tell. DNA still shows; staff are asked.
  * - `removed`: staff deleted its Product DNA. Gone for good, everywhere.
- * - `kept`: staff looked and said it does show products. Never asked again.
+ * - `kept`: staff turned it on, or said a doubted photo does show products.
+ * - `added`: whoever posted the photo turned it on. Staff can still delete it.
  *
  * `card`, `none` and `removed` all mean the same to a reader: no button, no
- * page, nothing looked up.
+ * page, nothing looked up. A photo the scan found nothing in is hidden too,
+ * without a record; `kept` and `added` show it whatever the scan finds.
+ * Only staff and the photo's poster turn Product DNA on, and staff overrule
+ * the poster: a photo staff deleted stays deleted until staff say otherwise.
  */
-export type PhotoDnaState = 'card' | 'none' | 'doubt' | 'removed' | 'kept';
+export type PhotoDnaState = 'card' | 'none' | 'doubt' | 'removed' | 'kept' | 'added';
 
 export interface PhotoDnaRecord {
   blobName: string;
