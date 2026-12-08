@@ -88,6 +88,16 @@ export function showToBuyer(
   /** Told as part of something else - the step it came with - rather than on its own. */
   quiet = false,
 ): AfterSave {
+  /* Taken off the buyer's view and put back inside the three minutes: the
+     removal is withdrawn and the photo stays where it was, rather than three
+     lines - added, removed, added - for a change of mind nobody saw. */
+  const unremoved = order.stageHistory.filter((event) => event.photoId === photo.id && event.photoAction === 'removed'
+    && isPendingUndo(event));
+  if (unremoved.length > 0) {
+    order.stageHistory = order.stageHistory.filter((event) => !unremoved.includes(event));
+    const ids = unremoved.map((event) => event.undoId).filter((id): id is string => Boolean(id));
+    return (repository) => Promise.all(ids.map((id) => withdrawNotices(repository, [order.buyerId], id))).then(() => {});
+  }
   const tag = undoTag(now);
   order.stageHistory = [
     ...order.stageHistory,
@@ -106,22 +116,27 @@ export function showToBuyer(
 }
 
 /**
- * The buyer no longer sees the photo: unshared (`removed` false) or deleted.
+ * The buyer no longer sees the photo: unshared, or deleted.
  *
  * A line still inside its three minutes goes without a trace, its notice with
- * it. One the buyer may already have seen stays as history, and a deleted
- * photo they were shown gets its own "Photo removed" line, told to them the
- * same way as every other change.
+ * it. A photo the buyer may already have seen gets a "Photo removed" line,
+ * told to them the same way as every other change - whether it was deleted or
+ * only taken off their view, it is gone from where they saw it. Its "Photo
+ * added" line stays, without the picture: the two read together, and an added
+ * line is never left on its own with nothing to show.
  */
-export function hideFromBuyer(order: Order, photo: OrderPhoto, by: string, now: string, removed: boolean): AfterSave {
-  const lines = order.stageHistory.filter((event) => event.photoId === photo.id && event.photoAction === 'added');
-  const pending = lines.filter((event) => isPendingUndo(event));
-  const seen = lines.some((event) => !isPendingUndo(event));
+export function hideFromBuyer(order: Order, photo: OrderPhoto, by: string, now: string): AfterSave {
+  const lines = order.stageHistory.filter((event) => event.photoId === photo.id);
+  const pending = lines.filter((event) => event.photoAction === 'added' && isPendingUndo(event));
+  // Seen: its latest settled "added" line has no removal after it yet.
+  const lastShown = [...lines].reverse().find((event) => event.photoAction === 'added' && !isPendingUndo(event));
+  const seen = lastShown !== undefined
+    && !lines.slice(lines.indexOf(lastShown) + 1).some((event) => event.photoAction === 'removed');
   const withdraw = pending.map((event) => event.undoId).filter((id): id is string => Boolean(id));
   order.stageHistory = order.stageHistory.filter((event) => !pending.includes(event));
 
   let told: AfterSave | null = null;
-  if (removed && seen) {
+  if (seen) {
     const tag = undoTag(now);
     const line: StageEvent = {
       stage: order.stage, enteredAt: now, note: `📷 Photo removed${what(photo)}.`, recordedBy: by,
@@ -148,7 +163,7 @@ export function removePhotos(order: Order, photos: readonly OrderPhoto[], by: st
   if (photos.length === 0) return async () => {};
   const gone = new Set(photos.map((photo) => photo.id));
   const afters = photos.map((photo) => (photo.showTo.includes('buyer') || order.stageHistory.some((event) => event.photoId === photo.id)
-    ? hideFromBuyer(order, photo, by, now, true)
+    ? hideFromBuyer(order, photo, by, now)
     : null));
   order.photos = (order.photos ?? []).filter((photo) => !gone.has(photo.id));
   return async (repository) => {

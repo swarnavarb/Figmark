@@ -323,23 +323,40 @@ export function photosFor(order: Pick<Order, 'photos'>, as: 'seller' | PhotoAudi
  * A timeline as the buyer's tracking draws it, photos included.
  *
  * A photo's line names the photo rather than carrying it, so it is looked up
- * here: the latest "Photo added" line of each photo the buyer can see now
- * shows it; one they no longer see (unshared since) is not drawn at all; one
- * deleted since keeps its line, without the picture, beside "Photo removed".
- * Seller and buyer read the same lines, so the shop sees what its buyer sees.
+ * here. A "Photo added" line the buyer saw is never left with nothing to
+ * show: once the photo is deleted or taken off their view, a "Photo removed"
+ * line follows it and the added line stays as history, without the picture.
+ * An added line with no removal after it shows the photo, and is not drawn
+ * while the buyer cannot see it. Seller and buyer read the same lines, so the
+ * shop sees what its buyer sees.
  */
 export function withPhotoLines<T extends StageEvent>(history: readonly T[], order: Pick<Order, 'photos'>): T[] {
   const shown = new Map(photosFor(order, 'buyer').map((photo) => [photo.id, photo]));
-  const kept = new Set((order.photos ?? []).map((photo) => photo.id));
-  const latest = new Map<string, number>();
+  /* Each "added" line, read against what came after it for the same photo:
+     followed by a "removed" line, it stays as history, without the picture;
+     not followed by one, it is the photo as it stands now. */
+  const closed = new Set<number>();
+  const lastOpen = new Map<string, number>();
+  const open = new Map<string, number[]>();
   history.forEach((event, at) => {
-    if (event.photoId && event.photoAction === 'added') latest.set(event.photoId, at);
+    if (!event.photoId) return;
+    if (event.photoAction === 'added') {
+      open.set(event.photoId, [...(open.get(event.photoId) ?? []), at]);
+    } else if (event.photoAction === 'removed') {
+      for (const added of open.get(event.photoId) ?? []) closed.add(added);
+      open.delete(event.photoId);
+    }
   });
+  for (const [photoId, lines] of open) lastOpen.set(photoId, lines[lines.length - 1]!);
   return history.flatMap((event, at) => {
     if (!event.photoId || event.photoAction !== 'added') return [event];
-    if (latest.get(event.photoId) !== at) return [];
-    if (kept.has(event.photoId) && !shown.has(event.photoId)) return [];
+    if (closed.has(at)) return [{ ...event, photo: null }];
+    /* Open: the photo as it is now - and drawn only with its picture. A line
+       with no picture and nothing saying why reads as a fault, so one whose
+       photo the buyer cannot see (its removal still inside its three
+       minutes, or a duplicate from before this rule) is left out. */
     const photo = shown.get(event.photoId);
-    return [{ ...event, photo: photo ? { url: photo.url, ...(photo.thumbUrl ? { thumbUrl: photo.thumbUrl } : {}) } : null }];
+    if (lastOpen.get(event.photoId) !== at || !photo) return [];
+    return [{ ...event, photo: { url: photo.url, ...(photo.thumbUrl ? { thumbUrl: photo.thumbUrl } : {}) } }];
   });
 }
