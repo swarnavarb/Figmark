@@ -56,6 +56,7 @@ import {
 } from '../../../shared/referral.js';
 import { finishesAt, firstDropAt } from './power-sale.js';
 import { ownPhotoName } from '../storage/index.js';
+import { photoDnaRecord, savePhotoDna } from '../photo-dna-gate.js';
 import { likeness, storedFingerprint } from '../image-hash.js';
 import { pictureMatches } from '../photo-search.js';
 import { rankFinds, type FindWhy } from '../../../shared/discover-finds.js';
@@ -2039,6 +2040,10 @@ async function createPost(request: HttpRequest, _context: InvocationContext) {
     body?: string; forumId?: string; listingId?: string; storeId?: string;
     /** Somebody else's shop channel, which a follower may speak in. */
     channelId?: string;
+    /** Say it as the person, even in a channel they could speak in as the shop. */
+    asMe?: boolean;
+    /** The photo is a share card Figmark drew - a medal, a rank - with no product in it. */
+    card?: boolean;
     /** Mark it as something followers should not miss. Shops only. */
     announcement?: boolean;
     /** Uploaded photos, in order. Several make a carousel. */
@@ -2345,7 +2350,7 @@ async function createPost(request: HttpRequest, _context: InvocationContext) {
     const owner = await repository.getUserById(body.channelId);
     if (!owner?.sellerProfile) return error(404, 'not_found', 'Only a shop has a channel.');
     channelId = owner.id;
-    if (can(owner, user.id, 'posts')) {
+    if (can(owner, user.id, 'posts') && body.asMe !== true) {
       authorName = owner.sellerProfile.storefrontName;
       voice = 'store';
       shop = { id: owner.id, name: authorName };
@@ -2600,6 +2605,8 @@ async function createPost(request: HttpRequest, _context: InvocationContext) {
   }
   const saved = await repository.createPost(post);
   await claimPhotos([...photoUrls, ...optionPhotos], `post:${saved.id}`);
+  // A share card holds no product: it never carries Product DNA, and is never scanned for one.
+  if (body.card === true) await markCards(repository, photoUrls, text, user.id);
   if (forumName && post.wallPostId) {
     await repository.createPost({
       ...post,
@@ -3921,6 +3928,17 @@ export const myPostsRoute = handler(myPosts);
 export const personPostsRoute = handler(personPosts);
 export const channelsRoute = handler(channels);
 export const channelThreadRoute = handler(channelThread);
+/** Each share-card photo of a post, closed to Product DNA - unless staff already decided about it. */
+async function markCards(repository: Awaited<ReturnType<typeof getRepository>>, urls: string[], about: string, by: string) {
+  await Promise.all(urls.map(async (url) => {
+    const blobName = await ownPhotoName(url);
+    if (!blobName) return;
+    const current = await photoDnaRecord(repository, blobName);
+    if (current?.decidedBy) return;
+    await savePhotoDna(repository, { blobName, url, state: 'card', why: 'Share card', about: about.slice(0, 300), by, decidedBy: null });
+  })).catch(() => undefined);
+}
+
 export const createPostRoute = handler(createPost);
 export const listForumsRoute = handler(listForums);
 export const createForumRoute = handler(createForum);

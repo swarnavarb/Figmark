@@ -1673,6 +1673,10 @@ export interface NewPollOption {
 export interface NewPost {
   body: string; forumId?: string; listingId?: string; storeId?: string;
   channelId?: string; announcement?: boolean;
+  /** Say it as the person, even in a channel they could speak in as the shop. */
+  asMe?: boolean;
+  /** The photo is a share card Figmark drew, so it carries no Product DNA. */
+  card?: boolean;
   photoUrls?: string[];
   poll?: {
     options: (string | NewPollOption)[]; closesInHours?: number; style?: PollStyle;
@@ -2631,6 +2635,11 @@ export interface PhotoSalesResponse {
   /** Every thing the photo was read to hold, in reading order, whether or not anything matched it. */
   things?: { label: string | null; boxes: PhotoBox[]; dna?: DnaSummary | null }[];
   vision: boolean;
+  /**
+   * The photo carries no Product DNA: a share card, a picture with nothing to
+   * buy in it, or one whose Product DNA staff deleted.
+   */
+  noDna?: boolean;
 }
 
 export interface StoredPhoto {
@@ -3305,6 +3314,9 @@ export const api = {
   photoSales: (url: string, about?: string, by?: string) =>
     ask<PhotoSalesResponse>('/search/photo/sales', { url, about, by }),
   /** The same, with the Product DNA of each thing in it: the photo's own Product DNA page. */
+  /** Staff: delete a photo's Product DNA for good, or say it does show products. */
+  decidePhotoDna: (url: string, state: 'removed' | 'kept', why?: string) =>
+    post<{ photo: { state: string } }>('/ops/photo-dna/decide', { url, state, why }),
   photoDna: (url: string, about?: string, by?: string) =>
     ask<PhotoSalesResponse>('/search/photo/sales', { url, about, by, dna: true }),
   /** The same for several photos at once, answered in order: up to ten. */

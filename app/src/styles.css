@@ -8687,8 +8687,6 @@ body:has(.undobar) .toasts { bottom: calc(var(--tabbar-h) + 17px + 96px); }
 .sharesheet__glyph--room { background: var(--grad-hero); }
 .pif { display: grid; gap: 10px; }
 .pif__places { display: flex; gap: 6px; flex-wrap: wrap; }
-.pif__as { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-.pif__aslabel { font-size: var(--t-xs); color: var(--text-dim); margin-right: 2px; }
 .pif__place {
   flex: 1; min-height: 38px; padding: 0 10px; border-radius: var(--r-pill);
   border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text-dim);
@@ -8701,7 +8699,9 @@ body:has(.undobar) .toasts { bottom: calc(var(--tabbar-h) + 17px + 96px); }
 }
 .pif__text { resize: vertical; }
 .pif__hint { margin: 0; font-size: var(--t-sm); color: var(--text-dim); }
-.pif--done { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--ok); font-weight: 600; font-size: var(--t-sm); }
+.pif__place:disabled { cursor: default; opacity: .8; }
+.pif__seen { display: flex; gap: 6px; flex-wrap: wrap; }
+.pif--done { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; color: var(--ok); font-weight: 600; font-size: var(--t-sm); }
 .spost__link { color: var(--violet-text); text-decoration: underline; text-underline-offset: 2px; word-break: break-all; }
 
 /* ── A Figmark link, drawn as its card ─────────────────────────────────── */

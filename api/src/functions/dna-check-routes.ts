@@ -10,6 +10,8 @@ import { getRepository } from '../data/index.js';
 import { dnasForListing, getDna, itemsOf, rematchListing, saveDna, stillLooksLike, summaryOf, type ListingItem } from '../dna.js';
 import { overlapOfBoxes, storedPrints } from '../image-hash.js';
 import { everListed } from '../photo-sales.js';
+import { listPhotoDna, photoDnaRecord, savePhotoDna } from '../photo-dna-gate.js';
+import { ownPhotoName } from '../storage/index.js';
 import { everyListing, forgetCatalogue } from './catalog-routes.js';
 import { error, handler, json } from './http.js';
 import { notify } from './notify.js';
@@ -385,6 +387,49 @@ async function rename(request: HttpRequest, _context: InvocationContext) {
   return json(200, { name: saved?.name ?? name });
 }
 
+/**
+ * GET /api/ops/photo-dna - photos the scanner doubted, then every photo whose
+ * Product DNA is off: deleted by staff, read as holding nothing, share cards.
+ */
+async function photoDnaList(request: HttpRequest, _context: InvocationContext) {
+  await (await getAuthService()).requireCapability(request, ['admin']);
+  const repository = await getRepository();
+  const rows = await listPhotoDna(repository);
+  rows.sort((a, b) => Number(b.state === 'doubt') - Number(a.state === 'doubt') || b.at.localeCompare(a.at));
+  return json(200, { photos: rows.slice(0, 300) });
+}
+
+/**
+ * POST /api/ops/photo-dna/decide {url, state: removed | kept, why?} - staff delete a
+ * photo's Product DNA, from the photo's own Product DNA page or the console,
+ * or say a doubted (or closed) photo does show products after all. Deleting
+ * is total: no button under the photo anywhere, no page, nothing looked up.
+ */
+async function photoDnaDecide(request: HttpRequest, _context: InvocationContext) {
+  const user = await (await getAuthService()).requireCapability(request, ['admin']);
+  const repository = await getRepository();
+  let body: { url?: unknown; state?: unknown; why?: unknown };
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    return error(400, 'invalid_body', 'Request body must be JSON.');
+  }
+  if (body.state !== 'removed' && body.state !== 'kept') return error(400, 'invalid_state', 'Removed or kept.');
+  const url = typeof body.url === 'string' ? body.url.trim() : '';
+  const blobName = url && url.length <= 500 ? await ownPhotoName(url) : null;
+  if (!blobName) return error(400, 'invalid_photo', 'Send the address of a photo stored on Figmark.');
+  const current = await photoDnaRecord(repository, blobName);
+  const why = typeof body.why === 'string' && body.why.trim() ? body.why.trim().slice(0, 200)
+    : body.state === 'removed' ? 'Deleted by staff' : 'Staff said it shows products';
+  const saved = await savePhotoDna(repository, {
+    blobName, url, state: body.state, why,
+    about: current?.about ?? '', by: current?.by ?? null, decidedBy: user.displayName,
+  });
+  return json(200, { photo: saved });
+}
+
+export const photoDnaListRoute = handler(photoDnaList);
+export const photoDnaDecideRoute = handler(photoDnaDecide);
 export const dnaCheckRoute = handler(check);
 export const dnaFocusRoute = handler(focus);
 export const dnaConfirmRoute = handler(confirm);
@@ -402,5 +447,7 @@ app.http('dna-check-confirm', { ...anon, methods: ['POST'], route: 'dna/check/{i
 app.http('dna-vote', { ...anon, methods: ['POST'], route: 'dna/vote', handler: dnaVoteRoute });
 app.http('ops-dna-reports', { ...anon, methods: ['GET'], route: 'ops/dna-reports', handler: dnaReportsRoute });
 app.http('ops-dna-report-resolve', { ...anon, methods: ['POST'], route: 'ops/dna-reports/{id}/resolve', handler: dnaReportResolveRoute });
+app.http('ops-photo-dna', { ...anon, methods: ['GET'], route: 'ops/photo-dna', handler: photoDnaListRoute });
+app.http('ops-photo-dna-decide', { ...anon, methods: ['POST'], route: 'ops/photo-dna/decide', handler: photoDnaDecideRoute });
 app.http('dna-ask', { ...anon, methods: ['GET'], route: 'dna/view/{id}/ask', handler: dnaAskRoute });
 app.http('dna-rename', { ...anon, methods: ['POST'], route: 'dna/view/{id}/rename', handler: dnaRenameRoute });

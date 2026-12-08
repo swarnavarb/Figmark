@@ -8,6 +8,7 @@ import { FIND_SLACK, analyseThings, countThings, photoOpinion, readStoredPieces,
 import { fixOpen, fixSettledBy } from '../../../shared/listing-fix.js';
 import { WAIT_MS, learnFromOperator, logCase, opinionWithin, type CaseOutcome, type ItemCount, type SellerChoice } from '../photo-check.js';
 import { thingsInPhoto } from '../photo-things.js';
+import { blocksDna, noteScan, photoDnaRecord } from '../photo-dna-gate.js';
 import { MAX_THINGS } from '../../../shared/photo-things.js';
 import { listedInShop, shopRefusal, shopStatusOf } from '../../../shared/shop-status.js';
 import { isProActive } from '../../../shared/billing.js';
@@ -765,6 +766,7 @@ const PHOTOS_PER_ASK = 10;
 interface PhotoAsk {
   /** The photo's blob name, or null for an address this app does not store. */
   name: string | null;
+  url: string;
   about: string;
   by: string | null;
 }
@@ -777,6 +779,7 @@ async function photoAsk(entry: unknown): Promise<PhotoAsk | string> {
   return {
     // Somebody else's server is never fetched; there is simply nothing to say about it.
     name: await ownPhotoName(url),
+    url,
     // The words shown with the photo - a caption, a title - searched alongside it.
     about: typeof body.about === 'string' ? body.about.slice(0, 500) : '',
     // Who posted it: people post what they sell, so their own listings are likelier.
@@ -818,16 +821,28 @@ async function photoSales(request: HttpRequest, _context: InvocationContext) {
   }
 
   const vision = visionAvailable();
+  // Photos with no Product DNA - a share card, nothing to buy, or deleted by
+  // staff - are not looked at at all.
+  const gates = await Promise.all(asks.map((ask) => (ask.name ? photoDnaRecord(repository, ask.name) : null)));
+  const shut = asks.map((_, at) => blocksDna(gates[at]?.state));
   const viewer = asks.some((ask) => ask.name) ? await auth.getCurrentUser(request) : null;
   // Opening a photo somebody already opened costs nothing; reading a new one may be a call to Claude.
-  for (const ask of asks) {
-    if (!ask.name || alreadyRead(ask.name, vision)) continue;
+  for (const [at, ask] of asks.entries()) {
+    if (!ask.name || shut[at] || alreadyRead(ask.name, vision)) continue;
     const slow = await tooFast(viewer?.id ?? `ip:${clientIp(request)}`, 'photosales');
     if (slow) return slow;
   }
 
   const catalogue = asks.some((ask) => ask.name) ? await everyListing(repository) : [];
-  const found = await Promise.all(asks.map((ask) => (ask.name ? findSales(ask.name, catalogue, ask.about, ask.by) : null)));
+  const read = await Promise.all(asks.map((ask, at) => (ask.name && !shut[at] ? findSales(ask.name, catalogue, ask.about, ask.by) : null)));
+  // What the scanner made of each: nothing to buy closes the photo; a doubt goes to staff.
+  await Promise.all(read.map(async (entry, at) => {
+    if (!entry || entry.product === 'yes') return;
+    const ask = asks[at]!;
+    const record = await noteScan(repository, ask.name!, ask.url, entry.product, entry.productWhy, ask.about, ask.by).catch(() => null);
+    if (blocksDna(record?.state)) shut[at] = true;
+  }));
+  const found = read.map((entry, at) => (shut[at] ? null : entry));
   const answered = found.filter((entry): entry is PhotoSales => entry !== null);
 
   const listings = answered.flatMap((entry) => [
@@ -900,7 +915,7 @@ async function photoSales(request: HttpRequest, _context: InvocationContext) {
       photoThings = scanned;
     }
   }
-  const reply = (entry: PhotoSales | null, by: string | null) => (!entry ? { things: [], items: [], sellers: [], likely: [], probable: [], own: [], vision } : {
+  const reply = (entry: PhotoSales | null, by: string | null, at: number) => (!entry ? { things: [], items: [], sellers: [], likely: [], probable: [], own: [], vision, noDna: shut[at] } : {
     own: ownOf(entry, by),
     things: photoThings ?? entry.things,
     items: entry.items.map((item) => ({
@@ -919,8 +934,8 @@ async function photoSales(request: HttpRequest, _context: InvocationContext) {
     vision,
   });
   return json(200, several
-    ? { answers: found.map((entry, at) => reply(entry, asks[at]!.by)) }
-    : reply(found[0]!, asks[0]!.by));
+    ? { answers: found.map((entry, at) => reply(entry, asks[at]!.by, at)) }
+    : reply(found[0]!, asks[0]!.by, 0));
 }
 
 /**

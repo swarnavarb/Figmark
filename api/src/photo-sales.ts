@@ -8,7 +8,7 @@ import { describedScore, onlyAlike, pictureLooksEach, pictureScore, type Learned
 import { thingsInPhoto } from './photo-things.js';
 import { decodeJpeg, type Raw } from './storage/compress.js';
 import { getPhotoStore } from './storage/index.js';
-import { visionAvailable, type PhotoDescription } from './vision.js';
+import { visionAvailable, type PhotoContents, type PhotoDescription } from './vision.js';
 
 /**
  * Where the things in a photo are, or were, for sale.
@@ -82,7 +82,17 @@ export interface PhotoThing {
   boxes: RegionBox[];
 }
 
+/**
+ * Whether the photo holds anything to buy at all, as the scan read it: `no`
+ * for a designed graphic, a share card, a screenshot - Product DNA is never
+ * offered on those - and `doubt` when it could not tell, for staff to look at.
+ */
+export type ProductVerdict = 'yes' | 'no' | 'doubt';
+
 export interface PhotoSales {
+  product: ProductVerdict;
+  /** Why, in a few words, when it is not a plain yes. */
+  productWhy: string;
   /** Every thing the photo was read to hold, in reading order: named ones first. */
   things: PhotoThing[];
   items: SalesGroup[];
@@ -165,6 +175,8 @@ function hasSold(listing: Listing): boolean {
  * viewers opening the same new post costs one call.
  */
 const readings = new Map<string, Promise<ScannedItem[] | null>>();
+/** What kind of picture each read photo is, by blob name: kept beside its reading. */
+const verdicts = new Map<string, { contents: PhotoContents; why: string }>();
 const READINGS_MAX = 5_000;
 
 /** A thing found in a photo: what was read for it - nothing, for one only seen - and its own fingerprint. */
@@ -186,13 +198,22 @@ export function alreadyRead(blobName: string, vision: boolean): boolean {
  * not name, each fingerprinted by the part of the picture it sits in. Null
  * when Claude was asked and could not read it, so the next look tries again.
  */
-async function scanItems(bytes: Uint8Array, contentType: string): Promise<ScannedItem[] | null> {
+async function scanItems(blobName: string, bytes: Uint8Array, contentType: string): Promise<ScannedItem[] | null> {
   let raw: Raw | null = null;
   if (contentType === 'image/jpeg') {
     try { raw = decodeJpeg(bytes); } catch { raw = null; }
   }
-  const { things, descriptions } = await thingsInPhoto(bytes, contentType, raw);
+  const { things, descriptions, verdict } = await thingsInPhoto(bytes, contentType, raw);
   if (visionAvailable() && descriptions === null) return null;
+  // Claude's word on what kind of picture it is; without Claude, the pixels':
+  // a drawn card or a screenshot is flat colour in a few shades, a photo is not.
+  const drawn = raw ? looksDrawn(raw) : false;
+  verdicts.set(blobName, verdict ?? (drawn
+    ? { contents: 'unsure', why: 'Looks like a drawn graphic, not a photo' }
+    : { contents: 'products', why: '' }));
+  if (verdicts.size > READINGS_MAX) verdicts.delete(verdicts.keys().next().value!);
+  // Nothing to buy in it: no things, not even the shapes off its backdrop.
+  if (verdict?.contents === 'no-products') return [];
   const named = things.filter((thing) => thing.description);
   const seen = things.filter((thing) => !thing.description).slice(0, UNNAMED_MAX);
   const kept = [...named, ...seen];
@@ -217,8 +238,8 @@ async function scanItems(bytes: Uint8Array, contentType: string): Promise<Scanne
 function readItems(blobName: string, bytes: Uint8Array, contentType: string): Promise<ScannedItem[] | null> {
   const known = readings.get(blobName);
   if (known) return known;
-  const reading = scanItems(bytes, contentType).catch(() => null).then((items) => {
-    if (items === null) readings.delete(blobName);
+  const reading = scanItems(blobName, bytes, contentType).catch(() => null).then((items) => {
+    if (items === null) { readings.delete(blobName); verdicts.delete(blobName); }
     return items;
   });
   if (readings.size >= READINGS_MAX) readings.delete(readings.keys().next().value!);
@@ -282,8 +303,18 @@ export async function findSales(
     described = await readItems(blobName, photo.bytes, photo.contentType);
   }
 
-  const found = answer(ready, prints ? await looksFor(ready.pool, prints, by, described ?? []) : noLooks(),
+  const verdict = verdicts.get(blobName);
+  if (verdict?.contents === 'no-products') {
+    // Nothing to buy in it: nothing is looked up, nothing is guessed.
+    const none: PhotoSales = { product: 'no', productWhy: verdict.why || 'No product in the picture', things: [], items: [], sellers: [], likely: [], probable: [], learned: [] };
+    ready.answers.set(key, none);
+    return none;
+  }
+  const looked = answer(ready, prints ? await looksFor(ready.pool, prints, by, described ?? []) : noLooks(),
     described ?? [], about, by);
+  // A doubt the pixels raised is settled by a listing the photo plainly is.
+  const doubt = verdict?.contents === 'unsure' && (verdict.why.startsWith('Looks like a drawn') ? looked.items.length === 0 : true);
+  const found: PhotoSales = { ...looked, product: doubt ? 'doubt' : 'yes', productWhy: doubt ? verdict!.why || 'Could not tell' : '' };
   // A reading that failed is tried again on the next look, so its answer is not kept.
   if (described) {
     if (ready.answers.size >= ANSWERS_MAX) ready.answers.delete(ready.answers.keys().next().value!);
@@ -336,9 +367,53 @@ async function looksFor(pool: Listing[], prints: Prints, by: string | null, item
   return { looks: looks!, whole: whole!, items: each.map((map, at) => (itemHashes[at]!.length > 0 ? map : null)), learned };
 }
 
+/** Forget what was read in a photo, so nothing about it is answered from memory. */
+export function forgetPhoto(blobName: string): void {
+  readings.delete(blobName);
+  verdicts.delete(blobName);
+}
+
+/**
+ * Whether a picture looks drawn rather than photographed: most of it flat
+ * colour, in a handful of shades - a share card, a badge, a screenshot. A
+ * photo, even of a thing on a plain backdrop, has grain and light in it.
+ */
+export function looksDrawn(raw: Raw): boolean {
+  const edge = 96;
+  const scale = Math.min(1, edge / Math.max(raw.width, raw.height));
+  const w = Math.max(2, Math.round(raw.width * scale));
+  const h = Math.max(2, Math.round(raw.height * scale));
+  const at = (x: number, y: number) => {
+    const sx = Math.min(raw.width - 1, Math.floor(x / scale));
+    const sy = Math.min(raw.height - 1, Math.floor(y / scale));
+    return (sy * raw.width + sx) * 4;
+  };
+  const step = raw.data.length >= raw.width * raw.height * 4 ? 4 : 3;
+  const px = (x: number, y: number) => {
+    const i = (at(x, y) / 4) * step;
+    return [raw.data[i]!, raw.data[i + 1]!, raw.data[i + 2]!] as const;
+  };
+  let flat = 0;
+  let count = 0;
+  const bins = new Map<number, number>();
+  for (let y = 0; y < h - 1; y += 1) {
+    for (let x = 0; x < w - 1; x += 1) {
+      const here = px(x, y); const right = px(x + 1, y); const down = px(x, y + 1);
+      const diff = (a: readonly number[], b: readonly number[]) => Math.abs(a[0]! - b[0]!) + Math.abs(a[1]! - b[1]!) + Math.abs(a[2]! - b[2]!);
+      if (diff(here, right) <= 6 && diff(here, down) <= 6) flat += 1;
+      const bin = ((here[0] >> 5) << 6) | ((here[1] >> 5) << 3) | (here[2] >> 5);
+      bins.set(bin, (bins.get(bin) ?? 0) + 1);
+      count += 1;
+    }
+  }
+  if (count === 0) return false;
+  const top = [...bins.values()].sort((a, b) => b - a).slice(0, 6).reduce((sum, n) => sum + n, 0);
+  return flat / count > 0.6 && top / count > 0.6;
+}
+
 function answer(
   prepared: Prepared, looked: Looks, scanned: ScannedItem[], about: string, by: string | null,
-): PhotoSales {
+): Omit<PhotoSales, 'product' | 'productWhy'> {
   const things: PhotoThing[] = scanned.filter((item) => (item.boxes?.length ?? 0) > 0)
     .map((item) => ({ label: item.query || item.keywords.join(' ') || null, boxes: item.boxes ?? [] }));
   // Nothing named: the picture as a whole, and any part of it, is all there is to go on, as before.
@@ -349,7 +424,7 @@ function answer(
 function matchItems(
   { pool, index, shops }: Prepared, { looks, whole, items: itemLooks, learned }: Looks,
   items: ScannedItem[], about: string, by: string | null, things: PhotoThing[],
-): Omit<PhotoSales, 'things'> {
+): Omit<PhotoSales, 'things' | 'product' | 'productWhy'> {
   // With items named, the whole photo goes to the first and each item's own
   // part of the picture to it; with none, any part of the picture counts.
   const pictures = onlyAlike(items.length > 0 ? whole : looks);
