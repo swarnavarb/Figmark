@@ -12971,6 +12971,9 @@ await check('step photos: who sees them, the buyer’s timeline and notices, and
   const bell = async () => repository.listNotifications(buyer.id, 50);
   // Unread news about one lot folds into one row, so count what folded in.
   const told = async () => (await bell()).reduce((sum, row) => sum + (row.count ?? 1), 0);
+  /** Every "Photo added" line drawn without its picture has a "Photo removed" line after it. */
+  const explained = (view) => view.stageHistory.every((event, at) => event.photoAction !== 'added' || event.photo
+    || view.stageHistory.slice(at + 1).some((later) => later.photoId === event.photoId && later.photoAction === 'removed'));
 
   // Not a picture: the press is refused whole, so no tick stands without the photo it was sent with.
   assert.equal((await press({ checkpoint: 'india_received', photo: 'data:application/pdf;base64,AAAA' })).status, 400);
@@ -13005,6 +13008,36 @@ await check('step photos: who sees them, the buyer’s timeline and notices, and
   assert.equal(lines(await seen(buyer.headers), 'added').length, 2);
   assert.equal(await told(), toldBefore + 1, 'and they are told');
   assert.ok((await bell()).some((row) => row.title.includes('added a photo')));
+
+  // Taken off the buyer's view after they saw it: recorded like a removal, and they are told.
+  const crewId = crewOnly.jsonBody.photo.id;
+  const showTo = (to) => updateOrderPhoto(req({ headers: auth, params: { id: order.id, photoId: crewId }, body: { showTo: to } }), ctx);
+  const ofCrew = async () => (await seen(buyer.headers)).stageHistory.filter((event) => event.photoId === crewId);
+  const toldShared = await told();
+  assert.equal((await showTo(['supplier'])).status, 200);
+  const hidden = await ofCrew();
+  assert.deepEqual(hidden.map((event) => event.photoAction), ['added', 'removed'], 'its line stays, and a line says it was removed');
+  assert.equal(hidden[0].photo, null, 'without the picture');
+  assert.equal(await told(), toldShared + 1, 'and they are told');
+  // Shown again: a new line with the picture, after the two.
+  assert.equal((await showTo(['supplier', 'buyer'])).status, 200);
+  const back = await ofCrew();
+  assert.deepEqual(back.map((event) => event.photoAction), ['added', 'removed', 'added']);
+  assert.equal(back[2].photo?.url, crewOnly.jsonBody.photo.url);
+  assert.ok(explained(await seen(buyer.headers)) && explained(await seen(auth)));
+  // Taken off and put back inside the three minutes: nobody saw it go, so nothing is written or told.
+  process.env.FIGMARK_UNDO_WINDOW_MS = String(3 * 60 * 1000);
+  try {
+    const rows = (await bell()).length;
+    assert.equal((await showTo(['supplier'])).status, 200);
+    assert.ok(explained(await seen(buyer.headers)), 'while the removal waits, no line stands without its picture');
+    assert.equal((await showTo(['supplier', 'buyer'])).status, 200);
+    assert.deepEqual((await ofCrew()).map((event) => event.photoAction), ['added', 'removed', 'added'], 'as it was');
+    assert.ok((await ofCrew())[2].photo?.url);
+    assert.equal((await bell()).length, rows, 'the removal’s notice withdrawn');
+  } finally {
+    process.env.FIGMARK_UNDO_WINDOW_MS = '0';
+  }
   // A step not pressed yet takes no photo.
   const early = await addOrderPhoto(req({ headers: auth, params: { id: order.id }, body: { dataUrl: tinyPhoto('early'), step: 'dispatched' } }), ctx);
   assert.equal(early.status, 409);
@@ -13012,7 +13045,7 @@ await check('step photos: who sees them, the buyer’s timeline and notices, and
   // Removed after the buyer saw it: a line says so, and the file is deleted.
   const removed = await updateOrderPhoto(req({ headers: auth, params: { id: order.id, photoId: first.id }, body: { remove: true } }), ctx);
   assert.equal(removed.status, 200);
-  assert.equal(lines(await seen(buyer.headers), 'removed').length, 1, 'removing it is on the timeline');
+  assert.equal(lines(await seen(buyer.headers), 'removed').length, 2, 'removing it is on the timeline');
   assert.equal(await store.publicInfo(first.blobName), null, 'deleted from storage, not just hidden');
 
   // The step taken back: its photos go, from the order and the store.
@@ -13020,7 +13053,8 @@ await check('step photos: who sees them, the buyer’s timeline and notices, and
   assert.equal((await press({ checkpoint: 'india_received', on: false })).status, 200);
   assert.ok(!((await stored()).photos ?? []).some((photo) => photo.step === 'india_received'));
   assert.equal(await store.publicInfo(second.blobName), null);
-  assert.equal(lines(await seen(buyer.headers), 'removed').length, 2);
+  assert.equal(lines(await seen(buyer.headers), 'removed').length, 3);
+  assert.ok(explained(await seen(buyer.headers)));
 
   // Inside the three minutes: off the buyer's timeline, the notice held - and undone, no trace.
   process.env.FIGMARK_UNDO_WINDOW_MS = String(3 * 60 * 1000);
@@ -13031,7 +13065,8 @@ await check('step photos: who sees them, the buyer’s timeline and notices, and
     const pending = (await stored()).photos.find((photo) => photo.step === 'india_received');
     assert.ok(!(await seen(buyer.headers)).stageHistory.some((event) => event.photoId === pending.id), 'not on the buyer’s timeline yet');
     const gone = lines(await seen(buyer.headers), 'added');
-    assert.ok(gone.length === 2 && gone.every((event) => event.photo === null), 'deleted photos keep their line, without the picture');
+    assert.ok(gone.length === 3 && gone.every((event) => event.photo === null), 'deleted photos keep their line, without the picture');
+    assert.ok(explained(await seen(buyer.headers)), 'each beside its "Photo removed"');
     // Rows written in the same millisecond list in any order: pick the held ones out, not the top few.
     const now = await bell();
     const held = now.filter((row) => row.notBefore && Date.parse(row.notBefore) > Date.now());
