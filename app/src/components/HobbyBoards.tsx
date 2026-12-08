@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { BOARD_POINTS, BOARD_POST_CAP, medalKey, parseMedalKey, seasonLabel, type BoardRow, type BoardScope, type BoardView } from '@shared/boards';
+import { BOARD_POINTS, BOARD_POST_CAP, boardInfo, medalKey, parseMedalKey, seasonLabel, type BoardRow, type BoardScope, type BoardView } from '@shared/boards';
 import { ApiRequestError, api, type BoardList } from '../api';
 import { useSession } from '../session';
 import { SkeletonText, useToast } from './Feedback';
@@ -44,6 +44,7 @@ export function HobbyBoards() {
     return current;
   }, { replace: true }), [setParams]);
 
+  const linkedBoard = useRef(params.get('board'));
   const loadList = useCallback(() => api.boards().then((next) => {
     setList(next);
     return next;
@@ -52,8 +53,12 @@ export function HobbyBoards() {
   useEffect(() => {
     void loadList().then((next) => {
       if (!next) return;
-      setChosen((current) => current ?? next.mine[0] ?? next.boards[0]?.id ?? null);
-      if (next.mine.length === 0) setPicking(true);
+      // `?board=cat:figures` - a post pointing at a board - opens that board, ready to join.
+      const linked = boardInfo(linkedBoard.current ?? '')?.id;
+      const asked = linked && next.boards.some((board) => board.id === linked) ? linked : null;
+      setChosen((current) => current ?? asked ?? next.mine[0] ?? next.boards[0]?.id ?? null);
+      if (next.mine.length === 0 && !asked) setPicking(true);
+      if (asked) requestAnimationFrame(() => document.getElementById('boards')?.scrollIntoView({ block: 'start' }));
     });
   }, [loadList]);
 

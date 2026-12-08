@@ -144,6 +144,22 @@ export function boardInfo(id: string): BoardInfo | null {
   return board ? { id: `cat:${board.id}`, kind: 'category', label: board.label, glyph: board.glyph } : null;
 }
 
+/** Where a board opens in the app, to see its standings and join it. */
+export function boardJoinPath(id: string): string {
+  return `/quests?board=${encodeURIComponent(boardInfo(id)?.id ?? id)}#boards`;
+}
+
+/**
+ * The board an in-app address opens, when it is one: a post that points at a
+ * board shows "Join the Action figures board" rather than the address.
+ */
+export function boardOfPath(path: string): BoardInfo | null {
+  const [pathname, query = ''] = path.split('#')[0]!.split('?');
+  if (pathname !== '/quests') return null;
+  const id = new URLSearchParams(query).get('board');
+  return id ? boardInfo(id) : null;
+}
+
 /** Every board, in order. */
 export function categoryBoards(): BoardInfo[] {
   return BOARD_CATEGORIES.map((board) => ({ id: `cat:${board.id}`, kind: 'category', label: board.label, glyph: board.glyph }));
