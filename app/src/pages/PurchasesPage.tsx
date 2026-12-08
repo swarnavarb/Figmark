@@ -111,7 +111,9 @@ export function PurchasesPage() {
   // A lot stays a box on its way until everything of theirs in it has arrived.
   const boxes = all.filter((group) => group.kind === 'lot' && group.items.some((item) => !arrived(item)));
   const shelf = all.filter((group) => group.kind === 'direct').flatMap((group) => group.items).filter((item) => !arrived(item));
-  const waiting = all.filter((group) => group.kind === 'awaiting').flatMap((group) => group.items).filter((item) => !arrived(item));
+  const waiting = all.filter((group) => group.kind === 'awaiting')
+    .flatMap((group) => group.items.map((item) => ({ item, sellerName: group.sellerName })))
+    .filter(({ item }) => !arrived(item));
   const landed = items.filter(arrived).sort((a, b) => (b.deliveredAt ?? '').localeCompare(a.deliveredAt ?? ''));
   const uncollected = landed.some((item) => !item.inCollection);
   const openWork = (services?.requests ?? []).filter((row) => requestIsOpen(row.request));
@@ -267,14 +269,14 @@ export function PurchasesPage() {
             <section className="purch__section">
               <h2 className="purch__h">🧾 Orders placed <span className="faint">not in a shipment lot yet</span></h2>
               <div className="stack" style={{ gap: 10 }}>
-                {waiting.map((item) => {
+                {waiting.map(({ item, sellerName }) => {
                   const need = needFor(item);
                   return item.canPay || item.canPayMore || item.canConfirm ? (
                     <div key={item.id} className="shelfcard">
-                      <ItemRow item={item} note="Not in a lot yet — you will see its box here once it is." />
+                      <ItemRow item={item} seller={sellerName} note="Not in a lot yet — you will see its box here once it is." />
                       {need}
                     </div>
-                  ) : <ItemRow key={item.id} item={item} note="Not in a lot yet — you will see its box here once it is." />;
+                  ) : <ItemRow key={item.id} item={item} seller={sellerName} note="Not in a lot yet — you will see its box here once it is." />;
                 })}
               </div>
             </section>

@@ -221,14 +221,16 @@ export function LotPeek({ group, onClose, onPayMore }: {
 }
 
 /** One item outside any box: on a shelf, or waiting for a lot to be opened. */
-export function ItemRow({ item, note }: { item: BuyerItem; note?: string }) {
+export function ItemRow({ item, note, seller }: { item: BuyerItem; note?: string; seller?: string }) {
   const line = buyerStatus(factsOf(item));
+  // Name who the money went to, when we know: "Payment sent to Axis Twelve".
+  const title = seller && line.title === 'Payment sent' ? `Payment sent to ${seller}` : line.title;
   return (
     <Link to={`/order/${item.id}`} className={`irow irow--${line.tone}`}>
       <Thumb seed={item.id} label={item.itemName} photo={item.photo ? { url: item.photo } : null} />
       <span className="irow__body">
         <b>{item.itemName}{item.quantity > 1 ? ` ×${item.quantity}` : ''}</b>
-        <span className="irow__status">{line.icon} {line.title}</span>
+        <span className="irow__status">{line.icon} {title}</span>
         {note && <span className="irow__note">{note}</span>}
         <PayChip item={item} />
       </span>
