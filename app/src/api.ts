@@ -2644,6 +2644,8 @@ export interface PhotoSalesResponse {
   canAdd?: boolean;
   /** Turned on by the poster or staff: shown whatever the scan found. */
   dnaOn?: boolean;
+  /** One of Figmark's own share cards - a medal, a level, an invite: never Product DNA, and only staff can say otherwise. */
+  card?: boolean;
 }
 
 export interface StoredPhoto {
@@ -4052,7 +4054,7 @@ export const api = {
   dnaOfListing: (id: string) => request<{ dna: DnaSummary | null; items: { piece: string | null; title: string; dna: DnaSummary }[] }>(
     `/dna/of/listing/${encodeURIComponent(id)}`),
   dnaOfPost: (channelId: string, id: string) =>
-    request<{ dnas: DnaSummary[]; yours: boolean }>(`/dna/of/post/${encodeURIComponent(channelId)}/${encodeURIComponent(id)}`),
+    request<{ dnas: DnaSummary[]; yours: boolean; card?: boolean }>(`/dna/of/post/${encodeURIComponent(channelId)}/${encodeURIComponent(id)}`),
   dnaOfWant: (buyerId: string, id: string) =>
     request<{ dna: DnaSummary | null; yours: boolean }>(`/dna/of/want/${encodeURIComponent(buyerId)}/${encodeURIComponent(id)}`),
   dnaTrending: (category?: string | null) =>

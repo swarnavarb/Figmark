@@ -17,6 +17,7 @@ import {
 } from '../dna.js';
 import { moderation } from '../moderation.js';
 import { everListed } from '../photo-sales.js';
+import { isCardPost } from '../photo-dna-gate.js';
 import { ownPhotos } from '../storage/index.js';
 import { claimPhotos } from '../storage/release.js';
 import { everyListing } from './catalog-routes.js';
@@ -560,9 +561,11 @@ async function ofPost(request: HttpRequest, _context: InvocationContext) {
   if (!post) return error(404, 'not_found', 'No such post.');
   const catalogue = await everyListing(repository);
   const byId = new Map(catalogue.map((entry) => [entry.id, entry]));
-  const dnas = (await dnasForPost(repository, post, catalogue)).filter((dna) => isShown(dna, byId));
-  const user = await viewer(request);
-  return json(200, { dnas: dnas.map((dna) => summaryOf(dna, byId)), yours: user?.id === post.authorId || Boolean(user?.capabilities.isAdmin) });
+  const [found, user, card] = await Promise.all([dnasForPost(repository, post, catalogue), viewer(request), isCardPost(repository, post)]);
+  const dnas = found.filter((dna) => isShown(dna, byId));
+  // Figmark's own share card is about no product: only staff tag one.
+  const staff = Boolean(user?.capabilities.isAdmin);
+  return json(200, { dnas: dnas.map((dna) => summaryOf(dna, byId)), yours: staff || (!card && user?.id === post.authorId), card });
 }
 
 /** GET /api/dna/of/want/{buyer}/{id} - the product a hunt is for. */
@@ -773,6 +776,9 @@ async function fix(request: HttpRequest, _context: InvocationContext) {
     // Whoever posted it says what it is about; staff can overrule them.
     if (!post || (post.authorId !== user.id && !user.capabilities.isAdmin)) return error(403, 'not_yours', 'Only whoever posted it can change this.');
     isOwnPost = post.authorId === user.id;
+    if (!user.capabilities.isAdmin && await isCardPost(repository, post)) {
+      return error(403, 'share_card', 'This is a Figmark achievement card: it is about no product.');
+    }
   } else {
     const want = await repository.getWant(id, partition);
     if (!want || want.buyerId !== user.id) return error(403, 'not_yours', 'Only whoever is hunting it can change this.');

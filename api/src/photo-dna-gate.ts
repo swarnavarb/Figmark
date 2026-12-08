@@ -1,5 +1,8 @@
+import type { Post } from '../../shared/models.js';
+import { isShareCaption } from '../../shared/share-captions.js';
 import type { getRepository } from './data/index.js';
 import { forgetPhoto } from './photo-sales.js';
+import { ownPhotoName } from './storage/index.js';
 
 /**
  * Which photos carry no Product DNA, and which staff should look at.
@@ -111,4 +114,20 @@ export async function noteScan(
 export async function listPhotoDna(repository: Repository): Promise<PhotoDnaRecord[]> {
   const rows = await repository.listSiteContentRange(PHOTO_DNA_PREFIX, PHOTO_DNA_END);
   return rows.map((row) => row.data as PhotoDnaRecord | null).filter((row): row is PhotoDnaRecord => Boolean(row?.blobName));
+}
+
+/**
+ * Whether a post is one of Figmark's own share cards - a medal, a level, an
+ * invite: posted from the share sheet, or under words Figmark wrote for one.
+ * Such a post is about no product. Nothing is tagged on it by itself, and only
+ * staff can tag one; a photo staff turned Product DNA on for is theirs to say.
+ */
+export async function isCardPost(repository: Repository, post: Pick<Post, 'body' | 'photoUrl' | 'photoUrls'>): Promise<boolean> {
+  const urls = [...new Set([post.photoUrl, ...(post.photoUrls ?? [])].filter((url): url is string => Boolean(url)))].slice(0, 4);
+  const states = await Promise.all(urls.map(async (url) => {
+    const name = await ownPhotoName(url).catch(() => null);
+    return name ? (await photoDnaRecord(repository, name))?.state ?? null : null;
+  }));
+  if (states.includes('kept')) return false;
+  return states.includes('card') || isShareCaption(post.body);
 }

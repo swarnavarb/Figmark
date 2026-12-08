@@ -3,9 +3,9 @@ import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import type { DnaSummary } from '@shared/dna';
 import { ApiRequestError, api, type PhotoBox, type PhotoSalesResponse } from '../api';
 import { BackLink } from '../components/ScrollManager';
-import { CropPic, DnaHelix, dnaHref, sequenceOf } from '../components/DnaKit';
+import { CropPic, DnaHelix, PostDna, dnaHref, sequenceOf } from '../components/DnaKit';
 import { Icon } from '../components/Icon';
-import { AddPhotoDna, SalesDetails, forgetPhotoSales, type PhotoPoster } from '../components/PhotoSales';
+import { AddPhotoDna, CardNote, SalesDetails, forgetPhotoSales, type PhotoPoster } from '../components/PhotoSales';
 import { PageError } from '../components/ui';
 import { formatMoney } from '../format';
 import { useSession } from '../session';
@@ -56,6 +56,9 @@ export function PhotoDnaPage() {
   const by = params.get('b') ?? '';
   const posterName = params.get('pn');
   const posterHandle = params.get('ph');
+  // The post the photo is in, when it was opened from one: staff tag its products here.
+  const postChannel = params.get('pc');
+  const postId = params.get('pi');
   const { user } = useSession();
   const poster: PhotoPoster | null = posterName && posterHandle && user?.id !== by
     ? { name: posterName, handle: posterHandle, link: params.get('pl') ?? undefined }
@@ -111,6 +114,15 @@ export function PhotoDnaPage() {
     </span>
   );
 
+  // Staff only: link products to the post this photo is in, or take one off -
+  // the same picker a poster tags with, for any post.
+  const staffTools = staff && sales && postChannel && postId && (
+    <section className="pdnap__section pdnap__stafftools" aria-labelledby="pdnap-staff">
+      <h2 id="pdnap-staff" className="pdnap__h2">Products in this post <small className="pdnap__h2note">Staff</small></h2>
+      <PostDna channelId={postChannel} postId={postId} about={about} />
+    </section>
+  );
+
   if (sales?.noDna) {
     // No Product DNA: nothing to show anybody - only staff and the photo's
     // poster get one small line to turn it on.
@@ -119,11 +131,13 @@ export function PhotoDnaPage() {
       <main className="page pdnap">
         <BackLink to="/discover?lens=products" title={title} />
         <header className="pdnap__hero">
-          <div className="pdnap__photo"><img src={url} alt="The photo" decoding="async" /></div>
+          <div className="pdnap__photo"><img src={url} alt={sales.card ? 'A Figmark achievement card' : 'The photo'} decoding="async" /></div>
           <div className="pdnap__herotext">
+            {sales.card && <CardNote tone="dark" to={null} />}
             <AddPhotoDna url={url} tone="dark" onAdded={() => { forgetPhotoSales(url); setReload((n) => n + 1); }} />
           </div>
         </header>
+        {staffTools}
       </main>
     );
   }
@@ -262,6 +276,7 @@ export function PhotoDnaPage() {
           <SalesDetails sales={sales} poster={own.length === 0 ? poster : null} by={by} />
         </section>
       )}
+      {staffTools}
     </main>
   );
 }

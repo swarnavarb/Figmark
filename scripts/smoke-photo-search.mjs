@@ -346,6 +346,28 @@ await check('a medal card posted by a shop is not taken for the shop\'s item, ev
   assert.ok(same.items.some((item) => item.listings.some((listing) => listing.id === 'lst_medal_lookalike')));
 });
 
+await check('a medal card under its own words is a card for certain: never a doubt, and only staff can turn it on', async () => {
+  const { loginRoute } = await import(new URL('functions/auth-routes.js', dist));
+  const { listPhotoDna } = await import(new URL('photo-dna-gate.js', dist));
+  const signIn = async (identifier) => {
+    const answer = await loginRoute(req({ body: { identifier, password: fixtures.DEMO_PASSWORD } }), ctx);
+    assert.equal(answer.status, 200, JSON.stringify(answer.jsonBody));
+    return { id: answer.jsonBody.user.id, headers: { authorization: `Bearer ${answer.jsonBody.token}` } };
+  };
+  const [poster, staff] = [await signIn('meera@figmark.in'), await signIn(fixtures.DEMO_EMAIL)];
+  const bytes = new Uint8Array(readFileSync(new URL('../test-fixtures/kind/medal-card-gold.jpg', import.meta.url)));
+  const photo = await (await getPhotoStore()).upload(bytes, 'image/jpeg', poster.id);
+  const about = '🥈 I finished 2nd on the Trading cards leaderboard on Figmark in November 2026!';
+  const ask = (who) => photoSalesRoute(req({ headers: who.headers, body: { url: photo.url, about, by: poster.id } }), ctx);
+  const seen = (await ask(poster)).jsonBody;
+  assert.equal(seen.noDna, true);
+  assert.equal(seen.card, true);
+  assert.equal(seen.canAdd, false, 'its poster is not offered Add Product DNA');
+  assert.equal((await ask(staff)).jsonBody.canAdd, true, 'staff still are');
+  const record = (await listPhotoDna(await getRepository())).find((entry) => photo.url.includes(entry.blobName));
+  assert.equal(record?.state, 'card', 'never doubted, so never in the staff queue');
+});
+
 await check('photos from anywhere else are not looked at', async () => {
   const outside = await photoSalesRoute(req({ body: { url: 'https://example.com/haul.jpg' } }), ctx);
   assert.equal(outside.status, 200);
