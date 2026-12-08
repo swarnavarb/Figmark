@@ -8713,6 +8713,8 @@ body:has(.undobar) .toasts { bottom: calc(var(--tabbar-h) + 17px + 96px); }
 .pif__seen { display: flex; gap: 6px; flex-wrap: wrap; }
 .pif--done { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; color: var(--ok); font-weight: 600; font-size: var(--t-sm); }
 .spost__link { color: var(--violet-text); text-decoration: underline; text-underline-offset: 2px; word-break: break-all; }
+.spost__link--join { display: inline-block; margin-top: 4px; font-weight: 700; text-decoration: none; word-break: normal; }
+.spost__link--join:hover { text-decoration: underline; }
 
 /* ── A Figmark link, drawn as its card ─────────────────────────────────── */
 

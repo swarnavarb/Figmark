@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { PLACE_NAMES, boardInfo, medalKey, seasonLabel } from '@shared/boards';
+import { PLACE_NAMES, boardInfo, boardJoinPath, medalKey, seasonLabel } from '@shared/boards';
 import { useSession } from '../session';
 import { ShareSheet, type ShareSpec } from './ShareKit';
 import { Modal } from './ui';
@@ -36,6 +36,8 @@ export function medalShareSpec(finish: PodiumFinish, handle: string | null): Sha
     target: medalKey(finish.board, finish.season),
     // The page's own card cannot show the medal, so a post carries the picture.
     postPicture: true,
+    // A post in Figmark points at the board itself, where anyone can join and compete.
+    join: boardJoinPath(finish.board),
   };
 }
 
