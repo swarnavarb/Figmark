@@ -50,10 +50,14 @@ export async function lockTimedOffers(repository: Repo, order: Order, listing: L
     // A reopened pre-order's early birds are this run's first, not the listing's.
     .filter((other) => other.id !== order.id && !isStopped(other.status) && other.placedAt !== null
       && inRound(listing.preOrder, other.placedAt ?? other.createdAt)).length;
-  const repeat = (await repository.listOrdersForBuyer(order.buyerId))
-    .some((other) => other.sellerId === order.sellerId && other.id !== order.id && other.trustCountedAt && !isStopped(other.status));
+  const theirs = (await repository.listOrdersForBuyer(order.buyerId))
+    .filter((other) => other.sellerId === order.sellerId && other.id !== order.id && !isStopped(other.status));
+  const repeat = theirs.some((other) => other.trustCountedAt);
+  // A first order is one nothing came before: any order already placed with
+  // the shop - a pre-order still waiting included - means this is not it.
+  const ordered = theirs.some((other) => other.placedAt !== null);
   order.lockedOfferIds = timed
-    .filter((offer) => offer.kind === 'early_bird' ? earlyBirdOpen(offer, before) : offer.kind === 'repeat_buyer' ? repeat : !repeat)
+    .filter((offer) => offer.kind === 'early_bird' ? earlyBirdOpen(offer, before) : offer.kind === 'repeat_buyer' ? repeat : !ordered)
     .map((offer) => offer.id);
 }
 
@@ -104,7 +108,16 @@ export async function priceBuyerBasket(
   const lines = orders.map((order) => {
     const listing = listings.get(order.listingId) ?? null;
     const filled = Boolean(listing?.preOrder?.filledAt || listing?.preOrder?.proceededShortAt);
-    return lineOf(order, listing, filled, listing?.preOrder?.filledCount ?? 0);
+    const line = lineOf(order, listing, filled, listing?.preOrder?.filledCount ?? 0);
+    // A checkout's first-order offer was settled when it opened. Another order
+    // placed since then makes it no longer the first, so it loses it; once
+    // placed, what it was bought under is kept.
+    if (order.placedAt === null && line.lockedOfferIds?.length
+      && mine.some((other) => other.id !== order.id && other.placedAt !== null && !isStopped(other.status))) {
+      const firsts = new Set(line.offers.filter((offer) => offer.kind === 'first_order').map((offer) => offer.id));
+      line.lockedOfferIds = line.lockedOfferIds.filter((offerId) => !firsts.has(offerId));
+    }
+    return line;
   });
   return { orders, pricing: priceBasket(lines, { repeatBuyer }) };
 }

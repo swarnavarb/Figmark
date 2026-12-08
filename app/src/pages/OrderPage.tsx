@@ -219,7 +219,8 @@ export function OrderPage() {
         }
         facts={[
           { label: 'Total', value: formatMoney(orderTotalMinor(order), order.currency), tone: 'accent' },
-          { label: 'Qty', value: order.quantity },
+          // Pieces picked from one listing are one line of quantity 1; count what was picked.
+          { label: 'Qty', value: order.pieces?.length ? order.pieces.length * order.quantity : order.quantity },
           pre && !pre.released
             ? { label: 'Stock', value: <><Svg name="calendar" size={13} /> Pre-order</> }
             : { label: 'Stock', value: isDirect(order) ? <><Svg name="home" size={13} /> In hand</> : <><Svg name="ship" size={13} /> Import</>, tone: isDirect(order) ? 'ok' as const : undefined },
@@ -831,10 +832,9 @@ function OrderActions({ state, onDone, preOrder = null, cancelAsk = 0 }: {
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // An unpaid order is a checkout, so it opens as one. There is nothing else to
-  // do on it, and making the buyer press Pay to reach the question of how to pay
-  // put a step in front of the only decision on the screen.
-  const [paying, setPaying] = useState(() => state.actions.includes('pay'));
+  // An unpaid order is a checkout, so it is always shown as one: how to pay is
+  // the only decision on the screen, with no button in front of it.
+  const paying = state.actions.includes('pay');
   const [settling, setSettling] = useState(false);
   const [disputing, setDisputing] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -871,7 +871,6 @@ function OrderActions({ state, onDone, preOrder = null, cancelAsk = 0 }: {
     try {
       await fn();
       await onDone();
-      setPaying(false);
       setSettling(false);
       setDisputing(false);
       setCancelling(false);
@@ -997,11 +996,6 @@ function OrderActions({ state, onDone, preOrder = null, cancelAsk = 0 }: {
       {!nothingToDo && !(onlyCancel && !cancelling) && (
         <div className="card card--pad stack">
           <div className="row" style={{ flexWrap: 'wrap' }}>
-            {actions.includes('pay') && !paying && (
-              <button className="btn btn--lg" onClick={() => setPaying(true)}>
-                Pay {formatMoney(orderTotalMinor(order), order.currency)}
-              </button>
-            )}
             {actions.includes('pay_more') && (
               <Link to={`/purchases?pay=${encodeURIComponent(order.id)}`} className="btn btn--lg">
                 💳 Pay more · {formatMoney(orderMoney(order).outstandingMinor, order.currency)} left
@@ -1156,7 +1150,6 @@ function OrderActions({ state, onDone, preOrder = null, cancelAsk = 0 }: {
               preOrder={preOrder}
               busy={busy}
               onPaid={(body) => run('claim', () => api.claimPayment(order.id, body))}
-              onCancel={() => setPaying(false)}
             />
           )}
 
@@ -1454,12 +1447,11 @@ function DisputePanel({ state, raiseAsk = 0 }: {
  * with what each one costs and gives up written on it, rather than a tick box
  * on a single Pay button.
  */
-function BuyPanel({ order, preOrder = null, busy, onPaid, onCancel }: {
+function BuyPanel({ order, preOrder = null, busy, onPaid }: {
   order: Order;
   preOrder?: OrderPreOrder | null;
   busy: string | null;
   onPaid: (body: { reference: string; screenshot: string | null; plan?: 'full' | 'advance' }) => void | Promise<void>;
-  onCancel: () => void;
 }) {
   const [plan, setPlan] = useState<'full' | 'advance'>('full');
   const [quote, setQuote] = useState<Checkout | null>(null);
@@ -1508,12 +1500,7 @@ function BuyPanel({ order, preOrder = null, busy, onPaid, onCancel }: {
 
   if (quote.unavailable && quote.heldUntil) {
     return (
-      <div className="stack">
-        <HeldNotice listingId={order.listingId} until={quote.heldUntil} message={quote.unavailable} />
-        <button type="button" className="btn btn--quiet" style={{ justifySelf: 'start' }} onClick={onCancel}>
-          Close
-        </button>
-      </div>
+      <HeldNotice listingId={order.listingId} until={quote.heldUntil} message={quote.unavailable} />
     );
   }
 
@@ -1629,16 +1616,15 @@ function BuyPanel({ order, preOrder = null, busy, onPaid, onCancel }: {
       </div>
       <button type="button" className="buyway buyway--sea" disabled={!canPayDirect || coveredByCredit} style={{ ['--i' as string]: 0 }}
         aria-busy={holding} onClick={() => void startDirect()}>
-        <span className="buyway__icon"><Svg name="coin" size={22} /></span>
-        <span className="buyway__title">Buy directly from the seller</span>
-        <span className="buyway__note">
-          {quote.directPaused
-            ? <>Paused for this shop for now - pay through Figmark with Buyer Protection instead.</>
-            : holding
-            ? <>Setting it aside for you…</>
-            : canPayDirect
-            ? <>{preOrder ? <>Pay <PersonLink party={quote.seller} bare /> yourself, then show them it went through - your spot counts once they confirm it arrived.</> : <>We set it aside for you for {HOLD_MINUTES} minutes so nobody else can buy it while you pay. Pay <PersonLink party={quote.seller} bare /> yourself, then show them it went through.</>} Nothing is held: if something goes wrong, a community manager can act against the seller, but cannot get your money back. Only Buyer Protection can.</>
-            : <><PersonLink party={quote.seller} bare /> has not added any payment details, so there is nowhere to send the money.</>}
+        <span className="buyway__icon"><Svg name="coin" size={20} /></span>
+        <span className="buyway__text">
+          <span className="buyway__title">Buy directly</span>
+          <span className="buyway__note">
+            {quote.directPaused ? 'Paused for this shop'
+              : holding ? 'Setting it aside for you…'
+              : canPayDirect ? 'Pay the seller yourself · no protection'
+              : 'The seller has no payment details yet'}
+          </span>
         </span>
         <span className="buyway__price">{formatMoney(dueNow, quote.currency)}</span>
       </button>
@@ -1646,13 +1632,12 @@ function BuyPanel({ order, preOrder = null, busy, onPaid, onCancel }: {
       <button type="button" className={`buyway buyway--cool${route === 'protected' ? ' is-on' : ''}`}
         disabled={!canProtect || coveredByCredit} style={{ ['--i' as string]: 1 }}
         onClick={() => setRoute('protected')}>
-        <span className="buyway__icon"><Svg name="shield" size={22} /></span>
-        <span className="buyway__title">Add Buyer Protection</span>
-        <span className="buyway__tag">Held by: Figmark</span>
-        <span className="buyway__note">
-          {canProtect
-            ? 'Figmark holds the payment until you confirm the item arrived. A community manager is assigned to your purchase: if the two of you disagree, they decide, and release the money once all three of you agree. The protection fee is on top.'
-            : 'No community manager is available to take on Buyer Protection right now. Try again soon.'}
+        <span className="buyway__icon"><Svg name="shield" size={20} /></span>
+        <span className="buyway__text">
+          <span className="buyway__title">Buy with Buyer Protection</span>
+          <span className="buyway__note">
+            {canProtect ? `Figmark holds it until it arrives · ${formatMoney(protectionFee, quote.currency)} fee` : 'Not available right now'}
+          </span>
         </span>
         <span className="buyway__price">{formatMoney(dueNow + protectionFee, quote.currency)}</span>
       </button>
@@ -1680,10 +1665,6 @@ function BuyPanel({ order, preOrder = null, busy, onPaid, onCancel }: {
           </button>
         </div>
       )}
-
-      <button type="button" className="btn btn--quiet" style={{ justifySelf: 'start' }} onClick={onCancel}>
-        Cancel
-      </button>
 
     </div>
   );

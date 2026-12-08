@@ -6979,9 +6979,9 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 
 /* ── Checkout: the three ways to buy, as gradient buttons ────────────── */
 .buyway[class*='buyway--'] {
-  position: relative; isolation: isolate; overflow: hidden; grid-template-columns: auto 1fr auto; gap: var(--s1) 14px;
-  padding: var(--s4); border: 0; border-radius: var(--r-lg); color: #fff; background: var(--bw-grad);
-  box-shadow: 0 10px 26px var(--bw-glow);
+  position: relative; isolation: isolate; overflow: hidden; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px;
+  min-height: 60px; padding: 10px var(--s4) 10px 12px; border: 0; border-radius: var(--r-pill); color: #fff; background: var(--bw-grad);
+  box-shadow: 0 6px 16px var(--bw-glow);
   animation: lp-pop 520ms var(--lp-bounce) both; animation-delay: calc(var(--i, 0) * 90ms);
   transition: transform var(--spring-bouncy-dur) var(--spring-bouncy), box-shadow var(--dur-2) var(--lp-ease), filter var(--dur-2);
 }

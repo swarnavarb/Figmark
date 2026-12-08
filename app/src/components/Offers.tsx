@@ -432,7 +432,7 @@ export function PriceBreakdown({ goodsMinor, shippingMinor = 0, discountMinor = 
       {applied.map((offer) => (
         <div key={offer.offerId} className="offr-sum__row offr-sum__row--off">
           <span>{offer.label}</span>
-          <span>{shippingSaved.includes(offer) ? `saves ${formatMoney(offer.savedMinor, currency)}` : `−${times(offer.savedMinor)}−${formatMoney(offer.savedMinor, currency)}`}</span>
+          <span>{shippingSaved.includes(offer) ? `−${formatMoney(offer.savedMinor, currency)}` : `${times(offer.savedMinor)}−${formatMoney(offer.savedMinor, currency)}`}</span>
         </div>
       ))}
       {loyalty.map((row) => (
