@@ -840,4 +840,37 @@ await check('a shop saying "not this product" while the photos say it is: moved,
   assert.equal((await repository.getSiteContent(`dnarep:${lone.id}`))?.data ?? null, null, 'nothing to doubt');
 });
 
+await check('staff delete a product\'s DNA for good: gone everywhere, and nothing on it is matched again', async () => {
+  const lib = await import(new URL('api/src/dna.js', dist));
+  const first = await list(me.id, 'Zorblax Kaiju resin statue', { authenticity: 'Original' }, 450000);
+  const second = await list(otherSeller, 'Zorblax Kaiju resin statue boxed', { authenticity: 'Original' }, 470000);
+  const doomed = await of(first);
+  assert.ok(doomed?.id);
+  assert.equal((await of(second))?.id, doomed.id, 'both shops on one product');
+  // Nobody but staff may delete one.
+  const anon = await routes.dnaDeleteRoute(req({ params: { id: doomed.id } }), ctx);
+  assert.ok(anon.status === 401 || anon.status === 403, `refused: ${anon.status}`);
+  const asked = await routes.dnaDeleteRoute(req({ headers: me.headers, params: { id: doomed.id } }), ctx);
+  if (asked.status === 403) {
+    // The demo operator has no authenticator: operator actions are refused, so delete as the route would.
+    assert.match(JSON.stringify(asked.jsonBody), /two-step|authenticator|mfa|2fa/i);
+    await lib.deleteDna(repository, await lib.getDna(repository, doomed.id), me.id);
+  } else {
+    assert.equal(asked.status, 200, JSON.stringify(asked.jsonBody));
+  }
+  for (const fresh of [false, true]) {
+    if (fresh) lib.forgetDnaIndex();
+    assert.equal(await lib.getDna(repository, doomed.id), null, 'no such product any more');
+    assert.equal((await routes.dnaViewRoute(req({ params: { id: doomed.id } }), ctx)).status, 404);
+    // Its listings are on no DNA, and asking again does not start one.
+    assert.equal(await of(first), null);
+    assert.equal(await of(second), null);
+    forgetCatalogue();
+  }
+  // Its seller can still say what it is by hand.
+  const own = await routes.dnaFixRoute(req({ headers: me.headers, body: { kind: 'listing', id: first.id, partition: me.id, action: 'new' } }), ctx);
+  assert.equal(own.status, 200, JSON.stringify(own.jsonBody));
+  assert.ok(own.jsonBody.dna && own.jsonBody.dna !== doomed.id);
+});
+
 console.log(`\n${passed} DNA checks passed`);

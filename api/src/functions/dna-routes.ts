@@ -11,7 +11,7 @@ import { reviewRevealed } from '../../../shared/orders.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import {
-  addLink, dnaForItem, dnaForWant, dnaIndex, dnasForListing, dnasForPost, dnasLinked, findBackground, foldDna, getDna, isShown,
+  addLink, deleteDna, dnaForItem, dnaForWant, dnaIndex, dnasForListing, dnasForPost, dnasLinked, findBackground, foldDna, getDna, isShown,
   coverOf, itemOnSale, itemsOf, linkedItems, listingsOf, photoOf, removeLink, saveDna, splitDna, summaryOf, sweepListings,
   twinsOf, type LinkedItem, type LinkRef,
 } from '../dna.js';
@@ -854,6 +854,21 @@ async function merge(request: HttpRequest, _context: InvocationContext) {
   return json(200, { dna: into.id });
 }
 
+/**
+ * POST /api/dna/view/{id}/delete - staff: delete a product's DNA for good.
+ * Its page, its card and every tag of it are gone at once, and nothing that
+ * was on it is put on a DNA by the matcher again.
+ */
+async function remove(request: HttpRequest, _context: InvocationContext) {
+  const auth = await getAuthService();
+  const user = await auth.requireCapability(request, ['admin']);
+  const repository = await getRepository();
+  const dna = await getDna(repository, request.params.id ?? '');
+  if (!dna) return error(404, 'not_found', 'No such product.');
+  await deleteDna(repository, dna, user.id);
+  return json(200, { deleted: dna.id });
+}
+
 /** What staff see of each thing on a DNA, to choose what to fold or split. */
 async function thingsOf(repository: Repo, dna: ProductDna, byId: Map<string, Listing>): Promise<DnaThing[]> {
   const shops = new Map((await repository.listUsersByIds([...new Set(dna.links
@@ -961,6 +976,7 @@ export const dnaSearchRoute = handler(search);
 export const dnaReviewRoute = handler(writeReview);
 export const dnaFixRoute = handler(fix);
 export const dnaMergeRoute = handler(merge);
+export const dnaDeleteRoute = handler(remove);
 export const dnaManageRoute = handler(manage);
 export const dnaSplitRoute = handler(split);
 export const dnaFollowRoute = handler(follow);
@@ -979,6 +995,7 @@ app.http('dna-fix', { ...anon, methods: ['POST'], route: 'dna/fix', handler: dna
 app.http('dna-follow', { ...anon, methods: ['POST'], route: 'dna/view/{id}/follow', handler: dnaFollowRoute });
 app.http('dna-want', { ...anon, methods: ['POST'], route: 'dna/view/{id}/want', handler: dnaWantRoute });
 app.http('dna-merge', { ...anon, methods: ['POST'], route: 'dna/view/{id}/merge', handler: dnaMergeRoute });
+app.http('dna-delete', { ...anon, methods: ['POST'], route: 'dna/view/{id}/delete', handler: dnaDeleteRoute });
 app.http('dna-manage', { ...anon, methods: ['GET'], route: 'dna/view/{id}/manage', handler: dnaManageRoute });
 app.http('dna-split', { ...anon, methods: ['POST'], route: 'dna/view/{id}/split', handler: dnaSplitRoute });
 
