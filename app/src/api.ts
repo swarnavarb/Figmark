@@ -14,7 +14,7 @@ import type { RouteWords } from '@shared/route-words';
 import type { ButtonLibrary } from '@shared/route-buttons';
 import type { ContentReport, ModerationMark, ReportTarget } from '@shared/moderation';
 import type { NotificationCategory } from '@shared/notifications';
-import type { FirstDibsView, NotificationPrefs, OrderPhoto, PhotoAudience } from '@shared/models';
+import type { FirstDibsView, NotificationPrefs, OrderPhoto, PhotoAudience, StepPhoto } from '@shared/models';
 import type { VerifiedChecks } from '@shared/verification';
 import type { ReviewRequest, ReviewStep } from '@shared/models';
 import type {
@@ -868,7 +868,8 @@ export interface InviteOpen {
 }
 
 export interface OrderTracking {
-  order: Order;
+  /** `stepPhotos`, for the seller only: each pressed button's photo, by tick key - shown on the button even while its line is still undoable. */
+  order: Order & { stepPhotos?: Record<string, StepPhoto> };
   stages: FulfilmentStage[];
   currentStage: FulfilmentStage;
   /** The lot's ladder, in the seller's own words. Null without a lot. */
@@ -3640,6 +3641,10 @@ export const api = {
     post<{ photo: OrderPhoto; photos: OrderPhoto[] }>(`/orders/${encodeURIComponent(orderId)}/photos`, { dataUrl }),
   showOrderPhoto: (orderId: string, photoId: string, showTo: PhotoAudience[]) =>
     post<{ photos: OrderPhoto[] }>(`/orders/${encodeURIComponent(orderId)}/photos/${encodeURIComponent(photoId)}`, { showTo }),
+  /** A photo on a step already pressed: a data URL puts one on (replacing any), null takes it off. */
+  setStepPhoto: (orderId: string, checkpoint: string, dataUrl: string | null) =>
+    post<{ photo: StepPhoto | null; stepPhotos: Record<string, StepPhoto> }>(
+      `/orders/${encodeURIComponent(orderId)}/step-photo`, dataUrl ? { checkpoint, dataUrl } : { checkpoint, remove: true }),
   removeOrderPhoto: (orderId: string, photoId: string) =>
     post<{ photos: OrderPhoto[] }>(`/orders/${encodeURIComponent(orderId)}/photos/${encodeURIComponent(photoId)}`, { remove: true }),
 
@@ -3908,8 +3913,8 @@ export const api = {
       failed: number;
     }>('/orders/checkpoints', { orderIds, checkpoint, on }),
   setCheckpoint: (orderId: string, checkpoint: OrderCheckpoint | `custom:${string}` | string, on: boolean,
-    /** The courier and AWB with a dispatch; `label`, where an item with no lot was received. */
-    shipment?: { courier?: string; awb?: string; label?: string }, undoOf?: string) =>
+    /** The courier and AWB with a dispatch; `label`, where an item with no lot was received; `photo`, an optional photo of the press as a data URL. */
+    shipment?: { courier?: string; awb?: string; label?: string; photo?: string }, undoOf?: string) =>
     post<{
       order: { id: string; checkpoints: BoardOrder['checkpoints'] };
       tally: LotTally;

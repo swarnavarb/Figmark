@@ -10,6 +10,7 @@ import { getPhotoStore } from '../storage/index.js';
 import { tooFast } from '../rate-limit.js';
 import { crewRolesOn, lotsStoreFor } from './fulfilment-routes.js';
 import { readPhoto } from './template-routes.js';
+import { deleteStepPhotos, latestPressOf, stepPhotosOf, storeStepPhoto } from './step-photos.js';
 import { error, handler, json } from './http.js';
 
 /**
@@ -162,11 +163,65 @@ async function updateOrderPhoto(request: HttpRequest, _context: InvocationContex
   return json(200, { photos: photosFor(saved, seat.as, user.id) });
 }
 
+/**
+ * POST /api/orders/{id}/step-photo - a photo on a step already pressed.
+ *
+ * `{ checkpoint, dataUrl }` puts one on that button's latest press, in place
+ * of any it had; `{ checkpoint, remove: true }` takes it off. Either way a
+ * replaced or removed photo is deleted from the store. The shop's alone: the
+ * timeline is what the buyer reads, and the shop answers for it.
+ */
+async function setStepPhoto(request: HttpRequest, _context: InvocationContext) {
+  const auth = await getAuthService();
+  const user = await auth.requireAuth(request);
+  const id = request.params.id;
+  if (!id) return error(400, 'invalid_order', 'An order id is required.');
+
+  let body: { checkpoint?: string; dataUrl?: string; remove?: boolean };
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    return error(400, 'invalid_body', 'Request body must be JSON.');
+  }
+  const key = typeof body.checkpoint === 'string' ? body.checkpoint : '';
+  if (!key) return error(400, 'invalid_checkpoint', 'Name the step the photo is for.');
+  if (!body.remove && !body.dataUrl) return error(400, 'invalid_body', 'Send a photo, or remove the one there.');
+
+  const repository = await getRepository();
+  const order = await repository.getOrder(id);
+  if (!order) return error(404, 'not_found', 'No such order.');
+  const seat = await seatOn(request, repository, user.id, user.capabilities, order);
+  if (!seat || seat.as !== 'seller') return error(403, 'forbidden', 'Only the shop adds photos to its steps.');
+
+  const at = latestPressOf(order, key);
+  if (at < 0) return error(409, 'not_pressed', 'Press that step first - a photo goes on a step that has happened.');
+  const event = order.stageHistory[at]!;
+  const old = event.photo ?? null;
+
+  const now = new Date().toISOString();
+  if (body.remove) {
+    if (!old) return json(200, { photo: null, stepPhotos: stepPhotosOf(order.stageHistory) });
+    const { photo: _gone, ...rest } = event;
+    order.stageHistory = order.stageHistory.map((each, index) => (index === at ? rest : each));
+  } else {
+    const shot = await storeStepPhoto(body.dataUrl!, user.id, order.id, now);
+    if ('refusal' in shot) return shot.refusal;
+    order.stageHistory = order.stageHistory.map((each, index) => (index === at ? { ...each, photo: shot.photo } : each));
+  }
+  order.updatedAt = now;
+  const saved = await repository.updateOrder(order);
+  // Replaced or removed means deleted: the file goes too.
+  await deleteStepPhotos([old]);
+  return json(200, { photo: saved.stageHistory[at]?.photo ?? null, stepPhotos: stepPhotosOf(saved.stageHistory) });
+}
+
 export const suggestPeopleRoute = handler(suggestPeople);
 export const addOrderPhotoRoute = handler(addOrderPhoto);
 export const updateOrderPhotoRoute = handler(updateOrderPhoto);
+export const setStepPhotoRoute = handler(setStepPhoto);
 
 const anon = { authLevel: 'anonymous' as const };
 app.http('people-suggest', { ...anon, methods: ['GET'], route: 'people/suggest', handler: suggestPeopleRoute });
 app.http('order-photos', { ...anon, methods: ['POST'], route: 'orders/{id}/photos', handler: addOrderPhotoRoute });
 app.http('order-photo', { ...anon, methods: ['POST'], route: 'orders/{id}/photos/{photoId}', handler: updateOrderPhotoRoute });
+app.http('order-step-photo', { ...anon, methods: ['POST'], route: 'orders/{id}/step-photo', handler: setStepPhotoRoute });
