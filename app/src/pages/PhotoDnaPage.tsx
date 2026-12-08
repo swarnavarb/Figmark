@@ -1,11 +1,11 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import type { DnaSummary } from '@shared/dna';
 import { ApiRequestError, api, type PhotoBox, type PhotoSalesResponse } from '../api';
 import { BackLink } from '../components/ScrollManager';
 import { CropPic, DnaHelix, dnaHref, sequenceOf } from '../components/DnaKit';
 import { Icon } from '../components/Icon';
-import { SalesDetails, forgetPhotoSales, type PhotoPoster } from '../components/PhotoSales';
+import { AddPhotoDna, SalesDetails, forgetPhotoSales, type PhotoPoster } from '../components/PhotoSales';
 import { PageError } from '../components/ui';
 import { formatMoney } from '../format';
 import { useSession } from '../session';
@@ -101,32 +101,29 @@ export function PhotoDnaPage() {
   const title = <span className="pdnap__backtitle"><Icon name="dna" size={15} /> Product DNA</span>;
   if (error) return <main className="page"><BackLink to="/discover?lens=products" title={title} /><PageError message={error} /></main>;
 
-  const staffBar = staff && sales && (
-    <div className="pdnap__staff" role="group" aria-label="Staff">
-      <span className="pdnap__stafflabel">Staff</span>
-      {sales.noDna ? (
-        <button type="button" className="btn btn--sm" disabled={deciding} onClick={() => void decide('kept')}>
-          {deciding ? 'Saving…' : 'Bring Product DNA back'}
-        </button>
-      ) : (
-        <button type="button" className="btn btn--sm btn--danger" disabled={deciding} onClick={() => void decide('removed')}>
-          {deciding ? 'Deleting…' : 'Delete this Product DNA'}
-        </button>
-      )}
-      {decideError && <span className="notice notice--error">{decideError}</span>}
-    </div>
+  // Staff only, and small: this photo's Product DNA can be deleted for good.
+  const staffLine = staff && sales && !sales.noDna && (
+    <span className="pdna-add pdnap__staff">
+      <button type="button" className="pdna-add__btn" disabled={deciding} onClick={() => void decide('removed')}>
+        <Icon name="close" size={12} /> {deciding ? 'Deleting…' : 'Delete Product DNA'}
+      </button>
+      {decideError && <span className="pdna-add__problem">{decideError}</span>}
+    </span>
   );
 
   if (sales?.noDna) {
+    // No Product DNA: nothing to show anybody - only staff and the photo's
+    // poster get one small line to turn it on.
+    if (!sales.canAdd) return <Navigate to="/discover?lens=products" replace />;
     return (
       <main className="page pdnap">
         <BackLink to="/discover?lens=products" title={title} />
-        <div className="pdnap__none">
-          <DnaHelix rungs={5} still />
-          <h1 className="pdnap__title">No Product DNA here</h1>
-          <p className="pdnap__lede">This picture does not show a product, so it has no Product DNA.</p>
-          {staffBar}
-        </div>
+        <header className="pdnap__hero">
+          <div className="pdnap__photo"><img src={url} alt="The photo" decoding="async" /></div>
+          <div className="pdnap__herotext">
+            <AddPhotoDna url={url} tone="dark" onAdded={() => { forgetPhotoSales(url); setReload((n) => n + 1); }} />
+          </div>
+        </header>
       </main>
     );
   }
@@ -176,7 +173,7 @@ export function PhotoDnaPage() {
                 : things.length === 1 ? (things[0]!.dna?.name ?? capital(things[0]!.label ?? 'One thing'))
                   : `${things.length} things in this photo`}
           </h1>
-          {staffBar}
+          {staffLine}
           {sales && (
             <p className="pdnap__lede">
               {things.length > 1 && `${named} of them ${named === 1 ? 'has' : 'have'} a Product DNA. `}
@@ -240,7 +237,7 @@ export function PhotoDnaPage() {
       {loose.length > 0 && (
         <section className="pdnap__section" aria-labelledby="pdnap-loose">
           <h2 id="pdnap-loose" className="pdnap__h2">
-            {rows.length > 0 ? `${loose.length} more in the photo` : `${loose.length} things in the photo`}
+            {rows.length > 0 ? `${loose.length} more in the photo` : `${loose.length} ${loose.length === 1 ? 'thing' : 'things'} in the photo`}
             <small className="pdnap__h2note">Not on Figmark yet</small>
           </h2>
           <ol className="pdnap__loose">

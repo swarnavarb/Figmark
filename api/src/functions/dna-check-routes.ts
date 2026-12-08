@@ -11,7 +11,7 @@ import { dnasForListing, getDna, itemsOf, rematchListing, saveDna, stillLooksLik
 import { overlapOfBoxes, storedPrints } from '../image-hash.js';
 import { everListed } from '../photo-sales.js';
 import { listPhotoDna, photoDnaRecord, savePhotoDna } from '../photo-dna-gate.js';
-import { ownPhotoName } from '../storage/index.js';
+import { getPhotoStore, ownPhotoName } from '../storage/index.js';
 import { everyListing, forgetCatalogue } from './catalog-routes.js';
 import { error, handler, json } from './http.js';
 import { notify } from './notify.js';
@@ -428,6 +428,38 @@ async function photoDnaDecide(request: HttpRequest, _context: InvocationContext)
   return json(200, { photo: saved });
 }
 
+/**
+ * POST /api/dna/photo/add {url} - turn a photo's Product DNA on: a share card,
+ * a picture the scanner found nothing in. Only whoever posted the photo, and
+ * staff, may; staff overrule the poster - a photo staff deleted stays so.
+ */
+async function photoDnaAdd(request: HttpRequest, _context: InvocationContext) {
+  const user = await (await getAuthService()).requireAuth(request);
+  const repository = await getRepository();
+  let body: { url?: unknown };
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    return error(400, 'invalid_body', 'Request body must be JSON.');
+  }
+  const url = typeof body.url === 'string' ? body.url.trim() : '';
+  const blobName = url && url.length <= 500 ? await ownPhotoName(url) : null;
+  if (!blobName) return error(400, 'invalid_photo', 'Send the address of a photo stored on Figmark.');
+  const staff = Boolean(user.capabilities.isAdmin);
+  const current = await photoDnaRecord(repository, blobName);
+  if (!staff) {
+    const info = await (await getPhotoStore()).publicInfo(blobName).catch(() => null);
+    if (info?.uploadedBy !== user.id) return error(403, 'not_yours', 'Only whoever posted the photo can add its Product DNA.');
+    if (current?.state === 'removed') return error(403, 'staff_removed', 'Figmark staff took the Product DNA off this photo.');
+  }
+  const saved = await savePhotoDna(repository, {
+    blobName, url, state: staff ? 'kept' : 'added', why: staff ? 'Added by staff' : 'Added by the poster',
+    about: current?.about ?? '', by: current?.by ?? null, decidedBy: user.displayName,
+  });
+  return json(200, { photo: saved });
+}
+
+export const photoDnaAddRoute = handler(photoDnaAdd);
 export const photoDnaListRoute = handler(photoDnaList);
 export const photoDnaDecideRoute = handler(photoDnaDecide);
 export const dnaCheckRoute = handler(check);
@@ -447,6 +479,7 @@ app.http('dna-check-confirm', { ...anon, methods: ['POST'], route: 'dna/check/{i
 app.http('dna-vote', { ...anon, methods: ['POST'], route: 'dna/vote', handler: dnaVoteRoute });
 app.http('ops-dna-reports', { ...anon, methods: ['GET'], route: 'ops/dna-reports', handler: dnaReportsRoute });
 app.http('ops-dna-report-resolve', { ...anon, methods: ['POST'], route: 'ops/dna-reports/{id}/resolve', handler: dnaReportResolveRoute });
+app.http('dna-photo-add', { ...anon, methods: ['POST'], route: 'dna/photo/add', handler: photoDnaAddRoute });
 app.http('ops-photo-dna', { ...anon, methods: ['GET'], route: 'ops/photo-dna', handler: photoDnaListRoute });
 app.http('ops-photo-dna-decide', { ...anon, methods: ['POST'], route: 'ops/photo-dna/decide', handler: photoDnaDecideRoute });
 app.http('dna-ask', { ...anon, methods: ['GET'], route: 'dna/view/{id}/ask', handler: dnaAskRoute });
