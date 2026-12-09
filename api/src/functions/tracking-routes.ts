@@ -9,6 +9,7 @@ import {
 } from '../../../shared/routes.js';
 import { actionsFor, isCancelledLike, isStopped, travellingStatus } from '../../../shared/orders.js';
 import { methodOf, orderMoney } from '../../../shared/payments.js';
+import { lineCount, orderLines } from '../../../shared/pieces.js';
 import { AuthError, getAuthService } from '../auth/index.js';
 import { forwarderWorks } from '../service-access.js';
 import { getRepository } from '../data/index.js';
@@ -1267,6 +1268,8 @@ async function myItems(request: HttpRequest, _context: InvocationContext) {
         listingId: order.listingId,
         itemName: order.itemName,
         quantity: order.quantity,
+        /** The things this order carries: pieces, a set's contents, times quantity. */
+        pieceCount: lineCount(orderLines(order, listingOf.get(order.listingId))),
         status: order.status,
         paymentStatus: order.paymentStatus,
         currency: order.currency,
