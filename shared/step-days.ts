@@ -38,8 +38,12 @@ export interface ShopDays {
   delivery: Partial<Record<Sourcing, DayRange>>;
 }
 
-/** Measurements needed before a shop's own history is trusted over the market's. */
-export const OWN_MIN_SAMPLES = 2;
+/**
+ * Measurements needed before a range is shown at all, the shop's own or the
+ * market's. One or two moves - often a seller trying the buttons out - say
+ * nothing about how long a step takes, so with fewer there is no chip.
+ */
+export const OWN_MIN_SAMPLES = 3;
 
 const DAY_MS = 86_400_000;
 
@@ -138,17 +142,10 @@ export function deliverySpans(orders: Iterable<DeliveredOrder>): Record<Sourcing
   return out;
 }
 
-/** The shop's own range where it has enough of its own, the market's where it does not. */
+/** The shop's own range where it has enough of its own, the market's where it does not, and none without enough of either. */
 export function pickRange(own: readonly number[] | undefined, market: readonly number[] | undefined): DayRange | null {
-  if (own && own.length >= OWN_MIN_SAMPLES) {
-    const mine = rangeOf(own, 'yours');
-    if (mine) return mine;
-  }
-  if (market && market.length >= OWN_MIN_SAMPLES) {
-    const theirs = rangeOf(market, 'market');
-    if (theirs) return theirs;
-  }
-  return own && own.length ? rangeOf(own, 'yours') : null;
+  const enough = (range: DayRange | null) => (range && range.samples >= OWN_MIN_SAMPLES ? range : null);
+  return (own && enough(rangeOf(own, 'yours'))) || (market && enough(rangeOf(market, 'market'))) || null;
 }
 
 /** Every step either side has measured, each with the range it should show. */
