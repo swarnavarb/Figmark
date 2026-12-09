@@ -1380,7 +1380,7 @@ export function LotDetail({ lotId, onBack, customers }: {
       return;
     }
     if (!confirmed && targetAbsolute <= crateEnd) {
-      const name = route.steps[targetAbsolute]?.name ?? 'that step';
+      const name = renderStepText(route.steps[targetAbsolute]?.name ?? 'that step', lane);
       setAsking({
         title: 'Move the whole lot?',
         text: <><strong>{lotTag(lot.name)}</strong> moves to <strong>{name}</strong>. Every item in it moves with it, and
@@ -1845,21 +1845,21 @@ export function LotDetail({ lotId, onBack, customers }: {
                   onLot={() => document.getElementById('lot-tracking')
                     ?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
                   onMove={(to, details) => (to < item.currentStep ? setUndoAsk({
-                    name: route.steps[item.currentStep]?.name ?? 'This step',
+                    name: renderStepText(route.steps[item.currentStep]?.name ?? 'This step', lane),
                     who: item.buyerName,
                     pending: Boolean(pendingOf([...item.history].reverse().find((event) => typeof event.undoFrom === 'number'))),
                     recheck: () => pendingOf([...item.history].reverse().find((event) => typeof event.undoFrom === 'number')),
-                    go: (pending) => void run(pending ? 'Undone. Nobody was told.' : `Item moved back to ${route.steps[to]?.name ?? 'that step'}.`, () => (pending
+                    go: (pending) => void run(pending ? 'Undone. Nobody was told.' : `Item moved back to ${renderStepText(route.steps[to]?.name ?? 'that step', lane)}.`, () => (pending
                       ? api.stepItem(item.id, { to, undoOf: pending.id }).then(() => {})
                       : api.stepItem(item.id, { to, ...details }).then((result) =>
                         offerItemUndo(item.itemName, result.undo, () =>
                           api.stepItem(item.id, { to: result.undo!.to, undoOf: result.undo!.id }), true)))),
                   }) : setAsking({
                     title: 'Move this one item?',
-                    text: <>Only <strong>{item.itemName}</strong> moves, to <strong>{route.steps[to]?.name ?? 'that step'}</strong>.
+                    text: <>Only <strong>{item.itemName}</strong> moves, to <strong>{renderStepText(route.steps[to]?.name ?? 'that step', lane)}</strong>.
                       {' '}{item.buyerName} reads it; the rest of the lot stays where it is.</>,
                     yes: 'Move this item',
-                    go: () => void run(`Item moved to ${route.steps[to]?.name ?? 'that step'}.`, () =>
+                    go: () => void run(`Item moved to ${renderStepText(route.steps[to]?.name ?? 'that step', lane)}.`, () =>
                       api.stepItem(item.id, { to, ...details }).then((result) =>
                         offerItemUndo(item.itemName, result.undo, () =>
                           api.stepItem(item.id, { to: result.undo!.to, undoOf: result.undo!.id })))),
