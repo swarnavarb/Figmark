@@ -87,53 +87,23 @@
 .inside__link { margin-left: auto; font-size: var(--t-xs); color: var(--accent-text); text-decoration: none; }
 .inside__track { border-top: 1px dashed var(--border); padding-top: 10px; }
 
-/* The lot's route: a small landscape from origin to the buyer's door. */
+/* The lot's route: a bold line from the shop to the buyer's door, with
+   only a hint of the water it crosses behind it. */
 .lroute {
-  --sky-top: #7EC8F4; --sky-low: #DDF1FB; --orb: #FFD25A; --orb-glow: #FFE89A;
-  --cloud: #FFFFFF; --bird: #3A4A5C; --mount: #A9C6DC; --snow: #F5FAFF;
-  --sand: #EBD9A6; --sea: #4BA9DA; --sea-deep: #2B7DB4; --foam: rgba(255, 255, 255, 0.7);
-  --hill-far: #8CC37A; --hill: #5EAA55; --pine: #2F7D4A; --leaf: #3E9A4F; --trunk: #7A5232;
-  --wall: #F1E3C6; --wall-dim: #B59A72; --roof: #C8553D; --window: #7FB2D6; --smoke: rgba(255, 255, 255, 0.85);
-  --house-a: #FFF3DC; --house-b: #FBD9C0; --light-band: #D94A3A;
-  --tail: #2F7FC1; --pole: #5B5B66; --contrail: rgba(255, 255, 255, 0.9); --hull: #2E3A4E; --sign: #2F7FC1; --door: #9AA3AE; --glass: #8FD0F0; --crane: #E8B33A; --truck-a: #E5533D; --truck-b: #FFFFFF; --cab: #2F5D9E;
-  --road-bed: rgba(255, 255, 255, 0.55); --road: rgba(60, 45, 30, 0.45); --road-done: #F5A524;
-  --pin: #FFFDF6; --pin-ink: #362A1A;
+  --gold: #F5A524;
   position: relative; display: grid; overflow: hidden;
-  border-radius: 18px; border: 1px solid var(--border); background: var(--surface);
+  border-radius: 18px; border: 1px solid var(--border);
+  background: radial-gradient(120% 80% at 50% 0%, rgba(255, 255, 255, 0.04), transparent 70%), var(--surface);
 }
-.lroute--dusk {
-  --sky-top: #5D6BC4; --sky-low: #FFB98A; --orb: #FF8A4C; --orb-glow: #FFB070;
-  --cloud: #FFD9C7; --bird: #4A3550; --mount: #8E7FB4; --snow: #F6E6EE;
-  --sand: #D9B48E; --sea: #5B79B8; --sea-deep: #34508C; --foam: rgba(255, 225, 210, 0.6);
-  --hill-far: #7A9B6E; --hill: #557F4F; --pine: #2E5B3E; --leaf: #3D6E45;
-  --wall: #F0D9C0; --window: #FFD27A; --contrail: rgba(255, 225, 210, 0.85); --glass: #FFC98A; --house-a: #F6E2CC; --house-b: #F2C9B0;
+.lroute--ended .lroute__scene { filter: grayscale(1); opacity: 0.7; }
+.lroute__scene { position: relative; aspect-ratio: 360 / 100; user-select: none; -webkit-user-select: none; }
+.lroute__art { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: visible; }
+.lroute__road { fill: none; stroke: rgba(255, 255, 255, 0.22); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 0.1 7; }
+.lroute__road--done {
+  stroke: var(--gold); stroke-width: 4; stroke-dasharray: none;
+  filter: drop-shadow(0 0 4px rgba(245, 165, 36, 0.45));
+  transition: clip-path 900ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.lroute--night {
-  --sky-top: #0F1336; --sky-low: #33306A; --orb-glow: #CFD8FF;
-  --cloud: #4A4E80; --mount: #2D3463; --snow: #8F97C8;
-  --sand: #3B3A4A; --sea: #1E3561; --sea-deep: #111F3E; --foam: rgba(170, 200, 255, 0.35);
-  --hill-far: #23403F; --hill: #1B3530; --pine: #12261F; --leaf: #1C3A2C; --trunk: #2C2018;
-  --wall: #3F3A5A; --wall-dim: #2C2843; --roof: #5A3045; --window: #FFD66B; --smoke: rgba(200, 205, 240, 0.35);
-  --house-a: #3B3758; --house-b: #463E5E; --light-band: #8E3A3A;
-  --pole: #9A9AB8; --contrail: rgba(200, 210, 255, 0.35); --hull: #0E1628; --sign: #24406E; --door: #4A4766; --glass: #FFD66B; --crane: #8C6A2A; --truck-a: #8E3A3A; --truck-b: #9A9AB8; --cab: #23345C;
-  --road-bed: rgba(255, 255, 255, 0.12); --road: rgba(255, 255, 255, 0.35);
-  --pin: #262246; --pin-ink: #F2EEFF;
-}
-.lroute--ended .lroute__scene { filter: grayscale(0.85) brightness(0.9); }
-.lroute__scene { position: relative; aspect-ratio: 360 / 120; user-select: none; -webkit-user-select: none; }
-.lroute__art { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.lroute__road-bed { fill: none; stroke: var(--road-bed); stroke-width: 5; stroke-linecap: round; }
-.lroute__road { fill: none; stroke: var(--road); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 1 5; }
-.lroute__road--done { stroke: var(--road-done); stroke-width: 2.6; stroke-dasharray: none; transition: clip-path 900ms cubic-bezier(0.22, 1, 0.36, 1); }
-
-/* Small lives in the landscape. */
-.lroute__cloud { animation: lroute-drift 40s linear infinite alternate; }
-.lroute__star { animation: lroute-twinkle 3s ease-in-out infinite; }
-.lroute__waves { animation: lroute-sway 4s ease-in-out infinite alternate; }
-/* The customs barrier lifts once the lot is through. */
-.lroute__gate { transform-box: fill-box; transform-origin: 0 50%; transition: transform 600ms cubic-bezier(0.34, 1.4, 0.64, 1); }
-.lroute__gate.is-up { transform: rotate(-70deg); }
-.lroute__flag { dominant-baseline: middle; }
 
 .lroute__stop {
   position: absolute; z-index: 1; transform: translate(-50%, -50%); display: grid; justify-items: center;
@@ -141,42 +111,39 @@
   -webkit-tap-highlight-color: transparent; touch-action: manipulation;
 }
 .lroute__pin {
-  display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
-  background: var(--pin); font-size: var(--t-sm); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
-  border: 2px solid rgba(255, 255, 255, 0.0); transition: transform 160ms ease-out;
+  display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%;
+  background: var(--surface-2); border: 2px solid var(--border); font-size: var(--t-md);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); transition: transform 160ms ease-out;
 }
 .lroute__label {
-  position: absolute; top: 33px; white-space: nowrap; max-width: 96px; overflow: hidden; text-overflow: ellipsis;
-  font-size: var(--t-2xs); font-weight: 700; padding: 1px 7px; border-radius: 999px;
-  background: var(--pin); color: var(--pin-ink); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  position: absolute; top: 40px; white-space: nowrap; max-width: 80px; overflow: hidden; text-overflow: ellipsis;
+  font-size: var(--t-2xs); font-weight: 600; color: var(--text-dim);
 }
-.lroute__stop.is-up .lroute__label { top: auto; bottom: 33px; }
-.lroute__stop.is-end .lroute__label { right: -8px; }
-.lroute__stop.is-done .lroute__pin { border-color: var(--road-done); }
-.lroute__stop.is-now .lroute__pin { border-color: var(--road-done); animation: lroute-ping 2.2s ease-out infinite; }
-.lroute__stop.is-next .lroute__pin { filter: saturate(0.4); opacity: 0.85; }
-.lroute__stop:active .lroute__pin, .lroute__stop.is-open .lroute__pin { transform: scale(1.14); }
-@media (hover: hover) { .lroute__stop:hover .lroute__pin { transform: scale(1.1); } }
+.lroute__stop.is-done .lroute__pin { border-color: var(--gold); background: color-mix(in srgb, var(--gold) 14%, var(--surface-2)); }
+.lroute__stop.is-now .lroute__pin { border-color: var(--gold); animation: lroute-ping 2.2s ease-out infinite; }
+.lroute__stop.is-now .lroute__label { color: var(--text); font-weight: 800; }
+.lroute__stop.is-next .lroute__pin { opacity: 0.55; filter: grayscale(0.6); }
+.lroute__stop.is-next .lroute__label { color: var(--text-faint); }
+.lroute__stop:active .lroute__pin, .lroute__stop.is-open .lroute__pin { transform: scale(1.12); }
+@media (hover: hover) { .lroute__stop:hover .lroute__pin { transform: scale(1.08); } }
 .lroute__stop:focus-visible .lroute__pin { outline: 2px solid var(--violet-text); outline-offset: 2px; }
 
 .lroute__rider {
-  position: absolute; z-index: 2; transform: translate(-50%, -100%) translateY(-12px);
+  position: absolute; z-index: 2; transform: translate(-50%, -100%) translateY(-14px);
   padding: 0; border: 0; background: none; cursor: pointer; font-size: var(--t-lg); line-height: 1;
   -webkit-tap-highlight-color: transparent; touch-action: manipulation;
   transition: left 900ms cubic-bezier(0.22, 1, 0.36, 1), top 900ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .lroute__rider.is-flying { transform: translate(-50%, -50%); }
-.lroute__rider.is-afloat { transform: translate(-50%, -78%); }
-.lroute__craft { display: block; width: 36px; height: auto; overflow: visible; }
-.lroute__rider.is-flying .lroute__rider-face { filter: drop-shadow(0 10px 4px rgba(0, 0, 0, 0.18)); }
-.lroute__rider-face { display: block; animation: lroute-bob 2.4s ease-in-out infinite; filter: drop-shadow(0 4px 3px rgba(0, 0, 0, 0.3)); }
+.lroute__rider.is-afloat { transform: translate(-50%, -72%); }
+.lroute__craft { display: block; width: 38px; height: auto; overflow: visible; }
+.lroute__rider-face { display: block; animation: lroute-bob 2.4s ease-in-out infinite; filter: drop-shadow(0 4px 4px rgba(0, 0, 0, 0.45)); }
 .lroute__rider.is-waiting .lroute__rider-face { animation-duration: 4s; }
 .lroute__rider.is-hop .lroute__rider-face { animation: lroute-hop 520ms cubic-bezier(0.34, 1.56, 0.64, 1); }
-.lroute__zz { position: absolute; top: -10px; right: -12px; font-size: var(--t-2xs); font-weight: 800; color: #4B3B78; text-shadow: 0 0 3px rgba(255, 255, 255, 0.9); animation: lroute-zz 2.6s ease-in-out infinite; }
-.lroute--night .lroute__zz { color: #E9E4FF; text-shadow: none; }
+.lroute__zz { position: absolute; top: -10px; right: -12px; font-size: var(--t-2xs); font-weight: 800; color: #E9E4FF; animation: lroute-zz 2.6s ease-in-out infinite; }
 .lroute__zz i { font-size: var(--t-2xs); font-style: normal; }
 
-.lroute__foot { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: 10px 14px; }
+.lroute__foot { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: 10px 14px 12px; border-top: 1px solid var(--border); }
 .lroute__now { margin: 0; font-weight: 700; font-size: var(--t-sm); }
 .lroute__count { flex: none; font-size: var(--t-xs); font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(245, 165, 36, 0.16); color: #F5B83D; }
 .lroute__bubble {
@@ -189,19 +156,14 @@
 .lroute__bubble li.is-now { color: var(--text); font-weight: 700; }
 .lroute__bubble .faint { font-size: var(--t-xs); }
 
-@keyframes lroute-drift { from { transform: translateX(-30px); } to { transform: translateX(90px); } }
-@keyframes lroute-glide { from { transform: translate(0, 0); } to { transform: translate(40px, -6px); } }
-@keyframes lroute-twinkle { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
-@keyframes lroute-sway { from { transform: translateX(-3px); } to { transform: translateX(3px); } }
-@keyframes lroute-ping { 0% { box-shadow: 0 0 0 0 rgba(245, 165, 36, 0.55), 0 2px 6px rgba(0, 0, 0, 0.28); } 100% { box-shadow: 0 0 0 10px rgba(245, 165, 36, 0), 0 2px 6px rgba(0, 0, 0, 0.28); } }
+@keyframes lroute-ping { 0% { box-shadow: 0 0 0 0 rgba(245, 165, 36, 0.55), 0 2px 8px rgba(0, 0, 0, 0.35); } 100% { box-shadow: 0 0 0 10px rgba(245, 165, 36, 0), 0 2px 8px rgba(0, 0, 0, 0.35); } }
 @keyframes lroute-bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -3px; } }
 @keyframes lroute-hop { 0% { transform: translateY(0) rotate(0); } 40% { transform: translateY(-18px) rotate(-12deg); } 100% { transform: translateY(0) rotate(0); } }
 @keyframes lroute-zz { 0% { opacity: 0; transform: translate(0, 4px); } 40% { opacity: 1; } 100% { opacity: 0; transform: translate(6px, -8px); } }
 @keyframes lroute-pop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
-  .lroute__cloud, .lroute__star, .lroute__waves,
   .lroute__rider-face, .lroute__zz, .lroute__stop.is-now .lroute__pin { animation: none; }
-  .lroute__rider, .lroute__road--done, .lroute__gate { transition: none; }
+  .lroute__rider, .lroute__road--done { transition: none; }
 }
 
 /* Each order's reference, under its name: tap to copy. */
