@@ -88,6 +88,19 @@ await check('a step reads as a range, never one number, and a stuck lot is left 
   assert.deepEqual(stepDays.rangeOf([2.2], 'yours'), { low: 2, high: 3, source: 'yours', samples: 1 }, 'one time still reads as two numbers');
 });
 
+await check('a step taken back, or pressed through in minutes, is not a measured time', () => {
+  const ev = (step, day) => ({ step, enteredAt: at(day), kind: 'step' });
+  const spans = stepDays.stepSpans([
+    // Sent on, called back, sent on again: one time for the warehouse, from first arrival.
+    [ev('Warehouse', 0), ev('Dispatched', 2), ev('Warehouse', 2.5), ev('Dispatched', 3), ev('Forwarder', 6)],
+    // A seller trying the buttons: every gap a few minutes.
+    [ev('Warehouse', 0), ev('Dispatched', 0.002), ev('Forwarder', 0.004)],
+  ]);
+  assert.deepEqual(spans.get('warehouse'), [3]);
+  assert.deepEqual(spans.get('dispatched'), [3]);
+  assert.equal(spans.get('forwarder'), undefined);
+});
+
 await check('the shop\'s own times win; with too few of its own, the market\'s are used and say so', () => {
   assert.equal(stepDays.pickRange([3, 4, 5], [10, 11]).source, 'yours');
   assert.equal(stepDays.pickRange([3], [10, 11, 12]).source, 'market');

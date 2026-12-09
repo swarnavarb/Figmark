@@ -64,6 +64,8 @@ export function BuyerLotPage() {
   const sum = (key: 'totalMinor' | 'paidMinor' | 'outstandingMinor' | 'creditMinor') =>
     group.items.reduce((total, item) => total + item[key], 0);
   const others = Math.max(0, lot.people - 1);
+  /** Pieces, not orders: five of one figure is five items. */
+  const mine = group.items.reduce((total, item) => total + Math.max(1, item.quantity || 1), 0);
   const now = lot.steps[lot.lotStep];
 
   return (
@@ -82,15 +84,20 @@ export function BuyerLotPage() {
               ? <Link to={`/${group.sellerHandle}`}>{group.sellerName}</Link>
               : group.sellerName}</span>
           </div>
-          <LotPhaseBadge phase={lot.phase} />
+          {/* The phase, and how much of the lot is theirs at the far end. */}
+          <div className="blot__phase">
+            <LotPhaseBadge phase={lot.phase} />
+            <span className="blot__mine"><b>{mine}</b> {mine === 1 ? 'item' : 'items'} of yours</span>
+          </div>
           <p className="blot__hint">{LOT_PHASE_HINTS[lot.phase]}</p>
           <PhaseTrack phase={lot.phase} size="lg" />
-          <div className="blot__facts">
-            <span><b>{group.items.length}</b> of yours</span>
-            <span>{others === 0 ? 'Just you so far' : <><b>{others}</b> {others === 1 ? 'other buyer' : 'other buyers'}</>}</span>
-            {lot.estimatedDispatchAt && <span>Leaves around <b>{formatDate(lot.estimatedDispatchAt)}</b></span>}
-            {lot.trackingReference && <span>Tracking <b>{lot.trackingReference}</b></span>}
-          </div>
+          {(others > 0 || lot.estimatedDispatchAt || lot.trackingReference) && (
+            <div className="blot__facts">
+              {others > 0 && <span><b>{others}</b> {others === 1 ? 'other buyer' : 'other buyers'}</span>}
+              {lot.estimatedDispatchAt && <span>Leaves around <b>{formatDate(lot.estimatedDispatchAt)}</b></span>}
+              {lot.trackingReference && <span>Tracking <b>{lot.trackingReference}</b></span>}
+            </div>
+          )}
         </div>
       </header>
 
