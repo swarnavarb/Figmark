@@ -468,6 +468,10 @@ function notesByStep(
     .sort((a, b) => time(a.event) - time(b.event) || a.at - b.at);
 
   let reached = -1;
+  /* Rungs a step back took back. Reaching one again is news of its own: after
+     "taken back", "reopened" and "closed", the timeline otherwise ended on the
+     close, as if the lot had never set off again. */
+  const retaken = new Set<number>();
   const out = new Map<number, StageEvent[]>();
   for (const { event } of ordered) {
     const named = event.step ? index.get(stepNameKey(event.step)) : undefined;
@@ -480,7 +484,11 @@ function notesByStep(
        rung on it, can only have been a move back. */
     const back = typeof event.undoFrom === 'number' && !event.note && before >= 0
       && (named === undefined ? Boolean(event.movedLot) : named < before);
-    if (!back && !event.note && !event.trackingId && !event.shipper && !isLotEvent(event)) continue;
+    if (back) retaken.add(before);
+    const again = !back && !event.note && typeof event.undoFrom === 'number'
+      && named !== undefined && retaken.has(named);
+    if (again) retaken.delete(named);
+    if (!back && !again && !event.note && !event.trackingId && !event.shipper && !isLotEvent(event)) continue;
     let at = named ?? Math.max(stepForStage({ steps }, event.stage as LotStage), reached);
     /* Lot news after a step back - the step taken back, a reopen, a close -
        is read in the order it happened: under the furthest rung reached so
@@ -491,7 +499,9 @@ function notesByStep(
     const backTo = named !== undefined ? steps[named]?.name : event.step;
     const shown = back
       ? { ...event, note: `↩ ${renderStepText(steps[before]?.name ?? 'A step', vars)} – taken back.${backTo ? ` Back at ${renderStepText(backTo, vars)}.` : ''}` }
-      : event;
+      : again
+        ? { ...event, note: renderStepText(steps[named]!.name, vars) }
+        : event;
     /*
      * Joining a lot happens to the item where it is, so it can never sit
      * below the rung the item has reached. Filed by a step name borrowed from
