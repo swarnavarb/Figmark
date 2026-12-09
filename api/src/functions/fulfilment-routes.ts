@@ -8,9 +8,10 @@ import { TAGGED_ROLES, crewMayPress, crewSlots, hasArrived, photosFor, readyGate
 import { preLotRouteOf } from '../../../shared/templates.js';
 import {
   atSellerYet, coarseStage, currentStepOf, lotNo, lotNumberFrom, normaliseSteps,
-  itemStepOn, joinIndexOf, lotOffset, routeJoinsLot, routeOf, stepTickKey, triggeredStep,
+  itemStepOn, joinIndexOf, lotOffset, renderStepText, routeJoinsLot, routeOf, stepTickKey, triggeredStep,
   type LotRoute, type RouteStep, type StageIcon, type StepSide, type StepTrigger, ticksOf
 } from '../../../shared/routes.js';
+import { tagOldWarehouse } from '../../../shared/route-words.js';
 import { COUNTRIES } from '../../../shared/countries.js';
 import { cleanLotCosts } from '../../../shared/lot-costs.js';
 import { UNDO_EXPIRED, canUndo, undoTag, withoutUndo } from './undo.js';
@@ -883,7 +884,12 @@ async function orderTracking(request: HttpRequest, _context: InvocationContext) 
   const orderForClient = {
     ...order,
     // Photo lines show the photo, and only while the buyer is shown it.
-    stageHistory: withPhotoLines(settledHistory(healedHistory), order),
+    stageHistory: withPhotoLines(settledHistory(healedHistory), order).map((event) => {
+      /* A line written with the old built-in step's name ("Photo added ·
+         Received at China / international warehouse") reads as the step now does. */
+      const said = event.note ? tagOldWarehouse(event.note) : event.note;
+      return said === event.note ? event : { ...event, note: renderStepText(said!, { origin: lot?.originCountry, destination: lot?.destinationCountry }) };
+    }),
     // The buyer sees the photos the shop shared with them, and no others.
     photos: order.sellerId === user.id ? order.photos ?? [] : photosFor(order, 'buyer'),
   };
@@ -1233,7 +1239,9 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
     const said = typeof body.label === 'string' ? body.label.trim().slice(0, RECEIVED_AS_MAX) : '';
     if (checkpoint === 'china_received' && (said || order.receivedAs)) return said || order.receivedAs!;
     const filed = customId ? null : stepForCheckpoint(lot ? routeOf(lot).steps : preLotRouteOf(order).steps, checkpoint, order);
-    return filed?.name || button?.name || (customId ? key : CHECKPOINT_EVENT_TEXT[checkpoint].replace(/\.$/, ''));
+    // In words a person reads: the lot's country, or "international" before there is a lot.
+    const vars = { origin: lot?.originCountry, destination: lot?.destinationCountry };
+    return renderStepText(filed?.name || button?.name || (customId ? key : CHECKPOINT_EVENT_TEXT[checkpoint].replace(/\.$/, '')), vars);
   };
 
   /* The press's photo, if one came with it: one of the order's photos, of

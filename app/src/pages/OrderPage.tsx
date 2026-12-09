@@ -403,7 +403,7 @@ export function OrderPage() {
               </TrackHero>
             ) : (
               <TrackHero icon={endedOf(order) ? '🚫' : '⏳'}
-                now={endedOf(order)?.label ?? data.preLot.steps[data.preLot.currentStep]?.name ?? 'Ordered'}
+                now={endedOf(order)?.label ?? renderStepText(data.preLot.steps[data.preLot.currentStep]?.name ?? 'Ordered', places ?? {})}
                 sub="Not in a shipment lot yet — the rest of the journey appears once it is."
                 done={data.preLot.currentStep + 1} total={preTrack.steps.length + 1}>
                 <div className="trk__ladder">
