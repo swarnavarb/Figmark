@@ -7,7 +7,7 @@ import { WAITING_FOR_LOT, itemLeaveIndex, lotNo, lotTag, renderStepText, type Ro
 import { TrackHero, endedOf, stepEmoji, withLastMile } from '../components/OrderTrack';
 import { ApiRequestError, api, type ItemGroup, type OrderTracking } from '../api';
 import { MoneyBar } from '../components/Buy';
-import { PayChip, PhaseTrack, factsOf, hueOfLot, laneFlags, type BuyerItem } from '../components/BuyerLots';
+import { PayChip, PhaseTrack, factsOf, hueOfLot, laneFlags, piecesWords, yoursWords, type BuyerItem } from '../components/BuyerLots';
 import { Ladder } from '../components/Ladder';
 import { LotPhaseBadge } from '../components/LotName';
 import { buyerStatus, ShipmentChip } from '../components/OrderStatus';
@@ -64,8 +64,8 @@ export function BuyerLotPage() {
   const sum = (key: 'totalMinor' | 'paidMinor' | 'outstandingMinor' | 'creditMinor') =>
     group.items.reduce((total, item) => total + item[key], 0);
   const others = Math.max(0, lot.people - 1);
-  /** Pieces, not orders: five of one figure is five items. */
-  const mine = group.items.reduce((total, item) => total + Math.max(1, item.quantity || 1), 0);
+  /** Orders, and the things in them: five of one figure is five items, a two-figure order two. */
+  const mine = yoursWords(group.items);
   const now = lot.steps[lot.lotStep];
 
   return (
@@ -87,7 +87,9 @@ export function BuyerLotPage() {
           {/* The phase, and how much of the lot is theirs at the far end. */}
           <div className="blot__phase">
             <LotPhaseBadge phase={lot.phase} />
-            <span className="blot__mine"><b>{mine}</b> {mine === 1 ? 'item' : 'items'} of yours</span>
+            <span className="blot__mine">
+              <b>{mine.orders}</b> {mine.orders === 1 ? 'order' : 'orders'} · <b>{mine.pieces}</b> {mine.pieces === 1 ? 'item' : 'items'} of yours
+            </span>
           </div>
           <p className="blot__hint">{LOT_PHASE_HINTS[lot.phase]}</p>
           <PhaseTrack phase={lot.phase} size="lg" />
@@ -241,7 +243,7 @@ function InsideItem({ item, steps, vars }: {
         <Thumb seed={item.id} label={item.itemName} photo={item.photo ? { url: item.photo } : null} />
         <span className="inside__body">
           <b>{item.itemName}{item.quantity > 1 ? ` ×${item.quantity}` : ''}</b>
-          <span className="inside__status">{line.icon} {line.title}</span>
+          <span className="inside__status">{piecesWords(item)} · {line.icon} {line.title}</span>
           <span className="inside__step">Step {at + 1} of {steps.length} · {renderStepText(steps[at]?.name ?? '', vars)}</span>
           <PayChip item={item} />
         </span>

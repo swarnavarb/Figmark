@@ -84,6 +84,28 @@ export function factsOf(item: BuyerItem): StatusFacts {
   };
 }
 
+/** The things one order carries: its pieces, a set's contents, times quantity. */
+export function piecesOf(item: BuyerItem): number {
+  return Math.max(1, item.pieceCount ?? item.quantity ?? 1);
+}
+
+/** "2 items" - how many things one order carries. */
+export function piecesWords(item: BuyerItem): string {
+  const count = piecesOf(item);
+  return `${count} ${count === 1 ? 'item' : 'items'}`;
+}
+
+/** "2 orders · 7 items of yours": orders, and the things they come to. */
+export function yoursWords(items: readonly BuyerItem[]): { orders: number; pieces: number; text: string } {
+  const orders = items.length;
+  const pieces = items.reduce((total, item) => total + piecesOf(item), 0);
+  return {
+    orders,
+    pieces,
+    text: `${orders} ${orders === 1 ? 'order' : 'orders'} · ${pieces} ${pieces === 1 ? 'item' : 'items'} of yours`,
+  };
+}
+
 function due(items: readonly BuyerItem[]): number {
   return items.reduce((sum, item) => sum + item.outstandingMinor, 0);
 }
@@ -148,7 +170,7 @@ export function BuyerLotBox({ group, onOpen }: { group: ItemGroup; onOpen: () =>
         <span className="lotbox__store">from {group.sellerName}</span>
         <PhaseTrack phase={lot.phase} />
         <span className="lotbox__count">
-          {group.items.length === 1 ? '1 of yours' : `${group.items.length} of yours`}
+          {yoursWords(group.items).text}
           {others > 0 ? ` · ${others} ${others === 1 ? 'other' : 'others'} in it` : ''}
         </span>
         {owed > 0 && <span className="paychip paychip--due">💳 {formatMoney(owed, group.items[0]?.currency)} due</span>}
@@ -198,7 +220,7 @@ export function LotPeek({ group, onClose, onPayMore }: {
                 <Thumb seed={item.id} label={item.itemName} photo={item.photo ? { url: item.photo } : null} />
                 <span className="peek__body">
                   <b>{item.itemName}{item.quantity > 1 ? ` ×${item.quantity}` : ''}</b>
-                  <span className="peek__status">{line.icon} {line.title}</span>
+                  <span className="peek__status">{piecesWords(item)} · {line.icon} {line.title}</span>
                   <PayChip item={item} />
                 </span>
                 {item.canPay
