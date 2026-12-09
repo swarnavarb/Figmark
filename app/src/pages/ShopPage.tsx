@@ -41,7 +41,7 @@ import { ReceivedDialog } from '../components/ReceivedDialog';
 import { SALES_NEWS_EVENT } from '../components/Notifications';
 import { ShopCoach } from '../components/ShopCoach';
 import { jumpToShopTabs } from '../components/CoachHub';
-import { SerialButtons } from '../components/SerialButtons';
+import { SerialButtons, nextStopIsLot } from '../components/SerialButtons';
 import { AwayLine, ReadyPanel } from '../components/ReadyStrip';
 import type { Shipment } from '../components/ShipDialog';
 import { SetupChecklist } from '../components/VerifyNudges';
@@ -2579,6 +2579,9 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
               open={isOpen(customer)} needsAnswer={needsAnswer}
               busy={busy !== null} working={customer.rows.some((row) => row.id === busy)}
               onReady={(ids, on) => void markReady(customer.rows.filter((row) => ids.includes(row.id)), on)}
+              onLotTracking={() => (onTracking
+                ? onTracking()
+                : navigate(`${base}?tab=lots&lot=${encodeURIComponent(lotId ?? '')}&view=tracking&focus=move`))}
               onToggle={(open) => setOpenOverride((current) => ({ ...current, [customer.key]: open }))}>
               {customer.rows.map((row, index) => card(row, customer.start + index))}
             </CustomerOrders>
@@ -3142,7 +3145,12 @@ function readyable(rows: readonly SaleRow[]): SaleRow[] {
   return rows.filter((row) => !isClosed(row) && !isCompleted(row) && !row.dispatchedAt && !row.inHand && !row.canReject);
 }
 
-function CustomerOrders({ customer, shopName, open, needsAnswer, onToggle, busy, working = false, onReady, children }: {
+/** A live order in a lot whose next stop is the lot's move, pressed once for the whole crate. */
+function travelsWithLot(row: SaleRow): boolean {
+  return !isClosed(row) && !row.canReject && nextStopIsLot(row.serial);
+}
+
+function CustomerOrders({ customer, shopName, open, needsAnswer, onToggle, busy, working = false, onReady, onLotTracking, children }: {
   customer: CustomerGroup;
   /** Printed at the top of the customer's packing slip. */
   shopName: string;
@@ -3154,10 +3162,18 @@ function CustomerOrders({ customer, shopName, open, needsAnswer, onToggle, busy,
   working?: boolean;
   /** Ready to dispatch, for the orders of theirs the seller ticked. */
   onReady: (ids: string[], on: boolean) => void;
+  /** The lot's Tracking, where the crate is moved. */
+  onLotTracking: () => void;
   children: ReactNode;
 }) {
   const { buyer, rows } = customer;
   const toGo = readyable(rows);
+  const away = toGo.length > 0 && toGo.every((row) => !row.arrived && !row.readyAt);
+  /* Orders whose next stop is the lot's move: they travel in one crate, so
+     that move is one press for all of them, not one on each card. */
+  const travelling = rows.filter(travelsWithLot);
+  const lead = travelling.reduce<SaleRow | null>((best, row) =>
+    (!best || (row.routeStep?.at ?? 0) < (best.routeStep?.at ?? 0) ? row : best), null);
   /* Called-off orders owe nothing; they are listed but not counted. */
   const live = rows.filter((row) => !isClosed(row));
   const sum = (pick: (row: SaleRow) => number) =>
@@ -3236,7 +3252,20 @@ function CustomerOrders({ customer, shopName, open, needsAnswer, onToggle, busy,
               lot's handler waits for exactly this before dispatching. */}
           {/* Before anything of theirs has arrived there is nothing to clear
               or chase yet: just where it stands, in one line. */}
-          {toGo.length > 0 && toGo.every((row) => !row.arrived && !row.readyAt) && <AwayLine rows={toGo} />}
+          {(away || lead) && (
+            <AwayLine rows={away ? toGo : travelling}>
+              {lead && (
+                <SerialButtons lotOnly
+                  buttons={lead.serial!}
+                  busy={busy}
+                  who={{ itemName: `${travelling.length} ${travelling.length === 1 ? 'order' : 'orders'}`, buyerName: buyer.name }}
+                  onItem={() => undefined}
+                  onLot={onLotTracking}
+                  stepOf={lead.routeStep}
+                />
+              )}
+            </AwayLine>
+          )}
           {toGo.length > 0 && toGo.some((row) => row.arrived || row.readyAt) && (
             <ReadyPanel rows={toGo} buyerName={buyer.name} busy={busy} working={working} onReady={onReady} />
           )}
@@ -3808,7 +3837,9 @@ function OrderRow({
           </div>
         )}
 
-        {working && row.serial && row.serial.length > 0 && (
+        {/* While the crate is travelling, its move is pressed once under the
+            customer; each order gets its own buttons back once it has landed. */}
+        {working && row.serial && row.serial.length > 0 && !nextStopIsLot(row.serial) && (
           <div className="lrow__wide">
             {/* Folded as on the Orders tab: where it is and the next press,
                 with All steps for the rest. */}
