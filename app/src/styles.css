@@ -877,6 +877,8 @@ code, kbd, samp, pre {
 }
 .modal__head h2 { font-size: var(--t-md); }
 .modal__badged { display: inline-flex; align-items: center; gap: var(--s2); }
+/* Share, then close, at the head's right edge. */
+.modal__actions { display: inline-flex; align-items: center; gap: var(--s1, 4px); flex-shrink: 0; }
 .modal__body {
   padding: 18px; overflow-y: auto;
   /* Fills what the header leaves, and may shrink below its content so it scrolls. */
@@ -6540,6 +6542,17 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 .qsheet__note { margin: 0; font-size: var(--t-2xs); }
 .qsheet .qxp { width: 100%; }
 .qsheet__scroll { max-height: 62vh; overflow-y: auto; padding-right: 2px; }
+/* A badge's emoji, sitting above the hexagon's inner face. */
+.badgesheet__emoji { position: relative; font-size: calc(38px * var(--text-scale)); line-height: 1; }
+/* The shop's one sales badge on its page: a chip that opens it. */
+.salebadge {
+  display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2);
+  color: var(--text); font: inherit; font-size: var(--t-sm); cursor: pointer;
+}
+.salebadge .qsticker__hex { width: 28px; height: 31px; }
+.salebadge__emoji { position: relative; font-size: calc(15px * var(--text-scale)); line-height: 1; }
+.salebadge small { color: var(--text-faint); }
 .qtiers { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; width: 100%; }
 .qtiers__step {
   display: grid; gap: 1px; padding: var(--s2) var(--s1); border-radius: var(--r-sm); border: 1px solid var(--border);
@@ -10333,6 +10346,8 @@ button.minimedal:active { transform: scale(0.97); }
   animation: lp-pop 520ms cubic-bezier(0.34, 1.4, 0.64, 1) both; animation-delay: calc(var(--i, 0) * 70ms);
   transition: transform var(--spring-bouncy-dur) var(--spring-bouncy), border-color 220ms ease, box-shadow 220ms ease;
 }
+/* A card that opens its badge up close is a button: it reads like the link it was. */
+button.wincard { width: 100%; font: inherit; text-align: left; cursor: pointer; }
 .wincard::after {
   content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
   background: linear-gradient(105deg, transparent 40%, rgba(var(--tone), 0.18) 50%, transparent 60%);

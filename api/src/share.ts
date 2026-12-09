@@ -155,7 +155,7 @@ export async function recordOpen(
 
 const KINDS: readonly ShareKind[] = [
   'item', 'fill', 'booked', 'purchased', 'delivered', 'sold', 'filled',
-  'level', 'shop', 'invite', 'invite_seller', 'profile', 'medal',
+  'level', 'shop', 'invite', 'invite_seller', 'profile', 'medal', 'badge',
 ];
 const VIAS: readonly ShareEvent['via'][] = ['whatsapp', 'native', 'download', 'copy', 'post'];
 

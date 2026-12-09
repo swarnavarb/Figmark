@@ -228,8 +228,11 @@ await check("a visitor to the shop's page sees no order count in its level, stic
   assert.equal(visitor.level.heldBack, null);
   assert.ok(!visitor.stickers.some((sticker) => sticker.id === 's-sales'));
   assert.ok(!visitor.earned.some((tag) => /orders delivered/.test(tag.label)));
-  assert.ok(!visitor.gameBadges.some((badge) => badge.kind === 'hundred_sales'));
+  // One sales badge at most - the step reached, Bronze to Diamond - and never the count behind it.
+  assert.ok(visitor.gameBadges.length <= 1, 'a shop wears one sales badge');
+  assert.equal(visitor.salesCount, null, 'how far past the step it went stays private');
   const owner = (await publicProfile(req({ headers: shop.headers, params: { handle: 'arjun_collects' } }), ctx)).jsonBody;
+  assert.equal(typeof owner.salesCount, 'number', 'the shop sees how far it is toward its next step');
   assert.ok(owner.stickers.some((sticker) => sticker.id === 's-sales'), 'the shop sees its own');
   assert.ok(owner.level.breakdown.some((line) => line.label === 'Orders completed'));
   const record = (await credit(req({ params: { id: shop.id }, query: { side: 'store' } }), ctx)).jsonBody.asSeller;

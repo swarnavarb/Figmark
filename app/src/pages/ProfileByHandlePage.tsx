@@ -8,7 +8,8 @@ import { Link, useParams } from 'react-router-dom';
 import { handleShapeProblem, USERNAME_PROBLEMS } from '@shared/handles';
 import { ApiRequestError, api, type FeedListing, type PostCard, type PublicProfile, type ShelfState } from '../api';
 import { listingRarity } from '@shared/quest';
-import { BADGE_META } from '@shared/play';
+import { BADGE_META, SALE_TIER_NAMES, saleStepOf, topSaleBadge } from '@shared/play';
+import { BadgeDialog, useBadgeParam } from '../components/BadgeDialog';
 import { LootCard } from './FeedPage';
 import { SocialPostCard } from '../components/SocialPost';
 import { SkeletonText, useToast } from '../components/Feedback';
@@ -135,6 +136,11 @@ function Storefront({ data, isMe, onFollow, reload, onPulse }: {
   const [tab, setTab] = useState<Tab>('items');
   const [shelf, setShelf] = useState<Shelf>('all');
   const [ratingOpen, setRatingOpen] = useState(false);
+  // `?badge=bdg_sales_10` - where the news of a badge opens - shows it up close.
+  // A shop wears one sales badge, so any of its steps opens the one it wears now.
+  const saleBadge = topSaleBadge(data.gameBadges ?? []);
+  const saleStep = saleBadge ? saleStepOf(saleBadge) : null;
+  const { asked, open: openBadge, close: closeBadge } = useBadgeParam(data.gameBadges ?? []);
   // Live items as the Buy tab shows them: rarity, saves, the lot.
   const [live, setLive] = useState<Map<string, FeedListing>>(new Map());
   useEffect(() => {
@@ -224,15 +230,22 @@ function Storefront({ data, isMe, onFollow, reload, onPulse }: {
           </div>
         )}
 
-        {/* Milestones the shop reached: a first sale, a hundredth. */}
-        {data.gameBadges && data.gameBadges.length > 0 && (
-          <div className="chips chips--tight" aria-label="Badges">
-            {data.gameBadges.map((badge) => (
-              <span key={badge.id} className="chip earnedtag" title={badge.detail}>
-                {BADGE_META[badge.kind].emoji} {BADGE_META[badge.kind].label}
+        {/* The shop's sales badge: one, at the step it reached - First sale, 10th sale, up to Diamond. */}
+        {saleBadge && saleStep && (
+          <div className="chips chips--tight" aria-label="Sales badge">
+            <button type="button" className="salebadge" onClick={() => openBadge(saleBadge.id)}
+              aria-label={`${BADGE_META[saleBadge.kind].label}, ${SALE_TIER_NAMES[saleStep.tier - 1]} sales badge. Open it`}>
+              <span className={`qsticker__hex qhue--coral qtier--${saleStep.tier}`}>
+                <span className="salebadge__emoji" aria-hidden="true">{BADGE_META[saleBadge.kind].emoji}</span>
               </span>
-            ))}
+              <b>{BADGE_META[saleBadge.kind].label}</b>
+              <small className={`qtiertext--${saleStep.tier}`}>{SALE_TIER_NAMES[saleStep.tier - 1]}</small>
+            </button>
           </div>
+        )}
+        {asked && (
+          <BadgeDialog badge={asked} isMe={isMe} salesCount={data.salesCount ?? null}
+            owner={{ handle: data.handle, name: data.displayName, isStore: true }} onClose={closeBadge} />
         )}
 
         {/* Who they are, in one place: what they said, then one labelled row per
@@ -289,7 +302,10 @@ function Storefront({ data, isMe, onFollow, reload, onPulse }: {
 
         <RatingSlab rating={data.rating} side="store" onOpen={() => setRatingOpen(true)} />
 
-        {data.level && <StoreLevelCard level={data.level} stickers={data.stickers} />}
+        {data.level && (
+          <StoreLevelCard level={data.level} stickers={data.stickers} whose={isMe ? 'mine' : 'theirs'}
+            page={{ handle: data.handle, name: data.displayName }} />
+        )}
 
         <div className="tabs" style={{ marginTop: 16 }}>
           <button type="button" className={`tab${tab === 'items' ? ' is-on' : ''}`} onClick={() => setTab('items')}>

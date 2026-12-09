@@ -74,20 +74,29 @@ export async function reward(
  */
 export async function milestone(
   repository: Repo, userId: string, earned: { kind: BadgeKind; detail: string }, link: string,
+  tell: { quiet?: boolean; open?: string; body?: string } = {},
 ): Promise<boolean> {
   const { badge } = await reward(repository, userId, {
-    badge: { id: `bdg_${earned.kind}`, kind: earned.kind, detail: earned.detail, link },
+    badge: { id: badgeIdOf(earned.kind), kind: earned.kind, detail: earned.detail, link },
   });
-  if (badge) {
+  if (badge && !tell.quiet) {
     await notify(repository, [userId], {
       kind: 'prize_won',
       title: `New badge: ${BADGE_META[earned.kind].emoji} ${BADGE_META[earned.kind].label}`,
-      body: `${earned.detail}. It is on your page now.`,
-      link,
+      body: tell.body ?? `${earned.detail}. It is on your page now.`,
+      // Where the news opens: the page the badge sits on, with it open.
+      link: tell.open ?? link,
     });
   }
   return badge;
 }
+
+/** A milestone badge's id: one per kind, so it is only ever won once. */
+export const badgeIdOf = (kind: BadgeKind) => `bdg_${kind}`;
+
+/** The page a badge sits on, opened at it: `/kaiju?badge=bdg_first_sale`. */
+export const badgePagePath = (handle: string | null | undefined, badgeId: string): string | null =>
+  handle ? `/${encodeURIComponent(handle)}?badge=${encodeURIComponent(badgeId)}` : null;
 
 /** "₹500 store credit at Kaiju Imports and a badge" - what a winner is told they got. */
 function prizeLine(amountMinor: number, storeName: string | null, note: string | null): string {

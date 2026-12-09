@@ -20,7 +20,7 @@ import { AuthError, getAuthService } from '../auth/index.js';
 import { tooFast } from '../rate-limit.js';
 import { getRepository } from '../data/index.js';
 import { error, handler, json } from './http.js';
-import { SALE_MILESTONES, badgeDetail, type BadgeKind } from '../../../shared/play.js';
+import { SALE_MILESTONES, badgeDetail, topSaleBadge, type Badge, type BadgeKind } from '../../../shared/play.js';
 import { affiliateUnitMinor } from '../../../shared/affiliate.js';
 import { verifiedChecks } from '../../../shared/verification.js';
 import { storeFactsFrom } from '../store-facts.js';
@@ -522,8 +522,6 @@ const SHOP_BADGES = new Set<BadgeKind>(SALE_MILESTONES.map((step) => step.kind))
 const SALES_LINES: ReadonlySet<string> = new Set(['Orders completed', 'Dispatched on time']);
 /** Stickers that are nothing but a sales count. */
 const SALES_STICKERS: ReadonlySet<string> = new Set(['s-sales']);
-/** Badges that name a sales count. */
-const SALES_BADGES: ReadonlySet<BadgeKind> = new Set<BadgeKind>(['hundred_sales']);
 
 /** An honour (sticker) as a visitor sees it: the tier earned, never the count behind it. */
 function publicSticker<T extends StickerView>(sticker: T): T[] {
@@ -1082,10 +1080,15 @@ async function publicProfile(request: HttpRequest, _context: InvocationContext) 
     // What the person has won in competitions, debates and guesses: a person's page only.
     // A shop and its owner are one account: sale milestones are the shop's,
     // everything else - wins, accepted answers - is the person's.
-    gameBadges: [...(user.badges ?? [])]
-      .filter((badge) => SHOP_BADGES.has(badge.kind) === isStore && (own || !SALES_BADGES.has(badge.kind)))
+    // A shop wears one sales badge - its highest step, Bronze to Diamond - which
+    // says the step reached and never the count past it.
+    gameBadges: (isStore
+      ? [topSaleBadge(user.badges ?? [])].filter((badge): badge is Badge => Boolean(badge))
+      : [...(user.badges ?? [])].filter((badge) => !SHOP_BADGES.has(badge.kind)))
       .sort((a, b) => b.at.localeCompare(a.at)).slice(0, 12)
       .map((badge) => ({ ...badge, detail: badgeDetail(badge) })),
+    // How far toward the next sales step: the shop's own business, so only its own copy has it.
+    salesCount: isStore && own ? sales.filter((order) => order.accepted).length : null,
     /** What the tabs and chips count, so neither has to guess. */
     counts: { listings: listings.length, onSale: count('active'), sold: count('sold'), expired: count('expired') },
     // Active first, then sold out, then expired.
