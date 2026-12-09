@@ -36,7 +36,7 @@ import { LotDetailFields, emptyLotDetails, lotDetailsOf } from '../components/Lo
 import { Avatar, ErrorNotice, Icon, Modal, type IconName } from '../components/ui';
 import { ItemHead } from '../components/ItemHead';
 import { InfoTip } from '../components/InfoTip';
-import { endedOf } from '../components/OrderTrack';
+import { TrackHero, endedOf, stepEmoji } from '../components/OrderTrack';
 import { RouteStudio } from './RouteStudioPage';
 import { ForwarderBooking } from '../components/ForwarderBooking';
 import { formatDate, formatMoney, formatWeight } from '../format';
@@ -1632,23 +1632,33 @@ export function LotDetail({ lotId, onBack, customers }: {
 
       {section === 'tracking' && (
         <div className="stack">
-          <div id="lot-tracking" className="card card--pad stack">
-            <div>
-              <span className="faint">Where the lot is</span>
-              <div className="card__title">
-                {lotStep < 0 ? (phase === 'closed' ? 'Closed — ready to move to its first step' : phase === 'reopened' ? 'Reopened — taking a few more orders' : 'Filling — nothing dispatched yet') : status}
-              </div>
-              <span className="field__hint">
+          <div id="lot-tracking">
+          {/* The same card an order's own tracking is: a headline for where the
+              lot is, how far along, and the steps below it. */}
+          <TrackHero
+            icon={done ? '✅' : lotStep < 0 ? (phase === 'closed' ? '🔒' : '📥') : stepEmoji(lotSteps[lotStep]!, lotStep)}
+            now={lotStep < 0 ? (phase === 'closed' ? 'Ready to move' : phase === 'reopened' ? 'Taking a few more orders' : 'Nothing dispatched yet') : status}
+            sub={<>
+              <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                <span style={{ minWidth: 0 }}>
+                  {lotTag(lot.name, lot.lotNumber)} <span className="lotname__no">({lotNo(route.lotNumber)})</span>
+                  {laneFlags(lot) ? ` ${laneFlags(lot)}` : ''}
+                </span>
+                <LotPhaseBadge phase={phase} />
+              </span>
+              <span style={{ display: 'block', marginTop: 4 }}>
                 {route.name}
                 {route.offset === 1 && ' · the step before this happens to each order on its own'}
                 {route.offset > 1 && ` · the ${route.offset} steps before this happen to each order on its own`}
               </span>
-            </div>
-
+            </>}
+            done={Math.max(0, lotStep + 1)} total={lotSteps.length}>
+            <div className="trk__ladder">
             {/* Sliced, and every index translated back before it leaves: the
                 store keeps one position into the whole route, so nothing
                 downstream has to know this screen shows half of it. */}
             <Ladder
+              brief
               steps={lotSteps}
               /* A lot further back than filling still moves onto its own first step next. */
               current={Math.max(lotStep, -1)}
@@ -1677,6 +1687,7 @@ export function LotDetail({ lotId, onBack, customers }: {
               onNote={(text, at) => run('Note added.', () =>
                 api.noteOnLot(lot.id, text, at + route.offset).then(() => {}))}
             />
+            </div>
 
             {nextStep && !done && holding.length > 0 && (
               <p className="notice notice--info lotgate__hint">
@@ -1704,6 +1715,7 @@ export function LotDetail({ lotId, onBack, customers }: {
             ) : (
               <p className="notice notice--ok">{status}. Nothing further to do.</p>
             )}
+          </TrackHero>
           </div>
 
           {undoAsk && (
