@@ -1369,7 +1369,7 @@ export function LotDetail({ lotId, onBack, customers }: {
       const name = route.steps[targetAbsolute]?.name ?? 'that step';
       setAsking({
         title: 'Move the whole lot?',
-        text: <><strong>{lot.name}</strong> moves to <strong>{name}</strong>. Every item in it moves with it, and
+        text: <><strong>{lotTag(lot.name)}</strong> moves to <strong>{name}</strong>. Every item in it moves with it, and
           every customer in it reads the new step.</>,
         yes: `🚢 Move lot to ${name}`,
         go: () => requestMove(targetAbsolute, details, label, true),
@@ -1387,7 +1387,7 @@ export function LotDetail({ lotId, onBack, customers }: {
     if (!undo) return;
     /* A step taken back: undoing it puts the step back. */
     offerUndo({
-      label: back ? `${lot.name} moved back` : `${lot.name} moved`,
+      label: back ? `${lotTag(lot.name)} moved back` : `${lotTag(lot.name)} moved`,
       until: undo.until,
       undo: async () => { await api.stepLot(lot.id, { to: undo.to, undoOf: undo.id }); },
       onUndone: () => {
@@ -1405,7 +1405,7 @@ export function LotDetail({ lotId, onBack, customers }: {
     const undo = result.undo;
     if (!undo) return;
     offerUndo({
-      label: `${lot.name} closed`,
+      label: `${lotTag(lot.name)} closed`,
       until: undo.until,
       undo: async () => { await api.closeLot(lot.id, false, undo.id); },
       onUndone: () => { setFlash({ text: 'Close undone. The lot is taking orders again, and nobody was told.', ok: true }); void load(); },
@@ -1457,7 +1457,7 @@ export function LotDetail({ lotId, onBack, customers }: {
         <Modal title="Reopen this lot?" onClose={() => setReopening(false)}>
           <div className="stack">
             <p style={{ margin: 0 }}>
-              <strong>{lot.name}</strong> takes orders again until you close it.
+              <strong>{lotTag(lot.name)}</strong> takes orders again until you close it.
             </p>
             <p className="notice notice--warn" style={{ margin: 0 }}>⚠️ {REOPEN_WARNING}</p>
             <button type="button" className="btn btn--block" disabled={busy}
@@ -1488,7 +1488,7 @@ export function LotDetail({ lotId, onBack, customers }: {
           a section below. */}
       <header className={`lothero lothero--${tone}`}>
         <div className="lothero__top">
-          <h1 className="lothero__name">{lot.name}</h1>
+          <h1 className="lothero__name">{lotTag(lot.name)}</h1>
           <span className="lothero__id">#{lotNo(route.lotNumber)}</span>
         </div>
         <div className="lothero__now">
@@ -1648,8 +1648,6 @@ export function LotDetail({ lotId, onBack, customers }: {
               </span>
               <span style={{ display: 'block', marginTop: 4 }}>
                 {route.name}
-                {route.offset === 1 && ' · the step before this happens to each order on its own'}
-                {route.offset > 1 && ` · the ${route.offset} steps before this happen to each order on its own`}
               </span>
             </>}
             done={Math.max(0, lotStep + 1)} total={lotSteps.length}>
@@ -1992,7 +1990,7 @@ function LotSettings({ lot, routeName, routeSummary, stepCount, status, done, li
         <div className="lotset__head">
           <div className="lotset__title">
             <span className="lotset__kicker">LOT {lotNo(lot.lotNumber) ?? '—'}</span>
-            <h2>{lot.name}</h2>
+            <h2>{lotTag(lot.name)}</h2>
             {lane && <span className="lotset__lane">{countryLine(lot)}</span>}
           </div>
           <button type="button" className="btn btn--quiet btn--sm" onClick={onEdit}>

@@ -1175,11 +1175,16 @@ const LOT_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
  * the year is swapped for a letter and digit drawn from the number's own tail,
  * so a number saved the old way reads the same as one made today.
  */
-/** "Lot - PO", "Lot - 0042": a lot as an order card and its buyer's notices name it. */
+/**
+ * "Lot - PO", "Lot - 0042": a lot as people are shown it, everywhere.
+ *
+ * A name that already starts with "Lot" ("Lot #26", "Lot 24") is said as
+ * it is, never "Lot - Lot #26".
+ */
 export function lotTag(name: string | null | undefined, lotNumber?: string | null): string {
-  /* A lot already named "Lot 24" reads "Lot - 24", not "Lot - Lot 24". */
-  const bare = name?.trim().replace(/^lot\b[\s:#-]*/i, '') || lotNo(lotNumber) || '?';
-  return `Lot - ${bare}`;
+  const said = name?.trim() ?? '';
+  if (/^lot\b/i.test(said)) return said;
+  return `Lot - ${said || lotNo(lotNumber) || '?'}`;
 }
 
 /** "🇨🇳 → 🇮🇳": where a lot travels, as flags; empty when neither country is set. */

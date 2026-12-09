@@ -13871,7 +13871,7 @@ const {
 } = await import(new URL('route-admin-routes.js', fns));
 const { renderButtonText, setRouteWords, DEFAULT_ROUTE_WORDS } =
   await import(new URL('../api/dist/shared/route-words.js', import.meta.url));
-const { renderStepText, stepNameKey } = await import(new URL('../api/dist/shared/routes.js', import.meta.url));
+const { renderStepText, stepNameKey, lotTag } = await import(new URL('../api/dist/shared/routes.js', import.meta.url));
 
 await check('a button says the lot\'s country as its flag, and the trade\'s short words', async () => {
   setRouteWords(DEFAULT_ROUTE_WORDS);
@@ -13883,6 +13883,11 @@ await check('a button says the lot\'s country as its flag, and the trade\'s shor
   // Orders placed with the old built-in step read the same way, and take the lot's country once in one.
   assert.equal(renderStepText('Received at China / international warehouse', {}), 'Received at international warehouse');
   assert.equal(renderStepText('Received at China / international warehouse', { origin: 'China' }), 'Received at 🇨🇳 China warehouse');
+  // A lot is "Lot - PO", and one already named "Lot …" is said as it is.
+  assert.equal(lotTag('PO'), 'Lot - PO');
+  assert.equal(lotTag('Lot #26'), 'Lot #26');
+  assert.equal(lotTag('lot 24'), 'lot 24');
+  assert.equal(lotTag('Lotus run'), 'Lot - Lotus run');
   // An event stored under the old name still files under the renamed rung.
   assert.equal(stepNameKey('Received at China / international warehouse'), stepNameKey('Received at {origin} warehouse'));
   // Whole words only: "warehouses" is not "warehouse".
