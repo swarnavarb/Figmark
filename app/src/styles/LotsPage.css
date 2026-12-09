@@ -196,13 +196,13 @@
 }
 .lothero__now { gap: 10px; }
 .lothero__badge {
-  display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 70%;
-  padding: 5px 12px; border-radius: var(--r-pill);
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 70%;
+  padding: 3px 10px; border-radius: var(--r-pill);
   background: rgb(var(--hue) / 0.16); color: rgb(var(--hue));
-  font-size: var(--t-md); font-weight: var(--w-bold);
+  font-size: var(--t-sm); font-weight: var(--w-bold);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.lothero__step { flex: 1; font-family: inherit; font-size: var(--t-sm); color: var(--text-dim); }
+.lothero__step { flex: 1; font-family: inherit; font-size: var(--t-xs); color: var(--text-dim); }
 .lothero .lothero__bar { height: 8px; }
 .lothero .lothero__bar span { background: rgb(var(--hue)); }
 
@@ -275,3 +275,4 @@
 .lotset__empty { margin: 0; font-size: var(--t-sm); color: var(--text-dim); }
 .lotset__danger { border-color: rgba(244, 63, 94, 0.35); }
 .lotset__danger h3 { color: var(--danger-text); }
+.lothero__badge > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
