@@ -2,9 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { SkelRows } from '../components/PageSkeletons';
 import { Link, useParams } from 'react-router-dom';
 import { BackLink } from '../components/ScrollManager';
-import { LOT_PHASE_HINTS, kindOf } from '@shared/fulfilment';
-import { WAITING_FOR_LOT, itemLeaveIndex, lotNo, lotTag, renderStepText, type RouteStep } from '@shared/routes';
-import { TrackHero, endedOf, stepEmoji, withLastMile } from '../components/OrderTrack';
+import { LOT_PHASE_HINTS } from '@shared/fulfilment';
+import { itemLeaveIndex, lotNo, lotTag, renderStepText, type RouteStep } from '@shared/routes';
+import { endedOf, withLastMile } from '../components/OrderTrack';
+import { LotRoute } from '../components/LotRoute';
 import { ApiRequestError, api, type ItemGroup, type OrderTracking } from '../api';
 import { MoneyBar } from '../components/Buy';
 import { PayChip, PhaseTrack, factsOf, hueOfLot, laneFlags, piecesWords, yoursWords, type BuyerItem } from '../components/BuyerLots';
@@ -46,7 +47,6 @@ export function BuyerLotPage() {
   }, [lotId]);
   useEffect(() => { void load(); }, [load]);
 
-  const shopDays = useShopDays(group?.sellerId ?? null);
   if (error) return <PageError message={error} />;
   if (missing) {
     return (
@@ -108,7 +108,7 @@ export function BuyerLotPage() {
           <h2 className="blot__h">The lot's journey</h2>
           <span className="faint">{lot.routeName}</span>
         </div>
-        <LotJourney items={group.items} days={shopDays?.steps} fallback={{ steps: lot.steps, current: lot.lotStep, vars, now }} />
+        <LotJourney items={group.items} fallback={{ steps: lot.steps, current: lot.lotStep, vars, now }} />
       </section>
 
       <section className="stack">
@@ -135,18 +135,15 @@ export function BuyerLotPage() {
 }
 
 /**
- * The lot's journey as the buyer's order page draws it: the hero with where
- * it is now and how far along, then the dated timeline with what the shop
- * said along the way - read-only, one journey, whoever is pushing it.
+ * The lot's journey, high level: a horizontal route from origin to the
+ * buyer's door with the lot riding along it. The dated, step-by-step detail
+ * is on each order's own tracking below, so this stays a glance.
  *
  * Drawn from the buyer's own item in the lot, since an item can be ahead of
- * its lot (at the warehouse, waiting for the lot to move). With several
- * items, the per-item notes and payments stay on each item's own timeline
- * below; this one keeps only the steps and the lot changes they share.
+ * its lot (at the warehouse, waiting for the lot to move).
  */
-function LotJourney({ items, days, fallback }: {
+function LotJourney({ items, fallback }: {
   items: BuyerItem[];
-  days: Parameters<typeof Ladder>[0]['days'];
   fallback: {
     steps: RouteStep[];
     current: number;
@@ -171,13 +168,12 @@ function LotJourney({ items, days, fallback }: {
 
   const route = track?.route ?? null;
   if (!route) {
-    if (!failed && first) return <div className="card card--pad"><SkelRows n={4} /></div>;
-    // Nothing of the item's to draw from: the lot's own ladder, undated.
+    if (!failed && first) return <div className="card card--pad"><SkelRows n={2} /></div>;
+    // Nothing of the item's to draw from: the lot's own steps.
     return (
-      <div className="card card--pad stack">
-        {fallback.now && <p className="blot__now">Now: <b>{renderStepText(fallback.now.name, fallback.vars)}</b></p>}
-        <Ladder steps={fallback.steps} current={fallback.current} vars={fallback.vars} days={days} />
-      </div>
+      <LotRoute steps={fallback.steps} current={fallback.current} places={fallback.vars}
+        leave={fallback.steps.length}
+        headline={fallback.now ? renderStepText(fallback.now.name, fallback.vars) : 'On its way'} />
     );
   }
 
@@ -187,24 +183,13 @@ function LotJourney({ items, days, fallback }: {
   const leaveAt = itemLeaveIndex(route);
   const lotTrack = withLastMile(route.steps);
   const lotAt = lotTrack.at(route.currentStep);
-  const lotLock = Math.min(leaveAt !== undefined ? lotTrack.at(leaveAt) : lotTrack.steps.length,
-    lotTrack.steps.findIndex((step) => step.trigger === 'dispatched'));
-  const history = items.length > 1
-    ? order.stageHistory.filter((event) => kindOf(event) !== 'note')
-    : order.stageHistory;
   const at = lotTrack.steps[lotAt];
 
   return (
-    <TrackHero icon={ended ? '🚫' : route.waitingForLot ? '⏳' : at ? stepEmoji(at, lotAt) : '🚢'}
-      now={ended?.label ?? (route.waitingForLot ? 'Waiting for the lot to move' : (at ? renderStepText(at.name, places) : 'On its way'))}
-      done={lotAt + 1} total={lotTrack.steps.length}>
-      <div className="trk__ladder">
-        <Ladder brief vars={places} steps={lotTrack.steps} current={lotAt}
-          history={history} days={days} ended={ended}
-          lockFrom={lotLock >= 0 ? lotLock : undefined}
-          waitingFor={route.waitingForLot ? WAITING_FOR_LOT : null} />
-      </div>
-    </TrackHero>
+    <LotRoute steps={lotTrack.steps} current={lotAt} places={places}
+      leave={leaveAt !== undefined ? lotTrack.at(leaveAt) : lotTrack.steps.length}
+      waiting={route.waitingForLot} ended={ended?.label ?? null}
+      headline={ended?.label ?? (route.waitingForLot ? 'Waiting for the lot to move' : (at ? renderStepText(at.name, places) : 'On its way'))} />
   );
 }
 
@@ -243,6 +228,7 @@ function InsideItem({ item, steps, vars }: {
         <Thumb seed={item.id} label={item.itemName} photo={item.photo ? { url: item.photo } : null} />
         <span className="inside__body">
           <b>{item.itemName}{item.quantity > 1 ? ` ×${item.quantity}` : ''}</b>
+          <OrderRef id={item.id} />
           <span className="inside__status">{piecesWords(item)} · {line.icon} {line.title}</span>
           <span className="inside__step">Step {at + 1} of {steps.length} · {renderStepText(steps[at]?.name ?? '', vars)}</span>
           <PayChip item={item} />
@@ -268,5 +254,27 @@ function InsideItem({ item, steps, vars }: {
         </div>
       )}
     </article>
+  );
+}
+
+/**
+ * The order's reference - the same short code the packing slip prints - so
+ * a buyer can quote it to the shop. Tap to copy.
+ */
+function OrderRef({ id }: { id: string }) {
+  const code = id.slice(-8).toUpperCase();
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1400);
+    } catch { /* No clipboard: the code is still on screen to read. */ }
+  }
+  return (
+    <button type="button" className="inside__ref" onClick={() => void copy()} aria-label={`Order ${code}, copy`}>
+      Order <span className="lotname__no">#{code}</span>
+      <span className="inside__copied" aria-live="polite">{copied ? 'Copied ✓' : '⧉'}</span>
+    </button>
   );
 }
