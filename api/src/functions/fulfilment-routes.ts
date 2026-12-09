@@ -38,7 +38,8 @@ import { autoReleaseDays } from '../settings.js';
 import { offersAffiliate } from '../affiliate.js';
 import { linkDiscountMinor } from '../../../shared/affiliate.js';
 import { storeTag } from '../../../shared/storefront.js';
-import { notify, notifyBuyers } from './notify.js';
+import { notify, notifyBuyers, orderNames } from './notify.js';
+import { gistOf } from '../../../shared/notifications.js';
 import { messageFromShop } from './message-routes.js';
 import { threadIdFor } from '../../../shared/handles.js';
 import { orderMoney, rupees } from '../../../shared/payments.js';
@@ -1315,6 +1316,21 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
   /* The buyer hears of every press once the three minutes it can be undone
      in have passed - and never, if it is undone in them. */
   const tellBuyer = async (saved: Order) => {
+    /* Ready to dispatch is the shop's word to its handler, not news for the
+       buyer: told to them it read as progress, and taking it back sent "took
+       back a step", which buried the real news of the lot in their bell. */
+    if (checkpoint === 'ready_to_dispatch' && !customId) {
+      if (undoing) {
+        const handlerId = lot?.handler?.handlerUserId;
+        if (handlerId) await withdrawNotices(repository, [handlerId], undoing);
+        return;
+      }
+      // A batch tells the handler once for the whole parcel (setCheckpoints).
+      if (lot && tag && !IN_BATCH.has(request)) {
+        await tellHandlerReady(repository, [saved], lot, on, { except: user.id, notBefore: tag.undoUntil, undoId: tag.undoId });
+      }
+      return;
+    }
     if (undoing) {
       await withdrawNotices(repository, [order.buyerId], undoing);
       return;
@@ -1325,7 +1341,12 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
       kind: 'lot_moved',
       title: on ? `${items.charAt(0).toUpperCase()}${items.slice(1)} from ${shop}: ${name}` : `${shop} took back a step on ${items}`,
       body: on ? (withPhoto ? 'It moved on - with a photo. Tap to see it.' : 'It moved on. Tap to see where it is.') : `${name} - taken back.`,
-    }), { except: order.sellerId, notBefore: tag.undoUntil, undoId: tag.undoId, track: order.lotId ?? order.id });
+    }), {
+      except: order.sellerId, notBefore: tag.undoUntil, undoId: tag.undoId,
+      /* Progress shares one row per lot, the latest step on top. A step taken
+         back gets a row of its own, so it never hides the news before it. */
+      ...(on ? { track: order.lotId ?? order.id } : {}),
+    });
   };
   const finish = async () => {
     for (const after of afters) await after(repository);
@@ -1584,7 +1605,56 @@ async function setCheckpoints(request: HttpRequest, context: InvocationContext) 
       : { id, ok: true as const, order: reply.order };
   });
   const failed = results.filter((result) => !result.ok).length;
+  /* A customer's parcel cleared (or held) in one go is one word to the
+     handler, not one per order. */
+  const landed = results.filter((result) => result.ok).map((result) => result.id);
+  if (body.checkpoint === 'ready_to_dispatch' && landed.length > 0) {
+    try {
+      const repository = await getRepository();
+      const user = await auth.requireAuth(request);
+      const orders = (await Promise.all(landed.map((id) => repository.getOrder(id)))).filter((order): order is Order => Boolean(order));
+      const byLot = new Map<string, Order[]>();
+      for (const order of orders) if (inLot(order)) byLot.set(order.lotId, [...(byLot.get(order.lotId) ?? []), order]);
+      for (const [lotId, theirs] of byLot) {
+        const lot = await repository.getLot(theirs[0]!.sellerId, lotId);
+        if (lot) await tellHandlerReady(repository, theirs, lot, body.on !== false, { except: user.id });
+      }
+    } catch {
+      // The ticks are saved; the handler still sees them on their board.
+    }
+  }
   return json(200, { results, done: results.length - failed, failed });
+}
+
+/**
+ * Tell the lot's domestic handler that a customer's parcel is cleared to
+ * dispatch - or, taken back, to hold it. One row per customer in their bell,
+ * the latest word on top, opening their board for the lot.
+ */
+async function tellHandlerReady(
+  repository: Awaited<ReturnType<typeof getRepository>>,
+  orders: readonly Order[],
+  lot: Lot,
+  on: boolean,
+  options: { except?: string; notBefore?: string; undoId?: string },
+): Promise<void> {
+  const handlerId = lot.handler?.handlerUserId;
+  if (!handlerId || orders.length === 0) return;
+  const byBuyer = new Map<string, Order[]>();
+  for (const order of orders) byBuyer.set(order.buyerId, [...(byBuyer.get(order.buyerId) ?? []), order]);
+  for (const [buyerId, theirs] of byBuyer) {
+    const names = await orderNames(repository, theirs[0]!);
+    const items = theirs.length === 1 ? gistOf(theirs[0]!.itemName, '1 order', 40) : `${theirs.length} orders`;
+    await notify(repository, [handlerId], {
+      kind: 'ready_to_dispatch',
+      title: on ? `Ready to dispatch: ${names.buyer}'s parcel` : `Hold ${names.buyer}'s parcel`,
+      body: on
+        ? `${names.shop} cleared ${items} to go out. Dispatch it and add the courier and AWB.`
+        : `${names.shop} took back Ready to dispatch on ${items}. Do not send it yet.`,
+      link: `/services/crew/${encodeURIComponent(lot.sellerId)}/${encodeURIComponent(lot.id)}`,
+      group: { key: `ready:${lot.id}:${buyerId}`, actor: names.shop, title: () => (on ? `Ready to dispatch: ${names.buyer}'s parcel` : `Hold ${names.buyer}'s parcel`) },
+    }, options);
+  }
 }
 
 /**
@@ -1654,7 +1724,7 @@ async function paymentReminder(request: HttpRequest, _context: InvocationContext
      them, so the same reminder again need not be the same text. */
   const DAY = 86_400_000;
   const recent = await repository.listNotifications(first!.buyerId, 50);
-  const sentBell = recent.some((row) => row.kind === 'seller_nudge' && row.title === title && Date.now() - Date.parse(row.createdAt) < DAY);
+  const sentBell = recent.some((row) => (row.kind === 'seller_nudge' || row.kind === 'payment_reminder') && row.title === title && Date.now() - Date.parse(row.createdAt) < DAY);
   const handles = [shop?.sellerProfile?.username, buyer?.username];
   const thread = handles.every(Boolean) ? threadIdFor(handles[0]!, handles[1]!) : null;
   const sentMessage = thread
@@ -1666,6 +1736,10 @@ async function paymentReminder(request: HttpRequest, _context: InvocationContext
     return json(200, {
       draft: true, text: ours, button: { label: button.label }, owedMinor, currency: due[0]!.currency,
       via: thread ? 'message' : 'bell', tooSoon,
+      /* For "Send + WhatsApp": the number the seller's WhatsApp opens a chat
+         with (already on the lot board for them), and the page the pay
+         button opens, to put under the words there too. */
+      whatsapp: { phone: buyer?.phone ?? null, payPath: button.href },
     });
   }
   if (tooSoon) return error(429, 'too_soon', 'They were reminded about this in the last 24 hrs.');
@@ -1675,7 +1749,7 @@ async function paymentReminder(request: HttpRequest, _context: InvocationContext
     // Where the seller can read the conversation it went into.
     return json(200, { sent: true, via: 'message', thread: `/messages/${encodeURIComponent(message.to.handle)}?as=${encodeURIComponent(message.from.handle)}` });
   }
-  await notify(repository, [first!.buyerId], { kind: 'seller_nudge', title, body: text, link }, { except: user.id });
+  await notify(repository, [first!.buyerId], { kind: 'payment_reminder', title, body: text, link }, { except: user.id });
   return json(200, { sent: true, via: 'bell', thread: null });
 }
 

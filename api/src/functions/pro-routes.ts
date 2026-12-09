@@ -740,11 +740,15 @@ async function nudge(request: HttpRequest, _context: InvocationContext) {
     return error(400, 'invalid_nudge', 'Say what the reminder is about.');
   }
 
+  /* A balance to pay is a payment notice: filed with payments, and kept
+     unread until the buyer opens it rather than the moment they pass by. */
+  const kind = body.kind === 'payment' ? 'payment_reminder' as const : 'seller_nudge' as const;
   const recent = await repository.listNotifications(buyerId, 50);
-  if (recent.some((row) => row.kind === 'seller_nudge' && row.link === link && Date.now() - Date.parse(row.createdAt) < DAY)) {
+  if (recent.some((row) => (row.kind === 'seller_nudge' || row.kind === 'payment_reminder')
+    && row.link === link && Date.now() - Date.parse(row.createdAt) < DAY)) {
     return error(429, 'too_soon', 'They were reminded about this in the last 24 hrs.');
   }
-  await notify(repository, [buyerId], { kind: 'seller_nudge', title, body: text, link }, { except: user.id });
+  await notify(repository, [buyerId], { kind, title, body: text, link }, { except: user.id });
   return json(200, { sent: true });
 }
 

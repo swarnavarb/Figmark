@@ -3581,8 +3581,12 @@ export type NotificationKind =
   | 'payment_reversed'
   | 'reversal_ack'
   | 'dispute_raised_reversal'
-  /** A shop nudging a buyer: a balance to pay, a checkout left open, a saved item back. */
+  /** A shop nudging a buyer: a checkout left open, a saved item back. */
   | 'seller_nudge'
+  /** A shop asking a buyer to pay what is still due: filed under payments, unread until opened. */
+  | 'payment_reminder'
+  /** A shop telling its domestic handler a customer's parcel is cleared to dispatch. */
+  | 'ready_to_dispatch'
   /** A shop's short message to a group of its customers - a drop, early access. Turned off with `shopMessagesOff`. */
   | 'shop_message'
   | 'post_reacted'

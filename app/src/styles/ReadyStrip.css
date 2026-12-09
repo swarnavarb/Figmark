@@ -45,6 +45,18 @@ label.rdy__line { cursor: pointer; }
 .rdy__notify:disabled { cursor: default; }
 .rdy__notify:disabled:not(.is-sent) { opacity: 0.6; }
 .rdy__note { font-size: var(--t-xs); color: var(--text-dim); }
+/* The next thing to do, in words, under where it stands. */
+.rdy__next { margin: -2px 0 0; font-size: var(--t-xs); line-height: 1.45; color: var(--text-dim); }
+.rdy__next b { color: var(--text); }
+/* No handler: Notify and Add a handler, side by side, no slide. */
+.rdy__row--solo { flex-wrap: wrap; }
+.rdy__row--solo > * { flex: 1 1 0; justify-content: center; min-height: 44px; }
+.rdy__addh { display: inline-flex; align-items: center; gap: 6px; border-radius: var(--r-pill); }
+/* Notify, opened: plain Send, or Send + WhatsApp. */
+.nfy__wa { margin: 0; font-size: var(--t-xs); line-height: 1.45; }
+.nfy__acts { flex-wrap: wrap; }
+.nfy__send-plain { display: inline-flex; align-items: center; gap: 6px; }
+.nfy__send--wa { background: #25d366; color: #06301a; }
 .rdy__note.is-error { color: var(--danger-text); }
 @media (prefers-reduced-motion: reduce) {
   .rdy__info { animation: none; }

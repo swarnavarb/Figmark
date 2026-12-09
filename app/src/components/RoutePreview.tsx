@@ -108,7 +108,9 @@ export function RoutePreview({ steps, joinAt, leaveAt, vars, days }: {
   const dueMinor = paidUp ? 0 : SAMPLE_TOTAL - SAMPLE_ADVANCE;
   const sampleRow = {
     id: 'ord_sample', itemName: 'Labubu Big Into Energy', currency: 'INR', outstandingMinor: dueMinor,
-    readyAt: isReady ? new Date().toISOString() : null, arrived, lotCrew: null, serial: buttons,
+    readyAt: isReady ? new Date().toISOString() : null, arrived, serial: buttons,
+    // A lot with a handler, as Ready to dispatch only appears on one.
+    lotCrew: { readyGate: true, supplier: false, handler: true, handlerName: 'your handler' },
   };
   function sampleReady(_ids: string[], on: boolean) {
     if (readyKey) {
