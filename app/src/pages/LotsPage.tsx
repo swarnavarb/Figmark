@@ -43,6 +43,7 @@ import { formatDate, formatMoney, formatWeight } from '../format';
 import { ConditionTag } from '../components/ConditionTag';
 import { PageSkeleton, SkelCards, SkelInline, SkelRows } from '../components/PageSkeletons';
 import { Select } from '../components/Select';
+import { Spinner } from '../components/Spinner';
 import { DaysChip, useShopDays } from '../components/StepDays';
 import { daysLeftRange, rangeForStep } from '@shared/step-days';
 
@@ -1115,6 +1116,15 @@ export function LotDetail({ lotId, onBack, customers }: {
    */
   const [focusing, setFocusing] = useState(() => params.get('focus') === 'move');
   const toast = useToast();
+  /* Good news is a toast, not a green block pushing the page down; only a
+     problem stays on the page, beside what it is about. */
+  useEffect(() => {
+    if (!flash?.ok) return;
+    toast(flash.text, 'ok');
+    setFlash(null);
+  }, [flash, toast]);
+  /** Reopening runs several requests; the button says so until they are done. */
+  const [reopenBusy, setReopenBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const [rerouting, setRerouting] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -1427,6 +1437,7 @@ export function LotDetail({ lotId, onBack, customers }: {
     let back: { to: number; id: string } | undefined;
     let movedTo: number | undefined;
     let result: Awaited<ReturnType<typeof api.closeLot>> | undefined;
+    setReopenBusy(true);
     await run('', async () => {
       if (route.currentStep > floor) {
         movedTo = route.currentStep;
@@ -1437,7 +1448,7 @@ export function LotDetail({ lotId, onBack, customers }: {
         if (at > floor) back = (await api.stepLot(lot.id, { to: floor })).undo;
       }
       result = await api.closeLot(lot.id, false);
-    });
+    }).finally(() => setReopenBusy(false));
     if (!result) return;
     haptic();
     const undo = result.undo;
@@ -1610,8 +1621,9 @@ export function LotDetail({ lotId, onBack, customers }: {
           <span className="lothero__tools">
             {lot.status === 'filled' && !lotIsDone(lot) && !done && (
               <button type="button" className="lothero__link" disabled={busy}
+                aria-busy={reopenBusy}
                 onClick={() => setReopening(true)}>
-                Reopen lot
+                {reopenBusy ? <><Spinner size={13} label="Reopening" /> Reopening…</> : 'Reopen lot'}
               </button>
             )}
             {items.length > 0 && (
