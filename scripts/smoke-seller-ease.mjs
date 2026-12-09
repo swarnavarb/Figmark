@@ -91,8 +91,11 @@ await check('a step reads as a range, never one number, and a stuck lot is left 
 await check('the shop\'s own times win; with too few of its own, the market\'s are used and say so', () => {
   assert.equal(stepDays.pickRange([3, 4, 5], [10, 11]).source, 'yours');
   assert.equal(stepDays.pickRange([3], [10, 11, 12]).source, 'market');
-  assert.equal(stepDays.pickRange([], [10, 11]).source, 'market');
+  assert.equal(stepDays.pickRange([], [10, 11, 12]).source, 'market');
   assert.equal(stepDays.pickRange(undefined, undefined), null);
+  // Too few anywhere: no chip at all, not a guess from one or two moves.
+  assert.equal(stepDays.pickRange([0.01], undefined), null, 'one move says nothing');
+  assert.equal(stepDays.pickRange([3, 4], [10, 11]), null, 'two and two is still not enough');
 });
 
 await check('the days left add up every step still to come, or say nothing', () => {
