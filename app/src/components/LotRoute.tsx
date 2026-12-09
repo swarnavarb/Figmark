@@ -3,9 +3,9 @@ import { countryFlag } from '@shared/countries';
 import { joinIndexOf, renderStepText, type RouteStep } from '@shared/routes';
 
 /**
- * The lot's journey at a glance: a little landscape from where it starts to
- * the buyer's door, with the few stops that matter and the lot riding along
- * the road between them.
+ * The lot's journey at a glance: one bold line from the shop to the buyer's
+ * door, with the few stops that matter and the lot riding along it - a plane
+ * or a ship over the water between the two countries.
  *
  * Deliberately coarse. Every rung, date and note lives on each order's own
  * timeline below; this only answers "where is it, roughly, and how far to
@@ -55,52 +55,29 @@ export function stopsOf(steps: readonly RouteStep[], places: Places, leave: numb
   return all.filter((stop) => stop.to > stop.from);
 }
 
-/* The scene is drawn on a 360 × 170 board and shown at that shape, so a
-   point on it is the same percentage across and down as the pins over it. */
+/* The route is drawn on a 360 × 100 board and shown at that shape, so a
+   point on it is the same percentage across and down as the stops over it. */
 const W = 360;
-const H = 170;
-const SEA_Y = 134;
-/** The top of the board that is shown: the empty sky above it is cropped away. */
-const TOP = 50;
+const H = 100;
+const LINE_Y = 52;
+/** Where the water between the two countries starts and ends. */
+const SHORE_A = 132;
+const SHORE_B = 236;
 
-/** Where each kind of stop stands in the landscape, left to right. */
-const STOP_X: Record<StopKind, number> = { shop: 30, origin: 100, transit: 180, arrive: 276, home: 334 };
+/** The stops, evenly along the line. */
+const STOP_X: Record<StopKind, number> = { shop: 28, origin: 104, transit: 180, arrive: 256, home: 332 };
 
-const smooth = (a: number, b: number, x: number) => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
-
-/**
- * The route's height at x: a lane over the hills on each shore, and across
- * the water either a flight arc or the sea lane itself.
- */
+/** The line's height at x: level over land, and a low arc over the water when it flies. */
 function routeY(x: number, air: boolean): number {
-  const land = 124 + Math.sin(x / 19) * 3;
-  if (air) {
-    // A flight is one low, easy arc from shore to shore, level at both ends.
-    const t = Math.min(1, Math.max(0, (x - 108) / 148));
-    return land - 20 * Math.sin(Math.PI * t) ** 2;
-  }
-  const w = smooth(124, 146, x) * (1 - smooth(214, 236, x));
-  return land + (SEA_Y - land) * w;
+  if (!air) return LINE_Y;
+  const t = Math.min(1, Math.max(0, (x - 116) / 128));
+  return LINE_Y - 16 * Math.sin(Math.PI * t) ** 2;
 }
 
-function routePath(air: boolean, from = 0, to = W): string {
+function routePath(air: boolean): string {
   const out: string[] = [];
-  for (let x = from; x <= to; x += 4) out.push(`${x === from ? 'M' : 'L'}${x} ${routeY(x, air).toFixed(1)}`);
+  for (let x = 6; x <= W - 6; x += 4) out.push(`${x === 6 ? 'M' : 'L'}${x} ${routeY(x, air).toFixed(1)}`);
   return out.join(' ');
-}
-
-/** A few fixed stars, so the night sky does not jump about between visits. */
-const STARS = [[24, 60], [58, 72], [92, 56], [130, 66], [168, 54], [206, 70], [242, 58], [118, 82], [36, 88], [190, 84]];
-
-/** Day, golden hour or night, by the buyer's own clock. */
-function skyNow(): 'day' | 'dusk' | 'night' {
-  const h = new Date().getHours();
-  if (h < 6 || h >= 20) return 'night';
-  if (h < 8 || h >= 17) return 'dusk';
-  return 'day';
 }
 
 /** A cargo plane, side on, nose to the right. */
@@ -135,102 +112,6 @@ function Ship() {
   );
 }
 
-/** A flag on a pole, planted on its own shore. */
-function Flag({ x, y, flag }: { x: number; y: number; flag: string }) {
-  return (
-    <g>
-      <path d={`M${x} ${y} v-28`} stroke="var(--pole)" strokeWidth="1.2" strokeLinecap="round" />
-      <text x={x + 1} y={y - 21} fontSize="11" className="lroute__flag">{flag}</text>
-    </g>
-  );
-}
-
-/**
- * The landscape, kept to what tells the story: two shores, each flying its
- * country's flag - the warehouse it leaves from, the water it crosses, the
- * customs post it clears and the homes it ends at.
- */
-function Scenery({ sky, from, to, gateUp }: {
-  sky: 'day' | 'dusk' | 'night';
-  /** The two countries' flags. */
-  from: string; to: string;
-  /** The lot has cleared customs: the barrier is lifted. */
-  gateUp: boolean;
-}) {
-  const orbY = sky === 'dusk' ? 92 : 70;
-  return (
-    <svg className="lroute__art" viewBox={`0 ${TOP} ${W} ${H - TOP}`} aria-hidden="true">
-      <defs>
-        <linearGradient id="lr-sky" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="var(--sky-top)" />
-          <stop offset="1" stopColor="var(--sky-low)" />
-        </linearGradient>
-        <linearGradient id="lr-sea" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="var(--sea)" />
-          <stop offset="1" stopColor="var(--sea-deep)" />
-        </linearGradient>
-        <radialGradient id="lr-glow">
-          <stop offset="0" stopColor="var(--orb-glow)" stopOpacity="0.6" />
-          <stop offset="1" stopColor="var(--orb-glow)" stopOpacity="0" />
-        </radialGradient>
-        <pattern id="lr-stripe" width="6" height="2.2" patternUnits="userSpaceOnUse">
-          <rect width="3" height="2.2" fill="#D9372C" /><rect x="3" width="3" height="2.2" fill="#FFFFFF" />
-        </pattern>
-      </defs>
-      <rect width={W} height={H} fill="url(#lr-sky)" />
-
-      <circle cx="318" cy={orbY} r="30" fill="url(#lr-glow)" />
-      {sky === 'night'
-        ? <path d="M322 59 A12 12 0 1 0 330 76 A10 10 0 1 1 322 59Z" fill="#FFF4CF" />
-        : <circle cx="318" cy={orbY} r="11" fill="var(--orb)" />}
-      {sky === 'night' && STARS.map(([x, y], i) => (
-        <circle key={i} cx={x} cy={y} r={i % 3 === 0 ? 1.2 : 0.8} fill="#FFF6D8" className="lroute__star"
-          style={{ animationDelay: `${(i * 0.37) % 3}s` }} />
-      ))}
-      <g className="lroute__cloud" fill="var(--cloud)">
-        <path d="M40 74 a9 9 0 0 1 16 -5 a11 11 0 0 1 20 3 a7 7 0 0 1 2 13 h-36 a6 6 0 0 1 -2 -11z" />
-      </g>
-
-      {/* Soft far hills, then the water between the two countries. */}
-      <path fill="var(--mount)" d="M0 114 Q40 88 84 104 T170 100 T258 96 T360 102 V140 H0Z" />
-      <rect x="0" y="126" width={W} height={H - 126} fill="url(#lr-sea)" />
-      <g className="lroute__waves" fill="none" stroke="var(--foam)" strokeWidth="1" strokeLinecap="round">
-        <path d="M158 156 q4 -3 8 0 t8 0 M192 148 q4 -3 8 0 t8 0" />
-      </g>
-
-      {/* Where it leaves from: the flag and the warehouse. */}
-      <path fill="var(--hill)" d="M0 128 Q30 116 66 124 T134 126 Q146 128 150 170 H0Z" />
-      <Flag x={14} y={122} flag={from} />
-      <g>
-        <rect x="46" y="102" width="40" height="19" rx="1" fill="var(--wall)" />
-        <path d="M44 102 L66 94 L88 102Z" fill="var(--roof)" />
-        <rect x="58" y="108" width="16" height="13" fill="var(--door)" />
-        <path d="M58 111.5h16M58 115h16M58 118.5h16" stroke="rgba(0,0,0,0.15)" strokeWidth="0.6" />
-      </g>
-
-      {/* Where it lands: the flag, customs with its barrier, and home. */}
-      <path fill="var(--hill)" d="M214 170 Q218 134 240 130 Q280 120 320 128 T360 124 V170Z" />
-      <Flag x={230} y={130} flag={to} />
-      <g>
-        <rect x="244" y="109" width="12" height="12" rx="1" fill="var(--wall)" />
-        <path d="M242 109 h16 l-2 -4 h-12z" fill="var(--roof)" />
-        <rect x="246.5" y="112" width="7" height="4" fill="var(--window)" />
-        <rect x="258" y="112" width="2" height="10" fill="var(--pole)" />
-        <g className={`lroute__gate${gateUp ? ' is-up' : ''}`}>
-          <rect x="259" y="113" width="14" height="2.2" fill="url(#lr-stripe)" />
-        </g>
-      </g>
-      {[[316, 110, 'var(--house-a)'], [334, 106, 'var(--house-b)']].map(([x, y, c], i) => (
-        <g key={i}>
-          <rect x={Number(x)} y={Number(y)} width="13" height="12" fill={String(c)} />
-          <path d={`M${Number(x) - 2} ${y} l8.5 -7 l8.5 7z`} fill="var(--roof)" />
-          <rect x={Number(x) + 4.5} y={Number(y) + 4} width="4" height="4" fill="var(--window)" />
-        </g>
-      ))}
-    </svg>
-  );
-}
-
 export function LotRoute({ steps, current, places, leave, waiting, ended, headline }: {
   steps: readonly RouteStep[];
   current: number;
@@ -249,7 +130,6 @@ export function LotRoute({ steps, current, places, leave, waiting, ended, headli
   const done = at >= steps.length - 1;
   const [open, setOpen] = useState<number | null>(null);
   const [hop, setHop] = useState(false);
-  const sky = useMemo(skyNow, []);
 
   // Close the bubble when the route changes under it.
   useEffect(() => { setOpen(null); }, [steps, current]);
@@ -263,12 +143,11 @@ export function LotRoute({ steps, current, places, leave, waiting, ended, headli
   const within = stop && !waiting ? (at - stop.from + 1) / (stop.to - stop.from) : 0;
   const riderX = done || !stop || !next
     ? STOP_X[stops[stops.length - 1]?.kind ?? 'home']
-    // Until it is on its way it stays on its own shore, short of the water.
-    // Until it ships it stays on its own shore; at sea it stays on the water until it lands.
+    // Until it ships it stays on its own shore; under way it stays over the water until it lands.
     : stop.kind === 'transit'
       // Under way: ahead of its pin, and over the water until it lands.
-      ? STOP_X.transit + ((air ? 226 : 208) - STOP_X.transit) * (0.4 + within * 0.5)
-      : STOP_X[stop.kind] + ((next.kind === 'transit' ? 124 : STOP_X[next.kind]) - STOP_X[stop.kind]) * (0.14 + within * 0.5);
+      ? 212 + within * 8
+      : STOP_X[stop.kind] + ((next.kind === 'transit' ? SHORE_A - 6 : STOP_X[next.kind]) - STOP_X[stop.kind]) * (0.14 + within * 0.5);
   const riderY = routeY(riderX, air);
   const flying = !ended && !done && stop?.kind === 'transit';
   // The plane noses up as it climbs away and down as it comes in to land.
@@ -277,16 +156,22 @@ export function LotRoute({ steps, current, places, leave, waiting, ended, headli
     : 0;
   const rider = ended ? '🚫' : done ? '🎁' : flying ? (air ? <Plane /> : <Ship />) : stop?.kind === 'home' ? '🛵' : '📦';
   const picked = open !== null ? stops[open] : null;
-  const pct = (x: number, y: number): CSSProperties => ({ left: `${(x / W) * 100}%`, top: `${((y - TOP) / (H - TOP)) * 100}%` });
+  const pct = (x: number, y: number): CSSProperties => ({ left: `${(x / W) * 100}%`, top: `${(y / H) * 100}%` });
 
   return (
-    <section className={`lroute lroute--${sky}${ended ? ' lroute--ended' : ''}`} aria-label="The lot's route">
+    <section className={`lroute${ended ? ' lroute--ended' : ''}`} aria-label="The lot's route">
       <div className="lroute__scene">
-        <Scenery sky={sky}
-          from={countryFlag(places.origin)} to={countryFlag(places.destination)}
-          gateUp={!ended && (done || stops.findIndex((s) => s.kind === 'arrive') < here)} />
-        <svg className="lroute__art" viewBox={`0 ${TOP} ${W} ${H - TOP}`} aria-hidden="true">
-          <path className="lroute__road-bed" d={road} />
+        <svg className="lroute__art" viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
+          {/* Only a hint of what it crosses: the water between the two countries. */}
+          <defs>
+            <linearGradient id="lr-water" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0" stopColor="rgb(64,150,230)" stopOpacity="0" />
+              <stop offset="0.25" stopColor="rgb(64,150,230)" stopOpacity="0.12" />
+              <stop offset="0.75" stopColor="rgb(64,150,230)" stopOpacity="0.12" />
+              <stop offset="1" stopColor="rgb(64,150,230)" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <rect x={SHORE_A} y="0" width={SHORE_B - SHORE_A} height={H} fill="url(#lr-water)" />
           <path className="lroute__road" d={road} />
           <path className="lroute__road lroute__road--done" d={road}
             style={{ clipPath: `inset(0 ${100 - (riderX / W) * 100}% 0 0)` }} />
@@ -297,7 +182,7 @@ export function LotRoute({ steps, current, places, leave, waiting, ended, headli
           const x = STOP_X[s.kind];
           return (
             <button key={s.kind} type="button"
-              className={`lroute__stop is-${state}${s.kind === 'shop' || s.kind === 'arrive' ? ' is-up' : ''}${s.kind === 'home' ? ' is-end' : ''}${open === index ? ' is-open' : ''}`}
+              className={`lroute__stop is-${state}${open === index ? ' is-open' : ''}`}
               style={pct(x, routeY(x, air))}
               aria-expanded={open === index}
               aria-label={`${s.label}: ${state === 'done' ? 'passed' : state === 'now' ? 'here now' : 'still to come'}`}
