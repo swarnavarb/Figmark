@@ -1,5 +1,5 @@
 /* Moved from styles.css: rules only this chunk's code can match. */
-.blot__front::before { content: ''; position: absolute; top: 0; left: 50%; width: 30px; height: 14px; transform: translateX(-50%); background: var(--tape); }
+.blot__front::before { content: ''; position: absolute; top: 0; left: 50%; width: 30px; height: 18px; transform: translateX(-50%); background: linear-gradient(90deg, rgba(255, 255, 255, 0.25), transparent 40%), var(--tape); clip-path: polygon(0 0, 100% 0, 100% 80%, 82% 100%, 66% 84%, 48% 100%, 30% 86%, 14% 100%, 0 84%); }
 .inside__body { display: grid; gap: 3px; min-width: 0; }
 
 /*
@@ -10,8 +10,8 @@
 /* The lot from inside: the box open, its name on the front. */
 .blot { display: grid; gap: 18px; }
 .blot__hero {
-  position: relative; padding-top: 62px;
-  --lid: var(--violet); --card: #F4E6C8; --card-ink: #362A1A; --card-dim: #7D6A50; --tape: rgba(234, 200, 115, 0.85);
+  position: relative; padding-top: 58px;
+  --lid: var(--violet); --card: #F4E6C8; --card-ink: #362A1A; --card-dim: #7D6A50; --tape: rgba(234, 200, 115, 0.9);
 }
 .blot__hero.lotbox--violet { --lid: var(--violet); }
 .blot__hero.lotbox--coral { --lid: var(--coral); }
@@ -19,53 +19,54 @@
 .blot__hero.lotbox--blue { --lid: var(--blue); }
 .blot__hero.lotbox--pink { --lid: var(--pink); }
 .blot__hero.lotbox--lime { --lid: var(--lime); }
-/* The lid, swung open and standing behind the box: its inside faces us, so
-   it reads a shade deeper toward the hinge, with the tape running up it. */
+/* The box, opened: its lid hinged at the back-left corner and tipped up,
+   in the same hue, gradient and tape as the box on the purchases list,
+   with the dark inside of the carton showing in the gap beneath it. */
 .blot__lid {
-  position: absolute; z-index: 0; top: 2px; left: 5%; right: 5%; height: 46px;
-  clip-path: polygon(3% 0, 97% 0, 100% 100%, 0 100%);
-  border-radius: 8px 8px 0 0;
+  position: absolute; z-index: 2; top: 30px; left: -5px; right: -5px; height: 28px;
+  border-radius: 6px 6px 3px 3px;
   background:
-    linear-gradient(180deg, color-mix(in srgb, var(--lid) 82%, #fff) 0%, var(--lid) 45%, color-mix(in srgb, var(--lid) 84%, #000) 100%);
-  transform-origin: 50% 100%;
-  animation: blot-lid 620ms cubic-bezier(0.34, 1.4, 0.64, 1) both;
+    linear-gradient(90deg, rgba(0, 0, 0, 0.14), transparent 8%, transparent 92%, rgba(0, 0, 0, 0.14)),
+    linear-gradient(180deg, color-mix(in srgb, var(--lid) 82%, #fff) 0%, var(--lid) 50%, color-mix(in srgb, var(--lid) 86%, #000) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 -3px 0 rgba(0, 0, 0, 0.2), 0 8px 12px -4px rgba(0, 0, 0, 0.45);
+  transform-origin: 1% 100%; transform: rotate(-4deg);
+  animation: blot-lid 760ms cubic-bezier(0.34, 1.45, 0.64, 1) 120ms both;
 }
-.blot__lid-tape { position: absolute; top: 0; bottom: 0; left: 50%; width: 30px; transform: translateX(-50%); background: var(--tape); box-shadow: inset 0 0 0 1px rgba(120, 90, 30, 0.15); }
-/* The open top of the carton, dark cardboard inside. */
-.blot__mouth {
-  position: absolute; z-index: 1; top: 46px; left: 0; right: 0; height: 22px;
-  border-radius: 4px 4px 0 0;
-  clip-path: polygon(2% 0, 98% 0, 100% 100%, 0 100%);
-  background:
-    linear-gradient(90deg, rgba(0, 0, 0, 0.22), transparent 14%, transparent 86%, rgba(0, 0, 0, 0.22)),
-    linear-gradient(180deg, #6E5230, #A3804F);
+/* The lid's top face, caught in the light. */
+.blot__lid-top {
+  position: absolute; top: -4px; left: 3px; right: 3px; height: 5px; border-radius: 4px 4px 0 0;
+  background: color-mix(in srgb, var(--lid) 62%, #fff);
 }
-.blot__glow {
-  position: absolute; z-index: 2; top: 6px; left: 18%; right: 18%; height: 64px; border-radius: 50%;
-  background: radial-gradient(ellipse at 50% 100%, rgba(255, 228, 150, 0.85), rgba(255, 200, 90, 0.3) 45%, transparent 72%);
-  pointer-events: none; animation: blot-glow 3.6s ease-in-out infinite;
+/* Tape slit down the middle when it was opened: one torn half stays on the lid. */
+.blot__lid-tape {
+  position: absolute; top: -4px; bottom: 0; left: 50%; width: 30px; transform: translateX(-50%);
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.25), transparent 40%), var(--tape);
+  box-shadow: inset 0 0 0 1px rgba(120, 90, 30, 0.15);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 85% 88%, 70% 100%, 52% 86%, 36% 100%, 18% 88%, 0 100%);
 }
-.blot__peek { position: absolute; z-index: 2; top: 26px; left: 50%; transform: translateX(-50%); display: flex; animation: blot-peek 700ms cubic-bezier(0.34, 1.56, 0.64, 1) 180ms both; }
-.blot__peekitem {
-  width: 44px; height: 44px; border-radius: var(--r-sm); overflow: hidden; margin-left: -10px;
-  border: 2px solid var(--card); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35); font-size: var(--t-xs);
+/* The wedge of dark carton seen under the raised lid. */
+.blot__gap {
+  position: absolute; z-index: 1; top: 30px; left: 0; right: 0; height: 28px;
+  clip-path: polygon(0 100%, 100% 0, 100% 100%);
+  background: linear-gradient(180deg, #2E2010, #5E4424 60%, #8A6A3E);
+  animation: blot-gap 760ms ease-out 120ms both;
 }
-.blot__peekitem:first-child { margin-left: 0; transform: rotate(-8deg); }
-.blot__peekitem:nth-child(3) { transform: rotate(8deg); }
 .blot__front {
-  position: relative; z-index: 3; display: grid; gap: 10px; justify-items: start;
+  position: relative; z-index: 1; display: grid; gap: 10px; justify-items: start;
   padding: 22px 18px 18px; border-radius: 2px 2px 14px 14px;
   background:
-    linear-gradient(180deg, rgba(0, 0, 0, 0.1), transparent 16px),
-    linear-gradient(90deg, rgba(90, 60, 20, 0.12), transparent 12px, transparent calc(100% - 12px), rgba(90, 60, 20, 0.12)),
+    linear-gradient(180deg, rgba(0, 0, 0, 0.12), transparent 18px),
+    linear-gradient(90deg, rgba(90, 60, 20, 0.14), transparent 14px, transparent calc(100% - 14px), rgba(90, 60, 20, 0.14)),
+    repeating-linear-gradient(90deg, rgba(120, 90, 40, 0.035) 0 2px, transparent 2px 5px),
+    radial-gradient(120% 90% at 30% 20%, rgba(255, 255, 255, 0.22), transparent 60%),
     var(--card);
   color: var(--card-ink);
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.45), 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 28px rgba(0, 0, 0, 0.4);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.5), inset 0 -2px 0 rgba(90, 60, 20, 0.12),
+    0 1px 2px rgba(0, 0, 0, 0.3), 0 14px 30px rgba(0, 0, 0, 0.45);
 }
-@keyframes blot-lid { from { transform: translateY(30px) scaleY(0.12); } to { transform: none; } }
-@keyframes blot-peek { from { transform: translateX(-50%) translateY(26px); } to { transform: translateX(-50%); } }
-@keyframes blot-glow { 0%, 100% { opacity: 0.75; } 50% { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .blot__lid, .blot__peek, .blot__glow { animation: none; } }
+@keyframes blot-lid { from { transform: rotate(0deg); } 60% { transform: rotate(-6deg); } to { transform: rotate(-4deg); } }
+@keyframes blot-gap { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .blot__lid, .blot__gap { animation: none; } }
 .blot__front .ptrack { width: 100%; color: var(--card-ink); margin-top: var(--s1); }
 .blot__name { margin: 0; font-size: var(--t-xl, 24px); line-height: 1.15; letter-spacing: -0.02em; }
 .blot__ids { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s3); font-size: var(--t-xs); color: var(--card-dim); }
@@ -93,7 +94,8 @@
   --sand: #EBD9A6; --sea: #4BA9DA; --sea-deep: #2B7DB4; --foam: rgba(255, 255, 255, 0.7);
   --hill-far: #8CC37A; --hill: #5EAA55; --pine: #2F7D4A; --leaf: #3E9A4F; --trunk: #7A5232;
   --wall: #F1E3C6; --wall-dim: #B59A72; --roof: #C8553D; --window: #7FB2D6; --smoke: rgba(255, 255, 255, 0.85);
-  --house-a: #FFF3DC; --house-b: #FBD9C0; --light-wall: #FFFFFF; --light-band: #D94A3A; --beacon: #FFE27A;
+  --house-a: #FFF3DC; --house-b: #FBD9C0; --light-band: #D94A3A;
+  --pole: #5B5B66; --contrail: rgba(255, 255, 255, 0.9); --hull: #2E3A4E; --sign: #2F7FC1; --door: #9AA3AE; --glass: #8FD0F0; --crane: #E8B33A; --truck-a: #E5533D; --truck-b: #FFFFFF; --cab: #2F5D9E;
   --road-bed: rgba(255, 255, 255, 0.55); --road: rgba(60, 45, 30, 0.45); --road-done: #F5A524;
   --pin: #FFFDF6; --pin-ink: #362A1A;
   position: relative; display: grid; overflow: hidden;
@@ -104,7 +106,7 @@
   --cloud: #FFD9C7; --bird: #4A3550; --mount: #8E7FB4; --snow: #F6E6EE;
   --sand: #D9B48E; --sea: #5B79B8; --sea-deep: #34508C; --foam: rgba(255, 225, 210, 0.6);
   --hill-far: #7A9B6E; --hill: #557F4F; --pine: #2E5B3E; --leaf: #3D6E45;
-  --wall: #F0D9C0; --window: #FFD27A; --house-a: #F6E2CC; --house-b: #F2C9B0;
+  --wall: #F0D9C0; --window: #FFD27A; --contrail: rgba(255, 225, 210, 0.85); --glass: #FFC98A; --house-a: #F6E2CC; --house-b: #F2C9B0;
 }
 .lroute--night {
   --sky-top: #0F1336; --sky-low: #33306A; --orb-glow: #CFD8FF;
@@ -112,7 +114,8 @@
   --sand: #3B3A4A; --sea: #1E3561; --sea-deep: #111F3E; --foam: rgba(170, 200, 255, 0.35);
   --hill-far: #23403F; --hill: #1B3530; --pine: #12261F; --leaf: #1C3A2C; --trunk: #2C2018;
   --wall: #3F3A5A; --wall-dim: #2C2843; --roof: #5A3045; --window: #FFD66B; --smoke: rgba(200, 205, 240, 0.35);
-  --house-a: #3B3758; --house-b: #463E5E; --light-wall: #CFCFE6; --light-band: #8E3A3A; --beacon: #FFF0A0;
+  --house-a: #3B3758; --house-b: #463E5E; --light-band: #8E3A3A;
+  --pole: #9A9AB8; --contrail: rgba(200, 210, 255, 0.35); --hull: #0E1628; --sign: #24406E; --door: #4A4766; --glass: #FFD66B; --crane: #8C6A2A; --truck-a: #8E3A3A; --truck-b: #9A9AB8; --cab: #23345C;
   --road-bed: rgba(255, 255, 255, 0.12); --road: rgba(255, 255, 255, 0.35);
   --pin: #262246; --pin-ink: #F2EEFF;
 }
@@ -126,12 +129,18 @@
 /* Small lives in the landscape. */
 .lroute__cloud { animation: lroute-drift 40s linear infinite alternate; }
 .lroute__cloud--slow { animation-duration: 64s; animation-direction: alternate-reverse; }
-.lroute__birds { animation: lroute-glide 14s ease-in-out infinite alternate; }
 .lroute__star { animation: lroute-twinkle 3s ease-in-out infinite; }
 .lroute__sun { transform-box: fill-box; transform-origin: center; animation: lroute-breathe 5s ease-in-out infinite; }
 .lroute__puff { transform-box: fill-box; transform-origin: center; animation: lroute-puff 3.9s ease-out infinite; opacity: 0; }
 .lroute__waves { animation: lroute-sway 4s ease-in-out infinite alternate; }
-.lroute__beacon { animation: lroute-blink 2.4s ease-in-out infinite; }
+/* Freight moving about: a jet overhead, a feeder ship, the crane hoisting, trucks on their rounds. */
+.lroute__jet { animation: lroute-jet 26s linear infinite; }
+.lroute__ship { animation: lroute-sail 18s ease-in-out infinite alternate; }
+.lroute__hoist { animation: lroute-hoist 5s ease-in-out infinite; }
+.lroute__sock { transform-box: fill-box; transform-origin: 0 50%; animation: lroute-sock 1.6s ease-in-out infinite alternate; }
+.lroute__gate { transform-box: fill-box; transform-origin: 0 50%; transition: transform 600ms cubic-bezier(0.34, 1.4, 0.64, 1); }
+.lroute__gate.is-up { transform: rotate(-70deg); }
+.lroute__flag { dominant-baseline: middle; }
 
 .lroute__stop {
   position: absolute; z-index: 1; transform: translate(-50%, -50%); display: grid; justify-items: center;
@@ -149,6 +158,7 @@
   background: var(--pin); color: var(--pin-ink); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
 }
 .lroute__stop.is-up .lroute__label { top: auto; bottom: 33px; }
+.lroute__stop.is-end .lroute__label { right: -8px; }
 .lroute__stop.is-done .lroute__pin { border-color: var(--road-done); }
 .lroute__stop.is-now .lroute__pin { border-color: var(--road-done); animation: lroute-ping 2.2s ease-out infinite; }
 .lroute__stop.is-next .lroute__pin { filter: saturate(0.4); opacity: 0.85; }
@@ -189,17 +199,20 @@
 @keyframes lroute-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
 @keyframes lroute-puff { 0% { opacity: 0; transform: translate(0, 0) scale(0.6); } 20% { opacity: 1; } 100% { opacity: 0; transform: translate(8px, -16px) scale(1.8); } }
 @keyframes lroute-sway { from { transform: translateX(-3px); } to { transform: translateX(3px); } }
-@keyframes lroute-blink { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }
+@keyframes lroute-jet { from { transform: translateX(-140px); } to { transform: translateX(320px); } }
+@keyframes lroute-sail { from { transform: translateX(-8px); } to { transform: translateX(16px); } }
+@keyframes lroute-hoist { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
+@keyframes lroute-sock { from { transform: scaleX(1) rotate(0); } to { transform: scaleX(0.8) rotate(8deg); } }
 @keyframes lroute-ping { 0% { box-shadow: 0 0 0 0 rgba(245, 165, 36, 0.55), 0 2px 6px rgba(0, 0, 0, 0.28); } 100% { box-shadow: 0 0 0 10px rgba(245, 165, 36, 0), 0 2px 6px rgba(0, 0, 0, 0.28); } }
 @keyframes lroute-bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -3px; } }
 @keyframes lroute-hop { 0% { transform: translateY(0) rotate(0); } 40% { transform: translateY(-18px) rotate(-12deg); } 100% { transform: translateY(0) rotate(0); } }
 @keyframes lroute-zz { 0% { opacity: 0; transform: translate(0, 4px); } 40% { opacity: 1; } 100% { opacity: 0; transform: translate(6px, -8px); } }
 @keyframes lroute-pop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
-  .lroute__cloud, .lroute__birds, .lroute__star, .lroute__sun, .lroute__puff, .lroute__waves, .lroute__beacon,
+  .lroute__cloud, .lroute__star, .lroute__sun, .lroute__puff, .lroute__waves, .lroute__jet, .lroute__ship, .lroute__hoist, .lroute__sock,
   .lroute__rider-face, .lroute__zz, .lroute__stop.is-now .lroute__pin { animation: none; }
   .lroute__puff { opacity: 0.6; }
-  .lroute__rider, .lroute__road--done { transition: none; }
+  .lroute__rider, .lroute__road--done, .lroute__gate { transition: none; }
 }
 
 /* Each order's reference, under its name: tap to copy. */
