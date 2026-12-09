@@ -38,10 +38,101 @@
 .blot__front .lotphase--in_transit { background: rgba(37, 99, 235, 0.12); color: #1E4FB8; border-color: rgba(37, 99, 235, 0.35); }
 .blot__front .lotphase--received { background: rgba(5, 150, 105, 0.13); color: #05684A; border-color: rgba(5, 150, 105, 0.35); }
 .blot__h { margin: 0; font-size: var(--t-lg); }
-.blot__now { margin: 0; font-size: var(--t-sm); color: var(--text-dim); }
 .inside__main { display: grid; grid-template-columns: 56px 1fr; gap: var(--s3); align-items: center; }
 .inside__status { font-size: var(--t-xs); color: var(--text-dim); }
 .inside__step { font-size: var(--t-xs); color: var(--text-faint); }
 .inside__acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .inside__link { margin-left: auto; font-size: var(--t-xs); color: var(--accent-text); text-decoration: none; }
 .inside__track { border-top: 1px dashed var(--border); padding-top: 10px; }
+
+/* The lot's route: a small landscape from origin to the buyer's door. */
+.lroute {
+  --sky-top: #8FD3FF; --sky-low: #FFE9C2; --hill-far: #9CCB8A; --hill: #6FB35A; --sea: #4AA3D8;
+  --road: rgba(70, 50, 30, 0.35); --road-done: #F5B83D; --pin: #FFFDF6; --pin-ink: #362A1A;
+  position: relative; display: grid; gap: 0; overflow: hidden;
+  border-radius: 18px; border: 1px solid var(--border); background: var(--surface, #15122a);
+}
+.lroute--night { --sky-top: #1B1A4A; --sky-low: #4B3B78; --hill-far: #2E4A4A; --hill: #24423A; --sea: #1E3D66; --road: rgba(255, 255, 255, 0.22); --pin: #2A2548; --pin-ink: #F2EEFF; }
+.lroute--ended { filter: grayscale(0.85); }
+.lroute__scene { position: relative; height: 172px; user-select: none; -webkit-user-select: none; }
+.lroute__sky { position: absolute; inset: 0; width: 100%; height: 100%; }
+.lroute__sky-top { stop-color: var(--sky-top); }
+.lroute__sky-low { stop-color: var(--sky-low); }
+.lroute__hill { fill: var(--hill); }
+.lroute__hill--far { fill: var(--hill-far); }
+.lroute__sea { fill: var(--sea); }
+.lroute__road { fill: none; stroke: var(--road); stroke-width: 4; stroke-linecap: round; stroke-dasharray: 2 7; }
+.lroute__road--done { stroke: var(--road-done); stroke-dasharray: none; transition: clip-path 700ms cubic-bezier(0.22, 1, 0.36, 1); }
+.lroute__orb { position: absolute; top: 10px; right: 14px; font-size: var(--t-xl); filter: drop-shadow(0 0 10px rgba(255, 220, 120, 0.7)); }
+.lroute__stars { position: absolute; top: 12px; left: 30%; color: #FFF6C8; font-size: var(--t-2xs); letter-spacing: 8px; opacity: 0.8; }
+.lroute__cloud { position: absolute; font-size: var(--t-xl); opacity: 0.9; animation: lroute-drift 38s linear infinite; }
+.lroute__cloud--a { top: 8px; left: -10%; }
+.lroute__cloud--b { top: 30px; left: -10%; font-size: var(--t-md); animation-duration: 54s; animation-delay: -24s; opacity: 0.7; }
+.lroute__deco { position: absolute; transform: translate(-50%, -100%); font-size: var(--t-md); pointer-events: none; }
+.lroute__wave { transform: translate(-50%, -50%); font-size: var(--t-base); opacity: 0.6; animation: lroute-bob 3s ease-in-out infinite; }
+
+.lroute__stop {
+  position: absolute; transform: translate(-50%, -50%); display: grid; justify-items: center; gap: 4px;
+  padding: 0; border: 0; background: none; cursor: pointer; color: inherit; font: inherit;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+}
+.lroute__pin {
+  display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%;
+  background: var(--pin); font-size: var(--t-md); box-shadow: 0 3px 8px rgba(0, 0, 0, 0.3);
+  border: 2px solid transparent; transition: transform 160ms ease-out;
+}
+.lroute__label {
+  position: absolute; top: 40px; white-space: nowrap; max-width: 92px; overflow: hidden; text-overflow: ellipsis;
+  font-size: var(--t-2xs); font-weight: 700; padding: 1px 6px; border-radius: 999px;
+  background: var(--pin); color: var(--pin-ink); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+.lroute__stop.is-done .lroute__pin { border-color: var(--road-done); }
+.lroute__stop.is-now .lroute__pin { border-color: var(--road-done); box-shadow: 0 0 0 4px rgba(245, 184, 61, 0.35), 0 3px 8px rgba(0, 0, 0, 0.3); }
+.lroute__stop.is-next .lroute__pin { opacity: 0.75; filter: saturate(0.5); }
+.lroute__stop.is-next .lroute__label { opacity: 0.8; }
+.lroute__stop:active .lroute__pin, .lroute__stop.is-open .lroute__pin { transform: scale(1.12); }
+@media (hover: hover) { .lroute__stop:hover .lroute__pin { transform: scale(1.1); } }
+.lroute__stop:focus-visible .lroute__pin { outline: 2px solid var(--violet-text); outline-offset: 2px; }
+
+.lroute__rider {
+  position: absolute; z-index: 2; transform: translate(-50%, -100%) translateY(-14px);
+  padding: 0; border: 0; background: none; cursor: pointer; font-size: var(--t-xl); line-height: 1;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+  transition: left 900ms cubic-bezier(0.22, 1, 0.36, 1), top 900ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.lroute__rider-face { display: block; animation: lroute-bob 2.4s ease-in-out infinite; filter: drop-shadow(0 4px 3px rgba(0, 0, 0, 0.35)); }
+.lroute__rider.is-waiting .lroute__rider-face { animation-duration: 4s; }
+.lroute__rider.is-hop .lroute__rider-face { animation: lroute-hop 520ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+.lroute__zz { position: absolute; top: -10px; right: -12px; font-size: var(--t-2xs); font-weight: 800; color: #4B3B78; text-shadow: 0 0 3px rgba(255, 255, 255, 0.9); animation: lroute-zz 2.6s ease-in-out infinite; }
+.lroute__zz i { font-size: var(--t-2xs); font-style: normal; }
+
+.lroute__foot { display: flex; align-items: center; justify-content: space-between; gap: var(--s2, 8px); padding: 10px 14px; }
+.lroute__now { margin: 0; font-weight: 700; font-size: var(--t-sm); }
+.lroute__count { flex: none; font-size: var(--t-xs); font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(245, 184, 61, 0.16); color: #F5B83D; }
+.lroute__bubble {
+  display: grid; gap: 6px; margin: 0 12px 12px; padding: 10px 12px; border-radius: 12px;
+  background: var(--surface-2, rgba(255, 255, 255, 0.05)); border: 1px solid var(--border);
+  font-size: var(--t-sm); animation: lroute-pop 180ms ease-out;
+}
+.lroute__bubble ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 3px; color: var(--text-dim); }
+.lroute__bubble li.is-done { color: var(--text-faint); }
+.lroute__bubble li.is-now { color: var(--text); font-weight: 700; }
+.lroute__bubble .faint { font-size: var(--t-xs); }
+
+@keyframes lroute-drift { from { transform: translateX(0); } to { transform: translateX(1200%); } }
+@keyframes lroute-bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -3px; } }
+@keyframes lroute-hop { 0% { transform: translateY(0) rotate(0); } 40% { transform: translateY(-18px) rotate(-12deg); } 100% { transform: translateY(0) rotate(0); } }
+@keyframes lroute-zz { 0% { opacity: 0; transform: translate(0, 4px); } 40% { opacity: 1; } 100% { opacity: 0; transform: translate(6px, -8px); } }
+@keyframes lroute-pop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .lroute__cloud, .lroute__wave, .lroute__rider-face, .lroute__zz { animation: none; }
+  .lroute__rider, .lroute__road--done { transition: none; }
+}
+
+/* Each order's reference, under its name: tap to copy. */
+.inside__ref {
+  justify-self: start; display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none;
+  font: inherit; font-size: var(--t-xs); color: var(--text-dim); cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.inside__ref .lotname__no { opacity: 1; color: var(--text); letter-spacing: 0.04em; }
+.inside__copied { color: var(--violet-text); font-size: var(--t-2xs); }
