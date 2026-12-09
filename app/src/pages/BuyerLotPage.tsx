@@ -72,9 +72,19 @@ export function BuyerLotPage() {
     <main className="page blot">
       <BackLink to="/purchases">Your lot</BackLink>
 
-      {/* The box, open: the lid tipped back, and the lot's name on its front. */}
+      {/* The box, open: the lid swung back, a warm light and their things
+          peeking out of it, and the lot's name on its front - in the same
+          lid colour, tape and cardboard as the box on the purchases list. */}
       <header className={`blot__hero lotbox--${hueOfLot(lot.id)}`}>
-        <span className="blot__lid" aria-hidden="true"><span className="lotbox__tape" /></span>
+        <span className="blot__lid" aria-hidden="true"><span className="blot__lid-tape" /></span>
+        <span className="blot__mouth" aria-hidden="true" />
+        <span className="blot__glow" aria-hidden="true" />
+        <span className="blot__peek" aria-hidden="true">
+          {group.items.slice(0, 3).map((item) => (
+            <Thumb key={item.id} seed={item.id} label={item.itemName}
+              photo={item.photo ? { url: item.photo } : null} className="blot__peekitem" />
+          ))}
+        </span>
         <div className="blot__front">
           <h1 className="blot__name">{lotTag(lot.name)}</h1>
           <div className="blot__ids">
@@ -104,10 +114,7 @@ export function BuyerLotPage() {
       </header>
 
       <section className="stack">
-        <div className="row row--between">
-          <h2 className="blot__h">The lot's journey</h2>
-          <span className="faint">{lot.routeName}</span>
-        </div>
+        <h2 className="blot__h">The lot's journey</h2>
         <LotJourney items={group.items} fallback={{ steps: lot.steps, current: lot.lotStep, vars, now }} />
       </section>
 
@@ -172,7 +179,7 @@ function LotJourney({ items, fallback }: {
     // Nothing of the item's to draw from: the lot's own steps.
     return (
       <LotRoute steps={fallback.steps} current={fallback.current} places={fallback.vars}
-        leave={fallback.steps.length}
+        leave={itemLeaveIndex({ steps: fallback.steps })}
         headline={fallback.now ? renderStepText(fallback.now.name, fallback.vars) : 'On its way'} />
     );
   }
