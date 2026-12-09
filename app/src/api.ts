@@ -2510,6 +2510,8 @@ export interface ItemGroup {
     listingId: string;
     itemName: string;
     quantity: number;
+    /** How many things the order carries: its pieces, a set's contents, times quantity. */
+    pieceCount?: number;
     status: string;
     paymentStatus: string;
     currency: string;
