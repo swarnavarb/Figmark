@@ -25,7 +25,7 @@ import { ClosedLotNotice } from '../components/ClosedLotNotice';
 import { bookingsClosed, isTakingBookings, preOrderView, waitlistPayLabel } from '@shared/preorder';
 import { WaitlistDecide, type WaitlistDecision } from '../components/WaitlistDecide';
 import { listingRarity } from '@shared/quest';
-import { LotName, LotPhaseBadge, lotLabel } from '../components/LotName';
+import { LotPhaseBadge, lotLabel } from '../components/LotName';
 import { useUndo } from '../components/Undo';
 import { INSIGHT_HOME, isInsightCategory } from './InsightsPanel';
 import { CustomersSection, DataOverviewSection, ItemsDataSection, OperationsSection, RealProfitSection } from './DataSections';
@@ -48,7 +48,7 @@ import { SetupChecklist } from '../components/VerifyNudges';
 import { OpenBusinessChooser, OpenBusinessHead } from '../components/OpenBusiness';
 import { WorkSwitcher } from '../components/WorkSwitcher';
 import {
-  lotNo, lotNumberFrom, lotTag as lotTagOf, renderStepText, routeOf as routeOfLot,
+  lotNo, lotNumberFrom, lotTag as lotTagOf,
 } from '@shared/routes';
 import { checkUsername, suggestUsername, USERNAME_PROBLEMS } from '@shared/handles';
 import { ALSO_SELLS_GROUPS, ALSO_SELLS_MAX, tagKey } from '@shared/shop-tags';
@@ -4701,7 +4701,7 @@ function ListingIntoLot({ listing, store, onClose, onDone }: {
   );
 }
 
-/** Put orders in a lot, from the orders list: the shared picker, with a new lot opened on the lots tab. */
+/** Put orders in a lot, from the orders list: the shared picker. */
 function FileIntoLot({ rows, store, onClose, onDone }: {
   /** One order, or a whole group - a pre-order's buyers - going in together. */
   rows: readonly SaleRow[];
@@ -4710,17 +4710,7 @@ function FileIntoLot({ rows, store, onClose, onDone }: {
   /** Handed what to tell the seller, now the order has left this list. */
   onDone: (said: string) => void;
 }) {
-  const base = useShopBase();
-  const navigate = useNavigate();
-  return (
-    <FileIntoLotDialog rows={rows} ownerId={store.isOwner ? undefined : store.ownerId} onClose={onClose} onDone={onDone}
-      /* The order goes along, so the lot opened there has this order filed
-         into it and the seller comes straight back to the order. */
-      onCreate={() => {
-        onClose();
-        navigate(`${base}?tab=lots&spotlight=new&file=${encodeURIComponent(rows.map((row) => row.id).join(','))}`);
-      }} />
-  );
+  return <FileIntoLotDialog rows={rows} ownerId={store.isOwner ? undefined : store.ownerId} onClose={onClose} onDone={onDone} />;
 }
 
 /**

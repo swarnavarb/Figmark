@@ -34,10 +34,6 @@
   max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: var(--t-xs); font-weight: var(--w-semi);
 }
-.factlist { display: grid; gap: 7px; margin: 0; }
-.tagrow { padding-bottom: var(--s2); border-bottom: 1px solid var(--border); }
-.tagrow__name { min-width: 0; font-size: var(--t-sm); overflow-wrap: anywhere; }
-.settings__sub { margin: 10px 0 0; font-size: var(--t-sm); color: var(--text-dim); }
 .ladder__leave-go:hover { border-color: var(--accent); color: var(--text); }
 .silkcta--sm { flex-direction: row; align-items: center; width: auto; padding: 7px var(--s3); gap: 6px; }
 .lotitem:last-of-type { border-bottom: none; }
@@ -72,7 +68,6 @@
  * chunk rather than in front of every page. Split out of styles.css by
  * where each class is used; see the note at the top of styles.css.
  */
-.tagrow:last-of-type { border-bottom: none; padding-bottom: 0; }
 .silkcta--sm .silkcta__label { font-size: var(--t-xs); }
 .lotitem--gone { opacity: 0.6; }
 .pick.is-on .pick__steps { color: var(--text); }
@@ -250,3 +245,33 @@
 @media (prefers-reduced-motion: reduce) {
   .lotdetail .is-spotlit { animation: none; outline: 2px solid var(--aqua); outline-offset: 3px; }
 }
+
+/* ── A lot's settings ─────────────────────────────────────────────────── */
+.lotset { display: grid; gap: var(--s3); }
+.lotset h2, .lotset h3 { margin: 0; }
+.lotset h3 { font-size: var(--t-md); }
+.lotset__hero { display: grid; gap: var(--s3); background: linear-gradient(160deg, var(--accent-soft), var(--surface) 60%); }
+.lotset__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s3); }
+.lotset__title { display: grid; gap: 4px; min-width: 0; }
+.lotset__title h2 { font-size: var(--t-xl); overflow-wrap: anywhere; }
+.lotset__kicker { font-family: var(--mono); font-size: var(--t-2xs); letter-spacing: 0.08em; color: var(--text-faint); }
+.lotset__lane { font-size: var(--t-sm); color: var(--text-dim); }
+.lotset__facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s2); margin: 0; }
+.lotset__facts > div { display: grid; gap: 2px; padding: var(--s2) var(--s3); border-radius: var(--r-md); background: var(--surface-2); min-width: 0; }
+.lotset__facts dt { font-size: var(--t-2xs); color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.06em; }
+.lotset__facts dd { margin: 0; font-size: var(--t-sm); font-weight: var(--w-semi); overflow-wrap: anywhere; }
+.lotset__hint { margin: 0; font-size: var(--t-xs); color: var(--text-faint); }
+.lotset__block { display: grid; gap: var(--s2); }
+.lotset__bar { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
+.lotset__route { display: flex; align-items: center; gap: var(--s3); padding: var(--s3); border-radius: var(--r-md); background: var(--surface-2); }
+.lotset__icon { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: var(--r-md); background: var(--surface); font-size: var(--t-xl); }
+.lotset__name { font-size: var(--t-sm); font-weight: var(--w-semi); overflow-wrap: anywhere; }
+.lotset__sub { font-size: var(--t-xs); color: var(--text-dim); overflow-wrap: anywhere; }
+.lotset__count { display: inline-block; padding: 1px 8px; border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-dim); font-size: var(--t-2xs); font-weight: var(--w-semi); vertical-align: middle; }
+.lotset__list { list-style: none; margin: 0; padding: 0; display: grid; }
+.lotset__row { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s2) 0; border-bottom: 1px solid var(--border); }
+.lotset__row:last-child { border-bottom: none; }
+.lotset__rowtext { display: grid; gap: 2px; min-width: 0; }
+.lotset__empty { margin: 0; font-size: var(--t-sm); color: var(--text-dim); }
+.lotset__danger { border-color: rgba(244, 63, 94, 0.35); }
+.lotset__danger h3 { color: var(--danger-text); }

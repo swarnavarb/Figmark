@@ -10,25 +10,23 @@ import { ManagerMark } from '../components/ManagerBadge';
 import { compressImage } from '../imageCompress';
 import { OrderServices } from '../components/OrderServices';
 import { OfferRefundChoice } from '../components/OfferRefundChoice';
-import { Suspense, lazy, useCallback, useEffect, useState, type FormEvent } from 'react';
-import { NewLotButton } from '../components/NewLotButton';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { FileIntoLot } from '../components/FileIntoLot';
-import type { Lot } from '@shared/models';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { BackBar, canGoBack } from '../components/ScrollManager';
 import { isDirect, isLotEvent } from '@shared/fulfilment';
-import { WAITING_FOR_A_LOT, lotNo, WAITING_FOR_LOT, itemLeaveIndex, renderStepText } from '@shared/routes';
+import { WAITING_FOR_A_LOT, lotNo, lotTag, WAITING_FOR_LOT, itemLeaveIndex, renderStepText } from '@shared/routes';
 import { isOpenUnpaid, isStopped, nothingAtStake, type DisputeSubject, type OrderSide } from '@shared/orders';
 import { DISPUTE_TOPIC_LABELS, reasonsFor } from '@shared/disputes';
 import { DISPUTE_REASON_LABELS, type OrderCheckpoint } from '@shared/enums';
 import type { BuyerReversalDetails, Order, SellerPaymentDetails } from '@shared/models';
 import {
   ApiRequestError, api,
-  type Checkout, type EvidenceDraft, type LotSummary, type OrderPreOrder, type OrderState, type OrderTracking,
+  type Checkout, type EvidenceDraft, type OrderPreOrder, type OrderState, type OrderTracking,
   type FreedSpots,
   type SpotChoice,
 } from '../api';
-import { LotPhaseBadge, lotLabel } from '../components/LotName';
+import { LotPhaseBadge } from '../components/LotName';
 import { Ladder } from '../components/Ladder';
 import { ReportButton } from '../components/ReportButton';
 import { ProofPicker } from '../components/ProofPicker';
@@ -567,17 +565,12 @@ export function OrderPage() {
         <AskShopDialog order={order} shopName={state.counterparty.name} shopHandle={state.counterparty.handle}
           onClose={() => setAsking(false)} />
       )}
-      {changing && !data.route && (
-        <AddToLotDialog order={order} onClose={() => setChanging(false)}
-          onDone={(said) => { setChanging(false); toast(said, 'ok'); void load(); }} />
-      )}
-      {changing && data.route && (
-        <ChangeLotDialog
-          orderId={order.id}
-          current={data.route ? { id: data.route.lotId, name: data.route.lotName } : null}
+      {changing && (
+        /* Adding and moving are one picker, the same as the orders list's. */
+        <FileIntoLot rows={[order]}
+          from={data.route ? { id: data.route.lotId, name: lotTag(data.route.lotName, data.route.lotNumber) } : undefined}
           onClose={() => setChanging(false)}
-          onDone={() => { setChanging(false); void load(); }}
-        />
+          onDone={(said) => { setChanging(false); toast(said, 'ok'); void load(); }} />
       )}
     </main>
   );
@@ -688,150 +681,6 @@ function PromiseRow({ order }: { order: Order }) {
         {note && <span className={`badge ${state === 'on_time' || state === 'pending' ? 'badge--ok' : 'badge--warn'}`} style={{ marginLeft: 6 }}>{note}</span>}
       </dd>
     </div>
-  );
-}
-
-const NewLotForm = lazy(() => import('./LotsPage').then((module) => ({ default: module.NewLotForm })));
-
-/**
- * Adding this order to a lot: the same picker as the orders list, with a
- * new lot opened right here and the order filed into it once saved.
- */
-function AddToLotDialog({ order, onClose, onDone }: {
-  order: { id: string; itemName: string; listingId: string };
-  onClose: () => void;
-  onDone: (said: string) => void;
-}) {
-  const [creating, setCreating] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function into(lot: Lot) {
-    setBusy(true);
-    setError(null);
-    try {
-      await api.assignOrderToLot(order.id, { lotId: lot.id });
-      onDone(`${order.itemName} is in ${lotLabel(lot)}.`);
-    } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : 'That did not work.');
-      setBusy(false);
-    }
-  }
-
-  if (creating) {
-    return (
-      <Modal title="New lot" onClose={onClose}>
-        {busy ? <p className="muted">Adding it to the new lot…</p> : (
-          <div className="stack">
-            {error && <ErrorNotice message={error} />}
-            <Suspense fallback={<p className="muted">Loading…</p>}>
-              <NewLotForm bare onCancel={() => setCreating(false)} onDone={(lot: Lot) => void into(lot)} />
-            </Suspense>
-          </div>
-        )}
-      </Modal>
-    );
-  }
-  return <FileIntoLot rows={[order]} onClose={onClose} onDone={onDone} onCreate={() => setCreating(true)} />;
-}
-
-function ChangeLotDialog({ orderId, current, onClose, onDone }: {
-  orderId: string;
-  /** Null when it is in no lot yet: then this files it rather than moving it. */
-  current: { id: string; name: string } | null;
-  onClose: () => void;
-  onDone: () => void;
-}) {
-  const [lots, setLots] = useState<LotSummary[] | null>(null);
-  const [lotId, setLotId] = useState('');
-  const [note, setNote] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  /** The new-lot form, open in place of the picker. */
-  const [creating, setCreating] = useState(false);
-
-  useEffect(() => {
-    void api.myLots()
-      .then((result) => setLots(result.lots.filter((row) => row.lot.id !== current?.id)))
-      .catch(() => setLots([]));
-  }, [current?.id]);
-
-  async function submit(into = lotId) {
-    setBusy(true);
-    setError(null);
-    try {
-      await api.assignOrderToLot(orderId, { lotId: into, note: note.trim() || undefined });
-      onDone();
-    } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : 'That did not work.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  // A lot made here takes this order straight away: no second trip to pick it.
-  if (creating) {
-    return (
-      <Modal title="New lot" onClose={onClose}>
-        {busy ? <p className="muted">Adding it to the new lot…</p> : (
-          <Suspense fallback={<p className="muted">Loading…</p>}>
-            <NewLotForm bare onCancel={() => setCreating(false)}
-              onDone={(lot: Lot) => { setCreating(false); setLotId(lot.id); void submit(lot.id); }} />
-          </Suspense>
-        )}
-      </Modal>
-    );
-  }
-
-  return (
-    <Modal title={current ? 'Change lot' : 'Add to a lot'} onClose={onClose}>
-      <div className="stack">
-        <p className="muted" style={{ marginTop: 0 }}>
-          {current
-            ? <>Travelling with <strong>{current.name}</strong>. Moving it starts this item on the new
-              lot's route where that lot has got to.</>
-            : <>This item is in no shipment lot yet. Adding it starts it on the lot's route where that
-              lot has got to, and the rest of its journey appears.</>}
-        </p>
-
-        {lots?.length !== 0 && (
-          <label className="field">
-            <span>{current ? 'Move it to' : 'Add it to'}</span>
-            <Select value={lotId} onChange={(event) => setLotId(event.target.value)}>
-              <option value="">Pick a lot…</option>
-              {(lots ?? []).map((row) => (
-                <option key={row.lot.id} value={row.lot.id}>
-                  {lotLabel(row.lot)}
-                </option>
-              ))}
-            </Select>
-          </label>
-        )}
-
-        <NewLotButton disabled={busy} onClick={() => setCreating(true)}
-          note={lots?.length === 0
-            ? `${current ? 'No other lot to move it to' : 'No lot is open yet'}; this order goes in once it is saved`
-            : 'This order goes in once it is saved'} />
-
-        <label className="field">
-          <span>Note (optional)</span>
-          <textarea value={note} rows={2} onChange={(event) => setNote(event.target.value)}
-            placeholder="Missed the cut-off — riding the next run instead." />
-          <span className="field__hint">The buyer reads this on their timeline, beside the move.</span>
-        </label>
-
-        {error && <ErrorNotice message={error} />}
-        <div className="row">
-          <button type="button" className="btn" disabled={busy || !lotId}
-            onClick={() => void submit()}>
-            {busy ? (current ? 'Moving…' : 'Adding…') : (current ? 'Move it' : 'Add to lot')}
-          </button>
-          {/* Nothing lost by leaving it for now: the warehouse tick stands, and
-              the lot alert on the order brings this back. */}
-          <button type="button" className="btn btn--quiet" onClick={onClose}>{current ? 'Cancel' : 'Add later'}</button>
-        </div>
-      </div>
-    </Modal>
   );
 }
 

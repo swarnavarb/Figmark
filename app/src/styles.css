@@ -2180,12 +2180,6 @@ summary::-webkit-details-marker { display: none; }
 }
 .lotnav__tab svg { color: inherit; }
 .lotnav__tab.is-on svg { color: var(--accent-text); }
-.factlist > div {
-  display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3);
-  font-size: var(--t-sm);
-}
-.factlist dt { color: var(--text-faint); font-size: var(--t-xs); }
-.factlist dd { margin: 0; min-width: 0; text-align: right; overflow-wrap: anywhere; }
 .note-row .faint { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .tiles { display: grid; gap: 10px; grid-template-columns: repeat(3, 1fr); }
