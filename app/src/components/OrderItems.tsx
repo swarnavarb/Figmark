@@ -29,6 +29,14 @@ export function pieceCount(rows: readonly SaleRow[]): number {
 
 export const pcs = (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`;
 
+/** An order's short reference, as the packing slip prints it: the last eight of its id. */
+export const orderCode = (id: string) => `#${id.slice(-8).toUpperCase()}`;
+
+/** The order's reference as a small chip, for beside a title. */
+export function OrderCode({ id, className = '' }: { id: string; className?: string }) {
+  return <span className={`ordercode ${className}`.trim()} title="Order reference">{orderCode(id)}</span>;
+}
+
 /** The size a picture shows at once it has loaded, for cutting a box out of it. */
 function useNatural(url: string | null): { width: number; height: number } | null {
   const [size, setSize] = useState<{ url: string; width: number; height: number } | null>(null);
@@ -155,7 +163,9 @@ function byBuyer(rows: readonly SaleRow[]): { key: string; name: string; rows: S
 }
 
 /**
- * Every piece in these orders, under its customer, each with its picture.
+ * Every piece in these orders, under its customer and then its order -
+ * the order's reference always shown, even when a customer has just one -
+ * each with its picture.
  * `named` heads each customer's pieces with their name and count.
  */
 export function ItemsByBuyer({ rows, named = true }: { rows: readonly SaleRow[]; named?: boolean }) {
@@ -172,22 +182,30 @@ export function ItemsByBuyer({ rows, named = true }: { rows: readonly SaleRow[];
                 <small>{pcs(pieceCount(buyer.rows))}</small>
               </h3>
             )}
-            <ul className="oitems__list">
-              {buyer.rows.flatMap((row) => {
-                const lines = linesOf(row);
-                return lines.map((line, at) => (
-                  <li key={`${row.id}-${at}`} className="oitems__line">
-                    <LineThumb row={row} line={line} onOpen={setOpen} />
-                    <span className="oitems__what">
-                      <span className="oitems__title">{line.title}</span>
-                      {/* A piece of something bigger says what it came from. */}
-                      {line.title !== row.itemName && <small className="oitems__from">from {row.itemName}</small>}
-                    </span>
-                    <span className="oitems__qty">×{line.quantity}</span>
-                  </li>
-                ));
-              })}
-            </ul>
+            {buyer.rows.map((row, index) => {
+              const lines = linesOf(row);
+              return (
+                <div key={row.id} className="oitems__order" style={{ '--i': index } as CSSProperties}>
+                  <h4 className="oitems__orderhead">
+                    <OrderCode id={row.id} />
+                    {/* A one-piece order's name is the piece's, shown just below. */}
+                    <span className="oitems__ordername">{lines.length === 1 && lines[0]!.title === row.itemName ? '' : row.itemName}</span>
+                    <small>{pcs(lineCount(lines))}</small>
+                  </h4>
+                  <ul className="oitems__list">
+                    {lines.map((line, at) => (
+                      <li key={`${row.id}-${at}`} className="oitems__line">
+                        <LineThumb row={row} line={line} onOpen={setOpen} />
+                        <span className="oitems__what">
+                          <span className="oitems__title">{line.title}</span>
+                        </span>
+                        <span className="oitems__qty">×{line.quantity}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })}
           </section>
         ))}
       </div>
