@@ -5564,7 +5564,7 @@ function LotCard({ summary, onOpen }: {
   }
 
   return (
-    <article role="button" tabIndex={0} aria-label={`Open ${lot.name}`}
+    <article role="button" tabIndex={0} aria-label={`Open ${lotTagOf(lot.name)}`}
       className={`lotbox lotbox--${hue}${opening ? ' is-opening' : ''}`}
       onClick={open}
       onKeyDown={(event) => {
@@ -5575,7 +5575,7 @@ function LotCard({ summary, onOpen }: {
         <span className="lotbox__tape" />
       </span>
       <div className="lotbox__body">
-        <span className="lotbox__name">{lot.name}</span>
+        <span className="lotbox__name">{lotTagOf(lot.name)}</span>
         {/* The lot's code is for the crew's labels; the card says only the lane. */}
         {(lot.originCountry || lot.destinationCountry) && (
           <span className="lotbox__meta" title={`LOT ${number}`}>

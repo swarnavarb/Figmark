@@ -1,3 +1,4 @@
+import { lotTag } from '@shared/routes';
 import { SpreadNudge } from './SpreadKit';
 import { useToast } from './Feedback';
 import { ProLock, useProLocked } from './Billing';
@@ -418,7 +419,7 @@ function FillFields({ value, onChange, lots }: {
             {lots.map(({ lot, listingCount }) => (
               <button key={lot.id} type="button" role="radio" aria-checked={value.lotId === lot.id}
                 className={`lotpick__row${value.lotId === lot.id ? ' is-on' : ''}`} onClick={() => set({ lotId: lot.id })}>
-                <b>{lot.name}</b>
+                <b>{lotTag(lot.name)}</b>
                 <span className="lotpick__meta">
                   {[LOT_STAGE_LABELS[lot.stage], `${listingCount} item${listingCount === 1 ? '' : 's'}`].join(' · ')}
                 </span>

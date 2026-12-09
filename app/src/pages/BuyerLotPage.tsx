@@ -3,7 +3,7 @@ import { SkelRows } from '../components/PageSkeletons';
 import { Link, useParams } from 'react-router-dom';
 import { BackLink } from '../components/ScrollManager';
 import { LOT_PHASE_HINTS, kindOf } from '@shared/fulfilment';
-import { WAITING_FOR_LOT, itemLeaveIndex, lotNo, renderStepText, type RouteStep } from '@shared/routes';
+import { WAITING_FOR_LOT, itemLeaveIndex, lotNo, lotTag, renderStepText, type RouteStep } from '@shared/routes';
 import { TrackHero, endedOf, stepEmoji, withLastMile } from '../components/OrderTrack';
 import { ApiRequestError, api, type ItemGroup, type OrderTracking } from '../api';
 import { MoneyBar } from '../components/Buy';
@@ -74,7 +74,7 @@ export function BuyerLotPage() {
       <header className={`blot__hero lotbox--${hueOfLot(lot.id)}`}>
         <span className="blot__lid" aria-hidden="true"><span className="lotbox__tape" /></span>
         <div className="blot__front">
-          <h1 className="blot__name">{lot.name}</h1>
+          <h1 className="blot__name">{lotTag(lot.name)}</h1>
           <div className="blot__ids">
             <span className="lotname__no">LOT {lotNo(lot.number)}</span>
             {laneFlags(lot) && <span>{laneFlags(lot)}</span>}

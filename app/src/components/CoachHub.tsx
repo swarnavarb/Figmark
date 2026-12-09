@@ -1,3 +1,4 @@
+import { lotTag } from '@shared/routes';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { CoachFixKind, CoachSignals, ReplyKind } from '@shared/coach';
@@ -187,7 +188,7 @@ export function useAttention(store: StoreAccess, signals: CoachSignals | null, o
       }
     }
     for (const lot of signals.lots?.late ?? []) {
-      out.push({ id: `late:${lot.id}`, level: 'now', icon: 'truck', title: `${lot.name} is ${plural(lot.daysLate, 'day')} late`,
+      out.push({ id: `late:${lot.id}`, level: 'now', icon: 'truck', title: `${lotTag(lot.name)} is ${plural(lot.daysLate, 'day')} late`,
         line: `${plural(lot.buyers, 'buyer')} waiting. Send them an update with a new date.`, go: goTo(`/lot/${encodeURIComponent(lot.id)}`),
         action: { label: 'Message buyers', reply: 'late_lot' } });
     }
