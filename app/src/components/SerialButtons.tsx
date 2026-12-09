@@ -4,6 +4,7 @@ import type { SerialButton } from '@shared/buttons';
 import { shortButtonLabel } from '@shared/routes';
 import { Modal } from './ui';
 import { Spinner } from './Spinner';
+import { shortLotStep } from './LotMoveDialog';
 import { ShipDialog, type Shipment } from './ShipDialog';
 import '../styles/SerialButtons.css';
 
@@ -163,10 +164,10 @@ export function SerialButtons({ buttons, busy, who, onItem, onLot, orderLink, st
       return (
         <li key="lot" style={style}>
           <button type="button" className={className} data-serial-state={state}
-            title={done ? 'The lot has done its part — open its Tracking' : `Open the lot's Tracking to move it — next: ${entry.step}`}
+            title={done ? 'The lot has done its part — open its Tracking' : `Move the lot to: ${entry.step}`}
             onClick={onLot}>
             <span className="serial__n" aria-hidden="true">{done ? '✓' : index + 1}</span>
-            <span className="serial__label">{lotOnly || (fold && !unfolded) ? 'Move lot' : 'Lot'}</span>
+            <span className="serial__label">{lotOnly || (fold && !unfolded) ? (done || !entry.step ? 'Move lot' : shortLotStep(entry.step)) : 'Lot'}</span>
           </button>
         </li>
       );

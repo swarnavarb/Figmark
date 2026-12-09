@@ -42,6 +42,7 @@ import { SALES_NEWS_EVENT } from '../components/Notifications';
 import { ShopCoach } from '../components/ShopCoach';
 import { jumpToShopTabs } from '../components/CoachHub';
 import { SerialButtons, nextStopIsLot } from '../components/SerialButtons';
+import { LotMoveDialog } from '../components/LotMoveDialog';
 import { AwayLine, ReadyPanel } from '../components/ReadyStrip';
 import type { Shipment } from '../components/ShipDialog';
 import { SetupChecklist } from '../components/VerifyNudges';
@@ -2115,6 +2116,8 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
   const [notice, setNotice] = useState<string | null>(null);
   const [denyingClaim, setDenyingClaim] = useState<SaleRow | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  /** A lot being moved on to its next step, from a Move button on a card. */
+  const [movingLot, setMovingLot] = useState<string | null>(null);
   /*
    * Both filters live in the URL, so opening an order and coming back lands
    * on the same list it was opened from - not "All, Active" with the order
@@ -2390,9 +2393,7 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
         ...current,
         orders: current.orders.map((entry) => (entry.id === row.id ? { ...entry, photos } : entry)),
       })}
-      onLotTracking={() => (onTracking
-        ? onTracking()
-        : navigate(`${base}?tab=lots&lot=${encodeURIComponent(row.lotId ?? '')}&view=tracking&focus=move`))}
+      onLotTracking={() => (row.lotId ? setMovingLot(row.lotId) : onTracking?.())}
       onFile={() => setFiling([row])}
       onReject={() => setRejecting(row)}
       onCancel={() => setCancelling(row)}
@@ -2579,9 +2580,7 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
               open={isOpen(customer)} needsAnswer={needsAnswer}
               busy={busy !== null} working={customer.rows.some((row) => row.id === busy)}
               onReady={(ids, on) => void markReady(customer.rows.filter((row) => ids.includes(row.id)), on)}
-              onLotTracking={() => (onTracking
-                ? onTracking()
-                : navigate(`${base}?tab=lots&lot=${encodeURIComponent(lotId ?? '')}&view=tracking&focus=move`))}
+              onLotTracking={() => (lotId ? setMovingLot(lotId) : onTracking?.())}
               onToggle={(open) => setOpenOverride((current) => ({ ...current, [customer.key]: open }))}>
               {customer.rows.map((row, index) => card(row, customer.start + index))}
             </CustomerOrders>
@@ -2618,6 +2617,11 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
           {/* The count is the shop's, so a lot's own list does not quote it. */}
           {lotId ? 'Show older orders' : `Show ${data.olderCount} older ${data.olderCount === 1 ? 'order' : 'orders'}`}
         </button>
+      )}
+
+      {movingLot && (
+        <LotMoveDialog lotId={movingLot} onClose={() => setMovingLot(null)}
+          onMoved={async () => { await load(); onChanged?.(); }} />
       )}
 
       {rejecting && (

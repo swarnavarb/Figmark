@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { nextButton } from '@shared/buttons';
 import { inLot, isDirect } from '@shared/fulfilment';
-import { useNavigate } from 'react-router-dom';
 import { ReceivedDialog } from './ReceivedDialog';
+import { LotMoveDialog, shortLotStep } from './LotMoveDialog';
 import { StepPhotoPick } from './StepPhoto';
 import { StepPhotoButton } from './StepPhotoButton';
 import { UndoStepButton, UndoStepDialog, pendingOf } from './UndoStepDialog';
@@ -128,14 +128,14 @@ export function lotMoveHref(lotId: string): string {
  * moves it next. The same Move lot button the order card carries, a size
  * smaller to sit on a timeline rung.
  */
-export function LotMoves({ n, onOpen }: { n?: number; onOpen?: () => void }) {
+export function LotMoves({ n, label, onOpen }: { n?: number; label?: string; onOpen?: () => void }) {
   return (
     <span className="stepact">
-      <span className="stepact__wait">🚢 Moved from the lot's Tracking</span>
+      <span className="stepact__wait">🚢 Moved with the lot</span>
       {onOpen && (
-        <button type="button" className="lotmove" title="Open the lot's Tracking to move it" onClick={onOpen}>
+        <button type="button" className="lotmove" title={label ? `Move the lot to: ${label}` : 'Move the lot on'} onClick={onOpen}>
           {n !== undefined && <span className="lotmove__n" aria-hidden="true">{n}</span>}
-          <span>Move lot</span>
+          <span>{label ?? 'Move lot'}</span>
         </button>
       )}
     </span>
@@ -168,7 +168,6 @@ export function useStepActs(
   const [asking, setAsking] = useState(false);
   /** The warehouse button pressed with no lot yet: asking whether it really arrived. */
   const [receiving, setReceiving] = useState(false);
-  const navigate = useNavigate();
   const opened = useRef(false);
   const [courier, setCourier] = useState('');
   const [awb, setAwb] = useState('');
@@ -180,6 +179,8 @@ export function useStepActs(
   const [photoShowTo, setPhotoShowTo] = useState<PhotoAudience[]>(['buyer']);
   /** The latest step, being taken back: asking first, and saying what the buyer will see. */
   const [takingBack, setTakingBack] = useState<{ checkpoint: string; name: string; pending: boolean } | null>(null);
+  /** The lot this order rides, being moved on from its timeline. */
+  const [movingLot, setMovingLot] = useState<string | null>(null);
 
   const order = state?.order;
   const offerUndo = useUndo();
@@ -311,7 +312,8 @@ export function useStepActs(
       const checkpoint = stepTickKey(step);
       if (!checkpoint) {
         return at.waitingOnLot && index === current + 1
-          ? <LotMoves n={index + 1} onOpen={order!.lotId ? () => navigate(lotMoveHref(order!.lotId!)) : undefined} />
+          ? <LotMoves n={index + 1} label={shortLotStep(renderStepText(step.name, vars ?? {}))}
+              onOpen={order!.lotId ? () => setMovingLot(order!.lotId!) : undefined} />
           : null;
       }
       const pressed = pressedNow(checkpoint);
@@ -456,6 +458,10 @@ export function useStepActs(
             onClose={() => setTakingBack(null)} />
         );
       })()}
+
+      {movingLot && (
+        <LotMoveDialog lotId={movingLot} onClose={() => setMovingLot(null)} onMoved={onDone} />
+      )}
 
       {receiving && (
         <ReceivedDialog itemName={order.itemName} busy={busy} photo={photo} onPhoto={setPhoto}
