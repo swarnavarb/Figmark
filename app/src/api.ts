@@ -3681,6 +3681,8 @@ export const api = {
     post<{ lot: Lot; ordersUpdated: number; undo?: UndoOffer & { to: number } }>(`/lots/${encodeURIComponent(id)}/step`, body),
   /** Put the lot on a different ladder, carrying its position across. */
   /** Shut a lot to new orders (prepping for dispatch), or open it again. */
+  /** Delete an empty lot; refused with `lot_not_empty` while items are still in it. */
+  deleteLot: (id: string) => post<{ deleted: string }>(`/lots/${encodeURIComponent(id)}/delete`, {}),
   closeLot: (id: string, closed: boolean, undoOf?: string) =>
     post<{ lot: Lot; undo?: UndoOffer; undone?: boolean }>(`/lots/${encodeURIComponent(id)}/close`, { closed, ...(undoOf ? { undoOf } : {}) }),
   setLotRoute: (id: string, routeId: string | null, note?: string) =>

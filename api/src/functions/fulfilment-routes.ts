@@ -660,6 +660,42 @@ async function assignToLot(request: HttpRequest, _context: InvocationContext) {
   return json(200, { changed });
 }
 
+/**
+ * POST /api/lots/{id}/delete - delete a lot the shop no longer wants.
+ *
+ * Only an empty one. Every item still in it is somebody's parcel with a
+ * timeline, so it is moved to another lot first - the screen offers that -
+ * and a lot something was delivered from stays as that item's record. Orders
+ * called off while in it keep nothing worth a lot, and listings feeding it
+ * stop feeding anything.
+ */
+async function deleteLot(request: HttpRequest, _context: InvocationContext) {
+  const id = request.params.id;
+  if (!id) return error(400, 'invalid_request', 'A lot id is required.');
+  const { lot, userId } = await ownedLot(request, id);
+  const repository = await getRepository();
+  const orders = (await repository.listOrdersForLot(id)).filter((order) => !isCancelledLike(order.status));
+  const delivered = orders.filter((order) => order.status === 'delivered').length;
+  if (delivered > 0) {
+    return error(409, 'lot_delivered', delivered === 1
+      ? 'An item in this lot has already been delivered, so the lot stays as its record.'
+      : `${delivered} items in this lot have already been delivered, so the lot stays as their record.`);
+  }
+  if (orders.length > 0) {
+    return json(409, {
+      error: 'lot_not_empty',
+      count: orders.length,
+      message: orders.length === 1
+        ? 'Move the item in this lot to another lot first, then delete it.'
+        : `Move the ${orders.length} items in this lot to another lot first, then delete it.`,
+    });
+  }
+  const feeding = await repository.listListingsInLot(id);
+  if (feeding.length > 0) await repository.assignListingsToLot(userId, feeding.map((listing) => listing.id), null);
+  await repository.deleteLot(lot.sellerId, id);
+  return json(200, { deleted: id });
+}
+
 /** POST /api/lots/{id}/tracking - record the forwarder's tracking reference. */
 async function setTracking(request: HttpRequest, _context: InvocationContext) {
   const id = request.params.id;
@@ -1641,6 +1677,7 @@ async function paymentReminder(request: HttpRequest, _context: InvocationContext
 }
 
 export const lotBoardRoute = handler(lotBoard);
+export const deleteLotRoute = handler(deleteLot);
 export const setCheckpointRoute = handler(setCheckpoint);
 export const setCheckpointsRoute = handler(setCheckpoints);
 export const paymentReminderRoute = handler(paymentReminder);
@@ -1661,6 +1698,7 @@ app.http('lot-contents', { ...anon, methods: ['GET'], route: 'lots/{id}/contents
 app.http('lot-assign', { ...anon, methods: ['POST'], route: 'lots/{id}/assign', handler: assignToLotRoute });
 app.http('lot-tracking', { ...anon, methods: ['POST'], route: 'lots/{id}/tracking', handler: setTrackingRoute });
 app.http('lot-details', { ...anon, methods: ['POST'], route: 'lots/{id}/details', handler: updateLotDetailsRoute });
+app.http('lot-delete', { ...anon, methods: ['POST'], route: 'lots/{id}/delete', handler: deleteLotRoute });
 app.http('lot-board', { ...anon, methods: ['GET'], route: 'lots/{id}/board', handler: lotBoardRoute });
 app.http('order-checkpoint', { ...anon, methods: ['POST'], route: 'orders/{id}/checkpoint', handler: setCheckpointRoute });
 app.http('order-checkpoints', { ...anon, methods: ['POST'], route: 'orders/checkpoints', handler: setCheckpointsRoute });
