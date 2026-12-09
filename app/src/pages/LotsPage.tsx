@@ -14,7 +14,7 @@ import {
 } from '@shared/routes';
 import { FileIntoLot } from '../components/FileIntoLot';
 import { lotIsDone, lotPhase, lotTakesOrders } from '@shared/fulfilment';
-import { ClosedLotNotice, REOPEN_WARNING } from '../components/ClosedLotNotice';
+import { ClosedLotNotice } from '../components/ClosedLotNotice';
 import type { Lot, Order } from '@shared/models';
 import { COUNTRIES, countryFlag } from '@shared/countries';
 import {
@@ -1281,6 +1281,9 @@ export function LotDetail({ lotId, onBack, customers }: {
   const status = lotIsDone(lot) ? 'Delivered'
     : lotStep < 0 ? (phase === 'closed' ? 'Closed' : phase === 'reopened' ? 'Reopened' : 'Filling')
       : renderStepText(lotSteps[lotStep]?.name ?? 'Filling', lane);
+  /* The step said short for the badge: "Dispatched 🇩🇪" for "Dispatched from
+     the 🇩🇪 Germany warehouse". The full wording is on the Tracking ladder. */
+  const statusShort = shortStatus(status);
   /** One colour per state: amber while filling, blue on the move, green once delivered. */
   const tone = done ? 'done' : lotStep < 0 ? 'filling' : 'moving';
 
@@ -1294,7 +1297,8 @@ export function LotDetail({ lotId, onBack, customers }: {
       // The board is a second read of the same lot, so a tick that changes one
       // must not leave the other showing what it used to say.
       setPeople(null);
-      setFlash({ text: label, ok: true });
+      // A move says itself on the badge and the undo bar; no label, no flash.
+      if (label) setFlash({ text: label, ok: true });
     } catch (err) {
       /* Refused because items changed since this page loaded: every one of
          them is named, not only the first, and the board is read again so
@@ -1412,6 +1416,49 @@ export function LotDetail({ lotId, onBack, customers }: {
     });
   }
 
+  /**
+   * Open a closed lot again. One that has already moved goes back to where it
+   * sat closed first - a box on its way cannot take another piece - and then
+   * opens. Either way, one undo bar takes all of it back for three minutes;
+   * until then its customers are not told.
+   */
+  async function reopenLot() {
+    const floor = route.offset - 1;
+    let back: { to: number; id: string } | undefined;
+    let movedTo: number | undefined;
+    let result: Awaited<ReturnType<typeof api.closeLot>> | undefined;
+    await run('', async () => {
+      if (route.currentStep > floor) {
+        movedTo = route.currentStep;
+        /* The latest move still inside its three minutes comes off with no trace. */
+        const latest = pendingOf([...(data?.history ?? [])].reverse().find((event) => event.movedLot));
+        let at = route.currentStep;
+        if (latest) at = (await api.stepLot(lot.id, { to: floor, undoOf: latest.id })).lot.currentStep ?? floor;
+        if (at > floor) back = (await api.stepLot(lot.id, { to: floor })).undo;
+      }
+      result = await api.closeLot(lot.id, false);
+    });
+    if (!result) return;
+    haptic();
+    const undo = result.undo;
+    const until = undo?.until ?? new Date(Date.now() + 3 * 60 * 1000).toISOString();
+    offerUndo({
+      label: `${lotTag(lot.name)} reopened`,
+      until,
+      undo: async () => {
+        // Shut again, then put back the steps it gave up to open.
+        await api.closeLot(lot.id, true, undo?.id);
+        if (back) await api.stepLot(lot.id, { to: back.to, undoOf: back.id });
+        else if (movedTo !== undefined) await api.stepLot(lot.id, { to: movedTo });
+      },
+      onUndone: () => {
+        setFlash({ text: movedTo !== undefined ? 'Reopen undone. The lot is closed and back where it was.' : 'Reopen undone. The lot is closed again.', ok: true });
+        void load();
+      },
+      onSettled: () => void load(),
+    });
+  }
+
   /** After an item's button or move: three minutes to take it back. */
   function offerItemUndo(itemName: string, undo: { id: string; until: string } | undefined, back: () => Promise<unknown>, redo = false) {
     if (!undo) return;
@@ -1456,23 +1503,23 @@ export function LotDetail({ lotId, onBack, customers }: {
       {reopening && (
         <Modal title="Reopen this lot?" onClose={() => setReopening(false)}>
           <div className="stack">
-            <p style={{ margin: 0 }}>
-              <strong>{lotTag(lot.name)}</strong> takes orders again until you close it.
+            {lotStep >= 0 ? (
+              <p style={{ margin: 0 }}>
+                <strong>{lotTag(lot.name)}</strong> has already moved {lotStep + 1 === 1 ? '1 step' : `${lotStep + 1} steps`}, to{' '}
+                <strong>{status}</strong>. To reopen it, {lotStep + 1 === 1 ? 'that step is' : 'those steps are'} undone
+                first and it goes back to Closed, then it takes orders again until you close it.
+              </p>
+            ) : (
+              <p style={{ margin: 0 }}>
+                <strong>{lotTag(lot.name)}</strong> takes orders again until you close it.
+              </p>
+            )}
+            <p className="notice notice--info" style={{ margin: 0 }}>
+              ↩ You can undo this for 3 minutes. After that it shows on every customer&apos;s tracking, and they are told.
             </p>
-            <p className="notice notice--warn" style={{ margin: 0 }}>⚠️ {REOPEN_WARNING}</p>
             <button type="button" className="btn btn--block" disabled={busy}
-              onClick={() => {
-                setReopening(false);
-                void (async () => {
-                  let quiet = false;
-                  await run('Lot reopened.', async () => { quiet = Boolean((await api.closeLot(lot.id, false)).undone); });
-                  setFlash((current) => (current?.ok ? {
-                    ok: true,
-                    text: quiet ? 'Lot reopened. It had only just closed, so its customers were never told either way.' : 'Lot reopened. Its customers have been told.',
-                  } : current));
-                })();
-              }}>
-              Reopen lot
+              onClick={() => { setReopening(false); void reopenLot(); }}>
+              {lotStep >= 0 ? `Undo ${lotStep + 1 === 1 ? 'the step' : `${lotStep + 1} steps`} and reopen` : 'Reopen lot'}
             </button>
             <button type="button" className="btn btn--quiet btn--block" onClick={() => setReopening(false)}>
               Keep it closed
@@ -1495,7 +1542,7 @@ export function LotDetail({ lotId, onBack, customers }: {
           {/* Keyed by the step, so a move replays its arrival. */}
           <span className="lothero__badge lothero__state--arrive" key={lotStep}>
             <span className="lothero__pulse" aria-hidden="true" />
-            {status}
+            <span title={status}>{statusShort}</span>
           </span>
           <span className="lothero__step">Step {Math.max(0, lotStep + 1)} of {lotSteps.length}</span>
           <InfoTip label="What customers see">
@@ -1561,7 +1608,7 @@ export function LotDetail({ lotId, onBack, customers }: {
             ].filter(Boolean).join(' · ')}
           </p>
           <span className="lothero__tools">
-            {phase === 'closed' && lotStep < 0 && (
+            {lot.status === 'filled' && !lotIsDone(lot) && !done && (
               <button type="button" className="lothero__link" disabled={busy}
                 onClick={() => setReopening(true)}>
                 Reopen lot
@@ -1660,6 +1707,8 @@ export function LotDetail({ lotId, onBack, customers }: {
               steps={lotSteps}
               /* A lot further back than filling still moves onto its own first step next. */
               current={Math.max(lotStep, -1)}
+              /* Its first step can be taken back too: to the rung before, where it sat closed. */
+              backTo={route.offset > 0 ? -1 : 0}
               history={data.history}
               days={shopDays?.steps}
               /* Where the crate is unpacked: from the rung after it, each item
@@ -1681,7 +1730,7 @@ export function LotDetail({ lotId, onBack, customers }: {
                 ? 'Nothing is riding in this lot yet, so this is a note to yourself.'
                 : items.length === 1 ? 'The customer in this lot reads it.' : `Every one of the ${items.length} customers in this lot reads it.`}
               onMove={done ? undefined : (to, details) =>
-                requestMove(to + route.offset, details, `Now: ${renderStepText(lotSteps[to]?.name ?? 'moved', lane)}.`)}
+                requestMove(to + route.offset, details, '')}
               onNote={(text, at) => run('Note added.', () =>
                 api.noteOnLot(lot.id, text, at + route.offset).then(() => {}))}
             />
@@ -1692,7 +1741,7 @@ export function LotDetail({ lotId, onBack, customers }: {
                 ⏳ {holding.length === 1 ? '1 order is' : `${holding.length} orders are`} not ready yet, so the
                 lot can&apos;t go to <b>{renderStepText(nextStep.name, lane)}</b>.{' '}
                 <button type="button" className="ladder__act ladder__act--move"
-                  onClick={() => setGate({ targetAbsolute: nextAt, label: `Now: ${renderStepText(nextStep.name, lane)}.`, missing: holding })}>
+                  onClick={() => setGate({ targetAbsolute: nextAt, label: '', missing: holding })}>
                   Show which
                 </button>
               </p>
@@ -1700,7 +1749,7 @@ export function LotDetail({ lotId, onBack, customers }: {
             {nextStep && !done ? (
               /* The same lot button every order riding in this lot carries on its card. */
               <button className="btn btn--block" disabled={busy}
-                onClick={() => requestMove(nextAt, undefined, `Now: ${nextStep.name}.`)}>
+                onClick={() => requestMove(nextAt, undefined, '')}>
                 🚢 Move lot to {renderStepText(nextStep.name, lane)}
               </button>
             ) : done ? (
@@ -2163,4 +2212,14 @@ function spotlight(el: Element) {
   void (el as HTMLElement).offsetWidth;
   el.classList.add('is-spotlit');
   window.setTimeout(() => el.classList.remove('is-spotlit'), 2400);
+}
+
+/** A step's wording cut to its verb and flag: "Dispatched from the 🇩🇪 Germany warehouse" is "Dispatched 🇩🇪". */
+function shortStatus(text: string): string {
+  const said = text.replace(/\s+/g, ' ').trim();
+  if (said.length <= 18) return said;
+  const flag = /[\u{1F1E6}-\u{1F1FF}]{2}/u.exec(said)?.[0];
+  const head = said.split(/:\s|\s(?:from|at|to|in|into|for|with|by|via|on)\s/i)[0]!.trim();
+  const cut = head.length > 18 ? `${head.slice(0, 17).trimEnd()}…` : head;
+  return flag && !cut.includes(flag) ? `${cut} ${flag}` : cut;
 }

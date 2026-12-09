@@ -12727,6 +12727,39 @@ await check('a lot still filling will not move until it is closed, and a close u
   }
 });
 
+await check('a reopen is held for three minutes and can be taken back, and a moved lot reopens once stepped back', async () => {
+  const lot = (await createLot(req({ headers: auth, body: { name: 'Lot open again' } }), ctx)).jsonBody.lot;
+  const board = (await lotContents(req({ headers: auth, params: { id: lot.id } }), ctx)).jsonBody;
+  const first = board.route.offset;
+  // Closed and settled before the window opens, so the reopen is the news.
+  await closeLot(req({ headers: auth, params: { id: lot.id }, body: { closed: true } }), ctx);
+  process.env.FIGMARK_UNDO_WINDOW_MS = String(3 * 60 * 1000);
+  try {
+    const reopened = await closeLot(req({ headers: auth, params: { id: lot.id }, body: { closed: false } }), ctx);
+    assert.equal(reopened.jsonBody.lot.status, 'open');
+    assert.ok(reopened.jsonBody.undo?.id, 'a reopen can be taken back');
+    const { lotPhase } = await import(new URL('../api/dist/shared/fulfilment.js', import.meta.url));
+    assert.equal(lotPhase(reopened.jsonBody.lot, { asBuyer: true }), 'closed', 'a buyer still reads it closed for now');
+    const back = await closeLot(req({ headers: auth, params: { id: lot.id }, body: { closed: true, undoOf: reopened.jsonBody.undo.id } }), ctx);
+    assert.equal(back.status, 200, JSON.stringify(back.jsonBody));
+    assert.equal(back.jsonBody.lot.status, 'filled');
+    assert.ok(!back.jsonBody.lot.stageHistory.some((event) => event.reopenedLot), 'the reopen is gone from its history');
+
+    // Moved on: it will not reopen until it is stepped back to where it sat closed.
+    process.env.FIGMARK_UNDO_WINDOW_MS = '0';
+    await stepLotRaw(req({ headers: auth, params: { id: lot.id }, body: { to: first } }), ctx);
+    const refused = await closeLot(req({ headers: auth, params: { id: lot.id }, body: { closed: false } }), ctx);
+    assert.equal(refused.status, 409);
+    const stepped = await stepLotRaw(req({ headers: auth, params: { id: lot.id }, body: { to: first - 1 } }), ctx);
+    assert.equal(stepped.status, 200, JSON.stringify(stepped.jsonBody));
+    const open = await closeLot(req({ headers: auth, params: { id: lot.id }, body: { closed: false } }), ctx);
+    assert.equal(open.status, 200, JSON.stringify(open.jsonBody));
+    assert.equal(open.jsonBody.lot.status, 'open');
+  } finally {
+    process.env.FIGMARK_UNDO_WINDOW_MS = '0';
+  }
+});
+
 await check('moving a lot before its own first step says so, not that it is at the end', async () => {
   const lot = (await createLot(req({ headers: auth, body: { name: 'Too far back' } }), ctx)).jsonBody.lot;
   const board = (await lotContents(req({ headers: auth, params: { id: lot.id } }), ctx)).jsonBody;
