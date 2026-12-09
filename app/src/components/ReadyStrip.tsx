@@ -165,37 +165,29 @@ function NotifyDialog({ rows, buyerName, remind, onClose, onSent }: {
               <button type="button" className="linkbtn nfy__reset" onClick={() => setText(draft.text)}>Use the suggested words</button>
             )}
             {blocked && (
-              <p className="notice">{first} was already reminded in the last 24 hrs. You can send again tomorrow
-                {' '}- or say it on WhatsApp now.</p>
+              <p className="notice">{first} was already reminded on Figmark in the last 24 hrs, so the Figmark message
+                {' '}is off until tomorrow. You can still send it on WhatsApp now.</p>
             )}
             <p className="faint nfy__wa">
-              <b>Send + WhatsApp</b> also opens your WhatsApp{draft.whatsapp?.phone ? <> on a chat with {first}</> : null}
+              <b>Figmark + WhatsApp</b> sends the Figmark message and also opens your WhatsApp{draft.whatsapp?.phone ? <> on a chat with {first}</> : null}
               {' '}with this message and the pay link typed in - just press send there.
               {!draft.whatsapp?.phone && <> {first} has no number on Figmark, so pick their chat.</>}
             </p>
           </>
         )}
         {problem && <p className="notice notice--error">{problem}</p>}
+        {/* Always the two ways to send, side by side: Figmark alone, or Figmark and WhatsApp. */}
         <div className="nfy__acts">
-          <button type="button" className="btn btn--quiet" onClick={onClose}>Cancel</button>
-          {blocked ? (
-            <button type="button" className="btn nfy__send nfy__send--wa" disabled={!draft || text.trim().length === 0}
-              onClick={() => { openWhatsApp(); onClose(); }}>
-              <span aria-hidden="true">💬</span> WhatsApp only
-            </button>
-          ) : (
-            <>
-              <button type="button" className="btn btn--quiet nfy__send-plain" disabled={!draft || state !== 'ready' || text.trim().length === 0}
-                onClick={() => void send(false)}>
-                {state === 'sending' ? <Spinner size={16} label="Sending" /> : <span aria-hidden="true">🔔</span>}
-                {state === 'sending' ? 'Sending' : 'Send'}
-              </button>
-              <button type="button" className="btn nfy__send nfy__send--wa" disabled={!draft || state !== 'ready' || text.trim().length === 0}
-                onClick={() => void send(true)}>
-                <span aria-hidden="true">💬</span> Send + WhatsApp
-              </button>
-            </>
-          )}
+          <button type="button" className="btn btn--quiet nfy__send-plain" disabled={!draft || blocked || state !== 'ready' || text.trim().length === 0}
+            onClick={() => void send(false)}>
+            {state === 'sending' ? <Spinner size={16} label="Sending" /> : <span aria-hidden="true">🔔</span>}
+            {state === 'sending' ? 'Sending' : 'Figmark message'}
+          </button>
+          <button type="button" className="btn nfy__send nfy__send--wa" disabled={!draft || state !== 'ready' || text.trim().length === 0}
+            onClick={() => (blocked ? (openWhatsApp(), onClose()) : void send(true))}>
+            <span aria-hidden="true">💬</span> {blocked ? 'WhatsApp only' : 'Figmark + WhatsApp'}
+          </button>
+          <button type="button" className="linkbtn nfy__cancel" onClick={onClose}>Cancel</button>
         </div>
       </div>
     </Modal>
