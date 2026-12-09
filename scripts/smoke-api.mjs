@@ -12526,6 +12526,53 @@ await check('a closed lot takes no new orders, and its buyers are told it is pre
   assert.equal(filed.status, 200, JSON.stringify(filed.jsonBody));
 });
 
+await check('a buyer is told the lot by name and lane, and is told when a step is taken back', async () => {
+  const lot = (await createLot(req({
+    headers: auth, body: { name: 'PO', originCountry: 'China', destinationCountry: 'India' },
+  }), ctx)).jsonBody.lot;
+  const listing = (await createListing(req({
+    headers: auth, body: { title: 'Taken back item', priceMinor: 2_000, sourcing: 'import', quantityAvailable: 2 },
+  }), ctx)).jsonBody.listing;
+  const buyer = await newBuyer('Taken Back Buyer');
+  const order = (await createOrder(req({ headers: buyer.headers, body: { listingId: listing.id } }), ctx)).jsonBody.order;
+  const filed = await assignOrderToLot(req({ headers: auth, params: { id: order.id }, body: { lotId: lot.id } }), ctx);
+  assert.equal(filed.status, 200, JSON.stringify(filed.jsonBody));
+  // "Lot - PO", where it goes as flags, and never the shop's own name for the route.
+  const put = (await noticesFor(buyer.id)).find((row) => row.kind === 'lot_moved');
+  assert.ok(put, 'the buyer is told it joined a lot');
+  assert.match(put.title, /in Lot - PO 🇨🇳 → 🇮🇳$/, put.title);
+  assert.ok(!/:/.test(put.body), `no route name: ${put.body}`);
+
+  // A step taken back once it was history is told as taken back, not as a move.
+  const start = (await lotContents(req({ headers: auth, params: { id: lot.id } }), ctx)).jsonBody.route.currentStep;
+  const on = await stepItem(req({ headers: auth, params: { id: order.id }, body: { to: start + 1 } }), ctx);
+  assert.equal(on.status, 200, JSON.stringify(on.jsonBody));
+  const back = await stepItem(req({ headers: auth, params: { id: order.id }, body: { to: start } }), ctx);
+  assert.equal(back.status, 200, JSON.stringify(back.jsonBody));
+  const told = (await noticesFor(buyer.id)).find((row) => row.kind === 'lot_moved' && /took back/.test(row.title));
+  assert.ok(told, 'the buyer hears it was taken back');
+  assert.match(told.body, /taken back/);
+});
+
+await check('an order page is told when its pending step lands, so it reads again then', async () => {
+  process.env.FIGMARK_UNDO_WINDOW_MS = String(3 * 60 * 1000);
+  try {
+    const listing = (await createListing(req({
+      headers: auth, body: { title: 'Settles item', priceMinor: 2_000, sourcing: 'import', quantityAvailable: 2 },
+    }), ctx)).jsonBody.listing;
+    const buyer = await newBuyer('Settles Buyer');
+    const order = (await createOrder(req({ headers: buyer.headers, body: { listingId: listing.id } }), ctx)).jsonBody.order;
+    let tracked = (await orderTracking(req({ headers: buyer.headers, params: { id: order.id } }), ctx)).jsonBody;
+    assert.equal(tracked.settlesAt, null, 'nothing pending, nothing to wait for');
+    const pressed = await setCheckpoint(req({ headers: auth, params: { id: order.id }, body: { checkpoint: 'china_received', on: true } }), ctx);
+    assert.equal(pressed.status, 200, JSON.stringify(pressed.jsonBody));
+    tracked = (await orderTracking(req({ headers: buyer.headers, params: { id: order.id } }), ctx)).jsonBody;
+    assert.equal(tracked.settlesAt, pressed.jsonBody.undo.until, 'the buyer page knows when the press lands');
+  } finally {
+    process.env.FIGMARK_UNDO_WINDOW_MS = '0';
+  }
+});
+
 await check('a step forward can be undone for three minutes, and shows nowhere until then', async () => {
   process.env.FIGMARK_UNDO_WINDOW_MS = String(3 * 60 * 1000);
   try {

@@ -19,7 +19,7 @@ import { withdrawNotices } from './undo.js';
 import { RECEIVED_AS_MAX, ladderBeforeLot, withButtons, withReceivedAs } from '../../../shared/buttons.js';
 import { daysFrom, isCancelledLike, isStopped } from '../../../shared/orders.js';
 import {
-  AWAITING_LOT_ID, LOT_CLOSED_MESSAGE, asBuyerSees, awaitingLot, furthestStage, inLot, lotPhase, settledHistory, stagesFor,
+  AWAITING_LOT_ID, LOT_CLOSED_MESSAGE, asBuyerSees, awaitingLot, furthestStage, inLot, isPendingUndo, lotPhase, settledHistory, stagesFor,
 } from '../../../shared/fulfilment.js';
 import type { Listing, Lot, LotCrewSettings, LotSupplier, Order, OrderPhoto, StageEvent, User } from '../../../shared/models.js';
 import { releaseWindow } from '../../../shared/preorder.js';
@@ -813,6 +813,15 @@ async function setCrew(request: HttpRequest, _context: InvocationContext) {
  * unit counts. Just this order's own timeline, plus the tracking reference and
  * dispatch estimate, which are the only two lot facts a buyer needs.
  */
+/** The earliest undo window still open on these events, or null. */
+function nextSettle(events: readonly Pick<StageEvent, 'undoUntil'>[], now = Date.now()): string | null {
+  let soonest: string | null = null;
+  for (const event of events) {
+    if (event.undoUntil && isPendingUndo(event, now) && (soonest === null || event.undoUntil < soonest)) soonest = event.undoUntil;
+  }
+  return soonest;
+}
+
 async function orderTracking(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   const user = await auth.requireAuth(request);
@@ -976,6 +985,13 @@ async function orderTracking(request: HttpRequest, _context: InvocationContext) 
     // The only two things the lot contributes to the buyer's view.
     trackingReference: lot?.forwarder?.trackingReference ?? (order.shipment?.awb || null),
     estimatedDispatchAt: lot?.estimatedDispatchAt ?? null,
+    /**
+     * When the next step still inside its three minutes lands on this
+     * timeline, or null. Nothing is written then - the step was saved long
+     * before - so an open page reads again at this time rather than waiting
+     * for somebody to reload it.
+     */
+    settlesAt: nextSettle([...stored.stageHistory, ...(lot?.stageHistory ?? [])]),
     // For the Details tab's product card - the listing as it is now, not the
     // order's own frozen snapshot, so a photo added after the sale still shows.
     listing: listing ? {
@@ -1260,7 +1276,7 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
     const name = stepLabel();
     await notifyBuyers(repository, [saved], ({ items, shop }) => ({
       kind: 'lot_moved',
-      title: on ? `${items.charAt(0).toUpperCase()}${items.slice(1)} from ${shop}: ${name}` : `${shop} updated ${items}`,
+      title: on ? `${items.charAt(0).toUpperCase()}${items.slice(1)} from ${shop}: ${name}` : `${shop} took back a step on ${items}`,
       body: on ? (withPhoto ? 'It moved on - with a photo. Tap to see it.' : 'It moved on. Tap to see where it is.') : `${name} - taken back.`,
     }), { except: order.sellerId, notBefore: tag.undoUntil, undoId: tag.undoId, track: order.lotId ?? order.id });
   };

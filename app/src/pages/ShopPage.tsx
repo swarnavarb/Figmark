@@ -48,7 +48,7 @@ import { OpenBusinessChooser, OpenBusinessHead } from '../components/OpenBusines
 import { WorkSwitcher } from '../components/WorkSwitcher';
 import {
  currentStepOf as currentStepOfLot, lotOffset as lotOffsetOf,
-  lotNo, lotNumberFrom, renderStepText, routeOf as routeOfLot,
+  lotNo, lotNumberFrom, lotTag as lotTagOf, renderStepText, routeOf as routeOfLot,
 } from '@shared/routes';
 import { checkUsername, suggestUsername, USERNAME_PROBLEMS } from '@shared/handles';
 import { ALSO_SELLS_GROUPS, ALSO_SELLS_MAX, tagKey } from '@shared/shop-tags';
@@ -2252,6 +2252,8 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
           until: undo.until,
           undo: async () => { await api.setCheckpoint(row.id, button.checkpoint, !on, undefined, undo.id); },
           onUndone: () => void refresh([row.id]),
+          redo: !on,
+          onSettled: () => void refresh([row.id]),
         });
       }
       await refresh([row.id]);
@@ -3590,9 +3592,7 @@ function orderTone(row: SaleRow, needsAnswer: boolean): { tone: string; label: s
 
 /** "Lot - PO", "Lot - 0042": the lot an order rides, as the card names it. */
 function lotTag(row: Pick<SaleRow, 'lotName' | 'lotNumber'>): string {
-  /* A lot already named "Lot 24" reads "Lot - 24", not "Lot - Lot 24". */
-  const name = row.lotName?.trim().replace(/^lot\b[\s:#-]*/i, '') || lotNo(row.lotNumber) || '?';
-  return `Lot - ${name}`;
+  return lotTagOf(row.lotName, row.lotNumber);
 }
 
 /**
