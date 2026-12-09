@@ -16,7 +16,9 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { BackBar, canGoBack } from '../components/ScrollManager';
 import { OrderCode } from '../components/OrderItems';
 import { isDirect, isLotEvent } from '@shared/fulfilment';
-import { WAITING_FOR_A_LOT, laneFlags, lotNo, lotTag, WAITING_FOR_LOT, itemLeaveIndex, renderStepText } from '@shared/routes';
+import {
+  WAITING_FOR_A_LOT, laneFlags, lotNo, lotOffset, lotTag, WAITING_FOR_LOT, itemLeaveIndex, renderStepText, stepNameKey, stepTickKey,
+} from '@shared/routes';
 import { isOpenUnpaid, isStopped, nothingAtStake, type DisputeSubject, type OrderSide } from '@shared/orders';
 import { DISPUTE_TOPIC_LABELS, reasonsFor } from '@shared/disputes';
 import { DISPUTE_REASON_LABELS, type OrderCheckpoint } from '@shared/enums';
@@ -42,6 +44,7 @@ import { DirectTrack, TrackHero, endedOf, stepEmoji, withLastMile } from '../com
 import { DaysChip, useShopDays } from '../components/StepDays';
 import { daysLeftRange } from '@shared/step-days';
 import { useStepActs } from '../components/StepActs';
+import { useLotStepUndo } from '../components/LotStepUndo';
 import { ItemCard, PriceChangeNote, Svg, Urgency } from '../components/ListingBlocks';
 import type { Listing } from '@shared/models';
 import { formatDate, formatDateOrdinal, formatDateTime, formatMoney, timeAgo } from '../format';
@@ -147,6 +150,8 @@ export function OrderPage() {
   /* A step photo changes the timeline as well as the photos: read both again. */
   const acts = useStepActs(state, load, arrived?.act ?? null, places, () => setChanging(true),
     data ? { list: data.order.photos ?? [], onChange: () => void load() } : undefined);
+  /* The lot's latest step, taken back from here: it moves the whole lot. */
+  const lotUndo = useLotStepUndo(data?.route?.lotId ?? null, data?.order.stageHistory ?? [], load);
   /* How long each step usually takes, measured by the system - the same
      ranges for the buyer and the seller. */
   const shopDays = useShopDays(data?.order.sellerId ?? state?.order.sellerId ?? null);
@@ -196,6 +201,18 @@ export function OrderPage() {
   /* The lot's route with the last mile on it, the position carried over. */
   const lotTrack = data.route ? withLastMile(data.route.steps) : null;
   const lotAt = data.route && lotTrack ? lotTrack.at(data.route.currentStep) : 0;
+  /*
+   * The rung the lot last moved this item to can be taken back from here, as
+   * on the lot's own Tracking: only while the item still rides the lot, the
+   * lot's move is the latest thing to move it, and there is a step of the
+   * lot's own to go back to.
+   */
+  const lastMove = [...order.stageHistory].reverse().find((event) => typeof event.undoFrom === 'number');
+  const lotBackTo = data.route && lotTrack && seller && !leftLot && !endedOf(order) && !data.route.waitingForLot
+    && lastMove?.movedLot && lastMove.step && lotTrack.steps[lotAt]
+    && stepNameKey(lastMove.step) === stepNameKey(lotTrack.steps[lotAt]!.name)
+    && data.route.currentStep - 1 >= Math.max(0, lotOffset(data.route) - 1)
+    ? data.route.currentStep - 1 : null;
   const lotLock = data.route && lotTrack
     ? Math.min(leaveAt !== undefined ? lotTrack.at(leaveAt) : lotTrack.steps.length, lotTrack.steps.findIndex((step) => step.trigger === 'dispatched'))
     : undefined;
@@ -295,6 +312,7 @@ export function OrderPage() {
       {placed && !seller && pre?.slip && !isStopped(order.status) && <SlipNotice orderId={order.id} slip={pre.slip} refundable={Boolean(pre.slipRefundable)} onDone={load} />}
       <OrderActions state={state} onDone={load} preOrder={pre} cancelAsk={cancelAsk} />
       {acts.dialogs}
+      {lotUndo.dialog}
       <OrderMoment data={data} state={state} />
       <CollectionPrompt state={state} />
       <DisputePanel state={state} raiseAsk={disputeAsk} />
@@ -380,7 +398,11 @@ export function OrderPage() {
                      for the buyer it is one journey, whoever is pushing it. */
                   leaveAt={seller && leaveAt !== undefined ? lotTrack!.at(leaveAt) : undefined}
                   leaveNote={seller ? <span className="faint">From here, each item moves with its own buttons</span> : undefined}
-                  actFor={acts.actFor(lotAt)}
+                  actFor={(step, index, steps) => {
+                    const own = acts.actFor(lotAt)?.(step, index, steps);
+                    if (lotBackTo === null || index !== lotAt || stepTickKey(step)) return own;
+                    return <>{lotUndo.button(renderStepText(step.name, places ?? {}), lotBackTo)}{own}</>;
+                  }}
                   lockFrom={lotLock !== undefined && lotLock >= 0 ? lotLock : undefined}
                   waitingFor={data.route.waitingForLot ? WAITING_FOR_LOT : null}
                   /* The lot is where a seller's next question leads - change
