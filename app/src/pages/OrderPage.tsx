@@ -12,6 +12,7 @@ import { OrderServices } from '../components/OrderServices';
 import { OfferRefundChoice } from '../components/OfferRefundChoice';
 import { Suspense, lazy, useCallback, useEffect, useState, type FormEvent } from 'react';
 import { NewLotButton } from '../components/NewLotButton';
+import { FileIntoLot } from '../components/FileIntoLot';
 import type { Lot } from '@shared/models';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { BackBar, canGoBack } from '../components/ScrollManager';
@@ -96,6 +97,7 @@ export function OrderPage() {
   const [state, setState] = useState<OrderState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [changing, setChanging] = useState(false);
+  const toast = useToast();
   const [asking, setAsking] = useState(false);
   /** Presses of the header's Cancel order and Dispute, each opening its panel below. */
   const [cancelAsk, setCancelAsk] = useState(0);
@@ -565,7 +567,11 @@ export function OrderPage() {
         <AskShopDialog order={order} shopName={state.counterparty.name} shopHandle={state.counterparty.handle}
           onClose={() => setAsking(false)} />
       )}
-      {changing && (
+      {changing && !data.route && (
+        <AddToLotDialog order={order} onClose={() => setChanging(false)}
+          onDone={(said) => { setChanging(false); toast(said, 'ok'); void load(); }} />
+      )}
+      {changing && data.route && (
         <ChangeLotDialog
           orderId={order.id}
           current={data.route ? { id: data.route.lotId, name: data.route.lotName } : null}
@@ -686,6 +692,48 @@ function PromiseRow({ order }: { order: Order }) {
 }
 
 const NewLotForm = lazy(() => import('./LotsPage').then((module) => ({ default: module.NewLotForm })));
+
+/**
+ * Adding this order to a lot: the same picker as the orders list, with a
+ * new lot opened right here and the order filed into it once saved.
+ */
+function AddToLotDialog({ order, onClose, onDone }: {
+  order: { id: string; itemName: string; listingId: string };
+  onClose: () => void;
+  onDone: (said: string) => void;
+}) {
+  const [creating, setCreating] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function into(lot: Lot) {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.assignOrderToLot(order.id, { lotId: lot.id });
+      onDone(`${order.itemName} is in ${lotLabel(lot)}.`);
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'That did not work.');
+      setBusy(false);
+    }
+  }
+
+  if (creating) {
+    return (
+      <Modal title="New lot" onClose={onClose}>
+        {busy ? <p className="muted">Adding it to the new lot…</p> : (
+          <div className="stack">
+            {error && <ErrorNotice message={error} />}
+            <Suspense fallback={<p className="muted">Loading…</p>}>
+              <NewLotForm bare onCancel={() => setCreating(false)} onDone={(lot: Lot) => void into(lot)} />
+            </Suspense>
+          </div>
+        )}
+      </Modal>
+    );
+  }
+  return <FileIntoLot rows={[order]} onClose={onClose} onDone={onDone} onCreate={() => setCreating(true)} />;
+}
 
 function ChangeLotDialog({ orderId, current, onClose, onDone }: {
   orderId: string;
