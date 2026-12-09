@@ -1,6 +1,7 @@
 import { Spinner } from '../components/Spinner';
 import { PaymentProofModal } from '../components/PaymentProof';
 import { NewLotButton } from '../components/NewLotButton';
+import { FileIntoLot as FileIntoLotDialog, LotPickBody, lotHasMoved } from '../components/FileIntoLot';
 import { GiveMoneyPanel } from '../components/GiveMoney';
 import { CancelFlagBanner, FeeLockBanner, ProBadge, ProGate, ProOwnerProvider, usePrime, useProLocked } from '../components/Billing';
 import { OfferRefundChoice } from '../components/OfferRefundChoice';
@@ -47,7 +48,6 @@ import { SetupChecklist } from '../components/VerifyNudges';
 import { OpenBusinessChooser, OpenBusinessHead } from '../components/OpenBusiness';
 import { WorkSwitcher } from '../components/WorkSwitcher';
 import {
- currentStepOf as currentStepOfLot, lotOffset as lotOffsetOf,
   lotNo, lotNumberFrom, lotTag as lotTagOf, renderStepText, routeOf as routeOfLot,
 } from '@shared/routes';
 import { checkUsername, suggestUsername, USERNAME_PROBLEMS } from '@shared/handles';
@@ -4683,12 +4683,7 @@ function ListingIntoLot({ listing, store, onClose, onDone }: {
             {lots.map(({ lot }) => (
               <label key={lot.id} className={`pick${lotId === lot.id ? ' is-on' : ''}`}>
                 <input type="radio" name="tag-lot" checked={lotId === lot.id} onChange={() => setLotId(lot.id)} />
-                <span className="pick__body">
-                  <span className="pick__name"><LotName name={lot.name} number={lot.lotNumber} /></span>
-                  <span className="faint" style={{ fontSize: 'var(--t-xs)' }}>
-                    {lot.route?.name ?? 'Generic route'} · now: {lotStepLabel(lot)}
-                  </span>
-                </span>
+                <LotPickBody lot={lot} />
               </label>
             ))}
           </fieldset>
@@ -4706,15 +4701,7 @@ function ListingIntoLot({ listing, store, onClose, onDone }: {
   );
 }
 
-/**
- * Put this order in a lot: an existing one, or one opened here.
- *
- * Opened here is the case worth designing for. A shop sells an item, the run it
- * belongs in does not exist yet, and the lot screen is two taps away and
- * asks for eight things - so the lot gets opened later, or never, and the
- * buyer waits without a timeline. This asks for a name and a route and does
- * both jobs in one request.
- */
+/** Put orders in a lot, from the orders list: the shared picker, with a new lot opened on the lots tab. */
 function FileIntoLot({ rows, store, onClose, onDone }: {
   /** One order, or a whole group - a pre-order's buyers - going in together. */
   rows: readonly SaleRow[];
@@ -4725,131 +4712,15 @@ function FileIntoLot({ rows, store, onClose, onDone }: {
 }) {
   const base = useShopBase();
   const navigate = useNavigate();
-  const [lots, setLots] = useState<LotSummary[] | null>(null);
-  const [lotId, setLotId] = useState('');
-  /* The listing goes along by default when it feeds no lot yet: the next
-     sale of it then lands in this lot without anybody filing it. */
-  const [feed, setFeed] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    void api.myLots(store.isOwner ? undefined : store.ownerId)
-      .then((result) => {
-        // Only lots still open to orders: a finished one is never offered.
-        const open = result.lots.filter((entry) => !lotIsDone(entry.lot));
-        setLots(open);
-        if (open.length === 1) setLotId(open[0]!.lot.id);
-      })
-      .catch(() => setLots([]));
-  }, [store.ownerId, store.isOwner]);
-
-  /* The order goes along, so the lot opened there has this order filed into it
-     and the seller comes straight back to the order - rather than opening the
-     lot and then having to find the order again. */
-  function goCreateLot() {
-    onClose();
-    navigate(`${base}?tab=lots&spotlight=new&file=${encodeURIComponent(rows.map((row) => row.id).join(','))}`);
-  }
-
-  const picked = lots?.find((entry) => entry.lot.id === lotId)?.lot ?? null;
-  /* Nothing goes into a closed lot: it is said here, with the way to reopen it. */
-  const pickedClosed = picked?.status === 'filled';
-  const reopened = (lot: Lot) => setLots((current) => current && current.map((entry) => (
-    entry.lot.id === lot.id ? { ...entry, lot } : entry)));
-
-  async function submit() {
-    if (!picked) return;
-    setBusy(true);
-    setError(null);
-    try {
-      for (const row of rows) await api.assignOrderToLot(row.id, { lotId });
-      let fed = false;
-      if (feed) {
-        // Best effort: the orders are filed either way, which is what was asked.
-        const listingIds = [...new Set(rows.map((row) => row.listingId))];
-        fed = await api.assignToLot(lotId, listingIds).then(() => true, () => false);
-      }
-      const name = lotLabel(picked);
-      const what = rows.length === 1 ? `${rows[0]!.itemName} is` : `${rows.length} orders are`;
-      onDone(`${what} in ${name}.${fed ? ` New orders of ${rows.length === 1 ? 'this listing' : 'these listings'} will go straight in too.` : ''}`);
-    } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : 'That did not work.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
-    <Modal title={rows.length === 1 ? `Add ${rows[0]!.itemName} to a lot` : `Add ${rows.length} orders to a lot`} onClose={onClose}>
-      <div className="stack">
-        <fieldset className="pickset">
-          <legend>Choose a lot</legend>
-          <span className="field__hint">
-            One of your open lots, or a new one. The order joins at the step the lot is on.
-          </span>
-
-          {lots === null ? (
-            <SkelRows n={2} />
-          ) : lots.length === 0 ? (
-            <p className="muted" style={{ margin: 0 }}>No lots open yet. Create one below.</p>
-          ) : (
-            lots.map(({ lot }) => (
-              <label key={lot.id} className={`pick${lotId === lot.id ? ' is-on' : ''}`}>
-                <input type="radio" name="lot" checked={lotId === lot.id}
-                  onChange={() => setLotId(lot.id)} />
-                <span className="pick__body">
-                  <span className="pick__name">
-                    <LotName name={lot.name} number={lot.lotNumber} />
-                    {lot.status === 'filled' && <span className="faint"> · 🔒 Closed</span>}
-                  </span>
-                  <span className="faint" style={{ display: 'grid', gap: 4, marginTop: 6, fontSize: 'var(--t-xs)' }}>
-                    <span>
-                      {lot.originCountry || lot.destinationCountry
-                        ? `${countryFlag(lot.originCountry)} ${lot.originCountry ?? '?'} → ${countryFlag(lot.destinationCountry)} ${lot.destinationCountry ?? '?'}`
-                        : 'Countries not set'}
-                    </span>
-                    <span>{lot.route?.name ?? 'Generic route'} · now: {lotStepLabel(lot)}</span>
-                  </span>
-                </span>
-              </label>
-            ))
-          )}
-        </fieldset>
-
-        {picked && pickedClosed && (
-          <ClosedLotNotice lotId={picked.id} moved={lotHasMoved(picked)} onReopened={reopened} />
-        )}
-
-        <NewLotButton onClick={goCreateLot} note={`Opens the lots tab, and adds ${rows.length === 1 ? 'this order' : 'these orders'} to it once saved`} />
-
-        <label className="tick">
-          <input type="checkbox" checked={feed} onChange={(event) => setFeed(event.target.checked)} />
-          <span>Send future orders of {new Set(rows.map((row) => row.listingId)).size === 1 ? 'this listing' : 'these listings'} straight into this lot</span>
-        </label>
-
-        {error && <ErrorNotice message={error} />}
-        <button type="button" className="btn btn--block"
-          disabled={busy || !picked || pickedClosed}
-          onClick={() => void submit()}>
-          {busy ? 'Adding…' : !picked ? 'Pick a lot first' : pickedClosed ? 'Lot is closed' : 'Add to lot'}
-        </button>
-      </div>
-    </Modal>
+    <FileIntoLotDialog rows={rows} ownerId={store.isOwner ? undefined : store.ownerId} onClose={onClose} onDone={onDone}
+      /* The order goes along, so the lot opened there has this order filed
+         into it and the seller comes straight back to the order. */
+      onCreate={() => {
+        onClose();
+        navigate(`${base}?tab=lots&spotlight=new&file=${encodeURIComponent(rows.map((row) => row.id).join(','))}`);
+      }} />
   );
-}
-
-/** Taken a step of its own: past reopening, and past taking anything new. */
-function lotHasMoved(lot: Lot): boolean {
-  return currentStepOfLot(lot) >= lotOffsetOf(routeOfLot(lot));
-}
-
-/** Where a lot is, in a word or two, for a picker: filling, or the step it is on. */
-function lotStepLabel(lot: Lot): string {
-  const route = routeOfLot(lot);
-  const at = currentStepOfLot(lot);
-  if (at < lotOffsetOf(route)) return 'filling';
-  return renderStepText(route.steps[at]?.name ?? 'filling', { origin: lot.originCountry, destination: lot.destinationCountry });
 }
 
 /**
@@ -5402,15 +5273,7 @@ function ShipTogether({ store, orders, listings, onClose, onDone }: {
               {lots.map(({ lot }) => (
                 <label key={lot.id} className={`pick${lotId === lot.id ? ' is-on' : ''}`}>
                   <input type="radio" name="ship-lot" checked={lotId === lot.id} onChange={() => setLotId(lot.id)} />
-                  <span className="pick__body">
-                    <span className="pick__name">
-                      <LotName name={lot.name} number={lot.lotNumber} />
-                      {lot.status === 'filled' && <span className="faint"> · 🔒 Closed</span>}
-                    </span>
-                    <span className="faint" style={{ fontSize: 'var(--t-xs)' }}>
-                      {lot.route?.name ?? 'Generic route'} · now: {lotStepLabel(lot)}
-                    </span>
-                  </span>
+                  <LotPickBody lot={lot} />
                 </label>
               ))}
             </>
