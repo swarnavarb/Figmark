@@ -95,7 +95,7 @@
   --hill-far: #8CC37A; --hill: #5EAA55; --pine: #2F7D4A; --leaf: #3E9A4F; --trunk: #7A5232;
   --wall: #F1E3C6; --wall-dim: #B59A72; --roof: #C8553D; --window: #7FB2D6; --smoke: rgba(255, 255, 255, 0.85);
   --house-a: #FFF3DC; --house-b: #FBD9C0; --light-band: #D94A3A;
-  --pole: #5B5B66; --contrail: rgba(255, 255, 255, 0.9); --hull: #2E3A4E; --sign: #2F7FC1; --door: #9AA3AE; --glass: #8FD0F0; --crane: #E8B33A; --truck-a: #E5533D; --truck-b: #FFFFFF; --cab: #2F5D9E;
+  --tail: #2F7FC1; --pole: #5B5B66; --contrail: rgba(255, 255, 255, 0.9); --hull: #2E3A4E; --sign: #2F7FC1; --door: #9AA3AE; --glass: #8FD0F0; --crane: #E8B33A; --truck-a: #E5533D; --truck-b: #FFFFFF; --cab: #2F5D9E;
   --road-bed: rgba(255, 255, 255, 0.55); --road: rgba(60, 45, 30, 0.45); --road-done: #F5A524;
   --pin: #FFFDF6; --pin-ink: #362A1A;
   position: relative; display: grid; overflow: hidden;
@@ -120,7 +120,7 @@
   --pin: #262246; --pin-ink: #F2EEFF;
 }
 .lroute--ended .lroute__scene { filter: grayscale(0.85) brightness(0.9); }
-.lroute__scene { position: relative; aspect-ratio: 360 / 170; user-select: none; -webkit-user-select: none; }
+.lroute__scene { position: relative; aspect-ratio: 360 / 120; user-select: none; -webkit-user-select: none; }
 .lroute__art { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .lroute__road-bed { fill: none; stroke: var(--road-bed); stroke-width: 5; stroke-linecap: round; }
 .lroute__road { fill: none; stroke: var(--road); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 1 5; }
@@ -128,16 +128,9 @@
 
 /* Small lives in the landscape. */
 .lroute__cloud { animation: lroute-drift 40s linear infinite alternate; }
-.lroute__cloud--slow { animation-duration: 64s; animation-direction: alternate-reverse; }
 .lroute__star { animation: lroute-twinkle 3s ease-in-out infinite; }
-.lroute__sun { transform-box: fill-box; transform-origin: center; animation: lroute-breathe 5s ease-in-out infinite; }
-.lroute__puff { transform-box: fill-box; transform-origin: center; animation: lroute-puff 3.9s ease-out infinite; opacity: 0; }
 .lroute__waves { animation: lroute-sway 4s ease-in-out infinite alternate; }
-/* Freight moving about: a jet overhead, a feeder ship, the crane hoisting, trucks on their rounds. */
-.lroute__jet { animation: lroute-jet 26s linear infinite; }
-.lroute__ship { animation: lroute-sail 18s ease-in-out infinite alternate; }
-.lroute__hoist { animation: lroute-hoist 5s ease-in-out infinite; }
-.lroute__sock { transform-box: fill-box; transform-origin: 0 50%; animation: lroute-sock 1.6s ease-in-out infinite alternate; }
+/* The customs barrier lifts once the lot is through. */
 .lroute__gate { transform-box: fill-box; transform-origin: 0 50%; transition: transform 600ms cubic-bezier(0.34, 1.4, 0.64, 1); }
 .lroute__gate.is-up { transform: rotate(-70deg); }
 .lroute__flag { dominant-baseline: middle; }
@@ -172,7 +165,10 @@
   -webkit-tap-highlight-color: transparent; touch-action: manipulation;
   transition: left 900ms cubic-bezier(0.22, 1, 0.36, 1), top 900ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.lroute__rider.is-afloat { transform: translate(-50%, -85%); }
+.lroute__rider.is-flying { transform: translate(-50%, -50%); }
+.lroute__rider.is-afloat { transform: translate(-50%, -78%); }
+.lroute__craft { display: block; width: 36px; height: auto; overflow: visible; }
+.lroute__rider.is-flying .lroute__rider-face { filter: drop-shadow(0 10px 4px rgba(0, 0, 0, 0.18)); }
 .lroute__rider-face { display: block; animation: lroute-bob 2.4s ease-in-out infinite; filter: drop-shadow(0 4px 3px rgba(0, 0, 0, 0.3)); }
 .lroute__rider.is-waiting .lroute__rider-face { animation-duration: 4s; }
 .lroute__rider.is-hop .lroute__rider-face { animation: lroute-hop 520ms cubic-bezier(0.34, 1.56, 0.64, 1); }
@@ -196,22 +192,15 @@
 @keyframes lroute-drift { from { transform: translateX(-30px); } to { transform: translateX(90px); } }
 @keyframes lroute-glide { from { transform: translate(0, 0); } to { transform: translate(40px, -6px); } }
 @keyframes lroute-twinkle { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
-@keyframes lroute-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
-@keyframes lroute-puff { 0% { opacity: 0; transform: translate(0, 0) scale(0.6); } 20% { opacity: 1; } 100% { opacity: 0; transform: translate(8px, -16px) scale(1.8); } }
 @keyframes lroute-sway { from { transform: translateX(-3px); } to { transform: translateX(3px); } }
-@keyframes lroute-jet { from { transform: translateX(-140px); } to { transform: translateX(320px); } }
-@keyframes lroute-sail { from { transform: translateX(-8px); } to { transform: translateX(16px); } }
-@keyframes lroute-hoist { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
-@keyframes lroute-sock { from { transform: scaleX(1) rotate(0); } to { transform: scaleX(0.8) rotate(8deg); } }
 @keyframes lroute-ping { 0% { box-shadow: 0 0 0 0 rgba(245, 165, 36, 0.55), 0 2px 6px rgba(0, 0, 0, 0.28); } 100% { box-shadow: 0 0 0 10px rgba(245, 165, 36, 0), 0 2px 6px rgba(0, 0, 0, 0.28); } }
 @keyframes lroute-bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -3px; } }
 @keyframes lroute-hop { 0% { transform: translateY(0) rotate(0); } 40% { transform: translateY(-18px) rotate(-12deg); } 100% { transform: translateY(0) rotate(0); } }
 @keyframes lroute-zz { 0% { opacity: 0; transform: translate(0, 4px); } 40% { opacity: 1; } 100% { opacity: 0; transform: translate(6px, -8px); } }
 @keyframes lroute-pop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
-  .lroute__cloud, .lroute__star, .lroute__sun, .lroute__puff, .lroute__waves, .lroute__jet, .lroute__ship, .lroute__hoist, .lroute__sock,
+  .lroute__cloud, .lroute__star, .lroute__waves,
   .lroute__rider-face, .lroute__zz, .lroute__stop.is-now .lroute__pin { animation: none; }
-  .lroute__puff { opacity: 0.6; }
   .lroute__rider, .lroute__road--done, .lroute__gate { transition: none; }
 }
 
