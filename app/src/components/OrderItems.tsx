@@ -154,48 +154,59 @@ function byBuyer(rows: readonly SaleRow[]): { key: string; name: string; rows: S
   return [...out.values()];
 }
 
-/** The sheet: every piece, under its customer. */
-function ItemsSheet({ title, rows, onClose }: { title: string; rows: SaleRow[]; onClose: () => void }) {
+/**
+ * Every piece in these orders, under its customer, each with its picture.
+ * `named` heads each customer's pieces with their name and count.
+ */
+export function ItemsByBuyer({ rows, named = true }: { rows: readonly SaleRow[]; named?: boolean }) {
   const [open, setOpen] = useState<Open | null>(null);
   const buyers = byBuyer(rows);
-  const named = buyers.length > 1 || buyers.some((buyer) => buyer.name !== title);
   return (
     <>
-      <Modal title={`${title} · ${pcs(pieceCount(rows))}`} layout="panel" onClose={onClose}>
-        <div className="oitems">
-          {buyers.map((buyer) => (
-            <section key={buyer.key} className="oitems__buyer">
-              {named && (
-                <h3 className="oitems__name">
-                  <span>{buyer.name}</span>
-                  <small>{pcs(pieceCount(buyer.rows))}</small>
-                </h3>
-              )}
-              <ul className="oitems__list">
-                {buyer.rows.flatMap((row) => {
-                  const lines = linesOf(row);
-                  return lines.map((line, at) => (
-                    <li key={`${row.id}-${at}`} className="oitems__line">
-                      <LineThumb row={row} line={line} onOpen={setOpen} />
-                      <span className="oitems__what">
-                        <span className="oitems__title">{line.title}</span>
-                        {/* A piece of something bigger says what it came from. */}
-                        {line.title !== row.itemName && <small className="oitems__from">from {row.itemName}</small>}
-                      </span>
-                      <span className="oitems__qty">×{line.quantity}</span>
-                    </li>
-                  ));
-                })}
-              </ul>
-            </section>
-          ))}
-        </div>
-      </Modal>
+      <div className="oitems">
+        {buyers.map((buyer) => (
+          <section key={buyer.key} className="oitems__buyer">
+            {named && (
+              <h3 className="oitems__name">
+                <span>{buyer.name}</span>
+                <small>{pcs(pieceCount(buyer.rows))}</small>
+              </h3>
+            )}
+            <ul className="oitems__list">
+              {buyer.rows.flatMap((row) => {
+                const lines = linesOf(row);
+                return lines.map((line, at) => (
+                  <li key={`${row.id}-${at}`} className="oitems__line">
+                    <LineThumb row={row} line={line} onOpen={setOpen} />
+                    <span className="oitems__what">
+                      <span className="oitems__title">{line.title}</span>
+                      {/* A piece of something bigger says what it came from. */}
+                      {line.title !== row.itemName && <small className="oitems__from">from {row.itemName}</small>}
+                    </span>
+                    <span className="oitems__qty">×{line.quantity}</span>
+                  </li>
+                ));
+              })}
+            </ul>
+          </section>
+        ))}
+      </div>
       {open?.kind === 'photos' && (
         <Lightbox plain royal photos={open.urls} start={0} origin={open.origin} title={open.title} onClose={() => setOpen(null)} />
       )}
       {open?.kind === 'crop' && <CropLightbox url={open.url} box={open.box} title={open.title} onClose={() => setOpen(null)} />}
     </>
+  );
+}
+
+/** The sheet: every piece, under its customer. */
+function ItemsSheet({ title, rows, onClose }: { title: string; rows: SaleRow[]; onClose: () => void }) {
+  const buyers = byBuyer(rows);
+  const named = buyers.length > 1 || buyers.some((buyer) => buyer.name !== title);
+  return (
+    <Modal title={`${title} · ${pcs(pieceCount(rows))}`} layout="panel" onClose={onClose}>
+      <ItemsByBuyer rows={rows} named={named} />
+    </Modal>
   );
 }
 
