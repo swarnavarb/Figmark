@@ -9,6 +9,7 @@ import { actionsFor, disputeSubjects, isCancelledLike, isPlaced } from '../../..
 import { creditIsLive, creditLeft, expiresSoon, isExpired, isLowStock, keptCreditMinor, orderMoney } from '../../../shared/payments.js';
 import { orderTotalMinor } from '../../../shared/service-stores.js';
 import { payoutsOf } from '../../../shared/payouts.js';
+import { orderLines } from '../../../shared/pieces.js';
 import { USERNAME_PROBLEMS, checkUsername, suggestUsername } from '../../../shared/handles.js';
 import { personRef } from '../../../shared/parties.js';
 import { hasArrived, readyGated, supplierIdOf } from '../../../shared/services.js';
@@ -432,6 +433,8 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
     return {
       ...buttonsFor(order, lot, listing?.lotRouteId ? routes.get(listing.lotRouteId) ?? null : null),
       photoUrl: photo?.url ?? null,
+      /** The things it carries, each with its place in that photo, for the item list and its count. */
+      lines: orderLines(order, listing),
       /** Bought from a private deal made in a chat. */
       privateDeal: order.privateDeal === true,
       paidMinor,

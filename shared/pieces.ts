@@ -349,3 +349,36 @@ export function spreadUnits(perRow: readonly number[], charged: number): number[
   for (let index = 0; extra > 0; index = (index + 1) % units.length, extra -= 1) units[index] = units[index]! + 1;
   return units;
 }
+
+/**
+ * One thing an order carries, as the seller's lists of orders show it: what
+ * it is, where it sits in the listing's lead photo (null when the photo is of
+ * it alone), and how many of it.
+ */
+export interface OrderLine {
+  title: string;
+  box: RegionBox | null;
+  quantity: number;
+}
+
+/**
+ * The things one order carries. Pieces bought from one photo are each a
+ * line; a set sold all together is each thing in the set, as many times as
+ * sets were bought; anything else is the item itself, times its quantity.
+ */
+export function orderLines(
+  order: { itemName: string; quantity: number; pieces?: OrderPiece[] | null },
+  listing?: { setItems?: ListingPiece[] | null; bundleCount?: BundleCount | null; dnaFocus?: { box: RegionBox | null } | null } | null,
+): OrderLine[] {
+  if (order.pieces?.length) return order.pieces.map((piece) => ({ title: piece.title, box: piece.box, quantity: 1 }));
+  if (listing?.setItems?.length) {
+    return listing.setItems.map((item) => ({ title: item.title, box: item.boxes[0] ?? null, quantity: order.quantity }));
+  }
+  const inSet = listing?.bundleCount?.declared ?? 1;
+  return [{ title: order.itemName, box: listing?.dnaFocus?.box ?? null, quantity: order.quantity * Math.max(1, inSet) }];
+}
+
+/** How many things those lines come to: the pieces a parcel holds. */
+export function lineCount(lines: readonly OrderLine[]): number {
+  return lines.reduce((total, line) => total + line.quantity, 0);
+}

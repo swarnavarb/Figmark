@@ -12180,3 +12180,47 @@ button.wincard { width: 100%; font: inherit; text-align: left; cursor: pointer; 
 .stepphoto-pick__chip { min-height: 32px; padding: 4px 12px; border: 1px solid var(--border-strong); border-radius: var(--r-pill); background: none; color: var(--text-dim); font: inherit; font-size: var(--t-xs); font-weight: var(--w-semi); cursor: pointer; }
 .stepphoto-pick__chip.is-on { border-color: var(--ok); background: var(--ok-soft); color: var(--ok); }
 .stepact__photo-n { min-width: 16px; padding: 0 4px; border-radius: var(--r-pill); background: var(--ok); color: var(--ok-ink); font-size: calc(10px * var(--text-scale)); font-weight: var(--w-bold); line-height: 16px; }
+
+/* ── Pieces in a group of orders: the count, and the list it opens ─────── */
+
+.oitems__count {
+  display: inline; padding: 0; border: 0; background: none; font: inherit; color: var(--text-dim);
+  font-weight: var(--w-semi); text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.oitems__count:hover { color: var(--text); }
+.oitems { display: grid; gap: var(--s4, 16px); }
+.oitems__buyer { display: grid; gap: 6px; }
+.oitems__name {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0;
+  font-size: var(--t-sm); font-weight: var(--w-semi); color: var(--text);
+}
+.oitems__name small { color: var(--text-faint); font-weight: 400; }
+.oitems__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.oitems__line {
+  display: grid; grid-template-columns: 48px 1fr auto; align-items: center; gap: 10px;
+  padding: 6px; border-radius: 10px; background: rgba(255, 255, 255, 0.03);
+}
+.oitems__thumb {
+  position: relative; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 8px; overflow: hidden;
+  background: rgba(255, 255, 255, 0.06); cursor: zoom-in; display: grid; place-items: center;
+}
+.oitems__thumb > img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.oitems__thumb--none { cursor: default; font-size: var(--t-lg); }
+.oitems__more, .oitems__taken {
+  position: absolute; font-size: var(--t-2xs); line-height: 1; padding: 2px 4px; border-radius: 6px;
+  background: rgba(0, 0, 0, 0.65); color: #fff;
+}
+.oitems__more { right: 2px; bottom: 2px; font-family: var(--mono); }
+.oitems__taken { left: 2px; top: 2px; padding: 1px 2px; }
+.oitems__crop { position: relative; display: block; overflow: hidden; border-radius: inherit; }
+.oitems__crop > img { position: absolute; max-width: none; user-select: none; }
+.oitems__crop.is-loading { background: rgba(255, 255, 255, 0.06); }
+.oitems__what { display: grid; min-width: 0; }
+.oitems__title { font-size: var(--t-sm); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oitems__from { font-size: var(--t-xs); color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oitems__qty { font-family: var(--mono); font-size: var(--t-sm); color: var(--text-dim); }
+.oitems__lightbox { grid-template-rows: 1fr auto; padding: 60px 12px max(16px, env(safe-area-inset-bottom)); }
+.oitems__lightbox .oitems__crop { align-self: center; justify-self: center; border-radius: 8px; }
+.oitems__lightcap { display: grid; justify-items: center; gap: 6px; color: #fff; font-size: var(--t-sm); }
+.oitems__lightcap .linkbtn { color: rgba(255, 255, 255, 0.8); }
