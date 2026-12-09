@@ -26,6 +26,7 @@ import { LotPhaseBadge, lotLabel } from '../components/LotName';
 import { useUndo } from '../components/Undo';
 import { UndoStepDialog, pendingOf } from '../components/UndoStepDialog';
 import { Ladder } from '../components/Ladder';
+import { LotMoveDialog } from '../components/LotMoveDialog';
 import { SerialButtons } from '../components/SerialButtons';
 import { holdsLotBack, serialButtons, withReceivedAs } from '@shared/buttons';
 import { isCancelledLike, isStopped } from '@shared/orders';
@@ -1115,6 +1116,8 @@ export function LotDetail({ lotId, onBack, customers }: {
    * finished by one more press where they land.
    */
   const [focusing, setFocusing] = useState(() => params.get('focus') === 'move');
+  /** The lot being moved on to its next step, in the shared Move popup. */
+  const [moving, setMoving] = useState(false);
   const toast = useToast();
   /* Good news is a toast, not a green block pushing the page down; only a
      problem stays on the page, beside what it is about. */
@@ -1210,7 +1213,7 @@ export function LotDetail({ lotId, onBack, customers }: {
   /** Bring the seller to Tracking, on the rung the lot moves to next. */
   function goMove() {
     setSection('tracking');
-    setFocusing(true);
+    requestMove(nextAt, undefined, '');
   }
 
   /** A lot moves only once it is closed: say so, and take them to the button that does it. */
@@ -1377,6 +1380,12 @@ export function LotDetail({ lotId, onBack, customers }: {
     const missing = holdingAt(targetAbsolute);
     if (missing.length > 0) {
       setGate({ targetAbsolute, details, label, missing });
+      return;
+    }
+    /* On to the next step: one popup, the same one every Move lot button
+       opens - a note, and the courier and tracking ID on a hand-over. */
+    if (!confirmed && !details && targetAbsolute === nextAt) {
+      setMoving(true);
       return;
     }
     if (!confirmed && targetAbsolute <= crateEnd) {
@@ -1743,6 +1752,7 @@ export function LotDetail({ lotId, onBack, customers }: {
                 : items.length === 1 ? 'The customer in this lot reads it.' : `Every one of the ${items.length} customers in this lot reads it.`}
               onMove={done ? undefined : (to, details) =>
                 requestMove(to + route.offset, details, '')}
+              onMoveNext={done ? undefined : (to) => requestMove(to + route.offset, undefined, '')}
               onNote={(text, at) => run('Note added.', () =>
                 api.noteOnLot(lot.id, text, at + route.offset).then(() => {}))}
             />
@@ -1776,6 +1786,11 @@ export function LotDetail({ lotId, onBack, customers }: {
             )}
           </TrackHero>
           </div>
+
+          {moving && (
+            <LotMoveDialog lotId={lot.id} onClose={() => setMoving(false)}
+              onMoved={async () => { await load(); setPeople(null); }} />
+          )}
 
           {undoAsk && (
             <UndoStepDialog name={undoAsk.name} pending={undoAsk.pending} who={undoAsk.who} busy={busy}
