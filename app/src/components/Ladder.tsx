@@ -33,7 +33,7 @@ import '../styles/Ladder.css';
  */
 export function Ladder({
   steps, current, history, onMove, onNote, busy, whose, waitingFor, lotAction, noteView, vars, forwardExample,
-  leaveAt, leaveNote, actFor, lockFrom, zones, moveFrom = 0, moveUpTo, backTo, ended, brief = false, days,
+  leaveAt, leaveNote, actFor, lockFrom, zones, moveFrom = 0, moveUpTo, backTo, ended, brief = false, days, onMoveNext,
 }: {
   steps: RouteStep[];
   current: number;
@@ -47,6 +47,12 @@ export function Ladder({
   vars?: { origin?: string | null; destination?: string | null };
   /** Seller-side: move to a step. Absent means the ladder is read-only. */
   onMove?: (to: number, details?: { trackingId?: string; shipper?: string }) => void | Promise<void>;
+  /**
+   * Seller-side: Move here on the next rung hands over to this instead of
+   * asking for the courier and tracking ID inline - for a caller with its own
+   * Move popup.
+   */
+  onMoveNext?: (to: number) => void;
   /** Seller-side: say something without moving. */
   onNote?: (note: string, at: number) => void | Promise<void>;
   busy?: boolean;
@@ -231,7 +237,7 @@ export function Ladder({
                     return (
                       <span className="stepact">
                         <button type="button" className="stepact__btn is-next ladder__move" disabled={busy}
-                          onClick={() => step.forward ? setForwarding(index) : void onMove(index)}>
+                          onClick={() => (onMoveNext ? onMoveNext(index) : step.forward ? setForwarding(index) : void onMove(index))}>
                           <span aria-hidden="true">🚢</span> Move here
                         </button>
                       </span>

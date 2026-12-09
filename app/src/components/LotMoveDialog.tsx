@@ -60,7 +60,7 @@ export function LotMoveDialog({ lotId, onClose, onMoved }: {
   const lot = data?.lot;
   const route = data?.route;
   const vars = { origin: lot?.originCountry, destination: lot?.destinationCountry };
-  const to = route ? route.currentStep + 1 : -1;
+  const to = route ? Math.max(route.currentStep + 1, route.offset) : -1;
   const next = route?.steps[to];
   const pastCrate = Boolean(route && to > lotEndIndex(route));
   const filling = lot ? lotTakesOrders(lotPhase(lot)) : false;
