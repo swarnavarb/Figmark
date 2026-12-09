@@ -1,3 +1,4 @@
+import { lotTag } from '@shared/routes';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { SkelCards } from '../components/PageSkeletons';
 import { Link } from 'react-router-dom';
@@ -104,7 +105,7 @@ export function ProfitBook({ shop, data, reload }: { shop?: string; data: CostsR
         <div className="pbook__lothead">
           <button type="button" className="btn btn--ghost btn--sm" onClick={() => setLotId(null)}>‹ All lots</button>
           <div>
-            <Link to={`/lot/${lot.id}`} className="inscard__title">{lot.name}</Link>
+            <Link to={`/lot/${lot.id}`} className="inscard__title">{lotTag(lot.name)}</Link>
             <small>{[lot.number, statusName(lot.status)].filter(Boolean).join(' · ')}</small>
           </div>
         </div>
@@ -189,7 +190,7 @@ function LotList({ lots, rows, onOpen }: { lots: BookLot[]; rows: BookRow[]; onO
             onClick={() => onOpen(lot.id)}>
             <span className="inscard__head inscard__head--plain pbook__lotrow">
               <span>
-                <span className="inscard__title">{lot.name}</span>
+                <span className="inscard__title">{lotTag(lot.name)}</span>
                 <small>
                   {[lot.number, statusName(lot.status), plural(count, 'order'), plural(entry?.customers ?? 0, 'customer')]
                     .filter(Boolean).join(' · ')}

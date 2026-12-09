@@ -1,4 +1,4 @@
-import { lotNo } from '@shared/routes';
+import { lotNo, lotTag } from '@shared/routes';
 import { LOT_PHASE_LABELS, type LotBuyerPhase } from '@shared/fulfilment';
 import '../styles/LotName.css';
 
@@ -14,15 +14,15 @@ export function LotName({ name, number, className }: {
 }) {
   return (
     <span className={`lotname${className ? ` ${className}` : ''}`}>
-      <span className="lotname__name">{name}</span>
-      {number ? <span className="lotname__no">LOT {lotNo(String(number))}</span> : null}
+      <span className="lotname__name">{lotTag(name)}</span>
+      {number ? <span className="lotname__no">({lotNo(String(number))})</span> : null}
     </span>
   );
 }
 
 /** The same, as plain words, for messages and labels. */
 export function lotLabel(lot: { name: string; lotNumber?: number | string | null }): string {
-  return lot.lotNumber ? `${lot.name} (LOT ${lotNo(String(lot.lotNumber))})` : lot.name;
+  return lot.lotNumber ? `${lotTag(lot.name)} (${lotNo(String(lot.lotNumber))})` : lotTag(lot.name);
 }
 
 /** The lot as its buyers see it: one word-picture of where the box is. */

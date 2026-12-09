@@ -5,7 +5,7 @@ import { AWAITING_LOT_ID, DIRECT_LOT_ID, LOT_CLOSED_MESSAGE, asBuyerSees, inLot,
 import type { Listing, Lot, Order, StageEvent, User } from '../../../shared/models.js';
 import { acceptedPlace, preOrderBlock, repriceCheckout, unavailableReason } from './placement.js';
 import {
-  BUILT_IN_ROUTE, coarseStage, currentStepOf, learnedStepDays, lotNo, lotNumberFrom, lotRefOf, itemStepOn, lotEndIndex, lotOffset, normaliseSteps, renderStepText, routeJoinsLot, routeOf, sameSteps, stepForStage, stepId, type LotRoute, type StageIcon, type StepAssignee, type StepSide, type StepTrigger, type TrackingRoute, ticksOf
+  BUILT_IN_ROUTE, coarseStage, currentStepOf, learnedStepDays, lotNo, lotNumberFrom, lotRefOf, lotTag, itemStepOn, lotEndIndex, lotOffset, normaliseSteps, renderStepText, routeJoinsLot, routeOf, sameSteps, stepForStage, stepId, type LotRoute, type StageIcon, type StepAssignee, type StepSide, type StepTrigger, type TrackingRoute, ticksOf
 } from '../../../shared/routes.js';
 import { actionsFor, isCancelledLike, isStopped, travellingStatus } from '../../../shared/orders.js';
 import { methodOf, orderMoney } from '../../../shared/payments.js';
@@ -345,7 +345,7 @@ async function addItems(request: HttpRequest, _context: InvocationContext) {
   if (added.length > 0) {
     await notifyBuyers(repository, added, ({ items, shop }) => ({
       kind: 'lot_moved',
-      title: `${shop} put ${items} in ${lot.name}`,
+      title: `${shop} put ${items} in ${lotTag(lot.name)}`,
       body: `It travels with the lot now: ${route.name}.`,
     }), { except: lot.sellerId, track: lot.id });
     // Offers that count items in the same lot may have just been earned.
@@ -559,7 +559,7 @@ async function stepLot(request: HttpRequest, _context: InvocationContext) {
   } : {
     kind: 'lot_moved',
     title: `${capital(items)} from ${shop}: ${renderStepText(step.name, vars)}`,
-    body: `Travelling with ${lot.name}. Tap to see where it is.`,
+    body: `Travelling with ${lotTag(lot.name)}. Tap to see where it is.`,
   }), { except: lot.sellerId, notBefore: event.undoUntil, undoId: event.undoId, track: lot.id });
 
   return json(200, {
@@ -886,13 +886,13 @@ async function closeLot(request: HttpRequest, _context: InvocationContext) {
     await notifyBuyers(repository, orders, ({ items, shop }) => ({
       kind: 'lot_moved',
       title: `${capital(items)} from ${shop}: ${said.replace(/\.$/, '')}`,
-      body: `Travelling with ${lot.name}.`,
+      body: `Travelling with ${lotTag(lot.name)}.`,
     }), { except: lot.sellerId, track: lot.id, notBefore: event.undoUntil, undoId: event.undoId });
   } else {
     await notifyBuyers(repository, orders, ({ items, shop }) => ({
       kind: 'lot_moved',
       title: `${capital(items)} from ${shop}: lot reopened`,
-      body: `${lot.name} is taking a few more orders before it closes again. Nothing has left yet.`,
+      body: `${lotTag(lot.name)} is taking a few more orders before it closes again. Nothing has left yet.`,
     }), { except: lot.sellerId, track: lot.id });
   }
   return json(200, {

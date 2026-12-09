@@ -17,7 +17,7 @@ import {
 import type { BatteryContent, BatteryRule, ServiceFormField, StoreWarehouse } from '../../../shared/models.js';
 import { crewButtons, photosFor, readyGated, supplierIdOf, type CrewRole } from '../../../shared/services.js';
 import {
-  currentStepOf, lotEndIndex, lotNo, lotNumberFrom, lotOffset, renderStepText, routeOf, stepTickKey, ticksOf,
+  currentStepOf, lotEndIndex, lotNo, lotNumberFrom, lotOffset, lotTag, renderStepText, routeOf, stepTickKey, ticksOf,
 } from '../../../shared/routes.js';
 import { isCancelledLike, protectionFeeMinor } from '../../../shared/orders.js';
 import { marketSettings } from '../settings.js';
@@ -575,7 +575,7 @@ async function respondToLot(request: HttpRequest, _context: InvocationContext) {
   await repository.updateLot(lot);
   await notify(repository, [lot.sellerId], {
     kind: 'service_store',
-    title: input.accept === false ? `${owner.forwarderProfile!.companyName} turned down ${lot.name}` : `${owner.forwarderProfile!.companyName} took ${lot.name}`,
+    title: input.accept === false ? `${owner.forwarderProfile!.companyName} turned down ${lotTag(lot.name)}` : `${owner.forwarderProfile!.companyName} took ${lotTag(lot.name)}`,
     body: input.accept === false ? 'Pick another forwarder on the lot.' : 'They can work the lot now.',
     link: `/lot/${encodeURIComponent(lot.id)}`,
   });
@@ -988,8 +988,8 @@ async function bookForwarder(request: HttpRequest, _context: InvocationContext) 
     await notify(repository, crewOf(owner, 'forwarder'), {
       kind: 'service_store',
       title: saved.forwarder?.acceptance === 'pending'
-        ? `${shop?.sellerProfile?.storefrontName ?? 'A shop'} wants you on ${lot.name}`
-        : `${shop?.sellerProfile?.storefrontName ?? 'A shop'} booked you on ${lot.name}`,
+        ? `${shop?.sellerProfile?.storefrontName ?? 'A shop'} wants you on ${lotTag(lot.name)}`
+        : `${shop?.sellerProfile?.storefrontName ?? 'A shop'} booked you on ${lotTag(lot.name)}`,
       body: lane ? laneLabel(lane) : 'Open it to see the weight and pieces.',
       link: `/services/store/forwarder/${owner.id}`,
     }, { except: userId });

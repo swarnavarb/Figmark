@@ -1,6 +1,6 @@
 import type { OrderStatus } from '@shared/enums';
 import { isStopped } from '@shared/orders';
-import { lotNo } from '@shared/routes';
+import { lotNo, lotTag } from '@shared/routes';
 import { daysLeftRange } from '@shared/step-days';
 import { DaysChip, useShopDays } from './StepDays';
 import { useState } from 'react';
@@ -124,7 +124,7 @@ export function BuyerLotBox({ group, onOpen }: { group: ItemGroup; onOpen: () =>
   }
 
   return (
-    <article role="button" tabIndex={0} aria-label={`Look inside ${lot.name}`}
+    <article role="button" tabIndex={0} aria-label={`Look inside ${lotTag(lot.name)}`}
       className={`lotbox lotbox--buyer lotbox--${hueOfLot(lot.id)}${opening ? ' is-opening' : ''}`}
       onClick={open}
       onKeyDown={(event) => {
@@ -140,7 +140,7 @@ export function BuyerLotBox({ group, onOpen }: { group: ItemGroup; onOpen: () =>
       <span className="lotbox__glow" aria-hidden="true" />
       <span className="lotbox__lid" aria-hidden="true"><span className="lotbox__tape" /></span>
       <div className="lotbox__body">
-        <span className="lotbox__name">{lot.name}</span>
+        <span className="lotbox__name">{lotTag(lot.name)}</span>
         <span className="lotbox__meta">
           <span className="lotname__no">LOT {lotNo(lot.number)}</span>
           {lane && <span className="lotbox__lane">{lane}</span>}
@@ -171,7 +171,7 @@ export function LotPeek({ group, onClose, onPayMore }: {
   const owing = group.items.some((item) => item.canPayMore);
   const shopDays = useShopDays(group.sellerId);
   return (
-    <Modal title={`📦 ${lot.name}`} onClose={onClose}>
+    <Modal title={`📦 ${lotTag(lot.name)}`} onClose={onClose}>
       <div className="stack peek">
         <div className="peek__head">
           <span className="lotname__no">LOT {lotNo(lot.number)}</span>
