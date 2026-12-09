@@ -5,7 +5,7 @@ import { AWAITING_LOT_ID, DIRECT_LOT_ID, LOT_CLOSED_MESSAGE, asBuyerSees, inLot,
 import type { Listing, Lot, Order, StageEvent, User } from '../../../shared/models.js';
 import { acceptedPlace, preOrderBlock, repriceCheckout, unavailableReason } from './placement.js';
 import {
-  BUILT_IN_ROUTE, coarseStage, currentStepOf, learnedStepDays, lotNo, lotNumberFrom, lotRefOf, itemStepOn, lotEndIndex, lotOffset, normaliseSteps, routeJoinsLot, routeOf, sameSteps, stepForStage, stepId, type LotRoute, type StageIcon, type StepAssignee, type StepSide, type StepTrigger, type TrackingRoute, ticksOf
+  BUILT_IN_ROUTE, coarseStage, currentStepOf, learnedStepDays, lotNo, lotNumberFrom, lotRefOf, itemStepOn, lotEndIndex, lotOffset, normaliseSteps, renderStepText, routeJoinsLot, routeOf, sameSteps, stepForStage, stepId, type LotRoute, type StageIcon, type StepAssignee, type StepSide, type StepTrigger, type TrackingRoute, ticksOf
 } from '../../../shared/routes.js';
 import { actionsFor, isCancelledLike, isStopped, travellingStatus } from '../../../shared/orders.js';
 import { methodOf, orderMoney } from '../../../shared/payments.js';
@@ -547,9 +547,18 @@ async function stepLot(request: HttpRequest, _context: InvocationContext) {
   // The notification the whole product is really for: twenty people paid for
   // one shipment weeks ago and have no way of knowing it cleared customs
   // unless somebody tells them.
-  await notifyBuyers(repository, live, ({ items, shop }) => ({
+  /* Back a step is a step taken back, and says so: told as "Lot: <earlier
+     step>" it read like news of progress, and the buyer never learnt that
+     what they were told before had been undone. */
+  const vars = { origin: lot.originCountry, destination: lot.destinationCountry };
+  const backFrom = target < from ? route.steps[from]?.name : undefined;
+  await notifyBuyers(repository, live, ({ items, shop }) => (backFrom ? {
     kind: 'lot_moved',
-    title: `${capital(items)} from ${shop}: ${step.name}`,
+    title: `${shop} took back a step on ${items}`,
+    body: `${renderStepText(backFrom, vars)} - taken back. It is at ${renderStepText(step.name, vars)} again.`,
+  } : {
+    kind: 'lot_moved',
+    title: `${capital(items)} from ${shop}: ${renderStepText(step.name, vars)}`,
     body: `Travelling with ${lot.name}. Tap to see where it is.`,
   }), { except: lot.sellerId, notBefore: event.undoUntil, undoId: event.undoId, track: lot.id });
 
@@ -1102,9 +1111,16 @@ async function stepItem(request: HttpRequest, _context: InvocationContext) {
   }
 
   // A delivery already sent its own notice, with what to do next.
-  if (!delivered) await notifyBuyers(repository, [order], ({ items, shop }) => ({
+  // Back a step is a step taken back, and says so - see stepLot.
+  const vars = lot ? { origin: lot.originCountry, destination: lot.destinationCountry } : {};
+  const backFrom = moving && route && target < here ? route.steps[here]?.name : undefined;
+  if (!delivered) await notifyBuyers(repository, [order], ({ items, shop }) => (backFrom ? {
     kind: 'lot_moved',
-    title: moving && route ? `${capital(items)} from ${shop}: ${route.steps[target]!.name}` : `${shop} posted an update on ${items}`,
+    title: `${shop} took back a step on ${items}`,
+    body: note ?? `${renderStepText(backFrom, vars)} - taken back. It is at ${renderStepText(route!.steps[target]!.name, vars)} again.`,
+  } : {
+    kind: 'lot_moved',
+    title: moving && route ? `${capital(items)} from ${shop}: ${renderStepText(route.steps[target]!.name, vars)}` : `${shop} posted an update on ${items}`,
     body: note ?? 'It moved on. Tap to see where it is.',
   }), { except: order.sellerId, notBefore: event.undoUntil, undoId: event.undoId, track: order.lotId ?? order.id });
 

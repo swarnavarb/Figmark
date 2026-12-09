@@ -119,6 +119,25 @@ export function OrderPage() {
     void load();
   }, [load]);
 
+  /* A step inside its three minutes is on no timeline yet, the buyer's or
+     the shop's. Read again once it lands, so whoever has this page open sees
+     it - or sees it gone - without reloading. A phone that slept through the
+     moment reads again when it wakes. */
+  const settlesAt = data?.settlesAt ?? null;
+  useEffect(() => {
+    if (!settlesAt) return undefined;
+    const due = Date.parse(settlesAt) + 1500;
+    const timer = window.setTimeout(() => void load(), Math.max(0, due - Date.now()));
+    const onFront = () => {
+      if (document.visibilityState === 'visible' && Date.now() >= due) void load();
+    };
+    document.addEventListener('visibilitychange', onFront);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onFront);
+    };
+  }, [settlesAt, load]);
+
   /* The seller's buttons, on the timeline rungs they reach - the last mile
      included, so there is one place to work an item, not a card and a ladder. */
   // Opened from an order card's Dispatched or Delivered button: that press asks first, here.

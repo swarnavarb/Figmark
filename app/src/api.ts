@@ -869,6 +869,8 @@ export interface InviteOpen {
 
 export interface OrderTracking {
   order: Order;
+  /** When the next step still inside its three minutes lands on this timeline: read it again then. */
+  settlesAt?: string | null;
   stages: FulfilmentStage[];
   currentStage: FulfilmentStage;
   /** The lot's ladder, in the seller's own words. Null without a lot. */
