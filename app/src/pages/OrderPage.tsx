@@ -14,6 +14,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { FileIntoLot } from '../components/FileIntoLot';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { BackBar, canGoBack } from '../components/ScrollManager';
+import { OrderCode } from '../components/OrderItems';
 import { isDirect, isLotEvent } from '@shared/fulfilment';
 import { WAITING_FOR_A_LOT, laneFlags, lotNo, lotTag, WAITING_FOR_LOT, itemLeaveIndex, renderStepText } from '@shared/routes';
 import { isOpenUnpaid, isStopped, nothingAtStake, type DisputeSubject, type OrderSide } from '@shared/orders';
@@ -218,6 +219,7 @@ export function OrderPage() {
         { state: { focusOrder: order.id } },
       ))}>
         {state.side === 'seller' ? 'Order' : order.placedAt === null ? 'Checkout' : 'Your order'}
+        {placed && <OrderCode id={order.id} className="backbar__code" />}
       </BackBar>
 
       {/* The item, as one card - the same card the cart shows it in, so the
