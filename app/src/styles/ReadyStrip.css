@@ -15,6 +15,7 @@
 .rdy__row { display: flex; align-items: stretch; gap: var(--s2); }
 /* Before anything has arrived: one quiet line, nothing to press. */
 .rdy--away { display: flex; align-items: center; gap: var(--s2); }
+.rdy--away.rdy--lot { display: grid; align-items: stretch; }
 .rdy--away .rdy__status { font-weight: var(--w-medium, 500); color: var(--text-dim); }
 /* Notify, opened: the reminder to edit, and the pay button it carries. */
 .nfy__lead { margin: 0; font-size: var(--t-sm); color: var(--text-dim); }

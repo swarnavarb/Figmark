@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiRequestError, api, type SaleRow } from '../api';
 import { formatMoney, formatTotals } from '../format';
@@ -36,7 +36,11 @@ const LIVE: Remind = {
  * first step on the route not done yet, in the route's own words - "Not
  * arrived at 🇩🇪 WH" - for the order furthest behind.
  */
-export function AwayLine({ rows }: { rows: readonly ReadyRow[] }) {
+export function AwayLine({ rows, children }: {
+  rows: readonly ReadyRow[];
+  /** What is pressed for all of them at once while they travel together: the lot's move. */
+  children?: ReactNode;
+}) {
   /* The earliest step any of their orders still waits on. */
   let at = -1;
   let label: string | null = null;
@@ -50,13 +54,20 @@ export function AwayLine({ rows }: { rows: readonly ReadyRow[] }) {
   /* "At 🇩🇪 WH", "Received at dest. WH" and "Landed in destination" all name a place: say that. */
   const place = label?.match(/(?:^|\s)(?:at|in)\s+(.+)$/i)?.[1] ?? null;
   const text = place ? `Not arrived at ${place}` : label ? `Not arrived · next: ${label}` : 'Not arrived yet';
-  return (
-    <div className="rdy rdy--wait rdy--away" role="status">
+  const line = (
+    <>
       <span className="rdy__dot" aria-hidden="true">…</span>
-      <span className="rdy__status">
+      <span className="rdy__status" role="status">
         {text}
         {rows.length > 1 && <span className="faint"> · {rows.length} orders on the way</span>}
       </span>
+    </>
+  );
+  if (!children) return <div className="rdy rdy--wait rdy--away">{line}</div>;
+  return (
+    <div className="rdy rdy--wait rdy--away rdy--lot">
+      <div className="rdy__top">{line}</div>
+      {children}
     </div>
   );
 }

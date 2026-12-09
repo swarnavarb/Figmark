@@ -14,6 +14,44 @@ type Entry =
   | { kind: 'item'; button: ItemButton }
   | { kind: 'lot'; done: boolean; step: string };
 
+/** The stops on an item's line, and which of them comes next. */
+function stopsOf(buttons: readonly SerialButton[]) {
+  /* The lot's moves fold into one stop, where the first of them falls. */
+  const entries: Entry[] = [];
+  const lotSteps = buttons.filter((button) => button.kind === 'lot');
+  for (const button of buttons) {
+    if (button.kind === 'item') entries.push({ kind: 'item', button });
+    else if (!entries.some((entry) => entry.kind === 'lot')) {
+      const ahead = lotSteps.find((step) => !step.done);
+      entries.push({
+        kind: 'lot',
+        done: !ahead,
+        step: (ahead ?? lotSteps[lotSteps.length - 1])?.step ?? '',
+      });
+    }
+  }
+  const pressed = (entry: Entry) => (entry.kind === 'lot' ? entry.done : entry.button.done);
+  /* One at a time, both ways: only the next one presses, and only the last
+     one pressed takes back. */
+  const lastDone = entries.reduce((last, entry, index) => (pressed(entry) ? index : last), -1);
+  /* A stop behind the furthest one reached has been passed, pressed or not:
+     an order already delivered is never asked for its warehouse tick. */
+  const doneOf = (entry: Entry) => pressed(entry) || entries.indexOf(entry) < lastDone;
+  const nextAt = entries.findIndex((entry) => !doneOf(entry));
+  const doneCount = entries.filter(doneOf).length;
+  return { entries, lastDone, doneOf, nextAt, doneCount };
+}
+
+/**
+ * The item's next stop is the lot's moves: the crate is travelling, so what
+ * happens next happens to every order in it at once, not to this one.
+ */
+export function nextStopIsLot(buttons: readonly SerialButton[] | null | undefined): boolean {
+  if (!buttons || buttons.length === 0) return false;
+  const { entries, nextAt } = stopsOf(buttons);
+  return nextAt >= 0 && entries[nextAt]!.kind === 'lot';
+}
+
 /**
  * An item's buttons in a lot, one after another on an even grid, read left
  * to right: done ones carry a tick, the rest their place on the line.
@@ -25,7 +63,7 @@ type Entry =
  * where the crate is moved. Every press of the item's own asks first: each
  * one changes what a buyer reads.
  */
-export function SerialButtons({ buttons, busy, who, onItem, onLot, orderLink, stepOf, compact = false, shipHere = false, fold = false }: {
+export function SerialButtons({ buttons, busy, who, onItem, onLot, orderLink, stepOf, compact = false, shipHere = false, fold = false, lotOnly = false }: {
   buttons: readonly SerialButton[];
   busy: boolean;
   /** Named in every confirmation, so nobody confirms the wrong parcel. */
@@ -50,6 +88,11 @@ export function SerialButtons({ buttons, busy, who, onItem, onLot, orderLink, st
    * a list, where a whole line of pills on every card is more than anyone reads.
    */
   fold?: boolean;
+  /**
+   * The one Move lot press shared by every order in the crate: folded, with
+   * no item steps behind it, since those belong to each order on its own.
+   */
+  lotOnly?: boolean;
 }) {
   const [asking, setAsking] = useState<{ button: ItemButton; on: boolean } | null>(null);
   const [unfolded, setUnfolded] = useState(false);
@@ -58,29 +101,7 @@ export function SerialButtons({ buttons, busy, who, onItem, onLot, orderLink, st
   const [pending, setPending] = useState<string | null>(null);
   useEffect(() => { if (!busy) setPending(null); }, [busy]);
 
-  /* The lot's moves fold into one stop, where the first of them falls. */
-  const entries: Entry[] = [];
-  const lotSteps = buttons.filter((button) => button.kind === 'lot');
-  for (const button of buttons) {
-    if (button.kind === 'item') entries.push({ kind: 'item', button });
-    else if (!entries.some((entry) => entry.kind === 'lot')) {
-      const ahead = lotSteps.find((step) => !step.done);
-      entries.push({
-        kind: 'lot',
-        done: !ahead,
-        step: (ahead ?? lotSteps[lotSteps.length - 1])?.step ?? '',
-      });
-    }
-  }
-  const pressed = (entry: Entry) => (entry.kind === 'lot' ? entry.done : entry.button.done);
-  /* One at a time, both ways: only the next one presses, and only the last
-     one pressed takes back. */
-  const lastDone = entries.reduce((last, entry, index) => (pressed(entry) ? index : last), -1);
-  /* A stop behind the furthest one reached has been passed, pressed or not:
-     an order already delivered is never asked for its warehouse tick. */
-  const doneOf = (entry: Entry) => pressed(entry) || entries.indexOf(entry) < lastDone;
-  const nextAt = entries.findIndex((entry) => !doneOf(entry));
-  const doneCount = entries.filter(doneOf).length;
+  const { entries, lastDone, doneOf, nextAt, doneCount } = stopsOf(buttons);
 
   function confirm() {
     if (!asking) return;
@@ -145,7 +166,7 @@ export function SerialButtons({ buttons, busy, who, onItem, onLot, orderLink, st
             title={done ? 'The lot has done its part — open its Tracking' : `Open the lot's Tracking to move it — next: ${entry.step}`}
             onClick={onLot}>
             <span className="serial__n" aria-hidden="true">{done ? '✓' : index + 1}</span>
-            <span className="serial__label">{fold && !unfolded ? 'Move lot' : 'Lot'}</span>
+            <span className="serial__label">{lotOnly || (fold && !unfolded) ? 'Move lot' : 'Lot'}</span>
           </button>
         </li>
       );
@@ -193,7 +214,7 @@ export function SerialButtons({ buttons, busy, who, onItem, onLot, orderLink, st
     );
   };
 
-  const folded = fold && !unfolded;
+  const folded = lotOnly || (fold && !unfolded);
   const allDone = doneCount === entries.length;
   const stepWord = stepOf ? `Step ${Math.min(stepOf.at + 1, stepOf.of)} of ${stepOf.of}` : 'Route';
   const tally = `${doneCount} of ${entries.length} ${entries.length === 1 ? 'button' : 'buttons'} done`;
@@ -209,9 +230,11 @@ export function SerialButtons({ buttons, busy, who, onItem, onLot, orderLink, st
             </span>
           </span>
           {!allDone && nextAt >= 0 && <ol className="serial__list serial__list--one">{stop(entries[nextAt]!, nextAt)}</ol>}
-          <button type="button" className="serial__more" aria-expanded={false} onClick={() => setUnfolded(true)}>
-            All steps
-          </button>
+          {!lotOnly && (
+            <button type="button" className="serial__more" aria-expanded={false} onClick={() => setUnfolded(true)}>
+              All steps
+            </button>
+          )}
         </div>
         {dialogs}
       </div>
