@@ -1181,6 +1181,9 @@ const LOT_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
  * A name that already starts with "Lot" ("Lot #26", "Lot 24") is said as
  * it is, never "Lot - Lot #26".
  */
+/** The longest a lot's name may be: short enough to sit on a lot card whole. */
+export const LOT_NAME_MAX = 12;
+
 export function lotTag(name: string | null | undefined, lotNumber?: string | null): string {
   const said = name?.trim() ?? '';
   if (/^lot\b/i.test(said)) return said;

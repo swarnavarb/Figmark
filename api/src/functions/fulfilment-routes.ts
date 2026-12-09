@@ -7,7 +7,7 @@ import { can } from '../../../shared/stores.js';
 import { TAGGED_ROLES, crewMayPress, crewSlots, hasArrived, photosFor, readyGated, supplierIdOf, withPhotoLines, type CrewRole } from '../../../shared/services.js';
 import { preLotRouteOf } from '../../../shared/templates.js';
 import {
-  atSellerYet, coarseStage, currentStepOf, lotNo, lotNumberFrom, normaliseSteps,
+  LOT_NAME_MAX, atSellerYet, coarseStage, currentStepOf, lotNo, lotNumberFrom, normaliseSteps,
   itemStepOn, joinIndexOf, lotOffset, renderStepText, routeJoinsLot, routeOf, stepTickKey, triggeredStep,
   type LotRoute, type RouteStep, type StageIcon, type StepSide, type StepTrigger, ticksOf
 } from '../../../shared/routes.js';
@@ -186,6 +186,8 @@ async function updateLotDetails(request: HttpRequest, _context: InvocationContex
   if (body.name !== undefined) {
     const name = body.name.trim();
     if (!name) return error(400, 'invalid_lot', 'A lot needs a name you will recognise.');
+    // Older, longer names stand until they are changed.
+    if (name !== lot.name && name.length > LOT_NAME_MAX) return error(400, 'invalid_lot', `Keep the lot's name to ${LOT_NAME_MAX} characters.`);
     lot.name = name;
   }
   if (body.description !== undefined) lot.description = body.description.trim();
@@ -348,6 +350,7 @@ export async function buildLot(
   // number beside it is only the tiebreak.
   const name = body.name?.trim();
   if (!name) return refuse(400, 'invalid_lot', 'Give this lot a name.');
+  if (name.length > LOT_NAME_MAX) return refuse(400, 'invalid_lot', `Keep the lot's name to ${LOT_NAME_MAX} characters.`);
 
   const originCountry = body.originCountry?.trim();
   const destinationCountry = body.destinationCountry?.trim();
