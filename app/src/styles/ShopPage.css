@@ -726,12 +726,6 @@ button.lpulse__chip:focus-visible { outline: 2px solid var(--accent); outline-of
 .stepwho__side--ok .stepwho__head > span { color: var(--ok); }
 .stepwho__side--wait .stepwho__head > span { color: var(--warn); }
 .stepwho__none { margin: 0; font-size: var(--t-xs); color: var(--text-faint); }
-.stepwho__people { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.stepwho__person { display: flex; align-items: center; gap: var(--s2); padding: var(--s2); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-2); }
-.stepwho__side--ok .stepwho__person { border-color: rgba(52, 211, 153, 0.3); }
-.stepwho__who { display: grid; min-width: 0; flex: 1; }
-.stepwho__who small { color: var(--text-dim); font-size: var(--t-xs); overflow-wrap: anywhere; }
-.stepwho__n { flex: none; min-width: 22px; padding: 0 6px; border-radius: var(--r-pill); background: var(--surface); font-family: var(--mono); font-size: var(--t-xs); text-align: center; }
 /* One order's money, in full. */
 .omoney { display: grid; gap: 0; margin: 0; }
 .omoney__line { display: flex; justify-content: space-between; gap: var(--s3); padding: var(--s2) 0; border-bottom: 1px solid var(--border); }

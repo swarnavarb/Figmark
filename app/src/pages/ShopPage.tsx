@@ -55,7 +55,7 @@ import { ALSO_SELLS_GROUPS, ALSO_SELLS_MAX, tagKey } from '@shared/shop-tags';
 import { SHOP_NAME_MAX } from '@shared/storefront';
 import type { BuyerReversalDetails, Listing, Lot, OrderPhoto, PhotoAudience, SellerPaymentDetails, SellerProfile, StoreManager } from '@shared/models';
 import { OrderPhotos } from '../components/OrderPhotos';
-import { PieceCount, pcs, pieceCount } from '../components/OrderItems';
+import { ItemsByBuyer, PieceCount, pcs, pieceCount } from '../components/OrderItems';
 import { RestockChoice } from '../components/RestockChoice';
 import { FreedSpotChoice, spotFor } from '../components/FreedSpotChoice';
 import { ConditionTag } from '../components/ConditionTag';
@@ -2861,20 +2861,7 @@ function StepWhoDialog({ label, rows, isDone, onClose }: {
       </h3>
       {groups.length === 0
         ? <p className="stepwho__none">{tone === 'ok' ? 'Nobody yet.' : 'Everyone is here.'}</p>
-        : (
-          <ul className="stepwho__people">
-            {groups.map((group) => (
-              <li key={group.key} className="stepwho__person">
-                <Avatar name={group.buyer.name} size={28} />
-                <span className="stepwho__who">
-                  <b>{group.buyer.name}</b>
-                  <small>{group.rows.map((row) => row.quantity > 1 ? `${row.itemName} ×${row.quantity}` : row.itemName).join(' · ')}</small>
-                </span>
-                {group.rows.length > 1 && <span className="stepwho__n">{group.rows.length}</span>}
-              </li>
-            ))}
-          </ul>
-        )}
+        : <ItemsByBuyer rows={groups.flatMap((group) => group.rows)} />}
     </section>
   );
   return (
