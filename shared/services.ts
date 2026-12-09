@@ -207,17 +207,23 @@ export interface CrewButton {
   courier?: boolean;
 }
 
-type CrewLot = Pick<Lot, 'route' | 'originCountry' | 'destinationCountry' | 'crew'>;
+type CrewLot = Pick<Lot, 'route' | 'originCountry' | 'destinationCountry' | 'crew' | 'handler'>;
 
 /**
  * Whether the seller clears each customer before the handler may dispatch.
  *
- * Always, for any order riding a lot: "Ready to dispatch" is the seller's
- * press - paid up, nothing still to add - and the handler holds the parcel
- * until it is made. It used to be a per-lot switch; it is not optional now.
+ * Whenever the lot has a domestic handler: "Ready to dispatch" is the
+ * seller's word to them - paid up, nothing still to add, send it - and the
+ * handler holds the parcel until it is said. A lot with no handler has
+ * nobody to tell: the seller dispatches it themselves, so there is no gate.
  */
-export function readyGated(lot: object | null | undefined): boolean {
-  return Boolean(lot);
+export function readyGated(lot: { handler?: Lot['handler'] } | null | undefined): boolean {
+  return hasHandler(lot);
+}
+
+/** Whether the seller has named a domestic handler on the lot, from the directory or by hand. */
+export function hasHandler(lot: { handler?: Lot['handler'] } | null | undefined): boolean {
+  return Boolean(lot?.handler && (lot.handler.handlerUserId || lot.handler.name?.trim()));
 }
 
 const placesOfLot = (lot: CrewLot) => ({ origin: lot.originCountry ?? null, destination: lot.destinationCountry ?? null });

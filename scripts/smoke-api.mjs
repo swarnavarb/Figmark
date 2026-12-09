@@ -6925,6 +6925,16 @@ await check('a handler works the India end, and no earlier', async () => {
   const early = await setCheckpoint(req({ headers: handlerAuth, params: { id: order.id }, body: { checkpoint: 'dispatched', on: true } }), ctx);
   assert.equal(early.status, 409, 'nothing goes out before the shop clears it');
   assert.equal((await setCheckpoint(req({ headers: auth, params: { id: order.id }, body: { checkpoint: 'ready_to_dispatch', on: true } }), ctx)).status, 200);
+  // The go-ahead is word to the handler, never news for the buyer.
+  {
+    const repo = await getRepository();
+    const full = await repo.getOrder(order.id);
+    const lot = await repo.getLot(full.sellerId, full.lotId);
+    const toHandler = await noticesFor(lot.handler.handlerUserId);
+    assert.ok(toHandler.some((n) => n.kind === 'ready_to_dispatch' && n.link.includes(lot.id)), 'the handler is told to dispatch');
+    const toBuyer = await noticesFor(full.buyerId);
+    assert.ok(!toBuyer.some((n) => /ready to dispatch/i.test(`${n.title} ${n.body}`)), 'the buyer is not told of the go-ahead');
+  }
   const sent = await setCheckpoint(req({ headers: handlerAuth, params: { id: order.id }, body: { checkpoint: 'dispatched', on: true } }), ctx);
   assert.equal(sent.status, 200, 'cleared, the handler dispatches it');
 

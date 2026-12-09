@@ -2093,7 +2093,7 @@ const ORDER_STATE_LABELS: Record<OrderState, string> = {
  * Nothing that answered a payment has been taken away. It is on the card now,
  * next to the rest of what the order needs.
  */
-export function Orders({ store, lotId, onChanged, onTracking }: {
+export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
   store: StoreAccess;
   /**
    * One lot's orders only, worked customer by customer - the lot's own
@@ -2105,6 +2105,8 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
   onChanged?: () => void;
   /** Where "check the items in" goes when this is drawn inside the lot. */
   onTracking?: () => void;
+  /** The lot's Crew, where a domestic handler is added - drawn inside the lot only. */
+  onCrew?: () => void;
 }) {
   const base = useShopBase();
   const [data, setData] = useState<SalesResponse | null>(null);
@@ -2581,6 +2583,7 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
               busy={busy !== null} working={customer.rows.some((row) => row.id === busy)}
               onReady={(ids, on) => void markReady(customer.rows.filter((row) => ids.includes(row.id)), on)}
               onLotTracking={() => (lotId ? setMovingLot(lotId) : onTracking?.())}
+              onCrew={onCrew}
               onToggle={(open) => setOpenOverride((current) => ({ ...current, [customer.key]: open }))}>
               {customer.rows.map((row, index) => card(row, customer.start + index))}
             </CustomerOrders>
@@ -3154,7 +3157,7 @@ function travelsWithLot(row: SaleRow): boolean {
   return !isClosed(row) && !row.canReject && nextStopIsLot(row.serial);
 }
 
-function CustomerOrders({ customer, shopName, open, needsAnswer, onToggle, busy, working = false, onReady, onLotTracking, children }: {
+function CustomerOrders({ customer, shopName, open, needsAnswer, onToggle, busy, working = false, onReady, onLotTracking, onCrew, children }: {
   customer: CustomerGroup;
   /** Printed at the top of the customer's packing slip. */
   shopName: string;
@@ -3168,6 +3171,8 @@ function CustomerOrders({ customer, shopName, open, needsAnswer, onToggle, busy,
   onReady: (ids: string[], on: boolean) => void;
   /** The lot's Tracking, where the crate is moved. */
   onLotTracking: () => void;
+  /** The lot's Crew, where a handler is added. */
+  onCrew?: () => void;
   children: ReactNode;
 }) {
   const { buyer, rows } = customer;
@@ -3271,7 +3276,7 @@ function CustomerOrders({ customer, shopName, open, needsAnswer, onToggle, busy,
             </AwayLine>
           )}
           {toGo.length > 0 && toGo.some((row) => row.arrived || row.readyAt) && (
-            <ReadyPanel rows={toGo} buyerName={buyer.name} busy={busy} working={working} onReady={onReady} />
+            <ReadyPanel rows={toGo} buyerName={buyer.name} busy={busy} working={working} onReady={onReady} onAddHandler={onCrew} />
           )}
           {/* Then their orders, in a tray of their own under the customer. */}
           <div className="ocust__orders">
@@ -3285,7 +3290,8 @@ function CustomerOrders({ customer, shopName, open, needsAnswer, onToggle, busy,
 
 /** Where one order stands on its customer's Ready to dispatch, as a chip on its card. */
 function ReadyChip({ row }: { row: SaleRow }) {
-  if (readyable([row]).length === 0) return null;
+  // No handler on the lot: no Ready to dispatch, so nothing is held for it.
+  if (readyable([row]).length === 0 || !row.lotCrew?.readyGate) return null;
   const [tone, text] = row.readyAt ? ['ok', 'Ready'] : !row.arrived ? ['away', 'Not arrived'] : ['held', 'Held'];
   return <span className={`readychip readychip--${tone}`} title={row.readyAt ? 'Cleared to dispatch' : !row.arrived ? 'Still on its way to the destination' : 'Not cleared to dispatch yet'}>{text}</span>;
 }
@@ -5454,8 +5460,8 @@ function Lots({ store, spotlightNew = false }: { store: StoreAccess; spotlightNe
       {notice && <p className="notice notice--ok" role="status">{notice}</p>}
       <Later>
         <LotDetail lotId={openId} onBack={() => { setNotice(null); setOpenId(null); void load(); }}
-          customers={({ onChanged, onTracking }) => (
-            <Orders store={store} lotId={openId} onChanged={onChanged} onTracking={onTracking} />
+          customers={({ onChanged, onTracking, onCrew }) => (
+            <Orders store={store} lotId={openId} onChanged={onChanged} onTracking={onTracking} onCrew={onCrew} />
           )} />
       </Later>
       </>

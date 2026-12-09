@@ -561,7 +561,12 @@ async function stepLot(request: HttpRequest, _context: InvocationContext) {
     kind: 'lot_moved',
     title: `${capital(items)} from ${shop}: ${renderStepText(step.name, vars)}`,
     body: `Travelling with ${lotTag(lot.name)}. Tap to see where it is.`,
-  }), { except: lot.sellerId, notBefore: event.undoUntil, undoId: event.undoId, track: lot.id });
+  }), {
+    except: lot.sellerId, notBefore: event.undoUntil, undoId: event.undoId,
+    /* Progress folds into one row per lot, the latest step on top; a step
+       taken back is a row of its own, so it never hides the news before it. */
+    ...(backFrom ? {} : { track: lot.id }),
+  });
 
   return json(200, {
     lot: updated,
@@ -1143,7 +1148,11 @@ async function stepItem(request: HttpRequest, _context: InvocationContext) {
     kind: 'lot_moved',
     title: moving && route ? `${capital(items)} from ${shop}: ${renderStepText(route.steps[target]!.name, vars)}` : `${shop} posted an update on ${items}`,
     body: note ?? 'It moved on. Tap to see where it is.',
-  }), { except: order.sellerId, notBefore: event.undoUntil, undoId: event.undoId, track: order.lotId ?? order.id });
+  }), {
+    except: order.sellerId, notBefore: event.undoUntil, undoId: event.undoId,
+    // A take-back is a row of its own: folded in, it hid the progress before it.
+    ...(backFrom ? {} : { track: order.lotId ?? order.id }),
+  });
 
   return json(200, {
     order: updated,
