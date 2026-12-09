@@ -91,7 +91,7 @@ function oneEach(rows: readonly AppNotification[]): AppNotification[] {
  * with them. A warning is one: it links to the purchases page the person may
  * already be on, and has to be read to count as seen.
  */
-const ASKS = new Set<string>(['preorder_offer', 'preorder_decide', 'behaviour_warning', 'behaviour_review']);
+const ASKS = new Set<string>(['preorder_offer', 'preorder_decide', 'behaviour_warning', 'behaviour_review', 'payment_reminder', 'ready_to_dispatch']);
 
 /** Kinds read in full in the bell: a warning's what-to-do and what-can-follow is the point of it. */
 const WHOLE = new Set<string>(['behaviour_warning', 'behaviour_review']);

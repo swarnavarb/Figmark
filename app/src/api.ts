@@ -3911,7 +3911,9 @@ export const api = {
     post<{ sent: true; via: 'message' | 'bell'; thread: string | null }>('/orders/payment-reminder', { orderIds, ...(text ? { text } : {}) }),
   /** What the reminder would say, without sending it: for the seller to read and edit first. */
   paymentReminderDraft: (orderIds: string[]) =>
-    post<{ draft: true; text: string; button: { label: string }; owedMinor: number; currency: string; via: 'message' | 'bell'; tooSoon: boolean }>(
+    post<{ draft: true; text: string; button: { label: string }; owedMinor: number; currency: string; via: 'message' | 'bell'; tooSoon: boolean;
+      /** The buyer's number (E.164, or null) and the page the pay button opens, for Send + WhatsApp. */
+      whatsapp?: { phone: string | null; payPath: string } }>(
       '/orders/payment-reminder', { orderIds, draft: true }),
   /** The same tick on several orders in one request; each one refused is listed with why. */
   setCheckpoints: (orderIds: readonly string[], checkpoint: OrderCheckpoint | string, on: boolean) =>

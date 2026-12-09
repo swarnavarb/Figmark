@@ -1063,7 +1063,7 @@ export function LotDetail({ lotId, onBack, customers }: {
    * cards, so the two screens draw one card and not two. Without it the
    * section falls back to the packing board.
    */
-  customers?: (ctx: { onChanged: () => void; onTracking: () => void }) => ReactNode;
+  customers?: (ctx: { onChanged: () => void; onTracking: () => void; onCrew: () => void }) => ReactNode;
 }) {
   const [data, setData] = useState<LotContents | null>(null);
   const offerUndo = useUndo();
@@ -1665,7 +1665,7 @@ export function LotDetail({ lotId, onBack, customers }: {
         <div className="stack">
           {customers
             ? <Fragment key={joined}>
-                {customers({ onChanged: () => void load(), onTracking: goMove })}
+                {customers({ onChanged: () => void load(), onTracking: goMove, onCrew: () => setSection('crew') })}
               </Fragment>
             : people
               ? <LotPeople board={people} onChanged={setPeople} onError={setError} />

@@ -92,6 +92,7 @@ const CATEGORY_OF: Record<NotificationKind, NotificationCategory> = {
   drop_soon: 'drops',
 
   lot_moved: 'orders',
+  ready_to_dispatch: 'orders',
   listing_fix: 'orders',
   offer_applied: 'orders',
   offer_changed: 'orders',
@@ -105,6 +106,7 @@ const CATEGORY_OF: Record<NotificationKind, NotificationCategory> = {
   commission: 'orders',
   coach_brief: 'orders',
 
+  payment_reminder: 'payments',
   payment_claimed: 'payments',
   payment_received: 'payments',
   payment_released: 'payments',
