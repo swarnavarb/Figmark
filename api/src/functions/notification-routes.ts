@@ -5,6 +5,8 @@ import {
 } from '../../../shared/notifications.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
+import { badgeIdOf, badgePagePath } from '../play.js';
+import { BADGE_META, SALE_MILESTONES } from '../../../shared/play.js';
 import { isVisibleNotice, sendHeldPushesSoon } from '../push.js';
 import { whatsappUpdatesAllowed, whatsappUpdatesEnabled } from '../whatsapp-updates.js';
 import { error, handler, json } from './http.js';
@@ -57,6 +59,12 @@ function oneEach(rows: readonly Notification[]): Notification[] {
     }
   }
   return out;
+}
+
+/** "New badge: 🛍️ First sale" sent when sales badges still lived in the wallet. */
+function isOldSaleBadgeNews(row: Notification): boolean {
+  if (row.kind !== 'prize_won' || row.link !== '/wallet' || !row.title.startsWith('New badge:')) return false;
+  return SALE_MILESTONES.some((step) => row.title.endsWith(BADGE_META[step.kind].label)) || /\b100 sales$/.test(row.title);
 }
 
 function wire(row: Notification) {
@@ -193,6 +201,14 @@ async function list(request: HttpRequest, _context: InvocationContext) {
     if (pass === SCAN_PASSES - 1) more = true;
   }
   const nextBefore = more ? resume : null;
+
+  // A sales badge's news from before it moved to the shop's page pointed at the
+  // wallet; it opens the shop's page with the badge up close, like news since.
+  if (page.some(isOldSaleBadgeNews)) {
+    const shopHandle = (await repository.getUserById(user.id))?.sellerProfile?.username;
+    const to = badgePagePath(shopHandle, badgeIdOf('first_sale'));
+    if (to) for (const row of page) if (isOldSaleBadgeNews(row)) row.link = to;
+  }
 
   return json(200, {
     notifications: page

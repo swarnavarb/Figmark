@@ -348,7 +348,7 @@ function RatingPart({ icon, title, sub, part }: {
  * both the same way. `how` is the "How levels work" body: a shop's carries
  * where every point came from.
  */
-export function HonoursCard({ level, title, progress, line, stickers, whose = 'theirs', how, note, page = null }: {
+export function HonoursCard({ level, title, progress, line, stickers, whose = 'theirs', how, note, page = null, lead = null }: {
   level: number;
   title: string;
   progress: number;
@@ -362,6 +362,8 @@ export function HonoursCard({ level, title, progress, line, stickers, whose = 't
   note?: ReactNode;
   /** Whose page, so an earned honour can be shared from its sheet. */
   page?: HonourPage | null;
+  /** Shown first in the honours row: a shop's sales badge. */
+  lead?: ReactNode;
 }) {
   const [open, setOpen] = useState<StickerView | null>(null);
   const [showcase, setShowcase] = useState(false);
@@ -383,8 +385,9 @@ export function HonoursCard({ level, title, progress, line, stickers, whose = 't
         </button>
       </div>
       <h3 className="slevel__bartitle"><Glyph name="crown" size={14} /> Honours</h3>
-      {stickers.length > 0 && (
+      {(stickers.length > 0 || lead) && (
         <div className="qstickers qstickers--row slevel__stickers" role="group" aria-label="Honours" tabIndex={0}>
+          {lead}
           {sorted.map((sticker) => <Sticker key={sticker.id} sticker={sticker} onOpen={() => setOpen(sticker)} />)}
         </div>
       )}
@@ -413,14 +416,16 @@ export const LEVELS_EXPLAINED = (
   </p>
 );
 
-export function StoreLevelCard({ level, stickers, page = null, whose = 'theirs' }: {
+export function StoreLevelCard({ level, stickers, page = null, whose = 'theirs', lead = null }: {
   level: StoreLevel;
   stickers: StickerView[];
   page?: HonourPage | null;
   whose?: 'mine' | 'theirs';
+  /** First in the honours row: the shop's sales badge. */
+  lead?: ReactNode;
 }) {
   return (
-    <HonoursCard level={level.level} title={level.title} progress={level.progress} stickers={stickers} page={page} whose={whose}
+    <HonoursCard level={level.level} title={level.title} progress={level.progress} stickers={stickers} page={page} whose={whose} lead={lead}
       line={level.next === null ? `${level.points} points · top level` : `${level.points} points · ${level.next - level.points} to level ${level.level + 1}`}
       how={(
         <>

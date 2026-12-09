@@ -141,6 +141,14 @@ function Storefront({ data, isMe, onFollow, reload, onPulse }: {
   const saleBadge = topSaleBadge(data.gameBadges ?? []);
   const saleStep = saleBadge ? saleStepOf(saleBadge) : null;
   const { asked, open: openBadge, close: closeBadge } = useBadgeParam(data.gameBadges ?? []);
+  // Opened from the news of a badge: bring the level card, where it sits, into view under the popup.
+  const levelRef = useRef<HTMLDivElement>(null);
+  const arrivedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!asked || arrivedFor.current === asked.id) return;
+    arrivedFor.current = asked.id;
+    levelRef.current?.scrollIntoView({ block: 'center' });
+  }, [asked]);
   // Live items as the Buy tab shows them: rarity, saves, the lot.
   const [live, setLive] = useState<Map<string, FeedListing>>(new Map());
   useEffect(() => {
@@ -230,19 +238,6 @@ function Storefront({ data, isMe, onFollow, reload, onPulse }: {
           </div>
         )}
 
-        {/* The shop's sales badge: one, at the step it reached - First sale, 10th sale, up to Diamond. */}
-        {saleBadge && saleStep && (
-          <div className="chips chips--tight" aria-label="Sales badge">
-            <button type="button" className="salebadge" onClick={() => openBadge(saleBadge.id)}
-              aria-label={`${BADGE_META[saleBadge.kind].label}, ${SALE_TIER_NAMES[saleStep.tier - 1]} sales badge. Open it`}>
-              <span className={`qsticker__hex qhue--coral qtier--${saleStep.tier}`}>
-                <span className="salebadge__emoji" aria-hidden="true">{BADGE_META[saleBadge.kind].emoji}</span>
-              </span>
-              <b>{BADGE_META[saleBadge.kind].label}</b>
-              <small className={`qtiertext--${saleStep.tier}`}>{SALE_TIER_NAMES[saleStep.tier - 1]}</small>
-            </button>
-          </div>
-        )}
         {asked && (
           <BadgeDialog badge={asked} isMe={isMe} salesCount={data.salesCount ?? null}
             owner={{ handle: data.handle, name: data.displayName, isStore: true }} onClose={closeBadge} />
@@ -302,9 +297,24 @@ function Storefront({ data, isMe, onFollow, reload, onPulse }: {
 
         <RatingSlab rating={data.rating} side="store" onOpen={() => setRatingOpen(true)} />
 
+        {/* Level and honours, with the shop's sales badge first among them: one
+            badge at the step it reached - First sale, 10th sale, up to Diamond.
+            The news of a badge lands here, scrolled to, with it open. */}
         {data.level && (
-          <StoreLevelCard level={data.level} stickers={data.stickers} whose={isMe ? 'mine' : 'theirs'}
-            page={{ handle: data.handle, name: data.displayName }} />
+          <div ref={levelRef} className="storefront__level">
+            <StoreLevelCard level={data.level} stickers={data.stickers} whose={isMe ? 'mine' : 'theirs'}
+              page={{ handle: data.handle, name: data.displayName }}
+              lead={saleBadge && saleStep ? (
+                <button type="button" className="qsticker qsticker--tap" onClick={() => openBadge(saleBadge.id)}
+                  aria-label={`${BADGE_META[saleBadge.kind].label}, ${SALE_TIER_NAMES[saleStep.tier - 1]} sales badge. Open it`}>
+                  <span className={`qsticker__hex qhue--coral qtier--${saleStep.tier}`}>
+                    <span className="salebadge__emoji" aria-hidden="true">{BADGE_META[saleBadge.kind].emoji}</span>
+                  </span>
+                  <span className="qsticker__name">{BADGE_META[saleBadge.kind].label}</span>
+                  <span className={`qsticker__tier qsticker__tier--${saleStep.tier}`}>{SALE_TIER_NAMES[saleStep.tier - 1]}</span>
+                </button>
+              ) : null} />
+          </div>
         )}
 
         <div className="tabs" style={{ marginTop: 16 }}>
