@@ -95,8 +95,13 @@ export function shortenWords(text: string, words: RouteWords = current): string 
  * step was once stored as "China / international warehouse" on every order
  * placed with it - read as the tag, so those orders say the same.
  */
+/** The old built-in "China / international warehouse" as the `{origin}` tag it now is. */
+export function tagOldWarehouse(text: string): string {
+  return text.replace(/\bChina\s*\/\s*international\s+(warehouse|WH)\b/gi, '{origin} $1');
+}
+
 export function placeWarehouse(text: string, origin: string | null | undefined): string {
-  const tagged = text.replace(/\bChina\s*\/\s*international\s+(warehouse|WH)\b/gi, '{origin} $1');
+  const tagged = tagOldWarehouse(text);
   if (origin?.trim()) return tagged;
   return tagged.replace(/(?:\bthe\s+)?'?\{origin\}'?(?=\s+(?:warehouse|WH)\b)/gi, 'international');
 }

@@ -5,7 +5,7 @@ import { DaysChip } from './StepDays';
 import type { LotStage } from '@shared/enums';
 import type { StageEvent } from '@shared/models';
 import {
-  joinIndexOf, leaveIndexOf, renderStepText, sideOf, stepForStage, stepStateAt, waitMessageFor, type RouteStep, type StageIcon, lotNo,
+  joinIndexOf, leaveIndexOf, renderStepText, sideOf, stepNameKey, stepForStage, stepStateAt, waitMessageFor, type RouteStep, type StageIcon, lotNo,
 } from '@shared/routes';
 import { trackingSearchUrl } from '@shared/tracking-links';
 import { formatDateOrdinal } from '../format';
@@ -296,7 +296,7 @@ export function Ladder({
                         )}
                       </span>
                       {/* The seller's photo of this press, beside the very line it belongs to. */}
-                      {event.photo && <StepPhotoThumb photo={event.photo} label={`Photo: ${event.step ?? step.name}`} />}
+                      {event.photo && <StepPhotoThumb photo={event.photo} label={`Photo: ${renderStepText(event.step ?? step.name, vars ?? {})}`} />}
                       <span className="ladder__note-when">{when(event.enteredAt)}</span>
                     </span>
                   )
@@ -446,7 +446,9 @@ function partStarts(steps: RouteStep[], zones?: { join: number; leave: number })
  */
 function notesByStep(steps: RouteStep[], history: StageEvent[], current: number): Map<number, StageEvent[]> {
   const index = new Map<string, number>();
-  steps.forEach((step, at) => { if (!index.has(step.name)) index.set(step.name, at); });
+  /* By key, not the exact name: an event filed under a step's older wording
+     still belongs to that rung. */
+  steps.forEach((step, at) => { const key = stepNameKey(step.name); if (!index.has(key)) index.set(key, at); });
 
   /*
    * Walked in the order things happened, not the order they were stored.
@@ -465,7 +467,7 @@ function notesByStep(steps: RouteStep[], history: StageEvent[], current: number)
   let reached = -1;
   const out = new Map<number, StageEvent[]>();
   for (const { event } of ordered) {
-    const named = event.step ? index.get(event.step) : undefined;
+    const named = event.step ? index.get(stepNameKey(event.step)) : undefined;
     if (named !== undefined) reached = Math.max(reached, named);
     if (!event.note && !event.trackingId && !event.shipper && !isLotEvent(event)) continue;
     let at = named ?? Math.max(stepForStage({ steps }, event.stage as LotStage), reached);

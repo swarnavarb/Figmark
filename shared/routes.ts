@@ -1,7 +1,7 @@
 import { LOT_STAGES, LOT_STAGE_LABELS, ORDER_CHECKPOINTS, type LotStage, type OrderCheckpoint } from './enums.js';
 import type { BaseDocument, Lot } from './models.js';
 import { COUNTRIES, countryFlag } from './countries.js';
-import { placeWarehouse, renderButtonText } from './route-words.js';
+import { placeWarehouse, renderButtonText, tagOldWarehouse } from './route-words.js';
 
 /**
  * A route is the list of steps a lot travels through.
@@ -196,7 +196,8 @@ export function cleanTypicalDays(value: unknown): number | undefined {
 
 /** A step's name as two lots would both write it: case and spacing do not make it another step. */
 export function stepNameKey(name: string): string {
-  return name.trim().toLowerCase().replace(/\s+/g, ' ');
+  /* Events stored under the old built-in name still belong to its rung. */
+  return tagOldWarehouse(name).trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
 /**
