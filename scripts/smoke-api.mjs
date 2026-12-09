@@ -957,7 +957,7 @@ console.log('\nshipment lots');
 const lot = await createLot(req({
   headers: auth,
   body: {
-    name: 'Test consignment', description: 'smoke',
+    name: 'Test consign', description: 'smoke',
     origin: 'Guangzhou, CN',
     supplierName: 'Baiyun Hobby', supplierContact: 'wechat: baiyun', supplierReference: 'BH-1',
     estimatedDispatchAt: new Date(Date.now() + 6e8).toISOString(), forwarderName: 'Test Freight',
@@ -1004,7 +1004,7 @@ await check('a lot needs both an origin and a destination country', async () => 
   assert.equal(badCountry.status, 400);
 
   const ok = await createLotHandler(req({
-    headers: auth, body: { name: 'Good countries', originCountry: 'Vietnam', destinationCountry: 'United Arab Emirates', ...standardRoute },
+    headers: auth, body: { name: 'Good lands', originCountry: 'Vietnam', destinationCountry: 'United Arab Emirates', ...standardRoute },
   }), ctx);
   assert.equal(ok.status, 201);
   assert.equal(ok.jsonBody.lot.originCountry, 'Vietnam');
@@ -1015,10 +1015,14 @@ await check('every detail can be corrected afterwards', async () => {
   const id = lot.jsonBody.lot.id;
   const edited = await updateLotDetails(req({
     headers: auth, params: { id },
-    body: { name: 'Renamed consignment', origin: 'Yiwu, CN', supplierName: 'Yiwu Trading' },
+    body: { name: 'Renamed lot', origin: 'Yiwu, CN', supplierName: 'Yiwu Trading' },
   }), ctx);
   assert.equal(edited.status, 200);
-  assert.equal(edited.jsonBody.lot.name, 'Renamed consignment');
+  assert.equal(edited.jsonBody.lot.name, 'Renamed lot');
+  const tooLong = await updateLotDetails(req({ headers: auth, params: { id }, body: { name: 'Thirteen char' } }), ctx);
+  assert.equal(tooLong.status, 400, 'a lot name is 12 characters at most');
+  const tooLongNew = await createLot(req({ headers: auth, body: { name: 'Thirteen char' } }), ctx);
+  assert.equal(tooLongNew.status, 400, 'and a new lot is held to the same');
   assert.equal(edited.jsonBody.lot.origin, 'Yiwu, CN');
   assert.equal(edited.jsonBody.lot.supplier.name, 'Yiwu Trading');
   // Untouched keys stay as they were: editing the origin must not blank notes.
@@ -1034,7 +1038,7 @@ await check('every detail can be corrected afterwards', async () => {
   assert.equal(tagged.status, 200, JSON.stringify(tagged.jsonBody));
   assert.equal(tagged.jsonBody.lot.supplier.supplierUserId, 'usr_tokyoline');
   assert.equal(tagged.jsonBody.lot.supplier.contact, 'wechat: yiwu');
-  assert.equal(tagged.jsonBody.lot.name, 'Renamed consignment', 'and naming one renames nothing');
+  assert.equal(tagged.jsonBody.lot.name, 'Renamed lot', 'and naming one renames nothing');
 
   // A handle nobody answers to is refused rather than silently dropped: a tag
   // that quietly did nothing is worse than one that failed.
@@ -1220,7 +1224,7 @@ await check("the buyer's order view never names the lot", async () => {
   const orders = (await myActivity(req({ headers: { authorization: `Bearer ${buyer.jsonBody.token}` } }), ctx)).jsonBody.orders;
   const view = (await orderTracking(req({ headers: { authorization: `Bearer ${buyer.jsonBody.token}` }, params: { id: orders[0].id } }), ctx)).jsonBody;
   assert.ok(!('lot' in view), 'no lot object');
-  assert.ok(!JSON.stringify(view).includes('Test consignment'), 'the lot name must not leak');
+  assert.ok(!JSON.stringify(view).includes('Test consign'), 'the lot name must not leak');
   // But the two facts it does contribute are present.
   assert.ok('trackingReference' in view && 'estimatedDispatchAt' in view);
 });
@@ -7683,7 +7687,7 @@ await check('a lot closes itself once every piece in it is marked delivered', as
   }), ctx)).jsonBody.order;
 
   const lot = (await createLot(req({
-    headers: auth, body: { name: 'Two to deliver', origin: 'Guangzhou, CN' },
+    headers: auth, body: { name: 'Two to send', origin: 'Guangzhou, CN' },
   }), ctx)).jsonBody.lot;
   await assignOrderToLot(req({ headers: auth, params: { id: orderA.id }, body: { lotId: lot.id } }), ctx);
   await assignOrderToLot(req({ headers: auth, params: { id: orderB.id }, body: { lotId: lot.id } }), ctx);
@@ -8089,7 +8093,7 @@ await check('one order, one move: a lot opened and the order filed into it', asy
     headers: auth, params: { id: templatedOrder.id },
     body: {
       newLot: {
-        name: 'Opened from an order', origin: 'Guangzhou, CN', originCountry: 'China', destinationCountry: 'India',
+        name: 'From order', origin: 'Guangzhou, CN', originCountry: 'China', destinationCountry: 'India',
         ...standardRoute,
       },
     },
@@ -8133,7 +8137,7 @@ await check('an item bought into a lot says so before it says anything else', as
   // shipment it travels with - not "added to a lot" halfway down a ladder it
   // was never off.
   const lot = await createLot(req({
-    headers: auth, body: { name: 'Listed against this one', origin: 'Guangzhou, CN' },
+    headers: auth, body: { name: 'Listed lot', origin: 'Guangzhou, CN' },
   }), ctx);
   const lotId = lot.jsonBody.lot.id;
 
@@ -8150,7 +8154,7 @@ await check('an item bought into a lot says so before it says anything else', as
   const history = placed.jsonBody.order.stageHistory;
   assert.equal(history[0].kind, 'joined', 'the lot comes first');
   assert.equal(history[0].lot.id, lotId);
-  assert.equal(history[0].lot.name, 'Listed against this one');
+  assert.equal(history[0].lot.name, 'Listed lot');
   assert.ok(history[0].lot.number);
   assert.equal(history[1].note, 'Order placed.', 'and the order after it');
 
@@ -8159,14 +8163,14 @@ await check('an item bought into a lot says so before it says anything else', as
     headers: buyer.headers, params: { id: placed.jsonBody.order.id },
   }), ctx)).jsonBody;
   assert.equal(tracking.order.stageHistory[0].kind, 'joined');
-  assert.equal(tracking.route.lotName, 'Listed against this one');
+  assert.equal(tracking.route.lotName, 'Listed lot');
 });
 
 await check('an item can be moved to another lot, and the timeline says so', async () => {
   // A piece misses the cut-off and rides the next run. It used to be refused,
   // and the only way to do it was to tell the buyer nothing.
   const first = await createLot(req({
-    headers: auth, body: { name: 'Missed the cut-off', origin: 'Guangzhou, CN' },
+    headers: auth, body: { name: 'Missed cut', origin: 'Guangzhou, CN' },
   }), ctx);
   const second = await createLot(req({
     headers: auth, body: { name: 'The next run', origin: 'Guangzhou, CN' },
@@ -8195,7 +8199,7 @@ await check('an item can be moved to another lot, and the timeline says so', asy
   const event = moved.jsonBody.order.stageHistory.at(-1);
   assert.equal(event.kind, 'moved');
   assert.equal(event.lot.name, 'The next run');
-  assert.equal(event.from.name, 'Missed the cut-off', 'and where it came from');
+  assert.equal(event.from.name, 'Missed cut', 'and where it came from');
 
   // Both lots are on the buyer's record, in the order they happened, so the
   // move reads as a move rather than as the first lot quietly disappearing.
@@ -8203,7 +8207,7 @@ await check('an item can be moved to another lot, and the timeline says so', asy
     headers: buyer.headers, params: { id: order.id },
   }), ctx)).jsonBody;
   const lots = tracking.order.stageHistory.filter((row) => row.kind === 'joined' || row.kind === 'moved');
-  assert.deepEqual(lots.map((row) => row.lot.name), ['Missed the cut-off', 'The next run']);
+  assert.deepEqual(lots.map((row) => row.lot.name), ['Missed cut', 'The next run']);
   assert.equal(tracking.route.lotName, 'The next run');
 
   // It is off the first lot's manifest and on the second's.
@@ -8245,7 +8249,7 @@ await check('the warehouse tick stops at the hand-over, not past it', async () =
   }), ctx);
   const lot = await createLot(req({
     headers: auth,
-    body: { name: 'Hand-over lot', origin: 'Guangzhou, CN', routeId: route.jsonBody.route.id },
+    body: { name: 'Handover lot', origin: 'Guangzhou, CN', routeId: route.jsonBody.route.id },
   }), ctx);
 
   const listing = await createListing(req({
@@ -8448,7 +8452,7 @@ await check('an item counted into the warehouse has done it, and says so', async
   // Filed into a lot afterwards: the join is recorded where the item was, so
   // "travelling with" falls after the arrival rather than above it.
   const lot = await createLot(req({
-    headers: auth, body: { name: 'Takes counted items', origin: 'Guangzhou, CN' },
+    headers: auth, body: { name: 'Counted lot', origin: 'Guangzhou, CN' },
   }), ctx);
   await assignOrderToLot(req({
     headers: auth, params: { id: order.id }, body: { lotId: lot.jsonBody.lot.id },
@@ -8492,7 +8496,7 @@ await check('a button the shop already presses writes the buyer\'s tracking', as
 
   const lot = await createLot(req({
     headers: auth,
-    body: { name: 'Triggered run', origin: 'Guangzhou, CN', routeId: route.jsonBody.route.id },
+    body: { name: 'Trigger run', origin: 'Guangzhou, CN', routeId: route.jsonBody.route.id },
   }), ctx);
   const lotId = lot.jsonBody.lot.id;
   const listing = await createListing(req({
@@ -11537,7 +11541,7 @@ await check('direct and protected buyers in one lot go through the same unpack-a
   assert.equal(direct.order.hold.state, 'none');
   assert.equal(guarded.order.hold.state, 'held');
 
-  const lot = (await createLot(req({ headers: auth, body: { name: 'Mixed payments' } }), ctx)).jsonBody.lot;
+  const lot = (await createLot(req({ headers: auth, body: { name: 'Mixed pay' } }), ctx)).jsonBody.lot;
   for (const { order } of [direct, guarded]) {
     await assignOrderToLot(req({ headers: auth, params: { id: order.id }, body: { lotId: lot.id } }), ctx);
   }
@@ -12440,7 +12444,7 @@ await check('an edited route reaches the lots on it only when the seller says so
   }), ctx);
   assert.equal(made.status, 201, JSON.stringify(made.jsonBody));
   const route = made.jsonBody.route;
-  const lot = (await createLot(req({ headers: auth, body: { name: 'Rides the edit', routeId: route.id } }), ctx)).jsonBody.lot;
+  const lot = (await createLot(req({ headers: auth, body: { name: 'Rides edit', routeId: route.id } }), ctx)).jsonBody.lot;
   const listing = (await createListing(req({
     headers: auth, body: { title: 'On an edited route', priceMinor: 4_000, sourcing: 'import' },
   }), ctx)).jsonBody.listing;
@@ -12677,10 +12681,10 @@ await check('a route that never joins a lot cannot be given to one', async () =>
   assert.ok(courier, 'a preset that never joins a lot exists');
   const saved = await saveRoute(req({ headers: auth, body: { name: 'Courier only', steps: courier.steps } }), ctx);
   assert.equal(saved.status, 201, JSON.stringify(saved.jsonBody));
-  const refused = await createLot(req({ headers: auth, body: { name: 'Nothing to move', routeId: saved.jsonBody.route.id } }), ctx);
+  const refused = await createLot(req({ headers: auth, body: { name: 'Nothing here', routeId: saved.jsonBody.route.id } }), ctx);
   assert.equal(refused.status, 400);
   assert.equal(refused.jsonBody.error, 'invalid_route');
-  const open = (await createLot(req({ headers: auth, body: { name: 'Rerouted to nothing' } }), ctx)).jsonBody.lot;
+  const open = (await createLot(req({ headers: auth, body: { name: 'Reroute none' } }), ctx)).jsonBody.lot;
   const rerouted = await setLotRoute(req({ headers: auth, params: { id: open.id }, body: { routeId: saved.jsonBody.route.id } }), ctx);
   assert.equal(rerouted.status, 400);
 });
@@ -12728,7 +12732,7 @@ await check('a lot still filling will not move until it is closed, and a close u
 });
 
 await check('a reopen is held for three minutes and can be taken back, and a moved lot reopens once stepped back', async () => {
-  const lot = (await createLot(req({ headers: auth, body: { name: 'Lot open again' } }), ctx)).jsonBody.lot;
+  const lot = (await createLot(req({ headers: auth, body: { name: 'Open again' } }), ctx)).jsonBody.lot;
   const board = (await lotContents(req({ headers: auth, params: { id: lot.id } }), ctx)).jsonBody;
   const first = board.route.offset;
   // Closed and settled before the window opens, so the reopen is the news.
@@ -12874,7 +12878,7 @@ await check('a team member holds the rights they were given, and no more', async
 });
 
 await check('booking a store on a lot is instant, or a request the forwarder answers', async () => {
-  const lot = (await createLot(req({ headers: auth, body: { name: 'Booked on Pearl' } }), ctx)).jsonBody.lot;
+  const lot = (await createLot(req({ headers: auth, body: { name: 'Pearl booked' } }), ctx)).jsonBody.lot;
   const options = (await lotForwarderOptions(req({ headers: auth, params: { id: lot.id } }), ctx)).jsonBody;
   const pearl = options.stores.find((row) => row.name === 'Pearl River Freight');
   assert.ok(pearl, 'approved stores are bookable');
@@ -13865,7 +13869,7 @@ console.log('\nshop tags');
 }
 
 await check('one request ticks a whole parcel, and says which did not land', async () => {
-  const lot = (await createLot(req({ headers: auth, body: { name: 'Batch tick lot' } }), ctx)).jsonBody.lot;
+  const lot = (await createLot(req({ headers: auth, body: { name: 'Batch ticks' } }), ctx)).jsonBody.lot;
   const buyer = await newBuyer('Batch Buyer');
   const placed = [];
   for (const title of ['Batch one', 'Batch two']) {

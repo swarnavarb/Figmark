@@ -33,8 +33,8 @@ export const pcs = (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`;
 export const orderCode = (id: string) => `#${id.slice(-8).toUpperCase()}`;
 
 /** The order's reference as a small chip, for beside a title. */
-export function OrderCode({ id, className = '' }: { id: string; className?: string }) {
-  return <span className={`ordercode ${className}`.trim()} title="Order reference">{orderCode(id)}</span>;
+export function OrderCode({ id, className = '', labelled = false }: { id: string; className?: string; labelled?: boolean }) {
+  return <span className={`ordercode ${className}`.trim()} title="Order ID">{labelled && 'Order ID '}{orderCode(id)}</span>;
 }
 
 /** The size a picture shows at once it has loaded, for cutting a box out of it. */
@@ -187,9 +187,7 @@ export function ItemsByBuyer({ rows, named = true }: { rows: readonly SaleRow[];
               return (
                 <div key={row.id} className="oitems__order" style={{ '--i': index } as CSSProperties}>
                   <h4 className="oitems__orderhead">
-                    <OrderCode id={row.id} />
-                    {/* A one-piece order's name is the piece's, shown just below. */}
-                    <span className="oitems__ordername">{lines.length === 1 && lines[0]!.title === row.itemName ? '' : row.itemName}</span>
+                    <OrderCode id={row.id} labelled />
                     <small>{pcs(lineCount(lines))}</small>
                   </h4>
                   <ul className="oitems__list">
