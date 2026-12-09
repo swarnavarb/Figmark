@@ -103,7 +103,7 @@ export const BUILT_IN_PRE_LOT_ROUTE: LotRoute = {
     { id: 'pre_placed', name: 'Order placed', description: '', position: 0 },
     {
       id: 'pre_warehouse',
-      name: 'Received at China / international warehouse',
+      name: 'Received at {origin} warehouse',
       description: '',
       position: 1,
     },
