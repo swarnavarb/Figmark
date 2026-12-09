@@ -55,7 +55,7 @@ import { ALSO_SELLS_GROUPS, ALSO_SELLS_MAX, tagKey } from '@shared/shop-tags';
 import { SHOP_NAME_MAX } from '@shared/storefront';
 import type { BuyerReversalDetails, Listing, Lot, OrderPhoto, PhotoAudience, SellerPaymentDetails, SellerProfile, StoreManager } from '@shared/models';
 import { OrderPhotos } from '../components/OrderPhotos';
-import { PieceCount } from '../components/OrderItems';
+import { PieceCount, pcs, pieceCount } from '../components/OrderItems';
 import { RestockChoice } from '../components/RestockChoice';
 import { FreedSpotChoice, spotFor } from '../components/FreedSpotChoice';
 import { ConditionTag } from '../components/ConditionTag';
@@ -3752,7 +3752,7 @@ function OrderRow({
         <div className="lrow__meta">
           <ConditionTag condition={row.condition} />
           <ReadyChip row={row} />
-          {row.quantity > 1 && <span>×{row.quantity}</span>}
+          <span>{pcs(pieceCount([row]))}</span>
           {row.privateDeal && <span>🤝 Private</span>}
           <span>{timeAgo(row.createdAt)}</span>
         </div>
@@ -3858,7 +3858,7 @@ function OrderRow({
             : <span className="ocard__buyer">{row.buyer.name}</span>)}
           {!inLot && <span aria-hidden="true">·</span>}
           <span>{timeAgo(row.createdAt)}</span>
-          {row.quantity > 1 && <><span aria-hidden="true">·</span><span>×{row.quantity}</span></>}
+          <span aria-hidden="true">·</span><span>{pcs(pieceCount([row]))}</span>
           <ConditionTag condition={row.condition} />
           {inLot && <ReadyChip row={row} />}
         </>}

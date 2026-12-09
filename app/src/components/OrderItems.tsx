@@ -27,7 +27,7 @@ export function pieceCount(rows: readonly SaleRow[]): number {
   return rows.reduce((total, row) => total + lineCount(linesOf(row)), 0);
 }
 
-export const pcs = (n: number) => `${n} ${n === 1 ? 'pc' : 'pcs'}`;
+export const pcs = (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`;
 
 /** The size a picture shows at once it has loaded, for cutting a box out of it. */
 function useNatural(url: string | null): { width: number; height: number } | null {
@@ -200,7 +200,7 @@ function ItemsSheet({ title, rows, onClose }: { title: string; rows: SaleRow[]; 
 }
 
 /**
- * "5 pcs", which opens the list of them. `rows` are the orders counted:
+ * "5 items", which opens the list of them. `rows` are the orders counted:
  * leave cancelled ones out, as the order count does.
  */
 export function PieceCount({ rows, title }: { rows: SaleRow[]; title: string }) {

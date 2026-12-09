@@ -30,6 +30,8 @@
 .blot__ids { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s3); font-size: var(--t-xs); color: var(--card-dim); }
 .blot__ids .lotname__no { opacity: 1; }
 .blot__hint { margin: 0; font-size: var(--t-sm); color: var(--card-dim); }
+.blot__phase { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); width: 100%; }
+.blot__mine { font-size: var(--t-sm); color: var(--card-dim); white-space: nowrap; }
 .blot__facts { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
 .blot__front .lotphase { background: rgba(124, 58, 237, 0.12); color: #5B21B6; border-color: rgba(124, 58, 237, 0.35); }
 .blot__front .lotphase--filling, .blot__front .lotphase--reopened { background: rgba(217, 119, 6, 0.14); color: #8A4B05; border-color: rgba(217, 119, 6, 0.35); }
