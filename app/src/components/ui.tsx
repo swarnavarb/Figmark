@@ -270,17 +270,24 @@ export function useDialog(ref: { current: HTMLElement | null }, onClose: () => v
   }, [ref]);
 }
 
-export function Modal({ title, onClose, children, layout = 'box', badge }: {
+export function Modal({ title, onClose, children, layout = 'box', badge, onShare }: {
   title: string;
   /** Shown beside the title, like a Pro badge. */
   badge?: ReactNode;
   onClose: () => void;
+  /** A share button just before the close button: badges and honours. */
+  onShare?: () => void;
   children: ReactNode;
   /** `box`, the default: a card. `panel`: a header bar over a scrolling body, which becomes a sheet on a phone. */
   layout?: 'box' | 'panel';
 }) {
   const box = useRef<HTMLDivElement>(null);
   useDialog(box, onClose);
+  const shareButton = onShare && (
+    <button type="button" className="btn btn--quiet btn--sm" onClick={onShare} aria-label="Share">
+      <Icon name="share" size={14} />
+    </button>
+  );
 
   // Rendered at the top of the document rather than where it was written.
   //
@@ -297,9 +304,12 @@ export function Modal({ title, onClose, children, layout = 'box', badge }: {
         <div className="modal__panel" ref={box} tabIndex={-1}>
           <div className="modal__head">
             <h2 className={badge ? 'modal__badged' : undefined}>{title}{badge}</h2>
-            <button type="button" className="btn btn--quiet btn--sm" onClick={onClose} aria-label="Close">
-              <Icon name="close" size={14} />
-            </button>
+            <span className="modal__actions">
+              {shareButton}
+              <button type="button" className="btn btn--quiet btn--sm" onClick={onClose} aria-label="Close">
+                <Icon name="close" size={14} />
+              </button>
+            </span>
           </div>
           <div className="modal__body">{children}</div>
         </div>
@@ -307,9 +317,12 @@ export function Modal({ title, onClose, children, layout = 'box', badge }: {
         <div className="modal__box" ref={box} tabIndex={-1}>
           <div className="row row--between" style={{ marginBottom: 10 }}>
             <h2 className="modal__title" style={{ margin: 0 }}>{title}</h2>
-            <button type="button" className="btn btn--quiet btn--sm" onClick={onClose} aria-label="Close">
-              <Icon name="close" size={14} />
-            </button>
+            <span className="modal__actions">
+              {shareButton}
+              <button type="button" className="btn btn--quiet btn--sm" onClick={onClose} aria-label="Close">
+                <Icon name="close" size={14} />
+              </button>
+            </span>
           </div>
           {children}
         </div>

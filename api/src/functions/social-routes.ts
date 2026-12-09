@@ -49,7 +49,7 @@ import {
   type DebatePrize, type PollStyle, type PostBlur, type PostCompare, type PostQuestion, type VoterReward,
 } from '../../../shared/social.js';
 import { verifiedChecks } from '../../../shared/verification.js';
-import { gameAudience, gameWhat, isDue, milestone, payContest, payDebate, payGuess, settlePlay } from '../play.js';
+import { badgeIdOf, badgePagePath, gameAudience, gameWhat, isDue, milestone, payContest, payDebate, payGuess, settlePlay } from '../play.js';
 import {
   REFERRAL_DEFAULT_PER_PERSON, REFERRAL_LEADERS, REFERRAL_MAX_HOURS, REFERRAL_MAX_PER_PERSON, REFERRAL_MAX_SHARERS, REFERRAL_MIN_HOURS,
   REFERRAL_MAX_MILESTONES, goalCount, isReferralTiming, milestonesFrom, referralLeaders, referralPhase,
@@ -3535,7 +3535,8 @@ async function acceptAnswer(request: HttpRequest, _context: InvocationContext) {
       const count = (writer.helpfulAnswers ?? 0) + 1;
       await repository.updateUser({ ...writer, helpfulAnswers: count });
       for (const step of HELPFUL_MILESTONES.filter((entry) => entry.count === count)) {
-        await milestone(repository, writer.id, step, linkTo(post));
+        // The news opens their page with the badge up close; the badge itself still points at the answer.
+        await milestone(repository, writer.id, step, linkTo(post), { open: badgePagePath(writer.username, badgeIdOf(step.kind)) ?? undefined });
       }
     }
   }

@@ -2808,8 +2808,10 @@ export interface TagInsights {
 }
 
 export interface PublicProfile {
-  /** What a person won in competitions, debates and guesses. Empty for a shop. */
+  /** What a person won in competitions, debates and guesses; for a shop, its one sales badge. */
   gameBadges?: Badge[];
+  /** Orders the shop has accepted, toward its next sales step: on the shop's own copy only. */
+  salesCount?: number | null;
   handle: string;
   isStore: boolean;
   displayName: string;

@@ -479,7 +479,7 @@ export interface ShareEvent {
 
 export type ShareKind =
   | 'item' | 'fill' | 'booked' | 'purchased' | 'delivered' | 'sold' | 'filled'
-  | 'level' | 'shop' | 'invite' | 'invite_seller' | 'profile' | 'medal';
+  | 'level' | 'shop' | 'invite' | 'invite_seller' | 'profile' | 'medal' | 'badge';
 
 /**
  * A shop's growth quests: which it collected, and the bump points they paid.

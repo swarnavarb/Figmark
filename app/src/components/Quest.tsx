@@ -11,7 +11,7 @@ import { useSession } from '../session';
 import { useToast } from './Feedback';
 import { Confetti } from './Confetti';
 import { Modal } from './ui';
-import { useShareSheet, type ShareSpec } from './ShareKit';
+import { ShareSheet, useShareSheet, type ShareSpec } from './ShareKit';
 import { reducedMotion } from '../motion';
 import { springKeyframes, Velocity } from '../spring';
 
@@ -457,14 +457,42 @@ export function Spin({ spinKey, children, back }: {
   );
 }
 
+/** Whose page an honour is on, so sharing it links there. */
+export interface HonourPage {
+  handle: string;
+  name: string;
+}
+
+/** An earned honour as a picture to share, linking to the page it is on. */
+function honourShareSpec(sticker: StickerView, page: HonourPage, mine: boolean): ShareSpec {
+  const tier = sticker.tiers.length > 1 ? STICKER_TIER_NAMES[sticker.tier] : null;
+  const what = tier ? `${tier} in ${sticker.name}` : `the ${sticker.name} honour`;
+  const headline = mine ? `I earned ${what}` : `${page.name} earned ${what}`;
+  return {
+    kind: 'badge',
+    moment: { headline, title: sticker.name, detail: tier ?? sticker.meaning, emblem: '🏅' },
+    link: { to: 'page', handle: page.handle },
+    caption: `🏅 ${headline} on Figmark!`,
+    target: sticker.id,
+    postPicture: true,
+  };
+}
+
 /** What an honour means, how to earn it, and how far along its tiers somebody is. */
-export function StickerSheet({ sticker, whose, onClose }: {
+export function StickerSheet({ sticker, whose, onClose, page = null }: {
   sticker: StickerView;
   whose: 'mine' | 'theirs';
   onClose: () => void;
+  /** Whose page; your own is known without it. Earned honours can be shared from here. */
+  page?: HonourPage | null;
 }) {
+  const { user } = useSession();
+  const [sharing, setSharing] = useState(false);
+  const where = page ?? (whose === 'mine' && user?.username ? { handle: user.username, name: user.displayName } : null);
+  const share = sticker.earned && where ? () => setSharing(true) : undefined;
+  if (sharing && where) return <ShareSheet spec={honourShareSpec(sticker, where, whose === 'mine')} onClose={onClose} />;
   return (
-    <Modal title={sticker.name} onClose={onClose}>
+    <Modal title={sticker.name} onClose={onClose} onShare={share}>
       <div className="qsheet">
         <Spin spinKey={sticker.id}>
           <span className={`qsticker__hex qsticker__hex--big qhue--${sticker.hue} qtier--${sticker.tier}`}>
@@ -510,14 +538,15 @@ export function StickerSheet({ sticker, whose, onClose }: {
  * Every honour, in one sheet, opened from a profile's showcase. Earned ones
  * first, highest tier first; tap one to read what it means.
  */
-export function ShowcaseModal({ stickers, whose, onClose }: {
+export function ShowcaseModal({ stickers, whose, onClose, page = null }: {
   stickers: StickerView[];
   whose: 'mine' | 'theirs';
   onClose: () => void;
+  page?: HonourPage | null;
 }) {
   const [opened, setOpened] = useState<StickerView | null>(null);
   const sorted = [...stickers].sort((a, b) => b.tier - a.tier);
-  if (opened) return <StickerSheet sticker={opened} whose={whose} onClose={() => setOpened(null)} />;
+  if (opened) return <StickerSheet sticker={opened} whose={whose} page={page} onClose={() => setOpened(null)} />;
   return (
     <Modal title={`Honours · ${stickers.filter((sticker) => sticker.earned).length}/${stickers.length}`} onClose={onClose}>
       <div className="stack qsheet__scroll">

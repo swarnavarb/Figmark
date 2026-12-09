@@ -60,7 +60,7 @@ export function MedalDialog({ finish, onClose }: { finish: PodiumFinish; onClose
   if (sharing) return <ShareSheet spec={medalShareSpec(finish, user?.username ?? null)} onClose={onClose} />;
 
   return (
-    <Modal title="You won a medal!" onClose={onClose}>
+    <Modal title="You won a medal!" onClose={onClose} onShare={() => setSharing(true)}>
       <div className={`medalpop medalpop--${TONE[finish.place]}`}>
         <div className={`medalcard medalcard--${TONE[finish.place]} medalpop__card`}>
           <span className="medalcard__ribbon" aria-hidden="true" />

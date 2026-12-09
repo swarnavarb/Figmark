@@ -143,6 +143,7 @@ export const THEMES: Record<ShareKind, Theme> = {
   invite: { stamp: "YOU'RE INVITED", from: '#7C3AED', to: '#FF5A5F', ink: '#FFFFFF', glyph: '💌' },
   invite_seller: { stamp: 'SELL WITH ME', from: '#A3E635', to: '#06D6E7', ink: '#16250A', glyph: '🚀' },
   medal: { stamp: 'PODIUM', from: '#FBBF24', to: '#F97316', ink: '#2B1D00', glyph: '🏅' },
+  badge: { stamp: 'BADGE', from: '#A3E635', to: '#FBBF24', ink: '#16250A', glyph: '🏅' },
 };
 
 /** A medal's two golds (or silvers, or bronzes), light to deep. */

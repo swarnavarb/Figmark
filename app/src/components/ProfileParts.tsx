@@ -14,7 +14,7 @@ import { SkeletonText, useToast } from './Feedback';
 import { useShareSheet, type ShareSpec } from './ShareKit';
 import { Icon } from './Icon';
 import { StarRow } from './ListingBlocks';
-import { Glyph, LevelRing, ShowcaseModal, Sticker, StickerSheet, XpBar } from './Quest';
+import { Glyph, LevelRing, ShowcaseModal, Sticker, StickerSheet, XpBar, type HonourPage } from './Quest';
 import { ReviewPhotoPicker, ReviewPhotoStrip } from './ReviewPhotos';
 import { ReportButton } from './ReportButton';
 import { Avatar, ErrorNotice, Modal, PersonLink, Thumb, leadPhoto } from './ui';
@@ -348,7 +348,7 @@ function RatingPart({ icon, title, sub, part }: {
  * both the same way. `how` is the "How levels work" body: a shop's carries
  * where every point came from.
  */
-export function HonoursCard({ level, title, progress, line, stickers, whose = 'theirs', how, note }: {
+export function HonoursCard({ level, title, progress, line, stickers, whose = 'theirs', how, note, page = null }: {
   level: number;
   title: string;
   progress: number;
@@ -360,6 +360,8 @@ export function HonoursCard({ level, title, progress, line, stickers, whose = 't
   how?: ReactNode;
   /** One line under the stickers - XP lost, top-3 finishes. */
   note?: ReactNode;
+  /** Whose page, so an earned honour can be shared from its sheet. */
+  page?: HonourPage | null;
 }) {
   const [open, setOpen] = useState<StickerView | null>(null);
   const [showcase, setShowcase] = useState(false);
@@ -396,8 +398,8 @@ export function HonoursCard({ level, title, progress, line, stickers, whose = 't
           {how}
         </details>
       )}
-      {open && <StickerSheet sticker={open} whose={whose} onClose={() => setOpen(null)} />}
-      {showcase && <ShowcaseModal stickers={stickers} whose={whose} onClose={() => setShowcase(false)} />}
+      {open && <StickerSheet sticker={open} whose={whose} page={page} onClose={() => setOpen(null)} />}
+      {showcase && <ShowcaseModal stickers={stickers} whose={whose} page={page} onClose={() => setShowcase(false)} />}
     </section>
   );
 }
@@ -411,9 +413,14 @@ export const LEVELS_EXPLAINED = (
   </p>
 );
 
-export function StoreLevelCard({ level, stickers }: { level: StoreLevel; stickers: StickerView[] }) {
+export function StoreLevelCard({ level, stickers, page = null, whose = 'theirs' }: {
+  level: StoreLevel;
+  stickers: StickerView[];
+  page?: HonourPage | null;
+  whose?: 'mine' | 'theirs';
+}) {
   return (
-    <HonoursCard level={level.level} title={level.title} progress={level.progress} stickers={stickers}
+    <HonoursCard level={level.level} title={level.title} progress={level.progress} stickers={stickers} page={page} whose={whose}
       line={level.next === null ? `${level.points} points · top level` : `${level.points} points · ${level.next - level.points} to level ${level.level + 1}`}
       how={(
         <>
