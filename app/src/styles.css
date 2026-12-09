@@ -6544,15 +6544,10 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 .qsheet__scroll { max-height: 62vh; overflow-y: auto; padding-right: 2px; }
 /* A badge's emoji, sitting above the hexagon's inner face. */
 .badgesheet__emoji { position: relative; font-size: calc(38px * var(--text-scale)); line-height: 1; }
-/* The shop's one sales badge on its page: a chip that opens it. */
-.salebadge {
-  display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px;
-  border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2);
-  color: var(--text); font: inherit; font-size: var(--t-sm); cursor: pointer;
-}
-.salebadge .qsticker__hex { width: 28px; height: 31px; }
-.salebadge__emoji { position: relative; font-size: calc(15px * var(--text-scale)); line-height: 1; }
-.salebadge small { color: var(--text-faint); }
+/* The shop's sales badge, first in its honours row: its emoji over the hexagon's face. */
+.salebadge__emoji { position: relative; font-size: calc(24px * var(--text-scale)); line-height: 1; }
+/* Clear of the sticky header when the news of a badge scrolls here. */
+.storefront__level { scroll-margin-top: 96px; }
 .qtiers { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; width: 100%; }
 .qtiers__step {
   display: grid; gap: 1px; padding: var(--s2) var(--s1); border-radius: var(--r-sm); border: 1px solid var(--border);
