@@ -1,7 +1,7 @@
 import { LOT_STAGES, LOT_STAGE_LABELS, ORDER_CHECKPOINTS, type LotStage, type OrderCheckpoint } from './enums.js';
 import type { BaseDocument, Lot } from './models.js';
 import { COUNTRIES, countryFlag } from './countries.js';
-import { renderButtonText } from './route-words.js';
+import { placeWarehouse, renderButtonText } from './route-words.js';
 
 /**
  * A route is the list of steps a lot travels through.
@@ -432,7 +432,7 @@ export function renderStepText(text: string, vars: { origin?: string | null; des
     if (!name) return word;
     return COUNTRIES.includes(name) ? `${countryFlag(name)} ${name}` : name;
   };
-  const out = text
+  const out = placeWarehouse(text, vars.origin)
     .replace(/'?\{origin\}'?/g, place(vars.origin, 'the origin'))
     .replace(/'?\{dest(?:ination|\.)?\}'?/g, place(vars.destination, 'the destination'));
   // A step that opens on a place with no country set still opens on a capital.

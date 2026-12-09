@@ -8993,7 +8993,7 @@ await check('a checkpoint tick on the built-in pre-lot route is dated and filed 
     (event) => event.note === 'Received at the international warehouse.',
   );
   assert.ok(warehouseNote, 'the tick is a dated event, not just a flag');
-  assert.equal(warehouseNote.step, 'Received at China / international warehouse', 'filed under its own rung');
+  assert.equal(warehouseNote.step, 'Received at {origin} warehouse', 'filed under its own rung');
   assert.ok(warehouseNote.enteredAt, 'and it carries a real timestamp');
 });
 
@@ -13845,13 +13845,18 @@ const {
 } = await import(new URL('route-admin-routes.js', fns));
 const { renderButtonText, setRouteWords, DEFAULT_ROUTE_WORDS } =
   await import(new URL('../api/dist/shared/route-words.js', import.meta.url));
+const { renderStepText } = await import(new URL('../api/dist/shared/routes.js', import.meta.url));
 
 await check('a button says the lot\'s country as its flag, and the trade\'s short words', async () => {
   setRouteWords(DEFAULT_ROUTE_WORDS);
   assert.equal(renderButtonText('Received at {origin} warehouse', { origin: 'China' }), 'Received at 🇨🇳 WH');
   assert.equal(renderButtonText('Received at the {destination} Warehouse', { destination: 'India' }), 'Received at 🇮🇳 WH');
-  // No country on the lot yet: the plain word stands in.
-  assert.equal(renderButtonText('Received at {origin} warehouse', {}), 'Received at origin WH');
+  // No lot yet, so no country: a warehouse at the far end is the international one.
+  assert.equal(renderButtonText('Received at {origin} warehouse', {}), 'Received at international WH');
+  assert.equal(renderButtonText('Dispatched from {origin}', {}), 'Dispatched from origin');
+  // Orders placed with the old built-in step read the same way, and take the lot's country once in one.
+  assert.equal(renderStepText('Received at China / international warehouse', {}), 'Received at international warehouse');
+  assert.equal(renderStepText('Received at China / international warehouse', { origin: 'China' }), 'Received at 🇨🇳 China warehouse');
   // Whole words only: "warehouses" is not "warehouse".
   assert.equal(renderButtonText('Two warehouses', {}), 'Two warehouses');
 });
