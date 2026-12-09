@@ -225,6 +225,7 @@
 .lothero__line { font-size: var(--t-sm); color: var(--text-dim); }
 .lothero__tools { display: inline-flex; gap: var(--s3); }
 .lothero__link {
+  display: inline-flex; align-items: center; gap: 6px;
   padding: 4px 0; border: 0; background: none; cursor: pointer;
   font: inherit; font-size: var(--t-xs); font-weight: var(--w-semi); color: var(--text-dim);
 }
