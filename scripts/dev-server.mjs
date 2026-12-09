@@ -53,7 +53,7 @@ const { ogRoute, ogCardRoute, linkPreviewRoute } = await import(new URL('og-rout
 const {
   myLotsRoute, createLotRoute, lotContentsRoute, assignToLotRoute,
   setTrackingRoute, updateLotDetailsRoute, orderTrackingRoute,
-  lotBoardRoute, setCheckpointRoute, setCheckpointsRoute, paymentReminderRoute,
+  lotBoardRoute, deleteLotRoute, setCheckpointRoute, setCheckpointsRoute, paymentReminderRoute,
   setCrewRoute,
 } = await import(new URL('fulfilment-routes.js', apiRoot));
 const { suggestPeopleRoute, addOrderPhotoRoute, updateOrderPhotoRoute } = await import(new URL('crew-routes.js', apiRoot));
@@ -261,6 +261,7 @@ const routes = [
   ['POST', '/api/sellers/:id/follow', toggleFollowRoute],
   ['GET', '/api/me/lots', myLotsRoute],
   ['GET', '/api/lots/:id/board', lotBoardRoute],
+  ['POST', '/api/lots/:id/delete', deleteLotRoute],
   ['POST', '/api/orders/payment-reminder', paymentReminderRoute],
   ['POST', '/api/orders/checkpoints', setCheckpointsRoute],
   ['POST', '/api/orders/:id/checkpoint', setCheckpointRoute],

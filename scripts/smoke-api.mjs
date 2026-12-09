@@ -123,7 +123,7 @@ const {
 const {
   assignToLotRoute: assignToLot,
   setTrackingRoute: setTracking, orderTrackingRoute: orderTracking,
-  lotBoardRoute: lotBoard, setCheckpointRoute: setCheckpoint, setCheckpointsRoute: setCheckpoints,
+  lotBoardRoute: lotBoard, deleteLotRoute: deleteLot, setCheckpointRoute: setCheckpoint, setCheckpointsRoute: setCheckpoints,
   paymentReminderRoute: paymentReminder,
 } = await import(new URL('fulfilment-routes.js', fns));
 const {
@@ -12524,6 +12524,32 @@ await check('a closed lot takes no new orders, and its buyers are told it is pre
   assert.ok((await noticesFor(buyer.id)).some((row) => /reopened/i.test(row.title)), 'and they were notified');
   const filed = await assignOrderToLot(req({ headers: auth, params: { id: second.id }, body: { lotId: lot.id } }), ctx);
   assert.equal(filed.status, 200, JSON.stringify(filed.jsonBody));
+});
+
+await check('a lot is deleted only once its items have moved to another lot', async () => {
+  const lot = (await createLot(req({ headers: auth, body: { name: 'Doomed box' } }), ctx)).jsonBody.lot;
+  const other = (await createLot(req({ headers: auth, body: { name: 'Next box' } }), ctx)).jsonBody.lot;
+  const listing = (await createListing(req({
+    headers: auth, body: { title: 'Doomed item', priceMinor: 2_000, sourcing: 'import', quantityAvailable: 2 },
+  }), ctx)).jsonBody.listing;
+  const buyer = await newBuyer('Doomed Buyer');
+  const order = (await createOrder(req({ headers: buyer.headers, body: { listingId: listing.id } }), ctx)).jsonBody.order;
+  await assignOrderToLot(req({ headers: auth, params: { id: order.id }, body: { lotId: lot.id } }), ctx);
+  await assignToLot(req({ headers: auth, params: { id: lot.id }, body: { listingIds: [listing.id] } }), ctx);
+
+  const refused = await deleteLot(req({ headers: auth, params: { id: lot.id } }), ctx);
+  assert.equal(refused.status, 409);
+  assert.equal(refused.jsonBody.error, 'lot_not_empty');
+  assert.equal(refused.jsonBody.count, 1);
+
+  const moved = await assignOrderToLot(req({ headers: auth, params: { id: order.id }, body: { lotId: other.id } }), ctx);
+  assert.equal(moved.status, 200, JSON.stringify(moved.jsonBody));
+  const gone = await deleteLot(req({ headers: auth, params: { id: lot.id } }), ctx);
+  assert.equal(gone.status, 200, JSON.stringify(gone.jsonBody));
+  const repository = await getRepository();
+  assert.equal(await repository.getLot(lot.sellerId, lot.id), null, 'the lot is gone');
+  assert.equal((await repository.getListing(listing.id)).lotId ?? null, null, 'its listing feeds nothing now');
+  assert.equal((await repository.getOrder(order.id)).lotId, other.id, 'the item rides the other lot');
 });
 
 await check('a buyer is told the lot by name and lane, and is told when a step is taken back', async () => {
