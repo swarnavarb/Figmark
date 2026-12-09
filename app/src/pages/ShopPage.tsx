@@ -55,6 +55,7 @@ import { ALSO_SELLS_GROUPS, ALSO_SELLS_MAX, tagKey } from '@shared/shop-tags';
 import { SHOP_NAME_MAX } from '@shared/storefront';
 import type { BuyerReversalDetails, Listing, Lot, OrderPhoto, PhotoAudience, SellerPaymentDetails, SellerProfile, StoreManager } from '@shared/models';
 import { OrderPhotos } from '../components/OrderPhotos';
+import { PieceCount } from '../components/OrderItems';
 import { RestockChoice } from '../components/RestockChoice';
 import { FreedSpotChoice, spotFor } from '../components/FreedSpotChoice';
 import { ConditionTag } from '../components/ConditionTag';
@@ -2780,7 +2781,7 @@ function LotPulse({ rows }: { rows: readonly SaleRow[] }) {
         const share = totalMinor > 0 ? Math.min(100, Math.round((paidMinor / totalMinor) * 100)) : 0;
         return (
           <>
-          <small className="lpulse__head">{people} {people === 1 ? 'customer' : 'customers'} · {live.length} {live.length === 1 ? 'order' : 'orders'}</small>
+          <small className="lpulse__head">{people} {people === 1 ? 'customer' : 'customers'} · {live.length} {live.length === 1 ? 'order' : 'orders'}{live.length > 0 && <> · <PieceCount rows={live} title={live[0]?.lotName || 'This lot'} /></>}</small>
           <div className="lpulse__money">
             <div className="lpulse__tile">
               <small>Total</small>
@@ -3019,6 +3020,7 @@ function OrderGroup({ group, open, needsAnswer, busy, onToggle, onFile, children
               : <span className="ocust__name">{group.title}</span>}
           <span className="ocust__meta">
             {live.length} {live.length === 1 ? 'order' : 'orders'}
+            {live.length > 0 && <> · <PieceCount rows={live} title={group.title} /></>}
             {rows.length !== live.length && ` · ${rows.length - live.length} cancelled`}
             {type === 'lot' && rows[0]?.lotStep && <> · {rows[0].lotStep}</>}
             {sharedLot && <> · {lotTag(sharedLot)}</>}
@@ -3189,6 +3191,7 @@ function CustomerOrders({ customer, shopName, open, needsAnswer, onToggle, busy,
           <span className="ocust__meta">
             {/* A cancelled order is listed, never counted as one. */}
             {live.length} {live.length === 1 ? 'order' : 'orders'}
+            {live.length > 0 && <> · <PieceCount rows={live} title={buyer.name} /></>}
             {rows.length !== live.length && ` · ${rows.length - live.length} cancelled`}
             {/* Open, the sums ride along here instead of taking a row of their own. */}
             {/* The money rides along here, folded or open. */}
