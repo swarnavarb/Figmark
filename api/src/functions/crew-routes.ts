@@ -3,7 +3,7 @@ import { hasAnyCapability, type UserCapabilities } from '../../../shared/capabil
 import { inLot } from '../../../shared/fulfilment.js';
 import type { Order, PhotoAudience } from '../../../shared/models.js';
 import { crewMayPress, photosFor } from '../../../shared/services.js';
-import { stepTickKey } from '../../../shared/routes.js';
+import { renderStepText, stepTickKey } from '../../../shared/routes.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { crewRolesOn, lotsStoreFor, routeStepsOf } from './fulfilment-routes.js';
@@ -90,14 +90,18 @@ async function addOrderPhoto(request: HttpRequest, _context: InvocationContext) 
   const key = typeof body.step === 'string' && body.step ? body.step : null;
   let stepName: string | undefined;
   if (key) {
-    const steps = await routeStepsOf(repository, order, seat.lot ?? (inLot(order) ? await repository.getLot(order.sellerId, order.lotId) : null));
+    const lot = seat.lot ?? (inLot(order) ? await repository.getLot(order.sellerId, order.lotId) : null);
+    const steps = await routeStepsOf(repository, order, lot);
     const step = steps.find((each) => stepTickKey(each) === key);
     if (!step) return error(404, 'no_such_step', 'That route has no such step.');
     if (!await mayPhotoStep(request, repository, user, order, key)) {
       return error(403, 'forbidden', 'Only the shop, or whoever it handed that button to, adds a photo to it.');
     }
     if (!isPressed(order, key)) return error(409, 'not_pressed', 'Press that step first - a photo goes on a step that has happened.');
-    stepName = key === 'china_received' && order.receivedAs ? order.receivedAs : step.name;
+    // In words a person reads: the lot's country, or "international" before there is a lot.
+    stepName = key === 'china_received' && order.receivedAs
+      ? order.receivedAs
+      : renderStepText(step.name, { origin: lot?.originCountry, destination: lot?.destinationCountry });
   }
   let showTo: PhotoAudience[];
   if (seat.as === 'seller') {

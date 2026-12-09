@@ -5,6 +5,10 @@ import { shrink } from './PhotoManager';
 import { Lightbox } from './SocialPost';
 import { Icon, useConfirm } from './ui';
 import '../styles/OrderPhotos.css';
+import { renderStepText } from '@shared/routes';
+
+/* A caption stored under the old built-in step's name reads as the step now does. */
+const said = (name: string) => renderStepText(name, {});
 
 const AUDIENCE_LABEL: Record<PhotoAudience, string> = { buyer: 'Customer', supplier: 'Supplier', handler: 'Handler' };
 
@@ -67,9 +71,9 @@ export function OrderPhotos({ orderId, photos: all, onChange, seller = false, au
         <figure key={photo.id} className="ophotos__item">
           <button type="button" className="ophotos__open" aria-label="Open photo full screen"
             onClick={(event) => setOpen({ at: photos.indexOf(photo), origin: event.currentTarget.getBoundingClientRect() })}>
-            <img src={photo.thumbUrl ?? photo.url} alt={photo.stepName ? `Photo: ${photo.stepName}` : 'Photo of this order'} loading="lazy" />
+            <img src={photo.thumbUrl ?? photo.url} alt={photo.stepName ? `Photo: ${said(photo.stepName)}` : 'Photo of this order'} loading="lazy" />
           </button>
-          {!step && !compact && photo.stepName && <span className="ophotos__step" title={photo.stepName}>📍 {photo.stepName}</span>}
+          {!step && !compact && photo.stepName && <span className="ophotos__step" title={said(photo.stepName)}>📍 {said(photo.stepName)}</span>}
           {seller && !compact && (
             <figcaption className="ophotos__who">
               {audiences.map((who) => (
