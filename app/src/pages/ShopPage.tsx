@@ -2781,19 +2781,28 @@ function LotPulse({ rows }: { rows: readonly SaleRow[] }) {
         const share = totalMinor > 0 ? Math.min(100, Math.round((paidMinor / totalMinor) * 100)) : 0;
         return (
           <>
-          <small className="lpulse__head">{people} {people === 1 ? 'customer' : 'customers'} · {live.length} {live.length === 1 ? 'order' : 'orders'}{live.length > 0 && <> · <PieceCount rows={live} title={live[0]?.lotName || 'This lot'} /></>}</small>
+          {/* Who and how much, as three small blocks; items opens the list. */}
+          <div className="lpulse__counts">
+            <span className="lpulse__count" style={{ '--i': 0 } as CSSProperties}><b>{people}</b>{people === 1 ? 'customer' : 'customers'}</span>
+            <span className="lpulse__count" style={{ '--i': 1 } as CSSProperties}><b>{live.length}</b>{live.length === 1 ? 'order' : 'orders'}</span>
+            {live.length > 0 && (
+              <span className="lpulse__count lpulse__itemcount" style={{ '--i': 2 } as CSSProperties}>
+                <PieceCount rows={live} title={live[0]?.lotName || 'This lot'} />
+              </span>
+            )}
+          </div>
           <div className="lpulse__money">
-            <div className="lpulse__tile">
+            <div className="lpulse__tile" style={{ '--i': 0 } as CSSProperties}>
               <small>Total</small>
               <b>{money((row) => row.totalMinor)}</b>
               <span>Order value</span>
             </div>
-            <div className="lpulse__tile lpulse__tile--paid">
+            <div className="lpulse__tile lpulse__tile--paid" style={{ '--i': 1, '--fill': `${share}%` } as CSSProperties}>
               <small>Paid</small>
               <b>{money((row) => Math.min(row.paidMinor, row.totalMinor))}</b>
               <span>{share}% collected</span>
             </div>
-            <div className={`lpulse__tile lpulse__tile--${pendingCount > 0 ? 'due' : 'clear'}`}>
+            <div className={`lpulse__tile lpulse__tile--${pendingCount > 0 ? 'due' : 'clear'}`} style={{ '--i': 2 } as CSSProperties}>
               <small>{pendingCount > 0 ? 'To collect' : 'Balance'}</small>
               <b>{money((row) => row.outstandingMinor)}</b>
               <span>{pendingCount > 0 ? `${pendingCount} ${pendingCount === 1 ? 'order owes' : 'orders owe'}` : 'All paid ✓'}</span>
@@ -5566,17 +5575,21 @@ function LotCard({ summary, onOpen }: {
       </span>
       <div className="lotbox__body">
         <span className="lotbox__name">{lotTagOf(lot.name)}</span>
-        {/* The lot's code is for the crew's labels; the card says only the lane. */}
-        {(lot.originCountry || lot.destinationCountry) && (
-          <span className="lotbox__meta" title={`LOT ${number}`}>
+        {/* The lot's code is for the crew's labels; the card says only the
+            lane, with where the lot stands on the right of the same row. */}
+        <span className="lotbox__meta" title={`LOT ${number}`}>
+          {(lot.originCountry || lot.destinationCountry) && (
             <span className="lotbox__lane">
               {flagOf(lot.originCountry)} → {flagOf(lot.destinationCountry)}
             </span>
-          </span>
-        )}
-        <LotPhaseBadge phase={phase} />
-        <span className="lotbox__count">
-          {summary.orderCount} {summary.orderCount === 1 ? 'order' : 'orders'} · {tally.customers} {tally.customers === 1 ? 'buyer' : 'buyers'}
+          )}
+          <LotPhaseBadge phase={phase} />
+        </span>
+        {/* What is in it, as three small blocks. */}
+        <span className="lotbox__stats">
+          <span className="lotbox__stat"><b>{summary.orderCount}</b>{summary.orderCount === 1 ? 'order' : 'orders'}</span>
+          <span className="lotbox__stat"><b>{summary.unitCount}</b>{summary.unitCount === 1 ? 'item' : 'items'}</span>
+          <span className="lotbox__stat"><b>{tally.customers}</b>{tally.customers === 1 ? 'buyer' : 'buyers'}</span>
         </span>
         {summary.valueMinor > 0 && <b className="lotbox__value">{formatMoney(summary.valueMinor)}</b>}
         {summary.orderCount > 0 && (
