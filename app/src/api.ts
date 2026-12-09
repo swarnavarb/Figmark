@@ -3,6 +3,7 @@ import type { OwnResults } from '@shared/coach-log';
 import type { PrimeStatus } from '@shared/prime';
 import type { PhotoAnalysis } from '@shared/photo-scan';
 import type { PayoutSummary } from '@shared/payouts';
+import type { OrderLine } from '@shared/pieces';
 import type { DnaAsk, DnaCheck, DnaLinkKind, DnaManage, DnaSummary, DnaView } from '@shared/dna';
 import type { DayRange, DaySource, ShopDays } from '@shared/step-days';
 import type { LotCostKey, LotSplit } from '@shared/lot-costs';
@@ -1168,6 +1169,8 @@ export interface SaleRow {
   canReject: boolean;
   canCancel: boolean;
   photoUrl: string | null;
+  /** The things it carries - pieces, a set's contents, or the item itself - each placed in that photo. */
+  lines?: OrderLine[];
   paidMinor: number;
   outstandingMinor: number;
   creditMinor: number;
