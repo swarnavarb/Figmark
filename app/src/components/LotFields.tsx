@@ -1,3 +1,4 @@
+import { LOT_NAME_MAX } from '@shared/routes';
 import type { ReactNode } from 'react';
 import type { Lot } from '@shared/models';
 import { COUNTRIES } from '@shared/countries';
@@ -35,8 +36,8 @@ export function LotDetailFields({ value, onChange, compact = false }: {
       <label className="field">
         <span>Lot name *</span>
         <input value={value.name} onChange={(e) => set('name', e.target.value)}
-          placeholder="Guangzhou run — October" required autoFocus />
-        <span className="field__hint">The only thing you must fill in. Buyers never see it.</span>
+          placeholder="GZ Oct run" required autoFocus maxLength={Math.max(LOT_NAME_MAX, value.name.length)} />
+        <span className="field__hint">The only thing you must fill in, up to {LOT_NAME_MAX} characters. Buyers never see it.</span>
       </label>
 
       <label className="field">

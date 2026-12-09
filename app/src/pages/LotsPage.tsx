@@ -10,7 +10,7 @@ import { BackBar } from '../components/ScrollManager';
 import {
   WAITING_FOR_LOT, itemLeaveIndex, lotEndIndex, renderStepText, routeJoinsLot, routeParts, sameSteps,
   type RouteStep, type TrackingRoute, lotNo,
-  atSellerYet, laneFlags, lotTag,
+  atSellerYet, laneFlags, lotTag, LOT_NAME_MAX,
 } from '@shared/routes';
 import { FileIntoLot } from '../components/FileIntoLot';
 import { lotIsDone, lotPhase, lotTakesOrders } from '@shared/fulfilment';
@@ -503,7 +503,7 @@ export function NewLotForm({ onDone, onCancel, bare = false }: {
         <h3 id="nl-group-lot" className="rsgroup__title"><span aria-hidden="true">📦</span> Lot</h3>
         <label className="rsfield">
           <span>Lot name</span>
-          <input value={details.name} required placeholder="e.g. Diwali air run"
+          <input value={details.name} required maxLength={LOT_NAME_MAX} placeholder="e.g. Diwali run"
             onChange={(e) => setDetails({ ...details, name: e.target.value })} />
         </label>
         <div className="rsgroup__lane">

@@ -12198,23 +12198,23 @@ button.wincard { width: 100%; font: inherit; text-align: left; cursor: pointer; 
   cursor: pointer; -webkit-tap-highlight-color: transparent;
 }
 .oitems__count:hover { color: var(--text); }
-.oitems { display: grid; gap: var(--s4, 16px); }
-.oitems__buyer { display: grid; gap: 6px; }
+/* Nothing in the sheet may widen it: every grid track can shrink. */
+.oitems { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4, 16px); }
+.oitems__buyer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
 .oitems__name {
   display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0;
   font-size: var(--t-sm); font-weight: var(--w-semi); color: var(--text);
 }
 .oitems__name small { color: var(--text-faint); font-weight: 400; }
 .oitems__order {
-  display: grid; gap: 4px; padding: 6px; border-radius: 12px;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; padding: 6px; border-radius: 12px;
   background: rgba(255, 255, 255, 0.025); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
 }
 .oitems__orderhead {
   display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 2px;
   font-size: var(--t-xs); font-weight: var(--w-semi); color: var(--text-dim);
 }
-.oitems__ordername { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.oitems__orderhead small { flex: none; color: var(--text-faint); font-weight: 400; }
+.oitems__orderhead small { flex: none; margin-left: auto; color: var(--text-faint); font-weight: 400; }
 .oitems__order .oitems__line { background: rgba(255, 255, 255, 0.035); }
 
 /* An order's short reference: a small mono chip. */
@@ -12225,9 +12225,9 @@ button.wincard { width: 100%; font: inherit; text-align: left; cursor: pointer; 
   vertical-align: middle; white-space: nowrap;
 }
 .backbar__code { margin-left: var(--s2); font-size: var(--t-xs); }
-.oitems__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.oitems__list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; }
 .oitems__line {
-  display: grid; grid-template-columns: 48px 1fr auto; align-items: center; gap: 10px;
+  display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 10px;
   padding: 6px; border-radius: 10px; background: rgba(255, 255, 255, 0.03);
 }
 .oitems__thumb {
