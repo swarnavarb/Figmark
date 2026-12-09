@@ -26,7 +26,6 @@
 .nfy__preview { display: grid; justify-items: start; gap: 6px; }
 .nfy__btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: var(--r-pill); background: var(--accent); color: #fff; font-size: var(--t-sm); font-weight: var(--w-bold); }
 .nfy__reset { justify-self: start; font-size: var(--t-xs); }
-.nfy__acts { display: flex; justify-content: flex-end; gap: var(--s2); }
 .nfy__send { display: inline-flex; align-items: center; gap: 6px; background: var(--warn); color: var(--warn-ink); }
 .rdy__notify { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 0; border-radius: var(--r-pill); background: var(--warn); color: var(--warn-ink); font: inherit; font-size: var(--t-sm); font-weight: var(--w-bold); cursor: pointer; box-shadow: 0 2px 10px rgba(251, 191, 36, 0.3); }
 .rdy--due { --rdy: var(--warn); --rdy-soft: var(--warn-soft); --rdy-ink: var(--warn-ink); }
@@ -54,7 +53,9 @@ label.rdy__line { cursor: pointer; }
 .rdy__addh { display: inline-flex; align-items: center; gap: 6px; border-radius: var(--r-pill); }
 /* Notify, opened: plain Send, or Send + WhatsApp. */
 .nfy__wa { margin: 0; font-size: var(--t-xs); line-height: 1.45; }
-.nfy__acts { flex-wrap: wrap; }
+.nfy__acts { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
+.nfy__acts .btn { justify-content: center; min-height: 48px; }
+.nfy__cancel { grid-column: 1 / -1; justify-self: center; }
 .nfy__send-plain { display: inline-flex; align-items: center; gap: 6px; }
 .nfy__send--wa { background: #25d366; color: #06301a; }
 .rdy__note.is-error { color: var(--danger-text); }
