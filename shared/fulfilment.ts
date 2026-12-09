@@ -64,7 +64,12 @@ export function lotPhase(
   const offset = lotOffset(route);
   // Not one of its own steps taken: still filling, unless the seller shut it.
   if (at < offset) {
-    if (lot.status !== 'filled') return wasReopened(lot.stageHistory ?? []) ? 'reopened' : 'filling';
+    if (lot.status !== 'filled') {
+      const history = lot.stageHistory ?? [];
+      // A reopen the seller can still take back has not happened yet for a buyer: still closed.
+      if (options.asBuyer && history.some((event) => event.reopenedLot && isPendingUndo(event, options.now))) return 'closed';
+      return wasReopened(history) ? 'reopened' : 'filling';
+    }
     const history = lot.stageHistory ?? [];
     const pending = (event: StageEvent) => Boolean(event.closedLot) && isPendingUndo(event, options.now);
     if (!options.asBuyer || !history.some(pending)) return 'closed';

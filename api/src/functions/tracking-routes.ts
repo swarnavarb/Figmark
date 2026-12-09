@@ -841,9 +841,28 @@ async function closeLot(request: HttpRequest, _context: InvocationContext) {
     ? [...lot.stageHistory].reverse().find((event) => event.closedLot)
     : undefined;
   if (pendingClose?.undoId && canUndo(lot.stageHistory, pendingClose.undoId)) body.undoOf = pendingClose.undoId;
+  /* Taking back a reopen made in the last three minutes: shut again, with the
+     reopen gone from the history and its notices withdrawn before anyone read
+     them. */
+  if (body.undoOf && closed) {
+    const undoId = body.undoOf;
+    if (lot.status === 'filled' || !canUndo(lot.stageHistory, undoId)
+      || !lot.stageHistory.some((event) => event.undoId === undoId && event.reopenedLot)) {
+      return error(409, 'undo_expired', UNDO_EXPIRED);
+    }
+    const orders = await repository.listOrdersForLot(lot.id);
+    const restored = await repository.updateLot({
+      ...lot,
+      status: 'filled',
+      stageHistory: withoutUndo(lot.stageHistory, undoId),
+      updatedAt: new Date().toISOString(),
+    });
+    await withdrawNotices(repository, orders.map((order) => order.buyerId), undoId);
+    return json(200, { lot: restored, undone: true });
+  }
   if (body.undoOf) {
     const undoId = body.undoOf;
-    if (closed || lot.status !== 'filled' || !canUndo(lot.stageHistory, undoId)
+    if ( lot.status !== 'filled' || !canUndo(lot.stageHistory, undoId)
       || !lot.stageHistory.some((event) => event.undoId === undoId && event.closedLot)) {
       return error(409, 'undo_expired', UNDO_EXPIRED);
     }
@@ -868,8 +887,9 @@ async function closeLot(request: HttpRequest, _context: InvocationContext) {
     kind: 'note',
     note: said,
     recordedBy: userId,
-    // A close is news its buyers are told, so it can be taken back like a move.
-    ...(closed ? { ...undoTag(now), closedLot: true } : { reopenedLot: true }),
+    // Either is news its buyers are told, so either can be taken back like a move.
+    ...undoTag(now),
+    ...(closed ? { closedLot: true } : { reopenedLot: true }),
   };
   /* Lot news either way: every buyer in it reads the close, or the reopen,
      on their own order's tracking - a box that shut and opened again is
@@ -893,11 +913,11 @@ async function closeLot(request: HttpRequest, _context: InvocationContext) {
       kind: 'lot_moved',
       title: `${capital(items)} from ${shop}: lot reopened`,
       body: `${lotTag(lot.name)} is taking a few more orders before it closes again. Nothing has left yet.`,
-    }), { except: lot.sellerId, track: lot.id });
+    }), { except: lot.sellerId, track: lot.id, notBefore: event.undoUntil, undoId: event.undoId });
   }
   return json(200, {
     lot: updated,
-    ...(closed && event.undoId ? { undo: { id: event.undoId, until: event.undoUntil } } : {}),
+    ...(event.undoId ? { undo: { id: event.undoId, until: event.undoUntil } } : {}),
   });
 }
 
