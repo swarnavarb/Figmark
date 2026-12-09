@@ -138,7 +138,7 @@ export function Ladder({
   }
 
   // What can still be undone is not on the timeline yet.
-  const notes = notesByStep(steps, settledHistory(history ?? []), current);
+  const notes = notesByStep(steps, settledHistory(history ?? []), current, vars ?? {});
   /* Whether the lot has started carrying this item: until the item reaches a
      rung on the lot's half of the route, the lot is still a promise. */
   const stillWaiting = current < 0 || !steps[current] || sideOf(steps[current]!, current) === 'pre';
@@ -219,7 +219,7 @@ export function Ladder({
               {!brief && step.description && <span className="faint">{renderStepText(step.description, vars ?? {})}</span>}
               {!ended && index >= Math.max(0, current) && index < steps.length - 1 && (() => {
                 const range = rangeForStep(days, step.name);
-                return range ? <DaysChip range={range} lead={index === current ? 'Usually' : undefined} className="ladder__days" /> : null;
+                return range ? <DaysChip range={range} lead="Usually" className="ladder__days" /> : null;
               })()}
               {actFor?.(step, index, steps)}
               {/* Moving goes one rung at a time: the next rung's Move here
@@ -444,7 +444,10 @@ function partStarts(steps: RouteStep[], zones?: { join: number; leave: number })
  * back to the rung their coarse stage implies, which is roughly where they
  * belong rather than bunched at the top pretending to be the beginning.
  */
-function notesByStep(steps: RouteStep[], history: StageEvent[], current: number): Map<number, StageEvent[]> {
+function notesByStep(
+  steps: RouteStep[], history: StageEvent[], current: number,
+  vars: { origin?: string | null; destination?: string | null },
+): Map<number, StageEvent[]> {
   const index = new Map<string, number>();
   /* By key, not the exact name: an event filed under a step's older wording
      still belongs to that rung. */
@@ -468,9 +471,27 @@ function notesByStep(steps: RouteStep[], history: StageEvent[], current: number)
   const out = new Map<number, StageEvent[]>();
   for (const { event } of ordered) {
     const named = event.step ? index.get(stepNameKey(event.step)) : undefined;
+    const before = reached;
     if (named !== undefined) reached = Math.max(reached, named);
-    if (!event.note && !event.trackingId && !event.shipper && !isLotEvent(event)) continue;
+    /* A move back to an earlier rung: recorded against the rung it went back
+       to, but it happened after the one it left, and says so there. */
+    /* On a lot's own ladder the rung it went back to (where it sat closed) is
+       not drawn at all; a move filed against a step off the ladder, from a
+       rung on it, can only have been a move back. */
+    const back = typeof event.undoFrom === 'number' && !event.note && before >= 0
+      && (named === undefined ? Boolean(event.movedLot) : named < before);
+    if (!back && !event.note && !event.trackingId && !event.shipper && !isLotEvent(event)) continue;
     let at = named ?? Math.max(stepForStage({ steps }, event.stage as LotStage), reached);
+    /* Lot news after a step back - the step taken back, a reopen, a close -
+       is read in the order it happened: under the furthest rung reached so
+       far, not above it at the rung the lot was put back to. */
+    const lotNews = back || event.closedLot || event.reopenedLot
+      || event.note === 'Lot reopened for orders.' || event.note === 'Lot closed – prepping for dispatch.';
+    if (lotNews && before >= 0 && (named === undefined ? back || at > before : named < before)) at = before;
+    const backTo = named !== undefined ? steps[named]?.name : event.step;
+    const shown = back
+      ? { ...event, note: `↩ ${renderStepText(steps[before]?.name ?? 'A step', vars)} – taken back.${backTo ? ` Back at ${renderStepText(backTo, vars)}.` : ''}` }
+      : event;
     /*
      * Joining a lot happens to the item where it is, so it can never sit
      * below the rung the item has reached. Filed by a step name borrowed from
@@ -480,8 +501,8 @@ function notesByStep(steps: RouteStep[], history: StageEvent[], current: number)
      */
     if (isLotEvent(event) && current >= 0 && at > current) at = current;
     const existing = out.get(at);
-    if (existing) existing.push(event);
-    else out.set(at, [event]);
+    if (existing) existing.push(shown);
+    else out.set(at, [shown]);
   }
   return out;
 }
