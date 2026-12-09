@@ -259,7 +259,8 @@ export function ProfilePage() {
       ) : tab === 'saved' ? (
         <SavedItems />
       ) : tab === 'wins' ? (
-        <WinsTab wins={publicPage?.gameBadges ?? []} podiums={podiums} isMe name={user.displayName} />
+        <WinsTab wins={publicPage?.gameBadges ?? []} podiums={podiums} isMe name={user.displayName}
+          owner={user.username ? { handle: user.username, name: user.displayName, isStore: false } : null} />
       ) : tab === 'settings' ? (
         <>
           <MyPageSettings />

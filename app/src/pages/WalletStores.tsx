@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { creditStoreId, type StoreGift } from '@shared/billing';
 import { rewardWords, type CardProgress } from '@shared/loyalty';
-import { BADGE_META, storeCreditLeft, type Badge, type StoreCredit } from '@shared/play';
+import { BADGE_META, isSaleBadge, storeCreditLeft, type Badge, type StoreCredit } from '@shared/play';
 import { ApiRequestError, api, type MyRefund } from '../api';
 import { formatDateOrdinal, formatMoney } from '../format';
 import { EmptyState, ErrorNotice } from '../components/ui';
@@ -108,7 +108,13 @@ export function WalletStores({ refunds }: { refunds: MyRefund[] }) {
   useEffect(() => {
     let live = true;
     Promise.all([api.myRewards(), api.giftsReceived().catch(() => ({ gifts: [] })), api.myLoyalty().catch(() => ({ cards: [] }))])
-      .then(([rewards, gifts, loyalty]) => live && setData({ ...rewards, gifts: gifts.gifts, cards: loyalty.cards }))
+      .then(([rewards, gifts, loyalty]) => live && setData({
+        ...rewards,
+        // A shop's sales badge lives on the shop's page, not in somebody's wallet.
+        badges: rewards.badges.filter((badge) => !isSaleBadge(badge)),
+        gifts: gifts.gifts,
+        cards: loyalty.cards,
+      }))
       .catch((err) => live && setError(err instanceof ApiRequestError ? err.message : 'Could not load your wallet.'));
     return () => { live = false; };
   }, []);

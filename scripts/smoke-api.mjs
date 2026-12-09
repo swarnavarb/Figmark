@@ -15058,6 +15058,10 @@ await check('a shop stocking what its poll asked gives the voters first dibs, an
   assert.equal(notMine.status, 400);
   const shop = await (await getRepository()).getUserById('usr_demo');
   assert.ok(shop.badges.some((badge) => badge.kind === 'first_sale'), 'accepting orders earned the shop its first-sale badge');
+  // The badge, and the news of it, open the shop's own page with it up close - not the wallet.
+  const sale = shop.badges.find((badge) => badge.kind === 'first_sale');
+  assert.match(sale.link, /^\/[^/?]+\?badge=bdg_\w+$|^\/shop\?tab=storefront$/, sale.link);
+  assert.ok(!shop.badges.some((badge) => badge.link === '/wallet'), 'no sales badge points at the wallet');
 });
 
 await check('an account can delete itself with its password, but not while it holds money or a dispute', async () => {

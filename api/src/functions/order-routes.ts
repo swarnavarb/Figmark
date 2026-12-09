@@ -57,10 +57,10 @@ import { checkBehaviour } from '../behaviour-watch.js';
 import { ownPhotos } from '../storage/index.js';
 import { claimPhotos } from '../storage/release.js';
 import { tooFast } from '../rate-limit.js';
-import { milestone } from '../play.js';
+import { badgeIdOf, badgePagePath, milestone } from '../play.js';
 import { tellRestocked } from './stock-alert-routes.js';
 import { blockedByHold, holdsStock, soonestHoldEnd } from '../../../shared/stock-holds.js';
-import { SALE_MILESTONES } from '../../../shared/play.js';
+import { SALE_MILESTONES, SALE_TIER_NAMES } from '../../../shared/play.js';
 
 /**
  * What happens to an order after it is placed.
@@ -2210,8 +2210,20 @@ export const holdForPaymentRoute = handler(holdForPayment);
 async function saleMilestones(repository: Repo, sellerId: string): Promise<void> {
   try {
     const accepted = (await repository.listOrdersForSeller(sellerId)).filter((entry) => entry.accepted).length;
-    for (const step of SALE_MILESTONES.filter((entry) => accepted >= entry.count)) {
-      await milestone(repository, sellerId, step, '/wallet');
+    const reached = SALE_MILESTONES.filter((entry) => accepted >= entry.count);
+    const top = reached[reached.length - 1];
+    if (!top) return;
+    const seller = await repository.getUserById(sellerId);
+    // The shop's page, with the badge open; a shop with no handle yet gets its Sell tab.
+    const page = badgePagePath(seller?.sellerProfile?.username, badgeIdOf(top.kind)) ?? '/shop?tab=storefront';
+    // Every step reached is kept, so none is won twice; only the newest is news.
+    for (const step of reached) {
+      const last = step === top;
+      await milestone(repository, sellerId, step, page, {
+        quiet: !last,
+        open: page,
+        body: last ? `Your shop reached ${SALE_TIER_NAMES[step.tier - 1]}. ${step.detail}. Tap to see it on your shop's page.` : undefined,
+      });
     }
   } catch {
     /* A badge is a nicety; the order is what matters. */
