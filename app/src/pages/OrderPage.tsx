@@ -15,7 +15,7 @@ import { FileIntoLot } from '../components/FileIntoLot';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { BackBar, canGoBack } from '../components/ScrollManager';
 import { isDirect, isLotEvent } from '@shared/fulfilment';
-import { WAITING_FOR_A_LOT, lotNo, lotTag, WAITING_FOR_LOT, itemLeaveIndex, renderStepText } from '@shared/routes';
+import { WAITING_FOR_A_LOT, laneFlags, lotNo, lotTag, WAITING_FOR_LOT, itemLeaveIndex, renderStepText } from '@shared/routes';
 import { isOpenUnpaid, isStopped, nothingAtStake, type DisputeSubject, type OrderSide } from '@shared/orders';
 import { DISPUTE_TOPIC_LABELS, reasonsFor } from '@shared/disputes';
 import { DISPUTE_REASON_LABELS, type OrderCheckpoint } from '@shared/enums';
@@ -347,11 +347,16 @@ export function OrderPage() {
               <TrackHero icon={endedOf(order) ? '🚫' : data.route.waitingForLot ? '⏳' : lotTrack!.steps[lotAt] ? stepEmoji(lotTrack!.steps[lotAt]!, lotAt) : '🚢'}
                 now={endedOf(order)?.label ?? (data.route.waitingForLot ? 'Waiting for the lot to move' : (lotTrack!.steps[lotAt] ? renderStepText(lotTrack!.steps[lotAt]!.name, places ?? {}) : 'On its way'))}
                 sub={<>
-                  📦 {data.route.lotName} <span className="lotname__no">LOT {lotNo(data.route.lotNumber)}</span>
-                  {leftLot ? ' · now travelling on its own' : ''}
-                  {data.route.lotPhase && !leftLot && (
-                    <span style={{ display: 'block', marginTop: 6 }}><LotPhaseBadge phase={data.route.lotPhase} /></span>
-                  )}
+                  {/* "Lot - PO (Y5-6454) 🇩🇪 → 🇮🇳", with where the lot is at the far end of the same row. */}
+                  <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                    <span style={{ minWidth: 0 }}>
+                      {lotTag(data.route.lotName, data.route.lotNumber)}
+                      {' '}<span className="lotname__no">({lotNo(data.route.lotNumber)})</span>
+                      {laneFlags(data.route) ? ` ${laneFlags(data.route)}` : ''}
+                      {leftLot ? ' · now travelling on its own' : ''}
+                    </span>
+                    {data.route.lotPhase && !leftLot && <LotPhaseBadge phase={data.route.lotPhase} />}
+                  </span>
                   {!endedOf(order) && order.status !== 'delivered' && (() => {
                     const left = daysLeftRange(lotTrack!.steps, Math.max(0, lotAt), shopDays?.steps);
                     return left && left.high > 0
