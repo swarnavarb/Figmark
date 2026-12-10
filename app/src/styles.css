@@ -12341,3 +12341,11 @@ html[data-motion='reduced'] .places__bar { animation: none; }
 .places__tile b { font-size: var(--t-lg); }
 .shippage { max-width: 640px; }
 .shipform { gap: var(--s3); }
+/* The shop asking whether an address can be shipped to (OrderPage SellerShipTo, Shipping ShipToPicker). */
+.shipcheck { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--t-sm); color: var(--warn); }
+.shipcheck--ok { color: var(--ok); }
+.shipcheck__ask { justify-self: start; }
+.shipto--asked { border-color: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
+.shipcheck__ask-buyer { display: grid; gap: 6px; padding: var(--s3); border-radius: var(--r-lg); background: var(--warn-soft); font-size: var(--t-sm); }
+.shipcheck__ask-buyer b { color: var(--warn); }
+.shipcheck__btns { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: 4px; }

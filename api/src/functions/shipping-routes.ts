@@ -10,6 +10,8 @@ import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { error, handler, json } from './http.js';
 import { shopFor } from './insight-routes.js';
+import { notify } from './notify.js';
+import { can } from '../../../shared/stores.js';
 
 /**
  * Shipping details: the buyer's address book (up to five, one default), the
@@ -111,8 +113,55 @@ async function orderShipTo(request: HttpRequest, _context: InvocationContext) {
   const address = (person.shippingAddresses ?? []).find((entry) => entry.id === body.addressId);
   if (!address) return error(400, 'invalid_address', 'Choose one of your saved addresses.');
   const now = new Date().toISOString();
-  const saved = await repository.updateOrder({ ...order, shipTo: shipToFrom(address, now), updatedAt: now });
-  return json(200, { shipTo: saved.shipTo ?? null });
+  // Choosing an address in answer to the shop's question is the answer.
+  const addressCheck = order.addressCheck?.askedAt ? { ...order.addressCheck, confirmedAt: now } : order.addressCheck ?? null;
+  const saved = await repository.updateOrder({ ...order, shipTo: shipToFrom(address, now), addressCheck, updatedAt: now });
+  if (order.addressCheck?.askedAt && !order.addressCheck.confirmedAt) {
+    await notify(repository, [order.sellerId], {
+      kind: 'address_check',
+      title: `${person.displayName} changed the delivery address`,
+      body: `${order.itemName} now goes to ${address.locality}, ${address.city} ${address.pincode}.`,
+      link: `/order/${encodeURIComponent(order.id)}`,
+    });
+  }
+  return json(200, { shipTo: saved.shipTo ?? null, addressCheck: saved.addressCheck ?? null });
+}
+
+/**
+ * POST /orders/{id}/address-check - `ask`: the shop (or its staff) asks the
+ * buyer to confirm the address can be shipped to; `confirm`: the buyer says it
+ * is right. The chat message itself is sent by the app through the messages
+ * route, so it lands in the conversation the two already have.
+ */
+async function addressCheck(request: HttpRequest, _context: InvocationContext) {
+  const { repository, person } = await me(request);
+  const order = await repository.getOrder(request.params.id ?? '');
+  if (!order) return error(404, 'not_found', 'No such order.');
+  const body = await readBody(request);
+  const now = new Date().toISOString();
+  if (body.action === 'ask') {
+    const shop = order.sellerId === person.id ? person : await repository.getUserById(order.sellerId);
+    if (order.sellerId !== person.id && !(shop && can(shop, person.id, 'lots'))) {
+      return error(403, 'forbidden', 'Only the shop can ask about the address.');
+    }
+    if (order.placedAt === null || isStopped(order.status)) return error(409, 'closed', 'This order is not open.');
+    const saved = await repository.updateOrder({ ...order, addressCheck: { askedAt: now, askedBy: person.id, confirmedAt: null }, updatedAt: now });
+    return json(200, { addressCheck: saved.addressCheck });
+  }
+  if (body.action === 'confirm') {
+    if (order.buyerId !== person.id) return error(403, 'forbidden', 'Only the buyer confirms their address.');
+    if (!order.addressCheck?.askedAt) return error(409, 'not_asked', 'The shop has not asked about the address.');
+    if (!order.shipTo) return error(409, 'no_address', 'Add a delivery address to this order first.');
+    const saved = await repository.updateOrder({ ...order, addressCheck: { ...order.addressCheck, confirmedAt: now }, updatedAt: now });
+    await notify(repository, [order.sellerId], {
+      kind: 'address_check',
+      title: `${person.displayName} confirmed the delivery address`,
+      body: `${order.itemName} · ${order.shipTo.locality}, ${order.shipTo.city} ${order.shipTo.pincode}`,
+      link: `/order/${encodeURIComponent(order.id)}`,
+    });
+    return json(200, { addressCheck: saved.addressCheck });
+  }
+  return error(400, 'invalid_request', 'Say ask or confirm.');
 }
 
 /** The reporting window, in days. */
@@ -148,6 +197,7 @@ export const oneAddressRoute = handler(oneAddress);
 export const defaultAddressRoute = handler(makeDefault);
 export const orderShipToRoute = handler(orderShipTo);
 export const shopPlacesRoute = handler(shopPlaces);
+export const addressCheckRoute = handler(addressCheck);
 export const opsPlacesRoute = handler(opsPlaces);
 
 const anon = { authLevel: 'anonymous' } as const;
@@ -155,5 +205,6 @@ app.http('me-addresses', { ...anon, methods: ['GET', 'POST'], route: 'me/address
 app.http('me-address', { ...anon, methods: ['PUT', 'DELETE'], route: 'me/addresses/{addressId}', handler: oneAddressRoute });
 app.http('me-address-default', { ...anon, methods: ['POST'], route: 'me/addresses/{addressId}/default', handler: defaultAddressRoute });
 app.http('order-ship-to', { ...anon, methods: ['POST'], route: 'orders/{id}/ship-to', handler: orderShipToRoute });
+app.http('order-address-check', { ...anon, methods: ['POST'], route: 'orders/{id}/address-check', handler: addressCheckRoute });
 app.http('me-insights-places', { ...anon, methods: ['GET'], route: 'me/insights/places', handler: shopPlacesRoute });
 app.http('ops-places', { ...anon, methods: ['GET'], route: 'ops/places', handler: opsPlacesRoute });

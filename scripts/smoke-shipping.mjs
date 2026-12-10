@@ -126,6 +126,30 @@ await check('the buyer sends one order to another saved address; the seller cann
   assert.equal(seller.status, 403);
 });
 
+await check('the shop asks the buyer to confirm; only the buyer confirms; the shop is told', async () => {
+  const buyerAsk = await ship.addressCheckRoute(req({ method: 'POST', headers: buyer.headers, params: { id: order.id }, body: { action: 'ask' } }), ctx);
+  assert.equal(buyerAsk.status, 403);
+  const early = await ship.addressCheckRoute(req({ method: 'POST', headers: buyer.headers, params: { id: order.id }, body: { action: 'confirm' } }), ctx);
+  assert.equal(early.status, 409, 'nothing to confirm before the shop asks');
+  const asked = await ship.addressCheckRoute(req({ method: 'POST', headers: shop.headers, params: { id: order.id }, body: { action: 'ask' } }), ctx);
+  assert.equal(asked.status, 200);
+  assert.equal(asked.jsonBody.addressCheck.confirmedAt, null);
+  const shopConfirm = await ship.addressCheckRoute(req({ method: 'POST', headers: shop.headers, params: { id: order.id }, body: { action: 'confirm' } }), ctx);
+  assert.equal(shopConfirm.status, 403);
+  const before = (await repository.listNotifications?.(shop.id))?.length ?? null;
+  const yes = await ship.addressCheckRoute(req({ method: 'POST', headers: buyer.headers, params: { id: order.id }, body: { action: 'confirm' } }), ctx);
+  assert.equal(yes.status, 200);
+  assert.ok(yes.jsonBody.addressCheck.confirmedAt);
+  if (before !== null) assert.ok((await repository.listNotifications(shop.id)).length > before, 'the shop hears it was confirmed');
+});
+
+await check('changing the address after the shop asked counts as the answer', async () => {
+  await ship.addressCheckRoute(req({ method: 'POST', headers: shop.headers, params: { id: order.id }, body: { action: 'ask' } }), ctx);
+  const moved = await ship.orderShipToRoute(req({ method: 'POST', headers: buyer.headers, params: { id: order.id }, body: { addressId: ids[1] } }), ctx);
+  assert.equal(moved.status, 200);
+  assert.ok(moved.jsonBody.addressCheck.confirmedAt);
+});
+
 await check('once dispatched, the address is fixed', async () => {
   const now = await repository.getOrder(order.id);
   await repository.updateOrder({ ...now, checkpoints: { ...(now.checkpoints ?? {}), dispatched: new Date().toISOString() } });
