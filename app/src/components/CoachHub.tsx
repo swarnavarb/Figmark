@@ -6,7 +6,8 @@ import type { Listing } from '@shared/models';
 import type { StoreAccess } from '@shared/stores';
 import { FIX_KIND_LABELS } from '@shared/listing-fix';
 import { PRIME_DAYS, PRIME_FOREVER, PRIME_STEP, type PrimeStatus } from '@shared/prime';
-import { api, type AppNotification, type PostCard, type ShopDrive } from '../api';
+import { api, type AppNotification, type FeesView, type PostCard, type ShopDrive } from '../api';
+import { FeeDueCard, FeeDueLine } from './FeeDueCard';
 import type { ItemImpact } from '@shared/offer-plan';
 import { driveCheck, drivable } from '../spreadCheck';
 import { waitingOnShop } from '../engage';
@@ -14,6 +15,7 @@ import { formatDate, formatMoney, timeAgo } from '../format';
 import { EditListingDialog } from './Buy';
 import { Icon, type IconName } from './Icon';
 import { PrimeBadge, ProBadge } from './Billing';
+import { Modal } from './ui';
 import { shopBadge, useShareSheet } from './ShareKit';
 
 /**
@@ -447,10 +449,17 @@ export function PrimeChip({ prime }: { prime: PrimeStatus }) {
  */
 export function PrimeLocked({ store, prime, folded, onFold, fees = null }: {
   store: StoreAccess; prime: PrimeStatus; folded: boolean; onFold: (next: boolean) => void;
-  /** Platform fees due, shown inside the coach for the owner (ShopCoach's FeeDueCard). */
-  fees?: ReactNode;
+  /** Platform fees, the owner's only: a line on the card; tapped, the coach opens on the full block. */
+  fees?: FeesView | null;
 }) {
   const navigate = useNavigate();
+  const [feesOpen, setFeesOpen] = useState(false);
+  const feeLine = fees ? <ul className="coachglance coachglance--solo" aria-label="Platform fees"><FeeDueLine view={fees} onOpen={() => setFeesOpen(true)} /></ul> : null;
+  const feeSheet = feesOpen && (
+    <Modal title="Shop coach" layout="panel" onClose={() => setFeesOpen(false)} badge={<PrimeBadge title="Prime" />}>
+      <div className="shopcoach__panel"><div className="shopcoach__fees"><FeeDueCard view={fees} /></div></div>
+    </Modal>
+  );
   const { open, sheet } = useShareSheet();
   const next = prime.next ?? PRIME_STEP;
   const from = next - PRIME_STEP;
@@ -486,7 +495,8 @@ export function PrimeLocked({ store, prime, folded, onFold, fees = null }: {
         <span>Shop coach - {toGo} more follower{toGo === 1 ? '' : 's'} to unlock</span>
         <Icon name="down" size={14} />
       </button>
-      {fees}
+      {feeLine}
+      {feeSheet}
       </>
     );
   }
@@ -502,7 +512,8 @@ export function PrimeLocked({ store, prime, folded, onFold, fees = null }: {
           <Icon name="up" size={14} />
         </button>
       </div>
-      {fees}
+      {feeLine}
+      {feeSheet}
 
       <div className="primetrack">
         <div className="primetrack__now">
