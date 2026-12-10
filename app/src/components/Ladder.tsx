@@ -33,7 +33,7 @@ import '../styles/Ladder.css';
  */
 export function Ladder({
   steps, current, history, onMove, onNote, busy, whose, waitingFor, lotAction, noteView, vars, forwardExample,
-  leaveAt, leaveNote, actFor, lockFrom, zones, moveFrom = 0, moveUpTo, backTo, ended, brief = false, days, onMoveNext,
+  leaveAt, leaveNote, preNote, actFor, lockFrom, zones, moveFrom = 0, moveUpTo, backTo, ended, brief = false, days, onMoveNext,
 }: {
   steps: RouteStep[];
   current: number;
@@ -84,6 +84,8 @@ export function Ladder({
    */
   leaveAt?: number;
   leaveNote?: ReactNode;
+  /** Drawn under the Before the lot heading: where those steps are moved from (a link to the orders). */
+  preNote?: ReactNode;
   /**
    * The seller's button for a rung, drawn on the rung itself - the tick that
    * reaches this step, pressed from the timeline it writes. Absent, or
@@ -195,8 +197,12 @@ export function Ladder({
             <li className={`ladder__stage ladder__stage--${stage.icon}`} aria-hidden="true">
               <Icon name={STAGE_ICON_META[stage.icon].icon} size={14} />
               <span>{stage.name}</span>
+              <span className="ladder__stage-lane">· {stage.lane}</span>
               {stage.hint && <span className="ladder__stage-hint">({stage.hint})</span>}
             </li>
+          )}
+          {stage?.icon === 'supplier' && preNote && (
+            <li className="ladder__stage-note">{preNote}</li>
           )}
           {/* Where the crate is unpacked and this piece goes on alone. Quiet on
               purpose: it is a change of who moves the tracking, not a step. */}
@@ -423,7 +429,7 @@ export function Ladder({
 const ITEM_ALONE = new Set(['india_received', 'ready_to_dispatch', 'packed', 'dispatched', 'delivered']);
 
 /** Where each part of the journey starts on a timeline, and what it is called. */
-function partStarts(steps: RouteStep[], zones?: { join: number; leave: number }): Map<number, { name: string; icon: StageIcon; hint?: string }> {
+function partStarts(steps: RouteStep[], zones?: { join: number; leave: number }): Map<number, { name: string; lane: string; icon: StageIcon; hint?: string }> {
   const join = zones?.join ?? joinIndexOf({ steps });
   /* Items leave the lot where the route says, or at the first thing that
      happens to each item alone - arriving, checking, packing, dispatch. */
@@ -431,12 +437,12 @@ function partStarts(steps: RouteStep[], zones?: { join: number; leave: number })
   const leave = Math.max(join, zones?.leave ?? Math.min(leaveIndexOf({ steps }), own < 0 ? steps.length : own));
   /* Order placed opens every journey and is the shop's, not the supplier's. */
   const first = steps[0] && (steps[0].locked || /^order placed$/i.test(steps[0].name.trim())) ? 1 : 0;
-  const out = new Map<number, { name: string; icon: StageIcon; hint?: string }>();
-  if (first < join) out.set(first, { name: 'Supplier', icon: 'supplier' });
+  const out = new Map<number, { name: string; lane: string; icon: StageIcon; hint?: string }>();
+  if (first < join) out.set(first, { name: 'Supplier', lane: 'Before the lot', icon: 'supplier' });
   /* Said where it changes: from here the orders ride together, and from the
      domestic leg each is worked on its own again. */
-  if (join < leave && join < steps.length) out.set(join, { name: 'Freight forwarder', icon: 'transit', hint: 'The orders travel together in the lot from here' });
-  if (leave < steps.length) out.set(leave, { name: 'Domestic', icon: 'delivery', hint: 'The orders are updated individually from here' });
+  if (join < leave && join < steps.length) out.set(join, { name: 'Freight forwarder', lane: 'In the lot', icon: 'transit', hint: 'The orders travel together in the lot from here' });
+  if (leave < steps.length) out.set(leave, { name: 'Domestic', lane: 'After the lot', icon: 'delivery', hint: 'The orders are updated individually from here' });
   return out;
 }
 
