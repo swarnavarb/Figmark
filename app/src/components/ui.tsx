@@ -270,8 +270,10 @@ export function useDialog(ref: { current: HTMLElement | null }, onClose: () => v
   }, [ref]);
 }
 
-export function Modal({ title, onClose, children, layout = 'box', badge, onShare }: {
+export function Modal({ title, onClose, children, layout = 'box', badge, onShare, bare = false }: {
   title: string;
+  /** Panel only: no header bar - the content starts at the top, with a round close button over its corner. */
+  bare?: boolean;
   /** Shown beside the title, like a Pro badge. */
   badge?: ReactNode;
   onClose: () => void;
@@ -301,7 +303,12 @@ export function Modal({ title, onClose, children, layout = 'box', badge, onShare
     <div className="modal" role="dialog" aria-modal="true" aria-label={title}
       onClick={(event) => event.target === event.currentTarget && onClose()}>
       {layout === 'panel' ? (
-        <div className="modal__panel" ref={box} tabIndex={-1}>
+        <div className={`modal__panel${bare ? ' modal__panel--bare' : ''}`} ref={box} tabIndex={-1}>
+          {bare ? (
+            <button type="button" className="modal__floatclose" onClick={onClose} aria-label="Close">
+              <Icon name="close" size={16} />
+            </button>
+          ) : (
           <div className="modal__head">
             <h2 className={badge ? 'modal__badged' : undefined}>{title}{badge}</h2>
             <span className="modal__actions">
@@ -311,6 +318,7 @@ export function Modal({ title, onClose, children, layout = 'box', badge, onShare
               </button>
             </span>
           </div>
+          )}
           <div className="modal__body">{children}</div>
         </div>
       ) : (

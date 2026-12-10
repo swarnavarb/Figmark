@@ -35,9 +35,11 @@ export function ShippingPage() {
     setError(null);
     setDone(null);
     try {
-      setBook(await work());
+      const next = await work();
+      setBook(next);
       setEditing(null);
-      setDone(said);
+      const filled = next.filled ?? 0;
+      setDone(filled > 0 ? `${said} It's now on ${filled === 1 ? 'your open order' : `your ${filled} open orders`} that had no address.` : said);
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'That did not save. Try again.');
     } finally {

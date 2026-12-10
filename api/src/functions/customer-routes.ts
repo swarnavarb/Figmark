@@ -14,6 +14,7 @@
  * toward the shop - ordered, saved, checked out, waited on a pre-order, followed, voted,
  * commented. Browsing is counted (views), never named.
  */
+import { lineCount, orderLines } from '../../../shared/pieces.js';
 import { proRefusal } from '../billing.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { Listing, Order, Post, User } from '../../../shared/models.js';
@@ -464,6 +465,10 @@ async function customer(request: HttpRequest, _context: InvocationContext) {
       punctuality: punctuality(order, new Date(now)),
       /* Where it goes: the shop groups its open orders by address. */
       shipTo: order.shipTo ?? null,
+      /* Pieces in it, counted the way the orders list counts them (a bundle is its parts). */
+      pieces: lineCount(orderLines(order, listingById.get(order.listingId))),
+      /* When the shop last asked the buyer about the address, and whether they answered. */
+      addressAskedAt: order.addressCheck?.askedAt ?? null,
       source: orderSource(order, data.sourceFacts),
     })),
     saves: saves.map((like) => ({

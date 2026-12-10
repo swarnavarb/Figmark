@@ -169,14 +169,31 @@ export function ShipToPicker({ orderId, shipTo, check = null, locked, onChanged 
     <section className={`card card--pad shipto${asked ? ' shipto--asked' : ''}`} aria-label="Delivery address">
       {asked && (
         <div className="shipcheck__ask-buyer" role="status">
-          <b>The shop asked you to confirm this address</b>
-          <span>Is it correct, and can parcels be delivered here? Confirm it, or change it for this order.</span>
+          {shipTo ? (
+            <>
+              <b>The shop asked you to confirm this address</b>
+              <span>Is it correct, and can parcels be delivered here? Confirm it, or change it for this order.</span>
+            </>
+          ) : (
+            <>
+              <b>The shop needs your delivery address</b>
+              <span>Choose where this order should go, so the shop can ship it.</span>
+            </>
+          )}
           {error && !choosing && <ErrorNotice message={error} />}
           <div className="shipcheck__btns">
-            <button type="button" className="btn btn--sm" disabled={busy || !shipTo} onClick={() => void confirm()}>
-              <Icon name="check" size={14} /> Yes, ship here
-            </button>
-            {book && book.addresses.length > 0 && (
+            {shipTo ? (
+              <button type="button" className="btn btn--sm" disabled={busy} onClick={() => void confirm()}>
+                <Icon name="check" size={14} /> Yes, ship here
+              </button>
+            ) : book && book.addresses.length > 0 ? (
+              <button type="button" className="btn btn--sm" disabled={busy} onClick={() => setChoosing(true)}>
+                <Icon name="truck" size={14} /> Choose an address
+              </button>
+            ) : (
+              <Link className="btn btn--sm" to="/shipping"><Icon name="plus" size={14} /> Add an address</Link>
+            )}
+            {shipTo && book && book.addresses.length > 0 && (
               <button type="button" className="btn btn--sm btn--quiet" disabled={busy} onClick={() => setChoosing(true)}>Use another address</button>
             )}
           </div>
