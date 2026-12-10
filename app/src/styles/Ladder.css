@@ -9,6 +9,11 @@
 .ladder__stage--supplier { color: var(--aqua); }
 .ladder__stage--transit { color: var(--coral); }
 .ladder__stage--delivery { color: var(--lime); }
+.ladder__stage { flex-wrap: wrap; }
+.ladder__stage-hint {
+  text-transform: none; letter-spacing: normal; font-weight: var(--w-normal);
+  color: var(--text-faint);
+}
 .ladder__row::before {
   content: ''; position: absolute; left: 9px; top: 0; bottom: 0;
   width: 1px; background: var(--border);
