@@ -4,7 +4,7 @@ import type { User } from '../../../shared/models.js';
 import { isStopped } from '../../../shared/orders.js';
 import { GONE_STATUSES } from '../../../shared/customers.js';
 import {
-  MAX_ADDRESSES, cleanAddress, orderPlaces, shipToFrom, withOneDefault, type ShippingAddress,
+  MAX_ADDRESSES, cleanAddress, defaultAddress, orderPlaces, shipToFrom, withOneDefault, type ShippingAddress,
 } from '../../../shared/shipping.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
@@ -52,6 +52,40 @@ async function save(repository: Repo, person: User, book: ShippingAddress[], pre
   return repository.updateUser(next);
 }
 
+/**
+ * Open orders with no address yet take the buyer's default the moment they
+ * have one: placed, not closed, not dispatched. A shop that asked for the
+ * address hears that it has arrived, once per shop.
+ */
+async function fillMissing(repository: Repo, person: User): Promise<number> {
+  const fallback = defaultAddress(person.shippingAddresses ?? []);
+  if (!fallback) return 0;
+  const now = new Date().toISOString();
+  const open = (await repository.listOrdersForBuyer(person.id)).filter((order) => order.placedAt && !order.shipTo
+    && !isStopped(order.status) && !GONE_STATUSES.has(order.status) && order.status !== 'delivered'
+    && !order.checkpoints?.dispatched && !order.checkpoints?.delivered && !order.completedAt && !order.shipment?.awb);
+  const told = new Map<string, string[]>();
+  for (const order of open) {
+    const asked = Boolean(order.addressCheck?.askedAt && !order.addressCheck.confirmedAt);
+    await repository.updateOrder({
+      ...order,
+      shipTo: shipToFrom(fallback, now),
+      addressCheck: asked ? { ...order.addressCheck!, confirmedAt: now } : order.addressCheck ?? null,
+      updatedAt: now,
+    });
+    if (asked) told.set(order.sellerId, [...(told.get(order.sellerId) ?? []), order.itemName]);
+  }
+  for (const [sellerId, items] of told) {
+    await notify(repository, [sellerId], {
+      kind: 'address_check',
+      title: `${person.displayName} added a delivery address`,
+      body: `${items.length === 1 ? items[0] : `${items.length} orders`} now ${items.length === 1 ? 'goes' : 'go'} to ${fallback.locality}, ${fallback.city} ${fallback.pincode}.`,
+      link: '/shop',
+    });
+  }
+  return open.length;
+}
+
 /** GET lists the book; POST adds one address. */
 async function addresses(request: HttpRequest, _context: InvocationContext) {
   const { repository, person } = await me(request);
@@ -65,7 +99,8 @@ async function addresses(request: HttpRequest, _context: InvocationContext) {
   const now = new Date().toISOString();
   const address: ShippingAddress = { ...cleaned.address, id: `adr_${randomUUID().slice(0, 10)}`, createdAt: now, updatedAt: now };
   const saved = await save(repository, person, [...book, address], address.isDefault || book.length === 0 ? address.id : null);
-  return json(201, { ...bookView(saved), address });
+  const filled = await fillMissing(repository, saved);
+  return json(201, { ...bookView(saved), address, filled });
 }
 
 /** PUT changes one address; DELETE removes it (the next one becomes default if it was). */
@@ -83,7 +118,7 @@ async function oneAddress(request: HttpRequest, _context: InvocationContext) {
   if ('error' in cleaned) return error(400, 'invalid_address', cleaned.error);
   const updated: ShippingAddress = { ...was, ...cleaned.address, isDefault: was.isDefault || cleaned.address.isDefault, updatedAt: new Date().toISOString() };
   const saved = await save(repository, person, book.map((entry) => (entry.id === id ? updated : entry)), updated.isDefault ? id : null);
-  return json(200, bookView(saved));
+  return json(200, { ...bookView(saved), filled: await fillMissing(repository, saved) });
 }
 
 /** POST makes one address the default. */
@@ -93,7 +128,7 @@ async function makeDefault(request: HttpRequest, _context: InvocationContext) {
   const book = person.shippingAddresses ?? [];
   if (!book.some((entry) => entry.id === id)) return error(404, 'not_found', 'No such address.');
   const saved = await save(repository, person, book, id);
-  return json(200, bookView(saved));
+  return json(200, { ...bookView(saved), filled: await fillMissing(repository, saved) });
 }
 
 /**

@@ -1,9 +1,9 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { OrderShipTo } from '@shared/shipping';
 import { VALUE_LABEL_NAMES } from '@shared/customers';
 import { ApiRequestError, api, type CustomerPage, type PartyRef } from '../api';
-import { formatDate, formatMoney } from '../format';
+import { formatDate, formatMoney, timeAgo } from '../format';
 import { Icon } from './Icon';
 import { AddressText } from './Shipping';
 import { Avatar, ErrorNotice, Modal } from './ui';
@@ -78,17 +78,64 @@ function OrderCard({ row, onClose }: { row: History; onClose: () => void }) {
 }
 
 /**
+ * One tap: a message to the buyer asking for a delivery address for all these
+ * orders, and each order marked as asked, so the buyer's order page asks too.
+ */
+function AskAddress({ rows, handle, name }: { rows: History[]; handle: string | null; name: string }) {
+  const asked = rows.map((row) => row.addressAskedAt).filter(Boolean).sort().at(-1) ?? null;
+  const [sentAt, setSentAt] = useState<string | null>(asked);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const first = name.split(' ')[0] || name;
+  const ask = async () => {
+    if (!handle || !rows[0]) return;
+    setBusy(true);
+    setError(null);
+    const items = rows.map((row) => `- ${row.itemName}`).join('\n');
+    const text = rows.length === 1
+      ? `Hi ${first}, I need a delivery address to ship your order:\n${items}\n\nOpen the order and pick or add an address, please.`
+      : `Hi ${first}, I need a delivery address to ship your ${rows.length} orders:\n${items}\n\nSave an address in Shipping details and all of them take it, or pick one on each order.`;
+    try {
+      await api.messageAboutOrder(handle, text, rows[0].orderId);
+      await Promise.all(rows.map((row) => api.addressCheck(row.orderId, 'ask').catch(() => null)));
+      setSentAt(new Date().toISOString());
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'The message did not send. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="custpop__ask">
+      {sentAt && <small className="custpop__asked"><Icon name="check" size={12} /> Asked {timeAgo(sentAt)}</small>}
+      <button type="button" className="btn btn--sm custpop__askbtn" disabled={busy || !handle} onClick={() => void ask()}>
+        <Icon name="message" size={14} />
+        {busy ? 'Asking…' : sentAt ? 'Ask again' : rows.length === 1 ? `Ask ${first} for the address` : `Ask ${first} for the address (${rows.length} orders)`}
+      </button>
+      {error && <small className="custpop__askerr" role="alert">{error}</small>}
+    </div>
+  );
+}
+
+/**
  * Where a set of open orders goes, in one line: tapped, the full address,
  * phone and all, opens beneath it.
  */
-function ShipLine({ shipTo, count, grouped = false }: { shipTo: OrderShipTo | null; count: number; grouped?: boolean }) {
+function ShipLine({ shipTo, count, grouped = false, ask = null }: {
+  shipTo: OrderShipTo | null; count: number; grouped?: boolean;
+  /** With no address: the button that asks the buyer for one. */
+  ask?: ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   if (!shipTo) {
     return (
-      <p className="custpop__ship is-missing">
-        <span className="custpop__shipicon" aria-hidden="true"><Icon name="home" size={14} /></span>
-        <span>{count === 1 ? 'No address on this order yet' : `No address on these ${count} orders yet`}</span>
-      </p>
+      <div className="custpop__missing">
+        <p className="custpop__ship is-missing">
+          <span className="custpop__shipicon" aria-hidden="true"><Icon name="home" size={14} /></span>
+          <span>{count === 1 ? 'No address on this order yet' : `No address on these ${count} orders yet`}</span>
+        </p>
+        {ask}
+      </div>
     );
   }
   const place = [shipTo.locality, shipTo.city].filter(Boolean).join(', ');
@@ -153,12 +200,13 @@ export function CustomerPopup({ buyerId, storeId, name, shipTo, onClose }: {
     if (found) found.rows.push(row);
     else groups.push({ key, shipTo: row.shipTo ?? null, rows: [row] });
   }
+  const activePieces = active.reduce((sum, row) => sum + Math.max(1, row.pieces ?? 1), 0);
   // The ones still missing an address go last.
   groups.sort((a, b) => Number(!a.shipTo) - Number(!b.shipTo));
   const newBuyer = !trust || trust.completed === 0;
 
   return (
-    <Modal title="Customer" layout="panel" onClose={onClose}>
+    <Modal title={`Customer: ${shownName}`} layout="panel" bare onClose={onClose}>
       <div className="custpop">
         <header className="custpop__hero">
           <span className="custpop__avatar"><Avatar name={shownName} size={64} /></span>
@@ -175,7 +223,7 @@ export function CustomerPopup({ buyerId, storeId, name, shipTo, onClose }: {
                 </span>
               )}
               {data?.follows && <span className="custpop__tag custpop__tag--ok"><Icon name="heart" size={11} /> Follows you</span>}
-              {r && <span className={`custpop__tag custpop__tag--${r.tone}`}><i aria-hidden="true" /> {r.word}</span>}
+              {r && <span className={`custpop__tag custpop__tag--${r.tone}`} title={r.payHours !== null ? `Usually pays about ${r.payHours < 1 ? 'within the hour' : `${Math.round(r.payHours)} hours`} after ordering (the middle of their orders, counting the first payment on each)` : undefined}><i aria-hidden="true" /> {r.word}</span>}
             </span>
           </div>
         </header>
@@ -230,10 +278,15 @@ export function CustomerPopup({ buyerId, storeId, name, shipTo, onClose }: {
 
             {active.length > 0 && (
               <section className="custpop__sec" aria-label="Active orders">
-                <h3>Active orders <span className="custpop__count">{active.length}</span></h3>
+                <h3 className="custpop__activehead">
+                  <span><b>{active.length}</b> active {active.length === 1 ? 'order' : 'orders'}</span>
+                  <span className="custpop__dot" aria-hidden="true">·</span>
+                  <span><b>{activePieces}</b> {activePieces === 1 ? 'item' : 'items'}</span>
+                </h3>
                 {groups.length === 1 ? (
                   <>
-                    <ShipLine shipTo={groups[0]!.shipTo} count={active.length} />
+                    <ShipLine shipTo={groups[0]!.shipTo} count={active.length}
+                      ask={!groups[0]!.shipTo && <AskAddress rows={active} handle={handle} name={shownName} />} />
                     <ul className="custpop__orders">{active.map((row) => <OrderCard key={row.orderId} row={row} onClose={onClose} />)}</ul>
                   </>
                 ) : (
@@ -241,7 +294,8 @@ export function CustomerPopup({ buyerId, storeId, name, shipTo, onClose }: {
                     <p className="custpop__split"><Icon name="truck" size={13} /> These go to {groups.length} different addresses</p>
                     {groups.map((group) => (
                       <div key={group.key} className={`custpop__group${group.shipTo ? '' : ' is-missing'}`}>
-                        <ShipLine shipTo={group.shipTo} count={group.rows.length} grouped />
+                        <ShipLine shipTo={group.shipTo} count={group.rows.length} grouped
+                          ask={!group.shipTo && <AskAddress rows={group.rows} handle={handle} name={shownName} />} />
                         <ul className="custpop__orders">{group.rows.map((row) => <OrderCard key={row.orderId} row={row} onClose={onClose} />)}</ul>
                       </div>
                     ))}
