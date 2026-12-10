@@ -89,7 +89,7 @@ function AskAddress({ rows, buyerId, storeId, handle, name }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const first = name.split(' ')[0] || name;
-  // One request at a time: a second waits until they have had a day to answer.
+  // One request at a time: a second waits until they have had five hours to answer.
   const opensAt = addressAskOpensAt(sentAt ? { askedAt: sentAt, confirmedAt: null } : null);
   const ask = async () => {
     setBusy(true);
