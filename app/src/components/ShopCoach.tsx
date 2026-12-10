@@ -125,7 +125,7 @@ function useCoachTools(store: StoreAccess, signals: CoachSignals | null, onLeave
       case 'refunds': return tab('refunds');
       case 'lots': {
         // Straight to what still needs filing, as the "not in a lot" chip does.
-        const unlotted = (signals?.orders?.noLot ?? 0) + (signals?.listings.importsNoLot ?? 0) > 0;
+        const unlotted = (signals?.orders?.noLot ?? 0) > 0;
         go(`${base}?tab=lots${unlotted ? '&view=unlotted' : ''}`);
         return jumpToShopTabs();
       }

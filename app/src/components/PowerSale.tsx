@@ -1,4 +1,3 @@
-import { lotTag } from '@shared/routes';
 import { SpreadNudge } from './SpreadKit';
 import { useToast } from './Feedback';
 import { ProLock, useProLocked } from './Billing';
@@ -8,17 +7,15 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import type { PostTemplate } from '@shared/templates';
 import { useSession } from '../session';
 import { BackLink } from './ScrollManager';
-import { LOT_STAGE_LABELS } from '@shared/enums';
 import { CATEGORIES, canonicalCategory, conditionTagFor, conditionValueForTag, pruneAttributes, type Attributes } from '@shared/catalog';
 import { CategoryFields } from './CategoryFields';
 import { QuickFillPicker } from './QuickFillPicker';
 import {
-  ApiRequestError, api, type LotSummary, type PhotoDraft, type PowerSaleDraft, type PowerSaleView,
+  ApiRequestError, api, type PhotoDraft, type PowerSaleDraft, type PowerSaleView,
 } from '../api';
 import { TermsFields, termsBody, termsDraft, termsFromTemplate, termsProblem, type TermsDraft } from './Buy';
 import { LBox, OptionTiles, SHAPE_OPTIONS, Switch, ToggleRow, type Shape } from './ListingForm';
 import { PhotoManager } from './PhotoManager';
-import { NewLotButton } from './NewLotButton';
 import { EmptyState, ErrorNotice, Icon } from './ui';
 import type { SavedCalc } from '@shared/profit';
 import { CostSheetField, type CostSheetDraft } from './CostSheetField';
@@ -352,8 +349,9 @@ function fillFromTemplate(template: PostTemplate): { fill: QuickFill; descriptio
       category,
       attributes,
       tags: template.tags.join(', '),
-      shape: template.defaultLotId ? 'lot' : template.sourcing === 'import' ? 'waiting' : 'single',
-      lotId: template.defaultLotId ?? '',
+      // A lot the quick fill once named is not applied: orders go into a lot once placed.
+      shape: template.defaultLotId || template.sourcing === 'import' ? 'waiting' : 'single',
+      lotId: '',
       terms: termsFromTemplate(termsDraft(), template.terms),
       allowMultiple: Boolean(template.terms?.allowMultiple),
     },
@@ -390,10 +388,9 @@ const WEEKDAY = new Intl.DateTimeFormat('en-IN', { weekday: 'long' });
  * stock, advance, limited deal - shown once as the quick fill and again, folded,
  * inside each item.
  */
-function FillFields({ value, onChange, lots }: {
+function FillFields({ value, onChange }: {
   value: QuickFill;
   onChange: (next: QuickFill) => void;
-  lots: LotSummary[];
 }) {
   const set = (patch: Partial<QuickFill>) => onChange({ ...value, ...patch });
   return (
@@ -411,23 +408,6 @@ function FillFields({ value, onChange, lots }: {
         <input value={value.tags} onChange={(e) => set({ tags: e.target.value })} placeholder="resin, sealed" />
       </label>
       <OptionTiles label="Ships from" value={value.shape} onChange={(shape) => set({ shape })} options={SHAPE_OPTIONS} />
-      {value.shape === 'lot' && (
-        lots.length === 0 ? (
-          <NewLotButton to="/shop?tab=lots&spotlight=new" note="You have no open lots yet" />
-        ) : (
-          <div className="lotpick" role="radiogroup" aria-label="Lot">
-            {lots.map(({ lot, listingCount }) => (
-              <button key={lot.id} type="button" role="radio" aria-checked={value.lotId === lot.id}
-                className={`lotpick__row${value.lotId === lot.id ? ' is-on' : ''}`} onClick={() => set({ lotId: lot.id })}>
-                <b>{lotTag(lot.name)}</b>
-                <span className="lotpick__meta">
-                  {[LOT_STAGE_LABELS[lot.stage], `${listingCount} item${listingCount === 1 ? '' : 's'}`].join(' · ')}
-                </span>
-              </button>
-            ))}
-          </div>
-        )
-      )}
       <TermsFields value={value.terms} onChange={(terms) => set({ terms })} publicLater />
       <ToggleRow icon="🛍️" title="One buyer may take several" checked={value.allowMultiple}
         onChange={(allowMultiple) => set({ allowMultiple })} />
@@ -464,7 +444,6 @@ function PowerSaleBuilderOpen() {
 
   const [calcs, setCalcs] = useState<SavedCalc[]>([]);
   const [fills, setFills] = useState<PostTemplate[]>([]);
-  const [lots, setLots] = useState<LotSummary[]>([]);
   /* Every quick fill, the same ones a listing picks from. Read again on
      coming back to this tab, since Add / edit writes them in another one. */
   useEffect(() => {
@@ -476,7 +455,6 @@ function PowerSaleBuilderOpen() {
   }, []);
   useEffect(() => {
     void api.savedCalcs(storeId).then((result) => setCalcs(result.calcs)).catch(() => setCalcs([]));
-    void api.myLots(storeId).then((result) => setLots(result.lots.filter((entry) => entry.lot.status === 'open'))).catch(() => undefined);
   }, [storeId]);
 
   const [name, setName] = useState<string | null>(null);
@@ -565,7 +543,7 @@ function PowerSaleBuilderOpen() {
             photos: item.photos.map(({ blobName, url, isPrimary }) => ({ blobName, url, isPrimary })),
             tags: own.tags.split(',').map((tag) => tag.trim()).filter(Boolean),
             sourcing: own.shape === 'single' ? 'in_hand' : 'import',
-            lotId: own.shape === 'lot' && own.lotId ? own.lotId : null,
+            lotId: null,
             quantityMode: terms.quantityMode,
             expiresAt: null,
             limitedDays: own.terms.limited ? Math.max(1, Number(own.terms.days) || 2) : null,
@@ -677,7 +655,7 @@ function PowerSaleBuilderOpen() {
               </button>
               {item.optsOpen && (
                 <div className="saleopts__body">
-                  <FillFields value={item.fill} lots={lots}
+                  <FillFields value={item.fill}
                     onChange={(next) => set(item.key, { fill: next, own: true })} />
                   {item.own && fillOn && (
                     <button type="button" className="btn btn--ghost btn--sm" style={{ justifySelf: 'start' }}
