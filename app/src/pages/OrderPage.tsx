@@ -64,6 +64,7 @@ import { ReviewPhotoPicker, ReviewPhotoStrip } from '../components/ReviewPhotos'
 import { ReviewItemLink } from '../components/DnaKit';
 import { REVIEW_PHOTO_MAX } from '@shared/models';
 import { AddressText, ShipToPicker } from '../components/Shipping';
+import { addressLines } from '@shared/shipping';
 import { CustomerPopup } from '../components/CustomerPopup';
 
 /**
@@ -329,8 +330,8 @@ export function OrderPage() {
 
       {/* Where it goes: the buyer can send it elsewhere until it ships; the shop reads it to pack. */}
       {seller
-        ? placed && <SellerShipTo order={order} name={state.counterparty.name} onOpen={() => setCustomerOpen(true)} />
-        : <ShipToPicker orderId={order.id} shipTo={order.shipTo} locked={shipLocked(order)} onChanged={() => void load()} />}
+        ? placed && <SellerShipTo order={order} name={state.counterparty.name} handle={state.counterparty.handle} onOpen={() => setCustomerOpen(true)} onDone={() => void load()} />
+        : <ShipToPicker orderId={order.id} shipTo={order.shipTo} check={order.addressCheck ?? null} locked={shipLocked(order)} onChanged={() => void load()} />}
       {customerOpen && seller && (
         <CustomerPopup buyerId={order.buyerId} storeId={order.sellerId} name={state.counterparty.name}
           shipTo={order.shipTo} onClose={() => setCustomerOpen(false)} />
@@ -2502,17 +2503,60 @@ function shipLocked(order: Order): boolean {
 }
 
 /** The address the shop packs for, with the buyer's name opening their history. */
-function SellerShipTo({ order, name, onOpen }: { order: Order; name: string; onOpen: () => void }) {
+function SellerShipTo({ order, name, handle, onOpen, onDone }: {
+  order: Order; name: string; handle: string | null; onOpen: () => void; onDone: () => void;
+}) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const first = name.split(' ')[0] || name;
+  const check = order.addressCheck ?? null;
+
+  /* One tap: a message in the chat the two already share, with a button to the
+     order, and the order marked as asked so the buyer's page shows a confirm. */
+  const ask = async () => {
+    if (!handle) return;
+    setBusy(true);
+    try {
+      const to = order.shipTo;
+      const text = to
+        ? `Hi ${first}, before I ship "${order.itemName}", can you confirm this address is correct and that parcels can be delivered there?\n\n`
+          + `${to.name}\n${addressLines(to).join('\n')}\nPhone: ${to.phone}${to.altPhone ? ` / ${to.altPhone}` : ''}\n\n`
+          + 'Open the order to confirm it, or pick another address.'
+        : `Hi ${first}, I'm getting "${order.itemName}" ready to ship but there is no delivery address on the order. `
+          + 'Please open the order and add one.';
+      await api.messageAboutOrder(handle, text, order.id);
+      await api.addressCheck(order.id, 'ask');
+      toast(`Asked ${first} to confirm the address. Their answer shows here and in your messages.`, 'ok');
+      onDone();
+    } catch (err) {
+      toast(err instanceof ApiRequestError ? err.message : 'The message did not send. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <section className="card card--pad shipto" aria-label="Ship to">
       <header className="shipto__head">
         <span className="shipto__icon" aria-hidden="true"><Svg name="home" size={15} /></span>
         <h2 className="shipto__title">Ship to{order.shipTo?.label ? <span className="badge">{order.shipTo.label}</span> : null}</h2>
-        <button type="button" className="btn btn--sm btn--quiet" onClick={onOpen}>About {name.split(' ')[0]}</button>
+        <button type="button" className="btn btn--sm btn--quiet" onClick={onOpen}>About {first}</button>
       </header>
       {order.shipTo
         ? <AddressText address={order.shipTo} />
-        : <p className="muted" style={{ margin: 0 }}>{name} has not added a delivery address yet. Message them for it before you ship.</p>}
+        : <p className="muted" style={{ margin: 0 }}>{name} has not added a delivery address yet.</p>}
+      {check?.confirmedAt ? (
+        <p className="shipcheck shipcheck--ok"><Icon name="check" size={14} /> {first} confirmed this address {timeAgo(check.confirmedAt)}.</p>
+      ) : check?.askedAt ? (
+        <p className="shipcheck"><Svg name="clock" size={14} /> Asked {first} to confirm {timeAgo(check.askedAt)} - waiting for an answer.</p>
+      ) : null}
+      {!isStopped(order.status) && !shipLocked(order) && (
+        <button type="button" className="btn btn--sm shipcheck__ask" disabled={busy || !handle} onClick={() => void ask()}
+          title={handle ? undefined : 'This buyer has no handle to message yet.'}>
+          <Icon name="message" size={14} />
+          {busy ? 'Sending…' : check?.askedAt ? `Ask ${first} again` : order.shipTo ? `Ask ${first} to confirm the address` : `Ask ${first} for an address`}
+        </button>
+      )}
     </section>
   );
 }

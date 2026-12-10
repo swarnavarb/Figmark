@@ -120,9 +120,11 @@ export function AddressText({ address, compact = false }: { address: ShippingAdd
  * Where this order goes, for the buyer: the address on it, and a way to send
  * it somewhere else until it is dispatched.
  */
-export function ShipToPicker({ orderId, shipTo, locked, onChanged }: {
+export function ShipToPicker({ orderId, shipTo, check = null, locked, onChanged }: {
   orderId: string;
   shipTo: OrderShipTo | null | undefined;
+  /** The shop asking whether this address can be shipped to, and the answer. */
+  check?: { askedAt: string; confirmedAt: string | null } | null;
   /** Dispatched or closed: shown, not changed. */
   locked: boolean;
   onChanged: (next: OrderShipTo | null) => void;
@@ -149,8 +151,37 @@ export function ShipToPicker({ orderId, shipTo, locked, onChanged }: {
     }
   };
 
+  const confirm = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.addressCheck(orderId, 'confirm');
+      onChanged(shipTo ?? null);
+    } catch (err) {
+      setError(message(err, 'Could not confirm the address.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const asked = Boolean(check?.askedAt && !check.confirmedAt && !locked);
+
   return (
-    <section className="card card--pad shipto" aria-label="Delivery address">
+    <section className={`card card--pad shipto${asked ? ' shipto--asked' : ''}`} aria-label="Delivery address">
+      {asked && (
+        <div className="shipcheck__ask-buyer" role="status">
+          <b>The shop asked you to confirm this address</b>
+          <span>Is it correct, and can parcels be delivered here? Confirm it, or change it for this order.</span>
+          {error && !choosing && <ErrorNotice message={error} />}
+          <div className="shipcheck__btns">
+            <button type="button" className="btn btn--sm" disabled={busy || !shipTo} onClick={() => void confirm()}>
+              <Icon name="check" size={14} /> Yes, ship here
+            </button>
+            {book && book.addresses.length > 0 && (
+              <button type="button" className="btn btn--sm btn--quiet" disabled={busy} onClick={() => setChoosing(true)}>Use another address</button>
+            )}
+          </div>
+        </div>
+      )}
       <header className="shipto__head">
         <span className="shipto__icon" aria-hidden="true"><Icon name="truck" size={15} /></span>
         <h2 className="shipto__title">Deliver to{shown && 'label' in shown && shown.label ? <span className="badge">{shown.label}</span> : null}</h2>
@@ -165,6 +196,7 @@ export function ShipToPicker({ orderId, shipTo, locked, onChanged }: {
       )}
       {!shipTo && shown && !locked && <small className="muted">Your default address - it goes on the order when you pay.</small>}
       {locked && shipTo && <small className="muted">Dispatched to this address.</small>}
+      {!locked && check?.confirmedAt && <small className="shipcheck shipcheck--ok"><Icon name="check" size={13} /> You confirmed this address for the shop.</small>}
       {choosing && book && (
         <Modal title="Deliver this order to" onClose={() => setChoosing(false)}>
           <div className="stack">

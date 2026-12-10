@@ -279,18 +279,19 @@ export function ShopCoach({ store }: { store: StoreAccess }) {
   if (prime === null) return fees;
   // Open, the coach holds what needs the shop. Shut, the shop still sees the
   // listings Figmark sent back: they are not part of Prime.
-  if (prime.open) return <><CoachCard store={store} prime={prime} folded={folded} onFold={fold} />{fees}</>;
+  if (prime.open) return <CoachCard store={store} prime={prime} folded={folded} onFold={fold} fees={fees} />;
   return (
     <>
       <NeedsAttention store={store} />
-      <PrimeLocked store={store} prime={prime} folded={folded} onFold={fold} />
-      {fees}
+      <PrimeLocked store={store} prime={prime} folded={folded} onFold={fold} fees={fees} />
     </>
   );
 }
 
-function CoachCard({ store, prime, folded, onFold: fold }: {
+function CoachCard({ store, prime, folded, onFold: fold, fees }: {
   store: StoreAccess; prime: PrimeStatus; folded: boolean; onFold: (next: boolean) => void;
+  /** Platform fees due, shown inside the coach - folded or open - for the owner. */
+  fees: ReactNode;
 }) {
   const [data, setData] = useState<CoachData | null>(() => cachedCoach(store.ownerId));
   const [failed, setFailed] = useState(false);
@@ -353,8 +354,8 @@ function CoachCard({ store, prime, folded, onFold: fold }: {
     // Once, when the coach first has something to show.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasData]);
-  // A coach that cannot read the shop says nothing rather than something wrong.
-  if (failed || !data) return null;
+  // A coach that cannot read the shop says nothing rather than something wrong - but fees still show.
+  if (failed || !data) return <>{fees}</>;
   const { plan, signals } = data;
   // Urgent tips are already in Needs attention; the next step is the best of the rest.
   const top = plan.tips.find((tip) => tip.area !== 'urgent') ?? plan.tips[0];
@@ -371,6 +372,7 @@ function CoachCard({ store, prime, folded, onFold: fold }: {
             <Icon name="down" size={14} />
           </button>
           <CoachPulse attention={attention.rows.length} urgent={attention.urgent} tips={growTips} fresh={fresh} onOpen={show} />
+          {fees}
         </section>
       ) : (
         <section className="shopcoach shopcoach--prime" aria-label="Shop coach">
@@ -401,6 +403,7 @@ function CoachCard({ store, prime, folded, onFold: fold }: {
               value={`${plan.health}/100 · ${plan.health >= 75 ? 'in good shape' : plan.health >= 45 ? 'a few basics to fix' : 'basics missing'}`}
               onOpen={() => show('today')} />
           </ul>
+          {fees}
           <DidYouKnowStrip pro={signals.shop.pro} run={run} compact />
           <div className="shopcoach__openrow">
             <button type="button" className="btn shopcoach__open" onClick={() => show(attention.rows.length ? 'attention' : 'today')}>

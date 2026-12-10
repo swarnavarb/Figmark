@@ -1,5 +1,5 @@
 import { lotTag } from '@shared/routes';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { CoachFixKind, CoachSignals, ReplyKind } from '@shared/coach';
 import type { Listing } from '@shared/models';
@@ -445,8 +445,10 @@ export function PrimeChip({ prime }: { prime: PrimeStatus }) {
  * follower milestones, and what it opens. Grow followers opens the share
  * sheet for the shop - the quickest way to new followers.
  */
-export function PrimeLocked({ store, prime, folded, onFold }: {
+export function PrimeLocked({ store, prime, folded, onFold, fees = null }: {
   store: StoreAccess; prime: PrimeStatus; folded: boolean; onFold: (next: boolean) => void;
+  /** Platform fees due, shown inside the coach for the owner (ShopCoach's FeeDueCard). */
+  fees?: ReactNode;
 }) {
   const navigate = useNavigate();
   const { open, sheet } = useShareSheet();
@@ -478,11 +480,14 @@ export function PrimeLocked({ store, prime, folded, onFold }: {
 
   if (folded) {
     return (
+      <>
       <button type="button" className="shopcoach shopcoach--folded shopcoach--prime" onClick={() => onFold(false)}>
         <span className="shopcoach__mark" aria-hidden="true"><Icon name="spark" size={14} /></span>
         <span>Shop coach - {toGo} more follower{toGo === 1 ? '' : 's'} to unlock</span>
         <Icon name="down" size={14} />
       </button>
+      {fees}
+      </>
     );
   }
   return (
@@ -497,6 +502,7 @@ export function PrimeLocked({ store, prime, folded, onFold }: {
           <Icon name="up" size={14} />
         </button>
       </div>
+      {fees}
 
       <div className="primetrack">
         <div className="primetrack__now">

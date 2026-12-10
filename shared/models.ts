@@ -2139,6 +2139,11 @@ export interface Order extends BaseDocument {
    */
   shipTo?: OrderShipTo | null;
   /**
+   * The shop asking the buyer whether the address on the order is right and
+   * can be shipped to, and the buyer's answer. Asking again starts over.
+   */
+  addressCheck?: { askedAt: string; askedBy: string; confirmedAt: string | null } | null;
+  /**
    * The pieces of a listing sold piece by piece that this order bought,
    * snapshotted with their prices. Quantity is then 1 and the unit price the
    * pieces' sum; the platform fee is charged on each piece's own price.
@@ -3553,6 +3558,8 @@ export type NotificationKind =
 
   /** One item reached its buyer - the step after a lot is unpacked. */
   | 'order_delivered'
+  /** The shop asked the buyer to confirm the delivery address, or the buyer confirmed it. */
+  | 'address_check'
   /** A held payment went to the seller: confirmed by the buyer, or on its own. */
   | 'payment_released'
   /** The buyer confirmed an item reached them (paid directly, so no money moves). */
