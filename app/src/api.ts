@@ -4398,6 +4398,7 @@ export interface CustomerPage {
   history: {
     orderId: string; itemName: string; photo: string | null; placedAt: string; status: string; paymentStatus: string;
     totalMinor: number; owedMinor: number; punctuality: 'on_time' | 'late' | 'overdue' | 'pending' | 'none'; source: CustomerSource;
+    shipTo?: OrderShipTo | null;
   }[];
   saves: (ItemRef & { at: string; bought: boolean; live: boolean })[];
   checkouts: { orderId: string; listingId: string; itemName: string; at: string; clicks: number }[];

@@ -462,6 +462,8 @@ async function customer(request: HttpRequest, _context: InvocationContext) {
       totalMinor: orderMoney(order).totalMinor,
       owedMinor: GONE_STATUSES.has(order.status) ? 0 : orderMoney(order).outstandingMinor,
       punctuality: punctuality(order, new Date(now)),
+      /* Where it goes: the shop groups its open orders by address. */
+      shipTo: order.shipTo ?? null,
       source: orderSource(order, data.sourceFacts),
     })),
     saves: saves.map((like) => ({

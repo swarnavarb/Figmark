@@ -257,7 +257,10 @@ export function OrderPage() {
             <span className="icard__partywho">
               {state.side === 'seller' ? 'Sold to' : 'From'}{' '}
               {state.side === 'seller'
-                ? <button type="button" className="icard__buyerbtn" onClick={() => setCustomerOpen(true)}>{state.counterparty.name}</button>
+                ? <button type="button" className="buyername" onClick={() => setCustomerOpen(true)} aria-haspopup="dialog" aria-label={`About ${state.counterparty.name}`}>
+                    <span className="buyername__text">{state.counterparty.name}</span>
+                    <span className="buyername__go" aria-hidden="true"><Icon name="right" size={10} /></span>
+                  </button>
                 : <PersonLink bare party={state.counterparty} />}
             </span>
             <span className="icard__partysub">
