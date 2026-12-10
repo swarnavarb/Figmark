@@ -1,4 +1,5 @@
 import type { CoachPlan, CoachPrefsView, CoachSignals } from '@shared/coach';
+import type { AddressInput, OrderPlaces, OrderShipTo, ShippingAddress } from '@shared/shipping';
 import type { OwnResults } from '@shared/coach-log';
 import type { PrimeStatus } from '@shared/prime';
 import type { PhotoAnalysis } from '@shared/photo-scan';
@@ -3156,6 +3157,16 @@ export interface OpsStoreRow {
 }
 
 
+/* ── Shipping details ─────────────────────────────────────────────────── */
+
+export interface AddressBook {
+  addresses: ShippingAddress[];
+  max: number;
+  registered: { name: string; phone: string };
+}
+
+export type PlacesView = OrderPlaces & { days: number; shops?: number };
+
 /* ── Figmark's money: platform fees, Pro, stores paying people ─────────── */
 
 export interface FeesView {
@@ -3214,6 +3225,17 @@ export interface ShopLoyalty {
 }
 
 export const api = {
+  /* Shipping details */
+  addresses: () => request<AddressBook>('/me/addresses'),
+  addAddress: (body: AddressInput) => post<AddressBook & { address: ShippingAddress }>('/me/addresses', body),
+  editAddress: (id: string, body: AddressInput) => put<AddressBook>(`/me/addresses/${encodeURIComponent(id)}`, body),
+  removeAddress: (id: string) => request<AddressBook>(`/me/addresses/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  defaultAddress: (id: string) => post<AddressBook>(`/me/addresses/${encodeURIComponent(id)}/default`, {}),
+  orderShipTo: (orderId: string, addressId: string) =>
+    post<{ shipTo: OrderShipTo | null }>(`/orders/${encodeURIComponent(orderId)}/ship-to`, { addressId }),
+  shopPlaces: (days: number, storeId?: string) =>
+    request<PlacesView>(`/me/insights/places?days=${days}${storeId ? `&store=${encodeURIComponent(storeId)}` : ''}`),
+
   /* Figmark's money */
   pricing: () => request<Pricing>('/pricing'),
   myFees: () => request<FeesView>('/me/fees'),
@@ -4351,6 +4373,7 @@ export interface CustomerPage {
   id: string;
   who: PartyRef;
   memberSince: string | null;
+  trust?: { score: number; completed: number; disputesLost: number } | null;
   follows: boolean;
   label: CustomerLabel | null;
   orders: number;

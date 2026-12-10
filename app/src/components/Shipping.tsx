@@ -1,0 +1,231 @@
+import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  INDIAN_STATES, addressLines, defaultAddress, type AddressInput, type OrderPlaces, type OrderShipTo, type ShippingAddress,
+} from '@shared/shipping';
+import { ApiRequestError, api, type AddressBook } from '../api';
+import { formatMoney } from '../format';
+import { Icon } from './Icon';
+import { Select } from './Select';
+import { ErrorNotice, Modal } from './ui';
+
+/**
+ * Shipping details, wherever they show: the form for one address, an address
+ * as a card, the picker on an order, and "where orders come from".
+ */
+
+const message = (err: unknown, fallback: string) => (err instanceof ApiRequestError ? err.message : fallback);
+
+export function emptyAddressInput(registered: { name: string; phone: string }): AddressInput {
+  return {
+    label: 'Home', name: registered.name, phone: registered.phone, altPhone: '',
+    line1: '', line2: '', locality: '', city: '', state: '', pincode: '', isDefault: false,
+  };
+}
+
+/** One address, typed in. Locality, city, state and PIN are separate on purpose: Insights counts by them. */
+export function AddressForm({ initial, registeredPhone, onSave, onCancel, busy, error, canDefault = true }: {
+  initial: AddressInput;
+  registeredPhone: string;
+  onSave: (value: AddressInput) => void;
+  onCancel: () => void;
+  busy: boolean;
+  error: string | null;
+  canDefault?: boolean;
+}) {
+  const [v, setV] = useState<AddressInput>(initial);
+  const [showAlt, setShowAlt] = useState(Boolean(initial.altPhone));
+  const set = (key: keyof AddressInput) => (event: { target: { value: string } }) => setV((now) => ({ ...now, [key]: event.target.value }));
+  const submit = (event: FormEvent) => { event.preventDefault(); onSave(v); };
+
+  return (
+    <form className="stack shipform" onSubmit={submit} noValidate>
+      {error && <ErrorNotice message={error} />}
+      <div className="shipform__labels" role="radiogroup" aria-label="Save as">
+        {['Home', 'Office', 'Other'].map((label) => (
+          <button key={label} type="button" role="radio" aria-checked={v.label === label}
+            className={`chip${v.label === label ? ' is-on' : ''}`} onClick={() => setV((now) => ({ ...now, label }))}>{label}</button>
+        ))}
+      </div>
+      <label className="field"><span>Receiver's name</span>
+        <input value={v.name ?? ''} onChange={set('name')} autoComplete="name" required maxLength={80} />
+      </label>
+      <label className="field"><span>Phone for delivery</span>
+        <input value={v.phone ?? ''} onChange={set('phone')} inputMode="tel" autoComplete="tel" required maxLength={16} />
+        <span className="field__hint">
+          {registeredPhone && v.phone === registeredPhone ? 'Your registered number. Change it if the courier should call someone else.' : 'The courier calls this number.'}
+        </span>
+      </label>
+      {showAlt ? (
+        <label className="field"><span>Another phone (optional)</span>
+          <input value={v.altPhone ?? ''} onChange={set('altPhone')} inputMode="tel" maxLength={16} />
+        </label>
+      ) : (
+        <button type="button" className="btn btn--quiet shipform__alt" onClick={() => setShowAlt(true)}>
+          <Icon name="plus" size={14} /> Add another phone number
+        </button>
+      )}
+      <label className="field"><span>House / flat, building, street</span>
+        <input value={v.line1 ?? ''} onChange={set('line1')} autoComplete="address-line1" required maxLength={160} />
+      </label>
+      <label className="field"><span>Landmark (optional)</span>
+        <input value={v.line2 ?? ''} onChange={set('line2')} autoComplete="address-line2" maxLength={160} />
+      </label>
+      <label className="field"><span>Locality / area</span>
+        <input value={v.locality ?? ''} onChange={set('locality')} autoComplete="address-level3" required maxLength={80} />
+      </label>
+      <div className="field-row">
+        <label className="field"><span>City</span>
+          <input value={v.city ?? ''} onChange={set('city')} autoComplete="address-level2" required maxLength={60} />
+        </label>
+        <label className="field"><span>PIN code</span>
+          <input value={v.pincode ?? ''} onChange={(event) => setV((now) => ({ ...now, pincode: event.target.value.replace(/\D/g, '').slice(0, 6) }))}
+            inputMode="numeric" autoComplete="postal-code" required maxLength={6} />
+        </label>
+      </div>
+      <label className="field"><span>State</span>
+        <Select value={v.state ?? ''} onChange={(event) => setV((now) => ({ ...now, state: event.target.value }))} aria-label="State">
+          <option value="">Choose the state</option>
+          {INDIAN_STATES.map((state) => <option key={state} value={state}>{state}</option>)}
+        </Select>
+      </label>
+      {canDefault && (
+        <label className="shipform__check">
+          <input type="checkbox" checked={Boolean(v.isDefault)} onChange={(event) => setV((now) => ({ ...now, isDefault: event.target.checked }))} />
+          Use this as my default address
+        </label>
+      )}
+      <div className="shipform__actions">
+        <button type="button" className="btn btn--quiet" onClick={onCancel} disabled={busy}>Cancel</button>
+        <button type="submit" className="btn" disabled={busy}>{busy ? 'Saving…' : 'Save address'}</button>
+      </div>
+    </form>
+  );
+}
+
+/** An address as it reads on a parcel. */
+export function AddressText({ address, compact = false }: { address: ShippingAddress | OrderShipTo; compact?: boolean }) {
+  return (
+    <div className={`shipaddr${compact ? ' shipaddr--compact' : ''}`}>
+      <b className="shipaddr__name">{address.name}</b>
+      {addressLines(address).map((line) => <span key={line}>{line}</span>)}
+      <span className="shipaddr__phone">
+        <Icon name="phone" size={12} /> {address.phone}{address.altPhone ? ` · ${address.altPhone}` : ''}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Where this order goes, for the buyer: the address on it, and a way to send
+ * it somewhere else until it is dispatched.
+ */
+export function ShipToPicker({ orderId, shipTo, locked, onChanged }: {
+  orderId: string;
+  shipTo: OrderShipTo | null | undefined;
+  /** Dispatched or closed: shown, not changed. */
+  locked: boolean;
+  onChanged: (next: OrderShipTo | null) => void;
+}) {
+  const [book, setBook] = useState<AddressBook | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { void api.addresses().then(setBook).catch(() => undefined); }, []);
+
+  // A checkout with no address yet: it will take the default when placed.
+  const shown: ShippingAddress | OrderShipTo | null = shipTo ?? defaultAddress(book?.addresses);
+  const choose = async (address: ShippingAddress) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const answer = await api.orderShipTo(orderId, address.id);
+      onChanged(answer.shipTo);
+      setChoosing(false);
+    } catch (err) {
+      setError(message(err, 'Could not change the address.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="card card--pad shipto" aria-label="Delivery address">
+      <header className="shipto__head">
+        <span className="shipto__icon" aria-hidden="true"><Icon name="truck" size={15} /></span>
+        <h2 className="shipto__title">Deliver to{shown && 'label' in shown && shown.label ? <span className="badge">{shown.label}</span> : null}</h2>
+        {!locked && book && book.addresses.length > 0 && (
+          <button type="button" className="btn btn--sm btn--quiet" onClick={() => setChoosing(true)}>Change</button>
+        )}
+      </header>
+      {shown ? <AddressText address={shown} /> : (
+        <p className="muted shipto__none">
+          No delivery address yet. <Link to="/shipping">Add one</Link> so the shop knows where to send it.
+        </p>
+      )}
+      {!shipTo && shown && !locked && <small className="muted">Your default address - it goes on the order when you pay.</small>}
+      {locked && shipTo && <small className="muted">Dispatched to this address.</small>}
+      {choosing && book && (
+        <Modal title="Deliver this order to" onClose={() => setChoosing(false)}>
+          <div className="stack">
+            {error && <ErrorNotice message={error} />}
+            {book.addresses.map((address) => {
+              const on = shipTo ? shipTo.addressId === address.id : address.isDefault;
+              return (
+                <button key={address.id} type="button" className={`shipchoice${on ? ' is-on' : ''}`} disabled={busy}
+                  aria-pressed={on} onClick={() => void choose(address)}>
+                  <span className="shipchoice__dot" aria-hidden="true" />
+                  <span className="shipchoice__body">
+                    <span className="shipchoice__label">{address.label}{address.isDefault && <span className="badge">Default</span>}</span>
+                    <AddressText address={address} compact />
+                  </span>
+                </button>
+              );
+            })}
+            <Link to="/shipping" className="btn btn--quiet">Manage addresses</Link>
+          </div>
+        </Modal>
+      )}
+    </section>
+  );
+}
+
+/* ── Where orders come from ─────────────────────────────────────────────── */
+
+type PlaceTab = 'states' | 'cities' | 'localities' | 'pincodes';
+const PLACE_TABS: { id: PlaceTab; label: string }[] = [
+  { id: 'states', label: 'State' }, { id: 'cities', label: 'City' }, { id: 'localities', label: 'Locality' }, { id: 'pincodes', label: 'PIN' },
+];
+
+/** Orders by state, city, locality and PIN: a bar per place, busiest first. */
+export function PlacesBreakdown({ places, empty }: { places: OrderPlaces; empty: string }) {
+  const [tab, setTab] = useState<PlaceTab>('states');
+  const rows = places[tab];
+  const top = rows[0]?.orders ?? 1;
+  return (
+    <div className="places">
+      <div className="places__tabs" role="tablist" aria-label="Group by">
+        {PLACE_TABS.map((entry) => (
+          <button key={entry.id} type="button" role="tab" aria-selected={tab === entry.id}
+            className={`chip${tab === entry.id ? ' is-on' : ''}`} onClick={() => setTab(entry.id)}>{entry.label}</button>
+        ))}
+      </div>
+      {rows.length === 0 ? <p className="muted places__empty">{empty}</p> : (
+        <ol className="places__list">
+          {rows.map((row, index) => (
+            <li key={row.name} className="places__row" style={{ '--w': `${Math.max(4, (row.orders / top) * 100)}%`, '--i': index } as CSSProperties}>
+              <span className="places__rank">{index + 1}</span>
+              <span className="places__name">{row.name}</span>
+              <span className="places__num"><b>{row.orders}</b> · {Math.round(row.share * 100)}%</span>
+              <span className="places__money">{formatMoney(row.revenueMinor)}</span>
+              <span className="places__bar" aria-hidden="true" />
+            </li>
+          ))}
+        </ol>
+      )}
+      <p className="places__note muted">
+        {places.withAddress} of {places.total} orders had a delivery address.
+      </p>
+    </div>
+  );
+}

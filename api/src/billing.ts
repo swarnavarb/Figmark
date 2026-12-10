@@ -381,8 +381,33 @@ export async function takeFeeOnRelease(repository: Repo, order: Order): Promise<
 const DAY = 86_400_000;
 
 /**
+ * Which reminder is due for an account today, or null: a week, three days,
+ * one day before and on the due day itself, then every other day while it
+ * stays overdue. Keyed so each one goes out once, however often the clock runs.
+ */
+export function feeReminderStage(
+  statement: Pick<FeeStatement, 'owedMinor' | 'overdueMinor' | 'nextDueAt' | 'locked'>,
+  lockedSince: string | null,
+  now = Date.now(),
+): { key: string; overdue: boolean; daysLeft: number } | null {
+  if (statement.overdueMinor > 0) {
+    const since = lockedSince ? Date.parse(lockedSince) : now;
+    const late = Math.max(0, Math.floor((now - since) / DAY));
+    // The day it locks has its own notice (syncFeeLock); the nudges start the day after.
+    if (late < 1) return null;
+    return { key: `late:${lockedSince ?? 'now'}:${Math.floor((late - 1) / 2)}`, overdue: true, daysLeft: -late };
+  }
+  const due = statement.nextDueAt;
+  if (!due || statement.owedMinor <= 0) return null;
+  const left = Math.ceil((Date.parse(due) - now) / DAY);
+  const stage = [0, 1, 3, 7].find((mark) => left <= mark);
+  if (stage === undefined) return null;
+  return { key: `due:${due}:${stage}`, overdue: false, daysLeft: left };
+}
+
+/**
  * Every account with fees, once a day: lock what is overdue, open what was
- * paid, and remind anybody whose month falls due within three days.
+ * paid, and keep reminding until it is paid (see `feeReminderStage`).
  */
 export async function sweepFees(repository: Repo, now = Date.now()): Promise<number> {
   const index = await loadFeeIndex(repository);
@@ -391,19 +416,27 @@ export async function sweepFees(repository: Repo, now = Date.now()): Promise<num
     const owner = await repository.getUserById(ownerId);
     if (!owner) return;
     const wasLocked = Boolean(owner.feeLock);
-    const { statement } = await refreshFees(repository, owner, now);
+    const { statement, owner: after } = await refreshFees(repository, owner, now);
     if (statement.locked !== wasLocked) changed += 1;
-    const month = statement.nextDueAt;
-    if (month && !statement.locked && statement.owedMinor > 0
-      && Date.parse(month) - now < 3 * DAY && index[ownerId]?.remindedFor !== month) {
-      await notify(repository, [ownerId], {
+    const stage = feeReminderStage(statement, after.feeLock?.since ?? null, now);
+    if (!stage || index[ownerId]?.remindedFor === stage.key) return;
+    const due = statement.nextDueAt ? new Date(statement.nextDueAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '';
+    await notify(repository, [ownerId], stage.overdue
+      ? {
         kind: 'platform_fees',
-        title: `${rupees(statement.owedMinor)} in platform fees is due soon`,
-        body: `Pay it before ${new Date(month).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} to keep your shop open.`,
+        title: `Reminder: ${rupees(statement.overdueMinor)} in platform fees is overdue`,
+        body: 'Your shop stays paused - listings hidden, no new orders - until it is paid. Pay now to reopen at once.',
+        link: '/fees',
+      }
+      : {
+        kind: 'platform_fees',
+        title: stage.daysLeft <= 0
+          ? `${rupees(statement.owedMinor)} in platform fees is due today`
+          : `${rupees(statement.owedMinor)} in platform fees is due ${stage.daysLeft === 1 ? 'tomorrow' : `in ${stage.daysLeft} days`}`,
+        body: `Pay it before ${due} to keep your shop open. Miss it and your listings are hidden until it is paid.`,
         link: '/fees',
       });
-      await writeIndex(repository, ownerId, { name: index[ownerId]!.name, remindedFor: month });
-    }
+    await writeIndex(repository, ownerId, { name: index[ownerId]!.name, remindedFor: stage.key });
   });
   return changed;
 }

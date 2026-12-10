@@ -1,0 +1,159 @@
+import { randomUUID } from 'node:crypto';
+import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
+import type { User } from '../../../shared/models.js';
+import { isStopped } from '../../../shared/orders.js';
+import { GONE_STATUSES } from '../../../shared/customers.js';
+import {
+  MAX_ADDRESSES, cleanAddress, orderPlaces, shipToFrom, withOneDefault, type ShippingAddress,
+} from '../../../shared/shipping.js';
+import { getAuthService } from '../auth/index.js';
+import { getRepository } from '../data/index.js';
+import { error, handler, json } from './http.js';
+import { shopFor } from './insight-routes.js';
+
+/**
+ * Shipping details: the buyer's address book (up to five, one default), the
+ * address on one order, and where orders come from - for a shop's Insights
+ * and for the operators' console.
+ */
+
+type Repo = Awaited<ReturnType<typeof getRepository>>;
+
+async function readBody(request: HttpRequest): Promise<Record<string, unknown>> {
+  try {
+    const body = await request.json();
+    return body && typeof body === 'object' ? body as Record<string, unknown> : {};
+  } catch {
+    return {};
+  }
+}
+
+function bookView(person: User) {
+  return {
+    addresses: withOneDefault(person.shippingAddresses ?? []),
+    max: MAX_ADDRESSES,
+    // What a new address starts with: the account's own name and registered number.
+    registered: { name: person.displayName, phone: person.phone ?? '' },
+  };
+}
+
+async function me(request: HttpRequest): Promise<{ repository: Repo; person: User }> {
+  const user = await (await getAuthService()).requireAuth(request);
+  const repository = await getRepository();
+  const person = await repository.getUserById(user.id);
+  if (!person) throw new Error('Signed in as an account that is not there.');
+  return { repository, person };
+}
+
+async function save(repository: Repo, person: User, book: ShippingAddress[], preferDefault?: string | null) {
+  const next: User = { ...person, shippingAddresses: withOneDefault(book, preferDefault), updatedAt: new Date().toISOString() };
+  return repository.updateUser(next);
+}
+
+/** GET lists the book; POST adds one address. */
+async function addresses(request: HttpRequest, _context: InvocationContext) {
+  const { repository, person } = await me(request);
+  if (request.method === 'GET') return json(200, bookView(person));
+  const book = person.shippingAddresses ?? [];
+  if (book.length >= MAX_ADDRESSES) {
+    return error(409, 'too_many', `You can keep ${MAX_ADDRESSES} addresses. Remove one to add another.`);
+  }
+  const cleaned = cleanAddress(await readBody(request));
+  if ('error' in cleaned) return error(400, 'invalid_address', cleaned.error);
+  const now = new Date().toISOString();
+  const address: ShippingAddress = { ...cleaned.address, id: `adr_${randomUUID().slice(0, 10)}`, createdAt: now, updatedAt: now };
+  const saved = await save(repository, person, [...book, address], address.isDefault || book.length === 0 ? address.id : null);
+  return json(201, { ...bookView(saved), address });
+}
+
+/** PUT changes one address; DELETE removes it (the next one becomes default if it was). */
+async function oneAddress(request: HttpRequest, _context: InvocationContext) {
+  const { repository, person } = await me(request);
+  const id = request.params.addressId;
+  const book = person.shippingAddresses ?? [];
+  const was = book.find((entry) => entry.id === id);
+  if (!was) return error(404, 'not_found', 'No such address.');
+  if (request.method === 'DELETE') {
+    const saved = await save(repository, person, book.filter((entry) => entry.id !== id));
+    return json(200, bookView(saved));
+  }
+  const cleaned = cleanAddress(await readBody(request));
+  if ('error' in cleaned) return error(400, 'invalid_address', cleaned.error);
+  const updated: ShippingAddress = { ...was, ...cleaned.address, isDefault: was.isDefault || cleaned.address.isDefault, updatedAt: new Date().toISOString() };
+  const saved = await save(repository, person, book.map((entry) => (entry.id === id ? updated : entry)), updated.isDefault ? id : null);
+  return json(200, bookView(saved));
+}
+
+/** POST makes one address the default. */
+async function makeDefault(request: HttpRequest, _context: InvocationContext) {
+  const { repository, person } = await me(request);
+  const id = request.params.addressId;
+  const book = person.shippingAddresses ?? [];
+  if (!book.some((entry) => entry.id === id)) return error(404, 'not_found', 'No such address.');
+  const saved = await save(repository, person, book, id);
+  return json(200, bookView(saved));
+}
+
+/**
+ * POST /orders/{id}/ship-to - the buyer sends this one order somewhere else.
+ * Open until the parcel is dispatched; after that the courier already has it.
+ */
+async function orderShipTo(request: HttpRequest, _context: InvocationContext) {
+  const { repository, person } = await me(request);
+  const order = await repository.getOrder(request.params.id ?? '');
+  if (!order) return error(404, 'not_found', 'No such order.');
+  if (order.buyerId !== person.id) return error(403, 'forbidden', 'Only the buyer chooses where an order goes.');
+  if (isStopped(order.status)) return error(409, 'closed', 'This order is closed.');
+  if (order.checkpoints?.dispatched || order.checkpoints?.delivered || order.completedAt || order.shipment?.awb) {
+    return error(409, 'dispatched', 'This order has already been dispatched, so its address cannot change. Message the shop.');
+  }
+  const body = await readBody(request);
+  const address = (person.shippingAddresses ?? []).find((entry) => entry.id === body.addressId);
+  if (!address) return error(400, 'invalid_address', 'Choose one of your saved addresses.');
+  const now = new Date().toISOString();
+  const saved = await repository.updateOrder({ ...order, shipTo: shipToFrom(address, now), updatedAt: now });
+  return json(200, { shipTo: saved.shipTo ?? null });
+}
+
+/** The reporting window, in days. */
+function windowOf(request: HttpRequest): { days: number; since: string } {
+  const asked = Number(request.query.get('days'));
+  const days = [7, 30, 90, 365].includes(asked) ? asked : 90;
+  return { days, since: new Date(Date.now() - days * 86_400_000).toISOString() };
+}
+
+/** GET /me/insights/places - where this shop's orders come from. */
+async function shopPlaces(request: HttpRequest, _context: InvocationContext) {
+  const user = await (await getAuthService()).requireAuth(request);
+  const repository = await getRepository();
+  const shopId = await shopFor(request, repository, user);
+  if (!shopId) return error(403, 'forbidden', 'You cannot read that shop.');
+  const { days, since } = windowOf(request);
+  const orders = (await repository.listOrderPlaces(shopId, since)).filter((order) => !GONE_STATUSES.has(order.status));
+  return json(200, { days, ...orderPlaces(orders) });
+}
+
+/** GET /ops/places - where orders come from across the marketplace. */
+async function opsPlaces(request: HttpRequest, _context: InvocationContext) {
+  await (await getAuthService()).requireCapability(request, ['admin']);
+  const repository = await getRepository();
+  const { days, since } = windowOf(request);
+  const orders = (await repository.listOrderPlaces(null, since)).filter((order) => !GONE_STATUSES.has(order.status));
+  const shops = new Set(orders.filter((order) => order.shipTo).map((order) => order.sellerId)).size;
+  return json(200, { days, shops, ...orderPlaces(orders, 15) });
+}
+
+export const addressesRoute = handler(addresses);
+export const oneAddressRoute = handler(oneAddress);
+export const defaultAddressRoute = handler(makeDefault);
+export const orderShipToRoute = handler(orderShipTo);
+export const shopPlacesRoute = handler(shopPlaces);
+export const opsPlacesRoute = handler(opsPlaces);
+
+const anon = { authLevel: 'anonymous' } as const;
+app.http('me-addresses', { ...anon, methods: ['GET', 'POST'], route: 'me/addresses', handler: addressesRoute });
+app.http('me-address', { ...anon, methods: ['PUT', 'DELETE'], route: 'me/addresses/{addressId}', handler: oneAddressRoute });
+app.http('me-address-default', { ...anon, methods: ['POST'], route: 'me/addresses/{addressId}/default', handler: defaultAddressRoute });
+app.http('order-ship-to', { ...anon, methods: ['POST'], route: 'orders/{id}/ship-to', handler: orderShipToRoute });
+app.http('me-insights-places', { ...anon, methods: ['GET'], route: 'me/insights/places', handler: shopPlacesRoute });
+app.http('ops-places', { ...anon, methods: ['GET'], route: 'ops/places', handler: opsPlacesRoute });

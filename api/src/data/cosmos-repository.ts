@@ -20,7 +20,7 @@ import type { StoreKind } from '../../../shared/service-stores.js';
 import { BUMP_TOP_MS, newestOrder, popularity, searchWords } from '../../../shared/catalog.js';
 import { settleDeal } from '../../../shared/deals.js';
 import type { CosmosConfig } from '../config.js';
-import type { BackendStatus, CatalogQuery, OrderFigures, PostPageOptions, Repository, SellerCardSource } from './repository.js';
+import type { BackendStatus, CatalogQuery, OrderFigures, OrderPlaceFacts, PostPageOptions, Repository, SellerCardSource } from './repository.js';
 import { BUMP_COOLDOWN_MS, feedOrder, inPage, sessionDigest } from './repository.js';
 import { mapLimit } from './lot-view.js';
 import { identifiersOf, normaliseIdentifier } from './memory-repository.js';
@@ -1758,6 +1758,21 @@ export class CosmosRepository implements Repository {
       })
       .fetchAll();
     return resources.filter(isPlaced);
+  }
+
+  async listOrderPlaces(sellerId: string | null, sinceIso: string): Promise<OrderPlaceFacts[]> {
+    // Seven small fields per order, not the timelines: cheap even across every shop.
+    const spec = sellerId === null
+      ? {
+        query: 'SELECT c.id, c.sellerId, c.status, c.quantity, c.unitPriceMinor, c.placedAt, c.shipTo FROM c WHERE c.placedAt >= @since',
+        parameters: [{ name: '@since', value: sinceIso }],
+      }
+      : {
+        query: 'SELECT c.id, c.sellerId, c.status, c.quantity, c.unitPriceMinor, c.placedAt, c.shipTo FROM c WHERE c.sellerId = @sellerId AND c.placedAt >= @since',
+        parameters: [{ name: '@sellerId', value: sellerId }, { name: '@since', value: sinceIso }],
+      };
+    const { resources } = await this.container('orders').items.query<OrderPlaceFacts>(spec).fetchAll();
+    return resources;
   }
 
   async listSellerOrdersIn(lotId: string, sellerId: string): Promise<Order[]> {

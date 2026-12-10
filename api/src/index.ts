@@ -58,6 +58,7 @@ import './functions/feed-routes.js';
 import './functions/dna-routes.js';
 import './functions/stock-alert-routes.js';
 import './functions/account-routes.js';
+import './functions/shipping-routes.js';
 import './functions/bootstrap-routes.js';
 
 // Inert under Static Web Apps (HTTP triggers only); live under `func start`.

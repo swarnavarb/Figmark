@@ -346,7 +346,9 @@ export function ProfileMenu({ name, onSignOut }: { name: string; onSignOut: () =
   // One Sign Out, and then the question of where: just here, or everywhere.
   const [choosing, setChoosing] = useState(false);
   const isPro = isProActive(user?.pro ?? null);
-  const hasStore = Boolean(user?.sellerProfile || user?.forwarderProfile || user?.capabilities.canSell);
+  // Only somebody who actually sells - a shop, a forwarder, or fees on the books - sees the Selling block;
+  // being allowed to sell (verified) is not the same as having a store.
+  const hasStore = Boolean(user?.sellerProfile || user?.forwarderProfile || user?.feeLock);
   const feeLocked = Boolean(user?.feeLock);
   const verified = user ? fullyVerified(user) : false;
   const deals = (user?.buyerTrust.completedTransactions ?? 0) + (user?.sellerTrust.completedTransactions ?? 0);
@@ -497,6 +499,18 @@ export function ProfileMenu({ name, onSignOut }: { name: string; onSignOut: () =
               </Link>
             ))}
           </nav>
+
+          <section className="pmenu__group">
+            <h3>Buying</h3>
+            <Link to="/shipping" className="pmenu__row">
+              <span className="pmenu__glyph hue-lime"><Icon name="truck" size={15} /></span>
+              <span className="pmenu__label">
+                Shipping details
+                <small>Where sellers send your parcels</small>
+              </span>
+              <Icon name="right" size={16} className="pmenu__go" />
+            </Link>
+          </section>
 
           {hasStore && (
             <section className="pmenu__group">

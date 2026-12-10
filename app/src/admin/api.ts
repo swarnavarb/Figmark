@@ -278,6 +278,8 @@ export interface PhotoDnaRow {
 
 export const admin = {
   me: marketplace.me,
+  /** Orders by state, city, locality and PIN across every shop. */
+  places: (days: number) => request<import('../api').PlacesView>(`/ops/places?days=${days}`),
   signIn: marketplace.login,
   signOut: marketplace.logout,
 

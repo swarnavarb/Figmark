@@ -16,6 +16,8 @@ import { Bundles, Digest, Forecast, Loyalty, Pricing, Reminders, Returns } from 
 import { ProfitBook, bookTotals } from './ProfitBook';
 import { CalcIcon } from '../components/CalcIcon';
 import { tagPath } from '../components/ShopCards';
+import { PlacesBreakdown } from '../components/Shipping';
+import type { PlacesView } from '../api';
 
 
 /**
@@ -30,7 +32,7 @@ import { tagPath } from '../components/ShopCards';
 
 export type Category =
   | 'saved' | 'checkout' | 'funnel' | 'trending' | 'market' | 'customers' | 'leads' | 'packing' | 'lots' | 'timing'
-  | 'profit' | 'loyalty' | 'pricing' | 'forecast' | 'reminders' | 'bundles' | 'returns' | 'tags';
+  | 'profit' | 'loyalty' | 'pricing' | 'forecast' | 'reminders' | 'bundles' | 'returns' | 'tags' | 'places';
 
 const CATEGORIES: { id: Category; icon: string; label: string; tone: string }[] = [
   { id: 'profit', icon: '💰', label: 'Real profit', tone: 'gold' },
@@ -41,6 +43,7 @@ const CATEGORIES: { id: Category; icon: string; label: string; tone: string }[] 
   { id: 'checkout', icon: '🛒', label: 'Stopped at Buy', tone: 'warn' },
   { id: 'funnel', icon: '📈', label: 'Funnel', tone: 'violet' },
   { id: 'customers', icon: '👥', label: 'Customers', tone: 'ok' },
+  { id: 'places', icon: '📍', label: 'Where orders come from', tone: 'aqua' },
   { id: 'leads', icon: '💬', label: 'Worth a message', tone: 'aqua' },
   { id: 'packing', icon: '📦', label: 'Packing', tone: 'warn' },
   { id: 'lots', icon: '🚚', label: 'Lots', tone: 'violet' },
@@ -62,7 +65,7 @@ const DEEP_VIEWS: Category[] = ['loyalty', 'pricing', 'forecast', 'reminders', '
  * `?tab=insights&view=…` lands in the right one.
  */
 export const INSIGHT_HOME: Record<Category, 'customers' | 'itemdata' | 'operations' | 'profit'> = {
-  saved: 'customers', checkout: 'customers', customers: 'customers', leads: 'customers', loyalty: 'customers', reminders: 'customers',
+  saved: 'customers', checkout: 'customers', customers: 'customers', places: 'customers', leads: 'customers', loyalty: 'customers', reminders: 'customers',
   trending: 'itemdata', market: 'itemdata', tags: 'itemdata', funnel: 'itemdata', pricing: 'itemdata', bundles: 'itemdata',
   returns: 'itemdata', timing: 'itemdata',
   packing: 'operations', lots: 'operations', forecast: 'operations',
@@ -156,6 +159,7 @@ function InsightsPanelOpen({ store, only, title }: {
         {view === 'market' && <Market shop={shop} />}
         {view === 'tags' && <Tags shop={shop} />}
         {view === 'customers' && <Customers data={data} lots={lots} />}
+        {view === 'places' && <Places shop={shop} />}
         {view === 'leads' && <Leads data={data} />}
         {view === 'packing' && <Packing data={lots} />}
         {view === 'lots' && <Lots data={lots} />}
@@ -254,6 +258,7 @@ function Dashboard({ data, lots, deep, costs, open, only, title }: {
     funnel: { big: summary.placedPercent === null ? '—' : `${summary.placedPercent}%`, line: 'of Buy presses became orders' },
     customers: { big: String(customers.total), line: customers.repeatPercent === null ? 'No customers yet' : `${customers.repeatPercent}% come back` },
     leads: { big: String(data.leads.length), line: 'interested, never ordered' },
+    places: { big: '📍', line: 'The states, cities and PINs that order most' },
     packing: { big: String(boxes), line: lots && lots.boxes.openLots ? `boxes across ${lots.boxes.openLots} lot${lots.boxes.openLots === 1 ? '' : 's'}` : 'Nothing to pack' },
     lots: { big: String(lots?.headline.openLots ?? 0), line: lots ? `${formatMoney(lots.headline.valueInFlightMinor)} moving` : 'No lots yet' },
     timing: { big: peakHour === null ? '—' : HOUR(peakHour), line: 'your busiest hour' },
@@ -1225,5 +1230,35 @@ function Lots({ data }: { data: InsightsResponse | null }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** Where this shop's orders are delivered: by state, city, locality and PIN, from the addresses on them. */
+function Places({ shop }: { shop?: string }) {
+  const [days, setDays] = useState(90);
+  const [data, setData] = useState<PlacesView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    setData(null);
+    void api.shopPlaces(days, shop).then(setData)
+      .catch((err: unknown) => setError(err instanceof ApiRequestError ? err.message : 'Could not load where orders come from.'));
+  }, [days, shop]);
+  return (
+    <section className="card card--pad stack">
+      <p className="muted" style={{ margin: 0 }}>
+        From the delivery addresses on your orders. Use it to pick courier partners, plan shipping prices, and aim posts at
+        the places that buy most.
+      </p>
+      <div className="places__tabs" role="group" aria-label="Period">
+        {[30, 90, 365].map((n) => (
+          <button key={n} type="button" className={`chip${days === n ? ' is-on' : ''}`} aria-pressed={days === n} onClick={() => setDays(n)}>
+            {n === 365 ? '1 year' : `${n} days`}
+          </button>
+        ))}
+      </div>
+      {error ? <ErrorNotice message={error} /> : !data ? <SkelRows /> : (
+        <PlacesBreakdown places={data} empty="No orders with a delivery address in this period yet." />
+      )}
+    </section>
   );
 }

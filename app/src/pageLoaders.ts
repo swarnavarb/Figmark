@@ -52,6 +52,7 @@ export const loaders = {
   invite: () => import('./pages/InvitePage'),
   powerSale: () => import('./components/PowerSale'),
   billing: () => import('./pages/BillingPages'),
+  shipping: () => import('./pages/ShippingPage'),
   notFound: () => import('./pages/NotFoundPage'),
 } as const;
 
@@ -85,6 +86,7 @@ const BY_PATH: [(path: string) => boolean, LoaderName][] = [
   [(path) => path.startsWith('/services') || path.startsWith('/forwarders'), 'services'],
   [(path) => path.startsWith('/community-service'), 'communityService'],
   [(path) => path === '/pro' || path === '/fees', 'billing'],
+  [(path) => path === '/shipping', 'shipping'],
   [(path) => path === '/me', 'profile'],
   [(path) => path.startsWith('/verify'), 'verify'],
   [(path) => path.startsWith('/purchases/lot/'), 'buyerLot'],
@@ -120,6 +122,9 @@ export function warmPage(path: string, search = ''): void {
   // have both come back. Only on the first screen - in the app, where the
   // reader came from (counted with the view) is only settled as the item draws.
   if (found[1] === 'listing' && !booted) warmListingRead(path, search);
+  // An order's two reads leave with its code, on the first screen and on every
+  // tap of an order card: the screen used to wait for the chunk, then ask.
+  if (found[1] === 'order') warmOrderReads(path);
   booted = true;
 }
 
@@ -138,6 +143,19 @@ function warmListingRead(path: string, search: string): void {
   }
   const params = new URLSearchParams(search);
   warmReads([() => api.listing(id, params.get(AFFILIATE_PARAM), viewSourceFor(params))]);
+}
+
+/** What OrderPage asks for as it opens - where the parcel is, and what may be done - with the same paths. */
+function warmOrderReads(path: string): void {
+  const raw = path.slice('/order/'.length).split('/')[0];
+  if (!raw) return;
+  let id: string;
+  try {
+    id = decodeURIComponent(raw);
+  } catch {
+    return;
+  }
+  warmReads([() => api.orderTracking(id), () => api.orderState(id)]);
 }
 
 /** What the catalogue asks for as it draws (FeedPage, Showcase, ShopCards, ServiceCards), with the same arguments. */
