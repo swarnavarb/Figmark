@@ -3233,6 +3233,9 @@ export const api = {
   defaultAddress: (id: string) => post<AddressBook>(`/me/addresses/${encodeURIComponent(id)}/default`, {}),
   orderShipTo: (orderId: string, addressId: string) =>
     post<{ shipTo: OrderShipTo | null }>(`/orders/${encodeURIComponent(orderId)}/ship-to`, { addressId }),
+  /** The shop asks the buyer to confirm the address (`ask`), or the buyer confirms it (`confirm`). */
+  addressCheck: (orderId: string, action: 'ask' | 'confirm') =>
+    post<{ addressCheck: Order['addressCheck'] }>(`/orders/${encodeURIComponent(orderId)}/address-check`, { action }),
   shopPlaces: (days: number, storeId?: string) =>
     request<PlacesView>(`/me/insights/places?days=${days}${storeId ? `&store=${encodeURIComponent(storeId)}` : ''}`),
 

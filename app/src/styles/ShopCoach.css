@@ -977,3 +977,5 @@
   .feedue, .feedue__icon { animation: none !important; }
 }
 html[data-motion='reduced'] .feedue, html[data-motion='reduced'] .feedue__icon { animation: none !important; }
+/* Inside the coach card it is one of its rows, not a card of its own. */
+.shopcoach .feedue { margin: 0; }
