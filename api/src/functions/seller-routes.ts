@@ -447,6 +447,9 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
       totalMinor: orderTotalMinor(order),
       currency: order.currency,
       buyer: buyers.get(order.buyerId) ?? personRef(null),
+      /* Who, to open the customer card from the orders list, and where it goes. */
+      buyerId: order.buyerId,
+      shipTo: order.shipTo ?? null,
       paymentStatus: order.paymentStatus,
       status: order.status,
       claim: order.paymentClaim ?? null,

@@ -1,16 +1,58 @@
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { OrderShipTo } from '@shared/shipping';
 import { VALUE_LABEL_NAMES } from '@shared/customers';
-import { ApiRequestError, api, type CustomerPage } from '../api';
+import { ApiRequestError, api, type CustomerPage, type PartyRef } from '../api';
 import { formatDate, formatMoney } from '../format';
 import { Icon } from './Icon';
 import { AddressText } from './Shipping';
 import { Avatar, ErrorNotice, Modal } from './ui';
 
+/** The shop whose orders are on screen, so any buyer's name in them can open their card. */
+export const CustomerShop = createContext<string | null>(null);
+
 /**
- * A customer, as the shop sees them from an order: their history with this
- * shop, how they rate and are rated, where this order goes, and their profile.
+ * A buyer's name in a shop's orders. Pressed, it opens their customer card;
+ * where there is no shop or no account to read, it stays the plain name or a
+ * link to their profile, as before.
+ */
+export function BuyerName({ buyer, buyerId, shipTo, className }: {
+  buyer: PartyRef;
+  buyerId: string | undefined;
+  shipTo?: OrderShipTo | null;
+  className: string;
+}) {
+  const storeId = useContext(CustomerShop);
+  const [open, setOpen] = useState(false);
+  if (!storeId || !buyerId) {
+    return buyer.handle
+      ? <Link to={`/${buyer.handle}`} className={className}>{buyer.name}</Link>
+      : <span className={className}>{buyer.name}</span>;
+  }
+  return (
+    <>
+      <button type="button" className={`${className} buyername`} onClick={() => setOpen(true)}
+        aria-label={`About ${buyer.name}`} aria-haspopup="dialog">
+        {buyer.name}
+      </button>
+      {open && <CustomerPopup buyerId={buyerId} storeId={storeId} name={buyer.name} shipTo={shipTo ?? null} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+const DONE = new Set(['delivered', 'completed']);
+const GONE = new Set(['cancelled', 'rejected', 'stopped', 'refunded', 'expired']);
+function statusTone(status: string): 'ok' | 'bad' | 'live' {
+  return DONE.has(status) ? 'ok' : GONE.has(status) ? 'bad' : 'live';
+}
+function statusWord(status: string): string {
+  const word = status.replace(/_/g, ' ');
+  return word.charAt(0).toUpperCase() + word.slice(1);
+}
+
+/**
+ * A customer, as the shop sees them: who they are, their history with this
+ * shop, how they pay and rate, where the parcel goes, and their profile.
  */
 export function CustomerPopup({ buyerId, storeId, name, shipTo, onClose }: {
   buyerId: string;
@@ -30,81 +72,141 @@ export function CustomerPopup({ buyerId, storeId, name, shipTo, onClose }: {
   const average = ratings.length ? ratings.reduce((sum, row) => sum + row.rating, 0) / ratings.length : null;
   const shopRatings = data?.reviews.aboutShop ?? [];
   const theirAverage = shopRatings.length ? shopRatings.reduce((sum, row) => sum + row.rating, 0) / shopRatings.length : null;
+  const shownName = data?.who.name ?? name;
+  const handle = data?.who.handle ?? null;
+  const owingOrders = data?.history.filter((row) => row.owedMinor > 0).length ?? 0;
+  const r = data?.reliability;
+  // Only the counts that happened: three zeros say nothing.
+  const record = r ? [
+    r.paidUp > 0 && { n: r.paidUp, label: 'paid in full', tone: 'ok' },
+    r.cancelled > 0 && { n: r.cancelled, label: 'called off', tone: 'dim' },
+    r.neverPaid > 0 && { n: r.neverPaid, label: 'never paid', tone: 'bad' },
+    r.disputes > 0 && { n: r.disputes, label: r.disputes === 1 ? 'dispute' : 'disputes', tone: 'bad' },
+  ].filter(Boolean) as { n: number; label: string; tone: string }[] : [];
+  const trust = data?.trust ?? null;
+  const newBuyer = !trust || trust.completed === 0;
 
   return (
-    <Modal title="Customer" onClose={onClose}>
-      <div className="stack custpop">
-        <header className="custpop__head">
-          <Avatar name={data?.who.name ?? name} size={48} />
+    <Modal title="Customer" layout="panel" onClose={onClose}>
+      <div className="custpop">
+        <header className="custpop__hero">
+          <span className="custpop__avatar"><Avatar name={shownName} size={64} /></span>
           <div className="custpop__who">
-            <b>{data?.who.name ?? name}</b>
-            <small className="muted">
-              {data?.who.handle ? `@${data.who.handle}` : 'Buyer'}
-              {data?.memberSince ? ` · on Figmark since ${formatDate(data.memberSince)}` : ''}
+            <b className="custpop__name">{shownName}</b>
+            <small>
+              {handle ? `@${handle}` : 'Buyer'}
+              {data?.memberSince ? ` · joined ${formatDate(data.memberSince)}` : ''}
             </small>
             <span className="custpop__tags">
-              {data?.label && <span className="badge">{VALUE_LABEL_NAMES[data.label].label}</span>}
-              {data?.follows && <span className="badge badge--ok">Follows you</span>}
+              {data?.label && (
+                <span className={`custpop__tag custpop__tag--${data.label === 'vip' ? 'vip' : data.label === 'at_risk' ? 'warn' : 'label'}`} title={VALUE_LABEL_NAMES[data.label].hint}>
+                  {data.label === 'vip' && <Icon name="star" size={11} />} {VALUE_LABEL_NAMES[data.label].label}{data.label === 'new' ? ' customer' : ''}
+                </span>
+              )}
+              {data?.follows && <span className="custpop__tag custpop__tag--ok"><Icon name="heart" size={11} /> Follows you</span>}
+              {r && <span className={`custpop__tag custpop__tag--${r.tone}`}><i aria-hidden="true" /> {r.word}</span>}
             </span>
           </div>
         </header>
 
         {error && <ErrorNotice message={error} />}
-        {!data && !error && <p className="muted" aria-busy="true">Loading their history…</p>}
+        {!data && !error && (
+          <div className="custpop__loading" aria-busy="true" aria-label="Loading their history">
+            <span /><span /><span />
+          </div>
+        )}
 
         {data && (
           <>
             <div className="custpop__figs">
-              <div><small>Orders with you</small><b>{data.orders}</b></div>
-              <div><small>Spent</small><b>{formatMoney(data.spentMinor)}</b></div>
-              <div>
-                <small>{average !== null ? 'Your rating' : 'Buyer trust'}</small>
-                <b>{average !== null ? <><Icon name="star" size={13} /> {average.toFixed(1)}</> : data.trust ? `${Math.round(data.trust.score)}/100` : '—'}</b>
+              <div className="custpop__fig">
+                <span className="custpop__figicon" aria-hidden="true"><Icon name="bag" size={14} /></span>
+                <b>{data.orders}</b>
+                <small>{data.orders === 1 ? 'Order' : 'Orders'} with you</small>
+              </div>
+              <div className="custpop__fig">
+                <span className="custpop__figicon" aria-hidden="true"><Icon name="wallet" size={14} /></span>
+                <b>{formatMoney(data.spentMinor)}</b>
+                <small>Spent</small>
+              </div>
+              <div className="custpop__fig">
+                <span className="custpop__figicon" aria-hidden="true"><Icon name="star" size={14} /></span>
+                {average !== null
+                  ? <><b>{average.toFixed(1)}★</b><small>Your rating</small></>
+                  : newBuyer
+                    ? <><b>New</b><small>No finished deals yet</small></>
+                    : <><b>{Math.round(trust!.score)}<em>/100</em></b><small>Buyer trust</small></>}
               </div>
             </div>
-            <p className={`custpop__word is-${data.reliability.tone}`}>{data.reliability.word}</p>
-            <ul className="custpop__facts">
-              <li><b>{data.reliability.paidUp}</b> paid in full · <b>{data.reliability.cancelled}</b> called off · <b>{data.reliability.neverPaid}</b> never paid</li>
-              {data.trust && <li>Buyer trust <b>{Math.round(data.trust.score)}/100</b> across <b>{data.trust.completed}</b> completed {data.trust.completed === 1 ? 'deal' : 'deals'} on Figmark</li>}
-              {average !== null && <li>You rated them <b>{average.toFixed(1)}★</b> over {ratings.length} {ratings.length === 1 ? 'review' : 'reviews'}</li>}
-              {theirAverage !== null && <li>They rated your shop <b>{theirAverage.toFixed(1)}★</b></li>}
-              {data.owedMinor > 0 && <li className="custpop__owes">Owes you <b>{formatMoney(data.owedMinor)}</b></li>}
-              {data.firstAt && <li>First order {formatDate(data.firstAt)}{data.lastAt && data.lastAt !== data.firstAt ? ` · last ${formatDate(data.lastAt)}` : ''}</li>}
-            </ul>
+
+            {data.owedMinor > 0 && (
+              <div className="custpop__owes" role="status">
+                <Icon name="bell" size={15} />
+                <span>Owes you <b>{formatMoney(data.owedMinor)}</b>{owingOrders > 0 ? ` across ${owingOrders} ${owingOrders === 1 ? 'order' : 'orders'}` : ''}
+                  {data.nextDueAt ? ` · next due ${formatDate(data.nextDueAt)}` : ''}</span>
+              </div>
+            )}
+
+            {(record.length > 0 || average !== null || theirAverage !== null || (trust && !newBuyer)) && (
+              <ul className="custpop__record" aria-label="Their record">
+                {record.map((row) => <li key={row.label} className={`is-${row.tone}`}><b>{row.n}</b> {row.label}</li>)}
+                {trust && !newBuyer && average !== null && <li><b>{Math.round(trust.score)}/100</b> trust</li>}
+                {trust && !newBuyer && <li><b>{trust.completed}</b> {trust.completed === 1 ? 'deal' : 'deals'} on Figmark</li>}
+                {average !== null && <li className="is-ok">You rated them <b>{average.toFixed(1)}★</b></li>}
+                {theirAverage !== null && <li className="is-ok">They rated you <b>{theirAverage.toFixed(1)}★</b></li>}
+              </ul>
+            )}
 
             {data.history.length > 0 && (
-              <section className="stack custpop__history">
-                <h3>Past orders</h3>
-                <ul>
+              <section className="custpop__sec" aria-label="Past orders">
+                <h3>
+                  Orders
+                  {data.firstAt && <small>since {formatDate(data.firstAt)}</small>}
+                </h3>
+                <ul className="custpop__orders">
                   {data.history.slice(0, 5).map((row) => (
                     <li key={row.orderId}>
-                      <Link to={`/order/${encodeURIComponent(row.orderId)}`} onClick={onClose}>{row.itemName}</Link>
-                      <span className="muted">{formatDate(row.placedAt)} · {formatMoney(row.totalMinor)} · {row.status.replace(/_/g, ' ')}</span>
+                      <Link to={`/order/${encodeURIComponent(row.orderId)}`} onClick={onClose} className="custpop__order">
+                        <span className="custpop__thumb" aria-hidden="true">
+                          {row.photo ? <img src={row.photo} alt="" loading="lazy" /> : <Icon name="box" size={15} />}
+                        </span>
+                        <span className="custpop__orderbody">
+                          <b>{row.itemName}</b>
+                          <small>{formatDate(row.placedAt)} · {formatMoney(row.totalMinor)}{row.owedMinor > 0 && <em> · {formatMoney(row.owedMinor)} due</em>}</small>
+                        </span>
+                        <span className={`custpop__status is-${statusTone(row.status)}`}>{statusWord(row.status)}</span>
+                      </Link>
                     </li>
                   ))}
                 </ul>
+                {data.history.length > 5 && <p className="custpop__more">+{data.history.length - 5} older {data.history.length - 5 === 1 ? 'order' : 'orders'}</p>}
               </section>
             )}
           </>
         )}
 
-        <section className="stack custpop__addr">
-          <h3>Delivery address</h3>
-          {shipTo ? <AddressText address={shipTo} /> : <p className="muted" style={{ margin: 0 }}>No address on this order yet.</p>}
+        <section className="custpop__sec" aria-label="Delivery address">
+          <h3>Delivery address{shipTo?.label && <small>{shipTo.label}</small>}</h3>
+          {shipTo ? (
+            <div className="custpop__addr">
+              <span className="custpop__addricon" aria-hidden="true"><Icon name="home" size={15} /></span>
+              <AddressText address={shipTo} />
+            </div>
+          ) : (
+            <p className="custpop__noaddr"><Icon name="home" size={14} /> No delivery address on this order yet.</p>
+          )}
         </section>
 
-        <div className="custpop__acts">
-          {data?.who.handle && (
-            <Link className="btn" to={`/${encodeURIComponent(data.who.handle)}`} onClick={onClose}>
+        {handle && (
+          <div className="custpop__acts">
+            <Link className="btn custpop__visit" to={`/${encodeURIComponent(handle)}`} onClick={onClose}>
               <Icon name="user" size={15} /> Visit profile
             </Link>
-          )}
-          {data?.who.handle && (
-            <Link className="btn btn--quiet" to={`/messages/${encodeURIComponent(data.who.handle)}`} onClick={onClose}>
+            <Link className="btn btn--ghost" to={`/messages/${encodeURIComponent(handle)}`} onClick={onClose}>
               <Icon name="message" size={15} /> Message
             </Link>
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </Modal>
   );

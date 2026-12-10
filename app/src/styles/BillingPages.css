@@ -215,11 +215,46 @@
 .billrow a { color: inherit; }
 .billrow__end { display: grid; justify-items: end; gap: 2px; }
 
-.feetiles { display: grid; gap: var(--s2); grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
-.feetile { display: grid; gap: 2px; padding: var(--s3); border-radius: var(--r-md); border: 1px solid var(--border); background: var(--surface); }
-.feetile small { color: var(--text-dim); }
-.feetile b { font-size: calc(20px * var(--text-scale)); }
-.feetile.is-bad { border-color: rgba(244, 63, 94, 0.55); background: var(--danger-soft); }
 .feepay { justify-self: start; }
 .feerate { display: grid; gap: 2px; }
 .feerate__kind { font-weight: 700; font-size: var(--t-sm); }
+
+/* Platform fees: what is owed, by when, and the way to pay, in one card. */
+.feesum {
+  --fee: var(--violet-lit);
+  display: grid; gap: 4px; padding: var(--s5) var(--s4) var(--s4); border: 1px solid color-mix(in srgb, var(--fee) 45%, var(--border));
+  border-radius: var(--r-xl);
+  background: radial-gradient(120% 120% at 100% 0%, color-mix(in srgb, var(--fee) 20%, transparent), transparent 60%), var(--surface);
+}
+.feesum--warn { --fee: var(--warn); }
+.feesum--due { --fee: var(--gold); }
+.feesum--bad { --fee: var(--coral); animation: feesum-glow 2.4s ease-in-out infinite; }
+.feesum--ok { --fee: var(--ok); }
+@keyframes feesum-glow {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--fee) 0%, transparent); }
+  50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--fee) 22%, transparent); }
+}
+.feesum__top { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
+.feesum__top small { color: var(--text-dim); font-size: var(--t-sm); }
+.feesum__pill {
+  display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--fee) 18%, transparent); color: var(--fee); font-size: var(--t-xs); font-weight: 800;
+  letter-spacing: 0.03em; text-transform: uppercase;
+}
+.feesum__amount { margin-top: var(--s2); font-size: calc(40px * var(--text-scale)); line-height: 1; font-variant-numeric: tabular-nums; }
+.feesum__sub { color: var(--text-dim); }
+.feesum .feepay { justify-self: stretch; margin-top: var(--s3); min-height: 48px; background: var(--fee); color: #111; border-color: transparent; font-weight: 800; }
+.feesum__miss { margin: var(--s2) 0 0; color: var(--text-dim); font-size: var(--t-sm); line-height: 1.45; }
+.feesum__facts { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); margin-top: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--border); }
+.feesum__facts span { display: grid; gap: 2px; }
+.feesum__facts small { color: var(--text-faint); font-size: var(--t-xs); }
+.feesum__facts b { font-size: var(--t-sm); }
+.feehow { border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
+.feehow summary { display: flex; align-items: center; gap: var(--s2); padding: var(--s3); color: var(--text-dim); font-weight: 600; cursor: pointer; list-style: none; }
+.feehow summary::-webkit-details-marker { display: none; }
+.feehow summary::after { content: '+'; margin-left: auto; font-size: var(--t-lg); line-height: 1; }
+.feehow[open] summary::after { content: '−'; }
+.feehow p { margin: 0; padding: 0 var(--s3) var(--s3); color: var(--text-dim); font-size: var(--t-sm); line-height: 1.5; }
+.billpage > .card { border-radius: var(--r-lg); }
+@media (prefers-reduced-motion: reduce) { .feesum--bad { animation: none; } }
+html[data-motion='reduced'] .feesum--bad { animation: none; }
