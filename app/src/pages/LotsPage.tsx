@@ -1735,6 +1735,13 @@ export function LotDetail({ lotId, onBack, customers }: {
               /* Where the crate is unpacked: from the rung after it, each item
                  is dispatched and delivered on its own, from its own order. */
               leaveAt={itemLeaveIndex(route) - route.offset}
+              /* Before the lot each order is moved on its own card. */
+              preNote={
+                <a href="#orders"
+                  onClick={(event) => { event.preventDefault(); setSection('people'); }}>
+                  Go to orders
+                </a>
+              }
               leaveNote={
                 <button type="button" className="ladder__leave-go"
                   onClick={() => document.getElementById('lot-items')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
