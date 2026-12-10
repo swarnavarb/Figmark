@@ -195,6 +195,7 @@ export function Ladder({
             <li className={`ladder__stage ladder__stage--${stage.icon}`} aria-hidden="true">
               <Icon name={STAGE_ICON_META[stage.icon].icon} size={14} />
               <span>{stage.name}</span>
+              {stage.hint && <span className="ladder__stage-hint">({stage.hint})</span>}
             </li>
           )}
           {/* Where the crate is unpacked and this piece goes on alone. Quiet on
@@ -422,7 +423,7 @@ export function Ladder({
 const ITEM_ALONE = new Set(['india_received', 'ready_to_dispatch', 'packed', 'dispatched', 'delivered']);
 
 /** Where each part of the journey starts on a timeline, and what it is called. */
-function partStarts(steps: RouteStep[], zones?: { join: number; leave: number }): Map<number, { name: string; icon: StageIcon }> {
+function partStarts(steps: RouteStep[], zones?: { join: number; leave: number }): Map<number, { name: string; icon: StageIcon; hint?: string }> {
   const join = zones?.join ?? joinIndexOf({ steps });
   /* Items leave the lot where the route says, or at the first thing that
      happens to each item alone - arriving, checking, packing, dispatch. */
@@ -430,10 +431,12 @@ function partStarts(steps: RouteStep[], zones?: { join: number; leave: number })
   const leave = Math.max(join, zones?.leave ?? Math.min(leaveIndexOf({ steps }), own < 0 ? steps.length : own));
   /* Order placed opens every journey and is the shop's, not the supplier's. */
   const first = steps[0] && (steps[0].locked || /^order placed$/i.test(steps[0].name.trim())) ? 1 : 0;
-  const out = new Map<number, { name: string; icon: StageIcon }>();
+  const out = new Map<number, { name: string; icon: StageIcon; hint?: string }>();
   if (first < join) out.set(first, { name: 'Supplier', icon: 'supplier' });
-  if (join < leave && join < steps.length) out.set(join, { name: 'Freight forwarder', icon: 'transit' });
-  if (leave < steps.length) out.set(leave, { name: 'Domestic', icon: 'delivery' });
+  /* Said where it changes: from here the orders ride together, and from the
+     domestic leg each is worked on its own again. */
+  if (join < leave && join < steps.length) out.set(join, { name: 'Freight forwarder', icon: 'transit', hint: 'The orders travel together in the lot from here' });
+  if (leave < steps.length) out.set(leave, { name: 'Domestic', icon: 'delivery', hint: 'The orders are updated individually from here' });
   return out;
 }
 
