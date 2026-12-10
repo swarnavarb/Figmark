@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { PageSkeleton } from '../components/PageSkeletons';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import type { Message, MessageDeal } from '@shared/models';
+import type { Message, MessageAddressChange, MessageDeal } from '@shared/models';
 import { REACTIONS, REACTION_META, type ReactionKind } from '@shared/social';
 import type { SavedCalc } from '@shared/profit';
 import { ApiRequestError, api, type Inbox, type Thread } from '../api';
@@ -891,6 +891,7 @@ function DirectMessage({ message, thread, handle, startsRun, onReply, onJump, on
               <p className="cmsg__body">{message.body}</p>
             )
           )}
+          {message.addressChange && <AddressChangeCard change={message.addressChange} mine={mine} />}
           {/* A button Figmark wrote under a shop's reminder: only ever a path inside the app. */}
           {message.link && message.link.href.startsWith('/') && !message.link.href.startsWith('//') && (
             <Link to={message.link.href} className="cmsg__link">
@@ -995,4 +996,54 @@ const RUN_GAP_MS = 5 * 60 * 1000;
 
 function gapTooBig(earlier: string, later: string): boolean {
   return new Date(later).getTime() - new Date(earlier).getTime() > RUN_GAP_MS;
+}
+
+/**
+ * A buyer asking the shop to send one order to another address while an
+ * offer ties it to their other items. The shop answers Yes or No right here;
+ * yes moves the order's address. The buyer sees where it stands.
+ */
+function AddressChangeCard({ change, mine }: { change: MessageAddressChange; mine: boolean }) {
+  const toast = useToast();
+  const [state, setState] = useState(change.state ?? 'pending');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setState(change.state ?? 'pending'), [change.state]);
+  const decide = async (accept: boolean) => {
+    setBusy(true);
+    try {
+      await api.shipToDecide(change.orderId, accept);
+      setState(accept ? 'accepted' : 'declined');
+      haptic('success');
+    } catch (err) {
+      toast(err instanceof ApiRequestError ? err.message : 'That did not go through. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className={`addrreq addrreq--${state}`}>
+      <span className="addrreq__head"><Icon name="truck" size={14} /> Change of address</span>
+      <span className="addrreq__item">{change.itemName}</span>
+      <span className="addrreq__to">To {change.place}</span>
+      {change.offers.length > 0 && <span className="addrreq__offer"><Icon name="tag" size={12} /> {change.offers.join(' · ')}</span>}
+      {state === 'pending' && !mine ? (
+        <span className="addrreq__btns">
+          <button type="button" className="btn btn--sm" disabled={busy} onClick={(event) => { event.stopPropagation(); void decide(true); }}>
+            <Icon name="check" size={14} /> Yes, ship it there
+          </button>
+          <button type="button" className="btn btn--sm btn--quiet" disabled={busy} onClick={(event) => { event.stopPropagation(); void decide(false); }}>
+            No
+          </button>
+        </span>
+      ) : (
+        <span className="addrreq__state">
+          {state === 'pending' ? 'Waiting for the shop to answer'
+            : state === 'accepted' ? 'The shop said yes - the address is updated'
+              : state === 'declined' ? 'The shop said no - the address stays'
+                : 'A newer request replaced this one'}
+        </span>
+      )}
+      <Link to={`/order/${encodeURIComponent(change.orderId)}`} className="addrreq__open" onClick={(event) => event.stopPropagation()}>Open the order</Link>
+    </div>
+  );
 }

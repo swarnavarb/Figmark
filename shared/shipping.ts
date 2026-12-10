@@ -185,3 +185,46 @@ export function orderPlaces(orders: readonly PlacedOrder[], top = 10): OrderPlac
     states: rank(groups.states), cities: rank(groups.cities), localities: rank(groups.localities), pincodes: rank(groups.pincodes),
   };
 }
+
+/* ── Asking for an address, and changing one that an offer ties ───────────── */
+
+/**
+ * How long a shop waits before asking the same buyer about an address again.
+ * One unanswered request at a time: the buyer is not sent the same message
+ * twice in a row while they have not had a chance to act on the first.
+ */
+export const ADDRESS_ASK_GAP_MS = 24 * 3_600_000;
+
+/** When the shop may ask about this address again, or null if it may now. */
+export function addressAskOpensAt(check: { askedAt: string; confirmedAt: string | null } | null | undefined, now = Date.now()): string | null {
+  if (!check?.askedAt || check.confirmedAt) return null;
+  const opens = Date.parse(check.askedAt) + ADDRESS_ASK_GAP_MS;
+  return opens > now ? new Date(opens).toISOString() : null;
+}
+
+/** "Koramangala, Bengaluru 560034" - an address in one short line. */
+export const shortPlace = (to: Pick<OrderShipTo, 'locality' | 'city' | 'pincode'>): string =>
+  `${[to.locality, to.city].filter(Boolean).join(', ')}${to.pincode ? ` ${to.pincode}` : ''}`;
+
+/**
+ * Offers a buyer gets only by buying several items that ship together: free
+ * shipping on two or more, money off on several, a spend that unlocks free
+ * shipping, a lot that fills up. Sending one of those orders somewhere else
+ * splits the parcel, so it is the shop's call, not the buyer's alone.
+ */
+export const TOGETHER_OFFER_KINDS: ReadonlySet<string> = new Set([
+  'free_shipping', 'discount', 'spend_free_shipping', 'group_fill', 'fill_tiers',
+]);
+
+/** A request from the buyer to send one order somewhere else, while an offer ties it to others. */
+export interface AddressChangeRequest {
+  addressId: string;
+  shipTo: OrderShipTo;
+  /** The offers that hang on the items shipping together, as the buyer was shown them. */
+  offers: string[];
+  requestedAt: string;
+  status: 'pending' | 'accepted' | 'declined';
+  decidedAt: string | null;
+  /** The chat message that carries the shop's Yes and No. */
+  messageId?: string | null;
+}
