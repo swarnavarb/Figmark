@@ -193,7 +193,7 @@ export function orderPlaces(orders: readonly PlacedOrder[], top = 10): OrderPlac
  * One unanswered request at a time: the buyer is not sent the same message
  * twice in a row while they have not had a chance to act on the first.
  */
-export const ADDRESS_ASK_GAP_MS = 24 * 3_600_000;
+export const ADDRESS_ASK_GAP_MS = 5 * 3_600_000;
 
 /** When the shop may ask about this address again, or null if it may now. */
 export function addressAskOpensAt(check: { askedAt: string; confirmedAt: string | null } | null | undefined, now = Date.now()): string | null {

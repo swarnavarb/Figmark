@@ -226,7 +226,7 @@ async function addressCheck(request: HttpRequest, _context: InvocationContext) {
 function askedAlready(askedAt: string, opensAt: string) {
   return json(429, {
     error: 'asked_recently',
-    message: 'You already asked about the address and they have not answered yet. You can remind them once a day.',
+    message: 'You already asked about the address and they have not answered yet. You can remind them every 5 hours.',
     askedAt,
     opensAt,
   });
@@ -264,7 +264,7 @@ async function actsForShop(repository: Repo, person: User, shopId: string): Prom
  * carries a button to the buyer's Shipping details (an address saved there
  * goes on each order that has none), and says that an order meant for a
  * different address is changed on that order's own page. Asking again waits
- * until the buyer has had a day to answer.
+ * until the buyer has had five hours to answer.
  */
 async function addressAsk(request: HttpRequest, _context: InvocationContext) {
   const { repository, person } = await me(request);

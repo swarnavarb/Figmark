@@ -2515,7 +2515,7 @@ function SellerShipTo({ order, name, handle, onOpen, onDone }: {
   const [busy, setBusy] = useState(false);
   const first = name.split(' ')[0] || name;
   const check = order.addressCheck ?? null;
-  // One unanswered request at a time; a reminder only after a day.
+  // One unanswered request at a time; a reminder only after five hours.
   const waiting = Boolean(addressAskOpensAt(check));
 
   /* One tap: a message in the chat the two already share, with a button to the
@@ -2560,7 +2560,7 @@ function SellerShipTo({ order, name, handle, onOpen, onDone }: {
       {check?.confirmedAt ? (
         <p className="shipcheck shipcheck--ok"><Icon name="check" size={14} /> {first} confirmed this address {timeAgo(check.confirmedAt)}.</p>
       ) : check?.askedAt ? (
-        <p className="shipcheck"><Svg name="clock" size={14} /> Asked {first} {order.shipTo ? 'to confirm' : 'for an address'} {timeAgo(check.askedAt)} - waiting for an answer.{waiting ? ' You can remind them after a day.' : ''}</p>
+        <p className="shipcheck"><Svg name="clock" size={14} /> Asked {first} {order.shipTo ? 'to confirm' : 'for an address'} {timeAgo(check.askedAt)} - waiting for an answer.{waiting ? ' You can remind them after 5 hours.' : ''}</p>
       ) : null}
       {!isStopped(order.status) && !shipLocked(order) && !waiting && (
         <button type="button" className="btn btn--sm shipcheck__ask" disabled={busy || !handle} onClick={() => void ask()}

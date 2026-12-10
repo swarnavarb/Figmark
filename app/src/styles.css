@@ -7047,6 +7047,8 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 .lp > .icard { margin-bottom: 14px; }
 /* The "in demand" box on a checkout: its own space before the buy panel. */
 .lp > .urgency { margin-bottom: 14px; }
+/* The promised-delivery card: its own space below the Ship to card. */
+.lp > .orderpromise { margin-top: 14px; }
 .icard__top { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: center; }
 .icard__photo {
   display: grid; place-items: center; width: 84px; height: 84px; border-radius: var(--r-lg); overflow: hidden; color: var(--text-faint);
