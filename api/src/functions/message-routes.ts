@@ -281,6 +281,7 @@ function stateOf(listing: Listing | null): DealState {
  * from the item, so a card never offers something that has gone.
  */
 async function withLiveItems(messages: Message[], repository: Repo): Promise<Message[]> {
+  messages = await withLiveAddressChanges(messages, repository);
   const ids = new Set<string>();
   for (const message of messages) {
     if (message.deal?.kind === 'offer' && message.deal.listingId) ids.add(message.deal.listingId);
@@ -308,6 +309,23 @@ async function withLiveItems(messages: Message[], repository: Repo): Promise<Mes
       };
     }
     return next;
+  });
+}
+
+/**
+ * A buyer's request to send an order elsewhere, with where it stands now: the
+ * shop's Yes and No show only while it is still the order's open request.
+ */
+async function withLiveAddressChanges(messages: Message[], repository: Repo): Promise<Message[]> {
+  const ids = new Set(messages.flatMap((message) => (message.addressChange ? [message.addressChange.orderId] : [])));
+  if (ids.size === 0) return messages;
+  const orders = new Map(await Promise.all([...ids].map(async (id) => [id, await repository.getOrder(id)] as const)));
+  return messages.map((message) => {
+    if (!message.addressChange) return message;
+    const request = orders.get(message.addressChange.orderId)?.addressChange ?? null;
+    // A later request replaces this one; this card then has nothing to decide.
+    const current = request && request.messageId === message.id;
+    return { ...message, addressChange: { ...message.addressChange, state: current ? request.status : 'gone' } };
   });
 }
 
@@ -483,15 +501,43 @@ export async function messageFromShop(
   /** A button under the words: where the buyer acts on it, inside Figmark. */
   link?: MessageLink,
 ): Promise<Message | null> {
+  return shopThreadMessage(repository, shopId, buyerId, 'shop', text, senderId, link ? { link } : {});
+}
+
+/**
+ * A message from a buyer to a shop, written by the server for them - asking
+ * the shop to send one order to another address, with Yes and No under it.
+ */
+export async function messageToShop(
+  repository: Repo,
+  shopId: string,
+  buyerId: string,
+  text: string,
+  extras: Pick<Message, 'addressChange' | 'item'>,
+): Promise<Message | null> {
+  return shopThreadMessage(repository, shopId, buyerId, 'buyer', text, buyerId, extras);
+}
+
+async function shopThreadMessage(
+  repository: Repo,
+  shopId: string,
+  buyerId: string,
+  speaker: 'shop' | 'buyer',
+  text: string,
+  senderId: string,
+  extras: Pick<Message, 'link' | 'addressChange' | 'item'>,
+): Promise<Message | null> {
   const [shop, buyer] = await Promise.all([repository.getUserById(shopId), repository.getUserById(buyerId)]);
   const shopHandle = shop?.sellerProfile?.username;
   if (!shop || !buyer?.username || !shopHandle) return null;
-  const us: MessageParty = {
+  const store: MessageParty = {
     handle: shopHandle.toLowerCase(), userId: shop.id, isStore: true,
     displayName: shop.sellerProfile!.storefrontName || shop.displayName,
   };
-  const them = await partyFor(buyer.username, repository);
-  if (!them || isSelf(senderId, us, them) || await blockedBetween(shop.id, them, repository)) return null;
+  const person = await partyFor(buyer.username, repository);
+  if (!person) return null;
+  const [us, them] = speaker === 'shop' ? [store, person] : [person, store];
+  if (isSelf(senderId, us, them) || await blockedBetween(us.userId, them, repository)) return null;
 
   const now = new Date().toISOString();
   const message: Message = {
@@ -501,7 +547,9 @@ export async function messageFromShop(
     to: them,
     body: text,
     readAt: null,
-    ...(link ? { link } : {}),
+    ...(extras.link ? { link: extras.link } : {}),
+    ...(extras.item ? { item: extras.item } : {}),
+    ...(extras.addressChange ? { addressChange: extras.addressChange } : {}),
     createdAt: now,
     updatedAt: now,
   };

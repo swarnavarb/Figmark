@@ -12583,9 +12583,6 @@ html[data-motion='reduced'] .pagehero, html[data-motion='reduced'] .shipcard { a
 .modal__floatclose:hover { background: var(--surface-hover); color: var(--text); }
 .modal__floatclose:active { transform: scale(0.94); }
 .modal__panel--bare .custpop__hero { padding-right: 60px; }
-.custpop h3.custpop__activehead { gap: 6px; color: var(--text-dim); font-size: var(--t-sm); letter-spacing: 0; text-transform: none; }
-.custpop__activehead b { color: var(--text); font-size: var(--t-sm); }
-.custpop__dot { opacity: 0.6; }
 .custpop__missing { display: grid; gap: var(--s2); margin-bottom: var(--s2); padding: 10px 12px; border: 1px dashed color-mix(in srgb, var(--warn) 50%, transparent); border-radius: var(--r-md); background: color-mix(in srgb, var(--warn) 6%, transparent); }
 .custpop__missing .custpop__ship.is-missing { margin: 0; padding: 0; border: 0; }
 .custpop__ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
@@ -12593,3 +12590,26 @@ html[data-motion='reduced'] .pagehero, html[data-motion='reduced'] .shipcard { a
 .custpop__askbtn:hover:not(:disabled) { background: var(--gold-text); }
 .custpop__asked { display: inline-flex; align-items: center; gap: 4px; flex-basis: 100%; color: var(--ok); font-size: var(--t-xs); }
 .custpop__askerr { flex-basis: 100%; color: var(--coral-pale); font-size: var(--t-xs); }
+
+/* The buyer's request to send an offer-tied order elsewhere, and where it stands. */
+.shipreq { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: var(--s2) var(--s3); border-radius: var(--r-lg); background: var(--warn-soft); color: var(--text); font-size: var(--t-sm); }
+.shipreq > svg { flex: none; margin-top: 2px; color: var(--warn); }
+.shipreq--ok { background: var(--ok-soft, rgba(80, 200, 120, 0.12)); }
+.shipreq--ok > svg { color: var(--ok); }
+.shipreq--no { background: var(--surface-2, rgba(255, 255, 255, 0.05)); color: var(--text-dim); }
+
+/* "This order has an offer": why moving one item is the shop's call. */
+.offeralert { gap: var(--s3); }
+.offeralert__head { display: flex; gap: var(--s3); align-items: flex-start; padding: var(--s3); border-radius: var(--r-lg); background: var(--warn-soft); }
+.offeralert__head p { margin: 0; font-size: var(--t-sm); line-height: 1.45; }
+.offeralert__head b { color: var(--warn); }
+.offeralert__icon { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--warn); color: var(--warn-ink); }
+.offeralert__list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: var(--t-sm); color: var(--text-dim); }
+.offeralert__list li { display: flex; align-items: center; gap: 6px; }
+.offeralert__msg { display: grid; gap: 4px; padding: var(--s3); border-radius: var(--r-lg); border: 1px dashed var(--line); }
+.offeralert__msg small { color: var(--text-dim); font-size: var(--t-xs); }
+.offeralert__msg p { margin: 0; font-size: var(--t-sm); font-style: italic; }
+.offeralert__note { margin: 0; font-size: var(--t-xs); }
+.offeralert__btns { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.offeralert__hint { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: var(--s2) var(--s3); border-radius: var(--r-lg); background: var(--warn-soft); font-size: var(--t-sm); }
+.offeralert__hint > svg { flex: none; margin-top: 2px; color: var(--warn); }

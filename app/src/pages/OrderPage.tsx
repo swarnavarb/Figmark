@@ -64,7 +64,7 @@ import { ReviewPhotoPicker, ReviewPhotoStrip } from '../components/ReviewPhotos'
 import { ReviewItemLink } from '../components/DnaKit';
 import { REVIEW_PHOTO_MAX } from '@shared/models';
 import { AddressText, ShipToPicker } from '../components/Shipping';
-import { addressLines } from '@shared/shipping';
+import { TOGETHER_OFFER_KINDS, addressAskOpensAt, addressLines } from '@shared/shipping';
 import { CustomerPopup } from '../components/CustomerPopup';
 
 /**
@@ -334,7 +334,9 @@ export function OrderPage() {
       {/* Where it goes: the buyer can send it elsewhere until it ships; the shop reads it to pack. */}
       {seller
         ? placed && <SellerShipTo order={order} name={state.counterparty.name} handle={state.counterparty.handle} onOpen={() => setCustomerOpen(true)} onDone={() => void load()} />
-        : <ShipToPicker orderId={order.id} shipTo={order.shipTo} check={order.addressCheck ?? null} locked={shipLocked(order)} onChanged={() => void load()} />}
+        : <ShipToPicker orderId={order.id} shipTo={order.shipTo} check={order.addressCheck ?? null} change={order.addressChange ?? null}
+          offers={[...new Set((order.appliedOffers ?? []).filter((row) => TOGETHER_OFFER_KINDS.has(row.kind)).map((row) => row.label))]}
+          locked={shipLocked(order)} onChanged={() => void load()} />}
       {customerOpen && seller && (
         <CustomerPopup buyerId={order.buyerId} storeId={order.sellerId} name={state.counterparty.name}
           shipTo={order.shipTo} onClose={() => setCustomerOpen(false)} />
@@ -2513,6 +2515,8 @@ function SellerShipTo({ order, name, handle, onOpen, onDone }: {
   const [busy, setBusy] = useState(false);
   const first = name.split(' ')[0] || name;
   const check = order.addressCheck ?? null;
+  // One unanswered request at a time; a reminder only after a day.
+  const waiting = Boolean(addressAskOpensAt(check));
 
   /* One tap: a message in the chat the two already share, with a button to the
      order, and the order marked as asked so the buyer's page shows a confirm. */
@@ -2521,14 +2525,19 @@ function SellerShipTo({ order, name, handle, onOpen, onDone }: {
     setBusy(true);
     try {
       const to = order.shipTo;
-      const text = to
-        ? `Hi ${first}, before I ship "${order.itemName}", can you confirm this address is correct and that parcels can be delivered there?\n\n`
-          + `${to.name}\n${addressLines(to).join('\n')}\nPhone: ${to.phone}${to.altPhone ? ` / ${to.altPhone}` : ''}\n\n`
-          + 'Open the order to confirm it, or pick another address.'
-        : `Hi ${first}, I'm getting "${order.itemName}" ready to ship but there is no delivery address on the order. `
-          + 'Please open the order and add one.';
-      await api.messageAboutOrder(handle, text, order.id);
+      if (!to) {
+        // No address: one message about every order they have open here, with a button to Shipping details.
+        await api.askCustomerAddress(order.buyerId, order.sellerId);
+        toast(`Asked ${first} for a delivery address. Their answer shows here and in your messages.`, 'ok');
+        onDone();
+        return;
+      }
+      // Marked first: the server refuses a second ask while the first is unanswered.
       await api.addressCheck(order.id, 'ask');
+      const text = `Hi ${first}, before I ship "${order.itemName}", can you confirm this address is correct and that parcels can be delivered there?\n\n`
+        + `${to.name}\n${addressLines(to).join('\n')}\nPhone: ${to.phone}${to.altPhone ? ` / ${to.altPhone}` : ''}\n\n`
+        + 'Open the order to confirm it, or pick another address.';
+      await api.messageAboutOrder(handle, text, order.id);
       toast(`Asked ${first} to confirm the address. Their answer shows here and in your messages.`, 'ok');
       onDone();
     } catch (err) {
@@ -2551,9 +2560,9 @@ function SellerShipTo({ order, name, handle, onOpen, onDone }: {
       {check?.confirmedAt ? (
         <p className="shipcheck shipcheck--ok"><Icon name="check" size={14} /> {first} confirmed this address {timeAgo(check.confirmedAt)}.</p>
       ) : check?.askedAt ? (
-        <p className="shipcheck"><Svg name="clock" size={14} /> Asked {first} to confirm {timeAgo(check.askedAt)} - waiting for an answer.</p>
+        <p className="shipcheck"><Svg name="clock" size={14} /> Asked {first} {order.shipTo ? 'to confirm' : 'for an address'} {timeAgo(check.askedAt)} - waiting for an answer.{waiting ? ' You can remind them after a day.' : ''}</p>
       ) : null}
-      {!isStopped(order.status) && !shipLocked(order) && (
+      {!isStopped(order.status) && !shipLocked(order) && !waiting && (
         <button type="button" className="btn btn--sm shipcheck__ask" disabled={busy || !handle} onClick={() => void ask()}
           title={handle ? undefined : 'This buyer has no handle to message yet.'}>
           <Icon name="message" size={14} />

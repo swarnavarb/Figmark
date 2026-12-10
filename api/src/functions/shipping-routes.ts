@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
-import type { User } from '../../../shared/models.js';
+import type { Order, User } from '../../../shared/models.js';
 import { isStopped } from '../../../shared/orders.js';
 import { GONE_STATUSES } from '../../../shared/customers.js';
 import {
-  MAX_ADDRESSES, cleanAddress, defaultAddress, orderPlaces, shipToFrom, withOneDefault, type ShippingAddress,
+  ADDRESS_ASK_GAP_MS, MAX_ADDRESSES, TOGETHER_OFFER_KINDS, addressAskOpensAt, cleanAddress, defaultAddress, orderPlaces, shipToFrom, shortPlace,
+  withOneDefault, type ShippingAddress,
 } from '../../../shared/shipping.js';
+import { messageFromShop, messageToShop } from './message-routes.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { error, handler, json } from './http.js';
@@ -61,9 +63,7 @@ async function fillMissing(repository: Repo, person: User): Promise<number> {
   const fallback = defaultAddress(person.shippingAddresses ?? []);
   if (!fallback) return 0;
   const now = new Date().toISOString();
-  const open = (await repository.listOrdersForBuyer(person.id)).filter((order) => order.placedAt && !order.shipTo
-    && !isStopped(order.status) && !GONE_STATUSES.has(order.status) && order.status !== 'delivered'
-    && !order.checkpoints?.dispatched && !order.checkpoints?.delivered && !order.completedAt && !order.shipment?.awb);
+  const open = (await repository.listOrdersForBuyer(person.id)).filter((order) => !order.shipTo && stillToShip(order));
   const told = new Map<string, string[]>();
   for (const order of open) {
     const asked = Boolean(order.addressCheck?.askedAt && !order.addressCheck.confirmedAt);
@@ -84,6 +84,12 @@ async function fillMissing(repository: Repo, person: User): Promise<number> {
     });
   }
   return open.length;
+}
+
+/** Placed, open, and not yet handed to a courier: its address can still change. */
+function stillToShip(order: Order): boolean {
+  return Boolean(order.placedAt) && !isStopped(order.status) && !GONE_STATUSES.has(order.status) && order.status !== 'delivered'
+    && !order.checkpoints?.dispatched && !order.checkpoints?.delivered && !order.completedAt && !order.shipment?.awb;
 }
 
 /** GET lists the book; POST adds one address. */
@@ -147,10 +153,24 @@ async function orderShipTo(request: HttpRequest, _context: InvocationContext) {
   const body = await readBody(request);
   const address = (person.shippingAddresses ?? []).find((entry) => entry.id === body.addressId);
   if (!address) return error(400, 'invalid_address', 'Choose one of your saved addresses.');
+  // An offer that needs the items to ship together: splitting them is the shop's call.
+  const tied = await tiedOffers(repository, order, address.id);
+  if (tied) {
+    return json(409, {
+      error: 'offer_together',
+      message: `${tied.offers.join(' and ')} on this order ${tied.offers.length === 1 ? 'depends' : 'depend'} on it shipping with your other items. Ask the shop if they can send it to ${address.label} on its own.`,
+      offers: tied.offers,
+      together: tied.siblings.map((row) => row.itemName),
+      shop: tied.shopName,
+      pending: order.addressChange?.status === 'pending' ? order.addressChange : null,
+    });
+  }
   const now = new Date().toISOString();
   // Choosing an address in answer to the shop's question is the answer.
   const addressCheck = order.addressCheck?.askedAt ? { ...order.addressCheck, confirmedAt: now } : order.addressCheck ?? null;
-  const saved = await repository.updateOrder({ ...order, shipTo: shipToFrom(address, now), addressCheck, updatedAt: now });
+  // Choosing for itself also settles any request still waiting on the shop.
+  const addressChange = order.addressChange?.status === 'pending' ? null : order.addressChange ?? null;
+  const saved = await repository.updateOrder({ ...order, shipTo: shipToFrom(address, now), addressCheck, addressChange, updatedAt: now });
   if (order.addressCheck?.askedAt && !order.addressCheck.confirmedAt) {
     await notify(repository, [order.sellerId], {
       kind: 'address_check',
@@ -180,6 +200,8 @@ async function addressCheck(request: HttpRequest, _context: InvocationContext) {
       return error(403, 'forbidden', 'Only the shop can ask about the address.');
     }
     if (order.placedAt === null || isStopped(order.status)) return error(409, 'closed', 'This order is not open.');
+    const opensAt = addressAskOpensAt(order.addressCheck);
+    if (opensAt) return askedAlready(order.addressCheck!.askedAt, opensAt);
     const saved = await repository.updateOrder({ ...order, addressCheck: { askedAt: now, askedBy: person.id, confirmedAt: null }, updatedAt: now });
     return json(200, { addressCheck: saved.addressCheck });
   }
@@ -200,6 +222,159 @@ async function addressCheck(request: HttpRequest, _context: InvocationContext) {
 }
 
 /** The reporting window, in days. */
+/** Refuses a second request about the address while the first is unanswered. */
+function askedAlready(askedAt: string, opensAt: string) {
+  return json(429, {
+    error: 'asked_recently',
+    message: 'You already asked about the address and they have not answered yet. You can remind them once a day.',
+    askedAt,
+    opensAt,
+  });
+}
+
+/**
+ * The offers on this order that hang on it shipping with the buyer's other
+ * open orders from the shop - when sending it to `addressId` would split
+ * them. Null when nothing would be lost.
+ */
+async function tiedOffers(repository: Repo, order: Order, addressId: string) {
+  const offers = [...new Set((order.appliedOffers ?? []).filter((row) => TOGETHER_OFFER_KINDS.has(row.kind)).map((row) => row.label))];
+  if (offers.length === 0) return null;
+  const siblings = (await repository.listOrdersForBuyer(order.buyerId)).filter((row) => row.id !== order.id
+    && row.sellerId === order.sellerId && stillToShip(row)
+    && (row.appliedOffers ?? []).some((applied) => TOGETHER_OFFER_KINDS.has(applied.kind)));
+  // Joining the others where they already go keeps them together.
+  if (siblings.length === 0 || siblings.every((row) => row.shipTo?.addressId === addressId)) return null;
+  const shop = await repository.getUserById(order.sellerId);
+  return { offers, siblings, shopName: shop?.sellerProfile?.storefrontName || shop?.displayName || 'The shop' };
+}
+
+/** The shop itself, or somebody who runs its orders. */
+async function actsForShop(repository: Repo, person: User, shopId: string): Promise<User | null> {
+  const shop = shopId === person.id ? person : await repository.getUserById(shopId);
+  if (!shop?.sellerProfile) return null;
+  return shop.id === person.id || can(shop, person.id, 'lots') ? shop : null;
+}
+
+/**
+ * POST /me/customers/{buyerId}/address-ask - the shop asks a buyer for their
+ * delivery address, once, about every order still to ship.
+ *
+ * Figmark writes the message: it lists every active order with the shop,
+ * carries a button to the buyer's Shipping details (an address saved there
+ * goes on each order that has none), and says that an order meant for a
+ * different address is changed on that order's own page. Asking again waits
+ * until the buyer has had a day to answer.
+ */
+async function addressAsk(request: HttpRequest, _context: InvocationContext) {
+  const { repository, person } = await me(request);
+  const shop = await actsForShop(repository, person, request.query.get('store') ?? person.id);
+  if (!shop) return error(403, 'forbidden', 'Only the shop can ask its customers for an address.');
+  const buyerId = request.params.buyerId ?? '';
+  const buyer = await repository.getUserById(buyerId);
+  if (!buyer) return error(404, 'not_found', 'No such customer.');
+  const active = (await repository.listOrdersForBuyer(buyerId))
+    .filter((order) => order.sellerId === shop.id && stillToShip(order))
+    .sort((a, b) => (a.placedAt ?? '').localeCompare(b.placedAt ?? ''));
+  const missing = active.filter((order) => !order.shipTo);
+  if (missing.length === 0) return error(409, 'nothing_to_ask', 'Every active order already has an address.');
+  const latest = missing.map((order) => order.addressCheck).filter((check) => check?.askedAt && !check.confirmedAt)
+    .sort((a, b) => b!.askedAt.localeCompare(a!.askedAt))[0];
+  const opensAt = addressAskOpensAt(latest);
+  if (latest && opensAt) return askedAlready(latest.askedAt, opensAt);
+
+  const first = (buyer.displayName || 'there').split(' ')[0];
+  // Where each one stands, only when some already have an address.
+  const mixed = missing.length < active.length;
+  const lines = active.map((order) => `• ${order.itemName}${order.quantity > 1 ? ` × ${order.quantity}` : ''}`
+    + (mixed ? (order.shipTo ? ` - going to ${order.shipTo.label}` : ' - no address yet') : ''));
+  const text = `Hi ${first}, I need your delivery address to ship your ${active.length === 1 ? 'order' : `${active.length} active orders`}:\n`
+    + `${lines.join('\n')}\n\n`
+    + 'Please update your shipping address in Shipping details. Your default address goes on every order above that has none.\n\n'
+    + `If ${active.length === 1 ? 'it needs' : 'any one of them needs'} to go to a different address, open that order and change the address there.`;
+  const sent = await messageFromShop(repository, shop.id, buyerId, text, person.id, { href: '/shipping', label: 'Update shipping address' });
+  if (!sent) return error(409, 'cannot_message', 'This customer cannot be messaged yet.');
+  const now = new Date().toISOString();
+  for (const order of missing) {
+    await repository.updateOrder({ ...order, addressCheck: { askedAt: now, askedBy: person.id, confirmedAt: null }, updatedAt: now });
+  }
+  return json(200, { askedAt: now, opensAt: new Date(Date.parse(now) + ADDRESS_ASK_GAP_MS).toISOString(), orders: active.length, missing: missing.length });
+}
+
+/**
+ * POST /orders/{id}/ship-to/request - the buyer asks the shop to send this
+ * order to another address even though an offer ties it to their other items.
+ * A message with Yes and No goes to the shop; nothing moves until it answers.
+ */
+async function shipToRequest(request: HttpRequest, _context: InvocationContext) {
+  const { repository, person } = await me(request);
+  const order = await repository.getOrder(request.params.id ?? '');
+  if (!order) return error(404, 'not_found', 'No such order.');
+  if (order.buyerId !== person.id) return error(403, 'forbidden', 'Only the buyer asks to change where an order goes.');
+  if (!stillToShip(order)) return error(409, 'dispatched', 'This order can no longer change address.');
+  const body = await readBody(request);
+  const address = (person.shippingAddresses ?? []).find((entry) => entry.id === body.addressId);
+  if (!address) return error(400, 'invalid_address', 'Choose one of your saved addresses.');
+  if (order.addressChange?.status === 'pending') {
+    return error(409, 'already_asked', 'You already asked the shop about this order. Wait for their answer in your messages.');
+  }
+  const tied = await tiedOffers(repository, order, address.id);
+  const offers = tied?.offers ?? [];
+  const now = new Date().toISOString();
+  const place = shortPlace(address);
+  const text = `Hi, could you send "${order.itemName}" to a different address, on its own?\n\n`
+    + `${address.name}\n${[address.line1, address.line2, address.locality, address.city, address.state].filter(Boolean).join(', ')} ${address.pincode}\n\n`
+    + (offers.length ? `I know ${offers.join(' and ')} came from buying these items together. Is that still possible?` : 'Is that possible?');
+  const sent = await messageToShop(repository, order.sellerId, person.id, text, {
+    addressChange: { orderId: order.id, itemName: order.itemName, place, offers },
+  });
+  if (!sent) return error(409, 'cannot_message', 'The shop cannot be messaged right now.');
+  const saved = await repository.updateOrder({
+    ...order,
+    addressChange: { addressId: address.id, shipTo: shipToFrom(address, now), offers, requestedAt: now, status: 'pending', decidedAt: null, messageId: sent.id },
+    updatedAt: now,
+  });
+  return json(200, { addressChange: saved.addressChange, thread: sent.threadId });
+}
+
+/**
+ * POST /orders/{id}/ship-to/decide - the shop answers the buyer's request:
+ * yes moves the order to the new address, no keeps it where it was. Either
+ * way the buyer hears it in the chat.
+ */
+async function shipToDecide(request: HttpRequest, _context: InvocationContext) {
+  const { repository, person } = await me(request);
+  const order = await repository.getOrder(request.params.id ?? '');
+  if (!order) return error(404, 'not_found', 'No such order.');
+  const shop = await actsForShop(repository, person, order.sellerId);
+  if (!shop) return error(403, 'forbidden', 'Only the shop answers this.');
+  const asked = order.addressChange;
+  if (!asked || asked.status !== 'pending') return error(409, 'not_pending', 'There is no request waiting on this order.');
+  const body = await readBody(request);
+  if (typeof body.accept !== 'boolean') return error(400, 'invalid_request', 'Say yes or no.');
+  const now = new Date().toISOString();
+  const link = { href: `/order/${encodeURIComponent(order.id)}`, label: 'Open the order' };
+  const place = shortPlace(asked.shipTo);
+  if (body.accept) {
+    if (!stillToShip(order)) return error(409, 'dispatched', 'This order has already been dispatched.');
+    const addressCheck = order.addressCheck?.askedAt ? { ...order.addressCheck, confirmedAt: order.addressCheck.confirmedAt ?? now } : order.addressCheck ?? null;
+    const saved = await repository.updateOrder({
+      ...order, shipTo: { ...asked.shipTo, at: now }, addressCheck,
+      addressChange: { ...asked, status: 'accepted', decidedAt: now }, updatedAt: now,
+    });
+    await messageFromShop(repository, shop.id, order.buyerId,
+      `Yes, I can do that. "${order.itemName}" will ship on its own to ${asked.shipTo.label} (${place})${asked.offers.length ? `, and ${asked.offers.join(' and ')} stays on it` : ''}. The address on the order is updated.`,
+      person.id, link);
+    return json(200, { addressChange: saved.addressChange, shipTo: saved.shipTo });
+  }
+  const saved = await repository.updateOrder({ ...order, addressChange: { ...asked, status: 'declined', decidedAt: now }, updatedAt: now });
+  const where = order.shipTo ? `${order.shipTo.label} (${shortPlace(order.shipTo)})` : 'the address on the order';
+  await messageFromShop(repository, shop.id, order.buyerId,
+    `Sorry, I can't send "${order.itemName}" separately${asked.offers.length ? ` - ${asked.offers.join(' and ')} needs it to ship with your other items` : ''}. It stays going to ${where}.`,
+    person.id, link);
+  return json(200, { addressChange: saved.addressChange, shipTo: saved.shipTo ?? null });
+}
+
 function windowOf(request: HttpRequest): { days: number; since: string } {
   const asked = Number(request.query.get('days'));
   const days = [7, 30, 90, 365].includes(asked) ? asked : 90;
@@ -233,6 +408,9 @@ export const defaultAddressRoute = handler(makeDefault);
 export const orderShipToRoute = handler(orderShipTo);
 export const shopPlacesRoute = handler(shopPlaces);
 export const addressCheckRoute = handler(addressCheck);
+export const addressAskRoute = handler(addressAsk);
+export const shipToRequestRoute = handler(shipToRequest);
+export const shipToDecideRoute = handler(shipToDecide);
 export const opsPlacesRoute = handler(opsPlaces);
 
 const anon = { authLevel: 'anonymous' } as const;
@@ -240,6 +418,9 @@ app.http('me-addresses', { ...anon, methods: ['GET', 'POST'], route: 'me/address
 app.http('me-address', { ...anon, methods: ['PUT', 'DELETE'], route: 'me/addresses/{addressId}', handler: oneAddressRoute });
 app.http('me-address-default', { ...anon, methods: ['POST'], route: 'me/addresses/{addressId}/default', handler: defaultAddressRoute });
 app.http('order-ship-to', { ...anon, methods: ['POST'], route: 'orders/{id}/ship-to', handler: orderShipToRoute });
+app.http('order-ship-to-request', { ...anon, methods: ['POST'], route: 'orders/{id}/ship-to/request', handler: shipToRequestRoute });
+app.http('order-ship-to-decide', { ...anon, methods: ['POST'], route: 'orders/{id}/ship-to/decide', handler: shipToDecideRoute });
+app.http('me-customer-address-ask', { ...anon, methods: ['POST'], route: 'me/customers/{buyerId}/address-ask', handler: addressAskRoute });
 app.http('order-address-check', { ...anon, methods: ['POST'], route: 'orders/{id}/address-check', handler: addressCheckRoute });
 app.http('me-insights-places', { ...anon, methods: ['GET'], route: 'me/insights/places', handler: shopPlacesRoute });
 app.http('ops-places', { ...anon, methods: ['GET'], route: 'ops/places', handler: opsPlacesRoute });

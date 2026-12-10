@@ -3242,6 +3242,12 @@ export const api = {
   /** The shop asks the buyer to confirm the address (`ask`), or the buyer confirms it (`confirm`). */
   addressCheck: (orderId: string, action: 'ask' | 'confirm') =>
     post<{ addressCheck: Order['addressCheck'] }>(`/orders/${encodeURIComponent(orderId)}/address-check`, { action }),
+  /** The buyer asks the shop to send one order elsewhere, when an offer ties it to their other items. */
+  shipToRequest: (orderId: string, addressId: string) =>
+    post<{ addressChange: Order['addressChange']; thread: string }>(`/orders/${encodeURIComponent(orderId)}/ship-to/request`, { addressId }),
+  /** The shop's yes or no to that request. */
+  shipToDecide: (orderId: string, accept: boolean) =>
+    post<{ addressChange: Order['addressChange']; shipTo: OrderShipTo | null }>(`/orders/${encodeURIComponent(orderId)}/ship-to/decide`, { accept }),
   shopPlaces: (days: number, storeId?: string) =>
     request<PlacesView>(`/me/insights/places?days=${days}${storeId ? `&store=${encodeURIComponent(storeId)}` : ''}`),
 
@@ -4075,6 +4081,10 @@ export const api = {
   /** One customer: everything they did with this shop. */
   customer: (buyerId: string, storeId?: string) =>
     request<CustomerPage>(`/me/customers/${encodeURIComponent(buyerId)}${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`),
+  /** Asks a customer for their delivery address, once, about all their active orders. */
+  askCustomerAddress: (buyerId: string, storeId?: string) =>
+    post<{ askedAt: string; opensAt: string; orders: number; missing: number }>(
+      `/me/customers/${encodeURIComponent(buyerId)}/address-ask${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`, {}),
   /** One short message to a chosen group of customers. */
   messageCustomers: (body: { buyerIds: string[]; text: string; listingId?: string | null }, storeId?: string) =>
     post<GroupMessageResult>(`/me/customers/message${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`, body),
