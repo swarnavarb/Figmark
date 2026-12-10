@@ -109,6 +109,7 @@ import { PayoutsPanel } from '../components/Payouts';
 import '../styles/ShopPage.css';
 import { Select } from '../components/Select';
 import { reducedMotion } from '../motion';
+import { BuyerName, CustomerShop } from '../components/CustomerPopup';
 
 /* The Engage screen carries the whole post card; it arrives when it is opened. */
 const EngagePanel = lazy(() => import('../components/EngagePanel').then((module) => ({ default: module.EngagePanel })));
@@ -2422,6 +2423,7 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
   }
 
   return (
+    <CustomerShop.Provider value={store.ownerId}>
     <div className="stack">
       {error && <ErrorNotice message={error} />}
       {notice && <p className="notice notice--ok" role="status">{notice}</p>}
@@ -2667,6 +2669,7 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
         />
       )}
     </div>
+    </CustomerShop.Provider>
   );
 }
 
@@ -3206,9 +3209,9 @@ function CustomerOrders({ customer, shopName, open, needsAnswer, onToggle, busy,
         </button>
         {open && <Avatar name={buyer.name} size={32} />}
         <div className="ocust__who">
-          {buyer.handle
-            ? <Link to={`/${buyer.handle}`} className="ocust__name">{buyer.name}</Link>
-            : <span className="ocust__name">{buyer.name}</span>}
+          {/* Pressed, the name opens their customer card: history with the shop, rating, address. */}
+          <BuyerName buyer={buyer} buyerId={rows[0]?.buyerId} className="ocust__name"
+            shipTo={[...rows].reverse().find((row) => row.shipTo)?.shipTo ?? null} />
           <span className="ocust__meta">
             {/* A cancelled order is listed, never counted as one. */}
             {live.length} {live.length === 1 ? 'order' : 'orders'}
@@ -3890,9 +3893,7 @@ function OrderRow({
           {row.privateDeal && <span className="badge badge--pink">🤝 Private deal</span>}
         </>}
         meta={<>
-          {!inLot && (row.buyer.handle
-            ? <Link to={`/${row.buyer.handle}`} className="ocard__buyer">{row.buyer.name}</Link>
-            : <span className="ocard__buyer">{row.buyer.name}</span>)}
+          {!inLot && <BuyerName buyer={row.buyer} buyerId={row.buyerId} shipTo={row.shipTo} className="ocard__buyer" />}
           {!inLot && <span aria-hidden="true">·</span>}
           <span>{timeAgo(row.createdAt)}</span>
           <span aria-hidden="true">·</span><span>{pcs(pieceCount([row]))}</span>

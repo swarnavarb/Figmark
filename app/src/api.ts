@@ -1107,6 +1107,10 @@ export interface SaleRow {
   totalMinor: number;
   currency: string;
   buyer: PartyRef;
+  /** The buyer's account, to open their customer card. */
+  buyerId?: string;
+  /** Where the parcel goes, once the order is placed. */
+  shipTo?: OrderShipTo | null;
   paymentStatus: string;
   status: string;
   claim: PaymentClaim | null;

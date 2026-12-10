@@ -14,7 +14,8 @@ import { PrimeBadge, ProBadge, usePrime, useProLocked } from './Billing';
 import { shopBadge, useShareSheet, type ShareSpec } from './ShareKit';
 import { Modal } from './ui';
 import { NeedsAttention } from './NeedsAttention';
-import { FeeDueCard } from './FeeDueCard';
+import { FeeDueCard, FeeDueLine, useFeeDue } from './FeeDueCard';
+import type { FeesView } from '../api';
 import {
   AttentionView, CoachPulse, PrimeChip, PrimeLocked, jumpToShopTabs, useAttention, useUpdates, type AttentionRow,
 } from './CoachHub';
@@ -274,9 +275,9 @@ export function ShopCoach({ store }: { store: StoreAccess }) {
   useEffect(() => { if (prime?.open) void readCoach(store.ownerId).catch(() => undefined); }, [store.ownerId, prime?.open]);
   const [folded, setFolded] = useState(() => readFlag(HIDE_KEY, store.ownerId));
   const fold = (next: boolean) => { setFolded(next); writeFlag(HIDE_KEY, store.ownerId, next); };
-  // Platform fees sit under the coach for the owner, Prime or not: the money is theirs to see.
-  const fees = store.isOwner ? <FeeDueCard /> : null;
-  if (prime === null) return fees;
+  // Platform fees sit in the coach for the owner, Prime or not: the money is theirs to see.
+  const fees = useFeeDue(store.isOwner);
+  if (prime === null) return null;
   // Open, the coach holds what needs the shop. Shut, the shop still sees the
   // listings Figmark sent back: they are not part of Prime.
   if (prime.open) return <CoachCard store={store} prime={prime} folded={folded} onFold={fold} fees={fees} />;
@@ -290,8 +291,8 @@ export function ShopCoach({ store }: { store: StoreAccess }) {
 
 function CoachCard({ store, prime, folded, onFold: fold, fees }: {
   store: StoreAccess; prime: PrimeStatus; folded: boolean; onFold: (next: boolean) => void;
-  /** Platform fees due, shown inside the coach - folded or open - for the owner. */
-  fees: ReactNode;
+  /** Platform fees, the owner's only: a line on the card, the full block inside the coach. */
+  fees: FeesView | null;
 }) {
   const [data, setData] = useState<CoachData | null>(() => cachedCoach(store.ownerId));
   const [failed, setFailed] = useState(false);
@@ -355,12 +356,13 @@ function CoachCard({ store, prime, folded, onFold: fold, fees }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasData]);
   // A coach that cannot read the shop says nothing rather than something wrong - but fees still show.
-  if (failed || !data) return <>{fees}</>;
+  if (failed || !data) return <FeeDueCard view={fees} />;
   const { plan, signals } = data;
   // Urgent tips are already in Needs attention; the next step is the best of the rest.
   const top = plan.tips.find((tip) => tip.area !== 'urgent') ?? plan.tips[0];
   const growTips = plan.tips.filter((tip) => tip.area !== 'urgent').length;
   const today = plan.week.find((day) => day.isToday);
+  const feeLine = <FeeDueLine view={fees} onOpen={() => show(attention.rows.length ? 'attention' : 'today')} />;
 
   return (
     <>
@@ -372,7 +374,7 @@ function CoachCard({ store, prime, folded, onFold: fold, fees }: {
             <Icon name="down" size={14} />
           </button>
           <CoachPulse attention={attention.rows.length} urgent={attention.urgent} tips={growTips} fresh={fresh} onOpen={show} />
-          {fees}
+          {fees && <ul className="coachglance coachglance--solo" aria-label="Platform fees">{feeLine}</ul>}
         </section>
       ) : (
         <section className="shopcoach shopcoach--prime" aria-label="Shop coach">
@@ -387,6 +389,7 @@ function CoachCard({ store, prime, folded, onFold: fold, fees }: {
           </div>
           <CoachPulse attention={attention.rows.length} urgent={attention.urgent} tips={growTips} fresh={fresh} onOpen={show} />
           <ul className="coachglance" aria-label="Your shop at a glance">
+            {feeLine}
             <GlanceRow icon="bell" tone={attention.urgent ? 'hot' : attention.rows.length ? 'warm' : 'calm'} label="Attention"
               value={attention.rows[0]
                 ? `${attention.rows[0].title}${attention.rows.length > 1 ? ` · +${attention.rows.length - 1}` : ''}`
@@ -403,7 +406,6 @@ function CoachCard({ store, prime, folded, onFold: fold, fees }: {
               value={`${plan.health}/100 · ${plan.health >= 75 ? 'in good shape' : plan.health >= 45 ? 'a few basics to fix' : 'basics missing'}`}
               onOpen={() => show('today')} />
           </ul>
-          {fees}
           <DidYouKnowStrip pro={signals.shop.pro} run={run} compact />
           <div className="shopcoach__openrow">
             <button type="button" className="btn shopcoach__open" onClick={() => show(attention.rows.length ? 'attention' : 'today')}>
@@ -420,7 +422,8 @@ function CoachCard({ store, prime, folded, onFold: fold, fees }: {
         <Modal title="Shop coach" layout="panel" onClose={close} badge={<PrimeBadge title="Prime" />}>
           <CoachPanel store={store} signals={signals} plan={plan} results={data.results} guides={data.learned?.guides ?? {}}
             view={open} onView={show} run={run} press={press} record={record} chatLocked={chatLocked} onReload={reload}
-            attentionRows={attention.rows} updates={updates} onLeave={() => setOpen(null)} />
+            attentionRows={attention.rows} updates={updates} onLeave={() => setOpen(null)}
+            fees={store.isOwner ? <FeeDueCard view={fees} /> : null} />
         </Modal>
       )}
       {attention.dialog}
@@ -599,7 +602,7 @@ function HealthScore({ health, tone }: { health: number; tone: 'good' | 'fair' |
   );
 }
 
-function CoachPanel({ store, signals, plan, results, guides, view, onView, run, press, record, chatLocked, attentionRows, updates, onLeave, onReload }: {
+function CoachPanel({ store, signals, plan, results, guides, view, onView, run, press, record, chatLocked, attentionRows, updates, onLeave, onReload, fees = null }: {
   store: StoreAccess;
   signals: CoachSignals;
   plan: CoachPlan;
@@ -617,6 +620,8 @@ function CoachPanel({ store, signals, plan, results, guides, view, onView, run, 
   onLeave: () => void;
   /** Read the coach again, after a fix or a change of settings. */
   onReload: () => void;
+  /** Platform fees due: the full block, at the top of every tab but the chat. */
+  fees?: ReactNode;
 }) {
   const pro = signals.shop.pro;
   // A fix's preview or a tip's messages, open at the top of the panel.
@@ -660,6 +665,7 @@ function CoachPanel({ store, signals, plan, results, guides, view, onView, run, 
         ))}
       </div>
 
+      {view !== 'ask' && fees && <div className="shopcoach__fees">{fees}</div>}
       {view !== 'ask' && sheet}
 
       {view === 'attention' && (

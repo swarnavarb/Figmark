@@ -979,3 +979,26 @@
 html[data-motion='reduced'] .feedue, html[data-motion='reduced'] .feedue__icon { animation: none !important; }
 /* Inside the coach card it is one of its rows, not a card of its own. */
 .shopcoach .feedue { margin: 0; }
+
+/* Platform fees as one line of the coach: a slow pulse and a bell that shakes now and then. */
+.coachglance--solo { margin-top: var(--s2); }
+.feeline { --tone: var(--gold); position: relative; border-radius: var(--r-sm); animation: feeline-pulse 3.6s ease-in-out infinite; }
+.feeline--warn { --tone: var(--warn); }
+.feeline--bad { --tone: var(--coral); animation-duration: 2.4s; }
+.feeline .coachglance__row b { color: var(--tone); }
+.feeline .coachglance__row small { color: var(--tone); opacity: 0.85; }
+.feeline__bell { animation: feeline-shake 2.8s ease-in-out infinite; transform-origin: 50% 12%; }
+@keyframes feeline-pulse {
+  0%, 100% { background: transparent; box-shadow: inset 0 0 0 1px transparent; }
+  50% { background: color-mix(in srgb, var(--tone) 13%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 35%, transparent); }
+}
+@keyframes feeline-shake {
+  0%, 68%, 100% { rotate: 0deg; }
+  72% { rotate: 18deg; } 76% { rotate: -15deg; } 80% { rotate: 11deg; } 84% { rotate: -7deg; } 88% { rotate: 3deg; }
+}
+.shopcoach__fees { margin-bottom: var(--s3); }
+@media (prefers-reduced-motion: reduce) {
+  .feeline, .feeline__bell { animation: none !important; }
+  .feeline { background: color-mix(in srgb, var(--tone) 10%, transparent); }
+}
+html[data-motion='reduced'] .feeline, html[data-motion='reduced'] .feeline__bell { animation: none !important; }

@@ -3,7 +3,9 @@ import { Link } from 'react-router-dom';
 import { FEE_KIND_LABELS, type FeeKind, type ProFeatureId, type ProVoucherPreview } from '@shared/billing';
 import { ApiRequestError, api, type FeesView, type ProView } from '../api';
 import { useSession } from '../session';
-import { formatMoney } from '../format';
+import { daysUntil, formatMoney } from '../format';
+import { Icon } from '../components/Icon';
+import { PageHero } from '../components/PageHero';
 import { ErrorNotice, Modal, PageError, useConfirm } from '../components/ui';
 import { PageLoading } from '../components/Feedback';
 import { FeeHint, FeeLockBanner, ProBadge, forgetProStatus } from '../components/Billing';
@@ -415,34 +417,59 @@ export function FeesPage() {
   return (
     <div className="stack billpage">
       {dialog}
-      <header className="stack" style={{ gap: 4 }}>
-        <h1>Platform fees</h1>
-        <p className="muted" style={{ margin: 0 }}>
-          Figmark takes a fee on each sale. Paid through the gateway, it comes out of the payment on its own. Paid to you
-          directly, it is added up each month and due by day {s.graceDays + 1} of the next - past that, your listings and
-          services are hidden until it is paid.
-        </p>
-      </header>
+      <PageHero icon="receipt" tone="gold" title="Platform fees">
+        A small fee on each sale. Paid through the gateway it settles itself; paid to you directly, it adds up monthly.
+      </PageHero>
 
       {view.locked && <FeeLockBanner owner={{ feeLock: { overdueMinor: s.overdueMinor } }} />}
       {error && <ErrorNotice message={error} />}
       {done && <p className="notice notice--ok" role="status">{done}</p>}
 
-      <section className="feetiles">
-        <div className={`feetile${s.overdueMinor > 0 ? ' is-bad' : ''}`}><small>Overdue</small><b>{formatMoney(s.overdueMinor)}</b></div>
-        <div className="feetile"><small>To pay</small><b>{formatMoney(s.owedMinor)}</b></div>
-        <div className="feetile"><small>Next due</small><b>{s.nextDueAt ? date(s.nextDueAt) : '—'}</b></div>
-        <div className="feetile">
-          <small>Paid so far</small>
-          <b>{formatMoney(s.settlements.reduce((sum, row) => sum + (row.waived ? 0 : row.amountMinor), 0))}</b>
-        </div>
-      </section>
+      {(() => {
+        const overdue = s.overdueMinor > 0;
+        const owed = s.owedMinor > 0;
+        const days = s.nextDueAt ? daysUntil(s.nextDueAt) : null;
+        const tone = overdue ? 'bad' : !owed ? 'ok' : days !== null && days <= 7 ? 'warn' : 'due';
+        const paidSoFar = s.settlements.reduce((sum, row) => sum + (row.waived ? 0 : row.amountMinor), 0);
+        return (
+          <section className={`feesum feesum--${tone}`} aria-label="What you owe">
+            <div className="feesum__top">
+              <span className="feesum__pill">
+                <Icon name={overdue ? 'bell' : owed ? 'bell' : 'check'} size={12} />
+                {overdue ? 'Overdue - shop paused' : owed ? (days === null ? 'Due soon' : days <= 0 ? 'Due today' : days === 1 ? 'Due tomorrow' : `Due in ${days} days`) : 'All paid up'}
+              </span>
+              {s.nextDueAt && owed && <small>by {date(s.nextDueAt)}</small>}
+            </div>
+            <b className="feesum__amount">{formatMoney(overdue ? s.overdueMinor : s.owedMinor)}</b>
+            <small className="feesum__sub">{overdue ? `overdue${s.owedMinor > s.overdueMinor ? ` · ${formatMoney(s.owedMinor)} owed in all` : ''}` : owed ? 'to pay' : 'Nothing to pay right now'}</small>
+            {owed && (
+              <button type="button" className="btn feepay" disabled={busy} onClick={() => void pay()}>
+                {busy ? 'Paying…' : `Pay ${formatMoney(s.owedMinor)} now`}
+              </button>
+            )}
+            {owed && (
+              <p className="feesum__miss">
+                {overdue
+                  ? 'Your listings and services are hidden and nobody can order until this is paid. The shop reopens the moment you pay.'
+                  : 'If the due date passes, your shop is paused - listings and services are hidden and new orders stop until it is paid.'}
+              </p>
+            )}
+            <div className="feesum__facts">
+              <span><small>Paid so far</small><b>{formatMoney(paidSoFar)}</b></span>
+              <span><small>Due by</small><b>day {s.graceDays + 1} of the next month</b></span>
+            </div>
+          </section>
+        );
+      })()}
 
-      {s.owedMinor > 0 && (
-        <button type="button" className="btn feepay" disabled={busy} onClick={() => void pay()}>
-          {busy ? 'Paying…' : `Pay ${formatMoney(s.owedMinor)} now`}
-        </button>
-      )}
+      <details className="feehow">
+        <summary><Icon name="book" size={14} /> How fees work</summary>
+        <p>
+          Figmark takes a fee on each sale. Paid through the gateway, it comes out of the payment on its own. Paid to you
+          directly, it is added up each month and due by day {s.graceDays + 1} of the next - past that, your listings and
+          services are hidden until it is paid.
+        </p>
+      </details>
 
       <section className="card card--pad stack">
         <h2>Your rates</h2>
