@@ -439,6 +439,8 @@ async function customer(request: HttpRequest, _context: InvocationContext) {
     id: buyerId,
     who,
     memberSince: person?.createdAt ?? null,
+    /** Their standing as a buyer across Figmark, not only here. */
+    trust: person ? { score: person.buyerTrust.score, completed: person.buyerTrust.completedTransactions, disputesLost: person.buyerTrust.disputesLost } : null,
     follows,
     label: spend ? valueLabel(spend, vipCut, now) : null,
     orders: spend?.orders ?? 0,

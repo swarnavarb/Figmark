@@ -103,6 +103,8 @@ export const ORDER_FIGURE_FIELDS = [
   'closure',
 ] as const;
 export type OrderFigures = Pick<Order, (typeof ORDER_FIGURE_FIELDS)[number]>;
+/** What `listOrderPlaces` reads of each order. */
+export type OrderPlaceFacts = Pick<Order, 'id' | 'sellerId' | 'status' | 'quantity' | 'unitPriceMinor' | 'placedAt' | 'shipTo'>;
 
 /**
  * Which slice of a feed to read. Posts sort newest first, ties by id
@@ -588,6 +590,12 @@ export interface Repository {
    * that count the book rather than draw it.
    */
   listOrderFiguresForSeller(sellerId: string): Promise<OrderFigures[]>;
+  /**
+   * Placed orders since a time with only what "where do orders come from"
+   * reads: the address copy, quantity and price. One shop's, or every shop's
+   * (null) for the operators' console.
+   */
+  listOrderPlaces(sellerId: string | null, sinceIso: string): Promise<OrderPlaceFacts[]>;
   /**
    * One shop's placed orders filed under one lot id - a single partition. For
    * the sentinels (direct sales, awaiting a lot), which every shop shares, so

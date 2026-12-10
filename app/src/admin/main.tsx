@@ -18,6 +18,7 @@ import { SettingsView } from './SettingsView';
 import { PricingView } from './PricingView';
 import { CancelsAdminView, FeesAdminView, ProAdminView } from './ProAdminView';
 import { StoresView } from './StoresView';
+import { PlacesView } from './PlacesView';
 import { DevicesView } from './DevicesView';
 import { PhotosView } from './PhotosView';
 import { RoutesView } from './RoutesView';
@@ -215,6 +216,7 @@ function Console() {
           : tab === 'pricing' ? <PricingView />
           : tab === 'pro' ? <ProAdminView />
           : tab === 'fees' ? <FeesAdminView />
+          : tab === 'places' ? <PlacesView />
           : tab === 'cancels' ? <CancelsAdminView />
           : tab === 'audit' ? <AuditView />
           : <LearnView />}

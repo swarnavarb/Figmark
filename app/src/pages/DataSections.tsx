@@ -415,7 +415,7 @@ export function CustomersSection({ store }: { store: StoreAccess }) {
         </table>
       </ProBlock>
 
-      <InsightsPanel store={store} only={['customers', 'loyalty', 'saved', 'checkout', 'leads', 'reminders']} title="More on customers" />
+      <InsightsPanel store={store} only={['customers', 'places', 'loyalty', 'saved', 'checkout', 'leads', 'reminders']} title="More on customers" />
 
       {openId && <CustomerSheet buyerId={openId} shop={shop} asStore={store.handle} onClose={() => openCustomer(null)} />}
     </div>

@@ -16,3 +16,4 @@ export * from './quest.js';
 export * from './verification.js';
 export * from './delivery-eta.js';
 export * from './offers.js';
+export * from './shipping.js';

@@ -878,9 +878,12 @@ async function orderTracking(request: HttpRequest, _context: InvocationContext) 
   // A dispatch the seller can still take back has not happened yet for the buyer.
   const order = stored.sellerId === user.id ? stored : asBuyerSees(stored);
 
-  const lot = inLot(order) ? await repository.getLot(order.sellerId, order.lotId) : null;
-  const sellers = await repository.listUsersByIds([order.sellerId]);
-  const listing = await repository.getListing(order.listingId);
+  // Independent reads, side by side rather than one round trip after another.
+  const [lot, sellers, listing] = await Promise.all([
+    inLot(order) ? repository.getLot(order.sellerId, order.lotId) : Promise.resolve(null),
+    repository.listUsersByIds([order.sellerId]),
+    repository.getListing(order.listingId),
+  ]);
   const leadPhoto = listing?.photos.find((photo) => photo.isPrimary) ?? listing?.photos[0] ?? null;
 
   /* The timeline the buyer reads is the lot's route, in the seller's own
@@ -982,8 +985,11 @@ async function orderTracking(request: HttpRequest, _context: InvocationContext) 
     (entry.payments ?? []).filter((payment) => payment.kind !== 'refund' && payment.amountMinor > 0)
       .reduce<string | null>((first, payment) => (first === null || payment.at < first ? payment.at : first), null);
   let firstSale = false;
-  if (stored.buyerId !== user.id && firstPaidAt(order) !== null) {
-    const sold = (await repository.listOrdersForSeller(order.sellerId))
+  // The moment is only shown fresh: an order first paid weeks ago is not
+  // worth reading the shop's whole order book on every open.
+  const paidAt = firstPaidAt(order);
+  if (stored.buyerId !== user.id && paidAt !== null && Date.now() - Date.parse(paidAt) < 14 * 86_400_000) {
+    const sold = (await repository.listOrderFiguresForSeller(order.sellerId))
       .map((entry) => ({ id: entry.id, at: firstPaidAt(entry) }))
       .filter((entry): entry is { id: string; at: string } => entry.at !== null)
       .sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));

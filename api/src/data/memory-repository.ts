@@ -19,7 +19,7 @@ import { STORE_KINDS, storeOf, type StoreKind } from '../../../shared/service-st
 import { matchesKind, matchesSearch, newestOrder, popularity } from '../../../shared/catalog.js';
 import { settleDeal } from '../../../shared/deals.js';
 import type { BackendStatus, CatalogQuery, OrderFigures, PostPageOptions, Repository, SellerCardSource } from './repository.js';
-import { BUMP_COOLDOWN_MS, ORDER_FIGURE_FIELDS, feedOrder, inPage, sessionDigest } from './repository.js';
+import { BUMP_COOLDOWN_MS, ORDER_FIGURE_FIELDS, type OrderPlaceFacts, feedOrder, inPage, sessionDigest } from './repository.js';
 import { photoNamesIn } from '../storage/unused.js';
 import { VIEW_LOG_DAYS, dayKey, type ViewSource } from '../../../shared/seller-data.js';
 
@@ -1231,6 +1231,12 @@ export class MemoryRepository implements Repository {
       for (const field of ORDER_FIGURE_FIELDS) if (order[field] !== undefined) figures[field] = order[field];
       return figures as OrderFigures;
     });
+  }
+
+  async listOrderPlaces(sellerId: string | null, sinceIso: string): Promise<OrderPlaceFacts[]> {
+    return [...this.orders.values()]
+      .filter((order) => (sellerId === null || order.sellerId === sellerId) && (order.placedAt ?? null) !== null && order.placedAt! >= sinceIso)
+      .map(({ id, sellerId: shop, status, quantity, unitPriceMinor, placedAt, shipTo }) => ({ id, sellerId: shop, status, quantity, unitPriceMinor, placedAt, shipTo: shipTo ?? null }));
   }
 
   async listSellerOrdersIn(lotId: string, sellerId: string): Promise<Order[]> {

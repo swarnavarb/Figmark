@@ -32,6 +32,14 @@ primeStartupReads();
 loadRouteWords();
 // This address's screen, fetched alongside the session rather than after it.
 warmPage(location.pathname, location.search);
+// An order link starts the order's code and both its reads the moment a finger
+// (or the mouse) lands on it - a beat before the tap completes - so the order
+// screen draws with its answers instead of a skeleton. Every order link in the
+// app at once, rather than each list remembering to.
+document.addEventListener('pointerdown', (event) => {
+  const link = (event.target as Element | null)?.closest?.('a[href^="/order/"]');
+  if (link) warmPage(new URL((link as HTMLAnchorElement).href).pathname);
+}, { capture: true, passive: true });
 
 /**
  * A screen, fetched the first time it is opened.
@@ -103,6 +111,7 @@ const SharedDiscover = page(loaders.invite, 'SharedDiscover');
 const PowerSaleBuilderPage = page(loaders.powerSale, 'PowerSaleBuilderPage');
 const ProPage = page(loaders.billing, 'ProPage');
 const FeesPage = page(loaders.billing, 'FeesPage');
+const ShippingPage = page(loaders.shipping, 'ShippingPage');
 const NotFoundPage = page(loaders.notFound, 'NotFoundPage');
 
 /** An old address, sent on to its new one with whatever it asked for (the tab, a highlight). */
@@ -209,6 +218,7 @@ function App() {
         <Route path="/quests" element={members(<QuestsPage />)} />
         <Route path="/pro" element={members(<ProPage />)} />
         <Route path="/fees" element={members(<FeesPage />)} />
+        <Route path="/shipping" element={members(<ShippingPage />)} />
         <Route path="/learn" element={<LearnPage />} />
         <Route path="/legal" element={<LegalPage />} />
         <Route path="/legal/:doc" element={<LegalPage />} />

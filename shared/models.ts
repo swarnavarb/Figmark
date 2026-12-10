@@ -8,6 +8,7 @@ import type { CostStep, ItemCostSheet, ProfitTemplate, SavedCalc } from './profi
 import type { DealState } from './deals.js';
 import type { DeliveryEta } from './delivery-eta.js';
 import type { ViewLog } from './seller-data.js';
+import type { OrderShipTo, ShippingAddress } from './shipping.js';
 import type { CoachLog } from './coach-log.js';
 import type { CoachPrefs } from './coach-prefs.js';
 import type { NotificationCategory } from './notifications.js';
@@ -317,6 +318,8 @@ export interface User extends BaseDocument {
   handlerProfile?: HandlerProfile | null;
   /** An artist's studio, opened on application. */
   artistProfile?: ArtistProfile | null;
+  /** Where this person wants parcels sent: up to five, one the default (shared/shipping.ts). */
+  shippingAddresses?: ShippingAddress[];
   /**
    * Non-null once an operator has appointed this person a community manager.
    * Absent on every account that has not been, which is most.
@@ -2129,6 +2132,12 @@ export interface Order extends BaseDocument {
   affiliate?: OrderAffiliate | null;
   /** Figmark's platform fee as agreed when the order was placed. Absent on orders from before fees. */
   feeTerms?: FeeTerms | null;
+  /**
+   * Where the parcel goes: a copy of one of the buyer's addresses, taken when
+   * the order is placed (their default unless they chose another) and
+   * changeable by the buyer until it is dispatched.
+   */
+  shipTo?: OrderShipTo | null;
   /**
    * The pieces of a listing sold piece by piece that this order bought,
    * snapshotted with their prices. Quantity is then 1 and the unit price the

@@ -193,6 +193,9 @@ const {
  * Mirrors the routes registered with app.http() in the API.
  */
 const { exportMineRoute, clientErrorRoute } = await import(new URL('account-routes.js', apiRoot));
+const {
+  addressesRoute, oneAddressRoute, defaultAddressRoute, orderShipToRoute, shopPlacesRoute, opsPlacesRoute,
+} = await import(new URL('shipping-routes.js', apiRoot));
 const { bootstrapRoute } = await import(new URL('bootstrap-routes.js', apiRoot));
 
 const routes = [
@@ -454,6 +457,14 @@ const routes = [
   ['POST', '/api/ops/users/:id/behaviour-review', adminBehaviourReviewRoute],
   ['GET', '/api/pricing', pricingRoute],
   ['GET', '/api/me/fees', myFeesRoute],
+  ['GET', '/api/me/addresses', addressesRoute],
+  ['POST', '/api/me/addresses', addressesRoute],
+  ['PUT', '/api/me/addresses/:addressId', oneAddressRoute],
+  ['DELETE', '/api/me/addresses/:addressId', oneAddressRoute],
+  ['POST', '/api/me/addresses/:addressId/default', defaultAddressRoute],
+  ['POST', '/api/orders/:id/ship-to', orderShipToRoute],
+  ['GET', '/api/me/insights/places', shopPlacesRoute],
+  ['GET', '/api/ops/places', opsPlacesRoute],
   ['POST', '/api/me/fees/pay', payFeesRoute],
   ['GET', '/api/me/pro', myProRoute],
   ['GET', '/api/pro/status', proStatusRoute],
