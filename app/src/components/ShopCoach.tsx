@@ -14,6 +14,7 @@ import { PrimeBadge, ProBadge, usePrime, useProLocked } from './Billing';
 import { shopBadge, useShareSheet, type ShareSpec } from './ShareKit';
 import { Modal } from './ui';
 import { NeedsAttention } from './NeedsAttention';
+import { FeeDueCard } from './FeeDueCard';
 import {
   AttentionView, CoachPulse, PrimeChip, PrimeLocked, jumpToShopTabs, useAttention, useUpdates, type AttentionRow,
 } from './CoachHub';
@@ -273,14 +274,17 @@ export function ShopCoach({ store }: { store: StoreAccess }) {
   useEffect(() => { if (prime?.open) void readCoach(store.ownerId).catch(() => undefined); }, [store.ownerId, prime?.open]);
   const [folded, setFolded] = useState(() => readFlag(HIDE_KEY, store.ownerId));
   const fold = (next: boolean) => { setFolded(next); writeFlag(HIDE_KEY, store.ownerId, next); };
-  if (prime === null) return null;
+  // Platform fees sit under the coach for the owner, Prime or not: the money is theirs to see.
+  const fees = store.isOwner ? <FeeDueCard /> : null;
+  if (prime === null) return fees;
   // Open, the coach holds what needs the shop. Shut, the shop still sees the
   // listings Figmark sent back: they are not part of Prime.
-  if (prime.open) return <CoachCard store={store} prime={prime} folded={folded} onFold={fold} />;
+  if (prime.open) return <><CoachCard store={store} prime={prime} folded={folded} onFold={fold} />{fees}</>;
   return (
     <>
       <NeedsAttention store={store} />
       <PrimeLocked store={store} prime={prime} folded={folded} onFold={fold} />
+      {fees}
     </>
   );
 }

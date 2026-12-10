@@ -10,7 +10,7 @@ import type { OverviewQueues } from '@shared/overview';
 
 export type Tab =
   | 'overview' | 'users' | 'stores' | 'disputes' | 'approvals' | 'payments' | 'reports'
-  | 'devices' | 'photos' | 'routes' | 'challenge' | 'settings' | 'learn' | 'audit' | 'pricing' | 'pro' | 'fees' | 'cancels' | 'coach' | 'dna' | 'photodna' | 'scan';
+  | 'devices' | 'photos' | 'routes' | 'challenge' | 'settings' | 'learn' | 'audit' | 'pricing' | 'pro' | 'fees' | 'cancels' | 'coach' | 'dna' | 'photodna' | 'scan' | 'places';
 
 export interface Section {
   tab: Tab;
@@ -43,6 +43,7 @@ export const GROUPS: { title: string | null; sections: Section[] }[] = [
     title: 'Money',
     sections: [
       { tab: 'payments', label: 'Earnings & payments', icon: 'bank' },
+      { tab: 'places', label: 'Where orders come from', icon: 'truck' },
       { tab: 'pricing', label: 'Pricing, fees & GST', icon: 'tag' },
       { tab: 'fees', label: 'Platform fees owed', icon: 'lock' },
       { tab: 'cancels', label: 'Cancellations', icon: 'close' },

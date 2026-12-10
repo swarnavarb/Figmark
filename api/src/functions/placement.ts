@@ -1,4 +1,5 @@
 import { termsFor } from '../billing.js';
+import { defaultAddress, shipToFrom } from '../../../shared/shipping.js';
 import { shopRefusal } from '../../../shared/shop-status.js';
 import { randomUUID } from 'node:crypto';
 import type { Listing, Order, WaitlistEntry } from '../../../shared/models.js';
@@ -281,6 +282,11 @@ export async function placeOrder(
   // the second is refused here rather than taking the stock a second time.
   const now = new Date().toISOString();
   order.placedAt = now;
+  // Where it goes: the address the buyer chose for this order, else their default.
+  if (!order.shipTo) {
+    const home = defaultAddress((await repository.getUserById(order.buyerId))?.shippingAddresses);
+    order.shipTo = home ? shipToFrom(home, now) : null;
+  }
   // The delivery time promised is the one on the item as it is placed: the
   // on-time rate measures this order against it, from this moment.
   order.deliveryEta = listing.deliveryEta ?? order.deliveryEta ?? null;

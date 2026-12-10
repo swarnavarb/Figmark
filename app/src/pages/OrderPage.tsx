@@ -63,6 +63,8 @@ import { CheckoutDeals } from '../components/OffersBlock';
 import { ReviewPhotoPicker, ReviewPhotoStrip } from '../components/ReviewPhotos';
 import { ReviewItemLink } from '../components/DnaKit';
 import { REVIEW_PHOTO_MAX } from '@shared/models';
+import { AddressText, ShipToPicker } from '../components/Shipping';
+import { CustomerPopup } from '../components/CustomerPopup';
 
 /**
  * One order, as the buyer sees it.
@@ -105,6 +107,8 @@ export function OrderPage() {
   const [cancelAsk, setCancelAsk] = useState(0);
   const [disputeAsk, setDisputeAsk] = useState(0);
   const [tab, setTab] = useState<'tracking' | 'details'>('tracking');
+  /** The shop's look at this buyer: history, ratings, address, profile. */
+  const [customerOpen, setCustomerOpen] = useState(false);
 
   // Two calls because they answer different questions - where the parcel is,
   // and what may be done about it - and the second settles the held-payment clock on
@@ -250,7 +254,10 @@ export function OrderPage() {
         meta={
           <span className="icard__party">
             <span className="icard__partywho">
-              {state.side === 'seller' ? 'Sold to' : 'From'} <PersonLink bare party={state.counterparty} />
+              {state.side === 'seller' ? 'Sold to' : 'From'}{' '}
+              {state.side === 'seller'
+                ? <button type="button" className="icard__buyerbtn" onClick={() => setCustomerOpen(true)}>{state.counterparty.name}</button>
+                : <PersonLink bare party={state.counterparty} />}
             </span>
             <span className="icard__partysub">
               <LevelChip tag={state.counterparty?.level} />
@@ -319,6 +326,15 @@ export function OrderPage() {
       {/* Cover from the forwarder flying it, and a commission with an artist:
           what can be added to this item, by the people who would do it. */}
       <OrderServices orderId={order.id} onChanged={load} />
+
+      {/* Where it goes: the buyer can send it elsewhere until it ships; the shop reads it to pack. */}
+      {seller
+        ? placed && <SellerShipTo order={order} name={state.counterparty.name} onOpen={() => setCustomerOpen(true)} />
+        : <ShipToPicker orderId={order.id} shipTo={order.shipTo} locked={shipLocked(order)} onChanged={() => void load()} />}
+      {customerOpen && seller && (
+        <CustomerPopup buyerId={order.buyerId} storeId={order.sellerId} name={state.counterparty.name}
+          shipTo={order.shipTo} onClose={() => setCustomerOpen(false)} />
+      )}
 
       {/* The first thing a buyer asks, answered above the tabs: the promise and where the order stands against it. */}
       {placed && order.deliveryEta && <dl className="card card--pad orderpromise"><PromiseRow order={order} /></dl>}
@@ -2477,5 +2493,26 @@ function PreOrderSummary({ pre }: { pre: OrderPreOrder }) {
         <li>Your spot counts as booked once the seller confirms your payment.</li>
       </ul>
     </div>
+  );
+}
+
+/** Dispatched, delivered or closed: the address is on the parcel now. */
+function shipLocked(order: Order): boolean {
+  return isStopped(order.status) || Boolean(order.checkpoints?.dispatched || order.checkpoints?.delivered || order.completedAt || order.shipment?.awb);
+}
+
+/** The address the shop packs for, with the buyer's name opening their history. */
+function SellerShipTo({ order, name, onOpen }: { order: Order; name: string; onOpen: () => void }) {
+  return (
+    <section className="card card--pad shipto" aria-label="Ship to">
+      <header className="shipto__head">
+        <span className="shipto__icon" aria-hidden="true"><Svg name="home" size={15} /></span>
+        <h2 className="shipto__title">Ship to{order.shipTo?.label ? <span className="badge">{order.shipTo.label}</span> : null}</h2>
+        <button type="button" className="btn btn--sm btn--quiet" onClick={onOpen}>About {name.split(' ')[0]}</button>
+      </header>
+      {order.shipTo
+        ? <AddressText address={order.shipTo} />
+        : <p className="muted" style={{ margin: 0 }}>{name} has not added a delivery address yet. Message them for it before you ship.</p>}
+    </section>
   );
 }
