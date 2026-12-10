@@ -3012,8 +3012,9 @@ function OrderGroup({ group, open, needsAnswer, busy, onToggle, onFile, children
           {type === 'nolot' && <span className="ogrp__eyebrow ogrp__eyebrow--nolot">Needs a lot</span>}
           {type === 'lot' && group.lotId
             ? <Link to={`${base}?tab=lots&lot=${encodeURIComponent(group.lotId)}`} className="ocust__name">{group.title}</Link>
-            : type === 'customer' && group.buyer?.handle
-              ? <Link to={`/${group.buyer.handle}`} className="ocust__name">{group.title}</Link>
+            : type === 'customer' && group.buyer
+              ? <BuyerName buyer={{ ...group.buyer, name: group.title }} buyerId={rows[0]?.buyerId} className="ocust__name"
+                  shipTo={[...rows].reverse().find((row) => row.shipTo)?.shipTo ?? null} />
               : <span className="ocust__name">{group.title}</span>}
           <span className="ocust__meta">
             {live.length} {live.length === 1 ? 'order' : 'orders'}
