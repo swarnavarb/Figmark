@@ -234,9 +234,9 @@ export function useAttention(store: StoreAccess, signals: CoachSignals | null, o
         line: 'A friendly reminder usually does it.', go: () => tab('payments', '&show=unpaid'),
         action: (signals.quick?.unpaid.length ?? 0) > 0 ? { label: 'Remind them', fix: 'remind' } : undefined });
     }
-    const noLot = (orders?.noLot ?? 0) + listings.importsNoLot;
+    const noLot = orders?.noLot ?? 0;
     if (noLot > 0) {
-      out.push({ id: 'nolot', level: 'soon', icon: 'box', title: `${noLot} not in a lot`,
+      out.push({ id: 'nolot', level: 'soon', icon: 'box', title: `${noLot} ${noLot === 1 ? 'order' : 'orders'} not in a lot`,
         line: 'File them into a shipment so buyers can follow them.', go: () => tab('lots', '&view=unlotted') });
     }
     if (listings.endingSoon.length > 0) {

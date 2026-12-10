@@ -119,8 +119,7 @@ export type Shape = 'single' | 'waiting' | 'lot';
 
 export const SHAPE_OPTIONS: { id: Shape; icon: string; title: string; note: string }[] = [
   { id: 'single', icon: '🏠', title: 'In hand', note: 'Ships from your shelf' },
-  { id: 'waiting', icon: '✈️', title: 'Import', note: 'Lot added later' },
-  { id: 'lot', icon: '📦', title: 'In a lot', note: 'Pick the lot now' },
+  { id: 'waiting', icon: '✈️', title: 'Import', note: 'Orders go in a lot later' },
 ];
 
 /**

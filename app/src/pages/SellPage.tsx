@@ -6,24 +6,22 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { TagInput } from '../components/PageFields';
 import { PageLoading } from '../components/Feedback';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { lotDraftWaitingAt } from '../lotDraft';
 import { tagKey } from '@shared/shop-tags';
 import { SOURCING_LABELS, type Sourcing } from '@shared/enums';
-import { currentStepOf, lotOffset, renderStepText, routeOf } from '@shared/routes';
 import {
   CATEGORIES, MAX_PRICE_MINOR, MIN_PRICE_MINOR, MIXED, canonicalCategory, conditionTagFor, conditionValueForTag, factsOf,
   MIXABLE_FIELDS, missingFields, mixedFields, optionsOf, visibleFields, pruneAttributes, specFor, type Attributes,
 } from '@shared/catalog';
 import type { SavedCalc } from '@shared/profit';
 import type { RouteStep } from '@shared/routes';
-import type { Lot, PreOrderFullRule, PreOrderShortRule } from '@shared/models';
+import type { PreOrderFullRule, PreOrderShortRule } from '@shared/models';
 import { MAX_LISTING_DRAFTS, draftExpiryWords, fillFrom, type PostTemplate } from '@shared/templates';
 import { PhotoManager } from '../components/PhotoManager';
 import {
   PhotoGroupBox, emptyGroup, groupBody, groupPriceMinor, groupProblems, mixedProblems, type BulkFact, type MixedFact, type PhotoGroup,
 } from '../components/PieceEditor';
 import { CategoryFields } from '../components/CategoryFields';
-import { ApiRequestError, api, type DraftCard, type LotSummary, type PhotoDraft } from '../api';
+import { ApiRequestError, api, type DraftCard, type PhotoDraft } from '../api';
 import { ErrorNotice, Icon, Modal, Thumb, leadPhoto } from '../components/ui';
 import { formatDate, formatMoney } from '../format';
 import { useSession } from '../session';
@@ -41,9 +39,6 @@ import {
 import { RarityRibbon } from '../components/Quest';
 import { CostSheetField, type CostSheetDraft } from '../components/CostSheetField';
 import { BackBar, useGoBack } from '../components/ScrollManager';
-import { lotLabel } from '../components/LotName';
-import { NewLotForm } from './LotsPage';
-import { NewLotButton } from '../components/NewLotButton';
 import { OpenBusinessChooser } from '../components/OpenBusiness';
 import { QuickFillPicker } from '../components/QuickFillPicker';
 import { ListingCoach, type CoachInput } from '../components/ListingCoach';
@@ -113,7 +108,9 @@ type SellDraft = {
   /** Tentative release month ("2026-11"), or already released, for a pre-order. */
   release?: string; released?: boolean;
   tags: string; calc: SavedCalc | null; templateId: string; photos: PhotoDraft[];
-  preLot: RouteStep[] | null; shape: Shape; lotId: string;
+  preLot: RouteStep[] | null; shape: Shape;
+  /** Kept so older drafts still read; the form no longer files a listing into a lot. */
+  lotId?: string;
   /** The listing already made from this form, when only the step after it failed. */
   createdListingId?: string | null;
   /** When it was last written, so old visits' drafts can be let go. */
@@ -202,8 +199,6 @@ const WHERE_OPTIONS: { id: 'in_hand' | 'import'; icon: string; title: string; no
   { id: 'import', icon: '✈️', title: 'Importing', note: 'Coming in from abroad' },
 ];
 
-/** The lot picker's own choices, beside the lots themselves. */
-const LOT_LATER = '';
 
 
 const ETA_KEY = 'figmark:last-eta';
@@ -403,12 +398,9 @@ function SellForm({ serverDraft, draftMissing }: {
   const [started, setStarted] = useState(() => Boolean(restored && (restored.started || restored.price
     || restored.group?.mode === 'pieces' || restored.group?.mode === 'lot')));
   const [preLot, setPreLot] = useState<RouteStep[] | null>(restored?.preLot ?? null);
-  const [shape, setShape] = useState<Shape>(restored?.shape ?? 'single');
-  const [lots, setLots] = useState<LotSummary[]>([]);
-  const [lotId, setLotId] = useState(restored?.lotId ?? '');
-  /** The new-lot form, open over this one. */
-  /* Open again on the way back from writing that lot's route, as it was left. */
-  const [openingLot, setOpeningLot] = useState(() => lotDraftWaitingAt(`${location.pathname}${location.search}`));
+  /* A lot is filled from orders, never from the listing form: an older draft
+     that had picked one comes back as an import waiting for its orders. */
+  const [shape, setShape] = useState<Shape>(restored?.shape === 'lot' ? 'waiting' : restored?.shape ?? 'single');
   /** Everything past the basics, folded until asked for. */
   const [more, setMore] = useState(() => Boolean(restored?.preOrderMode || askedPreOrder || prefill?.costSheet || prefill?.quantity));
   /* The listing this form already made, when publishing got that far and the
@@ -437,7 +429,7 @@ function SellForm({ serverDraft, draftMissing }: {
   const published = useRef(false);
   latest.current = {
     title, description, category, attributes, price, costSheet, terms, shareToChannel, shareToFeed,
-    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, allowMultiple, waitlistPayHours, slipRefund, release, released, tags, calc, templateId, photos, preLot, shape, lotId,
+    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, allowMultiple, waitlistPayHours, slipRefund, release, released, tags, calc, templateId, photos, preLot, shape,
     createdListingId, serverDraftId, group, started,
   };
   useEffect(() => {
@@ -446,7 +438,7 @@ function SellForm({ serverDraft, draftMissing }: {
     }, 400);
     return () => window.clearTimeout(timer);
   }, [draftKey, title, description, category, attributes, price, costSheet, terms, shareToChannel, shareToFeed,
-    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, allowMultiple, waitlistPayHours, slipRefund, release, released, tags, calc, templateId, photos, preLot, shape, lotId,
+    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, allowMultiple, waitlistPayHours, slipRefund, release, released, tags, calc, templateId, photos, preLot, shape,
     createdListingId, group]);
   useEffect(() => () => {
     if (!published.current && latest.current) writeDraft(draftKey, latest.current);
@@ -509,7 +501,7 @@ function SellForm({ serverDraft, draftMissing }: {
     const timer = window.setTimeout(autoSaveNow, 2500);
     return () => window.clearTimeout(timer);
   }, [autoSaveNow, title, description, category, attributes, price, costSheet, terms, shareToChannel, shareToFeed,
-    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, allowMultiple, waitlistPayHours, slipRefund, release, released, tags, calc, templateId, photos, preLot, shape, lotId, group]);
+    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, allowMultiple, waitlistPayHours, slipRefund, release, released, tags, calc, templateId, photos, preLot, shape, group]);
 
   // Saved calculations, lots and templates are a verified seller's: an
   // unverified one is not allowed to read them, so the form does not ask.
@@ -541,23 +533,6 @@ function SellForm({ serverDraft, draftMissing }: {
     if (picked.sellingPriceMinor) setPrice(String(picked.sellingPriceMinor / 100));
     setCostSheet(picked.steps.length ? { templateId: picked.templateId, templateName: picked.templateName, steps: picked.steps } : null);
   }
-
-  // The seller's open lots, so an item can be filed as it is listed rather
-  // than published first and tidied up afterwards.
-  useEffect(() => {
-    if (!canSell) return;
-    let cancelled = false;
-    void api
-      .myLots(storeId)
-      .then((result) => {
-        if (cancelled) return;
-        setLots(result.lots.filter((entry) => entry.lot.status === 'open'));
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [canSell, storeId]);
 
   useEffect(() => {
     if (!canSell) return;
@@ -634,15 +609,10 @@ function SellForm({ serverDraft, draftMissing }: {
       }));
     }
     setPreLot(template.preLotRoute?.steps ?? null);
-    // A lot named by the template wins; otherwise the template's own answer
-    // about what it lists, which is the thing a shop should not have to repeat
-    // forty times a month.
-    if (fill.lotId) {
-      setLotId(fill.lotId);
-      setShape('lot');
-    } else {
-      setShape(fill.sourcing === 'import' ? 'waiting' : 'single');
-    }
+    // The template's own answer about what it lists, which is the thing a
+    // shop should not have to repeat forty times a month. A lot it once named
+    // is not applied: orders go into a lot once they are placed.
+    setShape(fill.sourcing === 'import' || fill.lotId ? 'waiting' : 'single');
   }
 
   /** Sold piece by piece: each piece has its price, and the listing reads "from" the cheapest. */
@@ -729,15 +699,10 @@ function SellForm({ serverDraft, draftMissing }: {
   const quickFill = Boolean(chosenTemplate);
   const verified = Boolean(user?.capabilities.canSell);
 
-  /** Where it is, as one answer: the lot picker under "Importing" says the rest. */
+  /** Where it is, as one answer. An import waits for its orders to be filed into a lot. */
   const where: 'in_hand' | 'import' = shape === 'single' ? 'in_hand' : 'import';
   function pickWhere(next: 'in_hand' | 'import') {
-    if (next === 'in_hand') setShape('single');
-    else setShape(lotId && lots.some((entry) => entry.lot.id === lotId) ? 'lot' : 'waiting');
-  }
-  function pickLot(value: string) {
-    setLotId(value);
-    setShape(value === LOT_LATER ? 'waiting' : 'lot');
+    setShape(next === 'in_hand' ? 'single' : 'waiting');
   }
 
   /** What is switched on under "More options", said on the fold. */
@@ -884,7 +849,8 @@ function SellForm({ serverDraft, draftMissing }: {
             }
           : null,
         sourcing: effectiveSourcing,
-        lotId: shape === 'lot' && lotId ? lotId : null,
+        // Orders go into a lot once they are placed, never the listing itself.
+        lotId: null,
         ...(storeId ? { storeId } : {}),
         ...(fromPoll ? { fromPoll: { channelId: fromPoll.channelId, postId: fromPoll.postId, optionId: fromPoll.optionId } } : {}),
         tags: tags.split(',').map((t) => t.trim()).filter(Boolean),
@@ -1186,37 +1152,14 @@ function SellForm({ serverDraft, draftMissing }: {
             </div>
           </LBox>
 
-          {/* One question - where is it? - and the lot only for an import,
-              as a choice with "later" first: filing it is bookkeeping the
-              shop often does weeks after the item goes up. */}
+          {/* One question - where is it? An import is not put in a lot here:
+              its orders are, from Orders, once people have bought it. */}
           <LBox icon="🚚" title="Where is it?">
             <OptionTiles label="Where is it?" value={where} onChange={pickWhere} options={WHERE_OPTIONS} />
             {where === 'import' && (
-              <label className="field">
-                <span>Lot</span>
-                <Select value={shape === 'lot' ? lotId : LOT_LATER} onChange={(e) => pickLot(e.target.value)}>
-                  <option value={LOT_LATER}>Add to a lot later</option>
-                  {lots.map(({ lot, orderCount }) => (
-                    <option key={lot.id} value={lot.id}>
-                      {[lotLabel(lot),
-                        lot.originCountry && lot.destinationCountry ? `${lot.originCountry} → ${lot.destinationCountry}` : lot.origin,
-                        lotWhere(lot),
-                        lot.estimatedDispatchAt ? `ships ${formatDate(lot.estimatedDispatchAt)}` : null,
-                        `${orderCount} order${orderCount === 1 ? '' : 's'}`,
-                      ].filter(Boolean).join(' · ')}
-                    </option>
-                  ))}
-                </Select>
-                <span className="field__hint">
-                  {shape === 'lot'
-                    ? 'Buyers follow this lot’s tracking from the day they order.'
-                    : 'Buyers see it as an import; file it into a lot whenever the shipment is packed.'}
-                </span>
-              </label>
-            )}
-            {where === 'import' && verified && (
-              <NewLotButton onClick={() => setOpeningLot(true)}
-                note={lots.length === 0 ? 'You have no open lots yet; it comes back picked' : 'Set one up here; it comes back picked'} />
+              <p className="field__hint" style={{ margin: 0 }}>
+                Buyers see it as an import. Once orders come in, add them to a lot from Orders — a pre-order’s bookings go in together, in one go.
+              </p>
             )}
             {/* The seller is the one who brings an import in, so this is where a forwarder is some use. */}
             {where === 'import' && <ServiceNudge kind="forwarder" lead="Need it shipped in? Compare forwarders" />}
@@ -1362,20 +1305,6 @@ function SellForm({ serverDraft, draftMissing }: {
           <div className="sellpeek">{previewCard}</div>
         </Modal>
       )}
-      {openingLot && (
-        <Modal title="New lot" onClose={() => setOpeningLot(false)}>
-          <NewLotForm bare
-            onCancel={() => setOpeningLot(false)}
-            onDone={(lot) => {
-              setOpeningLot(false);
-              setLotId(lot.id);
-              void api.myLots(storeId)
-                .then((result) => setLots(result.lots.filter((entry) => entry.lot.status === 'open')))
-                .catch(() => undefined);
-              setShape('lot');
-            }} />
-        </Modal>
-      )}
     </main>
   );
 }
@@ -1386,14 +1315,6 @@ async function joinCards(listingId: string, cardIds: readonly string[]): Promise
   await Promise.all(cards
     .filter((card) => cardIds.includes(card.id) && card.listingIds && !card.listingIds.includes(listingId))
     .map((card) => api.saveLoyaltyCard(cardBody(card, [...card.listingIds!, listingId])).catch(() => undefined)));
-}
-
-/** Where a lot is, in a seller's words: still filling, or the step it is on. */
-function lotWhere(lot: Lot): string {
-  const route = routeOf(lot);
-  const at = currentStepOf(lot);
-  if (at < lotOffset(route)) return 'Filling';
-  return renderStepText(route.steps[at]?.name ?? 'Filling', { origin: lot.originCountry, destination: lot.destinationCountry });
 }
 
 /**
