@@ -518,11 +518,8 @@ export function coachTips(signals: CoachSignals): CoachTip[] {
       why: 'Buyers see tracking only after their order is in a lot. Add these orders to a shipment.' });
   }
 
-  if (listings.importsNoLot > 0 && !(orders && orders.noLot > 0)) {
-    add({ id: 'importsnolot', area: 'listing', priority: 48, tool: 'lots', label: 'File into a shipment',
-      title: `${count(listings.importsNoLot, 'import')} on sale with no shipment`,
-      why: 'Add each import to its shipment. Then buyers get tracking from their first order.' });
-  }
+  /* An import on sale with no lot is not a gap: only orders go into a lot,
+     so a listing nobody has bought yet is not waiting on anything. */
 
   /* Items that need a hand. */
   for (const item of listings.endingSoon.slice(0, 2)) {
@@ -1045,7 +1042,7 @@ export function shopHealth(signals: CoachSignals): number {
     activity.posts7 > 0,
     activity.shares7 > 0,
     !orders || orders.toAnswer === 0,
-    (!orders || orders.noLot === 0) && listings.importsNoLot === 0,
+    !orders || orders.noLot === 0,
     listings.noCommission < listings.onSale || listings.onSale === 0,
   ];
   return Math.round((checks.filter(Boolean).length / checks.length) * 100);

@@ -638,13 +638,13 @@ function NeedsYou({ store, todo, section, onGo }: {
   if (!todo) return null;
   const fresh = (since ?? []).filter((at) => !seen || at > seen).length;
   const answer = todo.answer ?? 0;
-  const noLot = (todo.noLot ?? 0) + (todo.noLotListings ?? 0);
+  const noLot = todo.noLot ?? 0;
   const low = todo.lowStock ?? 0;
   const items: { id: string; count: number; label: string; hot?: boolean; fresh?: number; go: () => void }[] = [
     { id: 'answer', count: answer, label: answer === 1 ? 'order to answer' : 'orders to answer', hot: true, fresh,
       go: () => onGo('payments', { show: 'answer' }) },
-    /* Active orders waiting for a lot, and active imports on sale that no lot
-       carries yet: either one is a job on the lots, and one page lists both. */
+    /* Active orders waiting for a lot. Only orders go into a lot, so an
+       import on sale that nobody has bought yet is not counted. */
     { id: 'nolot', count: noLot, label: 'not in a lot', go: () => onGo('lots', { view: 'unlotted' }) },
     { id: 'low', count: low, label: 'low on stock', go: () => onGo('items', { find: 'low' }) },
     { id: 'waitlist', count: todo.waitlist ?? 0, label: (todo.waitlist ?? 0) === 1 ? 'waitlist request' : 'waitlist requests', hot: true,
@@ -1535,7 +1535,6 @@ function MyItems({ store }: { store: StoreAccess }) {
 
   const [editing, setEditing] = useState<Listing | null>(null);
   /** An import listing being pointed at a lot, from its own card. */
-  const [tagging, setTagging] = useState<Listing | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   /** Several listings picked to change at once; null while not picking. */
   const [picked, setPicked] = useState<Set<string> | null>(null);
@@ -1816,8 +1815,7 @@ function MyItems({ store }: { store: StoreAccess }) {
                   if (next.has(listing.id)) next.delete(listing.id); else next.add(listing.id);
                   return next;
                 })}
-                onOpenLot={(lotId) => navigate(`${base}?tab=lots&lot=${encodeURIComponent(lotId)}`)}
-                onTag={() => { setNotice(null); setTagging(listing); }} />
+                onOpenLot={(lotId) => navigate(`${base}?tab=lots&lot=${encodeURIComponent(lotId)}`)} />
             ))}
           </div>
         </>
@@ -1825,10 +1823,6 @@ function MyItems({ store }: { store: StoreAccess }) {
       {editing && (
         <EditListingDialog listing={editing} onClose={() => setEditing(null)}
           onSaved={() => { setEditing(null); load(); }} />
-      )}
-      {tagging && (
-        <ListingIntoLot listing={tagging} store={store} onClose={() => setTagging(null)}
-          onDone={(said) => { setTagging(null); setNotice(said); load(); }} />
       )}
       {importing && (
         <ImportListings store={store} onClose={() => setImporting(false)}
@@ -1970,7 +1964,7 @@ function ImportListings({ store, onClose, onDone }: { store: StoreAccess; onClos
  * the condition stamped on, with the shop's own numbers - stock, views,
  * saves, lot - where a buyer would see the seller's crest.
  */
-function ShelfCard({ listing, onEdit, onOpenLot, onTag, picked, onPick }: {
+function ShelfCard({ listing, onEdit, onOpenLot, picked, onPick }: {
   listing: Listing;
   /** Set while several are being picked: the card toggles instead of opening. */
   picked?: boolean;
@@ -1979,7 +1973,6 @@ function ShelfCard({ listing, onEdit, onOpenLot, onTag, picked, onPick }: {
   /** Open the lot this listing's sales go into. */
   onOpenLot: (lotId: string) => void;
   /** Point an import with no lot at one. */
-  onTag: () => void;
 }) {
   const rarity = listingRarity(listing);
   const tier = rarity.tier;
@@ -2031,17 +2024,12 @@ function ShelfCard({ listing, onEdit, onOpenLot, onTag, picked, onPick }: {
 
         <span className="qloot__foot shelf__foot">
           <span className="faint"><Svg name="views" size={13} /> {listing.viewCount} · ♥ {listing.likeCount ?? 0}</span>
-          {/* Only an import travels in a lot, so only an import says so -
-              and the badge is the way there: to its lot, or into one. */}
+          {/* A listing joins a lot only through its orders; once one has,
+              the badge is the way to that lot. */}
           {listing.lotId ? (
             <button type="button" className="badge badge--link"
               onClick={(event) => { event.preventDefault(); event.stopPropagation(); onOpenLot(listing.lotId!); }}>
               📦 Open its lot
-            </button>
-          ) : sourcing === 'import' ? (
-            <button type="button" className="badge badge--quiet badge--link"
-              onClick={(event) => { event.preventDefault(); event.stopPropagation(); onTag(); }}>
-              ＋ Add to a lot
             </button>
           ) : null}
         </span>
@@ -3436,7 +3424,7 @@ function TemplatesPanel({ store }: { store: StoreAccess }) {
               </span>
               <span className="faint">
                 {[
-                  template.defaultLotId ? 'Importing · into a lot' : template.sourcing === 'import' ? 'Importing' : 'In hand',
+                  template.defaultLotId || template.sourcing === 'import' ? 'Importing' : 'In hand',
                   eta ? `Arrives in ${eta}` : null,
                   template.tags.length > 0 ? template.tags.join(', ') : null,
                 ].filter(Boolean).join(' · ')}
@@ -3484,18 +3472,10 @@ function TemplateForm({ store, template, onCancel, onSaved }: {
   const [tags, setTags] = useState((template?.tags ?? []).join(', '));
   const [sourcing, setSourcing] = useState<Sourcing>(template?.defaultLotId ? 'import' : template?.sourcing ?? 'in_hand');
   const [description, setDescription] = useState(template?.description ?? '');
-  const [defaultLotId, setDefaultLotId] = useState(template?.defaultLotId ?? '');
   /** Delivery time, stock and payment, shipping and offers, commission, expiry. */
   const [terms, setTerms] = useState<TermsDraft>(() => termsFromTemplate(termsDraft(), template?.terms));
-  const [lots, setLots] = useState<LotSummary[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    void api.myLots(store.isOwner ? undefined : store.ownerId)
-      .then((result) => setLots(result.lots.filter((entry) => entry.lot.status === 'open' || entry.lot.id === template?.defaultLotId)))
-      .catch(() => setLots([]));
-  }, [store.ownerId, store.isOwner, template?.defaultLotId]);
 
   // A delivery time is optional here, but one half-typed is not saved as nonsense.
   const etaIssue = terms.etaMin || terms.etaMax ? termsProblem(terms) : null;
@@ -3514,7 +3494,8 @@ function TemplateForm({ store, template, onCancel, onSaved }: {
         tags: tags.split(',').map((tag) => tag.trim()).filter(Boolean),
         sourcing,
         description: description.trim(),
-        defaultLotId: sourcing === 'import' && defaultLotId ? defaultLotId : null,
+        // A quick fill never files its listings into a lot: their orders go in once placed.
+        defaultLotId: null,
         // One buyer taking several is a live drop's question; kept as it was.
         terms: { ...termsToTemplate(terms), allowMultiple: template?.terms?.allowMultiple ?? false },
       }, store.ownerId);
@@ -3567,18 +3548,7 @@ function TemplateForm({ store, template, onCancel, onSaved }: {
       <LBox icon="🚚" title="Where is it?">
         <OptionTiles label="Where is it?" value={sourcing} onChange={setSourcing} options={QUICK_FILL_WHERE} />
         {sourcing === 'import' && (
-          <label className="field">
-            <span>Lot</span>
-            <Select value={defaultLotId} onChange={(e) => setDefaultLotId(e.target.value)}>
-              <option value="">Add to a lot later</option>
-              {lots.map(({ lot }) => (
-                <option key={lot.id} value={lot.id}>
-                  {lotLabel(lot)}
-                </option>
-              ))}
-            </Select>
-            <span className="field__hint">Buyers follow the lot&rsquo;s tracking once the item is in one.</span>
-          </label>
+          <span className="field__hint">Orders of these listings go into a lot once they are placed, from Orders.</span>
         )}
       </LBox>
 
@@ -4648,99 +4618,6 @@ function NewRefund({ refundable, onClose, onDone, onChanged }: {
   );
 }
 
-/**
- * Point an import listing at a lot, from its own card: every order of it from
- * now on goes straight into that lot. Orders already placed and waiting are
- * filed too, so nothing sold before this is left behind.
- */
-function ListingIntoLot({ listing, store, onClose, onDone }: {
-  listing: Listing;
-  store: StoreAccess;
-  onClose: () => void;
-  onDone: (said: string) => void;
-}) {
-  const [lots, setLots] = useState<LotSummary[] | null>(null);
-  const [lotId, setLotId] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  /** The new-lot form, open in place of the picker; the listing goes in once it is saved. */
-  const [creating, setCreating] = useState(false);
-
-  useEffect(() => {
-    void api.myLots(store.isOwner ? undefined : store.ownerId)
-      .then((result) => {
-        const open = result.lots.filter((entry) => !lotIsDone(entry.lot));
-        setLots(open);
-        if (open.length === 1) setLotId(open[0]!.lot.id);
-      })
-      .catch(() => setLots([]));
-  }, [store.ownerId, store.isOwner]);
-
-  const chosen = lots?.find((entry) => entry.lot.id === lotId)?.lot ?? null;
-
-  async function submit(picked: Lot | null = chosen) {
-    if (!picked) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await api.assignToLot(picked.id, [listing.id]);
-      // Anything of it already sold and waiting goes in the same lot.
-      const waiting = (await api.lotCandidates(picked.id)).items
-        .filter((item) => item.listingId === listing.id).map((item) => item.id);
-      if (waiting.length > 0) await api.addItemsToLot(picked.id, waiting);
-      const name = lotLabel(picked);
-      onDone(`${listing.title} now goes into ${name}${waiting.length > 0
-        ? `, with the ${waiting.length === 1 ? 'order' : `${waiting.length} orders`} already waiting` : ''}.`);
-    } catch (err) {
-      setCreating(false);
-      setError(err instanceof ApiRequestError ? err.message : 'That did not work.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (creating) {
-    return (
-      <Modal title="New lot" onClose={onClose}>
-        {busy ? <p className="muted">Adding {listing.title}…</p> : (
-          <Later><NewLotForm bare onCancel={() => setCreating(false)} onDone={(lot) => void submit(lot)} /></Later>
-        )}
-      </Modal>
-    );
-  }
-
-  return (
-    <Modal title={`Add ${listing.title} to a lot`} onClose={onClose}>
-      <div className="stack">
-        <span className="field__hint">
-          Every order of this listing goes straight into the lot you pick.
-        </span>
-        {lots === null ? (
-          <SkelRows n={2} />
-        ) : lots.length === 0 ? null : (
-          <fieldset className="pickset">
-            <legend>Choose a lot</legend>
-            {lots.map(({ lot }) => (
-              <label key={lot.id} className={`pick${lotId === lot.id ? ' is-on' : ''}`}>
-                <input type="radio" name="tag-lot" checked={lotId === lot.id} onChange={() => setLotId(lot.id)} />
-                <LotPickBody lot={lot} />
-              </label>
-            ))}
-          </fieldset>
-        )}
-        <NewLotButton disabled={busy} onClick={() => setCreating(true)}
-          note={lots?.length === 0 ? 'You have no open lots yet; this listing goes in once it is saved' : 'This listing goes in once it is saved'} />
-        {error && <ErrorNotice message={error} />}
-        {lots?.length !== 0 && (
-          <button type="button" className="btn btn--block" disabled={busy || !chosen} onClick={() => void submit()}>
-            {busy ? 'Adding…' : chosen ? 'Add to lot' : 'Pick a lot first'}
-          </button>
-        )}
-      </div>
-    </Modal>
-  );
-}
-
 /** Put orders in a lot, from the orders list: the shared picker. */
 function FileIntoLot({ rows, store, onClose, onDone }: {
   /** One order, or a whole group - a pre-order's buyers - going in together. */
@@ -5023,10 +4900,10 @@ function CancelOrderRow({ row, onClose, onDone }: {
 }
 
 /**
- * Everything of the shop's that is still not in a lot: active orders sold and
- * bound for one, and active import listings no lot carries yet. The Sell-home
- * tile and the Lots tab's waiting note both open this, so the whole job is on
- * one screen rather than split between Orders and Listings.
+ * Every order of the shop's still not in a lot: active, imported, and bound
+ * for one. Only orders go into a lot - a listing never does on its own - so
+ * an import with no buyer yet is not waiting on anything. The Sell-home tile
+ * and the Lots tab's waiting note both open this.
  */
 function Unlotted({ store, onBack }: {
   store: StoreAccess;
@@ -5035,10 +4912,7 @@ function Unlotted({ store, onBack }: {
   const base = useShopBase();
   const navigate = useNavigate();
   const [orders, setOrders] = useState<SaleRow[] | null>(null);
-  const [listings, setListings] = useState<Listing[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState<Listing | null>(null);
-  const [tagging, setTagging] = useState<Listing | null>(null);
   const [shipping, setShipping] = useState(false);
   /** One order being put in a lot from its own card. */
   const [filing, setFiling] = useState<SaleRow | null>(null);
@@ -5046,13 +4920,9 @@ function Unlotted({ store, onBack }: {
 
   const load = useCallback(() => {
     setError(null);
-    void Promise.all([api.sales(store.ownerId), api.myListings()])
-      .then(([sales, mine]) => {
+    void api.sales(store.ownerId)
+      .then((sales) => {
         setOrders(sales.orders.filter((row) => row.awaitingLot && stateOf(row) === 'active'));
-        // Only an import travels in a lot; a piece in hand never waits on one.
-        setListings(mine.listings.filter((listing) => listing.sellerId === store.ownerId
-          && !listing.lotId && listing.sourcing === 'import'
-          && listing.status === 'active' && !isExpired(listing)));
       })
       .catch((err: unknown) =>
         setError(err instanceof ApiRequestError ? err.message : 'Could not load what is waiting for a lot.'));
@@ -5068,11 +4938,11 @@ function Unlotted({ store, onBack }: {
       {error && <ErrorNotice message={error} />}
       {notice && <p className="notice notice--ok" role="status">{notice}</p>}
 
-      {!orders || !listings ? (
+      {!orders ? (
         !error && <SkelCards n={2} />
       ) : (
         <>
-          {orders.length + listings.length > 0 && (
+          {orders.length > 0 && (
             <button type="button" className="btn" style={{ justifySelf: 'start' }}
               onClick={() => { setNotice(null); setShipping(true); }}>
               Ship them together
@@ -5093,36 +4963,14 @@ function Unlotted({ store, onBack }: {
             )}
           </section>
 
-          <section className="stack">
-            <h3 className="card__title">Active listings · {listings.length}</h3>
-            {listings.length === 0 ? (
-              <p className="faint">Every active import listing is in a lot.</p>
-            ) : (
-              <div className="grid qgrid">
-                {listings.map((listing) => (
-                  <ShelfCard key={listing.id} listing={listing} onEdit={() => setEditing(listing)}
-                    onOpenLot={(lotId) => navigate(`${base}?tab=lots&lot=${encodeURIComponent(lotId)}`)}
-                    onTag={() => { setNotice(null); setTagging(listing); }} />
-                ))}
-              </div>
-            )}
-          </section>
         </>
-      )}
-      {editing && (
-        <EditListingDialog listing={editing} onClose={() => setEditing(null)}
-          onSaved={() => { setEditing(null); load(); }} />
-      )}
-      {tagging && (
-        <ListingIntoLot listing={tagging} store={store} onClose={() => setTagging(null)}
-          onDone={(said) => { setTagging(null); setNotice(said); load(); }} />
       )}
       {filing && (
         <FileIntoLot rows={[filing]} store={store} onClose={() => setFiling(null)}
           onDone={(said) => { setFiling(null); setNotice(said); load(); }} />
       )}
-      {shipping && orders && listings && (
-        <ShipTogether store={store} orders={orders} listings={listings} onClose={() => setShipping(false)}
+      {shipping && orders && (
+        <ShipTogether store={store} orders={orders} onClose={() => setShipping(false)}
           onDone={(said) => { setShipping(false); setNotice(said); load(); }} />
       )}
     </div>
@@ -5191,15 +5039,14 @@ function WaitingOrderCard({ row, onFile, onOpen }: {
 }
 
 /**
- * One lot for many things at once: an open lot or a new one, and whichever of
- * the active orders and active listings not in a lot go into it. Everything
+ * One lot for many orders at once: an open lot or a new one, and whichever of
+ * the active orders not in a lot go into it. Everything
  * starts ticked - shipping them together is the point - and the seller
  * unticks what belongs to another run.
  */
-function ShipTogether({ store, orders, listings, onClose, onDone }: {
+function ShipTogether({ store, orders, onClose, onDone }: {
   store: StoreAccess;
   orders: SaleRow[];
-  listings: Listing[];
   onClose: () => void;
   /** Handed what to tell the seller, once the lot has them. */
   onDone: (said: string) => void;
@@ -5208,7 +5055,6 @@ function ShipTogether({ store, orders, listings, onClose, onDone }: {
   /** The open lot picked to fill. */
   const [lotId, setLotId] = useState('');
   const [orderIds, setOrderIds] = useState<Set<string>>(() => new Set(orders.map((row) => row.id)));
-  const [listingIds, setListingIds] = useState<Set<string>>(() => new Set(listings.map((listing) => listing.id)));
   /** Picked items held while the new lot's details are filled in. */
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -5230,7 +5076,7 @@ function ShipTogether({ store, orders, listings, onClose, onDone }: {
     else next.add(id);
     return next;
   };
-  const count = orderIds.size + listingIds.size;
+  const count = orderIds.size;
   const picked = lots?.find((entry) => entry.lot.id === lotId)?.lot ?? null;
   /* Nothing goes into a closed lot: it is said here, with the way to reopen it. */
   const pickedClosed = picked?.status === 'filled';
@@ -5241,13 +5087,9 @@ function ShipTogether({ store, orders, listings, onClose, onDone }: {
     setBusy(true);
     setError(null);
     try {
-      // One request for the orders, one for the listings - not one per item.
+      // One request for every order - not one per item.
       const added = orderIds.size > 0 ? (await api.addItemsToLot(lot.id, [...orderIds])).added : 0;
-      const tagged = listingIds.size > 0 ? (await api.assignToLot(lot.id, [...listingIds])).changed : 0;
-      const parts = [
-        added > 0 ? (added === 1 ? '1 order' : `${added} orders`) : null,
-        tagged > 0 ? (tagged === 1 ? '1 listing' : `${tagged} listings`) : null,
-      ].filter(Boolean);
+      const parts = [added > 0 ? (added === 1 ? '1 order' : `${added} orders`) : null].filter(Boolean);
       const left = orderIds.size - added;
       onDone(`${parts.length > 0 ? parts.join(' and ') : 'Nothing'} filed into ${lotLabel(lot)}.${
         left > 0 ? ` ${left === 1 ? '1 order' : `${left} orders`} could not go in and ${left === 1 ? 'is' : 'are'} still waiting.` : ''}`);
@@ -5322,14 +5164,6 @@ function ShipTogether({ store, orders, listings, onClose, onDone }: {
             <span className="pick__name">{row.itemName}{row.quantity > 1 ? ` × ${row.quantity}` : ''}</span>
             <span className="faint" style={{ fontSize: 'var(--t-xs)' }}>
               {row.buyer.name} · {formatMoney(row.totalMinor, row.currency)} · {timeAgo(row.createdAt)}
-            </span>
-          </>
-        ))}
-        {group('Active listings', listings, (listing) => listing.id, listingIds, setListingIds, (listing) => (
-          <>
-            <span className="pick__name">{listing.title}</span>
-            <span className="faint" style={{ fontSize: 'var(--t-xs)' }}>
-              {formatMoney(listing.priceMinor, listing.currency)} · future orders of it go straight into the lot
             </span>
           </>
         ))}

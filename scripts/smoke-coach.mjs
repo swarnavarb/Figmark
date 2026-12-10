@@ -106,12 +106,13 @@ await check('items that need a hand are named, each with the tool for it', () =>
   assert.ok(byId['ending:e'].priority > byId['unseen:u'].priority, 'a closing item is more urgent than a buried one');
 });
 
-await check('an import on sale with no shipment is flagged, unless orders already are', () => {
+await check('only orders are filed into a lot: an unsold import is not flagged, an order waiting is', () => {
   const listings = { ...healthy().listings, importsNoLot: 2 };
-  assert.ok(ids(healthy({ listings })).includes('importsnolot'));
-  const both = ids(healthy({ listings, orders: { ...healthy().orders, noLot: 1 } }));
-  assert.ok(both.includes('nolot') && !both.includes('importsnolot'), 'one tip, the more urgent one');
-  assert.ok(coach.shopHealth(healthy({ listings })) < 100);
+  assert.ok(!ids(healthy({ listings })).includes('importsnolot'), 'a listing never goes into a lot on its own');
+  assert.equal(coach.shopHealth(healthy({ listings })), coach.shopHealth(healthy()));
+  const waiting = healthy({ listings, orders: { ...healthy().orders, noLot: 1 } });
+  assert.ok(ids(waiting).includes('nolot'));
+  assert.ok(coach.shopHealth(waiting) < 100);
 });
 
 await check('a slump points a free shop at offers and a Pro shop at a live drop', () => {
