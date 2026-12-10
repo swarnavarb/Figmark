@@ -157,6 +157,27 @@ await check('once dispatched, the address is fixed', async () => {
   assert.equal(res.status, 409);
 });
 
+await check('an open order with no address takes the first address saved, and answers the shop that asked', async () => {
+  const fresh = await signup(req({
+    body: { acceptTerms: true, displayName: 'Ravi Nair', email: 'ravi.ship@figmark.example', phone: '+919000071299', password: 'longenough1' },
+  }), ctx);
+  assert.equal(fresh.status, 201, JSON.stringify(fresh.jsonBody));
+  const ravi = { id: fresh.jsonBody.user.id, headers: { authorization: `Bearer ${fresh.jsonBody.token}` } };
+  const bare = await repository.createOrder({
+    ...structuredClone(base), id: 'ord_ship_2', buyerId: ravi.id, sellerId: shop.id, lotId: base.lotId,
+    status: 'accepted', placedAt: new Date().toISOString(), unitPriceMinor: 30_000, shipTo: null,
+    checkpoints: {}, shipment: null, completedAt: null, addressCheck: null,
+  });
+  const asked = await ship.addressCheckRoute(req({ method: 'POST', headers: shop.headers, params: { id: bare.id }, body: { action: 'ask' } }), ctx);
+  assert.equal(asked.status, 200, JSON.stringify(asked.jsonBody));
+  const added = await ship.addressesRoute(req({ method: 'POST', headers: ravi.headers, body: home({ name: 'Ravi Nair', phone: '+919000071299', locality: 'Koramangala', pincode: '560034' }) }), ctx);
+  assert.equal(added.status, 201);
+  assert.equal(added.jsonBody.filled, 1);
+  const after = await repository.getOrder(bare.id);
+  assert.equal(after.shipTo.locality, 'Koramangala');
+  assert.ok(after.addressCheck.confirmedAt, 'the shop\'s question is answered');
+});
+
 console.log('where orders come from');
 
 await check('the shop sees its orders by state, city, locality and PIN', async () => {

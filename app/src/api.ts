@@ -3167,6 +3167,8 @@ export interface AddressBook {
   addresses: ShippingAddress[];
   max: number;
   registered: { name: string; phone: string };
+  /** Open orders that had no address and just took the default. */
+  filled?: number;
 }
 
 export type PlacesView = OrderPlaces & { days: number; shops?: number };
@@ -4399,6 +4401,9 @@ export interface CustomerPage {
     orderId: string; itemName: string; photo: string | null; placedAt: string; status: string; paymentStatus: string;
     totalMinor: number; owedMinor: number; punctuality: 'on_time' | 'late' | 'overdue' | 'pending' | 'none'; source: CustomerSource;
     shipTo?: OrderShipTo | null;
+    /** Pieces in the order; a bundle counts its parts. */
+    pieces?: number;
+    addressAskedAt?: string | null;
   }[];
   saves: (ItemRef & { at: string; bought: boolean; live: boolean })[];
   checkouts: { orderId: string; listingId: string; itemName: string; at: string; clicks: number }[];
