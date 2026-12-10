@@ -33,7 +33,8 @@ export function BuyerName({ buyer, buyerId, shipTo, className }: {
     <>
       <button type="button" className={`${className} buyername`} onClick={() => setOpen(true)}
         aria-label={`About ${buyer.name}`} aria-haspopup="dialog">
-        {buyer.name}
+        <span className="buyername__text">{buyer.name}</span>
+        <span className="buyername__go" aria-hidden="true"><Icon name="right" size={10} /></span>
       </button>
       {open && <CustomerPopup buyerId={buyerId} storeId={storeId} name={buyer.name} shipTo={shipTo ?? null} onClose={() => setOpen(false)} />}
     </>
@@ -41,13 +42,70 @@ export function BuyerName({ buyer, buyerId, shipTo, className }: {
 }
 
 const DONE = new Set(['delivered', 'completed']);
-const GONE = new Set(['cancelled', 'rejected', 'stopped', 'refunded', 'expired']);
+const GONE = new Set(['cancelled', 'rejected', 'stopped', 'refunded', 'expired', 'cancelled_reversed', 'payment_reversal_pending']);
 function statusTone(status: string): 'ok' | 'bad' | 'live' {
   return DONE.has(status) ? 'ok' : GONE.has(status) ? 'bad' : 'live';
 }
 function statusWord(status: string): string {
   const word = status.replace(/_/g, ' ');
   return word.charAt(0).toUpperCase() + word.slice(1);
+}
+
+type History = CustomerPage['history'][number];
+
+/** Two addresses are the same place when the parcel would end up at the same door, with the same person. */
+function addressKey(to: OrderShipTo | null): string {
+  if (!to) return 'none';
+  return [to.name, to.line1, to.line2, to.locality, to.city, to.pincode, to.phone].map((part) => (part ?? '').trim().toLowerCase()).join('|');
+}
+
+/** One order, as a card that opens it. */
+function OrderCard({ row, onClose }: { row: History; onClose: () => void }) {
+  return (
+    <li>
+      <Link to={`/order/${encodeURIComponent(row.orderId)}`} onClick={onClose} className="custpop__order">
+        <span className="custpop__thumb" aria-hidden="true">
+          {row.photo ? <img src={row.photo} alt="" loading="lazy" /> : <Icon name="box" size={15} />}
+        </span>
+        <span className="custpop__orderbody">
+          <b>{row.itemName}</b>
+          <small>{formatDate(row.placedAt)} · {formatMoney(row.totalMinor)}{row.owedMinor > 0 && <em> · {formatMoney(row.owedMinor)} due</em>}</small>
+        </span>
+        <span className={`custpop__status is-${statusTone(row.status)}`}>{statusWord(row.status)}</span>
+      </Link>
+    </li>
+  );
+}
+
+/**
+ * Where a set of open orders goes, in one line: tapped, the full address,
+ * phone and all, opens beneath it.
+ */
+function ShipLine({ shipTo, count, grouped = false }: { shipTo: OrderShipTo | null; count: number; grouped?: boolean }) {
+  const [open, setOpen] = useState(false);
+  if (!shipTo) {
+    return (
+      <p className="custpop__ship is-missing">
+        <span className="custpop__shipicon" aria-hidden="true"><Icon name="home" size={14} /></span>
+        <span>{count === 1 ? 'No address on this order yet' : `No address on these ${count} orders yet`}</span>
+      </p>
+    );
+  }
+  const place = [shipTo.locality, shipTo.city].filter(Boolean).join(', ');
+  return (
+    <div className={`custpop__shipwrap${open ? ' is-open' : ''}`}>
+      <button type="button" className="custpop__ship" aria-expanded={open} onClick={() => setOpen((now) => !now)}>
+        <span className="custpop__shipicon" aria-hidden="true"><Icon name={shipTo.label === 'Office' ? 'bank' : 'home'} size={14} /></span>
+        <span className="custpop__shiptext">
+          {grouped ? <>{count} {count === 1 ? 'order' : 'orders'} to </> : count > 1 ? <>All {count} ship to </> : <>Ships to </>}
+          <b>{shipTo.label}</b>
+          <small>{place}{shipTo.pincode ? ` - ${shipTo.pincode}` : ''}</small>
+        </span>
+        <Icon name="down" size={14} />
+      </button>
+      {open && <div className="custpop__shipfull"><AddressText address={shipTo} /></div>}
+    </div>
+  );
 }
 
 /**
@@ -84,6 +142,19 @@ export function CustomerPopup({ buyerId, storeId, name, shipTo, onClose }: {
     r.disputes > 0 && { n: r.disputes, label: r.disputes === 1 ? 'dispute' : 'disputes', tone: 'bad' },
   ].filter(Boolean) as { n: number; label: string; tone: string }[] : [];
   const trust = data?.trust ?? null;
+  // Open orders first, grouped by where they go; finished and called-off ones fold away below.
+  const history = data?.history ?? [];
+  const active = history.filter((row) => statusTone(row.status) === 'live');
+  const past = history.filter((row) => statusTone(row.status) !== 'live');
+  const groups: { key: string; shipTo: OrderShipTo | null; rows: History[] }[] = [];
+  for (const row of active) {
+    const key = addressKey(row.shipTo ?? null);
+    const found = groups.find((group) => group.key === key);
+    if (found) found.rows.push(row);
+    else groups.push({ key, shipTo: row.shipTo ?? null, rows: [row] });
+  }
+  // The ones still missing an address go last.
+  groups.sort((a, b) => Number(!a.shipTo) - Number(!b.shipTo));
   const newBuyer = !trust || trust.completed === 0;
 
   return (
@@ -157,45 +228,56 @@ export function CustomerPopup({ buyerId, storeId, name, shipTo, onClose }: {
               </ul>
             )}
 
-            {data.history.length > 0 && (
-              <section className="custpop__sec" aria-label="Past orders">
-                <h3>
-                  Orders
-                  {data.firstAt && <small>since {formatDate(data.firstAt)}</small>}
-                </h3>
-                <ul className="custpop__orders">
-                  {data.history.slice(0, 5).map((row) => (
-                    <li key={row.orderId}>
-                      <Link to={`/order/${encodeURIComponent(row.orderId)}`} onClick={onClose} className="custpop__order">
-                        <span className="custpop__thumb" aria-hidden="true">
-                          {row.photo ? <img src={row.photo} alt="" loading="lazy" /> : <Icon name="box" size={15} />}
-                        </span>
-                        <span className="custpop__orderbody">
-                          <b>{row.itemName}</b>
-                          <small>{formatDate(row.placedAt)} · {formatMoney(row.totalMinor)}{row.owedMinor > 0 && <em> · {formatMoney(row.owedMinor)} due</em>}</small>
-                        </span>
-                        <span className={`custpop__status is-${statusTone(row.status)}`}>{statusWord(row.status)}</span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-                {data.history.length > 5 && <p className="custpop__more">+{data.history.length - 5} older {data.history.length - 5 === 1 ? 'order' : 'orders'}</p>}
+            {active.length > 0 && (
+              <section className="custpop__sec" aria-label="Active orders">
+                <h3>Active orders <span className="custpop__count">{active.length}</span></h3>
+                {groups.length === 1 ? (
+                  <>
+                    <ShipLine shipTo={groups[0]!.shipTo} count={active.length} />
+                    <ul className="custpop__orders">{active.map((row) => <OrderCard key={row.orderId} row={row} onClose={onClose} />)}</ul>
+                  </>
+                ) : (
+                  <>
+                    <p className="custpop__split"><Icon name="truck" size={13} /> These go to {groups.length} different addresses</p>
+                    {groups.map((group) => (
+                      <div key={group.key} className={`custpop__group${group.shipTo ? '' : ' is-missing'}`}>
+                        <ShipLine shipTo={group.shipTo} count={group.rows.length} grouped />
+                        <ul className="custpop__orders">{group.rows.map((row) => <OrderCard key={row.orderId} row={row} onClose={onClose} />)}</ul>
+                      </div>
+                    ))}
+                  </>
+                )}
               </section>
+            )}
+
+            {past.length > 0 && (
+              <details className="custpop__past">
+                <summary>
+                  <span className="custpop__pasticon" aria-hidden="true"><Icon name="box" size={14} /></span>
+                  <span>Past orders <span className="custpop__count">{past.length}</span></span>
+                  {data.firstAt && <small>since {formatDate(data.firstAt)}</small>}
+                </summary>
+                <ul className="custpop__orders">{past.slice(0, 10).map((row) => <OrderCard key={row.orderId} row={row} onClose={onClose} />)}</ul>
+                {past.length > 10 && <p className="custpop__more">+{past.length - 10} older {past.length - 10 === 1 ? 'order' : 'orders'}</p>}
+              </details>
             )}
           </>
         )}
 
-        <section className="custpop__sec" aria-label="Delivery address">
-          <h3>Delivery address{shipTo?.label && <small>{shipTo.label}</small>}</h3>
-          {shipTo ? (
-            <div className="custpop__addr">
-              <span className="custpop__addricon" aria-hidden="true"><Icon name="home" size={15} /></span>
-              <AddressText address={shipTo} />
-            </div>
-          ) : (
-            <p className="custpop__noaddr"><Icon name="home" size={14} /> No delivery address on this order yet.</p>
-          )}
-        </section>
+        {/* With open orders the addresses are shown with them; otherwise, this order's. */}
+        {data && active.length === 0 && (
+          <section className="custpop__sec" aria-label="Delivery address">
+            <h3>Delivery address{shipTo?.label && <small>{shipTo.label}</small>}</h3>
+            {shipTo ? (
+              <div className="custpop__addr">
+                <span className="custpop__addricon" aria-hidden="true"><Icon name="home" size={15} /></span>
+                <AddressText address={shipTo} />
+              </div>
+            ) : (
+              <p className="custpop__noaddr"><Icon name="home" size={14} /> No delivery address on this order yet.</p>
+            )}
+          </section>
+        )}
 
         {handle && (
           <div className="custpop__acts">

@@ -47,6 +47,7 @@ import { Select } from '../components/Select';
 import { Spinner } from '../components/Spinner';
 import { DaysChip, useShopDays } from '../components/StepDays';
 import { daysLeftRange, rangeForStep } from '@shared/step-days';
+import { BuyerName, CustomerShop } from '../components/CustomerPopup';
 
 /**
  * Who moves this lot, and how to reach them.
@@ -1843,9 +1844,9 @@ export function LotDetail({ lotId, onBack, customers }: {
                   <header className="ocust__head">
                     <Avatar name={name} size={36} />
                     <div className="ocust__who">
-                      {handle
-                        ? <Link to={`/${handle}`} className="ocust__name">{name}</Link>
-                        : <span className="ocust__name">{name}</span>}
+                      <CustomerShop.Provider value={data.lot.sellerId}>
+                        <BuyerName buyer={{ name, handle }} buyerId={key} className="ocust__name" />
+                      </CustomerShop.Provider>
                       <span className="ocust__meta">{rows.length} {rows.length === 1 ? 'order' : 'orders'}</span>
                     </div>
                   </header>
