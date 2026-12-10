@@ -160,3 +160,15 @@
 .chip.is-on .chip__count { background: rgba(255, 255, 255, 0.24); color: #fff; }
 .cmsg__link:hover { filter: brightness(1.06); }
 .cmsg__link:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px; }
+
+/* A buyer asking to send one order elsewhere, with the shop's Yes and No. */
+.addrreq { display: grid; gap: 4px; margin-top: 6px; padding: var(--s3); border-radius: var(--r-lg); background: var(--surface-2, rgba(255, 255, 255, 0.05)); border: 1px solid var(--line); min-width: 220px; }
+.addrreq__head { display: inline-flex; align-items: center; gap: 6px; color: var(--warn); font-size: var(--t-xs); font-weight: var(--w-bold); text-transform: uppercase; letter-spacing: 0.04em; }
+.addrreq__item { font-weight: var(--w-bold); color: var(--text); }
+.addrreq__to { color: var(--text-dim); font-size: var(--t-sm); }
+.addrreq__offer { display: inline-flex; align-items: center; gap: 4px; justify-self: start; padding: 2px var(--s2); border-radius: var(--r-pill); background: var(--warn-soft); color: var(--warn); font-size: var(--t-xs); font-weight: var(--w-bold); }
+.addrreq__btns { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: 6px; }
+.addrreq__state { margin-top: 4px; font-size: var(--t-sm); color: var(--text-dim); }
+.addrreq--accepted .addrreq__state { color: var(--ok); }
+.addrreq--declined .addrreq__state { color: var(--danger, var(--warn)); }
+.addrreq__open { justify-self: start; font-size: var(--t-xs); color: var(--text-dim); }

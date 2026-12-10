@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import type { OrderShipTo } from '@shared/shipping';
+import { addressAskOpensAt, type OrderShipTo } from '@shared/shipping';
 import { VALUE_LABEL_NAMES } from '@shared/customers';
 import { ApiRequestError, api, type CustomerPage, type PartyRef } from '../api';
 import { formatDate, formatMoney, timeAgo } from '../format';
@@ -81,40 +81,60 @@ function OrderCard({ row, onClose }: { row: History; onClose: () => void }) {
  * One tap: a message to the buyer asking for a delivery address for all these
  * orders, and each order marked as asked, so the buyer's order page asks too.
  */
-function AskAddress({ rows, handle, name }: { rows: History[]; handle: string | null; name: string }) {
+function AskAddress({ rows, buyerId, storeId, handle, name }: {
+  rows: History[]; buyerId: string; storeId: string; handle: string | null; name: string;
+}) {
   const asked = rows.map((row) => row.addressAskedAt).filter(Boolean).sort().at(-1) ?? null;
   const [sentAt, setSentAt] = useState<string | null>(asked);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const first = name.split(' ')[0] || name;
+  // One request at a time: a second waits until they have had a day to answer.
+  const opensAt = addressAskOpensAt(sentAt ? { askedAt: sentAt, confirmedAt: null } : null);
   const ask = async () => {
-    if (!handle || !rows[0]) return;
     setBusy(true);
     setError(null);
-    const items = rows.map((row) => `- ${row.itemName}`).join('\n');
-    const text = rows.length === 1
-      ? `Hi ${first}, I need a delivery address to ship your order:\n${items}\n\nOpen the order and pick or add an address, please.`
-      : `Hi ${first}, I need a delivery address to ship your ${rows.length} orders:\n${items}\n\nSave an address in Shipping details and all of them take it, or pick one on each order.`;
     try {
-      await api.messageAboutOrder(handle, text, rows[0].orderId);
-      await Promise.all(rows.map((row) => api.addressCheck(row.orderId, 'ask').catch(() => null)));
-      setSentAt(new Date().toISOString());
+      const answer = await api.askCustomerAddress(buyerId, storeId);
+      setSentAt(answer.askedAt);
     } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : 'The message did not send. Try again.');
+      if (err instanceof ApiRequestError && err.code === 'asked_recently' && typeof err.detail?.askedAt === 'string') {
+        setSentAt(err.detail.askedAt);
+      } else {
+        setError(err instanceof ApiRequestError ? err.message : 'The message did not send. Try again.');
+      }
     } finally {
       setBusy(false);
     }
   };
+  if (opensAt) {
+    return (
+      <div className="custpop__ask">
+        <small className="custpop__asked">
+          <Icon name="check" size={12} /> Asked {timeAgo(sentAt!)} · waiting for {first}. You can remind them {timeUntil(opensAt)}.
+        </small>
+      </div>
+    );
+  }
   return (
     <div className="custpop__ask">
-      {sentAt && <small className="custpop__asked"><Icon name="check" size={12} /> Asked {timeAgo(sentAt)}</small>}
-      <button type="button" className="btn btn--sm custpop__askbtn" disabled={busy || !handle} onClick={() => void ask()}>
+      {sentAt && <small className="custpop__asked"><Icon name="check" size={12} /> Asked {timeAgo(sentAt)} - no answer yet</small>}
+      <button type="button" className="btn btn--sm custpop__askbtn" disabled={busy || !handle} onClick={() => void ask()}
+        title={handle ? undefined : 'This buyer has no handle to message yet.'}>
         <Icon name="message" size={14} />
-        {busy ? 'Asking…' : sentAt ? 'Ask again' : rows.length === 1 ? `Ask ${first} for the address` : `Ask ${first} for the address (${rows.length} orders)`}
+        {busy ? 'Asking…' : sentAt ? `Remind ${first}` : 'Ask'}
       </button>
       {error && <small className="custpop__askerr" role="alert">{error}</small>}
     </div>
   );
+}
+
+/** "in 5 hours", "in 40 minutes": how long until a time a little ahead. */
+function timeUntil(iso: string): string {
+  const minutes = Math.max(1, Math.round((Date.parse(iso) - Date.now()) / 60_000));
+  if (minutes < 60) return `in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
+  const hours = Math.round(minutes / 60);
+  return `in ${hours} ${hours === 1 ? 'hour' : 'hours'}`;
 }
 
 /**
@@ -240,8 +260,17 @@ export function CustomerPopup({ buyerId, storeId, name, shipTo, onClose }: {
             <div className="custpop__figs">
               <div className="custpop__fig">
                 <span className="custpop__figicon" aria-hidden="true"><Icon name="bag" size={14} /></span>
-                <b>{data.orders}</b>
-                <small>{data.orders === 1 ? 'Order' : 'Orders'} with you</small>
+                {active.length > 0 ? (
+                  <>
+                    <b>{active.length}</b>
+                    <small>Active {active.length === 1 ? 'order' : 'orders'} with {activePieces} {activePieces === 1 ? 'item' : 'items'}</small>
+                  </>
+                ) : (
+                  <>
+                    <b>{data.orders}</b>
+                    <small>{data.orders === 1 ? 'Order' : 'Orders'} with you</small>
+                  </>
+                )}
               </div>
               <div className="custpop__fig">
                 <span className="custpop__figicon" aria-hidden="true"><Icon name="wallet" size={14} /></span>
@@ -278,15 +307,11 @@ export function CustomerPopup({ buyerId, storeId, name, shipTo, onClose }: {
 
             {active.length > 0 && (
               <section className="custpop__sec" aria-label="Active orders">
-                <h3 className="custpop__activehead">
-                  <span><b>{active.length}</b> active {active.length === 1 ? 'order' : 'orders'}</span>
-                  <span className="custpop__dot" aria-hidden="true">·</span>
-                  <span><b>{activePieces}</b> {activePieces === 1 ? 'item' : 'items'}</span>
-                </h3>
+                <h3>Active orders</h3>
                 {groups.length === 1 ? (
                   <>
                     <ShipLine shipTo={groups[0]!.shipTo} count={active.length}
-                      ask={!groups[0]!.shipTo && <AskAddress rows={active} handle={handle} name={shownName} />} />
+                      ask={!groups[0]!.shipTo && <AskAddress rows={active} buyerId={buyerId} storeId={storeId} handle={handle} name={shownName} />} />
                     <ul className="custpop__orders">{active.map((row) => <OrderCard key={row.orderId} row={row} onClose={onClose} />)}</ul>
                   </>
                 ) : (
@@ -295,7 +320,7 @@ export function CustomerPopup({ buyerId, storeId, name, shipTo, onClose }: {
                     {groups.map((group) => (
                       <div key={group.key} className={`custpop__group${group.shipTo ? '' : ' is-missing'}`}>
                         <ShipLine shipTo={group.shipTo} count={group.rows.length} grouped
-                          ask={!group.shipTo && <AskAddress rows={group.rows} handle={handle} name={shownName} />} />
+                          ask={!group.shipTo && <AskAddress rows={group.rows} buyerId={buyerId} storeId={storeId} handle={handle} name={shownName} />} />
                         <ul className="custpop__orders">{group.rows.map((row) => <OrderCard key={row.orderId} row={row} onClose={onClose} />)}</ul>
                       </div>
                     ))}

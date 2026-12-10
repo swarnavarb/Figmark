@@ -22,6 +22,7 @@ const ship = await import(new URL('shipping-routes.js', fns));
 const { getRepository } = await import(new URL('api/src/data/index.js', dist));
 const { feeReminderStage } = await import(new URL('api/src/billing.js', dist));
 const S = await import(new URL('shared/shipping.js', dist));
+const { threadIdFor } = await import(new URL('shared/handles.js', dist));
 const { DEMO_EMAIL, DEMO_PASSWORD } = fixtures;
 
 const ctx = { error: () => {}, log: () => {}, warn: () => {}, info: () => {} };
@@ -176,6 +177,112 @@ await check('an open order with no address takes the first address saved, and an
   const after = await repository.getOrder(bare.id);
   assert.equal(after.shipTo.locality, 'Koramangala');
   assert.ok(after.addressCheck.confirmedAt, 'the shop\'s question is answered');
+});
+
+console.log('asking for an address, and an offer that ties orders together');
+
+const kiranMade = await signup(req({
+  body: { acceptTerms: true, displayName: 'Kiran Das', email: 'kiran.ship@figmark.example', phone: '+919000071377', password: 'longenough1' },
+}), ctx);
+assert.equal(kiranMade.status, 201, JSON.stringify(kiranMade.jsonBody));
+const kiran = { id: kiranMade.jsonBody.user.id, headers: { authorization: `Bearer ${kiranMade.jsonBody.token}` } };
+{
+  // A handle, so the shop can write to them.
+  const person = await repository.getUserById(kiran.id);
+  if (!person.username) await repository.updateUser({ ...person, username: 'kiran_ship' });
+}
+const tiedOffer = [{ offerId: 'off_ship', kind: 'free_shipping', label: 'Free shipping', savedMinor: 9_000 }];
+const kOrders = [];
+for (const [id, itemName] of [['ord_ship_k1', 'Gojo figure'], ['ord_ship_k2', 'Sukuna figure']]) {
+  kOrders.push(await repository.createOrder({
+    ...structuredClone(base), id, itemName, quantity: 1, buyerId: kiran.id, sellerId: shop.id, lotId: base.lotId,
+    status: 'accepted', placedAt: new Date().toISOString(), unitPriceMinor: 40_000, shipTo: null,
+    checkpoints: {}, shipment: null, completedAt: null, addressCheck: null, addressChange: null, appliedOffers: tiedOffer,
+  }));
+}
+
+await check('the shop asks once for an address: one message listing every active order, with a button to Shipping details', async () => {
+  const asked = await ship.addressAskRoute(req({ method: 'POST', headers: shop.headers, params: { buyerId: kiran.id } }), ctx);
+  assert.equal(asked.status, 200, JSON.stringify(asked.jsonBody));
+  assert.equal(asked.jsonBody.orders, 2);
+  assert.equal(asked.jsonBody.missing, 2);
+  for (const row of kOrders) assert.ok((await repository.getOrder(row.id)).addressCheck.askedAt, 'each order is marked asked');
+  const me = await repository.getUserById(shop.id);
+  const thread = (await repository.listMessages(threadIdFor(me.sellerProfile.username.toLowerCase(), (await repository.getUserById(kiran.id)).username)));
+  const sent = thread.at(-1);
+  assert.ok(sent, 'the message is in their chat');
+  assert.deepEqual(sent.link, { href: '/shipping', label: 'Update shipping address' });
+  assert.match(sent.body, /Gojo figure/);
+  assert.match(sent.body, /Sukuna figure/);
+  assert.match(sent.body, /open that order and change the address there/);
+});
+
+await check('asking again while the first is unanswered is refused, by the customer route and the order route', async () => {
+  const again = await ship.addressAskRoute(req({ method: 'POST', headers: shop.headers, params: { buyerId: kiran.id } }), ctx);
+  assert.equal(again.status, 429);
+  assert.equal(again.jsonBody.error, 'asked_recently');
+  assert.ok(again.jsonBody.opensAt > again.jsonBody.askedAt);
+  const perOrder = await ship.addressCheckRoute(req({ method: 'POST', headers: shop.headers, params: { id: kOrders[0].id }, body: { action: 'ask' } }), ctx);
+  assert.equal(perOrder.status, 429);
+  const buyerAsks = await ship.addressAskRoute(req({ method: 'POST', headers: kiran.headers, params: { buyerId: kiran.id } }), ctx);
+  assert.equal(buyerAsks.status, 403);
+  assert.equal(S.addressAskOpensAt({ askedAt: new Date(Date.now() - S.ADDRESS_ASK_GAP_MS - 1000).toISOString(), confirmedAt: null }), null, 'a day later they may remind');
+});
+
+let kHome; let kWork;
+await check('saving an address answers the ask on every order', async () => {
+  const added = await ship.addressesRoute(req({ method: 'POST', headers: kiran.headers, body: home({ name: 'Kiran Das', phone: '+919000071377', locality: 'HSR Layout', pincode: '560102' }) }), ctx);
+  assert.equal(added.status, 201);
+  assert.equal(added.jsonBody.filled, 2);
+  kHome = added.jsonBody.address.id;
+  const work = await ship.addressesRoute(req({ method: 'POST', headers: kiran.headers, body: home({ label: 'Office', name: 'Kiran Das', phone: '+919000071377', locality: 'Bellandur', pincode: '560103' }) }), ctx);
+  kWork = work.jsonBody.address.id;
+  const nothing = await ship.addressAskRoute(req({ method: 'POST', headers: shop.headers, params: { buyerId: kiran.id } }), ctx);
+  assert.equal(nothing.status, 409, 'nothing left to ask');
+});
+
+await check('free shipping on items shipping together: moving one is refused with the reason, and asked of the shop instead', async () => {
+  const moved = await ship.orderShipToRoute(req({ method: 'POST', headers: kiran.headers, params: { id: kOrders[0].id }, body: { addressId: kWork } }), ctx);
+  assert.equal(moved.status, 409);
+  assert.equal(moved.jsonBody.error, 'offer_together');
+  assert.deepEqual(moved.jsonBody.offers, ['Free shipping']);
+  assert.deepEqual(moved.jsonBody.together, ['Sukuna figure']);
+  const asked = await ship.shipToRequestRoute(req({ method: 'POST', headers: kiran.headers, params: { id: kOrders[0].id }, body: { addressId: kWork } }), ctx);
+  assert.equal(asked.status, 200, JSON.stringify(asked.jsonBody));
+  assert.equal(asked.jsonBody.addressChange.status, 'pending');
+  const twice = await ship.shipToRequestRoute(req({ method: 'POST', headers: kiran.headers, params: { id: kOrders[0].id }, body: { addressId: kWork } }), ctx);
+  assert.equal(twice.status, 409, 'one request at a time');
+  const card = (await repository.listMessages(asked.jsonBody.thread)).at(-1);
+  assert.equal(card.from.userId, kiran.id);
+  assert.equal(card.addressChange.orderId, kOrders[0].id);
+  assert.deepEqual(card.addressChange.offers, ['Free shipping']);
+  assert.equal((await repository.getOrder(kOrders[0].id)).shipTo.addressId, kHome, 'nothing moves until the shop answers');
+});
+
+await check('the shop says no: the address stays and the buyer is told; asked again, yes moves it', async () => {
+  const buyerDecides = await ship.shipToDecideRoute(req({ method: 'POST', headers: kiran.headers, params: { id: kOrders[0].id }, body: { accept: true } }), ctx);
+  assert.equal(buyerDecides.status, 403);
+  const no = await ship.shipToDecideRoute(req({ method: 'POST', headers: shop.headers, params: { id: kOrders[0].id }, body: { accept: false } }), ctx);
+  assert.equal(no.status, 200, JSON.stringify(no.jsonBody));
+  assert.equal(no.jsonBody.addressChange.status, 'declined');
+  assert.equal((await repository.getOrder(kOrders[0].id)).shipTo.addressId, kHome);
+  const again = await ship.shipToRequestRoute(req({ method: 'POST', headers: kiran.headers, params: { id: kOrders[0].id }, body: { addressId: kWork } }), ctx);
+  assert.equal(again.status, 200);
+  const thread = again.jsonBody.thread;
+  const yes = await ship.shipToDecideRoute(req({ method: 'POST', headers: shop.headers, params: { id: kOrders[0].id }, body: { accept: true } }), ctx);
+  assert.equal(yes.status, 200);
+  assert.equal(yes.jsonBody.shipTo.addressId, kWork);
+  assert.equal(yes.jsonBody.shipTo.locality, 'Bellandur');
+  const last = (await repository.listMessages(thread)).at(-1);
+  assert.equal(last.from.userId, shop.id);
+  assert.match(last.body, /Yes, I can do that/);
+  const late = await ship.shipToDecideRoute(req({ method: 'POST', headers: shop.headers, params: { id: kOrders[0].id }, body: { accept: false } }), ctx);
+  assert.equal(late.status, 409, 'an answered request cannot be answered twice');
+});
+
+await check('joining the other items where they already go needs nobody\'s say-so', async () => {
+  const join = await ship.orderShipToRoute(req({ method: 'POST', headers: kiran.headers, params: { id: kOrders[1].id }, body: { addressId: kWork } }), ctx);
+  assert.equal(join.status, 200, JSON.stringify(join.jsonBody));
 });
 
 console.log('where orders come from');

@@ -8,7 +8,7 @@ import type { CostStep, ItemCostSheet, ProfitTemplate, SavedCalc } from './profi
 import type { DealState } from './deals.js';
 import type { DeliveryEta } from './delivery-eta.js';
 import type { ViewLog } from './seller-data.js';
-import type { OrderShipTo, ShippingAddress } from './shipping.js';
+import type { AddressChangeRequest, OrderShipTo, ShippingAddress } from './shipping.js';
 import type { CoachLog } from './coach-log.js';
 import type { CoachPrefs } from './coach-prefs.js';
 import type { NotificationCategory } from './notifications.js';
@@ -2144,6 +2144,12 @@ export interface Order extends BaseDocument {
    */
   addressCheck?: { askedAt: string; askedBy: string; confirmedAt: string | null } | null;
   /**
+   * The buyer asking to send this order somewhere else while an offer on it
+   * (free shipping, money off on several) depends on it shipping with their
+   * other items. The shop says yes or no in the chat; yes moves the address.
+   */
+  addressChange?: AddressChangeRequest | null;
+  /**
    * The pieces of a listing sold piece by piece that this order bought,
    * snapshotted with their prices. Quantity is then 1 and the unit price the
    * pieces' sum; the platform fee is charged on each piece's own price.
@@ -3884,6 +3890,22 @@ export interface Message extends BaseDocument {
    * people cannot set it, so it cannot be used to send anyone elsewhere.
    */
   link?: MessageLink | null;
+  /**
+   * A buyer asking the shop to send one order to another address, with Yes
+   * and No for the shop. Written by Figmark, never by the sender; `state` is
+   * read from the order when the thread is read.
+   */
+  addressChange?: MessageAddressChange | null;
+}
+
+export interface MessageAddressChange {
+  orderId: string;
+  itemName: string;
+  /** The new address in one line. */
+  place: string;
+  /** The offers that depend on the items shipping together. */
+  offers: string[];
+  state?: 'pending' | 'accepted' | 'declined' | 'gone';
 }
 
 export interface MessageLink {

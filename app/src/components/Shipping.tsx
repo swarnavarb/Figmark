@@ -1,10 +1,11 @@
 import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  INDIAN_STATES, addressLines, defaultAddress, type AddressInput, type OrderPlaces, type OrderShipTo, type ShippingAddress,
+  INDIAN_STATES, addressLines, defaultAddress, shortPlace,
+  type AddressChangeRequest, type AddressInput, type OrderPlaces, type OrderShipTo, type ShippingAddress,
 } from '@shared/shipping';
 import { ApiRequestError, api, type AddressBook } from '../api';
-import { formatMoney } from '../format';
+import { formatMoney, timeAgo } from '../format';
 import { Icon } from './Icon';
 import { Select } from './Select';
 import { ErrorNotice, Modal } from './ui';
@@ -120,11 +121,15 @@ export function AddressText({ address, compact = false }: { address: ShippingAdd
  * Where this order goes, for the buyer: the address on it, and a way to send
  * it somewhere else until it is dispatched.
  */
-export function ShipToPicker({ orderId, shipTo, check = null, locked, onChanged }: {
+export function ShipToPicker({ orderId, shipTo, check = null, change = null, offers = [], locked, onChanged }: {
   orderId: string;
   shipTo: OrderShipTo | null | undefined;
   /** The shop asking whether this address can be shipped to, and the answer. */
   check?: { askedAt: string; confirmedAt: string | null } | null;
+  /** The buyer's request to send it elsewhere, while an offer ties it to other items. */
+  change?: AddressChangeRequest | null;
+  /** Offers on this order that come from buying several items together. */
+  offers?: string[];
   /** Dispatched or closed: shown, not changed. */
   locked: boolean;
   onChanged: (next: OrderShipTo | null) => void;
@@ -133,7 +138,12 @@ export function ShipToPicker({ orderId, shipTo, check = null, locked, onChanged 
   const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /* The shop's offer needs these items to ship together: moving one is asked, not done. */
+  const [tied, setTied] = useState<{ address: ShippingAddress; offers: string[]; together: string[]; shop: string } | null>(null);
+  const [requested, setRequested] = useState<AddressChangeRequest | null>(null);
   useEffect(() => { void api.addresses().then(setBook).catch(() => undefined); }, []);
+  const request = requested ?? change;
+  const pending = request?.status === 'pending' ? request : null;
 
   // A checkout with no address yet: it will take the default when placed.
   const shown: ShippingAddress | OrderShipTo | null = shipTo ?? defaultAddress(book?.addresses);
@@ -145,7 +155,33 @@ export function ShipToPicker({ orderId, shipTo, check = null, locked, onChanged 
       onChanged(answer.shipTo);
       setChoosing(false);
     } catch (err) {
-      setError(message(err, 'Could not change the address.'));
+      if (err instanceof ApiRequestError && err.code === 'offer_together') {
+        const detail = err.detail ?? {};
+        setTied({
+          address,
+          offers: Array.isArray(detail.offers) ? detail.offers.map(String) : offers,
+          together: Array.isArray(detail.together) ? detail.together.map(String) : [],
+          shop: typeof detail.shop === 'string' ? detail.shop : 'the shop',
+        });
+      } else {
+        setError(message(err, 'Could not change the address.'));
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const askShop = async () => {
+    if (!tied) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const answer = await api.shipToRequest(orderId, tied.address.id);
+      setRequested(answer.addressChange ?? null);
+      setTied(null);
+      setChoosing(false);
+    } catch (err) {
+      setError(message(err, 'The request did not send. Try again.'));
     } finally {
       setBusy(false);
     }
@@ -214,9 +250,54 @@ export function ShipToPicker({ orderId, shipTo, check = null, locked, onChanged 
       {!shipTo && shown && !locked && <small className="muted">Your default address - it goes on the order when you pay.</small>}
       {locked && shipTo && <small className="muted">Dispatched to this address.</small>}
       {!locked && check?.confirmedAt && <small className="shipcheck shipcheck--ok"><Icon name="check" size={13} /> You confirmed this address for the shop.</small>}
+      {!locked && pending && (
+        <p className="shipreq" role="status">
+          <Icon name="bell" size={14} />
+          <span>You asked the shop to send this to <b>{pending.shipTo.label}</b> ({shortPlace(pending.shipTo)}) {timeAgo(pending.requestedAt)}. It changes if they say yes - <Link to="/messages">see the chat</Link>.</span>
+        </p>
+      )}
+      {!locked && request?.status === 'declined' && request.decidedAt && (
+        <p className="shipreq shipreq--no"><Icon name="close" size={14} /> <span>The shop could not send it to {request.shipTo.label} on its own, so it stays here.</span></p>
+      )}
+      {!locked && request?.status === 'accepted' && request.decidedAt && (
+        <p className="shipreq shipreq--ok"><Icon name="check" size={14} /> <span>The shop agreed to send it to {request.shipTo.label} on its own.</span></p>
+      )}
       {choosing && book && (
-        <Modal title="Deliver this order to" onClose={() => setChoosing(false)}>
+        <Modal title={tied ? 'This order has an offer' : 'Deliver this order to'} onClose={() => { setChoosing(false); setTied(null); }}>
+          {tied ? (
+            <div className="stack offeralert">
+              <div className="offeralert__head" role="alert">
+                <span className="offeralert__icon" aria-hidden="true"><Icon name="tag" size={18} /></span>
+                <p>
+                  <b>{tied.offers.join(' and ')}</b> on this order comes from buying it with your other {tied.together.length === 1 ? 'item' : 'items'} from {tied.shop}, shipped together.
+                  Sending it to {tied.address.label} splits the parcel, so it is the shop's call.
+                </p>
+              </div>
+              {tied.together.length > 0 && (
+                <ul className="offeralert__list" aria-label="Ships together with">
+                  {tied.together.map((name) => <li key={name}><Icon name="box" size={13} /> {name}</li>)}
+                </ul>
+              )}
+              <div className="offeralert__msg">
+                <small>We will send the shop this message, with Yes and No for them to answer:</small>
+                <p>Hi, could you send this order to a different address, on its own? {tied.address.label}: {shortPlace(tied.address)}.
+                  I know {tied.offers.join(' and ')} came from buying these items together. Is that still possible?</p>
+              </div>
+              <p className="muted offeralert__note">Nothing changes until they say yes. If they say no, the order keeps its address and its offer.</p>
+              {error && <ErrorNotice message={error} />}
+              <div className="offeralert__btns">
+                <button type="button" className="btn" disabled={busy} onClick={() => void askShop()}>
+                  <Icon name="message" size={15} /> {busy ? 'Sending…' : 'Ask the shop'}
+                </button>
+                <button type="button" className="btn btn--quiet" disabled={busy} onClick={() => setTied(null)}>Keep it here</button>
+              </div>
+            </div>
+          ) : (
           <div className="stack">
+            {offers.length > 0 && (
+              <p className="offeralert__hint"><Icon name="tag" size={14} /> {offers.join(' and ')} on this order needs it to ship with your other items. Another address is the shop's call.</p>
+            )}
+            {pending && <p className="offeralert__hint"><Icon name="bell" size={14} /> Waiting for the shop to answer your request for {pending.shipTo.label}.</p>}
             {error && <ErrorNotice message={error} />}
             {book.addresses.map((address) => {
               const on = shipTo ? shipTo.addressId === address.id : address.isDefault;
@@ -233,6 +314,7 @@ export function ShipToPicker({ orderId, shipTo, check = null, locked, onChanged 
             })}
             <Link to="/shipping" className="btn btn--quiet">Manage addresses</Link>
           </div>
+          )}
         </Modal>
       )}
     </section>
