@@ -3960,18 +3960,18 @@ function OrderRow({
           aria-label={`Update tracking for ${row.buyer.name} - opens the lot at this order`}>
           <span className="ocard__track-icon" aria-hidden="true">📍</span>
           <span className="ocard__track-text">
-            <b>Update tracking for customers</b>
+            <b>Update tracking for customer</b>
             {row.routeStep && <small>Step {Math.min(row.routeStep.at + 1, row.routeStep.of)} of {row.routeStep.of} · on the lot</small>}
           </span>
           <Icon name="right" size={14} />
         </Link>
       ) : (
         <button type="button" className="ocard__track ocard__track--file" disabled={busy} onClick={onFile}
-          aria-label="Add this order to a lot to enable tracking for customers">
+          aria-label="Add this order to a lot to enable tracking for its customer">
           <span className="ocard__track-icon" aria-hidden="true">📦</span>
           <span className="ocard__track-text">
             <b>Add to a lot</b>
-            <small>Enable tracking for customers</small>
+            <small>Enable tracking for customer</small>
           </span>
           <Icon name="right" size={14} />
         </button>
