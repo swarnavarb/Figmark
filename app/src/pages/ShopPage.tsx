@@ -3953,7 +3953,7 @@ function OrderRow({
 
       {/* Tracking is never pressed on this list: it is updated on the lot,
           where every order riding it sits together. Not in one yet, adding it
-          is what turns tracking on for the buyer; in one, this opens the lot
+          is what turns tracking on for the customer; in one, this opens the lot
           scrolled to this very order. */}
       {working && !row.inHand && (lotHref ? (
         <Link to={lotHref} state={{ focusOrder: row.id }} className="ocard__track ocard__track--update"
@@ -3967,11 +3967,11 @@ function OrderRow({
         </Link>
       ) : (
         <button type="button" className="ocard__track ocard__track--file" disabled={busy} onClick={onFile}
-          aria-label="Add this order to a lot to enable tracking for buyers">
+          aria-label="Add this order to a lot to enable tracking for customers">
           <span className="ocard__track-icon" aria-hidden="true">📦</span>
           <span className="ocard__track-text">
             <b>Add to a lot</b>
-            <small>Enable tracking for buyers</small>
+            <small>Enable tracking for customers</small>
           </span>
           <Icon name="right" size={14} />
         </button>
