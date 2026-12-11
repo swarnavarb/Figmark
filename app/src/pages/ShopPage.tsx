@@ -3902,29 +3902,16 @@ function OrderRow({
       {/* Where the item itself is - read off its own presses, never the
           lot's, so an order not yet checked in never reads as received. The
           lot it rides is named on the bottom row, by Open. */}
-      {!row.inHand && !inLot && (lotHref || !isClosed(row)) && (
-        <div className="ocard__chips">
-          {lotHref
-            ? (() => {
-              const where = itemWhere(row);
-              return where && (
-                <span className={`ocard__chip ocard__chip--${where.done ? 'ok' : 'none'}`}>
-                  <span className="ocard__chipname">{where.done ? '✓' : '⏳'} {where.text}</span>
-                </span>
-              );
-            })()
-            : (
-              /* Not in a lot is the one gap that stalls everything after the
-                 warehouse, so it asks to be fixed rather than sitting as a chip. */
-              <button type="button" className="lot-alert" onClick={onFile}
-                aria-label="Not in a lot yet - add this order to a lot">
-                <span className="lot-alert__icon" aria-hidden="true">!</span>
-                <span className="lot-alert__text"><b>Not in a lot</b> · Add to a lot</span>
-                <Icon name="right" size={13} />
-              </button>
-            )}
-        </div>
-      )}
+      {!row.inHand && !inLot && lotHref && (() => {
+        const where = itemWhere(row);
+        return where && (
+          <div className="ocard__chips">
+            <span className={`ocard__chip ocard__chip--${where.done ? 'ok' : 'none'}`}>
+              <span className="ocard__chipname">{where.done ? '✓' : '⏳'} {where.text}</span>
+            </span>
+          </div>
+        );
+      })()}
 
       {proofOpen && row.claim && (
         <PaymentProofModal reference={row.claim.reference} claim={row.claim} currency={row.currency} onClose={() => setProofOpen(false)} />
@@ -3964,21 +3951,31 @@ function OrderRow({
         </div>
       )}
 
-      {/* In a lot: the route's buttons and the lot's moves, one after another. */}
-      {working && row.serial && row.serial.length > 0 && (
-        <SerialButtons fold
-          buttons={row.serial}
-          busy={busy}
-          who={{ itemName: row.itemName, buyerName: row.buyer.name }}
-          onItem={(key, on) => {
-            const button = row.serial!.find((entry) => entry.kind === 'item' && entry.key === key);
-            onPress({ checkpoint: key, label: button?.label ?? key, step: button?.step ?? key }, on);
-          }}
-          onLot={onLotTracking}
-          orderLink={{ to: `/order/${row.id}`, state: linkState }}
-          stepOf={row.routeStep}
-        />
-      )}
+      {/* Tracking is never pressed on this list: it is updated on the lot,
+          where every order riding it sits together. Not in one yet, adding it
+          is what turns tracking on for the buyer; in one, this opens the lot
+          scrolled to this very order. */}
+      {working && !row.inHand && (lotHref ? (
+        <Link to={lotHref} state={{ focusOrder: row.id }} className="ocard__track ocard__track--update"
+          aria-label={`Update tracking for ${row.buyer.name} - opens the lot at this order`}>
+          <span className="ocard__track-icon" aria-hidden="true">📍</span>
+          <span className="ocard__track-text">
+            <b>Update tracking for customers</b>
+            {row.routeStep && <small>Step {Math.min(row.routeStep.at + 1, row.routeStep.of)} of {row.routeStep.of} · on the lot</small>}
+          </span>
+          <Icon name="right" size={14} />
+        </Link>
+      ) : (
+        <button type="button" className="ocard__track ocard__track--file" disabled={busy} onClick={onFile}
+          aria-label="Add this order to a lot to enable tracking for buyers">
+          <span className="ocard__track-icon" aria-hidden="true">📦</span>
+          <span className="ocard__track-text">
+            <b>Add to a lot</b>
+            <small>Enable tracking for buyers</small>
+          </span>
+          <Icon name="right" size={14} />
+        </button>
+      ))}
 
       {/* Inside its lot: its photos. Ready to dispatch is on its customer's strip. */}
       {inLot && (
@@ -3993,7 +3990,7 @@ function OrderRow({
             same button its timeline shows. The two that tell the buyer
             something (dispatched, delivered) open the order, where they ask
             for the courier or a confirmation first. */}
-        {working && !row.serial && row.next && (LAST_MILE.has(row.next.checkpoint) ? (
+        {working && row.inHand && !row.serial && row.next && (LAST_MILE.has(row.next.checkpoint) ? (
           <Link to={orderLink} state={{ ...linkState, act: row.next.checkpoint }} className="ocard__next"
             aria-label={`${row.next.label} - opens the order to confirm`}>
             <span aria-hidden="true">⚡</span> {row.next.label}
@@ -4005,10 +4002,7 @@ function OrderRow({
             <span aria-hidden="true">⚡</span> {row.next.label}
           </button>
         ))}
-        {working && !row.serial && !row.next && row.waitingOnLot && (
-          <span className="ocard__wait">🚢 Moves with the lot</span>
-        )}
-        {/* Adding it to a lot is the alert above, not a small button here. */}
+        {/* Adding it to a lot is the tracking button above, not a small button here. */}
         {lotHref && !inLot && (
           <Link to={lotHref} className="ocard__lot" title={row.lotStep ? `Lot now: ${row.lotStep}` : undefined}>
             📦 {lotTag(row)}
