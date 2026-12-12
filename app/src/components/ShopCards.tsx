@@ -3,7 +3,7 @@ import { Fragment, useEffect, useRef, useState, type MouseEvent, type ReactNode 
 import { Link, useNavigate } from 'react-router-dom';
 import { tagKey, tagSlug } from '@shared/shop-tags';
 import { SHOP_NAME_MAX } from '@shared/storefront';
-import { api, type ShopCard } from '../api';
+import { api, lastRead, type ShopCard } from '../api';
 import { warmPage } from '../pageLoaders';
 import { streetMode } from '../streetMode';
 import { startStreetLoops, useStreetPower } from './streetPower';
@@ -489,7 +489,8 @@ export function ShopStrip({ title, sub, eyebrow, band = false, shops }: {
  * foot of every shop's page - change it here and both change.
  */
 export function useShopsForYou(): ShopCard[] | null {
-  const [shops, setShops] = useState<ShopCard[] | null>(null);
+  // Last shown this visit, drawn at once on coming back while they are asked again.
+  const [shops, setShops] = useState<ShopCard[] | null>(() => lastRead<{ shops: ShopCard[] }>('/shops/for-you')?.shops ?? null);
   useEffect(() => {
     let live = true;
     void api.shopsForYou().then((result) => { if (live) setShops(result.shops); }).catch(() => { if (live) setShops([]); });
