@@ -248,6 +248,66 @@ export function matchesSearch(listing: SearchShape, term: string): boolean {
 }
 
 /**
+ * How many typos a search word may carry and still find what it meant: none
+ * for short words, where one slip is a different word ("cat" and "car"), one
+ * from four letters, two from eight.
+ */
+function typosAllowed(word: string): number {
+  return word.length < 4 ? 0 : word.length < 8 ? 1 : 2;
+}
+
+/**
+ * Whether `a` is within `max` edits (insert, delete, swap a letter, or swap
+ * two neighbours) of `b`. Gives up as soon as no cell of a row is within
+ * reach, so a long word that is nothing alike costs a row or two.
+ */
+function withinEdits(a: string, b: string, max: number): boolean {
+  if (Math.abs(a.length - b.length) > max) return false;
+  let before: number[] = [];
+  let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i += 1) {
+    const current = [i];
+    let best = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      let cell = Math.min(previous[j]! + 1, current[j - 1]! + 1, previous[j - 1]! + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) cell = Math.min(cell, before[j - 2]! + 1);
+      current.push(cell);
+      best = Math.min(best, cell);
+    }
+    if (best > max) return false;
+    before = previous;
+    previous = current;
+  }
+  return previous[b.length]! <= max;
+}
+
+/**
+ * Whether a listing answers a search term typed with a slip or two -
+ * "godzila" for Godzilla, "nendroid" for Nendoroid.
+ *
+ * Every word still has to be found, as in matchesSearch; a word is found when
+ * it appears outright, or is a few edits from a word in the title,
+ * description, category or a tag, or from the start of one (so a half-typed
+ * "godzil" still finds "godzilla"). Only asked once the exact search found
+ * nothing, over a capped slice of the catalogue, so it runs in JavaScript on
+ * both stores rather than in SQL.
+ */
+export function matchesSearchLoosely(listing: SearchShape, term: string): boolean {
+  const words = searchWords(term);
+  if (words.length === 0) return true;
+  const fields = [listing.title, listing.description, listing.category, ...listing.tags].map((field) => field.toLowerCase());
+  const tokens = [...new Set(fields.flatMap((field) => field.split(/[^\p{L}\p{N}]+/u)).filter(Boolean))];
+  return words.every((word) => {
+    if (fields.some((field) => field.includes(word))) return true;
+    const max = typosAllowed(word);
+    if (max === 0) return false;
+    return tokens.some((token) => withinEdits(word, token, max)
+      || (token.length > word.length && withinEdits(word, token.slice(0, word.length), max)));
+  });
+}
+
+/**
  * The lowest price an item may be listed at, in paise: one rupee.
  *
  * Nothing is listed for nothing. A price that rounds to zero rupees on the
