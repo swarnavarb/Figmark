@@ -123,16 +123,23 @@ function headerHeight(): number {
 function anchorNow(): Spot {
   const y = window.scrollY;
   const top = headerHeight() + 12;
-  // Down the middle of the screen, a few points, till one lands inside a card with an id.
+  // A few points down the screen, and across it - the middle of a two-column
+  // grid is the gap between its cards - till one lands inside a card with an id.
+  const across = [0.5, 0.25, 0.75].map((x) => window.innerWidth * x);
   for (const dy of [0, 40, 100, 180]) {
-    let node = document.elementFromPoint(window.innerWidth / 2, top + dy) as HTMLElement | null;
-    while (node && node !== document.body) {
-      // Not the app's own mount point, nor anything that is the whole page:
-      // its top is the page's top, and anchoring to it is scrolling to zero.
-      if (node.id && node.id !== 'root' && node.getBoundingClientRect().top + window.scrollY > 1 && !node.closest('.nav, .tabbar, footer')) {
-        return { y, id: node.id, off: node.getBoundingClientRect().top };
+    for (const x of across) {
+      let node = document.elementFromPoint(x, top + dy) as HTMLElement | null;
+      while (node && node !== document.body) {
+        // Not the app's own mount point, nor anything that is the whole page
+        // (<main id="main">): its top hardly moves when what is above the
+        // spot grows, so anchoring to it is no better than the number.
+        const box = node.getBoundingClientRect();
+        if (node.id && node.id !== 'root' && box.height < window.innerHeight * 2
+          && box.top + window.scrollY > 1 && !node.closest('.nav, .tabbar, footer')) {
+          return { y, id: node.id, off: box.top };
+        }
+        node = node.parentElement;
       }
-      node = node.parentElement;
     }
   }
   return { y };

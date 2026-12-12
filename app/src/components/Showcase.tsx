@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { useNow } from '../clock';
 import { Link } from 'react-router-dom';
 import { countryFlag } from '@shared/countries';
-import { ApiRequestError, api, type DropCardData, type FillingLot } from '../api';
+import { ApiRequestError, api, lastRead, type DropCardData, type FillingLot } from '../api';
 import { watchOnScreen } from '../pauseOffscreen';
 import { formatMoney } from '../format';
 import { useSession } from '../session';
@@ -215,7 +215,8 @@ function DropTicket({ drop: initial, index }: { drop: DropCardData; index: numbe
  */
 /** The drops on now and coming up, kept fresh while the page is open; null until the first answer. */
 export function useDrops(): DropCardData[] | null {
-  const [drops, setDrops] = useState<DropCardData[] | null>(null);
+  // Last shown this visit, drawn at once on coming back while they are asked again.
+  const [drops, setDrops] = useState<DropCardData[] | null>(() => lastRead<{ drops: DropCardData[] }>('/showcase/drops')?.drops ?? null);
   useEffect(() => {
     let alive = true;
     const load = () => api.drops().then((result) => alive && setDrops(result.drops)).catch(() => alive && setDrops((was) => was ?? []));
@@ -506,7 +507,7 @@ export function FillingBoxes({ lots }: { lots: FillingLot[] }) {
 
 /** The lots, loaded once for the feed; null until they answer. */
 export function useFillingLots(): FillingLot[] | null {
-  const [lots, setLots] = useState<FillingLot[] | null>(null);
+  const [lots, setLots] = useState<FillingLot[] | null>(() => lastRead<{ lots: FillingLot[] }>('/showcase/lots')?.lots ?? null);
   useEffect(() => {
     void api.fillingLots().then((result) => setLots(result.lots)).catch(() => setLots([]));
   }, []);

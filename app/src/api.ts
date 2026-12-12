@@ -169,6 +169,37 @@ const reads = new Map<string, { at: number; promise: Promise<unknown>; warm?: bo
 /** Set while warmReads is starting its reads, so request() files them as warm. */
 let warming = false;
 
+/**
+ * The last answer each read got, kept for the rest of the visit.
+ *
+ * Going back to a screen used to draw its skeleton and ask everything again:
+ * back from an item, the catalogue sat empty for seconds on a phone while its
+ * grid, drops and shops came back. A screen that has been drawn before now
+ * starts from what it showed last (lastRead) and asks again behind it, so
+ * back is instant and the answer still ends up current. Writes leave these
+ * alone - the screen's own fresh read replaces them a moment later - except
+ * signing in or out, after which another person's answers must not show.
+ */
+const ANSWERS_KEPT = 40;
+const answers = new Map<string, unknown>();
+
+function remember(path: string, promise: Promise<unknown>): void {
+  promise.then((body) => {
+    answers.delete(path);
+    answers.set(path, body);
+    // Oldest first: past the limit, the screens longest unseen go.
+    for (const key of answers.keys()) {
+      if (answers.size <= ANSWERS_KEPT) break;
+      answers.delete(key);
+    }
+  }, () => undefined);
+}
+
+/** What `path` last answered in this visit, for a screen to draw while it asks again. */
+export function lastRead<T>(path: string): T | undefined {
+  return answers.get(path) as T | undefined;
+}
+
 function forgetReads(): void {
   // Startup reads still on their way stay: they answer for before the write
   // just as their own requests would have.
@@ -206,6 +237,7 @@ export function primeStartupReads(): void {
     promise.catch(() => {
       if (reads.get(path)?.promise === promise) reads.delete(path);
     });
+    remember(path, promise);
     reads.set(path, { at, promise });
     primed.set(path, { asked: false, settle });
   }
@@ -293,6 +325,7 @@ function request<T>(path: string, init?: RequestInit): Promise<T> {
   const method = (init?.method ?? 'GET').toUpperCase();
   if (method !== 'GET') {
     forgetReads();
+    if (path.startsWith('/auth/')) answers.clear();
     const sent = send<T>(path, init);
     void sent.then(() => noteSaved(path, init?.body), () => undefined);
     return sent;
@@ -306,6 +339,7 @@ function request<T>(path: string, init?: RequestInit): Promise<T> {
     return held.promise as Promise<T>;
   }
   const promise = send<T>(path, init);
+  remember(path, promise);
   reads.set(path, { at: Date.now(), promise, warm: warming });
   // A failure is not an answer worth keeping: the next ask tries again.
   promise.catch(() => {
@@ -3230,6 +3264,14 @@ export interface ShopLoyalty {
   }[];
 }
 
+/** The catalogue's address for these filters: what api.feed asks, and what lastRead finds it under. */
+export function feedPath(params: Record<string, string | undefined>): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) if (value) query.set(key, value);
+  const suffix = query.toString();
+  return `/feed${suffix ? `?${suffix}` : ''}`;
+}
+
 export const api = {
   /* Shipping details */
   addresses: () => request<AddressBook>('/me/addresses'),
@@ -3344,12 +3386,7 @@ export const api = {
   deleteAccount: (password: string) =>
     post<{ deleted: { user: string; listings: number; lots: number; posts: number } }>('/me/delete', { password }),
 
-  feed: (params: Record<string, string | undefined>) => {
-    const query = new URLSearchParams();
-    for (const [key, value] of Object.entries(params)) if (value) query.set(key, value);
-    const suffix = query.toString();
-    return request<FeedResponse>(`/feed${suffix ? `?${suffix}` : ''}`);
-  },
+  feed: (params: Record<string, string | undefined>) => request<FeedResponse>(feedPath(params)),
 
   /** `from` is where the reader came from, counted against the item's views (never who they are). */
   listing: (id: string, ref?: string | null, from?: string | null) => {
