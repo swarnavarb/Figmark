@@ -51,11 +51,21 @@ export function useMasonry(minGap = Infinity): [(grid: HTMLElement | null) => vo
     const isFill = (el: Element) => el instanceof HTMLElement && el.dataset.masonryFill !== undefined;
     let gap = 0;
     const readGap = () => { gap = parseFloat(getComputedStyle(grid).columnGap) || 0; };
-    const fit = (el: Element) => {
-      if (!(el instanceof HTMLElement) || isFill(el)) return;
+    /**
+     * Every height read first, then every span written. One card at a time -
+     * read, write, read - made the browser lay the whole page out again for
+     * each card: drawing 72 at once (back to a feed scrolled far down) held a
+     * phone for a second and a half. A card's height does not depend on its
+     * span, so reading them all against one layout is the same answer.
+     */
+    const fit = (els: Iterable<Element>) => {
+      const cards = Array.from(els).filter((el): el is HTMLElement => el instanceof HTMLElement && !isFill(el));
       // offsetHeight ignores transforms, so a card mid entrance or hover measures true.
-      const height = el.offsetHeight;
-      el.style.gridRowEnd = height ? `span ${Math.ceil((height + gap) / TRACK)}` : '';
+      const spans = cards.map((el) => {
+        const height = el.offsetHeight;
+        return height ? `span ${Math.ceil((height + gap) / TRACK)}` : '';
+      });
+      cards.forEach((el, n) => { if (el.style.gridRowEnd !== spans[n]) el.style.gridRowEnd = spans[n]!; });
     };
 
     /** Where every column ends above each full-width child. */
@@ -100,22 +110,28 @@ export function useMasonry(minGap = Infinity): [(grid: HTMLElement | null) => vo
     const later = () => { if (!pending) pending = requestAnimationFrame(() => { pending = 0; findGaps(); }); };
 
     readGap();
-    const sizes = new ResizeObserver((entries) => { entries.forEach((entry) => fit(entry.target)); later(); });
-    const watch = (el: Element) => { if (isFill(el)) return; fit(el); sizes.observe(el); };
-    Array.from(grid.children).forEach(watch);
+    const sizes = new ResizeObserver((entries) => { fit(entries.map((entry) => entry.target)); later(); });
+    const watch = (els: Element[]) => {
+      const cards = els.filter((el) => !isFill(el));
+      fit(cards);
+      cards.forEach((el) => sizes.observe(el));
+    };
+    watch(Array.from(grid.children));
     later();
 
     const added = new MutationObserver((records) => {
+      const fresh: Element[] = [];
       records.forEach((record) => {
-        record.addedNodes.forEach((node) => { if (node instanceof Element) watch(node); });
+        record.addedNodes.forEach((node) => { if (node instanceof Element) fresh.push(node); });
         record.removedNodes.forEach((node) => { if (node instanceof Element) sizes.unobserve(node); });
       });
+      watch(fresh.filter((el) => el.isConnected));
       later();
     });
     added.observe(grid, { childList: true });
 
     // The gap is a token that changes at the phone breakpoint.
-    const resized = () => { readGap(); Array.from(grid.children).forEach(fit); later(); };
+    const resized = () => { readGap(); fit(grid.children); later(); };
     window.addEventListener('resize', resized);
 
     stop.current = () => {

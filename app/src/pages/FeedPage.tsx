@@ -17,7 +17,7 @@ import {
 } from '@shared/catalog';
 import { isTakingBookings, preOrderView } from '@shared/preorder';
 import { RARITY_LABELS, XP, dayKey, listingRarity, type ListingRarity, type RarityTier } from '@shared/quest';
-import { api, type FeedListing, type FeedResponse, type PhotoBox, type PhotoItem, type PhotoSuggestion, type ShopCard } from '../api';
+import { api, feedPath, lastRead, type FeedListing, type FeedResponse, type PhotoBox, type PhotoItem, type PhotoSuggestion, type ShopCard } from '../api';
 import { PhotoFocus, PhotoSuggestions } from '../components/PhotoFocus';
 import { ShopStrip, ShopsForYou, useShopsForYou } from '../components/ShopCards';
 import {
@@ -70,11 +70,34 @@ const NO_THINGS: FoundThing[] = [];
 /** The API's own ceiling (400 listings). */
 const CATALOG_MAX_PAGES = 4;
 
+/** What the catalogue asks the API for, for these filters and this many pages. */
+function catalogQuery(params: URLSearchParams, pages: number): Record<string, string | undefined> {
+  const get = (key: string) => params.get(key) || undefined;
+  return {
+    q: get('q'), group: get('group'), category: get('category'), condition: get('condition'),
+    type: get('type'), size: get('size'), authenticity: get('authenticity'),
+    // Mixed lots are no longer a tab; an old link to them shows everything.
+    kind: params.get('kind') === 'mixed_lot' ? undefined : get('kind'),
+    sort: get('sort') ?? 'newest', maxPrice: get('maxPrice'), minPrice: get('minPrice'),
+    minTrust: get('minTrust'), maxDays: get('maxDays'),
+    limit: pages > 1 ? String(pages * CATALOG_PAGE) : undefined,
+  };
+}
+
+/**
+ * How many pages each filtered view had asked for when it was left, so going
+ * back to it asks for as many again: the spot read last is still there.
+ */
+const pagesLeft = new Map<string, number>();
+
 export function useCatalog() {
   const [params, setParams] = useSearchParams();
-  const [data, setData] = useState<FeedResponse | null>(null);
+  // Back on a view already seen this visit, it draws what it showed then at
+  // once, and asks again behind it: no skeleton while the same grid comes back.
+  const [data, setData] = useState<FeedResponse | null>(() =>
+    params.get('photo') ? null : lastRead<FeedResponse>(feedPath(catalogQuery(params, pagesLeft.get(params.toString()) ?? 1))) ?? null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => data === null);
 
   const search = params.get('q') ?? '';
   const group = params.get('group') ?? '';
@@ -220,7 +243,7 @@ export function useCatalog() {
 
   // How many pages of the catalogue are asked for: "Show more" adds one, and
   // any change of filter starts again from the first.
-  const [pages, setPages] = useState(1);
+  const [pages, setPages] = useState(() => pagesLeft.get(params.toString()) ?? 1);
   const filters = `${search}|${group}|${category}|${condition}|${type}|${size}|${authenticity}|${kind}|${sort}|${maxPrice}|${minPrice}|${minTrust}|${maxDays}`;
   const [pagesFor, setPagesFor] = useState(filters);
   if (pagesFor !== filters) {
@@ -228,17 +251,23 @@ export function useCatalog() {
     setPages(1);
   }
   const showMore = useCallback(() => setPages((count) => Math.min(CATALOG_MAX_PAGES, count + 1)), []);
+  const viewKey = params.toString();
+  useEffect(() => {
+    if (pages > 1) pagesLeft.set(viewKey, pages);
+    else pagesLeft.delete(viewKey);
+  }, [viewKey, pages]);
 
   useEffect(() => {
     if (photoId) return;
     let cancelled = false;
+    // This render's filters: every one of them is in the list below.
+    const query = catalogQuery(params, pages);
+    // A view seen before this visit shows its last answer while this one comes.
+    const known = lastRead<FeedResponse>(feedPath(query));
+    if (known) setData(known);
     setLoading(true);
     void api
-      .feed({
-        q: search, group, category, condition, type, size, authenticity, kind, sort, maxPrice,
-        minPrice: minPrice || undefined, minTrust: minTrust || undefined, maxDays: maxDays || undefined,
-        limit: pages > 1 ? String(pages * CATALOG_PAGE) : undefined,
-      })
+      .feed(query)
       .then((result) => {
         if (cancelled) return;
         setData(result);
@@ -674,6 +703,8 @@ export function FeedPage() {
 }
 
 const PAGE = 24;
+/** How many cards each view had drawn when it was left, by its filters. */
+const drawnLeft = new Map<string, number>();
 
 /** Longest a slow section holds back the ones below it. */
 const CASCADE_WAIT_MS = 1200;
@@ -706,11 +737,22 @@ function useCascade(ready: boolean[]): boolean[] {
  * over whenever the filters change.
  */
 function useProgressive(total: number, resetKey: string) {
-  const [drawn, setDrawn] = useState(PAGE);
+  // Back on a view, as many cards as were drawn when it was left: the spot
+  // being returned to is further down than the first screenful.
+  const [drawn, setDrawn] = useState(() => drawnLeft.get(resetKey) ?? PAGE);
   const [sentinel, setSentinel] = useState<HTMLElement | null>(null);
   const totalRef = useRef(total);
   totalRef.current = total;
-  useEffect(() => setDrawn(PAGE), [resetKey]);
+  const keyRef = useRef(resetKey);
+  useEffect(() => {
+    if (keyRef.current === resetKey) return;
+    keyRef.current = resetKey;
+    setDrawn(PAGE);
+  }, [resetKey]);
+  useEffect(() => {
+    if (drawn > PAGE) drawnLeft.set(resetKey, drawn);
+    else drawnLeft.delete(resetKey);
+  }, [resetKey, drawn]);
   useEffect(() => {
     if (!sentinel) return;
     const watcher = new IntersectionObserver(([entry]) => {
@@ -910,7 +952,9 @@ export const LootCard = memo(function LootCard({ listing, priority = false }: { 
   }
 
   return (
-    <Link to={`/listing/${listing.id}`} onPointerDown={tapFx} data-masonry-id={listing.id}
+    // The id is what going back returns to (ScrollManager): the same card,
+    // even after something above it - the "you looked at" row - has grown.
+    <Link to={`/listing/${listing.id}`} onPointerDown={tapFx} data-masonry-id={listing.id} id={`feed-${listing.id}`}
       className={`qloot qloot--${tier ?? 'plain'}${listing.affiliate ? ' is-affiliate' : ''}${listing.ended ? ' is-ended' : ''}`}>
       <Thumb seed={listing.id} label={listing.title} photo={leadPhoto(listing)} className="thumb qloot__art" priority={priority}>
         {tier && <RarityRibbon tier={tier} />}
