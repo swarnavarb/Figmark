@@ -351,7 +351,7 @@ export function useCatalog() {
   return {
     params, setParams, data: photoId ? photoData : data, error, loading, setData,
     // More to come: the server said this is not every match, and there is room to ask for more.
-    canShowMore: !photoId && data?.complete === false && pages < CATALOG_MAX_PAGES, showMore,
+    canShowMore: !photoId && data?.complete === false && !data.near && pages < CATALOG_MAX_PAGES, showMore,
     search, group, category, condition, type, size, authenticity, kind, sort, maxPrice, minPrice, minTrust, maxDays,
     photo, clearPhoto, photoItems, photoRegion, pickRegion, photoSuggested, takeScan,
     toggle, chooseGroup, chooseKind, set, activeFilters,
@@ -494,7 +494,8 @@ export function FeedPage() {
   const wants = search && !photo ? searchWants(search) : null;
   const studioHits = useStudioSearch(wants === 'artist' ? search : null);
   // What has loaded is not everything there is: counts say so with a "+".
-  const more = !photo && data?.complete === false;
+  // Close matches are already every one there is: incomplete only so typing further asks again.
+  const more = !photo && data?.complete === false && !data.near;
   const counts = useMemo(() => Object.fromEntries(
     RARITY_FILTERS.map((tier) => [tier, rated.filter((listing) => listing.rarity.tier === tier).length]),
   ) as Record<RarityTier, number>, [rated]);
@@ -551,6 +552,12 @@ export function FeedPage() {
     size && { key: 'size', label: option(sizeOptions, size), clear: () => set('size', '') },
   ].filter((chip): chip is { key: string; label: string; clear: () => void } => Boolean(chip));
   const onSheet = sheetCount(values);
+  /** Anything narrowing the grid besides the words searched for. */
+  const narrowed = activeFilters > 0 || Boolean(rarityFilter) || Boolean(feedView);
+  /** Every filter off, the search kept: the way out of an empty grid. */
+  const clearEveryFilter = () => setMany({
+    ...Object.fromEntries(SHEET_KEYS.map((key) => [key, ''])), view: '', group: '', kind: '',
+  });
 
   return (
     <main className="page qfeed">
@@ -652,26 +659,46 @@ export function FeedPage() {
           {search && !photo && <AlertMe search={search} category={category} maxPrice={maxPrice} condition={condition} seen={seenCategories} />}
         </span>
       </div>
+      {search && !photo && data?.near && shown.length > 0 && (
+        <p className="qrow__near muted">No exact matches for “{search}”. Showing close matches.</p>
+      )}
 
       {!showGrid || (loading && !data) ? (
         <SkeletonGrid count={6} />
       ) : shown.length === 0 ? (
         <>
-        <EmptyState title={photo ? (photoRegion ? 'Nothing like that yet' : 'Nothing like your photo yet')
-          : rarityFilter ? `Nothing ${RARITY_LABELS[rarityFilter].toLowerCase()} right now`
-          : browsing ? 'Nothing for sale yet' : 'Nothing matches those filters'}>
-          {photo
-            ? photoRegion
+        {photo ? (
+          <EmptyState title={photoRegion ? 'Nothing like that yet' : 'Nothing like your photo yet'}>
+            {photoRegion
               ? 'Try another part of the photo, the whole photo, or search with words instead.'
-              : 'Try drawing round one thing in it, another photo, or search with words instead.'
-            : rarityFilter
-            ? 'Rarity moves with demand. Check back as things sell and fill.'
-            : search
-              ? 'Try something broader, or press “Alert me” to be told when a shop lists it.'
-              : activeFilters > 0
-                ? 'Try removing a filter.'
-                : 'Be the first to list something.'}
-        </EmptyState>
+              : 'Try drawing round one thing in it, another photo, or search with words instead.'}
+          </EmptyState>
+        ) : search ? (
+          <EmptyState icon={<Icon name="search" size={24} />}
+            title={narrowed ? `Nothing for “${search}” with those filters` : `Nothing found for “${search}”`}
+            actions={<>
+              {narrowed && <button type="button" className="btn" onClick={clearEveryFilter}>Clear filters</button>}
+              <button type="button" className={narrowed ? 'btn btn--ghost' : 'btn'} onClick={() => set('q', '')}>Clear search</button>
+            </>}>
+            {narrowed
+              ? 'It may be here without them. Clear the filters, or search for something else.'
+              : 'Check the spelling or try something broader, or press “Alert me” to be told when a shop lists it.'}
+          </EmptyState>
+        ) : narrowed ? (
+          rarityFilter && activeFilters === 0 && !feedView ? (
+            <EmptyState title={`Nothing ${RARITY_LABELS[rarityFilter].toLowerCase()} right now`}
+              actions={<button type="button" className="btn btn--ghost" onClick={clearEveryFilter}>Show everything</button>}>
+              Rarity moves with demand. Check back as things sell and fill.
+            </EmptyState>
+          ) : (
+            <EmptyState title="Nothing matches those filters"
+              actions={<button type="button" className="btn" onClick={clearEveryFilter}>Clear filters</button>}>
+              Try removing a filter, or clear them all to see everything.
+            </EmptyState>
+          )
+        ) : (
+          <EmptyState title="Nothing for sale yet">Be the first to list something.</EmptyState>
+        )}
         {/* No items to show, but the people offering services are still worth knowing about. */}
         {browsing && <ServiceGrid providers={providers} />}
         </>

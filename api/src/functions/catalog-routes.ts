@@ -22,7 +22,7 @@ import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import type { Sourcing } from '../../../shared/enums.js';
 import {
   authenticityValues, canonicalCategory, categoriesIn, cleanAttributes, cleanPieceFacts, conditionTagFor,
-  PRICE_RANGE_MESSAGE, listablePrice, priceCeiling,
+  PRICE_RANGE_MESSAGE, listablePrice, matchesSearchLoosely, priceCeiling,
 } from '../../../shared/catalog.js';
 import { PERSON_FOLLOW, isPersonFollow, storeTag } from '../../../shared/storefront.js';
 import { can } from '../../../shared/stores.js';
@@ -168,7 +168,7 @@ async function feed(request: HttpRequest, _context: InvocationContext) {
   // see what it sold for, save it, or follow the shop - so it comes back too,
   // after everything that can be bought. Browsing shows only what is on sale.
   const searching = Boolean(searchTerm(request.query.get('q'))) && !request.query.get('seller');
-  const catalogRead = repository.listListings({
+  const catalogQuery = {
     limit,
     search: request.query.get('q') ?? undefined,
     category: request.query.get('category') ?? undefined,
@@ -185,12 +185,22 @@ async function feed(request: HttpRequest, _context: InvocationContext) {
     sellerId: request.query.get('seller') ?? undefined,
     // A search shows what has ended too, after what can be bought.
     withEnded: searching,
+  };
+  // A search that finds nothing as typed is read again for what it most
+  // likely meant: the same filters without the words, the newest FEED_MAX of
+  // them, kept when a slip or two away from the term ("godzila" for Godzilla).
+  const catalogRead = repository.listListings(catalogQuery).then(async (exact) => {
+    if (!searching || exact.length > 0) return { found: exact, near: false };
+    const pool = await repository.listListings({ ...catalogQuery, search: undefined, limit: FEED_MAX });
+    const term = catalogQuery.search ?? '';
+    const found = pool.filter((listing) => matchesSearchLoosely(listing, term));
+    return { found, near: found.length > 0 };
   });
   catalogRead.catch(() => undefined);
   // Every feed load is a chance to settle campaigns whose cutoff passed unseen.
   closeDuePreOrdersSoon(repository);
   const viewer = await auth.getCurrentUser(request);
-  const [followedSellerIds, liked, catalog] = await Promise.all([
+  const [followedSellerIds, liked, { found: catalog, near }] = await Promise.all([
     viewer ? repository.listFollowedSellerIds(viewer.id) : Promise.resolve([] as string[]),
     viewer ? repository.listLikedListingIds(viewer.id) : Promise.resolve([] as string[]),
     catalogRead,
@@ -232,8 +242,11 @@ async function feed(request: HttpRequest, _context: InvocationContext) {
     categories: [...new Set(cards.map((l) => l.category))].sort(),
     followedSellerIds,
     // Under a page's worth: this is every match there is, so a search typed
-    // further can narrow these on the device instead of asking again.
-    complete: catalog.length < limit,
+    // further can narrow these on the device instead of asking again. Close
+    // matches are never complete: typing further may yet match exactly.
+    complete: !near && catalog.length < limit,
+    // Nothing matched the term as typed; these are what it most likely meant.
+    ...(near ? { near: true } : {}),
   });
 }
 

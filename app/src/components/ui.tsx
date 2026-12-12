@@ -102,16 +102,19 @@ export function TrustBadge({ score, tier }: { score: number; tier?: string }) {
  * The default is the six-point spark the "everything" tile uses, which is the
  * nearest thing this app has to a shrug.
  */
-export function EmptyState({ icon, title, children }: {
+export function EmptyState({ icon, title, children, actions }: {
   icon?: ReactNode;
   title: string;
   children?: ReactNode;
+  /** Buttons out of the dead end, under the explanation. */
+  actions?: ReactNode;
 }) {
   return (
     <div className="empty">
       <div className="empty__icon">{icon ?? <Icon name="spark" size={26} />}</div>
       <h3>{title}</h3>
       {children && <p className="muted">{children}</p>}
+      {actions && <div className="empty__actions">{actions}</div>}
     </div>
   );
 }

@@ -521,6 +521,8 @@ export interface FeedResponse {
   followedSellerIds: string[];
   /** Every match there is, not the first page of them. */
   complete?: boolean;
+  /** Nothing matched the search as typed: these are close matches for it, typos allowed. */
+  near?: boolean;
 }
 
 export type { PreOrderView };

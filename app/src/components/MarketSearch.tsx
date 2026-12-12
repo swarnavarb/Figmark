@@ -50,7 +50,11 @@ async function itemsFor(needle: string): Promise<FeedListing[]> {
   const same = typed.get(needle);
   if (same) return same.listings;
   for (const [before, entry] of typed) {
-    if (entry.complete && narrows(before, needle)) return entry.listings.filter((listing) => matchesSearch(listing, needle));
+    if (!entry.complete || !narrows(before, needle)) continue;
+    const kept = entry.listings.filter((listing) => matchesSearch(listing, needle));
+    // Nothing left may be a typo the server can still read through.
+    if (kept.length > 0) return kept;
+    break;
   }
   const found = await api.feed({ q: needle });
   if (typed.size >= TYPED_MAX) typed.delete(typed.keys().next().value!);

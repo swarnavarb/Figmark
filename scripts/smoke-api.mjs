@@ -646,6 +646,17 @@ await check('extra search words narrow rather than widen', async () => {
   assert.ok(two < one, 'a second term should narrow the result set');
 });
 
+await check('a search with a typo finds what it meant, marked as close matches', async () => {
+  const exact = (await feed(req({ query: { q: 'sneaker' } }), ctx)).jsonBody;
+  assert.ok(!exact.near, 'an exact hit is not a close match');
+  const typo = (await feed(req({ query: { q: 'sneakr' } }), ctx)).jsonBody;
+  assert.equal(typo.near, true);
+  assert.equal(typo.complete, false, 'close matches must not be narrowed on the device');
+  assert.ok(typo.listings.length > 0 && exact.listings.every((l) => typo.listings.some((t) => t.id === l.id)));
+  const nothing = (await feed(req({ query: { q: 'xylophonequark' } }), ctx)).jsonBody;
+  assert.equal(nothing.listings.length, 0, 'a word near nothing still finds nothing');
+});
+
 await check('filters by kind, condition and price', async () => {
   const pre = (await feed(req({ query: { kind: 'pre_order' } }), ctx)).jsonBody.listings;
   assert.ok(pre.length > 0 && pre.every((l) => l.preOrder !== null));
