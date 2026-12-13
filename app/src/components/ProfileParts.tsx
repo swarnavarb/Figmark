@@ -445,7 +445,7 @@ export function StoreLevelCard({ level, stickers, page = null, whose = 'theirs',
 
 /* ── The shelf ─────────────────────────────────────────────────────────── */
 
-const STAMPS = { sold: 'Sold out', expired: 'Expired' } as const;
+const STAMPS = { reserved: 'Reserved', sold: 'Sold out', expired: 'Expired' } as const;
 
 export function ShelfCard({ listing, index }: { listing: PublicProfile['listings'][number]; index: number }) {
   const over = listing.state !== 'active';
@@ -480,7 +480,7 @@ export function ShelfCard({ listing, index }: { listing: PublicProfile['listings
  * rather than a bare card stretched to its neighbour's height.
  */
 export function EndedLootCard({ listing, index }: { listing: PublicProfile['listings'][number]; index: number }) {
-  const state = listing.state === 'sold' ? 'sold' : 'expired';
+  const state = listing.state === 'sold' || listing.state === 'reserved' ? listing.state : 'expired';
   return (
     <Link to={`/listing/${listing.id}`} style={{ ['--i' as string]: Math.min(index, 12) }}
       className={`qloot qloot--plain qloot--ended qloot--ended-${state}`}>
@@ -492,10 +492,11 @@ export function EndedLootCard({ listing, index }: { listing: PublicProfile['list
         <span className="qloot__title">{listing.title}</span>
         <span className="qloot__price qloot__price--ended">{formatMoney(listing.priceMinor, listing.currency)}</span>
         <span className="qloot__meta">
-          {state === 'sold' ? 'Sold out - ask the shop about a restock' : 'Ended - no longer on sale'}
+          {state === 'reserved' ? 'Reserved - the shop is checking a payment'
+            : state === 'sold' ? 'Sold out - ask the shop about a restock' : 'Ended - no longer on sale'}
         </span>
         <span className="qloot__foot qloot__endedfoot">
-          <span>{state === 'sold' ? 'Sold out' : 'Expired'}</span>
+          <span>{STAMPS[state]}</span>
           <span><Icon name="heart" size={12} /> {formatCount(listing.likeCount)}</span>
         </span>
       </div>

@@ -10,7 +10,7 @@ import {
   type Review, type SellerPaymentDetails, type User,
 } from '../../../shared/models.js';
 import {
-  PAYMENT_KIND_LABELS, advanceDueMinor, allocatePayment, hasAdvance, creditIsLive, creditLeft, methodOf, orderMoney, rupees,
+  PAYMENT_KIND_LABELS, advanceDueMinor, allocatePayment, hasAdvance, hasPaymentDetails, creditIsLive, creditLeft, methodOf, orderMoney, rupees,
 } from '../../../shared/payments.js';
 import { orderTotalMinor } from '../../../shared/service-stores.js';
 import { applyLoyaltyOff, checkoutLoyalty } from '../loyalty.js';
@@ -29,6 +29,7 @@ import {
   isCancelledLike,
   REVIEW_PROMPT_DAYS,
   isOpenUnpaid,
+  awaitingBuyerConfirm,
   isPlaced,
   isStopped,
   nothingAtStake,
@@ -428,7 +429,7 @@ async function checkout(request: HttpRequest, _context: InvocationContext) {
 
 /** True once a seller has filled in at least one way to be paid. */
 function hasAnyDetail(payment: SellerPaymentDetails): boolean {
-  return Boolean(payment.upiId?.trim() || payment.qrUrl || (payment.accountNumber?.trim() && payment.ifsc?.trim()));
+  return hasPaymentDetails(payment);
 }
 
 /**
@@ -522,6 +523,9 @@ async function review(request: HttpRequest, _context: InvocationContext) {
   }
   if (isOpenUnpaid(order)) {
     return error(409, 'not_reviewable', 'Reviews open once the order is paid in full, or the seller closes it.');
+  }
+  if (awaitingBuyerConfirm(order)) {
+    return error(409, 'not_reviewable', 'Reviews open once the buyer confirms it arrived, or a few days after it was marked delivered.');
   }
 
   const side = sideOf(order, user.id)!;
@@ -2159,10 +2163,12 @@ async function pendingReviews(request: HttpRequest, _context: InvocationContext)
   const awaiting = await Promise.all(recent.map(async (order) => ({
     order, reviews: await repository.listReviewsForOrder(order.id),
   })));
-  const owed = awaiting.filter(({ order, reviews }) => !isOpenUnpaid(order) && !reviews.some((entry) => entry.authorId === user.id));
+  const owed = awaiting.filter(({ order, reviews }) => !isOpenUnpaid(order) && !awaitingBuyerConfirm(order)
+    && !reviews.some((entry) => entry.authorId === user.id));
 
   // Delivered, but the buyer has not said it arrived: nothing can be reviewed until they do.
-  const toConfirm = bought.filter((order) => order.status === 'delivered' && !order.completedAt && !isStopped(order.status));
+  const toConfirm = bought.filter((order) => order.status === 'delivered' && (!order.completedAt || awaitingBuyerConfirm(order))
+    && !isStopped(order.status));
 
   const listings = new Map<string, Awaited<ReturnType<typeof repository.getListing>>>();
   for (const { order } of owed) {

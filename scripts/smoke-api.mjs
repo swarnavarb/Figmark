@@ -2338,13 +2338,24 @@ await check('an account without one is refused, and told what to do', async () =
   assert.match(refused.jsonBody.message, /storefront/i);
 });
 
-await check('opening one unblocks it, and the item goes out under the shop', async () => {
+await check('opening one and adding payment details unblocks it, and the item goes out under the shop', async () => {
   const opened = await saveStorefront(req({
     headers: shopless, body: { storefrontName: "Sam's Corner", username: 'sams_corner' },
   }), ctx);
   assert.equal(opened.status, 200);
   assert.equal(opened.jsonBody.storefront.username, 'sams_corner');
 
+  // A shop buyers cannot pay goes nowhere: Buy now would only lead to a
+  // checkout with every way to pay switched off.
+  const unpaid = await createListing(req({
+    headers: shopless, body: { title: 'Now it works', priceMinor: 5_000 },
+  }), ctx);
+  assert.equal(unpaid.status, 409);
+  assert.equal(unpaid.jsonBody.error, 'no_payment_details');
+  assert.match(unpaid.jsonBody.message, /payment details/i);
+
+  const paid = await saveStorefront(req({ headers: shopless, body: { payment: { upiId: 'sams@upi' } } }), ctx);
+  assert.equal(paid.status, 200);
   const listed = await createListing(req({
     headers: shopless, body: { title: 'Now it works', priceMinor: 5_000 },
   }), ctx);
@@ -4403,7 +4414,7 @@ await check('deleting an account takes what it made and frees its identifiers', 
   }), ctx);
   const theirs = { authorization: `Bearer ${made.jsonBody.token}` };
   await saveStorefront(req({
-    headers: theirs, body: { storefrontName: 'Passing Shop', username: 'passing_shop' },
+    headers: theirs, body: { storefrontName: 'Passing Shop', username: 'passing_shop', payment: { upiId: 'passing@upi' } },
   }), ctx);
   await createListing(req({ headers: theirs, body: { title: 'A thing', priceMinor: 1_000 } }), ctx);
 
@@ -6463,7 +6474,7 @@ await check('deleting an account takes its hidden listings too', async () => {
   assert.equal(seller.status, 201, JSON.stringify(seller.jsonBody));
   const theirs = { authorization: `Bearer ${seller.jsonBody.token}` };
   const shop = await saveStorefront(req({
-    headers: theirs, body: { storefrontName: 'Briefly', username: 'briefly_shop' },
+    headers: theirs, body: { storefrontName: 'Briefly', username: 'briefly_shop', payment: { upiId: 'briefly@upi' } },
   }), ctx);
   assert.equal(shop.status, 200, JSON.stringify(shop.jsonBody));
 
@@ -10155,7 +10166,7 @@ await check('market trends show other shops’ items without the shops', async (
   const mine = await createListing(req({ headers: auth, body: { title: 'My Resin Statue', priceMinor: 30_000, quantityAvailable: 3, category: 'Figures' } }), ctx);
   assert.equal(mine.status, 201, JSON.stringify(mine.jsonBody));
   const rival = await newBuyer('Rival Shop');
-  const opened = await saveStorefront(req({ headers: rival.headers, body: { storefrontName: 'Rival Figures Co' } }), ctx);
+  const opened = await saveStorefront(req({ headers: rival.headers, body: { storefrontName: 'Rival Figures Co', payment: { upiId: 'rival@upi' } } }), ctx);
   assert.equal(opened.status, 200, JSON.stringify(opened.jsonBody));
   const theirs = await createListing(req({ headers: rival.headers, body: { title: 'Their Hot Statue', priceMinor: 25_000, quantityAvailable: 9, category: 'Figures' } }), ctx);
   assert.equal(theirs.status, 201, JSON.stringify(theirs.jsonBody));
@@ -13833,7 +13844,7 @@ console.log('\nshop tags');
   const tagSeller = await newBuyer('Tag Seller');
   await check("listing an item adds its tags to the shop's identity", async () => {
     const opened = await saveStorefront(req({
-      headers: tagSeller.headers, body: { storefrontName: 'Zeta Works', username: 'zeta_works' },
+      headers: tagSeller.headers, body: { storefrontName: 'Zeta Works', username: 'zeta_works', payment: { upiId: 'zeta@upi' } },
     }), ctx);
     assert.equal(opened.status, 200, JSON.stringify(opened.jsonBody));
     const made = await createListing(req({
@@ -15362,8 +15373,8 @@ await check('pending reviews: a recent completed order is asked for once, on bot
   const placed = (await createOrder(req({ headers: buyer.headers, body: { listingId: listing.id } }), ctx)).jsonBody.order;
   const repo = await getRepository();
   const now = new Date().toISOString();
-  // Paid and delivered: an order still owing money cannot be reviewed yet, and is not asked about.
-  await repo.updateOrder({ ...placed, status: 'delivered', paymentStatus: 'paid', completedAt: now, updatedAt: now });
+  // Paid, delivered and confirmed by the buyer: an order still owing money cannot be reviewed yet, and is not asked about.
+  await repo.updateOrder({ ...placed, status: 'delivered', paymentStatus: 'paid', completedAt: now, receivedAt: now, updatedAt: now });
 
   const buyerSees = (await pendingReviews(req({ headers: buyer.headers }), ctx)).jsonBody;
   assert.equal(buyerSees.pending.length, 1);

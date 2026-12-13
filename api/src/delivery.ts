@@ -2,7 +2,8 @@ import { takeFeeOnRelease } from './billing.js';
 import { rupees } from '../../shared/payments.js';
 import { inLot } from '../../shared/fulfilment.js';
 import type { Order, StageEvent } from '../../shared/models.js';
-import { autoReleaseDue, daysFrom, isStopped } from '../../shared/orders.js';
+import { autoReleaseDue, awaitingBuyerConfirm, daysFrom, isStopped } from '../../shared/orders.js';
+import { autoReleaseDays } from './settings.js';
 import { coarseStage, lotEndIndex, routeOf } from '../../shared/routes.js';
 import type { getRepository } from './data/index.js';
 import { possessive } from '../../shared/notifications.js';
@@ -169,21 +170,19 @@ export async function countCompleted(order: Order, repository: Repo): Promise<vo
 }
 
 /**
- * After an order has been marked delivered and saved: count it if there is no
- * money left to wait for, and tell the buyer what to do next.
+ * After an order has been marked delivered and saved: refresh the shop's
+ * numbers and tell the buyer what to do next. It does not close the order.
  */
 export async function afterDelivered(
   order: Order, repository: Repo, by: string,
   /** Held while the delivery can still be undone: sent once that time has passed, withdrawn if it is undone. */
   hold?: { notBefore: string; undoId: string },
 ): Promise<Order> {
-  let saved = order;
-  // Only an order with no money in play is finished by arriving. Held money
-  // counts when released; disputed money counts when the dispute settles.
-  if (order.hold.state === 'none' && !order.trustCountedAt) {
-    await countCompleted(order, repository);
-    saved = await repository.updateOrder(order);
-  }
+  const saved = order;
+  // Marking it delivered is the seller's word, not the buyer's: it does not
+  // close the order. Held money counts when released, disputed money when the
+  // dispute settles, and an order with nothing held when the buyer confirms it
+  // arrived - or when the auto-release window passes without a word (settleDue).
   // The shop's on-time and repeat numbers move with every arrival.
   await refreshSellerStats(repository, order.sellerId).catch(() => null);
   // A delivered order stamps the buyer's loyalty cards with this shop.
@@ -221,6 +220,7 @@ export async function releaseHeld(order: Order, reason: string, by: string, repo
   const wasHeld = order.hold.state === 'held';
   if (wasHeld) order.hold = { ...order.hold, state: 'released', releasedAt: now };
   const newlyDelivered = order.status !== 'delivered' && deliver(order, { by, now, releaseDays: 0 });
+  order.completedAt = order.completedAt ?? now;
   order.updatedAt = now;
   appendEvent(order, { note: reason, by, now });
   await countCompleted(order, repository);
@@ -258,7 +258,7 @@ export async function releaseHeld(order: Order, reason: string, by: string, repo
  * "released unless the buyer disputed" is the rule without saying it twice.
  */
 export async function settleDue(order: Order, repository: Repo): Promise<Order> {
-  if (!autoReleaseDue(order)) return order;
+  if (!autoReleaseDue(order)) return closeIfQuiet(order, repository);
   // Worded without a number: the window this order was given may have been
   // set before an operator changed the setting.
   return releaseHeld(
@@ -267,6 +267,26 @@ export async function settleDue(order: Order, repository: Repo): Promise<Order> 
     'system',
     repository,
   );
+}
+
+/**
+ * Closes a delivered order with nothing held once the buyer has had the
+ * auto-release window to say otherwise and said nothing: the seller marked it
+ * delivered, and silence that long is as good as "I received it". Until then
+ * the seller's own Delivered does not finish it.
+ */
+async function closeIfQuiet(order: Order, repository: Repo): Promise<Order> {
+  if (order.status !== 'delivered' || !awaitingBuyerConfirm(order)) return order;
+  const deliveredAt = order.checkpoints?.delivered ?? order.completedAt;
+  if (!deliveredAt) return order;
+  const days = await autoReleaseDays(repository);
+  if (Date.parse(deliveredAt) + days * 86_400_000 > Date.now()) return order;
+  const now = new Date().toISOString();
+  appendEvent(order, { note: `Closed automatically: the buyer reported no problem within ${days} days of delivery.`, by: 'system', now });
+  order.completedAt = order.completedAt ?? now;
+  order.updatedAt = now;
+  await countCompleted(order, repository);
+  return repository.updateOrder(order);
 }
 
 /** Settles every order in a list whose window has run out, keeping the order of the list. */

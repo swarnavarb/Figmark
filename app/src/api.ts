@@ -505,6 +505,8 @@ export interface SellerCard {
   photoUrl?: string | null;
   coverUrl?: string | null;
   /** Open, paused or closed ('stopped') for orders. Absent reads as open. */
+  /** False when the shop has no payment details: nothing of theirs can be paid for, so Buy is off. */
+  takesPayment?: boolean;
   orderState?: 'open' | 'paused' | 'stopped';
   /** When a pause lifts on its own. */
   orderUntil?: string | null;
@@ -750,6 +752,8 @@ export interface ListingDetail {
    * meanwhile; `mine` when it is set aside for the reader.
    */
   stockHold?: { until: string; mine: boolean; blocked: boolean } | null;
+  /** Out of stock only while the shop checks a buyer's "I paid": reserved, not sold. */
+  paymentCheck?: boolean;
 }
 
 export interface ListingAffiliate {
@@ -2804,7 +2808,8 @@ export interface Thread {
 /** Which of an account's two pages: its shop, or the person behind it. */
 export type PageSide = 'store' | 'person';
 
-export type ShelfState = 'active' | 'sold' | 'expired';
+/** `reserved`: out of stock while the shop checks a buyer's "I paid" - not sold yet. */
+export type ShelfState = 'active' | 'reserved' | 'sold' | 'expired';
 
 /** Where each check stands for the signed-in account, and what this server can run. */
 export interface VerificationStatus {
@@ -2902,7 +2907,8 @@ export interface PublicProfile {
   lastSeenAt: string | null;
   /** Which checks the account behind the page passed; a shop's are its owner's. */
   verified?: VerifiedChecks;
-  counts: { listings: number; onSale: number; sold: number; expired: number };
+  /** `reserved`: out of stock only while the shop checks a buyer's "I paid". */
+  counts: { listings: number; onSale: number; reserved?: number; sold: number; expired: number };
   /** Active first, then sold out, then expired. */
   listings: {
     id: string; title: string; priceMinor: number; currency: string; condition: string;

@@ -170,6 +170,7 @@ function Storefront({ data, isMe, onFollow, reload, onPulse }: {
   const filters = ([
     ['all', 'All', data.counts.listings],
     ['active', 'Live', data.counts.onSale],
+    ['reserved', 'Reserved', data.counts.reserved ?? 0],
     ['sold', 'Sold out', data.counts.sold],
     ['expired', 'Expired', data.counts.expired],
   ] as const).filter(([id, , count]) => id === 'all' || count > 0);

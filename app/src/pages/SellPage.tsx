@@ -8,6 +8,7 @@ import { PageLoading } from '../components/Feedback';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { tagKey } from '@shared/shop-tags';
 import { SOURCING_LABELS, type Sourcing } from '@shared/enums';
+import { hasPaymentDetails } from '@shared/payments';
 import {
   CATEGORIES, MAX_PRICE_MINOR, MIN_PRICE_MINOR, MIXED, canonicalCategory, conditionTagFor, conditionValueForTag, factsOf,
   MIXABLE_FIELDS, missingFields, mixedFields, optionsOf, visibleFields, pruneAttributes, specFor, type Attributes,
@@ -1002,6 +1003,16 @@ function SellForm({ serverDraft, draftMissing }: {
         <p className="notice notice--info" style={{ marginBottom: 20 }}>
           You can fill this in now - it is kept as a draft in this browser. It goes live once your email, WhatsApp
           and Aadhaar are verified. <Link to="/verify">Verify now</Link>
+        </p>
+      )}
+
+      {/* Nothing can be bought from a shop that has not said where the money
+          goes, so publishing waits for it. Say so before the form is filled in. */}
+      {user && !storeId && user.sellerProfile && !hasPaymentDetails(user.sellerProfile.payment) && (
+        <p className="notice notice--warn" role="status" style={{ marginBottom: 20 }}>
+          <b>Add your payment details before you publish.</b> Buyers pay you directly, so they need your UPI id,
+          QR code or bank account - without one, nobody could pay for this item.{' '}
+          <Link to="/shop?tab=storefront&focus=paid">Add payment details</Link>
         </p>
       )}
 
