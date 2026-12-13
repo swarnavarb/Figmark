@@ -37,6 +37,7 @@ import { actorName, andOthers, gistOf, toWhom, whose } from '../../../shared/not
 import { notify, storeCrew } from './notify.js';
 import { hasPaymentDetails, isExpired, isMultiple, isOffSale } from '../../../shared/payments.js';
 import { awaitingPaymentCheck } from '../../../shared/orders.js';
+import { BANNED_FROM_BUYING, BANNED_FROM_COMMENTING, banScopesFor, isBanned } from '../../../shared/shop-bans.js';
 import { afterDealProblem, dealEndsAt } from '../../../shared/deals.js';
 import { cleanEta, etaProblem, type DeliveryEta } from '../../../shared/delivery-eta.js';
 import { cleanCostSheet } from '../../../shared/profit.js';
@@ -508,6 +509,8 @@ async function listingDetail(request: HttpRequest, _context: InvocationContext) 
      * confirmed it yet: reserved, not sold. It comes back if the money never came.
      */
     paymentCheck: checkingUnits > 0 && !isMultiple(listing) && (listing.status === 'sold_out' || listing.quantityAvailable <= 0),
+    /** What this shop keeps the reader out of - buying, messaging, commenting - so the page says so up front. */
+    restricted: viewer && viewer.id !== listing.sellerId ? banScopesFor(sellers[0], viewer.id) : [],
   });
 }
 
@@ -1627,6 +1630,9 @@ async function addComment(request: HttpRequest, _context: InvocationContext) {
   const repository = await getRepository();
   const listing = await repository.getListing(id);
   if (!listing || !(await canSee(repository, listing, user.id))) return error(404, 'not_found', 'No such listing.');
+  if (listing.sellerId !== user.id && isBanned(await repository.getUserById(listing.sellerId), user.id, 'comment')) {
+    return error(403, 'banned', BANNED_FROM_COMMENTING);
+  }
   const existing = await repository.listComments(id);
   // A few a minute is a conversation; more is somebody flooding the page.
   const recent = existing.filter((c) => c.authorId === user.id && Date.parse(c.createdAt) > Date.now() - 60_000);
@@ -1852,8 +1858,11 @@ async function createOrder(request: HttpRequest, _context: InvocationContext) {
     return error(409, 'unavailable', 'This item is not for sale.');
   }
   // A shop that paused or stopped orders takes none, whatever the client sends.
-  const shopClosed = shopRefusal((await repository.getUserById(listing.sellerId))?.sellerProfile?.orderStatus);
+  const shopOwner = await repository.getUserById(listing.sellerId);
+  const shopClosed = shopRefusal(shopOwner?.sellerProfile?.orderStatus);
   if (shopClosed) return error(409, 'shop_closed', shopClosed);
+  // Nor from somebody the shop keeps out.
+  if (isBanned(shopOwner, user.id, 'buy')) return error(403, 'banned', BANNED_FROM_BUYING);
 
   // A whole number from 1 up, or nothing at all - anything else is refused
   // rather than coerced, because NaN passes every comparison below it.

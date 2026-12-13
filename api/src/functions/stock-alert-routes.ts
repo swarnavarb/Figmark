@@ -8,6 +8,7 @@ import { notify } from './notify.js';
 import { noteUnpaidHolds } from '../behaviour-watch.js';
 import { freeUnits, heldPieceIds, otherHolds } from '../../../shared/stock-holds.js';
 import { piecesLeft } from '../../../shared/pieces.js';
+import { BANNED_FROM_BUYING, isBanned } from '../../../shared/shop-bans.js';
 
 type Repo = Awaited<ReturnType<typeof getRepository>>;
 
@@ -26,6 +27,9 @@ export const RESTOCK_WATCH_MAX = 2000;
 
 /** How long the voters of a stock poll have the item to themselves. */
 export const FIRST_DIBS_HOURS = 24;
+
+/** How long the first person in an item's waiting line has it to themselves when it comes back. */
+export const LINE_TURN_MINUTES = 60;
 
 const listingLink = (listing: Pick<Listing, 'id'>) => `/listing/${listing.id}`;
 
@@ -85,22 +89,13 @@ export async function tellHoldsLapsed(repository: Repo, listings: readonly Listi
           ? piecesLeft(next.pieces).some((piece) => !heldPieceIds(next, null, now).has(piece.id))
           : next.quantityMode === 'multiple' || freeUnits(next, null, now) > 0);
         watchers = back ? next.restockWatch ?? [] : [];
-        return back ? { ...next, restockWatch: [] } : next;
+        return next;
       });
       if (!saved) continue;
       settled += 1;
       // Each buyer who let a hold run out: counted towards their warning signs.
       await noteUnpaidHolds(repository, ranOut);
-      if (watchers.length > 0) {
-        const shop = await repository.getUserById(saved.sellerId);
-        const shopName = shop?.sellerProfile?.storefrontName ?? 'The shop';
-        await notify(repository, watchers, {
-          kind: 'back_in_stock',
-          title: `Available again: ${saved.title}`,
-          body: `The buyer at ${actorName(shopName)} did not finish paying, so it is on sale again. You asked to be told.`,
-          link: listingLink(saved),
-        });
-      }
+      if (watchers.length > 0) await tellLine(repository, saved, watchers, 'has it on sale again: the last buyer did not finish paying');
     } catch {
       /* Still lapsed and untold: the next run tries again. */
     }
@@ -120,7 +115,8 @@ function isExpiredAt(listing: Listing, now: number): boolean {
 /** The reader's side of an item's back-in-stock list. */
 export function restockView(listing: Listing, viewerId: string | null) {
   const watch = listing.restockWatch ?? [];
-  return { on: Boolean(viewerId && watch.includes(viewerId)), count: watch.length };
+  const at = viewerId ? watch.indexOf(viewerId) : -1;
+  return { on: at >= 0, count: watch.length, place: at >= 0 ? at + 1 : null };
 }
 
 /** A first-dibs window as this reader may see it. */
@@ -132,6 +128,7 @@ export function firstDibsView(listing: Listing, viewerId: string | null): FirstD
     label: dibs.label,
     mine: Boolean(viewerId && (dibs.voterIds.includes(viewerId) || viewerId === listing.sellerId)),
     open: Date.parse(dibs.until) > Date.now(),
+    ...(dibs.line ? { line: true } : {}),
   };
 }
 
@@ -145,22 +142,63 @@ export async function tellRestocked(repository: Repo, before: Listing, after: Li
   const watchers = after.restockWatch ?? [];
   if (watchers.length === 0) return 0;
   try {
-    const shop = await repository.getUserById(after.sellerId);
-    const shopName = shop?.sellerProfile?.storefrontName ?? 'The shop';
-    await notify(repository, watchers, {
-      kind: 'back_in_stock',
-      title: `Back in stock: ${after.title}`,
-      body: `${actorName(shopName)} has it again. You asked to be told.`,
-      link: listingLink(after),
-    });
-    await repository.changeListing(after.id, after.sellerId, (current) => ({
-      ...current,
-      restockWatch: (current.restockWatch ?? []).filter((id) => !watchers.includes(id)),
-    }));
+    await tellLine(repository, after, watchers, 'has it again');
   } catch {
     /* A missed alert is a pity, not a failure of the edit that caused it. */
   }
   return watchers.length;
+}
+
+/**
+ * Hand an item that is back on sale to the people waiting for it, in the
+ * order they joined. A one-of-a-kind item is the first person's alone for a
+ * while (they were first; a crowd racing for one piece is how the person who
+ * waited longest loses it); everyone else is told when it opens to all. An
+ * item with more than one to go round is simply announced. The line is
+ * emptied either way: it was a line for this coming back.
+ */
+async function tellLine(repository: Repo, listing: Listing, watchers: string[], what: string): Promise<void> {
+  const shop = await repository.getUserById(listing.sellerId);
+  const shopName = actorName(shop?.sellerProfile?.storefrontName ?? 'The shop');
+  const now = Date.now();
+  const cleared = watchers;
+  // Anybody the shop has since kept out of buying loses their place.
+  watchers = watchers.filter((id) => !isBanned(shop, id, 'buy'));
+  const oneOff = listing.quantityMode !== 'multiple' && !listing.pieces?.length && listing.quantityAvailable <= 1;
+  const pollOpen = listing.firstDibs && !listing.firstDibs.line && Date.parse(listing.firstDibs.until) > now;
+  const [first, ...rest] = watchers;
+  const turn = oneOff && !pollOpen && first ? new Date(now + LINE_TURN_MINUTES * 60_000).toISOString() : null;
+  await repository.changeListing(listing.id, listing.sellerId, (current) => ({
+    ...current,
+    restockWatch: (current.restockWatch ?? []).filter((id) => !cleared.includes(id)),
+    ...(turn && first ? {
+      firstDibs: { until: turn, voterIds: [first], channelId: '', postId: '', label: 'First in line', line: true },
+    } : {}),
+  }));
+  if (turn && first) {
+    await notify(repository, [first], {
+      kind: 'back_in_stock',
+      title: `Your turn: ${listing.title} is back`,
+      body: `${shopName} ${what}. You were first in line, so it is yours to buy for the next ${LINE_TURN_MINUTES} minutes. After that anybody can.`,
+      link: listingLink(listing),
+    });
+    if (rest.length > 0) {
+      await notify(repository, rest, {
+        kind: 'back_in_stock',
+        title: `Back on sale soon: ${listing.title}`,
+        body: `${shopName} ${what}. The person ahead of you in line has first pick for ${LINE_TURN_MINUTES} minutes; if they pass, anybody can buy it.`,
+        link: listingLink(listing),
+      });
+    }
+    return;
+  }
+  if (watchers.length === 0) return;
+  await notify(repository, watchers, {
+    kind: 'back_in_stock',
+    title: `Back in stock: ${listing.title}`,
+    body: `${shopName} ${what}. You asked to be told.`,
+    link: listingLink(listing),
+  });
 }
 
 /**
@@ -220,11 +258,17 @@ async function restockAlert(request: HttpRequest, _context: InvocationContext) {
   const on = body.on !== false;
   // Sold out, or everything left is set aside for somebody paying for it right now.
   if (on && listing.status !== 'sold_out' && !allHeld(listing)) return error(409, 'in_stock', 'It is on sale now - no need to wait.');
+  if (on && isBanned(await repository.getUserById(listing.sellerId), user.id, 'buy')) {
+    return error(403, 'banned', BANNED_FROM_BUYING);
+  }
   if (on && (listing.restockWatch ?? []).length >= RESTOCK_WATCH_MAX) {
     return error(409, 'too_many', 'Too many people are waiting on this one already.');
   }
   const saved = await repository.changeListing(listing.id, listing.sellerId, (current) => {
-    const others = (current.restockWatch ?? []).filter((who) => who !== user.id);
+    const watch = current.restockWatch ?? [];
+    // Asking again keeps your place; it does not send you to the back.
+    if (on && watch.includes(user.id)) return current;
+    const others = watch.filter((who) => who !== user.id);
     return { ...current, restockWatch: on ? [...others, user.id] : others };
   });
   if (!saved) return error(404, 'not_found', 'No such listing.');

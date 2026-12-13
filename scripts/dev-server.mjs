@@ -46,6 +46,7 @@ const {
 } = await import(new URL('catalog-routes.js', apiRoot));
 const { myAffiliateRoute, markAffiliatePaidRoute } = await import(new URL('affiliate-routes.js', apiRoot));
 const { restockAlertRoute } = await import(new URL('stock-alert-routes.js', apiRoot));
+const { listShopBansRoute, setShopBanRoute } = await import(new URL('ban-routes.js', apiRoot));
 const {
   logShareRoute, myInviteRoute, openInviteRoute, growthRoute, growthClaimRoute,
 } = await import(new URL('share-routes.js', apiRoot));
@@ -236,6 +237,8 @@ const routes = [
   ['GET', '/api/me/saved', mySavedRoute],
   ['GET', '/api/me/blocked', blockedListRoute],
   ['POST', '/api/me/blocked/:id/unblock', unblockRoute],
+  ['GET', '/api/me/shop-bans', listShopBansRoute],
+  ['POST', '/api/me/shop-bans', setShopBanRoute],
   ['POST', '/api/orders', createOrderRoute],
   ['POST', '/api/pieces/detect', detectPiecesRoute],
   ['POST', '/api/listings', createListingRoute],

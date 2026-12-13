@@ -13,6 +13,7 @@ import './functions/crew-routes.js';
 import './functions/seller-routes.js';
 import './functions/social-routes.js';
 import './functions/message-routes.js';
+import './functions/ban-routes.js';
 import './functions/order-routes.js';
 import './functions/dispute-routes.js';
 import './functions/profile-routes.js';

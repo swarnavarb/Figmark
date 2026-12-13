@@ -77,15 +77,35 @@ export function isPlaced(order: Pick<Order, 'placedAt'>): boolean {
  * is not a sale yet: nothing anybody's standing is built from (sales counts,
  * takings, honours, trust) may count it until the seller confirms.
  */
-export function awaitingPaymentCheck(order: Pick<Order, 'status' | 'paymentStatus'> & Partial<Pick<Order, 'accepted'>>): boolean {
-  return order.status === 'pending_payment' && order.paymentStatus === 'claimed' && order.accepted !== true;
+export function awaitingPaymentCheck(
+  order: Pick<Order, 'status' | 'paymentStatus'> & Partial<Pick<Order, 'accepted' | 'paymentClaim' | 'payments'>>,
+): boolean {
+  if (order.status !== 'pending_payment' || order.accepted === true) return false;
+  if (order.paymentStatus === 'claimed') return true;
+  // A claim the seller said never arrived, on an order the seller chose to keep
+  // waiting on: still holding the item, and still not a sale.
+  return claimDeniedUnpaid(order);
+}
+
+/**
+ * The buyer said they paid, the seller said the money never came, and nothing
+ * has been paid since. The order still holds the item: the seller may put it
+ * back on sale, and a second denial does that on its own.
+ */
+export function claimDeniedUnpaid(
+  order: Pick<Order, 'status' | 'paymentStatus'> & Partial<Pick<Order, 'accepted' | 'paymentClaim' | 'payments'>>,
+): boolean {
+  return order.status === 'pending_payment' && order.accepted !== true && order.paymentStatus === 'unpaid'
+    && order.paymentClaim?.decision === 'denied' && (order.payments ?? []).length === 0;
 }
 
 /**
  * A placed order that counts as a sale (for the shop) and a purchase (for the
  * buyer): not called off, and not just an unchecked "I paid".
  */
-export function countsAsSale(order: Pick<Order, 'placedAt' | 'status' | 'paymentStatus'> & Partial<Pick<Order, 'accepted'>>): boolean {
+export function countsAsSale(
+  order: Pick<Order, 'placedAt' | 'status' | 'paymentStatus'> & Partial<Pick<Order, 'accepted' | 'paymentClaim' | 'payments'>>,
+): boolean {
   return isPlaced(order) && !isCancelledLike(order.status) && !awaitingPaymentCheck(order);
 }
 
@@ -161,7 +181,10 @@ export function actionsFor(
   // by the seller, so it never sits in their list for good.
   const payments = order.payments ?? [];
   const unanswered = order.placedAt != null && order.status === 'pending_payment'
-    && order.paymentStatus === 'unpaid' && payments.length === 0 && !order.accepted && !order.paymentClaim;
+    && order.paymentStatus === 'unpaid' && payments.length === 0 && !order.accepted
+    // A claim the seller already said never arrived does not tie their hands:
+    // they may put the item back on sale rather than wait on it for ever.
+    && (!order.paymentClaim || order.paymentClaim.decision === 'denied');
   if (side === 'seller' && unanswered && order.hold.state !== 'held') actions.push('reject');
 
   // Once under way, the X button calls the order off after the buyer was

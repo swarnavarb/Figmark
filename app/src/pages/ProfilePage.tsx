@@ -4,7 +4,9 @@ import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react
 import { labelFor } from '@shared/fulfilment';
 import { actionsFor } from '@shared/orders';
 import { checkUsername, suggestUsername, USERNAME_PROBLEMS } from '@shared/handles';
-import { ApiRequestError, api, type ActivityResponse, type BlockedRow, type CollectorPage, type FeedListing, type PostCard, type PublicProfile } from '../api';
+import { RestrictDialog } from '../components/RestrictDialog';
+import { BAN_SCOPE_LABELS, isFullBan } from '@shared/shop-bans';
+import { ApiRequestError, api, type ActivityResponse, type BlockedRow, type ShopBanRow, type CollectorPage, type FeedListing, type PostCard, type PublicProfile } from '../api';
 import { listingRarity } from '@shared/quest';
 import { LootCard } from './FeedPage';
 import { SkeletonText, useToast } from '../components/Feedback';
@@ -269,6 +271,7 @@ export function ProfilePage() {
           <TwoFactorSettings />
           <DisplaySettings />
           <BlockedList />
+          {user.sellerProfile && <RestrictedList />}
           <DeleteAccount />
         </>
       ) : tab === 'posts' ? (
@@ -653,6 +656,45 @@ function BlockedList() {
             </li>
           ))}
         </ul>
+      )}
+    </section>
+  );
+}
+
+/** People the shop keeps out - fully or in part - each one a tap from changing. */
+function RestrictedList() {
+  const [rows, setRows] = useState<ShopBanRow[] | null>(null);
+  const [editing, setEditing] = useState<ShopBanRow | null>(null);
+  const load = () => void api.shopBans().then((result) => setRows(result.bans)).catch(() => setRows([]));
+  useEffect(load, []);
+  return (
+    <section id="restricted" className="card card--pad stack" style={{ marginTop: 18 }}>
+      <span className="card__title">Restricted from your shop</span>
+      <p className="faint" style={{ margin: 0 }}>
+        People you keep out of buying, messaging or commenting. Restrict someone from their customer card or from your chat with them.
+      </p>
+      {!rows ? <SkelRows n={2} /> : rows.length === 0 ? <p className="muted">Nobody is restricted.</p> : (
+        <ul className="followlist">
+          {rows.map((row) => (
+            <li key={row.userId} className="followlist__row">
+              <Avatar name={row.name} size={34} />
+              <span style={{ flex: 1 }}>
+                <strong>{row.name}</strong>{' '}
+                <span className={`badge ${isFullBan(row.scopes) ? 'badge--danger' : 'badge--warn'}`} style={{ width: 'fit-content', justifySelf: 'start', alignSelf: 'flex-start' }}>
+                  {isFullBan(row.scopes) ? 'Banned' : 'Partly restricted'}
+                </span>
+                <span className="faint" style={{ display: 'block' }}>
+                  {row.handle && `@${row.handle} · `}No {row.scopes.map((scope) => BAN_SCOPE_LABELS[scope].toLowerCase()).join(', ')}
+                  {row.reason && ` · “${row.reason}”`}
+                </span>
+              </span>
+              <button type="button" className="btn btn--ghost btn--sm" onClick={() => setEditing(row)}>Change</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {editing && (
+        <RestrictDialog userId={editing.userId} name={editing.name} onClose={() => setEditing(null)} onDone={load} />
       )}
     </section>
   );

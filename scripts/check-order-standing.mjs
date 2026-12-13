@@ -16,7 +16,7 @@ import assert from 'node:assert/strict';
 const orders = await import(new URL('../api/dist/shared/orders.js', import.meta.url));
 const { hasPaymentDetails } = await import(new URL('../api/dist/shared/payments.js', import.meta.url));
 const { storeStickers } = await import(new URL('../api/dist/shared/storefront.js', import.meta.url));
-const { actionsFor, awaitingBuyerConfirm, awaitingPaymentCheck, countsAsSale } = orders;
+const { actionsFor, awaitingBuyerConfirm, awaitingPaymentCheck, claimDeniedUnpaid, countsAsSale } = orders;
 
 let passed = 0;
 const check = (name, fn) => {
@@ -93,6 +93,28 @@ check('payment details: a UPI id, a QR code, or an account with its IFSC', () =>
   assert.equal(hasPaymentDetails({ qrUrl: '/q.png' }), true);
   assert.equal(hasPaymentDetails({ accountNumber: '123' }), false);
   assert.equal(hasPaymentDetails({ accountNumber: '123', ifsc: 'HDFC0001' }), true);
+});
+
+const denied = { ...base, paymentClaim: { claimedAt: at, decision: 'denied' } };
+check('a denied "I paid" with nothing paid still holds the item, and is still not a sale', () => {
+  assert.equal(claimDeniedUnpaid(denied), true);
+  assert.equal(awaitingPaymentCheck(denied), true);
+  assert.equal(countsAsSale(denied), false);
+});
+check('so the shop may put it back on sale instead of waiting on it', () => {
+  assert.ok(actionsFor(denied, 's').includes('reject'));
+  assert.ok(!actionsFor(claimed, 's').includes('reject'));
+});
+
+const { banScopesFor, isBanned, isFullBan, BAN_SCOPES } = await import(new URL('../api/dist/shared/shop-bans.js', import.meta.url));
+check('a shop ban is by scope: full is all of them, partial is some', () => {
+  const shop = { shopBans: [{ userId: 'x', scopes: ['buy'], at }, { userId: 'y', scopes: [...BAN_SCOPES], at }] };
+  assert.deepEqual(banScopesFor(shop, 'x'), ['buy']);
+  assert.equal(isBanned(shop, 'x', 'buy'), true);
+  assert.equal(isBanned(shop, 'x', 'message'), false);
+  assert.equal(isFullBan(banScopesFor(shop, 'y')), true);
+  assert.equal(isFullBan(banScopesFor(shop, 'x')), false);
+  assert.deepEqual(banScopesFor(shop, 'z'), []);
 });
 
 console.log(`\n${passed} order-standing checks passed`);

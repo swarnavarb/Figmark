@@ -8,6 +8,7 @@ import type { Listing, Message, MessageDeal, MessageItem, MessageLink, MessagePa
 import type { DealState } from '../../../shared/deals.js';
 import { isExpired, isMultiple } from '../../../shared/payments.js';
 import { awaitingPaymentCheck, reviewRevealed } from '../../../shared/orders.js';
+import { isBanned } from '../../../shared/shop-bans.js';
 import {
   buyerTag, mergedRating, personFollowId, reviewSide, storeLevel, storeStickers, storeTag,
 } from '../../../shared/storefront.js';
@@ -250,6 +251,9 @@ async function thread(request: HttpRequest, _context: InvocationContext) {
   // Reading the conversation is reading the news of it.
   if (!before && !since) await readGroup(repository, user.id, messageGroup(threadId));
   const me = await repository.getUserById(user.id);
+  // A shop's ban on messaging, either way round: the thread shows it instead of a box nobody can send from.
+  const shut = isBanned(me, them.userId, 'message') ? 'you_banned'
+    : isBanned(await repository.getUserById(them.userId), user.id, 'message') ? 'banned_you' : null;
 
   // Every voice the caller has, so the thread can offer a switch rather than
   // making them go back to the inbox to change who is speaking.
@@ -261,6 +265,7 @@ async function thread(request: HttpRequest, _context: InvocationContext) {
     firstUnreadId,
     unread,
     blocked: (me?.messageBlocks ?? []).includes(them.userId),
+    shut,
     muted: (me?.mutedThreads ?? []).includes(threadId),
   });
 }
@@ -338,10 +343,13 @@ const THREAD_PAGE = 60;
  * Checked by account, both ways round. Blocking somebody also stops you
  * writing to them - a conversation where only one side can speak is not one.
  */
-async function blockedBetween(fromUserId: string, to: MessageParty, repository: Repo): Promise<'you' | 'them' | null> {
+async function blockedBetween(fromUserId: string, to: MessageParty, repository: Repo): Promise<'you' | 'you_banned' | 'them' | null> {
   const [sender, recipient] = await Promise.all([repository.getUserById(fromUserId), repository.getUserById(to.userId)]);
   if ((sender?.messageBlocks ?? []).includes(to.userId)) return 'you';
   if ((recipient?.messageBlocks ?? []).includes(fromUserId)) return 'them';
+  // A shop that keeps somebody out of messaging is a block by another name.
+  if (isBanned(sender, to.userId, 'message')) return 'you_banned';
+  if (isBanned(recipient, fromUserId, 'message')) return 'them';
   return null;
 }
 
@@ -631,6 +639,7 @@ async function send(request: HttpRequest, _context: InvocationContext) {
   if (them.handle === us.handle || isSelf(user.id, us, them)) return error(400, 'invalid_handle', 'You cannot message yourself.');
   const wall = await blockedBetween(user.id, them, repository);
   if (wall === 'you') return error(403, 'blocked', `You blocked @${them.handle}. Unblock them to write.`);
+  if (wall === 'you_banned') return error(403, 'blocked', `Your shop keeps @${them.handle} out of messaging. Lift it under Profile → Settings → Restricted from your shop to write.`);
   // Not saying who blocked whom: being told is its own message.
   if (wall === 'them') return error(403, 'blocked', `@${them.handle} is not taking messages from you.`);
 
