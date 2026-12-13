@@ -142,6 +142,26 @@ export function PageError({ message, title = 'This page did not load' }: { messa
   );
 }
 
+/**
+ * A whole page whose subject is not there: the server answered, and the answer
+ * was "no such thing". Not an error to retry - trying again asks the same
+ * question and gets the same answer - so it offers ways on instead: back,
+ * the catalogue, Discover. Looks like NotFoundPage, which is the same dead
+ * end reached by an address the app has no screen for.
+ */
+export function PageMissing({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <main className="page pageerror">
+      <BackLink to="/">Back</BackLink>
+      <EmptyState icon={<Icon name="search" size={26} />} title={title}>{children}</EmptyState>
+      <div className="notfound__go">
+        <Link to="/" className="btn">Go to the catalogue</Link>
+        <Link to="/discover" className="btn btn--ghost">Discover</Link>
+      </div>
+    </main>
+  );
+}
+
 export type { StepState };
 
 /**
