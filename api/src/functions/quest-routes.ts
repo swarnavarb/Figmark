@@ -1,7 +1,7 @@
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { isPersonFollow, reviewSide } from '../../../shared/storefront.js';
 import type { Dispute, QuestState, User } from '../../../shared/models.js';
-import { isCancelledLike, isPlaced, reviewRevealed, scoreFrom } from '../../../shared/orders.js';
+import { countsAsSale, reviewRevealed, scoreFrom } from '../../../shared/orders.js';
 import {
   DETAILED_REVIEW_CHARS, EARLY_BACK_HOURS, autoCollect, claimKey, dayKey, emptyQuestState, questView, streakRepairFor,
   tidyQuestState, currentWantTally, wantTallyFrom, type QuestFacts, type QuestView,
@@ -50,8 +50,9 @@ export async function factsFor(repository: Repo, user: User): Promise<QuestFacts
     invitedSellerCount(repository, user),
   ]);
 
-  // Pressing Buy is not an order, and an order called off is not one either.
-  const orders = allOrders.filter((order) => isPlaced(order) && !isCancelledLike(order.status));
+  // Pressing Buy is not an order, and an order called off is not one either -
+  // nor is an "I paid" the seller has not confirmed yet.
+  const orders = allOrders.filter(countsAsSale);
 
   // A pre-order is a fact about the item, so it is read off the listing.
   const listingIds = [...new Set(orders.map((order) => order.listingId))];

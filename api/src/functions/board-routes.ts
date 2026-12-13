@@ -5,7 +5,7 @@ import {
   seasonsBack, storedScore, type BoardActivity, type BoardRow, type BoardScope, type BoardView, type StoredBoardScore,
 } from '../../../shared/boards.js';
 import type { Listing, User } from '../../../shared/models.js';
-import { isCancelledLike, isPlaced } from '../../../shared/orders.js';
+import { countsAsSale } from '../../../shared/orders.js';
 import { PERSON_FOLLOW, isPersonFollow } from '../../../shared/storefront.js';
 import { getAuthService } from '../auth/index.js';
 import { inBatches } from '../data/concurrency.js';
@@ -68,7 +68,7 @@ async function activityOf(repository: Repo, member: User, boardId: string, listi
     repository.listPostsByAuthor(member.id),
   ]);
 
-  const placed = orders.filter((order) => isPlaced(order) && !isCancelledLike(order.status));
+  const placed = orders.filter(countsAsSale);
   const onBoard = new Map<string, boolean>();
   const check = async (listingId: string) => {
     if (!onBoard.has(listingId)) {

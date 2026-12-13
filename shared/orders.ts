@@ -72,6 +72,24 @@ export function isPlaced(order: Pick<Order, 'placedAt'>): boolean {
 }
 
 /**
+ * The buyer says they paid and the seller has not yet said whether the money
+ * arrived. The order holds its stock - so the item is not sold twice - but it
+ * is not a sale yet: nothing anybody's standing is built from (sales counts,
+ * takings, honours, trust) may count it until the seller confirms.
+ */
+export function awaitingPaymentCheck(order: Pick<Order, 'status' | 'paymentStatus'> & Partial<Pick<Order, 'accepted'>>): boolean {
+  return order.status === 'pending_payment' && order.paymentStatus === 'claimed' && order.accepted !== true;
+}
+
+/**
+ * A placed order that counts as a sale (for the shop) and a purchase (for the
+ * buyer): not called off, and not just an unchecked "I paid".
+ */
+export function countsAsSale(order: Pick<Order, 'placedAt' | 'status' | 'paymentStatus'> & Partial<Pick<Order, 'accepted'>>): boolean {
+  return isPlaced(order) && !isCancelledLike(order.status) && !awaitingPaymentCheck(order);
+}
+
+/**
  * The auto-release deadline is due and nothing is contesting it.
  *
  * Evaluated when an order is read rather than by a timer, because a deadline
@@ -97,7 +115,7 @@ export function actionsFor(
     Order,
     'buyerId' | 'sellerId' | 'status' | 'paymentStatus' | 'hold' | 'completedAt' | 'protection'
   > & Partial<Pick<Order, 'credits' | 'accepted' | 'paymentClaim' | 'reversal' | 'payments' | 'detailsCheck' | 'placedAt' | 'receivedAt'
-    | 'unitPriceMinor' | 'quantity' | 'addOns' | 'closure'>>,
+    | 'unitPriceMinor' | 'quantity' | 'addOns' | 'closure' | 'checkpoints' | 'trustCountedAt'>>,
   viewerId: string,
   reviewed = false,
 ): OrderAction[] {
@@ -147,11 +165,14 @@ export function actionsFor(
   if (side === 'seller' && unanswered && order.hold.state !== 'held') actions.push('reject');
 
   // Once under way, the X button calls the order off after the buyer was
-  // told it would happen.
+  // told it would happen - but only while the parcel is still with the seller.
+  // Once it is dispatched the buyer may already be holding it: calling it off
+  // (and reversing the payment) from one side would leave the parcel and the
+  // money going opposite ways. A parcel that never arrives is a dispute.
   const acceptedOrPlaced =
     (order.status === 'pending_payment' && order.accepted === true)
-    || order.status === 'confirmed' || order.status === 'in_fulfilment' || order.status === 'shipped';
-  if (side === 'seller' && acceptedOrPlaced) actions.push('cancel');
+    || order.status === 'confirmed' || order.status === 'in_fulfilment';
+  if (side === 'seller' && acceptedOrPlaced && !isDispatched(order)) actions.push('cancel');
 
   // The reversal of a paid, cancelled order - one step at a time, and only
   // for the two people it concerns.
@@ -209,10 +230,30 @@ export function actionsFor(
   if (side === 'seller' && open) actions.push('close');
 
   // A review is earned by a completed transaction, never by an opinion - and
-  // a transaction is not complete while it is still owed for.
-  if (order.completedAt && !open && !reviewed) actions.push('review');
+  // a transaction is not complete while it is still owed for, nor while the
+  // only word that it arrived is the seller's own.
+  if (order.completedAt && !open && !reviewed && !awaitingBuyerConfirm(order)) actions.push('review');
 
   return actions;
+}
+
+/**
+ * Marked delivered with no money held, and nobody but the seller has said so
+ * yet. The parcel may well be there, but the order is not closed: the buyer's
+ * "I received it" closes it, or the auto-release window passing with no word
+ * from them. Until then it counts toward nobody's record and opens no reviews -
+ * otherwise a seller could finish an order, and earn standing from it, alone.
+ */
+export function awaitingBuyerConfirm(
+  order: Pick<Order, 'hold'> & Partial<Pick<Order, 'receivedAt' | 'trustCountedAt'>>,
+): boolean {
+  return order.hold.state === 'none' && !order.receivedAt && !order.trustCountedAt;
+}
+
+/** The seller has sent it: marked dispatched, or the order is on its way or arrived. */
+export function isDispatched(order: Pick<Order, 'status'> & Partial<Pick<Order, 'checkpoints'>>): boolean {
+  return order.status === 'shipped' || order.status === 'delivered'
+    || Boolean(order.checkpoints?.dispatched) || Boolean(order.checkpoints?.delivered);
 }
 
 /**

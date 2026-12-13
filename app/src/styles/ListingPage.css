@@ -313,6 +313,7 @@
   background: var(--surface-2); border-left: 3px solid var(--warn);
 }
 .buybox__shut--stopped { border-left-color: #F87171; }
+.buybox__shut--nopay { border-left-color: var(--warn); }
 
 /* Add to cart, beside Buy now. */
 .buybox__cart { flex: 0 0 48px; padding: 0; justify-content: center; }

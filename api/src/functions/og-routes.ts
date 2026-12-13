@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { Listing, User } from '../../../shared/models.js';
 import { rupees } from '../../../shared/payments.js';
-import { storeTitleFor } from '../../../shared/storefront.js';
+import { storeTitleFor, TRUSTED_MIN_ORDERS } from '../../../shared/storefront.js';
 import { tagFromSlug, tagSlug, tidyLabel } from '../../../shared/shop-tags.js';
 import { titleFor } from '../../../shared/quest.js';
 import { linkDiscountMinor } from '../../../shared/affiliate.js';
@@ -254,7 +254,7 @@ async function metaFor(repository: Repo, origin: string, url: URL): Promise<Meta
       const bits = [
         `Level ${level} ${storeTitleFor(level)}`,
         shop.followerCount ? `${shop.followerCount.toLocaleString('en-IN')} followers` : null,
-        user.sellerTrust.score >= 80 ? 'Trusted seller' : null,
+        user.sellerTrust.score >= 80 && user.sellerTrust.completedTransactions >= TRUSTED_MIN_ORDERS ? 'Trusted seller' : null,
         shop.bio?.trim().slice(0, 120) || null,
       ].filter(Boolean);
       return { title: `${shop.storefrontName} on Figmark`, description: bits.join(' · '), image: personCardUrl(origin, second, user), large: true, fallback: back, ...CARD_TAGS };
@@ -412,7 +412,7 @@ async function personCard(origin: string, user: User, isStore: boolean): Promise
       detail: [
         `Level ${level} ${storeTitleFor(level)}`,
         shop.followerCount ? `${shop.followerCount.toLocaleString('en-IN')} followers` : null,
-        user.sellerTrust.score >= 80 ? 'Trusted seller' : null,
+        user.sellerTrust.score >= 80 && user.sellerTrust.completedTransactions >= TRUSTED_MIN_ORDERS ? 'Trusted seller' : null,
       ].filter(Boolean).join(' · '),
       protection: true,
     };

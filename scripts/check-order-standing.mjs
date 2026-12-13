@@ -1,0 +1,98 @@
+/**
+ * What an order may count toward, and who may close it.
+ *
+ * - A buyer's unchecked "I paid" holds the stock but is not a sale: no sales
+ *   count, takings, honours or trust are built from it until the shop confirms.
+ * - A shop cannot call an order off once it is dispatched.
+ * - The shop's own "Delivered" does not close a direct order: the buyer's
+ *   "I received it" does (or the auto-release window passing), and only then
+ *   do reviews open.
+ * - Trusted needs a record, not one review; and Buy needs payment details.
+ *
+ * Run `npm run build:api` first.
+ */
+import assert from 'node:assert/strict';
+
+const orders = await import(new URL('../api/dist/shared/orders.js', import.meta.url));
+const { hasPaymentDetails } = await import(new URL('../api/dist/shared/payments.js', import.meta.url));
+const { storeStickers } = await import(new URL('../api/dist/shared/storefront.js', import.meta.url));
+const { actionsFor, awaitingBuyerConfirm, awaitingPaymentCheck, countsAsSale } = orders;
+
+let passed = 0;
+const check = (name, fn) => {
+  fn();
+  passed += 1;
+  console.log(`  ok  ${name}`);
+};
+
+const at = '2026-12-01T10:00:00.000Z';
+const base = {
+  buyerId: 'b', sellerId: 's', placedAt: at, status: 'pending_payment', paymentStatus: 'unpaid',
+  hold: { state: 'none' }, completedAt: null, protection: null, accepted: false, payments: [], credits: [],
+  unitPriceMinor: 18_000, quantity: 1,
+};
+const claimed = { ...base, paymentStatus: 'claimed', paymentClaim: { claimedAt: at, decision: null } };
+const confirmed = { ...base, status: 'confirmed', paymentStatus: 'paid', accepted: true };
+
+check('an unchecked "I paid" is not a sale yet', () => {
+  assert.equal(awaitingPaymentCheck(claimed), true);
+  assert.equal(countsAsSale(claimed), false);
+});
+check('it counts the moment the shop confirms the money arrived', () => {
+  assert.equal(awaitingPaymentCheck(confirmed), false);
+  assert.equal(countsAsSale(confirmed), true);
+});
+check('a further instalment claimed on an accepted order does not un-count it', () => {
+  assert.equal(countsAsSale({ ...confirmed, paymentStatus: 'claimed' }), true);
+});
+check('a called-off order never counts', () => {
+  assert.equal(countsAsSale({ ...confirmed, status: 'cancelled' }), false);
+});
+
+check('the shop can cancel before dispatch', () => {
+  assert.ok(actionsFor(confirmed, 's').includes('cancel'));
+});
+check('but not once it is dispatched, shipped or delivered', () => {
+  assert.ok(!actionsFor({ ...confirmed, status: 'in_fulfilment', checkpoints: { dispatched: at } }, 's').includes('cancel'));
+  assert.ok(!actionsFor({ ...confirmed, status: 'shipped' }, 's').includes('cancel'));
+  assert.ok(!actionsFor({ ...confirmed, status: 'delivered' }, 's').includes('cancel'));
+});
+
+const sellerDelivered = { ...confirmed, status: 'delivered', completedAt: at, checkpoints: { delivered: at } };
+check('the shop marking it delivered leaves it waiting on the buyer, with no reviews yet', () => {
+  assert.equal(awaitingBuyerConfirm(sellerDelivered), true);
+  assert.ok(actionsFor(sellerDelivered, 'b').includes('confirm'));
+  assert.ok(!actionsFor(sellerDelivered, 'b').includes('review'));
+  assert.ok(!actionsFor(sellerDelivered, 's').includes('review'));
+});
+check('the buyer confirming closes it and opens reviews', () => {
+  const received = { ...sellerDelivered, receivedAt: at, trustCountedAt: at };
+  assert.equal(awaitingBuyerConfirm(received), false);
+  assert.ok(actionsFor(received, 'b').includes('review'));
+});
+check('so does the window passing with no word (counted by the clock)', () => {
+  assert.equal(awaitingBuyerConfirm({ ...sellerDelivered, trustCountedAt: at }), false);
+});
+
+const facts = (trust, completedSales) => ({
+  completedSales, affiliateSales: 0, affiliateItems: 0, posts: 0, followers: 0, likes: 0, ratingAverage: null,
+  ratingCount: 0, stars: null, tradeGoodReviews: 0, listings: 0, soldOut: 0, trust, preOrders: 0, disputesLost: 0,
+  penaltyXp: 0, ageDays: 1,
+});
+const trusted = (f) => storeStickers(f).find((sticker) => sticker.id === 's-trust').earned;
+check('Trusted needs a record: one 4-star review on a new shop does not earn it', () => {
+  assert.equal(trusted(facts(80, 0)), false);
+  assert.equal(trusted(facts(80, 1)), false);
+  assert.equal(trusted(facts(80, 5)), true);
+});
+
+check('payment details: a UPI id, a QR code, or an account with its IFSC', () => {
+  assert.equal(hasPaymentDetails(null), false);
+  assert.equal(hasPaymentDetails({ upiId: '  ' }), false);
+  assert.equal(hasPaymentDetails({ upiId: 'a@upi' }), true);
+  assert.equal(hasPaymentDetails({ qrUrl: '/q.png' }), true);
+  assert.equal(hasPaymentDetails({ accountNumber: '123' }), false);
+  assert.equal(hasPaymentDetails({ accountNumber: '123', ifsc: 'HDFC0001' }), true);
+});
+
+console.log(`\n${passed} order-standing checks passed`);

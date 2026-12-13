@@ -7,7 +7,7 @@ import type { StickerView } from '../../../shared/quest.js';
 import type { Listing, Message, MessageDeal, MessageItem, MessageLink, MessageParty, User } from '../../../shared/models.js';
 import type { DealState } from '../../../shared/deals.js';
 import { isExpired, isMultiple } from '../../../shared/payments.js';
-import { reviewRevealed } from '../../../shared/orders.js';
+import { awaitingPaymentCheck, reviewRevealed } from '../../../shared/orders.js';
 import {
   buyerTag, mergedRating, personFollowId, reviewSide, storeLevel, storeStickers, storeTag,
 } from '../../../shared/storefront.js';
@@ -1053,10 +1053,13 @@ async function publicProfile(request: HttpRequest, _context: InvocationContext) 
   const shop = isStore ? user.sellerProfile : null;
 
   const now = Date.now();
-  const stateOf = (listing: Listing): 'active' | 'sold' | 'expired' =>
-    listing.status === 'sold_out' || listing.quantityAvailable === 0 ? 'sold'
+  // Out of stock only because a buyer says they paid and the shop has not
+  // confirmed it: reserved, not sold - it comes back if the money never came.
+  const checking = new Set(sales.filter(awaitingPaymentCheck).map((order) => order.listingId));
+  const stateOf = (listing: Listing): 'active' | 'reserved' | 'sold' | 'expired' =>
+    listing.status === 'sold_out' || listing.quantityAvailable === 0 ? (checking.has(listing.id) ? 'reserved' : 'sold')
       : listing.expiresAt && Date.parse(listing.expiresAt) <= now ? 'expired' : 'active';
-  const ORDER = { active: 0, sold: 1, expired: 2 } as const;
+  const ORDER = { active: 0, reserved: 1, sold: 2, expired: 3 } as const;
   // Drafts, private deals and members-only drops are nobody else's business.
   const listings = all
     .filter((listing) => (listing.status === 'active' || listing.status === 'sold_out') && !listing.unlisted && !listing.feeHold && !listing.privateFor)
@@ -1115,7 +1118,9 @@ async function publicProfile(request: HttpRequest, _context: InvocationContext) 
     ownerHandle: isStore ? (user.username ?? null) : null,
     sellerId: user.id,
     // The same Trust a listing's "Posted by" card shows, so the two never disagree.
-    trustScore: isStore ? user.sellerTrust.score : null,
+    // Null until an order with the shop has completed: before that the score
+    // is nothing buyers said, exactly as the listing's card puts it.
+    trustScore: isStore && (user.sellerTrust.completedTransactions ?? 0) > 0 ? user.sellerTrust.score : null,
     // "Finish 7 more orders" is a sales count too: the visitor sees the level, not why it waits.
     level: level && !own ? { ...level, heldBack: null, breakdown: level.breakdown.filter((line) => !SALES_LINES.has(line.label)) } : level,
     stickers: isStore ? storeStickers(facts).flatMap((sticker) => (own ? [sticker] : publicSticker(sticker))) : [],
@@ -1138,7 +1143,7 @@ async function publicProfile(request: HttpRequest, _context: InvocationContext) 
     // How far toward the next sales step: the shop's own business, so only its own copy has it.
     salesCount: isStore && own ? sales.filter((order) => order.accepted).length : null,
     /** What the tabs and chips count, so neither has to guess. */
-    counts: { listings: listings.length, onSale: count('active'), sold: count('sold'), expired: count('expired') },
+    counts: { listings: listings.length, onSale: count('active'), reserved: count('reserved'), sold: count('sold'), expired: count('expired') },
     // Active first, then sold out, then expired.
     listings: listings.map(({ listing, state }) => ({
       id: listing.id,

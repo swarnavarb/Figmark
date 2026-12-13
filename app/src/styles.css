@@ -6359,6 +6359,7 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 .qloot__endedfoot > span:first-child { font-weight: var(--w-semi); letter-spacing: 0.06em; text-transform: uppercase; }
 .qloot__endedfoot > span:last-child { display: inline-flex; align-items: center; gap: 4px; }
 .qloot--ended-sold .qloot__endedfoot > span:first-child { color: #F87171; }
+.qloot--ended-reserved .qloot__endedfoot > span:first-child { color: var(--warn); }
 
 /* A tap presses the card in, springs it back, and the stamp wobbles. */
 .qloot { -webkit-tap-highlight-color: transparent; animation: qloot-in 460ms var(--ease) backwards; }

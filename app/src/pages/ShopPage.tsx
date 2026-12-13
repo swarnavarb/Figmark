@@ -91,7 +91,7 @@ import {
   type SpotChoice,
 } from '../api';
 import { ItemHead } from '../components/ItemHead';
-import { Avatar, EmptyState, ErrorNotice, Icon, type IconName, Modal, Thumb, leadPhoto, PageError } from '../components/ui';
+import { Avatar, EmptyState, ErrorNotice, Icon, type IconName, Modal, Thumb, leadPhoto, PageError, useConfirm } from '../components/ui';
 import { PageLoading } from '../components/Feedback';
 import { SkelBlock, SkelCards, SkelInline, SkelRows } from '../components/PageSkeletons';
 import {
@@ -2107,6 +2107,7 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
   const [notice, setNotice] = useState<string | null>(null);
   const [denyingClaim, setDenyingClaim] = useState<SaleRow | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const { confirm, dialog: confirmDialog } = useConfirm();
   /** A lot being moved on to its next step, from a Move button on a card. */
   const [movingLot, setMovingLot] = useState<string | null>(null);
   /*
@@ -2313,11 +2314,16 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
     setBusy(null);
   }
 
-  /* Confirming that a claimed payment arrived is the same one-tap shape as
-     Accept: nothing left to say, so nothing here should make the seller open
-     the order to say it. Denying still needs a reason, so that opens its own
-     small dialog rather than firing straight away. */
+  /* Confirming that a claimed payment arrived needs nothing typed, so it is
+     done from the row - but it cannot be taken back, so it asks once first.
+     Denying still needs a reason, so that opens its own small dialog. */
   async function settleReceived(row: SaleRow) {
+    const sure = await confirm({
+      title: row.claim?.amountMinor ? `Is ${formatMoney(row.claim.amountMinor)} in your account?` : 'Did this payment arrive?',
+      body: `Check your bank or UPI app first. Confirming tells ${row.buyer.name} you were paid and moves the order on to shipping - it cannot be undone.`,
+      action: 'Yes, I received it',
+    });
+    if (!sure) return;
     setBusy(row.id);
     setError(null);
     try {
@@ -2346,6 +2352,11 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
      orders - a completed or cancelled one needs nothing answered and rides
      no lot search. */
   const toAnswer = scoped.filter((row) => needsAnswer.has(row.id));
+  /* Paid (or taken on trust) and not sent yet: nothing to answer, but still
+     the shop's move - so an empty "To answer" never reads as nothing to do. */
+  const toShip = scoped.filter((row) => !needsAnswer.has(row.id) && !row.dispatchedAt
+    && row.status !== 'shipped' && row.status !== 'delivered'
+    && (row.paymentStatus === 'paid' || row.paymentStatus === 'partially_paid' || row.accepted));
   const withoutLot = scoped.filter((row) => row.awaitingLot);
   /* "No lot" means nothing inside a lot, where every order has one. */
   /* Inside a lot "To answer" only shows while something needs answering, so
@@ -2413,6 +2424,7 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
   return (
     <CustomerShop.Provider value={store.ownerId}>
     <div className="stack">
+      {confirmDialog}
       {error && <ErrorNotice message={error} />}
       {notice && <p className="notice notice--ok" role="status">{notice}</p>}
 
@@ -2532,7 +2544,7 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
         <div className="oempty">
           <span className="oempty__icon" aria-hidden="true">
             {statusFilter === 'completed' ? '📬' : statusFilter === 'closed' ? '🕊️'
-              : chip === 'answer' ? '🎉' : chip === 'nolot' ? '✅' : '🛍️'}
+              : chip === 'answer' ? (toShip.length > 0 ? '📦' : '🎉') : chip === 'nolot' ? '✅' : '🛍️'}
           </span>
           <b className="oempty__title">
             {statusFilter === 'completed'
@@ -2541,7 +2553,7 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
                 ? 'Nothing cancelled or turned down'
                 : words.length > 0 ? 'No order matches that'
                 : chip === 'answer'
-                  ? 'All caught up!'
+                  ? (toShip.length > 0 ? 'No payments or orders to answer' : 'All caught up!')
                   : chip === 'nolot' ? 'Every order is in a lot'
                     : chip === 'unpaid' ? 'Nothing waiting to be paid' : chip === 'moving' ? 'Nothing on the way' : 'No active orders right now'}
           </b>
@@ -2552,7 +2564,10 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
                 ? 'Good news — every order is still going.'
                 : words.length > 0 ? 'Try a buyer’s name, an item, or part of the order number.'
                 : chip === 'answer'
-                  ? 'Nothing is waiting on you.'
+                  ? (toShip.length > 0
+                    ? <>But {toShip.length === 1 ? '1 order is' : `${toShip.length} orders are`} still waiting to be shipped.{' '}
+                      <button type="button" className="linkbtn" onClick={() => setFilter('all')}>See {toShip.length === 1 ? 'it' : 'them'}</button></>
+                    : 'Nothing is waiting on you.')
                   : chip === 'nolot' ? 'Nothing is waiting to be filed.'
                     : chip === 'unpaid' ? 'Every active order is paid for.' : chip === 'moving' ? 'Dispatched orders show here until they are delivered.'
                       : 'New orders show up here the moment someone buys.'}
