@@ -726,8 +726,22 @@ function BehaviourPanel({ rows, user, onChanged }: {
       {user.behaviourAppeal && (
         <div className="notice notice--warn" style={{ margin: 0 }}>
           <b>They raised an appeal, {formatDate(user.behaviourAppeal.at)}:</b> “{user.behaviourAppeal.text}”
+          {(user.behaviourAppeal.attachments?.length ?? 0) > 0 && (
+            <span className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+              {user.behaviourAppeal.attachments!.map((file, index) => (
+                <a key={file.url} href={file.url} target="_blank" rel="noreferrer noopener" className="badge">
+                  {file.caption || `Attachment ${index + 1}`}
+                </a>
+              ))}
+            </span>
+          )}
           <span className="field__hint" style={{ display: 'block' }}>
-            Their first appeal was approved automatically; this one waits on you. Look at both sides - their orders, the other party's record, any proof - then decide. Your decision answers the appeal.
+            {user.behaviourAppeal.reviewAt
+              ? `Their first appeal, free. It is handed back on its own at ${formatDate(user.behaviourAppeal.reviewAt)} unless you decide first; they are only told Figmark is reviewing it.`
+              : user.behaviourAppeal.managerId
+                ? `Paid${user.behaviourAppeal.feeMinor ? ` (₹${(user.behaviourAppeal.feeMinor / 100).toFixed(0)})` : ''} and assigned to ${user.behaviourAppeal.managerName ?? 'a community manager'}, who decides it by ${user.behaviourAppeal.decideBy ? formatDate(user.behaviourAppeal.decideBy) : 'their deadline'}. You can still decide it here.`
+                : ''}
+            {' '}Look at both sides - their orders, the other party's record, any proof - then decide. Your decision answers the appeal.
           </span>
         </div>
       )}

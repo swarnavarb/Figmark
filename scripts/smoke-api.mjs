@@ -5328,61 +5328,114 @@ await check('a seller who says payments never arrived to many different buyers i
   assert.ok((await noticesFor('usr_demo')).some((n) => n.kind === 'behaviour_warning' && /denied to many buyers/i.test(n.title)));
 });
 
-await check('the first appeal is approved straight away; from the second the team investigates and decides', async () => {
+await check('the first appeal is free and reviewed by Figmark; it is handed back after its review time without saying how', async () => {
   const { behaviourAppealRoute: appealRoute } = await import(new URL('cancel-routes.js', fns));
   const repository = await getRepository();
   const buyer = await newBuyer('Appealing Buyer');
   const appeal = (body) => appealRoute(req({ headers: buyer.headers, body }), ctx);
+  const quote = async () => (await appealRoute(req({ method: 'GET', headers: buyer.headers }), ctx)).jsonBody;
   const onQueue = async () => (await behaviourQueue(req({ headers: auth }), ctx)).jsonBody.users.some((row) => row.id === buyer.id);
   assert.equal((await appeal({ text: 'I really did pay for all of these orders.' })).status, 409, 'nothing to appeal yet');
   await decideWarnings(req({ headers: auth, params: { id: buyer.id }, body: { decision: 'pause_buying', note: 'False payment claims.' } }), ctx);
   assert.equal((await appeal({ text: 'short' })).status, 400);
+  assert.equal((await appeal({ text: 'I paid by UPI, UTR 4021 on 13 Dec.', attachments: [{ url: 'javascript:alert(1)' }] })).status, 400, 'only screenshots or http links');
+  assert.equal((await quote()).free, true, 'the first is free');
 
-  // First appeal: approved on the spot, nothing for the team to do.
-  const first = await appeal({ text: 'I paid by UPI, UTR 4021 on 13 Dec, here is the proof.' });
+  const first = await appeal({
+    text: 'I paid by UPI, UTR 4021 on 13 Dec, here is the proof.',
+    attachments: [{ url: '/api/photos/proof-1.jpg', caption: 'UPI receipt' }],
+  });
   assert.equal(first.status, 200, JSON.stringify(first.jsonBody));
-  assert.equal(first.jsonBody.approved, true, 'the first is approved automatically');
+  assert.deepEqual([first.jsonBody.free, first.jsonBody.reviewer, first.jsonBody.feeMinor], [true, 'Figmark', 0]);
   let after = await repository.getUserById(buyer.id);
-  assert.equal(after.tradeOverride, null, 'buying handed back');
-  assert.equal(after.behaviour.appeal, null, 'nothing waits on the team');
-  assert.equal(after.behaviour.appeals, 1);
-  assert.equal(after.behaviour.review.decision, 'restore');
-  assert.match(after.behaviour.review.note, /approved automatically/);
-  assert.equal(await onQueue(), false, 'not on the queue');
-  assert.ok((await noticesFor(buyer.id)).some((n) => /appeal is approved/.test(n.title)));
+  assert.equal(after.tradeOverride.buy, 'block', 'not handed back on the spot');
+  assert.deepEqual(after.behaviour.appeal.attachments, [{ url: '/api/photos/proof-1.jpg', caption: 'UPI receipt' }]);
+  assert.ok(after.behaviour.appeal.reviewAt, 'a review time is set');
+  assert.equal(await onQueue(), false, 'Figmark answers it on its own; nothing for the console');
+  assert.equal((await appeal({ text: 'I paid by UPI, UTR 4021 on 13 Dec, here is the proof.' })).status, 409, 'one at a time');
+  const told = (await noticesFor(buyer.id)).filter((n) => /appeal/i.test(n.title));
+  assert.ok(told.some((n) => /Figmark is reviewing your appeal/.test(n.title) && /first appeal is free/.test(n.body)));
+  assert.ok(!told.some((n) => /automatic/i.test(`${n.title} ${n.body}`)), 'never told it is automatic');
 
-  // Paused again: the second appeal goes to the team.
-  await decideWarnings(req({ headers: auth, params: { id: buyer.id }, body: { decision: 'pause_buying', note: 'It happened again.' } }), ctx);
-  const second = await appeal({ text: 'This one was paid too, UTR 5530 on 20 Dec.' });
-  assert.equal(second.status, 200, JSON.stringify(second.jsonBody));
-  assert.equal(second.jsonBody.approved, false, 'the second waits on the team');
-  after = await repository.getUserById(buyer.id);
-  assert.equal(after.tradeOverride.buy, 'block', 'still paused until the team decides');
-  assert.equal(after.behaviour.appeals, 2);
-  assert.equal((await appeal({ text: 'This one was paid too, UTR 5530 on 20 Dec.' })).status, 409, 'once at a time');
-  assert.ok(await onQueue(), 'back on the queue');
-  assert.ok((await opsAlerts()).some((n) => n.link === `users/${buyer.id}` && /raised an appeal \(their 2nd\)/.test(n.title)));
-  const restored = await decideWarnings(req({ headers: auth, params: { id: buyer.id }, body: { decision: 'restore', note: 'The payments were real.' } }), ctx);
-  assert.equal(restored.status, 200);
+  // Not yet due: nothing happens.
+  assert.equal(await watch.sweepFreeAppeals(repository, Date.now()), 0);
+  // Due: handed back, as a review.
+  assert.equal(await watch.sweepFreeAppeals(repository, Date.now() + 2 * 3_600_000), 1);
   after = await repository.getUserById(buyer.id);
   assert.equal(after.tradeOverride, null, 'buying handed back');
-  assert.equal(after.behaviour.appeal, null, 'the decision answers the appeal');
-  assert.ok((await noticesFor(buyer.id)).some((n) => /looked into it: your buying and selling are back/.test(n.title)));
+  assert.equal(after.behaviour.appeal, null);
+  assert.match(after.behaviour.review.note, /approved automatically/, 'the console says how');
+  const approved = (await noticesFor(buyer.id)).find((n) => /Figmark reviewed your appeal: your buying and selling are back/.test(n.title));
+  assert.ok(approved, 'told Figmark reviewed it');
+  assert.ok(!/automatic/i.test(`${approved.title} ${approved.body}`), 'and not how');
+  assert.equal(await watch.sweepFreeAppeals(repository, Date.now() + 2 * 3_600_000), 0, 'once');
 });
 
-await check('a paused seller gets the same: first appeal approved, the next one investigated', async () => {
+await check('an operator can answer a free appeal before its review time', async () => {
   const { behaviourAppealRoute: appealRoute } = await import(new URL('cancel-routes.js', fns));
   const repository = await getRepository();
+  const buyer = await newBuyer('Early Answer');
+  await decideWarnings(req({ headers: auth, params: { id: buyer.id }, body: { decision: 'pause_both', note: 'Many unpaid orders.' } }), ctx);
+  await appealRoute(req({ headers: buyer.headers, body: { text: 'I will pay for every one of them today.' } }), ctx);
+  await decideWarnings(req({ headers: auth, params: { id: buyer.id }, body: { decision: 'none', note: '' } }), ctx);
+  assert.ok((await noticesFor(buyer.id)).some((n) => /Figmark reviewed your appeal: things stay as they are/.test(n.title)));
+  assert.equal(await watch.sweepFreeAppeals(repository, Date.now() + 2 * 3_600_000), 0, 'the clock does not answer it again');
+  assert.equal((await repository.getUserById(buyer.id)).tradeOverride.buy, 'block');
+});
+
+await check('from the second appeal, buyer or seller pays and a community manager is assigned to decide it', async () => {
+  const { behaviourAppealRoute: appealRoute } = await import(new URL('cancel-routes.js', fns));
+  const { decideAppealRoute } = await import(new URL('dispute-routes.js', fns));
+  const { loadLedger } = await import(new URL('../api/dist/api/src/community.js', import.meta.url));
+  const repository = await getRepository();
   const seller = await newBuyer('Appealing Seller');
-  const appeal = (text) => appealRoute(req({ headers: seller.headers, body: { text } }), ctx);
+  const appeal = (text, attachments) => appealRoute(req({ headers: seller.headers, body: { text, attachments } }), ctx);
   await decideWarnings(req({ headers: auth, params: { id: seller.id }, body: { decision: 'pause_selling', note: 'Denied many payments.' } }), ctx);
-  assert.equal((await appeal('Those buyers never paid, my bank statement shows it.')).jsonBody.approved, true);
+  await appeal('Those buyers never paid, my bank statement shows it.');
+  await watch.sweepFreeAppeals(repository, Date.now() + 2 * 3_600_000);
+  assert.equal((await repository.getUserById(seller.id)).tradeOverride, null, 'the free one handed it back');
+
+  await decideWarnings(req({ headers: auth, params: { id: seller.id }, body: { decision: 'pause_selling', note: 'It happened again.' } }), ctx);
+  const quote = (await appealRoute(req({ method: 'GET', headers: seller.headers }), ctx)).jsonBody;
+  assert.equal(quote.free, false);
+  assert.equal(quote.feeMinor, 9_900, 'the appeal fee, set centrally');
+  const ledgerBefore = (await loadLedger(repository)).length;
+  const second = await appeal('Still true, here is the statement for December.', [{ url: 'https://example.com/statement.pdf', caption: 'Statement' }]);
+  assert.equal(second.status, 200, JSON.stringify(second.jsonBody));
+  assert.equal(second.jsonBody.free, false);
+  assert.equal(second.jsonBody.feeMinor, 9_900, 'paid');
+  const ledger = await loadLedger(repository);
+  assert.equal(ledger.length, ledgerBefore + 1);
+  const paid = ledger.at(-1);
+  assert.deepEqual([paid.kind, paid.payerId, paid.amountMinor], ['appeal', seller.id, 9_900]);
+  let after = await repository.getUserById(seller.id);
+  const assigned = after.behaviour.appeal.managerId;
+  assert.ok(assigned, 'a community manager is assigned');
+  assert.equal(paid.managerId, assigned, 'their share is theirs');
+  assert.equal(second.jsonBody.reviewer, after.behaviour.appeal.managerName);
+  assert.equal(after.tradeOverride.sell, 'block', 'paused until decided');
+  assert.ok((await noticesFor(assigned)).some((n) => /You have an appeal to decide/.test(n.title)));
+  assert.ok((await noticesFor(seller.id)).some((n) => /Your appeal is with .*, a community manager/.test(n.title)));
+  assert.ok((await watch.appealsForManager(repository, assigned)).some((u) => u.id === seller.id), 'on their desk');
+
+  // Somebody else cannot decide it; the assigned manager can.
+  const stranger = await newBuyer('Not Their Appeal');
+  assert.equal((await decideAppealRoute(req({ headers: stranger.headers, params: { id: seller.id }, body: { outcome: 'restore', note: 'Looks fine to me.' } }), ctx)).status, 403);
+  const kept = await watch.decideAppealAsManager(repository, assigned, seller.id, 'keep', 'The statement does not show the payments.');
+  assert.ok(kept.user);
+  after = await repository.getUserById(seller.id);
+  assert.equal(after.tradeOverride.sell, 'block', 'kept');
+  assert.equal(after.behaviour.appeal, null);
+  assert.ok((await noticesFor(seller.id)).some((n) => /reviewed your appeal: things stay as they are/.test(n.title) && /does not show/.test(n.body)));
+
+  // A third: paid again; handed back this time.
+  const third = await appeal('Here is the bank letter confirming the buyers never paid.');
+  assert.equal(third.jsonBody.free, false);
+  const thirdManager = (await repository.getUserById(seller.id)).behaviour.appeal.managerId;
+  assert.equal((await watch.decideAppealAsManager(repository, 'usr_nobody', seller.id, 'restore', 'Fine.')).status, 404, 'only the assigned manager');
+  await watch.decideAppealAsManager(repository, thirdManager, seller.id, 'restore', 'The bank letter settles it.');
   assert.equal((await repository.getUserById(seller.id)).tradeOverride, null, 'selling handed back');
-  await decideWarnings(req({ headers: auth, params: { id: seller.id }, body: { decision: 'pause_both', note: 'Again.' } }), ctx);
-  assert.equal((await appeal('Still true, here is the statement for December.')).jsonBody.approved, false);
-  const after = await repository.getUserById(seller.id);
-  assert.equal(after.tradeOverride.sell, 'block');
-  assert.ok(after.behaviour.appeal, 'waiting on the team');
+  assert.ok((await noticesFor(seller.id)).some((n) => /reviewed your appeal: your buying and selling are back/.test(n.title)));
 });
 
 await check('items set aside and left unpaid warn the buyer at the limit; one bought in the end does not count', async () => {

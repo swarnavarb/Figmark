@@ -153,7 +153,7 @@ const {
   openDisputeRoute, readDisputeRoute, replyDisputeRoute, offerDisputeRoute,
   acceptDisputeRoute, withdrawDisputeRoute, escalateDisputeRoute,
   decideDisputeRoute, agreeDisputeRoute, releaseDisputeRoute, raiseSubjectDisputeRoute,
-  communityCasesRoute, communityAvailabilityRoute, communityManagersRoute, communityNoticesRoute, communityStandingRoute, communityTeamRoute,
+  communityCasesRoute, decideAppealRoute, communityAvailabilityRoute, communityManagersRoute, communityNoticesRoute, communityStandingRoute, communityTeamRoute,
 } = await import(new URL('dispute-routes.js', apiRoot));
 const {
   adminUsersRoute, adminUserDetailRoute, adminSuspendRoute, adminDeleteUserRoute,
@@ -401,6 +401,7 @@ const routes = [
   ['POST', '/api/disputes/:id/release', releaseDisputeRoute],
   ['POST', '/api/disputes', raiseSubjectDisputeRoute],
   ['GET', '/api/community/cases', communityCasesRoute],
+  ['POST', '/api/community/appeals/:id/decide', decideAppealRoute],
   ['POST', '/api/community/availability', communityAvailabilityRoute],
   ['GET', '/api/community/managers', communityManagersRoute],
   ['GET', '/api/community/notices', communityNoticesRoute],
@@ -496,6 +497,7 @@ const routes = [
   ['POST', '/api/ops/fees/:id/waive', opsWaiveFeesRoute],
   ['POST', '/api/me/cancels/appeal', cancelAppealRoute],
   ['POST', '/api/me/behaviour/appeal', behaviourAppealRoute],
+  ['GET', '/api/me/behaviour/appeal', behaviourAppealRoute],
   ['GET', '/api/ops/cancels', opsCancelsRoute],
   ['POST', '/api/ops/cancels/:id/decide', opsCancelDecideRoute],
   ['GET', '/api/loyalty/shop/:id', shopLoyaltyRoute],

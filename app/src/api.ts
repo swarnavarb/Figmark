@@ -1395,7 +1395,22 @@ export interface CommunityCase {
   updatedAt: string;
 }
 
+/** A paid appeal against a pause or warning, assigned to this manager. */
+export interface CommunityAppeal {
+  userId: string;
+  name: string;
+  text: string;
+  attachments: { url: string; caption: string }[];
+  at: string;
+  decideBy: string | null;
+  overdue: boolean;
+  paused: { buy: boolean; sell: boolean; reason: string | null };
+  warnings: { label: string; count: number; limit: number }[];
+  appealNumber: number;
+}
+
 export interface CommunityDesk {
+  appeals?: CommunityAppeal[];
   manager: { id: string; name: string; available: boolean; since: string };
   openCases: number;
   cases: CommunityCase[];
@@ -3341,7 +3356,9 @@ export const api = {
   answerGift: (id: string, arrived: boolean) => post<{ status: StoreGift['status'] }>(`/me/gifts/${encodeURIComponent(id)}/answer`, { arrived }),
   myStoreCredit: () => request<{ credits: { storeId: string; storeName: string; leftMinor: number }[] }>('/me/store-credit'),
   appealCancels: (text: string) => post<{ flag: CancelFlag }>('/me/cancels/appeal', { text }),
-  appealStanding: (text: string) => post<{ appealed: boolean; approved: boolean }>('/me/behaviour/appeal', { text }),
+  appealQuote: () => request<{ free: boolean; feeMinor: number; currency: string; managers: number }>('/me/behaviour/appeal'),
+  appealStanding: (text: string, attachments: { url: string; caption: string }[]) =>
+    post<{ appealed: boolean; free: boolean; reviewer: string; feeMinor: number }>('/me/behaviour/appeal', { text, attachments }),
   shopLoyalty: (ownerId: string, listingId?: string) =>
     request<ShopLoyalty>(`/loyalty/shop/${encodeURIComponent(ownerId)}${listingId ? `?listing=${encodeURIComponent(listingId)}` : ''}`),
   myLoyalty: () => request<{ cards: CardProgress[] }>('/me/loyalty'),
@@ -3972,6 +3989,8 @@ export const api = {
   communityManagers: (against?: string) =>
     request<{ feeMinor: number; currency: string; managers: ManagerOption[] }>(`/community/managers${against ? `?against=${encodeURIComponent(against)}` : ''}`),
   communityCases: () => request<CommunityDesk>('/community/cases'),
+  decideCommunityAppeal: (userId: string, outcome: 'restore' | 'keep', note: string) =>
+    post<{ decided: string }>(`/community/appeals/${encodeURIComponent(userId)}/decide`, { outcome, note }),
   communityAvailability: (available: boolean) => post<{ available: boolean }>('/community/availability', { available }),
   communityNotices: (forumId?: string | null) =>
     request<{ notices: CommunityNotice[] }>(`/community/notices${forumId ? `?forum=${encodeURIComponent(forumId)}` : ''}`),

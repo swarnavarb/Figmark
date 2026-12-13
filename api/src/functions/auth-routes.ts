@@ -5,6 +5,7 @@ import { MockAuthProvider } from '../auth/mock-provider.js';
 import { getAuthService } from '../auth/index.js';
 import { error, handler, json } from './http.js';
 import { getRepository } from '../data/index.js';
+import { settleFreeAppeal } from '../behaviour-watch.js';
 import { claimCookieReferrals } from '../affiliate.js';
 import { claimInvite, visitorCookieIfMissing } from '../share.js';
 import { clientIp, limited } from '../rate-limit.js';
@@ -132,7 +133,12 @@ async function logoutAll(request: HttpRequest, _context: InvocationContext) {
  */
 async function me(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
-  const user = await auth.getCurrentUser(request);
+  let user = await auth.getCurrentUser(request);
+  // A free appeal past its review time is answered on the person's next visit,
+  // so a host whose clock does not run is slower, not stuck.
+  if (user && (user.tradePause?.appealWith === 'Figmark' || user.standing?.appealWith === 'Figmark')) {
+    if (await settleFreeAppeal(await getRepository(), user.id).catch(() => false)) user = await auth.getCurrentUser(request);
+  }
   const body: MeResponse = { user, authMode: auth.mode };
   // A cookie that resolves to nobody is dead weight the browser would otherwise
   // resend forever, so shed it here rather than only on a failing call.

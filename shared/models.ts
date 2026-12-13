@@ -2926,7 +2926,7 @@ export interface DisputeSubjectRef {
 /** A fee paid through the gateway, split between Figmark and the manager doing the work. */
 export interface FeePayment {
   id: string;
-  kind: 'dispute' | 'escalation' | 'protection' | 'platform' | 'pro';
+  kind: 'dispute' | 'escalation' | 'protection' | 'platform' | 'pro' | 'appeal';
   payerId: string;
   amountMinor: number;
   currency: string;
