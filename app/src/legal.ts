@@ -144,10 +144,10 @@ export const LEGAL_DOCS: LegalDoc[] = [
     summary: 'What may not be listed or sold on Figmark.',
     sections: [
       { heading: 'Never allowed', body: [
-        'Counterfeit or replica goods, and anything infringing someone\'s trademark or copyright. Weapons, ammunition, explosives and their parts. Drugs, medicines and supplements, alcohol and tobacco. Wildlife and products of protected species. Stolen goods. Adult content. Personal data, accounts and documents. Anything banned from import or sale in India.',
+        'Counterfeit goods, meaning anything presented as genuine or official when it is not, and anything infringing someone\'s trademark or copyright. Weapons, ammunition, explosives and their parts. Drugs, medicines and supplements, alcohol and tobacco. Wildlife and products of protected species. Stolen goods. Adult content. Personal data, accounts and documents. Anything banned from import or sale in India.',
       ] },
       { heading: 'Allowed with care', body: [
-        'Collectibles that resemble restricted items (for example, replica props) must be clearly described and lawful to own. Batteries, magnets and liquids must meet the carrier\'s rules.',
+        'Every listing must state accurately what the item is, who made it and whether it is original, using the listing\'s authenticity field. Collectibles that resemble restricted items (for example, prop weapons) must be clearly described and lawful to own. Batteries, magnets and liquids must meet the carrier\'s rules.',
       ] },
       { heading: 'What we do', body: [
         'We remove listings that break this policy, may hold payments on related orders, and may suspend repeat offenders. Report a listing from its page.',
