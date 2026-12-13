@@ -9,10 +9,9 @@ type Editable = Exclude<keyof MarketSettings, 'updatedAt' | 'updatedBy' | 'audit
 /** How each number is typed in: rupees, percent or days, stored as minor units, basis points or days. */
 const FIELDS: { key: Editable; unit: 'rupees' | 'percent' | 'days'; hint: string }[] = [
   { key: 'protectionFeeMinor', unit: 'rupees', hint: 'A flat amount per protected order, paid by the buyer on top of it (never more than the order). Covers round one of any dispute on the purchase.' },
-  { key: 'disputeFeeMinor', unit: 'rupees', hint: 'Paid by whoever raises a dispute (round one). Not charged on a purchase still under buyer protection.' },
+  { key: 'disputeFeeMinor', unit: 'rupees', hint: 'Paid by whoever raises a dispute (round one). Not charged on a purchase still under buyer protection. Also charged for an appeal against a pause or warning, from the second appeal on - the first is free.' },
   { key: 'escalationFeeMinor', unit: 'rupees', hint: 'Paid by whoever escalates to round two.' },
   { key: 'secondEscalationFeeMinor', unit: 'rupees', hint: 'Paid by whoever escalates to round three.' },
-  { key: 'appealFeeMinor', unit: 'rupees', hint: 'Paid by someone paused or warned for a pattern, for their second appeal on. The first is free. A community manager is assigned to decide it.' },
   { key: 'commissionBasisPoints', unit: 'percent', hint: 'Figmark\'s cut of every fee above. The rest goes to the community manager on the case.' },
   { key: 'autoReleaseDays', unit: 'days', hint: 'After an item leaves for the buyer, a protected payment goes to the seller if the buyer neither confirms nor disputes. Applies to clocks that start from now on.' },
   { key: 'responseDays', unit: 'days', hint: 'How long the other party has to answer a new dispute before the manager may decide without them.' },
@@ -96,7 +95,7 @@ export function SettingsView() {
 
   return (
     <div className="stack">
-      {group('Fees', ['protectionFeeMinor', 'disputeFeeMinor', 'escalationFeeMinor', 'secondEscalationFeeMinor', 'appealFeeMinor', 'commissionBasisPoints'])}
+      {group('Fees', ['protectionFeeMinor', 'disputeFeeMinor', 'escalationFeeMinor', 'secondEscalationFeeMinor', 'commissionBasisPoints'])}
       {group('Buyer protection', ['autoReleaseDays'])}
       {group('Dispute deadlines', ['responseDays', 'decisionDays', 'escalationWindowDays'])}
       <div className="card card--pad stack">

@@ -5398,7 +5398,9 @@ await check('from the second appeal, buyer or seller pays and a community manage
   await decideWarnings(req({ headers: auth, params: { id: seller.id }, body: { decision: 'pause_selling', note: 'It happened again.' } }), ctx);
   const quote = (await appealRoute(req({ method: 'GET', headers: seller.headers }), ctx)).jsonBody;
   assert.equal(quote.free, false);
-  assert.equal(quote.feeMinor, 9_900, 'the appeal fee, set centrally');
+  assert.equal(quote.feeMinor, 9_900, 'the dispute fee, set centrally');
+  const { marketSettings } = await import(new URL('../api/dist/api/src/settings.js', import.meta.url));
+  assert.equal(quote.feeMinor, (await marketSettings(repository)).disputeFeeMinor, 'an appeal costs what a dispute does');
   const ledgerBefore = (await loadLedger(repository)).length;
   const second = await appeal('Still true, here is the statement for December.', [{ url: 'https://example.com/statement.pdf', caption: 'Statement' }]);
   assert.equal(second.status, 200, JSON.stringify(second.jsonBody));

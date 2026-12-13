@@ -318,7 +318,7 @@ export async function appealQuote(repository: Repo, userId: string): Promise<{ f
   const settings = await marketSettings(repository);
   return {
     free: appealIsFree(user?.behaviour),
-    feeMinor: settings.appealFeeMinor,
+    feeMinor: settings.disputeFeeMinor,
     currency: 'INR',
     managers: (await availableManagers(repository, [userId])).length,
   };
@@ -382,7 +382,7 @@ export async function appealBehaviour(
   const settings = await marketSettings(repository);
   const reference = `apl_${userId}_${appeals}`;
   const payment = await chargeFee(repository, {
-    kind: 'appeal', payerId: userId, amountMinor: settings.appealFeeMinor, currency: 'INR', reference, managerId: manager.id,
+    kind: 'appeal', payerId: userId, amountMinor: settings.disputeFeeMinor, currency: 'INR', reference, managerId: manager.id,
   }, settings);
   const appeal: BehaviourAppeal = {
     text, at, attachments,
