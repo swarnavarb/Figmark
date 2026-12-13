@@ -88,7 +88,7 @@ export const DECISION_LABELS: Record<BehaviourDecision, { label: string; hint: s
   restore: { label: 'Hand back buying and selling', hint: 'After looking into it: lift any pause. They are sent your note.' },
 };
 
-/** A warned or paused person asking the team to look again. */
+/** A warned or paused person raising an appeal. */
 export interface BehaviourAppeal {
   text: string;
   at: string;
@@ -117,6 +117,13 @@ export interface BehaviourWatch {
   review?: BehaviourReview | null;
   /** An appeal waiting on the operators; cleared by their next decision. */
   appeal?: BehaviourAppeal | null;
+  /** How many appeals this person has raised. The first is approved straight away. */
+  appeals?: number;
+}
+
+/** Whether the next appeal is approved without waiting on the team: only the first one. */
+export function appealIsAutomatic(watch: BehaviourWatch | null | undefined): boolean {
+  return (watch?.appeals ?? 0) === 0;
 }
 
 /**

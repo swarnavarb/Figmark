@@ -59,9 +59,9 @@ async function behaviourAppeal(request: HttpRequest, _context: InvocationContext
   const input = await readBody<{ text?: unknown }>(request);
   const text = typeof input?.text === 'string' ? input.text.trim().slice(0, APPEAL_MAX) : '';
   if (text.length < APPEAL_MIN) return error(400, 'too_short', 'Say what happened, with anything that shows it - a UTR, a date, a screenshot you can send.');
-  const refused = await appealBehaviour(repository, user.id, text);
-  if (refused) return error(409, 'cannot_appeal', refused);
-  return json(200, { appealed: true });
+  const outcome = await appealBehaviour(repository, user.id, text);
+  if ('refused' in outcome) return error(409, 'cannot_appeal', outcome.refused);
+  return json(200, { appealed: true, approved: outcome.approved });
 }
 
 async function operator(request: HttpRequest) {
