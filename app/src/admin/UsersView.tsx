@@ -725,9 +725,9 @@ function BehaviourPanel({ rows, user, onChanged }: {
       )}
       {user.behaviourAppeal && (
         <div className="notice notice--warn" style={{ margin: 0 }}>
-          <b>They appealed, {formatDate(user.behaviourAppeal.at)}:</b> “{user.behaviourAppeal.text}”
+          <b>They raised an appeal, {formatDate(user.behaviourAppeal.at)}:</b> “{user.behaviourAppeal.text}”
           <span className="field__hint" style={{ display: 'block' }}>
-            Look at both sides - their orders, the other party's record, any proof - then decide. Your decision answers the appeal.
+            Their first appeal was approved automatically; this one waits on you. Look at both sides - their orders, the other party's record, any proof - then decide. Your decision answers the appeal.
           </span>
         </div>
       )}

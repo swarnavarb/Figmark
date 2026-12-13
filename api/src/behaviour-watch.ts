@@ -1,5 +1,5 @@
 import {
-  BEHAVIOUR_KINDS, BEHAVIOUR_LABELS, behaviourLimit, countBehaviour, needsReview, warningsFor,
+  BEHAVIOUR_KINDS, BEHAVIOUR_LABELS, appealIsAutomatic, behaviourLimit, countBehaviour, needsReview, warningsFor,
   type BehaviourDecision, type BehaviourKind, type BehaviourWatch,
 } from '../../shared/behaviour.js';
 import type { Order, User } from '../../shared/models.js';
@@ -160,7 +160,12 @@ export async function checkBehaviour(
     const before = (kind: BehaviourKind) => was?.counts?.[kind]
       ?? (kind === cause ? Math.max(0, counts[kind] - 1) : counts[kind]);
     const warnings = warningsFor(counts, settings, was?.warnings ?? [], at);
-    const watch: BehaviourWatch = { warnings, checkedAt: at, counts: { ...counts }, review: was?.review ?? null };
+    const watch: BehaviourWatch = {
+      warnings, checkedAt: at, counts: { ...counts }, review: was?.review ?? null,
+      // A waiting appeal and how many have been raised outlive a recount.
+      ...(was?.appeal ? { appeal: was.appeal } : {}),
+      ...(was?.appeals ? { appeals: was.appeals } : {}),
+    };
     const changed = JSON.stringify([was?.warnings ?? [], was?.counts ?? null]) !== JSON.stringify([warnings, watch.counts]);
     if (changed) await repository.updateUser({ ...user, behaviour: watch });
 
@@ -250,7 +255,7 @@ export async function decideBehaviour(
       title: decision === 'warn' ? 'A final warning from Figmark\'s team' : `Figmark's team has paused your ${paused}`,
       body: decision === 'warn'
         ? `${note} If it happens again, your buying or selling can be paused.`
-        : `${note} If you think it is a mistake, ask for a review from the notice at the top of the app.`,
+        : `${note} If you think it is a mistake, raise an appeal from the notice at the top of the app.`,
       link: decision === 'pause_buying' ? '/purchases' : decision === 'warn' ? '/purchases' : '/shop',
     });
   }
@@ -289,24 +294,51 @@ export async function sweepOverdueRefunds(repository: Repo, now = Date.now()): P
 }
 
 /**
- * A warned or paused person asking the team to look again. Back on the
- * console's queue, the operators are told, and the next decision answers it.
- * Returns why not, or null when it is filed.
+ * A warned or paused person raising an appeal. The first one anybody raises is
+ * approved straight away: any pause is lifted and the warnings standing are
+ * taken as seen, as if the team had handed them back. From the second on,
+ * the appeal waits on the team, who investigate both sides and decide.
  */
-export async function appealBehaviour(repository: Repo, userId: string, text: string): Promise<string | null> {
+export async function appealBehaviour(
+  repository: Repo, userId: string, text: string,
+): Promise<{ refused: string } | { approved: boolean }> {
   const user = await repository.getUserById(userId);
-  if (!user) return 'No such account.';
+  if (!user) return { refused: 'No such account.' };
   const paused = Boolean(user.tradeOverride && (user.tradeOverride.buy === 'block' || user.tradeOverride.sell === 'block'));
   const watch = user.behaviour ?? null;
-  if (!paused && !(watch?.warnings.length)) return 'There is nothing to appeal.';
-  if (watch?.appeal) return 'Your appeal is with Figmark\'s team already.';
+  if (!paused && !(watch?.warnings.length)) return { refused: 'There is nothing to appeal.' };
+  if (watch?.appeal) return { refused: 'Your appeal is with Figmark\'s team already.' };
   const at = new Date().toISOString();
-  const next: BehaviourWatch = { ...(watch ?? { warnings: [], checkedAt: at }), appeal: { text, at } };
-  await repository.updateUser({ ...user, behaviour: next, updatedAt: at });
+  const base: BehaviourWatch = watch ?? { warnings: [], checkedAt: at };
+  const appeals = (base.appeals ?? 0) + 1;
+
+  if (appealIsAutomatic(watch)) {
+    const counts = { ...(base.counts ?? {}) };
+    for (const warning of base.warnings) counts[warning.kind] = Math.max(counts[warning.kind] ?? 0, warning.count);
+    const note = `First appeal, approved automatically. They wrote: ${text.slice(0, 300)}${text.length > 300 ? '…' : ''}`;
+    await repository.updateUser({
+      ...user,
+      behaviour: { ...base, appeal: null, appeals, review: { decision: 'restore', note, by: 'system', byEmail: null, at, counts } },
+      tradeOverride: null,
+      updatedAt: at,
+    });
+    // Nothing is left for the team to decide on what stood today.
+    await resolveOpsAlerts(repository, `users/${encodeURIComponent(userId)}`);
+    await markReview(repository, userId, user.displayName, false, at);
+    await notify(repository, [userId], {
+      kind: 'behaviour_warning',
+      title: 'Your appeal is approved: your buying and selling are back',
+      body: 'This was your first appeal, so it is approved straight away. If it happens again, an appeal goes to Figmark\'s team, who look into both sides before deciding.',
+      link: '/',
+    });
+    return { approved: true };
+  }
+
+  await repository.updateUser({ ...user, behaviour: { ...base, appeal: { text, at }, appeals }, updatedAt: at });
   await markReview(repository, userId, user.displayName, true, at);
   await notifyOperators(repository, {
     kind: 'behaviour',
-    title: `${user.displayName} is asking you to look again`,
+    title: `${user.displayName} raised an appeal (their ${ordinal(appeals)})`,
     body: `"${text.slice(0, 160)}${text.length > 160 ? '…' : ''}" Open their account to investigate and decide.`,
     link: `users/${encodeURIComponent(userId)}`,
   });
@@ -316,5 +348,10 @@ export async function appealBehaviour(repository: Repo, userId: string, text: st
     body: 'They will look into it and tell you what they decide.',
     link: '/',
   });
-  return null;
+  return { approved: false };
+}
+
+function ordinal(n: number): string {
+  const tail = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th';
+  return `${n}${tail}`;
 }

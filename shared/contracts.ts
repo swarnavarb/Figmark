@@ -58,9 +58,9 @@ export interface AuthUser {
   feeLock?: { since: string; overdueMinor: number } | null;
   cancelFlag?: CancelFlag | null;
   /** Buying or selling an operator has paused, with the reason they gave. */
-  tradePause?: { buy: boolean; sell: boolean; reason: string; appealedAt?: string | null } | null;
+  tradePause?: { buy: boolean; sell: boolean; reason: string; appealedAt?: string | null; autoAppeal?: boolean } | null;
   /** Warning signs over a limit (by label), and when this account appealed them; null when none stand. */
-  standing?: { warnings: string[]; appealedAt: string | null } | null;
+  standing?: { warnings: string[]; appealedAt: string | null; autoAppeal?: boolean } | null;
   /** Whether sign-in asks this account for an authenticator code. */
   mfaEnabled: boolean;
   /**
