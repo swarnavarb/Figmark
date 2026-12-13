@@ -27,7 +27,7 @@ import { storeFactsFrom } from '../store-facts.js';
 import { realFollowerCount } from '../follower-count.js';
 import { getPhotoStore } from '../storage/index.js';
 import { readPhotoRequest } from './template-routes.js';
-import { earnedTags } from '../../../shared/shop-tags.js';
+import { cleanIdentity, earnedTags } from '../../../shared/shop-tags.js';
 
 /**
  * The handle namespace, and the messages addressed through it.
@@ -1098,7 +1098,7 @@ async function publicProfile(request: HttpRequest, _context: InvocationContext) 
     tags: (isStore ? shop?.tags : user.tags) ?? [],
     // What the shop is known for beyond its own tags, from what it lists;
     // and badges read off its orders, worked out here and never stored.
-    identity: (shop?.identity ?? []).map((tag) => ({ key: tag.k, label: tag.l, own: Boolean(tag.own) })),
+    identity: cleanIdentity(shop?.identity ?? []).map((tag) => ({ key: tag.k, label: tag.l, own: Boolean(tag.own) })),
     // The other categories the shop says it carries, beside what it is known for.
     alsoSells: isStore ? (shop?.alsoSells ?? []) : [],
     earned: isStore ? earnedTags(sales) : [],

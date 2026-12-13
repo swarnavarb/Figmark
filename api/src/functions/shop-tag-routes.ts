@@ -2,7 +2,7 @@ import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import type { Listing } from '../../../shared/models.js';
 import { isExpired } from '../../../shared/payments.js';
 import { isCancelledLike } from '../../../shared/orders.js';
-import { affinity, shopMatchScore, tagFromSlug, tagKey } from '../../../shared/shop-tags.js';
+import { affinity, cleanIdentity, shopMatchScore, tagFromSlug, tagKey } from '../../../shared/shop-tags.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { shopCard, shopIndex, type IndexedShop } from '../shop-identity.js';
@@ -125,7 +125,7 @@ async function shopsForYou(request: HttpRequest, _context: InvocationContext) {
 async function shopTags(request: HttpRequest, _context: InvocationContext) {
   const repository = await getRepository();
   const owner = await repository.getUserById(request.params.id ?? '');
-  const identity = owner?.sellerProfile?.identity ?? [];
+  const identity = cleanIdentity(owner?.sellerProfile?.identity ?? []);
   return json(200, { tags: identity.map((tag) => tag.l) });
 }
 
@@ -151,7 +151,7 @@ async function tagInsights(request: HttpRequest, _context: InvocationContext) {
     repository.listOrdersForSeller(sellerId),
     shopIndex(repository),
   ]);
-  const identity = owner?.sellerProfile?.identity ?? [];
+  const identity = cleanIdentity(owner?.sellerProfile?.identity ?? []);
   const live = (rows: Listing[]) => rows.filter((row) => !row.privateFor && !isExpired(row) && row.status !== 'archived');
   const ours = live(mine);
   const others = live(market).filter((row) => row.sellerId !== sellerId);

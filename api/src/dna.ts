@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Listing, Post, RegionBox, SiteContent, Want } from '../../shared/models.js';
 import {
   DNA_PREFIX, DNA_TAGS_PER_POST, HUNT_COVERED, SAME_WITH_PHOTO, otherModel, sameProductWords, covered, dnaDocId, heatOf, lineOf,
-  linkKey, nameFrom, normalWords, pieceKey, productWords, sameCategory, sameProductSoft, softLikeness, wordLikeness,
+  linkKey, nameFrom, normalWords, pieceKey, productWords, sameCategory, sameProductSoft, shownName, softLikeness, wordLikeness,
   type DnaDoubt, type DnaLine, type DnaLink, type DnaLinkKind, type DnaSummary, type ProductDna,
 } from '../../shared/dna.js';
 import { getRepository } from './data/index.js';
@@ -776,6 +776,8 @@ export async function splitDna(
     const title = (name ?? '').trim() || (item?.title ?? from.name);
     const cover = listing && !first.piece ? photoOf(listing) : null;
     const started = newDna(nameFrom(title), from.category, from.line, productWords(title), cover);
+    // A name typed for the new product is kept as typed.
+    if ((name ?? '').trim()) started.namedBy = 'staff';
     const saved = await saveDna(repository, started.id, () => ({ ...started, links: moved, blocked: stayKeys }));
     if (!saved) return 'That did not go through.';
     target = saved;
@@ -1042,7 +1044,7 @@ export function summaryOf(dna: ProductDna, byId: Map<string, Listing>): DnaSumma
   const { cover, coverBox } = coverOf(dna, items);
   return {
     id: dna.id,
-    name: dna.name,
+    name: shownName(dna, items.map((item) => item.title)),
     category: dna.category,
     cover,
     coverBox,
