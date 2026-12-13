@@ -4171,7 +4171,7 @@ await check('a claimed payment tells the seller, and nobody else', async () => {
   // A denial is the one they have to act on, so it carries the reason.
   assert.match(settled.body, /Nothing against that reference/);
   // And it is a warning sign: they are warned, with how many before the team reviews.
-  assert.match(answered.notifications.find((entry) => entry.kind === 'behaviour_warning').title, /\(1 of 3\)/);
+  assert.match(answered.notifications.find((entry) => entry.kind === 'behaviour_warning').title, /\(1 of 5\)/);
 });
 
 await check('a lot moving tells everybody who bought into it', async () => {
@@ -5154,15 +5154,15 @@ await check('every payment claim a seller says never arrived warns the buyer; at
     const denied = await settleClaim(req({ headers: auth, params: { id: order.id }, body: { accept: false, reason: 'Nothing in my bank account' } }), ctx);
     assert.equal(denied.status, 200, JSON.stringify(denied.jsonBody));
   };
-  for (let index = 0; index < 3; index += 1) {
+  for (let index = 0; index < 5; index += 1) {
     await deny(index);
     const warned = (await noticesFor(buyer.id)).filter((n) => n.kind === 'behaviour_warning');
     assert.equal(warned.length, index + 1, `warned for denial ${index + 1}`);
-    assert.ok(warned.some((n) => (index < 2 ? new RegExp(`\\(${index + 1} of 3\\)`) : /reviewing/).test(n.title)), `warning ${index + 1} says where they stand`);
-    assert.equal((await reviewsFor()).length, index < 2 ? 0 : 1, 'operators told only at the limit');
+    assert.ok(warned.some((n) => (index < 4 ? new RegExp(`\\(${index + 1} of 5\\)`) : /reviewing/).test(n.title)), `warning ${index + 1} says where they stand`);
+    assert.equal((await reviewsFor()).length, index < 4 ? 0 : 1, 'operators told only at the limit');
   }
   const repository = await getRepository();
-  assert.deepEqual((await repository.getUserById(buyer.id)).behaviour.warnings.map((w) => [w.kind, w.count]), [['fake_claims', 3]]);
+  assert.deepEqual((await repository.getUserById(buyer.id)).behaviour.warnings.map((w) => [w.kind, w.count]), [['fake_claims', 5]]);
   const rows = (await adminUsers(req({ headers: auth, query: { q: 'Claims Not Received' } }), ctx)).jsonBody.users;
   const listed = rows.find((row) => row.id === buyer.id);
   assert.deepEqual(listed.warnings.map((w) => w.kind), ['fake_claims'], 'the row in People carries it');
@@ -5172,14 +5172,14 @@ await check('every payment claim a seller says never arrived warns the buyer; at
   assert.ok((await overview.opsOverviewRoute(req({ headers: auth }), ctx)).jsonBody.queues.warningsOpen >= 1, 'counted on the overview');
   const detail = (await adminUser(req({ headers: auth, params: { id: buyer.id } }), ctx)).jsonBody;
   assert.deepEqual(detail.behaviour.find((row) => row.kind === 'fake_claims'), {
-    kind: 'fake_claims', label: 'Payment claims not received', hint: detail.behaviour[0].hint, count: 3, limit: 3,
+    kind: 'fake_claims', label: 'Payment claims not received', hint: detail.behaviour[0].hint, count: 5, limit: 5,
   });
   // Past the limit: warned again, and the operators hear again.
-  await deny(4);
-  assert.equal((await noticesFor(buyer.id)).filter((n) => n.kind === 'behaviour_warning').length, 4);
+  await deny(6);
+  assert.equal((await noticesFor(buyer.id)).filter((n) => n.kind === 'behaviour_warning').length, 6);
   assert.equal((await reviewsFor()).length, 2);
-  assert.ok(!(await noticesFor('usr_demo')).some((n) => n.kind === 'behaviour_review' || /limit 3/.test(n.title)), 'never in the operator\'s personal bell');
-  assert.equal((await repository.getUserById(buyer.id)).behaviour.warnings[0].count, 4);
+  assert.ok(!(await noticesFor('usr_demo')).some((n) => n.kind === 'behaviour_review' || /limit 5/.test(n.title)), 'never in the operator\'s personal bell');
+  assert.equal((await repository.getUserById(buyer.id)).behaviour.warnings[0].count, 6);
 
   // The operator decides. A pause needs a note, which the person is sent.
   const decide = (body) => decideWarnings(req({ headers: auth, params: { id: buyer.id }, body }), ctx);
@@ -9872,7 +9872,7 @@ await check('a payment turned down, then paid and confirmed, no longer counts as
   assert.equal(tracked.order.pastClaims.length, 1, 'both sides read the earlier claim');
   assert.equal((await repository.getUserById(buyer.id)).behaviour.counts.fake_claims, 0, 'back to 0');
   const told = (await notifications(req({ headers: buyer.headers }), ctx)).jsonBody.notifications;
-  assert.ok(told.some((entry) => entry.kind === 'behaviour_warning' && /Warning cleared: .*\(0 of 3\)/.test(entry.title)),
+  assert.ok(told.some((entry) => entry.kind === 'behaviour_warning' && /Warning cleared: .*\(0 of 5\)/.test(entry.title)),
     JSON.stringify(told.map((entry) => entry.title)));
 });
 

@@ -141,7 +141,7 @@ await check('warning signs count what the operators set, over their window', asy
   const W = await import(new URL('shared/behaviour.js', dist));
   const now = Date.parse('2026-11-20T12:00:00Z');
   const rules = B.DEFAULT_PRICING.behaviour;
-  assert.deepEqual([rules.windowDays, rules.fakeClaims, rules.unpaidOrders, rules.waitlistNoShows, rules.refundOverdueDays], [30, 3, 3, 2, 7]);
+  assert.deepEqual([rules.windowDays, rules.fakeClaims, rules.unpaidOrders, rules.waitlistNoShows, rules.refundOverdueDays], [30, 5, 3, 2, 7]);
   const counts = W.countBehaviour({
     purchases: [
       { id: 'a', placedAt: 'x', status: 'pending_payment', paidMinor: 0, claimsDeniedAt: ['2026-11-01T00:00:00Z', '2026-11-02T00:00:00Z'] },
@@ -158,7 +158,7 @@ await check('warning signs count what the operators set, over their window', asy
   }, rules, now);
   assert.deepEqual(counts, { fake_claims: 2, unpaid_orders: 1, waitlist_no_shows: 1, unreturned_refunds: 1, denied_payments: 0 },
     'a paid order and an old denial do not count; a bought hold does not; only the overdue refund counts');
-  const warnings = W.warningsFor({ ...counts, fake_claims: 3 }, rules, [{ kind: 'fake_claims', count: 2, limit: 3, at: 'earlier' }], 'now');
+  const warnings = W.warningsFor({ ...counts, fake_claims: 5 }, rules, [{ kind: 'fake_claims', count: 4, limit: 5, at: 'earlier' }], 'now');
   assert.deepEqual(warnings.map((w) => [w.kind, w.at]), [['fake_claims', 'earlier'], ['unreturned_refunds', 'now']]);
   assert.deepEqual(W.warningsFor(counts, { ...rules, enabled: false }, [], 'now'), [], 'switched off warns nobody');
   assert.equal(B.cleanPricing({ behaviour: { fakeClaims: 5 } }).pricing.behaviour.fakeClaims, 5);

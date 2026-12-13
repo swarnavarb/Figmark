@@ -44,7 +44,7 @@ export interface BehaviourSettings {
 }
 
 export const DEFAULT_BEHAVIOUR: BehaviourSettings = {
-  enabled: true, windowDays: 30, fakeClaims: 3, unpaidOrders: 3, waitlistNoShows: 2, refundOverdueDays: 7, deniedPayments: 5,
+  enabled: true, windowDays: 30, fakeClaims: 5, unpaidOrders: 3, waitlistNoShows: 2, refundOverdueDays: 7, deniedPayments: 5,
 };
 
 export const BEHAVIOUR_LABELS: Record<BehaviourKind, { label: string; hint: string }> = {
