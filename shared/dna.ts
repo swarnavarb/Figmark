@@ -45,6 +45,8 @@ export interface DnaLink {
 export interface ProductDna {
   id: string;
   name: string;
+  /** Set when staff named it by hand: the name is then kept exactly as typed. */
+  namedBy?: 'staff';
   category: string;
   line: DnaLine;
   /** The words that identify it, from the titles that started it. */
@@ -292,6 +294,9 @@ const LEAD_NOISE = new Set([
   'import', 'imported', 'preorder', 'pre', 'order', 'instock', 'ready', 'stock', 'deal', 'offer', 'limited',
 ]);
 
+/** Words a shoe or clothing size follows: the number after one is a size, not a model. */
+const SIZE_WORDS = new Set(['uk', 'us', 'eu', 'euro', 'size', 'sz', 'fr', 'it', 'jp']);
+
 /** Brands whose first word is also a selling word, by that word and the one after it. */
 const BRAND_HALVES = new Map([['hot', 'toy']]);
 
@@ -306,9 +311,16 @@ export function nameFrom(title: string): string {
   const head = parts.find((part) => productWords(part).length >= 2) ?? parts[0] ?? title;
   const tokens = head.replace(/\s+/g, ' ').trim().split(' ');
   const keysOf = (token: string) => wordKeys(token);
-  const trailing = (token: string) => {
+  // A size at the end goes ("UK 9", "9.5", "UK9", "1/6"); a bare whole number stays
+  // unless a size word comes before it, because it numbers the model: "Mark 85",
+  // "Gear 5", "Jordan 1", "vol. 1".
+  const trailing = (token: string, before: string | undefined) => {
     const keys = keysOf(token);
-    return keys.length === 0 || keys.every((key) => NOISE.has(key) || /^(uk|us|eu)?\d{1,2}(\.\d)?$/.test(key));
+    if (keys.length === 0) return true;
+    // A scale ("1/6") or a half size ("9.5") is never part of the name.
+    if (/^\d{1,2}\s*\/\s*\d{1,3}[,.]?$/.test(token) || /^\d{1,2}[.,]5[,.]?$/.test(token)) return true;
+    return keys.every((key) => NOISE.has(key) || /^(uk|us|eu)\d{1,2}(\.\d)?$/.test(key) || /^\d{1,2}\.\d$/.test(key)
+      || (/^\d{1,2}$/.test(key) && before !== undefined && keysOf(before).some((word) => SIZE_WORDS.has(word))));
   };
   const leading = (token: string, next: string | undefined) => {
     const keys = keysOf(token);
@@ -316,10 +328,38 @@ export function nameFrom(title: string): string {
     if (keys.length === 1 && next && BRAND_HALVES.get(keys[0]!) === keysOf(next)[0]) return false;
     return keys.length === 0 || keys.every((key) => LEAD_NOISE.has(key));
   };
-  while (tokens.length > 1 && trailing(tokens[tokens.length - 1]!)) tokens.pop();
+  while (tokens.length > 1 && trailing(tokens[tokens.length - 1]!, tokens[tokens.length - 2])) tokens.pop();
   while (tokens.length > 1 && leading(tokens[0]!, tokens[1])) tokens.shift();
   const name = tokens.join(' ').replace(/[\s,|/-]+$/, '');
   return name.length > 70 ? `${name.slice(0, 67).trimEnd()}…` : name;
+}
+
+/**
+ * The name to show for a DNA. A name saved by an older, harsher trim lost a
+ * brand's first word or the model number at the end - "Toys Iron Man Mark"
+ * for "Hot Toys Iron Man Mark 85", "Banpresto Luffy Gear" for "... Gear 5" -
+ * so where one of the DNA's own items now trims to the saved name with just
+ * those words back, that fuller name is shown. Any other difference is a
+ * different name, and a name staff typed is always shown as typed.
+ */
+export function shownName(dna: Pick<ProductDna, 'name' | 'namedBy'>, titles: readonly string[]): string {
+  if (dna.namedBy === 'staff') return dna.name;
+  const have = dna.name.toLowerCase().split(/\s+/).filter(Boolean);
+  if (have.length === 0) return dna.name;
+  for (const title of titles) {
+    const fresh = nameFrom(title);
+    const words = fresh.toLowerCase().split(/\s+/);
+    if (words.length <= have.length) continue;
+    for (let at = 0; at + have.length <= words.length; at += 1) {
+      if (!have.every((word, i) => words[at + i] === word)) continue;
+      const before = words.slice(0, at);
+      const after = words.slice(at + have.length);
+      const brandHalf = before.length === 0 || (before.length === 1 && BRAND_HALVES.has(before[0]!.replace(/[^a-z]/g, '')));
+      const modelNumber = after.length === 0 || (after.length === 1 && /^\d{1,3}$/.test(after[0]!));
+      if (brandHalf && modelNumber) return fresh;
+    }
+  }
+  return dna.name;
 }
 
 /* -------------------------------------------------------------------------- */

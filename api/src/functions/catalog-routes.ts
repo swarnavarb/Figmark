@@ -497,8 +497,12 @@ async function similarListings(request: HttpRequest, _context: InvocationContext
   if (!listing) return error(404, 'not_found', 'No such listing.');
 
   const tags = new Set(listing.tags.map((tag) => tag.toLowerCase()));
-  const pool = (await repository.listListings({})).filter((entry) =>
-    entry.id !== listing.id && !isOffSale(entry) && !entry.privateFor);
+  // From the catalogue kept in memory, not a fresh cross-partition read: this
+  // shelf sits under every item, and on the database it arrived seconds after
+  // the page. A listing from the last minute shows up on the next look.
+  const pool = (await everyListing(repository)).filter((entry) =>
+    entry.id !== listing.id && entry.status === 'active' && !entry.unlisted && !entry.feeHold
+    && !isOffSale(entry) && !entry.privateFor);
   const score = (entry: Listing) =>
     (entry.category === listing.category ? 10 : 0)
     + entry.tags.filter((tag) => tags.has(tag.toLowerCase())).length * 4

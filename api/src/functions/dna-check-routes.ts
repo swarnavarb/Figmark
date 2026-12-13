@@ -383,7 +383,7 @@ async function rename(request: HttpRequest, _context: InvocationContext) {
   if (!dna) return error(404, 'not_found', 'No such product.');
   // Its new words join the old: listings named either way keep finding it.
   const words = [...new Set([...dna.words, ...productWords(name)])];
-  const saved = await saveDna(repository, dna.id, (current) => (current ? { ...current, name, words } : null));
+  const saved = await saveDna(repository, dna.id, (current) => (current ? { ...current, name, words, namedBy: 'staff' as const } : null));
   return json(200, { name: saved?.name ?? name });
 }
 

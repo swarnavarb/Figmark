@@ -72,7 +72,7 @@
 .simcard__title { font-size: var(--t-sm); font-weight: var(--w-semi); line-height: 1.25; color: #1F1B2E; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .simcard__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .simcard__price { font-family: var(--display); font-size: var(--t-md); color: #5B21B6; }
-.simcard--ghost { height: 250px; margin-top: 10px; border-radius: 6px; background: linear-gradient(90deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.06)); background-size: 200% 100%; animation: sim-shimmer 1.2s linear infinite; }
+.simcard--ghost { height: 250px; margin-top: 10px; border-radius: 6px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18); background: linear-gradient(90deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.1)); background-size: 200% 100%; animation: sim-shimmer 1.2s linear infinite; }
 @media (prefers-reduced-motion: reduce) {
   .simcard--ghost, .simcard__frame::before { animation: none; }
   .simcard__frame, .simcard__photo .thumb__img { transition: none; }

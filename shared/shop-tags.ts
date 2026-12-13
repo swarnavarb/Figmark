@@ -26,6 +26,29 @@ export interface ShopTag {
 }
 
 export const IDENTITY_SIZE = 12;
+
+/**
+ * Listing tags that say how an item is sold or what state it is in, not what
+ * the shop sells: "test" on seeded or trial listings, "bumped", "last one", a size.
+ * A shop is never known for these, so they are left out of its identity -
+ * unless the shop chose one as its own tag.
+ */
+const NOT_IDENTITY = new Set([
+  'test', 'testing', 'demo', 'sample', 'dummy', 'bumped', 'multiple', 'advance',
+  'last one', 'in stock', 'used', 'channel drop',
+]);
+
+/** A size ("UK 8.5", "uk85", "size 10") is a copy's, never what a shop is known for. */
+const SIZE_TAG = /^(uk|us|eu|size|sz)\s?\d/;
+
+/** Whether a listing tag says nothing about what a shop sells. */
+const notIdentity = (key: string) => NOT_IDENTITY.has(key) || SIZE_TAG.test(key);
+
+/** A stored identity with marker words taken out: rows saved before they were filtered. */
+export function cleanIdentity(identity: readonly ShopTag[]): ShopTag[] {
+  return identity.filter((tag) => tag.own || !notIdentity(tag.k));
+}
+
 /** A declared tag counts like this many listings: what a shop says it is matters most. */
 export const OWN_WEIGHT = 5;
 /** A declared side line counts less than a tag: it is what else the shop carries, not what it is. */
@@ -221,7 +244,7 @@ export function buildIdentity(
       ...(listing.category ? [{ tag: listing.category, by: 0.5 }] : [])];
     for (const { tag, by } of words) {
       const k = tagKey(tag);
-      if (seen.has(k)) continue;
+      if (seen.has(k) || notIdentity(k)) continue;
       seen.add(k);
       add(tag, weight * by, false);
     }

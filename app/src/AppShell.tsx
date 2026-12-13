@@ -67,9 +67,14 @@ export function AppShell() {
   const { pathname, search: locationSearch } = useLocation();
   // Noted after the screen has drawn, so the screen can still read where the reader came from.
   useEffect(() => { notePath(pathname, locationSearch); }, [pathname, locationSearch]);
-  const social = pathname.startsWith('/social') || pathname.startsWith('/messages/');
+  // A signed-out visitor on a members-only social screen gets the locked page,
+  // which has no social header of its own: the marketplace header stays, so
+  // the logo, search and Log in are still there. A shared post is public and
+  // brings its own header either way.
+  const guestWall = !user && !pathname.startsWith('/social/p/');
+  const social = (pathname.startsWith('/social') || pathname.startsWith('/messages/')) && !guestWall;
   // A room you write in: the tab bar steps aside for the bar you write from.
-  const room = pathname.startsWith('/social/c/') || pathname.startsWith('/messages/');
+  const room = (pathname.startsWith('/social/c/') || pathname.startsWith('/messages/')) && !guestWall;
 
   // A test site is kept out of search results, so nobody finds it instead of
   // the real one. Added once the health check names the environment.
