@@ -114,12 +114,16 @@ async function actionCentre(request: HttpRequest, context: InvocationContext) {
       const label = worst ? BEHAVIOUR_LABELS[worst.kind].label.toLowerCase() : 'warning signs';
       const appeal = user.behaviour?.appeal;
       if (appeal) {
+        // A paid appeal is the assigned community manager's to decide; it only
+        // needs an operator once the manager is past their deadline.
+        const late = Boolean(appeal.decideBy && Date.parse(appeal.decideBy) < Date.now());
+        if (appeal.managerId && !late) continue;
         items.push({
           id: `behaviour:${user.id}`,
           urgency: 'today',
-          title: `${user.displayName} raised an appeal`,
+          title: appeal.managerId ? `${user.displayName}'s appeal is overdue with ${appeal.managerName ?? 'its manager'}` : `${user.displayName} raised an appeal`,
           what: `They appealed: “${appeal.text.slice(0, 200)}”${worst ? ` They have ${label}: ${worst.count} (limit ${worst.limit}).` : ''}`
-            + ' Their first appeal was approved automatically, so this one is yours to investigate.',
+            + (appeal.managerId ? ' They paid for it and the community manager has not decided in time.' : ''),
           todo: 'Open their account, check both sides of what happened, then decide - handing back their buying and selling if they were right.',
           link: `users/${user.id}`,
           button: 'Investigate',

@@ -2,7 +2,7 @@ import type { StatsView as CoachStatsView } from '@shared/coach-log';
 import type { AnswerView } from '@shared/coach-learn';
 import type { CancelFlag, CancelSettings, CancelStats, FeeStatement, Pricing, ProState, ProVoucher } from '@shared/billing';
 import type { HealthResponse } from '@shared/contracts';
-import type { BehaviourDecision, BehaviourKind, BehaviourReview, BehaviourWarning } from '@shared/behaviour';
+import type { BehaviourAppeal, BehaviourDecision, BehaviourKind, BehaviourReview, BehaviourWarning } from '@shared/behaviour';
 import type { Dispute, DisputeDecision, DisputeSanction, ManagerRights, FeePayment, ReleaseDuty, ReviewRequest, SellerTrustSignals, TradeOverride, TradeRight, TrustSignals } from '@shared/models';
 import type { LearnDoc, LearnTab } from '@shared/learn';
 import type { ClaimRecord, ContentReport } from '@shared/moderation';
@@ -61,7 +61,7 @@ export interface AdminUserRow {
   /** A warning no operator has decided on yet. */
   needsReview: boolean;
   behaviourReview: BehaviourReview | null;
-  behaviourAppeal?: { text: string; at: string } | null;
+  behaviourAppeal?: BehaviourAppeal | null;
   buyerTrust: TrustSignals;
   sellerTrust: SellerTrustSignals;
   signInAccount: boolean;

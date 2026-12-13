@@ -88,10 +88,42 @@ export const DECISION_LABELS: Record<BehaviourDecision, { label: string; hint: s
   restore: { label: 'Hand back buying and selling', hint: 'After looking into it: lift any pause. They are sent your note.' },
 };
 
-/** A warned or paused person raising an appeal. */
+/** A screenshot or photo sent with an appeal. */
+export interface AppealAttachment {
+  url: string;
+  caption: string;
+}
+
+/**
+ * A warned or paused person raising an appeal.
+ *
+ * The first anybody raises is free and reviewed by Figmark: it is approved on
+ * its own at `reviewAt`, unless an operator decides first. The person is told
+ * only that Figmark is reviewing it. From the second on, they pay the appeal
+ * fee and the community manager the system picks decides it.
+ */
 export interface BehaviourAppeal {
   text: string;
   at: string;
+  attachments?: AppealAttachment[];
+  /** A free appeal: when it is approved, if nobody has decided it by then. */
+  reviewAt?: string | null;
+  /** A paid appeal: the community manager deciding it, and by when. */
+  managerId?: string | null;
+  managerName?: string | null;
+  decideBy?: string | null;
+  /** A paid appeal: the fee, as charged through the gateway. */
+  feeMinor?: number | null;
+  gatewayRef?: string | null;
+}
+
+export const APPEAL_ATTACHMENTS_MAX = 6;
+/** How long a free appeal sits with Figmark before it is handed back on its own. */
+export const FREE_APPEAL_REVIEW_MINUTES = 60;
+
+/** Whether this appeal waits on the operators' console: a paid one, which a manager decides, waits there too, in case they are slow. */
+export function appealWaitsOnTeam(appeal: BehaviourAppeal | null | undefined): boolean {
+  return Boolean(appeal && !appeal.reviewAt);
 }
 
 export const APPEAL_MIN = 20;
@@ -117,12 +149,12 @@ export interface BehaviourWatch {
   review?: BehaviourReview | null;
   /** An appeal waiting on the operators; cleared by their next decision. */
   appeal?: BehaviourAppeal | null;
-  /** How many appeals this person has raised. The first is approved straight away. */
+  /** How many appeals this person has raised. The first is free. */
   appeals?: number;
 }
 
-/** Whether the next appeal is approved without waiting on the team: only the first one. */
-export function appealIsAutomatic(watch: BehaviourWatch | null | undefined): boolean {
+/** Whether the next appeal is the free one: only the first. */
+export function appealIsFree(watch: BehaviourWatch | null | undefined): boolean {
   return (watch?.appeals ?? 0) === 0;
 }
 
@@ -131,7 +163,7 @@ export function appealIsAutomatic(watch: BehaviourWatch | null | undefined): boo
  * seen yet - a new kind, or more of one than when they last decided.
  */
 export function needsReview(watch: BehaviourWatch | null | undefined): boolean {
-  if (watch?.appeal) return true;
+  if (watch?.appeal) return appealWaitsOnTeam(watch.appeal);
   if (!watch || watch.warnings.length === 0) return false;
   const seen = watch.review?.counts;
   if (!seen) return true;
