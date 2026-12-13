@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiRequestError, api, type ListingDetail, type PreOrderRoster, type WaitlistEntry } from '../api';
-import { Avatar, Icon, Modal, PersonLink, Thumb, useConfirm, PageError } from '../components/ui';
+import { Avatar, Icon, Modal, PersonLink, Thumb, useConfirm, PageError, PageMissing } from '../components/ui';
 import { useToast } from '../components/Feedback';
 import { rememberViewed } from '../recentViews';
 import { PageLoading } from '../components/Feedback';
@@ -79,6 +79,8 @@ export function ListingPage() {
 
   const [data, setData] = useState<ListingDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The server said there is no such item (or none this reader may see): not a failure to retry. */
+  const [missing, setMissing] = useState(false);
   /** What the last press said, and whether it went through. */
   const [action, setAction] = useState<{ text: string; ok: boolean } | null>(null);
   const [quantity, setQuantity] = useState(1);
@@ -114,12 +116,17 @@ export function ListingPage() {
     let cancelled = false;
     setData(null);
     setError(null);
+    setMissing(false);
     setAction(null);
     setQuantity(1);
     void api
       .listing(id, ref, viewSourceFor(params))
       .then((result) => !cancelled && setData(result))
-      .catch((err: Error) => !cancelled && setError(err.message));
+      .catch((err: Error) => {
+        if (cancelled) return;
+        if (err instanceof ApiRequestError && err.status === 404) setMissing(true);
+        else setError(err.message);
+      });
     return () => {
       cancelled = true;
     };
@@ -160,6 +167,13 @@ export function ListingPage() {
   // The Product DNA this item belongs to, so the seller's thread can point there.
   const [dnaId, setDnaId] = useState<string | null>(null);
 
+  if (missing) {
+    return (
+      <PageMissing title="This item is not here">
+        It may have been taken down, or the link is wrong or cut short.
+      </PageMissing>
+    );
+  }
   if (error) return <PageError message={error} />;
   if (!data) return <PageLoading label="Loading the item" shape="listing" />;
 
