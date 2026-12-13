@@ -28,6 +28,8 @@ import { capital, notify, notifySides, type OrderNames } from './notify.js';
 import { whose } from '../../../shared/notifications.js';
 import { findTarget } from './report-routes.js';
 import { error, handler, json } from './http.js';
+import { appealsForManager, decideAppealAsManager } from '../behaviour-watch.js';
+import { BEHAVIOUR_LABELS } from '../../../shared/behaviour.js';
 
 /**
  * Disputes, decided by community managers.
@@ -1204,7 +1206,30 @@ async function cases(request: HttpRequest, _context: InvocationContext) {
   }
   const earned = (await loadLedger(repository)).filter((entry) => entry.managerId === me.id);
 
+  // Paid appeals against a pause or warning, assigned to this manager.
+  const appeals = (await appealsForManager(repository, me.id)).map((person) => {
+    const appeal = person.behaviour!.appeal!;
+    const pause = person.tradeOverride;
+    return {
+      userId: person.id,
+      name: personName(person),
+      text: appeal.text,
+      attachments: appeal.attachments ?? [],
+      at: appeal.at,
+      decideBy: appeal.decideBy ?? null,
+      overdue: Boolean(appeal.decideBy && Date.parse(appeal.decideBy) < Date.now()),
+      paused: {
+        buy: pause?.buy === 'block', sell: pause?.sell === 'block', reason: pause?.buy === 'block' || pause?.sell === 'block' ? pause.reason : null,
+      },
+      warnings: (person.behaviour!.warnings ?? []).map((warning) => ({
+        label: BEHAVIOUR_LABELS[warning.kind]?.label ?? warning.kind, count: warning.count, limit: warning.limit,
+      })),
+      appealNumber: person.behaviour!.appeals ?? 1,
+    };
+  });
+
   return json(200, {
+    appeals,
     manager: { id: me.id, name: managerName(me), available: me.managerRights!.available !== false, since: me.managerRights!.grantedAt },
     openCases: await openCaseCount(repository, me.id),
     cases: rows,
@@ -1221,6 +1246,24 @@ async function cases(request: HttpRequest, _context: InvocationContext) {
       })),
     },
   });
+}
+
+/**
+ * POST /api/community/appeals/{id}/decide - `{ outcome: 'restore' | 'keep', note }`:
+ * the community manager assigned to a paid appeal decides it.
+ */
+async function decideAppeal(request: HttpRequest, _context: InvocationContext) {
+  const repository = await getRepository();
+  const me = await asManager(request, repository);
+  if (!me) return error(403, 'not_a_manager', 'Only community managers decide appeals.');
+  const body = await bodyOf<{ outcome?: string; note?: string }>(request);
+  const outcome = body?.outcome;
+  if (outcome !== 'restore' && outcome !== 'keep') return error(400, 'invalid_outcome', 'Hand it back, or keep things as they are.');
+  const note = (body?.note ?? '').trim().slice(0, 500);
+  if (note.length < 10) return error(400, 'note_required', 'Tell them why, in a sentence or two. They are sent it.');
+  const done = await decideAppealAsManager(repository, me.id, String(request.params.id ?? ''), outcome, note);
+  if ('refused' in done) return error(done.status, 'not_found', done.refused);
+  return json(200, { decided: outcome });
 }
 
 /** POST /api/community/availability - a manager switches themselves on or off for new cases. */
@@ -1331,6 +1374,7 @@ async function clock(_timer: Timer, context: InvocationContext): Promise<void> {
 
 export const openDisputeRoute = handler(open);
 export const raiseSubjectDisputeRoute = handler(raise);
+export const decideAppealRoute = handler(decideAppeal);
 export const readDisputeRoute = handler(read);
 export const replyDisputeRoute = handler(reply);
 export const offerDisputeRoute = handler(offer);
@@ -1362,6 +1406,7 @@ app.http('dispute-decide', { ...anon, methods: ['POST'], route: 'disputes/{id}/d
 app.http('dispute-agree', { ...anon, methods: ['POST'], route: 'disputes/{id}/agree', handler: agreeDisputeRoute });
 app.http('dispute-release', { ...anon, methods: ['POST'], route: 'disputes/{id}/release', handler: releaseDisputeRoute });
 app.http('community-cases', { ...anon, methods: ['GET'], route: 'community/cases', handler: communityCasesRoute });
+app.http('community-appeal-decide', { ...anon, methods: ['POST'], route: 'community/appeals/{id}/decide', handler: decideAppealRoute });
 app.http('community-availability', { ...anon, methods: ['POST'], route: 'community/availability', handler: communityAvailabilityRoute });
 app.http('community-managers', { ...anon, methods: ['GET'], route: 'community/managers', handler: communityManagersRoute });
 app.http('community-team', { ...anon, methods: ['GET'], route: 'community/team', handler: communityTeamRoute });

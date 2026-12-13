@@ -1,9 +1,12 @@
 import {
-  BEHAVIOUR_KINDS, BEHAVIOUR_LABELS, appealIsAutomatic, behaviourLimit, countBehaviour, needsReview, warningsFor,
-  type BehaviourDecision, type BehaviourKind, type BehaviourWatch,
+  APPEAL_ATTACHMENTS_MAX, BEHAVIOUR_KINDS, BEHAVIOUR_LABELS, FREE_APPEAL_REVIEW_MINUTES, appealIsFree, behaviourLimit,
+  countBehaviour, needsReview, warningsFor,
+  type AppealAttachment, type BehaviourAppeal, type BehaviourDecision, type BehaviourKind, type BehaviourWatch,
 } from '../../shared/behaviour.js';
+import { inDays } from '../../shared/disputes.js';
 import type { Order, User } from '../../shared/models.js';
-import { notifyOperators } from './community.js';
+import { availableManagers, chargeFee, managerName, notifyOperators, pickManager } from './community.js';
+import { marketSettings } from './settings.js';
 import { orderMoney } from '../../shared/payments.js';
 import type { getRepository } from './data/index.js';
 import { mapLimit } from './data/lot-view.js';
@@ -207,10 +210,15 @@ export async function checkBehaviour(
  * An operator's decision on someone's warnings. Pausing uses the same
  * override as the rights panel, so it is lifted there; a final warning or a
  * pause is sent to the person with the operator's note.
+ *
+ * Also how an appeal is answered - by an operator, by the community manager
+ * assigned to a paid one, or by the clock on a free one. `recorded` replaces
+ * the note kept on the console when it should say more than the person is
+ * told; `appealNote` is what a person whose appeal is turned down is sent.
  */
 export async function decideBehaviour(
   repository: Repo, userId: string, operator: { id: string; email?: string | null },
-  decision: BehaviourDecision, note: string,
+  decision: BehaviourDecision, note: string, recorded?: string, appealNote?: string,
 ): Promise<User | null> {
   const user = await repository.getUserById(userId);
   if (!user) return null;
@@ -221,7 +229,7 @@ export async function decideBehaviour(
   const next: User = {
     ...user,
     // The decision answers any appeal waiting with it.
-    behaviour: { ...watch, appeal: null, review: { decision, note, by: operator.id, byEmail: operator.email ?? null, at, counts } },
+    behaviour: { ...watch, appeal: null, review: { decision, note: recorded ?? note, by: operator.id, byEmail: operator.email ?? null, at, counts } },
     updatedAt: at,
   };
   // Looked into and found fine: whatever pause stood is lifted.
@@ -237,15 +245,26 @@ export async function decideBehaviour(
     };
   }
   const saved = await repository.updateUser(next);
+  const appeal = watch.appeal ?? null;
+  if (appeal?.reviewAt) await noteFreeAppeal(repository, userId, null);
   await bumpOpsStat(repository, 'decisions');
   // Decided: the alerts that asked for it are done, for every operator.
   await resolveOpsAlerts(repository, `users/${encodeURIComponent(userId)}`);
   await markReview(repository, userId, user.displayName, false, at);
+  // Who answered an appeal, as the person is told: the manager on a paid one, Figmark otherwise.
+  const who = appeal?.managerName ?? 'Figmark';
   if (decision === 'restore') {
     await notify(repository, [userId], {
       kind: 'behaviour_warning',
-      title: 'Figmark\'s team looked into it: your buying and selling are back',
+      title: appeal ? `${who} reviewed your appeal: your buying and selling are back` : 'Figmark\'s team looked into it: your buying and selling are back',
       body: note,
+      link: '/',
+    });
+  } else if (decision === 'none' && appeal) {
+    await notify(repository, [userId], {
+      kind: 'behaviour_warning',
+      title: `${who} reviewed your appeal: things stay as they are`,
+      body: appealNote || 'After looking into it, nothing changes for now.',
       link: '/',
     });
   } else if (decision !== 'none') {
@@ -293,65 +312,167 @@ export async function sweepOverdueRefunds(repository: Repo, now = Date.now()): P
   return warned.reduce<number>((total, n) => total + n, 0);
 }
 
+/** The appeal on the table for this person: free or paid, and what a paid one costs. */
+export async function appealQuote(repository: Repo, userId: string): Promise<{ free: boolean; feeMinor: number; currency: string; managers: number }> {
+  const user = await repository.getUserById(userId);
+  const settings = await marketSettings(repository);
+  return {
+    free: appealIsFree(user?.behaviour),
+    feeMinor: settings.appealFeeMinor,
+    currency: 'INR',
+    managers: (await availableManagers(repository, [userId])).length,
+  };
+}
+
+/** Attachments off the wire: uploaded screenshots or plain http(s) links only, as a dispute takes them. */
+export function appealAttachments(raw: unknown): AppealAttachment[] | null {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) return null;
+  const out: AppealAttachment[] = [];
+  for (const entry of raw.slice(0, APPEAL_ATTACHMENTS_MAX)) {
+    if (!entry || typeof entry !== 'object') return null;
+    const url = String((entry as { url?: unknown }).url ?? '').trim();
+    if (!/^https?:\/\/\S+$/i.test(url) && !/^\/api\/photos\/[\w.%-]+$/.test(url)) return null;
+    out.push({ url, caption: String((entry as { caption?: unknown }).caption ?? '').trim().slice(0, 200) });
+  }
+  return out;
+}
+
 /**
- * A warned or paused person raising an appeal. The first one anybody raises is
- * approved straight away: any pause is lifted and the warnings standing are
- * taken as seen, as if the team had handed them back. From the second on,
- * the appeal waits on the team, who investigate both sides and decide.
+ * A warned or paused person raising an appeal.
+ *
+ * The first is free and is reviewed by Figmark: it waits a while and is then
+ * handed back, unless an operator decides it first. The person is only ever
+ * told Figmark is reviewing it, and later what Figmark decided.
+ *
+ * From the second on, it is paid through the gateway, like a dispute, and the
+ * system assigns the community manager carrying the fewest cases to decide it.
  */
 export async function appealBehaviour(
-  repository: Repo, userId: string, text: string,
-): Promise<{ refused: string } | { approved: boolean }> {
+  repository: Repo, userId: string, text: string, attachments: AppealAttachment[] = [], now = new Date(),
+): Promise<{ refused: string; code?: string } | { free: boolean; managerName: string | null; feeMinor: number }> {
   const user = await repository.getUserById(userId);
   if (!user) return { refused: 'No such account.' };
   const paused = Boolean(user.tradeOverride && (user.tradeOverride.buy === 'block' || user.tradeOverride.sell === 'block'));
   const watch = user.behaviour ?? null;
   if (!paused && !(watch?.warnings.length)) return { refused: 'There is nothing to appeal.' };
-  if (watch?.appeal) return { refused: 'Your appeal is with Figmark\'s team already.' };
-  const at = new Date().toISOString();
+  if (watch?.appeal) return { refused: 'Your appeal is being reviewed already.' };
+  const at = now.toISOString();
   const base: BehaviourWatch = watch ?? { warnings: [], checkedAt: at };
   const appeals = (base.appeals ?? 0) + 1;
 
-  if (appealIsAutomatic(watch)) {
-    const counts = { ...(base.counts ?? {}) };
-    for (const warning of base.warnings) counts[warning.kind] = Math.max(counts[warning.kind] ?? 0, warning.count);
-    const note = `First appeal, approved automatically. They wrote: ${text.slice(0, 300)}${text.length > 300 ? '…' : ''}`;
+  if (appealIsFree(watch)) {
+    const reviewAt = new Date(now.getTime() + FREE_APPEAL_REVIEW_MINUTES * 60_000).toISOString();
     await repository.updateUser({
-      ...user,
-      behaviour: { ...base, appeal: null, appeals, review: { decision: 'restore', note, by: 'system', byEmail: null, at, counts } },
-      tradeOverride: null,
-      updatedAt: at,
+      ...user, behaviour: { ...base, appeals, appeal: { text, at, attachments, reviewAt } }, updatedAt: at,
     });
-    // Nothing is left for the team to decide on what stood today.
-    await resolveOpsAlerts(repository, `users/${encodeURIComponent(userId)}`);
-    await markReview(repository, userId, user.displayName, false, at);
+    await noteFreeAppeal(repository, userId, reviewAt);
     await notify(repository, [userId], {
       kind: 'behaviour_warning',
-      title: 'Your appeal is approved: your buying and selling are back',
-      body: 'This was your first appeal, so it is approved straight away. If it happens again, an appeal goes to Figmark\'s team, who look into both sides before deciding.',
+      title: 'Figmark is reviewing your appeal',
+      body: 'Your first appeal is free. Figmark will tell you what they decide.',
       link: '/',
     });
-    return { approved: true };
+    return { free: true, managerName: null, feeMinor: 0 };
   }
 
-  await repository.updateUser({ ...user, behaviour: { ...base, appeal: { text, at }, appeals }, updatedAt: at });
+  // Paid: a manager first, so nobody pays for an appeal nobody can hear.
+  const manager = await pickManager(repository, [userId]);
+  if (!manager) return { refused: 'No community manager is free to hear an appeal right now. Try again in a little while.', code: 'no_manager' };
+  const settings = await marketSettings(repository);
+  const reference = `apl_${userId}_${appeals}`;
+  const payment = await chargeFee(repository, {
+    kind: 'appeal', payerId: userId, amountMinor: settings.appealFeeMinor, currency: 'INR', reference, managerId: manager.id,
+  }, settings);
+  const appeal: BehaviourAppeal = {
+    text, at, attachments,
+    managerId: manager.id, managerName: managerName(manager), decideBy: inDays(settings.decisionDays, now),
+    feeMinor: payment.amountMinor, gatewayRef: payment.gatewayRef,
+  };
+  await repository.updateUser({ ...user, behaviour: { ...base, appeals, appeal }, updatedAt: at });
+  // The operators keep an eye on it from their queue, in case the manager is slow.
   await markReview(repository, userId, user.displayName, true, at);
-  await notifyOperators(repository, {
-    kind: 'behaviour',
-    title: `${user.displayName} raised an appeal (their ${ordinal(appeals)})`,
-    body: `"${text.slice(0, 160)}${text.length > 160 ? '…' : ''}" Open their account to investigate and decide.`,
-    link: `users/${encodeURIComponent(userId)}`,
+  await notify(repository, [manager.id], {
+    kind: 'dispute_assigned',
+    title: `You have an appeal to decide: ${user.displayName}`,
+    body: text.slice(0, 160),
+    link: '/community-service#appeals',
   });
   await notify(repository, [userId], {
     kind: 'behaviour_warning',
-    title: 'Your appeal is with Figmark\'s team',
-    body: 'They will look into it and tell you what they decide.',
+    title: `Your appeal is with ${managerName(manager)}, a community manager`,
+    body: 'They look into both sides and tell you what they decide.',
     link: '/',
   });
-  return { approved: false };
+  return { free: false, managerName: managerName(manager), feeMinor: payment.amountMinor };
 }
 
-function ordinal(n: number): string {
-  const tail = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th';
-  return `${n}${tail}`;
+/**
+ * Free appeals whose review time has come: handed back, exactly as an
+ * operator's "Hand back buying and selling" would be. Run by the clock, and on
+ * the person's own session read so a host without timers is slower, not stuck.
+ */
+export async function settleFreeAppeal(repository: Repo, userId: string, now = Date.now()): Promise<boolean> {
+  const user = await repository.getUserById(userId);
+  const appeal = user?.behaviour?.appeal;
+  if (!user || !appeal?.reviewAt || Date.parse(appeal.reviewAt) > now) return false;
+  await decideBehaviour(repository, userId, { id: 'system', email: null }, 'restore',
+    'We looked into your appeal and have handed back your buying and selling.',
+    `First appeal, free; approved automatically after ${FREE_APPEAL_REVIEW_MINUTES} minutes. They wrote: ${appeal.text.slice(0, 300)}`);
+  return true;
 }
+
+const FREE_APPEALS_ID = 'behaviour-free-appeals';
+
+/** Remember who has a free appeal waiting, so the clock need not read everyone. */
+async function noteFreeAppeal(repository: Repo, userId: string, reviewAt: string | null): Promise<void> {
+  const at = new Date().toISOString();
+  await repository.mutateSiteContent(FREE_APPEALS_ID, (current) => {
+    const due = { ...((current?.data as { due?: Record<string, string> } | undefined)?.due ?? {}) };
+    if (reviewAt) due[userId] = reviewAt;
+    else delete due[userId];
+    return { id: FREE_APPEALS_ID, data: { due }, updatedBy: 'system', createdAt: current?.createdAt ?? at, updatedAt: at };
+  });
+}
+
+/** The clock: every free appeal past its review time is handed back. */
+export async function sweepFreeAppeals(repository: Repo, now = Date.now()): Promise<number> {
+  const saved = await repository.getSiteContent(FREE_APPEALS_ID);
+  const due = (saved?.data as { due?: Record<string, string> } | undefined)?.due ?? {};
+  let settled = 0;
+  for (const [userId, reviewAt] of Object.entries(due)) {
+    if (Date.parse(reviewAt) > now) continue;
+    try {
+      if (await settleFreeAppeal(repository, userId, now)) settled += 1;
+      else await noteFreeAppeal(repository, userId, null);
+    } catch {
+      // The next run tries again.
+    }
+  }
+  return settled;
+}
+
+/**
+ * The community manager assigned to a paid appeal decides it: hand buying and
+ * selling back, or keep things as they are. Either way the person is sent the
+ * manager's note.
+ */
+export async function decideAppealAsManager(
+  repository: Repo, managerId: string, userId: string, outcome: 'restore' | 'keep', note: string,
+): Promise<{ refused: string; status: number } | { user: User }> {
+  const user = await repository.getUserById(userId);
+  const appeal = user?.behaviour?.appeal;
+  if (!user || !appeal || appeal.managerId !== managerId) return { refused: 'That appeal is not yours to decide.', status: 404 };
+  const manager = await repository.getUserById(managerId);
+  const saved = await decideBehaviour(repository, userId, { id: managerId, email: manager?.email ?? null },
+    outcome === 'restore' ? 'restore' : 'none', note, undefined, note);
+  return saved ? { user: saved } : { refused: 'No such account.', status: 404 };
+}
+
+/** Paid appeals assigned to this manager and not yet decided. */
+export async function appealsForManager(repository: Repo, managerId: string): Promise<User[]> {
+  const ids = Object.keys(await loadReviewIndex(repository));
+  const users = await Promise.all(ids.map((id) => repository.getUserById(id).catch(() => null)));
+  return users.filter((user): user is User => Boolean(user?.behaviour?.appeal && user.behaviour.appeal.managerId === managerId));
+}
+

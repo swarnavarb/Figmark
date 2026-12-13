@@ -1,6 +1,6 @@
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { APPEAL_MAX, APPEAL_MIN } from '../../../shared/behaviour.js';
-import { appealBehaviour } from '../behaviour-watch.js';
+import { appealAttachments, appealBehaviour, appealQuote } from '../behaviour-watch.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { audited } from '../audit.js';
@@ -47,21 +47,26 @@ async function appeal(request: HttpRequest, _context: InvocationContext) {
 }
 
 /**
- * POST /api/me/behaviour/appeal - `{ text }`: a person warned for a pattern
- * (false payment claims, payments denied to many buyers, ...) or paused for it
- * asks the team to investigate. The operators' next decision answers it.
+ * `/api/me/behaviour/appeal` - a person warned for a pattern (false payment
+ * claims, payments denied to many buyers, ...) or paused for it raises an
+ * appeal. GET says whether theirs is the free first one or what it costs;
+ * POST `{ text, attachments }` raises it. The first is reviewed by Figmark;
+ * later ones are paid and decided by a community manager the system assigns.
  */
 async function behaviourAppeal(request: HttpRequest, _context: InvocationContext) {
   const user = await (await getAuthService()).requireAuth(request);
   const repository = await getRepository();
+  if (request.method === 'GET') return json(200, await appealQuote(repository, user.id));
   const slow = await tooFast(user.id, 'billing');
   if (slow) return slow;
-  const input = await readBody<{ text?: unknown }>(request);
+  const input = await readBody<{ text?: unknown; attachments?: unknown }>(request);
   const text = typeof input?.text === 'string' ? input.text.trim().slice(0, APPEAL_MAX) : '';
-  if (text.length < APPEAL_MIN) return error(400, 'too_short', 'Say what happened, with anything that shows it - a UTR, a date, a screenshot you can send.');
-  const outcome = await appealBehaviour(repository, user.id, text);
-  if ('refused' in outcome) return error(409, 'cannot_appeal', outcome.refused);
-  return json(200, { appealed: true, approved: outcome.approved });
+  if (text.length < APPEAL_MIN) return error(400, 'too_short', 'Say what happened, with anything that shows it - a UTR, a date, a screenshot.');
+  const attachments = appealAttachments(input?.attachments);
+  if (!attachments) return error(400, 'invalid_attachments', 'Attachments must be screenshots uploaded here, or http(s) links.');
+  const outcome = await appealBehaviour(repository, user.id, text, attachments);
+  if ('refused' in outcome) return error(409, outcome.code ?? 'cannot_appeal', outcome.refused);
+  return json(200, { appealed: true, free: outcome.free, reviewer: outcome.managerName ?? 'Figmark', feeMinor: outcome.feeMinor });
 }
 
 async function operator(request: HttpRequest) {
@@ -94,6 +99,6 @@ export const opsCancelsRoute = handler(opsList);
 export const opsCancelDecideRoute = audited('cancels.decide', handler(opsDecide));
 
 app.http('my-cancels-appeal', { ...anon, methods: ['POST'], route: 'me/cancels/appeal', handler: cancelAppealRoute });
-app.http('my-behaviour-appeal', { ...anon, methods: ['POST'], route: 'me/behaviour/appeal', handler: behaviourAppealRoute });
+app.http('my-behaviour-appeal', { ...anon, methods: ['GET', 'POST'], route: 'me/behaviour/appeal', handler: behaviourAppealRoute });
 app.http('ops-cancels', { ...anon, methods: ['GET'], route: 'ops/cancels', handler: opsCancelsRoute });
 app.http('ops-cancels-decide', { ...anon, methods: ['POST'], route: 'ops/cancels/{id}/decide', handler: opsCancelDecideRoute });
