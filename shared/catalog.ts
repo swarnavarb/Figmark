@@ -250,10 +250,12 @@ export function matchesSearch(listing: SearchShape, term: string): boolean {
 /**
  * How many typos a search word may carry and still find what it meant: none
  * for short words, where one slip is a different word ("cat" and "car"), one
- * from four letters, two from eight.
+ * from four letters, two from eight. Looser, asked only when that found
+ * nothing, two from six letters - "godzla" is two letters short of Godzilla.
  */
-function typosAllowed(word: string): number {
-  return word.length < 4 ? 0 : word.length < 8 ? 1 : 2;
+function typosAllowed(word: string, looser: boolean): number {
+  if (word.length < 4) return 0;
+  return word.length >= (looser ? 6 : 8) ? 2 : 1;
 }
 
 /**
@@ -291,16 +293,18 @@ function withinEdits(a: string, b: string, max: number): boolean {
  * description, category or a tag, or from the start of one (so a half-typed
  * "godzil" still finds "godzilla"). Only asked once the exact search found
  * nothing, over a capped slice of the catalogue, so it runs in JavaScript on
- * both stores rather than in SQL.
+ * both stores rather than in SQL. `looser` allows a second slip in words of
+ * six letters or more: for when the stricter pass found nothing, since asked
+ * first it would bury a one-slip match among words that only look alike.
  */
-export function matchesSearchLoosely(listing: SearchShape, term: string): boolean {
+export function matchesSearchLoosely(listing: SearchShape, term: string, looser = false): boolean {
   const words = searchWords(term);
   if (words.length === 0) return true;
   const fields = [listing.title, listing.description, listing.category, ...listing.tags].map((field) => field.toLowerCase());
   const tokens = [...new Set(fields.flatMap((field) => field.split(/[^\p{L}\p{N}]+/u)).filter(Boolean))];
   return words.every((word) => {
     if (fields.some((field) => field.includes(word))) return true;
-    const max = typosAllowed(word);
+    const max = typosAllowed(word, looser);
     if (max === 0) return false;
     return tokens.some((token) => withinEdits(word, token, max)
       || (token.length > word.length && withinEdits(word, token.slice(0, word.length), max)));

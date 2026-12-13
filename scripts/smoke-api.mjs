@@ -653,6 +653,10 @@ await check('a search with a typo finds what it meant, marked as close matches',
   assert.equal(typo.near, true);
   assert.equal(typo.complete, false, 'close matches must not be narrowed on the device');
   assert.ok(typo.listings.length > 0 && exact.listings.every((l) => typo.listings.some((t) => t.id === l.id)));
+  // Two slips in a six-letter word, asked only once one slip finds nothing.
+  const two = (await feed(req({ query: { q: 'snekar' } }), ctx)).jsonBody;
+  assert.equal(two.near, true);
+  assert.ok(exact.listings.every((l) => two.listings.some((t) => t.id === l.id)), '"snekar" should find the sneakers');
   const nothing = (await feed(req({ query: { q: 'xylophonequark' } }), ctx)).jsonBody;
   assert.equal(nothing.listings.length, 0, 'a word near nothing still finds nothing');
 });
