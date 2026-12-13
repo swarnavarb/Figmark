@@ -117,8 +117,9 @@ async function actionCentre(request: HttpRequest, context: InvocationContext) {
         items.push({
           id: `behaviour:${user.id}`,
           urgency: 'today',
-          title: `${user.displayName} is asking you to look again`,
-          what: `They appealed: “${appeal.text.slice(0, 200)}”${worst ? ` They have ${label}: ${worst.count} (limit ${worst.limit}).` : ''}`,
+          title: `${user.displayName} raised an appeal`,
+          what: `They appealed: “${appeal.text.slice(0, 200)}”${worst ? ` They have ${label}: ${worst.count} (limit ${worst.limit}).` : ''}`
+            + ' Their first appeal was approved automatically, so this one is yours to investigate.',
           todo: 'Open their account, check both sides of what happened, then decide - handing back their buying and selling if they were right.',
           link: `users/${user.id}`,
           button: 'Investigate',

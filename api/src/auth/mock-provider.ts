@@ -1,5 +1,5 @@
 import type { HttpRequest } from '@azure/functions';
-import { BEHAVIOUR_LABELS } from '../../../shared/behaviour.js';
+import { appealIsAutomatic, BEHAVIOUR_LABELS, needsReview } from '../../../shared/behaviour.js';
 import type {
   AuthMode,
   AuthUser,
@@ -834,12 +834,16 @@ export function toAuthUser(user: User): AuthUser {
       ? {
         buy: user.tradeOverride.buy === 'block', sell: user.tradeOverride.sell === 'block', reason: user.tradeOverride.reason,
         appealedAt: user.behaviour?.appeal?.at ?? null,
+        autoAppeal: appealIsAutomatic(user.behaviour),
       }
       : null,
-    standing: user.behaviour && (user.behaviour.warnings.length > 0 || user.behaviour.appeal)
+    // Warnings the team (or a first appeal) has handed back, with nothing new since, no longer stand over the app.
+    standing: user.behaviour && (user.behaviour.appeal
+      || (user.behaviour.warnings.length > 0 && (needsReview(user.behaviour) || user.behaviour.review?.decision !== 'restore')))
       ? {
         warnings: user.behaviour.warnings.map((warning) => BEHAVIOUR_LABELS[warning.kind]?.label ?? warning.kind),
         appealedAt: user.behaviour.appeal?.at ?? null,
+        autoAppeal: appealIsAutomatic(user.behaviour),
       }
       : null,
     mfaEnabled: mfaOn(user),
