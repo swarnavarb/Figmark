@@ -60,6 +60,7 @@ import { claimPhotos } from '../storage/release.js';
 import { tooFast } from '../rate-limit.js';
 import { badgeIdOf, badgePagePath, milestone } from '../play.js';
 import { tellRestocked } from './stock-alert-routes.js';
+import { MAX_DENIED_CLAIMS } from '../../../shared/orders.js';
 import { blockedByHold, holdsStock, soonestHoldEnd } from '../../../shared/stock-holds.js';
 import { SALE_MILESTONES, SALE_TIER_NAMES } from '../../../shared/play.js';
 
@@ -1053,10 +1054,13 @@ async function settleClaim(request: HttpRequest, _context: InvocationContext) {
   const wasCancelled = order.status === 'cancelled';
   const claim = order.paymentClaim;
   // An "I paid" on an order nothing was ever paid on is what keeps an item
-  // reserved. Denied, the item goes back on sale unless the seller chooses to
-  // wait - and never a second time: one buyer cannot hold it with claim after claim.
+  // reserved. Denied, the seller chooses: give the buyer a second chance, or
+  // put the item back on sale. Asked without a choice, it goes back on sale.
+  // Past the last chance it always does: one buyer cannot hold an item with
+  // claim after claim.
   const firstMoney = order.status === 'pending_payment' && !order.accepted && (order.payments ?? []).length === 0;
-  const deniedBefore = (order.pastClaims ?? []).some((past) => past.decision === 'denied');
+  const deniedBefore = (order.pastClaims ?? []).filter((past) => past.decision === 'denied').length;
+  const lastChance = deniedBefore + 1 >= MAX_DENIED_CLAIMS;
   if (claim) {
     claim.decision = body.accept ? 'accepted' : 'denied';
     claim.decidedAt = now;
@@ -1117,12 +1121,13 @@ async function settleClaim(request: HttpRequest, _context: InvocationContext) {
     order.claimsDeniedAt = [...(order.claimsDeniedAt ?? []), now].slice(-20);
   }
 
-  if (!body.accept && firstMoney && !wasCancelled && (body.keepWaiting !== true || deniedBefore)) {
+  if (!body.accept && firstMoney && !wasCancelled && (body.keepWaiting !== true || lastChance)) {
     await releaseOrder(repository, order, reason, user.id, now,
-      deniedBefore
-        ? 'The payment did not arrive a second time, so the order closed and the item went back on sale.'
+      lastChance && body.keepWaiting === true
+        ? `The payment did not arrive ${MAX_DENIED_CLAIMS} times, so the order closed and the item went back on sale.`
         : 'The payment did not arrive, so the order closed and the item went back on sale.');
     await checkBehaviour(repository, order.buyerId, Date.now(), 'fake_claims');
+    await checkBehaviour(repository, order.sellerId, Date.now(), 'denied_payments');
     const named = await orderNames(repository, order);
     await notify(repository, [order.buyerId], {
       kind: 'payment_settled',
@@ -1145,7 +1150,9 @@ async function settleClaim(request: HttpRequest, _context: InvocationContext) {
   await preOrderMoneyMoved(repository, [order]);
   if (body.accept) await saleMilestones(repository, order.sellerId);
   // A denial may cross the buyer's limit; a payment confirmed may lift one.
+  // The same for the seller: payments denied to many buyers are worth a look.
   await checkBehaviour(repository, order.buyerId, Date.now(), 'fake_claims');
+  await checkBehaviour(repository, order.sellerId, Date.now(), 'denied_payments');
 
   if (owedBack > 0) {
     const named = await orderNames(repository, order);

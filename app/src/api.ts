@@ -1161,6 +1161,10 @@ export interface SaleRow {
   paymentStatus: string;
   status: string;
   claim: PaymentClaim | null;
+  /** Earlier payments on this order the seller said never arrived. */
+  claimsDenied?: number;
+  /** Nothing paid on it yet: a denial decides whether the item stays reserved. */
+  firstMoney?: boolean;
   createdAt: string;
   /* Everything the order card shows, so one screen answers "where is this and
      what does it need" without opening anything. */
@@ -3337,6 +3341,7 @@ export const api = {
   answerGift: (id: string, arrived: boolean) => post<{ status: StoreGift['status'] }>(`/me/gifts/${encodeURIComponent(id)}/answer`, { arrived }),
   myStoreCredit: () => request<{ credits: { storeId: string; storeName: string; leftMinor: number }[] }>('/me/store-credit'),
   appealCancels: (text: string) => post<{ flag: CancelFlag }>('/me/cancels/appeal', { text }),
+  appealStanding: (text: string) => post<{ appealed: boolean }>('/me/behaviour/appeal', { text }),
   shopLoyalty: (ownerId: string, listingId?: string) =>
     request<ShopLoyalty>(`/loyalty/shop/${encodeURIComponent(ownerId)}${listingId ? `?listing=${encodeURIComponent(listingId)}` : ''}`),
   myLoyalty: () => request<{ cards: CardProgress[] }>('/me/loyalty'),

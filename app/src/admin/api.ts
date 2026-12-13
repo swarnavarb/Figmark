@@ -61,6 +61,7 @@ export interface AdminUserRow {
   /** A warning no operator has decided on yet. */
   needsReview: boolean;
   behaviourReview: BehaviourReview | null;
+  behaviourAppeal?: { text: string; at: string } | null;
   buyerTrust: TrustSignals;
   sellerTrust: SellerTrustSignals;
   signInAccount: boolean;

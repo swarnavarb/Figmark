@@ -15,9 +15,16 @@
  *    pay ran out.
  *  - unreturned_refunds (sellers): a cancelled paid order whose money has not
  *    gone back after the operators' number of days.
+ *  - denied_payments (sellers): different buyers whose "I paid" the seller
+ *    said never arrived, on orders never paid since. One buyer lying is the
+ *    buyer's warning; many buyers in a row is worth a look at the seller.
+ *
+ * Either side can appeal: a person warned or paused writes to the team, goes
+ * back on the queue, and an operator investigates and decides - which can be
+ * handing their buying and selling back.
  */
 
-export const BEHAVIOUR_KINDS = ['fake_claims', 'unpaid_orders', 'waitlist_no_shows', 'unreturned_refunds'] as const;
+export const BEHAVIOUR_KINDS = ['fake_claims', 'unpaid_orders', 'waitlist_no_shows', 'unreturned_refunds', 'denied_payments'] as const;
 export type BehaviourKind = (typeof BEHAVIOUR_KINDS)[number];
 
 export interface BehaviourSettings {
@@ -32,10 +39,12 @@ export interface BehaviourSettings {
   waitlistNoShows: number;
   /** Days a refund may wait before it counts as unreturned. One such refund is a warning. */
   refundOverdueDays: number;
+  /** Different buyers whose payment a seller said never arrived, before a warning. */
+  deniedPayments: number;
 }
 
 export const DEFAULT_BEHAVIOUR: BehaviourSettings = {
-  enabled: true, windowDays: 30, fakeClaims: 3, unpaidOrders: 3, waitlistNoShows: 2, refundOverdueDays: 7,
+  enabled: true, windowDays: 30, fakeClaims: 3, unpaidOrders: 3, waitlistNoShows: 2, refundOverdueDays: 7, deniedPayments: 3,
 };
 
 export const BEHAVIOUR_LABELS: Record<BehaviourKind, { label: string; hint: string }> = {
@@ -43,6 +52,7 @@ export const BEHAVIOUR_LABELS: Record<BehaviourKind, { label: string; hint: stri
   unpaid_orders: { label: 'Orders left unpaid', hint: 'Items set aside for them to pay, then not paid for in time.' },
   waitlist_no_shows: { label: 'Waitlist spots not paid', hint: 'Accepted off a pre-order waitlist, then let the time to pay run out.' },
   unreturned_refunds: { label: 'Refunds not returned', hint: 'Cancelled a paid order and has not sent the money back in time.' },
+  denied_payments: { label: 'Payments denied to many buyers', hint: 'Said the payment never arrived to several different buyers, and none of those orders was paid after.' },
 };
 
 /** How many of a kind make a warning. */
@@ -52,6 +62,7 @@ export function behaviourLimit(settings: BehaviourSettings, kind: BehaviourKind)
     case 'unpaid_orders': return settings.unpaidOrders;
     case 'waitlist_no_shows': return settings.waitlistNoShows;
     case 'unreturned_refunds': return 1;
+    case 'denied_payments': return settings.deniedPayments ?? DEFAULT_BEHAVIOUR.deniedPayments;
   }
 }
 
@@ -65,7 +76,7 @@ export interface BehaviourWarning {
 }
 
 /** What an operator decided about someone's warnings. */
-export const BEHAVIOUR_DECISIONS = ['none', 'warn', 'pause_buying', 'pause_selling', 'pause_both'] as const;
+export const BEHAVIOUR_DECISIONS = ['none', 'warn', 'pause_buying', 'pause_selling', 'pause_both', 'restore'] as const;
 export type BehaviourDecision = (typeof BEHAVIOUR_DECISIONS)[number];
 
 export const DECISION_LABELS: Record<BehaviourDecision, { label: string; hint: string }> = {
@@ -74,7 +85,17 @@ export const DECISION_LABELS: Record<BehaviourDecision, { label: string; hint: s
   pause_buying: { label: 'Pause buying', hint: 'They cannot buy until you hand it back under Buying and selling.' },
   pause_selling: { label: 'Pause selling', hint: 'They cannot list or sell until you hand it back under Buying and selling.' },
   pause_both: { label: 'Pause buying and selling', hint: 'Both, until you hand them back under Buying and selling.' },
+  restore: { label: 'Hand back buying and selling', hint: 'After looking into it: lift any pause. They are sent your note.' },
 };
+
+/** A warned or paused person asking the team to look again. */
+export interface BehaviourAppeal {
+  text: string;
+  at: string;
+}
+
+export const APPEAL_MIN = 20;
+export const APPEAL_MAX = 1000;
 
 /** The last decision, with the counts it was made on. */
 export interface BehaviourReview {
@@ -94,6 +115,8 @@ export interface BehaviourWatch {
   counts?: Partial<Record<BehaviourKind, number>>;
   /** The operators' last decision. */
   review?: BehaviourReview | null;
+  /** An appeal waiting on the operators; cleared by their next decision. */
+  appeal?: BehaviourAppeal | null;
 }
 
 /**
@@ -101,6 +124,7 @@ export interface BehaviourWatch {
  * seen yet - a new kind, or more of one than when they last decided.
  */
 export function needsReview(watch: BehaviourWatch | null | undefined): boolean {
+  if (watch?.appeal) return true;
   if (!watch || watch.warnings.length === 0) return false;
   const seen = watch.review?.counts;
   if (!seen) return true;
@@ -109,6 +133,7 @@ export function needsReview(watch: BehaviourWatch | null | undefined): boolean {
 
 interface CountedOrder {
   id: string;
+  buyerId?: string;
   placedAt?: string | null;
   status: string;
   claimsDeniedAt?: string[] | null;
@@ -148,6 +173,10 @@ export function countBehaviour(
     waitlist_no_shows: input.entries.filter((entry) => entry.rejectedWhy === 'lapsed' && entry.rejectedAt && entry.rejectedAt >= from).length,
     unreturned_refunds: input.sales.filter((order) => order.status === 'payment_reversal_pending'
       && order.reversal?.initiatedAt && order.reversal.initiatedAt <= overdue).length,
+    // Different buyers, not denials: one buyer claiming twice is one buyer.
+    denied_payments: new Set(input.sales
+      .filter((order) => order.paidMinor === 0 && (order.claimsDeniedAt ?? []).some((at) => at >= from))
+      .map((order) => order.buyerId ?? order.id)).size,
   };
 }
 
@@ -174,6 +203,7 @@ export function cleanBehaviourSettings(raw: unknown, base: BehaviourSettings): {
     ['unpaidOrders', 1, 100, 'Warn after 1 to 100 orders left unpaid.'],
     ['waitlistNoShows', 1, 100, 'Warn after 1 to 100 waitlist spots not paid.'],
     ['refundOverdueDays', 1, 60, 'A refund counts as not returned after 1 to 60 days.'],
+    ['deniedPayments', 1, 100, 'Warn after 1 to 100 buyers told their payment never arrived.'],
   ] as const) {
     if (input[key] === undefined) continue;
     const value = Number(input[key]);

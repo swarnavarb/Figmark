@@ -156,7 +156,7 @@ await check('warning signs count what the operators set, over their window', asy
     entries: [{ rejectedWhy: 'lapsed', rejectedAt: '2026-11-10T00:00:00Z' }, { rejectedWhy: 'seller', rejectedAt: '2026-11-10T00:00:00Z' }],
     holds: [{ orderId: 'gone', at: '2026-11-04T00:00:00Z' }, { orderId: 'held-then-bought', at: '2026-11-04T00:00:00Z' }],
   }, rules, now);
-  assert.deepEqual(counts, { fake_claims: 2, unpaid_orders: 1, waitlist_no_shows: 1, unreturned_refunds: 1 },
+  assert.deepEqual(counts, { fake_claims: 2, unpaid_orders: 1, waitlist_no_shows: 1, unreturned_refunds: 1, denied_payments: 0 },
     'a paid order and an old denial do not count; a bought hold does not; only the overdue refund counts');
   const warnings = W.warningsFor({ ...counts, fake_claims: 3 }, rules, [{ kind: 'fake_claims', count: 2, limit: 3, at: 'earlier' }], 'now');
   assert.deepEqual(warnings.map((w) => [w.kind, w.at]), [['fake_claims', 'earlier'], ['unreturned_refunds', 'now']]);
