@@ -22,17 +22,16 @@ export interface MarketSettings {
   autoReleaseDays: number;
   /** Buyer protection, a flat amount in minor units paid on top of the order. */
   protectionFeeMinor: number;
-  /** Raising a dispute (round one), in minor units. Not charged on a protected purchase. */
+  /**
+   * Raising a dispute (round one), in minor units. Not charged on a protected
+   * purchase. Also what an appeal against a pause or warning costs, from the
+   * second one on (the first is free and reviewed by Figmark).
+   */
   disputeFeeMinor: number;
   /** The first escalation (round two), in minor units. */
   escalationFeeMinor: number;
   /** The second escalation (round three), in minor units. */
   secondEscalationFeeMinor: number;
-  /**
-   * An appeal against a pause or warning, from the second one on (the first is
-   * free and reviewed by Figmark). A community manager is assigned to decide it.
-   */
-  appealFeeMinor: number;
   /** Figmark's cut of every fee above, in basis points. The rest goes to the community manager. */
   commissionBasisPoints: number;
   /** Days the other party has to answer a new dispute. */
@@ -65,7 +64,6 @@ export const DEFAULT_SETTINGS: MarketSettings = {
   disputeFeeMinor: 9_900,
   escalationFeeMinor: 19_900,
   secondEscalationFeeMinor: 29_900,
-  appealFeeMinor: 9_900,
   commissionBasisPoints: 2_000,
   responseDays: 3,
   decisionDays: 5,
@@ -82,7 +80,6 @@ export const SETTING_RULES: Record<Numeric, { min: number; max: number; label: s
   disputeFeeMinor: { min: 0, max: FEE_MAX_MINOR, label: 'Dispute fee' },
   escalationFeeMinor: { min: 0, max: FEE_MAX_MINOR, label: 'First escalation fee' },
   secondEscalationFeeMinor: { min: 0, max: FEE_MAX_MINOR, label: 'Second escalation fee' },
-  appealFeeMinor: { min: 0, max: FEE_MAX_MINOR, label: 'Appeal fee' },
   commissionBasisPoints: { min: 0, max: 10_000, label: 'Figmark commission' },
   responseDays: { min: DAYS_MIN, max: DAYS_MAX, label: 'Response window' },
   decisionDays: { min: DAYS_MIN, max: DAYS_MAX, label: 'Decision window' },
