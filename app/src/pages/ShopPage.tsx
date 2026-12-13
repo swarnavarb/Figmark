@@ -4713,15 +4713,18 @@ function DenyClaimRow({ row, onClose, onDone }: {
   onDone: () => void;
 }) {
   const [reason, setReason] = useState('');
+  const [keepWaiting, setKeepWaiting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The first payment on the order: denied, the item goes back on sale unless the seller waits.
+  const firstMoney = row.status === 'pending_payment' && row.claim?.plan !== 'additional';
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      await api.settleClaim(row.id, { accept: false, reason: reason.trim() });
+      await api.settleClaim(row.id, { accept: false, reason: reason.trim(), ...(firstMoney && keepWaiting ? { keepWaiting: true } : {}) });
       onDone();
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'Could not send that.');
@@ -4742,6 +4745,17 @@ function DenyClaimRow({ row, onClose, onDone }: {
             placeholder="Nothing has arrived, the amount is short, the reference does not match…" />
           <span className="field__hint">The buyer reads this and acts on it.</span>
         </label>
+        {firstMoney && (
+          <label className="row" style={{ gap: 9, alignItems: 'flex-start' }}>
+            <input type="checkbox" checked={!keepWaiting} onChange={(event) => setKeepWaiting(!event.target.checked)} />
+            <span>
+              Close the order and put the item back on sale
+              <small className="faint"> {keepWaiting
+                ? 'Off: it stays reserved while they try again. If their next payment does not arrive either, it goes back on sale.'
+                : 'Whoever asked to be told is told; the first in line gets first pick.'}</small>
+            </span>
+          </label>
+        )}
         {error && <p className="notice notice--error">{error}</p>}
         <button type="submit" className="btn btn--danger btn--block" disabled={busy || reason.trim().length < 4}>
           {busy ? <><Spinner size={15} label="Sending" /> Sending…</> : 'It has not arrived'}

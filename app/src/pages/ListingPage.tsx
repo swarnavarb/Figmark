@@ -182,7 +182,10 @@ export function ListingPage() {
   const { listing, seller, comments } = data;
   // A shop that is paused or closed takes no orders: Buy is greyed out and says why.
   // So is one with nowhere to send the money: every way to pay would be off at checkout.
-  const shut = !data.isOwn && seller?.orderState && seller.orderState !== 'open'
+  // What this shop keeps the reader out of.
+  const barred = new Set(data.restricted ?? []);
+  const shut = !data.isOwn && barred.has('buy') ? { state: 'banned' as const, until: null }
+    : !data.isOwn && seller?.orderState && seller.orderState !== 'open'
     ? { state: seller.orderState, until: seller.orderUntil ?? null }
     : !data.isOwn && seller?.takesPayment === false ? { state: 'nopay' as const, until: null }
     : null;
@@ -272,7 +275,9 @@ export function ListingPage() {
 
   const inStock = isMultiple(listing) || listing.quantityAvailable > 0;
   /** Why Buy is off: the shop's pause or closure, or nowhere to send the money. */
-  const shutMessage = (why: NonNullable<typeof shut>) => (why.state === 'nopay'
+  const shutMessage = (why: NonNullable<typeof shut>) => (why.state === 'banned'
+    ? 'This shop is not taking orders from you.'
+    : why.state === 'nopay'
     ? 'This shop has not added its payment details yet, so nothing here can be paid for. Save it or message the shop - you can buy once it is set up.'
     : shopStatusMessage(why));
   // Out of stock only while the shop checks a buyer's "I paid": reserved, not sold.
@@ -472,7 +477,7 @@ export function ListingPage() {
           {/* Sold piece by piece, Pick & buy floats at the bottom of the screen instead. */}
           {shut ? (
             <button className="btn btn--lg buybox__buy is-shut" disabled aria-describedby="buybox-shut">
-              {shut.state === 'paused' ? 'Orders paused' : shut.state === 'nopay' ? 'Not taking payments yet' : 'Shop closed'}
+              {shut.state === 'banned' ? 'Not available to you' : shut.state === 'paused' ? 'Orders paused' : shut.state === 'nopay' ? 'Not taking payments yet' : 'Shop closed'}
             </button>
           ) : byPiece ? null : bookingsClosed ? (
             <button className="btn btn--lg buybox__buy is-shut" disabled>{PRE_BUTTON[preMode!]}</button>
@@ -542,7 +547,7 @@ export function ListingPage() {
       {reserved && buyable && (
         <p className="notice notice--warn buybox__dibs" role="status">
           ⏳ <b>Reserved.</b> A buyer says they have paid and the shop is checking it. If the payment does not arrive,
-          it comes back on sale - ask to be told below.
+          it comes back on sale - join the line below and you hear first.
         </p>
       )}
       {/* The shop's own view: buyers see Buy now greyed out until the money has somewhere to go. */}
@@ -554,9 +559,13 @@ export function ListingPage() {
       )}
       {data.firstDibs?.open && !data.isOwn && (
         <p className={`notice ${data.firstDibs.mine ? 'notice--ok' : 'notice--warn'} buybox__dibs`}>
-          🗳️ {data.firstDibs.mine
-            ? <>You voted for this, so it is yours first until <b>{formatDateTime(data.firstDibs.until)}</b>.</>
-            : <>Stocked from a poll: the people who voted get first dibs until <b>{formatDateTime(data.firstDibs.until)}</b>. Then anybody can buy.</>}
+          {data.firstDibs.line
+            ? data.firstDibs.mine
+              ? <>🎟️ <b>Your turn.</b> You were first in line, so it is yours to buy until <b>{formatDateTime(data.firstDibs.until)}</b>.</>
+              : <>🎟️ Back on sale. The first person in line has first pick until <b>{formatDateTime(data.firstDibs.until)}</b>; if they pass, anybody can buy.</>
+            : data.firstDibs.mine
+              ? <>🗳️ You voted for this, so it is yours first until <b>{formatDateTime(data.firstDibs.until)}</b>.</>
+              : <>🗳️ Stocked from a poll: the people who voted get first dibs until <b>{formatDateTime(data.firstDibs.until)}</b>. Then anybody can buy.</>}
         </p>
       )}
       {/* Somebody is paying the seller for the last of it right now. It stays
@@ -574,13 +583,13 @@ export function ListingPage() {
         </p>
       )}
       {/* Sold out, or held by somebody else: be told the moment it is back, instead of checking. */}
-      {!data.isOwn && (listing.status === 'sold_out' || heldByOther) && !isExpired(listing) && (
+      {!data.isOwn && !barred.has('buy') && (listing.status === 'sold_out' || heldByOther) && !isExpired(listing) && (
         <RestockButton listingId={listing.id} initial={data.restockAlert ?? { on: false, count: 0 }} lock={lock}
-          held={heldByOther} />
+          held={heldByOther || reserved} />
       )}
       {/* A question, a bargain, "is it still there" - asked with the item
           attached, so the shop knows exactly which one. */}
-      {!data.isOwn && seller?.username && (
+      {!data.isOwn && seller?.username && !barred.has('message') && (
         <div className="lp__talk">
           <Link to={`/messages/${encodeURIComponent(seller.username)}?about=${encodeURIComponent(listing.id)}`}
             className={`buybox__ask${lock}`} onClick={gate(() => undefined, 'Sign in to message the shop.')}>
@@ -783,7 +792,7 @@ export function ListingPage() {
           </div>
 
           <ListingPosts listingId={listing.id} preOrder={Boolean(listing.preOrder)} sellerId={listing.sellerId} posts={comments}
-            shopName={seller?.storefrontName} dnaId={listing.privateFor ? null : dnaId}
+            barred={barred.has('comment')} shopName={seller?.storefrontName} dnaId={listing.privateFor ? null : dnaId}
             onChange={(posts) => setData((prev) => (prev ? { ...prev, comments: posts } : prev))} />
         </div>
 
@@ -1616,7 +1625,7 @@ function spotsLeft(spec: ShareSpec): string {
  */
 function RestockButton({ listingId, initial, lock, held = false }: {
   listingId: string;
-  initial: { on: boolean; count: number };
+  initial: { on: boolean; count: number; place?: number | null };
   lock: string;
   /** Somebody else is paying for it: told if they do not finish, or when the seller puts it on sale again. */
   held?: boolean;
@@ -1643,15 +1652,21 @@ function RestockButton({ listingId, initial, lock, held = false }: {
     <div className="buybox__restock">
       <button type="button" className={`btn btn--block ${state.on ? 'btn--quiet' : 'btn--ghost'}${lock}`} aria-pressed={state.on}
         disabled={busy} onClick={gate(() => void toggle(), 'Sign in to be told when it is back.')}>
-        🔔 {held
-          ? state.on ? 'We will tell you if it becomes available' : 'Notify me if it becomes available'
-          : state.on ? 'We will tell you when it is back' : 'Tell me when it is back'}
+        {held
+          ? state.on ? `🎟️ You are in line${state.place ? ` (#${state.place})` : ''}` : '🎟️ Join the line - no payment needed'
+          : state.on ? `🔔 We will tell you when it is back${state.place ? ` (#${state.place} in line)` : ''}` : '🔔 Tell me when it is back'}
       </button>
-      {held && state.on && (
-        <small className="faint">If this buyer does not finish, or the seller puts it on sale again later.</small>
+      {held && (
+        <small className="faint">
+          {state.on
+            ? state.place === 1
+              ? 'You are first. If this buyer does not finish, it is yours to buy first for an hour.'
+              : 'If this buyer does not finish, we tell you. The first in line gets an hour to buy it first.'
+            : 'If this buyer does not finish, the first in line gets an hour to buy it before anybody else.'}
+        </small>
       )}
       {state.count > 0 && (
-        <small className="faint">{state.count === 1 ? '1 person is' : `${state.count} people are`} waiting for it</small>
+        <small className="faint">{state.count === 1 ? '1 person is' : `${state.count} people are`} in line for it</small>
       )}
       {error && <small className="notice notice--error">{error}</small>}
     </div>

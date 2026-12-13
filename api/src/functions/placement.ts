@@ -1,6 +1,7 @@
 import { termsFor } from '../billing.js';
 import { defaultAddress, shipToFrom } from '../../../shared/shipping.js';
 import { shopRefusal } from '../../../shared/shop-status.js';
+import { BANNED_FROM_BUYING, isBanned } from '../../../shared/shop-bans.js';
 import { randomUUID } from 'node:crypto';
 import type { Listing, Order, WaitlistEntry } from '../../../shared/models.js';
 import { isCancelledLike } from '../../../shared/orders.js';
@@ -84,6 +85,7 @@ export function unavailableReason(listing: Listing | null, order: Order, options
   if (listing.privateFor && listing.privateFor !== order.buyerId) return 'This item is no longer for sale.';
   if (listing.feeHold) return 'This shop is not taking orders right now.';
   if (firstDibsFor(listing, order.buyerId) === 'waiting') {
+    if (listing.firstDibs?.line) return 'The first person in line has first pick for a little while. If they pass, it opens to everybody.';
     return 'The people who voted for this get first dibs. It opens to everybody soon.';
   }
   if (order.pieces?.length) {
@@ -253,8 +255,10 @@ export async function placeOrder(
   if (unavailable) return { code: 'unavailable', message: unavailable };
   const listing = fetched!;
   // A paused or stopped shop takes no orders, even from a checkout opened before it closed.
-  const shopClosed = shopRefusal((await repository.getUserById(order.sellerId))?.sellerProfile?.orderStatus);
+  const shopOwner = await repository.getUserById(order.sellerId);
+  const shopClosed = shopRefusal(shopOwner?.sellerProfile?.orderStatus);
   if (shopClosed) return { code: 'unavailable', message: shopClosed };
+  if (isBanned(shopOwner, order.buyerId, 'buy')) return { code: 'unavailable', message: BANNED_FROM_BUYING };
 
   const refused = await preOrderBlock(repository, listing, order);
   if (refused) return { code: 'unavailable', message: refused };
@@ -677,8 +681,10 @@ export async function holdStock(repository: Repo, order: Order): Promise<HoldRes
   const unavailable = unavailableReason(fetched, order, { accepted });
   if (unavailable) return { code: 'unavailable', message: unavailable };
   const listing = fetched!;
-  const shopClosed = shopRefusal((await repository.getUserById(order.sellerId))?.sellerProfile?.orderStatus);
+  const shopOwner = await repository.getUserById(order.sellerId);
+  const shopClosed = shopRefusal(shopOwner?.sellerProfile?.orderStatus);
   if (shopClosed) return { code: 'unavailable', message: shopClosed };
+  if (isBanned(shopOwner, order.buyerId, 'buy')) return { code: 'unavailable', message: BANNED_FROM_BUYING };
   const preOrderRefused = await preOrderBlock(repository, listing, order);
   if (preOrderRefused) return { code: 'unavailable', message: preOrderRefused };
   // Nothing runs out on an item that never sells out.

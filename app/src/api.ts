@@ -17,6 +17,7 @@ import type { ButtonLibrary } from '@shared/route-buttons';
 import type { ContentReport, ModerationMark, ReportTarget } from '@shared/moderation';
 import type { NotificationCategory } from '@shared/notifications';
 import type { FirstDibsView, NotificationPrefs, OrderPhoto, PhotoAudience } from '@shared/models';
+import type { BanScope } from '@shared/shop-bans';
 import type { VerifiedChecks } from '@shared/verification';
 import type { ReviewRequest, ReviewStep } from '@shared/models';
 import type {
@@ -743,7 +744,7 @@ export interface ListingDetail {
   /** Null unless the shop pays a commission on this item. */
   affiliate: ListingAffiliate | null;
   /** "Tell me when it's back": whether this reader asked, and how many have. */
-  restockAlert?: { on: boolean; count: number };
+  restockAlert?: { on: boolean; count: number; place?: number | null };
   /** A stock poll's voters' head start, as this reader stands in it. */
   firstDibs?: FirstDibsView | null;
   /**
@@ -754,6 +755,8 @@ export interface ListingDetail {
   stockHold?: { until: string; mine: boolean; blocked: boolean } | null;
   /** Out of stock only while the shop checks a buyer's "I paid": reserved, not sold. */
   paymentCheck?: boolean;
+  /** What this shop keeps the reader out of. */
+  restricted?: BanScope[];
 }
 
 export interface ListingAffiliate {
@@ -2036,6 +2039,9 @@ export interface ForumMembers {
 }
 export type ForumModAction = 'add' | 'remove' | 'ban' | 'unban' | 'warn' | 'promote' | 'demote' | 'edit';
 export interface FollowRow { id: string; name: string; handle: string | null; isStore: boolean }
+/** One person a shop keeps out, and of what. */
+export interface ShopBanRow { userId: string; name: string; handle: string | null; scopes: BanScope[]; reason: string | null; at: string }
+
 export interface BlockedRow { id: string; name: string; handle: string | null; shop: { name: string; handle: string | null } | null }
 
 /** What the social search finds. */
@@ -2798,6 +2804,8 @@ export interface Thread {
   more?: boolean;
   /** You blocked them: nothing goes either way until you unblock. */
   blocked?: boolean;
+  /** A shop ban on messaging: yours on them, or their shop's on you. */
+  shut?: 'you_banned' | 'banned_you' | null;
   /** Kept, but not counted as unread. */
   muted?: boolean;
   /** The oldest message to you that was unread when the chat opened, and how many. */
@@ -3460,7 +3468,7 @@ export const api = {
   createListing: (body: NewListing) => post<{ listing: Listing }>('/listings', body),
   /** Be told when a sold-out item, or one somebody else is paying for, is back - or stop. */
   restockAlert: (id: string, on: boolean) =>
-    post<{ on: boolean; count: number }>(`/listings/${encodeURIComponent(id)}/restock-alert`, { on }),
+    post<{ on: boolean; count: number; place?: number | null }>(`/listings/${encodeURIComponent(id)}/restock-alert`, { on }),
   like: (id: string) => post<{ liked: boolean }>(`/listings/${encodeURIComponent(id)}/like`),
   /** `quantityWas` is the stock the form showed: the server applies the difference, not the number. */
   editListing: (id: string, body: Partial<NewListing> & { quantityWas?: number }) =>
@@ -3847,7 +3855,7 @@ export const api = {
     post<{ until: string | null; sellerPayment: SellerPaymentDetails }>(`/orders/${encodeURIComponent(id)}/hold`),
   claimPayment: (id: string, body: { reference: string; screenshot: string | null; plan?: 'full' | 'advance' }) =>
     post<{ order: Order }>(`/orders/${encodeURIComponent(id)}/claim-payment`, body),
-  settleClaim: (id: string, body: { accept: boolean; reason?: string }) =>
+  settleClaim: (id: string, body: { accept: boolean; reason?: string; keepWaiting?: boolean }) =>
     post<{ order: Order }>(`/orders/${encodeURIComponent(id)}/settle-claim`, body),
   /**
    * The shop's sales book. `ids` asks for just those orders and the rest of
@@ -4369,6 +4377,9 @@ export const api = {
   follows: (id: string, kind: 'person' | 'store') =>
     request<{ followers: FollowRow[]; following: FollowRow[] }>(`/users/${encodeURIComponent(id)}/follows?kind=${kind}`),
   blocked: () => request<{ blocked: BlockedRow[] }>('/me/blocked'),
+  shopBans: () => request<{ bans: ShopBanRow[] }>('/me/shop-bans'),
+  setShopBan: (body: { userId?: string; handle?: string; scopes: BanScope[]; reason?: string }) =>
+    post<{ userId: string; scopes: BanScope[] }>('/me/shop-bans', body),
   unblock: (id: string) => post<{ blocked: boolean }>(`/me/blocked/${encodeURIComponent(id)}/unblock`, {}),
   saved: () => request<{ listings: (FeedListing & { gone: boolean })[] }>('/me/saved'),
   createForum: (body: { name: string; description?: string }) =>

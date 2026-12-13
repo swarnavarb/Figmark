@@ -12398,6 +12398,7 @@ html[data-motion='reduced'] .places__bar { animation: none; }
   background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(8px);
 }
 .custpop__acts .btn { justify-content: center; }
+.custpop__restrict { display: block; margin: 4px auto 14px; color: var(--muted); }
 .custpop__visit { background: var(--lime); color: var(--lime-ink); border-color: transparent; }
 .custpop__visit:hover { background: var(--lime-pale); }
 @keyframes custpop-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }

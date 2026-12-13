@@ -15,8 +15,10 @@ import { Svg } from './ListingBlocks';
  * the messenger uses. There is deliberately no share: a post only means
  * anything next to the listing it is under.
  */
-export function ListingPosts({ listingId, sellerId, shopName, dnaId, posts, onChange, preOrder = false }: {
+export function ListingPosts({ listingId, sellerId, shopName, dnaId, posts, onChange, preOrder = false, barred = false }: {
   listingId: string;
+  /** The shop keeps this reader out of comments and questions. */
+  barred?: boolean;
   /** A pre-order: "is it still available?" is not a question it has. */
   preOrder?: boolean;
   /** The shop's name, for the invitation to ask. */
@@ -148,7 +150,10 @@ export function ListingPosts({ listingId, sellerId, shopName, dnaId, posts, onCh
           <span className="lockmark" aria-hidden="true">🔒</span> Sign in to ask the seller…
         </button>
       )}
-      {user && (
+      {user && barred && (
+        <p className="notice notice--warn" role="status">This shop is not taking comments from you.</p>
+      )}
+      {user && !barred && (
         <form className="posts__compose" onSubmit={submit}>
           {replyTo && (
             <div className="posts__replying">

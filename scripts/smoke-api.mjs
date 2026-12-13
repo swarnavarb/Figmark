@@ -31,6 +31,7 @@ const {
 const { placeOrder, unavailableReason } = await import(new URL('placement.js', fns));
 const { restockAlertRoute: restockAlert, sweepLapsedHolds } = await import(new URL('stock-alert-routes.js', fns));
 const { holdForPaymentRoute: holdForPayment } = await import(new URL('order-routes.js', fns));
+const { shopBansRoute: shopBans } = await import(new URL('ban-routes.js', fns));
 /**
  * Pressing Buy only opens a checkout now; the order reaches the seller when
  * the buyer pays or pays an advance. Every fixture below was written
@@ -3047,10 +3048,12 @@ await check('a denial puts it back to unpaid and keeps the evidence', async () =
   const denied = await settleClaim(req({
     headers: auth,
     params: { id: directOrder.id },
-    body: { accept: false, reason: 'Nothing has landed in the account yet.' },
+    // The seller chose to wait for it, rather than put the item back on sale.
+    body: { accept: false, reason: 'Nothing has landed in the account yet.', keepWaiting: true },
   }), ctx);
   assert.equal(denied.status, 200);
   assert.equal(denied.jsonBody.order.paymentStatus, 'unpaid');
+  assert.equal(denied.jsonBody.order.status, 'pending_payment');
   // A denied claim is the start of an argument, so the buyer's proof survives it.
   assert.equal(denied.jsonBody.order.paymentClaim.decision, 'denied');
   assert.equal(denied.jsonBody.order.paymentClaim.reference, 'UTR12345');
@@ -3088,6 +3091,91 @@ await check('and it cannot be answered twice', async () => {
 await check('a direct sale has nothing to dispute, which is what it cost', async () => {
   const state = (await orderState(req({ headers: directAuth, params: { id: directOrder.id } }), ctx)).jsonBody;
   assert.equal(state.actions.includes('dispute'), false);
+});
+
+console.log('\nan "I paid" that never arrives cannot hold an item for ever');
+
+/** A one-off item of the demo shop's, ordered and claimed by the direct buyer. */
+async function claimedOneOff(title) {
+  const listing = (await createListing(req({ headers: auth, body: { title, priceMinor: 9_000, sourcing: 'in_hand', category: 'Books & manga' } }), ctx)).jsonBody.listing;
+  const order = (await createOrder(req({ headers: directAuth, body: { listingId: listing.id, quantity: 1 } }), ctx)).jsonBody.order;
+  const claimed = await claimPayment(req({
+    headers: directAuth, params: { id: order.id }, body: { reference: 'UTR-NOPE', screenshot: 'data:image/jpeg;base64,QUJD' },
+  }), ctx);
+  assert.equal(claimed.status, 200);
+  return { listing, order };
+}
+
+await check('denied, the order closes and the item is back on sale by default', async () => {
+  const { listing, order } = await claimedOneOff('Back on sale after a fake claim');
+  const denied = await settleClaim(req({
+    headers: auth, params: { id: order.id }, body: { accept: false, reason: 'Nothing arrived at all.' },
+  }), ctx);
+  assert.equal(denied.status, 200);
+  assert.equal(denied.jsonBody.released, true);
+  assert.equal(denied.jsonBody.order.status, 'rejected');
+  const back = (await getRepository()).getListing(listing.id);
+  assert.equal((await back).status, 'active');
+  // And the buyer cannot claim on it again.
+  const again = await claimPayment(req({
+    headers: directAuth, params: { id: order.id }, body: { reference: 'UTR-AGAIN', screenshot: 'data:image/jpeg;base64,QUJD' },
+  }), ctx);
+  assert.notEqual(again.status, 200);
+});
+
+await check('a seller who waited can still put it back on sale', async () => {
+  const { order } = await claimedOneOff('Waited, then gave up');
+  await settleClaim(req({
+    headers: auth, params: { id: order.id }, body: { accept: false, reason: 'Not yet.', keepWaiting: true },
+  }), ctx);
+  const sellers = (await orderState(req({ headers: auth, params: { id: order.id } }), ctx)).jsonBody;
+  assert.ok(sellers.actions.includes('reject'), 'the seller can release it');
+});
+
+await check('a second payment that never arrives releases it, even if the seller would wait', async () => {
+  const { listing, order } = await claimedOneOff('Two fake claims');
+  await settleClaim(req({
+    headers: auth, params: { id: order.id }, body: { accept: false, reason: 'Not yet.', keepWaiting: true },
+  }), ctx);
+  const claimed = await claimPayment(req({
+    headers: directAuth, params: { id: order.id }, body: { reference: 'UTR-2', screenshot: 'data:image/jpeg;base64,QUJD' },
+  }), ctx);
+  assert.equal(claimed.status, 200);
+  const second = await settleClaim(req({
+    headers: auth, params: { id: order.id }, body: { accept: false, reason: 'Still nothing.', keepWaiting: true },
+  }), ctx);
+  assert.equal(second.jsonBody.order.status, 'rejected');
+  assert.equal((await (await getRepository()).getListing(listing.id)).status, 'active');
+});
+
+console.log('\na shop keeping somebody out');
+
+await check('a shop can ban a buyer from buying only, and they cannot order', async () => {
+  const buyerId = directOrder.buyerId;
+  const set = await shopBans(req({ method: 'POST', headers: auth, body: { userId: buyerId, scopes: ['buy'] } }), ctx);
+  assert.equal(set.status, 200);
+  const listing = (await createListing(req({ headers: auth, body: { title: 'Not for them', priceMinor: 5_000, sourcing: 'in_hand', category: 'Books & manga' } }), ctx)).jsonBody.listing;
+  const refused = await openCheckout(req({ headers: directAuth, body: { listingId: listing.id, quantity: 1 } }), ctx);
+  assert.equal(refused.status, 403);
+  assert.equal(refused.jsonBody.error, 'banned');
+  const page = (await listingDetail(req({ headers: directAuth, params: { id: listing.id } }), ctx)).jsonBody;
+  assert.deepEqual(page.restricted, ['buy']);
+  // Commenting is still open to them: the ban was partial.
+  const comment = await addComment(req({ headers: directAuth, params: { id: listing.id }, body: { body: 'Is this boxed?' } }), ctx);
+  assert.equal(comment.status, 201);
+});
+
+await check('a full ban stops comments too, and lifting it lets them back', async () => {
+  const buyerId = directOrder.buyerId;
+  await shopBans(req({ method: 'POST', headers: auth, body: { userId: buyerId, scopes: ['buy', 'message', 'comment'] } }), ctx);
+  const listing = (await createListing(req({ headers: auth, body: { title: 'Still not for them', priceMinor: 5_000, sourcing: 'in_hand', category: 'Books & manga' } }), ctx)).jsonBody.listing;
+  const comment = await addComment(req({ headers: directAuth, params: { id: listing.id }, body: { body: 'Hello?' } }), ctx);
+  assert.equal(comment.status, 403);
+  const list = (await shopBans(req({ method: 'GET', headers: auth }), ctx)).jsonBody;
+  assert.equal(list.bans.find((row) => row.userId === buyerId).scopes.length, 3);
+  await shopBans(req({ method: 'POST', headers: auth, body: { userId: buyerId, scopes: [] } }), ctx);
+  const ok = await openCheckout(req({ headers: directAuth, body: { listingId: listing.id, quantity: 1 } }), ctx);
+  assert.equal(ok.status, 201);
 });
 
 console.log('\ndisputes, from both sides');
@@ -4072,7 +4160,7 @@ await check('a claimed payment tells the seller, and nobody else', async () => {
   // And the answer comes back the other way.
   await settleClaim(req({
     headers: auth, params: { id: order.id },
-    body: { accept: false, reason: 'Nothing against that reference yet.' },
+    body: { accept: false, reason: 'Nothing against that reference yet.', keepWaiting: true },
   }), ctx);
   const answered = (await notifications(req({ headers: theirs }), ctx)).jsonBody;
   const settled = answered.notifications.find((entry) => entry.kind === 'payment_settled');
@@ -5217,7 +5305,7 @@ await check('a denied claim that is paid in the end does not count against the b
   const buyer = await newBuyer('Slow Bank Buyer');
   const order = await orderUnpaid(buyer, id);
   await claimPayment(req({ headers: buyer.headers, params: { id: order.id }, body: { reference: 'UTR-SLOW-1', plan: 'full' } }), ctx);
-  await settleClaim(req({ headers: auth, params: { id: order.id }, body: { accept: false, reason: 'Not arrived yet' } }), ctx);
+  await settleClaim(req({ headers: auth, params: { id: order.id }, body: { accept: false, reason: 'Not arrived yet', keepWaiting: true } }), ctx);
   assert.equal((await adminUser(req({ headers: auth, params: { id: buyer.id } }), ctx)).jsonBody.behaviour[0].count, 1);
   await payFor(buyer, order.id);
   assert.equal((await adminUser(req({ headers: auth, params: { id: buyer.id } }), ctx)).jsonBody.behaviour[0].count, 0, 'paid after all');
@@ -9732,7 +9820,7 @@ await check('a payment turned down, then paid and confirmed, no longer counts as
   const buyer = await newBuyer('Cleared Warning Buyer');
   const orderId = (await createOrder(req({ headers: buyer.headers, body: { listingId: listed.jsonBody.listing.id } }), ctx)).jsonBody.order.id;
   await claimPayment(req({ headers: buyer.headers, params: { id: orderId }, body: { reference: 'UTR-CW-1' } }), ctx);
-  await settleClaim(req({ headers: auth, params: { id: orderId }, body: { accept: false, reason: 'Not yet' } }), ctx);
+  await settleClaim(req({ headers: auth, params: { id: orderId }, body: { accept: false, reason: 'Not yet', keepWaiting: true } }), ctx);
   const repository = await getRepository();
   assert.equal((await repository.getUserById(buyer.id)).behaviour.counts.fake_claims, 1);
   await claimPayment(req({ headers: buyer.headers, params: { id: orderId },
@@ -9768,7 +9856,8 @@ await check('a buyer whose payment the seller denies can dispute it, once', asyn
 
   const raised = await flagDispute(req({ headers: buyer.headers, params: { id: orderId }, body: { subject: mine[0].subject } }), ctx);
   assert.equal(raised.status, 201, JSON.stringify(raised.jsonBody));
-  assert.equal(raised.jsonBody.order.status, 'pending_payment', 'recording a dispute changes nothing else');
+  // The denial closed the order and put the item back on sale; the buyer can still dispute it.
+  assert.equal(raised.jsonBody.order.status, 'rejected', 'recording a dispute changes nothing else');
   assert.ok(raised.jsonBody.order.stageHistory.some((e) => /Dispute raised by the buyer/.test(e.note ?? '')));
   assert.equal((await flagDispute(req({ headers: buyer.headers, params: { id: orderId }, body: { subject: mine[0].subject } }), ctx)).status, 409);
 
@@ -9794,7 +9883,7 @@ await check('a buyer whose payment the seller denies can dispute it, once', asyn
   // Withdrawn by whoever raised it - and no money moves, because none was held.
   const dropped = (await withdrawDispute(req({ headers: buyer.headers, params: { id: record.id } }), ctx)).jsonBody;
   assert.equal(dropped.dispute.status, 'withdrawn');
-  assert.equal(dropped.order.status, 'pending_payment');
+  assert.equal(dropped.order.status, 'rejected');
   assert.equal(dropped.order.hold.state, 'none');
   assert.equal((await myDisputes(req({ headers: buyer.headers }), ctx)).jsonBody.asBuyer
     .find((d) => d.id === record.id).status, 'withdrawn');
@@ -15146,15 +15235,42 @@ await check('"tell me when it is back" rings once the item is restocked, then em
   const repository = await getRepository();
   await repository.updateListing({ ...(await repository.getListing(item.id)), status: 'sold_out', quantityAvailable: 0 });
   const on1 = await restockAlert(req({ headers: waiter.headers, params: { id: item.id }, body: { on: true } }), ctx);
-  assert.deepEqual(on1.jsonBody, { on: true, count: 1 });
+  assert.deepEqual(on1.jsonBody, { on: true, count: 1, place: 1 });
   assert.equal((await restockAlert(req({ headers: auth, params: { id: item.id }, body: { on: true } }), ctx)).status, 400, 'not on your own item');
   const detail = (await listingDetail(req({ headers: waiter.headers, params: { id: item.id } }), ctx)).jsonBody;
-  assert.deepEqual(detail.restockAlert, { on: true, count: 1 });
+  assert.deepEqual(detail.restockAlert, { on: true, count: 1, place: 1 });
   assert.equal(detail.listing.restockWatch, undefined, 'who is waiting is not public');
   await editListing(req({ headers: auth, params: { id: item.id }, body: { quantityAvailable: 3, quantityWas: 0 } }), ctx);
   const told = (await notifications(req({ headers: waiter.headers }), ctx)).jsonBody.notifications;
   assert.ok(told.some((row) => row.kind === 'back_in_stock' && row.link === `/listing/${item.id}`));
   assert.deepEqual((await repository.getListing(item.id)).restockWatch, []);
+});
+
+await check('a one-off item coming back is the first in line\'s for an hour; the rest are told when it opens', async () => {
+  const first = await newBuyer('Line First');
+  const second = await newBuyer('Line Second');
+  const item = (await createListing(req({ headers: auth, body: { title: 'One of a kind', priceMinor: 2_000, quantityAvailable: 1 } }), ctx)).jsonBody.listing;
+  const repository = await getRepository();
+  await repository.updateListing({ ...(await repository.getListing(item.id)), status: 'sold_out', quantityAvailable: 0 });
+  await restockAlert(req({ headers: first.headers, params: { id: item.id }, body: { on: true } }), ctx);
+  const joined = await restockAlert(req({ headers: second.headers, params: { id: item.id }, body: { on: true } }), ctx);
+  assert.equal(joined.jsonBody.place, 2, 'second in line');
+  // Asking again keeps your place.
+  assert.equal((await restockAlert(req({ headers: first.headers, params: { id: item.id }, body: { on: true } }), ctx)).jsonBody.place, 1);
+  await editListing(req({ headers: auth, params: { id: item.id }, body: { quantityAvailable: 1, quantityWas: 0 } }), ctx);
+  const back = await repository.getListing(item.id);
+  assert.equal(back.firstDibs?.line, true);
+  assert.deepEqual(back.firstDibs.voterIds, [first.id]);
+  const order = (buyerId) => ({ buyerId, quantity: 1 });
+  assert.equal(unavailableReason(back, order(first.id)), null, 'the first in line may buy');
+  assert.match(unavailableReason(back, order(second.id)), /first person in line/);
+  const toldFirst = (await notifications(req({ headers: first.headers }), ctx)).jsonBody.notifications;
+  assert.ok(toldFirst.some((row) => row.kind === 'back_in_stock' && /Your turn/.test(row.title)));
+  const toldSecond = (await notifications(req({ headers: second.headers }), ctx)).jsonBody.notifications;
+  assert.ok(toldSecond.some((row) => row.kind === 'back_in_stock' && /first pick/.test(row.body)));
+  const seen = (await listingDetail(req({ headers: second.headers, params: { id: item.id } }), ctx)).jsonBody;
+  assert.equal(seen.firstDibs.line, true);
+  assert.equal(seen.firstDibs.mine, false);
 });
 
 await check('a price cut tells whoever saved the item, and nobody else', async () => {

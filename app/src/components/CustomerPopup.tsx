@@ -7,6 +7,9 @@ import { formatDate, formatMoney, timeAgo } from '../format';
 import { Icon } from './Icon';
 import { AddressText } from './Shipping';
 import { Avatar, ErrorNotice, Modal } from './ui';
+import { RestrictDialog } from './RestrictDialog';
+import { BAN_SCOPE_LABELS, type BanScope } from '@shared/shop-bans';
+import { useSession } from '../session';
 
 /** The shop whose orders are on screen, so any buyer's name in them can open their card. */
 export const CustomerShop = createContext<string | null>(null);
@@ -186,8 +189,15 @@ export function CustomerPopup({ buyerId, storeId, name, shipTo, onClose }: {
   shipTo: OrderShipTo | null | undefined;
   onClose: () => void;
 }) {
+  const { user } = useSession();
   const [data, setData] = useState<CustomerPage | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [restricting, setRestricting] = useState(false);
+  const [restricted, setRestricted] = useState<BanScope[]>([]);
+  useEffect(() => {
+    if (user?.id !== storeId) return;
+    void api.shopBans().then(({ bans }) => setRestricted(bans.find((ban) => ban.userId === buyerId)?.scopes ?? [])).catch(() => undefined);
+  }, [buyerId, storeId, user?.id]);
   useEffect(() => {
     void api.customer(buyerId, storeId).then(setData)
       .catch((err: unknown) => setError(err instanceof ApiRequestError ? err.message : 'Could not load this customer.'));
@@ -368,7 +378,16 @@ export function CustomerPopup({ buyerId, storeId, name, shipTo, onClose }: {
             </Link>
           </div>
         )}
+        {/* Only the shop's owner keeps people out of it: the restriction lives on their account. */}
+        {user?.id === storeId && buyerId !== storeId && (
+          <button type="button" className="btn btn--quiet btn--sm custpop__restrict" onClick={() => setRestricting(true)}>
+            ⛔ {restricted.length === 0 ? `Restrict or ban ${shownName}` : `Restricted: ${restricted.map((scope) => BAN_SCOPE_LABELS[scope].toLowerCase()).join(', ')} - change`}
+          </button>
+        )}
       </div>
+      {restricting && (
+        <RestrictDialog userId={buyerId} name={shownName} onClose={() => setRestricting(false)} onDone={setRestricted} />
+      )}
     </Modal>
   );
 }

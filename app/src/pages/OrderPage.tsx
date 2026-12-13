@@ -1028,7 +1028,7 @@ function OrderActions({ state, onDone, preOrder = null, cancelAsk = 0 }: {
             {actions.includes('reject') && !rejecting && (
               <button type="button" className="btn btn--danger" disabled={busy !== null}
                 onClick={() => setRejecting(true)}>
-                ❌ Reject
+                {order.paymentClaim?.decision === 'denied' ? '❌ Close and put back on sale' : '❌ Reject'}
               </button>
             )}
             {actions.includes('close') && !closing && (
@@ -1897,12 +1897,17 @@ const downscale = (file: File): Promise<string> => compressImage(file);
 function SettleClaim({ order, busy, onAnswer, onCancel }: {
   order: Order;
   busy: boolean;
-  onAnswer: (body: { accept: boolean; reason?: string }) => void | Promise<void>;
+  onAnswer: (body: { accept: boolean; reason?: string; keepWaiting?: boolean }) => void | Promise<void>;
   onCancel: () => void;
 }) {
   const [denying, setDenying] = useState(false);
   const [reason, setReason] = useState('');
+  const [keepWaiting, setKeepWaiting] = useState(false);
   const claim = order.paymentClaim;
+  // Nothing was ever paid on it: an unchecked "I paid" is all that holds the
+  // item, so a denial puts it back on sale. A second denial always does.
+  const firstMoney = order.status === 'pending_payment' && !order.accepted && (order.payments ?? []).length === 0;
+  const deniedBefore = (order.pastClaims ?? []).some((past) => past.decision === 'denied');
   // What this claim is actually for - not the order's full price, which is
   // what an advance or a further instalment is never asking to be confirmed
   // against. Absent only on a claim recorded before this field existed.
@@ -1968,9 +1973,24 @@ function SettleClaim({ order, busy, onAnswer, onCancel }: {
               placeholder="Nothing has arrived, the amount is short, the reference does not match…" />
             <span className="field__hint">The buyer reads this and acts on it.</span>
           </label>
+          {firstMoney && (deniedBefore ? (
+            <p className="notice notice--warn" style={{ margin: 0 }}>
+              This is the second payment from this buyer that did not arrive. The order will close and the item goes back on sale.
+            </p>
+          ) : (
+            <label className="row" style={{ gap: 9, alignItems: 'flex-start' }}>
+              <input type="checkbox" checked={!keepWaiting} onChange={(e) => setKeepWaiting(!e.target.checked)} />
+              <span>
+                Close the order and put the item back on sale
+                <small className="faint"> {keepWaiting
+                  ? 'Off: the item stays reserved for this buyer while they try again. If their next payment does not arrive either, it goes back on sale.'
+                  : 'Whoever asked to be told is told; the first in line gets first pick.'}</small>
+              </span>
+            </label>
+          ))}
           <div className="row">
             <button className="btn btn--lg" disabled={busy || reason.trim().length < 4}
-              onClick={() => void onAnswer({ accept: false, reason: reason.trim() })}>
+              onClick={() => void onAnswer({ accept: false, reason: reason.trim(), ...(firstMoney && keepWaiting ? { keepWaiting: true } : {}) })}>
               {busy ? 'Sending…' : 'It has not arrived'}
             </button>
             <button type="button" className="btn btn--quiet" onClick={() => setDenying(false)}>Back</button>

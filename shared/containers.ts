@@ -43,7 +43,7 @@ export const CONTAINERS = {
     excludedPaths: [
       '/verification/*', '/buyerTrust/*', '/sellerTrust/*', '/notificationPrefs/*', '/standing/*',
       '/challenges/*', '/reversalDetails/*', '/tradeOverride/*', '/bio/?', '/coverUrl/?',
-      '/messageBlocks/*', '/mutedThreads/*', '/invitedBy/*',
+      '/messageBlocks/*', '/shopBans/*', '/mutedThreads/*', '/invitedBy/*',
       '/collection/*', '/collectionGroups/*', '/shareOpens/*', '/shareLog/*', '/invitees/*',
       '/referrals/*', '/affiliateOrderIds/*', '/affiliateLinks/*', '/clientDevices/*',
       '/pushEndpoints/*', '/profitTemplates/*', '/savedCalcs/*', '/podiums/*',
