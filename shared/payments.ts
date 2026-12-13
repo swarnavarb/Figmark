@@ -1,4 +1,4 @@
-import type { CreditRecord, Listing, Order, PreOrder } from './models.js';
+import type { CreditRecord, Listing, Order, PreOrder, SellerPaymentDetails } from './models.js';
 import { bookingsClosed } from './preorder.js';
 import { orderTotalMinor } from './service-stores.js';
 
@@ -263,3 +263,13 @@ export const PAYMENT_METHOD_LABELS = {
   direct: 'Direct to seller (UPI / bank)',
   protected: 'Buyer Protection',
 } as const;
+
+/**
+ * Whether a shop has said where buyers send money: a UPI id, a QR code, or a
+ * bank account with its IFSC. Without one, a direct sale has nowhere to go -
+ * and with Buyer Protection not open yet, nothing can be bought at all.
+ */
+export function hasPaymentDetails(payment: SellerPaymentDetails | null | undefined): boolean {
+  if (!payment) return false;
+  return Boolean(payment.upiId?.trim() || payment.qrUrl || (payment.accountNumber?.trim() && payment.ifsc?.trim()));
+}

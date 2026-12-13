@@ -1,5 +1,5 @@
 import type { Listing, Order, Post, Review, User } from '../../shared/models.js';
-import { isCancelledLike, isPlaced, reviewRevealed } from '../../shared/orders.js';
+import { countsAsSale, reviewRevealed } from '../../shared/orders.js';
 import type { GrowthFacts } from '../../shared/store-growth.js';
 import { mergedRating, reviewSide, storeStickers, type MergedRating, type StoreFacts } from '../../shared/storefront.js';
 import { accessFor } from '../../shared/stores.js';
@@ -34,7 +34,8 @@ export function shelfOf(all: readonly Listing[]): Listing[] {
 const isLive = (listing: Listing, now: number) =>
   listing.status === 'active' && listing.quantityAvailable !== 0 && !(listing.expiresAt && Date.parse(listing.expiresAt) <= now);
 
-const counts = (order: Order) => isPlaced(order) && !isCancelledLike(order.status);
+/** A sale: placed, not called off, and not an "I paid" the shop has yet to confirm. */
+const counts = (order: Order) => countsAsSale(order);
 
 export function storeFactsFrom({ user, all, sales, posts, rating, buyerReviews, now = Date.now() }: ShopRecord): StoreFacts {
   const shelf = shelfOf(all);

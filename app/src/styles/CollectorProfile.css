@@ -177,6 +177,7 @@
 .slevel__note .qprofile__penalty { margin: 0; }
 .stamp--sold { color: #F87171; }
 .stamp--expired { color: #CBD5E1; }
+.stamp--reserved { color: var(--warn); }
 .qshelf { display: grid; gap: var(--s3); }
 /* A shelf's name, engraved, with gilded rules running to both edges. */
 .shelfhead { display: flex; align-items: center; gap: var(--s3); margin: var(--s2) 0 0; }

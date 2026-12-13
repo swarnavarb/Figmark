@@ -36,7 +36,7 @@ import { ProofPicker } from '../components/ProofPicker';
 import { PaymentHistory } from '../components/Buy';
 import { creditLeft, orderMoney } from '@shared/payments';
 import { HOLD_MINUTES } from '@shared/stock-holds';
-import { ErrorNotice, Icon, LevelChip, Modal, PersonLink, PageError } from '../components/ui';
+import { ErrorNotice, Icon, LevelChip, Modal, PersonLink, PageError, useConfirm } from '../components/ui';
 import { ShipmentChip, StatusBanner, buyerStatus, factsFromOrder, sellerStatus } from '../components/OrderStatus';
 import { ShareTracking } from '../components/ShareTracking';
 import { paymentNote } from '../components/PaymentProof';
@@ -824,8 +824,40 @@ function OrderActions({ state, onDone, preOrder = null, cancelAsk = 0 }: {
   // The action that just went through, for the moment that marks it (see OrderMomentSheet).
   const [moment, setMoment] = useState<string | null>(null);
   const toast = useToast();
+  // Money steps cannot be taken back, so each asks once before it goes.
+  const { confirm, dialog: confirmDialog } = useConfirm();
 
   const { order, actions } = state;
+
+  /** "I received it": closes the order for good, and under protection pays the seller. */
+  async function confirmArrived() {
+    const held = order.hold.state === 'held';
+    const sure = await confirm({
+      title: held ? 'Release the payment to the seller?' : 'Is it in your hands?',
+      body: held
+        ? `Only confirm once you have the item and it is what you ordered. This pays ${formatMoney(order.hold.amountMinor, order.currency)} to the seller and cannot be undone - after this you can no longer open a dispute.`
+        : 'Only confirm once you have the item and it is what you ordered. This closes the order and cannot be undone.',
+      action: held ? 'Yes, release the payment' : 'Yes, I have it',
+    });
+    if (sure) await run('confirm', () => api.confirmOrder(order.id));
+  }
+
+  /** The seller's "the money is in my account": once said, the order goes ahead and it cannot be taken back. */
+  async function acceptClaim(body: { accept: boolean; reason?: string }) {
+    if (body.accept) {
+      const claim = order.paymentClaim;
+      const towards = claim?.amountMinor ?? orderTotalMinor(order);
+      // What left the buyer's account, which is what the seller looks for in theirs.
+      const claimed = Math.max(claim?.batchTotalMinor ?? 0, towards + (claim?.excessMinor ?? 0));
+      const sure = await confirm({
+        title: `Is ${formatMoney(claimed, order.currency)} in your account?`,
+        body: 'Check your bank or UPI app first. Confirming tells the buyer you were paid and moves the order on to shipping - it cannot be undone.',
+        action: 'Yes, I received it',
+      });
+      if (!sure) return;
+    }
+    await run('settle', () => api.settleClaim(order.id, body));
+  }
 
   async function askDisputeFee() {
     setError(null);
@@ -891,6 +923,7 @@ function OrderActions({ state, onDone, preOrder = null, cancelAsk = 0 }: {
 
   return (
     <div className="stack" style={{ marginBottom: 20 }}>
+      {confirmDialog}
       {moment && <OrderMomentSheet name={moment} order={order} sellerName={state.side === 'buyer' ? state.counterparty.name : null}
         onClose={() => setMoment(null)} />}
       {/* Only the held payment is simulated. A direct sale is real money that
@@ -980,7 +1013,7 @@ function OrderActions({ state, onDone, preOrder = null, cancelAsk = 0 }: {
             )}
             {actions.includes('confirm') && (
               <button className="btn btn--lg" disabled={busy !== null}
-                onClick={() => void run('confirm', () => api.confirmOrder(order.id))}>
+                onClick={() => void confirmArrived()}>
                 {/* One step for every order; only a protected one also moves money. */}
                 {busy === 'confirm' ? 'Confirming…'
                   : order.hold.state === 'held' ? 'Yes, it arrived — release the payment'
@@ -1125,7 +1158,7 @@ function OrderActions({ state, onDone, preOrder = null, cancelAsk = 0 }: {
               order={order}
               busy={busy === 'settle'}
               onCancel={() => setSettling(false)}
-              onAnswer={(body) => run('settle', () => api.settleClaim(order.id, body))}
+              onAnswer={(body) => acceptClaim(body)}
             />
           )}
 

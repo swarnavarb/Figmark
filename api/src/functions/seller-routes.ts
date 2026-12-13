@@ -5,7 +5,7 @@ import { awaitingLot, inLot, isDirect, lotIsDone } from '../../../shared/fulfilm
 import { currentStepOf, itemStepOn, lotEndIndex, lotNo, lotNumberFrom, lotOffset, renderStepText, routeOf, type RouteStep, ticksOf } from '../../../shared/routes.js';
 import { cardButtons, holdsLotBack, ladderBeforeLot, serialButtons, withLastMile, withReceivedAs } from '../../../shared/buttons.js';
 import { accessFor, can, managerEntry, type StoreAccess } from '../../../shared/stores.js';
-import { actionsFor, disputeSubjects, isCancelledLike, isPlaced } from '../../../shared/orders.js';
+import { actionsFor, countsAsSale, disputeSubjects, isCancelledLike, isPlaced } from '../../../shared/orders.js';
 import { creditIsLive, creditLeft, expiresSoon, isExpired, isLowStock, keptCreditMinor, orderMoney } from '../../../shared/payments.js';
 import { orderTotalMinor } from '../../../shared/service-stores.js';
 import { payoutsOf } from '../../../shared/payouts.js';
@@ -707,7 +707,8 @@ async function sellDashboard(request: HttpRequest, _context: InvocationContext) 
   const monthAgo = new Date(now - 30 * dayMs).toISOString();
   const twoMonthsAgo = new Date(now - 60 * dayMs).toISOString();
   const placed = figures.filter((order) => isPlaced(order));
-  const sold = placed.filter((order) => !isCancelledLike(order.status) && order.status !== 'cancelled_reversed');
+  // An "I paid" the shop has not confirmed is not takings yet.
+  const sold = placed.filter((order) => countsAsSale(order) && order.status !== 'cancelled_reversed');
   const value = (order: (typeof figures)[number]) => order.quantity * order.unitPriceMinor;
   const recent = sold.filter((order) => order.createdAt >= monthAgo);
   const before = sold.filter((order) => order.createdAt >= twoMonthsAgo && order.createdAt < monthAgo);

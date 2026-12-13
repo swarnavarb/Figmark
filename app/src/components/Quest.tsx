@@ -351,7 +351,7 @@ export function Sticker({ sticker, onOpen }: { sticker: StickerView; onOpen?: ()
   );
   const className = `qsticker${sticker.earned ? '' : ' is-locked'}`;
   return onOpen ? (
-    <button type="button" className={`${className} qsticker--tap`} onClick={onOpen} aria-label={`${sticker.name}: ${STICKER_TIER_NAMES[sticker.tier]}`}>
+    <button type="button" className={`${className} qsticker--tap`} onClick={onOpen} aria-label={`${sticker.name}: ${!sticker.earned ? 'Locked' : sticker.tiers.length > 1 ? STICKER_TIER_NAMES[sticker.tier] : 'Earned'}`}>
       {body}
     </button>
   ) : (

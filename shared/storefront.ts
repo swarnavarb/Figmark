@@ -140,10 +140,17 @@ const goodAverage = (f: StoreFacts) => f.ratingAverage !== null && f.ratingAvera
  * Top rated lead once earned. Each climbs Bronze to Diamond; `how` is the
  * action, and the tiers are added to it.
  */
+/**
+ * Completed orders a shop needs before its trust score earns the Trusted
+ * honour: one glowing review is an opinion, not a record.
+ */
+export const TRUSTED_MIN_ORDERS = 5;
+
 const STORE_STICKERS: Def[] = [
   { id: 's-trust', name: 'Trusted', glyph: 'shield', hue: 'aqua', tiers: [80],
-    meaning: 'A trust score of 80 or more from completed, undisputed orders.', how: 'Reach a trust score of 80.',
-    have: (f) => f.trust },
+    meaning: `A trust score of 80 or more from at least ${TRUSTED_MIN_ORDERS} completed, undisputed orders.`,
+    how: `Reach a trust score of 80 over ${TRUSTED_MIN_ORDERS} completed orders.`,
+    have: (f) => (f.completedSales >= TRUSTED_MIN_ORDERS ? f.trust : 0) },
   { id: 's-rated', name: 'Top rated', glyph: 'star', hue: 'violet', tiers: [5, 20, 60, 150, 400],
     meaning: 'Rated 4.5 or better, by enough people for it to mean something.',
     how: 'Ratings kept at 4.5★ or better',

@@ -181,8 +181,10 @@ export function ListingPage() {
 
   const { listing, seller, comments } = data;
   // A shop that is paused or closed takes no orders: Buy is greyed out and says why.
+  // So is one with nowhere to send the money: every way to pay would be off at checkout.
   const shut = !data.isOwn && seller?.orderState && seller.orderState !== 'open'
     ? { state: seller.orderState, until: seller.orderUntil ?? null }
+    : !data.isOwn && seller?.takesPayment === false ? { state: 'nopay' as const, until: null }
     : null;
   // The primary photo first, then the rest in the order they were added.
   const rarity = listingRarity(listing);
@@ -269,6 +271,12 @@ export function ListingPage() {
   const linkOff = data.affiliate?.referredBy && !data.isOwn ? data.affiliate.buyerOffMinor ?? 0 : 0;
 
   const inStock = isMultiple(listing) || listing.quantityAvailable > 0;
+  /** Why Buy is off: the shop's pause or closure, or nowhere to send the money. */
+  const shutMessage = (why: NonNullable<typeof shut>) => (why.state === 'nopay'
+    ? 'This shop has not added its payment details yet, so nothing here can be paid for. Save it or message the shop - you can buy once it is set up.'
+    : shopStatusMessage(why));
+  // Out of stock only while the shop checks a buyer's "I paid": reserved, not sold.
+  const reserved = !inStock && Boolean(data.paymentCheck);
   // Everything left is set aside for somebody paying the seller right now.
   const heldByOther = Boolean(data.stockHold?.blocked && !data.stockHold.mine && !data.isOwn);
   // What can be bought from here at all: not the shop's own, not taken down or expired.
@@ -347,6 +355,7 @@ export function ListingPage() {
           ? <span className="badge badge--accent">{piecesCount(pieces)}</span>
           : isMultiple(listing) || listing.quantityAvailable > 0
           ? <StockChip listing={listing} />
+          : reserved ? <span className="badge badge--warn" title="A buyer says they paid; the shop is checking it">Reserved</span>
           : <span className="badge badge--danger">Sold out</span>}
       </div>
       {pre && preMode && <PreStatusLine pre={pre} mode={preMode} placesLeft={placesLeft} own={data.isOwn} />}
@@ -463,7 +472,7 @@ export function ListingPage() {
           {/* Sold piece by piece, Pick & buy floats at the bottom of the screen instead. */}
           {shut ? (
             <button className="btn btn--lg buybox__buy is-shut" disabled aria-describedby="buybox-shut">
-              {shut.state === 'paused' ? 'Orders paused' : 'Shop closed'}
+              {shut.state === 'paused' ? 'Orders paused' : shut.state === 'nopay' ? 'Not taking payments yet' : 'Shop closed'}
             </button>
           ) : byPiece ? null : bookingsClosed ? (
             <button className="btn btn--lg buybox__buy is-shut" disabled>{PRE_BUTTON[preMode!]}</button>
@@ -475,7 +484,8 @@ export function ListingPage() {
           ) : (
             <button className={`btn btn--lg buybox__buy${lock}${heldByOther ? ' is-shut' : ''}`} onClick={gate(() => buy(), 'Sign in to buy this item.')}
               disabled={busy || !inStock || heldByOther}>
-              {busy ? <span className="buybox__opening">Working on it</span> : heldByOther ? 'Someone is buying this' : <>{lockMark}{buyLabel}</>}
+              {busy ? <span className="buybox__opening">Working on it</span> : heldByOther ? 'Someone is buying this'
+                : reserved ? 'Reserved' : <>{lockMark}{buyLabel}</>}
             </button>
           )}
           {!shut && !byPiece && !waitlistMode && !bookingsClosed && (
@@ -525,7 +535,22 @@ export function ListingPage() {
         </button>
       )}
       {shut && !isExpired(listing) && listing.status !== 'archived' && (
-        <p id="buybox-shut" className={`buybox__shut buybox__shut--${shut.state}`}>{shopStatusMessage(shut)}</p>
+        <p id="buybox-shut" className={`buybox__shut buybox__shut--${shut.state}`}>
+          {shutMessage(shut)}
+        </p>
+      )}
+      {reserved && buyable && (
+        <p className="notice notice--warn buybox__dibs" role="status">
+          ⏳ <b>Reserved.</b> A buyer says they have paid and the shop is checking it. If the payment does not arrive,
+          it comes back on sale - ask to be told below.
+        </p>
+      )}
+      {/* The shop's own view: buyers see Buy now greyed out until the money has somewhere to go. */}
+      {data.isOwn && seller?.takesPayment === false && (
+        <p className="notice notice--warn" role="status">
+          <b>Buyers cannot buy this yet.</b> Add your payment details (UPI id, QR code or bank account) and Buy now turns on.{' '}
+          <Link to="/shop?tab=storefront&focus=paid">Add payment details</Link>
+        </p>
       )}
       {data.firstDibs?.open && !data.isOwn && (
         <p className={`notice ${data.firstDibs.mine ? 'notice--ok' : 'notice--warn'} buybox__dibs`}>
@@ -688,7 +713,7 @@ export function ListingPage() {
                 estimatedDispatchAt={data.estimatedDispatchAt}
                 eta={etaLabel(listing.deliveryEta)}
                 canJoin={!data.isOwn}
-                shut={shut ? shopStatusMessage(shut) : null}
+                shut={shut ? shutMessage(shut) : null}
                 canRun={data.isOwn}
                 title={listing.title}
                 shopHandle={seller?.username ?? null}
@@ -897,7 +922,7 @@ export function ListingPage() {
           ) : (
             <button type="button" className={`btn buybar__buy${lock}`} onClick={byPiece ? openBoard : gate(() => buy(), 'Sign in to buy this item.')}
               disabled={busy || !inStock}>
-              {inStock ? (listing.preOrder ? (pre?.mine?.accepted ? 'Buy your spot' : 'Buy a spot') : byPiece ? 'Pick & buy' : 'Buy now') : 'Sold out'}
+              {inStock ? (listing.preOrder ? (pre?.mine?.accepted ? 'Buy your spot' : 'Buy a spot') : byPiece ? 'Pick & buy' : 'Buy now') : reserved ? 'Reserved' : 'Sold out'}
             </button>
           )}
         </div>,

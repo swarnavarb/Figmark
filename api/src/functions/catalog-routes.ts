@@ -35,7 +35,8 @@ import { personRef } from '../../../shared/parties.js';
 import { REACTIONS, REACTION_META, isReaction, type ReactionKind } from '../../../shared/social.js';
 import { actorName, andOthers, gistOf, toWhom, whose } from '../../../shared/notifications.js';
 import { notify, storeCrew } from './notify.js';
-import { isExpired, isMultiple, isOffSale } from '../../../shared/payments.js';
+import { hasPaymentDetails, isExpired, isMultiple, isOffSale } from '../../../shared/payments.js';
+import { awaitingPaymentCheck } from '../../../shared/orders.js';
 import { afterDealProblem, dealEndsAt } from '../../../shared/deals.js';
 import { cleanEta, etaProblem, type DeliveryEta } from '../../../shared/delivery-eta.js';
 import { cleanCostSheet } from '../../../shared/profit.js';
@@ -86,6 +87,17 @@ import { dnasForListing, holds, itemsOf, summaryOf, thingsNamed } from '../dna.j
 import type { DnaSummary } from '../../../shared/dna.js';
 import { alertForListing } from '../dna-follow.js';
 
+/**
+ * The refusal for publishing from a shop buyers cannot pay: with no UPI id,
+ * QR code or bank account, Buy now would only lead to a checkout where every
+ * way to pay is switched off.
+ */
+function noPaymentDetails(forAnotherShop: boolean) {
+  return error(409, 'no_payment_details', forAnotherShop
+    ? 'This shop has no payment details yet, so buyers could not pay for the item. Ask the owner to add a UPI id, QR code or bank account first.'
+    : 'Add your payment details first (a UPI id, QR code or bank account) so buyers can pay you. Shop → Settings → Payment details.');
+}
+
 /** Public seller summary attached to feed cards and listing pages. */
 function toSellerCard(user: SellerCardSource) {
   // A day-old count is redone in the background: a parcel can go overdue with nobody pressing anything.
@@ -122,6 +134,9 @@ function toSellerCard(user: SellerCardSource) {
     coverUrl: user.sellerProfile?.coverUrl ?? null,
     // Open, paused or stopped for orders, so a card can say so before Buy is pressed.
     orderState: shopStatusOf(user.sellerProfile?.orderStatus).state,
+    // Whether the shop has said where to send money. Without it nothing can be
+    // paid for, so Buy is not offered - better than a dead end at checkout.
+    takesPayment: hasPaymentDetails(user.sellerProfile?.payment),
     // When a pause lifts on its own; null otherwise.
     orderUntil: shopStatusOf(user.sellerProfile?.orderStatus).until,
   };
@@ -455,6 +470,13 @@ async function listingDetail(request: HttpRequest, _context: InvocationContext) 
     manages(),
   ]);
 
+  // Units taken by an "I paid" the shop has not confirmed are held, not sold:
+  // the "N sold" line and the sold-out state wait for the shop's answer.
+  const checkingUnits = (listing.soldCount ?? 0) > 0 || listing.status === 'sold_out' || listing.quantityAvailable <= 0
+    ? (await repository.listOrdersForListing(listing.id)).filter(awaitingPaymentCheck)
+      .reduce((sum, order) => sum + (order.pieces?.length || order.quantity), 0)
+    : 0;
+  const shown = isManager ? settled.listing : publicListing(settled.listing);
   return json(200, {
     affiliate: affiliateOn ? {
       /** What one sale through a link pays, in paise. */
@@ -466,7 +488,7 @@ async function listingDetail(request: HttpRequest, _context: InvocationContext) 
       referredBy: referredBy && !referredBy.suspended ? personRef(referredBy) : null,
     } : null,
     // What the item cost the shop is the shop's own business.
-    listing: isManager ? settled.listing : publicListing(settled.listing),
+    listing: checkingUnits > 0 ? { ...shown, soldCount: Math.max(0, (shown.soldCount ?? 0) - checkingUnits) } : shown,
     /** The group behind the meter: counts, roster, and the reader's own place. */
     preOrder,
     seller: sellers[0] ? toSellerCard(sellers[0]) : null,
@@ -481,6 +503,11 @@ async function listingDetail(request: HttpRequest, _context: InvocationContext) 
     firstDibs: firstDibsView(listing, viewer?.id ?? null),
     /** "Someone is buying this right now": set while what is left is set aside for a buyer paying directly. */
     stockHold: holdView(listing, viewer?.id ?? null),
+    /**
+     * Out of stock only because a buyer says they paid and the shop has not
+     * confirmed it yet: reserved, not sold. It comes back if the money never came.
+     */
+    paymentCheck: checkingUnits > 0 && !isMultiple(listing) && (listing.status === 'sold_out' || listing.quantityAvailable <= 0),
   });
 }
 
@@ -1104,6 +1131,7 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
       return error(403, 'forbidden', 'You cannot list items in that store.');
     }
     sellerId = owner.id;
+    if (!hasPaymentDetails(owner.sellerProfile.payment)) return noPaymentDetails(true);
   } else {
     const mine = await repository.getUserById(user.id);
     if (!mine?.sellerProfile) {
@@ -1113,6 +1141,7 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
         'Open a storefront first — every item is listed from one.',
       );
     }
+    if (!hasPaymentDetails(mine.sellerProfile.payment)) return noPaymentDetails(false);
   }
 
   const title = body.title?.trim();
