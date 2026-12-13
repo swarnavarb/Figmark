@@ -341,8 +341,12 @@ function request<T>(path: string, init?: RequestInit): Promise<T> {
   const promise = send<T>(path, init);
   remember(path, promise);
   reads.set(path, { at: Date.now(), promise, warm: warming });
-  // A failure is not an answer worth keeping: the next ask tries again.
-  promise.catch(() => {
+  // A failure is not an answer worth keeping: the next ask tries again. Except
+  // "not found", which is an answer: an item opened from a link asked for it
+  // ahead of its screen (warmReads), and dropping the 404 sent the very same
+  // request a second time the moment the screen drew.
+  promise.catch((err: unknown) => {
+    if (err instanceof ApiRequestError && err.status === 404) return;
     if (reads.get(path)?.promise === promise) reads.delete(path);
   });
   return promise;
