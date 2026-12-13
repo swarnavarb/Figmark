@@ -3,7 +3,7 @@ import { realFollowerCount } from './follower-count.js';
 import { shopStatusOf, type ShopOrderState } from '../../shared/shop-status.js';
 import type { Listing, User } from '../../shared/models.js';
 import { isExpired } from '../../shared/payments.js';
-import { alsoSellsKeys, buildIdentity, sameIdentity, type ShopTag } from '../../shared/shop-tags.js';
+import { alsoSellsKeys, buildIdentity, cleanIdentity, sameIdentity, type ShopTag } from '../../shared/shop-tags.js';
 import type { getRepository } from './data/index.js';
 
 type Repo = Awaited<ReturnType<typeof getRepository>>;
@@ -105,7 +105,7 @@ export function shopIndex(repository: Repo): Promise<IndexedShop[]> {
         tier: profile.tier,
         pro: isProActive(owner.pro),
         dispatchRegion: profile.dispatchRegion ?? '',
-        identity,
+        identity: cleanIdentity(identity),
         orderState: shopStatusOf(profile.orderStatus).state,
       };
     }));

@@ -25,7 +25,7 @@ import { cameFromListing } from '../dnaCameFrom';
 import { Glyph, RarityRibbon } from '../components/Quest';
 import { BumpHelp, InfoTip, useBump } from '../components/QuestKit';
 import { listingRarity } from '@shared/quest';
-import { factsOf, pieceFactsLine } from '@shared/catalog';
+import { CONDITION_BUCKETS, factsOf, pieceFactsLine } from '@shared/catalog';
 import { etaLabel } from '@shared/delivery-eta';
 import { confirmLabel } from '@shared/customers';
 import { FillKey, FillMeter } from '../components/FillMeter';
@@ -38,7 +38,7 @@ import { useSession } from '../session';
 import { shopStatusMessage } from '@shared/shop-status';
 import { advanceDueMinor, hasAdvance, isExpired, isMultiple } from '@shared/payments';
 import { EditListingDialog, StockChip } from '../components/Buy';
-import { AffiliateCard, ReferredBy, SimilarItems } from '../components/Affiliate';
+import { AffiliateCard, ReferredBy, SimilarItems, prefetchSimilar } from '../components/Affiliate';
 import { ShippingLine } from '../components/Offers';
 import { AFFILIATE_PARAM } from '@shared/affiliate';
 import { shopBadge, useShareSheet, type ShareSpec } from '../components/ShareKit';
@@ -119,6 +119,8 @@ export function ListingPage() {
     setMissing(false);
     setAction(null);
     setQuantity(1);
+    // The shelf under the item is asked for at the same time, not after.
+    if (id) void prefetchSimilar(id).catch(() => undefined);
     void api
       .listing(id, ref, viewSourceFor(params))
       .then((result) => !cancelled && setData(result))
@@ -635,12 +637,16 @@ export function ListingPage() {
             {/* The facts a buyer checks before reading a word of the
                 description: what it is, what shape it is in, whether it is
                 the real thing, and the size. */}
-            {(facts.details.length > 0 || facts.authenticity) && (
+            {/* Older listings have only a condition grade ("MISB") and no
+                category details; the grade is still a fact worth showing. */}
+            {(facts.condition || facts.details.length > 0 || facts.authenticity) && (
               <dl className="specs">
-                <div className="specs__row">
-                  <dt>Condition</dt>
-                  <dd>{facts.condition}</dd>
-                </div>
+                {facts.condition && (
+                  <div className="specs__row">
+                    <dt>Condition</dt>
+                    <dd>{CONDITION_BUCKETS[facts.condition as keyof typeof CONDITION_BUCKETS]?.label ?? facts.condition}</dd>
+                  </div>
+                )}
                 {facts.authenticity && (
                   <div className="specs__row">
                     <dt>Original or copy</dt>

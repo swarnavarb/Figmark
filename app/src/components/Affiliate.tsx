@@ -159,6 +159,25 @@ const TILTS = [-3, 2.2, -1.4, 3, -2.2, 1.4];
  * then the same shop. A shelf that scrolls sideways, so it never pushes the
  * comments further than one row down.
  */
+/** The shelf's answer per item, asked for as the item itself opens: kept a minute. */
+const similarAsked = new Map<string, { at: number; listings: Promise<FeedListing[]> }>();
+const SIMILAR_MS = 60_000;
+
+/**
+ * Ask for an item's "You might also like" shelf now, alongside the item, so
+ * it is there by the time the reader scrolls down rather than fetched only
+ * once the page has drawn.
+ */
+export function prefetchSimilar(listingId: string): Promise<FeedListing[]> {
+  const kept = similarAsked.get(listingId);
+  if (kept && Date.now() - kept.at < SIMILAR_MS) return kept.listings;
+  const listings = api.similar(listingId).then((result) => result.listings);
+  similarAsked.set(listingId, { at: Date.now(), listings });
+  // A failed ask is not kept, so the next look tries again.
+  listings.catch(() => { if (similarAsked.get(listingId)?.listings === listings) similarAsked.delete(listingId); });
+  return listings;
+}
+
 export function SimilarItems({ listingId }: { listingId: string }) {
   const [items, setItems] = useState<FeedListing[] | null>(null);
   const story = useStory('night');
@@ -166,8 +185,8 @@ export function SimilarItems({ listingId }: { listingId: string }) {
   useEffect(() => {
     let cancelled = false;
     setItems(null);
-    void api.similar(listingId)
-      .then((result) => !cancelled && setItems(result.listings))
+    void prefetchSimilar(listingId)
+      .then((listings) => !cancelled && setItems(listings))
       .catch(() => !cancelled && setItems([]));
     return () => {
       cancelled = true;

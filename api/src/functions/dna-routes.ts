@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { factsOf } from '../../../shared/category-specs.js';
 import {
-  DNA_TAGS_PER_POST, dnaDocId, heatOf, isMakerWord, productWords, sameCategory,
+  DNA_TAGS_PER_POST, dnaDocId, heatOf, isMakerWord, productWords, sameCategory, shownName,
   type DnaHuntCard, type DnaLinkKind, type DnaListingCard, type DnaManage, type DnaThing, type DnaPhoto, type DnaPostCard, type DnaReviewCard,
   type DnaShop, type DnaSummary, type DnaTimelineEntry, type DnaView, type ProductDna,
 } from '../../../shared/dna.js';
@@ -404,7 +404,7 @@ async function buildView(repository: Repo, dna: ProductDna, viewerId: string | n
   const theirHunt = theirWants.find((want) => wantLinked.has(want.id) && want.status === 'open' && want.expiresAt > now);
   const theirFollow = viewerId ? follows.find((entry) => entry.userId === viewerId) : undefined;
   return {
-    dna: { id: dna.id, name: dna.name, category: dna.category, ...coverOf(dna, linkedItems(dna, byId)), createdAt: dna.createdAt },
+    dna: { id: dna.id, name: shownName(dna, linkedItems(dna, byId).map((item) => item.title)), category: dna.category, ...coverOf(dna, linkedItems(dna, byId)), createdAt: dna.createdAt },
     price,
     trend,
     gap,

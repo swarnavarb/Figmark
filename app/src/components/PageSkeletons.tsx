@@ -432,7 +432,9 @@ const SHAPES = {
         <span className="psk-row psk-photo__chips"><S w={44} h={22} r={999} /><S w={44} h={22} r={999} /><S w={58} h={22} r={999} /></span>
       </div>
       <span className="psk-lines"><S w="88%" h={24} /><S w="56%" h={24} /></span>
-      <div className="psk-kv">{['Condition', 'Original or copy', 'What kind?', 'Scale', 'Release'].map((label) => <span key={label}><span className="muted">{label}</span><S w={70} /></span>)}</div>
+      {/* Bars, not named rows: which facts a listing has depends on its
+          category and its age, and a row promised here that never comes reads as lost. */}
+      <div className="psk-kv">{[64, 96, 52].map((width) => <span key={width}><S w={width} /><S w={70} /></span>)}</div>
     </main>
   ),
   sell: () => (

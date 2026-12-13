@@ -241,18 +241,18 @@ export function seedUsers(): User[] {
        accounts you can sign in as. */
     asManager(
       storefront('usr_kaiju', 'Kaiju Imports', 'Ravi Krishnan', 'kaiju-imports', 'Bengaluru, KA', 91, 148, 0.96,
-        'Weekly pre-orders from Guangzhou. Scale figures and garage kits.'),
+        'Weekly pre-orders from Guangzhou. Scale figures and garage kits.', ['Scale figures', 'Garage kits']),
     ),
     storefront('usr_tokyoline', 'Tokyo Line', 'Meiko Tanaka', 'tokyo-line', 'Delhi, DL', 84, 96, 0.91,
-      'Anime merch and trading cards, direct from Akihabara runs.'),
+      'Anime merch and trading cards, direct from Akihabara runs.', ['Anime merch', 'Trading cards']),
     storefront('usr_sneakervault', 'Sneaker Vault', 'Imran Shaikh', 'sneaker-vault', 'Pune, MH', 77, 61, 0.88,
-      'Deadstock sneakers, authenticated before dispatch.'),
+      'Deadstock sneakers, authenticated before dispatch.', ['Sneakers', 'Deadstock']),
     storefront('usr_gadgetgrid', 'Gadget Grid', 'Sneha Pillai', 'gadget-grid', 'Hyderabad, TS', 69, 40, 0.83,
-      'Shenzhen electronics — audio, handhelds, accessories.'),
+      'Shenzhen electronics — audio, handhelds, accessories.', ['Audio', 'Handhelds']),
     // Nobody in the demo follows this one, on purpose: it is what the
     // trending view is for - finding a shop you did not know to look for.
     storefront('usr_courtside', 'Courtside Kicks', 'Kabir Sethi', 'courtside-kicks', 'Mumbai, MH', 81, 72, 0.9,
-      'Performance basketball and running shoes, imported from the US and Japan.'),
+      'Performance basketball and running shoes, imported from the US and Japan.', ['Basketball shoes', 'Running shoes']),
 
     /* Freight forwarders. Directory entries, also not sign-in accounts. */
     forwarder('usr_fwd_lotus', 'Lotus Freight', 'lotus-freight', 'ops@lotusfreight.example',
@@ -316,7 +316,7 @@ function asManager(user: User): User {
 
 function storefront(
   id: string, name: string, owner: string, slug: string, region: string,
-  score: number, completed: number, onTime: number, bio: string,
+  score: number, completed: number, onTime: number, bio: string, tags: string[],
 ): User {
   return {
     id,
@@ -345,7 +345,10 @@ function storefront(
       depositHeldMinor: score > 80 ? 25_00_000 : 0,
       dispatchRegion: region,
       followerCount: Math.round(completed * 2.4),
-      tags: [region.split(',')[0]!.trim(), score > 80 ? 'Pro seller' : 'Verified', `${completed} sales`],
+      // What the shop sells, as a real shop would tag itself. Never a figure
+      // like "148 sales": a typed number goes stale and contradicts the counts
+      // the page works out beside it.
+      tags,
       // Every seeded shop can be paid directly, or the buy flow has nothing to
       // show: without details there is nowhere to send the money and the
       // direct route is correctly refused.
