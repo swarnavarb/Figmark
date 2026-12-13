@@ -178,7 +178,7 @@ const {
   opsPricingRoute, opsSavePricingRoute, opsVouchersRoute, opsMakeVouchersRoute, opsToggleVoucherRoute, opsEditVoucherRoute, opsGrantProRoute,
   opsFeesRoute, opsRefreshFeesRoute, opsWaiveFeesRoute,
 } = await import(new URL('billing-routes.js', apiRoot));
-const { cancelAppealRoute, opsCancelsRoute, opsCancelDecideRoute } = await import(new URL('cancel-routes.js', apiRoot));
+const { cancelAppealRoute, behaviourAppealRoute, opsCancelsRoute, opsCancelDecideRoute } = await import(new URL('cancel-routes.js', apiRoot));
 const {
   shopLoyaltyRoute, myLoyaltyRoute, myCardsRoute, saveCardRoute, deleteCardRoute, shopRewardsRoute, useRewardRoute, pickAtCheckoutRoute,
 } = await import(new URL('loyalty-routes.js', apiRoot));
@@ -495,6 +495,7 @@ const routes = [
   ['POST', '/api/ops/fees/:id/refresh', opsRefreshFeesRoute],
   ['POST', '/api/ops/fees/:id/waive', opsWaiveFeesRoute],
   ['POST', '/api/me/cancels/appeal', cancelAppealRoute],
+  ['POST', '/api/me/behaviour/appeal', behaviourAppealRoute],
   ['GET', '/api/ops/cancels', opsCancelsRoute],
   ['POST', '/api/ops/cancels/:id/decide', opsCancelDecideRoute],
   ['GET', '/api/loyalty/shop/:id', shopLoyaltyRoute],

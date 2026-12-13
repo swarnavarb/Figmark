@@ -453,6 +453,10 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
       paymentStatus: order.paymentStatus,
       status: order.status,
       claim: order.paymentClaim ?? null,
+      /** Earlier payments on this order the seller said never arrived: the deny form's default follows it. */
+      claimsDenied: (order.pastClaims ?? []).filter((past) => past.decision === 'denied').length,
+      /** Nothing paid on it yet, so a denial decides whether the item stays reserved. */
+      firstMoney: order.status === 'pending_payment' && !order.accepted && (order.payments ?? []).length === 0,
       createdAt: order.createdAt,
       /* Everything the order card shows, so one screen answers "where is this
          and what does it need" without opening anything. */

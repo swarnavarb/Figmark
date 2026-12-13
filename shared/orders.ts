@@ -88,6 +88,13 @@ export function awaitingPaymentCheck(
 }
 
 /**
+ * Payments on one order the seller may say never arrived before the item goes
+ * back on sale whatever the seller picks: one buyer cannot hold an item with
+ * claim after claim.
+ */
+export const MAX_DENIED_CLAIMS = 3;
+
+/**
  * The buyer said they paid, the seller said the money never came, and nothing
  * has been paid since. The order still holds the item: the seller may put it
  * back on sale, and a second denial does that on its own.

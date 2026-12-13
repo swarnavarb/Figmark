@@ -1,4 +1,6 @@
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
+import { APPEAL_MAX, APPEAL_MIN } from '../../../shared/behaviour.js';
+import { appealBehaviour } from '../behaviour-watch.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { audited } from '../audit.js';
@@ -44,6 +46,24 @@ async function appeal(request: HttpRequest, _context: InvocationContext) {
   return json(200, { flag: next });
 }
 
+/**
+ * POST /api/me/behaviour/appeal - `{ text }`: a person warned for a pattern
+ * (false payment claims, payments denied to many buyers, ...) or paused for it
+ * asks the team to investigate. The operators' next decision answers it.
+ */
+async function behaviourAppeal(request: HttpRequest, _context: InvocationContext) {
+  const user = await (await getAuthService()).requireAuth(request);
+  const repository = await getRepository();
+  const slow = await tooFast(user.id, 'billing');
+  if (slow) return slow;
+  const input = await readBody<{ text?: unknown }>(request);
+  const text = typeof input?.text === 'string' ? input.text.trim().slice(0, APPEAL_MAX) : '';
+  if (text.length < APPEAL_MIN) return error(400, 'too_short', 'Say what happened, with anything that shows it - a UTR, a date, a screenshot you can send.');
+  const refused = await appealBehaviour(repository, user.id, text);
+  if (refused) return error(409, 'cannot_appeal', refused);
+  return json(200, { appealed: true });
+}
+
 async function operator(request: HttpRequest) {
   return (await getAuthService()).requireCapability(request, ['admin']);
 }
@@ -69,9 +89,11 @@ async function opsDecide(request: HttpRequest, _context: InvocationContext) {
 }
 
 export const cancelAppealRoute = handler(appeal);
+export const behaviourAppealRoute = handler(behaviourAppeal);
 export const opsCancelsRoute = handler(opsList);
 export const opsCancelDecideRoute = audited('cancels.decide', handler(opsDecide));
 
 app.http('my-cancels-appeal', { ...anon, methods: ['POST'], route: 'me/cancels/appeal', handler: cancelAppealRoute });
+app.http('my-behaviour-appeal', { ...anon, methods: ['POST'], route: 'me/behaviour/appeal', handler: behaviourAppealRoute });
 app.http('ops-cancels', { ...anon, methods: ['GET'], route: 'ops/cancels', handler: opsCancelsRoute });
 app.http('ops-cancels-decide', { ...anon, methods: ['POST'], route: 'ops/cancels/{id}/decide', handler: opsCancelDecideRoute });

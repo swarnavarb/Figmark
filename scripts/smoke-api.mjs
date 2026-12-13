@@ -3132,19 +3132,22 @@ await check('a seller who waited can still put it back on sale', async () => {
   assert.ok(sellers.actions.includes('reject'), 'the seller can release it');
 });
 
-await check('a second payment that never arrives releases it, even if the seller would wait', async () => {
-  const { listing, order } = await claimedOneOff('Two fake claims');
-  await settleClaim(req({
-    headers: auth, params: { id: order.id }, body: { accept: false, reason: 'Not yet.', keepWaiting: true },
-  }), ctx);
-  const claimed = await claimPayment(req({
-    headers: directAuth, params: { id: order.id }, body: { reference: 'UTR-2', screenshot: 'data:image/jpeg;base64,QUJD' },
-  }), ctx);
-  assert.equal(claimed.status, 200);
-  const second = await settleClaim(req({
+await check('the seller may give second chances, but the third payment that never arrives releases it', async () => {
+  const { listing, order } = await claimedOneOff('Three fake claims');
+  for (const round of [1, 2]) {
+    const waited = await settleClaim(req({
+      headers: auth, params: { id: order.id }, body: { accept: false, reason: 'Not yet.', keepWaiting: true },
+    }), ctx);
+    assert.equal(waited.jsonBody.order.status, 'pending_payment', `chance ${round} kept`);
+    const claimed = await claimPayment(req({
+      headers: directAuth, params: { id: order.id }, body: { reference: `UTR-${round}`, screenshot: 'data:image/jpeg;base64,QUJD' },
+    }), ctx);
+    assert.equal(claimed.status, 200);
+  }
+  const third = await settleClaim(req({
     headers: auth, params: { id: order.id }, body: { accept: false, reason: 'Still nothing.', keepWaiting: true },
   }), ctx);
-  assert.equal(second.jsonBody.order.status, 'rejected');
+  assert.equal(third.jsonBody.order.status, 'rejected');
   assert.equal((await (await getRepository()).getListing(listing.id)).status, 'active');
 });
 
@@ -5309,6 +5312,39 @@ await check('a denied claim that is paid in the end does not count against the b
   assert.equal((await adminUser(req({ headers: auth, params: { id: buyer.id } }), ctx)).jsonBody.behaviour[0].count, 1);
   await payFor(buyer, order.id);
   assert.equal((await adminUser(req({ headers: auth, params: { id: buyer.id } }), ctx)).jsonBody.behaviour[0].count, 0, 'paid after all');
+});
+
+await check('a seller who says payments never arrived to many different buyers is warned and reviewed too', async () => {
+  const listed = (await createListing(req({ headers: auth, body: { title: 'Many denials', priceMinor: 4_000, quantityAvailable: 9, category: 'Books & manga' } }), ctx)).jsonBody.listing;
+  for (const name of ['Denied One', 'Denied Two', 'Denied Three']) {
+    const buyer = await newBuyer(name);
+    const order = (await createOrder(req({ headers: buyer.headers, body: { listingId: listed.id } }), ctx)).jsonBody.order;
+    await claimPayment(req({ headers: buyer.headers, params: { id: order.id }, body: { reference: `UTR-${name}`, plan: 'full' } }), ctx);
+    await settleClaim(req({ headers: auth, params: { id: order.id }, body: { accept: false, reason: 'Nothing came' } }), ctx);
+  }
+  const shop = await (await getRepository()).getUserById('usr_demo');
+  const warning = shop.behaviour.warnings.find((w) => w.kind === 'denied_payments');
+  assert.ok(warning && warning.count >= 3, JSON.stringify(shop.behaviour.warnings));
+  assert.ok((await noticesFor('usr_demo')).some((n) => n.kind === 'behaviour_warning' && /denied to many buyers/i.test(n.title)));
+});
+
+await check('a paused buyer can appeal; the team investigates and hands buying back', async () => {
+  const { behaviourAppealRoute: appealRoute } = await import(new URL('cancel-routes.js', fns));
+  const buyer = await newBuyer('Appealing Buyer');
+  const appeal = (body) => appealRoute(req({ headers: buyer.headers, body }), ctx);
+  assert.equal((await appeal({ text: 'I really did pay for all of these orders.' })).status, 409, 'nothing to appeal yet');
+  await decideWarnings(req({ headers: auth, params: { id: buyer.id }, body: { decision: 'pause_buying', note: 'False payment claims.' } }), ctx);
+  assert.equal((await appeal({ text: 'short' })).status, 400);
+  const sent = await appeal({ text: 'I paid by UPI, UTR 4021 on 13 Dec, here is the proof.' });
+  assert.equal(sent.status, 200, JSON.stringify(sent.jsonBody));
+  assert.equal((await appeal({ text: 'I paid by UPI, UTR 4021 on 13 Dec, here is the proof.' })).status, 409, 'once');
+  assert.ok((await behaviourQueue(req({ headers: auth }), ctx)).jsonBody.users.some((row) => row.id === buyer.id), 'back on the queue');
+  const restored = await decideWarnings(req({ headers: auth, params: { id: buyer.id }, body: { decision: 'restore', note: 'The payments were real.' } }), ctx);
+  assert.equal(restored.status, 200);
+  const after = await (await getRepository()).getUserById(buyer.id);
+  assert.equal(after.tradeOverride, null, 'buying handed back');
+  assert.equal(after.behaviour.appeal, null, 'the decision answers the appeal');
+  assert.ok((await noticesFor(buyer.id)).some((n) => /buying and selling are back/.test(n.title)));
 });
 
 await check('items set aside and left unpaid warn the buyer at the limit; one bought in the end does not count', async () => {
