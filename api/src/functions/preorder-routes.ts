@@ -1,4 +1,5 @@
 import { shopRefusal } from '../../../shared/shop-status.js';
+import { BANNED_FROM_BUYING, isBanned } from '../../../shared/shop-bans.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { Listing, WaitlistEntry } from '../../../shared/models.js';
 import { gistOf } from '../../../shared/notifications.js';
@@ -71,8 +72,10 @@ async function waitlist(request: HttpRequest, _context: InvocationContext) {
   const current = (await reconcilePreOrder(repository, listing)).listing;
   const preOrder = current.preOrder!;
   if (preOrder.closedAt) return error(409, 'preorder_closed', 'That pre-order is over.');
-  const shopClosed = shopRefusal((await repository.getUserById(current.sellerId))?.sellerProfile?.orderStatus);
+  const shopOwner = await repository.getUserById(current.sellerId);
+  const shopClosed = shopRefusal(shopOwner?.sellerProfile?.orderStatus);
   if (shopClosed) return error(409, 'shop_closed', shopClosed);
+  if (isBanned(shopOwner, user.id, 'buy')) return error(403, 'banned', BANNED_FROM_BUYING);
   if (preOrder.decisionDueAt) {
     return error(409, 'preorder_paused', 'The seller is deciding whether this goes ahead. Check back soon.');
   }

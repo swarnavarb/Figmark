@@ -19,6 +19,8 @@ import { RoomBar, useLongPress } from '../components/SocialChrome';
 import { useGoBack } from '../components/ScrollManager';
 import { shrink } from '../components/PhotoManager';
 import { Spinner } from '../components/Spinner';
+import { RestrictDialog } from '../components/RestrictDialog';
+import { useSession } from '../session';
 import '../styles/MessagesPage.css';
 
 /**
@@ -274,6 +276,8 @@ export function ThreadPage() {
   /** The list of messages, which scrolls on its own between the header and the bar. */
   const scroller = useRef<HTMLElement>(null);
   const [menu, setMenu] = useState(false);
+  const [restricting, setRestricting] = useState(false);
+  const { user } = useSession();
   const [older, setOlder] = useState(false);
   /** The shop's deal picker, open on nothing in particular or on one item. */
   const [picker, setPicker] = useState<{ focus: string | null } | null>(null);
@@ -660,6 +664,12 @@ export function ThreadPage() {
                     onClick={() => void toggleBlock()}>
                     <Icon name="lock" size={15} /> {data.blocked ? 'Unblock' : `Block @${data.them.handle}`}
                   </button>
+                  {/* A shop keeping a person out of buying, messaging or commenting - only the owner's own shop voice. */}
+                  {data.us.isStore && data.us.userId === user?.id && !data.them.isStore && (
+                    <button type="button" role="menuitem" className="is-danger" onClick={() => { setMenu(false); setRestricting(true); }}>
+                      <Icon name="lock" size={15} /> Restrict from your shop…
+                    </button>
+                  )}
                 </span>
               )}
             </span>
@@ -667,6 +677,10 @@ export function ThreadPage() {
         )} />
 
       {dialog}
+      {restricting && (
+        <RestrictDialog userId={data.them.userId} name={data.them.displayName} onClose={() => setRestricting(false)}
+          onDone={() => void load()} />
+      )}
       <main className="page social chroom dmroom" ref={scroller}>
         <div className="chthread">
           {data.more && (
@@ -697,6 +711,17 @@ export function ThreadPage() {
           {error && <p className="notice notice--error" onClick={() => setError(null)}>{error}</p>}
           <p>You blocked @{data.them.handle}. Neither of you can write here.</p>
           <button type="button" className="followbtn" onClick={() => void toggleBlock()}>Unblock</button>
+        </div>
+      ) : data.shut ? (
+        <div className="cbar cbar--blocked">
+          {data.shut === 'you_banned' ? (
+            <>
+              <p>Your shop keeps @{data.them.handle} out of messaging. Neither of you can write here.</p>
+              <Link to="/me?tab=settings#restricted" className="followbtn">Manage</Link>
+            </>
+          ) : (
+            <p>This shop is not taking messages from you.</p>
+          )}
         </div>
       ) : (
       <form className="cbar" onSubmit={(event) => void send(event)}>

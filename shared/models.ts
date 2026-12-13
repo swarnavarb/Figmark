@@ -1,3 +1,4 @@
+import type { ShopBan } from './shop-bans.js';
 import type { ShopOrderStatus } from './shop-status.js';
 import type { StoredBoardScore } from './boards.js';
 import type { CancelFlag, FeeTerms, ProState } from './billing.js';
@@ -240,6 +241,8 @@ export interface User extends BaseDocument {
    * handle, so a blocked person cannot come back as their shop.
    */
   messageBlocks?: string[];
+  /** People this account's shop keeps out of buying, messaging or commenting: see shop-bans.ts. */
+  shopBans?: ShopBan[];
   /** Conversations this account keeps but is not told about: no unread count. */
   mutedThreads?: string[];
   /** Who the feed should leave out, what was saved to read again, where the feed was read up to. */
@@ -3783,6 +3786,11 @@ export interface FirstDibs {
   postId: string;
   /** The answer it is, or the poll's question when it answers the whole poll. */
   label: string;
+  /**
+   * Not a poll's: the first person in an item's "tell me when it's back"
+   * line, given a turn before everybody else when it comes back on sale.
+   */
+  line?: boolean;
 }
 
 /** A first-dibs window as a reader sees it: never who voted. */
@@ -3792,6 +3800,8 @@ export interface FirstDibsView {
   /** Whether this reader voted, and so may buy now. */
   mine: boolean;
   open: boolean;
+  /** The first in the item's waiting line has it, not a poll's voters. */
+  line?: boolean;
 }
 
 export interface PostDrop {

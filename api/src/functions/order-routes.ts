@@ -1032,7 +1032,7 @@ async function settleClaim(request: HttpRequest, _context: InvocationContext) {
     return error(409, 'nothing_to_settle', 'There is no payment waiting on you for this order.');
   }
 
-  let body: { accept?: boolean; reason?: string };
+  let body: { accept?: boolean; reason?: string; keepWaiting?: boolean };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -1052,6 +1052,11 @@ async function settleClaim(request: HttpRequest, _context: InvocationContext) {
   const now = new Date().toISOString();
   const wasCancelled = order.status === 'cancelled';
   const claim = order.paymentClaim;
+  // An "I paid" on an order nothing was ever paid on is what keeps an item
+  // reserved. Denied, the item goes back on sale unless the seller chooses to
+  // wait - and never a second time: one buyer cannot hold it with claim after claim.
+  const firstMoney = order.status === 'pending_payment' && !order.accepted && (order.payments ?? []).length === 0;
+  const deniedBefore = (order.pastClaims ?? []).some((past) => past.decision === 'denied');
   if (claim) {
     claim.decision = body.accept ? 'accepted' : 'denied';
     claim.decidedAt = now;
@@ -1110,6 +1115,22 @@ async function settleClaim(request: HttpRequest, _context: InvocationContext) {
     note(order, `Seller says the payment has not arrived: ${reason}`, user.id);
     // Counted towards the buyer's warning signs, unless the order is paid after all.
     order.claimsDeniedAt = [...(order.claimsDeniedAt ?? []), now].slice(-20);
+  }
+
+  if (!body.accept && firstMoney && !wasCancelled && (body.keepWaiting !== true || deniedBefore)) {
+    await releaseOrder(repository, order, reason, user.id, now,
+      deniedBefore
+        ? 'The payment did not arrive a second time, so the order closed and the item went back on sale.'
+        : 'The payment did not arrive, so the order closed and the item went back on sale.');
+    await checkBehaviour(repository, order.buyerId, Date.now(), 'fake_claims');
+    const named = await orderNames(repository, order);
+    await notify(repository, [order.buyerId], {
+      kind: 'payment_settled',
+      title: `${named.shop} says your payment has not arrived`,
+      body: `${reason} The order is closed and the item is back on sale. If you did send the money, message the shop with proof.`,
+      link: `/order/${order.id}`,
+    });
+    return json(200, { order, released: true });
   }
 
   // Called off while the claim waited: the money has arrived for an order that
@@ -2209,6 +2230,43 @@ export const holdForPaymentRoute = handler(holdForPayment);
  * stock nobody can buy and a pre-order that can never fill.
  */
 /**
+ * Turn an order down and put what it held back on sale: the seller's "I can't
+ * sell you this", and the end of an "I paid" the money never followed. Saves
+ * the order; telling the buyer is the caller's, since why differs.
+ */
+async function releaseOrder(
+  repository: Repo, order: Order, reason: string, actorId: string, now: string,
+  told = `Seller could not serve this order: ${reason}`,
+): Promise<void> {
+  // Turning down an order the buyer already paid for counts as calling it off.
+  const wasPaid = order.paymentStatus === 'paid' || order.paymentStatus === 'claimed' || orderMoney(order).paidMinor > 0;
+  if (wasPaid && actorId === order.sellerId) order.sellerCancelledAt = now;
+  order.status = 'rejected';
+  // Said back to the buyer on the order itself, not only in the timeline.
+  order.cancelReason = reason;
+  // Any claim on it is answered by the same act: the order is off, so the
+  // money - if it was sent - is going back rather than being confirmed.
+  if (order.paymentClaim && !order.paymentClaim.decision) {
+    order.paymentClaim.decision = 'denied';
+    order.paymentClaim.decidedAt = now;
+    order.paymentClaim.decidedReason = reason;
+  }
+  // Kept credit a booking spent goes back to the buyer's balance with this
+  // seller; it was never money the buyer sent, so there is nothing to refund.
+  await returnKeptCredit(repository, order, actorId);
+  if (order.paymentStatus === 'paid' || order.paymentStatus === 'claimed') {
+    order.paymentStatus = 'refunded';
+  }
+  order.updatedAt = now;
+  note(order, told, actorId);
+  await repository.updateOrder(order);
+  await repriceBasket(repository, order.sellerId, order.buyerId, 'cancelled', { actorId });
+
+  await restock(repository, order, now);
+  if (order.sellerCancelledAt) await noteSellerCancel(repository, order.sellerId).catch(() => null);
+}
+
+/**
  * A first sale and a hundredth earn the shop a badge for its page. Counted
  * from the orders it has accepted, so a sale undone and made again is
  * still one sale - and the badge, once given, stays.
@@ -2289,34 +2347,7 @@ async function rejectOrder(request: HttpRequest, _context: InvocationContext) {
     return error(400, 'no_reason', 'Say why, so the buyer knows where they stand.');
   }
 
-  const now = new Date().toISOString();
-  // Turning down an order the buyer already paid for counts as calling it off.
-  const wasPaid = order.paymentStatus === 'paid' || order.paymentStatus === 'claimed' || orderMoney(order).paidMinor > 0;
-  if (wasPaid && user.id === order.sellerId) order.sellerCancelledAt = now;
-  order.status = 'rejected';
-  // Said back to the buyer on the order itself, not only in the timeline.
-  order.cancelReason = reason;
-  // Any claim on it is answered by the same act: the order is off, so the
-  // money - if it was sent - is going back rather than being confirmed.
-  if (order.paymentClaim && !order.paymentClaim.decision) {
-    order.paymentClaim.decision = 'denied';
-    order.paymentClaim.decidedAt = now;
-    order.paymentClaim.decidedReason = reason;
-  }
-  // Kept credit a booking spent goes back to the buyer's balance with this
-  // seller; it was never money the buyer sent, so there is nothing to refund.
-  await returnKeptCredit(repository, order, user.id);
-  if (order.paymentStatus === 'paid' || order.paymentStatus === 'claimed') {
-    order.paymentStatus = 'refunded';
-  }
-  order.updatedAt = now;
-  note(order, `Seller could not serve this order: ${reason}`, user.id);
-  await repository.updateOrder(order);
-  await repriceBasket(repository, order.sellerId, order.buyerId, 'cancelled', { actorId: user.id });
-
-  await restock(repository, order, now);
-  if (order.sellerCancelledAt) await noteSellerCancel(repository, order.sellerId).catch(() => null);
-
+  await releaseOrder(repository, order, reason, user.id, new Date().toISOString());
   const named = await orderNames(repository, order);
   await notify(repository, [order.buyerId], {
     kind: 'order_rejected',
