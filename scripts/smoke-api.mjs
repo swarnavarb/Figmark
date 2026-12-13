@@ -5316,7 +5316,7 @@ await check('a denied claim that is paid in the end does not count against the b
 
 await check('a seller who says payments never arrived to many different buyers is warned and reviewed too', async () => {
   const listed = (await createListing(req({ headers: auth, body: { title: 'Many denials', priceMinor: 4_000, quantityAvailable: 9, category: 'Books & manga' } }), ctx)).jsonBody.listing;
-  for (const name of ['Denied One', 'Denied Two', 'Denied Three']) {
+  for (const name of ['Denied One', 'Denied Two', 'Denied Three', 'Denied Four', 'Denied Five']) {
     const buyer = await newBuyer(name);
     const order = (await createOrder(req({ headers: buyer.headers, body: { listingId: listed.id } }), ctx)).jsonBody.order;
     await claimPayment(req({ headers: buyer.headers, params: { id: order.id }, body: { reference: `UTR-${name}`, plan: 'full' } }), ctx);
@@ -5324,7 +5324,7 @@ await check('a seller who says payments never arrived to many different buyers i
   }
   const shop = await (await getRepository()).getUserById('usr_demo');
   const warning = shop.behaviour.warnings.find((w) => w.kind === 'denied_payments');
-  assert.ok(warning && warning.count >= 3, JSON.stringify(shop.behaviour.warnings));
+  assert.ok(warning && warning.count >= 5 && warning.limit === 5, JSON.stringify(shop.behaviour.warnings));
   assert.ok((await noticesFor('usr_demo')).some((n) => n.kind === 'behaviour_warning' && /denied to many buyers/i.test(n.title)));
 });
 
