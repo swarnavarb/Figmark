@@ -117,4 +117,20 @@ check('a shop ban is by scope: full is all of them, partial is some', () => {
   assert.deepEqual(banScopesFor(shop, 'z'), []);
 });
 
+const { countBehaviour, DEFAULT_BEHAVIOUR, needsReview } = await import(new URL('../api/dist/shared/behaviour.js', import.meta.url));
+check('a seller denying payments counts different buyers, and a denial paid after does not count', () => {
+  const now = Date.parse('2026-12-10T00:00:00Z');
+  const recent = '2026-12-05T00:00:00Z';
+  const sale = (id, buyerId, paidMinor = 0) => ({ id, buyerId, status: 'pending_payment', claimsDeniedAt: [recent], paidMinor });
+  const counts = countBehaviour({
+    purchases: [], entries: [],
+    sales: [sale('o1', 'a'), sale('o2', 'a'), sale('o3', 'b'), sale('o4', 'c', 9_000)],
+  }, DEFAULT_BEHAVIOUR, now);
+  assert.equal(counts.denied_payments, 2, 'a and b; c paid in the end');
+});
+check('an appeal puts a person back in front of the operators', () => {
+  assert.equal(needsReview({ warnings: [], checkedAt: at }), false);
+  assert.equal(needsReview({ warnings: [], checkedAt: at, appeal: { text: 'I did pay', at } }), true);
+});
+
 console.log(`\n${passed} order-standing checks passed`);

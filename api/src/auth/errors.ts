@@ -156,7 +156,7 @@ export class AuthError extends Error {
     return new AuthError(
       403,
       'trade_paused',
-      `Figmark's team has paused your ${what}.${pause.reason ? ` ${pause.reason}` : ''} Write to support@figmark.in if you think it is a mistake.`,
+      `Figmark's team has paused your ${what}.${pause.reason ? ` ${pause.reason}` : ''} If you think it is a mistake, ask the team to look again from the notice at the top of the app.`,
     );
   }
 

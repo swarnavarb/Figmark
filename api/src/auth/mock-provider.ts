@@ -1,4 +1,5 @@
 import type { HttpRequest } from '@azure/functions';
+import { BEHAVIOUR_LABELS } from '../../../shared/behaviour.js';
 import type {
   AuthMode,
   AuthUser,
@@ -830,7 +831,16 @@ export function toAuthUser(user: User): AuthUser {
     feeLock: user.feeLock ?? null,
     cancelFlag: user.cancelFlag ?? null,
     tradePause: user.tradeOverride && (user.tradeOverride.buy === 'block' || user.tradeOverride.sell === 'block')
-      ? { buy: user.tradeOverride.buy === 'block', sell: user.tradeOverride.sell === 'block', reason: user.tradeOverride.reason }
+      ? {
+        buy: user.tradeOverride.buy === 'block', sell: user.tradeOverride.sell === 'block', reason: user.tradeOverride.reason,
+        appealedAt: user.behaviour?.appeal?.at ?? null,
+      }
+      : null,
+    standing: user.behaviour && (user.behaviour.warnings.length > 0 || user.behaviour.appeal)
+      ? {
+        warnings: user.behaviour.warnings.map((warning) => BEHAVIOUR_LABELS[warning.kind]?.label ?? warning.kind),
+        appealedAt: user.behaviour.appeal?.at ?? null,
+      }
       : null,
     mfaEnabled: mfaOn(user),
     mfaRequired: config.staffMfa && !mfaOn(user) && (operator || Boolean(user.managerRights)),

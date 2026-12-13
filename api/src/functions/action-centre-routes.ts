@@ -112,6 +112,20 @@ async function actionCentre(request: HttpRequest, context: InvocationContext) {
     for (const user of users) {
       const worst = [...(user.behaviour?.warnings ?? [])].sort((a, b) => b.count - a.count)[0];
       const label = worst ? BEHAVIOUR_LABELS[worst.kind].label.toLowerCase() : 'warning signs';
+      const appeal = user.behaviour?.appeal;
+      if (appeal) {
+        items.push({
+          id: `behaviour:${user.id}`,
+          urgency: 'today',
+          title: `${user.displayName} is asking you to look again`,
+          what: `They appealed: “${appeal.text.slice(0, 200)}”${worst ? ` They have ${label}: ${worst.count} (limit ${worst.limit}).` : ''}`,
+          todo: 'Open their account, check both sides of what happened, then decide - handing back their buying and selling if they were right.',
+          link: `users/${user.id}`,
+          button: 'Investigate',
+          at: appeal.at,
+        });
+        continue;
+      }
       items.push({
         id: `behaviour:${user.id}`,
         urgency: 'today',

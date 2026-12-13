@@ -47,6 +47,7 @@ export async function behaviourFor(repository: Repo, userId: string, now = Date.
 /** Where the person goes to put it right. */
 const LINK: Record<BehaviourKind, string> = {
   fake_claims: '/purchases', unpaid_orders: '/purchases', waitlist_no_shows: '/purchases', unreturned_refunds: '/shop?tab=payments',
+  denied_payments: '/shop?tab=orders',
 };
 
 /** What happened, and what to do, in the person's words. */
@@ -73,6 +74,12 @@ const WHAT: Record<BehaviourKind, { one: string; many: (n: number) => string; fi
     one: 'A cancelled order is still waiting for its refund.',
     many: (n) => `${n} cancelled orders are still waiting for their refunds.`,
     fix: 'Send the money back and record it on the order.',
+    risk: 'pausing your selling',
+  },
+  denied_payments: {
+    one: 'You told a buyer their payment never reached you.',
+    many: (n) => `You told ${n} different buyers their payment never reached you.`,
+    fix: 'Check your bank or UPI app, including other linked accounts, before saying a payment has not arrived. If buyers really are sending false claims, you are fine: tell Figmark\'s team with an appeal.',
     risk: 'pausing your selling',
   },
 };
@@ -208,9 +215,12 @@ export async function decideBehaviour(
   for (const warning of watch.warnings) counts[warning.kind] = Math.max(counts[warning.kind] ?? 0, warning.count);
   const next: User = {
     ...user,
-    behaviour: { ...watch, review: { decision, note, by: operator.id, byEmail: operator.email ?? null, at, counts } },
+    // The decision answers any appeal waiting with it.
+    behaviour: { ...watch, appeal: null, review: { decision, note, by: operator.id, byEmail: operator.email ?? null, at, counts } },
     updatedAt: at,
   };
+  // Looked into and found fine: whatever pause stood is lifted.
+  if (decision === 'restore') next.tradeOverride = null;
   if (decision.startsWith('pause_')) {
     const kept = user.tradeOverride;
     next.tradeOverride = {
@@ -226,14 +236,21 @@ export async function decideBehaviour(
   // Decided: the alerts that asked for it are done, for every operator.
   await resolveOpsAlerts(repository, `users/${encodeURIComponent(userId)}`);
   await markReview(repository, userId, user.displayName, false, at);
-  if (decision !== 'none') {
+  if (decision === 'restore') {
+    await notify(repository, [userId], {
+      kind: 'behaviour_warning',
+      title: 'Figmark\'s team looked into it: your buying and selling are back',
+      body: note,
+      link: '/',
+    });
+  } else if (decision !== 'none') {
     const paused = decision === 'pause_both' ? 'buying and selling' : decision === 'pause_buying' ? 'buying' : 'selling';
     await notify(repository, [userId], {
       kind: 'behaviour_warning',
       title: decision === 'warn' ? 'A final warning from Figmark\'s team' : `Figmark's team has paused your ${paused}`,
       body: decision === 'warn'
         ? `${note} If it happens again, your buying or selling can be paused.`
-        : `${note} Write to support@figmark.in if you think it is a mistake.`,
+        : `${note} If you think it is a mistake, ask for a review from the notice at the top of the app.`,
       link: decision === 'pause_buying' ? '/purchases' : decision === 'warn' ? '/purchases' : '/shop',
     });
   }
@@ -269,4 +286,35 @@ export async function sweepOverdueRefunds(repository: Repo, now = Date.now()): P
     return watch?.warnings.some((w) => w.kind === 'unreturned_refunds') && !before ? 1 : 0;
   });
   return warned.reduce<number>((total, n) => total + n, 0);
+}
+
+/**
+ * A warned or paused person asking the team to look again. Back on the
+ * console's queue, the operators are told, and the next decision answers it.
+ * Returns why not, or null when it is filed.
+ */
+export async function appealBehaviour(repository: Repo, userId: string, text: string): Promise<string | null> {
+  const user = await repository.getUserById(userId);
+  if (!user) return 'No such account.';
+  const paused = Boolean(user.tradeOverride && (user.tradeOverride.buy === 'block' || user.tradeOverride.sell === 'block'));
+  const watch = user.behaviour ?? null;
+  if (!paused && !(watch?.warnings.length)) return 'There is nothing to appeal.';
+  if (watch?.appeal) return 'Your appeal is with Figmark\'s team already.';
+  const at = new Date().toISOString();
+  const next: BehaviourWatch = { ...(watch ?? { warnings: [], checkedAt: at }), appeal: { text, at } };
+  await repository.updateUser({ ...user, behaviour: next, updatedAt: at });
+  await markReview(repository, userId, user.displayName, true, at);
+  await notifyOperators(repository, {
+    kind: 'behaviour',
+    title: `${user.displayName} is asking you to look again`,
+    body: `"${text.slice(0, 160)}${text.length > 160 ? '…' : ''}" Open their account to investigate and decide.`,
+    link: `users/${encodeURIComponent(userId)}`,
+  });
+  await notify(repository, [userId], {
+    kind: 'behaviour_warning',
+    title: 'Your appeal is with Figmark\'s team',
+    body: 'They will look into it and tell you what they decide.',
+    link: '/',
+  });
+  return null;
 }

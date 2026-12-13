@@ -19,6 +19,7 @@ import { VoicePicker } from './components/SocialVoice';
 import { useSession } from './session';
 import { DriveWelcome, rememberDriveWelcome } from './components/DriveWelcome';
 import { VerifyNudge, VerifyPrompt } from './components/VerifyNudges';
+import { StandingBanner } from './components/StandingBanner';
 import { PendingReviewsPrompt } from './components/PendingReviewsPrompt';
 import { inviteCodeFor } from './components/inviteCode';
 import { setPhotoQuery } from './photoQuery';
@@ -195,6 +196,7 @@ export function AppShell() {
           The social screens' headers run to the top of the screen, so there it
           sits under the social header instead (see SocialPage). */}
       {!social && <VerifyNudge />}
+      {!social && <StandingBanner />}
 
       {isStaff && sessionsInsecure && (
         <div className="page page--notice">

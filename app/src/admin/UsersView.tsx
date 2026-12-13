@@ -723,10 +723,20 @@ function BehaviourPanel({ rows, user, onChanged }: {
           {review.byEmail ? ` by ${review.byEmail}` : ''}{review.note ? `: “${review.note}”` : ''}
         </p>
       )}
-      {user.needsReview && (
-        <p className="notice notice--warn" style={{ margin: 0 }}>Over a limit and waiting for your decision.</p>
+      {user.behaviourAppeal && (
+        <div className="notice notice--warn" style={{ margin: 0 }}>
+          <b>They appealed, {formatDate(user.behaviourAppeal.at)}:</b> “{user.behaviourAppeal.text}”
+          <span className="field__hint" style={{ display: 'block' }}>
+            Look at both sides - their orders, the other party's record, any proof - then decide. Your decision answers the appeal.
+          </span>
+        </div>
       )}
-      {(user.needsReview || user.warnings.length > 0) && (
+      {user.needsReview && (
+        <p className="notice notice--warn" style={{ margin: 0 }}>
+          {user.behaviourAppeal && user.warnings.length === 0 ? 'Waiting for your decision on their appeal.' : 'Over a limit and waiting for your decision.'}
+        </p>
+      )}
+      {(user.needsReview || user.warnings.length > 0 || Boolean(user.tradeOverride)) && (
         <div className="stack" style={{ gap: 8 }}>
           <span className="card__title">What happens next</span>
           <div role="radiogroup" aria-label="What happens next" className="stack" style={{ gap: 6 }}>

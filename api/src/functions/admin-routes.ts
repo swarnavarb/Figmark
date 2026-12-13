@@ -74,6 +74,8 @@ function row(user: User) {
     // A warning no operator has decided on yet, and the last decision.
     needsReview: needsReview(user.behaviour),
     behaviourReview: user.behaviour?.review ?? null,
+    // Their own case, when they asked the team to look again.
+    behaviourAppeal: user.behaviour?.appeal ?? null,
     buyerTrust: user.buyerTrust,
     sellerTrust: user.sellerTrust,
     // Whether they can be signed into at all. A catalog fixture is not an

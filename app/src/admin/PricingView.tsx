@@ -289,6 +289,7 @@ export function PricingView() {
             ['unpaidOrders', 'Items set aside and not paid'],
             ['waitlistNoShows', 'Waitlist spots not paid'],
             ['refundOverdueDays', 'Refund not returned after (days)'],
+            ['deniedPayments', 'Sellers: buyers told payment never arrived'],
           ] as const).map(([key, label]) => (
             <label key={key} className="field" style={{ maxWidth: 180 }}>
               <span>{label}</span>
