@@ -188,12 +188,14 @@ async function feed(request: HttpRequest, _context: InvocationContext) {
   };
   // A search that finds nothing as typed is read again for what it most
   // likely meant: the same filters without the words, the newest FEED_MAX of
-  // them, kept when a slip or two away from the term ("godzila" for Godzilla).
+  // them, kept when a slip or two away from the term ("godzila", "godzla").
   const catalogRead = repository.listListings(catalogQuery).then(async (exact) => {
     if (!searching || exact.length > 0) return { found: exact, near: false };
     const pool = await repository.listListings({ ...catalogQuery, search: undefined, limit: FEED_MAX });
     const term = catalogQuery.search ?? '';
-    const found = pool.filter((listing) => matchesSearchLoosely(listing, term));
+    // One slip first; two in a longer word only if one found nothing.
+    let found = pool.filter((listing) => matchesSearchLoosely(listing, term));
+    if (found.length === 0) found = pool.filter((listing) => matchesSearchLoosely(listing, term, true));
     return { found, near: found.length > 0 };
   });
   catalogRead.catch(() => undefined);
