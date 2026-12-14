@@ -476,7 +476,7 @@ export function PrimeLocked({ store, prime, folded, onFold, fees = null }: {
     open({
       kind: 'shop',
       moment: {
-        photo: null, title: store.name, detail: `${prime.followers} followers`,
+        photo: null, title: store.name, detail: `${prime.followers} ${prime.followers === 1 ? 'follower' : 'followers'}`,
         headline: 'Follow our shop', byline: `@${store.handle} on Figmark`,
         badge: shopBadge({ storefrontName: store.name, photoUrl: null }, store.name),
       },

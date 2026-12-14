@@ -4,7 +4,7 @@ import { REVIEW_PHOTO_MAX } from '@shared/models';
 import type { StickerView } from '@shared/quest';
 import type { MergedRating, StoreLevel } from '@shared/storefront';
 import {
-  ApiRequestError, api,
+  ApiRequestError, FOLLOW_EVENT, api,
   type Credit, type FollowRow, type PageReviews, type PageSide, type PublicProfile, type ReviewsAbout,
 } from '../api';
 import { formatMoney, timeAgo, formatCount } from '../format';
@@ -82,7 +82,7 @@ type SharedProfile = Pick<PublicProfile, 'sellerId' | 'isStore' | 'handle' | 'di
  */
 function profileShareSpec(profile: SharedProfile, isMe: boolean): ShareSpec {
   const level = `Level ${profile.levelTag.level} ${profile.levelTag.title}`;
-  const followers = profile.followerCount > 0 ? ` · ${formatCount(profile.followerCount)} followers` : '';
+  const followers = profile.followerCount > 0 ? ` · ${formatCount(profile.followerCount)} ${profile.followerCount === 1 ? 'follower' : 'followers'}` : '';
   if (profile.isStore) {
     return {
       kind: 'shop',
@@ -197,8 +197,12 @@ export function RatingSlab({ rating, side, onOpen }: { rating: MergedRating; sid
       <button type="button" className="rslab__top" onClick={onOpen}
         aria-label={`${side === 'store' ? 'Seller' : 'Buyer'} rating ${score?.toFixed(1) ?? 'unrated'}. Show details`}>
         <span className="rslab__score">
-          <b>{score?.toFixed(1) ?? '—'}</b>
-          <StarRow value={score ?? 0} size={13} />
+          {score === null ? (
+            // Nobody has rated them: said as new, not drawn as five empty stars.
+            <><b className="rslab__new">New</b><small className="faint">no stars yet</small></>
+          ) : (
+            <><b>{score.toFixed(1)}</b><StarRow value={score} size={13} /></>
+          )}
         </span>
         <span className="rslab__mid">
           <b>{gradeFor(rating.average)} <span>{side === 'store' ? 'seller' : 'buyer'}</span></b>
@@ -246,12 +250,11 @@ export function RatingSheet({ profile, rating, onClose, onReviews, record: given
       <div className="rsheet">
         <div className="rsheet__hero">
           <span className="rsheet__ring" style={{ ['--p' as string]: `${((score ?? 0) / 5) * 100}%` }}>
-            <b>{score?.toFixed(1) ?? '—'}</b>
-            <small>of 5</small>
+            {score === null ? <b className="rsheet__new">New</b> : <><b>{score.toFixed(1)}</b><small>of 5</small></>}
           </span>
           <span className="rsheet__sum">
             <b>{gradeFor(rating.average)}</b>
-            <StarRow value={score ?? 0} size={18} />
+            {score !== null && <StarRow value={score} size={18} />}
             <small className="faint">
               {rating.count ? `${rating.count} ${rating.count === 1 ? 'rating' : 'ratings'}` : 'Nobody has rated yet'}
               {profile.isStore ? ' as a seller' : ' as a buyer'}
@@ -718,6 +721,13 @@ export function FollowCounts({ userId, followerCount, isStore }: { userId: strin
     setData(null);
     void api.follows(userId, isStore ? 'store' : 'person').then(setData).catch(() => setData(null));
   }, [userId, isStore, followerCount]);
+  // Your own "following" changes whenever you follow somebody, anywhere.
+  useEffect(() => {
+    if (isStore) return undefined;
+    const heard = () => void api.follows(userId, 'person').then(setData).catch(() => undefined);
+    window.addEventListener(FOLLOW_EVENT, heard);
+    return () => window.removeEventListener(FOLLOW_EVENT, heard);
+  }, [userId, isStore]);
   // The count the follow itself keeps, the one every other screen shows - not
   // the length of the list fetched for the sheet, which can be a partial page.
   const followers = followerCount;

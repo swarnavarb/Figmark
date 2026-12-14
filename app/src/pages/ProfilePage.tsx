@@ -377,7 +377,7 @@ export function ProfilePage() {
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div className="card__title">{seller.storefrontName}</div>
                 <LevelChip tag={seller.level} />
-                <span className="faint">{seller.dispatchRegion} · {seller.followerCount} followers</span>
+                <span className="faint">{seller.dispatchRegion} · {seller.followerCount} {seller.followerCount === 1 ? 'follower' : 'followers'}</span>
               </div>
               <TrustBadge score={seller.trustScore} tier={seller.tier} />
             </article>

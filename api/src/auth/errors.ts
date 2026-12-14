@@ -38,7 +38,7 @@ export class AuthError extends Error {
     return new AuthError(
       401,
       'no_session',
-      'No session was sent with this request. If you signed in just now, the browser was not given a session cookie.',
+      'Please sign in to do that.',
     );
   }
 
@@ -53,14 +53,14 @@ export class AuthError extends Error {
     return new AuthError(
       401,
       'session_unverified',
-      'This session was not issued by this server, so it has been cleared. Sign in again.',
+      "You've been signed out. Please sign in again.",
       cookies,
     );
   }
 
   /** An ordinary end of session: the token was ours, and its time ran out. */
   static sessionExpired(cookies: string[] = []): AuthError {
-    return new AuthError(401, 'session_expired', 'This session has expired. Sign in again.', cookies);
+    return new AuthError(401, 'session_expired', "You've been signed out because it has been a while. Please sign in again.", cookies);
   }
 
   /** A valid token whose session was explicitly ended. */
@@ -68,7 +68,7 @@ export class AuthError extends Error {
     return new AuthError(
       401,
       'session_ended',
-      'This session was signed out. Sign in again.',
+      "You've been signed out. Please sign in again.",
       cookies,
     );
   }
@@ -92,7 +92,7 @@ export class AuthError extends Error {
     return new AuthError(
       401,
       'account_unavailable',
-      'Your account is no longer available on this server. Accounts are not durable until a database is configured.',
+      "We couldn't find your account. Please sign in again, or create a new account.",
       cookies,
     );
   }

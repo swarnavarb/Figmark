@@ -7559,6 +7559,8 @@ button.authpop__grip::before { content: ''; position: absolute; inset: -14px -30
   font-family: var(--ui); font-size: calc(30px * var(--text-scale)); line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums;
   background: linear-gradient(180deg, var(--gold-pale), rgb(var(--rs))); -webkit-background-clip: text; background-clip: text; color: transparent;
 }
+.rslab__score b.rslab__new { font-size: var(--t-lg); }
+.rslab__score small { font-size: var(--t-2xs); }
 .rslab__mid b { font-size: var(--t-md); }
 .rslab__mid small { font-size: var(--t-xs); color: var(--text-faint); }
 .rslab__bars i {
@@ -7574,6 +7576,7 @@ button.authpop__grip::before { content: ''; position: absolute; inset: -14px -30
 }
 .rsheet__ring b { font-family: var(--ui); font-size: calc(30px * var(--text-scale)); line-height: 1; font-weight: 800; }
 .rsheet__ring small { font-size: var(--t-2xs); color: var(--text-faint); }
+.rsheet__ring b.rsheet__new { font-size: var(--t-lg); }
 @keyframes rsheet-pop { from { transform: scale(0.8) rotate(-40deg); opacity: 0; } }
 .rsheet__sum > b { font-size: var(--t-lg); }
 .rsheet__bar small { font-size: var(--t-xs); color: var(--text-dim); }

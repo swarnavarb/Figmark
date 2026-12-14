@@ -155,6 +155,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           if (result.user) return; // Still signed in; the 401 was not ours to act on.
           setUser(null);
           setWarning(null);
+          // They pressed something: offer the way back in there and then,
+          // rather than leaving only a refusal on the page.
+          if (method !== 'GET') setAuthPrompt({ reason: "You've been signed out. Sign in again to carry on." });
         })
         .catch(() => undefined)
         .finally(() => {

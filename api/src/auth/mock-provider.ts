@@ -27,11 +27,11 @@ import {
   readDeviceEntries,
   type SessionPayload,
   type TokenFailure,
+  type TokenInspection,
   buildClearedSessionCookie,
   buildSessionCookie,
   createSessionToken,
   inspectSessionToken,
-  verifySessionToken,
 } from './tokens.js';
 import type { AuthService, ClientContext } from './types.js';
 import { forget, limited } from '../rate-limit.js';
@@ -60,7 +60,41 @@ export class MockAuthProvider implements AuthService {
     private readonly repository: Repository,
     private readonly sessionSecret: string,
     private readonly sessionTtlSeconds: number,
+    /** Keys sessions were signed with before; read with, never signed with. */
+    private readonly previousSecrets: readonly string[] = [],
   ) {}
+
+  /**
+   * Check a token against the current key, then against earlier ones.
+   *
+   * `stale` marks a token signed with an earlier key: it is good, and the next
+   * refresh reissues it under the current key, so changing the key does not
+   * sign everyone out.
+   */
+  private inspect(token: string): TokenInspection & { stale?: boolean } {
+    const result = inspectSessionToken(token, this.sessionSecret);
+    if (result.ok || result.failure !== 'bad_signature') return result;
+    for (const secret of this.previousSecrets) {
+      const earlier = inspectSessionToken(token, secret);
+      if (earlier.ok) return { ...earlier, stale: true };
+      if (earlier.failure === 'expired') return earlier;
+    }
+    return result;
+  }
+
+  private verify(token: string): SessionPayload | null {
+    const result = this.inspect(token);
+    return result.ok ? result.payload : null;
+  }
+
+  /** Device entries signed with the current key or an earlier one. */
+  private deviceEntries(device: string | null | undefined): Map<string, number> {
+    const entries = readDeviceEntries(device, this.sessionSecret);
+    for (const secret of this.previousSecrets) {
+      for (const [id, at] of readDeviceEntries(device, secret)) if (!entries.has(id)) entries.set(id, at);
+    }
+    return entries;
+  }
 
   /**
    * No key, no sessions. An empty secret would make every token's signature
@@ -112,7 +146,7 @@ export class MockAuthProvider implements AuthService {
     // Any one of the tokens presented may be the live one, so a dead cookie
     // sitting alongside a good one must not decide the answer.
     for (const token of readTokens(request)) {
-      const payload = verifySessionToken(token, this.sessionSecret);
+      const payload = this.verify(token);
       if (!payload) continue;
 
       if (await this.repository.isSessionRevoked(token)) continue;
@@ -156,7 +190,7 @@ export class MockAuthProvider implements AuthService {
 
     let best: TokenFailure = 'malformed';
     for (const token of tokens) {
-      const result = inspectSessionToken(token, this.sessionSecret);
+      const result = this.inspect(token);
       if (!result.ok) {
         // Expiry is the most informative failure, so let it win the report.
         if (result.failure === 'expired') best = 'expired';
@@ -310,7 +344,7 @@ export class MockAuthProvider implements AuthService {
 
   /** True when the device cookie shows this browser signed in to `user` since it last signed out everywhere. */
   private trustsDevice(user: User, device: string | null | undefined): boolean {
-    const issuedAt = readDeviceEntries(device, this.sessionSecret).get(user.id);
+    const issuedAt = this.deviceEntries(device).get(user.id);
     if (issuedAt === undefined) return false;
     const after = user.sessionsValidAfter ? Date.parse(user.sessionsValidAfter) : NaN;
     return !Number.isFinite(after) || issuedAt * 1000 >= after;
@@ -520,10 +554,12 @@ export class MockAuthProvider implements AuthService {
     if (!this.sessionSecret) return [];
     const cookieTokens = readCookieTokens(request);
     for (const token of cookieTokens) {
-      const payload = verifySessionToken(token, this.sessionSecret);
-      if (!payload) continue;
+      const checked = this.inspect(token);
+      if (!checked.ok) continue;
+      const payload = checked.payload;
       const now = Math.floor(Date.now() / 1000);
-      if (now - payload.iat < SESSION_REFRESH_AFTER_SECONDS) return [];
+      // A session under an earlier key is reissued straight away.
+      if (!checked.stale && now - payload.iat < SESSION_REFRESH_AFTER_SECONDS) return [];
       // The token this request was already recognised by needs no second look.
       const known = await this.resolve(request);
       if (known.token !== token && await this.repository.isSessionRevoked(token)) continue;
@@ -538,8 +574,9 @@ export class MockAuthProvider implements AuthService {
         this.storeIsEphemeral ? principal : undefined,
         payload.aut ?? payload.iat,
       );
-      // Nothing to gain once the absolute limit is what decides the expiry.
-      if (fresh.expiresAt.getTime() / 1000 <= payload.exp) return [];
+      // Nothing to gain once the absolute limit is what decides the expiry -
+      // unless the old token is under a key that may not be accepted for ever.
+      if (!checked.stale && fresh.expiresAt.getTime() / 1000 <= payload.exp) return [];
       return [buildSessionCookie(fresh.token, Math.max(1, Math.floor(fresh.expiresAt.getTime() / 1000) - now))];
     }
     return [];
@@ -550,7 +587,7 @@ export class MockAuthProvider implements AuthService {
     this.resolved.delete(request);
     const token = readToken(request);
     if (!token) return;
-    const payload = verifySessionToken(token, this.sessionSecret);
+    const payload = this.verify(token);
     if (!payload) return;
     // Tokens are stateless, so an explicit logout is recorded until the token
     // would have expired anyway.
