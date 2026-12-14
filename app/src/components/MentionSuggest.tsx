@@ -1,18 +1,35 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { api } from '../api';
+import { FOLLOW_EVENT, api } from '../api';
+import { useSession } from '../session';
 import { Avatar } from './ui';
 import '../styles/MentionSuggest.css';
 
 /** The @word being typed right before the caret, read the way a mention is (see MENTION in shared/feed). */
-const TYPING = /(^|[^\p{L}\p{N}_@./])@([a-z0-9][a-z0-9_.]{0,29})$/iu;
+const TYPING = /(^|[^\p{L}\p{N}_@./])@([a-z0-9][a-z0-9_.]{0,29})?$/iu;
 /** Enough to pick from without covering the post being written. */
 const SHOWN = 6;
 
-interface Match {
+export interface Match {
   id: string;
   name: string;
   handle: string;
   shop: boolean;
+}
+
+/** People you follow, read once and again after each follow, for the bare "@". */
+let followedCache: { userId: string; rows: Promise<Match[]> } | null = null;
+if (typeof window !== 'undefined') window.addEventListener(FOLLOW_EVENT, () => { followedCache = null; });
+function followedBy(userId: string): Promise<Match[]> {
+  if (followedCache?.userId !== userId) {
+    followedCache = {
+      userId,
+      rows: api.follows(userId, 'person')
+        .then((result) => result.following.filter((row) => row.handle)
+          .map((row) => ({ id: `${row.id}${row.isStore ? ':shop' : ''}`, name: row.name, handle: row.handle!, shop: row.isStore })))
+        .catch(() => { followedCache = null; return []; }),
+    };
+  }
+  return followedCache.rows;
 }
 
 /**
@@ -24,11 +41,14 @@ interface Match {
  * arrows move, Enter or Tab picks, Escape closes, and the text box keeps its
  * own Enter for everything else.
  */
-export function MentionSuggest({ field, value, onChange }: {
+export function MentionSuggest({ field, value, onChange, nearby = [] }: {
   field: RefObject<HTMLTextAreaElement | null>;
   value: string;
   onChange: (next: string) => void;
+  /** Who is already in the conversation - the post's author, the commenters - offered first on a bare "@". */
+  nearby?: Match[];
 }) {
+  const { user } = useSession();
   const [caret, setCaret] = useState<number | null>(null);
   const [matches, setMatches] = useState<Match[]>([]);
   const [at, setAt] = useState(0);
@@ -50,15 +70,41 @@ export function MentionSuggest({ field, value, onChange }: {
   }, [field]);
 
   const typed = caret === null ? null : TYPING.exec(value.slice(0, caret));
-  const query = typed ? typed[2]! : null;
+  // "" right after the @: nobody typed yet, so offer who is likely.
+  const query = typed ? typed[2] ?? '' : null;
   const open = query !== null && query !== closed && matches.length > 0;
-
+  // Escape closes the list for that one word; a new @ opens it again.
   useEffect(() => {
-    if (!query) {
+    if (query === null) setClosed(null);
+  }, [query]);
+
+  const nearbyKey = nearby.map((row) => row.handle).join(',');
+  useEffect(() => {
+    if (query === null) {
       setMatches([]);
       return;
     }
     let live = true;
+    if (query === '') {
+      // A bare @: the people in this conversation, then the people you follow.
+      void (user ? followedBy(user.id) : Promise.resolve([] as Match[])).then((followed) => {
+        if (!live) return;
+        const seen = new Set<string>();
+        const own = [user?.username, user?.sellerProfile?.username].filter(Boolean).map((handle) => handle!.toLowerCase());
+        setMatches([...nearby, ...followed]
+          .filter((row) => {
+            const key = row.handle.toLowerCase();
+            if (seen.has(key) || own.includes(key)) return false;
+            seen.add(key);
+            return true;
+          })
+          .slice(0, SHOWN));
+        setAt(0);
+      });
+      return () => {
+        live = false;
+      };
+    }
     const timer = window.setTimeout(() => {
       api.socialSearch(query).then((found) => {
         if (!live) return;
@@ -82,13 +128,15 @@ export function MentionSuggest({ field, value, onChange }: {
       live = false;
       window.clearTimeout(timer);
     };
-  }, [query]);
+    // nearby is read through its handles: a fresh array each render is not a change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, nearbyKey, user?.id]);
 
   const pick = useRef<(match: Match) => void>(() => undefined);
   pick.current = (match: Match) => {
     const node = field.current;
     if (!node || caret === null || !typed) return;
-    const start = caret - typed[2]!.length - 1;
+    const start = caret - (typed[2]?.length ?? 0) - 1;
     const inserted = `@${match.handle} `;
     onChange(value.slice(0, start) + inserted + value.slice(caret));
     const next = start + inserted.length;

@@ -1595,6 +1595,23 @@ export function seedArt([rawCaption, from, to]: [string, string, string], index:
  * further down the file, and a constant here would read it before it exists.
  */
 export const reactorIds = (): string[] => LOT_BUYERS.map(([id]) => id);
+
+/**
+ * Who hearted a seed comment: a different number on each (none on some, up to
+ * `most`), from a different stretch of the pool, never the comment's author -
+ * every comment having the same two hearts read as made up.
+ */
+export function seedCommentHearts(pool: readonly string[], key: string, authorId: string, most = 6): string[] {
+  let hash = 0;
+  for (const char of key) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  const others = pool.filter((id) => id !== authorId);
+  if (others.length === 0) return [];
+  // Weighted toward few: most comments get a heart or two, now and then one gets more.
+  const shape = [0, 1, 1, 2, 3, 0, 1, 4, 2, 5, 1, most];
+  const count = Math.min(others.length, shape[hash % shape.length]!, most);
+  const start = (hash >>> 4) % others.length;
+  return Array.from({ length: count }, (_, step) => others[(start + step) % others.length]!);
+}
 const SEED_KINDS: ReactionKind[] = ['love', 'fire', 'love', 'clap', 'haha', 'wow', 'love', 'fire'];
 
 export function seedPosts(): Post[] {
@@ -1614,11 +1631,11 @@ export function seedPosts(): Post[] {
     const comments: StoredComment[] = [];
     (entry.talk ?? []).forEach(([authorId, authorName, body, replies], index) => {
       const id = `cmt_${entry.id}_${index}`;
-      comments.push({ id, authorId, authorName, body, parentId: null, likedBy: reactors.slice(0, 3 - index), createdAt: at });
+      comments.push({ id, authorId, authorName, body, parentId: null, likedBy: seedCommentHearts(everyone, id, authorId), createdAt: at });
       (replies ?? []).forEach(([replyAuthor, replyName, replyBody], replyIndex) => {
         comments.push({
           id: `${id}_${replyIndex}`, authorId: replyAuthor, authorName: replyName, body: replyBody,
-          parentId: id, likedBy: reactors.slice(0, 1), createdAt: at,
+          parentId: id, likedBy: seedCommentHearts(everyone, `${id}_${replyIndex}`, replyAuthor, 3), createdAt: at,
         });
       });
     });

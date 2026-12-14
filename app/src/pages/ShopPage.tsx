@@ -1392,7 +1392,7 @@ function StorefrontEditor({ onSaved, wizard = false }: { onSaved?: () => void; w
         )}
         <div className="sfcard__meta">
           <span className="sfcard__tier">{saved?.tier ?? 'unverified'}</span>
-          <span>{saved?.followerCount ?? 0} followers</span>
+          <span>{saved?.followerCount ?? 0} {saved?.followerCount === 1 ? 'follower' : 'followers'}</span>
           {draft.link && <span className="sfcard__link">{draft.link.replace(/^https?:\/\//, '')}</span>}
         </div>
       </div>

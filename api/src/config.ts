@@ -29,6 +29,14 @@ export interface AppConfig {
   authMode: AuthMode;
   sessionSecret: string;
   sessionSecretSource: SessionSecretSource;
+  /**
+   * Earlier keys a session may still be signed with. Accepted for reading a
+   * session only, and a session found under one is reissued under
+   * `sessionSecret` - so changing how the key is chosen (setting
+   * AUTH_SESSION_SECRET where it was derived, adding a database) does not sign
+   * everybody out.
+   */
+  previousSessionSecrets: string[];
   sessionTtlSeconds: number;
   /** Null when Cosmos is not configured; the in-memory repository is used instead. */
   cosmos: CosmosConfig | null;
@@ -398,12 +406,7 @@ function resolveSessionSecret(hasRealBackend: boolean): {
   if (configured) return { secret: configured, source: 'configured' };
 
   const material = env('COSMOS_KEY') ?? env('STORAGE_KEY') ?? env('STORAGE_CONNECTION_STRING');
-  if (material) {
-    return {
-      secret: createHmac('sha256', material).update('figmark-session-v1').digest('hex'),
-      source: 'derived',
-    };
-  }
+  if (material) return { secret: deriveSessionSecret(material), source: 'derived' };
 
   // A throwaway local run: in-memory data, nobody else can reach it.
   if (!hasRealBackend && !runningInAzure()) return { secret: DEV_SESSION_SECRET, source: 'development' };
@@ -412,6 +415,30 @@ function resolveSessionSecret(hasRealBackend: boolean): {
   // constant here: the secret is left empty and the auth provider refuses to
   // issue or accept sessions until AUTH_SESSION_SECRET is set.
   return { secret: '', source: 'missing' };
+}
+
+function deriveSessionSecret(material: string): string {
+  return createHmac('sha256', material).update('figmark-session-v1').digest('hex');
+}
+
+/**
+ * Every key a session could have been signed with before, other than the
+ * current one: AUTH_SESSION_SECRET_PREVIOUS (comma-separated, for a deliberate
+ * rotation), the key derived from each credential the deployment holds (any of
+ * them may have been the one in force before AUTH_SESSION_SECRET was set or a
+ * database was added), and on a developer's machine the development constant.
+ * The published constant is never accepted on a deployment.
+ */
+function resolvePreviousSessionSecrets(current: string, hasRealBackend: boolean): string[] {
+  if (!current) return [];
+  const keys = [
+    ...(env('AUTH_SESSION_SECRET_PREVIOUS') ?? '').split(',').map((key) => key.trim()),
+    ...[env('COSMOS_KEY'), env('STORAGE_KEY'), env('STORAGE_CONNECTION_STRING')]
+      .filter((material): material is string => Boolean(material))
+      .map(deriveSessionSecret),
+    !hasRealBackend && !runningInAzure() ? DEV_SESSION_SECRET : '',
+  ];
+  return [...new Set(keys)].filter((key) => key && key !== current);
 }
 
 // Above `config`: a const is unreadable until its line has run, and `config`
@@ -431,6 +458,7 @@ export const config: AppConfig = {
   authMode: resolveAuthMode(),
   sessionSecret: session.secret,
   sessionSecretSource: session.source,
+  previousSessionSecrets: resolvePreviousSessionSecrets(session.secret, cosmos !== null),
   sessionTtlSeconds: 60 * 60 * 12,
   cosmos,
   storage: resolveStorage(),

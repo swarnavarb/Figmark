@@ -371,7 +371,7 @@ export function Gallery({ photos, title, fallback, children, overlay, listingId 
 export function StarRow({ value, size = 16 }: { value: number; size?: number }) {
   const stars = Math.round(value * 2) / 2;
   return (
-    <span className="starrow" aria-label={`${value.toFixed(1)} out of 5`}>
+    <span className="starrow" aria-label={value > 0 ? `${value.toFixed(1)} out of 5` : 'Not rated yet'}>
       {[0, 1, 2, 3, 4].map((n) => {
         const fill = Math.max(0, Math.min(1, stars - n));
         return (

@@ -3315,6 +3315,20 @@ export function feedPath(params: Record<string, string | undefined>): string {
   return `/feed${suffix ? `?${suffix}` : ''}`;
 }
 
+/** The window event every Follow button listens to, so one follow shows everywhere on screen. */
+export const FOLLOW_EVENT = 'figmark:follow';
+export interface FollowEventDetail { key: string; following: boolean }
+
+/**
+ * Say that something was followed or unfollowed: a shop by its id, a person as
+ * `person:<id>`, a service store by its channel key. The posts already on the
+ * page were drawn before it, and would otherwise still offer Follow.
+ */
+export function announceFollow(key: string, following: boolean): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent<FollowEventDetail>(FOLLOW_EVENT, { detail: { key, following } }));
+}
+
 export const api = {
   /* Shipping details */
   addresses: () => request<AddressBook>('/me/addresses'),
@@ -3576,7 +3590,8 @@ export const api = {
       `/listings/${encodeURIComponent(id)}/comments/${encodeURIComponent(commentId)}/react`, { kind },
     ),
   follow: (sellerId: string) =>
-    post<{ following: boolean; followerCount?: number }>(`/sellers/${encodeURIComponent(sellerId)}/follow`),
+    post<{ following: boolean; followerCount?: number }>(`/sellers/${encodeURIComponent(sellerId)}/follow`)
+      .then((result) => { announceFollow(sellerId, result.following); return result; }),
   order: (listingId: string, quantity = 1, via?: string | null, ref?: string | null, fromPost?: { channelId: string; postId: string } | null,
     pieceIds?: string[] | null) =>
     post<{ order: Order }>('/orders', {

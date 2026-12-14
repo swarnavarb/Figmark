@@ -56,7 +56,7 @@ export function ShopQuests({ store }: { store: StoreAccess }) {
     kind: 'shop',
     moment: {
       photo: data.photoUrl, title: data.name,
-      detail: `Level ${data.levelTag.level} ${data.levelTag.title}${data.followers ? ` · ${formatCount(data.followers)} followers` : ''}`,
+      detail: `Level ${data.levelTag.level} ${data.levelTag.title}${data.followers ? ` · ${formatCount(data.followers)} ${data.followers === 1 ? 'follower' : 'followers'}` : ''}`,
       headline: 'Shop with us', byline: `@${data.handle} on Figmark`, badge,
     },
     link: { to: 'page', handle: data.handle },
