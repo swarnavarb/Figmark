@@ -33,6 +33,7 @@ import { CustomersSection, DataOverviewSection, ItemsDataSection, OperationsSect
 import { ProfitCalculator } from './ProfitCalculator';
 import { SalesPanel } from './SalesPanel';
 import { BackBar, scrollToTopOf } from '../components/ScrollManager';
+import { QUICK_FILL_BACK } from '../components/QuickFillPicker';
 import { RarityRibbon, XpBar } from '../components/Quest';
 import { ShipmentChip, StatusBanner, sellerStatus } from '../components/OrderStatus';
 import { LBox, OptionTiles } from '../components/ListingForm';
@@ -3438,6 +3439,12 @@ function TemplatesPanel({ store }: { store: StoreAccess }) {
     if (id) copy.set('edit', id); else copy.delete('edit');
     return copy;
   }, { replace: true });
+  /* Opened from a listing or a live drop, in this tab: done here steps back to
+     it, where what was typed is kept and the new quick fill is one tap away. */
+  const navigate = useNavigate();
+  const cameFrom = params.get(QUICK_FILL_BACK) === '1'
+    && ((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0;
+  const done = () => { if (cameFrom) navigate(-1); else setEditing(null); };
 
   const load = useCallback(async () => {
     try {
@@ -3477,8 +3484,9 @@ function TemplatesPanel({ store }: { store: StoreAccess }) {
         key={editing === 'new' ? 'new' : editing.id}
         store={store}
         template={editing === 'new' ? null : editing}
-        onCancel={() => setEditing(null)}
+        onCancel={done}
         onSaved={(saved) => {
+          if (cameFrom) { navigate(-1); return; }
           // In the list at once: waiting for the re-read showed "No quick fills yet" for a few seconds.
           setTemplates((current) => current && [saved, ...current.filter((row) => row.id !== saved.id)]);
           setEditing(null);
@@ -3490,6 +3498,11 @@ function TemplatesPanel({ store }: { store: StoreAccess }) {
 
   return (
     <div className="stack">
+      {cameFrom && (
+        <button type="button" className="btn btn--quiet btn--sm" style={{ justifySelf: 'start' }} onClick={() => navigate(-1)}>
+          ← Back to what you were filling in
+        </button>
+      )}
       {error && <ErrorNotice message={error} />}
       <p className="muted" style={{ margin: 0 }}>
         Quick fill template helps you to list an item or setup a live drop instantly - you create and save the
