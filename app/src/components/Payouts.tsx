@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ApiRequestError, api, type PayoutsResponse } from '../api';
 import { formatDate, formatMoney } from '../format';
 import { ErrorNotice } from './ui';
+import { UPCOMING } from './Trust';
 import '../styles/Payouts.css';
 
 /**
@@ -32,13 +33,23 @@ export function PayoutsPanel({ storeId }: { storeId?: string }) {
   const money = (minor: number) => formatMoney(minor, data.currency);
   const name = (id: string) => data.buyers[id] ?? 'Buyer';
   const heldRows = showAll ? data.held : data.held.slice(0, 5);
+  /* Buyer Protection is not live yet, so for nearly every shop nothing is ever
+     held. Then the panel says only what is true today - buyers pay you
+     directly - rather than tiles for money "held for you" that never is. */
+  const anyProtected = data.heldMinor > 0 || data.releasedMinor > 0 || data.disputedMinor > 0
+    || data.held.length > 0 || data.released.length > 0 || data.disputed.length > 0;
 
   return (
     <section className="card card--pad stack pyo" aria-labelledby="pyo-title">
       <div className="row row--between">
         <div>
           <h2 id="pyo-title">Your money</h2>
-          <span className="field__hint">Protected payments are held until the buyer confirms delivery, or the release date passes.</span>
+          <span className="field__hint">
+            Buyers pay you <b>directly</b>, to your UPI or bank: Figmark never touches that money.
+            {anyProtected
+              ? <> Orders paid with <b>Buyer Protection</b> are held by Figmark and sent to you once the buyer confirms delivery, or the release date passes.</>
+              : <> Buyer Protection {UPCOMING}, where Figmark holds a payment until delivery, is not live yet.</>}
+          </span>
         </div>
         <select value={days} onChange={(event) => setDays(Number(event.target.value))} aria-label="Released over">
           <option value={7}>7 days</option>
@@ -48,8 +59,9 @@ export function PayoutsPanel({ storeId }: { storeId?: string }) {
       </div>
 
       <div className="pyo__tiles">
+        {anyProtected && (<>
         <div className="pyo__tile pyo__tileheld">
-          <small>Held for you</small>
+          <small>Protected · held by Figmark</small>
           <b>{money(data.heldMinor)}</b>
           <span>{data.held.length} {data.held.length === 1 ? 'order' : 'orders'}</span>
         </div>
@@ -58,6 +70,7 @@ export function PayoutsPanel({ storeId }: { storeId?: string }) {
           <b>{money(data.releasedMinor)}</b>
           <span>{data.released.length} {data.released.length === 1 ? 'order' : 'orders'}</span>
         </div>
+        </>)}
         <div className="pyo__tile">
           <small>Paid to you directly · {data.days}d</small>
           <b>{money(data.directMinor)}</b>

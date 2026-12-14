@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { FEE_KIND_LABELS, type FeeKind, type ProFeatureId, type ProVoucherPreview } from '@shared/billing';
 import { ApiRequestError, api, type FeesView, type ProView } from '../api';
 import { useSession } from '../session';
@@ -37,7 +37,7 @@ const SHORT_NAMES: Partial<Record<ProFeatureId, string>> = {
   coach: 'Figgy coach chat',
   costs: 'Cost sheets',
   customers: 'Buyer messages',
-  powerSale: 'Limited drops',
+  powerSale: 'Live drops & power sales',
 };
 
 /** Some of the reports inside Pro insights, named as the Insights tab names them. */
@@ -86,6 +86,10 @@ export function ProPage() {
   const [coupon, setCoupon] = useState<ProVoucherPreview | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [openBenefit, setOpenBenefit] = useState<string | null>(null);
+  /* Opened from a locked tool (`/pro?for=powerSale`): say what that tool is
+     first, by the name the button used, before the plans. */
+  const [params] = useSearchParams();
+  const asked = params.get('for') as ProFeatureId | null;
 
   useEffect(() => {
     api.myPro().then(setView).catch((err) => setError(message(err, 'Could not load Pro.')));
@@ -169,9 +173,32 @@ export function ProPage() {
   ];
   const open = benefits.find((entry) => entry.id === openBenefit) ?? null;
 
+  const askedFeature = asked ? view.features.find((feature) => feature.id === asked && feature.pro) ?? null : null;
+  const LIVE_DROP_STEPS = [
+    'Pick a few items and a start time. Your followers are told it is coming.',
+    'At the start time the drop opens in your channel, with a timer running.',
+    'Followers buy at the drop price while the timer runs. When it ends, anything left is listed as normal.',
+  ];
+
   return (
     <div className="stack billpage">
       {dialog}
+      {askedFeature && (
+        <section className="card card--pad stack proasked" aria-labelledby="proasked-title">
+          <h2 id="proasked-title" style={{ margin: 0 }}>
+            <span aria-hidden="true">{askedFeature.icon}</span> {asked === 'powerSale' ? 'What is a live drop?' : `What is ${SHORT_NAMES[askedFeature.id] ?? askedFeature.title}?`}
+          </h2>
+          <p style={{ margin: 0 }}>{askedFeature.benefit}</p>
+          {asked === 'powerSale' && (
+            <ol style={{ margin: 0, paddingLeft: '1.2em' }}>
+              {LIVE_DROP_STEPS.map((step) => <li key={step}>{step}</li>)}
+            </ol>
+          )}
+          <p className="faint" style={{ margin: 0 }}>
+            {view.active ? 'It is on for your shop now.' : 'It is part of Pro. The plans are below.'}
+          </p>
+        </section>
+      )}
       <section className={`gohero${view.active ? ' is-on' : ''}`}>
         <span className="gohero__lines" aria-hidden="true" />
         <div className="gohero__top">

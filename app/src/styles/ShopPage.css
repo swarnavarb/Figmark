@@ -1007,6 +1007,7 @@ button.lpulse__chip:focus-visible { outline: 2px solid var(--accent); outline-of
 /* List an item and Live Drop share the row in two equal halves, edge to edge. */
 .shophead__acts { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
 .shophead__btn { justify-content: center; white-space: nowrap; min-width: 0; }
+.shophead__more { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); justify-content: center; font-size: var(--t-sm); }
 .shophead__drop {
   color: #fff; border-color: transparent; font-weight: var(--w-semi);
   background: linear-gradient(115deg, #ff6a00, #ee0979, #7b2ff7, #ee0979, #ff6a00);
@@ -1506,3 +1507,6 @@ button.statuspill:hover { border-color: var(--border-strong); color: var(--text)
 }
 .ogrp__eyebrow--preorder { color: var(--pink-pale); background: var(--pink-soft); box-shadow: inset 0 0 0 1px var(--pink-line); }
 .ogrp__eyebrow--nolot { color: var(--warn-ink); background: var(--warn); }
+
+/* The basics first: Shipments, Grow and Insights wait behind this until opened once. */
+.selltab--more { color: var(--text-muted, var(--text-faint)); }

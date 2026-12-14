@@ -36,8 +36,12 @@ export function LotDetailFields({ value, onChange, compact = false }: {
       <label className="field">
         <span>Lot name *</span>
         <input value={value.name} onChange={(e) => set('name', e.target.value)}
-          placeholder="GZ Oct run" required autoFocus maxLength={Math.max(LOT_NAME_MAX, value.name.length)} />
-        <span className="field__hint">The only thing you must fill in, up to {LOT_NAME_MAX} characters. Buyers never see it.</span>
+          placeholder="GZ Oct run" required autoFocus aria-invalid={value.name.length > LOT_NAME_MAX ? true : undefined} />
+        <span className="field__hint">
+          {value.name.length > LOT_NAME_MAX
+            ? <b>{value.name.length - LOT_NAME_MAX} characters too long - up to {LOT_NAME_MAX}.</b>
+            : <>Up to {LOT_NAME_MAX} characters ({value.name.length} so far). Buyers never see it.</>}
+        </span>
       </label>
 
       <label className="field">

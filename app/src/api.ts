@@ -2107,6 +2107,8 @@ export interface DraftCard {
   photoUrl: string | null; savedBy: string; createdAt: string; updatedAt: string;
   /** When it is deleted for good, with its photos: three months after it was first saved. */
   deletesAt?: string;
+  /** Made from a spreadsheet row: not one of the 5 hand-started drafts. */
+  imported?: boolean;
 }
 
 /** The shop and the medians of shops like it; `reason` says why one side is missing. */
@@ -3611,8 +3613,14 @@ export const api = {
   /** What the shop must act on now: listings Figmark sent back to fix (shared/listing-fix.ts). */
   attention: (storeId?: string) =>
     request<{ fixes: Listing[] }>(`/me/attention${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`),
-  myListings: (storeId?: string) =>
-    request<{ listings: Listing[] }>(`/me/listings${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`),
+  /** The shop's items. `deals` keeps its private deals too, for the Listings shelf only. */
+  myListings: (storeId?: string, options: { deals?: boolean } = {}) => {
+    const query = new URLSearchParams();
+    if (storeId) query.set('store', storeId);
+    if (options.deals) query.set('deals', '1');
+    const text = query.toString();
+    return request<{ listings: Listing[] }>(`/me/listings${text ? `?${text}` : ''}`);
+  },
   /** The same change to several listings: each is answered for by name. */
   batchListings: (items: { id: string; edit?: Partial<NewListing> & { quantityWas?: number }; expire?: boolean; remove?: boolean }[]) =>
     post<BatchAnswer>('/me/listings/batch', { items }),
@@ -3625,8 +3633,9 @@ export const api = {
   draft: (id: string, storeId?: string) =>
     request<{ draft: DraftCard & { form: Record<string, unknown> } }>(
       `/me/drafts?id=${encodeURIComponent(id)}${storeId ? `&store=${encodeURIComponent(storeId)}` : ''}`),
-  saveDraft: (form: unknown, id?: string | null, storeId?: string) =>
-    post<{ draft: DraftCard }>(`/me/drafts/save${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`, { form, ...(id ? { id } : {}) }),
+  /** `imported`: a spreadsheet row, kept under the import allowance rather than the 5 hand-started drafts. */
+  saveDraft: (form: unknown, id?: string | null, storeId?: string, imported = false) =>
+    post<{ draft: DraftCard }>(`/me/drafts/save${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`, { form, ...(id ? { id } : {}), ...(imported ? { imported: true } : {}) }),
   /** `published` when it became a listing: its photos now belong to that listing. */
   deleteDraft: (id: string, storeId?: string, published = false) =>
     post<{ deleted: string }>(`/me/drafts/${encodeURIComponent(id)}/delete${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`,

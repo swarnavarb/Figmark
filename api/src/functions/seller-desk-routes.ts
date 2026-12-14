@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type HttpResponseInit, type InvocationContext } from '@azure/functions';
-import { DRAFT_KEEP_DAYS, MAX_DRAFT_BYTES, MAX_LISTING_DRAFTS, draftDeletesAt, type ListingDraft } from '../../../shared/templates.js';
+import { DRAFT_KEEP_DAYS, MAX_DRAFT_BYTES, MAX_IMPORTED_DRAFTS, MAX_LISTING_DRAFTS, draftDeletesAt, type ListingDraft } from '../../../shared/templates.js';
 import type { Repository } from '../data/repository.js';
 import { releaseDraftPhotos } from '../storage/release.js';
 import { getAuthService } from '../auth/index.js';
@@ -168,7 +168,7 @@ async function listDrafts(request: HttpRequest, _context: InvocationContext) {
     const draft = drafts.find((entry) => entry.id === id);
     return draft ? json(200, { draft: { ...draft, deletesAt: draftDeletesAt(draft.createdAt) } }) : error(404, 'not_found', 'No such draft.');
   }
-  return json(200, { drafts: drafts.map(cardOf), max: MAX_LISTING_DRAFTS, keepDays: DRAFT_KEEP_DAYS });
+  return json(200, { drafts: drafts.map(cardOf), max: MAX_LISTING_DRAFTS, maxImported: MAX_IMPORTED_DRAFTS, keepDays: DRAFT_KEEP_DAYS });
 }
 
 /**
@@ -186,7 +186,7 @@ async function saveDraft(request: HttpRequest, _context: InvocationContext) {
   const owner = await repository.getUserById(shop.shopId);
   if (!owner?.sellerProfile) return error(409, 'no_storefront', 'Open a storefront first — every item is listed from one.');
 
-  const body = await request.json().catch(() => null) as { id?: unknown; form?: unknown } | null;
+  const body = await request.json().catch(() => null) as { id?: unknown; form?: unknown; imported?: unknown } | null;
   const form = body?.form;
   if (!form || typeof form !== 'object' || Array.isArray(form)) return error(400, 'invalid_draft', 'There is nothing to keep.');
   if (JSON.stringify(form).length > MAX_DRAFT_BYTES) return error(413, 'draft_too_big', 'This draft is too long to keep.');
@@ -198,8 +198,16 @@ async function saveDraft(request: HttpRequest, _context: InvocationContext) {
   const lead = photos.find((photo) => photo?.isPrimary) ?? photos[0];
 
   const existing = typeof body?.id === 'string' ? await repository.getListingDraft(shop.shopId, body.id) : null;
-  if (!existing && (await liveDrafts(repository, shop.shopId)).length >= MAX_LISTING_DRAFTS) {
-    return error(409, 'too_many_drafts', `You can keep up to ${MAX_LISTING_DRAFTS} drafts. Publish or delete one to save this one.`);
+  // A spreadsheet row has its own allowance; the 5 are for listings started by hand.
+  const imported = existing ? existing.imported === true : body?.imported === true;
+  if (!existing) {
+    const kept = (await liveDrafts(repository, shop.shopId)).filter((draft) => (draft.imported === true) === imported).length;
+    if (imported && kept >= MAX_IMPORTED_DRAFTS) {
+      return error(409, 'too_many_drafts', `You can keep up to ${MAX_IMPORTED_DRAFTS} imported drafts. Publish or delete some to import more.`);
+    }
+    if (!imported && kept >= MAX_LISTING_DRAFTS) {
+      return error(409, 'too_many_drafts', `You can keep up to ${MAX_LISTING_DRAFTS} drafts. Publish or delete one to save this one.`);
+    }
   }
   const now = new Date().toISOString();
   const draft: ListingDraft = {
@@ -212,6 +220,7 @@ async function saveDraft(request: HttpRequest, _context: InvocationContext) {
     photoUrl: lead && typeof lead.url === 'string' ? lead.url.slice(0, 600) : null,
     form: form as Record<string, unknown>,
     savedBy: user.id,
+    ...(imported ? { imported: true } : {}),
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   };

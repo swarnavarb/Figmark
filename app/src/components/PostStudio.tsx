@@ -969,10 +969,17 @@ export function PostStudio({
 
         {view === 'edit' && (
         <div className={`pstudio__hero pstudio__hero--${meta.hue}`} key={`hero-${mode}`}>
-          <span className="pstudio__heroemoji" aria-hidden="true">{meta.emoji}</span>
+          {/* The Grow page's cards outnumber these tabs: "What to stock next" is a
+              poll and "Debate with a prize" a debate. Named as the card was, so the
+              seller sees the thing they tapped, not a different-sounding tab. */}
+          <span className="pstudio__heroemoji" aria-hidden="true">{mode === 'poll' && stock ? '📦' : meta.emoji}</span>
           <span className="pstudio__herocopy">
-            <strong>{figmark ? 'Weekly theme challenge' : meta.title}</strong>
-            <span>{meta.line}</span>
+            <strong>{figmark ? 'Weekly theme challenge'
+              : mode === 'poll' && stock ? 'What to stock next'
+              : mode === 'debate' && prizeOn && asShop ? 'Debate with a prize' : meta.title}</strong>
+            <span>{mode === 'poll' && stock
+              ? 'A poll of what to bring in next. Voters get first dibs when you list it.'
+              : mode === 'debate' && prizeOn && asShop ? 'Two sides, and store credit for the best argument.' : meta.line}</span>
           </span>
           {asShop && !figmark && (
             <button type="button" className="pstudio__info" aria-label={`What is ${meta.title} and when to use it`}
@@ -1200,7 +1207,7 @@ export function PostStudio({
               )}
               {mode === 'poll' && (
                 <Toggle on={stock} onChange={setStock} title="Ask what to stock next"
-                  line="The results show in your Store Console, beside your insights." />
+                  line="The results show on your shop's Grow tab, under What buyers want you to stock." />
               )}
               <Toggle on={rewardOn} onChange={(on) => { setRewardOn(on); if (on && !closes) setCloses(72); }}
                 title="Reward the winning voters" line="Store credit for whoever picked the winner, earliest first.">

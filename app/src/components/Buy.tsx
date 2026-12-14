@@ -471,7 +471,9 @@ export function TermsFields({ value, onChange, preOrder = false, onShowPreOrder,
       </LBox>
 
       <LBox icon="🚚" title="Shipping"
-        hint={value.shipping === 'unset' ? 'Say what shipping costs. Offers are set under Offers & rewards.'
+        hint={value.shipping === 'unset' ? (forTemplate
+            ? 'Not picked: each item says its own. An item left unpicked charges buyers no shipping.'
+            : 'Not picked yet, so buyers pay no shipping on this item - the same as free shipping. Pick one so it is clear.')
           : value.shipping === 'free' ? 'Free shipping.'
           : value.shippingMode === 'flat' ? `One charge of ₹${value.shippingFee || '—'}, however many they buy.`
           : value.shippingMode === 'by_quantity' ? `By quantity: ${value.shippingBands.map((band, i) => `${i + 1}${i === value.shippingBands.length - 1 ? '+' : ''} → ₹${band || '—'}`).join(' · ')}.`

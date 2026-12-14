@@ -172,10 +172,17 @@ export interface ListingDraft extends BaseDocument {
   form: Record<string, unknown>;
   /** Who was typing: the owner, or a manager with the listings right. */
   savedBy: string;
+  /** Made from a spreadsheet row: counted against the import allowance, not the 5 hand-started drafts. */
+  imported?: boolean;
 }
 
 /** How many drafts one shop keeps, and how big one may be. */
 export const MAX_LISTING_DRAFTS = 5;
+/**
+ * Drafts made by the spreadsheet importer, kept apart from the 5: a sheet of
+ * 30 rows is the whole point of importing, and each row still needs its photo.
+ */
+export const MAX_IMPORTED_DRAFTS = 40;
 export const MAX_DRAFT_BYTES = 60_000;
 
 /**

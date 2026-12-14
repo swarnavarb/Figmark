@@ -97,7 +97,7 @@ const STORE: { label: string; actions: Action[] }[] = [
       { id: 'contest', emoji: '🏆', title: 'Photo competition', line: 'You set prizes; they or you pick.', studio: 'contest', hue: 'gold' },
       { id: 'sguess', emoji: '🎯', title: 'Guess the price', line: 'Sealed till the reveal. Closest wins.', studio: 'guess', hue: 'violet' },
       { id: 'spoll', emoji: '📊', title: 'Store poll', line: 'Reward whoever picks the winner.', studio: 'poll', hue: 'aqua' },
-      { id: 'stock', emoji: '📦', title: 'Stock next?', line: 'Results land in your Store Console.', studio: 'poll', presets: { stock: true }, hue: 'lime' },
+      { id: 'stock', emoji: '📦', title: 'Stock next?', line: 'Results show on your shop\'s Grow tab.', studio: 'poll', presets: { stock: true }, hue: 'lime' },
       { id: 'sdebate', emoji: '🎤', title: 'Debate with a prize', line: 'Store credit for the best argument.', studio: 'debate', presets: { prize: true }, hue: 'pink' },
       { id: 'squestion', emoji: '❓', title: 'Ask your buyers', line: 'One question, open answers.', studio: 'question', hue: 'blue' },
       { id: 'sspread', emoji: '📣', title: 'Spread the word', line: 'Credit for every new buyer they bring.', studio: 'spread', hue: 'gold' },
