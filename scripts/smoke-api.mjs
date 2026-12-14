@@ -2994,10 +2994,9 @@ await check('claiming puts it in front of the seller, and is not the same as pai
   assert.equal(claimed.jsonBody.order.paymentClaim.decision, null);
 });
 
-await check('the buyer has nothing to do but may still call it off; the seller answers the claim', async () => {
+await check('the buyer has nothing left to do; the seller has the only button', async () => {
   const theirs = (await orderState(req({ headers: directAuth, params: { id: directOrder.id } }), ctx)).jsonBody;
-  // Waiting on the seller, the buyer is not locked in: cancelling is free, where a dispute costs a fee.
-  assert.deepEqual(theirs.actions, ['cancel'], 'the buyer waits, and may cancel');
+  assert.deepEqual(theirs.actions, [], 'the buyer waits');
 
   const sellers = (await orderState(req({ headers: auth, params: { id: directOrder.id } }), ctx)).jsonBody;
   assert.ok(sellers.actions.includes('settle_claim'), 'the seller answers');
@@ -15931,31 +15930,6 @@ await check('with two left, one held still leaves one to buy', async () => {
   const both = await holdForPayment(req({ headers: two.headers, params: { id: b.id } }), ctx);
   assert.equal(both.status, 409);
   assert.match(both.jsonBody.message, /Only 1 left right now/);
-});
-
-await check('a buyer may cancel while their claim waits, and money that did arrive becomes a refund owed', async () => {
-  const listing = await createListing(req({
-    headers: auth, body: { title: 'Called off while waiting', priceMinor: 30_000, sourcing: 'in_hand' },
-  }), ctx);
-  const order = (await createOrder(req({
-    headers: directAuth, body: { listingId: listing.jsonBody.listing.id, quantity: 1 },
-  }), ctx)).jsonBody.order;
-  const claimed = await claimPayment(req({
-    headers: directAuth, params: { id: order.id }, body: { reference: 'UTR-WAIT', screenshot: 'data:image/jpeg;base64,QUJD' },
-  }), ctx);
-  assert.equal(claimed.status, 200);
-  const terse = await cancelOrder(req({ headers: directAuth, params: { id: order.id }, body: { reason: 'no' } }), ctx);
-  assert.equal(terse.status, 400, 'a reason is asked for');
-  const cancelled = await cancelOrder(req({
-    headers: directAuth, params: { id: order.id }, body: { reason: 'The shop has not answered' },
-  }), ctx);
-  assert.equal(cancelled.status, 200);
-  assert.equal(cancelled.jsonBody.order.status, 'cancelled');
-  const sellers = (await orderState(req({ headers: auth, params: { id: order.id } }), ctx)).jsonBody;
-  assert.ok(sellers.actions.includes('settle_claim'), 'the seller can still say whether the money arrived');
-  const settled = await settleClaim(req({ headers: auth, params: { id: order.id }, body: { accept: true } }), ctx);
-  assert.equal(settled.jsonBody.order.status, 'payment_reversal_pending', 'money that arrived is owed back');
-  assert.equal(settled.jsonBody.order.reversal.amountMinor, 30_000);
 });
 
 console.log(`\n${passed} checks passed`);
