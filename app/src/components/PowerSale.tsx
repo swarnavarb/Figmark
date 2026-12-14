@@ -1,7 +1,7 @@
 import { SpreadNudge } from './SpreadKit';
 import { useToast } from './Feedback';
 import { ProLock, useProLocked } from './Billing';
-import { useCallback, useEffect, useState, type FormEvent, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type CSSProperties } from 'react';
 import { useNow } from '../clock';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import type { PostTemplate } from '@shared/templates';
@@ -331,6 +331,40 @@ const blankFill = (): QuickFill => ({
 });
 
 let nextKey = 1;
+
+/** A live drop being built, kept for this visit so a trip to Quick fill loses nothing. */
+interface BuilderDraft {
+  name: string | null; opening: string | null; closing: string;
+  fill: QuickFill; fillOn: boolean; fillDescription: string; fillId: string;
+  startNow: 'now' | 'later'; startHours: string; lead: string; every: string; window_: string;
+  afterChannel: boolean; afterFeed: boolean; items: ItemDraft[];
+}
+
+const BUILDER_DRAFT_KEY = 'figmark:power-sale-draft';
+
+function readBuilderDraft(key: string): BuilderDraft | null {
+  try {
+    return JSON.parse(sessionStorage.getItem(key) ?? 'null') as BuilderDraft | null;
+  } catch {
+    return null;
+  }
+}
+
+function writeBuilderDraft(key: string, draft: BuilderDraft) {
+  try {
+    sessionStorage.setItem(key, JSON.stringify(draft));
+  } catch {
+    /* A private window, or full: the form just is not kept. */
+  }
+}
+
+function clearBuilderDraft(key: string) {
+  try {
+    sessionStorage.removeItem(key);
+  } catch {
+    /* Nothing kept, nothing to clear. */
+  }
+}
 const blankItem = (fill: QuickFill = blankFill()): ItemDraft => ({
   key: nextKey++, title: '', description: '', price: '', listPrice: '', costSheet: null, photos: [],
   open: false, fill, own: false, optsOpen: false,
@@ -442,10 +476,16 @@ function PowerSaleBuilderOpen() {
   const storeId = params.get('store') ?? user?.id ?? '';
   const back = `/shop?tab=items&view=power${params.get('store') ? `&store=${encodeURIComponent(storeId)}` : ''}`;
 
+  // What was typed here, kept against this visit - so going to Quick fill to
+  // add or edit one, in this tab, and coming back finds the drop as it was left.
+  const location = useLocation();
+  const draftKey = `${BUILDER_DRAFT_KEY}:${location.key}`;
+  const [restored] = useState(() => readBuilderDraft(draftKey));
+
   const [calcs, setCalcs] = useState<SavedCalc[]>([]);
   const [fills, setFills] = useState<PostTemplate[]>([]);
   /* Every quick fill, the same ones a listing picks from. Read again on
-     coming back to this tab, since Add / edit writes them in another one. */
+     coming back to the page, since Add / edit writes them on the Quick fill tab. */
   useEffect(() => {
     const read = () => void api.templates().then((result) => setFills(result.templates)).catch(() => undefined);
     read();
@@ -457,26 +497,50 @@ function PowerSaleBuilderOpen() {
     void api.savedCalcs(storeId).then((result) => setCalcs(result.calcs)).catch(() => setCalcs([]));
   }, [storeId]);
 
-  const [name, setName] = useState<string | null>(null);
-  const [opening, setOpening] = useState<string | null>(null);
-  const [closing, setClosing] = useState('');
-  const [fill, setFill] = useState<QuickFill>(blankFill);
-  const [fillOn, setFillOn] = useState(true);
-  const [fillDescription, setFillDescription] = useState('');
-  const [fillId, setFillId] = useState('');
-  const [startNow, setStartNow] = useState<'now' | 'later'>('now');
-  const [startHours, setStartHours] = useState('2');
-  const [lead, setLead] = useState('30');
-  const [every, setEvery] = useState('1');
-  const [window_, setWindow] = useState('60');
-  const [afterChannel, setAfterChannel] = useState(true);
-  const [afterFeed, setAfterFeed] = useState(true);
+  const [name, setName] = useState<string | null>(restored?.name ?? null);
+  const [opening, setOpening] = useState<string | null>(restored?.opening ?? null);
+  const [closing, setClosing] = useState(restored?.closing ?? '');
+  const [fill, setFill] = useState<QuickFill>(() => restored?.fill ?? blankFill());
+  const [fillOn, setFillOn] = useState(restored?.fillOn ?? true);
+  const [fillDescription, setFillDescription] = useState(restored?.fillDescription ?? '');
+  const [fillId, setFillId] = useState(restored?.fillId ?? '');
+  const [startNow, setStartNow] = useState<'now' | 'later'>(restored?.startNow ?? 'now');
+  const [startHours, setStartHours] = useState(restored?.startHours ?? '2');
+  const [lead, setLead] = useState(restored?.lead ?? '30');
+  const [every, setEvery] = useState(restored?.every ?? '1');
+  const [window_, setWindow] = useState(restored?.window_ ?? '60');
+  const [afterChannel, setAfterChannel] = useState(restored?.afterChannel ?? true);
+  const [afterFeed, setAfterFeed] = useState(restored?.afterFeed ?? true);
   const [items, setItems] = useState<ItemDraft[]>(() => {
+    if (restored?.items.length) {
+      // New lines keep counting past the kept ones, so no two share a key.
+      nextKey = Math.max(nextKey, ...restored.items.map((row) => row.key + 1));
+      return restored.items;
+    }
     const rows = (startWith ?? []).map((calc) => itemFromCalc(calc, blankItem()));
     return [...rows, ...Array.from({ length: Math.max(0, START_LINES - rows.length) }, () => blankItem())];
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  /* Written a moment after typing stops, and once more on leaving, unless the
+     drop was scheduled and there is nothing left to keep. */
+  const latest = useRef<BuilderDraft | null>(null);
+  const scheduled = useRef(false);
+  latest.current = {
+    name, opening, closing, fill, fillOn, fillDescription, fillId, startNow, startHours,
+    lead, every, window_, afterChannel, afterFeed, items,
+  };
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (!scheduled.current && latest.current) writeBuilderDraft(draftKey, latest.current);
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [draftKey, name, opening, closing, fill, fillOn, fillDescription, fillId, startNow, startHours,
+    lead, every, window_, afterChannel, afterFeed, items]);
+  useEffect(() => () => {
+    if (!scheduled.current && latest.current) writeBuilderDraft(draftKey, latest.current);
+  }, [draftKey]);
 
   // Named for the day it opens on, until the shop writes its own.
   const startsAt = new Date(Date.now() + (startNow === 'later' ? Math.max(0, Number(startHours) || 0) : 0) * 3_600_000);
@@ -554,6 +618,8 @@ function PowerSaleBuilderOpen() {
         }),
       };
       await api.createPowerSale(draft);
+      scheduled.current = true;
+      clearBuilderDraft(draftKey);
       navigate(back);
       toast('Live drop scheduled ⚡ Spread the word below to fill the room.');
     } catch (err) {
@@ -581,7 +647,7 @@ function PowerSaleBuilderOpen() {
         <LBox icon="⚡" title="Quick fill" hint={fillOn ? 'Fills every item below; change any item on its own.' : 'Off: each item keeps its own options.'}
           right={<Switch checked={fillOn} label="Use the quick fill for every item"
             onChange={(on) => { setFillOn(on); if (on) applyFill(fill, true); }} />}>
-          <QuickFillPicker templates={fills} value={fillId} newTab
+          <QuickFillPicker templates={fills} value={fillId}
             onPick={(template) => pickFill(template)} onNone={() => pickFill(null)} />
           {fillDescription && (
             <span className="lbox__hint">Description for items without their own: {fillDescription}</span>

@@ -3,6 +3,8 @@ import type { PostTemplate } from '@shared/templates';
 
 /** Where quick fills are written: their own tab in the shop console. */
 export const QUICK_FILL_HOME = '/shop?tab=templates';
+/** Set when Quick fill was opened from a listing or a live drop, to step back to it when done. */
+export const QUICK_FILL_BACK = 'back';
 
 /**
  * The shop's quick fills, one tap each, and the way to write or change one.
@@ -12,16 +14,16 @@ export const QUICK_FILL_HOME = '/shop?tab=templates';
  * Add / edit button goes to where they are written, so there is one form for
  * them and not three slightly different ones.
  */
-export function QuickFillPicker({ templates, value, onPick, onNone, newTab = false }: {
+export function QuickFillPicker({ templates, value, onPick, onNone }: {
   templates: PostTemplate[];
   /** The template picked, or '' for none. */
   value: string;
   onPick: (template: PostTemplate) => void;
   onNone: () => void;
-  /** Open the editor in a new tab, so a form that cannot keep a draft is not lost. */
-  newTab?: boolean;
 }) {
-  const target = newTab ? { target: '_blank', rel: 'noopener' } : {};
+  /* In this tab: the listing and the live drop each keep what was typed for
+     the visit, and `back=1` has Quick fill step back to them once it is saved. */
+  const edit = value ? encodeURIComponent(value) : templates.length === 0 ? 'new' : null;
   return (
     <div className="qfill" role="radiogroup" aria-label="Quick fill">
       {templates.map((template) => (
@@ -37,8 +39,8 @@ export function QuickFillPicker({ templates, value, onPick, onNone, newTab = fal
           None
         </button>
       )}
-      <Link to={value ? `${QUICK_FILL_HOME}&edit=${encodeURIComponent(value)}` : QUICK_FILL_HOME}
-        className="qfill__chip qfill__chip--edit" {...target}>
+      <Link to={`${QUICK_FILL_HOME}${edit ? `&edit=${edit}` : ''}&${QUICK_FILL_BACK}=1`}
+        className="qfill__chip qfill__chip--edit">
         {templates.length === 0 ? '+ Add a quick fill' : '✎ Add / edit'}
       </Link>
     </div>
