@@ -1124,6 +1124,7 @@ button.statuspill:hover { border-color: var(--border-strong); color: var(--text)
 .draftlist { display: grid; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); overflow: hidden; }
 .draftrow { display: flex; align-items: center; gap: var(--s2); padding-right: var(--s3); border-top: 1px solid var(--border); }
 .draftrow:first-child { border-top: 0; }
+.draftrow--deleting .draftrow__main { opacity: 0.5; pointer-events: none; transition: opacity 160ms var(--ease); }
 .draftrow__main { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--s3); padding: 10px var(--s3); color: inherit; text-decoration: none; }
 .draftrow__main:hover { background: var(--surface-hover); }
 .draftrow__art { flex: none; width: 44px; height: 44px; border-radius: var(--r-sm); }
