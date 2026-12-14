@@ -757,9 +757,11 @@ export function EditListingDialog({ listing, onClose, onSaved }: {
   const fixed = bought ? Object.keys(listing.attributes ?? {}) : [];
   const several = Boolean(listing.pieces?.length || listing.bundle);
   const [price, setPrice] = useState(String(listing.priceMinor / 100));
-  const [terms, setTerms] = useState(() => termsDraft({
-    ...listing, expiresAt: isExpired(listing) ? null : listing.expiresAt,
-  }));
+  const [terms, setTerms] = useState(() => {
+    const draft = termsDraft({ ...listing, expiresAt: isExpired(listing) ? null : listing.expiresAt });
+    // A published item with no shipping picked charges buyers none: that is free shipping, so it shows picked.
+    return draft.shipping === 'unset' ? { ...draft, shipping: 'free' as const } : draft;
+  });
   const [photos, setPhotos] = useState<PhotoDraft[]>(() => listing.photos.map((photo) => ({
     blobName: photo.blobName ?? '', url: photo.url ?? '', isPrimary: photo.isPrimary,
   })));

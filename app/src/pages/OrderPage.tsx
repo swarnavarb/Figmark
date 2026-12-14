@@ -1056,7 +1056,7 @@ function OrderActions({ state, onDone, preOrder = null, cancelAsk = 0 }: {
             )}
             {actions.includes('confirm') && (
               <p className="repnote">
-                ⭐ Confirm as soon as it arrives. Confirming promptly, then reviewing, raises your trust and reputation.
+                ⭐ Confirm as soon as it arrives: it counts as a completed order on your record. Your trust score comes from the shops' ratings of you.
               </p>
             )}
             {actions.includes('confirm') && (
@@ -2455,7 +2455,7 @@ function ReviewPanel({ state, onDone }: { state: OrderState; onDone: () => Promi
       {!mine && (
         <p className="repnote">
           ⭐ Review it now, while it is fresh. Your review goes up as soon as you post it, and every review you
-          leave raises your trust and reputation, and the tier that goes with it.
+          leave counts toward your quests and tier. Your own trust score comes from the shop's rating of you.
         </p>
       )}
 
@@ -2603,7 +2603,7 @@ function Stars({ value }: { value: number }) {
   return (
     <span className="stars" aria-label={`${value} out of 5`}>
       {'★'.repeat(value)}
-      <span className="stars__off">{'★'.repeat(5 - value)}</span>
+      <span className="stars__off">{'☆'.repeat(5 - value)}</span>
     </span>
   );
 }

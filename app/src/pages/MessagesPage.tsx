@@ -293,6 +293,7 @@ export function ThreadPage() {
       setAbout({
         id: listing.id, title: listing.title, photo: photo?.url || null,
         priceMinor: listing.priceMinor, currency: listing.currency, condition: listing.condition,
+        gone: listing.status !== 'active' || (listing.quantityMode !== 'multiple' && listing.quantityAvailable <= 0),
       });
       // Arriving from "Make an offer": the offer is written out, ready to send.
       const offer = Number(params.get('offer'));
@@ -909,7 +910,9 @@ function DirectMessage({ message, thread, handle, startsRun, onReply, onJump, on
           )}
           {message.item && <ItemRefCard message={message} mine={mine} us={thread.us} onDealFrom={onDealFrom} />}
           {message.deal ? (
-            <DealCard message={message} mine={mine} us={thread.us} onAnswer={onDeal} />
+            <DealCard message={message} mine={mine} us={thread.us} onAnswer={onDeal}
+              answered={message.deal.kind === 'request' && thread.messages.some((other) => other.deal?.kind === 'offer'
+                && other.from.handle !== message.from.handle && other.createdAt > message.createdAt)} />
           ) : message.item && message.body === `About ${message.item.title}` ? null : (
             // A photo with no words of its own is just the photo.
             message.photos?.length && /^Sent (a photo|\d+ photos)$/.test(message.body) ? null : (
@@ -993,10 +996,15 @@ interface AboutItem {
   priceMinor: number;
   currency: string;
   condition: string;
+  /** Sold out or off sale: nothing to bargain over, only whether it comes back. */
+  gone?: boolean;
 }
 
 /** What people ask about an item, ready to tap - the bargain priced off this item. */
 function aboutPrompts(item: AboutItem): string[] {
+  if (item.gone) {
+    return ['Will you restock this?', 'Can you get me another one?', 'Could you make me a private deal for one?'];
+  }
   // Ten percent off, rounded to a tidy figure: a first offer, not an insult.
   const step = item.priceMinor >= 100_000 ? 10_000 : item.priceMinor >= 10_000 ? 1_000 : 100;
   const offer = Math.max(step, Math.round((item.priceMinor * 0.9) / step) * step);

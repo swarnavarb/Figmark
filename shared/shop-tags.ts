@@ -66,8 +66,11 @@ const SAME: Record<string, string> = {
 };
 
 /** Singular for the plural a buyer would type: "kits" → "kit", not "glass" → "glas". */
+/** Words that end in s without being plurals: #customs is customs, not a custom. */
+const NOT_PLURAL: ReadonlySet<string> = new Set(['series', 'species', 'customs', 'news', 'goods', 'physics', 'mathematics']);
+
 function singular(word: string): string {
-  if (word.length <= 3 || /(ss|us|is)$/.test(word) || word === 'series' || word === 'species') return word;
+  if (word.length <= 3 || /(ss|us|is)$/.test(word) || NOT_PLURAL.has(word)) return word;
   if (word.endsWith('ies') && word.length > 4) return `${word.slice(0, -3)}y`;
   return word.endsWith('s') ? word.slice(0, -1) : word;
 }

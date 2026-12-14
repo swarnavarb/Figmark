@@ -363,6 +363,9 @@ export function ProfileMenu({ name, onSignOut }: { name: string; onSignOut: () =
   const approved = !verified && Boolean(user?.capabilities?.canSell);
   const deals = (user?.buyerTrust.completedTransactions ?? 0) + (user?.sellerTrust.completedTransactions ?? 0);
   const trust = Math.round(Math.max(user?.buyerTrust.score ?? 0, user?.sellerTrust.score ?? 0));
+  /* A score comes from ratings others gave, once revealed. Until the first one,
+     the account is new rather than scored zero. */
+  const rated = Boolean(user?.buyerTrust.computedAt || user?.sellerTrust.computedAt);
   const still = useReducedMotion();
   const panel = useRef<HTMLElement>(null);
   const closeBtn = useRef<HTMLButtonElement>(null);
@@ -485,7 +488,7 @@ export function ProfileMenu({ name, onSignOut }: { name: string; onSignOut: () =
               <span className="pmenu__chip" aria-hidden="true" />
             </span>
             <span className="pmenu__stats">
-              <span><b>{trust}</b><small>Trust</small></span>
+              <span title={rated ? undefined : 'Your trust score starts once a shop or buyer rates you'}><b>{rated ? trust : 'New'}</b><small>Trust</small></span>
               <span><b>{deals}</b><small>{deals === 1 ? 'Deal' : 'Deals'}</small></span>
               <span className={verified || approved ? 'is-ok' : 'is-todo'}>
                 <b>{verified || approved ? <Icon name="check" size={13} /> : '—'}</b>
@@ -512,6 +515,18 @@ export function ProfileMenu({ name, onSignOut }: { name: string; onSignOut: () =
               </Link>
             ))}
           </nav>
+
+          <section className="pmenu__group">
+            <h3>Account</h3>
+            <Link to="/me?tab=settings#settings" className="pmenu__row">
+              <span className="pmenu__glyph hue-blue"><Icon name="settings" size={15} /></span>
+              <span className="pmenu__label">
+                Settings
+                <small>Username, email, sign-in, display, blocked</small>
+              </span>
+              <Icon name="right" size={16} className="pmenu__go" />
+            </Link>
+          </section>
 
           <section className="pmenu__group">
             <h3>Buying</h3>
