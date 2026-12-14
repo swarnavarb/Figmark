@@ -3619,6 +3619,40 @@ function TemplateForm({ store, template, onCancel, onSaved }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  /* Opened from a listing or a live drop (or from Add Template above it), the
+     form sits under the shop's header and figures: brought into view, rather
+     than left below the fold with the page at its top. Those load in after it,
+     pushing it down, so it is followed until they settle - and let go of the
+     moment the person scrolls or types themselves. */
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    const form = formRef.current;
+    if (!form) return;
+    // The name first, without the browser's own jump fighting the scroll.
+    form.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true });
+    const started = Date.now();
+    let aimed = Number.NaN;
+    let frame = 0;
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      for (const kind of ['wheel', 'touchstart', 'keydown', 'mousedown'] as const) window.removeEventListener(kind, stop);
+    };
+    const follow = () => {
+      const top = form.getBoundingClientRect().top + window.scrollY;
+      if (top !== aimed) {
+        aimed = top;
+        form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+      if (Date.now() - started > 2500) { stop(); return; }
+      frame = requestAnimationFrame(follow);
+    };
+    for (const kind of ['wheel', 'touchstart', 'keydown', 'mousedown'] as const) {
+      window.addEventListener(kind, stop, { passive: true, once: true });
+    }
+    frame = requestAnimationFrame(follow);
+    return stop;
+  }, []);
+
   // A delivery time is optional here, but one half-typed is not saved as nonsense.
   const etaIssue = terms.etaMin || terms.etaMax ? termsProblem(terms) : null;
 
@@ -3650,12 +3684,12 @@ function TemplateForm({ store, template, onCancel, onSaved }: {
   }
 
   return (
-    <form className="sellform" onSubmit={submit}>
+    <form ref={formRef} className="sellform tplform" onSubmit={submit}>
       <h2 style={{ margin: 0 }}>{template ? 'Edit quick fill' : 'New quick fill'}</h2>
 
       <LBox icon="⚡" title="Name" hint="What you pick it by on a listing or a live drop. Buyers never see it.">
         <input value={name} onChange={(e) => setName(e.target.value)} aria-label="Quick fill name"
-          placeholder="Marvel Legends, sealed" required autoFocus />
+          placeholder="Marvel Legends, sealed" required />
       </LBox>
 
       <LBox icon="🏷️" title="The item" hint="Anything left blank is asked on each item. Everything stays editable.">
