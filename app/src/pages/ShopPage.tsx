@@ -2075,9 +2075,14 @@ function ShelfCard({ listing, onEdit, onOpenLot, picked, onPick }: {
             <XpBar progress={view.committed / view.fillThreshold} tone={tier === 'legendary' ? 'gold' : 'violet'} />
           </span>
         )}
-        {rarity.reasons.length > 0 && (
-          <span className="qloot__why">{rarity.reasons.slice(0, 2).join(' · ')}</span>
-        )}
+        {/* The ⏳ chip above already counts down to the end: "Ends in 2h" beside
+            "1h left" said the same thing twice, and disagreed. As on the feed's cards. */}
+        {(() => {
+          const why = rarity.reasons
+            .filter((reason) => !listing.expiresAt || !(reason.startsWith('Ends in') || reason === 'Last hour'))
+            .slice(0, 2);
+          return why.length > 0 ? <span className="qloot__why">{why.join(' · ')}</span> : null;
+        })()}
 
         <span className="qloot__foot shelf__foot">
           <span className="faint"><Svg name="views" size={13} /> {listing.viewCount} · ♥ {listing.likeCount ?? 0}</span>
