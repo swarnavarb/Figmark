@@ -994,7 +994,7 @@ function OrderActions({ state, onDone, preOrder = null, cancelAsk = 0 }: {
           {order.status === 'cancelled'
             ? state.side === 'buyer'
               ? 'You had told the seller you paid. If the money reached them, they confirm it here and it becomes a refund they owe you.'
-              : 'The buyer had said they paid before cancelling. Check your own account: if it arrived, confirm it so it is refunded.'
+              : 'The buyer had said they paid before this was cancelled. Check your own account: if it arrived, confirm it so it is refunded.'
             : state.side === 'buyer'
               ? 'You have told the seller you paid. They confirm it landed in their account before this moves — nothing else is needed from you.'
               : 'The buyer says they have paid. Check your own account, then say whether it arrived.'}
@@ -1177,7 +1177,6 @@ function OrderActions({ state, onDone, preOrder = null, cancelAsk = 0 }: {
           {cancelling && (
             <div id="cancel-order"><CancelOrder
               order={order}
-              buyer={state.side === 'buyer'}
               preOrder={Boolean(preOrder)}
               impact={state.offerImpact ?? null}
               busy={busy}
@@ -1493,7 +1492,6 @@ function DisputePanel({ state, raiseAsk = 0 }: {
           side={state.side ?? undefined}
           nothingPaid={orderMoney(order).paidMinor === 0 && order.paymentStatus !== 'claimed'}
           claimWaiting={order.paymentStatus === 'claimed'}
-          canCancel={state.actions.includes('cancel')}
           protectedOrder={Boolean(order.protection && (order.hold.state === 'held' || order.hold.state === 'disputed'))}
           target={{ type: 'order', id: order.id, againstId: counterpartyId, label: raising.label }} />
       )}
@@ -1702,6 +1700,10 @@ function BuyPanel({ order, preOrder = null, busy, onPaid }: {
         <span className="buyway__head">Choose how to buy</span>
         <CreditChip storeId={order.sellerId} inline />
       </div>
+      <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
+        ⓘ Once you place this order, <b>only the seller can cancel it</b> — you can't cancel it yourself.
+        Ask them first if you're unsure. If they don't act, you can raise a dispute later.
+      </p>
       {noAddress && (
         <p className="notice notice--warn" style={{ margin: 0 }}>
           <Svg name="home" size={14} /> Add a delivery address under <b>Ship to</b> first, so the seller knows where to send it.
@@ -2173,10 +2175,8 @@ function CloseOrder({ order, busy, onCloseOrder, onClose }: {
  * instead of finishing straight away — the money needs somewhere to go
  * first.
  */
-function CancelOrder({ order, buyer = false, preOrder = false, impact, busy, onCancel, onClose }: {
+function CancelOrder({ order, preOrder = false, impact, busy, onCancel, onClose }: {
   order: Order;
-  /** The buyer calling off an order the shop has not taken on yet: a reason, and that is all. */
-  buyer?: boolean;
   /** A pre-order spot is not stock: it simply goes back to the pre-order. */
   preOrder?: boolean;
   /** What the buyer's other items lose if this one goes. */
@@ -2194,36 +2194,6 @@ function CancelOrder({ order, buyer = false, preOrder = false, impact, busy, onC
   const spotPending = preOrder && (freed === null || (freed.spots > 0 && spot === null));
   const paid = orderMoney(order).paidMinor > 0;
   const askStock = order.status !== 'shipped' && !preOrder;
-
-  if (buyer) {
-    const claim = order.paymentStatus === 'claimed' ? order.paymentClaim : null;
-    return (
-      <div className="stack">
-        <p className="faint" style={{ margin: 0 }}>
-          {order.itemName} goes back on sale and the shop is told why. There is no fee.
-        </p>
-        {claim && (
-          <p className="notice notice--warn" style={{ margin: 0 }}>
-            You told the shop you paid {formatMoney(claim.amountMinor ?? orderTotalMinor(order), order.currency)}, and they have not
-            confirmed it arrived. Cancelling does not send it back by itself: if it reached them, they confirm it on this
-            order and it becomes a refund they owe you.
-          </p>
-        )}
-        <label className="field">
-          <span>Why are you cancelling</span>
-          <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2}
-            placeholder="The shop has not answered, I changed my mind, found it elsewhere…" />
-        </label>
-        <div className="row">
-          <button type="button" className="btn btn--danger" disabled={busy !== null || reason.trim().length < 4}
-            onClick={() => void onCancel({ reason: reason.trim() })}>
-            {busy === 'cancel' ? 'Cancelling…' : 'Cancel order'}
-          </button>
-          <button type="button" className="btn btn--quiet" onClick={onClose}>Back</button>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="stack">

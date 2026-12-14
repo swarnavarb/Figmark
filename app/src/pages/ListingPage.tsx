@@ -615,7 +615,7 @@ export function ListingPage() {
       )}
       {!data.isOwn && !isExpired(listing) && !waitlistMode && !bookingsClosed && (
         <p className="buybox__fine">
-          {!user ? '🔒 Sign in to buy or save. ' : ''}Nothing is charged yet — you choose how to pay on the next screen.
+          {!user ? '🔒 Sign in to buy or save. ' : ''}Nothing is charged yet — you choose how to pay on the next screen. Once placed, only the seller can cancel an order.
           {' '}Save it and you are told if the price drops.
         </p>
       )}
