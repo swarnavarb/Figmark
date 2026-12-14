@@ -4,6 +4,7 @@ import type { FollowSuggestion } from '@shared/feed';
 import { ApiRequestError, api } from '../api';
 import { Avatar } from './ui';
 import { Icon } from './Icon';
+import { useToast } from './Feedback';
 import { StoryTag, useStory } from './Story';
 import '../styles/FollowSuggestions.css';
 
@@ -11,8 +12,9 @@ import '../styles/FollowSuggestions.css';
  * People and shops worth following, each with the reason it is suggested.
  *
  * On Discover, between posts, and on an empty Social feed - the two places a
- * person is short of somebody to read. Following one takes it out of the row;
- * "Not now" mutes it, so it is not suggested again.
+ * person is short of somebody to read. Following one says so on its card - the
+ * card stays, marked Following, so the tap visibly did something - and "Not
+ * now" mutes it, so it is not suggested again.
  */
 export function FollowSuggestions({ title = 'People to follow', people = false, onFollowed }: {
   title?: string;
@@ -24,6 +26,9 @@ export function FollowSuggestions({ title = 'People to follow', people = false, 
   const [rows, setRows] = useState<FollowSuggestion[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Followed from this row: the card stays, saying so, rather than vanishing. */
+  const [followed, setFollowed] = useState<ReadonlySet<string>>(new Set());
+  const toast = useToast();
   const story = useStory('stage');
 
   useEffect(() => {
@@ -44,7 +49,8 @@ export function FollowSuggestions({ title = 'People to follow', people = false, 
     try {
       const { following } = await api.follow(row.followKey);
       if (following) {
-        setRows((all) => all?.filter((entry) => entry.followKey !== row.followKey) ?? null);
+        setFollowed((all) => new Set(all).add(row.followKey));
+        toast(`Following ${row.name}. Their posts will show in your feed.`, 'ok');
         onFollowed?.();
       }
     } catch (err) {
@@ -75,7 +81,8 @@ export function FollowSuggestions({ title = 'People to follow', people = false, 
           <span className="fcast__curtain" aria-hidden="true"><i><b /></i></span>
           <div className="fsug__row story__row">
             {rows.map((row) => (
-              <CastCard key={row.followKey} row={row} busy={busy === row.followKey} onFollow={() => void follow(row)} />
+              <CastCard key={row.followKey} row={row} busy={busy === row.followKey} following={followed.has(row.followKey)}
+                onFollow={() => void follow(row)} />
             ))}
           </div>
         </div>
@@ -87,10 +94,16 @@ export function FollowSuggestions({ title = 'People to follow', people = false, 
               <Icon name="close" size={12} />
             </button>
             <Who row={row} />
-            <button type="button" className="btn btn--sm fsug__follow" disabled={busy === row.followKey}
-              onClick={() => void follow(row)}>
-              <Icon name="plus" size={12} /> Follow
-            </button>
+            {followed.has(row.followKey) ? (
+              <span className="btn btn--sm btn--quiet fsug__follow" role="status">
+                <Icon name="check" size={12} /> Following
+              </span>
+            ) : (
+              <button type="button" className="btn btn--sm fsug__follow" disabled={busy === row.followKey}
+                onClick={() => void follow(row)}>
+                <Icon name="plus" size={12} /> {busy === row.followKey ? 'Following…' : 'Follow'}
+              </button>
+            )}
           </div>
         ))}
       </div>
@@ -123,7 +136,7 @@ function Who({ row }: { row: FollowSuggestion }) {
  * light on a velvet ground. Below, their name on the playbill, star billing,
  * their numbers, and why they are suggested. Shops never get one.
  */
-function CastCard({ row, busy, onFollow }: { row: FollowSuggestion; busy: boolean; onFollow: () => void }) {
+function CastCard({ row, busy, following, onFollow }: { row: FollowSuggestion; busy: boolean; following: boolean; onFollow: () => void }) {
   const face = (
     <>
       <span className="fcast__spot">
@@ -153,9 +166,13 @@ function CastCard({ row, busy, onFollow }: { row: FollowSuggestion; busy: boolea
         </span>
       )}
       <q className="fcast__why">{row.reason}</q>
-      <button type="button" className="fcast__follow" disabled={busy} onClick={onFollow}>
-        <Icon name="plus" size={12} /> Follow
-      </button>
+      {following ? (
+        <span className="fcast__follow" role="status"><Icon name="check" size={12} /> Following</span>
+      ) : (
+        <button type="button" className="fcast__follow" disabled={busy} onClick={onFollow}>
+          <Icon name="plus" size={12} /> {busy ? 'Following…' : 'Follow'}
+        </button>
+      )}
     </div>
   );
 }

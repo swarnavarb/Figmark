@@ -270,7 +270,7 @@ function UserDetail({ id, onClose }: { id: string; onClose: () => void }) {
           <div className="kv"><dt>Joined</dt><dd>{formatDate(user.createdAt)}</dd></div>
           <div className="kv">
             <dt>Store</dt>
-            <dd>{user.store ? `${user.store.name} (${user.store.tier}, ${user.store.followerCount} followers)` : 'None'}</dd>
+            <dd>{user.store ? `${user.store.name} (${user.store.tier}, ${user.store.followerCount} follower${user.store.followerCount === 1 ? '' : 's'})` : 'None'}</dd>
           </div>
           <div className="kv">
             <dt>Orders</dt>

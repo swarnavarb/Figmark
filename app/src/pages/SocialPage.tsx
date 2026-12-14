@@ -281,6 +281,14 @@ function FollowingFeed() {
     }
   }, [as, filter, load]);
 
+  // Somebody was just followed: read the feed now, and once more a moment
+  // later - the follow may not have reached every server the first read can
+  // land on, and a feed still saying "quiet" after a follow reads as broken.
+  const refollowed = useCallback(() => {
+    void load();
+    window.setTimeout(() => void load(), 1500);
+  }, [load]);
+
   const reachEnd = useNearScreen(!own && next && !error ? loadMore : null);
 
   // A channel message is said to the room, never to the feed - whatever the
@@ -341,7 +349,7 @@ function FollowingFeed() {
               <Link to="/social?view=forums" className="btn btn--quiet btn--sm">Browse forums</Link>
             </span>
           </EmptyState>
-          <FollowSuggestions title="Start with these" onFollowed={() => void load()} />
+          <FollowSuggestions title="Start with these" onFollowed={refollowed} />
         </>
       ) : shown.length === 0 ? (
         filter === 'saved' ? (
@@ -362,7 +370,7 @@ function FollowingFeed() {
         )
       ) : (
         <>
-          {starting && filter === 'all' && <FollowSuggestions title="Follow a few more" onFollowed={() => void load()} />}
+          {starting && filter === 'all' && <FollowSuggestions title="Follow a few more" onFollowed={refollowed} />}
           {entries.map((entry, index) => (
             <FeedItem key={entry.kind === 'post' ? `${as ?? 'me'}-${entry.card.post.id}` : `run-${entry.cards[0]!.post.id}`}
               entry={entry} caughtUp={index === caughtUpAt} onRemoved={remove} onReposted={repost} />

@@ -63,15 +63,26 @@ function oneEach(rows: readonly Notification[]): Notification[] {
 
 /** "New badge: 🛍️ First sale" sent when sales badges still lived in the wallet. */
 function isOldSaleBadgeNews(row: Notification): boolean {
-  if (row.kind !== 'prize_won' || row.link !== '/wallet' || !row.title.startsWith('New badge:')) return false;
+  if ((row.kind !== 'prize_won' && row.kind !== 'shop_badge') || row.link !== '/wallet' || !row.title.startsWith('New badge:')) return false;
   return SALE_MILESTONES.some((step) => row.title.endsWith(BADGE_META[step.kind].label)) || /\b100 sales$/.test(row.title);
+}
+
+/** A shop's sales badge, told before it had a kind of its own: shop news, filed with orders. */
+function isSaleBadgeNews(row: Notification): boolean {
+  if (row.kind !== 'prize_won' || !row.title.startsWith('New badge:')) return false;
+  return SALE_MILESTONES.some((step) => row.title.endsWith(BADGE_META[step.kind].label)) || /\b100 sales$/.test(row.title);
+}
+
+/** Where a stored notice is filed, old sale-badge news included. */
+function rowCategory(row: Notification) {
+  return isSaleBadgeNews(row) ? 'orders' as const : categoryOf(row.kind);
 }
 
 function wire(row: Notification) {
   return {
     id: row.id,
     kind: row.kind,
-    category: categoryOf(row.kind),
+    category: rowCategory(row),
     title: row.title,
     body: row.body,
     link: row.link,
@@ -163,7 +174,7 @@ async function list(request: HttpRequest, _context: InvocationContext) {
   const unreadRows = oneEach(latest.filter((row) => isVisibleNotice(row, now))).filter((row) => row.readAt === null);
   const unreadByCategory: Partial<Record<NotificationCategory, number>> = {};
   for (const row of unreadRows) {
-    const key = categoryOf(row.kind);
+    const key = rowCategory(row);
     unreadByCategory[key] = (unreadByCategory[key] ?? 0) + 1;
   }
 
@@ -178,7 +189,7 @@ async function list(request: HttpRequest, _context: InvocationContext) {
   for (let pass = 0; pass < SCAN_PASSES; pass += 1) {
     const batch = await repository.listNotifications(user.id, SCAN_BATCH, cursor);
     for (const row of batch) {
-      const shown = isVisibleNotice(row, now) && (!category || categoryOf(row.kind) === category);
+      const shown = isVisibleNotice(row, now) && (!category || rowCategory(row) === category);
       const top = shown && row.group ? groups.get(row.group) : undefined;
       if (top) {
         // Under its group's line: an unread one adds to the line's count (see oneEach).
@@ -250,7 +261,7 @@ async function markRead(request: HttpRequest, _context: InvocationContext) {
   const rows = (await repository.listNotifications(user.id, UNREAD_WINDOW))
     .filter((row) => isVisibleNotice(row));
   const named = rows.filter((row) =>
-    (!ids || ids.includes(row.id)) && (!category || categoryOf(row.kind) === category));
+    (!ids || ids.includes(row.id)) && (!category || rowCategory(row) === category));
   if (typeof body.id === 'string' && named.length === 0) return error(404, 'not_found', 'No such notification.');
   // A row is its whole group: reading the line for a conversation reads any
   // older line for it too, or that one would surface the moment this one did.

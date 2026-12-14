@@ -3630,6 +3630,8 @@ export type NotificationKind =
   | 'contest_update'
   /** You won something: store credit, a badge, or both. */
   | 'prize_won'
+  /** Your shop earned a sales badge: its first sale, its 10th, on up. Shop news, not social. */
+  | 'shop_badge'
   /** A service store's application was decided, or a lot was booked with one. */
   | 'service_store'
   /** An artist commission moved: quoted, paid, finished, shipped. */

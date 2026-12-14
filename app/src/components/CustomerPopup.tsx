@@ -49,7 +49,18 @@ const GONE = new Set(['cancelled', 'rejected', 'stopped', 'refunded', 'expired',
 function statusTone(status: string): 'ok' | 'bad' | 'live' {
   return DONE.has(status) ? 'ok' : GONE.has(status) ? 'bad' : 'live';
 }
-function statusWord(status: string): string {
+/**
+ * The order's status in a word or two, read with its money: an order whose
+ * buyer says they paid is still `pending_payment` underneath, and must not
+ * read "Pending payment" beside a payment waiting for the shop to check.
+ */
+function statusWord(status: string, paymentStatus?: string): string {
+  if (status === 'pending_payment') {
+    if (paymentStatus === 'claimed') return 'Payment sent - check it';
+    if (paymentStatus === 'paid') return 'Paid';
+    if (paymentStatus === 'partially_paid') return 'Part paid';
+    return 'Awaiting payment';
+  }
   const word = status.replace(/_/g, ' ');
   return word.charAt(0).toUpperCase() + word.slice(1);
 }
@@ -72,9 +83,9 @@ function OrderCard({ row, onClose }: { row: History; onClose: () => void }) {
         </span>
         <span className="custpop__orderbody">
           <b>{row.itemName}</b>
-          <small>{formatDate(row.placedAt)} · {formatMoney(row.totalMinor)}{row.owedMinor > 0 && <em> · {formatMoney(row.owedMinor)} due</em>}</small>
+          <small>{formatDate(row.placedAt)} · {formatMoney(row.totalMinor)}{row.owedMinor > 0 && row.paymentStatus !== 'claimed' && <em> · {formatMoney(row.owedMinor)} due</em>}</small>
         </span>
-        <span className={`custpop__status is-${statusTone(row.status)}`}>{statusWord(row.status)}</span>
+        <span className={`custpop__status is-${statusTone(row.status)}`}>{statusWord(row.status, row.paymentStatus)}</span>
       </Link>
     </li>
   );

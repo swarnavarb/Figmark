@@ -152,11 +152,10 @@ const BUY: LearnTab = {
   sections: [
     {
       id: 'at-a-glance',
-      title: 'The Buy tab at a glance',
-      body: 'The Buy tab is the whole catalogue in one place - figures, kits, cards, sneakers, electronics and more, from every shop on Figmark. There are two designs: **Quest**, with rarity labels and daily rewards, and **Classic**, a plain grid. Both show exactly the same items.',
+      title: 'The Shop tab at a glance',
+      body: 'The Shop tab is the whole catalogue in one place - figures, kits, cards, sneakers, electronics and more, from every shop on Figmark, with rarity labels and a daily reveal.',
       steps: [
-        step('Open Buy', 'Tap **Buy** in the bar at the bottom of the screen. It is also where the app opens.', '/learn/buy-feed.jpg', 'The Buy tab in the Quest design.'),
-        step('Pick a design', 'Use the **Quest | Classic** switch at the top. Your choice is remembered on this device, and switching never loses your search or filters.'),
+        step('Open Shop', 'Tap **Shop** in the bar at the bottom of the screen. It is also where the app opens.', '/learn/buy-feed.jpg', 'The Shop tab.'),
         step('Search', 'Type in the search bar at the very top - a name, a series, a brand. Extra words narrow the results.'),
         step('Choose a zone', 'Tap a round badge - **Everything**, **Figures**, **Model kits**, **Cards**, **Sneakers** and more - to see only that kind of thing.', '/learn/buy-filters.jpg', 'Zones, how it is sold, rarity and the filters.'),
         step('Filter', 'The first row of chips is **how it is sold**: All, Pre-orders, Mixed lots or In hand. Below that you can sort (newest, price) and filter by price, condition and type. Tap **Clear** to start again.'),
@@ -182,8 +181,8 @@ const BUY: LearnTab = {
       body: 'Two small habits that pay off.',
       steps: [
         step('Save with the heart', 'Tap the heart on any card or **Save** on a listing. Saved items are easy to find again, sellers see the interest, and each save earns a little XP.'),
-        step('Reveal the Loot of the day', 'At the top of the Buy tab is a face-down tile. Tap **Reveal now** once a day: it turns over to show one of the rarest items in the catalogue, and pays a little XP.', '/learn/buy-reveal.jpg', 'The daily reveal. The same pick for everybody all day.'),
-        step('Do today\'s quests', 'Under the Loot is a short list of today\'s quests - check in, reveal, and two more that change daily. Finished ones can be claimed for XP. See **Quests, XP and levels** below.'),
+        step('Reveal the Loot of the day', 'Near the top of the Shop tab is a face-down tile. Tap **Reveal now** once a day: it turns over to show one of the rarest items in the catalogue, and pays a little XP.', '/learn/buy-reveal.jpg', 'The daily reveal. The same pick for everybody all day.'),
+        step('Do today\'s quests', 'Tap **Quests** at the top of the Shop tab for today\'s quests - check in, reveal, and two more that change daily. A dot shows how many are ready to claim for XP. See **Quests, XP and levels** below.'),
       ],
     },
     {
@@ -252,7 +251,7 @@ const BUY: LearnTab = {
       title: 'Quests, XP and levels',
       body: 'Figmark rewards being a good member of the market. You earn XP for orders, received items, reviews, pre-orders, saves, check-ins and quests; low ratings from sellers and lost disputes take XP away. XP raises your level, your level reads as a rank (Newcomer, Rising Collector, Trusted Collector, Elite Collector and up to Icon), and honours (Bronze, Silver, Gold, Platinum, Diamond) show on your profile.\n\n- **Start** holds one-time Getting started steps; **daily** quests change every day, **weekly** every Monday, **monthly** on the 1st.\n- **Milestones** repeat with bigger goals: 1 order, then 5, 10, 25...\n- **Hobby leaderboards**: join up to three - a category or any hobby - and compete each month. The top three go into the Hall of Fame.\n- Everything is on the [Quests page](/quests), including exactly where your XP came from.',
       steps: [
-        step('Open Quests', 'Tap the level chip at the top of the Buy tab, or profile icon → **Quests & rewards**.', '/learn/buy-quests.jpg', 'Your level, streak, packs and quests.'),
+        step('Open Quests', 'Tap **Quests** in the bar at the bottom of the screen, or **Quests** at the top of the Shop tab.', '/learn/buy-quests.jpg', 'Your level, streak, packs and quests.'),
       ],
     },
     {

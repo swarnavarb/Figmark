@@ -2302,6 +2302,7 @@ async function saleMilestones(repository: Repo, sellerId: string): Promise<void>
       const last = step === top;
       await milestone(repository, sellerId, step, page, {
         quiet: !last,
+        kind: 'shop_badge',
         open: page,
         body: last ? `Your shop reached ${SALE_TIER_NAMES[step.tier - 1]}. ${step.detail}. Tap to see it on your shop's page.` : undefined,
       });
@@ -2534,7 +2535,10 @@ async function cancelOrder(request: HttpRequest, _context: InvocationContext) {
     body = {};
   }
   const reason = (body.reason ?? '').trim();
-  if (reason.length < 4) return error(400, 'no_reason', 'Say why, so the buyer knows where they stand.');
+  const byBuyer = user.id === order.buyerId;
+  if (reason.length < 4) {
+    return error(400, 'no_reason', byBuyer ? 'Say why, so the shop knows.' : 'Say why, so the buyer knows where they stand.');
+  }
   // A seller cancelling a pre-order booking says where its spot goes: to the
   // people next on the waitlist, with days to pay, or back open for booking.
   const offerWaitlist = body.spot?.to === 'waitlist';
@@ -2542,7 +2546,8 @@ async function cancelOrder(request: HttpRequest, _context: InvocationContext) {
   if (offerWaitlist && !(Number.isInteger(payDays) && payDays >= 1 && payDays <= 7)) {
     return error(400, 'invalid_pay_days', 'Give the waitlist between 1 and 7 days to pay.');
   }
-  const freed = user.id === order.sellerId ? await freedSpots(repository, order) : null;
+  // A buyer calling off a booking frees its spot too; only the seller can offer it to the waitlist.
+  const freed = await freedSpots(repository, order);
 
   const buyer = await repository.getUserById(order.buyerId);
   const seller = await repository.getUserById(order.sellerId);
@@ -2553,14 +2558,32 @@ async function cancelOrder(request: HttpRequest, _context: InvocationContext) {
   const shippedOut = order.status === 'shipped';
   // Store credit spent on it goes back as credit, with the time it was held; the rest is a refund.
   await returnSpentStoreCredit(repository, order, user.id);
-  const owed = callOffOrder(order, reason, user.id);
+  // What the buyer said they paid and the seller has not yet confirmed: kept
+  // for the seller to answer, so money that did arrive is owed back.
+  const claimWaiting = order.paymentStatus === 'claimed' && order.paymentClaim?.decision == null ? order.paymentClaim : null;
+  const owed = callOffOrder(order, reason, user.id, byBuyer ? 'buyer' : 'seller');
   if (user.id === order.sellerId) order.sellerCancelledAt = new Date().toISOString();
   await repository.updateOrder(order);
   if (order.sellerCancelledAt) await noteSellerCancel(repository, order.sellerId).catch(() => null);
-  await restock(repository, order, new Date().toISOString(), body.restock === true && !shippedOut);
+  // Called off by the buyer before the seller took it on, the item was never theirs to keep: back on sale.
+  await restock(repository, order, new Date().toISOString(), byBuyer || (body.restock === true && !shippedOut));
   // The rest of this buyer's basket loses whatever this item was earning it.
   await repriceBasket(repository, order.sellerId, order.buyerId, 'cancelled', { actorId: user.id });
-  const offered = await placeFreedSpots(repository, order, freed, offerWaitlist ? payDays : null, user.id);
+  const offered = await placeFreedSpots(repository, order, freed, offerWaitlist && !byBuyer ? payDays : null, user.id);
+
+  if (byBuyer) {
+    const who = buyer?.displayName ?? 'The buyer';
+    const paidNote = claimWaiting
+      ? ` They had said they paid ${rupees(claimWaiting.amountMinor ?? orderTotalMinor(order))}${claimWaiting.reference ? ` (ref ${claimWaiting.reference})` : ''}: if it reached you, confirm it on the order and refund it.`
+      : '';
+    await notify(repository, [order.sellerId], {
+      kind: 'order_cancelled',
+      title: `${who} cancelled their order`,
+      body: `${order.itemName}: ${reason}${/[.!?]$/.test(reason) ? '' : '.'}${paidNote}`,
+      link: `/order/${order.id}`,
+    });
+    return json(200, { order, offered });
+  }
 
   if (owed <= 0) {
     const named = await orderNames(repository, order);

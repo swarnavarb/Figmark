@@ -282,11 +282,36 @@ async function mfaDisable(request: HttpRequest, _context: InvocationContext) {
   return json(200, { ok: true });
 }
 
+/**
+ * POST /api/me/password - { password, newPassword }: change the password.
+ *
+ * The current one is asked again, so a session left open somewhere is not
+ * enough to lock its owner out. Every other session ends; this one carries on.
+ */
+async function changePassword(request: HttpRequest, _context: InvocationContext) {
+  const auth = await getAuthService();
+  if (!(auth instanceof MockAuthProvider)) {
+    return error(501, 'not_implemented', 'Passwords are managed by the identity provider. Change it there.');
+  }
+  const user = await auth.requireAuth(request);
+  let body: { password?: string; newPassword?: string };
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    return error(400, 'invalid_body', 'Request body must be JSON.');
+  }
+  const slow = await addressLimited(request, 'login');
+  if (slow) return slow;
+  const result = await auth.changePassword(user.id, body.password ?? '', body.newPassword ?? '');
+  return json(200, { ok: true }, auth.loginCookies(result.token));
+}
+
 export const loginRoute = handler(login);
 export const mfaSetupRoute = handler(mfaSetup);
 export const mfaEnableRoute = handler(mfaEnable);
 export const mfaDisableRoute = handler(mfaDisable);
 export const deleteMeRoute = handler(deleteMe);
+export const changePasswordRoute = handler(changePassword);
 export const resetStartRoute = handler(resetStart);
 export const resetConfirmRoute = handler(resetConfirm);
 export const signupRoute = handler(signup);
@@ -344,6 +369,8 @@ app.http('auth-reset-confirm', {
 app.http('me-mfa-setup', { methods: ['POST'], authLevel: 'anonymous', route: 'me/mfa/setup', handler: mfaSetupRoute });
 app.http('me-mfa-enable', { methods: ['POST'], authLevel: 'anonymous', route: 'me/mfa/enable', handler: mfaEnableRoute });
 app.http('me-mfa-disable', { methods: ['POST'], authLevel: 'anonymous', route: 'me/mfa/disable', handler: mfaDisableRoute });
+
+app.http('me-password', { methods: ['POST'], authLevel: 'anonymous', route: 'me/password', handler: changePasswordRoute });
 
 app.http('me-delete', {
   methods: ['POST'],

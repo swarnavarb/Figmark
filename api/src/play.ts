@@ -74,14 +74,14 @@ export async function reward(
  */
 export async function milestone(
   repository: Repo, userId: string, earned: { kind: BadgeKind; detail: string }, link: string,
-  tell: { quiet?: boolean; open?: string; body?: string } = {},
+  tell: { quiet?: boolean; open?: string; body?: string; kind?: 'prize_won' | 'shop_badge' } = {},
 ): Promise<boolean> {
   const { badge } = await reward(repository, userId, {
     badge: { id: badgeIdOf(earned.kind), kind: earned.kind, detail: earned.detail, link },
   });
   if (badge && !tell.quiet) {
     await notify(repository, [userId], {
-      kind: 'prize_won',
+      kind: tell.kind ?? 'prize_won',
       title: `New badge: ${BADGE_META[earned.kind].emoji} ${BADGE_META[earned.kind].label}`,
       body: tell.body ?? `${earned.detail}. It is on your page now.`,
       // Where the news opens: the page the badge sits on, with it open.

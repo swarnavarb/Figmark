@@ -513,7 +513,8 @@ function DiscoverBody() {
     <SocialPostCard key={card.post.id} card={card} promoted={promoted} inDiscover />
   ));
   const openContests = contests.filter((card) => card.post.contest && contestPhase(card.post.contest) !== 'ended');
-  const liveCount = live.length + [...openContests, ...spreads].filter((card) => !live.some((other) => other.post.id === card.post.id)).length;
+  const liveAll = withUnvotedDebates(live, lists.debates);
+  const liveCount = liveAll.length + [...openContests, ...spreads].filter((card) => !liveAll.some((other) => other.post.id === card.post.id)).length;
   const paged = lens === 'all' || lens === 'debates' || lens === 'shelves';
   const hasMore = lens === 'all' ? shown < flowShown.length || cursor !== null : next !== null;
   const guestLeft = !user && lens === 'all' && cursor !== null ? Math.max(0, flowShown.length - shown) : null;
@@ -707,7 +708,7 @@ function DiscoverBody() {
       ) : lens === 'spread' ? (
         <SpreadView first={spreads} />
       ) : lens === 'live' ? (
-        <LiveView live={live} contests={contests} spreads={spreads} posts={posts} />
+        <LiveView live={liveAll} contests={contests} spreads={spreads} posts={posts} />
       ) : lens === 'debates' ? (
         lists.debates.length || lists.threads.length ? (
           <div className="discover__stream">
@@ -1409,6 +1410,17 @@ function SpreadView({ first }: { first: PostCard[] }) {
  * competitions shops are running, then every other open poll, guess and
  * debate, and last the competitions that just finished.
  */
+/**
+ * The live list with the open debates this reader has not voted on added. The
+ * spotlight picks from the debates as well as from the live list, so a debate
+ * it shows - open, and not yet voted on - is open to vote on the Live tab too.
+ */
+function withUnvotedDebates(live: PostCard[], debates: PostCard[]): PostCard[] {
+  const unvoted = debates.filter((card) => card.social.poll && !card.social.poll.closed && card.social.poll.myVote === null
+    && !card.social.mine && !live.some((other) => other.post.id === card.post.id));
+  return unvoted.length ? [...live, ...unvoted] : live;
+}
+
 function LiveView({ live, contests, spreads, posts }: {
   live: PostCard[];
   contests: PostCard[];
@@ -1428,8 +1440,8 @@ function LiveView({ live, contests, spreads, posts }: {
   const rest = live.filter((card) => !soonIds.has(card.post.id) && !card.post.contest && !card.social.referral);
   if (all.length === 0 && ended.length === 0 && spreads.length === 0) {
     return (
-      <EmptyState title="You're all caught up">
-        Every open poll, guess and competition here has your vote. Start one with the + below.
+      <EmptyState title="Nothing open to vote on">
+        No open polls, guesses or competitions are waiting on your vote right now. Start one with the + below.
       </EmptyState>
     );
   }
