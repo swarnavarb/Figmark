@@ -2,7 +2,7 @@ import { useToast } from './Feedback';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { BatteryContent, FreightLane, InfoRow, PriceOption, ServiceFormField, StoreWarehouse } from '@shared/models';
-import { COUNTRIES, countryFlag } from '@shared/countries';
+import { COUNTRY_CHOICES, countryFlag } from '@shared/countries';
 import type { StoreKind } from '@shared/service-stores';
 import {
   ACTION_LABELS, BASIS_LABELS, CHANNEL_MAX_CHARS, addressComplete, addressLine, answerText, billFor, deliveryOf, emptyAddress, flowOf,
@@ -388,7 +388,7 @@ export function QuoteAskSheet({ store, lane, onClose }: {
   const countrySelect = (value: string, onChange: (next: string) => void, label: string) => (
     <label className="field"><span>{label}</span>
       <select value={value} onChange={(e) => onChange(e.target.value)}>
-        {COUNTRIES.map((country) => <option key={country} value={country}>{countryFlag(country)} {country}</option>)}
+        {COUNTRY_CHOICES.map((country) => <option key={country} value={country}>{countryFlag(country)} {country}</option>)}
       </select></label>
   );
 

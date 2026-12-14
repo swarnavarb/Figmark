@@ -170,7 +170,9 @@ export function DataOverviewSection({ store, onGo }: { store: StoreAccess; onGo:
         <Figure label="Views to orders" now={now.conversion} before={before.conversion} render={(value) => `${value}%`} />
         <Figure label="Average order" now={now.averageOrderMinor} before={before.averageOrderMinor} render={money} />
         <Figure label="On time" now={data.onTime.rate == null ? null : Math.round(data.onTime.rate * 100)} render={(value) => `${value}%`}
-          note={data.onTime.rate == null ? `${data.onTime.measured} of 5 deliveries` : `of ${data.onTime.measured} orders`} />
+          note={data.onTime.rate == null
+            ? `Shown after 5 deliveries - ${data.onTime.measured} so far`
+            : `of ${data.onTime.measured} orders arrived by the promised day`} />
       </section>
       <small className="faint">The last {days} days against the {days} before.</small>
 

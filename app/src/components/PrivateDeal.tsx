@@ -223,11 +223,13 @@ function useCountdown(until: string | null | undefined): { left: number; label: 
  * A deal inside a chat bubble: the item, the price made for this buyer and
  * what it took off, and a clock running down to when it closes.
  */
-export function DealCard({ message, mine, us, onAnswer }: {
+export function DealCard({ message, mine, us, onAnswer, answered = false }: {
   message: Message;
   mine: boolean;
   us: MessageParty;
   onAnswer: (deal: MessageDeal) => void;
+  /** A request the shop has already sent a deal for, later in this chat: not made twice by mistake. */
+  answered?: boolean;
 }) {
   const deal = message.deal!;
   const offer = deal.kind === 'offer';
@@ -250,7 +252,9 @@ export function DealCard({ message, mine, us, onAnswer }: {
           {deal.priceMinor > 0 ? <>Hoping for <b>{formatMoney(deal.priceMinor)}</b></> : 'Open to offers'}
           {' · '}{deal.quantity} {deal.quantity === 1 ? 'unit' : 'units'}
         </span>
-        {!mine && us.isStore && (
+        {answered ? (
+          <span className="dealcard__ended">✓ {mine ? 'The shop sent a deal for this' : 'Deal sent - see below'}</span>
+        ) : !mine && us.isStore && (
           <button type="button" className="btn btn--sm dealcard__go" onClick={() => onAnswer(deal)}>Make this deal</button>
         )}
       </div>

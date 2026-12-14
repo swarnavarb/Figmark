@@ -108,7 +108,7 @@ export function ShopStatusSwitch({ storeId }: { storeId: string }) {
         <div className="shopswitch__days" role="group" aria-label="Pause for">
           <span>Pause for</span>
           {DAYS.map((count) => (
-            <button key={count} type="button" disabled={busy}
+            <button key={count} type="button" disabled={busy} aria-pressed={days === count}
               className={`shopswitch__day${days === count ? ' is-on' : ''}`}
               onClick={() => { setDays(count); void choose('paused', count); }}>
               {count} day{count === 1 ? '' : 's'}

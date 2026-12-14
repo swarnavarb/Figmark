@@ -169,7 +169,7 @@ export function Urgency({ listing, compact }: { listing: Listing; compact?: bool
   if (sold > 0) facts.push({ icon: 'flame', text: listing.preOrder ? `${sold} booked` : `${sold} sold` });
   if (listing.likeCount > 0) facts.push({ icon: 'heart', text: `${listing.likeCount} saved it` });
   if (listing.viewCount > 0) facts.push({ icon: 'views', text: `${listing.viewCount} view${listing.viewCount === 1 ? "" : "s"}` });
-  if (rarity.priceDropPercent) facts.push({ icon: 'tag', text: `${rarity.priceDropPercent}% off` });
+  if (rarity.priceDropPercent) facts.push({ icon: 'tag', text: `Price cut ${rarity.priceDropPercent}%` });
 
   const ticking = until !== null && until > now;
   // Without a timer the box is a claim that people want this, so it waits for

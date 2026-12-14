@@ -195,7 +195,7 @@ function Standings({ view, onLeave, onSeason, onJoin, busy, canJoin, scope, onSc
       <div className="qboards__head">
         <b>{view.board.glyph} {view.board.label}</b>
         <span className="faint">
-          Monthly season · {seasonLabel(view.season)} · {current ? daysLeft(view.endsAt) : 'final'} · {view.board.members} on the board
+          Monthly season · {seasonLabel(view.season)} · {current ? daysLeft(view.endsAt) : 'final'} · {view.board.members} joined
         </span>
         {!current && <button type="button" className="btn btn--sm btn--quiet" onClick={() => onSeason(null)}>This month</button>}
         {view.joined

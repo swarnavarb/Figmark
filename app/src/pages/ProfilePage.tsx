@@ -189,8 +189,8 @@ export function ProfilePage() {
           {user.capabilities.canForward && <span className="badge badge--accent">Forwarder</span>}
           {user.capabilities.isAdmin && <span className="badge badge--accent">Admin</span>}
           {!verified && <span className="badge badge--warn">Not verified</span>}
-          <span className="badge">Buyer trust {user.buyerTrust.score}</span>
-          {user.sellerProfile && <span className="badge">Seller trust {user.sellerTrust.score}</span>}
+          <span className="badge" title={user.buyerTrust.computedAt ? undefined : 'Starts once a shop rates you'}>Buyer trust {user.buyerTrust.computedAt ? user.buyerTrust.score : 'new'}</span>
+          {user.sellerProfile && <span className="badge" title={user.sellerTrust.computedAt ? undefined : 'Starts once a buyer rates you'}>Seller trust {user.sellerTrust.computedAt ? user.sellerTrust.score : 'new'}</span>}
         </div>
         <div className="card card--pad stack" style={{ margin: 0 }}>
           <div className="row row--between" style={{ flexWrap: 'wrap', gap: 8 }}>
