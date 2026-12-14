@@ -1,7 +1,7 @@
 import { LOT_NAME_MAX } from '@shared/routes';
 import type { ReactNode } from 'react';
 import type { Lot } from '@shared/models';
-import { COUNTRIES } from '@shared/countries';
+import { COUNTRY_CHOICES } from '@shared/countries';
 import type { LotDetails } from '../api';
 import { Modal as SharedModal } from './ui';
 import { Select } from './Select';
@@ -58,7 +58,7 @@ export function LotDetailFields({ value, onChange, compact = false }: {
           <Select value={value.originCountry ?? ''} required
             onChange={(e) => set('originCountry', e.target.value)}>
             <option value="" disabled>Country</option>
-            {COUNTRIES.map((country) => <option key={country} value={country}>{country}</option>)}
+            {COUNTRY_CHOICES.map((country) => <option key={country} value={country}>{country}</option>)}
           </Select>
         </label>
         <label className="field" style={{ flex: 1 }}>
@@ -66,7 +66,7 @@ export function LotDetailFields({ value, onChange, compact = false }: {
           <Select value={value.destinationCountry ?? ''} required
             onChange={(e) => set('destinationCountry', e.target.value)}>
             <option value="" disabled>Country</option>
-            {COUNTRIES.map((country) => <option key={country} value={country}>{country}</option>)}
+            {COUNTRY_CHOICES.map((country) => <option key={country} value={country}>{country}</option>)}
           </Select>
         </label>
       </div>

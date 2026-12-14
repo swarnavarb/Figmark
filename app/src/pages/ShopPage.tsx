@@ -211,6 +211,22 @@ function readMoreTools(id: string): boolean {
   try { return localStorage.getItem(`${MORE_TOOLS_KEY}:${id}`) === '1'; } catch { return false; }
 }
 
+/**
+ * What a section is called in the address, where that differs from its id:
+ * the name on its tab. Ids stay as they are, since rights and old links use them.
+ */
+const SECTION_SLUGS: Partial<Record<Section, string>> = {
+  items: 'listings', payments: 'orders', lots: 'shipments', engage: 'grow', overview: 'insights', analytics: 'money',
+};
+const SLUG_SECTIONS = new Map(Object.entries(SECTION_SLUGS).map(([section, slug]) => [slug, section as Section]));
+function slugOf(section: Section | string): string {
+  return SECTION_SLUGS[section as Section] ?? section;
+}
+/** The section a `?tab=` names: by its tab's name, or by its id from an older link. */
+function sectionFromSlug(raw: string): Section {
+  return SLUG_SECTIONS.get(raw) ?? (raw as Section);
+}
+
 function groupOf(section: Section): Group {
   return (Object.entries(SECTION_GROUPS) as [Group, Section[]][]).find(([, ids]) => ids.includes(section))?.[0] ?? 'items';
 }
@@ -388,22 +404,29 @@ function ShopConsole({ store, onChanged }: { store: StoreAccess; onChanged: () =
    * reads as the app having forgotten what you were doing.
    */
   const [params, setParams] = useSearchParams();
-  // The old Insights tab: its views now live in the Insights sections. A link
-  // to one of them lands in the section that holds it, on the same view.
+  /* The address says what the tab is called - ?tab=orders, grow, insights,
+     money - while old links naming a section by its inner id (payments,
+     engage, overview, analytics) still open it, and are rewritten to the
+     name. An old `?tab=insights&view=…` link lands in the section that holds
+     that view. */
   useEffect(() => {
-    if (params.get('tab') !== 'insights') return;
+    const raw = params.get('tab');
+    if (!raw) return;
     const view = params.get('view');
+    const section = raw === 'insights' && isInsightCategory(view) ? INSIGHT_HOME[view] as Section : sectionFromSlug(raw);
+    const wanted = slugOf(section);
+    if (wanted === raw) return;
     setParams((current) => {
       const copy = new URLSearchParams(current);
-      copy.set('tab', isInsightCategory(view) ? INSIGHT_HOME[view] : 'overview');
+      copy.set('tab', wanted);
       return copy;
     }, { replace: true });
   }, [params, setParams]);
-  const requested = params.get('tab');
+  const requested = params.get('tab') ? sectionFromSlug(params.get('tab')!) : null;
   const setSection = (next: Section, extra: Record<string, string> = {}) =>
     setParams((current) => {
       const copy = new URLSearchParams(current);
-      copy.set('tab', next);
+      copy.set('tab', slugOf(next));
       // A sub-view belongs to the tab it was opened in, and so does an order
       // waiting to be filed into a lot about to be opened, an open lot, and
       // a list's search and filters.
@@ -627,11 +650,15 @@ const STATUS_WORDS = { open: 'Open', paused: 'Paused', stopped: 'Closed' } as co
  * The three-way switch used to sit above every tab; it is changed a few times
  * a year, so it lives in the settings now and this is what is left on show.
  */
+/** The last state each shop's pill showed, so coming back to the console shows it at once rather than blank while it asks again. */
+const pillStates = new Map<string, keyof typeof STATUS_WORDS>();
+
 function ShopStatusPill({ storeId, onOpen }: { storeId: string; onOpen?: () => void }) {
-  const [state, setState] = useState<keyof typeof STATUS_WORDS | null>(null);
+  const [state, setLocal] = useState<keyof typeof STATUS_WORDS | null>(() => pillStates.get(storeId) ?? null);
   useEffect(() => {
     let cancelled = false;
-    setState(null);
+    const setState = (next: keyof typeof STATUS_WORDS) => { pillStates.set(storeId, next); setLocal(next); };
+    setLocal(pillStates.get(storeId) ?? null);
     void api.shopPulse(storeId).then((pulse) => { if (!cancelled) setState(pulse.orderStatus.state); }).catch(() => undefined);
     const changed = (event: Event) => {
       const detail = (event as CustomEvent<{ storeId: string; status: { state: keyof typeof STATUS_WORDS } }>).detail;

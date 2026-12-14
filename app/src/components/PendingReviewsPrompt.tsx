@@ -85,7 +85,7 @@ export function PendingReviewsPrompt() {
     <Modal title={count > 0 ? `You have ${count} pending review${count === 1 ? '' : 's'}` : 'Confirm your delivery'} onClose={close}>
       <div className="pendrev">
         <p className="pendrev__lead">
-          Review {count === 1 ? 'it' : 'them'} to rank up your trust and reputation.
+          Rate {count === 1 ? 'it' : 'them'} while it is fresh: your rating is what the other side's trust score is built from, and it counts toward your quests.
           {owed.toConfirm.length > 0 && ' Confirming that your orders arrived counts too.'}
         </p>
         <ul className="pendrev__list">

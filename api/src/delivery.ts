@@ -198,8 +198,8 @@ export async function afterDelivered(
       kind: 'order_delivered',
       title: `Your order from ${named.shop} was delivered`,
       body: held
-        ? `${order.itemName}. Tap "Yes, it arrived" once it is in your hands to release the payment, or open a dispute if something is wrong. Confirming promptly and leaving a review raises your trust and reputation.`
-        : `${order.itemName}. Tap "I received it" once it is in your hands, then leave a review - it raises your trust and reputation.`,
+        ? `${order.itemName}. Tap "Yes, it arrived" once it is in your hands to release the payment, or open a dispute if something is wrong. Confirming counts as a completed order on your record.`
+        : `${order.itemName}. Tap "I received it" once it is in your hands - it counts as a completed order on your record - then rate the shop.`,
       link: `/order/${encodeURIComponent(order.id)}`,
     },
     { except: by, ...(hold ?? {}) },

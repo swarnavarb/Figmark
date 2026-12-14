@@ -110,7 +110,8 @@ export function QuestTabs({ tab, onTab, ready, starter = false }: {
       {kinds.map((kind) => (
         <button key={kind} type="button" role="tab" aria-selected={tab === kind} className={`tab${tab === kind ? ' is-on' : ''}`} onClick={() => onTab(kind)}>
           {KIND_LABELS[kind]}
-          {ready(kind) > 0 && <span className="qdot">{ready(kind)}</span>}
+          {/* Quests done and waiting to be claimed - not how many the tab holds. */}
+          {ready(kind) > 0 && <span className="qdot" title={`${ready(kind)} ready to claim`}>{ready(kind)} to claim</span>}
         </button>
       ))}
     </div>

@@ -9,6 +9,7 @@ import { actionsFor, countsAsSale, disputeSubjects, isCancelledLike, isPlaced } 
 import { creditIsLive, creditLeft, expiresSoon, isExpired, isLowStock, keptCreditMinor, orderMoney, upiProblem } from '../../../shared/payments.js';
 import { orderTotalMinor } from '../../../shared/service-stores.js';
 import { payoutsOf } from '../../../shared/payouts.js';
+import { dayKey as indiaDay } from '../../../shared/seller-data.js';
 import { orderLines } from '../../../shared/pieces.js';
 import { USERNAME_PROBLEMS, checkUsername, suggestUsername } from '../../../shared/handles.js';
 import { personRef } from '../../../shared/parties.js';
@@ -733,11 +734,12 @@ async function sellDashboard(request: HttpRequest, _context: InvocationContext) 
   // Fourteen days of takings, oldest first, for the Data card's line.
   const start = now - 13 * dayMs;
   const daily = Array.from({ length: 14 }, (_, index) => ({
-    date: new Date(start + index * dayMs).toISOString().slice(0, 10), revenueMinor: 0,
+    // India days, the same as the views chart beside it: an order at 1am IST is that day's, not yesterday's.
+    date: indiaDay(start + index * dayMs), revenueMinor: 0,
   }));
   const dayOf = new Map(daily.map((day) => [day.date, day]));
   for (const order of sold) {
-    const day = dayOf.get(order.createdAt.slice(0, 10));
+    const day = dayOf.get(indiaDay(order.createdAt));
     if (day) day.revenueMinor += value(order);
   }
 

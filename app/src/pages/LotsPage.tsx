@@ -16,7 +16,7 @@ import { FileIntoLot } from '../components/FileIntoLot';
 import { lotIsDone, lotPhase, lotTakesOrders } from '@shared/fulfilment';
 import { ClosedLotNotice } from '../components/ClosedLotNotice';
 import type { Lot, Order } from '@shared/models';
-import { COUNTRIES, countryFlag } from '@shared/countries';
+import { COUNTRY_CHOICES, countryFlag } from '@shared/countries';
 import {
   ApiRequestError, api,
   type LotBoard, type LotContents, type LotDetails, type LotRouteView, type LotsResponse,
@@ -525,7 +525,7 @@ export function NewLotForm({ onDone, onCancel, bare = false }: {
             <Select value={details.originCountry ?? ''} required aria-label="Ships from"
               onChange={(e) => setDetails({ ...details, originCountry: e.target.value })}>
               <option value="" disabled>Country</option>
-              {COUNTRIES.map((country) => <option key={country} value={country}>{country}</option>)}
+              {COUNTRY_CHOICES.map((country) => <option key={country} value={country}>{country}</option>)}
             </Select>
           </label>
           <span className="rsgroup__arrow" aria-hidden="true"><Icon name="right" size={14} /></span>
@@ -534,7 +534,7 @@ export function NewLotForm({ onDone, onCancel, bare = false }: {
             <Select value={details.destinationCountry ?? ''} required aria-label="Ships to"
               onChange={(e) => setDetails({ ...details, destinationCountry: e.target.value })}>
               <option value="" disabled>Country</option>
-              {COUNTRIES.map((country) => <option key={country} value={country}>{country}</option>)}
+              {COUNTRY_CHOICES.map((country) => <option key={country} value={country}>{country}</option>)}
             </Select>
           </label>
         </div>

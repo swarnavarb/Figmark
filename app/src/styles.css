@@ -6031,7 +6031,7 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
    (Safari drops a scroller's end padding, so a spacer stands in for it). */
 .qtabs .tab { flex: 1 0 auto; justify-content: center; gap: 0; padding: 7px 10px; }
 .qtabs::after { content: ''; flex: 0 0 1px; margin-left: -1px; }
-.qtabs .qdot { margin: 0 0 0 5px; min-width: 16px; height: 16px; padding: 0 4px; }
+.qtabs .qdot { margin: 0 0 0 5px; min-width: 16px; height: 16px; padding: 0 6px; white-space: nowrap; }
 @media (max-width: 480px) {
   .qtabs { gap: 2px; }
   .qtabs .tab { padding: 6px 7px; font-size: var(--t-xs); }

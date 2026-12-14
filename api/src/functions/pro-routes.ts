@@ -565,8 +565,9 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
 
   /* Over time. */
   const bucket: Bucket = days <= 31 ? 'day' : days <= 120 ? 'week' : 'month';
+  // Days start at midnight in India, as every other chart in Insights draws them.
   const startOf = (time: number) => {
-    const date = new Date(time);
+    const date = new Date(time + 330 * 60_000);
     date.setUTCHours(0, 0, 0, 0);
     if (bucket === 'week') date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
     if (bucket === 'month') date.setUTCDate(1);

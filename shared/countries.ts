@@ -30,6 +30,17 @@ export const COUNTRIES: readonly string[] = [
   'United States', 'Uruguay', 'Uzbekistan', 'Venezuela', 'Vietnam', 'Yemen', 'Zambia', 'Zimbabwe',
 ];
 
+/** The countries most lots run between, offered at the top of every picker. */
+export const USUAL_COUNTRIES: readonly string[] = ['China', 'India'];
+
+/**
+ * The pickers' order: China and India first, then everything else A to Z.
+ * `COUNTRIES` itself stays alphabetical, since the flag codes follow it.
+ */
+export const COUNTRY_CHOICES: readonly string[] = [
+  ...USUAL_COUNTRIES, ...COUNTRIES.filter((country) => !USUAL_COUNTRIES.includes(country)),
+];
+
 /**
  * ISO 3166-1 alpha-2 code for each entry in `COUNTRIES`, same order - kept
  * only to draw a flag. Nothing else needs a code: everything upstream of this

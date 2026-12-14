@@ -1,6 +1,6 @@
 import { FeeHint } from './Billing';
 import { useState } from 'react';
-import { COUNTRIES, countryFlag } from '@shared/countries';
+import { COUNTRIES, COUNTRY_CHOICES, countryFlag } from '@shared/countries';
 import type { ArtistOffering, BatteryRule, FreightLane, InfoRow, InsurancePlan, PortfolioPiece, PriceOption, ServiceAddon, ServiceFormField, StoreLink, StoreWarehouse } from '@shared/models';
 import { BASIS_LABELS, BATTERY_RULE_LABELS, CUSTOM_FIELD_TYPES, FIELD_TYPE_LABELS, LOCKED_FIELDS, batteryRuleOf, formOf, volumetricLabel } from '@shared/service-work';
 import {
@@ -322,7 +322,7 @@ function CountrySelect({ value, onChange }: { value: string; onChange: (next: st
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)}>
       {!known && value && <option value={value}>{value}</option>}
-      {COUNTRIES.map((country) => <option key={country} value={country}>{countryFlag(country)} {country}</option>)}
+      {COUNTRY_CHOICES.map((country) => <option key={country} value={country}>{countryFlag(country)} {country}</option>)}
     </select>
   );
 }

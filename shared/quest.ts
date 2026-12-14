@@ -126,7 +126,8 @@ export function listingRarity(listing: RarityInput, now: number = Date.now()): L
   if (hoursLeft !== null && hoursLeft <= 72) reasons.push(hoursLeft < 1 ? 'Last hour' : `Ends in ${formatHours(hoursLeft)}`);
 
   const priceDropPercent = priceDrop(listing);
-  if (priceDropPercent) reasons.push(`${priceDropPercent}% off`);
+  // The seller lowered the price: said as a price cut, never as "off", which reads as an offer that is not set.
+  if (priceDropPercent) reasons.push(`Price cut ${priceDropPercent}%`);
 
   let tier: RarityTier | null = null;
   const lastCall = hoursLeft !== null && hoursLeft <= 6 && heat >= 20;
