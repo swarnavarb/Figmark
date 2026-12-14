@@ -253,7 +253,7 @@ async function metaFor(repository: Repo, origin: string, url: URL): Promise<Meta
       const level = shop.levelCache ?? 1;
       const bits = [
         `Level ${level} ${storeTitleFor(level)}`,
-        shop.followerCount ? `${shop.followerCount.toLocaleString('en-IN')} followers` : null,
+        shop.followerCount ? `${shop.followerCount.toLocaleString('en-IN')} ${shop.followerCount === 1 ? 'follower' : 'followers'}` : null,
         user.sellerTrust.score >= 80 && user.sellerTrust.completedTransactions >= TRUSTED_MIN_ORDERS ? 'Trusted seller' : null,
         shop.bio?.trim().slice(0, 120) || null,
       ].filter(Boolean);
@@ -411,7 +411,7 @@ async function personCard(origin: string, user: User, isStore: boolean): Promise
       title: shop.storefrontName,
       detail: [
         `Level ${level} ${storeTitleFor(level)}`,
-        shop.followerCount ? `${shop.followerCount.toLocaleString('en-IN')} followers` : null,
+        shop.followerCount ? `${shop.followerCount.toLocaleString('en-IN')} ${shop.followerCount === 1 ? 'follower' : 'followers'}` : null,
         user.sellerTrust.score >= 80 && user.sellerTrust.completedTransactions >= TRUSTED_MIN_ORDERS ? 'Trusted seller' : null,
       ].filter(Boolean).join(' · '),
       protection: true,

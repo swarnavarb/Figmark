@@ -1357,7 +1357,7 @@ function Tally({ card, onComments }: { card: PostCard; onComments: () => void })
     <div className="spost__tally">
       {reactions.total > 0 ? (
         <button type="button" className="spost__reacted" onClick={() => setWho(true)}
-          aria-label={`${reactions.total} reactions. See who reacted`}>
+          aria-label={`${reactions.total} ${reactions.total === 1 ? 'reaction' : 'reactions'}. See who reacted`}>
           <span className="spost__stack">
             {reactions.counts.slice(0, 3).map((entry) => (
               <span key={entry.kind} className="spost__stackitem">{REACTION_META[entry.kind].emoji}</span>

@@ -238,8 +238,13 @@ export function Composer({ onPosted, forum = null }: {
     <Suspense fallback={null}>
       <PostStudio mode="poll" storeId={forum ? null : voice.storeId} storeName={forum ? null : voice.name}
         forumId={forum?.id ?? null} onClose={() => setPolling(false)}
+        // What was typed in the box becomes the poll's question rather than
+        // being left behind, unposted, under the poll.
+        presets={body.trim() ? { text: body.trim() } : undefined}
         onPosted={(post) => {
           setPolling(false);
+          // Posted as the poll: the box it came from is emptied with it.
+          setBody('');
           setParty((count) => count + 1);
           void onPosted(post);
         }} />

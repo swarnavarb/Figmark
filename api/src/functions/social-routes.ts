@@ -3593,9 +3593,13 @@ async function listForums(request: HttpRequest, _context: InvocationContext) {
   const user = await auth.requireAuth(request);
   const repository = await getRepository();
   const forums = await repository.listForums();
+  // Counted from the posts the forum itself shows - the same read, the same
+  // filter - so the list never says 2 for a room that opens with 1. The stored
+  // tally only ever went up: a deleted post, or one in a shop's name that the
+  // room hides, stayed in it.
   const rows = await Promise.all(forums.map(async (forum) => {
-    const [latest] = await withoutShops(await repository.listPosts(forum.id, 5), repository);
-    return forumRow(forum, user.id, latest ?? null);
+    const shown = await withoutShops(await repository.listPosts(forum.id, 100), repository);
+    return { ...forumRow(forum, user.id, shown[0] ?? null), postCount: shown.length };
   }));
   rows.sort((a, b) => Number(b.member) - Number(a.member) || (b.lastPostAt ?? '').localeCompare(a.lastPostAt ?? ''));
   const me = await repository.getUserById(user.id);

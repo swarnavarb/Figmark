@@ -82,7 +82,7 @@ type SharedProfile = Pick<PublicProfile, 'sellerId' | 'isStore' | 'handle' | 'di
  */
 function profileShareSpec(profile: SharedProfile, isMe: boolean): ShareSpec {
   const level = `Level ${profile.levelTag.level} ${profile.levelTag.title}`;
-  const followers = profile.followerCount > 0 ? ` · ${formatCount(profile.followerCount)} followers` : '';
+  const followers = profile.followerCount > 0 ? ` · ${formatCount(profile.followerCount)} ${profile.followerCount === 1 ? 'follower' : 'followers'}` : '';
   if (profile.isStore) {
     return {
       kind: 'shop',

@@ -3425,6 +3425,9 @@ export const api = {
   enableMfa: (code: string) => post<{ recoveryCodes: string[] }>('/me/mfa/enable', { code }),
   disableMfa: (password: string, code: string) => post<{ ok: true }>('/me/mfa/disable', { password, code }),
 
+  /** Changes the password, given the current one. Other devices are signed out; this one stays in. */
+  changePassword: (password: string, newPassword: string) => post<{ ok: true }>('/me/password', { password, newPassword }),
+
   /** The address that downloads everything this account holds, as one JSON file. */
   exportUrl: '/api/me/export',
 

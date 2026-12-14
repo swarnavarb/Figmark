@@ -29,6 +29,9 @@ export function HobbyBoards() {
   const [picking, setPicking] = useState(false);
   const [scope, setScope] = useState<BoardScope>('all');
   const [busy, setBusy] = useState(false);
+  // Bumped by joining or leaving, so the open board is read again even when it
+  // is the one already chosen - or it keeps offering Join to a member.
+  const [stamp, setStamp] = useState(0);
   // `?medal=cat:figures~2026-11` - where the news of a medal opens - shows that medal up close.
   const [params, setParams] = useSearchParams();
   const asked = parseMedalKey(params.get('medal'));
@@ -68,7 +71,7 @@ export function HobbyBoards() {
     setView(null);
     api.board(chosen, season ?? undefined, scope).then((next) => live && setView(next)).catch(() => live && setView(null));
     return () => { live = false; };
-  }, [chosen, season, scope]);
+  }, [chosen, season, scope, stamp]);
 
   async function join(target: { board: string }) {
     setBusy(true);
@@ -78,6 +81,7 @@ export function HobbyBoards() {
       setChosen(joined.id);
       setSeason(null);
       setPicking(false);
+      setStamp((n) => n + 1);
       toast(`You are on the ${joined.label} board.`, 'ok');
     } catch (err) {
       toast(err instanceof ApiRequestError ? err.message : 'Could not join that board.', 'error');
@@ -93,6 +97,7 @@ export function HobbyBoards() {
       await loadList();
       if (chosen === board) setChosen(boards[0] ?? null);
       if (boards.length === 0) setPicking(true);
+      setStamp((n) => n + 1);
     } catch (err) {
       toast(err instanceof ApiRequestError ? err.message : 'Could not leave that board.', 'error');
     } finally {
@@ -170,6 +175,13 @@ export function HobbyBoards() {
   );
 }
 
+/** Who has joined, from the reader's side: never "1 joined" when that one is you. */
+function membersWords(members: number, joined: boolean): string {
+  if (joined && members <= 1) return 'just you so far';
+  if (joined) return `you and ${members - 1} other${members - 1 === 1 ? '' : 's'}`;
+  return `${members} joined`;
+}
+
 function daysLeft(endsAt: string): string {
   const days = Math.ceil((Date.parse(endsAt) - Date.now()) / 86_400_000);
   return days <= 1 ? 'ends today' : `${days} days left`;
@@ -195,7 +207,7 @@ function Standings({ view, onLeave, onSeason, onJoin, busy, canJoin, scope, onSc
       <div className="qboards__head">
         <b>{view.board.glyph} {view.board.label}</b>
         <span className="faint">
-          Monthly season · {seasonLabel(view.season)} · {current ? daysLeft(view.endsAt) : 'final'} · {view.board.members} joined
+          Monthly season · {seasonLabel(view.season)} · {current ? daysLeft(view.endsAt) : 'final'} · {membersWords(view.board.members, view.joined)}
         </span>
         {!current && <button type="button" className="btn btn--sm btn--quiet" onClick={() => onSeason(null)}>This month</button>}
         {view.joined
@@ -222,7 +234,9 @@ function Standings({ view, onLeave, onSeason, onJoin, busy, canJoin, scope, onSc
         <p className="faint" style={{ margin: 0 }}>
           {view.scope === 'following'
             ? 'Nobody you follow has scored on this board this month. Follow other collectors to race them here.'
-            : 'Nobody has scored this month yet. An order in this hobby that arrives, a collection piece or a post about it puts you on the board.'}
+            : view.joined
+              ? `You're in. Nobody has scored points yet this month${view.board.members > 1 ? ', you or the others' : ''} - an order in this hobby that arrives, a collection piece or a post about it puts you on the standings.`
+              : 'Nobody has scored this month yet. An order in this hobby that arrives, a collection piece or a post about it puts you on the standings.'}
         </p>
       ) : (
         <ol className="qleaders">

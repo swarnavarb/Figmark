@@ -420,6 +420,8 @@ function TermsField({ value, onChange }: { value: string; onChange: (value: stri
 /** What a studio can open already set up with. */
 export type StudioPresets = {
   stock?: boolean; prize?: boolean; spread?: SpreadAbout; spreadAmounts?: DriveAmounts;
+  /** Words already typed somewhere else - the feed's post box - to start the text from. */
+  text?: string;
   /** An item not yet published: the drive is handed back rather than posted, and started once the item is live. */
   spreadLater?: (body: NewPost) => void;
 };
@@ -451,7 +453,7 @@ export function PostStudio({
   const [mode, setMode] = useState<StudioMode>(figmark ? 'contest' : (start === 'contest' || start === 'guess' || start === 'spread') && !asShop ? 'photo' : start);
   const draft = useDraftPhotos();
   const { photos } = draft;
-  const [text, setText] = useState('');
+  const [text, setText] = useState(presets.text ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const files = useRef<HTMLInputElement | null>(null);

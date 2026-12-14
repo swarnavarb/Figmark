@@ -458,6 +458,40 @@ export class MockAuthProvider implements AuthService {
   }
 
   /**
+   * Changes the password of a signed-in account, given the current one.
+   *
+   * Every other session ends, as on a reset - a change is often made because
+   * somebody else may know the old one - and this device gets a fresh session
+   * so its owner stays signed in.
+   */
+  async changePassword(userId: string, current: string, next: string): Promise<LoginResponse> {
+    this.requireSigningKey();
+    const user = await this.repository.getUserById(userId);
+    if (!user || user.suspended) throw AuthError.accountMissing();
+    if (!(await this.passwordMatches(userId, current))) {
+      throw new AuthError(403, 'wrong_password', 'That is not your current password.');
+    }
+    if (current === next) throw new AuthError(400, 'invalid_password', 'Choose a password different from the one you have now.');
+    const weak = await passwordProblem(next, {
+      email: user.email, username: user.username ?? undefined, displayName: user.displayName,
+    }, { breachCheck: config.passwordBreachCheck });
+    if (weak) throw new AuthError(400, 'invalid_password', weak);
+    user.passwordHash = await hashPasswordAsync(next);
+    user.sessionsValidAfter = new Date().toISOString();
+    user.updatedAt = new Date().toISOString();
+    await this.repository.updateUser(user);
+
+    const principal = toAuthUser(user);
+    const { token, expiresAt } = createSessionToken(
+      user.id,
+      this.sessionSecret,
+      this.sessionTtlSeconds,
+      this.storeIsEphemeral ? principal : undefined,
+    );
+    return { user: principal, token, expiresAt: expiresAt.toISOString() };
+  }
+
+  /**
    * Sets a new password with an emailed code, and signs in with it.
    *
    * Every other session ends: whoever made the reset necessary may be signed

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { useNow } from '../clock';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { countryFlag } from '@shared/countries';
 import { ApiRequestError, api, lastRead, type DropCardData, type FillingLot } from '../api';
 import { watchOnScreen } from '../pauseOffscreen';
@@ -362,6 +362,12 @@ function Plane() {
 const DROP_EVERY = 2600;
 /** How fast the belt runs on its own, in px a second. */
 const BELT_SPEED = 34;
+/**
+ * Fewest lots that make a moving belt. Under it the loop could only be filled
+ * by showing the same few lots again and again - four lots read as sixteen -
+ * so they sit still in one row instead, each once.
+ */
+const BELT_MIN_LOTS = 6;
 
 /**
  * Lots filling up: shared shipments still taking orders, busiest first,
@@ -378,13 +384,15 @@ export function FillingBoxes({ lots }: { lots: FillingLot[] }) {
   const drag = useRef<{ x: number; from: number; moved: boolean } | null>(null);
   const dragged = useRef(false);
   // Live, so flipping the switch in the profile menu stops or starts the belt at once.
-  const still = useReducedMotion();
+  const reduced = useReducedMotion();
+  const still = reduced || lots.length < BELT_MIN_LOTS;
+  const navigate = useNavigate();
 
   useEffect(() => {
-    if (lots.length === 0 || still) return undefined;
+    if (lots.length === 0 || reduced) return undefined;
     const timer = window.setInterval(() => setTick((n) => n + 1), DROP_EVERY);
     return () => window.clearInterval(timer);
-  }, [lots.length, still]);
+  }, [lots.length, reduced]);
 
   useEffect(() => {
     const belt = run.current;
@@ -421,10 +429,9 @@ export function FillingBoxes({ lots }: { lots: FillingLot[] }) {
   }, [lots.length, still]);
 
   if (lots.length === 0) return null;
-  // Enough boxes to cover a wide screen, then the lot again so the loop has no seam.
-  let line = lots;
-  while (line.length < 6) line = [...line, ...lots];
-  const loop = still ? lots : [...line, ...line];
+  // A moving belt shows its lots twice over, so the loop has no seam; the
+  // second run is only scenery, hidden from screen readers and the keyboard.
+  const loop = still ? lots : [...lots, ...lots];
 
   const grab = (event: PointerEvent<HTMLDivElement>) => {
     if (still || (event.pointerType === 'mouse' && event.button !== 0)) return;
@@ -462,7 +469,7 @@ export function FillingBoxes({ lots }: { lots: FillingLot[] }) {
           <small>Open lots getting filled. Contact the store to include yours</small>
         </span>
       </header>
-      <div className="belt" onPointerDown={grab} onPointerMove={slide} onPointerUp={letGo} onPointerCancel={letGo}
+      <div className={`belt${still ? ' belt--still' : ''}`} onPointerDown={grab} onPointerMove={slide} onPointerUp={letGo} onPointerCancel={letGo}
         onPointerEnter={(event) => { if (event.pointerType === 'mouse') hover.current = true; }}
         onPointerLeave={(event) => { hover.current = false; if (event.pointerType === 'mouse') letGo(); }}
         onClickCapture={(event) => {
@@ -477,11 +484,9 @@ export function FillingBoxes({ lots }: { lots: FillingLot[] }) {
             const echo = n >= lots.length;
             const item = lot.listings.length ? lot.listings[(tick + n) % lot.listings.length] : null;
             const route = lane(lot);
-            return (
-              <Link key={n} to={lot.shop.handle ? `/${lot.shop.handle}` : `/listing/${lot.listings[0]?.id ?? ''}`}
-                className="crate" draggable={false}
-                aria-hidden={echo || undefined} tabIndex={echo ? -1 : undefined}
-                aria-label={echo ? undefined : `${lot.shop.name}: ${lot.name}, ${lot.people} ${lot.people === 1 ? 'person' : 'people'} in`}>
+            const to = lot.shop.handle ? `/${lot.shop.handle}` : `/listing/${lot.listings[0]?.id ?? ''}`;
+            const inside = (
+              <>
                 <span key={tick} className="crate__carton" style={{ ['--d' as string]: `${(n % 6) * 0.22}s` }}>
                   <span className="crate__mouth" />
                   {item && (
@@ -495,6 +500,16 @@ export function FillingBoxes({ lots }: { lots: FillingLot[] }) {
                   </span>
                 </span>
                 <span className="crate__shop">{lot.shop.name}</span>
+              </>
+            );
+            // The repeat is not a link: a pointer can still open it, but
+            // nothing reads or tabs to it, so each lot is announced once.
+            return echo ? (
+              <div key={n} className="crate" aria-hidden="true" onClick={() => navigate(to)}>{inside}</div>
+            ) : (
+              <Link key={n} to={to} className="crate" draggable={false}
+                aria-label={`${lot.shop.name}: ${lot.name}, ${lot.people} ${lot.people === 1 ? 'person' : 'people'} in`}>
+                {inside}
               </Link>
             );
           })}

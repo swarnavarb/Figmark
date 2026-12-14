@@ -637,9 +637,12 @@ function CustomerSheet({ buyerId, shop, asStore, onClose }: { buyerId: string; s
             <section className="stack">
               <h3>Takes part <span className="probadge">PRO</span></h3>
               <p className="muted">
-                {[['votes', 'votes'], ['comments', 'comments'], ['entries', 'contest entries'], ['guesses', 'guesses'], ['reactions', 'reactions']]
+                {[['votes', 'vote', 'votes'], ['comments', 'comment', 'comments'], ['entries', 'contest entry', 'contest entries'], ['guesses', 'guess', 'guesses'], ['reactions', 'reaction', 'reactions']]
                   .filter(([key]) => (data.engagement as unknown as Record<string, number>)[key!]! > 0)
-                  .map(([key, word]) => `${(data.engagement as unknown as Record<string, number>)[key!]} ${word}`).join(' · ')}
+                  .map(([key, one, many]) => {
+                    const count = (data.engagement as unknown as Record<string, number>)[key!]!;
+                    return `${count} ${count === 1 ? one : many}`;
+                  }).join(' · ')}
                 {' '}on your posts since {formatDate(data.engagement.firstAt)}.
               </p>
             </section>

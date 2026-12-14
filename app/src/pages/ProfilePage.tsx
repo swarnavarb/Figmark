@@ -21,6 +21,7 @@ import { VerifiedChips } from '../components/VerifiedChips';
 import { EarnPill, earnOf } from '../components/Affiliate';
 import { PushCard } from '../components/PushControls';
 import { TwoFactorSettings } from '../components/TwoFactor';
+import { EmailConfirm, PasswordSettings, PhoneNumberSettings, useVerifyStatus } from '../components/AccountSettings';
 import { PictureField, TagInput } from '../components/PageFields';
 import { useDraftUploads } from '../draft-uploads';
 import '../styles/ProfilePage.css';
@@ -101,15 +102,25 @@ export function ProfilePage() {
   }, [user?.username]);
   const setTab = (next: Tab) => setParams({ tab: next }, { replace: true });
   const [tabsRef, stuck, tabsAttach] = useStuck<HTMLDivElement>();
+  const verify = useVerifyStatus();
   const location = useLocation();
   /** Edit profile: the Settings tab, scrolled to, so the tap lands somewhere visible. */
   const editProfile = () => navigate({ search: '?tab=settings', hash: '#settings' }, { replace: true });
 
   // `#settings` (from Edit profile here or on your public page) brings the
-  // settings into view once the tab has rendered.
+  // settings into view once the tab has rendered; `#phone`, `#notifications`
+  // and `#password` (from Quests and elsewhere) bring their own section.
   useEffect(() => {
-    if (tab !== 'settings' || location.hash !== '#settings') return;
-    requestAnimationFrame(() => document.getElementById('settings')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    if (tab !== 'settings' || !location.hash) return;
+    const id = location.hash.slice(1);
+    // The section may render a moment after the tab: try again briefly.
+    let tries = 0;
+    const find = () => {
+      const target = document.getElementById(id);
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      else if (++tries < 20) window.setTimeout(find, 100);
+    };
+    requestAnimationFrame(find);
   }, [tab, location.hash, location.key]);
 
   useEffect(() => {
@@ -214,10 +225,6 @@ export function ProfilePage() {
         </div>
       </div>
 
-      {/* Notifications for this device, with a test, so "am I getting
-          them?" has an answer on the spot. */}
-      <PushCard />
-
       {/* Something with money on it and a person waiting. Above the tabs,
           because it is the reason to have opened this page at all. */}
       {data && waitingOn(data, user.id).length > 0 && (
@@ -276,8 +283,15 @@ export function ProfilePage() {
         <>
           <MyPageSettings />
           <UsernameSettings />
-          <EmailSettings />
+          <EmailSettings verify={verify} />
+          <PhoneNumberSettings status={verify.status} />
+          <PasswordSettings />
           <TwoFactorSettings />
+          {/* Notifications for this device and what reaches it, with a test,
+              so "am I getting them?" has an answer on the spot. */}
+          <div id="notifications" style={{ marginTop: 18, maxWidth: 560, scrollMarginTop: 80 }}>
+            <PushCard />
+          </div>
           <DisplaySettings />
           <BlockedList />
           {user.sellerProfile && <RestrictedList />}
@@ -377,7 +391,7 @@ export function ProfilePage() {
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div className="card__title">{seller.storefrontName}</div>
                 <LevelChip tag={seller.level} />
-                <span className="faint">{seller.dispatchRegion} · {seller.followerCount} followers</span>
+                <span className="faint">{seller.dispatchRegion} · {seller.followerCount} {seller.followerCount === 1 ? 'follower' : 'followers'}</span>
               </div>
               <TrustBadge score={seller.trustScore} tier={seller.tier} />
             </article>
@@ -784,7 +798,7 @@ function DeleteAccount() {
  * Moving the account to another email. A code goes to the new address and
  * nothing changes until it comes back; the old address is told afterwards.
  */
-function EmailSettings() {
+function EmailSettings({ verify }: { verify: ReturnType<typeof useVerifyStatus> }) {
   const { user, refresh } = useSession();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -820,6 +834,7 @@ function EmailSettings() {
       await api.confirmEmailChange(code);
       await refresh();
       setFlash(`Your email is now ${sentTo}.`);
+      void verify.reload();
       setSentTo(null);
       setEmail('');
       setCode('');
@@ -834,6 +849,7 @@ function EmailSettings() {
     <section className="card card--pad stack" style={{ marginTop: 18, maxWidth: 560 }}>
       <span className="card__title">Your email</span>
       <p className="faint" style={{ margin: 0 }}>Now <b>{user.email}</b>. Sign-in, reset codes and receipts go here.</p>
+      <EmailConfirm status={verify.status} onChanged={verify.setStatus} />
       {sentTo === null ? (
         <form className="form" onSubmit={start}>
           <label className="field">

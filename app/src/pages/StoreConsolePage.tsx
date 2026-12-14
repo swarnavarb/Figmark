@@ -23,7 +23,7 @@ import { useSession } from '../session';
 import { BackLink } from '../components/ScrollManager';
 import { WorkSwitcher } from '../components/WorkSwitcher';
 import { EmptyState, ErrorNotice, Icon } from '../components/ui';
-import { formatDate, formatMoney, formatWeight, timeAgo } from '../format';
+import { formatDate, formatMoney, formatWeight, plural, timeAgo } from '../format';
 import { MoneyInput, Picture, StatTile, StatusPill, StoreCover, StoreMark, accentStyle } from '../components/StoreKit';
 import {
   BasicsSection, BusinessSection, CoverSection, ExtrasSection, LanesSection, MenuSection, PaymentTermsSection, PortfolioSection,
@@ -307,7 +307,7 @@ function InsightsPanel({ kind, ownerId }: { kind: StoreKind; ownerId: string }) 
       </section>
 
       <section className="sc-rank">
-        <h3>On Social <span className="faint">· {audience.followers} followers · {audience.posts} posts · {audience.reactions} reactions · {audience.comments} comments</span></h3>
+        <h3>On Social <span className="faint">· {plural(audience.followers, 'follower')} · {plural(audience.posts, 'post')} · {plural(audience.reactions, 'reaction')} · {plural(audience.comments, 'comment')}</span></h3>
         {audience.best.length === 0 ? <p className="faint">Post from the + button to reach your followers and Discover.</p> : (
           <ol>
             {audience.best.map((post) => (
