@@ -36,7 +36,7 @@ import { BackBar, scrollToTopOf } from '../components/ScrollManager';
 import { RarityRibbon, XpBar } from '../components/Quest';
 import { ShipmentChip, StatusBanner, sellerStatus } from '../components/OrderStatus';
 import { LBox, OptionTiles } from '../components/ListingForm';
-import { MAX_LISTING_DRAFTS, draftDaysLeft, draftExpiryWords, type PostTemplate } from '@shared/templates';
+import { MAX_IMPORTED_DRAFTS, MAX_LISTING_DRAFTS, draftDaysLeft, draftExpiryWords, type PostTemplate } from '@shared/templates';
 import type { CardButton } from '@shared/buttons';
 import { ReceivedDialog } from '../components/ReceivedDialog';
 import { SALES_NEWS_EVENT } from '../components/Notifications';
@@ -202,6 +202,13 @@ const GROUP_TABS: { id: Exclude<Group, 'settings'>; label: string; icon: IconNam
   { id: 'grow', label: 'Grow', icon: 'rising' },
   { id: 'insights', label: 'Insights', icon: 'spark' },
 ];
+
+/** The tabs every shop needs from day one; the rest wait behind "More tools" until opened once. */
+const CORE_GROUPS: Group[] = ['items', 'orders'];
+const MORE_TOOLS_KEY = 'figmark:more-tools';
+function readMoreTools(id: string): boolean {
+  try { return localStorage.getItem(`${MORE_TOOLS_KEY}:${id}`) === '1'; } catch { return false; }
+}
 
 function groupOf(section: Section): Group {
   return (Object.entries(SECTION_GROUPS) as [Group, Section[]][]).find(([, ids]) => ids.includes(section))?.[0] ?? 'items';
@@ -399,7 +406,7 @@ function ShopConsole({ store, onChanged }: { store: StoreAccess; onChanged: () =
       // A sub-view belongs to the tab it was opened in, and so does an order
       // waiting to be filed into a lot about to be opened, an open lot, and
       // a list's search and filters.
-      for (const key of ['view', 'file', 'lot', 'show', 'state', 'customer', 'edit', 'shelf', 'find', 'q', 'sort', 'focus']) copy.delete(key);
+      for (const key of ['view', 'file', 'lot', 'show', 'state', 'customer', 'edit', 'shelf', 'find', 'q', 'sort', 'focus', 'import']) copy.delete(key);
       for (const [key, value] of Object.entries(extra)) copy.set(key, value);
       return copy;
     }, { replace: true });
@@ -438,7 +445,22 @@ function ShopConsole({ store, onChanged }: { store: StoreAccess; onChanged: () =
     if (tabs && tabs.getBoundingClientRect().top < header) scrollToTopOf(tabs);
   }, [active, navigationType]);
   const chips = active ? visible.filter((entry) => SECTION_GROUPS[groupOf(active)].includes(entry.id)) : [];
-  const groups = GROUP_TABS.filter((group) => visible.some((entry) => SECTION_GROUPS[group.id].includes(entry.id)));
+  const { data, failed } = useSellData(store.ownerId, active);
+  /** A shop already trading - orders, shipments or followers - keeps every tab out from the start. */
+  const established = Boolean(data && ((data.orders && (data.orders.open + data.orders.delivered30) > 0)
+    || (data.shipments && (data.shipments.open + data.shipments.done) > 0) || (data.shop && data.shop.followers >= 20)));
+  const allGroups = GROUP_TABS.filter((group) => visible.some((entry) => SECTION_GROUPS[group.id].includes(entry.id)));
+  /* A new shop starts on the basics - Listings and Orders - with Shipments,
+     Grow and Insights one tap away under "More tools". Opened once, they stay
+     out for good on this device; a link straight into one opens them too. */
+  const [moreTools, setMoreTools] = useState(() => !store.isOwner || readMoreTools(store.ownerId));
+  const showAllTabs = moreTools || established || (activeGroup !== null && activeGroup !== 'settings' && !CORE_GROUPS.includes(activeGroup));
+  const groups = showAllTabs ? allGroups : allGroups.filter((group) => CORE_GROUPS.includes(group.id));
+  const hiddenTabs = allGroups.length - groups.length;
+  const openMoreTools = () => {
+    setMoreTools(true);
+    try { localStorage.setItem(`${MORE_TOOLS_KEY}:${store.ownerId}`, '1'); } catch { /* Lasts for this visit. */ }
+  };
   const hasSettings = visible.some((entry) => SECTION_GROUPS.settings.includes(entry.id));
   const openGroup = (group: Group) => {
     const first = visible.find((entry) => SECTION_GROUPS[group].includes(entry.id));
@@ -451,7 +473,6 @@ function ShopConsole({ store, onChanged }: { store: StoreAccess; onChanged: () =
   // While the coach (Prime) is open, its Needs attention says all this; "Needs you" steps aside, and comes back if Prime lapses.
   const coachShown = canList || isAdmin;
   const coachOpen = usePrime(store.ownerId)?.open === true && coachShown;
-  const { data, failed } = useSellData(store.ownerId, active);
 
   return (
     <ShopBase.Provider value={base}>
@@ -488,11 +509,21 @@ function ShopConsole({ store, onChanged }: { store: StoreAccess; onChanged: () =
             <Link to={`/sell?store=${encodeURIComponent(store.ownerId)}`} className="btn shophead__btn">
               <Icon name="plus" size={16} /> List an item
             </Link>
-            <Link to={dropLocked ? '/pro' : `/shop/power-sale?store=${encodeURIComponent(store.ownerId)}`}
+            <Link to={dropLocked ? '/pro?for=powerSale' : `/shop/power-sale?store=${encodeURIComponent(store.ownerId)}`}
               className="btn shophead__btn shophead__drop"
               title={dropLocked ? 'Live drops are part of Pro' : 'Start a live drop'}>
               <span aria-hidden="true">⚡️</span> Live Drop <ProBadge title="Part of Pro" />
             </Link>
+            {/* The two quicker ways to list, beside the button they speed up -
+                not behind the settings gear and a shelf's small link. */}
+            <span className="shophead__more">
+              <button type="button" className="linkbtn" onClick={() => { setSection('templates'); jumpToShopTabs(); }}>
+                <Icon name="spark" size={14} /> Quick fills
+              </button>
+              <button type="button" className="linkbtn" onClick={() => { setSection('items', { import: '1' }); jumpToShopTabs(); }}>
+                <Icon name="plus" size={14} /> Import a spreadsheet
+              </button>
+            </span>
           </div>
         )}
       </header>
@@ -511,6 +542,13 @@ function ShopConsole({ store, onChanged }: { store: StoreAccess; onChanged: () =
             <span>{group.label}</span>
           </button>
         ))}
+        {hiddenTabs > 0 && (
+          <button type="button" className="selltab selltab--more" onClick={openMoreTools}
+            title="Shipments, Grow and Insights">
+            <Icon name="plus" size={17} />
+            <span>More tools</span>
+          </button>
+        )}
       </nav>
 
       {active && chips.length > 1 && (
@@ -1549,10 +1587,16 @@ function MyItems({ store }: { store: StoreAccess }) {
   const [bulkPct, setBulkPct] = useState('');
   const [bulkError, setBulkError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
+  // Opened from the shop header's "Import a spreadsheet".
+  useEffect(() => {
+    if (params.get('import') !== '1') return;
+    setImporting(true);
+    setParams((current) => { const copy = new URLSearchParams(current); copy.delete('import'); return copy; }, { replace: true });
+  }, [params, setParams]);
 
   const load = useCallback(() => {
     void api
-      .myListings(store.ownerId)
+      .myListings(store.ownerId, { deals: true })
       .then(setData)
       .catch((err: unknown) =>
         setError(err instanceof ApiRequestError ? err.message : 'Could not load your listings.'),
@@ -1758,7 +1802,8 @@ function MyItems({ store }: { store: StoreAccess }) {
         ) : (
           <div className="draftlist">
             <p className="draftlist__note faint">
-              {drafts.length} of {MAX_LISTING_DRAFTS} drafts used. Each draft, with its photos, is deleted for good 3 months after you start it.
+              {drafts.filter((draft) => !draft.imported).length} of {MAX_LISTING_DRAFTS} drafts used
+              {drafts.some((draft) => draft.imported) && <>, and {drafts.filter((draft) => draft.imported).length} of {MAX_IMPORTED_DRAFTS} imported from a spreadsheet</>}. Each draft, with its photos, is deleted for good 3 months after you start it.
             </p>
             {shownDrafts.map((draft) => (
               <div key={draft.id} className="draftrow">
@@ -1832,7 +1877,7 @@ function MyItems({ store }: { store: StoreAccess }) {
           onSaved={() => { setEditing(null); load(); }} />
       )}
       {importing && (
-        <ImportListings store={store} onClose={() => setImporting(false)}
+        <ImportListings store={store} importedNow={(drafts ?? []).filter((draft) => draft.imported).length} onClose={() => setImporting(false)}
           onDone={(made) => {
             setImporting(false);
             setNotice(`${made === 1 ? '1 draft' : `${made} drafts`} made. Add photos to each and publish.`);
@@ -1889,7 +1934,7 @@ function readSheet(text: string): { rows: ImportRow[]; problem: string | null } 
   return { rows, problem: rows.length === 0 ? 'No row has a title.' : null };
 }
 
-const IMPORT_MAX = 40;
+const IMPORT_MAX = MAX_IMPORTED_DRAFTS;
 const IMPORT_SAMPLE = 'title,price,category,quantity,tags\n"1/7 scale figure, sealed",1450,Figures,3,"resin, sealed"';
 
 /**
@@ -1900,12 +1945,19 @@ const IMPORT_SAMPLE = 'title,price,category,quantity,tags\n"1/7 scale figure, se
  * needs its photos and its category's own answers, and those are added on the
  * listing form, one tap from the Drafts shelf.
  */
-function ImportListings({ store, onClose, onDone }: { store: StoreAccess; onClose: () => void; onDone: (made: number) => void }) {
+function ImportListings({ store, importedNow, onClose, onDone }: {
+  store: StoreAccess;
+  /** Imported drafts the shop already has: the allowance left is what this import can make. */
+  importedNow: number;
+  onClose: () => void;
+  onDone: (made: number) => void;
+}) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { rows, problem } = useMemo(() => readSheet(text), [text]);
-  const taking = rows.slice(0, IMPORT_MAX);
+  const room = Math.max(0, IMPORT_MAX - importedNow);
+  const taking = rows.slice(0, room);
 
   async function make() {
     setBusy(true);
@@ -1917,7 +1969,7 @@ function ImportListings({ store, onClose, onDone }: { store: StoreAccess; onClos
           title: row.title, price: row.price, description: row.description, tags: row.tags,
           ...(row.category ? { category: row.category } : {}),
           ...(row.quantity ? { terms: { quantityMode: 'fixed', quantity: row.quantity } } : {}),
-        }, null, store.ownerId);
+        }, null, store.ownerId, true);
         made += 1;
       }
       onDone(made);
@@ -1933,6 +1985,8 @@ function ImportListings({ store, onClose, onDone }: { store: StoreAccess; onClos
         <p className="muted">
           Paste rows from a sheet, or choose a .csv file. The first row names the columns: <b>title</b>, and any of
           price, category, quantity, description, tags. Each row becomes a draft to add photos to and publish.
+          Imports do not use up your {MAX_LISTING_DRAFTS} drafts: up to {IMPORT_MAX} imported drafts can wait at once
+          {importedNow > 0 ? <> ({room} {room === 1 ? 'place' : 'places'} left)</> : null}.
         </p>
         <textarea rows={7} value={text} placeholder={IMPORT_SAMPLE} aria-label="Spreadsheet rows"
           onChange={(event) => setText(event.target.value)} />
@@ -1951,7 +2005,7 @@ function ImportListings({ store, onClose, onDone }: { store: StoreAccess; onClos
               </span>
             ))}
             {taking.length > 5 && <span className="faint">and {taking.length - 5} more</span>}
-            {rows.length > IMPORT_MAX && <span className="field__hint">Only the first {IMPORT_MAX} rows are taken at a time.</span>}
+            {rows.length > room && <span className="field__hint">Only the first {room} rows are taken now. Publish some imported drafts to make room for the rest.</span>}
           </div>
         )}
         {error && <ErrorNotice message={error} />}
@@ -1998,6 +2052,7 @@ function ShelfCard({ listing, onEdit, onOpenLot, picked, onPick }: {
           ? <span className="qsticker-tag qsticker-tag--drop">Expired</span>
           : listing.status === 'sold_out'
             ? <span className="qsticker-tag qsticker-tag--drop">Sold out</span>
+            : listing.privateFor ? <span className="qsticker-tag">🤝 Private deal</span>
             : isTakingBookings(listing.preOrder) && <span className="qsticker-tag">Pre-order</span>}
         <DropTag on={listing.channelDrop} />
       </Thumb>
@@ -3406,7 +3461,12 @@ function TemplatesPanel({ store }: { store: StoreAccess }) {
         store={store}
         template={editing === 'new' ? null : editing}
         onCancel={() => setEditing(null)}
-        onSaved={() => { setEditing(null); void load(); }}
+        onSaved={(saved) => {
+          // In the list at once: waiting for the re-read showed "No quick fills yet" for a few seconds.
+          setTemplates((current) => current && [saved, ...current.filter((row) => row.id !== saved.id)]);
+          setEditing(null);
+          void load();
+        }}
       />
     );
   }
@@ -3483,7 +3543,7 @@ function TemplateForm({ store, template, onCancel, onSaved }: {
   store: StoreAccess;
   template: PostTemplate | null;
   onCancel: () => void;
-  onSaved: () => void;
+  onSaved: (saved: PostTemplate) => void;
 }) {
   const [name, setName] = useState(template?.name ?? '');
   const [category, setCategory] = useState(canonicalCategory(template?.category) ?? CATEGORIES[0]!);
@@ -3511,7 +3571,7 @@ function TemplateForm({ store, template, onCancel, onSaved }: {
     setBusy(true);
     setError(null);
     try {
-      await api.saveTemplate({
+      const { template: saved } = await api.saveTemplate({
         ...(template ? { id: template.id } : {}),
         name: name.trim(),
         category,
@@ -3524,7 +3584,7 @@ function TemplateForm({ store, template, onCancel, onSaved }: {
         // One buyer taking several is a live drop's question; kept as it was.
         terms: { ...termsToTemplate(terms), allowMultiple: template?.terms?.allowMultiple ?? false },
       }, store.ownerId);
-      onSaved();
+      onSaved(saved);
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
     } finally {

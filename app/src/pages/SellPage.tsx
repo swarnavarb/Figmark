@@ -28,14 +28,14 @@ import { formatDate, formatMoney } from '../format';
 import { useSession } from '../session';
 import { useShopDays } from '../components/StepDays';
 import {
-  AdvanceStrip, DealClock, EtaFields, TermsFields, etaOf, shippingMinorOf, termsBody, termsDraft, termsFromTemplate, termsProblem, thenPriceProblem,
+  AdvanceStrip, DealClock, EtaFields, TermsFields, type TermsDraft, etaOf, shippingMinorOf, termsBody, termsDraft, termsFromTemplate, termsProblem, thenPriceProblem,
 } from '../components/Buy';
 import { NOT_ON_PRE_ORDER, PRE_ORDER_REFUSES, shippingOfferClash } from '@shared/offers';
 import { monthIso, releaseProblem } from '@shared/preorder';
 import { etaLabel } from '@shared/delivery-eta';
 import { DEAL_DEFAULT_HOURS } from '@shared/deals';
 import {
-  LBox, OptionTiles, PreOrderBox, ToggleRow, isoInDays, showOffers, showPreOrderSwitch, type Shape,
+  LBox, OptionTiles, PreOrderBox, ToggleRow, isoInDays, showOffers, type Shape,
 } from '../components/ListingForm';
 import { RarityRibbon } from '../components/Quest';
 import { CostSheetField, type CostSheetDraft } from '../components/CostSheetField';
@@ -195,10 +195,18 @@ function writePending(draft: SellDraft) {
 }
 
 /** Where the item is, which decides whether it travels in a lot at all. */
-const WHERE_OPTIONS: { id: 'in_hand' | 'import'; icon: string; title: string; note: string }[] = [
+type Where = 'in_hand' | 'import' | 'preorder';
+const WHERE_OPTIONS: { id: Where; icon: string; title: string; note: string }[] = [
   { id: 'in_hand', icon: '🏠', title: 'In hand', note: 'On your shelf, ready to ship' },
   { id: 'import', icon: '✈️', title: 'Importing', note: 'Coming in from abroad' },
+  { id: 'preorder', icon: '📅', title: 'Pre-order', note: 'Buyers book before you order' },
 ];
+
+/** The delivery time to start from when nothing better is known, by how the item comes in. */
+const ETA_FALLBACK: Record<'in_hand' | 'import', { low: number; high: number }> = {
+  in_hand: { low: 3, high: 5 },
+  import: { low: 41, high: 48 },
+};
 
 
 
@@ -355,6 +363,10 @@ function SellForm({ serverDraft, draftMissing }: {
     }
     return draft;
   });
+  /* The delivery time follows "Where is it?", unless the seller typed their own
+     (or a quick fill set one): an import left at "3 to 5 days" promises buyers the wrong date. */
+  const etaTyped = useRef(Boolean(restored?.terms?.etaMin));
+  const [etaMoved, setEtaMoved] = useState<string | null>(null);
   const [shareToChannel, setShareToChannel] = useState(restored?.shareToChannel ?? prefill?.share?.channel ?? true);
   const [shareToFeed, setShareToFeed] = useState(restored?.shareToFeed ?? prefill?.share?.feed ?? true);
   // The Create sheet's "Pre-order" opens this form already set to take them.
@@ -403,7 +415,7 @@ function SellForm({ serverDraft, draftMissing }: {
      that had picked one comes back as an import waiting for its orders. */
   const [shape, setShape] = useState<Shape>(restored?.shape === 'lot' ? 'waiting' : restored?.shape ?? 'single');
   /** Everything past the basics, folded until asked for. */
-  const [more, setMore] = useState(() => Boolean(restored?.preOrderMode || askedPreOrder || prefill?.costSheet || prefill?.quantity));
+  const [more, setMore] = useState(() => Boolean(prefill?.costSheet || prefill?.quantity));
   /* The listing this form already made, when publishing got that far and the
      private-deal message after it did not. Publishing again then only retries
      the message, rather than making a second copy of the item. */
@@ -605,6 +617,7 @@ function SellForm({ serverDraft, draftMissing }: {
     // Advance, expiry, shipping, offers and commission, when the template set them.
     // Stock is the item's own, so it is kept as the form has it.
     if (fill.terms && !(initial && prefill)) {
+      if (fill.terms.deliveryEta) { etaTyped.current = true; setEtaMoved(null); }
       setTerms((current) => termsFromTemplate(current, {
         ...fill.terms!, quantityMode: current.quantityMode, quantity: Number(current.quantity) || 1,
       }));
@@ -692,7 +705,7 @@ function SellForm({ serverDraft, draftMissing }: {
   // The lot is the answer: in one means import, out of one means in hand.
   const effectiveSourcing: Sourcing = shape === 'single' ? 'in_hand' : 'import';
   const eta = (
-    <EtaFields value={terms} onChange={setTerms} suggest={shopDays?.delivery[effectiveSourcing] ?? null} sourcing={effectiveSourcing}
+    <EtaFields value={terms} onChange={setTermsTyped} suggest={shopDays?.delivery[effectiveSourcing] ?? null} sourcing={effectiveSourcing}
       inPreOrder={preOrdering} />
   );
   const chosenTemplate = templates.find((row) => row.id === templateId) ?? null;
@@ -700,16 +713,28 @@ function SellForm({ serverDraft, draftMissing }: {
   const quickFill = Boolean(chosenTemplate);
   const verified = Boolean(user?.capabilities.canSell);
 
-  /** Where it is, as one answer. An import waits for its orders to be filed into a lot. */
-  const where: 'in_hand' | 'import' = shape === 'single' ? 'in_hand' : 'import';
-  function pickWhere(next: 'in_hand' | 'import') {
+  /** Where it is, as one answer. An import waits for its orders to be filed into a lot; a pre-order is an import booked first. */
+  const where: Where = preOrdering ? 'preorder' : shape === 'single' ? 'in_hand' : 'import';
+  function etaFor(sourcing: 'in_hand' | 'import') {
+    return shopDays?.delivery[sourcing] ?? ETA_FALLBACK[sourcing];
+  }
+  function pickWhere(next: Where) {
     setShape(next === 'in_hand' ? 'single' : 'waiting');
+    if (!deal) setPreOrderMode(next === 'preorder');
+    const sourcing = next === 'in_hand' ? 'in_hand' : 'import';
+    if (etaTyped.current || sourcing === effectiveSourcing) return;
+    const range = etaFor(sourcing);
+    setTerms((current) => ({ ...current, etaMin: String(range.low), etaMax: String(range.high) }));
+    setEtaMoved(`Delivery time set to ${range.low}–${range.high} days${next === 'preorder' ? ', counted from the release month' : ''}. Change it if you know better.`);
+  }
+  function setTermsTyped(next: TermsDraft) {
+    if (next.etaMin !== terms.etaMin || next.etaMax !== terms.etaMax) { etaTyped.current = true; setEtaMoved(null); }
+    setTerms(next);
   }
 
   /** What is switched on under "More options", said on the fold. */
   function moreSummary(): string[] {
     return [
-      preOrdering ? `Pre-order · ${fillThreshold || 2} bookings` : null,
       terms.advance ? (terms.advanceMode === 'flat' ? `₹${Number(terms.advanceFlat) || 0} advance` : `${Number(terms.advancePercent) || 20}% advance`) : null,
       terms.limited && !deal ? `Ends in ${terms.days} ${Number(terms.days) === 1 ? 'day' : 'days'}` : null,
       terms.affiliate && !deal ? 'Affiliate commission' : null,
@@ -772,9 +797,8 @@ function SellForm({ serverDraft, draftMissing }: {
         document.querySelector<HTMLElement>('.pcs-edit, .pcs-pick')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         return;
       }
-      // A pre-order's delivery time sits in its box, under "More options": open it first.
+      // A pre-order's delivery time sits in its own box, under "Where is it?".
       if (title.trim().length > 2 && etaIssue && preOrdering && priceMinor >= MIN_PRICE_MINOR && priceMinor <= MAX_PRICE_MINOR) {
-        setMore(true);
         requestAnimationFrame(() => document.querySelector<HTMLElement>('#sell-eta input')?.focus());
         return;
       }
@@ -1166,15 +1190,34 @@ function SellForm({ serverDraft, draftMissing }: {
           {/* One question - where is it? An import is not put in a lot here:
               its orders are, from Orders, once people have bought it. */}
           <LBox icon="🚚" title="Where is it?">
-            <OptionTiles label="Where is it?" value={where} onChange={pickWhere} options={WHERE_OPTIONS} />
+            <OptionTiles label="Where is it?" value={where} onChange={pickWhere}
+              options={deal ? WHERE_OPTIONS.filter((option) => option.id !== 'preorder') : WHERE_OPTIONS} />
+            {etaMoved && <p className="field__hint" role="status" style={{ margin: 0 }}>⏱️ {etaMoved}</p>}
             {where === 'import' && (
               <p className="field__hint" style={{ margin: 0 }}>
                 Buyers see it as an import. Once orders come in, add them to a lot from Orders — a pre-order’s bookings go in together, in one go.
               </p>
             )}
             {/* The seller is the one who brings an import in, so this is where a forwarder is some use. */}
-            {where === 'import' && <ServiceNudge kind="forwarder" lead="Need it shipped in? Compare forwarders" />}
+            {where !== 'in_hand' && <ServiceNudge kind="forwarder" lead="Need it shipped in? Compare forwarders" />}
           </LBox>
+
+          {/* A pre-order is an answer to "Where is it?", not an extra under
+              "More options": its rules sit right under the choice. */}
+          {preOrdering && (
+            <PreOrderBox on={preOrderMode} onToggle={(on) => pickWhere(on ? 'preorder' : 'import')}
+              units={fillThreshold} onUnits={setFillThreshold}
+              closes={preOrderDays} onCloses={setPreOrderDays}
+              whenShort={whenShort} onWhenShort={setWhenShort} whenFull={whenFull} onWhenFull={setWhenFull}
+              allowMultiple={allowMultiple} onAllowMultiple={setAllowMultiple}
+              waitlistPayHours={waitlistPayHours} onWaitlistPayHours={setWaitlistPayHours}
+              slipRefund={slipRefund} onSlipRefund={setSlipRefund}
+              release={release} onRelease={setRelease} released={released} onReleased={setReleased}
+              delivery={<div id="sell-eta">{eta}</div>}
+              eta={etaLabel(etaOf(terms))}
+              onShowOffers={() => { setMore(true); requestAnimationFrame(showOffers); }}
+              notice={preOrderDropped ? <p className="notice notice--warn" role="status">{PRE_ORDER_REFUSES} It was taken off this item.</p> : null} />
+          )}
 
           {/* Asked of every item: it is what buyers ask first. A pre-order asks
               it inside its own box instead, next to the release it waits on. */}
@@ -1194,23 +1237,8 @@ function SellForm({ serverDraft, draftMissing }: {
 
           {more && (
             <>
-              {!deal && (
-                <PreOrderBox on={preOrderMode} onToggle={setPreOrderMode}
-                  units={fillThreshold} onUnits={setFillThreshold}
-                  closes={preOrderDays} onCloses={setPreOrderDays}
-                  whenShort={whenShort} onWhenShort={setWhenShort} whenFull={whenFull} onWhenFull={setWhenFull}
-                  allowMultiple={allowMultiple} onAllowMultiple={setAllowMultiple}
-                  waitlistPayHours={waitlistPayHours} onWaitlistPayHours={setWaitlistPayHours}
-                  slipRefund={slipRefund} onSlipRefund={setSlipRefund}
-                  release={release} onRelease={setRelease} released={released} onReleased={setReleased}
-                  delivery={preOrdering ? <div id="sell-eta">{eta}</div> : null}
-                  eta={etaLabel(etaOf(terms))}
-                  onShowOffers={showOffers}
-                  notice={preOrderDropped ? <p className="notice notice--warn" role="status">{PRE_ORDER_REFUSES} It was taken off this item.</p> : null} />
-              )}
-
               <TermsFields value={terms} onChange={setTerms} preOrder={preOrderMode && !deal} privateDeal={Boolean(deal)} priceMinor={priceMinor} withEta={false} withStock={false} cardsAfterPublish={!deal} itemTitle={title.trim()}
-                onShowPreOrder={deal ? undefined : showPreOrderSwitch} />
+                onShowPreOrder={deal ? undefined : () => pickWhere('preorder')} />
 
               {/* Telling people is part of listing, not a second job to remember
                   afterwards. Both on unless the seller says otherwise. */}
@@ -1343,7 +1371,7 @@ function DraftStart({ storeId }: { storeId?: string }) {
   if (!drafts || drafts.length === 0) return null;
   const store = storeId ? `store=${encodeURIComponent(storeId)}&` : '';
   return (
-    <LBox icon="📝" title="Start from a draft" hint={`${drafts.length} of ${MAX_LISTING_DRAFTS} drafts saved. Pick one to carry on, or start fresh below.`}>
+    <LBox icon="📝" title="Start from a draft" hint={`${drafts.filter((draft) => !draft.imported).length} of ${MAX_LISTING_DRAFTS} drafts saved${drafts.some((draft) => draft.imported) ? `, plus ${drafts.filter((draft) => draft.imported).length} imported` : ''}. Pick one to carry on, or start fresh below.`}>
       <div className="draftstart">
         {drafts.map((draft) => (
           <Link key={draft.id} className="draftstart__item" to={`/sell?${store}draft=${encodeURIComponent(draft.id)}`}>

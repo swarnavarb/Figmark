@@ -20,6 +20,10 @@ import '../styles/PendingReviews.css';
 const ASK_AFTER_MS = 3 * 60 * 1000;
 const SEEN_KEY = 'figmark.reviewPromptDay';
 
+/** Asked only at a quiet moment: not over another dialog, and not while the person is tapping or typing. */
+const QUIET_MS = 20 * 1000;
+const RETRY_MS = 60 * 1000;
+
 const today = (): string => new Date().toISOString().slice(0, 10);
 
 function askedToday(): boolean {
@@ -45,16 +49,30 @@ export function PendingReviewsPrompt() {
   useEffect(() => {
     if (!user || askedToday()) return undefined;
     let live = true;
-    const timer = window.setTimeout(() => {
+    /* It used to open on its timer whatever was happening - over a lot the
+       seller had just tapped open. Now it waits for a quiet moment. */
+    let lastActive = Date.now();
+    const touch = () => { lastActive = Date.now(); };
+    window.addEventListener('pointerdown', touch, { passive: true });
+    window.addEventListener('keydown', touch);
+    const busy = () => Date.now() - lastActive < QUIET_MS
+      || Boolean(document.querySelector('[aria-modal="true"], dialog[open]'))
+      || /^\/sell(\/|$)/.test(window.location.pathname);
+    let timer = 0;
+    const ask = () => {
       // Still not asked by another tab in the meantime.
-      if (askedToday()) return;
+      if (!live || askedToday()) return;
+      if (busy()) { timer = window.setTimeout(ask, RETRY_MS); return; }
       void api.pendingReviews().then((result) => {
-        if (live && (result.pending.length > 0 || result.toConfirm.length > 0)) setOwed(result);
+        if (live && !busy() && (result.pending.length > 0 || result.toConfirm.length > 0)) setOwed(result);
       }).catch(() => undefined);
-    }, ASK_AFTER_MS);
+    };
+    timer = window.setTimeout(ask, ASK_AFTER_MS);
     return () => {
       live = false;
       window.clearTimeout(timer);
+      window.removeEventListener('pointerdown', touch);
+      window.removeEventListener('keydown', touch);
     };
   }, [user?.id]);
 

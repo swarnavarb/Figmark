@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { verifiedChecks } from '@shared/verification';
 import { Icon, useDialog } from './ui';
 import { useSession, type VerifyPromptState } from '../session';
@@ -23,6 +23,7 @@ const NUDGE_DISMISSED_KEY = 'figmark:verify-nudge-dismissed';
 
 export function VerifyNudge() {
   const { user } = useSession();
+  const { pathname } = useLocation();
   const [dismissed, setDismissed] = useState(() => {
     try {
       return sessionStorage.getItem(NUDGE_DISMISSED_KEY) === '1';
@@ -31,6 +32,9 @@ export function VerifyNudge() {
     }
   });
   if (!user || dismissed || verifiedChecks(user).email) return null;
+  // The shop screens carry the Start selling list, whose next step is this same
+  // code: one reminder there, not two stacked banners.
+  if (/^\/shop(\/|$)/.test(pathname)) return null;
 
   function dismiss() {
     setDismissed(true);
@@ -64,9 +68,16 @@ const SETUP_FOLDED_KEY = 'figmark.setup.folded';
 
 export function SetupChecklist({ hasStore, onOpenStore }: { hasStore: boolean; onOpenStore?: () => void }) {
   const { user } = useSession();
-  /* Open until the seller folds it; folded stays folded on this device. */
+  /* Open the first time it is seen; folded to one line ("Next: ...") on every
+     visit after, unless the seller opened it again. Their own choice sticks. */
   const [folded, setFolded] = useState(() => {
-    try { return window.localStorage.getItem(SETUP_FOLDED_KEY) === '1'; } catch { return false; }
+    try {
+      const kept = window.localStorage.getItem(SETUP_FOLDED_KEY);
+      if (kept === '1' || kept === '0') return kept === '1';
+      if (kept === 'seen') return true;
+      window.localStorage.setItem(SETUP_FOLDED_KEY, 'seen');
+      return false;
+    } catch { return false; }
   });
   if (!user) return null;
   const fold = (next: boolean) => {
