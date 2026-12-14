@@ -1822,6 +1822,56 @@ async function postSelling(
   return post?.listingId === listingId ? { channelId, postId } : null;
 }
 
+/**
+ * POST /api/orders/{id}/quantity - how many of an item, changed in the cart.
+ *
+ * Only on a checkout (nothing placed, nothing paid), only on an item sold by
+ * count rather than by picked pieces, and never past the stock left. A hold
+ * set aside for the old number no longer fits and is let go.
+ */
+async function setCheckoutQuantity(request: HttpRequest, _context: InvocationContext) {
+  const auth = await getAuthService();
+  const user = await auth.requireCapability(request, ['buy']);
+  const repository = await getRepository();
+
+  const order = await repository.getOrder(request.params.id ?? '');
+  if (!order || order.buyerId !== user.id) return error(404, 'not_found', 'No such order.');
+  if (order.placedAt !== null || order.status !== 'pending_payment') {
+    return error(409, 'placed', 'This order is already placed, so its quantity cannot be changed.');
+  }
+  if (order.pieces?.length) return error(409, 'pieces', 'Pick the items you want on the listing instead.');
+
+  let body: { quantity?: unknown };
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    return error(400, 'invalid_body', 'Request body must be JSON.');
+  }
+  const quantity = body.quantity;
+  if (typeof quantity !== 'number' || !Number.isInteger(quantity) || quantity < 1 || quantity > MAX_ORDER_QUANTITY) {
+    return error(400, 'invalid_quantity', `Quantity must be a whole number from 1 to ${MAX_ORDER_QUANTITY}.`);
+  }
+  const listing = await repository.getListing(order.listingId);
+  if (!listing) return error(404, 'not_found', 'That item is no longer listed.');
+  if (listing.preOrder && await acceptedPlace(repository, listing, user.id)) {
+    return error(409, 'held_spots', 'These spots were accepted off the waitlist as they are, so the number cannot change.');
+  }
+  if (!isMultiple(listing) && quantity > listing.quantityAvailable) {
+    return error(409, 'insufficient_stock', `Only ${listing.quantityAvailable} left.`);
+  }
+  if (quantity === order.quantity) return json(200, { order });
+
+  if (order.stockHold) {
+    await releaseHold(repository, order);
+    order.stockHold = null;
+  }
+  order.quantity = quantity;
+  await repriceCheckout(repository, order, listing);
+  order.hold = { ...order.hold, amountMinor: order.unitPriceMinor * quantity };
+  order.updatedAt = new Date().toISOString();
+  return json(200, { order: await repository.updateOrder(order) });
+}
+
 /** POST /api/orders - buy an in-stock item, or join a group-buy lot. */
 async function createOrder(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
@@ -2728,6 +2778,7 @@ export const addCommentRoute = handler(addComment);
 export const reactToCommentRoute = handler(reactToComment);
 export const toggleFollowRoute = handler(toggleFollow);
 export const createOrderRoute = handler(createOrder);
+export const setCheckoutQuantityRoute = handler(setCheckoutQuantity);
 export const editListingRoute = handler(editListing);
 export const deleteListingRoute = handler(deleteListing);
 export const myActivityRoute = handler(myActivity);
@@ -2758,6 +2809,7 @@ app.http('seller-follow', { ...anon, methods: ['POST'], route: 'sellers/{id}/fol
 app.http('listing-edit', { ...anon, methods: ['POST'], route: 'listings/{id}/edit', handler: editListingRoute });
 app.http('listing-delete', { ...anon, methods: ['POST'], route: 'listings/{id}/delete', handler: deleteListingRoute });
 app.http('order-create', { ...anon, methods: ['POST'], route: 'orders', handler: createOrderRoute });
+app.http('order-quantity', { ...anon, methods: ['POST'], route: 'orders/{id}/quantity', handler: setCheckoutQuantityRoute });
 app.http('pieces-detect', { ...anon, methods: ['POST'], route: 'pieces/detect', handler: detectPiecesRoute });
 app.http('me-activity', { ...anon, methods: ['GET'], route: 'me/activity', handler: myActivityRoute });
 app.http('me-attention', { ...anon, methods: ['GET'], route: 'me/attention', handler: attentionRoute });

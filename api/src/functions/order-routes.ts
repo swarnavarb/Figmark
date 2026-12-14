@@ -33,6 +33,7 @@ import {
   isPlaced,
   isStopped,
   nothingAtStake,
+  disputeOpensAt,
   owedMinor,
   scoreFrom,
   sideOf,
@@ -48,7 +49,8 @@ import { availableManagers, bringUpToDate, feeGst, managerName, pickManager, quo
 import { actorName, gistOf, stars, toWhom } from '../../../shared/notifications.js';
 import { notify, orderNames, storeCrew } from './notify.js';
 import { openDisputeRecord } from './dispute-routes.js';
-import { acceptedPlace, heldCreditMinor, holdStock, placeOrder, preOrderBlock, releaseHold, repriceCheckout, returnKeptCredit, returnSpentStoreCredit, unavailableReason } from './placement.js';
+import { defaultAddress } from '../../../shared/shipping.js';
+import { NO_ADDRESS, acceptedPlace, heldCreditMinor, holdStock, placeOrder, preOrderBlock, releaseHold, repriceCheckout, returnKeptCredit, returnSpentStoreCredit, unavailableReason } from './placement.js';
 import { freedSpots, sellerDecides, slipRefundOpen, preOrderMoneyMoved, reconcilePreOrder, payFromOf } from './preorder.js';
 import { releaseWindow } from '../../../shared/preorder.js';
 import { error, handler, json } from './http.js';
@@ -859,6 +861,8 @@ async function holdForPayment(request: HttpRequest, _context: InvocationContext)
   // A placed order already owns its stock: there is nothing to set aside, only
   // somewhere to send the money.
   if (order.placedAt !== null) return json(200, { until: null, sellerPayment: payment });
+  // Nothing is set aside before there is somewhere to send it.
+  if (!order.shipTo && !defaultAddress((await repository.getUserById(user.id))?.shippingAddresses)) return error(409, 'no_address', NO_ADDRESS);
   const result = await holdStock(repository, order);
   if ('code' in result) {
     const listing = await repository.getListing(order.listingId);
@@ -2021,6 +2025,12 @@ async function flagDispute(request: HttpRequest, _context: InvocationContext) {
     ? body.reasonCode as DisputeReason : 'other';
   if (!body.subject && nothingAtStake(order)) {
     return error(409, 'nothing_at_stake', 'Nothing has been paid or sent on this order yet, so there is nothing to dispute. Message the other side instead.');
+  }
+  // The seller gets a few days after the money is sent to accept, ship or
+  // answer before the order as a whole can be taken to a manager.
+  const opensAt = body.subject ? null : disputeOpensAt(order);
+  if (opensAt) {
+    return error(409, 'too_early', `The seller has until ${new Date(opensAt).toUTCString().slice(5, 16)} to act on this order. If they have not by then, you can raise a dispute. Message them in the meantime.`);
   }
 
   // While buyer protection still holds the money, every complaint about the

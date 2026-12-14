@@ -4,7 +4,7 @@ import { PAYMENT_METHOD_LABELS, allocatePayment } from '@shared/payments';
 import { ApiRequestError, api, type ItemGroup, type MyWaitlistEntry, type QuoteRow, type RequestRow } from '../api';
 import { requestIsOpen } from '@shared/service-work';
 import { QuoteRowCard, RequestRowCard } from '../components/ServiceWorkKit';
-import { BuyerLotBox, ItemRow, LotPeek, ShelfTrack } from '../components/BuyerLots';
+import { BuyerLotBox, ItemRow, LotPeek, ShelfTrack, dueOf } from '../components/BuyerLots';
 import { Modal } from '../components/LotFields';
 import { EmptyState, ErrorNotice, Thumb } from '../components/ui';
 import { ItemCard, PriceChangeNote, Svg } from '../components/ListingBlocks';
@@ -107,7 +107,7 @@ export function PurchasesPage() {
   // A balance after an advance is money owed too, and has its own button.
   const toPayMore = items.filter((item) => item.canPayMore && !item.canPay);
   const owing = [...toPay, ...toPayMore];
-  const owedMinor = owing.reduce((sum, item) => sum + item.outstandingMinor, 0);
+  const owedMinor = owing.reduce((sum, item) => sum + dueOf(item), 0);
   const groupOf = (item: Item) => all.find((group) => group.items.some((entry) => entry.id === item.id)) ?? null;
   // A lot stays a box on its way until everything of theirs in it has arrived.
   const boxes = all.filter((group) => group.kind === 'lot' && group.items.some((item) => !arrived(item)));
@@ -293,7 +293,7 @@ export function PurchasesPage() {
                     <span className="arrived__name">{item.itemName}</span>
                     {item.canConfirm
                       ? <span className="arrived__tag arrived__tag--ask">Confirm it</span>
-                      : item.outstandingMinor > 0
+                      : dueOf(item) > 0
                         ? <span className="arrived__tag arrived__tag--ask">{formatMoney(item.outstandingMinor, item.currency)} still owed</span>
                       : item.inCollection
                         ? <span className="arrived__tag">On your shelf</span>
@@ -375,11 +375,23 @@ export function CartPage() {
     }
   }
 
-  useEffect(() => {
-    void api.myItems()
-      .then((result) => setItems(cartOnly(result.groups)))
-      .catch((err: unknown) => setError(err instanceof ApiRequestError ? err.message : 'Could not load your cart.'));
-  }, []);
+  const loadCart = useCallback(() => api.myItems()
+    .then((result) => setItems(cartOnly(result.groups)))
+    .catch((err: unknown) => setError(err instanceof ApiRequestError ? err.message : 'Could not load your cart.')), []);
+  useEffect(() => { void loadCart(); }, [loadCart]);
+
+  /** One more or one fewer, priced again by the server before it shows. */
+  async function setQuantity(item: Item, quantity: number) {
+    setBusy(item.id);
+    try {
+      await api.setCheckoutQuantity(item.id, quantity);
+      await loadCart();
+    } catch (err) {
+      toast(err instanceof ApiRequestError ? err.message : 'Could not change the quantity.', 'error');
+    } finally {
+      setBusy(null);
+    }
+  }
 
   // What can still be bought; an item that sold out is shown but not counted.
   const total = (items ?? []).reduce((sumMinor, { item }) => sumMinor + (item.unavailable ? 0 : item.totalMinor), 0);
@@ -440,6 +452,15 @@ export function CartPage() {
                 <p className="cartnote cartnote--gone"><Svg name="box" size={14} /> {item.unavailable}</p>
               )}
               {!item.unavailable && item.priceChange && <PriceChangeNote change={item.priceChange} currency={item.currency} />}
+              {!item.unavailable && item.maxQuantity != null && item.maxQuantity > 1 && (
+                <span className="cartqty" role="group" aria-label={`Quantity of ${item.itemName}`}>
+                  <button type="button" className="btn btn--ghost btn--sm" aria-label="One fewer"
+                    disabled={busy === item.id || item.quantity <= 1} onClick={() => void setQuantity(item, item.quantity - 1)}>−</button>
+                  <b aria-live="polite">{item.quantity}</b>
+                  <button type="button" className="btn btn--ghost btn--sm" aria-label="One more"
+                    disabled={busy === item.id || item.quantity >= item.maxQuantity} onClick={() => void setQuantity(item, item.quantity + 1)}>+</button>
+                </span>
+              )}
               {!item.unavailable && <Link to={`/order/${item.id}`} className="btn btn--sm icard__go">Checkout →</Link>}
               <span className="cartacts">
                 <button type="button" className="btn btn--ghost btn--sm" disabled={busy === item.id}

@@ -1,7 +1,8 @@
 import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  INDIAN_STATES, addressLines, defaultAddress, shortPlace,
+  INDIAN_STATES, addressLines, addressProblems, defaultAddress, shortPlace, stateForPin,
+  type AddressField,
   type AddressChangeRequest, type AddressInput, type OrderPlaces, type OrderShipTo, type ShippingAddress,
 } from '@shared/shipping';
 import { ApiRequestError, api, type AddressBook } from '../api';
@@ -36,12 +37,38 @@ export function AddressForm({ initial, registeredPhone, onSave, onCancel, busy, 
 }) {
   const [v, setV] = useState<AddressInput>(initial);
   const [showAlt, setShowAlt] = useState(Boolean(initial.altPhone));
+  // Every problem at once, after the first Save press, and kept up to date as
+  // each is fixed - never one error per press.
+  const [tried, setTried] = useState(false);
+  const problems = tried ? addressProblems(v) : {};
   const set = (key: keyof AddressInput) => (event: { target: { value: string } }) => setV((now) => ({ ...now, [key]: event.target.value }));
-  const submit = (event: FormEvent) => { event.preventDefault(); onSave(v); };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    setTried(true);
+    const found = addressProblems(v);
+    const first = Object.keys(found)[0];
+    if (first) {
+      (event.currentTarget as HTMLFormElement).querySelector<HTMLElement>(`[data-field="${first}"]`)?.focus();
+      return;
+    }
+    onSave(v);
+  };
+  /** The PIN decides the state: filled in as soon as six digits are typed. */
+  const setPin = (raw: string) => {
+    const pincode = raw.replace(/\D/g, '').slice(0, 6);
+    const state = stateForPin(pincode);
+    setV((now) => ({ ...now, pincode, ...(state ? { state } : {}) }));
+  };
+  const problem = (field: AddressField) => problems[field]
+    ? <span className="field__error" role="alert">{problems[field]}</span>
+    : null;
+  const bad = (field: AddressField) => (problems[field] ? { 'aria-invalid': true as const } : {});
+  const count = Object.keys(problems).length;
 
   return (
     <form className="stack shipform" onSubmit={submit} noValidate>
       {error && <ErrorNotice message={error} />}
+      {count > 1 && <ErrorNotice message={`${count} things to fix before this address can be saved - each is marked below.`} />}
       <div className="shipform__labels" role="radiogroup" aria-label="Save as">
         {['Home', 'Office', 'Other'].map((label) => (
           <button key={label} type="button" role="radio" aria-checked={v.label === label}
@@ -49,17 +76,20 @@ export function AddressForm({ initial, registeredPhone, onSave, onCancel, busy, 
         ))}
       </div>
       <label className="field"><span>Receiver's name</span>
-        <input value={v.name ?? ''} onChange={set('name')} autoComplete="name" required maxLength={80} />
+        <input data-field="name" {...bad('name')} value={v.name ?? ''} onChange={set('name')} autoComplete="name" required maxLength={80} />
+        {problem('name')}
       </label>
       <label className="field"><span>Phone for delivery</span>
-        <input value={v.phone ?? ''} onChange={set('phone')} inputMode="tel" autoComplete="tel" required maxLength={16} />
+        <input data-field="phone" {...bad('phone')} value={v.phone ?? ''} onChange={set('phone')} inputMode="tel" autoComplete="tel" required maxLength={16} />
+        {problem('phone')}
         <span className="field__hint">
           {registeredPhone && v.phone === registeredPhone ? 'Your registered number. Change it if the courier should call someone else.' : 'The courier calls this number.'}
         </span>
       </label>
       {showAlt ? (
         <label className="field"><span>Another phone (optional)</span>
-          <input value={v.altPhone ?? ''} onChange={set('altPhone')} inputMode="tel" maxLength={16} />
+          <input data-field="altPhone" {...bad('altPhone')} value={v.altPhone ?? ''} onChange={set('altPhone')} inputMode="tel" maxLength={16} />
+          {problem('altPhone')}
         </label>
       ) : (
         <button type="button" className="btn btn--quiet shipform__alt" onClick={() => setShowAlt(true)}>
@@ -67,21 +97,25 @@ export function AddressForm({ initial, registeredPhone, onSave, onCancel, busy, 
         </button>
       )}
       <label className="field"><span>House / flat, building, street</span>
-        <input value={v.line1 ?? ''} onChange={set('line1')} autoComplete="address-line1" required maxLength={160} />
+        <input data-field="line1" {...bad('line1')} value={v.line1 ?? ''} onChange={set('line1')} autoComplete="address-line1" required maxLength={160} />
+        {problem('line1')}
       </label>
       <label className="field"><span>Landmark (optional)</span>
         <input value={v.line2 ?? ''} onChange={set('line2')} autoComplete="address-line2" maxLength={160} />
       </label>
       <label className="field"><span>Locality / area</span>
-        <input value={v.locality ?? ''} onChange={set('locality')} autoComplete="address-level3" required maxLength={80} />
+        <input data-field="locality" {...bad('locality')} value={v.locality ?? ''} onChange={set('locality')} autoComplete="address-level3" required maxLength={80} />
+        {problem('locality')}
       </label>
       <div className="field-row">
         <label className="field"><span>City</span>
-          <input value={v.city ?? ''} onChange={set('city')} autoComplete="address-level2" required maxLength={60} />
+          <input data-field="city" {...bad('city')} value={v.city ?? ''} onChange={set('city')} autoComplete="address-level2" required maxLength={60} />
+          {problem('city')}
         </label>
         <label className="field"><span>PIN code</span>
-          <input value={v.pincode ?? ''} onChange={(event) => setV((now) => ({ ...now, pincode: event.target.value.replace(/\D/g, '').slice(0, 6) }))}
+          <input data-field="pincode" {...bad('pincode')} value={v.pincode ?? ''} onChange={(event) => setPin(event.target.value)}
             inputMode="numeric" autoComplete="postal-code" required maxLength={6} />
+          {problem('pincode')}
         </label>
       </div>
       <label className="field"><span>State</span>
@@ -89,6 +123,8 @@ export function AddressForm({ initial, registeredPhone, onSave, onCancel, busy, 
           <option value="">Choose the state</option>
           {INDIAN_STATES.map((state) => <option key={state} value={state}>{state}</option>)}
         </Select>
+        {problem('state') ?? (v.state && stateForPin(v.pincode ?? '') === v.state
+          ? <span className="field__hint">Filled in from the PIN code.</span> : null)}
       </label>
       {canDefault && (
         <label className="shipform__check">

@@ -2596,6 +2596,8 @@ export interface ItemGroup {
     placed: boolean;
     /** A cart item that can no longer be bought as it stands, and why. */
     unavailable?: string | null;
+    /** The most a cart item may be changed to; null when its number cannot change. */
+    maxQuantity?: number | null;
     /** A cart item whose price moved since Buy: the item total then and now. */
     priceChange?: PriceChange | null;
     /** This item's own step on its lot's route; null outside a lot. */
@@ -3531,7 +3533,7 @@ export const api = {
     detailsRequests: { orderId: string; itemName: string; sellerName: string; requestedAt: string }[];
   }>('/me/refunds'),
   myDisputes: () => request<MyDisputesResponse>('/me/disputes'),
-  flagDispute: (id: string, body: { subject?: string; reason?: string; reasonCode?: string; managerId?: string; evidence?: EvidenceDraft[] }) =>
+  flagDispute: (id: string, body: { subject?: string; reason?: string; reasonCode?: string; evidence?: EvidenceDraft[] }) =>
     post<{ order: Order; dispute: Dispute }>(`/orders/${encodeURIComponent(id)}/flag-dispute`, body),
   holdCredit: (id: string, creditId?: string) =>
     post<{ order: Order; heldMinor: number }>(`/orders/${encodeURIComponent(id)}/credit-hold`, { creditId }),
@@ -3931,6 +3933,9 @@ export const api = {
   /** Takes a never-paid Buy out of the cart; `save` keeps the item on Saved. */
   /** After a release slip, swap the order for a refund - where the seller allows it. */
   slipRefund: (id: string) => post<{ order: Order }>(`/orders/${encodeURIComponent(id)}/slip-refund`),
+  /** How many of an item, changed in the cart before it is placed. */
+  setCheckoutQuantity: (id: string, quantity: number) =>
+    post<{ order: Order }>(`/orders/${encodeURIComponent(id)}/quantity`, { quantity }),
   discardCheckout: (id: string, save = false) =>
     post<{ removed: string; saved: boolean }>(`/orders/${encodeURIComponent(id)}/discard`, { save }),
   cancelOrder: (id: string, body: { reason: string; message?: string; restock?: boolean; spot?: SpotChoice }) =>
@@ -3984,7 +3989,7 @@ export const api = {
   disputeDecide: (id: string, body: { favour: 'raiser' | 'respondent'; reasoning: string; refundMinor?: number | null; sanctions: DisputeSanction[] }) =>
     post<{ dispute: Dispute; order: Order | null }>(`/disputes/${encodeURIComponent(id)}/decide`, body),
   /** Raise a dispute about a review, comment, post or person - paid through the gateway. */
-  raiseCommunityDispute: (body: { subject: { type: string; id: string; parentId?: string }; reason: string; managerId: string; evidence: EvidenceDraft[] }) =>
+  raiseCommunityDispute: (body: { subject: { type: string; id: string; parentId?: string }; reason: string; evidence: EvidenceDraft[] }) =>
     post<{ dispute: Dispute; payment: FeePayment }>('/disputes', body),
   communityManagers: (against?: string) =>
     request<{ feeMinor: number; currency: string; managers: ManagerOption[] }>(`/community/managers${against ? `?against=${encodeURIComponent(against)}` : ''}`),

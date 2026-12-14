@@ -26,6 +26,15 @@ export async function markVerified(userId) {
       aadhaar: { name: user.displayName, dob: '', gender: '', last4: '0000', mobile: user.phone, via: 'seed', at },
     },
   };
+  // And somewhere to send what they buy: nothing is placed without an
+  // address, as for a real buyer who filled one in at their first checkout.
+  if (!user.shippingAddresses?.length) {
+    user.shippingAddresses = [{
+      id: `adr_${userId}`, label: 'Home', name: user.displayName, phone: user.phone || '+919876543210', altPhone: '',
+      line1: '1 Test Street', line2: '', locality: 'Test Nagar', city: 'Bengaluru', state: 'Karnataka', pincode: '560001',
+      isDefault: true, createdAt: at, updatedAt: at,
+    }];
+  }
   await repository.updateUser(user);
   return user;
 }

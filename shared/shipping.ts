@@ -89,16 +89,82 @@ export function cleanAddress(input: unknown): { address: Omit<ShippingAddress, '
     pincode: typeof raw.pincode === 'string' ? raw.pincode.replace(/\s/g, '').slice(0, 6) : '',
     isDefault: raw.isDefault === true,
   };
-  if (!address.name) return { error: 'Add the name of whoever receives the parcel.' };
-  if (!phoneOk(address.phone)) return { error: 'Add a phone number of at least 10 digits.' };
-  if (address.altPhone && !phoneOk(address.altPhone)) return { error: 'The second phone number needs at least 10 digits.' };
+  const problems = addressProblems(address);
+  const first = ADDRESS_FIELDS.map((field) => problems[field]).find(Boolean);
+  if (first) return { error: first };
   if (address.altPhone && address.altPhone === address.phone) address.altPhone = '';
-  if (!address.line1) return { error: 'Add the house, building and street.' };
-  if (!address.locality) return { error: 'Add the locality or area.' };
-  if (!address.city) return { error: 'Add the city.' };
-  if (!address.state) return { error: 'Choose the state.' };
-  if (!/^[1-9]\d{5}$/.test(address.pincode)) return { error: 'The PIN code is six digits.' };
   return { address };
+}
+
+/** The fields of an address form, in the order they are filled in. */
+export const ADDRESS_FIELDS = ['name', 'phone', 'altPhone', 'line1', 'locality', 'city', 'pincode', 'state'] as const;
+export type AddressField = (typeof ADDRESS_FIELDS)[number];
+
+/**
+ * Everything wrong with an address at once, by field, so a form can show
+ * every problem together rather than one per press of Save.
+ */
+export function addressProblems(input: AddressInput): Partial<Record<AddressField, string>> {
+  const out: Partial<Record<AddressField, string>> = {};
+  const phone = cleanPhone(input.phone);
+  const altPhone = cleanPhone(input.altPhone);
+  const pincode = typeof input.pincode === 'string' ? input.pincode.replace(/\s/g, '') : '';
+  if (!text(input.name, 80)) out.name = 'Add the name of whoever receives the parcel.';
+  if (!phoneOk(phone)) out.phone = 'Add a phone number of at least 10 digits.';
+  if (altPhone && !phoneOk(altPhone)) out.altPhone = 'The second phone number needs at least 10 digits.';
+  if (!text(input.line1, 160)) out.line1 = 'Add the house, building and street.';
+  if (!text(input.locality, 80)) out.locality = 'Add the locality or area.';
+  if (!text(input.city, 60)) out.city = 'Add the city.';
+  if (!/^[1-9]\d{5}$/.test(pincode)) out.pincode = 'The PIN code is six digits.';
+  const state = text(input.state, 60);
+  if (!state) out.state = 'Choose the state.';
+  else if (!(INDIAN_STATES as readonly string[]).includes(state)) out.state = 'Choose the state from the list.';
+  else if (!out.pincode) {
+    const fromPin = stateForPin(pincode);
+    if (fromPin && fromPin !== state) out.pincode = `This PIN code is in ${fromPin}, not ${state}. Check one or the other.`;
+  }
+  return out;
+}
+
+/**
+ * PIN codes by their first digits: the postal circle, and so the state. The
+ * longest matching prefix wins, so the few places that share a circle with a
+ * neighbour (Goa, Chandigarh, Sikkim, Puducherry...) come out right.
+ */
+const PIN_PREFIXES: Record<string, (typeof INDIAN_STATES)[number]> = {
+  '11': 'Delhi',
+  '12': 'Haryana', '13': 'Haryana',
+  '14': 'Punjab', '15': 'Punjab', '160': 'Chandigarh', '16': 'Punjab',
+  '17': 'Himachal Pradesh',
+  '18': 'Jammu and Kashmir', '19': 'Jammu and Kashmir', '194': 'Ladakh',
+  '20': 'Uttar Pradesh', '21': 'Uttar Pradesh', '22': 'Uttar Pradesh', '23': 'Uttar Pradesh', '24': 'Uttar Pradesh',
+  '246': 'Uttarakhand', '247': 'Uttarakhand', '248': 'Uttarakhand', '249': 'Uttarakhand',
+  '25': 'Uttar Pradesh', '26': 'Uttar Pradesh', '262': 'Uttarakhand', '263': 'Uttarakhand', '27': 'Uttar Pradesh', '28': 'Uttar Pradesh',
+  '30': 'Rajasthan', '31': 'Rajasthan', '32': 'Rajasthan', '33': 'Rajasthan', '34': 'Rajasthan',
+  '36': 'Gujarat', '37': 'Gujarat', '38': 'Gujarat', '39': 'Gujarat', '396': 'Dadra and Nagar Haveli and Daman and Diu',
+  '40': 'Maharashtra', '403': 'Goa', '41': 'Maharashtra', '42': 'Maharashtra', '43': 'Maharashtra', '44': 'Maharashtra',
+  '45': 'Madhya Pradesh', '46': 'Madhya Pradesh', '47': 'Madhya Pradesh', '48': 'Madhya Pradesh', '49': 'Chhattisgarh',
+  '50': 'Telangana', '51': 'Andhra Pradesh', '52': 'Andhra Pradesh', '53': 'Andhra Pradesh',
+  '56': 'Karnataka', '57': 'Karnataka', '58': 'Karnataka', '59': 'Karnataka',
+  '60': 'Tamil Nadu', '605': 'Puducherry', '609': 'Puducherry', '61': 'Tamil Nadu', '62': 'Tamil Nadu', '63': 'Tamil Nadu', '64': 'Tamil Nadu',
+  '67': 'Kerala', '68': 'Kerala', '6825': 'Lakshadweep', '69': 'Kerala',
+  '70': 'West Bengal', '71': 'West Bengal', '72': 'West Bengal', '73': 'West Bengal', '737': 'Sikkim', '74': 'West Bengal',
+  '744': 'Andaman and Nicobar Islands',
+  '75': 'Odisha', '76': 'Odisha', '77': 'Odisha', '78': 'Assam',
+  '790': 'Arunachal Pradesh', '791': 'Arunachal Pradesh', '792': 'Arunachal Pradesh', '793': 'Meghalaya', '794': 'Meghalaya',
+  '795': 'Manipur', '796': 'Mizoram', '797': 'Nagaland', '798': 'Nagaland', '799': 'Tripura',
+  '80': 'Bihar', '81': 'Bihar', '813': 'Jharkhand', '814': 'Jharkhand', '815': 'Jharkhand', '816': 'Jharkhand',
+  '82': 'Jharkhand', '83': 'Jharkhand', '84': 'Bihar', '85': 'Bihar',
+};
+
+/** The state a six-digit PIN code belongs to, or null when it cannot be told from the number. */
+export function stateForPin(pin: string): (typeof INDIAN_STATES)[number] | null {
+  if (!/^[1-9]\d{5}$/.test(pin)) return null;
+  for (let length = 4; length >= 2; length -= 1) {
+    const hit = PIN_PREFIXES[pin.slice(0, length)];
+    if (hit) return hit;
+  }
+  return null;
 }
 
 /** Exactly one default whenever there is any address: the one asked for, else the first. */

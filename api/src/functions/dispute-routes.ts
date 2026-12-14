@@ -251,16 +251,6 @@ async function backOnHold(repository: Repo, dispute: Dispute, order: Order, by: 
   return repository.updateOrder(order);
 }
 
-/** A manager the raiser picked, checked: appointed, taking cases, and neither party. */
-async function chosenManager(repository: Repo, managerId: string, parties: readonly string[]): Promise<User> {
-  const manager = await repository.getUserById(managerId);
-  if (!isManager(manager)) throw new Refusal(409, 'invalid_manager', 'That person is not a community manager.');
-  if (parties.includes(manager.id)) throw new Refusal(400, 'invalid_manager', 'A party to a dispute cannot decide it.');
-  const open = (await availableManagers(repository, parties)).some((entry) => entry.user.id === manager.id);
-  if (!open) throw new Refusal(409, 'manager_unavailable', `${managerName(manager)} is not taking new disputes right now. Pick someone else.`);
-  return manager;
-}
-
 /** Whether this order's protection is still holding its payment - the only time round one is free. */
 function protectionActive(order: Order): boolean {
   return Boolean(order.protection && (order.hold.state === 'held' || order.hold.state === 'disputed'));
@@ -313,15 +303,15 @@ export async function openDisputeRecord(
     if (!manager) throw new Refusal(409, 'no_manager', 'No community manager is available to take this right now.');
     round = newRound(1, manager, usable ? 'protection' : 'system', settings, null, null);
   } else {
-    const manager = input.managerId
-      ? await chosenManager(repository, input.managerId, parties)
-      : await pickManager(repository, parties);
+    // Never the raiser's pick: a side choosing who judges its own case is no
+    // judge at all. The system assigns whoever is available.
+    const manager = await pickManager(repository, parties);
     if (!manager) throw new Refusal(409, 'no_manager', 'No community manager is available to take this right now.');
     const payment = await chargeFee(repository, {
       kind: 'dispute', payerId: input.raisedBy, amountMinor: settings.disputeFeeMinor, currency: order.currency,
       reference: id, managerId: manager.id,
     }, settings);
-    round = newRound(1, manager, input.managerId ? 'raiser' : 'system', settings, payment, null);
+    round = newRound(1, manager, 'system', settings, payment, null);
   }
   // Round one cannot be decided until the other side has had its days, so
   // the manager's own days start after those.
@@ -504,7 +494,6 @@ async function raise(request: HttpRequest, _context: InvocationContext) {
   if (reason.length > 2000) return error(400, 'invalid_dispute', 'Keep it under 2000 characters.');
   const evidence = evidenceFrom(body.evidence, user.id);
   if (evidence === null) return error(400, 'invalid_evidence', 'Evidence must be http(s) links or uploaded screenshots.');
-  if (!body.managerId) return error(400, 'no_manager', 'Pick a community manager to hear it.');
 
   // What it is about, read fresh: whose it is, and what it said.
   let ownerId: string;
@@ -531,13 +520,15 @@ async function raise(request: HttpRequest, _context: InvocationContext) {
   }
 
   const settings = await marketSettings(repository);
-  const manager = await chosenManager(repository, body.managerId, [user.id, ownerId]);
+  // Assigned by the system, never picked by the raiser.
+  const manager = await pickManager(repository, [user.id, ownerId]);
+  if (!manager) return error(409, 'no_manager', 'No community manager is available to take this right now. Try again soon.');
   const now = new Date().toISOString();
   const id = `dsp_${randomUUID().slice(0, 12)}`;
   const payment = await chargeFee(repository, {
     kind: 'dispute', payerId: user.id, amountMinor: settings.disputeFeeMinor, currency: 'INR', reference: id, managerId: manager.id,
   }, settings);
-  const round = newRound(1, manager, 'raiser', settings, payment, null);
+  const round = newRound(1, manager, 'system', settings, payment, null);
   round.decideBy = inDays(settings.responseDays + settings.decisionDays);
 
   const subjectRef: DisputeSubjectRef = {

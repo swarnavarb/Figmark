@@ -7,7 +7,6 @@ import { REASON_MIN, type ReportTarget } from '@shared/moderation';
 import { ApiRequestError, api, type DisputeTarget, type EvidenceDraft, type ManagerOption } from '../api';
 import { formatMoney } from '../format';
 import { useToast } from './Feedback';
-import { ManagerMark } from './ManagerBadge';
 import { Modal } from './LotFields';
 import { shrink } from './PhotoManager';
 import { Select } from './Select';
@@ -163,7 +162,6 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
   const [shots, setShots] = useState<EvidenceDraft[]>([]);
   const [managers, setManagers] = useState<ManagerOption[] | null>(null);
   const [fee, setFee] = useState<{ feeMinor: number; currency: string } | null>(null);
-  const [managerId, setManagerId] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -177,10 +175,9 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
     if (free) return;
     api.communityManagers(target.againstId)
       .then((body) => {
+        // Only to know someone is free to hear it: the system assigns the
+        // manager, never the raiser.
         setManagers(body.managers);
-        // One manager is no choice: picked already, so the button is not
-        // left waiting on a tap nobody would think to make.
-        if (body.managers.length === 1) setManagerId(body.managers[0]!.id);
         setFee({ feeMinor: body.feeMinor, currency: body.currency });
       })
       .catch((err: unknown) => setError(err instanceof ApiRequestError ? err.message : 'Could not load the community managers.'));
@@ -200,7 +197,7 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
   const subject = aboutPayment || (!orderSubject && paymentSubject)
     ? (reasonCode === 'payment_not_accepted' ? paymentSubject : undefined)
     : orderSubject;
-  const ready = reason.trim().length >= REASON_MIN && (!picksReason || Boolean(reasonCode)) && (free || Boolean(managerId));
+  const ready = reason.trim().length >= REASON_MIN && (!picksReason || Boolean(reasonCode)) && (free || Boolean(managers?.length));
   /** A buyer who paid the seller directly, raising one about the purchase. */
   const directBuyer = target.type === 'order' && side === 'buyer' && !free;
 
@@ -215,15 +212,15 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
           ? (await api.openDispute(target.id, { reasonCode, reason: reason.trim(), evidence })).dispute.id
           : (await api.flagDispute(target.id, {
             subject, reason: reason.trim(), reasonCode: reasonCode || undefined,
-            managerId: free ? undefined : managerId, evidence,
+            evidence,
           })).dispute.id;
       } else {
         id = (await api.raiseCommunityDispute({
           subject: { type: target.type, id: target.id, parentId: target.parentId },
-          reason: reason.trim(), managerId, evidence,
+          reason: reason.trim(), evidence,
         })).dispute.id;
       }
-      toast(free ? 'Dispute raised with the community manager on your purchase' : 'Paid and raised - it is in My Disputes', 'ok');
+      toast(free ? 'Dispute raised with the community manager on your purchase' : 'Dispute raised - it is in My Disputes', 'ok');
       onClose();
       navigate(`/dispute/${id}`);
     } catch (err) {
@@ -270,31 +267,20 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
           </p>
         ) : (
           <>
-            <div className="field">
-              <span>Community manager</span>
-              {managers === null ? <SkelRows n={2} /> : managers.length === 0 ? (
-                <p className="faint">No community manager is taking new disputes right now. Try again soon.</p>
-              ) : (
-                <div className="raise__managers" role="radiogroup" aria-label="Community manager">
-                  {managers.map((manager) => (
-                    <label key={manager.id} className={`raise__manager${managerId === manager.id ? ' is-on' : ''}`}>
-                      <input type="radio" name="manager" value={manager.id} checked={managerId === manager.id}
-                        onChange={() => setManagerId(manager.id)} />
-                      <b>{manager.name}<ManagerMark always /></b>
-                      <span className="faint">{manager.openCases} open case{manager.openCases === 1 ? '' : 's'}</span>
-                    </label>
-                  ))}
-                </div>
-              )}
-            </div>
+            {managers === null ? <SkelRows n={1} /> : managers.length === 0 ? (
+              <p className="faint">No community manager is taking new disputes right now. Try again soon.</p>
+            ) : (
+              <p className="faint" style={{ margin: 0 }}>
+                Figmark assigns a community manager who is neither of you, by who is free. Neither side picks who decides it.
+              </p>
+            )}
             {fee && (
               <div className="raise__pay">
                 <div className="kv"><dt>Dispute fee</dt><dd>{formatMoney(fee.feeMinor, fee.currency)}</dd></div>
                 <p className="faint" style={{ margin: 0 }}>
-                  Collected by Figmark when you press the button below, never paid to a person. While no payment
-                  provider is connected it is recorded, not charged. It is not refunded, whatever the result. If you
-                  are not happy with the decision you can escalate it twice, each time to another manager, for the
-                  escalation fee.
+                  No payment provider is connected yet, so nothing is charged now: the fee is recorded against you and
+                  collected by Figmark later, never paid to a person. It is not refunded, whatever the result. If you are
+                  not happy with the decision you can escalate it twice, each time to another manager.
                 </p>
               </div>
             )}
@@ -303,7 +289,7 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
 
         {error && <p className="notice notice--warn" style={{ margin: 0 }}>{error}</p>}
         <button type="button" className="btn btn--block" disabled={busy || !ready} onClick={() => void submit()}>
-          {busy ? 'Raising…' : free ? 'Raise dispute' : fee ? `Pay ${formatMoney(fee.feeMinor, fee.currency)} and raise` : 'Raise dispute'}
+          {busy ? 'Raising…' : free || !fee ? 'Raise dispute' : `Raise dispute · ${formatMoney(fee.feeMinor, fee.currency)} fee recorded`}
         </button>
       </div>
     </Modal>,
