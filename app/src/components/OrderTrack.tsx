@@ -177,7 +177,7 @@ export function DirectTrack({ order, actFor, noteView }: {
       done={done} total={steps.length}>
       {order.shipment && <ShipmentChip shipment={order.shipment} />}
       <div className="trk__ladder">
-        <Ladder steps={rungs} current={done - 1} actFor={actFor} lockFrom={3} ended={endedOf(order)} />
+        <Ladder noLot steps={rungs} current={done - 1} actFor={actFor} lockFrom={3} ended={endedOf(order)} />
       </div>
       {order.receivedAt && <span className="faint">Buyer confirmed receipt {timeAgo(order.receivedAt)}.</span>}
       {notes.length > 0 && (

@@ -8,7 +8,7 @@ import {
   BUILT_IN_ROUTE, coarseStage, currentStepOf, learnedStepDays, lotNo, lotNumberFrom, lotRefOf, lotTag, itemStepOn, lotEndIndex, lotOffset, normaliseSteps, renderStepText, routeJoinsLot, routeOf, sameSteps, stepForStage, stepId, type LotRoute, type StageIcon, type StepAssignee, type StepSide, type StepTrigger, type TrackingRoute, ticksOf
 } from '../../../shared/routes.js';
 import { actionsFor, isCancelledLike, isStopped, travellingStatus } from '../../../shared/orders.js';
-import { methodOf, orderMoney } from '../../../shared/payments.js';
+import { isMultiple, methodOf, orderMoney } from '../../../shared/payments.js';
 import { lineCount, orderLines } from '../../../shared/pieces.js';
 import { AuthError, getAuthService } from '../auth/index.js';
 import { forwarderWorks } from '../service-access.js';
@@ -1289,6 +1289,15 @@ async function myItems(request: HttpRequest, _context: InvocationContext) {
         placed: order.placedAt !== null,
         /** A cart item that can no longer be bought as it stands, and why. */
         unavailable: unavailableOf.get(order.id) ?? null,
+        /**
+         * The most this cart item may be changed to, or null when its number
+         * cannot change: placed, picked pieces, or no longer listed.
+         */
+        maxQuantity: (() => {
+          const listing = listingOf.get(order.listingId);
+          if (order.placedAt !== null || order.pieces?.length || !listing) return null;
+          return isMultiple(listing) ? 100 : Math.max(order.quantity, listing.quantityAvailable);
+        })(),
         /** A cart item whose price moved since Buy: the total then and now. */
         priceChange: order.placedAt === null && order.priceChange
           ? { fromMinor: order.priceChange.fromMinor * order.quantity, toMinor: order.priceChange.toMinor * order.quantity }

@@ -134,6 +134,26 @@ const sellerTrust = (score = 0, completed = 0, onTime: number | null = null): Se
 /* -------------------------------------------------------------------------- */
 
 export function seedUsers(): User[] {
+  return withHomeAddress(baseUsers());
+}
+
+/**
+ * Every seeded account has somewhere to receive a parcel, as a real buyer
+ * does by the time they check out: nothing is placed without an address.
+ */
+function withHomeAddress(users: User[]): User[] {
+  const at = '2026-01-01T00:00:00.000Z';
+  return users.map((user) => (user.shippingAddresses?.length ? user : {
+    ...user,
+    shippingAddresses: [{
+      id: `adr_${user.id}`, label: 'Home', name: user.displayName, phone: user.phone || '+919876543210', altPhone: '',
+      line1: '1 Seed Street', line2: '', locality: 'Bandra West', city: 'Mumbai', state: 'Maharashtra', pincode: '400050',
+      isDefault: true, createdAt: at, updatedAt: at,
+    }],
+  }));
+}
+
+function baseUsers(): User[] {
   return [
     /* The single sign-in account. Both buyer and seller, as every account is. */
     {

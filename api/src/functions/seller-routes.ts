@@ -6,7 +6,7 @@ import { currentStepOf, itemStepOn, lotEndIndex, lotNo, lotNumberFrom, lotOffset
 import { cardButtons, holdsLotBack, ladderBeforeLot, serialButtons, withLastMile, withReceivedAs } from '../../../shared/buttons.js';
 import { accessFor, can, managerEntry, type StoreAccess } from '../../../shared/stores.js';
 import { actionsFor, countsAsSale, disputeSubjects, isCancelledLike, isPlaced } from '../../../shared/orders.js';
-import { creditIsLive, creditLeft, expiresSoon, isExpired, isLowStock, keptCreditMinor, orderMoney } from '../../../shared/payments.js';
+import { creditIsLive, creditLeft, expiresSoon, isExpired, isLowStock, keptCreditMinor, orderMoney, upiProblem } from '../../../shared/payments.js';
 import { orderTotalMinor } from '../../../shared/service-stores.js';
 import { payoutsOf } from '../../../shared/payouts.js';
 import { orderLines } from '../../../shared/pieces.js';
@@ -259,10 +259,12 @@ async function updateStorefront(request: HttpRequest, _context: InvocationContex
     existing.alsoSells = cleanAlsoSells(raw, ALSO_SELLS_OPTIONS, existing.tags ?? []);
   }
   if (body.payment !== undefined) {
-    // Carried as typed. The platform does not move this money and cannot
-    // verify an account exists, so validating the shape of it would only
-    // suggest it had checked something. Length is capped; nothing else.
+    // The platform does not move this money and cannot verify an account
+    // exists, but a UPI ID that cannot be real (no @, or a handle no UPI app
+    // issues) would send every buyer's money nowhere, so that much is checked.
     const trim = (value: string | undefined) => (value ?? '').trim().slice(0, 120) || null;
+    const badUpi = upiProblem(body.payment?.upiId);
+    if (badUpi) return error(400, 'invalid_upi', badUpi);
     // The QR is a picture like the shop's own: uploaded here, never a link.
     const qrUrl = body.payment
       ? await storefrontPhoto(body.payment.qrUrl ?? '', existing.payment?.qrUrl ?? null, record.id)

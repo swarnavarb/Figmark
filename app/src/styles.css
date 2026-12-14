@@ -1355,6 +1355,8 @@ summary::-webkit-details-marker { display: none; }
 .fmcal__day:disabled { color: var(--text-faint); opacity: 0.45; cursor: default; }
 .fmcal__foot { display: flex; justify-content: flex-end; gap: var(--s2); padding: var(--s2) var(--s1) 0; }
 .field__hint { font-size: var(--t-xs); color: var(--text-faint); }
+.field__error { font-size: var(--t-xs); color: var(--danger); }
+.field input[aria-invalid="true"] { border-color: var(--danger); }
 /* A link in a hint is still a link: the sentence is quiet, the way out of it
    is not. */
 .field__hint a { color: var(--accent-text); text-decoration: underline; }

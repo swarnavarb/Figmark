@@ -61,7 +61,7 @@ import { ItemsByBuyer, PieceCount, pcs, pieceCount } from '../components/OrderIt
 import { RestockChoice } from '../components/RestockChoice';
 import { FreedSpotChoice, spotFor } from '../components/FreedSpotChoice';
 import { ConditionTag } from '../components/ConditionTag';
-import { EXPIRY_WARNING_HOURS, REFUND_ORIGIN_LABELS, expiresSoon, isExpired, isLowStock, isOffSale } from '@shared/payments';
+import { EXPIRY_WARNING_HOURS, REFUND_ORIGIN_LABELS, expiresSoon, isExpired, isLowStock, isOffSale, upiProblem } from '@shared/payments';
 import { isOpen, waitingOnShop } from '../engage';
 import {
   AdvanceStrip, DropTag, EditListingDialog, ExpiryChip, StockChip, TermsFields, termsDraft, termsFromTemplate, termsProblem, termsToTemplate,
@@ -1249,13 +1249,18 @@ function StorefrontEditor({ onSaved, wizard = false }: { onSaved?: () => void; w
       <p className="faint" style={{ marginTop: 0 }}>
         Shown only to somebody checking out an order with you, never on the storefront. Without
         at least one of these, buyers cannot buy from you directly at all. Figmark does not move
-        this money and does not check the account exists.
+        this money and cannot check the account exists, so send yourself ₹1 to test it.
       </p>
       <label className="field">
         <span>UPI ID</span>
         <input value={draft.payment?.upiId ?? ''}
           onChange={(e) => setPayment('upiId', e.target.value)}
+          aria-invalid={upiProblem(draft.payment?.upiId) ? true : undefined}
+          inputMode="email" autoCapitalize="off" autoCorrect="off" spellCheck={false}
           placeholder="yourshop@okhdfcbank" />
+        {upiProblem(draft.payment?.upiId)
+          ? <span className="field__error" role="alert">{upiProblem(draft.payment?.upiId)}</span>
+          : <span className="field__hint">Copy it exactly as your UPI app shows it. Figmark checks it reads as a real UPI ID, not that the account exists.</span>}
       </label>
       <PictureField uploads={pictures} label="UPI QR code" shape="qr" value={draft.payment?.qrUrl ?? ''}
         onChange={(url) => setPayment('qrUrl', url)}

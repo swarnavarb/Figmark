@@ -82,6 +82,8 @@
 .alloc__line--total { border-top: 1px solid var(--border); padding-top: 6px; font-size: var(--t-md); }
 /* Cart: take it out, or keep it for later on Saved. Sits beside Checkout; the title already opens the listing. */
 .cartacts { display: inline-flex; flex-wrap: wrap; gap: var(--s2); margin-left: auto; }
+.cartqty { display: inline-flex; align-items: center; gap: var(--s2); }
+.cartqty b { min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
 /* ── The cart's header ──────────────────────────────────────────────────── */
 .cartbox {
   position: relative; overflow: hidden; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: center;

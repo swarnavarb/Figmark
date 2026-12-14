@@ -20,7 +20,7 @@ import { isDirect, isLotEvent } from '@shared/fulfilment';
 import {
   WAITING_FOR_A_LOT, laneFlags, lotNo, lotOffset, lotTag, WAITING_FOR_LOT, itemLeaveIndex, renderStepText, stepNameKey, stepTickKey,
 } from '@shared/routes';
-import { isOpenUnpaid, isStopped, nothingAtStake, type DisputeSubject, type OrderSide } from '@shared/orders';
+import { isOpenUnpaid, isStopped, nothingAtStake, disputeOpensAt, type DisputeSubject, type OrderSide } from '@shared/orders';
 import { DISPUTE_TOPIC_LABELS, reasonsFor } from '@shared/disputes';
 import { DISPUTE_REASON_LABELS, type OrderCheckpoint } from '@shared/enums';
 import type { BuyerReversalDetails, Order, SellerPaymentDetails } from '@shared/models';
@@ -65,7 +65,7 @@ import { ReviewPhotoPicker, ReviewPhotoStrip } from '../components/ReviewPhotos'
 import { ReviewItemLink } from '../components/DnaKit';
 import { REVIEW_PHOTO_MAX } from '@shared/models';
 import { AddressText, ShipToPicker } from '../components/Shipping';
-import { TOGETHER_OFFER_KINDS, addressAskOpensAt, addressLines } from '@shared/shipping';
+import { TOGETHER_OFFER_KINDS, addressAskOpensAt, addressLines, defaultAddress } from '@shared/shipping';
 import { CustomerPopup } from '../components/CustomerPopup';
 
 /**
@@ -202,7 +202,10 @@ export function OrderPage() {
   /* The item card's row: calling the order off, and a dispute about anything on
      it - not on a checkout nobody else can see yet, nor before anything is at stake. */
   const canCancel = state.actions.includes('cancel');
-  const canDispute = placed && !nothingAtStake(order);
+  // Nor in the first days after paying: the seller gets those to accept, ship
+  // or answer. A payment they turned down is disputable at once.
+  const disputeFrom = placed && !nothingAtStake(order) && state.disputable.length === 0 ? disputeOpensAt(order) : null;
+  const canDispute = placed && !nothingAtStake(order) && disputeFrom === null;
 
   /* The lot's route with the last mile on it, the position carried over. */
   const lotTrack = data.route ? withLastMile(data.route.steps) : null;
@@ -277,7 +280,7 @@ export function OrderPage() {
           pre && !pre.released
             ? { label: 'Stock', value: <><Svg name="calendar" size={13} /> Pre-order</> }
             : { label: 'Stock', value: isDirect(order) ? <><Svg name="home" size={13} /> In hand</> : <><Svg name="ship" size={13} /> Import</>, tone: isDirect(order) ? 'ok' as const : undefined },
-          { label: 'Status', value: !placed ? 'Not placed' : STATUS_SHORT[order.status] ?? order.status.replace(/_/g, ' '), tone: placed ? statusTone(order.status) : 'warn' },
+          { label: 'Status', value: !placed ? 'Not placed' : statusWord(order), tone: !placed ? 'warn' : order.status === 'pending_payment' && (order.paymentStatus === 'paid' || order.paymentStatus === 'claimed') ? 'ok' : statusTone(order.status) },
         ]}>
         {!placed && (
           <p className="icard__note">
@@ -308,6 +311,11 @@ export function OrderPage() {
               </Link>
             )}
           </div>
+        )}
+        {disputeFrom && !seller && (
+          <p className="faint" style={{ margin: '6px 0 0' }}>
+            The seller has until {formatDateOrdinal(disputeFrom)} to act on this order. If they have not by then, you can raise a dispute here.
+          </p>
         )}
       </ItemCard>
 
@@ -556,9 +564,9 @@ export function OrderPage() {
               <div className="kv"><dt>Condition</dt><dd>{order.condition}</dd></div>
               <div className="kv">
                 <dt>Payment</dt>
-                <dd>{order.paymentStatus.replace(/_/g, ' ')}</dd>
+                <dd>{PAYMENT_WORD[order.paymentStatus] ?? order.paymentStatus}</dd>
               </div>
-              <div className="kv"><dt>Buyer Protection</dt><dd>{order.hold.state}</dd></div>
+              <div className="kv"><dt>Buyer Protection</dt><dd>{HOLD_WORD[order.hold.state] ?? order.hold.state}</dd></div>
               {liveAddOns(order).map((addOn) => (
                 <div key={addOn.id} className="kv"><dt>🛡 {addOn.planName}</dt><dd>{formatMoney(addOn.premiumMinor, order.currency)}</dd></div>
               ))}
@@ -792,11 +800,50 @@ function SlipNotice({ orderId, slip, refundable, onDone }: {
 }
 
 /** Statuses whose plain name is too long for the facts grid. */
-const STATUS_SHORT: Partial<Record<Order['status'], string>> = {
+const STATUS_SHORT: Record<Order['status'], string> = {
+  pending_payment: 'Awaiting payment',
+  confirmed: 'Accepted',
+  in_fulfilment: 'Being prepared',
+  shipped: 'On its way',
+  delivered: 'Delivered',
+  cancelled: 'Cancelled',
+  refunded: 'Refunded',
+  rejected: 'Declined',
   payment_reversal_pending: 'Refund due',
   cancelled_reversed: 'Refunded',
   dispute_raised: 'In dispute',
 };
+
+const PAYMENT_WORD: Record<Order['paymentStatus'], string> = {
+  unpaid: 'Not paid yet',
+  claimed: 'Paid, waiting for the seller to confirm',
+  partially_paid: 'Part paid',
+  paid: 'Paid',
+  refunded: 'Refunded',
+};
+
+const HOLD_WORD: Record<Order['hold']['state'], string> = {
+  none: 'Not held',
+  held: 'Held by Figmark',
+  released: 'Released to the seller',
+  refunded: 'Refunded to the buyer',
+  disputed: 'Disputed',
+};
+
+/**
+ * The order's status in a word or two. An order the buyer has paid but the
+ * seller has not yet accepted is still `pending_payment` underneath; it must
+ * not read "awaiting payment" to someone who just paid.
+ */
+function statusWord(order: Order): string {
+  if (order.status === 'pending_payment') {
+    if (order.paymentStatus === 'paid') return order.accepted ? 'Paid' : 'Paid, awaiting seller';
+    if (order.paymentStatus === 'claimed') return 'Payment sent';
+    if (order.paymentStatus === 'partially_paid') return 'Part paid';
+    return order.accepted ? 'Accepted, awaiting payment' : 'Awaiting payment';
+  }
+  return STATUS_SHORT[order.status] ?? order.status.replace(/_/g, ' ');
+}
 
 function OrderActions({ state, onDone, preOrder = null, cancelAsk = 0 }: {
   state: OrderState; onDone: () => Promise<void>; preOrder?: OrderPreOrder | null;
@@ -1089,14 +1136,15 @@ function OrderActions({ state, onDone, preOrder = null, cancelAsk = 0 }: {
             {actions.includes('raise_dispute') && disputeFee && (
               <div className="claimcard__ask">
                 <p style={{ margin: 0 }}>
-                  A community manager hears it with both of you. Raising it costs the dispute fee of{' '}
-                  <b>{formatMoney(disputeFee.feeMinor, disputeFee.currency)}</b>.
+                  A community manager Figmark assigns hears it with both of you. The dispute fee is{' '}
+                  <b>{formatMoney(disputeFee.feeMinor, disputeFee.currency)}</b>; while no payment provider is connected it is
+                  recorded against you, not charged.
                 </p>
                 <DirectDealNote />
                 <span className="row" style={{ flexWrap: 'wrap' }}>
                   <button className="btn btn--danger" disabled={busy !== null}
                     onClick={() => void run('dispute-reversal', () => api.raiseDispute(order.id))}>
-                    {busy === 'dispute-reversal' ? 'Raising…' : `Pay ${formatMoney(disputeFee.feeMinor, disputeFee.currency)} and raise`}
+                    {busy === 'dispute-reversal' ? 'Raising…' : `Raise dispute · ${formatMoney(disputeFee.feeMinor, disputeFee.currency)} fee recorded`}
                   </button>
                   <button className="btn btn--quiet" disabled={busy !== null} onClick={() => setDisputeFee(null)}>Back</button>
                 </span>
@@ -1474,6 +1522,22 @@ function BuyPanel({ order, preOrder = null, busy, onPaid }: {
   const [holding, setHolding] = useState(false);
   // Beaten to it: somebody else is paying for it right now.
   const [holdRefusal, setHoldRefusal] = useState<{ message: string; heldUntil: string | null } | null>(null);
+  // The buyer stepped back out of paying directly: a hold still running is not
+  // reopened under them.
+  const [leftDirect, setLeftDirect] = useState(false);
+  // Whether there is anywhere to send it: the order's own address, else the
+  // buyer's default. Nothing can be bought until there is.
+  const [hasAddress, setHasAddress] = useState<boolean | null>(order.shipTo ? true : null);
+  useEffect(() => {
+    if (order.shipTo) { setHasAddress(true); return; }
+    const check = () => void api.addresses()
+      .then((book) => setHasAddress(Boolean(defaultAddress(book.addresses))))
+      .catch(() => setHasAddress(null));
+    check();
+    // An address added in another tab counts as soon as the buyer is back.
+    window.addEventListener('focus', check);
+    return () => window.removeEventListener('focus', check);
+  }, [order.shipTo, order.updatedAt]);
 
   /** Set the item aside, then show where to pay. Asked again while it is held, the same hold comes back. */
   async function startDirect() {
@@ -1505,6 +1569,12 @@ function BuyPanel({ order, preOrder = null, busy, onPaid }: {
     // never the ones from before it did.
   }, [order.id, order.unitPriceMinor, order.quantity, repriced]);
 
+  // A reload while the item is set aside comes straight back to where to pay,
+  // with the clock still running, rather than to the choice made already.
+  useEffect(() => {
+    if (quote?.holdUntil && quote.sellerPayment && route === null && !leftDirect) setRoute('direct');
+  }, [quote, route, leftDirect]);
+
   if (error) return <ErrorNotice message={error} />;
   if (!quote) return <SkelBlock h={86} r={14} />;
 
@@ -1531,6 +1601,7 @@ function BuyPanel({ order, preOrder = null, busy, onPaid }: {
   const protectionFee = quote.protectionFeeMinor;
   const canProtect = quote.protectionAvailable;
   const canPayDirect = (quote.directReady ?? quote.sellerPayment !== null) && !quote.directPaused;
+  const noAddress = hasAddress === false;
 
   /* Credit the seller kept for this buyer counts towards what is due now -
      an advance first, then the balance - so the price on every way to buy
@@ -1556,7 +1627,7 @@ function BuyPanel({ order, preOrder = null, busy, onPaid }: {
         reholding={holding}
         busy={busy === 'claim'}
         onPaid={(body) => onPaid({ ...body, plan })}
-        onBack={() => setRoute(null)}
+        onBack={() => { setLeftDirect(true); setRoute(null); }}
       />
     );
   }
@@ -1587,7 +1658,7 @@ function BuyPanel({ order, preOrder = null, busy, onPaid }: {
           <p style={{ margin: 0 }}>
             Your credit covers {plan === 'advance' ? 'the advance' : 'the whole item'} — nothing to send.
           </p>
-          <button type="button" className="btn btn--block" disabled={busy === 'claim'}
+          <button type="button" className="btn btn--block" disabled={busy === 'claim' || noAddress}
             onClick={() => void onPaid({ reference: '', screenshot: null, plan })}>
             {busy === 'claim' ? 'Placing…' : '💰 Place order with my credit'}
           </button>
@@ -1624,7 +1695,13 @@ function BuyPanel({ order, preOrder = null, busy, onPaid }: {
         <span className="buyway__head">Choose how to buy</span>
         <CreditChip storeId={order.sellerId} inline />
       </div>
-      <button type="button" className="buyway buyway--sea" disabled={!canPayDirect || coveredByCredit} style={{ ['--i' as string]: 0 }}
+      {noAddress && (
+        <p className="notice notice--warn" style={{ margin: 0 }}>
+          <Svg name="home" size={14} /> Add a delivery address under <b>Ship to</b> first, so the seller knows where to send it.
+          Then choose how to buy.
+        </p>
+      )}
+      <button type="button" className="buyway buyway--sea" disabled={!canPayDirect || coveredByCredit || noAddress} style={{ ['--i' as string]: 0 }}
         aria-busy={holding} onClick={() => void startDirect()}>
         <span className="buyway__icon"><Svg name="coin" size={20} /></span>
         <span className="buyway__text">
@@ -1641,7 +1718,7 @@ function BuyPanel({ order, preOrder = null, busy, onPaid }: {
       </button>
 
       <button type="button" className={`buyway buyway--cool${route === 'protected' ? ' is-on' : ''}`}
-        disabled={!canProtect || coveredByCredit} style={{ ['--i' as string]: 1 }}
+        disabled={!canProtect || coveredByCredit || noAddress} style={{ ['--i' as string]: 1 }}
         onClick={() => setRoute('protected')}>
         <span className="buyway__icon"><Svg name="shield" size={20} /></span>
         <span className="buyway__text">
@@ -2332,7 +2409,9 @@ export function EvidenceFields({ evidence, onChange }: {
 function ReviewPanel({ state, onDone }: { state: OrderState; onDone: () => Promise<void> }) {
   const mine = state.myReview;
   const [editing, setEditing] = useState(false);
-  const [rating, setRating] = useState(mine?.rating ?? 5);
+  // No stars picked until the reviewer picks them: a form that opens at five
+  // nudges every review to five.
+  const [rating, setRating] = useState(mine?.rating ?? 0);
   const [body, setBody] = useState(mine?.body ?? '');
   const [photos, setPhotos] = useState<string[]>(mine?.photoUrls ?? []);
   const [busy, setBusy] = useState(false);
@@ -2344,6 +2423,7 @@ function ReviewPanel({ state, onDone }: { state: OrderState; onDone: () => Promi
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (rating === 0) { setError('Pick a rating from 1 to 5 stars.'); return; }
     setBusy(true);
     setError(null);
     try {
@@ -2398,6 +2478,7 @@ function ReviewPanel({ state, onDone }: { state: OrderState; onDone: () => Promi
                 </button>
               ))}
             </div>
+            {rating === 0 && <span className="field__hint">Tap a star to rate.</span>}
           </label>
           <label className="field">
             <span>Anything worth saying?</span>
@@ -2413,7 +2494,7 @@ function ReviewPanel({ state, onDone }: { state: OrderState; onDone: () => Promi
           </div>
           {error && <ErrorNotice message={error} />}
           <div className="row">
-            <button type="submit" className="btn" disabled={busy}>
+            <button type="submit" className="btn" disabled={busy || rating === 0}>
               {busy ? 'Saving…' : mine ? 'Save changes' : 'Post review'}
             </button>
             {mine && (

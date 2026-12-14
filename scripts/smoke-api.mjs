@@ -141,7 +141,7 @@ const {
   claimPaymentRoute: claimPaymentRaw, settleClaimRoute: settleClaim,
   payMoreRoute: payMoreRaw, refundCreditRoute: refundCreditRaw,
   ackCreditRefundRoute: ackCreditRefund, applyCreditRoute: applyCredit, holdCreditRoute: holdCredit,
-  startRefundRoute: startRefundRaw, myRefundsRoute: myRefunds, flagDisputeRoute: flagDispute, myDisputesRoute: myDisputes,
+  startRefundRoute: startRefundRaw, myRefundsRoute: myRefunds, flagDisputeRoute: flagDisputeNow, myDisputesRoute: myDisputes,
   slipRefundRoute: slipRefund,
 } = await import(new URL('order-routes.js', fns));
 const { editListingRoute: editListing, deleteListingRoute: deleteListing } =
@@ -231,11 +231,11 @@ const {
   saveProfileRoute: saveProfile,
 } = await import(new URL('profile-routes.js', fns));
 const {
-  openDisputeRoute: openDispute, readDisputeRoute: readDispute, replyDisputeRoute: replyDispute,
+  openDisputeRoute: openDisputeNow, readDisputeRoute: readDispute, replyDisputeRoute: replyDispute,
   offerDisputeRoute: offerDispute, acceptDisputeRoute: acceptDispute,
   withdrawDisputeRoute: withdrawDispute, escalateDisputeRoute: escalateDispute,
   decideDisputeRoute: decideDispute, agreeDisputeRoute: agreeDispute, releaseDisputeRoute: releaseDispute,
-  raiseSubjectDisputeRoute: raiseSubjectDispute, communityCasesRoute: communityCases,
+  raiseSubjectDisputeRoute: raiseSubjectDisputeNow, communityCasesRoute: communityCases,
   communityAvailabilityRoute: communityAvailability, communityManagersRoute: communityManagers,
   communityNoticesRoute: communityNotices, communityStandingRoute: communityStanding, communityTeamRoute: communityTeam,
 } = await import(new URL('dispute-routes.js', fns));
@@ -262,6 +262,58 @@ const ctx = { error: () => {}, log: () => {}, warn: () => {}, info: () => {} };
 
 /** Reads a row straight from the store, for the state a response does not carry. */
 const { getRepository } = await import(new URL('../api/dist/api/src/data/index.js', import.meta.url));
+/**
+ * The seller gets a few days after the money is sent before an order can be
+ * disputed. The fixtures below are about what a dispute does, not when it may
+ * start, so each is raised as if those days had passed: the order's payment
+ * and placing are moved back until the wait is over. The wait itself is
+ * checked on its own, with the routes called directly.
+ */
+const { disputeOpensAt, SELLER_ACT_DAYS } = await import(new URL('../api/dist/shared/orders.js', import.meta.url));
+async function letSellerAct(id) {
+  const repository = await getRepository();
+  const order = id ? await repository.getOrder(id) : null;
+  if (!order || !disputeOpensAt(order)) return;
+  const back = (iso) => (iso ? new Date(Date.parse(iso) - (SELLER_ACT_DAYS + 1) * 86_400_000).toISOString() : iso);
+  await repository.updateOrder({
+    ...order,
+    placedAt: back(order.placedAt),
+    createdAt: back(order.createdAt),
+    payments: (order.payments ?? []).map((entry) => ({ ...entry, at: back(entry.at) })),
+    paymentClaim: order.paymentClaim ? { ...order.paymentClaim, claimedAt: back(order.paymentClaim.claimedAt) } : order.paymentClaim,
+  });
+}
+/**
+ * Nobody picks who hears their dispute: the system assigns whoever is free.
+ * Fixtures that follow one manager through a case still name them, and the
+ * name is honoured the way the system would honour it - every other manager
+ * is off for the moment of raising, so the free one is the one named.
+ */
+async function heardBy(managerId, raise) {
+  const repository = await getRepository();
+  const wanted = managerId ? await repository.getUserById(managerId) : null;
+  if (!wanted?.managerRights) return raise();
+  const others = (await repository.listManagers()).filter((user) => user.id !== managerId && user.managerRights?.available !== false);
+  for (const user of others) await repository.updateUser({ ...user, managerRights: { ...user.managerRights, available: false } });
+  try {
+    return await raise();
+  } finally {
+    for (const user of others) {
+      const now = await repository.getUserById(user.id);
+      if (now?.managerRights) await repository.updateUser({ ...now, managerRights: { ...now.managerRights, available: true } });
+    }
+  }
+}
+const openDispute = async (request, context) => { await letSellerAct(request.params?.id); return openDisputeNow(request, context); };
+const flagDispute = async (request, context) => {
+  await letSellerAct(request.params?.id);
+  const body = await request.json().catch(() => null);
+  return heardBy(body?.managerId, () => flagDisputeNow(request, context));
+};
+const raiseSubjectDispute = async (request, context) => {
+  const body = await request.json().catch(() => null);
+  return heardBy(body?.managerId, () => raiseSubjectDisputeNow(request, context));
+};
 const repository_user = async (id) => (await getRepository()).getUserById(id);
 // These checks were written while every Pro tool was open to every shop.
 // Pro, platform fees, GST and vouchers have their own (smoke-billing.mjs);
@@ -3201,6 +3253,17 @@ await check('a seller can raise one too, with reasons only a seller has', async 
   const after = (await orderState(req({ headers: auth, params: { id: 'ord_2004' } }), ctx)).jsonBody;
   assert.equal(after.order.hold.state, 'disputed');
   assert.equal(after.order.hold.autoReleaseAt, null);
+});
+
+await check('a buyer cannot dispute in the days the seller has to act after paying', async () => {
+  // ord_1005 was paid for with protection a moment ago: too soon to dispute.
+  const early = await openDisputeNow(req({
+    headers: auth, params: { id: 'ord_1005' },
+    body: { reasonCode: 'damaged', reason: 'Too soon to say this.' },
+  }), ctx);
+  assert.equal(early.status, 409);
+  const flagged = await flagDisputeNow(req({ headers: auth, params: { id: 'ord_1005' }, body: { reason: 'Too soon to say this.' } }), ctx);
+  assert.equal(flagged.status, 409);
 });
 
 await check('neither side can give the other side\'s reasons', async () => {
@@ -11917,7 +11980,7 @@ await check('a button handed to the handler is theirs to press', async () => {
 /* ── disputes about anything, decided by community managers ────────────── */
 console.log('\ndisputes about anything, decided by community managers');
 
-await check('a comment can be disputed with a manager the raiser picks, for the fee set centrally', async () => {
+await check('a comment can be disputed, heard by a manager the system assigns, for the fee set centrally', async () => {
   const listing = await createListing(req({
     headers: auth, body: { title: 'Argued over', priceMinor: 5_000, sourcing: 'domestic' },
   }), ctx);
@@ -11939,13 +12002,12 @@ await check('a comment can be disputed with a manager the raiser picks, for the 
   }), ctx);
   assert.equal(own.status, 400, 'your own words are validated, not disputed');
 
-  const noManager = await raiseSubjectDispute(req({ headers: auth, body: { subject, reason: 'They have never bought from me.' } }), ctx);
-  assert.equal(noManager.status, 400);
-
+  // The raiser does not choose who decides it: a manager named in the request
+  // is ignored, and the system assigns whoever is free and neither party.
   const raised = await raiseSubjectDispute(req({
     headers: auth,
     body: {
-      subject, reason: 'They have never bought from me, and the claim is false.', managerId: 'usr_escrow_meera',
+      subject, reason: 'They have never bought from me, and the claim is false.', managerId: 'usr_not_a_manager',
       evidence: [{ url: '/api/photos/screenshot.png', caption: 'Order history' }],
     },
   }), ctx);
@@ -11953,8 +12015,10 @@ await check('a comment can be disputed with a manager the raiser picks, for the 
   const dispute = raised.jsonBody.dispute;
   assert.equal(dispute.againstUserId, writer.id);
   assert.equal(dispute.subjectRef.type, 'comment');
-  assert.equal(dispute.rounds[0].managerId, 'usr_escrow_meera');
-  assert.equal(dispute.rounds[0].assignedBy, 'raiser');
+  assert.notEqual(dispute.rounds[0].managerId, 'usr_not_a_manager', 'the raiser does not pick');
+  assert.ok(![writer.id, 'usr_demo'].includes(dispute.rounds[0].managerId), 'never a party');
+  assert.ok((await repository_user(dispute.rounds[0].managerId))?.managerRights, 'a community manager');
+  assert.equal(dispute.rounds[0].assignedBy, 'system');
   assert.equal(dispute.rounds[0].payment.amountMinor, 9_900);
   assert.equal(dispute.rounds[0].payment.commissionMinor, 1_980, '20% commission to Figmark');
   assert.equal(dispute.messages[0].evidence.length, 1, 'the screenshot is attached');

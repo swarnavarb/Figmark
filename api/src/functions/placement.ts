@@ -31,8 +31,10 @@ const HOW_TEXT: Record<PlacedHow, string> = {
 };
 
 /** Why a checkout could not be placed. `price_changed` means: look again, then pay. */
+export const NO_ADDRESS = 'Add a delivery address before you pay, so the seller knows where to send it.';
+
 export interface Refusal {
-  code: 'unavailable' | 'price_changed' | 'too_many_holds' | 'holds_paused';
+  code: 'unavailable' | 'price_changed' | 'too_many_holds' | 'holds_paused' | 'no_address';
   message: string;
 }
 
@@ -262,6 +264,12 @@ export async function placeOrder(
 
   const refused = await preOrderBlock(repository, listing, order);
   if (refused) return { code: 'unavailable', message: refused };
+
+  // Nothing is placed without somewhere to send it: the address chosen for
+  // this order, else the buyer's default.
+  if (!order.shipTo && !defaultAddress((await repository.getUserById(order.buyerId))?.shippingAddresses)) {
+    return { code: 'no_address', message: NO_ADDRESS };
+  }
 
   // Paid at the price on the item now, never the one from when Buy was
   // pressed - and never at a price the buyer has not been shown. A change

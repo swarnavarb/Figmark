@@ -626,7 +626,7 @@ function PageReviewForm({ subjectId, side, existing, onWritten }: {
 }) {
   const { user, gate } = useSession();
   const [open, setOpen] = useState(false);
-  const [rating, setRating] = useState(existing ?? 5);
+  const [rating, setRating] = useState(existing ?? 0);
   const [body, setBody] = useState('');
   const [photos, setPhotos] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -694,7 +694,7 @@ function PageReviewForm({ subjectId, side, existing, onWritten }: {
       </div>
       {error && <ErrorNotice message={error} />}
       <div className="row">
-        <button className="btn" disabled={busy || body.trim().length < 4} onClick={() => void submit()}>
+        <button className="btn" disabled={busy || rating === 0 || body.trim().length < 4} onClick={() => void submit()}>
           {busy ? 'Saving…' : 'Post it'}
         </button>
         <button type="button" className="btn btn--quiet" onClick={() => setOpen(false)}>Cancel</button>
