@@ -3983,7 +3983,8 @@ async function follows(request: HttpRequest, _context: InvocationContext) {
   const store = request.query?.get('kind') === 'store';
   const [followerIds, followed] = await Promise.all([
     repository.listFollowerIds(store ? id : `${PERSON_FOLLOW}${id}`),
-    store ? Promise.resolve([] as string[]) : repository.listFollowedSellerIds(id),
+    // Every follow, people as well as shops: listFollowedSellerIds is shops only.
+    store ? Promise.resolve([] as string[]) : repository.listFollowsBy(id).then((rows) => rows.map((row) => row.sellerId)),
   ]);
   const targets = followed.map((entry) => ({ id: entry.startsWith(PERSON_FOLLOW) ? entry.slice(PERSON_FOLLOW.length) : entry, asStore: !entry.startsWith(PERSON_FOLLOW) }));
   const people = new Map((await repository.listUsersByIds([...new Set([...followerIds, ...targets.map((t) => t.id)])])).map((p) => [p.id, p]));

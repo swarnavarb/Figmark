@@ -1,7 +1,7 @@
 import type { Post } from '../shared/models.js';
 import type { PostHotspot, ReactionKind, StoredComment } from '../shared/social.js';
 import type { PostReferral, ReferralMilestone, ReferralTarget, ReferralTiming } from '../shared/referral.js';
-import { reactorIds, seedArt } from './seed.js';
+import { reactorIds, seedArt, seedCommentHearts } from './seed.js';
 
 /**
  * Demo fixtures for Discover and the feed: a post for each thing they do.
@@ -311,7 +311,7 @@ export function seedFeedDemoPosts(base = Date.now()): Post[] {
       ...(SHOPS.has(authorId) ? { asStore: authorId } : {}),
       body,
       parentId: null,
-      likedBy: reactorList.slice(0, 2),
+      likedBy: seedCommentHearts(customers, `cmt_${entry.id}_${index}`, authorId),
       createdAt: new Date(base - entry.hoursAgo * HOUR + (index + 1) * 20 * 60_000).toISOString(),
     }));
     // Voters: a count takes that many customers who are not the author, after

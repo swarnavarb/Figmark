@@ -10,7 +10,7 @@ import {
   ApiRequestError, api, type CustomerLabel, type CustomerListRow, type CustomerPage, type CustomersResponse,
   type CostsResponse, type DataOverview, type DataPeriodFigures,
 } from '../api';
-import { formatDate, formatMoney, timeAgo } from '../format';
+import { formatDate, formatMoney, plural, timeAgo } from '../format';
 import { EmptyState, ErrorNotice, Modal, PersonLink, Thumb } from '../components/ui';
 
 import { NudgeButton } from '../components/NudgeButton';
@@ -637,9 +637,9 @@ function CustomerSheet({ buyerId, shop, asStore, onClose }: { buyerId: string; s
             <section className="stack">
               <h3>Takes part <span className="probadge">PRO</span></h3>
               <p className="muted">
-                {[['votes', 'votes'], ['comments', 'comments'], ['entries', 'contest entries'], ['guesses', 'guesses'], ['reactions', 'reactions']]
+                {[['votes', 'vote'], ['comments', 'comment'], ['entries', 'contest entry', 'contest entries'], ['guesses', 'guess', 'guesses'], ['reactions', 'reaction']]
                   .filter(([key]) => (data.engagement as unknown as Record<string, number>)[key!]! > 0)
-                  .map(([key, word]) => `${(data.engagement as unknown as Record<string, number>)[key!]} ${word}`).join(' · ')}
+                  .map(([key, one, many]) => plural((data.engagement as unknown as Record<string, number>)[key!]!, one!, many)).join(' · ')}
                 {' '}on your posts since {formatDate(data.engagement.firstAt)}.
               </p>
             </section>

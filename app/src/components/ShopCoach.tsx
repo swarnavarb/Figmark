@@ -78,7 +78,7 @@ function useCoachTools(store: StoreAccess, signals: CoachSignals | null, onLeave
     return {
       kind: 'shop',
       moment: {
-        photo: shop.photoUrl, title: shop.name, detail: shop.followers ? `${shop.followers} followers` : 'Imports with Buyer Protection',
+        photo: shop.photoUrl, title: shop.name, detail: shop.followers ? `${shop.followers} ${shop.followers === 1 ? 'follower' : 'followers'}` : 'Imports with Buyer Protection',
         headline: 'Shop with us', byline: `@${shop.handle} on Figmark`,
         badge: shopBadge({ storefrontName: shop.name, photoUrl: shop.photoUrl }, shop.name),
       },

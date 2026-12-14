@@ -108,7 +108,7 @@ function Who({ row }: { row: FollowSuggestion }) {
         ? <img className="fsug__photo" src={row.photoUrl} alt="" loading="lazy" />
         : <Avatar name={row.name} size={52} />}
       <strong className="fsug__name">{row.name}</strong>
-      <span className="fsug__kind">{row.shop ? 'Shop' : 'Collector'}{row.followerCount > 0 && ` · ${row.followerCount} followers`}</span>
+      <span className="fsug__kind">{row.shop ? 'Shop' : 'Collector'}{row.followerCount > 0 && ` · ${row.followerCount} ${row.followerCount === 1 ? 'follower' : 'followers'}`}</span>
       <span className="fsug__why">{row.reason}</span>
     </>
   );

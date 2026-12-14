@@ -4,10 +4,10 @@ import { ReportButton } from './ReportButton';
 import { useNow } from '../clock';
 import { RaiseDisputeModal, ReportModal } from './DisputeFlows';
 import { useSession } from '../session';
-import { memo, useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { memo, useCallback, useMemo, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router-dom';
-import { ApiRequestError, api, type PostBoost, type PostCard } from '../api';
+import { ApiRequestError, FOLLOW_EVENT, announceFollow, api, type FollowEventDetail, type PostBoost, type PostCard } from '../api';
 import {
   BLUR_LABELS, POST_BLURS, REACTIONS, REACTION_META, VIBE_MAX_CHARS,
   type CommentThread, type CommentView, type PostBlur, type ReactionKind, type ReactionSummary,
@@ -362,6 +362,18 @@ function SocialPostCardView({
     setSaved(Boolean(initial.saved));
   }, [initial]);
 
+  // Followed somewhere else on screen - the profile's own button, another
+  // post by the same person: this card says so too.
+  useEffect(() => {
+    const heard = (event: Event) => {
+      const { key, following: now } = (event as CustomEvent<FollowEventDetail>).detail;
+      setFollowTarget((target) => (target && target.key === key && target.following !== now ? { ...target, following: now } : target));
+      if (key === initial.post.channelId) setFollowing(now);
+    };
+    window.addEventListener(FOLLOW_EVENT, heard);
+    return () => window.removeEventListener(FOLLOW_EVENT, heard);
+  }, [initial.post.channelId]);
+
   // Read on its own page, with its conversation open, is a post opened.
   useEffect(() => {
     if (openComments && user && !nested) markOpened(initial.post);
@@ -453,6 +465,7 @@ function SocialPostCardView({
       const now = was.service
         ? (await api.followStore(was.service.kind, was.service.ownerId, !was.following)).following
         : (await api.follow(was.key)).following;
+      if (was.service) announceFollow(was.key, now);
       setFollowTarget({ ...was, following: now });
       if (was.key === post.channelId) setFollowing(now);
     } catch (err) {
@@ -840,7 +853,7 @@ function SocialPostCardView({
                 </span>
               ))}
               {social.commentCount > social.preview.length && (
-                <span className="faint">View all {social.commentCount} comments</span>
+                <span className="faint">View all {social.commentCount} {social.commentCount === 1 ? 'comment' : 'comments'}</span>
               )}
             </button>
           )}
@@ -1350,20 +1363,20 @@ function Tally({ card, onComments }: { card: PostCard; onComments: () => void })
   const rest = Math.max(0, others - named.length);
   const parts = [...(reactions.mine ? ['You'] : []), ...named];
   const label = rest > 0
-    ? `${parts.join(', ')}${parts.length ? ' and ' : ''}${compact(rest)}${parts.length ? ' others' : ''}`
+    ? `${parts.join(', ')}${parts.length ? ' and ' : ''}${compact(rest)}${parts.length ? (rest === 1 ? ' other' : ' others') : ''}`
     : parts.join(' and ');
 
   return (
     <div className="spost__tally">
       {reactions.total > 0 ? (
         <button type="button" className="spost__reacted" onClick={() => setWho(true)}
-          aria-label={`${reactions.total} reactions. See who reacted`}>
+          aria-label={`${reactions.total} ${reactions.total === 1 ? 'reaction' : 'reactions'}. See who reacted`}>
           <span className="spost__stack">
             {reactions.counts.slice(0, 3).map((entry) => (
               <span key={entry.kind} className="spost__stackitem">{REACTION_META[entry.kind].emoji}</span>
             ))}
           </span>
-          <span className="spost__reactedlabel">{label || compact(reactions.total)}</span>
+          <span className="spost__reactedlabel">{label || `${compact(reactions.total)} ${reactions.total === 1 ? 'reaction' : 'reactions'}`}</span>
         </button>
       ) : <span />}
       <span className="spost__counts">
@@ -1451,6 +1464,23 @@ function Comments({ card, onCount, onPost }: {
   const { user, promptAuth } = useSession();
   const { voice } = useVoice();
   const as = voice.storeId;
+  // Who is already here - the post's author, then whoever replied, latest
+  // first - so a bare "@" offers them before anyone has to know a handle.
+  const inConversation = useMemo(() => {
+    const rows: { id: string; name: string; handle: string; shop: boolean }[] = [];
+    const add = (party: { name: string; handle: string | null } | null | undefined) => {
+      if (party?.handle && !rows.some((row) => row.handle === party.handle)) {
+        rows.push({ id: `in:${party.handle}`, name: party.name, handle: party.handle, shop: false });
+      }
+    };
+    add(card.author);
+    if (replyTo) add(replyTo.author);
+    for (const thread of [...(threads ?? [])].reverse()) {
+      for (const reply of [...thread.replies].reverse()) add(reply.author);
+      add(thread.author);
+    }
+    return rows;
+  }, [card.author, threads, replyTo]);
 
   useEffect(() => {
     let live = true;
@@ -1544,7 +1574,7 @@ function Comments({ card, onCount, onPost }: {
           </button>
         </div>
         )}
-        {user && <MentionSuggest field={input} value={text} onChange={setText} />}
+        {user && <MentionSuggest field={input} value={text} onChange={setText} nearby={inConversation} />}
       </div>
     </section>
   );
@@ -1576,7 +1606,7 @@ function Thread({ thread, fresh, card, onReply, onChanged }: {
           ) : (
             <button type="button" className="cmts__more" onClick={() => setOpen(true)}>
               <span className="cmts__line" aria-hidden="true" />
-              View {thread.replies.length} replies
+              View {thread.replies.length} {thread.replies.length === 1 ? 'reply' : 'replies'}
             </button>
           )}
         </div>
@@ -1713,6 +1743,8 @@ function PostShareSheet({ card, onClose, onShared }: {
   const [done, setDone] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [elsewhere, setElsewhere] = useState(false);
+  const [reposted, setReposted] = useState(false);
+  const toast = useToast();
   // Share the original when this is a repost: that is what the link should open.
   const target = card.original?.post ?? card.post;
   // A freight or art store has no wall to repost onto: it shares the link.
@@ -1740,12 +1772,18 @@ function PostShareSheet({ card, onClose, onShared }: {
   }
 
   async function repost() {
+    // One share per tap: a second tap while it is going, or after it went, does nothing.
+    if (busy || reposted) return;
     setBusy(true);
     setError(null);
     try {
       await count('repost', thought.trim());
-      setDone(voice.storeId ? `Shared as ${voice.name} 🎉` : 'Shared to your feed 🎉');
-      window.setTimeout(onClose, 900);
+      setReposted(true);
+      setThought('');
+      // Shared is the end of it: say so and close, rather than leave the box
+      // full with the button live again.
+      toast(voice.storeId ? `Shared as ${voice.name} 🎉` : 'Shared to your feed 🎉', 'ok');
+      onClose();
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'Could not share that.');
     } finally {
@@ -1785,7 +1823,7 @@ function PostShareSheet({ card, onClose, onShared }: {
             <textarea rows={2} value={thought} maxLength={2000}
               placeholder="Say something about this (optional)…"
               onChange={(event) => setThought(event.target.value)} />
-            <button type="button" className="btn btn--block" disabled={busy} onClick={() => void repost()}>
+            <button type="button" className="btn btn--block" disabled={busy || reposted} onClick={() => void repost()}>
               <Icon name="repost" size={16} /> {busy ? 'Sharing…' : voice.storeId ? `Share to ${voice.name}` : 'Share to my feed'}
             </button>
           </div>
