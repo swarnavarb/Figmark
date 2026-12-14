@@ -2909,6 +2909,7 @@ a.ins__name:hover, a.ins__who:hover { color: var(--accent-text); }
 .qfill__chip--none { color: var(--text-dim); }
 .qfill__chip--edit { border-style: dashed; color: var(--accent); }
 .qfill__chip--edit:hover { text-decoration: none; background: var(--surface-2); }
+.tplform { scroll-margin-top: calc(var(--nav-h) + 12px); }
 
 /*
  * One purchase, with everything it needs answering about. A shop works forty

@@ -10,8 +10,8 @@ export const QUICK_FILL_BACK = 'back';
  * The shop's quick fills, one tap each, and the way to write or change one.
  *
  * The same list on a listing and on a live drop: a quick fill is written once,
- * in Sell → Quick fill, and used from either. Nothing is edited here - the
- * Add / edit button goes to where they are written, so there is one form for
+ * in Sell → Quick fill, and used from either. Nothing is edited here - Add
+ * and Edit go to where they are written, so there is one form for
  * them and not three slightly different ones.
  */
 export function QuickFillPicker({ templates, value, onPick, onNone }: {
@@ -22,8 +22,9 @@ export function QuickFillPicker({ templates, value, onPick, onNone }: {
   onNone: () => void;
 }) {
   /* In this tab: the listing and the live drop each keep what was typed for
-     the visit, and `back=1` has Quick fill step back to them once it is saved. */
-  const edit = value ? encodeURIComponent(value) : templates.length === 0 ? 'new' : null;
+     the visit, and `back=1` has Quick fill step back to them once it is saved.
+     Adding always lands on a new quick fill's form; editing on the one picked. */
+  const to = (edit: string) => `${QUICK_FILL_HOME}&edit=${encodeURIComponent(edit)}&${QUICK_FILL_BACK}=1`;
   return (
     <div className="qfill" role="radiogroup" aria-label="Quick fill">
       {templates.map((template) => (
@@ -39,10 +40,10 @@ export function QuickFillPicker({ templates, value, onPick, onNone }: {
           None
         </button>
       )}
-      <Link to={`${QUICK_FILL_HOME}${edit ? `&edit=${edit}` : ''}&${QUICK_FILL_BACK}=1`}
-        className="qfill__chip qfill__chip--edit">
-        {templates.length === 0 ? '+ Add a quick fill' : '✎ Add / edit'}
-      </Link>
+      {value && (
+        <Link to={to(value)} className="qfill__chip qfill__chip--edit">✎ Edit</Link>
+      )}
+      <Link to={to('new')} className="qfill__chip qfill__chip--edit">+ Add a quick fill</Link>
     </div>
   );
 }
