@@ -135,7 +135,7 @@ export function ReportModal({ targetType, targetId, parentId, kind, onClose, onS
  * and nothing to pay - its assigned manager hears it - but the reason is one of the
  * structured ones, because that decides what happens to the held money.
  */
-export function RaiseDisputeModal({ target, onClose, protectedOrder, side, orderSubject, paymentSubject, nothingPaid }: {
+export function RaiseDisputeModal({ target, onClose, protectedOrder, side, orderSubject, paymentSubject, nothingPaid, claimWaiting, canCancel }: {
   target: DisputeTarget;
   onClose: () => void;
   /** On an order: the particular rejected payment or refund being disputed. */
@@ -151,6 +151,10 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
   side?: 'buyer' | 'seller';
   /** A purchase nothing was paid on: there is no money to get back. */
   nothingPaid?: boolean;
+  /** The buyer said they paid and the seller has not confirmed it yet. */
+  claimWaiting?: boolean;
+  /** The buyer may still call the order off, for free, instead. */
+  canCancel?: boolean;
 }) {
   const navigate = useNavigate();
   const toast = useToast();
@@ -246,7 +250,7 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
           </label>
         )}
 
-        {directBuyer && <DirectDealNote nothingPaid={nothingPaid} />}
+        {directBuyer && <DirectDealNote nothingPaid={nothingPaid} claimWaiting={claimWaiting} canCancel={canCancel} />}
 
         <label className="field">
           <span>What happened</span>
@@ -305,7 +309,21 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
  * make them pay it back. Holding the money so it can be returned is what
  * Buyer Protection, chosen at checkout, is for.
  */
-export function DirectDealNote({ nothingPaid = false }: { nothingPaid?: boolean }) {
+export function DirectDealNote({ nothingPaid = false, claimWaiting = false, canCancel = false }: {
+  nothingPaid?: boolean; claimWaiting?: boolean; canCancel?: boolean;
+}) {
+  const cancelInstead = canCancel
+    ? <> If the shop simply has not answered, you can <b>Cancel order</b> instead - that is free.</>
+    : null;
+  if (claimWaiting) {
+    return (
+      <p className="notice notice--warn" style={{ margin: 0 }}>
+        <b>You said you paid, and the shop has not confirmed it arrived.</b> A community manager hears both of you and
+        can act against the seller - a warning, a lower rating, a "dispute lost" flag, an alert on their page, lost XP -
+        but cannot make them pay you back: Figmark never held the money.{cancelInstead}
+      </p>
+    );
+  }
   if (nothingPaid) {
     return (
       <p className="notice notice--warn" style={{ margin: 0 }}>

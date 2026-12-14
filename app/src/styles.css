@@ -8113,6 +8113,15 @@ body:has(.undobar) .toasts { bottom: calc(var(--tabbar-h) + 17px + 96px); }
 .belt { position: relative; z-index: 1; overflow: hidden; touch-action: pan-y; cursor: grab; user-select: none; -webkit-user-select: none; }
 .belt:active { cursor: grabbing; }
 .belt__run { display: flex; gap: 14px; width: max-content; padding: 0 7px; will-change: transform; }
+/* Too few lots to loop: one still row the finger scrolls, each lot once. */
+.belt--still {
+  overflow-x: auto; overflow-y: hidden; cursor: auto; touch-action: pan-x pan-y; user-select: auto; -webkit-user-select: auto;
+  overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+}
+.belt--still:active { cursor: auto; }
+.belt--still::-webkit-scrollbar { display: none; }
+.belt--still .belt__run { transform: none !important; will-change: auto; }
+.belt--still .belt__floor { position: sticky; left: 0; }
 /* The belt itself: green and yellow in equal bands, running the way the boxes go. */
 .belt__floor {
   display: block; height: 14px; margin-top: -3px; border-top: 2px solid #CBD5E1; border-radius: 2px 2px 5px 5px;
@@ -8125,6 +8134,7 @@ body:has(.undobar) .toasts { bottom: calc(var(--tabbar-h) + 17px + 96px); }
 @keyframes belt-roll { to { background-position: 0 0, -22px 0; } }
 
 .crate { flex: none; width: 104px; display: grid; justify-items: center; color: #fff; text-decoration: none; -webkit-user-drag: none; }
+.crate[aria-hidden] { cursor: pointer; }
 /* Tall enough above the box that the whole item is seen before it drops in. */
 .crate__carton { position: relative; display: grid; justify-items: center; width: 100%; padding-top: 46px; }
 /* The open top seen from just above: dark inside, the back flap standing up behind it. */

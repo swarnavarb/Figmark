@@ -31,7 +31,7 @@ if (process.argv.includes('--fixtures')) {
 
 const { healthRoute } = await import(new URL('health.js', apiRoot));
 const {
-  loginRoute, logoutRoute, logoutAllRoute, meRoute, signupRoute, usernameAvailableRoute, resetStartRoute, resetConfirmRoute, deleteMeRoute,
+  loginRoute, logoutRoute, logoutAllRoute, meRoute, signupRoute, usernameAvailableRoute, resetStartRoute, resetConfirmRoute, deleteMeRoute, changePasswordRoute,
   mfaSetupRoute, mfaEnableRoute, mfaDisableRoute,
 } = await import(new URL('auth-routes.js', apiRoot));
 const {
@@ -207,6 +207,7 @@ const routes = [
   ['POST', '/api/auth/reset/start', resetStartRoute],
   ['POST', '/api/auth/reset/confirm', resetConfirmRoute],
   ['POST', '/api/me/delete', deleteMeRoute],
+  ['POST', '/api/me/password', changePasswordRoute],
   ['GET', '/api/me/export', exportMineRoute],
   ['GET', '/api/bootstrap', bootstrapRoute],
   ['POST', '/api/client-errors', clientErrorRoute],

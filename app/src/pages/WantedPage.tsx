@@ -114,7 +114,9 @@ export function WantedPage() {
             </button>
           )}
           <span className="wanthero__stat">
-            {others.length} open{openMine.length > 0 && ` · ${openMine.length} yours`}
+            {openMine.length > 0
+              ? `${openMine.length} yours · ${others.length} from others`
+              : `${others.length} open`}
           </span>
         </div>
       </section>
@@ -145,10 +147,14 @@ export function WantedPage() {
       </div>
 
       {others.length === 0 ? (
-        <EmptyState title="No open wants yet">
+        // Your own wants are listed above, so with only yours on the board the
+        // empty state speaks about everybody else's, not the board as a whole.
+        <EmptyState title={openMine.length > 0 ? 'Nobody else has posted a want yet' : 'No open wants yet'}>
           {category
-            ? 'Nothing under that category yet. Try Everything.'
-            : 'Be the first — what are you looking for that nobody has listed?'}
+            ? `Nothing ${openMine.length > 0 ? 'from anyone else ' : ''}under that category yet. Try Everything.`
+            : openMine.length > 0
+              ? 'Yours is up above. Sellers who have it can answer you there.'
+              : 'Be the first — what are you looking for that nobody has listed?'}
         </EmptyState>
       ) : (
         <div className="wanted__list">

@@ -155,8 +155,8 @@ function Forum() {
             <div className="forumhero__meta">
               <p className="forumhero__stats">
                 <button type="button" className="forumhero__people" onClick={() => setPeople(true)}>
-                  <strong>{channel.memberCount ?? 0}</strong> members
-                </button> · <strong>{channel.postCount ?? posts.length}</strong> posts <RoleChip role={channel.role} />
+                  <strong>{channel.memberCount ?? 0}</strong> {channel.memberCount === 1 ? 'member' : 'members'}
+                </button> · <strong>{channel.postCount ?? posts.length}</strong> {(channel.postCount ?? posts.length) === 1 ? 'post' : 'posts'} <RoleChip role={channel.role} />
               </p>
               <span className="forumhero__acts">
                 {channel.role !== 'admin' && !channel.banned && (

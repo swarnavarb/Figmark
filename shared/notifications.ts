@@ -104,6 +104,8 @@ const CATEGORY_OF: Record<NotificationKind, NotificationCategory> = {
   order_closed: 'orders',
   order_cancelled: 'orders',
   service_store: 'orders',
+  // The shop's sales badge is news about its orders, not about likes and follows.
+  shop_badge: 'orders',
   commission: 'orders',
   coach_brief: 'orders',
 

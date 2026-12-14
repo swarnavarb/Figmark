@@ -204,6 +204,18 @@ export function actionsFor(
     || order.status === 'confirmed' || order.status === 'in_fulfilment';
   if (side === 'seller' && acceptedOrPlaced && !isDispatched(order)) actions.push('cancel');
 
+  // The buyer may call off an order the seller has not taken on yet: not
+  // accepted, no payment confirmed, nothing held. An "I paid" still waiting on
+  // the seller does not lock them in - if that money did arrive, the seller
+  // confirming it afterwards turns it into a refund owed, as it does when the
+  // seller calls an order off while a claim waits. Without this a buyer whose
+  // seller never answers is left with a dispute, which costs a fee, as the
+  // only way out.
+  const buyerMayCancel = order.placedAt != null && order.status === 'pending_payment' && order.accepted !== true
+    && payments.length === 0 && (order.paymentStatus === 'unpaid' || order.paymentStatus === 'claimed')
+    && order.hold.state !== 'held' && order.hold.state !== 'disputed' && !closed && !isDispatched(order);
+  if (side === 'buyer' && buyerMayCancel) actions.push('cancel');
+
   // The reversal of a paid, cancelled order - one step at a time, and only
   // for the two people it concerns.
   if (order.status === 'payment_reversal_pending' && side === 'seller') actions.push('submit_reversal');

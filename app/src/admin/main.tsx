@@ -95,21 +95,17 @@ function Console() {
   if (loading) return <main className="ops__body"><SkelRows n={6} /></main>;
   if (!user) return <SignIn onSignedIn={refresh} />;
 
-  // Signed in, but not as an operator. Said plainly rather than shown an empty
-  // console: the fix is a configuration change, and the person reading this is
-  // the one who would make it.
+  // Signed in, but not as an operator. Nothing about how access is granted is
+  // shown here: that is for whoever runs the deployment, not for anyone who
+  // happens to open this address.
   if (!user.capabilities.isAdmin) {
     return (
       <main className="ops__body stack">
-        <h1>Not an operator</h1>
+        <h1>No access</h1>
         <p className="muted">
-          <code>{user.email}</code> is signed in, but is not listed as an operator of this marketplace.
+          <code>{user.email}</code> cannot use this page.
         </p>
-        <p className="notice notice--info">
-          Operators are named in the <code>ADMIN_EMAILS</code> application setting, as a comma-separated
-          list of email addresses. Nobody has it by default — including whoever deployed this. The address
-          must also be confirmed on the account (Profile → Verification).
-        </p>
+        <a className="btn" style={{ justifySelf: 'start' }} href="/">Back to Figmark</a>
         <button className="btn btn--quiet" style={{ justifySelf: 'start' }}
           onClick={() => void admin.signOut().then(refresh)}>
           Sign out
