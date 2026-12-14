@@ -450,6 +450,10 @@ export function NewLotForm({ onDone, onCancel, bare = false }: {
       setError('Give the lot a name.');
       return;
     }
+    if (details.name.trim().length > LOT_NAME_MAX) {
+      setError(`Shorten the lot name to ${LOT_NAME_MAX} characters.`);
+      return;
+    }
     // Said out loud: the country pickers are drawn by the app, so a browser's
     // own "fill this in" bubble has nothing to point at.
     if (!details.originCountry || !details.destinationCountry) {
@@ -504,9 +508,16 @@ export function NewLotForm({ onDone, onCancel, bare = false }: {
       <section className="rsgroup rsgroup--lot" aria-labelledby="nl-group-lot">
         <h3 id="nl-group-lot" className="rsgroup__title"><span aria-hidden="true">📦</span> Lot</h3>
         <label className="rsfield">
-          <span>Lot name</span>
-          <input value={details.name} required maxLength={LOT_NAME_MAX} placeholder="e.g. Diwali run"
+          <span>Lot name *</span>
+          {/* No maxLength: it cut a pasted name off without a word. The count says it instead. */}
+          <input value={details.name} required placeholder="e.g. Diwali run"
+            aria-invalid={details.name.length > LOT_NAME_MAX ? true : undefined}
             onChange={(e) => setDetails({ ...details, name: e.target.value })} />
+          <span className={details.name.length > LOT_NAME_MAX ? 'rsgroup__hint rsgroup__hint--bad' : 'rsgroup__hint'}>
+            {details.name.length > LOT_NAME_MAX
+              ? `${details.name.length - LOT_NAME_MAX} characters too long - up to ${LOT_NAME_MAX}.`
+              : `${details.name.length} / ${LOT_NAME_MAX}`}
+          </span>
         </label>
         <div className="rsgroup__lane">
           <label className="rsfield">
@@ -551,7 +562,11 @@ export function NewLotForm({ onDone, onCancel, bare = false }: {
 
       {/* The route: added from the shop's own, or written on the Studio page. */}
       <section className="rsgroup rsgroup--route" aria-labelledby="nl-group-route">
-        <h3 id="nl-group-route" className="rsgroup__title"><span aria-hidden="true">🧭</span> Route</h3>
+        <h3 id="nl-group-route" className="rsgroup__title"><span aria-hidden="true">🧭</span> Route *</h3>
+        <span className="rsgroup__hint">
+          Needed to open the lot: the steps it moves through, which buyers follow.
+          {library && routes.length === 0 ? ' You have none yet - create one; what you typed here is kept.' : ''}
+        </span>
 
         {!library && <SkelRows n={1} />}
 
@@ -582,6 +597,16 @@ export function NewLotForm({ onDone, onCancel, bare = false }: {
       </section>
 
       {error && <ErrorNotice message={error} />}
+      {/* What is still missing, said before Open is pressed rather than one error at a time after. */}
+      {!error && (() => {
+        const left = [
+          !details.name.trim() ? 'a name' : details.name.trim().length > LOT_NAME_MAX ? 'a shorter name' : null,
+          !details.originCountry ? 'the country it ships from' : null,
+          !details.destinationCountry ? 'the country it ships to' : null,
+          !routeId ? 'a route' : null,
+        ].filter(Boolean);
+        return left.length > 0 ? <p className="faint" role="status" style={{ margin: 0 }}>Still needed: {left.join(', ')}.</p> : null;
+      })()}
       <div className="row">
         <button type="submit" className="btn" disabled={busy}>
           {busy ? 'Opening…' : 'Open the lot'}

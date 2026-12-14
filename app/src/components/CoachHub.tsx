@@ -437,7 +437,7 @@ export function CoachPulse({ attention, urgent, tips, fresh, onOpen }: {
 export function PrimeChip({ prime }: { prime: PrimeStatus }) {
   const words = prime.via === 'admin' ? 'Admin access' : prime.via === 'forever' ? 'Unlocked forever' : `${plural(prime.daysLeft, 'day')} left`;
   const tip = prime.via === 'followers' && prime.next
-    ? `Reach ${prime.next} followers to ${prime.next >= PRIME_FOREVER ? 'unlock Prime forever' : `add ${PRIME_DAYS} more days`}.`
+    ? `Reach ${prime.next} followers to ${prime.next >= PRIME_FOREVER ? 'unlock the coach forever' : `add ${PRIME_DAYS} more days`}.`
     : undefined;
   return <span className={`primechip primechip--${prime.via ?? 'off'}`} title={tip}>{words}</span>;
 }
@@ -456,7 +456,7 @@ export function PrimeLocked({ store, prime, folded, onFold, fees = null }: {
   const [feesOpen, setFeesOpen] = useState(false);
   const feeLine = fees ? <ul className="coachglance coachglance--solo" aria-label="Platform fees"><FeeDueLine view={fees} onOpen={() => setFeesOpen(true)} /></ul> : null;
   const feeSheet = feesOpen && (
-    <Modal title="Shop coach" layout="panel" onClose={() => setFeesOpen(false)} badge={<PrimeBadge title="Prime" />}>
+    <Modal title="Shop coach" layout="panel" onClose={() => setFeesOpen(false)} badge={<PrimeBadge />}>
       <div className="shopcoach__panel"><div className="shopcoach__fees"><FeeDueCard view={fees} /></div></div>
     </Modal>
   );
@@ -501,11 +501,11 @@ export function PrimeLocked({ store, prime, folded, onFold, fees = null }: {
     );
   }
   return (
-    <section className="shopcoach shopcoach--locked shopcoach--prime" aria-label="Shop coach, part of Prime">
+    <section className="shopcoach shopcoach--locked shopcoach--prime" aria-label="Shop coach, free with followers">
       <div className="shopcoach__head">
         <span className="shopcoach__mark" aria-hidden="true"><Icon name="lock" size={16} /></span>
         <div className="shopcoach__headtext">
-          <h2 className="shopcoach__title">Shop coach <PrimeBadge title="Prime: unlocked with followers" /></h2>
+          <h2 className="shopcoach__title">Shop coach <PrimeBadge /></h2>
           <p>Your business coach that keeps telling you what needs your attention and what you should do to grow your business.</p>
         </div>
         <button type="button" className="iconbtn shopcoach__fold" aria-label="Fold the coach" title="Fold" onClick={() => onFold(true)}>
@@ -519,7 +519,7 @@ export function PrimeLocked({ store, prime, folded, onFold, fees = null }: {
         <div className="primetrack__now">
           <b>{prime.followers}</b>
           <span>follower{prime.followers === 1 ? '' : 's'}</span>
-          <em>{toGo} more unlock{toGo === 1 ? 's' : ''} {next >= PRIME_FOREVER ? 'Prime forever' : `${PRIME_DAYS} days of Prime`}</em>
+          <em>{toGo} more unlock{toGo === 1 ? 's' : ''} {next >= PRIME_FOREVER ? 'the coach forever' : `${PRIME_DAYS} free days of the coach`}</em>
         </div>
         <ol className="primetrack__steps" aria-label="Follower milestones">
           {milestones.map((at) => {

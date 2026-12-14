@@ -41,9 +41,18 @@ type View = 'attention' | 'today' | 'week' | 'ask';
 
 const HIDE_KEY = 'figmark:coach-folded';
 
+/**
+ * Whether the coach starts folded. Open the first time a shop sees it; folded
+ * on every visit after, unless the seller opened it again themselves - so the
+ * shop is not scrolled past on every visit.
+ */
 function readFlag(key: string, id: string): boolean {
   try {
-    return localStorage.getItem(`${key}:${id}`) === '1';
+    const kept = localStorage.getItem(`${key}:${id}`);
+    if (kept === '1' || kept === '0') return kept === '1';
+    if (kept === 'seen') return true;
+    localStorage.setItem(`${key}:${id}`, 'seen');
+    return false;
   } catch {
     return false;
   }
@@ -119,7 +128,7 @@ function useCoachTools(store: StoreAccess, signals: CoachSignals | null, onLeave
         return pick ? open(itemSpec(pick)) : tab('items');
       }
       case 'post': return go(`/social/c/${encodeURIComponent(store.ownerId)}`);
-      case 'live_drop': return go(pro ? `/shop/power-sale?${storeQuery}` : '/pro');
+      case 'live_drop': return go(pro ? `/shop/power-sale?${storeQuery}` : '/pro?for=powerSale');
       case 'offers': return tab('offers');
       case 'loyalty': return tab('loyalty');
       case 'engage': return tab('engage');
@@ -370,7 +379,7 @@ function CoachCard({ store, prime, folded, onFold: fold, fees }: {
         <section className="shopcoach shopcoach--prime shopcoach--slim" aria-label="Shop coach">
           <button type="button" className="shopcoach__slimhead" aria-expanded="false" onClick={() => fold(false)}>
             <span className="shopcoach__mark" aria-hidden="true"><Icon name="spark" size={13} /></span>
-            <span className="shopcoach__slimtitle">Shop coach <PrimeBadge title="Prime" /></span>
+            <span className="shopcoach__slimtitle">Shop coach <PrimeBadge /></span>
             <Icon name="down" size={14} />
           </button>
           <CoachPulse attention={attention.rows.length} urgent={attention.urgent} tips={growTips} fresh={fresh} onOpen={show} />
@@ -381,7 +390,7 @@ function CoachCard({ store, prime, folded, onFold: fold, fees }: {
           <div className="shopcoach__head">
             <span className="shopcoach__mark" aria-hidden="true"><Icon name="spark" size={16} /></span>
             <div className="shopcoach__headtext">
-              <h2 className="shopcoach__title">Shop coach <PrimeBadge title="Prime" /> <PrimeChip prime={prime} /></h2>
+              <h2 className="shopcoach__title">Shop coach <PrimeBadge /> <PrimeChip prime={prime} /></h2>
             </div>
             <button type="button" className="iconbtn shopcoach__fold" aria-label="Fold the coach" title="Fold" onClick={() => fold(true)}>
               <Icon name="up" size={14} />
@@ -419,7 +428,7 @@ function CoachCard({ store, prime, folded, onFold: fold, fees }: {
         </section>
       )}
       {open && (
-        <Modal title="Shop coach" layout="panel" onClose={close} badge={<PrimeBadge title="Prime" />}>
+        <Modal title="Shop coach" layout="panel" onClose={close} badge={<PrimeBadge />}>
           <CoachPanel store={store} signals={signals} plan={plan} results={data.results} guides={data.learned?.guides ?? {}}
             view={open} onView={show} run={run} press={press} record={record} chatLocked={chatLocked} onReload={reload}
             attentionRows={attention.rows} updates={updates} onLeave={() => setOpen(null)}

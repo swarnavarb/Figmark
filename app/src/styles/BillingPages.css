@@ -258,3 +258,6 @@
 .billpage > .card { border-radius: var(--r-lg); }
 @media (prefers-reduced-motion: reduce) { .feesum--bad { animation: none; } }
 html[data-motion='reduced'] .feesum--bad { animation: none; }
+
+/* Opened from a locked tool: what that tool is, before the plans. */
+.proasked { border: 1px solid var(--border); }

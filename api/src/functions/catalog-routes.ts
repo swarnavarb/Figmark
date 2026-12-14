@@ -1771,7 +1771,7 @@ async function toggleFollow(request: HttpRequest, _context: InvocationContext) {
     const forever = prime.unlocked === 'forever';
     await notify(repository, storeCrew(target, 'listings'), {
       kind: 'pro_plan',
-      title: forever ? 'Shop coach Prime unlocked forever' : `Shop coach Prime unlocked for ${PRIME_DAYS} days`,
+      title: forever ? 'Shop coach unlocked forever' : `Shop coach unlocked free for ${PRIME_DAYS} days`,
       body: forever
         ? `${target.sellerProfile!.storefrontName} reached 100 followers. Your business dashboard stays open.`
         : `${target.sellerProfile!.storefrontName} reached ${prime.prime.reached} followers. Every ${PRIME_STEP} more adds ${PRIME_DAYS} days.`,
@@ -2186,9 +2186,12 @@ async function myListings(request: HttpRequest, _context: InvocationContext) {
     sellerId = owner.id;
   }
   // The same shelf as `/me/activity`: sold out and expired included, withdrawn
-  // and scheduled-sale items not.
+  // and scheduled-sale items not. A private deal is unlisted too, but it is still
+  // the shop's own item: `?deals=1` (the Listings shelf) keeps it, so a deal the
+  // seller just sent does not vanish from their own listings.
+  const withDeals = request.query.get('deals') === '1';
   const listings = (await repository.listListings({ sellerId, includeHidden: true, limit: 10_000 }))
-    .filter((row) => row.status !== 'archived' && !row.unlisted);
+    .filter((row) => row.status !== 'archived' && (!row.unlisted || (withDeals && Boolean(row.privateFor))));
   return json(200, { listings });
 }
 

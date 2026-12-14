@@ -114,11 +114,14 @@ export function ProBadge({ size = 'sm', title = 'Pro store' }: { size?: 'sm' | '
   );
 }
 
-/** PRIME beside the shop coach: the Pro badge's shape, in aqua green. */
-export function PrimeBadge({ size = 'sm', title = 'Prime' }: { size?: 'sm' | 'md'; title?: string }) {
+/**
+ * Beside the shop coach: free, unlocked with followers. Deliberately not the
+ * Pro badge's shape - one paid label only, so this never reads as a second paywall.
+ */
+export function PrimeBadge({ size = 'sm', title = 'Free: unlocked with followers' }: { size?: 'sm' | 'md'; title?: string }) {
   return (
-    <span className={`probadge-sport probadge-sport--${size} primebadge`} title={title} aria-label={title}>
-      <span aria-hidden="true">PRIME</span>
+    <span className={`primebadge primebadge--${size}`} title={title} aria-label={title}>
+      Free with followers
     </span>
   );
 }
@@ -152,7 +155,7 @@ export function ProLock({ feature, inline = false, title }: { feature: ProFeatur
       <span className="prolock prolock--inline">
         <span className="prolock__name">🔒 {name}</span>
         <InfoTip label={`What ${name} is`}>{meta.line}</InfoTip>
-        <button type="button" className="prolock__go" onClick={() => navigate('/pro')}>Subscribe to Pro</button>
+        <button type="button" className="prolock__go" onClick={() => navigate(`/pro?for=${feature}`)}>Subscribe to Pro</button>
       </span>
     );
   }
@@ -164,7 +167,7 @@ export function ProLock({ feature, inline = false, title }: { feature: ProFeatur
         <InfoTip label={`What ${name} is`}>{meta.line}</InfoTip>
         <ProBadge />
       </div>
-      <button type="button" className="btn prolock__cta" onClick={() => navigate('/pro')}>
+      <button type="button" className="btn prolock__cta" onClick={() => navigate(`/pro?for=${feature}`)}>
         🔒 Subscribe to Pro
       </button>
     </section>
