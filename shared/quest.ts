@@ -147,8 +147,9 @@ export function listingRarity(listing: RarityInput, now: number = Date.now()): L
   return { tier, heat, reasons: reasons.slice(0, 3), hoursLeft, priceDropPercent };
 }
 
+/** Whole hours, rounded down - the same as the ⏳ countdown chip, so the two never disagree (1h 59m is "1h", not "2h"). */
 function formatHours(hours: number): string {
-  if (hours < 24) return `${Math.ceil(hours)}h`;
+  if (hours < 24) return `${Math.floor(hours)}h`;
   return `${Math.floor(hours / 24)}d ${Math.floor(hours % 24)}h`;
 }
 
