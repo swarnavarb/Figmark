@@ -17,7 +17,8 @@ const dist = new URL('../api/dist/', import.meta.url);
 const fns = new URL('api/src/functions/', dist);
 const { loginRoute: login, signupRoute: rawSignup } = await import(new URL('auth-routes.js', fns));
 const { verifiedSignup } = await import('./verified-signup.mjs');
-const signup = verifiedSignup(rawSignup);
+// The address book starts empty here: filling it is what this suite is about.
+const signup = verifiedSignup(rawSignup, { address: false });
 const ship = await import(new URL('shipping-routes.js', fns));
 const { getRepository } = await import(new URL('api/src/data/index.js', dist));
 const { feeReminderStage } = await import(new URL('api/src/billing.js', dist));
