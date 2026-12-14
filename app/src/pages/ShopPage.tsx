@@ -516,14 +516,16 @@ function ShopConsole({ store, onChanged }: { store: StoreAccess; onChanged: () =
             </Link>
             {/* The two quicker ways to list, beside the button they speed up -
                 not behind the settings gear and a shelf's small link. */}
-            <span className="shophead__more">
-              <button type="button" className="linkbtn" onClick={() => { setSection('templates'); jumpToShopTabs(); }}>
-                <Icon name="spark" size={14} /> Quick fills
+            <div className="shophead__more">
+              <button type="button" className="shophead__tool" onClick={() => { setSection('templates'); jumpToShopTabs(); }}>
+                <span className="shophead__toolicon" aria-hidden="true"><Icon name="spark" size={14} /></span>
+                Quick fills
               </button>
-              <button type="button" className="linkbtn" onClick={() => { setSection('items', { import: '1' }); jumpToShopTabs(); }}>
-                <Icon name="plus" size={14} /> Import a spreadsheet
+              <button type="button" className="shophead__tool" onClick={() => { setSection('items', { import: '1' }); jumpToShopTabs(); }}>
+                <span className="shophead__toolicon" aria-hidden="true"><Icon name="layers" size={14} /></span>
+                Bulk listing
               </button>
-            </span>
+            </div>
           </div>
         )}
       </header>
@@ -1589,7 +1591,7 @@ function MyItems({ store }: { store: StoreAccess }) {
   const [importing, setImporting] = useState(false);
   /** Drafts whose delete is on its way, so their row shows a spinner. */
   const [deletingDrafts, setDeletingDrafts] = useState<ReadonlySet<string>>(new Set());
-  // Opened from the shop header's "Import a spreadsheet".
+  // Opened from the shop header's "Bulk listing".
   useEffect(() => {
     if (params.get('import') !== '1') return;
     setImporting(true);
@@ -1793,7 +1795,7 @@ function MyItems({ store }: { store: StoreAccess }) {
           )}
           {shelf !== 'drops' && (
             <button type="button" className="linkbtn" onClick={() => setImporting(true)}>
-              <Icon name="plus" size={14} /> Import a spreadsheet
+              <Icon name="layers" size={14} /> Bulk listing
             </button>
           )}
         </div>
@@ -1990,7 +1992,7 @@ function ImportListings({ store, importedNow, onClose, onDone }: {
   }
 
   return (
-    <Modal title="Import a spreadsheet" onClose={onClose}>
+    <Modal title="Bulk listing" onClose={onClose}>
       <div className="stack">
         <p className="muted">
           Paste rows from a sheet, or choose a .csv file. The first row names the columns: <b>title</b>, and any of
