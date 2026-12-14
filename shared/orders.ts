@@ -141,7 +141,7 @@ export function actionsFor(
   order: Pick<
     Order,
     'buyerId' | 'sellerId' | 'status' | 'paymentStatus' | 'hold' | 'completedAt' | 'protection'
-  > & Partial<Pick<Order, 'credits' | 'accepted' | 'paymentClaim' | 'reversal' | 'payments' | 'detailsCheck' | 'placedAt' | 'receivedAt'
+  > & Partial<Pick<Order, 'credits' | 'accepted' | 'paymentClaim' | 'reversal' | 'payments' | 'detailsCheck' | 'placedAt' | 'receivedAt' | 'createdAt'
     | 'unitPriceMinor' | 'quantity' | 'addOns' | 'closure' | 'checkpoints' | 'trustCountedAt'>>,
   viewerId: string,
   reviewed = false,
@@ -250,7 +250,7 @@ export function actionsFor(
   // the choice made at checkout actually bites.
   const protectedAndHeld = order.protection != null && order.hold.state === 'held';
   const disputable = side === 'buyer'
-    ? protectedAndHeld
+    ? protectedAndHeld && disputeOpensAt(order) === null
     : protectedAndHeld && (order.status === 'shipped' || order.status === 'delivered');
   if (disputable) actions.push('dispute');
 
@@ -395,6 +395,40 @@ export function nothingAtStake(
   const early = order.status === 'pending_payment' || order.status === 'rejected' || order.status === 'cancelled';
   return early && order.paymentStatus === 'unpaid' && (order.payments ?? []).length === 0
     && !order.paymentClaim && !order.checkpoints?.dispatched;
+}
+
+/**
+ * Days the seller has, once money is sent, to accept, ship or answer before
+ * a dispute can be raised about the order as a whole. A dispute the moment
+ * after paying asks a manager to judge a seller who has not yet had a chance
+ * to do anything.
+ */
+export const SELLER_ACT_DAYS = 3;
+
+/**
+ * When a dispute about the order as a whole may first be raised, or null when
+ * it may be raised now (or the wait does not apply).
+ *
+ * The wait covers a paid order still with the seller: not yet dispatched and
+ * not called off. It runs from the latest money the buyer sent (a recorded
+ * payment or an "I paid"), or from placing it. A payment the seller said never
+ * arrived ends the wait: the seller has answered, and that is disputable.
+ */
+export function disputeOpensAt(
+  order: Pick<Order, 'status'> & Partial<Pick<Order, 'payments' | 'paymentClaim' | 'placedAt' | 'checkpoints' | 'createdAt'>>,
+  now = new Date(),
+): string | null {
+  const early = order.status === 'pending_payment' || order.status === 'confirmed' || order.status === 'in_fulfilment';
+  if (!early || order.checkpoints?.dispatched) return null;
+  if (order.paymentClaim?.decision === 'denied') return null;
+  const times = [
+    ...(order.payments ?? []).filter((entry) => entry.kind !== 'refund').map((entry) => entry.at),
+    order.paymentClaim?.claimedAt,
+    order.placedAt ?? order.createdAt,
+  ].filter((at): at is string => Boolean(at)).map((at) => new Date(at).getTime()).filter(Number.isFinite);
+  if (times.length === 0) return null;
+  const opens = Math.max(...times) + SELLER_ACT_DAYS * 86_400_000;
+  return opens > now.getTime() ? new Date(opens).toISOString() : null;
 }
 
 /** One rejection the viewer could dispute, and what to call it. */

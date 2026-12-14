@@ -33,7 +33,7 @@ import '../styles/Ladder.css';
  */
 export function Ladder({
   steps, current, history, onMove, onNote, busy, whose, waitingFor, lotAction, noteView, vars, forwardExample,
-  leaveAt, leaveNote, preNote, actFor, lockFrom, zones, moveFrom = 0, moveUpTo, backTo, ended, brief = false, days, onMoveNext,
+  leaveAt, leaveNote, preNote, actFor, lockFrom, zones, noLot = false, moveFrom = 0, moveUpTo, backTo, ended, brief = false, days, onMoveNext,
 }: {
   steps: RouteStep[];
   current: number;
@@ -105,6 +105,11 @@ export function Ladder({
    */
   zones?: { join: number; leave: number };
   /**
+   * A journey with no lot at all - an in-hand item shipped straight from the
+   * seller's shelf - so no Supplier, forwarder or domestic parts are drawn.
+   */
+  noLot?: boolean;
+  /**
    * The furthest rung `onMove` may go to. Past it the move is not on offer at
    * all - a lot cannot be moved onto the steps its items take one at a time,
    * and a button that only answers with a refusal is worse than none.
@@ -159,7 +164,7 @@ export function Ladder({
    * to its buyer). Worked out from the steps themselves, so every timeline -
    * the seller's, the buyer's, the Studio's preview - is split the same way.
    */
-  const stageStarts = partStarts(steps, zones);
+  const stageStarts = noLot ? new Map<number, { name: string; lane: string; icon: StageIcon; hint?: string }>() : partStarts(steps, zones);
 
   async function send(at: number) {
     const text = draft.trim();

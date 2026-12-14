@@ -22,7 +22,7 @@ import {
 import { isCancelledLike, protectionFeeMinor } from '../../../shared/orders.js';
 import { marketSettings } from '../settings.js';
 import { availableManagers, chargeFee, managerName, pickManager } from '../community.js';
-import { orderMoney } from '../../../shared/payments.js';
+import { orderMoney, upiProblem } from '../../../shared/payments.js';
 import { can } from '../../../shared/stores.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
@@ -336,6 +336,8 @@ async function apply(request: HttpRequest, _context: InvocationContext) {
   if (status === 'suspended') return error(409, 'suspended', 'This store is suspended. Message Figmark to talk about it.');
   const foreign = await foreignImage(input);
   if (foreign) return foreign;
+  const badUpi = upiProblem((input.payment as { upiId?: string } | null | undefined)?.upiId);
+  if (badUpi) return error(400, 'invalid_upi', badUpi);
 
   const store = mergeStore(kind, account, input);
   const gaps = applicationGaps(kind, store);
@@ -411,6 +413,8 @@ async function saveStore(request: HttpRequest, _context: InvocationContext) {
   const { owner, kind, repository, user } = found;
   const foreign = await foreignImage(input);
   if (foreign) return foreign;
+  const badUpi = upiProblem((input.payment as { upiId?: string } | null | undefined)?.upiId);
+  if (badUpi) return error(400, 'invalid_upi', badUpi);
 
   const store = mergeStore(kind, owner, input);
   if (isLive(store)) {

@@ -57,6 +57,9 @@ export function PayChip({ item }: { item: BuyerItem }) {
   if (item.closure) {
     return <span className="paychip paychip--info">🔒 Closed · {formatMoney(item.closure.owedMinor, item.currency)} unpaid</span>;
   }
+  // Paid and waiting on the seller to see the money arrive: nothing is due
+  // from the buyer, so it must not read as owed.
+  if (item.paymentStatus === 'claimed') return <span className="paychip paychip--info">⏳ Paid · seller confirming</span>;
   if (item.outstandingMinor > 0) {
     return <span className="paychip paychip--due">💳 {formatMoney(item.outstandingMinor, item.currency)} due</span>;
   }
@@ -106,8 +109,13 @@ export function yoursWords(items: readonly BuyerItem[]): { orders: number; piece
   };
 }
 
+/** What the buyer still has to pay on one item: nothing while a payment they sent awaits the seller. */
+export function dueOf(item: Pick<BuyerItem, 'outstandingMinor' | 'paymentStatus'>): number {
+  return item.paymentStatus === 'claimed' ? 0 : item.outstandingMinor;
+}
+
 function due(items: readonly BuyerItem[]): number {
-  return items.reduce((sum, item) => sum + item.outstandingMinor, 0);
+  return items.reduce((sum, item) => sum + dueOf(item), 0);
 }
 
 /** A lot as a lane of two flags, or nothing when the shop never said. */

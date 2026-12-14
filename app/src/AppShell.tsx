@@ -349,7 +349,7 @@ const MENU_TILES: { to: string; label: string; icon: IconName; tone: string }[] 
 export function ProfileMenu({ name, onSignOut }: { name: string; onSignOut: () => void }) {
   const [open, setOpen] = useState(false);
   const { pathname } = useLocation();
-  const { signOutEverywhere, user } = useSession();
+  const { signOutEverywhere, user, refresh } = useSession();
   // One Sign Out, and then the question of where: just here, or everywhere.
   const [choosing, setChoosing] = useState(false);
   const isPro = isProActive(user?.pro ?? null);
@@ -358,6 +358,9 @@ export function ProfileMenu({ name, onSignOut }: { name: string; onSignOut: () =
   const hasStore = Boolean(user?.sellerProfile || user?.forwarderProfile || user?.feeLock);
   const feeLocked = Boolean(user?.feeLock);
   const verified = user ? fullyVerified(user) : false;
+  // Not every check finished, but an operator reviewed the account and opened
+  // selling for it: that is not "unverified".
+  const approved = !verified && Boolean(user?.capabilities?.canSell);
   const deals = (user?.buyerTrust.completedTransactions ?? 0) + (user?.sellerTrust.completedTransactions ?? 0);
   const trust = Math.round(Math.max(user?.buyerTrust.score ?? 0, user?.sellerTrust.score ?? 0));
   const still = useReducedMotion();
@@ -373,6 +376,9 @@ export function ProfileMenu({ name, onSignOut }: { name: string; onSignOut: () =
   }, [open, still]);
 
   useEffect(() => setOpen(false), [pathname]);
+  // The card reads the account as it is now: a verification approved, or a
+  // deal completed, since this tab signed in shows the moment it is opened.
+  useEffect(() => { if (open) void refresh(); }, [open, refresh]);
   useEffect(() => {
     if (!open) return;
     const escape = (event: KeyboardEvent) => event.key === 'Escape' && setOpen(false);
@@ -481,9 +487,9 @@ export function ProfileMenu({ name, onSignOut }: { name: string; onSignOut: () =
             <span className="pmenu__stats">
               <span><b>{trust}</b><small>Trust</small></span>
               <span><b>{deals}</b><small>{deals === 1 ? 'Deal' : 'Deals'}</small></span>
-              <span className={verified ? 'is-ok' : 'is-todo'}>
-                <b>{verified ? <Icon name="check" size={13} /> : '—'}</b>
-                <small>{verified ? 'Verified' : 'Unverified'}</small>
+              <span className={verified || approved ? 'is-ok' : 'is-todo'}>
+                <b>{verified || approved ? <Icon name="check" size={13} /> : '—'}</b>
+                <small>{verified ? 'Verified' : approved ? 'Approved' : 'Unverified'}</small>
               </span>
             </span>
           </Link>

@@ -273,3 +273,41 @@ export function hasPaymentDetails(payment: SellerPaymentDetails | null | undefin
   if (!payment) return false;
   return Boolean(payment.upiId?.trim() || payment.qrUrl || (payment.accountNumber?.trim() && payment.ifsc?.trim()));
 }
+
+/**
+ * The part of a UPI ID after the @: the app or bank it belongs to. Only
+ * handles a UPI app actually issues are taken - anything else (a typo, or a
+ * made-up "@nobank") is an address no buyer's money can ever reach.
+ */
+export const UPI_HANDLES: ReadonlySet<string> = new Set([
+  // Payment apps
+  'ybl', 'ibl', 'axl', 'okaxis', 'okhdfcbank', 'okicici', 'oksbi', 'paytm', 'ptyes', 'ptaxis', 'pthdfc', 'ptsbi',
+  'apl', 'yapl', 'rapl', 'upi', 'waaxis', 'wahdfcbank', 'waicici', 'wasbi', 'amazonpay', 'axisbank', 'jupiteraxis',
+  'fam', 'freecharge', 'ikwik', 'mbk', 'airtel', 'jio', 'slice', 'naviaxis', 'superyes', 'abfspay', 'axisb', 'kiwi',
+  'tapicici', 'timecosmos', 'pingpay', 'yesg', 'icici', 'fifederal', 'goaxb', 'dhani', 'postbank', 'mahb',
+  // Banks
+  'sbi', 'hdfcbank', 'icicibank', 'myicici', 'kotak', 'kmbl', 'yesbank', 'yesbankltd', 'idfcbank', 'idfcfirst',
+  'idfcfirstbank', 'indus', 'federal', 'fbl', 'aubank', 'rbl', 'pnb', 'barodampay', 'boi', 'cnrb', 'canarabank',
+  'unionbank', 'uboi', 'unionbankofindia', 'centralbank', 'cbin', 'iob', 'indianbank', 'idbi', 'idbibank', 'dlb',
+  'kbl', 'kvb', 'cub', 'tmb', 'sib', 'csbpay', 'csbcash', 'equitas', 'esaf', 'ujjivan', 'ujjivansfb', 'dbs', 'hsbc',
+  'sc', 'citi', 'citigold', 'bandhan', 'pockets', 'payzapp', 'hdfcbankjd', 'aubankupi', 'jkb', 'kaypay', 'lvb',
+  'obc', 'psb', 'ucobank', 'uco', 'vijb', 'denabank', 'allbank', 'andb', 'syndicate', 'scb', 'nsdl', 'finobank',
+  'airtelpaymentsbank', 'ippb', 'utbi', 'sliceaxis', 'mairtel', 'paytmbank', 'pz', 'bob', 'mahabank',
+]);
+
+/**
+ * What is wrong with a UPI ID as typed, or null when it reads as one a buyer
+ * could pay: a name of letters, digits, dots, dashes or underscores, an @, and
+ * a handle a UPI app issues. It cannot tell whether the account exists - only
+ * the bank can - but it stops IDs that cannot.
+ */
+export function upiProblem(raw: string | null | undefined): string | null {
+  const id = (raw ?? '').trim();
+  if (!id) return null;
+  const match = /^([a-zA-Z0-9][a-zA-Z0-9._-]{1,255})@([a-zA-Z][a-zA-Z0-9]{1,63})$/.exec(id);
+  if (!match) return 'That is not a UPI ID. It looks like name@bank, for example shopname@okaxis.';
+  if (!UPI_HANDLES.has(match[2]!.toLowerCase())) {
+    return `"@${match[2]}" is not a UPI app or bank handle. Copy your UPI ID exactly as your UPI app shows it.`;
+  }
+  return null;
+}

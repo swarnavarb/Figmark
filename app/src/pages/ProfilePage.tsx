@@ -79,7 +79,16 @@ export function ProfilePage() {
   const [waiting, setWaiting] = useState<boolean | null>(null);
   useEffect(() => {
     if (named || waiting !== null) return;
-    void api.myCollection().then((result) => setWaiting(result.candidates.length > 0)).catch(() => setWaiting(false));
+    let settled = false;
+    void api.myCollection()
+      .then((result) => { if (!settled) setWaiting(result.candidates.length > 0); })
+      .catch(() => { if (!settled) setWaiting(false); })
+      .finally(() => { settled = true; });
+    // Never held up on it: settling every purchase can take a while on a cold
+    // server, and the page must not sit on a skeleton for it. Past a moment it
+    // opens on posts, and a late answer does not move the tab under the reader.
+    const timer = window.setTimeout(() => { if (!settled) { settled = true; setWaiting(false); } }, 700);
+    return () => { window.clearTimeout(timer); settled = true; };
   }, [named, waiting]);
   const tab: Tab = named ?? (waiting ? 'collection' : 'posts');
   const deciding = !named && waiting === null;
