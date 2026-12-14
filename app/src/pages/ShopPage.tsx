@@ -518,11 +518,11 @@ function ShopConsole({ store, onChanged }: { store: StoreAccess; onChanged: () =
                 not behind the settings gear and a shelf's small link. */}
             <div className="shophead__more">
               <button type="button" className="shophead__tool" onClick={() => { setSection('templates'); jumpToShopTabs(); }}>
-                <span className="shophead__toolicon" aria-hidden="true"><Icon name="spark" size={14} /></span>
+                <span className="shophead__toolicon" aria-hidden="true"><Icon name="spark" size={12} /></span>
                 Quick fills
               </button>
               <button type="button" className="shophead__tool" onClick={() => { setSection('items', { import: '1' }); jumpToShopTabs(); }}>
-                <span className="shophead__toolicon" aria-hidden="true"><Icon name="layers" size={14} /></span>
+                <span className="shophead__toolicon" aria-hidden="true"><Icon name="layers" size={12} /></span>
                 Bulk listing
               </button>
             </div>

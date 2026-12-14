@@ -1007,22 +1007,19 @@ button.lpulse__chip:focus-visible { outline: 2px solid var(--accent); outline-of
 /* List an item and Live Drop share the row in two equal halves, edge to edge. */
 .shophead__acts { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
 .shophead__btn { justify-content: center; white-space: nowrap; min-width: 0; }
-/* The two quicker ways to list: quiet secondary buttons under the two big ones. */
-.shophead__more { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
+/* The two quicker ways to list: small sub-text under the two big buttons. */
+.shophead__more { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px var(--s3); margin-top: -2px; }
 .shophead__tool {
-  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; min-height: 40px;
-  padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--r-pill);
-  background: var(--surface-2); color: var(--text-dim); font: inherit; font-size: var(--t-sm); font-weight: var(--w-semi);
+  display: inline-flex; align-items: center; gap: 5px; min-width: 0;
+  padding: 4px 6px; border: 0; border-radius: var(--r-sm); background: none;
+  color: var(--text-faint); font: inherit; font-size: var(--t-xs); font-weight: 500;
   white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent;
-  transition: background-color 160ms var(--ease), border-color 160ms var(--ease), color 160ms var(--ease), transform 120ms var(--ease);
+  transition: color 160ms var(--ease);
 }
-.shophead__toolicon {
-  display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 50%;
-  background: var(--accent-soft); color: var(--accent-text);
-}
-@media (hover: hover) { .shophead__tool:hover { background: var(--surface-hover); border-color: var(--border-strong); color: var(--text); } }
-.shophead__tool:active { transform: scale(0.97); }
-.shophead__tool:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.shophead__toolicon { display: inline-flex; flex: none; color: var(--accent-text); opacity: 0.8; }
+@media (hover: hover) { .shophead__tool:hover { color: var(--text); } }
+.shophead__tool:active { color: var(--text); }
+.shophead__tool:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .shophead__drop {
   color: #fff; border-color: transparent; font-weight: var(--w-semi);
   background: linear-gradient(115deg, #ff6a00, #ee0979, #7b2ff7, #ee0979, #ff6a00);
