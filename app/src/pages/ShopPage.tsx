@@ -1587,6 +1587,8 @@ function MyItems({ store }: { store: StoreAccess }) {
   const [bulkPct, setBulkPct] = useState('');
   const [bulkError, setBulkError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
+  /** Drafts whose delete is on its way, so their row shows a spinner. */
+  const [deletingDrafts, setDeletingDrafts] = useState<ReadonlySet<string>>(new Set());
   // Opened from the shop header's "Import a spreadsheet".
   useEffect(() => {
     if (params.get('import') !== '1') return;
@@ -1669,7 +1671,12 @@ function MyItems({ store }: { store: StoreAccess }) {
       body: `${draft.title || 'This untitled draft'} has not been published. Deleting it cannot be undone.`,
       action: 'Delete draft',
     })) return;
-    await api.deleteDraft(draft.id, store.ownerId).catch(() => undefined);
+    setDeletingDrafts((current) => new Set(current).add(draft.id));
+    const gone = await api.deleteDraft(draft.id, store.ownerId).then(() => true, () => false);
+    // Drop the row as soon as the server says it is gone, rather than
+    // waiting on the reload; on a failure the row comes back to life.
+    if (gone) setDrafts((current) => current?.filter((each) => each.id !== draft.id) ?? current);
+    setDeletingDrafts((current) => { const next = new Set(current); next.delete(draft.id); return next; });
     load();
   }
 
@@ -1805,8 +1812,10 @@ function MyItems({ store }: { store: StoreAccess }) {
               {drafts.filter((draft) => !draft.imported).length} of {MAX_LISTING_DRAFTS} drafts used
               {drafts.some((draft) => draft.imported) && <>, and {drafts.filter((draft) => draft.imported).length} of {MAX_IMPORTED_DRAFTS} imported from a spreadsheet</>}. Each draft, with its photos, is deleted for good 3 months after you start it.
             </p>
-            {shownDrafts.map((draft) => (
-              <div key={draft.id} className="draftrow">
+            {shownDrafts.map((draft) => {
+              const deleting = deletingDrafts.has(draft.id);
+              return (
+              <div key={draft.id} className={`draftrow${deleting ? ' draftrow--deleting' : ''}`} aria-busy={deleting || undefined}>
                 <Link to={`/sell?store=${encodeURIComponent(store.ownerId)}&draft=${encodeURIComponent(draft.id)}`} className="draftrow__main">
                   <Thumb seed={draft.id} label={draft.title || 'Draft'} photo={draft.photoUrl ? { url: draft.photoUrl } : null} className="thumb draftrow__art" />
                   <span className="draftrow__text">
@@ -1822,11 +1831,12 @@ function MyItems({ store }: { store: StoreAccess }) {
                   <span className="draftrow__go">Continue</span>
                 </Link>
                 <button type="button" className="iconbtn" aria-label={`Delete draft ${draft.title || 'Untitled draft'}`}
-                  onClick={() => void removeDraft(draft)}>
-                  <Icon name="trash" size={16} />
+                  disabled={deleting} onClick={() => void removeDraft(draft)}>
+                  {deleting ? <Spinner size={16} label="Deleting draft" /> : <Icon name="trash" size={16} />}
                 </button>
               </div>
-            ))}
+              );
+            })}
             {unpublished.map((listing) => (
               <div key={listing.id} className="draftrow">
                 <Link to={`/listing/${listing.id}`} className="draftrow__main">
