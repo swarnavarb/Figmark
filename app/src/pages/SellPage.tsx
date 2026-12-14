@@ -199,7 +199,7 @@ type Where = 'in_hand' | 'import' | 'preorder';
 const WHERE_OPTIONS: { id: Where; icon: string; title: string; note: string }[] = [
   { id: 'in_hand', icon: '🏠', title: 'In hand', note: 'On your shelf, ready to ship' },
   { id: 'import', icon: '✈️', title: 'Importing', note: 'Coming in from abroad' },
-  { id: 'preorder', icon: '📅', title: 'Pre-order', note: 'Buyers book before you order' },
+  { id: 'preorder', icon: '📅', title: 'Pre-order', note: 'Buyers book before you import' },
 ];
 
 /** The delivery time to start from when nothing better is known, by how the item comes in. */
