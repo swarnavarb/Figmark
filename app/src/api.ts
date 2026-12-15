@@ -328,7 +328,10 @@ function request<T>(path: string, init?: RequestInit): Promise<T> {
     forgetReads();
     if (path.startsWith('/auth/')) answers.clear();
     const sent = send<T>(path, init);
-    void sent.then(() => noteSaved(path, init?.body), () => undefined);
+    // Again once it lands: a read sent while the write was on its way (a
+    // screen that drew meanwhile) holds the answer from before it, and the
+    // screen that reads straight after saving would be shown that.
+    void sent.then(() => { forgetReads(); noteSaved(path, init?.body); }, () => { forgetReads(); });
     return sent;
   }
   const waiting = primed.get(path);

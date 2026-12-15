@@ -50,7 +50,7 @@ import { actorName, gistOf, stars, toWhom } from '../../../shared/notifications.
 import { notify, orderNames, storeCrew } from './notify.js';
 import { openDisputeRecord } from './dispute-routes.js';
 import { defaultAddress } from '../../../shared/shipping.js';
-import { NO_ADDRESS, acceptedPlace, heldCreditMinor, holdStock, placeOrder, preOrderBlock, releaseHold, repriceCheckout, returnKeptCredit, returnSpentStoreCredit, unavailableReason } from './placement.js';
+import { NO_ADDRESS, acceptedPlace, heldCreditMinor, holdStock, placeOrder, preOrderBlock, releaseHold, repriceCheckout, returnKeptCredit, returnSpentStoreCredit, syncSoldCount, unavailableReason } from './placement.js';
 import { freedSpots, sellerDecides, slipRefundOpen, preOrderMoneyMoved, reconcilePreOrder, payFromOf } from './preorder.js';
 import { releaseWindow } from '../../../shared/preorder.js';
 import { error, handler, json } from './http.js';
@@ -985,6 +985,8 @@ async function claimPayment(request: HttpRequest, _context: InvocationContext) {
   order.paymentPlan = terms.plan;
   order.paymentMethod = 'direct';
   note(order, reference ? `Buyer paid directly — reference ${reference}.` : 'Buyer paid directly.', user.id);
+  // Held for the buyer, not sold: "N sold" waits for the shop to confirm the money.
+  await syncSoldCount(repository, order);
   await repository.updateOrder(order);
 
   // The seller is the only person who can answer this, and they have no reason
@@ -1158,6 +1160,8 @@ async function settleClaim(request: HttpRequest, _context: InvocationContext) {
   }
 
   order.updatedAt = now;
+  // The money arrived: now it is a sale, and counts as sold.
+  await syncSoldCount(repository, order);
   await repository.updateOrder(order);
   await preOrderMoneyMoved(repository, [order]);
   if (body.accept) await saleMilestones(repository, order.sellerId);
@@ -2321,6 +2325,11 @@ async function saleMilestones(repository: Repo, sellerId: string): Promise<void>
 }
 
 async function restock(repository: Repo, order: Order, now: string, units = true): Promise<void> {
+  // Called off, so never a sale: its units come off "N sold" whether or not
+  // they go back on the shelf.
+  const wasCounted = order.soldCounted !== false;
+  await syncSoldCount(repository, order);
+  if (wasCounted && !order.soldCounted) await repository.updateOrder(order).catch(() => null);
   const listing = await repository.getListing(order.listingId);
   if (!listing) return;
   // Pieces go back on sale one by one: their crosses come off the photo.

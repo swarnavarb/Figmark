@@ -16,7 +16,7 @@ import assert from 'node:assert/strict';
 const orders = await import(new URL('../api/dist/shared/orders.js', import.meta.url));
 const { hasPaymentDetails } = await import(new URL('../api/dist/shared/payments.js', import.meta.url));
 const { storeStickers } = await import(new URL('../api/dist/shared/storefront.js', import.meta.url));
-const { actionsFor, awaitingBuyerConfirm, awaitingPaymentCheck, claimDeniedUnpaid, countsAsSale } = orders;
+const { actionsFor, awaitingBuyerConfirm, awaitingPaymentCheck, claimDeniedUnpaid, countsAsSale, unitsAwaitingCheck } = orders;
 
 let passed = 0;
 const check = (name, fn) => {
@@ -44,6 +44,13 @@ check('it counts the moment the shop confirms the money arrived', () => {
 });
 check('a further instalment claimed on an accepted order does not un-count it', () => {
   assert.equal(countsAsSale({ ...confirmed, paymentStatus: 'claimed' }), true);
+});
+check('a listing held only by unchecked claims is reserved, not sold out', () => {
+  const held = unitsAwaitingCheck([
+    { ...claimed, listingId: 'l1' }, { ...claimed, listingId: 'l1', quantity: 2 }, { ...confirmed, listingId: 'l2' },
+  ]);
+  assert.equal(held.get('l1'), 3);
+  assert.equal(held.has('l2'), false);
 });
 check('a called-off order never counts', () => {
   assert.equal(countsAsSale({ ...confirmed, status: 'cancelled' }), false);

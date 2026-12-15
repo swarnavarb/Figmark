@@ -5,7 +5,7 @@ import { awaitingLot, inLot, isDirect, lotIsDone } from '../../../shared/fulfilm
 import { currentStepOf, itemStepOn, lotEndIndex, lotNo, lotNumberFrom, lotOffset, renderStepText, routeOf, type RouteStep, ticksOf } from '../../../shared/routes.js';
 import { cardButtons, holdsLotBack, ladderBeforeLot, serialButtons, withLastMile, withReceivedAs } from '../../../shared/buttons.js';
 import { accessFor, can, managerEntry, type StoreAccess } from '../../../shared/stores.js';
-import { actionsFor, countsAsSale, disputeSubjects, isCancelledLike, isPlaced } from '../../../shared/orders.js';
+import { actionsFor, countsAsSale, disputeSubjects, isCancelledLike, isPlaced, unitsAwaitingCheck } from '../../../shared/orders.js';
 import { creditIsLive, creditLeft, expiresSoon, isExpired, isLowStock, keptCreditMinor, orderMoney, upiProblem } from '../../../shared/payments.js';
 import { orderTotalMinor } from '../../../shared/service-stores.js';
 import { payoutsOf } from '../../../shared/payouts.js';
@@ -716,6 +716,7 @@ async function sellDashboard(request: HttpRequest, _context: InvocationContext) 
   const monthAgo = new Date(now - 30 * dayMs).toISOString();
   const twoMonthsAgo = new Date(now - 60 * dayMs).toISOString();
   const placed = figures.filter((order) => isPlaced(order));
+  const reserved = unitsAwaitingCheck(placed);
   // An "I paid" the shop has not confirmed is not takings yet.
   const sold = placed.filter((order) => countsAsSale(order) && order.status !== 'cancelled_reversed');
   const value = (order: (typeof figures)[number]) => order.quantity * order.unitPriceMinor;
@@ -760,7 +761,8 @@ async function sellDashboard(request: HttpRequest, _context: InvocationContext) 
       onSale: onSale.length,
       // Forms kept half-written, and any listing saved without being published.
       drafts: drafts.length + shelf.filter((listing) => listing.status === 'draft').length,
-      soldOut: shelf.filter((listing) => listing.status === 'sold_out' && !isExpired(listing)).length,
+      // Not one a buyer's unchecked "I paid" is holding: that is reserved, and comes back if the money never came.
+      soldOut: shelf.filter((listing) => listing.status === 'sold_out' && !isExpired(listing) && !reserved.has(listing.id)).length,
       expired: shelf.filter((listing) => listing.status !== 'draft' && isExpired(listing)).length,
       lowStock: onSale.filter((listing) => isLowStock(listing)).length,
       endingSoon: onSale.filter((listing) => expiresSoon(listing)).length,

@@ -4,7 +4,7 @@ import { shopRefusal } from '../../../shared/shop-status.js';
 import { BANNED_FROM_BUYING, isBanned } from '../../../shared/shop-bans.js';
 import { randomUUID } from 'node:crypto';
 import type { Listing, Order, WaitlistEntry } from '../../../shared/models.js';
-import { isCancelledLike } from '../../../shared/orders.js';
+import { countsAsSale, isCancelledLike, isPlaced, unitsOf } from '../../../shared/orders.js';
 import { allowsMultiple, etaStartOf, fullRuleOf, isGoingAhead } from '../../../shared/preorder.js';
 import { isPieceSold } from '../../../shared/pieces.js';
 import { creditLeft, isExpired, isMultiple, orderMoney, rupees } from '../../../shared/payments.js';
@@ -236,6 +236,41 @@ export async function preOrderBlock(repository: Repo, listing: Listing, order: O
   return preOrderRefusal(listing, entries, order.buyerId) ?? preOrderQuantityRefusal(listing, entries, order, pending);
 }
 
+/**
+ * Keeps the listing's "N sold" in step with whether this order is a sale.
+ *
+ * Taking the stock counts an order's units at once, because that is when they
+ * leave the shelf. But a buyer's unchecked "I paid" is not a sale until the
+ * shop confirms the money arrived, and a cancelled order never was one: the
+ * listing showed "1 sold", and the shop's page and the product's DNA counted
+ * it, the moment a buyer slid "I paid" with any picture. Called whenever an
+ * order's standing can change; sets `order.soldCounted`, which the caller
+ * saves with the order. Never fails the request: a count is not the trade.
+ */
+export async function syncSoldCount(repository: Repo, order: Order): Promise<void> {
+  // Older orders carry no marker: taking their stock counted them.
+  const counted = order.soldCounted ?? isPlaced(order);
+  const should = countsAsSale(order);
+  if (counted === should) {
+    order.soldCounted = should;
+    return;
+  }
+  const units = unitsOf(order);
+  try {
+    const listing = await repository.getListing(order.listingId);
+    if (listing && units > 0) {
+      await repository.changeListing(listing.id, listing.sellerId, (current) => ({
+        ...current,
+        soldCount: Math.max(0, (current.soldCount ?? 0) + (should ? units : -units)),
+        updatedAt: new Date().toISOString(),
+      }));
+    }
+    order.soldCounted = should;
+  } catch {
+    /* Left as it was: the next change to the order tries again. */
+  }
+}
+
 export async function placeOrder(
   repository: Repo,
   order: Order,
@@ -317,6 +352,8 @@ export async function placeOrder(
         : isMultiple(listing) ? 'This item is no longer for sale.' : 'This item has just sold out.',
     };
   }
+  // Taking the stock counted its units sold; see syncSoldCount.
+  order.soldCounted = true;
   if (listing.privateFor) order.privateDeal = true;
   // Whatever was set aside for paying is now the order's own stock.
   order.stockHold = null;

@@ -3060,6 +3060,15 @@ await check('claiming puts it in front of the seller, and is not the same as pai
   assert.equal(claimed.jsonBody.order.paymentClaim.decision, null);
 });
 
+await check('an unchecked "I paid" holds the item but is not counted sold', async () => {
+  const listing = await (await getRepository()).getListing(directListing.jsonBody.listing.id);
+  assert.equal(listing.quantityAvailable, 0, 'held for the buyer');
+  assert.equal(listing.soldCount ?? 0, 0, 'not "1 sold" until the shop confirms');
+  const view = (await listingDetail(req({ params: { id: listing.id } }), ctx)).jsonBody;
+  assert.equal(view.paymentCheck, true, 'shown as reserved');
+  assert.equal(view.listing.soldCount ?? 0, 0);
+});
+
 await check('the buyer has nothing left to do; the seller has the only button', async () => {
   const theirs = (await orderState(req({ headers: directAuth, params: { id: directOrder.id } }), ctx)).jsonBody;
   assert.deepEqual(theirs.actions, [], 'the buyer waits');

@@ -1,5 +1,5 @@
 import type { Listing, Order, Post, Review, User } from '../../shared/models.js';
-import { countsAsSale, reviewRevealed } from '../../shared/orders.js';
+import { countsAsSale, reviewRevealed, unitsAwaitingCheck } from '../../shared/orders.js';
 import type { GrowthFacts } from '../../shared/store-growth.js';
 import { mergedRating, reviewSide, storeStickers, type MergedRating, type StoreFacts } from '../../shared/storefront.js';
 import { accessFor } from '../../shared/stores.js';
@@ -39,6 +39,9 @@ const counts = (order: Order) => countsAsSale(order);
 
 export function storeFactsFrom({ user, all, sales, posts, rating, buyerReviews, now = Date.now() }: ShopRecord): StoreFacts {
   const shelf = shelfOf(all);
+  // Out of stock because a buyer says they paid and the shop has not checked:
+  // reserved, not sold out, and no Sell-out honour for it.
+  const reserved = unitsAwaitingCheck(sales);
   const ordersPerBuyer = new Map<string, number>();
   for (const order of sales) {
     if (counts(order)) ordersPerBuyer.set(order.buyerId, (ordersPerBuyer.get(order.buyerId) ?? 0) + 1);
@@ -55,7 +58,7 @@ export function storeFactsFrom({ user, all, sales, posts, rating, buyerReviews, 
     stars: rating.stars,
     tradeGoodReviews: buyerReviews.filter((review) => review.rating >= 4).length,
     listings: shelf.length,
-    soldOut: shelf.filter((listing) => listing.status === 'sold_out' || listing.quantityAvailable === 0).length,
+    soldOut: shelf.filter((listing) => (listing.status === 'sold_out' || listing.quantityAvailable === 0) && !reserved.has(listing.id)).length,
     trust: user.sellerTrust.score,
     preOrders: all.filter((listing) => listing.preOrder).length,
     disputesLost: user.sellerTrust.disputesLost,

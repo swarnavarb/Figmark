@@ -83,8 +83,29 @@ async function reviewsOf(repository: Repo, dna: ProductDna): Promise<StoreReview
   return [...byAuthor.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
+/**
+ * The catalogue with the listings these DNAs are linked to read afresh. The
+ * catalogue copy can be a minute old, or older on another host instance, and
+ * a DNA's own prices and names have to match its listings as they are now.
+ */
+async function freshFor(repository: Repo, catalogue: Listing[], dnas: readonly ProductDna[], extra: Listing[] = []): Promise<Listing[]> {
+  const ids = [...new Set(dnas.flatMap((dna) => dna.links.filter((entry) => entry.kind === 'listing').map((entry) => entry.id)))]
+    .slice(0, LISTINGS_READ * 2);
+  const read = await Promise.all(ids.map((id) => repository.getListing(id).catch(() => undefined)));
+  const byId = new Map(catalogue.map((listing) => [listing.id, listing]));
+  ids.forEach((id, at) => {
+    const listing = read[at];
+    // A failed read keeps the copy; a listing gone or not yet shown is left out.
+    if (listing === undefined) return;
+    if (listing) byId.set(id, listing);
+    else byId.delete(id);
+  });
+  for (const listing of extra) byId.set(listing.id, listing);
+  return [...byId.values()];
+}
+
 async function buildView(repository: Repo, dna: ProductDna, viewerId: string | null, staff: boolean): Promise<DnaView> {
-  const catalogue = await everyListing(repository);
+  const catalogue = await freshFor(repository, await everyListing(repository), [dna]);
   const byId = new Map(catalogue.map((listing) => [listing.id, listing]));
   // Each thing on it: a listing of it alone, or one of the things in a lot or a set, at its own name and price.
   const items = linkedItems(dna, byId).slice(0, LISTINGS_READ);
@@ -538,13 +559,15 @@ async function wantIt(request: HttpRequest, _context: InvocationContext) {
  */
 async function ofListing(request: HttpRequest, _context: InvocationContext) {
   const repository = await getRepository();
-  const catalogue = await everyListing(repository);
-  const listing = catalogue.find((entry) => entry.id === request.params.id)
-    ?? await repository.getListing(request.params.id ?? '');
+  const cached = await everyListing(repository);
+  // The listing as it is now: its price or title may have changed since the catalogue copy was read.
+  const listing = await repository.getListing(request.params.id ?? '').catch(() => null)
+    ?? cached.find((entry) => entry.id === request.params.id);
   if (!listing) return error(404, 'not_found', 'No such item.');
-  const dnas = await dnasForListing(repository, listing, catalogue);
+  const withListing = cached.map((entry) => (entry.id === listing.id ? listing : entry));
+  const dnas = await dnasForListing(repository, listing, withListing);
+  const catalogue = await freshFor(repository, withListing, dnas, [listing]);
   const byId = new Map(catalogue.map((entry) => [entry.id, entry]));
-  byId.set(listing.id, listing);
   const items = itemsOf(listing);
   const things = items.flatMap((item) => {
     const dna = dnas.find((entry) => entry.links.some((link) => link.kind === 'listing' && link.id === listing.id

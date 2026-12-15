@@ -259,6 +259,9 @@ export function ShopPage() {
   const [stores, setStores] = useState<StoreAccess[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
+  /** Set the moment the wizard opens the shop: the console says so once. */
+  const [justOpened, setJustOpened] = useState(false);
+  const { refresh } = useSession();
   const cameFor = (useLocation().state as { store?: string } | null)?.store;
   const { search } = useLocation();
 
@@ -269,6 +272,16 @@ export function ShopPage() {
       setError(err instanceof ApiRequestError ? err.message : 'Could not load your shop.');
     }
   }, []);
+
+  /* The wizard stays up until the shop it opened is read back: dropping it
+     first showed "Open a business" again, its storefront step not done, while
+     the read was on its way. The signed-in account is read again too, since
+     it now has a shop. */
+  const opened = useCallback(async () => {
+    setJustOpened(true);
+    await Promise.all([load(), refresh()]);
+    setOpening(false);
+  }, [load, refresh]);
 
   useEffect(() => {
     void load();
@@ -301,12 +314,12 @@ export function ShopPage() {
         {/* Saving is what makes the account a shop, and the console opens
             straight after. How the stock travels is asked when the first lot
             is opened, which is when it starts to matter. */}
-        <StorefrontEditor wizard onSaved={() => { setOpening(false); void load(); }} />
+        <StorefrontEditor wizard onSaved={opened} />
       </main>
     );
   }
 
-  return <ShopConsole store={own} onChanged={load} />;
+  return <ShopConsole store={own} onChanged={load} justOpened={justOpened} />;
 }
 
 /**
@@ -395,7 +408,7 @@ function useSellData(storeId: string, section: Section | null) {
  * item, check what is moving, look at the numbers. From the top: whose shop
  * and whether it is open, what is waiting on it, then the work itself.
  */
-function ShopConsole({ store, onChanged }: { store: StoreAccess; onChanged: () => void | Promise<void> }) {
+function ShopConsole({ store, onChanged, justOpened = false }: { store: StoreAccess; onChanged: () => void | Promise<void>; justOpened?: boolean }) {
   const base = shopBaseFor(store);
   /*
    * The open section lives in the URL, not in this component.
@@ -515,6 +528,11 @@ function ShopConsole({ store, onChanged }: { store: StoreAccess; onChanged: () =
     <main className="page sellpage">
       {store.isOwner && <FeeLockBanner />}
       {store.isOwner && <CancelFlagBanner />}
+      {justOpened && store.isOwner && (
+        <p className="notice notice--ok" role="status">
+          Your storefront <strong>{store.name}</strong> is open. List your first item to start selling.
+        </p>
+      )}
       {store.isOwner && <SetupChecklist hasStore />}
 
       <header className="shophead">
@@ -1094,7 +1112,7 @@ type ShopStep = (typeof SHOP_STEPS)[number]['id'];
  * fields on a single form. Pictures are uploaded, never linked: a linked
  * picture can change, vanish or track whoever opens the shop.
  */
-function StorefrontEditor({ onSaved, wizard = false }: { onSaved?: () => void; wizard?: boolean } = {}) {
+function StorefrontEditor({ onSaved, wizard = false }: { onSaved?: () => void | Promise<void>; wizard?: boolean } = {}) {
   const { user } = useSession();
   const [draft, setDraft] = useState<StorefrontDraft | null>(null);
   const [saved, setSaved] = useState<SellerProfile | null>(null);
@@ -1225,7 +1243,7 @@ function StorefrontEditor({ onSaved, wizard = false }: { onSaved?: () => void; w
       setSaved(result.storefront);
       setBaseline(JSON.stringify(draft));
       setFlash('Saved');
-      onSaved?.();
+      await onSaved?.();
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'Could not save your storefront.');
       // A clash on the handle is fixed on the first screen.
