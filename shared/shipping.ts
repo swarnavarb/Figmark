@@ -187,6 +187,17 @@ export function shipToFrom(address: ShippingAddress, at = new Date().toISOString
   };
 }
 
+/**
+ * Two orders going to the same door: one box can carry both. Only the place
+ * counts - the label and when it was set do not.
+ */
+export function sameDoor(a: OrderShipTo | null | undefined, b: OrderShipTo | null | undefined): boolean {
+  if (!a || !b) return true;
+  const key = (x: OrderShipTo) => [x.name, x.line1, x.line2, x.locality, x.city, x.pincode]
+    .map((part) => (part ?? '').toLowerCase().replace(/\s+/g, ' ').trim()).join('|');
+  return key(a) === key(b);
+}
+
 /** The address as lines on a label: street, area, city and PIN, state. */
 export function addressLines(a: Pick<ShippingAddress, 'line1' | 'line2' | 'locality' | 'city' | 'state' | 'pincode'>): string[] {
   return [

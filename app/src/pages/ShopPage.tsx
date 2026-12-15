@@ -43,10 +43,11 @@ import { ReceivedDialog } from '../components/ReceivedDialog';
 import { SALES_NEWS_EVENT } from '../components/Notifications';
 import { ShopCoach } from '../components/ShopCoach';
 import { jumpToShopTabs } from '../components/CoachHub';
-import { SerialButtons, nextStopIsLot } from '../components/SerialButtons';
+import { SerialButtons, isPackButton, nextItemButton, nextStopIsLot } from '../components/SerialButtons';
+import { playStepMovie, movieKindFor, stepTitle } from '../components/StepMovieHost';
 import { LotMoveDialog } from '../components/LotMoveDialog';
 import { AwayLine, ReadyPanel } from '../components/ReadyStrip';
-import type { Shipment } from '../components/ShipDialog';
+import { ShipDialog, type Shipment } from '../components/ShipDialog';
 import { SetupChecklist } from '../components/VerifyNudges';
 import { OpenBusinessChooser, OpenBusinessHead } from '../components/OpenBusiness';
 import { WorkSwitcher } from '../components/WorkSwitcher';
@@ -2355,6 +2356,13 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
     try {
       const photo = needsLot && receivedPhoto ? { photo: receivedPhoto, photoShowTo: receivedShowTo } : {};
       const result = await api.setCheckpoint(row.id, button.checkpoint, on, { ...(label ? { label } : shipment), ...photo });
+      if (on) {
+        playStepMovie({
+          kind: movieKindFor(button.checkpoint, button.step || button.label), title: stepTitle(button.checkpoint, button.step || button.label),
+          sub: shipment?.awb ? `${row.itemName} · AWB ${shipment.awb}` : `${row.itemName} · ${pcs(pieceCount([row]))}`,
+          items: [{ name: row.itemName, photoUrl: row.photoUrl }],
+        });
+      }
       setReceiving(null);
       setReceivedPhoto(null);
       const undo = result.undo;
@@ -2391,6 +2399,53 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
       if (result.failed > 0) {
         setError(result.results.find((entry) => !entry.ok)?.message ?? `${result.failed} could not be marked.`);
       }
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
+      await load();
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /**
+   * One customer's orders as one box. Pack all puts them in one box; the box
+   * then goes out on one AWB. One request, all or none, one Undo for the lot.
+   */
+  async function pressBox(rows: SaleRow[], button: CardButton, opts: { pack?: boolean; shipment?: Shipment } = {}) {
+    if (rows.length === 0) return;
+    const sending = button.checkpoint === 'dispatched';
+    const owed = rows.reduce((sum, row) => sum + Math.max(0, row.outstandingMinor), 0);
+    if (sending && owed > 0 && !await confirmAsk({
+      title: `${formatMoney(owed, rows[0]!.currency)} is not paid yet`,
+      body: `Part of this box is still owed for. You can send it on trust: the buyer is told it is unpaid, and the orders stay open until they pay or you close them.`,
+      action: 'Dispatch anyway',
+    })) return;
+    setBusy(rows[0]!.id);
+    setError(null);
+    const ids = rows.map((row) => row.id);
+    const items = rows.map((row) => ({ name: row.itemName, photoUrl: row.photoUrl }));
+    const pieces = pcs(pieceCount(rows));
+    try {
+      const result = await api.setBox(ids, button.checkpoint, true, {
+        pack: opts.pack, courier: opts.shipment?.courier, awb: opts.shipment?.awb,
+      });
+      playStepMovie({
+        kind: opts.pack ? 'packed' : movieKindFor(button.checkpoint, button.step || button.label),
+        title: opts.pack ? `Packed in one box` : sending ? 'Box dispatched' : stepTitle(button.checkpoint, button.step || button.label),
+        sub: sending && opts.shipment?.awb ? `${rows.length} orders · AWB ${opts.shipment.awb}` : `${rows.length} orders · ${pieces}`,
+        items,
+      });
+      const undo = result.undo;
+      if (undo) {
+        offerUndo({
+          label: `${rows[0]!.buyer.name}'s box: ${opts.pack ? 'packed' : button.label}`,
+          until: undo.until,
+          undo: async () => { await api.setBox(ids, button.checkpoint, false, { pack: opts.pack, undoOf: undo.id }); },
+          onUndone: () => void refresh(ids),
+          onSettled: () => void refresh(ids),
+        });
+      }
+      await refresh(ids);
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
       await load();
@@ -2495,9 +2550,15 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
   const laid = grouping ? groupOrders(shown, grouping) : null;
   const groupIsOpen = (group: OrderGroupOf) => openOverride[group.key] ?? group.rows.some((row) => row.id === focusOrder);
 
+  /* How many open orders share each box, so a boxed order's card defers to its box. */
+  const boxSizes = new Map<string, number>();
+  for (const row of shown) {
+    if (row.parcelId && !row.dispatchedAt && !isClosed(row)) boxSizes.set(row.parcelId, (boxSizes.get(row.parcelId) ?? 0) + 1);
+  }
   const card = (row: SaleRow, index: number) => (
     <OrderRow
       key={row.id}
+      boxOf={row.parcelId && !row.dispatchedAt ? boxSizes.get(row.parcelId) ?? 0 : 0}
       index={index}
       row={row}
       store={store}
@@ -2703,6 +2764,7 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
               open={isOpen(customer)} needsAnswer={needsAnswer}
               busy={busy !== null} working={customer.rows.some((row) => row.id === busy)}
               onReady={(ids, on) => void markReady(customer.rows.filter((row) => ids.includes(row.id)), on)}
+              onBox={(rows, button, opts) => void pressBox(rows, button, opts)}
               onLotTracking={() => (lotId ? setMovingLot(lotId) : onTracking?.())}
               onCrew={onCrew}
               onToggle={(open) => setOpenOverride((current) => ({ ...current, [customer.key]: open }))}>
@@ -3280,7 +3342,97 @@ function travelsWithLot(row: SaleRow): boolean {
   return !isClosed(row) && !row.canReject && nextStopIsLot(row.serial);
 }
 
-function CustomerOrders({ customer, shopName, open, needsAnswer, onToggle, busy, working = false, onReady, onLotTracking, onCrew, children }: {
+/** An order still to go out: open, taken on, not dispatched. */
+function stillToGo(row: SaleRow): boolean {
+  return !isClosed(row) && !isCompleted(row) && !row.canReject && !row.dispatchedAt && row.status !== 'delivered';
+}
+
+/**
+ * What one press can do for a customer's orders as one box: pack the ones
+ * waiting to be packed into a single box, and move a packed box on - Dispatch
+ * box, on one AWB. Null when there is nothing a box press would add.
+ */
+function boxPlan(rows: readonly SaleRow[]) {
+  const open = rows.filter(stillToGo);
+  const next = (row: SaleRow) => nextItemButton(row.serial);
+  /* The packed box: its open orders, and the press they all wait on. */
+  const parcels = new Map<string, SaleRow[]>();
+  for (const row of open) if (row.parcelId) parcels.set(row.parcelId, [...(parcels.get(row.parcelId) ?? []), row]);
+  const boxed = [...parcels.values()].sort((a, b) => b.length - a.length)[0] ?? [];
+  const boxKey = boxed.length >= 2 ? next(boxed[0]!)?.key ?? null : null;
+  const box = boxKey && boxed.every((row) => next(row)?.key === boxKey)
+    ? { rows: boxed, button: next(boxed[0]!)! }
+    : null;
+  /* Waiting to be packed, and not in a box yet. */
+  const toPack = open.filter((row) => !row.parcelId && isPackButton(next(row)));
+  const waiting = open.filter((row) => !row.parcelId && !toPack.includes(row));
+  const pack = toPack.length >= 2 ? { rows: toPack, button: next(toPack[0]!)!, waiting } : null;
+  return box || pack ? { box, pack, open } : null;
+}
+
+/** The customer's box: Pack all, then Dispatch box, each one press for every order in it. */
+function BoxPanel({ rows, buyerName, busy, onBox }: {
+  rows: readonly SaleRow[];
+  buyerName: string;
+  busy: boolean;
+  onBox: (rows: SaleRow[], button: CardButton, opts?: { pack?: boolean; shipment?: Shipment }) => void;
+}) {
+  const [shipping, setShipping] = useState<SaleRow[] | null>(null);
+  const plan = boxPlan(rows);
+  if (!plan) return null;
+  const { box, pack } = plan;
+  const asCard = (button: { key: string; label: string; step: string }): CardButton => ({ checkpoint: button.key, label: button.label, step: button.step });
+  const names = (list: readonly SaleRow[]) => list.map((row) => row.itemName).join(' · ');
+  return (
+    <div className="obox">
+      {pack && (
+        <div className="obox__row">
+          <div className="obox__what">
+            <b>📦 One box for {buyerName}</b>
+            <span className="obox__sub">
+              {pack.rows.length === plan.open.length ? 'Every order' : `${pack.rows.length} of ${plan.open.length} orders`} packed together, sent on one AWB.
+              {pack.waiting.length > 0 && <> Not ready yet: {names(pack.waiting)}.</>}
+            </span>
+          </div>
+          <button type="button" className="btn obox__go" disabled={busy}
+            onClick={() => onBox(pack.rows, asCard(pack.button), { pack: true })}>
+            {busy ? <Spinner size={15} label="Saving" /> : <span aria-hidden="true">📦</span>}
+            {' '}{pack.rows.length === plan.open.length ? 'Pack all' : 'Pack'} {pack.rows.length} orders · {pcs(pieceCount(pack.rows))}
+          </button>
+        </div>
+      )}
+      {box && (
+        <div className="obox__row obox__row--box">
+          <div className="obox__what">
+            <b>📦 Packed box · {box.rows.length} orders · {pcs(pieceCount(box.rows))}</b>
+            <span className="obox__sub">{names(box.rows)}</span>
+          </div>
+          <button type="button" className="btn obox__go" disabled={busy}
+            onClick={() => (box.button.lastMile === 'dispatched'
+              ? setShipping(box.rows)
+              : onBox(box.rows, asCard(box.button)))}>
+            {busy ? <Spinner size={15} label="Saving" /> : <span aria-hidden="true">{box.button.lastMile === 'dispatched' ? '🚚' : '➜'}</span>}
+            {' '}{box.button.lastMile === 'dispatched' ? 'Dispatch box' : `${box.button.label} · box`}
+          </button>
+        </div>
+      )}
+      {shipping && (
+        <ShipDialog busy={busy} title="🚚 Dispatch the box" submit={`🚚 Dispatch ${shipping.length} orders`}
+          intro={<><b>{shipping.length} orders · {pcs(pieceCount(shipping))}</b> for <b>{buyerName}</b>, in one box. One AWB goes on every order in it.</>}
+          onClose={() => setShipping(null)}
+          onSave={(shipment) => {
+            const list = shipping;
+            setShipping(null);
+            if (box) onBox(list, asCard(box.button), { shipment });
+          }} />
+      )}
+    </div>
+  );
+}
+
+function CustomerOrders({ customer, shopName, open, needsAnswer, onToggle, busy, working = false, onReady, onBox, onLotTracking, onCrew, children }: {
+  /** One press for the customer's box: Pack all, Dispatch box. */
+  onBox?: (rows: SaleRow[], button: CardButton, opts?: { pack?: boolean; shipment?: Shipment }) => void;
   customer: CustomerGroup;
   /** Printed at the top of the customer's packing slip. */
   shopName: string;
@@ -3401,6 +3553,8 @@ function CustomerOrders({ customer, shopName, open, needsAnswer, onToggle, busy,
           {toGo.length > 0 && toGo.some((row) => row.arrived || row.readyAt) && (
             <ReadyPanel rows={toGo} buyerName={buyer.name} busy={busy} working={working} onReady={onReady} onAddHandler={onCrew} />
           )}
+          {/* Their orders as one box: one press packs them, one sends them. */}
+          {onBox && <BoxPanel rows={rows} buyerName={buyer.name} busy={busy} onBox={onBox} />}
           {/* Then their orders, in a tray of their own under the customer. */}
           <div className="ocust__orders">
             <div className="lrows">{children}</div>
@@ -3860,8 +4014,10 @@ function OrderMoneyDialog({ row, onClose }: { row: SaleRow; onClose: () => void 
 
 function OrderRow({
   index, row, store, from, inLot = false, glowing, busy, needsAnswer, onPress, onPhotos, onLotTracking, onFile, onReject,
-  onCancel, onSettleReceived, onSettleDenied,
+  onCancel, onSettleReceived, onSettleDenied, boxOf = 0,
 }: {
+  /** Open orders in the box this one was packed in (0: not in one): the box is pressed, not each order. */
+  boxOf?: number;
   index: number;
   row: SaleRow;
   store: StoreAccess;
@@ -4012,6 +4168,8 @@ function OrderRow({
             <SerialButtons fold shipHere
               buttons={row.serial}
               busy={busy}
+              more={(button) => (isPackButton(button) ? pcs(pieceCount([row])) : null)}
+              held={boxOf > 1 && nextItemButton(row.serial)?.lastMile === 'dispatched' ? `Goes in the box of ${boxOf} - dispatch it above` : null}
               who={{ itemName: row.itemName, buyerName: row.buyer.name }}
               onItem={(key, on, shipment) => {
                 const button = row.serial!.find((entry) => entry.kind === 'item' && entry.key === key);

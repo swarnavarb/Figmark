@@ -6,6 +6,7 @@ import { SessionProvider, useSession } from './session';
 import { VoiceProvider } from './components/SocialVoice';
 import { PageLoading, ToastHost } from './components/Feedback';
 import { UndoHost } from './components/Undo';
+import { StepMovieHost } from './components/StepMovieHost';
 import { QuestProvider } from './components/Quest';
 import { GuestWall } from './components/GuestWall';
 import { registerServiceWorker } from './push';
@@ -273,6 +274,8 @@ createRoot(container).render(
                 <App />
               </VoiceProvider>
             </ErrorBoundary>
+            {/* A step's short movie, over whatever page is open. */}
+            <StepMovieHost />
           </UndoHost>
         </ToastHost>
       </SessionProvider>
