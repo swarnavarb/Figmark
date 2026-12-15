@@ -6,8 +6,9 @@ import { wholesaleHint } from '@shared/offers';
 import { useNow } from '../clock';
 import {
   Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
-  type MouseEvent, type PointerEvent, type ReactNode,
+  type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode,
 } from 'react';
+import zoneSprite from '../assets/zones.webp';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AdvanceStrip } from '../components/Buy';
 import { SOURCING_LABELS } from '@shared/enums';
@@ -1387,13 +1388,20 @@ function clearServices(params: URLSearchParams) {
 }
 
 /**
- * A zone's picture: the thing itself, cut out of its background, standing on
- * the page with nothing round it. Every zone has one in /zones, named by its id.
+ * The category row's pictures: things cut out of their backgrounds, all in
+ * one image (design/zones/build_sprite.py builds it, in this order). One file
+ * under /assets/ is one request and is cached for a year; it starts loading
+ * as soon as this page's code does, so it is there by the time the row draws.
  */
+const ZONE_ORDER = ['everything', 'forwarder', 'artist', 'figures', 'models', 'cards', 'wear',
+  'tech', 'electronics', 'beauty', 'bags', 'books', 'home'];
+if (typeof Image !== 'undefined') new Image().src = zoneSprite;
+
 function ZonePhoto({ id }: { id: string }) {
+  const index = Math.max(0, ZONE_ORDER.indexOf(id));
   return (
     <span className="qzone__photo" aria-hidden="true">
-      <img src={`/zones/${id}.webp`} alt="" width={88} height={88} loading="lazy" decoding="async" draggable={false} />
+      <span className="qzone__pic" style={{ ['--zone' as string]: index, ['--zones' as string]: ZONE_ORDER.length } as CSSProperties} />
     </span>
   );
 }
