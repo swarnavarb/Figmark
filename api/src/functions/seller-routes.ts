@@ -468,6 +468,8 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
       inHand: isDirect(order),
       /** The courier and AWB it went out with, once dispatched. */
       shipment: order.shipment ?? null,
+      /** The box it was packed in with this customer's other orders. */
+      parcelId: order.parcelId ?? null,
       dispatchedAt: order.checkpoints?.dispatched ?? null,
       /** Closed by the seller while still owed money, and why. */
       closure: order.closure ? { reason: order.closure.reason, owedMinor: order.closure.owedMinor } : null,

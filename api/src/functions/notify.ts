@@ -261,7 +261,7 @@ export async function notifyBuyers(
   repository: Repo,
   orders: readonly Pick<Order, 'id' | 'buyerId' | 'sellerId' | 'itemName'>[],
   make: (what: { items: string; shop: string }) => { kind: NotificationKind; title: string; body: string },
-  options: { except?: string; notBefore?: string; undoId?: string; track?: string } = {},
+  options: { except?: string; notBefore?: string; undoId?: string; track?: string; link?: string } = {},
 ): Promise<void> {
   const byBuyer = new Map<string, typeof orders[number][]>();
   for (const order of orders) byBuyer.set(order.buyerId, [...(byBuyer.get(order.buyerId) ?? []), order]);
@@ -276,8 +276,8 @@ export async function notifyBuyers(
     const draft = make({ items, shop: names.shop });
     return notify(repository, [buyerId], {
       ...draft,
-      link: theirs.length === 1 ? `/order/${encodeURIComponent(theirs[0]!.id)}` : '/me?tab=purchases',
+      link: options.link ?? (theirs.length === 1 ? `/order/${encodeURIComponent(theirs[0]!.id)}` : '/me?tab=purchases'),
       ...(options.track ? { group: { key: `track:${options.track}`, actor: names.shop, title: () => draft.title } } : {}),
-    }, { ...options, pushLater: crowd });
+    }, { except: options.except, notBefore: options.notBefore, undoId: options.undoId, pushLater: crowd });
   });
 }

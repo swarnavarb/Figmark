@@ -1,0 +1,371 @@
+/* ── Step movie ─────────────────────────────────────────────────────────────
+   A scene on a transparent stage: no card, no border, no backdrop. Taps go
+   straight through to the page. 2.6 s in all - in, play, out. Transform and
+   opacity only, so it composites off the main thread. */
+
+.smv {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  color: var(--text);
+  animation: smv-life 2.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.smv__stage {
+  width: min(82vw, 340px);
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  transform-origin: 50% 60%;
+  animation: smv-enter 0.42s cubic-bezier(0.34, 1.4, 0.64, 1) both;
+}
+
+.smv__svg {
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.35));
+}
+
+.smv__title,
+.smv__sub {
+  margin: 0;
+  text-align: center;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55), 0 0 18px rgba(0, 0, 0, 0.45);
+  animation: smv-rise 0.4s 0.15s ease-out both;
+}
+
+.smv__title {
+  font-size: var(--t-lg);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.smv__sub {
+  font-size: var(--t-sm);
+  font-weight: 600;
+  opacity: 0.9;
+}
+
+@keyframes smv-life {
+  0% { opacity: 0; }
+  7% { opacity: 1; }
+  86% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes smv-enter {
+  from { transform: scale(0.86) translateY(10px); }
+  to { transform: none; }
+}
+
+@keyframes smv-rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ── Shared pieces ── */
+
+.smv-tick {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: smv-pop 0.42s 1.85s cubic-bezier(0.34, 1.6, 0.64, 1) both;
+}
+
+@keyframes smv-pop {
+  from { transform: scale(0); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+/* ── Packed: items drop in, flaps fold shut, tape runs, the box hops ── */
+
+.smv-item {
+  animation: smv-drop-in 0.9s calc(0.18s + var(--i, 0) * 0.14s) cubic-bezier(0.3, 0.7, 0.4, 1) both;
+}
+
+@keyframes smv-drop-in {
+  0% { transform: translateY(-120px); opacity: 0; }
+  15% { opacity: 1; }
+  55% { transform: translateY(0); }
+  68% { transform: translateY(-7px); }
+  100% { transform: translateY(38px); opacity: 1; }
+}
+
+.smv-flap {
+  transform-box: fill-box;
+}
+
+.smv-flap--l { transform-origin: 0% 50%; }
+.smv-flap--r { transform-origin: 100% 50%; }
+
+.smv-flap--close.smv-flap--l { animation: smv-flap-l 0.42s 1.12s cubic-bezier(0.5, 0, 0.3, 1.3) both; }
+.smv-flap--close.smv-flap--r { animation: smv-flap-r 0.42s 1.24s cubic-bezier(0.5, 0, 0.3, 1.3) both; }
+
+@keyframes smv-flap-l {
+  from { transform: rotate(-128deg); }
+  to { transform: rotate(0deg); }
+}
+
+@keyframes smv-flap-r {
+  from { transform: rotate(128deg); }
+  to { transform: rotate(0deg); }
+}
+
+.smv-tape {
+  transform-box: fill-box;
+  transform-origin: 50% 0%;
+}
+
+.smv-tape--run {
+  animation: smv-tape 0.34s 1.58s cubic-bezier(0.3, 0.7, 0.3, 1) both;
+}
+
+@keyframes smv-tape {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+
+.smv--packed .smv-hop {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: smv-hop 0.36s 1.9s cubic-bezier(0.3, 0.7, 0.3, 1) both;
+}
+
+@keyframes smv-hop {
+  0% { transform: none; }
+  35% { transform: scale(1.06, 0.92); }
+  70% { transform: translateY(-8px) scale(0.97, 1.04); }
+  100% { transform: none; }
+}
+
+/* ── Dispatched: the box loads, the van drives off ── */
+
+.smv-loadbox {
+  animation: smv-load 0.7s 0.1s cubic-bezier(0.5, 0, 0.4, 1) both;
+}
+
+@keyframes smv-load {
+  0% { transform: translateX(-30px); opacity: 0; }
+  20% { opacity: 1; }
+  80% { transform: translateX(150px); opacity: 1; }
+  100% { transform: translateX(160px) scale(0.9); opacity: 0; }
+}
+
+.smv-van {
+  animation: smv-drive 1.5s 0.85s cubic-bezier(0.55, 0, 0.85, 0.4) both;
+}
+
+@keyframes smv-drive {
+  0% { transform: none; }
+  12% { transform: translateX(-10px); }
+  100% { transform: translateX(260px); }
+}
+
+.smv-wheel {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: smv-spin 0.35s 0.95s linear infinite;
+}
+
+@keyframes smv-spin { to { transform: rotate(360deg); } }
+
+.smv-speed {
+  opacity: 0;
+  animation: smv-fade-in 0.3s 1.05s ease-out both;
+}
+
+.smv-road {
+  animation: smv-road 1.6s 0.9s linear both;
+}
+
+@keyframes smv-road {
+  from { transform: none; }
+  to { transform: translateX(-52px); }
+}
+
+@keyframes smv-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* ── In transit: the plane flies the arc ── */
+
+.smv-plane {
+  animation: smv-fly 1.9s 0.15s cubic-bezier(0.45, 0.05, 0.4, 1) both;
+}
+
+@keyframes smv-fly {
+  0% { transform: translate(30px, 150px) rotate(-38deg); opacity: 0; }
+  8% { opacity: 1; }
+  25% { transform: translate(92px, 92px) rotate(-26deg); }
+  50% { transform: translate(160px, 70px) rotate(0deg); }
+  75% { transform: translate(228px, 82px) rotate(18deg); }
+  100% { transform: translate(290px, 104px) rotate(26deg); opacity: 1; }
+}
+
+.smv-cloud--a { animation: smv-drift 2.4s linear both; }
+.smv-cloud--b { animation: smv-drift 2.4s linear reverse both; }
+
+@keyframes smv-drift {
+  from { transform: translateX(-14px); }
+  to { transform: translateX(14px); }
+}
+
+.smv-pin {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: smv-pin 0.5s 1.9s cubic-bezier(0.34, 1.6, 0.64, 1) both;
+}
+
+@keyframes smv-pin {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.4) translateY(-4px); }
+  100% { transform: scale(1.15); }
+}
+
+/* ── Customs: through the scanner, then the stamp ── */
+
+.smv-belt {
+  animation: smv-belt 1.6s 0.1s cubic-bezier(0.45, 0.05, 0.4, 1) both;
+}
+
+@keyframes smv-belt {
+  0% { transform: translateX(0); }
+  40% { transform: translateX(130px); }
+  65% { transform: translateX(130px); }
+  100% { transform: translateX(250px); }
+}
+
+.smv-scan {
+  animation: smv-scan 0.5s 0.6s ease-in-out 2 alternate both;
+}
+
+@keyframes smv-scan {
+  from { transform: translateY(0); }
+  to { transform: translateY(72px); }
+}
+
+.smv-stamp {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: smv-stamp 0.4s 1.65s cubic-bezier(0.5, 0, 0.4, 1.4) both;
+}
+
+@keyframes smv-stamp {
+  0% { transform: scale(2.4); opacity: 0; }
+  70% { transform: scale(0.94); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+/* ── Arrived: into the warehouse, the door rolls down ── */
+
+.smv-door {
+  transform-box: fill-box;
+  transform-origin: 50% 0%;
+  animation: smv-door 1.9s 0.1s ease-in-out both;
+}
+
+@keyframes smv-door {
+  0% { transform: scaleY(1); }
+  20% { transform: scaleY(0.05); }
+  70% { transform: scaleY(0.05); }
+  100% { transform: scaleY(1); }
+}
+
+.smv-arrive {
+  animation: smv-arrive 1.3s 0.35s cubic-bezier(0.45, 0.05, 0.4, 1) both;
+}
+
+@keyframes smv-arrive {
+  0% { transform: translateX(-60px); opacity: 0; }
+  15% { opacity: 1; }
+  70% { transform: translateX(150px); opacity: 1; }
+  100% { transform: translateX(162px) scale(0.85); opacity: 0; }
+}
+
+/* ── Ready: the green tag swings on ── */
+
+.smv-tag {
+  transform-box: fill-box;
+  transform-origin: 0% 50%;
+  animation: smv-swing 0.9s 0.5s cubic-bezier(0.34, 1.5, 0.64, 1) both;
+}
+
+@keyframes smv-swing {
+  0% { transform: rotate(-70deg) scale(0.4); opacity: 0; }
+  60% { transform: rotate(12deg) scale(1.05); opacity: 1; }
+  100% { transform: rotate(0) scale(1); opacity: 1; }
+}
+
+/* ── Delivered: the box lands at the door, the door opens, hearts ── */
+
+.smv-drop {
+  animation: smv-doorstep 1.1s 0.15s cubic-bezier(0.3, 0.7, 0.4, 1) both;
+}
+
+@keyframes smv-doorstep {
+  0% { transform: translate(-90px, -60px); opacity: 0; }
+  20% { opacity: 1; }
+  65% { transform: translate(0, 0); }
+  80% { transform: translate(0, -8px); }
+  100% { transform: translate(0, 0); opacity: 1; }
+}
+
+.smv-housedoor {
+  transform-box: fill-box;
+  transform-origin: 0% 50%;
+  animation: smv-open 0.5s 1.25s ease-out both;
+}
+
+@keyframes smv-open {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0.25); }
+}
+
+.smv-heart {
+  opacity: 0;
+  animation: smv-float 1s 1.5s ease-out both;
+}
+
+.smv-heart--b { animation-delay: 1.68s; }
+
+@keyframes smv-float {
+  0% { transform: translateY(8px) scale(0.6); opacity: 0; }
+  30% { opacity: 1; }
+  100% { transform: translateY(-26px) scale(1.1); opacity: 0; }
+}
+
+/* ── Any other step: the box hops along to the next stop ── */
+
+.smv-hopper {
+  animation: smv-hops 1.7s 0.12s cubic-bezier(0.45, 0.05, 0.4, 1) both;
+}
+
+@keyframes smv-hops {
+  0% { transform: translate(0, 0); }
+  20% { transform: translate(60px, -34px); }
+  40% { transform: translate(120px, 0); }
+  60% { transform: translate(180px, -34px); }
+  80%, 100% { transform: translate(240px, 0); }
+}
+
+.smv-stop {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: smv-pop 0.3s calc(0.4s + var(--i, 0) * 0.55s) cubic-bezier(0.34, 1.6, 0.64, 1) both;
+}
+
+/* Reduced motion: the finished scene, faded in and out - nothing travels. */
+@media (prefers-reduced-motion: reduce) {
+  .smv { animation-duration: 1.4s; }
+  .smv *,
+  .smv *::before {
+    animation-duration: 1ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+  }
+  .smv-van, .smv-loadbox, .smv-arrive, .smv-belt { animation: none !important; }
+}

@@ -2234,7 +2234,7 @@ await check('a customer counts as ready only when everything of theirs is', asyn
   assert.equal(early.status, 409);
   assert.equal(early.jsonBody.error, 'not_arrived');
 
-  const tick = (order, checkpoint, on) => setCheckpoint(req({ headers: auth, params: { id: order.id }, body: { checkpoint, on } }), ctx);
+  const tick = (order, checkpoint, on) => setCheckpoint(req({ headers: auth, params: { id: order.id }, body: { checkpoint, on, ...(checkpoint === 'dispatched' ? { awb: 'AWB-TEST' } : {}) } }), ctx);
   for (const order of many.orders) assert.equal((await tick(order, 'india_received', true)).status, 200);
   let tally;
   for (const [index, order] of many.orders.entries()) {
@@ -2884,6 +2884,68 @@ await check('paying twice is refused rather than charging twice', async () => {
   assert.equal((await payOrder(req({ headers: auth, params: { id: 'ord_1005' }, body: { protection: true } }), ctx)).status, 409);
 });
 
+await check('a customer\'s orders pack into one box and go out on one AWB, all or none', async () => {
+  const repository = await getRepository();
+  const base = await repository.getOrder('ord_2004');
+  const make = async (id, extra = {}) => repository.createOrder({
+    ...base, id, buyerId: 'usr_gadgetgrid', status: 'confirmed', paymentStatus: 'paid', checkpoints: {},
+    stageHistory: [...base.stageHistory], hold: { ...base.hold, state: 'none', autoReleaseAt: null },
+    protection: null, shipTo: null, parcelId: null, shipment: null, ...extra,
+  });
+  await make('ord_box_a');
+  await make('ord_box_b');
+  const ids = ['ord_box_a', 'ord_box_b'];
+  const batch = (body) => setCheckpoints(req({ headers: auth, body: { orderIds: ids, together: true, ...body } }), ctx);
+
+  // Dispatched never goes out without its tracking number.
+  const bare = await setCheckpoint(req({ headers: auth, params: { id: 'ord_box_a' }, body: { checkpoint: 'dispatched', on: true } }), ctx);
+  assert.equal(bare.status, 400);
+  assert.equal(bare.jsonBody.error, 'awb_required');
+
+  // A box is one customer's.
+  await make('ord_box_x', { buyerId: 'usr_tokyoline' });
+  const mixed = await setCheckpoints(req({ headers: auth, body: { orderIds: ['ord_box_a', 'ord_box_x'], checkpoint: 'packed', on: true, together: true, pack: true } }), ctx);
+  assert.equal(mixed.status, 400);
+  assert.equal(mixed.jsonBody.error, 'one_customer');
+
+  // Pack all: one press, one box id on both.
+  const packed = await batch({ checkpoint: 'packed', on: true, pack: true });
+  assert.equal(packed.status, 200, JSON.stringify(packed.jsonBody));
+  assert.ok(packed.jsonBody.parcelId);
+  const [a, b] = await Promise.all(ids.map((id) => repository.getOrder(id)));
+  assert.equal(a.parcelId, packed.jsonBody.parcelId);
+  assert.equal(b.parcelId, packed.jsonBody.parcelId);
+  assert.ok(a.checkpoints.packed && b.checkpoints.packed);
+
+  // The box needs its AWB too.
+  assert.equal((await batch({ checkpoint: 'dispatched', on: true })).jsonBody.error, 'awb_required');
+
+  // All or none: one order the box cannot send puts the other back.
+  await repository.updateOrder({ ...(await repository.getOrder('ord_box_b')), paymentStatus: 'claimed' });
+  const refused = await batch({ checkpoint: 'dispatched', on: true, awb: 'BOX-1', courier: 'Delhivery' });
+  assert.equal(refused.status, 409);
+  assert.equal(refused.jsonBody.error, 'box_refused');
+  assert.equal((await repository.getOrder('ord_box_a')).checkpoints.dispatched ?? null, null, 'the other order was put back');
+  await repository.updateOrder({ ...(await repository.getOrder('ord_box_b')), paymentStatus: 'paid' });
+
+  // Dispatch box: both shipped, on the same AWB.
+  const sent = await batch({ checkpoint: 'dispatched', on: true, awb: 'BOX-1', courier: 'Delhivery' });
+  assert.equal(sent.status, 200, JSON.stringify(sent.jsonBody));
+  for (const id of ids) {
+    const order = await repository.getOrder(id);
+    assert.equal(order.status, 'shipped');
+    assert.equal(order.shipment.awb, 'BOX-1');
+  }
+
+  // The buyer's tracking names the box and what else is in it.
+  const view = await orderTracking(req({ headers: auth, params: { id: 'ord_box_a' } }), ctx);
+  assert.deepEqual(view.jsonBody.box.orders.map((order) => order.id).sort(), ids);
+
+  // Correcting the AWB on one order corrects the box.
+  await setCheckpoint(req({ headers: auth, params: { id: 'ord_box_a' }, body: { checkpoint: 'dispatched', on: true, awb: 'BOX-2' } }), ctx);
+  assert.equal((await repository.getOrder('ord_box_b')).shipment.awb, 'BOX-2');
+});
+
 await check('the seller ticking dispatched is what starts the clock', async () => {
   // One place says the box left, and the order takes its state from that rather
   // than from a second screen repeating it. ord_2004 is the demo account's own
@@ -2892,7 +2954,7 @@ await check('the seller ticking dispatched is what starts the clock', async () =
   assert.equal(before.order.hold.autoReleaseAt, null);
 
   const ticked = await setCheckpoint(req({
-    headers: auth, params: { id: 'ord_2004' }, body: { checkpoint: 'dispatched', on: true },
+    headers: auth, params: { id: 'ord_2004' }, body: { checkpoint: 'dispatched', on: true, awb: 'AWB-TEST' },
   }), ctx);
   assert.equal(ticked.status, 200);
 
@@ -7228,7 +7290,7 @@ await check('a handler works the India end, and no earlier', async () => {
   assert.equal(ready.status, 403, 'Ready to dispatch is the shop’s press on every lot');
   await setCheckpoint(req({ headers: auth, params: { id: order.id }, body: { checkpoint: 'ready_to_dispatch', on: false } }), ctx);
   await setCheckpoint(req({ headers: auth, params: { id: order.id }, body: { checkpoint: 'dispatched', on: false } }), ctx);
-  const early = await setCheckpoint(req({ headers: handlerAuth, params: { id: order.id }, body: { checkpoint: 'dispatched', on: true } }), ctx);
+  const early = await setCheckpoint(req({ headers: handlerAuth, params: { id: order.id }, body: { checkpoint: 'dispatched', on: true, awb: 'AWB-TEST' } }), ctx);
   assert.equal(early.status, 409, 'nothing goes out before the shop clears it');
   assert.equal((await setCheckpoint(req({ headers: auth, params: { id: order.id }, body: { checkpoint: 'ready_to_dispatch', on: true } }), ctx)).status, 200);
   // The go-ahead is word to the handler, never news for the buyer.
@@ -7241,7 +7303,7 @@ await check('a handler works the India end, and no earlier', async () => {
     const toBuyer = await noticesFor(full.buyerId);
     assert.ok(!toBuyer.some((n) => /ready to dispatch/i.test(`${n.title} ${n.body}`)), 'the buyer is not told of the go-ahead');
   }
-  const sent = await setCheckpoint(req({ headers: handlerAuth, params: { id: order.id }, body: { checkpoint: 'dispatched', on: true } }), ctx);
+  const sent = await setCheckpoint(req({ headers: handlerAuth, params: { id: order.id }, body: { checkpoint: 'dispatched', on: true, awb: 'AWB-TEST' } }), ctx);
   assert.equal(sent.status, 200, 'cleared, the handler dispatches it');
 
   // Not theirs: the packing floor in Guangzhou.
@@ -7273,7 +7335,7 @@ await check('somebody else’s lot is not on your screen and not yours to tick',
   const board = (await lotBoard(req({ headers: auth, params: { id: 'lot_open_24' } }), ctx)).jsonBody;
   const tick = await setCheckpoint(req({
     headers: theirs, params: { id: board.customers[0].orders[0].id },
-    body: { checkpoint: 'dispatched', on: true },
+    body: { checkpoint: 'dispatched', on: true, awb: 'AWB-TEST' },
   }), ctx);
   assert.equal(tick.status, 403);
 });
@@ -7314,7 +7376,7 @@ await check('naming a supplier on one lot hands over that lot and no other', asy
 
   // Still only the one checkpoint: being named is not being made staff.
   const refused = await setCheckpoint(req({
-    headers: theirs, params: { id: list.items[0].id }, body: { checkpoint: 'dispatched', on: true },
+    headers: theirs, params: { id: list.items[0].id }, body: { checkpoint: 'dispatched', on: true, awb: 'AWB-TEST' },
   }), ctx);
   assert.equal(refused.status, 403);
 
@@ -8896,7 +8958,7 @@ await check('a button the shop already presses writes the buyer\'s tracking', as
 
   // ...and each item goes out on its own, on its own button.
   await setCheckpoint(req({
-    headers: auth, params: { id: order.id }, body: { checkpoint: 'dispatched', on: true },
+    headers: auth, params: { id: order.id }, body: { checkpoint: 'dispatched', on: true, awb: 'AWB-TEST' },
   }), ctx);
   assert.equal(await where(), 'Out for delivery');
 });
@@ -9478,7 +9540,7 @@ await check('an accepted order sent out before payment can still be paid for', a
   const opened = (await openCheckout(req({ headers: payAuth, body: { listingId: listing.id } }), ctx)).jsonBody.order;
   await placeUnpaid(req({ headers: payAuth, params: { id: opened.id } }));
   await acceptOrder(req({ headers: auth, params: { id: opened.id }, body: {} }), ctx);
-  const shipped = await setCheckpoint(req({ headers: auth, params: { id: opened.id }, body: { checkpoint: 'dispatched', on: true } }), ctx);
+  const shipped = await setCheckpoint(req({ headers: auth, params: { id: opened.id }, body: { checkpoint: 'dispatched', on: true, awb: 'AWB-TEST' } }), ctx);
   assert.equal(shipped.status, 200, JSON.stringify(shipped.jsonBody));
   const seen = (await orderState(req({ headers: payAuth, params: { id: opened.id } }), ctx)).jsonBody;
   assert.ok(seen.actions.includes('pay'), JSON.stringify(seen.actions));
@@ -9633,7 +9695,7 @@ await check('a delivered order still owed money stays open until paid, or the se
   const orderId = (await createOrder(req({ headers: buyer.headers, body: { listingId: listed.jsonBody.listing.id } }), ctx)).jsonBody.order.id;
   await acceptOrder(req({ headers: auth, params: { id: orderId } }), ctx);
   // Dispatching unpaid is allowed.
-  const sent = await setCheckpoint(req({ headers: auth, params: { id: orderId }, body: { checkpoint: 'dispatched', on: true } }), ctx);
+  const sent = await setCheckpoint(req({ headers: auth, params: { id: orderId }, body: { checkpoint: 'dispatched', on: true, awb: 'AWB-TEST' } }), ctx);
   assert.equal(sent.status, 200, JSON.stringify(sent.jsonBody));
   const received = await confirmOrder(req({ headers: buyer.headers, params: { id: orderId } }), ctx);
   assert.equal(received.status, 200, JSON.stringify(received.jsonBody));
@@ -11652,7 +11714,7 @@ const sale = async (name, { protection = false } = {}) => {
   return { buyer, order: paid.jsonBody.order };
 };
 const tick = (id, checkpoint, on = true) =>
-  setCheckpoint(req({ headers: auth, params: { id }, body: { checkpoint, on } }), ctx);
+  setCheckpoint(req({ headers: auth, params: { id }, body: { checkpoint, on, ...(checkpoint === 'dispatched' ? { awb: 'AWB-TEST' } : {}) } }), ctx);
 
 await check('the protection window is 10 days unless an operator changes it', async () => {
   assert.equal((await opsSettings(req({ headers: auth }), ctx)).jsonBody.autoReleaseDays, 10);
@@ -13215,7 +13277,7 @@ await check('booking a store on a lot is instant, or a request the forwarder ans
   const ticked = await setCheckpoint(req({ headers: lotusTeam, params: { id: order.id }, body: { checkpoint: 'china_received' } }), ctx);
   assert.equal(ticked.status, 200);
   // Their own button, and not the handler's.
-  const handlers = await setCheckpoint(req({ headers: lotusTeam, params: { id: order.id }, body: { checkpoint: 'dispatched' } }), ctx);
+  const handlers = await setCheckpoint(req({ headers: lotusTeam, params: { id: order.id }, body: { checkpoint: 'dispatched', awb: 'AWB-TEST' } }), ctx);
   assert.equal(handlers.status, 403);
 
   // A store still in review cannot be booked by naming it.
@@ -13299,7 +13361,7 @@ await check('the seller tags people, picks their buttons, gates dispatch and sha
     const buyer = await newMember('Crew Photo Buyer', 'crewphoto@figmark.example', '+919000078950');
     // The copy is of another shop's order; this one is in Lot 24, so it is this shop's.
     const order = await repository.updateOrder({ ...(await freshOrder('ord_crew_gate', 'lot_open_24', buyer.id)), sellerId: 'usr_demo' });
-    const held = await setCheckpoint(req({ headers: handlerHeaders, params: { id: order.id }, body: { checkpoint: 'dispatched' } }), ctx);
+    const held = await setCheckpoint(req({ headers: handlerHeaders, params: { id: order.id }, body: { checkpoint: 'dispatched', awb: 'AWB-TEST' } }), ctx);
     assert.equal(held.status, 409);
     assert.equal(held.jsonBody.error, 'not_cleared');
     const notTheirs = await setCheckpoint(req({ headers: handlerHeaders, params: { id: order.id }, body: { checkpoint: 'ready_to_dispatch' } }), ctx);
@@ -13336,7 +13398,7 @@ await check('the seller tags people, picks their buttons, gates dispatch and sha
     assert.equal((await paymentReminder(req({ headers: auth, body: { orderIds: [] } }), ctx)).status, 400);
     assert.equal((await setCheckpoint(req({ headers: auth, params: { id: order.id }, body: { checkpoint: 'india_received' } }), ctx)).status, 200);
     assert.equal((await setCheckpoint(req({ headers: auth, params: { id: order.id }, body: { checkpoint: 'ready_to_dispatch' } }), ctx)).status, 200);
-    const sent = await setCheckpoint(req({ headers: handlerHeaders, params: { id: order.id }, body: { checkpoint: 'dispatched', photo: tinyPhoto('handler-step'), photoShowTo: ['buyer'] } }), ctx);
+    const sent = await setCheckpoint(req({ headers: handlerHeaders, params: { id: order.id }, body: { checkpoint: 'dispatched', awb: 'AWB-TEST', photo: tinyPhoto('handler-step'), photoShowTo: ['buyer'] } }), ctx);
     assert.equal(sent.status, 200, 'the crew’s press can carry a photo too');
     const stepShot = (await repository.getOrder(order.id)).photos.find((photo) => photo.step === 'dispatched');
     assert.deepEqual(stepShot.showTo, ['handler'], 'the crew’s photo is theirs until the shop shares it - whatever they asked');

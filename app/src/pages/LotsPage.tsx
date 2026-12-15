@@ -48,6 +48,8 @@ import { Spinner } from '../components/Spinner';
 import { DaysChip, useShopDays } from '../components/StepDays';
 import { daysLeftRange, rangeForStep } from '@shared/step-days';
 import { BuyerName, CustomerShop } from '../components/CustomerPopup';
+import { askShipment } from '../components/Ask';
+import { movieKindFor, playStepMovie } from '../components/StepMovieHost';
 
 /**
  * Who moves this lot, and how to reach them.
@@ -1425,7 +1427,14 @@ export function LotDetail({ lotId, onBack, customers }: {
       });
       return;
     }
-    void run(label, () => api.stepLot(lot.id, { to: targetAbsolute, ...details }).then(offerLotUndo));
+    void run(label, () => api.stepLot(lot.id, { to: targetAbsolute, ...details }).then((result) => {
+      const step = route.steps[targetAbsolute];
+      if (step) {
+        const said = renderStepText(step.name, { origin: lot.originCountry, destination: lot.destinationCountry });
+        playStepMovie({ kind: movieKindFor(step.trigger ?? null, said), title: said, sub: `${lotTag(lot.name)} · every order in it moved` });
+      }
+      offerLotUndo(result);
+    }));
   }
 
   /** After a move of the whole lot: three minutes to take it back. */
@@ -1886,10 +1895,16 @@ export function LotDetail({ lotId, onBack, customers }: {
                   steps={route.steps}
                   others={others}
                   busy={busy}
-                  onTick={(key, on) =>
-                    run('Item updated.', () => api.setCheckpoint(item.id, key, on).then((result) =>
+                  onTick={async (key, on) => {
+                    /* Dispatched goes out with its AWB, asked here first. */
+                    const shipment = on && key === 'dispatched'
+                      ? await askShipment(`${item.itemName}: add the courier and AWB so the customer can track it.`)
+                      : undefined;
+                    if (shipment === null) return;
+                    await run('Item updated.', () => api.setCheckpoint(item.id, key, on, shipment).then((result) =>
                       offerItemUndo(item.itemName, result.undo, () =>
-                        api.setCheckpoint(item.id, key, !on, undefined, result.undo!.id), !on)))}
+                        api.setCheckpoint(item.id, key, !on, undefined, result.undo!.id), !on)));
+                  }}
                   onLot={() => document.getElementById('lot-tracking')
                     ?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
                   onMove={(to, details) => (to < item.currentStep ? setUndoAsk({

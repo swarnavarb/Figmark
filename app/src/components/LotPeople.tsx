@@ -15,6 +15,8 @@ import { OrderPhotos } from './OrderPhotos';
 import { ConditionTag } from './ConditionTag';
 import { Spinner } from './Spinner';
 import '../styles/LotPeople.css';
+import { askShipment } from './Ask';
+import type { Shipment } from './ShipDialog';
 
 /**
  * One lot, worked customer by customer.
@@ -57,6 +59,15 @@ export function LotPeople({ board, onChanged, onError }: {
   async function toggleMany(orderIds: string[], checkpoint: OrderCheckpoint, on: boolean) {
     const keys = orderIds.map((orderId) => `${orderId}:${checkpoint}`);
     if (keys.some((key) => busy.has(key))) return;
+    /* Dispatched goes out with its AWB - one customer's parcel, one AWB. */
+    let shipment: Shipment | undefined;
+    if (on && checkpoint === 'dispatched') {
+      const asked = await askShipment(orderIds.length === 1
+        ? 'Add the courier and AWB so the customer can track their parcel.'
+        : `${orderIds.length} orders in one parcel: one AWB goes on all of them.`);
+      if (!asked) return;
+      shipment = asked;
+    }
     setBusy((current) => new Set([...current, ...keys]));
 
     const before = board;
@@ -78,7 +89,7 @@ export function LotPeople({ board, onChanged, onError }: {
       let latest = before.tally;
       let undo: { id: string; until: string } | undefined;
       for (const orderId of orderIds) {
-        const result = await api.setCheckpoint(orderId, checkpoint, on);
+        const result = await api.setCheckpoint(orderId, checkpoint, on, shipment);
         latest = result.tally;
         undo = result.undo;
       }

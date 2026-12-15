@@ -953,6 +953,8 @@ export interface OrderTracking {
   sellerBadge?: { photoUrl: string | null; level: number; title: string; shop?: boolean } | null;
   trackingReference: string | null;
   estimatedDispatchAt: string | null;
+  /** The box this order shares with the customer's other orders from the shop. */
+  box?: { id: string; orders: { id: string; itemName: string; quantity: number }[] } | null;
   /** The item bought, as it is now - for the Details tab's product card. */
   listing: {
     id: string; title: string; photoUrl: string | null;
@@ -1172,6 +1174,8 @@ export interface SaleRow {
   inHand: boolean;
   /** The courier and AWB it went out with, once the seller gave them. */
   shipment: OrderShipment | null;
+  /** The box it was packed in with this customer's other orders, or null. */
+  parcelId?: string | null;
   /** Closed by the seller while still owed money, and why. */
   closure: { reason: string; owedMinor: number } | null;
   /** A cancelled order's money kept as the buyer's credit. */
@@ -4073,6 +4077,17 @@ export const api = {
       done: number;
       failed: number;
     }>('/orders/checkpoints', { orderIds, checkpoint, on }),
+  /**
+   * One customer's orders as one box: "Pack all" (`pack`) puts them in it,
+   * "Dispatch box" sends it on one AWB. All or none, with one undo.
+   */
+  setBox: (orderIds: readonly string[], checkpoint: OrderCheckpoint | string, on: boolean,
+    extra: { pack?: boolean; courier?: string; awb?: string; undoOf?: string } = {}) =>
+    post<{
+      results: ({ id: string; ok: true } | { id: string; ok: false; error: string; message: string })[];
+      done: number; failed: number; parcelId: string | null;
+      undo?: { id: string; until: string; checkpoint: string; on: boolean };
+    }>('/orders/checkpoints', { orderIds, checkpoint, on, together: true, ...extra }),
   setCheckpoint: (orderId: string, checkpoint: OrderCheckpoint | `custom:${string}` | string, on: boolean,
     /** The courier and AWB with a dispatch; `label`, where an item with no lot was received; `photo`, an optional photo of the press as a data URL. */
     shipment?: { courier?: string; awb?: string; label?: string; photo?: string; photoShowTo?: PhotoAudience[] }, undoOf?: string) =>

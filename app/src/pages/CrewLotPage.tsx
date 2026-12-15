@@ -5,8 +5,9 @@ import type { OrderPhoto } from '@shared/models';
 import { shortButtonLabel } from '@shared/routes';
 import { ApiRequestError, api, type CrewLotView } from '../api';
 import { BackLink } from '../components/ScrollManager';
-import { EmptyState, ErrorNotice, Icon, Thumb } from '../components/ui';
-import { ShipDialog, type Shipment } from '../components/ShipDialog';
+import { EmptyState, ErrorNotice, Icon, Modal, Thumb } from '../components/ui';
+import { AWB_HINT, ShipDialog, type Shipment } from '../components/ShipDialog';
+import { movieKindFor, playStepMovie, stepTitle } from '../components/StepMovieHost';
 import { formatMoney, formatWeight } from '../format';
 import { useUndo } from '../components/Undo';
 import { UndoStepDialog } from '../components/UndoStepDialog';
@@ -126,7 +127,7 @@ export function CrewLotPage() {
   }
 
   /** Save one button on some items, and show it at once. */
-  async function save(ids: string[], key: string, on: boolean, shipment?: Shipment, undoOf: Record<string, string> = {}) {
+  async function save(ids: string[], key: string, on: boolean, shipment?: Shipment | ((id: string) => Shipment | undefined), undoOf: Record<string, string> = {}) {
     if (!view) return;
     const tags = ids.map((id) => `${id}:${key}`);
     setBusy((current) => new Set([...current, ...tags]));
@@ -135,8 +136,19 @@ export function CrewLotPage() {
     setView({ ...view, items: view.items.map((item) => (ids.includes(item.id) ? { ...item, ticks: { ...item.ticks, [key]: stamp } } : item)) });
     setError(null);
     try {
-      for (const id of ids) {
-        const result = await api.setCheckpoint(id, key, on, shipment, undoOf[id]);
+      /* Side by side, not one after another: a parcel of five is one wait. */
+      const results = await Promise.all(ids.map((id) =>
+        api.setCheckpoint(id, key, on, typeof shipment === 'function' ? shipment(id) : shipment, undoOf[id]).then((result) => ({ id, result }))));
+      if (on) {
+        const button = view.buttons.find((entry) => entry.key === key);
+        const names = view.items.filter((item) => ids.includes(item.id));
+        playStepMovie({
+          kind: movieKindFor(key, button?.step ?? button?.label ?? ''), title: stepTitle(key, button?.step ?? button?.label),
+          sub: names.length === 1 ? names[0]!.itemName : `${names.length} orders`,
+          items: names.map((item) => ({ name: item.itemName })),
+        });
+      }
+      for (const { id, result } of results) {
         if (ids.length === 1 && result.undo) {
           const undo = result.undo;
           offerUndo({
@@ -436,20 +448,72 @@ function CrewShipDialog({ view, ids, button, onClose, onSave }: {
   /** The button being pressed, when it is a hand-over other than Dispatched. */
   button: CrewButtonRef | null;
   onClose: () => void;
-  onSave: (shipment: Shipment) => void;
+  /** The courier and AWB for each order: one AWB per customer's box. */
+  onSave: (shipment: (id: string) => Shipment | undefined) => void;
 }) {
   const items = view.items.filter((item) => ids.includes(item.id));
   const people = [...new Set(items.map((item) => item.parcel ?? item.id))];
   const one = people.length === 1;
   const who = items[0]?.buyer?.name ?? 'the customer';
+  const toCustomer = !button || button.key === 'dispatched';
+  if (!one && toCustomer) {
+    return <ManyBoxesDialog items={items} people={people} onClose={onClose} onSave={onSave} />;
+  }
   return (
-    <ShipDialog awb={one} photo={items.length === 1} onClose={onClose} onSave={onSave}
-      {...(button && button.key !== 'dispatched'
-        ? { title: '🚚 Courier & AWB', submit: `✓ ${button.label}`, hint: 'Both are optional. The customer sees what you fill in.' }
-        : { hint: 'No AWB yet? Dispatch now; the shop can add it later.' })}
+    <ShipDialog awb={one} awbRequired={one && toCustomer} photo={items.length === 1} onClose={onClose} onSave={(shipment) => onSave(() => shipment)}
+      {...(!toCustomer
+        ? { title: '🚚 Courier & AWB', submit: `✓ ${button!.label}`, hint: 'Both are optional. The customer sees what you fill in.' }
+        : { hint: AWB_HINT })}
       intro={one
         ? <>{items.length === 1 ? <b>{items[0]!.itemName}</b> : <b>{items.length} orders</b>} for <b>{who}</b>. Add the courier and AWB so they can track their parcel.</>
         : <>{items.length} orders for {people.length} customers. Each box has its own AWB, so add those one customer at a time; a courier name here goes on all of them.</>} />
+  );
+}
+
+/**
+ * Several customers dispatched at once: each box has its own AWB, so one
+ * field per customer, all required; the courier is asked once for all.
+ */
+function ManyBoxesDialog({ items, people, onClose, onSave }: {
+  items: CrewLotView['items'];
+  people: string[];
+  onClose: () => void;
+  onSave: (shipment: (id: string) => Shipment | undefined) => void;
+}) {
+  const [courier, setCourier] = useState('');
+  const [awbs, setAwbs] = useState<Record<string, string>>({});
+  const parcelOf = (item: CrewLotView['items'][number]) => item.parcel ?? item.id;
+  const missing = people.some((person) => !awbs[person]?.trim());
+  return (
+    <Modal title={`🚚 Dispatch ${people.length} boxes`} onClose={onClose}>
+      <form className="stack" onSubmit={(event) => {
+        event.preventDefault();
+        if (missing) return;
+        onSave((id) => {
+          const item = items.find((entry) => entry.id === id);
+          return item ? { courier: courier.trim() || undefined, awb: awbs[parcelOf(item)]!.trim() } : undefined;
+        });
+      }}>
+        <p style={{ margin: 0 }}>{items.length} orders for {people.length} customers. Each box has its own AWB.</p>
+        <label className="field">
+          <span>Courier name (all boxes)</span>
+          <input value={courier} onChange={(event) => setCourier(event.target.value)} maxLength={80} placeholder="Delhivery, Blue Dart, DTDC…" />
+        </label>
+        {people.map((person) => {
+          const theirs = items.filter((item) => parcelOf(item) === person);
+          return (
+            <label className="field" key={person}>
+              <span>AWB for {theirs[0]?.buyer?.name ?? theirs[0]?.itemName ?? 'this box'} ({theirs.length} {theirs.length === 1 ? 'order' : 'orders'})</span>
+              <input value={awbs[person] ?? ''} required aria-required maxLength={80} className="mono" placeholder="e.g. 1234567890"
+                onChange={(event) => setAwbs((current) => ({ ...current, [person]: event.target.value }))} />
+            </label>
+          );
+        })}
+        <span className="field__hint">{AWB_HINT}</span>
+        <button type="submit" className="btn btn--block" disabled={missing}>🚚 Dispatch {people.length} boxes</button>
+        <button type="button" className="btn btn--quiet btn--block" onClick={onClose}>Cancel</button>
+      </form>
+    </Modal>
   );
 }
 

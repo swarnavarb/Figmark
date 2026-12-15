@@ -15,6 +15,8 @@ import { formatDate, formatMoney } from '../format';
 import { ErrorNotice, Modal } from './ui';
 import { useUndo } from './Undo';
 import { haptic } from '../haptics';
+import { playStepMovie, movieKindFor, stepTitle } from './StepMovieHost';
+import { AWB_HINT } from './ShipDialog';
 import '../styles/StepActButtons.css';
 
 /** A button on a rung: the one to press next, one already pressed, or one further on, not open yet. */
@@ -197,6 +199,14 @@ export function useStepActs(
       const withPhoto = on && photo ? { ...shipment, photo, photoShowTo } : shipment;
       const result = await api.setCheckpoint(order.id, checkpoint, on, withPhoto);
       haptic(on ? 'success' : 'tap');
+      if (on) {
+        const name = handing?.name ?? null;
+        playStepMovie({
+          kind: movieKindFor(checkpoint, name ?? ''), title: stepTitle(checkpoint, name),
+          sub: checkpoint === 'dispatched' && shipment?.awb ? `${order.itemName} · AWB ${shipment.awb}` : order.itemName,
+          items: [{ name: order.itemName }],
+        });
+      }
       const undo = result.undo;
       if (undo) {
         offerUndo({
@@ -368,7 +378,7 @@ export function useStepActs(
             <p style={{ margin: 0 }}>
               {isDirect(order)
                 ? 'Add the courier and AWB so the buyer can track their parcel.'
-                : 'Add the courier and AWB for this parcel, if you have them.'}
+                : 'Add the courier and AWB for this parcel so the buyer can track it.'}
             </p>
             <label className="field">
               <span>Courier name</span>
@@ -376,19 +386,19 @@ export function useStepActs(
                 placeholder="Delhivery, Blue Dart, DTDC…" autoFocus />
             </label>
             <label className="field">
-              <span>AWB / tracking number</span>
-              <input value={awb} onChange={(event) => setAwb(event.target.value)} maxLength={80}
+              <span>AWB / tracking number (required)</span>
+              <input value={awb} onChange={(event) => setAwb(event.target.value)} maxLength={80} required aria-required
                 placeholder="e.g. 1234567890" className="mono" />
             </label>
             {!dispatched && <StepPhotoPick value={photo} onChange={setPhoto} disabled={busy} showTo={photoShowTo} onShowTo={setPhotoShowTo} />}
             {!dispatched && (
               <span className="field__hint">
-                No AWB yet? Dispatch now and add it later.
+                {AWB_HINT}
                 {held ? ` This starts the ${state.autoReleaseDays}-day protection window.` : ''}
               </span>
             )}
             <button type="submit" className="btn btn--block"
-              disabled={busy || (dispatched && !courier.trim() && !awb.trim())}>
+              disabled={busy || !awb.trim()}>
               {busy ? 'Saving…' : dispatched ? 'Save details' : '🚚 Mark dispatched'}
             </button>
             <button type="button" className="btn btn--quiet btn--block" onClick={() => setShipping(false)}>Cancel</button>

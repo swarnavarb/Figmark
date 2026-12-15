@@ -53,6 +53,20 @@ export function nextStopIsLot(buttons: readonly SerialButton[] | null | undefine
   return nextAt >= 0 && entries[nextAt]!.kind === 'lot';
 }
 
+/** The item's own button that comes next, or null when the next stop is the lot's or nothing is left. */
+export function nextItemButton(buttons: readonly SerialButton[] | null | undefined): ItemButton | null {
+  if (!buttons || buttons.length === 0) return null;
+  const { entries, nextAt } = stopsOf(buttons);
+  const entry = nextAt >= 0 ? entries[nextAt] : undefined;
+  return entry && entry.kind === 'item' ? entry.button : null;
+}
+
+/** The press that boxes an item: Packed, or a shop's own button that says it packs. */
+export function isPackButton(button: Pick<ItemButton, 'key' | 'label'> | null | undefined): boolean {
+  if (!button) return false;
+  return button.key === 'packed' || (button.key.startsWith('custom:') && /\bpack/i.test(button.label));
+}
+
 /**
  * An item's buttons in a lot, one after another on an even grid, read left
  * to right: done ones carry a tick, the rest their place on the line.
@@ -64,7 +78,11 @@ export function nextStopIsLot(buttons: readonly SerialButton[] | null | undefine
  * where the crate is moved. Every press of the item's own asks first: each
  * one changes what a buyer reads.
  */
-export function SerialButtons({ buttons, busy, who, onItem, onLot, orderLink, stepOf, compact = false, shipHere = false, fold = false, lotOnly = false }: {
+export function SerialButtons({ buttons, busy, who, onItem, onLot, orderLink, stepOf, compact = false, shipHere = false, fold = false, lotOnly = false, more, held }: {
+  /** A few words after a button's own label - "2 items" on Packed. */
+  more?: (button: ItemButton) => string | null;
+  /** The next press belongs to the box this item is in, pressed on its customer: why, in a few words. */
+  held?: string | null;
   buttons: readonly SerialButton[];
   busy: boolean;
   /** Named in every confirmation, so nobody confirms the wrong parcel. */
@@ -179,9 +197,23 @@ export function SerialButtons({ buttons, busy, who, onItem, onLot, orderLink, st
         {busy && pending === button.key
           ? <Spinner size={14} label="Saving" />
           : <span className="serial__n" aria-hidden="true">{done ? '✓' : index + 1}</span>}
-        <span className="serial__label">{compact ? shortButtonLabel(button.key, button.label) : button.label}</span>
+        <span className="serial__label">
+          {compact ? shortButtonLabel(button.key, button.label) : button.label}
+          {!done && more?.(button) ? <span className="serial__more-words"> · {more(button)}</span> : null}
+        </span>
       </>
     );
+    /* In a box with the customer's other orders: the box is pressed, above. */
+    if (held && state === 'next') {
+      return (
+        <li key={button.key} style={style}>
+          <span className={`${className} serial__btn--boxed`} data-serial-state="held" title={held}>
+            <span className="serial__n" aria-hidden="true">📦</span>
+            <span className="serial__label">{held}</span>
+          </span>
+        </li>
+      );
+    }
     /* Dispatched is pressed on the order, where the courier and AWB go in. */
     if (button.lastMile === 'dispatched' && !done && shipHere && !shut) {
       return (

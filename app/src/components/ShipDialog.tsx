@@ -6,13 +6,19 @@ import type { PhotoAudience } from '@shared/models';
 /** `photo`: an optional photo of the press, as a compressed data URL. */
 export type Shipment = { courier?: string; awb?: string; photo?: string; photoShowTo?: PhotoAudience[] };
 
+/** Under the AWB field when it must be filled: why it cannot wait. */
+export const AWB_HINT = 'The AWB is needed to dispatch: the customer tracks their parcel by it.';
+
 /**
  * Courier and AWB, asked as Dispatched is pressed - on the spot, without
  * leaving the list. Nothing is focused on open, so a phone does not throw its
- * keyboard over the question before it has been read; both fields are
- * optional, because the AWB often comes only once the courier has collected.
+ * keyboard over the question before it has been read. The AWB is required
+ * for a dispatch to the customer (`awbRequired`): it is what they track the
+ * parcel by. A hand-over to someone else keeps both optional.
  */
-export function ShipDialog({ intro, awb: askAwb = true, hint = 'No AWB yet? Dispatch now and add it later.', busy = false, title = '🚚 Dispatch it', submit = '🚚 Mark dispatched', photo: askPhoto = false, onClose, onSave }: {
+export function ShipDialog({ intro, awb: askAwb = true, awbRequired = askAwb, hint, busy = false, title = '🚚 Dispatch it', submit = '🚚 Mark dispatched', photo: askPhoto = false, onClose, onSave }: {
+  /** The AWB must be filled before it can be sent. */
+  awbRequired?: boolean;
   /** Offer an optional photo of the parcel, shown on the step for the buyer. */
   photo?: boolean;
   intro: ReactNode;
@@ -29,10 +35,13 @@ export function ShipDialog({ intro, awb: askAwb = true, hint = 'No AWB yet? Disp
   const [courier, setCourier] = useState('');
   const [awb, setAwb] = useState('');
   const [photo, setPhoto] = useState<string | null>(null);
+  const missing = askAwb && awbRequired && !awb.trim();
+  const note = hint ?? (askAwb && awbRequired ? AWB_HINT : 'Both are optional.');
   return (
     <Modal title={title} onClose={onClose}>
       <form className="stack" onSubmit={(event) => {
         event.preventDefault();
+        if (missing) return;
         onSave({
           courier: courier.trim() || undefined, awb: askAwb ? awb.trim() || undefined : undefined,
           ...(askPhoto && photo ? { photo } : {}),
@@ -46,14 +55,15 @@ export function ShipDialog({ intro, awb: askAwb = true, hint = 'No AWB yet? Disp
         </label>
         {askAwb && (
           <label className="field">
-            <span>AWB / tracking number</span>
+            <span>AWB / tracking number{awbRequired ? ' (required)' : ''}</span>
             <input value={awb} onChange={(event) => setAwb(event.target.value)} maxLength={80}
+              required={awbRequired} aria-required={awbRequired} autoComplete="off" inputMode="text"
               placeholder="e.g. 1234567890" className="mono" />
           </label>
         )}
         {askPhoto && <StepPhotoPick value={photo} onChange={setPhoto} disabled={busy} />}
-        <span className="field__hint">{hint}</span>
-        <button type="submit" className="btn btn--block" disabled={busy}>{busy ? 'Saving…' : submit}</button>
+        <span className="field__hint">{note}</span>
+        <button type="submit" className="btn btn--block" disabled={busy || missing}>{busy ? 'Saving…' : submit}</button>
         <button type="button" className="btn btn--quiet btn--block" onClick={onClose}>Cancel</button>
       </form>
     </Modal>

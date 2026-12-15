@@ -34,6 +34,8 @@ import { ConditionTag } from '../components/ConditionTag';
 import { PageLoading } from '../components/Feedback';
 import { SkelCards, SkelFaces, SkelInline } from '../components/PageSkeletons';
 import '../styles/ServicesPage.css';
+import { askShipment } from '../components/Ask';
+import type { Shipment } from '../components/ShipDialog';
 
 /**
  * The trades around the trade.
@@ -900,12 +902,17 @@ function DistributionDetail({ lotId, onBack }: { lotId: string; onBack: () => vo
   async function markParcel(buyerId: string, checkpoint: OrderCheckpoint, on: boolean) {
     const parcel = data?.parcels.find((row) => row.buyerId === buyerId);
     if (!parcel) return;
+    /* Dispatched goes out with its AWB: one parcel, one AWB on every item in it. */
+    let shipment: Shipment | undefined;
+    if (on && checkpoint === 'dispatched') {
+      const asked = await askShipment(`${parcel.items.length === 1 ? 'This parcel' : `${parcel.items.length} items in one parcel`}: add the courier and AWB so the customer can track it.`);
+      if (!asked) return;
+      shipment = asked;
+    }
     setBusy(buyerId);
     setError(null);
     try {
-      for (const item of parcel.items) {
-        await api.setCheckpoint(item.id, checkpoint, on);
-      }
+      await Promise.all(parcel.items.map((item) => api.setCheckpoint(item.id, checkpoint, on, shipment)));
       await load();
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
