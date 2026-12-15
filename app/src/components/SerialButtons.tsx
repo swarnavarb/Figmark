@@ -61,6 +61,13 @@ export function nextItemButton(buttons: readonly SerialButton[] | null | undefin
   return entry && entry.kind === 'item' ? entry.button : null;
 }
 
+/** The place on the line of the item's next press - the number its button carries. */
+export function nextItemNumber(buttons: readonly SerialButton[] | null | undefined): number | null {
+  if (!buttons || buttons.length === 0) return null;
+  const { entries, nextAt } = stopsOf(buttons);
+  return nextAt >= 0 && entries[nextAt]?.kind === 'item' ? nextAt + 1 : null;
+}
+
 /** The press that boxes an item: Packed, or a shop's own button that says it packs. */
 export function isPackButton(button: Pick<ItemButton, 'key' | 'label'> | null | undefined): boolean {
   if (!button) return false;

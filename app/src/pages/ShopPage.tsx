@@ -43,7 +43,7 @@ import { ReceivedDialog } from '../components/ReceivedDialog';
 import { SALES_NEWS_EVENT } from '../components/Notifications';
 import { ShopCoach } from '../components/ShopCoach';
 import { jumpToShopTabs } from '../components/CoachHub';
-import { SerialButtons, isPackButton, nextItemButton, nextStopIsLot } from '../components/SerialButtons';
+import { SerialButtons, isPackButton, nextItemButton, nextItemNumber, nextStopIsLot } from '../components/SerialButtons';
 import { playStepMovie, movieKindFor, stepTitle } from '../components/StepMovieHost';
 import { LotMoveDialog } from '../components/LotMoveDialog';
 import { AwayLine, ReadyPanel } from '../components/ReadyStrip';
@@ -3394,10 +3394,13 @@ function BoxPanel({ rows, buyerName, busy, onBox }: {
               {pack.waiting.length > 0 && <> Not ready yet: {names(pack.waiting)}.</>}
             </span>
           </div>
-          <button type="button" className="btn obox__go" disabled={busy}
+          <button type="button" className="obox__go" disabled={busy}
             onClick={() => onBox(pack.rows, asCard(pack.button), { pack: true })}>
-            {busy ? <Spinner size={15} label="Saving" /> : <span aria-hidden="true">📦</span>}
-            {' '}{pack.rows.length === plan.open.length ? 'Pack all' : 'Pack'} {pack.rows.length} orders · {pcs(pieceCount(pack.rows))}
+            <span className="obox__n" aria-hidden="true">{busy ? <Spinner size={15} label="Saving" /> : nextItemNumber(pack.rows[0]!.serial) ?? '📦'}</span>
+            <span className="obox__label">
+              {pack.rows.length === plan.open.length ? 'Pack all' : 'Pack'} {pack.rows.length} orders
+              <span className="obox__more"> · {pcs(pieceCount(pack.rows))}</span>
+            </span>
           </button>
         </div>
       )}
@@ -3407,12 +3410,15 @@ function BoxPanel({ rows, buyerName, busy, onBox }: {
             <b>📦 Packed box · {box.rows.length} orders · {pcs(pieceCount(box.rows))}</b>
             <span className="obox__sub">{names(box.rows)}</span>
           </div>
-          <button type="button" className="btn obox__go" disabled={busy}
+          <button type="button" className="obox__go" disabled={busy}
             onClick={() => (box.button.lastMile === 'dispatched'
               ? setShipping(box.rows)
               : onBox(box.rows, asCard(box.button)))}>
-            {busy ? <Spinner size={15} label="Saving" /> : <span aria-hidden="true">{box.button.lastMile === 'dispatched' ? '🚚' : '➜'}</span>}
-            {' '}{box.button.lastMile === 'dispatched' ? 'Dispatch box' : `${box.button.label} · box`}
+            <span className="obox__n" aria-hidden="true">{busy ? <Spinner size={15} label="Saving" /> : nextItemNumber(box.rows[0]!.serial) ?? '📦'}</span>
+            <span className="obox__label">
+              {box.button.lastMile === 'dispatched' ? 'Dispatch box' : `${box.button.label} · box`}
+              <span className="obox__more"> · {box.rows.length} orders</span>
+            </span>
           </button>
         </div>
       )}
