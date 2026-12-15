@@ -316,7 +316,7 @@ export function useStepActs(
   }, [live, order, opening]);
 
   if (!live || !state || !order) {
-    return { actFor: (_current: number) => undefined, dialogs: null };
+    return { actFor: (_current: number) => undefined, boxPanel: (_steps: readonly RouteStep[], _current: number): ReactNode => null, dialogs: null };
   }
 
   const dispatched = Boolean(order.checkpoints?.dispatched);
@@ -438,6 +438,140 @@ export function useStepActs(
         </StepButton>
       );
     };
+  }
+
+  /**
+   * The customer's box, as the lot's own orders show it: one press packs every
+   * order of theirs waiting to be packed into a single box, and one press moves
+   * a packed box on - Dispatch box, on one AWB. The same panel, so an order
+   * opened on its own is worked exactly as it is from the lot.
+   */
+  function boxPanel(steps: readonly RouteStep[], current: number): ReactNode {
+    const others = (state!.lotmates ?? []).filter((mate) => !mate.checkpoints?.dispatched && mate.status !== 'delivered');
+    if (others.length === 0 || dispatched || delivered) return null;
+    const nextOf = (one: Order): RouteStep | null => {
+      const theirs = ticksOf(one);
+      const at = timelineButtons(steps, current, (key) => Boolean(theirs[key]) || (key === 'delivered' && one.status === 'delivered'));
+      return at.next >= 0 ? steps[at.next]! : null;
+    };
+    const keyOf = (one: Order) => { const step = nextOf(one); return step ? stepTickKey(step) : null; };
+    const isPack = (step: RouteStep | null) => {
+      const key = step ? stepTickKey(step) : null;
+      return key === 'packed' || Boolean(key?.startsWith('custom:') && /\bpack/i.test(stepButtonLabel(step!, vars)));
+    };
+    const names = (list: readonly Order[]) => list.map((one) => one.itemName).join(' · ');
+    const pcs = (list: readonly Order[]) => { const n = piecesOf(list); return `${n} ${n === 1 ? 'item' : 'items'}`; };
+    const door = others.filter((mate) => sameDoor(mate.shipTo, order!.shipTo));
+    const elsewhere = others.filter((mate) => !door.includes(mate));
+    const mine = nextOf(order!);
+    const myKey = mine ? stepTickKey(mine) : null;
+    const buyerName = state!.counterparty.name;
+    const elsewhereNote = elsewhere.length > 0
+      ? <> Going to a different address, so not in this box: {names(elsewhere)}.</> : null;
+
+    /* Already in a box with some of them: the box moves on as one. */
+    const inBox = door.filter(boxedWith);
+    if (order!.parcelId && inBox.length > 0) {
+      const box = [order!, ...inBox];
+      const together = Boolean(myKey) && inBox.every((mate) => keyOf(mate) === myKey);
+      return (
+        <div className="obox">
+          <div className="obox__row obox__row--box">
+            <div className="obox__what">
+              <b>📦 Packed box · {box.length} orders · {pcs(box)}</b>
+              <span className="obox__sub">{names(box)}{elsewhereNote}</span>
+            </div>
+            {together && mine && (
+              <button type="button" className="obox__go" disabled={busy}
+                onClick={() => (myKey === 'dispatched' ? openShipping(inBox) : void tickBox(myKey!, inBox, { pack: false }))}>
+                <span className="obox__n" aria-hidden="true">📦</span>
+                <span className="obox__label">
+                  {myKey === 'dispatched' ? 'Dispatch box' : `${stepButtonLabel(mine, vars)} · box`}
+                  <span className="obox__more"> · {box.length} orders · {pcs(box)}</span>
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    /* Waiting to be packed: every one of theirs that is too goes in the same box. */
+    const loose = door.filter((mate) => !mate.parcelId);
+    const ready = mine && isPack(mine) ? loose.filter((mate) => keyOf(mate) === myKey) : [];
+    const waiting = loose.filter((mate) => !ready.includes(mate));
+    if (ready.length > 0 && mine) {
+      const all = [order!, ...ready];
+      const every = all.length === others.length + 1;
+      return (
+        <div className="obox">
+          <div className="obox__row">
+            <div className="obox__what">
+              <b>📦 One box for {buyerName}</b>
+              <span className="obox__sub">
+                {every ? 'Every order' : `${all.length} of ${others.length + 1} orders`} packed together, sent on one AWB.
+                {waiting.length > 0 && <> Not ready yet: {names(waiting)}.</>}
+                {elsewhereNote}
+              </span>
+            </div>
+            <button type="button" className="obox__go" disabled={busy}
+              onClick={() => { offer(ready); setPhoto(null); setPacking({ checkpoint: myKey!, label: stepButtonLabel(mine, vars) }); }}>
+              <span className="obox__n" aria-hidden="true">📦</span>
+              <span className="obox__label">
+                {every ? 'Pack all' : 'Pack'} {all.length} orders
+                <span className="obox__more"> · {pcs(all)}</span>
+              </span>
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    /* Packed on their own and both waiting on the courier: still one box, one AWB. */
+    const sendable = myKey === 'dispatched' ? loose.filter((mate) => keyOf(mate) === 'dispatched') : [];
+    if (sendable.length > 0) {
+      const all = [order!, ...sendable];
+      return (
+        <div className="obox">
+          <div className="obox__row obox__row--box">
+            <div className="obox__what">
+              <b>🚚 One parcel for {buyerName}</b>
+              <span className="obox__sub">
+                {names(all)} - all ready to go: send them in one box, on one AWB.
+                {loose.length > sendable.length && <> Not ready yet: {names(loose.filter((mate) => !sendable.includes(mate)))}.</>}
+                {elsewhereNote}
+              </span>
+            </div>
+            <button type="button" className="obox__go" disabled={busy} onClick={() => openShipping(sendable)}>
+              <span className="obox__n" aria-hidden="true">🚚</span>
+              <span className="obox__label">
+                Dispatch {all.length} orders together
+                <span className="obox__more"> · {pcs(all)}</span>
+              </span>
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    /* Nothing to press together yet: say what the customer's other orders wait on, so the box is not forgotten. */
+    return (
+      <div className="obox">
+        <div className="obox__row">
+          <div className="obox__what">
+            <b>📦 {buyerName} has {others.length} more {others.length === 1 ? 'order' : 'orders'} in this lot</b>
+            <span className="obox__sub">
+              {loose.length > 0 && <>Not ready to go with this one yet: {loose.map((mate) => {
+                const step = nextOf(mate);
+                return `${mate.itemName}${step ? ` (next: ${stepButtonLabel(step, vars)})` : ''}`;
+              }).join(' · ')}. Once they reach the same step they can be packed and sent with it.</>}
+              {door.filter(boxedWith).length === 0 && door.some((mate) => mate.parcelId) && <> {names(door.filter((mate) => mate.parcelId))} already packed in another box.</>}
+              {elsewhereNote}
+            </span>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   const dialogs = (
@@ -594,7 +728,7 @@ export function useStepActs(
     </>
   );
 
-  return { actFor, dialogs };
+  return { actFor, boxPanel, dialogs };
 }
 
 /**
