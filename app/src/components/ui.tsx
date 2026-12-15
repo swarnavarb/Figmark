@@ -367,6 +367,8 @@ export function Modal({ title, onClose, children, layout = 'box', badge, onShare
 export interface ConfirmAsk {
   title: string;
   body?: ReactNode;
+  /** A warning above the question - money still owed, say. */
+  alert?: ReactNode;
   /** The button that does it. */
   action: string;
   /** Red, for something that cannot be undone. */
@@ -404,6 +406,7 @@ export function useConfirm() {
   const dialog = asking ? (
     <Modal title={asking.title} onClose={() => answer(false)}>
       <div className="confirm">
+        {asking.alert}
         {asking.body && <p className="confirm__body">{asking.body}</p>}
         <div className="confirm__actions">
           <button type="button" className="btn btn--ghost" onClick={() => answer(false)}>Cancel</button>

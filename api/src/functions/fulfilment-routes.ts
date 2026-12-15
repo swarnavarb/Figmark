@@ -1201,6 +1201,7 @@ const BATCH_TICKS = new WeakMap<HttpRequest, BatchTick>();
 
 /** Said when Dispatched is pressed without the tracking number. */
 const AWB_REQUIRED = 'Add the AWB / tracking number to dispatch it - the customer tracks their parcel by it.';
+const COURIER_REQUIRED = 'Add the courier name to dispatch it - the customer needs it to track their parcel by its AWB.';
 
 async function setCheckpoint(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
@@ -1450,11 +1451,14 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
   }
   /* The customer tracks their parcel by its AWB, so it goes out with one:
      Dispatched is never pressed without it. Taking it back needs none. */
-  if (checkpoint === 'dispatched' && on && !undoing && !awb && !order.checkpoints?.dispatched) {
-    return error(400, 'awb_required', AWB_REQUIRED);
+  if (checkpoint === 'dispatched' && on && !undoing && !order.checkpoints?.dispatched) {
+    if (!awb) return error(400, 'awb_required', AWB_REQUIRED);
+    if (!courier) return error(400, 'courier_required', COURIER_REQUIRED);
   }
-  if (checkpoint === 'dispatched' && on && order.checkpoints?.dispatched && courier && !awb) {
-    return error(400, 'awb_required', AWB_REQUIRED);
+  /* Correcting a sent parcel's details keeps both: neither is cleared on its own. */
+  if (checkpoint === 'dispatched' && on && order.checkpoints?.dispatched && (courier || awb)) {
+    if (!awb) return error(400, 'awb_required', AWB_REQUIRED);
+    if (!courier) return error(400, 'courier_required', COURIER_REQUIRED);
   }
   if (withShipment && isStopped(order.status)) {
     return error(409, 'order_stopped', 'That order was called off or refunded, so it is not being shipped.');
@@ -1730,6 +1734,7 @@ async function setBox(
       return error(409, 'different_address', 'These orders go to different addresses, so they cannot share a box. Pack them one by one.');
     }
     if (key === 'dispatched' && !body.awb) return error(400, 'awb_required', AWB_REQUIRED);
+    if (key === 'dispatched' && !body.courier) return error(400, 'courier_required', COURIER_REQUIRED);
     const stopped = orders.find((order) => isStopped(order.status));
     if (stopped) return error(409, 'order_stopped', `${stopped.itemName} was called off or refunded, so it is not in the box.`);
   }
@@ -1776,7 +1781,7 @@ async function setBox(
         ? `${shop} dispatched your ${count} orders in one box`
         : body.pack ? `${shop} packed your ${count} orders in one box` : `Your ${count} orders from ${shop}: ${name}`,
       body: key === 'dispatched'
-        ? [body.courier && `Courier: ${body.courier}`, `AWB ${body.awb}`].filter(Boolean).join(' · ') + '. Tap to track it.'
+        ? `Courier: ${body.courier} · AWB ${body.awb}. Tap to track it.`
         : 'Tap to see it.',
     }), {
       except: first.sellerId, notBefore: tag.undoUntil, undoId: tag.undoId,
