@@ -468,6 +468,16 @@ function ShopConsole({ store, onChanged }: { store: StoreAccess; onChanged: () =
     const header = document.querySelector('.nav')?.getBoundingClientRect().height ?? 0;
     if (tabs && tabs.getBoundingClientRect().top < header) scrollToTopOf(tabs);
   }, [active, navigationType]);
+  /* A link that asks for a section to be brought into view - "Set one up" in
+     the floating calculator, say - lands on the section itself rather than
+     the top of the console, even when the shop is already open. */
+  const location = useLocation();
+  const scrollTo = (location.state as { scrollTo?: string } | null)?.scrollTo;
+  useEffect(() => {
+    if (!scrollTo || scrollTo !== active) return;
+    const timer = window.setTimeout(() => scrollToTopOf(document.querySelector('.sellbody')), 120);
+    return () => window.clearTimeout(timer);
+  }, [location.key, scrollTo, active]);
   const chips = active ? visible.filter((entry) => SECTION_GROUPS[groupOf(active)].includes(entry.id)) : [];
   const { data, failed } = useSellData(store.ownerId, active);
   /** A shop already trading - orders, shipments or followers - keeps every tab out from the start. */
