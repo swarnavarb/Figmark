@@ -249,7 +249,7 @@ export function QuickCalc({ onLeave }: { onLeave: () => void }) {
         ) : templates === null ? <SkelRows n={3} /> : !template ? (
           <p className="muted">
             No calculator saved yet.{' '}
-            <Link to="/shop?tab=calculator" state={{ store: storeId }} onClick={onLeave}>Set one up</Link> first.
+            <Link className="textlink" to="/shop?tab=calculator" state={{ store: storeId, scrollTo: 'calculator' }} onClick={onLeave}>Set one up</Link> first.
           </p>
         ) : (
           <>
