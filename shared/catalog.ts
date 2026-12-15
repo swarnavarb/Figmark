@@ -83,10 +83,13 @@ export const CATEGORY_GROUPS: readonly CategoryGroup[] = [
   { id: 'models', label: 'Model kits', glyph: '🤖', hue: 'aqua', members: ['Model kits'] },
   { id: 'cards', label: 'Cards', glyph: '🃏', hue: 'pink', members: ['Trading cards'] },
   { id: 'wear', label: 'Sneakers & wear', glyph: '👟', hue: 'lime', members: ['Sneakers', 'Streetwear'] },
-  // The id stays `tech`: it is in links people have already shared.
-  { id: 'tech', label: 'Tech & games', glyph: '🎧', hue: 'blue', members: ['Electronics', 'Games & consoles'] },
-  { id: 'beauty', label: 'Beauty & bags', glyph: '💄', hue: 'coral', members: ['Beauty', 'Bags & watches'] },
-  { id: 'home', label: 'Books & home', glyph: '📚', hue: 'aqua', members: ['Books & manga', 'Home & decor'] },
+  // The ids `tech`, `beauty` and `home` stay: they are in links people have already shared.
+  { id: 'tech', label: 'Gaming', glyph: '🎮', hue: 'violet', members: ['Games & consoles'] },
+  { id: 'electronics', label: 'Electronics', glyph: '🎧', hue: 'blue', members: ['Electronics'] },
+  { id: 'beauty', label: 'Beauty', glyph: '💄', hue: 'coral', members: ['Beauty'] },
+  { id: 'bags', label: 'Bags', glyph: '👜', hue: 'pink', members: ['Bags & watches'] },
+  { id: 'books', label: 'Books', glyph: '📚', hue: 'lime', members: ['Books & manga'] },
+  { id: 'home', label: 'Home', glyph: '🪴', hue: 'aqua', members: ['Home & decor'] },
 ];
 
 /** The categories under one heading, or an empty list for an unknown one. */
