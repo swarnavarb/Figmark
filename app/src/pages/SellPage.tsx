@@ -681,6 +681,13 @@ function SellForm({ serverDraft, draftMissing }: {
     : null;
   /** One delivery time for the item: in the pre-order box while it is one, on its own otherwise. */
   const preOrdering = preOrderMode && !deal;
+  /* Said by the field the moment it is typed, not only in the line at the
+     bottom: "-50" or "0" is a price no buyer can pay. */
+  const priceProblem = separately || asLot || !price.trim() ? null
+    : !Number.isFinite(Number(price)) ? 'Enter the price as a number.'
+      : priceMinor < MIN_PRICE_MINOR ? `The price has to be at least ${formatMoney(MIN_PRICE_MINOR)}.`
+        : priceMinor > MAX_PRICE_MINOR ? `The price can be at most ${formatMoney(MAX_PRICE_MINOR)}.`
+          : null;
   const canPublish = title.trim().length > 2 && priceMinor >= MIN_PRICE_MINOR && priceMinor <= MAX_PRICE_MINOR && !etaIssue
     && !shippingClash && !thenIssue && groupNeeded.length === 0;
   // Everything still standing between this form and a listing, said at once
@@ -1125,7 +1132,9 @@ function SellForm({ serverDraft, draftMissing }: {
                 <span>Price (₹)</span>
                 <input id="sell-price" type="number" min="1" step="1" value={price} inputMode="numeric"
                   onChange={(e) => setPrice(e.target.value)} placeholder="1450"
-                  aria-invalid={triedPublish && (priceMinor < MIN_PRICE_MINOR || priceMinor > MAX_PRICE_MINOR) ? true : undefined} />
+                  aria-invalid={priceProblem || (triedPublish && (priceMinor < MIN_PRICE_MINOR || priceMinor > MAX_PRICE_MINOR)) ? true : undefined}
+                  aria-describedby={priceProblem ? 'sell-price-problem' : undefined} />
+                {priceProblem && <span id="sell-price-problem" className="field__error" role="alert">{priceProblem}</span>}
               </label>
               {!(preOrderMode && !deal) && (
                 <div className="field">

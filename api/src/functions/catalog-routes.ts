@@ -87,6 +87,7 @@ import { alertWantsListed } from './want-routes.js';
 import { dnasForListing, holds, itemsOf, summaryOf, thingsNamed } from '../dna.js';
 import type { DnaSummary } from '../../../shared/dna.js';
 import { alertForListing } from '../dna-follow.js';
+import { forgetRecentWrites, withRecentWrites } from '../data/listing-writes.js';
 
 /**
  * The refusal for publishing from a shop buyers cannot pay: with no UPI id,
@@ -473,10 +474,13 @@ async function listingDetail(request: HttpRequest, _context: InvocationContext) 
 
   // Units taken by an "I paid" the shop has not confirmed are held, not sold:
   // the "N sold" line and the sold-out state wait for the shop's answer.
-  const checkingUnits = (listing.soldCount ?? 0) > 0 || listing.status === 'sold_out' || listing.quantityAvailable <= 0
+  const checking = (listing.soldCount ?? 0) > 0 || listing.status === 'sold_out' || listing.quantityAvailable <= 0
     ? (await repository.listOrdersForListing(listing.id)).filter(awaitingPaymentCheck)
-      .reduce((sum, order) => sum + (order.pieces?.length || order.quantity), 0)
-    : 0;
+    : [];
+  const checkingUnits = checking.reduce((sum, order) => sum + (order.pieces?.length || order.quantity), 0);
+  // Claims made before "N sold" left them out are still in the stored count.
+  const stillCounted = checking.filter((order) => order.soldCounted !== false)
+    .reduce((sum, order) => sum + (order.pieces?.length || order.quantity), 0);
   const shown = isManager ? settled.listing : publicListing(settled.listing);
   return json(200, {
     affiliate: affiliateOn ? {
@@ -489,7 +493,7 @@ async function listingDetail(request: HttpRequest, _context: InvocationContext) 
       referredBy: referredBy && !referredBy.suspended ? personRef(referredBy) : null,
     } : null,
     // What the item cost the shop is the shop's own business.
-    listing: checkingUnits > 0 ? { ...shown, soldCount: Math.max(0, (shown.soldCount ?? 0) - checkingUnits) } : shown,
+    listing: stillCounted > 0 ? { ...shown, soldCount: Math.max(0, (shown.soldCount ?? 0) - stillCounted) } : shown,
     /** The group behind the meter: counts, roster, and the reader's own place. */
     preOrder,
     seller: sellers[0] ? toSellerCard(sellers[0]) : null,
@@ -753,19 +757,25 @@ export function everyListing(repository: Awaited<ReturnType<typeof getRepository
     // Past its minute, the copy is still answered from while a fresh one is
     // read: nobody waits on the database for a hint under a photo.
     const held = catalogue;
+    const startedAt = Date.now();
     const next = repository.listListings({ includeHidden: true });
     held.next = next;
     next.then(
-      () => { if (catalogue === held) catalogue = { at: Date.now(), listings: next, next: null }; },
+      // Dated from when the read began: a write while it ran may not be in it.
+      () => { if (catalogue === held) catalogue = { at: startedAt, listings: next, next: null }; },
       () => { if (catalogue === held) held.next = null; },
     );
   }
-  return catalogue.listings;
+  // What this instance wrote since the copy was read is read as written: a
+  // price changed a moment ago is never shown at the old one.
+  const { at, listings } = catalogue;
+  return listings.then((rows) => withRecentWrites(rows, at));
 }
 
 /** For tests that write listings and then look straight away. */
 export function forgetCatalogue(): void {
   catalogue = null;
+  forgetRecentWrites();
 }
 
 /**

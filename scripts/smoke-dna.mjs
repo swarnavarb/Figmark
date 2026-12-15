@@ -81,6 +81,14 @@ await check('a name is the title without its selling words', () => {
   assert.equal(dna.nameFrom('Nike Dunk Low Panda UK 9 deadstock'), 'Nike Dunk Low Panda');
 });
 
+await check('a name keeps what the seller put before a dash, not selling words or the size after it', () => {
+  assert.equal(dna.nameFrom('TEST - Claude listing'), 'TEST - Claude listing');
+  assert.equal(dna.nameFrom('BNIB | Nike Dunk Low Panda'), 'Nike Dunk Low Panda');
+  assert.equal(dna.nameFrom('Nike Dunk Low Panda — UK 8, worn'), 'Nike Dunk Low Panda');
+  assert.equal(dna.shownName({ name: 'Claude listing' }, ['TEST - Claude listing']), 'TEST - Claude listing');
+  assert.equal(dna.shownName({ name: 'Claude listing', namedBy: 'staff' }, ['TEST - Claude listing']), 'Claude listing');
+});
+
 await check('heat climbs with demand and never passes 100', () => {
   const none = dna.heatOf({ hunting: 0, saves: 0, views: 0, sold: 0, preOrdered: 0, waiting: 0 });
   const lots = dna.heatOf({ hunting: 500, saves: 9000, views: 1e6, sold: 900, preOrdered: 90, waiting: 90 });
