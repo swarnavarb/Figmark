@@ -47,7 +47,7 @@ import { SerialButtons, isPackButton, nextItemButton, nextItemNumber, nextStopIs
 import { playStepMovie, movieKindFor, stepTitle } from '../components/StepMovieHost';
 import { LotMoveDialog } from '../components/LotMoveDialog';
 import { AwayLine, ReadyPanel } from '../components/ReadyStrip';
-import { ShipDialog, type Shipment } from '../components/ShipDialog';
+import { OwedAlert, ShipDialog, type OwedLine, type Shipment } from '../components/ShipDialog';
 import { SetupChecklist } from '../components/VerifyNudges';
 import { OpenBusinessChooser, OpenBusinessHead } from '../components/OpenBusiness';
 import { WorkSwitcher } from '../components/WorkSwitcher';
@@ -2343,6 +2343,14 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
       setReceiving({ row, button });
       return;
     }
+    /* Packing it unpaid too: allowed, and said first. */
+    if (on && isPackButton({ key: button.checkpoint, label: button.label }) && row.outstandingMinor > 0
+      && !await confirmAsk({
+        title: `📦 ${button.label} · ${pcs(pieceCount([row]))}?`,
+        alert: <OwedAlert act="pack" who={row.buyer?.name ?? 'The customer'} lines={owedLines([row])} />,
+        body: row.itemName,
+        action: `📦 ${button.label}`,
+      })) return;
     /* Sending it unpaid is allowed, but never by a slip. */
     if (on && (button.checkpoint === 'dispatched' || button.checkpoint === 'delivered')
       && row.paymentStatus !== 'paid' && row.outstandingMinor > 0
@@ -2415,6 +2423,12 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
     if (rows.length === 0) return;
     const sending = button.checkpoint === 'dispatched';
     const owed = rows.reduce((sum, row) => sum + Math.max(0, row.outstandingMinor), 0);
+    if (opts.pack && owed > 0 && !await confirmAsk({
+      title: `📦 Pack ${rows.length} orders · ${pcs(pieceCount(rows))}?`,
+      alert: <OwedAlert act="pack" who={rows[0]!.buyer?.name ?? 'The customer'} lines={owedLines(rows)} />,
+      body: 'They go in one box, sent later on one AWB.',
+      action: `📦 Pack ${rows.length} orders`,
+    })) return;
     if (sending && owed > 0 && !opts.shipment && !await confirmAsk({
       title: `${formatMoney(owed, rows[0]!.currency)} is not paid yet`,
       body: `Part of this box is still owed for. You can send it on trust: the buyer is told it is unpaid, and the orders stay open until they pay or you close them.`,
@@ -3342,6 +3356,11 @@ function travelsWithLot(row: SaleRow): boolean {
   return !isClosed(row) && !row.canReject && nextStopIsLot(row.serial);
 }
 
+/** The money still owed on each order, for the payment-pending alert. */
+function owedLines(rows: readonly SaleRow[]): OwedLine[] {
+  return rows.map((row) => ({ itemName: row.itemName, owedMinor: Math.max(0, row.outstandingMinor), currency: row.currency }));
+}
+
 /** An order still to go out: open, taken on, not dispatched. */
 function stillToGo(row: SaleRow): boolean {
   return !isClosed(row) && !isCompleted(row) && !row.canReject && !row.dispatchedAt && row.status !== 'delivered';
@@ -3383,15 +3402,9 @@ function BoxPanel({ rows, buyerName, busy, onBox }: {
   const { box, pack } = plan;
   const asCard = (button: { key: string; label: string; step: string }): CardButton => ({ checkpoint: button.key, label: button.label, step: button.step });
   const names = (list: readonly SaleRow[]) => list.map((row) => row.itemName).join(' · ');
-  /* Money still owed on what is going out, said before it goes. */
-  const owedOn = (list: readonly SaleRow[]) => {
-    const owing = list.filter((row) => row.outstandingMinor > 0);
-    if (owing.length === 0) return null;
-    const owed = owing.reduce((sum, row) => sum + row.outstandingMinor, 0);
-    return <>⚠️ <b>Payment pending: {formatMoney(owed, owing[0]!.currency)} is not paid yet</b>
-      {owing.length < list.length ? <> on {owing.map((row) => row.itemName).join(', ')}</> : null}.
-      {' '}You can still send it on trust - {buyerName.split(/\s+/)[0]} is told it is unpaid, and the orders stay open until they pay.</>;
-  };
+  const owedOn = (list: readonly SaleRow[], act: 'pack' | 'dispatch') => (
+    <OwedAlert act={act} who={buyerName} lines={owedLines(list)} />
+  );
   return (
     <div className="obox">
       {pack && (
@@ -3433,7 +3446,7 @@ function BoxPanel({ rows, buyerName, busy, onBox }: {
       )}
       {shipping && (
         <ShipDialog busy={busy} title="🚚 Dispatch the box" submit={`🚚 Dispatch ${shipping.length} orders · ${pcs(pieceCount(shipping))}`}
-          alert={owedOn(shipping)}
+          alert={owedOn(shipping, 'dispatch')}
           intro={<><b>{shipping.length} orders · {pcs(pieceCount(shipping))}</b> for <b>{buyerName}</b>, in one box. One AWB goes on every order in it.</>}
           onClose={() => setShipping(null)}
           onSave={(shipment) => {

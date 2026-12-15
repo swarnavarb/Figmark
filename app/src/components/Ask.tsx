@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Modal, type ConfirmAsk } from './ui';
 import { ShipDialog, type Shipment } from './ShipDialog';
@@ -31,6 +31,7 @@ export function confirmAsk(ask: ConfirmAsk): Promise<boolean> {
   return mount<boolean>((answer) => (
     <Modal title={ask.title} onClose={() => answer(false)}>
       <div className="confirm">
+        {ask.alert}
         {ask.body && <p className="confirm__body">{ask.body}</p>}
         <div className="confirm__actions">
           <button type="button" className="btn btn--ghost" onClick={() => answer(false)}>Cancel</button>
@@ -92,8 +93,8 @@ export function confirmSentence(sentence: string): Promise<boolean> {
  * The courier and AWB for a dispatch, asked from anywhere: null when it was
  * cancelled. The AWB is required - the customer tracks the parcel by it.
  */
-export function askShipment(intro: string): Promise<Shipment | null> {
+export function askShipment(intro: string, alert?: ReactNode): Promise<Shipment | null> {
   return mount<Shipment | null>((answer) => (
-    <ShipDialog intro={intro} onClose={() => answer(null)} onSave={(shipment) => answer(shipment)} />
+    <ShipDialog intro={intro} alert={alert} onClose={() => answer(null)} onSave={(shipment) => answer(shipment)} />
   ));
 }
