@@ -14,7 +14,8 @@ import {
 import { tagOldWarehouse } from '../../../shared/route-words.js';
 import { COUNTRIES } from '../../../shared/countries.js';
 import { cleanLotCosts } from '../../../shared/lot-costs.js';
-import { UNDO_EXPIRED, canUndo, undoTag, withoutUndo } from './undo.js';
+import { UNDO_EXPIRED, canUndo, undoTag, withoutUndo, type UndoTag } from './undo.js';
+import { sameDoor } from '../../../shared/shipping.js';
 import { cleanAudience, removePhotos, showToBuyer, storeOrderPhoto, type AfterSave } from './step-photos.js';
 import { withdrawNotices } from './undo.js';
 import { RECEIVED_AS_MAX, ladderBeforeLot, withButtons, withReceivedAs } from '../../../shared/buttons.js';
@@ -996,8 +997,17 @@ async function orderTracking(request: HttpRequest, _context: InvocationContext) 
     firstSale = sold[0]?.id === order.id;
   }
 
+  /* Packed in one box with the same customer's other orders: which ones. */
+  const boxMates = order.parcelId
+    ? (await repository.listOrdersForBuyer(order.buyerId))
+      .filter((other) => other.parcelId === order.parcelId && other.sellerId === order.sellerId)
+      .map((other) => ({ id: other.id, itemName: other.itemName, quantity: other.quantity }))
+    : [];
+
   return json(200, {
     order: orderForClient,
+    /** The box this order shares with the customer's other orders, or null. */
+    box: order.parcelId ? { id: order.parcelId, orders: boxMates } : null,
     /** For the shop: this is the first order it was ever paid for. */
     firstSale,
     stages: stagesFor(order),
@@ -1180,6 +1190,18 @@ async function lotBoard(request: HttpRequest, _context: InvocationContext) {
 /** Ticks made as part of a batch, which reads the board once rather than per order. */
 const IN_BATCH = new WeakSet<HttpRequest>();
 
+/**
+ * What a batch hands each of its ticks: one undo tag for the whole press, so
+ * one Undo takes back every order in it; the box the orders were packed in;
+ * and `quiet`, where the batch tells the buyer once itself rather than once
+ * per order.
+ */
+interface BatchTick { tag?: UndoTag | null; parcelId?: string | null; unpack?: boolean; quiet?: boolean }
+const BATCH_TICKS = new WeakMap<HttpRequest, BatchTick>();
+
+/** Said when Dispatched is pressed without the tracking number. */
+const AWB_REQUIRED = 'Add the AWB / tracking number to dispatch it - the customer tracks their parcel by it.';
+
 async function setCheckpoint(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   // Only authenticated here. Who may tick what depends on which side of the
@@ -1276,7 +1298,13 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
      written under it. Outside the window it is an ordinary press. */
   const undoing = body.undoOf ?? null;
   if (undoing && !canUndo(order.stageHistory, undoing)) return error(409, 'undo_expired', UNDO_EXPIRED);
-  const tag = undoing ? null : undoTag(now);
+  const batch = BATCH_TICKS.get(request) ?? null;
+  const tag = undoing ? null : batch?.tag ?? undoTag(now);
+  /* Packed into a box with their other orders, or taken out of it again. */
+  const boxIt = () => {
+    if (on && !undoing && batch?.parcelId) order.parcelId = batch.parcelId;
+    else if (!on && (batch?.unpack || checkpoint === 'packed')) order.parcelId = null;
+  };
   const undoReply = (key: string) => (tag ? { undo: { id: tag.undoId, until: tag.undoUntil, checkpoint: key, on: !on } } : {});
 
   /* The step as the buyer reads it, for a photo's caption and the notice. */
@@ -1342,6 +1370,8 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
       return;
     }
     if (!tag) return;
+    // A box's press is told once, for the whole box, by the batch.
+    if (batch?.quiet && on) return;
     const name = stepLabel();
     await notifyBuyers(repository, [saved], ({ items, shop }) => ({
       kind: 'lot_moved',
@@ -1381,6 +1411,7 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
     dropPhotos();
     order.customTicks = { ...(order.customTicks ?? {}), [customId]: on ? now : null };
     order.updatedAt = now;
+    boxIt();
     order.stageHistory = undoing
       ? withoutUndo(order.stageHistory, undoing)
       : [
@@ -1417,6 +1448,14 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
   if (on && (checkpoint === 'dispatched' || checkpoint === 'delivered') && order.paymentStatus === 'claimed') {
     return error(409, 'awaiting_payment', 'The buyer says they paid. Check whether it arrived and answer that first, then dispatch it.');
   }
+  /* The customer tracks their parcel by its AWB, so it goes out with one:
+     Dispatched is never pressed without it. Taking it back needs none. */
+  if (checkpoint === 'dispatched' && on && !undoing && !awb && !order.checkpoints?.dispatched) {
+    return error(400, 'awb_required', AWB_REQUIRED);
+  }
+  if (checkpoint === 'dispatched' && on && order.checkpoints?.dispatched && courier && !awb) {
+    return error(400, 'awb_required', AWB_REQUIRED);
+  }
   if (withShipment && isStopped(order.status)) {
     return error(409, 'order_stopped', 'That order was called off or refunded, so it is not being shipped.');
   }
@@ -1433,14 +1472,24 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
       { stage: order.stage, enteredAt: now, note: `${shipmentNote} (updated)`, recordedBy: user.id },
     ];
     const saved = await repository.updateOrder(order);
-    await notifyBuyers(repository, [order], ({ items, shop }) => ({
-      kind: 'lot_moved',
-      title: `${shop} added tracking for ${items}`,
-      body: shipmentNote!,
-    }), { except: order.sellerId });
     const siblings = !inLot(order)
       ? await repository.listSellerOrdersIn(order.lotId, order.sellerId)
       : await repository.listOrdersForLot(order.lotId);
+    /* One box, one AWB: correcting it on one order corrects the box. */
+    const boxed = order.parcelId
+      ? siblings.filter((other) => other.id !== order.id && other.parcelId === order.parcelId && other.checkpoints?.dispatched)
+      : [];
+    for (const other of boxed) {
+      other.shipment = { courier, awb, at: now };
+      other.updatedAt = now;
+      other.stageHistory = [...other.stageHistory, { stage: other.stage, enteredAt: now, note: `${shipmentNote} (updated)`, recordedBy: user.id }];
+      await repository.updateOrder(other);
+    }
+    await notifyBuyers(repository, [order, ...boxed], ({ items, shop }) => ({
+      kind: 'lot_moved',
+      title: `${shop} added tracking for ${items}`,
+      body: shipmentNote!,
+    }), { except: order.sellerId, link: `/order/${encodeURIComponent(order.id)}` });
     return json(200, {
       order: { id: saved.id, checkpoints: saved.checkpoints ?? {}, status: saved.status },
       tally: tally(siblings),
@@ -1473,6 +1522,7 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
 
   order.checkpoints = { ...(order.checkpoints ?? {}), [checkpoint]: on ? now : null };
   order.updatedAt = now;
+  boxIt();
 
   /* Where it was received, in the seller's words, for an item with no lot
      yet: the same tick, only labelled. Undoing the tick drops the label. */
@@ -1581,7 +1631,16 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
 async function setCheckpoints(request: HttpRequest, context: InvocationContext) {
   const auth = await getAuthService();
   await auth.requireAuth(request);
-  let body: { orderIds?: unknown; checkpoint?: string; on?: boolean; label?: string };
+  let body: {
+    orderIds?: unknown; checkpoint?: string; on?: boolean; label?: string;
+    /** The courier and AWB, with Dispatched: one box, one tracking number. */
+    courier?: string; awb?: string;
+    /**
+     * One customer's orders as one box: all of them or none, one undo for the
+     * lot, one word to the buyer. With `pack`, this press puts them in the box.
+     */
+    together?: boolean; pack?: boolean; undoOf?: string;
+  };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -1592,24 +1651,15 @@ async function setCheckpoints(request: HttpRequest, context: InvocationContext) 
     : [];
   if (ids.length === 0) return error(400, 'invalid_request', 'Pick at least one order.');
   if (ids.length > 100) return error(400, 'too_many', 'At most a hundred at a time.');
+  const on = body.on !== false;
+  const courier = typeof body.courier === 'string' ? body.courier.trim().slice(0, 80) : '';
+  const awb = typeof body.awb === 'string' ? body.awb.trim().slice(0, 80) : '';
+  if (body.together === true) return setBox(request, context, ids, { ...body, on, courier, awb });
 
-  const one = { checkpoint: body.checkpoint, on: body.on, label: body.label };
+  const one = { checkpoint: body.checkpoint, on: body.on, label: body.label, ...(courier ? { courier } : {}), ...(awb ? { awb } : {}) };
   /* A delivery can finish its lot, so deliveries go one at a time: two
      closing the same lot at once would race on the lot itself. */
-  const results = await mapLimit(ids, body.checkpoint === 'delivered' ? 1 : 4, async (id) => {
-    const tick = {
-      headers: request.headers,
-      query: new URLSearchParams(),
-      params: { id },
-      json: async () => one,
-    } as unknown as HttpRequest;
-    IN_BATCH.add(tick);
-    const answer = await setCheckpointRoute(tick, context);
-    const reply = answer.jsonBody as { order?: { id: string; checkpoints: Record<string, string | null>; status: string }; message?: string; error?: string };
-    return answer.status && answer.status >= 300
-      ? { id, ok: false as const, error: reply.error ?? 'refused', message: reply.message ?? 'That did not save.' }
-      : { id, ok: true as const, order: reply.order };
-  });
+  const results = await mapLimit(ids, body.checkpoint === 'delivered' ? 1 : 8, (id) => batchTick(request, context, id, one));
   const failed = results.filter((result) => !result.ok).length;
   /* A customer's parcel cleared (or held) in one go is one word to the
      handler, not one per order. */
@@ -1630,6 +1680,115 @@ async function setCheckpoints(request: HttpRequest, context: InvocationContext) 
     }
   }
   return json(200, { results, done: results.length - failed, failed });
+}
+
+/** One order's tick inside a batch, answered as a line of the batch's results. */
+async function batchTick(
+  request: HttpRequest, context: InvocationContext, id: string,
+  one: Record<string, unknown>, extra?: BatchTick,
+): Promise<{ id: string; ok: true; order: { id: string; checkpoints: Record<string, string | null>; status: string } | undefined }
+  | { id: string; ok: false; error: string; message: string }> {
+  const tick = {
+    headers: request.headers,
+    query: new URLSearchParams(),
+    params: { id },
+    json: async () => one,
+  } as unknown as HttpRequest;
+  IN_BATCH.add(tick);
+  if (extra) BATCH_TICKS.set(tick, extra);
+  const answer = await setCheckpointRoute(tick, context);
+  const reply = answer.jsonBody as { order?: { id: string; checkpoints: Record<string, string | null>; status: string }; message?: string; error?: string };
+  return answer.status && answer.status >= 300
+    ? { id, ok: false as const, error: reply.error ?? 'refused', message: reply.message ?? 'That did not save.' }
+    : { id, ok: true as const, order: reply.order };
+}
+
+/**
+ * One customer's orders pressed as one box: "Pack all" puts them in it, and
+ * "Dispatch box" sends it on one AWB. All or none - an order that refuses
+ * puts the others back - with one undo for the whole box and one notice to
+ * the customer, not one per order.
+ */
+async function setBox(
+  request: HttpRequest, context: InvocationContext, ids: string[],
+  body: { checkpoint?: string; on: boolean; label?: string; courier: string; awb: string; pack?: boolean; undoOf?: string },
+) {
+  const key = typeof body.checkpoint === 'string' ? body.checkpoint : '';
+  if (!key) return error(400, 'invalid_checkpoint', 'Name a checkpoint to tick.');
+  if (key === 'delivered') return error(400, 'invalid_checkpoint', 'Mark each order delivered on its own.');
+  const { on } = body;
+  const undoing = typeof body.undoOf === 'string' && body.undoOf ? body.undoOf : null;
+  const repository = await getRepository();
+  const orders = (await Promise.all(ids.map((id) => repository.getOrder(id)))).filter((order): order is Order => Boolean(order));
+  if (orders.length !== ids.length) return error(404, 'not_found', 'No such order.');
+  const first = orders[0]!;
+  if (orders.some((order) => order.sellerId !== first.sellerId || order.buyerId !== first.buyerId)) {
+    return error(400, 'one_customer', 'A box goes to one customer: pick one customer\'s orders.');
+  }
+  if (on && !undoing) {
+    if (orders.some((order) => !sameDoor(order.shipTo, first.shipTo))) {
+      return error(409, 'different_address', 'These orders go to different addresses, so they cannot share a box. Pack them one by one.');
+    }
+    if (key === 'dispatched' && !body.awb) return error(400, 'awb_required', AWB_REQUIRED);
+    const stopped = orders.find((order) => isStopped(order.status));
+    if (stopped) return error(409, 'order_stopped', `${stopped.itemName} was called off or refunded, so it is not in the box.`);
+  }
+
+  const now = new Date().toISOString();
+  const tag = undoing ? null : undoTag(now);
+  const parcelId = on && !undoing && body.pack ? `pcl_${randomUUID().slice(0, 12)}` : null;
+  const one = {
+    checkpoint: key, on, label: body.label,
+    ...(body.courier ? { courier: body.courier } : {}), ...(body.awb ? { awb: body.awb } : {}),
+    ...(undoing ? { undoOf: undoing } : {}),
+  };
+  const extra: BatchTick = { tag, parcelId, unpack: !on && body.pack === true, quiet: true };
+  const results = await mapLimit(ids, 8, (id) => batchTick(request, context, id, one, extra));
+  const refused = results.filter((result) => !result.ok);
+
+  if (refused.length > 0) {
+    /* All or none: what did go through is taken back, as if never pressed. */
+    if (tag) {
+      const back = { checkpoint: key, on: !on, undoOf: tag.undoId };
+      await mapLimit(results.filter((result) => result.ok), 8, async (result) => {
+        const undone = await batchTick(request, context, result.id, back, { unpack: on && body.pack === true, quiet: true });
+        // Past its window already: the plain press the other way instead.
+        if (!undone.ok) await batchTick(request, context, result.id, { checkpoint: key, on: !on }, { unpack: on && body.pack === true, quiet: true });
+      });
+    }
+    const why = refused[0] as { id: string; message: string };
+    const name = orders.find((order) => order.id === why.id)?.itemName ?? 'One order';
+    return json(409, { error: 'box_refused', message: `${name}: ${why.message}`, results, done: 0, failed: refused.length });
+  }
+
+  if (undoing) {
+    await withdrawNotices(repository, [first.buyerId], undoing).catch(() => undefined);
+  } else if (on && tag) {
+    /* One word for the box: what happened to it, and its tracking number. */
+    const lot = inLot(first) ? await repository.getLot(first.sellerId, first.lotId) : null;
+    const filed = stepForCheckpoint(lot ? routeOf(lot).steps : preLotRouteOf(first).steps, key as OrderCheckpoint, first);
+    const name = renderStepText(filed?.name || (ORDER_CHECKPOINTS.includes(key as OrderCheckpoint) ? CHECKPOINT_EVENT_TEXT[key as OrderCheckpoint].replace(/\.$/, '') : key),
+      { origin: lot?.originCountry, destination: lot?.destinationCountry });
+    const count = orders.length;
+    await notifyBuyers(repository, orders, ({ shop }) => ({
+      kind: 'lot_moved',
+      title: key === 'dispatched'
+        ? `${shop} dispatched your ${count} orders in one box`
+        : body.pack ? `${shop} packed your ${count} orders in one box` : `Your ${count} orders from ${shop}: ${name}`,
+      body: key === 'dispatched'
+        ? [body.courier && `Courier: ${body.courier}`, `AWB ${body.awb}`].filter(Boolean).join(' · ') + '. Tap to track it.'
+        : 'Tap to see it.',
+    }), {
+      except: first.sellerId, notBefore: tag.undoUntil, undoId: tag.undoId,
+      track: first.lotId ?? first.id, link: `/order/${encodeURIComponent(first.id)}`,
+    }).catch(() => undefined);
+  }
+
+  const parcels = parcelId ?? (orders.find((order) => order.parcelId)?.parcelId ?? null);
+  return json(200, {
+    results, done: results.length, failed: 0, parcelId: parcels,
+    ...(tag ? { undo: { id: tag.undoId, until: tag.undoUntil, checkpoint: key, on: !on } } : {}),
+  });
 }
 
 /**

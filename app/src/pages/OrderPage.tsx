@@ -67,6 +67,7 @@ import { REVIEW_PHOTO_MAX } from '@shared/models';
 import { AddressText, ShipToPicker } from '../components/Shipping';
 import { TOGETHER_OFFER_KINDS, addressAskOpensAt, addressLines, defaultAddress } from '@shared/shipping';
 import { CustomerPopup } from '../components/CustomerPopup';
+import { movieKindFor, stepTitle, useStepMovieOnce } from '../components/StepMovieHost';
 
 /**
  * One order, as the buyer sees it.
@@ -158,6 +159,35 @@ export function OrderPage() {
     data ? { list: data.order.photos ?? [], onChange: () => void load() } : undefined);
   /* The lot's latest step, taken back from here: it moves the whole lot. */
   const lotUndo = useLotStepUndo(data?.route?.lotId ?? null, data?.order.stageHistory ?? [], load);
+  /* The buyer, arriving after a step - from its notification, most often -
+     sees that step's movie once: the items going into the box, the van
+     driving off. The shop sees it when it presses. */
+  const latestMove = (() => {
+    if (!data || !state || state.side !== 'buyer' || data.order.placedAt === null) return null;
+    /* The newest step by its date: the history is not always in date order. */
+    const event = data.order.stageHistory
+      .filter((entry) => (entry.tick || entry.step) && !/undone/i.test(entry.note ?? ''))
+      .reduce<(typeof data.order.stageHistory)[number] | null>((latest, entry) =>
+        (!latest || entry.enteredAt >= latest.enteredAt ? entry : latest), null);
+    if (!event) return null;
+    const key = event.tick ?? '';
+    const box = data.box && data.box.orders.length > 1 ? data.box.orders : null;
+    const said = event.step ? renderStepText(event.step, places ?? {}) : null;
+    const title = stepTitle(key, said);
+    const kind = movieKindFor(key, said ?? '');
+    const awb = data.order.shipment?.awb;
+    return {
+      key: key || title,
+      at: event.enteredAt,
+      movie: {
+        kind,
+        title: box && kind === 'packed' ? 'Packed in one box' : title,
+        sub: kind === 'dispatched' && awb ? `AWB ${awb}` : box ? `${box.length} of your orders in one box` : data.order.itemName,
+        items: box ? box.map((entry) => ({ name: entry.itemName })) : [{ name: data.order.itemName, photoUrl: data.listing?.photoUrl ?? null }],
+      },
+    };
+  })();
+  useStepMovieOnce(data?.order.id ?? null, latestMove);
   /* How long each step usually takes, measured by the system - the same
      ranges for the buyer and the seller. */
   const shopDays = useShopDays(data?.order.sellerId ?? state?.order.sellerId ?? null);
@@ -376,6 +406,13 @@ export function OrderPage() {
       ))}
       {placed && tab === 'tracking' && (
         <div className="stack">
+          {/* Packed with the customer's other orders: one box, one AWB. */}
+          {data.box && data.box.orders.length > 1 && (
+            <p className="notice notice--info" style={{ margin: 0 }}>
+              📦 <b>Packed in one box</b> with {data.box.orders.filter((entry) => entry.id !== order.id).map((entry) => entry.itemName).join(', ')}
+              {' '}- {data.box.orders.length} orders, one parcel{order.shipment?.awb ? `, AWB ${order.shipment.awb}` : ''}.
+            </p>
+          )}
 
           {/* The lot's own ladder, in the seller's words, when there is a
               lot. An item waiting for one gets what has actually happened

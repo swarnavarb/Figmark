@@ -6,6 +6,7 @@ import { haptic } from '../haptics';
 import { Spinner } from './Spinner';
 import { useUndo } from './Undo';
 import { ErrorNotice, Modal } from './ui';
+import { movieKindFor, playStepMovie } from './StepMovieHost';
 
 /** A lot step's name cut to button size: "Arrived in 🇮🇳" for "Arrived in 🇮🇳 India". */
 export function shortLotStep(name: string): string {
@@ -79,6 +80,7 @@ export function LotMoveDialog({ lotId, onClose, onMoved }: {
         shipper: next.forward ? shipper.trim() || undefined : undefined,
       });
       haptic();
+      playStepMovie({ kind: movieKindFor(next.trigger ?? null, name), title: name, sub: `${lotTag(lot.name)} · every order in it moved` });
       const undo = result.undo;
       if (undo) {
         offerUndo({

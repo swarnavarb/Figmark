@@ -282,7 +282,9 @@ export function ReadyPanel({ rows, buyerName, busy, working = false, onReady, on
     ? null
     : !gated
       ? paidAll
-        ? <>Paid - you can dispatch now. Press <b>Dispatched</b> on each order below, or add a handler and they will be asked to send {them}.</>
+        ? total > 1
+          ? <>Paid - you can send {them} now, in one box: <b>Pack all</b>, then <b>Dispatch box</b> with one AWB. Or add a handler and they will be asked to send {them}.</>
+          : <>Paid - you can dispatch now. Press <b>Dispatched</b> on the order below, or add a handler and they will be asked to send it.</>
         : <>Remind {first} to pay with <b>Notify</b>. Once paid, dispatch {them} from the orders below.</>
       : mode === 'hold'
         ? <>{handler} has been notified to dispatch {them} to {first}. Slide back to hold {them}.</>

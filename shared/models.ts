@@ -2366,6 +2366,12 @@ export interface Order extends BaseDocument {
    */
   shipment?: OrderShipment | null;
   /**
+   * The box this order was packed in with the same customer's other orders:
+   * set by "Pack all", shared by every order in that box. The box goes out as
+   * one parcel, so its orders are dispatched together on one AWB.
+   */
+  parcelId?: string | null;
+  /**
    * Extras the buyer opted into on this item - transit cover so far. Their
    * premiums are part of what the order costs (`orderTotalMinor`), paid the
    * same way as the goods.
