@@ -2415,7 +2415,7 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
     if (rows.length === 0) return;
     const sending = button.checkpoint === 'dispatched';
     const owed = rows.reduce((sum, row) => sum + Math.max(0, row.outstandingMinor), 0);
-    if (sending && owed > 0 && !await confirmAsk({
+    if (sending && owed > 0 && !opts.shipment && !await confirmAsk({
       title: `${formatMoney(owed, rows[0]!.currency)} is not paid yet`,
       body: `Part of this box is still owed for. You can send it on trust: the buyer is told it is unpaid, and the orders stay open until they pay or you close them.`,
       action: 'Dispatch anyway',
@@ -3383,6 +3383,15 @@ function BoxPanel({ rows, buyerName, busy, onBox }: {
   const { box, pack } = plan;
   const asCard = (button: { key: string; label: string; step: string }): CardButton => ({ checkpoint: button.key, label: button.label, step: button.step });
   const names = (list: readonly SaleRow[]) => list.map((row) => row.itemName).join(' · ');
+  /* Money still owed on what is going out, said before it goes. */
+  const owedOn = (list: readonly SaleRow[]) => {
+    const owing = list.filter((row) => row.outstandingMinor > 0);
+    if (owing.length === 0) return null;
+    const owed = owing.reduce((sum, row) => sum + row.outstandingMinor, 0);
+    return <>⚠️ <b>Payment pending: {formatMoney(owed, owing[0]!.currency)} is not paid yet</b>
+      {owing.length < list.length ? <> on {owing.map((row) => row.itemName).join(', ')}</> : null}.
+      {' '}You can still send it on trust - {buyerName.split(/\s+/)[0]} is told it is unpaid, and the orders stay open until they pay.</>;
+  };
   return (
     <div className="obox">
       {pack && (
@@ -3417,13 +3426,14 @@ function BoxPanel({ rows, buyerName, busy, onBox }: {
             <span className="obox__n" aria-hidden="true">{busy ? <Spinner size={15} label="Saving" /> : nextItemNumber(box.rows[0]!.serial) ?? '📦'}</span>
             <span className="obox__label">
               {box.button.lastMile === 'dispatched' ? 'Dispatch box' : `${box.button.label} · box`}
-              <span className="obox__more"> · {box.rows.length} orders</span>
+              <span className="obox__more"> · {box.rows.length} orders · {pcs(pieceCount(box.rows))}</span>
             </span>
           </button>
         </div>
       )}
       {shipping && (
-        <ShipDialog busy={busy} title="🚚 Dispatch the box" submit={`🚚 Dispatch ${shipping.length} orders`}
+        <ShipDialog busy={busy} title="🚚 Dispatch the box" submit={`🚚 Dispatch ${shipping.length} orders · ${pcs(pieceCount(shipping))}`}
+          alert={owedOn(shipping)}
           intro={<><b>{shipping.length} orders · {pcs(pieceCount(shipping))}</b> for <b>{buyerName}</b>, in one box. One AWB goes on every order in it.</>}
           onClose={() => setShipping(null)}
           onSave={(shipment) => {
