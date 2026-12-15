@@ -1612,6 +1612,8 @@ export interface OrderState {
   autoReleaseDays: number;
   /** Buyer-side: already on one of their collection shelves. */
   inCollection: boolean;
+  /** Seller side, in a lot: the same customer's other live orders there - one box with this one. */
+  lotmates?: Order[];
 }
 
 /** Out of 100, or null when nobody has rated that side of them yet. */

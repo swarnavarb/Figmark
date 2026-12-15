@@ -7,7 +7,8 @@ import { StepPhotoPick } from './StepPhoto';
 import { StepPhotoButton } from './StepPhotoButton';
 import { UndoStepButton, UndoStepDialog, pendingOf } from './UndoStepDialog';
 import type { OrderCheckpoint } from '@shared/enums';
-import type { OrderPhoto, PhotoAudience } from '@shared/models';
+import type { Order, OrderPhoto, PhotoAudience } from '@shared/models';
+import { sameDoor } from '@shared/shipping';
 import { isStopped, owedMinor } from '@shared/orders';
 import { renderStepText, stepButtonLabel, stepTickKey, ticksOf, type RouteStep, type StepAssignee } from '@shared/routes';
 import { ApiRequestError, api, type OrderState } from '../api';
@@ -16,7 +17,7 @@ import { ErrorNotice, Modal } from './ui';
 import { useUndo } from './Undo';
 import { haptic } from '../haptics';
 import { playStepMovie, movieKindFor, stepTitle } from './StepMovieHost';
-import { AWB_HINT } from './ShipDialog';
+import { AWB_HINT, OwedAlert } from './ShipDialog';
 import '../styles/StepActButtons.css';
 
 /** A button on a rung: the one to press next, one already pressed, or one further on, not open yet. */
@@ -183,12 +184,79 @@ export function useStepActs(
   const [takingBack, setTakingBack] = useState<{ checkpoint: string; name: string; pending: boolean } | null>(null);
   /** The lot this order rides, being moved on from its timeline. */
   const [movingLot, setMovingLot] = useState<string | null>(null);
+  /** A packing step being pressed: which of the customer's orders go in the box with this one. */
+  const [packing, setPacking] = useState<{ checkpoint: string; label: string } | null>(null);
+  /** The customer's other orders in this lot that can take this press too, and those picked. */
+  const [mates, setMates] = useState<Order[]>([]);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
 
   const order = state?.order;
   const offerUndo = useUndo();
   const live = Boolean(state && order && state.side === 'seller' && order.placedAt !== null && !isStopped(order.status));
   /** Still owed on it: sending it anyway is allowed, and said out loud first. */
   const unpaidMinor = order ? owedMinor(order) : 0;
+
+  /**
+   * The customer's other orders in this lot that wait on the same press as
+   * this one, at the same door: one box with it. Those already boxed with it
+   * always go together.
+   */
+  function matesFor(checkpoint: string, steps: readonly RouteStep[], current: number): Order[] {
+    return (state?.lotmates ?? []).filter((mate) => {
+      if (!sameDoor(mate.shipTo, order!.shipTo)) return false;
+      const theirTicks = ticksOf(mate);
+      const pressedThere = (key: string) => Boolean(theirTicks[key]) || (key === 'delivered' && mate.status === 'delivered');
+      const at = timelineButtons(steps, current, pressedThere);
+      return at.next >= 0 && stepTickKey(steps[at.next]!) === checkpoint;
+    });
+  }
+  const boxedWith = (mate: Order) => Boolean(order?.parcelId && mate.parcelId === order.parcelId);
+  /** Opening a press that can take more than this order: everyone eligible picked to start with. */
+  function offer(list: Order[]) {
+    setMates(list);
+    setPicked(new Set(list.map((mate) => mate.id)));
+  }
+  const chosen = () => mates.filter((mate) => picked.has(mate.id) || boxedWith(mate));
+  const piecesOf = (list: readonly Pick<Order, 'quantity'>[]) => list.reduce((sum, one) => sum + Math.max(1, one.quantity ?? 1), 0);
+  const owedLines = (list: readonly Order[]) => list.map((one) => ({ itemName: one.itemName, owedMinor: owedMinor(one), currency: one.currency }));
+
+  /** One press for this order and the customer's others picked with it: one box, one notice. */
+  async function tickBox(checkpoint: string, list: Order[], opts: { pack: boolean; shipment?: { courier?: string; awb?: string } }) {
+    if (!order) return;
+    const all = [order, ...list];
+    const ids = all.map((one) => one.id);
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await api.setBox(ids, checkpoint, true, { pack: opts.pack, courier: opts.shipment?.courier, awb: opts.shipment?.awb });
+      haptic('success');
+      const sending = checkpoint === 'dispatched';
+      playStepMovie({
+        kind: opts.pack && !sending ? 'packed' : movieKindFor(checkpoint, ''),
+        title: sending ? 'Box dispatched' : 'Packed in one box',
+        sub: sending && opts.shipment?.awb ? `${all.length} orders · AWB ${opts.shipment.awb}` : `${all.length} orders · ${piecesOf(all)} items`,
+        items: all.map((one) => ({ name: one.itemName })),
+      });
+      const undo = result.undo;
+      if (undo) {
+        offerUndo({
+          label: `${all.length} orders: ${sending ? 'dispatched' : 'packed'} in one box`,
+          until: undo.until,
+          undo: async () => { await api.setBox(ids, checkpoint, false, { pack: opts.pack, undoOf: undo.id }); },
+          onUndone: () => void onDone(),
+          onSettled: () => void onDone(),
+        });
+      }
+      setShipping(false);
+      setPacking(null);
+      setPhoto(null);
+      await onDone();
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function tick(checkpoint: string, on: boolean, shipment?: { courier?: string; awb?: string; label?: string }) {
     if (!order) return;
@@ -219,6 +287,7 @@ export function useStepActs(
         });
       }
       setShipping(false);
+      setPacking(null);
       setAsking(false);
       setReceiving(false);
       setHanding(null);
@@ -256,7 +325,8 @@ export function useStepActs(
   const released = order.hold.state === 'released';
   const held = order.hold.state === 'held';
 
-  function openShipping() {
+  function openShipping(list: Order[] = []) {
+    offer(list);
     setPhoto(null);
     setCourier(order!.shipment?.courier ?? '');
     setAwb(order!.shipment?.awb ?? '');
@@ -299,13 +369,24 @@ export function useStepActs(
     }
   }
 
-  function press(step: RouteStep, pressed: boolean) {
+  function press(step: RouteStep, pressed: boolean, steps: readonly RouteStep[], current: number) {
     const checkpoint = stepTickKey(step)!;
     if (pressed) {
       setTakingBack({ checkpoint, name: renderStepText(step.name, vars ?? {}), pending: Boolean(pendingPress(checkpoint)) });
       return;
     }
-    if (checkpoint === 'dispatched') { openShipping(); return; }
+    if (checkpoint === 'dispatched') { openShipping(matesFor(checkpoint, steps, current)); return; }
+    /* Packing: with the customer's other orders, or with money still owed, ask first. */
+    const label = stepButtonLabel(step, vars);
+    if (checkpoint === 'packed' || (checkpoint.startsWith('custom:') && /\bpack/i.test(label))) {
+      const list = matesFor(checkpoint, steps, current);
+      if (list.length > 0 || unpaidMinor > 0) {
+        offer(list);
+        setPhoto(null);
+        setPacking({ checkpoint, label });
+        return;
+      }
+    }
     setPhoto(null);
     if (checkpoint === 'china_received' && !inLot(order!) && !isDirect(order!)) { setReceiving(true); return; }
     if (checkpoint === 'delivered') { setAsking(true); return; }
@@ -333,13 +414,13 @@ export function useStepActs(
       const frozen = pressed && ((checkpoint === 'dispatched' && delivered) || (checkpoint === 'delivered' && (received || released)));
       return (
         <StepButton step={step} state={shown} undoable={undoable && !frozen} busy={busy} vars={vars}
-          onPress={() => press(step, pressed)}>
+          onPress={() => press(step, pressed, steps, current)}>
           {/* A photo of this press: optional, added or changed any time after it. */}
           {pressed && shown === 'done' && photos && (
             <StepPhotoButton orderId={order!.id} checkpoint={checkpoint} photos={photos.list} seller onChange={photos.onChange} />
           )}
           {checkpoint === 'dispatched' && dispatched && !delivered && (
-            <button type="button" className="ladder__act" disabled={busy} onClick={openShipping}>
+            <button type="button" className="ladder__act" disabled={busy} onClick={() => openShipping()}>
               {order!.shipment ? '✏️ Courier & AWB' : '➕ Courier & AWB'}
             </button>
           )}
@@ -367,13 +448,20 @@ export function useStepActs(
         <Modal title={dispatched ? '🚚 Courier & AWB' : '🚚 Dispatch it'} onClose={() => setShipping(false)}>
           <form className="stack" onSubmit={(event) => {
             event.preventDefault();
-            void tick('dispatched', true, { courier: courier.trim(), awb: awb.trim() });
+            if (!courier.trim() || !awb.trim()) return;
+            const shipment = { courier: courier.trim(), awb: awb.trim() };
+            const list = dispatched ? [] : chosen();
+            if (list.length > 0) {
+              const boxed = Boolean(order.parcelId) && list.every(boxedWith);
+              void tickBox('dispatched', list, { pack: !boxed, shipment });
+            } else {
+              void tick('dispatched', true, shipment);
+            }
           }}>
-            {!dispatched && unpaidMinor > 0 && (
-              <p className="notice notice--warn" style={{ margin: 0 }}>
-                ⚠️ <b>{formatMoney(unpaidMinor, order.currency)} is not paid yet.</b> You can still send it on
-                trust; the buyer is told it is unpaid, and the order stays open until they pay or you close it.
-              </p>
+            {!dispatched && <OwedAlert act="dispatch" who={state.counterparty.name} lines={owedLines([order, ...chosen()])} />}
+            {!dispatched && mates.length > 0 && (
+              <Together order={order} mates={mates} picked={picked} locked={boxedWith} busy={busy} act="dispatch"
+                onPick={(id, on) => setPicked((current) => { const next = new Set(current); if (on) next.add(id); else next.delete(id); return next; })} />
             )}
             <p style={{ margin: 0 }}>
               {isDirect(order)
@@ -381,8 +469,8 @@ export function useStepActs(
                 : 'Add the courier and AWB for this parcel so the buyer can track it.'}
             </p>
             <label className="field">
-              <span>Courier name</span>
-              <input value={courier} onChange={(event) => setCourier(event.target.value)} maxLength={80}
+              <span>Courier name (required)</span>
+              <input value={courier} onChange={(event) => setCourier(event.target.value)} maxLength={80} required aria-required
                 placeholder="Delhivery, Blue Dart, DTDC…" autoFocus />
             </label>
             <label className="field">
@@ -390,7 +478,7 @@ export function useStepActs(
               <input value={awb} onChange={(event) => setAwb(event.target.value)} maxLength={80} required aria-required
                 placeholder="e.g. 1234567890" className="mono" />
             </label>
-            {!dispatched && <StepPhotoPick value={photo} onChange={setPhoto} disabled={busy} showTo={photoShowTo} onShowTo={setPhotoShowTo} />}
+            {!dispatched && chosen().length === 0 && <StepPhotoPick value={photo} onChange={setPhoto} disabled={busy} showTo={photoShowTo} onShowTo={setPhotoShowTo} />}
             {!dispatched && (
               <span className="field__hint">
                 {AWB_HINT}
@@ -398,11 +486,34 @@ export function useStepActs(
               </span>
             )}
             <button type="submit" className="btn btn--block"
-              disabled={busy || !awb.trim()}>
-              {busy ? 'Saving…' : dispatched ? 'Save details' : '🚚 Mark dispatched'}
+              disabled={busy || !awb.trim() || !courier.trim()}>
+              {busy ? 'Saving…' : dispatched ? 'Save details'
+                : chosen().length > 0 ? `🚚 Dispatch ${chosen().length + 1} orders · ${piecesOf([order, ...chosen()])} items` : '🚚 Mark dispatched'}
             </button>
             <button type="button" className="btn btn--quiet btn--block" onClick={() => setShipping(false)}>Cancel</button>
           </form>
+        </Modal>
+      )}
+
+      {packing && (
+        <Modal title={`📦 ${packing.label}`} onClose={() => setPacking(null)}>
+          <div className="stack">
+            <OwedAlert act="pack" who={state.counterparty.name} lines={owedLines([order, ...chosen()])} />
+            {mates.length > 0 && (
+              <Together order={order} mates={mates} picked={picked} locked={boxedWith} busy={busy} act="pack"
+                onPick={(id, on) => setPicked((current) => { const next = new Set(current); if (on) next.add(id); else next.delete(id); return next; })} />
+            )}
+            {chosen().length === 0 && <StepPhotoPick value={photo} onChange={setPhoto} disabled={busy} showTo={photoShowTo} onShowTo={setPhotoShowTo} />}
+            <button type="button" className="btn btn--block" disabled={busy}
+              onClick={() => (chosen().length > 0
+                ? void tickBox(packing.checkpoint, chosen(), { pack: true })
+                : void tick(packing.checkpoint, true))}>
+              {busy ? 'Saving…' : chosen().length > 0
+                ? `📦 Pack ${chosen().length + 1} orders · ${piecesOf([order, ...chosen()])} items in one box`
+                : `📦 ${packing.label} · ${piecesOf([order])} ${piecesOf([order]) === 1 ? 'item' : 'items'}`}
+            </button>
+            <button type="button" className="btn btn--quiet btn--block" onClick={() => setPacking(null)}>Cancel</button>
+          </div>
         </Modal>
       )}
 
@@ -484,4 +595,49 @@ export function useStepActs(
   );
 
   return { actFor, dialogs };
+}
+
+/**
+ * The customer's orders in this lot that can go with this press: one or
+ * several, picked here, in one box. This order is always in it, and so are
+ * those already boxed with it.
+ */
+function Together({ order, mates, picked, locked, busy, act, onPick }: {
+  order: Order;
+  mates: readonly Order[];
+  picked: ReadonlySet<string>;
+  locked: (mate: Order) => boolean;
+  busy: boolean;
+  act: 'pack' | 'dispatch';
+  onPick: (id: string, on: boolean) => void;
+}) {
+  const pcs = (one: Order) => { const n = Math.max(1, one.quantity ?? 1); return `${n} ${n === 1 ? 'item' : 'items'}`; };
+  return (
+    <fieldset className="boxpick">
+      <legend className="boxpick__head">
+        {act === 'pack' ? '📦 Pack with this customer\'s other orders' : '🚚 Send with this customer\'s other orders'}
+      </legend>
+      <span className="boxpick__hint">
+        Same customer, same lot. Pick one order or several - they go in one box{act === 'dispatch' ? ' on one courier and AWB' : ''}.
+      </span>
+      <label className="boxpick__row is-locked">
+        <input type="checkbox" checked disabled />
+        <span className="boxpick__name">{order.itemName}</span>
+        <span className="boxpick__meta">{pcs(order)} · this order</span>
+      </label>
+      {mates.map((mate) => {
+        const fixed = locked(mate);
+        return (
+          <label key={mate.id} className={`boxpick__row${fixed ? ' is-locked' : ''}`}>
+            <input type="checkbox" checked={fixed || picked.has(mate.id)} disabled={busy || fixed}
+              onChange={(event) => onPick(mate.id, event.target.checked)} />
+            <span className="boxpick__name">{mate.itemName}</span>
+            <span className="boxpick__meta">
+              {pcs(mate)}{fixed ? ' · in its box' : ''}{owedMinor(mate) > 0 ? ' · payment pending' : ''}
+            </span>
+          </label>
+        );
+      })}
+    </fieldset>
+  );
 }

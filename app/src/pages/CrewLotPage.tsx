@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { CrewRole } from '@shared/services';
 import type { OrderPhoto } from '@shared/models';
@@ -6,7 +6,7 @@ import { shortButtonLabel } from '@shared/routes';
 import { ApiRequestError, api, type CrewLotView } from '../api';
 import { BackLink } from '../components/ScrollManager';
 import { EmptyState, ErrorNotice, Icon, Modal, Thumb } from '../components/ui';
-import { AWB_HINT, ShipDialog, type Shipment } from '../components/ShipDialog';
+import { AWB_HINT, OwedAlert, ShipDialog, type OwedLine, type Shipment } from '../components/ShipDialog';
 import { movieKindFor, playStepMovie, stepTitle } from '../components/StepMovieHost';
 import { formatMoney, formatWeight } from '../format';
 import { useUndo } from '../components/Undo';
@@ -456,11 +456,13 @@ function CrewShipDialog({ view, ids, button, onClose, onSave }: {
   const one = people.length === 1;
   const who = items[0]?.buyer?.name ?? 'the customer';
   const toCustomer = !button || button.key === 'dispatched';
+  const alert = toCustomer ? <OwedAlert act="dispatch" who={one ? who : 'Each customer'} lines={crewOwed(items)} /> : undefined;
   if (!one && toCustomer) {
-    return <ManyBoxesDialog items={items} people={people} onClose={onClose} onSave={onSave} />;
+    return <ManyBoxesDialog items={items} people={people} alert={alert} onClose={onClose} onSave={onSave} />;
   }
   return (
-    <ShipDialog awb={one} awbRequired={one && toCustomer} photo={items.length === 1} onClose={onClose} onSave={(shipment) => onSave(() => shipment)}
+    <ShipDialog awb={one} awbRequired={one && toCustomer} courierRequired={toCustomer} alert={alert}
+      photo={items.length === 1} onClose={onClose} onSave={(shipment) => onSave(() => shipment)}
       {...(!toCustomer
         ? { title: '🚚 Courier & AWB', submit: `✓ ${button!.label}`, hint: 'Both are optional. The customer sees what you fill in.' }
         : { hint: AWB_HINT })}
@@ -474,16 +476,24 @@ function CrewShipDialog({ view, ids, button, onClose, onSave }: {
  * Several customers dispatched at once: each box has its own AWB, so one
  * field per customer, all required; the courier is asked once for all.
  */
-function ManyBoxesDialog({ items, people, onClose, onSave }: {
+/** What is still owed on each crew item, for the payment-pending alert. */
+function crewOwed(items: CrewLotView['items']): OwedLine[] {
+  return items.map((item) => ({
+    itemName: item.itemName, owedMinor: Math.max(0, item.payment?.outstandingMinor ?? 0), currency: item.payment?.currency ?? 'INR',
+  }));
+}
+
+function ManyBoxesDialog({ items, people, alert, onClose, onSave }: {
   items: CrewLotView['items'];
   people: string[];
+  alert?: ReactNode;
   onClose: () => void;
   onSave: (shipment: (id: string) => Shipment | undefined) => void;
 }) {
   const [courier, setCourier] = useState('');
   const [awbs, setAwbs] = useState<Record<string, string>>({});
   const parcelOf = (item: CrewLotView['items'][number]) => item.parcel ?? item.id;
-  const missing = people.some((person) => !awbs[person]?.trim());
+  const missing = !courier.trim() || people.some((person) => !awbs[person]?.trim());
   return (
     <Modal title={`🚚 Dispatch ${people.length} boxes`} onClose={onClose}>
       <form className="stack" onSubmit={(event) => {
@@ -491,13 +501,14 @@ function ManyBoxesDialog({ items, people, onClose, onSave }: {
         if (missing) return;
         onSave((id) => {
           const item = items.find((entry) => entry.id === id);
-          return item ? { courier: courier.trim() || undefined, awb: awbs[parcelOf(item)]!.trim() } : undefined;
+          return item ? { courier: courier.trim(), awb: awbs[parcelOf(item)]!.trim() } : undefined;
         });
       }}>
+        {alert}
         <p style={{ margin: 0 }}>{items.length} orders for {people.length} customers. Each box has its own AWB.</p>
         <label className="field">
-          <span>Courier name (all boxes)</span>
-          <input value={courier} onChange={(event) => setCourier(event.target.value)} maxLength={80} placeholder="Delhivery, Blue Dart, DTDC…" />
+          <span>Courier name, all boxes (required)</span>
+          <input value={courier} onChange={(event) => setCourier(event.target.value)} maxLength={80} required aria-required placeholder="Delhivery, Blue Dart, DTDC…" />
         </label>
         {people.map((person) => {
           const theirs = items.filter((item) => parcelOf(item) === person);

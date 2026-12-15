@@ -741,13 +741,19 @@ async function orderState(request: HttpRequest, _context: InvocationContext) {
 
   // Everything else this screen needs is independent of everything else, so
   // it is read side by side rather than one round trip after another.
-  const [reviews, people, dispute, releaseDays] = await Promise.all([
+  const [reviews, people, dispute, releaseDays, lotmates] = await Promise.all([
     repository.listReviewsForOrder(order.id),
     // Both parties at once: the counterparty's name, the buyer's reversal
     // details (seller side) and the buyer's own collection (buyer side).
     repository.listUsersByIds([...new Set([otherId, user.id])]),
     order.hold.disputeId ? repository.getDispute(order.id, order.hold.disputeId) : Promise.resolve(null),
     autoReleaseDays(repository),
+    /* Seller side, in a lot: this customer's other orders there, which can be
+       packed and dispatched with this one as one box. */
+    side === 'seller' && order.lotId
+      ? repository.listOrdersForLot(order.lotId).then((list) => list.filter((other) => other.id !== order.id
+        && other.buyerId === order.buyerId && other.sellerId === order.sellerId && !isStopped(other.status)))
+      : Promise.resolve([]),
   ]);
   const mine = reviews.find((entry) => entry.authorId === user.id) ?? null;
   const theirs = reviews.find((entry) => entry.authorId !== user.id) ?? null;
@@ -787,6 +793,8 @@ async function orderState(request: HttpRequest, _context: InvocationContext) {
     /** The protection window as operators have it set today, for the words on screen. */
     autoReleaseDays: releaseDays,
     /** Whether the buyer already has this one on a collection shelf. */
+    /** Seller side: the same customer's other live orders in this lot. */
+    lotmates,
     inCollection: side === 'buyer'
       ? Boolean(self?.collection?.some((item) => item.orderId === order.id))
       : false,
