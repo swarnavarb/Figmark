@@ -14,7 +14,21 @@
   animation: smv-life 2.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
+/* A soft glow behind the scene so its words read over any page: it fades to
+   nothing at the edges, so there is no box and no border. */
+.smv::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: min(118vw, 560px);
+  height: min(118vw, 560px);
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--bg) 92%, transparent), color-mix(in srgb, var(--bg) 78%, transparent) 50%, transparent);
+}
+
 .smv__stage {
+  position: relative;
   width: min(82vw, 340px);
   display: grid;
   justify-items: center;

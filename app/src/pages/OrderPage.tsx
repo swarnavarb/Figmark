@@ -164,13 +164,17 @@ export function OrderPage() {
      driving off. The shop sees it when it presses. */
   const latestMove = (() => {
     if (!data || !state || state.side !== 'buyer' || data.order.placedAt === null) return null;
-    const event = [...data.order.stageHistory].reverse()
-      .find((entry) => (entry.tick || entry.step) && !/undone/i.test(entry.note ?? ''));
+    /* The newest step by its date: the history is not always in date order. */
+    const event = data.order.stageHistory
+      .filter((entry) => (entry.tick || entry.step) && !/undone/i.test(entry.note ?? ''))
+      .reduce<(typeof data.order.stageHistory)[number] | null>((latest, entry) =>
+        (!latest || entry.enteredAt >= latest.enteredAt ? entry : latest), null);
     if (!event) return null;
     const key = event.tick ?? '';
     const box = data.box && data.box.orders.length > 1 ? data.box.orders : null;
-    const title = stepTitle(key, event.step ?? null);
-    const kind = movieKindFor(key, event.step ?? '');
+    const said = event.step ? renderStepText(event.step, places ?? {}) : null;
+    const title = stepTitle(key, said);
+    const kind = movieKindFor(key, said ?? '');
     const awb = data.order.shipment?.awb;
     return {
       key: key || title,
