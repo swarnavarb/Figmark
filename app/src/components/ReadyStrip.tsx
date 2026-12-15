@@ -373,7 +373,9 @@ export function ReadyPanel({ rows, buyerName, busy, working = false, onReady, on
                 <Line className="rdy__line">
                   {tickable
                     ? <input type="checkbox" checked={ticked} disabled={busy} onChange={() => toggle(row.id)} />
-                    : <span className="rdy__mark" aria-label={state === 'ready' ? 'Ready' : state === 'away' ? 'Not arrived' : 'Arrived'}>{state === 'ready' ? '✓' : ''}</span>}
+                    : row.outstandingMinor > 0
+                      ? <span className="rdy__mark rdy__mark--due" aria-label="Payment pending">!</span>
+                      : <span className="rdy__mark" aria-label="Paid">✓</span>}
                   <span className="rdy__name">{row.itemName}</span>
                   <span className={`rdy__chip rdy__chip--${state === 'away' ? 'away' : row.outstandingMinor > 0 ? 'due' : 'paid'}`}>
                     {state === 'away' ? 'On the way'
@@ -402,8 +404,8 @@ export function ReadyPanel({ rows, buyerName, busy, working = false, onReady, on
         <div className="rdy__row rdy__row--solo">
           {notifyButton}
           {onAddHandler && (
-            <button type="button" className={`btn ${paidAll ? '' : 'btn--quiet '}rdy__addh`} disabled={busy} onClick={onAddHandler}>
-              <span aria-hidden="true">🧑‍✈️</span> Add a handler
+            <button type="button" className="rdy__addh" disabled={busy} onClick={onAddHandler}>
+              <span aria-hidden="true">🧑‍✈️</span> Add a lot handler
             </button>
           )}
         </div>
