@@ -307,8 +307,22 @@ const BRAND_HALVES = new Map([['hot', 'toy']]);
  * spelled it.
  */
 export function nameFrom(title: string): string {
-  const parts = title.split(/\s+[—–|-]\s+|\s*\|\s*/).map((part) => part.trim()).filter(Boolean);
-  const head = parts.find((part) => productWords(part).length >= 2) ?? parts[0] ?? title;
+  // The parts, each with the separator the seller wrote after it.
+  const pieces = title.split(/(\s+[—–|-]\s+|\s*\|\s*)/);
+  const parts: { text: string; after: string }[] = [];
+  for (let at = 0; at < pieces.length; at += 2) {
+    const text = pieces[at]!.trim();
+    if (text) parts.push({ text, after: pieces[at + 1] ?? '' });
+  }
+  const at = parts.findIndex((part) => productWords(part.text).length >= 2);
+  // What comes before the part that names it stays, as written ("TEST - Claude
+  // listing"), unless it is only selling words ("BNIB | Nike Dunk"). What comes
+  // after it is the size and state of this copy, and goes.
+  let from = at;
+  while (from > 0 && productWords(parts[from - 1]!.text).length > 0) from -= 1;
+  const head = at < 0
+    ? (parts[0]?.text ?? title)
+    : parts.slice(from, at + 1).map((part, i, kept) => (i < kept.length - 1 ? part.text + part.after : part.text)).join('');
   const tokens = head.replace(/\s+/g, ' ').trim().split(' ');
   const keysOf = (token: string) => wordKeys(token);
   // A size at the end goes ("UK 9", "9.5", "UK9", "1/6"); a bare whole number stays
@@ -348,6 +362,11 @@ export function shownName(dna: Pick<ProductDna, 'name' | 'namedBy'>, titles: rea
   if (have.length === 0) return dna.name;
   for (const title of titles) {
     const fresh = nameFrom(title);
+    // An older trim also dropped what the seller put before a dash: "Claude
+    // listing" for "TEST - Claude listing". That part is shown again.
+    const lower = fresh.toLowerCase();
+    const saved = dna.name.toLowerCase();
+    if (lower !== saved && /(\s[—–|-]\s|\|)\s*$/.test(lower.slice(0, lower.length - saved.length)) && lower.endsWith(saved)) return fresh;
     const words = fresh.toLowerCase().split(/\s+/);
     if (words.length <= have.length) continue;
     for (let at = 0; at + have.length <= words.length; at += 1) {

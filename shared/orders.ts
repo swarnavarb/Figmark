@@ -116,6 +116,26 @@ export function countsAsSale(
   return isPlaced(order) && !isCancelledLike(order.status) && !awaitingPaymentCheck(order);
 }
 
+/** The units an order holds on its listing: its pieces, or its quantity. */
+export const unitsOf = (order: Pick<Order, 'quantity'> & Partial<Pick<Order, 'pieces'>>): number =>
+  order.pieces?.length || order.quantity;
+
+/**
+ * The listings whose stock is held, at least in part, by an "I paid" the shop
+ * has not confirmed, with how many units: reserved, not sold. A listing out of
+ * stock only because of these is not sold out - it comes back if the money
+ * never came - and earns no honour for selling out.
+ */
+export function unitsAwaitingCheck(
+  orders: readonly (Pick<Order, 'listingId' | 'status' | 'paymentStatus' | 'quantity'> & Partial<Pick<Order, 'accepted' | 'paymentClaim' | 'payments' | 'pieces'>>)[],
+): Map<string, number> {
+  const held = new Map<string, number>();
+  for (const order of orders) {
+    if (awaitingPaymentCheck(order)) held.set(order.listingId, (held.get(order.listingId) ?? 0) + unitsOf(order));
+  }
+  return held;
+}
+
 /**
  * The auto-release deadline is due and nothing is contesting it.
  *

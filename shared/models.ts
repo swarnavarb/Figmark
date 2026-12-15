@@ -2193,6 +2193,14 @@ export interface Order extends BaseDocument {
    */
   trustCountedAt?: string | null;
   /**
+   * Whether this order's units are in its listing's `soldCount` ("N sold").
+   * Taking the stock counts them; an "I paid" the shop has not confirmed takes
+   * them back off until the shop says the money arrived, and a cancelled order
+   * takes them off for good (see `syncSoldCount`). Absent on older orders,
+   * which were counted as soon as they were placed.
+   */
+  soldCounted?: boolean;
+  /**
    * What shipping this order costs the buyer now, after any offer, and what
    * the offers took off the goods. Both are worked out by `priceBasket` and
    * rewritten whenever the group this order belongs to changes. Absent on
