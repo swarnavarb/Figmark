@@ -497,6 +497,9 @@ export function OrderPage() {
                       ) : null)
                     : undefined} />
                 </div>
+                {/* The customer's box, as on the lot's orders: once the item is
+                    worked on its own, their other orders here pack and go with it. */}
+                {seller && (leftLot || leaveAt === undefined) && acts.boxPanel(lotTrack!.steps, lotAt)}
               </TrackHero>
             ) : (
               <TrackHero icon={endedOf(order) ? '🚫' : '⏳'}
