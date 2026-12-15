@@ -16,12 +16,14 @@ export const AWB_HINT = 'The AWB is needed to dispatch: the customer tracks thei
  * for a dispatch to the customer (`awbRequired`): it is what they track the
  * parcel by. A hand-over to someone else keeps both optional.
  */
-export function ShipDialog({ intro, awb: askAwb = true, awbRequired = askAwb, hint, busy = false, title = '🚚 Dispatch it', submit = '🚚 Mark dispatched', photo: askPhoto = false, onClose, onSave }: {
+export function ShipDialog({ intro, alert, awb: askAwb = true, awbRequired = askAwb, hint, busy = false, title = '🚚 Dispatch it', submit = '🚚 Mark dispatched', photo: askPhoto = false, onClose, onSave }: {
   /** The AWB must be filled before it can be sent. */
   awbRequired?: boolean;
   /** Offer an optional photo of the parcel, shown on the step for the buyer. */
   photo?: boolean;
   intro: ReactNode;
+  /** A warning shown above the fields - money still owed on what is going out. */
+  alert?: ReactNode;
   /** For a hand-over step other than Dispatched: the dialog's title and its button. */
   title?: string;
   submit?: string;
@@ -47,6 +49,7 @@ export function ShipDialog({ intro, awb: askAwb = true, awbRequired = askAwb, hi
           ...(askPhoto && photo ? { photo } : {}),
         });
       }}>
+        {alert && <p className="notice notice--warn" role="alert" style={{ margin: 0 }}>{alert}</p>}
         <p style={{ margin: 0 }}>{intro}</p>
         <label className="field">
           <span>Courier name</span>
