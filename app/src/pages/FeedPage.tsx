@@ -27,7 +27,6 @@ import {
 import { FREIGHT_MODE_LABELS } from '@shared/service-stores';
 import { countryFlag } from '@shared/countries';
 import { EarnPill, earnOf } from '../components/Affiliate';
-import { CategoryIcon } from '../components/CategoryIcon';
 import {
   DemandRail, EarnRail, EndingRail, FEED_VIEW_TITLES, PreOrderRail, demandPicks, earnPicks, endingPicks, isFeedView,
   preOrderPicks,
@@ -585,14 +584,14 @@ export function FeedPage() {
         <div className="qzones" role="tablist" aria-label="Categories" ref={zonesRef}>
           <button type="button" role="tab" aria-selected={group === '' && !svc}
             className={`qzone${group === '' && !svc ? ' is-on' : ''}`} onClick={() => chooseGroup('')}>
-            <span className="qzone__medal qhue--gold"><CategoryIcon id="everything" /></span>
+            <ZonePhoto id="everything" />
             <span className="qzone__label">Everything</span>
           </button>
           {/* Services next to Everything: who ships it in, who makes it one of a kind. */}
           {SERVICE_ZONES.map((entry) => (
             <button key={entry.kind} type="button" role="tab" aria-selected={svc === entry.kind}
               className={`qzone qzone--service${svc === entry.kind ? ' is-on' : ''}`} onClick={() => chooseService(entry.kind)}>
-              <span className={`qzone__medal qhue--${entry.hue}`}>{entry.icon}</span>
+              <ZonePhoto id={entry.kind} />
               <span className="qzone__label">{entry.label}</span>
             </button>
           ))}
@@ -600,7 +599,7 @@ export function FeedPage() {
           {CATEGORY_GROUPS.map((entry) => (
             <button key={entry.id} type="button" role="tab" aria-selected={group === entry.id}
               className={`qzone${group === entry.id ? ' is-on' : ''}`} onClick={() => chooseGroup(entry.id)}>
-              <span className={`qzone__medal qhue--${entry.hue}`}><CategoryIcon id={entry.id} /></span>
+              <ZonePhoto id={entry.id} />
               <span className="qzone__label">{entry.label}</span>
             </button>
           ))}
@@ -1387,26 +1386,21 @@ function clearServices(params: URLSearchParams) {
   for (const key of SERVICE_KEYS) params.delete(key);
 }
 
-const SERVICE_ZONES: { kind: ServiceKind; label: string; hue: string; icon: ReactNode }[] = [
-  {
-    kind: 'forwarder', label: 'Forwarders', hue: 'aqua',
-    icon: (
-      <svg className="cat__glyph" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-        strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M3 8 12 3l9 5v8l-9 5-9-5z" /><path d="m3 8 9 5 9-5M12 13v8M7.5 5.5l9 5" />
-      </svg>
-    ),
-  },
-  {
-    kind: 'artist', label: 'Artists', hue: 'pink',
-    icon: (
-      <svg className="cat__glyph" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-        strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 2-2 0-1.5-1.5-1.6-1.5-3 0-1.1.9-2 2-2H17a4 4 0 0 0 4-4c0-4-4-7-9-7z" />
-        <circle cx="7.5" cy="11" r="1" /><circle cx="10" cy="7" r="1" /><circle cx="15" cy="7.5" r="1" />
-      </svg>
-    ),
-  },
+/**
+ * A zone's picture: the thing itself, cut out of its background, standing on
+ * the page with nothing round it. Every zone has one in /zones, named by its id.
+ */
+function ZonePhoto({ id }: { id: string }) {
+  return (
+    <span className="qzone__photo" aria-hidden="true">
+      <img src={`/zones/${id}.webp`} alt="" width={88} height={88} loading="lazy" decoding="async" draggable={false} />
+    </span>
+  );
+}
+
+const SERVICE_ZONES: { kind: ServiceKind; label: string }[] = [
+  { kind: 'forwarder', label: 'Forwarders' },
+  { kind: 'artist', label: 'Artists' },
 ];
 
 const FORWARDER_SORTS = [{ value: 'rated', label: 'Top rated' }, { value: 'cheap', label: 'Cheapest per kg' }];
