@@ -25,6 +25,8 @@ import { cameFromListing } from '../dnaCameFrom';
 import { Glyph, RarityRibbon } from '../components/Quest';
 import { BumpHelp, InfoTip, useBump } from '../components/QuestKit';
 import { listingRarity } from '@shared/quest';
+import { REACTIONS, REACTION_META, type ReactionKind } from '@shared/social';
+import type { Listing } from '@shared/models';
 import { CONDITION_BUCKETS, factsOf, pieceFactsLine } from '@shared/catalog';
 import { etaLabel } from '@shared/delivery-eta';
 import { confirmLabel } from '@shared/customers';
@@ -685,6 +687,12 @@ export function ListingPage() {
 
           <div className="detail__section rise" style={{ marginTop: 18, ['--i' as string]: 1 }}>
             <h1 className="lp__title">{listing.title}</h1>
+            {/* How many have looked, and how it is landing with them. */}
+            <ListingBuzz listing={listing} comments={comments.length} wanting={data.restockAlert?.count ?? 0}
+              reactions={comments.reduce<Partial<Record<ReactionKind, number>>>((sum, post) => {
+                for (const [kind, n] of Object.entries(post.reactionCounts)) sum[kind as ReactionKind] = (sum[kind as ReactionKind] ?? 0) + (n ?? 0);
+                return sum;
+              }, {})} />
             {/* The facts a buyer checks before reading a word of the
                 description: what it is, what shape it is in, whether it is
                 the real thing, and the size. */}
@@ -862,11 +870,11 @@ export function ListingPage() {
               <dl className="sellercard__stats">
                 {/* A score with no completed order behind it is the formula's
                     starting point, not anything buyers said: say so instead. */}
-                {seller.rated === false ? (
+                {seller.rated === false || !seller.trustScore ? (
                   <div className="sellercard__stat">
                     <dt><Svg name="star" size={13} /> Trust</dt>
-                    <dd>Not rated yet</dd>
-                    <dd className="sellercard__note">Rated once buyers complete orders</dd>
+                    <dd>New</dd>
+                    <dd className="sellercard__note">Brand-new shop · first reviews on the way</dd>
                   </div>
                 ) : (
                   <div className={`sellercard__stat sellercard__stat--${seller.trustScore >= 80 ? 'ok' : seller.trustScore >= 50 ? 'warn' : 'low'}`}>
@@ -1739,5 +1747,61 @@ function OfferDialog({ priceMinor, currency, shop, onClose, onSend }: {
         </div>
       </form>
     </Modal>
+  );
+}
+
+/* ── Views and how people feel about it ───────────────────────────────── */
+
+/** Reactions that read as warmth; only Sad counts against. */
+const WARM: ReadonlySet<ReactionKind> = new Set(['love', 'fire', 'haha', 'wow', 'clap']);
+
+export type BuzzTone = 'loved' | 'warm' | 'mixed' | 'hot' | 'looks' | 'new';
+
+/**
+ * One word for how an item is landing: from the reactions on its comments when
+ * there are enough to say, else from how many who looked went on to save it.
+ */
+export function buzzOf(views: number, saves: number, reactions: Partial<Record<ReactionKind, number>>, wanting = 0) {
+  const total = REACTIONS.reduce((sum, kind) => sum + (reactions[kind] ?? 0), 0);
+  const warm = REACTIONS.reduce((sum, kind) => sum + (WARM.has(kind) ? reactions[kind] ?? 0 : 0), 0);
+  const top = REACTIONS.map((kind) => ({ kind, count: reactions[kind] ?? 0 }))
+    .filter((entry) => entry.count > 0).sort((a, b) => b.count - a.count).slice(0, 3).map((entry) => entry.kind);
+  const keen = saves + wanting;
+  let tone: BuzzTone;
+  let label: string;
+  if (total >= 3) {
+    const share = warm / total;
+    [tone, label] = share >= 0.8 ? ['loved', 'Loved'] : share >= 0.6 ? ['warm', 'Mostly positive'] : ['mixed', 'Mixed feelings'];
+  } else if (keen >= 3 && keen / Math.max(views, 1) >= 0.08) {
+    [tone, label] = ['hot', 'In demand'];
+  } else if (views >= 20 || keen > 0 || total > 0) {
+    [tone, label] = ['looks', 'Getting noticed'];
+  } else {
+    [tone, label] = ['new', 'Just listed'];
+  }
+  return { tone, label, top, total };
+}
+
+/** Views, saves and talk under an item, with the mood they add up to. */
+function ListingBuzz({ listing, reactions, comments, wanting = 0 }: {
+  listing: Pick<Listing, 'viewCount' | 'likeCount'>;
+  reactions: Partial<Record<ReactionKind, number>>;
+  comments: number;
+  wanting?: number;
+}) {
+  const views = listing.viewCount ?? 0;
+  const saves = listing.likeCount ?? 0;
+  const buzz = buzzOf(views, saves, reactions, wanting);
+  const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`;
+  return (
+    <div className={`lbuzz lbuzz--${buzz.tone}`} aria-label={`${plural(views, 'view')}, ${plural(saves, 'save')}, ${buzz.label}`}>
+      <span className="lbuzz__stat"><Svg name="eye" size={14} />{plural(views, 'view')}</span>
+      <span className="lbuzz__stat"><Svg name="heart" size={14} />{plural(saves, 'save')}</span>
+      {comments > 0 && <span className="lbuzz__stat"><Svg name="chat" size={14} />{plural(comments, 'comment')}</span>}
+      <span className="lbuzz__mood" title={buzz.total ? `From ${plural(buzz.total, 'reaction')} on comments` : 'From views and saves'}>
+        {buzz.top.length > 0 && <span className="lbuzz__emoji" aria-hidden="true">{buzz.top.map((kind) => REACTION_META[kind].emoji).join('')}</span>}
+        {buzz.label}
+      </span>
+    </div>
   );
 }

@@ -379,3 +379,13 @@
 .pobuyers__pay--deposit { background: var(--accent-soft); color: var(--accent-text); }
 .pobuyers__pay--claimed { background: var(--warn-soft); color: var(--warn); }
 .pobuyers__pay--refund_due { background: var(--danger-soft); color: var(--danger-text); }
+
+/* Views, saves and the mood under the title. */
+.lbuzz { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 10px; font-size: var(--t-sm); color: var(--text-dim, var(--text-faint)); }
+.lbuzz__stat { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+.lbuzz__mood { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-weight: var(--w-semi); background: var(--surface-2); color: var(--text); }
+.lbuzz__emoji { letter-spacing: -2px; }
+.lbuzz--loved .lbuzz__mood { color: #FF7AB0; background: rgba(255, 77, 141, 0.14); }
+.lbuzz--warm .lbuzz__mood, .lbuzz--hot .lbuzz__mood { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.lbuzz--mixed .lbuzz__mood { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.lbuzz--new .lbuzz__mood { color: var(--lime); background: color-mix(in srgb, var(--lime) 12%, transparent); }
