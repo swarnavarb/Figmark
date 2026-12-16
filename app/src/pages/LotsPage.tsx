@@ -28,7 +28,7 @@ import { UndoStepDialog, pendingOf } from '../components/UndoStepDialog';
 import { Ladder } from '../components/Ladder';
 import { LotMoveDialog } from '../components/LotMoveDialog';
 import { SerialButtons } from '../components/SerialButtons';
-import { holdsLotBack, serialButtons, withReceivedAs } from '@shared/buttons';
+import { holdsLotBack, pressTagsOf, pressedWith, serialButtons, withReceivedAs } from '@shared/buttons';
 import { isCancelledLike, isStopped } from '@shared/orders';
 import { LotPeople } from '../components/LotPeople';
 import { PersonTag } from '../components/PersonTag';
@@ -803,8 +803,10 @@ function EditLotDialog({ lot, onSaved, onCancel }: {
  * own. Before that the ticks would be a lie - nothing can be packed while it is
  * over the Bay of Bengal - so they are not offered.
  */
-function LotItemRow({ item, lotId, lotStep, vars, steps, others, busy, onTick, onLot, onMove, onNote, onRelot }: {
+function LotItemRow({ item, lotId, lotStep, vars, steps, others, busy, box, onTick, onLot, onMove, onNote, onRelot }: {
   item: LotItem;
+  /** The customer's other orders a press on this one moves too: those boxed, or pressed, with it. */
+  box?: (key: string, on: boolean) => LotItem[];
   lotId: string;
   /** The lot's route, which is the ladder this item rides. */
   steps: RouteStep[];
@@ -865,6 +867,22 @@ function LotItemRow({ item, lotId, lotStep, vars, steps, others, busy, onTick, o
         busy={busy}
         who={{ itemName: item.itemName, buyerName: item.buyerName }}
         onItem={(key, on) => onTick(key, on)}
+        alertFor={(button) => {
+          const mates = box?.(button.key, true) ?? [];
+          return mates.length > 0 ? (
+            <div className="notice" role="note" style={{ margin: 0 }}>
+              <b>📦 Packed in one box with {mates.length === 1 ? 'another order' : `${mates.length} other orders`}, so all {mates.length + 1} move on together:</b>
+              <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                {[item, ...mates].map((one) => <li key={one.id}>{one.itemName}</li>)}
+              </ul>
+            </div>
+          ) : null;
+        }}
+        more={(button) => { const n = box?.(button.key, true).length ?? 0; return n > 0 ? `box of ${n + 1}` : null; }}
+        together={(key) => {
+          const group = box?.(key, false) ?? [];
+          return group.length > 0 ? { names: [item.itemName, ...group.map((one) => one.itemName)], unpacks: false } : null;
+        }}
         onLot={onLot}
         orderLink={{ to: `/order/${item.id}`, state: { from: `/shop?tab=lots&lot=${encodeURIComponent(lotId)}` } }}
         stepOf={{ at: item.currentStep, of: steps.length }}
@@ -1514,6 +1532,19 @@ export function LotDetail({ lotId, onBack, customers }: {
     });
   }
 
+  /**
+   * The customer's other orders that a press on this one moves too. Forward:
+   * those packed in the same box that have not had this step yet. Back: those
+   * pressed together with it, still pressed - an undo takes them all back.
+   */
+  function boxMates(item: LotItem, key: string, on: boolean): LotItem[] {
+    const others = items.filter((one) => one.id !== item.id && !isStopped(one.status as Parameters<typeof isStopped>[0]));
+    const pressed = (one: LotItem) => Boolean(one.ticks[key]) || (key === 'delivered' && one.status === 'delivered');
+    if (on) return item.parcelId ? others.filter((one) => one.parcelId === item.parcelId && !pressed(one)) : [];
+    const tags = (one: LotItem) => pressTagsOf({ stageHistory: one.history });
+    return pressedWith(key, tags(item), others, tags, pressed);
+  }
+
   /** After an item's button or move: three minutes to take it back. */
   function offerItemUndo(itemName: string, undo: { id: string; until: string } | undefined, back: () => Promise<unknown>, redo = false) {
     if (!undo) return;
@@ -1895,7 +1926,32 @@ export function LotDetail({ lotId, onBack, customers }: {
                   steps={route.steps}
                   others={others}
                   busy={busy}
+                  box={(key, on) => boxMates(item, key, on)}
                   onTick={async (key, on) => {
+                    /* Packed in one box with the customer's other orders: the box moves on as one -
+                       all of them or none, with one undo - as it does from the order cards. */
+                    const mates = boxMates(item, key, on);
+                    if (mates.length > 0) {
+                      const all = [item, ...mates];
+                      const ids = all.map((one) => one.id);
+                      const shipment = on && key === 'dispatched'
+                        ? await askShipment(`${all.length} orders in one box: one AWB goes on all of them.`)
+                        : undefined;
+                      if (shipment === null) return;
+                      await run(`${all.length} orders in the box updated.`, () => api.setBox(ids, key, on, { ...shipment, pack: !on && key === 'packed' }).then((result) => {
+                        if (!result.undo) return;
+                        const undo = result.undo;
+                        offerUndo({
+                          label: on ? `${all.length} orders in the box updated` : `Undone on ${all.length} orders`,
+                          until: undo.until,
+                          undo: async () => { await api.setBox(ids, key, !on, { undoOf: undo.id, pack: on && key === 'packed' }); },
+                          onUndone: () => { setFlash({ text: on ? 'Undone. Nobody was told.' : 'Step put back. Nobody was told.', ok: true }); void load(); },
+                          redo: !on,
+                          onSettled: () => void load(),
+                        });
+                      }));
+                      return;
+                    }
                     /* Dispatched goes out with its AWB, asked here first. */
                     const shipment = on && key === 'dispatched'
                       ? await askShipment(`${item.itemName}: add the courier and AWB so the customer can track it.`)

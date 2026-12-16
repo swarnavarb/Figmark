@@ -2545,6 +2545,8 @@ export interface LotItem {
   /** Every press, custom buttons included, keyed as the route's buttons are. */
   ticks: Record<string, string | null>;
   receivedAs: string | null;
+  /** The box it was packed in with the customer's other orders, if any: they move on together. */
+  parcelId?: string | null;
   /** Where this item is on the lot's route. The lot's position unless moved alone. */
   currentStep: number;
   /** True when the seller moved this one item away from the rest of the lot. */
