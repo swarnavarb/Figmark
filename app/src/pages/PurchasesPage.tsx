@@ -288,11 +288,12 @@ export function PurchasesPage() {
               <h2 className="purch__h">🎁 Arrived</h2>
               <div className="arrived">
                 {landed.map((item) => (
-                  <Link key={item.id} to={`/order/${item.id}`} className="arrived__item">
+                  <Link key={item.id} to={`/order/${item.id}${item.canConfirm ? '?arrived=1' : ''}`}
+                    className={`arrived__item${item.canConfirm ? ' arrived__item--ask' : ''}`}>
                     <Thumb seed={item.id} label={item.itemName} photo={item.photo ? { url: item.photo } : null} />
                     <span className="arrived__name">{item.itemName}</span>
                     {item.canConfirm
-                      ? <span className="arrived__tag arrived__tag--ask">Confirm it</span>
+                      ? <span className="arrived__tag arrived__tag--ask">📬 Did it arrive?</span>
                       : dueOf(item) > 0
                         ? <span className="arrived__tag arrived__tag--ask">{formatMoney(item.outstandingMinor, item.currency)} still owed</span>
                       : item.inCollection

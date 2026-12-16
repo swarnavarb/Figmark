@@ -2277,23 +2277,40 @@ async function pendingReviews(request: HttpRequest, _context: InvocationContext)
   const owed = awaiting.filter(({ order, reviews }) => !isOpenUnpaid(order) && !awaitingBuyerConfirm(order)
     && !reviews.some((entry) => entry.authorId === user.id));
 
-  // Delivered, but the buyer has not said it arrived: nothing can be reviewed until they do.
-  const toConfirm = bought.filter((order) => order.status === 'delivered' && (!order.completedAt || awaitingBuyerConfirm(order))
-    && !isStopped(order.status));
+  // Delivered, but the buyer has not said it arrived: nothing can be reviewed
+  // until they do. The app asks about each one again and again - received,
+  // not received yet, or a dispute - until it is answered or closes itself.
+  const toConfirm = bought.filter((order) => order.status === 'delivered' && !order.receivedAt
+    && (order.hold.state === 'held' || awaitingBuyerConfirm(order)) && !isStopped(order.status)
+    && actionsFor(order, user.id).includes('confirm'));
+  const releaseDays = toConfirm.length > 0 ? await autoReleaseDays(repository) : 0;
 
   const listings = new Map<string, Awaited<ReturnType<typeof repository.getListing>>>();
-  for (const { order } of owed) {
+  for (const order of [...owed.map(({ order }) => order), ...toConfirm]) {
     if (!listings.has(order.listingId)) listings.set(order.listingId, await repository.getListing(order.listingId));
   }
+  const photoOf = (order: Order) =>
+    listings.get(order.listingId)?.photos?.[0]?.thumbUrl ?? listings.get(order.listingId)?.photos?.[0]?.url ?? null;
   return json(200, {
     pending: owed.map(({ order }) => ({
       orderId: order.id,
       itemName: order.itemName,
-      photoUrl: listings.get(order.listingId)?.photos?.[0]?.thumbUrl ?? listings.get(order.listingId)?.photos?.[0]?.url ?? null,
+      photoUrl: photoOf(order),
       side: order.buyerId === user.id ? 'buyer' : 'seller',
       completedAt: order.completedAt,
     })),
-    toConfirm: toConfirm.map((order) => ({ orderId: order.id, itemName: order.itemName })),
+    toConfirm: toConfirm.map((order) => ({
+      orderId: order.id,
+      itemName: order.itemName,
+      photoUrl: photoOf(order),
+      /** Confirming also releases money Figmark holds. */
+      held: order.hold.state === 'held',
+      holdMinor: order.hold.state === 'held' ? order.hold.amountMinor : 0,
+      currency: order.currency,
+      closesAt: closesAt(order, releaseDays),
+      canNotReceive: actionsFor(order, user.id).includes('not_received'),
+      notReceivedCount: order.notReceived?.length ?? 0,
+    })),
     days: REVIEW_PROMPT_DAYS,
   });
 }

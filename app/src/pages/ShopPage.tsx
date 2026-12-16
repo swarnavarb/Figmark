@@ -2181,10 +2181,23 @@ function ShelfCard({ listing, onEdit, onOpenLot, picked, onPick }: {
 /** What a seller can be looking for on this screen. */
 type OrderFilter = 'all' | 'answer' | 'nolot' | 'unpaid' | 'moving';
 
-/** Done, either because the buyer confirmed it or because the seller ticked
- *  it delivered on the lot's own item list - either one is the same fact. */
-function isCompleted(row: SaleRow): boolean {
+/** Delivered: the buyer confirmed it, or the seller ticked it delivered on the
+ *  lot's own item list. The parcel's journey is over - but the order is not
+ *  finished until the buyer has had their say (see isCompleted). */
+function isDelivered(row: SaleRow): boolean {
   return !isClosed(row) && (row.status === 'delivered' || Boolean(row.deliveredAt));
+}
+
+/** Completed: delivered, and the buyer said it arrived (or the window to say
+ *  so closed, or the held money was settled). The seller's own Delivered tick
+ *  alone keeps it Active, waiting on the buyer. */
+function isCompleted(row: SaleRow): boolean {
+  return isDelivered(row) && row.buyerSettled !== false;
+}
+
+/** Delivered by the seller's word, and the buyer has not said it arrived yet. */
+function awaitingBuyer(row: SaleRow): boolean {
+  return isDelivered(row) && row.buyerSettled === false;
 }
 
 /** Called off for good - turned down, cancelled, or cancelled with the money sent back. */
@@ -2218,12 +2231,12 @@ function fromPacking(row: SaleRow): boolean {
 
 /** Money still owed on an order at its packing stage or later. */
 function dueFromPacking(row: SaleRow): boolean {
-  return row.outstandingMinor > 0 && !isClosed(row) && !isCompleted(row) && fromPacking(row);
+  return row.outstandingMinor > 0 && !isClosed(row) && !isDelivered(row) && fromPacking(row);
 }
 
 /** Whether this order has the button pressed. */
 function isPressed(row: SaleRow, key: string): boolean {
-  if (key === 'delivered' && isCompleted(row)) return true;
+  if (key === 'delivered' && isDelivered(row)) return true;
   if (key === 'dispatched' && row.dispatchedAt) return true;
   return itemButtonsOf(row).some((button) => button.key === key && button.done);
 }
@@ -2725,12 +2738,12 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
   /* How many open orders share each box, so a boxed order's card defers to its box. */
   const boxSizes = new Map<string, number>();
   for (const row of shown) {
-    if (row.parcelId && !isCompleted(row) && !isClosed(row)) boxSizes.set(row.parcelId, (boxSizes.get(row.parcelId) ?? 0) + 1);
+    if (row.parcelId && !isDelivered(row) && !isClosed(row)) boxSizes.set(row.parcelId, (boxSizes.get(row.parcelId) ?? 0) + 1);
   }
   const card = (row: SaleRow, index: number) => (
     <OrderRow
       key={row.id}
-      boxOf={row.parcelId && !isCompleted(row) ? boxSizes.get(row.parcelId) ?? 0 : 0}
+      boxOf={row.parcelId && !isDelivered(row) ? boxSizes.get(row.parcelId) ?? 0 : 0}
       index={index}
       row={row}
       store={store}
@@ -2909,7 +2922,7 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
           </b>
           <span className="faint">
             {statusFilter === 'completed'
-              ? 'Orders land here once they reach the customer.'
+              ? 'Orders land here once the customer confirms they arrived, or the time to say so runs out.'
               : statusFilter === 'closed'
                 ? 'Good news — every order is still going.'
                 : words.length > 0 ? 'Try a buyer’s name, an item, or part of the order number.'
@@ -3490,6 +3503,7 @@ function byCustomer(rows: readonly SaleRow[]): CustomerGroup[] {
  */
 function shortStep(row: SaleRow): string {
   if (isClosed(row)) return ORDER_STATE_LABELS.closed;
+  if (awaitingBuyer(row)) return 'Delivered · buyer to confirm';
   if (isCompleted(row)) return 'Delivered';
   if (row.done) return row.done.label;
   return 'Not started';
@@ -3507,7 +3521,7 @@ function shortStep(row: SaleRow): string {
  */
 /** The orders a ready press can still mean something for: live, and not gone out yet. */
 function readyable(rows: readonly SaleRow[]): SaleRow[] {
-  return rows.filter((row) => !isClosed(row) && !isCompleted(row) && !row.dispatchedAt && !row.inHand && !row.canReject);
+  return rows.filter((row) => !isClosed(row) && !isDelivered(row) && !row.dispatchedAt && !row.inHand && !row.canReject);
 }
 
 /** A live order in a lot whose next stop is the lot's move, pressed once for the whole crate. */
@@ -3522,7 +3536,7 @@ function owedLines(rows: readonly SaleRow[]): OwedLine[] {
 
 /** An order still to go out: open, taken on, not dispatched. */
 function stillToGo(row: SaleRow): boolean {
-  return !isClosed(row) && !isCompleted(row) && !row.canReject && !row.dispatchedAt && row.status !== 'delivered';
+  return !isClosed(row) && !isDelivered(row) && !row.canReject && !row.dispatchedAt && row.status !== 'delivered';
 }
 
 /**
@@ -3534,7 +3548,7 @@ function stillToGo(row: SaleRow): boolean {
 function boxPlan(rows: readonly SaleRow[]) {
   const open = rows.filter(stillToGo);
   /* Still on its way: not delivered yet, whether sent or not. */
-  const live = rows.filter((row) => !isClosed(row) && !isCompleted(row) && !row.canReject && row.status !== 'delivered');
+  const live = rows.filter((row) => !isClosed(row) && !isDelivered(row) && !row.canReject && row.status !== 'delivered');
   const next = (row: SaleRow) => nextItemButton(row.serial);
   /* The packed box: its live orders, and the press they all wait on - up to Delivered. */
   const parcels = new Map<string, SaleRow[]>();
@@ -4191,6 +4205,7 @@ function lotTag(row: Pick<SaleRow, 'lotName' | 'lotNumber'>): string {
  * been checked in there.
  */
 function itemWhere(row: SaleRow): { text: string; done: boolean } | null {
+  if (awaitingBuyer(row)) return { text: 'Delivered · waiting for the buyer to confirm', done: true };
   if (isCompleted(row)) return { text: 'Delivered', done: true };
   const steps = row.serial ?? [];
   let last = -1;
@@ -5903,10 +5918,12 @@ function Lots({ store, spotlightNew = false }: { store: StoreAccess; spotlightNe
     );
   }
 
-  /* Closed or fully delivered is done - the same rule the server uses to stop
-     filing orders into a lot or moving it. */
+  /* Closed or fully delivered, and no buyer still to say their parcel arrived.
+     A lot the seller marked delivered stays Active until every buyer in it
+     confirmed (or their window to say so closed). */
+  const lotCompleted = (entry: LotSummary) => lotIsDone(entry.lot) && !(entry.awaitingBuyers && entry.awaitingBuyers > 0);
   const filtered = data.lots.filter((entry) =>
-    statusFilter === 'completed' ? lotIsDone(entry.lot) : !lotIsDone(entry.lot));
+    statusFilter === 'completed' ? lotCompleted(entry) : !lotCompleted(entry));
 
   return (
     <div className="stack">
@@ -6063,6 +6080,11 @@ function LotCard({ summary, onOpen }: {
             </span>
             <span className="lotbox__packed">{packed?.done ?? 0}/{packed?.total ?? 0} packed</span>
           </>
+        )}
+        {lotIsDone(lot) && (summary.awaitingBuyers ?? 0) > 0 && (
+          <span className="lotbox__waiting">
+            📬 Waiting on {summary.awaitingBuyers} {summary.awaitingBuyers === 1 ? 'buyer' : 'buyers'} to confirm it arrived
+          </span>
         )}
       </div>
     </article>

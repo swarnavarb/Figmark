@@ -855,6 +855,8 @@ export interface LotSummary {
   valueMinor: number;
   /** The packing tally, from the same orders the counts above came from. */
   tally: LotTally;
+  /** Orders in it delivered but not yet confirmed by their buyer (nor closed on their own). */
+  awaitingBuyers?: number;
 }
 
 export interface LotsResponse {
@@ -1008,7 +1010,18 @@ export interface PublicReview {
 /** What a person still owes a review on, and which deliveries they have yet to confirm arrived. */
 export interface PendingReviews {
   pending: { orderId: string; itemName: string; photoUrl: string | null; side: 'buyer' | 'seller'; completedAt: string }[];
-  toConfirm: { orderId: string; itemName: string }[];
+  /** Delivered and waiting on the buyer's word: received, not yet, or a dispute. */
+  toConfirm: {
+    orderId: string;
+    itemName: string;
+    photoUrl?: string | null;
+    held?: boolean;
+    holdMinor?: number;
+    currency?: string;
+    closesAt?: string | null;
+    canNotReceive?: boolean;
+    notReceivedCount?: number;
+  }[];
   /** How many days after an order completes the app keeps asking. */
   days: number;
 }
@@ -1221,6 +1234,9 @@ export interface SaleRow {
   chinaReceivedAt: string | null;
   /** When the seller ticked it delivered, on the lot's own item list. */
   deliveredAt: string | null;
+  /** The buyer said it arrived, or the window to say so closed. Completed needs this. */
+  buyerSettled?: boolean;
+  receivedAt?: string | null;
   /** The route its Quick Fill template set up for the lot that will carry it. */
   lotRouteId: string | null;
   /** The seller's next press on this order, in its route's words - null when there is none to make yet. */

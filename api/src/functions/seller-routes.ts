@@ -5,7 +5,7 @@ import { awaitingLot, inLot, isDirect, lotIsDone } from '../../../shared/fulfilm
 import { currentStepOf, itemStepOn, lotEndIndex, lotNo, lotNumberFrom, lotOffset, renderStepText, routeOf, type RouteStep, ticksOf } from '../../../shared/routes.js';
 import { cardButtons, holdsLotBack, ladderBeforeLot, pressTagsOf, serialButtons, withLastMile, withReceivedAs } from '../../../shared/buttons.js';
 import { accessFor, can, managerEntry, type StoreAccess } from '../../../shared/stores.js';
-import { actionsFor, countsAsSale, disputeSubjects, isCancelledLike, isPlaced, unitsAwaitingCheck } from '../../../shared/orders.js';
+import { actionsFor, buyerSettled, countsAsSale, disputeSubjects, isCancelledLike, isPlaced, unitsAwaitingCheck } from '../../../shared/orders.js';
 import { creditIsLive, creditLeft, expiresSoon, isExpired, isLowStock, keptCreditMinor, orderMoney, upiProblem } from '../../../shared/payments.js';
 import { orderTotalMinor } from '../../../shared/service-stores.js';
 import { payoutsOf } from '../../../shared/payouts.js';
@@ -528,6 +528,11 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
        *  which a seller's tick deliberately never touches (see setCheckpoint
        *  in fulfilment-routes.ts). */
       deliveredAt: order.checkpoints?.delivered ?? null,
+      /** The buyer said it arrived, or the window to say so closed: only then
+       *  is a delivered order Completed. The seller's own tick never finishes it. */
+      buyerSettled: buyerSettled(order),
+      /** When the buyer last said it arrived, for the card's line. */
+      receivedAt: order.receivedAt ?? null,
       /**
        * The route the item's template said a lot carrying it should travel.
        *
