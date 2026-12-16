@@ -2948,6 +2948,37 @@ await check('a customer\'s orders pack into one box and go out on one AWB, all o
   // Correcting the AWB on one order corrects the box.
   await setCheckpoint(req({ headers: auth, params: { id: 'ord_box_a' }, body: { checkpoint: 'dispatched', on: true, awb: 'BOX-2', courier: 'Delhivery' } }), ctx);
   assert.equal((await repository.getOrder('ord_box_b')).shipment.awb, 'BOX-2');
+
+  // One press is one action on every order in it: the same undo id on each, so it is taken back together.
+  const tagOf = (order, key) => [...order.stageHistory].reverse().find((event) => event.tick === key)?.undoId;
+  const [sa, sb] = await Promise.all(ids.map((id) => repository.getOrder(id)));
+  assert.ok(tagOf(sa, 'dispatched'));
+  assert.equal(tagOf(sa, 'dispatched'), tagOf(sb, 'dispatched'));
+
+  // Delivered together: one press for the box, both delivered - with its minutes to take it back in.
+  process.env.FIGMARK_UNDO_WINDOW_MS = String(3 * 60 * 1000);
+  let arrived;
+  try { arrived = await batch({ checkpoint: 'delivered', on: true }); } finally { process.env.FIGMARK_UNDO_WINDOW_MS = '0'; }
+  assert.equal(arrived.status, 200, JSON.stringify(arrived.jsonBody));
+  for (const id of ids) assert.equal((await repository.getOrder(id)).status, 'delivered');
+
+  // Taken back together, inside its minutes: both go back, as if never pressed.
+  const back = await batch({ checkpoint: 'delivered', on: false, undoOf: arrived.jsonBody.undo.id });
+  assert.equal(back.status, 200, JSON.stringify(back.jsonBody));
+  for (const id of ids) {
+    const order = await repository.getOrder(id);
+    assert.notEqual(order.status, 'delivered');
+    assert.equal(order.checkpoints.delivered ?? null, null);
+  }
+
+  // Dispatched taken back together after its minutes: both back, the box they were packed in kept.
+  const unsent = await batch({ checkpoint: 'dispatched', on: false });
+  assert.equal(unsent.status, 200, JSON.stringify(unsent.jsonBody));
+  for (const id of ids) {
+    const order = await repository.getOrder(id);
+    assert.equal(order.checkpoints.dispatched ?? null, null);
+    assert.equal(order.parcelId, packed.jsonBody.parcelId);
+  }
 });
 
 await check('the seller ticking dispatched is what starts the clock', async () => {

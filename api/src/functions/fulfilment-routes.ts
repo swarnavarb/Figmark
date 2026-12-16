@@ -1371,8 +1371,8 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
       return;
     }
     if (!tag) return;
-    // A box's press is told once, for the whole box, by the batch.
-    if (batch?.quiet && on) return;
+    // A box's press - or its take-back - is told once, for the whole box, by the batch.
+    if (batch?.quiet) return;
     const name = stepLabel();
     await notifyBuyers(repository, [saved], ({ items, shop }) => ({
       kind: 'lot_moved',
@@ -1719,7 +1719,6 @@ async function setBox(
 ) {
   const key = typeof body.checkpoint === 'string' ? body.checkpoint : '';
   if (!key) return error(400, 'invalid_checkpoint', 'Name a checkpoint to tick.');
-  if (key === 'delivered') return error(400, 'invalid_checkpoint', 'Mark each order delivered on its own.');
   const { on } = body;
   const undoing = typeof body.undoOf === 'string' && body.undoOf ? body.undoOf : null;
   const repository = await getRepository();
@@ -1768,8 +1767,24 @@ async function setBox(
 
   if (undoing) {
     await withdrawNotices(repository, [first.buyerId], undoing).catch(() => undefined);
-  } else if (on && tag) {
-    /* One word for the box: what happened to it, and its tracking number. */
+  } else if (!on && tag) {
+    /* Taken back for the whole box at once: one word for it, not one per order. */
+    const lot = inLot(first) ? await repository.getLot(first.sellerId, first.lotId) : null;
+    const filed = stepForCheckpoint(lot ? routeOf(lot).steps : preLotRouteOf(first).steps, key as OrderCheckpoint, first);
+    const name = renderStepText(filed?.name || (ORDER_CHECKPOINTS.includes(key as OrderCheckpoint) ? CHECKPOINT_EVENT_TEXT[key as OrderCheckpoint].replace(/\.$/, '') : key),
+      { origin: lot?.originCountry, destination: lot?.destinationCountry });
+    const count = orders.length;
+    await notifyBuyers(repository, orders, ({ shop }) => ({
+      kind: 'lot_moved',
+      title: `${shop} took back a step on your ${count} orders`,
+      body: `${name} - taken back.`,
+    }), {
+      except: first.sellerId, notBefore: tag.undoUntil, undoId: tag.undoId,
+      link: `/order/${encodeURIComponent(first.id)}`,
+    }).catch(() => undefined);
+  } else if (on && tag && key !== 'delivered') {
+    /* Delivered tells each order's buyer on its own, with what to do next (afterDelivered).
+       Anything else: one word for the box: what happened to it, and its tracking number. */
     const lot = inLot(first) ? await repository.getLot(first.sellerId, first.lotId) : null;
     const filed = stepForCheckpoint(lot ? routeOf(lot).steps : preLotRouteOf(first).steps, key as OrderCheckpoint, first);
     const name = renderStepText(filed?.name || (ORDER_CHECKPOINTS.includes(key as OrderCheckpoint) ? CHECKPOINT_EVENT_TEXT[key as OrderCheckpoint].replace(/\.$/, '') : key),

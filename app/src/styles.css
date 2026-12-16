@@ -12686,3 +12686,26 @@ html[data-motion='reduced'] .pagehero, html[data-motion='reduced'] .shipcard { a
 }
 .obox__label { min-width: 0; overflow-wrap: anywhere; }
 .obox__more { font-weight: var(--w-semi); }
+
+/* ── Money still owed, from the packing stage on: a warning sign that shakes ── */
+.owed-alert { display: flex; gap: 8px; align-items: flex-start; }
+.due-shake {
+  display: inline-block; flex: none;
+  transform-origin: 50% 85%;
+  animation: due-shake 1.6s var(--ease, ease-in-out) infinite;
+}
+@keyframes due-shake {
+  0%, 55%, 100% { transform: rotate(0); }
+  60% { transform: rotate(-14deg); }
+  68% { transform: rotate(12deg); }
+  76% { transform: rotate(-9deg); }
+  84% { transform: rotate(6deg); }
+  92% { transform: rotate(-3deg); }
+}
+@media (prefers-reduced-motion: reduce) { .due-shake { animation: none; } }
+.due-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px; border-radius: var(--r-pill);
+  font-size: var(--t-xs); font-weight: var(--w-bold);
+  color: var(--warn-ink); background: var(--warn);
+}

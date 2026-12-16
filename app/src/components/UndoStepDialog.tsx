@@ -11,7 +11,14 @@ import { Modal } from './ui';
  * read, so taking it back is itself recorded - held for three minutes like any
  * step, then written on the timeline, and the buyer is told.
  */
-export function UndoStepDialog({ name, pending, who, extra, busy, onConfirm, onClose }: {
+export function UndoStepDialog({ name, pending, who, extra, busy, together, unpacks = false, onConfirm, onClose }: {
+  /**
+   * Pressed for several of the customer's orders at once: every one of them,
+   * this one first. One press, one take-back - all of them go back together.
+   */
+  together?: readonly string[];
+  /** The box that press made comes apart too. */
+  unpacks?: boolean;
   /** The step, as the timeline names it. */
   name: string;
   /** Still inside its three minutes: nobody has seen it yet. */
@@ -28,8 +35,17 @@ export function UndoStepDialog({ name, pending, who, extra, busy, onConfirm, onC
     <Modal title="Undo this step?" onClose={onClose}>
       <div className="stack">
         <p style={{ margin: 0 }}>
-          <strong>{name}</strong> is taken back, and it goes back to the step before.
+          <strong>{name}</strong> is taken back, and {together ? 'they go' : 'it goes'} back to the step before.
         </p>
+        {together && (
+          <div className="notice notice--warn" role="alert" style={{ margin: 0 }}>
+            <b>⚠️ This was pressed for {together.length} orders together, so it is undone on all {together.length}:</b>
+            <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+              {together.map((item, at) => <li key={`${item}-${at}`}>{item}</li>)}
+            </ul>
+            {unpacks && <span style={{ display: 'block', marginTop: 6 }}>The box this press made is unpacked too.</span>}
+          </div>
+        )}
         {pending ? (
           <p className="notice notice--ok" style={{ margin: 0 }}>
             ↩️ It is still inside its 3 minutes, so it is not on the timeline yet. It comes off as if it never
@@ -43,7 +59,7 @@ export function UndoStepDialog({ name, pending, who, extra, busy, onConfirm, onC
         )}
         {extra}
         <button type="button" className="btn btn--block" disabled={busy} onClick={onConfirm}>
-          {busy ? 'Undoing…' : '↩ Undo this step'}
+          {busy ? 'Undoing…' : together ? `↩ Undo on all ${together.length} orders` : '↩ Undo this step'}
         </button>
         <button type="button" className="btn btn--quiet btn--block" onClick={onClose}>Keep it</button>
       </div>
