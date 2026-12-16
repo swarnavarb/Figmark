@@ -158,6 +158,16 @@ export const unitsOf = (order: Pick<Order, 'quantity'> & Partial<Pick<Order, 'pi
   order.pieces?.length || order.quantity;
 
 /**
+ * The things an order puts in a box, as a person counting them would: pieces
+ * picked from one photo are each an item, and a lot sold all together is
+ * every item in it. Not stock units - a bundle takes one off the shelf.
+ */
+export const itemsIn = (order: Pick<Order, 'quantity'> & Partial<Pick<Order, 'pieces' | 'feeUnits'>>): number =>
+  order.pieces?.length
+    ? order.pieces.length * order.quantity
+    : Math.max(1, order.feeUnits ?? 1) * order.quantity;
+
+/**
  * The listings whose stock is held, at least in part, by an "I paid" the shop
  * has not confirmed, with how many units: reserved, not sold. A listing out of
  * stock only because of these is not sold out - it comes back if the money
