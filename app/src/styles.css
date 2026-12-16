@@ -12707,5 +12707,6 @@ html[data-motion='reduced'] .pagehero, html[data-motion='reduced'] .shipcard { a
   display: inline-flex; align-items: center; gap: 6px;
   padding: 4px 10px; border-radius: var(--r-pill);
   font-size: var(--t-xs); font-weight: var(--w-bold);
-  color: var(--warn-ink); background: var(--warn);
+  color: var(--warn); background: var(--warn-soft);
+  box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.28);
 }
