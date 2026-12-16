@@ -855,8 +855,10 @@ export interface LotSummary {
   valueMinor: number;
   /** The packing tally, from the same orders the counts above came from. */
   tally: LotTally;
-  /** Orders in it delivered but not yet confirmed by their buyer (nor closed on their own). */
+  /** Buyers in it with a delivery they have not confirmed yet (nor closed on its own). */
   awaitingBuyers?: number;
+  /** Those buyers' orders still to confirm. */
+  awaitingOrders?: number;
 }
 
 export interface LotsResponse {
