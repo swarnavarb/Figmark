@@ -653,12 +653,9 @@
   background: none; color: var(--blue-text); font-size: var(--t-2xs); font-weight: 600; cursor: pointer; white-space: nowrap;
 }
 .pbook__addcost:hover { background: rgba(59, 130, 246, 0.12); }
-.pbook__nocost { display: grid; gap: 10px; margin: 0; font-size: var(--t-xs); }
-.pbook__nocostlist { display: flex; flex-wrap: wrap; gap: 6px; }
-.pbook__nocostlist .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pbook__undo { margin-left: 6px; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-faint); font-size: var(--t-xs); display: inline-block; vertical-align: bottom; }
 .pbook__tools { justify-content: flex-start; }
-.pbook__hint { margin: 0; font-size: var(--t-xs); }
+.pbook__help { margin: 0; padding-left: 1.1em; display: grid; gap: 4px; }
 .pbook__cols { display: grid; gap: 10px; font-size: var(--t-xs); }
 .pbook__headtools { display: flex; justify-content: flex-end; gap: 2px; }
 .pbook__pick { margin: 0 6px 0 0; vertical-align: middle; accent-color: var(--blue-text); }
