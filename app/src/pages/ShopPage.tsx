@@ -38,7 +38,7 @@ import { RarityRibbon, XpBar } from '../components/Quest';
 import { ShipmentChip, StatusBanner, sellerStatus } from '../components/OrderStatus';
 import { LBox, OptionTiles } from '../components/ListingForm';
 import { MAX_IMPORTED_DRAFTS, MAX_LISTING_DRAFTS, draftDaysLeft, draftExpiryWords, type PostTemplate } from '@shared/templates';
-import type { CardButton } from '@shared/buttons';
+import { pressedWith, type CardButton } from '@shared/buttons';
 import { ReceivedDialog } from '../components/ReceivedDialog';
 import { SALES_NEWS_EVENT } from '../components/Notifications';
 import { ShopCoach } from '../components/ShopCoach';
@@ -47,7 +47,7 @@ import { SerialButtons, isPackButton, nextItemButton, nextItemNumber, nextStopIs
 import { playStepMovie, movieKindFor, stepTitle } from '../components/StepMovieHost';
 import { LotMoveDialog } from '../components/LotMoveDialog';
 import { AwayLine, ReadyPanel } from '../components/ReadyStrip';
-import { OwedAlert, ShipDialog, type OwedLine, type Shipment } from '../components/ShipDialog';
+import { DueChip, DueIcon, OwedAlert, ShipDialog, type OwedLine, type Shipment } from '../components/ShipDialog';
 import { SetupChecklist } from '../components/VerifyNudges';
 import { OpenBusinessChooser, OpenBusinessHead } from '../components/OpenBusiness';
 import { WorkSwitcher } from '../components/WorkSwitcher';
@@ -2192,6 +2192,70 @@ function isClosed(row: SaleRow): boolean {
   return row.status === 'rejected' || row.status === 'cancelled' || row.status === 'cancelled_reversed';
 }
 
+/** The item's own presses on its line, in route order - the lot's moves left out. */
+function itemButtonsOf(row: SaleRow) {
+  return (row.serial ?? []).flatMap((button) => (button.kind === 'item' ? [button] : []));
+}
+
+/**
+ * Whether the order has reached its packing stage: its pack button (or
+ * Dispatched, on a route with none) is next, or already behind it. From here
+ * on money still owed is shown with a shaking sign, and said before every press.
+ */
+function fromPacking(row: SaleRow): boolean {
+  if (!row.serial) {
+    return Boolean(row.dispatchedAt) || Boolean(row.next
+      && (isPackButton({ key: row.next.checkpoint, label: row.next.label }) || row.next.checkpoint === 'dispatched' || row.next.checkpoint === 'delivered'));
+  }
+  const items = itemButtonsOf(row);
+  const pack = items.findIndex((button) => isPackButton(button));
+  const from = pack >= 0 ? pack : items.findIndex((button) => button.key === 'dispatched');
+  if (from < 0) return false;
+  if (items.slice(from).some((button) => button.done)) return true;
+  const next = nextItemButton(row.serial);
+  return next ? items.findIndex((button) => button.key === next.key) >= from : false;
+}
+
+/** Money still owed on an order at its packing stage or later. */
+function dueFromPacking(row: SaleRow): boolean {
+  return row.outstandingMinor > 0 && !isClosed(row) && !isCompleted(row) && fromPacking(row);
+}
+
+/** Whether this order has the button pressed. */
+function isPressed(row: SaleRow, key: string): boolean {
+  if (key === 'delivered' && isCompleted(row)) return true;
+  if (key === 'dispatched' && row.dispatchedAt) return true;
+  return itemButtonsOf(row).some((button) => button.key === key && button.done);
+}
+
+/**
+ * The customer's other orders pressed together with this one on `key` - one
+ * press for their box - and still pressed there: an undo of it takes them
+ * back too. Empty when it was pressed on its own.
+ */
+function pressedTogether(row: SaleRow, key: string, rows: readonly SaleRow[]): SaleRow[] {
+  return pressedWith(key, row.pressTags, rows.filter((other) => other.id !== row.id && other.buyerId === row.buyerId),
+    (other) => other.pressTags, (other) => isPressed(other, key));
+}
+
+/**
+ * Whether a group's box is older than the press being undone: they were all
+ * packed by one press. If not, the press being undone is the one that boxed
+ * them, and undoing it unpacks them too.
+ */
+function packedTogether(row: SaleRow, group: readonly SaleRow[]): boolean {
+  return itemButtonsOf(row).filter((button) => isPackButton(button)).some((button) => {
+    const id = row.pressTags?.[button.key]?.id;
+    return Boolean(id) && group.every((other) => other.pressTags?.[button.key]?.id === id);
+  });
+}
+
+/** The warning said with a press on an order with money still owed, from the packing stage on. */
+function owedAlertFor(rows: readonly SaleRow[], key: string, label: string) {
+  const act = key === 'dispatched' ? 'dispatch' : key === 'delivered' ? 'deliver' : isPackButton({ key, label }) ? 'pack' : 'step';
+  return <OwedAlert act={act} who={rows[0]?.buyer?.name ?? 'The customer'} lines={owedLines(rows)} />;
+}
+
 type OrderState = 'active' | 'completed' | 'closed';
 
 function stateOf(row: SaleRow): OrderState {
@@ -2352,7 +2416,66 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
     onChanged?.();
   }
 
-  async function press(row: SaleRow, button: CardButton, on: boolean, label?: string, shipment?: Shipment) {
+  /**
+   * Taking back a press made for several of the customer's orders at once:
+   * one take-back for all of them, as it was one press. The confirmation
+   * (on the order's buttons) has already listed every one.
+   */
+  async function undoTogether(row: SaleRow, group: SaleRow[], button: CardButton) {
+    const all = [row, ...group];
+    const ids = all.map((one) => one.id);
+    const tag = row.pressTags?.[button.checkpoint];
+    const pending = tag?.until && Date.parse(tag.until) > Date.now() ? tag.id : undefined;
+    const unpack = isPackButton({ key: button.checkpoint, label: button.label }) || !packedTogether(row, group);
+    setBusy(row.id);
+    setError(null);
+    try {
+      const result = await api.setBox(ids, button.checkpoint, false, { pack: unpack, ...(pending ? { undoOf: pending } : {}) });
+      const undo = result.undo;
+      if (undo && !unpack) {
+        offerUndo({
+          label: `${row.buyer.name}'s ${all.length} orders: ${button.label} (undone)`,
+          until: undo.until,
+          undo: async () => { await api.setBox(ids, button.checkpoint, true, { undoOf: undo.id }); },
+          onUndone: () => void refresh(ids),
+          redo: true,
+          onSettled: () => void refresh(ids),
+        });
+      }
+      await refresh(ids);
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** What an undo of `key` on this order takes back with it, for its confirmation: null when it was pressed alone. */
+  function togetherOf(row: SaleRow, key: string) {
+    const group = pressedTogether(row, key, book);
+    if (group.length === 0) return null;
+    return {
+      names: [row.itemName, ...group.map((one) => one.itemName)],
+      unpacks: !isPackButton({ key, label: '' }) && !packedTogether(row, group),
+    };
+  }
+
+  async function press(row: SaleRow, button: CardButton, on: boolean, label?: string, shipment?: Shipment, asked = false) {
+    /* Pressed for several of the customer's orders at once: taken back for all of them. */
+    if (!on) {
+      const group = pressedTogether(row, button.checkpoint, book);
+      if (group.length > 0) {
+        const items = itemButtonsOf(row);
+        const at = items.findIndex((entry) => entry.key === button.checkpoint);
+        const ahead = group.filter((other) => items.slice(at + 1).some((later) => isPressed(other, later.key)));
+        if (ahead.length > 0) {
+          setError(`${button.label} was pressed together with ${ahead.map((one) => one.itemName).join(', ')}, which ${ahead.length === 1 ? 'has' : 'have'} moved on since. Undo the later step there first.`);
+          return;
+        }
+        await undoTogether(row, group, button);
+        return;
+      }
+    }
     /* No lot yet: ask whether it really arrived, then put it in a lot. */
     const needsLot = on && button.checkpoint === 'china_received' && !row.lotId && !row.inHand;
     if (needsLot && receiving?.row.id !== row.id) {
@@ -2361,8 +2484,8 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
       setReceiving({ row, button });
       return;
     }
-    /* Packing it unpaid too: allowed, and said first. */
-    if (on && isPackButton({ key: button.checkpoint, label: button.label }) && row.outstandingMinor > 0
+    /* Packing it unpaid too: allowed, and said first - once: the order's own buttons already asked with it. */
+    if (on && !asked && isPackButton({ key: button.checkpoint, label: button.label }) && row.outstandingMinor > 0
       && !await confirmAsk({
         title: `📦 ${button.label} · ${pcs(pieceCount([row]))}?`,
         alert: <OwedAlert act="pack" who={row.buyer?.name ?? 'The customer'} lines={owedLines([row])} />,
@@ -2370,12 +2493,22 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
         action: `📦 ${button.label}`,
       })) return;
     /* Sending it unpaid is allowed, but never by a slip. */
-    if (on && (button.checkpoint === 'dispatched' || button.checkpoint === 'delivered')
+    if (on && !asked && (button.checkpoint === 'dispatched' || button.checkpoint === 'delivered')
       && row.paymentStatus !== 'paid' && row.outstandingMinor > 0
       && !await confirmAsk({
         title: `${formatMoney(row.outstandingMinor, row.currency)} is not paid yet`,
-        body: `${row.itemName} is still owed for. You can send it on trust: the buyer is told it is unpaid, and the order stays open until they pay or you close it.`,
+        alert: owedAlertFor([row], button.checkpoint, button.label),
+        body: row.itemName,
         action: button.checkpoint === 'dispatched' ? 'Dispatch anyway' : 'Mark delivered anyway',
+      })) return;
+    /* Any other press from the packing stage on, with money still owed: said first too. */
+    if (on && !asked && dueFromPacking(row) && !isPackButton({ key: button.checkpoint, label: button.label })
+      && button.checkpoint !== 'dispatched' && button.checkpoint !== 'delivered'
+      && !await confirmAsk({
+        title: `${button.label}?`,
+        alert: owedAlertFor([row], button.checkpoint, button.label),
+        body: row.itemName,
+        action: `✓ ${button.label}`,
       })) return;
     setBusy(row.id);
     setError(null);
@@ -2441,11 +2574,18 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
     if (rows.length === 0) return;
     const sending = button.checkpoint === 'dispatched';
     const owed = rows.reduce((sum, row) => sum + Math.max(0, row.outstandingMinor), 0);
-    if (opts.pack && owed > 0 && !await confirmAsk({
+    if (opts.pack && !sending && owed > 0 && !await confirmAsk({
       title: `📦 Pack ${rows.length} orders · ${pcs(pieceCount(rows))}?`,
       alert: <OwedAlert act="pack" who={rows[0]!.buyer?.name ?? 'The customer'} lines={owedLines(rows)} />,
       body: 'They go in one box, sent later on one AWB.',
       action: `📦 Pack ${rows.length} orders`,
+    })) return;
+    if (!opts.pack && !sending && (button.checkpoint === 'delivered' || owed > 0) && !await confirmAsk({
+      title: `${button.checkpoint === 'delivered' ? '📬 Mark delivered' : button.label} · ${rows.length} orders?`,
+      alert: owed > 0 ? owedAlertFor(rows, button.checkpoint, button.label) : undefined,
+      body: <>One press for all of them, undone together too: {rows.map((row) => row.itemName).join(' · ')}.
+        {button.checkpoint === 'delivered' ? ' The customer is told each one arrived.' : ''}</>,
+      action: button.checkpoint === 'delivered' ? `📬 Mark ${rows.length} delivered` : `✓ ${button.label} · ${rows.length} orders`,
     })) return;
     if (sending && owed > 0 && !opts.shipment && !await confirmAsk({
       title: `${formatMoney(owed, rows[0]!.currency)} is not paid yet`,
@@ -2463,7 +2603,7 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
       });
       playStepMovie({
         kind: opts.pack ? 'packed' : movieKindFor(button.checkpoint, button.step || button.label),
-        title: opts.pack ? `Packed in one box` : sending ? 'Box dispatched' : stepTitle(button.checkpoint, button.step || button.label),
+        title: opts.pack ? `Packed in one box` : sending ? 'Box dispatched' : button.checkpoint === 'delivered' ? 'Box delivered' : stepTitle(button.checkpoint, button.step || button.label),
         sub: sending && opts.shipment?.awb ? `${rows.length} orders · AWB ${opts.shipment.awb}` : `${rows.length} orders · ${pieces}`,
         items,
       });
@@ -2585,12 +2725,12 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
   /* How many open orders share each box, so a boxed order's card defers to its box. */
   const boxSizes = new Map<string, number>();
   for (const row of shown) {
-    if (row.parcelId && !row.dispatchedAt && !isClosed(row)) boxSizes.set(row.parcelId, (boxSizes.get(row.parcelId) ?? 0) + 1);
+    if (row.parcelId && !isCompleted(row) && !isClosed(row)) boxSizes.set(row.parcelId, (boxSizes.get(row.parcelId) ?? 0) + 1);
   }
   const card = (row: SaleRow, index: number) => (
     <OrderRow
       key={row.id}
-      boxOf={row.parcelId && !row.dispatchedAt ? boxSizes.get(row.parcelId) ?? 0 : 0}
+      boxOf={row.parcelId && !isCompleted(row) ? boxSizes.get(row.parcelId) ?? 0 : 0}
       index={index}
       row={row}
       store={store}
@@ -2599,7 +2739,8 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
       glowing={glowing === row.id}
       busy={busy === row.id}
       needsAnswer={needsAnswer.has(row.id)}
-      onPress={(button, on, shipment) => void press(row, button, on, undefined, shipment)}
+      onPress={(button, on, shipment, asked) => void press(row, button, on, undefined, shipment, asked)}
+      togetherOf={(key) => togetherOf(row, key)}
       onPhotos={(photos) => setData((current) => current && {
         ...current,
         orders: current.orders.map((entry) => (entry.id === row.id ? { ...entry, photos } : entry)),
@@ -3386,15 +3527,18 @@ function stillToGo(row: SaleRow): boolean {
 
 /**
  * What one press can do for a customer's orders as one box: pack the ones
- * waiting to be packed into a single box, and move a packed box on - Dispatch
- * box, on one AWB. Null when there is nothing a box press would add.
+ * waiting to be packed into a single box, move a packed box on - Dispatch
+ * box, on one AWB, then Delivered - and, for orders packed one by one, send
+ * or deliver them together. Null when there is nothing a box press would add.
  */
 function boxPlan(rows: readonly SaleRow[]) {
   const open = rows.filter(stillToGo);
+  /* Still on its way: not delivered yet, whether sent or not. */
+  const live = rows.filter((row) => !isClosed(row) && !isCompleted(row) && !row.canReject && row.status !== 'delivered');
   const next = (row: SaleRow) => nextItemButton(row.serial);
-  /* The packed box: its open orders, and the press they all wait on. */
+  /* The packed box: its live orders, and the press they all wait on - up to Delivered. */
   const parcels = new Map<string, SaleRow[]>();
-  for (const row of open) if (row.parcelId) parcels.set(row.parcelId, [...(parcels.get(row.parcelId) ?? []), row]);
+  for (const row of live) if (row.parcelId) parcels.set(row.parcelId, [...(parcels.get(row.parcelId) ?? []), row]);
   const boxed = [...parcels.values()].sort((a, b) => b.length - a.length)[0] ?? [];
   const boxKey = boxed.length >= 2 ? next(boxed[0]!)?.key ?? null : null;
   const box = boxKey && boxed.every((row) => next(row)?.key === boxKey)
@@ -3404,24 +3548,46 @@ function boxPlan(rows: readonly SaleRow[]) {
   const toPack = open.filter((row) => !row.parcelId && isPackButton(next(row)));
   const waiting = open.filter((row) => !row.parcelId && !toPack.includes(row));
   const pack = toPack.length >= 2 ? { rows: toPack, button: next(toPack[0]!)!, waiting } : null;
-  return box || pack ? { box, pack, open } : null;
+  /* Packed one by one, all ready for the courier: still one box, one AWB. */
+  const toSend = open.filter((row) => !row.parcelId && next(row)?.lastMile === 'dispatched');
+  const send = !pack && toSend.length >= 2 ? { rows: toSend, button: next(toSend[0]!)! } : null;
+  /* Sent one by one, all waiting on Delivered: one press for all of them. */
+  const toDeliver = live.filter((row) => !row.parcelId && next(row)?.lastMile === 'delivered');
+  const deliver = toDeliver.length >= 2 ? { rows: toDeliver, button: next(toDeliver[0]!)! } : null;
+  return box || pack || send || deliver ? { box, pack, send, deliver, open } : null;
 }
 
-/** The customer's box: Pack all, then Dispatch box, each one press for every order in it. */
+/** The customer's box: Pack all, then Dispatch box, then Delivered - each one press for every order in it. */
 function BoxPanel({ rows, buyerName, busy, onBox }: {
   rows: readonly SaleRow[];
   buyerName: string;
   busy: boolean;
   onBox: (rows: SaleRow[], button: CardButton, opts?: { pack?: boolean; shipment?: Shipment }) => void;
 }) {
-  const [shipping, setShipping] = useState<SaleRow[] | null>(null);
+  const [shipping, setShipping] = useState<{ rows: SaleRow[]; pack: boolean } | null>(null);
   const plan = boxPlan(rows);
   if (!plan) return null;
-  const { box, pack } = plan;
+  const { box, pack, send, deliver } = plan;
   const asCard = (button: { key: string; label: string; step: string }): CardButton => ({ checkpoint: button.key, label: button.label, step: button.step });
   const names = (list: readonly SaleRow[]) => list.map((row) => row.itemName).join(' · ');
   const owedOn = (list: readonly SaleRow[], act: 'pack' | 'dispatch') => (
     <OwedAlert act={act} who={buyerName} lines={owedLines(list)} />
+  );
+  /* Money still owed on a row's orders, from the packing stage on: shaking, beside its button. */
+  const due = (list: readonly SaleRow[]) => {
+    const owing = list.filter(dueFromPacking);
+    return owing.length > 0
+      ? <DueChip owedMinor={owing.reduce((sum, row) => sum + row.outstandingMinor, 0)} currency={owing[0]!.currency} many={owing.length} />
+      : null;
+  };
+  const goButton = (list: SaleRow[], icon: ReactNode, label: ReactNode, onClick: () => void) => (
+    <button type="button" className="obox__go" disabled={busy} onClick={onClick}>
+      <span className="obox__n" aria-hidden="true">{busy ? <Spinner size={15} label="Saving" /> : icon}</span>
+      <span className="obox__label">
+        {label}
+        <span className="obox__more"> · {list.length} orders · {pcs(pieceCount(list))}</span>
+      </span>
+    </button>
   );
   return (
     <div className="obox">
@@ -3433,44 +3599,59 @@ function BoxPanel({ rows, buyerName, busy, onBox }: {
               {pack.rows.length === plan.open.length ? 'Every order' : `${pack.rows.length} of ${plan.open.length} orders`} packed together, sent on one AWB.
               {pack.waiting.length > 0 && <> Not ready yet: {names(pack.waiting)}.</>}
             </span>
+            {due(pack.rows)}
           </div>
-          <button type="button" className="obox__go" disabled={busy}
-            onClick={() => onBox(pack.rows, asCard(pack.button), { pack: true })}>
-            <span className="obox__n" aria-hidden="true">{busy ? <Spinner size={15} label="Saving" /> : nextItemNumber(pack.rows[0]!.serial) ?? '📦'}</span>
-            <span className="obox__label">
-              {pack.rows.length === plan.open.length ? 'Pack all' : 'Pack'} {pack.rows.length} orders
-              <span className="obox__more"> · {pcs(pieceCount(pack.rows))}</span>
-            </span>
-          </button>
+          {goButton(pack.rows, nextItemNumber(pack.rows[0]!.serial) ?? '📦',
+            <>{pack.rows.length === plan.open.length ? 'Pack all' : 'Pack'} {pack.rows.length} orders</>,
+            () => onBox(pack.rows, asCard(pack.button), { pack: true }))}
         </div>
       )}
       {box && (
         <div className="obox__row obox__row--box">
           <div className="obox__what">
-            <b>📦 Packed box · {box.rows.length} orders · {pcs(pieceCount(box.rows))}</b>
+            <b>📦 {box.button.lastMile === 'delivered' ? 'Box sent' : 'Packed box'} · {box.rows.length} orders · {pcs(pieceCount(box.rows))}</b>
             <span className="obox__sub">{names(box.rows)}</span>
+            {due(box.rows)}
           </div>
-          <button type="button" className="obox__go" disabled={busy}
-            onClick={() => (box.button.lastMile === 'dispatched'
-              ? setShipping(box.rows)
-              : onBox(box.rows, asCard(box.button)))}>
-            <span className="obox__n" aria-hidden="true">{busy ? <Spinner size={15} label="Saving" /> : nextItemNumber(box.rows[0]!.serial) ?? '📦'}</span>
-            <span className="obox__label">
-              {box.button.lastMile === 'dispatched' ? 'Dispatch box' : `${box.button.label} · box`}
-              <span className="obox__more"> · {box.rows.length} orders · {pcs(pieceCount(box.rows))}</span>
-            </span>
-          </button>
+          {goButton(box.rows, nextItemNumber(box.rows[0]!.serial) ?? '📦',
+            box.button.lastMile === 'dispatched' ? 'Dispatch box' : box.button.lastMile === 'delivered' ? 'Mark box delivered' : `${box.button.label} · box`,
+            () => (box.button.lastMile === 'dispatched'
+              ? setShipping({ rows: box.rows, pack: false })
+              : onBox(box.rows, asCard(box.button))))}
+        </div>
+      )}
+      {send && (
+        <div className="obox__row obox__row--box">
+          <div className="obox__what">
+            <b>🚚 One parcel for {buyerName}</b>
+            <span className="obox__sub">{names(send.rows)} - all ready to go: send them in one box, on one AWB.</span>
+            {due(send.rows)}
+          </div>
+          {goButton(send.rows, '🚚', <>Dispatch {send.rows.length} orders together</>,
+            () => setShipping({ rows: send.rows, pack: true }))}
+        </div>
+      )}
+      {deliver && (
+        <div className="obox__row obox__row--box">
+          <div className="obox__what">
+            <b>📬 Delivered together to {buyerName}</b>
+            <span className="obox__sub">{names(deliver.rows)} - one press for all of them.</span>
+            {due(deliver.rows)}
+          </div>
+          {goButton(deliver.rows, '📬', <>Mark {deliver.rows.length} orders delivered</>,
+            () => onBox(deliver.rows, asCard(deliver.button)))}
         </div>
       )}
       {shipping && (
-        <ShipDialog busy={busy} title="🚚 Dispatch the box" submit={`🚚 Dispatch ${shipping.length} orders · ${pcs(pieceCount(shipping))}`}
-          alert={owedOn(shipping, 'dispatch')}
-          intro={<><b>{shipping.length} orders · {pcs(pieceCount(shipping))}</b> for <b>{buyerName}</b>, in one box. One AWB goes on every order in it.</>}
+        <ShipDialog busy={busy} title="🚚 Dispatch the box" submit={`🚚 Dispatch ${shipping.rows.length} orders · ${pcs(pieceCount(shipping.rows))}`}
+          alert={owedOn(shipping.rows, 'dispatch')}
+          intro={<><b>{shipping.rows.length} orders · {pcs(pieceCount(shipping.rows))}</b> for <b>{buyerName}</b>, in one box. One AWB goes on every order in it.</>}
           onClose={() => setShipping(null)}
           onSave={(shipment) => {
-            const list = shipping;
+            const { rows: list, pack: packing } = shipping;
             setShipping(null);
-            if (box) onBox(list, asCard(box.button), { shipment });
+            const button = packing ? send?.button : box?.button;
+            if (button) onBox(list, asCard(button), { shipment, pack: packing });
           }} />
       )}
     </div>
@@ -3544,6 +3725,7 @@ function CustomerOrders({ customer, shopName, open, needsAnswer, onToggle, busy,
         </div>
         <div className="ocust__total">
           <span className={`badge badge--${tone === 'quiet' ? 'accent' : tone}`}>
+            {pending > 0 && live.some(dueFromPacking) && <DueIcon label="Payment pending at packing" />}{' '}
             {pending <= 0 ? payWord : `${formatTotals(sum((row) => row.outstandingMinor), currency)} due`}
           </span>
           {open && live.length > 0 && (
@@ -4060,7 +4242,7 @@ function OrderMoneyDialog({ row, onClose }: { row: SaleRow; onClose: () => void 
 }
 
 function OrderRow({
-  index, row, store, from, inLot = false, glowing, busy, needsAnswer, onPress, onPhotos, onLotTracking, onFile, onReject,
+  index, row, store, from, inLot = false, glowing, busy, needsAnswer, onPress, togetherOf, onPhotos, onLotTracking, onFile, onReject,
   onCancel, onSettleReceived, onSettleDenied, boxOf = 0,
 }: {
   /** Open orders in the box this one was packed in (0: not in one): the box is pressed, not each order. */
@@ -4078,7 +4260,10 @@ function OrderRow({
   glowing: boolean;
   busy: boolean;
   needsAnswer: boolean;
-  onPress: (button: CardButton, on: boolean, shipment?: Shipment) => void;
+  /** `asked`: the order's own buttons already confirmed it, money owed included - do not ask twice. */
+  onPress: (button: CardButton, on: boolean, shipment?: Shipment, asked?: boolean) => void;
+  /** What an undo of a button takes back with it: the customer's orders pressed together with this one. */
+  togetherOf?: (key: string) => { names: readonly string[]; unpacks: boolean } | null;
   onPhotos: (photos: OrderPhoto[]) => void;
   /** The Lot stop on this card's buttons: opens the lot's Tracking, where the crate is moved. */
   onLotTracking: () => void;
@@ -4156,7 +4341,7 @@ function OrderRow({
           aria-haspopup="dialog" aria-label={`Money for ${row.itemName}: see the breakdown`} onClick={() => setMoneyOpen(true)}>
           <span className="lrow__cell"><small>Total</small><b>{formatMoney(row.totalMinor, row.currency)}</b></span>
           <span className="lrow__cell lrow__cell--paid"><small>Paid</small><b>{formatMoney(Math.min(row.paidMinor, row.totalMinor), row.currency)}</b></span>
-          <span className="lrow__cell lrow__cell--due"><small>Due</small><b>{formatMoney(Math.max(0, row.outstandingMinor), row.currency)}</b></span>
+          <span className="lrow__cell lrow__cell--due"><small>Due</small><b>{dueFromPacking(row) && <DueIcon label="Payment pending" />} {formatMoney(Math.max(0, row.outstandingMinor), row.currency)}</b></span>
           <span className="lrow__bar" aria-hidden="true"><span style={{ width: `${paidShare}%` }} /></span>
           {row.creditMinor > 0 && <span className="ocard__extra lrow__extra">{formatMoney(row.creditMinor, row.currency)} extra</span>}
         </button>
@@ -4216,11 +4401,14 @@ function OrderRow({
               buttons={row.serial}
               busy={busy}
               more={(button) => (isPackButton(button) ? pcs(pieceCount([row])) : null)}
-              held={boxOf > 1 && nextItemButton(row.serial)?.lastMile === 'dispatched' ? `Goes in the box of ${boxOf} - dispatch it above` : null}
+              held={boxOf > 1 && nextItemButton(row.serial)?.lastMile === 'dispatched' ? `Goes in the box of ${boxOf} - dispatch it above`
+                : boxOf > 1 && nextItemButton(row.serial)?.lastMile === 'delivered' ? `Sent in the box of ${boxOf} - mark it delivered above` : null}
+              alertFor={dueFromPacking(row) ? (button) => owedAlertFor([row], button.key, button.label) : undefined}
+              together={togetherOf}
               who={{ itemName: row.itemName, buyerName: row.buyer.name }}
               onItem={(key, on, shipment) => {
                 const button = row.serial!.find((entry) => entry.kind === 'item' && entry.key === key);
-                onPress({ checkpoint: key, label: button?.label ?? key, step: button?.step ?? key }, on, shipment);
+                onPress({ checkpoint: key, label: button?.label ?? key, step: button?.step ?? key }, on, shipment, true);
               }}
               onLot={onLotTracking}
               orderLink={{ to: `/order/${row.id}`, state: linkState }}
@@ -4266,6 +4454,7 @@ function OrderRow({
         paid={formatMoney(Math.min(row.paidMinor, row.totalMinor), row.currency)}
         balance={formatMoney(Math.max(0, row.outstandingMinor), row.currency)}>
         {row.creditMinor > 0 && <span className="ocard__extra">{formatMoney(row.creditMinor, row.currency)} extra</span>}
+        {dueFromPacking(row) && <DueChip owedMinor={row.outstandingMinor} currency={row.currency} />}
       </MoneyLine>
 
       {/* The one line on where it stands. A claimed payment already has its

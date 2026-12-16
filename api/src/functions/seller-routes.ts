@@ -3,7 +3,7 @@ import { STORE_PERMISSIONS, type StorePermission } from '../../../shared/enums.j
 import type { BuyerReversalDetails, Listing, Order, SellerProfile } from '../../../shared/models.js';
 import { awaitingLot, inLot, isDirect, lotIsDone } from '../../../shared/fulfilment.js';
 import { currentStepOf, itemStepOn, lotEndIndex, lotNo, lotNumberFrom, lotOffset, renderStepText, routeOf, type RouteStep, ticksOf } from '../../../shared/routes.js';
-import { cardButtons, holdsLotBack, ladderBeforeLot, serialButtons, withLastMile, withReceivedAs } from '../../../shared/buttons.js';
+import { cardButtons, holdsLotBack, ladderBeforeLot, pressTagsOf, serialButtons, withLastMile, withReceivedAs } from '../../../shared/buttons.js';
 import { accessFor, can, managerEntry, type StoreAccess } from '../../../shared/stores.js';
 import { actionsFor, countsAsSale, disputeSubjects, isCancelledLike, isPlaced, unitsAwaitingCheck } from '../../../shared/orders.js';
 import { creditIsLive, creditLeft, expiresSoon, isExpired, isLowStock, keptCreditMinor, orderMoney, upiProblem } from '../../../shared/payments.js';
@@ -501,6 +501,8 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
       lotNext: lotNextFor(lot),
       /** The route's buttons and the lot's moves, in order - null when not in a lot. */
       serial: serialFor(order, lot),
+      /** The press behind each pressed button: orders sharing one were pressed together, and are undone together. */
+      pressTags: pressTagsOf(order),
       /** The seller's go-ahead that this customer's parcel can ship. */
       readyAt: order.checkpoints?.ready_to_dispatch ?? null,
       /** Reached the destination, so it can be marked Ready to dispatch. */

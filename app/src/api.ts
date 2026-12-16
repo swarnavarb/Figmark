@@ -1201,6 +1201,8 @@ export interface SaleRow {
   lotNext: { to: number; label: string; unchecked: number } | null;
   /** The route's buttons and the lot's moves, one after another, while it rides in a lot. */
   serial: SerialButton[] | null;
+  /** The press behind each pressed button: orders sharing one were pressed together, and are undone together. */
+  pressTags?: Record<string, { id: string; until: string | null }>;
   /** Where it is on its lot's route, counted over every step: index and total. */
   routeStep: { at: number; of: number } | null;
   /** When the seller said this customer's parcel can ship. */

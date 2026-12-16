@@ -681,3 +681,37 @@ export function holdsLotBack(
   }
   return null;
 }
+
+/* ── Presses made for several orders at once ──────────────────────────── */
+
+/**
+ * The press behind each button an order has pressed: the `undoId` of the
+ * latest event that ticked it. One press for a customer's box writes the same
+ * id on every order in it, so two orders whose button carries the same id
+ * were pressed together - and are taken back together.
+ */
+export function pressTagsOf(order: {
+  stageHistory?: readonly { tick?: string; undoId?: string; undoUntil?: string }[] | null;
+}): Record<string, { id: string; until: string | null }> {
+  const out: Record<string, { id: string; until: string | null }> = {};
+  for (const event of order.stageHistory ?? []) {
+    if (event.tick && event.undoId) out[event.tick] = { id: event.undoId, until: event.undoUntil ?? null };
+  }
+  return out;
+}
+
+/**
+ * The others pressed together with this order on `key`, still pressed there:
+ * those a take-back of it takes back too. Empty when it was pressed alone.
+ */
+export function pressedWith<T>(
+  key: string,
+  mine: Record<string, { id: string } | undefined> | null | undefined,
+  others: readonly T[],
+  tagsOf: (other: T) => Record<string, { id: string } | undefined> | null | undefined,
+  stillPressed: (other: T) => boolean,
+): T[] {
+  const id = mine?.[key]?.id;
+  if (!id) return [];
+  return others.filter((other) => tagsOf(other)?.[key]?.id === id && stillPressed(other));
+}
