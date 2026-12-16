@@ -303,7 +303,7 @@ export function PurchasesPage() {
                 ))}
               </div>
               {uncollected && (
-                <Link to="/me?tab=collection" className="btn btn--quiet btn--block">🎁 Add them to your collection</Link>
+                <Link to="/me?tab=collection#ready" className="btn btn--quiet btn--block">🎁 Add them to your collection</Link>
               )}
             </section>
           )}

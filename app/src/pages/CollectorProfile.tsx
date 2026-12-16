@@ -507,7 +507,7 @@ export function PurchasedCollection({ userId, isMe, owner = null }: {
       </p>
 
       {isMe && candidates.length > 0 && (
-        <section className="qready">
+        <section className="qready" id="ready">
           <div className="qpanel__head">
             <h3><Glyph name="gift" size={15} /> Ready to add · {candidates.length}</h3>
           </div>
