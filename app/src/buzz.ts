@@ -15,16 +15,38 @@ const SHORT: Record<BuzzTone, string> = { loved: 'Loved', warm: 'Liked', mixed: 
 /** Owners' star reviews of the product, off its Product DNA: an average out of 5 and how many. */
 export interface OwnerReviews { average: number | null; count: number }
 
+/** What an item's mood is read from. Only views and saves are needed; the rest sharpen it. */
+export interface BuzzSignals {
+  views: number;
+  saves: number;
+  /** Units sold. */
+  sold?: number;
+  /** People waiting on a restock alert. */
+  wanting?: number;
+  /** Emoji reactions on the item's comments. */
+  reactions?: Partial<Record<ReactionKind, number>>;
+  reviews?: OwnerReviews | null;
+}
+
+/** Feedback (reactions and reviews) it takes before the mood is read from it. */
+const FEEDBACK_ENOUGH = 3;
+/** Views and saves it takes before the share of viewers who save it says anything. */
+const BEHAVIOUR_VIEWS = 20;
+const BEHAVIOUR_SAVES = 3;
+
 /**
- * One word for how an item is landing: from the reactions on its comments and
- * the owners' reviews on its Product DNA when there are enough to say, else
- * from how many who looked went on to save it.
+ * One word for how an item is landing, read two ways:
  *
- * Only an average comes with the reviews, so each counts as part warm: 5 stars
- * fully, 4 three-quarters, 3 half, 1 not at all.
+ * - From what people said: reactions on its comments and owners' reviews on its
+ *   Product DNA, once there are enough. Only an average comes with the reviews,
+ *   so each counts as part warm: 5 stars fully, 4 three-quarters, 3 half, 1 not at all.
+ * - From what people did, when too few have said anything: the share of
+ *   viewers who saved it. Doing tells warmth but not dislike, so this way says
+ *   Loved or Liked and never Mixed.
+ *
+ * Sales and restock waits say In demand; looks alone say Trending.
  */
-export function buzzOf(views: number, saves: number, reactions: Partial<Record<ReactionKind, number>>, wanting = 0,
-  reviews: OwnerReviews | null = null) {
+export function buzzOf({ views, saves, sold = 0, wanting = 0, reactions = {}, reviews = null }: BuzzSignals) {
   const reviewed = reviews?.average != null ? reviews.count : 0;
   const reviewWarmth = reviewed ? Math.min(1, Math.max(0, (reviews!.average! - 1) / 4)) : 0;
   const reacted = REACTIONS.reduce((sum, kind) => sum + (reactions[kind] ?? 0), 0);
@@ -32,18 +54,23 @@ export function buzzOf(views: number, saves: number, reactions: Partial<Record<R
   const warm = REACTIONS.reduce((sum, kind) => sum + (WARM.has(kind) ? reactions[kind] ?? 0 : 0), 0) + reviewed * reviewWarmth;
   const top = REACTIONS.map((kind) => ({ kind, count: reactions[kind] ?? 0 }))
     .filter((entry) => entry.count > 0).sort((a, b) => b.count - a.count).slice(0, 3).map((entry) => entry.kind);
-  const keen = saves + wanting;
+  const saveRate = saves / Math.max(views, 1);
   let tone: BuzzTone;
   let label: string;
-  if (total >= 3) {
+  let basis: 'feedback' | 'behaviour' | 'none' = 'none';
+  if (total >= FEEDBACK_ENOUGH) {
     const share = warm / total;
     [tone, label] = share >= 0.8 ? ['loved', 'Loved'] : share >= 0.6 ? ['warm', 'Liked'] : ['mixed', 'Mixed'];
-  } else if (keen >= 3 && keen / Math.max(views, 1) >= 0.08) {
+    basis = 'feedback';
+  } else if (views >= BEHAVIOUR_VIEWS && saves >= BEHAVIOUR_SAVES && saveRate >= 0.08) {
+    [tone, label] = saveRate >= 0.15 ? ['loved', 'Loved'] : ['warm', 'Liked'];
+    basis = 'behaviour';
+  } else if (sold + wanting >= 3) {
     [tone, label] = ['hot', 'In demand'];
-  } else if (views >= 20 || keen > 0 || total > 0) {
+  } else if (views >= BEHAVIOUR_VIEWS || saves + wanting + sold > 0 || total > 0) {
     [tone, label] = ['trending', 'Trending'];
   } else {
     [tone, label] = ['new', 'Just listed'];
   }
-  return { tone, label, short: SHORT[tone], top, total, reacted, reviewed };
+  return { tone, label, short: SHORT[tone], top, total, reacted, reviewed, basis, saveRate };
 }

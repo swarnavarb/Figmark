@@ -6341,7 +6341,6 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 .qbuzz--hot .qbuzz__mood, .qbuzz--warm .qbuzz__mood { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
 .qbuzz--loved .qbuzz__mood { color: #FF7AB0; background: rgba(255, 77, 141, 0.14); }
 .qbuzz--mixed .qbuzz__mood { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
-.qbuzz--new .qbuzz__mood { color: var(--lime); background: color-mix(in srgb, var(--lime) 12%, transparent); }
 .qloot__foot {
   font-size: var(--t-2xs);
   margin-top: 3px; padding-top: var(--s2); border-top: 1px dashed rgba(255, 255, 255, 0.09);

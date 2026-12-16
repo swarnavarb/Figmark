@@ -1760,7 +1760,7 @@ function OfferDialog({ priceMinor, currency, shop, onClose, onSend }: {
 
 /** Views, saves and talk under an item, with the mood they add up to. */
 function ListingBuzz({ listing, reactions, comments, wanting = 0, reviews = null }: {
-  listing: Pick<Listing, 'viewCount' | 'likeCount'>;
+  listing: Pick<Listing, 'viewCount' | 'likeCount' | 'soldCount'>;
   reactions: Partial<Record<ReactionKind, number>>;
   comments: number;
   wanting?: number;
@@ -1768,19 +1768,31 @@ function ListingBuzz({ listing, reactions, comments, wanting = 0, reviews = null
 }) {
   const views = listing.viewCount ?? 0;
   const saves = listing.likeCount ?? 0;
-  const buzz = buzzOf(views, saves, reactions, wanting, reviews);
+  const buzz = buzzOf({ views, saves, sold: listing.soldCount ?? 0, wanting, reactions, reviews });
   const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`;
   return (
-    <div className={`lbuzz lbuzz--${buzz.tone}`} aria-label={`${plural(views, 'view')}, ${plural(saves, 'save')}, ${buzz.label}`}>
+    <div className={`lbuzz lbuzz--${buzz.tone}`}
+      aria-label={[plural(views, 'view'), plural(saves, 'save'), ...(buzz.tone === 'new' ? [] : [buzz.label])].join(', ')}>
       <span className="lbuzz__stat"><Svg name="eye" size={14} />{plural(views, 'view')}</span>
       <span className="lbuzz__stat"><Svg name="heart" size={14} />{plural(saves, 'save')}</span>
       {comments > 0 && <span className="lbuzz__stat"><Svg name="chat" size={14} />{plural(comments, 'comment')}</span>}
-      <span className="lbuzz__mood" title={buzz.total
-        ? `From ${[buzz.reacted && `${plural(buzz.reacted, 'reaction')} on comments`, buzz.reviewed && `${plural(buzz.reviewed, 'owner review')} on its Product DNA`].filter(Boolean).join(' and ')}`
-        : 'From views and saves'}>
-        {buzz.top.length > 0 && <span className="lbuzz__emoji" aria-hidden="true">{buzz.top.map((kind) => REACTION_META[kind].emoji).join('')}</span>}
-        {buzz.label}
-      </span>
+      {/* Nothing to read a mood from yet: the counts say it, without a "Just listed" to add. */}
+      {buzz.tone !== 'new' && (
+        <span className="lbuzz__mood" title={moodSource(buzz, plural)}>
+          {buzz.top.length > 0 && <span className="lbuzz__emoji" aria-hidden="true">{buzz.top.map((kind) => REACTION_META[kind].emoji).join('')}</span>}
+          {buzz.label}
+        </span>
+      )}
     </div>
   );
+}
+
+/** Where the mood word came from, for a long press on it. */
+function moodSource(buzz: ReturnType<typeof buzzOf>, plural: (n: number, one: string) => string): string {
+  if (buzz.basis === 'feedback') {
+    return `From ${[buzz.reacted && `${plural(buzz.reacted, 'reaction')} on comments`,
+      buzz.reviewed && `${plural(buzz.reviewed, 'owner review')} on its Product DNA`].filter(Boolean).join(' and ')}`;
+  }
+  if (buzz.basis === 'behaviour') return `${Math.round(buzz.saveRate * 100)}% of people who looked saved it`;
+  return buzz.tone === 'hot' ? 'From sales and people waiting for a restock' : 'From views and saves';
 }
