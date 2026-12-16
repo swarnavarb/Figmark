@@ -2961,6 +2961,11 @@ await check('a customer\'s orders pack into one box and go out on one AWB, all o
   try { arrived = await batch({ checkpoint: 'delivered', on: true }); } finally { process.env.FIGMARK_UNDO_WINDOW_MS = '0'; }
   assert.equal(arrived.status, 200, JSON.stringify(arrived.jsonBody));
   for (const id of ids) assert.equal((await repository.getOrder(id)).status, 'delivered');
+  // The box tells its buyer once, about both orders in it.
+  const told = (await repository.listNotifications('usr_gadgetgrid', 60)).filter((row) => row.kind === 'order_delivered');
+  assert.equal(told.length, 1, JSON.stringify(told.map((row) => row.title)));
+  assert.match(told[0].title, /2 orders .* were delivered/);
+  assert.equal(told[0].link, '/purchases');
 
   // Taken back together, inside its minutes: both go back, as if never pressed.
   const back = await batch({ checkpoint: 'delivered', on: false, undoOf: arrived.jsonBody.undo.id });
@@ -2979,6 +2984,44 @@ await check('a customer\'s orders pack into one box and go out on one AWB, all o
     assert.equal(order.checkpoints.dispatched ?? null, null);
     assert.equal(order.parcelId, packed.jsonBody.parcelId);
   }
+});
+
+await check('a box delivered inside a lot asks its buyer about every order in it', async () => {
+  const repository = await getRepository();
+  const base = await repository.getOrder('ord_2004');
+  const lot = (await repository.listLots({ sellerId: base.sellerId })).find((entry) => entry.status !== 'cancelled');
+  assert.ok(lot, 'a lot to put them in');
+  const make = (id) => repository.createOrder({
+    ...base, id, buyerId: 'usr_tokyoline', lotId: lot.id, status: 'shipped', paymentStatus: 'paid',
+    checkpoints: { dispatched: new Date().toISOString() }, stageHistory: [...base.stageHistory],
+    hold: { ...base.hold, state: 'none', autoReleaseAt: null }, protection: null, shipTo: null,
+    parcelId: 'pcl_lotbox', shipment: { courier: 'Delhivery', awb: 'L-1' }, receivedAt: null, trustCountedAt: null,
+  });
+  await make('ord_lotbox_a');
+  await make('ord_lotbox_b');
+  const ids = ['ord_lotbox_a', 'ord_lotbox_b'];
+  process.env.FIGMARK_UNDO_WINDOW_MS = String(3 * 60 * 1000);
+  let arrived;
+  try {
+    arrived = await setCheckpoints(req({ headers: auth, body: { orderIds: ids, together: true, checkpoint: 'delivered', on: true } }), ctx);
+  } finally { process.env.FIGMARK_UNDO_WINDOW_MS = '0'; }
+  assert.equal(arrived.status, 200, JSON.stringify(arrived.jsonBody));
+  for (const id of ids) assert.equal((await repository.getOrder(id)).status, 'delivered');
+  const told = (await repository.listNotifications('usr_tokyoline', 60)).filter((row) => row.kind === 'order_delivered');
+  assert.equal(told.length, 1, JSON.stringify(told.map((row) => row.title)));
+  assert.match(told[0].title, /2 orders .* were delivered/);
+
+  // A failed write is tried again rather than dropped: the buyer is still told.
+  const save = repository.saveNotification.bind(repository);
+  let failures = 1;
+  repository.saveNotification = async (row) => { if (failures-- > 0) throw Object.assign(new Error('busy'), { code: 429 }); return save(row); };
+  try {
+    await make('ord_lotbox_c');
+    const one = await setCheckpoint(req({ headers: auth, params: { id: 'ord_lotbox_c' }, body: { checkpoint: 'delivered', on: true } }), ctx);
+    assert.equal(one.status, 200, JSON.stringify(one.jsonBody));
+  } finally { repository.saveNotification = save; }
+  const after = (await repository.listNotifications('usr_tokyoline', 60)).filter((row) => row.kind === 'order_delivered');
+  assert.ok(after.some((row) => row.link === '/order/ord_lotbox_c'), 'told after a refused write');
 });
 
 await check('"Not received yet" tells the shop how long it has been and keeps the order open five more days', async () => {
