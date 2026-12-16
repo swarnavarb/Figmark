@@ -22,6 +22,7 @@
 .ptrust--warn { color: var(--warn); }
 .ptrust--low { color: #F87171; }
 .ptrust--none { color: var(--text-faint); }
+.ptrust--new { color: var(--lime, #C6FF3D); }
 .earnedtag { border-color: var(--ok); color: var(--ok); background: var(--ok-soft); cursor: default; }
 .storefront--shop .storefront__avatar {
   width: 76px; height: 76px; border-radius: var(--r-xl);

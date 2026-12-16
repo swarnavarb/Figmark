@@ -227,7 +227,10 @@ function Storefront({ data, isMe, onFollow, reload, onPulse }: {
           <FollowCounts userId={data.sellerId} followerCount={data.followerCount} isStore />
           <span className="pstat"><b>{data.counts.onSale}</b><small>live</small></span>
           <span className="pstat"><b>{data.counts.sold}</b><small>sold out</small></span>
-          <span className="pstat"><b className={`ptrust ptrust--${trustTone(data.trustScore)}`}>{data.trustScore ?? '—'}</b><small>trust</small></span>
+          {/* A shop nobody has rated yet is new, not a shop scoring nought. */}
+          {data.rating.count === 0 || !data.trustScore
+            ? <span className="pstat" title="Trust starts once buyers rate this shop"><b className="ptrust--new">New</b><small>trust</small></span>
+            : <span className="pstat"><b className={`ptrust ptrust--${trustTone(data.trustScore)}`}>{data.trustScore}</b><small>trust</small></span>}
         </div>
 
         {/* Earned, not typed: read off the shop's orders. */}
