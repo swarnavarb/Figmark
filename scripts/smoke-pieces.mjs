@@ -20,6 +20,7 @@ const { verifiedSignup } = await import('./verified-signup.mjs');
 const signup = verifiedSignup(rawSignup);
 const { createListingRoute: createListing, createOrderRoute: openCheckout, listingDetailRoute: listingDetail } = await import(new URL('catalog-routes.js', fns));
 const { placeOrder } = await import(new URL('placement.js', fns));
+const { costsRoute, saveOrderCostsBatchRoute } = await import(new URL('pro-routes.js', fns));
 const { orderFeeLine } = await import(new URL('api/src/billing.js', dist));
 const { getRepository } = await import(new URL('api/src/data/index.js', dist));
 const P = await import(new URL('shared/pieces.js', dist));
@@ -127,6 +128,24 @@ await check('placing it crosses those pieces out, and the price moves to what is
   assert.equal(after.priceMinor, 3_00_000, 'from the cheapest piece still for sale');
   assert.ok(after.pieces.find((piece) => piece.id === pieces[0].id).soldAt);
   assert.equal(after.status, 'active');
+});
+
+await check('the profit book lists each piece of the order on its own line, costed apart', async () => {
+  const book = async () => (await costsRoute(req({ headers: shop }), ctx)).jsonBody.rows.filter((row) => row.orderId === first.id);
+  const lines = await book();
+  assert.deepEqual(lines.map((row) => row.itemName), ['Wasp', 'Morbius']);
+  assert.deepEqual(lines.map((row) => row.unitPriceMinor), [1_85_000, 2_50_000]);
+  assert.equal(lines[0].rowId, `${first.id}~${pieces[0].id}`);
+  assert.equal(lines.reduce((sum, row) => sum + row.paidMinor + row.pendingMinor, 0), lines.reduce((sum, row) => sum + row.totalMinor, 0));
+  const steps = [{ id: 'item', label: 'Item price', amountMinor: 90_000 }];
+  const saved = await saveOrderCostsBatchRoute(req({ headers: shop, body: { changes: [{ orderId: first.id, pieceId: pieces[2].id, steps }] } }), ctx);
+  assert.equal(saved.status, 200, JSON.stringify(saved.jsonBody));
+  const after = await book();
+  assert.equal(after[1].own, true);
+  assert.equal(after[1].steps[0].amountMinor, 90_000);
+  assert.deepEqual(after[0].steps, [], 'the other piece keeps none');
+  const whole = await saveOrderCostsBatchRoute(req({ headers: shop, body: { changes: [{ orderId: first.id, steps }] } }), ctx);
+  assert.equal(whole.status, 404, 'an order of several pieces is saved a piece at a time');
 });
 
 await check('nobody else sees which order holds a piece', async () => {

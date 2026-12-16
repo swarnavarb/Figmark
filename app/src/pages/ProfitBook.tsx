@@ -15,6 +15,7 @@ import { DueIcon } from '../components/ShipDialog';
 import { ErrorNotice, Modal, PersonLink, Tile } from '../components/ui';
 
 import { Select } from '../components/Select';
+import { InfoTip } from '../components/InfoTip';
 import { scrollToTopOf } from '../components/ScrollManager';
 
 /**
@@ -64,6 +65,8 @@ export function bookTotals(rows: BookRow[]): BookTotals {
   const totals: BookTotals = {
     salesMinor: 0, costMinor: 0, profitMinor: 0, pendingMinor: 0, sentUnpaidMinor: 0, sentUnpaid: 0, writtenOffMinor: 0, uncosted: 0,
   };
+  // An order of several pieces is several lines, and still one order sent out.
+  const sentOrders = new Set<string>();
   for (const row of rows) {
     const writtenOff = row.writtenOffMinor ?? 0;
     totals.salesMinor += salesOf(row);
@@ -71,7 +74,7 @@ export function bookTotals(rows: BookRow[]): BookTotals {
     totals.writtenOffMinor += writtenOff;
     if (row.sentAt && row.pendingMinor > 0) {
       totals.sentUnpaidMinor += row.pendingMinor;
-      totals.sentUnpaid += 1;
+      sentOrders.add(row.orderId);
     }
     if (!costed(row)) {
       totals.uncosted += 1;
@@ -81,6 +84,7 @@ export function bookTotals(rows: BookRow[]): BookTotals {
     /* Money the seller closed the order without: the goods went, the money never will. */
     totals.profitMinor += salesOf(row) - costOf(row) - writtenOff;
   }
+  totals.sentUnpaid = sentOrders.size;
   return totals;
 }
 
@@ -119,10 +123,10 @@ export function ProfitBook({ shop, data, reload }: { shop?: string; data: CostsR
 
   const lot = lotId ? data.lots.find((entry) => entry.id === lotId) ?? null : null;
   const scope = lot ? inLots.filter((row) => row.lotId === lot.id) : tab === 'lots' ? inLots : inHand;
-  const change = (next: BookRow) => setRows((now) => now.map((row) => (row.orderId === next.orderId ? next : row)));
+  const change = (next: BookRow) => setRows((now) => now.map((row) => (row.rowId === next.rowId ? next : row)));
   /** An item's own costs saved: every order of it without costs of its own counts them now, in every lot. */
   const itemCosts = (listingId: string, sheet: ItemCostSheet | null) => {
-    setRows((now) => now.map((row) => (row.listingId === listingId && !row.own
+    setRows((now) => now.map((row) => (row.listingId === listingId && !row.own && !row.pieceId
       ? { ...row, steps: sheet?.steps ?? [], templateId: sheet?.templateId ?? null, templateName: sheet?.templateName ?? null }
       : row)));
     setSheets((now) => now.map((item) => (item.listingId === listingId
@@ -194,8 +198,8 @@ function Totals({ rows }: { rows: BookRow[] }) {
       )}
       {totals.uncosted > 0 && (
         <p className="faint">
-          {plural(totals.uncosted, 'order')} {totals.uncosted === 1 ? 'has' : 'have'} no costs yet, so no profit is counted on
-          {totals.uncosted === 1 ? ' it' : ' them'}. Add the item’s detailed costs below, or type the cost price into the sheet.
+          {plural(totals.uncosted, 'item')} {totals.uncosted === 1 ? 'has' : 'have'} no cost yet, so no profit is counted on
+          {totals.uncosted === 1 ? ' it' : ' them'}. Tap ＋ Add cost on the item below, or type the cost price into the sheet.
         </p>
       )}
     </>
@@ -563,7 +567,7 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
   // Deleting a column with costs in it asks once, on the button itself.
   const [dropping, setDropping] = useState<string | null>(null);
   const [showColumns, setShowColumns] = useState(false);
-  const [editing, setEditing] = useState<{ orderId: string; column: Column } | null>(null);
+  const [editing, setEditing] = useState<{ rowId: string; column: Column } | null>(null);
   const [split, setSplit] = useState<Split | null>(null);
   const [templates, setTemplates] = useState<{ list: Source[]; main: Source }>({ list: [], main: STARTER });
   const [failed, setFailed] = useState<string | null>(null);
@@ -583,7 +587,7 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
   /** The columns one customer's orders have, in their calculators' order - and no one else's. */
   const partsOf = (list: BookRow[]) => partsFor(columnsFor(list, extra), list, tones, currencies).filter((part) => !hidden.includes(part.key));
   // Which calculator each order's sums come from, named where a sheet mixes them.
-  const sourceNames = useMemo(() => new Map(rows.map((row) => [row.orderId, row.templateId
+  const sourceNames = useMemo(() => new Map(rows.map((row) => [row.rowId, row.templateId
     ? templates.list.find((entry) => entry.id === row.templateId)?.name ?? row.templateName ?? 'Another calculator'
     : templates.main.name])), [rows, templates]);
   const mixed = new Set(sourceNames.values()).size > 1;
@@ -649,7 +653,7 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
     const paid = Number(split.amount.replace(/[,\s]/g, ''));
     if (!part || !(paid > 0) || !Number.isFinite(paid)) return [];
     // Only orders whose calculator has this field, in this currency: a $ payment is not shared over a yen order.
-    const chosen = split.base.filter((row) => split.picked.includes(row.orderId) && fits(row, part));
+    const chosen = split.base.filter((row) => split.picked.includes(row.rowId) && fits(row, part));
     // Shared by what each was worth in that field; equally per unit when none has a value yet.
     const worth = (row: BookRow) => (partValue(stepIn(row, part.column), part) ?? 0) * row.quantity;
     const total = chosen.reduce((sum, row) => sum + worth(row), 0);
@@ -669,8 +673,8 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
   // As the amount is typed, the sheet and every sum on it follow - saved on Done.
   useEffect(() => {
     if (!split) return;
-    const after = new Map(splitChanges.map((change) => [change.after.orderId, change.after]));
-    for (const row of split.base) onChange(after.get(row.orderId) ?? row);
+    const after = new Map(splitChanges.map((change) => [change.after.rowId, change.after]));
+    for (const row of split.base) onChange(after.get(row.rowId) ?? row);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [splitChanges]);
 
@@ -683,12 +687,13 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
     try {
       const saved = await api.saveOrderCostsBatch(changes.map((change) => ({
         orderId: change.before.orderId,
+        ...(change.before.pieceId ? { pieceId: change.before.pieceId } : {}),
         ...(change.steps !== undefined ? { steps: change.steps } : {}),
         ...(change.book !== undefined ? { book: change.book } : {}),
       })), shop);
-      const byId = new Map(saved.rows.map((row) => [row.orderId, row]));
+      const byId = new Map(saved.rows.map((row) => [row.rowId, row]));
       for (const { after } of changes) {
-        const answer = byId.get(after.orderId);
+        const answer = byId.get(after.rowId);
         if (answer) {
           onChange({ ...after, steps: answer.steps, own: answer.own, quantity: answer.quantity, unitPriceMinor: answer.unitPriceMinor });
         }
@@ -720,7 +725,7 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
     setHidden(last.hidden);
     setDropping(null);
     void push(last.rows.map((was) => ({
-      before: rows.find((row) => row.orderId === was.orderId) ?? was,
+      before: rows.find((row) => row.rowId === was.rowId) ?? was,
       after: was,
       // An order that had the item's costs goes back to them, not to a copy.
       steps: was.own ? was.steps : null,
@@ -836,7 +841,7 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
     setDropping(null);
     const first = parts.find((part) => part.kind === 'paid') ?? parts.find((part) => part.kind === 'amount')
       ?? parts.find((part) => part.column.key === ITEM_PRICE.key)!;
-    setSplit({ partKey: first.key, amount: '', picked: rows.map((row) => row.orderId), base: rows });
+    setSplit({ partKey: first.key, amount: '', picked: rows.map((row) => row.rowId), base: rows });
   }
 
   function closeSplit(keep: boolean) {
@@ -872,16 +877,14 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
 
   const owing = groups.filter((group) => group.totals.pendingMinor > 0);
   // Items sold with no costs at all, once each - newest order's row stands for the item.
-  const uncostedItems = [...new Map(rows.filter((row) => !costed(row)).map((row) => [row.listingId, row])).values()];
-  const uncostedOrders = rows.filter((row) => !costed(row)).length;
   const sheetOf = (listingId: string) => sheets.find((item) => item.listingId === listingId);
   const costingSheet = costing ? sheetOf(costing.listingId) : undefined;
   const hiddenCount = parts.filter((part) => hidden.includes(part.key)).length;
   const last = history[history.length - 1];
   const splitPart = split ? splitParts.find((part) => part.key === split.partKey) : undefined;
   // Ticked orders from a calculator without that field: left out of the split, and said so.
-  const outside = split && splitPart ? split.base.filter((row) => split.picked.includes(row.orderId) && !fits(row, splitPart)).length : 0;
-  const editRow = editing ? rows.find((row) => row.orderId === editing.orderId) : undefined;
+  const outside = split && splitPart ? split.base.filter((row) => split.picked.includes(row.rowId) && !fits(row, splitPart)).length : 0;
+  const editRow = editing ? rows.find((row) => row.rowId === editing.rowId) : undefined;
   // The rupees of costs shown abroad: what "only what is paid" folds away.
   const conversions = parts.filter((part) => part.kind === 'inr' && parts.some((other) => other.column === part.column && other.kind !== 'inr'));
 
@@ -933,6 +936,15 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
           </form>
         )}
         <button type="button" className="btn btn--quiet btn--sm" onClick={download}>⬇ CSV</button>
+        <InfoTip label="How this sheet works">
+          <ul className="pbook__help">
+            <li>Each number is the cost for one piece, for that order only.</li>
+            <li>Changes save when you tap out of a box. Enter goes to the box below.</li>
+            <li>Tap ƒx to see how a cost is worked out.</li>
+            <li>Type a cost price or a profit and the item price changes to fit.</li>
+            <li>Changing the quantity or selling price here only changes this sheet. The buyer’s order stays the same.</li>
+          </ul>
+        </InfoTip>
       </div>
 
       {showColumns && (
@@ -990,30 +1002,6 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
           </div>
         </form>
       )}
-
-      {uncostedItems.length > 0 && !split && (
-        <section className="notice notice--info pbook__nocost">
-          <span>
-            <b>Add what {uncostedItems.length === 1 ? 'this item' : 'these items'} cost you.</b>{' '}
-            {plural(uncostedOrders, 'order')} {uncostedOrders === 1 ? 'has' : 'have'} no cost yet, so no profit is counted.
-            Add each item’s detailed costs - from a calculator, step by step, as when listing it - and every order of it counts them.
-          </span>
-          <span className="pbook__nocostlist">
-            {uncostedItems.map((row) => (
-              <button key={row.listingId} type="button" className="btn btn--ghost btn--sm" onClick={() => setCosting(row)}>
-                ＋ {row.itemName}
-              </button>
-            ))}
-          </span>
-        </section>
-      )}
-
-      <p className="faint pbook__hint">
-        Per unit, for that order only - saved as you leave a cell, Enter moves down. Each cost as its calculator line works it
-        out, in its own colour; ƒx shows the sums and every number in them. Type a cost price or a profit and the item price
-        moves to match. A changed quantity or selling price is the book’s only - the buyer’s order stays as it is. The
-        calculator itself never changes.
-      </p>
 
       {hiddenCount > 0 && (
         <p className="notice notice--info pbook__hiddennote">
@@ -1076,26 +1064,26 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
                 <tbody>
                   {group.rows.map((row) => {
                     const profit = salesOf(row) - costOf(row);
-                    const picked = split?.picked.includes(row.orderId) ?? false;
+                    const picked = split?.picked.includes(row.rowId) ?? false;
                     return (
-                      <tr key={row.orderId} className={picked ? 'is-picked' : undefined}>
+                      <tr key={row.rowId} className={picked ? 'is-picked' : undefined}>
                         <td className="pbook__item">
                           {split && (
                             <input type="checkbox" className="pbook__pick" checked={picked} aria-label={`Include ${row.itemName}`}
                               onChange={() => setSplit({
                                 ...split,
-                                picked: picked ? split.picked.filter((id) => id !== row.orderId) : [...split.picked, row.orderId],
+                                picked: picked ? split.picked.filter((id) => id !== row.rowId) : [...split.picked, row.rowId],
                               })} />
                           )}
                           <Link to={`/listing/${row.listingId}`}>{row.itemName}</Link>
-                          {mixed && <small className="pbook__calc">{sourceNames.get(row.orderId)}</small>}
+                          {mixed && <small className="pbook__calc">{sourceNames.get(row.rowId)}</small>}
                           {!costed(row) && !split && (
-                            <button type="button" className="pbook__addcost" title="Add this item’s detailed costs, as when listing it"
-                              onClick={() => setCosting(row)}>
+                            <button type="button" className="pbook__addcost" title="Add what this item cost you"
+                              onClick={() => (row.pieceId ? setEditing({ rowId: row.rowId, column: ITEM_PRICE }) : setCosting(row))}>
                               ＋ Add cost
                             </button>
                           )}
-                          {row.own && !split && (
+                          {row.own && !row.pieceId && !split && (
                             <button type="button" className="pbook__reset" title="Use the item’s costs again"
                               onClick={() => void commit(`reset ${row.itemName}`, [{ before: row, after: row, steps: null }])}>
                               ↺ item costs
@@ -1129,7 +1117,7 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
                               {part.kind === 'inr' && (
                                 <button type="button" className={`pbook__fx${step?.formula ? ' has-formula' : ''}`}
                                   title="How this is worked out" disabled={Boolean(split)}
-                                  onClick={() => setEditing({ orderId: row.orderId, column: part.column })}>ƒx</button>
+                                  onClick={() => setEditing({ rowId: row.rowId, column: part.column })}>ƒx</button>
                               )}
                             </td>
                           );
@@ -1139,7 +1127,7 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
                             disabled={Boolean(split)} onCommit={(value) => typeCost(row, value)} />
                           <button type="button" className={`pbook__fx${stepIn(row, ITEM_PRICE)?.formula ? ' has-formula' : ''}`}
                             title="How the item price is worked out" disabled={Boolean(split)}
-                            onClick={() => setEditing({ orderId: row.orderId, column: ITEM_PRICE })}>ƒx</button>
+                            onClick={() => setEditing({ rowId: row.rowId, column: ITEM_PRICE })}>ƒx</button>
                         </td>
                         <td className={`pbook__cell${costed(row) && profit < 0 ? ' is-loss' : ''}`}>
                           <NumberCell value={costed(row) ? profit / 100 : null} label={`Profit for ${row.itemName}`} column="profit"
