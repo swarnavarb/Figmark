@@ -2251,6 +2251,16 @@ export interface Order extends BaseDocument {
    */
   receivedAt?: string | null;
   /**
+   * Each time the buyer said "Not received yet": when, and how many days it
+   * had been since dispatch. Each one pushes the auto-close back
+   * (NOT_RECEIVED_EXTRA_DAYS) and tells the seller.
+   */
+  notReceived?: { at: string; daysSinceDispatch: number }[];
+  /** Days "Not received yet" added to an order with nothing held: its auto-close after delivery moves back by these. */
+  closeExtraDays?: number;
+  /** The last "closes in N days" reminder sent to the buyer, so it goes once a day. */
+  closeRemindedAt?: string | null;
+  /**
    * When each physical checkpoint was ticked for this one item.
    *
    * A timestamp rather than a boolean, so "is it in the China warehouse" and
@@ -3581,6 +3591,10 @@ export type NotificationKind =
 
   /** One item reached its buyer - the step after a lot is unpacked. */
   | 'order_delivered'
+  /** The buyer says the parcel has not reached them yet: told to the shop, with how long it has been. */
+  | 'order_not_received'
+  /** The order closes on its own in a few days: the buyer is asked whether it arrived. */
+  | 'order_closing'
   /** The shop asked the buyer to confirm the delivery address, or the buyer confirmed it. */
   | 'address_check'
   /** A held payment went to the seller: confirmed by the buyer, or on its own. */

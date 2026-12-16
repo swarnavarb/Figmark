@@ -1806,6 +1806,19 @@ export class CosmosRepository implements Repository {
     return resources.filter(isPlaced);
   }
 
+  /* Cross-partition, read once a day by the closing reminders: delivered and
+     still waiting on the buyer - the held ones, and those with nothing held
+     the buyer has not confirmed. */
+  async listOrdersAwaitingBuyerWord(): Promise<Order[]> {
+    const { resources } = await this.container('orders')
+      .items.query<Order>({
+        query: "SELECT * FROM c WHERE c.status = 'delivered' AND (NOT IS_DEFINED(c.receivedAt) OR IS_NULL(c.receivedAt))"
+          + " AND (c.hold.state = 'held' OR (c.hold.state = 'none' AND (NOT IS_DEFINED(c.trustCountedAt) OR IS_NULL(c.trustCountedAt))))",
+      })
+      .fetchAll();
+    return resources.filter(isPlaced);
+  }
+
   async listPosts(channelId: string, limit = 50): Promise<Post[]> {
     const { resources } = await this.container('posts')
       .items.query<Post>(

@@ -40,10 +40,10 @@ export function OwedAlert({ lines, who, act }: {
         {' '}{act === 'pack'
           ? <>You can still pack {them} - nothing leaves until you dispatch, and {first} can pay any time before.</>
           : act === 'dispatch'
-            ? <>You can still send {them} on trust - {first} is told it is unpaid, and {open} open until they pay.</>
+            ? <>You can still send {them} on trust - {first} is told it is unpaid, and {open} open until they pay, or until you decide to close {them}.</>
             : act === 'deliver'
-              ? <>You can still mark {them} delivered - {open} open until {first} pays.</>
-              : <>You can still go ahead - {open} open until {first} pays.</>}
+              ? <>You can still mark {them} delivered - {open} open until {first} pays, or until you decide to close {them}.</>
+              : <>You can still go ahead - {open} open until {first} pays, or until you decide to close {them}.</>}
       </span>
     </p>
   );
