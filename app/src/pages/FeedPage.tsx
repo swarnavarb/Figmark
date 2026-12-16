@@ -36,6 +36,8 @@ import { DropsStage, FillingBoxes, useDrops, useFillingLots } from '../component
 import { SkeletonGrid } from '../components/Feedback';
 import { FeedSkeletonParts } from '../components/PageSkeletons';
 import { CollectorChip, Glyph, RarityRibbon, StoreChip, XpBar, useQuest } from '../components/Quest';
+import { Svg } from '../components/ListingBlocks';
+import { buzzOf } from '../buzz';
 import { EmptyState, ErrorNotice, Icon, Thumb, leadPhoto } from '../components/ui';
 import { SellerLevel, SellerTick, WelcomePanel } from '../components/Trust';
 import { useSave } from '../components/useSave';
@@ -1053,6 +1055,10 @@ export const LootCard = memo(function LootCard({ listing, priority = false }: { 
 
         {why.length > 0 && <span className="qloot__why">{why.join(' · ')}</span>}
 
+        {/* Views, saves and the mood they add up to, as the listing page says it. */}
+        <CardBuzz views={listing.viewCount ?? 0}
+          saves={Math.max(0, (listing.likeCount ?? 0) + (liked === listing.liked ? 0 : liked ? 1 : -1))} />
+
         {/* The store, then its level under it: side by side they never fit a phone's half-width card. */}
         {listing.seller && (
           <span className="qloot__foot qseller" title={`Trust ${listing.seller.trustScore} of 100`}>
@@ -1072,7 +1078,23 @@ export const LootCard = memo(function LootCard({ listing, priority = false }: { 
 }, (before, after) => before.listing.id === after.listing.id
   && before.listing.liked === after.listing.liked
   && before.listing.ended === after.listing.ended
+  && before.listing.viewCount === after.listing.viewCount
+  && before.listing.likeCount === after.listing.likeCount
   && JSON.stringify(before.listing.rarity) === JSON.stringify(after.listing.rarity));
+
+/** A card's views and saves, short enough for a half-width card, and its mood. */
+function CardBuzz({ views, saves }: { views: number; saves: number }) {
+  const buzz = buzzOf(views, saves, {});
+  const short = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1).replace(/\.0$/, '')}k` : String(n));
+  return (
+    <span className={`qbuzz qbuzz--${buzz.tone}`} aria-label={`${views} views, ${saves} saves, ${buzz.label}`}>
+      <span className="qbuzz__stat"><Svg name="eye" size={12} />{short(views)}</span>
+      <span className="qbuzz__stat"><Svg name="heart" size={12} />{short(saves)}</span>
+      {/* A brand-new item already says so on its ribbon and in "Just listed". */}
+      {buzz.tone !== 'new' && <span className="qbuzz__mood" title={buzz.label}>{buzz.short}</span>}
+    </span>
+  );
+}
 
 /** What an ended card in a search says, on its picture. */
 const ENDED_LABELS: Record<NonNullable<FeedListing['ended']>, string> = {
