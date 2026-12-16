@@ -33,6 +33,12 @@ assert.equal(O.itemsIn({ quantity: 5 }), 5);
 assert.equal(O.itemsIn({ quantity: 1, pieces: [{}, {}] }), 2, 'two pieces from one photo are two items');
 assert.equal(O.itemsIn({ quantity: 2, feeUnits: 3 }), 6, 'two lots of three are six items');
 assert.equal(O.itemsIn({ quantity: 1, feeUnits: null }), 1);
+
+// A lot card reads the furthest step its items reached, not origin packing alone.
+const Bd = await import(new URL('shared/board.js', dist));
+const shipped = [{ buyerId: 'a', checkpoints: { packed: 't', dispatched: 't' } }, { buyerId: 'a', checkpoints: { packed: 't', dispatched: 't' } }];
+assert.deepEqual(Bd.furthestStep(Bd.tally(shipped)), { checkpoint: 'dispatched', done: 2, total: 2 }, 'both dispatched reads as all dispatched');
+assert.equal(Bd.furthestStep(Bd.tally([{ buyerId: 'a', checkpoints: {} }])), null);
 const { DEMO_EMAIL, DEMO_PASSWORD } = fixtures;
 
 const ctx = { error: () => {}, log: () => {}, warn: () => {}, info: () => {} };
