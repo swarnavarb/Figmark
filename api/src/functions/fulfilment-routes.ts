@@ -268,9 +268,13 @@ async function myLots(request: HttpRequest, _context: InvocationContext) {
       tally: tally(orders),
       /* Delivered, but the buyer has not said so yet and the window to say it
          is still open: a lot with any of these is not a completed lot. */
-      awaitingBuyers: orders.filter((order) =>
-        (order.status === 'delivered' || order.status === 'shipped' || Boolean(order.checkpoints?.delivered))
-        && !buyerSettled(order)).length,
+      ...(() => {
+        const waiting = orders.filter((order) =>
+          (order.status === 'delivered' || order.status === 'shipped' || Boolean(order.checkpoints?.delivered))
+          && !buyerSettled(order));
+        /* People, not orders: one buyer with two orders is one buyer to hear from. */
+        return { awaitingBuyers: new Set(waiting.map((order) => order.buyerId)).size, awaitingOrders: waiting.length };
+      })(),
     };
   });
 

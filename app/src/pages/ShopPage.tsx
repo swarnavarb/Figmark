@@ -6083,7 +6083,8 @@ function LotCard({ summary, onOpen }: {
         )}
         {lotIsDone(lot) && (summary.awaitingBuyers ?? 0) > 0 && (
           <span className="lotbox__waiting">
-            📬 Waiting on {summary.awaitingBuyers} {summary.awaitingBuyers === 1 ? 'buyer' : 'buyers'} to confirm it arrived
+            📬 Waiting on {summary.awaitingBuyers} {summary.awaitingBuyers === 1 ? 'buyer' : 'buyers'} to confirm
+            {(summary.awaitingOrders ?? 0) > 1 ? ` ${summary.awaitingOrders} orders arrived` : ' it arrived'}
           </span>
         )}
       </div>
