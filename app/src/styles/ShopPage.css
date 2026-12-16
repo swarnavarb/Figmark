@@ -648,6 +648,14 @@
 .pbook__input:focus { outline: 2px solid var(--accent-line, var(--blue-text)); outline-offset: -2px; background: var(--surface-2); }
 .pbook__reset { margin-top: 2px; padding: 0; border: 0; background: none; color: var(--text-faint); font-size: var(--t-2xs); cursor: pointer; }
 .pbook__reset:hover { color: var(--text); }
+.pbook__addcost {
+  display: block; margin-top: 4px; padding: 2px 8px; border: 1px dashed var(--blue-text); border-radius: 999px;
+  background: none; color: var(--blue-text); font-size: var(--t-2xs); font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.pbook__addcost:hover { background: rgba(59, 130, 246, 0.12); }
+.pbook__nocost { display: grid; gap: 10px; margin: 0; font-size: var(--t-xs); }
+.pbook__nocostlist { display: flex; flex-wrap: wrap; gap: 6px; }
+.pbook__nocostlist .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pbook__undo { margin-left: 6px; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-faint); font-size: var(--t-xs); display: inline-block; vertical-align: bottom; }
 .pbook__tools { justify-content: flex-start; }
 .pbook__hint { margin: 0; font-size: var(--t-xs); }
