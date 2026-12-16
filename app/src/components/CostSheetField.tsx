@@ -131,7 +131,7 @@ function CostSheetOpen({ value, onChange, sellingPriceMinor, shop, collapsible =
           )}
         </div>
       ) : (
-        <p className="faint">No calculators yet. <Link to="/shop?tab=calculator" state={shop ? { store: shop } : undefined}>Set one up</Link>, or add the steps yourself.</p>
+        <p className="faint">No calculators yet. Add a calculator to work out costs for you, or add fixed costs yourself.</p>
       )}
 
       {value?.templateName && <span className="field__hint">From “{value.templateName}”. Every step below is this item's own.</span>}
@@ -152,11 +152,14 @@ function CostSheetOpen({ value, onChange, sellingPriceMinor, shop, collapsible =
             onClick={() => setSteps(steps.filter((_, index) => index !== at))}>✕</button>
         </div>
       ))}
-      <div className="costfield__row">
+      <div className="costfield__row costfield__adds">
         <button type="button" className="btn btn--ghost btn--sm"
           onClick={() => setSteps([...steps, { id: newStepId(), label: 'Other cost', stage: 'selling', amountMinor: 0 }])}>
-          ＋ Add a step
+          ＋ Add fixed costs
         </button>
+        <Link to="/shop?tab=calculator" state={shop ? { store: shop } : undefined} className="btn btn--ghost btn--sm">
+          ＋ Add calculator
+        </Link>
         {steps.length > 0 && (
           <button type="button" className="btn btn--quiet btn--sm" onClick={() => onChange(null)}>Remove all costs</button>
         )}
