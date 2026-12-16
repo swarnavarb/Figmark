@@ -3816,13 +3816,15 @@ function NotReceivedChip({ said }: { said: { at: string; daysSinceDispatch: numb
   );
 }
 
-function MoneyLine({ total, paid, balance, share, due, children }: {
+function MoneyLine({ total, paid, balance, share, due, alert, children }: {
   total: string;
   paid: string;
   balance: string;
   /** How much of the total has landed, 0-100. */
   share: number;
   due: boolean;
+  /** Money still owed on something packed or further along: the warning shakes beside the balance. */
+  alert?: boolean;
   children?: ReactNode;
 }) {
   return (
@@ -3831,7 +3833,7 @@ function MoneyLine({ total, paid, balance, share, due, children }: {
       <div className="mline__row">
         <span>Total <b>{total}</b></span>
         <span>Paid <b>{paid}</b></span>
-        <span className={due ? 'is-due' : 'is-clear'}>Balance <b>{balance}</b></span>
+        <span className={due ? 'is-due' : 'is-clear'}>Balance <b>{alert && <DueIcon label="Payment pending" />}{alert && ' '}{balance}</b></span>
         {children}
       </div>
     </div>
@@ -4459,12 +4461,11 @@ function OrderRow({
         side={<span className={`badge badge--${tone === 'quiet' ? 'accent' : tone}`}>{label}</span>} />
 
       {/* The money on one small line: what it costs, what has landed, what is left. */}
-      <MoneyLine share={paidShare} due={row.outstandingMinor > 0}
+      <MoneyLine share={paidShare} due={row.outstandingMinor > 0} alert={dueFromPacking(row) && row.outstandingMinor > 0}
         total={formatMoney(row.totalMinor, row.currency)}
         paid={formatMoney(Math.min(row.paidMinor, row.totalMinor), row.currency)}
         balance={formatMoney(Math.max(0, row.outstandingMinor), row.currency)}>
         {row.creditMinor > 0 && <span className="ocard__extra">{formatMoney(row.creditMinor, row.currency)} extra</span>}
-        {dueFromPacking(row) && <DueChip owedMinor={row.outstandingMinor} currency={row.currency} />}
       </MoneyLine>
       {row.notReceived && !isCompleted(row) && <NotReceivedChip said={row.notReceived} />}
 
