@@ -7669,6 +7669,7 @@ button.authpop__grip::before { content: ''; position: absolute; inset: -14px -30
 .spin__hint { font-size: var(--t-2xs); color: var(--text-faint); }
 
 /* Collector cards; the rest of their rules are in styles/CollectorProfile.css. */
+.qcollection { margin-top: var(--s1); }
 .royal {
   --holo: linear-gradient(115deg, var(--aqua), var(--violet) 22%, var(--pink) 40%, var(--q-gold) 58%, var(--aqua) 78%, var(--violet));
   position: relative; display: block; perspective: 900px;
