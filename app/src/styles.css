@@ -6335,6 +6335,13 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 .qloot__lv { display: flex; align-items: center; gap: 6px; }
 .qloot__lvlabel { font-family: var(--ui); font-variant-numeric: tabular-nums; font-size: var(--t-2xs); font-weight: var(--w-bold); color: var(--qr-text); white-space: nowrap; }
 .qloot__why { font-size: var(--t-2xs); color: var(--qr-text); font-weight: var(--w-semi); }
+.qbuzz { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--t-2xs); color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.qbuzz__stat { display: inline-flex; align-items: center; gap: 3px; flex: none; }
+.qbuzz__mood { margin-left: auto; padding: 1px 7px; border-radius: 999px; font-weight: var(--w-semi); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; background: var(--surface-2); color: var(--text); }
+.qbuzz--hot .qbuzz__mood, .qbuzz--warm .qbuzz__mood { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.qbuzz--loved .qbuzz__mood { color: #FF7AB0; background: rgba(255, 77, 141, 0.14); }
+.qbuzz--mixed .qbuzz__mood { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.qbuzz--new .qbuzz__mood { color: var(--lime); background: color-mix(in srgb, var(--lime) 12%, transparent); }
 .qloot__foot {
   font-size: var(--t-2xs);
   margin-top: 3px; padding-top: var(--s2); border-top: 1px dashed rgba(255, 255, 255, 0.09);
