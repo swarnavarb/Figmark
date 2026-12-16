@@ -114,6 +114,8 @@
 .costfield__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); color: var(--gold-text); }
 .costfield__fill { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--s2); align-items: end; }
 .costfield__row { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; justify-content: space-between; }
+.costfield__adds { justify-content: flex-start; }
+.costfield__adds .btn--quiet { margin-left: auto; }
 .fcalc__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); flex-wrap: wrap; }
 .fcalc__body { gap: 10px; }
 .fcalc__result {
