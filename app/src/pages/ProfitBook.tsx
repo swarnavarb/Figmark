@@ -1,5 +1,5 @@
 import { lotTag } from '@shared/routes';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { SkelCards } from '../components/PageSkeletons';
 import { Link } from 'react-router-dom';
 import {
@@ -10,6 +10,7 @@ import {
 import type { ItemCostSheet } from '@shared/profit';
 import { ApiRequestError, api, type BookLot, type BookRow, type CostsResponse, type SheetItem } from '../api';
 import { ItemCostDialog } from '../components/ItemCostDialog';
+import { orderCode } from '../components/OrderItems';
 import { formatMoney } from '../format';
 import { DueIcon } from '../components/ShipDialog';
 import { ErrorNotice, Modal, PersonLink, Tile } from '../components/ui';
@@ -613,7 +614,13 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
   const groups = useMemo(() => {
     const byBuyer = new Map<string, BookRow[]>();
     for (const row of rows) byBuyer.set(row.buyerId, [...(byBuyer.get(row.buyerId) ?? []), row]);
-    return [...byBuyer].map(([buyerId, mine]) => ({ buyerId, rows: mine, totals: bookTotals(mine) }))
+    // An order's lines sit together, under its order ID, in the order they were placed.
+    const byOrder = (mine: BookRow[]) => {
+      const orders = new Map<string, BookRow[]>();
+      for (const row of mine) orders.set(row.orderId, [...(orders.get(row.orderId) ?? []), row]);
+      return [...orders.values()].flat();
+    };
+    return [...byBuyer].map(([buyerId, mine]) => ({ buyerId, rows: byOrder(mine), totals: bookTotals(mine) }))
       .sort((a, b) => b.totals.pendingMinor - a.totals.pendingMinor
         || (customers[a.buyerId]?.name ?? '').localeCompare(customers[b.buyerId]?.name ?? ''));
   }, [rows, customers]);
@@ -1062,11 +1069,27 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
                   </tr>
                 </thead>
                 <tbody>
-                  {group.rows.map((row) => {
+                  {group.rows.map((row, at) => {
                     const profit = salesOf(row) - costOf(row);
                     const picked = split?.picked.includes(row.rowId) ?? false;
+                    const opens = at === 0 || group.rows[at - 1]!.orderId !== row.orderId;
+                    const lines = opens ? group.rows.filter((other) => other.orderId === row.orderId).length : 0;
                     return (
-                      <tr key={row.rowId} className={picked ? 'is-picked' : undefined}>
+                      <Fragment key={row.rowId}>
+                      {opens && (
+                        <tr className="pbook__order">
+                          <td colSpan={7 + groupParts.length}>
+                            <span className="pbook__orderid">
+                              <Link to={`/order/${row.orderId}`}>Order {orderCode(row.orderId)}</Link>
+                              <small>
+                                {new Date(row.placedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+                                {lines > 1 ? ` · ${lines} items` : ''}
+                              </small>
+                            </span>
+                          </td>
+                        </tr>
+                      )}
+                      <tr className={picked ? 'is-picked' : undefined}>
                         <td className="pbook__item">
                           {split && (
                             <input type="checkbox" className="pbook__pick" checked={picked} aria-label={`Include ${row.itemName}`}
@@ -1142,6 +1165,7 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
                           {row.sentAt && row.pendingMinor > 0 && <DueIcon label="Sent out unpaid" />} {cell(row.pendingMinor)}
                         </td>
                       </tr>
+                      </Fragment>
                     );
                   })}
                 </tbody>

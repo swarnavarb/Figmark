@@ -1530,3 +1530,7 @@ button.statuspill:hover { border-color: var(--border-strong); color: var(--text)
 /* The basics first: Shipments, Grow and Insights wait behind this until opened once. */
 .selltab--more { color: var(--text-muted, var(--text-faint)); }
 
+.pbook__table tr.pbook__order td { background: var(--surface-2); padding: 6px 10px; border-right: 0; }
+.pbook__orderid { position: sticky; left: 10px; display: inline-flex; align-items: baseline; gap: 8px; font-weight: var(--w-semi); }
+.pbook__orderid a { color: var(--text); }
+.pbook__orderid small { color: var(--text-faint); font-weight: normal; }
