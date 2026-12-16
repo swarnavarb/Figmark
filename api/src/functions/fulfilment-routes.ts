@@ -607,6 +607,8 @@ async function lotContents(request: HttpRequest, _context: InvocationContext) {
       ticks: ticksOf(order),
       /** Its own word for where it was received, which renames that button. */
       receivedAs: order.receivedAs ?? null,
+      /** The box it was packed in with the customer's other orders: they move on together. */
+      parcelId: order.parcelId ?? null,
       /** Where this item is on the lot's route: the lot's, its own, or what it has done. */
       currentStep: itemStepOn(
         route, step, order.currentStep, ticksOf(order),
