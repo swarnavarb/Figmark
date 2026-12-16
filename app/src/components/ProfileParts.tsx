@@ -176,7 +176,7 @@ export function Bio({ text }: { text: string }) {
 
 /** A score out of 100 as a word; "unrated" is a real answer that 0 is not. */
 export function gradeFor(average: number | null): string {
-  if (average === null) return 'Unrated';
+  if (average === null) return 'New';
   if (average >= 90) return 'Excellent';
   if (average >= 75) return 'Good';
   if (average >= 55) return 'Mixed';
@@ -199,14 +199,15 @@ export function RatingSlab({ rating, side, onOpen }: { rating: MergedRating; sid
         <span className="rslab__score">
           {score === null ? (
             // Nobody has rated them: said as new, not drawn as five empty stars.
-            <><b className="rslab__new">New</b><small className="faint">no stars yet</small></>
+            <><b className="rslab__new">New</b><small className="faint">just opened</small></>
           ) : (
             <><b>{score.toFixed(1)}</b><StarRow value={score} size={13} /></>
           )}
         </span>
         <span className="rslab__mid">
-          <b>{gradeFor(rating.average)} <span>{side === 'store' ? 'seller' : 'buyer'}</span></b>
-          <small>{rating.count ? `${rating.count} ${rating.count === 1 ? 'rating' : 'ratings'} · orders and page` : 'No ratings yet'}</small>
+          <b>{rating.average === null ? 'Brand-new' : gradeFor(rating.average)} <span>{side === 'store' ? 'seller' : 'buyer'}</span></b>
+          <small>{rating.count ? `${rating.count} ${rating.count === 1 ? 'rating' : 'ratings'} · orders and page`
+            : side === 'store' ? 'First reviews on the way' : 'First ratings on the way'}</small>
         </span>
         <span className="rslab__bars" aria-hidden="true">
           {rating.stars.map((count, i) => (
