@@ -346,6 +346,19 @@ export function awaitingBuyerConfirm(
   return order.hold.state === 'none' && !order.receivedAt && !order.trustCountedAt;
 }
 
+/**
+ * The buyer's side of the delivery is settled: they said it arrived, the
+ * window closed with no word from them, or the held money was released or
+ * refunded. Until then an order the seller marked delivered is not finished -
+ * not on the seller's Completed list, and its lot is not a completed lot.
+ */
+export function buyerSettled(
+  order: Pick<Order, 'hold'> & Partial<Pick<Order, 'receivedAt' | 'trustCountedAt'>>,
+): boolean {
+  return Boolean(order.receivedAt) || Boolean(order.trustCountedAt)
+    || order.hold.state === 'released' || order.hold.state === 'refunded';
+}
+
 /** The seller has sent it: marked dispatched, or the order is on its way or arrived. */
 export function isDispatched(order: Pick<Order, 'status'> & Partial<Pick<Order, 'checkpoints'>>): boolean {
   return order.status === 'shipped' || order.status === 'delivered'

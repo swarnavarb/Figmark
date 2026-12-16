@@ -7828,9 +7828,8 @@ body:has(.undobar) .toasts { bottom: calc(var(--tabbar-h) + 17px + 96px); }
 .irow__body b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-sm); }
 .shelfcard { display: grid; gap: 10px; padding: 10px; border-radius: var(--r-lg); border: 1px solid var(--border); background: color-mix(in srgb, var(--surface) 60%, transparent); }
 
-/* What has arrived: a shelf of thumbnails. */
-.arrived { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: var(--s3); }
-.arrived__item .thumb { width: 72px; height: 72px; border-radius: var(--r-md); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35); }
+/* What has arrived: a shelf of small cards (the cards themselves: PurchasesPage.css). */
+.arrived { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--s3); }
 @keyframes peek-in { from { opacity: 0; transform: translateY(10px) scale(0.96); } to { opacity: 1; transform: none; } }
 .peek__item .thumb { width: 44px; height: 44px; border-radius: var(--r-sm); }
 .peek__body b { font-size: var(--t-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

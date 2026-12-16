@@ -21,6 +21,7 @@ import { DriveWelcome, rememberDriveWelcome } from './components/DriveWelcome';
 import { VerifyNudge, VerifyPrompt } from './components/VerifyNudges';
 import { StandingBanner } from './components/StandingBanner';
 import { PendingReviewsPrompt } from './components/PendingReviewsPrompt';
+import { ArrivalPrompt } from './components/ArrivalPrompt';
 import { inviteCodeFor } from './components/inviteCode';
 import { setPhotoQuery } from './photoQuery';
 import { PageLoading } from './components/Feedback';
@@ -264,6 +265,7 @@ export function AppShell() {
       {authPrompt && <Suspense fallback={null}><AuthModal reason={authPrompt.reason} mode={authPrompt.mode} onClose={closeAuth} /></Suspense>}
       <VerifyPrompt />
       {user && <PendingReviewsPrompt />}
+      {user && <ArrivalPrompt />}
     </div>
   );
 }
