@@ -1610,12 +1610,12 @@ function CollectionPrompt({ state }: { state: OrderState }) {
 function CollectionCard({ state }: { state: OrderState }) {
   return state.inCollection ? (
     <p className="notice notice--ok" style={{ marginBottom: 20 }}>
-      🎁 This is in your <Link to="/me?tab=collection">collection</Link>.
+      🎁 This is in your <Link to="/me?tab=collection#collection">collection</Link>.
     </p>
   ) : (
     <div className="card card--pad row row--between" style={{ marginBottom: 20, flexWrap: 'wrap' }}>
       <span>🎁 <b>It's yours!</b> Put it on your collection shelf for everyone to see.</span>
-      <Link to="/me?tab=collection" className="btn btn--sm">Add to collection</Link>
+      <Link to="/me?tab=collection#ready" className="btn btn--sm">Add to collection</Link>
     </div>
   );
 }
