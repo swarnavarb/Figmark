@@ -46,6 +46,9 @@ import { themeOf } from '../components/momentCard';
 import { ShopDriveBanner, SpreadNudge, SpreadStudio } from '../components/SpreadKit';
 import { PayCard } from '../components/PayClock';
 import { WaitlistDecide } from '../components/WaitlistDecide';
+import { ItemCostDialog } from '../components/ItemCostDialog';
+import { CalcIcon } from '../components/CalcIcon';
+import { sheetTotal } from '@shared/profit';
 import '../styles/ListingPage.css';
 
 /** What each verification tier means, in a line. */
@@ -92,6 +95,8 @@ export function ListingPage() {
   /** On a listing sold piece by piece, "Pick & buy" (or the shop's "See the listings") opens the photo to pick from, as a popup. */
   const [boardOpen, setBoardOpen] = useState(false);
   const [editing, setEditing] = useState(false);
+  // The shop's own costs for this item, opened from its buy box.
+  const [costing, setCosting] = useState(false);
   const checkRef = useRef<HTMLDivElement>(null);
   // Opened from "is it on the right product?": the check is shown, scrolled to.
   const wantsCheck = params.get('dna') === 'check';
@@ -286,6 +291,8 @@ export function ListingPage() {
   const heldByOther = Boolean(data.stockHold?.blocked && !data.stockHold.mine && !data.isOwn);
   // What can be bought from here at all: not the shop's own, not taken down or expired.
   const buyable = !data.isOwn && listing.status !== 'archived' && !isExpired(listing);
+  // What one unit cost the shop - only ever sent to the shop itself.
+  const costMinor = sheetTotal(listing.costSheet);
   // A full pre-order with the waitlist on: buyers join the waitlist instead of
   // buying, until the seller accepts them - then they buy their place.
   const pre = data.preOrder;
@@ -449,6 +456,16 @@ export function ListingPage() {
             })}>
             <span className="buybox__bumpicon" aria-hidden="true"><Icon name="plus" size={14} /></span>
             <span className="buybox__bumptext"><b>List another</b><small>Starts from this one</small></span>
+          </button>
+          {/* What it cost the shop - the same cost sheet as listing it, for an item listed without one. Only the shop sees it. */}
+          <button type="button" className="buybox__bumpbtn buybox__bumpbtn--plain" onClick={() => setCosting(true)}>
+            <span className="buybox__bumpicon" aria-hidden="true"><CalcIcon /></span>
+            <span className="buybox__bumptext">
+              <b>{costMinor > 0 ? 'What it cost you' : 'Add what it cost you'}</b>
+              <small>{costMinor > 0
+                ? `${formatMoney(costMinor, listing.currency)} a unit · profit ${formatMoney(listing.priceMinor - costMinor, listing.currency)}`
+                : 'Detailed costs, for real profit'}</small>
+            </span>
           </button>
         </div>
       ) : listing.status === 'archived' ? (
@@ -943,6 +960,15 @@ export function ListingPage() {
             setEditing(false);
             if (!saved) navigate('/shop');
             else setData((prev) => (prev ? { ...prev, listing: { ...prev.listing, ...saved } } : prev));
+          }} />
+      )}
+      {costing && data.isOwn && (
+        <ItemCostDialog listingId={listing.id} title={listing.title} priceMinor={listing.priceMinor} sheet={listing.costSheet}
+          shop={listing.sellerId} onClose={() => setCosting(false)}
+          onSaved={(sheet) => {
+            setCosting(false);
+            setData((prev) => (prev ? { ...prev, listing: { ...prev.listing, costSheet: sheet } } : prev));
+            toast(sheet ? 'Costs saved. Every order of this item counts them.' : 'Costs removed.', 'ok');
           }} />
       )}
     </main>
