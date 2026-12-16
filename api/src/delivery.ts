@@ -181,6 +181,8 @@ export async function afterDelivered(
   order: Order, repository: Repo, by: string,
   /** Held while the delivery can still be undone: sent once that time has passed, withdrawn if it is undone. */
   hold?: { notBefore: string; undoId: string },
+  /** A box's press: the box tells the buyer once, about every order in it (setBox). */
+  options: { quiet?: boolean } = {},
 ): Promise<Order> {
   const saved = order;
   // Marking it delivered is the seller's word, not the buyer's: it does not
@@ -193,6 +195,7 @@ export async function afterDelivered(
   await import('./loyalty.js').then(({ syncLoyalty }) => syncLoyalty(repository, order.buyerId, order.sellerId)).catch(() => null);
   // The buyer's hobby leaderboards move with every arrival, not an hour later.
   await import('./functions/board-routes.js').then(({ refreshScores }) => refreshScores(repository, order.buyerId)).catch(() => null);
+  if (options.quiet) return saved;
   const held = order.hold.state === 'held';
   const named = await orderNames(repository, order);
   await notify(
