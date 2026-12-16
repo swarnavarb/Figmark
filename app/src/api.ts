@@ -2184,7 +2184,11 @@ export interface SheetItem {
 
 /** One order in the profit book. Money in paise; `steps` are per unit. */
 export interface BookRow {
+  /** The line's own key: the order's id, or for one piece of an order of several, the order's and the piece's. */
+  rowId: string;
   orderId: string;
+  /** The piece of the order this line is, when the order bought several pieces off one photo. */
+  pieceId?: string | null;
   listingId: string;
   /** Null when sold from hand. */
   lotId: string | null;
@@ -4225,10 +4229,11 @@ export const api = {
    */
   saveOrderCostsBatch: (changes: {
     orderId: string;
+    pieceId?: string | null;
     steps?: CostStep[] | null;
     book?: { unitPriceMinor?: number | null; quantity?: number | null } | null;
   }[], storeId?: string) =>
-    post<{ rows: { orderId: string; own: boolean; steps: CostStep[]; quantity: number; unitPriceMinor: number }[] }>(
+    post<{ rows: { rowId: string; orderId: string; own: boolean; steps: CostStep[]; quantity: number; unitPriceMinor: number }[] }>(
       `/me/order-costs${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`, { changes }),
   saveCostSheet: (listingId: string, sheet: { templateId: string | null; templateName: string | null; steps: CostStep[] } | null, storeId?: string) =>
     post<{ listingId: string; sheet: ItemCostSheet | null; costMinor: number }>(
