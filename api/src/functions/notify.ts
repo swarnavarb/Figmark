@@ -109,7 +109,7 @@ export async function notify(
           createdAt: now,
           updatedAt: now,
         };
-        await repository.saveNotification(notice);
+        await saveWithRetry(repository, notice);
         if (!held && !later) await pushNotice(repository, notice);
       } catch {
         // One person's missing notice is not a reason to fail the thing it was
@@ -119,6 +119,24 @@ export async function notify(
   );
   if (held && people.size > 0) sendHeldPushesAt(repository, options.notBefore!);
   if (later && people.size > 0) sendHeldPushesAt(repository, now);
+}
+
+/**
+ * Writes a notice, trying again on a failed write. A busy moment - a box of
+ * orders ticked at once, each also updating the shop's numbers - can have the
+ * database refuse a write for a moment; dropping the notice then left a buyer
+ * never told. The write is an upsert by id, so a retry never makes two rows.
+ */
+async function saveWithRetry(repository: Repo, notice: Notification): Promise<void> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await repository.saveNotification(notice);
+      return;
+    } catch (err) {
+      if (attempt >= 3) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 200 * 2 ** attempt + Math.random() * 100));
+    }
+  }
 }
 
 /** A notice not yet sent to a phone, for the clock to send. */

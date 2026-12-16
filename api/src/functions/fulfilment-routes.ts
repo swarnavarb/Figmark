@@ -1612,7 +1612,7 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
   let saved = await repository.updateOrder(order);
   await finish();
   // A delivery sends its own notice, with what to do next - held the same way.
-  if (delivered) saved = await afterDelivered(saved, repository, user.id, tag ? { notBefore: tag.undoUntil, undoId: tag.undoId } : undefined);
+  if (delivered) saved = await afterDelivered(saved, repository, user.id, tag ? { notBefore: tag.undoUntil, undoId: tag.undoId } : undefined, { quiet: batch?.quiet === true });
   if (!delivered || undoing) await tellBuyer(saved);
 
   // A lot is done once every live item in it has reached its buyer; a direct
@@ -1793,9 +1793,25 @@ async function setBox(
       except: first.sellerId, notBefore: tag.undoUntil, undoId: tag.undoId,
       link: `/order/${encodeURIComponent(first.id)}`,
     }).catch(() => undefined);
-  } else if (on && tag && key !== 'delivered') {
-    /* Delivered tells each order's buyer on its own, with what to do next (afterDelivered).
-       Anything else: one word for the box: what happened to it, and its tracking number. */
+  } else if (on && tag && key === 'delivered') {
+    /* Delivered: one notice for the whole box, written once every order in it
+       is delivered - naming each one, so none is missed. It used to be one
+       per order, written from parallel ticks, and a buyer could end up told
+       about only one of them. */
+    const fresh = (await Promise.all(ids.map((id) => repository.getOrder(id)))).filter((order): order is Order => Boolean(order));
+    const held = fresh.some((order) => order.hold.state === 'held');
+    const named = await orderNames(repository, first);
+    const count = fresh.length;
+    const names = fresh.map((order) => order.itemName).join(', ');
+    await notify(repository, [first.buyerId], {
+      kind: 'order_delivered',
+      title: count === 1 ? `Your order from ${named.shop} was delivered` : `Your ${count} orders from ${named.shop} were delivered`,
+      body: `${gistOf(names, `${count} orders`, 140)}. Tap "${held ? 'Yes, it arrived' : 'I received it'}" on each once it is in your hands`
+        + ` - each counts as a completed order on your record - then rate the shop.`,
+      link: count === 1 ? `/order/${encodeURIComponent(first.id)}` : '/purchases',
+    }, { except: first.sellerId, notBefore: tag.undoUntil, undoId: tag.undoId }).catch(() => undefined);
+  } else if (on && tag) {
+    /* Anything else: one word for the box: what happened to it, and its tracking number. */
     const lot = inLot(first) ? await repository.getLot(first.sellerId, first.lotId) : null;
     const filed = stepForCheckpoint(lot ? routeOf(lot).steps : preLotRouteOf(first).steps, key as OrderCheckpoint, first);
     const name = renderStepText(filed?.name || (ORDER_CHECKPOINTS.includes(key as OrderCheckpoint) ? CHECKPOINT_EVENT_TEXT[key as OrderCheckpoint].replace(/\.$/, '') : key),
