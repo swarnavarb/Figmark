@@ -1056,7 +1056,7 @@ export const LootCard = memo(function LootCard({ listing, priority = false }: { 
         {why.length > 0 && <span className="qloot__why">{why.join(' · ')}</span>}
 
         {/* Views, saves and the mood they add up to, as the listing page says it. */}
-        <CardBuzz views={listing.viewCount ?? 0}
+        <CardBuzz views={listing.viewCount ?? 0} sold={listing.soldCount ?? 0}
           saves={Math.max(0, (listing.likeCount ?? 0) + (liked === listing.liked ? 0 : liked ? 1 : -1))} />
 
         {/* The store, then its level under it: side by side they never fit a phone's half-width card. */}
@@ -1083,8 +1083,8 @@ export const LootCard = memo(function LootCard({ listing, priority = false }: { 
   && JSON.stringify(before.listing.rarity) === JSON.stringify(after.listing.rarity));
 
 /** A card's views and saves, short enough for a half-width card, and its mood. */
-function CardBuzz({ views, saves }: { views: number; saves: number }) {
-  const buzz = buzzOf(views, saves, {});
+function CardBuzz({ views, saves, sold }: { views: number; saves: number; sold: number }) {
+  const buzz = buzzOf({ views, saves, sold });
   const short = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1).replace(/\.0$/, '')}k` : String(n));
   return (
     <span className={`qbuzz qbuzz--${buzz.tone}`} aria-label={`${views} views, ${saves} saves, ${buzz.label}`}>

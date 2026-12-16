@@ -388,4 +388,3 @@
 .lbuzz--loved .lbuzz__mood { color: #FF7AB0; background: rgba(255, 77, 141, 0.14); }
 .lbuzz--warm .lbuzz__mood, .lbuzz--hot .lbuzz__mood { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
 .lbuzz--mixed .lbuzz__mood { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
-.lbuzz--new .lbuzz__mood { color: var(--lime); background: color-mix(in srgb, var(--lime) 12%, transparent); }
