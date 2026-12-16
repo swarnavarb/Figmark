@@ -21,6 +21,7 @@ import { etaLabel } from '@shared/delivery-eta';
 import { CategoryFields } from '../components/CategoryFields';
 import { countryFlag } from '@shared/countries';
 import { SOURCING_LABELS, type Sourcing } from '@shared/enums';
+import { CHECKPOINT_CARD_WORDS, furthestStep } from '@shared/board';
 import { lotIsDone, lotPhase } from '@shared/fulfilment';
 import { ClosedLotNotice } from '../components/ClosedLotNotice';
 import { bookingsClosed, isTakingBookings, preOrderView, waitlistPayLabel } from '@shared/preorder';
@@ -6029,9 +6030,17 @@ function LotCard({ summary, onOpen }: {
   const hue = hueOf(lot.id);
   const phase = lotPhase(lot);
   const number = lotNo(lot.lotNumber) ?? lotNumberFrom(lot.id, lot.createdAt);
-  // Packed out of everything in it: the one bar that says how ready the box is.
-  const packed = tally.progress.find((row) => row.checkpoint === 'china_packed');
-  const share = packed && packed.total > 0 ? packed.done / packed.total : 0;
+  /* How far the items have got: the furthest step any of them has passed, so a
+     lot dispatched at the destination says so rather than "0/2 packed". Before
+     anything is ticked it reads as packing, which is the first job. */
+  const reached = furthestStep(tally);
+  const stepTotal = reached?.total ?? summary.orderCount;
+  const stepDone = reached?.done ?? 0;
+  const share = stepTotal > 0 ? stepDone / stepTotal : 0;
+  const stepWord = CHECKPOINT_CARD_WORDS[reached?.checkpoint ?? 'packed'];
+  const stepLine = reached && stepDone === stepTotal
+    ? `All ${stepWord}`
+    : `${stepDone}/${stepTotal} ${stepWord}`;
   const [opening, setOpening] = useState(false);
 
   function open() {
@@ -6078,7 +6087,7 @@ function LotCard({ summary, onOpen }: {
             <span className="lotbox__bar" aria-hidden="true">
               <span style={{ width: `${share * 100}%` }} />
             </span>
-            <span className="lotbox__packed">{packed?.done ?? 0}/{packed?.total ?? 0} packed</span>
+            <span className="lotbox__packed">{stepLine}</span>
           </>
         )}
         {lotIsDone(lot) && (summary.awaitingBuyers ?? 0) > 0 && (
