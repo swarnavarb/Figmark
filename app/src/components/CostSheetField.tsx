@@ -10,6 +10,7 @@ import { api } from '../api';
 import { formatMoney, formatRupees } from '../format';
 import { STAGE_TONES } from '../pages/ProfitCalculator';
 import { CalcIcon } from './CalcIcon';
+import { InfoTip } from './InfoTip';
 
 import '../styles/FloatingCalc.css';
 import { Select } from './Select';
@@ -109,7 +110,17 @@ function CostSheetOpen({ value, onChange, sellingPriceMinor, shop, collapsible =
     <div className="costfield stack">
       <div className="costfield__head">
         <b><CalcIcon /> Costs per unit <span className="probadge">PRO</span></b>
-        {collapsible && <CostSwitch on onToggle={() => setOpen(false)} />}
+        <span className="costfield__headtools">
+          <InfoTip label="What adding a cost means">
+            <div className="costfield__help">
+              <p>Add what one piece of this item cost you, so Figmark can show your real profit: selling price minus cost.</p>
+              <p><b>Add fixed costs</b> - type the amounts yourself, in rupees, like ₹1,200 for the item and ₹150 for shipping. They are for this item only and stay the same until you change them.</p>
+              <p><b>Add calculator</b> - set up a calculator once and use it for any item. It works the costs out for you from the item’s price, weight, exchange rates and percentages, so they change with those numbers.</p>
+              <p>After you save, every order of this item uses these costs.</p>
+            </div>
+          </InfoTip>
+          {collapsible && <CostSwitch on onToggle={() => setOpen(false)} />}
+        </span>
       </div>
 
       {templates === null ? <SkelBlock h={44} r={12} /> : templates.length > 0 ? (
@@ -157,6 +168,7 @@ function CostSheetOpen({ value, onChange, sellingPriceMinor, shop, collapsible =
           onClick={() => setSteps([...steps, { id: newStepId(), label: 'Other cost', stage: 'selling', amountMinor: 0 }])}>
           ＋ Add fixed costs
         </button>
+        <span className="faint">or</span>
         <Link to="/shop?tab=calculator" state={shop ? { store: shop } : undefined} className="btn btn--ghost btn--sm">
           ＋ Add calculator
         </Link>

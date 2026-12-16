@@ -115,6 +115,9 @@
 .costfield__fill { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--s2); align-items: end; }
 .costfield__row { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; justify-content: space-between; }
 .costfield__adds { justify-content: flex-start; }
+.costfield__headtools { display: inline-flex; align-items: center; gap: var(--s2); margin-left: auto; }
+.costfield__help { display: grid; gap: 6px; }
+.costfield__help p { margin: 0; }
 .costfield__adds .btn--quiet { margin-left: auto; }
 .fcalc__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); flex-wrap: wrap; }
 .fcalc__body { gap: 10px; }
