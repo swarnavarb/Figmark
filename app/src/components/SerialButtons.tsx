@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { SerialButton } from '@shared/buttons';
 import { shortButtonLabel } from '@shared/routes';
@@ -85,7 +85,11 @@ export function isPackButton(button: Pick<ItemButton, 'key' | 'label'> | null | 
  * where the crate is moved. Every press of the item's own asks first: each
  * one changes what a buyer reads.
  */
-export function SerialButtons({ buttons, busy, who, onItem, onLot, orderLink, stepOf, compact = false, shipHere = false, fold = false, lotOnly = false, more, held }: {
+export function SerialButtons({ buttons, busy, who, onItem, onLot, orderLink, stepOf, compact = false, shipHere = false, fold = false, lotOnly = false, more, held, alertFor, together }: {
+  /** Said in a press's confirmation - money still owed, from the packing stage on. */
+  alertFor?: (button: ItemButton) => ReactNode;
+  /** Pressed for several of the customer's orders at once: all of their names, which an undo takes back together. */
+  together?: (key: string) => { names: readonly string[]; unpacks: boolean } | null;
   /** A few words after a button's own label - "2 items" on Packed. */
   more?: (button: ItemButton) => string | null;
   /** The next press belongs to the box this item is in, pressed on its customer: why, in a few words. */
@@ -142,6 +146,7 @@ export function SerialButtons({ buttons, busy, who, onItem, onLot, orderLink, st
       {shipping && (
         <ShipDialog busy={busy} onClose={() => setShipping(null)}
           intro={<><b>{who.itemName}</b> for <b>{who.buyerName}</b>. Add the courier and AWB so they can track their parcel.</>}
+          alert={alertFor?.(shipping)}
           onSave={(shipment) => { const button = shipping; setShipping(null); setPending(button.key); void onItem(button.key, true, shipment); }} />
       )}
 
@@ -157,15 +162,28 @@ export function SerialButtons({ buttons, busy, who, onItem, onLot, orderLink, st
                   not released by this; once every item in the lot is delivered, the lot closes itself.</>
                 )}
               </p>
-            ) : (
-              <p>
-                Take back <strong>{asking.button.label}</strong> on <strong>{who.itemName}</strong>
-                {' '}({who.buyerName})? Their tracking goes back to the step before.
-              </p>
-            )}
+            ) : (() => {
+              const group = together?.(asking.button.key) ?? null;
+              return group ? (
+                <div className="notice notice--warn" role="alert" style={{ margin: 0 }}>
+                  <b>⚠️ {asking.button.label} was pressed for {group.names.length} orders together, so it is undone on all {group.names.length}</b>
+                  {' '}({who.buyerName}):
+                  <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                    {group.names.map((name, at) => <li key={`${name}-${at}`}>{name}</li>)}
+                  </ul>
+                  {group.unpacks && <span style={{ display: 'block', marginTop: 6 }}>The box that press made is unpacked too.</span>}
+                </div>
+              ) : (
+                <p>
+                  Take back <strong>{asking.button.label}</strong> on <strong>{who.itemName}</strong>
+                  {' '}({who.buyerName})? Their tracking goes back to the step before.
+                </p>
+              );
+            })()}
+            {asking.on && alertFor?.(asking.button)}
             <button type="button" className={`btn btn--block${asking.on ? '' : ' btn--danger'}`}
               disabled={busy} onClick={confirm}>
-              {asking.on ? `Yes — ${asking.button.label}` : 'Undo it'}
+              {asking.on ? `Yes — ${asking.button.label}` : together?.(asking.button.key) ? `Undo on all ${together(asking.button.key)!.names.length} orders` : 'Undo it'}
             </button>
             <button type="button" className="btn btn--quiet btn--block" onClick={() => setAsking(null)}>
               Cancel

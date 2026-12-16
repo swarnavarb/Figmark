@@ -18,20 +18,53 @@ export type OwedLine = { itemName: string; owedMinor: number; currency: string }
  * on which orders when it is not all of them, and what going ahead means.
  * Nothing when everything is paid.
  */
-export function OwedAlert({ lines, who, act }: { lines: readonly OwedLine[]; who: string; act: 'pack' | 'dispatch' }) {
+export function OwedAlert({ lines, who, act }: {
+  lines: readonly OwedLine[];
+  who: string;
+  /** What is about to happen: packing, sending, delivering, or any other step. */
+  act: 'pack' | 'dispatch' | 'deliver' | 'step';
+}) {
   const owing = lines.filter((line) => line.owedMinor > 0);
   if (owing.length === 0) return null;
   const owed = owing.reduce((sum, line) => sum + line.owedMinor, 0);
   const first = who.split(/\s+/)[0] || who;
   const many = lines.length > 1;
+  const them = many ? 'them' : 'it';
+  const open = many ? 'the orders stay' : 'the order stays';
   return (
-    <p className="notice notice--warn" role="alert" style={{ margin: 0 }}>
-      ⚠️ <b>Payment pending: {formatMoney(owed, owing[0]!.currency)} is not paid yet</b>
-      {many && owing.length < lines.length ? <> on {owing.map((line) => line.itemName).join(', ')}</> : null}.
-      {' '}{act === 'pack'
-        ? <>You can still pack {many ? 'them' : 'it'} - nothing leaves until you dispatch, and {first} can pay any time before.</>
-        : <>You can still send {many ? 'them' : 'it'} on trust - {first} is told it is unpaid, and {many ? 'the orders stay' : 'the order stays'} open until they pay.</>}
+    <p className="notice notice--warn owed-alert" role="alert" style={{ margin: 0 }}>
+      <DueIcon />
+      <span>
+        <b>Payment pending: {formatMoney(owed, owing[0]!.currency)} is not paid yet</b>
+        {many && owing.length < lines.length ? <> on {owing.map((line) => line.itemName).join(', ')}</> : null}.
+        {' '}{act === 'pack'
+          ? <>You can still pack {them} - nothing leaves until you dispatch, and {first} can pay any time before.</>
+          : act === 'dispatch'
+            ? <>You can still send {them} on trust - {first} is told it is unpaid, and {open} open until they pay.</>
+            : act === 'deliver'
+              ? <>You can still mark {them} delivered - {open} open until {first} pays.</>
+              : <>You can still go ahead - {open} open until {first} pays.</>}
+      </span>
     </p>
+  );
+}
+
+/** The warning sign that shakes: money still owed on something that is on its way out. */
+export function DueIcon({ label }: { label?: string }) {
+  return <span className="due-shake" role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true}>⚠️</span>;
+}
+
+/**
+ * Money still owed, said on an order from the packing stage on - beside its
+ * buttons and on its card - so nothing goes out unpaid without the shop seeing it.
+ */
+export function DueChip({ owedMinor, currency, many }: { owedMinor: number; currency: string; many?: number }) {
+  if (owedMinor <= 0) return null;
+  return (
+    <span className="due-chip" role="status">
+      <DueIcon />
+      {formatMoney(owedMinor, currency)} due{many && many > 1 ? ` on ${many} orders` : ''}
+    </span>
   );
 }
 
