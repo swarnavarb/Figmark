@@ -25,7 +25,8 @@ import { cameFromListing } from '../dnaCameFrom';
 import { Glyph, RarityRibbon } from '../components/Quest';
 import { BumpHelp, InfoTip, useBump } from '../components/QuestKit';
 import { listingRarity } from '@shared/quest';
-import { REACTIONS, REACTION_META, type ReactionKind } from '@shared/social';
+import { REACTION_META, type ReactionKind } from '@shared/social';
+import { buzzOf } from '../buzz';
 import type { Listing } from '@shared/models';
 import { CONDITION_BUCKETS, factsOf, pieceFactsLine } from '@shared/catalog';
 import { etaLabel } from '@shared/delivery-eta';
@@ -1751,36 +1752,6 @@ function OfferDialog({ priceMinor, currency, shop, onClose, onSend }: {
 }
 
 /* ── Views and how people feel about it ───────────────────────────────── */
-
-/** Reactions that read as warmth; only Sad counts against. */
-const WARM: ReadonlySet<ReactionKind> = new Set(['love', 'fire', 'haha', 'wow', 'clap']);
-
-export type BuzzTone = 'loved' | 'warm' | 'mixed' | 'hot' | 'looks' | 'new';
-
-/**
- * One word for how an item is landing: from the reactions on its comments when
- * there are enough to say, else from how many who looked went on to save it.
- */
-export function buzzOf(views: number, saves: number, reactions: Partial<Record<ReactionKind, number>>, wanting = 0) {
-  const total = REACTIONS.reduce((sum, kind) => sum + (reactions[kind] ?? 0), 0);
-  const warm = REACTIONS.reduce((sum, kind) => sum + (WARM.has(kind) ? reactions[kind] ?? 0 : 0), 0);
-  const top = REACTIONS.map((kind) => ({ kind, count: reactions[kind] ?? 0 }))
-    .filter((entry) => entry.count > 0).sort((a, b) => b.count - a.count).slice(0, 3).map((entry) => entry.kind);
-  const keen = saves + wanting;
-  let tone: BuzzTone;
-  let label: string;
-  if (total >= 3) {
-    const share = warm / total;
-    [tone, label] = share >= 0.8 ? ['loved', 'Loved'] : share >= 0.6 ? ['warm', 'Mostly positive'] : ['mixed', 'Mixed feelings'];
-  } else if (keen >= 3 && keen / Math.max(views, 1) >= 0.08) {
-    [tone, label] = ['hot', 'In demand'];
-  } else if (views >= 20 || keen > 0 || total > 0) {
-    [tone, label] = ['looks', 'Getting noticed'];
-  } else {
-    [tone, label] = ['new', 'Just listed'];
-  }
-  return { tone, label, top, total };
-}
 
 /** Views, saves and talk under an item, with the mood they add up to. */
 function ListingBuzz({ listing, reactions, comments, wanting = 0 }: {
