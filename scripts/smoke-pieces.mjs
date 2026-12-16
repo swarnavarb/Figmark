@@ -26,6 +26,13 @@ const { getRepository } = await import(new URL('api/src/data/index.js', dist));
 const P = await import(new URL('shared/pieces.js', dist));
 const B = await import(new URL('shared/billing.js', dist));
 const S = await import(new URL('shared/photo-scan.js', dist));
+const O = await import(new URL('shared/orders.js', dist));
+
+// A lot counts what goes in the box: picked pieces and bundled items each count.
+assert.equal(O.itemsIn({ quantity: 5 }), 5);
+assert.equal(O.itemsIn({ quantity: 1, pieces: [{}, {}] }), 2, 'two pieces from one photo are two items');
+assert.equal(O.itemsIn({ quantity: 2, feeUnits: 3 }), 6, 'two lots of three are six items');
+assert.equal(O.itemsIn({ quantity: 1, feeUnits: null }), 1);
 const { DEMO_EMAIL, DEMO_PASSWORD } = fixtures;
 
 const ctx = { error: () => {}, log: () => {}, warn: () => {}, info: () => {} };
