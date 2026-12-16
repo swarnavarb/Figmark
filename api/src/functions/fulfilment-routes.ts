@@ -19,7 +19,7 @@ import { sameDoor } from '../../../shared/shipping.js';
 import { cleanAudience, removePhotos, showToBuyer, storeOrderPhoto, type AfterSave } from './step-photos.js';
 import { withdrawNotices } from './undo.js';
 import { RECEIVED_AS_MAX, ladderBeforeLot, withButtons, withReceivedAs } from '../../../shared/buttons.js';
-import { buyerSettled, daysFrom, isCancelledLike, isStopped } from '../../../shared/orders.js';
+import { buyerSettled, daysFrom, isCancelledLike, isStopped, itemsIn } from '../../../shared/orders.js';
 import {
   AWAITING_LOT_ID, LOT_CLOSED_MESSAGE, asBuyerSees, awaitingLot, furthestStage, inLot, isPendingUndo, lotPhase, settledHistory, stagesFor,
 } from '../../../shared/fulfilment.js';
@@ -259,7 +259,7 @@ async function myLots(request: HttpRequest, _context: InvocationContext) {
       lot,
       listingCount: listings.length,
       orderCount: orders.length,
-      unitCount: orders.reduce((sum, order) => sum + order.quantity, 0),
+      unitCount: orders.reduce((sum, order) => sum + itemsIn(order), 0),
       weightGrams: orders.reduce((sum, o) => sum + o.quantity * o.unitWeightGrams, 0),
       valueMinor: orders.reduce((sum, o) => sum + o.quantity * o.unitPriceMinor, 0),
       // The packing tally, off the orders already in hand. Managing a lot
@@ -642,7 +642,7 @@ async function lotContents(request: HttpRequest, _context: InvocationContext) {
     /* Called-off orders stay on the manifest above but are not counted. */
     totals: {
       lines: orders.filter(countsAsOrder).length,
-      units: orders.filter(countsAsOrder).reduce((sum, o) => sum + o.quantity, 0),
+      units: orders.filter(countsAsOrder).reduce((sum, o) => sum + itemsIn(o), 0),
       weightGrams: orders.filter(countsAsOrder).reduce((sum, o) => sum + o.quantity * o.unitWeightGrams, 0),
       valueMinor: orders.filter(countsAsOrder).reduce((sum, o) => sum + o.quantity * o.unitPriceMinor, 0),
     },
