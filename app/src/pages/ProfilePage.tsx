@@ -110,18 +110,27 @@ export function ProfilePage() {
   // `#settings` (from Edit profile here or on your public page) brings the
   // settings into view once the tab has rendered; `#phone`, `#notifications`
   // and `#password` (from Quests and elsewhere) bring their own section.
+  // `#ready` (from Add to collection on an order) brings the deliveries
+  // waiting to be added into view; a hash naming nothing on the page lands on
+  // the tabs, so the opened tab is at least on screen.
   useEffect(() => {
-    if (tab !== 'settings' || !location.hash) return;
+    if (!location.hash || deciding) return;
     const id = location.hash.slice(1);
-    // The section may render a moment after the tab: try again briefly.
+    // The section may render a while after the tab (the collection waits on
+    // the server): keep looking for a few seconds, then settle for the tabs.
     let tries = 0;
+    let timer = 0;
     const find = () => {
       const target = document.getElementById(id);
+      // Once the shelf has loaded without it (nothing waiting), stop looking.
+      const settled = id === 'ready' && document.querySelector('.qcollection');
       if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      else if (++tries < 20) window.setTimeout(find, 100);
+      else if (!settled && ++tries < 60) timer = window.setTimeout(find, 100);
+      else tabsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
-    requestAnimationFrame(find);
-  }, [tab, location.hash, location.key]);
+    const frame = requestAnimationFrame(find);
+    return () => { cancelAnimationFrame(frame); window.clearTimeout(timer); };
+  }, [tab, deciding, location.hash, location.key]);
 
   useEffect(() => {
     let cancelled = false;
