@@ -26,7 +26,7 @@ import { Glyph, RarityRibbon } from '../components/Quest';
 import { BumpHelp, InfoTip, useBump } from '../components/QuestKit';
 import { listingRarity } from '@shared/quest';
 import { REACTION_META, type ReactionKind } from '@shared/social';
-import { buzzOf } from '../buzz';
+import { buzzOf, type OwnerReviews } from '../buzz';
 import type { Listing } from '@shared/models';
 import { CONDITION_BUCKETS, factsOf, pieceFactsLine } from '@shared/catalog';
 import { etaLabel } from '@shared/delivery-eta';
@@ -176,6 +176,8 @@ export function ListingPage() {
   const [spreading, setSpreading] = useState(false);
   // The Product DNA this item belongs to, so the seller's thread can point there.
   const [dnaId, setDnaId] = useState<string | null>(null);
+  // The product's owners' reviews, which count toward the mood under the title.
+  const [dnaReviews, setDnaReviews] = useState<OwnerReviews | null>(null);
 
   if (missing) {
     return (
@@ -689,7 +691,7 @@ export function ListingPage() {
           <div className="detail__section rise" style={{ marginTop: 18, ['--i' as string]: 1 }}>
             <h1 className="lp__title">{listing.title}</h1>
             {/* How many have looked, and how it is landing with them. */}
-            <ListingBuzz listing={listing} comments={comments.length} wanting={data.restockAlert?.count ?? 0}
+            <ListingBuzz listing={listing} comments={comments.length} wanting={data.restockAlert?.count ?? 0} reviews={dnaReviews}
               reactions={comments.reduce<Partial<Record<ReactionKind, number>>>((sum, post) => {
                 for (const [kind, n] of Object.entries(post.reactionCounts)) sum[kind as ReactionKind] = (sum[kind as ReactionKind] ?? 0) + (n ?? 0);
                 return sum;
@@ -788,7 +790,10 @@ export function ListingPage() {
             )}
             <DetailBlocks listing={listing} />
             {/* Its Product DNA: every shop with this product, its prices, demand and owners' reviews. */}
-            {!listing.privateFor && <ListingDna listingId={listing.id} onFound={(dna) => setDnaId(dna?.id ?? null)} />}
+            {!listing.privateFor && <ListingDna listingId={listing.id} onFound={(dna) => {
+              setDnaId(dna?.id ?? null);
+              setDnaReviews(dna ? { average: dna.rating, count: dna.ratings } : null);
+            }} />}
             {/* The shop's own check, once the "It's live!" moment is gone - or opened from a notification. */}
             {data.isOwn && !listing.privateFor && !live && (
               <div ref={checkRef}><DnaCheckFlow listingId={listing.id} title={listing.title}
@@ -1754,22 +1759,25 @@ function OfferDialog({ priceMinor, currency, shop, onClose, onSend }: {
 /* ── Views and how people feel about it ───────────────────────────────── */
 
 /** Views, saves and talk under an item, with the mood they add up to. */
-function ListingBuzz({ listing, reactions, comments, wanting = 0 }: {
+function ListingBuzz({ listing, reactions, comments, wanting = 0, reviews = null }: {
   listing: Pick<Listing, 'viewCount' | 'likeCount'>;
   reactions: Partial<Record<ReactionKind, number>>;
   comments: number;
   wanting?: number;
+  reviews?: OwnerReviews | null;
 }) {
   const views = listing.viewCount ?? 0;
   const saves = listing.likeCount ?? 0;
-  const buzz = buzzOf(views, saves, reactions, wanting);
+  const buzz = buzzOf(views, saves, reactions, wanting, reviews);
   const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`;
   return (
     <div className={`lbuzz lbuzz--${buzz.tone}`} aria-label={`${plural(views, 'view')}, ${plural(saves, 'save')}, ${buzz.label}`}>
       <span className="lbuzz__stat"><Svg name="eye" size={14} />{plural(views, 'view')}</span>
       <span className="lbuzz__stat"><Svg name="heart" size={14} />{plural(saves, 'save')}</span>
       {comments > 0 && <span className="lbuzz__stat"><Svg name="chat" size={14} />{plural(comments, 'comment')}</span>}
-      <span className="lbuzz__mood" title={buzz.total ? `From ${plural(buzz.total, 'reaction')} on comments` : 'From views and saves'}>
+      <span className="lbuzz__mood" title={buzz.total
+        ? `From ${[buzz.reacted && `${plural(buzz.reacted, 'reaction')} on comments`, buzz.reviewed && `${plural(buzz.reviewed, 'owner review')} on its Product DNA`].filter(Boolean).join(' and ')}`
+        : 'From views and saves'}>
         {buzz.top.length > 0 && <span className="lbuzz__emoji" aria-hidden="true">{buzz.top.map((kind) => REACTION_META[kind].emoji).join('')}</span>}
         {buzz.label}
       </span>
