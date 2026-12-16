@@ -19,7 +19,7 @@ import { sameDoor } from '../../../shared/shipping.js';
 import { cleanAudience, removePhotos, showToBuyer, storeOrderPhoto, type AfterSave } from './step-photos.js';
 import { withdrawNotices } from './undo.js';
 import { RECEIVED_AS_MAX, ladderBeforeLot, withButtons, withReceivedAs } from '../../../shared/buttons.js';
-import { daysFrom, isCancelledLike, isStopped } from '../../../shared/orders.js';
+import { buyerSettled, daysFrom, isCancelledLike, isStopped } from '../../../shared/orders.js';
 import {
   AWAITING_LOT_ID, LOT_CLOSED_MESSAGE, asBuyerSees, awaitingLot, furthestStage, inLot, isPendingUndo, lotPhase, settledHistory, stagesFor,
 } from '../../../shared/fulfilment.js';
@@ -266,6 +266,11 @@ async function myLots(request: HttpRequest, _context: InvocationContext) {
       // and tracking one were two screens asking for the same rows twice;
       // this is the same answer at no extra cost.
       tally: tally(orders),
+      /* Delivered, but the buyer has not said so yet and the window to say it
+         is still open: a lot with any of these is not a completed lot. */
+      awaitingBuyers: orders.filter((order) =>
+        (order.status === 'delivered' || order.status === 'shipped' || Boolean(order.checkpoints?.delivered))
+        && !buyerSettled(order)).length,
     };
   });
 

@@ -64,7 +64,8 @@ export function PendingReviewsPrompt() {
       if (!live || askedToday()) return;
       if (busy()) { timer = window.setTimeout(ask, RETRY_MS); return; }
       void api.pendingReviews().then((result) => {
-        if (live && !busy() && (result.pending.length > 0 || result.toConfirm.length > 0)) setOwed(result);
+        /* Deliveries still to confirm are asked about by ArrivalPrompt, on their own. */
+        if (live && !busy() && result.pending.length > 0) setOwed({ ...result, toConfirm: [] });
       }).catch(() => undefined);
     };
     timer = window.setTimeout(ask, ASK_AFTER_MS);

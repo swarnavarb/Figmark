@@ -11,16 +11,16 @@ import { ManagerMark } from '../components/ManagerBadge';
 import { compressImage } from '../imageCompress';
 import { OrderServices } from '../components/OrderServices';
 import { OfferRefundChoice } from '../components/OfferRefundChoice';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { FileIntoLot } from '../components/FileIntoLot';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { BackBar, canGoBack } from '../components/ScrollManager';
 import { OrderCode } from '../components/OrderItems';
 import { isDirect, isLotEvent } from '@shared/fulfilment';
 import {
   WAITING_FOR_A_LOT, laneFlags, lotNo, lotOffset, lotTag, WAITING_FOR_LOT, itemLeaveIndex, renderStepText, stepNameKey, stepTickKey,
 } from '@shared/routes';
-import { NOT_RECEIVED_EXTRA_DAYS, NOT_RECEIVED_MAX, awaitingBuyerConfirm, daysLeft, daysSince, isOpenUnpaid, isStopped, nothingAtStake, disputeOpensAt, type DisputeSubject, type OrderSide } from '@shared/orders';
+import { NOT_RECEIVED_EXTRA_DAYS, NOT_RECEIVED_MAX, awaitingBuyerConfirm, buyerSettled, daysLeft, daysSince, isOpenUnpaid, isStopped, nothingAtStake, disputeOpensAt, type DisputeSubject, type OrderSide } from '@shared/orders';
 import { confirmAsk } from '../components/Ask';
 import { DueIcon } from '../components/ShipDialog';
 import { DISPUTE_TOPIC_LABELS, reasonsFor } from '@shared/disputes';
@@ -111,6 +111,8 @@ export function OrderPage() {
   /** Presses of the header's Cancel order and Dispute, each opening its panel below. */
   const [cancelAsk, setCancelAsk] = useState(0);
   const [disputeAsk, setDisputeAsk] = useState(0);
+  /** "I received it" just went through: the moment, then the review. */
+  const [confirmed, setConfirmed] = useState(false);
   const [tab, setTab] = useState<'tracking' | 'details'>('tracking');
   /** The shop's look at this buyer: history, ratings, address, profile. */
   const [customerOpen, setCustomerOpen] = useState(false);
@@ -131,6 +133,19 @@ export function OrderPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  /* Opened from the "Did it arrive?" prompt: straight to the place it asked
+     about - the review, the arrival card, or the dispute. Once per visit. */
+  const [search] = useSearchParams();
+  const jumped = useRef(false);
+  useEffect(() => {
+    if (!state || jumped.current) return;
+    const to = search.get('review') ? 'order-review' : search.get('arrived') ? 'order-arrival' : null;
+    if (search.get('dispute')) { jumped.current = true; setDisputeAsk((n) => n + 1); return; }
+    if (!to) return;
+    jumped.current = true;
+    requestAnimationFrame(() => document.getElementById(to)?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+  }, [state, search]);
 
   /* A step inside its three minutes is on no timeline yet, the buyer's or
      the shop's. Read again once it lands, so whoever has this page open sees
@@ -362,8 +377,11 @@ export function OrderPage() {
           screen with a payment to make should not have to scroll past a
           timeline to find the button. */}
       {placed && !seller && pre?.slip && !isStopped(order.status) && <SlipNotice orderId={order.id} slip={pre.slip} refundable={Boolean(pre.slipRefundable)} onDone={load} />}
+      <ArrivalPanel state={state} onDone={load} onDispute={canDispute ? () => setDisputeAsk((n) => n + 1) : undefined}
+        onConfirmed={() => setConfirmed(true)} />
+      {confirmed && <OrderMomentSheet name="confirm" order={order} sellerName={seller ? null : state.counterparty.name}
+        onClose={() => setConfirmed(false)} />}
       <OrderActions state={state} onDone={load} preOrder={pre} cancelAsk={cancelAsk} />
-      <ArrivalPanel state={state} onDone={load} onDispute={canDispute ? () => setDisputeAsk((n) => n + 1) : undefined} />
       {acts.dialogs}
       {lotUndo.dialog}
       <OrderMoment data={data} state={state} />
@@ -920,19 +938,6 @@ function OrderActions({ state, onDone, preOrder = null, cancelAsk = 0 }: {
 
   const { order, actions } = state;
 
-  /** "I received it": closes the order for good, and under protection pays the seller. */
-  async function confirmArrived() {
-    const held = order.hold.state === 'held';
-    const sure = await confirm({
-      title: held ? 'Release the payment to the seller?' : 'Is it in your hands?',
-      body: held
-        ? `Only confirm once you have the item and it is what you ordered. This pays ${formatMoney(order.hold.amountMinor, order.currency)} to the seller and cannot be undone - after this you can no longer open a dispute.`
-        : 'Only confirm once you have the item and it is what you ordered. This closes the order and cannot be undone.',
-      action: held ? 'Yes, release the payment' : 'Yes, I have it',
-    });
-    if (sure) await run('confirm', () => api.confirmOrder(order.id));
-  }
-
   /** The seller's "the money is in my account": once said, the order goes ahead and it cannot be taken back. */
   async function acceptClaim(body: { accept: boolean; reason?: string }) {
     if (body.accept) {
@@ -998,7 +1003,7 @@ function OrderActions({ state, onDone, preOrder = null, cancelAsk = 0 }: {
    * action without a button can no longer produce an empty rounded rectangle.
    */
   const DRAWN_HERE = [
-    'pay', 'settle_claim', 'confirm', 'dispute', 'pay_more', 'reject', 'cancel', 'close',
+    'pay', 'settle_claim', 'dispute', 'pay_more', 'reject', 'cancel', 'close',
     'submit_reversal', 'confirm_reversal_details', 'ack_reversal', 'raise_dispute', 'ack_credit_refund',
   ] as const;
   const returned = (order.credits ?? []).filter((credit) => credit.status === 'refund_pending' && credit.pendingRefund);
@@ -1007,10 +1012,12 @@ function OrderActions({ state, onDone, preOrder = null, cancelAsk = 0 }: {
   const openCreditMinor = (order.credits ?? [])
     .filter((credit) => credit.status === 'open' && (credit.origin ?? 'overpaid') === 'overpaid')
     .reduce((sum, credit) => sum + creditLeft(credit), 0);
-  const nothingToDo = !actions.some((action) =>
-    (DRAWN_HERE as readonly string[]).includes(action));
-  const onlyCancel = actions.includes('cancel')
-    && actions.filter((action) => (DRAWN_HERE as readonly string[]).includes(action)).length === 1;
+  /* While the buyer is asked whether it arrived, the arrival card carries the
+     dispute too: this card does not offer a second one. */
+  const drawn = actions.filter((action) => (DRAWN_HERE as readonly string[]).includes(action)
+    && !(action === 'dispute' && actions.includes('confirm')));
+  const nothingToDo = drawn.length === 0;
+  const onlyCancel = actions.includes('cancel') && drawn.length === 1;
 
   return (
     <div className="stack" style={{ marginBottom: 20 }}>
@@ -1101,21 +1108,9 @@ function OrderActions({ state, onDone, preOrder = null, cancelAsk = 0 }: {
                 Did this payment arrive?
               </button>
             )}
-            {actions.includes('confirm') && (
-              <p className="repnote">
-                ⭐ Confirm as soon as it arrives: it counts as a completed order on your record. Your trust score comes from the shops' ratings of you.
-              </p>
-            )}
-            {actions.includes('confirm') && (
-              <button className="btn btn--lg" disabled={busy !== null}
-                onClick={() => void confirmArrived()}>
-                {/* One step for every order; only a protected one also moves money. */}
-                {busy === 'confirm' ? 'Confirming…'
-                  : order.hold.state === 'held' ? 'Yes, it arrived — release the payment'
-                  : '📬 I received it'}
-              </button>
-            )}
-            {actions.includes('dispute') && !disputing && (
+            {/* "I received it" lives in the arrival card below, beside
+                "Not received yet" and the dispute: one place to answer. */}
+            {actions.includes('dispute') && !disputing && !actions.includes('confirm') && (
               <button className="btn btn--quiet" onClick={() => setDisputing(true)}>
                 Something is wrong
               </button>
@@ -1271,8 +1266,11 @@ function OrderActions({ state, onDone, preOrder = null, cancelAsk = 0 }: {
         </div>
       )}
 
-      {order.completedAt && !isOpenUnpaid(order) && <ReviewPanel state={state} onDone={onDone} />}
-      {order.completedAt && state.side === 'buyer' && <UnboxingPanel order={order} onDone={onDone} />}
+      {/* Only once a review can be written: a delivery the buyer has not
+          confirmed yet asks "Did it arrive?" first, never for stars. */}
+      {order.completedAt && !isOpenUnpaid(order) && (state.myReview || actions.includes('review'))
+        && <ReviewPanel state={state} onDone={onDone} />}
+      {order.completedAt && state.side === 'buyer' && buyerSettled(order) && <UnboxingPanel order={order} onDone={onDone} />}
     </div>
   );
 }
@@ -1283,13 +1281,21 @@ function OrderActions({ state, onDone, preOrder = null, cancelAsk = 0 }: {
  * side. The buyer is asked to say whether it arrived; the seller sees how
  * long it has been and whether the buyer said it has not come.
  */
-function ArrivalPanel({ state, onDone, onDispute }: { state: OrderState; onDone: () => Promise<void>; onDispute?: () => void }) {
-  const [busy, setBusy] = useState(false);
+function ArrivalPanel({ state, onDone, onDispute, onConfirmed }: {
+  state: OrderState;
+  onDone: () => Promise<void>;
+  onDispute?: () => void;
+  /** "I received it" went through: the page shows its moment and the review. */
+  onConfirmed?: () => void;
+}) {
+  const [busy, setBusy] = useState<'confirm' | 'not' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { order, actions } = state;
-  const onItsWay = order.status === 'shipped' || order.status === 'delivered';
-  if (!onItsWay || order.receivedAt || !(order.hold.state === 'held' || awaitingBuyerConfirm(order))) return null;
   const seller = state.side === 'seller';
+  const canConfirm = !seller && actions.includes('confirm');
+  const onItsWay = order.status === 'shipped' || order.status === 'delivered';
+  const waiting = onItsWay && !order.receivedAt && (order.hold.state === 'held' || awaitingBuyerConfirm(order));
+  if (!waiting && !canConfirm) return null;
   const closes = state.closesAt ?? null;
   const left = closes ? Math.max(1, daysLeft(closes)) : null;
   const sentAt = order.checkpoints?.dispatched ?? order.checkpoints?.delivered ?? null;
@@ -1298,9 +1304,35 @@ function ArrivalPanel({ state, onDone, onDispute }: { state: OrderState; onDone:
   const lastSaid = said[said.length - 1] ?? null;
   const other = state.counterparty.name;
   const held = order.hold.state === 'held';
+  const delivered = order.status === 'delivered';
   const closing = closes && left !== null
     ? <>Closes on its own in <b>{left} {left === 1 ? 'day' : 'days'}</b> ({formatDate(closes)}){held ? ', when the payment goes to the seller' : ''}.</>
     : <>Once it is marked delivered, there are {state.autoReleaseDays} days to say whether it arrived.</>;
+
+  /** "I received it": closes the order for good, and under protection pays the seller. */
+  async function received() {
+    const sure = await confirmAsk({
+      title: held ? 'Release the payment to the seller?' : 'Is it in your hands?',
+      body: held
+        ? `Only confirm once you have the item and it is what you ordered. This pays ${formatMoney(order.hold.amountMinor, order.currency)} to the seller and cannot be undone - after this you can no longer open a dispute.`
+        : 'Only confirm once you have the item and it is what you ordered. This closes the order and cannot be undone.',
+      action: held ? 'Yes, release the payment' : 'Yes, I have it',
+    });
+    if (!sure) return;
+    setBusy('confirm');
+    setError(null);
+    try {
+      await api.confirmOrder(order.id);
+      haptic('success');
+      await onDone();
+      onConfirmed?.();
+    } catch (err) {
+      haptic('error');
+      setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
+    } finally {
+      setBusy(null);
+    }
+  }
 
   async function notYet() {
     const sure = await confirmAsk({
@@ -1311,7 +1343,7 @@ function ArrivalPanel({ state, onDone, onDispute }: { state: OrderState; onDone:
       action: '📭 Not received yet',
     });
     if (!sure) return;
-    setBusy(true);
+    setBusy('not');
     setError(null);
     try {
       await api.notReceived(order.id);
@@ -1320,43 +1352,79 @@ function ArrivalPanel({ state, onDone, onDispute }: { state: OrderState; onDone:
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
+  if (seller) {
+    return (
+      <div className="card card--pad stack" style={{ marginBottom: 20 }}>
+        <b>📦 Waiting for {other} to say it arrived</b>
+        <p style={{ margin: 0 }}>{sinceSent !== null ? <>Sent {sinceSent} {sinceSent === 1 ? 'day' : 'days'} ago. </> : null}{closing}</p>
+        {lastSaid && (
+          <p className="notice notice--warn owed-alert" role="alert" style={{ margin: 0 }}>
+            <DueIcon />
+            <span>
+              <b>{other} has not received it yet</b> - said on {formatDate(lastSaid.at)}, {lastSaid.daysSinceDispatch} {lastSaid.daysSinceDispatch === 1 ? 'day' : 'days'} after dispatch. Check with the courier{order.shipment?.awb ? ` (AWB ${order.shipment.awb})` : ''}.
+              {said.length > 1 ? ` Said ${said.length} times.` : ''}
+            </span>
+          </p>
+        )}
+        {onDispute && (
+          <div className="row"><button type="button" className="btn btn--quiet" onClick={onDispute}>⚖️ Raise a dispute</button></div>
+        )}
+        {error && <ErrorNotice message={error} />}
+      </div>
+    );
+  }
+
   return (
-    <div className="card card--pad stack" style={{ marginBottom: 20 }}>
-      <b>{seller ? `📦 Waiting for ${other} to say it arrived` : '📦 Did it arrive?'}</b>
-      <p style={{ margin: 0 }}>
-        {seller
-          ? <>{sinceSent !== null ? <>Sent {sinceSent} {sinceSent === 1 ? 'day' : 'days'} ago. </> : null}{closing}</>
-          : <>Tell us as soon as it is in your hands, or if it has not come. {closing}</>}
-      </p>
+    <section className="arrask" id="order-arrival" aria-labelledby="arrask-title">
+      <div className="arrask__head">
+        <span className="arrask__icon" aria-hidden="true">📦</span>
+        <div className="arrask__titles">
+          <span className="arrask__eyebrow">{delivered ? 'Marked delivered' : 'On its way'} · your answer needed</span>
+          <h2 id="arrask-title" className="arrask__title">Did it arrive?</h2>
+        </div>
+      </div>
+      <p className="arrask__body">Tell us as soon as it is in your hands, or if it has not come. {closing}</p>
       {lastSaid && (
-        <p className="notice notice--warn owed-alert" role="alert" style={{ margin: 0 }}>
+        <p className="notice notice--warn owed-alert" role="status" style={{ margin: 0 }}>
           <DueIcon />
           <span>
-            {seller ? <><b>{other} has not received it yet</b> - said on {formatDate(lastSaid.at)}, {lastSaid.daysSinceDispatch} {lastSaid.daysSinceDispatch === 1 ? 'day' : 'days'} after dispatch. Check with the courier{order.shipment?.awb ? ` (AWB ${order.shipment.awb})` : ''}.</>
-              : <>You said it has not arrived on {formatDate(lastSaid.at)}. {other} was told.</>}
+            You said it has not arrived on {formatDate(lastSaid.at)}. {other} was told.
             {said.length > 1 ? ` Said ${said.length} times.` : ''}
           </span>
         </p>
       )}
-      <div className="row" style={{ flexWrap: 'wrap' }}>
-        {!seller && actions.includes('not_received') && (
-          <button type="button" className="btn btn--quiet" disabled={busy} onClick={() => void notYet()}>
-            {busy ? 'Saving…' : '📭 Not received yet'}
+      {canConfirm && (
+        <button type="button" className="btn btn--lg btn--block arrask__yes" disabled={busy !== null}
+          onClick={() => void received()}>
+          {busy === 'confirm' ? 'Confirming…' : held ? '📬 Yes, it arrived — release the payment' : '📬 Yes, I received it'}
+        </button>
+      )}
+      <div className="arrask__alt">
+        {actions.includes('not_received') && (
+          <button type="button" className="btn btn--ghost arrask__no" disabled={busy !== null} onClick={() => void notYet()}>
+            {busy === 'not' ? 'Saving…' : '📭 Not received yet'}
           </button>
         )}
         {onDispute && (
-          <button type="button" className="btn btn--quiet" onClick={onDispute}>⚖️ Raise a dispute</button>
+          <button type="button" className="btn btn--ghost arrask__no" disabled={busy !== null} onClick={onDispute}>
+            ⚖️ Raise a dispute
+          </button>
         )}
       </div>
-      {!seller && !actions.includes('not_received') && said.length >= NOT_RECEIVED_MAX && (
+      {!actions.includes('not_received') && said.length >= NOT_RECEIVED_MAX && (
         <span className="field__hint">Still not there after {said.length} times? Raise a dispute - a community manager will look into it.</span>
       )}
+      {canConfirm && (
+        <p className="arrask__note">
+          ⭐ Confirming counts as a completed order on your record, and opens your review of the shop.
+        </p>
+      )}
       {error && <ErrorNotice message={error} />}
-    </div>
+    </section>
   );
 }
 

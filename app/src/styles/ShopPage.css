@@ -21,6 +21,7 @@
 .lotbox__bar { height: 4px; border-radius: 4px; background: rgba(54, 42, 26, 0.12); overflow: hidden; }
 .lotbox__value { font-size: var(--t-sm); color: var(--card-ink, inherit); font-variant-numeric: tabular-nums; }
 .lotbox__packed { font-size: var(--t-2xs); color: var(--card-dim); margin-top: -4px; }
+.lotbox__waiting { font-size: var(--t-2xs); font-weight: var(--w-semi); color: #7a4b00; background: rgba(245, 158, 11, 0.2); border-radius: var(--r-pill); padding: 3px 8px; justify-self: start; }
 .note-row {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   /* The line inside never wraps, so without this the row's minimum width is
