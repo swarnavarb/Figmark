@@ -7,7 +7,9 @@ import {
   formulaWorking, paidCurrency, percentIds, seedAt, settleSteps, symbolOf,
   type CostFormula, type CostStage, type CostStep, type FormulaSource, type PercentOf,
 } from '@shared/profit';
-import { ApiRequestError, api, type BookLot, type BookRow, type CostsResponse } from '../api';
+import type { ItemCostSheet } from '@shared/profit';
+import { ApiRequestError, api, type BookLot, type BookRow, type CostsResponse, type SheetItem } from '../api';
+import { ItemCostDialog } from '../components/ItemCostDialog';
 import { formatMoney } from '../format';
 import { DueIcon } from '../components/ShipDialog';
 import { ErrorNotice, Modal, PersonLink, Tile } from '../components/ui';
@@ -93,7 +95,11 @@ export function ProfitBook({ shop, data, reload }: { shop?: string; data: CostsR
   const [lotId, setLotId] = useState<string | null>(null);
   // Edits land here first, so a typed cell changes the sums at once.
   const [rows, setRows] = useState<BookRow[]>(data?.rows ?? []);
-  useEffect(() => setRows(data?.rows ?? []), [data]);
+  const [sheets, setSheets] = useState<SheetItem[]>(data?.sheets ?? []);
+  useEffect(() => {
+    setRows(data?.rows ?? []);
+    setSheets(data?.sheets ?? []);
+  }, [data]);
   // Opening a lot, or going back to the list, starts at the book's top -
   // not the page's, which is the header above the shop's tabs.
   const top = useRef<HTMLDivElement>(null);
@@ -114,6 +120,15 @@ export function ProfitBook({ shop, data, reload }: { shop?: string; data: CostsR
   const lot = lotId ? data.lots.find((entry) => entry.id === lotId) ?? null : null;
   const scope = lot ? inLots.filter((row) => row.lotId === lot.id) : tab === 'lots' ? inLots : inHand;
   const change = (next: BookRow) => setRows((now) => now.map((row) => (row.orderId === next.orderId ? next : row)));
+  /** An item's own costs saved: every order of it without costs of its own counts them now, in every lot. */
+  const itemCosts = (listingId: string, sheet: ItemCostSheet | null) => {
+    setRows((now) => now.map((row) => (row.listingId === listingId && !row.own
+      ? { ...row, steps: sheet?.steps ?? [], templateId: sheet?.templateId ?? null, templateName: sheet?.templateName ?? null }
+      : row)));
+    setSheets((now) => now.map((item) => (item.listingId === listingId
+      ? { ...item, sheet, costMinor: (sheet?.steps ?? []).reduce((sum, step) => sum + step.amountMinor, 0) }
+      : item)));
+  };
 
   return (
     <div className="stack" ref={top}>
@@ -140,7 +155,7 @@ export function ProfitBook({ shop, data, reload }: { shop?: string; data: CostsR
 
       {lot || tab === 'hand' ? (
         <CustomerSheets key={lot?.id ?? 'hand'} title={lot?.name ?? 'In hand'} rows={scope} customers={data.customers} shop={shop}
-          onChange={change} onFailed={reload} empty={lot ? 'No orders in this lot yet.' : 'Nothing sold from hand yet.'} />
+          sheets={sheets} onItemCosts={itemCosts} onChange={change} onFailed={reload} empty={lot ? 'No orders in this lot yet.' : 'Nothing sold from hand yet.'} />
       ) : (
         <LotList lots={data.lots} rows={inLots} onOpen={setLotId} />
       )}
@@ -180,7 +195,7 @@ function Totals({ rows }: { rows: BookRow[] }) {
       {totals.uncosted > 0 && (
         <p className="faint">
           {plural(totals.uncosted, 'order')} {totals.uncosted === 1 ? 'has' : 'have'} no costs yet, so no profit is counted on
-          {totals.uncosted === 1 ? ' it' : ' them'}. Type the cost price into the sheet.
+          {totals.uncosted === 1 ? ' it' : ' them'}. Add the item’s detailed costs below, or type the cost price into the sheet.
         </p>
       )}
     </>
@@ -529,11 +544,14 @@ function setPart(row: BookRow, part: Part, value: number | null, guess: CostForm
 /** A supplier payment being shared out: over which orders, into what, how much. */
 interface Split { partKey: string; amount: string; picked: string[]; base: BookRow[] }
 
-function CustomerSheets({ title, rows: given, customers, shop, onChange, onFailed, empty }: {
+function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCosts, onChange, onFailed, empty }: {
   title: string;
   rows: BookRow[];
   customers: CostsResponse['customers'];
   shop?: string;
+  /** Each item's own costs, for adding them to one sold without. */
+  sheets: SheetItem[];
+  onItemCosts: (listingId: string, sheet: ItemCostSheet | null) => void;
   onChange: (row: BookRow) => void;
   onFailed: () => void;
   empty: string;
@@ -549,6 +567,8 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
   const [split, setSplit] = useState<Split | null>(null);
   const [templates, setTemplates] = useState<{ list: Source[]; main: Source }>({ list: [], main: STARTER });
   const [failed, setFailed] = useState<string | null>(null);
+  // The item whose own costs are being added, from the sheet.
+  const [costing, setCosting] = useState<BookRow | null>(null);
   // Each order's sums from the calculator its item was costed with; the shop's default for the rest.
   const sourceFor = (row: BookRow): Source => templates.list.find((entry) => entry.id === row.templateId) ?? templates.main;
   const rows = useMemo(() => given.map((row) => derive(row, sourceFor(row))),
@@ -851,6 +871,11 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
   }
 
   const owing = groups.filter((group) => group.totals.pendingMinor > 0);
+  // Items sold with no costs at all, once each - newest order's row stands for the item.
+  const uncostedItems = [...new Map(rows.filter((row) => !costed(row)).map((row) => [row.listingId, row])).values()];
+  const uncostedOrders = rows.filter((row) => !costed(row)).length;
+  const sheetOf = (listingId: string) => sheets.find((item) => item.listingId === listingId);
+  const costingSheet = costing ? sheetOf(costing.listingId) : undefined;
   const hiddenCount = parts.filter((part) => hidden.includes(part.key)).length;
   const last = history[history.length - 1];
   const splitPart = split ? splitParts.find((part) => part.key === split.partKey) : undefined;
@@ -966,6 +991,23 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
         </form>
       )}
 
+      {uncostedItems.length > 0 && !split && (
+        <section className="notice notice--info pbook__nocost">
+          <span>
+            <b>Add what {uncostedItems.length === 1 ? 'this item' : 'these items'} cost you.</b>{' '}
+            {plural(uncostedOrders, 'order')} {uncostedOrders === 1 ? 'has' : 'have'} no cost yet, so no profit is counted.
+            Add each item’s detailed costs - from a calculator, step by step, as when listing it - and every order of it counts them.
+          </span>
+          <span className="pbook__nocostlist">
+            {uncostedItems.map((row) => (
+              <button key={row.listingId} type="button" className="btn btn--ghost btn--sm" onClick={() => setCosting(row)}>
+                ＋ {row.itemName}
+              </button>
+            ))}
+          </span>
+        </section>
+      )}
+
       <p className="faint pbook__hint">
         Per unit, for that order only - saved as you leave a cell, Enter moves down. Each cost as its calculator line works it
         out, in its own colour; ƒx shows the sums and every number in them. Type a cost price or a profit and the item price
@@ -1047,6 +1089,12 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
                           )}
                           <Link to={`/listing/${row.listingId}`}>{row.itemName}</Link>
                           {mixed && <small className="pbook__calc">{sourceNames.get(row.orderId)}</small>}
+                          {!costed(row) && !split && (
+                            <button type="button" className="pbook__addcost" title="Add this item’s detailed costs, as when listing it"
+                              onClick={() => setCosting(row)}>
+                              ＋ Add cost
+                            </button>
+                          )}
                           {row.own && !split && (
                             <button type="button" className="pbook__reset" title="Use the item’s costs again"
                               onClick={() => void commit(`reset ${row.itemName}`, [{ before: row, after: row, steps: null }])}>
@@ -1128,6 +1176,16 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
           </section>
         );
       })}
+
+      {costing && (
+        <ItemCostDialog listingId={costing.listingId} title={costing.itemName}
+          priceMinor={costingSheet?.priceMinor ?? costing.orderUnitPriceMinor} sheet={costingSheet?.sheet} shop={shop}
+          onClose={() => setCosting(null)}
+          onSaved={(sheet) => {
+            onItemCosts(costing.listingId, sheet);
+            setCosting(null);
+          }} />
+      )}
 
       {editing && editRow && (
         <FormulaEditor row={editRow} column={editing.column} start={formulaOf(editRow, editing.column, rows, sourceFor(editRow))}
