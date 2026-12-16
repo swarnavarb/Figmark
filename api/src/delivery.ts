@@ -2,7 +2,7 @@ import { takeFeeOnRelease } from './billing.js';
 import { rupees } from '../../shared/payments.js';
 import { inLot } from '../../shared/fulfilment.js';
 import type { Order, StageEvent } from '../../shared/models.js';
-import { autoReleaseDue, awaitingBuyerConfirm, daysFrom, isStopped } from '../../shared/orders.js';
+import { autoReleaseDue, awaitingBuyerConfirm, closesAt, daysFrom, daysLeft, isStopped } from '../../shared/orders.js';
 import { autoReleaseDays } from './settings.js';
 import { coarseStage, lotEndIndex, routeOf } from '../../shared/routes.js';
 import type { getRepository } from './data/index.js';
@@ -63,8 +63,12 @@ export function deliver(order: Order, options: DeliverOptions): boolean {
   // Held money waits for the buyer, or for the window. If nothing opened the
   // window (the item was never ticked dispatched), delivery opens it, so the
   // payment can never sit held forever with nobody left to press anything.
-  if (order.hold.state === 'held' && !order.hold.autoReleaseAt) {
-    order.hold = { ...order.hold, autoReleaseAt: daysFrom(options.releaseDays, new Date(now)) };
+  // The buyer has the whole window from delivery to say it arrived (or did
+  // not): a clock started at dispatch is moved on to it, never brought forward.
+  if (order.hold.state === 'held') {
+    const fromDelivery = daysFrom(options.releaseDays, new Date(now));
+    const set = order.hold.autoReleaseAt;
+    order.hold = { ...order.hold, autoReleaseAt: !set || Date.parse(set) < Date.parse(fromDelivery) ? fromDelivery : set };
   }
   order.updatedAt = now;
   if (options.note) appendEvent(order, { note: options.note, by: options.by, now, step: options.step });
@@ -279,7 +283,7 @@ async function closeIfQuiet(order: Order, repository: Repo): Promise<Order> {
   if (order.status !== 'delivered' || !awaitingBuyerConfirm(order)) return order;
   const deliveredAt = order.checkpoints?.delivered ?? order.completedAt;
   if (!deliveredAt) return order;
-  const days = await autoReleaseDays(repository);
+  const days = (await autoReleaseDays(repository)) + (order.closeExtraDays ?? 0);
   if (Date.parse(deliveredAt) + days * 86_400_000 > Date.now()) return order;
   const now = new Date().toISOString();
   appendEvent(order, { note: `Closed automatically: the buyer reported no problem within ${days} days of delivery.`, by: 'system', now });
@@ -287,6 +291,41 @@ async function closeIfQuiet(order: Order, repository: Repo): Promise<Order> {
   order.updatedAt = now;
   await countCompleted(order, repository);
   return repository.updateOrder(order);
+}
+
+/** How long after one closing reminder the next may go: a day, give or take a run of the clock. */
+const REMIND_EVERY_MS = 20 * 3_600_000;
+
+/**
+ * The buyer's daily word that an order closes on its own soon: "closes in N
+ * days - tell us if it arrived". One row per order in their bell, the latest
+ * count on top, until they confirm, say it has not come, or it closes.
+ * Returns how many were sent.
+ */
+export async function sendClosingReminders(repository: Repo, now = Date.now()): Promise<number> {
+  const days = await autoReleaseDays(repository);
+  let sent = 0;
+  for (const waiting of await repository.listOrdersAwaitingBuyerWord()) {
+    const order = await settleDue(waiting, repository);
+    const closes = closesAt(order, days);
+    if (!closes || Date.parse(closes) <= now) continue;
+    if (order.closeRemindedAt && now - Date.parse(order.closeRemindedAt) < REMIND_EVERY_MS) continue;
+    const left = Math.max(1, daysLeft(closes, now));
+    const named = await orderNames(repository, order);
+    const held = order.hold.state === 'held';
+    const title = `Your order from ${named.shop} closes in ${left} ${left === 1 ? 'day' : 'days'}`;
+    await notify(repository, [order.buyerId], {
+      kind: 'order_closing',
+      title,
+      body: `${order.itemName}. Did it arrive? Tap "${held ? 'Yes, it arrived' : 'I received it'}", or "Not received yet" if it has not - `
+        + `${held ? 'otherwise the payment goes to the seller' : 'otherwise it closes as received'}. Something wrong? Raise a dispute.`,
+      link: `/order/${encodeURIComponent(order.id)}`,
+      group: { key: `closing:${order.id}`, actor: named.shop, title: () => title },
+    });
+    await repository.updateOrder({ ...order, closeRemindedAt: new Date(now).toISOString() });
+    sent += 1;
+  }
+  return sent;
 }
 
 /** Settles every order in a list whose window has run out, keeping the order of the list. */

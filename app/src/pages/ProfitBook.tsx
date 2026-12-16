@@ -9,6 +9,7 @@ import {
 } from '@shared/profit';
 import { ApiRequestError, api, type BookLot, type BookRow, type CostsResponse } from '../api';
 import { formatMoney } from '../format';
+import { DueIcon } from '../components/ShipDialog';
 import { ErrorNotice, Modal, PersonLink, Tile } from '../components/ui';
 
 import { Select } from '../components/Select';
@@ -40,6 +41,12 @@ export interface BookTotals {
   costMinor: number;
   profitMinor: number;
   pendingMinor: number;
+  /** Still owed on orders already sent out - dispatched or delivered on trust: counted in profit, not in hand. */
+  sentUnpaidMinor: number;
+  /** How many orders that is. */
+  sentUnpaid: number;
+  /** Owed on orders the seller closed unpaid: never coming, and taken off the profit. */
+  writtenOffMinor: number;
   /** Orders with no cost steps at all, so no profit is counted on them. */
   uncosted: number;
 }
@@ -52,16 +59,25 @@ const sellingOf = (row: BookRow) => row.unitPriceMinor / 100;
 
 /** Sales, costs, profit (on costed orders only) and what is still owed, across some orders. */
 export function bookTotals(rows: BookRow[]): BookTotals {
-  const totals: BookTotals = { salesMinor: 0, costMinor: 0, profitMinor: 0, pendingMinor: 0, uncosted: 0 };
+  const totals: BookTotals = {
+    salesMinor: 0, costMinor: 0, profitMinor: 0, pendingMinor: 0, sentUnpaidMinor: 0, sentUnpaid: 0, writtenOffMinor: 0, uncosted: 0,
+  };
   for (const row of rows) {
+    const writtenOff = row.writtenOffMinor ?? 0;
     totals.salesMinor += salesOf(row);
     totals.pendingMinor += row.pendingMinor;
+    totals.writtenOffMinor += writtenOff;
+    if (row.sentAt && row.pendingMinor > 0) {
+      totals.sentUnpaidMinor += row.pendingMinor;
+      totals.sentUnpaid += 1;
+    }
     if (!costed(row)) {
       totals.uncosted += 1;
       continue;
     }
     totals.costMinor += costOf(row);
-    totals.profitMinor += salesOf(row) - costOf(row);
+    /* Money the seller closed the order without: the goods went, the money never will. */
+    totals.profitMinor += salesOf(row) - costOf(row) - writtenOff;
   }
   return totals;
 }
@@ -147,6 +163,20 @@ function Totals({ rows }: { rows: BookRow[] }) {
         <Tile value={money(totals.salesMinor)} label="Selling price" />
         <Tile value={money(totals.pendingMinor)} label="Pending" />
       </div>
+      {totals.sentUnpaidMinor > 0 && (
+        <p className="notice notice--warn owed-alert" role="alert" style={{ margin: 0 }}>
+          <DueIcon />
+          <span>
+            <b>{money(totals.sentUnpaidMinor)} sent out unpaid</b> on {plural(totals.sentUnpaid, 'order')}: dispatched on trust and
+            counted in the profit, but not in your hands yet. If it never comes, the profit is {money(totals.profitMinor - totals.sentUnpaidMinor)}.
+          </span>
+        </p>
+      )}
+      {totals.writtenOffMinor > 0 && (
+        <p className="faint" style={{ margin: 0 }}>
+          {money(totals.writtenOffMinor)} written off on orders you closed unpaid - taken off the profit.
+        </p>
+      )}
       {totals.uncosted > 0 && (
         <p className="faint">
           {plural(totals.uncosted, 'order')} {totals.uncosted === 1 ? 'has' : 'have'} no costs yet, so no profit is counted on
@@ -1069,7 +1099,12 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
                         </td>
                         <td className="pbook__num" title="From the payments on the order - recorded on the order itself">{cell(row.paidMinor)}</td>
                         <td className={`pbook__num${row.pendingMinor > 0 ? ' is-owed' : ''}`}
-                          title="What the buyer still owes on the order - recorded on the order itself">{cell(row.pendingMinor)}</td>
+                          title={row.sentAt && row.pendingMinor > 0
+                            ? 'Sent out unpaid: dispatched on trust, still owed by the buyer'
+                            : (row.writtenOffMinor ?? 0) > 0 ? `Closed unpaid: ${money(row.writtenOffMinor ?? 0)} written off`
+                              : 'What the buyer still owes on the order - recorded on the order itself'}>
+                          {row.sentAt && row.pendingMinor > 0 && <DueIcon label="Sent out unpaid" />} {cell(row.pendingMinor)}
+                        </td>
                       </tr>
                     );
                   })}

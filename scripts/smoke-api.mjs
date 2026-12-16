@@ -136,7 +136,7 @@ const {
 const { unboxingRoute: shareUnboxing } = await import(new URL('order-routes.js', fns));
 const { resetRateLimits } = await import(new URL('../rate-limit.js', fns));
 const {
-  payRoute: payOrder, confirmRoute: confirmOrder, reviewRoute: reviewOrder,
+  payRoute: payOrder, confirmRoute: confirmOrder, notReceivedRoute: notReceived, reviewRoute: reviewOrder,
   orderStateRoute: orderState, checkoutRoute: checkout,
   claimPaymentRoute: claimPaymentRaw, settleClaimRoute: settleClaim,
   payMoreRoute: payMoreRaw, refundCreditRoute: refundCreditRaw,
@@ -2979,6 +2979,54 @@ await check('a customer\'s orders pack into one box and go out on one AWB, all o
     assert.equal(order.checkpoints.dispatched ?? null, null);
     assert.equal(order.parcelId, packed.jsonBody.parcelId);
   }
+});
+
+await check('"Not received yet" tells the shop how long it has been and keeps the order open five more days', async () => {
+  const repository = await getRepository();
+  const base = await repository.getOrder('ord_2004');
+  const me = session.jsonBody.user.id;
+  const sentAt = new Date(Date.now() - 4 * 86_400_000).toISOString();
+  const deliveredAt = new Date(Date.now() - 86_400_000).toISOString();
+  await repository.createOrder({
+    ...base, id: 'ord_nr_1', buyerId: me, sellerId: 'usr_gadgetgrid', status: 'delivered', paymentStatus: 'paid',
+    checkpoints: { dispatched: sentAt, delivered: deliveredAt }, completedAt: deliveredAt, receivedAt: null, trustCountedAt: null,
+    stageHistory: [...base.stageHistory], hold: { ...base.hold, state: 'none', autoReleaseAt: null, disputeId: null },
+    protection: null, notReceived: [], closeExtraDays: 0, closeRemindedAt: null, shipment: { courier: 'Delhivery', awb: 'NR-1', at: sentAt },
+  });
+  const state = async () => (await orderState(req({ headers: auth, params: { id: 'ord_nr_1' } }), ctx)).jsonBody;
+  const before = await state();
+  assert.ok(before.actions.includes('not_received'));
+  assert.ok(before.closesAt, 'a delivered order waiting on the buyer counts down');
+
+  const said = await notReceived(req({ headers: auth, params: { id: 'ord_nr_1' } }), ctx);
+  assert.equal(said.status, 200, JSON.stringify(said.jsonBody));
+  assert.equal(Date.parse(said.jsonBody.closesAt) - Date.parse(before.closesAt), 5 * 86_400_000, 'five more days');
+  const saved = await repository.getOrder('ord_nr_1');
+  assert.equal(saved.notReceived.length, 1);
+  assert.equal(saved.notReceived[0].daysSinceDispatch, 4);
+
+  // The shop hears it, with the days since dispatch.
+  const told = (await noticesFor('usr_gadgetgrid')).find((notice) => notice.kind === 'order_not_received');
+  assert.ok(told, 'the seller is told');
+  assert.match(told.body, /4 days since dispatch/);
+
+  // A few times, then a dispute is the way on.
+  assert.equal((await notReceived(req({ headers: auth, params: { id: 'ord_nr_1' } }), ctx)).status, 200);
+  assert.equal((await notReceived(req({ headers: auth, params: { id: 'ord_nr_1' } }), ctx)).status, 200);
+  const fourth = await notReceived(req({ headers: auth, params: { id: 'ord_nr_1' } }), ctx);
+  assert.equal(fourth.status, 409);
+  assert.match(fourth.jsonBody.message, /raise a dispute/i);
+
+  const { sendClosingReminders } = await import(new URL('../delivery.js', fns));
+  // The buyer's daily word that it closes soon: once, then not again the same day.
+  assert.ok(await sendClosingReminders(repository) >= 1);
+  const reminder = (await noticesFor(me)).find((notice) => notice.kind === 'order_closing');
+  assert.ok(reminder, 'the buyer is reminded');
+  assert.match(reminder.title, /closes in \d+ days?/);
+  const again = await sendClosingReminders(repository);
+  assert.equal((await repository.getOrder('ord_nr_1')).closeRemindedAt !== null, true);
+  assert.equal((await noticesFor(me)).filter((notice) => notice.kind === 'order_closing' && notice.link === '/order/ord_nr_1').length, 1, 'one row per order');
+  assert.ok(again >= 0);
 });
 
 await check('the seller ticking dispatched is what starts the clock', async () => {

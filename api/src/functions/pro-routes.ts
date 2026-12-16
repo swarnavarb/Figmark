@@ -146,6 +146,10 @@ async function costs(request: HttpRequest, _context: InvocationContext) {
       totalMinor: money.totalMinor,
       paidMinor: money.paidMinor,
       pendingMinor: money.outstandingMinor,
+      /** When it left the shop - dispatched, or delivered - so money still owed on it is money already sent out. */
+      sentAt: order.checkpoints?.dispatched ?? order.checkpoints?.delivered ?? null,
+      /** Owed when the seller closed it unpaid: never coming, so off the profit. */
+      writtenOffMinor: order.closure?.owedMinor ?? 0,
       /** What one unit cost, step by step. */
       steps: own ?? listing?.costSheet?.steps ?? [],
       /** The steps are this order's own, not the item's. */
