@@ -1200,6 +1200,8 @@ export interface SaleRow {
   serial: SerialButton[] | null;
   /** The press behind each pressed button: orders sharing one were pressed together, and are undone together. */
   pressTags?: Record<string, { id: string; until: string | null }>;
+  /** The buyer's latest "Not received yet", while it still has not reached them. */
+  notReceived?: { at: string; daysSinceDispatch: number } | null;
   /** Where it is on its lot's route, counted over every step: index and total. */
   routeStep: { at: number; of: number } | null;
   /** When the seller said this customer's parcel can ship. */
@@ -1616,6 +1618,8 @@ export interface OrderState {
   inCollection: boolean;
   /** Seller side, in a lot: the same customer's other live orders there - one box with this one. */
   lotmates?: Order[];
+  /** When it closes on its own while waiting on the buyer's word - null when nothing is counting down. */
+  closesAt?: string | null;
 }
 
 /** Out of 100, or null when nobody has rated that side of them yet. */
@@ -2177,6 +2181,10 @@ export interface BookRow {
   totalMinor: number;
   paidMinor: number;
   pendingMinor: number;
+  /** When it left the shop - dispatched or delivered - so what is still owed on it was sent on trust. */
+  sentAt?: string | null;
+  /** Owed when the seller closed it unpaid: never coming, so taken off the profit. */
+  writtenOffMinor?: number;
   steps: CostStep[];
   /** The steps are this order's own rather than the item's. */
   own: boolean;
@@ -4004,6 +4012,8 @@ export const api = {
       {},
     ),
   confirmOrder: (id: string) => post<{ order: Order }>(`/orders/${encodeURIComponent(id)}/confirm`),
+  /** The buyer: it has not reached me yet. The seller is told, and the order stays open longer. */
+  notReceived: (id: string) => post<{ order: Order; closesAt: string | null }>(`/orders/${encodeURIComponent(id)}/not-received`),
   openDispute: (id: string, body: { reasonCode: string; reason: string; evidence: EvidenceDraft[] }) =>
     post<{ dispute: Dispute }>(`/orders/${encodeURIComponent(id)}/dispute`, body),
   dispute: (id: string) => request<DisputeView>(`/disputes/${encodeURIComponent(id)}`),

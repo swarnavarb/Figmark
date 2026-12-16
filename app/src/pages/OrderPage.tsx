@@ -20,7 +20,9 @@ import { isDirect, isLotEvent } from '@shared/fulfilment';
 import {
   WAITING_FOR_A_LOT, laneFlags, lotNo, lotOffset, lotTag, WAITING_FOR_LOT, itemLeaveIndex, renderStepText, stepNameKey, stepTickKey,
 } from '@shared/routes';
-import { isOpenUnpaid, isStopped, nothingAtStake, disputeOpensAt, type DisputeSubject, type OrderSide } from '@shared/orders';
+import { NOT_RECEIVED_EXTRA_DAYS, NOT_RECEIVED_MAX, awaitingBuyerConfirm, daysLeft, daysSince, isOpenUnpaid, isStopped, nothingAtStake, disputeOpensAt, type DisputeSubject, type OrderSide } from '@shared/orders';
+import { confirmAsk } from '../components/Ask';
+import { DueIcon } from '../components/ShipDialog';
 import { DISPUTE_TOPIC_LABELS, reasonsFor } from '@shared/disputes';
 import { DISPUTE_REASON_LABELS, type OrderCheckpoint } from '@shared/enums';
 import type { BuyerReversalDetails, Order, SellerPaymentDetails } from '@shared/models';
@@ -361,6 +363,7 @@ export function OrderPage() {
           timeline to find the button. */}
       {placed && !seller && pre?.slip && !isStopped(order.status) && <SlipNotice orderId={order.id} slip={pre.slip} refundable={Boolean(pre.slipRefundable)} onDone={load} />}
       <OrderActions state={state} onDone={load} preOrder={pre} cancelAsk={cancelAsk} />
+      <ArrivalPanel state={state} onDone={load} onDispute={canDispute ? () => setDisputeAsk((n) => n + 1) : undefined} />
       {acts.dialogs}
       {lotUndo.dialog}
       <OrderMoment data={data} state={state} />
@@ -1270,6 +1273,89 @@ function OrderActions({ state, onDone, preOrder = null, cancelAsk = 0 }: {
 
       {order.completedAt && !isOpenUnpaid(order) && <ReviewPanel state={state} onDone={onDone} />}
       {order.completedAt && state.side === 'buyer' && <UnboxingPanel order={order} onDone={onDone} />}
+    </div>
+  );
+}
+
+/**
+ * On its way or delivered, and waiting on the buyer's word: how long until it
+ * closes on its own, the buyer's "Not received yet", and a dispute for either
+ * side. The buyer is asked to say whether it arrived; the seller sees how
+ * long it has been and whether the buyer said it has not come.
+ */
+function ArrivalPanel({ state, onDone, onDispute }: { state: OrderState; onDone: () => Promise<void>; onDispute?: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { order, actions } = state;
+  const onItsWay = order.status === 'shipped' || order.status === 'delivered';
+  if (!onItsWay || order.receivedAt || !(order.hold.state === 'held' || awaitingBuyerConfirm(order))) return null;
+  const seller = state.side === 'seller';
+  const closes = state.closesAt ?? null;
+  const left = closes ? Math.max(1, daysLeft(closes)) : null;
+  const sentAt = order.checkpoints?.dispatched ?? order.checkpoints?.delivered ?? null;
+  const sinceSent = sentAt ? daysSince(sentAt) : null;
+  const said = order.notReceived ?? [];
+  const lastSaid = said[said.length - 1] ?? null;
+  const other = state.counterparty.name;
+  const held = order.hold.state === 'held';
+  const closing = closes && left !== null
+    ? <>Closes on its own in <b>{left} {left === 1 ? 'day' : 'days'}</b> ({formatDate(closes)}){held ? ', when the payment goes to the seller' : ''}.</>
+    : <>Once it is marked delivered, there are {state.autoReleaseDays} days to say whether it arrived.</>;
+
+  async function notYet() {
+    const sure = await confirmAsk({
+      title: 'Not received yet?',
+      body: <>We tell <b>{other}</b> it has not reached you{sinceSent !== null ? <> - {sinceSent} {sinceSent === 1 ? 'day' : 'days'} since dispatch</> : null},
+        and the order stays open {NOT_RECEIVED_EXTRA_DAYS} more days. You can say this {NOT_RECEIVED_MAX - said.length} more {NOT_RECEIVED_MAX - said.length === 1 ? 'time' : 'times'};
+        after that, raise a dispute if it still has not come.</>,
+      action: '📭 Not received yet',
+    });
+    if (!sure) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.notReceived(order.id);
+      haptic('success');
+      await onDone();
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="card card--pad stack" style={{ marginBottom: 20 }}>
+      <b>{seller ? `📦 Waiting for ${other} to say it arrived` : '📦 Did it arrive?'}</b>
+      <p style={{ margin: 0 }}>
+        {seller
+          ? <>{sinceSent !== null ? <>Sent {sinceSent} {sinceSent === 1 ? 'day' : 'days'} ago. </> : null}{closing}</>
+          : <>Tell us as soon as it is in your hands, or if it has not come. {closing}</>}
+      </p>
+      {lastSaid && (
+        <p className="notice notice--warn owed-alert" role="alert" style={{ margin: 0 }}>
+          <DueIcon />
+          <span>
+            {seller ? <><b>{other} has not received it yet</b> - said on {formatDate(lastSaid.at)}, {lastSaid.daysSinceDispatch} {lastSaid.daysSinceDispatch === 1 ? 'day' : 'days'} after dispatch. Check with the courier{order.shipment?.awb ? ` (AWB ${order.shipment.awb})` : ''}.</>
+              : <>You said it has not arrived on {formatDate(lastSaid.at)}. {other} was told.</>}
+            {said.length > 1 ? ` Said ${said.length} times.` : ''}
+          </span>
+        </p>
+      )}
+      <div className="row" style={{ flexWrap: 'wrap' }}>
+        {!seller && actions.includes('not_received') && (
+          <button type="button" className="btn btn--quiet" disabled={busy} onClick={() => void notYet()}>
+            {busy ? 'Saving…' : '📭 Not received yet'}
+          </button>
+        )}
+        {onDispute && (
+          <button type="button" className="btn btn--quiet" onClick={onDispute}>⚖️ Raise a dispute</button>
+        )}
+      </div>
+      {!seller && !actions.includes('not_received') && said.length >= NOT_RECEIVED_MAX && (
+        <span className="field__hint">Still not there after {said.length} times? Raise a dispute - a community manager will look into it.</span>
+      )}
+      {error && <ErrorNotice message={error} />}
     </div>
   );
 }

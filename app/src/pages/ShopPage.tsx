@@ -3789,6 +3789,15 @@ function ReadyChip({ row }: { row: SaleRow }) {
  * landed. The same line sits under a customer and under each of their
  * orders, so a lot and the Orders list read alike.
  */
+/** The buyer said it has not reached them yet: how long after dispatch, on the card so the shop chases the courier. */
+function NotReceivedChip({ said }: { said: { at: string; daysSinceDispatch: number } }) {
+  return (
+    <span className="due-chip" role="status" title={`Said on ${formatDate(said.at)}`}>
+      <DueIcon /> 📭 Not received yet · {said.daysSinceDispatch} {said.daysSinceDispatch === 1 ? 'day' : 'days'} since dispatch
+    </span>
+  );
+}
+
 function MoneyLine({ total, paid, balance, share, due, children }: {
   total: string;
   paid: string;
@@ -4328,6 +4337,7 @@ function OrderRow({
           {row.creditMinor > 0 && <span className="ocard__extra lrow__extra">{formatMoney(row.creditMinor, row.currency)} extra</span>}
         </button>
         {moneyOpen && <OrderMoneyDialog row={row} onClose={() => setMoneyOpen(false)} />}
+        {row.notReceived && !isCompleted(row) && <div className="lrow__wide"><NotReceivedChip said={row.notReceived} /></div>}
 
         {/* Where it stands, in words: accepted and waiting to be paid, paid, on its way... */}
         {/* Where it stands, unless that is only "paid": the badge and the
@@ -4438,6 +4448,7 @@ function OrderRow({
         {row.creditMinor > 0 && <span className="ocard__extra">{formatMoney(row.creditMinor, row.currency)} extra</span>}
         {dueFromPacking(row) && <DueChip owedMinor={row.outstandingMinor} currency={row.currency} />}
       </MoneyLine>
+      {row.notReceived && !isCompleted(row) && <NotReceivedChip said={row.notReceived} />}
 
       {/* The one line on where it stands. A claimed payment already has its
           own line below, with the amount and the reference. */}

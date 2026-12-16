@@ -584,6 +584,8 @@ export interface Repository {
 
   /** Every order a seller has taken, for the tracking and analytics views. */
   listOrdersForSeller(sellerId: string): Promise<Order[]>;
+  /** Every delivered order still waiting on its buyer's word - held money, or nothing held and not confirmed - for the closing reminders. */
+  listOrdersAwaitingBuyerWord(): Promise<Order[]>;
   /**
    * The same orders, as only the fields totals and to-do counts read - none
    * of the timeline, photos or shipment that make an order heavy. For screens

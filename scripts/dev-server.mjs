@@ -79,7 +79,7 @@ const { inboxRoute, threadRoute, sendMessageRoute, publicProfileRoute, setUserna
   blockedListRoute, unblockRoute, uploadChatPhotoRoute, chatPhotoRoute, deleteMessageRoute, discardChatPhotoRoute } =
   await import(new URL('message-routes.js', apiRoot));
 const {
-  payRoute, confirmRoute, reviewRoute, unboxingRoute, orderStateRoute, checkoutRoute,
+  payRoute, confirmRoute, notReceivedRoute, reviewRoute, unboxingRoute, orderStateRoute, checkoutRoute,
   claimPaymentRoute, holdForPaymentRoute, settleClaimRoute, rejectOrderRoute, closeOrderRoute, payMoreRoute, refundCreditRoute,
   cancelOrderRoute, freedSpotsRoute, slipRefundRoute, discardCheckoutRoute, requestReversalDetailsRoute, confirmReversalDetailsRoute,
   submitReversalRoute, ackReversalRoute, raiseDisputeRoute,
@@ -377,6 +377,7 @@ const routes = [
   ['POST', '/api/orders/:id/reject', rejectOrderRoute],
   ['POST', '/api/orders/:id/close', closeOrderRoute],
   ['POST', '/api/orders/:id/confirm', confirmRoute],
+  ['POST', '/api/orders/:id/not-received', notReceivedRoute],
   ['POST', '/api/orders/:id/dispute', openDisputeRoute],
   ['POST', '/api/orders/:id/review', reviewRoute],
   ['PUT', '/api/orders/:id/review', reviewRoute],

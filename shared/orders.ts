@@ -34,6 +34,41 @@ import { orderTotalMinor } from './service-stores.js';
  */
 export const DEFAULT_AUTO_RELEASE_DAYS = 10;
 
+/** Days each "Not received yet" adds to the time an order stays open for the buyer's word. */
+export const NOT_RECEIVED_EXTRA_DAYS = 5;
+/** How many times the buyer can push the close back that way: after that, a dispute is how to go on. */
+export const NOT_RECEIVED_MAX = 3;
+
+const DAY_MS = 86_400_000;
+
+/** Whole days since a moment, never below nothing. */
+export function daysSince(at: string, now = Date.now()): number {
+  return Math.max(0, Math.floor((now - Date.parse(at)) / DAY_MS));
+}
+
+/**
+ * When an order waiting on the buyer's word closes on its own, or null when
+ * nothing is counting down. Held money: when the hold releases. Nothing held:
+ * the auto-release window after the seller marked it delivered, plus the days
+ * the buyer's "Not received yet" added.
+ */
+export function closesAt(
+  order: Pick<Order, 'hold' | 'status'> & Partial<Pick<Order, 'receivedAt' | 'trustCountedAt' | 'checkpoints' | 'completedAt' | 'closeExtraDays'>>,
+  days: number,
+): string | null {
+  if (order.receivedAt) return null;
+  if (order.hold.state === 'held') return order.hold.autoReleaseAt ?? null;
+  if (order.status !== 'delivered' || !awaitingBuyerConfirm(order)) return null;
+  const delivered = order.checkpoints?.delivered ?? order.completedAt;
+  if (!delivered) return null;
+  return new Date(Date.parse(delivered) + (days + (order.closeExtraDays ?? 0)) * DAY_MS).toISOString();
+}
+
+/** Whole days left before `closesAt`, at least one while it has not passed. */
+export function daysLeft(at: string, now = Date.now()): number {
+  return Math.max(0, Math.ceil((Date.parse(at) - now) / DAY_MS));
+}
+
 
 export type OrderAction =
   | 'pay' | 'settle_claim' | 'confirm' | 'dispute' | 'review' | 'reject' | 'pay_more' | 'refund_credit'
@@ -44,7 +79,9 @@ export type OrderAction =
   // The buyer answering whether a returned extra payment reached them.
   | 'ack_credit_refund'
   // The seller closing a delivered order that was never paid in full.
-  | 'close';
+  | 'close'
+  // The buyer saying the parcel has not reached them yet: the auto-close waits longer and the seller is told.
+  | 'not_received';
 
 /**
  * Buyer protection costs a flat amount Figmark sets, whatever the order is
@@ -142,7 +179,7 @@ export function actionsFor(
     Order,
     'buyerId' | 'sellerId' | 'status' | 'paymentStatus' | 'hold' | 'completedAt' | 'protection'
   > & Partial<Pick<Order, 'credits' | 'accepted' | 'paymentClaim' | 'reversal' | 'payments' | 'detailsCheck' | 'placedAt' | 'receivedAt' | 'createdAt'
-    | 'unitPriceMinor' | 'quantity' | 'addOns' | 'closure' | 'checkpoints' | 'trustCountedAt'>>,
+    | 'unitPriceMinor' | 'quantity' | 'addOns' | 'closure' | 'checkpoints' | 'trustCountedAt' | 'notReceived'>>,
   viewerId: string,
   reviewed = false,
 ): OrderAction[] {
@@ -243,6 +280,15 @@ export function actionsFor(
   const confirmable = onItsWayOrDelivered && !order.receivedAt
     && (order.hold.state === 'held' ? order.paymentStatus === 'paid' : order.hold.state === 'none');
   if (side === 'buyer' && confirmable) actions.push('confirm');
+
+  // Not there yet: the buyer says so, the seller hears how long it has been,
+  // and the order waits longer before it closes on its own - a few times,
+  // then a dispute is the way to go on.
+  const waitingOnBuyer = order.hold.state === 'held' || awaitingBuyerConfirm(order);
+  if (side === 'buyer' && onItsWayOrDelivered && !order.receivedAt && waitingOnBuyer
+    && (order.notReceived?.length ?? 0) < NOT_RECEIVED_MAX) {
+    actions.push('not_received');
+  }
 
   // Disputing needs something to dispute over. Without protection the money
   // went straight to the seller and there is nothing for the company to hold,

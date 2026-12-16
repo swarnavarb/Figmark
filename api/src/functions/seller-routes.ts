@@ -503,6 +503,8 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
       serial: serialFor(order, lot),
       /** The press behind each pressed button: orders sharing one were pressed together, and are undone together. */
       pressTags: pressTagsOf(order),
+      /** The buyer's latest "Not received yet", while it still has not reached them. */
+      notReceived: !order.receivedAt ? order.notReceived?.[order.notReceived.length - 1] ?? null : null,
       /** The seller's go-ahead that this customer's parcel can ship. */
       readyAt: order.checkpoints?.ready_to_dispatch ?? null,
       /** Reached the destination, so it can be marked Ready to dispatch. */

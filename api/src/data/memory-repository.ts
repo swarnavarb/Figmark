@@ -1254,6 +1254,11 @@ export class MemoryRepository implements Repository {
     return [...this.orders.values()].filter((order) => order.sellerId === sellerId && isPlaced(order));
   }
 
+  async listOrdersAwaitingBuyerWord(): Promise<Order[]> {
+    return [...this.orders.values()].filter((order) => isPlaced(order) && order.status === 'delivered' && !order.receivedAt
+      && (order.hold.state === 'held' || (order.hold.state === 'none' && !order.trustCountedAt)));
+  }
+
   async listPosts(channelId: string, limit = 50): Promise<Post[]> {
     return [...this.posts.values()]
       .filter((post) => post.channelId === channelId)

@@ -28,6 +28,10 @@ import {
   disputeSubjects,
   isCancelledLike,
   REVIEW_PROMPT_DAYS,
+  NOT_RECEIVED_EXTRA_DAYS,
+  NOT_RECEIVED_MAX,
+  closesAt,
+  daysSince,
   isOpenUnpaid,
   awaitingBuyerConfirm,
   isPlaced,
@@ -459,6 +463,61 @@ async function confirm(request: HttpRequest, _context: InvocationContext) {
 }
 
 /**
+ * POST /api/orders/{id}/not-received - the buyer says it has not reached them yet.
+ *
+ * Not a dispute: a "still waiting" the seller hears at once, with how many
+ * days it has been since dispatch, so they can chase the courier. The order
+ * then waits NOT_RECEIVED_EXTRA_DAYS longer before it closes on its own -
+ * a few times over, after which a dispute is how to go on.
+ */
+async function notReceived(request: HttpRequest, _context: InvocationContext) {
+  const auth = await getAuthService();
+  const user = await auth.requireAuth(request);
+  const repository = await getRepository();
+
+  const found = await ownOrder(request, repository, user.id);
+  if ('refusal' in found) return found.refusal;
+  const order = await settleDue(found.order, repository);
+
+  if (!actionsFor(order, user.id).includes('not_received')) {
+    return error(409, 'not_waiting', (order.notReceived?.length ?? 0) >= NOT_RECEIVED_MAX
+      ? `You have already said so ${NOT_RECEIVED_MAX} times. If it still has not come, raise a dispute.`
+      : 'This order is not waiting on delivery.');
+  }
+
+  const now = new Date();
+  const at = now.toISOString();
+  const sentAt = order.checkpoints?.dispatched ?? order.checkpoints?.delivered ?? null;
+  const days = sentAt ? daysSince(sentAt, now.getTime()) : 0;
+  order.notReceived = [...(order.notReceived ?? []), { at, daysSinceDispatch: days }];
+  /* The close waits longer: the held money's release, or the window after delivery. */
+  if (order.hold.state === 'held') {
+    const from = order.hold.autoReleaseAt ? Math.max(Date.parse(order.hold.autoReleaseAt), now.getTime()) : null;
+    if (from !== null) order.hold = { ...order.hold, autoReleaseAt: new Date(from + NOT_RECEIVED_EXTRA_DAYS * 86_400_000).toISOString() };
+  } else {
+    order.closeExtraDays = (order.closeExtraDays ?? 0) + NOT_RECEIVED_EXTRA_DAYS;
+  }
+  const closes = closesAt(order, await autoReleaseDays(repository));
+  const dated = closes ? new Date(closes).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : null;
+  const since = sentAt ? `${days} ${days === 1 ? 'day' : 'days'} since dispatch` : 'not dispatched yet';
+  note(order, `Buyer says it has not arrived yet (${since}).${dated ? ` The order now stays open until ${dated}.` : ''}`, user.id);
+  order.updatedAt = at;
+  const saved = await repository.updateOrder(order);
+
+  const named = await orderNames(repository, saved);
+  await notify(repository, [saved.sellerId], {
+    kind: 'order_not_received',
+    title: `${named.buyer} has not received ${gistOf(saved.itemName, 'their order', 40)} yet`,
+    body: sentAt
+      ? `It's been ${days} ${days === 1 ? 'day' : 'days'} since dispatch${saved.shipment?.awb ? ` (AWB ${saved.shipment.awb})` : ''}. Check with the courier.${dated ? ` The order now stays open until ${dated}.` : ''}`
+      : `It has not been marked dispatched yet.${dated ? ` The order stays open until ${dated}.` : ''}`,
+    link: `/order/${encodeURIComponent(saved.id)}`,
+  }, { except: user.id });
+
+  return json(200, { order: saved, closesAt: closes });
+}
+
+/**
  * POST /api/orders/{id}/review - rate the other party.
  *
  * Blind: neither review is visible until both are written or the window passes.
@@ -795,6 +854,8 @@ async function orderState(request: HttpRequest, _context: InvocationContext) {
     /** Whether the buyer already has this one on a collection shelf. */
     /** Seller side: the same customer's other live orders in this lot. */
     lotmates,
+    /** When it closes on its own while waiting on the buyer's word - null when nothing is counting down. */
+    closesAt: closesAt(order, releaseDays),
     inCollection: side === 'buyer'
       ? Boolean(self?.collection?.some((item) => item.orderId === order.id))
       : false,
@@ -2439,6 +2500,7 @@ export const closeOrderRoute = handler(closeOrder);
 export const settleClaimRoute = handler(settleClaim);
 export const rejectOrderRoute = handler(rejectOrder);
 export const confirmRoute = handler(confirm);
+export const notReceivedRoute = handler(notReceived);
 export const unboxingRoute = handler(unboxing);
 // One route, two verbs: POST writes your review, PUT changes it.
 export const reviewRoute = handler((request: HttpRequest, context: InvocationContext) => (request.method === 'PUT' ? editReview(request, context) : review(request, context)));
@@ -3054,6 +3116,7 @@ app.http('order-settle-claim', { ...anon, methods: ['POST'], route: 'orders/{id}
 app.http('order-reject', { ...anon, methods: ['POST'], route: 'orders/{id}/reject', handler: rejectOrderRoute });
 app.http('order-close', { ...anon, methods: ['POST'], route: 'orders/{id}/close', handler: closeOrderRoute });
 app.http('order-confirm', { ...anon, methods: ['POST'], route: 'orders/{id}/confirm', handler: confirmRoute });
+app.http('order-not-received', { ...anon, methods: ['POST'], route: 'orders/{id}/not-received', handler: notReceivedRoute });
 app.http('order-review', { ...anon, methods: ['POST', 'PUT'], route: 'orders/{id}/review', handler: reviewRoute });
 app.http('order-unboxing', { ...anon, methods: ['POST'], route: 'orders/{id}/unboxing', handler: unboxingRoute });
 app.http('order-state', { ...anon, methods: ['GET'], route: 'orders/{id}/state', handler: orderStateRoute });

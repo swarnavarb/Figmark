@@ -97,6 +97,8 @@ const CATEGORY_OF: Record<NotificationKind, NotificationCategory> = {
   offer_applied: 'orders',
   offer_changed: 'orders',
   order_delivered: 'orders',
+  order_not_received: 'orders',
+  order_closing: 'orders',
   address_check: 'orders',
   order_received: 'orders',
   order_placed: 'orders',

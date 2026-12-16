@@ -33,6 +33,7 @@ import { sweepOldDrafts } from './functions/seller-desk-routes.js';
 import { sendCoachBriefs } from './functions/coach-routes.js';
 import { sweepLapsedHolds } from './functions/stock-alert-routes.js';
 import { sweepFreeAppeals, sweepOverdueRefunds } from './behaviour-watch.js';
+import { sendClosingReminders } from './delivery.js';
 
 /**
  * How old an unsaved photo must be before the nightly sweep deletes it. Forms
@@ -108,6 +109,10 @@ app.timer('clock', {
     /* Platform fees, once a day just after midnight India time: lock what is overdue, open what was paid, remind what is due soon. */
     if (at.getUTCHours() === 18 && at.getUTCMinutes() >= 35 && at.getUTCMinutes() < 40) {
       await run(context, 'fee-clock', () => sweepFees(repository), (n) => `locked or opened ${n} account(s)`);
+    }
+    /* Delivered orders still waiting on the buyer's word: "closes in N days - did it arrive?", once a day at 10am India time. */
+    if (at.getUTCHours() === 4 && at.getUTCMinutes() >= 30 && at.getUTCMinutes() < 35) {
+      await run(context, 'closing-reminder-clock', () => sendClosingReminders(repository), (n) => `reminded ${n} buyer(s)`);
     }
     /* Listing drafts past three months: deleted for good with their photos, once a day before the photo sweep. */
     if (at.getUTCHours() === 21 && at.getUTCMinutes() < 5) {
