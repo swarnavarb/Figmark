@@ -240,7 +240,7 @@ export function ProfitCalculator({ store }: { store: StoreAccess }) {
               <PriceRoute template={active} input={input} result={result} />
               <div className="pc__fields pc__fields--three">
                 <Num label="Selling price ₹" value={input.sellingPrice} onChange={(sellingPrice) => set({ sellingPrice })} />
-                <Num label="Units in this order" value={input.quantity} step={1} onChange={(quantity) => set({ quantity: Math.max(1, Math.round(quantity)) })} />
+                <Num label="Items in this order" value={input.quantity} step={1} onChange={(quantity) => set({ quantity: Math.max(1, Math.round(quantity)) })} />
                 <Num label="Weight kg" value={input.weightKg} step={0.05} onChange={(weightKg) => set({ weightKg })} />
               </div>
               <div className="pc__links">
@@ -265,14 +265,14 @@ export function ProfitCalculator({ store }: { store: StoreAccess }) {
 
             <section className={`card card--pad stack pc__result${losing ? ' is-loss' : ''}`}>
               <div className="pc__headline">
-                <small>Profit per unit</small>
+                <small>Profit per item</small>
                 <b>{inr(result.profit)}</b>
                 <span className="pc__pills">
                   <span className="badge">Margin {pct(result.marginPercent)}</span>
                   <span className="badge">Markup {pct(result.markupPercent)}</span>
                 </span>
               </div>
-              {losing && <p className="pc__warn">⚠️ This price loses {inr(-result.profit)} on every unit.</p>}
+              {losing && <p className="pc__warn">⚠️ This price loses {inr(-result.profit)} on every item.</p>}
               {underTarget && <p className="pc__warn pc__warn--soft">Below your {target}% target margin.</p>}
               <dl className="pc__facts">
                 <div><dt>Landed cost</dt><dd>{inr(result.landed)}</dd></div>
@@ -475,7 +475,7 @@ function Breakdown({ result }: { result: ProfitResult }) {
           </div>
         );
       })}
-      <div className="pc__line pc__line--total"><span>Landed cost per unit</span><span>{inr(result.landed)}</span></div>
+      <div className="pc__line pc__line--total"><span>Landed cost per item</span><span>{inr(result.landed)}</span></div>
     </div>
   );
 }
@@ -599,11 +599,11 @@ function Charges({ sheet, result, onChange }: {
     const rupees = result?.lines.find((entry) => entry.id === line.id)?.perItem ?? 0;
     if (!rupees) return null;
     const currency: LineCurrency = line.currency === 'pay' && !via ? 'foreign' : line.currency;
-    if (currency === 'INR') return `₹${fmt(rupees)} per unit`;
+    if (currency === 'INR') return `₹${fmt(rupees)} per item`;
     const chain = currency === 'foreign' && via
       ? [`${sign('foreign')}${fmt(amountIn(rupees, 'foreign'))}`, `${sign('pay')}${fmt(amountIn(rupees, 'pay'))}`]
       : [`${sign(currency)}${fmt(amountIn(rupees, currency))}`];
-    return `${[...chain, `₹${fmt(rupees)}`].join(' → ')} per unit`;
+    return `${[...chain, `₹${fmt(rupees)}`].join(' → ')} per item`;
   }
 
   const unitOf = (line: CostLine) => {
@@ -809,7 +809,7 @@ function SaveToItem({ template, result, shop, itemPrice, quantity, sellingPrice,
           ))}
         </Select>
       </label>
-      {item && <span className="field__hint">{steps.length} steps · {inr(result.landed)} per unit · selling price set to the item's</span>}
+      {item && <span className="field__hint">{steps.length} steps · {inr(result.landed)} per item · selling price set to the item's</span>}
       <button type="button" className="btn btn--sm" disabled={!item || busy || steps.length === 0} onClick={() => void save()}>
         Save costs to this item
       </button>

@@ -349,7 +349,7 @@ function partsFor(columns: Column[], rows: BookRow[], tones: Map<string, number>
       parts.push({ column, kind: 'count', key: `${column.key}·kg`, currency: '', tone, unit: 'kg', counts: 'kg' });
     }
     if (formulas.some((entry) => entry.shared)) {
-      parts.push({ column, kind: 'count', key: `${column.key}·shared`, currency: '', tone, unit: 'units', counts: 'shared' });
+      parts.push({ column, kind: 'count', key: `${column.key}·shared`, currency: '', tone, unit: 'items', counts: 'shared' });
     }
     for (const currency of unique(formulas.filter((entry) => pricedIn(entry, entry.currency)).map((entry) => entry.currency))) {
       const mine = formulas.filter((entry) => pricedIn(entry, currency));
@@ -802,7 +802,7 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
     const slope = there ? (unitCost({ steps: there }) - t0) / 100 : 100;
     const item = now + (target - t0) / (slope > 0 ? slope : 100);
     if (item < 0) {
-      setFailed(`The other costs already come to ${money(t0 - Math.round(now * 100))} a unit. Lower them in their columns first.`);
+      setFailed(`The other costs already come to ${money(t0 - Math.round(now * 100))} an item. Lower them in their columns first.`);
       return false;
     }
     save(`cost price for ${row.itemName}`, row, at(round4(item)));
@@ -945,7 +945,7 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
         <button type="button" className="btn btn--quiet btn--sm" onClick={download}>⬇ CSV</button>
         <InfoTip label="How this sheet works">
           <ul className="pbook__help">
-            <li>Each number is the cost for one piece, for that order only.</li>
+            <li>Each number is the cost for one item, for that order only.</li>
             <li>Changes save when you tap out of a box. Enter goes to the box below.</li>
             <li>Tap ƒx to see how a cost is worked out.</li>
             <li>Type a cost price or a profit and the item price changes to fit.</li>
@@ -1194,7 +1194,7 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
         <ItemCostDialog listingId={costing.listingId} title={costing.itemName}
           priceMinor={costing.orderUnitPriceMinor} shop={shop}
           sheet={{ templateId: costing.templateId, templateName: costing.templateName, steps: costing.steps }}
-          note="one piece of this order. These costs count for this piece only."
+          note="one item in this order. These costs count for this item only."
           onClose={() => setCosting(null)}
           onSave={(draft) => commit(`costs for ${costing.itemName}`, [{
             before: costing,
@@ -1504,7 +1504,7 @@ function FormulaEditor({ row, column, start, onClose, onSave }: {
               <label className="field">
                 <span>Charged</span>
                 <Select value={per} onChange={(event) => setPer(event.target.value as Per)}>
-                  <option value="unit">Per unit</option>
+                  <option value="unit">Per item</option>
                   <option value="kg">By weight - rate × kg</option>
                   <option value="shipment">Per order - shared</option>
                 </Select>
@@ -1517,8 +1517,8 @@ function FormulaEditor({ row, column, start, onClose, onSave }: {
                 <div className="pbook__sum">
                   <span className="pbook__x">{priceBox}</span>
                   <span className="pbook__sign">{per === 'kg' ? '/kg ×' : '÷'}</span>
-                  <Term value={count} label={per === 'kg' ? 'Kg for one unit' : 'Units sharing it'} onChange={setCount} />
-                  <span className="pbook__sign">{per === 'kg' ? 'kg' : 'units'} =</span>
+                  <Term value={count} label={per === 'kg' ? 'Kg for one item' : 'Items in the order'} onChange={setCount} />
+                  <span className="pbook__sign">{per === 'kg' ? 'kg' : 'items'} =</span>
                   <b className="pbook__answer">{base !== null ? `${sym(currency)}${short(base)}` : '?'}</b>
                 </div>
               </div>

@@ -34,8 +34,8 @@ export const STAGE_LABELS: Record<CostStage, string> = {
 export type CostKind = 'per_item' | 'per_shipment' | 'per_kg' | 'percent';
 
 export const KIND_LABELS: Record<CostKind, string> = {
-  per_item: 'Fixed, per unit',
-  per_shipment: 'Fixed, per order (split across the units)',
+  per_item: 'Fixed, per item',
+  per_shipment: 'Fixed, per order (split across its items)',
   per_kg: 'Per kg',
   percent: 'Percent',
 };
@@ -381,7 +381,7 @@ export const SCENARIOS: Scenario[] = [
     id: 'cny_usd',
     icon: '🇨🇳',
     name: 'China, paid in USD',
-    blurb: 'Yuan price → dollars at the supplier\'s rate, + markup, + shipping per unit → rupees',
+    blurb: 'Yuan price → dollars at the supplier\'s rate, + markup, + shipping per item → rupees',
     sheet: () => ({
       name: 'China, paid in USD',
       currency: 'CNY',
@@ -394,7 +394,7 @@ export const SCENARIOS: Scenario[] = [
       // (yuan ÷ 6.7) × 1.1 + 2, in that order.
       lines: markupFirst(linesWith({
         agent: { label: 'Supplier markup', amount: 10 },
-        origin_ship: { label: 'Supplier shipping, per unit', kind: 'per_item', currency: 'pay', amount: 2 },
+        origin_ship: { label: 'Supplier shipping, per item', kind: 'per_item', currency: 'pay', amount: 2 },
       }, true)),
     }),
   },
