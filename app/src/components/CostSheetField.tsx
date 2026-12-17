@@ -233,8 +233,8 @@ export function CalcInputs({ template, input, onChange, withSelling = false, sho
     <>
       <div className="costfield__fill">
         {num(`Price abroad (${symbolOf(template.currency).trim()} ${template.currency})`, input.itemPrice, (itemPrice) => ({ itemPrice }))}
-        {num('Quantity', input.quantity, (quantity) => ({ quantity: Math.max(1, Math.round(quantity)) }), 1)}
-        {num('Weight per item (kg)', input.weightKg, (weightKg) => ({ weightKg }), 0.05)}
+        {num('Units in this order', input.quantity, (quantity) => ({ quantity: Math.max(1, Math.round(quantity)) }), 1)}
+        {num('Weight per unit (kg)', input.weightKg, (weightKg) => ({ weightKg }), 0.05)}
         {withSelling && num('Selling price (₹ each)', input.sellingPrice, (sellingPrice) => ({ sellingPrice }))}
       </div>
       {sized && (
@@ -323,7 +323,7 @@ export function CalcLines({ template, input, result }: { template: ProfitTemplat
           </div>
         );
       })}
-      <div className="pc__line pc__line--total"><span>Landed cost per item</span><span>{rupees(result.landed)}</span></div>
+      <div className="pc__line pc__line--total"><span>Landed cost per unit</span><span>{rupees(result.landed)}</span></div>
     </div>
   );
 }
