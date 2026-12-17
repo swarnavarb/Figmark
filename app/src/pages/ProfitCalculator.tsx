@@ -217,6 +217,14 @@ export function ProfitCalculator({ store }: { store: StoreAccess }) {
         </div>
       </section>
 
+      <label className="pc__float">
+        <input type="checkbox" checked={floating} onChange={(e) => setFloating(e.target.checked)} />
+        <span>
+          <b>Floating calculator button</b>
+          <small>A <CalcIcon size={13} /> button on every screen, bottom right. Opens this calculator over whatever you are doing.</small>
+        </span>
+      </label>
+
       {flash && <p className="notice notice--ok">{flash}</p>}
       {error && <ErrorNotice message={error} />}
 
@@ -363,14 +371,6 @@ export function ProfitCalculator({ store }: { store: StoreAccess }) {
           )}
         </>
       )}
-
-      <label className="pc__float">
-        <input type="checkbox" checked={floating} onChange={(e) => setFloating(e.target.checked)} />
-        <span>
-          <b>Floating calculator button</b>
-          <small>A <CalcIcon size={13} /> button on every screen, bottom right. Opens this calculator over whatever you are doing.</small>
-        </span>
-      </label>
     </div>
   );
 }
