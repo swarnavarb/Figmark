@@ -209,12 +209,15 @@ export function actionsFor(
     Order,
     'buyerId' | 'sellerId' | 'status' | 'paymentStatus' | 'hold' | 'completedAt' | 'protection'
   > & Partial<Pick<Order, 'credits' | 'accepted' | 'paymentClaim' | 'reversal' | 'payments' | 'detailsCheck' | 'placedAt' | 'receivedAt' | 'createdAt'
-    | 'unitPriceMinor' | 'quantity' | 'addOns' | 'closure' | 'checkpoints' | 'trustCountedAt' | 'notReceived'>>,
+    | 'unitPriceMinor' | 'quantity' | 'addOns' | 'closure' | 'checkpoints' | 'trustCountedAt' | 'notReceived' | 'managerClosure'>>,
   viewerId: string,
   reviewed = false,
 ): OrderAction[] {
   const side = sideOf(order, viewerId);
   if (!side) return [];
+  // Closed by the community manager on its dispute: nothing left to do here
+  // unless the dispute is escalated, which reopens it.
+  if (order.managerClosure) return [];
   // A checkout the buyer has not gone ahead with is not the seller's yet.
   if (side === 'seller' && order.placedAt === null) return [];
 
@@ -406,10 +409,12 @@ export function isOpenUnpaid(
 
 /** A review is revealed once both sides have written, or the window has passed. */
 export function reviewRevealed(
-  review: Pick<Review, 'revealed' | 'revealAt'>,
+  review: Pick<Review, 'revealed' | 'revealAt'> & Partial<Pick<Review, 'heldFor'>>,
   counterpartWrote: boolean,
   now = new Date(),
 ): boolean {
+  // Under dispute: hidden from everybody until the matter is sorted.
+  if (review.heldFor) return false;
   if (review.revealed) return true;
   if (counterpartWrote) return true;
   return new Date(review.revealAt).getTime() <= now.getTime();

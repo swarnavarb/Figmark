@@ -54,7 +54,7 @@ export interface DeliverOptions {
  * does not move the day a collection card says it arrived.
  */
 export function deliver(order: Order, options: DeliverOptions): boolean {
-  if (isStopped(order.status)) return false;
+  if (isStopped(order.status) || order.managerClosure) return false;
   const now = options.now ?? new Date().toISOString();
   order.status = 'delivered';
   order.stage = 'delivered';

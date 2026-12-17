@@ -234,7 +234,7 @@ const {
   openDisputeRoute: openDisputeNow, readDisputeRoute: readDispute, replyDisputeRoute: replyDispute,
   offerDisputeRoute: offerDispute, acceptDisputeRoute: acceptDispute,
   withdrawDisputeRoute: withdrawDispute, escalateDisputeRoute: escalateDispute,
-  decideDisputeRoute: decideDispute, agreeDisputeRoute: agreeDispute, releaseDisputeRoute: releaseDispute,
+  decideDisputeRoute: decideDispute, agreeDisputeRoute: agreeDispute, releaseDisputeRoute: releaseDispute, closeOrderDisputeRoute: closeOrderDispute,
   raiseSubjectDisputeRoute: raiseSubjectDisputeNow, communityCasesRoute: communityCases,
   communityAvailabilityRoute: communityAvailability, communityManagersRoute: communityManagers,
   communityNoticesRoute: communityNotices, communityStandingRoute: communityStanding, communityTeamRoute: communityTeam,
@@ -3809,6 +3809,22 @@ await check('a decision cannot be withdrawn from, and only the losing side can e
   assert.equal(read.escalation.feeMinor, 19_900, 'the first escalation fee, set centrally');
 });
 
+await check('the manager who decided can close the order, and nobody else can', async () => {
+  const id = heldDispute.jsonBody.dispute.id;
+  const orderId = heldDispute.jsonBody.dispute.orderId;
+  const party = await closeOrderDispute(req({ headers: auth, params: { id } }), ctx);
+  assert.equal(party.status, 409, 'a party cannot close it');
+  const read = (await readDispute(req({ headers: manager, params: { id } }), ctx)).jsonBody;
+  assert.ok(read.actions.includes('close_order'), 'offered to the manager once they decided');
+  const closed = await closeOrderDispute(req({ headers: manager, params: { id } }), ctx);
+  assert.equal(closed.status, 200, JSON.stringify(closed.jsonBody));
+  assert.equal(closed.jsonBody.order.managerClosure.disputeId, id);
+  assert.equal(closed.jsonBody.order.hold.state, 'disputed', 'closing moves no money');
+  const state = (await orderState(req({ headers: auth, params: { id: orderId } }), ctx)).jsonBody;
+  assert.deepEqual(state.actions, [], 'nothing left to do on a closed order');
+  assert.equal((await closeOrderDispute(req({ headers: manager, params: { id } }), ctx)).status, 409, 'closed once');
+});
+
 // A manager who is neither party nor Meera, for the system to assign.
 await adminManager(req({ headers: auth, params: { id: helperId }, body: { enabled: true } }), ctx);
 
@@ -3826,6 +3842,8 @@ await check('escalating is paid, and the system assigns a manager who has not he
   assert.equal(round.payment.amountMinor, 19_900);
   assert.equal(round.payment.commissionMinor + round.payment.managerShareMinor, 19_900);
   assert.equal(up.jsonBody.dispute.status, 'in_discussion');
+  const order = (await orderState(req({ headers: auth, params: { id: up.jsonBody.dispute.orderId } }), ctx)).jsonBody.order;
+  assert.equal(order.managerClosure ?? null, null, 'escalating reopens the order the last decision closed');
 });
 
 await check('two decisions that disagree leave one more round to the other side', async () => {
@@ -12324,9 +12342,10 @@ await check('two managers who agree make it final, and no third round is offered
   }), ctx);
   assert.equal(first.status, 200, JSON.stringify(first.jsonBody));
   assert.equal(first.jsonBody.dispute.status, 'decided');
-  // Nothing has happened to the comment yet: the decision is not final.
+  // Hidden from the public from the moment the dispute was raised.
   const before = (await listingDetail(req({ params: { id: listingId } }), ctx)).jsonBody;
-  assert.ok(before.comments.some((c) => c.id === commentId), 'sanctions wait for the final result');
+  assert.equal(before.comments.some((c) => c.id === commentId), false, 'hidden while the dispute is open');
+  assert.equal(first.jsonBody.dispute.subjectState, 'hidden');
 
   // The writer escalates, and pays the first escalation fee. Kaiju is off for
   // now, so the system's pick by availability is the helper.
@@ -12359,6 +12378,12 @@ await check('two managers who agree make it final, and no third round is offered
   // one's agreed, but it is the latest agreeing decision that is carried out.
   const loser = await repository_user(writer.id);
   assert.equal(loser.buyerTrust.disputesLost, 1);
+  // Round two did not take it down, so it is back up, dated today.
+  assert.equal(agree.jsonBody.dispute.subjectState, 'republished');
+  const after = (await listingDetail(req({ params: { id: listingId } }), ctx)).jsonBody;
+  const back = after.comments.find((c) => c.id === commentId);
+  assert.ok(back, 'put back up once it was sorted');
+  assert.ok(Date.now() - Date.parse(back.createdAt) < 60_000, 'with a new date');
 });
 
 await check('a final decision\'s requested actions all wait for an admin, who words and approves them', async () => {
@@ -12399,23 +12424,21 @@ await check('a final decision\'s requested actions all wait for an admin, who wo
   const final = (await readDispute(req({ headers: auth, params: { id } }), ctx)).jsonBody;
   assert.equal(final.dispute.status, 'resolved');
 
-  // Nothing has happened yet: the manager only asked.
-  const waiting = (await listingDetail(req({ params: { id: listingId } }), ctx)).jsonBody;
-  assert.ok(waiting.comments.some((c) => c.id === commentId), 'the comment stays until an admin approves its removal');
+  // The take-down is the manager's own call, carried out at once; the rest waits for an admin.
+  assert.equal(final.dispute.subjectState, 'taken_down');
+  const after = (await listingDetail(req({ params: { id: listingId } }), ctx)).jsonBody;
+  assert.equal(after.comments.some((c) => c.id === commentId), false, 'the comment is gone');
   let standing = (await communityStanding(req({ params: { id: writer.id } }), ctx)).jsonBody;
   assert.equal(standing.alert, null, 'the banner waits for an operator');
 
   const queue = (await adminActions(req({ headers: auth }), ctx)).jsonBody.actions.filter((entry) => entry.disputeId === id);
-  assert.equal(queue.length, 4, 'every requested action is queued for an admin');
+  assert.equal(queue.length, 3, 'every action against the person is queued for an admin');
   assert.ok(queue.every((entry) => entry.status === 'pending'));
+  assert.ok(!queue.some((entry) => entry.sanction.kind === 'remove_content'), 'the take-down is not');
   const banner = queue.find((entry) => entry.sanction.kind === 'alert_banner');
   const xp = queue.find((entry) => entry.sanction.kind === 'xp_deduction');
-  const removal = queue.find((entry) => entry.sanction.kind === 'remove_content');
   const warning = queue.find((entry) => entry.sanction.kind === 'warning_post');
 
-  assert.equal((await adminDecideAction(req({ headers: auth, params: { id: removal.id }, body: { approve: true } }), ctx)).status, 200);
-  const after = (await listingDetail(req({ params: { id: listingId } }), ctx)).jsonBody;
-  assert.equal(after.comments.some((c) => c.id === commentId), false, 'the comment is gone');
   const unworded = await adminDecideAction(req({ headers: auth, params: { id: warning.id }, body: { approve: true, message: '' } }), ctx);
   assert.equal(unworded.status, 400, 'a warning everyone reads needs words');
   assert.equal((await adminDecideAction(req({ headers: auth, params: { id: warning.id }, body: { approve: true } }), ctx)).status, 200);
