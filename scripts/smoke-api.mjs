@@ -12315,7 +12315,7 @@ await check('two managers who agree make it final, and no third round is offered
   ];
   const bad = await decideDispute(req({
     headers: manager, params: { id },
-    body: { favour: 'raiser', reasoning: 'No order exists.', sanctions: [{ kind: 'flag', targetUserId: 'usr_kaiju', message: 'Not a party.' }] },
+    body: { favour: 'raiser', reasoning: 'No order exists.', sanctions: [{ kind: 'rating_reduction', targetUserId: 'usr_kaiju', message: 'Not a party.' }] },
   }), ctx);
   assert.equal(bad.status, 400, 'an action is only ever against one of the two parties');
 
@@ -12361,7 +12361,7 @@ await check('two managers who agree make it final, and no third round is offered
   assert.equal(loser.buyerTrust.disputesLost, 1);
 });
 
-await check('a final decision\'s sanctions: removal and warnings now, banner and XP after an operator', async () => {
+await check('a final decision\'s requested actions all wait for an admin, who words and approves them', async () => {
   const listing = await createListing(req({
     headers: auth, body: { title: 'Argued over a third time', priceMinor: 5_000, sourcing: 'domestic' },
   }), ctx);
@@ -12385,7 +12385,6 @@ await check('a final decision\'s sanctions: removal and warnings now, banner and
       sanctions: [
         { kind: 'remove_content', targetUserId: writer.id, message: 'False accusation.' },
         { kind: 'warning_post', targetUserId: writer.id, message: 'Accused a shop of fraud with no order behind it.', days: 5 },
-        { kind: 'flag', targetUserId: writer.id, message: 'Dispute lost: false accusation.' },
         { kind: 'alert_banner', targetUserId: writer.id, message: 'Lost a dispute for a false accusation.', days: 7 },
         { kind: 'xp_deduction', targetUserId: writer.id, message: 'False accusation.', severity: 'severe' },
       ],
@@ -12400,20 +12399,28 @@ await check('a final decision\'s sanctions: removal and warnings now, banner and
   const final = (await readDispute(req({ headers: auth, params: { id } }), ctx)).jsonBody;
   assert.equal(final.dispute.status, 'resolved');
 
-  const after = (await listingDetail(req({ params: { id: listingId } }), ctx)).jsonBody;
-  assert.equal(after.comments.some((c) => c.id === commentId), false, 'the comment is gone');
-  const notices = (await communityNotices(req(), ctx)).jsonBody.notices;
-  assert.ok(notices.some((notice) => notice.disputeId === id && notice.targetUserId === writer.id), 'the warning is in the feed');
-
+  // Nothing has happened yet: the manager only asked.
+  const waiting = (await listingDetail(req({ params: { id: listingId } }), ctx)).jsonBody;
+  assert.ok(waiting.comments.some((c) => c.id === commentId), 'the comment stays until an admin approves its removal');
   let standing = (await communityStanding(req({ params: { id: writer.id } }), ctx)).jsonBody;
   assert.equal(standing.alert, null, 'the banner waits for an operator');
-  assert.equal(standing.flags.length, 1, 'a flag is the manager\'s own call');
 
   const queue = (await adminActions(req({ headers: auth }), ctx)).jsonBody.actions.filter((entry) => entry.disputeId === id);
-  assert.equal(queue.length, 2);
+  assert.equal(queue.length, 4, 'every requested action is queued for an admin');
   assert.ok(queue.every((entry) => entry.status === 'pending'));
   const banner = queue.find((entry) => entry.sanction.kind === 'alert_banner');
   const xp = queue.find((entry) => entry.sanction.kind === 'xp_deduction');
+  const removal = queue.find((entry) => entry.sanction.kind === 'remove_content');
+  const warning = queue.find((entry) => entry.sanction.kind === 'warning_post');
+
+  assert.equal((await adminDecideAction(req({ headers: auth, params: { id: removal.id }, body: { approve: true } }), ctx)).status, 200);
+  const after = (await listingDetail(req({ params: { id: listingId } }), ctx)).jsonBody;
+  assert.equal(after.comments.some((c) => c.id === commentId), false, 'the comment is gone');
+  const unworded = await adminDecideAction(req({ headers: auth, params: { id: warning.id }, body: { approve: true, message: '' } }), ctx);
+  assert.equal(unworded.status, 400, 'a warning everyone reads needs words');
+  assert.equal((await adminDecideAction(req({ headers: auth, params: { id: warning.id }, body: { approve: true } }), ctx)).status, 200);
+  const notices = (await communityNotices(req(), ctx)).jsonBody.notices;
+  assert.ok(notices.some((notice) => notice.disputeId === id && notice.targetUserId === writer.id), 'the warning is in the feed');
 
   const approved = await adminDecideAction(req({ headers: auth, params: { id: banner.id }, body: { approve: true, days: 3 } }), ctx);
   assert.equal(approved.status, 200, JSON.stringify(approved.jsonBody));
@@ -12538,17 +12545,27 @@ await check('actions only ever fall on the side the decision goes against', asyn
   await replyDispute(req({ headers: writer.headers, params: { id }, body: { body: 'I stand by it.' } }), ctx);
   const onWinner = await decideDispute(req({
     headers: manager, params: { id },
-    body: { favour: 'raiser', reasoning: 'No order exists.', sanctions: [{ kind: 'flag', targetUserId: 'usr_demo', message: 'Flag the winner.' }] },
+    body: { favour: 'raiser', reasoning: 'No order exists.', sanctions: [{ kind: 'rating_reduction', targetUserId: 'usr_demo', message: 'Cut the winner.' }] },
   }), ctx);
   assert.equal(onWinner.status, 400);
   const twice = await decideDispute(req({
     headers: manager, params: { id },
     body: { favour: 'raiser', reasoning: 'No order exists.', sanctions: [
-      { kind: 'flag', targetUserId: writer.id, message: 'Once.' }, { kind: 'flag', targetUserId: writer.id, message: 'Twice.' }] },
+      { kind: 'rating_reduction', targetUserId: writer.id, message: 'Once.' }, { kind: 'rating_reduction', targetUserId: writer.id, message: 'Twice.' }] },
   }), ctx);
   assert.equal(twice.status, 400, 'one of each action per decision');
   const junk = await decideDispute(req({ headers: manager, params: { id }, body: { favour: 'raiser', reasoning: 'x', sanctions: [null] } }), ctx);
   assert.equal(junk.status, 400, 'a malformed action is refused, not a crash');
+  const flagged = await decideDispute(req({
+    headers: manager, params: { id },
+    body: { favour: 'raiser', reasoning: 'No order exists.', sanctions: [{ kind: 'flag', targetUserId: writer.id, message: 'Lost.' }] },
+  }), ctx);
+  assert.equal(flagged.status, 400, 'a "dispute lost" flag is no longer an action: results are counted automatically');
+  const tapped = await decideDispute(req({
+    headers: manager, params: { id },
+    body: { favour: 'raiser', reasoning: 'No order exists.', sanctions: [{ kind: 'alert_banner', targetUserId: writer.id }] },
+  }), ctx);
+  assert.equal(tapped.status, 200, 'a manager only taps: the admin words it');
 });
 
 await check('two people accepting the same settlement at once settle it once', async () => {

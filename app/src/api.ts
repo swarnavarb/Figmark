@@ -1062,8 +1062,8 @@ export interface CreditSide {
 export interface Credit {
   memberSince: string;
   /** A shop's record is shares, never counts: buyers are not told how much a shop has sold. */
-  asSeller: { goodRate: number | null; deliveredRate: number | null; disputes: number };
-  asBuyer: CreditSide & { bought: number };
+  asSeller: { goodRate: number | null; deliveredRate: number | null; reviewed?: number; disputes: number; disputesWon?: number };
+  asBuyer: CreditSide & { bought: number; disputesWon?: number };
   seller: RatingSummary;
   buyer: RatingSummary;
   /** Opinions on the page, never mixed into the two above. */
@@ -1605,8 +1605,9 @@ export interface DisputeView {
   heldMinor: number | null;
   currency: string;
   parties: {
-    raiser: { id: string; name: string };
-    respondent: { id: string; name: string };
+    /** `shop` when they are in it as the shop; `handle` opens their page. */
+    raiser: { id: string; name: string; shop?: boolean; handle?: string | null };
+    respondent: { id: string; name: string; shop?: boolean; handle?: string | null };
     buyer?: PartyRef;
     seller?: PartyRef;
   };

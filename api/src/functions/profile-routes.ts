@@ -54,7 +54,11 @@ const FINISHED: ReadonlySet<string> = new Set(['delivered', ...GONE_STATUSES]);
  * Counted from the rows rather than stored, because a stored total is a total
  * that can drift from what it claims to count.
  */
-function creditFrom(orders: { asSeller: Order[]; asBuyer: Order[] }, reviews: readonly Review[], disputesLost: number) {
+function creditFrom(
+  orders: { asSeller: Order[]; asBuyer: Order[] },
+  reviews: readonly Review[],
+  trust: { seller: { disputesLost: number; disputesWon?: number }; buyer: { disputesLost: number; disputesWon?: number } },
+) {
   const done = (list: Order[]) => list.filter((order) => order.status === 'delivered').length;
   const praised = (direction: string) =>
     reviews.filter((entry) => entry.direction === direction && entry.rating >= 4).length;
@@ -68,7 +72,11 @@ function creditFrom(orders: { asSeller: Order[]; asBuyer: Order[] }, reviews: re
     asSeller: {
       goodRate: rate(praised('buyer_to_seller'), rated('buyer_to_seller')),
       deliveredRate: rate(done(orders.asSeller), orders.asSeller.filter((order) => FINISHED.has(order.status)).length),
-      disputes: disputesLost,
+      // Reviews buyers wrote after an order, counted: the same number the
+      // "after orders" rating already shows beside it.
+      reviewed: rated('buyer_to_seller'),
+      disputes: trust.seller.disputesLost,
+      disputesWon: trust.seller.disputesWon ?? 0,
     },
     asBuyer: {
       bought: orders.asBuyer.length,
@@ -76,7 +84,8 @@ function creditFrom(orders: { asSeller: Order[]; asBuyer: Order[] }, reviews: re
       praised: praised('seller_to_buyer'),
       rated: rated('seller_to_buyer'),
       goodRate: rate(praised('seller_to_buyer'), rated('seller_to_buyer')),
-      disputes: 0,
+      disputes: trust.buyer.disputesLost,
+      disputesWon: trust.buyer.disputesWon ?? 0,
     },
   };
 }
@@ -107,7 +116,7 @@ async function credit(request: HttpRequest, _context: InvocationContext) {
 
   const visible = reviews.filter((entry) => reviewRevealed(entry, false));
   const checks = verifiedChecks(user);
-  const record = creditFrom({ asSeller, asBuyer }, visible, user.sellerTrust.disputesLost);
+  const record = creditFrom({ asSeller, asBuyer }, visible, { seller: user.sellerTrust, buyer: user.buyerTrust });
 
   // A page review an operator took down after a dispute no longer counts.
   const moderated = await moderation(repository);

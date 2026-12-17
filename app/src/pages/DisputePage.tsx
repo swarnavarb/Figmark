@@ -4,17 +4,16 @@ import { BackLink } from '../components/ScrollManager';
 import { ManagerMark } from '../components/ManagerBadge';
 import { DISPUTE_REASON_LABELS } from '@shared/enums';
 import {
-  DISPUTE_SUBJECT_LABELS, DISPUTE_TOPIC_LABELS, MAX_ROUNDS, NEEDS_ADMIN, SANCTION_LABELS, XP_PENALTY, disputeStatusLabel,
+  DISPUTE_SUBJECT_LABELS, DISPUTE_TOPIC_LABELS, MAX_ROUNDS, REQUESTABLE_SANCTIONS, disputeStatusLabel, sanctionLabel,
 } from '@shared/disputes';
 import type { DisputeRound, DisputeSanction, DisputeSanctionKind } from '@shared/models';
 import { orderMoney } from '@shared/payments';
-import { ApiRequestError, api, type DisputeView, type EvidenceDraft, type ForumRow } from '../api';
+import { ApiRequestError, api, type DisputeView, type EvidenceDraft } from '../api';
 import { ScreenshotPicker } from '../components/DisputeFlows';
 import { Avatar, ErrorNotice, useConfirm, PageError } from '../components/ui';
 import { formatDateOrdinal, formatMoney, timeAgo } from '../format';
 import { PageLoading } from '../components/Feedback';
 import '../styles/DisputePage.css';
-import { Select } from '../components/Select';
 
 /**
  * One dispute: a three-way thread between the person who raised it, the
@@ -32,7 +31,7 @@ export function DisputePage() {
 
   const load = useCallback(async () => {
     try {
-      setData(await api.dispute(id));
+      setData(namedAsShops(await api.dispute(id)));
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'Could not open this dispute.');
     }
@@ -72,7 +71,7 @@ export function DisputePage() {
         <div style={{ minWidth: 0 }}>
           <span className="dhead__kicker">⚖️ Dispute · {about}</span>
           <h1 className="dhead__title">
-            {parties.raiser.name}<ManagerMark id={parties.raiser.id} /> <span className="faint">vs</span> {parties.respondent.name}<ManagerMark id={parties.respondent.id} />
+            <PartyName party={parties.raiser} /><ManagerMark id={parties.raiser.id} /> <span className="faint">vs</span> <PartyName party={parties.respondent} /><ManagerMark id={parties.respondent.id} />
           </h1>
         </div>
         <span className={`badge badge--${dispute.status === 'resolved' ? 'ok' : dispute.status === 'withdrawn' ? '' : 'warn'}`}>
@@ -167,6 +166,23 @@ export function DisputePage() {
       {data.actions.length > 0 && <DisputeActions view={data} onDone={load} />}
     </main>
   );
+}
+
+/**
+ * A shop in a dispute is named as one - "Axis Twelve (shop)" - everywhere on
+ * the page, so nobody mistakes whose record the result lands on. The plain
+ * name is kept for the places that already say "shop page".
+ */
+type Party = DisputeView['parties']['raiser'] & { plain?: string };
+function namedAsShops(view: DisputeView): DisputeView {
+  const tag = (party: Party): Party => ({ ...party, plain: party.name, name: party.shop ? `${party.name} (shop)` : party.name });
+  return { ...view, parties: { ...view.parties, raiser: tag(view.parties.raiser), respondent: tag(view.parties.respondent) } };
+}
+
+/** A party's name, opening their profile or shop page - styled exactly as the text around it. */
+function PartyName({ party }: { party: Party }) {
+  if (!party.handle) return <>{party.name}</>;
+  return <Link to={`/${party.handle}`} className="dhead__party">{party.name}</Link>;
 }
 
 /** How it ended, or how it stands, in one line at the top. */
@@ -602,11 +618,14 @@ function DisputeActions({ view, onDone }: { view: DisputeView; onDone: () => Pro
   );
 }
 
-const KINDS: DisputeSanctionKind[] = ['remove_content', 'warning_post', 'flag', 'rating_reduction', 'alert_banner', 'xp_deduction'];
-
 /**
- * The community manager's decision: in whose favour, why, and what should
- * happen if this decision ends up standing.
+ * The community manager's decision: in whose favour, why, and what they ask
+ * Figmark to do about the losing side's profile or shop page if it stands.
+ *
+ * The manager only taps: each action is a request, recorded for an admin, who
+ * words it, sets how long and how hard, and approves or turns it down once the
+ * result is final. Wins and losses themselves are counted on the profile or
+ * shop page automatically, so there is nothing to flag by hand.
  */
 function DecideForm({ view, onDone }: { view: DisputeView; onDone: () => Promise<void> }) {
   const { dispute, parties } = view;
@@ -614,20 +633,16 @@ function DecideForm({ view, onDone }: { view: DisputeView; onDone: () => Promise
   const [reasoning, setReasoning] = useState('');
   const [refund, setRefund] = useState('');
   const [picked, setPicked] = useState<Partial<Record<DisputeSanctionKind, DisputeSanction>>>({});
-  const [forums, setForums] = useState<ForumRow[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    api.forums().then((body) => setForums(body.forums)).catch(() => setForums([]));
-  }, []);
-
   // Actions fall on whoever the decision goes against - never the winner.
   const loserId = favour === 'raiser' ? parties.respondent.id : favour === 'respondent' ? parties.raiser.id : '';
-  const loserName = favour === 'raiser' ? parties.respondent.name : parties.raiser.name;
+  const loser: Party = favour === 'raiser' ? parties.respondent : parties.raiser;
+  const loserName = loser.plain ?? loser.name;
   // Content can only come down if it is the loser's own.
   const canRemove = Boolean(dispute.subjectRef && dispute.subjectRef.type !== 'user' && dispute.subjectRef.ownerId === loserId);
-  const available = KINDS.filter((kind) => kind !== 'remove_content' || canRemove);
+  const available = REQUESTABLE_SANCTIONS.filter((kind) => kind !== 'remove_content' || canRemove);
 
   function choose(next: 'raiser' | 'respondent') {
     setFavour(next);
@@ -656,8 +671,6 @@ function DecideForm({ view, onDone }: { view: DisputeView; onDone: () => Promise
       return next;
     });
   }
-  const edit = (kind: DisputeSanctionKind, patch: Partial<DisputeSanction>) =>
-    setPicked((current) => ({ ...current, [kind]: { ...current[kind]!, ...patch } }));
 
   async function submit() {
     if (!favour) return;
@@ -708,62 +721,18 @@ function DecideForm({ view, onDone }: { view: DisputeView; onDone: () => Promise
 
       {favour && (
         <fieldset className="decide__sanctions">
-          <legend>Actions against {loserName}, if this decision stands</legend>
-          {available.map((kind) => {
-            const entry = picked[kind];
-            return (
-              <div key={kind} className="decide__sanction">
-                <label className="decide__check">
-                  <input type="checkbox" checked={Boolean(entry)} onChange={() => toggle(kind)} />
-                  {SANCTION_LABELS[kind]}
-                  {NEEDS_ADMIN.includes(kind) && <span className="badge">Figmark approves</span>}
-                </label>
-                {entry && (
-                  <div className="field-row">
-                    <label className="field">
-                      <span>{kind === 'warning_post' ? 'Warning everyone sees' : kind === 'alert_banner' ? 'Alert on their page' : 'Note'}</span>
-                      <input value={entry.message} maxLength={300} onChange={(e) => edit(kind, { message: e.target.value })} />
-                    </label>
-                    {(kind === 'warning_post' || kind === 'alert_banner') && (
-                      <label className="field">
-                        <span>Days</span>
-                        <input type="number" inputMode="decimal" min={1} max={60} value={entry.days ?? 7}
-                          onChange={(e) => edit(kind, { days: Number(e.target.value) })} />
-                      </label>
-                    )}
-                    {kind === 'warning_post' && (
-                      <label className="field">
-                        <span>Where</span>
-                        <Select value={entry.forumId ?? ''} onChange={(e) => edit(kind, { forumId: e.target.value || null })}>
-                          <option value="">The feed</option>
-                          {forums.map((forum) => <option key={forum.id} value={forum.id}>{forum.name}</option>)}
-                        </Select>
-                      </label>
-                    )}
-                    {kind === 'xp_deduction' && (
-                      <label className="field">
-                        <span>Severity</span>
-                        <Select value={entry.severity} onChange={(e) => edit(kind, { severity: e.target.value as 'light' | 'severe' })}>
-                          <option value="light">Light (−{XP_PENALTY.light} XP)</option>
-                          <option value="severe">Severe (−{XP_PENALTY.severe} XP)</option>
-                        </Select>
-                      </label>
-                    )}
-                    {kind === 'rating_reduction' && (
-                      <label className="field">
-                        <span>Rating points</span>
-                        <input type="number" inputMode="decimal" min={1} max={50} value={entry.points ?? 5}
-                          onChange={(e) => edit(kind, { points: Number(e.target.value) })} />
-                      </label>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+          <legend>Request actions on {loserName}'s {loser.shop ? 'shop page' : 'profile'}</legend>
+          {available.map((kind) => (
+            <div key={kind} className="decide__sanction">
+              <label className="decide__check">
+                <input type="checkbox" checked={Boolean(picked[kind])} onChange={() => toggle(kind)} />
+                {sanctionLabel(kind, loser.shop)}
+              </label>
+            </div>
+          ))}
           <p className="faint" style={{ margin: 0 }}>
-            Nothing runs until the result is final - and only from the decision that stands. Alert banners and XP
-            deductions also wait for Figmark to approve them.
+            Tapping one sends the request to Figmark's admin. Nothing happens until the result is final and the admin
+            approves it. Disputes won and lost are counted on profiles and shop pages automatically.
           </p>
         </fieldset>
       )}

@@ -91,17 +91,70 @@ export const DISPUTE_SUBJECT_LABELS: Record<DisputeSubjectType, string> = {
   user: 'Member',
 };
 
+/**
+ * Actions a community manager can ask for on the losing side's profile - or
+ * their shop page, when the dispute was with the shop.
+ *
+ * The manager only asks: ticking one records the request, and nothing happens
+ * to anybody until the result is final and a Figmark admin approves it (the
+ * admin writes or adjusts the wording, days and severity on the way through).
+ * There is no "dispute lost" flag: every dispute won or lost is counted on the
+ * profile or shop page automatically.
+ */
 export const SANCTION_LABELS: Record<DisputeSanctionKind, string> = {
   remove_content: 'Remove the content',
   warning_post: 'Warning post in the feed or a forum',
+  /** Older decisions only: no longer offered. */
   flag: 'Flag as "dispute lost"',
   rating_reduction: 'Reduce their rating',
-  alert_banner: 'Alert banner on their page',
+  alert_banner: 'Alert banner on their profile',
   xp_deduction: 'Take XP away',
 };
 
-/** The two that wait for an operator after the manager decides. */
-export const NEEDS_ADMIN: readonly DisputeSanctionKind[] = ['alert_banner', 'xp_deduction'];
+/** What a manager may ask for, in the order the form lists them. */
+export const REQUESTABLE_SANCTIONS: readonly DisputeSanctionKind[] = [
+  'remove_content', 'warning_post', 'rating_reduction', 'alert_banner', 'xp_deduction',
+];
+
+/** The label for an action on a shop's page rather than a person's profile. */
+export function sanctionLabel(kind: DisputeSanctionKind, shop = false): string {
+  if (shop && kind === 'alert_banner') return 'Alert banner on their shop page';
+  if (shop && kind === 'rating_reduction') return 'Reduce their shop rating';
+  return SANCTION_LABELS[kind];
+}
+
+/** Every action waits for an admin: the manager requests, Figmark decides. */
+export const NEEDS_ADMIN: readonly DisputeSanctionKind[] = [
+  'remove_content', 'warning_post', 'flag', 'rating_reduction', 'alert_banner', 'xp_deduction',
+];
+
+/** Actions an admin must put words to before approving, if the manager left none. */
+export const NEEDS_WORDS: readonly DisputeSanctionKind[] = ['warning_post', 'alert_banner'];
+
+/**
+ * Accounts with requests from more than one dispute waiting on an admin.
+ *
+ * One decision asking for two things is one request; two managers on two
+ * different disputes asking about the same account is a pattern, and the
+ * admin is told about it on the dashboard.
+ */
+export function repeatedTargets<T extends {
+  status: string; disputeId: string; targetName: string; sanction: { targetUserId: string };
+}>(actions: readonly T[]): { targetUserId: string; targetName: string; disputes: number; actions: number }[] {
+  const byTarget = new Map<string, { targetName: string; disputes: Set<string>; actions: number }>();
+  for (const action of actions) {
+    if (action.status !== 'pending') continue;
+    const entry = byTarget.get(action.sanction.targetUserId)
+      ?? { targetName: action.targetName, disputes: new Set<string>(), actions: 0 };
+    entry.disputes.add(action.disputeId);
+    entry.actions += 1;
+    byTarget.set(action.sanction.targetUserId, entry);
+  }
+  return [...byTarget.entries()]
+    .filter(([, entry]) => entry.disputes.size > 1)
+    .map(([targetUserId, entry]) => ({ targetUserId, targetName: entry.targetName, disputes: entry.disputes.size, actions: entry.actions }))
+    .sort((a, b) => b.disputes - a.disputes || b.actions - a.actions);
+}
 
 /** XP taken for each severity: lost disputes cost a store severely, as they should. */
 export const XP_PENALTY = { light: ACTION_XP * 10, severe: ACTION_XP * 40 } as const;
