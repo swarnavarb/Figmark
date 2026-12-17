@@ -51,6 +51,7 @@ import { PayCard } from '../components/PayClock';
 import { WaitlistDecide } from '../components/WaitlistDecide';
 import { ItemCostDialog } from '../components/ItemCostDialog';
 import { CalcIcon } from '../components/CalcIcon';
+import { openFloatingCalc, useFloatingCalc } from '../components/FloatingCalcFab';
 import { sheetTotal } from '@shared/profit';
 import '../styles/ListingPage.css';
 
@@ -186,6 +187,7 @@ export function ListingPage() {
       </PageMissing>
     );
   }
+  const [floatingOn] = useFloatingCalc();
   if (error) return <PageError message={error} />;
   if (!data) return <PageLoading label="Loading the item" shape="listing" />;
 
@@ -462,8 +464,24 @@ export function ListingPage() {
             <span className="buybox__bumpicon" aria-hidden="true"><Icon name="plus" size={14} /></span>
             <span className="buybox__bumptext"><b>List another</b><small>Starts from this one</small></span>
           </button>
-          {/* What it cost the shop - the same cost sheet as listing it, for an item listed without one. Only the shop sees it. */}
-          <button type="button" className="buybox__bumpbtn buybox__bumpbtn--plain" onClick={() => setCosting(true)}>
+          {/* What it cost the shop. A listing of different items has no one cost: each item's is added when it sells,
+              in the profit book, and the calculator gives a quick estimate meanwhile. Only the shop sees it. */}
+          {byPiece ? (
+            <div className="buybox__costnote">
+              <span className="buybox__bumpicon" aria-hidden="true"><CalcIcon /></span>
+              <span className="buybox__bumptext">
+                <b>What it cost you</b>
+                <small>
+                  This listing has different items, each with its own cost. Add an item&apos;s cost once it sells, in the
+                  profit book. For a quick estimate now, use the calculator{floatingOn ? ' - the button at the bottom right of every screen' : ''}.
+                </small>
+                <button type="button" className="btn btn--ghost btn--sm buybox__costcalc" onClick={openFloatingCalc}>
+                  <CalcIcon /> Quick estimate
+                </button>
+              </span>
+            </div>
+          ) : (
+          <button type="button" className="buybox__bumpbtn buybox__bumpbtn--plain buybox__costbtn" onClick={() => setCosting(true)}>
             <span className="buybox__bumpicon" aria-hidden="true"><CalcIcon /></span>
             <span className="buybox__bumptext">
               <b>{costMinor > 0 ? 'What it cost you' : 'Add what it cost you'}</b>
@@ -472,6 +490,7 @@ export function ListingPage() {
                 : 'Detailed costs, for real profit'}</small>
             </span>
           </button>
+          )}
         </div>
       ) : listing.status === 'archived' ? (
         <p className="notice notice--warn">The seller has taken this item down. It can no longer be bought.</p>
