@@ -236,7 +236,8 @@ await check("a visitor to the shop's page sees no order count in its level, stic
   assert.ok(owner.stickers.some((sticker) => sticker.id === 's-sales'), 'the shop sees its own');
   assert.ok(owner.level.breakdown.some((line) => line.label === 'Orders completed'));
   const record = (await credit(req({ params: { id: shop.id }, query: { side: 'store' } }), ctx)).jsonBody.asSeller;
-  assert.deepEqual(Object.keys(record).sort(), ['deliveredRate', 'disputes', 'goodRate']);
+  // Shares, disputes won and lost, and the review count the "after orders" rating already shows - never sales.
+  assert.deepEqual(Object.keys(record).sort(), ['deliveredRate', 'disputes', 'disputesWon', 'goodRate', 'reviewed']);
 });
 
 /* ── Views and searches ────────────────────────────────────────────────── */
