@@ -64,7 +64,7 @@
 .dnau__radio input { accent-color: var(--aqua); }
 .dnau__name {
   width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border);
-  background: var(--surface-2, #151C2B); color: var(--text); font: inherit; font-size: calc(16px * var(--text-scale));
+  background: var(--surface-2, #22201E); color: var(--text); font: inherit; font-size: calc(16px * var(--text-scale));
 }
 
 @media (prefers-reduced-motion: reduce) {

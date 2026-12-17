@@ -87,7 +87,7 @@
 }
 .tags--scroll::-webkit-scrollbar { display: none; }
 .tags--scroll > .tag { flex: none; scroll-snap-align: start; }
-.tags--scroll > .tag.is-on { box-shadow: 0 6px 18px -8px var(--accent); }
+.tags--scroll > .tag.is-on { box-shadow: none; }
 .sellgo { position: relative; overflow: hidden; }
 .sellgo:not(:disabled)::after {
   content: ''; position: absolute; inset: 0; pointer-events: none;

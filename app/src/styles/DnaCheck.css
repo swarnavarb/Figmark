@@ -2,7 +2,7 @@
 
 .dnac {
   display: grid; gap: 10px; padding: 14px; border-radius: 16px; text-align: left;
-  border: 1px solid var(--aqua-line); background: linear-gradient(160deg, rgba(6, 214, 231, 0.08), rgba(124, 58, 237, 0.08));
+  border: 1px solid var(--aqua-line); background: linear-gradient(160deg, rgba(6, 214, 231, 0.08), color-mix(in srgb, var(--accent) 8%, transparent));
 }
 .dnac--compact { padding: 12px; margin: 4px 0 10px; }
 .dnac__eyebrow {
@@ -14,7 +14,7 @@
 .dnac__note { margin: 0; color: var(--text-faint); font-size: calc(12px * var(--text-scale)); }
 .dnac__link { border: 0; padding: 0; background: none; color: var(--aqua); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; }
 
-.dnac__photo { display: flex; justify-content: center; border-radius: 12px; overflow: hidden; background: var(--surface-2, #151C2B); }
+.dnac__photo { display: flex; justify-content: center; border-radius: 12px; overflow: hidden; background: var(--surface-2, #22201E); }
 /* The frame is exactly the picture's size, so each box sits on its thing. */
 .dnac__frame { position: relative; display: inline-block; max-width: 100%; line-height: 0; }
 .dnac__frame img { display: block; max-width: 100%; max-height: 46vh; width: auto; height: auto; }
@@ -67,8 +67,6 @@
 .dnaask__card {
   position: relative; width: min(440px, 100%); pointer-events: auto; padding: 16px 16px 14px; border-radius: 22px;
   background:
-    radial-gradient(120% 90% at 0% 0%, var(--aqua-soft), transparent 60%),
-    radial-gradient(110% 90% at 100% 100%, var(--violet-soft), transparent 60%),
     var(--surface);
   border: 1px solid var(--aqua-line);
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.04) inset;
@@ -94,7 +92,7 @@
 .dnaask__link i { flex: 1; height: 2px; background: repeating-linear-gradient(90deg, var(--aqua-line) 0 5px, transparent 5px 9px); }
 .dnaask__link b {
   width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; flex: none;
-  background: linear-gradient(135deg, var(--aqua), var(--violet-lit)); color: #fff; font-size: calc(15px * var(--text-scale));
+  background: var(--accent); color: #fff; font-size: calc(15px * var(--text-scale));
   box-shadow: 0 0 0 4px var(--aqua-soft); animation: dnaask-pulse 1.8s ease-in-out infinite;
 }
 .dnaask__q { margin: 0; text-align: center; font-size: calc(17px * var(--text-scale)); line-height: 1.3; }
@@ -119,7 +117,7 @@
 .dnaask__thanks p { margin: 0; color: var(--text-dim); font-size: calc(13px * var(--text-scale)); }
 .dnaask__burst {
   width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; color: #fff;
-  background: linear-gradient(135deg, var(--aqua), var(--violet-lit));
+  background: var(--accent);
   animation: dnaask-pop 460ms cubic-bezier(0.22, 1.4, 0.36, 1) both;
   box-shadow: 0 0 0 0 var(--aqua-line);
 }

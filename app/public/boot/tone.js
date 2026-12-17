@@ -1,22 +1,28 @@
-// The section's colour before the first paint. Safari takes its status bar
-// colour from the first frame, so waiting for the app to load and set it left
-// every section in Buy's. Keep in step with TONES in src/AppShell.tsx and the
-// tabs' paths in src/components/TabBar.tsx.
+// The header is one colour on every tab (--top-rgb in src/styles.css); the
+// theme-color in index.html already matches it, so nothing to do before paint
+// but note which tab this is.
 //
 // A file rather than an inline script so the Content-Security-Policy can
 // refuse every inline script (staticwebapp.config.json).
 (function () {
   var path = location.pathname;
   var starts = function (list) { return list.some(function (p) { return path.indexOf(p) === 0; }); };
-  var tone = starts(['/social', '/messages']) ? ['social', '#FF3471']
-    : starts(['/services', '/forwarders', '/community-service', '/packing']) ? ['services', '#3A8C4E']
-    : starts(['/shop', '/sell', '/lots', '/lot/', '/routes']) ? ['sell', '#177ACE']
-    : starts(['/discover']) ? ['discover', '#8B2FC9']
-    : starts(['/quests']) ? ['quests', '#C46A08']
-    : ['buy', '#B6FF2E'];
-  if (path.indexOf('/social/f/') === 0) tone[1] = '#C627CB';
-  document.documentElement.setAttribute('data-tone', tone[0]);
-  document.querySelector('meta[name="theme-color"]').content = tone[1];
+  var tone = starts(['/social', '/messages']) ? 'social'
+    : starts(['/services', '/forwarders']) ? 'services'
+    : starts(['/shop', '/sell', '/lots', '/lot/', '/routes', '/community-service']) ? 'sell'
+    : starts(['/discover']) ? 'discover'
+    : starts(['/quests']) ? 'quests'
+    : 'buy';
+  document.documentElement.setAttribute('data-tone', tone);
+})();
+
+// The loading screen is for the first load of a session only: a refresh or a
+// reopened tab later in the same session goes straight to the page (and its
+// skeletons). src/components/Preloader.tsx sets the flag once it has shown.
+(function () {
+  try {
+    if (sessionStorage.getItem('fm:booted') === '1') document.documentElement.setAttribute('data-booted', '');
+  } catch (e) { /* Storage refused: show it. */ }
 })();
 
 // The reader's text size, before the first paint, so nothing reflows when the

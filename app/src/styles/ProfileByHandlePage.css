@@ -22,11 +22,11 @@
 .ptrust--warn { color: var(--warn); }
 .ptrust--low { color: #F87171; }
 .ptrust--none { color: var(--text-faint); }
-.ptrust--new { color: var(--lime, #C6FF3D); }
+.ptrust--new { color: var(--lime, var(--accent)); }
 .earnedtag { border-color: var(--ok); color: var(--ok); background: var(--ok-soft); cursor: default; }
 .storefront--shop .storefront__avatar {
   width: 76px; height: 76px; border-radius: var(--r-xl);
-  box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px rgba(139, 92, 246, 0.55), 0 12px 28px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px color-mix(in srgb, var(--accent) 55%, transparent), 0 12px 28px rgba(0, 0, 0, 0.5);
 }
 .phead--shop { --phead-face: 76px; --phead-below: 22px; }
 /* The shop's "open" sign moves off the cover's foot, where the name now sits. */
@@ -40,10 +40,10 @@ button.storefront__open { font: inherit; font-size: var(--t-xs); font-weight: va
 .storefront__open:active { transform: scale(0.96); }
 .storefront__open:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .storefront__open small { font-weight: var(--w-semi); opacity: 0.85; font-size: inherit; }
-.storefront__open--open { box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.55), 0 0 16px rgba(52, 211, 153, 0.25); }
-.storefront__open--paused { background: rgba(60, 40, 0, 0.6); box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.7), 0 0 16px rgba(251, 191, 36, 0.25); }
+.storefront__open--open { box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.55); }
+.storefront__open--paused { background: rgba(60, 40, 0, 0.6); box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.7); }
 .storefront__open--paused i { background: var(--warn); }
-.storefront__open--stopped { background: rgba(60, 0, 0, 0.6); box-shadow: inset 0 0 0 1px rgba(248, 113, 113, 0.75), 0 0 16px rgba(248, 113, 113, 0.3); }
+.storefront__open--stopped { background: rgba(60, 0, 0, 0.6); box-shadow: inset 0 0 0 1px rgba(248, 113, 113, 0.75); }
 .storefront__open--stopped i { background: #F87171; animation: none; }
 
 /* The tick and Pro after the name: together, never split across lines. */
@@ -80,10 +80,10 @@ button.storefront__open { font: inherit; font-size: var(--t-xs); font-weight: va
 .pabout__chip {
   flex: none; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
   padding: 5px 11px; border-radius: var(--r-pill); font-size: var(--t-xs); font-weight: var(--w-semi);
-  color: var(--text); text-decoration: none; background: var(--accent-soft, rgba(139, 92, 246, 0.14));
-  border: 1px solid rgba(139, 92, 246, 0.35); transition: border-color var(--dur-1) var(--ease), transform var(--dur-1) var(--ease);
+  color: var(--text); text-decoration: none; background: var(--accent-soft, color-mix(in srgb, var(--accent) 14%, transparent));
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); transition: border-color var(--dur-1) var(--ease), transform var(--dur-1) var(--ease);
 }
-a.pabout__chip:hover { border-color: rgba(139, 92, 246, 0.7); }
+a.pabout__chip:hover { border-color: color-mix(in srgb, var(--accent) 70%, transparent); }
 a.pabout__chip:active { transform: scale(0.96); }
 .pabout__chip--more { background: transparent; border-style: dashed; color: var(--text-dim); border-color: var(--border-strong, rgba(255, 255, 255, 0.18)); }
 .pabout__chip--fact { background: var(--surface-2); border-color: var(--border); color: var(--text-dim); }

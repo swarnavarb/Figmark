@@ -111,7 +111,7 @@
 }
 .ofc-tabs__pill {
   position: absolute; top: 4px; bottom: 4px; left: 4px; border-radius: var(--r-pill);
-  background: var(--grad-blue); box-shadow: 0 6px 18px -8px var(--violet);
+  background: var(--grad-blue); box-shadow: none;
   transition: transform 360ms var(--ease-out);
 }
 .ofc-tabs button {

@@ -1,6 +1,6 @@
 /* Moved from styles.css: rules only this chunk's code can match. */
 .lotbox .lotphase { padding: 2px var(--s2); font-size: var(--t-2xs); gap: var(--s1); background: rgba(217, 119, 6, 0.14); color: #8A4B05; border-color: rgba(217, 119, 6, 0.35); }
-.lotbox .lotphase--closed { background: rgba(124, 58, 237, 0.12); color: #5B21B6; border-color: rgba(124, 58, 237, 0.35); }
+.lotbox .lotphase--closed { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent-ink); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
 .lotbox .lotphase--in_transit { background: rgba(37, 99, 235, 0.12); color: #1E4FB8; border-color: rgba(37, 99, 235, 0.35); }
 .lotbox .lotphase--received { background: rgba(5, 150, 105, 0.13); color: #05684A; border-color: rgba(5, 150, 105, 0.35); }
 .lotbox .lotphase--cancelled { background: rgba(220, 38, 38, 0.1); color: #9B1C1C; border-color: rgba(220, 38, 38, 0.3); }
@@ -18,7 +18,7 @@
   font-size: var(--t-xs); font-weight: var(--w-semi);
   background: rgba(251, 191, 36, 0.16); color: #FCD34D; border: 1px solid rgba(251, 191, 36, 0.35);
 }
-.lotphase--closed { background: rgba(167, 139, 250, 0.16); color: var(--violet-pale); border-color: rgba(167, 139, 250, 0.4); }
+.lotphase--closed { background: color-mix(in srgb, var(--accent-text) 16%, transparent); color: var(--violet-pale); border-color: color-mix(in srgb, var(--accent-text) 40%, transparent); }
 .lotphase--in_transit { background: rgba(96, 165, 250, 0.16); color: var(--blue-pale); border-color: rgba(96, 165, 250, 0.4); }
 .lotphase--received { background: rgba(52, 211, 153, 0.16); color: var(--ok-pale); border-color: rgba(52, 211, 153, 0.4); }
 .lotphase--cancelled { background: rgba(248, 113, 113, 0.14); color: var(--coral-pale); border-color: rgba(248, 113, 113, 0.4); }

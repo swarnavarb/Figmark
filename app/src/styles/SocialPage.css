@@ -50,9 +50,9 @@
   position: relative; overflow: hidden; isolation: isolate;
   display: grid; gap: var(--s1); padding: var(--s4) 18px; border-radius: var(--r-xl); color: #fff;
   background:
-    linear-gradient(180deg, rgba(8, 11, 18, 0) 30%, rgba(8, 11, 18, 0.32) 100%),
-    linear-gradient(115deg, #FF5B1F 0%, var(--gold) 55%, #D4FF3A 130%);
-  box-shadow: 0 10px 30px rgba(255, 120, 40, 0.28);
+    linear-gradient(180deg, rgba(14, 13, 12, 0) 30%, rgba(14, 13, 12, 0.32) 100%),
+    linear-gradient(var(--accent), var(--accent));
+  box-shadow: none;
 }
 .wanthero--loading { min-height: 150px; animation: skel-shimmer 1.5s var(--ease) infinite; }
 .wanthero__row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: var(--s2); }
@@ -68,7 +68,7 @@
 .wanted__cats::-webkit-scrollbar { display: none; }
 .wanted .wantcard::before {
   content: ''; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 0 3px 3px 0;
-  background: linear-gradient(180deg, #FF5B1F, #D4FF3A);
+  background: var(--accent);
 }
 .isophotos { display: flex; flex-wrap: wrap; gap: var(--s2); margin: var(--s1) 0 var(--s3); }
 .isophotos__tile { position: relative; display: block; width: 72px; height: 72px; border-radius: var(--r-md); overflow: hidden; }
@@ -105,13 +105,13 @@
   font-family: var(--display); font-size: var(--t-md); font-weight: 800; font-style: italic; text-transform: uppercase;
 }
 .wanted__cats { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
-.wanted .wantcard:hover { transform: translateY(-1px); box-shadow: inset 0 0 0 1px rgba(255, 140, 40, 0.5), 0 8px 22px rgba(255, 120, 40, 0.14); }
+.wanted .wantcard:hover { transform: translateY(-1px); box-shadow: inset 0 0 0 1px rgba(255, 140, 40, 0.5); }
 .wanted .want__title { font-size: var(--t-md); font-weight: 800; }
 .wanted .want__budget {
   padding: 3px 10px; border-radius: var(--r-pill);
   background: linear-gradient(115deg, #FF5B1F, var(--gold)); color: #fff; font-size: var(--t-xs);
 }
-.wanted .alsome .btn:not(.btn--quiet) { background: var(--acid); border-color: transparent; color: var(--ink-black); }
+.wanted .alsome .btn:not(.btn--quiet) { background: var(--acid); border-color: transparent; color: var(--accent-ink); }
 /* ISO: photos on a request, and who answered. */
 .want__photo { width: 56px; height: 56px; flex: 0 0 auto; border-radius: var(--r-md); object-fit: cover; }
 .isophotos--view .isophotos__tile { width: 96px; height: 96px; }
@@ -119,7 +119,7 @@
   padding: 1px 7px; border-radius: 4px; font-size: var(--t-2xs); font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
 }
 .isoanswer__tag--shop { background: rgba(255, 91, 31, 0.16); color: #FF8A5B; }
-.isoanswer__tag--person { background: rgba(212, 255, 58, 0.14); color: #D4FF3A; }
+.isoanswer__tag--person { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent-ink); }
 
 /* ── Following: the way out of an empty feed ────────────────────────────── */
 

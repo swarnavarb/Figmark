@@ -98,7 +98,7 @@
 .lothero--done { --hue: 52 211 153; }
 .lothero__top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .lothero__top .lothero__name { font-size: var(--t-xl); }
-.lothero__top .lothero__id { flex: none; margin-top: 3px; font-family: var(--mono); }
+.lothero__top .lothero__id { flex: none; margin-top: 3px; font-family: var(--code); }
 .lothero__pulse {
   flex: none; width: 8px; height: 8px; border-radius: 50%;
   background: rgb(var(--hue)); box-shadow: 0 0 0 0 rgb(var(--hue) / 0.6);
@@ -217,7 +217,7 @@
   color: rgb(var(--hue));
 }
 .lothero__cta {
-  flex: none; border: 0; background: rgb(var(--hue)); color: #0b0d12; font-weight: var(--w-bold);
+  flex: none; border: 0; background: rgb(var(--hue)); color: #0F0F0E; font-weight: var(--w-bold);
 }
 .lothero__cta:hover:not(:disabled) { filter: brightness(1.08); }
 

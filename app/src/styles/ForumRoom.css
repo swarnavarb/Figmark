@@ -24,9 +24,9 @@
   background-color: rgb(var(--top-rgb));
   background-image:
     var(--top-band),
-    linear-gradient(180deg, rgba(8, 11, 18, 0) 40%, rgba(8, 11, 18, 0.3) 100%),
-    linear-gradient(115deg, var(--violet) 0%, #C026D3 45%, #FF2E7E 100%);
-  box-shadow: 0 10px 30px rgba(192, 38, 211, 0.28);
+    linear-gradient(180deg, rgba(14, 13, 12, 0) 40%, rgba(14, 13, 12, 0.3) 100%),
+    linear-gradient(var(--accent), var(--accent));
+  box-shadow: none;
 }
 .forumhero__row { display: flex; align-items: center; gap: var(--s1); min-height: 44px; }
 .forumhero__back, .forumhero__icon {

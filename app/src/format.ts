@@ -128,21 +128,14 @@ export function hueFor(seed: string): number {
   return ((hash32(seed) * 0.6180339887498949) % 1) * 360;
 }
 
-/**
- * The square an item without a photo gets.
- *
- * Two stops thirty degrees apart rather than one flat colour, lit from the
- * top left, so a grid of these reads as a set of objects under one light
- * rather than a set of swatches.
- */
+/** The square an item without a photo gets. */
 export function gradientFor(seed: string): string {
-  const hue = hueFor(seed);
-  // Deep and saturated rather than bright. A placeholder is the backdrop an
-  // item would have been photographed against, not the item: at full
-  // brightness a grid of these is a wall of neon slabs competing with the
-  // products, which is the opposite of the job. Dark enough that the
-  // initials, the badge and the price all still read on top.
-  return `linear-gradient(145deg, hsl(${hue} 58% 34%), hsl(${(hue + 34) % 360} 64% 19%))`;
+  // A plain neutral tile, a step lighter than the card it sits on: a missing
+  // photo should step back, not compete with the products in a wall of
+  // coloured slabs. The seed still varies the shade a touch, so a row of
+  // placeholders is not one flat block.
+  const step = Math.floor(hueFor(seed)) % 3;
+  return ['var(--surface-2)', 'var(--surface-hover)', '#27241F'][step]!;
 }
 
 /**

@@ -7,7 +7,7 @@ import { FloatingCalc } from './components/FloatingCalcFab';
 import { Notifications } from './components/Notifications';
 import { ScrollBars } from './components/ScrollBars';
 import { ScrollManager } from './components/ScrollManager';
-import { TabBar, tabFor, type TabId } from './components/TabBar';
+import { TabBar, tabFor } from './components/TabBar';
 import { MarketSearch } from './components/MarketSearch';
 import { ViewportSync } from './components/ViewportSync';
 import { Avatar, Icon, Modal } from './components/ui';
@@ -37,9 +37,6 @@ const AuthModal = lazy(() => import('./pages/AuthPage').then((module) => ({ defa
  * Search and "+ Sell" stay reachable from every page - the Xianyu pattern
  * where listing something is never more than one tap away.
  */
-// A forum's hero opens in this colour (see .forumhero), so the phone's status
-// bar takes it too rather than the Social tab's pink.
-const FORUM_STATUS = '#C627CB';
 
 /**
  * The first thing a keyboard reaches: past the header's links straight to the
@@ -94,23 +91,12 @@ export function AppShell() {
   // so the share sheet never waits on it.
   useEffect(() => { void inviteCodeFor(user?.id); }, [user?.id]);
 
-  // Each section's header carries that section's hue, the same one its pill
-  // in the tab bar does; a page outside the six reads as Shop, as the bar does.
+  // The header is one colour on every tab; the bottom bar alone says where
+  // you are. The tab is still noted on the root for anything that wants it.
   const tone = tabFor(pathname).id;
-  // Before paint: Safari picks its status bar colour from the first frame it
-  // sees, so a frame in the wrong tone sticks. (public/boot/tone.js sets the first
-  // page's tone before any of this loads.)
   useLayoutEffect(() => {
     document.documentElement.dataset.tone = tone;
-    // The phone's own status bar takes the header's colour, so the header
-    // reads as running to the very top of the screen. A new tag rather than
-    // a changed one: Safari does not always notice an edited theme-color.
-    const meta = document.createElement('meta');
-    meta.name = 'theme-color';
-    meta.content = pathname.startsWith('/social/f/') ? FORUM_STATUS : TONE_STATUS[tone];
-    document.querySelectorAll('meta[name="theme-color"]').forEach((old) => old.remove());
-    document.head.append(meta);
-  }, [tone, pathname]);
+  }, [tone]);
 
   const closeSearch = useCallback(() => setSearching(false), []);
   const submitSearch = useCallback((term: string) => {
@@ -136,10 +122,8 @@ export function AppShell() {
     // brand, the bell and you on it - so the marketplace one steps aside there.
     <div className={`shell shell--tabbed${social ? ' shell--social' : ''}${room ? ' shell--room' : ''}`}>
       {/* The colour under the clock, and what Safari reads for its status
-          bar (see .topstrip in the stylesheet). A new element for each
-          section: Safari samples its status bar colour again when the bar
-          at the top is replaced, but not when its colour changes. */}
-      <div key={pathname.startsWith('/social/f/') ? `${tone}-forum` : tone} className="topstrip" aria-hidden="true" />
+          bar (see .topstrip in the stylesheet): the header's one colour. */}
+      <div className="topstrip" aria-hidden="true" />
       <SkipLink />
       <ScrollManager />
       <ScrollBars />
@@ -269,22 +253,6 @@ export function AppShell() {
     </div>
   );
 }
-
-/**
- * The colour each section's header runs in, keyed in the stylesheet by
- * `data-tone` on the root. This is the phone's status bar under the clock, and
- * the same colour as the header's top edge (--top-rgb in the stylesheet), so
- * the two read as one block. public/boot/tone.js repeats the paths and
- * colours, to set the first page's tone before paint.
- */
-const TONE_STATUS: Record<TabId, string> = {
-  buy: '#B6FF2E',
-  discover: '#8B2FC9',
-  sell: '#177ACE',
-  services: '#3A8C4E',
-  social: '#FF3471',
-  quests: '#C46A08',
-};
 
 /**
  * The cart, with how many items are waiting in it.

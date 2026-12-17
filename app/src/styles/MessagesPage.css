@@ -54,9 +54,8 @@
 .dealcard--offer {
   border-color: var(--pink-line);
   background:
-    radial-gradient(120% 90% at 100% 0%, rgba(236, 72, 153, 0.22), transparent 60%),
-    linear-gradient(160deg, rgba(139, 92, 246, 0.14), rgba(236, 72, 153, 0.06));
-  box-shadow: 0 8px 22px -14px rgba(236, 72, 153, 0.7);
+    linear-gradient(160deg, color-mix(in srgb, var(--accent) 14%, transparent), color-mix(in srgb, var(--accent) 6%, transparent));
+  box-shadow: none;
 }
 .dealcard__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
 .dealcard__tag { white-space: nowrap; font-size: var(--t-xs); font-weight: var(--w-bold); letter-spacing: 0.04em; color: var(--pink-text); text-transform: uppercase; }
@@ -70,7 +69,7 @@
 .dealcard__title { font-size: var(--t-base); line-height: 1.25; overflow-wrap: anywhere; }
 .dealcard__price { display: flex; align-items: baseline; gap: 6px; font-size: calc(1.2rem * var(--text-scale)); font-weight: var(--w-bold); }
 .dealcard__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--t-xs); color: var(--text-dim); }
-.dealcard__save { padding: 1px 7px; border-radius: var(--r-pill); background: rgba(163, 230, 53, 0.16); color: var(--lime); font-weight: var(--w-bold); }
+.dealcard__save { padding: 1px 7px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--lime); font-weight: var(--w-bold); }
 .dealcard__bar { display: block; height: 4px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
 .dealcard__ended { font-size: var(--t-xs); color: var(--text-dim); text-align: center; }
 .dealcard.is-expired, .dealcard.is-gone { filter: saturate(0.35); }
@@ -86,7 +85,7 @@
 }
 .itemref__deal:hover { border-style: solid; }
 .dealstate { padding: 1px 7px; border-radius: var(--r-pill); font-size: var(--t-2xs); font-weight: var(--w-bold); letter-spacing: 0.03em; white-space: nowrap; }
-.dealstate--live { background: rgba(163, 230, 53, 0.16); color: var(--lime); }
+.dealstate--live { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--lime); }
 .dealstate--bought { background: var(--surface-2); color: var(--text-dim); }
 .dealstate--expired { background: rgba(251, 191, 36, 0.15); color: var(--warn); }
 .dealstate--gone { background: rgba(255, 90, 95, 0.14); color: var(--coral); }

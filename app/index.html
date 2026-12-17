@@ -5,15 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <!-- iPhone and iPad only: stop the zoom into small fields. -->
     <script src="/boot/viewport.js"></script>
-    <meta name="theme-color" content="#B6FF2E" />
-    <!-- The section's colour before the first paint. -->
+    <meta name="theme-color" content="#1B1A18" />
+    <!-- Notes the tab, and whether the loading screen has shown this session. -->
     <script src="/boot/tone.js"></script>
     <!-- The loading screen, before the app's own script and styles arrive. -->
     <link rel="stylesheet" href="/boot/loader.css" />
-    <!-- The two faces the first screen is set in, fetched alongside the
+    <!-- The face the first screen is set in, fetched alongside the
          stylesheet rather than only once it has been read. -->
     <link rel="preload" href="/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="/fonts/bricolage-latin.woff2" as="font" type="font/woff2" crossorigin />
     <title>Figmark</title>
     <!-- Installable: on a phone's home screen it opens like an app, and on an
          iPhone that is what lets it show notifications at all. -->
@@ -27,9 +26,7 @@
          the clock, and from iOS 26 the home-screen app lays its Liquid Glass
          edge blur over whatever is there and a band below it - the header's
          logo and icons included. "default" puts the page below an opaque
-         status bar, which iOS tints from theme-color: each section's colour,
-         set before the first paint above and on every change of section in
-         AppShell. iOS keeps these tags from when the icon was added, so an
+         status bar, which iOS tints from theme-color: the header's one colour. iOS keeps these tags from when the icon was added, so an
          existing home-screen icon has to be removed and added again. -->
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta
@@ -48,13 +45,9 @@
   </head>
   <body>
     <div id="root"></div>
-    <div id="boot" class="boot" role="status" aria-label="Loading Figmark">
-      <div class="fmload" aria-hidden="true">
-        <div class="fmload__orbit"><i></i><i></i><i></i></div>
-        <div class="fmload__ring"></div>
-        <div class="fmload__mark"></div>
-      </div>
-      <div class="boot__word" aria-hidden="true">Figmark</div>
+    <div id="boot" class="boot" role="status" aria-label="Loading">
+      <div class="boot__mark" aria-hidden="true"></div>
+      <div class="boot__bar" aria-hidden="true"><i></i></div>
     </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

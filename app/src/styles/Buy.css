@@ -40,23 +40,13 @@
 .creditline.is-done { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); }
 /* The deal clock on the listing form. */
 .dealclock { display: flex; flex-wrap: wrap; gap: 6px; }
-.dealclock__pick.is-on { background: var(--pink); border-color: var(--pink); color: var(--pink-ink); box-shadow: 0 6px 16px -8px var(--pink); }
+.dealclock__pick.is-on { background: var(--pink); border-color: var(--pink); color: var(--pink-ink); box-shadow: none; }
 .lbox {
   display: grid; gap: var(--s3); padding: 14px; border-radius: var(--r-lg);
   background: var(--surface); box-shadow: inset 0 0 0 1px var(--border);
 }
-.lbox--pro, .lbox--gold { --tint: 251, 191, 36; }
-.lbox--violet { --tint: 139, 92, 246; }
-.lbox--aqua { --tint: 34, 211, 238; }
-.lbox--coral { --tint: 251, 113, 133; }
-.lbox--lime { --tint: 163, 230, 53; }
-.lbox--rose { --tint: 236, 72, 153; }
-.lbox--sky { --tint: 96, 165, 250; }
-.lbox[class*="lbox--"] {
-  background: linear-gradient(160deg, rgba(var(--tint), 0.11), rgba(var(--tint), 0.03) 60%), var(--surface);
-  box-shadow: inset 0 0 0 1px rgba(var(--tint), 0.28);
-}
-.lbox[class*="lbox--"] .lbox__icon { background: rgba(var(--tint), 0.18); box-shadow: inset 0 0 0 1px rgba(var(--tint), 0.4); }
+/* Every section box looks the same: a plain card with a simple border. The
+   modifier classes stay so the markup needs no change. */
 .lbox__head { display: flex; align-items: center; gap: 10px; }
 .lbox__icon {
   display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: var(--r-sm); font-size: var(--t-md);
@@ -72,12 +62,12 @@
   position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%;
   background: var(--text-dim); transition: transform var(--dur-1) var(--ease), background var(--dur-1) var(--ease);
 }
-.lswitch.is-on { background: var(--acid); box-shadow: 0 2px 10px var(--acid-glow); }
+.lswitch.is-on { background: var(--acid); box-shadow: none; }
 .lswitch.is-on .lswitch__knob { transform: translateX(18px); background: #fff; }
 /* Pointed at from elsewhere on the form ("pre-order" link): a ring that fades. */
 .lswitch.is-flash { animation: lswitch-flash 1.6s var(--ease-out); }
-@keyframes lswitch-flash { 0%, 40% { box-shadow: 0 0 0 4px var(--acid-glow), inset 0 0 0 1px var(--acid); } }
-@media (prefers-reduced-motion: reduce) { .lswitch.is-flash { animation: none; box-shadow: 0 0 0 3px var(--acid-glow); } }
+@keyframes lswitch-flash { 0%, 40% { box-shadow: inset 0 0 0 1px var(--acid); } }
+@media (prefers-reduced-motion: reduce) { .lswitch.is-flash { animation: none; box-shadow: none; } }
 .ltoggle {
   display: flex; align-items: center; gap: 10px; padding: 10px var(--s3); border-radius: var(--r-md);
   background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border);
@@ -94,8 +84,8 @@
 .ltile:hover { box-shadow: inset 0 0 0 1px var(--border-strong); }
 .ltile.is-on {
   color: var(--text);
-  background: radial-gradient(120% 120% at 0% 0%, var(--violet-soft), transparent 70%), var(--surface-2);
-  box-shadow: inset 0 0 0 1.5px var(--violet-lit), 0 4px 14px rgba(124, 58, 237, 0.25);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1.5px var(--violet-lit);
 }
 .ltile__icon { font-size: calc(18px * var(--text-scale)); line-height: 1; }
 .ltile__title { font-size: var(--t-sm); font-weight: var(--w-semi); }
@@ -103,14 +93,14 @@
 /* ── Advance accepted: under a card's picture, and on the item page ── */
 .advstrip {
   display: block; padding: 5px 10px; font-size: var(--t-xs); font-weight: var(--w-bold); letter-spacing: 0.01em;
-  color: var(--lime-ink); background: linear-gradient(90deg, var(--lime), #4ade80);
+  color: var(--accent-ink); background: var(--accent);
 }
 /* On a public card's picture: overlaid so the card keeps its size. */
 .droptag {
   position: absolute; left: 8px; bottom: 8px; z-index: 2; max-width: calc(100% - 16px);
   padding: 3px 7px; border-radius: var(--r-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: var(--t-2xs); font-weight: var(--w-bold); letter-spacing: 0.04em; text-transform: uppercase;
-  color: var(--gold-ink); background: linear-gradient(90deg, var(--gold-text), var(--warn)); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  color: var(--gold-ink); background: var(--gold); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
 }
 
 /* Delivery time: two day boxes side by side, "to" between them. */

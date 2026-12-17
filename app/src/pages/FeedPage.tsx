@@ -6,9 +6,8 @@ import { wholesaleHint } from '@shared/offers';
 import { useNow } from '../clock';
 import {
   Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
-  type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode,
+  type MouseEvent, type PointerEvent, type ReactNode,
 } from 'react';
-import zoneSprite from '../assets/zones.webp';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AdvanceStrip } from '../components/Buy';
 import { SOURCING_LABELS } from '@shared/enums';
@@ -38,7 +37,7 @@ import { FeedSkeletonParts } from '../components/PageSkeletons';
 import { CollectorChip, Glyph, RarityRibbon, StoreChip, XpBar, useQuest } from '../components/Quest';
 import { Svg } from '../components/ListingBlocks';
 import { buzzOf } from '../buzz';
-import { EmptyState, ErrorNotice, Icon, Thumb, leadPhoto } from '../components/ui';
+import { EmptyState, ErrorNotice, Icon, type IconName, Thumb, leadPhoto } from '../components/ui';
 import { SellerLevel, SellerTick, WelcomePanel } from '../components/Trust';
 import { useSave } from '../components/useSave';
 import { formatMoney, timeAgo } from '../format';
@@ -1375,7 +1374,7 @@ function KindTabs({ value, onChoose }: { value: CatalogKind; onChoose: (kind: st
           className={`qkind${value === entry ? ' is-on' : ''}`} style={{ ['--i' as string]: i }}
           onPointerDown={tapFx} onClick={() => onChoose(entry)}>
           <span className="qkind__icon">{KIND_ICONS[entry]}</span>
-          <span className="qkind__label">{CATALOG_KIND_LABELS[entry]}</span>
+          <span>{CATALOG_KIND_LABELS[entry]}</span>
         </button>
       ))}
     </div>
@@ -1410,20 +1409,19 @@ function clearServices(params: URLSearchParams) {
 }
 
 /**
- * The category row's pictures: things cut out of their backgrounds, all in
- * one image (design/zones/build_sprite.py builds it, in this order). One file
- * under /assets/ is one request and is cached for a year; it starts loading
- * as soon as this page's code does, so it is there by the time the row draws.
+ * The category row's pictures: one flat line icon each, from the app's own
+ * set, all drawn at the same size and stroke so the row reads as one set.
  */
-const ZONE_ORDER = ['everything', 'forwarder', 'artist', 'figures', 'models', 'cards', 'wear',
-  'tech', 'electronics', 'beauty', 'bags', 'books', 'home'];
-if (typeof Image !== 'undefined') new Image().src = zoneSprite;
+const ZONE_ICONS: Record<string, IconName> = {
+  everything: 'layers', forwarder: 'plane', artist: 'compose', figures: 'user', models: 'wrench',
+  cards: 'copy', wear: 'tag', tech: 'trophy', electronics: 'phone', beauty: 'smile', bags: 'bag',
+  books: 'book', home: 'home',
+};
 
 function ZonePhoto({ id }: { id: string }) {
-  const index = Math.max(0, ZONE_ORDER.indexOf(id));
   return (
     <span className="qzone__photo" aria-hidden="true">
-      <span className="qzone__pic" style={{ ['--zone' as string]: index, ['--zones' as string]: ZONE_ORDER.length } as CSSProperties} />
+      <Icon name={ZONE_ICONS[id] ?? 'box'} size={24} />
     </span>
   );
 }

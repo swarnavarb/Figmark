@@ -1,92 +1,38 @@
-/* The one loading screen.
+/* The loading screen, for the first load of a session only.
  *
  * Written into index.html at build (see bootFirst in vite.config.ts) rather
  * than bundled, so it paints before any script or stylesheet has arrived. It
  * stays over the page until the first screen has its content, or for at most
  * a couple of seconds before the page's own skeletons take over (see
- * src/components/Preloader.tsx). The mark is only for the app starting up.
+ * src/components/Preloader.tsx). Later loads in the same session skip it
+ * (data-booted, set by public/boot/tone.js): the screen is only the page's
+ * background until the stylesheet is in.
+ *
+ * A still mark and a thin bar that fills. Nothing else moves.
  */
 .boot {
   position: fixed; inset: 0; z-index: 2147483000;
-  display: grid; place-content: center; justify-items: center; gap: 26px;
-  background: #080B12;
-  transition: opacity 320ms ease, visibility 0s linear 320ms;
+  display: grid; place-content: center; justify-items: center; gap: 20px;
+  background: #131211;
+  transition: opacity 200ms ease, visibility 0s linear 200ms;
 }
 .boot--out { opacity: 0; visibility: hidden; }
 
-.fmload { position: relative; width: 112px; height: 112px; display: grid; place-items: center; }
-
-/* A thin arc chasing round the mark. */
-.fmload__ring {
-  position: absolute; inset: 0; border-radius: 50%;
-  background: conic-gradient(from 0deg, rgba(124, 58, 237, 0) 0 48%, #7C3AED 68%, #EC4899 86%, #FF5A5F 100%);
-  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px));
-          mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px));
-  animation: fmload-spin 1.1s linear infinite;
-}
-.fmload__ring::before {
-  content: ''; position: absolute; inset: 0; border-radius: 50%;
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.05) inset;
+/* The brand mark: the white letter on the accent, as in the header. */
+.boot__mark {
+  width: 52px; height: 52px; border-radius: 14px;
+  background: #B8521A url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Cpath fill='%23fff' d='M180 148h166v44H230v56h103v42H230v83h-50z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
 }
 
-/* The brand mark, breathing, with light passing over it. */
-.fmload__mark {
-  position: relative; overflow: hidden;
-  width: 52px; height: 52px; border-radius: 16px;
-  background: linear-gradient(135deg, #7C3AED 0%, #EC4899 52%, #FF5A5F 100%);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12) inset, 0 10px 34px rgba(236, 72, 153, 0.38);
-  animation: fmload-breathe 1.8s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+/* A hairline that fills most of the way while the app starts. */
+.boot__bar { width: 96px; height: 2px; border-radius: 2px; background: #302D29; overflow: hidden; }
+.boot__bar i {
+  display: block; height: 100%; background: #B8521A;
+  transform-origin: left; transform: scaleX(0.9);
+  animation: boot-fill 2.4s cubic-bezier(0.1, 0.6, 0.2, 1) both;
 }
-.fmload__mark::after {
-  content: ''; position: absolute; inset: -20%;
-  background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, 0.55) 50%, transparent 65%);
-  transform: translateX(-110%);
-  animation: fmload-shine 1.8s cubic-bezier(0.45, 0, 0.55, 1) infinite;
-}
+@keyframes boot-fill { from { transform: scaleX(0.05); } to { transform: scaleX(0.9); } }
+:root[data-motion="reduced"] .boot__bar i { animation: none; }
 
-/* Three of the brand's hues in a slow orbit the other way round. */
-.fmload__orbit { position: absolute; inset: -16px; animation: fmload-spin 3.6s linear infinite reverse; }
-.fmload__orbit i {
-  position: absolute; top: 50%; left: 50%;
-  width: 8px; height: 8px; margin: -4px; border-radius: 50%;
-}
-.fmload__orbit i:nth-child(1) { background: #06D6E7; box-shadow: 0 0 10px #06D6E7; transform: rotate(0deg) translateX(72px); }
-.fmload__orbit i:nth-child(2) { background: #A3E635; box-shadow: 0 0 10px #A3E635; transform: rotate(120deg) translateX(72px); width: 6px; height: 6px; margin: -3px; }
-.fmload__orbit i:nth-child(3) { background: #3B82F6; box-shadow: 0 0 10px #3B82F6; transform: rotate(240deg) translateX(72px); width: 7px; height: 7px; margin: -3.5px; }
-
-.boot__word {
-  font: 700 15px/1 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  letter-spacing: 0.32em; text-transform: uppercase; padding-left: 0.32em;
-  background: linear-gradient(90deg, #6B7C96 0%, #6B7C96 40%, #F2F5FA 50%, #6B7C96 60%, #6B7C96 100%);
-  background-size: 250% 100%;
-  -webkit-background-clip: text; background-clip: text; color: transparent;
-  animation: fmload-word 2.2s linear infinite;
-}
-
-@keyframes fmload-spin { to { transform: rotate(360deg); } }
-@keyframes fmload-breathe {
-  0%, 100% { transform: scale(0.92) rotate(-6deg); }
-  50% { transform: scale(1.04) rotate(6deg); }
-}
-@keyframes fmload-shine {
-  0%, 35% { transform: translateX(-110%); }
-  75%, 100% { transform: translateX(110%); }
-}
-@keyframes fmload-word { from { background-position: 100% 0; } to { background-position: -150% 0; } }
-
-/* With motion reduced, the mark fades gently in and out instead: still
-   plainly at work, never spinning. The app's global reduced-motion rule
-   (styles.css) cuts every animation to one frame with !important, which froze
-   the mark and made a slow load look like a hang, so this one says
-   !important back. */
-/* Not a media query: public/boot/tone.js sets data-motion from the reader's
-   choice in the profile menu, else the phone's setting (src/motion.ts). */
-:root[data-motion="reduced"] .fmload__ring, :root[data-motion="reduced"] .fmload__orbit,
-:root[data-motion="reduced"] .fmload__mark::after { animation: none; }
-:root[data-motion="reduced"] .fmload__mark {
-  animation: fmload-fade 1.6s ease-in-out infinite !important;
-  animation-duration: 1.6s !important;
-  animation-iteration-count: infinite !important;
-}
-:root[data-motion="reduced"] .boot__word { animation: none; color: #9FB0C9; background: none; }
-@keyframes fmload-fade { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+/* Already shown this session: only the background, until the page is styled. */
+:root[data-booted] .boot > * { display: none; }

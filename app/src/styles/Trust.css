@@ -111,7 +111,7 @@
   position: relative; isolation: isolate; overflow: hidden;
   overflow-anchor: none;
   margin-top: auto;
-  background: linear-gradient(180deg, #0B0E17 0%, #05070C 100%);
+  background: linear-gradient(180deg, #121110 0%, #090908 100%);
   color: var(--text-dim);
   font-size: var(--t-sm);
   /* Clear of the floating tab bar on a phone. */
@@ -119,11 +119,11 @@
 }
 .sitefoot::before {
   content: ''; position: absolute; inset: 0 0 auto; height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(124, 58, 237, 0.7) 25%, rgba(236, 72, 153, 0.8) 50%, rgba(255, 90, 95, 0.7) 75%, transparent);
+  background: var(--accent);
 }
 .sitefoot__glow {
   position: absolute; z-index: -1; top: -180px; left: -120px; width: 520px; height: 360px;
-  background: radial-gradient(closest-side, rgba(124, 58, 237, 0.22), transparent);
+  background: none;
   pointer-events: none;
 }
 .sitefoot__inner {
@@ -150,8 +150,8 @@
   display: inline-grid; gap: 2px; width: fit-content;
   padding: 12px 16px; border-radius: 14px;
   text-decoration: none;
-  background: linear-gradient(#10131D, #10131D) padding-box,
-    linear-gradient(120deg, rgba(124, 58, 237, 0.6), rgba(236, 72, 153, 0.5)) border-box;
+  background: linear-gradient(#181715, #181715) padding-box,
+    linear-gradient(var(--accent), var(--accent)) border-box;
   border: 1px solid transparent;
   transition: transform var(--dur-2) var(--ease);
 }

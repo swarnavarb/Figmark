@@ -102,7 +102,7 @@
 }
 .pstudio__mode > span { display: inline-block; transition: transform var(--spring-bouncy-dur) var(--spring-bouncy); }
 .pstudio__mode:active { transform: scale(0.94); }
-.pstudio__mode.is-on { background: var(--grad-hero); border-color: transparent; color: #fff; box-shadow: var(--shadow-violet); }
+.pstudio__mode.is-on { background: var(--grad-hero); border-color: transparent; color: #fff; box-shadow: none; }
 .pstudio__mode.is-on > span { transform: scale(1.25) rotate(-8deg); }
 @media (hover: hover) and (pointer: fine) { .pstudio__mode:hover:not(.is-on) { color: var(--text); border-color: var(--border-strong); } }
 
@@ -163,7 +163,7 @@
 .pstudio__viewbtn.is-on { color: #fff; }
 .pstudio__viewthumb {
   position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px); border-radius: var(--r-pill);
-  background: var(--grad-hero); box-shadow: var(--shadow-violet);
+  background: var(--grad-hero); box-shadow: none;
   transition: transform var(--spring-bouncy-dur) var(--spring-bouncy);
 }
 .pstudio__viewthumb--preview { transform: translateX(100%); }
@@ -218,7 +218,7 @@
 .ppreview__divider { position: absolute; top: 0; bottom: 0; left: calc(50% - 1px); width: 2px; background: #fff; box-shadow: 0 0 10px rgba(0, 0, 0, 0.6); }
 .ppreview__guess {
   position: relative; display: grid; justify-items: center; gap: 4px; padding: 18px 12px; border-radius: 14px; overflow: hidden;
-  background: radial-gradient(100% 120% at 50% 0%, var(--warn-soft), transparent 70%), var(--surface-2); border: 1px solid rgba(251, 191, 36, 0.4);
+  background: var(--surface-2); border: 1px solid rgba(251, 191, 36, 0.4);
 }
 .ppreview__guess img { position: absolute; inset: 0; z-index: 0; opacity: 0.22; filter: blur(2px); }
 .ppreview__guess > :not(img) { position: relative; }
@@ -283,7 +283,7 @@
     linear-gradient(var(--violet-line), var(--violet-line)) calc(100% - 4px) 4px / calc(33% - 6px) 18px no-repeat,
     var(--surface);
 }
-.pstudio__style--versus .pstudio__stylemark { background: linear-gradient(115deg, var(--blue) 0 48%, var(--surface) 48% 52%, var(--pink) 52%); opacity: 0.8; }
+.pstudio__style--versus .pstudio__stylemark { background: var(--accent); opacity: 0.8; }
 .pstudio__style--rating .pstudio__stylemark::after {
   content: '★★★★☆'; position: absolute; inset: 0; display: grid; place-items: center;
   color: var(--warn); font-size: calc(13px * var(--text-scale)); letter-spacing: 1px;
@@ -396,7 +396,7 @@
   margin: 0 -18px -18px; padding: var(--s3) 18px calc(var(--s3) + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid var(--border); background: var(--surface);
 }
-.pstudio__go { background: var(--acid); border-color: transparent; color: var(--ink-black); }
+.pstudio__go { background: var(--acid); border-color: transparent; color: var(--accent-ink); }
 
 @media (prefers-reduced-motion: reduce) {
   .pstudio__hero, .pstudio__heroemoji, .pstudio__preview, .ppreview__options li, .pstudio__store { animation: fade-in 160ms ease both; }

@@ -109,7 +109,7 @@
   padding: var(--s3); border-radius: var(--r-md); border: 1px solid transparent;
   background:
     linear-gradient(var(--surface), var(--surface)) padding-box,
-    linear-gradient(135deg, rgba(251, 191, 36, 0.55), rgba(236, 72, 153, 0.4) 50%, rgba(139, 92, 246, 0.45)) border-box;
+    linear-gradient(var(--accent), var(--accent)) border-box;
 }
 .costfield__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); color: var(--gold-text); }
 .costfield__fill { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--s2); align-items: end; }
@@ -124,7 +124,7 @@
 .fcalc__result {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px;
   padding: 10px; border-radius: var(--r-md);
-  background: linear-gradient(135deg, rgba(245, 158, 11, 0.14), rgba(236, 72, 153, 0.12));
+  background: var(--accent);
 }
 .calclines { display: grid; gap: 6px; }
 .savedcalc {
@@ -167,7 +167,7 @@
   background: var(--text-dim); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
   transition: transform var(--spring-snappy-dur) var(--spring-snappy), background var(--dur-2) ease;
 }
-.costswitch.is-on { background: linear-gradient(135deg, var(--gold), var(--pink)); border-color: transparent; }
+.costswitch.is-on { background: var(--accent); border-color: transparent; }
 .costswitch.is-on .costswitch__knob { transform: translateX(18px); background: #fff; }
 @media (prefers-reduced-motion: reduce) {
   .costswitch, .costswitch__knob { transition: none; }

@@ -27,56 +27,12 @@
 }
 .picker:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .qfeed { padding-top: 0; }
-/* The header's colour carried on behind the top of the Buy page, edge to edge
-   with rounded lower corners, so header and band read as one block of acid
-   green against the dark page below. Plain at the top, where it meets the
-   header; flowing ink-to-violet lines rise from its foot and dissolve into a
-   halftone on the way up (::before, ::after). The green deepens toward ink at
-   the foot, and casts a green glow onto the page. */
+/* The top of the Shop page: a plain container now, on the page's own
+   background like everything else. */
 .qfeed__band {
-  position: relative; isolation: isolate;
+  position: relative;
   display: flow-root;
-  margin: 0 calc(-1 * max(var(--page-pad), env(safe-area-inset-right, 0px))) 18px calc(-1 * max(var(--page-pad), env(safe-area-inset-left, 0px)));
-  /* Room at the foot for the wave lines to show under the last card. */
-  padding: 1px max(var(--page-pad), env(safe-area-inset-right, 0px)) 30px max(var(--page-pad), env(safe-area-inset-left, 0px));
-  background:
-    linear-gradient(180deg, rgba(11, 11, 12, 0) 25%, rgba(11, 11, 12, 0.32) 100%),
-    var(--top-pattern) 0 calc(-1 * var(--band-top, var(--nav-h))) / var(--top-pattern-size),
-    var(--top-grad);
-  border-radius: 0 0 28px 28px;
-  box-shadow: 0 18px 40px -24px rgba(182, 255, 46, 0.6);
-}
-/* Wider than the page, the header runs past the band's sides: the gradient is
-   laid against the screen so its colours stay under the header's. */
-/* The lines: a landscape of waves, denser and heavier toward the foot, faded
-   in from nothing so the plain top of the band meets the header cleanly. */
-.qfeed__band::before,
-.qfeed__band::after {
-  content: ''; position: absolute; inset: 0; z-index: -1;
-  border-radius: inherit; pointer-events: none;
-}
-.qfeed__band::before {
-  background: url('../assets/buy-waves.svg') center bottom / max(100%, 560px) auto no-repeat;
-  -webkit-mask-image: linear-gradient(0deg, #000 0, #000 90px, transparent 230px);
-  mask-image: linear-gradient(0deg, #000 0, #000 90px, transparent 230px);
-}
-/* The halftone, carried on from the header (.nav__pattern) on the same grid,
-   shifted by where the band starts: it picks up at the strength the header
-   left it, fills in, and thins out again where the lines take over. */
-.qfeed__band::after {
-  background: var(--buy-dots);
-  background-position: 0 calc(-1 * var(--band-top, var(--nav-h)));
-  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.5) 0, #000 60px), linear-gradient(0deg, transparent 50px, #000 170px);
-  -webkit-mask-composite: source-in;
-  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.5) 0, #000 60px), linear-gradient(0deg, transparent 50px, #000 170px);
-  mask-composite: intersect;
-}
-@media (min-width: 1181px) {
-  .qfeed__band {
-    background-attachment: scroll, fixed, fixed;
-    background-position: 0 0, 0 0, 0 0;
-    background-size: auto, var(--top-pattern-size), 100vw 100%;
-  }
+  margin-bottom: 18px;
 }
 .qbar--buy { flex-wrap: nowrap; gap: 6px; }
 /* Signed out, the pill has nothing in it: no empty outline left on the band. */
@@ -92,7 +48,7 @@
 .qbar--buy .qduo > .qchip + .qchip::before { background: rgba(243, 242, 238, 0.2); }
 .qbar--buy > .btn--ghost { background: var(--ink-black); border-color: var(--ink-black); color: var(--chalk); box-shadow: none; }
 .qbar--buy > .btn--ghost:hover:not(:disabled) { background: #1B1E14; border-color: #1B1E14; }
-.qbar--buy .qdot { background: var(--acid); color: var(--ink-black); }
+.qbar--buy .qdot { background: var(--acid); color: var(--accent-ink); }
 .qduo {
   display: inline-flex; align-items: center; min-width: 0;
   border-radius: var(--r-pill); background: var(--surface-2); border: 1px solid var(--border-strong);
@@ -101,8 +57,7 @@
 .qdrop {
   position: relative; overflow: hidden; display: flex; gap: var(--s4); align-items: center;
   margin-bottom: 14px; padding: 14px; border-radius: var(--r-lg);
-  background: radial-gradient(120% 140% at 100% 0%, rgba(245, 197, 66, 0.26), transparent 55%),
-    linear-gradient(135deg, #1C1530, #141A2A);
+  background: linear-gradient(var(--surface-2), var(--surface-2));
   border: 1px solid var(--q-gold-line);
 }
 .qdrop__body { position: relative; z-index: 1; min-width: 0; display: grid; gap: var(--s1); justify-items: start; }
@@ -113,7 +68,7 @@
 .qdrop__meta { margin: 0 0 var(--s1); font-size: var(--t-xs); color: var(--text-dim); display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .qdrop__flip { width: 86px; height: 118px; flex: none; transform: rotate(-5deg); }
 .qdrop__blank { display: block; width: 100%; height: 100%; border-radius: var(--r-md); background: var(--surface-2); }
-.qdrop__face { display: grid; place-items: center; gap: 6px; width: 100%; height: 100%; border-radius: var(--r-md); background: linear-gradient(140deg, var(--violet), var(--pink)); color: #fff; }
+.qdrop__face { display: grid; place-items: center; gap: 6px; width: 100%; height: 100%; border-radius: var(--r-md); background: var(--accent); color: #fff; }
 .qzones { display: flex; gap: var(--s3); overflow-x: auto; overflow-y: hidden; padding: 2px 2px var(--s1); scrollbar-width: none; }
 .qzones::-webkit-scrollbar { display: none; }
 .qzone {
@@ -125,7 +80,7 @@
 .qtimer { display: inline-flex; align-items: center; gap: var(--s1); font-family: var(--ui); font-variant-numeric: tabular-nums; color: var(--text-dim); white-space: nowrap; }
 .qtimer.qhot { color: var(--coral); }
 .qcrest__mark--gold { color: var(--q-gold); }
-.qcrest__mark--silver { color: #C9D3E3; }
+.qcrest__mark--silver { color: #D9D7D3; }
 .qcrest__mark--bronze { color: #D08A4E; }
 .qseller {
   display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 7px; row-gap: 3px; align-items: center; min-width: 0;
@@ -157,7 +112,7 @@
 .qloot__book {
   flex: none; display: flex; align-items: center; padding: 5px var(--s2);
   font-size: var(--t-2xs); font-weight: var(--w-bold); letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap;
-  color: var(--lime-ink); background: linear-gradient(90deg, var(--lime), #4ade80);
+  color: var(--accent-ink); background: var(--accent);
   clip-path: polygon(7px 0, 100% 0, 100% 100%, 0 100%);
   margin-left: -7px; padding-left: var(--s3); letter-spacing: 0.03em;
 }
@@ -169,14 +124,14 @@
 .qkinds {
   position: relative; display: flex; gap: 2px; padding: var(--s1); width: fit-content; max-width: 100%;
   overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
-  border-radius: var(--r-pill); background: rgba(8, 11, 22, 0.75);
+  border-radius: var(--r-pill); background: rgba(16, 15, 14, 0.75);
   box-shadow: inset 0 0 0 1px var(--border), inset 0 2px 8px rgba(0, 0, 0, 0.45);
 }
 .qkinds::-webkit-scrollbar { display: none; }
 .qkinds__slot {
   position: absolute; top: 4px; bottom: 4px; left: 0; border-radius: var(--r-pill); overflow: hidden;
   background: var(--grad-blue);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12) inset, 0 4px 16px rgba(124, 58, 237, 0.55);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12) inset;
   transition: transform var(--spring-snappy-dur) var(--spring-snappy), width var(--spring-snappy-dur) var(--spring-snappy);
 }
 .qkinds__flash {
@@ -206,7 +161,7 @@
 .fire--back { height: 100%; --fire-lift: 3; opacity: 0.7; }
 .launch__rocket::after {
   content: ''; position: absolute; left: 50%; top: 100%; width: 6px; height: 46px; margin-left: -3px; border-radius: 3px;
-  background: linear-gradient(#FB923C, rgba(244, 114, 182, 0.5) 40%, transparent); filter: blur(1.5px);
+  background: var(--accent); filter: blur(1.5px);
 }
 
 /*
@@ -263,7 +218,7 @@
 .railitem__left {
   position: absolute; top: 8px; left: 8px; z-index: 1; display: inline-flex; align-items: center; gap: var(--s1); padding: 3px var(--s2); border-radius: var(--r-pill);
   font-size: var(--t-xs); font-weight: var(--w-bold); letter-spacing: 0; color: #fff; text-shadow: none;
-  background: rgba(11, 11, 26, 0.72); box-shadow: inset 0 0 0 1px rgba(103, 232, 249, 0.5); backdrop-filter: blur(4px);
+  background: rgba(20, 19, 17, 0.72); box-shadow: inset 0 0 0 1px rgba(103, 232, 249, 0.5); backdrop-filter: blur(4px);
 }
 .railitem__left.is-hot { background: rgba(185, 28, 28, 0.85); box-shadow: inset 0 0 0 1px rgba(252, 165, 165, 0.7); animation: rush-beat 1s ease-in-out infinite; }
 /* Money Honey: deep green and honey gold, rupees raining through it. */
@@ -273,7 +228,7 @@
 .honey__spark {
   position: absolute; width: 14px; height: 14px; opacity: 0;
   background: radial-gradient(circle, #FFFBEB 0 12%, transparent 13%), conic-gradient(from 45deg, transparent 0 20deg, var(--gold-text) 22deg 24deg, transparent 26deg 110deg, var(--gold-text) 112deg 114deg, transparent 116deg 200deg, var(--gold-text) 202deg 204deg, transparent 206deg 290deg, var(--gold-text) 292deg 294deg, transparent 296deg);
-  filter: drop-shadow(0 0 4px #FACC15); animation: honey-twinkle 1.8s ease-in-out infinite;
+  filter: none; animation: honey-twinkle 1.8s ease-in-out infinite;
 }
 .rail__rupee { font-size: calc(18px * var(--text-scale)); font-weight: 900; line-height: 1; }
 .rail--honey .rail__all { box-shadow: inset 0 0 0 1px rgba(250, 204, 21, 0.5); }
@@ -282,19 +237,19 @@
 .honey__rupee {
   position: absolute; top: -40px; font-style: normal; font-weight: 800; line-height: 1;
   font-size: calc(22px * var(--s, 1)); color: #FACC15; opacity: 0;
-  text-shadow: 0 0 8px rgba(250, 204, 21, 0.8), 0 2px 0 #A16207;
+  text-shadow: 0 2px 0 #A16207;
   animation: honey-fall 5s linear infinite;
 }
-.honey__rupee:nth-child(3n) { color: var(--lime-pale); text-shadow: 0 0 8px rgba(163, 230, 53, 0.7), 0 2px 0 #3F6212; }
+.honey__rupee:nth-child(3n) { color: var(--lime-pale); text-shadow: 0 2px 0 #3F6212; }
 .honey__rain--front .honey__rupee { font-size: calc(16px * var(--s, 1)); }
 /* Pre-orders: a night sky, a rocket crossing it, and a fuel gauge per item. */
-.rail--launch { background: radial-gradient(100% 90% at 100% 100%, #5B21B6 0%, #1E1B4B 45%, #050816 100%); }
+.rail--launch { background: radial-gradient(100% 90% at 100% 100%, var(--accent) 0%, #1E1B4B 45%, #050816 100%); }
 .launch__sky { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
 .launch__star:nth-child(3n) { width: 2px; height: 2px; }
 .launch__front { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
 .launch__rocket {
   position: absolute; left: -10%; bottom: 10%; color: var(--gold-text); opacity: 0;
-  filter: drop-shadow(0 0 6px rgba(253, 230, 138, 0.8));
+  filter: none;
   animation: launch-fly 8s cubic-bezier(0.45, 0, 0.7, 1) infinite;
 }
 .launch__fuel { display: grid; gap: 5px; margin-bottom: 6px; }
@@ -310,7 +265,7 @@
 /* Bookings floating up: tags, boxes, calendars, people. */
 .launch__ticket {
   position: absolute; bottom: -24px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: var(--r-sm);
-  color: var(--gold-text); background: rgba(139, 92, 246, 0.25); box-shadow: inset 0 0 0 1px rgba(196, 181, 253, 0.4);
+  color: var(--gold-text); background: color-mix(in srgb, var(--accent) 25%, transparent); box-shadow: inset 0 0 0 1px rgba(196, 181, 253, 0.4);
   animation: launch-float 4.5s ease-in infinite;
 }
 /* Smoke puffing off the launch pad at the foot. */
@@ -318,7 +273,7 @@
 @media (prefers-reduced-motion: reduce) {
   .honey__rain, .launch__rocket, .honey__spark, .launch__shoot, .launch__ticket, .launch__pad { display: none; }
 }
-.railitem.is-affiliate .railitem__photo { box-shadow: 0 0 0 2px var(--lime), 0 6px 18px rgba(163, 230, 53, 0.3); }
+.railitem.is-affiliate .railitem__photo { box-shadow: 0 0 0 2px var(--lime); }
 .railitem__earn { position: absolute; left: 8px; right: 8px; top: 8px; z-index: 2; display: flex; container-type: inline-size; }
 .railitem__earn--right { top: 11px; left: 58%; right: 6px; justify-content: flex-end; }
 .railitem__earn--right .earnpill { font-size: var(--t-2xs); padding: 0.2em 0.5em; }
@@ -328,52 +283,30 @@
    its name; a parallelogram slot for how it is sold; pickers that light volt.
    Chosen names are set heavy and slanted, the way a kit number is. */
 .qfeed {
-  --volt: #D4FF3A;
-  --volt-deep: #9EDB1F;
-  --volt-ink: #0D1405;
-  --carbon:
-    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.03) 0 2px, transparent 2px 5px),
-    repeating-linear-gradient(-45deg, rgba(0, 0, 0, 0.22) 0 2px, transparent 2px 5px),
-    linear-gradient(160deg, #1B2130, #0E121C);
+  --volt: var(--accent);
+  --volt-deep: var(--accent);
+  --volt-ink: var(--accent-ink);
+  --carbon: var(--surface);
 }
 .qfeed .qzones { gap: 4px; padding: 8px 4px 6px; }
 /* Every badge as wide as the next, so the boxes stand evenly spaced; a long
    name ("Sneakers & wear") takes a second line rather than more room. */
 .qfeed .qzone { width: 82px; padding: 0; gap: 8px; align-content: start; }
-/* The thing itself, cut out, standing on the page: no tile round it. */
-.qzone__photo { position: relative; display: grid; place-items: center; width: 68px; height: 68px; }
-.qzone__pic {
-  position: relative; display: block; width: 100%; height: 100%;
-  background: url('../assets/zones.webp') no-repeat;
-  background-size: calc(var(--zones) * 100%) 100%;
-  background-position: calc(var(--zone) * 100% / (var(--zones) - 1)) 0;
-  filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.45));
-  transition: transform var(--spring-bouncy-dur) var(--spring-bouncy);
+/* A flat line icon in a round tile, like a pin badge; the chosen one in the accent. */
+.qzone__photo {
+  display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%;
+  border: 1px solid var(--border-strong); background: var(--surface); color: var(--text-dim);
+  transition: border-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease), background var(--dur-1) var(--ease);
 }
-/* A pool of volt light under the chosen one, off until then. */
-.qzone__photo::before {
-  content: ''; position: absolute; left: 8%; right: 8%; bottom: -4px; height: 22px; border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(212, 255, 58, 0.42), transparent);
-  opacity: 0; transform: scaleX(0.6); transition: opacity var(--dur-2) var(--ease), transform var(--dur-2) var(--ease);
-}
-.qfeed .qzone:hover .qzone__pic { transform: translateY(-2px); }
-.qfeed .qzone:active .qzone__pic { transform: scale(0.94); }
+.qfeed .qzone:hover .qzone__photo { color: var(--text); border-color: var(--text-faint); }
 .qzone__label {
   position: relative; padding-bottom: 5px;
-  max-width: 100%; font-size: var(--t-2xs); font-weight: var(--w-semi); line-height: 1.25; letter-spacing: 0.02em;
-  text-transform: uppercase; text-align: center; text-wrap: balance;
-}
-/* The racing bar under the chosen name. */
-.qzone__label::after {
-  content: ''; position: absolute; left: 50%; bottom: 0; width: 22px; height: 3px; margin-left: -11px;
-  transform: skewX(-24deg) scaleX(0); border-radius: 1px; background: var(--volt);
-  transition: transform var(--spring-bouncy-dur) var(--spring-bouncy);
+  max-width: 100%; font-size: var(--t-xs); font-weight: var(--w-medium); line-height: 1.25;
+  text-align: center; text-wrap: balance;
 }
 .qfeed .qzone.is-on { color: var(--text); font-weight: inherit; }
-.qfeed .qzone.is-on .qzone__label { font-weight: 800; }
-.qfeed .qzone.is-on .qzone__label::after { transform: skewX(-24deg) scaleX(1); }
-.qfeed .qzone.is-on .qzone__pic { transform: translateY(-3px) scale(1.08); }
-.qfeed .qzone.is-on .qzone__photo::before { opacity: 1; transform: scaleX(1); }
+.qfeed .qzone.is-on .qzone__label { font-weight: var(--w-bold); }
+.qfeed .qzone.is-on .qzone__photo { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
 
 /* How it is sold: a carbon track, a volt parallelogram under the chosen. */
 .qfeed .qkinds {
@@ -385,15 +318,13 @@
   border-radius: 9px; top: 4px; bottom: 4px;
   background: linear-gradient(100deg, var(--volt), var(--volt-deep));
   box-shadow: none;
-  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
 }
 .qfeed .qkinds__flash { background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, 0.7) 50%, transparent 70%); }
 .qfeed .qkind {
   padding: 9px 18px; border-radius: 9px;
-  font-size: var(--t-xs); font-weight: var(--w-semi); letter-spacing: 0.08em; text-transform: uppercase;
+  font-size: var(--t-xs); font-weight: var(--w-semi);
 }
-.qfeed .qkind.is-on { color: var(--volt-ink); font-weight: 800; }
-.qfeed .qkind.is-on .qkind__label { display: inline-block; transform: skewX(-10deg); }
+.qfeed .qkind.is-on { color: var(--volt-ink); font-weight: var(--w-bold); }
 
 /* The pickers: carbon pills, volt when set. */
 .qfeed .filters { margin-top: 2px; }
@@ -405,13 +336,13 @@
 .qfeed .filters .picker:hover { color: var(--text); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18), 0 4px 10px rgba(0, 0, 0, 0.25); }
 .qfeed .filters .picker.is-on {
   background: linear-gradient(100deg, var(--volt), var(--volt-deep)); color: var(--volt-ink); font-weight: 800;
-  box-shadow: 0 4px 16px rgba(158, 219, 31, 0.32);
+  box-shadow: none;
   animation: qfilter-in 420ms var(--ease) backwards;
 }
 .qfeed .filters .picker.is-on .picker__icon { background: rgba(13, 20, 5, 0.14); box-shadow: inset 0 0 0 1px rgba(13, 20, 5, 0.18); }
 .qfeed .picker:focus-within { outline-color: var(--volt); }
 @media (prefers-reduced-motion: reduce) {
-  .qzone__pic, .qzone__photo::before, .qzone__label::after { transition: none; }
+  .qzone__photo { transition: none; }
 }
 /* Between the services and the things on the category row. Its negative
    margins give back its width and one gap, so the boxes either side of it
@@ -553,7 +484,7 @@
 .psug__art { width: 100%; aspect-ratio: 1; border-radius: var(--r-sm); overflow: hidden; }
 .psug__why {
   position: absolute; top: 10px; left: 10px; padding: 2px 7px; border-radius: var(--r-pill);
-  font-size: var(--t-2xs); font-weight: 700; color: #fff; background: rgba(8, 11, 18, 0.72);
+  font-size: var(--t-2xs); font-weight: 700; color: #fff; background: rgba(14, 13, 12, 0.72);
 }
 .psug__why--colour { background: var(--accent); color: var(--accent-ink); }
 .psug__name {

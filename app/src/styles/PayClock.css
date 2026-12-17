@@ -55,10 +55,10 @@
 .payclock__bar { height: 6px; border-radius: var(--r-pill); overflow: hidden; background: color-mix(in srgb, var(--text) 8%, transparent); }
 .payclock__bar > span {
   display: block; height: 100%; border-radius: inherit;
-  background: linear-gradient(90deg, var(--lime), var(--gold));
+  background: var(--accent);
   transition: width 1s linear;
 }
-.payclock.is-urgent .payclock__bar > span { background: linear-gradient(90deg, var(--gold), var(--coral)); }
+.payclock.is-urgent .payclock__bar > span { background: var(--accent); }
 .payclock.is-up .payclock__bar > span { background: var(--border-strong); }
 
 /* In a row of a list: smaller tiles. */
@@ -80,13 +80,12 @@
 .paycard {
   position: relative; display: grid; gap: 8px; padding: var(--s4); border-radius: var(--r-lg); overflow: hidden;
   background:
-    radial-gradient(90% 120% at 100% 0%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 60%),
     linear-gradient(160deg, color-mix(in srgb, var(--accent) 10%, var(--surface-2)), var(--surface));
   box-shadow: inset 0 0 0 1px var(--accent-line), var(--shadow);
 }
 .paycard::before {
   content: ''; position: absolute; inset: 0 0 auto; height: 2px;
-  background: linear-gradient(90deg, transparent, var(--accent), var(--lime), transparent);
+  background: var(--accent);
 }
 .paycard__badge {
   justify-self: start; padding: 3px 10px; border-radius: var(--r-pill);

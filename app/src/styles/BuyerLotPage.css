@@ -75,7 +75,7 @@
 .blot__phase { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); width: 100%; }
 .blot__mine { font-size: var(--t-sm); color: var(--card-dim); white-space: nowrap; }
 .blot__facts { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
-.blot__front .lotphase { background: rgba(124, 58, 237, 0.12); color: #5B21B6; border-color: rgba(124, 58, 237, 0.35); }
+.blot__front .lotphase { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent-ink); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
 .blot__front .lotphase--filling, .blot__front .lotphase--reopened { background: rgba(217, 119, 6, 0.14); color: #8A4B05; border-color: rgba(217, 119, 6, 0.35); }
 .blot__front .lotphase--in_transit { background: rgba(37, 99, 235, 0.12); color: #1E4FB8; border-color: rgba(37, 99, 235, 0.35); }
 .blot__front .lotphase--received { background: rgba(5, 150, 105, 0.13); color: #05684A; border-color: rgba(5, 150, 105, 0.35); }
@@ -101,7 +101,7 @@
 .lroute__road { fill: none; stroke: rgba(255, 255, 255, 0.22); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 0.1 7; }
 .lroute__road--done {
   stroke: var(--gold); stroke-width: 4; stroke-dasharray: none;
-  filter: drop-shadow(0 0 4px rgba(245, 165, 36, 0.45));
+  filter: none;
   transition: clip-path 900ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 

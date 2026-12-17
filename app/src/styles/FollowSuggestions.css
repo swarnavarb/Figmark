@@ -55,7 +55,6 @@
   padding: 6px 6px 10px; scroll-snap-align: start; text-align: center;
   color: #2A1E14; border-radius: 16px;
   background:
-    radial-gradient(120% 50% at 50% 100%, rgba(212, 160, 23, 0.1), transparent 70%),
     linear-gradient(180deg, #FBF5E8, #F1E4C8);
   box-shadow:
     0 0 0 1px rgba(212, 160, 23, 0.35) inset,
@@ -101,15 +100,12 @@
   position: relative; display: grid; place-items: center; width: 100%; height: 112px; margin-bottom: 7px;
   border-radius: 76px 76px 10px 10px / 40px 40px 10px 10px; overflow: hidden;
   background:
-    radial-gradient(52% 24% at 50% 92%, rgba(255, 232, 170, 0.55), rgba(255, 232, 170, 0) 100%),
-    radial-gradient(60% 80% at 50% 30%, rgba(190, 18, 60, 0.35), transparent 70%),
-    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.22) 0 3px, transparent 3px 9px),
-    linear-gradient(180deg, #3B0A24, #22061A);
+    radial-gradient(52% 24% at 50% 92%, rgba(255, 232, 170, 0.55), rgba(255, 232, 170, 0) 100%), repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.22) 0 3px, transparent 3px 9px), linear-gradient(180deg, #3B0A24, #22061A);
   box-shadow: 0 0 0 1.5px rgba(212, 160, 23, 0.75) inset, 0 0 0 4px rgba(212, 160, 23, 0.14) inset;
 }
 .fcast__spot > * {
   position: relative; z-index: 1; width: 66px; height: 66px; border-radius: 50%; translate: 0 6px;
-  box-shadow: 0 0 0 2px #FFF6DA, 0 -8px 22px rgba(255, 236, 190, 0.45), 0 6px 10px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 0 0 2px #FFF6DA, 0 6px 10px rgba(0, 0, 0, 0.5);
 }
 .fcast__spot .avatar { width: 66px !important; height: 66px !important; font-size: calc(22px * var(--text-scale)) !important; }
 .fcast__photo { object-fit: cover; display: block; }
@@ -122,11 +118,11 @@
 /* Star billing, between two rules. */
 .fcast__bill {
   display: flex; align-items: center; gap: 6px; width: 100%; padding-inline: 6px;
-  font-size: var(--t-2xs); font-weight: var(--w-bold); letter-spacing: 0.16em; text-transform: uppercase; color: #9F1239;
+  font-size: var(--t-2xs); font-weight: var(--w-bold); letter-spacing: 0.16em; text-transform: uppercase; color: var(--accent);
 }
 .fcast__bill::before, .fcast__bill::after {
   content: '\2605'; flex: 1; font-size: 0.85em; letter-spacing: 0; color: #B8860B;
-  background: linear-gradient(rgba(159, 18, 57, 0.28) 0 0) center / 100% 1px no-repeat;
+  background: linear-gradient(color-mix(in srgb, var(--accent) 28%, transparent) 0 0) center / 100% 1px no-repeat;
 }
 .fcast__bill::before { text-align: right; }
 .fcast__bill::after { text-align: left; }
@@ -141,10 +137,10 @@
   width: calc(100% - 8px); margin-top: auto;
   min-height: 34px; padding: 6px 10px; border: 0; border-radius: 999px; cursor: pointer;
   font: inherit; font-size: var(--t-xs); font-weight: var(--w-bold);
-  color: #FFF8EC; background: linear-gradient(180deg, #B4123E, #8C0D30);
-  box-shadow: 0 2px 0 #5B0A1F, 0 4px 10px rgba(140, 13, 48, 0.35);
+  color: #FFF8EC; background: linear-gradient(180deg, var(--accent), var(--accent));
+  box-shadow: 0 2px 0 var(--accent);
 }
-.fcast__follow:active { translate: 0 1px; box-shadow: 0 1px 0 #5B0A1F; }
+.fcast__follow:active { translate: 0 1px; box-shadow: 0 1px 0 var(--accent); }
 .fcast__follow:disabled { opacity: 0.6; cursor: default; }
 .fcast__follow:focus-visible, .fcast__who:focus-visible { outline: 2px solid #FDA4AF; outline-offset: 2px; }
 

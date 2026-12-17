@@ -5,7 +5,7 @@
   display: grid; gap: 6px; padding: var(--s3); border-radius: var(--r-md);
   border: 1px solid var(--border); background: var(--surface);
 }
-.spl__card--sug { border-color: var(--gold); background: radial-gradient(120% 160% at 100% 0%, var(--warn-soft), transparent 60%), var(--surface); }
+.spl__card--sug { border-color: var(--gold); background: var(--surface); }
 .spl__card--warn { border-color: var(--warn); background: var(--warn-soft); }
 .spl__kicker { font-size: var(--t-xs); font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); }
 .spl__why { margin: 0; padding-left: 1.1em; font-size: var(--t-sm); color: var(--text-dim); display: grid; gap: 2px; }

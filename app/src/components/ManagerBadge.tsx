@@ -1,4 +1,4 @@
-import { useId, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 import { api, type CommunityTeamMember } from '../api';
 import { formatDate } from '../format';
 
@@ -47,18 +47,9 @@ export function useCommunityManager(who: { id?: string | null; handle?: string |
 
 
 function Shield({ size }: { size: number }) {
-  // Each its own gradient: a shared id breaks when the first copy is hidden.
-  const fill = `cmshield-${useId().replace(/:/g, '')}`;
   return (
     <svg className="cmshield" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-      <defs>
-        <linearGradient id={fill} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#ffd56b" />
-          <stop offset="0.55" stopColor="#f59e0b" />
-          <stop offset="1" stopColor="#b45309" />
-        </linearGradient>
-      </defs>
-      <path d="M12 2.2 4 5.2v6.1c0 5 3.4 9.3 8 10.5 4.6-1.2 8-5.5 8-10.5V5.2l-8-3Z" fill={`url(#${fill})`} stroke="#92400e" strokeWidth="1.1" />
+      <path d="M12 2.2 4 5.2v6.1c0 5 3.4 9.3 8 10.5 4.6-1.2 8-5.5 8-10.5V5.2l-8-3Z" fill="#f59e0b" stroke="#92400e" strokeWidth="1.1" />
       <path d="m12 7.1 1.45 2.95 3.25.47-2.35 2.3.55 3.24L12 14.53l-2.9 1.53.55-3.24-2.35-2.3 3.25-.47L12 7.1Z" fill="#fff" />
     </svg>
   );

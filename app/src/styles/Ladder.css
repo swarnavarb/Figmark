@@ -67,7 +67,7 @@
 .ladder__lot-text { min-width: 0; overflow-wrap: anywhere; line-height: 1.45; }
 .ladder__lot-no {
   display: block; margin-top: 1px;
-  font-family: var(--mono); font-size: var(--t-2xs); letter-spacing: 0.04em; color: var(--text-faint);
+  font-family: var(--code); font-size: var(--t-2xs); letter-spacing: 0.04em; color: var(--text-faint);
 }
 .ladder__lot > .ladder__note-when { grid-column: 3; line-height: 1.45; }
 .ladder__leave {

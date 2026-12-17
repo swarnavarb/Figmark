@@ -1,7 +1,7 @@
 /* Moved from styles.css: rules only this chunk's code can match. */
 .discitem__photo .ctype {
   position: absolute; top: 8px; left: 8px;
-  background: rgba(8, 11, 18, 0.72); backdrop-filter: blur(6px);
+  background: rgba(14, 13, 12, 0.72); backdrop-filter: blur(6px);
 }
 
 /* Discover: the public side, ranked. */
@@ -26,9 +26,7 @@
   content: ''; position: absolute; z-index: -1; pointer-events: none;
   inset: calc(var(--s6) * -2) 0 -28px 0;
   background:
-    radial-gradient(60% 90% at 12% 30%, rgba(124, 58, 237, 0.34), transparent 70%),
-    radial-gradient(50% 80% at 88% 10%, rgba(236, 72, 153, 0.22), transparent 70%),
-    radial-gradient(40% 60% at 60% 80%, rgba(255, 90, 95, 0.10), transparent 70%);
+    none;
   -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent);
   mask-image: linear-gradient(180deg, #000 55%, transparent);
 }
@@ -54,7 +52,7 @@
 /* Live: a lit dot, the colour of "now", breathing. */
 .dischero__pulse {
   position: relative; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
-  background: var(--coral); box-shadow: 0 0 10px var(--coral);
+  background: var(--coral); box-shadow: none;
 }
 .dischero__pulse::after {
   content: ''; position: absolute; inset: 0; border-radius: 50%; background: var(--coral);
@@ -67,7 +65,7 @@
 .dischero__badge {
   flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px;
   color: #fff; background: var(--grad-hero);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 6px 18px rgba(236, 72, 153, 0.35);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
   animation: disc-spin-in 600ms var(--ease-out) both;
 }
 @keyframes disc-spin-in { from { transform: rotate(-90deg) scale(0.6); opacity: 0; } }
@@ -134,7 +132,7 @@
 .discfresh {
   position: sticky; top: calc(var(--nav-h) + 56px); z-index: var(--z-popover); justify-self: center;
   display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 16px;
-  border: 0; border-radius: var(--r-pill); background: var(--grad-hero); box-shadow: var(--shadow-violet);
+  border: 0; border-radius: var(--r-pill); background: var(--grad-hero); box-shadow: none;
   color: #fff; font: inherit; font-size: var(--t-sm); font-weight: var(--w-bold); cursor: pointer;
   animation: disc-in 240ms var(--ease-out) both;
 }
@@ -177,11 +175,11 @@
 .spotcard.is-flying { z-index: 5; transition: transform var(--dur-2) var(--ease-out), opacity var(--dur-2) ease 60ms; opacity: 0; pointer-events: none; }
 .spotcard.is-flying--left { transform: translateX(-120%) rotate(-14deg); }
 .spotcard.is-flying--right { transform: translateX(120%) rotate(14deg); }
-.spotcard--violet { background: linear-gradient(160deg, #4C1D95, #1E1B4B); }
-.spotcard--pink { background: linear-gradient(160deg, #9D174D, #3B0764); }
-.spotcard--aqua { background: linear-gradient(160deg, #0E7490, #172554); }
-.spotcard--gold { background: linear-gradient(160deg, #B45309, #451A03); }
-.spotcard--coral { background: linear-gradient(160deg, #BE123C, #3F0D1E); }
+.spotcard--violet { background: var(--surface-2); }
+.spotcard--pink { background: var(--surface-2); }
+.spotcard--aqua { background: var(--surface-2); }
+.spotcard--gold { background: var(--surface-2); }
+.spotcard--coral { background: var(--surface-2); }
 .spotcard__photo { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; object-fit: cover; }
 .spotcard__mark { position: absolute; inset: 0 0 30% 0; z-index: -2; display: grid; place-items: center; color: rgba(255, 255, 255, 0.28); }
 .spotcard__top {
@@ -189,12 +187,12 @@
   display: flex; align-items: center; justify-content: space-between; gap: var(--s2);
 }
 .spotcard__left {
-  padding: 3px 9px; border-radius: var(--r-pill); background: rgba(4, 6, 12, 0.6);
+  padding: 3px 9px; border-radius: var(--r-pill); background: rgba(8, 8, 8, 0.6);
   backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
   font-size: var(--t-2xs); font-weight: var(--w-bold); color: #fff; white-space: nowrap;
 }
 .spotcard__left.is-soon { background: var(--coral); }
-.spotcard__shade { position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, transparent 30%, rgba(4, 6, 12, 0.88) 100%); }
+.spotcard__shade { position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, transparent 30%, rgba(8, 8, 8, 0.88) 100%); }
 .spotcard__body { display: grid; gap: 6px; padding: var(--s4); min-width: 0; }
 .spotcard__kind {
   display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
@@ -210,7 +208,7 @@
 .spotcard__line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-sm); color: rgba(255, 255, 255, 0.78); }
 .spotcard__cta {
   flex: none; display: inline-flex; align-items: center; gap: var(--s1); padding: 7px 13px; border-radius: var(--r-pill);
-  background: var(--grad-hero); box-shadow: var(--shadow-violet); font-size: var(--t-xs); font-weight: var(--w-bold);
+  background: var(--accent); color: var(--accent-ink); box-shadow: none; font-size: var(--t-xs); font-weight: var(--w-bold);
 }
 .spotdeck__controls { display: flex; align-items: center; justify-content: center; gap: var(--s3); }
 .spotdeck__dots { display: flex; align-items: center; gap: 2px; }
@@ -267,7 +265,7 @@
   min-width: 18px; padding: 0 5px; border-radius: var(--r-pill); background: var(--coral); color: #fff;
   font-size: var(--t-2xs); line-height: 18px; text-align: center;
 }
-.dislens__tab.is-on { background: var(--grad-hero); border-color: transparent; color: #fff; box-shadow: var(--shadow-violet); }
+.dislens__tab.is-on { background: var(--grad-hero); border-color: transparent; color: #fff; box-shadow: none; }
 @media (hover: hover) and (pointer: fine) { .dislens__tab:hover:not(.is-on) { color: var(--text); border-color: var(--border-strong); } }
 
 /* Live now and the competitions: sideways rows of doors into the posts. */
@@ -377,7 +375,7 @@
 .discitem__cat { font-size: var(--t-xs); font-weight: var(--w-semi); color: var(--text-dim); }
 .discitem__save {
   position: absolute; top: 6px; right: 6px; display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0;
-  border: 0; border-radius: 50%; background: rgba(8, 11, 18, 0.6); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  border: 0; border-radius: 50%; background: rgba(14, 13, 12, 0.6); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
   color: #fff; cursor: pointer; transition: transform var(--dur-1) var(--ease-out);
 }
 .discitem__save:active { transform: scale(0.9); }
@@ -437,16 +435,12 @@
 /* Each board wears its own colour (--tint, as r, g, b), so four lists in a
    row read as four different things rather than one long grey column. */
 .discweek__block {
-  --tint: 139, 92, 246;
+  --tint: 184, 82, 26;
   display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); min-width: 0;
   padding: 12px; border-radius: var(--r-lg);
-  border: 1px solid rgba(var(--tint), 0.22);
-  background: linear-gradient(160deg, rgba(var(--tint), 0.14), rgba(var(--tint), 0.03) 70%);
+  border: 1px solid var(--border);
+  background: var(--surface);
 }
-.discweek__block--players { --tint: 245, 197, 66; }
-.discweek__block--shelves { --tint: 236, 72, 153; }
-.discweek__block--debates { --tint: 255, 90, 95; }
-.discweek__block--voices { --tint: 34, 211, 238; }
 .discweek__block h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; font-size: var(--t-md); min-width: 0; }
 .discweek__block h2 > svg { color: rgb(var(--tint)); }
 .discweek__list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 0; padding: 0; list-style: none; }
@@ -468,7 +462,7 @@ a.discweek__row:active { transform: scale(0.99); }
 @media (hover: hover) and (pointer: fine) { a.discweek__row:hover { border-color: rgba(var(--tint), 0.5); } }
 .discweek__rank { flex: none; width: 1.4em; text-align: center; font-family: var(--mono); font-weight: var(--w-bold); color: rgb(var(--tint)); }
 .discweek__rank--1 { color: var(--warn); }
-.discweek__rank--2 { color: #CBD5E1; }
+.discweek__rank--2 { color: #D9D7D3; }
 .discweek__rank--3 { color: var(--gold); opacity: 0.8; }
 .discweek__photo { width: 40px; height: 40px; border-radius: var(--r-sm); flex: 0 0 auto; }
 .discweek__name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-sm); }
@@ -517,8 +511,6 @@ a.discweek__row:active { transform: scale(0.99); }
   position: relative; overflow: hidden; display: grid; gap: 10px; padding: 14px var(--s4); border-radius: var(--r-xl);
   border: 1px solid color-mix(in srgb, var(--gold) 45%, transparent);
   background:
-    radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, var(--gold) 26%, transparent), transparent 60%),
-    radial-gradient(90% 80% at 0% 100%, color-mix(in srgb, var(--coral) 18%, transparent), transparent 60%),
     var(--surface);
   animation: spreadhero-in 0.5s var(--ease-out) both;
 }

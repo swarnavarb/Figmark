@@ -1550,7 +1550,7 @@ function WeeklyBest() {
     <div className="discweek">
       <h2 className="discsection"><Icon name="trophy" size={15} /> This week’s best</h2>
       {players.length > 0 && (
-        <section className="discweek__block discweek__block--players">
+        <section className="discweek__block">
           <h2><Icon name="star" size={16} /> Top players{board.playersSeason ? ` · ${seasonLabel(board.playersSeason)}` : ''} <PeriodTag period="monthly" /></h2>
           <ol className="discweek__list">
             {players.map((player, index) => {
@@ -1575,7 +1575,7 @@ function WeeklyBest() {
         </section>
       )}
       {board.shelves.length > 0 && (
-        <section className="discweek__block discweek__block--shelves">
+        <section className="discweek__block">
           <h2><Icon name="camera" size={16} /> Most loved shelves <PeriodTag period="weekly" /></h2>
           <ol className="discweek__list">
             {board.shelves.map((shelf, index) => (
@@ -1592,7 +1592,7 @@ function WeeklyBest() {
         </section>
       )}
       {board.debates.length > 0 && (
-        <section className="discweek__block discweek__block--debates">
+        <section className="discweek__block">
           <h2><Icon name="forum" size={16} /> Most argued debates <PeriodTag period="weekly" /></h2>
           <ol className="discweek__list">
             {board.debates.map((debate, index) => (
@@ -1611,7 +1611,7 @@ function WeeklyBest() {
         </section>
       )}
       {board.voices.length > 0 && (
-        <section className="discweek__block discweek__block--voices">
+        <section className="discweek__block">
           <h2><Icon name="megaphone" size={16} /> Voices of the week <PeriodTag period="weekly" /></h2>
           <ol className="discweek__list">
             {board.voices.map((voice, index) => {

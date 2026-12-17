@@ -21,7 +21,7 @@
 .lp__private {
   display: flex; align-items: center; gap: var(--s3); margin: 10px 0; padding: var(--s3) 14px; border-radius: var(--r-lg);
   border: 1px solid var(--pink-line);
-  background: radial-gradient(120% 120% at 100% 0%, rgba(236, 72, 153, 0.2), transparent 60%), var(--surface);
+  background: var(--surface);
 }
 .lp__privateicon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--r-md); background: var(--pink-soft); font-size: var(--t-lg); flex: none; }
 .buybox__ask:hover { border-color: rgba(243, 242, 238, 0.4); }
@@ -64,7 +64,7 @@
 /* Accepted off the waitlist: the number the seller set, not one to change. */
 .qtystep--fixed { padding: 0 var(--s4); }
 .buybox__accepted { display: grid; gap: 6px; }
-.buybox__buy:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 12px 28px var(--acid-glow); background: var(--acid); }
+.buybox__buy:hover:not(:disabled) { transform: translateY(-2px); box-shadow: none; background: var(--acid); }
 .buybox__opening::after { content: '…'; display: inline-block; width: 1em; text-align: left; animation: lp-dots 1s steps(4) infinite; }
 .pocard__head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--s3); align-items: center; }
 .pocard__what { display: grid; gap: 2px; min-width: 0; }
@@ -73,9 +73,9 @@
 .gallery__fallback { position: absolute; inset: 0; width: 100%; height: 100%; }
 .gallery__badges { position: absolute; top: 12px; left: 12px; display: flex; flex-wrap: wrap; gap: 6px; }
 .hashtags { display: flex; flex-wrap: wrap; gap: var(--s2); }
-.hashtag:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(168, 85, 247, 0.25); color: var(--text); }
+.hashtag:hover { transform: translateY(-2px); box-shadow: none; color: var(--text); }
 .posts__head { display: flex; align-items: center; gap: 10px; }
-.posts__icon { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; font-size: calc(18px * var(--text-scale)); background: linear-gradient(135deg, rgba(6, 214, 231, 0.18), rgba(168, 85, 247, 0.22)); box-shadow: inset 0 0 0 1px rgba(168, 85, 247, 0.35); }
+.posts__icon { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; font-size: calc(18px * var(--text-scale)); background: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
 .posts__titles { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .posts__titles small { font-size: var(--t-xs); color: var(--text-faint); }
 /* Common questions, one tap each: a row that slides on a phone. */
@@ -83,10 +83,10 @@
 .posts__starters::-webkit-scrollbar { display: none; }
 .posts__starter {
   flex: none; padding: 7px 12px; border: 0; border-radius: var(--r-pill); font: inherit; font-size: var(--t-xs); font-weight: var(--w-semi);
-  color: var(--text); background: var(--surface-2); box-shadow: inset 0 0 0 1px rgba(168, 85, 247, 0.35); cursor: pointer;
+  color: var(--text); background: var(--surface-2); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); cursor: pointer;
   transition: background var(--dur-1) var(--ease), transform 160ms var(--ease-out);
 }
-.posts__starter:hover { background: rgba(168, 85, 247, 0.16); }
+.posts__starter:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .posts__starter:active { transform: scale(0.96); }
 /* Whether the shop has answered a question yet. */
 .posts__state { justify-self: start; padding: 2px 8px; border-radius: var(--r-pill); font-size: var(--t-2xs); font-weight: var(--w-bold); color: var(--warn); background: rgba(251, 191, 36, 0.12); }
@@ -109,7 +109,7 @@
 .sellercard__who .dtile__label, .sellercard__who .sellercard__where, .sellercard__who .sellercard__name { color: #fff; }
 .sellercard__who .sellercard__name { font-size: var(--t-md); line-height: 1.25; overflow-wrap: anywhere; }
 .sellercard__stat dd small { font-size: var(--t-xs); color: var(--text-faint); font-weight: var(--w-semi); }
-.sellercard__acts .btn:not(.btn--ghost) { background: var(--acid); color: var(--ink-black); border: 0; }
+.sellercard__acts .btn:not(.btn--ghost) { background: var(--acid); color: var(--accent-ink); border: 0; }
 .lshare__text { display: grid; gap: 2px; flex: 1; min-width: 0; }
 
 /*
@@ -118,7 +118,7 @@
  * where each class is used; see the note at the top of styles.css.
  */
 .meter.is-warm .meter__fill { background: var(--grad-warm); }
-.meter.is-hot .meter__fill { background: linear-gradient(135deg, var(--coral), var(--warn)); }
+.meter.is-hot .meter__fill { background: var(--accent); }
 .meter.is-full .meter__fill { background: var(--grad-play); }
 /* Dashed: they are in, but they have not paid. The bar says the same thing. */
 .lp__title { margin: 0; font-family: var(--display); font-size: clamp(26px, 4vw, 38px); line-height: 1.1; letter-spacing: -0.02em; }
@@ -187,7 +187,7 @@
 .fillring__track { fill: none; stroke: rgba(255, 255, 255, 0.08); stroke-width: 6; }
 .gallery__badges .qribbon { position: static; transform: none; border-radius: var(--r-pill); padding: var(--s1) 10px; }
 .hashtag__hash {
-  font-weight: var(--w-bold); background: linear-gradient(120deg, var(--aqua), var(--pink));
+  font-weight: var(--w-bold); background: var(--accent);
   -webkit-background-clip: text; background-clip: text; color: transparent;
 }
 .posts__hint, .posts__empty { margin: 0; font-size: var(--t-xs); color: var(--text-faint); }
@@ -203,15 +203,15 @@
   user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: default;
   transition: transform 160ms var(--ease-out), box-shadow var(--dur-1);
 }
-.post--reply .post__bubble { background: rgba(168, 85, 247, 0.1); }
-.post.is-open .post__bubble { transform: scale(1.02); box-shadow: 0 0 0 2px rgba(168, 85, 247, 0.55), 0 10px 24px rgba(0, 0, 0, 0.35); }
+.post--reply .post__bubble { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.post.is-open .post__bubble { transform: scale(1.02); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent), 0 10px 24px rgba(0, 0, 0, 0.35); }
 .post__seller {
   padding: 1px 7px; border-radius: var(--r-pill); font-size: var(--t-2xs); font-weight: var(--w-bold); letter-spacing: 0.04em; text-transform: uppercase;
   color: #fff; background: var(--grad-hero);
 }
 .post__time { font-size: var(--t-2xs); color: var(--text-faint); }
 .post__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--t-2xs); }
-.post__chip.is-mine { box-shadow: inset 0 0 0 1px rgba(168, 85, 247, 0.7); background: rgba(168, 85, 247, 0.16); }
+.post__chip.is-mine { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 70%, transparent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .post__picker { display: inline-flex; gap: 2px; }
 .post__picker button:hover { transform: scale(1.25) translateY(-3px); }
 .posts__compose { display: grid; gap: 6px; margin-top: var(--s1); }
@@ -219,7 +219,7 @@
   display: flex; align-items: flex-end; gap: var(--s2); padding: 6px 6px 6px 14px; border-radius: var(--r-xl);
   border: 1px solid transparent;
   background: linear-gradient(var(--surface-2), var(--surface-2)) padding-box,
-    linear-gradient(120deg, rgba(6, 214, 231, 0.4), rgba(168, 85, 247, 0.4), rgba(236, 72, 153, 0.4)) border-box;
+    linear-gradient(var(--accent), var(--accent)) border-box;
 }
 .posts__send {
   display: grid; place-items: center; flex: none; width: 36px; height: 36px; border: 0; border-radius: 50%; color: #fff;
@@ -260,16 +260,16 @@
 .buybox__bumpbtn {
   flex: 1; min-width: 0; min-height: 52px; display: flex; align-items: center; gap: 10px; padding: 8px 30px 8px 10px;
   border: 1px solid color-mix(in srgb, var(--acid) 38%, transparent); border-radius: var(--r-md);
-  background: linear-gradient(135deg, color-mix(in srgb, var(--acid) 16%, var(--surface-2)), var(--surface-2));
+  background: var(--accent);
   color: var(--text); font: inherit; text-align: left; cursor: pointer;
   transition: transform var(--dur-1) ease, border-color var(--dur-1) ease, box-shadow var(--dur-1) ease;
 }
-.buybox__bumpbtn:hover:not(:disabled) { transform: translateY(-1px); border-color: var(--acid); box-shadow: 0 8px 22px var(--acid-glow); }
+.buybox__bumpbtn:hover:not(:disabled) { transform: translateY(-1px); border-color: var(--acid); box-shadow: none; }
 .buybox__bumpbtn:active:not(:disabled) { transform: scale(0.98); }
 .buybox__bumpbtn:disabled { opacity: 0.6; cursor: default; }
 .buybox__bumpicon {
   flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%;
-  background: var(--acid); color: var(--ink-black);
+  background: var(--acid); color: var(--accent-ink);
 }
 .buybox__bumptext { display: grid; min-width: 0; line-height: 1.2; }
 .buybox__bumptext b { font-size: var(--t-sm); }
@@ -305,7 +305,7 @@
 .lshare__icon { font-size: calc(22px * var(--text-scale)); line-height: 1; }
 .lshare__go {
   flex: 0 0 auto; padding: 7px 14px; border-radius: var(--r-pill); font-weight: 700; font-size: var(--t-sm);
-  color: var(--ink-black); background: var(--acid);
+  color: var(--accent-ink); background: var(--acid);
 }
 
 /* Sold out: ask to be told when it is back. */
@@ -348,7 +348,7 @@
 .buybar__title { font-size: var(--t-2xs); color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .buybar__price { font-size: var(--t-lg); font-variant-numeric: tabular-nums; line-height: 1.15; }
 .buybar__cart { flex: 0 0 44px; height: 44px; padding: 0; justify-content: center; }
-.buybar__buy { flex: none; height: 44px; padding: 0 var(--s4); background: var(--acid); color: var(--ink-black); }
+.buybar__buy { flex: none; height: 44px; padding: 0 var(--s4); background: var(--acid); color: var(--accent-ink); }
 @keyframes buybar-in { from { opacity: 0; transform: translate(-50%, 16px); } to { opacity: 1; transform: translate(-50%, 0); } }
 @media (prefers-reduced-motion: reduce) { .buybar { animation: none; } }
 
@@ -363,7 +363,7 @@
 .buybox__acts--own .buybox__see { grid-column: 1 / -1; }
 
 /* The shop's own answers stand out from the questions. */
-.post--seller .post__bubble { background: rgba(168, 85, 247, 0.12); box-shadow: inset 2px 0 0 var(--violet-text); }
+.post--seller .post__bubble { background: color-mix(in srgb, var(--accent) 12%, transparent); box-shadow: inset 2px 0 0 var(--violet-text); }
 
 /* Pre-order buy box: one status line and the sum in full. */
 .pstatline { margin: 0; padding: 8px 12px; border-radius: var(--r-md); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); font-size: var(--t-sm); color: var(--text-muted, inherit); line-height: 1.4; }
@@ -395,6 +395,6 @@
 .lbuzz__stat { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
 .lbuzz__mood { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-weight: var(--w-semi); background: var(--surface-2); color: var(--text); }
 .lbuzz__emoji { letter-spacing: -2px; }
-.lbuzz--loved .lbuzz__mood { color: #FF7AB0; background: rgba(255, 77, 141, 0.14); }
+.lbuzz--loved .lbuzz__mood { color: var(--accent-text); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .lbuzz--warm .lbuzz__mood, .lbuzz--hot .lbuzz__mood { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
 .lbuzz--mixed .lbuzz__mood { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }

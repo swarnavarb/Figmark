@@ -4,7 +4,7 @@
   display: flex; align-items: center; gap: var(--s3); min-width: 0;
   padding: var(--s2) var(--s3); border-radius: var(--r-md);
   border: 1px solid var(--lime-line);
-  background: radial-gradient(120% 90% at 0% 0%, rgba(163, 230, 53, 0.14), transparent 65%), var(--surface-2);
+  background: var(--surface-2);
   color: var(--text); text-decoration: none;
 }
 .thumb.arrpop__thumb { flex: none; width: 56px; height: 56px; aspect-ratio: 1; border-radius: var(--r-sm); overflow: hidden; font-size: var(--t-sm); }

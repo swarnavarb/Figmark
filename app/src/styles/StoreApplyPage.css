@@ -17,7 +17,7 @@
    Store form sections (wizard and console share them).
    ========================================================================== */
 .sf-preview { position: relative; overflow: hidden; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); }
-.sf-preview__label { position: absolute; z-index: 2; top: 10px; left: 10px; padding: 2px var(--s2); border-radius: var(--r-pill); background: rgba(8, 11, 18, 0.7); font-size: var(--t-2xs); color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.08em; }
+.sf-preview__label { position: absolute; z-index: 2; top: 10px; left: 10px; padding: 2px var(--s2); border-radius: var(--r-pill); background: rgba(14, 13, 12, 0.7); font-size: var(--t-2xs); color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.08em; }
 .sf-preview__body { display: grid; gap: 3px; justify-items: start; padding: 0 var(--s4) var(--s4); margin-top: -28px; position: relative; }
 .sf-preview__name { margin-top: var(--s2); font-family: var(--display); font-size: var(--t-lg); font-weight: var(--w-bold); letter-spacing: -0.02em; }
 .sf-preview__tag { font-size: var(--t-sm); color: var(--sk-text); }
@@ -68,7 +68,7 @@
 }
 .sa-step__dot { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--surface-2); font-size: var(--t-2xs); }
 .sa-step.is-on { border-color: var(--sk); color: var(--text); background: var(--sk-soft); }
-.sa-step.is-on .sa-step__dot { background: var(--sk); color: #0a0f1a; }
+.sa-step.is-on .sa-step__dot { background: var(--sk); color: var(--bg); }
 .sa-step.is-done .sa-step__dot { background: var(--ok); color: var(--ok-ink); }
 .sa-nav { display: flex; align-items: center; gap: var(--s3); padding-top: 14px; border-top: 1px solid var(--border); }
 .sa-progress { flex: 1; height: 4px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }

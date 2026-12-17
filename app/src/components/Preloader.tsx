@@ -53,6 +53,11 @@ export function applyDeferredStyles(): void {
  */
 export function liftBootScreen(then?: () => void): void {
   const veil = document.getElementById('boot');
+  // The logo is for the first load of a session; later loads in it (a
+  // refresh, a reopened link) keep the plain background only until the page
+  // is styled, then show the page and its skeletons straight away.
+  const seen = document.documentElement.hasAttribute('data-booted');
+  try { sessionStorage.setItem('fm:booted', '1'); } catch { /* Storage refused: the logo shows again next time. */ }
   if (!veil) {
     then?.();
     return;
@@ -74,7 +79,7 @@ export function liftBootScreen(then?: () => void): void {
   const ready = () => {
     if (!styled()) return false;
     if (!document.getElementById('root')?.firstElementChild) return false;
-    return performance.now() > HOLD_MS || !waiting();
+    return seen || performance.now() > HOLD_MS || !waiting();
   };
   const check = () => {
     window.clearTimeout(timer);

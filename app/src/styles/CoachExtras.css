@@ -88,7 +88,7 @@
 .coachx__goalhead { display: flex; align-items: center; justify-content: space-between; }
 .coachx__goalhead .coachx__kicker { margin: 0; }
 .coachx__bar { position: relative; height: 10px; border-radius: var(--r-pill); background: var(--surface-2); }
-.coachx__bar i { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: linear-gradient(90deg, var(--violet), var(--aqua)); }
+.coachx__bar i { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--accent); }
 /* Where the month's pace says the shop should be today. */
 .coachx__bar em { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--text-dim); border-radius: 1px; }
 .coachx__goalform { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; }

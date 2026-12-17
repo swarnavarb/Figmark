@@ -12,7 +12,7 @@
   min-height: 30px; padding: 3px 12px 3px 4px; border: 0; border-radius: var(--r-md); cursor: pointer;
   font: inherit; font-size: var(--t-2xs); font-weight: var(--w-semi); line-height: 1.2;
   background: linear-gradient(135deg, #0891B2, var(--aqua)); color: #032027;
-  box-shadow: 0 6px 16px -8px rgba(6, 214, 231, 0.85);
+  box-shadow: none;
   animation: serial-next-lot 2.4s var(--ease) infinite;
   transition: transform var(--dur-1) var(--ease);
 }

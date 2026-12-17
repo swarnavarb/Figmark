@@ -2,9 +2,9 @@
 .sk-mark {
   flex: 0 0 auto; display: inline-grid; place-items: center; overflow: hidden;
   border-radius: 28%;
-  background: linear-gradient(140deg, var(--sk, var(--violet)) 0%, color-mix(in srgb, var(--sk, var(--violet)) 45%, #0b1020) 100%);
+  background: linear-gradient(140deg, var(--sk, var(--violet)) 0%, color-mix(in srgb, var(--sk, var(--violet)) 45%, #171614) 100%);
   color: #fff; font-family: var(--display); font-weight: var(--w-bold); letter-spacing: -0.03em;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 6px 18px color-mix(in srgb, var(--sk, var(--violet)) 35%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 .sk-status {
   display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto;
@@ -20,9 +20,8 @@
   position: relative; overflow: hidden; isolation: isolate;
   height: 132px; border-radius: var(--r-lg);
   background:
-    radial-gradient(120% 140% at 0% 100%, color-mix(in srgb, var(--sk, var(--violet)) 38%, transparent) 0%, transparent 60%),
-    linear-gradient(135deg, #0d1424 0%, #121a2e 60%, color-mix(in srgb, var(--sk, var(--violet)) 22%, #0d1424) 100%);
-  color: var(--sk, var(--violet-lit));
+    linear-gradient(var(--accent), var(--accent));
+  color: var(--accent-ink);
 }
 .sk-cover::after {
   content: ''; position: absolute; inset: 0; z-index: -1;
@@ -112,7 +111,7 @@ button.sk-plan__pick { cursor: pointer; }
 @media (min-width: 640px) {
   .sk-ticket__quote { margin-left: 0; }
 }
-.sk-plan.is-on { border-color: rgba(52, 211, 153, 0.6); box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.5), 0 10px 28px rgba(52, 211, 153, 0.14); }
+.sk-plan.is-on { border-color: rgba(52, 211, 153, 0.6); box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.5); }
 .sk-plan.is-on .sk-plan__shield { background: var(--ok); color: var(--ok-ink); }
 .sk-plan__name { font-weight: var(--w-semi); }
 .sk-plan__line { font-size: var(--t-xs); color: var(--text-dim); }

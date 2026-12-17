@@ -105,17 +105,15 @@
   position: relative; display: grid; gap: var(--s3); padding: 14px;
   border-radius: var(--r-lg); border: 1px solid rgba(251, 191, 36, 0.35);
   background:
-    radial-gradient(120% 80% at 100% 0%, rgba(251, 191, 36, 0.14), transparent 60%),
-    radial-gradient(90% 70% at 0% 100%, rgba(236, 72, 153, 0.1), transparent 60%),
     var(--surface-2);
 }
-.pcontest--figmark { border-color: var(--violet-line); background: radial-gradient(120% 80% at 100% 0%, var(--violet-soft), transparent 60%), var(--surface-2); }
+.pcontest--figmark { border-color: var(--violet-line); background: var(--surface-2); }
 .pcontest__head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .pcontest__trophy {
   display: grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: var(--r-md);
-  font-size: calc(22px * var(--text-scale)); background: var(--grad-gold); box-shadow: 0 6px 18px rgba(249, 115, 22, 0.35);
+  font-size: calc(22px * var(--text-scale)); background: var(--grad-gold); box-shadow: none;
 }
-.pcontest--figmark .pcontest__trophy { background: var(--grad-hero); box-shadow: var(--shadow-violet); }
+.pcontest--figmark .pcontest__trophy { background: var(--grad-hero); box-shadow: none; }
 /* The name takes the row; the phase sits on its own line under it, so neither is squeezed. */
 .pcontest__titles { display: grid; gap: 2px; flex: 1 1 calc(100% - 52px); min-width: 0; }
 .pcontest__titles strong { font: var(--w-bold) var(--t-md)/1.2 var(--display); }
@@ -183,7 +181,7 @@
 .ppodium__step--2 { order: 1; }
 .ppodium__step--3 { order: 3; }
 .ppodium__photo { position: relative; aspect-ratio: 1; border-radius: var(--r-md); overflow: hidden; border: 2px solid var(--border-strong); }
-.ppodium__step--1 .ppodium__photo { border-color: var(--warn); box-shadow: 0 8px 26px rgba(251, 191, 36, 0.35); }
+.ppodium__step--1 .ppodium__photo { border-color: var(--warn); box-shadow: none; }
 .ppodium__photo img { width: 100%; height: 100%; object-fit: cover; }
 .ppodium__medal { position: absolute; top: 4px; left: 4px; font-size: calc(22px * var(--text-scale)); filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.5)); }
 .ppodium__step figcaption { display: grid; gap: 1px; text-align: center; font-size: var(--t-xs); min-width: 0; }
@@ -204,7 +202,7 @@
 .pguess {
   display: grid; gap: var(--s3); padding: 14px; border-radius: var(--r-lg);
   border: 1px solid var(--violet-line);
-  background: radial-gradient(120% 90% at 100% 0%, var(--violet-soft), transparent 60%), var(--surface-2);
+  background: var(--surface-2);
 }
 .pguess__price { display: grid; gap: 2px; justify-items: start; }
 .pguess__kicker { font-size: var(--t-xs); font-weight: var(--w-bold); text-transform: uppercase; letter-spacing: 0.08em; color: var(--violet-text); }
