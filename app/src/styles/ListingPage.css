@@ -278,6 +278,16 @@
 .buybox__bumpbtn--plain { padding-right: 10px; border-color: var(--border-strong); background: var(--surface-2); }
 .buybox__bumpbtn--plain:hover:not(:disabled) { border-color: var(--text-dim); box-shadow: none; }
 .buybox__bumpbtn--plain .buybox__bumpicon { background: var(--surface); color: var(--text); box-shadow: inset 0 0 0 1px var(--border-strong); }
+/* What it cost you: the whole width of the box, never half a row. */
+.buybox__acts--own .buybox__costbtn, .buybox__acts--own .buybox__costnote { grid-column: 1 / -1; }
+.buybox__costnote {
+  display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px solid var(--border-strong);
+  border-radius: var(--r-md); background: var(--surface-2);
+}
+.buybox__costnote .buybox__bumpicon { background: var(--surface); color: var(--text); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.buybox__costnote .buybox__bumptext { gap: 4px; }
+.buybox__costnote .buybox__bumptext small { line-height: 1.45; }
+.buybox__costcalc { justify-self: start; display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; }
 .lshare {
   display: flex; align-items: center; gap: var(--s3); width: 100%; margin: var(--s3) 0; padding: var(--s3) 14px;
   border-radius: var(--r-md); border: 1px solid var(--border-strong); background: var(--surface);
