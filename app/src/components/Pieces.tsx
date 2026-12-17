@@ -106,7 +106,6 @@ export function PiecePhoto({ src, pieces, picked, onPick, alt, children }: {
             onClick={(event) => { event.stopPropagation(); if (!sold) onPick?.(piece.id); }}>
             <span className="pcs-mark__n">{index + 1}</span>
             {sold && <span className="pcs-mark__x" aria-hidden="true" />}
-            {sold && <span className="pcs-mark__sold">Sold</span>}
           </button>
         );
       }))}
