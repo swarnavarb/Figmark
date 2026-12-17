@@ -269,7 +269,7 @@ export function QuickCalc({ onLeave }: { onLeave: () => void }) {
             {result && (
               <>
                 <div className={`fcalc__result${input.sellingPrice > 0 && result.profit < 0 ? ' is-loss' : ''}`}>
-                  <span><small>Profit per item</small><b>{formatMoney(Math.round(result.profit * 100))}</b></span>
+                  <span><small>Profit per unit</small><b>{formatMoney(Math.round(result.profit * 100))}</b></span>
                   <span><small>Margin</small><b>{result.marginPercent === null ? '—' : `${result.marginPercent.toFixed(1)}%`}</b></span>
                   <span><small>Landed</small><b>{formatMoney(Math.round(result.landed * 100))}</b></span>
                 </div>
