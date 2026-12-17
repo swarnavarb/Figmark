@@ -1038,7 +1038,7 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
                   className="inscard__title" bare />
               </span>
               <span className="pbook__whofacts">
-                <span>Profit <b className={`pbook__num${group.totals.profitMinor < 0 ? ' is-loss' : ''}`}>{money(group.totals.profitMinor)}</b></span>
+                <span>Profit <b className={`pbook__num ${group.totals.profitMinor < 0 ? 'is-loss' : 'is-gain'}`}>{money(group.totals.profitMinor)}</b></span>
                 <span className={group.totals.pendingMinor > 0 ? 'badge badge--warn' : 'badge badge--ok'}>
                   {group.totals.pendingMinor > 0 ? `${money(group.totals.pendingMinor)} pending` : 'Paid up'}
                 </span>
@@ -1107,7 +1107,7 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
                                 picked: picked ? split.picked.filter((id) => id !== row.rowId) : [...split.picked, row.rowId],
                               })} />
                           )}
-                          <Link to={`/listing/${row.listingId}`}>{row.itemName}</Link>
+                          <Link to={`/listing/${row.listingId}`} title={row.itemName}>{row.itemName}</Link>
                           {mixed && <small className="pbook__calc">{sourceNames.get(row.rowId)}</small>}
                           {!costed(row) && !split && (
                             <button type="button" className="pbook__addcost" title="Add what this item cost you"
@@ -1162,17 +1162,17 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
                             onClick={() => setEditing({ rowId: row.rowId, column: ITEM_PRICE })}>ƒx</button>
                         </td>
                         {multi && (
-                          <td className={`pbook__cell${costed(row) && profit < 0 ? ' is-loss' : ''}`}>
+                          <td className={`pbook__cell pbook__profit${costed(row) ? (profit < 0 ? ' is-loss' : ' is-gain') : ''}`}>
                             <NumberCell value={costed(row) ? profit / row.quantity / 100 : null} label={`Profit per item for ${row.itemName}`}
                               column="itemprofit" negative disabled={Boolean(split)} onCommit={(value) => typeItemProfit(row, value)} />
                           </td>
                         )}
-                        <td className={`pbook__cell${costed(row) && profit < 0 ? ' is-loss' : ''}`}>
+                        <td className={`pbook__cell pbook__profit pbook__profit--total${costed(row) ? (profit < 0 ? ' is-loss' : ' is-gain') : ''}`}>
                           <NumberCell value={costed(row) ? profit / 100 : null} label={`${multi ? 'Total profit' : 'Profit'} for ${row.itemName}`} column="profit"
                             negative disabled={Boolean(split)} onCommit={(value) => typeProfit(row, value)} />
                         </td>
-                        <td className="pbook__num" title="From the payments on the order - recorded on the order itself">{cell(row.paidMinor)}</td>
-                        <td className={`pbook__num${row.pendingMinor > 0 ? ' is-owed' : ''}`}
+                        <td className={`pbook__num${row.paidMinor === 0 ? ' is-zero' : ''}`} title="From the payments on the order - recorded on the order itself">{cell(row.paidMinor)}</td>
+                        <td className={`pbook__num${row.pendingMinor > 0 ? ' is-owed' : ' is-zero'}`}
                           title={row.sentAt && row.pendingMinor > 0
                             ? 'Sent out unpaid: dispatched on trust, still owed by the buyer'
                             : (row.writtenOffMinor ?? 0) > 0 ? `Closed unpaid: ${money(row.writtenOffMinor ?? 0)} written off`
@@ -1193,7 +1193,7 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
                       {groupParts.map((part) => <td key={part.key} className="pbook__num">{columnTotal(group.rows, part)}</td>)}
                       <td className="pbook__num">{cell(group.totals.costMinor)}</td>
                       {multi && <td className="pbook__num" />}
-                      <td className="pbook__num">{cell(group.totals.profitMinor)}</td>
+                      <td className={`pbook__num pbook__profit--total ${group.totals.profitMinor < 0 ? 'is-loss' : 'is-gain'}`}>{cell(group.totals.profitMinor)}</td>
                       <td className="pbook__num">{cell(group.rows.reduce((sum, row) => sum + row.paidMinor, 0))}</td>
                       <td className="pbook__num">{cell(group.totals.pendingMinor)}</td>
                     </tr>
@@ -1258,7 +1258,11 @@ function NumberCell({ value, label, column, places = 2, prefix, disabled, negati
   // Rounded to read; what is kept underneath stays exact unless the cell is typed over.
   const shown = value === null ? '' : String(Math.round(value * 10 ** places) / 10 ** places);
   const [text, setText] = useState(shown);
+  const [typing, setTyping] = useState(false);
   useEffect(() => setText(shown), [shown]);
+  // Read with its thousands marked, like every other figure on the sheet; typed in plain.
+  const pretty = value === null ? '' : value.toLocaleString('en-IN', { maximumFractionDigits: places });
+  const display = typing ? text : pretty;
   function commit() {
     const clean = text.replace(/[₹¥$€£,\s]/g, '');
     if (clean === shown) return;
@@ -1279,9 +1283,10 @@ function NumberCell({ value, label, column, places = 2, prefix, disabled, negati
   return (
     <span className="pbook__numcell">
       {prefix ? <span className="pbook__cur">{prefix}</span> : null}
-      <input className="pbook__input" inputMode="decimal" value={text} aria-label={label} placeholder="—" disabled={disabled}
-        data-col={column} onChange={(event) => setText(event.target.value)} onBlur={commit}
-        onFocus={(event) => event.target.select()}
+      <input className="pbook__input" inputMode="decimal" value={display} aria-label={label} placeholder="—" disabled={disabled}
+        size={Math.max(3, display.length + 1)}
+        data-col={column} onChange={(event) => setText(event.target.value)} onBlur={() => { setTyping(false); commit(); }}
+        onFocus={(event) => { setTyping(true); setText(shown); const input = event.target; requestAnimationFrame(() => input.select()); }}
         onKeyDown={(event) => {
           if (event.key === 'Enter') next(event.target as HTMLInputElement);
           if (event.key === 'Escape') { setText(shown); (event.target as HTMLInputElement).blur(); }
