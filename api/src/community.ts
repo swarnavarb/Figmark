@@ -334,6 +334,8 @@ export async function reassignRound(
   dispute: Dispute,
   to: User,
   by: 'admin' | 'system',
+  /** Why the system moved it: the manager ran out of time, or stopped being a manager. */
+  why: 'late' | 'gone' = 'late',
 ): Promise<Dispute> {
   const settings = await marketSettings(repository);
   const round = currentRound(dispute)!;
@@ -350,7 +352,9 @@ export async function reassignRound(
     id: `dmsg_${randomUUID().slice(0, 10)}`,
     authorId: by === 'admin' ? 'figmark' : 'system',
     authorRole: 'company',
-    body: `Round ${round.n} was reassigned to ${round.managerName}${by === 'system' ? ' automatically, as the previous manager did not decide in time' : ' by Figmark'}.`,
+    body: `Round ${round.n} was reassigned to ${round.managerName}${by === 'admin' ? ' by Figmark'
+      : why === 'gone' ? ' automatically, as the previous manager is no longer taking cases'
+      : ' automatically, as the previous manager did not decide in time'}.`,
     evidence: [],
     createdAt: now,
   }];
@@ -358,6 +362,13 @@ export async function reassignRound(
   await notify(repository, [to.id], {
     kind: 'dispute_assigned',
     title: `You have a dispute to decide (round ${round.n})`,
+    body: dispute.reason.slice(0, 140),
+    link: `/dispute/${dispute.id}`,
+  });
+  // The two parties are talking to whoever holds the round: they need to know it changed hands.
+  await notify(repository, [dispute.raisedBy, dispute.againstUserId], {
+    kind: 'dispute_assigned',
+    title: `${round.managerName} is now the community manager on your dispute`,
     body: dispute.reason.slice(0, 140),
     link: `/dispute/${dispute.id}`,
   });
@@ -413,7 +424,7 @@ export async function bringUpToDate(repository: Repo, dispute: Dispute, now = ne
   if (round && (gone || autoReassignDue(round, now))) {
     const next = await pickManagerFor(repository, dispute);
     if (next) {
-      await reassignRound(repository, dispute, next, 'system');
+      await reassignRound(repository, dispute, next, 'system', gone ? 'gone' : 'late');
       changed = true;
     }
   }

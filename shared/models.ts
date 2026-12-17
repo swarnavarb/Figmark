@@ -2854,6 +2854,11 @@ export interface DisputeOffer {
   note: string;
   /** The terms in words, for a settlement that moves no money. */
   terms?: string;
+  /**
+   * A proposal from the community manager needs both parties: who has taken it
+   * so far. A party's own offer needs only the other party, so this stays empty.
+   */
+  acceptedBy?: string[];
   createdAt: string;
 }
 

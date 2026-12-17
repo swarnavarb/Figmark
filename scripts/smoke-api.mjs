@@ -3735,6 +3735,34 @@ await check('the manager reads the same thread the two parties do', async () => 
   assert.equal(said.jsonBody.dispute.messages.at(-1).authorRole, 'manager');
 });
 
+await check('the manager can put a settlement to both parties, and it settles only once both take it', async () => {
+  const id = heldDispute.jsonBody.dispute.id;
+  const record = await repository_dispute(id);
+  const offered = await offerDispute(req({
+    headers: manager, params: { id }, body: { refundMinor: 100, terms: 'Half back for the bases, keep the statues.' },
+  }), ctx);
+  assert.equal(offered.status, 200, JSON.stringify(offered.jsonBody));
+  const offerId = offered.jsonBody.dispute.offer.id;
+  // The other two hear about it.
+  const told = await noticesFor(record.againstUserId);
+  assert.ok(told.some((row) => /proposed a settlement/.test(row.title) && row.link === `/dispute/${id}`), 'the seller is told');
+  // The manager cannot take their own proposal.
+  const managerView = (await readDispute(req({ headers: manager, params: { id } }), ctx)).jsonBody;
+  assert.equal(managerView.actions.includes('accept_settlement'), false);
+  // One party taking it does not settle it.
+  const first = await acceptDispute(req({ headers: auth, params: { id }, body: { offerId } }), ctx);
+  assert.equal(first.status, 200, JSON.stringify(first.jsonBody));
+  assert.notEqual(first.jsonBody.dispute.status, 'resolved');
+  assert.deepEqual(first.jsonBody.dispute.offer.acceptedBy, [record.raisedBy]);
+  const again = (await readDispute(req({ headers: auth, params: { id } }), ctx)).jsonBody;
+  assert.equal(again.actions.includes('accept_settlement'), false, 'nothing more for them to take');
+  // Put back as it was: the checks below are about deciding.
+  const back = await repository_dispute(id);
+  back.offer = null;
+  back.messages = record.messages;
+  await (await getRepository()).updateDispute(back);
+});
+
 await check('the manager may not rule before the other side has answered or had their days', async () => {
   const id = heldDispute.jsonBody.dispute.id;
   const early = await decideDispute(req({
