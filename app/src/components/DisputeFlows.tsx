@@ -314,8 +314,8 @@ export function DirectDealNote({ nothingPaid = false, claimWaiting = false }: {
     return (
       <p className="notice notice--warn" style={{ margin: 0 }}>
         <b>You said you paid, and the shop has not confirmed it arrived.</b> A community manager hears both of you and
-        can act against the seller - a warning, a lower rating, a "dispute lost" flag, an alert on their page, lost XP -
-        but cannot make them pay you back: Figmark never held the money.
+        can ask Figmark to act on the shop's page - a warning, a lower rating, an alert, lost XP - and a loss shows on
+        it either way, but nobody can make them pay you back: Figmark never held the money.
       </p>
     );
   }
@@ -323,16 +323,16 @@ export function DirectDealNote({ nothingPaid = false, claimWaiting = false }: {
     return (
       <p className="notice notice--warn" style={{ margin: 0 }}>
         <b>Nothing was paid on this order, so there is nothing to pay out.</b> A community manager hears both of you
-        and can act against the seller - a warning, a lower rating, a "dispute lost" flag, an alert on their page, lost
-        XP - but no money moves either way.
+        and can ask Figmark to act on the shop's page - a warning, a lower rating, an alert, lost XP - and a loss shows
+        on it either way, but no money moves.
       </p>
     );
   }
   return (
     <p className="notice notice--warn" style={{ margin: 0 }}>
-      <b>You paid this seller directly.</b> A community manager hears both of you and can act against the seller -
-      a warning, a lower rating, a "dispute lost" flag, an alert on their page, lost XP - but cannot make them pay you
-      back: Figmark never held the money. Buyer Protection, chosen at checkout, is the way to have it held and
+      <b>You paid this seller directly.</b> A community manager hears both of you and can ask Figmark to act on the
+      shop's page - a warning, a lower rating, an alert, lost XP - and a loss shows on it either way, but nobody can
+      make them pay you back: Figmark never held the money. Buyer Protection, chosen at checkout, is the way to have it held and
       returned.
     </p>
   );

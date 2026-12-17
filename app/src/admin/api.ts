@@ -119,7 +119,7 @@ export interface AdminDisputeRow {
   standing: { favour: DisputeDecision['favour']; finalRound: number; decision: DisputeDecision } | null;
 }
 
-/** A sanction a community manager decided that waits for an operator. */
+/** An action a community manager asked for, waiting for an admin to decide. */
 export interface PendingAction {
   id: string;
   disputeId: string;
@@ -132,6 +132,23 @@ export interface PendingAction {
   decidedAt: string | null;
   decidedBy: string | null;
   note: string | null;
+}
+
+/** An account with action requests waiting from more than one dispute. */
+export interface RepeatedTarget {
+  targetUserId: string;
+  targetName: string;
+  disputes: number;
+  actions: number;
+}
+
+/** What an admin may set on a request before approving it. */
+export interface ActionChange {
+  days?: number;
+  severity?: 'light' | 'severe';
+  points?: number;
+  message?: string;
+  forumId?: string | null;
 }
 
 /** One operator action, as the audit trail recorded it. */
@@ -350,9 +367,9 @@ export const admin = {
   /** Hand the current round to another manager: named, or the system's pick by availability. */
   reassign: (id: string, managerId?: string) =>
     post<{ dispute: Dispute }>(`/ops/disputes/${encodeURIComponent(id)}/reassign`, managerId ? { managerId } : {}),
-  /** Alert banners and XP deductions waiting for approval. */
-  actions: () => request<{ actions: PendingAction[] }>('/ops/actions'),
-  decideAction: (id: string, body: { approve: boolean; days?: number; severity?: 'light' | 'severe'; note?: string }) =>
+  /** Every action community managers asked for, and the accounts more than one dispute asked about. */
+  actions: () => request<{ actions: PendingAction[]; repeated?: RepeatedTarget[] }>('/ops/actions'),
+  decideAction: (id: string, body: ActionChange & { approve: boolean; note?: string }) =>
     post<{ action: PendingAction }>(`/ops/actions/${encodeURIComponent(id)}/decide`, body),
   /** Every fee paid through the gateway, with Figmark's commission. */
   audit: (days = 7) => request<{ days: number; entries: AuditEntry[] }>(`/ops/audit?days=${days}`),

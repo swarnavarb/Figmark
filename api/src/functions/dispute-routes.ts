@@ -6,7 +6,7 @@ import type {
   DisputeSubjectType, DisputeTopic, Order, User,
 } from '../../../shared/models.js';
 import {
-  DISPUTE_SUBJECT_LABELS, MAX_ROUNDS, bothAgreed, communityActionsFor, currentRound, decisionOverdue, escalationOpen, releaseOverdue,
+  DISPUTE_SUBJECT_LABELS, MAX_ROUNDS, REQUESTABLE_SANCTIONS, bothAgreed, communityActionsFor, currentRound, decisionOverdue, escalationOpen, releaseOverdue,
   holdsMoney, inDays, isClosed, isParty, offerFromManager, reasonsFor, roundsOf, standingDecision, subjectPartition,
 } from '../../../shared/disputes.js';
 import { REASON_MIN, REPORT_TARGETS, type ReportTarget } from '../../../shared/moderation.js';
@@ -597,6 +597,17 @@ async function raise(request: HttpRequest, _context: InvocationContext) {
 
 /* ── Reading and talking ─────────────────────────────────────────────────── */
 
+/**
+ * One side of a dispute, named and addressed the way the result is counted:
+ * as the shop when it is the seller on the order (or, with no order, when the
+ * account runs a shop), otherwise as the person.
+ */
+function partyOf(id: string, user: User | undefined, order: Order | null) {
+  const shop = order ? order.sellerId === id : Boolean(user?.sellerProfile);
+  const ref = shop ? sellerRef(user) : personRef(user);
+  return { id, name: user ? ref.name : personName(user), shop, handle: ref.handle };
+}
+
 /** GET /api/disputes/{id} - the whole thread, as any of the three sees it. */
 async function read(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
@@ -634,8 +645,8 @@ async function read(request: HttpRequest, _context: InvocationContext) {
     heldMinor: money ? order!.hold.amountMinor : null,
     currency: order?.currency ?? 'INR',
     parties: {
-      raiser: { id: dispute.raisedBy, name: personName(named.get(dispute.raisedBy)) },
-      respondent: { id: dispute.againstUserId, name: personName(named.get(dispute.againstUserId)) },
+      raiser: partyOf(dispute.raisedBy, named.get(dispute.raisedBy), order),
+      respondent: partyOf(dispute.againstUserId, named.get(dispute.againstUserId), order),
       ...(order ? { buyer: personRef(buyer, 'the buyer'), seller: sellerRef(seller) } : {}),
     },
   });
@@ -883,11 +894,14 @@ async function withdraw(request: HttpRequest, _context: InvocationContext) {
 
 /* ── Deciding and escalating ─────────────────────────────────────────────── */
 
-const SANCTION_KINDS: readonly DisputeSanctionKind[] = [
-  'remove_content', 'warning_post', 'flag', 'rating_reduction', 'alert_banner', 'xp_deduction',
-];
-
-/** Sanctions off the wire, each checked against what this dispute can do. */
+/**
+ * Sanctions off the wire, each checked against what this dispute can do.
+ *
+ * These are requests: a manager ticks what they think should happen, with
+ * words if they have them, and a Figmark admin decides each one once the
+ * result is final. The "dispute lost" flag is no longer one of them - every
+ * result is counted on the profile or shop page automatically.
+ */
 async function sanctionsFrom(
   raw: unknown, dispute: Dispute, favour: 'raiser' | 'respondent', repository: Repo,
 ): Promise<DisputeSanction[] | string> {
@@ -901,7 +915,7 @@ async function sanctionsFrom(
     if (!entry || typeof entry !== 'object') return 'Each action must be an object.';
     const fields = entry as Record<string, unknown>;
     const kind = fields.kind as DisputeSanctionKind;
-    if (!SANCTION_KINDS.includes(kind)) return 'That is not an action a community manager can take.';
+    if (!REQUESTABLE_SANCTIONS.includes(kind)) return 'That is not an action a community manager can ask for.';
     if (seen.has(kind)) return 'Each action can be taken once per decision.';
     seen.add(kind);
     const targetUserId = String(fields.targetUserId ?? loserId);
@@ -914,9 +928,6 @@ async function sanctionsFrom(
       if (!subject || subject.type === 'user' || subject.ownerId !== targetUserId) {
         return 'Only the disputed content can be removed, and only its author\'s.';
       }
-    }
-    if (['warning_post', 'alert_banner', 'flag'].includes(kind) && messageText.length < 4) {
-      return 'Write what the warning, alert or flag should say.';
     }
     if (kind === 'warning_post' || kind === 'alert_banner') {
       const days = Number(fields.days ?? 7);

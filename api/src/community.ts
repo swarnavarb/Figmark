@@ -1,7 +1,7 @@
 import { addOpsAlert, type OpsAlertKind } from './ops-inbox.js';
 import { randomUUID } from 'node:crypto';
 import {
-  NEEDS_ADMIN, XP_PENALTY, inDays, autoReassignDue, currentRound, decisionOverdue, finalDue, holdsMoney, isClosed,
+  XP_PENALTY, inDays, autoReassignDue, currentRound, decisionOverdue, finalDue, holdsMoney, isClosed,
   releaseOverdue, releaseReassignDue, roundsOf, standingDecision,
 } from '../../shared/disputes.js';
 import type { ContentReport, ReportTarget } from '../../shared/moderation.js';
@@ -476,8 +476,8 @@ export async function orderOf(repository: Repo, dispute: Dispute): Promise<Order
 /**
  * Makes a decided dispute final, from the decision that stands.
  *
- * Counts the result on both records, carries out the standing decision's
- * sanctions (the two that need an operator are queued for one instead), and
+ * Counts the result on both records, queues the standing decision's requested
+ * actions for an admin to approve, and
  * tells everybody. Held money does not move here: the manager whose decision
  * stands is given the release, and releases it as decided.
  */
@@ -694,39 +694,37 @@ function reportTargetOf(type: string): ReportTarget | null {
     .find((target) => target === type) ?? null;
 }
 
-/** Runs the ones a manager may carry out alone; queues the two that wait for an operator. */
+/**
+ * Records what the standing decision asked for, for an admin to decide. A
+ * manager never carries out an action alone: every one waits in the admin's
+ * approvals queue, and runs only when approved.
+ */
 async function carryOut(repository: Repo, dispute: Dispute, sanctions: DisputeSanction[], round: DisputeRound): Promise<void> {
   if (sanctions.length === 0) return;
   const now = new Date().toISOString();
   const queued: PendingAction[] = [];
   for (const sanction of sanctions) {
     const target = await repository.getUserById(sanction.targetUserId);
-    if (NEEDS_ADMIN.includes(sanction.kind)) {
-      queued.push({
-        id: `act_${randomUUID().slice(0, 12)}`,
-        disputeId: dispute.id,
-        sanction,
-        targetName: personName(target),
-        managerId: round.managerId,
-        managerName: round.managerName,
-        status: 'pending',
-        createdAt: now,
-        decidedAt: null,
-        decidedBy: null,
-        note: null,
-      });
-      continue;
-    }
-    await applySanction(repository, dispute, sanction, round.managerName, round.managerId);
+    queued.push({
+      id: `act_${randomUUID().slice(0, 12)}`,
+      disputeId: dispute.id,
+      sanction,
+      targetName: personName(target),
+      managerId: round.managerId,
+      managerName: round.managerName,
+      status: 'pending',
+      createdAt: now,
+      decidedAt: null,
+      decidedBy: null,
+      note: null,
+    });
   }
-  if (queued.length > 0) {
-    await mutateActions(repository, round.managerId, (actions) => [...actions, ...queued]);
-  }
+  await mutateActions(repository, round.managerId, (actions) => [...actions, ...queued]);
 }
 
 /**
- * Carries out one sanction. Called directly for the ones a manager decides
- * alone, and by the operator's approval for the other two.
+ * Carries out one sanction, once an admin approves it. A "dispute lost" flag
+ * only arrives from requests queued before flags were retired.
  */
 export async function applySanction(
   repository: Repo,
