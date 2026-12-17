@@ -1,7 +1,7 @@
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { Message, User } from '../../../shared/models.js';
 import { BEHAVIOUR_KINDS, BEHAVIOUR_LABELS, DECISION_LABELS, needsReview } from '../../../shared/behaviour.js';
-import { currentRound, decisionOverdue, isClosed, releaseOverdue } from '../../../shared/disputes.js';
+import { currentRound, decisionOverdue, isClosed, releaseOverdue, repeatedTargets } from '../../../shared/disputes.js';
 import { STORE_KINDS, statusOf, storeOf } from '../../../shared/service-stores.js';
 import { DNA_REPORT_PREFIX, type DnaReport } from '../../../shared/dna.js';
 import { orderMoney } from '../../../shared/payments.js';
@@ -193,12 +193,31 @@ async function actionCentre(request: HttpRequest, context: InvocationContext) {
   }
 
   const pendingActions = actions?.filter((action) => action.status === 'pending') ?? [];
+  // The same account asked about from more than one dispute is a pattern, not
+  // a coincidence: said first, and on its own, so it is not lost in the queue.
+  const repeated = repeatedTargets(pendingActions);
+  if (repeated.length) {
+    const names = repeated.slice(0, 3).map((entry) => `${entry.targetName} (${entry.disputes} disputes)`).join(', ');
+    items.push({
+      id: 'approvals-repeated',
+      urgency: 'now',
+      title: repeated.length === 1
+        ? `${repeated[0]!.targetName} has action requests from ${repeated[0]!.disputes} disputes`
+        : `${repeated.length} accounts have action requests from more than one dispute`,
+      what: `Community managers on separate disputes asked for action against the same account: ${names}${repeated.length > 3 ? ' and more' : ''}.`,
+      todo: 'Read the disputes together and decide what to do about the account as a whole.',
+      link: 'approvals',
+      button: 'Review',
+      at: pendingActions.filter((action) => repeated.some((entry) => entry.targetUserId === action.sanction.targetUserId))
+        .map((action) => action.createdAt).sort()[0] ?? null,
+    });
+  }
   if (pendingActions.length) {
     items.push({
       id: 'approvals',
       urgency: 'today',
-      title: `${plural(pendingActions.length, 'punishment')} to approve`,
-      what: `A dispute manager asked to punish ${pendingActions.length === 1 ? 'someone' : 'some people'} after a dispute (a warning banner or points taken away).`,
+      title: `${plural(pendingActions.length, 'action request')} to decide`,
+      what: `Community managers asked for action against ${pendingActions.length === 1 ? 'someone' : 'some people'} after a dispute (a warning, a rating cut, a banner or XP taken away). Nothing happens until you approve it.`,
       todo: 'Read each one and approve it or turn it down.',
       link: 'approvals',
       button: 'Review',

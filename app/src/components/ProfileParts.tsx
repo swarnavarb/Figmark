@@ -240,11 +240,14 @@ export function RatingSheet({ profile, rating, onClose, onReviews, record: given
   const score = stars(rating.average);
   // A shop's record is shares, never counts: buyers are not told how much a shop has sold.
   const pct = (value: number | null) => (value === null ? '—' : `${value}%`);
+  // Disputes are counted here as they end, won or lost: nobody flags them by hand.
   const record = credit && (profile.isStore
     ? [['Delivered', pct(credit.asSeller.deliveredRate)], ['Rated 4★+', pct(credit.asSeller.goodRate)],
-      ['Disputes lost', credit.asSeller.disputes]]
+      ['Reviews after orders', credit.asSeller.reviewed ?? rating.trade.count],
+      ['Disputes won', credit.asSeller.disputesWon ?? 0], ['Disputes lost', credit.asSeller.disputes]]
     : [['Bought', credit.asBuyer.bought], ['Received', credit.asBuyer.completed],
-      ['Rated 4★+', credit.asBuyer.praised], ['Disputes lost', credit.asBuyer.disputes]]) as [string, number | string][] | null;
+      ['Rated 4★+', credit.asBuyer.praised], ['Reviews after orders', credit.asBuyer.rated],
+      ['Disputes won', credit.asBuyer.disputesWon ?? 0], ['Disputes lost', credit.asBuyer.disputes]]) as [string, number | string][] | null;
 
   return (
     <Modal title={profile.isStore ? 'Seller rating' : 'Buyer rating'} onClose={onClose}>
@@ -286,7 +289,7 @@ export function RatingSheet({ profile, rating, onClose, onReviews, record: given
           {error && <ErrorNotice message={error} />}
           {given ?? (
             <div className="rsheet__record">
-              {(record ?? [['', 0], ['', 0], ['', 0], ['', 0]] as [string, number | string][]).map(([label, value], i) => (
+              {(record ?? [['', 0], ['', 0], ['', 0], ['', 0], ['', 0], ['', 0]] as [string, number | string][]).map(([label, value], i) => (
                 <span key={i} className={`rsheet__stat${record ? '' : ' is-loading'}${label === 'Disputes lost' && Number(value) > 0 ? ' is-bad' : ''}`}>
                   <b>{record ? value : ' '}</b><small>{label || ' '}</small>
                 </span>

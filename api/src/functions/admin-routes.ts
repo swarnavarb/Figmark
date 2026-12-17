@@ -3,7 +3,9 @@ import type { ManagerRights, TradeRight, User } from '../../../shared/models.js'
 import { deriveCapabilities } from '../../../shared/capabilities.js';
 import { verifiedChecks } from '../../../shared/verification.js';
 import { emailUsage } from '../verification/email-providers.js';
-import { currentRound, decisionOverdue, isClosed, releaseOverdue, roundsOf, standingDecision } from '../../../shared/disputes.js';
+import {
+  NEEDS_WORDS, SANCTION_LABELS, currentRound, decisionOverdue, isClosed, releaseOverdue, repeatedTargets, roundsOf, standingDecision,
+} from '../../../shared/disputes.js';
 import { isCancelledLike, isPlaced } from '../../../shared/orders.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
@@ -586,11 +588,13 @@ async function reassign(request: HttpRequest, _context: InvocationContext) {
   return json(200, { dispute: await commit(repository, dispute) });
 }
 
-/** GET /api/ops/actions - managers' decisions waiting for an operator: alert banners and XP deductions. */
+/** GET /api/ops/actions - every action community managers asked for, waiting for an admin to decide. */
 async function actions(request: HttpRequest, _context: InvocationContext) {
   await operator(request);
   const all = await loadActions(await getRepository());
   return json(200, {
+    // Accounts more than one dispute asked about: shown first, as a pattern.
+    repeated: repeatedTargets(all),
     actions: [...all].sort((a, b) => Number(b.status === 'pending') - Number(a.status === 'pending') || b.createdAt.localeCompare(a.createdAt)),
   });
 }
@@ -598,15 +602,17 @@ async function actions(request: HttpRequest, _context: InvocationContext) {
 /**
  * POST /api/ops/actions/{id}/decide - approve or reject one.
  *
- * An operator may adjust it on the way through - a shorter banner, a lighter
- * deduction - but not change what it is or who it is against.
+ * Every action a community manager asks for lands here: the manager only
+ * taps, the admin decides. An operator may word it and adjust it on the way
+ * through - a shorter banner, a lighter deduction, fewer rating points - but
+ * not change what it is or who it is against.
  */
 async function decideAction(request: HttpRequest, _context: InvocationContext) {
   const admin = await operator(request);
   const repository = await getRepository();
   const id = request.params.id;
 
-  let body: { approve?: boolean; days?: number; severity?: string; note?: string };
+  let body: { approve?: boolean; days?: number; severity?: string; points?: number; message?: string; forumId?: string | null; note?: string };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -627,6 +633,23 @@ async function decideAction(request: HttpRequest, _context: InvocationContext) {
   if (body.severity !== undefined) {
     if (body.severity !== 'light' && body.severity !== 'severe') return error(400, 'invalid_request', 'Light or severe.');
     sanction.severity = body.severity;
+  }
+  if (body.points !== undefined) {
+    const points = Number(body.points);
+    if (!Number.isInteger(points) || points < 1 || points > 50) return error(400, 'invalid_request', 'Between 1 and 50 rating points.');
+    sanction.points = points;
+  }
+  if (body.message !== undefined) sanction.message = String(body.message).trim().slice(0, 300);
+  if (body.forumId !== undefined && sanction.kind === 'warning_post') {
+    if (body.forumId) {
+      const forum = await repository.getForum(String(body.forumId));
+      if (!forum) return error(400, 'invalid_request', 'No such forum.');
+      sanction.forumId = forum.id;
+    } else sanction.forumId = null;
+  }
+  // The manager only asked; whatever everybody will read, the admin words.
+  if (body.approve && NEEDS_WORDS.includes(sanction.kind) && sanction.message.length < 4) {
+    return error(400, 'invalid_request', 'Write what the warning or alert should say before approving it.');
   }
 
   const now = new Date().toISOString();
@@ -658,7 +681,7 @@ async function decideAction(request: HttpRequest, _context: InvocationContext) {
   }
   await notify(repository, [action.managerId], {
     kind: 'dispute_action',
-    title: `Figmark ${body.approve ? 'approved' : 'rejected'} your ${sanction.kind === 'xp_deduction' ? 'XP deduction' : 'alert banner'}`,
+    title: `Figmark ${body.approve ? 'approved' : 'turned down'} your request: ${SANCTION_LABELS[sanction.kind].toLowerCase()}`,
     body: `Against ${action.targetName}. ${action.note ?? ''}`.trim(),
     link: `/dispute/${action.disputeId}`,
   });

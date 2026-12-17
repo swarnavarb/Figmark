@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { api, type CommunityNotice, type CommunityStanding } from '../api';
 import { formatDateOrdinal } from '../format';
 import { ManagerMark } from './ManagerBadge';
@@ -39,7 +38,10 @@ export function CommunityNotices({ forumId = null }: { forumId?: string | null }
   );
 }
 
-/** The alert on someone's page, and their "dispute lost" flags. */
+/**
+ * The alert on someone's page, once Figmark approved it. Disputes won and lost
+ * are not flagged here: they are counted in the page's record as they end.
+ */
 export function CommunityAlertBanner({ userId }: { userId: string }) {
   const [standing, setStanding] = useState<CommunityStanding | null>(null);
 
@@ -49,21 +51,13 @@ export function CommunityAlertBanner({ userId }: { userId: string }) {
     return () => { live = false; };
   }, [userId]);
 
-  if (!standing || (!standing.alert && standing.flags.length === 0)) return null;
+  if (!standing?.alert) return null;
   return (
     <aside className="calert" role="alert">
-      {standing.alert && (
-        <p className="calert__line">
-          <b>⚠️ Community alert:</b> {standing.alert.message}{' '}
-          <span className="calert__meta">until {formatDateOrdinal(standing.alert.until)}</span>
-        </p>
-      )}
-      {standing.flags.length > 0 && (
-        <p className="calert__line calert__meta">
-          🚩 {standing.flags.length} dispute{standing.flags.length === 1 ? '' : 's'} lost and flagged by a community manager
-          {standing.flags[0] && <> · latest: “{standing.flags[0].message}” · <Link to={`/dispute/${standing.flags[0].disputeId}`}>why</Link></>}
-        </p>
-      )}
+      <p className="calert__line">
+        <b>⚠️ Community alert:</b> {standing.alert.message}{' '}
+        <span className="calert__meta">until {formatDateOrdinal(standing.alert.until)}</span>
+      </p>
     </aside>
   );
 }
