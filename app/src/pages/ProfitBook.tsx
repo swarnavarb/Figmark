@@ -585,6 +585,8 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
   const currencies = useMemo(() => currenciesIn(rows), [rows]);
   const parts = useMemo(() => partsFor(columns, rows, tones, currencies), [columns, rows, tones, currencies]);
   const shown = parts.filter((part) => !hidden.includes(part.key));
+  // An order of more than one item anywhere here: profit shows per item as well as in total.
+  const multi = rows.some((row) => row.quantity > 1);
   /** The columns one customer's orders have, in their calculators' order - and no one else's. */
   const partsOf = (list: BookRow[]) => partsFor(columnsFor(list, extra), list, tones, currencies).filter((part) => !hidden.includes(part.key));
   // Which calculator each order's sums come from, named where a sheet mixes them.
@@ -809,6 +811,10 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
     return true;
   }
 
+  /** The profit on one item typed in: the order's total profit is that times its items. */
+  const typeItemProfit = (row: BookRow, value: number | null): boolean =>
+    value === null ? false : typeProfit(row, value * row.quantity);
+
   /** The profit on the order typed in: the cost price a unit becomes what leaves it. */
   function typeProfit(row: BookRow, value: number | null): boolean {
     if (value === null) return false;
@@ -865,14 +871,16 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
   /** The sheet as a spreadsheet file: every order, the columns in view. */
   function download() {
     const quote = (value: string | number) => (/[",\n]/.test(String(value)) ? `"${String(value).replace(/"/g, '""')}"` : String(value));
-    const head = ['Customer', 'Item', 'Qty', 'Selling price ₹', ...shown.map(partName), 'Cost price ₹', 'Profit ₹', 'Paid ₹', 'Pending ₹'];
+    const head = ['Customer', 'Item', 'Qty', 'Selling price ₹', ...shown.map(partName), 'Cost price ₹', ...(multi ? ['Profit per item ₹', 'Total profit ₹'] : ['Profit ₹']), 'Paid ₹', 'Pending ₹'];
     const lines = groups.flatMap((group) => group.rows.map((row) => [
       customers[row.buyerId]?.name ?? 'Customer', row.itemName, row.quantity, row.unitPriceMinor / 100,
       ...shown.map((part) => {
         const value = partValue(stepIn(row, part.column), part);
         return value === null ? '' : round4(value);
       }),
-      costed(row) ? unitCost(row) / 100 : '', costed(row) ? (salesOf(row) - costOf(row)) / 100 : '', row.paidMinor / 100, row.pendingMinor / 100,
+      costed(row) ? unitCost(row) / 100 : '',
+      ...(multi ? [costed(row) ? round4((salesOf(row) - costOf(row)) / row.quantity / 100) : ''] : []),
+      costed(row) ? (salesOf(row) - costOf(row)) / 100 : '', row.paidMinor / 100, row.pendingMinor / 100,
     ]));
     const csv = [head, ...lines].map((line) => line.map(quote).join(',')).join('\n');
     const link = document.createElement('a');
@@ -1063,7 +1071,8 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
                       </th>
                     ))}
                     <th>Cost price</th>
-                    <th>Profit</th>
+                    {multi && <th>Profit per item</th>}
+                    <th>{multi ? 'Total profit' : 'Profit'}</th>
                     <th>Paid</th>
                     <th>Pending</th>
                   </tr>
@@ -1152,8 +1161,14 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
                             title="How the item price is worked out" disabled={Boolean(split)}
                             onClick={() => setEditing({ rowId: row.rowId, column: ITEM_PRICE })}>ƒx</button>
                         </td>
+                        {multi && (
+                          <td className={`pbook__cell${costed(row) && profit < 0 ? ' is-loss' : ''}`}>
+                            <NumberCell value={costed(row) ? profit / row.quantity / 100 : null} label={`Profit per item for ${row.itemName}`}
+                              column="itemprofit" negative disabled={Boolean(split)} onCommit={(value) => typeItemProfit(row, value)} />
+                          </td>
+                        )}
                         <td className={`pbook__cell${costed(row) && profit < 0 ? ' is-loss' : ''}`}>
-                          <NumberCell value={costed(row) ? profit / 100 : null} label={`Profit for ${row.itemName}`} column="profit"
+                          <NumberCell value={costed(row) ? profit / 100 : null} label={`${multi ? 'Total profit' : 'Profit'} for ${row.itemName}`} column="profit"
                             negative disabled={Boolean(split)} onCommit={(value) => typeProfit(row, value)} />
                         </td>
                         <td className="pbook__num" title="From the payments on the order - recorded on the order itself">{cell(row.paidMinor)}</td>
@@ -1177,6 +1192,7 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
                       <td className="pbook__num">{cell(group.totals.salesMinor)}</td>
                       {groupParts.map((part) => <td key={part.key} className="pbook__num">{columnTotal(group.rows, part)}</td>)}
                       <td className="pbook__num">{cell(group.totals.costMinor)}</td>
+                      {multi && <td className="pbook__num" />}
                       <td className="pbook__num">{cell(group.totals.profitMinor)}</td>
                       <td className="pbook__num">{cell(group.rows.reduce((sum, row) => sum + row.paidMinor, 0))}</td>
                       <td className="pbook__num">{cell(group.totals.pendingMinor)}</td>
