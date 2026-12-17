@@ -124,6 +124,13 @@
 /* ── Following: the way out of an empty feed ────────────────────────────── */
 
 .feed__empty-go { display: flex; justify-content: center; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
+.feed__start {
+  display: grid; gap: var(--s2); padding: var(--s3);
+  border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface-2);
+}
+.feed__starttext { margin: 0; font-size: var(--t-sm); color: var(--text-dim); line-height: 1.45; }
+.feed__starttext strong { display: block; margin-bottom: 2px; color: var(--text); }
+.feed__start-go { display: flex; flex-wrap: wrap; gap: var(--s2); }
 
 /* ── ISO board: what is already listed, and answering with it ──────────── */
 
