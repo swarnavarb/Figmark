@@ -11581,10 +11581,6 @@ button.wincard { width: 100%; font: inherit; text-align: left; cursor: pointer; 
 }
 .pcs-mark.is-on .pcs-mark__n { background: var(--lime); color: var(--lime-ink); }
 .pcs-mark.is-sold .pcs-mark__n { background: var(--danger); }
-.pcs-mark__sold {
-  position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%); padding: 1px 7px; border-radius: 999px;
-  background: var(--danger); color: #fff; font-size: var(--t-2xs); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
-}
 
 .pcs-board { min-width: 0; max-width: 100%; margin-top: 20px; padding: 16px; border: 1px solid var(--border); border-radius: 18px; background: var(--surface); }
 .pcs-board--bare { margin: 0; padding: 0; border: 0; background: none; }
