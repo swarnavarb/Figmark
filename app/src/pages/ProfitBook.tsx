@@ -353,7 +353,7 @@ function partsFor(columns: Column[], rows: BookRow[], tones: Map<string, number>
     }
     for (const currency of unique(formulas.filter((entry) => pricedIn(entry, entry.currency)).map((entry) => entry.currency))) {
       const mine = formulas.filter((entry) => pricedIn(entry, currency));
-      const per = mine.some((entry) => entry.perKg) ? '/kg' : mine.some((entry) => entry.shared) ? '/shipment' : '';
+      const per = mine.some((entry) => entry.perKg) ? '/kg' : mine.some((entry) => entry.shared) ? '/order' : '';
       parts.push({ column, kind: 'amount', key: `${column.key}·abroad·${currency}`, currency, tone, unit: `${currencyLabel(currency, all)}${per}` });
     }
     for (const currency of unique(formulas.filter((entry) => paidIn(entry, paidCurrency(entry))).map((entry) => paidCurrency(entry)))) {
@@ -1506,14 +1506,14 @@ function FormulaEditor({ row, column, start, onClose, onSave }: {
                 <Select value={per} onChange={(event) => setPer(event.target.value as Per)}>
                   <option value="unit">Per unit</option>
                   <option value="kg">By weight - rate × kg</option>
-                  <option value="shipment">Per shipment - shared</option>
+                  <option value="shipment">Per order - shared</option>
                 </Select>
               </label>
             </div>
 
             {per !== 'unit' && (
               <div className="field">
-                <span>{per === 'kg' ? 'Rate × weight' : 'Shipment charge, shared'}</span>
+                <span>{per === 'kg' ? 'Rate × weight' : 'Order charge, shared'}</span>
                 <div className="pbook__sum">
                   <span className="pbook__x">{priceBox}</span>
                   <span className="pbook__sign">{per === 'kg' ? '/kg ×' : '÷'}</span>
