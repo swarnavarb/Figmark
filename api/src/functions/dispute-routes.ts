@@ -7,7 +7,7 @@ import type {
 } from '../../../shared/models.js';
 import {
   DISPUTE_SUBJECT_LABELS, MAX_ROUNDS, bothAgreed, communityActionsFor, currentRound, decisionOverdue, escalationOpen, releaseOverdue,
-  holdsMoney, inDays, isClosed, isParty, reasonsFor, roundsOf, standingDecision, subjectPartition,
+  holdsMoney, inDays, isClosed, isParty, offerFromManager, reasonsFor, roundsOf, standingDecision, subjectPartition,
 } from '../../../shared/disputes.js';
 import { REASON_MIN, REPORT_TARGETS, type ReportTarget } from '../../../shared/moderation.js';
 import { actionsFor, sideOf } from '../../../shared/orders.js';
@@ -365,6 +365,13 @@ export async function openDisputeRecord(
     body: `${order.itemName}: ${input.reason}`.slice(0, 160),
     link: `/dispute/${id}`,
   });
+  // And the one who raised it: a receipt, with who is hearing it and where to follow it.
+  await notify(repository, [input.raisedBy], {
+    kind: 'dispute_assigned',
+    title: `Your dispute is open · ${round.managerName} is the community manager`,
+    body: `${order.itemName}: ${input.reason}`.slice(0, 160),
+    link: `/dispute/${id}`,
+  });
 
   return record;
 }
@@ -578,6 +585,12 @@ async function raise(request: HttpRequest, _context: InvocationContext) {
     body: reason.slice(0, 160),
     link: `/dispute/${id}`,
   });
+  await notify(repository, [user.id], {
+    kind: 'dispute_assigned',
+    title: `Your dispute is open · ${managerName(manager)} is the community manager`,
+    body: reason.slice(0, 160),
+    link: `/dispute/${id}`,
+  });
 
   return json(201, { dispute: record, payment, simulatedPayment: true });
 }
@@ -703,7 +716,10 @@ async function offer(request: HttpRequest, _context: InvocationContext) {
   if (!money && terms.length < 4) return error(400, 'invalid_offer', 'Write the terms you are proposing.');
 
   const now = new Date().toISOString();
-  dispute.offer = { id: `off_${randomUUID().slice(0, 10)}`, fromUserId: user.id, refundMinor, note: terms, terms, createdAt: now };
+  const fromManager = !isParty(dispute, user.id);
+  dispute.offer = {
+    id: `off_${randomUUID().slice(0, 10)}`, fromUserId: user.id, refundMinor, note: terms, terms, acceptedBy: [], createdAt: now,
+  };
   // Only the other side answering turns a demand into a conversation: the
   // raiser making an offer must not cut short the time the other side has.
   if (dispute.status === 'awaiting_response' && user.id === dispute.againstUserId) {
@@ -713,11 +729,23 @@ async function offer(request: HttpRequest, _context: InvocationContext) {
   dispute.messages = [
     ...dispute.messages,
     message(user.id, voiceOf(dispute, order, user.id),
-      `Proposed a settlement${money ? ` with ${rupees(refundMinor)} back to the buyer` : ''}. ${terms}`.trim(), []),
+      `Proposed ${fromManager ? 'to both of you ' : ''}a settlement${money ? ` with ${rupees(refundMinor)} back to the buyer` : ''}. ${terms}`.trim(), []),
   ];
   dispute.updatedAt = now;
+  const saved = await commit(repository, dispute);
 
-  return json(200, { dispute: await commit(repository, dispute) });
+  // An offer nobody hears about is one that sits there until the clock runs
+  // out: the other side has to know there is something to take, and the
+  // manager that the two of them may be about to settle without a decision.
+  const who = fromManager ? 'The community manager' : personName(await repository.getUserById(user.id));
+  await notify(repository, [dispute.raisedBy, dispute.againstUserId, currentRound(dispute)?.managerId], {
+    kind: 'dispute_replied',
+    title: `${who} proposed a settlement`,
+    body: `${order?.itemName ?? dispute.subjectRef?.excerpt ?? 'Dispute'}: ${money ? `${rupees(refundMinor)} back to the buyer. ` : ''}${terms}`.slice(0, 160),
+    link: `/dispute/${dispute.id}`,
+  }, { except: user.id });
+
+  return json(200, { dispute: saved });
 }
 
 /**
@@ -752,6 +780,30 @@ async function accept(request: HttpRequest, _context: InvocationContext) {
   }
   const now = new Date().toISOString();
   const terms = proposed.terms ?? proposed.note ?? '';
+
+  // The manager's proposal needs both of them. The first to take it is
+  // recorded and the other is told; only the second settles it.
+  if (offerFromManager(dispute)) {
+    const taken = [...new Set([...(proposed.acceptedBy ?? []), user.id])];
+    const waitingOn = [dispute.raisedBy, dispute.againstUserId].find((party) => !taken.includes(party));
+    if (waitingOn) {
+      dispute.offer = { ...proposed, acceptedBy: taken };
+      const named = personName(await repository.getUserById(user.id));
+      const other = personName(await repository.getUserById(waitingOn));
+      dispute.messages = [...dispute.messages,
+        message(user.id, voiceOf(dispute, order, user.id), `Accepted the community manager's proposal. Waiting on ${other}.`, [])];
+      dispute.updatedAt = now;
+      const saved = await commit(repository, dispute);
+      await notify(repository, [waitingOn, proposed.fromUserId], {
+        kind: 'dispute_replied',
+        title: `${named} accepted the proposed settlement`,
+        body: `${order?.itemName ?? dispute.subjectRef?.excerpt ?? 'Dispute'}: ${terms || 'the terms proposed'}`.slice(0, 160),
+        link: `/dispute/${dispute.id}`,
+      }, { except: user.id });
+      return json(200, { dispute: saved, order });
+    }
+  }
+
   dispute.status = 'resolved';
   dispute.resolvedAt = now;
   dispute.escalateBy = null;
