@@ -5,6 +5,7 @@ import { ManagerMark } from '../components/ManagerBadge';
 import { DISPUTE_REASON_LABELS } from '@shared/enums';
 import {
   DISPUTE_SUBJECT_LABELS, DISPUTE_TOPIC_LABELS, MAX_ROUNDS, REQUESTABLE_SANCTIONS, disputeStatusLabel, sanctionLabel,
+  subjectTakenDown,
 } from '@shared/disputes';
 import type { DisputeRound, DisputeSanction, DisputeSanctionKind } from '@shared/models';
 import { orderMoney } from '@shared/payments';
@@ -86,8 +87,21 @@ export function DisputePage() {
         {dispute.subjectRef && (
           <blockquote className="dthread__quote">
             “{dispute.subjectRef.excerpt}”
-            {dispute.subjectRef.link && <> · <Link to={dispute.subjectRef.link}>View it ↗</Link></>}
+            {dispute.subjectRef.link && dispute.subjectState !== 'taken_down' && <> · <Link to={dispute.subjectRef.link}>View it ↗</Link></>}
           </blockquote>
+        )}
+        {dispute.subjectState && (
+          <p className="faint" style={{ margin: 0 }}>
+            {dispute.subjectState === 'hidden' && `Hidden from the public while this dispute is open. Once it is sorted it is either taken down or put back up with a new date.`}
+            {dispute.subjectState === 'taken_down' && 'Taken down by the community manager\'s decision.'}
+            {dispute.subjectState === 'republished' && 'Put back up with a new date once the dispute was sorted.'}
+          </p>
+        )}
+        {order?.managerClosure && (
+          <p className="notice notice--info" style={{ margin: 0 }}>
+            🔒 {order.managerClosure.byName} closed the order after the round {order.managerClosure.round} decision.
+            {dispute.resolvedAt ? '' : ' Escalating the dispute reopens it.'}
+          </p>
         )}
         {data.holdsMoney && data.heldMinor !== null && (
           <div className="kv">
@@ -500,6 +514,19 @@ function DisputeActions({ view, onDone }: { view: DisputeView; onDone: () => Pro
                 {busy === 'release' ? 'Releasing…' : 'Release the held payment as agreed'}
               </button>
             )}
+            {actions.includes('close_order') && (
+              <button className="btn btn--sm" disabled={busy !== null}
+                onClick={() => void (async () => {
+                  const sure = await confirm({
+                    title: 'Close this order?',
+                    body: 'Neither side can do anything more on it. It moves no money - held money is still released as the result says. If the dispute is escalated, the order opens again automatically.',
+                    action: 'Close the order',
+                  });
+                  if (sure) await run('close_order', () => api.disputeCloseOrder(dispute.id));
+                })()}>
+                {busy === 'close_order' ? 'Closing…' : '🔒 Close the order'}
+              </button>
+            )}
             {actions.includes('propose_settlement') && (
               <button className={`btn btn--ghost btn--sm${offering ? ' is-on' : ''}`} aria-pressed={offering}
                 onClick={() => { setOffering((on) => !on); setDeciding(false); }}>
@@ -642,7 +669,7 @@ function DecideForm({ view, onDone }: { view: DisputeView; onDone: () => Promise
   const loserName = loser.plain ?? loser.name;
   // Content can only come down if it is the loser's own.
   const canRemove = Boolean(dispute.subjectRef && dispute.subjectRef.type !== 'user' && dispute.subjectRef.ownerId === loserId);
-  const available = REQUESTABLE_SANCTIONS.filter((kind) => kind !== 'remove_content' || canRemove);
+  const what = dispute.subjectRef ? DISPUTE_SUBJECT_LABELS[dispute.subjectRef.type].toLowerCase() : '';
 
   function choose(next: 'raiser' | 'respondent') {
     setFavour(next);
@@ -719,10 +746,24 @@ function DecideForm({ view, onDone }: { view: DisputeView; onDone: () => Promise
         </label>
       )}
 
+      {favour && canRemove && (
+        <fieldset className="decide__sanctions">
+          <legend>The {what}</legend>
+          <label className="decide__check">
+            <input type="checkbox" checked={subjectTakenDown({ sanctions: Object.values(picked) as DisputeSanction[] })}
+              onChange={() => toggle('remove_content')} />
+            Take it down
+          </label>
+          <p className="faint" style={{ margin: 0 }}>
+            Your call, carried out when the result is final. Left unticked, it goes back up with today's date.
+          </p>
+        </fieldset>
+      )}
+
       {favour && (
         <fieldset className="decide__sanctions">
           <legend>Request actions on {loserName}'s {loser.shop ? 'shop page' : 'profile'}</legend>
-          {available.map((kind) => (
+          {REQUESTABLE_SANCTIONS.map((kind) => (
             <div key={kind} className="decide__sanction">
               <label className="decide__check">
                 <input type="checkbox" checked={Boolean(picked[kind])} onChange={() => toggle(kind)} />

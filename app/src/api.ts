@@ -4055,6 +4055,9 @@ export const api = {
     post<{ dispute: Dispute; order: Order }>(`/disputes/${encodeURIComponent(id)}/withdraw`),
   disputeEscalate: (id: string) =>
     post<{ dispute: Dispute; payment: FeePayment }>(`/disputes/${encodeURIComponent(id)}/escalate`),
+  /** The manager who made the latest decision closes the disputed order; escalating reopens it. */
+  disputeCloseOrder: (id: string) =>
+    post<{ dispute: Dispute; order: Order }>(`/disputes/${encodeURIComponent(id)}/close-order`, {}),
   disputeAgree: (id: string) =>
     post<{ dispute: Dispute; order: Order | null }>(`/disputes/${encodeURIComponent(id)}/agree`),
   disputeRelease: (id: string) =>

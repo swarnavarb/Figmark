@@ -2184,6 +2184,14 @@ export interface Order extends BaseDocument {
    */
   closure?: { at: string; by: string; reason: string; owedMinor: number } | null;
   /**
+   * The community manager closing the order after deciding its dispute.
+   *
+   * Nothing more can be done on a closed order by either side. Escalating the
+   * dispute to the next round reopens it automatically: the decision it was
+   * closed on is being heard again.
+   */
+  managerClosure?: { disputeId: string; round: number; at: string; by: string; byName: string } | null;
+  /**
    * When this order was counted toward both sides' completed trades.
    *
    * An order can reach `delivered` more than once (a tick undone and redone)
@@ -2760,6 +2768,8 @@ export interface Review extends BaseDocument {
   photoUrls?: string[];
   /** When its author last changed it; absent if never edited. */
   editedAt?: string;
+  /** A dispute about it is open: hidden from everybody until it is sorted. */
+  heldFor?: string | null;
 }
 
 /** How many photos one review can carry, verified or left on a page. */
@@ -2906,6 +2916,13 @@ export interface Dispute extends BaseDocument {
    * lives in the same container without one.
    */
   subjectRef?: DisputeSubjectRef | null;
+  /**
+   * What happened to the disputed review, comment or post: hidden from the
+   * public the moment the dispute was raised, then taken down by the
+   * community manager's decision or put back up with a new date once it is
+   * sorted. Absent on disputes about a person, and on older disputes.
+   */
+  subjectState?: 'hidden' | 'taken_down' | 'republished' | null;
   /**
    * Up to three rounds, each decided by a different community manager. Round
    * one is the dispute as raised; two and three are paid escalations. Absent

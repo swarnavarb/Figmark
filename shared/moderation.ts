@@ -95,6 +95,12 @@ export interface ContentReport {
    * (`memory`) or the free AI (`ai`); null when neither could say.
    */
   photoCheck?: { scanFound: number; opinion: { items: number; source: 'memory' | 'ai' } | null };
+  /**
+   * The dispute that hid it. Stays `removed` while the dispute is open, and
+   * when the community manager takes it down; turns `kept` when it is put
+   * back up.
+   */
+  disputeId?: string | null;
 }
 
 /** A seller's "it's 1 item" claims this many times overruled is flagged as likely on purpose. */
