@@ -181,3 +181,7 @@
 .pc__conv { font-family: var(--mono); font-size: var(--t-xs); color: var(--blue-pale); }
 .pc__more summary { cursor: pointer; color: var(--text-faint); font-size: var(--t-xs); }
 .pc__more[open] summary { margin-bottom: var(--s2); }
+.costfield__start { gap: 8px; padding: var(--s3); border: 1px solid var(--border); border-radius: 12px; }
+.costfield__start p { margin: 0; }
+.costfield__rec { margin-left: 6px; padding: 2px 8px; border-radius: 999px; font-size: 0.75em; font-weight: 600; background: var(--accent-soft); color: var(--accent-text); vertical-align: middle; }
+.costfield__manual button.textlink { background: none; border: 0; padding: 0; cursor: pointer; }
