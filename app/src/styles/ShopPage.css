@@ -744,8 +744,23 @@
 /* min-width, not just width: once the table is wider than the screen, an auto
    table squeezes every column toward its min-content, and a wrappable name has
    almost none - the item column would shrink to a letter or two. */
-.pbook__table th.pbook__item, .pbook__table td.pbook__item { min-width: 148px; width: 148px; max-width: 148px; }
-.pbook__itemname { display: flex; align-items: flex-start; gap: 4px; min-width: 132px; }
+.pbook__table th.pbook__item, .pbook__table td.pbook__item {
+  --w: var(--pbook-item-w, 148px); min-width: var(--w); width: var(--w); max-width: var(--w);
+}
+.pbook__itemname { display: flex; align-items: flex-start; gap: 4px; min-width: calc(var(--w) - 16px); }
+/* The column's right edge, dragged to resize: a wide invisible grip, a thin line that lights on hover or drag. */
+.pbook__table th.pbook__item { position: sticky; }
+.pbook__resize {
+  position: absolute; top: 0; right: -9px; bottom: 0; z-index: 2; width: 18px; cursor: col-resize;
+  touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.pbook__resize::after {
+  content: ''; position: absolute; top: 6px; bottom: 6px; left: 8px; width: 2px; border-radius: 2px;
+  background: var(--border-strong); transition: background-color 120ms ease;
+}
+.pbook__resize:hover::after, .pbook__resize:active::after, .pbook__resize:focus-visible::after { background: var(--blue-text); }
+.pbook__resize:focus-visible { outline: none; }
+.pbook__resize--row::after { top: 0; bottom: 0; background: transparent; }
 .pbook__itemname > a { flex: 1; min-width: 0; }
 .pbook__costs {
   flex: none; display: grid; place-items: center; width: 26px; height: 26px; margin: -4px -4px 0 0; padding: 0;
