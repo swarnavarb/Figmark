@@ -233,6 +233,11 @@ export function releaseReassignDue(duty: Pick<ReleaseDuty, 'dueBy'> | null | und
   return Boolean(duty && new Date(duty.dueBy).getTime() + REASSIGN_GRACE_DAYS * DAY_MS <= now.getTime());
 }
 
+/** Whether a settlement on the table came from the manager, and so needs both parties to take it. */
+export function offerFromManager(dispute: Pick<Dispute, 'offer' | 'raisedBy' | 'againstUserId'>): boolean {
+  return Boolean(dispute.offer && !isParty(dispute, dispute.offer.fromUserId));
+}
+
 /** Whether this party has agreed with the decision now on the table. */
 export function hasAgreed(dispute: Pick<Dispute, 'rounds' | 'agreements'>, userId: string): boolean {
   const round = currentRound(dispute);
@@ -275,9 +280,14 @@ export function communityActionsFor(
   }
 
   if (party || managing) actions.push('reply');
+  // The manager may put terms to both of them too - a mediator's proposal,
+  // which settles only once both parties take it.
+  if (managing) actions.push('propose_settlement');
   if (party) {
     actions.push('propose_settlement');
-    if (dispute.offer && dispute.offer.fromUserId !== viewerId) actions.push('accept_settlement');
+    if (dispute.offer && dispute.offer.fromUserId !== viewerId && !(dispute.offer.acceptedBy ?? []).includes(viewerId)) {
+      actions.push('accept_settlement');
+    }
     // Withdrawing is for before anyone has decided anything: afterwards it
     // would be a way out of a decision that went against you.
     if (dispute.raisedBy === viewerId && decisionsOf(dispute).length === 0) actions.push('withdraw');

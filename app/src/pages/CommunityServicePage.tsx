@@ -124,15 +124,17 @@ export function CommunityServicePage() {
           );
         }
         return (
-          <ul className="rfhist">
+          <ul className="rfhist cmdesk">
             {rows.map((row) => (
               <li key={row.id} className={`rfhist__row rfhist__row--${row.waitingOnMe ? 'not_received' : 'received'}`}>
                 <span className="rfhist__icon" aria-hidden="true">⚖️</span>
                 <span className="rfhist__body">
-                  <b><Link to={`/dispute/${row.id}`}>{row.about}{row.protected ? ' · protected' : ''}</Link></b>
+                  {/* The whole row opens the case: the title alone was too small a target to find. */}
+                  <b><Link to={`/dispute/${row.id}`} className="rfhist__open">{row.about}{row.protected ? ' · protected' : ''}</Link></b>
                   <small>{row.raiser} vs {row.respondent} · round {row.round}{row.myRounds.length > 0 && ` (you: ${row.myRounds.join(', ')})`}</small>
                   <small>“{row.reason}”</small>
                   {row.decideBy && <small className={row.overdue ? 'is-danger' : ''}>{row.releaseDue ? 'Release by' : 'Decide by'} {formatDateOrdinal(row.decideBy)}{row.overdue ? ' - overdue' : ''}</small>}
+                  <small className="rfhist__cta">Open the case chat →</small>
                 </span>
                 <span className="rfhist__side">
                   <span className={`badge ${row.waitingOnMe ? 'badge--danger' : row.result ? 'badge--ok' : ''}`}>

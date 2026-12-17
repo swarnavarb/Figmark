@@ -119,72 +119,44 @@ export function DisputePage() {
         <Rounds rounds={rounds} currency={data.currency} nameOf={nameOf} parties={parties} closed={Boolean(dispute.resolvedAt)} />
       </div>
 
-      {dispute.offer && !dispute.resolvedAt && (
-        <div className="card card--pad stack" style={{ marginBottom: 16, borderColor: 'var(--accent-line)' }}>
-          <span className="card__title">
-            {dispute.offer.fromUserId === me ? 'Your settlement offer' : `${nameOf(dispute.offer.fromUserId)} offered to settle`}
-          </span>
-          {data.holdsMoney && (
-            <div className="kv">
-              <dt>Back to the buyer</dt>
-              <dd>{formatMoney(dispute.offer.refundMinor, data.currency)}</dd>
-            </div>
-          )}
-          {(dispute.offer.terms || dispute.offer.note) && <p className="muted" style={{ margin: 0 }}>{dispute.offer.terms || dispute.offer.note}</p>}
-          <p className="faint" style={{ margin: 0 }}>
-            A settlement ends it with nobody winning or losing, and no community manager needs to confirm it.
-          </p>
-          {data.actions.includes('accept_settlement') && (
-            <AcceptButton id={dispute.id} offerId={dispute.offer.id} onDone={load}
-              summary={data.holdsMoney ? `${formatMoney(dispute.offer.refundMinor, data.currency)} back to the buyer, the rest to the seller` : (dispute.offer.terms || dispute.offer.note || 'the terms above')} />
-          )}
-        </div>
-      )}
+      <Thread view={data} me={me} nameOf={nameOf} />
 
-      <div className="stack">
-        {dispute.messages.map((message) => {
-          const mine = message.authorId === me || (role === 'manager' && message.authorId === current?.managerId);
-          const label = message.authorRole === 'company' ? 'Figmark' : nameOf(message.authorId);
-          const tag = message.authorRole === 'manager' ? 'Community manager'
-            : message.authorId === parties.raiser.id ? 'Raised it'
-            : message.authorId === parties.respondent.id ? 'Against' : null;
-          if (message.authorRole === 'company') {
-            return <p key={message.id} className="dnote"><span>{message.body}</span> <span className="faint">· {timeAgo(message.createdAt)}</span></p>;
-          }
-          return (
-            <article key={message.id} className={`card card--pad post dmsg${mine ? ' post--mine' : ''}`}>
-              <div className="post__head">
-                <Avatar name={label} size={32} />
-                <div className="post__who">
-                  <span className="post__name">
-                    {label}<ManagerMark id={message.authorId} />{mine && ' (you)'} {tag && <span className="badge">{tag}</span>}
-                  </span>
-                  <span className="faint">{timeAgo(message.createdAt)}</span>
-                </div>
+      {dispute.offer && !dispute.resolvedAt && (() => {
+        const offer = dispute.offer;
+        const fromManager = offer.fromUserId !== parties.raiser.id && offer.fromUserId !== parties.respondent.id;
+        const taken = offer.acceptedBy ?? [];
+        const mineOffer = offer.fromUserId === me || (role === 'manager' && offer.fromUserId === current?.managerId);
+        return (
+          <div className="card card--pad stack dchat__offer">
+            <span className="card__title">
+              🤝 {mineOffer ? (fromManager ? 'Your proposal to both parties' : 'Your settlement offer')
+                : fromManager ? `${nameOf(offer.fromUserId)} (community manager) proposed a settlement`
+                : `${nameOf(offer.fromUserId)} offered to settle`}
+            </span>
+            {data.holdsMoney && (
+              <div className="kv">
+                <dt>Back to the buyer</dt>
+                <dd>{formatMoney(offer.refundMinor, data.currency)}</dd>
               </div>
-              {message.body && <p className="post__body">{message.body}</p>}
-              {message.evidence.length > 0 && (
-                <div className="evidence">
-                  {message.evidence.map((item, index) => {
-                    // Only screenshots uploaded here are shown as pictures. An
-                    // outside link stays a link, so opening the thread does not
-                    // tell somebody else's server who is reading it.
-                    const uploaded = Boolean(item.url && item.url.startsWith('/api/photos/'));
-                    return (
-                      <a key={index} href={item.url ?? '#'} target="_blank" rel="noreferrer noopener"
-                        className={`evidence__item${uploaded ? '' : ' evidence__item--link'}`}>
-                        {uploaded ? <img src={item.url!} alt={item.caption || 'Evidence'} loading="lazy" />
-                          : <span className="evidence__host">🔗 {hostOf(item.url)}</span>}
-                        <span className="faint">{item.caption || (uploaded ? 'Screenshot' : 'Outside link')}</span>
-                      </a>
-                    );
-                  })}
-                </div>
-              )}
-            </article>
-          );
-        })}
-      </div>
+            )}
+            {(offer.terms || offer.note) && <p className="muted" style={{ margin: 0 }}>{offer.terms || offer.note}</p>}
+            {fromManager && (
+              <p className="faint" style={{ margin: 0 }}>
+                {[parties.raiser, parties.respondent].map((party) => `${party.name}: ${taken.includes(party.id) ? 'accepted ✓' : 'not yet'}`).join(' · ')}
+              </p>
+            )}
+            <p className="faint" style={{ margin: 0 }}>
+              {fromManager
+                ? 'It settles the moment both of you accept: nobody wins or loses, and no decision is needed.'
+                : 'A settlement ends it with nobody winning or losing, and no community manager needs to confirm it.'}
+            </p>
+            {data.actions.includes('accept_settlement') && (
+              <AcceptButton id={dispute.id} offerId={offer.id} onDone={load} needsBoth={fromManager && taken.length === 0}
+                summary={data.holdsMoney ? `${formatMoney(offer.refundMinor, data.currency)} back to the buyer, the rest to the seller` : (offer.terms || offer.note || 'the terms above')} />
+            )}
+          </div>
+        );
+      })()}
 
       {role === 'manager' && !data.actions.includes('decide') && !dispute.resolvedAt && current && !current.decision && (
         <p className="notice notice--info" style={{ marginTop: 16 }}>
@@ -232,6 +204,84 @@ function Outcome({ view }: { view: DisputeView }) {
   );
 }
 
+/**
+ * The conversation, as a group chat between the three of them: your own
+ * messages on the right, the others on the left with who they are, and
+ * Figmark's own notes (a reassignment) as events in the middle.
+ */
+function Thread({ view, me, nameOf }: { view: DisputeView; me: string | null; nameOf: (id: string) => string }) {
+  const { dispute, parties, role } = view;
+  const rounds = dispute.rounds ?? [];
+  const current = rounds[rounds.length - 1] ?? null;
+  const members = [
+    { id: parties.raiser.id, name: parties.raiser.name, tag: 'Raised it' },
+    { id: parties.respondent.id, name: parties.respondent.name, tag: 'Against' },
+    ...(current ? [{ id: current.managerId, name: current.managerName, tag: 'Community manager' }] : []),
+  ];
+  return (
+    <section className="dchat" aria-label="Dispute conversation">
+      <div className="dchat__members">
+        {members.map((member) => (
+          <span key={member.id} className={`dchat__member${member.tag === 'Community manager' ? ' is-manager' : ''}`}>
+            <Avatar name={member.name} size={22} />
+            <span>{member.name}{(member.id === me || (role === 'manager' && member.id === current?.managerId)) && ' (you)'}</span>
+            <small>{member.tag}</small>
+          </span>
+        ))}
+      </div>
+      {dispute.messages.map((message, index) => {
+        if (message.authorRole === 'company') {
+          return <p key={message.id} className="dnote"><span>{message.body}</span> <span className="faint">· {timeAgo(message.createdAt)}</span></p>;
+        }
+        const mine = message.authorId === me || (role === 'manager' && message.authorId === current?.managerId);
+        const label = nameOf(message.authorId);
+        const manager = message.authorRole === 'manager';
+        const tag = manager ? 'Community manager'
+          : message.authorId === parties.raiser.id ? 'Raised it'
+          : message.authorId === parties.respondent.id ? 'Against' : null;
+        // A run of messages from one person reads as one turn: the name once.
+        const previous = dispute.messages[index - 1];
+        const continued = previous && previous.authorId === message.authorId && previous.authorRole !== 'company';
+        return (
+          <article key={message.id}
+            className={`dchat__msg${mine ? ' is-mine' : ''}${manager ? ' is-manager' : ''}${continued ? ' is-continued' : ''}`}>
+            {!mine && <span className="dchat__avatar">{!continued && <Avatar name={label} size={30} />}</span>}
+            <div className="dchat__col">
+              {!continued && !mine && (
+                <span className="dchat__who">
+                  {label}<ManagerMark id={message.authorId} /> {tag && <span className="dchat__tag">{tag}</span>}
+                </span>
+              )}
+              <div className="dchat__bubble">
+                {message.body && <p className="dchat__text">{message.body}</p>}
+                {message.evidence.length > 0 && (
+                  <div className="evidence">
+                    {message.evidence.map((item, i) => {
+                      // Only screenshots uploaded here are shown as pictures. An
+                      // outside link stays a link, so opening the thread does not
+                      // tell somebody else's server who is reading it.
+                      const uploaded = Boolean(item.url && item.url.startsWith('/api/photos/'));
+                      return (
+                        <a key={i} href={item.url ?? '#'} target="_blank" rel="noreferrer noopener"
+                          className={`evidence__item${uploaded ? '' : ' evidence__item--link'}`}>
+                          {uploaded ? <img src={item.url!} alt={item.caption || 'Evidence'} loading="lazy" />
+                            : <span className="evidence__host">🔗 {hostOf(item.url)}</span>}
+                          <span className="faint">{item.caption || (uploaded ? 'Screenshot' : 'Outside link')}</span>
+                        </a>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+              <span className="dchat__time">{timeAgo(message.createdAt)}</span>
+            </div>
+          </article>
+        );
+      })}
+    </section>
+  );
+}
+
 /** Each round: who heard it, who paid, and what they decided. */
 function Rounds({ rounds, currency, nameOf, parties, closed = false }: {
   rounds: DisputeRound[];
@@ -274,8 +324,10 @@ function Rounds({ rounds, currency, nameOf, parties, closed = false }: {
   );
 }
 
-function AcceptButton({ id, offerId, summary, onDone }: {
+function AcceptButton({ id, offerId, summary, onDone, needsBoth = false }: {
   id: string; offerId?: string; summary: string; onDone: () => Promise<void>;
+  /** The manager's proposal, not yet taken by the other party: accepting does not end it yet. */
+  needsBoth?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -287,8 +339,10 @@ function AcceptButton({ id, offerId, summary, onDone }: {
         onClick={() => void (async () => {
           const sure = await confirm({
             title: 'Accept this settlement?',
-            body: `It ends the dispute now: ${summary}. Nobody wins or loses, and it cannot be undone.`,
-            action: 'Accept and settle',
+            body: needsBoth
+              ? `${summary}. It settles as soon as the other party accepts too. Nobody wins or loses, and it cannot be undone.`
+              : `It ends the dispute now: ${summary}. Nobody wins or loses, and it cannot be undone.`,
+            action: needsBoth ? 'Accept' : 'Accept and settle',
           });
           if (!sure) return;
           setBusy(true);
@@ -303,7 +357,7 @@ function AcceptButton({ id, offerId, summary, onDone }: {
             setBusy(false);
           }
         })()}>
-        {busy ? 'Settling…' : 'Accept and settle'}
+        {busy ? 'Settling…' : needsBoth ? 'Accept this proposal' : 'Accept and settle'}
       </button>
       {error && <ErrorNotice message={error} />}
     </>
@@ -358,6 +412,8 @@ function DisputeActions({ view, onDone }: { view: DisputeView; onDone: () => Pro
   const [body, setBody] = useState('');
   const [shots, setShots] = useState<EvidenceDraft[]>([]);
   const [offering, setOffering] = useState(false);
+  const [deciding, setDeciding] = useState(false);
+  const [attaching, setAttaching] = useState(false);
   const [refund, setRefund] = useState('');
   const [terms, setTerms] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
@@ -372,6 +428,7 @@ function DisputeActions({ view, onDone }: { view: DisputeView; onDone: () => Pro
       await onDone();
       setBody('');
       setShots([]);
+      setAttaching(false);
       setOffering(false);
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'That did not work.');
@@ -390,136 +447,158 @@ function DisputeActions({ view, onDone }: { view: DisputeView; onDone: () => Pro
     if (sure) await run('escalate', () => api.disputeEscalate(dispute.id));
   }
 
+  const panels = actions.some((action) => action !== 'reply');
   return (
-    <div className="card card--pad stack" style={{ marginTop: 16 }}>
+    <>
       {dialog}
+      {panels && (
+        <div className="stack" style={{ marginTop: 16 }}>
+          <div className="dchat__actions">
+            {actions.includes('agree') && (
+              <button className="btn btn--sm" disabled={busy !== null}
+                onClick={() => void (async () => {
+                  const sure = await confirm({
+                    title: 'Agree with this decision?',
+                    body: view.holdsMoney
+                      ? 'When both of you agree, it is final and the community manager releases the held payment as decided. You will not be able to escalate it.'
+                      : 'When both of you agree, it is final. You will not be able to escalate it.',
+                    action: 'Agree',
+                  });
+                  if (sure) await run('agree', () => api.disputeAgree(dispute.id));
+                })()}>
+                {busy === 'agree' ? 'Agreeing…' : 'Agree with the decision'}
+              </button>
+            )}
+            {actions.includes('release') && (
+              <button className="btn btn--sm" disabled={busy !== null}
+                onClick={() => void (async () => {
+                  const toBuyer = dispute.resolution?.refundMinor ?? 0;
+                  const held = view.heldMinor ?? 0;
+                  const sure = await confirm({
+                    title: 'Release the held payment?',
+                    body: `As agreed: ${formatMoney(toBuyer, view.currency)} to the buyer and ${formatMoney(Math.max(0, held - toBuyer), view.currency)} to the seller. Figmark pays it out through the payment gateway.`,
+                    action: 'Release it',
+                  });
+                  if (sure) await run('release', () => api.disputeRelease(dispute.id));
+                })()}>
+                {busy === 'release' ? 'Releasing…' : 'Release the held payment as agreed'}
+              </button>
+            )}
+            {actions.includes('propose_settlement') && (
+              <button className={`btn btn--ghost btn--sm${offering ? ' is-on' : ''}`} aria-pressed={offering}
+                onClick={() => { setOffering((on) => !on); setDeciding(false); }}>
+                🤝 {view.role === 'manager' ? 'Propose a settlement to both' : 'Propose a settlement'}
+              </button>
+            )}
+            {actions.includes('decide') && (
+              <button className={`btn btn--sm${deciding ? ' is-on' : ''}`} aria-pressed={deciding}
+                onClick={() => { setDeciding((on) => !on); setOffering(false); }}>
+                ⚖️ Record a decision
+              </button>
+            )}
+            {actions.includes('escalate') && (
+              <button className="btn btn--ghost btn--sm" disabled={busy !== null} onClick={() => void escalate()}>
+                {busy === 'escalate' ? 'Escalating…' : `Escalate · ${formatMoney(view.escalation.feeMinor ?? 0, view.currency)}`}
+              </button>
+            )}
+            {actions.includes('withdraw') && (
+              <button className="btn btn--quiet btn--sm" disabled={busy !== null}
+                onClick={() => void (async () => {
+                  const sure = await confirm({
+                    title: 'Withdraw this dispute?',
+                    body: `It closes now and counts for nobody. The fee you paid is not refunded${view.holdsMoney ? ', and the payment goes back on hold as it was' : ''}.`,
+                    action: 'Withdraw',
+                    danger: true,
+                  });
+                  if (sure) await run('withdraw', () => api.disputeWithdraw(dispute.id));
+                })()}>
+                {busy === 'withdraw' ? 'Withdrawing…' : 'Withdraw this'}
+              </button>
+            )}
+          </div>
+          {actions.includes('escalate') && view.escalation.by && (
+            <p className="faint" style={{ margin: 0 }}>
+              You can escalate until {formatDateOrdinal(view.escalation.by)}. If you neither agree nor escalate by then, the community manager's decision is final.
+            </p>
+          )}
+
+          {offering && (
+            <form className="form card card--pad" onSubmit={(event) => {
+              event.preventDefault();
+              const minor = view.holdsMoney ? Math.round(Number(refund) * 100) : 0;
+              // Nothing held: an amount is part of the terms, paid between the two
+              // of them directly, and written so both read the same number.
+              const paid = !view.holdsMoney && view.order ? Math.round(Number(refund) * 100) : 0;
+              const written = paid > 0 ? `${formatMoney(paid, view.currency)} to be paid directly. ${terms.trim()}`.trim() : terms.trim();
+              void run('offer', () => api.disputeOffer(dispute.id, minor, written));
+            }}>
+              {view.role === 'manager' && (
+                <p className="faint" style={{ margin: 0 }}>
+                  Both parties see it in the chat. It settles the dispute only once both of them accept - nobody wins or
+                  loses, and you will not need to decide.
+                </p>
+              )}
+              {view.holdsMoney && view.heldMinor !== null && (
+                <label className="field">
+                  <span>Back to the buyer</span>
+                  <input value={refund} onChange={(e) => setRefund(e.target.value)} inputMode="decimal"
+                    placeholder={String(view.heldMinor / 100)} autoFocus />
+                  <span className="field__hint">
+                    Between nothing and {formatMoney(view.heldMinor, view.currency)}. Paid out through the gateway the moment it is accepted.
+                  </span>
+                </label>
+              )}
+              {!view.holdsMoney && view.order && (
+                <label className="field">
+                  <span>Amount to be paid (optional)</span>
+                  <input value={refund} onChange={(e) => setRefund(e.target.value)} inputMode="decimal" placeholder="0" />
+                  <span className="field__hint">
+                    Figmark holds nothing on this order, so this is paid between you directly. It is written into the terms.
+                  </span>
+                </label>
+              )}
+              <label className="field">
+                <span>Terms</span>
+                <input value={terms} onChange={(e) => setTerms(e.target.value)}
+                  placeholder={view.holdsMoney ? 'Half back for the damage, keep the item.' : 'I will take the comment down and apologise.'} />
+              </label>
+              <div className="row">
+                <button type="submit" className="btn"
+                  disabled={busy !== null || (view.holdsMoney ? refund.trim() === ''
+                    : terms.trim().length < 4 && !(Number(refund) > 0))}>
+                  {busy === 'offer' ? 'Sending…' : 'Propose'}
+                </button>
+                <button type="button" className="btn btn--quiet" onClick={() => setOffering(false)}>Cancel</button>
+              </div>
+            </form>
+          )}
+
+          {actions.includes('decide') && deciding && <div className="card card--pad"><DecideForm view={view} onDone={onDone} /></div>}
+        </div>
+      )}
+      {error && <ErrorNotice message={error} />}
       {actions.includes('reply') && (
-        <form className="form" onSubmit={(event) => {
+        <form className="dchat__bar" onSubmit={(event) => {
           event.preventDefault();
           void run('reply', () => api.disputeReply(dispute.id, body.trim(), shots));
         }}>
-          <label className="field">
-            <span>Add to the thread</span>
-            <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={3}
-              placeholder={view.role === 'manager' ? 'Ask either of them something, or say what you need to see.' : 'Answer, or add what you have.'} />
-          </label>
-          <ScreenshotPicker value={shots} onChange={setShots} />
-          <button type="submit" className="btn" style={{ justifySelf: 'start' }}
-            disabled={busy !== null || (body.trim().length === 0 && shots.length === 0)}>
-            {busy === 'reply' ? 'Posting…' : 'Post'}
-          </button>
-        </form>
-      )}
-
-      <div className="row" style={{ flexWrap: 'wrap' }}>
-        {actions.includes('agree') && (
-          <button className="btn" disabled={busy !== null}
-            onClick={() => void (async () => {
-              const sure = await confirm({
-                title: 'Agree with this decision?',
-                body: view.holdsMoney
-                  ? 'When both of you agree, it is final and the community manager releases the held payment as decided. You will not be able to escalate it.'
-                  : 'When both of you agree, it is final. You will not be able to escalate it.',
-                action: 'Agree',
-              });
-              if (sure) await run('agree', () => api.disputeAgree(dispute.id));
-            })()}>
-            {busy === 'agree' ? 'Agreeing…' : 'Agree with the decision'}
-          </button>
-        )}
-        {actions.includes('release') && (
-          <button className="btn" disabled={busy !== null}
-            onClick={() => void (async () => {
-              const toBuyer = dispute.resolution?.refundMinor ?? 0;
-              const held = view.heldMinor ?? 0;
-              const sure = await confirm({
-                title: 'Release the held payment?',
-                body: `As agreed: ${formatMoney(toBuyer, view.currency)} to the buyer and ${formatMoney(Math.max(0, held - toBuyer), view.currency)} to the seller. Figmark pays it out through the payment gateway.`,
-                action: 'Release it',
-              });
-              if (sure) await run('release', () => api.disputeRelease(dispute.id));
-            })()}>
-            {busy === 'release' ? 'Releasing…' : 'Release the held payment as agreed'}
-          </button>
-        )}
-        {actions.includes('propose_settlement') && !offering && (
-          <button className="btn btn--ghost" onClick={() => setOffering(true)}>Propose a settlement</button>
-        )}
-        {actions.includes('escalate') && (
-          <button className="btn btn--ghost" disabled={busy !== null} onClick={() => void escalate()}>
-            {busy === 'escalate' ? 'Escalating…' : `Escalate · ${formatMoney(view.escalation.feeMinor ?? 0, view.currency)}`}
-          </button>
-        )}
-        {actions.includes('withdraw') && (
-          <button className="btn btn--quiet" disabled={busy !== null}
-            onClick={() => void (async () => {
-              const sure = await confirm({
-                title: 'Withdraw this dispute?',
-                body: `It closes now and counts for nobody. The fee you paid is not refunded${view.holdsMoney ? ', and the payment goes back on hold as it was' : ''}.`,
-                action: 'Withdraw',
-                danger: true,
-              });
-              if (sure) await run('withdraw', () => api.disputeWithdraw(dispute.id));
-            })()}>
-            {busy === 'withdraw' ? 'Withdrawing…' : 'Withdraw this'}
-          </button>
-        )}
-      </div>
-      {actions.includes('escalate') && view.escalation.by && (
-        <p className="faint" style={{ margin: 0 }}>
-          You can escalate until {formatDateOrdinal(view.escalation.by)}. If you neither agree nor escalate by then, the community manager's decision is final.
-        </p>
-      )}
-
-      {offering && (
-        <form className="form" onSubmit={(event) => {
-          event.preventDefault();
-          const minor = view.holdsMoney ? Math.round(Number(refund) * 100) : 0;
-          // Nothing held: an amount is part of the terms, paid between the two
-          // of them directly, and written so both read the same number.
-          const paid = !view.holdsMoney && view.order ? Math.round(Number(refund) * 100) : 0;
-          const written = paid > 0 ? `${formatMoney(paid, view.currency)} to be paid directly. ${terms.trim()}`.trim() : terms.trim();
-          void run('offer', () => api.disputeOffer(dispute.id, minor, written));
-        }}>
-          {view.holdsMoney && view.heldMinor !== null && (
-            <label className="field">
-              <span>Back to the buyer</span>
-              <input value={refund} onChange={(e) => setRefund(e.target.value)} inputMode="decimal"
-                placeholder={String(view.heldMinor / 100)} autoFocus />
-              <span className="field__hint">
-                Between nothing and {formatMoney(view.heldMinor, view.currency)}. Paid out through the gateway the moment it is accepted.
-              </span>
-            </label>
-          )}
-          {!view.holdsMoney && view.order && (
-            <label className="field">
-              <span>Amount to be paid (optional)</span>
-              <input value={refund} onChange={(e) => setRefund(e.target.value)} inputMode="decimal" placeholder="0" />
-              <span className="field__hint">
-                Figmark holds nothing on this order, so this is paid between you directly. It is written into the terms.
-              </span>
-            </label>
-          )}
-          <label className="field">
-            <span>Terms</span>
-            <input value={terms} onChange={(e) => setTerms(e.target.value)}
-              placeholder={view.holdsMoney ? 'Half back for the damage, keep the item.' : 'I will take the comment down and apologise.'} />
-          </label>
-          <div className="row">
-            <button type="submit" className="btn"
-              disabled={busy !== null || (view.holdsMoney ? refund.trim() === ''
-                : terms.trim().length < 4 && !(Number(refund) > 0))}>
-              {busy === 'offer' ? 'Sending…' : 'Propose'}
+          {attaching && <ScreenshotPicker value={shots} onChange={setShots} />}
+          <div className="dchat__compose">
+            <button type="button" className={`dchat__attach${attaching || shots.length > 0 ? ' is-on' : ''}`}
+              aria-label="Attach screenshots" aria-pressed={attaching} onClick={() => setAttaching((on) => !on)}>📎</button>
+            <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={1} aria-label="Message"
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) event.currentTarget.form?.requestSubmit();
+              }}
+              placeholder={view.role === 'manager' ? 'Message both of them…' : 'Message the group…'} />
+            <button type="submit" className="dchat__send" aria-label="Send"
+              disabled={busy !== null || (body.trim().length === 0 && shots.length === 0)}>
+              {busy === 'reply' ? '…' : '➤'}
             </button>
-            <button type="button" className="btn btn--quiet" onClick={() => setOffering(false)}>Cancel</button>
           </div>
         </form>
       )}
-
-      {actions.includes('decide') && <DecideForm view={view} onDone={onDone} />}
-
-      {error && <ErrorNotice message={error} />}
-    </div>
+    </>
   );
 }
 
