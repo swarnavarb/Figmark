@@ -9,6 +9,7 @@ import {
 } from '@shared/profit';
 import type { ItemCostSheet } from '@shared/profit';
 import { ApiRequestError, api, type BookLot, type BookRow, type CostsResponse, type SheetItem } from '../api';
+import { CalcIcon } from '../components/CalcIcon';
 import { ItemCostDialog } from '../components/ItemCostDialog';
 import { orderCode } from '../components/OrderItems';
 import { formatMoney } from '../format';
@@ -1100,14 +1101,22 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
                       )}
                       <tr className={picked ? 'is-picked' : undefined}>
                         <td className="pbook__item">
-                          {split && (
-                            <input type="checkbox" className="pbook__pick" checked={picked} aria-label={`Include ${row.itemName}`}
-                              onChange={() => setSplit({
-                                ...split,
-                                picked: picked ? split.picked.filter((id) => id !== row.rowId) : [...split.picked, row.rowId],
-                              })} />
-                          )}
-                          <Link to={`/listing/${row.listingId}`} title={row.itemName}>{row.itemName}</Link>
+                          <div className="pbook__itemname">
+                            {split && (
+                              <input type="checkbox" className="pbook__pick" checked={picked} aria-label={`Include ${row.itemName}`}
+                                onChange={() => setSplit({
+                                  ...split,
+                                  picked: picked ? split.picked.filter((id) => id !== row.rowId) : [...split.picked, row.rowId],
+                                })} />
+                            )}
+                            <Link to={`/listing/${row.listingId}`} title={row.itemName}>{row.itemName}</Link>
+                            {costed(row) && !split && (
+                              <button type="button" className="pbook__costs" title="What it cost you"
+                                aria-label={`What ${row.itemName} cost you`} onClick={() => setCosting(row)}>
+                                <CalcIcon size={15} />
+                              </button>
+                            )}
+                          </div>
                           {mixed && <small className="pbook__calc">{sourceNames.get(row.rowId)}</small>}
                           {!costed(row) && !split && (
                             <button type="button" className="pbook__addcost" title="Add what this item cost you"
