@@ -60,7 +60,7 @@ export function ItemCostDialog({ listingId, title, priceMinor, sheet, shop, note
     <Modal title={had ? 'What it cost you' : 'Add what it cost you'} layout="panel" onClose={onClose}>
       <div className="stack">
         <p className="faint" style={{ margin: 0 }}>
-          <b>{title}</b> - {note ?? 'per unit, as when listing it. Every order of this item counts these costs, unless the profit book has its own for that order.'}
+          <b>{title}</b> - {note ?? 'per item, as when listing it. Every order of this item counts these costs, unless the profit book has its own for that order.'}
         </p>
         <CostSheetField value={draft} onChange={setDraft} sellingPriceMinor={priceMinor} shop={shop} collapsible={false} />
         {failed && <ErrorNotice message={failed} />}

@@ -100,7 +100,7 @@ function CostSheetOpen({ value, onChange, sellingPriceMinor, shop, collapsible =
         </span>
         <small>
           {steps.length
-            ? `${formatMoney(total)} per unit · ${steps.length} step${steps.length === 1 ? '' : 's'} saved`
+            ? `${formatMoney(total)} per item · ${steps.length} step${steps.length === 1 ? '' : 's'} saved`
             : 'Tracks real profit per lot, item and customer'}
         </small>
       </div>
@@ -110,11 +110,11 @@ function CostSheetOpen({ value, onChange, sellingPriceMinor, shop, collapsible =
   return (
     <div className="costfield stack">
       <div className="costfield__head">
-        <b><CalcIcon /> Costs per unit <span className="probadge">PRO</span></b>
+        <b><CalcIcon /> Costs per item <span className="probadge">PRO</span></b>
         <span className="costfield__headtools">
           <InfoTip label="What adding a cost means">
             <div className="costfield__help">
-              <p>Add what one piece of this item cost you, so Figmark can show your real profit: selling price minus cost.</p>
+              <p>Add what one of this item cost you, so Figmark can show your real profit: selling price minus cost.</p>
               <p><b>Calculator (recommended)</b> - set one up once with your item price, shipping, exchange rates and fees, and use it for every item. It works the costs out for you, then saves them on this item. If your rates change later, tap <b>Refill</b> to update them.</p>
               <p><b>Add another cost</b> - type an amount yourself, in rupees, for anything extra on this item, like a repair or special packaging. Or type all the costs yourself if you don’t use a calculator.</p>
               <p>After you save, every order of this item uses these costs.</p>
@@ -170,7 +170,7 @@ function CostSheetOpen({ value, onChange, sellingPriceMinor, shop, collapsible =
           </Select>
           <label className="pc__stepamt">
             <span>₹</span>
-            <input type="number" inputMode="decimal" min={0} step={0.01} aria-label="Amount per unit"
+            <input type="number" inputMode="decimal" min={0} step={0.01} aria-label="Amount per item"
               value={step.amountMinor ? step.amountMinor / 100 : ''} placeholder="0"
               onChange={(e) => change(at, { amountMinor: Math.round((Number(e.target.value) || 0) * 100) })} />
           </label>
@@ -191,7 +191,7 @@ function CostSheetOpen({ value, onChange, sellingPriceMinor, shop, collapsible =
       )}
       {steps.length > 0 && (
         <>
-          <div className="pc__line pc__line--total"><span>Cost per unit</span><span>{formatMoney(total)}</span></div>
+          <div className="pc__line pc__line--total"><span>Cost per item</span><span>{formatMoney(total)}</span></div>
           {sellingPriceMinor > 0 && (
             <div className={`pc__line pc__line--total${profit < 0 ? ' is-loss' : ''}`}>
               <span>Profit at {formatMoney(sellingPriceMinor)}</span>
@@ -233,8 +233,8 @@ export function CalcInputs({ template, input, onChange, withSelling = false, sho
     <>
       <div className="costfield__fill">
         {num(`Price abroad (${symbolOf(template.currency).trim()} ${template.currency})`, input.itemPrice, (itemPrice) => ({ itemPrice }))}
-        {num('Units in this order', input.quantity, (quantity) => ({ quantity: Math.max(1, Math.round(quantity)) }), 1)}
-        {num('Weight per unit (kg)', input.weightKg, (weightKg) => ({ weightKg }), 0.05)}
+        {num('Items in this order', input.quantity, (quantity) => ({ quantity: Math.max(1, Math.round(quantity)) }), 1)}
+        {num('Weight per item (kg)', input.weightKg, (weightKg) => ({ weightKg }), 0.05)}
         {withSelling && num('Selling price (₹ each)', input.sellingPrice, (sellingPrice) => ({ sellingPrice }))}
       </div>
       {sized && (
@@ -323,7 +323,7 @@ export function CalcLines({ template, input, result }: { template: ProfitTemplat
           </div>
         );
       })}
-      <div className="pc__line pc__line--total"><span>Landed cost per unit</span><span>{rupees(result.landed)}</span></div>
+      <div className="pc__line pc__line--total"><span>Landed cost per item</span><span>{rupees(result.landed)}</span></div>
     </div>
   );
 }
