@@ -477,10 +477,13 @@ function DisputeActions({ view, onDone }: { view: DisputeView; onDone: () => Pro
     if (sure) await run('escalate', () => api.disputeEscalate(dispute.id));
   }
 
-  const panels = actions.some((action) => action !== 'reply');
+  const panels = actions.some((action) => action !== 'reply' && action !== 'close_order' && action !== 'take_down');
   return (
     <>
       {dialog}
+      {(actions.includes('close_order') || actions.includes('take_down')) && (
+        <NextStep view={view} busy={busy} onRun={run} confirm={confirm} />
+      )}
       {panels && (
         <div className="stack" style={{ marginTop: 16 }}>
           <div className="dchat__actions">
@@ -512,19 +515,6 @@ function DisputeActions({ view, onDone }: { view: DisputeView; onDone: () => Pro
                   if (sure) await run('release', () => api.disputeRelease(dispute.id));
                 })()}>
                 {busy === 'release' ? 'Releasing…' : 'Release the held payment as agreed'}
-              </button>
-            )}
-            {actions.includes('close_order') && (
-              <button className="btn btn--sm" disabled={busy !== null}
-                onClick={() => void (async () => {
-                  const sure = await confirm({
-                    title: 'Close this order?',
-                    body: 'Neither side can do anything more on it. It moves no money - held money is still released as the result says. If the dispute is escalated, the order opens again automatically.',
-                    action: 'Close the order',
-                  });
-                  if (sure) await run('close_order', () => api.disputeCloseOrder(dispute.id));
-                })()}>
-                {busy === 'close_order' ? 'Closing…' : '🔒 Close the order'}
               </button>
             )}
             {actions.includes('propose_settlement') && (
@@ -620,6 +610,11 @@ function DisputeActions({ view, onDone }: { view: DisputeView; onDone: () => Pro
         </div>
       )}
       {error && <ErrorNotice message={error} />}
+      {!actions.includes('reply') && dispute.status === 'decided' && (
+        <p className="dchat__closed" role="status">
+          🔒 The chat closed when the decision was recorded. It opens again if the dispute is escalated.
+        </p>
+      )}
       {actions.includes('reply') && (
         <form className="dchat__bar" onSubmit={(event) => {
           event.preventDefault();
@@ -646,6 +641,70 @@ function DisputeActions({ view, onDone }: { view: DisputeView; onDone: () => Pro
 }
 
 /**
+ * What the manager does once they have decided: close the order, or take the
+ * disputed review, comment or post down. Their decision stands until it is
+ * escalated, so this is said as the next step, not tucked among the rest.
+ */
+function NextStep({ view, busy, onRun, confirm }: {
+  view: DisputeView;
+  busy: string | null;
+  onRun: (name: string, fn: () => Promise<unknown>) => Promise<void>;
+  confirm: ReturnType<typeof useConfirm>['confirm'];
+}) {
+  const { dispute, actions } = view;
+  const what = dispute.subjectRef ? DISPUTE_SUBJECT_LABELS[dispute.subjectRef.type].toLowerCase() : '';
+  const final = Boolean(dispute.resolvedAt);
+  return (
+    <section className="dnext" aria-label="Your next step">
+      <span className="dnext__kicker">Your next step</span>
+      {actions.includes('close_order') && (
+        <>
+          <b className="dnext__title">Close the order</b>
+          <p className="dnext__body">
+            {final ? 'The result is final.' : 'Your decision stands until it is escalated.'} Closing completes the order for
+            both sides{final ? '' : ' - it reopens on its own if the dispute is escalated'}. It moves no money: held money is
+            still released as the result says.
+          </p>
+          <button className="btn dnext__go" disabled={busy !== null}
+            onClick={() => void (async () => {
+              const sure = await confirm({
+                title: 'Close this order?',
+                body: `It is marked complete for both sides, and its lot can complete too. Neither of them can do anything more on it${final ? '' : ' unless the dispute is escalated, which reopens it'}.`,
+                action: 'Close the order',
+              });
+              if (sure) await onRun('close_order', () => api.disputeCloseOrder(dispute.id));
+            })()}>
+            {busy === 'close_order' ? 'Closing…' : '🔒 Close the order'}
+          </button>
+        </>
+      )}
+      {actions.includes('take_down') && (
+        <>
+          <b className="dnext__title">Take the {what} down</b>
+          <p className="dnext__body">
+            {final
+              ? 'The result went against whoever wrote it. Taking it down removes it for good.'
+              : `Your decision went against whoever wrote it. It stays down unless the dispute is escalated. Leave it, and it goes back up with today's date once the result is final.`}
+          </p>
+          <button className="btn dnext__go" disabled={busy !== null}
+            onClick={() => void (async () => {
+              const sure = await confirm({
+                title: `Take the ${what} down?`,
+                body: final ? 'It is removed for good.' : 'It stays hidden from everybody. If the dispute is escalated it goes back under review.',
+                action: 'Take it down',
+                danger: true,
+              });
+              if (sure) await onRun('take_down', () => api.disputeTakeDown(dispute.id));
+            })()}>
+            {busy === 'take_down' ? 'Taking it down…' : `🗑 Take the ${what} down`}
+          </button>
+        </>
+      )}
+    </section>
+  );
+}
+
+/**
  * The community manager's decision: in whose favour, why, and what they ask
  * Figmark to do about the losing side's profile or shop page if it stands.
  *
@@ -667,9 +726,6 @@ function DecideForm({ view, onDone }: { view: DisputeView; onDone: () => Promise
   const loserId = favour === 'raiser' ? parties.respondent.id : favour === 'respondent' ? parties.raiser.id : '';
   const loser: Party = favour === 'raiser' ? parties.respondent : parties.raiser;
   const loserName = loser.plain ?? loser.name;
-  // Content can only come down if it is the loser's own.
-  const canRemove = Boolean(dispute.subjectRef && dispute.subjectRef.type !== 'user' && dispute.subjectRef.ownerId === loserId);
-  const what = dispute.subjectRef ? DISPUTE_SUBJECT_LABELS[dispute.subjectRef.type].toLowerCase() : '';
 
   function choose(next: 'raiser' | 'respondent') {
     setFavour(next);
@@ -744,20 +800,6 @@ function DecideForm({ view, onDone }: { view: DisputeView; onDone: () => Promise
             placeholder="Leave empty for all or nothing" />
           <span className="field__hint">Up to {formatMoney(view.heldMinor, view.currency)}. Released when the result is final.</span>
         </label>
-      )}
-
-      {favour && canRemove && (
-        <fieldset className="decide__sanctions">
-          <legend>The {what}</legend>
-          <label className="decide__check">
-            <input type="checkbox" checked={subjectTakenDown({ sanctions: Object.values(picked) as DisputeSanction[] })}
-              onChange={() => toggle('remove_content')} />
-            Take it down
-          </label>
-          <p className="faint" style={{ margin: 0 }}>
-            Your call, carried out when the result is final. Left unticked, it goes back up with today's date.
-          </p>
-        </fieldset>
       )}
 
       {favour && (

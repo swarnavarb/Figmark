@@ -354,9 +354,9 @@ export function actionsFor(
  * otherwise a seller could finish an order, and earn standing from it, alone.
  */
 export function awaitingBuyerConfirm(
-  order: Pick<Order, 'hold'> & Partial<Pick<Order, 'receivedAt' | 'trustCountedAt'>>,
+  order: Pick<Order, 'hold'> & Partial<Pick<Order, 'receivedAt' | 'trustCountedAt' | 'managerClosure'>>,
 ): boolean {
-  return order.hold.state === 'none' && !order.receivedAt && !order.trustCountedAt;
+  return order.hold.state === 'none' && !order.receivedAt && !order.trustCountedAt && !order.managerClosure;
 }
 
 /**
@@ -366,9 +366,10 @@ export function awaitingBuyerConfirm(
  * not on the seller's Completed list, and its lot is not a completed lot.
  */
 export function buyerSettled(
-  order: Pick<Order, 'hold'> & Partial<Pick<Order, 'receivedAt' | 'trustCountedAt'>>,
+  order: Pick<Order, 'hold'> & Partial<Pick<Order, 'receivedAt' | 'trustCountedAt' | 'managerClosure'>>,
 ): boolean {
-  return Boolean(order.receivedAt) || Boolean(order.trustCountedAt)
+  // Closed by the community manager: their decision stands until escalated.
+  return Boolean(order.managerClosure) || Boolean(order.receivedAt) || Boolean(order.trustCountedAt)
     || order.hold.state === 'released' || order.hold.state === 'refunded';
 }
 
