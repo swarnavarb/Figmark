@@ -53,6 +53,8 @@ export interface StatusFacts {
   reversalDisputed?: boolean;
   /** The seller closed it delivered but unpaid, and why. */
   closure?: { reason: string; owedMinor: number } | null;
+  /** Closed by the community manager on its dispute; reopens if the dispute is escalated. */
+  managerClosure?: { round: number; byName: string } | null;
   /** Cancelled, and the seller is keeping the money as credit instead of reversing it. */
   keptCreditMinor?: number;
   /**
@@ -84,6 +86,7 @@ export function factsFromOrder(order: Order, actions: readonly OrderAction[]): S
     reversalAnswer: order.reversal?.buyerResponse ?? null,
     reversalDisputed: Boolean(order.reversal?.disputeRaisedAt),
     closure: order.closure ?? null,
+    managerClosure: order.managerClosure ?? null,
     keptCreditMinor: keptCreditMinor(order),
   };
 }
@@ -95,6 +98,12 @@ function courierLine(shipment: OrderShipment | null): string | undefined {
 
 /** The way it ended, when it did not end with the buyer holding it. */
 function stopped(f: StatusFacts, side: 'buyer' | 'seller'): StatusLine | null {
+  if (f.managerClosure) {
+    return {
+      tone: 'quiet', icon: '🔒', title: 'Closed by the community manager',
+      note: `${f.managerClosure.byName} closed it after the round ${f.managerClosure.round} decision. It reopens if the dispute is escalated.`,
+    };
+  }
   switch (f.status) {
     case 'rejected':
       return side === 'buyer'

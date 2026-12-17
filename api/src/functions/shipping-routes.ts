@@ -146,7 +146,7 @@ async function orderShipTo(request: HttpRequest, _context: InvocationContext) {
   const order = await repository.getOrder(request.params.id ?? '');
   if (!order) return error(404, 'not_found', 'No such order.');
   if (order.buyerId !== person.id) return error(403, 'forbidden', 'Only the buyer chooses where an order goes.');
-  if (isStopped(order.status)) return error(409, 'closed', 'This order is closed.');
+  if (isStopped(order.status) || order.managerClosure) return error(409, 'closed', 'This order is closed.');
   if (order.checkpoints?.dispatched || order.checkpoints?.delivered || order.completedAt || order.shipment?.awb) {
     return error(409, 'dispatched', 'This order has already been dispatched, so its address cannot change. Message the shop.');
   }
@@ -199,7 +199,7 @@ async function addressCheck(request: HttpRequest, _context: InvocationContext) {
     if (order.sellerId !== person.id && !(shop && can(shop, person.id, 'lots'))) {
       return error(403, 'forbidden', 'Only the shop can ask about the address.');
     }
-    if (order.placedAt === null || isStopped(order.status)) return error(409, 'closed', 'This order is not open.');
+    if (order.placedAt === null || isStopped(order.status) || order.managerClosure) return error(409, 'closed', 'This order is not open.');
     const opensAt = addressAskOpensAt(order.addressCheck);
     if (opensAt) return askedAlready(order.addressCheck!.askedAt, opensAt);
     const saved = await repository.updateOrder({ ...order, addressCheck: { askedAt: now, askedBy: person.id, confirmedAt: null }, updatedAt: now });
