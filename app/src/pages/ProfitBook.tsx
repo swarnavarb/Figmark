@@ -1102,7 +1102,7 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
                           {mixed && <small className="pbook__calc">{sourceNames.get(row.rowId)}</small>}
                           {!costed(row) && !split && (
                             <button type="button" className="pbook__addcost" title="Add what this item cost you"
-                              onClick={() => (row.pieceId ? setEditing({ rowId: row.rowId, column: ITEM_PRICE }) : setCosting(row))}>
+                              onClick={() => setCosting(row)}>
                               ＋ Add cost
                             </button>
                           )}
@@ -1189,7 +1189,21 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
         );
       })}
 
-      {costing && (
+      {costing?.pieceId && (
+        // One piece of an order of several: its costs are that order line's own, never the item's.
+        <ItemCostDialog listingId={costing.listingId} title={costing.itemName}
+          priceMinor={costing.orderUnitPriceMinor} shop={shop}
+          sheet={{ templateId: costing.templateId, templateName: costing.templateName, steps: costing.steps }}
+          note="one piece of this order. These costs count for this piece only."
+          onClose={() => setCosting(null)}
+          onSave={(draft) => commit(`costs for ${costing.itemName}`, [{
+            before: costing,
+            after: { ...costing, steps: draft?.steps ?? [], own: Boolean(draft), templateId: draft?.templateId ?? null, templateName: draft?.templateName ?? null },
+            steps: draft?.steps ?? null,
+          }])}
+          onSaved={() => setCosting(null)} />
+      )}
+      {costing && !costing.pieceId && (
         <ItemCostDialog listingId={costing.listingId} title={costing.itemName}
           priceMinor={costingSheet?.priceMinor ?? costing.orderUnitPriceMinor} sheet={costingSheet?.sheet} shop={shop}
           onClose={() => setCosting(null)}
