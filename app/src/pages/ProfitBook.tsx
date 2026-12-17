@@ -1,5 +1,5 @@
 import { lotTag } from '@shared/routes';
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { SkelCards } from '../components/PageSkeletons';
 import { Link } from 'react-router-dom';
 import {
@@ -468,6 +468,53 @@ function derive(row: BookRow, source: Source): BookRow {
   return steps === row.steps ? row : { ...row, steps };
 }
 
+/** How wide the item column is dragged, kept in this browser only. */
+const ITEM_WIDTH_KEY = 'figmark.pbook.itemWidth';
+const ITEM_WIDTH = { start: 148, min: 96, max: 360 };
+const fitItemWidth = (width: number) => Math.round(Math.min(ITEM_WIDTH.max, Math.max(ITEM_WIDTH.min, width)));
+function readItemWidth(): number {
+  try {
+    const saved = Number(window.localStorage.getItem(ITEM_WIDTH_KEY));
+    return saved ? fitItemWidth(saved) : ITEM_WIDTH.start;
+  } catch {
+    return ITEM_WIDTH.start;
+  }
+}
+
+/**
+ * The line on the item column's right edge: drag it (mouse or finger) to widen
+ * or narrow the column on every sheet; arrow keys nudge it, a double tap resets it.
+ */
+function ItemWidthHandle({ width, onWidth, row = false }: { width: number; onWidth: (width: number) => void; row?: boolean }) {
+  const drag = useRef<{ x: number; width: number } | null>(null);
+  return (
+    // The header's handle is the one keyboards and screen readers get; each row's is a grip for the pointer only.
+    <span className={`pbook__resize${row ? ' pbook__resize--row' : ''}`} {...(row ? { 'aria-hidden': true } : {
+      role: 'separator', 'aria-orientation': 'vertical' as const, 'aria-label': 'Item column width',
+      'aria-valuenow': width, 'aria-valuemin': ITEM_WIDTH.min, 'aria-valuemax': ITEM_WIDTH.max, tabIndex: 0,
+    })}
+      title="Drag to resize · double-tap to reset"
+      onPointerDown={(event) => {
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag.current = { x: event.clientX, width };
+      }}
+      onPointerMove={(event) => {
+        if (drag.current) onWidth(fitItemWidth(drag.current.width + event.clientX - drag.current.x));
+      }}
+      onPointerUp={() => { drag.current = null; }}
+      onPointerCancel={() => { drag.current = null; }}
+      onDoubleClick={() => onWidth(ITEM_WIDTH.start)}
+      onKeyDown={(event) => {
+        const step = event.shiftKey ? 40 : 10;
+        if (event.key === 'ArrowLeft') onWidth(fitItemWidth(width - step));
+        else if (event.key === 'ArrowRight') onWidth(fitItemWidth(width + step));
+        else return;
+        event.preventDefault();
+      }} />
+  );
+}
+
 /** Which columns are folded away, kept in this browser only. */
 const HIDDEN_KEY = 'figmark.pbook.hidden';
 function readHidden(): string[] {
@@ -564,6 +611,7 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
 }) {
   const [extra, setExtra] = useState<Column[]>([]);
   const [hidden, setHidden] = useState<string[]>(readHidden);
+  const [itemWidth, setItemWidth] = useState(readItemWidth);
   const [history, setHistory] = useState<Undo[]>([]);
   const [adding, setAdding] = useState<string | null>(null);
   // Deleting a column with costs in it asks once, on the button itself.
@@ -603,6 +651,14 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
       // Private window: the columns fold for this visit only.
     }
   }, [hidden]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(ITEM_WIDTH_KEY, String(itemWidth));
+    } catch {
+      // Private window: the width holds for this visit only.
+    }
+  }, [itemWidth]);
 
   // The calculator's own sums, for a cost that has none yet.
   useEffect(() => {
@@ -912,7 +968,7 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
   };
 
   return (
-    <div className="stack">
+    <div className="stack" style={{ '--pbook-item-w': `${itemWidth}px` } as CSSProperties}>
       {/* Kept in sight while the sheet scrolls: a refused cell is usually far below the top. */}
       {failed && <div className="pbook__failed"><ErrorNotice message={failed} /></div>}
 
@@ -1049,7 +1105,7 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
               <table className="pbook__table">
                 <thead>
                   <tr>
-                    <th className="pbook__item">Item</th>
+                    <th className="pbook__item">Item<ItemWidthHandle width={itemWidth} onWidth={setItemWidth} /></th>
                     <th>Qty</th>
                     <th>Selling price</th>
                     {groupParts.map((part) => (
@@ -1117,6 +1173,7 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
                               </button>
                             )}
                           </div>
+                          <ItemWidthHandle width={itemWidth} onWidth={setItemWidth} row />
                           {mixed && <small className="pbook__calc">{sourceNames.get(row.rowId)}</small>}
                           {!costed(row) && !split && (
                             <button type="button" className="pbook__addcost" title="Add what this item cost you"
