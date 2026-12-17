@@ -12,14 +12,22 @@ import { ErrorNotice, Modal } from './ui';
  *
  * Saved here, the costs are the item's: every order of it that has no costs of
  * its own in the profit book counts them from now on.
+ *
+ * With `onSave`, the caller keeps the costs somewhere else instead - one piece
+ * of an order of several, whose costs are that order line's own - and `note`
+ * says so in place of the line about every order of the item.
  */
-export function ItemCostDialog({ listingId, title, priceMinor, sheet, shop, onClose, onSaved }: {
+export function ItemCostDialog({ listingId, title, priceMinor, sheet, shop, note, onSave, onClose, onSaved }: {
   listingId: string;
   title: string;
   /** Percentages of the selling price, and the profit line, are worked out at this price. */
   priceMinor: number;
   sheet: ItemCostSheet | CostSheetDraft | null | undefined;
   shop?: string;
+  /** In place of "Every order of this item counts these costs…". */
+  note?: string;
+  /** Saves the draft somewhere other than the item; the dialog closes when it settles. */
+  onSave?: (draft: CostSheetDraft | null) => Promise<void>;
   onClose: () => void;
   onSaved: (sheet: ItemCostSheet | null) => void;
 }) {
@@ -35,6 +43,11 @@ export function ItemCostDialog({ listingId, title, priceMinor, sheet, shop, onCl
     setBusy(true);
     setFailed(null);
     try {
+      if (onSave) {
+        await onSave(draft);
+        onClose();
+        return;
+      }
       const saved = await api.saveCostSheet(listingId, draft, shop);
       onSaved(saved.sheet);
     } catch (err) {
@@ -47,8 +60,7 @@ export function ItemCostDialog({ listingId, title, priceMinor, sheet, shop, onCl
     <Modal title={had ? 'What it cost you' : 'Add what it cost you'} layout="panel" onClose={onClose}>
       <div className="stack">
         <p className="faint" style={{ margin: 0 }}>
-          <b>{title}</b> - per unit, as when listing it. Every order of this item counts these costs, unless
-          the profit book has its own for that order.
+          <b>{title}</b> - {note ?? 'per unit, as when listing it. Every order of this item counts these costs, unless the profit book has its own for that order.'}
         </p>
         <CostSheetField value={draft} onChange={setDraft} sellingPriceMinor={priceMinor} shop={shop} collapsible={false} />
         {failed && <ErrorNotice message={failed} />}
