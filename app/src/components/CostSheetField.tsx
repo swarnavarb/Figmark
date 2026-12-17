@@ -32,6 +32,7 @@ export interface CostSheetDraft {
 
 let stepCounter = 0;
 const newStepId = () => `own_${Date.now().toString(36)}_${(stepCounter += 1)}`;
+const newStep = (label: string, stage: CostStage): CostStep => ({ id: newStepId(), label, stage, amountMinor: 0 });
 
 export function CostSheetField({ value, onChange, sellingPriceMinor, shop, collapsible = true }: {
   value: CostSheetDraft | null;
@@ -114,8 +115,8 @@ function CostSheetOpen({ value, onChange, sellingPriceMinor, shop, collapsible =
           <InfoTip label="What adding a cost means">
             <div className="costfield__help">
               <p>Add what one piece of this item cost you, so Figmark can show your real profit: selling price minus cost.</p>
-              <p><b>Add fixed costs</b> - type the amounts yourself, in rupees, like ₹1,200 for the item and ₹150 for shipping. They are for this item only and stay the same until you change them.</p>
-              <p><b>Add calculator</b> - set up a calculator once and use it for any item. It works the costs out for you from the item’s price, weight, exchange rates and percentages, so they change with those numbers.</p>
+              <p><b>Calculator (recommended)</b> - set one up once with your item price, shipping, exchange rates and fees, and use it for every item. It works the costs out for you, then saves them on this item. If your rates change later, tap <b>Refill</b> to update them.</p>
+              <p><b>Add another cost</b> - type an amount yourself, in rupees, for anything extra on this item, like a repair or special packaging. Or type all the costs yourself if you don’t use a calculator.</p>
               <p>After you save, every order of this item uses these costs.</p>
             </div>
           </InfoTip>
@@ -136,16 +137,30 @@ function CostSheetOpen({ value, onChange, sellingPriceMinor, shop, collapsible =
               <CalcInputs template={template} input={input} onChange={setInput} shop={shop} />
               {preview && <CalcLines template={template} input={input} result={preview} />}
               <button type="button" className="btn btn--sm" style={{ justifySelf: 'start' }} onClick={fill}>
-                {steps.length ? 'Refill the steps' : 'Use these as the steps'}
+                {steps.length ? 'Refill with these costs' : 'Use these costs'}
               </button>
             </>
           )}
         </div>
+      ) : steps.length === 0 ? (
+        <div className="costfield__start stack">
+          <b>Work out costs with a calculator <span className="costfield__rec">Recommended</span></b>
+          <p className="faint">Set it up once with your item price, shipping, exchange rate and fees. Then every item fills in its costs for you.</p>
+          <Link to="/shop?tab=calculator" state={shop ? { store: shop } : undefined} className="btn btn--sm" style={{ justifySelf: 'start' }}>
+            Set up a calculator
+          </Link>
+          <p className="faint costfield__manual">
+            Just this one item?{' '}
+            <button type="button" className="textlink" onClick={() => setSteps([newStep('Item cost', 'buying')])}>Type the costs yourself</button>
+          </p>
+        </div>
       ) : (
-        <p className="faint">No calculators yet. Add a calculator to work out costs for you, or add fixed costs yourself.</p>
+        <span className="field__hint">
+          Tip: <Link className="textlink" to="/shop?tab=calculator" state={shop ? { store: shop } : undefined}>set up a calculator</Link> to work these out for you on every item.
+        </span>
       )}
 
-      {value?.templateName && <span className="field__hint">From “{value.templateName}”. Every step below is this item's own.</span>}
+      {value?.templateName && <span className="field__hint">Filled from “{value.templateName}” and saved on this item. If your rates change, tap Refill to update.</span>}
       {steps.map((step, at) => (
         <div key={step.id} className="pc__steprow">
           <span className={`pc__dot pc__dot--${STAGE_TONES[step.stage]}`} />
@@ -163,19 +178,17 @@ function CostSheetOpen({ value, onChange, sellingPriceMinor, shop, collapsible =
             onClick={() => setSteps(steps.filter((_, index) => index !== at))}>✕</button>
         </div>
       ))}
-      <div className="costfield__row costfield__adds">
-        <button type="button" className="btn btn--ghost btn--sm"
-          onClick={() => setSteps([...steps, { id: newStepId(), label: 'Other cost', stage: 'selling', amountMinor: 0 }])}>
-          ＋ Add fixed costs
-        </button>
-        <span className="faint">or</span>
-        <Link to="/shop?tab=calculator" state={shop ? { store: shop } : undefined} className="btn btn--ghost btn--sm">
-          ＋ Add calculator
-        </Link>
-        {steps.length > 0 && (
-          <button type="button" className="btn btn--quiet btn--sm" onClick={() => onChange(null)}>Remove all costs</button>
-        )}
-      </div>
+      {(steps.length > 0 || (templates?.length ?? 0) > 0) && (
+        <div className="costfield__row costfield__adds">
+          <button type="button" className="btn btn--ghost btn--sm"
+            onClick={() => setSteps([...steps, newStep(steps.length ? 'Other cost' : 'Item cost', steps.length ? 'selling' : 'buying')])}>
+            ＋ Add another cost
+          </button>
+          {steps.length > 0 && (
+            <button type="button" className="btn btn--quiet btn--sm" onClick={() => onChange(null)}>Remove all costs</button>
+          )}
+        </div>
+      )}
       {steps.length > 0 && (
         <>
           <div className="pc__line pc__line--total"><span>Cost per unit</span><span>{formatMoney(total)}</span></div>
