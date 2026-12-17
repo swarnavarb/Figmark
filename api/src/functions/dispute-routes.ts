@@ -10,7 +10,7 @@ import {
   holdsMoney, inDays, isClosed, isParty, offerFromManager, reasonsFor, roundsOf, standingDecision, subjectPartition,
 } from '../../../shared/disputes.js';
 import { REASON_MIN, REPORT_TARGETS, type ReportTarget } from '../../../shared/moderation.js';
-import { actionsFor, sideOf } from '../../../shared/orders.js';
+import { actionsFor, isStopped, sideOf } from '../../../shared/orders.js';
 import { personRef, sellerRef } from '../../../shared/parties.js';
 import { roundFeeMinor } from '../../../shared/settings.js';
 import { getAuthService } from '../auth/index.js';
@@ -19,7 +19,7 @@ import { getRepository } from '../data/index.js';
 import { countCompleted, dropFromCollection } from '../delivery.js';
 import {
   Refusal, activeAlert, activeNotices, availableManagers, bringReleaseUpToDate, bringUpToDate, chargeFee, favouredName, finalizeDecided,
-  commit, holdSubject, isManager, loadLedger, settleSubject, managerName, newRound, openCaseCount, orderOf, payoutRef, personName, pickManager,
+  commit, holdSubject, isManager, loadLedger, settleSubject, takeDownSubject, managerName, newRound, openCaseCount, orderOf, payoutRef, personName, pickManager,
   pickManagerFor, recordSettled, releaseOrderFromDispute,
 } from '../community.js';
 import { rupees } from '../../../shared/payments.js';
@@ -668,7 +668,9 @@ async function reply(request: HttpRequest, _context: InvocationContext) {
   if (!body) return error(400, 'invalid_body', 'Request body must be JSON.');
 
   if (!communityActionsFor(dispute, user.id).includes('reply')) {
-    return error(409, 'closed', isClosed(dispute) ? 'This dispute is settled.' : 'Only the two parties and the manager deciding it can write here.');
+    return error(409, 'closed', isClosed(dispute) ? 'This dispute is settled.'
+      : dispute.status === 'decided' ? 'The chat closed when the decision was recorded. It opens again if the dispute is escalated.'
+      : 'Only the two parties and the manager deciding it can write here.');
   }
 
   const text = body.body?.trim();
@@ -1095,14 +1097,25 @@ async function escalate(request: HttpRequest, _context: InvocationContext) {
     currency: order?.currency ?? 'INR', reference: dispute.id, managerId: manager.id,
   }, settings);
   round.payment = payment;
+  // A post taken down on the last decision is under review again: still hidden.
+  if (dispute.subjectState === 'taken_down') {
+    dispute.subjectState = 'hidden';
+  }
   const saved = await commit(repository, dispute);
 
   // The decision it was closed on is being heard again: the order is open again.
   if (order?.managerClosure?.disputeId === dispute.id) {
     const fresh = (await repository.getOrder(order.id)) ?? order;
+    const before = fresh.managerClosure?.before;
+    if (before) {
+      fresh.status = before.status;
+      fresh.stage = before.stage;
+      fresh.completedAt = before.completedAt;
+      fresh.checkpoints = { ...(fresh.checkpoints ?? {}), delivered: before.delivered };
+    }
     fresh.managerClosure = null;
     fresh.updatedAt = now;
-    note(fresh, `Reopened: the dispute was escalated to round ${n}.`, 'system');
+    note(fresh, `Reopened: the dispute was escalated to round ${n}, so the community manager's closing no longer stands.`, 'system');
     await repository.updateOrder(fresh);
     await notify(repository, [fresh.buyerId, fresh.sellerId], {
       kind: 'dispute_escalated', title: 'An order is open again',
@@ -1145,13 +1158,28 @@ async function closeOrder(request: HttpRequest, _context: InvocationContext) {
       ? 'This order is already closed.'
       : 'Only the community manager who made the latest decision can close the order, once they have decided.');
   }
+  if (isStopped(order.status) && order.status !== 'dispute_raised') {
+    return error(409, 'cannot_close', 'This order has already ended.');
+  }
   const round = [...roundsOf(dispute)].reverse().find((entry) => entry.decision)!;
   const now = new Date().toISOString();
   const fresh = (await repository.getOrder(order.id)) ?? order;
   if (fresh.managerClosure) return error(409, 'cannot_close', 'This order is already closed.');
-  fresh.managerClosure = { disputeId: dispute.id, round: round.n, at: now, by: user.id, byName: round.managerName };
+  // The decision stands until it is escalated, so the order is finished:
+  // delivered and settled, and its lot can complete. Where it stood is kept,
+  // so an escalation can put it back.
+  fresh.managerClosure = {
+    disputeId: dispute.id, round: round.n, at: now, by: user.id, byName: round.managerName,
+    before: { status: fresh.status, stage: fresh.stage, completedAt: fresh.completedAt, delivered: fresh.checkpoints?.delivered ?? null },
+  };
+  if (!isStopped(fresh.status)) {
+    fresh.status = 'delivered';
+    fresh.stage = 'delivered';
+    fresh.completedAt = fresh.completedAt ?? now;
+    fresh.checkpoints = { ...(fresh.checkpoints ?? {}), delivered: fresh.checkpoints?.delivered ?? now };
+  }
   fresh.updatedAt = now;
-  note(fresh, `Closed by community manager ${round.managerName} after the round ${round.n} decision.`, user.id);
+  note(fresh, `The community manager ${round.managerName} closed the order after the round ${round.n} decision. It is complete unless the dispute is escalated.`, user.id);
   const saved = await repository.updateOrder(fresh);
 
   dispute.messages = [...dispute.messages, message(user.id, 'company',
@@ -1164,6 +1192,45 @@ async function closeOrder(request: HttpRequest, _context: InvocationContext) {
     link: `/order/${order.id}`,
   });
   return json(200, { dispute: committed, order: saved });
+}
+
+/**
+ * POST /api/disputes/{id}/take-down - the manager who made the latest decision
+ * takes the disputed review, comment or post down.
+ *
+ * Their decision stands until it is escalated: until then it stays hidden and
+ * marked as taken down, and an escalation puts it back under review. Once the
+ * result is final it is removed for good.
+ */
+async function takeDown(request: HttpRequest, _context: InvocationContext) {
+  const auth = await getAuthService();
+  const user = await auth.requireAuth(request);
+  const repository = await getRepository();
+
+  const found = await loadDispute(request, repository, user.id);
+  if ('refusal' in found) return found.refusal;
+  const { dispute } = found;
+  if (!communityActionsFor(dispute, user.id).includes('take_down')) {
+    return error(409, 'cannot_take_down', dispute.subjectState === 'taken_down'
+      ? 'It is already taken down.'
+      : 'Only the community manager whose decision went against its author can take it down.');
+  }
+  const round = [...roundsOf(dispute)].reverse().find((entry) => entry.decision)!;
+  const what = DISPUTE_SUBJECT_LABELS[dispute.subjectRef!.type].toLowerCase();
+  const now = new Date().toISOString();
+  const saved = await takeDownSubject(repository, dispute, round.managerId, round.managerName);
+  saved.messages = [...saved.messages, message(user.id, 'company',
+    isClosed(saved)
+      ? `${round.managerName} took the ${what} down.`
+      : `${round.managerName} took the ${what} down. It stays down unless the dispute is escalated.`, [])];
+  saved.updatedAt = now;
+  const committed = await commit(repository, saved);
+  await notify(repository, [dispute.subjectRef!.ownerId], {
+    kind: 'dispute_action', title: `A community manager took your ${what} down`,
+    body: isClosed(saved) ? 'The dispute about it went against you.' : 'The decision on its dispute went against you. Escalating it puts it back under review.',
+    link: `/dispute/${dispute.id}`,
+  });
+  return json(200, { dispute: committed });
 }
 
 /**
@@ -1499,6 +1566,7 @@ export const escalateDisputeRoute = handler(escalate);
 export const decideDisputeRoute = handler(decide);
 export const agreeDisputeRoute = handler(agree);
 export const closeOrderDisputeRoute = handler(closeOrder);
+export const takeDownDisputeRoute = handler(takeDown);
 export const releaseDisputeRoute = handler(release);
 export const communityCasesRoute = handler(cases);
 export const communityAvailabilityRoute = handler(availability);
@@ -1521,6 +1589,7 @@ app.http('dispute-escalate', { ...anon, methods: ['POST'], route: 'disputes/{id}
 app.http('dispute-decide', { ...anon, methods: ['POST'], route: 'disputes/{id}/decide', handler: decideDisputeRoute });
 app.http('dispute-agree', { ...anon, methods: ['POST'], route: 'disputes/{id}/agree', handler: agreeDisputeRoute });
 app.http('dispute-close-order', { ...anon, methods: ['POST'], route: 'disputes/{id}/close-order', handler: closeOrderDisputeRoute });
+app.http('dispute-take-down', { ...anon, methods: ['POST'], route: 'disputes/{id}/take-down', handler: takeDownDisputeRoute });
 app.http('dispute-release', { ...anon, methods: ['POST'], route: 'disputes/{id}/release', handler: releaseDisputeRoute });
 app.http('community-cases', { ...anon, methods: ['GET'], route: 'community/cases', handler: communityCasesRoute });
 app.http('community-appeal-decide', { ...anon, methods: ['POST'], route: 'community/appeals/{id}/decide', handler: decideAppealRoute });

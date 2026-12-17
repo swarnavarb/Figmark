@@ -4058,7 +4058,10 @@ export const api = {
   /** The manager who made the latest decision closes the disputed order; escalating reopens it. */
   disputeCloseOrder: (id: string) =>
     post<{ dispute: Dispute; order: Order }>(`/disputes/${encodeURIComponent(id)}/close-order`, {}),
-  disputeAgree: (id: string) =>
+  /** The manager who decided against its author takes the disputed review, comment or post down. */
+  disputeTakeDown: (id: string) =>
+    post<{ dispute: Dispute }>(`/disputes/${encodeURIComponent(id)}/take-down`, {}),
+    disputeAgree: (id: string) =>
     post<{ dispute: Dispute; order: Order | null }>(`/disputes/${encodeURIComponent(id)}/agree`),
   disputeRelease: (id: string) =>
     post<{ dispute: Dispute; order: Order }>(`/disputes/${encodeURIComponent(id)}/release`),

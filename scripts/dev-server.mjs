@@ -152,7 +152,7 @@ const {
 const {
   openDisputeRoute, readDisputeRoute, replyDisputeRoute, offerDisputeRoute,
   acceptDisputeRoute, withdrawDisputeRoute, escalateDisputeRoute,
-  decideDisputeRoute, agreeDisputeRoute, closeOrderDisputeRoute, releaseDisputeRoute, raiseSubjectDisputeRoute,
+  decideDisputeRoute, agreeDisputeRoute, closeOrderDisputeRoute, takeDownDisputeRoute, releaseDisputeRoute, raiseSubjectDisputeRoute,
   communityCasesRoute, decideAppealRoute, communityAvailabilityRoute, communityManagersRoute, communityNoticesRoute, communityStandingRoute, communityTeamRoute,
 } = await import(new URL('dispute-routes.js', apiRoot));
 const {
@@ -402,6 +402,7 @@ const routes = [
   ['POST', '/api/disputes/:id/decide', decideDisputeRoute],
   ['POST', '/api/disputes/:id/agree', agreeDisputeRoute],
   ['POST', '/api/disputes/:id/close-order', closeOrderDisputeRoute],
+  ['POST', '/api/disputes/:id/take-down', takeDownDisputeRoute],
   ['POST', '/api/disputes/:id/release', releaseDisputeRoute],
   ['POST', '/api/disputes', raiseSubjectDisputeRoute],
   ['GET', '/api/community/cases', communityCasesRoute],

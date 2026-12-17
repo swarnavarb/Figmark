@@ -234,7 +234,7 @@ const {
   openDisputeRoute: openDisputeNow, readDisputeRoute: readDispute, replyDisputeRoute: replyDispute,
   offerDisputeRoute: offerDispute, acceptDisputeRoute: acceptDispute,
   withdrawDisputeRoute: withdrawDispute, escalateDisputeRoute: escalateDispute,
-  decideDisputeRoute: decideDispute, agreeDisputeRoute: agreeDispute, releaseDisputeRoute: releaseDispute, closeOrderDisputeRoute: closeOrderDispute,
+  decideDisputeRoute: decideDispute, agreeDisputeRoute: agreeDispute, releaseDisputeRoute: releaseDispute, closeOrderDisputeRoute: closeOrderDispute, takeDownDisputeRoute: takeDownDispute,
   raiseSubjectDisputeRoute: raiseSubjectDisputeNow, communityCasesRoute: communityCases,
   communityAvailabilityRoute: communityAvailability, communityManagersRoute: communityManagers,
   communityNoticesRoute: communityNotices, communityStandingRoute: communityStanding, communityTeamRoute: communityTeam,
@@ -3820,6 +3820,12 @@ await check('the manager who decided can close the order, and nobody else can', 
   assert.equal(closed.status, 200, JSON.stringify(closed.jsonBody));
   assert.equal(closed.jsonBody.order.managerClosure.disputeId, id);
   assert.equal(closed.jsonBody.order.hold.state, 'disputed', 'closing moves no money');
+  assert.equal(closed.jsonBody.order.status, 'delivered', 'a closed order is a completed one');
+  assert.ok(closed.jsonBody.order.completedAt);
+  assert.ok(closed.jsonBody.order.managerClosure.before, 'where it stood is kept for an escalation');
+  assert.ok(closed.jsonBody.order.stageHistory.some((event) => /closed the order/.test(event.note ?? '')), 'the tracking says so');
+  const chat = await replyDispute(req({ headers: auth, params: { id }, body: { body: 'But wait.' } }), ctx);
+  assert.equal(chat.status, 409, 'the chat closed with the decision');
   const state = (await orderState(req({ headers: auth, params: { id: orderId } }), ctx)).jsonBody;
   assert.deepEqual(state.actions, [], 'nothing left to do on a closed order');
   assert.equal((await closeOrderDispute(req({ headers: manager, params: { id } }), ctx)).status, 409, 'closed once');
@@ -3844,6 +3850,8 @@ await check('escalating is paid, and the system assigns a manager who has not he
   assert.equal(up.jsonBody.dispute.status, 'in_discussion');
   const order = (await orderState(req({ headers: auth, params: { id: up.jsonBody.dispute.orderId } }), ctx)).jsonBody.order;
   assert.equal(order.managerClosure ?? null, null, 'escalating reopens the order the last decision closed');
+  assert.notEqual(order.status, 'delivered', 'back where it stood before it was closed');
+  assert.equal((await replyDispute(req({ headers: auth, params: { id }, body: { body: 'Round two.' } }), ctx)).status, 200, 'the chat opens again');
 });
 
 await check('two decisions that disagree leave one more round to the other side', async () => {
@@ -12346,6 +12354,10 @@ await check('two managers who agree make it final, and no third round is offered
   const before = (await listingDetail(req({ params: { id: listingId } }), ctx)).jsonBody;
   assert.equal(before.comments.some((c) => c.id === commentId), false, 'hidden while the dispute is open');
   assert.equal(first.jsonBody.dispute.subjectState, 'hidden');
+  assert.equal((await takeDownDispute(req({ headers: writer.headers, params: { id } }), ctx)).status, 409, 'only the manager takes it down');
+  const down = await takeDownDispute(req({ headers: manager, params: { id } }), ctx);
+  assert.equal(down.status, 200, JSON.stringify(down.jsonBody));
+  assert.equal(down.jsonBody.dispute.subjectState, 'taken_down');
 
   // The writer escalates, and pays the first escalation fee. Kaiju is off for
   // now, so the system's pick by availability is the helper.
@@ -12358,6 +12370,7 @@ await check('two managers who agree make it final, and no third round is offered
   await repository.updateUser(kaiju);
   assert.equal(up.status, 200, JSON.stringify(up.jsonBody));
   assert.equal(up.jsonBody.payment.amountMinor, 19_900);
+  assert.equal(up.jsonBody.dispute.subjectState, 'hidden', 'escalating puts it back under review, still hidden');
   const second = up.jsonBody.dispute.rounds[1];
   assert.notEqual(second.managerId, 'usr_escrow_meera');
   const secondHeaders = second.managerId === helperId ? helper : null;
