@@ -2186,11 +2186,16 @@ export interface Order extends BaseDocument {
   /**
    * The community manager closing the order after deciding its dispute.
    *
-   * Nothing more can be done on a closed order by either side. Escalating the
-   * dispute to the next round reopens it automatically: the decision it was
-   * closed on is being heard again.
+   * The decision is final until it is escalated, so a closed order is a
+   * completed one: delivered, settled for the buyer, its lot free to complete,
+   * and nothing more for either side to do. Escalating the dispute to the
+   * next round reopens it automatically, back where it stood.
    */
-  managerClosure?: { disputeId: string; round: number; at: string; by: string; byName: string } | null;
+  managerClosure?: {
+    disputeId: string; round: number; at: string; by: string; byName: string;
+    /** Where the order stood before it was closed as completed, so an escalation can put it back. */
+    before?: { status: OrderStatus; stage: FulfilmentStage; completedAt: string | null; delivered: string | null } | null;
+  } | null;
   /**
    * When this order was counted toward both sides' completed trades.
    *

@@ -320,7 +320,28 @@ export function bothAgreed(dispute: Pick<Dispute, 'rounds' | 'agreements' | 'rai
 
 export type CommunityAction =
   | 'reply' | 'propose_settlement' | 'accept_settlement' | 'withdraw' | 'escalate' | 'decide' | 'agree' | 'release'
-  | 'close_order';
+  | 'close_order' | 'take_down';
+
+/**
+ * Whether this manager may take the disputed review, comment or post down
+ * now: the manager who made the latest decision, when it went against whoever
+ * wrote it. While the decision can still be escalated it stays hidden and
+ * marked as taken down, and an escalation puts it back under review; once the
+ * result is final it is removed for good.
+ */
+export function canTakeDown(
+  dispute: Pick<Dispute, 'status' | 'rounds' | 'subjectRef' | 'raisedBy' | 'againstUserId'> & Partial<Pick<Dispute, 'subjectState' | 'result'>>,
+  viewerId: string,
+): boolean {
+  const subject = dispute.subjectRef;
+  if (!subject || subject.type === 'user') return false;
+  if (dispute.subjectState === 'taken_down') return false;
+  if (dispute.status === 'resolved' ? dispute.result?.how !== 'decided' : dispute.status !== 'decided') return false;
+  const latest = [...roundsOf(dispute)].reverse().find((round) => round.decision);
+  if (!latest || latest.managerId !== viewerId) return false;
+  const loser = latest.decision!.favour === 'raiser' ? dispute.againstUserId : dispute.raisedBy;
+  return loser === subject.ownerId;
+}
 
 /**
  * Whether this manager may close the disputed order now: once a decision has
@@ -349,7 +370,7 @@ export function canCloseOrder(
  */
 export function communityActionsFor(
   dispute: Pick<Dispute, 'status' | 'raisedBy' | 'againstUserId' | 'offer' | 'rounds' | 'escalateBy' | 'topic'>
-    & Partial<Pick<Dispute, 'respondByAt' | 'agreements' | 'releaseDuty' | 'release'>>,
+    & Partial<Pick<Dispute, 'respondByAt' | 'agreements' | 'releaseDuty' | 'release' | 'subjectRef' | 'subjectState' | 'result'>>,
   viewerId: string,
   now = new Date(),
   /** The disputed order, when there is one: its manager may close it once they decide. */
@@ -360,6 +381,7 @@ export function communityActionsFor(
   const party = isParty(dispute, viewerId);
   const managing = round?.managerId === viewerId;
   if (canCloseOrder(dispute, order, viewerId)) actions.push('close_order');
+  if (canTakeDown({ ...dispute, subjectRef: dispute.subjectRef ?? null }, viewerId)) actions.push('take_down');
 
   if (isClosed(dispute)) {
     if (dispute.status === 'resolved' && dispute.releaseDuty?.managerId === viewerId && !dispute.release) {
@@ -368,10 +390,13 @@ export function communityActionsFor(
     return actions;
   }
 
-  if (party || managing) actions.push('reply');
+  // The chat closes once a decision is recorded: what is left is acting on
+  // it - agreeing, escalating, settling - and an escalation opens it again.
+  const decided = dispute.status === 'decided';
+  if ((party || managing) && !decided) actions.push('reply');
   // The manager may put terms to both of them too - a mediator's proposal,
   // which settles only once both parties take it.
-  if (managing) actions.push('propose_settlement');
+  if (managing && !decided) actions.push('propose_settlement');
   if (party) {
     actions.push('propose_settlement');
     if (dispute.offer && dispute.offer.fromUserId !== viewerId && !(dispute.offer.acceptedBy ?? []).includes(viewerId)) {

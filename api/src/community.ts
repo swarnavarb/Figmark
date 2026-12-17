@@ -739,22 +739,14 @@ export async function releaseSubject(repository: Repo, dispute: Dispute, byId: s
   const target = subject ? reportTargetOf(subject.type) : null;
   if (!subject || !target) return;
   const standing = dispute.result?.how === 'decided' ? standingDecision(dispute) : null;
-  const takeDown = subjectTakenDown(standing?.decision);
+  // Taken down by the manager after deciding, or ticked in the decision itself.
+  const takeDown = standing !== null && (dispute.subjectState === 'taken_down' || subjectTakenDown(standing.decision));
   const reports = await loadReports(repository);
   const hold = reports.find((report) => report.disputeId === dispute.id && report.status === 'removed');
   const now = new Date().toISOString();
 
   if (takeDown) {
-    if (hold) {
-      await saveReports(repository, reports.map((report) => (report.id === hold.id ? {
-        ...report, resolvedAt: now, resolvedBy: byName,
-        resolutionNote: 'Taken down by the community manager\'s decision.',
-      } : report)), byId);
-    }
-    const sanction = standing!.decision.sanctions.find((entry) => entry.kind === 'remove_content')!;
-    const round = roundsOf(dispute).find((entry) => entry.n === standing!.finalRound);
-    await applySanction(repository, dispute, sanction, round?.managerName ?? byName, round?.managerId ?? byId, { hold: Boolean(hold) });
-    dispute.subjectState = 'taken_down';
+    await removeForGood(repository, dispute, byId, byName);
     return;
   }
 
@@ -773,12 +765,54 @@ export async function releaseSubject(repository: Repo, dispute: Dispute, byId: s
   });
 }
 
+/** Removes the disputed content for good: the result is final and went against its author. */
+async function removeForGood(repository: Repo, dispute: Dispute, byId: string, byName: string): Promise<void> {
+  const subject = dispute.subjectRef!;
+  const reports = await loadReports(repository);
+  const hold = reports.find((report) => report.disputeId === dispute.id && report.status === 'removed');
+  const now = new Date().toISOString();
+  if (hold) {
+    await saveReports(repository, reports.map((report) => (report.id === hold.id ? {
+      ...report, resolvedAt: now, resolvedBy: byName,
+      resolutionNote: 'Taken down by the community manager\'s decision.',
+    } : report)), byId);
+  }
+  await applySanction(repository, dispute, { kind: 'remove_content', targetUserId: subject.ownerId, message: '' }, byName, byId, { hold: Boolean(hold) });
+  dispute.subjectState = 'taken_down';
+}
+
+/**
+ * The manager takes the disputed content down after deciding against its
+ * author. While the decision can still be escalated it stays hidden (an
+ * escalation puts it back under review); once the result is final it goes for
+ * good. Returns the dispute, not yet saved.
+ */
+export async function takeDownSubject(repository: Repo, dispute: Dispute, byId: string, byName: string): Promise<Dispute> {
+  if (isClosed(dispute)) {
+    // Final, and already put back up: it comes down again, for good.
+    const reports = await loadReports(repository);
+    const back = [...reports].reverse().find((report) => report.disputeId === dispute.id);
+    if (back && back.status === 'kept') {
+      await saveReports(repository, reports.map((report) => (report.id === back.id ? { ...report, status: 'removed' as const } : report)), byId);
+    }
+    await removeForGood(repository, dispute, byId, byName);
+    return dispute;
+  }
+  // Still open to escalation: make sure it is hidden, and mark it taken down.
+  const reports = await loadReports(repository);
+  if (!reports.some((report) => report.disputeId === dispute.id && report.status === 'removed')) {
+    await holdSubject(repository, dispute, byId, byName);
+  }
+  dispute.subjectState = 'taken_down';
+  return dispute;
+}
+
 /** Takes it down or puts it back up, and saves what happened on the dispute. Null when there was nothing to do. */
 export async function settleSubject(repository: Repo, dispute: Dispute, byId: string, byName: string): Promise<Dispute | null> {
   if (!dispute.subjectRef || dispute.subjectRef.type === 'user') return null;
   const before = dispute.subjectState ?? null;
   await releaseSubject(repository, dispute, byId, byName);
-  return dispute.subjectState === before ? null : commit(repository, dispute);
+  return dispute.subjectState === before && before !== 'taken_down' ? null : commit(repository, dispute);
 }
 
 /** Puts it back where people read it, dated today. */
