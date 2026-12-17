@@ -737,7 +737,7 @@
 .pbook__table th, .pbook__table td { padding: 6px 8px; border-color: rgba(255, 255, 255, 0.05); vertical-align: middle; }
 .pbook__table th {
   white-space: normal; min-width: 0; padding-top: 8px; padding-bottom: 8px; vertical-align: bottom;
-  font-size: 9.5px; letter-spacing: 0.06em; line-height: 1.25; color: var(--text-faint);
+  font-size: calc(9.5px * var(--text-scale)); letter-spacing: 0.06em; line-height: 1.25; color: var(--text-faint);
   background: linear-gradient(180deg, var(--surface-2), var(--surface));
 }
 .pbook__table th.pbook__costhead { max-width: 76px; font-size: var(--t-2xs); line-height: 1.2; }
@@ -747,13 +747,13 @@
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
   font-size: var(--t-xs); font-weight: var(--w-semi); line-height: 1.3; overflow-wrap: anywhere;
 }
-.pbook__table td.pbook__item .pbook__calc { margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; }
-.pbook__addcost { margin-top: 5px; padding: 1px 7px; font-size: 10px; }
+.pbook__table td.pbook__item .pbook__calc { margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(10px * var(--text-scale)); }
+.pbook__addcost { margin-top: 5px; padding: 1px 7px; font-size: calc(10px * var(--text-scale)); }
 .pbook__table td.pbook__cell { padding: 0 2px; text-align: right; }
 .pbook__numcell { justify-content: flex-end; }
 .pbook__input { width: auto; min-width: 3ch; padding: 7px 4px; font-size: var(--t-xs); font-variant-numeric: tabular-nums; }
 .pbook__input::placeholder { color: var(--text-faint); opacity: 0.5; }
-.pbook__fx { padding: 0 4px 3px; font-size: 9.5px; line-height: 11px; opacity: 0.4; }
+.pbook__fx { padding: 0 4px 3px; font-size: calc(9.5px * var(--text-scale)); line-height: 11px; opacity: 0.4; }
 .pbook__num.is-zero { color: var(--text-faint); opacity: 0.6; }
 .pbook__num.is-gain, .pbook__profit.is-gain .pbook__input { color: var(--ok-pale); }
 .pbook__profit.is-loss .pbook__input { color: var(--coral-pale); }
