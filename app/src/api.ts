@@ -3279,6 +3279,8 @@ export interface OpsStoreRow {
   submittedAt: string | null;
   store: PublicStore;
   businessId: string | null;
+  /** The registered or operating address the company applied with. */
+  address?: string;
   history: { at: string; by: string; status: StoreStatus; note: string }[];
   team: StoreMember[];
   payment: boolean;

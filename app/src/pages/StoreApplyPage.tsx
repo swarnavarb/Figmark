@@ -8,11 +8,12 @@ import { EmptyState, ErrorNotice, Icon } from '../components/ui';
 import { formatDate } from '../format';
 import { LaneTicket, OfferingCard, PlanCard, PortfolioGrid, StatusPill, StoreCover, StoreMark, accentStyle } from '../components/StoreKit';
 import {
-  BasicsSection, BusinessSection, CoverSection, LanesSection, MenuSection, PortfolioSection, WarehouseSection,
+  BasicsSection, BusinessSection, CoverSection, LanesSection, MenuSection, PortfolioSection,
   emptyLane, type SectionProps,
 } from '../components/StoreForm';
 import type { StoreReviewEvent, StoreStatus } from '@shared/models';
 import { PageLoading, useToast } from '../components/Feedback';
+import { useDraftUploads } from '../draft-uploads';
 
 /**
  * Applying for a service store.
@@ -32,7 +33,6 @@ const STEPS: Record<StoreKind, Step[]> = {
     { id: 'business', title: 'Business details', hint: 'For the reviewer, and for shops to reach you.', render: (p) => <BusinessSection {...p} /> },
     { id: 'lanes', title: 'Lanes & rates', hint: 'The routes you run, priced per kilo.', render: (p) => <LanesSection {...p} /> },
     { id: 'cover', title: 'Transit cover', hint: 'Insurance buyers can add to their item. Optional.', render: (p) => <CoverSection {...p} /> },
-    { id: 'warehouse', title: 'Warehouse & bookings', hint: 'Where goods go, and how you take a lot.', render: (p) => <WarehouseSection {...p} /> },
   ],
   artist: [
     { id: 'basics', title: 'Your studio', hint: 'What buyers see first.', render: (p) => <BasicsSection {...p} /> },
@@ -54,6 +54,8 @@ export function StoreApplyPage() {
   const kind = (STORE_KINDS as readonly string[]).includes(raw ?? '') ? (raw as StoreKind) : null;
   const { user } = useSession();
   const navigate = useNavigate();
+  /** Logo and cover picked here: deleted again if the page is left without sending. */
+  const uploads = useDraftUploads();
 
   const [draft, setDraft] = useState<StoreDraft | null>(null);
   const [status, setStatus] = useState<StoreStatus | null>(null);
@@ -77,7 +79,7 @@ export function StoreApplyPage() {
     return () => { cancelled = true; };
   }, [kind, user]);
 
-  const gaps = useMemo(() => (kind && draft ? applicationGaps(kind, draft) : []), [kind, draft]);
+  const gaps = useMemo(() => (kind && draft ? applicationGaps(kind, draft, { applying: true }) : []), [kind, draft]);
 
   if (!kind) {
     return <main className="page"><EmptyState icon="◌" title="No such store"><Link to="/services/mine">Back</Link></EmptyState></main>;
@@ -186,7 +188,7 @@ export function StoreApplyPage() {
               <h2>{steps[at]!.title}</h2>
               <span className="muted">{steps[at]!.hint}</span>
             </div>
-            {steps[at]!.render({ kind, draft, set })}
+            {steps[at]!.render({ kind, draft, set, uploads })}
           </>
         ) : (
           <>

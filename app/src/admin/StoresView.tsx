@@ -145,6 +145,7 @@ function StoreReview({ row, open, onToggle, onDecided }: { row: OpsStoreRow; ope
             <aside className="stack">
               <dl className="ops-st__facts">
                 <div><dt>Registration</dt><dd>{row.businessId || <span className="faint">not given</span>}</dd></div>
+                {row.kind === 'forwarder' && <div><dt>Address</dt><dd>{row.address || <span className="faint">not given</span>}</dd></div>}
                 <div><dt>Based</dt><dd>{[store.city, store.country].filter(Boolean).join(', ') || '—'}</dd></div>
                 <div><dt>Since</dt><dd>{store.since ?? '—'}</dd></div>
                 <div><dt>Contact</dt><dd>{[store.contactEmail, store.contactPhone].filter(Boolean).join(' · ') || '—'}</dd></div>
