@@ -7581,7 +7581,8 @@ await check('naming a supplier on one lot hands over that lot and no other', asy
 const forwarderApplication = (name) => ({
   kind: 'forwarder', companyName: name, address: 'Unit 5, 88 Airport Road, Baiyun District', city: 'Guangzhou', country: 'China', contactPhone: '+8613800009999',
   description: 'Consolidated air freight from Guangzhou to Mumbai, customs cleared at both ends, weekly.',
-  lanes: [{ originCity: 'Guangzhou', destinationCity: 'Mumbai', mode: 'air', ratePerKgMinor: 50_000, minChargeKg: 5, transitDaysMin: 8, transitDaysMax: 11, customsIncluded: true }],
+  lanes: [{ originCity: 'Guangzhou', destinationCity: 'Mumbai', mode: 'air', ratePerKgMinor: 50_000, minChargeKg: 5, transitDaysMin: 8, transitDaysMax: 11, customsIncluded: true,
+    warehouses: [{ name: 'Baiyun', address: 'Gate 3, 12 Konggang Road, Baiyun, Guangzhou', contact: 'Li Wei +8613800009999', hours: 'Mon-Sat 9-6' }] }],
   insurance: [{ name: 'Transit cover', coverPercent: 100, premiumBasisPoints: 200, minPremiumMinor: 5_000 }],
 });
 
@@ -13423,6 +13424,13 @@ await check('a store opens only when an operator approves it, and says why when 
   const unplaced = await applyStore(req({ headers: applicant.headers, body: { ...forwarderApplication('Pearl River Freight'), address: '' } }), ctx);
   assert.equal(unplaced.status, 400);
   assert.match(unplaced.jsonBody.error?.message ?? JSON.stringify(unplaced.jsonBody), /registered or operating address/);
+
+  // ...and every route says where customers drop their parcels.
+  const nowhere = forwarderApplication('Pearl River Freight');
+  nowhere.lanes = nowhere.lanes.map((lane) => ({ ...lane, warehouses: [] }));
+  const undropped = await applyStore(req({ headers: applicant.headers, body: nowhere }), ctx);
+  assert.equal(undropped.status, 400);
+  assert.match(undropped.jsonBody.error?.message ?? JSON.stringify(undropped.jsonBody), /drop their parcels/);
 
   const sent = await applyStore(req({ headers: applicant.headers, body: forwarderApplication('Pearl River Freight') }), ctx);
   assert.equal(sent.status, 200);

@@ -284,41 +284,113 @@ export function liveOfferings(profile: Pick<ArtistProfile, 'offerings'> | null |
 
 /* ── Applying ────────────────────────────────────────────────────────── */
 
+type StoreDraftLike = Partial<StoreCore> & Partial<ForwarderProfile> & Partial<ArtistProfile>;
+
 /**
- * What an application must carry before an operator will read it. Said once
- * here so the wizard's "Submit" lights up exactly when the server would take it.
+ * One thing an application is missing. `needed` blocks sending; `suggested`
+ * does not, but makes the store easier to choose. `step` is the wizard step
+ * that fixes it, so the review can jump straight there.
  */
-export function applicationGaps(
+export interface ApplicationCheck {
+  level: 'needed' | 'suggested';
+  step: 'basics' | 'business' | 'lanes' | 'cover' | 'menu' | 'portfolio';
+  text: string;
+}
+
+/**
+ * Everything an application still lacks, needed and suggested, by step.
+ * Said once here so the wizard's "Send" lights up exactly when the server
+ * would take it, and the hints while filling in match the review.
+ */
+export function applicationChecks(
   kind: StoreKind,
-  draft: Partial<StoreCore> & Partial<ForwarderProfile> & Partial<ArtistProfile>,
+  draft: StoreDraftLike,
   /**
    * Applying, rather than saving a store that is already live. A forwarder's
-   * registered address became required after stores were approved without
-   * one; those stores must still be able to save, so it is asked of new
-   * applications (and re-sent ones) only.
+   * registered address and per-route drop-off addresses became required after
+   * stores were approved without them; those stores must still be able to
+   * save, so they are asked of new applications (and re-sent ones) only.
    */
   { applying = false }: { applying?: boolean } = {},
-): string[] {
-  const gaps: string[] = [];
-  if (!draft.companyName?.trim()) gaps.push('A store name');
-  if ((draft.description ?? '').trim().length < 30) gaps.push('A few lines about what you do (30+ characters)');
-  if (!draft.contactPhone?.trim() && !draft.contactEmail?.trim()) gaps.push('A phone or an email');
-  const company = kind === 'forwarder' && applying;
-  if (company && !draft.address?.trim()) gaps.push('Your registered or operating address');
-  if (!draft.city?.trim()) gaps.push(company ? 'The city of that address' : 'Where you are based');
-  if (company && !draft.country?.trim()) gaps.push('The country of that address');
-  if (kind === 'forwarder' && (draft.lanes ?? []).filter((lane) => lane.originCity && lane.destinationCity && lane.ratePerKgMinor > 0).length === 0) {
-    gaps.push('At least one lane with a rate');
+): ApplicationCheck[] {
+  const out: ApplicationCheck[] = [];
+  const need = (step: ApplicationCheck['step'], text: string) => out.push({ level: 'needed', step, text });
+  const hint = (step: ApplicationCheck['step'], text: string) => out.push({ level: 'suggested', step, text });
+  const forwarder = kind === 'forwarder';
+  const company = forwarder && applying;
+
+  /* Your company / studio */
+  if (!draft.companyName?.trim()) need('basics', 'A store name');
+  if ((draft.description ?? '').trim().length < 30) need('basics', 'A few lines about what you do (30+ characters)');
+  if (company && !draft.address?.trim()) need('basics', 'Your registered or operating address');
+  if (!draft.city?.trim()) need('basics', company ? 'The city of that address' : 'Where you are based');
+  if (company && !draft.country?.trim()) need('basics', 'The country of that address');
+  if (!draft.tagline?.trim()) hint('basics', 'A tagline — the one line shown under your name in every list');
+  if (!draft.logoUrl) hint('basics', 'A logo, so customers recognise you at a glance');
+  if (!draft.coverUrl) hint('basics', 'A cover picture for the top of your page');
+
+  /* Business details */
+  if (!draft.contactPhone?.trim() && !draft.contactEmail?.trim()) need('business', 'A phone or an email');
+  else if (!draft.contactPhone?.trim() || !draft.contactEmail?.trim()) hint('business', 'Both a phone and an email, so nobody is stuck waiting on one');
+  if (!draft.businessId?.trim()) {
+    hint('business', forwarder
+      ? 'Your company registration or GST — reviewers check it, and your page shows “Registered”'
+      : 'A registration (MSME, GST), if you have one — your page shows “Registered”');
   }
-  if (kind === 'forwarder') {
+  if (!draft.since) hint('business', 'The year you started trading');
+  if (!(draft.links ?? []).some((link) => link.url?.trim())) hint('business', 'A website or social link a reviewer can look at');
+
+  if (forwarder) {
+    /* Lanes & rates */
+    const lanes = draft.lanes ?? [];
+    const live = lanes.filter((lane) => lane.active !== false);
+    if (!lanes.some((lane) => lane.originCountry && lane.destinationCountry && lane.ratePerKgMinor > 0)) {
+      need('lanes', 'At least one lane with a rate');
+    }
     // Every route says the least weight it bills, so a customer knows before they book.
-    const unset = (draft.lanes ?? []).filter((lane) => !(lane.minChargeKg > 0));
-    if (unset.length > 0) gaps.push(`A minimum kg on every route (${unset.map(laneLabel).join(', ')})`);
+    const unset = lanes.filter((lane) => !(lane.minChargeKg > 0));
+    if (unset.length > 0) need('lanes', `A minimum kg on every route (${unset.map(laneLabel).join(', ')})`);
+    const unpriced = live.filter((lane) => !(lane.ratePerKgMinor > 0));
+    if (unpriced.length > 0 && unpriced.length < lanes.length) {
+      (applying ? need : hint)('lanes', `A rate per kg on ${unpriced.map(laneLabel).join(', ')}`);
+    }
+    const dropOff = (lane: FreightLane) => (lane.warehouses?.length ? lane.warehouses : lane.warehouse ? [lane.warehouse] : []);
+    // A live store may still lean on its old store-wide warehouse; an application has none.
+    const fallback = !applying && Boolean(draft.warehouse?.address?.trim());
+    const homeless = fallback ? [] : live.filter((lane) => !dropOff(lane).some((row) => row.address?.trim()));
+    if (homeless.length > 0) {
+      const text = `Where customers drop their parcels on ${homeless.map(laneLabel).join(', ')} — a warehouse address`;
+      if (applying) need('lanes', text); else hint('lanes', text);
+    }
+    const noContact = live.filter((lane) => dropOff(lane).some((row) => row.address?.trim() && !row.contact?.trim()));
+    if (noContact.length > 0) hint('lanes', `A warehouse contact (name and phone) on ${noContact.map(laneLabel).join(', ')}`);
+    const noDays = live.filter((lane) => !(lane.transitDaysMax > 0));
+    if (noDays.length > 0) hint('lanes', `How many days it takes on ${noDays.map(laneLabel).join(', ')}`);
+    const noSteps = live.filter((lane) => !lane.orderInfo?.trim());
+    if (noSteps.length > 0) hint('lanes', `How to send a parcel on ${noSteps.map(laneLabel).join(', ')} — what to write on the box, cut-offs`);
+
+    /* Transit cover */
+    const plans = (draft.insurance ?? []).filter((plan) => plan.active !== false);
+    if (plans.length === 0) hint('cover', 'A transit cover plan — buyers can protect what they ship');
+    const unexplained = plans.filter((plan) => !plan.terms?.trim());
+    if (unexplained.length > 0) hint('cover', `What ${unexplained.map((plan) => `“${plan.name || 'your plan'}”`).join(', ')} covers, and how to claim`);
+  } else {
+    /* Menu */
+    const offerings = (draft.offerings ?? []).filter((offering) => offering.name.trim());
+    if (offerings.length === 0) need('menu', 'At least one service on your menu');
+    const unpriced = offerings.filter((offering) => !(offering.priceFromMinor > 0));
+    if (unpriced.length > 0) hint('menu', `A “from” price on ${unpriced.map((offering) => offering.name).join(', ')}`);
+    /* Portfolio */
+    const pieces = draft.portfolio ?? [];
+    if (pieces.length < 3) hint('portfolio', pieces.length === 0 ? 'Some of your past work — buyers decide on it' : 'A few more pieces of past work (3 or more)');
+    if (!draft.payment) hint('portfolio', 'How buyers can pay you directly');
   }
-  if (kind === 'artist' && (draft.offerings ?? []).filter((offering) => offering.name.trim()).length === 0) {
-    gaps.push('At least one service on your menu');
-  }
-  return gaps;
+  return out;
+}
+
+/** Only what blocks an application: the server's answer to "can this be sent?". */
+export function applicationGaps(kind: StoreKind, draft: StoreDraftLike, options: { applying?: boolean } = {}): string[] {
+  return applicationChecks(kind, draft, options).filter((check) => check.level === 'needed').map((check) => check.text);
 }
 
 /** A readable slug that cannot collide with another account's. */
