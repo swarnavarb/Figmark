@@ -473,6 +473,8 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
       dispatchedAt: order.checkpoints?.dispatched ?? null,
       /** Closed by the seller while still owed money, and why. */
       closure: order.closure ? { reason: order.closure.reason, owedMinor: order.closure.owedMinor } : null,
+      /** Closed by the community manager on its dispute. */
+      managerClosure: order.managerClosure ? { round: order.managerClosure.round, byName: order.managerClosure.byName } : null,
       /** A cancelled order's money kept as the buyer's credit. */
       keptCreditMinor: keptCreditMinor(order),
       awaitingLot: awaitingLot(order),

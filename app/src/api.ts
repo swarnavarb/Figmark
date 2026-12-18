@@ -1196,6 +1196,8 @@ export interface SaleRow {
   parcelId?: string | null;
   /** Closed by the seller while still owed money, and why. */
   closure: { reason: string; owedMinor: number } | null;
+  /** Closed by the community manager on its dispute. */
+  managerClosure?: { round: number; byName: string } | null;
   /** A cancelled order's money kept as the buyer's credit. */
   keptCreditMinor: number;
   /** When the seller ticked it dispatched. */
@@ -2672,6 +2674,8 @@ export interface ItemGroup {
     disputed: boolean;
     /** Closed by the seller while still owed money, and why. */
     closure: { reason: string; owedMinor: number } | null;
+    /** Closed by the community manager on its dispute. */
+    managerClosure?: { round: number; byName: string } | null;
     createdAt: string;
   })[];
 }

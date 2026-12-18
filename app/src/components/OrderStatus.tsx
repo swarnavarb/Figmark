@@ -100,7 +100,10 @@ function courierLine(shipment: OrderShipment | null): string | undefined {
 function stopped(f: StatusFacts, side: 'buyer' | 'seller'): StatusLine | null {
   if (f.managerClosure) {
     return {
-      tone: 'quiet', icon: '🔒', title: 'Closed by the community manager',
+      tone: 'quiet', icon: '🔒',
+      title: f.outstandingMinor > 0
+        ? `Closed by the community manager — ${formatMoney(f.outstandingMinor, f.currency)} unpaid`
+        : 'Closed by the community manager',
       note: `${f.managerClosure.byName} closed it after the round ${f.managerClosure.round} decision. It reopens if the dispute is escalated.`,
     };
   }
@@ -157,7 +160,7 @@ export function buyerStatus(f: StatusFacts): StatusLine {
   if (f.status === 'delivered') {
     if (f.closure) {
       return {
-        tone: 'quiet', icon: '🔒', title: `Closed by the seller — ${formatMoney(f.closure.owedMinor, f.currency)} was not paid`,
+        tone: 'quiet', icon: '🔒', title: `Closed by the seller — ${formatMoney(f.closure.owedMinor, f.currency)} unpaid`,
         note: `“${f.closure.reason}”`,
       };
     }
@@ -235,7 +238,7 @@ export function sellerStatus(f: StatusFacts & { claimOpen: boolean }): StatusLin
   if (f.status === 'delivered') {
     if (f.closure) {
       return {
-        tone: 'quiet', icon: '🔒', title: `You closed it — ${formatMoney(f.closure.owedMinor, f.currency)} was not paid`,
+        tone: 'quiet', icon: '🔒', title: `You closed it — ${formatMoney(f.closure.owedMinor, f.currency)} unpaid`,
         note: `“${f.closure.reason}”`,
       };
     }

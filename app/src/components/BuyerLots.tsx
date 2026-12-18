@@ -57,6 +57,9 @@ export function PayChip({ item }: { item: BuyerItem }) {
   if (item.closure) {
     return <span className="paychip paychip--info">🔒 Closed · {formatMoney(item.closure.owedMinor, item.currency)} unpaid</span>;
   }
+  if (item.managerClosure) {
+    return <span className="paychip paychip--info">🔒 Closed{item.outstandingMinor > 0 ? ` · ${formatMoney(item.outstandingMinor, item.currency)} unpaid` : ''}</span>;
+  }
   // Paid and waiting on the seller to see the money arrive: nothing is due
   // from the buyer, so it must not read as owed.
   if (item.paymentStatus === 'claimed') return <span className="paychip paychip--info">⏳ Paid · seller confirming</span>;
@@ -84,6 +87,7 @@ export function factsOf(item: BuyerItem): StatusFacts {
     inHand: item.inHand,
     disputed: item.disputed,
     closure: item.closure,
+    managerClosure: item.managerClosure ?? null,
   };
 }
 
