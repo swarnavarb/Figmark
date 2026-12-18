@@ -164,8 +164,10 @@ export function roleAt(roles: WorkRole[], pathname: string, search: string): Wor
  * Drawn only when there is somewhere else to go: somebody who just has a shop
  * sees their shop exactly as before.
  */
-export function WorkSwitcher({ title, fallback = null, className }: {
+export function WorkSwitcher({ title, fallback = null, className, always = false }: {
   title?: string;
+  /** Draw the dropdown even with no other workspace, so "Open a business" is always one tap away. */
+  always?: boolean;
   /** Drawn instead while the roles load, or when there is nowhere else to go: the page's own title, say. */
   fallback?: ReactNode;
   className?: string;
@@ -206,7 +208,7 @@ export function WorkSwitcher({ title, fallback = null, className }: {
 
   if (!roles) return <>{fallback}</>;
   const others = roles.filter((role) => role !== current);
-  if (others.length === 0) return <>{fallback}</>;
+  if (others.length === 0 && !(always && current)) return <>{fallback}</>;
   const elsewhere = others.reduce((sum, role) => sum + role.waiting, 0);
 
   return (

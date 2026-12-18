@@ -113,7 +113,7 @@ export function StoreConsolePage() {
   return (
     <main className="page sc-page" style={accentStyle(store.accent)}>
       {/* One workspace among the others the Sell tab switches between. */}
-      <WorkSwitcher />
+      <WorkSwitcher always />
       {console.isOwner && <FeeLockBanner />}
       <section className="sc-hero">
         <StoreCover kind={kind} coverUrl={store.coverUrl} accent={store.accent}>
