@@ -4185,6 +4185,7 @@ function orderTone(row: SaleRow, needsAnswer: boolean): { tone: string; label: s
   if (row.status === 'cancelled') return { tone: 'quiet', label: 'Cancelled' };
   if (row.holdState === 'disputed') return { tone: 'danger', label: 'In dispute' };
   if (row.closure) return { tone: 'quiet', label: 'Closed unpaid' };
+  if (row.managerClosure) return { tone: 'quiet', label: row.outstandingMinor > 0 ? 'Closed unpaid' : 'Closed' };
   if (row.canReject) return { tone: 'warn', label: 'Unpaid — nothing sent yet' };
   if (needsAnswer) return { tone: 'warn', label: PAYMENT_WORDS[row.paymentStatus] ?? 'To answer' };
   if (row.paymentStatus === 'paid') return { tone: 'ok', label: 'Paid' };
@@ -4332,6 +4333,7 @@ function OrderRow({
     inHand: row.inHand,
     disputed: row.holdState === 'disputed',
     closure: row.closure,
+    managerClosure: row.managerClosure ?? null,
     keptCreditMinor: row.keptCreditMinor,
     claimOpen: awaitingClaim,
   });
