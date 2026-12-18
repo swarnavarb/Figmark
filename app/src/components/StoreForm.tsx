@@ -195,6 +195,8 @@ export function emptyLane(): FreightLane {
   return {
     id: partId('lane'), originCity: '', originCountry: 'China', destinationCity: '', destinationCountry: 'India',
     mode: 'air', ratePerKgMinor: 0, minChargeKg: 5, transitDaysMin: 8, transitDaysMax: 12, customsIncluded: true, note: '', active: true,
+    // One empty drop-off row to start, so the address customers need is in plain sight.
+    warehouses: [{ name: '', address: '', contact: '', hours: '' }],
   };
 }
 
@@ -355,7 +357,7 @@ function WarehousesEditor({ value, onChange }: { value: StoreWarehouse[]; onChan
   return (
     <div className="field">
       <span>Origin warehouses</span>
-      <span className="field__hint">Where customers send parcels for this route. Leave empty to use your main warehouse.</span>
+      <span className="field__hint">Where customers drop or send parcels for this route — the address they write on the box.</span>
       <div className="sf-options">
         {value.map((row, index) => (
           <div key={index} className="sf-whrow">
@@ -480,8 +482,8 @@ export function CoverSection({ draft, set }: SectionProps) {
                     onChange={(e) => update(plan.id, { premiumBasisPoints: Math.round((Number(e.target.value) || 0) * 100) })} /></label>
                 <label className="field"><span>Least premium</span>
                   <MoneyInput label="Least premium" value={plan.minPremiumMinor} onChange={(minPremiumMinor) => update(plan.id, { minPremiumMinor })} /></label>
-                <label className="field"><span>Most it pays</span>
-                  <MoneyInput label="Most it pays" value={plan.maxCoverMinor ?? 0} placeholder="No cap"
+                <label className="field"><span>Pays up to</span>
+                  <MoneyInput label="Pays up to" value={plan.maxCoverMinor ?? 0} placeholder="No cap"
                     onChange={(value) => update(plan.id, { maxCoverMinor: value || null })} /></label>
               </div>
               ) : (
