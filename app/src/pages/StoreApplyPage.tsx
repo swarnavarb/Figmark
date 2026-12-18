@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState, type ReactNode, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { STORE_KINDS, STORE_KIND_LABELS, applicationGaps, liveLanes, livePlans, liveOfferings, type StoreKind } from '@shared/service-stores';
+import { STORE_KINDS, STORE_KIND_LABELS, applicationChecks, type ApplicationCheck, liveLanes, livePlans, liveOfferings, type StoreKind } from '@shared/service-stores';
 import { ApiRequestError, api, type StoreDraft } from '../api';
 import { useSession } from '../session';
 import { BackLink } from '../components/ScrollManager';
@@ -79,7 +79,27 @@ export function StoreApplyPage() {
     return () => { cancelled = true; };
   }, [kind, user]);
 
-  const gaps = useMemo(() => (kind && draft ? applicationGaps(kind, draft, { applying: true }) : []), [kind, draft]);
+  const checks = useMemo(() => (kind && draft ? applicationChecks(kind, draft, { applying: true }) : []), [kind, draft]);
+  const gaps = checks.filter((check) => check.level === 'needed');
+
+  /*
+   * Moving between steps brings the step pills back on screen - just under
+   * the top bar - and slides the current pill into view, so a person who
+   * pressed Next at the bottom of a long step lands at the top of the next.
+   */
+  const stepsRef = useRef<HTMLOListElement>(null);
+  const firstStep = useRef(true);
+  useEffect(() => {
+    if (firstStep.current) { firstStep.current = false; return; }
+    const strip = stepsRef.current;
+    if (!strip) return;
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const nav = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--nav-h')) || 62;
+    const top = strip.getBoundingClientRect().top + window.scrollY - nav - 12;
+    window.scrollTo({ top: Math.max(0, top), behavior: reduce ? 'auto' : 'smooth' });
+    const pill = strip.querySelector<HTMLElement>('[aria-current="step"]');
+    if (pill) strip.scrollTo({ left: pill.offsetLeft - (strip.clientWidth - pill.offsetWidth) / 2, behavior: reduce ? 'auto' : 'smooth' });
+  }, [at]);
 
   if (!kind) {
     return <main className="page"><EmptyState icon="◌" title="No such store"><Link to="/services/mine">Back</Link></EmptyState></main>;
@@ -169,16 +189,21 @@ export function StoreApplyPage() {
         </div>
       )}
 
-      <ol className="sa-steps" aria-label="Steps">
-        {[...steps, { id: 'review', title: 'Review & send', hint: '' }].map((step, index) => (
-          <li key={step.id}>
-            <button type="button" className={`sa-step${index === at ? ' is-on' : ''}${index < at ? ' is-done' : ''}`}
-              onClick={() => setAt(index)} aria-current={index === at ? 'step' : undefined}>
-              <span className="sa-step__dot">{index < at ? <Icon name="check" size={12} /> : index + 1}</span>
-              <span className="sa-step__title">{step.title}</span>
-            </button>
-          </li>
-        ))}
+      <ol className="sa-steps" aria-label="Steps" ref={stepsRef}>
+        {[...steps, { id: 'review', title: 'Review & send', hint: '' }].map((step, index) => {
+          // A step left behind with something still needed says so, rather than ticking.
+          const owes = index < at && gaps.some((gap) => gap.step === step.id);
+          return (
+            <li key={step.id}>
+              <button type="button" className={`sa-step${index === at ? ' is-on' : ''}${index < at && !owes ? ' is-done' : ''}${owes ? ' is-owing' : ''}`}
+                onClick={() => setAt(index)} aria-current={index === at ? 'step' : undefined}
+                aria-label={owes ? `${step.title} — something still needed` : undefined}>
+                <span className="sa-step__dot">{owes ? '!' : index < at ? <Icon name="check" size={12} /> : index + 1}</span>
+                <span className="sa-step__title">{step.title}</span>
+              </button>
+            </li>
+          );
+        })}
       </ol>
 
       <section className="sa-card">
@@ -189,6 +214,7 @@ export function StoreApplyPage() {
               <span className="muted">{steps[at]!.hint}</span>
             </div>
             {steps[at]!.render({ kind, draft, set, uploads })}
+            <StepChecks checks={checks.filter((check) => check.step === steps[at]!.id)} />
           </>
         ) : (
           <>
@@ -197,14 +223,7 @@ export function StoreApplyPage() {
               <span className="muted">This is your store as shops and buyers will see it once it is approved.</span>
             </div>
             <MiniStore kind={kind} draft={draft} />
-            {gaps.length > 0 ? (
-              <div className="sa-gaps">
-                <b>Before you can send it:</b>
-                <ul>{gaps.map((gap) => <li key={gap}>{gap}</li>)}</ul>
-              </div>
-            ) : (
-              <div className="sa-ready"><Icon name="check" size={16} /> Everything a reviewer needs is here.</div>
-            )}
+            <ReviewChecks checks={checks} steps={steps} onFix={setAt} />
           </>
         )}
         {error && <ErrorNotice message={error} />}
@@ -216,11 +235,13 @@ export function StoreApplyPage() {
             <span style={{ '--p': `${(Math.min(at, steps.length) / steps.length) * 100}%` } as CSSProperties} />
           </span>
           {reviewing ? (
-            <button type="button" className="btn btn--lg" disabled={busy || gaps.length > 0} onClick={() => void submit()}>
+            // Its own element, not the Next button reused: Next was just pressed, and a
+            // pressed button that turns disabled is drawn as working (pressFeedback.ts).
+            <button key="send" type="button" className="btn btn--lg" disabled={busy || gaps.length > 0} onClick={() => void submit()}>
               {busy ? 'Sending…' : status ? 'Send for review again' : 'Send application'}
             </button>
           ) : (
-            <button type="button" className="btn" onClick={() => setAt(at + 1)}>
+            <button key="next" type="button" className="btn" onClick={() => setAt(at + 1)}>
               Next <Icon name="right" size={14} />
             </button>
           )}
@@ -283,5 +304,69 @@ export function Timeline({ history }: { history: StoreReviewEvent[] }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+/**
+ * What this step still lacks, shown under it while it is being filled in:
+ * the needed first, then what would make the store easier to choose.
+ */
+function StepChecks({ checks }: { checks: ApplicationCheck[] }) {
+  if (checks.length === 0) return null;
+  const needed = checks.filter((check) => check.level === 'needed');
+  const suggested = checks.filter((check) => check.level === 'suggested');
+  return (
+    <div className="sa-hints" aria-live="polite">
+      {needed.length > 0 && (
+        <div className="sa-hints__group sa-hints__group--needed">
+          <b>Still needed</b>
+          <ul>{needed.map((check) => <li key={check.text}>{check.text}</li>)}</ul>
+        </div>
+      )}
+      {suggested.length > 0 && (
+        <div className="sa-hints__group">
+          <b><Icon name="spark" size={13} /> Suggestions</b>
+          <ul>{suggested.map((check) => <li key={check.text}>{check.text}</li>)}</ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The review's checklist: what blocks sending, then what is worth adding, each with a way back to fix it. */
+function ReviewChecks({ checks, steps, onFix }: { checks: ApplicationCheck[]; steps: Step[]; onFix: (index: number) => void }) {
+  const needed = checks.filter((check) => check.level === 'needed');
+  const suggested = checks.filter((check) => check.level === 'suggested');
+  const row = (check: ApplicationCheck) => {
+    const index = steps.findIndex((step) => step.id === check.step);
+    return (
+      <li key={check.text} className="sa-check">
+        <span>{check.text}</span>
+        {index >= 0 && (
+          <button type="button" className="btn btn--quiet btn--sm" onClick={() => onFix(index)}>
+            {steps[index]!.title} <Icon name="right" size={12} />
+          </button>
+        )}
+      </li>
+    );
+  };
+  return (
+    <div className="stack">
+      {needed.length > 0 ? (
+        <div className="sa-gaps">
+          <b>Needed before you can send it</b>
+          <ul className="sa-checks">{needed.map(row)}</ul>
+        </div>
+      ) : (
+        <div className="sa-ready"><Icon name="check" size={16} /> Everything a reviewer needs is here.</div>
+      )}
+      {suggested.length > 0 && (
+        <div className="sa-suggest">
+          <b><Icon name="spark" size={14} /> Recommended</b>
+          <span className="faint">Not required, but stores with these get chosen more often.</span>
+          <ul className="sa-checks">{suggested.map(row)}</ul>
+        </div>
+      )}
+    </div>
   );
 }
