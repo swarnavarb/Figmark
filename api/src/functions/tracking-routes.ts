@@ -1327,6 +1327,8 @@ async function myItems(request: HttpRequest, _context: InvocationContext) {
         disputed: order.hold.state === 'disputed',
         /** Closed by the seller while still owed money, and why. */
         closure: order.closure ? { reason: order.closure.reason, owedMinor: order.closure.owedMinor } : null,
+        /** Closed by the community manager on its dispute. */
+        managerClosure: order.managerClosure ? { round: order.managerClosure.round, byName: order.managerClosure.byName } : null,
         createdAt: order.createdAt,
         /** Where this one item is on its lot's route - its own, where it differs. */
         stepAt: lot && route
