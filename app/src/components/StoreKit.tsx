@@ -172,7 +172,11 @@ export function PlanCard({ plan, premiumMinor, coverMinor, selected, onSelect, f
         {!plan.premiumBasisPoints && !plan.minPremiumMinor ? (
           <><b>Free</b><small>included</small></>
         ) : premiumMinor !== undefined ? (
-          <><b>{formatMoney(premiumMinor)}</b>{coverMinor !== undefined && <small>covers {formatMoney(coverMinor)}</small>}</>
+          <><b>{formatMoney(premiumMinor)}</b>{coverMinor !== undefined && <small>{
+            // Uncapped, the plan pays on whatever the customer declares - not just the example amount.
+            plan.maxCoverMinor ? `covers ${formatMoney(coverMinor)}`
+              : plan.coverPercent >= 100 ? 'covers full declared value' : `covers ${plan.coverPercent}% of declared value`
+          }</small>}</>
         ) : (
           <><b>{(plan.premiumBasisPoints / 100).toFixed(plan.premiumBasisPoints % 100 ? 1 : 0)}%</b>
             <small>{plan.minPremiumMinor ? `min ${formatMoney(plan.minPremiumMinor)}` : 'of value'}</small></>
