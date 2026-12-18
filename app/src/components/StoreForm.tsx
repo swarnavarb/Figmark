@@ -75,7 +75,7 @@ export function BasicsSection({ kind, draft, set, uploads }: SectionProps) {
             <div className="field-row">
               <label className="field">
                 <span>City</span>
-                <input value={draft.city ?? ''} maxLength={60} onChange={(e) => set({ city: e.target.value })} placeholder="Guangzhou" />
+                <input value={draft.city ?? ''} maxLength={60} onChange={(e) => set({ city: e.target.value })} placeholder="Mumbai" />
               </label>
               <label className="field">
                 <span>Country</span>
