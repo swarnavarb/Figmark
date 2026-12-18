@@ -7579,7 +7579,7 @@ await check('naming a supplier on one lot hands over that lot and no other', asy
 
 /** A complete forwarder application, as the wizard sends it. */
 const forwarderApplication = (name) => ({
-  kind: 'forwarder', companyName: name, city: 'Guangzhou', country: 'China', contactPhone: '+8613800009999',
+  kind: 'forwarder', companyName: name, address: 'Unit 5, 88 Airport Road, Baiyun District', city: 'Guangzhou', country: 'China', contactPhone: '+8613800009999',
   description: 'Consolidated air freight from Guangzhou to Mumbai, customs cleared at both ends, weekly.',
   lanes: [{ originCity: 'Guangzhou', destinationCity: 'Mumbai', mode: 'air', ratePerKgMinor: 50_000, minChargeKg: 5, transitDaysMin: 8, transitDaysMax: 11, customsIncluded: true }],
   insurance: [{ name: 'Transit cover', coverPercent: 100, premiumBasisPoints: 200, minPremiumMinor: 5_000 }],
@@ -13418,6 +13418,11 @@ await check('a store opens only when an operator approves it, and says why when 
   const unpriced = await applyStore(req({ headers: applicant.headers, body: noMinimum }), ctx);
   assert.equal(unpriced.status, 400);
   assert.match(unpriced.jsonBody.error?.message ?? JSON.stringify(unpriced.jsonBody), /minimum kg on every route/);
+
+  // A forwarder applies with the company's registered or operating address.
+  const unplaced = await applyStore(req({ headers: applicant.headers, body: { ...forwarderApplication('Pearl River Freight'), address: '' } }), ctx);
+  assert.equal(unplaced.status, 400);
+  assert.match(unplaced.jsonBody.error?.message ?? JSON.stringify(unplaced.jsonBody), /registered or operating address/);
 
   const sent = await applyStore(req({ headers: applicant.headers, body: forwarderApplication('Pearl River Freight') }), ctx);
   assert.equal(sent.status, 200);
