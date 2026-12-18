@@ -241,7 +241,7 @@ function RequestSheet({ data, laneId, offeringId, quote, onClose }: {
   const note = [
     figures.chargeable?.by === 'volumetric' ? `Billed on volumetric weight: ${figures.chargeable.volumetricKg} kg.`
       : figures.chargeable?.by === 'minimum' ? `Billed at the minimum of ${lane?.minChargeKg} kg.` : '',
-    forwarder ? 'Nothing to pay now: the bill comes once it is weighed at the destination.' : 'The team confirms the final price in their quote.',
+    forwarder ? 'This is an approximate price: the final bill depends on the exact weight when the forwarder weighs it. Nothing to pay now.' : 'The team confirms the final price in their quote.',
     forwarder && paidCover ? (store.coverPayment === 'upfront' ? `Cover (${formatMoney(figures.premiumMinor)}) is paid upfront, before you send it.` : 'Cover is added to that bill.') : '',
   ].filter(Boolean).join(' ');
   let step = 0;
@@ -262,7 +262,7 @@ function RequestSheet({ data, laneId, offeringId, quote, onClose }: {
             <section className="sd-step">
               <h3><span className="sd-step__n">{++step}</span> Send your parcel to {warehouses.length > 1 ? 'one of these' : 'this address'}</h3>
               <WarehouseCards warehouses={warehouses} />
-              <p className="faint">You get a request number once you send this — write it on the box.</p>
+              <p className="faint">Once you book, add the courier and tracking number (AWB) so they can spot your parcel.</p>
             </section>
           )}
 
@@ -320,7 +320,7 @@ function RequestSheet({ data, laneId, offeringId, quote, onClose }: {
             </section>
           )}
 
-          {!external && <EstimateBox estimate={figures} note={note} totalLabel={forwarder ? 'About' : 'Estimate'} />}
+          {!external && <EstimateBox estimate={figures} note={note} totalLabel={forwarder ? 'Estimated total' : 'Estimate'} />}
           {error && <ErrorNotice message={error} />}
         </div>
         <div className="sd-sheet__foot">

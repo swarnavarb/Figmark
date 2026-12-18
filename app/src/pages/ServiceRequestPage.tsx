@@ -55,7 +55,7 @@ export function ServiceRequestPage() {
         <p className="srq-sent"><Icon name="check" size={15} /> Sent. Everyone on {store.name}’s team has been told — you will hear here when they quote.</p>
       )}
       {params.get('sent') && request.status === 'booked' && (
-        <p className="srq-sent"><Icon name="check" size={15} /> <span>Booked — no quote needed. Send your parcel to a warehouse below with <b>{request.number}</b> on the box.</span></p>
+        <p className="srq-sent"><Icon name="check" size={15} /> <span>Booked — no quote needed. Send your parcel to a warehouse below and add the tracking number (AWB) once it is on its way.</span></p>
       )}
       <section className="srq-head">
         <Link to={`/services/${request.kind}/${store.slug}`} className="srq-head__store">
@@ -93,7 +93,7 @@ export function ServiceRequestPage() {
               && !(arrival && request.status === 'paid') && (
               <div className="srq-sendto">
                 <span className="faint">{request.kind === 'forwarder' ? `Send your parcel to${view.sendTo.length > 1 ? ' one of these' : ''}` : 'Send your piece to'}</span>
-                <WarehouseCards warehouses={view.sendTo} reference={request.number} />
+                <WarehouseCards warehouses={view.sendTo} reference={request.kind === 'forwarder' ? null : request.number} />
               </div>
             )}
             {request.inbound?.awb && ['sent_in', 'received'].includes(request.status) && (
@@ -136,7 +136,7 @@ function nextStep(view: RequestView): { title: string; body?: string } {
   if (request.billing === 'arrival') {
     const cover = view.coverDue > 0 ? ` Pay ${formatMoney(view.coverDue)} for the cover first.` : request.coverPayment && !request.coverPayment.confirmedAt ? ' Cover payment sent — they will confirm it.' : '';
     switch (request.status) {
-      case 'booked': return { title: 'Send your parcel to the warehouse', body: `Write ${request.number} on the box, then tell them it is on its way. You pay once it is weighed at the destination.${cover}` };
+      case 'booked': return { title: 'Send your parcel to the warehouse', body: `Send it to the address below, then add the courier and tracking number (AWB) so they can spot it. You pay once it is weighed at the destination.${cover}` };
       case 'sent_in': return { title: 'On its way to the warehouse', body: `They will tell you when it arrives.${cover}` };
       case 'received': return { title: 'At the origin warehouse', body: `It flies out with the next batch.${cover}` };
       case 'in_progress': return { title: 'In transit', body: 'They weigh it when it lands and send you the bill with a photo of the scale.' };
@@ -153,7 +153,7 @@ function nextStep(view: RequestView): { title: string; body?: string } {
     case 'accepted': return request.payment && !request.payment.confirmedAt
       ? { title: 'Payment sent — waiting for them to confirm', body: `You said you paid ${formatMoney(request.payment.amountMinor)}${request.payment.reference ? ` (ref ${request.payment.reference})` : ''}.` }
       : { title: 'Pay them direct', body: view.payTo ? 'Pay to the details below, then tell them with the reference.' : 'They will send payment details in their channel or by message.' };
-    case 'paid': return { title: `Send your ${goods}`, body: request.kind === 'forwarder' ? `Write ${request.number} on the parcel.` : `Pack it well and put ${request.number} inside the box.` };
+    case 'paid': return { title: `Send your ${goods}`, body: request.kind === 'forwarder' ? 'Send it with the tracking number (AWB) on the parcel.' : `Pack it well and put ${request.number} inside the box.` };
     case 'received': return { title: request.kind === 'forwarder' ? 'At the warehouse' : 'Arrived at the studio' };
     case 'in_progress': return { title: request.kind === 'forwarder' ? 'On its way to India' : 'Being worked on' };
     case 'shipped': return { title: 'On its way to you', body: 'Tell them once you have it.' };
