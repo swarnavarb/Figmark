@@ -461,8 +461,13 @@ export function CoverSection({ draft, set }: SectionProps) {
         const quote = insuranceQuote(plan, EXAMPLE_VALUE);
         return (
           <div key={plan.id} className={`sf-planedit${plan.active ? '' : ' is-off'}`}>
-            <PlanCard plan={plan} premiumMinor={quote.premiumMinor} coverMinor={quote.coverMinor} />
-            <span className="faint sf-example">Priced on a {formatMoney(EXAMPLE_VALUE)} item</span>
+            <PlanCard plan={plan} />
+            {(plan.premiumBasisPoints > 0 || plan.minPremiumMinor > 0) && (
+              <span className="faint sf-example">
+                For example, on a {formatMoney(EXAMPLE_VALUE)} item the buyer pays {formatMoney(quote.premiumMinor)} and is covered
+                for {plan.maxCoverMinor ? `up to ${formatMoney(quote.coverMinor)}` : plan.coverPercent >= 100 ? 'the full declared value' : `${plan.coverPercent}% of the declared value`}.
+              </span>
+            )}
             <div className="sf-editor stack">
               <div className="field-row">
                 <label className="field"><span>Plan name</span>

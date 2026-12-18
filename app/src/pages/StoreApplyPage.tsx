@@ -14,6 +14,7 @@ import {
 import type { StoreReviewEvent, StoreStatus } from '@shared/models';
 import { PageLoading, useToast } from '../components/Feedback';
 import { useDraftUploads } from '../draft-uploads';
+import { LOCAL_DRAFT_DAYS, clearLocalDraft, readLocalDraft, sweepLocalDrafts, writeLocalDraft } from '../localDraft';
 
 /**
  * Applying for a service store.
@@ -64,20 +65,52 @@ export function StoreApplyPage() {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** When the copy on this device was last written, once there is one. */
+  const [keptAt, setKeptAt] = useState<number | null>(null);
+  /** Only what the person typed is kept, not the form as it first loaded. */
+  const touched = useRef(false);
+  const localKey = kind && user ? `store-apply:${kind}:${user.id}` : null;
 
   useEffect(() => {
     if (!kind || !user) return;
     let cancelled = false;
+    sweepLocalDrafts();
+    const key = `store-apply:${kind}:${user.id}`;
+    /*
+     * The copy on this device, laid over what the server has - but only for an
+     * application still being written (never sent, or sent back). Once sent it
+     * is the server's, and a stale copy is thrown away.
+     */
+    const restore = (base: StoreDraft, status: StoreStatus | null) => {
+      if (status !== null && status !== 'changes' && status !== 'rejected') { clearLocalDraft(key); return base; }
+      const kept = readLocalDraft<{ draft: StoreDraft; at: number }>(key);
+      if (!kept) return base;
+      setKeptAt(kept.savedAt);
+      setAt(kept.value.at ?? 0);
+      // Photos are not kept: an upload never sent is deleted when the page is left.
+      return { ...base, ...kept.value.draft, logoUrl: base.logoUrl ?? null, coverUrl: base.coverUrl ?? null };
+    };
     void api.storeConsole(kind, user.id)
       .then((console) => {
         if (cancelled) return;
-        setDraft({ ...console.store });
+        setDraft(restore({ ...console.store }, console.status));
         setStatus(console.status);
         setHistory(console.store.application?.history ?? []);
       })
-      .catch(() => !cancelled && setDraft(freshDraft(kind)));
+      .catch(() => !cancelled && setDraft(restore(freshDraft(kind), null)));
     return () => { cancelled = true; };
   }, [kind, user]);
+
+  /* Kept on this device as it is typed, a moment after each change. */
+  useEffect(() => {
+    if (!localKey || !draft || !touched.current) return;
+    const timer = window.setTimeout(() => {
+      const { logoUrl: _logo, coverUrl: _cover, application: _application, ...rest } = draft;
+      writeLocalDraft(localKey, { draft: rest, at });
+      setKeptAt(Date.now());
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [localKey, draft, at]);
 
   const checks = useMemo(() => (kind && draft ? applicationChecks(kind, draft, { applying: true }) : []), [kind, draft]);
   const gaps = checks.filter((check) => check.level === 'needed');
@@ -120,7 +153,18 @@ export function StoreApplyPage() {
   }
 
   const steps = STEPS[kind];
-  const set = (patch: Partial<StoreDraft>) => setDraft((current) => ({ ...current!, ...patch }));
+  const set = (patch: Partial<StoreDraft>) => { touched.current = true; setDraft((current) => ({ ...current!, ...patch })); };
+
+  /** Throw away the copy on this device and begin again from what the server has. */
+  function startOver() {
+    if (!kind || !localKey) return;
+    if (!window.confirm('Clear everything typed into this application on this device?')) return;
+    clearLocalDraft(localKey);
+    touched.current = false;
+    setKeptAt(null);
+    setAt(0);
+    navigate(0);
+  }
   const reviewing = at >= steps.length;
   const lastDecision = [...history].reverse().find((event) => event.status !== 'pending');
 
@@ -134,6 +178,9 @@ export function StoreApplyPage() {
       setEditing(false);
       setHistory((current) => [...current, { at: new Date().toISOString(), by: user!.id, status: 'pending', note: status ? 'Sent back for review.' : 'Application sent.' }]);
       window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (localKey) clearLocalDraft(localKey);
+      touched.current = false;
+      setKeptAt(null);
       toast("Application sent. We'll review it shortly.");
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'That did not send.');
@@ -205,6 +252,13 @@ export function StoreApplyPage() {
           );
         })}
       </ol>
+
+      {keptAt && (
+        <p className="sa-kept faint">
+          <Icon name="check" size={12} /> Saved on this device only — kept for {LOCAL_DRAFT_DAYS} days, so you can finish later. Photos need adding again.
+          <button type="button" className="btn btn--quiet btn--sm" onClick={startOver}>Start over</button>
+        </p>
+      )}
 
       <section className="sa-card">
         {!reviewing ? (
