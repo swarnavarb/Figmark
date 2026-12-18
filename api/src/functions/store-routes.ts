@@ -32,6 +32,7 @@ import { ownedLot } from './fulfilment-routes.js';
 import { isPendingUndo } from '../../../shared/fulfilment.js';
 import { gistOf } from '../../../shared/notifications.js';
 import { notify, orderNames } from './notify.js';
+import { addOpsAlert, resolveOpsAlerts } from '../ops-inbox.js';
 import { error, handler, json } from './http.js';
 import { audited } from '../audit.js';
 import { config } from '../config.js';
@@ -356,7 +357,27 @@ async function apply(request: HttpRequest, _context: InvocationContext) {
   setStore(account, kind, store);
   account.updatedAt = now;
   const saved = await repository.updateUser(account);
+
+  // Into the console's alert bell, pointing at this one application. One open
+  // alert per application: a re-send closes the earlier one before raising its own.
+  const link = storeReviewLink(kind, account.id);
+  await resolveOpsAlerts(repository, link);
+  const label = kind === 'forwarder' ? 'freight forwarder' : 'artist studio';
+  const where = [store.city, store.country].filter(Boolean).join(', ');
+  await addOpsAlert(repository, {
+    kind: 'other',
+    title: status === 'changes' || status === 'rejected' || status === 'pending'
+      ? `Updated ${label} application: ${store.companyName}`
+      : `New ${label} application: ${store.companyName}`,
+    body: `${store.companyName}${where ? ` (${where})` : ''} is waiting for review.${status === 'changes' ? ' Sent back after changes were asked for.' : ''}`,
+    link,
+  });
   return json(200, { kind, store: storeOf(saved, kind) });
+}
+
+/** Where in the console one application is reviewed, as the alert bell links to it. */
+function storeReviewLink(kind: StoreKind, ownerId: string): string {
+  return `stores/${kind}/${ownerId}`;
 }
 
 /* ── Running one ─────────────────────────────────────────────────────── */
@@ -1603,6 +1624,8 @@ async function opsReview(request: HttpRequest, _context: InvocationContext) {
   if (decision === 'approved') store.listedInDirectory = store.listedInDirectory !== false;
   owner.updatedAt = now;
   await repository.updateUser(owner);
+  // Decided: its alert in the bell is done for every operator.
+  await resolveOpsAlerts(repository, storeReviewLink(kind, owner.id));
 
   const label = kind === 'forwarder' ? 'forwarding company' : 'artist studio';
   await notify(repository, [owner.id], {

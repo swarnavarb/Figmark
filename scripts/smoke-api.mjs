@@ -13436,6 +13436,13 @@ await check('a store opens only when an operator approves it, and says why when 
   assert.equal(sent.status, 200);
   assert.equal(sent.jsonBody.store.status, 'pending');
 
+  // The operators hear about it in the console's alert bell, linked to this application.
+  const reviewLink = `stores/forwarder/${applicant.id}`;
+  const raised = (await opsAlerts()).filter((alert) => alert.link === reviewLink);
+  assert.equal(raised.length, 1);
+  assert.match(raised[0].title, /New freight forwarder application: Pearl River Freight/);
+  assert.equal(raised[0].doneAt ?? null, null);
+
   // Nothing public while it waits: not listed, no page for a stranger.
   const listed = (await serviceDirectory(req({ params: { kind: 'forwarder' } }), ctx)).jsonBody.providers;
   assert.equal(listed.some((row) => row.userId === applicant.id), false);
@@ -13454,9 +13461,15 @@ await check('a store opens only when an operator approves it, and says why when 
   assert.equal((await opsReview(req({ headers: auth, params: { kind: 'forwarder', ownerId: applicant.id }, body: { decision: 'changes', note: 'Add your GST number.' } }), ctx)).status, 200);
   const told = await noticesFor(applicant.id);
   assert.ok(told.some((notice) => notice.kind === 'service_store' && notice.body.includes('GST')));
+  // Decided: the alert is done for everyone.
+  assert.ok((await opsAlerts()).filter((alert) => alert.link === reviewLink).every((alert) => alert.doneAt));
 
   // Fixed and resent, then approved: listed, and the page is public.
   assert.equal((await applyStore(req({ headers: applicant.headers, body: { ...forwarderApplication('Pearl River Freight'), businessId: 'GST-1' } }), ctx)).jsonBody.store.status, 'pending');
+  // Sent again: one fresh alert, saying it is an update.
+  const resent = (await opsAlerts()).filter((alert) => alert.link === reviewLink && !alert.doneAt);
+  assert.equal(resent.length, 1);
+  assert.match(resent[0].title, /Updated freight forwarder application/);
   assert.equal((await opsReview(req({ headers: auth, params: { kind: 'forwarder', ownerId: applicant.id }, body: { decision: 'approved' } }), ctx)).status, 200);
   const live = (await serviceDirectory(req({ params: { kind: 'forwarder' } }), ctx)).jsonBody.providers;
   assert.ok(live.some((row) => row.userId === applicant.id && row.slug === slug));

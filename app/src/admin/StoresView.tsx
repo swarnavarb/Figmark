@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { BackButton, useOpsPath } from './nav';
 import type { StoreStatus } from '@shared/models';
 import { STORE_KIND_LABELS, type StoreKind } from '@shared/service-stores';
 import { ApiRequestError, admin } from './api';
@@ -44,6 +45,20 @@ export function StoresView() {
     void load();
   }, [load]);
 
+  /*
+   * Opened from the alert bell as stores/{kind}/{ownerId}: that application,
+   * unfolded and scrolled to, whatever the filter was.
+   */
+  const { path } = useOpsPath();
+  const [, linkKind, linkOwner] = path.split('/');
+  const linked = linkKind && linkOwner ? `${linkKind}-${linkOwner}` : null;
+  useEffect(() => {
+    if (!linked || !rows) return;
+    setFilter('all');
+    setOpen(linked);
+    window.setTimeout(() => document.getElementById(`store-${linked}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60);
+  }, [linked, rows]);
+
   // Demo stores belong to the development site only: production never shows
   // the button, and the server refuses it there too.
   const [testSite, setTestSite] = useState(false);
@@ -60,6 +75,7 @@ export function StoresView() {
 
   return (
     <div className="stack">
+      {linked && <BackButton to="stores" label="All service stores" />}
       <div className="ops-st__head">
         <div>
           <h2>Service stores</h2>
@@ -108,7 +124,7 @@ function StoreReview({ row, open, onToggle, onDecided }: { row: OpsStoreRow; ope
   }
 
   return (
-    <article className={`ops-st${open ? ' is-open' : ''}`} style={accentStyle(store.accent)}>
+    <article id={`store-${row.kind}-${row.owner.id}`} className={`ops-st${open ? ' is-open' : ''}`} style={accentStyle(store.accent)}>
       <button type="button" className="ops-st__row" onClick={onToggle} aria-expanded={open}>
         <StoreMark name={store.name} logoUrl={store.logoUrl} accent={store.accent} size={42} />
         <span className="ops-st__id">
