@@ -148,14 +148,14 @@ export function StoreConsolePage() {
 
       {tab === 'overview' && <Overview kind={kind} console={console} work={work} requests={requests?.requests ?? []} onGo={go} />}
       {tab === 'requests' && requests && (
-        <RequestsBoard kind={kind} ownerId={ownerId} rows={requests.requests} team={requests.team} focus={params.get('r')} startLinking={params.get('link') === '1'}
+        <RequestsBoard kind={kind} as={console.handle} ownerId={ownerId} rows={requests.requests} team={requests.team} focus={params.get('r')} startLinking={params.get('link') === '1'}
           onChanged={(next) => setRequests((current) => current ? {
             ...current, requests: current.requests.some((row) => row.request.id === next.request.id)
               ? current.requests.map((row) => (row.request.id === next.request.id ? next : row))
               : [next, ...current.requests],
           } : current)} />
       )}
-      {tab === 'quotes' && <QuotesBoard kind={kind} ownerId={ownerId} focus={params.get('q')} />}
+      {tab === 'quotes' && <QuotesBoard kind={kind} as={console.handle} ownerId={ownerId} focus={params.get('q')} />}
       {tab === 'insights' && <InsightsPanel kind={kind} ownerId={ownerId} />}
       {tab === 'channel' && (
         <StoreChannel kind={kind} ownerId={ownerId} storeName={store.companyName}
@@ -447,8 +447,8 @@ function Glance({ title, value, onClick }: { title: string; value: ReactNode; on
  * board the whole team works from. Grouped by who has to move next, so the
  * top of the list is always the work.
  */
-function RequestsBoard({ kind, ownerId, rows, team, focus, startLinking, onChanged }: {
-  kind: StoreKind; ownerId: string; rows: RequestRow[]; team: TeamRow[]; focus: string | null; startLinking: boolean; onChanged: (row: RequestRow) => void;
+function RequestsBoard({ kind, as, ownerId, rows, team, focus, startLinking, onChanged }: {
+  kind: StoreKind; as: string | null; ownerId: string; rows: RequestRow[]; team: TeamRow[]; focus: string | null; startLinking: boolean; onChanged: (row: RequestRow) => void;
 }) {
   const [open, setOpen] = useState<string | null>(focus);
   const [filter, setFilter] = useState<'all' | 'mine'>('all');
@@ -493,7 +493,7 @@ function RequestsBoard({ kind, ownerId, rows, team, focus, startLinking, onChang
               <button type="button" className="sc-req__toggle" onClick={() => setOpen(open === row.request.id ? null : row.request.id)} aria-expanded={open === row.request.id}>
                 <RequestRowCard request={row.request} due={row.due} side="store" actions={row.actions} />
               </button>
-              {open === row.request.id && <RequestDetail kind={kind} row={row} team={team} onChanged={onChanged} />}
+              {open === row.request.id && <RequestDetail kind={kind} as={as} row={row} team={team} onChanged={onChanged} />}
             </div>
           ))}
         </section>
@@ -502,7 +502,7 @@ function RequestsBoard({ kind, ownerId, rows, team, focus, startLinking, onChang
   );
 }
 
-function RequestDetail({ kind, row, team, onChanged }: { kind: StoreKind; row: RequestRow; team: TeamRow[]; onChanged: (row: RequestRow) => void }) {
+function RequestDetail({ kind, as, row, team, onChanged }: { kind: StoreKind; as: string | null; row: RequestRow; team: TeamRow[]; onChanged: (row: RequestRow) => void }) {
   const { request } = row;
   const [copied, setCopied] = useState(false);
   const link = `${location.origin}/services/requests/${kind}/${request.ownerId}/${request.id}`;
@@ -518,7 +518,7 @@ function RequestDetail({ kind, row, team, onChanged }: { kind: StoreKind; row: R
         </div>
       )}
       {request.description && <p className="sc-req__desc">{request.description}</p>}
-      {request.customerHandle && <Link to={`/messages/${request.customerHandle}`} className="btn btn--ghost btn--sm sc-req__msg"><Icon name="message" size={13} /> Message {request.customerName}</Link>}
+      {request.customerHandle && <Link to={`/messages/${request.customerHandle}${as ? `?as=${encodeURIComponent(as)}` : ''}`} className="btn btn--ghost btn--sm sc-req__msg"><Icon name="message" size={13} /> Message {request.customerName}</Link>}
       {request.option && <p className="faint">Price picked: {request.option.name}</p>}
       {request.plan && <p className="faint">Cover: {request.plan.name} · {request.plan.premiumMinor ? `premium ${formatMoney(request.plan.premiumMinor)}` : 'free'}{request.plan.coverMinor ? ` · covers ${formatMoney(request.plan.coverMinor)}` : ''}</p>}
       {(request.addons?.length ?? 0) > 0 && <p className="faint">Extras: {request.addons!.map((row) => `${row.name} (${row.priceMinor ? formatMoney(row.priceMinor) : 'free'})`).join(', ')}</p>}
@@ -552,7 +552,7 @@ function RequestDetail({ kind, row, team, onChanged }: { kind: StoreKind; row: R
  * batteries it takes, where to send - and sets when it expires, no more than
  * three months out. Expired quotes are deleted, so this list only holds live ones.
  */
-function QuotesBoard({ kind, ownerId, focus }: { kind: StoreKind; ownerId: string; focus: string | null }) {
+function QuotesBoard({ kind, as, ownerId, focus }: { kind: StoreKind; as: string | null; ownerId: string; focus: string | null }) {
   const [rows, setRows] = useState<QuoteRow[] | null>(null);
   const [open, setOpen] = useState<string | null>(focus);
   const [error, setError] = useState<string | null>(null);
@@ -585,7 +585,7 @@ function QuotesBoard({ kind, ownerId, focus }: { kind: StoreKind; ownerId: strin
                 <QuoteRowCard quote={row.quote} usable={row.usable} side="store" />
               </button>
               {open === row.quote.id && (
-                <QuoteDetail kind={kind} ownerId={ownerId} row={row}
+                <QuoteDetail kind={kind} as={as} ownerId={ownerId} row={row}
                   onChanged={(next) => setRows((current) => current && current.map((entry) => (entry.quote.id === next.quote.id ? next : entry)))} />
               )}
             </div>
@@ -598,7 +598,7 @@ function QuotesBoard({ kind, ownerId, focus }: { kind: StoreKind; ownerId: strin
 
 const isoDay = (at: number) => new Date(at).toISOString().slice(0, 10);
 
-function QuoteDetail({ kind, ownerId, row, onChanged }: { kind: StoreKind; ownerId: string; row: QuoteRow; onChanged: (row: QuoteRow) => void }) {
+function QuoteDetail({ kind, as, ownerId, row, onChanged }: { kind: StoreKind; as: string | null; ownerId: string; row: QuoteRow; onChanged: (row: QuoteRow) => void }) {
   const { quote } = row;
   const offer = quote.offer;
   const [rate, setRate] = useState(offer?.ratePerKgMinor ?? 0);
@@ -639,7 +639,7 @@ function QuoteDetail({ kind, ownerId, row, onChanged }: { kind: StoreKind; owner
         <div><dt>Mode</dt><dd>{quote.route.mode}{quote.route.laneId ? ' · one of your routes' : ' · not a listed route'}</dd></div>
         {quote.ask.notes && <div><dt>Notes</dt><dd>{quote.ask.notes}</dd></div>}
       </dl>
-      {quote.customerHandle && <Link to={`/messages/${quote.customerHandle}`} className="btn btn--ghost btn--sm sc-req__msg"><Icon name="message" size={13} /> Message {quote.customerName}</Link>}
+      {quote.customerHandle && <Link to={`/messages/${quote.customerHandle}${as ? `?as=${encodeURIComponent(as)}` : ''}`} className="btn btn--ghost btn--sm sc-req__msg"><Icon name="message" size={13} /> Message {quote.customerName}</Link>}
       <form className="sc-qform" onSubmit={(event) => { event.preventDefault(); void act('offer'); }}>
         <label className="field"><span>Rate per kg</span><MoneyInput label="Rate per kg" value={rate} onChange={setRate} /></label>
         <label className="field"><span>Minimum kg *</span><input inputMode="decimal" required value={minKg} onChange={(e) => setMinKg(e.target.value)} placeholder="5" /></label>
