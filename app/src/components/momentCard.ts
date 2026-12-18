@@ -29,7 +29,7 @@ export interface MomentBadge {
 
 export interface Moment {
   kind: ShareKind;
-  /** The big line at the top: "I'm in on this pre-order". */
+  /** The big line at the top: "I booked a place in this pre-order". */
   headline: string;
   /** Who, and their level. Shown only when there is no badge to say it. */
   byline: string;
@@ -43,6 +43,10 @@ export interface Moment {
   fill?: { joined: number; threshold: number } | null;
   /** A level-up draws its ring. */
   level?: { level: number; title: string } | null;
+  /** A leaderboard medal draws its disc, with the board's emoji. */
+  medal?: { place: 1 | 2 | 3; glyph?: string | null } | null;
+  /** A badge or honour draws its emoji large, on the brand tile. */
+  emblem?: string | null;
   /** What a friend saves through the sharer's link, formatted: "₹200". Drawn as a ticket. */
   discount?: string | null;
   /** What that friend pays, with the discount taken off. */
@@ -122,7 +126,7 @@ export function loadImage(src: string | null | undefined): Promise<HTMLImageElem
 
 function fillLine(fill: { joined: number; threshold: number }): string {
   const left = Math.max(0, fill.threshold - fill.joined);
-  return left > 0 ? `${fill.joined} of ${fill.threshold} joined, ${left} spot${left === 1 ? '' : 's'} left` : 'Pre-order full';
+  return left > 0 ? `${fill.joined} of ${fill.threshold} booked, ${left} spot${left === 1 ? '' : 's'} left` : 'Pre-order full';
 }
 
 /** The card for a moment, given which of its pictures actually loaded. */
@@ -132,8 +136,12 @@ export function cardFor(m: Moment, loaded: { photo: boolean; avatar: boolean }):
   const badgePhoto = loaded.avatar ? m.badge?.photo ?? null : null;
 
   let hero: CardHero;
-  if (m.level) {
+  if (m.medal) {
+    hero = { kind: 'medal', place: m.medal.place, glyph: m.medal.glyph ?? null };
+  } else if (m.level) {
     hero = { kind: 'level', level: m.level.level };
+  } else if (m.emblem) {
+    hero = { kind: 'brand', glyph: m.emblem };
   } else if (m.kind === 'shop' || m.kind === 'profile') {
     hero = { kind: 'avatar', name: m.title, photo, level: m.badge?.level ?? null };
   } else if (m.kind === 'invite' || m.kind === 'invite_seller') {

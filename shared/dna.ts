@@ -45,6 +45,8 @@ export interface DnaLink {
 export interface ProductDna {
   id: string;
   name: string;
+  /** Set when staff named it by hand: the name is then kept exactly as typed. */
+  namedBy?: 'staff';
   category: string;
   line: DnaLine;
   /** The words that identify it, from the titles that started it. */
@@ -56,6 +58,12 @@ export interface ProductDna {
   blocked: string[];
   /** Set when staff fold this into another; readers are sent there. */
   mergedInto: string | null;
+  /**
+   * Set when staff deleted it. It is gone for every reader - no page, no card,
+   * no tag - and nothing that was on it is put on a DNA by the matcher again;
+   * its owner or staff can still tag it by hand.
+   */
+  deleted?: { by: string; at: string } | null;
   /** A few lines about the product from a free public source, kept when they were plainly about it. */
   background: { text: string; source: string; title: string } | null;
   /** When the background was last looked for, found or not. */
@@ -286,6 +294,9 @@ const LEAD_NOISE = new Set([
   'import', 'imported', 'preorder', 'pre', 'order', 'instock', 'ready', 'stock', 'deal', 'offer', 'limited',
 ]);
 
+/** Words a shoe or clothing size follows: the number after one is a size, not a model. */
+const SIZE_WORDS = new Set(['uk', 'us', 'eu', 'euro', 'size', 'sz', 'fr', 'it', 'jp']);
+
 /** Brands whose first word is also a selling word, by that word and the one after it. */
 const BRAND_HALVES = new Map([['hot', 'toy']]);
 
@@ -296,13 +307,34 @@ const BRAND_HALVES = new Map([['hot', 'toy']]);
  * spelled it.
  */
 export function nameFrom(title: string): string {
-  const parts = title.split(/\s+[—–|-]\s+|\s*\|\s*/).map((part) => part.trim()).filter(Boolean);
-  const head = parts.find((part) => productWords(part).length >= 2) ?? parts[0] ?? title;
+  // The parts, each with the separator the seller wrote after it.
+  const pieces = title.split(/(\s+[—–|-]\s+|\s*\|\s*)/);
+  const parts: { text: string; after: string }[] = [];
+  for (let at = 0; at < pieces.length; at += 2) {
+    const text = pieces[at]!.trim();
+    if (text) parts.push({ text, after: pieces[at + 1] ?? '' });
+  }
+  const at = parts.findIndex((part) => productWords(part.text).length >= 2);
+  // What comes before the part that names it stays, as written ("TEST - Claude
+  // listing"), unless it is only selling words ("BNIB | Nike Dunk"). What comes
+  // after it is the size and state of this copy, and goes.
+  let from = at;
+  while (from > 0 && productWords(parts[from - 1]!.text).length > 0) from -= 1;
+  const head = at < 0
+    ? (parts[0]?.text ?? title)
+    : parts.slice(from, at + 1).map((part, i, kept) => (i < kept.length - 1 ? part.text + part.after : part.text)).join('');
   const tokens = head.replace(/\s+/g, ' ').trim().split(' ');
   const keysOf = (token: string) => wordKeys(token);
-  const trailing = (token: string) => {
+  // A size at the end goes ("UK 9", "9.5", "UK9", "1/6"); a bare whole number stays
+  // unless a size word comes before it, because it numbers the model: "Mark 85",
+  // "Gear 5", "Jordan 1", "vol. 1".
+  const trailing = (token: string, before: string | undefined) => {
     const keys = keysOf(token);
-    return keys.length === 0 || keys.every((key) => NOISE.has(key) || /^(uk|us|eu)?\d{1,2}(\.\d)?$/.test(key));
+    if (keys.length === 0) return true;
+    // A scale ("1/6") or a half size ("9.5") is never part of the name.
+    if (/^\d{1,2}\s*\/\s*\d{1,3}[,.]?$/.test(token) || /^\d{1,2}[.,]5[,.]?$/.test(token)) return true;
+    return keys.every((key) => NOISE.has(key) || /^(uk|us|eu)\d{1,2}(\.\d)?$/.test(key) || /^\d{1,2}\.\d$/.test(key)
+      || (/^\d{1,2}$/.test(key) && before !== undefined && keysOf(before).some((word) => SIZE_WORDS.has(word))));
   };
   const leading = (token: string, next: string | undefined) => {
     const keys = keysOf(token);
@@ -310,10 +342,43 @@ export function nameFrom(title: string): string {
     if (keys.length === 1 && next && BRAND_HALVES.get(keys[0]!) === keysOf(next)[0]) return false;
     return keys.length === 0 || keys.every((key) => LEAD_NOISE.has(key));
   };
-  while (tokens.length > 1 && trailing(tokens[tokens.length - 1]!)) tokens.pop();
+  while (tokens.length > 1 && trailing(tokens[tokens.length - 1]!, tokens[tokens.length - 2])) tokens.pop();
   while (tokens.length > 1 && leading(tokens[0]!, tokens[1])) tokens.shift();
   const name = tokens.join(' ').replace(/[\s,|/-]+$/, '');
   return name.length > 70 ? `${name.slice(0, 67).trimEnd()}…` : name;
+}
+
+/**
+ * The name to show for a DNA. A name saved by an older, harsher trim lost a
+ * brand's first word or the model number at the end - "Toys Iron Man Mark"
+ * for "Hot Toys Iron Man Mark 85", "Banpresto Luffy Gear" for "... Gear 5" -
+ * so where one of the DNA's own items now trims to the saved name with just
+ * those words back, that fuller name is shown. Any other difference is a
+ * different name, and a name staff typed is always shown as typed.
+ */
+export function shownName(dna: Pick<ProductDna, 'name' | 'namedBy'>, titles: readonly string[]): string {
+  if (dna.namedBy === 'staff') return dna.name;
+  const have = dna.name.toLowerCase().split(/\s+/).filter(Boolean);
+  if (have.length === 0) return dna.name;
+  for (const title of titles) {
+    const fresh = nameFrom(title);
+    // An older trim also dropped what the seller put before a dash: "Claude
+    // listing" for "TEST - Claude listing". That part is shown again.
+    const lower = fresh.toLowerCase();
+    const saved = dna.name.toLowerCase();
+    if (lower !== saved && /(\s[—–|-]\s|\|)\s*$/.test(lower.slice(0, lower.length - saved.length)) && lower.endsWith(saved)) return fresh;
+    const words = fresh.toLowerCase().split(/\s+/);
+    if (words.length <= have.length) continue;
+    for (let at = 0; at + have.length <= words.length; at += 1) {
+      if (!have.every((word, i) => words[at + i] === word)) continue;
+      const before = words.slice(0, at);
+      const after = words.slice(at + have.length);
+      const brandHalf = before.length === 0 || (before.length === 1 && BRAND_HALVES.has(before[0]!.replace(/[^a-z]/g, '')));
+      const modelNumber = after.length === 0 || (after.length === 1 && /^\d{1,3}$/.test(after[0]!));
+      if (brandHalf && modelNumber) return fresh;
+    }
+  }
+  return dna.name;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -322,7 +387,7 @@ export function nameFrom(title: string): string {
 
 export type DnaHeatLabel = 'Quiet' | 'Warm' | 'Hot' | 'On fire';
 
-/** Demand, from what people already do: hunts, saves, views, sales, pledges, restock waits. */
+/** Demand, from what people already do: hunts, saves, views, sales, pre-orders, restock waits. */
 export interface DnaDemand {
   /** 0 to 100. */
   heat: number;
@@ -331,13 +396,14 @@ export interface DnaDemand {
   saves: number;
   views: number;
   sold: number;
-  pledged: number;
+  /** Places booked or waited for on pre-orders. */
+  preOrdered: number;
   waiting: number;
 }
 
 /** 0 to 100 from the raw counts; a log scale so one viral listing cannot peg it. */
 export function heatOf(counts: Omit<DnaDemand, 'heat' | 'label'>): { heat: number; label: DnaHeatLabel } {
-  const points = counts.hunting * 6 + counts.saves * 2 + counts.views * 0.1 + counts.sold * 5 + counts.pledged * 4
+  const points = counts.hunting * 6 + counts.saves * 2 + counts.views * 0.1 + counts.sold * 5 + counts.preOrdered * 4
     + counts.waiting * 3;
   const heat = Math.max(0, Math.min(100, Math.round(Math.log10(1 + points) * 25)));
   const label: DnaHeatLabel = heat >= 80 ? 'On fire' : heat >= 55 ? 'Hot' : heat >= 25 ? 'Warm' : 'Quiet';

@@ -1,9 +1,10 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  PRO_FEATURES, bandFor, bandWords, gstSplit, isProActive, platformFee,
+  PRO_FEATURES, bandFor, bandWords, gstSplit, platformFee,
   type FeeKind, type Pricing, type ProFeatureId,
 } from '@shared/billing';
+import type { PrimeStatus } from '@shared/prime';
 import { api, type ProStatus } from '../api';
 import { useSession } from '../session';
 import { formatMoney } from '../format';
@@ -73,6 +74,35 @@ export function useProLocked(feature: ProFeatureId, ownerId?: string | null): bo
   return locked;
 }
 
+/**
+ * Whether the shop coach (Prime, shared/prime.ts) is open for the store in
+ * hand, from the same status read as the Pro locks; null while it is being found out.
+ */
+export function usePrime(ownerId?: string | null): PrimeStatus | null {
+  const { user } = useSession();
+  const fromContext = useContext(ProOwner);
+  const owner = ownerId ?? fromContext ?? user?.id ?? null;
+  const [prime, setPrime] = useState<PrimeStatus | null>(null);
+  useEffect(() => {
+    if (!owner) {
+      setPrime(null);
+      return;
+    }
+    let live = true;
+    let read = statusReads.get(owner);
+    if (!read) {
+      read = api.proStatus(owner);
+      statusReads.set(owner, read);
+      read.catch(() => statusReads.delete(owner));
+    }
+    // A status that cannot be read shows the coach locked; the server decides either way.
+    read.then((status) => live && setPrime(status.prime ?? null))
+      .catch(() => live && setPrime({ open: false, via: null, until: null, daysLeft: 0, followers: 0, next: 20 }));
+    return () => { live = false; };
+  }, [owner]);
+  return prime;
+}
+
 /* ── The badge ───────────────────────────────────────────────────────────── */
 
 /** PRO beside a store's name: slanted, striped, in motion. */
@@ -80,6 +110,18 @@ export function ProBadge({ size = 'sm', title = 'Pro store' }: { size?: 'sm' | '
   return (
     <span className={`probadge-sport probadge-sport--${size}`} title={title} aria-label={title}>
       <span aria-hidden="true">PRO</span>
+    </span>
+  );
+}
+
+/**
+ * Beside the shop coach: free, unlocked with followers. Deliberately not the
+ * Pro badge's shape - one paid label only, so this never reads as a second paywall.
+ */
+export function PrimeBadge({ size = 'sm', title = 'Free: unlocked with followers' }: { size?: 'sm' | 'md'; title?: string }) {
+  return (
+    <span className={`primebadge primebadge--${size}`} title={title} aria-label={title}>
+      Free with followers
     </span>
   );
 }
@@ -113,7 +155,7 @@ export function ProLock({ feature, inline = false, title }: { feature: ProFeatur
       <span className="prolock prolock--inline">
         <span className="prolock__name">🔒 {name}</span>
         <InfoTip label={`What ${name} is`}>{meta.line}</InfoTip>
-        <button type="button" className="prolock__go" onClick={() => navigate('/pro')}>Subscribe to Pro</button>
+        <button type="button" className="prolock__go" onClick={() => navigate(`/pro?for=${feature}`)}>Subscribe to Pro</button>
       </span>
     );
   }
@@ -125,7 +167,7 @@ export function ProLock({ feature, inline = false, title }: { feature: ProFeatur
         <InfoTip label={`What ${name} is`}>{meta.line}</InfoTip>
         <ProBadge />
       </div>
-      <button type="button" className="btn prolock__cta" onClick={() => navigate('/pro')}>
+      <button type="button" className="btn prolock__cta" onClick={() => navigate(`/pro?for=${feature}`)}>
         🔒 Subscribe to Pro
       </button>
     </section>
@@ -166,11 +208,6 @@ export function CreditChip({ storeId, inline = false }: { storeId: string | null
   );
 }
 
-/** After a purchase spends credit, the corner reads again. */
-export function forgetStoreCredit(): void {
-  creditRead = null;
-}
-
 /* ── The platform fee, under a price ─────────────────────────────────────── */
 
 /**
@@ -179,7 +216,6 @@ export function forgetStoreCredit(): void {
  */
 export function FeeHint({ kind, priceMinor, perKg = false }: { kind: FeeKind; priceMinor?: number; perKg?: boolean }) {
   const pricing = usePricing();
-  const { user } = useSession();
   if (!pricing) return null;
   const gst = pricing.gst.enabled && pricing.gst.applyTo.platform ? { rateBp: pricing.gst.rateBp, mode: pricing.gst.mode } : null;
   const gstNote = gst ? ` ${gst.mode === 'inclusive' ? 'incl.' : '+'} ${gst.rateBp / 100}% GST` : '';
@@ -237,12 +273,6 @@ export function FeeLockBanner({ owner }: { owner?: { feeLock?: { overdueMinor: n
       {mine && <Link to="/fees" className="btn btn--sm">Pay now</Link>}
     </div>
   );
-}
-
-/** Whether this account is Pro right now, from the session: for its own badge. */
-export function useIAmPro(): boolean {
-  const { user } = useSession();
-  return isProActive(user?.pro ?? null);
 }
 
 /* ── Flagged for cancelling too often ────────────────────────────────────── */

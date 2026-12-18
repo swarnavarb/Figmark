@@ -8,7 +8,8 @@ import { Link, useParams } from 'react-router-dom';
 import { handleShapeProblem, USERNAME_PROBLEMS } from '@shared/handles';
 import { ApiRequestError, api, type FeedListing, type PostCard, type PublicProfile, type ShelfState } from '../api';
 import { listingRarity } from '@shared/quest';
-import { BADGE_META } from '@shared/play';
+import { BADGE_META, SALE_TIER_NAMES, saleStepOf, topSaleBadge } from '@shared/play';
+import { BadgeDialog, useBadgeParam } from '../components/BadgeDialog';
 import { LootCard } from './FeedPage';
 import { SocialPostCard } from '../components/SocialPost';
 import { SkeletonText, useToast } from '../components/Feedback';
@@ -18,7 +19,7 @@ import { brandHueFor, formatDate, timeAgo } from '../format';
 import { useSession } from '../session';
 import { Canopy } from '../components/ListingBlocks';
 import {
-  Bio, FollowCounts, PageActions, RatingSheet, RatingSlab, ReviewsTab, ShelfCard, StoreLevelCard,
+  Bio, FollowCounts, PageActions, RatingSheet, RatingSlab, ReviewsTab, ShelfCard, EndedLootCard, StoreLevelCard,
 } from '../components/ProfileParts';
 import { CollectorProfile } from './CollectorProfile';
 import { ShopsForYou, shortName, tagPath, useShopsForYou } from '../components/ShopCards';
@@ -135,6 +136,19 @@ function Storefront({ data, isMe, onFollow, reload, onPulse }: {
   const [tab, setTab] = useState<Tab>('items');
   const [shelf, setShelf] = useState<Shelf>('all');
   const [ratingOpen, setRatingOpen] = useState(false);
+  // `?badge=bdg_sales_10` - where the news of a badge opens - shows it up close.
+  // A shop wears one sales badge, so any of its steps opens the one it wears now.
+  const saleBadge = topSaleBadge(data.gameBadges ?? []);
+  const saleStep = saleBadge ? saleStepOf(saleBadge) : null;
+  const { asked, open: openBadge, close: closeBadge } = useBadgeParam(data.gameBadges ?? []);
+  // Opened from the news of a badge: bring the level card, where it sits, into view under the popup.
+  const levelRef = useRef<HTMLDivElement>(null);
+  const arrivedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!asked || arrivedFor.current === asked.id) return;
+    arrivedFor.current = asked.id;
+    levelRef.current?.scrollIntoView({ block: 'center' });
+  }, [asked]);
   // Live items as the Buy tab shows them: rarity, saves, the lot.
   const [live, setLive] = useState<Map<string, FeedListing>>(new Map());
   useEffect(() => {
@@ -156,6 +170,7 @@ function Storefront({ data, isMe, onFollow, reload, onPulse }: {
   const filters = ([
     ['all', 'All', data.counts.listings],
     ['active', 'Live', data.counts.onSale],
+    ['reserved', 'Reserved', data.counts.reserved ?? 0],
     ['sold', 'Sold out', data.counts.sold],
     ['expired', 'Expired', data.counts.expired],
   ] as const).filter(([id, , count]) => id === 'all' || count > 0);
@@ -212,7 +227,10 @@ function Storefront({ data, isMe, onFollow, reload, onPulse }: {
           <FollowCounts userId={data.sellerId} followerCount={data.followerCount} isStore />
           <span className="pstat"><b>{data.counts.onSale}</b><small>live</small></span>
           <span className="pstat"><b>{data.counts.sold}</b><small>sold out</small></span>
-          <span className="pstat"><b className={`ptrust ptrust--${trustTone(data.trustScore)}`}>{data.trustScore ?? '—'}</b><small>trust</small></span>
+          {/* A shop nobody has rated yet is new, not a shop scoring nought. */}
+          {data.rating.count === 0 || !data.trustScore
+            ? <span className="pstat" title="Trust starts once buyers rate this shop"><b className="ptrust--new">New</b><small>trust</small></span>
+            : <span className="pstat"><b className={`ptrust ptrust--${trustTone(data.trustScore)}`}>{data.trustScore}</b><small>trust</small></span>}
         </div>
 
         {/* Earned, not typed: read off the shop's orders. */}
@@ -224,15 +242,9 @@ function Storefront({ data, isMe, onFollow, reload, onPulse }: {
           </div>
         )}
 
-        {/* Milestones the shop reached: a first sale, a hundredth. */}
-        {data.gameBadges && data.gameBadges.length > 0 && (
-          <div className="chips chips--tight" aria-label="Badges">
-            {data.gameBadges.map((badge) => (
-              <span key={badge.id} className="chip earnedtag" title={badge.detail}>
-                {BADGE_META[badge.kind].emoji} {BADGE_META[badge.kind].label}
-              </span>
-            ))}
-          </div>
+        {asked && (
+          <BadgeDialog badge={asked} isMe={isMe} salesCount={data.salesCount ?? null}
+            owner={{ handle: data.handle, name: data.displayName, isStore: true }} onClose={closeBadge} />
         )}
 
         {/* Who they are, in one place: what they said, then one labelled row per
@@ -289,7 +301,25 @@ function Storefront({ data, isMe, onFollow, reload, onPulse }: {
 
         <RatingSlab rating={data.rating} side="store" onOpen={() => setRatingOpen(true)} />
 
-        {data.level && <StoreLevelCard level={data.level} stickers={data.stickers} />}
+        {/* Level and honours, with the shop's sales badge first among them: one
+            badge at the step it reached - First sale, 10th sale, up to Diamond.
+            The news of a badge lands here, scrolled to, with it open. */}
+        {data.level && (
+          <div ref={levelRef} className="storefront__level">
+            <StoreLevelCard level={data.level} stickers={data.stickers} whose={isMe ? 'mine' : 'theirs'}
+              page={{ handle: data.handle, name: data.displayName }}
+              lead={saleBadge && saleStep ? (
+                <button type="button" className="qsticker qsticker--tap" onClick={() => openBadge(saleBadge.id)}
+                  aria-label={`${BADGE_META[saleBadge.kind].label}, ${SALE_TIER_NAMES[saleStep.tier - 1]} sales badge. Open it`}>
+                  <span className={`qsticker__hex qhue--coral qtier--${saleStep.tier}`}>
+                    <span className="salebadge__emoji" aria-hidden="true">{BADGE_META[saleBadge.kind].emoji}</span>
+                  </span>
+                  <span className="qsticker__name">{BADGE_META[saleBadge.kind].label}</span>
+                  <span className={`qsticker__tier qsticker__tier--${saleStep.tier}`}>{SALE_TIER_NAMES[saleStep.tier - 1]}</span>
+                </button>
+              ) : null} />
+          </div>
+        )}
 
         <div className="tabs" style={{ marginTop: 16 }}>
           <button type="button" className={`tab${tab === 'items' ? ' is-on' : ''}`} onClick={() => setTab('items')}>
@@ -327,7 +357,9 @@ function Storefront({ data, isMe, onFollow, reload, onPulse }: {
                 const full = live.get(listing.id);
                 return full
                   ? <LootCard key={listing.id} listing={{ ...full, rarity: listingRarity(full, now) }} />
-                  : <ShelfCard key={listing.id} listing={listing} index={i} />;
+                  : listing.state !== 'active'
+                    ? <EndedLootCard key={listing.id} listing={listing} index={i} />
+                    : <ShelfCard key={listing.id} listing={listing} index={i} />;
               })}
             </div>
           </>

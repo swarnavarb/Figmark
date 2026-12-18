@@ -63,6 +63,7 @@
 .qstrip__acts { display: inline-flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
 /* A quest row's parts. */
 .qtask__head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.qtask__tags { display: inline-flex; align-items: center; gap: 6px; flex: none; white-space: nowrap; }
 .qtask__count { color: var(--text-faint); white-space: nowrap; }
 .qtask__pay { display: flex; gap: var(--s1); flex-wrap: wrap; margin-top: 2px; }
 .qpay {

@@ -1,20 +1,21 @@
 import { ProLock, useProLocked } from '../components/Billing';
 import { SkelFigures } from '../components/PageSkeletons';
 import type { ProFeatureId } from '@shared/billing';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { StoreAccess } from '@shared/stores';
 import { ORDER_SOURCE_LABELS, PATH_STEP_LABELS, VALUE_LABEL_NAMES } from '@shared/customers';
 import { VIEW_SOURCE_LABELS, type ViewSource } from '@shared/seller-data';
 import {
   ApiRequestError, api, type CustomerLabel, type CustomerListRow, type CustomerPage, type CustomersResponse,
-  type DataOverview, type DataPeriodFigures,
+  type CostsResponse, type DataOverview, type DataPeriodFigures,
 } from '../api';
-import { formatDate, formatMoney, timeAgo } from '../format';
+import { formatDate, formatMoney, plural, timeAgo } from '../format';
 import { EmptyState, ErrorNotice, Modal, PersonLink, Thumb } from '../components/ui';
 
 import { NudgeButton } from '../components/NudgeButton';
 import { InsightsPanel } from './InsightsPanel';
+import { ProfitBook } from './ProfitBook';
 import '../styles/DataSections.css';
 
 /**
@@ -169,7 +170,9 @@ export function DataOverviewSection({ store, onGo }: { store: StoreAccess; onGo:
         <Figure label="Views to orders" now={now.conversion} before={before.conversion} render={(value) => `${value}%`} />
         <Figure label="Average order" now={now.averageOrderMinor} before={before.averageOrderMinor} render={money} />
         <Figure label="On time" now={data.onTime.rate == null ? null : Math.round(data.onTime.rate * 100)} render={(value) => `${value}%`}
-          note={data.onTime.rate == null ? `${data.onTime.measured} of 5 deliveries` : `of ${data.onTime.measured} orders`} />
+          note={data.onTime.rate == null
+            ? `Shown after 5 deliveries - ${data.onTime.measured} so far`
+            : `of ${data.onTime.measured} orders arrived by the promised day`} />
       </section>
       <small className="faint">The last {days} days against the {days} before.</small>
 
@@ -200,7 +203,7 @@ export function DataOverviewSection({ store, onGo }: { store: StoreAccess; onGo:
         <button type="button" className="dgo__card" onClick={() => onGo('customers')}><b>👥 Customers</b><small>Who buys, who comes back, who to reach</small></button>
         <button type="button" className="dgo__card" onClick={() => onGo('itemdata')}><b>🏷️ Items</b><small>Views, where they come from, what buyers search</small></button>
         <button type="button" className="dgo__card" onClick={() => onGo('operations')}><b>🚚 Operations</b><small>On time, reply time, cancellations</small></button>
-        <button type="button" className="dgo__card" onClick={() => onGo('analytics')}><b>💰 Money</b><small>Sales, what is owed, real profit</small></button>
+        <button type="button" className="dgo__card" onClick={() => onGo('analytics')}><b>💰 Money</b><small>Sales and what is owed</small></button>
       </div>
     </div>
   );
@@ -414,7 +417,7 @@ export function CustomersSection({ store }: { store: StoreAccess }) {
         </table>
       </ProBlock>
 
-      <InsightsPanel store={store} only={['customers', 'loyalty', 'saved', 'checkout', 'leads', 'reminders']} title="More on customers" />
+      <InsightsPanel store={store} only={['customers', 'places', 'loyalty', 'saved', 'checkout', 'leads', 'reminders']} title="More on customers" />
 
       {openId && <CustomerSheet buyerId={openId} shop={shop} asStore={store.handle} onClose={() => openCustomer(null)} />}
     </div>
@@ -422,11 +425,11 @@ export function CustomersSection({ store }: { store: StoreAccess }) {
 }
 
 function Signals({ pro, shop, onOpen }: { pro: CustomersResponse['pro']; shop?: string; onOpen: (id: string) => void }) {
-  const [tab, setTab] = useState<'checkout' | 'saved' | 'pledged' | 'wants'>('checkout');
+  const [tab, setTab] = useState<'checkout' | 'saved' | 'waitlisted' | 'wants'>('checkout');
   const tabs = [
     { id: 'checkout' as const, label: '🛒 Stopped at Buy', count: pro.signals.checkout.length },
     { id: 'saved' as const, label: '❤️ Saved, not bought', count: pro.signals.saved.length },
-    { id: 'pledged' as const, label: '🙋 Pledged', count: pro.signals.pledged.length },
+    { id: 'waitlisted' as const, label: '⏳ On a waitlist', count: pro.signals.waitlisted.length },
     { id: 'wants' as const, label: '🔎 Wanted posts', count: pro.signals.wants.length },
   ];
   return (
@@ -454,10 +457,10 @@ function Signals({ pro, shop, onOpen }: { pro: CustomersResponse['pro']; shop?: 
             <NudgeButton request={{ kind: 'saved', listingId: row.listingId, buyerId: row.id }} shop={shop} />
           </li>
         ))}
-        {tab === 'pledged' && pro.signals.pledged.map((row) => (
+        {tab === 'waitlisted' && pro.signals.waitlisted.map((row) => (
           <li key={`${row.id}:${row.listingId}`} className="dsig__row">
             <button type="button" className="linkish" onClick={() => onOpen(row.id)}>{row.who.name}</button>
-            <span>pledged {row.units} for <Link to={`/listing/${row.listingId}`}>{row.title}</Link> · {timeAgo(row.at)}</span>
+            <span>waiting for {row.units} on <Link to={`/listing/${row.listingId}`}>{row.title}</Link> · {timeAgo(row.at)}</span>
           </li>
         ))}
         {tab === 'wants' && pro.signals.wants.map((row) => (
@@ -611,7 +614,7 @@ function CustomerSheet({ buyerId, shop, asStore, onClose }: { buyerId: string; s
             )}
           </section>
 
-          {(data.saves.length > 0 || data.checkouts.length > 0 || data.pledges.length > 0) && (
+          {(data.saves.length > 0 || data.checkouts.length > 0 || data.waitlist.length > 0) && (
             <section className="stack">
               <h3>Wants</h3>
               <ul className="dsig">
@@ -623,8 +626,8 @@ function CustomerSheet({ buyerId, shop, asStore, onClose }: { buyerId: string; s
                   <li key={row.listingId} className="dsig__row"><span>❤️ Saved <Link to={`/listing/${row.listingId}`}>{row.title}</Link> · {timeAgo(row.at)}</span>
                     {row.live && <NudgeButton request={{ kind: 'saved', listingId: row.listingId, buyerId: data.id }} shop={shop} />}</li>
                 ))}
-                {data.pledges.map((row) => (
-                  <li key={row.listingId} className="dsig__row"><span>🙋 Pledged {row.units} for <Link to={`/listing/${row.listingId}`}>{row.title}</Link></span></li>
+                {data.waitlist.map((row) => (
+                  <li key={row.listingId} className="dsig__row"><span>⏳ On the waitlist for {row.units} of <Link to={`/listing/${row.listingId}`}>{row.title}</Link></span></li>
                 ))}
               </ul>
             </section>
@@ -634,9 +637,9 @@ function CustomerSheet({ buyerId, shop, asStore, onClose }: { buyerId: string; s
             <section className="stack">
               <h3>Takes part <span className="probadge">PRO</span></h3>
               <p className="muted">
-                {[['votes', 'votes'], ['comments', 'comments'], ['entries', 'contest entries'], ['guesses', 'guesses'], ['reactions', 'reactions']]
+                {[['votes', 'vote'], ['comments', 'comment'], ['entries', 'contest entry', 'contest entries'], ['guesses', 'guess', 'guesses'], ['reactions', 'reaction']]
                   .filter(([key]) => (data.engagement as unknown as Record<string, number>)[key!]! > 0)
-                  .map(([key, word]) => `${(data.engagement as unknown as Record<string, number>)[key!]} ${word}`).join(' · ')}
+                  .map(([key, one, many]) => plural((data.engagement as unknown as Record<string, number>)[key!]!, one!, many)).join(' · ')}
                 {' '}on your posts since {formatDate(data.engagement.firstAt)}.
               </p>
             </section>
@@ -807,8 +810,7 @@ export function OperationsSection({ store }: { store: StoreAccess }) {
           <h2>Reply time</h2>
           <span className="field__hint">How long buyers wait for you, from your orders. Half your answers are quicker than this.</span>
         </div>
-        <div className="dfigs dfigs--three">
-          <Figure label="Answering a booking" now={reply.bookingHours} render={(value) => hours(value)} note={`${reply.bookings} booking${reply.bookings === 1 ? '' : 's'}`} />
+        <div className="dfigs">
           <Figure label="Confirming a payment" now={reply.claimHours} render={(value) => hours(value)} note={`${reply.claims} payment${reply.claims === 1 ? '' : 's'}`} />
           <Figure label="Waiting over a day" now={reply.waitingOverDay} />
         </div>
@@ -836,9 +838,32 @@ export function OperationsSection({ store }: { store: StoreAccess }) {
   );
 }
 
-/** The money section's Pro half: the profit book, filed here from Insights. */
-export function MoneyProBlock({ store }: { store: StoreAccess }) {
-  return <InsightsPanel store={store} only={['profit']} title="Real profit" />;
+/**
+ * Real profit, a section of its own beside the calculator: what each lot and
+ * each sale from hand made once its costs are in, and what is still to
+ * collect. Pro, like the calculator next to it.
+ */
+export function RealProfitSection({ store }: { store: StoreAccess }) {
+  const shop = shopOf(store);
+  const [costs, setCosts] = useState<CostsResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => {
+    void api.costs(shop)
+      .then((next) => { setCosts(next); setError(null); })
+      .catch((err: unknown) => setError(err instanceof ApiRequestError ? err.message : 'Could not load your profit book.'));
+  }, [shop]);
+  useEffect(load, [load]);
+  return (
+    <div className="stack ins prozone">
+      <section className="inshero">
+        <div className="inshero__title">
+          <h2><span aria-hidden="true">💰</span> Real profit <span className="probadge">PRO</span></h2>
+          <p>Per lot and in hand, order by order: cost, profit and what is still to collect.</p>
+        </div>
+      </section>
+      {error ? <ErrorNotice message={error} /> : <ProfitBook shop={shop} data={costs} reload={load} />}
+    </div>
+  );
 }
 
 export type { DataPeriodFigures };

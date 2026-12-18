@@ -28,7 +28,6 @@
 .qtone--ok { color: var(--ok); }
 .qtone--hot { color: var(--coral); }
 .qprofile__penalty { margin: -6px 0 10px; font-size: var(--t-xs); color: var(--coral); }
-.qcollection { margin-top: var(--s1); }
 .qready { display: grid; gap: 10px; padding: var(--s3); border-radius: var(--r-lg); border: 1px solid var(--q-gold-line); background: linear-gradient(160deg, rgba(245, 197, 66, 0.07), var(--surface)); }
 .qready__row { display: flex; gap: 10px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .qready__row::-webkit-scrollbar { display: none; }
@@ -139,7 +138,7 @@
 .rsheet__parthead { display: flex; align-items: center; gap: 6px; font-size: var(--t-xs); font-weight: var(--w-bold); color: var(--text-dim); }
 .rsheet__part > b small { margin-left: 2px; font-size: var(--t-sm); color: var(--warn); }
 .rsheet__block { display: grid; gap: var(--s2); }
-.rsheet__record { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--s2); }
+.rsheet__record { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s2); }
 .rsheet__trust { margin: 0; font-size: var(--t-sm); }
 .rsheet__checks { display: flex; flex-wrap: wrap; gap: 6px; }
 .rsheet__check {
@@ -177,6 +176,7 @@
 .slevel__note .qprofile__penalty { margin: 0; }
 .stamp--sold { color: #F87171; }
 .stamp--expired { color: #CBD5E1; }
+.stamp--reserved { color: var(--warn); }
 .qshelf { display: grid; gap: var(--s3); }
 /* A shelf's name, engraved, with gilded rules running to both edges. */
 .shelfhead { display: flex; align-items: center; gap: var(--s3); margin: var(--s2) 0 0; }

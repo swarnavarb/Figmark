@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Listing, Post, RegionBox, SiteContent, Want } from '../../shared/models.js';
 import {
   DNA_PREFIX, DNA_TAGS_PER_POST, HUNT_COVERED, SAME_WITH_PHOTO, otherModel, sameProductWords, covered, dnaDocId, heatOf, lineOf,
-  linkKey, nameFrom, normalWords, pieceKey, productWords, sameCategory, sameProductSoft, softLikeness, wordLikeness,
+  linkKey, nameFrom, normalWords, pieceKey, productWords, sameCategory, sameProductSoft, shownName, softLikeness, wordLikeness,
   type DnaDoubt, type DnaLine, type DnaLink, type DnaLinkKind, type DnaSummary, type ProductDna,
 } from '../../shared/dna.js';
 import { getRepository } from './data/index.js';
@@ -11,6 +11,7 @@ import { cropPixels, overlapOfBoxes, printsOfPixels } from './image-hash.js';
 import { decodeJpeg, encodeJpeg } from './storage/compress.js';
 import { sameProductInPhotos, visionAvailable } from './vision.js';
 import { everListed, findSales, onSale, textSales } from './photo-sales.js';
+import { isCardPost } from './photo-dna-gate.js';
 import { listingHashes, pictureLooks, type PictureLook } from './photo-search.js';
 import { getPhotoStore, ownPhotoName } from './storage/index.js';
 
@@ -44,13 +45,15 @@ interface DnaIndex {
   byId: Map<string, ProductDna>;
   /** `kind:id` -> the DNAs it is linked to. */
   byLink: Map<string, string[]>;
+  /** `kind:id` (and `listing:id#piece`) of things on a DNA staff deleted: never linked by the matcher again. */
+  noAuto: Set<string>;
 }
 
 const INDEX_MS = 60_000;
 let held: { at: number; index: Promise<DnaIndex> } | null = null;
 
 function indexOf(rows: SiteContent[]): DnaIndex {
-  const index: DnaIndex = { at: Date.now(), byId: new Map(), byLink: new Map() };
+  const index: DnaIndex = { at: Date.now(), byId: new Map(), byLink: new Map(), noAuto: new Set() };
   for (const row of rows) {
     const dna = row.data as ProductDna | null;
     if (dna && typeof dna === 'object' && typeof dna.id === 'string') place(index, dna);
@@ -66,6 +69,15 @@ function place(index: DnaIndex, dna: ProductDna): void {
       const left = (index.byLink.get(key) ?? []).filter((id) => id !== dna.id);
       if (left.length) index.byLink.set(key, left); else index.byLink.delete(key);
     }
+  }
+  // Deleted by staff: gone from every lookup, and what was on it stays off DNAs.
+  if (dna.deleted) {
+    index.byId.delete(dna.id);
+    for (const entry of dna.links) {
+      index.noAuto.add(linkKey(entry.kind, entry.id));
+      if (entry.piece) index.noAuto.add(pieceKey(entry.id, entry.piece));
+    }
+    return;
   }
   dna = withNameWords(dna);
   index.byId.set(dna.id, dna);
@@ -351,11 +363,6 @@ export async function dnasForListing(repository: Repo, listing: Listing, catalog
   return found;
 }
 
-/** The first DNA a listing is on, linking it if it is not yet. See `dnasForListing`. */
-export async function dnaForListing(repository: Repo, listing: Listing, catalogue: Listing[]): Promise<ProductDna | null> {
-  return (await dnasForListing(repository, listing, catalogue))[0] ?? null;
-}
-
 /**
  * The DNA one thing a listing sells belongs to, linking it now if it is not
  * yet: to the DNA of the same product, or to a new one it starts, under the
@@ -376,6 +383,8 @@ export async function dnaForItem(
   if (existing) return existing;
 
   const index = await dnaIndex(repository);
+  // Its DNA was deleted by staff: the matcher leaves it be; its seller can still say what it is.
+  if (!fresh && offDna(index, 'listing', listing.id, item.piece)) return null;
   const words = productWords(item.title);
   const best = fresh ? null : await bestMatch(listing, item, candidatesFor(index, listing, item), catalogue);
 
@@ -394,7 +403,8 @@ export async function dnaForItem(
   // Other listings of the same product nobody has linked yet - listed before
   // DNAs existed - join it as it starts, so its first reader sees every shop.
   const siblings = fresh ? [] : catalogue.filter((other) => other.id !== listing.id && everListed(other)
-    && !index.byLink.has(linkKey('listing', other.id)) && sameCategory(other.category, listing.category)
+    && !index.byLink.has(linkKey('listing', other.id)) && !index.noAuto.has(linkKey('listing', other.id))
+    && sameCategory(other.category, listing.category)
     && itemsOf(other)[0]!.piece === null
     && lineOf(other.category, other.attributes) === item.line && sameProductWords(words, productWords(other.title)))
     .slice(0, 60)
@@ -637,7 +647,7 @@ export function sweepListings(repository: Repo, catalogue: Listing[], limit = 40
   sweeping = (async () => {
     const index = await dnaIndex(repository);
     const waiting = catalogue
-      .filter((listing) => everListed(listing) && !linkedWhole(index, listing))
+      .filter((listing) => everListed(listing) && !linkedWhole(index, listing) && !index.noAuto.has(linkKey('listing', listing.id)))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .slice(0, limit);
     let linked = 0;
@@ -653,11 +663,11 @@ export function sweepListings(repository: Repo, catalogue: Listing[], limit = 40
     const now = new Date().toISOString();
     for (const post of posts) {
       if (post.visibleAt && post.visibleAt > now) continue;
-      if (index.byLink.has(linkKey('post', post.id)) || looked.has(`${post.channelId}/${post.id}`)) continue;
+      if (index.byLink.has(linkKey('post', post.id)) || index.noAuto.has(linkKey('post', post.id)) || looked.has(`${post.channelId}/${post.id}`)) continue;
       linked += (await dnasForPost(repository, post, catalogue).catch(() => [])).length;
     }
     for (const want of wants) {
-      if (index.byLink.has(linkKey('want', want.id)) || looked.has(`want/${want.id}`)) continue;
+      if (index.byLink.has(linkKey('want', want.id)) || index.noAuto.has(linkKey('want', want.id)) || looked.has(`want/${want.id}`)) continue;
       if (await dnaForWant(repository, want, catalogue).catch(() => null)) linked += 1;
     }
     // Last, the products the matcher started alone that another one turns out to be.
@@ -670,6 +680,22 @@ export function sweepListings(repository: Repo, catalogue: Listing[], limit = 40
 /* -------------------------------------------------------------------------- */
 /* Folding two into one, and splitting one in two                             */
 /* -------------------------------------------------------------------------- */
+
+/** Whether a thing was on a DNA staff deleted, so the matcher leaves it be. */
+function offDna(index: DnaIndex, kind: DnaLinkKind, id: string, piece: string | null): boolean {
+  return index.noAuto.has(linkKey(kind, id)) || Boolean(piece && index.noAuto.has(pieceKey(id, piece)));
+}
+
+/**
+ * Delete a DNA for good: staff only. Its page, card and every tag of it go at
+ * once, everywhere; DNAs folded into it go with it. The record is kept, marked,
+ * so the matcher knows never to put what was on it on a DNA again - nor to
+ * start a new one for it. Owners and staff can still tag those things by hand.
+ */
+export async function deleteDna(repository: Repo, dna: ProductDna, by: string): Promise<void> {
+  const at = new Date().toISOString();
+  await saveDna(repository, dna.id, (current) => (current && !current.deleted ? { ...current, deleted: { by, at } } : null));
+}
 
 /** Two links to one thing: kept apart by their piece. */
 const thingKey = (entry: DnaLink) => `${linkKey(entry.kind, entry.id)}#${entry.piece ?? ''}`;
@@ -750,6 +776,8 @@ export async function splitDna(
     const title = (name ?? '').trim() || (item?.title ?? from.name);
     const cover = listing && !first.piece ? photoOf(listing) : null;
     const started = newDna(nameFrom(title), from.category, from.line, productWords(title), cover);
+    // A name typed for the new product is kept as typed.
+    if ((name ?? '').trim()) started.namedBy = 'staff';
     const saved = await saveDna(repository, started.id, () => ({ ...started, links: moved, blocked: stayKeys }));
     if (!saved) return 'That did not go through.';
     target = saved;
@@ -879,8 +907,20 @@ const LOOK_AGAIN_MS = 10 * 60_000;
  */
 export async function dnasForPost(repository: Repo, post: Post, catalogue: Listing[]): Promise<ProductDna[]> {
   const linked = await dnasLinked(repository, 'post', post.id);
+  // A medal, a level, an invite: Figmark's own card is about no product. What
+  // the matcher put on one comes off, for good; what staff tagged stays.
+  if (await isCardPost(repository, post)) {
+    const kept: ProductDna[] = [];
+    for (const dna of linked) {
+      const mine = dna.links.filter((entry) => entry.kind === 'post' && entry.id === post.id);
+      if (mine.length > 0 && mine.every((entry) => entry.by === 'auto')) await removeLink(repository, dna.id, 'post', post.id, true);
+      else kept.push(dna);
+    }
+    return kept;
+  }
   const key = `${post.channelId}/${post.id}`;
   if (linked.length > 0 || Date.now() - (looked.get(key) ?? 0) < LOOK_AGAIN_MS) return linked;
+  if ((await dnaIndex(repository)).noAuto.has(linkKey('post', post.id))) return [];
   if (looked.size > 5_000) looked.delete(looked.keys().next().value!);
   looked.set(key, Date.now());
 
@@ -951,6 +991,7 @@ export async function dnaForWant(repository: Repo, want: Want, catalogue: Listin
   const [linked] = await dnasLinked(repository, 'want', want.id);
   const key = `want/${want.id}`;
   if (linked || Date.now() - (looked.get(key) ?? 0) < LOOK_AGAIN_MS) return linked ?? null;
+  if ((await dnaIndex(repository)).noAuto.has(linkKey('want', want.id))) return null;
   looked.set(key, Date.now());
 
   const index = await dnaIndex(repository);
@@ -997,13 +1038,13 @@ export function summaryOf(dna: ProductDna, byId: Map<string, Listing>): DnaSumma
     saves: listings.reduce((sum, listing) => sum + (listing.likeCount ?? 0), 0),
     views: listings.reduce((sum, listing) => sum + (listing.viewCount ?? 0), 0),
     sold: listings.reduce((sum, listing) => sum + (listing.soldCount ?? 0), 0),
-    pledged: listings.reduce((sum, listing) => sum + (listing.preOrder?.pledgedCount ?? 0), 0),
+    preOrdered: listings.reduce((sum, listing) => sum + (listing.preOrder ? listing.preOrder.filledCount + (listing.preOrder.waitlistCount ?? 0) : 0), 0),
     waiting: listings.reduce((sum, listing) => sum + (listing.restockWatch?.length ?? 0), 0),
   });
   const { cover, coverBox } = coverOf(dna, items);
   return {
     id: dna.id,
-    name: dna.name,
+    name: shownName(dna, items.map((item) => item.title)),
     category: dna.category,
     cover,
     coverBox,

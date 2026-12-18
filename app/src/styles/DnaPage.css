@@ -798,6 +798,9 @@
 }
 .dnap__fixbtn:active { transform: scale(0.96); }
 @media (hover: hover) { .dnap__fixbtn:hover { border-color: var(--warn); } }
+.dnap__fixbtn--danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+@media (hover: hover) { .dnap__fixbtn--danger:hover { border-color: var(--danger); } }
+.dnap__fixbtn:disabled { opacity: 0.6; cursor: default; }
 .dnap__newdna {
   display: inline-flex;
   align-items: center;

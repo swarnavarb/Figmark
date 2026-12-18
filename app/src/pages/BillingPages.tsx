@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { FEE_KIND_LABELS, type FeeKind, type ProFeatureId, type ProVoucherPreview } from '@shared/billing';
 import { ApiRequestError, api, type FeesView, type ProView } from '../api';
 import { useSession } from '../session';
-import { formatMoney } from '../format';
+import { daysUntil, formatMoney } from '../format';
+import { Icon } from '../components/Icon';
+import { PageHero } from '../components/PageHero';
 import { ErrorNotice, Modal, PageError, useConfirm } from '../components/ui';
 import { PageLoading } from '../components/Feedback';
 import { FeeHint, FeeLockBanner, ProBadge, forgetProStatus } from '../components/Billing';
@@ -32,10 +34,10 @@ interface Benefit { id: string; icon: string; title: string; say: string; more: 
  */
 const SHORT_NAMES: Partial<Record<ProFeatureId, string>> = {
   insights: 'Pro insights',
-  coach: 'Shop coach (AI)',
+  coach: 'Figgy coach chat',
   costs: 'Cost sheets',
   customers: 'Buyer messages',
-  powerSale: 'Limited drops',
+  powerSale: 'Live drops & power sales',
 };
 
 /** Some of the reports inside Pro insights, named as the Insights tab names them. */
@@ -84,6 +86,10 @@ export function ProPage() {
   const [coupon, setCoupon] = useState<ProVoucherPreview | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [openBenefit, setOpenBenefit] = useState<string | null>(null);
+  /* Opened from a locked tool (`/pro?for=powerSale`): say what that tool is
+     first, by the name the button used, before the plans. */
+  const [params] = useSearchParams();
+  const asked = params.get('for') as ProFeatureId | null;
 
   useEffect(() => {
     api.myPro().then(setView).catch((err) => setError(message(err, 'Could not load Pro.')));
@@ -167,9 +173,32 @@ export function ProPage() {
   ];
   const open = benefits.find((entry) => entry.id === openBenefit) ?? null;
 
+  const askedFeature = asked ? view.features.find((feature) => feature.id === asked && feature.pro) ?? null : null;
+  const LIVE_DROP_STEPS = [
+    'Pick a few items and a start time. Your followers are told it is coming.',
+    'At the start time the drop opens in your channel, with a timer running.',
+    'Followers buy at the drop price while the timer runs. When it ends, anything left is listed as normal.',
+  ];
+
   return (
     <div className="stack billpage">
       {dialog}
+      {askedFeature && (
+        <section className="card card--pad stack proasked" aria-labelledby="proasked-title">
+          <h2 id="proasked-title" style={{ margin: 0 }}>
+            <span aria-hidden="true">{askedFeature.icon}</span> {asked === 'powerSale' ? 'What is a live drop?' : `What is ${SHORT_NAMES[askedFeature.id] ?? askedFeature.title}?`}
+          </h2>
+          <p style={{ margin: 0 }}>{askedFeature.benefit}</p>
+          {asked === 'powerSale' && (
+            <ol style={{ margin: 0, paddingLeft: '1.2em' }}>
+              {LIVE_DROP_STEPS.map((step) => <li key={step}>{step}</li>)}
+            </ol>
+          )}
+          <p className="faint" style={{ margin: 0 }}>
+            {view.active ? 'It is on for your shop now.' : 'It is part of Pro. The plans are below.'}
+          </p>
+        </section>
+      )}
       <section className={`gohero${view.active ? ' is-on' : ''}`}>
         <span className="gohero__lines" aria-hidden="true" />
         <div className="gohero__top">
@@ -415,34 +444,59 @@ export function FeesPage() {
   return (
     <div className="stack billpage">
       {dialog}
-      <header className="stack" style={{ gap: 4 }}>
-        <h1>Platform fees</h1>
-        <p className="muted" style={{ margin: 0 }}>
-          Figmark takes a fee on each sale. Paid through the gateway, it comes out of the payment on its own. Paid to you
-          directly, it is added up each month and due by day {s.graceDays + 1} of the next - past that, your listings and
-          services are hidden until it is paid.
-        </p>
-      </header>
+      <PageHero icon="receipt" tone="gold" title="Platform fees">
+        A small fee on each sale. Paid through the gateway it settles itself; paid to you directly, it adds up monthly.
+      </PageHero>
 
       {view.locked && <FeeLockBanner owner={{ feeLock: { overdueMinor: s.overdueMinor } }} />}
       {error && <ErrorNotice message={error} />}
       {done && <p className="notice notice--ok" role="status">{done}</p>}
 
-      <section className="feetiles">
-        <div className={`feetile${s.overdueMinor > 0 ? ' is-bad' : ''}`}><small>Overdue</small><b>{formatMoney(s.overdueMinor)}</b></div>
-        <div className="feetile"><small>To pay</small><b>{formatMoney(s.owedMinor)}</b></div>
-        <div className="feetile"><small>Next due</small><b>{s.nextDueAt ? date(s.nextDueAt) : '—'}</b></div>
-        <div className="feetile">
-          <small>Paid so far</small>
-          <b>{formatMoney(s.settlements.reduce((sum, row) => sum + (row.waived ? 0 : row.amountMinor), 0))}</b>
-        </div>
-      </section>
+      {(() => {
+        const overdue = s.overdueMinor > 0;
+        const owed = s.owedMinor > 0;
+        const days = s.nextDueAt ? daysUntil(s.nextDueAt) : null;
+        const tone = overdue ? 'bad' : !owed ? 'ok' : days !== null && days <= 7 ? 'warn' : 'due';
+        const paidSoFar = s.settlements.reduce((sum, row) => sum + (row.waived ? 0 : row.amountMinor), 0);
+        return (
+          <section className={`feesum feesum--${tone}`} aria-label="What you owe">
+            <div className="feesum__top">
+              <span className="feesum__pill">
+                <Icon name={overdue ? 'bell' : owed ? 'bell' : 'check'} size={12} />
+                {overdue ? 'Overdue - shop paused' : owed ? (days === null ? 'Due soon' : days <= 0 ? 'Due today' : days === 1 ? 'Due tomorrow' : `Due in ${days} days`) : 'All paid up'}
+              </span>
+              {s.nextDueAt && owed && <small>by {date(s.nextDueAt)}</small>}
+            </div>
+            <b className="feesum__amount">{formatMoney(overdue ? s.overdueMinor : s.owedMinor)}</b>
+            <small className="feesum__sub">{overdue ? `overdue${s.owedMinor > s.overdueMinor ? ` · ${formatMoney(s.owedMinor)} owed in all` : ''}` : owed ? 'to pay' : 'Nothing to pay right now'}</small>
+            {owed && (
+              <button type="button" className="btn feepay" disabled={busy} onClick={() => void pay()}>
+                {busy ? 'Paying…' : `Pay ${formatMoney(s.owedMinor)} now`}
+              </button>
+            )}
+            {owed && (
+              <p className="feesum__miss">
+                {overdue
+                  ? 'Your listings and services are hidden and nobody can order until this is paid. The shop reopens the moment you pay.'
+                  : 'If the due date passes, your shop is paused - listings and services are hidden and new orders stop until it is paid.'}
+              </p>
+            )}
+            <div className="feesum__facts">
+              <span><small>Paid so far</small><b>{formatMoney(paidSoFar)}</b></span>
+              <span><small>Due by</small><b>day {s.graceDays + 1} of the next month</b></span>
+            </div>
+          </section>
+        );
+      })()}
 
-      {s.owedMinor > 0 && (
-        <button type="button" className="btn feepay" disabled={busy} onClick={() => void pay()}>
-          {busy ? 'Paying…' : `Pay ${formatMoney(s.owedMinor)} now`}
-        </button>
-      )}
+      <details className="feehow">
+        <summary><Icon name="book" size={14} /> How fees work</summary>
+        <p>
+          Figmark takes a fee on each sale. Paid through the gateway, it comes out of the payment on its own. Paid to you
+          directly, it is added up each month and due by day {s.graceDays + 1} of the next - past that, your listings and
+          services are hidden until it is paid.
+        </p>
+      </details>
 
       <section className="card card--pad stack">
         <h2>Your rates</h2>

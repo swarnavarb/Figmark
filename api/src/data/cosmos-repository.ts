@@ -1,4 +1,5 @@
 import { takePieces } from '../../../shared/pieces.js';
+import { blockedByHold, pruneHolds } from '../../../shared/stock-holds.js';
 import { isPersonFollow, personFollowId } from '../../../shared/storefront.js';
 import type { CustomQuote, ServiceRequest, ServiceWorkDoc } from '../../../shared/service-work.js';
 import { AWAITING_LOT_ID } from '../../../shared/fulfilment.js';
@@ -9,16 +10,17 @@ import { createHash } from 'node:crypto';
 import { CosmosClient, type Container, type ContainerRequest, type Database, type IndexingPolicy } from '@azure/cosmos';
 import { DefaultAzureCredential } from '@azure/identity';
 import type { BackendKind, DemoAccount } from '../../../shared/contracts.js';
-import { CONTAINER_LIST, CONTAINERS, RETIRED_CONTAINERS, containerBody } from '../../../shared/containers.js';
+import { CONTAINER_LIST, CONTAINERS, containerBody } from '../../../shared/containers.js';
 import type {
   ClientDevice,
-  Dispute, Follow, Forum, Like, Listing, ListingComment, Lot, Message, Order, Pledge, Post, Notification, PowerSale, Review, SiteContent, StoreReview, User, Want, WantOffer, WantSeeker,
+  Dispute, Follow, Forum, WaitlistEntry, Like, Listing, ListingComment, Lot, Message, Order, Post, Notification, PowerSale, Review, SiteContent, StoreReview, User, Want, WantOffer, WantSeeker,
 } from '../../../shared/models.js';
 import { handleKey } from '../../../shared/handles.js';
 import type { StoreKind } from '../../../shared/service-stores.js';
-import { newestOrder, popularity, searchWords } from '../../../shared/catalog.js';
+import { BUMP_TOP_MS, newestOrder, popularity, searchWords } from '../../../shared/catalog.js';
+import { settleDeal } from '../../../shared/deals.js';
 import type { CosmosConfig } from '../config.js';
-import type { BackendStatus, CatalogQuery, OrderFigures, PostPageOptions, Repository, SellerCardSource } from './repository.js';
+import type { BackendStatus, CatalogQuery, OrderFigures, OrderPlaceFacts, PostPageOptions, Repository, SellerCardSource } from './repository.js';
 import { BUMP_COOLDOWN_MS, feedOrder, inPage, sessionDigest } from './repository.js';
 import { mapLimit } from './lot-view.js';
 import { identifiersOf, normaliseIdentifier } from './memory-repository.js';
@@ -35,14 +37,9 @@ const CONTAINER_POLICY_MARKER = 'migration:container-policies';
 /** How long a refused policy update waits before it is tried again. */
 const POLICY_RETRY_MS = 24 * 60 * 60 * 1000;
 
-/** The container sign-outs were kept in before they moved to siteContent. */
-const LEGACY_SESSIONS = RETIRED_CONTAINERS[0].name;
-/** How often an instance re-asks whether that container is still there. */
-const LEGACY_CHECK_MS = 10 * 60 * 1000;
-
 /** The siteContent id a revoked token is recorded under. */
 function revocationId(token: string): string {
-  return `${RETIRED_CONTAINERS[0].revocationPrefix}${sessionDigest(token)}`;
+  return `revoked:${sessionDigest(token)}`;
 }
 
 /**
@@ -229,12 +226,6 @@ export class CosmosRepository implements Repository {
         missing.push(definition.name);
         failure ??= `Creating them was refused: ${describeError(error)}.`;
       }
-    }
-    // A retired container still holds its slot under the ceiling, which is the
-    // likeliest reason a new one was refused: provisioning deletes it.
-    const lingering = RETIRED_CONTAINERS.map((retired) => retired.name).filter((name) => present.has(name));
-    if (missing.length > 0 && lingering.length > 0) {
-      failure = `${failure ?? ''} Retired container(s) still in the database: ${lingering.join(', ')}.`.trim();
     }
     return { created, missing, failure };
   }
@@ -588,6 +579,17 @@ export class CosmosRepository implements Repository {
   async saveListingDraft(draft: ListingDraft): Promise<ListingDraft> {
     const { resource } = await this.container('postTemplates').items.upsert<ListingDraft>(draft);
     return resource ?? draft;
+  }
+
+  async listListingDraftsCreatedBefore(beforeIso: string, limit: number): Promise<ListingDraft[]> {
+    // Across shops, once a day, and only the few past keeping: a cross-partition read is fine here.
+    const { resources } = await this.container('postTemplates')
+      .items.query<ListingDraft>({
+        query: "SELECT TOP @limit * FROM c WHERE c.docType = 'listingDraft' AND c.createdAt < @before",
+        parameters: [{ name: '@before', value: beforeIso }, { name: '@limit', value: limit }],
+      })
+      .fetchAll();
+    return resources.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
 
   async deleteListingDraft(sellerId: string, draftId: string): Promise<boolean> {
@@ -1298,7 +1300,19 @@ export class CosmosRepository implements Repository {
         + ' AND NOT IS_STRING(c.preOrder.closedAt) AND ('
         + '(c.preOrder.cutoffAt <= @now AND NOT IS_STRING(c.preOrder.filledAt)'
         + ' AND NOT IS_STRING(c.preOrder.proceededShortAt) AND NOT IS_STRING(c.preOrder.decisionDueAt))'
-        + ' OR (IS_STRING(c.preOrder.decisionDueAt) AND c.preOrder.decisionDueAt <= @now))'
+        + ' OR (IS_STRING(c.preOrder.decisionDueAt) AND c.preOrder.decisionDueAt <= @now)'
+        + ' OR (IS_STRING(c.preOrder.offerCheckAt) AND c.preOrder.offerCheckAt <= @now))'
+        + ' OFFSET 0 LIMIT @limit',
+      parameters: [{ name: '@now', value: nowIso }, { name: '@limit', value: limit }],
+    }).fetchAll();
+    return resources;
+  }
+
+  async listListingsWithLapsedHolds(nowIso: string, limit: number): Promise<Listing[]> {
+    // Every seller's, so cross-partition. Few listings ever carry a hold, and a told one is pruned.
+    const { resources } = await this.container('listings').items.query<Listing>({
+      query: 'SELECT * FROM c WHERE IS_ARRAY(c.stockHolds) AND EXISTS('
+        + 'SELECT VALUE h FROM h IN c.stockHolds WHERE h.until <= @now AND NOT IS_STRING(h.toldAt))'
         + ' OFFSET 0 LIMIT @limit',
       parameters: [{ name: '@now', value: nowIso }, { name: '@limit', value: limit }],
     }).fetchAll();
@@ -1399,31 +1413,30 @@ export class CosmosRepository implements Repository {
     return resources[0] ?? 0;
   }
 
-  async listPledges(listingId: string): Promise<Pledge[]> {
-    const { resources } = await this.container('pledges')
-      .items.query<Pledge>({ query: 'SELECT * FROM c ORDER BY c.createdAt ASC' }, { partitionKey: listingId })
+  async listWaitlist(listingId: string): Promise<WaitlistEntry[]> {
+    const { resources } = await this.container('waitlist')
+      .items.query<WaitlistEntry>({ query: 'SELECT * FROM c ORDER BY c.createdAt ASC' }, { partitionKey: listingId })
       .fetchAll();
     return resources;
   }
 
-  async savePledge(pledge: Pledge): Promise<Pledge> {
-    const { resource } = await this.container('pledges').items.upsert<Pledge>(pledge);
+  async saveWaitlistEntry(entry: WaitlistEntry): Promise<WaitlistEntry> {
+    const { resource } = await this.container('waitlist').items.upsert<WaitlistEntry>(entry);
     return resource!;
   }
 
-  async deletePledge(id: string, listingId: string): Promise<void> {
+  async deleteWaitlistEntry(id: string, listingId: string): Promise<void> {
     try {
-      await this.container('pledges').item(id, listingId).delete();
+      await this.container('waitlist').item(id, listingId).delete();
     } catch (error) {
-      // Leaving is idempotent: a second tap on "I'm in" must not answer 500.
+      // Leaving is idempotent: a second tap must not answer 500.
       if (!isNotFound(error)) throw error;
     }
   }
 
-  async listPledgedListingIds(userId: string): Promise<string[]> {
-    // Cross-partition, and small: bounded by how many campaigns one person has
-    // joined, not by how many exist.
-    const { resources } = await this.container('pledges')
+  async listWaitlistListingIds(userId: string): Promise<string[]> {
+    // Cross-partition, and small: bounded by how many waitlists one person is on.
+    const { resources } = await this.container('waitlist')
       .items.query<string>({
         query: 'SELECT VALUE c.listingId FROM c WHERE c.userId = @userId',
         parameters: [{ name: '@userId', value: userId }],
@@ -1611,7 +1624,7 @@ export class CosmosRepository implements Repository {
   /**
    * What only made sense with the account: its notices, saves, hunts, who it
    * followed and who followed it, and what was said about it. What it took
-   * part in on somebody else's page - a pledge, an answer to a hunt, a review
+   * part in on somebody else's page - a waitlist place, an answer to a hunt, a review
    * it wrote - stays, the way its orders do: those are counted there.
    */
   private async deleteBelongings(userId: string): Promise<void> {
@@ -1668,7 +1681,7 @@ export class CosmosRepository implements Repository {
     // Its thread and its campaign have nothing left to hang from; the saves
     // pointing at it would only ever be skipped.
     await this.deleteMatching('comments', { query: 'SELECT c.id, c.listingId AS pk FROM c' }, id);
-    await this.deleteMatching('pledges', { query: 'SELECT c.id, c.listingId AS pk FROM c' }, id);
+    await this.deleteMatching('waitlist', { query: 'SELECT c.id, c.listingId AS pk FROM c' }, id);
     await this.deleteMatching('likes', {
       query: 'SELECT c.id, c.userId AS pk FROM c WHERE c.listingId = @listingId',
       parameters: [{ name: '@listingId', value: id }],
@@ -1738,13 +1751,28 @@ export class CosmosRepository implements Repository {
       .items.query<OrderFigures>({
         query:
           'SELECT c.id, c.lotId, c.sellerId, c.buyerId, c.listingId, c.status, c.paymentStatus, c.hold, c.completedAt,'
-          + ' c.protection, c.credits, c.accepted, c.paymentClaim, c.reversal, c.bookingOnly, c.payments, c.detailsCheck,'
+          + ' c.protection, c.credits, c.accepted, c.paymentClaim, c.reversal, c.payments, c.detailsCheck,'
           + ' c.placedAt, c.receivedAt, c.createdAt, c.updatedAt, c.quantity, c.unitPriceMinor, c.currency, c.checkpoints'
           + ' FROM c WHERE c.sellerId = @sellerId',
         parameters: [{ name: '@sellerId', value: sellerId }],
       })
       .fetchAll();
     return resources.filter(isPlaced);
+  }
+
+  async listOrderPlaces(sellerId: string | null, sinceIso: string): Promise<OrderPlaceFacts[]> {
+    // Seven small fields per order, not the timelines: cheap even across every shop.
+    const spec = sellerId === null
+      ? {
+        query: 'SELECT c.id, c.sellerId, c.status, c.quantity, c.unitPriceMinor, c.placedAt, c.shipTo FROM c WHERE c.placedAt >= @since',
+        parameters: [{ name: '@since', value: sinceIso }],
+      }
+      : {
+        query: 'SELECT c.id, c.sellerId, c.status, c.quantity, c.unitPriceMinor, c.placedAt, c.shipTo FROM c WHERE c.sellerId = @sellerId AND c.placedAt >= @since',
+        parameters: [{ name: '@sellerId', value: sellerId }, { name: '@since', value: sinceIso }],
+      };
+    const { resources } = await this.container('orders').items.query<OrderPlaceFacts>(spec).fetchAll();
+    return resources;
   }
 
   async listSellerOrdersIn(lotId: string, sellerId: string): Promise<Order[]> {
@@ -1775,6 +1803,19 @@ export class CosmosRepository implements Repository {
       })
       .fetchAll();
     this.snapshots.rememberAll('orders', resources);
+    return resources.filter(isPlaced);
+  }
+
+  /* Cross-partition, read once a day by the closing reminders: delivered and
+     still waiting on the buyer - the held ones, and those with nothing held
+     the buyer has not confirmed. */
+  async listOrdersAwaitingBuyerWord(): Promise<Order[]> {
+    const { resources } = await this.container('orders')
+      .items.query<Order>({
+        query: "SELECT * FROM c WHERE c.status = 'delivered' AND (NOT IS_DEFINED(c.receivedAt) OR IS_NULL(c.receivedAt))"
+          + " AND (c.hold.state = 'held' OR (c.hold.state = 'none' AND (NOT IS_DEFINED(c.trustCountedAt) OR IS_NULL(c.trustCountedAt))))",
+      })
+      .fetchAll();
     return resources.filter(isPlaced);
   }
 
@@ -2042,37 +2083,7 @@ export class CosmosRepository implements Repository {
     } catch (error) {
       if (!isNotFound(error)) throw error;
     }
-    return this.revokedInLegacySessions(token);
-  }
-
-  /** Whether the retired `sessions` container is still in the database, re-asked every few minutes. */
-  private legacySessions: { at: number; present: Promise<boolean> } | null = null;
-
-  /**
-   * A sign-out recorded before revocations moved to siteContent.
-   *
-   * Between this code going out and `azure:provision` copying the old rows
-   * across, a token somebody signed out of would otherwise work again. Once
-   * the old container is deleted this costs nothing: the check that it exists
-   * is remembered, and answers no.
-   */
-  private async revokedInLegacySessions(token: string): Promise<boolean> {
-    const now = Date.now();
-    if (!this.legacySessions || now - this.legacySessions.at > LEGACY_CHECK_MS) {
-      const present = this.database.container(LEGACY_SESSIONS).read().then(() => true, () => false);
-      this.legacySessions = { at: now, present };
-    }
-    if (!(await this.legacySessions.present)) return false;
-    const digest = sessionDigest(token);
-    try {
-      const { resource } = await this.database.container(LEGACY_SESSIONS).item(digest, digest).read();
-      return resource !== undefined;
-    } catch (error) {
-      // Never revoked there, or the container went between the check and the
-      // read. Anything else - a throttle - must not wave a signed-out token through.
-      if (isNotFound(error)) return false;
-      throw error;
-    }
+    return false;
   }
 
   async listLots(query: CatalogQuery = {}): Promise<Lot[]> {
@@ -2141,7 +2152,9 @@ export class CosmosRepository implements Repository {
       // The operations console reads everything, because it deletes what an
       // account made and cannot do that from a filtered list. Everybody else
       // gets the catalog: active, and not hidden behind a members' window.
-      clauses.push('c.status = "active"', '(NOT IS_DEFINED(c.unlisted) OR c.unlisted = false)', '(NOT IS_DEFINED(c.feeHold) OR c.feeHold = false)');
+      // A search also shows what sold out, after what is on sale (see withEnded).
+      clauses.push(query.withEnded === true ? '(c.status = "active" OR c.status = "sold_out")' : 'c.status = "active"',
+        '(NOT IS_DEFINED(c.unlisted) OR c.unlisted = false)', '(NOT IS_DEFINED(c.feeHold) OR c.feeHold = false)');
     }
     if (query.sellerId) where('c.sellerId = @seller', '@seller', query.sellerId);
     if (query.category) where('c.category = @cat', '@cat', query.category);
@@ -2168,8 +2181,8 @@ export class CosmosRepository implements Repository {
     const whereSql = 'SELECT * FROM c WHERE ' + (clauses.length > 0 ? clauses.join(' AND ') : 'true') + searched;
     const bound = { parameters };
     const options = query.sellerId ? { partitionKey: query.sellerId } : undefined;
-    const read = (sql: string) =>
-      this.container('listings').items.query<Listing>({ query: sql, parameters: bound.parameters }, options).fetchAll();
+    const read = (sql: string, extra: { name: string; value: string }[] = []) =>
+      this.container('listings').items.query<Listing>({ query: sql, parameters: [...bound.parameters, ...extra] }, options).fetchAll();
 
     // A bump is recency without rewriting createdAt, and Cosmos cannot ORDER BY
     // "the later of two fields". So "newest" also reads the latest bumps and
@@ -2178,11 +2191,13 @@ export class CosmosRepository implements Repository {
     const [listed, bumped] = await Promise.all([
       read(whereSql + catalogOrder(query.sort)),
       ranked
-        ? read(whereSql + ' AND IS_DEFINED(c.bumpedAt) AND NOT IS_NULL(c.bumpedAt) ORDER BY c.bumpedAt DESC OFFSET 0 LIMIT @limit')
+        // Only bumps still within their day at the top; an older bump ranks by when it was listed.
+        ? read(whereSql + ' AND IS_DEFINED(c.bumpedAt) AND NOT IS_NULL(c.bumpedAt) AND c.bumpedAt >= @bumpSince ORDER BY c.bumpedAt DESC OFFSET 0 LIMIT @limit',
+          [{ name: '@bumpSince', value: new Date(Date.now() - BUMP_TOP_MS).toISOString() }])
         : Promise.resolve({ resources: [] as Listing[] }),
     ]);
-    if (!ranked) return listed.resources;
-    const resources = [...new Map([...listed.resources, ...bumped.resources].map((l) => [l.id, l])).values()];
+    if (!ranked) return listed.resources.map((l) => settleDeal(l));
+    const resources = [...new Map([...listed.resources, ...bumped.resources].map((l) => [l.id, settleDeal(l)])).values()];
     return resources.sort(newestOrder).slice(0, limit);
   }
 
@@ -2199,7 +2214,9 @@ export class CosmosRepository implements Repository {
   }
 
   async getListing(id: string): Promise<Listing | null> {
-    return this.readById<Listing>('listings', id);
+    // At the price that applies now: a deal that has ended reads at its full price.
+    const listing = await this.readById<Listing>('listings', id);
+    return listing ? settleDeal(listing) : null;
   }
 
   async createListing(listing: Listing): Promise<Listing> {
@@ -2249,7 +2266,7 @@ export class CosmosRepository implements Repository {
         parameters: [{ name: '@lotId', value: lotId }],
       })
       .fetchAll();
-    return resources;
+    return resources.map((l) => settleDeal(l));
   }
 
   async assignListingsToLot(
@@ -2360,13 +2377,17 @@ export class CosmosRepository implements Repository {
   async takeStock(order: Order): Promise<boolean> {
     const listing = await this.getListing(order.listingId);
     if (!listing) return false;
-    const taken = await this.mutateListing(listing.id, listing.sellerId, (current) => {
+    const taken = await this.mutateListing(listing.id, listing.sellerId, (found) => {
+      // Somebody else paying the seller for it right now keeps it until their hold lapses.
+      if (blockedByHold(found, order)) return null;
+      // This order's own hold, if it had one, is spent by taking the stock.
+      const current = pruneHolds(found, order.id);
       // Pieces from one photo: every one ticked, or none of them.
       if (order.pieces?.length) {
         const next = takePieces(current, order, new Date().toISOString());
         return next && {
           ...next,
-          soldCount: (current.soldCount ?? 0) + (order.bookingOnly ? 0 : order.pieces.length),
+          soldCount: (current.soldCount ?? 0) + order.pieces.length,
           updatedAt: new Date().toISOString(),
         };
       }
@@ -2382,7 +2403,7 @@ export class CosmosRepository implements Repository {
           ? { ...current.preOrder, filledCount: current.preOrder.filledCount + order.quantity }
           : null,
         // A booking holds the stock but is not a sale until the seller says yes.
-        soldCount: (current.soldCount ?? 0) + (order.bookingOnly ? 0 : order.quantity),
+        soldCount: (current.soldCount ?? 0) + order.quantity,
         updatedAt: new Date().toISOString(),
       };
     });
@@ -2407,7 +2428,7 @@ export class CosmosRepository implements Repository {
         throw error;
       });
       if (!resource) return null;
-      const next = change(resource);
+      const next = change(settleDeal(resource));
       if (!next) return null;
       try {
         const { resource: saved } = await item.replace<Listing>(next, {

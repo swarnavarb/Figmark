@@ -4,18 +4,19 @@ import { ReportButton } from './ReportButton';
 import { useNow } from '../clock';
 import { RaiseDisputeModal, ReportModal } from './DisputeFlows';
 import { useSession } from '../session';
-import { memo, useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { memo, useCallback, useMemo, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router-dom';
-import { ApiRequestError, api, type PostBoost, type PostCard } from '../api';
+import { ApiRequestError, FOLLOW_EVENT, announceFollow, api, type FollowEventDetail, type PostBoost, type PostCard } from '../api';
 import {
-  BLUR_LABELS, HOTSPOT_LABELS, POST_BLURS, REACTIONS, REACTION_META, VIBE_MAX_CHARS,
-  type CommentThread, type CommentView, type PostBlur, type PostHotspot, type ReactionKind, type ReactionSummary,
+  BLUR_LABELS, POST_BLURS, REACTIONS, REACTION_META, VIBE_MAX_CHARS,
+  type CommentThread, type CommentView, type PostBlur, type ReactionKind, type ReactionSummary,
   type ReactorRow,
 } from '@shared/social';
 import { CompareSlider } from './CompareSlider';
 import { isAnnouncement } from '@shared/posts';
 import { conditionWords } from '@shared/enums';
+import { boardOfPath } from '@shared/boards';
 import { MentionSuggest } from './MentionSuggest';
 import { formatMoney, timeAgo } from '../format';
 import { ManagerMark } from './ManagerBadge';
@@ -26,7 +27,8 @@ import { PostInFigmark } from './PostInFigmark';
 import { figmarkLink, LinkCard } from './LinkCard';
 import { OpeningCard } from './Showcase';
 import { useToast } from './Feedback';
-import { PhotoSales, type PhotoPoster } from './PhotoSales';
+import { PhotoSales, type PhotoPost, type PhotoPoster } from './PhotoSales';
+import { isShareCaption } from '@shared/share-captions';
 import { ContestPlay, GuessPlay, PollPlay, TeamChip } from './PostPlay';
 import { SpreadPlay, driveShareSpec } from './SpreadKit';
 import { linkFor } from './ShareKit';
@@ -360,6 +362,18 @@ function SocialPostCardView({
     setSaved(Boolean(initial.saved));
   }, [initial]);
 
+  // Followed somewhere else on screen - the profile's own button, another
+  // post by the same person: this card says so too.
+  useEffect(() => {
+    const heard = (event: Event) => {
+      const { key, following: now } = (event as CustomEvent<FollowEventDetail>).detail;
+      setFollowTarget((target) => (target && target.key === key && target.following !== now ? { ...target, following: now } : target));
+      if (key === initial.post.channelId) setFollowing(now);
+    };
+    window.addEventListener(FOLLOW_EVENT, heard);
+    return () => window.removeEventListener(FOLLOW_EVENT, heard);
+  }, [initial.post.channelId]);
+
   // Read on its own page, with its conversation open, is a post opened.
   useEffect(() => {
     if (openComments && user && !nested) markOpened(initial.post);
@@ -451,6 +465,7 @@ function SocialPostCardView({
       const now = was.service
         ? (await api.followStore(was.service.kind, was.service.ownerId, !was.following)).following
         : (await api.follow(was.key)).following;
+      if (was.service) announceFollow(was.key, now);
       setFollowTarget({ ...was, following: now });
       if (was.key === post.channelId) setFollowing(now);
     } catch (err) {
@@ -773,14 +788,14 @@ function SocialPostCardView({
               <FlexShelf photos={photos} hotspots={post.flex.hotspots} alt={post.body || `Collection of ${post.authorName}`}
                 onOpen={(index) => { if (user) markOpened(post); setLightbox(index); }} />
             ) : (
-              <Carousel photos={photos} alt={post.body || `Photo by ${post.authorName}`} burst={burst}
+              <Carousel photos={photos} alt={isShareCaption(post.body) ? `A Figmark achievement card: ${post.body}` : post.body || `Photo by ${post.authorName}`} burst={burst}
                 onOpen={(index) => { if (user) markOpened(post); setLightbox(index); }} onDoubleTap={nested ? undefined : loveFromPhoto} />
             ))}
             {/* Whether what is in the photo can be bought here, without opening it. */}
             {/* Not on a guess: matching shops would give the answer away. */}
             {photos.length > 0 && !versus && !nested && !social.guess && (
               <PhotoSales url={photos[0]} about={post.body} by={post.authorId} tone="inline" listingId={post.listingId ?? undefined}
-                poster={{ name: post.authorName, handle: author.handle, link: postHref(post) }} />
+                poster={{ name: post.authorName, handle: author.handle, link: postHref(post) }} post={{ channelId: post.channelId, id: post.id }} />
             )}
             {social.poll && <PollPlay card={card} photos={photos} disabled={nested || !user} vote={vote} />}
             {social.guess && <GuessPlay card={card} disabled={nested || !user} onCard={setCard} />}
@@ -838,7 +853,7 @@ function SocialPostCardView({
                 </span>
               ))}
               {social.commentCount > social.preview.length && (
-                <span className="faint">View all {social.commentCount} comments</span>
+                <span className="faint">View all {social.commentCount} {social.commentCount === 1 ? 'comment' : 'comments'}</span>
               )}
             </button>
           )}
@@ -862,7 +877,8 @@ function SocialPostCardView({
 
       {lightbox !== null && (
         <Lightbox photos={photos} start={lightbox} about={post.body} by={post.authorId} listingId={post.listingId ?? undefined}
-          poster={{ name: post.authorName, handle: author.handle, link: postHref(post) }} onClose={() => setLightbox(null)} />
+          poster={{ name: post.authorName, handle: author.handle, link: postHref(post) }} post={{ channelId: post.channelId, id: post.id }}
+          onClose={() => setLightbox(null)} />
       )}
     </article>
   );
@@ -975,11 +991,13 @@ export function Linked({ text }: { text: string }) {
         } catch {
           return part;
         }
-        const shown = url.replace(/^https?:\/\//, '').replace(/[?#].*$/, '');
+        // A board reads as an invitation to it, not as its address.
+        const board = inside ? boardOfPath(inside) : null;
+        const shown = board ? `${board.glyph} Join the ${board.label} board →` : url.replace(/^https?:\/\//, '').replace(/[?#].*$/, '');
         return (
           <span key={index}>
             {inside
-              ? <Link className="spost__link" to={inside} onClick={(event) => event.stopPropagation()}>{shown}</Link>
+              ? <Link className={`spost__link${board ? ' spost__link--join' : ''}`} to={inside} onClick={(event) => event.stopPropagation()}>{shown}</Link>
               : <a className="spost__link" href={url} target="_blank" rel="noopener noreferrer nofollow ugc" onClick={(event) => event.stopPropagation()}>{shown}</a>}
             {tail}
           </span>
@@ -1101,7 +1119,11 @@ function Carousel({ photos, alt, burst, onOpen, onDoubleTap }: {
 }
 
 /** A photo filling the screen, with the rest a swipe or an arrow key away. */
-export function Lightbox({ photos, start, onClose, title, caption, about, by, poster, origin, royal, listingId }: {
+export function Lightbox({ photos, start, onClose, title, caption, about, by, poster, post, origin, royal, listingId, plain = false }: {
+  /** Just the photo: no where-to-buy or Product DNA under it - a parcel on its way is not for sale. */
+  plain?: boolean;
+  /** The post the photos are in, for staff on each photo's Product DNA page. */
+  post?: PhotoPost | null;
   photos: string[];
   /** The listing these photos are of: one thing sold sends Product DNA straight to its product. */
   listingId?: string;
@@ -1203,7 +1225,7 @@ export function Lightbox({ photos, start, onClose, title, caption, about, by, po
       )}
       <img loading="lazy" decoding="async" ref={img} key={index} className="lightbox__img" src={photos[index]} alt={`Photo ${index + 1} of ${photos.length}`} />
       {/* Following a link out of it leaves the photo behind, without the shrink back into the page. */}
-      <PhotoSales url={photos[index]} about={about ?? title} by={by} poster={poster} onLeave={onClose} listingId={listingId} />
+      {!plain && <PhotoSales url={photos[index]} about={about ?? title} by={by} poster={poster} post={post} onLeave={onClose} listingId={listingId} />}
       {photos.length > 1 && (
         <>
           <span className="lightbox__count">{index + 1} / {photos.length}</span>
@@ -1341,20 +1363,20 @@ function Tally({ card, onComments }: { card: PostCard; onComments: () => void })
   const rest = Math.max(0, others - named.length);
   const parts = [...(reactions.mine ? ['You'] : []), ...named];
   const label = rest > 0
-    ? `${parts.join(', ')}${parts.length ? ' and ' : ''}${compact(rest)}${parts.length ? ' others' : ''}`
+    ? `${parts.join(', ')}${parts.length ? ' and ' : ''}${compact(rest)}${parts.length ? (rest === 1 ? ' other' : ' others') : ''}`
     : parts.join(' and ');
 
   return (
     <div className="spost__tally">
       {reactions.total > 0 ? (
         <button type="button" className="spost__reacted" onClick={() => setWho(true)}
-          aria-label={`${reactions.total} reactions. See who reacted`}>
+          aria-label={`${reactions.total} ${reactions.total === 1 ? 'reaction' : 'reactions'}. See who reacted`}>
           <span className="spost__stack">
             {reactions.counts.slice(0, 3).map((entry) => (
               <span key={entry.kind} className="spost__stackitem">{REACTION_META[entry.kind].emoji}</span>
             ))}
           </span>
-          <span className="spost__reactedlabel">{label || compact(reactions.total)}</span>
+          <span className="spost__reactedlabel">{label || `${compact(reactions.total)} ${reactions.total === 1 ? 'reaction' : 'reactions'}`}</span>
         </button>
       ) : <span />}
       <span className="spost__counts">
@@ -1442,6 +1464,23 @@ function Comments({ card, onCount, onPost }: {
   const { user, promptAuth } = useSession();
   const { voice } = useVoice();
   const as = voice.storeId;
+  // Who is already here - the post's author, then whoever replied, latest
+  // first - so a bare "@" offers them before anyone has to know a handle.
+  const inConversation = useMemo(() => {
+    const rows: { id: string; name: string; handle: string; shop: boolean }[] = [];
+    const add = (party: { name: string; handle: string | null } | null | undefined) => {
+      if (party?.handle && !rows.some((row) => row.handle === party.handle)) {
+        rows.push({ id: `in:${party.handle}`, name: party.name, handle: party.handle, shop: false });
+      }
+    };
+    add(card.author);
+    if (replyTo) add(replyTo.author);
+    for (const thread of [...(threads ?? [])].reverse()) {
+      for (const reply of [...thread.replies].reverse()) add(reply.author);
+      add(thread.author);
+    }
+    return rows;
+  }, [card.author, threads, replyTo]);
 
   useEffect(() => {
     let live = true;
@@ -1535,7 +1574,7 @@ function Comments({ card, onCount, onPost }: {
           </button>
         </div>
         )}
-        {user && <MentionSuggest field={input} value={text} onChange={setText} />}
+        {user && <MentionSuggest field={input} value={text} onChange={setText} nearby={inConversation} />}
       </div>
     </section>
   );
@@ -1567,7 +1606,7 @@ function Thread({ thread, fresh, card, onReply, onChanged }: {
           ) : (
             <button type="button" className="cmts__more" onClick={() => setOpen(true)}>
               <span className="cmts__line" aria-hidden="true" />
-              View {thread.replies.length} replies
+              View {thread.replies.length} {thread.replies.length === 1 ? 'reply' : 'replies'}
             </button>
           )}
         </div>
@@ -1704,6 +1743,8 @@ function PostShareSheet({ card, onClose, onShared }: {
   const [done, setDone] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [elsewhere, setElsewhere] = useState(false);
+  const [reposted, setReposted] = useState(false);
+  const toast = useToast();
   // Share the original when this is a repost: that is what the link should open.
   const target = card.original?.post ?? card.post;
   // A freight or art store has no wall to repost onto: it shares the link.
@@ -1731,12 +1772,18 @@ function PostShareSheet({ card, onClose, onShared }: {
   }
 
   async function repost() {
+    // One share per tap: a second tap while it is going, or after it went, does nothing.
+    if (busy || reposted) return;
     setBusy(true);
     setError(null);
     try {
       await count('repost', thought.trim());
-      setDone(voice.storeId ? `Shared as ${voice.name} 🎉` : 'Shared to your feed 🎉');
-      window.setTimeout(onClose, 900);
+      setReposted(true);
+      setThought('');
+      // Shared is the end of it: say so and close, rather than leave the box
+      // full with the button live again.
+      toast(voice.storeId ? `Shared as ${voice.name} 🎉` : 'Shared to your feed 🎉', 'ok');
+      onClose();
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'Could not share that.');
     } finally {
@@ -1776,7 +1823,7 @@ function PostShareSheet({ card, onClose, onShared }: {
             <textarea rows={2} value={thought} maxLength={2000}
               placeholder="Say something about this (optional)…"
               onChange={(event) => setThought(event.target.value)} />
-            <button type="button" className="btn btn--block" disabled={busy} onClick={() => void repost()}>
+            <button type="button" className="btn btn--block" disabled={busy || reposted} onClick={() => void repost()}>
               <Icon name="repost" size={16} /> {busy ? 'Sharing…' : voice.storeId ? `Share to ${voice.name}` : 'Share to my feed'}
             </button>
           </div>
@@ -1803,7 +1850,7 @@ function PostShareSheet({ card, onClose, onShared }: {
           </button>
         </div>
         {elsewhere && (
-          <PostInFigmark feed={false} asStore={Boolean(voice.storeId)}
+          <PostInFigmark feed={false}
             text={`${thought.trim() ? `${thought.trim()}\n` : ''}${window.location.origin}${shareHref(target)}`}
             onPosted={() => void count('link').catch(() => undefined)} />
         )}

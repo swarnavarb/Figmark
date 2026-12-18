@@ -21,6 +21,7 @@
 .lotbox__bar { height: 4px; border-radius: 4px; background: rgba(54, 42, 26, 0.12); overflow: hidden; }
 .lotbox__value { font-size: var(--t-sm); color: var(--card-ink, inherit); font-variant-numeric: tabular-nums; }
 .lotbox__packed { font-size: var(--t-2xs); color: var(--card-dim); margin-top: -4px; }
+.lotbox__waiting { font-size: var(--t-2xs); font-weight: var(--w-semi); color: #7a4b00; background: rgba(245, 158, 11, 0.2); border-radius: var(--r-pill); padding: 3px 8px; justify-self: start; }
 .note-row {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   /* The line inside never wraps, so without this the row's minimum width is
@@ -109,6 +110,7 @@
   box-shadow: 0 6px 18px rgba(124, 58, 237, 0.3);
 }
 .ocard__ref { opacity: 0.8; font-family: var(--mono); font-size: var(--t-xs); }
+.ocard__ref--link { display: inline; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .ocard__acts {
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2);
   padding-top: 10px;
@@ -116,9 +118,79 @@
 }
 .ocard__spacer { flex: 1 1 auto; }
 .ocard__decide { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+/* Tracking lives on the lot: one wide press that adds the order to one, or opens it there. */
+.ocard__track {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  min-height: 52px; padding: 8px 14px 8px 8px;
+  border: 0; border-radius: var(--r-lg, 16px);
+  font: inherit; text-align: left; text-decoration: none; color: #F5F3FF; cursor: pointer;
+  transition: filter var(--dur-1) var(--ease), transform var(--dur-1) var(--ease);
+}
+.ocard__track--update {
+  position: relative; overflow: hidden; isolation: isolate;
+  background: linear-gradient(135deg, var(--violet), #6D28D9);
+  box-shadow: inset 0 0 0 1px rgba(196, 181, 253, 0.35), 0 6px 18px rgba(124, 58, 237, 0.3);
+}
+/* Calmer than Add to a lot: nothing is stalled, so a sheen crosses it now and
+   then and the pin taps down - staggered card by card, never all at once. */
+.ocard__track--update::after {
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, 0.32) 50%, transparent 70%);
+  transform: translateX(-100%);
+  animation: ocard-track-sheen 4.2s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+  animation-delay: calc(var(--i, 0) * 0.35s + 0.6s);
+}
+.ocard__track--update .ocard__track-icon {
+  animation: ocard-track-drop 4.2s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+  animation-delay: calc(var(--i, 0) * 0.35s + 0.6s);
+}
+.ocard__track--update > svg { transition: transform var(--dur-1) var(--ease); }
+.ocard__track--update:hover > svg { transform: translateX(3px); }
+@keyframes ocard-track-sheen {
+  0%   { transform: translateX(-100%); }
+  30%, 100% { transform: translateX(100%); }
+}
+@keyframes ocard-track-drop {
+  0%, 30%, 100% { transform: translateY(0); }
+  10% { transform: translateY(-4px); }
+  20% { transform: translateY(1px); }
+}
+.ocard__track--file {
+  color: var(--text);
+  background: linear-gradient(90deg, rgba(251, 191, 36, 0.2), rgba(249, 115, 22, 0.12));
+  box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.45);
+  /* Not in a lot stalls the order, so it beacons until it is filed. */
+  animation: ocard-track-pulse 1.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+.ocard__track--file .ocard__track-icon { animation: ocard-track-bob 1.6s ease-in-out infinite; }
+.ocard__track--file:disabled { animation: none; }
+@keyframes ocard-track-pulse {
+  0%   { box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.75), 0 0 0 0 rgba(251, 191, 36, 0.5); }
+  70%  { box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.45), 0 0 0 10px rgba(251, 191, 36, 0); }
+  100% { box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.45), 0 0 0 0 rgba(251, 191, 36, 0); }
+}
+@keyframes ocard-track-bob {
+  0%, 100% { transform: scale(1); }
+  35%      { transform: scale(1.12); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ocard__track--file, .ocard__track--file .ocard__track-icon,
+  .ocard__track--update::after, .ocard__track--update .ocard__track-icon { animation: none; }
+}
+.ocard__track-icon {
+  display: grid; place-items: center; flex: none;
+  width: 36px; height: 36px; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14); font-size: var(--t-md);
+}
+.ocard__track-text { display: flex; flex-direction: column; gap: 1px; flex: 1 1 auto; min-width: 0; }
+.ocard__track-text b { font-size: var(--t-sm); font-weight: var(--w-bold); }
+.ocard__track-text small { font-size: var(--t-xs); opacity: 0.75; }
+.ocard__track:hover:not(:disabled) { filter: brightness(1.1); }
+.ocard__track:active:not(:disabled) { transform: scale(0.98); }
+.ocard__track:disabled { opacity: 0.55; cursor: default; }
+.ocard__track:focus-visible { outline: 2px solid var(--violet-pale); outline-offset: 3px; }
 .ocard__open:hover { background: rgb(var(--tone) / 0.18); }
 .ocard__next:disabled { opacity: 0.55; cursor: default; }
-.ocard__wait { font-size: var(--t-xs); color: var(--text-dim); }
 .orow__decide {
   display: inline-flex; align-items: center; gap: 5px;
   height: 32px; padding: 0 14px;
@@ -160,26 +232,6 @@
 .payout__askbtn { justify-self: start; }
 @media (max-width: 599px) {
   .ocard__acts { gap: 6px; }
-}
-.orow__toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 9px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-  background: var(--surface-2);
-  color: var(--text-dim);
-  font-size: var(--t-2xs);
-  font-weight: var(--w-medium);
-  white-space: nowrap;
-  cursor: pointer;
-  transition: color var(--dur-1) var(--ease), background var(--dur-1) var(--ease),
-    border-color var(--dur-1) var(--ease);
-}
-@media (max-width: 599px) {
-  .orow__toggle { height: 26px; }
 }
 .ins { gap: var(--s4); }
 .insfunnel { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--s2); }
@@ -352,8 +404,6 @@
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 .ocard__chipname { flex: none; }
-.ocard__chipstep { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; opacity: 0.8; }
-.ocard__chipstep--ok { color: var(--ok); font-weight: var(--w-semi); opacity: 1; }
 .lpulse { gap: var(--s2); padding: 0; border-radius: 0; background: none; box-shadow: none; }
 .ocust__fold {
   display: grid; place-items: center; width: 30px; height: 30px; padding: 0;
@@ -387,21 +437,6 @@
 }
 .ofilters__answer { padding: 0 10px; gap: var(--s1); }
 .ofilters__fold { width: 40px; padding: 0; }
-.rdy { --rdy: var(--ok); --rdy-soft: var(--ok-soft); --rdy-ink: var(--ok-ink); --bleed: 10px; display: grid; gap: var(--s2); margin: -10px calc(var(--bleed) * -1) 0; padding: 10px var(--bleed); border-block: 1px solid color-mix(in srgb, var(--rdy) 45%, transparent); background: linear-gradient(180deg, var(--rdy-soft), transparent 140%); }
-.rdy__top { display: flex; align-items: center; gap: var(--s2); min-height: 24px; }
-.rdy__dot { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--rdy); color: var(--rdy-ink); font-size: var(--t-2xs); font-weight: var(--w-bold); }
-.rdy__status { flex: 1; min-width: 0; font-size: var(--t-sm); font-weight: var(--w-semi); color: var(--text); }
-.rdy__i { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid var(--border-strong); background: transparent; color: var(--text-dim); font: italic var(--w-bold) 12px/1 Georgia, serif; cursor: pointer; transition: background var(--dur-2) var(--ease), color var(--dur-2) var(--ease); }
-.rdy__info { display: grid; gap: 6px; padding: 10px var(--s3); border-radius: var(--r-md); background: var(--surface-2); font-size: var(--t-xs); color: var(--text-dim); animation: rdy-info 180ms var(--ease) both; }
-.rdy__list { display: grid; gap: 1px; margin: 0; padding: 2px; list-style: none; border-radius: var(--r-md); background: color-mix(in srgb, var(--surface) 70%, transparent); }
-.rdy__line { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto auto; align-items: center; gap: var(--s2); min-height: 36px; padding: 2px var(--s1) 2px var(--s2); border-radius: var(--r-sm); }
-.rdy__item.is-ticked .rdy__line, .rdy__item.is-ready .rdy__line { background: color-mix(in srgb, var(--rdy) 12%, transparent); }
-.rdy__mark { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: var(--t-xs); font-weight: var(--w-bold); background: var(--ok); color: var(--ok-ink); }
-.rdy__name { min-width: 0; overflow: hidden; font-size: var(--t-sm); font-weight: var(--w-semi); color: var(--text); text-overflow: ellipsis; white-space: nowrap; }
-.rdy__chip { grid-column: 3; padding: 2px var(--s2); border-radius: var(--r-pill); font-size: var(--t-2xs); font-weight: var(--w-bold); white-space: nowrap; }
-.rdy__hold { grid-column: 4; min-height: 28px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--r-pill); background: transparent; color: var(--text-dim); font: inherit; font-size: var(--t-2xs); font-weight: var(--w-bold); cursor: pointer; }
-.rdy__row { display: flex; align-items: stretch; gap: var(--s2); }
-.rdy__notify { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 0; border-radius: var(--r-pill); background: var(--warn); color: var(--warn-ink); font: inherit; font-size: var(--t-sm); font-weight: var(--w-bold); cursor: pointer; box-shadow: 0 2px 10px rgba(251, 191, 36, 0.3); }
 .ocust__orders { margin: 2px -10px -10px; border-top: 1px solid rgb(var(--tone) / 0.2); background: color-mix(in srgb, var(--bg) 55%, var(--surface)); }
 .lrows { display: grid; padding: var(--s1) var(--s3) 6px; }
 .lrow { position: relative; display: grid; grid-template-columns: 44px minmax(0, 1fr); column-gap: 10px; row-gap: 5px; padding: 10px 0; border-top: 1px solid var(--border); }
@@ -412,8 +447,11 @@
 .lrow__meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); font-size: var(--t-2xs); color: var(--text-dim); }
 .lrow__wide { grid-column: 1 / -1; }
 .lrow__acts { display: flex; align-items: center; gap: 6px; }
-.lrow__money { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; margin-top: 2px; border-radius: var(--r-md); background: var(--border); overflow: hidden; box-shadow: inset 0 0 0 1px var(--border); }
-.lrow__cell { display: flex; align-items: baseline; gap: 5px; min-width: 0; padding: var(--s1) var(--s2); background: var(--surface-2); }
+.lrow__money { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; margin-top: 2px; padding: 0; border: 0; border-radius: var(--r-md); background: var(--border); overflow: hidden; box-shadow: inset 0 0 0 1px var(--border); font: inherit; color: inherit; text-align: left; cursor: pointer; width: 100%; }
+.lrow__money:active .lrow__cell { filter: brightness(1.15); }
+.lrow__money:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Label over the figure, so the figure gets the cell's whole width and is not cut short. */
+.lrow__cell { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; padding: 6px var(--s2); background: var(--surface-2); }
 .lrow__bar { grid-column: 1 / -1; height: 3px; background: var(--bg); }
 .lrow__extra { grid-column: 1 / -1; padding: var(--s1) 10px; background: var(--surface-2); }
 .pbook__lothead { display: flex; align-items: center; gap: var(--s3); min-width: 0; }
@@ -461,17 +499,6 @@
 .orow__decide:disabled { opacity: 0.45; cursor: not-allowed; }
 .orow__decide:hover:not(:disabled) { filter: brightness(1.1); }
 .orow__decide:active:not(:disabled) { transform: scale(0.96); }
-.orow__toggle:hover:not(:disabled) {
-  color: var(--text);
-  background: var(--surface-hover);
-  border-color: var(--border-strong);
-}
-.orow__toggle.is-on {
-  color: var(--ok);
-  background: var(--ok-soft);
-  border-color: rgba(52, 211, 153, 0.34);
-}
-.orow__toggle:disabled { opacity: 0.45; cursor: not-allowed; }
 .insstage em { font-style: normal; font-size: var(--t-xs); color: var(--gold-text); }
 .inscard--cart { box-shadow: inset 3px 0 0 var(--warn), inset 0 0 0 1px rgba(251, 191, 36, 0.3); }
 .inspeople time { font-size: var(--t-xs); }
@@ -562,27 +589,6 @@
 @media (max-width: 520px) {
   .ocust__body > .orows { margin-left: 2px; padding-left: var(--s2); }
 }
-.ocard > .rdy { --bleed: 14px; }
-.rdy--due { --rdy: var(--warn); --rdy-soft: var(--warn-soft); --rdy-ink: var(--warn-ink); }
-.rdy__i:hover, .rdy__i.is-open { background: var(--rdy); border-color: var(--rdy); color: var(--rdy-ink); }
-.rdy__i:focus-visible, .rdy__notify:focus-visible { outline: 2px solid var(--rdy); outline-offset: 2px; }
-.rdy--wait { --rdy: var(--text-faint); --rdy-soft: var(--surface-2); --rdy-ink: var(--surface); }
-label.rdy__line { cursor: pointer; }
-.rdy__item.is-away .rdy__name { color: var(--text-faint); }
-.rdy__item.is-away .rdy__mark { background: transparent; box-shadow: inset 0 0 0 1.5px var(--border-strong); }
-.rdy__chip--paid, .rdy__chip--ready { background: var(--ok-soft); color: var(--ok); }
-.rdy__chip--due { background: var(--warn-soft); color: var(--warn); }
-.rdy__chip--away { background: var(--surface-2); color: var(--text-faint); }
-.rdy__hold:hover { color: var(--text); border-color: var(--text-dim); }
-.rdy__open { margin-left: var(--s1); color: var(--rdy); font-weight: var(--w-bold); text-decoration: underline; text-underline-offset: 2px; }
-.rdy__notify.is-sent { background: transparent; color: var(--warn); box-shadow: inset 0 0 0 1.5px var(--warn); }
-.rdy__notify:disabled { cursor: default; }
-.rdy__notify:disabled:not(.is-sent) { opacity: 0.6; }
-.rdy__note { font-size: var(--t-xs); color: var(--text-dim); }
-.rdy__note.is-error { color: var(--danger-text); }
-@media (prefers-reduced-motion: reduce) {
-  .rdy__info { animation: none; }
-}
 .lrow:first-child { border-top: 0; }
 .lrow.is-busy { opacity: 0.6; pointer-events: none; }
 .lrow.is-urgent { box-shadow: inset 3px 0 0 var(--warn); padding-left: var(--s2); margin-left: -8px; }
@@ -642,13 +648,18 @@ label.rdy__line { cursor: pointer; }
 .pbook__input:focus { outline: 2px solid var(--accent-line, var(--blue-text)); outline-offset: -2px; background: var(--surface-2); }
 .pbook__reset { margin-top: 2px; padding: 0; border: 0; background: none; color: var(--text-faint); font-size: var(--t-2xs); cursor: pointer; }
 .pbook__reset:hover { color: var(--text); }
+.pbook__addcost {
+  display: block; margin-top: 4px; padding: 2px 8px; border: 1px dashed var(--blue-text); border-radius: 999px;
+  background: none; color: var(--blue-text); font-size: var(--t-2xs); font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.pbook__addcost:hover { background: rgba(59, 130, 246, 0.12); }
 .pbook__undo { margin-left: 6px; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-faint); font-size: var(--t-xs); display: inline-block; vertical-align: bottom; }
 .pbook__tools { justify-content: flex-start; }
-.pbook__hint { margin: 0; font-size: var(--t-xs); }
+.pbook__help { margin: 0; padding-left: 1.1em; display: grid; gap: 4px; }
 .pbook__cols { display: grid; gap: 10px; font-size: var(--t-xs); }
 .pbook__headtools { display: flex; justify-content: flex-end; gap: 2px; }
 .pbook__pick { margin: 0 6px 0 0; vertical-align: middle; accent-color: var(--blue-text); }
-.pbook__item .pbook__pick + a { display: inline; }
+.pbook__itemname .pbook__pick { margin-top: 2px; flex: none; }
 .pbook__table tr.is-picked td { background: rgba(59, 130, 246, 0.14); }
 .pbook__fx {
   display: block; width: 100%; padding: 0 var(--s1) 3px; border: 0; background: none; text-align: right; cursor: pointer;
@@ -672,6 +683,13 @@ label.rdy__line { cursor: pointer; }
 .pbook__numcell { display: flex; align-items: center; }
 .pbook__numcell .pbook__cur { padding-left: var(--s1); font-size: var(--t-2xs); color: var(--tone, var(--text-faint)); }
 .pbook__input:disabled { opacity: 0.85; }
+.pbook__cell.is-loss .pbook__input { color: var(--coral-pale); }
+/* A quantity or selling price the book changed from the order's: marked, and the order's on hover. */
+.pbook__cell.is-own .pbook__input { color: var(--warn); font-weight: var(--w-semi); }
+.pbook__cell.is-own .pbook__numcell::before { content: '✎'; padding-left: var(--s1); font-size: var(--t-2xs); color: var(--warn); }
+.pbook__failed { position: sticky; top: calc(var(--nav-h, 64px) + 8px); z-index: 3; }
+.pbook__failed .notice { margin: 0; box-shadow: var(--shadow); }
+.pbook__hiddennote { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0; }
 .pbook__fx:disabled { visibility: hidden; }
 .pbook__chip.is-on { border-color: var(--tone-line); color: var(--tone); }
 .pbook__money {
@@ -712,6 +730,68 @@ label.rdy__line { cursor: pointer; }
 .pbook__table tfoot td.pbook__num { color: var(--text-dim); }
 .pbook__table td.pbook__na { background: repeating-linear-gradient(135deg, transparent 0 6px, rgba(255, 255, 255, 0.025) 6px 12px); }
 .pbook__calc { display: block; margin-top: 2px; color: var(--text-faint); font-size: var(--t-2xs); line-height: 1.3; }
+
+/* The sheet, compact: every column as narrow as its figures, headers that wrap
+   instead of widening, one quiet grid, and profit that reads at a glance. */
+.pbook__table { font-size: var(--t-xs); }
+.pbook__table th, .pbook__table td { padding: 6px 8px; border-color: rgba(255, 255, 255, 0.05); vertical-align: middle; }
+.pbook__table th {
+  white-space: normal; min-width: 0; padding-top: 8px; padding-bottom: 8px; vertical-align: bottom;
+  font-size: calc(9.5px * var(--text-scale)); letter-spacing: 0.06em; line-height: 1.25; color: var(--text-faint);
+  background: linear-gradient(180deg, var(--surface-2), var(--surface));
+}
+.pbook__table th.pbook__costhead { max-width: 76px; font-size: var(--t-2xs); line-height: 1.2; }
+/* min-width, not just width: once the table is wider than the screen, an auto
+   table squeezes every column toward its min-content, and a wrappable name has
+   almost none - the item column would shrink to a letter or two. */
+.pbook__table th.pbook__item, .pbook__table td.pbook__item {
+  --w: var(--pbook-item-w, 148px); min-width: var(--w); width: var(--w); max-width: var(--w);
+}
+.pbook__itemname { display: flex; align-items: flex-start; gap: 4px; min-width: calc(var(--w) - 16px); }
+/* The column's right edge, dragged to resize: a wide invisible grip, a thin line that lights on hover or drag. */
+.pbook__table th.pbook__item { position: sticky; }
+.pbook__resize {
+  position: absolute; top: 0; right: -9px; bottom: 0; z-index: 2; width: 18px; cursor: col-resize;
+  touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.pbook__resize::after {
+  content: ''; position: absolute; top: 6px; bottom: 6px; left: 8px; width: 2px; border-radius: 2px;
+  background: var(--border-strong); transition: background-color 120ms ease;
+}
+.pbook__resize:hover::after, .pbook__resize:active::after, .pbook__resize:focus-visible::after { background: var(--blue-text); }
+.pbook__resize:focus-visible { outline: none; }
+.pbook__resize--row::after { top: 0; bottom: 0; background: transparent; }
+.pbook__itemname > a { flex: 1; min-width: 0; }
+.pbook__costs {
+  flex: none; display: grid; place-items: center; width: 26px; height: 26px; margin: -4px -4px 0 0; padding: 0;
+  border: 0; border-radius: var(--r-sm); background: none; color: var(--blue-text); cursor: pointer; opacity: 0.75;
+}
+.pbook__costs:hover, .pbook__costs:focus-visible { opacity: 1; background: rgba(59, 130, 246, 0.12); }
+.pbook__table th.pbook__item, .pbook__table td.pbook__item, .pbook__table tfoot td.pbook__item { box-shadow: 1px 0 0 var(--border), 8px 0 12px -8px rgba(0, 0, 0, 0.7); }
+.pbook__table td.pbook__item .pbook__itemname > a {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  font-size: var(--t-xs); font-weight: var(--w-semi); line-height: 1.3; overflow-wrap: anywhere;
+}
+.pbook__table td.pbook__item .pbook__calc { margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(10px * var(--text-scale)); }
+.pbook__addcost { margin-top: 5px; padding: 1px 7px; font-size: calc(10px * var(--text-scale)); }
+.pbook__table td.pbook__cell { padding: 0 2px; text-align: right; }
+.pbook__numcell { justify-content: flex-end; }
+.pbook__input { width: auto; min-width: 3ch; padding: 7px 4px; font-size: var(--t-xs); font-variant-numeric: tabular-nums; }
+.pbook__input::placeholder { color: var(--text-faint); opacity: 0.5; }
+.pbook__fx { padding: 0 4px 3px; font-size: calc(9.5px * var(--text-scale)); line-height: 11px; opacity: 0.4; }
+.pbook__num.is-zero { color: var(--text-faint); opacity: 0.6; }
+.pbook__num.is-gain, .pbook__profit.is-gain .pbook__input { color: var(--ok-pale); }
+.pbook__profit.is-loss .pbook__input { color: var(--coral-pale); }
+.pbook__table td.pbook__profit { background: rgba(52, 211, 153, 0.04); }
+.pbook__table td.pbook__profit.is-loss { background: rgba(244, 63, 94, 0.06); }
+.pbook__profit--total .pbook__input, .pbook__table tfoot td.pbook__profit--total { font-weight: var(--w-bold); }
+.pbook__table tfoot td { padding-top: 9px; padding-bottom: 9px; border-top: 1px solid var(--border-strong); }
+.pbook__table tfoot td.pbook__num.is-gain { color: var(--ok-pale); }
+.pbook__table tfoot td.pbook__num.is-loss { color: var(--coral-pale); }
+.pbook__table tr.pbook__order td { padding: 5px 10px; font-size: var(--t-2xs); background: rgba(255, 255, 255, 0.025); }
+.pbook__table tbody tr:not(.pbook__order):hover td:not(.pbook__item) { background-color: rgba(255, 255, 255, 0.02); }
+.pbook__who { padding: 12px 14px; }
+.pbook__whofacts b.is-gain { color: var(--ok-pale); }
 
 
 
@@ -762,9 +842,6 @@ label.rdy__line { cursor: pointer; }
  * icon over word on a phone so no label is cut short.
  */
 .lpulse--slim { display: grid; gap: 10px; }
-.lpulse__sum { display: flex; flex-wrap: wrap; gap: var(--s1) 14px; font-size: var(--t-sm); color: var(--text-dim); }
-.lpulse__sum b { color: var(--text); font-variant-numeric: tabular-nums; }
-.lpulse__sum .is-due b { color: var(--warn); }
 .lpulse__strip {
   display: flex; gap: 6px; margin: 0; padding: 0 0 2px; list-style: none;
   overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
@@ -776,6 +853,27 @@ label.rdy__line { cursor: pointer; }
 .lpulse__chip--all { border-color: rgba(52, 211, 153, 0.35); }
 .lpulse__chip--all b { color: var(--ok); }
 .lpulse__chipname { max-width: 9rem; overflow: hidden; text-overflow: ellipsis; }
+.lpulse__strip li { flex: none; display: flex; }
+button.lpulse__chip { font-family: inherit; cursor: pointer; }
+button.lpulse__chip:active { transform: scale(0.97); }
+button.lpulse__chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* A step's chip, opened: whose orders have reached it and whose have not. */
+.stepwho { display: grid; gap: var(--s4); }
+.stepwho__head { display: flex; align-items: center; gap: 6px; margin: 0 0 var(--s2); font-size: var(--t-sm); }
+.stepwho__head b { margin-left: auto; font-family: var(--mono); font-size: var(--t-xs); color: var(--text-dim); }
+.stepwho__side--ok .stepwho__head > span { color: var(--ok); }
+.stepwho__side--wait .stepwho__head > span { color: var(--warn); }
+.stepwho__none { margin: 0; font-size: var(--t-xs); color: var(--text-faint); }
+/* One order's money, in full. */
+.omoney { display: grid; gap: 0; margin: 0; }
+.omoney__line { display: flex; justify-content: space-between; gap: var(--s3); padding: var(--s2) 0; border-bottom: 1px solid var(--border); }
+.omoney__line dt { color: var(--text-dim); font-size: var(--t-sm); }
+.omoney__line dd { margin: 0; font-family: var(--mono); font-variant-numeric: tabular-nums; font-weight: var(--w-semi); }
+.omoney__line--ok dd { color: var(--ok); }
+.omoney__line--warn dd { color: var(--warn); }
+.omoney__line--dim dd { color: var(--text-dim); }
+.omoney__bar { display: block; height: 4px; margin-top: var(--s3); border-radius: var(--r-pill); background: var(--bg); overflow: hidden; }
+.omoney__bar > span { display: block; height: 100%; background: var(--ok); }
 /*
  * A lot's orders, each its own card: a box with its own edge and a gap
  * between, so the eye sees where one order ends. The money sits on one
@@ -899,7 +997,7 @@ label.rdy__line { cursor: pointer; }
   font: inherit; font-size: var(--t-xs); font-weight: var(--w-semi); padding: 4px 11px; border-radius: var(--r-pill);
   border: 1px solid var(--border); background: var(--surface-2); color: var(--text-dim); cursor: pointer;
 }
-.shopswitch__day.is-on { border-color: var(--sw); color: var(--text); background: var(--sw-soft); }
+.shopswitch__day.is-on { border-color: var(--sw); color: var(--sw-ink); background: var(--sw); font-weight: var(--w-bold); }
 @media (prefers-reduced-motion: reduce) {
   .shopswitch, .shopswitch__thumb, .shopswitch__step { transition: none; }
 }
@@ -977,6 +1075,19 @@ label.rdy__line { cursor: pointer; }
 /* List an item and Live Drop share the row in two equal halves, edge to edge. */
 .shophead__acts { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
 .shophead__btn { justify-content: center; white-space: nowrap; min-width: 0; }
+/* The two quicker ways to list: small sub-text under the two big buttons. */
+.shophead__more { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px var(--s3); margin-top: -2px; }
+.shophead__tool {
+  display: inline-flex; align-items: center; gap: 5px; min-width: 0;
+  padding: 4px 6px; border: 0; border-radius: var(--r-sm); background: none;
+  color: var(--text-faint); font: inherit; font-size: var(--t-xs); font-weight: 500;
+  white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: color 160ms var(--ease);
+}
+.shophead__toolicon { display: inline-flex; flex: none; color: var(--accent-text); opacity: 0.8; }
+@media (hover: hover) { .shophead__tool:hover { color: var(--text); } }
+.shophead__tool:active { color: var(--text); }
+.shophead__tool:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .shophead__drop {
   color: #fff; border-color: transparent; font-weight: var(--w-semi);
   background: linear-gradient(115deg, #ff6a00, #ee0979, #7b2ff7, #ee0979, #ff6a00);
@@ -985,7 +1096,7 @@ label.rdy__line { cursor: pointer; }
   text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
 }
 .shophead__drop:hover { color: #fff; filter: brightness(1.08); }
-.shophead__drop .probadge { margin-left: 2px; text-shadow: none; }
+.shophead__drop .probadge-sport { margin-left: 2px; text-shadow: none; }
 @keyframes shophead-drop { from { background-position: 0% 50%; } to { background-position: 100% 50%; } }
 @media (prefers-reduced-motion: reduce) { .shophead__drop { animation: none; } }
 .statuspill {
@@ -1093,12 +1204,16 @@ button.statuspill:hover { border-color: var(--border-strong); color: var(--text)
 .draftlist { display: grid; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); overflow: hidden; }
 .draftrow { display: flex; align-items: center; gap: var(--s2); padding-right: var(--s3); border-top: 1px solid var(--border); }
 .draftrow:first-child { border-top: 0; }
+.draftrow--deleting .draftrow__main { opacity: 0.5; pointer-events: none; transition: opacity 160ms var(--ease); }
 .draftrow__main { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--s3); padding: 10px var(--s3); color: inherit; text-decoration: none; }
 .draftrow__main:hover { background: var(--surface-hover); }
 .draftrow__art { flex: none; width: 44px; height: 44px; border-radius: var(--r-sm); }
 .draftrow__text { flex: 1 1 auto; min-width: 0; display: grid; gap: 1px; }
 .draftrow__text b, .draftrow__text span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .draftrow__text span { font-size: var(--t-xs); }
+.draftlist__note { margin: 0; padding: 8px var(--s3); font-size: var(--t-xs); }
+.draftrow__text .draftrow__ends { color: var(--text-faint); }
+.draftrow__text .draftrow__ends--soon { color: var(--warn); font-weight: var(--w-semi); }
 .draftrow__go { flex: none; font-size: var(--t-sm); font-weight: var(--w-semi); color: var(--accent-text); }
 .importlist { display: grid; gap: 6px; padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); }
 .importlist__row { display: flex; justify-content: space-between; gap: var(--s3); font-size: var(--t-sm); }
@@ -1260,3 +1375,224 @@ button.statuspill:hover { border-color: var(--border-strong); color: var(--text)
 .crewpick__who b { font-weight: var(--w-semi); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crewpick__who span { font-size: var(--t-xs); color: var(--text-faint); }
 @media (prefers-reduced-motion: reduce) { .sfsec.is-flash .sfsec__title { animation: none; } }
+
+/* Waitlist requests on the Orders tab: one card, a block per pre-order, a row per person. */
+.wlreq {
+  display: grid; gap: var(--s3); padding: var(--s4); border-radius: var(--r-lg);
+  background:
+    radial-gradient(80% 60% at 100% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%),
+    var(--surface);
+  box-shadow: inset 0 0 0 1px var(--accent-line), var(--shadow);
+}
+.wlreq__head { display: flex; align-items: center; gap: var(--s3); }
+.wlreq__head > span:last-child { display: grid; gap: 2px; }
+.wlreq__head small { font-size: var(--t-xs); color: var(--text-dim); }
+.wlreq__icon {
+  display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; font-size: var(--t-md);
+  background: linear-gradient(145deg, var(--accent-soft), color-mix(in srgb, var(--lime) 14%, transparent));
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+.wlreq__group { display: grid; gap: var(--s2); padding: var(--s3); border-radius: var(--r-md); background: var(--surface-2); }
+.wlreq__item { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: var(--s3); color: inherit; text-decoration: none; }
+.wlreq__item > :first-child { width: 44px; height: 44px; border-radius: var(--r-sm); overflow: hidden; }
+.wlreq__item > span { display: grid; gap: 2px; min-width: 0; }
+.wlreq__item b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wlreq__item small { font-size: var(--t-xs); }
+.wlreq__due { color: var(--warn); font-weight: var(--w-semi); }
+.wlreq__row {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2);
+  padding: 10px 12px; border-radius: var(--r-md); background: var(--surface);
+}
+.wlreq__row { box-shadow: inset 0 0 0 1px var(--border); }
+.wlreq__row.is-accepted {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--ok) 7%, var(--surface)), var(--surface));
+  box-shadow: inset 3px 0 0 var(--ok), inset 0 0 0 1px color-mix(in srgb, var(--ok) 30%, transparent);
+}
+.wlreq__who { display: grid; gap: 2px; min-width: 0; }
+.wlreq__who small { font-size: var(--t-xs); }
+.wlreq__row > .wldec { flex: 1 1 100%; }
+
+/*
+ * A lot's money as three tiles, each its own colour: total plain, paid
+ * green, and what is still owed amber and loudest - it is the one to chase.
+ */
+.lpulse__money { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s2); }
+
+/* Customers, orders and items as three slim blocks in one row - about the
+   height of the line of text they replace. They flip down into place, one
+   after another, like the cards of a departures board. */
+.lpulse__counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s2); perspective: 400px; }
+.lpulse__count {
+  display: flex; align-items: baseline; justify-content: center; gap: 5px; min-width: 0;
+  padding: 4px 8px; border-radius: var(--r-md, 10px);
+  background: rgba(148, 163, 184, 0.08); box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.18);
+  font-size: var(--t-2xs); font-weight: var(--w-bold); letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--text-faint); white-space: nowrap; overflow: hidden;
+  transform-origin: 50% 0%;
+  animation: lpulse-flip 0.5s cubic-bezier(0.2, 1.3, 0.4, 1) both;
+  animation-delay: calc(var(--i, 0) * 70ms);
+}
+.lpulse__count b { font-size: var(--t-sm); letter-spacing: 0; color: var(--text); font-variant-numeric: tabular-nums; }
+.lpulse__itemcount { --c: 129 140 248; background: rgb(var(--c) / 0.1); box-shadow: inset 0 0 0 1px rgb(var(--c) / 0.3); }
+.lpulse__itemcount .oitems__count { color: rgb(var(--c)); text-transform: none; letter-spacing: 0; font-size: var(--t-xs); }
+@keyframes lpulse-flip {
+  from { opacity: 0; transform: rotateX(-80deg); }
+  to { opacity: 1; transform: none; }
+}
+
+.lpulse__tile {
+  --c: 148 163 184;
+  position: relative; overflow: hidden;
+  animation: lpulse-rise 0.55s cubic-bezier(0.2, 0.9, 0.25, 1) both;
+  animation-delay: calc(180ms + var(--i, 0) * 80ms);
+  display: grid; gap: 2px; min-width: 0; padding: 10px 12px;
+  border-radius: var(--r-lg); background: rgb(var(--c) / 0.08);
+  box-shadow: inset 0 0 0 1px rgb(var(--c) / 0.22);
+}
+.lpulse__tile small {
+  font-size: var(--t-2xs); font-weight: var(--w-bold); letter-spacing: 0.06em; text-transform: uppercase;
+  color: rgb(var(--c));
+}
+.lpulse__tile b {
+  font-size: var(--t-md); font-weight: var(--w-bold); color: var(--text);
+  font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.lpulse__tile span { font-size: var(--t-2xs); color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lpulse__tile--paid, .lpulse__tile--clear { --c: 52 211 153; }
+.lpulse__tile--due { --c: 251 191 36; background: rgb(var(--c) / 0.14); box-shadow: inset 0 0 0 1.5px rgb(var(--c) / 0.55); }
+.lpulse__tile--due b { font-size: var(--t-lg); color: rgb(var(--c)); }
+.lpulse__tile--due span { color: rgb(var(--c) / 0.85); }
+
+/* The tiles come up out of a blur; then Paid fills a thin bar along its
+   foot to the share collected, and To collect catches the light once. */
+@keyframes lpulse-rise {
+  from { opacity: 0; transform: translateY(8px) scale(0.97); filter: blur(4px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+.lpulse__tile--paid::after {
+  content: ''; position: absolute; left: 0; bottom: 0; height: 3px; width: var(--fill, 0%);
+  border-radius: 0 3px 3px 0; background: rgb(var(--c));
+  transform-origin: 0 50%;
+  animation: lpulse-fill 0.9s cubic-bezier(0.3, 0.8, 0.2, 1) 0.55s both;
+}
+@keyframes lpulse-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.lpulse__tile--due::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(105deg, transparent 35%, rgb(var(--c) / 0.28) 50%, transparent 65%);
+  transform: translateX(-110%);
+  animation: lpulse-sheen 1.1s ease-in-out 0.8s both;
+}
+@keyframes lpulse-sheen { to { transform: translateX(110%); } }
+@media (prefers-reduced-motion: reduce) {
+  .lpulse__count, .lpulse__tile, .lpulse__tile--paid::after { animation: none; }
+  .lpulse__tile--due::after { display: none; }
+}
+
+.lpulse__progress { display: grid; gap: 6px; }
+.lpulse__head { font-size: var(--t-2xs); font-weight: var(--w-bold); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-faint); }
+.lpulse__chip { font-size: var(--t-xs); }
+.lpulse__chip--none { color: var(--text-faint); }
+.lpulse__chip--some { background: var(--blue-soft); border-color: var(--blue-line); color: var(--text); }
+.lpulse__chip--some b { color: var(--blue-text); }
+.lpulse__chip--all { background: var(--ok-soft); color: var(--text); }
+
+/* The chosen tab is chalk-white, so its count goes dark to stay readable. */
+.segtab.is-on .segtab__n { background: rgba(0, 0, 0, 0.12); color: var(--ink-black); }
+
+/* The lot an order rides, named on the card's bottom row next to Open. */
+.ocard__lot {
+  display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 55%;
+  height: 32px; padding: 0 var(--s3); border-radius: var(--r-pill);
+  font-size: var(--t-xs); font-weight: var(--w-semi); text-decoration: none;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  color: var(--accent-text); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+.ocard__lot:hover { filter: brightness(1.12); }
+
+/* How the Orders list is grouped: newest first, by lot, or by customer. */
+.ogroup { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ogroup__label {
+  margin-right: 2px; font-size: var(--t-2xs); font-weight: var(--w-semi);
+  letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-faint);
+}
+.ogroup__opt {
+  height: 30px; padding: 0 12px; border: 0; border-radius: var(--r-pill); cursor: pointer;
+  font: inherit; font-size: var(--t-xs); font-weight: var(--w-semi);
+  color: var(--text-dim); background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+.ogroup__opt:hover { background: rgba(255, 255, 255, 0.09); }
+.ogroup__opt.is-on { color: var(--accent-text); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); }
+
+/* A group's mark where a customer has their picture. */
+.ogrp__icon {
+  display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px;
+  border-radius: 50%; font-size: var(--t-md); background: rgba(255, 255, 255, 0.06);
+}
+.ogrp__icon--nolot { font-weight: var(--w-bold); color: var(--warn); background: rgba(251, 191, 36, 0.14); }
+.ogrp__file {
+  height: 28px; padding: 0 12px; border: 0; border-radius: var(--r-pill); cursor: pointer; white-space: nowrap;
+  font: inherit; font-size: var(--t-2xs); font-weight: var(--w-bold);
+  color: #fff; background: var(--accent); box-shadow: 0 6px 16px -8px rgba(124, 58, 237, 0.75);
+}
+.ogrp__file:disabled { opacity: 0.55; cursor: default; }
+/* A group's head always has its mark beside the fold, folded or open. */
+.ocust__head.ogrp__head--icon { grid-template-columns: auto auto minmax(0, 1fr) auto; }
+
+/*
+ * A pre-order is one campaign, not a heading: a ticket in pink and violet,
+ * whatever its money says, with a perforated line under its head.
+ */
+.ocust.ogrp--preorder {
+  --tone: 236 72 153; --tone-2: 168 85 247;
+  background:
+    repeating-linear-gradient(135deg, rgb(var(--tone) / 0.045) 0 10px, transparent 10px 20px),
+    radial-gradient(120% 90% at 0% 0%, rgb(var(--tone-2) / 0.16), transparent 60%),
+    rgba(255, 255, 255, 0.025);
+  box-shadow: inset 0 0 0 1px rgb(var(--tone) / 0.42), 0 12px 30px -20px rgb(var(--tone) / 0.8);
+}
+.ocust.ogrp--preorder::before { background: linear-gradient(180deg, rgb(var(--tone)), rgb(var(--tone-2))); }
+.ogrp--preorder .ocust__head {
+  background: linear-gradient(90deg, rgb(var(--tone) / 0.28), rgb(var(--tone-2) / 0.16) 60%, rgb(var(--tone-2) / 0.04));
+  border-bottom: 1px dashed rgb(var(--tone) / 0.55);
+}
+.ogrp__icon--preorder {
+  background: linear-gradient(135deg, rgb(236 72 153 / 0.35), rgb(168 85 247 / 0.35));
+  box-shadow: inset 0 0 0 1px var(--pink-line);
+}
+
+/*
+ * The orders in no lot are a job, not a group: amber, a dashed edge and
+ * hazard stripes on the head, with the button that fixes it in the same amber.
+ */
+.ocust.ogrp--nolot {
+  --tone: 251 191 36; --tone-2: 249 115 22;
+  background: rgba(251, 191, 36, 0.04);
+  box-shadow: none;
+  border: 1.5px dashed rgb(var(--tone) / 0.6);
+}
+.ocust.ogrp--nolot::before {
+  background: repeating-linear-gradient(180deg, rgb(var(--tone)) 0 8px, rgb(var(--tone-2)) 8px 16px);
+}
+.ogrp--nolot .ocust__head {
+  background: repeating-linear-gradient(135deg, rgb(var(--tone) / 0.16) 0 10px, rgb(var(--tone) / 0.06) 10px 20px);
+  border-bottom: 1px dashed rgb(var(--tone) / 0.45);
+}
+.ogrp--nolot .ogrp__file { color: var(--warn-ink); background: var(--warn); box-shadow: 0 6px 16px -8px rgb(251 191 36 / 0.8); }
+
+/* The label over a pre-order's or the no-lot group's name. */
+.ogrp__eyebrow {
+  justify-self: start; display: inline-flex; align-items: center; margin-bottom: 2px;
+  padding: 1px 8px; border-radius: var(--r-pill);
+  font-size: var(--t-2xs); font-weight: var(--w-bold); letter-spacing: 0.08em; text-transform: uppercase;
+}
+.ogrp__eyebrow--preorder { color: var(--pink-pale); background: var(--pink-soft); box-shadow: inset 0 0 0 1px var(--pink-line); }
+.ogrp__eyebrow--nolot { color: var(--warn-ink); background: var(--warn); }
+
+/* The basics first: Shipments, Grow and Insights wait behind this until opened once. */
+.selltab--more { color: var(--text-muted, var(--text-faint)); }
+
+.pbook__table tr.pbook__order td { background: var(--surface-2); padding: 6px 10px; border-right: 0; }
+.pbook__orderid { position: sticky; left: 10px; display: inline-flex; align-items: baseline; gap: 8px; font-weight: var(--w-semi); }
+.pbook__orderid a { color: var(--text); }
+.pbook__orderid small { color: var(--text-faint); font-weight: normal; }

@@ -206,6 +206,7 @@ export type DisputeOutcome = (typeof DISPUTE_OUTCOMES)[number];
  * because a code never captures the specific thing that went wrong.
  */
 export const BUYER_DISPUTE_REASONS = [
+  'payment_not_accepted',
   'not_received',
   'not_as_described',
   'damaged',
@@ -229,6 +230,7 @@ export const DISPUTE_REASONS = [...BUYER_DISPUTE_REASONS, ...SELLER_DISPUTE_REAS
 export type DisputeReason = (typeof DISPUTE_REASONS)[number];
 
 export const DISPUTE_REASON_LABELS: Record<DisputeReason, string> = {
+  payment_not_accepted: 'Payment dispute - the seller says my payment did not arrive',
   not_received: 'Never arrived',
   not_as_described: 'Not what was described',
   damaged: 'Arrived damaged',

@@ -2,9 +2,24 @@ import type { StatsView as CoachStatsView } from '@shared/coach-log';
 import type { AnswerView } from '@shared/coach-learn';
 import type { CancelFlag, CancelSettings, CancelStats, FeeStatement, Pricing, ProState, ProVoucher } from '@shared/billing';
 import type { HealthResponse } from '@shared/contracts';
+import type { BehaviourAppeal, BehaviourDecision, BehaviourKind, BehaviourReview, BehaviourWarning } from '@shared/behaviour';
 import type { Dispute, DisputeDecision, DisputeSanction, ManagerRights, FeePayment, ReleaseDuty, ReviewRequest, SellerTrustSignals, TradeOverride, TradeRight, TrustSignals } from '@shared/models';
 import type { LearnDoc, LearnTab } from '@shared/learn';
-import type { ContentReport } from '@shared/moderation';
+import type { ClaimRecord, ContentReport } from '@shared/moderation';
+import type { ListingFix, PhotoReview } from '@shared/listing-fix';
+
+/** One photo the scan saw several things in, what the seller and Figmark made of it, and where it stands now. */
+export interface PhotoCaseRow {
+  id: string; at: string; listingId: string; sellerId: string; sellerName: string; blob: string; category: string; title: string;
+  scanFound: number; seller: 'one_override' | 'pieces' | 'set' | 'copies'; sellerCount: number;
+  opinion: { items: number; same: boolean | null; source: 'memory' | 'ai' } | null;
+  outcome: 'agreed' | 'accepted' | 'review';
+  photos: string[]; review: PhotoReview | null;
+  gone: boolean; chargedNow: number; fix: ListingFix | null; paused: boolean;
+  check: { id: string; status: string } | null;
+  known: { items: number; by: 'auto' | 'operator' } | null;
+  sellerFlagged: boolean;
+}
 import type { DnaReport } from '@shared/dna';
 import type { MarketSettings } from '@shared/settings';
 import type { SampleRoute } from '@shared/route-samples';
@@ -41,6 +56,12 @@ export interface AdminUserRow {
     managers: number;
   } | null;
   managerRights: ManagerRights | null;
+  /** Warning signs over the operators' limits at the last check. */
+  warnings: BehaviourWarning[];
+  /** A warning no operator has decided on yet. */
+  needsReview: boolean;
+  behaviourReview: BehaviourReview | null;
+  behaviourAppeal?: BehaviourAppeal | null;
   buyerTrust: TrustSignals;
   sellerTrust: SellerTrustSignals;
   signInAccount: boolean;
@@ -74,6 +95,8 @@ export interface AdminUserDetail {
   reviews: { id: string; subjectId: string; rating: number; body: string; revealed: boolean; createdAt: string }[];
   /** Why this account cannot be deleted yet. Empty means it can. */
   blockers: string[];
+  /** Each warning sign, counted now, with its limit. */
+  behaviour: { kind: BehaviourKind; label: string; hint: string; count: number; limit: number }[];
 }
 
 export interface AdminDisputeRow {
@@ -96,7 +119,7 @@ export interface AdminDisputeRow {
   standing: { favour: DisputeDecision['favour']; finalRound: number; decision: DisputeDecision } | null;
 }
 
-/** A sanction a community manager decided that waits for an operator. */
+/** An action a community manager asked for, waiting for an admin to decide. */
 export interface PendingAction {
   id: string;
   disputeId: string;
@@ -109,6 +132,23 @@ export interface PendingAction {
   decidedAt: string | null;
   decidedBy: string | null;
   note: string | null;
+}
+
+/** An account with action requests waiting from more than one dispute. */
+export interface RepeatedTarget {
+  targetUserId: string;
+  targetName: string;
+  disputes: number;
+  actions: number;
+}
+
+/** What an admin may set on a request before approving it. */
+export interface ActionChange {
+  days?: number;
+  severity?: 'light' | 'severe';
+  points?: number;
+  message?: string;
+  forumId?: string | null;
 }
 
 /** One operator action, as the audit trail recorded it. */
@@ -190,8 +230,74 @@ export interface PhotoScan {
   storage: { backend: 'azure_blob' | 'memory'; connected: boolean; detail: string };
 }
 
+/** One thing waiting on an operator, in plain words. */
+export interface ActionItem {
+  id: string;
+  urgency: 'now' | 'today' | 'soon';
+  title: string;
+  what: string;
+  todo: string;
+  link: string;
+  button: string;
+  at: string | null;
+}
+
+export interface ActionCentre {
+  at: string;
+  items: ActionItem[];
+  health: { score: 'good' | 'watch' | 'bad'; items: { label: string; state: 'good' | 'watch' | 'bad'; says: string }[] };
+  totals: { people: number | null; waiting: number };
+  charts: {
+    days: number;
+    signups: number[] | null;
+    warnings: number[] | null;
+    decisions: number[] | null;
+    alerts: number[] | null;
+    disputes: number[] | null;
+    moneyMinor: number[] | null;
+  };
+}
+
+/** An alert in the console's own inbox. */
+export interface OpsAlert {
+  id: string;
+  kind: 'behaviour' | 'dispute' | 'dna' | 'other';
+  title: string;
+  body: string;
+  link: string;
+  at: string;
+  read: boolean;
+  /** An operator already acted on it. */
+  done: boolean;
+}
+
+export interface PersonHistory {
+  events: { at: string; kind: string; text: string; tone?: 'bad' | 'good' }[];
+  summary: {
+    purchases: number; sales: number; listings: number; disputesRaised: number; disputesAgainst: number;
+    warningsSent: number; averageRating: number | null; signs: { kind: string; label: string; count: number }[];
+  };
+}
+
+export interface ChatThread { threadId: string; with: string; withHandle: string; asShop: boolean; count: number; last: string; lastAt: string }
+export interface ChatLine { id: string; at: string; fromName: string; fromHandle: string; mine: boolean; body: string; photos: number; deal: boolean }
+
+/** A photo whose Product DNA is off, or that the scanner doubted. */
+export interface PhotoDnaRow {
+  blobName: string;
+  url: string;
+  state: 'card' | 'none' | 'doubt' | 'removed' | 'kept' | 'added';
+  why: string;
+  about: string;
+  by: string | null;
+  at: string;
+  decidedBy: string | null;
+}
+
 export const admin = {
   me: marketplace.me,
+  /** Orders by state, city, locality and PIN across every shop. */
+  places: (days: number) => request<import('../api').PlacesView>(`/ops/places?days=${days}`),
   signIn: marketplace.login,
   signOut: marketplace.logout,
 
@@ -222,6 +328,11 @@ export const admin = {
   emailUsage: () => request<{ providers: EmailProviderUsage[] }>('/ops/email-usage'),
   /** People who cannot finish verifying and asked an operator to look, oldest first. */
   reviews: () => request<{ users: AdminUserRow[] }>('/ops/reviews'),
+  /** People over a warning-sign limit waiting for a decision, longest waiting first. */
+  behaviourReviews: () => request<{ users: (AdminUserRow & { waitingSince: string | null })[] }>('/ops/behaviour-reviews'),
+  /** Decide what follows someone's warning signs; anything but no action sends them the note. */
+  decideBehaviour: (id: string, body: { decision: BehaviourDecision; note: string }) =>
+    post<{ user: AdminUserRow }>(`/ops/users/${encodeURIComponent(id)}/behaviour-review`, body),
   /** Grant, block or hand back to verification: who may buy and who may sell. Answers any review request. */
   setRights: (id: string, body: { buy: TradeRight; sell: TradeRight; reason: string }) =>
     post<{ user: AdminUserRow }>(`/ops/users/${encodeURIComponent(id)}/rights`, body),
@@ -233,6 +344,19 @@ export const admin = {
   /** A demo forwarder and artist with the operator on both teams. Development only. */
   demoStores: () => post<{ stores: { kind: StoreKind; slug: string; ownerId: string; name: string }[] }>('/ops/demo-stores', {}),
 
+  /** Everything waiting on an operator, the health report and the charts. */
+  actionCentre: () => request<ActionCentre>('/ops/action-centre'),
+  /** The console's own alerts; never an operator's personal notifications. */
+  inbox: () => request<{ items: OpsAlert[]; unread: number }>('/ops/inbox'),
+  /** Mark alerts read for this operator: the ones named, or all. */
+  inboxRead: (ids?: string[]) => post<{ ok: true }>('/ops/inbox/read', ids ? { ids } : {}),
+  /** What a person has done and what was done about them, newest first. */
+  history: (id: string) => request<PersonHistory>(`/ops/users/${encodeURIComponent(id)}/history`),
+  chats: (id: string) => request<{ threads: ChatThread[] }>(`/ops/users/${encodeURIComponent(id)}/chats`),
+  /** One conversation. Opening it is recorded in the audit trail. */
+  chat: (id: string, threadId: string) =>
+    request<{ messages: ChatLine[] }>(`/ops/users/${encodeURIComponent(id)}/chats/${encodeURIComponent(threadId)}`),
+
   /** The first screen: people, activity, queues and money, counted in one request. */
   overview: () => request<OpsOverview>('/ops/overview'),
 
@@ -243,9 +367,9 @@ export const admin = {
   /** Hand the current round to another manager: named, or the system's pick by availability. */
   reassign: (id: string, managerId?: string) =>
     post<{ dispute: Dispute }>(`/ops/disputes/${encodeURIComponent(id)}/reassign`, managerId ? { managerId } : {}),
-  /** Alert banners and XP deductions waiting for approval. */
-  actions: () => request<{ actions: PendingAction[] }>('/ops/actions'),
-  decideAction: (id: string, body: { approve: boolean; days?: number; severity?: 'light' | 'severe'; note?: string }) =>
+  /** Every action community managers asked for, and the accounts more than one dispute asked about. */
+  actions: () => request<{ actions: PendingAction[]; repeated?: RepeatedTarget[] }>('/ops/actions'),
+  decideAction: (id: string, body: ActionChange & { approve: boolean; note?: string }) =>
     post<{ action: PendingAction }>(`/ops/actions/${encodeURIComponent(id)}/decide`, body),
   /** Every fee paid through the gateway, with Figmark's commission. */
   audit: (days = 7) => request<{ days: number; entries: AuditEntry[] }>(`/ops/audit?days=${days}`),
@@ -300,11 +424,29 @@ export const admin = {
     post<MarketSettings>('/ops/settings/save', settings),
 
   /** Disputed reviews and comments, and authors asking for theirs to be validated. */
-  reports: () => request<{ reports: (ContentReport & { authorName: string })[] }>('/ops/reports'),
+  reports: () => request<{ reports: (ContentReport & { authorName: string; claimRecord?: ClaimRecord | null; photos?: string[] })[] }>('/ops/reports'),
+  photoLearning: () => request<{
+    remembered: number; byOperator: number; byCategory: Record<string, number>;
+    cases: number; agreed: number; accepted: number; review: number;
+    recent: PhotoCaseRow[];
+    sellers: ({ id: string; name: string } & ClaimRecord)[];
+  }>('/ops/photo-learning'),
+  /** Correct what Figmark made of a photo: how many items it really shows. */
+  photoCorrect: (listingId: string, items: number, note?: string) =>
+    post<{ ok: true; items: number }>(`/ops/photo-cases/${encodeURIComponent(listingId)}/correct`, { items, ...(note ? { note } : {}) }),
+  /** The listing is fine as it is: what the seller listed is what the photo shows. */
+  photoFine: (listingId: string) =>
+    post<{ ok: true; items: number }>(`/ops/photo-cases/${encodeURIComponent(listingId)}/fine`),
+  /** Send a listing back to its shop to fix, optionally paused off sale; or withdraw the request. */
+  listingFix: (listingId: string, body: { kind: 'items' | 'details'; note: string; pause: boolean } | { cancel: true }) =>
+    post<{ listing: unknown }>(`/ops/listings/${encodeURIComponent(listingId)}/fix`, body),
   resolveReport: (id: string, body: { decision: string; note: string }) =>
     post<{ report: ContentReport }>(`/ops/reports/${encodeURIComponent(id)}/resolve`, body),
 
   /** Listings people said are on the wrong Product DNA. */
+  photoDna: () => request<{ photos: PhotoDnaRow[] }>('/ops/photo-dna'),
+  decidePhotoDna: (url: string, state: 'removed' | 'kept', why?: string) =>
+    post<{ photo: PhotoDnaRow }>('/ops/photo-dna/decide', { url, state, why }),
   dnaReports: () => request<{ reports: (Omit<DnaReport, 'voters'> & { dnaNow: { id: string; name: string } | null })[] }>('/ops/dna-reports'),
   resolveDnaReport: (id: string, status: 'fixed' | 'right' | 'open') =>
     post<{ ok: true }>(`/ops/dna-reports/${encodeURIComponent(id)}/resolve`, { status }),

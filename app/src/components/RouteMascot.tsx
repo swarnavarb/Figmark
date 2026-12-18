@@ -191,8 +191,6 @@ export function pipTotal(answers: PipAnswers): number {
   return QUESTIONS.filter((question) => !question.skip?.(answers)).length;
 }
 
-export { QUESTIONS as PIP_QUESTIONS };
-
 /* Ids from the words, so a step Pip already laid down keeps its place on screen as the chain grows. */
 const make = (name: string, description: string, extra: Partial<RouteStep> = {}): RouteStep => ({
   id: `pip_${name.toLowerCase().replace(/[^a-z]+/g, '_')}`, name, description, position: 0, ...extra,

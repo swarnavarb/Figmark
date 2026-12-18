@@ -1,10 +1,11 @@
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
-import { directPaused } from '../../../shared/billing.js';
+import { APPEAL_MAX, APPEAL_MIN } from '../../../shared/behaviour.js';
+import { appealAttachments, appealBehaviour, appealQuote } from '../behaviour-watch.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { audited } from '../audit.js';
 import { loadPricing } from '../billing.js';
-import { cancelReport, decideFlag, statsFor } from '../cancel-watch.js';
+import { cancelReport, decideFlag } from '../cancel-watch.js';
 import { tooFast } from '../rate-limit.js';
 import { error, handler, json } from './http.js';
 
@@ -26,20 +27,6 @@ async function readBody<T>(request: HttpRequest): Promise<T | null> {
   }
 }
 
-async function mine(request: HttpRequest, _context: InvocationContext) {
-  const user = await (await getAuthService()).requireAuth(request);
-  const repository = await getRepository();
-  const [account, stats, pricing] = await Promise.all([
-    repository.getUserById(user.id), statsFor(repository, user.id), loadPricing(repository),
-  ]);
-  return json(200, {
-    stats,
-    limit: pricing.cancels,
-    flag: account?.cancelFlag ?? null,
-    directPaused: directPaused(account?.cancelFlag),
-  });
-}
-
 async function appeal(request: HttpRequest, _context: InvocationContext) {
   const user = await (await getAuthService()).requireAuth(request);
   const repository = await getRepository();
@@ -57,6 +44,29 @@ async function appeal(request: HttpRequest, _context: InvocationContext) {
   await repository.updateUser({ ...account, cancelFlag: next });
   // Lands at the top of the console's Cancellations list, appeals first.
   return json(200, { flag: next });
+}
+
+/**
+ * `/api/me/behaviour/appeal` - a person warned for a pattern (false payment
+ * claims, payments denied to many buyers, ...) or paused for it raises an
+ * appeal. GET says whether theirs is the free first one or what it costs;
+ * POST `{ text, attachments }` raises it. The first is reviewed by Figmark;
+ * later ones are paid and decided by a community manager the system assigns.
+ */
+async function behaviourAppeal(request: HttpRequest, _context: InvocationContext) {
+  const user = await (await getAuthService()).requireAuth(request);
+  const repository = await getRepository();
+  if (request.method === 'GET') return json(200, await appealQuote(repository, user.id));
+  const slow = await tooFast(user.id, 'billing');
+  if (slow) return slow;
+  const input = await readBody<{ text?: unknown; attachments?: unknown }>(request);
+  const text = typeof input?.text === 'string' ? input.text.trim().slice(0, APPEAL_MAX) : '';
+  if (text.length < APPEAL_MIN) return error(400, 'too_short', 'Say what happened, with anything that shows it - a UTR, a date, a screenshot.');
+  const attachments = appealAttachments(input?.attachments);
+  if (!attachments) return error(400, 'invalid_attachments', 'Attachments must be screenshots uploaded here, or http(s) links.');
+  const outcome = await appealBehaviour(repository, user.id, text, attachments);
+  if ('refused' in outcome) return error(409, outcome.code ?? 'cannot_appeal', outcome.refused);
+  return json(200, { appealed: true, free: outcome.free, reviewer: outcome.managerName ?? 'Figmark', feeMinor: outcome.feeMinor });
 }
 
 async function operator(request: HttpRequest) {
@@ -83,12 +93,12 @@ async function opsDecide(request: HttpRequest, _context: InvocationContext) {
   return json(200, { flag });
 }
 
-export const myCancelsRoute = handler(mine);
 export const cancelAppealRoute = handler(appeal);
+export const behaviourAppealRoute = handler(behaviourAppeal);
 export const opsCancelsRoute = handler(opsList);
 export const opsCancelDecideRoute = audited('cancels.decide', handler(opsDecide));
 
-app.http('my-cancels', { ...anon, methods: ['GET'], route: 'me/cancels', handler: myCancelsRoute });
 app.http('my-cancels-appeal', { ...anon, methods: ['POST'], route: 'me/cancels/appeal', handler: cancelAppealRoute });
+app.http('my-behaviour-appeal', { ...anon, methods: ['GET', 'POST'], route: 'me/behaviour/appeal', handler: behaviourAppealRoute });
 app.http('ops-cancels', { ...anon, methods: ['GET'], route: 'ops/cancels', handler: opsCancelsRoute });
 app.http('ops-cancels-decide', { ...anon, methods: ['POST'], route: 'ops/cancels/{id}/decide', handler: opsCancelDecideRoute });

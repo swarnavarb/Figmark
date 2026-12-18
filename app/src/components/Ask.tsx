@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Modal, type ConfirmAsk } from './ui';
+import { ShipDialog, type Shipment } from './ShipDialog';
 
 /**
  * "Are you sure?" and "type a reference", asked in the app's own dialog from
@@ -30,6 +31,7 @@ export function confirmAsk(ask: ConfirmAsk): Promise<boolean> {
   return mount<boolean>((answer) => (
     <Modal title={ask.title} onClose={() => answer(false)}>
       <div className="confirm">
+        {ask.alert}
         {ask.body && <p className="confirm__body">{ask.body}</p>}
         <div className="confirm__actions">
           <button type="button" className="btn btn--ghost" onClick={() => answer(false)}>Cancel</button>
@@ -85,4 +87,14 @@ export function confirmSentence(sentence: string): Promise<boolean> {
   const body = cut === -1 ? undefined : sentence.slice(cut + 1).trim() || undefined;
   const verb = /^(Delete|Remove|Expire|Replace|Put back|Leave|Close|Update)\b/.exec(title)?.[1] ?? 'OK';
   return confirmAsk({ title, body, action: verb, danger: ['Delete', 'Remove', 'Expire', 'Leave'].includes(verb) });
+}
+
+/**
+ * The courier and AWB for a dispatch, asked from anywhere: null when it was
+ * cancelled. The AWB is required - the customer tracks the parcel by it.
+ */
+export function askShipment(intro: string, alert?: ReactNode): Promise<Shipment | null> {
+  return mount<Shipment | null>((answer) => (
+    <ShipDialog intro={intro} alert={alert} onClose={() => answer(null)} onSave={(shipment) => answer(shipment)} />
+  ));
 }

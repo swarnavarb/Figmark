@@ -1,31 +1,33 @@
 import { shopRefusal } from '../../../shared/shop-status.js';
-import { randomUUID } from 'node:crypto';
+import { BANNED_FROM_BUYING, isBanned } from '../../../shared/shop-bans.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
-import type { Listing, Pledge } from '../../../shared/models.js';
+import type { Listing, WaitlistEntry } from '../../../shared/models.js';
 import { gistOf } from '../../../shared/notifications.js';
-import { fullRuleOf, isGoingAhead } from '../../../shared/preorder.js';
+import { allowsMultiple, fullRuleOf, isGoingAhead } from '../../../shared/preorder.js';
 import { can } from '../../../shared/stores.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { error, handler, json } from './http.js';
-import { notify } from './notify.js';
+import { notify, shopLink, storeCrew } from './notify.js';
 import {
-  editPreOrder, holdsPlace, isWaiting, reconcilePreOrder, rosterOf, sellerDecides, verifiedReferrer,
+  askedUnits, editPreOrder, payFromOf, holdsPlace, isWaiting, reconcilePreOrder, rosterOf, sellerDecides, shopWaitlist,
   type PreOrderEdit, type SellerAction,
+  roundRows,
 } from './preorder.js';
 
 /**
- * Joining a group-buy without paying for it yet.
+ * The waitlist of a full pre-order, and what its seller can do about it.
  *
  * The rest of the pre-order lives on the listing: the threshold, the cutoff,
- * the count. What is here is the half that makes it a group - who is in it,
- * who brought them, and the free first step that gets the number off zero.
+ * the count. Buyers book a place by buying it; once it has filled and the
+ * seller keeps the waitlist on, newcomers queue here instead, and the seller
+ * accepts or rejects each of them.
  */
 
-/** The most one person can pledge, so one account cannot fill a campaign. */
-const MAX_UNITS = 10;
-
 type Repo = Awaited<ReturnType<typeof getRepository>>;
+
+/** The most places one person can wait for, so one account cannot fill a waitlist. */
+const MAX_WAIT_UNITS = 20;
 
 async function campaign(
   request: HttpRequest,
@@ -43,37 +45,17 @@ async function campaign(
 }
 
 /**
- * GET /api/listings/{id}/preorder - the meter and everyone behind it.
+ * POST /api/listings/{id}/waitlist - join the waitlist of a full pre-order, or
+ * leave it with a second tap.
  *
- * Public, because the whole point of showing a group is that somebody outside
- * it can see how close it is. A signed-out reader sees the counts and the
- * names of whoever chose to be named, and nothing that is theirs.
+ * Only once it has filled, only before bookings close, and only where the
+ * seller kept the waitlist on. Joining costs nothing and holds nothing: the
+ * seller accepts or rejects each person, and somebody accepted then has a day
+ * to buy their place.
  */
-async function read(request: HttpRequest, _context: InvocationContext) {
-  const [repository, auth] = await Promise.all([getRepository(), getAuthService()]);
-  const viewer = await auth.getCurrentUser(request);
-
-  const found = await campaign(request, repository);
-  if ('refusal' in found) return found.refusal;
-
-  const { listing, pledges, orders } = await reconcilePreOrder(repository, found.listing);
-  return json(200, await rosterOf(repository, listing, pledges, orders, viewer?.id ?? null));
-}
-
-/**
- * POST /api/listings/{id}/pledge - "I'm in, if enough others are."
- *
- * A toggle, like the +Me button on the wanted board and for the same reason: a
- * commitment you cannot withdraw is one people think twice about making, and
- * thinking twice is exactly what keeps a bar at zero.
- *
- * It costs nothing and holds nothing. What it does is put a number on demand
- * that would otherwise be invisible, and give whoever is reading the card a
- * reason to believe the thing might actually happen.
- */
-async function pledge(request: HttpRequest, _context: InvocationContext) {
+async function waitlist(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
-  // A pledge is a promise to buy, so it takes what buying takes.
+  // Waiting for a place is waiting to buy, so it takes what buying takes.
   const user = await auth.requireCapability(request, ['buy']);
   const repository = await getRepository();
 
@@ -82,14 +64,7 @@ async function pledge(request: HttpRequest, _context: InvocationContext) {
   const listing = found.listing;
 
   if (listing.sellerId === user.id) {
-    return error(400, 'own_listing', 'You cannot pledge for your own item.');
-  }
-
-  let body: { units?: number; listed?: boolean; via?: string };
-  try {
-    body = (await request.json()) as typeof body;
-  } catch {
-    body = {};
+    return error(400, 'own_listing', 'You cannot join the waitlist for your own item.');
   }
 
   // Up to date before anything is decided about it: a cutoff that passed a
@@ -97,79 +72,75 @@ async function pledge(request: HttpRequest, _context: InvocationContext) {
   const current = (await reconcilePreOrder(repository, listing)).listing;
   const preOrder = current.preOrder!;
   if (preOrder.closedAt) return error(409, 'preorder_closed', 'That pre-order is over.');
-  const shopClosed = shopRefusal((await repository.getUserById(current.sellerId))?.sellerProfile?.orderStatus);
+  const shopOwner = await repository.getUserById(current.sellerId);
+  const shopClosed = shopRefusal(shopOwner?.sellerProfile?.orderStatus);
   if (shopClosed) return error(409, 'shop_closed', shopClosed);
+  if (isBanned(shopOwner, user.id, 'buy')) return error(403, 'banned', BANNED_FROM_BUYING);
   if (preOrder.decisionDueAt) {
     return error(409, 'preorder_paused', 'The seller is deciding whether this goes ahead. Check back soon.');
   }
-  const full = isGoingAhead(preOrder);
-  if (!full && Date.parse(preOrder.cutoffAt) <= Date.now()) {
-    return error(409, 'preorder_closed', 'Booking closed for this one.');
+
+  let body: { units?: unknown } = {};
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    // A bare tap: one place.
   }
 
-  const pledges = await repository.listPledges(listing.id);
-  const holding = pledges.find((entry) => entry.userId === user.id && holdsPlace(entry));
-  const queued = pledges.find((entry) => entry.userId === user.id && isWaiting(entry));
-
-  // Once it is going ahead, the places are being paid for rather than
-  // promised. What a newcomer can do is what the seller chose for this moment.
-  if (full) {
-    if (holding) return error(409, 'preorder_filled', 'Your place is being called in — book it to keep it.');
-    const rule = fullRuleOf(preOrder);
-    if (rule === 'keep_open') {
-      return error(409, 'preorder_filled', 'This one filled — book it rather than pledging.');
-    }
-    if (rule === 'close') return error(409, 'preorder_full', 'This one is full, and the seller is not taking more.');
-  }
-
-  const existing = full ? queued : holding;
-  const now = new Date().toISOString();
-  let joined: Pledge | null = null;
-
-  if (existing && body.units === undefined && body.listed === undefined) {
-    // A bare second tap is leaving - the waitlist as much as the group.
-    await repository.deletePledge(existing.id, listing.id);
+  const { entries } = await roundRows(repository, listing);
+  const queued = entries.find((entry) => entry.userId === user.id && isWaiting(entry));
+  if (queued) {
+    // A second tap is leaving, and leaving is always allowed.
+    await repository.deleteWaitlistEntry(queued.id, listing.id);
   } else {
-    const asked = body.units ?? existing?.units ?? 1;
-    if (typeof asked !== 'number' || !Number.isFinite(asked)) {
-      return error(400, 'invalid_units', 'Units must be a number.');
+    if (entries.some((entry) => entry.userId === user.id && holdsPlace(entry))) {
+      return error(409, 'preorder_accepted', 'The seller accepted you already - buy your spot to keep it.');
     }
-    const units = Math.min(MAX_UNITS, Math.max(1, Math.round(asked)));
-    const row: Pledge = {
-      id: existing?.id ?? `pdg_${randomUUID().slice(0, 12)}`,
+    if (!isGoingAhead(preOrder) || preOrder.filledCount < preOrder.fillThreshold) {
+      return error(409, 'preorder_open', 'There are spots left - buy one now.');
+    }
+    const rule = fullRuleOf(preOrder);
+    if (rule === 'keep_open') return error(409, 'preorder_open', 'The seller is still taking bookings - buy one now.');
+    if (rule === 'close') return error(409, 'preorder_full', 'This one is full, and the seller is not taking more.');
+    if (Date.parse(preOrder.cutoffAt) <= Date.now()) {
+      return error(409, 'preorder_closed', 'Booking closed for this one.');
+    }
+
+    // As many places as they would buy, where the seller lets one buyer have more than one.
+    const asked = typeof body.units === 'number' && Number.isFinite(body.units) ? Math.round(body.units) : 1;
+    if (asked > 1 && !allowsMultiple(preOrder)) return error(409, 'one_each', 'This pre-order is one spot per buyer.');
+    const units = Math.min(MAX_WAIT_UNITS, Math.max(1, asked));
+
+    const now = new Date().toISOString();
+    const row: WaitlistEntry = {
+      // One per person per pre-order: joining again after a rejection reuses it, at the back of the line.
+      id: `wl_${listing.id}_${user.id}`,
       listingId: listing.id,
       userId: user.id,
       sellerId: listing.sellerId,
       units,
-      listed: body.listed ?? existing?.listed ?? false,
-      // Credit is recorded once, when they first join. Re-reading a card
-      // through somebody else's link later does not move it: whoever actually
-      // brought them in is a fact about that moment.
-      broughtBy: existing?.broughtBy ?? await verifiedReferrer(repository, body.via, user.id, listing),
-      convertedOrderId: null,
-      // Joining a full campaign under a waitlist is joining the queue.
-      ...(full ? { waitlisted: true } : {}),
-      createdAt: existing?.createdAt ?? now,
+      // What they asked for: the seller can accept them for fewer, never more.
+      requestedUnits: units,
+      admittedAt: null,
+      orderId: null,
+      rejectedAt: null,
+      createdAt: now,
       updatedAt: now,
     };
-    await repository.savePledge(row);
-    if (!existing) joined = row;
-  }
+    await repository.saveWaitlistEntry(row);
 
-  // Whoever's link it was hears that it worked: the only reward for sharing a
-  // group-buy is seeing it get closer, and they cannot see that from outside.
-  if (joined?.broughtBy) {
-    const brought = pledges.filter((entry) => entry.broughtBy === joined!.broughtBy && !entry.lapsedAt).length + 1;
-    await notify(repository, [joined.broughtBy], {
-      kind: 'preorder_brought',
-      title: `${user.displayName ?? 'Someone'} joined ${gistOf(listing.title, 'the pre-order', 40)} through your link`,
-      body: `That is ${brought} you have brought in${joined.waitlisted ? ', this one on the waitlist' : ''}.`,
-      link: `/listing/${listing.id}`,
-    });
+    // The shop has a decision to make, so it hears about it.
+    const seller = await repository.getUserById(listing.sellerId);
+    await notify(repository, seller?.sellerProfile ? storeCrew(seller, 'listings') : [listing.sellerId], {
+      kind: 'preorder_waitlist',
+      title: `${user.displayName ?? 'Someone'} joined the waitlist for ${gistOf(listing.title, 'your pre-order', 40)}`,
+      body: 'Accept them and they are asked to pay right away, or reject them. See it under Orders.',
+      link: '/shop?tab=payments',
+    }, { linkFor: shopLink(listing.sellerId, '?tab=payments') });
   }
 
   const settled = await reconcilePreOrder(repository, current, { actorId: user.id });
-  return json(200, await rosterOf(repository, settled.listing, settled.pledges, settled.orders, user.id));
+  return json(200, await rosterOf(repository, settled.listing, settled.entries, settled.orders, user.id));
 }
 
 /**
@@ -217,52 +188,139 @@ async function edit(request: HttpRequest, _context: InvocationContext) {
     ...(body.cutoffAt !== undefined ? { cutoffAt: body.cutoffAt } : {}),
     ...(body.whenShort !== undefined ? { whenShort: body.whenShort } : {}),
     ...(body.whenFull !== undefined ? { whenFull: body.whenFull } : {}),
+    ...(body.releaseAt !== undefined ? { releaseAt: body.releaseAt } : {}),
+    ...(body.released !== undefined ? { released: body.released } : {}),
+    ...(body.allowMultiple !== undefined ? { allowMultiple: body.allowMultiple } : {}),
+    ...(body.waitlistPayHours !== undefined ? { waitlistPayHours: body.waitlistPayHours } : {}),
+    ...(body.slipRefund !== undefined ? { slipRefund: body.slipRefund } : {}),
   };
   if (Object.keys(changes).length === 0) return error(400, 'invalid_preorder', 'Nothing to change.');
 
   const result = await editPreOrder(repository, listing, changes, user.id);
   if ('refusal' in result) return error(409, 'invalid_preorder', result.refusal);
-  return json(200, await rosterOf(repository, result.listing, result.pledges, result.orders, user.id));
+  return json(200, await rosterOf(repository, result.listing, result.entries, result.orders, user.id, true));
 }
 
-const DECISIONS = new Set(['proceed', 'cancel', 'extend', 'admit', 'dismiss']);
+const DECISIONS = new Set(['proceed', 'cancel', 'extend', 'admit', 'dismiss', 'adjust', 'reopen']);
 
 /**
  * POST /api/listings/{id}/preorder/decide - the seller's call.
  *
  * `proceed` goes ahead with whoever is in; `cancel` calls it off and refunds;
- * `extend` gives it a new cutoff. `admit` lets people in off the waitlist -
- * all of them, or `units` worth - and `dismiss` lets the waitlist go.
+ * `extend` gives it a new cutoff. `admit` accepts somebody off the waitlist
+ * and `dismiss` rejects them - one person by `entryId`, or everybody waiting.
+ * Accepting can say `payDays` (how many days from now to pay) and `units` (fewer
+ * spots than they asked for). `adjust` changes one person's `units` or `payDays`
+ * at any time before they pay. `reopen` starts a fresh run of bookings on the same listing once they closed.
  */
 async function decide(request: HttpRequest, _context: InvocationContext) {
   const found = await runnable(request);
   if ('refusal' in found) return found.refusal;
   const { listing, repository, user } = found;
 
-  const body = await bodyOf<{ action?: string; cutoffAt?: string; units?: number }>(request);
+  const body = await bodyOf<{ action?: string; cutoffAt?: string; entryId?: string; reason?: string; payDays?: unknown; units?: unknown }>(request);
   if (!body?.action || !DECISIONS.has(body.action)) {
-    return error(400, 'invalid_decision', 'Say proceed, cancel, extend, admit or dismiss.');
+    return error(400, 'invalid_decision', 'Say proceed, cancel, extend, admit, dismiss, adjust or reopen.');
   }
-  if (body.action === 'extend' && typeof body.cutoffAt !== 'string') {
-    return error(400, 'invalid_decision', 'Extending needs a new date for bookings to close.');
+  if (body.action === 'adjust' && typeof body.entryId !== 'string') {
+    return error(400, 'invalid_decision', 'Say whose request to change.');
   }
-  if (body.units !== undefined && (typeof body.units !== 'number' || !Number.isFinite(body.units) || body.units < 1)) {
-    return error(400, 'invalid_units', 'Units must be a number of at least 1.');
+  for (const key of ['payDays', 'units'] as const) {
+    if (body[key] !== undefined && (typeof body[key] !== 'number' || !Number.isInteger(body[key]))) {
+      return error(400, 'invalid_decision', key === 'payDays' ? 'Days to pay must be a whole number.' : 'Spots must be a whole number.');
+    }
+  }
+  if ((body.action === 'extend' || body.action === 'reopen') && typeof body.cutoffAt !== 'string') {
+    return error(400, 'invalid_decision', `${body.action === 'extend' ? 'Extending' : 'Reopening'} needs a new date for bookings to close.`);
+  }
+  if (body.entryId !== undefined && (typeof body.entryId !== 'string' || !body.entryId)) {
+    return error(400, 'invalid_decision', 'Say who on the waitlist.');
   }
 
   const result = await sellerDecides(repository, listing, body as SellerAction, user.id);
   if ('refusal' in result) return error(409, 'invalid_decision', result.refusal);
-  return json(200, await rosterOf(repository, result.listing, result.pledges, result.orders, user.id));
+  return json(200, await rosterOf(repository, result.listing, result.entries, result.orders, user.id, true));
 }
 
-export const preOrderReadRoute = handler(read);
-export const preOrderPledgeRoute = handler(pledge);
+/**
+ * GET /api/me/waitlist - every pre-order waitlist the signed-in buyer is on,
+ * for My Purchases: where they stand, or that the seller accepted them and
+ * when to buy by. Newest first.
+ */
+async function myWaitlist(request: HttpRequest, _context: InvocationContext) {
+  const auth = await getAuthService();
+  const user = await auth.requireAuth(request);
+  const repository = await getRepository();
+
+  const ids = [...new Set(await repository.listWaitlistListingIds(user.id))];
+  const rows = [];
+  for (const id of ids) {
+    const stored = await repository.getListing(id);
+    if (!stored?.preOrder || stored.preOrder.closedAt) continue;
+    // Brought up to date first, so a lapsed place is not shown and every
+    // accepted one has the deadline its countdown runs to.
+    const listing = (await reconcilePreOrder(repository, stored)).listing;
+    if (!listing.preOrder || listing.preOrder.closedAt) continue;
+    const { entries } = await roundRows(repository, listing);
+    const waiting = entries.filter(isWaiting).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const mine = entries.find((entry) => entry.userId === user.id && (isWaiting(entry) || holdsPlace(entry)));
+    if (!mine) continue;
+    const seller = await repository.getUserById(listing.sellerId);
+    const photos = listing.photos ?? [];
+    rows.push({
+      listingId: listing.id,
+      title: listing.title,
+      photo: (photos.find((photo) => photo.isPrimary) ?? photos[0])?.url ?? null,
+      shopName: seller?.sellerProfile?.storefrontName ?? seller?.displayName ?? 'The shop',
+      priceMinor: listing.priceMinor,
+      currency: listing.currency,
+      units: mine.units,
+      requestedUnits: askedUnits(mine),
+      unitsWas: mine.unitsWas ?? null,
+      accepted: holdsPlace(mine),
+      // Where they stand, counting from 1; null once accepted.
+      position: isWaiting(mine) ? waiting.findIndex((entry) => entry.id === mine.id) + 1 : null,
+      dueAt: holdsPlace(mine) ? mine.payBy ?? null : null,
+      payFrom: holdsPlace(mine) ? payFromOf(mine) : null,
+      joinedAt: mine.createdAt,
+    });
+  }
+  rows.sort((a, b) => b.joinedAt.localeCompare(a.joinedAt));
+  return json(200, { entries: rows });
+}
+
+/**
+ * GET /api/me/waitlist-requests?store= - every pre-order waitlist in the shop
+ * that needs the seller, for the Orders tab: who is waiting, who was accepted
+ * and has not paid, and the date bookings-closed waitlists must be decided by.
+ */
+async function waitlistRequests(request: HttpRequest, _context: InvocationContext) {
+  const auth = await getAuthService();
+  const user = await auth.requireAuth(request);
+  const repository = await getRepository();
+  const storeId = request.query.get('store') ?? user.id;
+  if (storeId !== user.id) {
+    const owner = await repository.getUserById(storeId);
+    if (!owner || !can(owner, user.id, 'listings')) return error(403, 'forbidden', 'That is not a store you manage.');
+  }
+  const listings = (await repository.listListings({ sellerId: storeId, limit: 10_000, includeHidden: true }))
+    .filter((listing) => listing.preOrder && listing.status !== 'archived');
+  // Brought up to date first, so a window that just ended is acted on, not shown.
+  const fresh = [];
+  for (const listing of listings) fresh.push((await reconcilePreOrder(repository, listing)).listing);
+  return json(200, { groups: await shopWaitlist(repository, fresh) });
+}
+
+export const waitlistRequestsRoute = handler(waitlistRequests);
+export const myWaitlistRoute = handler(myWaitlist);
+export const preOrderWaitlistRoute = handler(waitlist);
 export const preOrderEditRoute = handler(edit);
 export const preOrderDecideRoute = handler(decide);
 
 const anon = { authLevel: 'anonymous' } as const;
 
-app.http('preorder-read', { ...anon, methods: ['GET'], route: 'listings/{id}/preorder', handler: preOrderReadRoute });
-app.http('preorder-pledge', { ...anon, methods: ['POST'], route: 'listings/{id}/pledge', handler: preOrderPledgeRoute });
+app.http('preorder-waitlist', { ...anon, methods: ['POST'], route: 'listings/{id}/waitlist', handler: preOrderWaitlistRoute });
 app.http('preorder-edit', { ...anon, methods: ['POST'], route: 'listings/{id}/preorder/edit', handler: preOrderEditRoute });
+app.http('me-waitlist-requests', { ...anon, methods: ['GET'], route: 'me/waitlist-requests', handler: waitlistRequestsRoute });
+app.http('me-waitlist', { ...anon, methods: ['GET'], route: 'me/waitlist', handler: myWaitlistRoute });
 app.http('preorder-decide', { ...anon, methods: ['POST'], route: 'listings/{id}/preorder/decide', handler: preOrderDecideRoute });

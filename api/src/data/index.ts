@@ -3,6 +3,7 @@ import { CosmosRepository } from './cosmos-repository.js';
 import { MemoryRepository } from './memory-repository.js';
 import { withLotView } from './lot-view.js';
 import { withTimedView } from './timed-view.js';
+import { withListingWrites } from './listing-writes.js';
 import type { Repository } from './repository.js';
 
 export type { Repository, BackendStatus, CatalogQuery } from './repository.js';
@@ -83,6 +84,8 @@ async function prepared(repository: Repository): Promise<Repository> {
   await repository.init();
   // Orders are read with their lot's news and position, and written back
   // as only their own - see lot-view.ts. Posts and listings written ahead
-  // stay out of sight until their moment - see timed-view.ts.
-  return withTimedView(withLotView(repository));
+  // stay out of sight until their moment - see timed-view.ts. Listing
+  // writes are remembered so the cached catalogue reads them - see
+  // listing-writes.ts.
+  return withTimedView(withListingWrites(withLotView(repository)));
 }

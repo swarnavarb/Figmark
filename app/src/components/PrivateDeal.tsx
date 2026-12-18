@@ -223,11 +223,13 @@ function useCountdown(until: string | null | undefined): { left: number; label: 
  * A deal inside a chat bubble: the item, the price made for this buyer and
  * what it took off, and a clock running down to when it closes.
  */
-export function DealCard({ message, mine, us, onAnswer }: {
+export function DealCard({ message, mine, us, onAnswer, answered = false }: {
   message: Message;
   mine: boolean;
   us: MessageParty;
   onAnswer: (deal: MessageDeal) => void;
+  /** A request the shop has already sent a deal for, later in this chat: not made twice by mistake. */
+  answered?: boolean;
 }) {
   const deal = message.deal!;
   const offer = deal.kind === 'offer';
@@ -250,7 +252,9 @@ export function DealCard({ message, mine, us, onAnswer }: {
           {deal.priceMinor > 0 ? <>Hoping for <b>{formatMoney(deal.priceMinor)}</b></> : 'Open to offers'}
           {' · '}{deal.quantity} {deal.quantity === 1 ? 'unit' : 'units'}
         </span>
-        {!mine && us.isStore && (
+        {answered ? (
+          <span className="dealcard__ended">✓ {mine ? 'The shop sent a deal for this' : 'Deal sent - see below'}</span>
+        ) : !mine && us.isStore && (
           <button type="button" className="btn btn--sm dealcard__go" onClick={() => onAnswer(deal)}>Make this deal</button>
         )}
       </div>
@@ -304,7 +308,9 @@ export function DealCard({ message, mine, us, onAnswer }: {
 /**
  * The item a message is about, the way both sides see it: so a question, a
  * bargain or a "still there?" is never about the wrong thing. The shop gets a
- * way to answer it with a private deal made from that very item.
+ * way to answer it with a private deal made from that very item - unless the
+ * message is about an order already bought, sent from its tracking, which is
+ * a question about where it is and not an offer to buy.
  */
 export function ItemRefCard({ message, mine, us, onDealFrom }: {
   message: Message;
@@ -318,6 +324,8 @@ export function ItemRefCard({ message, mine, us, onDealFrom }: {
   const changed = item.nowMinor != null && item.nowMinor !== item.priceMinor;
   // The shop's side of the conversation: it sells this, so it can make a deal of it.
   const shopSide = us.isStore && (mine ? message.from.isStore : message.to.isStore);
+  // Sent from an order's tracking: the server writes its Open the order button, and only then.
+  const aboutOrder = Boolean(message.link?.href.startsWith('/order/'));
   return (
     <div className={`itemref is-${state}`}>
       <Link to={`/listing/${item.listingId}`} className="itemref__item">
@@ -325,7 +333,9 @@ export function ItemRefCard({ message, mine, us, onDealFrom }: {
           ? <img className="itemref__photo" src={item.photo} alt="" loading="lazy" />
           : <Thumb seed={item.listingId} label={item.title} className="thumb itemref__photo" />}
         <span className="itemref__body">
-          <span className="itemref__tag">{mine && !shopSide ? 'You asked about' : 'About this item'}</span>
+          <span className="itemref__tag">
+            {aboutOrder ? (shopSide ? 'About their order' : 'About your order') : mine && !shopSide ? 'You asked about' : 'About this item'}
+          </span>
           <b className="itemref__title">{item.title}</b>
           <span className="itemref__meta">
             <span className="itemref__price">
@@ -338,7 +348,7 @@ export function ItemRefCard({ message, mine, us, onDealFrom }: {
         </span>
         <Icon name="right" size={14} />
       </Link>
-      {shopSide && (
+      {shopSide && !aboutOrder && (
         <button type="button" className="itemref__deal" onClick={() => onDealFrom(item.listingId)}>
           🤝 Make a private deal from this
         </button>

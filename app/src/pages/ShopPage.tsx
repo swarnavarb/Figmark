@@ -1,59 +1,70 @@
+import { Spinner } from '../components/Spinner';
+import { DenyChoice, defaultDenyOutcome, lastDenyChance, type DenyOutcome } from '../components/DenyChoice';
+import { PaymentProofModal } from '../components/PaymentProof';
+import { NewLotButton } from '../components/NewLotButton';
+import { FileIntoLot as FileIntoLotDialog, LotPickBody, lotHasMoved } from '../components/FileIntoLot';
 import { GiveMoneyPanel } from '../components/GiveMoney';
-import { CancelFlagBanner, FeeLockBanner, ProGate, ProOwnerProvider, useProLocked } from '../components/Billing';
+import { CancelFlagBanner, FeeLockBanner, ProBadge, ProGate, ProOwnerProvider, usePrime, useProLocked } from '../components/Billing';
 import { OfferRefundChoice } from '../components/OfferRefundChoice';
 import { confirmAsk, confirmSentence } from '../components/Ask';
-import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
-import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
+import { Link, Navigate, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom';
 import { lotDraftWaitingAt } from '../lotDraft';
 import {
   STORE_PERMISSIONS, STORE_PERMISSION_LABELS,
   type StorePermission,
 } from '@shared/enums';
 import {
-  CATEGORIES, CONDITION_BUCKETS, canonicalCategory, conditionValueForTag, factsOf, pruneAttributes, specFor, type Attributes,
+  CATEGORIES, canonicalCategory, conditionValueForTag, factsOf, pruneAttributes, specFor, type Attributes,
 } from '@shared/catalog';
 import { etaLabel } from '@shared/delivery-eta';
 import { CategoryFields } from '../components/CategoryFields';
 import { countryFlag } from '@shared/countries';
-import { CONDITION_TAGS, SOURCING_LABELS, type Sourcing } from '@shared/enums';
+import { SOURCING_LABELS, type Sourcing } from '@shared/enums';
+import { CHECKPOINT_CARD_WORDS, furthestStep } from '@shared/board';
 import { lotIsDone, lotPhase } from '@shared/fulfilment';
-import { isTakingBookings, preOrderView } from '@shared/preorder';
+import { ClosedLotNotice } from '../components/ClosedLotNotice';
+import { bookingsClosed, isTakingBookings, preOrderView, waitlistPayLabel } from '@shared/preorder';
+import { WaitlistDecide, type WaitlistDecision } from '../components/WaitlistDecide';
 import { listingRarity } from '@shared/quest';
-import { LotName, LotPhaseBadge, lotLabel } from '../components/LotName';
+import { LotPhaseBadge, lotLabel } from '../components/LotName';
 import { useUndo } from '../components/Undo';
 import { INSIGHT_HOME, isInsightCategory } from './InsightsPanel';
-import { CustomersSection, DataOverviewSection, ItemsDataSection, MoneyProBlock, OperationsSection } from './DataSections';
+import { CustomersSection, DataOverviewSection, ItemsDataSection, OperationsSection, RealProfitSection } from './DataSections';
 import { ProfitCalculator } from './ProfitCalculator';
 import { SalesPanel } from './SalesPanel';
-import { BackBar } from '../components/ScrollManager';
+import { BackBar, scrollToTopOf } from '../components/ScrollManager';
+import { QUICK_FILL_BACK } from '../components/QuickFillPicker';
 import { RarityRibbon, XpBar } from '../components/Quest';
 import { ShipmentChip, StatusBanner, sellerStatus } from '../components/OrderStatus';
 import { LBox, OptionTiles } from '../components/ListingForm';
-import { preLotRouteOf, type PostTemplate } from '@shared/templates';
-import type { CardButton } from '@shared/buttons';
+import { MAX_IMPORTED_DRAFTS, MAX_LISTING_DRAFTS, draftDaysLeft, draftExpiryWords, type PostTemplate } from '@shared/templates';
+import { pressedWith, type CardButton } from '@shared/buttons';
 import { ReceivedDialog } from '../components/ReceivedDialog';
 import { SALES_NEWS_EVENT } from '../components/Notifications';
 import { ShopCoach } from '../components/ShopCoach';
-import { SerialButtons } from '../components/SerialButtons';
-import type { Shipment } from '../components/ShipDialog';
-import { Ladder } from '../components/Ladder';
+import { jumpToShopTabs } from '../components/CoachHub';
+import { SerialButtons, isPackButton, nextItemButton, nextItemNumber, nextStopIsLot } from '../components/SerialButtons';
+import { playStepMovie, movieKindFor, stepTitle } from '../components/StepMovieHost';
+import { LotMoveDialog } from '../components/LotMoveDialog';
+import { AwayLine, ReadyPanel } from '../components/ReadyStrip';
+import { DueChip, DueIcon, OwedAlert, ShipDialog, type OwedLine, type Shipment } from '../components/ShipDialog';
 import { SetupChecklist } from '../components/VerifyNudges';
 import { OpenBusinessChooser, OpenBusinessHead } from '../components/OpenBusiness';
 import { WorkSwitcher } from '../components/WorkSwitcher';
 import {
-  BUILT_IN_ROUTE, currentStepOf as currentStepOfLot, lotOffset as lotOffsetOf, preSteps as preStepsOf,
-  lotNo, lotNumberFrom, renderStepText, routeOf as routeOfLot,
+  lotNo, lotNumberFrom, lotTag as lotTagOf,
 } from '@shared/routes';
 import { checkUsername, suggestUsername, USERNAME_PROBLEMS } from '@shared/handles';
 import { ALSO_SELLS_GROUPS, ALSO_SELLS_MAX, tagKey } from '@shared/shop-tags';
 import { SHOP_NAME_MAX } from '@shared/storefront';
-import type { BuyerReversalDetails, Listing, Lot, OrderPhoto, SellerPaymentDetails, SellerProfile, StoreManager } from '@shared/models';
+import type { BuyerReversalDetails, Listing, Lot, OrderPhoto, PhotoAudience, SellerPaymentDetails, SellerProfile, StoreManager } from '@shared/models';
 import { OrderPhotos } from '../components/OrderPhotos';
+import { ItemsByBuyer, PieceCount, pcs, pieceCount } from '../components/OrderItems';
 import { RestockChoice } from '../components/RestockChoice';
+import { FreedSpotChoice, spotFor } from '../components/FreedSpotChoice';
 import { ConditionTag } from '../components/ConditionTag';
-import { SlideToConfirm } from '../components/SlideToConfirm';
-import { Spinner } from '../components/Spinner';
-import { EXPIRY_WARNING_HOURS, REFUND_ORIGIN_LABELS, expiresSoon, isExpired, isLowStock } from '@shared/payments';
+import { EXPIRY_WARNING_HOURS, REFUND_ORIGIN_LABELS, expiresSoon, isExpired, isLowStock, isOffSale, upiProblem } from '@shared/payments';
 import { isOpen, waitingOnShop } from '../engage';
 import {
   AdvanceStrip, DropTag, EditListingDialog, ExpiryChip, StockChip, TermsFields, termsDraft, termsFromTemplate, termsProblem, termsToTemplate,
@@ -78,14 +89,17 @@ import {
   type SalesResponse,
   type ShopCredit,
   type RefundableOrder,
-  type RoutesResponse,
+
+  type ShopWaitlistGroup,
+  type FreedSpots,
+  type SpotChoice,
 } from '../api';
 import { ItemHead } from '../components/ItemHead';
-import { Avatar, EmptyState, ErrorNotice, Icon, type IconName, Modal, Thumb, leadPhoto, PageError } from '../components/ui';
+import { Avatar, EmptyState, ErrorNotice, Icon, type IconName, Modal, Thumb, leadPhoto, PageError, useConfirm } from '../components/ui';
 import { PageLoading } from '../components/Feedback';
-import { SkelBlock, SkelCards, SkelInline, SkelRows, SkelTiles } from '../components/PageSkeletons';
+import { SkelBlock, SkelCards, SkelInline, SkelRows } from '../components/PageSkeletons';
 import {
-  currencySymbol, formatCount, formatDateOrdinal, formatMoney, formatTotals, fromMinor, timeAgo, toMinor,
+  currencySymbol, formatCount, formatDate, formatDateOrdinal, formatMoney, formatTotals, fromMinor, timeAgo, toMinor,
 } from '../format';
 import { useSession } from '../session';
 import { Svg } from '../components/ListingBlocks';
@@ -99,6 +113,7 @@ import { PayoutsPanel } from '../components/Payouts';
 import '../styles/ShopPage.css';
 import { Select } from '../components/Select';
 import { reducedMotion } from '../motion';
+import { BuyerName, CustomerShop } from '../components/CustomerPopup';
 
 /* The Engage screen carries the whole post card; it arrives when it is opened. */
 const EngagePanel = lazy(() => import('../components/EngagePanel').then((module) => ({ default: module.EngagePanel })));
@@ -121,7 +136,7 @@ function Later({ children }: { children: ReactNode }) {
   return <Suspense fallback={<SkelCards n={2} />}>{children}</Suspense>;
 }
 
-type Section = 'items' | 'payments' | 'calculator' | 'refunds' | 'lots' | 'routes' | 'analytics' | 'storefront' | 'people' | 'engage'
+type Section = 'items' | 'payments' | 'calculator' | 'profit' | 'refunds' | 'lots' | 'routes' | 'analytics' | 'storefront' | 'people' | 'engage'
   | 'overview' | 'customers' | 'itemdata' | 'operations' | 'offers' | 'loyalty' | 'templates';
 
 const SECTIONS: { id: Section; label: string }[] = [
@@ -145,24 +160,26 @@ const SECTIONS: { id: Section; label: string }[] = [
   { id: 'customers', label: 'Customers' },
   { id: 'itemdata', label: 'Items' },
   { id: 'operations', label: 'Operations' },
-  // Payouts, the orders report and the profit book. The id stays `analytics`: links and rights name it.
+  // Payouts and the orders report. The id stays `analytics`: links and rights name it.
   { id: 'analytics', label: 'Money' },
+  // The profit book, per lot and in hand - Pro, set apart just before the calculator.
+  { id: 'profit', label: 'Real profit' },
   // Landed cost and margin on the seller's own rates - Pro.
   { id: 'calculator', label: 'Calculator' },
   { id: 'storefront', label: 'Storefront' },
   // Quick fills: written here, used on a listing and on a live drop alike.
   { id: 'templates', label: 'Quick fill' },
-  { id: 'people', label: 'People' },
+  { id: 'people', label: 'Crew' },
 ];
 
 /**
  * Sections that are wholly Pro: they wear the gold chip and the PRO badge.
  * The other Insights sections are free with Pro parts, marked where they sit.
  */
-const PRO_SECTIONS: readonly Section[] = ['calculator', 'loyalty'];
+const PRO_SECTIONS: readonly Section[] = ['profit', 'calculator', 'loyalty'];
 
 /** Sections that read the shop's numbers, and so need its analytics right. */
-const DATA_SECTIONS: readonly Section[] = ['overview', 'customers', 'itemdata', 'operations', 'analytics', 'calculator'];
+const DATA_SECTIONS: readonly Section[] = ['overview', 'customers', 'itemdata', 'operations', 'analytics', 'profit', 'calculator'];
 
 /**
  * The five places a shop's daily work lives, named after the job rather than
@@ -177,7 +194,7 @@ const SECTION_GROUPS: Record<Group, Section[]> = {
   orders: ['payments', 'refunds'],
   lots: ['lots', 'routes'],
   grow: ['engage', 'offers', 'loyalty'],
-  insights: ['overview', 'customers', 'itemdata', 'operations', 'analytics', 'calculator'],
+  insights: ['overview', 'customers', 'itemdata', 'operations', 'analytics', 'profit', 'calculator'],
   settings: ['storefront', 'templates', 'people'],
 };
 
@@ -188,6 +205,29 @@ const GROUP_TABS: { id: Exclude<Group, 'settings'>; label: string; icon: IconNam
   { id: 'grow', label: 'Grow', icon: 'rising' },
   { id: 'insights', label: 'Insights', icon: 'spark' },
 ];
+
+/** The tabs every shop needs from day one; the rest wait behind "More tools" until opened once. */
+const CORE_GROUPS: Group[] = ['items', 'orders'];
+const MORE_TOOLS_KEY = 'figmark:more-tools';
+function readMoreTools(id: string): boolean {
+  try { return localStorage.getItem(`${MORE_TOOLS_KEY}:${id}`) === '1'; } catch { return false; }
+}
+
+/**
+ * What a section is called in the address, where that differs from its id:
+ * the name on its tab. Ids stay as they are, since rights and old links use them.
+ */
+const SECTION_SLUGS: Partial<Record<Section, string>> = {
+  items: 'listings', payments: 'orders', lots: 'shipments', engage: 'grow', overview: 'insights', analytics: 'money',
+};
+const SLUG_SECTIONS = new Map(Object.entries(SECTION_SLUGS).map(([section, slug]) => [slug, section as Section]));
+function slugOf(section: Section | string): string {
+  return SECTION_SLUGS[section as Section] ?? section;
+}
+/** The section a `?tab=` names: by its tab's name, or by its id from an older link. */
+function sectionFromSlug(raw: string): Section {
+  return SLUG_SECTIONS.get(raw) ?? (raw as Section);
+}
 
 function groupOf(section: Section): Group {
   return (Object.entries(SECTION_GROUPS) as [Group, Section[]][]).find(([, ids]) => ids.includes(section))?.[0] ?? 'items';
@@ -220,6 +260,9 @@ export function ShopPage() {
   const [stores, setStores] = useState<StoreAccess[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
+  /** Set the moment the wizard opens the shop: the console says so once. */
+  const [justOpened, setJustOpened] = useState(false);
+  const { refresh } = useSession();
   const cameFor = (useLocation().state as { store?: string } | null)?.store;
   const { search } = useLocation();
 
@@ -230,6 +273,16 @@ export function ShopPage() {
       setError(err instanceof ApiRequestError ? err.message : 'Could not load your shop.');
     }
   }, []);
+
+  /* The wizard stays up until the shop it opened is read back: dropping it
+     first showed "Open a business" again, its storefront step not done, while
+     the read was on its way. The signed-in account is read again too, since
+     it now has a shop. */
+  const opened = useCallback(async () => {
+    setJustOpened(true);
+    await Promise.all([load(), refresh()]);
+    setOpening(false);
+  }, [load, refresh]);
 
   useEffect(() => {
     void load();
@@ -262,12 +315,12 @@ export function ShopPage() {
         {/* Saving is what makes the account a shop, and the console opens
             straight after. How the stock travels is asked when the first lot
             is opened, which is when it starts to matter. */}
-        <StorefrontEditor wizard onSaved={() => { setOpening(false); void load(); }} />
+        <StorefrontEditor wizard onSaved={opened} />
       </main>
     );
   }
 
-  return <ShopConsole store={own} onChanged={load} />;
+  return <ShopConsole store={own} onChanged={load} justOpened={justOpened} />;
 }
 
 /**
@@ -356,9 +409,8 @@ function useSellData(storeId: string, section: Section | null) {
  * item, check what is moving, look at the numbers. From the top: whose shop
  * and whether it is open, what is waiting on it, then the work itself.
  */
-function ShopConsole({ store, onChanged }: { store: StoreAccess; onChanged: () => void | Promise<void> }) {
+function ShopConsole({ store, onChanged, justOpened = false }: { store: StoreAccess; onChanged: () => void | Promise<void>; justOpened?: boolean }) {
   const base = shopBaseFor(store);
-  const navigate = useNavigate();
   /*
    * The open section lives in the URL, not in this component.
    *
@@ -367,26 +419,33 @@ function ShopConsole({ store, onChanged }: { store: StoreAccess; onChanged: () =
    * reads as the app having forgotten what you were doing.
    */
   const [params, setParams] = useSearchParams();
-  // The old Insights tab: its views now live in the Insights sections. A link
-  // to one of them lands in the section that holds it, on the same view.
+  /* The address says what the tab is called - ?tab=orders, grow, insights,
+     money - while old links naming a section by its inner id (payments,
+     engage, overview, analytics) still open it, and are rewritten to the
+     name. An old `?tab=insights&view=…` link lands in the section that holds
+     that view. */
   useEffect(() => {
-    if (params.get('tab') !== 'insights') return;
+    const raw = params.get('tab');
+    if (!raw) return;
     const view = params.get('view');
+    const section = raw === 'insights' && isInsightCategory(view) ? INSIGHT_HOME[view] as Section : sectionFromSlug(raw);
+    const wanted = slugOf(section);
+    if (wanted === raw) return;
     setParams((current) => {
       const copy = new URLSearchParams(current);
-      copy.set('tab', isInsightCategory(view) ? INSIGHT_HOME[view] : 'overview');
+      copy.set('tab', wanted);
       return copy;
     }, { replace: true });
   }, [params, setParams]);
-  const requested = params.get('tab');
+  const requested = params.get('tab') ? sectionFromSlug(params.get('tab')!) : null;
   const setSection = (next: Section, extra: Record<string, string> = {}) =>
     setParams((current) => {
       const copy = new URLSearchParams(current);
-      copy.set('tab', next);
+      copy.set('tab', slugOf(next));
       // A sub-view belongs to the tab it was opened in, and so does an order
       // waiting to be filed into a lot about to be opened, an open lot, and
       // a list's search and filters.
-      for (const key of ['view', 'file', 'lot', 'show', 'state', 'customer', 'edit', 'shelf', 'find', 'q', 'sort', 'focus']) copy.delete(key);
+      for (const key of ['view', 'file', 'lot', 'show', 'state', 'customer', 'edit', 'shelf', 'find', 'q', 'sort', 'focus', 'import']) copy.delete(key);
       for (const [key, value] of Object.entries(extra)) copy.set(key, value);
       return copy;
     }, { replace: true });
@@ -410,16 +469,59 @@ function ShopConsole({ store, onChanged }: { store: StoreAccess; onChanged: () =
   // the console never opens on an empty space under its buttons.
   const active = visible.find((entry) => entry.id === requested)?.id ?? visible[0]?.id ?? null;
   const activeGroup = active ? groupOf(active) : null;
+  // A section opened from further down - a card at the foot of Overview, a
+  // chip or a tab - starts at its top. Left where the old one was scrolled
+  // to, it opens on the footer while its content loads. Going back is the
+  // history's job: the spot it left is restored instead.
+  const navigationType = useNavigationType();
+  const shownSection = useRef(active);
+  useLayoutEffect(() => {
+    if (shownSection.current === active) return;
+    shownSection.current = active;
+    if (navigationType === 'POP') return;
+    const tabs = document.querySelector('.selltabs');
+    const header = document.querySelector('.nav')?.getBoundingClientRect().height ?? 0;
+    if (tabs && tabs.getBoundingClientRect().top < header) scrollToTopOf(tabs);
+  }, [active, navigationType]);
+  /* A link that asks for a section to be brought into view - "Set one up" in
+     the floating calculator, say - lands on the section itself rather than
+     the top of the console, even when the shop is already open. */
+  const location = useLocation();
+  const scrollTo = (location.state as { scrollTo?: string } | null)?.scrollTo;
+  useEffect(() => {
+    if (!scrollTo || scrollTo !== active) return;
+    const timer = window.setTimeout(() => scrollToTopOf(document.querySelector('.sellbody')), 120);
+    return () => window.clearTimeout(timer);
+  }, [location.key, scrollTo, active]);
   const chips = active ? visible.filter((entry) => SECTION_GROUPS[groupOf(active)].includes(entry.id)) : [];
-  const groups = GROUP_TABS.filter((group) => visible.some((entry) => SECTION_GROUPS[group.id].includes(entry.id)));
+  const { data, failed } = useSellData(store.ownerId, active);
+  /** A shop already trading - orders, shipments or followers - keeps every tab out from the start. */
+  const established = Boolean(data && ((data.orders && (data.orders.open + data.orders.delivered30) > 0)
+    || (data.shipments && (data.shipments.open + data.shipments.done) > 0) || (data.shop && data.shop.followers >= 20)));
+  const allGroups = GROUP_TABS.filter((group) => visible.some((entry) => SECTION_GROUPS[group.id].includes(entry.id)));
+  /* A new shop starts on the basics - Listings and Orders - with Shipments,
+     Grow and Insights one tap away under "More tools". Opened once, they stay
+     out for good on this device; a link straight into one opens them too. */
+  const [moreTools, setMoreTools] = useState(() => !store.isOwner || readMoreTools(store.ownerId));
+  const showAllTabs = moreTools || established || (activeGroup !== null && activeGroup !== 'settings' && !CORE_GROUPS.includes(activeGroup));
+  const groups = showAllTabs ? allGroups : allGroups.filter((group) => CORE_GROUPS.includes(group.id));
+  const hiddenTabs = allGroups.length - groups.length;
+  const openMoreTools = () => {
+    setMoreTools(true);
+    try { localStorage.setItem(`${MORE_TOOLS_KEY}:${store.ownerId}`, '1'); } catch { /* Lasts for this visit. */ }
+  };
   const hasSettings = visible.some((entry) => SECTION_GROUPS.settings.includes(entry.id));
   const openGroup = (group: Group) => {
     const first = visible.find((entry) => SECTION_GROUPS[group].includes(entry.id));
     if (first) setSection(first.id);
+    // The tabs are below the coach: bring them into view, or the change happens off-screen.
+    jumpToShopTabs();
   };
   const canList = store.permissions.includes('listings');
   const dropLocked = useProLocked('powerSale', store.ownerId) === true;
-  const { data, failed } = useSellData(store.ownerId, active);
+  // While the coach (Prime) is open, its Needs attention says all this; "Needs you" steps aside, and comes back if Prime lapses.
+  const coachShown = canList || isAdmin;
+  const coachOpen = usePrime(store.ownerId)?.open === true && coachShown;
 
   return (
     <ShopBase.Provider value={base}>
@@ -427,6 +529,11 @@ function ShopConsole({ store, onChanged }: { store: StoreAccess; onChanged: () =
     <main className="page sellpage">
       {store.isOwner && <FeeLockBanner />}
       {store.isOwner && <CancelFlagBanner />}
+      {justOpened && store.isOwner && (
+        <p className="notice notice--ok" role="status">
+          Your storefront <strong>{store.name}</strong> is open. List your first item to start selling.
+        </p>
+      )}
       {store.isOwner && <SetupChecklist hasStore />}
 
       <header className="shophead">
@@ -448,7 +555,7 @@ function ShopConsole({ store, onChanged }: { store: StoreAccess; onChanged: () =
                 <Icon name="settings" size={18} />
               </button>
             )}
-            <ShopStatusPill storeId={store.ownerId} onOpen={isAdmin ? () => setSection('storefront') : undefined} />
+            <ShopStatusPill storeId={store.ownerId} onOpen={isAdmin ? () => { setSection('storefront'); jumpToShopTabs(); } : undefined} />
           </div>
         </div>
         {canList && (
@@ -456,19 +563,31 @@ function ShopConsole({ store, onChanged }: { store: StoreAccess; onChanged: () =
             <Link to={`/sell?store=${encodeURIComponent(store.ownerId)}`} className="btn shophead__btn">
               <Icon name="plus" size={16} /> List an item
             </Link>
-            <Link to={dropLocked ? '/pro' : `/shop/power-sale?store=${encodeURIComponent(store.ownerId)}`}
+            <Link to={dropLocked ? '/pro?for=powerSale' : `/shop/power-sale?store=${encodeURIComponent(store.ownerId)}`}
               className="btn shophead__btn shophead__drop"
               title={dropLocked ? 'Live drops are part of Pro' : 'Start a live drop'}>
-              <span aria-hidden="true">⚡️</span> Live Drop <span className="probadge">PRO</span>
+              <span aria-hidden="true">⚡️</span> Live Drop <ProBadge title="Part of Pro" />
             </Link>
+            {/* The two quicker ways to list, beside the button they speed up -
+                not behind the settings gear and a shelf's small link. */}
+            <div className="shophead__more">
+              <button type="button" className="shophead__tool" onClick={() => { setSection('templates'); jumpToShopTabs(); }}>
+                <span className="shophead__toolicon" aria-hidden="true"><Icon name="spark" size={12} /></span>
+                Quick fills
+              </button>
+              <button type="button" className="shophead__tool" onClick={() => { setSection('items', { import: '1' }); jumpToShopTabs(); }}>
+                <span className="shophead__toolicon" aria-hidden="true"><Icon name="layers" size={12} /></span>
+                Bulk listing
+              </button>
+            </div>
           </div>
         )}
       </header>
 
-      <NeedsYou store={store} todo={data?.todo ?? null} section={active} onGo={setSection} />
+      {!coachOpen && <NeedsYou store={store} todo={data?.todo ?? null} section={active} onGo={setSection} />}
 
-      {/* What to do next and when, with a button into the tool for it. */}
-      {(canList || isAdmin) && <ShopCoach store={store} />}
+      {/* What needs the shop, what to do next and when, with a button into the tool for each. */}
+      {coachShown && <ShopCoach store={store} />}
 
       <nav className="selltabs" role="tablist" aria-label="Shop">
         {groups.map((group) => (
@@ -479,6 +598,13 @@ function ShopConsole({ store, onChanged }: { store: StoreAccess; onChanged: () =
             <span>{group.label}</span>
           </button>
         ))}
+        {hiddenTabs > 0 && (
+          <button type="button" className="selltab selltab--more" onClick={openMoreTools}
+            title="Shipments, Grow and Insights">
+            <Icon name="plus" size={17} />
+            <span>More tools</span>
+          </button>
+        )}
       </nav>
 
       {active && chips.length > 1 && (
@@ -518,6 +644,7 @@ function ShopConsole({ store, onChanged }: { store: StoreAccess; onChanged: () =
           {active === 'customers' && <CustomersSection store={store} />}
           {active === 'itemdata' && <ItemsDataSection store={store} />}
           {active === 'operations' && <OperationsSection store={store} />}
+          {active === 'profit' && <ProGate feature="insights" ownerId={store.ownerId}><RealProfitSection store={store} /></ProGate>}
           {active === 'calculator' && <ProGate feature="calculator" ownerId={store.ownerId}><ProfitCalculator store={store} /></ProGate>}
           {active === 'refunds' && <Refunds store={store} />}
           {active === 'lots' && <Lots store={store} spotlightNew={params.get('spotlight') === 'new'} />}
@@ -553,11 +680,15 @@ const STATUS_WORDS = { open: 'Open', paused: 'Paused', stopped: 'Closed' } as co
  * The three-way switch used to sit above every tab; it is changed a few times
  * a year, so it lives in the settings now and this is what is left on show.
  */
+/** The last state each shop's pill showed, so coming back to the console shows it at once rather than blank while it asks again. */
+const pillStates = new Map<string, keyof typeof STATUS_WORDS>();
+
 function ShopStatusPill({ storeId, onOpen }: { storeId: string; onOpen?: () => void }) {
-  const [state, setState] = useState<keyof typeof STATUS_WORDS | null>(null);
+  const [state, setLocal] = useState<keyof typeof STATUS_WORDS | null>(() => pillStates.get(storeId) ?? null);
   useEffect(() => {
     let cancelled = false;
-    setState(null);
+    const setState = (next: keyof typeof STATUS_WORDS) => { pillStates.set(storeId, next); setLocal(next); };
+    setLocal(pillStates.get(storeId) ?? null);
     void api.shopPulse(storeId).then((pulse) => { if (!cancelled) setState(pulse.orderStatus.state); }).catch(() => undefined);
     const changed = (event: Event) => {
       const detail = (event as CustomEvent<{ storeId: string; status: { state: keyof typeof STATUS_WORDS } }>).detail;
@@ -607,15 +738,17 @@ function NeedsYou({ store, todo, section, onGo }: {
   if (!todo) return null;
   const fresh = (since ?? []).filter((at) => !seen || at > seen).length;
   const answer = todo.answer ?? 0;
-  const noLot = (todo.noLot ?? 0) + (todo.noLotListings ?? 0);
+  const noLot = todo.noLot ?? 0;
   const low = todo.lowStock ?? 0;
   const items: { id: string; count: number; label: string; hot?: boolean; fresh?: number; go: () => void }[] = [
     { id: 'answer', count: answer, label: answer === 1 ? 'order to answer' : 'orders to answer', hot: true, fresh,
       go: () => onGo('payments', { show: 'answer' }) },
-    /* Active orders waiting for a lot, and active imports on sale that no lot
-       carries yet: either one is a job on the lots, and one page lists both. */
+    /* Active orders waiting for a lot. Only orders go into a lot, so an
+       import on sale that nobody has bought yet is not counted. */
     { id: 'nolot', count: noLot, label: 'not in a lot', go: () => onGo('lots', { view: 'unlotted' }) },
     { id: 'low', count: low, label: 'low on stock', go: () => onGo('items', { find: 'low' }) },
+    { id: 'waitlist', count: todo.waitlist ?? 0, label: (todo.waitlist ?? 0) === 1 ? 'waitlist request' : 'waitlist requests', hot: true,
+      go: () => onGo('payments') },
   ].filter((item) => item.count > 0);
   if (items.length === 0) return null;
 
@@ -623,7 +756,7 @@ function NeedsYou({ store, todo, section, onGo }: {
     <div className="needsyou" role="group" aria-label="Needs you">
       <span className="needsyou__label">Needs you</span>
       {items.map((item) => (
-        <button key={item.id} type="button" className={`needsyou__item${item.hot ? ' is-hot' : ''}`} onClick={item.go}
+        <button key={item.id} type="button" className={`needsyou__item${item.hot ? ' is-hot' : ''}`} onClick={() => { item.go(); jumpToShopTabs(); }}
           aria-label={`${item.count} ${item.label}${item.fresh ? `, ${item.fresh} new` : ''}`}>
           <b>{item.count}</b> {item.label}
           {item.fresh ? <span className="needsyou__new" aria-hidden="true">{item.fresh > 1 ? `${item.fresh} new` : 'new'}</span> : null}
@@ -746,7 +879,7 @@ function ShopFigures({ store, group, data, failed, onGo }: {
     const ready = setup.filter((step) => step.done).length;
     tiles = [
       { label: 'Followers', value: count(it.followers), go: () => onGo('storefront') },
-      { label: 'Team', value: count(it.team + 1), go: () => onGo('people') },
+      { label: 'Crew', value: count(it.team + 1), go: () => onGo('people') },
       { label: 'Tier', value: it.tier.charAt(0).toUpperCase() + it.tier.slice(1), go: () => onGo('storefront') },
       { label: 'Set up', value: `${ready}/${setup.length}`, go: () => onGo('storefront') },
     ];
@@ -980,7 +1113,7 @@ type ShopStep = (typeof SHOP_STEPS)[number]['id'];
  * fields on a single form. Pictures are uploaded, never linked: a linked
  * picture can change, vanish or track whoever opens the shop.
  */
-function StorefrontEditor({ onSaved, wizard = false }: { onSaved?: () => void; wizard?: boolean } = {}) {
+function StorefrontEditor({ onSaved, wizard = false }: { onSaved?: () => void | Promise<void>; wizard?: boolean } = {}) {
   const { user } = useSession();
   const [draft, setDraft] = useState<StorefrontDraft | null>(null);
   const [saved, setSaved] = useState<SellerProfile | null>(null);
@@ -1111,7 +1244,7 @@ function StorefrontEditor({ onSaved, wizard = false }: { onSaved?: () => void; w
       setSaved(result.storefront);
       setBaseline(JSON.stringify(draft));
       setFlash('Saved');
-      onSaved?.();
+      await onSaved?.();
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'Could not save your storefront.');
       // A clash on the handle is fixed on the first screen.
@@ -1214,13 +1347,18 @@ function StorefrontEditor({ onSaved, wizard = false }: { onSaved?: () => void; w
       <p className="faint" style={{ marginTop: 0 }}>
         Shown only to somebody checking out an order with you, never on the storefront. Without
         at least one of these, buyers cannot buy from you directly at all. Figmark does not move
-        this money and does not check the account exists.
+        this money and cannot check the account exists, so send yourself ₹1 to test it.
       </p>
       <label className="field">
         <span>UPI ID</span>
         <input value={draft.payment?.upiId ?? ''}
           onChange={(e) => setPayment('upiId', e.target.value)}
+          aria-invalid={upiProblem(draft.payment?.upiId) ? true : undefined}
+          inputMode="email" autoCapitalize="off" autoCorrect="off" spellCheck={false}
           placeholder="yourshop@okhdfcbank" />
+        {upiProblem(draft.payment?.upiId)
+          ? <span className="field__error" role="alert">{upiProblem(draft.payment?.upiId)}</span>
+          : <span className="field__hint">Copy it exactly as your UPI app shows it. Figmark checks it reads as a real UPI ID, not that the account exists.</span>}
       </label>
       <PictureField uploads={pictures} label="UPI QR code" shape="qr" value={draft.payment?.qrUrl ?? ''}
         onChange={(url) => setPayment('qrUrl', url)}
@@ -1284,7 +1422,7 @@ function StorefrontEditor({ onSaved, wizard = false }: { onSaved?: () => void; w
         )}
         <div className="sfcard__meta">
           <span className="sfcard__tier">{saved?.tier ?? 'unverified'}</span>
-          <span>{saved?.followerCount ?? 0} followers</span>
+          <span>{saved?.followerCount ?? 0} {saved?.followerCount === 1 ? 'follower' : 'followers'}</span>
           {draft.link && <span className="sfcard__link">{draft.link.replace(/^https?:\/\//, '')}</span>}
         </div>
       </div>
@@ -1464,7 +1602,9 @@ const ITEM_SORTS: { id: ItemSort; label: string }[] = [
 /** A narrower look at the shelf, reached from a count above it. */
 const FINDS: Record<string, { label: string; test: (listing: Listing) => boolean }> = {
   low: { label: 'Low on stock', test: (listing) => isLowStock(listing) },
-  ending: { label: `Ending in ${EXPIRY_WARNING_HOURS}h`, test: (listing) => expiresSoon(listing) },
+  ending: { label: `Ending in ${EXPIRY_WARNING_HOURS}h`, test: (listing) => !isOffSale(listing) && expiresSoon(listing) },
+  // The shop coach's "need more detail": fewer than three photos, or a description too short to say much.
+  thin: { label: 'Needs more detail', test: (listing) => listing.photos.length < 3 || (listing.description ?? '').trim().length < 60 },
 };
 
 /**
@@ -1500,7 +1640,6 @@ function MyItems({ store }: { store: StoreAccess }) {
 
   const [editing, setEditing] = useState<Listing | null>(null);
   /** An import listing being pointed at a lot, from its own card. */
-  const [tagging, setTagging] = useState<Listing | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   /** Several listings picked to change at once; null while not picking. */
   const [picked, setPicked] = useState<Set<string> | null>(null);
@@ -1508,10 +1647,18 @@ function MyItems({ store }: { store: StoreAccess }) {
   const [bulkPct, setBulkPct] = useState('');
   const [bulkError, setBulkError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
+  /** Drafts whose delete is on its way, so their row shows a spinner. */
+  const [deletingDrafts, setDeletingDrafts] = useState<ReadonlySet<string>>(new Set());
+  // Opened from the shop header's "Bulk listing".
+  useEffect(() => {
+    if (params.get('import') !== '1') return;
+    setImporting(true);
+    setParams((current) => { const copy = new URLSearchParams(current); copy.delete('import'); return copy; }, { replace: true });
+  }, [params, setParams]);
 
   const load = useCallback(() => {
     void api
-      .myListings(store.ownerId)
+      .myListings(store.ownerId, { deals: true })
       .then(setData)
       .catch((err: unknown) =>
         setError(err instanceof ApiRequestError ? err.message : 'Could not load your listings.'),
@@ -1523,9 +1670,10 @@ function MyItems({ store }: { store: StoreAccess }) {
   if (error) return <ErrorNotice message={error} />;
 
   const all = data?.listings ?? [];
-  // Expired is read off the clock; sold out only ever applies to a counted item.
+  // Expired is read off the clock, and takes in a pre-order whose bookings
+  // closed; sold out only ever applies to a counted item.
   const shelfOf = (listing: Listing): Shelf =>
-    listing.status === 'draft' ? 'drafts' : isExpired(listing) ? 'expired' : listing.status === 'sold_out' ? 'sold_out' : 'available';
+    listing.status === 'draft' ? 'drafts' : isOffSale(listing) ? 'expired' : listing.status === 'sold_out' ? 'sold_out' : 'available';
   const counts = { available: 0, expired: 0, sold_out: 0, drafts: 0 };
   for (const listing of all) counts[shelfOf(listing) as keyof typeof counts] += 1;
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -1583,7 +1731,12 @@ function MyItems({ store }: { store: StoreAccess }) {
       body: `${draft.title || 'This untitled draft'} has not been published. Deleting it cannot be undone.`,
       action: 'Delete draft',
     })) return;
-    await api.deleteDraft(draft.id, store.ownerId).catch(() => undefined);
+    setDeletingDrafts((current) => new Set(current).add(draft.id));
+    const gone = await api.deleteDraft(draft.id, store.ownerId).then(() => true, () => false);
+    // Drop the row as soon as the server says it is gone, rather than
+    // waiting on the reload; on a failure the row comes back to life.
+    if (gone) setDrafts((current) => current?.filter((each) => each.id !== draft.id) ?? current);
+    setDeletingDrafts((current) => { const next = new Set(current); next.delete(draft.id); return next; });
     load();
   }
 
@@ -1661,7 +1814,17 @@ function MyItems({ store }: { store: StoreAccess }) {
           )}
           {shelf === 'expired' && (
             <button type="button" className="btn btn--sm" disabled={bulkBusy || chosen.length === 0}
-              onClick={() => void applyToPicked('back on sale', (listing) => ({ id: listing.id, edit: { expiresAt: null } }))}>
+              onClick={() => {
+                // Clearing the expiry cannot reopen a pre-order: its booking cutoff
+                // has passed. That is moved on the listing, under its pre-order.
+                const closed = chosen.filter((listing) => listing.preOrder && bookingsClosed(listing.preOrder));
+                if (closed.length > 0) {
+                  setNotice(null);
+                  setBulkError(`${closed.map((listing) => listing.title).join(', ')}: bookings closed. Open ${closed.length === 1 ? 'it' : 'each'} and tap Reopen bookings to start a fresh run on the same listing, or unpick ${closed.length === 1 ? 'it' : 'them'}.`);
+                  return;
+                }
+                void applyToPicked('back on sale', (listing) => ({ id: listing.id, edit: { expiresAt: null } }));
+              }}>
               Make available again
             </button>
           )}
@@ -1690,7 +1853,7 @@ function MyItems({ store }: { store: StoreAccess }) {
           )}
           {shelf !== 'drops' && (
             <button type="button" className="linkbtn" onClick={() => setImporting(true)}>
-              <Icon name="plus" size={14} /> Import a spreadsheet
+              <Icon name="layers" size={14} /> Bulk listing
             </button>
           )}
         </div>
@@ -1701,12 +1864,18 @@ function MyItems({ store }: { store: StoreAccess }) {
       ) : shelf === 'drafts' ? (
         !drafts ? <SkelCards n={2} h={72} /> : shownDrafts.length + unpublished.length === 0 ? (
           <EmptyState title={query ? 'No draft matches that' : 'No drafts'}>
-            A listing you start and leave is kept here, on every device, until you publish it.
+            A listing you start and leave is kept here, on every device, for 3 months. You can keep up to {MAX_LISTING_DRAFTS}.
           </EmptyState>
         ) : (
           <div className="draftlist">
-            {shownDrafts.map((draft) => (
-              <div key={draft.id} className="draftrow">
+            <p className="draftlist__note faint">
+              {drafts.filter((draft) => !draft.imported).length} of {MAX_LISTING_DRAFTS} drafts used
+              {drafts.some((draft) => draft.imported) && <>, and {drafts.filter((draft) => draft.imported).length} of {MAX_IMPORTED_DRAFTS} imported from a spreadsheet</>}. Each draft, with its photos, is deleted for good 3 months after you start it.
+            </p>
+            {shownDrafts.map((draft) => {
+              const deleting = deletingDrafts.has(draft.id);
+              return (
+              <div key={draft.id} className={`draftrow${deleting ? ' draftrow--deleting' : ''}`} aria-busy={deleting || undefined}>
                 <Link to={`/sell?store=${encodeURIComponent(store.ownerId)}&draft=${encodeURIComponent(draft.id)}`} className="draftrow__main">
                   <Thumb seed={draft.id} label={draft.title || 'Draft'} photo={draft.photoUrl ? { url: draft.photoUrl } : null} className="thumb draftrow__art" />
                   <span className="draftrow__text">
@@ -1715,15 +1884,19 @@ function MyItems({ store }: { store: StoreAccess }) {
                       {[draft.priceMinor ? formatMoney(draft.priceMinor) : 'No price yet', draft.category, `edited ${timeAgo(draft.updatedAt)}`]
                         .filter(Boolean).join(' · ')}
                     </span>
+                    <span className={`draftrow__ends${draftDaysLeft(draft.createdAt) <= 7 ? ' draftrow__ends--soon' : ''}`}>
+                      {draftExpiryWords(draft.createdAt)}
+                    </span>
                   </span>
                   <span className="draftrow__go">Continue</span>
                 </Link>
                 <button type="button" className="iconbtn" aria-label={`Delete draft ${draft.title || 'Untitled draft'}`}
-                  onClick={() => void removeDraft(draft)}>
-                  <Icon name="trash" size={16} />
+                  disabled={deleting} onClick={() => void removeDraft(draft)}>
+                  {deleting ? <Spinner size={16} label="Deleting draft" /> : <Icon name="trash" size={16} />}
                 </button>
               </div>
-            ))}
+              );
+            })}
             {unpublished.map((listing) => (
               <div key={listing.id} className="draftrow">
                 <Link to={`/listing/${listing.id}`} className="draftrow__main">
@@ -1764,8 +1937,7 @@ function MyItems({ store }: { store: StoreAccess }) {
                   if (next.has(listing.id)) next.delete(listing.id); else next.add(listing.id);
                   return next;
                 })}
-                onOpenLot={(lotId) => navigate(`${base}?tab=lots&lot=${encodeURIComponent(lotId)}`)}
-                onTag={() => { setNotice(null); setTagging(listing); }} />
+                onOpenLot={(lotId) => navigate(`${base}?tab=lots&lot=${encodeURIComponent(lotId)}`)} />
             ))}
           </div>
         </>
@@ -1774,12 +1946,8 @@ function MyItems({ store }: { store: StoreAccess }) {
         <EditListingDialog listing={editing} onClose={() => setEditing(null)}
           onSaved={() => { setEditing(null); load(); }} />
       )}
-      {tagging && (
-        <ListingIntoLot listing={tagging} store={store} onClose={() => setTagging(null)}
-          onDone={(said) => { setTagging(null); setNotice(said); load(); }} />
-      )}
       {importing && (
-        <ImportListings store={store} onClose={() => setImporting(false)}
+        <ImportListings store={store} importedNow={(drafts ?? []).filter((draft) => draft.imported).length} onClose={() => setImporting(false)}
           onDone={(made) => {
             setImporting(false);
             setNotice(`${made === 1 ? '1 draft' : `${made} drafts`} made. Add photos to each and publish.`);
@@ -1836,7 +2004,7 @@ function readSheet(text: string): { rows: ImportRow[]; problem: string | null } 
   return { rows, problem: rows.length === 0 ? 'No row has a title.' : null };
 }
 
-const IMPORT_MAX = 40;
+const IMPORT_MAX = MAX_IMPORTED_DRAFTS;
 const IMPORT_SAMPLE = 'title,price,category,quantity,tags\n"1/7 scale figure, sealed",1450,Figures,3,"resin, sealed"';
 
 /**
@@ -1847,12 +2015,19 @@ const IMPORT_SAMPLE = 'title,price,category,quantity,tags\n"1/7 scale figure, se
  * needs its photos and its category's own answers, and those are added on the
  * listing form, one tap from the Drafts shelf.
  */
-function ImportListings({ store, onClose, onDone }: { store: StoreAccess; onClose: () => void; onDone: (made: number) => void }) {
+function ImportListings({ store, importedNow, onClose, onDone }: {
+  store: StoreAccess;
+  /** Imported drafts the shop already has: the allowance left is what this import can make. */
+  importedNow: number;
+  onClose: () => void;
+  onDone: (made: number) => void;
+}) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { rows, problem } = useMemo(() => readSheet(text), [text]);
-  const taking = rows.slice(0, IMPORT_MAX);
+  const room = Math.max(0, IMPORT_MAX - importedNow);
+  const taking = rows.slice(0, room);
 
   async function make() {
     setBusy(true);
@@ -1864,7 +2039,7 @@ function ImportListings({ store, onClose, onDone }: { store: StoreAccess; onClos
           title: row.title, price: row.price, description: row.description, tags: row.tags,
           ...(row.category ? { category: row.category } : {}),
           ...(row.quantity ? { terms: { quantityMode: 'fixed', quantity: row.quantity } } : {}),
-        }, null, store.ownerId);
+        }, null, store.ownerId, true);
         made += 1;
       }
       onDone(made);
@@ -1875,11 +2050,13 @@ function ImportListings({ store, onClose, onDone }: { store: StoreAccess; onClos
   }
 
   return (
-    <Modal title="Import a spreadsheet" onClose={onClose}>
+    <Modal title="Bulk listing" onClose={onClose}>
       <div className="stack">
         <p className="muted">
           Paste rows from a sheet, or choose a .csv file. The first row names the columns: <b>title</b>, and any of
           price, category, quantity, description, tags. Each row becomes a draft to add photos to and publish.
+          Imports do not use up your {MAX_LISTING_DRAFTS} drafts: up to {IMPORT_MAX} imported drafts can wait at once
+          {importedNow > 0 ? <> ({room} {room === 1 ? 'place' : 'places'} left)</> : null}.
         </p>
         <textarea rows={7} value={text} placeholder={IMPORT_SAMPLE} aria-label="Spreadsheet rows"
           onChange={(event) => setText(event.target.value)} />
@@ -1898,7 +2075,7 @@ function ImportListings({ store, onClose, onDone }: { store: StoreAccess; onClos
               </span>
             ))}
             {taking.length > 5 && <span className="faint">and {taking.length - 5} more</span>}
-            {rows.length > IMPORT_MAX && <span className="field__hint">Only the first {IMPORT_MAX} rows are taken at a time.</span>}
+            {rows.length > room && <span className="field__hint">Only the first {room} rows are taken now. Publish some imported drafts to make room for the rest.</span>}
           </div>
         )}
         {error && <ErrorNotice message={error} />}
@@ -1918,7 +2095,7 @@ function ImportListings({ store, onClose, onDone }: { store: StoreAccess; onClos
  * the condition stamped on, with the shop's own numbers - stock, views,
  * saves, lot - where a buyer would see the seller's crest.
  */
-function ShelfCard({ listing, onEdit, onOpenLot, onTag, picked, onPick }: {
+function ShelfCard({ listing, onEdit, onOpenLot, picked, onPick }: {
   listing: Listing;
   /** Set while several are being picked: the card toggles instead of opening. */
   picked?: boolean;
@@ -1927,13 +2104,12 @@ function ShelfCard({ listing, onEdit, onOpenLot, onTag, picked, onPick }: {
   /** Open the lot this listing's sales go into. */
   onOpenLot: (lotId: string) => void;
   /** Point an import with no lot at one. */
-  onTag: () => void;
 }) {
   const rarity = listingRarity(listing);
   const tier = rarity.tier;
   const view = listing.preOrder ? preOrderView(listing.preOrder) : null;
   const sourcing = listing.sourcing;
-  const expired = isExpired(listing);
+  const expired = isOffSale(listing);
   return (
     <Link to={`/listing/${listing.id}`} className={`qloot qloot--${tier ?? 'plain'}${picked ? ' qpicked' : ''}`}
       aria-pressed={picked === undefined ? undefined : picked}
@@ -1946,10 +2122,11 @@ function ShelfCard({ listing, onEdit, onOpenLot, onTag, picked, onPick }: {
           ? <span className="qsticker-tag qsticker-tag--drop">Expired</span>
           : listing.status === 'sold_out'
             ? <span className="qsticker-tag qsticker-tag--drop">Sold out</span>
+            : listing.privateFor ? <span className="qsticker-tag">🤝 Private deal</span>
             : isTakingBookings(listing.preOrder) && <span className="qsticker-tag">Pre-order</span>}
         <DropTag on={listing.channelDrop} />
       </Thumb>
-      <AdvanceStrip percent={listing.advancePercent} />
+      <AdvanceStrip percent={listing.advancePercent} flatMinor={listing.advanceFlatMinor} />
 
       <div className="qloot__body">
         <span className="qloot__title">{listing.title}</span>
@@ -1973,23 +2150,23 @@ function ShelfCard({ listing, onEdit, onOpenLot, onTag, picked, onPick }: {
             <XpBar progress={view.committed / view.fillThreshold} tone={tier === 'legendary' ? 'gold' : 'violet'} />
           </span>
         )}
-        {rarity.reasons.length > 0 && (
-          <span className="qloot__why">{rarity.reasons.slice(0, 2).join(' · ')}</span>
-        )}
+        {/* The ⏳ chip above already counts down to the end: "Ends in 2h" beside
+            "1h left" said the same thing twice, and disagreed. As on the feed's cards. */}
+        {(() => {
+          const why = rarity.reasons
+            .filter((reason) => !listing.expiresAt || !(reason.startsWith('Ends in') || reason === 'Last hour'))
+            .slice(0, 2);
+          return why.length > 0 ? <span className="qloot__why">{why.join(' · ')}</span> : null;
+        })()}
 
         <span className="qloot__foot shelf__foot">
           <span className="faint"><Svg name="views" size={13} /> {listing.viewCount} · ♥ {listing.likeCount ?? 0}</span>
-          {/* Only an import travels in a lot, so only an import says so -
-              and the badge is the way there: to its lot, or into one. */}
+          {/* A listing joins a lot only through its orders; once one has,
+              the badge is the way to that lot. */}
           {listing.lotId ? (
             <button type="button" className="badge badge--link"
               onClick={(event) => { event.preventDefault(); event.stopPropagation(); onOpenLot(listing.lotId!); }}>
               📦 Open its lot
-            </button>
-          ) : sourcing === 'import' ? (
-            <button type="button" className="badge badge--quiet badge--link"
-              onClick={(event) => { event.preventDefault(); event.stopPropagation(); onTag(); }}>
-              ＋ Add to a lot
             </button>
           ) : null}
         </span>
@@ -2005,15 +2182,92 @@ function ShelfCard({ listing, onEdit, onOpenLot, onTag, picked, onPick }: {
 /** What a seller can be looking for on this screen. */
 type OrderFilter = 'all' | 'answer' | 'nolot' | 'unpaid' | 'moving';
 
-/** Done, either because the buyer confirmed it or because the seller ticked
- *  it delivered on the lot's own item list - either one is the same fact. */
-function isCompleted(row: SaleRow): boolean {
+/** Delivered: the buyer confirmed it, or the seller ticked it delivered on the
+ *  lot's own item list. The parcel's journey is over - but the order is not
+ *  finished until the buyer has had their say (see isCompleted). */
+function isDelivered(row: SaleRow): boolean {
   return !isClosed(row) && (row.status === 'delivered' || Boolean(row.deliveredAt));
+}
+
+/** Completed: delivered, and the buyer said it arrived (or the window to say
+ *  so closed, or the held money was settled). The seller's own Delivered tick
+ *  alone keeps it Active, waiting on the buyer. */
+function isCompleted(row: SaleRow): boolean {
+  return isDelivered(row) && row.buyerSettled !== false;
+}
+
+/** Delivered by the seller's word, and the buyer has not said it arrived yet. */
+function awaitingBuyer(row: SaleRow): boolean {
+  return isDelivered(row) && row.buyerSettled === false;
 }
 
 /** Called off for good - turned down, cancelled, or cancelled with the money sent back. */
 function isClosed(row: SaleRow): boolean {
   return row.status === 'rejected' || row.status === 'cancelled' || row.status === 'cancelled_reversed';
+}
+
+/** The item's own presses on its line, in route order - the lot's moves left out. */
+function itemButtonsOf(row: SaleRow) {
+  return (row.serial ?? []).flatMap((button) => (button.kind === 'item' ? [button] : []));
+}
+
+/**
+ * Whether the order has reached its packing stage: its pack button (or
+ * Dispatched, on a route with none) is next, or already behind it. From here
+ * on money still owed is shown with a shaking sign, and said before every press.
+ */
+function fromPacking(row: SaleRow): boolean {
+  if (!row.serial) {
+    return Boolean(row.dispatchedAt) || Boolean(row.next
+      && (isPackButton({ key: row.next.checkpoint, label: row.next.label }) || row.next.checkpoint === 'dispatched' || row.next.checkpoint === 'delivered'));
+  }
+  const items = itemButtonsOf(row);
+  const pack = items.findIndex((button) => isPackButton(button));
+  const from = pack >= 0 ? pack : items.findIndex((button) => button.key === 'dispatched');
+  if (from < 0) return false;
+  if (items.slice(from).some((button) => button.done)) return true;
+  const next = nextItemButton(row.serial);
+  return next ? items.findIndex((button) => button.key === next.key) >= from : false;
+}
+
+/** Money still owed on an order at its packing stage or later. */
+function dueFromPacking(row: SaleRow): boolean {
+  return row.outstandingMinor > 0 && !isClosed(row) && !isDelivered(row) && fromPacking(row);
+}
+
+/** Whether this order has the button pressed. */
+function isPressed(row: SaleRow, key: string): boolean {
+  if (key === 'delivered' && isDelivered(row)) return true;
+  if (key === 'dispatched' && row.dispatchedAt) return true;
+  return itemButtonsOf(row).some((button) => button.key === key && button.done);
+}
+
+/**
+ * The customer's other orders pressed together with this one on `key` - one
+ * press for their box - and still pressed there: an undo of it takes them
+ * back too. Empty when it was pressed on its own.
+ */
+function pressedTogether(row: SaleRow, key: string, rows: readonly SaleRow[]): SaleRow[] {
+  return pressedWith(key, row.pressTags, rows.filter((other) => other.id !== row.id && other.buyerId === row.buyerId),
+    (other) => other.pressTags, (other) => isPressed(other, key));
+}
+
+/**
+ * Whether a group's box is older than the press being undone: they were all
+ * packed by one press. If not, the press being undone is the one that boxed
+ * them, and undoing it unpacks them too.
+ */
+function packedTogether(row: SaleRow, group: readonly SaleRow[]): boolean {
+  return itemButtonsOf(row).filter((button) => isPackButton(button)).some((button) => {
+    const id = row.pressTags?.[button.key]?.id;
+    return Boolean(id) && group.every((other) => other.pressTags?.[button.key]?.id === id);
+  });
+}
+
+/** The warning said with a press on an order with money still owed, from the packing stage on. */
+function owedAlertFor(rows: readonly SaleRow[], key: string, label: string) {
+  const act = key === 'dispatched' ? 'dispatch' : key === 'delivered' ? 'deliver' : isPackButton({ key, label }) ? 'pack' : 'step';
+  return <OwedAlert act={act} who={rows[0]?.buyer?.name ?? 'The customer'} lines={owedLines(rows)} />;
 }
 
 type OrderState = 'active' | 'completed' | 'closed';
@@ -2041,7 +2295,7 @@ const ORDER_STATE_LABELS: Record<OrderState, string> = {
  * Nothing that answered a payment has been taken away. It is on the card now,
  * next to the rest of what the order needs.
  */
-export function Orders({ store, lotId, onChanged, onTracking }: {
+export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
   store: StoreAccess;
   /**
    * One lot's orders only, worked customer by customer - the lot's own
@@ -2053,17 +2307,22 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
   onChanged?: () => void;
   /** Where "check the items in" goes when this is drawn inside the lot. */
   onTracking?: () => void;
+  /** The lot's Crew, where a domestic handler is added - drawn inside the lot only. */
+  onCrew?: () => void;
 }) {
   const base = useShopBase();
   const [data, setData] = useState<SalesResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState<SaleRow | null>(null);
   const [cancelling, setCancelling] = useState<SaleRow | null>(null);
-  const [filing, setFiling] = useState<SaleRow | null>(null);
+  const [filing, setFiling] = useState<SaleRow[] | null>(null);
   /** Said once something is filed, so the order leaving the list is not a mystery. */
   const [notice, setNotice] = useState<string | null>(null);
   const [denyingClaim, setDenyingClaim] = useState<SaleRow | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const { confirm, dialog: confirmDialog } = useConfirm();
+  /** A lot being moved on to its next step, from a Move button on a card. */
+  const [movingLot, setMovingLot] = useState<string | null>(null);
   /*
    * Both filters live in the URL, so opening an order and coming back lands
    * on the same list it was opened from - not "All, Active" with the order
@@ -2140,7 +2399,13 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
     }
     /* It was drawn open to be found; keep it open once the request is forgotten. */
     const row = data.orders.find((entry) => entry.id === focusOrder);
-    if (row) setOpenOverride((current) => ({ ...current, [customerKey(row)]: true }));
+    if (row) {
+      setOpenOverride((current) => ({
+        ...current,
+        [customerKey(row)]: true,
+        ...Object.fromEntries(groupKeysOf(row).map((key) => [key, true])),
+      }));
+    }
     navigate(here, { replace: true, state: null });
     const timer = window.setTimeout(() => setGlowing(null), 1800);
     return () => window.clearTimeout(timer);
@@ -2156,31 +2421,123 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
    */
   /** The order whose warehouse button was pressed with no lot to say what that means. */
   const [receiving, setReceiving] = useState<{ row: SaleRow; button: CardButton } | null>(null);
+  /** An optional photo picked in that dialog, compressed; it goes with the press. */
+  const [receivedPhoto, setReceivedPhoto] = useState<string | null>(null);
+  const [receivedShowTo, setReceivedShowTo] = useState<PhotoAudience[]>(['buyer']);
 
   async function refresh(ids: string[]) {
     await refreshRows(ids);
     onChanged?.();
   }
 
-  async function press(row: SaleRow, button: CardButton, on: boolean, label?: string, shipment?: Shipment) {
-    /* No lot yet: ask where it was received, or offer to put it in a lot. */
-    if (on && button.checkpoint === 'china_received' && !row.lotId && !row.inHand && label === undefined) {
+  /**
+   * Taking back a press made for several of the customer's orders at once:
+   * one take-back for all of them, as it was one press. The confirmation
+   * (on the order's buttons) has already listed every one.
+   */
+  async function undoTogether(row: SaleRow, group: SaleRow[], button: CardButton) {
+    const all = [row, ...group];
+    const ids = all.map((one) => one.id);
+    const tag = row.pressTags?.[button.checkpoint];
+    const pending = tag?.until && Date.parse(tag.until) > Date.now() ? tag.id : undefined;
+    const unpack = isPackButton({ key: button.checkpoint, label: button.label }) || !packedTogether(row, group);
+    setBusy(row.id);
+    setError(null);
+    try {
+      const result = await api.setBox(ids, button.checkpoint, false, { pack: unpack, ...(pending ? { undoOf: pending } : {}) });
+      const undo = result.undo;
+      if (undo && !unpack) {
+        offerUndo({
+          label: `${row.buyer.name}'s ${all.length} orders: ${button.label} (undone)`,
+          until: undo.until,
+          undo: async () => { await api.setBox(ids, button.checkpoint, true, { undoOf: undo.id }); },
+          onUndone: () => void refresh(ids),
+          redo: true,
+          onSettled: () => void refresh(ids),
+        });
+      }
+      await refresh(ids);
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** What an undo of `key` on this order takes back with it, for its confirmation: null when it was pressed alone. */
+  function togetherOf(row: SaleRow, key: string) {
+    const group = pressedTogether(row, key, book);
+    if (group.length === 0) return null;
+    return {
+      names: [row.itemName, ...group.map((one) => one.itemName)],
+      unpacks: !isPackButton({ key, label: '' }) && !packedTogether(row, group),
+    };
+  }
+
+  async function press(row: SaleRow, button: CardButton, on: boolean, label?: string, shipment?: Shipment, asked = false) {
+    /* Pressed for several of the customer's orders at once: taken back for all of them. */
+    if (!on) {
+      const group = pressedTogether(row, button.checkpoint, book);
+      if (group.length > 0) {
+        const items = itemButtonsOf(row);
+        const at = items.findIndex((entry) => entry.key === button.checkpoint);
+        const ahead = group.filter((other) => items.slice(at + 1).some((later) => isPressed(other, later.key)));
+        if (ahead.length > 0) {
+          setError(`${button.label} was pressed together with ${ahead.map((one) => one.itemName).join(', ')}, which ${ahead.length === 1 ? 'has' : 'have'} moved on since. Undo the later step there first.`);
+          return;
+        }
+        await undoTogether(row, group, button);
+        return;
+      }
+    }
+    /* No lot yet: ask whether it really arrived, then put it in a lot. */
+    const needsLot = on && button.checkpoint === 'china_received' && !row.lotId && !row.inHand;
+    if (needsLot && receiving?.row.id !== row.id) {
+      setReceivedPhoto(null);
+      setReceivedShowTo(['buyer']);
       setReceiving({ row, button });
       return;
     }
+    /* Packing it unpaid too: allowed, and said first - once: the order's own buttons already asked with it. */
+    if (on && !asked && isPackButton({ key: button.checkpoint, label: button.label }) && row.outstandingMinor > 0
+      && !await confirmAsk({
+        title: `📦 ${button.label} · ${pcs(pieceCount([row]))}?`,
+        alert: <OwedAlert act="pack" who={row.buyer?.name ?? 'The customer'} lines={owedLines([row])} />,
+        body: row.itemName,
+        action: `📦 ${button.label}`,
+      })) return;
     /* Sending it unpaid is allowed, but never by a slip. */
-    if (on && (button.checkpoint === 'dispatched' || button.checkpoint === 'delivered')
+    if (on && !asked && (button.checkpoint === 'dispatched' || button.checkpoint === 'delivered')
       && row.paymentStatus !== 'paid' && row.outstandingMinor > 0
       && !await confirmAsk({
         title: `${formatMoney(row.outstandingMinor, row.currency)} is not paid yet`,
-        body: `${row.itemName} is still owed for. You can send it on trust: the buyer is told it is unpaid, and the order stays open until they pay or you close it.`,
+        alert: owedAlertFor([row], button.checkpoint, button.label),
+        body: row.itemName,
         action: button.checkpoint === 'dispatched' ? 'Dispatch anyway' : 'Mark delivered anyway',
+      })) return;
+    /* Any other press from the packing stage on, with money still owed: said first too. */
+    if (on && !asked && dueFromPacking(row) && !isPackButton({ key: button.checkpoint, label: button.label })
+      && button.checkpoint !== 'dispatched' && button.checkpoint !== 'delivered'
+      && !await confirmAsk({
+        title: `${button.label}?`,
+        alert: owedAlertFor([row], button.checkpoint, button.label),
+        body: row.itemName,
+        action: `✓ ${button.label}`,
       })) return;
     setBusy(row.id);
     setError(null);
     try {
-      const result = await api.setCheckpoint(row.id, button.checkpoint, on, label ? { label } : shipment);
+      const photo = needsLot && receivedPhoto ? { photo: receivedPhoto, photoShowTo: receivedShowTo } : {};
+      const result = await api.setCheckpoint(row.id, button.checkpoint, on, { ...(label ? { label } : shipment), ...photo });
+      if (on) {
+        playStepMovie({
+          kind: movieKindFor(button.checkpoint, button.step || button.label), title: stepTitle(button.checkpoint, button.step || button.label),
+          sub: shipment?.awb ? `${row.itemName} · AWB ${shipment.awb}` : `${row.itemName} · ${pcs(pieceCount([row]))}`,
+          items: [{ name: row.itemName, photoUrl: row.photoUrl }],
+        });
+      }
       setReceiving(null);
+      setReceivedPhoto(null);
       const undo = result.undo;
       if (undo) {
         offerUndo({
@@ -2188,9 +2545,13 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
           until: undo.until,
           undo: async () => { await api.setCheckpoint(row.id, button.checkpoint, !on, undefined, undo.id); },
           onUndone: () => void refresh([row.id]),
+          redo: !on,
+          onSettled: () => void refresh([row.id]),
         });
       }
       await refresh([row.id]);
+      /* Received, and still not in a lot: that is the next and only step. */
+      if (needsLot) setFiling([row]);
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
     } finally {
@@ -2219,31 +2580,64 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
     }
   }
 
-  async function accept(row: SaleRow) {
-    setBusy(row.id);
+  /**
+   * One customer's orders as one box. Pack all puts them in one box; the box
+   * then goes out on one AWB. One request, all or none, one Undo for the lot.
+   */
+  async function pressBox(rows: SaleRow[], button: CardButton, opts: { pack?: boolean; shipment?: Shipment } = {}) {
+    if (rows.length === 0) return;
+    const sending = button.checkpoint === 'dispatched';
+    const owed = rows.reduce((sum, row) => sum + Math.max(0, row.outstandingMinor), 0);
+    if (opts.pack && !sending && owed > 0 && !await confirmAsk({
+      title: `📦 Pack ${rows.length} orders · ${pcs(pieceCount(rows))}?`,
+      alert: <OwedAlert act="pack" who={rows[0]!.buyer?.name ?? 'The customer'} lines={owedLines(rows)} />,
+      body: 'They go in one box, sent later on one AWB.',
+      action: `📦 Pack ${rows.length} orders`,
+    })) return;
+    if (!opts.pack && !sending && (button.checkpoint === 'delivered' || owed > 0) && !await confirmAsk({
+      title: `${button.checkpoint === 'delivered' ? '📬 Mark delivered' : button.label} · ${rows.length} orders?`,
+      alert: owed > 0 ? owedAlertFor(rows, button.checkpoint, button.label) : undefined,
+      body: <>One press for all of them, undone together too: {rows.map((row) => row.itemName).join(' · ')}.
+        {button.checkpoint === 'delivered' ? ' The customer is told each one arrived.' : ''}</>,
+      action: button.checkpoint === 'delivered' ? `📬 Mark ${rows.length} delivered` : `✓ ${button.label} · ${rows.length} orders`,
+    })) return;
+    if (sending && owed > 0 && !opts.shipment && !await confirmAsk({
+      title: `${formatMoney(owed, rows[0]!.currency)} is not paid yet`,
+      body: `Part of this box is still owed for. You can send it on trust: the buyer is told it is unpaid, and the orders stay open until they pay or you close them.`,
+      action: 'Dispatch anyway',
+    })) return;
+    setBusy(rows[0]!.id);
     setError(null);
+    const ids = rows.map((row) => row.id);
+    const items = rows.map((row) => ({ name: row.itemName, photoUrl: row.photoUrl }));
+    const pieces = pcs(pieceCount(rows));
     try {
-      await api.acceptOrder(row.id);
-      await load();
+      const result = await api.setBox(ids, button.checkpoint, true, {
+        pack: opts.pack, courier: opts.shipment?.courier, awb: opts.shipment?.awb,
+      });
+      playStepMovie({
+        kind: opts.pack ? 'packed' : movieKindFor(button.checkpoint, button.step || button.label),
+        title: opts.pack ? `Packed in one box` : sending ? 'Box dispatched' : button.checkpoint === 'delivered' ? 'Box delivered' : stepTitle(button.checkpoint, button.step || button.label),
+        sub: sending && opts.shipment?.awb ? `${rows.length} orders · AWB ${opts.shipment.awb}` : `${rows.length} orders · ${pieces}`,
+        items,
+      });
+      const undo = result.undo;
+      if (undo) {
+        offerUndo({
+          label: `${rows[0]!.buyer.name}'s box: ${opts.pack ? 'packed' : button.label}`,
+          until: undo.until,
+          undo: async () => { await api.setBox(ids, button.checkpoint, false, { pack: opts.pack, undoOf: undo.id }); },
+          onUndone: () => void refresh(ids),
+          onSettled: () => void refresh(ids),
+        });
+      }
+      await refresh(ids);
     } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : 'Could not accept that.');
+      setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
+      await load();
     } finally {
       setBusy(null);
     }
-  }
-
-  /* Every order waiting on a yes, said yes to in one go: a Monday morning
-     after a weekend drop is thirty taps otherwise. One request per order so
-     one refused (sold out since, cancelled by the buyer) is named and the rest
-     still go through. */
-  async function acceptAll(rows: SaleRow[]) {
-    if (rows.length === 0) return;
-    if (!await confirmAsk({
-      title: `Accept ${rows.length} orders?`,
-      body: `Each buyer is told their order is accepted, the same as pressing Accept on each one.`,
-      action: `Accept all ${rows.length}`,
-    })) return;
-    await answerMany(rows, 'accept', 'accepted');
   }
 
   /* Several claimed payments confirmed at once - for the seller who has just
@@ -2260,7 +2654,7 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
 
   /* One request for the lot of them; one refused (sold out since, cancelled
      by the buyer) is named and the rest still go through. */
-  async function answerMany(rows: SaleRow[], action: 'accept' | 'received', done: string) {
+  async function answerMany(rows: SaleRow[], action: 'received', done: string) {
     setBusy(rows[0]!.id);
     setError(null);
     setNotice(null);
@@ -2277,11 +2671,16 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
     setBusy(null);
   }
 
-  /* Confirming that a claimed payment arrived is the same one-tap shape as
-     Accept: nothing left to say, so nothing here should make the seller open
-     the order to say it. Denying still needs a reason, so that opens its own
-     small dialog rather than firing straight away. */
+  /* Confirming that a claimed payment arrived needs nothing typed, so it is
+     done from the row - but it cannot be taken back, so it asks once first.
+     Denying still needs a reason, so that opens its own small dialog. */
   async function settleReceived(row: SaleRow) {
+    const sure = await confirm({
+      title: row.claim?.amountMinor ? `Is ${formatMoney(row.claim.amountMinor)} in your account?` : 'Did this payment arrive?',
+      body: `Check your bank or UPI app first. Confirming tells ${row.buyer.name} you were paid and moves the order on to shipping - it cannot be undone.`,
+      action: 'Yes, I received it',
+    });
+    if (!sure) return;
     setBusy(row.id);
     setError(null);
     try {
@@ -2310,6 +2709,11 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
      orders - a completed or cancelled one needs nothing answered and rides
      no lot search. */
   const toAnswer = scoped.filter((row) => needsAnswer.has(row.id));
+  /* Paid (or taken on trust) and not sent yet: nothing to answer, but still
+     the shop's move - so an empty "To answer" never reads as nothing to do. */
+  const toShip = scoped.filter((row) => !needsAnswer.has(row.id) && !row.dispatchedAt
+    && row.status !== 'shipped' && row.status !== 'delivered'
+    && (row.paymentStatus === 'paid' || row.paymentStatus === 'partially_paid' || row.accepted));
   const withoutLot = scoped.filter((row) => row.awaitingLot);
   /* "No lot" means nothing inside a lot, where every order has one. */
   /* Inside a lot "To answer" only shows while something needs answering, so
@@ -2325,10 +2729,22 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
   const isOpen = (customer: CustomerGroup) =>
     openOverride[customer.key] ?? (allOpen || customer.rows.some((row) => row.id === focusOrder));
   const everyOpen = customers ? customers.every(isOpen) : true;
+  /* Off a lot: newest first with each pre-order kept together, or grouped by
+     lot or by customer. The choice lives in the URL with the other filters. */
+  const grouping: Grouping | null = lotId ? null
+    : (['lot', 'customer'] as const).find((entry) => entry === params.get('group')) ?? 'recent';
+  const laid = grouping ? groupOrders(shown, grouping) : null;
+  const groupIsOpen = (group: OrderGroupOf) => openOverride[group.key] ?? group.rows.some((row) => row.id === focusOrder);
 
+  /* How many open orders share each box, so a boxed order's card defers to its box. */
+  const boxSizes = new Map<string, number>();
+  for (const row of shown) {
+    if (row.parcelId && !isDelivered(row) && !isClosed(row)) boxSizes.set(row.parcelId, (boxSizes.get(row.parcelId) ?? 0) + 1);
+  }
   const card = (row: SaleRow, index: number) => (
     <OrderRow
       key={row.id}
+      boxOf={row.parcelId && !isDelivered(row) ? boxSizes.get(row.parcelId) ?? 0 : 0}
       index={index}
       row={row}
       store={store}
@@ -2337,17 +2753,15 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
       glowing={glowing === row.id}
       busy={busy === row.id}
       needsAnswer={needsAnswer.has(row.id)}
-      onPress={(button, on, shipment) => void press(row, button, on, undefined, shipment)}
+      onPress={(button, on, shipment, asked) => void press(row, button, on, undefined, shipment, asked)}
+      togetherOf={(key) => togetherOf(row, key)}
       onPhotos={(photos) => setData((current) => current && {
         ...current,
         orders: current.orders.map((entry) => (entry.id === row.id ? { ...entry, photos } : entry)),
       })}
-      onLotTracking={() => (onTracking
-        ? onTracking()
-        : navigate(`${base}?tab=lots&lot=${encodeURIComponent(row.lotId ?? '')}&view=tracking`))}
-      onFile={() => setFiling(row)}
+      onLotTracking={() => (row.lotId ? setMovingLot(row.lotId) : onTracking?.())}
+      onFile={() => setFiling([row])}
       onReject={() => setRejecting(row)}
-      onAccept={() => void accept(row)}
       onCancel={() => setCancelling(row)}
       onSettleReceived={() => void settleReceived(row)}
       onSettleDenied={() => setDenyingClaim(row)}
@@ -2372,9 +2786,14 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
   }
 
   return (
+    <CustomerShop.Provider value={store.ownerId}>
     <div className="stack">
+      {confirmDialog}
       {error && <ErrorNotice message={error} />}
       {notice && <p className="notice notice--ok" role="status">{notice}</p>}
+
+      {/* Waitlist requests first: people waiting to hear from the shop. */}
+      {!lotId && <WaitlistRequests store={store} onChanged={() => void load()} />}
 
       {lotId && <LotPulse rows={book} />}
 
@@ -2450,24 +2869,28 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
               }, { replace: true })}
               tabs={tabs.filter((tab) => tab.id === 'all' || tab.id === view || (tab.count ?? 0) > 0)} />
           </div>
+          <div className="ogroup" role="group" aria-label="Group orders">
+            <span className="ogroup__label">Group</span>
+            {GROUPINGS.map((entry) => (
+              <button key={entry.id} type="button" className={`ogroup__opt${grouping === entry.id ? ' is-on' : ''}`}
+                aria-pressed={grouping === entry.id} title={entry.hint}
+                onClick={() => setParams((current) => {
+                  const copy = new URLSearchParams(current);
+                  if (entry.id === 'recent') copy.delete('group'); else copy.set('group', entry.id);
+                  return copy;
+                }, { replace: true })}>
+                {entry.label}
+              </button>
+            ))}
+          </div>
           </>
         );
       })()}
 
       {statusFilter === 'active' && chip === 'answer' && (() => {
-        const acceptable = shown.filter((row) => row.canAccept);
-        const claimed = shown.filter((row) => !row.canAccept && row.paymentStatus === 'claimed' && row.claim);
-        return acceptable.length > 1 || claimed.length > 1 ? (
+        const claimed = shown.filter((row) => row.paymentStatus === 'claimed' && row.claim);
+        return claimed.length > 1 ? (
           <div className="bulkbar" role="group" aria-label="Answer several orders">
-            {acceptable.length > 1 && (
-              <>
-                <span><b>{acceptable.length}</b> waiting for your yes</span>
-                <button type="button" className="btn btn--sm" disabled={busy !== null}
-                  onClick={() => void acceptAll(acceptable)}>
-                  <Icon name="check" size={14} /> Accept all {acceptable.length}
-                </button>
-              </>
-            )}
             {claimed.length > 1 && (
               <>
                 <span><b>{claimed.length}</b> payments to confirm</span>
@@ -2485,7 +2908,7 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
         <div className="oempty">
           <span className="oempty__icon" aria-hidden="true">
             {statusFilter === 'completed' ? '📬' : statusFilter === 'closed' ? '🕊️'
-              : chip === 'answer' ? '🎉' : chip === 'nolot' ? '✅' : '🛍️'}
+              : chip === 'answer' ? (toShip.length > 0 ? '📦' : '🎉') : chip === 'nolot' ? '✅' : '🛍️'}
           </span>
           <b className="oempty__title">
             {statusFilter === 'completed'
@@ -2494,18 +2917,21 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
                 ? 'Nothing cancelled or turned down'
                 : words.length > 0 ? 'No order matches that'
                 : chip === 'answer'
-                  ? 'All caught up!'
+                  ? (toShip.length > 0 ? 'No payments or orders to answer' : 'All caught up!')
                   : chip === 'nolot' ? 'Every order is in a lot'
                     : chip === 'unpaid' ? 'Nothing waiting to be paid' : chip === 'moving' ? 'Nothing on the way' : 'No active orders right now'}
           </b>
           <span className="faint">
             {statusFilter === 'completed'
-              ? 'Orders land here once they reach the customer.'
+              ? 'Orders land here once the customer confirms they arrived, or the time to say so runs out.'
               : statusFilter === 'closed'
                 ? 'Good news — every order is still going.'
                 : words.length > 0 ? 'Try a buyer’s name, an item, or part of the order number.'
                 : chip === 'answer'
-                  ? 'Nothing is waiting on you.'
+                  ? (toShip.length > 0
+                    ? <>But {toShip.length === 1 ? '1 order is' : `${toShip.length} orders are`} still waiting to be shipped.{' '}
+                      <button type="button" className="linkbtn" onClick={() => setFilter('all')}>See {toShip.length === 1 ? 'it' : 'them'}</button></>
+                    : 'Nothing is waiting on you.')
                   : chip === 'nolot' ? 'Nothing is waiting to be filed.'
                     : chip === 'unpaid' ? 'Every active order is paid for.' : chip === 'moving' ? 'Dispatched orders show here until they are delivered.'
                       : 'New orders show up here the moment someone buys.'}
@@ -2525,10 +2951,33 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
               open={isOpen(customer)} needsAnswer={needsAnswer}
               busy={busy !== null} working={customer.rows.some((row) => row.id === busy)}
               onReady={(ids, on) => void markReady(customer.rows.filter((row) => ids.includes(row.id)), on)}
+              onBox={(rows, button, opts) => void pressBox(rows, button, opts)}
+              onLotTracking={() => (lotId ? setMovingLot(lotId) : onTracking?.())}
+              onCrew={onCrew}
               onToggle={(open) => setOpenOverride((current) => ({ ...current, [customer.key]: open }))}>
               {customer.rows.map((row, index) => card(row, customer.start + index))}
             </CustomerOrders>
           ))}
+        </div>
+      ) : laid ? (
+        <div className="orows">
+          {(() => {
+            /* Cards keep counting through the groups, for the stagger. */
+            let at = 0;
+            return laid.map((entry) => {
+              if (entry.kind === 'row') return card(entry.row, at++);
+              const start = at;
+              at += entry.rows.length;
+              return (
+                <OrderGroup key={entry.key} group={entry} open={groupIsOpen(entry)} needsAnswer={needsAnswer}
+                  busy={busy !== null}
+                  onToggle={(open) => setOpenOverride((current) => ({ ...current, [entry.key]: open }))}
+                  onFile={(rows) => setFiling(rows)}>
+                  {entry.rows.map((row, index) => card(row, start + index))}
+                </OrderGroup>
+              );
+            });
+          })()}
         </div>
       ) : (
         <div className="orows">
@@ -2541,6 +2990,11 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
           {/* The count is the shop's, so a lot's own list does not quote it. */}
           {lotId ? 'Show older orders' : `Show ${data.olderCount} older ${data.olderCount === 1 ? 'order' : 'orders'}`}
         </button>
+      )}
+
+      {movingLot && (
+        <LotMoveDialog lotId={movingLot} onClose={() => setMovingLot(null)}
+          onMoved={async () => { await load(); onChanged?.(); }} />
       )}
 
       {rejecting && (
@@ -2569,20 +3023,21 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
 
       {receiving && (
         <ReceivedDialog itemName={receiving.row.itemName} busy={busy === receiving.row.id}
-          onLot={() => { setFiling(receiving.row); setReceiving(null); }}
-          onPick={(label) => void press(receiving.row, { ...receiving.button, label }, true, label)}
+          photo={receivedPhoto} onPhoto={setReceivedPhoto} showTo={receivedShowTo} onShowTo={setReceivedShowTo}
+          onConfirm={() => void press(receiving.row, receiving.button, true)}
           onClose={() => setReceiving(null)} />
       )}
 
       {filing && (
         <FileIntoLot
-          row={filing}
+          rows={filing}
           store={store}
           onClose={() => setFiling(null)}
-          onDone={(said) => { const id = filing.id; setFiling(null); setNotice(said); void refresh([id]); }}
+          onDone={(said) => { const ids = filing.map((row) => row.id); setFiling(null); setNotice(said); void refresh(ids); }}
         />
       )}
     </div>
+    </CustomerShop.Provider>
   );
 }
 
@@ -2591,6 +3046,86 @@ export function Orders({ store, lotId, onChanged, onTracking }: {
  * money still out, how far along the route the orders have got step by step,
  * and which couriers took the ones already sent.
  */
+/**
+ * Every pre-order waitlist in the shop that needs the seller, on the Orders
+ * tab: accept someone and they are asked to pay right away; reject them and
+ * they are let go. An accepted buyer who has not paid can be rejected too,
+ * so the place goes to the next one. Once bookings close the seller has a
+ * week to decide, and the date is said.
+ */
+function WaitlistRequests({ store, onChanged }: { store: StoreAccess; onChanged?: () => void }) {
+  const [groups, setGroups] = useState<ShopWaitlistGroup[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    try {
+      setGroups((await api.waitlistRequests(store.ownerId)).groups);
+    } catch {
+      setGroups([]);
+    }
+  }, [store.ownerId]);
+  useEffect(() => { void load(); }, [load]);
+
+  async function decide(listingId: string, decision: WaitlistDecision) {
+    setBusy(decision.entryId);
+    setProblem(null);
+    try {
+      await api.decidePreOrder(listingId, decision);
+      await load();
+      onChanged?.();
+    } catch (err) {
+      setProblem(err instanceof ApiRequestError ? err.message : 'Could not do that.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (!groups || groups.length === 0) return null;
+  const waiting = groups.reduce((sum, group) => sum + group.waiting.length, 0);
+
+  return (
+    <section className="wlreq" aria-label="Waitlist requests">
+      <header className="wlreq__head">
+        <span className="wlreq__icon" aria-hidden="true">⏳</span>
+        <span>
+          <b>Waitlist requests</b>
+          <small>{waiting > 0 ? `${waiting} waiting for you to accept or reject` : 'Accepted buyers still to pay'}</small>
+        </span>
+      </header>
+      {problem && <p className="notice notice--error">{problem}</p>}
+      {groups.map((group) => (
+        <div key={group.listingId} className="wlreq__group">
+          <Link to={`/listing/${group.listingId}`} className="wlreq__item">
+            <Thumb seed={group.listingId} label={group.title} photo={group.photo ? { url: group.photo } : null} />
+            <span>
+              <b>{group.title}</b>
+              {group.decideBy
+                ? <small className="wlreq__due">Bookings closed · by {formatDate(group.decideBy)} anyone not accepted and paid is rejected automatically</small>
+                : <small className="faint">{formatMoney(group.priceMinor, group.currency)} · pre-order</small>}
+            </span>
+          </Link>
+          {[...group.accepted, ...group.waiting].map((entry) => (
+            <div key={entry.id} className={`wlreq__row${entry.acceptedAt ? ' is-accepted' : ''}`}>
+              <span className="wlreq__who">
+                <b>{entry.ref.name}</b>
+                <small className="faint">
+                  {entry.acceptedAt
+                    ? 'Accepted · waiting for their payment'
+                    : `joined ${timeAgo(entry.joinedAt)}`}
+                </small>
+              </span>
+              <WaitlistDecide entry={entry} name={`${entry.ref.name} for ${group.title}`} busy={busy !== null}
+                standardPay={waitlistPayLabel(group.waitlistPayHours).toLowerCase()}
+                onDecide={(decision) => void decide(group.listingId, decision)}
+                message={{ item: group.title, listingId: group.listingId, as: store.handle ?? null }} />
+            </div>
+          ))}
+        </div>
+      ))}
+    </section>
+  );
+}
+
 function LotPulse({ rows }: { rows: readonly SaleRow[] }) {
   const live = rows.filter((row) => !isClosed(row));
   const people = new Set(live.map(customerKey)).size;
@@ -2604,8 +3139,12 @@ function LotPulse({ rows }: { rows: readonly SaleRow[] }) {
   const template = live.find((row) => row.serial && row.serial.length > 0)?.serial ?? [];
   const steps = template.flatMap((button, index) => button.kind === 'lot' ? [] : [{
     label: button.label,
+    index,
     done: live.filter((row) => row.serial?.[index]?.done).length,
   }]);
+  /** The step whose who's-there-and-who-isn't is open. */
+  const [shown, setShown] = useState<number | null>(null);
+  const shownStep = steps.find((step) => step.index === shown) ?? null;
 
   const couriers = new Map<string, number>();
   for (const row of live) {
@@ -2615,35 +3154,68 @@ function LotPulse({ rows }: { rows: readonly SaleRow[] }) {
 
   return (
     <section className="lpulse lpulse--slim" aria-label="This lot at a glance">
-      {/* Who and how many on one line, then the money the same way an order card says it. */}
-      <div className="lpulse__sum">
-        <span><b>{people}</b> {people === 1 ? 'customer' : 'customers'}</span>
-        <span><b>{live.length}</b> {live.length === 1 ? 'order' : 'orders'}</span>
-        {pendingCount > 0 && <span className="is-due"><b>{pendingCount}</b> owe money</span>}
-      </div>
-      <MoneyLine due={pendingCount > 0}
-        share={(() => {
-          const total = live.reduce((acc, row) => acc + row.totalMinor, 0);
-          const paid = live.reduce((acc, row) => acc + Math.min(row.paidMinor, row.totalMinor), 0);
-          return total > 0 ? Math.min(100, Math.round((paid / total) * 100)) : 0;
-        })()}
-        total={money((row) => row.totalMinor)}
-        paid={money((row) => Math.min(row.paidMinor, row.totalMinor))}
-        balance={money((row) => row.outstandingMinor)} />
+      {/* Money first, as three tiles: what it comes to, what is in, and - the
+          one that needs chasing - what is still owed, bigger and in amber. */}
+      {(() => {
+        const totalMinor = live.reduce((acc, row) => acc + row.totalMinor, 0);
+        const paidMinor = live.reduce((acc, row) => acc + Math.min(row.paidMinor, row.totalMinor), 0);
+        const share = totalMinor > 0 ? Math.min(100, Math.round((paidMinor / totalMinor) * 100)) : 0;
+        return (
+          <>
+          {/* Who and how much, as three small blocks; items opens the list. */}
+          <div className="lpulse__counts">
+            <span className="lpulse__count" style={{ '--i': 0 } as CSSProperties}><b>{people}</b>{people === 1 ? 'customer' : 'customers'}</span>
+            <span className="lpulse__count" style={{ '--i': 1 } as CSSProperties}><b>{live.length}</b>{live.length === 1 ? 'order' : 'orders'}</span>
+            {live.length > 0 && (
+              <span className="lpulse__count lpulse__itemcount" style={{ '--i': 2 } as CSSProperties}>
+                <PieceCount rows={live} title={live[0]?.lotName || 'This lot'} />
+              </span>
+            )}
+          </div>
+          <div className="lpulse__money">
+            <div className="lpulse__tile" style={{ '--i': 0 } as CSSProperties}>
+              <small>Total</small>
+              <b>{money((row) => row.totalMinor)}</b>
+              <span>Order value</span>
+            </div>
+            <div className="lpulse__tile lpulse__tile--paid" style={{ '--i': 1, '--fill': `${share}%` } as CSSProperties}>
+              <small>Paid</small>
+              <b>{money((row) => Math.min(row.paidMinor, row.totalMinor))}</b>
+              <span>{share}% collected</span>
+            </div>
+            <div className={`lpulse__tile lpulse__tile--${pendingCount > 0 ? 'due' : 'clear'}`} style={{ '--i': 2 } as CSSProperties}>
+              <small>{pendingCount > 0 ? 'To collect' : 'Balance'}</small>
+              <b>{money((row) => row.outstandingMinor)}</b>
+              <span>{pendingCount > 0 ? `${pendingCount} ${pendingCount === 1 ? 'order owes' : 'orders owe'}` : 'All paid ✓'}</span>
+            </div>
+          </div>
+          </>
+        );
+      })()}
 
       {steps.length > 0 && live.length > 0 && (
-        <ol className="lpulse__strip" aria-label="Orders at each step">
-          {steps.map((step, index) => {
-            const state = step.done === live.length ? 'all' : step.done > 0 ? 'some' : 'none';
-            return (
-              <li key={index} className={`lpulse__chip lpulse__chip--${state}`}
-                title={`${step.label}: ${step.done} of ${live.length} orders`}>
-                <span className="lpulse__chipname">{step.label}</span>
-                <b>{state === 'all' ? '✓' : `${step.done}/${live.length}`}</b>
-              </li>
-            );
-          })}
-        </ol>
+        <div className="lpulse__progress">
+          <small className="lpulse__head">Orders done at each step</small>
+          <ol className="lpulse__strip" aria-label="Orders at each step">
+            {steps.map((step, index) => {
+              const state = step.done === live.length ? 'all' : step.done > 0 ? 'some' : 'none';
+              return (
+                <li key={index}>
+                  <button type="button" className={`lpulse__chip lpulse__chip--${state}`}
+                    aria-haspopup="dialog" aria-label={`${step.label}: ${step.done} of ${live.length} orders. See who`}
+                    onClick={() => setShown(step.index)}>
+                    <span className="lpulse__chipname">{step.label}</span>
+                    <b>{state === 'all' ? '✓' : `${step.done}/${live.length}`}</b>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      )}
+      {shownStep && (
+        <StepWhoDialog label={shownStep.label} rows={live}
+          isDone={(row) => Boolean(row.serial?.[shownStep.index]?.done)} onClose={() => setShown(null)} />
       )}
 
       {couriers.size > 0 && (
@@ -2652,6 +3224,223 @@ function LotPulse({ rows }: { rows: readonly SaleRow[] }) {
           {[...couriers].sort((a, b) => b[1] - a[1]).map(([name, count]) => (
             <span key={name} className="lpulse__courier">🚚 {name} <b>{count}</b></span>
           ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * One step of the lot's route, opened from its chip: whose orders have
+ * reached it and whose have not, each side grouped by customer.
+ */
+function StepWhoDialog({ label, rows, isDone, onClose }: {
+  label: string;
+  rows: readonly SaleRow[];
+  isDone: (row: SaleRow) => boolean;
+  onClose: () => void;
+}) {
+  const reached = byCustomer(rows.filter(isDone));
+  const waiting = byCustomer(rows.filter((row) => !isDone(row)));
+  const count = (groups: CustomerGroup[]) => groups.reduce((sum, group) => sum + group.rows.length, 0);
+  const side = (title: string, tone: 'ok' | 'wait', groups: CustomerGroup[]) => (
+    <section className={`stepwho__side stepwho__side--${tone}`}>
+      <h3 className="stepwho__head">
+        <span aria-hidden="true">{tone === 'ok' ? '✓' : '…'}</span> {title}
+        <b>{count(groups)} {count(groups) === 1 ? 'order' : 'orders'}</b>
+      </h3>
+      {groups.length === 0
+        ? <p className="stepwho__none">{tone === 'ok' ? 'Nobody yet.' : 'Everyone is here.'}</p>
+        : <ItemsByBuyer rows={groups.flatMap((group) => group.rows)} />}
+    </section>
+  );
+  return (
+    <Modal title={label} layout="panel" onClose={onClose}>
+      <div className="stepwho">
+        {side('Reached', 'ok', reached)}
+        {side('Not yet', 'wait', waiting)}
+      </div>
+    </Modal>
+  );
+}
+
+/* ── Grouping the Orders list ───────────────────────────────────────────── */
+
+/** How the Orders list is laid out, off a lot. */
+type Grouping = 'recent' | 'lot' | 'customer';
+
+const GROUPINGS: { id: Grouping; label: string; hint: string }[] = [
+  { id: 'recent', label: 'Newest', hint: 'Newest first, each pre-order kept together' },
+  { id: 'lot', label: 'By lot', hint: 'One group per lot, and the orders in none' },
+  { id: 'customer', label: 'By customer', hint: 'One group per customer' },
+];
+
+/** A group of orders on the list: one pre-order, one lot, the ones in no lot, or one customer. */
+interface OrderGroupOf {
+  kind: 'group';
+  key: string;
+  type: 'preorder' | 'lot' | 'nolot' | 'inhand' | 'customer';
+  title: string;
+  rows: SaleRow[];
+  lotId: string | null;
+  buyer: PartyRef | null;
+}
+
+/** What the list draws, top to bottom: an order on its own, or a group of them. */
+type Laid = { kind: 'row'; row: SaleRow } | OrderGroupOf;
+
+/** Every group an order could sit in, so the one it is in opens when it is asked for. */
+function groupKeysOf(row: SaleRow): string[] {
+  return [
+    `grp-pre-${row.listingId}`,
+    row.lotId ? `grp-lot-${row.lotId}` : row.inHand ? 'grp-inhand' : 'grp-nolot',
+    `grp-buyer-${customerKey(row)}`,
+  ];
+}
+
+/**
+ * The list laid out newest first. Grouped, each group sits where its newest
+ * order would, and its orders keep their newest-first order inside it.
+ *
+ * - recent: every order on its own, except a pre-order's, which go together
+ *   so a pre-order reads (and can be put in a lot) as the one thing it is.
+ * - lot: one group per lot; the orders in no lot first, as the ones that need
+ *   filing, then the in-hand ones that never need a lot.
+ * - customer: one group per buyer.
+ */
+function groupOrders(rows: readonly SaleRow[], grouping: Grouping): Laid[] {
+  const newest = [...rows].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  const out: Laid[] = [];
+  const groups = new Map<string, OrderGroupOf>();
+  const into = (row: SaleRow, key: string, make: () => Omit<OrderGroupOf, 'kind' | 'key' | 'rows'>) => {
+    let group = groups.get(key);
+    if (!group) {
+      group = { kind: 'group', key, rows: [], ...make() };
+      groups.set(key, group);
+      out.push(group);
+    }
+    group.rows.push(row);
+  };
+  for (const row of newest) {
+    if (grouping === 'recent') {
+      if (row.preOrder) into(row, `grp-pre-${row.listingId}`, () => ({ type: 'preorder', title: row.itemName, lotId: null, buyer: null }));
+      else out.push({ kind: 'row', row });
+    } else if (grouping === 'lot') {
+      if (row.lotId) into(row, `grp-lot-${row.lotId}`, () => ({ type: 'lot', title: lotTag(row), lotId: row.lotId, buyer: null }));
+      else if (row.inHand) into(row, 'grp-inhand', () => ({ type: 'inhand', title: 'In hand · no lot needed', lotId: null, buyer: null }));
+      else into(row, 'grp-nolot', () => ({ type: 'nolot', title: 'Not in a lot', lotId: null, buyer: null }));
+    } else {
+      into(row, `grp-buyer-${customerKey(row)}`, () => ({ type: 'customer', title: row.buyer.name, lotId: null, buyer: row.buyer }));
+    }
+  }
+  if (grouping === 'lot') {
+    const rank = (entry: Laid) => (entry.kind === 'group' && entry.type === 'nolot' ? 0 : entry.kind === 'group' && entry.type === 'inhand' ? 1 : 2);
+    out.sort((a, b) => rank(a) - rank(b));
+  }
+  return out;
+}
+
+const GROUP_ICONS: Record<OrderGroupOf['type'], string> = {
+  preorder: '⏳', lot: '📦', nolot: '!', inhand: '🏠', customer: '',
+};
+
+/**
+ * One group on the Orders list, shaped like a lot's customer: a head with
+ * what the group is, how many orders and what is still owed, folding to one
+ * line of its orders. A pre-order, or the orders in no lot, can go into a lot
+ * from the head in one go.
+ */
+function OrderGroup({ group, open, needsAnswer, busy, onToggle, onFile, children }: {
+  group: OrderGroupOf;
+  open: boolean;
+  needsAnswer: ReadonlySet<string>;
+  busy: boolean;
+  onToggle: (open: boolean) => void;
+  /** Put these orders into a lot together. */
+  onFile: (rows: SaleRow[]) => void;
+  children: ReactNode;
+}) {
+  const base = useShopBase();
+  const { rows, type } = group;
+  const live = rows.filter((row) => !isClosed(row));
+  const currency = rows[0]?.currency;
+  const owing = live.filter((row) => row.outstandingMinor > 0);
+  const paid = live.reduce((acc, row) => acc + Math.min(row.paidMinor, row.totalMinor), 0);
+  const tone = live.length === 0 ? 'quiet' : owing.length > 0 ? (paid > 0 ? 'purple' : 'warn') : 'ok';
+  /* The ones a lot could still take: live, imported, and in none yet. */
+  const fileable = live.filter((row) => !row.lotId && !row.inHand);
+  const canFile = fileable.length > 0 && (type === 'preorder' || type === 'nolot');
+  /* A pre-order whose orders all ride one lot names it. */
+  const lots = new Set(live.map((row) => row.lotId));
+  const sharedLot = type === 'preorder' && lots.size === 1 && live[0]?.lotId ? live[0] : null;
+  const panelId = `ogrp-${group.key.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+
+  return (
+    <section className={`ocust ocust--${tone} ogrp ogrp--${type}${open ? ' is-open' : ' is-folded'}`}>
+      <header className={`ocust__head${open ? '' : ' ocust__head--slim'}${type === 'customer' ? '' : ' ogrp__head--icon'}`}>
+        <button type="button" className="ocust__fold" aria-expanded={open} aria-controls={panelId}
+          aria-label={`${open ? 'Collapse' : 'Expand'} ${group.title}`}
+          onClick={() => onToggle(!open)}>
+          <Icon name={open ? 'down' : 'right'} size={16} />
+        </button>
+        {type === 'customer'
+          ? (open && <Avatar name={group.title} size={32} />)
+          : <span className={`ogrp__icon ogrp__icon--${type}`} aria-hidden="true">{GROUP_ICONS[type]}</span>}
+        <div className="ocust__who">
+          {/* The two groups that are not just a heading wear their own label. */}
+          {type === 'preorder' && <span className="ogrp__eyebrow ogrp__eyebrow--preorder">Pre-order</span>}
+          {type === 'nolot' && <span className="ogrp__eyebrow ogrp__eyebrow--nolot">Needs a lot</span>}
+          {type === 'lot' && group.lotId
+            ? <Link to={`${base}?tab=lots&lot=${encodeURIComponent(group.lotId)}`} className="ocust__name">{group.title}</Link>
+            : type === 'customer' && group.buyer
+              ? <BuyerName buyer={{ ...group.buyer, name: group.title }} buyerId={rows[0]?.buyerId} className="ocust__name"
+                  shipTo={[...rows].reverse().find((row) => row.shipTo)?.shipTo ?? null} />
+              : <span className="ocust__name">{group.title}</span>}
+          <span className="ocust__meta">
+            {live.length} {live.length === 1 ? 'order' : 'orders'}
+            {live.length > 0 && <> · <PieceCount rows={live} title={group.title} /></>}
+            {rows.length !== live.length && ` · ${rows.length - live.length} cancelled`}
+            {type === 'lot' && rows[0]?.lotStep && <> · {rows[0].lotStep}</>}
+            {sharedLot && <> · {lotTag(sharedLot)}</>}
+            {type === 'preorder' && !sharedLot && fileable.length > 0 && fileable.length < live.length && <> · {fileable.length} not in a lot</>}
+          </span>
+        </div>
+        <div className="ocust__total">
+          <span className={`badge badge--${tone === 'quiet' ? 'accent' : tone}`}>
+            {live.length === 0 ? 'Nothing owed'
+              : owing.length > 0 ? `${formatTotals(owing.map((row) => ({ amountMinor: row.outstandingMinor, currency: row.currency })), currency)} due`
+                : 'Paid'}
+          </span>
+          {canFile && (
+            <button type="button" className="ogrp__file" disabled={busy} onClick={() => onFile(fileable)}>
+              📦 {fileable.length === 1 ? 'Add to a lot' : `Add all ${fileable.length} to a lot`}
+            </button>
+          )}
+        </div>
+      </header>
+
+      {!open && (
+        <div className="ocust__line" onClick={() => onToggle(true)}>
+          {rows.map((row) => {
+            const { tone: rowTone, label } = orderTone(row, needsAnswer.has(row.id));
+            /* A customer's group names the item; every other group the buyer. */
+            const name = type === 'customer' ? row.itemName : row.buyer.name;
+            const step = shortStep(row);
+            return (
+              <span key={row.id} className={`ocust__chip ocust__chip--${rowTone}`}
+                title={`${row.itemName} · ${row.buyer.name} · ${step} · ${label}`}>
+                <i aria-hidden="true" />
+                <span className="ocust__chipname">{name}</span>
+                <span className="ocust__chipstep">{step}</span>
+              </span>
+            );
+          })}
+        </div>
+      )}
+
+      {open && (
+        <div id={panelId} className="ocust__body">
+          <div className="orows">{children}</div>
         </div>
       )}
     </section>
@@ -2715,9 +3504,9 @@ function byCustomer(rows: readonly SaleRow[]): CustomerGroup[] {
  */
 function shortStep(row: SaleRow): string {
   if (isClosed(row)) return ORDER_STATE_LABELS.closed;
+  if (awaitingBuyer(row)) return 'Delivered · buyer to confirm';
   if (isCompleted(row)) return 'Delivered';
   if (row.done) return row.done.label;
-  if (row.bookingOnly && !row.accepted) return 'Booked';
   return 'Not started';
 }
 
@@ -2733,11 +3522,160 @@ function shortStep(row: SaleRow): string {
  */
 /** The orders a ready press can still mean something for: live, and not gone out yet. */
 function readyable(rows: readonly SaleRow[]): SaleRow[] {
-  return rows.filter((row) => !isClosed(row) && !isCompleted(row) && !row.dispatchedAt && !row.inHand
-    && !(row.bookingOnly && !row.accepted));
+  return rows.filter((row) => !isClosed(row) && !isDelivered(row) && !row.dispatchedAt && !row.inHand && !row.canReject);
 }
 
-function CustomerOrders({ customer, shopName, open, needsAnswer, onToggle, busy, working = false, onReady, children }: {
+/** A live order in a lot whose next stop is the lot's move, pressed once for the whole crate. */
+function travelsWithLot(row: SaleRow): boolean {
+  return !isClosed(row) && !row.canReject && nextStopIsLot(row.serial);
+}
+
+/** The money still owed on each order, for the payment-pending alert. */
+function owedLines(rows: readonly SaleRow[]): OwedLine[] {
+  return rows.map((row) => ({ itemName: row.itemName, owedMinor: Math.max(0, row.outstandingMinor), currency: row.currency }));
+}
+
+/** An order still to go out: open, taken on, not dispatched. */
+function stillToGo(row: SaleRow): boolean {
+  return !isClosed(row) && !isDelivered(row) && !row.canReject && !row.dispatchedAt && row.status !== 'delivered';
+}
+
+/**
+ * What one press can do for a customer's orders as one box: pack the ones
+ * waiting to be packed into a single box, move a packed box on - Dispatch
+ * box, on one AWB, then Delivered - and, for orders packed one by one, send
+ * or deliver them together. Null when there is nothing a box press would add.
+ */
+function boxPlan(rows: readonly SaleRow[]) {
+  const open = rows.filter(stillToGo);
+  /* Still on its way: not delivered yet, whether sent or not. */
+  const live = rows.filter((row) => !isClosed(row) && !isDelivered(row) && !row.canReject && row.status !== 'delivered');
+  const next = (row: SaleRow) => nextItemButton(row.serial);
+  /* The packed box: its live orders, and the press they all wait on - up to Delivered. */
+  const parcels = new Map<string, SaleRow[]>();
+  for (const row of live) if (row.parcelId) parcels.set(row.parcelId, [...(parcels.get(row.parcelId) ?? []), row]);
+  const boxed = [...parcels.values()].sort((a, b) => b.length - a.length)[0] ?? [];
+  const boxKey = boxed.length >= 2 ? next(boxed[0]!)?.key ?? null : null;
+  const box = boxKey && boxed.every((row) => next(row)?.key === boxKey)
+    ? { rows: boxed, button: next(boxed[0]!)! }
+    : null;
+  /* Waiting to be packed, and not in a box yet. */
+  const toPack = open.filter((row) => !row.parcelId && isPackButton(next(row)));
+  const waiting = open.filter((row) => !row.parcelId && !toPack.includes(row));
+  const pack = toPack.length >= 2 ? { rows: toPack, button: next(toPack[0]!)!, waiting } : null;
+  /* Packed one by one, all ready for the courier: still one box, one AWB. */
+  const toSend = open.filter((row) => !row.parcelId && next(row)?.lastMile === 'dispatched');
+  const send = !pack && toSend.length >= 2 ? { rows: toSend, button: next(toSend[0]!)! } : null;
+  /* Sent one by one, all waiting on Delivered: one press for all of them. */
+  const toDeliver = live.filter((row) => !row.parcelId && next(row)?.lastMile === 'delivered');
+  const deliver = toDeliver.length >= 2 ? { rows: toDeliver, button: next(toDeliver[0]!)! } : null;
+  return box || pack || send || deliver ? { box, pack, send, deliver, open } : null;
+}
+
+/** The customer's box: Pack all, then Dispatch box, then Delivered - each one press for every order in it. */
+function BoxPanel({ rows, buyerName, busy, onBox }: {
+  rows: readonly SaleRow[];
+  buyerName: string;
+  busy: boolean;
+  onBox: (rows: SaleRow[], button: CardButton, opts?: { pack?: boolean; shipment?: Shipment }) => void;
+}) {
+  const [shipping, setShipping] = useState<{ rows: SaleRow[]; pack: boolean } | null>(null);
+  const plan = boxPlan(rows);
+  if (!plan) return null;
+  const { box, pack, send, deliver } = plan;
+  const asCard = (button: { key: string; label: string; step: string }): CardButton => ({ checkpoint: button.key, label: button.label, step: button.step });
+  const names = (list: readonly SaleRow[]) => list.map((row) => row.itemName).join(' · ');
+  const owedOn = (list: readonly SaleRow[], act: 'pack' | 'dispatch') => (
+    <OwedAlert act={act} who={buyerName} lines={owedLines(list)} />
+  );
+  /* Money still owed on a row's orders, from the packing stage on: shaking, beside its button. */
+  const due = (list: readonly SaleRow[]) => {
+    const owing = list.filter(dueFromPacking);
+    return owing.length > 0
+      ? <DueChip owedMinor={owing.reduce((sum, row) => sum + row.outstandingMinor, 0)} currency={owing[0]!.currency} many={owing.length} />
+      : null;
+  };
+  const goButton = (list: SaleRow[], icon: ReactNode, label: ReactNode, onClick: () => void) => (
+    <button type="button" className="obox__go" disabled={busy} onClick={onClick}>
+      <span className="obox__n" aria-hidden="true">{busy ? <Spinner size={15} label="Saving" /> : icon}</span>
+      <span className="obox__label">
+        {label}
+        <span className="obox__more"> · {list.length} orders · {pcs(pieceCount(list))}</span>
+      </span>
+    </button>
+  );
+  return (
+    <div className="obox">
+      {pack && (
+        <div className="obox__row">
+          <div className="obox__what">
+            <b>📦 One box for {buyerName}</b>
+            <span className="obox__sub">
+              {pack.rows.length === plan.open.length ? 'Every order' : `${pack.rows.length} of ${plan.open.length} orders`} packed together, sent on one AWB.
+              {pack.waiting.length > 0 && <> Not ready yet: {names(pack.waiting)}.</>}
+            </span>
+            {due(pack.rows)}
+          </div>
+          {goButton(pack.rows, nextItemNumber(pack.rows[0]!.serial) ?? '📦',
+            <>{pack.rows.length === plan.open.length ? 'Pack all' : 'Pack'} {pack.rows.length} orders</>,
+            () => onBox(pack.rows, asCard(pack.button), { pack: true }))}
+        </div>
+      )}
+      {box && (
+        <div className="obox__row obox__row--box">
+          <div className="obox__what">
+            <b>📦 {box.button.lastMile === 'delivered' ? 'Box sent' : 'Packed box'} · {box.rows.length} orders · {pcs(pieceCount(box.rows))}</b>
+            <span className="obox__sub">{names(box.rows)}</span>
+            {due(box.rows)}
+          </div>
+          {goButton(box.rows, nextItemNumber(box.rows[0]!.serial) ?? '📦',
+            box.button.lastMile === 'dispatched' ? 'Dispatch box' : box.button.lastMile === 'delivered' ? 'Mark box delivered' : `${box.button.label} · box`,
+            () => (box.button.lastMile === 'dispatched'
+              ? setShipping({ rows: box.rows, pack: false })
+              : onBox(box.rows, asCard(box.button))))}
+        </div>
+      )}
+      {send && (
+        <div className="obox__row obox__row--box">
+          <div className="obox__what">
+            <b>🚚 One parcel for {buyerName}</b>
+            <span className="obox__sub">{names(send.rows)} - all ready to go: send them in one box, on one AWB.</span>
+            {due(send.rows)}
+          </div>
+          {goButton(send.rows, '🚚', <>Dispatch {send.rows.length} orders together</>,
+            () => setShipping({ rows: send.rows, pack: true }))}
+        </div>
+      )}
+      {deliver && (
+        <div className="obox__row obox__row--box">
+          <div className="obox__what">
+            <b>📬 Delivered together to {buyerName}</b>
+            <span className="obox__sub">{names(deliver.rows)} - one press for all of them.</span>
+            {due(deliver.rows)}
+          </div>
+          {goButton(deliver.rows, '📬', <>Mark {deliver.rows.length} orders delivered</>,
+            () => onBox(deliver.rows, asCard(deliver.button)))}
+        </div>
+      )}
+      {shipping && (
+        <ShipDialog busy={busy} title="🚚 Dispatch the box" submit={`🚚 Dispatch ${shipping.rows.length} orders · ${pcs(pieceCount(shipping.rows))}`}
+          alert={owedOn(shipping.rows, 'dispatch')}
+          intro={<><b>{shipping.rows.length} orders · {pcs(pieceCount(shipping.rows))}</b> for <b>{buyerName}</b>, in one box. One AWB goes on every order in it.</>}
+          onClose={() => setShipping(null)}
+          onSave={(shipment) => {
+            const { rows: list, pack: packing } = shipping;
+            setShipping(null);
+            const button = packing ? send?.button : box?.button;
+            if (button) onBox(list, asCard(button), { shipment, pack: packing });
+          }} />
+      )}
+    </div>
+  );
+}
+
+function CustomerOrders({ customer, shopName, open, needsAnswer, onToggle, busy, working = false, onReady, onBox, onLotTracking, onCrew, children }: {
+  /** One press for the customer's box: Pack all, Dispatch box. */
+  onBox?: (rows: SaleRow[], button: CardButton, opts?: { pack?: boolean; shipment?: Shipment }) => void;
   customer: CustomerGroup;
   /** Printed at the top of the customer's packing slip. */
   shopName: string;
@@ -2749,10 +3687,20 @@ function CustomerOrders({ customer, shopName, open, needsAnswer, onToggle, busy,
   working?: boolean;
   /** Ready to dispatch, for the orders of theirs the seller ticked. */
   onReady: (ids: string[], on: boolean) => void;
+  /** The lot's Tracking, where the crate is moved. */
+  onLotTracking: () => void;
+  /** The lot's Crew, where a handler is added. */
+  onCrew?: () => void;
   children: ReactNode;
 }) {
   const { buyer, rows } = customer;
   const toGo = readyable(rows);
+  const away = toGo.length > 0 && toGo.every((row) => !row.arrived && !row.readyAt);
+  /* Orders whose next stop is the lot's move: they travel in one crate, so
+     that move is one press for all of them, not one on each card. */
+  const travelling = rows.filter(travelsWithLot);
+  const lead = travelling.reduce<SaleRow | null>((best, row) =>
+    (!best || (row.routeStep?.at ?? 0) < (best.routeStep?.at ?? 0) ? row : best), null);
   /* Called-off orders owe nothing; they are listed but not counted. */
   const live = rows.filter((row) => !isClosed(row));
   const sum = (pick: (row: SaleRow) => number) =>
@@ -2776,12 +3724,13 @@ function CustomerOrders({ customer, shopName, open, needsAnswer, onToggle, busy,
         </button>
         {open && <Avatar name={buyer.name} size={32} />}
         <div className="ocust__who">
-          {buyer.handle
-            ? <Link to={`/${buyer.handle}`} className="ocust__name">{buyer.name}</Link>
-            : <span className="ocust__name">{buyer.name}</span>}
+          {/* Pressed, the name opens their customer card: history with the shop, rating, address. */}
+          <BuyerName buyer={buyer} buyerId={rows[0]?.buyerId} className="ocust__name"
+            shipTo={[...rows].reverse().find((row) => row.shipTo)?.shipTo ?? null} />
           <span className="ocust__meta">
             {/* A cancelled order is listed, never counted as one. */}
             {live.length} {live.length === 1 ? 'order' : 'orders'}
+            {live.length > 0 && <> · <PieceCount rows={live} title={buyer.name} /></>}
             {rows.length !== live.length && ` · ${rows.length - live.length} cancelled`}
             {/* Open, the sums ride along here instead of taking a row of their own. */}
             {/* The money rides along here, folded or open. */}
@@ -2791,6 +3740,7 @@ function CustomerOrders({ customer, shopName, open, needsAnswer, onToggle, busy,
         </div>
         <div className="ocust__total">
           <span className={`badge badge--${tone === 'quiet' ? 'accent' : tone}`}>
+            {pending > 0 && live.some(dueFromPacking) && <DueIcon label="Payment pending at packing" />}{' '}
             {pending <= 0 ? payWord : `${formatTotals(sum((row) => row.outstandingMinor), currency)} due`}
           </span>
           {open && live.length > 0 && (
@@ -2828,9 +3778,27 @@ function CustomerOrders({ customer, shopName, open, needsAnswer, onToggle, busy,
         <div id={panelId} className="ocust__body">
           {/* One press for the whole parcel: everything of theirs can go. The
               lot's handler waits for exactly this before dispatching. */}
-          {toGo.length > 0 && (
-            <ReadyPanel rows={toGo} buyerName={buyer.name} busy={busy} working={working} onReady={onReady} />
+          {/* Before anything of theirs has arrived there is nothing to clear
+              or chase yet: just where it stands, in one line. */}
+          {(away || lead) && (
+            <AwayLine rows={away ? toGo : travelling}>
+              {lead && (
+                <SerialButtons lotOnly
+                  buttons={lead.serial!}
+                  busy={busy}
+                  who={{ itemName: `${travelling.length} ${travelling.length === 1 ? 'order' : 'orders'}`, buyerName: buyer.name }}
+                  onItem={() => undefined}
+                  onLot={onLotTracking}
+                  stepOf={lead.routeStep}
+                />
+              )}
+            </AwayLine>
           )}
+          {toGo.length > 0 && toGo.some((row) => row.arrived || row.readyAt) && (
+            <ReadyPanel rows={toGo} buyerName={buyer.name} busy={busy} working={working} onReady={onReady} onAddHandler={onCrew} />
+          )}
+          {/* Their orders as one box: one press packs them, one sends them. */}
+          {onBox && <BoxPanel rows={rows} buyerName={buyer.name} busy={busy} onBox={onBox} />}
           {/* Then their orders, in a tray of their own under the customer. */}
           <div className="ocust__orders">
             <div className="lrows">{children}</div>
@@ -2841,195 +3809,10 @@ function CustomerOrders({ customer, shopName, open, needsAnswer, onToggle, busy,
   );
 }
 
-/**
- * The seller's Ready to dispatch for one customer: an edge-to-edge strip with
- * one slide for the whole parcel, and the orders listed inside it so a parcel
- * can go out in parts.
- *
- * Every order that has arrived starts ticked - except that when some are paid
- * and some are not, only the paid ones are, so the usual split (send what is
- * paid, hold what is owed) is one slide. Untick an order to hold it. Orders
- * still on their way cannot be ticked: the handler cannot send what they do
- * not have. Once everything that has arrived is cleared, the same slide,
- * pulled back, holds the ticked ones again.
- *
- * Notify sits beside the slide while anything is owed: a message from the
- * shop in the customer's chat, with a button to pay. What it all means is
- * behind the i.
- */
-function ReadyPanel({ rows, buyerName, busy, working = false, onReady }: {
-  rows: SaleRow[];
-  buyerName: string;
-  /** Something on this screen is saving: hold still. */
-  busy: boolean;
-  /** It is this panel's own press that is saving: show the spinner. */
-  working?: boolean;
-  /** Clear these orders to go, or hold them again. */
-  onReady: (ids: string[], on: boolean) => void;
-}) {
-  const [notice, setNotice] = useState<{ state: 'busy' | 'sent' | 'error'; text?: string; thread?: string | null } | null>(null);
-  /** The explanation, behind the i: the panel itself says only where things stand. */
-  const [info, setInfo] = useState(false);
-
-  const cleared = rows.filter((row) => row.readyAt);
-  const pending = rows.filter((row) => row.arrived && !row.readyAt);
-  const away = rows.filter((row) => !row.arrived && !row.readyAt);
-  /* What the slide does now: clear what has arrived, hold what is cleared, or wait. */
-  const mode = pending.length > 0 ? 'clear' : cleared.length > 0 ? 'hold' : 'wait';
-  /* Ticks only choose what goes next. Once slid, the cleared orders are fixed:
-     each can be held back on its own, or all of them by sliding back. */
-  const pool = mode === 'clear' ? pending : [];
-  const paidPending = pending.filter((row) => row.outstandingMinor <= 0);
-  const defaults = paidPending.length > 0 && paidPending.length < pending.length ? paidPending : pool;
-  const poolKey = pool.map((row) => row.id).join(',');
-  /** The seller's own ticks, kept only while the same orders are on offer. */
-  const [ticks, setTicks] = useState<{ key: string; ids: Set<string> } | null>(null);
-  const picked = ticks?.key === poolKey ? ticks.ids : new Set(defaults.map((row) => row.id));
-  const chosen = mode === 'hold' ? cleared : pool.filter((row) => picked.has(row.id));
-  const toggle = (id: string) => {
-    const next = new Set(picked);
-    if (next.has(id)) next.delete(id); else next.add(id);
-    setTicks({ key: poolKey, ids: next });
-  };
-
-  const total = rows.length;
-  const owedAll = rows.filter((row) => !row.readyAt && row.outstandingMinor > 0);
-  const owedChosen = mode === 'clear' ? chosen.filter((row) => row.outstandingMinor > 0) : [];
-  const tone = mode === 'wait' ? 'wait' : mode === 'hold' ? 'done' : owedChosen.length > 0 ? 'due' : 'paid';
-  const money = (list: SaleRow[]) => formatTotals(list.map((row) => ({ amountMinor: row.outstandingMinor, currency: row.currency })), rows[0]?.currency);
-  const first = buyerName.split(/\s+/)[0] || buyerName;
-  const handler = rows.find((row) => row.lotCrew?.handlerName)?.lotCrew?.handlerName ?? null;
-  const orders = (n: number) => `${n} ${n === 1 ? 'order' : 'orders'}`;
-
-  /* One short line on where it stands; the list below carries the detail. */
-  const lead = mode === 'wait'
-    ? `Not arrived yet · ${orders(away.length)} on the way`
-    : mode === 'hold'
-      ? `Ready · ${handler ?? 'your handler'} can dispatch`
-      : owedChosen.length > 0
-        ? `Payment pending · ${money(owedChosen)} due`
-        : chosen.length === 0 ? 'Tick what can go' : 'Fully paid';
-  const held = pool.length - chosen.length;
-  const status = [lead, held > 0 ? `${held} held` : null, away.length > 0 && mode !== 'wait' ? `${away.length} not arrived` : null]
-    .filter(Boolean).join(' · ');
-
-  /* Counted as what will be ready once slid, cleared ones included. */
-  const after = cleared.length + chosen.length;
-  const label = mode === 'wait'
-    ? 'Ready to dispatch'
-    : chosen.length === 0
-      ? 'Tick an order first'
-      : after === total
-        ? total === 1 ? 'Ready to dispatch' : `Ready to dispatch all ${total}`
-        : `Ready to dispatch ${after} of ${total}`;
-  const onLabel = cleared.length === total
-    ? total === 1 ? 'Ready to dispatch' : `All ${total} ready to dispatch`
-    : `${cleared.length} of ${total} ready to dispatch`;
-
-  async function remind() {
-    setNotice({ state: 'busy' });
-    try {
-      const sent = await api.paymentReminder(owedAll.map((row) => row.id));
-      setNotice({
-        state: 'sent',
-        thread: sent.thread,
-        text: sent.via === 'message' ? `Message sent to ${first}.` : `${first} has no chat handle yet, so it went to their notifications.`,
-      });
-    } catch (err) {
-      setNotice({ state: 'error', text: err instanceof ApiRequestError ? err.message : 'Could not send that.' });
-    }
-  }
-
-  const infoId = `rdy-info-${rows[0]?.id ?? 'x'}`;
-  const them = total > 1 ? 'them' : 'it';
-
-  return (
-    <div className={`rdy rdy--${tone}`}>
-      <div className="rdy__top">
-        <span className="rdy__dot" aria-hidden="true">{tone === 'done' ? '✓' : tone === 'paid' ? '₹' : tone === 'wait' ? '…' : '!'}</span>
-        <span className="rdy__status" role="status">{status}</span>
-        <button type="button" className={`rdy__i${info ? ' is-open' : ''}`} aria-expanded={info} aria-controls={infoId}
-          aria-label="What Ready to dispatch does" onClick={() => setInfo(!info)}>i</button>
-      </div>
-      {info && (
-        <div id={infoId} className="rdy__info">
-          <p>
-            {handler
-              ? <>Ready to dispatch tells your domestic handler, <b>{handler}</b>, to dispatch {them} to {buyerName}.
-                {' '}They cannot send anything you have not cleared.</>
-              : <>Ready to dispatch clears {them} to go out to {buyerName}. Tag a domestic handler on the lot and
-                {' '}they will be told to dispatch {them}.</>}
-          </p>
-          {total > 1 && (
-            <p>Untick an order to hold it back and send the rest. When some are paid and some are not, only the paid ones
-              {' '}start ticked. An order can be cleared once it reaches the destination.</p>
-          )}
-          {owedAll.length > 0 && (
-            <p>{money(owedAll)} is still due. <b>Notify</b> sends {first} a message from your shop with a button to pay -
-              {' '}once every 24 hrs at most.</p>
-          )}
-          {mode === 'hold' && <p>Slide back to hold them all again{cleared.length > 1 ? ', or press Hold on one order to keep just that one back' : ''}.</p>}
-        </div>
-      )}
-
-      {total > 1 && (
-        <ul className="rdy__list" aria-label={`${buyerName}'s orders`}>
-          {rows.map((row) => {
-            const state = row.readyAt ? 'ready' : !row.arrived ? 'away' : 'open';
-            const tickable = mode === 'clear' && state === 'open';
-            const ticked = tickable && picked.has(row.id);
-            const Line = tickable ? 'label' : 'div';
-            return (
-              <li key={row.id} className={`rdy__item is-${state}${ticked ? ' is-ticked' : ''}`}>
-                <Line className="rdy__line">
-                  {tickable
-                    ? <input type="checkbox" checked={ticked} disabled={busy} onChange={() => toggle(row.id)} />
-                    : <span className="rdy__mark" aria-label={state === 'ready' ? 'Ready' : 'Not arrived'}>{state === 'ready' ? '✓' : ''}</span>}
-                  <span className="rdy__name">{row.itemName}</span>
-                  <span className={`rdy__chip rdy__chip--${state === 'away' ? 'away' : row.outstandingMinor > 0 ? 'due' : 'paid'}`}>
-                    {state === 'away' ? 'On the way'
-                      : row.outstandingMinor > 0 ? `${formatMoney(row.outstandingMinor, row.currency)} due` : 'Paid'}
-                  </span>
-                  {/* A cleared order can be taken back on its own. */}
-                  {state === 'ready' && (mode === 'clear' || cleared.length > 1) && (
-                    <button type="button" className="rdy__hold" disabled={busy}
-                      aria-label={`Hold ${row.itemName} back`} onClick={() => onReady([row.id], false)}>Hold</button>
-                  )}
-                </Line>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-
-      <div className="rdy__row">
-        <SlideToConfirm on={mode === 'hold'} label={label} onLabel={onLabel}
-          disabled={busy || mode === 'wait' || chosen.length === 0} working={working}
-          onChange={(next) => onReady(chosen.map((row) => row.id), next)} />
-        {owedAll.length > 0 && (
-          <button type="button" className={`rdy__notify${notice?.state === 'sent' ? ' is-sent' : ''}`}
-            aria-busy={notice?.state === 'busy'}
-            disabled={busy || notice?.state === 'busy' || notice?.state === 'sent'} onClick={() => void remind()}>
-            {notice?.state === 'busy'
-              ? <Spinner size={16} label="Sending" />
-              : <span aria-hidden="true">{notice?.state === 'sent' ? '✓' : '🔔'}</span>}
-            {notice?.state === 'sent' ? 'Notified' : notice?.state === 'busy' ? 'Sending' : 'Notify'}
-          </button>
-        )}
-      </div>
-      {notice?.text && (
-        <small className={`rdy__note${notice.state === 'error' ? ' is-error' : ''}`} role="status">
-          {notice.text}
-          {notice.thread && <> <Link to={notice.thread} className="rdy__open">Open chat ›</Link></>}
-        </small>
-      )}
-    </div>
-  );
-}
-
 /** Where one order stands on its customer's Ready to dispatch, as a chip on its card. */
 function ReadyChip({ row }: { row: SaleRow }) {
-  if (readyable([row]).length === 0) return null;
+  // No handler on the lot: no Ready to dispatch, so nothing is held for it.
+  if (readyable([row]).length === 0 || !row.lotCrew?.readyGate) return null;
   const [tone, text] = row.readyAt ? ['ok', 'Ready'] : !row.arrived ? ['away', 'Not arrived'] : ['held', 'Held'];
   return <span className={`readychip readychip--${tone}`} title={row.readyAt ? 'Cleared to dispatch' : !row.arrived ? 'Still on its way to the destination' : 'Not cleared to dispatch yet'}>{text}</span>;
 }
@@ -3039,13 +3822,24 @@ function ReadyChip({ row }: { row: SaleRow }) {
  * landed. The same line sits under a customer and under each of their
  * orders, so a lot and the Orders list read alike.
  */
-function MoneyLine({ total, paid, balance, share, due, children }: {
+/** The buyer said it has not reached them yet: how long after dispatch, on the card so the shop chases the courier. */
+function NotReceivedChip({ said }: { said: { at: string; daysSinceDispatch: number } }) {
+  return (
+    <span className="due-chip" role="status" title={`Said on ${formatDate(said.at)}`}>
+      <DueIcon /> 📭 Not received yet · {said.daysSinceDispatch} {said.daysSinceDispatch === 1 ? 'day' : 'days'} since dispatch
+    </span>
+  );
+}
+
+function MoneyLine({ total, paid, balance, share, due, alert, children }: {
   total: string;
   paid: string;
   balance: string;
   /** How much of the total has landed, 0-100. */
   share: number;
   due: boolean;
+  /** Money still owed on something packed or further along: the warning shakes beside the balance. */
+  alert?: boolean;
   children?: ReactNode;
 }) {
   return (
@@ -3054,7 +3848,7 @@ function MoneyLine({ total, paid, balance, share, due, children }: {
       <div className="mline__row">
         <span>Total <b>{total}</b></span>
         <span>Paid <b>{paid}</b></span>
-        <span className={due ? 'is-due' : 'is-clear'}>Balance <b>{balance}</b></span>
+        <span className={due ? 'is-due' : 'is-clear'}>Balance <b>{alert && <DueIcon label="Payment pending" />}{alert && ' '}{balance}</b></span>
         {children}
       </div>
     </div>
@@ -3091,6 +3885,12 @@ function TemplatesPanel({ store }: { store: StoreAccess }) {
     if (id) copy.set('edit', id); else copy.delete('edit');
     return copy;
   }, { replace: true });
+  /* Opened from a listing or a live drop, in this tab: done here steps back to
+     it, where what was typed is kept and the new quick fill is one tap away. */
+  const navigate = useNavigate();
+  const cameFrom = params.get(QUICK_FILL_BACK) === '1'
+    && ((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0;
+  const done = () => { if (cameFrom) navigate(-1); else setEditing(null); };
 
   const load = useCallback(async () => {
     try {
@@ -3130,14 +3930,25 @@ function TemplatesPanel({ store }: { store: StoreAccess }) {
         key={editing === 'new' ? 'new' : editing.id}
         store={store}
         template={editing === 'new' ? null : editing}
-        onCancel={() => setEditing(null)}
-        onSaved={() => { setEditing(null); void load(); }}
+        onCancel={done}
+        onSaved={(saved) => {
+          if (cameFrom) { navigate(-1); return; }
+          // In the list at once: waiting for the re-read showed "No quick fills yet" for a few seconds.
+          setTemplates((current) => current && [saved, ...current.filter((row) => row.id !== saved.id)]);
+          setEditing(null);
+          void load();
+        }}
       />
     );
   }
 
   return (
     <div className="stack">
+      {cameFrom && (
+        <button type="button" className="btn btn--quiet btn--sm" style={{ justifySelf: 'start' }} onClick={() => navigate(-1)}>
+          ← Back to what you were filling in
+        </button>
+      )}
       {error && <ErrorNotice message={error} />}
       <p className="muted" style={{ margin: 0 }}>
         Quick fill template helps you to list an item or setup a live drop instantly - you create and save the
@@ -3174,7 +3985,7 @@ function TemplatesPanel({ store }: { store: StoreAccess }) {
               </span>
               <span className="faint">
                 {[
-                  template.defaultLotId ? 'Importing · into a lot' : template.sourcing === 'import' ? 'Importing' : 'In hand',
+                  template.defaultLotId || template.sourcing === 'import' ? 'Importing' : 'In hand',
                   eta ? `Arrives in ${eta}` : null,
                   template.tags.length > 0 ? template.tags.join(', ') : null,
                 ].filter(Boolean).join(' · ')}
@@ -3208,7 +4019,7 @@ function TemplateForm({ store, template, onCancel, onSaved }: {
   store: StoreAccess;
   template: PostTemplate | null;
   onCancel: () => void;
-  onSaved: () => void;
+  onSaved: (saved: PostTemplate) => void;
 }) {
   const [name, setName] = useState(template?.name ?? '');
   const [category, setCategory] = useState(canonicalCategory(template?.category) ?? CATEGORIES[0]!);
@@ -3222,18 +4033,44 @@ function TemplateForm({ store, template, onCancel, onSaved }: {
   const [tags, setTags] = useState((template?.tags ?? []).join(', '));
   const [sourcing, setSourcing] = useState<Sourcing>(template?.defaultLotId ? 'import' : template?.sourcing ?? 'in_hand');
   const [description, setDescription] = useState(template?.description ?? '');
-  const [defaultLotId, setDefaultLotId] = useState(template?.defaultLotId ?? '');
   /** Delivery time, stock and payment, shipping and offers, commission, expiry. */
   const [terms, setTerms] = useState<TermsDraft>(() => termsFromTemplate(termsDraft(), template?.terms));
-  const [lots, setLots] = useState<LotSummary[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  /* Opened from a listing or a live drop (or from Add Template above it), the
+     form sits under the shop's header and figures: brought into view, rather
+     than left below the fold with the page at its top. Those load in after it,
+     pushing it down, so it is followed until they settle - and let go of the
+     moment the person scrolls or types themselves. */
+  const formRef = useRef<HTMLFormElement>(null);
   useEffect(() => {
-    void api.myLots(store.isOwner ? undefined : store.ownerId)
-      .then((result) => setLots(result.lots.filter((entry) => entry.lot.status === 'open' || entry.lot.id === template?.defaultLotId)))
-      .catch(() => setLots([]));
-  }, [store.ownerId, store.isOwner, template?.defaultLotId]);
+    const form = formRef.current;
+    if (!form) return;
+    // The name first, without the browser's own jump fighting the scroll.
+    form.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true });
+    const started = Date.now();
+    let aimed = Number.NaN;
+    let frame = 0;
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      for (const kind of ['wheel', 'touchstart', 'keydown', 'mousedown'] as const) window.removeEventListener(kind, stop);
+    };
+    const follow = () => {
+      const top = form.getBoundingClientRect().top + window.scrollY;
+      if (top !== aimed) {
+        aimed = top;
+        form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+      if (Date.now() - started > 2500) { stop(); return; }
+      frame = requestAnimationFrame(follow);
+    };
+    for (const kind of ['wheel', 'touchstart', 'keydown', 'mousedown'] as const) {
+      window.addEventListener(kind, stop, { passive: true, once: true });
+    }
+    frame = requestAnimationFrame(follow);
+    return stop;
+  }, []);
 
   // A delivery time is optional here, but one half-typed is not saved as nonsense.
   const etaIssue = terms.etaMin || terms.etaMax ? termsProblem(terms) : null;
@@ -3244,7 +4081,7 @@ function TemplateForm({ store, template, onCancel, onSaved }: {
     setBusy(true);
     setError(null);
     try {
-      await api.saveTemplate({
+      const { template: saved } = await api.saveTemplate({
         ...(template ? { id: template.id } : {}),
         name: name.trim(),
         category,
@@ -3252,11 +4089,12 @@ function TemplateForm({ store, template, onCancel, onSaved }: {
         tags: tags.split(',').map((tag) => tag.trim()).filter(Boolean),
         sourcing,
         description: description.trim(),
-        defaultLotId: sourcing === 'import' && defaultLotId ? defaultLotId : null,
+        // A quick fill never files its listings into a lot: their orders go in once placed.
+        defaultLotId: null,
         // One buyer taking several is a live drop's question; kept as it was.
         terms: { ...termsToTemplate(terms), allowMultiple: template?.terms?.allowMultiple ?? false },
       }, store.ownerId);
-      onSaved();
+      onSaved(saved);
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
     } finally {
@@ -3265,12 +4103,12 @@ function TemplateForm({ store, template, onCancel, onSaved }: {
   }
 
   return (
-    <form className="sellform" onSubmit={submit}>
+    <form ref={formRef} className="sellform tplform" onSubmit={submit}>
       <h2 style={{ margin: 0 }}>{template ? 'Edit quick fill' : 'New quick fill'}</h2>
 
       <LBox icon="⚡" title="Name" hint="What you pick it by on a listing or a live drop. Buyers never see it.">
         <input value={name} onChange={(e) => setName(e.target.value)} aria-label="Quick fill name"
-          placeholder="Marvel Legends, sealed" required autoFocus />
+          placeholder="Marvel Legends, sealed" required />
       </LBox>
 
       <LBox icon="🏷️" title="The item" hint="Anything left blank is asked on each item. Everything stays editable.">
@@ -3305,18 +4143,7 @@ function TemplateForm({ store, template, onCancel, onSaved }: {
       <LBox icon="🚚" title="Where is it?">
         <OptionTiles label="Where is it?" value={sourcing} onChange={setSourcing} options={QUICK_FILL_WHERE} />
         {sourcing === 'import' && (
-          <label className="field">
-            <span>Lot</span>
-            <Select value={defaultLotId} onChange={(e) => setDefaultLotId(e.target.value)}>
-              <option value="">Add to a lot later</option>
-              {lots.map(({ lot }) => (
-                <option key={lot.id} value={lot.id}>
-                  {lotLabel(lot)}
-                </option>
-              ))}
-            </Select>
-            <span className="field__hint">Buyers follow the lot&rsquo;s tracking once the item is in one.</span>
-          </label>
+          <span className="field__hint">Orders of these listings go into a lot once they are placed, from Orders.</span>
         )}
       </LBox>
 
@@ -3358,12 +4185,38 @@ function orderTone(row: SaleRow, needsAnswer: boolean): { tone: string; label: s
   if (row.status === 'cancelled') return { tone: 'quiet', label: 'Cancelled' };
   if (row.holdState === 'disputed') return { tone: 'danger', label: 'In dispute' };
   if (row.closure) return { tone: 'quiet', label: 'Closed unpaid' };
-  if (row.bookingOnly && !row.accepted) return { tone: 'warn', label: '📘 Book — awaiting acceptance' };
+  if (row.managerClosure) return { tone: 'quiet', label: row.outstandingMinor > 0 ? 'Closed unpaid' : 'Closed' };
+  if (row.canReject) return { tone: 'warn', label: 'Unpaid — nothing sent yet' };
   if (needsAnswer) return { tone: 'warn', label: PAYMENT_WORDS[row.paymentStatus] ?? 'To answer' };
   if (row.paymentStatus === 'paid') return { tone: 'ok', label: 'Paid' };
   if (row.paymentStatus === 'partially_paid') return { tone: 'purple', label: 'Partially paid' };
   if (row.paymentStatus === 'refunded') return { tone: 'quiet', label: 'Refunded' };
   return { tone: 'quiet', label: PAYMENT_WORDS[row.paymentStatus] ?? row.paymentStatus };
+}
+
+/** "Lot - PO", "Lot - 0042": the lot an order rides, as the card names it. */
+function lotTag(row: Pick<SaleRow, 'lotName' | 'lotNumber'>): string {
+  return lotTagOf(row.lotName, row.lotNumber);
+}
+
+/**
+ * Where the item itself has got to, in its route's words: the furthest of
+ * its own steps done - its own presses, or the lot's moves it rode along on -
+ * or, before any, the first one it is waiting for. Never the lot's step on its
+ * own: a lot filling at the warehouse says nothing about whether this item has
+ * been checked in there.
+ */
+function itemWhere(row: SaleRow): { text: string; done: boolean } | null {
+  if (awaitingBuyer(row)) return { text: 'Delivered · waiting for the buyer to confirm', done: true };
+  if (isCompleted(row)) return { text: 'Delivered', done: true };
+  const steps = row.serial ?? [];
+  let last = -1;
+  steps.forEach((button, index) => { if (button.done) last = index; });
+  if (last >= 0) return { text: steps[last]!.step, done: true };
+  const first = steps[0];
+  if (first) return { text: `Not yet: ${first.step}`, done: false };
+  if (row.done) return { text: row.done.label, done: true };
+  return null;
 }
 
 /** The two presses a buyer is told about, which ask before they happen. */
@@ -3380,10 +4233,48 @@ const LAST_MILE = new Set<string>(['dispatched', 'delivered']);
  * for yes, red for no - because touch has no hover and a bare glyph is a
  * guess.
  */
+/** Everything about one order's money, in full: what the strip on its card has to shorten. */
+function OrderMoneyDialog({ row, onClose }: { row: SaleRow; onClose: () => void }) {
+  const money = (minor: number) => formatMoney(minor, row.currency);
+  const paid = Math.min(row.paidMinor, row.totalMinor);
+  const due = Math.max(0, row.outstandingMinor);
+  const share = row.totalMinor > 0 ? Math.min(100, Math.round((paid / row.totalMinor) * 100)) : 0;
+  const lines: { label: string; value: string; tone?: 'ok' | 'warn' | 'dim' }[] = [
+    ...(row.quantity > 1 ? [
+      { label: 'Each', value: money(Math.round(row.totalMinor / row.quantity)) },
+      { label: 'Quantity', value: `×${row.quantity}` },
+    ] : []),
+    { label: 'Total', value: money(row.totalMinor) },
+    { label: 'Paid', value: money(paid), tone: 'ok' },
+    { label: 'Due', value: money(due), tone: due > 0 ? 'warn' : 'dim' },
+    { label: 'Collected', value: `${share}%` },
+    ...(row.creditMinor > 0 ? [{ label: 'Paid extra', value: money(row.creditMinor), tone: 'ok' as const }] : []),
+    ...(row.keptCreditMinor > 0 ? [{ label: 'Kept as credit', value: money(row.keptCreditMinor) }] : []),
+    ...(row.claim && row.claim.decision === null
+      ? [{ label: 'Says they paid', value: money(row.claim.amountMinor ?? row.totalMinor), tone: 'warn' as const }] : []),
+    ...(row.closure ? [{ label: 'Closed owing', value: money(row.closure.owedMinor), tone: 'warn' as const }] : []),
+  ];
+  return (
+    <Modal title={row.itemName} onClose={onClose}>
+      <dl className="omoney">
+        {lines.map((line) => (
+          <div key={line.label} className={`omoney__line${line.tone ? ` omoney__line--${line.tone}` : ''}`}>
+            <dt>{line.label}</dt>
+            <dd>{line.value}</dd>
+          </div>
+        ))}
+      </dl>
+      <span className="omoney__bar" aria-hidden="true"><span style={{ width: `${share}%` }} /></span>
+    </Modal>
+  );
+}
+
 function OrderRow({
-  index, row, store, from, inLot = false, glowing, busy, needsAnswer, onPress, onPhotos, onLotTracking, onFile, onReject,
-  onAccept, onCancel, onSettleReceived, onSettleDenied,
+  index, row, store, from, inLot = false, glowing, busy, needsAnswer, onPress, togetherOf, onPhotos, onLotTracking, onFile, onReject,
+  onCancel, onSettleReceived, onSettleDenied, boxOf = 0,
 }: {
+  /** Open orders in the box this one was packed in (0: not in one): the box is pressed, not each order. */
+  boxOf?: number;
   index: number;
   row: SaleRow;
   store: StoreAccess;
@@ -3397,23 +4288,32 @@ function OrderRow({
   glowing: boolean;
   busy: boolean;
   needsAnswer: boolean;
-  onPress: (button: CardButton, on: boolean, shipment?: Shipment) => void;
+  /** `asked`: the order's own buttons already confirmed it, money owed included - do not ask twice. */
+  onPress: (button: CardButton, on: boolean, shipment?: Shipment, asked?: boolean) => void;
+  /** What an undo of a button takes back with it: the customer's orders pressed together with this one. */
+  togetherOf?: (key: string) => { names: readonly string[]; unpacks: boolean } | null;
   onPhotos: (photos: OrderPhoto[]) => void;
   /** The Lot stop on this card's buttons: opens the lot's Tracking, where the crate is moved. */
   onLotTracking: () => void;
   onFile: () => void;
   onReject: () => void;
-  onAccept: () => void;
   onCancel: () => void;
   onSettleReceived: () => void;
   onSettleDenied: () => void;
 }) {
   const base = useShopBase();
+  /** The money strip's full breakdown, opened by pressing it. */
+  const [moneyOpen, setMoneyOpen] = useState(false);
+  /** The decision button last pressed: it turns a spinner while the card is busy. */
+  const [pressed, setPressed] = useState<'received' | 'denied' | 'reject' | null>(null);
+  /** The claimed payment's proof - reference and screenshot - opened from its line. */
+  const [proofOpen, setProofOpen] = useState(false);
+  useEffect(() => { if (!busy) setPressed(null); }, [busy]);
   const awaitingClaim = Boolean(row.claim && row.claim.decision === null);
   /* The lot's own page, the same place its Lot button on the route line opens. */
   const lotHref = row.lotId ? `${base}?tab=lots&lot=${encodeURIComponent(row.lotId)}` : null;
-  /* Something to press: not called off, and not a booking still waiting to be taken on. */
-  const working = !isClosed(row) && !(row.bookingOnly && !row.accepted);
+  /* Something to press: not called off, and not an unpaid order nobody has taken on. */
+  const working = !isClosed(row) && !row.canReject;
   const { tone, label } = orderTone(row, needsAnswer);
   const paidShare = row.totalMinor > 0 ? Math.min(100, Math.round((row.paidMinor / row.totalMinor) * 100)) : 0;
   const orderLink = { pathname: `/order/${row.id}` };
@@ -3422,7 +4322,6 @@ function OrderRow({
     placed: true,
     status: row.status,
     paymentStatus: row.paymentStatus,
-    bookingOnly: row.bookingOnly,
     accepted: row.accepted,
     canPay: false,
     claimDenied: row.claim?.decision === 'denied' && row.paymentStatus !== 'paid',
@@ -3434,6 +4333,7 @@ function OrderRow({
     inHand: row.inHand,
     disputed: row.holdState === 'disputed',
     closure: row.closure,
+    managerClosure: row.managerClosure ?? null,
     keptCreditMinor: row.keptCreditMinor,
     claimOpen: awaitingClaim,
   });
@@ -3460,19 +4360,22 @@ function OrderRow({
         <div className="lrow__meta">
           <ConditionTag condition={row.condition} />
           <ReadyChip row={row} />
-          {row.quantity > 1 && <span>×{row.quantity}</span>}
+          <span>{pcs(pieceCount([row]))}</span>
           {row.privateDeal && <span>🤝 Private</span>}
           <span>{timeAgo(row.createdAt)}</span>
         </div>
 
         {/* The money, always: what it costs, what has landed, what is left. */}
-        <div className={`lrow__money lrow__wide${row.outstandingMinor > 0 ? ' is-due' : ' is-clear'}`}>
+        <button type="button" className={`lrow__money lrow__wide${row.outstandingMinor > 0 ? ' is-due' : ' is-clear'}`}
+          aria-haspopup="dialog" aria-label={`Money for ${row.itemName}: see the breakdown`} onClick={() => setMoneyOpen(true)}>
           <span className="lrow__cell"><small>Total</small><b>{formatMoney(row.totalMinor, row.currency)}</b></span>
           <span className="lrow__cell lrow__cell--paid"><small>Paid</small><b>{formatMoney(Math.min(row.paidMinor, row.totalMinor), row.currency)}</b></span>
-          <span className="lrow__cell lrow__cell--due"><small>Due</small><b>{formatMoney(Math.max(0, row.outstandingMinor), row.currency)}</b></span>
+          <span className="lrow__cell lrow__cell--due"><small>Due</small><b>{dueFromPacking(row) && <DueIcon label="Payment pending" />} {formatMoney(Math.max(0, row.outstandingMinor), row.currency)}</b></span>
           <span className="lrow__bar" aria-hidden="true"><span style={{ width: `${paidShare}%` }} /></span>
           {row.creditMinor > 0 && <span className="ocard__extra lrow__extra">{formatMoney(row.creditMinor, row.currency)} extra</span>}
-        </div>
+        </button>
+        {moneyOpen && <OrderMoneyDialog row={row} onClose={() => setMoneyOpen(false)} />}
+        {row.notReceived && !isCompleted(row) && <div className="lrow__wide"><NotReceivedChip said={row.notReceived} /></div>}
 
         {/* Where it stands, in words: accepted and waiting to be paid, paid, on its way... */}
         {/* Where it stands, unless that is only "paid": the badge and the
@@ -3484,49 +4387,58 @@ function OrderRow({
           </div>
         )}
 
+        {proofOpen && row.claim && (
+          <PaymentProofModal reference={row.claim.reference} claim={row.claim} currency={row.currency} onClose={() => setProofOpen(false)} />
+        )}
         {awaitingClaim && row.claim && (
           <div className="ocard__claim lrow__wide">
             💸 Customer says they paid <b>{formatMoney(row.claim.amountMinor ?? row.totalMinor, row.currency)}</b>
-            {row.claim.reference && <span className="ocard__ref"> · ref {row.claim.reference}</span>}
+            {(row.claim.reference || row.claim.screenshot) && (
+              <> · <button type="button" className="ocard__ref ocard__ref--link" onClick={() => setProofOpen(true)}>
+                {row.claim.reference ? `ref ${row.claim.reference}` : 'see screenshot'}{row.claim.reference && row.claim.screenshot ? ' 🖼' : ''}
+              </button></>
+            )}
           </div>
         )}
-        {(row.canAccept || awaitingClaim) && (
+        {(row.canReject || awaitingClaim) && (
           <div className="ocard__decide lrow__wide">
-            {row.canAccept ? (
-              <>
-                <button type="button" className="orow__decide orow__decide--ok" disabled={busy} onClick={onAccept}>
-                  <Icon name="check" size={15} /> Accept
-                </button>
-                <button type="button" className="orow__decide orow__decide--danger" disabled={busy} onClick={onReject}>
-                  <Icon name="close" size={15} /> Reject
-                </button>
-              </>
+            {row.canReject ? (
+              <button type="button" className="orow__decide orow__decide--danger" disabled={busy} onClick={() => { setPressed("reject"); onReject(); }}>
+                {busy && pressed === "reject" ? <Spinner size={15} label="Saving" /> : <Icon name="close" size={15} />} Reject
+              </button>
             ) : (
               <>
                 <button type="button" className="orow__decide orow__decide--ok" disabled={busy}
-                  aria-label="Confirm the payment arrived" onClick={onSettleReceived}>
-                  <Icon name="check" size={15} /> Received
+                  aria-label="Confirm the payment arrived" onClick={() => { setPressed("received"); onSettleReceived(); }}>
+                  {busy && pressed === "received" ? <Spinner size={15} label="Saving" /> : <Icon name="check" size={15} />} Received
                 </button>
                 <button type="button" className="orow__decide orow__decide--danger" disabled={busy}
-                  aria-label="Say the payment has not arrived" onClick={onSettleDenied}>
-                  <Icon name="close" size={15} /> Not received
+                  aria-label="Say the payment has not arrived" onClick={() => { setPressed("denied"); onSettleDenied(); }}>
+                  {busy && pressed === "denied" ? <Spinner size={15} label="Saving" /> : <Icon name="close" size={15} />} Not received
                 </button>
               </>
             )}
           </div>
         )}
 
-        {working && row.serial && row.serial.length > 0 && (
+        {/* While the crate is travelling, its move is pressed once under the
+            customer; each order gets its own buttons back once it has landed. */}
+        {working && row.serial && row.serial.length > 0 && !nextStopIsLot(row.serial) && (
           <div className="lrow__wide">
             {/* Folded as on the Orders tab: where it is and the next press,
                 with All steps for the rest. */}
             <SerialButtons fold shipHere
               buttons={row.serial}
               busy={busy}
+              more={(button) => (isPackButton(button) ? pcs(pieceCount([row])) : null)}
+              held={boxOf > 1 && nextItemButton(row.serial)?.lastMile === 'dispatched' ? `Goes in the box of ${boxOf} - dispatch it above`
+                : boxOf > 1 && nextItemButton(row.serial)?.lastMile === 'delivered' ? `Sent in the box of ${boxOf} - mark it delivered above` : null}
+              alertFor={dueFromPacking(row) ? (button) => owedAlertFor([row], button.key, button.label) : undefined}
+              together={togetherOf}
               who={{ itemName: row.itemName, buyerName: row.buyer.name }}
               onItem={(key, on, shipment) => {
                 const button = row.serial!.find((entry) => entry.kind === 'item' && entry.key === key);
-                onPress({ checkpoint: key, label: button?.label ?? key, step: button?.step ?? key }, on, shipment);
+                onPress({ checkpoint: key, label: button?.label ?? key, step: button?.step ?? key }, on, shipment, true);
               }}
               onLot={onLotTracking}
               orderLink={{ to: `/order/${row.id}`, state: linkState }}
@@ -3557,24 +4469,23 @@ function OrderRow({
           {row.privateDeal && <span className="badge badge--pink">🤝 Private deal</span>}
         </>}
         meta={<>
-          {!inLot && (row.buyer.handle
-            ? <Link to={`/${row.buyer.handle}`} className="ocard__buyer">{row.buyer.name}</Link>
-            : <span className="ocard__buyer">{row.buyer.name}</span>)}
+          {!inLot && <BuyerName buyer={row.buyer} buyerId={row.buyerId} shipTo={row.shipTo} className="ocard__buyer" />}
           {!inLot && <span aria-hidden="true">·</span>}
           <span>{timeAgo(row.createdAt)}</span>
-          {row.quantity > 1 && <><span aria-hidden="true">·</span><span>×{row.quantity}</span></>}
+          <span aria-hidden="true">·</span><span>{pcs(pieceCount([row]))}</span>
           <ConditionTag condition={row.condition} />
           {inLot && <ReadyChip row={row} />}
         </>}
         side={<span className={`badge badge--${tone === 'quiet' ? 'accent' : tone}`}>{label}</span>} />
 
       {/* The money on one small line: what it costs, what has landed, what is left. */}
-      <MoneyLine share={paidShare} due={row.outstandingMinor > 0}
+      <MoneyLine share={paidShare} due={row.outstandingMinor > 0} alert={dueFromPacking(row) && row.outstandingMinor > 0}
         total={formatMoney(row.totalMinor, row.currency)}
         paid={formatMoney(Math.min(row.paidMinor, row.totalMinor), row.currency)}
         balance={formatMoney(Math.max(0, row.outstandingMinor), row.currency)}>
         {row.creditMinor > 0 && <span className="ocard__extra">{formatMoney(row.creditMinor, row.currency)} extra</span>}
       </MoneyLine>
+      {row.notReceived && !isCompleted(row) && <NotReceivedChip said={row.notReceived} />}
 
       {/* The one line on where it stands. A claimed payment already has its
           own line below, with the amount and the reference. */}
@@ -3594,78 +4505,83 @@ function OrderRow({
         </div>
       )}
 
-      {/* Which lot it rides and where that lot is - one chip. Inside the lot
-          it is said above, and the route line below says what is done. */}
-      {!row.inHand && !inLot && (lotHref || !isClosed(row)) && (
-        <div className="ocard__chips">
-          {lotHref
-            ? (
-              <Link to={lotHref} className="ocard__chip ocard__chip--lot"
-                title={row.lotNumber ? `LOT ${lotNo(row.lotNumber)}` : undefined}>
-                <span className="ocard__chipname">📦 {row.lotName ?? `LOT ${lotNo(row.lotNumber)}`}</span>
-                {/* Delivered is where this item ended, whatever the crate did after. */}
-                {isCompleted(row)
-                  ? <span className="ocard__chipstep ocard__chipstep--ok">· ✓ Delivered</span>
-                  : row.lotStep && <span className="ocard__chipstep">· {row.lotStep}</span>}
-              </Link>
-            )
-            : <span className="ocard__chip ocard__chip--none">No lot yet</span>}
-          {!row.serial && row.done && <span className="ocard__chip ocard__chip--ok">✓ {row.done.label}</span>}
-        </div>
-      )}
+      {/* Where the item itself is - read off its own presses, never the
+          lot's, so an order not yet checked in never reads as received. The
+          lot it rides is named on the bottom row, by Open. */}
+      {!row.inHand && !inLot && lotHref && (() => {
+        const where = itemWhere(row);
+        return where && (
+          <div className="ocard__chips">
+            <span className={`ocard__chip ocard__chip--${where.done ? 'ok' : 'none'}`}>
+              <span className="ocard__chipname">{where.done ? '✓' : '⏳'} {where.text}</span>
+            </span>
+          </div>
+        );
+      })()}
 
+      {proofOpen && row.claim && (
+        <PaymentProofModal reference={row.claim.reference} claim={row.claim} currency={row.currency} onClose={() => setProofOpen(false)} />
+      )}
       {awaitingClaim && row.claim && (
         <div className="ocard__claim">
           💸 Customer says they paid <b>{formatMoney(row.claim.amountMinor ?? row.totalMinor, row.currency)}</b>
-          {row.claim.reference && <span className="ocard__ref"> · ref {row.claim.reference}</span>}
+          {(row.claim.reference || row.claim.screenshot) && (
+              <> · <button type="button" className="ocard__ref ocard__ref--link" onClick={() => setProofOpen(true)}>
+                {row.claim.reference ? `ref ${row.claim.reference}` : 'see screenshot'}{row.claim.reference && row.claim.screenshot ? ' 🖼' : ''}
+              </button></>
+            )}
         </div>
       )}
 
       {/* The decision, when there is one, gets a row of its own: two equal
           buttons, yes on the left in green and no on the right in red. */}
-      {(row.canAccept || awaitingClaim) && (
+      {(row.canReject || awaitingClaim) && (
         <div className="ocard__decide">
-          {row.canAccept ? (
-            <>
-              <button type="button" className="orow__decide orow__decide--ok" disabled={busy}
-                aria-label="Accept this order" onClick={onAccept}>
-                <Icon name="check" size={15} /> Accept
-              </button>
-              <button type="button" className="orow__decide orow__decide--danger" disabled={busy}
-                aria-label="Reject this order" onClick={onReject}>
-                <Icon name="close" size={15} /> Reject
-              </button>
-            </>
+          {row.canReject ? (
+            <button type="button" className="orow__decide orow__decide--danger" disabled={busy}
+              aria-label="Reject this order" onClick={() => { setPressed("reject"); onReject(); }}>
+              {busy && pressed === "reject" ? <Spinner size={15} label="Saving" /> : <Icon name="close" size={15} />} Reject
+            </button>
           ) : (
             <>
               <button type="button" className="orow__decide orow__decide--ok" disabled={busy}
-                aria-label="Confirm the payment arrived" onClick={onSettleReceived}>
-                <Icon name="check" size={15} /> Received
+                aria-label="Confirm the payment arrived" onClick={() => { setPressed("received"); onSettleReceived(); }}>
+                {busy && pressed === "received" ? <Spinner size={15} label="Saving" /> : <Icon name="check" size={15} />} Received
               </button>
               <button type="button" className="orow__decide orow__decide--danger" disabled={busy}
-                aria-label="Say the payment has not arrived" onClick={onSettleDenied}>
-                <Icon name="close" size={15} /> Not received
+                aria-label="Say the payment has not arrived" onClick={() => { setPressed("denied"); onSettleDenied(); }}>
+                {busy && pressed === "denied" ? <Spinner size={15} label="Saving" /> : <Icon name="close" size={15} />} Not received
               </button>
             </>
           )}
         </div>
       )}
 
-      {/* In a lot: the route's buttons and the lot's moves, one after another. */}
-      {working && row.serial && row.serial.length > 0 && (
-        <SerialButtons fold
-          buttons={row.serial}
-          busy={busy}
-          who={{ itemName: row.itemName, buyerName: row.buyer.name }}
-          onItem={(key, on) => {
-            const button = row.serial!.find((entry) => entry.kind === 'item' && entry.key === key);
-            onPress({ checkpoint: key, label: button?.label ?? key, step: button?.step ?? key }, on);
-          }}
-          onLot={onLotTracking}
-          orderLink={{ to: `/order/${row.id}`, state: linkState }}
-          stepOf={row.routeStep}
-        />
-      )}
+      {/* Tracking is never pressed on this list: it is updated on the lot,
+          where every order riding it sits together. Not in one yet, adding it
+          is what turns tracking on for the customer; in one, this opens the lot
+          scrolled to this very order. */}
+      {working && !row.inHand && (lotHref ? (
+        <Link to={lotHref} state={{ focusOrder: row.id }} className="ocard__track ocard__track--update"
+          aria-label={`Update tracking for ${row.buyer.name} - opens the lot at this order`}>
+          <span className="ocard__track-icon" aria-hidden="true">📍</span>
+          <span className="ocard__track-text">
+            <b>Update tracking for customer</b>
+            {row.routeStep && <small>Step {Math.min(row.routeStep.at + 1, row.routeStep.of)} of {row.routeStep.of} · on the lot</small>}
+          </span>
+          <Icon name="right" size={14} />
+        </Link>
+      ) : (
+        <button type="button" className="ocard__track ocard__track--file" disabled={busy} onClick={onFile}
+          aria-label="Add this order to a lot to enable tracking for its customer">
+          <span className="ocard__track-icon" aria-hidden="true">📦</span>
+          <span className="ocard__track-text">
+            <b>Add to a lot</b>
+            <small>Enable tracking for customer</small>
+          </span>
+          <Icon name="right" size={14} />
+        </button>
+      ))}
 
       {/* Inside its lot: its photos. Ready to dispatch is on its customer's strip. */}
       {inLot && (
@@ -3680,7 +4596,7 @@ function OrderRow({
             same button its timeline shows. The two that tell the buyer
             something (dispatched, delivered) open the order, where they ask
             for the courier or a confirmation first. */}
-        {working && !row.serial && row.next && (LAST_MILE.has(row.next.checkpoint) ? (
+        {working && row.inHand && !row.serial && row.next && (LAST_MILE.has(row.next.checkpoint) ? (
           <Link to={orderLink} state={{ ...linkState, act: row.next.checkpoint }} className="ocard__next"
             aria-label={`${row.next.label} - opens the order to confirm`}>
             <span aria-hidden="true">⚡</span> {row.next.label}
@@ -3692,14 +4608,11 @@ function OrderRow({
             <span aria-hidden="true">⚡</span> {row.next.label}
           </button>
         ))}
-        {working && !row.serial && !row.next && row.waitingOnLot && (
-          <span className="ocard__wait">🚢 Moves with the lot</span>
-        )}
-        {!row.inHand && !isClosed(row) && !lotHref && (
-          <button type="button" className="orow__toggle" aria-label="Add this order to a lot" onClick={onFile}>
-            <Icon name="plus" size={13} />
-            <span>Lot</span>
-          </button>
+        {/* Adding it to a lot is the tracking button above, not a small button here. */}
+        {lotHref && !inLot && (
+          <Link to={lotHref} className="ocard__lot" title={row.lotStep ? `Lot now: ${row.lotStep}` : undefined}>
+            📦 {lotTag(row)}
+          </Link>
         )}
         <span className="ocard__spacer" />
         <MoreMenu label={`More for ${row.itemName}`} items={moreItems} />
@@ -4016,7 +4929,7 @@ function RefundCard({ credit, onChanged }: { credit: ShopCredit; onChanged: () =
           <div className="row" style={{ flexWrap: 'wrap' }}>
             <button type="button" className="btn btn--ok"
               disabled={busy !== null || typedMinor <= 0 || typedMinor > cap || (mode === 'apply' && !target)
-                || (mode === 'refund' && ((!reference.trim() && !shot)
+                || (mode === 'refund' && ((inPerson ? !reference.trim() : !shot)
                   || (!inPerson && !payoutReady(credit.buyerDetails, credit.detailsCheck))))}
               onClick={() => void run(mode, () => (mode === 'refund'
                 ? api.refundCredit(credit.orderId, {
@@ -4186,13 +5099,13 @@ function ProofFields({ inPerson, reference, onReference, shot, onShot }: {
   return (
     <>
       <label className="field">
-        <span>Transaction id (UTR)</span>
+        <span>Transaction id (UTR, optional)</span>
         <input value={reference} onChange={(e) => onReference(e.target.value)} placeholder="e.g. 412345678901" />
       </label>
       <div className="field">
-        <span>Screenshot of the transfer</span>
+        <span>Screenshot of the transfer (required)</span>
         <ProofPicker value={shot} onChange={onShot} />
-        <span className="field__hint">The transaction id or a screenshot - at least one of the two.</span>
+        <span className="field__hint">Compressed before it is sent. The buyer checks it before confirming the money arrived.</span>
       </div>
     </>
   );
@@ -4293,7 +5206,7 @@ function NewRefund({ refundable, onClose, onDone, onChanged }: {
           <div className="row" style={{ flexWrap: 'wrap' }}>
             <button type="button" className="btn btn--ok"
               disabled={busy || !chosen || typedMinor <= 0 || typedMinor > (chosen?.refundableMinor ?? 0)
-                || reason.trim().length < 3 || (!reference.trim() && !shot)
+                || reason.trim().length < 3 || (inPerson ? !reference.trim() : !shot)
                 || (!inPerson && !payoutReady(chosen?.buyerDetails ?? null, chosen?.detailsCheck ?? null))}
               onClick={() => void submit()}>
               {busy ? 'Sending…' : typedMinor > 0 && chosen ? `Refund ${formatMoney(typedMinor, chosen.currency)}` : 'Refund'}
@@ -4307,222 +5220,16 @@ function NewRefund({ refundable, onClose, onDone, onChanged }: {
   );
 }
 
-/**
- * Point an import listing at a lot, from its own card: every order of it from
- * now on goes straight into that lot. Orders already placed and waiting are
- * filed too, so nothing sold before this is left behind.
- */
-function ListingIntoLot({ listing, store, onClose, onDone }: {
-  listing: Listing;
-  store: StoreAccess;
-  onClose: () => void;
-  onDone: (said: string) => void;
-}) {
-  const base = useShopBase();
-  const [lots, setLots] = useState<LotSummary[] | null>(null);
-  const [lotId, setLotId] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    void api.myLots(store.isOwner ? undefined : store.ownerId)
-      .then((result) => {
-        const open = result.lots.filter((entry) => !lotIsDone(entry.lot));
-        setLots(open);
-        if (open.length === 1) setLotId(open[0]!.lot.id);
-      })
-      .catch(() => setLots([]));
-  }, [store.ownerId, store.isOwner]);
-
-  const picked = lots?.find((entry) => entry.lot.id === lotId)?.lot ?? null;
-
-  async function submit() {
-    if (!picked) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await api.assignToLot(picked.id, [listing.id]);
-      // Anything of it already sold and waiting goes in the same lot.
-      const waiting = (await api.lotCandidates(picked.id)).items
-        .filter((item) => item.listingId === listing.id).map((item) => item.id);
-      if (waiting.length > 0) await api.addItemsToLot(picked.id, waiting);
-      const name = lotLabel(picked);
-      onDone(`${listing.title} now goes into ${name}${waiting.length > 0
-        ? `, with the ${waiting.length === 1 ? 'order' : `${waiting.length} orders`} already waiting` : ''}.`);
-    } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : 'That did not work.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Modal title={`Add ${listing.title} to a lot`} onClose={onClose}>
-      <div className="stack">
-        <span className="field__hint">
-          Every order of this listing goes straight into the lot you pick.
-        </span>
-        {lots === null ? (
-          <SkelRows n={2} />
-        ) : lots.length === 0 ? (
-          <p className="muted" style={{ margin: 0 }}>
-            No lots open yet. <Link to={`${base}?tab=lots&spotlight=new`} onClick={onClose}>Create one</Link> first.
-          </p>
-        ) : (
-          <fieldset className="pickset">
-            <legend>Choose a lot</legend>
-            {lots.map(({ lot }) => (
-              <label key={lot.id} className={`pick${lotId === lot.id ? ' is-on' : ''}`}>
-                <input type="radio" name="tag-lot" checked={lotId === lot.id} onChange={() => setLotId(lot.id)} />
-                <span className="pick__body">
-                  <span className="pick__name"><LotName name={lot.name} number={lot.lotNumber} /></span>
-                  <span className="faint" style={{ fontSize: 'var(--t-xs)' }}>
-                    {lot.route?.name ?? 'Generic route'} · now: {lotStepLabel(lot)}
-                  </span>
-                </span>
-              </label>
-            ))}
-          </fieldset>
-        )}
-        {error && <ErrorNotice message={error} />}
-        <button type="button" className="btn btn--block" disabled={busy || !picked} onClick={() => void submit()}>
-          {busy ? 'Adding…' : picked ? 'Add to lot' : 'Pick a lot first'}
-        </button>
-      </div>
-    </Modal>
-  );
-}
-
-/**
- * Put this order in a lot: an existing one, or one opened here.
- *
- * Opened here is the case worth designing for. A shop sells an item, the run it
- * belongs in does not exist yet, and the lot screen is two taps away and
- * asks for eight things - so the lot gets opened later, or never, and the
- * buyer waits without a timeline. This asks for a name and a route and does
- * both jobs in one request.
- */
-function FileIntoLot({ row, store, onClose, onDone }: {
-  row: SaleRow;
+/** Put orders in a lot, from the orders list: the shared picker. */
+function FileIntoLot({ rows, store, onClose, onDone }: {
+  /** One order, or a whole group - a pre-order's buyers - going in together. */
+  rows: readonly SaleRow[];
   store: StoreAccess;
   onClose: () => void;
   /** Handed what to tell the seller, now the order has left this list. */
   onDone: (said: string) => void;
 }) {
-  const base = useShopBase();
-  const navigate = useNavigate();
-  const [lots, setLots] = useState<LotSummary[] | null>(null);
-  const [lotId, setLotId] = useState('');
-  /* The listing goes along by default when it feeds no lot yet: the next
-     sale of it then lands in this lot without anybody filing it. */
-  const [feed, setFeed] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    void api.myLots(store.isOwner ? undefined : store.ownerId)
-      .then((result) => {
-        // Only lots still open to orders: a finished one is never offered.
-        const open = result.lots.filter((entry) => !lotIsDone(entry.lot));
-        setLots(open);
-        if (open.length === 1) setLotId(open[0]!.lot.id);
-      })
-      .catch(() => setLots([]));
-  }, [store.ownerId, store.isOwner]);
-
-  /* The order goes along, so the lot opened there has this order filed into it
-     and the seller comes straight back to the order - rather than opening the
-     lot and then having to find the order again. */
-  function goCreateLot() {
-    onClose();
-    navigate(`${base}?tab=lots&spotlight=new&file=${encodeURIComponent(row.id)}`);
-  }
-
-  const picked = lots?.find((entry) => entry.lot.id === lotId)?.lot ?? null;
-
-  async function submit() {
-    if (!picked) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await api.assignOrderToLot(row.id, { lotId });
-      let fed = false;
-      if (feed) {
-        // Best effort: the order is filed either way, which is what was asked.
-        fed = await api.assignToLot(lotId, [row.listingId]).then(() => true, () => false);
-      }
-      const name = lotLabel(picked);
-      onDone(`${row.itemName} is in ${name}.${fed ? ' New orders of this listing will go straight in too.' : ''}`);
-    } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : 'That did not work.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Modal title={`Add ${row.itemName} to a lot`} onClose={onClose}>
-      <div className="stack">
-        <fieldset className="pickset">
-          <legend>Choose a lot</legend>
-          <span className="field__hint">
-            One of your open lots, or a new one. The order joins at the step the lot is on.
-          </span>
-
-          {lots === null ? (
-            <SkelRows n={2} />
-          ) : lots.length === 0 ? (
-            <p className="muted" style={{ margin: 0 }}>No lots open yet. Create one below.</p>
-          ) : (
-            lots.map(({ lot }) => (
-              <label key={lot.id} className={`pick${lotId === lot.id ? ' is-on' : ''}`}>
-                <input type="radio" name="lot" checked={lotId === lot.id}
-                  onChange={() => setLotId(lot.id)} />
-                <span className="pick__body">
-                  <span className="pick__name">
-                    <LotName name={lot.name} number={lot.lotNumber} />
-                  </span>
-                  <span className="faint" style={{ display: 'grid', gap: 4, marginTop: 6, fontSize: 'var(--t-xs)' }}>
-                    <span>
-                      {lot.originCountry || lot.destinationCountry
-                        ? `${countryFlag(lot.originCountry)} ${lot.originCountry ?? '?'} → ${countryFlag(lot.destinationCountry)} ${lot.destinationCountry ?? '?'}`
-                        : 'Countries not set'}
-                    </span>
-                    <span>{lot.route?.name ?? 'Generic route'} · now: {lotStepLabel(lot)}</span>
-                  </span>
-                </span>
-              </label>
-            ))
-          )}
-        </fieldset>
-
-        <button type="button" className="silkcta" onClick={goCreateLot}>
-          <span className="silkcta__label">✨ Create a new lot</span>
-          <span className="silkcta__note">Opens the lots tab, and adds this order to it once saved</span>
-        </button>
-
-        <label className="tick">
-          <input type="checkbox" checked={feed} onChange={(event) => setFeed(event.target.checked)} />
-          <span>Send future orders of this listing straight into this lot</span>
-        </label>
-
-        {error && <ErrorNotice message={error} />}
-        <button type="button" className="btn btn--block"
-          disabled={busy || !picked}
-          onClick={() => void submit()}>
-          {busy ? 'Adding…' : picked ? 'Add to lot' : 'Pick a lot first'}
-        </button>
-      </div>
-    </Modal>
-  );
-}
-
-/** Where a lot is, in a word or two, for a picker: filling, or the step it is on. */
-function lotStepLabel(lot: Lot): string {
-  const route = routeOfLot(lot);
-  const at = currentStepOfLot(lot);
-  if (at < lotOffsetOf(route)) return 'filling';
-  return renderStepText(route.steps[at]?.name ?? 'filling', { origin: lot.originCountry, destination: lot.destinationCountry });
+  return <FileIntoLotDialog rows={rows} ownerId={store.isOwner ? undefined : store.ownerId} onClose={onClose} onDone={onDone} />;
 }
 
 /**
@@ -4597,15 +5304,19 @@ function DenyClaimRow({ row, onClose, onDone }: {
   onDone: () => void;
 }) {
   const [reason, setReason] = useState('');
+  const deniedBefore = row.claimsDenied ?? 0;
+  const [outcome, setOutcome] = useState<DenyOutcome>(defaultDenyOutcome(deniedBefore));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Nothing paid on the order yet: the seller decides whether the item stays reserved.
+  const firstMoney = row.firstMoney ?? (row.status === 'pending_payment' && row.claim?.plan !== 'additional');
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      await api.settleClaim(row.id, { accept: false, reason: reason.trim() });
+      await api.settleClaim(row.id, { accept: false, reason: reason.trim(), ...(firstMoney ? { keepWaiting: outcome === 'chance' && !lastDenyChance(deniedBefore) } : {}) });
       onDone();
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'Could not send that.');
@@ -4626,9 +5337,10 @@ function DenyClaimRow({ row, onClose, onDone }: {
             placeholder="Nothing has arrived, the amount is short, the reference does not match…" />
           <span className="field__hint">The buyer reads this and acts on it.</span>
         </label>
+        {firstMoney && <DenyChoice name={`deny-row-${row.id}`} deniedBefore={deniedBefore} value={outcome} onChange={setOutcome} />}
         {error && <p className="notice notice--error">{error}</p>}
         <button type="submit" className="btn btn--danger btn--block" disabled={busy || reason.trim().length < 4}>
-          {busy ? 'Sending…' : 'It has not arrived'}
+          {busy ? <><Spinner size={15} label="Sending" /> Sending…</> : 'It has not arrived'}
         </button>
       </form>
     </Modal>
@@ -4730,17 +5442,22 @@ function CancelOrderRow({ row, onClose, onDone }: {
   const [reason, setReason] = useState('');
   const [message, setMessage] = useState('');
   const [restock, setRestock] = useState<boolean | null>(null);
+  // A pre-order booking frees spots rather than stock: the seller says where they go.
+  const [spot, setSpot] = useState<SpotChoice | 'leave' | null>(null);
+  const [freed, setFreed] = useState<FreedSpots | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const paid = row.paymentStatus === 'paid' || row.paymentStatus === 'partially_paid';
-  const askStock = row.status !== 'shipped';
+  const isBooking = freed !== null && freed.spots > 0;
+  const askStock = row.status !== 'shipped' && freed !== null && !isBooking;
+  const spotPending = freed === null || (isBooking && spot === null);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      await api.cancelOrder(row.id, { reason: reason.trim(), message: message.trim() || undefined, restock: restock === true });
+      await api.cancelOrder(row.id, { reason: reason.trim(), message: message.trim() || undefined, restock: restock === true, spot: spotFor(spot) });
       rememberReply('cancel', reason);
       onDone();
     } catch (err) {
@@ -4769,6 +5486,7 @@ function CancelOrderRow({ row, onClose, onDone }: {
           <span className="field__hint">Edit it, or leave it blank for the default.</span>
         </label>
         {askStock && <RestockChoice quantity={row.quantity} value={restock} onChange={setRestock} />}
+        <FreedSpotChoice orderId={row.id} value={spot} onChange={setSpot} onLoaded={setFreed} />
         {error && <p className="notice notice--error">{error}</p>}
         {paid ? (
           <p className="notice notice--warn" style={{ margin: 0 }}>
@@ -4780,7 +5498,7 @@ function CancelOrderRow({ row, onClose, onDone }: {
             The order becomes <strong>Cancelled</strong>. This cannot be undone.
           </p>
         )}
-        <button type="submit" className="btn btn--danger btn--block" disabled={busy || reason.trim().length < 4 || (askStock && restock === null)}>
+        <button type="submit" className="btn btn--danger btn--block" disabled={busy || reason.trim().length < 4 || (askStock && restock === null) || spotPending}>
           {busy ? 'Cancelling…' : 'Cancel order'}
         </button>
       </form>
@@ -4789,10 +5507,10 @@ function CancelOrderRow({ row, onClose, onDone }: {
 }
 
 /**
- * Everything of the shop's that is still not in a lot: active orders sold and
- * bound for one, and active import listings no lot carries yet. The Sell-home
- * tile and the Lots tab's waiting note both open this, so the whole job is on
- * one screen rather than split between Orders and Listings.
+ * Every order of the shop's still not in a lot: active, imported, and bound
+ * for one. Only orders go into a lot - a listing never does on its own - so
+ * an import with no buyer yet is not waiting on anything. The Sell-home tile
+ * and the Lots tab's waiting note both open this.
  */
 function Unlotted({ store, onBack }: {
   store: StoreAccess;
@@ -4801,10 +5519,7 @@ function Unlotted({ store, onBack }: {
   const base = useShopBase();
   const navigate = useNavigate();
   const [orders, setOrders] = useState<SaleRow[] | null>(null);
-  const [listings, setListings] = useState<Listing[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState<Listing | null>(null);
-  const [tagging, setTagging] = useState<Listing | null>(null);
   const [shipping, setShipping] = useState(false);
   /** One order being put in a lot from its own card. */
   const [filing, setFiling] = useState<SaleRow | null>(null);
@@ -4812,13 +5527,9 @@ function Unlotted({ store, onBack }: {
 
   const load = useCallback(() => {
     setError(null);
-    void Promise.all([api.sales(store.ownerId), api.myListings()])
-      .then(([sales, mine]) => {
+    void api.sales(store.ownerId)
+      .then((sales) => {
         setOrders(sales.orders.filter((row) => row.awaitingLot && stateOf(row) === 'active'));
-        // Only an import travels in a lot; a piece in hand never waits on one.
-        setListings(mine.listings.filter((listing) => listing.sellerId === store.ownerId
-          && !listing.lotId && listing.sourcing === 'import'
-          && listing.status === 'active' && !isExpired(listing)));
       })
       .catch((err: unknown) =>
         setError(err instanceof ApiRequestError ? err.message : 'Could not load what is waiting for a lot.'));
@@ -4834,11 +5545,11 @@ function Unlotted({ store, onBack }: {
       {error && <ErrorNotice message={error} />}
       {notice && <p className="notice notice--ok" role="status">{notice}</p>}
 
-      {!orders || !listings ? (
+      {!orders ? (
         !error && <SkelCards n={2} />
       ) : (
         <>
-          {orders.length + listings.length > 0 && (
+          {orders.length > 0 && (
             <button type="button" className="btn" style={{ justifySelf: 'start' }}
               onClick={() => { setNotice(null); setShipping(true); }}>
               Ship them together
@@ -4859,36 +5570,14 @@ function Unlotted({ store, onBack }: {
             )}
           </section>
 
-          <section className="stack">
-            <h3 className="card__title">Active listings · {listings.length}</h3>
-            {listings.length === 0 ? (
-              <p className="faint">Every active import listing is in a lot.</p>
-            ) : (
-              <div className="grid qgrid">
-                {listings.map((listing) => (
-                  <ShelfCard key={listing.id} listing={listing} onEdit={() => setEditing(listing)}
-                    onOpenLot={(lotId) => navigate(`${base}?tab=lots&lot=${encodeURIComponent(lotId)}`)}
-                    onTag={() => { setNotice(null); setTagging(listing); }} />
-                ))}
-              </div>
-            )}
-          </section>
         </>
       )}
-      {editing && (
-        <EditListingDialog listing={editing} onClose={() => setEditing(null)}
-          onSaved={() => { setEditing(null); load(); }} />
-      )}
-      {tagging && (
-        <ListingIntoLot listing={tagging} store={store} onClose={() => setTagging(null)}
-          onDone={(said) => { setTagging(null); setNotice(said); load(); }} />
-      )}
       {filing && (
-        <FileIntoLot row={filing} store={store} onClose={() => setFiling(null)}
+        <FileIntoLot rows={[filing]} store={store} onClose={() => setFiling(null)}
           onDone={(said) => { setFiling(null); setNotice(said); load(); }} />
       )}
-      {shipping && orders && listings && (
-        <ShipTogether store={store} orders={orders} listings={listings} onClose={() => setShipping(false)}
+      {shipping && orders && (
+        <ShipTogether store={store} orders={orders} onClose={() => setShipping(false)}
           onDone={(said) => { setShipping(false); setNotice(said); load(); }} />
       )}
     </div>
@@ -4957,24 +5646,22 @@ function WaitingOrderCard({ row, onFile, onOpen }: {
 }
 
 /**
- * One lot for many things at once: an open lot or a new one, and whichever of
- * the active orders and active listings not in a lot go into it. Everything
+ * One lot for many orders at once: an open lot or a new one, and whichever of
+ * the active orders not in a lot go into it. Everything
  * starts ticked - shipping them together is the point - and the seller
  * unticks what belongs to another run.
  */
-function ShipTogether({ store, orders, listings, onClose, onDone }: {
+function ShipTogether({ store, orders, onClose, onDone }: {
   store: StoreAccess;
   orders: SaleRow[];
-  listings: Listing[];
   onClose: () => void;
   /** Handed what to tell the seller, once the lot has them. */
   onDone: (said: string) => void;
 }) {
   const [lots, setLots] = useState<LotSummary[] | null>(null);
-  /** An open lot's id, or 'new' to open one here. */
+  /** The open lot picked to fill. */
   const [lotId, setLotId] = useState('');
   const [orderIds, setOrderIds] = useState<Set<string>>(() => new Set(orders.map((row) => row.id)));
-  const [listingIds, setListingIds] = useState<Set<string>>(() => new Set(listings.map((listing) => listing.id)));
   /** Picked items held while the new lot's details are filled in. */
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -4985,9 +5672,9 @@ function ShipTogether({ store, orders, listings, onClose, onDone }: {
       .then((result) => {
         const open = result.lots.filter((entry) => !lotIsDone(entry.lot));
         setLots(open);
-        setLotId(open.length === 1 ? open[0]!.lot.id : open.length === 0 ? 'new' : '');
+        setLotId(open.length === 1 ? open[0]!.lot.id : '');
       })
-      .catch(() => { setLots([]); setLotId('new'); });
+      .catch(() => setLots([]));
   }, [store.ownerId, store.isOwner]);
 
   const toggle = (set: Set<string>, id: string) => {
@@ -4996,20 +5683,20 @@ function ShipTogether({ store, orders, listings, onClose, onDone }: {
     else next.add(id);
     return next;
   };
-  const count = orderIds.size + listingIds.size;
+  const count = orderIds.size;
   const picked = lots?.find((entry) => entry.lot.id === lotId)?.lot ?? null;
+  /* Nothing goes into a closed lot: it is said here, with the way to reopen it. */
+  const pickedClosed = picked?.status === 'filled';
+  const reopened = (lot: Lot) => setLots((current) => current && current.map((entry) => (
+    entry.lot.id === lot.id ? { ...entry, lot } : entry)));
 
   async function fill(lot: Lot) {
     setBusy(true);
     setError(null);
     try {
-      // One request for the orders, one for the listings - not one per item.
+      // One request for every order - not one per item.
       const added = orderIds.size > 0 ? (await api.addItemsToLot(lot.id, [...orderIds])).added : 0;
-      const tagged = listingIds.size > 0 ? (await api.assignToLot(lot.id, [...listingIds])).changed : 0;
-      const parts = [
-        added > 0 ? (added === 1 ? '1 order' : `${added} orders`) : null,
-        tagged > 0 ? (tagged === 1 ? '1 listing' : `${tagged} listings`) : null,
-      ].filter(Boolean);
+      const parts = [added > 0 ? (added === 1 ? '1 order' : `${added} orders`) : null].filter(Boolean);
       const left = orderIds.size - added;
       onDone(`${parts.length > 0 ? parts.join(' and ') : 'Nothing'} filed into ${lotLabel(lot)}.${
         left > 0 ? ` ${left === 1 ? '1 order' : `${left} orders`} could not go in and ${left === 1 ? 'is' : 'are'} still waiting.` : ''}`);
@@ -5056,7 +5743,7 @@ function ShipTogether({ store, orders, listings, onClose, onDone }: {
   return (
     <Modal title="Ship them together" onClose={onClose}>
       <div className="stack">
-        <fieldset className="pickset">
+        {lots?.length !== 0 && <fieldset className="pickset">
           <legend>Choose a lot</legend>
           {lots === null ? (
             <SkelRows n={2} />
@@ -5065,24 +5752,19 @@ function ShipTogether({ store, orders, listings, onClose, onDone }: {
               {lots.map(({ lot }) => (
                 <label key={lot.id} className={`pick${lotId === lot.id ? ' is-on' : ''}`}>
                   <input type="radio" name="ship-lot" checked={lotId === lot.id} onChange={() => setLotId(lot.id)} />
-                  <span className="pick__body">
-                    <span className="pick__name"><LotName name={lot.name} number={lot.lotNumber} /></span>
-                    <span className="faint" style={{ fontSize: 'var(--t-xs)' }}>
-                      {lot.route?.name ?? 'Generic route'} · now: {lotStepLabel(lot)}
-                    </span>
-                  </span>
+                  <LotPickBody lot={lot} />
                 </label>
               ))}
-              <label className={`pick${lotId === 'new' ? ' is-on' : ''}`}>
-                <input type="radio" name="ship-lot" checked={lotId === 'new'} onChange={() => setLotId('new')} />
-                <span className="pick__body">
-                  <span className="pick__name">✨ Create a new lot</span>
-                  <span className="faint" style={{ fontSize: 'var(--t-xs)' }}>Set it up next; what you tick below goes in once it is saved.</span>
-                </span>
-              </label>
             </>
           )}
-        </fieldset>
+        </fieldset>}
+
+        {picked && pickedClosed && (
+          <ClosedLotNotice lotId={picked.id} moved={lotHasMoved(picked)} onReopened={reopened} />
+        )}
+
+        <NewLotButton disabled={busy || count === 0} onClick={() => setCreating(true)}
+          note={count === 0 ? 'Tick something below to ship first' : 'Set it up next; what you tick below goes in once it is saved'} />
 
         {group('Active orders', orders, (row) => row.id, orderIds, setOrderIds, (row) => (
           <>
@@ -5092,24 +5774,18 @@ function ShipTogether({ store, orders, listings, onClose, onDone }: {
             </span>
           </>
         ))}
-        {group('Active listings', listings, (listing) => listing.id, listingIds, setListingIds, (listing) => (
-          <>
-            <span className="pick__name">{listing.title}</span>
-            <span className="faint" style={{ fontSize: 'var(--t-xs)' }}>
-              {formatMoney(listing.priceMinor, listing.currency)} · future orders of it go straight into the lot
-            </span>
-          </>
-        ))}
 
         {error && <ErrorNotice message={error} />}
-        <button type="button" className="btn btn--block" disabled={busy || !lotId || count === 0}
-          onClick={() => (lotId === 'new' ? setCreating(true) : picked && void fill(picked))}>
-          {busy ? 'Filing…'
-            : !lotId ? 'Pick a lot first'
-              : count === 0 ? 'Tick something to ship'
-                : lotId === 'new' ? `Next: set up the lot (${count})`
-                  : `Put ${count === 1 ? '1 item' : `${count} items`} in ${picked ? lotLabel(picked) : 'the lot'}`}
-        </button>
+        {(lots === null || lots.length > 0) && (
+          <button type="button" className="btn btn--block" disabled={busy || !picked || count === 0 || pickedClosed}
+            onClick={() => picked && void fill(picked)}>
+            {busy ? 'Filing…'
+              : !picked ? 'Pick a lot first'
+                : pickedClosed ? 'Lot is closed'
+                : count === 0 ? 'Tick something to ship'
+                  : `Put ${count === 1 ? '1 item' : `${count} items`} in ${lotLabel(picked)}`}
+          </button>
+        )}
       </div>
     </Modal>
   );
@@ -5152,9 +5828,11 @@ function Lots({ store, spotlightNew = false }: { store: StoreAccess; spotlightNe
       void load();
       return;
     }
+    /* A whole pre-order can come along: its orders, comma-separated. */
+    const ids = fileOrder.split(',').filter(Boolean);
     try {
-      await api.assignOrderToLot(fileOrder, { lotId: lot.id });
-      navigate(`${base}?tab=payments`, { replace: true, state: { focusOrder: fileOrder } });
+      for (const id of ids) await api.assignOrderToLot(id, { lotId: lot.id });
+      navigate(`${base}?tab=payments`, { replace: true, state: { focusOrder: ids[0] } });
     } catch (err) {
       dropFileOrder();
       // Read first: a reload clears the error, and this one has to stay up.
@@ -5176,6 +5854,7 @@ function Lots({ store, spotlightNew = false }: { store: StoreAccess; spotlightNe
       if (next) copy.set('lot', next);
       else copy.delete('lot');
       copy.delete('view');
+      copy.delete('focus');
       return copy;
     }, { replace: true });
 
@@ -5222,8 +5901,8 @@ function Lots({ store, spotlightNew = false }: { store: StoreAccess; spotlightNe
       {notice && <p className="notice notice--ok" role="status">{notice}</p>}
       <Later>
         <LotDetail lotId={openId} onBack={() => { setNotice(null); setOpenId(null); void load(); }}
-          customers={({ onChanged, onTracking }) => (
-            <Orders store={store} lotId={openId} onChanged={onChanged} onTracking={onTracking} />
+          customers={({ onChanged, onTracking, onCrew }) => (
+            <Orders store={store} lotId={openId} onChanged={onChanged} onTracking={onTracking} onCrew={onCrew} />
           )} />
       </Later>
       </>
@@ -5242,10 +5921,12 @@ function Lots({ store, spotlightNew = false }: { store: StoreAccess; spotlightNe
     );
   }
 
-  /* Closed or fully delivered is done - the same rule the server uses to stop
-     filing orders into a lot or moving it. */
+  /* Closed or fully delivered, and no buyer still to say their parcel arrived.
+     A lot the seller marked delivered stays Active until every buyer in it
+     confirmed (or their window to say so closed). */
+  const lotCompleted = (entry: LotSummary) => lotIsDone(entry.lot) && !(entry.awaitingBuyers && entry.awaitingBuyers > 0);
   const filtered = data.lots.filter((entry) =>
-    statusFilter === 'completed' ? lotIsDone(entry.lot) : !lotIsDone(entry.lot));
+    statusFilter === 'completed' ? lotCompleted(entry) : !lotCompleted(entry));
 
   return (
     <div className="stack">
@@ -5260,9 +5941,7 @@ function Lots({ store, spotlightNew = false }: { store: StoreAccess; spotlightNe
       ) : (
         // Routes now live on their own Sell-home card, not beside this button.
         <span className="spotlight-row" style={{ justifySelf: 'start' }}>
-          <button type="button" className="btn" onClick={() => setCreating(true)}>
-            <Icon name="plus" size={15} /> New lot
-          </button>
+          <NewLotButton fit onClick={() => setCreating(true)} note="Orders that ship together, tracked as one" />
           {spotlightNew && (
             <span className="spotlight-badge" aria-hidden="true">
               <Icon name="left" size={18} />
@@ -5353,9 +6032,17 @@ function LotCard({ summary, onOpen }: {
   const hue = hueOf(lot.id);
   const phase = lotPhase(lot);
   const number = lotNo(lot.lotNumber) ?? lotNumberFrom(lot.id, lot.createdAt);
-  // Packed out of everything in it: the one bar that says how ready the box is.
-  const packed = tally.progress.find((row) => row.checkpoint === 'china_packed');
-  const share = packed && packed.total > 0 ? packed.done / packed.total : 0;
+  /* How far the items have got: the furthest step any of them has passed, so a
+     lot dispatched at the destination says so rather than "0/2 packed". Before
+     anything is ticked it reads as packing, which is the first job. */
+  const reached = furthestStep(tally);
+  const stepTotal = reached?.total ?? summary.orderCount;
+  const stepDone = reached?.done ?? 0;
+  const share = stepTotal > 0 ? stepDone / stepTotal : 0;
+  const stepWord = CHECKPOINT_CARD_WORDS[reached?.checkpoint ?? 'packed'];
+  const stepLine = reached && stepDone === stepTotal
+    ? `All ${stepWord}`
+    : `${stepDone}/${stepTotal} ${stepWord}`;
   const [opening, setOpening] = useState(false);
 
   function open() {
@@ -5368,7 +6055,7 @@ function LotCard({ summary, onOpen }: {
   }
 
   return (
-    <article role="button" tabIndex={0} aria-label={`Open ${lot.name}`}
+    <article role="button" tabIndex={0} aria-label={`Open ${lotTagOf(lot.name)}`}
       className={`lotbox lotbox--${hue}${opening ? ' is-opening' : ''}`}
       onClick={open}
       onKeyDown={(event) => {
@@ -5379,18 +6066,22 @@ function LotCard({ summary, onOpen }: {
         <span className="lotbox__tape" />
       </span>
       <div className="lotbox__body">
-        <span className="lotbox__name">{lot.name}</span>
-        {/* The lot's code is for the crew's labels; the card says only the lane. */}
-        {(lot.originCountry || lot.destinationCountry) && (
-          <span className="lotbox__meta" title={`LOT ${number}`}>
+        <span className="lotbox__name">{lotTagOf(lot.name)}</span>
+        {/* The lot's code is for the crew's labels; the card says only the
+            lane, with where the lot stands on the right of the same row. */}
+        <span className="lotbox__meta" title={`LOT ${number}`}>
+          {(lot.originCountry || lot.destinationCountry) && (
             <span className="lotbox__lane">
               {flagOf(lot.originCountry)} → {flagOf(lot.destinationCountry)}
             </span>
-          </span>
-        )}
-        <LotPhaseBadge phase={phase} />
-        <span className="lotbox__count">
-          {summary.orderCount} {summary.orderCount === 1 ? 'order' : 'orders'} · {tally.customers} {tally.customers === 1 ? 'buyer' : 'buyers'}
+          )}
+          <LotPhaseBadge phase={phase} />
+        </span>
+        {/* What is in it, as three small blocks. */}
+        <span className="lotbox__stats">
+          <span className="lotbox__stat"><b>{summary.orderCount}</b>{summary.orderCount === 1 ? 'order' : 'orders'}</span>
+          <span className="lotbox__stat"><b>{summary.unitCount}</b>{summary.unitCount === 1 ? 'item' : 'items'}</span>
+          <span className="lotbox__stat"><b>{tally.customers}</b>{tally.customers === 1 ? 'buyer' : 'buyers'}</span>
         </span>
         {summary.valueMinor > 0 && <b className="lotbox__value">{formatMoney(summary.valueMinor)}</b>}
         {summary.orderCount > 0 && (
@@ -5398,8 +6089,14 @@ function LotCard({ summary, onOpen }: {
             <span className="lotbox__bar" aria-hidden="true">
               <span style={{ width: `${share * 100}%` }} />
             </span>
-            <span className="lotbox__packed">{packed?.done ?? 0}/{packed?.total ?? 0} packed</span>
+            <span className="lotbox__packed">{stepLine}</span>
           </>
+        )}
+        {lotIsDone(lot) && (summary.awaitingBuyers ?? 0) > 0 && (
+          <span className="lotbox__waiting">
+            📬 Waiting on {summary.awaitingBuyers} {summary.awaitingBuyers === 1 ? 'buyer' : 'buyers'} to confirm
+            {(summary.awaitingOrders ?? 0) > 1 ? ` ${summary.awaitingOrders} orders arrived` : ' it arrived'}
+          </span>
         )}
       </div>
     </article>
@@ -5440,7 +6137,6 @@ function MoneySection({ store }: { store: StoreAccess }) {
       {proError && <p className="faint">{proError}</p>}
       {pro && <RunningShop data={pro} />}
       <SalesPanel shop={shop} />
-      <MoneyProBlock store={store} />
     </div>
   );
 }

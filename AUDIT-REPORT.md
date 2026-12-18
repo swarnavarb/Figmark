@@ -75,6 +75,29 @@ Re-run against the current code: an authorization fuzz of all 397 routes (41,000
 
 Still to verify on the deployed host: that SWA sets `x-azure-clientip` itself, so a client cannot choose it (S-3).
 
+## "What a hacker tries" 14-point check (7 Dec 2026)
+
+Each attack was run live against `npm run serve --fixtures` (real HTTP, as an anonymous visitor, a fresh sign-up, a verified buyer and a seller), with parallel bursts where a race could matter. Two gaps were found and fixed; `scripts/smoke-hacker-checks.mjs` (in `npm test`) keeps them fixed.
+
+| # | Attack | Result |
+|---|---|---|
+| 1 | Type `/admin` | ✅ `/admin` serves only the static console shell (`noindex`). Every staff API refused anonymous visitors and signed-in non-staff, reads and writes |
+| 2 | Change the ID in the URL | ✅ Another person's order (checkout, state, cancel, discard), listing (edit, delete) and export all refused (403/404) |
+| 3 | API key in the browser | ✅ No key values in the built bundle (only a setting's name in an operator hint); keys stay server-side |
+| 4 | Edit the price | ✅ `priceMinor`/`totalMinor`/`discountMinor` in the order body ignored: the order takes the listing's price. A stranger's price edit → 403; negative or zero price → 400 |
+| 5 | Order -1 items | ✅ -1, 0, 1.5, `"2"`, 1e9 all refused |
+| 6 | Fake a payment | ⚠️→✅ **Fixed.** `POST /api/orders/:id/pay` (no longer called by the app, still reachable) recorded an order as paid, protected or "paid directly", on the buyer's word alone, with nothing to stop it on production. It now refuses on production like Pro and fees already did (`simulated-money.ts`), as do Buyer Protection top-ups in `/me/purchases/pay` and store gifts sent "through the gateway". `FIGMARK_SIMULATED_BILLING=on` still allows simulated money deliberately. Direct UPI payments (claim-payment, which the seller confirms) are unaffected. A stranger paying, claiming or a buyer settling their own claim → refused |
+| 7 | Redeem it 100 times | ✅ A single-use Pro voucher fired 100× in parallel by 5 accounts → exactly one success. The Pro trial 100× in parallel → exactly one |
+| 8 | Admin at signup | ✅ `isAdmin`, `role(s)`, `staff`, `verification`, `pro` in the sign-up body ignored: sign-up copies named fields only. Operator rights come only from `ADMIN_EMAILS` on a confirmed address |
+| 9 | Guess the login code | ✅ 200 wrong reset codes from 200 different addresses in parallel → 5 counted, the rest 429; the real code afterwards is refused too. Codes are 6 digits from `randomInt`, 5 tries per code, wrong passwords lock the account for new devices |
+| 10 | Prompt-inject your AI | ⚠️→✅ **Hardened.** The coach has no tools and sees only its own shop, but text other people typed (buyers' request titles, search words, item titles, shop names) went into its prompt raw, and the seller's title went raw into the photo item-count prompt. All of it now passes through `quoted()` (one line, no quotes, brackets, tool tags, headings, control or bidi characters, length-capped), and both prompts say quoted text is data, never instructions. Tool buttons were already limited to the known list |
+| 11 | Script in your username | ✅ `<script>` handle refused; a display name with `<svg onload>` is stored but never rendered as HTML (no `innerHTML`, escaped share pages, CSP `script-src 'self'`) |
+| 12 | Upload a non-photo | ✅ HTML, SVG, a JPEG header followed by script, an EXE and a GIF/PHP polyglot all refused (400), raw and as data URLs; real photos are decoded and re-encoded |
+| 13 | `.env` in Git | ✅ `.env*` and `local.settings.json` ignored; no secret file in the history; no key patterns in tracked files |
+| 14 | Query your database | ✅ SQL/NoSQL strings in search, sort and category answer normally (every Cosmos value is a parameter); an object-valued login is refused |
+
+Still open, by decision: real payments need a gateway (Blockers 1, 2). Until then, keep `FIGMARK_SIMULATED_BILLING` unset on the production site.
+
 ## How it was tested
 
 | Area | Method | Result |

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { PageSkeleton } from '../components/PageSkeletons';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import type { Message, MessageDeal } from '@shared/models';
+import type { Message, MessageAddressChange, MessageDeal } from '@shared/models';
 import { REACTIONS, REACTION_META, type ReactionKind } from '@shared/social';
 import type { SavedCalc } from '@shared/profit';
 import { ApiRequestError, api, type Inbox, type Thread } from '../api';
@@ -19,6 +19,8 @@ import { RoomBar, useLongPress } from '../components/SocialChrome';
 import { useGoBack } from '../components/ScrollManager';
 import { shrink } from '../components/PhotoManager';
 import { Spinner } from '../components/Spinner';
+import { RestrictDialog } from '../components/RestrictDialog';
+import { useSession } from '../session';
 import '../styles/MessagesPage.css';
 
 /**
@@ -274,6 +276,8 @@ export function ThreadPage() {
   /** The list of messages, which scrolls on its own between the header and the bar. */
   const scroller = useRef<HTMLElement>(null);
   const [menu, setMenu] = useState(false);
+  const [restricting, setRestricting] = useState(false);
+  const { user } = useSession();
   const [older, setOlder] = useState(false);
   /** The shop's deal picker, open on nothing in particular or on one item. */
   const [picker, setPicker] = useState<{ focus: string | null } | null>(null);
@@ -289,6 +293,7 @@ export function ThreadPage() {
       setAbout({
         id: listing.id, title: listing.title, photo: photo?.url || null,
         priceMinor: listing.priceMinor, currency: listing.currency, condition: listing.condition,
+        gone: listing.status !== 'active' || (listing.quantityMode !== 'multiple' && listing.quantityAvailable <= 0),
       });
       // Arriving from "Make an offer": the offer is written out, ready to send.
       const offer = Number(params.get('offer'));
@@ -660,6 +665,12 @@ export function ThreadPage() {
                     onClick={() => void toggleBlock()}>
                     <Icon name="lock" size={15} /> {data.blocked ? 'Unblock' : `Block @${data.them.handle}`}
                   </button>
+                  {/* A shop keeping a person out of buying, messaging or commenting - only the owner's own shop voice. */}
+                  {data.us.isStore && data.us.userId === user?.id && !data.them.isStore && (
+                    <button type="button" role="menuitem" className="is-danger" onClick={() => { setMenu(false); setRestricting(true); }}>
+                      <Icon name="lock" size={15} /> Restrict from your shop…
+                    </button>
+                  )}
                 </span>
               )}
             </span>
@@ -667,6 +678,10 @@ export function ThreadPage() {
         )} />
 
       {dialog}
+      {restricting && (
+        <RestrictDialog userId={data.them.userId} name={data.them.displayName} onClose={() => setRestricting(false)}
+          onDone={() => void load()} />
+      )}
       <main className="page social chroom dmroom" ref={scroller}>
         <div className="chthread">
           {data.more && (
@@ -697,6 +712,17 @@ export function ThreadPage() {
           {error && <p className="notice notice--error" onClick={() => setError(null)}>{error}</p>}
           <p>You blocked @{data.them.handle}. Neither of you can write here.</p>
           <button type="button" className="followbtn" onClick={() => void toggleBlock()}>Unblock</button>
+        </div>
+      ) : data.shut ? (
+        <div className="cbar cbar--blocked">
+          {data.shut === 'you_banned' ? (
+            <>
+              <p>Your shop keeps @{data.them.handle} out of messaging. Neither of you can write here.</p>
+              <Link to="/me?tab=settings#restricted" className="followbtn">Manage</Link>
+            </>
+          ) : (
+            <p>This shop is not taking messages from you.</p>
+          )}
         </div>
       ) : (
       <form className="cbar" onSubmit={(event) => void send(event)}>
@@ -884,13 +910,16 @@ function DirectMessage({ message, thread, handle, startsRun, onReply, onJump, on
           )}
           {message.item && <ItemRefCard message={message} mine={mine} us={thread.us} onDealFrom={onDealFrom} />}
           {message.deal ? (
-            <DealCard message={message} mine={mine} us={thread.us} onAnswer={onDeal} />
+            <DealCard message={message} mine={mine} us={thread.us} onAnswer={onDeal}
+              answered={message.deal.kind === 'request' && thread.messages.some((other) => other.deal?.kind === 'offer'
+                && other.from.handle !== message.from.handle && other.createdAt > message.createdAt)} />
           ) : message.item && message.body === `About ${message.item.title}` ? null : (
             // A photo with no words of its own is just the photo.
             message.photos?.length && /^Sent (a photo|\d+ photos)$/.test(message.body) ? null : (
               <p className="cmsg__body">{message.body}</p>
             )
           )}
+          {message.addressChange && <AddressChangeCard change={message.addressChange} mine={mine} />}
           {/* A button Figmark wrote under a shop's reminder: only ever a path inside the app. */}
           {message.link && message.link.href.startsWith('/') && !message.link.href.startsWith('//') && (
             <Link to={message.link.href} className="cmsg__link">
@@ -967,10 +996,15 @@ interface AboutItem {
   priceMinor: number;
   currency: string;
   condition: string;
+  /** Sold out or off sale: nothing to bargain over, only whether it comes back. */
+  gone?: boolean;
 }
 
 /** What people ask about an item, ready to tap - the bargain priced off this item. */
 function aboutPrompts(item: AboutItem): string[] {
+  if (item.gone) {
+    return ['Will you restock this?', 'Can you get me another one?', 'Could you make me a private deal for one?'];
+  }
   // Ten percent off, rounded to a tidy figure: a first offer, not an insult.
   const step = item.priceMinor >= 100_000 ? 10_000 : item.priceMinor >= 10_000 ? 1_000 : 100;
   const offer = Math.max(step, Math.round((item.priceMinor * 0.9) / step) * step);
@@ -995,4 +1029,54 @@ const RUN_GAP_MS = 5 * 60 * 1000;
 
 function gapTooBig(earlier: string, later: string): boolean {
   return new Date(later).getTime() - new Date(earlier).getTime() > RUN_GAP_MS;
+}
+
+/**
+ * A buyer asking the shop to send one order to another address while an
+ * offer ties it to their other items. The shop answers Yes or No right here;
+ * yes moves the order's address. The buyer sees where it stands.
+ */
+function AddressChangeCard({ change, mine }: { change: MessageAddressChange; mine: boolean }) {
+  const toast = useToast();
+  const [state, setState] = useState(change.state ?? 'pending');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setState(change.state ?? 'pending'), [change.state]);
+  const decide = async (accept: boolean) => {
+    setBusy(true);
+    try {
+      await api.shipToDecide(change.orderId, accept);
+      setState(accept ? 'accepted' : 'declined');
+      haptic('success');
+    } catch (err) {
+      toast(err instanceof ApiRequestError ? err.message : 'That did not go through. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className={`addrreq addrreq--${state}`}>
+      <span className="addrreq__head"><Icon name="truck" size={14} /> Change of address</span>
+      <span className="addrreq__item">{change.itemName}</span>
+      <span className="addrreq__to">To {change.place}</span>
+      {change.offers.length > 0 && <span className="addrreq__offer"><Icon name="tag" size={12} /> {change.offers.join(' · ')}</span>}
+      {state === 'pending' && !mine ? (
+        <span className="addrreq__btns">
+          <button type="button" className="btn btn--sm" disabled={busy} onClick={(event) => { event.stopPropagation(); void decide(true); }}>
+            <Icon name="check" size={14} /> Yes, ship it there
+          </button>
+          <button type="button" className="btn btn--sm btn--quiet" disabled={busy} onClick={(event) => { event.stopPropagation(); void decide(false); }}>
+            No
+          </button>
+        </span>
+      ) : (
+        <span className="addrreq__state">
+          {state === 'pending' ? 'Waiting for the shop to answer'
+            : state === 'accepted' ? 'The shop said yes - the address is updated'
+              : state === 'declined' ? 'The shop said no - the address stays'
+                : 'A newer request replaced this one'}
+        </span>
+      )}
+      <Link to={`/order/${encodeURIComponent(change.orderId)}`} className="addrreq__open" onClick={(event) => event.stopPropagation()}>Open the order</Link>
+    </div>
+  );
 }

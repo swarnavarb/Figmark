@@ -1,5 +1,5 @@
 import type { Listing, Order, Post, Review, User } from '../../shared/models.js';
-import { isCancelledLike, isPlaced, reviewRevealed } from '../../shared/orders.js';
+import { countsAsSale, reviewRevealed, unitsAwaitingCheck } from '../../shared/orders.js';
 import type { GrowthFacts } from '../../shared/store-growth.js';
 import { mergedRating, reviewSide, storeStickers, type MergedRating, type StoreFacts } from '../../shared/storefront.js';
 import { accessFor } from '../../shared/stores.js';
@@ -34,10 +34,14 @@ export function shelfOf(all: readonly Listing[]): Listing[] {
 const isLive = (listing: Listing, now: number) =>
   listing.status === 'active' && listing.quantityAvailable !== 0 && !(listing.expiresAt && Date.parse(listing.expiresAt) <= now);
 
-const counts = (order: Order) => isPlaced(order) && !isCancelledLike(order.status);
+/** A sale: placed, not called off, and not an "I paid" the shop has yet to confirm. */
+const counts = (order: Order) => countsAsSale(order);
 
 export function storeFactsFrom({ user, all, sales, posts, rating, buyerReviews, now = Date.now() }: ShopRecord): StoreFacts {
   const shelf = shelfOf(all);
+  // Out of stock because a buyer says they paid and the shop has not checked:
+  // reserved, not sold out, and no Sell-out honour for it.
+  const reserved = unitsAwaitingCheck(sales);
   const ordersPerBuyer = new Map<string, number>();
   for (const order of sales) {
     if (counts(order)) ordersPerBuyer.set(order.buyerId, (ordersPerBuyer.get(order.buyerId) ?? 0) + 1);
@@ -54,7 +58,7 @@ export function storeFactsFrom({ user, all, sales, posts, rating, buyerReviews, 
     stars: rating.stars,
     tradeGoodReviews: buyerReviews.filter((review) => review.rating >= 4).length,
     listings: shelf.length,
-    soldOut: shelf.filter((listing) => listing.status === 'sold_out' || listing.quantityAvailable === 0).length,
+    soldOut: shelf.filter((listing) => (listing.status === 'sold_out' || listing.quantityAvailable === 0) && !reserved.has(listing.id)).length,
     trust: user.sellerTrust.score,
     preOrders: all.filter((listing) => listing.preOrder).length,
     disputesLost: user.sellerTrust.disputesLost,
@@ -124,7 +128,7 @@ export async function shopQuestFacts(repository: Repo, owner: User): Promise<{ f
   const live = all.filter((listing) => isLive(listing, now));
   const fills = live
     .filter((listing) => listing.preOrder && listing.preOrder.fillThreshold > 0)
-    .map((listing) => (listing.preOrder!.filledCount + (listing.preOrder!.pledgedCount ?? 0)) / listing.preOrder!.fillThreshold);
+    .map((listing) => (listing.preOrder!.filledCount) / listing.preOrder!.fillThreshold);
   const growth = owner.sellerProfile?.growth;
   const placed = sales.filter(counts);
   return {
@@ -150,6 +154,12 @@ export async function shopQuestFacts(repository: Repo, owner: User): Promise<{ f
       bumps: (growth?.spotlightLog ?? []).map((entry) => ({ at: entry.at })),
       timedDrops: all.filter((listing) => listing.status !== 'draft' && listing.expiresAt).map((listing) => ({ at: listing.createdAt })),
       repeatSales: repeatSalesOf(placed),
+      tried: {
+        engage: posts.filter((post) => post.poll || post.debate || post.contest || post.guess || post.referral || post.question || post.compare).length,
+        spread: posts.filter((post) => post.referral).length,
+        offers: live.filter((listing) => (listing.offers ?? []).length > 0).length,
+        coachTips: (owner.coachLog?.episodes ?? []).filter((episode) => episode.pressedAt).length,
+      },
       setup: {
         logo: Boolean(owner.sellerProfile?.photoUrl),
         cover: Boolean(owner.sellerProfile?.coverUrl),

@@ -131,6 +131,36 @@ Cosmos "Normalized RU Consumption" while it runs: above 70% at your expected
 peak, move from serverless to provisioned throughput (autoscale), or add
 indexes for the queries that cost most (Cosmos Insights → Top queries by RU).
 
+One machine is held to 3,000 API reads a minute by the read backstop (§5a),
+so above about 50 requests per second from one address the test measures
+the backstop, not the site. Spread a bigger test over several machines.
+
+## 5a. Runaway bills: bots, loops and messages
+
+Four guards against the bill that arrives overnight, each in the code:
+
+- **Bots.** `robots.txt` turns away AI-training and SEO crawlers and keeps
+  every crawler off `/api/`. The API also refuses outright the scrapers that
+  name themselves in their user agent (`isScraper` in `api/src/rate-limit.ts`);
+  link previews and search engines are not refused, so shared links unfurl.
+- **Bandwidth.** A read backstop beside the write one: 600 reads a minute per
+  session, 3,000 per address, per worker (Azure only, same
+  `FIGMARK_WRITE_BACKSTOP` switch). Refusals are 429s, so the 429 alert in §4
+  also catches a scraper.
+- **Loops.** The app stops sending any one request after 60 in 10 seconds and
+  logs `Runaway request loop stopped`, so a screen stuck re-asking cannot run
+  all night. The wake queue's trigger never throws a message back for
+  redelivery. Nothing on the server calls itself.
+- **Messages.** WhatsApp shipment updates go only to people who turned them on
+  in Settings. The time and the exact words they agreed to are stored on the
+  account (`notificationPrefs.whatsappUpdatesConsent`); turning them off
+  drops it. A verified number alone is never treated as a yes.
+
+None of these replaces the **budget alarm** in `docs/ENVIRONMENTS.md` §1: set
+it, with alerts at 50%, 90% and 100%, before launch. Static Web Apps,
+Functions and Blob Storage have no hard spending cap of their own, so the
+alarm is what tells a person in time.
+
 ## 6. Launch checklist
 
 - [ ] Section 1 settings set; `/api/health` is `ok`

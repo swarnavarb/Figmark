@@ -1,7 +1,8 @@
+import { addOpsAlert, type OpsAlertKind } from './ops-inbox.js';
 import { randomUUID } from 'node:crypto';
 import {
-  NEEDS_ADMIN, XP_PENALTY, inDays, autoReassignDue, currentRound, decisionOverdue, finalDue, holdsMoney, isClosed,
-  releaseOverdue, releaseReassignDue, roundsOf, standingDecision,
+  XP_PENALTY, inDays, autoReassignDue, currentRound, decisionOverdue, finalDue, holdsMoney, isClosed,
+  releaseOverdue, releaseReassignDue, roundsOf, standingDecision, subjectTakenDown,
 } from '../../shared/disputes.js';
 import type { ContentReport, ReportTarget } from '../../shared/moderation.js';
 import type {
@@ -16,7 +17,6 @@ import { marketSettings } from './settings.js';
 import { appendToLog, readLog, withinBudget } from './site-log.js';
 import { notify } from './functions/notify.js';
 import { AuthError } from './auth/errors.js';
-import { config } from './config.js';
 
 /** A refusal thrown from deep in a flow, answered like any other by the route's handler. */
 export class Refusal extends AuthError {}
@@ -334,6 +334,8 @@ export async function reassignRound(
   dispute: Dispute,
   to: User,
   by: 'admin' | 'system',
+  /** Why the system moved it: the manager ran out of time, or stopped being a manager. */
+  why: 'late' | 'gone' = 'late',
 ): Promise<Dispute> {
   const settings = await marketSettings(repository);
   const round = currentRound(dispute)!;
@@ -350,7 +352,9 @@ export async function reassignRound(
     id: `dmsg_${randomUUID().slice(0, 10)}`,
     authorId: by === 'admin' ? 'figmark' : 'system',
     authorRole: 'company',
-    body: `Round ${round.n} was reassigned to ${round.managerName}${by === 'system' ? ' automatically, as the previous manager did not decide in time' : ' by Figmark'}.`,
+    body: `Round ${round.n} was reassigned to ${round.managerName}${by === 'admin' ? ' by Figmark'
+      : why === 'gone' ? ' automatically, as the previous manager is no longer taking cases'
+      : ' automatically, as the previous manager did not decide in time'}.`,
     evidence: [],
     createdAt: now,
   }];
@@ -358,6 +362,13 @@ export async function reassignRound(
   await notify(repository, [to.id], {
     kind: 'dispute_assigned',
     title: `You have a dispute to decide (round ${round.n})`,
+    body: dispute.reason.slice(0, 140),
+    link: `/dispute/${dispute.id}`,
+  });
+  // The two parties are talking to whoever holds the round: they need to know it changed hands.
+  await notify(repository, [dispute.raisedBy, dispute.againstUserId], {
+    kind: 'dispute_assigned',
+    title: `${round.managerName} is now the community manager on your dispute`,
     body: dispute.reason.slice(0, 140),
     link: `/dispute/${dispute.id}`,
   });
@@ -370,11 +381,10 @@ export async function reassignRound(
  */
 export async function notifyOperators(
   repository: Repo,
-  draft: { title: string; body: string; link: string },
+  draft: { title: string; body: string; link: string; kind?: OpsAlertKind },
 ): Promise<void> {
-  const operators = await Promise.all(config.adminEmails.map((email) => repository.getUserByIdentifier(email)));
-  const ids = operators.filter((user): user is User => Boolean(user)).map((user) => user.id);
-  if (ids.length > 0) await notify(repository, ids, { kind: 'dispute_overdue', ...draft });
+  // The console's own inbox, never the operators' personal notifications.
+  await addOpsAlert(repository, draft);
 }
 
 /* ── The clock ───────────────────────────────────────────────────────────── */
@@ -414,7 +424,7 @@ export async function bringUpToDate(repository: Repo, dispute: Dispute, now = ne
   if (round && (gone || autoReassignDue(round, now))) {
     const next = await pickManagerFor(repository, dispute);
     if (next) {
-      await reassignRound(repository, dispute, next, 'system');
+      await reassignRound(repository, dispute, next, 'system', gone ? 'gone' : 'late');
       changed = true;
     }
   }
@@ -427,7 +437,8 @@ export async function bringUpToDate(repository: Repo, dispute: Dispute, now = ne
     await notifyOperators(repository, {
       title: `${late.managerName} has not decided a dispute in time`,
       body: `Round ${late.n} was due ${late.decideBy.slice(0, 10)}. Reassign it, or it moves to another manager in two days.`,
-      link: `/dispute/${dispute.id}`,
+      kind: 'dispute',
+      link: 'disputes',
     });
     changed = true;
   }
@@ -465,8 +476,8 @@ export async function orderOf(repository: Repo, dispute: Dispute): Promise<Order
 /**
  * Makes a decided dispute final, from the decision that stands.
  *
- * Counts the result on both records, carries out the standing decision's
- * sanctions (the two that need an operator are queued for one instead), and
+ * Counts the result on both records, queues the standing decision's requested
+ * actions for an admin to approve, and
  * tells everybody. Held money does not move here: the manager whose decision
  * stands is given the release, and releases it as decided.
  */
@@ -515,7 +526,10 @@ export async function finalizeDecided(repository: Repo, dispute: Dispute): Promi
   if (contested) await bump(repository, winnerId, 'disputesWon', order);
 
   const finalRound = roundsOf(dispute).find((round) => round.n === standing.finalRound)!;
-  await carryOut(repository, saved, standing.decision.sanctions, finalRound);
+  // Taking the disputed content down is the manager's own call, carried out
+  // here; everything against the person waits for an admin.
+  await carryOut(repository, saved, standing.decision.sanctions.filter((entry) => entry.kind !== 'remove_content'), finalRound);
+  const sorted = await settleSubject(repository, dispute, finalRound.managerId, finalRound.managerName);
 
   await notify(repository, [dispute.raisedBy, dispute.againstUserId], {
     kind: 'dispute_settled',
@@ -523,7 +537,7 @@ export async function finalizeDecided(repository: Repo, dispute: Dispute): Promi
     body: `Decided in favour of ${await favouredName(repository, dispute, standing.favour)}. ${standing.decision.reasoning}`.slice(0, 200),
     link: `/dispute/${dispute.id}`,
   });
-  return saved;
+  return sorted ?? saved;
 }
 
 /* ── Releasing held money ─────────────────────────────────────────────────── */
@@ -626,7 +640,8 @@ export async function bringReleaseUpToDate(repository: Repo, dispute: Dispute, n
       await notifyOperators(repository, {
         title: `${current.managerName} has not released a held payment in time`,
         body: `It was due ${current.dueBy.slice(0, 10)}. Reassign it, or it moves to another manager in two days.`,
-        link: `/dispute/${dispute.id}`,
+        kind: 'dispute',
+        link: 'disputes',
       });
       changed = true;
     }
@@ -670,6 +685,169 @@ export async function recordSettled(repository: Repo, dispute: Dispute, order: O
   await bump(repository, dispute.againstUserId, 'disputesSettled', order);
 }
 
+/* ── The disputed review, comment or post ───────────────────────────────── */
+
+/**
+ * Hides what a dispute is about from the public the moment it is raised.
+ *
+ * Recorded as a removal in the moderation index, which every reader of
+ * reviews, comments and posts already honours, tagged with the dispute so it
+ * can be lifted again. A trade review is hidden on the review itself too,
+ * because its readers go by whether it is revealed.
+ */
+export async function holdSubject(repository: Repo, dispute: Dispute, byId: string, byName: string): Promise<void> {
+  const subject = dispute.subjectRef;
+  const target = subject ? reportTargetOf(subject.type) : null;
+  if (!subject || !target) return;
+  const now = new Date().toISOString();
+  if (target === 'review') {
+    const review = (await repository.listReviewsAbout(subject.parentId)).find((entry) => entry.id === subject.id);
+    if (review) await repository.updateReview({ ...review, heldFor: dispute.id, updatedAt: now });
+  }
+  const hold: ContentReport = {
+    id: `rpt_${randomUUID().slice(0, 12)}`,
+    kind: 'dispute',
+    targetType: target,
+    targetId: subject.id,
+    parentId: subject.parentId,
+    authorId: subject.ownerId,
+    excerpt: subject.excerpt,
+    reporterId: byId,
+    reporterName: byName,
+    reason: `Hidden while dispute ${dispute.id} is open.`,
+    status: 'removed',
+    createdAt: now,
+    resolvedAt: null,
+    resolvedBy: null,
+    resolutionNote: null,
+    disputeId: dispute.id,
+  };
+  await saveReports(repository, [...await loadReports(repository), hold], byId);
+  dispute.subjectState = 'hidden';
+}
+
+/**
+ * The dispute is sorted: the disputed content is taken down, if the decision
+ * that stands says so, or put back up with today's date.
+ *
+ * Settled and withdrawn disputes put it back up - nobody decided against it.
+ * A dispute from before content was hidden on raising was never hidden, so it
+ * is only ever taken down, never re-dated.
+ */
+export async function releaseSubject(repository: Repo, dispute: Dispute, byId: string, byName: string): Promise<void> {
+  const subject = dispute.subjectRef;
+  const target = subject ? reportTargetOf(subject.type) : null;
+  if (!subject || !target) return;
+  const standing = dispute.result?.how === 'decided' ? standingDecision(dispute) : null;
+  // Taken down by the manager after deciding, or ticked in the decision itself.
+  const takeDown = standing !== null && (dispute.subjectState === 'taken_down' || subjectTakenDown(standing.decision));
+  const reports = await loadReports(repository);
+  const hold = reports.find((report) => report.disputeId === dispute.id && report.status === 'removed');
+  const now = new Date().toISOString();
+
+  if (takeDown) {
+    await removeForGood(repository, dispute, byId, byName);
+    return;
+  }
+
+  if (!hold) return;
+  await saveReports(repository, reports.map((report) => (report.id === hold.id ? {
+    ...report, status: 'kept' as const, resolvedAt: now, resolvedBy: byName,
+    resolutionNote: 'Put back up once the dispute was sorted.',
+  } : report)), byId);
+  await republish(repository, target, subject.id, subject.parentId, now);
+  dispute.subjectState = 'republished';
+  await notify(repository, [subject.ownerId], {
+    kind: 'dispute_action',
+    title: 'Your post is back up',
+    body: 'The dispute about it is sorted, so it is public again with today\'s date.',
+    link: `/dispute/${dispute.id}`,
+  });
+}
+
+/** Removes the disputed content for good: the result is final and went against its author. */
+async function removeForGood(repository: Repo, dispute: Dispute, byId: string, byName: string): Promise<void> {
+  const subject = dispute.subjectRef!;
+  const reports = await loadReports(repository);
+  const hold = reports.find((report) => report.disputeId === dispute.id && report.status === 'removed');
+  const now = new Date().toISOString();
+  if (hold) {
+    await saveReports(repository, reports.map((report) => (report.id === hold.id ? {
+      ...report, resolvedAt: now, resolvedBy: byName,
+      resolutionNote: 'Taken down by the community manager\'s decision.',
+    } : report)), byId);
+  }
+  await applySanction(repository, dispute, { kind: 'remove_content', targetUserId: subject.ownerId, message: '' }, byName, byId, { hold: Boolean(hold) });
+  dispute.subjectState = 'taken_down';
+}
+
+/**
+ * The manager takes the disputed content down after deciding against its
+ * author. While the decision can still be escalated it stays hidden (an
+ * escalation puts it back under review); once the result is final it goes for
+ * good. Returns the dispute, not yet saved.
+ */
+export async function takeDownSubject(repository: Repo, dispute: Dispute, byId: string, byName: string): Promise<Dispute> {
+  if (isClosed(dispute)) {
+    // Final, and already put back up: it comes down again, for good.
+    const reports = await loadReports(repository);
+    const back = [...reports].reverse().find((report) => report.disputeId === dispute.id);
+    if (back && back.status === 'kept') {
+      await saveReports(repository, reports.map((report) => (report.id === back.id ? { ...report, status: 'removed' as const } : report)), byId);
+    }
+    await removeForGood(repository, dispute, byId, byName);
+    return dispute;
+  }
+  // Still open to escalation: make sure it is hidden, and mark it taken down.
+  const reports = await loadReports(repository);
+  if (!reports.some((report) => report.disputeId === dispute.id && report.status === 'removed')) {
+    await holdSubject(repository, dispute, byId, byName);
+  }
+  dispute.subjectState = 'taken_down';
+  return dispute;
+}
+
+/** Takes it down or puts it back up, and saves what happened on the dispute. Null when there was nothing to do. */
+export async function settleSubject(repository: Repo, dispute: Dispute, byId: string, byName: string): Promise<Dispute | null> {
+  if (!dispute.subjectRef || dispute.subjectRef.type === 'user') return null;
+  const before = dispute.subjectState ?? null;
+  await releaseSubject(repository, dispute, byId, byName);
+  return dispute.subjectState === before && before !== 'taken_down' ? null : commit(repository, dispute);
+}
+
+/** Puts it back where people read it, dated today. */
+async function republish(repository: Repo, target: ReportTarget, id: string, parentId: string, now: string): Promise<void> {
+  if (target === 'review') {
+    const review = (await repository.listReviewsAbout(parentId)).find((entry) => entry.id === id);
+    if (review) await repository.updateReview({ ...review, heldFor: null, createdAt: now, updatedAt: now });
+    return;
+  }
+  if (target === 'store_review') {
+    const review = (await repository.listStoreReviews(parentId)).find((entry) => entry.id === id);
+    if (review) await repository.saveStoreReview({ ...review, createdAt: now, updatedAt: now });
+    return;
+  }
+  if (target === 'comment') {
+    const comment = (await repository.listComments(parentId)).find((entry) => entry.id === id);
+    if (comment) await repository.updateComment({ ...comment, createdAt: now, updatedAt: now });
+    return;
+  }
+  if (target === 'post' || target === 'forum_post') {
+    await repository.mutatePost(parentId, id, (post) => ({
+      ...post, createdAt: now, updatedAt: now, ...(post.visibleAt ? { visibleAt: now } : {}),
+    }));
+    return;
+  }
+  if (target === 'post_comment') {
+    const [channelId, postId] = parentId.split(':');
+    if (!channelId || !postId) return;
+    await repository.mutatePost(channelId, postId, (post) => ({
+      ...post,
+      comments: (post.comments ?? []).map((comment) => (comment.id === id ? { ...comment, createdAt: now } : comment)),
+    }));
+  }
+}
+
 /* ── Sanctions ───────────────────────────────────────────────────────────── */
 
 function standingOf(user: User): CommunityStanding {
@@ -682,39 +860,37 @@ function reportTargetOf(type: string): ReportTarget | null {
     .find((target) => target === type) ?? null;
 }
 
-/** Runs the ones a manager may carry out alone; queues the two that wait for an operator. */
+/**
+ * Records what the standing decision asked for, for an admin to decide. A
+ * manager never carries out an action alone: every one waits in the admin's
+ * approvals queue, and runs only when approved.
+ */
 async function carryOut(repository: Repo, dispute: Dispute, sanctions: DisputeSanction[], round: DisputeRound): Promise<void> {
   if (sanctions.length === 0) return;
   const now = new Date().toISOString();
   const queued: PendingAction[] = [];
   for (const sanction of sanctions) {
     const target = await repository.getUserById(sanction.targetUserId);
-    if (NEEDS_ADMIN.includes(sanction.kind)) {
-      queued.push({
-        id: `act_${randomUUID().slice(0, 12)}`,
-        disputeId: dispute.id,
-        sanction,
-        targetName: personName(target),
-        managerId: round.managerId,
-        managerName: round.managerName,
-        status: 'pending',
-        createdAt: now,
-        decidedAt: null,
-        decidedBy: null,
-        note: null,
-      });
-      continue;
-    }
-    await applySanction(repository, dispute, sanction, round.managerName, round.managerId);
+    queued.push({
+      id: `act_${randomUUID().slice(0, 12)}`,
+      disputeId: dispute.id,
+      sanction,
+      targetName: personName(target),
+      managerId: round.managerId,
+      managerName: round.managerName,
+      status: 'pending',
+      createdAt: now,
+      decidedAt: null,
+      decidedBy: null,
+      note: null,
+    });
   }
-  if (queued.length > 0) {
-    await mutateActions(repository, round.managerId, (actions) => [...actions, ...queued]);
-  }
+  await mutateActions(repository, round.managerId, (actions) => [...actions, ...queued]);
 }
 
 /**
- * Carries out one sanction. Called directly for the ones a manager decides
- * alone, and by the operator's approval for the other two.
+ * Carries out one sanction, once an admin approves it. A "dispute lost" flag
+ * only arrives from requests queued before flags were retired.
  */
 export async function applySanction(
   repository: Repo,
@@ -722,6 +898,8 @@ export async function applySanction(
   sanction: DisputeSanction,
   byName: string,
   byId: string,
+  /** `hold`: the content is already recorded as removed by its dispute's hold. */
+  options: { hold?: boolean } = {},
 ): Promise<void> {
   const now = new Date();
   const target = await repository.getUserById(sanction.targetUserId);
@@ -735,6 +913,7 @@ export async function applySanction(
       if (!subject || !reportTarget) return;
       if (reportTarget === 'review') await repository.deleteReview(subject.parentId, subject.id);
       if (reportTarget === 'post' || reportTarget === 'forum_post') await repository.deletePost(subject.parentId, subject.id);
+      if (options.hold) return;
       // Recorded as a removal the moderation index reads, so whatever cannot
       // be deleted outright is hidden from every reader instead.
       const removal: ContentReport = {

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lotTag } from '@shared/routes';
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { SkelCards } from '../components/PageSkeletons';
 import { Link } from 'react-router-dom';
 import {
@@ -6,11 +7,18 @@ import {
   formulaWorking, paidCurrency, percentIds, seedAt, settleSteps, symbolOf,
   type CostFormula, type CostStage, type CostStep, type FormulaSource, type PercentOf,
 } from '@shared/profit';
-import { ApiRequestError, api, type BookLot, type BookRow, type CostsResponse } from '../api';
+import type { ItemCostSheet } from '@shared/profit';
+import { ApiRequestError, api, type BookLot, type BookRow, type CostsResponse, type SheetItem } from '../api';
+import { CalcIcon } from '../components/CalcIcon';
+import { ItemCostDialog } from '../components/ItemCostDialog';
+import { orderCode } from '../components/OrderItems';
 import { formatMoney } from '../format';
+import { DueIcon } from '../components/ShipDialog';
 import { ErrorNotice, Modal, PersonLink, Tile } from '../components/ui';
 
 import { Select } from '../components/Select';
+import { InfoTip } from '../components/InfoTip';
+import { scrollToTopOf } from '../components/ScrollManager';
 
 /**
  * Real profit as a book: lots, and what was sold from hand. A lot opens to
@@ -38,6 +46,12 @@ export interface BookTotals {
   costMinor: number;
   profitMinor: number;
   pendingMinor: number;
+  /** Still owed on orders already sent out - dispatched or delivered on trust: counted in profit, not in hand. */
+  sentUnpaidMinor: number;
+  /** How many orders that is. */
+  sentUnpaid: number;
+  /** Owed on orders the seller closed unpaid: never coming, and taken off the profit. */
+  writtenOffMinor: number;
   /** Orders with no cost steps at all, so no profit is counted on them. */
   uncosted: number;
 }
@@ -50,17 +64,29 @@ const sellingOf = (row: BookRow) => row.unitPriceMinor / 100;
 
 /** Sales, costs, profit (on costed orders only) and what is still owed, across some orders. */
 export function bookTotals(rows: BookRow[]): BookTotals {
-  const totals: BookTotals = { salesMinor: 0, costMinor: 0, profitMinor: 0, pendingMinor: 0, uncosted: 0 };
+  const totals: BookTotals = {
+    salesMinor: 0, costMinor: 0, profitMinor: 0, pendingMinor: 0, sentUnpaidMinor: 0, sentUnpaid: 0, writtenOffMinor: 0, uncosted: 0,
+  };
+  // An order of several pieces is several lines, and still one order sent out.
+  const sentOrders = new Set<string>();
   for (const row of rows) {
+    const writtenOff = row.writtenOffMinor ?? 0;
     totals.salesMinor += salesOf(row);
     totals.pendingMinor += row.pendingMinor;
+    totals.writtenOffMinor += writtenOff;
+    if (row.sentAt && row.pendingMinor > 0) {
+      totals.sentUnpaidMinor += row.pendingMinor;
+      sentOrders.add(row.orderId);
+    }
     if (!costed(row)) {
       totals.uncosted += 1;
       continue;
     }
     totals.costMinor += costOf(row);
-    totals.profitMinor += salesOf(row) - costOf(row);
+    /* Money the seller closed the order without: the goods went, the money never will. */
+    totals.profitMinor += salesOf(row) - costOf(row) - writtenOff;
   }
+  totals.sentUnpaid = sentOrders.size;
   return totals;
 }
 
@@ -75,8 +101,20 @@ export function ProfitBook({ shop, data, reload }: { shop?: string; data: CostsR
   const [lotId, setLotId] = useState<string | null>(null);
   // Edits land here first, so a typed cell changes the sums at once.
   const [rows, setRows] = useState<BookRow[]>(data?.rows ?? []);
-  useEffect(() => setRows(data?.rows ?? []), [data]);
-  useEffect(() => window.scrollTo(0, 0), [lotId]);
+  const [sheets, setSheets] = useState<SheetItem[]>(data?.sheets ?? []);
+  useEffect(() => {
+    setRows(data?.rows ?? []);
+    setSheets(data?.sheets ?? []);
+  }, [data]);
+  // Opening a lot, or going back to the list, starts at the book's top -
+  // not the page's, which is the header above the shop's tabs.
+  const top = useRef<HTMLDivElement>(null);
+  const shownLot = useRef(lotId);
+  useEffect(() => {
+    if (shownLot.current === lotId) return;
+    shownLot.current = lotId;
+    if (top.current && top.current.getBoundingClientRect().top < 0) scrollToTopOf(top.current);
+  }, [lotId]);
 
   const { inHand, inLots } = useMemo(() => ({
     inHand: rows.filter((row) => !row.lotId),
@@ -87,15 +125,24 @@ export function ProfitBook({ shop, data, reload }: { shop?: string; data: CostsR
 
   const lot = lotId ? data.lots.find((entry) => entry.id === lotId) ?? null : null;
   const scope = lot ? inLots.filter((row) => row.lotId === lot.id) : tab === 'lots' ? inLots : inHand;
-  const change = (next: BookRow) => setRows((now) => now.map((row) => (row.orderId === next.orderId ? next : row)));
+  const change = (next: BookRow) => setRows((now) => now.map((row) => (row.rowId === next.rowId ? next : row)));
+  /** An item's own costs saved: every order of it without costs of its own counts them now, in every lot. */
+  const itemCosts = (listingId: string, sheet: ItemCostSheet | null) => {
+    setRows((now) => now.map((row) => (row.listingId === listingId && !row.own && !row.pieceId
+      ? { ...row, steps: sheet?.steps ?? [], templateId: sheet?.templateId ?? null, templateName: sheet?.templateName ?? null }
+      : row)));
+    setSheets((now) => now.map((item) => (item.listingId === listingId
+      ? { ...item, sheet, costMinor: (sheet?.steps ?? []).reduce((sum, step) => sum + step.amountMinor, 0) }
+      : item)));
+  };
 
   return (
-    <div className="stack">
+    <div className="stack" ref={top}>
       {lot ? (
         <div className="pbook__lothead">
           <button type="button" className="btn btn--ghost btn--sm" onClick={() => setLotId(null)}>‹ All lots</button>
           <div>
-            <Link to={`/lot/${lot.id}`} className="inscard__title">{lot.name}</Link>
+            <Link to={`/lot/${lot.id}`} className="inscard__title">{lotTag(lot.name)}</Link>
             <small>{[lot.number, statusName(lot.status)].filter(Boolean).join(' · ')}</small>
           </div>
         </div>
@@ -114,7 +161,7 @@ export function ProfitBook({ shop, data, reload }: { shop?: string; data: CostsR
 
       {lot || tab === 'hand' ? (
         <CustomerSheets key={lot?.id ?? 'hand'} title={lot?.name ?? 'In hand'} rows={scope} customers={data.customers} shop={shop}
-          onChange={change} onFailed={reload} empty={lot ? 'No orders in this lot yet.' : 'Nothing sold from hand yet.'} />
+          sheets={sheets} onItemCosts={itemCosts} onChange={change} onFailed={reload} empty={lot ? 'No orders in this lot yet.' : 'Nothing sold from hand yet.'} />
       ) : (
         <LotList lots={data.lots} rows={inLots} onOpen={setLotId} />
       )}
@@ -137,10 +184,24 @@ function Totals({ rows }: { rows: BookRow[] }) {
         <Tile value={money(totals.salesMinor)} label="Selling price" />
         <Tile value={money(totals.pendingMinor)} label="Pending" />
       </div>
+      {totals.sentUnpaidMinor > 0 && (
+        <p className="notice notice--warn owed-alert" role="alert" style={{ margin: 0 }}>
+          <DueIcon />
+          <span>
+            <b>{money(totals.sentUnpaidMinor)} sent out unpaid</b> on {plural(totals.sentUnpaid, 'order')}: dispatched on trust and
+            counted in the profit, but not in your hands yet. If it never comes, the profit is {money(totals.profitMinor - totals.sentUnpaidMinor)}.
+          </span>
+        </p>
+      )}
+      {totals.writtenOffMinor > 0 && (
+        <p className="faint" style={{ margin: 0 }}>
+          {money(totals.writtenOffMinor)} written off on orders you closed unpaid - taken off the profit.
+        </p>
+      )}
       {totals.uncosted > 0 && (
         <p className="faint">
-          {plural(totals.uncosted, 'order')} {totals.uncosted === 1 ? 'has' : 'have'} no costs yet, so no profit is counted on
-          {totals.uncosted === 1 ? ' it' : ' them'}. Type the cost price into the sheet.
+          {plural(totals.uncosted, 'item')} {totals.uncosted === 1 ? 'has' : 'have'} no cost yet, so no profit is counted on
+          {totals.uncosted === 1 ? ' it' : ' them'}. Tap ＋ Add cost on the item below, or type the cost price into the sheet.
         </p>
       )}
     </>
@@ -180,7 +241,7 @@ function LotList({ lots, rows, onOpen }: { lots: BookLot[]; rows: BookRow[]; onO
             onClick={() => onOpen(lot.id)}>
             <span className="inscard__head inscard__head--plain pbook__lotrow">
               <span>
-                <span className="inscard__title">{lot.name}</span>
+                <span className="inscard__title">{lotTag(lot.name)}</span>
                 <small>
                   {[lot.number, statusName(lot.status), plural(count, 'order'), plural(entry?.customers ?? 0, 'customer')]
                     .filter(Boolean).join(' · ')}
@@ -289,11 +350,11 @@ function partsFor(columns: Column[], rows: BookRow[], tones: Map<string, number>
       parts.push({ column, kind: 'count', key: `${column.key}·kg`, currency: '', tone, unit: 'kg', counts: 'kg' });
     }
     if (formulas.some((entry) => entry.shared)) {
-      parts.push({ column, kind: 'count', key: `${column.key}·shared`, currency: '', tone, unit: 'units', counts: 'shared' });
+      parts.push({ column, kind: 'count', key: `${column.key}·shared`, currency: '', tone, unit: 'items', counts: 'shared' });
     }
     for (const currency of unique(formulas.filter((entry) => pricedIn(entry, entry.currency)).map((entry) => entry.currency))) {
       const mine = formulas.filter((entry) => pricedIn(entry, currency));
-      const per = mine.some((entry) => entry.perKg) ? '/kg' : mine.some((entry) => entry.shared) ? '/shipment' : '';
+      const per = mine.some((entry) => entry.perKg) ? '/kg' : mine.some((entry) => entry.shared) ? '/order' : '';
       parts.push({ column, kind: 'amount', key: `${column.key}·abroad·${currency}`, currency, tone, unit: `${currencyLabel(currency, all)}${per}` });
     }
     for (const currency of unique(formulas.filter((entry) => paidIn(entry, paidCurrency(entry))).map((entry) => paidCurrency(entry)))) {
@@ -305,6 +366,9 @@ function partsFor(columns: Column[], rows: BookRow[], tones: Map<string, number>
 }
 
 const partName = (part: Part) => `${part.column.label} ${part.unit}`;
+
+/** The item price in rupees: what a cost price typed straight in moves. */
+const ITEM_PART: Part = { column: ITEM_PRICE, kind: 'inr', key: ITEM_PRICE.key, currency: 'INR', tone: 0, unit: '₹' };
 
 /**
  * Whether a column is one this order's calculator has: rupees always; a
@@ -404,6 +468,53 @@ function derive(row: BookRow, source: Source): BookRow {
   return steps === row.steps ? row : { ...row, steps };
 }
 
+/** How wide the item column is dragged, kept in this browser only. */
+const ITEM_WIDTH_KEY = 'figmark.pbook.itemWidth';
+const ITEM_WIDTH = { start: 148, min: 96, max: 360 };
+const fitItemWidth = (width: number) => Math.round(Math.min(ITEM_WIDTH.max, Math.max(ITEM_WIDTH.min, width)));
+function readItemWidth(): number {
+  try {
+    const saved = Number(window.localStorage.getItem(ITEM_WIDTH_KEY));
+    return saved ? fitItemWidth(saved) : ITEM_WIDTH.start;
+  } catch {
+    return ITEM_WIDTH.start;
+  }
+}
+
+/**
+ * The line on the item column's right edge: drag it (mouse or finger) to widen
+ * or narrow the column on every sheet; arrow keys nudge it, a double tap resets it.
+ */
+function ItemWidthHandle({ width, onWidth, row = false }: { width: number; onWidth: (width: number) => void; row?: boolean }) {
+  const drag = useRef<{ x: number; width: number } | null>(null);
+  return (
+    // The header's handle is the one keyboards and screen readers get; each row's is a grip for the pointer only.
+    <span className={`pbook__resize${row ? ' pbook__resize--row' : ''}`} {...(row ? { 'aria-hidden': true } : {
+      role: 'separator', 'aria-orientation': 'vertical' as const, 'aria-label': 'Item column width',
+      'aria-valuenow': width, 'aria-valuemin': ITEM_WIDTH.min, 'aria-valuemax': ITEM_WIDTH.max, tabIndex: 0,
+    })}
+      title="Drag to resize · double-tap to reset"
+      onPointerDown={(event) => {
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag.current = { x: event.clientX, width };
+      }}
+      onPointerMove={(event) => {
+        if (drag.current) onWidth(fitItemWidth(drag.current.width + event.clientX - drag.current.x));
+      }}
+      onPointerUp={() => { drag.current = null; }}
+      onPointerCancel={() => { drag.current = null; }}
+      onDoubleClick={() => onWidth(ITEM_WIDTH.start)}
+      onKeyDown={(event) => {
+        const step = event.shiftKey ? 40 : 10;
+        if (event.key === 'ArrowLeft') onWidth(fitItemWidth(width - step));
+        else if (event.key === 'ArrowRight') onWidth(fitItemWidth(width + step));
+        else return;
+        event.preventDefault();
+      }} />
+  );
+}
+
 /** Which columns are folded away, kept in this browser only. */
 const HIDDEN_KEY = 'figmark.pbook.hidden';
 function readHidden(): string[] {
@@ -415,8 +526,15 @@ function readHidden(): string[] {
   }
 }
 
-/** One order's costs changing: as it was, as it shows until saved, and what to save. */
-interface Change { before: BookRow; after: BookRow; steps: CostStep[] | null }
+/** The profit book's own selling price and quantity for an order; a figure null puts the order's back. */
+type BookChange = { unitPriceMinor?: number | null; quantity?: number | null };
+
+/**
+ * One order changing: as it was, as it shows until saved, and what to save -
+ * its costs (null: back to the item's; left out: as they are) and the book's
+ * own selling price and quantity.
+ */
+interface Change { before: BookRow; after: BookRow; steps?: CostStep[] | null; book?: BookChange }
 
 /** How to put a change back: the orders as they were, and the columns. */
 interface Undo { label: string; rows: BookRow[]; extra: Column[]; hidden: string[] }
@@ -479,26 +597,32 @@ function setPart(row: BookRow, part: Part, value: number | null, guess: CostForm
 /** A supplier payment being shared out: over which orders, into what, how much. */
 interface Split { partKey: string; amount: string; picked: string[]; base: BookRow[] }
 
-function CustomerSheets({ title, rows: given, customers, shop, onChange, onFailed, empty }: {
+function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCosts, onChange, onFailed, empty }: {
   title: string;
   rows: BookRow[];
   customers: CostsResponse['customers'];
   shop?: string;
+  /** Each item's own costs, for adding them to one sold without. */
+  sheets: SheetItem[];
+  onItemCosts: (listingId: string, sheet: ItemCostSheet | null) => void;
   onChange: (row: BookRow) => void;
   onFailed: () => void;
   empty: string;
 }) {
   const [extra, setExtra] = useState<Column[]>([]);
   const [hidden, setHidden] = useState<string[]>(readHidden);
+  const [itemWidth, setItemWidth] = useState(readItemWidth);
   const [history, setHistory] = useState<Undo[]>([]);
   const [adding, setAdding] = useState<string | null>(null);
   // Deleting a column with costs in it asks once, on the button itself.
   const [dropping, setDropping] = useState<string | null>(null);
   const [showColumns, setShowColumns] = useState(false);
-  const [editing, setEditing] = useState<{ orderId: string; column: Column } | null>(null);
+  const [editing, setEditing] = useState<{ rowId: string; column: Column } | null>(null);
   const [split, setSplit] = useState<Split | null>(null);
   const [templates, setTemplates] = useState<{ list: Source[]; main: Source }>({ list: [], main: STARTER });
   const [failed, setFailed] = useState<string | null>(null);
+  // The item whose own costs are being added, from the sheet.
+  const [costing, setCosting] = useState<BookRow | null>(null);
   // Each order's sums from the calculator its item was costed with; the shop's default for the rest.
   const sourceFor = (row: BookRow): Source => templates.list.find((entry) => entry.id === row.templateId) ?? templates.main;
   const rows = useMemo(() => given.map((row) => derive(row, sourceFor(row))),
@@ -510,10 +634,12 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
   const currencies = useMemo(() => currenciesIn(rows), [rows]);
   const parts = useMemo(() => partsFor(columns, rows, tones, currencies), [columns, rows, tones, currencies]);
   const shown = parts.filter((part) => !hidden.includes(part.key));
+  // An order of more than one item anywhere here: profit shows per item as well as in total.
+  const multi = rows.some((row) => row.quantity > 1);
   /** The columns one customer's orders have, in their calculators' order - and no one else's. */
   const partsOf = (list: BookRow[]) => partsFor(columnsFor(list, extra), list, tones, currencies).filter((part) => !hidden.includes(part.key));
   // Which calculator each order's sums come from, named where a sheet mixes them.
-  const sourceNames = useMemo(() => new Map(rows.map((row) => [row.orderId, row.templateId
+  const sourceNames = useMemo(() => new Map(rows.map((row) => [row.rowId, row.templateId
     ? templates.list.find((entry) => entry.id === row.templateId)?.name ?? row.templateName ?? 'Another calculator'
     : templates.main.name])), [rows, templates]);
   const mixed = new Set(sourceNames.values()).size > 1;
@@ -525,6 +651,14 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
       // Private window: the columns fold for this visit only.
     }
   }, [hidden]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(ITEM_WIDTH_KEY, String(itemWidth));
+    } catch {
+      // Private window: the width holds for this visit only.
+    }
+  }, [itemWidth]);
 
   // The calculator's own sums, for a cost that has none yet.
   useEffect(() => {
@@ -539,7 +673,13 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
   const groups = useMemo(() => {
     const byBuyer = new Map<string, BookRow[]>();
     for (const row of rows) byBuyer.set(row.buyerId, [...(byBuyer.get(row.buyerId) ?? []), row]);
-    return [...byBuyer].map(([buyerId, mine]) => ({ buyerId, rows: mine, totals: bookTotals(mine) }))
+    // An order's lines sit together, under its order ID, in the order they were placed.
+    const byOrder = (mine: BookRow[]) => {
+      const orders = new Map<string, BookRow[]>();
+      for (const row of mine) orders.set(row.orderId, [...(orders.get(row.orderId) ?? []), row]);
+      return [...orders.values()].flat();
+    };
+    return [...byBuyer].map(([buyerId, mine]) => ({ buyerId, rows: byOrder(mine), totals: bookTotals(mine) }))
       .sort((a, b) => b.totals.pendingMinor - a.totals.pendingMinor
         || (customers[a.buyerId]?.name ?? '').localeCompare(customers[b.buyerId]?.name ?? ''));
   }, [rows, customers]);
@@ -579,7 +719,7 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
     const paid = Number(split.amount.replace(/[,\s]/g, ''));
     if (!part || !(paid > 0) || !Number.isFinite(paid)) return [];
     // Only orders whose calculator has this field, in this currency: a $ payment is not shared over a yen order.
-    const chosen = split.base.filter((row) => split.picked.includes(row.orderId) && fits(row, part));
+    const chosen = split.base.filter((row) => split.picked.includes(row.rowId) && fits(row, part));
     // Shared by what each was worth in that field; equally per unit when none has a value yet.
     const worth = (row: BookRow) => (partValue(stepIn(row, part.column), part) ?? 0) * row.quantity;
     const total = chosen.reduce((sum, row) => sum + worth(row), 0);
@@ -599,8 +739,8 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
   // As the amount is typed, the sheet and every sum on it follow - saved on Done.
   useEffect(() => {
     if (!split) return;
-    const after = new Map(splitChanges.map((change) => [change.after.orderId, change.after]));
-    for (const row of split.base) onChange(after.get(row.orderId) ?? row);
+    const after = new Map(splitChanges.map((change) => [change.after.rowId, change.after]));
+    for (const row of split.base) onChange(after.get(row.rowId) ?? row);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [splitChanges]);
 
@@ -611,11 +751,18 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
     if (changes.length === 0) return;
     for (const change of changes) onChange(change.after);
     try {
-      const saved = await api.saveOrderCostsBatch(changes.map((change) => ({ orderId: change.before.orderId, steps: change.steps })), shop);
-      const byId = new Map(saved.rows.map((row) => [row.orderId, row]));
+      const saved = await api.saveOrderCostsBatch(changes.map((change) => ({
+        orderId: change.before.orderId,
+        ...(change.before.pieceId ? { pieceId: change.before.pieceId } : {}),
+        ...(change.steps !== undefined ? { steps: change.steps } : {}),
+        ...(change.book !== undefined ? { book: change.book } : {}),
+      })), shop);
+      const byId = new Map(saved.rows.map((row) => [row.rowId, row]));
       for (const { after } of changes) {
-        const answer = byId.get(after.orderId);
-        if (answer) onChange({ ...after, steps: answer.steps, own: answer.own });
+        const answer = byId.get(after.rowId);
+        if (answer) {
+          onChange({ ...after, steps: answer.steps, own: answer.own, quantity: answer.quantity, unitPriceMinor: answer.unitPriceMinor });
+        }
       }
     } catch (err) {
       for (const { before } of changes) onChange(before);
@@ -644,10 +791,11 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
     setHidden(last.hidden);
     setDropping(null);
     void push(last.rows.map((was) => ({
-      before: rows.find((row) => row.orderId === was.orderId) ?? was,
+      before: rows.find((row) => row.rowId === was.rowId) ?? was,
       after: was,
       // An order that had the item's costs goes back to them, not to a copy.
       steps: was.own ? was.steps : null,
+      book: { unitPriceMinor: was.unitPriceMinor, quantity: was.quantity },
     })));
   }
   undoRef.current = undo;
@@ -659,6 +807,80 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
 
   function typePart(row: BookRow, part: Part, value: number | null) {
     save(`${partName(part)} for ${row.itemName}`, row, setPart(row, part, value, formulaOf(row, part.column, rows, sourceFor(row))));
+  }
+
+  /**
+   * The selling price a unit, for the book only: the buyer's order and what
+   * they owe stay as they are. Costs that are a percentage of it follow.
+   * Cleared, it is the order's again.
+   */
+  function typeSelling(row: BookRow, value: number | null) {
+    const unitPriceMinor = value === null ? row.orderUnitPriceMinor : Math.round(value * 100);
+    if (unitPriceMinor === row.unitPriceMinor) return;
+    const steps = row.steps.length ? settleSteps(row.steps, unitPriceMinor / 100) : row.steps;
+    const moved = JSON.stringify(steps) !== JSON.stringify(row.steps);
+    void commit(`selling price for ${row.itemName}`, [{
+      before: row,
+      after: { ...row, unitPriceMinor, steps, own: row.own || moved },
+      ...(moved ? { steps } : {}),
+      book: { unitPriceMinor },
+    }]);
+  }
+
+  /** How many, for the book only. Cleared, it is the order's again. */
+  function typeQuantity(row: BookRow, value: number | null): boolean {
+    const quantity = value === null ? row.orderQuantity : Math.round(value);
+    if (quantity === row.quantity) return true;
+    if (!(quantity >= 1)) {
+      setFailed('A quantity is at least 1.');
+      return false;
+    }
+    void commit(`quantity for ${row.itemName}`, [{ before: row, after: { ...row, quantity }, book: { quantity } }]);
+    return true;
+  }
+
+  /**
+   * The cost price a unit typed straight in: the item price moves to make it
+   * so - through its own sums, and with every percentage that leans on it -
+   * and the other costs stay. Cleared, the order has no costs.
+   */
+  function typeCost(row: BookRow, value: number | null): boolean {
+    if (value === null) {
+      if (row.steps.length) save(`cost price for ${row.itemName}`, row, []);
+      return true;
+    }
+    const target = Math.round(value * 100);
+    if (target === unitCost(row) && costed(row)) return true;
+    const guess = formulaOf(row, ITEM_PRICE, rows, sourceFor(row));
+    const at = (rupees: number) => setPart(row, ITEM_PART, rupees, guess);
+    const now = (stepIn(row, ITEM_PRICE)?.amountMinor ?? 0) / 100;
+    const here = at(now) ?? row.steps;
+    const there = at(now + 100);
+    const t0 = unitCost({ steps: here });
+    // How much the cost price moves for each rupee of item price: more than one where a percentage leans on it.
+    const slope = there ? (unitCost({ steps: there }) - t0) / 100 : 100;
+    const item = now + (target - t0) / (slope > 0 ? slope : 100);
+    if (item < 0) {
+      setFailed(`The other costs already come to ${money(t0 - Math.round(now * 100))} an item. Lower them in their columns first.`);
+      return false;
+    }
+    save(`cost price for ${row.itemName}`, row, at(round4(item)));
+    return true;
+  }
+
+  /** The profit on one item typed in: the order's total profit is that times its items. */
+  const typeItemProfit = (row: BookRow, value: number | null): boolean =>
+    value === null ? false : typeProfit(row, value * row.quantity);
+
+  /** The profit on the order typed in: the cost price a unit becomes what leaves it. */
+  function typeProfit(row: BookRow, value: number | null): boolean {
+    if (value === null) return false;
+    const cost = (salesOf(row) / 100 - value) / row.quantity;
+    if (cost < 0) {
+      setFailed(`A profit of more than ${money(salesOf(row))} would need a cost below nothing. Change the selling price instead.`);
+      return false;
+    }
+    return typeCost(row, cost);
   }
 
   function addColumn() {
@@ -689,7 +911,7 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
     setDropping(null);
     const first = parts.find((part) => part.kind === 'paid') ?? parts.find((part) => part.kind === 'amount')
       ?? parts.find((part) => part.column.key === ITEM_PRICE.key)!;
-    setSplit({ partKey: first.key, amount: '', picked: rows.map((row) => row.orderId), base: rows });
+    setSplit({ partKey: first.key, amount: '', picked: rows.map((row) => row.rowId), base: rows });
   }
 
   function closeSplit(keep: boolean) {
@@ -706,14 +928,16 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
   /** The sheet as a spreadsheet file: every order, the columns in view. */
   function download() {
     const quote = (value: string | number) => (/[",\n]/.test(String(value)) ? `"${String(value).replace(/"/g, '""')}"` : String(value));
-    const head = ['Customer', 'Item', 'Qty', 'Selling price ₹', ...shown.map(partName), 'Cost price ₹', 'Profit ₹', 'Paid ₹', 'Pending ₹'];
+    const head = ['Customer', 'Item', 'Qty', 'Selling price ₹', ...shown.map(partName), 'Cost price ₹', ...(multi ? ['Profit per item ₹', 'Total profit ₹'] : ['Profit ₹']), 'Paid ₹', 'Pending ₹'];
     const lines = groups.flatMap((group) => group.rows.map((row) => [
       customers[row.buyerId]?.name ?? 'Customer', row.itemName, row.quantity, row.unitPriceMinor / 100,
       ...shown.map((part) => {
         const value = partValue(stepIn(row, part.column), part);
         return value === null ? '' : round4(value);
       }),
-      costed(row) ? unitCost(row) / 100 : '', costed(row) ? (salesOf(row) - costOf(row)) / 100 : '', row.paidMinor / 100, row.pendingMinor / 100,
+      costed(row) ? unitCost(row) / 100 : '',
+      ...(multi ? [costed(row) ? round4((salesOf(row) - costOf(row)) / row.quantity / 100) : ''] : []),
+      costed(row) ? (salesOf(row) - costOf(row)) / 100 : '', row.paidMinor / 100, row.pendingMinor / 100,
     ]));
     const csv = [head, ...lines].map((line) => line.map(quote).join(',')).join('\n');
     const link = document.createElement('a');
@@ -724,11 +948,15 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
   }
 
   const owing = groups.filter((group) => group.totals.pendingMinor > 0);
+  // Items sold with no costs at all, once each - newest order's row stands for the item.
+  const sheetOf = (listingId: string) => sheets.find((item) => item.listingId === listingId);
+  const costingSheet = costing ? sheetOf(costing.listingId) : undefined;
+  const hiddenCount = parts.filter((part) => hidden.includes(part.key)).length;
   const last = history[history.length - 1];
   const splitPart = split ? splitParts.find((part) => part.key === split.partKey) : undefined;
   // Ticked orders from a calculator without that field: left out of the split, and said so.
-  const outside = split && splitPart ? split.base.filter((row) => split.picked.includes(row.orderId) && !fits(row, splitPart)).length : 0;
-  const editRow = editing ? rows.find((row) => row.orderId === editing.orderId) : undefined;
+  const outside = split && splitPart ? split.base.filter((row) => split.picked.includes(row.rowId) && !fits(row, splitPart)).length : 0;
+  const editRow = editing ? rows.find((row) => row.rowId === editing.rowId) : undefined;
   // The rupees of costs shown abroad: what "only what is paid" folds away.
   const conversions = parts.filter((part) => part.kind === 'inr' && parts.some((other) => other.column === part.column && other.kind !== 'inr'));
 
@@ -740,8 +968,9 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
   };
 
   return (
-    <div className="stack">
-      {failed && <ErrorNotice message={failed} />}
+    <div className="stack" style={{ '--pbook-item-w': `${itemWidth}px` } as CSSProperties}>
+      {/* Kept in sight while the sheet scrolls: a refused cell is usually far below the top. */}
+      {failed && <div className="pbook__failed"><ErrorNotice message={failed} /></div>}
 
       {owing.length > 0 && (
         <section className="card card--pad stack pbook__owed">
@@ -779,6 +1008,15 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
           </form>
         )}
         <button type="button" className="btn btn--quiet btn--sm" onClick={download}>⬇ CSV</button>
+        <InfoTip label="How this sheet works">
+          <ul className="pbook__help">
+            <li>Each number is the cost for one item, for that order only.</li>
+            <li>Changes save when you tap out of a box. Enter goes to the box below.</li>
+            <li>Tap ƒx to see how a cost is worked out.</li>
+            <li>Type a cost price or a profit and the item price changes to fit.</li>
+            <li>Changing the quantity or selling price here only changes this sheet. The buyer’s order stays the same.</li>
+          </ul>
+        </InfoTip>
       </div>
 
       {showColumns && (
@@ -837,10 +1075,14 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
         </form>
       )}
 
-      <p className="faint pbook__hint">
-        Per unit, for that order only - saved as you leave a cell, Enter moves down. Each cost as its calculator line works it
-        out, in its own colour; ƒx shows the sums. The calculator itself never changes.
-      </p>
+      {hiddenCount > 0 && (
+        <p className="notice notice--info pbook__hiddennote">
+          {plural(hiddenCount, 'cost column')} hidden - {hiddenCount === 1 ? 'it still counts' : 'they still count'} in the cost price.{' '}
+          <button type="button" className="btn btn--quiet btn--sm" onClick={() => void commit('show all columns', [], { hidden: [] })}>
+            Show {hiddenCount === 1 ? 'it' : 'them'}
+          </button>
+        </p>
+      )}
 
       {groups.map((group) => {
         const who = customers[group.buyerId];
@@ -853,7 +1095,7 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
                   className="inscard__title" bare />
               </span>
               <span className="pbook__whofacts">
-                <span>Profit <b className={`pbook__num${group.totals.profitMinor < 0 ? ' is-loss' : ''}`}>{money(group.totals.profitMinor)}</b></span>
+                <span>Profit <b className={`pbook__num ${group.totals.profitMinor < 0 ? 'is-loss' : 'is-gain'}`}>{money(group.totals.profitMinor)}</b></span>
                 <span className={group.totals.pendingMinor > 0 ? 'badge badge--warn' : 'badge badge--ok'}>
                   {group.totals.pendingMinor > 0 ? `${money(group.totals.pendingMinor)} pending` : 'Paid up'}
                 </span>
@@ -863,7 +1105,7 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
               <table className="pbook__table">
                 <thead>
                   <tr>
-                    <th className="pbook__item">Item</th>
+                    <th className="pbook__item">Item<ItemWidthHandle width={itemWidth} onWidth={setItemWidth} /></th>
                     <th>Qty</th>
                     <th>Selling price</th>
                     {groupParts.map((part) => (
@@ -886,36 +1128,77 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
                       </th>
                     ))}
                     <th>Cost price</th>
-                    <th>Profit</th>
+                    {multi && <th>Profit per item</th>}
+                    <th>{multi ? 'Total profit' : 'Profit'}</th>
                     <th>Paid</th>
                     <th>Pending</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {group.rows.map((row) => {
+                  {group.rows.map((row, at) => {
                     const profit = salesOf(row) - costOf(row);
-                    const picked = split?.picked.includes(row.orderId) ?? false;
+                    const picked = split?.picked.includes(row.rowId) ?? false;
+                    const opens = at === 0 || group.rows[at - 1]!.orderId !== row.orderId;
+                    const lines = opens ? group.rows.filter((other) => other.orderId === row.orderId).length : 0;
                     return (
-                      <tr key={row.orderId} className={picked ? 'is-picked' : undefined}>
+                      <Fragment key={row.rowId}>
+                      {opens && (
+                        <tr className="pbook__order">
+                          <td colSpan={7 + groupParts.length}>
+                            <span className="pbook__orderid">
+                              <Link to={`/order/${row.orderId}`}>Order {orderCode(row.orderId)}</Link>
+                              <small>
+                                {new Date(row.placedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+                                {lines > 1 ? ` · ${lines} items` : ''}
+                              </small>
+                            </span>
+                          </td>
+                        </tr>
+                      )}
+                      <tr className={picked ? 'is-picked' : undefined}>
                         <td className="pbook__item">
-                          {split && (
-                            <input type="checkbox" className="pbook__pick" checked={picked} aria-label={`Include ${row.itemName}`}
-                              onChange={() => setSplit({
-                                ...split,
-                                picked: picked ? split.picked.filter((id) => id !== row.orderId) : [...split.picked, row.orderId],
-                              })} />
+                          <div className="pbook__itemname">
+                            {split && (
+                              <input type="checkbox" className="pbook__pick" checked={picked} aria-label={`Include ${row.itemName}`}
+                                onChange={() => setSplit({
+                                  ...split,
+                                  picked: picked ? split.picked.filter((id) => id !== row.rowId) : [...split.picked, row.rowId],
+                                })} />
+                            )}
+                            <Link to={`/listing/${row.listingId}`} title={row.itemName}>{row.itemName}</Link>
+                            {costed(row) && !split && (
+                              <button type="button" className="pbook__costs" title="What it cost you"
+                                aria-label={`What ${row.itemName} cost you`} onClick={() => setCosting(row)}>
+                                <CalcIcon size={15} />
+                              </button>
+                            )}
+                          </div>
+                          <ItemWidthHandle width={itemWidth} onWidth={setItemWidth} row />
+                          {mixed && <small className="pbook__calc">{sourceNames.get(row.rowId)}</small>}
+                          {!costed(row) && !split && (
+                            <button type="button" className="pbook__addcost" title="Add what this item cost you"
+                              onClick={() => setCosting(row)}>
+                              ＋ Add cost
+                            </button>
                           )}
-                          <Link to={`/listing/${row.listingId}`}>{row.itemName}</Link>
-                          {mixed && <small className="pbook__calc">{sourceNames.get(row.orderId)}</small>}
-                          {row.own && !split && (
+                          {row.own && !row.pieceId && !split && (
                             <button type="button" className="pbook__reset" title="Use the item’s costs again"
                               onClick={() => void commit(`reset ${row.itemName}`, [{ before: row, after: row, steps: null }])}>
                               ↺ item costs
                             </button>
                           )}
                         </td>
-                        <td className="pbook__num">{row.quantity}</td>
-                        <td className="pbook__num">{cell(row.unitPriceMinor)}</td>
+                        <td className={`pbook__cell${row.quantity !== row.orderQuantity ? ' is-own' : ''}`}
+                          title={row.quantity !== row.orderQuantity ? `The order says ${row.orderQuantity}. Clear the cell to use it again.` : undefined}>
+                          <NumberCell value={row.quantity} label={`Quantity for ${row.itemName}`} column="qty" places={0}
+                            disabled={Boolean(split)} onCommit={(value) => typeQuantity(row, value)} />
+                        </td>
+                        <td className={`pbook__cell${row.unitPriceMinor !== row.orderUnitPriceMinor ? ' is-own' : ''}`}
+                          title={row.unitPriceMinor !== row.orderUnitPriceMinor
+                            ? `The order says ${money(row.orderUnitPriceMinor)}. Clear the cell to use it again.` : undefined}>
+                          <NumberCell value={row.unitPriceMinor / 100} label={`Selling price for ${row.itemName}`} column="selling"
+                            disabled={Boolean(split)} onCommit={(value) => typeSelling(row, value)} />
+                        </td>
                         {groupParts.map((part) => {
                           const step = stepIn(row, part.column);
                           if (!fits(row, part)) {
@@ -932,16 +1215,38 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
                               {part.kind === 'inr' && (
                                 <button type="button" className={`pbook__fx${step?.formula ? ' has-formula' : ''}`}
                                   title="How this is worked out" disabled={Boolean(split)}
-                                  onClick={() => setEditing({ orderId: row.orderId, column: part.column })}>ƒx</button>
+                                  onClick={() => setEditing({ rowId: row.rowId, column: part.column })}>ƒx</button>
                               )}
                             </td>
                           );
                         })}
-                        <td className="pbook__num">{costed(row) ? cell(unitCost(row)) : '—'}</td>
-                        <td className={`pbook__num${costed(row) && profit < 0 ? ' is-loss' : ''}`}>{costed(row) ? cell(profit) : '—'}</td>
-                        <td className="pbook__num">{cell(row.paidMinor)}</td>
-                        <td className={`pbook__num${row.pendingMinor > 0 ? ' is-owed' : ''}`}>{cell(row.pendingMinor)}</td>
+                        <td className="pbook__cell">
+                          <NumberCell value={costed(row) ? unitCost(row) / 100 : null} label={`Cost price for ${row.itemName}`} column="cost"
+                            disabled={Boolean(split)} onCommit={(value) => typeCost(row, value)} />
+                          <button type="button" className={`pbook__fx${stepIn(row, ITEM_PRICE)?.formula ? ' has-formula' : ''}`}
+                            title="How the item price is worked out" disabled={Boolean(split)}
+                            onClick={() => setEditing({ rowId: row.rowId, column: ITEM_PRICE })}>ƒx</button>
+                        </td>
+                        {multi && (
+                          <td className={`pbook__cell pbook__profit${costed(row) ? (profit < 0 ? ' is-loss' : ' is-gain') : ''}`}>
+                            <NumberCell value={costed(row) ? profit / row.quantity / 100 : null} label={`Profit per item for ${row.itemName}`}
+                              column="itemprofit" negative disabled={Boolean(split)} onCommit={(value) => typeItemProfit(row, value)} />
+                          </td>
+                        )}
+                        <td className={`pbook__cell pbook__profit pbook__profit--total${costed(row) ? (profit < 0 ? ' is-loss' : ' is-gain') : ''}`}>
+                          <NumberCell value={costed(row) ? profit / 100 : null} label={`${multi ? 'Total profit' : 'Profit'} for ${row.itemName}`} column="profit"
+                            negative disabled={Boolean(split)} onCommit={(value) => typeProfit(row, value)} />
+                        </td>
+                        <td className={`pbook__num${row.paidMinor === 0 ? ' is-zero' : ''}`} title="From the payments on the order - recorded on the order itself">{cell(row.paidMinor)}</td>
+                        <td className={`pbook__num${row.pendingMinor > 0 ? ' is-owed' : ' is-zero'}`}
+                          title={row.sentAt && row.pendingMinor > 0
+                            ? 'Sent out unpaid: dispatched on trust, still owed by the buyer'
+                            : (row.writtenOffMinor ?? 0) > 0 ? `Closed unpaid: ${money(row.writtenOffMinor ?? 0)} written off`
+                              : 'What the buyer still owes on the order - recorded on the order itself'}>
+                          {row.sentAt && row.pendingMinor > 0 && <DueIcon label="Sent out unpaid" />} {cell(row.pendingMinor)}
+                        </td>
                       </tr>
+                      </Fragment>
                     );
                   })}
                 </tbody>
@@ -953,7 +1258,8 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
                       <td className="pbook__num">{cell(group.totals.salesMinor)}</td>
                       {groupParts.map((part) => <td key={part.key} className="pbook__num">{columnTotal(group.rows, part)}</td>)}
                       <td className="pbook__num">{cell(group.totals.costMinor)}</td>
-                      <td className="pbook__num">{cell(group.totals.profitMinor)}</td>
+                      {multi && <td className="pbook__num" />}
+                      <td className={`pbook__num pbook__profit--total ${group.totals.profitMinor < 0 ? 'is-loss' : 'is-gain'}`}>{cell(group.totals.profitMinor)}</td>
                       <td className="pbook__num">{cell(group.rows.reduce((sum, row) => sum + row.paidMinor, 0))}</td>
                       <td className="pbook__num">{cell(group.totals.pendingMinor)}</td>
                     </tr>
@@ -964,6 +1270,30 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
           </section>
         );
       })}
+
+      {costing?.pieceId && (
+        // One piece of an order of several: its costs are that order line's own, never the item's.
+        <ItemCostDialog listingId={costing.listingId} title={costing.itemName}
+          priceMinor={costing.orderUnitPriceMinor} shop={shop}
+          sheet={{ templateId: costing.templateId, templateName: costing.templateName, steps: costing.steps }}
+          note="one item in this order. These costs count for this item only."
+          onClose={() => setCosting(null)}
+          onSave={(draft) => commit(`costs for ${costing.itemName}`, [{
+            before: costing,
+            after: { ...costing, steps: draft?.steps ?? [], own: Boolean(draft), templateId: draft?.templateId ?? null, templateName: draft?.templateName ?? null },
+            steps: draft?.steps ?? null,
+          }])}
+          onSaved={() => setCosting(null)} />
+      )}
+      {costing && !costing.pieceId && (
+        <ItemCostDialog listingId={costing.listingId} title={costing.itemName}
+          priceMinor={costingSheet?.priceMinor ?? costing.orderUnitPriceMinor} sheet={costingSheet?.sheet} shop={shop}
+          onClose={() => setCosting(null)}
+          onSaved={(sheet) => {
+            onItemCosts(costing.listingId, sheet);
+            setCosting(null);
+          }} />
+      )}
 
       {editing && editRow && (
         <FormulaEditor row={editRow} column={editing.column} start={formulaOf(editRow, editing.column, rows, sourceFor(editRow))}
@@ -978,7 +1308,7 @@ function CustomerSheets({ title, rows: given, customers, shop, onChange, onFaile
 }
 
 /** One number cell, saved when you leave it; empty clears it. Enter goes to the same cell a row down. */
-function NumberCell({ value, label, column, places = 2, prefix, disabled, onCommit }: {
+function NumberCell({ value, label, column, places = 2, prefix, disabled, negative = false, onCommit }: {
   value: number | null;
   label: string;
   /** Cells of one column share it, for Enter to find the next. */
@@ -986,19 +1316,29 @@ function NumberCell({ value, label, column, places = 2, prefix, disabled, onComm
   places?: number;
   prefix?: string;
   disabled?: boolean;
-  onCommit: (value: number | null) => void;
+  /** Whether it may go below nothing - a profit can be a loss. */
+  negative?: boolean;
+  /** False when the value was refused: the cell shows what it had. */
+  onCommit: (value: number | null) => boolean | void;
 }) {
   // Rounded to read; what is kept underneath stays exact unless the cell is typed over.
   const shown = value === null ? '' : String(Math.round(value * 10 ** places) / 10 ** places);
   const [text, setText] = useState(shown);
+  const [typing, setTyping] = useState(false);
   useEffect(() => setText(shown), [shown]);
+  // Read with its thousands marked, like every other figure on the sheet; typed in plain.
+  const pretty = value === null ? '' : value.toLocaleString('en-IN', { maximumFractionDigits: places });
+  const display = typing ? text : pretty;
   function commit() {
     const clean = text.replace(/[₹¥$€£,\s]/g, '');
     if (clean === shown) return;
-    if (clean === '') return onCommit(null);
-    const number = Number(clean);
-    if (!Number.isFinite(number) || number < 0) return setText(shown);
-    onCommit(number);
+    if (clean === '') {
+      if (onCommit(null) === false) setText(shown);
+      return;
+    }
+    const number = Number(clean.replace('−', '-'));
+    if (!Number.isFinite(number) || (number < 0 && !negative)) return setText(shown);
+    if (onCommit(number) === false) setText(shown);
   }
   function next(input: HTMLInputElement) {
     input.blur();
@@ -1009,9 +1349,10 @@ function NumberCell({ value, label, column, places = 2, prefix, disabled, onComm
   return (
     <span className="pbook__numcell">
       {prefix ? <span className="pbook__cur">{prefix}</span> : null}
-      <input className="pbook__input" inputMode="decimal" value={text} aria-label={label} placeholder="—" disabled={disabled}
-        data-col={column} onChange={(event) => setText(event.target.value)} onBlur={commit}
-        onFocus={(event) => event.target.select()}
+      <input className="pbook__input" inputMode="decimal" value={display} aria-label={label} placeholder="—" disabled={disabled}
+        size={Math.max(3, display.length + 1)}
+        data-col={column} onChange={(event) => setText(event.target.value)} onBlur={() => { setTyping(false); commit(); }}
+        onFocus={(event) => { setTyping(true); setText(shown); const input = event.target; requestAnimationFrame(() => input.select()); }}
         onKeyDown={(event) => {
           if (event.key === 'Enter') next(event.target as HTMLInputElement);
           if (event.key === 'Escape') { setText(shown); (event.target as HTMLInputElement).blur(); }
@@ -1203,15 +1544,36 @@ function FormulaEditor({ row, column, start, onClose, onSave }: {
               <span className="pbook__sign">=</span>
               <b className="pbook__answer">{result ? `${sym(result.currency)}${short(result.amount)}` : '?'}</b>
             </div>
-            {result && result.currency !== 'INR' && (
-              <div className="pbook__sum">
-                <span className="pbook__x">{sym(result.currency)}{short(result.amount)}</span>
-                {tokenize(result.expr).filter((token) => token.kind !== 'x' && token.text.trim()).map((token, at) => (
-                  <span key={at} className="pbook__sign">{SIGNS[token.text] ?? token.text}</span>
-                ))}
-                <span className="pbook__sign">=</span>
-                <b className="pbook__answer">{settled ? money(settled.amountMinor) : '?'}</b>
-              </div>
+            {(currency !== 'INR' || via) && (
+              <>
+                {via && (
+                  <div className="field">
+                    <span className="pbook__step">Into {via.currency}</span>
+                    <Sum tokens={via.tokens} onTokens={(next) => setVia({ ...via, tokens: next })}
+                      x={<>{sym(currency)}{result ? short(result.amount) : '?'}</>} value={result?.amount ?? null}
+                      answer={paid !== null ? `${sym(via.currency)}${short(paid)}` : '?'} />
+                    {writing && (
+                      <input className="pbook__exprinput" value={joined(via.tokens)} spellCheck={false} aria-label="Formula to the paid currency"
+                        onChange={(event) => setVia({ ...via, tokens: tokenize(event.target.value) })} />
+                    )}
+                  </div>
+                )}
+                <div className="field">
+                  <span className="pbook__step">Into ₹</span>
+                  <Sum tokens={tokens} onTokens={setTokens}
+                    x={<>{sym(paidIn)}{via ? (paid !== null ? short(paid) : '?') : result ? short(result.amount) : '?'}</>}
+                    value={via ? paid : result?.amount ?? null}
+                    answer={works && settled ? money(settled.amountMinor) : '?'} />
+                  {writing ? (
+                    <input className="pbook__exprinput" value={joined(tokens)} spellCheck={false} aria-label="Formula to rupees"
+                      onChange={(event) => setTokens(tokenize(event.target.value))} />
+                  ) : (
+                    <button type="button" className="btn btn--quiet btn--sm pbook__rewrite" onClick={() => setWriting(true)}>
+                      Change the formulas themselves
+                    </button>
+                  )}
+                </div>
+              </>
             )}
             <span className="field__hint">
               Follows what it is a percentage of{result && result.currency !== 'INR' ? `, in ${result.currency} like them` : ''}.
@@ -1229,21 +1591,21 @@ function FormulaEditor({ row, column, start, onClose, onSave }: {
               <label className="field">
                 <span>Charged</span>
                 <Select value={per} onChange={(event) => setPer(event.target.value as Per)}>
-                  <option value="unit">Per unit</option>
+                  <option value="unit">Per item</option>
                   <option value="kg">By weight - rate × kg</option>
-                  <option value="shipment">Per shipment - shared</option>
+                  <option value="shipment">Per order - shared</option>
                 </Select>
               </label>
             </div>
 
             {per !== 'unit' && (
               <div className="field">
-                <span>{per === 'kg' ? 'Rate × weight' : 'Shipment charge, shared'}</span>
+                <span>{per === 'kg' ? 'Rate × weight' : 'Order charge, shared'}</span>
                 <div className="pbook__sum">
                   <span className="pbook__x">{priceBox}</span>
                   <span className="pbook__sign">{per === 'kg' ? '/kg ×' : '÷'}</span>
-                  <Term value={count} label={per === 'kg' ? 'Kg for one unit' : 'Units sharing it'} onChange={setCount} />
-                  <span className="pbook__sign">{per === 'kg' ? 'kg' : 'units'} =</span>
+                  <Term value={count} label={per === 'kg' ? 'Kg for one item' : 'Items in the order'} onChange={setCount} />
+                  <span className="pbook__sign">{per === 'kg' ? 'kg' : 'items'} =</span>
                   <b className="pbook__answer">{base !== null ? `${sym(currency)}${short(base)}` : '?'}</b>
                 </div>
               </div>

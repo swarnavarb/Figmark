@@ -26,7 +26,6 @@
   opacity: 0.75;
 }
 .picker:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
-.cat__glyph { display: block; color: var(--cat-hue, var(--text-dim)); transition: color var(--dur-1) var(--ease); }
 .qfeed { padding-top: 0; }
 /* The header's colour carried on behind the top of the Buy page, edge to edge
    with rounded lower corners, so header and band read as one block of acid
@@ -120,11 +119,6 @@
 .qzone {
   flex: none; width: 70px; display: grid; justify-items: center; gap: 6px;
   border: 0; background: none; color: var(--text-dim); font: inherit; font-size: var(--t-2xs); cursor: pointer;
-}
-.qzone__medal {
-  width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center;
-  background: var(--surface-2); border: 1.5px solid var(--border-strong); color: var(--qh, var(--text));
-  transition: box-shadow var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease);
 }
 .qrow__head { display: flex; justify-content: space-between; align-items: baseline; margin: var(--s1) 0 10px; }
 .qloot__meta b.qhot { color: var(--coral); }
@@ -224,11 +218,6 @@
 .qduo:hover { border-color: var(--accent-line); }
 .qbar--buy .qchip__text { min-width: 0; }
 .qdrop__body h3 a { color: inherit; text-decoration: none; }
-.qzone.is-on .qzone__medal {
-  border: 2px solid var(--q-gold);
-  box-shadow: 0 0 0 3px rgba(245, 197, 66, 0.15), 0 0 18px rgba(245, 197, 66, 0.3);
-  background: radial-gradient(circle at 35% 30%, #2B2640, var(--surface-2));
-}
 /* Where the next cards are drawn from: invisible, the width of the grid. */
 .qgrid__more { grid-column: 1 / -1; height: 1px; }
 .qgrid__showmore { display: flex; justify-content: center; margin: 18px 0 var(--s2); }
@@ -351,14 +340,24 @@
 /* Every badge as wide as the next, so the boxes stand evenly spaced; a long
    name ("Sneakers & wear") takes a second line rather than more room. */
 .qfeed .qzone { width: 82px; padding: 0; gap: 8px; align-content: start; }
-.qfeed .qzone__medal {
-  position: relative; width: 58px; height: 58px; border-radius: 18px;
-  background: var(--carbon); border: 0;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 0 0 1px rgba(255, 255, 255, 0.07), 0 6px 14px rgba(0, 0, 0, 0.35);
-  transition: transform var(--spring-bouncy-dur) var(--spring-bouncy), box-shadow var(--dur-2) var(--ease);
+/* The thing itself, cut out, standing on the page: no tile round it. */
+.qzone__photo { position: relative; display: grid; place-items: center; width: 68px; height: 68px; }
+.qzone__pic {
+  position: relative; display: block; width: 100%; height: 100%;
+  background: url('../assets/zones.webp') no-repeat;
+  background-size: calc(var(--zones) * 100%) 100%;
+  background-position: calc(var(--zone) * 100% / (var(--zones) - 1)) 0;
+  filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.45));
+  transition: transform var(--spring-bouncy-dur) var(--spring-bouncy);
 }
-.qfeed .qzone:hover .qzone__medal { transform: translateY(-2px); }
-.qfeed .qzone:active .qzone__medal { transform: scale(0.94); }
+/* A pool of volt light under the chosen one, off until then. */
+.qzone__photo::before {
+  content: ''; position: absolute; left: 8%; right: 8%; bottom: -4px; height: 22px; border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(212, 255, 58, 0.42), transparent);
+  opacity: 0; transform: scaleX(0.6); transition: opacity var(--dur-2) var(--ease), transform var(--dur-2) var(--ease);
+}
+.qfeed .qzone:hover .qzone__pic { transform: translateY(-2px); }
+.qfeed .qzone:active .qzone__pic { transform: scale(0.94); }
 .qzone__label {
   position: relative; padding-bottom: 5px;
   max-width: 100%; font-size: var(--t-2xs); font-weight: var(--w-semi); line-height: 1.25; letter-spacing: 0.02em;
@@ -373,13 +372,8 @@
 .qfeed .qzone.is-on { color: var(--text); font-weight: inherit; }
 .qfeed .qzone.is-on .qzone__label { font-weight: 800; }
 .qfeed .qzone.is-on .qzone__label::after { transform: skewX(-24deg) scaleX(1); }
-.qfeed .qzone.is-on .qzone__medal {
-  border: 0; color: var(--volt); transform: translateY(-2px);
-  background:
-    radial-gradient(circle at 30% 20%, rgba(212, 255, 58, 0.16), transparent 60%),
-    var(--carbon);
-  box-shadow: inset 0 0 0 2px var(--volt), 0 0 0 4px rgba(212, 255, 58, 0.12), 0 8px 22px rgba(158, 219, 31, 0.28);
-}
+.qfeed .qzone.is-on .qzone__pic { transform: translateY(-3px) scale(1.08); }
+.qfeed .qzone.is-on .qzone__photo::before { opacity: 1; transform: scaleX(1); }
 
 /* How it is sold: a carbon track, a volt parallelogram under the chosen. */
 .qfeed .qkinds {
@@ -417,13 +411,13 @@
 .qfeed .filters .picker.is-on .picker__icon { background: rgba(13, 20, 5, 0.14); box-shadow: inset 0 0 0 1px rgba(13, 20, 5, 0.18); }
 .qfeed .picker:focus-within { outline-color: var(--volt); }
 @media (prefers-reduced-motion: reduce) {
-  .qfeed .qzone__medal, .qzone__label::after { transition: none; }
+  .qzone__pic, .qzone__photo::before, .qzone__label::after { transition: none; }
 }
 /* Between the services and the things on the category row. Its negative
    margins give back its width and one gap, so the boxes either side of it
    stand as far apart as any other two. */
 .qzones__rule {
-  flex: none; align-self: flex-start; width: 1px; height: 44px; margin: 7px -2.5px 0;
+  flex: none; align-self: flex-start; width: 1px; height: 52px; margin: 8px -2.5px 0;
   background: linear-gradient(transparent, var(--border-strong), transparent);
 }
 

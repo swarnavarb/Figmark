@@ -5,7 +5,8 @@ import { Link } from 'react-router-dom';
 import { listingRarity, RARITY_LABELS } from '@shared/quest';
 import { isInDemand } from '@shared/catalog';
 import { SOURCING_LABELS } from '@shared/enums';
-import { advanceMinor, isMultiple } from '@shared/payments';
+import { clockEndsAt, releaseWindow } from '@shared/preorder';
+import { advanceDueMinor, hasAdvance, isMultiple } from '@shared/payments';
 import type { Listing } from '@shared/models';
 import { formatMoney, formatDateTime } from '../format';
 import type { PriceChange } from '../api';
@@ -19,13 +20,17 @@ import { FIRST_IN_LINE } from './ui';
  * colour and stay sharp at any size.
  */
 
-export type Glyph = 'clock' | 'flame' | 'box' | 'views' | 'open' | 'heart' | 'spark' | 'coin' | 'home' | 'ship' | 'users' | 'tag' | 'bolt' | 'shield' | 'calendar' | 'cart' | 'reply' | 'smile' | 'pin' | 'star' | 'rocket';
+export type Glyph = 'edit' | 'ban' | 'clock' | 'flame' | 'box' | 'views' | 'open' | 'heart' | 'spark' | 'coin' | 'home' | 'ship' | 'users' | 'tag' | 'bolt' | 'shield' | 'calendar' | 'cart' | 'reply' | 'smile' | 'pin' | 'star' | 'rocket' | 'eye' | 'chat';
 
 const PATHS: Record<Glyph, string> = {
+  edit: 'M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4ZM13.5 6.5l4 4',
+  ban: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM5.6 5.6l12.8 12.8',
   clock: 'M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
   flame: 'M12 22c4 0 7-2.7 7-6.8C19 10 14 8 14 3c-3 1.5-5 4.5-5 7-1-.5-2-1.8-2-3.2C5.6 8.3 5 10.6 5 12.5 5 18.6 8 22 12 22Z',
   box: 'M3 7.5 12 3l9 4.5v9L12 21l-9-4.5v-9ZM3 7.5l9 4.5 9-4.5M12 12v9',
   views: 'M3 20h18M6 16v-4M10 16V8M14 16v-6M18 16V5',
+  eye: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12ZM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z',
+  chat: 'M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z',
   open: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
   heart: 'M12 20.4s-7.6-4.6-7.6-10.2A4.3 4.3 0 0 1 12 7.4a4.3 4.3 0 0 1 7.6 2.8c0 5.6-7.6 10.2-7.6 10.2Z',
   spark: 'M12 2v5M12 17v5M2 12h5M17 12h5M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3',
@@ -151,17 +156,22 @@ export function Rush({ streaks = 9, front, bolts = true, speed = 1 }: {
  * quieter strip, or none.
  */
 export function Urgency({ listing, compact }: { listing: Listing; compact?: boolean }) {
-  const until = listing.expiresAt ? Date.parse(listing.expiresAt) : null;
+  // A deal that ends in a price rise counts down to the rise; one that ends the sale, to the end.
+  // A pre-order's clock stops at its booking cutoff, or is gone once bookings close.
+  const until = clockEndsAt({ preOrder: listing.preOrder, expiresAt: listing.afterDeal?.at ?? listing.expiresAt });
+  const toCutoff = listing.preOrder !== null && until === Date.parse(listing.preOrder.cutoffAt);
   const now = useTick(until !== null && until > Date.now());
   const rarity = listingRarity(listing, now);
   const left = isMultiple(listing) ? null : listing.quantityAvailable;
-  const sold = listing.soldCount ?? 0;
+  // A pre-order counts spots booked and still held: one refunded or called off
+  // is not "sold", which the running sale counter would still say.
+  const sold = listing.preOrder ? listing.preOrder.filledCount ?? 0 : listing.soldCount ?? 0;
   const facts: { icon: Glyph; text: string }[] = [];
   if (left !== null && left > 0 && left <= 5) facts.push({ icon: 'box', text: left === 1 ? 'Last one left' : `Only ${left} left` });
-  if (sold > 0) facts.push({ icon: 'flame', text: `${sold} sold` });
+  if (sold > 0) facts.push({ icon: 'flame', text: listing.preOrder ? `${sold} booked` : `${sold} sold` });
   if (listing.likeCount > 0) facts.push({ icon: 'heart', text: `${listing.likeCount} saved it` });
-  if (listing.viewCount > 0) facts.push({ icon: 'views', text: `${listing.viewCount} views` });
-  if (rarity.priceDropPercent) facts.push({ icon: 'tag', text: `${rarity.priceDropPercent}% off` });
+  if (listing.viewCount > 0) facts.push({ icon: 'views', text: `${listing.viewCount} view${listing.viewCount === 1 ? "" : "s"}` });
+  if (rarity.priceDropPercent) facts.push({ icon: 'tag', text: `Price cut ${rarity.priceDropPercent}%` });
 
   const ticking = until !== null && until > now;
   // Without a timer the box is a claim that people want this, so it waits for
@@ -177,7 +187,12 @@ export function Urgency({ listing, compact }: { listing: Listing; compact?: bool
       {ticking ? (
         <div className="urgency__clock">
           <span className="urgency__pulse"><Svg name="clock" size={20} /></span>
-          <span className="urgency__label">{hot ? 'Ending soon' : 'Offer ends in'}</span>
+          <span className="urgency__label">
+            {listing.afterDeal
+              ? `Deal price - then ${formatMoney(listing.afterDeal.priceMinor, listing.currency)} in`
+              : toCutoff ? (hot ? 'Bookings closing soon' : 'Bookings close in')
+              : hot ? 'Ending soon' : 'Offer ends in'}
+          </span>
           <Countdown until={until} now={now} />
         </div>
       ) : (
@@ -235,21 +250,36 @@ export function DetailBlocks({ listing }: { listing: Listing }) {
     note: sourcing === 'in_hand' ? 'Ships straight from the seller'
       : listing.lotId ? 'Imported in a shipment lot' : 'Coming in from abroad - the shop puts it in a shipment lot',
   });
-  if (listing.advancePercent) {
-    const now = advanceMinor(listing.priceMinor, listing.advancePercent);
+  if (hasAdvance(listing)) {
+    const now = advanceDueMinor(listing.priceMinor, listing);
     tiles.push({
-      tone: 'warm', icon: 'coin', label: 'Booking amount', value: `${listing.advancePercent}% · ${formatMoney(now, listing.currency)}`,
+      tone: 'warm', icon: 'coin', label: 'Booking amount',
+      value: listing.advanceFlatMinor ? `${formatMoney(now, listing.currency)} per item` : `${listing.advancePercent}% · ${formatMoney(now, listing.currency)}`,
       note: `Pay this now, ${formatMoney(listing.priceMinor - now, listing.currency)} later`,
     });
   }
   if (listing.preOrder) {
+    // The release is a month the seller does not control, so it is said as a window.
+    const window = releaseWindow(listing.preOrder.releaseAt);
     tiles.push({
-      tone: 'hero', icon: 'users', label: 'Pre-order', value: `${listing.preOrder.filledCount + (listing.preOrder.pledgedCount ?? 0)} of ${listing.preOrder.fillThreshold} joined`,
-      note: 'Ordered once enough people join',
+      tone: 'hero', icon: 'calendar', label: 'Release date (tentative)',
+      value: listing.preOrder.released ? 'Already released' : window ? window.label : 'To be announced',
+      note: listing.preOrder.released || !window ? undefined : 'The seller will tell you if it moves',
     });
   }
   if (listing.channelDrop) tiles.push({ tone: 'warm', icon: 'bolt', label: 'Drop', value: 'Exclusive channel drop' });
-  if (listing.expiresAt) {
+  if (listing.afterDeal) {
+    tiles.push({
+      tone: 'blue', icon: 'calendar', label: 'Deal price until',
+      value: formatDateTime(listing.afterDeal.at),
+      note: `Then ${formatMoney(listing.afterDeal.priceMinor, listing.currency)}`,
+    });
+  } else if (listing.preOrder?.cutoffAt) {
+    tiles.push({
+      tone: 'blue', icon: 'calendar', label: 'Booking open till',
+      value: formatDateTime(listing.preOrder.cutoffAt),
+    });
+  } else if (listing.expiresAt) {
     tiles.push({
       tone: 'blue', icon: 'calendar', label: 'Available until',
       value: formatDateTime(listing.expiresAt),
@@ -343,7 +373,7 @@ export function Gallery({ photos, title, fallback, children, overlay, listingId 
 export function StarRow({ value, size = 16 }: { value: number; size?: number }) {
   const stars = Math.round(value * 2) / 2;
   return (
-    <span className="starrow" aria-label={`${value.toFixed(1)} out of 5`}>
+    <span className="starrow" aria-label={value > 0 ? `${value.toFixed(1)} out of 5` : 'Not rated yet'}>
       {[0, 1, 2, 3, 4].map((n) => {
         const fill = Math.max(0, Math.min(1, stars - n));
         return (
@@ -444,3 +474,4 @@ export function PriceChangeNote({ change, currency }: { change: PriceChange; cur
     </p>
   );
 }
+

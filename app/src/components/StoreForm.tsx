@@ -1,12 +1,13 @@
 import { FeeHint } from './Billing';
 import { useState } from 'react';
-import { COUNTRIES, countryFlag } from '@shared/countries';
+import { COUNTRIES, COUNTRY_CHOICES, countryFlag } from '@shared/countries';
 import type { ArtistOffering, BatteryRule, FreightLane, InfoRow, InsurancePlan, PortfolioPiece, PriceOption, ServiceAddon, ServiceFormField, StoreLink, StoreWarehouse } from '@shared/models';
 import { BASIS_LABELS, BATTERY_RULE_LABELS, CUSTOM_FIELD_TYPES, FIELD_TYPE_LABELS, LOCKED_FIELDS, batteryRuleOf, formOf, volumetricLabel } from '@shared/service-work';
 import {
   FREIGHT_MODES, FREIGHT_MODE_LABELS, STORE_ACCENTS, insuranceQuote, partId, type StoreKind,
 } from '@shared/service-stores';
 import type { StoreDraft } from '../api';
+import { upiProblem } from '@shared/payments';
 import { formatMoney } from '../format';
 import { Icon } from './ui';
 import { LaneTicket, MoneyInput, OfferingCard, PlanCard, PortfolioGrid, StoreCover, StoreMark, accentStyle } from './StoreKit';
@@ -321,7 +322,7 @@ function CountrySelect({ value, onChange }: { value: string; onChange: (next: st
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)}>
       {!known && value && <option value={value}>{value}</option>}
-      {COUNTRIES.map((country) => <option key={country} value={country}>{countryFlag(country)} {country}</option>)}
+      {COUNTRY_CHOICES.map((country) => <option key={country} value={country}>{countryFlag(country)} {country}</option>)}
     </select>
   );
 }
@@ -672,9 +673,11 @@ export function PortfolioSection({ draft, set }: SectionProps) {
         <span>Direct payment details</span>
         <span className="field__hint">Optional. Without them, buyers can only pay you with Buyer Protection.</span>
         <div className="field-row">
-          <input value={payment.upiId ?? ''} onChange={(e) => pay({ upiId: e.target.value })} placeholder="UPI ID" aria-label="UPI ID" inputMode="email" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+          <input value={payment.upiId ?? ''} onChange={(e) => pay({ upiId: e.target.value })} placeholder="UPI ID" aria-label="UPI ID" inputMode="email" autoCapitalize="off" autoCorrect="off" spellCheck={false}
+            aria-invalid={upiProblem(payment.upiId) ? true : undefined} />
           <input value={payment.accountName ?? ''} onChange={(e) => pay({ accountName: e.target.value })} placeholder="Account name" aria-label="Account name" />
         </div>
+        {upiProblem(payment.upiId) && <span className="field__error" role="alert">{upiProblem(payment.upiId)}</span>}
         <input value={payment.instructions ?? ''} onChange={(e) => pay({ instructions: e.target.value })} placeholder="Anything to quote when paying" aria-label="Payment instructions" />
       </div>
     </div>
@@ -796,9 +799,11 @@ export function PaymentTermsSection({ kind, draft, set }: SectionProps) {
         <span>Where customers pay you</span>
         <span className="field__hint">Shown to a customer once they accept your quote or open your payment link — never on your page.</span>
         <div className="field-row">
-          <input value={payment.upiId ?? ''} onChange={(e) => pay({ upiId: e.target.value })} placeholder="UPI ID" aria-label="UPI ID" inputMode="email" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+          <input value={payment.upiId ?? ''} onChange={(e) => pay({ upiId: e.target.value })} placeholder="UPI ID" aria-label="UPI ID" inputMode="email" autoCapitalize="off" autoCorrect="off" spellCheck={false}
+            aria-invalid={upiProblem(payment.upiId) ? true : undefined} />
           <input value={payment.accountName ?? ''} onChange={(e) => pay({ accountName: e.target.value })} placeholder="Account name" aria-label="Account name" />
         </div>
+        {upiProblem(payment.upiId) && <span className="field__error" role="alert">{upiProblem(payment.upiId)}</span>}
         <div className="field-row">
           <input value={payment.accountNumber ?? ''} onChange={(e) => pay({ accountNumber: e.target.value })} placeholder="Account number" aria-label="Account number" />
           <input value={payment.ifsc ?? ''} onChange={(e) => pay({ ifsc: e.target.value })} placeholder="IFSC" aria-label="IFSC" />

@@ -5,13 +5,15 @@ import { DaysChip } from './StepDays';
 import type { LotStage } from '@shared/enums';
 import type { StageEvent } from '@shared/models';
 import {
-  joinIndexOf, leaveIndexOf, renderStepText, sideOf, stepForStage, stepStateAt, waitMessageFor, type RouteStep, type StageIcon, lotNo,
+  joinIndexOf, leaveIndexOf, renderStepText, sideOf, stepNameKey, stepForStage, stepStateAt, waitMessageFor, type RouteStep, type StageIcon, lotNo,
 } from '@shared/routes';
 import { trackingSearchUrl } from '@shared/tracking-links';
 import { formatDateOrdinal } from '../format';
 import { Icon } from './Icon';
 import { StepMark, WaveLoader } from './ui';
 import { InfoTip } from './InfoTip';
+import { StepPhotoThumb } from './StepPhoto';
+import { UndoStepButton } from './UndoStepDialog';
 import { STAGE_ICON_META } from './RouteBuilder';
 import '../styles/Ladder.css';
 
@@ -30,8 +32,8 @@ import '../styles/Ladder.css';
  * belongs ("still waiting on the airline, booked for Thursday" is not a step).
  */
 export function Ladder({
-  steps, current, history, onMove, onNote, busy, whose, waitingFor, lotAction, vars, forwardExample,
-  leaveAt, leaveNote, actFor, lockFrom, zones, moveFrom = 0, moveUpTo, backTo, ended, brief = false, days,
+  steps, current, history, onMove, onNote, busy, whose, waitingFor, lotAction, noteView, vars, forwardExample,
+  leaveAt, leaveNote, preNote, actFor, lockFrom, zones, noLot = false, moveFrom = 0, moveUpTo, backTo, ended, brief = false, days, onMoveNext,
 }: {
   steps: RouteStep[];
   current: number;
@@ -45,6 +47,12 @@ export function Ladder({
   vars?: { origin?: string | null; destination?: string | null };
   /** Seller-side: move to a step. Absent means the ladder is read-only. */
   onMove?: (to: number, details?: { trackingId?: string; shipper?: string }) => void | Promise<void>;
+  /**
+   * Seller-side: Move here on the next rung hands over to this instead of
+   * asking for the courier and tracking ID inline - for a caller with its own
+   * Move popup.
+   */
+  onMoveNext?: (to: number) => void;
   /** Seller-side: say something without moving. */
   onNote?: (note: string, at: number) => void | Promise<void>;
   busy?: boolean;
@@ -60,6 +68,8 @@ export function Ladder({
   waitingFor?: string | null;
   /** Rendered inside the lot marker, for whoever may change which lot it is. */
   lotAction?: (event: StageEvent) => ReactNode;
+  /** A note drawn as more than text (a payment reference that opens its proof); null keeps the text. */
+  noteView?: (event: StageEvent) => ReactNode;
   /**
    * Show, on every step handed over to a courier, an illustrative example of
    * the tracking ID/courier fields that step will ask for - read-only, for a
@@ -74,6 +84,8 @@ export function Ladder({
    */
   leaveAt?: number;
   leaveNote?: ReactNode;
+  /** Drawn under the Before the lot heading: where those steps are moved from (a link to the orders). */
+  preNote?: ReactNode;
   /**
    * The seller's button for a rung, drawn on the rung itself - the tick that
    * reaches this step, pressed from the timeline it writes. Absent, or
@@ -92,6 +104,11 @@ export function Ladder({
    * timeline leaves this out.
    */
   zones?: { join: number; leave: number };
+  /**
+   * A journey with no lot at all - an in-hand item shipped straight from the
+   * seller's shelf - so no Supplier, forwarder or domestic parts are drawn.
+   */
+  noLot?: boolean;
   /**
    * The furthest rung `onMove` may go to. Past it the move is not on offer at
    * all - a lot cannot be moved onto the steps its items take one at a time,
@@ -134,7 +151,7 @@ export function Ladder({
   }
 
   // What can still be undone is not on the timeline yet.
-  const notes = notesByStep(steps, settledHistory(history ?? []), current);
+  const notes = notesByStep(steps, settledHistory(history ?? []), current, vars ?? {});
   /* Whether the lot has started carrying this item: until the item reaches a
      rung on the lot's half of the route, the lot is still a promise. */
   const stillWaiting = current < 0 || !steps[current] || sideOf(steps[current]!, current) === 'pre';
@@ -147,7 +164,7 @@ export function Ladder({
    * to its buyer). Worked out from the steps themselves, so every timeline -
    * the seller's, the buyer's, the Studio's preview - is split the same way.
    */
-  const stageStarts = partStarts(steps, zones);
+  const stageStarts = noLot ? new Map<number, { name: string; lane: string; icon: StageIcon; hint?: string }>() : partStarts(steps, zones);
 
   async function send(at: number) {
     const text = draft.trim();
@@ -185,7 +202,12 @@ export function Ladder({
             <li className={`ladder__stage ladder__stage--${stage.icon}`} aria-hidden="true">
               <Icon name={STAGE_ICON_META[stage.icon].icon} size={14} />
               <span>{stage.name}</span>
+              <span className="ladder__stage-lane">· {stage.lane}</span>
+              {stage.hint && <span className="ladder__stage-hint">({stage.hint})</span>}
             </li>
+          )}
+          {stage?.icon === 'supplier' && preNote && (
+            <li className="ladder__stage-note">{preNote}</li>
           )}
           {/* Where the crate is unpacked and this piece goes on alone. Quiet on
               purpose: it is a change of who moves the tracking, not a step. */}
@@ -215,7 +237,7 @@ export function Ladder({
               {!brief && step.description && <span className="faint">{renderStepText(step.description, vars ?? {})}</span>}
               {!ended && index >= Math.max(0, current) && index < steps.length - 1 && (() => {
                 const range = rangeForStep(days, step.name);
-                return range ? <DaysChip range={range} lead={index === current ? 'Usually' : undefined} className="ladder__days" /> : null;
+                return range ? <DaysChip range={range} lead="Usually" className="ladder__days" /> : null;
               })()}
               {actFor?.(step, index, steps)}
               {/* Moving goes one rung at a time: the next rung's Move here
@@ -227,7 +249,7 @@ export function Ladder({
                     return (
                       <span className="stepact">
                         <button type="button" className="stepact__btn is-next ladder__move" disabled={busy}
-                          onClick={() => step.forward ? setForwarding(index) : void onMove(index)}>
+                          onClick={() => (onMoveNext ? onMoveNext(index) : step.forward ? setForwarding(index) : void onMove(index))}>
                           <span aria-hidden="true">🚢</span> Move here
                         </button>
                       </span>
@@ -236,11 +258,11 @@ export function Ladder({
                   if (index === current && current - 1 >= (backTo ?? moveFrom)) {
                     return (
                       <span className="stepact">
-                        <button type="button" className="stepact__btn is-done" disabled={busy}
-                          title="Moved here. Tap to take the lot back one step."
-                          onClick={() => void onMove(current - 1)}>
-                          <span aria-hidden="true">✓</span> Moved here <span className="stepact__undo">undo</span>
-                        </button>
+                        <span className="stepact__btn is-done" title="Moved here.">
+                          <span aria-hidden="true">✓</span> Moved here
+                        </span>
+                        {/* Back one step - asked first, by whoever moves it. */}
+                        <UndoStepButton name={renderStepText(step.name, vars ?? {})} busy={busy} onClick={() => void onMove(current - 1)} />
                       </span>
                     );
                   }
@@ -274,7 +296,7 @@ export function Ladder({
                   : (
                     <span key={`${event.enteredAt}-${at}`} className="ladder__note">
                       <span className="ladder__note-body">
-                        {event.note && <span className="ladder__note-text">{event.note}</span>}
+                        {event.note && <span className="ladder__note-text">{noteView?.(event) ?? event.note}</span>}
                         {(event.trackingId || event.shipper) && (
                           <span className="ladder__note-text">
                             {event.shipper && <>Shipper: <strong>{event.shipper}</strong></>}
@@ -291,6 +313,8 @@ export function Ladder({
                           </span>
                         )}
                       </span>
+                      {/* The seller's photo of this press, beside the very line it belongs to. */}
+                      {event.photo && <StepPhotoThumb photo={event.photo} label={`Photo: ${renderStepText(event.step ?? step.name, vars ?? {})}`} />}
                       <span className="ladder__note-when">{when(event.enteredAt)}</span>
                     </span>
                   )
@@ -410,7 +434,7 @@ export function Ladder({
 const ITEM_ALONE = new Set(['india_received', 'ready_to_dispatch', 'packed', 'dispatched', 'delivered']);
 
 /** Where each part of the journey starts on a timeline, and what it is called. */
-function partStarts(steps: RouteStep[], zones?: { join: number; leave: number }): Map<number, { name: string; icon: StageIcon }> {
+function partStarts(steps: RouteStep[], zones?: { join: number; leave: number }): Map<number, { name: string; lane: string; icon: StageIcon; hint?: string }> {
   const join = zones?.join ?? joinIndexOf({ steps });
   /* Items leave the lot where the route says, or at the first thing that
      happens to each item alone - arriving, checking, packing, dispatch. */
@@ -418,10 +442,12 @@ function partStarts(steps: RouteStep[], zones?: { join: number; leave: number })
   const leave = Math.max(join, zones?.leave ?? Math.min(leaveIndexOf({ steps }), own < 0 ? steps.length : own));
   /* Order placed opens every journey and is the shop's, not the supplier's. */
   const first = steps[0] && (steps[0].locked || /^order placed$/i.test(steps[0].name.trim())) ? 1 : 0;
-  const out = new Map<number, { name: string; icon: StageIcon }>();
-  if (first < join) out.set(first, { name: 'Supplier', icon: 'supplier' });
-  if (join < leave && join < steps.length) out.set(join, { name: 'Freight forwarder', icon: 'transit' });
-  if (leave < steps.length) out.set(leave, { name: 'Domestic', icon: 'delivery' });
+  const out = new Map<number, { name: string; lane: string; icon: StageIcon; hint?: string }>();
+  if (first < join) out.set(first, { name: 'Supplier', lane: 'Before the lot', icon: 'supplier' });
+  /* Said where it changes: from here the orders ride together, and from the
+     domestic leg each is worked on its own again. */
+  if (join < leave && join < steps.length) out.set(join, { name: 'Freight forwarder', lane: 'In the lot', icon: 'transit', hint: 'The orders travel together in the lot from here' });
+  if (leave < steps.length) out.set(leave, { name: 'Domestic', lane: 'After the lot', icon: 'delivery', hint: 'The orders are updated individually from here' });
   return out;
 }
 
@@ -438,9 +464,14 @@ function partStarts(steps: RouteStep[], zones?: { join: number; leave: number })
  * back to the rung their coarse stage implies, which is roughly where they
  * belong rather than bunched at the top pretending to be the beginning.
  */
-function notesByStep(steps: RouteStep[], history: StageEvent[], current: number): Map<number, StageEvent[]> {
+function notesByStep(
+  steps: RouteStep[], history: StageEvent[], current: number,
+  vars: { origin?: string | null; destination?: string | null },
+): Map<number, StageEvent[]> {
   const index = new Map<string, number>();
-  steps.forEach((step, at) => { if (!index.has(step.name)) index.set(step.name, at); });
+  /* By key, not the exact name: an event filed under a step's older wording
+     still belongs to that rung. */
+  steps.forEach((step, at) => { const key = stepNameKey(step.name); if (!index.has(key)) index.set(key, at); });
 
   /*
    * Walked in the order things happened, not the order they were stored.
@@ -457,12 +488,40 @@ function notesByStep(steps: RouteStep[], history: StageEvent[], current: number)
     .sort((a, b) => time(a.event) - time(b.event) || a.at - b.at);
 
   let reached = -1;
+  /* Rungs a step back took back. Reaching one again is news of its own: after
+     "taken back", "reopened" and "closed", the timeline otherwise ended on the
+     close, as if the lot had never set off again. */
+  const retaken = new Set<number>();
   const out = new Map<number, StageEvent[]>();
   for (const { event } of ordered) {
-    const named = event.step ? index.get(event.step) : undefined;
+    const named = event.step ? index.get(stepNameKey(event.step)) : undefined;
+    const before = reached;
     if (named !== undefined) reached = Math.max(reached, named);
-    if (!event.note && !event.trackingId && !event.shipper && !isLotEvent(event)) continue;
+    /* A move back to an earlier rung: recorded against the rung it went back
+       to, but it happened after the one it left, and says so there. */
+    /* On a lot's own ladder the rung it went back to (where it sat closed) is
+       not drawn at all; a move filed against a step off the ladder, from a
+       rung on it, can only have been a move back. */
+    const back = typeof event.undoFrom === 'number' && !event.note && before >= 0
+      && (named === undefined ? Boolean(event.movedLot) : named < before);
+    if (back) retaken.add(before);
+    const again = !back && !event.note && typeof event.undoFrom === 'number'
+      && named !== undefined && retaken.has(named);
+    if (again) retaken.delete(named);
+    if (!back && !again && !event.note && !event.trackingId && !event.shipper && !isLotEvent(event)) continue;
     let at = named ?? Math.max(stepForStage({ steps }, event.stage as LotStage), reached);
+    /* Lot news after a step back - the step taken back, a reopen, a close -
+       is read in the order it happened: under the furthest rung reached so
+       far, not above it at the rung the lot was put back to. */
+    const lotNews = back || event.closedLot || event.reopenedLot
+      || event.note === 'Lot reopened for orders.' || event.note === 'Lot closed – prepping for dispatch.';
+    if (lotNews && before >= 0 && (named === undefined ? back || at > before : named < before)) at = before;
+    const backTo = named !== undefined ? steps[named]?.name : event.step;
+    const shown = back
+      ? { ...event, note: `↩ ${renderStepText(steps[before]?.name ?? 'A step', vars)} – taken back.${backTo ? ` Back at ${renderStepText(backTo, vars)}.` : ''}` }
+      : again
+        ? { ...event, note: renderStepText(steps[named]!.name, vars) }
+        : event;
     /*
      * Joining a lot happens to the item where it is, so it can never sit
      * below the rung the item has reached. Filed by a step name borrowed from
@@ -472,8 +531,8 @@ function notesByStep(steps: RouteStep[], history: StageEvent[], current: number)
      */
     if (isLotEvent(event) && current >= 0 && at > current) at = current;
     const existing = out.get(at);
-    if (existing) existing.push(event);
-    else out.set(at, [event]);
+    if (existing) existing.push(shown);
+    else out.set(at, [shown]);
   }
   return out;
 }

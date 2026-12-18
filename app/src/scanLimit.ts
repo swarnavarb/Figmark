@@ -56,8 +56,3 @@ export function noteScan(photo: string, now = Date.now()): void {
   } catch { /* storage blocked: the gap and the per-photo count still hold */ }
 }
 
-/** Test seam. */
-export function resetScanLimit(): void {
-  perPhoto.clear();
-  lastAt = 0;
-}

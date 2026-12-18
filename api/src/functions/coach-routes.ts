@@ -1,14 +1,18 @@
 import { app, type HttpRequest, type HttpResponseInit, type InvocationContext } from '@azure/functions';
-import { proRefusal } from '../billing.js';
+import { primeRefusal, proRefusal } from '../billing.js';
+import { notify } from './notify.js';
 import type { StorePermission } from '../../../shared/enums.js';
-import type { Listing } from '../../../shared/models.js';
+import type { Listing, Order, User } from '../../../shared/models.js';
+import { applyPrefsChange, cleanPrefsChange, istDay, notePrefs, prefsView } from '../../../shared/coach-prefs.js';
+import { coachFeeds } from '../coach-feeds.js';
+import { shopBench } from '../coach-bench.js';
 import { awaitingLot } from '../../../shared/fulfilment.js';
-import { actionsFor, awaitingAcceptance, isCancelledLike, isPlaced } from '../../../shared/orders.js';
+import { actionsFor, countsAsSale, isCancelledLike, isPlaced } from '../../../shared/orders.js';
 import { expiresSoon, isExpired, isLowStock } from '../../../shared/payments.js';
 import { can } from '../../../shared/stores.js';
 import { isProActive } from '../../../shared/billing.js';
 import { dayKey, viewsBetween } from '../../../shared/seller-data.js';
-import { GUIDES, coachBrief, coachPlan, isPrivateQuestion, orderTiming, type CoachItem, type CoachSignals } from '../../../shared/coach.js';
+import { GUIDES, coachBrief, coachPlan, hourName, isPrivateQuestion, orderTiming, type CoachItem, type CoachSignals } from '../../../shared/coach.js';
 import {
   ANSWER_STATS_ID, addMiss, addRating, answerView, emptyAnswerLog, guideWeights, missWords, ruleNudges, shopFatigue,
   type AnswerStats,
@@ -17,6 +21,8 @@ import {
   COACH_STATS_ID, addToStats, emptyCoachLog, notePressed, noteSeen, ownResults, settle, statsView, tidyCoachLog,
   type CoachLog, type CoachStats, type Measure,
 } from '../../../shared/coach-log.js';
+import { growthView } from '../../../shared/store-growth.js';
+import { shopQuestFacts } from '../store-facts.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { AiUnavailable, coachChat, type ChatMessage } from '../free-ai.js';
@@ -53,13 +59,15 @@ async function shopAccess(request: HttpRequest) {
   const may = (permission: StorePermission) => storeId === user.id || can(owner, user.id, permission);
   const seesOrders = may('admin');
   const seesMoney = may('analytics');
+  // The shop's chats are read by whoever may speak as the shop.
+  const seesMessages = may('posts');
   if (!may('listings') && !seesOrders && !seesMoney) {
     return { refusal: error(403, 'forbidden', 'You cannot see that store’s work.') } as const;
   }
-  // The coach is a Pro tool: shut on the server too, not only hidden in the app.
-  const locked = await proRefusal(repository, storeId, 'coach');
+  // The coach is Prime, earned with followers: shut on the server too, not only hidden in the app.
+  const locked = await primeRefusal(repository, owner);
   if (locked) return { refusal: locked as HttpResponseInit } as const;
-  return { repository, owner, profile: owner.sellerProfile, storeId, seesOrders, seesMoney } as const;
+  return { repository, owner, profile: owner.sellerProfile, storeId, seesOrders, seesMoney, seesMessages } as const;
 }
 
 /** The anonymous totals the coach learns from. A failed read only means nothing learned this time. */
@@ -74,19 +82,64 @@ async function learned(repository: Awaited<ReturnType<typeof getRepository>>) {
   };
 }
 
-/** The shop's signals and plan, and what the log needs to measure outcomes - or the refusal. */
-async function buildCoach(request: HttpRequest) {
+/**
+ * The last coach worked out for each shop and view, for a short while.
+ *
+ * Reading the coach touches listings, orders, reviews, disputes, requests,
+ * shipments, follows and public prices. The panel's own follow-ups - "these
+ * tips were on screen", "this one was pressed", a question for Figgy, a goal
+ * saved - come seconds after a read and need the same plan, not a fresh one.
+ * The account itself is always read fresh, so nothing is written from a stale
+ * copy of it. Kept per server instance; a cold instance simply works it out.
+ */
+const REUSE_MS = 60_000;
+const recent = new Map<string, { at: number; built: Omit<Awaited<ReturnType<typeof buildFor>>, 'owner' | 'repository'> }>();
+const REUSE_MAX = 200;
+
+/** Forget a shop's remembered coach: its settings or its shelf just changed. */
+function forgetCoach(storeId: string): void {
+  for (const key of recent.keys()) if (key.startsWith(`${storeId}|`)) recent.delete(key);
+}
+
+/**
+ * The shop's signals and plan, and what the log needs to measure outcomes - or
+ * the refusal. `reuse` takes the coach worked out in the last minute, when there is one.
+ */
+async function buildCoach(request: HttpRequest, reuse = false) {
   const access = await shopAccess(request);
   if (access.refusal) return { refusal: access.refusal } as const;
-  const { repository, owner, profile, storeId, seesOrders, seesMoney } = access;
+  const key = `${access.storeId}|${access.seesOrders ? 1 : 0}${access.seesMoney ? 1 : 0}${access.seesMessages ? 1 : 0}`;
+  const kept = recent.get(key);
+  if (reuse && kept && Date.now() - kept.at < REUSE_MS) {
+    return { ...kept.built, owner: access.owner, repository: access.repository, refusal: undefined };
+  }
+  const built = await buildFor(access.repository, access.owner, access.storeId, access.seesOrders, access.seesMoney, access.seesMessages);
+  const { owner: _owner, repository: _repository, ...rest } = built;
+  recent.delete(key);
+  recent.set(key, { at: Date.now(), built: rest });
+  // Oldest first out, so a busy instance holds a bounded number.
+  while (recent.size > REUSE_MAX) recent.delete(recent.keys().next().value!);
+  return { ...built, refusal: undefined };
+}
 
-  const [all, figures, drafts, posts, taught] = await Promise.all([
+type Repo = Awaited<ReturnType<typeof getRepository>>;
+
+/**
+ * Everything the coach reads for one shop, as one person may see it. Also run
+ * by the daily brief's clock, as the owner.
+ */
+export async function buildFor(repository: Repo, owner: User, storeId: string, seesOrders: boolean, seesMoney: boolean, seesMessages = false) {
+  const profile = owner.sellerProfile!;
+  const [all, figures, drafts, posts, taught, questFacts] = await Promise.all([
     repository.listListings({ sellerId: storeId, limit: 10_000, includeHidden: true })
       .then((rows) => rows.filter((listing) => listing.status !== 'archived')),
-    repository.listOrderFiguresForSeller(storeId),
+    // The whole order when the order book is theirs to see: names and items for the message drafts.
+    seesOrders ? repository.listOrdersForSeller(storeId) : repository.listOrderFiguresForSeller(storeId),
     repository.listListingDrafts(storeId),
     repository.listPosts(storeId, 50).catch(() => []),
     learned(repository),
+    // The quest board, for the quest tips. A failed read only means no quest tips this time.
+    shopQuestFacts(repository, owner).catch(() => null),
   ]);
 
   const nowDate = new Date();
@@ -99,8 +152,7 @@ async function buildCoach(request: HttpRequest) {
   const weekAgo = iso(now - 7 * DAY_MS);
 
   const placed = figures.filter(isPlaced);
-  const sold = placed.filter((order) => !isCancelledLike(order.status) && order.status !== 'cancelled_reversed'
-    && !awaitingAcceptance(order));
+  const sold = placed.filter((order) => countsAsSale(order) && order.status !== 'cancelled_reversed');
   const recent = sold.filter((order) => order.createdAt >= monthAgo);
   const soldBy = new Map<string, number>();
   for (const order of recent) soldBy.set(order.listingId, (soldBy.get(order.listingId) ?? 0) + order.quantity);
@@ -119,7 +171,7 @@ async function buildCoach(request: HttpRequest) {
       ageDays: Math.max(0, Math.floor((now - Date.parse(listing.createdAt)) / DAY_MS)),
       expiresAt: listing.expiresAt ?? null,
       quantityAvailable: listing.quantityAvailable,
-      fill: pre ? Math.min(1, (pre.filledCount + (pre.pledgedCount ?? 0)) / pre.fillThreshold) : null,
+      fill: pre ? Math.min(1, (pre.filledCount) / pre.fillThreshold) : null,
     };
   };
 
@@ -134,7 +186,7 @@ async function buildCoach(request: HttpRequest) {
 
   const waiting = figures.filter((order) => !isDone(order) && (
     ((order.paymentStatus === 'claimed' || order.status === 'payment_reversal_pending') && !isCancelledLike(order.status))
-    || actionsFor(order, storeId).includes('accept')));
+    || actionsFor(order, storeId).includes('reject')));
   const active = placed.filter((order) => !isDone(order));
   const value = (order: (typeof figures)[number]) => order.quantity * order.unitPriceMinor;
   const shares = profile.growth?.shares ?? [];
@@ -201,6 +253,11 @@ async function buildCoach(request: HttpRequest) {
       lastPostAt: posts.map((post) => post.createdAt).sort().pop() ?? null,
     },
     timing: orderTiming(sold.map((order) => order.placedAt ?? order.createdAt).filter((at) => at >= quarterAgo)),
+    quests: questFacts ? {
+      ready: growthView(questFacts.facts, profile.growth, now).tasks.filter((task) => task.claimable).length,
+      bumps: profile.growth?.spotlights ?? 0,
+      collected7: Object.values(profile.growth?.claimed ?? {}).filter((at) => at >= weekAgo).length,
+    } : null,
   };
 
   /* What an episode's week did, from the shop's own timestamped rows. */
@@ -216,11 +273,40 @@ async function buildCoach(request: HttpRequest) {
     };
   };
 
+  // The later feeds, each on its own: one that cannot be read is left out.
+  Object.assign(signals, await coachFeeds({
+    repository, owner, storeId, seesOrders, seesMoney, seesMessages, now: nowDate, all, onSale, drafts, posts,
+    orders: seesOrders ? figures as Order[] : [],
+    sold, item,
+    slow: uniqueItems([...signals.listings.browsedNotBought, ...signals.listings.unseen]),
+  }));
+  signals.prefs = prefsView(owner.coachPrefs, now);
+
   const plan = coachPlan(signals, {
     nudges: ruleNudges(taught.tips),
     fatigue: shopFatigue(owner.coachLog, nowDate),
   });
   return { ok: true, repository, owner, signals, plan, measure, seesOrders, nowDate, guides: guideWeights(taught.answers) } as const;
+}
+
+/** Each item once, first mention kept. */
+function uniqueItems(items: CoachItem[]): CoachItem[] {
+  const seen = new Set<string>();
+  return items.filter((entry) => (seen.has(entry.id) ? false : (seen.add(entry.id), true)));
+}
+
+/** Notes a cleared day, this week's health and the brief's hour on the shop's prefs, when anything changed. */
+async function notePrefsFor(built: Built): Promise<void> {
+  const urgent = built.plan.tips.filter((tip) => tip.area === 'urgent').length;
+  const next = notePrefs(built.owner.coachPrefs, {
+    now: built.nowDate.getTime(), urgent, health: built.plan.health, postHour: built.plan.bestTime.postHour,
+  });
+  if (!next) return;
+  const fresh = (await built.repository.getUserById(built.owner.id)) ?? built.owner;
+  fresh.coachPrefs = next;
+  await built.repository.updateUser(fresh);
+  built.owner.coachPrefs = next;
+  built.signals.prefs = prefsView(next, built.nowDate.getTime());
 }
 
 type Built = Extract<Awaited<ReturnType<typeof buildCoach>>, { ok: true }>;
@@ -259,6 +345,7 @@ function resultsFor(built: Built, log: CoachLog) {
 async function coach(request: HttpRequest, _context: InvocationContext) {
   const built = await buildCoach(request);
   if (built.refusal) return built.refusal;
+  await notePrefsFor(built).catch(() => undefined);
   const log = await saveLog(built, built.owner.coachLog ?? emptyCoachLog(), false)
     .catch(() => built.owner.coachLog ?? emptyCoachLog());
   // `guides` lets Figgy, in the browser, prefer the guides sellers found helpful.
@@ -279,7 +366,7 @@ async function events(request: HttpRequest, _context: InvocationContext) {
   } catch {
     return error(400, 'invalid_body', 'Request body must be JSON.');
   }
-  const built = await buildCoach(request);
+  const built = await buildCoach(request, true);
   if (built.refusal) return built.refusal;
   const current = new Map(built.plan.tips.map((tip) => [tip.id, tip]));
   const seen = (Array.isArray(body.seen) ? body.seen : []).filter((id): id is string => typeof id === 'string')
@@ -428,8 +515,11 @@ async function chat(request: HttpRequest, context: InvocationContext) {
   if (!last || last.role !== 'user') return error(400, 'bad_request', 'Ask a question.');
   if (isPrivateQuestion(last.content)) return error(400, 'private_question', 'That is not something the coach can answer.');
 
-  const built = await buildCoach(request);
+  const built = await buildCoach(request, true);
   if (built.refusal) return built.refusal;
+  // The coach is Prime; its AI chat is Pro on top of that.
+  const proLock = await proRefusal(built.repository, built.owner.id, 'coach');
+  if (proLock) return proLock as HttpResponseInit;
   try {
     return json(200, await coachChat(coachBrief(built.signals, built.plan), turns));
   } catch (cause) {
@@ -439,7 +529,86 @@ async function chat(request: HttpRequest, context: InvocationContext) {
   }
 }
 
+/**
+ * POST /api/me/coach/prefs?store= - the shop's own coach choices: a monthly
+ * goal (`goalMinor`, null to clear) or the daily brief (`brief`). The
+ * owner's to set.
+ */
+async function prefs(request: HttpRequest, _context: InvocationContext) {
+  const change = cleanPrefsChange(await request.json().catch(() => null));
+  if (typeof change === 'string') return error(400, 'invalid_prefs', change);
+  const built = await buildCoach(request, true);
+  if (built.refusal) return built.refusal;
+  if (built.owner.id !== (await requester(request))) {
+    return error(403, 'forbidden', 'Only the shop owner can change this.');
+  }
+  const fresh = (await built.repository.getUserById(built.owner.id)) ?? built.owner;
+  fresh.coachPrefs = applyPrefsChange(fresh.coachPrefs, change, built.nowDate.getTime(), built.plan.bestTime.postHour);
+  await built.repository.updateUser(fresh);
+  // The goal changes the tips: the next read works them out again.
+  forgetCoach(built.owner.id);
+  return json(200, { prefs: prefsView(fresh.coachPrefs, built.nowDate.getTime()) });
+}
+
+/** The signed-in person's id. */
+async function requester(request: HttpRequest): Promise<string> {
+  const auth = await getAuthService();
+  return (await auth.requireAuth(request)).id;
+}
+
+/**
+ * GET /api/me/coach/bench?store= - the shop beside the middle of shops that
+ * sell the same kind of thing. Medians only (coach-bench.ts). Pro.
+ */
+async function bench(request: HttpRequest, _context: InvocationContext) {
+  const access = await shopAccess(request);
+  if (access.refusal) return access.refusal;
+  const proLock = await proRefusal(access.repository, access.owner.id, 'coach');
+  if (proLock) return proLock as HttpResponseInit;
+  return json(200, await shopBench(access.repository, access.storeId, access.profile.followerCount ?? 0));
+}
+
+/**
+ * The daily brief: at each shop's best hour, its top three jobs and
+ * yesterday's sales, as a notification - for shops that switched it on.
+ * Run by the clock at the top of each hour. Returns how many went.
+ */
+export async function sendCoachBriefs(repository: Repo, at = new Date()): Promise<number> {
+  const hour = new Date(at.getTime() + 330 * 60_000).getUTCHours();
+  const today = istDay(at);
+  const due = (await repository.listStoreOwners()).filter((owner) => owner.coachPrefs?.brief
+    && (owner.coachPrefs.briefHour ?? 19) === hour && owner.coachPrefs.briefSentDay !== today);
+  let sent = 0;
+  for (const owner of due) {
+    try {
+      // Locked shops get no brief: the coach is theirs only while Prime is open.
+      if (await primeRefusal(repository, owner)) continue;
+      const built = await buildFor(repository, owner, owner.id, true, true, true);
+      const yesterday = istDay(at.getTime() - 86_400_000);
+      const sales = built.signals.money ? built.measure({ id: '', kind: '', shownAt: '' } as never,
+        Date.parse(`${yesterday}T00:00:00+05:30`), Date.parse(`${today}T00:00:00+05:30`)).sales : null;
+      const top = built.plan.tips.slice(0, 3).map((tip, index) => `${index + 1}. ${tip.title}`);
+      await notify(repository, [owner.id], {
+        kind: 'coach_brief',
+        title: `Your shop today${sales !== null ? ` · ${sales} ${sales === 1 ? 'order' : 'orders'} yesterday` : ''}`,
+        body: top.length > 0 ? `${top.join('\n')}\nBest time to post: ${hourName(built.plan.bestTime.postHour)}.`
+          : `Nothing urgent. Best time to post today: ${hourName(built.plan.bestTime.postHour)}.`,
+        link: '/shop?coach=1',
+      }, { key: `brief_${today}` });
+      const fresh = (await repository.getUserById(owner.id)) ?? owner;
+      fresh.coachPrefs = { ...(fresh.coachPrefs ?? {}), briefSentDay: today };
+      await repository.updateUser(fresh);
+      sent += 1;
+    } catch {
+      // One shop's brief failing never stops the next.
+    }
+  }
+  return sent;
+}
+
 export const coachRoute = handler(coach);
+export const coachPrefsRoute = handler(prefs);
+export const coachBenchRoute = handler(bench);
 export const coachChatRoute = handler(chat);
 export const coachEventsRoute = handler(events);
 export const opsCoachRoute = handler(opsCoach);
@@ -471,6 +640,20 @@ app.http('me-coach-answer', {
   methods: ['POST'],
   route: 'me/coach/answer',
   handler: coachAnswerRoute,
+});
+
+app.http('me-coach-prefs', {
+  authLevel: 'anonymous',
+  methods: ['POST'],
+  route: 'me/coach/prefs',
+  handler: coachPrefsRoute,
+});
+
+app.http('me-coach-bench', {
+  authLevel: 'anonymous',
+  methods: ['GET'],
+  route: 'me/coach/bench',
+  handler: coachBenchRoute,
 });
 
 app.http('ops-coach', {

@@ -1,11 +1,14 @@
-import type { CoachPlan, CoachSignals } from '@shared/coach';
+import type { CoachPlan, CoachPrefsView, CoachSignals } from '@shared/coach';
+import type { AddressInput, OrderPlaces, OrderShipTo, ShippingAddress } from '@shared/shipping';
 import type { OwnResults } from '@shared/coach-log';
+import type { PrimeStatus } from '@shared/prime';
 import type { PhotoAnalysis } from '@shared/photo-scan';
 import type { PayoutSummary } from '@shared/payouts';
+import type { OrderLine } from '@shared/pieces';
 import type { DnaAsk, DnaCheck, DnaLinkKind, DnaManage, DnaSummary, DnaView } from '@shared/dna';
 import type { DayRange, DaySource, ShopDays } from '@shared/step-days';
 import type { LotCostKey, LotSplit } from '@shared/lot-costs';
-import type { CancelFlag, CancelSettings, CancelStats, FeeSettlement, FeeStatement, GiftMethod, GiverKind, PlatformFees, Pricing, ProFeatureId, ProGrant, ProPlan, ProVoucherPreview, StoreGift } from '@shared/billing';
+import type { CancelFlag, FeeSettlement, FeeStatement, GiftMethod, GiverKind, PlatformFees, Pricing, ProFeatureId, ProGrant, ProPlan, ProVoucherPreview, StoreGift } from '@shared/billing';
 import type { CardProgress, IssuedReward, LoyaltyApplied, LoyaltyCard, LoyaltyReward, LoyaltySettings } from '@shared/loyalty';
 import type { StoreInsights } from '@shared/service-insights';
 import type { AppliedOffer, ListingOffer } from '@shared/offers';
@@ -14,6 +17,7 @@ import type { ButtonLibrary } from '@shared/route-buttons';
 import type { ContentReport, ModerationMark, ReportTarget } from '@shared/moderation';
 import type { NotificationCategory } from '@shared/notifications';
 import type { FirstDibsView, NotificationPrefs, OrderPhoto, PhotoAudience } from '@shared/models';
+import type { BanScope } from '@shared/shop-bans';
 import type { VerifiedChecks } from '@shared/verification';
 import type { ReviewRequest, ReviewStep } from '@shared/models';
 import type {
@@ -52,7 +56,6 @@ import type {
   PollStyle,
 } from '@shared/social';
 import type { CommunityAction } from '@shared/disputes';
-import type { MarketSettings } from '@shared/settings';
 import type { Allocation, OrderMoney } from '@shared/payments';
 import type { QuestView, StickerView } from '@shared/quest';
 import type { BoardInfo, BoardScope, BoardView } from '@shared/boards';
@@ -75,6 +78,8 @@ export interface ShopQuestBoard {
 export interface PartyRef {
   name: string;
   handle: string | null;
+  /** Their level and its title, where the server sends it. */
+  level?: LevelTag;
 }
 
 /** Evidence as the form collects it: a link and a caption. */
@@ -138,9 +143,10 @@ export function setSessionRejectedHandler(handler: ((method: string) => void) | 
  * has not finished verifying. Every such refusal opens the same prompt, with
  * the way to fix it, rather than leaving each screen to word its own error.
  */
-let onVerificationRequired: ((message: string) => void) | null = null;
+let onVerificationRequired: ((message: string, paused?: boolean) => void) | null = null;
 
-export function setVerificationRequiredHandler(handler: ((message: string) => void) | null): void {
+/** Also called, with `paused`, when an operator has paused the account's buying or selling. */
+export function setVerificationRequiredHandler(handler: ((message: string, paused?: boolean) => void) | null): void {
   onVerificationRequired = handler;
 }
 
@@ -163,6 +169,37 @@ const WARM_TTL_MS = 30_000;
 const reads = new Map<string, { at: number; promise: Promise<unknown>; warm?: boolean }>();
 /** Set while warmReads is starting its reads, so request() files them as warm. */
 let warming = false;
+
+/**
+ * The last answer each read got, kept for the rest of the visit.
+ *
+ * Going back to a screen used to draw its skeleton and ask everything again:
+ * back from an item, the catalogue sat empty for seconds on a phone while its
+ * grid, drops and shops came back. A screen that has been drawn before now
+ * starts from what it showed last (lastRead) and asks again behind it, so
+ * back is instant and the answer still ends up current. Writes leave these
+ * alone - the screen's own fresh read replaces them a moment later - except
+ * signing in or out, after which another person's answers must not show.
+ */
+const ANSWERS_KEPT = 40;
+const answers = new Map<string, unknown>();
+
+function remember(path: string, promise: Promise<unknown>): void {
+  promise.then((body) => {
+    answers.delete(path);
+    answers.set(path, body);
+    // Oldest first: past the limit, the screens longest unseen go.
+    for (const key of answers.keys()) {
+      if (answers.size <= ANSWERS_KEPT) break;
+      answers.delete(key);
+    }
+  }, () => undefined);
+}
+
+/** What `path` last answered in this visit, for a screen to draw while it asks again. */
+export function lastRead<T>(path: string): T | undefined {
+  return answers.get(path) as T | undefined;
+}
 
 function forgetReads(): void {
   // Startup reads still on their way stay: they answer for before the write
@@ -201,6 +238,7 @@ export function primeStartupReads(): void {
     promise.catch(() => {
       if (reads.get(path)?.promise === promise) reads.delete(path);
     });
+    remember(path, promise);
     reads.set(path, { at, promise });
     primed.set(path, { asked: false, settle });
   }
@@ -288,8 +326,12 @@ function request<T>(path: string, init?: RequestInit): Promise<T> {
   const method = (init?.method ?? 'GET').toUpperCase();
   if (method !== 'GET') {
     forgetReads();
+    if (path.startsWith('/auth/')) answers.clear();
     const sent = send<T>(path, init);
-    void sent.then(() => noteSaved(path, init?.body), () => undefined);
+    // Again once it lands: a read sent while the write was on its way (a
+    // screen that drew meanwhile) holds the answer from before it, and the
+    // screen that reads straight after saving would be shown that.
+    void sent.then(() => { forgetReads(); noteSaved(path, init?.body); }, () => { forgetReads(); });
     return sent;
   }
   const waiting = primed.get(path);
@@ -301,9 +343,14 @@ function request<T>(path: string, init?: RequestInit): Promise<T> {
     return held.promise as Promise<T>;
   }
   const promise = send<T>(path, init);
+  remember(path, promise);
   reads.set(path, { at: Date.now(), promise, warm: warming });
-  // A failure is not an answer worth keeping: the next ask tries again.
-  promise.catch(() => {
+  // A failure is not an answer worth keeping: the next ask tries again. Except
+  // "not found", which is an answer: an item opened from a link asked for it
+  // ahead of its screen (warmReads), and dropping the 404 sent the very same
+  // request a second time the moment the screen drew.
+  promise.catch((err: unknown) => {
+    if (err instanceof ApiRequestError && err.status === 404) return;
     if (reads.get(path)?.promise === promise) reads.delete(path);
   });
   return promise;
@@ -312,7 +359,36 @@ function request<T>(path: string, init?: RequestInit): Promise<T> {
 /** Longest a request may take before it is given up on. Reads only: a write or an upload may legitimately take longer. */
 const REQUEST_TIMEOUT_MS = 30_000;
 
+/**
+ * A screen stuck asking the same thing over and over - an effect that sets
+ * the state it depends on, a retry that retries itself - runs up the server
+ * bill in the background while looking fine. Past this many of one request in
+ * this window the app stops sending it and reports the loop, rather than
+ * leave it running all night. Far above anything a person can press.
+ */
+const RUNAWAY = { max: 60, ms: 10_000 } as const;
+const recent = new Map<string, number[]>();
+let runawayReported = false;
+
+function runaway(method: string, path: string): boolean {
+  const key = `${method} ${path.split('?')[0]}`;
+  const now = Date.now();
+  const times = (recent.get(key) ?? []).filter((at) => now - at < RUNAWAY.ms);
+  times.push(now);
+  recent.set(key, times);
+  if (recent.size > 500) for (const [other, list] of recent) if (now - list[list.length - 1]! >= RUNAWAY.ms) recent.delete(other);
+  if (times.length <= RUNAWAY.max) return false;
+  if (!runawayReported) {
+    runawayReported = true;
+    console.error(`Runaway request loop stopped: ${key} sent ${times.length} times in ${RUNAWAY.ms / 1000}s`);
+  }
+  return true;
+}
+
 async function send<T>(path: string, init?: RequestInit): Promise<T> {
+  if (runaway((init?.method ?? 'GET').toUpperCase(), path)) {
+    throw new ApiRequestError(0, 'runaway_loop', 'Something on this screen kept repeating, so it was stopped. Reload the page.');
+  }
   let response: Response;
   try {
     // A request that never answers must end, so a screen waiting on it can say
@@ -347,8 +423,9 @@ async function send<T>(path: string, init?: RequestInit): Promise<T> {
     }
     // Only for something they pressed: a screen's own reads refusing would
     // otherwise pop this up just for looking. Those screens say it inline.
-    if (response.status === 403 && body?.error === 'verification_required' && (init?.method ?? 'GET').toUpperCase() !== 'GET') {
-      onVerificationRequired?.(body.message);
+    if (response.status === 403 && (body?.error === 'verification_required' || body?.error === 'trade_paused')
+      && (init?.method ?? 'GET').toUpperCase() !== 'GET') {
+      onVerificationRequired?.(body.message, body.error === 'trade_paused');
     }
     throw new ApiRequestError(
       response.status,
@@ -432,6 +509,8 @@ export interface SellerCard {
   photoUrl?: string | null;
   coverUrl?: string | null;
   /** Open, paused or closed ('stopped') for orders. Absent reads as open. */
+  /** False when the shop has no payment details: nothing of theirs can be paid for, so Buy is off. */
+  takesPayment?: boolean;
   orderState?: 'open' | 'paused' | 'stopped';
   /** When a pause lifts on its own. */
   orderUntil?: string | null;
@@ -442,6 +521,8 @@ export interface FeedListing extends Listing {
   seller: SellerCard | null;
   /** Inherited from the item's shipment lot; the lot itself stays private. */
   estimatedDispatchAt: string | null;
+  /** In a search only: no longer on sale, and why. Shown after everything that is. */
+  ended?: 'sold_out' | 'expired' | 'bookings_closed';
 }
 
 export interface FeedResponse {
@@ -450,6 +531,8 @@ export interface FeedResponse {
   followedSellerIds: string[];
   /** Every match there is, not the first page of them. */
   complete?: boolean;
+  /** Nothing matched the search as typed: these are close matches for it, typos allowed. */
+  near?: boolean;
 }
 
 export type { PreOrderView };
@@ -532,27 +615,115 @@ export interface CollectorPage {
 export interface PreOrderMember {
   ref: PartyRef;
   units: number;
-  /** They have an order. Whether the money arrived is `paid`. */
+  /** They have an order; false is accepted off the waitlist, not bought yet. */
   booked: boolean;
   paid: boolean;
-  broughtBy: string | null;
   joinedAt: string;
+}
+
+/** One pre-order's waitlist, as the shop's Orders tab lists it. */
+export interface ShopWaitlistGroup {
+  listingId: string;
+  title: string;
+  photo: string | null;
+  priceMinor: number;
+  currency: string;
+  /** Set once bookings have closed: decide by then, or the rest are rejected. */
+  decideBy: string | null;
+  /** The pre-order's standard time to pay after accepting, in hours after bookings close. */
+  waitlistPayHours?: number;
+  waiting: WaitlistEntry[];
+  accepted: WaitlistEntry[];
+}
+
+/** A pre-order waitlist the reader is on, as My Purchases lists it. */
+export interface MyWaitlistEntry {
+  listingId: string;
+  title: string;
+  photo: string | null;
+  shopName: string;
+  priceMinor: number;
+  currency: string;
+  units: number;
+  /** How many they asked for: the seller may accept fewer. */
+  requestedUnits?: number;
+  /** What the seller changed their spots from, or null when unchanged. */
+  unitsWas?: number | null;
+  /** The seller accepted them: they have until `dueAt` to buy. */
+  accepted: boolean;
+  /** Where they stand, from 1; null once accepted. */
+  position: number | null;
+  dueAt: string | null;
+  /** When their time to pay began. */
+  payFrom?: string | null;
+  joinedAt: string;
+}
+
+/** Somebody waiting for a place, as the seller sees them to accept or reject. */
+export interface WaitlistEntry {
+  id: string;
+  ref: PartyRef;
+  units: number;
+  joinedAt: string;
+  /** Accepted and not bought yet: still on the waitlist until they buy. */
+  acceptedAt: string | null;
+  /** When an accepted place must be bought by. */
+  dueAt: string | null;
+  /** When their time to pay began. */
+  payFrom?: string | null;
+  /** How many they asked for: the seller can accept fewer, never more. */
+  requestedUnits?: number;
+  /** What the seller last changed the spots from, or null when never. */
+  unitsWas?: number | null;
 }
 
 export interface PreOrderRoster {
   preOrder: PreOrderView;
   people: PreOrderMember[];
-  /** In it, but not named: being named is opt in. */
+  /** In it, but not named to this reader. */
   unlisted: number;
   mine: {
-    pledged: boolean; booked: number; units: number; listed: boolean;
+    booked: number; units: number;
+    /** Places they ordered that the seller has not been paid for yet: not booked until then. */
+    awaitingPayment: number;
+    /** Accepted off the waitlist and not bought yet. */
+    accepted: boolean;
     /** Their place on the waitlist, from 1, or null when not waiting. */
     waitlisted: number | null;
-    /** When their called-in place or waitlist offer must be booked by. */
+    /** Spots they were accepted for and have not bought yet. */
+    acceptedUnits?: number;
+    /** How many they asked for when they joined the waitlist. */
+    requestedUnits?: number;
+    /** Spots they are waiting for now - fewer than asked when the seller changed it. */
+    waitingUnits?: number;
+    /** What the seller changed their spots from, or null when unchanged. */
+    unitsWas?: number | null;
+    /** When an accepted place must be bought by. */
     dueAt: string | null;
+    /** When their time to pay began. */
+    payFrom?: string | null;
   } | null;
-  /** Who this reader brought in, which is the only reason sharing is worth doing. */
-  brought: PartyRef[];
+  /** Everybody waiting, oldest first - only for whoever runs the pre-order. */
+  waitlist: WaitlistEntry[] | null;
+  /** For whoever runs it: who is in, what calling it off would refund, and payments to check. */
+  seller?: {
+    buyers: PreOrderBuyer[];
+    refundMinor: number;
+    refundBuyers: number;
+    claimedUnits: number;
+  } | null;
+}
+
+/** One buyer in a pre-order, as its seller lists, exports and messages them. */
+export interface PreOrderBuyer {
+  buyerId: string;
+  ref: PartyRef;
+  orderId: string;
+  units: number;
+  payment: 'paid' | 'deposit' | 'claimed' | 'unpaid' | 'refund_due';
+  paidMinor: number;
+  totalMinor: number;
+  placedAt: string;
 }
 
 /** A post under a listing, with its reactions tallied for this reader. */
@@ -576,9 +747,19 @@ export interface ListingDetail {
   /** Null unless the shop pays a commission on this item. */
   affiliate: ListingAffiliate | null;
   /** "Tell me when it's back": whether this reader asked, and how many have. */
-  restockAlert?: { on: boolean; count: number };
+  restockAlert?: { on: boolean; count: number; place?: number | null };
   /** A stock poll's voters' head start, as this reader stands in it. */
   firstDibs?: FirstDibsView | null;
+  /**
+   * "Someone is buying this right now": what is left is set aside for a buyer
+   * paying the seller directly. `blocked` when the reader cannot buy any of it
+   * meanwhile; `mine` when it is set aside for the reader.
+   */
+  stockHold?: { until: string; mine: boolean; blocked: boolean } | null;
+  /** Out of stock only while the shop checks a buyer's "I paid": reserved, not sold. */
+  paymentCheck?: boolean;
+  /** What this shop keeps the reader out of. */
+  restricted?: BanScope[];
 }
 
 export interface ListingAffiliate {
@@ -674,6 +855,10 @@ export interface LotSummary {
   valueMinor: number;
   /** The packing tally, from the same orders the counts above came from. */
   tally: LotTally;
+  /** Buyers in it with a delivery they have not confirmed yet (nor closed on its own). */
+  awaitingBuyers?: number;
+  /** Those buyers' orders still to confirm. */
+  awaitingOrders?: number;
 }
 
 export interface LotsResponse {
@@ -740,6 +925,8 @@ export interface InviteOpen {
 
 export interface OrderTracking {
   order: Order;
+  /** When the next step still inside its three minutes lands on this timeline: read it again then. */
+  settlesAt?: string | null;
   stages: FulfilmentStage[];
   currentStage: FulfilmentStage;
   /** The lot's ladder, in the seller's own words. Null without a lot. */
@@ -767,18 +954,37 @@ export interface OrderTracking {
   /** Sold, bound for a lot, not in one - so the timeline stops early. */
   awaitingLot: boolean;
   sellerName: string;
+  /** For the shop: this is the first order it was ever paid for. */
+  firstSale?: boolean;
   /** The shop as a shared picture signs it. */
   sellerBadge?: { photoUrl: string | null; level: number; title: string; shop?: boolean } | null;
   trackingReference: string | null;
   estimatedDispatchAt: string | null;
+  /** The box this order shares with the customer's other orders from the shop. */
+  box?: { id: string; orders: { id: string; itemName: string; quantity: number }[] } | null;
   /** The item bought, as it is now - for the Details tab's product card. */
   listing: {
     id: string; title: string; photoUrl: string | null;
-    preOrder?: { joined: number; threshold: number; cutoffAt: string } | null;
+    preOrder?: OrderPreOrder | null;
     affiliate?: boolean;
     /** What a friend saves through the sharer's link, in paise. */
     buyerOffMinor?: number;
   } | null;
+}
+
+/** The pre-order an order is in, as the order page tells it. */
+export interface OrderPreOrder {
+  joined: number;
+  threshold: number;
+  cutoffAt: string;
+  stage?: 'filling' | 'going' | 'closed' | 'deciding';
+  released?: boolean;
+  /** The release window, e.g. "Mar–Apr 2027", or null when it is out or not set. */
+  release?: string | null;
+  /** The release moved later after this order was placed. */
+  slip?: { at: string; was: string | null; now: string | null; dueBy: string | null } | null;
+  /** The buyer may swap the order for a refund, because the seller allows it after a slip. */
+  slipRefundable?: boolean;
 }
 
 /* ── The order lifecycle ───────────────────────────────────────────────── */
@@ -806,7 +1012,18 @@ export interface PublicReview {
 /** What a person still owes a review on, and which deliveries they have yet to confirm arrived. */
 export interface PendingReviews {
   pending: { orderId: string; itemName: string; photoUrl: string | null; side: 'buyer' | 'seller'; completedAt: string }[];
-  toConfirm: { orderId: string; itemName: string }[];
+  /** Delivered and waiting on the buyer's word: received, not yet, or a dispute. */
+  toConfirm: {
+    orderId: string;
+    itemName: string;
+    photoUrl?: string | null;
+    held?: boolean;
+    holdMinor?: number;
+    currency?: string;
+    closesAt?: string | null;
+    canNotReceive?: boolean;
+    notReceivedCount?: number;
+  }[];
   /** How many days after an order completes the app keeps asking. */
   days: number;
 }
@@ -845,8 +1062,8 @@ export interface CreditSide {
 export interface Credit {
   memberSince: string;
   /** A shop's record is shares, never counts: buyers are not told how much a shop has sold. */
-  asSeller: { goodRate: number | null; deliveredRate: number | null; disputes: number };
-  asBuyer: CreditSide & { bought: number };
+  asSeller: { goodRate: number | null; deliveredRate: number | null; reviewed?: number; disputes: number; disputesWon?: number };
+  asBuyer: CreditSide & { bought: number; disputesWon?: number };
   seller: RatingSummary;
   buyer: RatingSummary;
   /** Opinions on the page, never mixed into the two above. */
@@ -885,10 +1102,25 @@ export interface Checkout {
   /** Null when the seller takes no advance on this item. */
   advanceMinor: number | null;
   advancePercent: number | null;
+  /** The flat advance per item, when the shop asks one instead of a percentage. */
+  advanceFlatMinor?: number | null;
   currency: string;
   seller: PartyRef;
-  /** Where to send the money on a direct sale. Null when the seller has set none. */
+  /**
+   * Where to send the money on a direct sale. Only sent once the item is set
+   * aside for this buyer (`holdForPayment`); null before that, or when the seller has set none.
+   */
   sellerPayment: SellerPaymentDetails | null;
+  /** Whether the seller has said where to send the money, so paying them directly can be offered. */
+  directReady?: boolean;
+  /** When the item set aside for this buyer stops being theirs, while it is. */
+  holdUntil?: string | null;
+  /** Somebody else is paying for it right now: when their hold ends, if they do not pay. */
+  heldUntil?: string | null;
+  /** Accepted off a pre-order's waitlist: the deadline to pay for the spots held for them. */
+  acceptedPayBy?: string | null;
+  /** When that time to pay began. */
+  acceptedPayFrom?: string | null;
   /** Buyer Protection: Figmark holds the payment until the buyer has the item, for this fee. */
   protectionFeeMinor: number;
   /** False when no community manager can be assigned to it right now. */
@@ -915,6 +1147,21 @@ export interface CheckoutReward {
   offMinor: number;
 }
 
+/** What cancelling a pre-order booking frees, and what the seller can do with it. */
+export interface FreedSpots {
+  /** Spots the booking held; 0 when it is not a pre-order booking. */
+  spots: number;
+  /** People on the waitlist, not yet accepted. */
+  waiting: number;
+  /** How many of the freed spots the people next in line fit into. */
+  offerable: number;
+  /** Whether new buyers could book the freed spots. */
+  canOpen: boolean;
+}
+
+/** Where a cancelled booking's spots go: offered to the waitlist, or left for new buyers. */
+export type SpotChoice = { to: 'waitlist'; payDays: number } | { to: 'open' };
+
 /** One order waiting on the seller to say whether the money arrived. */
 export interface SaleRow {
   id: string;
@@ -927,9 +1174,17 @@ export interface SaleRow {
   totalMinor: number;
   currency: string;
   buyer: PartyRef;
+  /** The buyer's account, to open their customer card. */
+  buyerId?: string;
+  /** Where the parcel goes, once the order is placed. */
+  shipTo?: OrderShipTo | null;
   paymentStatus: string;
   status: string;
   claim: PaymentClaim | null;
+  /** Earlier payments on this order the seller said never arrived. */
+  claimsDenied?: number;
+  /** Nothing paid on it yet: a denial decides whether the item stays reserved. */
+  firstMoney?: boolean;
   createdAt: string;
   /* Everything the order card shows, so one screen answers "where is this and
      what does it need" without opening anything. */
@@ -937,8 +1192,12 @@ export interface SaleRow {
   inHand: boolean;
   /** The courier and AWB it went out with, once the seller gave them. */
   shipment: OrderShipment | null;
+  /** The box it was packed in with this customer's other orders, or null. */
+  parcelId?: string | null;
   /** Closed by the seller while still owed money, and why. */
   closure: { reason: string; owedMinor: number } | null;
+  /** Closed by the community manager on its dispute. */
+  managerClosure?: { round: number; byName: string } | null;
   /** A cancelled order's money kept as the buyer's credit. */
   keptCreditMinor: number;
   /** When the seller ticked it dispatched. */
@@ -948,6 +1207,8 @@ export interface SaleRow {
   lotName: string | null;
   lotNumber: string | null;
   lotStep: string | null;
+  /** Bought on a pre-order: grouped with the rest of that pre-order on the Orders list. */
+  preOrder?: boolean;
   /**
    * The lot's own next move, the same one its Tracking section offers: `to` is
    * the step index, `unchecked` how many of its items the move would carry past
@@ -957,6 +1218,10 @@ export interface SaleRow {
   lotNext: { to: number; label: string; unchecked: number } | null;
   /** The route's buttons and the lot's moves, one after another, while it rides in a lot. */
   serial: SerialButton[] | null;
+  /** The press behind each pressed button: orders sharing one were pressed together, and are undone together. */
+  pressTags?: Record<string, { id: string; until: string | null }>;
+  /** The buyer's latest "Not received yet", while it still has not reached them. */
+  notReceived?: { at: string; daysSinceDispatch: number } | null;
   /** Where it is on its lot's route, counted over every step: index and total. */
   routeStep: { at: number; of: number } | null;
   /** When the seller said this customer's parcel can ship. */
@@ -973,6 +1238,9 @@ export interface SaleRow {
   chinaReceivedAt: string | null;
   /** When the seller ticked it delivered, on the lot's own item list. */
   deliveredAt: string | null;
+  /** The buyer said it arrived, or the window to say so closed. Completed needs this. */
+  buyerSettled?: boolean;
+  receivedAt?: string | null;
   /** The route its Quick Fill template set up for the lot that will carry it. */
   lotRouteId: string | null;
   /** The seller's next press on this order, in its route's words - null when there is none to make yet. */
@@ -981,14 +1249,15 @@ export interface SaleRow {
   done: CardButton | null;
   /** Nothing to press because its lot has to move it first. */
   waitingOnLot: boolean;
-  /** True once the buyer chose Book: no charge yet, waiting on acceptance. */
-  bookingOnly: boolean;
   accepted: boolean;
   cancelReason: string | null;
   reversal: Order['reversal'];
-  canAccept: boolean;
+  /** Placed with nothing paid or claimed (left from before checkout asked for payment): the seller may decline it. */
+  canReject: boolean;
   canCancel: boolean;
   photoUrl: string | null;
+  /** The things it carries - pieces, a set's contents, or the item itself - each placed in that photo. */
+  lines?: OrderLine[];
   paidMinor: number;
   outstandingMinor: number;
   creditMinor: number;
@@ -1157,7 +1426,22 @@ export interface CommunityCase {
   updatedAt: string;
 }
 
+/** A paid appeal against a pause or warning, assigned to this manager. */
+export interface CommunityAppeal {
+  userId: string;
+  name: string;
+  text: string;
+  attachments: { url: string; caption: string }[];
+  at: string;
+  decideBy: string | null;
+  overdue: boolean;
+  paused: { buy: boolean; sell: boolean; reason: string | null };
+  warnings: { label: string; count: number; limit: number }[];
+  appealNumber: number;
+}
+
 export interface CommunityDesk {
+  appeals?: CommunityAppeal[];
   manager: { id: string; name: string; available: boolean; since: string };
   openCases: number;
   cases: CommunityCase[];
@@ -1185,8 +1469,6 @@ export interface CommunityStanding {
   flags: { disputeId: string; message: string; at: string }[];
   disputes: { won: number; lost: number; settled: number };
 }
-
-export type PublicSettings = Omit<MarketSettings, 'updatedAt' | 'updatedBy'>;
 
 export interface SalesResponse {
   credits: ShopCredit[];
@@ -1301,6 +1583,7 @@ export interface PowerSaleDraft {
     quantityMode?: 'fixed' | 'multiple';
     expiresAt?: string | null;
     advancePercent?: number | null;
+    advanceFlatMinor?: number | null;
     deliveryEta?: { minDays: number; maxDays: number } | null;
     lotId?: string | null;
     limitedDays?: number | null;
@@ -1324,8 +1607,9 @@ export interface DisputeView {
   heldMinor: number | null;
   currency: string;
   parties: {
-    raiser: { id: string; name: string };
-    respondent: { id: string; name: string };
+    /** `shop` when they are in it as the shop; `handle` opens their page. */
+    raiser: { id: string; name: string; shop?: boolean; handle?: string | null };
+    respondent: { id: string; name: string; shop?: boolean; handle?: string | null };
     buyer?: PartyRef;
     seller?: PartyRef;
   };
@@ -1356,6 +1640,10 @@ export interface OrderState {
   autoReleaseDays: number;
   /** Buyer-side: already on one of their collection shelves. */
   inCollection: boolean;
+  /** Seller side, in a lot: the same customer's other live orders there - one box with this one. */
+  lotmates?: Order[];
+  /** When it closes on its own while waiting on the buyer's word - null when nothing is counting down. */
+  closesAt?: string | null;
 }
 
 /** Out of 100, or null when nobody has rated that side of them yet. */
@@ -1399,13 +1687,15 @@ export interface NewListing {
   quantityMode?: 'fixed' | 'multiple';
   expiresAt?: string | null;
   advancePercent?: number | null;
+  /** A flat advance per item, in paise, in place of the percentage. */
+  advanceFlatMinor?: number | null;
   /** Commission per unit sold, in paise; null turns it off. */
   affiliateMinor?: number | null;
   /** What a buyer through a link saves per unit, in paise; null turns it off. */
   affiliateOffMinor?: number | null;
   /** Days from order to delivery. Required on a new listing. */
   deliveryEta?: { minDays: number; maxDays: number } | null;
-  preOrder: { fillThreshold: number; cutoffAt: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule } | null;
+  preOrder: { fillThreshold: number; cutoffAt: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; releaseAt?: string | null; released?: boolean; allowMultiple?: boolean; waitlistPayHours?: number; slipRefund?: boolean } | null;
   /** Omitted when the item goes into a lot, which settles it. */
   sourcing?: Sourcing;
   /** The seller's own lot to file this into, chosen while listing. */
@@ -1497,6 +1787,10 @@ export interface NewPollOption {
 export interface NewPost {
   body: string; forumId?: string; listingId?: string; storeId?: string;
   channelId?: string; announcement?: boolean;
+  /** Say it as the person, even in a channel they could speak in as the shop. */
+  asMe?: boolean;
+  /** The photo is a share card Figmark drew, so it carries no Product DNA. */
+  card?: boolean;
   photoUrls?: string[];
   poll?: {
     options: (string | NewPollOption)[]; closesInHours?: number; style?: PollStyle;
@@ -1800,6 +2094,9 @@ export interface ForumMembers {
 }
 export type ForumModAction = 'add' | 'remove' | 'ban' | 'unban' | 'warn' | 'promote' | 'demote' | 'edit';
 export interface FollowRow { id: string; name: string; handle: string | null; isStore: boolean }
+/** One person a shop keeps out, and of what. */
+export interface ShopBanRow { userId: string; name: string; handle: string | null; scopes: BanScope[]; reason: string | null; at: string }
+
 export interface BlockedRow { id: string; name: string; handle: string | null; shop: { name: string; handle: string | null } | null }
 
 /** What the social search finds. */
@@ -1835,6 +2132,8 @@ export interface SellDashboard {
   todo: {
     answer: number | null; answerSince: string[] | null; noLot: number | null; noLotListings: number | null;
     lowStock: number | null;
+    /** Waitlist requests waiting for the seller to accept or reject. */
+    waitlist?: number | null;
   };
 }
 
@@ -1842,6 +2141,17 @@ export interface SellDashboard {
 export interface DraftCard {
   id: string; sellerId: string; title: string; priceMinor: number | null; category: string | null;
   photoUrl: string | null; savedBy: string; createdAt: string; updatedAt: string;
+  /** When it is deleted for good, with its photos: three months after it was first saved. */
+  deletesAt?: string;
+  /** Made from a spreadsheet row: not one of the 5 hand-started drafts. */
+  imported?: boolean;
+}
+
+/** The shop and the medians of shops like it; `reason` says why one side is missing. */
+export interface CoachBench {
+  you: { category: string; onSale: number; viewsPerItem: number; savesPerItem: number; followers: number } | null;
+  shops: { shops: number; onSale: number; viewsPerItem: number; savesPerItem: number; followers: number } | null;
+  reason: string | null;
 }
 
 /** What a request about several things did to each. */
@@ -1877,7 +2187,11 @@ export interface SheetItem {
 
 /** One order in the profit book. Money in paise; `steps` are per unit. */
 export interface BookRow {
+  /** The line's own key: the order's id, or for one piece of an order of several, the order's and the piece's. */
+  rowId: string;
   orderId: string;
+  /** The piece of the order this line is, when the order bought several pieces off one photo. */
+  pieceId?: string | null;
   listingId: string;
   /** Null when sold from hand. */
   lotId: string | null;
@@ -1886,11 +2200,19 @@ export interface BookRow {
   buyerId: string;
   status: OrderStatus;
   placedAt: string;
+  /** As the profit book counts them: the seller's own where changed there, else the order's. */
   quantity: number;
   unitPriceMinor: number;
+  /** The order's own quantity and price, which the buyer sees and owes on. */
+  orderQuantity: number;
+  orderUnitPriceMinor: number;
   totalMinor: number;
   paidMinor: number;
   pendingMinor: number;
+  /** When it left the shop - dispatched or delivered - so what is still owed on it was sent on trust. */
+  sentAt?: string | null;
+  /** Owed when the seller closed it unpaid: never coming, so taken off the profit. */
+  writtenOffMinor?: number;
   steps: CostStep[];
   /** The steps are this order's own rather than the item's. */
   own: boolean;
@@ -1933,7 +2255,7 @@ export interface DeepResponse {
   forecast: {
     cycleDays: number;
     conversionPercent: number;
-    rows: { listingId: string; title: string; photo: string | null; perWeek: number; waiting: number; pledged: number; inStock: number | null; next: number }[];
+    rows: { listingId: string; title: string; photo: string | null; perWeek: number; waiting: number; waitlisted: number; inStock: number | null; next: number }[];
   };
   reminders: {
     buyerId: string; who: PartyRef; listingId: string; title: string; photo: string | null; currency: string;
@@ -2090,7 +2412,7 @@ export interface InsightsResponse {
     title: string;
     threshold: number;
     booked: number;
-    pledged: number;
+    waitlist: number;
     filled: boolean;
     closedShort: boolean;
   }[];
@@ -2248,6 +2570,8 @@ export interface LotItem {
   /** Every press, custom buttons included, keyed as the route's buttons are. */
   ticks: Record<string, string | null>;
   receivedAs: string | null;
+  /** The box it was packed in with the customer's other orders, if any: they move on together. */
+  parcelId?: string | null;
   /** Where this item is on the lot's route. The lot's position unless moved alone. */
   currentStep: number;
   /** True when the seller moved this one item away from the rest of the lot. */
@@ -2308,6 +2632,8 @@ export interface ItemGroup {
     listingId: string;
     itemName: string;
     quantity: number;
+    /** How many things the order carries: its pieces, a set's contents, times quantity. */
+    pieceCount?: number;
     status: string;
     paymentStatus: string;
     currency: string;
@@ -2318,6 +2644,8 @@ export interface ItemGroup {
     placed: boolean;
     /** A cart item that can no longer be bought as it stands, and why. */
     unavailable?: string | null;
+    /** The most a cart item may be changed to; null when its number cannot change. */
+    maxQuantity?: number | null;
     /** A cart item whose price moved since Buy: the item total then and now. */
     priceChange?: PriceChange | null;
     /** This item's own step on its lot's route; null outside a lot. */
@@ -2333,8 +2661,6 @@ export interface ItemGroup {
     receivedAt: string | null;
     /** The buyer can tap "I received it" (or "Yes, it arrived") now. */
     canConfirm: boolean;
-    /** Placed as a booking: no payment until the seller accepts. */
-    bookingOnly: boolean;
     /** The seller has said yes. */
     accepted: boolean;
     /** The buyer may pay for it now. */
@@ -2348,6 +2674,8 @@ export interface ItemGroup {
     disputed: boolean;
     /** Closed by the seller while still owed money, and why. */
     closure: { reason: string; owedMinor: number } | null;
+    /** Closed by the community manager on its dispute. */
+    managerClosure?: { round: number; byName: string } | null;
     createdAt: string;
   })[];
 }
@@ -2442,6 +2770,17 @@ export interface PhotoSalesResponse {
   /** Every thing the photo was read to hold, in reading order, whether or not anything matched it. */
   things?: { label: string | null; boxes: PhotoBox[]; dna?: DnaSummary | null }[];
   vision: boolean;
+  /**
+   * The photo carries no Product DNA: a share card, a picture with nothing to
+   * buy in it, or one whose Product DNA staff deleted.
+   */
+  noDna?: boolean;
+  /** The reader may turn a hidden photo's Product DNA on: staff, or whoever posted the photo. */
+  canAdd?: boolean;
+  /** Turned on by the poster or staff: shown whatever the scan found. */
+  dnaOn?: boolean;
+  /** One of Figmark's own share cards - a medal, a level, an invite: never Product DNA, and only staff can say otherwise. */
+  card?: boolean;
 }
 
 export interface StoredPhoto {
@@ -2536,6 +2875,8 @@ export interface Thread {
   more?: boolean;
   /** You blocked them: nothing goes either way until you unblock. */
   blocked?: boolean;
+  /** A shop ban on messaging: yours on them, or their shop's on you. */
+  shut?: 'you_banned' | 'banned_you' | null;
   /** Kept, but not counted as unread. */
   muted?: boolean;
   /** The oldest message to you that was unread when the chat opened, and how many. */
@@ -2546,7 +2887,8 @@ export interface Thread {
 /** Which of an account's two pages: its shop, or the person behind it. */
 export type PageSide = 'store' | 'person';
 
-export type ShelfState = 'active' | 'sold' | 'expired';
+/** `reserved`: out of stock while the shop checks a buyer's "I paid" - not sold yet. */
+export type ShelfState = 'active' | 'reserved' | 'sold' | 'expired';
 
 /** Where each check stands for the signed-in account, and what this server can run. */
 export interface VerificationStatus {
@@ -2602,8 +2944,10 @@ export interface TagInsights {
 }
 
 export interface PublicProfile {
-  /** What a person won in competitions, debates and guesses. Empty for a shop. */
+  /** What a person won in competitions, debates and guesses; for a shop, its one sales badge. */
   gameBadges?: Badge[];
+  /** Orders the shop has accepted, toward its next sales step: on the shop's own copy only. */
+  salesCount?: number | null;
   handle: string;
   isStore: boolean;
   displayName: string;
@@ -2642,7 +2986,8 @@ export interface PublicProfile {
   lastSeenAt: string | null;
   /** Which checks the account behind the page passed; a shop's are its owner's. */
   verified?: VerifiedChecks;
-  counts: { listings: number; onSale: number; sold: number; expired: number };
+  /** `reserved`: out of stock only while the shop checks a buyer's "I paid". */
+  counts: { listings: number; onSale: number; reserved?: number; sold: number; expired: number };
   /** Active first, then sold out, then expired. */
   listings: {
     id: string; title: string; priceMinor: number; currency: string; condition: string;
@@ -2764,6 +3109,8 @@ export interface CrewLotView {
     id: string; itemName: string; condition: string; quantity: number; weightGrams: number;
     parcel: string | null; buyer: { name: string; phone: string | null } | null;
     ticks: Record<string, string | null>; covered: boolean; toStudio: boolean;
+    /** Presses still inside their three minutes, by button: taken back with no trace. */
+    pending?: Record<string, { id: string; until: string }>;
     /** The listing's lead photo, for the tiles. */
     photoUrl: string | null;
     /** Photos of this piece the shop shared with this role, and the ones they took. */
@@ -2939,6 +3286,18 @@ export interface OpsStoreRow {
 }
 
 
+/* ── Shipping details ─────────────────────────────────────────────────── */
+
+export interface AddressBook {
+  addresses: ShippingAddress[];
+  max: number;
+  registered: { name: string; phone: string };
+  /** Open orders that had no address and just took the default. */
+  filled?: number;
+}
+
+export type PlacesView = OrderPlaces & { days: number; shops?: number };
+
 /* ── Figmark's money: platform fees, Pro, stores paying people ─────────── */
 
 export interface FeesView {
@@ -2970,6 +3329,8 @@ export interface ProStatus {
   enabled: boolean;
   active: boolean;
   locked: Record<ProFeatureId, boolean>;
+  /** The shop coach, earned with followers (shared/prime.ts). */
+  prime?: PrimeStatus;
 }
 
 export interface GiftsView {
@@ -2994,7 +3355,49 @@ export interface ShopLoyalty {
   }[];
 }
 
+/** The catalogue's address for these filters: what api.feed asks, and what lastRead finds it under. */
+export function feedPath(params: Record<string, string | undefined>): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) if (value) query.set(key, value);
+  const suffix = query.toString();
+  return `/feed${suffix ? `?${suffix}` : ''}`;
+}
+
+/** The window event every Follow button listens to, so one follow shows everywhere on screen. */
+export const FOLLOW_EVENT = 'figmark:follow';
+export interface FollowEventDetail { key: string; following: boolean }
+
+/**
+ * Say that something was followed or unfollowed: a shop by its id, a person as
+ * `person:<id>`, a service store by its channel key. The posts already on the
+ * page were drawn before it, and would otherwise still offer Follow.
+ */
+export function announceFollow(key: string, following: boolean): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent<FollowEventDetail>(FOLLOW_EVENT, { detail: { key, following } }));
+}
+
 export const api = {
+  /* Shipping details */
+  addresses: () => request<AddressBook>('/me/addresses'),
+  addAddress: (body: AddressInput) => post<AddressBook & { address: ShippingAddress }>('/me/addresses', body),
+  editAddress: (id: string, body: AddressInput) => put<AddressBook>(`/me/addresses/${encodeURIComponent(id)}`, body),
+  removeAddress: (id: string) => request<AddressBook>(`/me/addresses/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  defaultAddress: (id: string) => post<AddressBook>(`/me/addresses/${encodeURIComponent(id)}/default`, {}),
+  orderShipTo: (orderId: string, addressId: string) =>
+    post<{ shipTo: OrderShipTo | null }>(`/orders/${encodeURIComponent(orderId)}/ship-to`, { addressId }),
+  /** The shop asks the buyer to confirm the address (`ask`), or the buyer confirms it (`confirm`). */
+  addressCheck: (orderId: string, action: 'ask' | 'confirm') =>
+    post<{ addressCheck: Order['addressCheck'] }>(`/orders/${encodeURIComponent(orderId)}/address-check`, { action }),
+  /** The buyer asks the shop to send one order elsewhere, when an offer ties it to their other items. */
+  shipToRequest: (orderId: string, addressId: string) =>
+    post<{ addressChange: Order['addressChange']; thread: string }>(`/orders/${encodeURIComponent(orderId)}/ship-to/request`, { addressId }),
+  /** The shop's yes or no to that request. */
+  shipToDecide: (orderId: string, accept: boolean) =>
+    post<{ addressChange: Order['addressChange']; shipTo: OrderShipTo | null }>(`/orders/${encodeURIComponent(orderId)}/ship-to/decide`, { accept }),
+  shopPlaces: (days: number, storeId?: string) =>
+    request<PlacesView>(`/me/insights/places?days=${days}${storeId ? `&store=${encodeURIComponent(storeId)}` : ''}`),
+
   /* Figmark's money */
   pricing: () => request<Pricing>('/pricing'),
   myFees: () => request<FeesView>('/me/fees'),
@@ -3018,8 +3421,10 @@ export const api = {
   giftsReceived: () => request<{ gifts: StoreGift[] }>('/me/gifts/received'),
   answerGift: (id: string, arrived: boolean) => post<{ status: StoreGift['status'] }>(`/me/gifts/${encodeURIComponent(id)}/answer`, { arrived }),
   myStoreCredit: () => request<{ credits: { storeId: string; storeName: string; leftMinor: number }[] }>('/me/store-credit'),
-  myCancels: () => request<{ stats: CancelStats; limit: CancelSettings; flag: CancelFlag | null; directPaused: boolean }>('/me/cancels'),
   appealCancels: (text: string) => post<{ flag: CancelFlag }>('/me/cancels/appeal', { text }),
+  appealQuote: () => request<{ free: boolean; feeMinor: number; currency: string; managers: number }>('/me/behaviour/appeal'),
+  appealStanding: (text: string, attachments: { url: string; caption: string }[]) =>
+    post<{ appealed: boolean; free: boolean; reviewer: string; feeMinor: number }>('/me/behaviour/appeal', { text, attachments }),
   shopLoyalty: (ownerId: string, listingId?: string) =>
     request<ShopLoyalty>(`/loyalty/shop/${encodeURIComponent(ownerId)}${listingId ? `?listing=${encodeURIComponent(listingId)}` : ''}`),
   myLoyalty: () => request<{ cards: CardProgress[] }>('/me/loyalty'),
@@ -3082,6 +3487,9 @@ export const api = {
   enableMfa: (code: string) => post<{ recoveryCodes: string[] }>('/me/mfa/enable', { code }),
   disableMfa: (password: string, code: string) => post<{ ok: true }>('/me/mfa/disable', { password, code }),
 
+  /** Changes the password, given the current one. Other devices are signed out; this one stays in. */
+  changePassword: (password: string, newPassword: string) => post<{ ok: true }>('/me/password', { password, newPassword }),
+
   /** The address that downloads everything this account holds, as one JSON file. */
   exportUrl: '/api/me/export',
 
@@ -3089,12 +3497,7 @@ export const api = {
   deleteAccount: (password: string) =>
     post<{ deleted: { user: string; listings: number; lots: number; posts: number } }>('/me/delete', { password }),
 
-  feed: (params: Record<string, string | undefined>) => {
-    const query = new URLSearchParams();
-    for (const [key, value] of Object.entries(params)) if (value) query.set(key, value);
-    const suffix = query.toString();
-    return request<FeedResponse>(`/feed${suffix ? `?${suffix}` : ''}`);
-  },
+  feed: (params: Record<string, string | undefined>) => request<FeedResponse>(feedPath(params)),
 
   /** `from` is where the reader came from, counted against the item's views (never who they are). */
   listing: (id: string, ref?: string | null, from?: string | null) => {
@@ -3115,6 +3518,11 @@ export const api = {
   photoSales: (url: string, about?: string, by?: string) =>
     ask<PhotoSalesResponse>('/search/photo/sales', { url, about, by }),
   /** The same, with the Product DNA of each thing in it: the photo's own Product DNA page. */
+  /** The photo's poster or staff: turn a hidden photo's Product DNA on. */
+  addPhotoDna: (url: string) => post<{ photo: { state: string } }>('/dna/photo/add', { url }),
+  /** Staff: delete a photo's Product DNA for good, or say it does show products. */
+  decidePhotoDna: (url: string, state: 'removed' | 'kept', why?: string) =>
+    post<{ photo: { state: string } }>('/ops/photo-dna/decide', { url, state, why }),
   photoDna: (url: string, about?: string, by?: string) =>
     ask<PhotoSalesResponse>('/search/photo/sales', { url, about, by, dna: true }),
   /** The same for several photos at once, answered in order: up to ten. */
@@ -3149,9 +3557,9 @@ export const api = {
   markAffiliatePaid: (orderId: string, reference?: string) =>
     post<{ order: Order }>(`/orders/${encodeURIComponent(orderId)}/affiliate-paid`, { reference }),
   createListing: (body: NewListing) => post<{ listing: Listing }>('/listings', body),
-  /** Be told when a sold-out item is back, or stop. */
+  /** Be told when a sold-out item, or one somebody else is paying for, is back - or stop. */
   restockAlert: (id: string, on: boolean) =>
-    post<{ on: boolean; count: number }>(`/listings/${encodeURIComponent(id)}/restock-alert`, { on }),
+    post<{ on: boolean; count: number; place?: number | null }>(`/listings/${encodeURIComponent(id)}/restock-alert`, { on }),
   like: (id: string) => post<{ liked: boolean }>(`/listings/${encodeURIComponent(id)}/like`),
   /** `quantityWas` is the stock the form showed: the server applies the difference, not the number. */
   editListing: (id: string, body: Partial<NewListing> & { quantityWas?: number }) =>
@@ -3161,7 +3569,7 @@ export const api = {
   /** Off sale and out of the shop for good. Orders that name it keep it. */
   removeListing: (id: string) =>
     post<{ expired: boolean; removed: boolean }>(`/listings/${encodeURIComponent(id)}/delete`, { remove: true }),
-  payMore: (body: { orderIds: string[]; amountMinor: number; reference?: string }) =>
+  payMore: (body: { orderIds: string[]; amountMinor: number; reference?: string; screenshot?: string }) =>
     post<{ allocation: Allocation; method: PaymentMethod; orders: Order[] }>('/me/purchases/pay', body),
   refundCredit: (id: string, body: {
     creditId?: string; reference?: string; screenshotUrl?: string; message?: string; amountMinor?: number;
@@ -3192,7 +3600,7 @@ export const api = {
     detailsRequests: { orderId: string; itemName: string; sellerName: string; requestedAt: string }[];
   }>('/me/refunds'),
   myDisputes: () => request<MyDisputesResponse>('/me/disputes'),
-  flagDispute: (id: string, body: { subject?: string; reason?: string; reasonCode?: string; managerId?: string; evidence?: EvidenceDraft[] }) =>
+  flagDispute: (id: string, body: { subject?: string; reason?: string; reasonCode?: string; evidence?: EvidenceDraft[] }) =>
     post<{ order: Order; dispute: Dispute }>(`/orders/${encodeURIComponent(id)}/flag-dispute`, body),
   holdCredit: (id: string, creditId?: string) =>
     post<{ order: Order; heldMinor: number }>(`/orders/${encodeURIComponent(id)}/credit-hold`, { creditId }),
@@ -3233,7 +3641,8 @@ export const api = {
       `/listings/${encodeURIComponent(id)}/comments/${encodeURIComponent(commentId)}/react`, { kind },
     ),
   follow: (sellerId: string) =>
-    post<{ following: boolean; followerCount?: number }>(`/sellers/${encodeURIComponent(sellerId)}/follow`),
+    post<{ following: boolean; followerCount?: number }>(`/sellers/${encodeURIComponent(sellerId)}/follow`)
+      .then((result) => { announceFollow(sellerId, result.following); return result; }),
   order: (listingId: string, quantity = 1, via?: string | null, ref?: string | null, fromPost?: { channelId: string; postId: string } | null,
     pieceIds?: string[] | null) =>
     post<{ order: Order }>('/orders', {
@@ -3247,48 +3656,58 @@ export const api = {
   /** What the things found in a sale photo make up: one item, copies of one, or different things. */
   analysePieces: (url: string, boxes: PhotoBox[]) =>
     post<{ analysis: PhotoAnalysis }>('/pieces/detect', { url, boxes }),
+  /** The seller says a photo the scan saw several things in is one item: check it now, so publishing need not wait. */
+  checkOneItem: (url: string, hint: { title?: string; category?: string }) =>
+    post<{ ok: true }>('/pieces/detect', { url, check: true, ...hint }),
 
-  /**
-   * Join a pre-order, or leave it.
-   *
-   * A bare call toggles; passing units or a naming choice always joins, so
-   * changing your mind about being named is not a way to leave by accident.
-   */
-  pledge: (id: string, body: { units?: number; listed?: boolean; via?: string | null } = {}) =>
-    post<PreOrderRoster>(`/listings/${encodeURIComponent(id)}/pledge`, {
-      ...body,
-      via: body.via ?? undefined,
-    }),
+  /** Join a full pre-order's waitlist, or leave it: the call toggles. */
+  toggleWaitlist: (id: string, units = 1) =>
+    post<PreOrderRoster>(`/listings/${encodeURIComponent(id)}/waitlist`, { units }),
   /** The seller changes a pre-order's number, date, or what happens when it is short or full. */
-  editPreOrder: (id: string, body: { fillThreshold?: number; cutoffAt?: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule }) =>
+  editPreOrder: (id: string, body: { fillThreshold?: number; cutoffAt?: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; releaseAt?: string | null; released?: boolean; allowMultiple?: boolean; waitlistPayHours?: number; slipRefund?: boolean }) =>
     post<PreOrderRoster>(`/listings/${encodeURIComponent(id)}/preorder/edit`, body),
-  /** The seller's call: go ahead, cancel, extend, or admit / let go the waitlist. */
+  /** The seller's call: go ahead, cancel, extend, or accept / reject somebody on the waitlist. */
   decidePreOrder: (id: string, body:
-    | { action: 'proceed' | 'cancel' | 'dismiss' }
-    | { action: 'extend'; cutoffAt: string }
-    | { action: 'admit'; units?: number }) =>
+    | { action: 'proceed' }
+    | { action: 'cancel'; reason?: string }
+    | { action: 'extend' | 'reopen'; cutoffAt: string }
+    | { action: 'admit'; entryId?: string; payDays?: number; units?: number }
+    | { action: 'dismiss'; entryId?: string }
+    | { action: 'adjust'; entryId: string; units?: number; payDays?: number }) =>
     post<PreOrderRoster>(`/listings/${encodeURIComponent(id)}/preorder/decide`, body),
 
   activity: () => request<ActivityResponse>('/me/activity'),
   /** Just the seller's own stock - what the Items screen shows, without the rest of the account. */
-  myListings: (storeId?: string) =>
-    request<{ listings: Listing[] }>(`/me/listings${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`),
+  /** What the shop must act on now: listings Figmark sent back to fix (shared/listing-fix.ts). */
+  attention: (storeId?: string) =>
+    request<{ fixes: Listing[] }>(`/me/attention${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`),
+  /** The shop's items. `deals` keeps its private deals too, for the Listings shelf only. */
+  myListings: (storeId?: string, options: { deals?: boolean } = {}) => {
+    const query = new URLSearchParams();
+    if (storeId) query.set('store', storeId);
+    if (options.deals) query.set('deals', '1');
+    const text = query.toString();
+    return request<{ listings: Listing[] }>(`/me/listings${text ? `?${text}` : ''}`);
+  },
   /** The same change to several listings: each is answered for by name. */
   batchListings: (items: { id: string; edit?: Partial<NewListing> & { quantityWas?: number }; expire?: boolean; remove?: boolean }[]) =>
     post<BatchAnswer>('/me/listings/batch', { items }),
-  /** Yes to several orders, or "received" to several claimed payments. */
-  answerOrders: (ids: readonly string[], action: 'accept' | 'received') =>
+  /** "Received" to several claimed payments at once. */
+  answerOrders: (ids: readonly string[], action: 'received') =>
     post<BatchAnswer>('/me/orders/answer', { ids, action }),
   /** Listings started and not yet published, kept with the shop. */
   drafts: (storeId?: string) =>
-    request<{ drafts: DraftCard[] }>(`/me/drafts${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`),
+    request<{ drafts: DraftCard[]; max?: number; keepDays?: number }>(`/me/drafts${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`),
   draft: (id: string, storeId?: string) =>
     request<{ draft: DraftCard & { form: Record<string, unknown> } }>(
       `/me/drafts?id=${encodeURIComponent(id)}${storeId ? `&store=${encodeURIComponent(storeId)}` : ''}`),
-  saveDraft: (form: unknown, id?: string | null, storeId?: string) =>
-    post<{ draft: DraftCard }>(`/me/drafts/save${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`, { form, ...(id ? { id } : {}) }),
-  deleteDraft: (id: string, storeId?: string) =>
-    post<{ deleted: string }>(`/me/drafts/${encodeURIComponent(id)}/delete${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`, {}),
+  /** `imported`: a spreadsheet row, kept under the import allowance rather than the 5 hand-started drafts. */
+  saveDraft: (form: unknown, id?: string | null, storeId?: string, imported = false) =>
+    post<{ draft: DraftCard }>(`/me/drafts/save${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`, { form, ...(id ? { id } : {}), ...(imported ? { imported: true } : {}) }),
+  /** `published` when it became a listing: its photos now belong to that listing. */
+  deleteDraft: (id: string, storeId?: string, published = false) =>
+    post<{ deleted: string }>(`/me/drafts/${encodeURIComponent(id)}/delete${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`,
+      published ? { published: true } : {}),
 
   myLots: (storeId?: string) =>
     request<LotsResponse>(`/me/lots${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`),
@@ -3406,12 +3825,6 @@ export const api = {
     post<{ order: Order }>(`/orders/${encodeURIComponent(orderId)}/commission/act`, body),
   serviceDirectory: (kind: ServiceKind, q?: string) =>
     request<ServiceDirectory>(`/services/${encodeURIComponent(kind)}${q ? `?q=${encodeURIComponent(q)}` : ''}`),
-  offerService: (body: {
-    kind: 'forwarder' | 'handler';
-    companyName?: string; description?: string; places?: string[];
-    contactEmail?: string; contactPhone?: string; perParcelFeeMinor?: number | null;
-    listed?: boolean;
-  }) => post<{ kind: ServiceKind; profile: unknown }>('/me/service', body),
   consignments: () => request<{ consignments: ConsignmentRow[] }>('/me/service/consignments'),
   distribution: () => request<{ lots: DistributionRow[] }>('/me/service/distribution'),
   distributionLot: (id: string) =>
@@ -3427,8 +3840,9 @@ export const api = {
   /** People to tag on a lot, by name or handle. Never shops. */
   suggestPeople: (q: string) =>
     request<{ people: { id: string; name: string; handle: string }[] }>(`/people/suggest?q=${encodeURIComponent(q)}`),
-  addOrderPhoto: (orderId: string, dataUrl: string) =>
-    post<{ photo: OrderPhoto; photos: OrderPhoto[] }>(`/orders/${encodeURIComponent(orderId)}/photos`, { dataUrl }),
+  /** `step`: a photo of that pressed step; `showTo`: who sees it, the shop's choice. */
+  addOrderPhoto: (orderId: string, dataUrl: string, of?: { step?: string; showTo?: PhotoAudience[] }) =>
+    post<{ photo: OrderPhoto; photos: OrderPhoto[] }>(`/orders/${encodeURIComponent(orderId)}/photos`, { dataUrl, ...of }),
   showOrderPhoto: (orderId: string, photoId: string, showTo: PhotoAudience[]) =>
     post<{ photos: OrderPhoto[] }>(`/orders/${encodeURIComponent(orderId)}/photos/${encodeURIComponent(photoId)}`, { showTo }),
   removeOrderPhoto: (orderId: string, photoId: string) =>
@@ -3465,8 +3879,10 @@ export const api = {
     post<{ lot: Lot; ordersUpdated: number; undo?: UndoOffer & { to: number } }>(`/lots/${encodeURIComponent(id)}/step`, body),
   /** Put the lot on a different ladder, carrying its position across. */
   /** Shut a lot to new orders (prepping for dispatch), or open it again. */
-  closeLot: (id: string, closed: boolean) =>
-    post<{ lot: Lot }>(`/lots/${encodeURIComponent(id)}/close`, { closed }),
+  /** Delete an empty lot; refused with `lot_not_empty` while items are still in it. */
+  deleteLot: (id: string) => post<{ deleted: string }>(`/lots/${encodeURIComponent(id)}/delete`, {}),
+  closeLot: (id: string, closed: boolean, undoOf?: string) =>
+    post<{ lot: Lot; undo?: UndoOffer; undone?: boolean }>(`/lots/${encodeURIComponent(id)}/close`, { closed, ...(undoOf ? { undoOf } : {}) }),
   setLotRoute: (id: string, routeId: string | null, note?: string) =>
     post<{ lot: Lot; ordersUpdated: number }>(`/lots/${encodeURIComponent(id)}/route`, { routeId, note }),
   /** Say something about the lot, at a step, without moving it. Every buyer in it reads it. */
@@ -3476,6 +3892,11 @@ export const api = {
   stepItem: (id: string, body: { to?: number; note?: string; at?: number; trackingId?: string; shipper?: string; undoOf?: string }) =>
     post<{ order: Order; undo?: UndoOffer & { to: number } }>(`/orders/${encodeURIComponent(id)}/step`, body),
   myItems: () => request<{ groups: ItemGroup[] }>('/me/items'),
+  /** Every pre-order waitlist this buyer is on: where they stand, or accepted and when to buy by. */
+  myWaitlist: () => request<{ entries: MyWaitlistEntry[] }>('/me/waitlist'),
+  /** Every waitlist in the shop that needs the seller: who is waiting, and who was accepted and has not paid. */
+  waitlistRequests: (storeId?: string) =>
+    request<{ groups: ShopWaitlistGroup[] }>(`/me/waitlist-requests${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`),
   fillingLots: () => request<{ lots: FillingLot[] }>('/showcase/lots'),
   drops: () => request<{ drops: DropCardData[] }>('/showcase/drops'),
   /** Every Spread the word drive running or about to, for Discover's section. */
@@ -3505,7 +3926,6 @@ export const api = {
   /** Every shop carrying one tag. */
   shopsByTag: (slug: string) =>
     request<{ tag: { key: string; label: string }; shops: ShopCard[] }>(`/shop-tags/${encodeURIComponent(slug)}`),
-  similarShops: (id: string) => request<{ shops: ShopCard[] }>(`/shops/${encodeURIComponent(id)}/similar`),
   /** Shops to follow, from what this buyer likes and buys. */
   shopsForYou: () => request<{ shops: ShopCard[]; basis: string[] }>('/shops/for-you'),
   /** A shop's tags, most used first, for filling in a listing. */
@@ -3529,9 +3949,12 @@ export const api = {
   orderTracking: (id: string) => request<OrderTracking>(`/orders/${encodeURIComponent(id)}`),
   orderState: (id: string) => request<OrderState>(`/orders/${encodeURIComponent(id)}/state`),
   checkout: (id: string) => request<Checkout>(`/orders/${encodeURIComponent(id)}/checkout`),
+  /** Set the item aside for this buyer before they pay the seller directly; answers with where to send the money. */
+  holdForPayment: (id: string) =>
+    post<{ until: string | null; sellerPayment: SellerPaymentDetails }>(`/orders/${encodeURIComponent(id)}/hold`),
   claimPayment: (id: string, body: { reference: string; screenshot: string | null; plan?: 'full' | 'advance' }) =>
     post<{ order: Order }>(`/orders/${encodeURIComponent(id)}/claim-payment`, body),
-  settleClaim: (id: string, body: { accept: boolean; reason?: string }) =>
+  settleClaim: (id: string, body: { accept: boolean; reason?: string; keepWaiting?: boolean }) =>
     post<{ order: Order }>(`/orders/${encodeURIComponent(id)}/settle-claim`, body),
   /**
    * The shop's sales book. `ids` asks for just those orders and the rest of
@@ -3562,6 +3985,12 @@ export const api = {
     record<{ text: string; model: string }>(`/me/coach/chat?store=${encodeURIComponent(storeId)}`, { turns }),
   /** "Scan with AI" on the site's free key: the model's raw list of labels and boxes. */
   aiScan: (image: string) => record<{ text: string; model: string }>('/ai/scan', { image }),
+  /** The shop's own coach choices: a monthly goal or the daily brief. */
+  coachPrefs: (storeId: string, body: { goalMinor: number | null } | { brief: boolean }) =>
+    post<{ prefs: CoachPrefsView }>(`/me/coach/prefs?store=${encodeURIComponent(storeId)}`, body),
+  /** The shop beside the middle of shops that sell the same kind of thing (Pro). Medians only. */
+  coachBench: (storeId: string) =>
+    request<CoachBench>(`/me/coach/bench?store=${encodeURIComponent(storeId)}`),
   /** Which coach tips were on screen, or pressed: how the coach learns which ones help. */
   coachEvents: (storeId: string, body: { seen?: string[]; pressed?: string }) =>
     post<{ ok: true; recorded: number }>(`/me/coach/events?store=${encodeURIComponent(storeId)}`, body),
@@ -3575,16 +4004,19 @@ export const api = {
   closeOrder: (id: string, reason: string) =>
     post<{ order: Order }>(`/orders/${encodeURIComponent(id)}/close`, { reason }),
 
-  /** The buyer chooses Book instead of paying now. */
-  bookOrder: (id: string) => post<{ order: Order }>(`/orders/${encodeURIComponent(id)}/book`, {}),
-  /** The seller says yes to a fresh order or booking. */
-  acceptOrder: (id: string) => post<{ order: Order }>(`/orders/${encodeURIComponent(id)}/accept`, {}),
   /** The seller calls off an already-accepted order. */
   /** Takes a never-paid Buy out of the cart; `save` keeps the item on Saved. */
+  /** After a release slip, swap the order for a refund - where the seller allows it. */
+  slipRefund: (id: string) => post<{ order: Order }>(`/orders/${encodeURIComponent(id)}/slip-refund`),
+  /** How many of an item, changed in the cart before it is placed. */
+  setCheckoutQuantity: (id: string, quantity: number) =>
+    post<{ order: Order }>(`/orders/${encodeURIComponent(id)}/quantity`, { quantity }),
   discardCheckout: (id: string, save = false) =>
     post<{ removed: string; saved: boolean }>(`/orders/${encodeURIComponent(id)}/discard`, { save }),
-  cancelOrder: (id: string, body: { reason: string; message?: string; restock?: boolean }) =>
-    post<{ order: Order }>(`/orders/${encodeURIComponent(id)}/cancel`, body),
+  cancelOrder: (id: string, body: { reason: string; message?: string; restock?: boolean; spot?: SpotChoice }) =>
+    post<{ order: Order; offered?: number }>(`/orders/${encodeURIComponent(id)}/cancel`, body),
+  /** Before the seller cancels a pre-order booking: where its spots could go. */
+  freedSpots: (id: string) => request<FreedSpots>(`/orders/${encodeURIComponent(id)}/freed-spots`),
   requestReversalDetails: (id: string, message?: string) =>
     post<{ sent: boolean }>(`/orders/${encodeURIComponent(id)}/reversal/request-details`, { message }),
   confirmReversalDetails: (id: string) =>
@@ -3612,6 +4044,8 @@ export const api = {
       {},
     ),
   confirmOrder: (id: string) => post<{ order: Order }>(`/orders/${encodeURIComponent(id)}/confirm`),
+  /** The buyer: it has not reached me yet. The seller is told, and the order stays open longer. */
+  notReceived: (id: string) => post<{ order: Order; closesAt: string | null }>(`/orders/${encodeURIComponent(id)}/not-received`),
   openDispute: (id: string, body: { reasonCode: string; reason: string; evidence: EvidenceDraft[] }) =>
     post<{ dispute: Dispute }>(`/orders/${encodeURIComponent(id)}/dispute`, body),
   dispute: (id: string) => request<DisputeView>(`/disputes/${encodeURIComponent(id)}`),
@@ -3625,25 +4059,32 @@ export const api = {
     post<{ dispute: Dispute; order: Order }>(`/disputes/${encodeURIComponent(id)}/withdraw`),
   disputeEscalate: (id: string) =>
     post<{ dispute: Dispute; payment: FeePayment }>(`/disputes/${encodeURIComponent(id)}/escalate`),
-  disputeAgree: (id: string) =>
+  /** The manager who made the latest decision closes the disputed order; escalating reopens it. */
+  disputeCloseOrder: (id: string) =>
+    post<{ dispute: Dispute; order: Order }>(`/disputes/${encodeURIComponent(id)}/close-order`, {}),
+  /** The manager who decided against its author takes the disputed review, comment or post down. */
+  disputeTakeDown: (id: string) =>
+    post<{ dispute: Dispute }>(`/disputes/${encodeURIComponent(id)}/take-down`, {}),
+    disputeAgree: (id: string) =>
     post<{ dispute: Dispute; order: Order | null }>(`/disputes/${encodeURIComponent(id)}/agree`),
   disputeRelease: (id: string) =>
     post<{ dispute: Dispute; order: Order }>(`/disputes/${encodeURIComponent(id)}/release`),
   disputeDecide: (id: string, body: { favour: 'raiser' | 'respondent'; reasoning: string; refundMinor?: number | null; sanctions: DisputeSanction[] }) =>
     post<{ dispute: Dispute; order: Order | null }>(`/disputes/${encodeURIComponent(id)}/decide`, body),
   /** Raise a dispute about a review, comment, post or person - paid through the gateway. */
-  raiseCommunityDispute: (body: { subject: { type: string; id: string; parentId?: string }; reason: string; managerId: string; evidence: EvidenceDraft[] }) =>
+  raiseCommunityDispute: (body: { subject: { type: string; id: string; parentId?: string }; reason: string; evidence: EvidenceDraft[] }) =>
     post<{ dispute: Dispute; payment: FeePayment }>('/disputes', body),
   communityManagers: (against?: string) =>
     request<{ feeMinor: number; currency: string; managers: ManagerOption[] }>(`/community/managers${against ? `?against=${encodeURIComponent(against)}` : ''}`),
   communityCases: () => request<CommunityDesk>('/community/cases'),
+  decideCommunityAppeal: (userId: string, outcome: 'restore' | 'keep', note: string) =>
+    post<{ decided: string }>(`/community/appeals/${encodeURIComponent(userId)}/decide`, { outcome, note }),
   communityAvailability: (available: boolean) => post<{ available: boolean }>('/community/availability', { available }),
   communityNotices: (forumId?: string | null) =>
     request<{ notices: CommunityNotice[] }>(`/community/notices${forumId ? `?forum=${encodeURIComponent(forumId)}` : ''}`),
   /** Every appointed community manager, for the badge beside their name. Public. */
   communityTeam: () => request<{ managers: CommunityTeamMember[] }>('/community/team'),
   communityStanding: (userId: string) => request<CommunityStanding>(`/community/standing/${encodeURIComponent(userId)}`),
-  marketSettings: () => request<PublicSettings>('/settings'),
   reviewOrder: (id: string, rating: number, body: string, photoUrls: string[] = []) =>
     post<{ review: Review }>(`/orders/${encodeURIComponent(id)}/review`, { rating, body, photoUrls }),
   editReview: (id: string, rating: number, body: string, photoUrls?: string[]) =>
@@ -3671,8 +4112,15 @@ export const api = {
     ),
   /** `checkpoint` is one of the seven, or `custom:<step id>` for a route's own button. */
   /** A message from the shop: these orders are ready to go out once the balance is paid. */
-  paymentReminder: (orderIds: string[]) =>
-    post<{ sent: true; via: 'message' | 'bell'; thread: string | null }>('/orders/payment-reminder', { orderIds }),
+  /** Send the reminder: in the seller's own words when `text` is given. */
+  paymentReminder: (orderIds: string[], text?: string) =>
+    post<{ sent: true; via: 'message' | 'bell'; thread: string | null }>('/orders/payment-reminder', { orderIds, ...(text ? { text } : {}) }),
+  /** What the reminder would say, without sending it: for the seller to read and edit first. */
+  paymentReminderDraft: (orderIds: string[]) =>
+    post<{ draft: true; text: string; button: { label: string }; owedMinor: number; currency: string; via: 'message' | 'bell'; tooSoon: boolean;
+      /** The buyer's number (E.164, or null) and the page the pay button opens, for Send + WhatsApp. */
+      whatsapp?: { phone: string | null; payPath: string } }>(
+      '/orders/payment-reminder', { orderIds, draft: true }),
   /** The same tick on several orders in one request; each one refused is listed with why. */
   setCheckpoints: (orderIds: readonly string[], checkpoint: OrderCheckpoint | string, on: boolean) =>
     post<{
@@ -3681,9 +4129,20 @@ export const api = {
       done: number;
       failed: number;
     }>('/orders/checkpoints', { orderIds, checkpoint, on }),
+  /**
+   * One customer's orders as one box: "Pack all" (`pack`) puts them in it,
+   * "Dispatch box" sends it on one AWB. All or none, with one undo.
+   */
+  setBox: (orderIds: readonly string[], checkpoint: OrderCheckpoint | string, on: boolean,
+    extra: { pack?: boolean; courier?: string; awb?: string; undoOf?: string } = {}) =>
+    post<{
+      results: ({ id: string; ok: true } | { id: string; ok: false; error: string; message: string })[];
+      done: number; failed: number; parcelId: string | null;
+      undo?: { id: string; until: string; checkpoint: string; on: boolean };
+    }>('/orders/checkpoints', { orderIds, checkpoint, on, together: true, ...extra }),
   setCheckpoint: (orderId: string, checkpoint: OrderCheckpoint | `custom:${string}` | string, on: boolean,
-    /** The courier and AWB with a dispatch; `label`, where an item with no lot was received. */
-    shipment?: { courier?: string; awb?: string; label?: string }, undoOf?: string) =>
+    /** The courier and AWB with a dispatch; `label`, where an item with no lot was received; `photo`, an optional photo of the press as a data URL. */
+    shipment?: { courier?: string; awb?: string; label?: string; photo?: string; photoShowTo?: PhotoAudience[] }, undoOf?: string) =>
     post<{
       order: { id: string; checkpoints: BoardOrder['checkpoints'] };
       tally: LotTally;
@@ -3714,6 +4173,9 @@ export const api = {
       body, as, ...(deal ? { deal } : {}), ...(replyToId ? { replyToId } : {}), ...(itemId ? { itemId } : {}),
       ...(photos?.length ? { photos } : {}),
     }),
+  /** A message about one order, to the other side of it: it carries a button to the order. */
+  messageAboutOrder: (handle: string, body: string, orderId: string) =>
+    post<{ message: Message }>(`/messages/${encodeURIComponent(handle)}/send`, { body, orderId }),
   /** A picture for a chat, in: a private name out, with no address of its own. */
   uploadChatPhoto: (dataUrl: string) => postPhoto<{ blobName: string }>('/message-photos', dataUrl),
   discardChatPhoto: (blobName: string) => post<{ discarded: boolean }>('/message-photos/discard', { blobName }).catch(() => null),
@@ -3772,12 +4234,17 @@ export const api = {
     post<{ calc: SavedCalc; calcs: SavedCalc[] }>(`/me/calcs/save${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`, calc),
   deleteCalc: (id: string, storeId?: string) =>
     post<{ calcs: SavedCalc[] }>(`/me/calcs/${encodeURIComponent(id)}/delete${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`, {}),
-  saveOrderCosts: (orderId: string, steps: CostStep[] | null, storeId?: string) =>
-    post<{ orderId: string; own: boolean; steps: CostStep[] }>(
-      `/me/orders/${encodeURIComponent(orderId)}/costs${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`, { steps }),
-  /** Several orders' costs at once - a split supplier payment, an undo. `steps: null` is back to the item's. */
-  saveOrderCostsBatch: (changes: { orderId: string; steps: CostStep[] | null }[], storeId?: string) =>
-    post<{ rows: { orderId: string; own: boolean; steps: CostStep[] }[] }>(
+  /**
+   * Several orders' costs at once - a split supplier payment, an undo. `steps: null` is back to the item's.
+   * `book` is the profit book's own selling price and quantity - a figure null is back to the order's; the order never changes.
+   */
+  saveOrderCostsBatch: (changes: {
+    orderId: string;
+    pieceId?: string | null;
+    steps?: CostStep[] | null;
+    book?: { unitPriceMinor?: number | null; quantity?: number | null } | null;
+  }[], storeId?: string) =>
+    post<{ rows: { rowId: string; orderId: string; own: boolean; steps: CostStep[]; quantity: number; unitPriceMinor: number }[] }>(
       `/me/order-costs${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`, { changes }),
   saveCostSheet: (listingId: string, sheet: { templateId: string | null; templateName: string | null; steps: CostStep[] } | null, storeId?: string) =>
     post<{ listingId: string; sheet: ItemCostSheet | null; costMinor: number }>(
@@ -3795,6 +4262,10 @@ export const api = {
   /** One customer: everything they did with this shop. */
   customer: (buyerId: string, storeId?: string) =>
     request<CustomerPage>(`/me/customers/${encodeURIComponent(buyerId)}${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`),
+  /** Asks a customer for their delivery address, once, about all their active orders. */
+  askCustomerAddress: (buyerId: string, storeId?: string) =>
+    post<{ askedAt: string; opensAt: string; orders: number; missing: number }>(
+      `/me/customers/${encodeURIComponent(buyerId)}/address-ask${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`, {}),
   /** One short message to a chosen group of customers. */
   messageCustomers: (body: { buyerIds: string[]; text: string; listingId?: string | null }, storeId?: string) =>
     post<GroupMessageResult>(`/me/customers/message${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`, body),
@@ -3802,12 +4273,7 @@ export const api = {
   dataOverview: (days: number, storeId?: string) =>
     request<DataOverview>(`/me/data/overview?days=${days}${storeId ? `&store=${encodeURIComponent(storeId)}` : ''}`),
 
-  socialFeed: (as?: string | null) => request<{ posts: PostCard[] }>(`/social/feed${voice(as)}`),
   trending: (as?: string | null) => request<{ posts: PostCard[] }>(`/social/trending${voice(as)}`),
-  /**
-   * Who you follow, with trending and rising posts mixed in and badged - or,
-   * with `following`, who you follow and nobody else, newest first.
-   */
   /** How many followed posts arrived after `since`, for the "new posts" pill. */
   socialHomeNew: (since: string) =>
     request<{ count: number; names: string[] }>(`/social/home/new?since=${encodeURIComponent(since)}`),
@@ -3828,7 +4294,7 @@ export const api = {
   dnaOfListing: (id: string) => request<{ dna: DnaSummary | null; items: { piece: string | null; title: string; dna: DnaSummary }[] }>(
     `/dna/of/listing/${encodeURIComponent(id)}`),
   dnaOfPost: (channelId: string, id: string) =>
-    request<{ dnas: DnaSummary[]; yours: boolean }>(`/dna/of/post/${encodeURIComponent(channelId)}/${encodeURIComponent(id)}`),
+    request<{ dnas: DnaSummary[]; yours: boolean; card?: boolean }>(`/dna/of/post/${encodeURIComponent(channelId)}/${encodeURIComponent(id)}`),
   dnaOfWant: (buyerId: string, id: string) =>
     request<{ dna: DnaSummary | null; yours: boolean }>(`/dna/of/want/${encodeURIComponent(buyerId)}/${encodeURIComponent(id)}`),
   dnaTrending: (category?: string | null) =>
@@ -3843,6 +4309,8 @@ export const api = {
     post<{ ok: true }>(`/dna/view/${encodeURIComponent(id)}/reviews`, body),
   fixDna: (body: { kind: DnaLinkKind; id: string; partition: string; action: 'remove' | 'move' | 'tag' | 'new'; from?: string; to?: string; piece?: string | null }) =>
     post<{ dna: string | null }>('/dna/fix', body),
+  /** Staff: delete a product's DNA for good. */
+  deleteDna: (id: string) => post<{ deleted: string }>(`/dna/view/${encodeURIComponent(id)}/delete`, {}),
   mergeDna: (id: string, into: string) => post<{ dna: string }>(`/dna/view/${encodeURIComponent(id)}/merge`, { into }),
   /** Staff: everything on a product and the products that may be it, for the fold and split previews. */
   /** The seller's own listing: what to ask about its product, if anything. */
@@ -3869,14 +4337,6 @@ export const api = {
     post<{ want: { id: string; buyerId: string; expiresAt: string }; existing: boolean }>(`/dna/view/${encodeURIComponent(id)}/want`, body),
   topicPosts: (slug: string) =>
     request<{ topic: { key: string; label: string }; posts: PostCard[] }>(`/social/topics/${encodeURIComponent(slug)}`),
-  socialHome: (as?: string | null, before?: string, following = false) => {
-    const query = new URLSearchParams();
-    if (as) query.set('as', as);
-    if (before) query.set('before', before);
-    if (following) query.set('following', '1');
-    const tail = query.toString();
-    return request<{ posts: PostCard[]; next: string | null; lastVisit?: string | null; live?: PostCard[] }>(`/social/home${tail ? `?${tail}` : ''}`);
-  },
   /**
    * The Social tab: who you follow - shops and people - newest first, a small
    * page at a time. `kind` cuts it to one kind of post on the server, so a
@@ -4022,8 +4482,8 @@ export const api = {
   /** One by id, several by ids, a whole category, or (nothing given) everything. */
   markNotificationsRead: (which?: string | { ids?: string[]; category?: NotificationCategory }) =>
     post<{ read: number }>('/notifications/read', typeof which === 'string' ? { id: which } : which ?? {}),
-  notificationSettings: () => request<{ prefs: NotificationPrefs }>('/notifications/settings'),
-  saveNotificationSettings: (prefs: Partial<NotificationPrefs>) =>
+  notificationSettings: () => request<{ prefs: NotificationPrefs; whatsappUpdates?: boolean }>('/notifications/settings'),
+  saveNotificationSettings: (prefs: Partial<NotificationPrefs> & { whatsappConsent?: true }) =>
     post<{ prefs: NotificationPrefs }>('/notifications/settings/save', prefs),
   pushKey: () => request<{ publicKey: string | null }>('/push/key'),
   pushSubscribe: (subscription: PushSubscriptionJSON) =>
@@ -4041,6 +4501,9 @@ export const api = {
   follows: (id: string, kind: 'person' | 'store') =>
     request<{ followers: FollowRow[]; following: FollowRow[] }>(`/users/${encodeURIComponent(id)}/follows?kind=${kind}`),
   blocked: () => request<{ blocked: BlockedRow[] }>('/me/blocked'),
+  shopBans: () => request<{ bans: ShopBanRow[] }>('/me/shop-bans'),
+  setShopBan: (body: { userId?: string; handle?: string; scopes: BanScope[]; reason?: string }) =>
+    post<{ userId: string; scopes: BanScope[] }>('/me/shop-bans', body),
   unblock: (id: string) => post<{ blocked: boolean }>(`/me/blocked/${encodeURIComponent(id)}/unblock`, {}),
   saved: () => request<{ listings: (FeedListing & { gone: boolean })[] }>('/me/saved'),
   createForum: (body: { name: string; description?: string }) =>
@@ -4088,7 +4551,7 @@ export interface CustomersResponse {
     signals: {
       saved: (Named & ItemRef & { at: string })[];
       checkout: (Named & ItemRef & { at: string; orderId: string; clicks: number })[];
-      pledged: (Named & ItemRef & { at: string; units: number })[];
+      waitlisted: (Named & ItemRef & { at: string; units: number })[];
       wants: (Named & { wantId: string; title: string; budgetMinor: number | null; at: string })[];
     };
     engagement: {
@@ -4113,6 +4576,7 @@ export interface CustomerPage {
   id: string;
   who: PartyRef;
   memberSince: string | null;
+  trust?: { score: number; completed: number; disputesLost: number } | null;
   follows: boolean;
   label: CustomerLabel | null;
   orders: number;
@@ -4130,10 +4594,14 @@ export interface CustomerPage {
   history: {
     orderId: string; itemName: string; photo: string | null; placedAt: string; status: string; paymentStatus: string;
     totalMinor: number; owedMinor: number; punctuality: 'on_time' | 'late' | 'overdue' | 'pending' | 'none'; source: CustomerSource;
+    shipTo?: OrderShipTo | null;
+    /** Pieces in the order; a bundle counts its parts. */
+    pieces?: number;
+    addressAskedAt?: string | null;
   }[];
   saves: (ItemRef & { at: string; bought: boolean; live: boolean })[];
   checkouts: { orderId: string; listingId: string; itemName: string; at: string; clicks: number }[];
-  pledges: { listingId: string; title: string; units: number; at: string }[];
+  waitlist: { listingId: string; title: string; units: number; at: string }[];
   engagement: { votes: number; comments: number; entries: number; guesses: number; reactions: number; firstAt: string } | null;
   reviews: {
     aboutShop: { orderId: string; rating: number; body: string; at: string }[];
@@ -4165,7 +4633,7 @@ export interface DataOverview {
     dueSoon: DataOrderRow[];
     listingsWithoutEta: { listingId: string; title: string }[];
   };
-  reply: { bookingHours: number | null; bookings: number; claimHours: number | null; claims: number; waitingOverDay: number };
+  reply: { claimHours: number | null; claims: number; waitingOverDay: number };
   cancellations: { orders: number; calledOff: number; rate: number | null; turnedDown: number; reasons: { reason: string; count: number }[] };
   views: {
     daily: { day: string; views: number }[];

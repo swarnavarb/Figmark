@@ -5,7 +5,7 @@ import type { ApiError } from '../../../shared/contracts.js';
 import { AuthError } from '../auth/errors.js';
 import { StaleWriteError } from '../data/concurrency.js';
 import { getRepository } from '../data/index.js';
-import { writeBackstop } from '../rate-limit.js';
+import { readBackstop, writeBackstop } from '../rate-limit.js';
 import { syncRouteWords } from '../route-library.js';
 
 /**
@@ -39,8 +39,16 @@ export function json(status: number, body: unknown, cookies: string[] = []): Htt
  * an account keeps for the server alone - its password hash and its search
  * words. Routes map accounts to what each screen shows; this is the net under
  * that, so a route that forgets cannot send a hash to the browser.
+ *
+ * And who is waiting on an item: the accounts that asked to be told when it is
+ * back (`restockWatch`), and the buyer it is set aside for while they pay
+ * (`stockHolds`). Feeds and searches send whole listings, so this is where
+ * those are kept in. Readers get counts and "someone is buying this" instead.
  */
-const STORE_FIELDS = new Set(['_rid', '_self', '_etag', '_attachments', '_ts', '_parts', 'passwordHash', 'searchKey', 'mfa', 'challenges', 'viewLog']);
+const STORE_FIELDS = new Set([
+  '_rid', '_self', '_etag', '_attachments', '_ts', '_parts', 'passwordHash', 'searchKey', 'mfa', 'challenges', 'viewLog',
+  'restockWatch', 'stockHolds',
+]);
 
 /**
  * The body with Cosmos's own fields taken out, at any depth. Routes return
@@ -184,6 +192,13 @@ function backstop(request: unknown): HttpResponseInit | null {
   return writeBackstop(request as HttpRequest);
 }
 
+/** The read backstop and scraper refusal: once per browser request, never for a route another calls in-process. */
+function readCeiling(request: unknown): HttpResponseInit | null {
+  const req = request as { headers?: { get?: unknown } } | undefined;
+  if (typeof req?.headers?.get !== 'function') return null;
+  return readBackstop(request as HttpRequest);
+}
+
 /**
  * Set while a route is answering, so a route another route calls in-process
  * (the bootstrap's nine reads, a batch's one item at a time) knows it is not
@@ -255,6 +270,8 @@ export function handler<Args extends unknown[]>(
   return async (...args) => {
     // Called from inside another route: answer as before, for that route to read.
     if (answering.getStore()) return answer(...args);
+    const tooMany = readCeiling(args[0]);
+    if (tooMany) return tooMany;
     const response = await answering.run(true, () => answer(...args));
     return compressed(args[0], response);
   };

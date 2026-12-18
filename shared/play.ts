@@ -319,7 +319,8 @@ export function creditLifeLabel(days: number | null | undefined): string {
 
 export const BADGE_KINDS = [
   'contest_winner', 'challenge_winner', 'debate_winner', 'guess_winner',
-  'first_sale', 'hundred_sales', 'helpful_answer', 'helpful_10', 'helpful_50',
+  'first_sale', 'sales_10', 'sales_50', 'hundred_sales', 'sales_500',
+  'helpful_answer', 'helpful_10', 'helpful_50',
 ] as const;
 export type BadgeKind = (typeof BADGE_KINDS)[number];
 
@@ -329,17 +330,47 @@ export const BADGE_META: Record<BadgeKind, { emoji: string; label: string }> = {
   debate_winner: { emoji: '🎤', label: 'Debate winner' },
   guess_winner: { emoji: '🎯', label: 'Sharpest guess' },
   first_sale: { emoji: '🛍️', label: 'First sale' },
-  hundred_sales: { emoji: '💯', label: '100 sales' },
+  sales_10: { emoji: '🥈', label: '10th sale' },
+  sales_50: { emoji: '🥇', label: '50th sale' },
+  hundred_sales: { emoji: '💯', label: '100th sale' },
+  sales_500: { emoji: '💎', label: '500th sale' },
   helpful_answer: { emoji: '💡', label: 'Best answer' },
   helpful_10: { emoji: '🧠', label: '10 best answers' },
   helpful_50: { emoji: '🎓', label: '50 best answers' },
 };
 
-/** Sales that earn a milestone badge, and the badge. */
-export const SALE_MILESTONES: { count: number; kind: BadgeKind; detail: string }[] = [
-  { count: 1, kind: 'first_sale', detail: 'Made a first sale on Figmark' },
-  { count: 100, kind: 'hundred_sales', detail: '100 orders accepted on Figmark' },
+/** The steps of a shop's sales badge, lowest first. */
+export const SALE_TIER_NAMES = ['Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond'] as const;
+export type SaleTier = 1 | 2 | 3 | 4 | 5;
+
+/**
+ * Sales that earn a shop its sales badge, one step each. A shop wears one
+ * sales badge, and it changes as it climbs: "First sale" at Bronze, then
+ * "10th sale" at Silver, and so on up to Diamond.
+ */
+export const SALE_MILESTONES: { count: number; kind: BadgeKind; tier: SaleTier; detail: string }[] = [
+  { count: 1, kind: 'first_sale', tier: 1, detail: 'Made a first sale on Figmark' },
+  { count: 10, kind: 'sales_10', tier: 2, detail: '10 orders accepted on Figmark' },
+  { count: 50, kind: 'sales_50', tier: 3, detail: '50 orders accepted on Figmark' },
+  { count: 100, kind: 'hundred_sales', tier: 4, detail: '100 orders accepted on Figmark' },
+  { count: 500, kind: 'sales_500', tier: 5, detail: '500 orders accepted on Figmark' },
 ];
+
+/** Whether a badge is one of a shop's sales steps. */
+export const isSaleBadge = (badge: Pick<Badge, 'kind'>): boolean => SALE_MILESTONES.some((step) => step.kind === badge.kind);
+
+/** The sales step a badge stands for. */
+export const saleStepOf = (badge: Pick<Badge, 'kind'>) => SALE_MILESTONES.find((step) => step.kind === badge.kind) ?? null;
+
+/** The one sales badge a shop wears: the highest step it has reached. */
+export function topSaleBadge<T extends Pick<Badge, 'kind'>>(badges: readonly T[]): T | null {
+  let top: T | null = null;
+  for (const badge of badges) {
+    const step = saleStepOf(badge);
+    if (step && (!top || step.tier > saleStepOf(top)!.tier)) top = badge;
+  }
+  return top;
+}
 
 /** Accepted answers that earn a badge, and the badge. */
 export const HELPFUL_MILESTONES: { count: number; kind: BadgeKind; detail: string }[] = [

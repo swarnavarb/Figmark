@@ -111,6 +111,11 @@ await check('names that fit are said; long ones become "you" and "your store"', 
   assert.equal(andOthers(['Sana', 'Ravi', 'Meera']), 'Sana and 2 others');
   assert.equal(categoryOf('message'), 'messages');
   assert.equal(categoryOf('payment_received'), 'payments');
+  // What someone in a pre-order has to act on is an order, so muting drops never hides it.
+  for (const kind of ['preorder_offer', 'preorder_waitlist', 'preorder_due', 'preorder_lapsed', 'preorder_decide']) {
+    assert.equal(categoryOf(kind), 'orders', kind);
+  }
+  assert.equal(categoryOf('preorder_nearly'), 'drops');
 });
 
 await check('a message to a store says it reached the store, by name, and opens that conversation', async () => {
@@ -361,12 +366,57 @@ await check('a category kept off the phone stays in the bell; quiet hours arrive
   assert.ok(night);
   const quiet = await saveSettings(req({ headers: pager.auth, body: { quietHours: true, timeZone: night } }), ctx);
   assert.equal(quiet.status, 200);
-  assert.deepEqual(quiet.jsonBody.prefs, { pushOff: ['social'], quietHours: true, timeZone: night, shopMessagesOff: false, whatsappUpdatesOff: false });
+  assert.deepEqual(quiet.jsonBody.prefs, { pushOff: ['social'], quietHours: true, timeZone: night, shopMessagesOff: false, whatsappUpdatesOff: true, whatsappUpdatesConsent: null });
   assert.deepEqual((await settings(req({ headers: pager.auth }), ctx)).jsonBody.prefs, quiet.jsonBody.prefs);
   sent = [];
   await notify(repository, [pager.id], { kind: 'message', title: 'Late message', body: '', link: '/' });
   assert.equal(sent.length, 1);
   assert.equal(sent[0].message.silent, true);
+});
+
+await check('WhatsApp updates are off until turned on, and turning them on records the consent', async () => {
+  const { whatsappUpdatesAllowed } = await import(new URL('../whatsapp-updates.js', fns));
+  const { WHATSAPP_UPDATES_CONSENT } = await import(new URL('../api/dist/shared/models.js', import.meta.url));
+  assert.equal(whatsappUpdatesAllowed(undefined), false, 'nobody chose: off');
+  assert.equal(whatsappUpdatesAllowed({ whatsappUpdatesOff: false }), false, 'not off is not a yes');
+  // Not set up here: no switch in the app, and the server will not turn it on.
+  const hidden = (await settings(req({ headers: pager.auth }), ctx)).jsonBody;
+  assert.equal(hidden.whatsappUpdates, false, 'the app hides the switch');
+  const unavailable = await saveSettings(req({ headers: pager.auth, body: { whatsappUpdatesOff: false, whatsappConsent: true } }), ctx);
+  assert.equal(unavailable.status, 400);
+  assert.equal(unavailable.jsonBody.error, 'whatsapp_updates_unavailable');
+
+  // Set up, as it will be once the WhatsApp keys and template are added.
+  const { config } = await import(new URL('../config.js', fns));
+  const was = { whatsapp: config.verification.whatsapp, template: process.env.WHATSAPP_UPDATES_TEMPLATE, origin: process.env.SITE_ORIGIN };
+  config.verification.whatsapp = { ...(was.whatsapp ?? {}), accessToken: 'test-token', phoneNumberId: '1234' };
+  process.env.WHATSAPP_UPDATES_TEMPLATE = 'lot_update';
+  process.env.SITE_ORIGIN = 'https://example.test';
+  try {
+    const before = (await settings(req({ headers: pager.auth }), ctx)).jsonBody;
+    assert.equal(before.whatsappUpdates, true, 'the app shows the switch');
+    assert.equal(before.prefs.whatsappUpdatesOff, true, 'and it starts off');
+    const bare = await saveSettings(req({ headers: pager.auth, body: { whatsappUpdatesOff: false } }), ctx);
+    assert.equal(bare.status, 400);
+    assert.equal(bare.jsonBody.error, 'consent_required');
+    const on = await saveSettings(req({ headers: pager.auth, body: { whatsappUpdatesOff: false, whatsappConsent: true } }), ctx);
+    assert.equal(on.status, 200);
+    assert.equal(on.jsonBody.prefs.whatsappUpdatesOff, false);
+    assert.ok(Date.parse(on.jsonBody.prefs.whatsappUpdatesConsent.at), 'the time of the yes');
+    assert.equal(on.jsonBody.prefs.whatsappUpdatesConsent.wording, WHATSAPP_UPDATES_CONSENT, 'the words they agreed to');
+    assert.equal(whatsappUpdatesAllowed(on.jsonBody.prefs), true);
+    const again = await saveSettings(req({ headers: pager.auth, body: { whatsappUpdatesOff: false, whatsappConsent: true } }), ctx);
+    assert.equal(again.jsonBody.prefs.whatsappUpdatesConsent.at, on.jsonBody.prefs.whatsappUpdatesConsent.at, 'the first yes is kept');
+    const off = await saveSettings(req({ headers: pager.auth, body: { whatsappUpdatesOff: true } }), ctx);
+    assert.equal(off.jsonBody.prefs.whatsappUpdatesOff, true);
+    assert.equal(off.jsonBody.prefs.whatsappUpdatesConsent, null, 'turning off drops the consent');
+  } finally {
+    config.verification.whatsapp = was.whatsapp;
+    for (const [name, value] of [['WHATSAPP_UPDATES_TEMPLATE', was.template], ['SITE_ORIGIN', was.origin]]) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
 });
 
 await check('a folded notice replaces its line on the lock screen', async () => {

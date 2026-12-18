@@ -10,6 +10,7 @@ import type {
 } from './models.js';
 import { ACTION_XP } from './quest.js';
 import type { OrderSide } from './orders.js';
+import type { Order } from './models.js';
 
 /**
  * How a contested order gets settled.
@@ -91,17 +92,84 @@ export const DISPUTE_SUBJECT_LABELS: Record<DisputeSubjectType, string> = {
   user: 'Member',
 };
 
+/**
+ * Actions a community manager can ask for on the losing side's profile - or
+ * their shop page, when the dispute was with the shop.
+ *
+ * The manager only asks: ticking one records the request, and nothing happens
+ * to anybody until the result is final and a Figmark admin approves it (the
+ * admin writes or adjusts the wording, days and severity on the way through).
+ * There is no "dispute lost" flag: every dispute won or lost is counted on the
+ * profile or shop page automatically.
+ */
 export const SANCTION_LABELS: Record<DisputeSanctionKind, string> = {
-  remove_content: 'Remove the content',
+  remove_content: 'Take it down',
   warning_post: 'Warning post in the feed or a forum',
+  /** Older decisions only: no longer offered. */
   flag: 'Flag as "dispute lost"',
   rating_reduction: 'Reduce their rating',
-  alert_banner: 'Alert banner on their page',
+  alert_banner: 'Alert banner on their profile',
   xp_deduction: 'Take XP away',
 };
 
-/** The two that wait for an operator after the manager decides. */
-export const NEEDS_ADMIN: readonly DisputeSanctionKind[] = ['alert_banner', 'xp_deduction'];
+/**
+ * What a manager may ask the admin for, in the order the form lists them.
+ *
+ * Taking the disputed review, comment or post down is not among them: that
+ * is the manager's own call, carried out when the result is final (see
+ * `subjectTakenDown`). Otherwise it is put back up with a new date.
+ */
+export const REQUESTABLE_SANCTIONS: readonly DisputeSanctionKind[] = [
+  'warning_post', 'rating_reduction', 'alert_banner', 'xp_deduction',
+];
+
+/** What a decision may carry: the admin's requests, and the manager's own take-down. */
+export const DECISION_SANCTIONS: readonly DisputeSanctionKind[] = ['remove_content', ...REQUESTABLE_SANCTIONS];
+
+/** Whether the decision that stands takes the disputed content down. */
+export function subjectTakenDown(decision: Pick<DisputeDecision, 'sanctions'> | null | undefined): boolean {
+  return Boolean(decision?.sanctions.some((sanction) => sanction.kind === 'remove_content'));
+}
+
+/** The label for an action on a shop's page rather than a person's profile. */
+export function sanctionLabel(kind: DisputeSanctionKind, shop = false): string {
+  if (shop && kind === 'alert_banner') return 'Alert banner on their shop page';
+  if (shop && kind === 'rating_reduction') return 'Reduce their shop rating';
+  return SANCTION_LABELS[kind];
+}
+
+/** Every action against a person waits for an admin: the manager requests, Figmark decides. */
+export const NEEDS_ADMIN: readonly DisputeSanctionKind[] = [
+  'warning_post', 'flag', 'rating_reduction', 'alert_banner', 'xp_deduction',
+];
+
+/** Actions an admin must put words to before approving, if the manager left none. */
+export const NEEDS_WORDS: readonly DisputeSanctionKind[] = ['warning_post', 'alert_banner'];
+
+/**
+ * Accounts with requests from more than one dispute waiting on an admin.
+ *
+ * One decision asking for two things is one request; two managers on two
+ * different disputes asking about the same account is a pattern, and the
+ * admin is told about it on the dashboard.
+ */
+export function repeatedTargets<T extends {
+  status: string; disputeId: string; targetName: string; sanction: { targetUserId: string };
+}>(actions: readonly T[]): { targetUserId: string; targetName: string; disputes: number; actions: number }[] {
+  const byTarget = new Map<string, { targetName: string; disputes: Set<string>; actions: number }>();
+  for (const action of actions) {
+    if (action.status !== 'pending') continue;
+    const entry = byTarget.get(action.sanction.targetUserId)
+      ?? { targetName: action.targetName, disputes: new Set<string>(), actions: 0 };
+    entry.disputes.add(action.disputeId);
+    entry.actions += 1;
+    byTarget.set(action.sanction.targetUserId, entry);
+  }
+  return [...byTarget.entries()]
+    .filter(([, entry]) => entry.disputes.size > 1)
+    .map(([targetUserId, entry]) => ({ targetUserId, targetName: entry.targetName, disputes: entry.disputes.size, actions: entry.actions }))
+    .sort((a, b) => b.disputes - a.disputes || b.actions - a.actions);
+}
 
 /** XP taken for each severity: lost disputes cost a store severely, as they should. */
 export const XP_PENALTY = { light: ACTION_XP * 10, severe: ACTION_XP * 40 } as const;
@@ -233,6 +301,11 @@ export function releaseReassignDue(duty: Pick<ReleaseDuty, 'dueBy'> | null | und
   return Boolean(duty && new Date(duty.dueBy).getTime() + REASSIGN_GRACE_DAYS * DAY_MS <= now.getTime());
 }
 
+/** Whether a settlement on the table came from the manager, and so needs both parties to take it. */
+export function offerFromManager(dispute: Pick<Dispute, 'offer' | 'raisedBy' | 'againstUserId'>): boolean {
+  return Boolean(dispute.offer && !isParty(dispute, dispute.offer.fromUserId));
+}
+
 /** Whether this party has agreed with the decision now on the table. */
 export function hasAgreed(dispute: Pick<Dispute, 'rounds' | 'agreements'>, userId: string): boolean {
   const round = currentRound(dispute);
@@ -246,7 +319,46 @@ export function bothAgreed(dispute: Pick<Dispute, 'rounds' | 'agreements' | 'rai
 }
 
 export type CommunityAction =
-  | 'reply' | 'propose_settlement' | 'accept_settlement' | 'withdraw' | 'escalate' | 'decide' | 'agree' | 'release';
+  | 'reply' | 'propose_settlement' | 'accept_settlement' | 'withdraw' | 'escalate' | 'decide' | 'agree' | 'release'
+  | 'close_order' | 'take_down';
+
+/**
+ * Whether this manager may take the disputed review, comment or post down
+ * now: the manager who made the latest decision, when it went against whoever
+ * wrote it. While the decision can still be escalated it stays hidden and
+ * marked as taken down, and an escalation puts it back under review; once the
+ * result is final it is removed for good.
+ */
+export function canTakeDown(
+  dispute: Pick<Dispute, 'status' | 'rounds' | 'subjectRef' | 'raisedBy' | 'againstUserId'> & Partial<Pick<Dispute, 'subjectState' | 'result'>>,
+  viewerId: string,
+): boolean {
+  const subject = dispute.subjectRef;
+  if (!subject || subject.type === 'user') return false;
+  if (dispute.subjectState === 'taken_down') return false;
+  if (dispute.status === 'resolved' ? dispute.result?.how !== 'decided' : dispute.status !== 'decided') return false;
+  const latest = [...roundsOf(dispute)].reverse().find((round) => round.decision);
+  if (!latest || latest.managerId !== viewerId) return false;
+  const loser = latest.decision!.favour === 'raiser' ? dispute.againstUserId : dispute.raisedBy;
+  return loser === subject.ownerId;
+}
+
+/**
+ * Whether this manager may close the disputed order now: once a decision has
+ * been made, by the manager who made the latest one, while the order is not
+ * already closed. Escalating reopens it; the next round's manager may close it
+ * again once they decide.
+ */
+export function canCloseOrder(
+  dispute: Pick<Dispute, 'status' | 'rounds'>,
+  order: Pick<Order, 'managerClosure'> | null | undefined,
+  viewerId: string,
+): boolean {
+  if (!order || order.managerClosure) return false;
+  if (dispute.status !== 'decided' && !(dispute.status === 'resolved' && decisionsOf(dispute).length > 0)) return false;
+  const latest = [...roundsOf(dispute)].reverse().find((round) => round.decision);
+  return latest?.managerId === viewerId;
+}
 
 /**
  * What this person may do now, on the dispute page.
@@ -258,14 +370,18 @@ export type CommunityAction =
  */
 export function communityActionsFor(
   dispute: Pick<Dispute, 'status' | 'raisedBy' | 'againstUserId' | 'offer' | 'rounds' | 'escalateBy' | 'topic'>
-    & Partial<Pick<Dispute, 'respondByAt' | 'agreements' | 'releaseDuty' | 'release'>>,
+    & Partial<Pick<Dispute, 'respondByAt' | 'agreements' | 'releaseDuty' | 'release' | 'subjectRef' | 'subjectState' | 'result'>>,
   viewerId: string,
   now = new Date(),
+  /** The disputed order, when there is one: its manager may close it once they decide. */
+  order?: Pick<Order, 'managerClosure'> | null,
 ): CommunityAction[] {
   const round = currentRound(dispute);
   const actions: CommunityAction[] = [];
   const party = isParty(dispute, viewerId);
   const managing = round?.managerId === viewerId;
+  if (canCloseOrder(dispute, order, viewerId)) actions.push('close_order');
+  if (canTakeDown({ ...dispute, subjectRef: dispute.subjectRef ?? null }, viewerId)) actions.push('take_down');
 
   if (isClosed(dispute)) {
     if (dispute.status === 'resolved' && dispute.releaseDuty?.managerId === viewerId && !dispute.release) {
@@ -274,10 +390,18 @@ export function communityActionsFor(
     return actions;
   }
 
-  if (party || managing) actions.push('reply');
+  // The chat closes once a decision is recorded: what is left is acting on
+  // it - agreeing, escalating, settling - and an escalation opens it again.
+  const decided = dispute.status === 'decided';
+  if ((party || managing) && !decided) actions.push('reply');
+  // The manager may put terms to both of them too - a mediator's proposal,
+  // which settles only once both parties take it.
+  if (managing && !decided) actions.push('propose_settlement');
   if (party) {
     actions.push('propose_settlement');
-    if (dispute.offer && dispute.offer.fromUserId !== viewerId) actions.push('accept_settlement');
+    if (dispute.offer && dispute.offer.fromUserId !== viewerId && !(dispute.offer.acceptedBy ?? []).includes(viewerId)) {
+      actions.push('accept_settlement');
+    }
     // Withdrawing is for before anyone has decided anything: afterwards it
     // would be a way out of a decision that went against you.
     if (dispute.raisedBy === viewerId && decisionsOf(dispute).length === 0) actions.push('withdraw');

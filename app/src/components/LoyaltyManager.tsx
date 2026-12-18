@@ -50,7 +50,11 @@ const fromCard = (card: LoyaltyCard): Draft => ({
   minOrder: String(card.minOrderMinor / 100), rewards: [...card.rewards], cashbackDays: card.cashbackDays ?? 0, active: card.active,
 });
 
-export function LoyaltyManager({ ownerId: _ownerId }: { ownerId: string }) {
+export function LoyaltyManager({ ownerId: _ownerId, forListing }: {
+  ownerId: string;
+  /** Opened from an item's offers: a new card starts on just that item. */
+  forListing?: string;
+}) {
   const toast = useToast();
   const { confirm, dialog: confirmDialog } = useConfirm();
   const [data, setData] = useState<Awaited<ReturnType<typeof api.myLoyaltyCards>> | null>(null);
@@ -99,7 +103,7 @@ export function LoyaltyManager({ ownerId: _ownerId }: { ownerId: string }) {
           </small>
         </div>
         <button type="button" className="btn" disabled={activeCount >= data.settings.maxCards && data.cards.length >= data.settings.maxCards}
-          onClick={() => setDraft(blank())}>+ New card</button>
+          onClick={() => setDraft(forListing ? { ...blank(), everything: false, listingIds: [forListing] } : blank())}>+ New card</button>
       </div>
       {error && <p className="notice notice--error">{error}</p>}
 

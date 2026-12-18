@@ -7,7 +7,8 @@ import type { StickerView } from '../../../shared/quest.js';
 import type { Listing, Message, MessageDeal, MessageItem, MessageLink, MessageParty, User } from '../../../shared/models.js';
 import type { DealState } from '../../../shared/deals.js';
 import { isExpired, isMultiple } from '../../../shared/payments.js';
-import { reviewRevealed } from '../../../shared/orders.js';
+import { awaitingPaymentCheck, reviewRevealed } from '../../../shared/orders.js';
+import { isBanned } from '../../../shared/shop-bans.js';
 import {
   buyerTag, mergedRating, personFollowId, reviewSide, storeLevel, storeStickers, storeTag,
 } from '../../../shared/storefront.js';
@@ -20,14 +21,14 @@ import { AuthError, getAuthService } from '../auth/index.js';
 import { tooFast } from '../rate-limit.js';
 import { getRepository } from '../data/index.js';
 import { error, handler, json } from './http.js';
-import { SALE_MILESTONES, badgeDetail, type BadgeKind } from '../../../shared/play.js';
+import { SALE_MILESTONES, badgeDetail, topSaleBadge, type Badge, type BadgeKind } from '../../../shared/play.js';
 import { affiliateUnitMinor } from '../../../shared/affiliate.js';
 import { verifiedChecks } from '../../../shared/verification.js';
 import { storeFactsFrom } from '../store-facts.js';
 import { realFollowerCount } from '../follower-count.js';
 import { getPhotoStore } from '../storage/index.js';
 import { readPhotoRequest } from './template-routes.js';
-import { earnedTags } from '../../../shared/shop-tags.js';
+import { cleanIdentity, earnedTags } from '../../../shared/shop-tags.js';
 
 /**
  * The handle namespace, and the messages addressed through it.
@@ -250,6 +251,9 @@ async function thread(request: HttpRequest, _context: InvocationContext) {
   // Reading the conversation is reading the news of it.
   if (!before && !since) await readGroup(repository, user.id, messageGroup(threadId));
   const me = await repository.getUserById(user.id);
+  // A shop's ban on messaging, either way round: the thread shows it instead of a box nobody can send from.
+  const shut = isBanned(me, them.userId, 'message') ? 'you_banned'
+    : isBanned(await repository.getUserById(them.userId), user.id, 'message') ? 'banned_you' : null;
 
   // Every voice the caller has, so the thread can offer a switch rather than
   // making them go back to the inbox to change who is speaking.
@@ -261,6 +265,7 @@ async function thread(request: HttpRequest, _context: InvocationContext) {
     firstUnreadId,
     unread,
     blocked: (me?.messageBlocks ?? []).includes(them.userId),
+    shut,
     muted: (me?.mutedThreads ?? []).includes(threadId),
   });
 }
@@ -281,6 +286,7 @@ function stateOf(listing: Listing | null): DealState {
  * from the item, so a card never offers something that has gone.
  */
 async function withLiveItems(messages: Message[], repository: Repo): Promise<Message[]> {
+  messages = await withLiveAddressChanges(messages, repository);
   const ids = new Set<string>();
   for (const message of messages) {
     if (message.deal?.kind === 'offer' && message.deal.listingId) ids.add(message.deal.listingId);
@@ -311,6 +317,23 @@ async function withLiveItems(messages: Message[], repository: Repo): Promise<Mes
   });
 }
 
+/**
+ * A buyer's request to send an order elsewhere, with where it stands now: the
+ * shop's Yes and No show only while it is still the order's open request.
+ */
+async function withLiveAddressChanges(messages: Message[], repository: Repo): Promise<Message[]> {
+  const ids = new Set(messages.flatMap((message) => (message.addressChange ? [message.addressChange.orderId] : [])));
+  if (ids.size === 0) return messages;
+  const orders = new Map(await Promise.all([...ids].map(async (id) => [id, await repository.getOrder(id)] as const)));
+  return messages.map((message) => {
+    if (!message.addressChange) return message;
+    const request = orders.get(message.addressChange.orderId)?.addressChange ?? null;
+    // A later request replaces this one; this card then has nothing to decide.
+    const current = request && request.messageId === message.id;
+    return { ...message, addressChange: { ...message.addressChange, state: current ? request.status : 'gone' } };
+  });
+}
+
 /** How many messages a conversation opens with, and each page back adds. */
 const THREAD_PAGE = 60;
 
@@ -320,10 +343,13 @@ const THREAD_PAGE = 60;
  * Checked by account, both ways round. Blocking somebody also stops you
  * writing to them - a conversation where only one side can speak is not one.
  */
-async function blockedBetween(fromUserId: string, to: MessageParty, repository: Repo): Promise<'you' | 'them' | null> {
+async function blockedBetween(fromUserId: string, to: MessageParty, repository: Repo): Promise<'you' | 'you_banned' | 'them' | null> {
   const [sender, recipient] = await Promise.all([repository.getUserById(fromUserId), repository.getUserById(to.userId)]);
   if ((sender?.messageBlocks ?? []).includes(to.userId)) return 'you';
   if ((recipient?.messageBlocks ?? []).includes(fromUserId)) return 'them';
+  // A shop that keeps somebody out of messaging is a block by another name.
+  if (isBanned(sender, to.userId, 'message')) return 'you_banned';
+  if (isBanned(recipient, fromUserId, 'message')) return 'them';
   return null;
 }
 
@@ -483,15 +509,43 @@ export async function messageFromShop(
   /** A button under the words: where the buyer acts on it, inside Figmark. */
   link?: MessageLink,
 ): Promise<Message | null> {
+  return shopThreadMessage(repository, shopId, buyerId, 'shop', text, senderId, link ? { link } : {});
+}
+
+/**
+ * A message from a buyer to a shop, written by the server for them - asking
+ * the shop to send one order to another address, with Yes and No under it.
+ */
+export async function messageToShop(
+  repository: Repo,
+  shopId: string,
+  buyerId: string,
+  text: string,
+  extras: Pick<Message, 'addressChange' | 'item'>,
+): Promise<Message | null> {
+  return shopThreadMessage(repository, shopId, buyerId, 'buyer', text, buyerId, extras);
+}
+
+async function shopThreadMessage(
+  repository: Repo,
+  shopId: string,
+  buyerId: string,
+  speaker: 'shop' | 'buyer',
+  text: string,
+  senderId: string,
+  extras: Pick<Message, 'link' | 'addressChange' | 'item'>,
+): Promise<Message | null> {
   const [shop, buyer] = await Promise.all([repository.getUserById(shopId), repository.getUserById(buyerId)]);
   const shopHandle = shop?.sellerProfile?.username;
   if (!shop || !buyer?.username || !shopHandle) return null;
-  const us: MessageParty = {
+  const store: MessageParty = {
     handle: shopHandle.toLowerCase(), userId: shop.id, isStore: true,
     displayName: shop.sellerProfile!.storefrontName || shop.displayName,
   };
-  const them = await partyFor(buyer.username, repository);
-  if (!them || isSelf(senderId, us, them) || await blockedBetween(shop.id, them, repository)) return null;
+  const person = await partyFor(buyer.username, repository);
+  if (!person) return null;
+  const [us, them] = speaker === 'shop' ? [store, person] : [person, store];
+  if (isSelf(senderId, us, them) || await blockedBetween(us.userId, them, repository)) return null;
 
   const now = new Date().toISOString();
   const message: Message = {
@@ -501,7 +555,9 @@ export async function messageFromShop(
     to: them,
     body: text,
     readAt: null,
-    ...(link ? { link } : {}),
+    ...(extras.link ? { link: extras.link } : {}),
+    ...(extras.item ? { item: extras.item } : {}),
+    ...(extras.addressChange ? { addressChange: extras.addressChange } : {}),
     createdAt: now,
     updatedAt: now,
   };
@@ -522,8 +578,6 @@ const SHOP_BADGES = new Set<BadgeKind>(SALE_MILESTONES.map((step) => step.kind))
 const SALES_LINES: ReadonlySet<string> = new Set(['Orders completed', 'Dispatched on time']);
 /** Stickers that are nothing but a sales count. */
 const SALES_STICKERS: ReadonlySet<string> = new Set(['s-sales']);
-/** Badges that name a sales count. */
-const SALES_BADGES: ReadonlySet<BadgeKind> = new Set<BadgeKind>(['hundred_sales']);
 
 /** An honour (sticker) as a visitor sees it: the tier earned, never the count behind it. */
 function publicSticker<T extends StickerView>(sticker: T): T[] {
@@ -545,6 +599,8 @@ async function send(request: HttpRequest, _context: InvocationContext) {
     body?: string; as?: string; deal?: Partial<MessageDeal> | null; replyToId?: string | null;
     /** An item this message is about: one either side of the chat sells. */
     itemId?: string | null;
+    /** An order between these two that the message is about: it carries a button to it. */
+    orderId?: string | null;
     /** Names from POST /api/message-photos, uploaded by the sender. */
     photos?: unknown;
   };
@@ -563,7 +619,7 @@ async function send(request: HttpRequest, _context: InvocationContext) {
     }
     photoNames = [...new Set(body.photos as string[])];
   }
-  if (!text && !body.deal && !body.itemId && photoNames.length === 0) {
+  if (!text && !body.deal && !body.itemId && !body.orderId && photoNames.length === 0) {
     return error(400, 'invalid_message', 'Write something first.');
   }
   if (text.length > 4000) return error(400, 'invalid_message', 'Keep a message under 4000 characters.');
@@ -583,6 +639,7 @@ async function send(request: HttpRequest, _context: InvocationContext) {
   if (them.handle === us.handle || isSelf(user.id, us, them)) return error(400, 'invalid_handle', 'You cannot message yourself.');
   const wall = await blockedBetween(user.id, them, repository);
   if (wall === 'you') return error(403, 'blocked', `You blocked @${them.handle}. Unblock them to write.`);
+  if (wall === 'you_banned') return error(403, 'blocked', `Your shop keeps @${them.handle} out of messaging. Lift it under Profile → Settings → Restricted from your shop to write.`);
   // Not saying who blocked whom: being told is its own message.
   if (wall === 'them') return error(403, 'blocked', `@${them.handle} is not taking messages from you.`);
 
@@ -635,10 +692,30 @@ async function send(request: HttpRequest, _context: InvocationContext) {
     return error(400, 'invalid_deal', 'A deal is an offer or a request.');
   }
 
+  // An order the message is about: one between these two, and nobody else.
+  // The button to it is written here, never taken from the sender, so it is
+  // only ever this order's own page - the shop has it to hand when it replies.
+  let item: MessageItem | null = null;
+  let link: MessageLink | null = null;
+  if (body.orderId) {
+    const order = await repository.getOrder(String(body.orderId));
+    const ends = new Set([us.userId, them.userId]);
+    if (!order || !ends.has(order.buyerId) || !ends.has(order.sellerId)) {
+      return error(404, 'not_found', 'That order is not one between the two of you.');
+    }
+    link = { href: `/order/${encodeURIComponent(order.id)}`, label: 'Open the order' };
+    const listing = await repository.getListing(order.listingId);
+    const photo = listing ? listing.photos.find((row) => row.isPrimary) ?? listing.photos[0] : null;
+    item = {
+      listingId: order.listingId, title: order.itemName, photo: photo?.url || null,
+      priceMinor: order.unitPriceMinor, currency: order.currency, condition: listing?.condition ?? '',
+    };
+    text ||= `About my order: ${order.itemName}`;
+  }
+
   // An item the message is about: one this chat's shop sells, and that the
   // writer can see - a private deal is its own buyer's and its shop's only.
-  let item: MessageItem | null = null;
-  if (body.itemId) {
+  if (body.itemId && !item) {
     const listing = await repository.getListing(String(body.itemId));
     const sellers = new Set([us.userId, them.userId]);
     const visible = listing && listing.status !== 'draft' && listing.status !== 'archived'
@@ -678,6 +755,7 @@ async function send(request: HttpRequest, _context: InvocationContext) {
     ...(deal ? { deal } : {}),
     ...(item ? { item } : {}),
     ...(replyTo ? { replyTo } : {}),
+    ...(link ? { link } : {}),
     createdAt: now,
     updatedAt: now,
   };
@@ -984,10 +1062,13 @@ async function publicProfile(request: HttpRequest, _context: InvocationContext) 
   const shop = isStore ? user.sellerProfile : null;
 
   const now = Date.now();
-  const stateOf = (listing: Listing): 'active' | 'sold' | 'expired' =>
-    listing.status === 'sold_out' || listing.quantityAvailable === 0 ? 'sold'
+  // Out of stock only because a buyer says they paid and the shop has not
+  // confirmed it: reserved, not sold - it comes back if the money never came.
+  const checking = new Set(sales.filter(awaitingPaymentCheck).map((order) => order.listingId));
+  const stateOf = (listing: Listing): 'active' | 'reserved' | 'sold' | 'expired' =>
+    listing.status === 'sold_out' || listing.quantityAvailable === 0 ? (checking.has(listing.id) ? 'reserved' : 'sold')
       : listing.expiresAt && Date.parse(listing.expiresAt) <= now ? 'expired' : 'active';
-  const ORDER = { active: 0, sold: 1, expired: 2 } as const;
+  const ORDER = { active: 0, reserved: 1, sold: 2, expired: 3 } as const;
   // Drafts, private deals and members-only drops are nobody else's business.
   const listings = all
     .filter((listing) => (listing.status === 'active' || listing.status === 'sold_out') && !listing.unlisted && !listing.feeHold && !listing.privateFor)
@@ -1029,7 +1110,7 @@ async function publicProfile(request: HttpRequest, _context: InvocationContext) 
     tags: (isStore ? shop?.tags : user.tags) ?? [],
     // What the shop is known for beyond its own tags, from what it lists;
     // and badges read off its orders, worked out here and never stored.
-    identity: (shop?.identity ?? []).map((tag) => ({ key: tag.k, label: tag.l, own: Boolean(tag.own) })),
+    identity: cleanIdentity(shop?.identity ?? []).map((tag) => ({ key: tag.k, label: tag.l, own: Boolean(tag.own) })),
     // The other categories the shop says it carries, beside what it is known for.
     alsoSells: isStore ? (shop?.alsoSells ?? []) : [],
     earned: isStore ? earnedTags(sales) : [],
@@ -1046,7 +1127,9 @@ async function publicProfile(request: HttpRequest, _context: InvocationContext) 
     ownerHandle: isStore ? (user.username ?? null) : null,
     sellerId: user.id,
     // The same Trust a listing's "Posted by" card shows, so the two never disagree.
-    trustScore: isStore ? user.sellerTrust.score : null,
+    // Null until an order with the shop has completed: before that the score
+    // is nothing buyers said, exactly as the listing's card puts it.
+    trustScore: isStore && (user.sellerTrust.completedTransactions ?? 0) > 0 ? user.sellerTrust.score : null,
     // "Finish 7 more orders" is a sales count too: the visitor sees the level, not why it waits.
     level: level && !own ? { ...level, heldBack: null, breakdown: level.breakdown.filter((line) => !SALES_LINES.has(line.label)) } : level,
     stickers: isStore ? storeStickers(facts).flatMap((sticker) => (own ? [sticker] : publicSticker(sticker))) : [],
@@ -1059,12 +1142,17 @@ async function publicProfile(request: HttpRequest, _context: InvocationContext) 
     // What the person has won in competitions, debates and guesses: a person's page only.
     // A shop and its owner are one account: sale milestones are the shop's,
     // everything else - wins, accepted answers - is the person's.
-    gameBadges: [...(user.badges ?? [])]
-      .filter((badge) => SHOP_BADGES.has(badge.kind) === isStore && (own || !SALES_BADGES.has(badge.kind)))
+    // A shop wears one sales badge - its highest step, Bronze to Diamond - which
+    // says the step reached and never the count past it.
+    gameBadges: (isStore
+      ? [topSaleBadge(user.badges ?? [])].filter((badge): badge is Badge => Boolean(badge))
+      : [...(user.badges ?? [])].filter((badge) => !SHOP_BADGES.has(badge.kind)))
       .sort((a, b) => b.at.localeCompare(a.at)).slice(0, 12)
       .map((badge) => ({ ...badge, detail: badgeDetail(badge) })),
+    // How far toward the next sales step: the shop's own business, so only its own copy has it.
+    salesCount: isStore && own ? sales.filter((order) => order.accepted).length : null,
     /** What the tabs and chips count, so neither has to guess. */
-    counts: { listings: listings.length, onSale: count('active'), sold: count('sold'), expired: count('expired') },
+    counts: { listings: listings.length, onSale: count('active'), reserved: count('reserved'), sold: count('sold'), expired: count('expired') },
     // Active first, then sold out, then expired.
     listings: listings.map(({ listing, state }) => ({
       id: listing.id,

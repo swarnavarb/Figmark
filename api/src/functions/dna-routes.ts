@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { factsOf } from '../../../shared/category-specs.js';
 import {
-  DNA_TAGS_PER_POST, dnaDocId, heatOf, isMakerWord, linkKey, productWords, sameCategory,
+  DNA_TAGS_PER_POST, dnaDocId, heatOf, isMakerWord, productWords, sameCategory, shownName,
   type DnaHuntCard, type DnaLinkKind, type DnaListingCard, type DnaManage, type DnaThing, type DnaPhoto, type DnaPostCard, type DnaReviewCard,
   type DnaShop, type DnaSummary, type DnaTimelineEntry, type DnaView, type ProductDna,
 } from '../../../shared/dna.js';
@@ -11,12 +11,13 @@ import { reviewRevealed } from '../../../shared/orders.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import {
-  addLink, dnaForItem, dnaForWant, dnaIndex, dnasForListing, dnasForPost, dnasLinked, findBackground, foldDna, getDna, isShown,
+  addLink, deleteDna, dnaForItem, dnaForWant, dnaIndex, dnasForListing, dnasForPost, dnasLinked, findBackground, foldDna, getDna, isShown,
   coverOf, itemOnSale, itemsOf, linkedItems, listingsOf, photoOf, removeLink, saveDna, splitDna, summaryOf, sweepListings,
   twinsOf, type LinkedItem, type LinkRef,
 } from '../dna.js';
 import { moderation } from '../moderation.js';
 import { everListed } from '../photo-sales.js';
+import { isCardPost } from '../photo-dna-gate.js';
 import { ownPhotos } from '../storage/index.js';
 import { claimPhotos } from '../storage/release.js';
 import { everyListing } from './catalog-routes.js';
@@ -82,8 +83,29 @@ async function reviewsOf(repository: Repo, dna: ProductDna): Promise<StoreReview
   return [...byAuthor.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
+/**
+ * The catalogue with the listings these DNAs are linked to read afresh. The
+ * catalogue copy can be a minute old, or older on another host instance, and
+ * a DNA's own prices and names have to match its listings as they are now.
+ */
+async function freshFor(repository: Repo, catalogue: Listing[], dnas: readonly ProductDna[], extra: Listing[] = []): Promise<Listing[]> {
+  const ids = [...new Set(dnas.flatMap((dna) => dna.links.filter((entry) => entry.kind === 'listing').map((entry) => entry.id)))]
+    .slice(0, LISTINGS_READ * 2);
+  const read = await Promise.all(ids.map((id) => repository.getListing(id).catch(() => undefined)));
+  const byId = new Map(catalogue.map((listing) => [listing.id, listing]));
+  ids.forEach((id, at) => {
+    const listing = read[at];
+    // A failed read keeps the copy; a listing gone or not yet shown is left out.
+    if (listing === undefined) return;
+    if (listing) byId.set(id, listing);
+    else byId.delete(id);
+  });
+  for (const listing of extra) byId.set(listing.id, listing);
+  return [...byId.values()];
+}
+
 async function buildView(repository: Repo, dna: ProductDna, viewerId: string | null, staff: boolean): Promise<DnaView> {
-  const catalogue = await everyListing(repository);
+  const catalogue = await freshFor(repository, await everyListing(repository), [dna]);
   const byId = new Map(catalogue.map((listing) => [listing.id, listing]));
   // Each thing on it: a listing of it alone, or one of the things in a lot or a set, at its own name and price.
   const items = linkedItems(dna, byId).slice(0, LISTINGS_READ);
@@ -162,7 +184,7 @@ async function buildView(repository: Repo, dna: ProductDna, viewerId: string | n
     views: listings.reduce((sum, listing) => sum + (listing.viewCount ?? 0), 0),
     sold: Math.max(sales.reduce((sum, order) => sum + order.quantity, 0),
       listings.reduce((sum, listing) => sum + (listing.soldCount ?? 0), 0)),
-    pledged: listings.reduce((sum, listing) => sum + (listing.preOrder?.pledgedCount ?? 0), 0),
+    preOrdered: listings.reduce((sum, listing) => sum + (listing.preOrder ? listing.preOrder.filledCount + (listing.preOrder.waitlistCount ?? 0) : 0), 0),
     waiting: listings.reduce((sum, listing) => sum + (listing.restockWatch?.length ?? 0), 0),
   };
   const demand = { ...counts, ...heatOf(counts) };
@@ -403,7 +425,7 @@ async function buildView(repository: Repo, dna: ProductDna, viewerId: string | n
   const theirHunt = theirWants.find((want) => wantLinked.has(want.id) && want.status === 'open' && want.expiresAt > now);
   const theirFollow = viewerId ? follows.find((entry) => entry.userId === viewerId) : undefined;
   return {
-    dna: { id: dna.id, name: dna.name, category: dna.category, ...coverOf(dna, linkedItems(dna, byId)), createdAt: dna.createdAt },
+    dna: { id: dna.id, name: shownName(dna, linkedItems(dna, byId).map((item) => item.title)), category: dna.category, ...coverOf(dna, linkedItems(dna, byId)), createdAt: dna.createdAt },
     price,
     trend,
     gap,
@@ -537,13 +559,15 @@ async function wantIt(request: HttpRequest, _context: InvocationContext) {
  */
 async function ofListing(request: HttpRequest, _context: InvocationContext) {
   const repository = await getRepository();
-  const catalogue = await everyListing(repository);
-  const listing = catalogue.find((entry) => entry.id === request.params.id)
-    ?? await repository.getListing(request.params.id ?? '');
+  const cached = await everyListing(repository);
+  // The listing as it is now: its price or title may have changed since the catalogue copy was read.
+  const listing = await repository.getListing(request.params.id ?? '').catch(() => null)
+    ?? cached.find((entry) => entry.id === request.params.id);
   if (!listing) return error(404, 'not_found', 'No such item.');
-  const dnas = await dnasForListing(repository, listing, catalogue);
+  const withListing = cached.map((entry) => (entry.id === listing.id ? listing : entry));
+  const dnas = await dnasForListing(repository, listing, withListing);
+  const catalogue = await freshFor(repository, withListing, dnas, [listing]);
   const byId = new Map(catalogue.map((entry) => [entry.id, entry]));
-  byId.set(listing.id, listing);
   const items = itemsOf(listing);
   const things = items.flatMap((item) => {
     const dna = dnas.find((entry) => entry.links.some((link) => link.kind === 'listing' && link.id === listing.id
@@ -560,9 +584,11 @@ async function ofPost(request: HttpRequest, _context: InvocationContext) {
   if (!post) return error(404, 'not_found', 'No such post.');
   const catalogue = await everyListing(repository);
   const byId = new Map(catalogue.map((entry) => [entry.id, entry]));
-  const dnas = (await dnasForPost(repository, post, catalogue)).filter((dna) => isShown(dna, byId));
-  const user = await viewer(request);
-  return json(200, { dnas: dnas.map((dna) => summaryOf(dna, byId)), yours: user?.id === post.authorId });
+  const [found, user, card] = await Promise.all([dnasForPost(repository, post, catalogue), viewer(request), isCardPost(repository, post)]);
+  const dnas = found.filter((dna) => isShown(dna, byId));
+  // Figmark's own share card is about no product: only staff tag one.
+  const staff = Boolean(user?.capabilities.isAdmin);
+  return json(200, { dnas: dnas.map((dna) => summaryOf(dna, byId)), yours: staff || (!card && user?.id === post.authorId), card });
 }
 
 /** GET /api/dna/of/want/{buyer}/{id} - the product a hunt is for. */
@@ -764,12 +790,18 @@ async function fix(request: HttpRequest, _context: InvocationContext) {
   // Only the owner of the thing may say what it is about.
   const catalogue = await everyListing(repository);
   let listing: Listing | null = null;
+  let isOwnPost = false;
   if (kind === 'listing') {
     listing = await repository.getListing(id);
     if (!listing || listing.sellerId !== user.id) return error(403, 'not_yours', 'Only the shop that listed it can change this.');
   } else if (kind === 'post') {
     const post = await repository.getPost(partition, id);
-    if (!post || post.authorId !== user.id) return error(403, 'not_yours', 'Only whoever posted it can change this.');
+    // Whoever posted it says what it is about; staff can overrule them.
+    if (!post || (post.authorId !== user.id && !user.capabilities.isAdmin)) return error(403, 'not_yours', 'Only whoever posted it can change this.');
+    isOwnPost = post.authorId === user.id;
+    if (!user.capabilities.isAdmin && await isCardPost(repository, post)) {
+      return error(403, 'share_card', 'This is a Figmark achievement card: it is about no product.');
+    }
   } else {
     const want = await repository.getWant(id, partition);
     if (!want || want.buyerId !== user.id) return error(403, 'not_yours', 'Only whoever is hunting it can change this.');
@@ -786,7 +818,7 @@ async function fix(request: HttpRequest, _context: InvocationContext) {
     return error(400, 'other_line', 'That product is listed as something else. Check what your listing says it is.');
   }
   const entry = {
-    kind, id, partition: linkPartition, by: 'owner' as const, at: new Date().toISOString(), ...(piece ? { piece } : {}),
+    kind, id, partition: linkPartition, by: (kind === 'post' && user.capabilities.isAdmin && !isOwnPost ? 'staff' : 'owner') as 'staff' | 'owner', at: new Date().toISOString(), ...(piece ? { piece } : {}),
   };
   const only = kind === 'listing' ? piece : undefined;
 
@@ -849,6 +881,21 @@ async function merge(request: HttpRequest, _context: InvocationContext) {
   }
   await foldDna(repository, from, into, 'staff');
   return json(200, { dna: into.id });
+}
+
+/**
+ * POST /api/dna/view/{id}/delete - staff: delete a product's DNA for good.
+ * Its page, its card and every tag of it are gone at once, and nothing that
+ * was on it is put on a DNA by the matcher again.
+ */
+async function remove(request: HttpRequest, _context: InvocationContext) {
+  const auth = await getAuthService();
+  const user = await auth.requireCapability(request, ['admin']);
+  const repository = await getRepository();
+  const dna = await getDna(repository, request.params.id ?? '');
+  if (!dna) return error(404, 'not_found', 'No such product.');
+  await deleteDna(repository, dna, user.id);
+  return json(200, { deleted: dna.id });
 }
 
 /** What staff see of each thing on a DNA, to choose what to fold or split. */
@@ -958,6 +1005,7 @@ export const dnaSearchRoute = handler(search);
 export const dnaReviewRoute = handler(writeReview);
 export const dnaFixRoute = handler(fix);
 export const dnaMergeRoute = handler(merge);
+export const dnaDeleteRoute = handler(remove);
 export const dnaManageRoute = handler(manage);
 export const dnaSplitRoute = handler(split);
 export const dnaFollowRoute = handler(follow);
@@ -976,6 +1024,7 @@ app.http('dna-fix', { ...anon, methods: ['POST'], route: 'dna/fix', handler: dna
 app.http('dna-follow', { ...anon, methods: ['POST'], route: 'dna/view/{id}/follow', handler: dnaFollowRoute });
 app.http('dna-want', { ...anon, methods: ['POST'], route: 'dna/view/{id}/want', handler: dnaWantRoute });
 app.http('dna-merge', { ...anon, methods: ['POST'], route: 'dna/view/{id}/merge', handler: dnaMergeRoute });
+app.http('dna-delete', { ...anon, methods: ['POST'], route: 'dna/view/{id}/delete', handler: dnaDeleteRoute });
 app.http('dna-manage', { ...anon, methods: ['GET'], route: 'dna/view/{id}/manage', handler: dnaManageRoute });
 app.http('dna-split', { ...anon, methods: ['POST'], route: 'dna/view/{id}/split', handler: dnaSplitRoute });
 

@@ -1,4 +1,5 @@
-import type { CreditRecord, Listing, Order } from './models.js';
+import type { CreditRecord, Listing, Order, PreOrder, SellerPaymentDetails } from './models.js';
+import { bookingsClosed } from './preorder.js';
 import { orderTotalMinor } from './service-stores.js';
 
 /**
@@ -44,6 +45,22 @@ export function isExpired(listing: Pick<Listing, 'expiresAt'>, now = new Date())
   return Boolean(listing.expiresAt && new Date(listing.expiresAt).getTime() <= now.getTime());
 }
 
+/**
+ * Off sale to the public: expired, or a pre-order whose bookings have closed.
+ *
+ * A pre-order's listing deliberately outlives its cutoff (somebody accepted off
+ * the waitlist can still pay for their place), so its expiry alone would keep
+ * it in the feed, and on the seller's Available shelf, with nothing to buy.
+ * The listing page itself stays reachable; it says bookings closed.
+ */
+export function isOffSale(
+  listing: { expiresAt?: string | null; preOrder?: Pick<PreOrder, 'closedAt' | 'cutoffAt'> | null },
+  now = new Date(),
+): boolean {
+  return isExpired({ expiresAt: listing.expiresAt ?? null }, now)
+    || Boolean(listing.preOrder && bookingsClosed(listing.preOrder, now.getTime()));
+}
+
 export function expiresSoon(listing: Pick<Listing, 'expiresAt'>, now = new Date()): boolean {
   if (!listing.expiresAt || isExpired(listing, now)) return false;
   return new Date(listing.expiresAt).getTime() - now.getTime() <= EXPIRY_WARNING_HOURS * 3_600_000;
@@ -72,6 +89,42 @@ export function timeLeft(expiresAt: string, now = new Date()): string {
 export function advanceMinor(totalMinor: number, percent: number | null | undefined): number {
   if (!percent || percent <= 0 || percent >= 100) return totalMinor;
   return Math.min(totalMinor, Math.ceil((totalMinor * percent) / 100 / 100) * 100);
+}
+
+/**
+ * How an advance is asked for: a share of the price, or a flat amount per item.
+ * A flat amount, when set, wins.
+ */
+export interface AdvanceTerms {
+  advancePercent?: number | null;
+  /** In paise, per item. */
+  advanceFlatMinor?: number | null;
+}
+
+/** Whether these terms take an advance at all. */
+export function hasAdvance(terms: AdvanceTerms | null | undefined): boolean {
+  if (!terms) return false;
+  if (terms.advanceFlatMinor && terms.advanceFlatMinor > 0) return true;
+  return Boolean(terms.advancePercent && terms.advancePercent > 0 && terms.advancePercent < 100);
+}
+
+/**
+ * The advance on `totalMinor` for `quantity` items: the flat amount per item
+ * (never more than the total), or the percentage, rounded up to a whole rupee.
+ * The full total when the terms take no advance.
+ */
+export function advanceDueMinor(totalMinor: number, terms: AdvanceTerms | null | undefined, quantity = 1): number {
+  if (terms?.advanceFlatMinor && terms.advanceFlatMinor > 0) {
+    return Math.min(totalMinor, terms.advanceFlatMinor * Math.max(1, quantity));
+  }
+  return advanceMinor(totalMinor, terms?.advancePercent);
+}
+
+/** The advance in a few words: "20%" or "₹500 per item". Null when there is none. */
+export function advanceLabel(terms: AdvanceTerms | null | undefined): string | null {
+  if (!hasAdvance(terms)) return null;
+  if (terms!.advanceFlatMinor && terms!.advanceFlatMinor > 0) return `${rupees(terms!.advanceFlatMinor)} per item`;
+  return `${terms!.advancePercent}%`;
 }
 
 /* ── Money on an order ─────────────────────────────────────────────────── */
@@ -210,3 +263,51 @@ export const PAYMENT_METHOD_LABELS = {
   direct: 'Direct to seller (UPI / bank)',
   protected: 'Buyer Protection',
 } as const;
+
+/**
+ * Whether a shop has said where buyers send money: a UPI id, a QR code, or a
+ * bank account with its IFSC. Without one, a direct sale has nowhere to go -
+ * and with Buyer Protection not open yet, nothing can be bought at all.
+ */
+export function hasPaymentDetails(payment: SellerPaymentDetails | null | undefined): boolean {
+  if (!payment) return false;
+  return Boolean(payment.upiId?.trim() || payment.qrUrl || (payment.accountNumber?.trim() && payment.ifsc?.trim()));
+}
+
+/**
+ * The part of a UPI ID after the @: the app or bank it belongs to. Only
+ * handles a UPI app actually issues are taken - anything else (a typo, or a
+ * made-up "@nobank") is an address no buyer's money can ever reach.
+ */
+export const UPI_HANDLES: ReadonlySet<string> = new Set([
+  // Payment apps
+  'ybl', 'ibl', 'axl', 'okaxis', 'okhdfcbank', 'okicici', 'oksbi', 'paytm', 'ptyes', 'ptaxis', 'pthdfc', 'ptsbi',
+  'apl', 'yapl', 'rapl', 'upi', 'waaxis', 'wahdfcbank', 'waicici', 'wasbi', 'amazonpay', 'axisbank', 'jupiteraxis',
+  'fam', 'freecharge', 'ikwik', 'mbk', 'airtel', 'jio', 'slice', 'naviaxis', 'superyes', 'abfspay', 'axisb', 'kiwi',
+  'tapicici', 'timecosmos', 'pingpay', 'yesg', 'icici', 'fifederal', 'goaxb', 'dhani', 'postbank', 'mahb',
+  // Banks
+  'sbi', 'hdfcbank', 'icicibank', 'myicici', 'kotak', 'kmbl', 'yesbank', 'yesbankltd', 'idfcbank', 'idfcfirst',
+  'idfcfirstbank', 'indus', 'federal', 'fbl', 'aubank', 'rbl', 'pnb', 'barodampay', 'boi', 'cnrb', 'canarabank',
+  'unionbank', 'uboi', 'unionbankofindia', 'centralbank', 'cbin', 'iob', 'indianbank', 'idbi', 'idbibank', 'dlb',
+  'kbl', 'kvb', 'cub', 'tmb', 'sib', 'csbpay', 'csbcash', 'equitas', 'esaf', 'ujjivan', 'ujjivansfb', 'dbs', 'hsbc',
+  'sc', 'citi', 'citigold', 'bandhan', 'pockets', 'payzapp', 'hdfcbankjd', 'aubankupi', 'jkb', 'kaypay', 'lvb',
+  'obc', 'psb', 'ucobank', 'uco', 'vijb', 'denabank', 'allbank', 'andb', 'syndicate', 'scb', 'nsdl', 'finobank',
+  'airtelpaymentsbank', 'ippb', 'utbi', 'sliceaxis', 'mairtel', 'paytmbank', 'pz', 'bob', 'mahabank',
+]);
+
+/**
+ * What is wrong with a UPI ID as typed, or null when it reads as one a buyer
+ * could pay: a name of letters, digits, dots, dashes or underscores, an @, and
+ * a handle a UPI app issues. It cannot tell whether the account exists - only
+ * the bank can - but it stops IDs that cannot.
+ */
+export function upiProblem(raw: string | null | undefined): string | null {
+  const id = (raw ?? '').trim();
+  if (!id) return null;
+  const match = /^([a-zA-Z0-9][a-zA-Z0-9._-]{1,255})@([a-zA-Z][a-zA-Z0-9]{1,63})$/.exec(id);
+  if (!match) return 'That is not a UPI ID. It looks like name@bank, for example shopname@okaxis.';
+  if (!UPI_HANDLES.has(match[2]!.toLowerCase())) {
+    return `"@${match[2]}" is not a UPI app or bank handle. Copy your UPI ID exactly as your UPI app shows it.`;
+  }
+  return null;
+}

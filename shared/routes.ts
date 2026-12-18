@@ -1,7 +1,7 @@
 import { LOT_STAGES, LOT_STAGE_LABELS, ORDER_CHECKPOINTS, type LotStage, type OrderCheckpoint } from './enums.js';
 import type { BaseDocument, Lot } from './models.js';
 import { COUNTRIES, countryFlag } from './countries.js';
-import { renderButtonText } from './route-words.js';
+import { placeWarehouse, renderButtonText, tagOldWarehouse } from './route-words.js';
 
 /**
  * A route is the list of steps a lot travels through.
@@ -196,7 +196,8 @@ export function cleanTypicalDays(value: unknown): number | undefined {
 
 /** A step's name as two lots would both write it: case and spacing do not make it another step. */
 export function stepNameKey(name: string): string {
-  return name.trim().toLowerCase().replace(/\s+/g, ' ');
+  /* Events stored under the old built-in name still belong to its rung. */
+  return tagOldWarehouse(name).trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
 /**
@@ -432,7 +433,7 @@ export function renderStepText(text: string, vars: { origin?: string | null; des
     if (!name) return word;
     return COUNTRIES.includes(name) ? `${countryFlag(name)} ${name}` : name;
   };
-  const out = text
+  const out = placeWarehouse(text, vars.origin)
     .replace(/'?\{origin\}'?/g, place(vars.origin, 'the origin'))
     .replace(/'?\{dest(?:ination|\.)?\}'?/g, place(vars.destination, 'the destination'));
   // A step that opens on a place with no country set still opens on a capital.
@@ -835,7 +836,7 @@ export const ROUTE_PRESETS: readonly RoutePreset[] = [
     name: 'Pre-order',
     blurb: 'Bought before it exists. Months of waiting before anything moves.',
     steps: [
-      { name: 'Pre-order placed', description: 'Your place is reserved against the release.', side: 'pre' },
+      { name: 'Pre-order placed', description: 'Your spot is reserved against the release.', side: 'pre' },
       { name: 'Release month reached', description: 'The maker has reached the announced release window.', side: 'pre' },
       { name: 'Produced', description: 'The piece has been made and shipped to the warehouse.', side: 'pre' },
       { name: 'At {origin} warehouse', description: 'Arrived in {origin} and waiting for a lot.', side: 'pre', trigger: 'china_received' },
@@ -1174,6 +1175,27 @@ const LOT_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
  * the year is swapped for a letter and digit drawn from the number's own tail,
  * so a number saved the old way reads the same as one made today.
  */
+/**
+ * "Lot - PO", "Lot - 0042": a lot as people are shown it, everywhere.
+ *
+ * A name that already starts with "Lot" ("Lot #26", "Lot 24") is said as
+ * it is, never "Lot - Lot #26".
+ */
+/** The longest a lot's name may be: short enough to sit on a lot card whole. */
+export const LOT_NAME_MAX = 12;
+
+export function lotTag(name: string | null | undefined, lotNumber?: string | null): string {
+  const said = name?.trim() ?? '';
+  if (/^lot\b/i.test(said)) return said;
+  return `Lot - ${said || lotNo(lotNumber) || '?'}`;
+}
+
+/** "🇨🇳 → 🇮🇳": where a lot travels, as flags; empty when neither country is set. */
+export function laneFlags(lot: { originCountry?: string | null; destinationCountry?: string | null }): string {
+  if (!lot.originCountry?.trim() && !lot.destinationCountry?.trim()) return '';
+  return `${countryFlag(lot.originCountry)} → ${countryFlag(lot.destinationCountry)}`;
+}
+
 export function lotNo(number: string): string;
 export function lotNo(number: string | null | undefined): string | null | undefined;
 export function lotNo(number: string | null | undefined): string | null | undefined {

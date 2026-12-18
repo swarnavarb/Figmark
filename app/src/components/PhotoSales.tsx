@@ -92,6 +92,14 @@ function askable(url: string): boolean {
   return url.startsWith('/api/photos/') || url.startsWith('https://');
 }
 
+/** Forget every answer about this photo: staff just changed its Product DNA. */
+export function forgetPhotoSales(url: string): void {
+  for (const key of [...answers.keys()]) if (key.startsWith(`${url}\n`)) answers.delete(key);
+  const kept = readKept();
+  for (const key of Object.keys(kept)) if (key.startsWith(`${url}\n`)) delete kept[key];
+  try { sessionStorage.setItem(STORE_KEY, JSON.stringify(kept)); } catch { /* memory is enough */ }
+}
+
 function salesFor(url: string, about: string, by: string): Promise<PhotoSalesResponse | null> {
   if (!askable(url)) return Promise.resolve(null);
   const key = `${url}\n${about}\n${by}`;
@@ -165,6 +173,12 @@ function summary(found: PhotoSalesResponse): string {
 }
 
 /** Who posted a photo, for "ask them about it". */
+/** The post a photo is in. */
+export interface PhotoPost {
+  channelId: string;
+  id: string;
+}
+
 export interface PhotoPoster {
   name: string;
   handle: string | null;
@@ -181,8 +195,9 @@ const QUICK_ASKS = [
 ];
 
 /** Where a photo's Product DNA page is: the photo, the words with it, and who posted it. */
-export function photoDnaHref(url: string, about = '', by = '', poster: PhotoPoster | null = null): string {
+export function photoDnaHref(url: string, about = '', by = '', poster: PhotoPoster | null = null, post: PhotoPost | null = null): string {
   const query = new URLSearchParams({ u: url });
+  if (post) { query.set('pc', post.channelId); query.set('pi', post.id); }
   if (about) query.set('a', about.slice(0, 300));
   if (by) query.set('b', by);
   if (poster?.name) query.set('pn', poster.name);
@@ -198,8 +213,10 @@ export function photoDnaHref(url: string, about = '', by = '', poster: PhotoPost
  * Product DNA page, where each thing in it is cut out and followed to its
  * product, and everything about where to get it is laid out.
  */
-export function PhotoSales({ url, about = '', by = '', poster = null, onLeave, tone = 'dark', listingId }: {
+export function PhotoSales({ url, about = '', by = '', poster = null, post = null, onLeave, tone = 'dark', listingId }: {
   url: string | undefined;
+  /** The post the photo is in: on the photo's page, staff tag the products it is about. */
+  post?: PhotoPost | null;
   /**
    * The listing the photo is of. When it sells one thing, the button goes
    * straight to that product's DNA page; a lot or a set of several things
@@ -224,6 +241,8 @@ export function PhotoSales({ url, about = '', by = '', poster = null, onLeave, t
   tone?: 'dark' | 'light' | 'inline';
 }) {
   const [found, setFound] = useState<{ url: string; sales: PhotoSalesResponse | null } | null>(null);
+  // Asked again after the reader turned the photo's Product DNA on.
+  const [round, setRound] = useState(0);
   const inline = tone === 'inline';
   const slot = useRef<HTMLDivElement>(null);
   // A feed is scrolled past far more than it is read: only ask about photos
@@ -257,19 +276,29 @@ export function PhotoSales({ url, about = '', by = '', poster = null, onLeave, t
     let live = true;
     void salesFor(url, about, by).then((sales) => { if (live) setFound({ url, sales }); });
     return () => { live = false; };
-  }, [url, about, by, inView, settled, single]);
+  }, [url, about, by, inView, settled, single, round]);
 
   const sales = found && found.url === url ? found.sales : null;
   const loading = !settled || (!single && Boolean(url) && found?.url !== url);
   const { user } = useSession();
   const own = sales?.own ?? [];
   // Somebody else's photo with nothing of theirs on it: they can be asked.
-  const askable = Boolean(poster?.handle && by && user?.id !== by && own.length === 0);
-  const any = Boolean(sales && (own.length > 0 || sales.items.length > 0 || sales.likely.length > 0
+  const askable = Boolean(poster?.handle && by && user?.id !== by && own.length === 0 && !sales?.noDna);
+  const any = Boolean(sales && !sales.noDna && (sales.dnaOn || own.length > 0 || sales.items.length > 0 || sales.likely.length > 0
     || sales.probable.length > 0 || (sales.things?.length ?? 0) > 0));
+  // Hidden here - a share card, a drawn picture, nothing found - and the reader may turn it on.
+  const staff = Boolean(user?.capabilities?.isAdmin);
+  const onAdded = () => { if (url) forgetPhotoSales(url); setFound(null); setRound((n) => n + 1); };
+  // Figmark's own card - a medal, a level: certain, so nobody is asked and
+  // nobody sees a word about it. Staff alone get a small way to its page.
+  const addLine = url && sales?.noDna && sales.card
+    ? (staff ? <CardNote tone={tone} to={photoDnaHref(url, about, by, null, post)} onLeave={onLeave} /> : null)
+    : url && sales?.noDna && sales.canAdd
+      ? <AddPhotoDna url={url} tone={tone} onAdded={onAdded} />
+      : null;
   const line = sales ? (askable ? [any ? summary(sales) : '', `Ask ${poster!.name.split(' ')[0]}`].filter(Boolean).join(' · ') : barLine(sales, poster)) : '';
   const button = (
-    <Link to={photoDnaHref(url ?? '', about, by, askable ? poster : null)} className={`pdna pdna--${tone}${own.length > 0 ? ' pdna--tagged' : ''}`}
+    <Link to={photoDnaHref(url ?? '', about, by, askable ? poster : null, post)} className={`pdna pdna--${tone}${own.length > 0 ? ' pdna--tagged' : ''}`}
       onClick={(event) => { event.stopPropagation(); onLeave?.(); }}
       onTouchStart={(event) => event.stopPropagation()} onTouchEnd={(event) => event.stopPropagation()}>
       <span className="pdna__mark" aria-hidden="true">
@@ -304,7 +333,7 @@ export function PhotoSales({ url, about = '', by = '', poster = null, onLeave, t
     return inline ? <div ref={slot} className="psales-slot">{direct}</div> : direct;
   }
   if (inline) {
-    return <div ref={slot} className="psales-slot">{!loading && sales && (any || askable) && button}</div>;
+    return <div ref={slot} className="psales-slot">{!loading && sales && (any || askable) && button}{!loading && addLine}</div>;
   }
   if (loading) {
     return (
@@ -314,8 +343,48 @@ export function PhotoSales({ url, about = '', by = '', poster = null, onLeave, t
       </div>
     );
   }
+  if (addLine) return addLine;
   if (!url || !sales || !(any || askable)) return null;
   return button;
+}
+
+/**
+ * Staff only, under one of Figmark's own share cards: the way to the photo's
+ * page, to turn its Product DNA on or tag a product after all. Nobody else
+ * sees anything there.
+ */
+export function CardNote({ tone = 'inline', to, onLeave }: { tone?: string; to: string; onLeave?: () => void }) {
+  return (
+    <span className={`pdna-add pdna-card pdna-add--${tone}`}>
+      <Link to={to} className="pdna-card__text" onClick={(event) => { event.stopPropagation(); onLeave?.(); }}>
+        <Icon name="dna" size={12} /> <u>Product DNA staff tools</u>
+      </Link>
+    </span>
+  );
+}
+
+/**
+ * The small line under a photo with no Product DNA, for the only people who
+ * may turn it on: staff, and whoever posted the photo. Nobody else sees a thing.
+ */
+export function AddPhotoDna({ url, tone = 'inline', onAdded }: { url: string; tone?: string; onAdded: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  return (
+    <span className={`pdna-add pdna-add--${tone}`}>
+      <button type="button" className="pdna-add__btn" disabled={busy}
+        onClick={(event) => {
+          event.stopPropagation();
+          setBusy(true);
+          setProblem(null);
+          void api.addPhotoDna(url).then(onAdded,
+            (err) => setProblem(err instanceof ApiRequestError ? err.message : 'Could not add it.')).finally(() => setBusy(false));
+        }}>
+        <Icon name="plus" size={12} /> {busy ? 'Adding…' : 'Add Product DNA'}
+      </button>
+      {problem && <span className="pdna-add__problem">{problem}</span>}
+    </span>
+  );
 }
 
 /**

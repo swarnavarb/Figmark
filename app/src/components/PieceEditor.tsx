@@ -1,4 +1,4 @@
-import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { saleFee, type FeeTerms } from '@shared/billing';
 import { MAX_PIECES, parsePriceList, spreadUnits } from '@shared/pieces';
 import { photoVerdict, titleHint, viewsLineup, type PhotoAnalysis, type PhotoVerdict } from '@shared/photo-scan';
@@ -114,6 +114,8 @@ export interface PhotoGroup {
   copies?: number | null;
   /** The seller chose how this photo is sold. */
   chosen?: boolean;
+  /** The photo read as several things, and the seller said it is one item: charged as one, checked by Figmark. */
+  sellerSaysOne?: boolean;
 }
 
 export const emptyGroup = (): PhotoGroup => ({
@@ -168,6 +170,7 @@ export function groupProblems(group: PhotoGroup): string[] {
 export function groupBody(group: PhotoGroup): {
   pieces?: { id?: string; title: string; priceMinor: number; boxes: PhotoBox[]; condition?: string; authenticity?: string }[];
   bundle?: boolean; setItems?: { title: string; boxes: PhotoBox[]; condition?: string; authenticity?: string }[]; seen?: PhotoBox[];
+  oneItem?: boolean;
 } {
   const seen = group.seen ?? [];
   if (group.mode === 'pieces') {
@@ -180,7 +183,7 @@ export function groupBody(group: PhotoGroup): {
     return { bundle: true, setItems: group.pieces.map((piece) => ({ title: piece.title.trim(), boxes: piece.boxes, ...factsBody(piece) })), seen };
   }
   // Sold as one item, the photo is still counted: what was found goes with it.
-  return seen.length ? { seen } : {};
+  return seen.length ? { seen, ...(group.sellerSaysOne ? { oneItem: true } : {}) } : {};
 }
 
 /** The listing's own price: the cheapest piece while sold individually, the set's price as a set. */
@@ -215,12 +218,14 @@ function switchMode(group: PhotoGroup, mode: 'pieces' | 'lot'): PhotoGroup {
  * Reads the lead photo when it changes, asks how its things are sold, and
  * lists them either way.
  */
-export function PhotoGroupBox({ photoUrl, group, onChange, title = '', onStock, onContinue, mixed = [], bulk, onBulk }: {
+export function PhotoGroupBox({ photoUrl, group, onChange, title = '', category = '', onStock, onContinue, mixed = [], bulk, onBulk }: {
   photoUrl: string | null;
   group: PhotoGroup;
   onChange: Dispatch<SetStateAction<PhotoGroup>>;
   /** The listing's title, read for a hint of how many things it sells. */
   title?: string;
+  /** The listing's category: told to the check of a seller's "it's 1 item" (api/src/photo-check.ts). */
+  category?: string;
   /** Copies of one item: list them as this many in stock. */
   onStock?: (count: number) => void;
   /** A way of selling was chosen: the rest of the form can follow. */
@@ -233,6 +238,9 @@ export function PhotoGroupBox({ photoUrl, group, onChange, title = '', onStock, 
 }) {
   const terms = useFeeTerms();
 
+  // What the seller has said so far, read when the photo is asked about, without reading it again on every keystroke.
+  const said = useRef({ title, category });
+  said.current = { title, category };
   // A new lead photo is read again; the same one, coming back to a draft, is not.
   useEffect(() => {
     if (!photoUrl) {
@@ -306,7 +314,7 @@ export function PhotoGroupBox({ photoUrl, group, onChange, title = '', onStock, 
     : null;
   const go = (next: PhotoGroup) => { haptic('tap'); onChange({ ...next, chosen: true }); onContinue?.(); };
   const choosing = (group.mode === 'ask' || group.mode === 'single') && !group.chosen;
-  const change = () => onChange({ ...group, chosen: false, copies: null, mode: 'ask' });
+  const change = () => onChange({ ...group, chosen: false, copies: null, mode: 'ask', sellerSaysOne: false });
 
   if (choosing && group.reading) {
     return <div className="pcs-read"><span className="pcs-spin" aria-hidden="true" /> Scanning your photo…</div>;
@@ -320,11 +328,24 @@ export function PhotoGroupBox({ photoUrl, group, onChange, title = '', onStock, 
       <div className="pcs-read is-done">
         <span>✓ {group.copies ? <><b>{group.copies}</b> in stock</> : <b>One item</b>}</span>
         <button type="button" className="pcs-link" onClick={change}>Change</button>
+        {group.sellerSaysOne && <span className="pcs-read__note">Fee for 1 item. Figmark will take a quick look at the photo.</span>}
       </div>
     );
   }
 
-  const pickOne = () => go({ ...group, copies: null, mode: 'single' });
+  const pickOne = () => go({ ...group, copies: null, mode: 'single', sellerSaysOne: false });
+  // The photo read as several, but the seller knows better: a boxed figure, its accessories, the box art.
+  const pickOneAnyway = () => {
+    // Checked while the rest of the form is filled in (api/src/photo-check.ts); publishing never waits on it.
+    const { title: saidTitle, category: saidCategory } = said.current;
+    void api.checkOneItem(photoUrl, { ...(saidTitle.trim() ? { title: saidTitle.trim() } : {}), ...(saidCategory ? { category: saidCategory } : {}) }).catch(() => undefined);
+    go({ ...group, copies: null, mode: 'single', sellerSaysOne: true });
+  };
+  const notSeveral = (
+    <button type="button" className="pcs-link" onClick={pickOneAnyway}>
+      It's 1 item - the rest is packaging or accessories
+    </button>
+  );
   const pickEach = () => go(switchMode({ ...group, copies: null, mode: 'single' }, 'pieces'));
   const pickSet = () => go(switchMode({ ...group, copies: null, mode: 'single' }, 'lot'));
 
@@ -344,6 +365,7 @@ export function PhotoGroupBox({ photoUrl, group, onChange, title = '', onStock, 
             <b>All {n} together</b><span>One price for the lot</span>
           </button>
         </div>
+        {notSeveral}
       </div>
     );
   }
@@ -359,6 +381,7 @@ export function PhotoGroupBox({ photoUrl, group, onChange, title = '', onStock, 
           <button type="button" className="pcs-tile" onClick={pickSet}><b>Multiple items as a set</b><span>One price for all</span></button>
           <button type="button" className="pcs-tile" onClick={pickEach}><b>Multiple items individually</b><span>A price for each</span></button>
         </div>
+        {notSeveral}
       </div>
     );
   }

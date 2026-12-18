@@ -2,7 +2,7 @@ import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import type { Listing } from '../../../shared/models.js';
 import { isExpired } from '../../../shared/payments.js';
 import { isCancelledLike } from '../../../shared/orders.js';
-import { affinity, shopMatchScore, tagFromSlug, tagKey } from '../../../shared/shop-tags.js';
+import { affinity, cleanIdentity, shopMatchScore, tagFromSlug, tagKey } from '../../../shared/shop-tags.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { shopCard, shopIndex, type IndexedShop } from '../shop-identity.js';
@@ -62,15 +62,6 @@ function rank(shops: IndexedShop[], interest: Map<string, number>, skip: Set<str
     .sort((a, b) => b.score - a.score || b.shop.followerCount - a.shop.followerCount)
     .slice(0, limit)
     .map((row) => shopCard(row.shop, row.shop.identity.filter((tag) => interest.has(tag.k)).slice(0, 2).map((tag) => tag.l)));
-}
-
-/** GET /api/shops/{id}/similar - shops about the same things as this one. */
-async function similarShops(request: HttpRequest, _context: InvocationContext) {
-  const shops = await shopIndex(await getRepository());
-  const me = shops.find((shop) => shop.id === request.params.id);
-  if (!me) return json(200, { shops: [] });
-  const interest = new Map(me.identity.map((tag) => [tag.k, Math.log2(1 + tag.n) + (tag.own ? 1 : 0)]));
-  return json(200, { shops: rank(shops, interest, new Set([me.id]), 8) });
 }
 
 /**
@@ -134,7 +125,7 @@ async function shopsForYou(request: HttpRequest, _context: InvocationContext) {
 async function shopTags(request: HttpRequest, _context: InvocationContext) {
   const repository = await getRepository();
   const owner = await repository.getUserById(request.params.id ?? '');
-  const identity = owner?.sellerProfile?.identity ?? [];
+  const identity = cleanIdentity(owner?.sellerProfile?.identity ?? []);
   return json(200, { tags: identity.map((tag) => tag.l) });
 }
 
@@ -160,7 +151,7 @@ async function tagInsights(request: HttpRequest, _context: InvocationContext) {
     repository.listOrdersForSeller(sellerId),
     shopIndex(repository),
   ]);
-  const identity = owner?.sellerProfile?.identity ?? [];
+  const identity = cleanIdentity(owner?.sellerProfile?.identity ?? []);
   const live = (rows: Listing[]) => rows.filter((row) => !row.privateFor && !isExpired(row) && row.status !== 'archived');
   const ours = live(mine);
   const others = live(market).filter((row) => row.sellerId !== sellerId);
@@ -224,7 +215,6 @@ async function tagInsights(request: HttpRequest, _context: InvocationContext) {
 
 export const searchShopsRoute = handler(searchShops);
 export const shopsByTagRoute = handler(shopsByTag);
-export const similarShopsRoute = handler(similarShops);
 export const shopsForYouRoute = handler(shopsForYou);
 export const shopTagsRoute = handler(shopTags);
 export const tagInsightsRoute = handler(tagInsights);
@@ -233,7 +223,6 @@ const anon = { authLevel: 'anonymous' } as const;
 
 app.http('shops-search', { ...anon, methods: ['GET'], route: 'shops/search', handler: searchShopsRoute });
 app.http('shops-for-you', { ...anon, methods: ['GET'], route: 'shops/for-you', handler: shopsForYouRoute });
-app.http('shops-similar', { ...anon, methods: ['GET'], route: 'shops/{id}/similar', handler: similarShopsRoute });
 app.http('shops-tags', { ...anon, methods: ['GET'], route: 'shops/{id}/tags', handler: shopTagsRoute });
 app.http('shop-tag', { ...anon, methods: ['GET'], route: 'shop-tags/{slug}', handler: shopsByTagRoute });
 app.http('me-tag-insights', { ...anon, methods: ['GET'], route: 'me/tag-insights', handler: tagInsightsRoute });

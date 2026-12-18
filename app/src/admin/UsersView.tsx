@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { TradeRight } from '@shared/models';
+import { BEHAVIOUR_DECISIONS, BEHAVIOUR_LABELS, DECISION_LABELS, type BehaviourDecision } from '@shared/behaviour';
+import { backOps, goOps, useOpsPath } from './nav';
 import { ApiRequestError, admin, type AdminUserDetail, type AdminUserRow, type EmailProviderUsage } from './api';
 import { Confirm } from './Confirm';
+import { ChatsPanel, HistoryPanel } from './PersonActivity';
 import { formatDate, formatMoney } from '../format';
 import { SkelCards, SkelRows } from '../components/PageSkeletons';
 import { Spinner } from '../components/Spinner';
@@ -20,16 +23,22 @@ export function UsersView() {
   const [next, setNext] = useState<string | null>(null);
   const [more, setMore] = useState(false);
   const [query, setQuery] = useState('');
-  const [openId, setOpenId] = useState<string | null>(null);
+  // The account open, in the address ("#users/<id>"), so a notice can link straight to it.
+  const { path } = useOpsPath();
+  const openId = path.startsWith('users/') ? path.slice('users/'.length) || null : null;
+  const setOpenId = (id: string) => goOps(`users/${id}`);
   const [error, setError] = useState<string | null>(null);
   // People stuck on a check who asked for a look: kept apart from the list so
   // they are not lost on page three of it.
   const [waiting, setWaiting] = useState<AdminUserRow[]>([]);
+  // Over a warning-sign limit with no decision yet: the operators' to-do.
+  const [warned, setWarned] = useState<(AdminUserRow & { waitingSince: string | null })[]>([]);
 
   const load = useCallback(async () => {
     setError(null);
     // The queue is a convenience on top of the list; it failing must not hide the list.
     admin.reviews().then((result) => setWaiting(result.users), () => setWaiting([]));
+    admin.behaviourReviews().then((result) => setWarned(result.users), () => setWarned([]));
     try {
       const result = await admin.users(query);
       setRows(result.users);
@@ -78,9 +87,10 @@ export function UsersView() {
   if (openId) {
     return (
       <UserDetail
+        key={openId}
         id={openId}
         onClose={() => {
-          setOpenId(null);
+          backOps('users');
           void load();
         }}
       />
@@ -100,6 +110,28 @@ export function UsersView() {
       </label>
 
       <EmailUsageLine />
+
+      {warned.length > 0 && (
+        <div className="card card--pad stack">
+          <span className="card__title">Warning signs waiting for your decision ({warned.length})</span>
+          <p className="faint" style={{ margin: 0 }}>
+            Each has been warned every time and has now crossed a limit. Open one and decide under “Warning signs”:
+            no action, a final warning, or a pause.
+          </p>
+          {warned.map((row) => (
+            <button key={row.id} type="button" className="userrow" onClick={() => setOpenId(row.id)}>
+              <div className="userrow__main">
+                <span className="userrow__name">{row.displayName}</span>
+                <span className="userrow__meta">
+                  {row.warnings.map((warning) => `${BEHAVIOUR_LABELS[warning.kind].label}: ${warning.count} (limit ${warning.limit})`).join(' · ')}
+                  {row.waitingSince && ` · waiting since ${formatDate(row.waitingSince)}`}
+                </span>
+              </div>
+              <div className="userrow__tags"><span className="badge badge--danger">needs a decision</span></div>
+            </button>
+          ))}
+        </div>
+      )}
 
       {waiting.length > 0 && (
         <div className="card card--pad stack">
@@ -141,6 +173,12 @@ export function UsersView() {
               {row.tradeOverride && <span className="badge badge--accent">operator override</span>}
               {row.reviewRequest && <span className="badge badge--warn">asked for review</span>}
               {row.suspended && <span className="badge badge--warn">suspended</span>}
+              {row.needsReview && <span className="badge badge--danger">needs a decision</span>}
+              {row.warnings.map((warning) => (
+                <span key={warning.kind} className="badge badge--danger" title={BEHAVIOUR_LABELS[warning.kind].hint}>
+                  ⚠ {BEHAVIOUR_LABELS[warning.kind].label} · {warning.count}
+                </span>
+              ))}
               {!row.signInAccount && <span className="badge">no login</span>}
               {row.store && <span className="badge">store</span>}
               {row.managerRights && (
@@ -232,7 +270,7 @@ function UserDetail({ id, onClose }: { id: string; onClose: () => void }) {
           <div className="kv"><dt>Joined</dt><dd>{formatDate(user.createdAt)}</dd></div>
           <div className="kv">
             <dt>Store</dt>
-            <dd>{user.store ? `${user.store.name} (${user.store.tier}, ${user.store.followerCount} followers)` : 'None'}</dd>
+            <dd>{user.store ? `${user.store.name} (${user.store.tier}, ${user.store.followerCount} follower${user.store.followerCount === 1 ? '' : 's'})` : 'None'}</dd>
           </div>
           <div className="kv">
             <dt>Orders</dt>
@@ -245,7 +283,13 @@ function UserDetail({ id, onClose }: { id: string; onClose: () => void }) {
         </dl>
       </div>
 
-      <RightsPanel user={user} onChanged={load} />
+      <BehaviourPanel rows={data.behaviour} user={user} onChanged={load} />
+
+      <HistoryPanel id={user.id} />
+
+      <ChatsPanel id={user.id} />
+
+      <RightsPanel key={JSON.stringify(user.tradeOverride)} user={user} onChanged={load} />
 
       <ManagerPanel user={user} onChanged={load} />
 
@@ -615,6 +659,121 @@ function ResourceList({ title, items, empty, onDelete }: {
             <button className="btn btn--quiet btn--sm" onClick={() => onDelete(item)}>Delete</button>
           </div>
         ))
+      )}
+    </div>
+  );
+}
+
+/**
+ * Warning signs on one account, counted now against the limits set under
+ * Pricing. The person is warned every time one happens; over a limit the
+ * operators are told and decide here what follows.
+ */
+function BehaviourPanel({ rows, user, onChanged }: {
+  rows: AdminUserDetail['behaviour']; user: AdminUserRow; onChanged: () => Promise<void>;
+}) {
+  const over = rows.filter((row) => row.count >= row.limit).length;
+  const [decision, setDecision] = useState<BehaviourDecision>('none');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const review = user.behaviourReview;
+  const needsNote = decision !== 'none' && !note.trim();
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      await admin.decideBehaviour(user.id, { decision, note });
+      // Off the warning-signs queue: the menu's count follows now, not in half a minute.
+      window.dispatchEvent(new Event('figmark:ops-queues'));
+      setNote('');
+      setDecision('none');
+      await onChanged();
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'Could not save that.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="card card--pad stack">
+      <div className="row row--between">
+        <h3 style={{ margin: 0 }}>Warning signs</h3>
+        <span className={`badge ${over > 0 ? 'badge--danger' : 'badge--ok'}`}>{over > 0 ? `${over} over the limit` : 'None over the limit'}</span>
+      </div>
+      <dl style={{ margin: 0 }}>
+        {rows.map((row) => (
+          <div key={row.kind} className="kv">
+            <dt title={row.hint}>{row.label}</dt>
+            <dd>
+              <b style={row.count >= row.limit ? { color: 'var(--danger, #e5484d)' } : undefined}>{row.count}</b>
+              <span className="faint"> / limit {row.limit}</span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className="field__hint" style={{ margin: 0 }}>
+        Counted over the window set under Pricing. They were warned each time; you were told when they crossed a limit.
+      </p>
+      {review && (
+        <p className="faint" style={{ margin: 0 }}>
+          Last decision: <strong>{DECISION_LABELS[review.decision].label}</strong>, {formatDate(review.at)}
+          {review.byEmail ? ` by ${review.byEmail}` : ''}{review.note ? `: “${review.note}”` : ''}
+        </p>
+      )}
+      {user.behaviourAppeal && (
+        <div className="notice notice--warn" style={{ margin: 0 }}>
+          <b>They raised an appeal, {formatDate(user.behaviourAppeal.at)}:</b> “{user.behaviourAppeal.text}”
+          {(user.behaviourAppeal.attachments?.length ?? 0) > 0 && (
+            <span className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+              {user.behaviourAppeal.attachments!.map((file, index) => (
+                <a key={file.url} href={file.url} target="_blank" rel="noreferrer noopener" className="badge">
+                  {file.caption || `Attachment ${index + 1}`}
+                </a>
+              ))}
+            </span>
+          )}
+          <span className="field__hint" style={{ display: 'block' }}>
+            {user.behaviourAppeal.reviewAt
+              ? `Their first appeal, free. It is handed back on its own at ${formatDate(user.behaviourAppeal.reviewAt)} unless you decide first; they are only told Figmark is reviewing it.`
+              : user.behaviourAppeal.managerId
+                ? `Paid${user.behaviourAppeal.feeMinor ? ` (₹${(user.behaviourAppeal.feeMinor / 100).toFixed(0)})` : ''} and assigned to ${user.behaviourAppeal.managerName ?? 'a community manager'}, who decides it by ${user.behaviourAppeal.decideBy ? formatDate(user.behaviourAppeal.decideBy) : 'their deadline'}. You can still decide it here.`
+                : ''}
+            {' '}Look at both sides - their orders, the other party's record, any proof - then decide. Your decision answers the appeal.
+          </span>
+        </div>
+      )}
+      {user.needsReview && (
+        <p className="notice notice--warn" style={{ margin: 0 }}>
+          {user.behaviourAppeal && user.warnings.length === 0 ? 'Waiting for your decision on their appeal.' : 'Over a limit and waiting for your decision.'}
+        </p>
+      )}
+      {(user.needsReview || user.warnings.length > 0 || Boolean(user.tradeOverride)) && (
+        <div className="stack" style={{ gap: 8 }}>
+          <span className="card__title">What happens next</span>
+          <div role="radiogroup" aria-label="What happens next" className="stack" style={{ gap: 6 }}>
+            {BEHAVIOUR_DECISIONS.map((option) => (
+              <label key={option} className="row" style={{ gap: 8, alignItems: 'flex-start' }}>
+                <input type="radio" name="behaviour-decision" checked={decision === option} onChange={() => setDecision(option)} />
+                <span>
+                  <strong>{DECISION_LABELS[option].label}</strong>
+                  <span className="field__hint" style={{ display: 'block' }}>{DECISION_LABELS[option].hint}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <label className="field">
+            <span>{decision === 'none' ? 'Note for the team (optional)' : 'Note to them (required, they are sent it)'}</span>
+            <textarea rows={3} value={note} maxLength={500} onChange={(event) => setNote(event.target.value)}
+              placeholder={decision === 'none' ? 'Why no action' : 'What happened and what they must do'} />
+          </label>
+          {error && <p className="notice notice--error" style={{ margin: 0 }}>{error}</p>}
+          <button className="btn" style={{ justifySelf: 'start' }} disabled={busy || needsNote} onClick={() => void save()}>
+            {busy ? <><Spinner size={14} label="Saving" /> Save decision</> : 'Save decision'}
+          </button>
+        </div>
       )}
     </div>
   );

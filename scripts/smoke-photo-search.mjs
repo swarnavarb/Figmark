@@ -285,7 +285,8 @@ await check('a different photo of the same thing, with a caption that names noth
 
   // The poster's own listing is a fair guess even when the colours say little.
   forgetCatalogue();
-  const unlike = await store.upload(picture(640, 480, (x, y) => (Math.floor((x + y) * 6) % 2 ? [40, 170, 60] : [230, 210, 40]), 80), 'image/jpeg');
+  // A real photo, so it is read as holding products: a flat drawing is offered nothing.
+  const unlike = await store.upload(new Uint8Array(readFileSync(new URL('../test-fixtures/scan/clark-kent.jpg', import.meta.url))), 'image/jpeg');
   const own = (await photoSalesRoute(req({ body: { url: unlike.url, about: 'How is this?', by: template.sellerId } }), ctx)).jsonBody;
   assert.ok(own.probable.some((listing) => listing.sellerId === template.sellerId), 'the poster lists it, so it may be this');
   assert.ok(own.probable.filter((listing) => listing.chance < 0.2).length <= 3, 'only a few on that alone');
@@ -305,7 +306,8 @@ await check('several photos are answered in one request, in order, and an answer
   // Its fingerprint was stored on it by the first look, so no instance reads its photo again.
   assert.match(listed.photos[0].imageHash ?? '', /^v2:[0-9a-f]{16}:[0-9a-f]{64}:[0-9a-f]{28}(:[0-9a-f]{16}){3}:[0-9a-f]{12}:[0-9a-f]{16}:[0-9a-f]{106}$/);
   forgetCatalogue();
-  const other = await store.upload(picture(640, 480, (x, y) => (Math.floor((x + y) * 6) % 2 ? [40, 170, 60] : [230, 210, 40]), 80), 'image/jpeg');
+  // A real photo: the words with a drawn picture are not read for products.
+  const other = await store.upload(new Uint8Array(readFileSync(new URL('../test-fixtures/scan/poison-ivy-boxed.jpg', import.meta.url))), 'image/jpeg');
   const response = await photoSalesRoute(req({ body: { photos: [
     { url: listed.photos[0].url },
     { url: 'https://example.com/haul.jpg' },
@@ -322,6 +324,48 @@ await check('several photos are answered in one request, in order, and an answer
   assert.deepEqual(again.items, answers[0].items);
   assert.equal((await photoSalesRoute(req({ body: { photos: [] } }), ctx)).status, 400);
   assert.equal((await photoSalesRoute(req({ body: { photos: Array(11).fill({ url: other.url }) } }), ctx)).status, 400);
+});
+
+await check('a medal card posted by a shop is not taken for the shop\'s item, even one shown on another medal card', async () => {
+  const repository = await getRepository();
+  const store = await getPhotoStore();
+  const template = (await repository.listListings({}))[0];
+  const card = (name) => new Uint8Array(readFileSync(new URL(`../test-fixtures/kind/${name}`, import.meta.url)));
+  // Every medal card has the same layout: the fingerprint reads two of them as one photo recoloured.
+  const listed = await store.upload(card('medal-card-silver.jpg'), 'image/jpeg');
+  const posted = await store.upload(card('medal-card-gold.jpg'), 'image/jpeg');
+  const now = new Date().toISOString();
+  await repository.createListing({ ...template, id: 'lst_medal_lookalike', title: 'Action figures mixed', createdAt: now, updatedAt: now,
+    privateFor: null, expiresAt: null, unlisted: false, soldCount: 0, status: 'active',
+    photos: [{ blobName: listed.blobName, url: listed.url, imageHash: null, isPrimary: true }] });
+  const body = (await photoSalesRoute(req({ body: { url: posted.url, about: 'I finished 1st on the Action figures leaderboard', by: template.sellerId } }), ctx)).jsonBody;
+  assert.equal(body.noDna, true, JSON.stringify({ own: body.own, items: body.items?.length }));
+  assert.deepEqual(body.own ?? [], []);
+  // The listing's own picture is still its own.
+  const same = (await photoSalesRoute(req({ body: { url: listed.url } }), ctx)).jsonBody;
+  assert.ok(same.items.some((item) => item.listings.some((listing) => listing.id === 'lst_medal_lookalike')));
+});
+
+await check('a medal card under its own words is a card for certain: never a doubt, and only staff can turn it on', async () => {
+  const { loginRoute } = await import(new URL('functions/auth-routes.js', dist));
+  const { listPhotoDna } = await import(new URL('photo-dna-gate.js', dist));
+  const signIn = async (identifier) => {
+    const answer = await loginRoute(req({ body: { identifier, password: fixtures.DEMO_PASSWORD } }), ctx);
+    assert.equal(answer.status, 200, JSON.stringify(answer.jsonBody));
+    return { id: answer.jsonBody.user.id, headers: { authorization: `Bearer ${answer.jsonBody.token}` } };
+  };
+  const [poster, staff] = [await signIn('meera@figmark.in'), await signIn(fixtures.DEMO_EMAIL)];
+  const bytes = new Uint8Array(readFileSync(new URL('../test-fixtures/kind/medal-card-gold.jpg', import.meta.url)));
+  const photo = await (await getPhotoStore()).upload(bytes, 'image/jpeg', poster.id);
+  const about = '🥈 I finished 2nd on the Trading cards leaderboard on Figmark in November 2026!';
+  const ask = (who) => photoSalesRoute(req({ headers: who.headers, body: { url: photo.url, about, by: poster.id } }), ctx);
+  const seen = (await ask(poster)).jsonBody;
+  assert.equal(seen.noDna, true);
+  assert.equal(seen.card, true);
+  assert.equal(seen.canAdd, false, 'its poster is not offered Add Product DNA');
+  assert.equal((await ask(staff)).jsonBody.canAdd, true, 'staff still are');
+  const record = (await listPhotoDna(await getRepository())).find((entry) => photo.url.includes(entry.blobName));
+  assert.equal(record?.state, 'card', 'never doubted, so never in the staff queue');
 });
 
 await check('photos from anywhere else are not looked at', async () => {

@@ -1,18 +1,29 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AREA_NAMES, DID_YOU_KNOW, FIGGY, PRO_TOOLS, hourName, PRIVATE_ANSWER, TOOL_LABELS, answerOffline, autoPick, coachBrief, isPrivateQuestion,
-  type CoachAnswer, type CoachItem, type CoachPlan, type CoachSignals, type CoachTip, type CoachTool,
+  type CoachAnswer, type CoachFixKind, type CoachItem, type CoachPlan, type CoachSignals, type CoachTip, type CoachTool, type ReplyKind,
 } from '@shared/coach';
 import type { StoreAccess } from '@shared/stores';
 import type { OwnResults } from '@shared/coach-log';
-import { api } from '../api';
+import { api, type AppNotification } from '../api';
 import { askCoachAi, warmCoachAi, type ChatTurn } from '../coachAi';
 import { formatMoney } from '../format';
 import { Icon, type IconName } from './Icon';
-import { ProBadge, useProLocked } from './Billing';
+import { PrimeBadge, ProBadge, usePrime, useProLocked } from './Billing';
 import { shopBadge, useShareSheet, type ShareSpec } from './ShareKit';
 import { Modal } from './ui';
+import { NeedsAttention } from './NeedsAttention';
+import { FeeDueCard, FeeDueLine, useFeeDue } from './FeeDueCard';
+import type { FeesView } from '../api';
+import {
+  AttentionView, CoachPulse, PrimeChip, PrimeLocked, jumpToShopTabs, useAttention, useUpdates, type AttentionRow,
+} from './CoachHub';
+import type { PrimeStatus } from '@shared/prime';
+import {
+  BriefSwitch, FixPreview, GoalCard, PhotoCheck, ReplyDrafts, ShopsLikeYours, StreakChip,
+  ViewSources, WeekReport, WhatIf, WhenToPost,
+} from './CoachExtras';
 import '../styles/ShopCoach.css';
 
 /**
@@ -26,13 +37,22 @@ import '../styles/ShopCoach.css';
  * and runs on the seller's own free Puter account (coachAi.ts).
  */
 
-type View = 'today' | 'week' | 'ask';
+type View = 'attention' | 'today' | 'week' | 'ask';
 
 const HIDE_KEY = 'figmark:coach-folded';
 
+/**
+ * Whether the coach starts folded. Open the first time a shop sees it; folded
+ * on every visit after, unless the seller opened it again themselves - so the
+ * shop is not scrolled past on every visit.
+ */
 function readFlag(key: string, id: string): boolean {
   try {
-    return localStorage.getItem(`${key}:${id}`) === '1';
+    const kept = localStorage.getItem(`${key}:${id}`);
+    if (kept === '1' || kept === '0') return kept === '1';
+    if (kept === 'seen') return true;
+    localStorage.setItem(`${key}:${id}`, 'seen');
+    return false;
   } catch {
     return false;
   }
@@ -58,7 +78,7 @@ function useCoachTools(store: StoreAccess, signals: CoachSignals | null, onLeave
     return {
       kind: 'shop',
       moment: {
-        photo: shop.photoUrl, title: shop.name, detail: shop.followers ? `${shop.followers} followers` : 'Imports with Buyer Protection',
+        photo: shop.photoUrl, title: shop.name, detail: shop.followers ? `${shop.followers} ${shop.followers === 1 ? 'follower' : 'followers'}` : 'Imports with Buyer Protection',
         headline: 'Shop with us', byline: `@${shop.handle} on Figmark`,
         badge: shopBadge({ storefrontName: shop.name, photoUrl: shop.photoUrl }, shop.name),
       },
@@ -90,7 +110,8 @@ function useCoachTools(store: StoreAccess, signals: CoachSignals | null, onLeave
   };
 
   const go = (to: string) => { onLeave(); navigate(to); };
-  const tab = (name: string) => go(`${base}?tab=${name}`);
+  // The tabs sit under the coach: scroll to them, or the change happens out of sight.
+  const tab = (name: string) => { go(`${base}?tab=${name}`); jumpToShopTabs(); };
 
   const run = (tool: CoachTool, item?: CoachItem) => {
     const pro = signals?.shop.pro ?? false;
@@ -107,7 +128,7 @@ function useCoachTools(store: StoreAccess, signals: CoachSignals | null, onLeave
         return pick ? open(itemSpec(pick)) : tab('items');
       }
       case 'post': return go(`/social/c/${encodeURIComponent(store.ownerId)}`);
-      case 'live_drop': return go(pro ? `/shop/power-sale?${storeQuery}` : '/pro');
+      case 'live_drop': return go(pro ? `/shop/power-sale?${storeQuery}` : '/pro?for=powerSale');
       case 'offers': return tab('offers');
       case 'loyalty': return tab('loyalty');
       case 'engage': return tab('engage');
@@ -115,8 +136,9 @@ function useCoachTools(store: StoreAccess, signals: CoachSignals | null, onLeave
       case 'refunds': return tab('refunds');
       case 'lots': {
         // Straight to what still needs filing, as the "not in a lot" chip does.
-        const unlotted = (signals?.orders?.noLot ?? 0) + (signals?.listings.importsNoLot ?? 0) > 0;
-        return go(`${base}?tab=lots${unlotted ? '&view=unlotted' : ''}`);
+        const unlotted = (signals?.orders?.noLot ?? 0) > 0;
+        go(`${base}?tab=lots${unlotted ? '&view=unlotted' : ''}`);
+        return jumpToShopTabs();
       }
       case 'routes': return tab('routes');
       case 'storefront': return tab('storefront');
@@ -125,11 +147,15 @@ function useCoachTools(store: StoreAccess, signals: CoachSignals | null, onLeave
       case 'customers': return tab('customers');
       case 'money': return tab('analytics');
       case 'calculator': return tab('calculator');
-      case 'quests': return go('/quests');
+      case 'quests': return go(`/quests?shop=${encodeURIComponent(store.ownerId)}`);
       case 'pro': return go('/pro');
       case 'learn': return go('/learn');
       case 'verify': return go('/verify');
       case 'forwarders': return go('/services/forwarder');
+      case 'reviews': return tab('customers');
+      case 'disputes': return go('/disputes');
+      case 'wants': return go('/social?view=wanted');
+      case 'goal': case 'whatif': return undefined;
     }
   };
 
@@ -163,15 +189,30 @@ function AreaMark({ area }: { area: CoachTip['area'] }) {
   );
 }
 
-function TipRow({ tip, pro, onRun }: { tip: CoachTip; pro: boolean; onRun: () => void }) {
+function TipRow({ tip, pro, onRun, onFix, onReply }: {
+  tip: CoachTip; pro: boolean; onRun: () => void;
+  /** Opens the tip's one-tap fix, with its preview. */
+  onFix?: () => void;
+  /** Opens the messages the coach wrote for this tip. */
+  onReply?: () => void;
+}) {
   return (
     <li className="shopcoach__tip">
       <AreaMark area={tip.area} />
       <div className="shopcoach__tiptext">
         <b>{tip.title}</b>
         <p>{tip.why}</p>
+        {onReply && (
+          <div className="shopcoach__tipextra">
+            <button type="button" className="linkbtn" onClick={onReply}><Icon name="message" size={12} /> Write the message</button>
+          </div>
+        )}
       </div>
-      <ToolButton tool={tip.tool} label={tip.label} pro={pro} onRun={onRun} quiet={tip.area !== 'urgent'} />
+      <div className="shopcoach__tipacts">
+        {onFix && tip.fix
+          ? <button type="button" className={`btn btn--sm shopcoach__go${tip.area !== 'urgent' ? ' btn--quiet' : ''}`} onClick={onFix}>{tip.label}</button>
+          : <ToolButton tool={tip.tool} label={tip.label} pro={pro} onRun={onRun} quiet={tip.area !== 'urgent'} />}
+      </div>
     </li>
   );
 }
@@ -238,55 +279,35 @@ const reducedMotion = () => {
 };
 
 export function ShopCoach({ store }: { store: StoreAccess }) {
-  // Start the read now; a shop without Pro is simply refused, and nothing shows it.
-  useEffect(() => { void readCoach(store.ownerId).catch(() => undefined); }, [store.ownerId]);
-  const locked = useProLocked('coach', store.ownerId);
-  if (locked === null) return null;
-  return locked ? <CoachLocked store={store} /> : <CoachCard store={store} />;
-}
-
-function CoachLocked({ store }: { store: StoreAccess }) {
-  const navigate = useNavigate();
+  const prime = usePrime(store.ownerId);
+  // Start the read now; a shop without Prime is simply refused, and nothing shows it.
+  useEffect(() => { if (prime?.open) void readCoach(store.ownerId).catch(() => undefined); }, [store.ownerId, prime?.open]);
   const [folded, setFolded] = useState(() => readFlag(HIDE_KEY, store.ownerId));
   const fold = (next: boolean) => { setFolded(next); writeFlag(HIDE_KEY, store.ownerId, next); };
-  if (folded) {
-    return (
-      <button type="button" className="shopcoach shopcoach--folded" onClick={() => fold(false)}>
-        <span className="shopcoach__mark" aria-hidden="true"><Icon name="spark" size={14} /></span>
-        <span>Shop coach and {FIGGY} - part of Pro</span>
-        <Icon name="down" size={14} />
-      </button>
-    );
-  }
+  // Platform fees sit in the coach for the owner, Prime or not: the money is theirs to see.
+  const fees = useFeeDue(store.isOwner);
+  if (prime === null) return null;
+  // Open, the coach holds what needs the shop. Shut, the shop still sees the
+  // listings Figmark sent back: they are not part of Prime.
+  if (prime.open) return <CoachCard store={store} prime={prime} folded={folded} onFold={fold} fees={fees} />;
   return (
-    <section className="shopcoach shopcoach--locked" aria-label="Shop coach, part of Pro">
-      <div className="shopcoach__head">
-        <span className="shopcoach__mark" aria-hidden="true"><Icon name="spark" size={16} /></span>
-        <div className="shopcoach__headtext">
-          <h2 className="shopcoach__title">Shop coach <ProBadge title="Part of Pro" /></h2>
-          <p>AI-powered shop assistance that helps you market and grow your shop, with simple plans and clear actions to take.</p>
-        </div>
-        <button type="button" className="iconbtn shopcoach__fold" aria-label="Fold the coach" title="Fold" onClick={() => fold(true)}>
-          <Icon name="up" size={14} />
-        </button>
-      </div>
-      <ul className="shopcoach__perks">
-        <li><Icon name="check" size={14} /> Marketing ideas and a weekly plan</li>
-        <li><Icon name="check" size={14} /> {FIGGY}, an AI chatbot that answers your questions</li>
-        <li><Icon name="check" size={14} /> A daily recommendation for your next best step, based on your shop's data</li>
-      </ul>
-      <button type="button" className="btn shopcoach__unlock" onClick={() => navigate('/pro')}>
-        <Icon name="lock" size={14} /> Unlock with Pro
-      </button>
-    </section>
+    <>
+      <NeedsAttention store={store} />
+      <PrimeLocked store={store} prime={prime} folded={folded} onFold={fold} fees={fees} />
+    </>
   );
 }
 
-function CoachCard({ store }: { store: StoreAccess }) {
+function CoachCard({ store, prime, folded, onFold: fold, fees }: {
+  store: StoreAccess; prime: PrimeStatus; folded: boolean; onFold: (next: boolean) => void;
+  /** Platform fees, the owner's only: a line on the card, the full block inside the coach. */
+  fees: FeesView | null;
+}) {
   const [data, setData] = useState<CoachData | null>(() => cachedCoach(store.ownerId));
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState<View | null>(null);
-  const [folded, setFolded] = useState(() => readFlag(HIDE_KEY, store.ownerId));
+  // The chat inside is Pro; the rest of the coach is Prime.
+  const chatLocked = useProLocked('coach', store.ownerId) === true;
   // Where the page was when the panel opened, so closing it puts the seller back there.
   const scrollAt = useRef(0);
 
@@ -310,6 +331,9 @@ function CoachCard({ store }: { store: StoreAccess }) {
   };
 
   const { run, sheet } = useCoachTools(store, data?.signals ?? null, () => setOpen(null));
+  const attention = useAttention(store, data?.signals ?? null, () => setOpen(null));
+  const updates = useUpdates();
+  const fresh = (updates ?? []).filter((entry) => !entry.read).length;
 
   /* What was on screen, so a tip's week can be measured. Never in the way:
      a record that fails to send costs nothing on screen. */
@@ -320,65 +344,119 @@ function CoachCard({ store }: { store: StoreAccess }) {
   useEffect(() => {
     if (topId && !folded) record({ seen: [topId] });
   }, [topId, folded, record]);
-  const press = (tip: CoachTip) => { record({ pressed: tip.id }); run(tip.tool, tip.item); };
-  // A coach that cannot read the shop says nothing rather than something wrong.
-  if (failed || !data) return null;
+  const navigate = useNavigate();
+  const press = (tip: CoachTip) => {
+    record({ pressed: tip.id });
+    // A tip about one thing (a dispute, a shipment, a request) opens that thing.
+    if (tip.link) { setOpen(null); navigate(tip.link); return; }
+    run(tip.tool, tip.item);
+  };
+  const reload = useCallback(() => {
+    remembered.delete(store.ownerId);
+    load();
+  }, [load, store.ownerId]);
+  // Opened from a notice (a listing fix, or Prime unlocking): straight to Needs attention.
+  const hasData = Boolean(data);
+  useEffect(() => {
+    if (!hasData) return;
+    const query = new URLSearchParams(window.location.search);
+    if (query.has('attention') || query.has('coach')) show('attention');
+    // Once, when the coach first has something to show.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasData]);
+  // A coach that cannot read the shop says nothing rather than something wrong - but fees still show.
+  if (failed || !data) return <FeeDueCard view={fees} />;
   const { plan, signals } = data;
-  const top = plan.tips[0];
-  const fold = (next: boolean) => { setFolded(next); writeFlag(HIDE_KEY, store.ownerId, next); };
+  // Urgent tips are already in Needs attention; the next step is the best of the rest.
+  const top = plan.tips.find((tip) => tip.area !== 'urgent') ?? plan.tips[0];
+  const growTips = plan.tips.filter((tip) => tip.area !== 'urgent').length;
+  const today = plan.week.find((day) => day.isToday);
+  const feeLine = <FeeDueLine view={fees} onOpen={() => show(attention.rows.length ? 'attention' : 'today')} />;
 
   return (
     <>
       {folded ? (
-        <button type="button" className="shopcoach shopcoach--folded" onClick={() => { fold(false); }}>
-          <span className="shopcoach__mark" aria-hidden="true"><Icon name="spark" size={14} /></span>
-          <span>{top ? top.title : 'Shop coach'}</span>
-          <Icon name="down" size={14} />
-        </button>
+        <section className="shopcoach shopcoach--prime shopcoach--slim" aria-label="Shop coach">
+          <button type="button" className="shopcoach__slimhead" aria-expanded="false" onClick={() => fold(false)}>
+            <span className="shopcoach__mark" aria-hidden="true"><Icon name="spark" size={13} /></span>
+            <span className="shopcoach__slimtitle">Shop coach <PrimeBadge /></span>
+            <Icon name="down" size={14} />
+          </button>
+          <CoachPulse attention={attention.rows.length} urgent={attention.urgent} tips={growTips} fresh={fresh} onOpen={show} />
+          {fees && <ul className="coachglance coachglance--solo" aria-label="Platform fees">{feeLine}</ul>}
+        </section>
       ) : (
-        <section className="shopcoach" aria-label="Shop coach">
+        <section className="shopcoach shopcoach--prime" aria-label="Shop coach">
           <div className="shopcoach__head">
             <span className="shopcoach__mark" aria-hidden="true"><Icon name="spark" size={16} /></span>
             <div className="shopcoach__headtext">
-              <h2 className="shopcoach__title">Shop coach <ProBadge title="Part of Pro" /></h2>
-              <p>{plan.headline}</p>
+              <h2 className="shopcoach__title">Shop coach <PrimeBadge /> <PrimeChip prime={prime} /></h2>
             </div>
             <button type="button" className="iconbtn shopcoach__fold" aria-label="Fold the coach" title="Fold" onClick={() => fold(true)}>
               <Icon name="up" size={14} />
             </button>
           </div>
-          {top && (
-            <div className="shopcoach__next">
-              <AreaMark area={top.area} />
-              <div className="shopcoach__tiptext">
-                <b>{top.title}</b>
-                <p>{top.why}</p>
-              </div>
-              <ToolButton tool={top.tool} label={top.label} pro={signals.shop.pro} onRun={() => press(top)} />
-            </div>
-          )}
-          <DidYouKnowStrip pro={signals.shop.pro} run={run} />
-          <div className="shopcoach__acts">
-            <button type="button" className="shopcoach__act" onClick={() => show('today')}>
-              <Icon name="check" size={14} /><span>{plan.tips.length > 1 ? `All ${plan.tips.length} tips` : 'Full plan'}</span>
-            </button>
-            <button type="button" className="shopcoach__act" onClick={() => show('week')}>
-              <Icon name="bell" size={14} /><span>Post by {hourName(plan.bestTime.postHour)}</span>
+          <CoachPulse attention={attention.rows.length} urgent={attention.urgent} tips={growTips} fresh={fresh} onOpen={show} />
+          <ul className="coachglance" aria-label="Your shop at a glance">
+            {feeLine}
+            <GlanceRow icon="bell" tone={attention.urgent ? 'hot' : attention.rows.length ? 'warm' : 'calm'} label="Attention"
+              value={attention.rows[0]
+                ? `${attention.rows[0].title}${attention.rows.length > 1 ? ` · +${attention.rows.length - 1}` : ''}`
+                : 'All clear'}
+              onOpen={() => show('attention')} />
+            {top && (
+              <GlanceRow icon="rising" tone="tips" label="Next" value={top.title} onOpen={() => show('today')}
+                action={<ToolButton tool={top.tool} label={top.label} pro={signals.shop.pro} onRun={() => press(top)} quiet />} />
+            )}
+            <GlanceRow icon="megaphone" tone="time" label="Today"
+              value={`${today ? today.title : 'Post something new'} · ${hourName(plan.bestTime.postHour)}`}
+              onOpen={() => show('week')} />
+            <GlanceRow icon="heart" tone={plan.health >= 75 ? 'calm' : plan.health >= 45 ? 'warm' : 'hot'} label="Health"
+              value={`${plan.health}/100 · ${plan.health >= 75 ? 'in good shape' : plan.health >= 45 ? 'a few basics to fix' : 'basics missing'}`}
+              onOpen={() => show('today')} />
+          </ul>
+          <DidYouKnowStrip pro={signals.shop.pro} run={run} compact />
+          <div className="shopcoach__openrow">
+            <button type="button" className="btn shopcoach__open" onClick={() => show(attention.rows.length ? 'attention' : 'today')}>
+              Open shop coach <Icon name="right" size={14} />
             </button>
             <button type="button" className="shopcoach__act" onClick={() => show('ask')}>
               <Icon name="message" size={14} /><span>Ask {FIGGY}</span>
+              {chatLocked && <span className="shopcoach__seglock" title="Part of Pro"><Icon name="lock" size={12} /></span>}
             </button>
           </div>
         </section>
       )}
       {open && (
-        <Modal title="Shop coach" layout="panel" onClose={close} badge={<ProBadge title="Part of Pro" />}>
+        <Modal title="Shop coach" layout="panel" onClose={close} badge={<PrimeBadge />}>
           <CoachPanel store={store} signals={signals} plan={plan} results={data.results} guides={data.learned?.guides ?? {}}
-            view={open} onView={show} run={run} press={press} record={record} />
+            view={open} onView={show} run={run} press={press} record={record} chatLocked={chatLocked} onReload={reload}
+            attentionRows={attention.rows} updates={updates} onLeave={() => setOpen(null)}
+            fees={store.isOwner ? <FeeDueCard view={fees} /> : null} />
         </Modal>
       )}
+      {attention.dialog}
       {sheet}
     </>
+  );
+}
+
+/** One line of the card's summary: what it is, where it stands, a tap into the panel. */
+function GlanceRow({ icon, tone, label, value, onOpen, action }: {
+  icon: IconName; tone: string; label: string; value: string; onOpen: () => void;
+  /** A way to do it right here, beside the row: the next step's own button. */
+  action?: ReactNode;
+}) {
+  return (
+    <li className={`coachglance__item coachglance__item--${tone}`}>
+      <button type="button" className="coachglance__row" onClick={onOpen} aria-label={`${label}: ${value}`}>
+        <span className="coachglance__icon" aria-hidden="true"><Icon name={icon} size={12} /></span>
+        <small>{label}</small>
+        <b>{value}</b>
+        {!action && <Icon name="right" size={12} />}
+      </button>
+      {action}
+    </li>
   );
 }
 
@@ -388,9 +466,14 @@ function CoachCard({ store }: { store: StoreAccess }) {
  * pressing anything.
  */
 /** How long each "Did you know?" tip stays before the next one. */
-const DYK_MS = 8_000;
+const DYK_MS = 14_000;
 
-function DidYouKnowStrip({ pro, run }: { pro: boolean; run: (tool: CoachTool) => void }) {
+function DidYouKnowStrip({ pro, run, compact = false }: {
+  pro: boolean; run: (tool: CoachTool) => void;
+  /** On the card: one line until tapped open, so it costs a line, not a box. */
+  compact?: boolean;
+}) {
+  const [wide, setWide] = useState(!compact);
   const total = DID_YOU_KNOW.length;
   const [at, setAt] = useState(() => Math.floor(Date.now() / 86_400_000) % total);
   const [dir, setDir] = useState<'next' | 'prev' | null>(null);
@@ -429,6 +512,26 @@ function DidYouKnowStrip({ pro, run }: { pro: boolean; run: (tool: CoachTool) =>
     return () => window.clearTimeout(timer);
   }, [running, at]);
 
+  const clock = (
+    <span key={`clock-${at}`} className="shopcoach__dykclock" aria-hidden="true"
+      style={{ animationDuration: `${DYK_MS}ms`, animationPlayState: running ? 'running' : 'paused' }} />
+  );
+  if (!wide) {
+    return (
+      <section ref={box} className="shopcoach__dyk shopcoach__dykrow" aria-label="Did you know?"
+        onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}>
+        <button type="button" className="shopcoach__dykline" aria-expanded="false" onClick={() => { setWide(true); setByHand(true); }}>
+          <span className="shopcoach__dykmark" aria-hidden="true"><Icon name="spark" size={11} /></span>
+          <span key={at} className={`shopcoach__dyklinetext${dir ? ` shopcoach__dyktext--${dir}` : ''}`}>
+            <b>Did you know?</b> {tip.text}
+          </span>
+          <span className="shopcoach__dykfold" aria-hidden="true"><Icon name="down" size={13} /></span>
+        </button>
+        {clock}
+      </section>
+    );
+  }
+
   return (
     <section ref={box} className="shopcoach__dyk" aria-label="Did you know?" aria-roledescription="carousel"
       onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}
@@ -444,20 +547,21 @@ function DidYouKnowStrip({ pro, run }: { pro: boolean; run: (tool: CoachTool) =>
           </button>
         )}
       </div>
-      <div className="shopcoach__dyknav">
+      {compact
+        ? <button type="button" className="shopcoach__dykfold" aria-label="Fold the tip" aria-expanded="true" title="Fold" onClick={() => setWide(false)}><Icon name="up" size={13} /></button>
+        : <span aria-hidden="true" />}
+      <div className="shopcoach__dyknav" aria-label={`Tip ${at + 1} of ${total}`}>
         <button type="button" aria-label="Previous tip" onClick={() => step(-1)}><Icon name="left" size={14} /></button>
-        <span aria-label={`Tip ${at + 1} of ${total}`}>{at + 1}/{total}</span>
-        <button type="button" aria-label="Next tip" onClick={() => step(1)}><Icon name="right" size={14} /></button>
         <button type="button" aria-label={paused ? 'Play tips' : 'Pause tips'} title={paused ? 'Play' : 'Pause'}
           aria-pressed={paused} onClick={() => setPaused(!paused)}>
           <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" fill="currentColor">
             {paused ? <path d="M3 1.6v8.8L10.2 6Z" /> : <><rect x="2.4" y="1.8" width="2.4" height="8.4" rx="0.8" /><rect x="7.2" y="1.8" width="2.4" height="8.4" rx="0.8" /></>}
           </svg>
         </button>
+        <button type="button" aria-label="Next tip" onClick={() => step(1)}><Icon name="right" size={14} /></button>
       </div>
       {/* Time until the next tip, as a thin line along the bottom. */}
-      <span key={`clock-${at}`} className="shopcoach__dykclock" aria-hidden="true"
-        style={{ animationDuration: `${DYK_MS}ms`, animationPlayState: running ? 'running' : 'paused' }} />
+      {clock}
     </section>
   );
 }
@@ -507,7 +611,7 @@ function HealthScore({ health, tone }: { health: number; tone: 'good' | 'fair' |
   );
 }
 
-function CoachPanel({ store, signals, plan, results, guides, view, onView, run, press, record }: {
+function CoachPanel({ store, signals, plan, results, guides, view, onView, run, press, record, chatLocked, attentionRows, updates, onLeave, onReload, fees = null }: {
   store: StoreAccess;
   signals: CoachSignals;
   plan: CoachPlan;
@@ -518,31 +622,97 @@ function CoachPanel({ store, signals, plan, results, guides, view, onView, run, 
   run: (tool: CoachTool, item?: CoachItem) => void;
   press: (tip: CoachTip) => void;
   record: (body: { seen?: string[] }) => void;
+  chatLocked: boolean;
+  attentionRows: AttentionRow[];
+  updates: AppNotification[] | null;
+  /** Close the panel before going elsewhere. */
+  onLeave: () => void;
+  /** Read the coach again, after a fix or a change of settings. */
+  onReload: () => void;
+  /** Platform fees due: the full block, at the top of every tab but the chat. */
+  fees?: ReactNode;
 }) {
   const pro = signals.shop.pro;
+  // A fix's preview or a tip's messages, open at the top of the panel.
+  const [action, setAction] = useState<{ fix: CoachFixKind } | { reply: ReplyKind } | null>(null);
+  const toolsLocked = useProLocked('coach', store.ownerId) === true;
+  // A sheet belongs to the tab it was opened on.
+  useEffect(() => setAction(null), [view]);
+  const top = useRef<HTMLDivElement>(null);
+  const openAction = (next: { fix: CoachFixKind } | { reply: ReplyKind }) => {
+    setAction(next);
+    requestAnimationFrame(() => top.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+  };
+  const tipRow = (tip: CoachTip) => (
+    <TipRow key={tip.id} tip={tip} pro={pro} onRun={() => press(tip)}
+      onFix={tip.fix ? () => openAction({ fix: tip.fix! }) : undefined}
+      onReply={tip.reply ? () => openAction({ reply: tip.reply! }) : undefined} />
+  );
+  const sheet = action && (
+    'fix' in action
+      ? <FixPreview key={action.fix} kind={action.fix} store={store} signals={signals} onClose={() => setAction(null)} onDone={onReload} />
+      : <ReplyDrafts key={action.reply} kind={action.reply} signals={signals} onClose={() => setAction(null)} />
+  );
   const tipIds = plan.tips.map((tip) => tip.id).join(',');
   useEffect(() => {
     if (view === 'today' && tipIds) record({ seen: tipIds.split(',') });
   }, [view, tipIds, record]);
   const tone = plan.health >= 75 ? 'good' : plan.health >= 45 ? 'fair' : 'low';
+  // Urgent jobs live in Needs attention, with their own buttons; Today is for growing.
+  const growth = plan.tips.filter((tip) => tip.area !== 'urgent');
+  const urgentTips = plan.tips.length - growth.length;
   return (
-    <div className={`shopcoach__panel shopcoach__panel--${view}`}>
+    <div ref={top} className={`shopcoach__panel shopcoach__panel--${view}`}>
       <div className="seg shopcoach__seg" role="tablist" aria-label="Coach">
-        {([['today', 'Today'], ['week', 'This week'], ['ask', `Ask ${FIGGY}`]] as const).map(([id, label]) => (
+        {([['attention', 'Needs attention'], ['today', 'Today'], ['week', 'This week'], ['ask', `Ask ${FIGGY}`]] as const).map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? 'is-on' : ''}
-            onClick={() => onView(id)}>{label}</button>
+            onClick={() => onView(id)}>
+            {label}
+            {id === 'attention' && attentionRows.length > 0 && <span className="shopcoach__segcount">{attentionRows.length}</span>}
+            {id === 'ask' && chatLocked && <span className="shopcoach__seglock" title="Part of Pro"><Icon name="lock" size={12} /></span>}
+          </button>
         ))}
       </div>
 
+      {view !== 'ask' && fees && <div className="shopcoach__fees">{fees}</div>}
+      {view !== 'ask' && sheet}
+
+      {view === 'attention' && (
+        <>
+          <AttentionView rows={attentionRows} updates={updates} onLeave={onLeave}
+            onAction={(action) => openAction('fix' in action ? { fix: action.fix } : { reply: action.reply })} />
+          {results && <Results results={results} />}
+          <DidYouKnowStrip pro={pro} run={run} />
+        </>
+      )}
+
       {view === 'today' && (
         <>
+          <WhenToPost plan={plan} aside={<StreakChip prefs={signals.prefs} />} />
           <HealthScore health={plan.health} tone={tone} />
-          {plan.tips.length > 0 ? (
-            <ul className="shopcoach__tips">
-              {plan.tips.map((tip) => <TipRow key={tip.id} tip={tip} pro={pro} onRun={() => press(tip)} />)}
-            </ul>
-          ) : <p className="shopcoach__empty">Nothing to fix. Follow the weekly plan.</p>}
-          {results && <Results results={results} />}
+          <WeekReport signals={signals} health={plan.health} />
+          <GoalCard store={store} signals={signals} onSaved={onReload} />
+          <ViewSources signals={signals} />
+          <PhotoCheck signals={signals} />
+          <section className="coachx__group" aria-label="What to do">
+            <h3 className="coachx__kicker">What to do <span>best first</span></h3>
+            {urgentTips > 0 && (
+              <button type="button" className="coachx__urgent" onClick={() => onView('attention')}>
+                <Icon name="bell" size={13} /> {urgentTips === 1 ? '1 urgent job is' : `${urgentTips} urgent jobs are`} in Needs attention
+                <Icon name="right" size={13} />
+              </button>
+            )}
+            {growth.length > 0 ? (
+              <ul className="shopcoach__tips">
+                {growth.map(tipRow)}
+              </ul>
+            ) : <p className="shopcoach__empty">Nothing to fix. Follow the weekly plan.</p>}
+          </section>
+          <section className="coachx__group" aria-label="Tools">
+            <h3 className="coachx__kicker">Tools</h3>
+            <WhatIf signals={signals} locked={toolsLocked} />
+            <ShopsLikeYours store={store} locked={toolsLocked} />
+          </section>
         </>
       )}
 
@@ -556,6 +726,7 @@ function CoachPanel({ store, signals, plan, results, guides, view, onView, run, 
             </div>
           </div>
           {signals.timing.sample >= 1 && <HourBars hours={signals.timing.hours} peak={plan.bestTime.peakHour} />}
+          <BriefSwitch store={store} signals={signals} plan={plan} onSaved={onReload} />
           <ol className="shopcoach__week">
             {plan.week.map((day) => (
               <li key={day.day} className={day.isToday ? 'is-today' : ''}>
@@ -574,7 +745,22 @@ function CoachPanel({ store, signals, plan, results, guides, view, onView, run, 
         </>
       )}
 
-      {view === 'ask' && <CoachChat store={store} signals={signals} plan={plan} guides={guides} run={run} />}
+      {view === 'ask' && (chatLocked ? <ChatLocked /> : <CoachChat store={store} signals={signals} plan={plan} guides={guides} run={run} />)}
+    </div>
+  );
+}
+
+/** Ask Figgy without Pro: what it is, and the way in. The rest of the coach stays open. */
+function ChatLocked() {
+  const navigate = useNavigate();
+  return (
+    <div className="shopcoach__chatlock">
+      <span className="shopcoach__mark" aria-hidden="true"><Icon name="message" size={18} /></span>
+      <b>Ask {FIGGY} <ProBadge title="Part of Pro" /></b>
+      <p>An AI chat that knows your shop. Ask how to list, price, ship or market anything, and get an answer about your own listings and orders.</p>
+      <button type="button" className="btn shopcoach__unlock" onClick={() => navigate('/pro')}>
+        <Icon name="lock" size={14} /> Unlock with Pro
+      </button>
     </div>
   );
 }

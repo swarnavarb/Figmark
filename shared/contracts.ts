@@ -57,6 +57,16 @@ export interface AuthUser {
   /** Set while platform fees are overdue: the account's shop and stores are hidden until paid. */
   feeLock?: { since: string; overdueMinor: number } | null;
   cancelFlag?: CancelFlag | null;
+  /** Buying or selling an operator has paused, with the reason they gave. */
+  tradePause?: {
+    buy: boolean; sell: boolean; reason: string; appealedAt?: string | null;
+    /** Who is reviewing the appeal: 'Figmark', or the community manager's name. */
+    appealWith?: string | null;
+    /** Whether their next appeal is the free one. */
+    freeAppeal?: boolean;
+  } | null;
+  /** Warning signs over a limit (by label), and when this account appealed them; null when none stand. */
+  standing?: { warnings: string[]; appealedAt: string | null; appealWith?: string | null; freeAppeal?: boolean } | null;
   /** Whether sign-in asks this account for an authenticator code. */
   mfaEnabled: boolean;
   /**

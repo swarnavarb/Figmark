@@ -31,7 +31,7 @@ if (process.argv.includes('--fixtures')) {
 
 const { healthRoute } = await import(new URL('health.js', apiRoot));
 const {
-  loginRoute, logoutRoute, logoutAllRoute, meRoute, signupRoute, usernameAvailableRoute, resetStartRoute, resetConfirmRoute, deleteMeRoute,
+  loginRoute, logoutRoute, logoutAllRoute, meRoute, signupRoute, usernameAvailableRoute, resetStartRoute, resetConfirmRoute, deleteMeRoute, changePasswordRoute,
   mfaSetupRoute, mfaEnableRoute, mfaDisableRoute,
 } = await import(new URL('auth-routes.js', apiRoot));
 const {
@@ -41,19 +41,20 @@ const {
 } = await import(new URL('verify-routes.js', apiRoot));
 const {
   feedRoute, listingDetailRoute, createListingRoute, toggleLikeRoute, bumpListingRoute,
-  addCommentRoute, reactToCommentRoute, toggleFollowRoute, createOrderRoute, detectPiecesRoute, myActivityRoute, myListingsRoute, forwardersRoute,
+  addCommentRoute, reactToCommentRoute, toggleFollowRoute, createOrderRoute, setCheckoutQuantityRoute, detectPiecesRoute, myActivityRoute, myListingsRoute, attentionRoute, forwardersRoute,
   editListingRoute, deleteListingRoute, similarListingsRoute, photoSearchRoute, photoSalesRoute, affiliateLinkRoute, openShortLinkRoute, mySavedRoute,
 } = await import(new URL('catalog-routes.js', apiRoot));
 const { myAffiliateRoute, markAffiliatePaidRoute } = await import(new URL('affiliate-routes.js', apiRoot));
 const { restockAlertRoute } = await import(new URL('stock-alert-routes.js', apiRoot));
+const { listShopBansRoute, setShopBanRoute } = await import(new URL('ban-routes.js', apiRoot));
 const {
   logShareRoute, myInviteRoute, openInviteRoute, growthRoute, growthClaimRoute,
 } = await import(new URL('share-routes.js', apiRoot));
 const { ogRoute, ogCardRoute, linkPreviewRoute } = await import(new URL('og-routes.js', apiRoot));
 const {
   myLotsRoute, createLotRoute, lotContentsRoute, assignToLotRoute,
-  advanceStageRoute, setTrackingRoute, updateLotDetailsRoute, orderTrackingRoute,
-  lotsBoardRoute, lotBoardRoute, setCheckpointRoute, setCheckpointsRoute, paymentReminderRoute,
+  setTrackingRoute, updateLotDetailsRoute, orderTrackingRoute,
+  lotBoardRoute, deleteLotRoute, setCheckpointRoute, setCheckpointsRoute, paymentReminderRoute,
   setCrewRoute,
 } = await import(new URL('fulfilment-routes.js', apiRoot));
 const { suggestPeopleRoute, addOrderPhotoRoute, updateOrderPhotoRoute } = await import(new URL('crew-routes.js', apiRoot));
@@ -63,10 +64,10 @@ const { answerOrdersRoute, batchListingsRoute, listDraftsRoute, saveDraftRoute, 
   await import(new URL('seller-desk-routes.js', apiRoot));
 const { makeTrackLinkRoute, publicTrackingRoute } = await import(new URL('public-track-routes.js', apiRoot));
 const {
-  socialFeedRoute, channelsRoute, channelThreadRoute, createPostRoute, myPostsRoute, personPostsRoute,
+  channelsRoute, channelThreadRoute, createPostRoute, myPostsRoute, personPostsRoute,
   listForumsRoute, createForumRoute, readPostRoute, reactRoute, reactorsRoute,
   addPostCommentRoute, likeCommentRoute, deletePostCommentRoute, sharePostRoute, voteRoute,
-  removePostRoute, trendingRoute, homeRoute, followingRoute, shareableRoute, pinPostRoute, editPostRoute, acceptAnswerRoute, joinForumRoute, socialSearchRoute,
+  removePostRoute, trendingRoute, followingRoute, shareableRoute, pinPostRoute, editPostRoute, acceptAnswerRoute, joinForumRoute, socialSearchRoute,
   forumMembersRoute, moderateForumRoute, shopFeedRoute, followsRoute, discoverRoute, homeNewRoute,
   enterContestRoute, guessPriceRoute, judgeRoute, myRewardsRoute, shopGamesRoute, joinSpreadRoute, shopSpreadRoute, allSpreadsRoute,
 } = await import(new URL('social-routes.js', apiRoot));
@@ -78,10 +79,10 @@ const { inboxRoute, threadRoute, sendMessageRoute, publicProfileRoute, setUserna
   blockedListRoute, unblockRoute, uploadChatPhotoRoute, chatPhotoRoute, deleteMessageRoute, discardChatPhotoRoute } =
   await import(new URL('message-routes.js', apiRoot));
 const {
-  payRoute, confirmRoute, reviewRoute, unboxingRoute, orderStateRoute, checkoutRoute,
-  claimPaymentRoute, settleClaimRoute, rejectOrderRoute, closeOrderRoute, payMoreRoute, refundCreditRoute,
-  acceptOrderRoute, cancelOrderRoute, discardCheckoutRoute, requestReversalDetailsRoute, confirmReversalDetailsRoute,
-  submitReversalRoute, ackReversalRoute, raiseDisputeRoute, bookOrderRoute,
+  payRoute, confirmRoute, notReceivedRoute, reviewRoute, unboxingRoute, orderStateRoute, checkoutRoute,
+  claimPaymentRoute, holdForPaymentRoute, settleClaimRoute, rejectOrderRoute, closeOrderRoute, payMoreRoute, refundCreditRoute,
+  cancelOrderRoute, freedSpotsRoute, slipRefundRoute, discardCheckoutRoute, requestReversalDetailsRoute, confirmReversalDetailsRoute,
+  submitReversalRoute, ackReversalRoute, raiseDisputeRoute,
   ackCreditRefundRoute, applyCreditRoute, holdCreditRoute, startRefundRoute, offerMoreCreditRoute, chooseOfferRefundRoute, myRefundsRoute, pendingReviewsRoute, flagDisputeRoute, myDisputesRoute,
 } = await import(new URL('order-routes.js', apiRoot));
 const {
@@ -89,34 +90,38 @@ const {
 } = await import(new URL('want-routes.js', apiRoot));
 const {
   dnaViewRoute, dnaOfListingRoute, dnaOfPostRoute, dnaOfWantRoute, dnaTrendingRoute, dnaSearchRoute,
-  dnaReviewRoute, dnaFixRoute, dnaMergeRoute, dnaManageRoute, dnaSplitRoute, dnaFollowRoute, dnaWantRoute,
+  dnaReviewRoute, dnaFixRoute, dnaMergeRoute, dnaDeleteRoute, dnaManageRoute, dnaSplitRoute, dnaFollowRoute, dnaWantRoute,
 } = await import(new URL('dna-routes.js', apiRoot));
 const {
   dnaCheckRoute, dnaFocusRoute, dnaConfirmRoute, dnaVoteRoute, dnaReportsRoute, dnaReportResolveRoute, dnaRenameRoute, dnaAskRoute,
+  photoDnaListRoute, photoDnaDecideRoute, photoDnaAddRoute,
 } = await import(new URL('dna-check-routes.js', apiRoot));
 const { pushKeyRoute, pushSubscribeRoute, pushUnsubscribeRoute, pushTestRoute } =
   await import(new URL('push-routes.js', apiRoot));
 const { deviceReportRoute, deviceFiguresRoute } = await import(new URL('device-routes.js', apiRoot));
 const { opsOverviewRoute } = await import(new URL('overview-routes.js', apiRoot));
+const {
+  opsActionCentreRoute, opsInboxRoute, opsInboxReadRoute, opsUserHistoryRoute, opsUserChatsRoute, opsUserChatRoute,
+} = await import(new URL('action-centre-routes.js', apiRoot));
 const { notificationsRoute, notificationsReadRoute, notificationSettingsRoute, notificationSettingsSaveRoute } =
   await import(new URL('notification-routes.js', apiRoot));
-const { preOrderReadRoute, preOrderPledgeRoute, preOrderEditRoute, preOrderDecideRoute } =
+const { preOrderWaitlistRoute, preOrderEditRoute, preOrderDecideRoute, myWaitlistRoute, waitlistRequestsRoute } =
   await import(new URL('preorder-routes.js', apiRoot));
 const {
   powerSalesRoute, powerSaleCreateRoute, powerSaleReadRoute, powerSaleStopRoute,
 } = await import(new URL('power-sale-routes.js', apiRoot));
 const { fillingLotsRoute, dropsRoute, dropRoute, remindRoute } = await import(new URL('showcase-routes.js', apiRoot));
 const { insightsRoute, interestRoute, marketRoute } = await import(new URL('insight-routes.js', apiRoot));
-const { coachRoute, coachEventsRoute, coachAnswerRoute, coachChatRoute, opsCoachRoute } = await import(new URL('coach-routes.js', apiRoot));
+const { coachRoute, coachEventsRoute, coachAnswerRoute, coachChatRoute, opsCoachRoute, coachPrefsRoute, coachBenchRoute } = await import(new URL('coach-routes.js', apiRoot));
 const { aiScanRoute } = await import(new URL('ai-routes.js', apiRoot));
 const {
-  searchShopsRoute, shopsByTagRoute, similarShopsRoute, shopsForYouRoute, shopTagsRoute, tagInsightsRoute,
+  searchShopsRoute, shopsByTagRoute, shopsForYouRoute, shopTagsRoute, tagInsightsRoute,
 } = await import(new URL('shop-tag-routes.js', apiRoot));
 const {
   listProfitTemplatesRoute, saveProfitTemplateRoute, deleteProfitTemplateRoute,
   listSavedCalcsRoute, saveSavedCalcRoute, deleteSavedCalcRoute,
 } = await import(new URL('profit-routes.js', apiRoot));
-const { costsRoute, saveCostSheetRoute, saveOrderCostsRoute, saveOrderCostsBatchRoute, deepRoute, salesReportRoute, nudgeRoute } = await import(new URL('pro-routes.js', apiRoot));
+const { costsRoute, saveCostSheetRoute, saveOrderCostsBatchRoute, deepRoute, salesReportRoute, nudgeRoute } = await import(new URL('pro-routes.js', apiRoot));
 const { customersRoute, customerRoute, messageGroupRoute, dataOverviewRoute } = await import(new URL('customer-routes.js', apiRoot));
 const {
   listRoutesRoute, stepDaysRoute, saveRouteRoute, deleteRouteRoute, applyRouteRoute, closeLotRoute,
@@ -128,12 +133,11 @@ const {
   uploadRoute, discardUploadRoute, photoRoute, assignOrderToLotRoute,
 } = await import(new URL('template-routes.js', apiRoot));
 const {
-  servicesHubRoute, serviceDirectoryRoute, offerServiceRoute,
-  consignmentsRoute, distributionRoute, distributionDetailRoute,
+  servicesHubRoute, serviceDirectoryRoute, consignmentsRoute, distributionRoute, distributionDetailRoute,
 } = await import(new URL('service-routes.js', apiRoot));
 const {
   myServicesRoute, myServiceStoresRoute, storeInsightsRoute, serviceSearchRoute, applyStoreRoute, storeConsoleRoute, saveStoreRoute, storeTeamRoute, storeWorkRoute,
-  respondLotRoute, artistActRoute, storePageRoute, opsDemoStoresRoute, devDemoStoreRoute, lotForwarderOptionsRoute, bookForwarderRoute,
+  respondLotRoute, artistActRoute, storePageRoute, opsDemoStoresRoute, lotForwarderOptionsRoute, bookForwarderRoute,
   orderServicesRoute, setInsuranceRoute, commissionRoute, commissionActRoute, crewLotRoute, opsStoresRoute, opsReviewRoute,
 } = await import(new URL('store-routes.js', apiRoot));
 const {
@@ -148,13 +152,13 @@ const {
 const {
   openDisputeRoute, readDisputeRoute, replyDisputeRoute, offerDisputeRoute,
   acceptDisputeRoute, withdrawDisputeRoute, escalateDisputeRoute,
-  decideDisputeRoute, agreeDisputeRoute, releaseDisputeRoute, raiseSubjectDisputeRoute,
-  communityCasesRoute, communityAvailabilityRoute, communityManagersRoute, communityNoticesRoute, communityStandingRoute, communityTeamRoute,
+  decideDisputeRoute, agreeDisputeRoute, closeOrderDisputeRoute, takeDownDisputeRoute, releaseDisputeRoute, raiseSubjectDisputeRoute,
+  communityCasesRoute, decideAppealRoute, communityAvailabilityRoute, communityManagersRoute, communityNoticesRoute, communityStandingRoute, communityTeamRoute,
 } = await import(new URL('dispute-routes.js', apiRoot));
 const {
   adminUsersRoute, adminUserDetailRoute, adminSuspendRoute, adminDeleteUserRoute,
   adminDeleteResourceRoute, adminPhotoScanRoute, adminPhotoCleanupRoute, adminManagerRoute, adminRightsRoute, adminEmailUsageRoute, adminDisputesRoute,
-  adminReassignRoute, adminActionsRoute, adminDecideActionRoute, adminLedgerRoute, adminAuditRoute, adminReviewsRoute,
+  adminReassignRoute, adminActionsRoute, adminDecideActionRoute, adminLedgerRoute, adminAuditRoute, adminReviewsRoute, adminBehaviourReviewsRoute, adminBehaviourReviewRoute,
 } = await import(new URL('admin-routes.js', apiRoot));
 const {
   questMeRoute, questCheckInRoute, questClaimRoute, questRevealRoute, questRepairRoute, collectorRoute,
@@ -167,14 +171,14 @@ const {
   collectionRemoveRoute, collectionGroupsRoute,
 } = await import(new URL('collection-routes.js', apiRoot));
 const { learnRoute, opsLearnRoute, opsLearnSaveRoute, opsLearnResetRoute } = await import(new URL('learn-routes.js', apiRoot));
-const { settingsRoute, opsSettingsRoute, opsSettingsSaveRoute } = await import(new URL('settings-routes.js', apiRoot));
+const { opsSettingsRoute, opsSettingsSaveRoute } = await import(new URL('settings-routes.js', apiRoot));
 const {
   pricingRoute, myFeesRoute, payFeesRoute, myProRoute, proStatusRoute, buyProRoute, checkVoucherRoute, redeemVoucherRoute, startTrialRoute,
   listGivenRoute, giveRoute, receivedGiftsRoute, answerGiftRoute, myStoreCreditRoute,
   opsPricingRoute, opsSavePricingRoute, opsVouchersRoute, opsMakeVouchersRoute, opsToggleVoucherRoute, opsEditVoucherRoute, opsGrantProRoute,
   opsFeesRoute, opsRefreshFeesRoute, opsWaiveFeesRoute,
 } = await import(new URL('billing-routes.js', apiRoot));
-const { myCancelsRoute, cancelAppealRoute, opsCancelsRoute, opsCancelDecideRoute } = await import(new URL('cancel-routes.js', apiRoot));
+const { cancelAppealRoute, behaviourAppealRoute, opsCancelsRoute, opsCancelDecideRoute } = await import(new URL('cancel-routes.js', apiRoot));
 const {
   shopLoyaltyRoute, myLoyaltyRoute, myCardsRoute, saveCardRoute, deleteCardRoute, shopRewardsRoute, useRewardRoute, pickAtCheckoutRoute,
 } = await import(new URL('loyalty-routes.js', apiRoot));
@@ -182,7 +186,7 @@ const {
   routeWordsRoute, opsRouteLibraryRoute, opsRouteSamplesSaveRoute, opsRouteWordsSaveRoute, opsRouteCommonSaveRoute, opsRouteButtonsSaveRoute,
 } = await import(new URL('route-admin-routes.js', apiRoot));
 const {
-  reportCreateRoute, reportMineRoute, opsReportsRoute, opsReportResolveRoute,
+  reportCreateRoute, opsReportsRoute, opsReportResolveRoute, opsPhotoLearningRoute, opsPhotoCorrectRoute, opsPhotoFineRoute, opsListingFixRoute,
 } = await import(new URL('report-routes.js', apiRoot));
 
 /**
@@ -190,6 +194,10 @@ const {
  * Mirrors the routes registered with app.http() in the API.
  */
 const { exportMineRoute, clientErrorRoute } = await import(new URL('account-routes.js', apiRoot));
+const {
+  addressesRoute, oneAddressRoute, defaultAddressRoute, orderShipToRoute, shopPlacesRoute, opsPlacesRoute, addressCheckRoute,
+  addressAskRoute, shipToRequestRoute, shipToDecideRoute,
+} = await import(new URL('shipping-routes.js', apiRoot));
 const { bootstrapRoute } = await import(new URL('bootstrap-routes.js', apiRoot));
 
 const routes = [
@@ -199,6 +207,7 @@ const routes = [
   ['POST', '/api/auth/reset/start', resetStartRoute],
   ['POST', '/api/auth/reset/confirm', resetConfirmRoute],
   ['POST', '/api/me/delete', deleteMeRoute],
+  ['POST', '/api/me/password', changePasswordRoute],
   ['GET', '/api/me/export', exportMineRoute],
   ['GET', '/api/bootstrap', bootstrapRoute],
   ['POST', '/api/client-errors', clientErrorRoute],
@@ -224,11 +233,15 @@ const routes = [
   ['GET', '/api/feed', feedRoute],
   ['GET', '/api/forwarders', forwardersRoute],
   ['GET', '/api/me/activity', myActivityRoute],
+  ['GET', '/api/me/attention', attentionRoute],
   ['GET', '/api/me/listings', myListingsRoute],
   ['GET', '/api/me/saved', mySavedRoute],
   ['GET', '/api/me/blocked', blockedListRoute],
   ['POST', '/api/me/blocked/:id/unblock', unblockRoute],
+  ['GET', '/api/me/shop-bans', listShopBansRoute],
+  ['POST', '/api/me/shop-bans', setShopBanRoute],
   ['POST', '/api/orders', createOrderRoute],
+  ['POST', '/api/orders/:id/quantity', setCheckoutQuantityRoute],
   ['POST', '/api/pieces/detect', detectPiecesRoute],
   ['POST', '/api/listings', createListingRoute],
   ['GET', '/api/listings/:id', listingDetailRoute],
@@ -255,9 +268,9 @@ const routes = [
   ['POST', '/api/listings/:id/comments', addCommentRoute],
   ['POST', '/api/listings/:id/comments/:commentId/react', reactToCommentRoute],
   ['POST', '/api/sellers/:id/follow', toggleFollowRoute],
-  ['GET', '/api/me/lots/board', lotsBoardRoute],
   ['GET', '/api/me/lots', myLotsRoute],
   ['GET', '/api/lots/:id/board', lotBoardRoute],
+  ['POST', '/api/lots/:id/delete', deleteLotRoute],
   ['POST', '/api/orders/payment-reminder', paymentReminderRoute],
   ['POST', '/api/orders/checkpoints', setCheckpointsRoute],
   ['POST', '/api/orders/:id/checkpoint', setCheckpointRoute],
@@ -267,7 +280,6 @@ const routes = [
   ['POST', '/api/lots', createLotRoute],
   ['GET', '/api/lots/:id/contents', lotContentsRoute],
   ['POST', '/api/lots/:id/assign', assignToLotRoute],
-  ['POST', '/api/lots/:id/stage', advanceStageRoute],
   ['POST', '/api/lots/:id/tracking', setTrackingRoute],
   ['POST', '/api/lots/:id/details', updateLotDetailsRoute],
   ['GET', '/api/orders/:id', orderTrackingRoute],
@@ -284,7 +296,6 @@ const routes = [
   ['POST', '/api/me/storefront/orders', orderStatusRoute],
   ['GET', '/api/shops/:id/pulse', shopPulseRoute],
   ['POST', '/api/me/storefront/managers', updateManagersRoute],
-  ['GET', '/api/social/feed', socialFeedRoute],
   ['GET', '/api/me/posts', myPostsRoute],
   ['GET', '/api/users/:id/posts', personPostsRoute],
   ['GET', '/api/social/channels', channelsRoute],
@@ -304,7 +315,6 @@ const routes = [
   ['GET', '/api/users/:id/follows', followsRoute],
   ['GET', '/api/social/search', socialSearchRoute],
   ['GET', '/api/social/trending', trendingRoute],
-  ['GET', '/api/social/home', homeRoute],
   ['GET', '/api/social/following', followingRoute],
   ['GET', '/api/social/home/new', homeNewRoute],
   ['POST', '/api/social/posts/:channel/:id/save', savePostRoute],
@@ -362,17 +372,19 @@ const routes = [
   ['POST', '/api/orders/:id/flag-dispute', flagDisputeRoute],
   ['POST', '/api/me/purchases/pay', payMoreRoute],
   ['POST', '/api/orders/:id/claim-payment', claimPaymentRoute],
+  ['POST', '/api/orders/:id/hold', holdForPaymentRoute],
   ['POST', '/api/orders/:id/settle-claim', settleClaimRoute],
   ['POST', '/api/orders/:id/reject', rejectOrderRoute],
   ['POST', '/api/orders/:id/close', closeOrderRoute],
   ['POST', '/api/orders/:id/confirm', confirmRoute],
+  ['POST', '/api/orders/:id/not-received', notReceivedRoute],
   ['POST', '/api/orders/:id/dispute', openDisputeRoute],
   ['POST', '/api/orders/:id/review', reviewRoute],
   ['PUT', '/api/orders/:id/review', reviewRoute],
   ['POST', '/api/orders/:id/unboxing', unboxingRoute],
-  ['POST', '/api/orders/:id/book', bookOrderRoute],
-  ['POST', '/api/orders/:id/accept', acceptOrderRoute],
   ['POST', '/api/orders/:id/cancel', cancelOrderRoute],
+  ['GET', '/api/orders/:id/freed-spots', freedSpotsRoute],
+  ['POST', '/api/orders/:id/slip-refund', slipRefundRoute],
   ['POST', '/api/orders/:id/discard', discardCheckoutRoute],
   ['POST', '/api/orders/:id/reversal/request-details', requestReversalDetailsRoute],
   ['POST', '/api/orders/:id/reversal/confirm-details', confirmReversalDetailsRoute],
@@ -389,9 +401,12 @@ const routes = [
   ['POST', '/api/disputes/:id/escalate', escalateDisputeRoute],
   ['POST', '/api/disputes/:id/decide', decideDisputeRoute],
   ['POST', '/api/disputes/:id/agree', agreeDisputeRoute],
+  ['POST', '/api/disputes/:id/close-order', closeOrderDisputeRoute],
+  ['POST', '/api/disputes/:id/take-down', takeDownDisputeRoute],
   ['POST', '/api/disputes/:id/release', releaseDisputeRoute],
   ['POST', '/api/disputes', raiseSubjectDisputeRoute],
   ['GET', '/api/community/cases', communityCasesRoute],
+  ['POST', '/api/community/appeals/:id/decide', decideAppealRoute],
   ['POST', '/api/community/availability', communityAvailabilityRoute],
   ['GET', '/api/community/managers', communityManagersRoute],
   ['GET', '/api/community/notices', communityNoticesRoute],
@@ -412,7 +427,6 @@ const routes = [
   ['GET', '/api/ops/learn', opsLearnRoute],
   ['POST', '/api/ops/learn/save', opsLearnSaveRoute],
   ['POST', '/api/ops/learn/reset', opsLearnResetRoute],
-  ['GET', '/api/settings', settingsRoute],
   ['GET', '/api/ops/settings', opsSettingsRoute],
   ['POST', '/api/ops/settings/save', opsSettingsSaveRoute],
   ['GET', '/api/route-words', routeWordsRoute],
@@ -422,8 +436,11 @@ const routes = [
   ['POST', '/api/ops/route-common/save', opsRouteCommonSaveRoute],
   ['POST', '/api/ops/route-buttons/save', opsRouteButtonsSaveRoute],
   ['POST', '/api/reports', reportCreateRoute],
-  ['GET', '/api/reports/mine', reportMineRoute],
   ['GET', '/api/ops/reports', opsReportsRoute],
+  ['GET', '/api/ops/photo-learning', opsPhotoLearningRoute],
+  ['POST', '/api/ops/photo-cases/:listingId/correct', opsPhotoCorrectRoute],
+  ['POST', '/api/ops/photo-cases/:listingId/fine', opsPhotoFineRoute],
+  ['POST', '/api/ops/listings/:id/fix', opsListingFixRoute],
   ['POST', '/api/ops/reports/:id/resolve', opsReportResolveRoute],
   ['GET', '/api/me/collection', myCollectionRoute],
   ['POST', '/api/me/collection/add', collectionAddRoute],
@@ -446,8 +463,21 @@ const routes = [
   ['POST', '/api/ops/actions/:id/decide', adminDecideActionRoute],
   ['GET', '/api/ops/ledger', adminLedgerRoute],
   ['GET', '/api/ops/reviews', adminReviewsRoute],
+  ['GET', '/api/ops/behaviour-reviews', adminBehaviourReviewsRoute],
+  ['POST', '/api/ops/users/:id/behaviour-review', adminBehaviourReviewRoute],
   ['GET', '/api/pricing', pricingRoute],
   ['GET', '/api/me/fees', myFeesRoute],
+  ['GET', '/api/me/addresses', addressesRoute],
+  ['POST', '/api/me/addresses', addressesRoute],
+  ['PUT', '/api/me/addresses/:addressId', oneAddressRoute],
+  ['DELETE', '/api/me/addresses/:addressId', oneAddressRoute],
+  ['POST', '/api/me/addresses/:addressId/default', defaultAddressRoute],
+  ['POST', '/api/orders/:id/ship-to', orderShipToRoute],
+  ['POST', '/api/orders/:id/address-check', addressCheckRoute],
+  ['POST', '/api/orders/:id/ship-to/request', shipToRequestRoute],
+  ['POST', '/api/orders/:id/ship-to/decide', shipToDecideRoute],
+  ['GET', '/api/me/insights/places', shopPlacesRoute],
+  ['GET', '/api/ops/places', opsPlacesRoute],
   ['POST', '/api/me/fees/pay', payFeesRoute],
   ['GET', '/api/me/pro', myProRoute],
   ['GET', '/api/pro/status', proStatusRoute],
@@ -470,8 +500,9 @@ const routes = [
   ['GET', '/api/ops/fees', opsFeesRoute],
   ['POST', '/api/ops/fees/:id/refresh', opsRefreshFeesRoute],
   ['POST', '/api/ops/fees/:id/waive', opsWaiveFeesRoute],
-  ['GET', '/api/me/cancels', myCancelsRoute],
   ['POST', '/api/me/cancels/appeal', cancelAppealRoute],
+  ['POST', '/api/me/behaviour/appeal', behaviourAppealRoute],
+  ['GET', '/api/me/behaviour/appeal', behaviourAppealRoute],
   ['GET', '/api/ops/cancels', opsCancelsRoute],
   ['POST', '/api/ops/cancels/:id/decide', opsCancelDecideRoute],
   ['GET', '/api/loyalty/shop/:id', shopLoyaltyRoute],
@@ -486,6 +517,7 @@ const routes = [
   ['GET', '/api/dna/view/:id', dnaViewRoute],
   ['POST', '/api/dna/view/:id/reviews', dnaReviewRoute],
   ['POST', '/api/dna/view/:id/merge', dnaMergeRoute],
+  ['POST', '/api/dna/view/:id/delete', dnaDeleteRoute],
   ['GET', '/api/dna/view/:id/manage', dnaManageRoute],
   ['POST', '/api/dna/view/:id/split', dnaSplitRoute],
   ['POST', '/api/dna/view/:id/rename', dnaRenameRoute],
@@ -496,6 +528,9 @@ const routes = [
   ['POST', '/api/dna/vote', dnaVoteRoute],
   ['GET', '/api/ops/dna-reports', dnaReportsRoute],
   ['POST', '/api/ops/dna-reports/:id/resolve', dnaReportResolveRoute],
+  ['GET', '/api/ops/photo-dna', photoDnaListRoute],
+  ['POST', '/api/dna/photo/add', photoDnaAddRoute],
+  ['POST', '/api/ops/photo-dna/decide', photoDnaDecideRoute],
   ['POST', '/api/dna/view/:id/follow', dnaFollowRoute],
   ['POST', '/api/dna/view/:id/want', dnaWantRoute],
   ['GET', '/api/dna/of/listing/:id', dnaOfListingRoute],
@@ -515,13 +550,14 @@ const routes = [
   ['POST', '/api/me/coach/events', coachEventsRoute],
   ['POST', '/api/me/coach/answer', coachAnswerRoute],
   ['POST', '/api/me/coach/chat', coachChatRoute],
+  ['POST', '/api/me/coach/prefs', coachPrefsRoute],
+  ['GET', '/api/me/coach/bench', coachBenchRoute],
   ['POST', '/api/ai/scan', aiScanRoute],
   ['GET', '/api/ops/coach', opsCoachRoute],
   ['GET', '/api/me/interest', interestRoute],
   ['GET', '/api/me/market', marketRoute],
   ['GET', '/api/shops/search', searchShopsRoute],
   ['GET', '/api/shops/for-you', shopsForYouRoute],
-  ['GET', '/api/shops/:id/similar', similarShopsRoute],
   ['GET', '/api/shops/:id/tags', shopTagsRoute],
   ['GET', '/api/shop-tags/:slug', shopsByTagRoute],
   ['GET', '/api/me/tag-insights', tagInsightsRoute],
@@ -533,7 +569,6 @@ const routes = [
   ['POST', '/api/me/calcs/:id/delete', deleteSavedCalcRoute],
   ['GET', '/api/me/costs', costsRoute],
   ['POST', '/api/me/listings/:id/cost-sheet', saveCostSheetRoute],
-  ['POST', '/api/me/orders/:id/costs', saveOrderCostsRoute],
   ['POST', '/api/me/order-costs', saveOrderCostsBatchRoute],
   ['GET', '/api/me/deep', deepRoute],
   ['GET', '/api/me/sales-report', salesReportRoute],
@@ -541,6 +576,7 @@ const routes = [
   ['GET', '/api/me/customers', customersRoute],
   ['POST', '/api/me/customers/message', messageGroupRoute],
   ['GET', '/api/me/customers/:buyerId', customerRoute],
+  ['POST', '/api/me/customers/:buyerId/address-ask', addressAskRoute],
   ['GET', '/api/me/data/overview', dataOverviewRoute],
   ['GET', '/api/routes', listRoutesRoute],
   ['GET', '/api/step-days', stepDaysRoute],
@@ -581,7 +617,6 @@ const routes = [
   ['POST', '/api/service-stores/:kind/:ownerId/team', storeTeamRoute],
   ['GET', '/api/service-stores/:kind/:ownerId/work', storeWorkRoute],
   ['POST', '/api/ops/demo-stores', opsDemoStoresRoute],
-  ['POST', '/api/dev/demo-store', devDemoStoreRoute],
   ['GET', '/api/service-store/:kind/:slug', storePageRoute],
   ['POST', '/api/service-store/:kind/:ownerId/requests', submitRequestRoute],
   ['GET', '/api/service-store/:kind/:ownerId/channel', channelRoute],
@@ -607,7 +642,6 @@ const routes = [
   ['POST', '/api/orders/:id/commission/act', commissionActRoute],
   ['GET', '/api/ops/stores', opsStoresRoute],
   ['POST', '/api/ops/stores/:kind/:ownerId/review', opsReviewRoute],
-  ['POST', '/api/me/service', offerServiceRoute],
   ['GET', '/api/me/service/consignments', consignmentsRoute],
   ['GET', '/api/me/service/distribution', distributionRoute],
   ['GET', '/api/me/service/distribution/:id', distributionDetailRoute],
@@ -621,8 +655,9 @@ const routes = [
   ['GET', '/api/showcase/drops', dropsRoute],
   ['GET', '/api/showcase/drops/:sellerId/:id', dropRoute],
   ['POST', '/api/showcase/drops/:sellerId/:id/remind', remindRoute],
-  ['GET', '/api/listings/:id/preorder', preOrderReadRoute],
-  ['POST', '/api/listings/:id/pledge', preOrderPledgeRoute],
+  ['POST', '/api/listings/:id/waitlist', preOrderWaitlistRoute],
+  ['GET', '/api/me/waitlist', myWaitlistRoute],
+  ['GET', '/api/me/waitlist-requests', waitlistRequestsRoute],
   ['POST', '/api/listings/:id/preorder/edit', preOrderEditRoute],
   ['POST', '/api/listings/:id/preorder/decide', preOrderDecideRoute],
   ['GET', '/api/notifications', notificationsRoute],
@@ -636,6 +671,12 @@ const routes = [
   ['POST', '/api/me/device', deviceReportRoute],
   ['GET', '/api/ops/devices', deviceFiguresRoute],
   ['GET', '/api/ops/overview', opsOverviewRoute],
+  ['GET', '/api/ops/action-centre', opsActionCentreRoute],
+  ['GET', '/api/ops/inbox', opsInboxRoute],
+  ['POST', '/api/ops/inbox/read', opsInboxReadRoute],
+  ['GET', '/api/ops/users/:id/history', opsUserHistoryRoute],
+  ['GET', '/api/ops/users/:id/chats', opsUserChatsRoute],
+  ['GET', '/api/ops/users/:id/chats/:thread', opsUserChatRoute],
   ['GET', '/api/users/:id/reviews', tradeReviewsRoute],
   ['GET', '/api/users/:id/credit', creditRoute],
   ['GET', '/api/users/:id/page-reviews', pageReviewsRoute],

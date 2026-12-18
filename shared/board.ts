@@ -84,3 +84,29 @@ export function tally(orders: readonly Order[]): LotTally {
 export function countOf(tallied: LotTally, checkpoint: OrderCheckpoint): CheckpointCount {
   return tallied.counts.find((entry) => entry.checkpoint === checkpoint)!;
 }
+
+/** How a lot card says items have reached a checkpoint: "2/3 dispatched", "All dispatched". */
+export const CHECKPOINT_CARD_WORDS: Record<OrderCheckpoint, string> = {
+  china_received: 'at origin',
+  china_packed: 'packed at origin',
+  india_received: 'received',
+  ready_to_dispatch: 'ready',
+  packed: 'packed',
+  dispatched: 'dispatched',
+  delivered: 'delivered',
+};
+
+/**
+ * The furthest checkpoint any item in the lot has passed, with how many have.
+ *
+ * A lot card used to chart "packed at origin" alone, so a lot whose items were
+ * packed and sent on at the destination - a route that never ticks the origin
+ * button - read 0/2 packed for ever. Null while nothing has been ticked.
+ */
+export function furthestStep(tallied: Pick<LotTally, 'counts'>): CheckpointCount | null {
+  for (let i = tallied.counts.length - 1; i >= 0; i -= 1) {
+    const entry = tallied.counts[i]!;
+    if (entry.done > 0) return entry;
+  }
+  return null;
+}

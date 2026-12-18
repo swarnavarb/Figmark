@@ -1,14 +1,15 @@
 import { repriceBasket } from '../offers.js';
 import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
-import { AWAITING_LOT_ID, DIRECT_LOT_ID, asBuyerSees, inLot, isDirect, lotIsDone, lotPhase } from '../../../shared/fulfilment.js';
+import { AWAITING_LOT_ID, DIRECT_LOT_ID, LOT_CLOSED_MESSAGE, asBuyerSees, inLot, isDirect, lotIsDone, lotPhase } from '../../../shared/fulfilment.js';
 import type { Listing, Lot, Order, StageEvent, User } from '../../../shared/models.js';
-import { repriceCheckout, unavailableReason } from './placement.js';
+import { acceptedPlace, preOrderBlock, repriceCheckout, unavailableReason } from './placement.js';
 import {
-  BUILT_IN_ROUTE, coarseStage, currentStepOf, learnedStepDays, lotNo, lotNumberFrom, lotRefOf, itemStepOn, lotEndIndex, lotOffset, normaliseSteps, routeJoinsLot, routeOf, sameSteps, stepForStage, stepId, type LotRoute, type StageIcon, type StepAssignee, type StepSide, type StepTrigger, type TrackingRoute, ticksOf
+  BUILT_IN_ROUTE, coarseStage, currentStepOf, learnedStepDays, lotNo, lotNumberFrom, lotRefOf, lotTag, itemStepOn, lotEndIndex, lotOffset, normaliseSteps, renderStepText, routeJoinsLot, routeOf, sameSteps, stepForStage, stepId, type LotRoute, type StageIcon, type StepAssignee, type StepSide, type StepTrigger, type TrackingRoute, ticksOf
 } from '../../../shared/routes.js';
-import { NOT_ACCEPTED_MESSAGE, actionsFor, awaitingAcceptance, isCancelledLike, isStopped, travellingStatus } from '../../../shared/orders.js';
-import { methodOf, orderMoney } from '../../../shared/payments.js';
+import { actionsFor, isCancelledLike, isStopped, travellingStatus } from '../../../shared/orders.js';
+import { isMultiple, methodOf, orderMoney } from '../../../shared/payments.js';
+import { lineCount, orderLines } from '../../../shared/pieces.js';
 import { AuthError, getAuthService } from '../auth/index.js';
 import { forwarderWorks } from '../service-access.js';
 import { getRepository } from '../data/index.js';
@@ -345,7 +346,7 @@ async function addItems(request: HttpRequest, _context: InvocationContext) {
   if (added.length > 0) {
     await notifyBuyers(repository, added, ({ items, shop }) => ({
       kind: 'lot_moved',
-      title: `${shop} put ${items} in ${lot.name}`,
+      title: `${shop} put ${items} in ${lotTag(lot.name)}`,
       body: `It travels with the lot now: ${route.name}.`,
     }), { except: lot.sellerId, track: lot.id });
     // Offers that count items in the same lot may have just been earned.
@@ -450,6 +451,13 @@ async function stepLot(request: HttpRequest, _context: InvocationContext) {
     return error(409, 'lot_done', 'Every item in this lot has been delivered, so the lot no longer moves. Move a single item from its order instead.');
   }
   if (target === from) return json(200, { lot, ordersUpdated: 0 });
+  /* A lot sets off only once it is shut: until then orders can still join,
+     and a box that is on its way cannot take another piece. Closing it is
+     its own press (POST /lots/{id}/close), so the seller decides when the
+     box is full rather than finding out it was shut by a move. */
+  if (target > from && from < lotOffset(route) && lot.status !== 'filled') {
+    return error(409, 'lot_open', LOT_OPEN);
+  }
   /* The crate stops where it is unpacked. From there each item goes to its own
      buyer - dispatched and delivered one at a time - and the lot closes
      itself once the last of them has arrived. */
@@ -540,11 +548,25 @@ async function stepLot(request: HttpRequest, _context: InvocationContext) {
   // The notification the whole product is really for: twenty people paid for
   // one shipment weeks ago and have no way of knowing it cleared customs
   // unless somebody tells them.
-  await notifyBuyers(repository, live, ({ items, shop }) => ({
+  /* Back a step is a step taken back, and says so: told as "Lot: <earlier
+     step>" it read like news of progress, and the buyer never learnt that
+     what they were told before had been undone. */
+  const vars = { origin: lot.originCountry, destination: lot.destinationCountry };
+  const backFrom = target < from ? route.steps[from]?.name : undefined;
+  await notifyBuyers(repository, live, ({ items, shop }) => (backFrom ? {
     kind: 'lot_moved',
-    title: `${capital(items)} from ${shop}: ${step.name}`,
-    body: `Travelling with ${lot.name}. Tap to see where it is.`,
-  }), { except: lot.sellerId, notBefore: event.undoUntil, undoId: event.undoId, track: lot.id });
+    title: `${shop} took back a step on ${items}`,
+    body: `${renderStepText(backFrom, vars)} - taken back. It is at ${renderStepText(step.name, vars)} again.`,
+  } : {
+    kind: 'lot_moved',
+    title: `${capital(items)} from ${shop}: ${renderStepText(step.name, vars)}`,
+    body: `Travelling with ${lotTag(lot.name)}. Tap to see where it is.`,
+  }), {
+    except: lot.sellerId, notBefore: event.undoUntil, undoId: event.undoId,
+    /* Progress folds into one row per lot, the latest step on top; a step
+       taken back is a row of its own, so it never hides the news before it. */
+    ...(backFrom ? {} : { track: lot.id }),
+  });
 
   return json(200, {
     lot: updated,
@@ -782,8 +804,11 @@ async function applyRoute(request: HttpRequest, _context: InvocationContext) {
   return json(200, { lotsUpdated, lotsFailed, ordersUpdated });
 }
 
+/** Said when a lot still taking orders is asked to move. */
+export const LOT_OPEN = 'Close this lot before moving it. Once it is closed no more orders can join, and it can set off.';
+
 /** Said wherever a lot shut to new orders is offered one. */
-export const LOT_CLOSED = 'This lot is closed to new orders. Reopen it, or pick a lot that is still filling.';
+export const LOT_CLOSED = LOT_CLOSED_MESSAGE;
 
 /**
  * POST /api/lots/{id}/close - shut a lot to new orders, or open it again.
@@ -798,7 +823,7 @@ async function closeLot(request: HttpRequest, _context: InvocationContext) {
   if (!id) return error(400, 'invalid_request', 'A lot id is required.');
   const { lot, userId } = await ownedLot(request, id);
 
-  let body: { closed?: boolean };
+  let body: { closed?: boolean; undoOf?: string };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -810,9 +835,55 @@ async function closeLot(request: HttpRequest, _context: InvocationContext) {
   if (!closed && currentStepOf(lot) >= lotOffset(route)) {
     return error(409, 'lot_moving', 'This lot has already set off, so it cannot take new orders again.');
   }
-  if ((lot.status === 'filled') === closed) return json(200, { lot });
 
   const repository = await getRepository();
+  /* Taking back a close made in the last three minutes: open again, with the
+     close gone from the history and its notices withdrawn - its buyers were
+     never told, so as far as they know it never shut. */
+  /* Reopened while the close can still be taken back: its buyers never heard
+     it closed, so telling them it reopened would be news of nothing. The
+     close is simply taken back. */
+  const pendingClose = !closed && !body.undoOf && lot.status === 'filled'
+    ? [...lot.stageHistory].reverse().find((event) => event.closedLot)
+    : undefined;
+  if (pendingClose?.undoId && canUndo(lot.stageHistory, pendingClose.undoId)) body.undoOf = pendingClose.undoId;
+  /* Taking back a reopen made in the last three minutes: shut again, with the
+     reopen gone from the history and its notices withdrawn before anyone read
+     them. */
+  if (body.undoOf && closed) {
+    const undoId = body.undoOf;
+    if (lot.status === 'filled' || !canUndo(lot.stageHistory, undoId)
+      || !lot.stageHistory.some((event) => event.undoId === undoId && event.reopenedLot)) {
+      return error(409, 'undo_expired', UNDO_EXPIRED);
+    }
+    const orders = await repository.listOrdersForLot(lot.id);
+    const restored = await repository.updateLot({
+      ...lot,
+      status: 'filled',
+      stageHistory: withoutUndo(lot.stageHistory, undoId),
+      updatedAt: new Date().toISOString(),
+    });
+    await withdrawNotices(repository, orders.map((order) => order.buyerId), undoId);
+    return json(200, { lot: restored, undone: true });
+  }
+  if (body.undoOf) {
+    const undoId = body.undoOf;
+    if ( lot.status !== 'filled' || !canUndo(lot.stageHistory, undoId)
+      || !lot.stageHistory.some((event) => event.undoId === undoId && event.closedLot)) {
+      return error(409, 'undo_expired', UNDO_EXPIRED);
+    }
+    const orders = await repository.listOrdersForLot(lot.id);
+    const restored = await repository.updateLot({
+      ...lot,
+      status: 'open',
+      stageHistory: withoutUndo(lot.stageHistory, undoId),
+      updatedAt: new Date().toISOString(),
+    });
+    await withdrawNotices(repository, orders.map((order) => order.buyerId), undoId);
+    return json(200, { lot: restored, undone: true });
+  }
+  if ((lot.status === 'filled') === closed) return json(200, { lot });
+
   const now = new Date().toISOString();
   const said = closed ? 'Lot closed – prepping for dispatch.' : 'Lot reopened for orders.';
   const event: StageEvent = {
@@ -822,11 +893,17 @@ async function closeLot(request: HttpRequest, _context: InvocationContext) {
     kind: 'note',
     note: said,
     recordedBy: userId,
+    // Either is news its buyers are told, so either can be taken back like a move.
+    ...undoTag(now),
+    ...(closed ? { closedLot: true } : { reopenedLot: true }),
   };
+  /* Lot news either way: every buyer in it reads the close, or the reopen,
+     on their own order's tracking - a box that shut and opened again is
+     something they were waiting on. */
   const updated = await repository.updateLot({
     ...lot,
     status: closed ? 'filled' : 'open',
-    stageHistory: [...lot.stageHistory, event],
+    ...tellLot(lot, event),
     updatedAt: now,
   });
   const orders = (await repository.listOrdersForLot(lot.id))
@@ -835,10 +912,19 @@ async function closeLot(request: HttpRequest, _context: InvocationContext) {
     await notifyBuyers(repository, orders, ({ items, shop }) => ({
       kind: 'lot_moved',
       title: `${capital(items)} from ${shop}: ${said.replace(/\.$/, '')}`,
-      body: `Travelling with ${lot.name}.`,
-    }), { except: lot.sellerId, track: lot.id });
+      body: `Travelling with ${lotTag(lot.name)}.`,
+    }), { except: lot.sellerId, track: lot.id, notBefore: event.undoUntil, undoId: event.undoId });
+  } else {
+    await notifyBuyers(repository, orders, ({ items, shop }) => ({
+      kind: 'lot_moved',
+      title: `${capital(items)} from ${shop}: lot reopened`,
+      body: `${lotTag(lot.name)} is taking a few more orders before it closes again. Nothing has left yet.`,
+    }), { except: lot.sellerId, track: lot.id, notBefore: event.undoUntil, undoId: event.undoId });
   }
-  return json(200, { lot: updated });
+  return json(200, {
+    lot: updated,
+    ...(event.undoId ? { undo: { id: event.undoId, until: event.undoUntil } } : {}),
+  });
 }
 
 /* ── Notes, and one item that travels differently ──────────────────────── */
@@ -1011,9 +1097,6 @@ async function stepItem(request: HttpRequest, _context: InvocationContext) {
   };
 
   const last = Boolean(route) && target === route!.steps.length - 1;
-  if (moving && last && awaitingAcceptance(order)) {
-    return error(409, 'not_accepted', NOT_ACCEPTED_MESSAGE);
-  }
   if (moving && isStopped(order.status)) {
     return error(409, 'order_stopped', 'That order was called off or refunded, so it no longer moves along the route.');
   }
@@ -1044,7 +1127,7 @@ async function stepItem(request: HttpRequest, _context: InvocationContext) {
   }
   const wasDelivered = order.status === 'delivered';
   let updated = await repository.updateOrder(next);
-  if (delivered) updated = await afterDelivered(updated, repository, userId);
+  if (delivered) updated = await afterDelivered(updated, repository, userId, event.undoId && event.undoUntil ? { notBefore: event.undoUntil, undoId: event.undoId } : undefined);
   // Only arriving, or being taken back, can finish or reopen the lot.
   if (moving && (updated.status === 'delivered') !== wasDelivered) await syncLotDelivery(updated, repository);
 
@@ -1054,11 +1137,22 @@ async function stepItem(request: HttpRequest, _context: InvocationContext) {
   }
 
   // A delivery already sent its own notice, with what to do next.
-  if (!delivered) await notifyBuyers(repository, [order], ({ items, shop }) => ({
+  // Back a step is a step taken back, and says so - see stepLot.
+  const vars = lot ? { origin: lot.originCountry, destination: lot.destinationCountry } : {};
+  const backFrom = moving && route && target < here ? route.steps[here]?.name : undefined;
+  if (!delivered) await notifyBuyers(repository, [order], ({ items, shop }) => (backFrom ? {
     kind: 'lot_moved',
-    title: moving && route ? `${capital(items)} from ${shop}: ${route.steps[target]!.name}` : `${shop} posted an update on ${items}`,
+    title: `${shop} took back a step on ${items}`,
+    body: note ?? `${renderStepText(backFrom, vars)} - taken back. It is at ${renderStepText(route!.steps[target]!.name, vars)} again.`,
+  } : {
+    kind: 'lot_moved',
+    title: moving && route ? `${capital(items)} from ${shop}: ${renderStepText(route.steps[target]!.name, vars)}` : `${shop} posted an update on ${items}`,
     body: note ?? 'It moved on. Tap to see where it is.',
-  }), { except: order.sellerId, notBefore: event.undoUntil, undoId: event.undoId, track: order.lotId ?? order.id });
+  }), {
+    except: order.sellerId, notBefore: event.undoUntil, undoId: event.undoId,
+    // A take-back is a row of its own: folded in, it hid the progress before it.
+    ...(backFrom ? {} : { track: order.lotId ?? order.id }),
+  });
 
   return json(200, {
     order: updated,
@@ -1121,7 +1215,8 @@ async function myItems(request: HttpRequest, _context: InvocationContext) {
   for (const order of orders) {
     if (order.placedAt !== null) continue;
     const listing = listingOf.get(order.listingId) ?? null;
-    unavailableOf.set(order.id, unavailableReason(listing, order));
+    const accepted = Boolean(await acceptedPlace(repository, listing, order.buyerId));
+    unavailableOf.set(order.id, unavailableReason(listing, order, { accepted }) ?? (listing ? await preOrderBlock(repository, listing, order) : null));
     if (listing) await repriceCheckout(repository, order, listing).catch(() => false);
   }
 
@@ -1166,7 +1261,7 @@ async function myItems(request: HttpRequest, _context: InvocationContext) {
             estimatedDispatchAt: lot.estimatedDispatchAt,
             trackingReference: lot.forwarder?.trackingReference ?? null,
             /** Filling, closed, in transit or received: the lot as its buyers see it. */
-            phase: lotPhase(lot),
+            phase: lotPhase(lot, { asBuyer: true }),
             /** Where the lot itself is - not the furthest of the buyer's items. */
             lotStep: currentStepOf(lot),
             originCountry: lot.originCountry ?? null,
@@ -1182,6 +1277,8 @@ async function myItems(request: HttpRequest, _context: InvocationContext) {
         listingId: order.listingId,
         itemName: order.itemName,
         quantity: order.quantity,
+        /** The things this order carries: pieces, a set's contents, times quantity. */
+        pieceCount: lineCount(orderLines(order, listingOf.get(order.listingId))),
         status: order.status,
         paymentStatus: order.paymentStatus,
         currency: order.currency,
@@ -1192,6 +1289,15 @@ async function myItems(request: HttpRequest, _context: InvocationContext) {
         placed: order.placedAt !== null,
         /** A cart item that can no longer be bought as it stands, and why. */
         unavailable: unavailableOf.get(order.id) ?? null,
+        /**
+         * The most this cart item may be changed to, or null when its number
+         * cannot change: placed, picked pieces, or no longer listed.
+         */
+        maxQuantity: (() => {
+          const listing = listingOf.get(order.listingId);
+          if (order.placedAt !== null || order.pieces?.length || !listing) return null;
+          return isMultiple(listing) ? 100 : Math.max(order.quantity, listing.quantityAvailable);
+        })(),
         /** A cart item whose price moved since Buy: the total then and now. */
         priceChange: order.placedAt === null && order.priceChange
           ? { fromMinor: order.priceChange.fromMinor * order.quantity, toMinor: order.priceChange.toMinor * order.quantity }
@@ -1211,8 +1317,7 @@ async function myItems(request: HttpRequest, _context: InvocationContext) {
         receivedAt: order.receivedAt ?? null,
         /** Whether this buyer can tap "I received it" / "It arrived" now. */
         canConfirm: actionsFor(order, user.id).includes('confirm'),
-        /** The status line on the card: booked, accepted, paid, and so on. */
-        bookingOnly: order.bookingOnly ?? false,
+        /** The status line on the card: accepted, paid, and so on. */
         accepted: order.accepted ?? false,
         canPay: actionsFor(order, user.id).includes('pay'),
         claimDenied: order.paymentClaim?.decision === 'denied' && order.paymentStatus !== 'paid',
@@ -1222,6 +1327,8 @@ async function myItems(request: HttpRequest, _context: InvocationContext) {
         disputed: order.hold.state === 'disputed',
         /** Closed by the seller while still owed money, and why. */
         closure: order.closure ? { reason: order.closure.reason, owedMinor: order.closure.owedMinor } : null,
+        /** Closed by the community manager on its dispute. */
+        managerClosure: order.managerClosure ? { round: order.managerClosure.round, byName: order.managerClosure.byName } : null,
         createdAt: order.createdAt,
         /** Where this one item is on its lot's route - its own, where it differs. */
         stepAt: lot && route

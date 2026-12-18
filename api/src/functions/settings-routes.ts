@@ -20,13 +20,6 @@ async function operator(request: HttpRequest) {
   return auth.requireCapability(request, ['admin']);
 }
 
-/** GET /api/settings - what the rules and fees currently are, for the words on screen. */
-async function read(_request: HttpRequest, _context: InvocationContext) {
-  // Whether operators are being audited is the operators' business.
-  const { updatedAt: _at, updatedBy: _by, auditTrail: _audit, ...settings } = await marketSettings(await getRepository());
-  return json(200, settings);
-}
-
 /** GET /api/ops/settings - the same, with who last changed them. */
 async function opsRead(request: HttpRequest, _context: InvocationContext) {
   await operator(request);
@@ -67,11 +60,9 @@ async function save(request: HttpRequest, _context: InvocationContext) {
   return json(200, await marketSettings(repository));
 }
 
-export const settingsRoute = handler(read);
 export const opsSettingsRoute = handler(opsRead);
 export const opsSettingsSaveRoute = audited('settings.save', handler(save));
 
 const anon = { authLevel: 'anonymous' } as const;
-app.http('settings', { ...anon, methods: ['GET'], route: 'settings', handler: settingsRoute });
 app.http('ops-settings', { ...anon, methods: ['GET'], route: 'ops/settings', handler: opsSettingsRoute });
 app.http('ops-settings-save', { ...anon, methods: ['POST'], route: 'ops/settings/save', handler: opsSettingsSaveRoute });

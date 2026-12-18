@@ -78,6 +78,9 @@
   display: grid; gap: 10px; padding: var(--s3); border-radius: var(--r-md);
   background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border);
 }
+/* The customer's Ready to dispatch strip, edge to edge across the sample order as on a lot. */
+.rsprev__ready > .rdy { --bleed: var(--s3); margin: 0 calc(var(--s3) * -1); }
+.rsprev__pay { font-size: inherit; }
 .rsprev__head { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 10px; align-items: center; }
 .rsprev__photo {
   display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--r-sm); font-size: calc(24px * var(--text-scale));

@@ -18,6 +18,7 @@
  */
 
 import { DEFAULT_LOYALTY, cleanLoyaltySettings, type LoyaltySettings } from './loyalty.js';
+import { DEFAULT_BEHAVIOUR, cleanBehaviourSettings, type BehaviourSettings } from './behaviour.js';
 
 /* ── Platform fee ────────────────────────────────────────────────────────── */
 
@@ -121,9 +122,9 @@ export const PRO_FEATURES = [
     benefit: 'All your shop numbers in one place, in easy reports. See your real profit, what is trending, who saved your items and who stopped at Buy. Find your best time to post and what to buy in your next lot. Stop guessing.',
   },
   {
-    id: 'coach', icon: '🧭', title: 'Shop coach & Figgy', punch: 'Get tips to grow your shop',
-    line: 'A smart helper that tells you what to do next to sell more.',
-    benefit: 'The coach looks at your shop and tells you what to do today, and the best time to post. Ask Figgy any selling question.',
+    id: 'coach', icon: '💬', title: 'Ask Figgy, the coach chat', punch: 'Ask any selling question',
+    line: 'Chat with Figgy, the AI coach that knows your shop, inside the shop coach.',
+    benefit: 'Ask Figgy how to list, price, ship or market anything, and get answers that know your shop. The shop coach itself is free with followers: every 20 followers unlocks it for 15 days, and 100 followers unlocks it forever.',
   },
   {
     id: 'calculator', icon: '🧮', title: 'Profit calculator', punch: 'Set the right price fast',
@@ -280,6 +281,8 @@ export interface Pricing {
   gst: GstSettings;
   pro: ProSettings;
   cancels: CancelSettings;
+  /** Warning signs on buyers and sellers: see behaviour.ts. */
+  behaviour: BehaviourSettings;
   loyalty: LoyaltySettings;
   updatedAt?: string | null;
   updatedBy?: string | null;
@@ -312,7 +315,8 @@ export const DEFAULT_PRICING: Pricing = {
     trialDays: 0,
     features: { insights: true, coach: true, calculator: true, costs: true, customers: true, powerSale: true, loyalty: true },
   },
-  cancels: { enabled: true, windowDays: 30, maxPct: 20, minOrders: 5, pauseDirect: true },
+  cancels: { enabled: true, windowDays: 30, maxPct: 20, minOrders: 5, minCancels: 10, pauseDirect: true },
+  behaviour: { ...DEFAULT_BEHAVIOUR },
   loyalty: DEFAULT_LOYALTY,
 };
 
@@ -421,12 +425,17 @@ export function cleanPricing(input: unknown): { pricing: Pricing } | { error: st
     ['windowDays', 7, 180, 'Cancellations are counted over 7 to 180 days.'],
     ['maxPct', 1, 100, 'The cancellation limit is 1% to 100%.'],
     ['minOrders', 1, 1_000, 'Count a seller from 1 to 1,000 orders.'],
+    ['minCancels', 1, 1_000, 'Flag a seller from 1 to 1,000 cancellations.'],
   ] as const) {
     if (cancels[key] === undefined) continue;
     const value = int(cancels[key]);
     if (value === null || value < low || value > high) return { error: message };
     pricing.cancels[key] = value;
   }
+
+  const behaviour = cleanBehaviourSettings(raw.behaviour, pricing.behaviour);
+  if ('error' in behaviour) return behaviour;
+  pricing.behaviour = behaviour.behaviour;
 
   const loyalty = cleanLoyaltySettings(raw.loyalty, pricing.loyalty);
   if ('error' in loyalty) return loyalty;
@@ -451,6 +460,11 @@ export interface CancelSettings {
   maxPct: number;
   /** Too few orders to judge below this. */
   minOrders: number;
+  /**
+   * Cancellations in the window before a seller can be flagged at all, however
+   * high the rate: a couple of honest call-offs on a quiet shop are not a pattern.
+   */
+  minCancels: number;
   /** Pause direct buying for a flagged seller. */
   pauseDirect: boolean;
 }
@@ -481,7 +495,10 @@ export function cancelStats(
   const placed = orders.filter((order) => Boolean(order.placedAt) && order.placedAt! >= from);
   const cancelled = placed.filter((order) => order.sellerCancelledAt).length;
   const ratePct = placed.length ? Math.round((cancelled / placed.length) * 1000) / 10 : 0;
-  return { orders: placed.length, cancelled, ratePct, over: settings.enabled && placed.length >= settings.minOrders && ratePct >= settings.maxPct };
+  return {
+    orders: placed.length, cancelled, ratePct,
+    over: settings.enabled && placed.length >= settings.minOrders && cancelled >= (settings.minCancels ?? 1) && ratePct >= settings.maxPct,
+  };
 }
 
 /* ── Fee terms, fixed on each sale ───────────────────────────────────────── */

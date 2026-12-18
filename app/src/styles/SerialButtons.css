@@ -72,3 +72,15 @@
 }
 .serial__head .serial__more { text-transform: none; letter-spacing: 0; font-weight: var(--w-semi); }
 .serial--compact.serial--folded .serial__btn { width: 100%; }
+
+/* "Packed · 2 items": the count rides after the label, a touch quieter. */
+.serial__more-words { font-weight: 600; opacity: 0.82; }
+
+/* Held for its box: the next press is the box's, on the customer above. */
+.serial__btn--boxed {
+  cursor: default;
+  border-style: dashed;
+  background: transparent;
+  color: var(--text-dim);
+  animation: none;
+}

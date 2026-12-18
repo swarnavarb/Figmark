@@ -16,7 +16,7 @@ import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { audited } from '../audit.js';
 import {
-  loadFeeIndex, loadPricing, recordEarning, refreshFees, savePricing, settleFees,
+  loadFeeIndex, loadPricing, primeFor, recordEarning, refreshFees, savePricing, settleFees,
 } from '../billing.js';
 import { loadLedger, mutateList } from '../community.js';
 import { tooFast } from '../rate-limit.js';
@@ -24,7 +24,7 @@ import { AuthError } from '../auth/errors.js';
 import { storeKey, type ServiceRequest } from '../../../shared/service-work.js';
 import { notify } from './notify.js';
 import { error, handler, json } from './http.js';
-import { config } from '../config.js';
+import { simulatedMoneyRefused } from '../simulated-money.js';
 
 /**
  * Figmark's money, as the people paying it and the operators setting it see it:
@@ -55,18 +55,8 @@ const money = (value: unknown): number => {
 };
 const gatewayRef = () => `gw_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
 
-/**
- * Whether Pro and platform fees may be "paid" without a payment gateway.
- *
- * There is no gateway yet: a purchase is granted the moment it is asked for.
- * That is right for a test site and wrong for the real one, where it hands
- * out Pro for nothing. So production refuses until a gateway is wired in, or
- * an operator deliberately sets FIGMARK_SIMULATED_BILLING=on.
- */
-function simulatedBillingRefused() {
-  if (config.siteEnvironment !== 'production' || process.env.FIGMARK_SIMULATED_BILLING === 'on') return null;
-  return error(503, 'payments_unavailable', 'Online payment is not available yet. Please try again later.');
-}
+/** Pro and platform fees are paid through a gateway that is simulated: refused on production (simulated-money.ts). */
+const simulatedBillingRefused = simulatedMoneyRefused;
 
 /** What a visitor may read of the pricing: everything but who last edited it. */
 function publicPricing(pricing: Pricing) {
@@ -177,6 +167,7 @@ async function proStatus(request: HttpRequest, _context: InvocationContext) {
     enabled: pricing.pro.enabled,
     active: isProActive(owner.pro, now),
     locked: Object.fromEntries(PRO_FEATURES.map((feature) => [feature.id, proLocked(feature.id, pricing.pro, owner.pro, now)])),
+    prime: await primeFor(repository, owner, now),
   });
 }
 
@@ -409,6 +400,11 @@ async function give(request: HttpRequest, _context: InvocationContext) {
 
   const reference = text(input.reference, 80) || null;
   if (input.method === 'direct' && !reference) return error(400, 'no_reference', 'Add the UPI or bank reference, so they can find it.');
+  // Through the gateway is simulated money: refused on production until one is wired in.
+  if (input.method === 'gateway') {
+    const refused = simulatedMoneyRefused();
+    if (refused) return refused;
+  }
   // Credit given by hand lasts as long as the store says - unless it is a
   // refund. Money owed back is the buyer's and never lapses.
   const asRefund = input.refund === true;
@@ -664,7 +660,6 @@ async function opsGrantPro(request: HttpRequest, _context: InvocationContext) {
   if (!account) return error(404, 'not_found', 'No such account.');
   const days = Math.round(Number(input?.days));
   if (!Number.isInteger(days) || days === 0 || Math.abs(days) > 1_000) return error(400, 'bad_days', 'Give -1,000 to 1,000 days, not zero.');
-  const pricing = await loadPricing(repository);
   const grant: ProGrant = { id: `pro_${randomUUID().slice(0, 12)}`, at: new Date().toISOString(), source: 'admin', days, by: user.displayName ?? user.email };
   if (days > 0) {
     account.pro = extendPro(account.pro, days, grant);

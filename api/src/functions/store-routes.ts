@@ -17,24 +17,25 @@ import {
 import type { BatteryContent, BatteryRule, ServiceFormField, StoreWarehouse } from '../../../shared/models.js';
 import { crewButtons, photosFor, readyGated, supplierIdOf, type CrewRole } from '../../../shared/services.js';
 import {
-  currentStepOf, lotEndIndex, lotNo, lotNumberFrom, lotOffset, renderStepText, routeOf, stepTickKey, ticksOf,
+  currentStepOf, lotEndIndex, lotNo, lotNumberFrom, lotOffset, lotTag, renderStepText, routeOf, stepTickKey, ticksOf,
 } from '../../../shared/routes.js';
 import { isCancelledLike, protectionFeeMinor } from '../../../shared/orders.js';
 import { marketSettings } from '../settings.js';
 import { availableManagers, chargeFee, managerName, pickManager } from '../community.js';
-import { orderMoney } from '../../../shared/payments.js';
+import { orderMoney, upiProblem } from '../../../shared/payments.js';
 import { can } from '../../../shared/stores.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { withOwners } from '../data/lot-owners.js';
 import { forwarderTookLot } from '../service-access.js';
 import { ownedLot } from './fulfilment-routes.js';
+import { isPendingUndo } from '../../../shared/fulfilment.js';
 import { gistOf } from '../../../shared/notifications.js';
 import { notify, orderNames } from './notify.js';
 import { error, handler, json } from './http.js';
 import { audited } from '../audit.js';
 import { config } from '../config.js';
-import { createDemoStore, createDemoStores } from '../demo-stores.js';
+import { createDemoStores } from '../demo-stores.js';
 import { insightsOf } from '../../../shared/service-insights.js';
 import { ownPhotoName, ownPhotos } from '../storage/index.js';
 
@@ -335,6 +336,8 @@ async function apply(request: HttpRequest, _context: InvocationContext) {
   if (status === 'suspended') return error(409, 'suspended', 'This store is suspended. Message Figmark to talk about it.');
   const foreign = await foreignImage(input);
   if (foreign) return foreign;
+  const badUpi = upiProblem((input.payment as { upiId?: string } | null | undefined)?.upiId);
+  if (badUpi) return error(400, 'invalid_upi', badUpi);
 
   const store = mergeStore(kind, account, input);
   const gaps = applicationGaps(kind, store);
@@ -410,6 +413,8 @@ async function saveStore(request: HttpRequest, _context: InvocationContext) {
   const { owner, kind, repository, user } = found;
   const foreign = await foreignImage(input);
   if (foreign) return foreign;
+  const badUpi = upiProblem((input.payment as { upiId?: string } | null | undefined)?.upiId);
+  if (badUpi) return error(400, 'invalid_upi', badUpi);
 
   const store = mergeStore(kind, owner, input);
   if (isLive(store)) {
@@ -574,7 +579,7 @@ async function respondToLot(request: HttpRequest, _context: InvocationContext) {
   await repository.updateLot(lot);
   await notify(repository, [lot.sellerId], {
     kind: 'service_store',
-    title: input.accept === false ? `${owner.forwarderProfile!.companyName} turned down ${lot.name}` : `${owner.forwarderProfile!.companyName} took ${lot.name}`,
+    title: input.accept === false ? `${owner.forwarderProfile!.companyName} turned down ${lotTag(lot.name)}` : `${owner.forwarderProfile!.companyName} took ${lotTag(lot.name)}`,
     body: input.accept === false ? 'Pick another forwarder on the lot.' : 'They can work the lot now.',
     link: `/lot/${encodeURIComponent(lot.id)}`,
   });
@@ -987,8 +992,8 @@ async function bookForwarder(request: HttpRequest, _context: InvocationContext) 
     await notify(repository, crewOf(owner, 'forwarder'), {
       kind: 'service_store',
       title: saved.forwarder?.acceptance === 'pending'
-        ? `${shop?.sellerProfile?.storefrontName ?? 'A shop'} wants you on ${lot.name}`
-        : `${shop?.sellerProfile?.storefrontName ?? 'A shop'} booked you on ${lot.name}`,
+        ? `${shop?.sellerProfile?.storefrontName ?? 'A shop'} wants you on ${lotTag(lot.name)}`
+        : `${shop?.sellerProfile?.storefrontName ?? 'A shop'} booked you on ${lotTag(lot.name)}`,
       body: lane ? laneLabel(lane) : 'Open it to see the weight and pieces.',
       link: `/services/store/forwarder/${owner.id}`,
     }, { except: userId });
@@ -1040,7 +1045,10 @@ async function orderServices(request: HttpRequest, _context: InvocationContext) 
 
   const job = order.artistJob ?? null;
   const artistOwner = job ? await repository.getUserById(job.artistId) : null;
-  const artists = side === 'buyer' && !jobIsLive(job)
+  // A sealed box, or a pre-order not made yet, is not something to send to an artist.
+  const item = await repository.getListing(order.listingId);
+  const customisable = !item?.preOrder && !/sealed/i.test(`${item?.condition ?? ''} ${JSON.stringify(item?.attributes ?? {})}`);
+  const artists = side === 'buyer' && !jobIsLive(job) && customisable
     ? (await liveStores(repository, 'artist'))
       .filter((owner) => owner.artistProfile?.acceptingWork !== false && owner.id !== user.id && owner.id !== order.sellerId)
       .map((owner) => publicStore(owner, 'artist'))
@@ -1500,6 +1508,11 @@ async function crewLot(request: HttpRequest, _context: InvocationContext) {
         parcel: role === 'handler' ? order.buyerId : null,
         buyer: role === 'handler' ? { name: buyer?.displayName ?? 'A buyer', phone: buyer?.phone ?? null } : null,
         ticks: ticksOf(order),
+        /* Presses still inside their three minutes, by button: taking one back
+           then leaves no trace, and the crew are told so before they do. */
+        pending: Object.fromEntries(order.stageHistory
+          .filter((event) => event.tick && event.undoId && event.undoUntil && isPendingUndo(event))
+          .map((event) => [event.tick!, { id: event.undoId!, until: event.undoUntil! }])),
         covered: liveAddOns(order).some((addOn) => addOn.kind === 'insurance'),
         toStudio: jobIsLive(order.artistJob) && ['paid', 'working'].includes(order.artistJob!.status),
         photoUrl: leadPhoto.get(order.listingId) ?? null,
@@ -1638,28 +1651,6 @@ async function opsDemoStores(request: HttpRequest, _context: InvocationContext) 
 }
 export const opsDemoStoresRoute = audited('store.demo', handler(opsDemoStores));
 
-/**
- * POST /api/dev/demo-store - {kind}: put yourself on a demo store's team.
- *
- * The development site only, and nowhere else - not production, not a site
- * whose environment is unset. Lets anyone testing there run the demo
- * forwarder or artist from their own account without an operator.
- */
-async function devDemoStore(request: HttpRequest, _context: InvocationContext) {
-  if (config.siteEnvironment !== 'development') return error(404, 'not_found', 'Not here.');
-  const auth = await getAuthService();
-  const user = await auth.requireAuth(request);
-  const input = await body<{ kind?: string }>(request);
-  const kind = input?.kind === 'artist' ? 'artist' : input?.kind === 'forwarder' ? 'forwarder' : null;
-  if (!kind) return error(400, 'invalid_kind', 'Say forwarder or artist.');
-  const repository = await getRepository();
-  const account = await repository.getUserById(user.id);
-  if (!account) return error(404, 'not_found', 'No such account.');
-  const store = await createDemoStore(repository, kind, account);
-  forgetPageStats(store.kind, store.ownerId);
-  return json(200, { store });
-}
-export const devDemoStoreRoute = handler(devDemoStore);
 
 const anon = { authLevel: 'anonymous' } as const;
 
@@ -1683,6 +1674,5 @@ app.http('order-insurance', { ...anon, methods: ['POST'], route: 'orders/{id}/in
 app.http('order-commission', { ...anon, methods: ['POST'], route: 'orders/{id}/commission', handler: commissionRoute });
 app.http('order-commission-act', { ...anon, methods: ['POST'], route: 'orders/{id}/commission/act', handler: commissionActRoute });
 app.http('ops-stores', { ...anon, methods: ['GET'], route: 'ops/stores', handler: opsStoresRoute });
-app.http('dev-demo-store', { ...anon, methods: ['POST'], route: 'dev/demo-store', handler: devDemoStoreRoute });
 app.http('ops-demo-stores', { ...anon, methods: ['POST'], route: 'ops/demo-stores', handler: opsDemoStoresRoute });
 app.http('ops-store-review', { ...anon, methods: ['POST'], route: 'ops/stores/{kind}/{ownerId}/review', handler: opsReviewRoute });

@@ -55,15 +55,6 @@
 .shopcoach__headtext p { margin: 0; color: var(--text-dim); font-size: var(--t-sm); line-height: 1.45; }
 .shopcoach__fold { flex: none; margin: -4px -4px 0 0; }
 
-/* The one thing to do next: the card's main line, set off by a hairline. */
-.shopcoach__next {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: start;
-  gap: var(--s3);
-  padding-top: var(--s3);
-  border-top: 1px solid var(--border);
-}
 .shopcoach__tiptext { display: grid; gap: 3px; min-width: 0; }
 .shopcoach__tiptext b { font-size: var(--t-base); font-weight: var(--w-semi); line-height: 1.35; }
 .shopcoach__tiptext p { margin: 0; color: var(--text-dim); font-size: var(--t-sm); line-height: 1.5; }
@@ -72,7 +63,6 @@
 .shopcoach__go.btn--quiet { border: 1px solid var(--border-strong); background: var(--surface-2); }
 .shopcoach__go.btn--quiet:hover { border-color: var(--violet); }
 
-.shopcoach__acts { display: flex; flex-wrap: nowrap; gap: var(--s2); min-width: 0; }
 .shopcoach__act {
   display: inline-flex;
   flex: 0 1 auto;
@@ -240,6 +230,9 @@
   padding: var(--s3);
   background: var(--surface);
 }
+.shopcoach__tipacts { display: flex; align-items: center; gap: 4px; }
+.shopcoach__tipextra { margin-top: 4px; }
+.shopcoach__tipextra .linkbtn { display: inline-flex; align-items: center; gap: 4px; font-size: var(--t-xs); }
 .shopcoach__tip + .shopcoach__tip, .shopcoach__week li + li, .shopcoach__outcomes li + li { border-top: 1px solid var(--border); }
 
 .shopcoach__week li.is-today { background: color-mix(in srgb, var(--violet-soft) 70%, var(--surface)); }
@@ -485,7 +478,7 @@
 
 /* Keyboard focus on every control drawn here. */
 .shopcoach__act:focus-visible, .shopcoach__votes button:focus-visible, .shopcoach__pick:focus-visible,
-.shopcoach__option:focus-visible, .shopcoach--folded:focus-visible, .shopcoach__dyknav button:focus-visible, .shopcoach__dyklink:focus-visible {
+.shopcoach__option:focus-visible, .shopcoach--folded:focus-visible, .shopcoach__dyknav button:focus-visible, .shopcoach__dykfold:focus-visible, .shopcoach__dyklink:focus-visible {
   outline: 2px solid var(--violet-text);
   outline-offset: 2px;
 }
@@ -552,21 +545,27 @@
   cursor: pointer;
 }
 .shopcoach__dyklink:hover { text-decoration: underline; text-underline-offset: 3px; }
-.shopcoach__dyknav { display: inline-flex; align-items: center; gap: 2px; color: var(--text-faint); font-size: var(--t-2xs); font-variant-numeric: tabular-nums; }
-.shopcoach__dyknav button {
+.shopcoach__dyknav {
+  display: inline-flex; grid-column: 1 / -1; justify-self: end; align-items: center; gap: var(--s1);
+  margin: calc(-1 * var(--s2)) -6px -6px 0; color: var(--text-faint);
+}
+.shopcoach__dyknav button, .shopcoach__dykfold {
   display: inline-grid;
   place-items: center;
   width: 28px;
   height: 28px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-pill);
-  background: var(--surface);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
   color: var(--text-dim);
   cursor: pointer;
-  transition: color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out);
+  transition: color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out);
 }
-.shopcoach__dyknav button:hover { color: var(--text); border-color: var(--border-strong); }
-.shopcoach__dyknav span { min-width: 34px; text-align: center; }
+.shopcoach__dyknav button:hover, button.shopcoach__dykfold:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
+/* Fold and unfold sit in the same spot: the strip's top right. */
+.shopcoach__dykfold { width: 24px; height: 24px; margin: -4px -6px 0 0; }
+.shopcoach__dykline .shopcoach__dykfold { margin: 0 -6px 0 0; }
 
 /* The two assistants: a small tile each, so the choice reads at a glance. */
 .shopcoach__who {
@@ -585,14 +584,12 @@
 /* ── Phones ───────────────────────────────────────────────────────────── */
 
 @media (max-width: 520px) {
-  .shopcoach__next, .shopcoach__tip, .shopcoach__week li { grid-template-columns: auto 1fr; row-gap: var(--s2); }
-  .shopcoach__next > .btn, .shopcoach__tip > .btn, .shopcoach__week li > .btn { grid-column: 2; justify-self: start; align-self: start; }
+  .shopcoach__tip, .shopcoach__week li { grid-template-columns: auto 1fr; row-gap: var(--s2); }
+  .shopcoach__tip > .btn, .shopcoach__week li > .btn { grid-column: 2; justify-self: start; align-self: start; }
+  .shopcoach__tipacts { grid-column: 2; justify-self: start; }
   .shopcoach__chat { height: min(66vh, 560px); }
-  .shopcoach__dyk { grid-template-columns: auto 1fr; }
-  .shopcoach__acts { gap: 6px; }
   .shopcoach__act { padding: 6px 10px; font-size: var(--t-xs); gap: 5px; }
   .shopcoach__ring { width: 64px; height: 64px; }
-  .shopcoach__dyknav { grid-column: 2; justify-self: start; }
 }
 
 @media (max-width: 360px) {
@@ -603,3 +600,405 @@
   .shopcoach__dykclock { display: none; }
   .shopcoach, .shopcoach__dyktext--next, .shopcoach__dyktext--prev, .shopcoach__typing i, .shopcoach__menu, .shopcoach__act, .shopcoach__votes button, .shopcoach__dyknav button { transition: none; animation: none; }
 }
+
+/* Needs attention: what the shop must act on now, above the coach (components/NeedsAttention.tsx). */
+.needfix {
+  display: grid; gap: var(--s3); margin: 0 0 var(--s4); padding: var(--s4);
+  border: 1px solid rgba(244, 63, 94, 0.45); border-radius: var(--r-xl);
+  background: linear-gradient(var(--danger-soft), var(--danger-soft)), var(--surface);
+}
+.needfix__title { display: flex; align-items: center; gap: var(--s2); margin: 0; font-size: var(--t-md); }
+.needfix__count { padding: 0 8px; border-radius: 999px; background: var(--danger); color: #fff; font-size: var(--t-xs); line-height: 20px; }
+.needfix__list { display: grid; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+.needfix__item {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s3);
+  padding: var(--s3); border-radius: var(--r-lg); background: var(--surface);
+}
+.needfix__photo { width: 56px; height: 56px; border-radius: var(--r-md); object-fit: cover; }
+.needfix__body { display: grid; gap: 4px; min-width: 0; }
+.needfix__body b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.needfix__what { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--t-sm); color: var(--text-dim); }
+.needfix__note { margin: 0; font-size: var(--t-sm); }
+@media (max-width: 480px) {
+  .needfix__item { grid-template-columns: auto minmax(0, 1fr); }
+  .needfix__item .btn { grid-column: 1 / -1; }
+}
+
+/* ── Prime (components/CoachHub.tsx) ──────────────────────────────────────
+   The coach is Prime now: earned with followers. Aqua green carries it - the
+   card's edge, the mark, the track - so it reads apart from Pro's gold. */
+
+.shopcoach--prime {
+  --prime: #14B8A6;
+  --prime-text: #5EEAD4;
+  --prime-soft: rgba(45, 212, 191, 0.14);
+  background:
+    radial-gradient(130% 120% at 0% 0%, rgba(45, 212, 191, 0.16), transparent 58%) padding-box,
+    radial-gradient(90% 80% at 100% 0%, rgba(124, 58, 237, 0.10), transparent 60%) padding-box,
+    linear-gradient(var(--surface), var(--surface)) padding-box,
+    linear-gradient(140deg, rgba(45, 212, 191, 0.8), rgba(14, 165, 233, 0.45) 48%, rgba(124, 58, 237, 0.3)) border-box;
+  box-shadow: 0 18px 40px -26px rgba(20, 184, 166, 0.6);
+}
+.shopcoach--prime .shopcoach__mark {
+  background: linear-gradient(145deg, #2DD4BF, #0E7490);
+  color: #ECFEFF;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 6px 14px -6px rgba(20, 184, 166, 0.8);
+}
+.shopcoach--prime .shopcoach__title { flex-wrap: wrap; row-gap: 4px; }
+.shopcoach--prime .shopcoach__title .probadge-sport { margin-left: 0; }
+.shopcoach--prime.shopcoach--folded:hover { border-color: var(--prime); }
+.shopcoach--prime .shopcoach__act:hover { border-color: var(--prime); }
+.shopcoach__act .probadge { flex: none; }
+
+/* Where the shop stands: days left, for good, or with Pro. */
+.primechip {
+  display: inline-flex; align-items: center; padding: 1px 8px; border-radius: var(--r-pill);
+  font-family: inherit; font-size: var(--t-2xs); font-weight: var(--w-semi); letter-spacing: 0;
+  color: var(--prime-text); background: var(--prime-soft); border: 1px solid color-mix(in srgb, var(--prime) 30%, transparent);
+}
+.primechip--forever::before { content: '★'; margin-right: 4px; font-size: 0.9em; }
+
+
+/* ── Needs attention: one list, worst first ───────────────────────────── */
+
+.coachhub { display: grid; gap: var(--s2); scroll-margin-top: 80px; }
+
+.coachhub__list {
+  display: grid; margin: 0; padding: 0; list-style: none;
+  border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; background: var(--surface);
+}
+.coachhub__list > li + li { border-top: 1px solid var(--border); }
+.coachhub__list > li { animation: coachhub-in 280ms var(--ease-out) both; }
+.coachhub__list > li:nth-child(2) { animation-delay: 40ms; }
+.coachhub__list > li:nth-child(3) { animation-delay: 80ms; }
+.coachhub__list > li:nth-child(n + 4) { animation-delay: 110ms; }
+@keyframes coachhub-in { from { opacity: 0; transform: translateY(4px); } }
+
+.coachhub__row, .coachhub__news {
+  --lvl: var(--text-faint);
+  --lvl-soft: var(--surface-2);
+  position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s3);
+  width: 100%; padding: 10px var(--s3) 10px 14px; border: 0; background: transparent; color: var(--text);
+  font: inherit; text-align: left; cursor: pointer;
+  transition: background-color 140ms var(--ease-out);
+}
+.coachhub__row::before {
+  content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--lvl);
+}
+.coachhub__row--now { --lvl: var(--coral); --lvl-soft: var(--coral-soft); }
+.coachhub__row--soon { --lvl: var(--gold); --lvl-soft: var(--q-gold-soft); }
+.coachhub__row--later { --lvl: var(--prime); --lvl-soft: var(--prime-soft); }
+.coachhub__row:hover, .coachhub__news:hover { background: var(--surface-2); }
+.coachhub__row:active, .coachhub__news:active { background: var(--surface-2); transform: scale(0.995); }
+.coachhub__row > svg, .coachhub__news > time { color: var(--text-faint); transition: transform 160ms var(--ease-out), color 160ms var(--ease-out); }
+.coachhub__row:hover > svg { transform: translateX(2px); color: var(--text); }
+/* A row's own action, under its text: messages to send, or a fix with its preview. */
+.coachhub__act {
+  display: inline-flex; align-items: center; gap: 5px; margin: -4px 0 10px 60px; padding: 5px 10px;
+  border: 1px solid var(--border-strong); border-radius: var(--r-pill); background: var(--surface-2);
+  color: var(--text); font: inherit; font-size: var(--t-xs); font-weight: var(--w-semi); cursor: pointer;
+}
+.coachhub__act:hover { background: var(--surface-hover); }
+.coachhub__icon {
+  display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r-md);
+  background: var(--lvl-soft); color: var(--lvl);
+}
+.coachhub__photo { width: 32px; height: 32px; border-radius: var(--r-md); object-fit: cover; box-shadow: 0 0 0 2px var(--lvl-soft); }
+.coachhub__text { display: grid; gap: 1px; min-width: 0; }
+.coachhub__text b { font-size: var(--t-sm); font-weight: var(--w-semi); line-height: 1.35; overflow-wrap: anywhere; }
+/* The line under each row says what to do: shown whole, never cut short. */
+.coachhub__text > span { color: var(--text-dim); font-size: var(--t-xs); line-height: 1.45; overflow-wrap: anywhere; }
+
+.coachhub__news { grid-template-columns: 8px minmax(0, 1fr) auto; }
+.coachhub__news > time { font-size: var(--t-2xs); white-space: nowrap; align-self: start; padding-top: 2px; }
+.coachhub__dot { width: 8px; height: 8px; border-radius: 50%; background: transparent; }
+.coachhub__news.is-new .coachhub__dot { background: var(--prime); box-shadow: 0 0 0 3px var(--prime-soft); }
+.coachhub__news:not(.is-new) .coachhub__text b { font-weight: var(--w-medium); color: var(--text-dim); }
+
+.coachhub__quiet { margin: 0; color: var(--text-faint); font-size: var(--t-xs); }
+
+.coachhub__clear {
+  display: flex; align-items: center; gap: var(--s3); padding: var(--s3);
+  border: 1px solid color-mix(in srgb, var(--prime) 28%, transparent); border-radius: var(--r-lg); background: var(--prime-soft);
+}
+.coachhub__clear b { font-size: var(--t-sm); }
+.coachhub__clear p { margin: 0; color: var(--text-dim); font-size: var(--t-xs); }
+.coachhub__clearmark {
+  display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 50%;
+  background: var(--prime); color: #fff; animation: coachhub-pop 420ms var(--ease-out) both;
+}
+@keyframes coachhub-pop { 0% { transform: scale(0.6); opacity: 0; } 70% { transform: scale(1.06); } 100% { transform: scale(1); opacity: 1; } }
+
+.coachhub__wait { display: flex; gap: 6px; padding: var(--s3); }
+.coachhub__wait i { width: 6px; height: 6px; border-radius: 50%; background: var(--text-faint); animation: coachhub-blink 1s ease-in-out infinite; }
+.coachhub__wait i:nth-child(2) { animation-delay: 150ms; }
+.coachhub__wait i:nth-child(3) { animation-delay: 300ms; }
+@keyframes coachhub-blink { 50% { opacity: 0.3; } }
+
+.coachpulse__cell:focus-visible, .coachhub__row:focus-visible, .coachhub__news:focus-visible {
+  outline: 2px solid var(--prime-text); outline-offset: -2px;
+}
+
+/* ── Prime, shut: the follower track ──────────────────────────────────── */
+
+.shopcoach--locked.shopcoach--prime {
+  background:
+    radial-gradient(130% 120% at 0% 0%, rgba(45, 212, 191, 0.12), transparent 58%) padding-box,
+    linear-gradient(var(--surface), var(--surface)) padding-box,
+    linear-gradient(140deg, rgba(45, 212, 191, 0.65), rgba(14, 165, 233, 0.3) 50%, rgba(45, 212, 191, 0.15)) border-box;
+}
+.shopcoach--locked.shopcoach--prime .shopcoach__perks svg { color: var(--prime); }
+.shopcoach--locked.shopcoach--prime .shopcoach__perks .probadge-sport { margin-left: 2px; }
+.shopcoach--prime .shopcoach__unlock { background: linear-gradient(120deg, #2DD4BF, #0EA5E9); color: #04241F; }
+
+.primetrack {
+  display: grid; gap: var(--s3); padding: var(--s3) var(--s4) var(--s4);
+  border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface-2);
+}
+.primetrack__now { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; row-gap: 2px; }
+.primetrack__now b {
+  font-family: var(--display); font-size: var(--t-xl); font-weight: var(--w-bold); line-height: 1;
+  letter-spacing: -0.03em; font-variant-numeric: tabular-nums; color: var(--text);
+}
+.primetrack__now span { color: var(--text-dim); font-size: var(--t-sm); }
+.primetrack__now em {
+  flex-basis: 100%; font-style: normal; font-size: var(--t-sm); font-weight: var(--w-semi); color: var(--prime-text);
+}
+.primetrack__steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin: 0; padding: 0; list-style: none; }
+.primetrack__steps li { display: grid; gap: 6px; }
+.primetrack__bar { position: relative; height: 6px; border-radius: var(--r-pill); background: var(--border); overflow: hidden; }
+.primetrack__bar i {
+  position: absolute; inset: 0; transform-origin: left center; border-radius: inherit;
+  background: linear-gradient(90deg, #2DD4BF, #0EA5E9);
+  transition: transform 700ms var(--ease-out);
+}
+.primetrack__steps li.is-next .primetrack__bar { box-shadow: 0 0 0 1px color-mix(in srgb, var(--prime) 45%, transparent); }
+.primetrack__label {
+  display: inline-flex; align-items: center; gap: 3px; justify-self: end;
+  font-size: var(--t-2xs); font-weight: var(--w-semi); color: var(--text-faint); font-variant-numeric: tabular-nums;
+}
+.primetrack__steps li.is-done .primetrack__label, .primetrack__steps li.is-next .primetrack__label { color: var(--prime-text); }
+.primetrack__steps li.is-forever .primetrack__label { color: var(--gold); }
+.primetrack__rule { margin: 0; color: var(--text-dim); font-size: var(--t-xs); line-height: 1.5; }
+.primetrack__rule b { color: var(--text); font-weight: var(--w-semi); }
+.primetrack__acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+
+/* Ask Figgy without Pro, inside an open coach. */
+.shopcoach__chatlock {
+  display: grid; justify-items: center; gap: var(--s2); padding: var(--s6) var(--s4); text-align: center;
+  border: 1px dashed rgba(245, 158, 11, 0.5); border-radius: var(--r-lg);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.08), rgba(236, 72, 153, 0.06));
+}
+.shopcoach__chatlock b { display: inline-flex; align-items: center; font-size: var(--t-md); }
+.shopcoach__chatlock p { max-width: 36ch; margin: 0; color: var(--text-dim); font-size: var(--t-sm); line-height: 1.5; }
+.shopcoach__chatlock .shopcoach__unlock { justify-self: center; }
+.shopcoach__seg button { white-space: nowrap; }
+.shopcoach__seglock { display: inline-flex; margin-left: 5px; color: var(--gold); }
+
+@media (max-width: 520px) {
+  .primetrack { padding: var(--s3); }
+  .coachpulse__cell { padding: 6px 8px; gap: 6px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .coachhub__list > li, .coachhub__clearmark, .coachhub__wait i { animation: none; }
+  .primetrack__bar i, .coachhub__row, .coachhub__row > svg { transition: none; }
+}
+
+/* ── The card's pulse: three numbers in place of a sentence ───────────── */
+
+.coachpulse {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface-2); overflow: hidden;
+}
+.coachpulse__cell {
+  --tone: var(--text);
+  display: flex; align-items: center; gap: 7px; min-width: 0; padding: 6px 10px;
+  border: 0; background: transparent; color: var(--text-dim); font: inherit; text-align: left; cursor: pointer;
+  transition: background-color 140ms var(--ease-out);
+}
+.coachpulse__cell + .coachpulse__cell { border-left: 1px solid var(--border); }
+.coachpulse__cell:hover { background: var(--surface); }
+.coachpulse__cell:active { transform: scale(0.98); }
+.coachpulse__cell b {
+  display: inline-flex; flex: none; align-items: center; min-height: 22px;
+  font-family: var(--display); font-size: var(--t-lg); font-weight: var(--w-bold); line-height: 1;
+  letter-spacing: -0.03em; font-variant-numeric: tabular-nums; color: var(--tone);
+}
+.coachpulse__cell span { min-width: 0; font-size: var(--t-2xs); line-height: 1.25; }
+.coachpulse__cell--hot { --tone: var(--coral); }
+.coachpulse__cell--warm { --tone: var(--gold); }
+.coachpulse__cell--calm { --tone: var(--prime-text); }
+.coachpulse__cell--tips { --tone: var(--violet-text); }
+.coachpulse__cell--news { --tone: var(--text-faint); }
+.coachpulse__cell--news.is-new { --tone: var(--prime-text); }
+.coachpulse__cell--hot b::after {
+  content: ''; width: 6px; height: 6px; margin-left: 4px; align-self: flex-start; border-radius: 50%; background: var(--coral);
+  box-shadow: 0 0 0 0 rgba(251, 113, 133, 0.6); animation: coachpulse-ping 2s var(--ease-out) infinite;
+}
+@keyframes coachpulse-ping { 0% { box-shadow: 0 0 0 0 rgba(251, 113, 133, 0.55); } 70%, 100% { box-shadow: 0 0 0 7px rgba(251, 113, 133, 0); } }
+
+/* Needs attention, in the panel: a small heading between the to-do list and the news. */
+.coachhub__kicker {
+  margin: var(--s2) 0 0; font-size: var(--t-2xs); font-weight: var(--w-semi);
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-faint);
+}
+
+/* Four tabs in the panel: each as wide as its words, sliding sideways on a narrow phone. */
+.shopcoach__seg { overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+.shopcoach__seg::-webkit-scrollbar { display: none; }
+.shopcoach__seg button { flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; padding-left: 10px; padding-right: 10px; }
+.shopcoach__segcount {
+  display: inline-grid; place-items: center; min-width: 17px; height: 17px; margin-left: 5px; padding: 0 4px;
+  border-radius: var(--r-pill); background: var(--coral); color: #fff;
+  font-size: var(--t-2xs); font-weight: var(--w-bold); line-height: 1; font-variant-numeric: tabular-nums;
+}
+@media (max-width: 520px) {
+  .shopcoach__seg button { font-size: var(--t-xs); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .coachpulse__cell--hot b::after { animation: none; }
+}
+
+/* ── The card's summary: one line each for what needs you, the next step,
+   today's plan and the shop's health - each a tap into the panel ──────── */
+
+.coachglance { display: grid; margin: 0; padding: var(--s1) 0 0; list-style: none; border-top: 1px solid var(--border); }
+.coachglance__item { --tone: var(--text-dim); display: flex; align-items: center; gap: var(--s2); min-width: 0; }
+.coachglance__item + .coachglance__item { border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
+.coachglance__row {
+  display: grid; grid-template-columns: auto 4.6em minmax(0, 1fr) auto; align-items: center; gap: var(--s2);
+  flex: 1; min-width: 0; padding: 6px 2px; border: 0; background: transparent; color: var(--text-faint);
+  font: inherit; text-align: left; cursor: pointer; transition: transform 140ms var(--ease-out);
+}
+.coachglance__row:active { transform: scale(0.99); }
+.coachglance__row:focus-visible { outline: 2px solid var(--prime); outline-offset: 2px; border-radius: var(--r-sm); }
+.coachglance__icon {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 7px;
+  color: var(--tone); background: color-mix(in srgb, var(--tone) 14%, transparent);
+}
+.coachglance__row small { color: var(--text-faint); font-size: var(--t-2xs); font-weight: var(--w-semi); letter-spacing: 0.03em; text-transform: uppercase; }
+.coachglance__row b {
+  overflow: hidden; color: var(--text-dim); font-size: var(--t-sm); font-weight: var(--w-semi);
+  text-overflow: ellipsis; white-space: nowrap; transition: color 140ms var(--ease-out);
+}
+.coachglance__row > svg { transition: transform 140ms var(--ease-out), color 140ms var(--ease-out); }
+.coachglance__row:hover b { color: var(--text); }
+.coachglance__row:hover > svg { color: var(--prime-text); transform: translateX(2px); }
+.coachglance__item .shopcoach__go { flex: none; min-height: 0; padding: 3px 10px; font-size: var(--t-xs); }
+.coachglance__item--hot { --tone: var(--coral); }
+.coachglance__item--warm { --tone: var(--gold); }
+.coachglance__item--calm { --tone: var(--prime-text); }
+.coachglance__item--tips { --tone: var(--violet-text); }
+.coachglance__item--time { --tone: #7DD3FC; }
+
+/* "Did you know?" on the card: one line that turns over, opened by a tap. */
+.shopcoach__dykrow { display: block; padding: 0; }
+.shopcoach__dykline {
+  display: flex; align-items: center; gap: var(--s2); width: 100%; padding: 7px var(--s3);
+  border: 0; background: transparent; color: var(--text-faint); font: inherit; text-align: left; cursor: pointer;
+}
+.shopcoach__dykline .shopcoach__dykmark { width: 20px; height: 20px; border-radius: 6px; }
+.shopcoach__dyklinetext {
+  flex: 1; min-width: 0; overflow: hidden; color: var(--text-dim); font-size: var(--t-xs);
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.shopcoach__dyklinetext b { color: var(--gold); font-weight: var(--w-semi); }
+.shopcoach__dykline:hover .shopcoach__dyklinetext { color: var(--text); }
+.shopcoach__dykline:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; border-radius: var(--r-lg); }
+
+.shopcoach__openrow { display: flex; gap: var(--s2); }
+.shopcoach__open {
+  flex: 1; justify-content: center; gap: 6px; border: 0;
+  background: linear-gradient(120deg, #2DD4BF, #0EA5E9); color: #04241F; font-weight: var(--w-bold);
+  box-shadow: 0 8px 20px -12px rgba(20, 184, 166, 0.9);
+}
+.shopcoach__open:hover { filter: brightness(1.06); }
+.shopcoach__openrow .shopcoach__act { flex: none; }
+
+/* Folded: the title line and the pulse, on the card's own background. */
+.shopcoach--slim { gap: var(--s2); padding: var(--s2) var(--s3) var(--s3); }
+.shopcoach__slimhead {
+  display: flex; align-items: center; gap: var(--s2); width: 100%; padding: 2px 0;
+  border: 0; background: transparent; color: var(--text-dim); font: inherit; text-align: left; cursor: pointer;
+}
+.shopcoach__slimhead:hover { color: var(--text); }
+.shopcoach__slimhead:focus-visible { outline: 2px solid var(--prime); outline-offset: 2px; border-radius: var(--r-sm); }
+.shopcoach--slim .shopcoach__mark { width: 26px; height: 26px; border-radius: var(--r-sm); }
+.shopcoach__slimtitle {
+  display: inline-flex; flex: 1; align-items: center; gap: var(--s2); min-width: 0;
+  color: var(--text); font-family: var(--display); font-size: var(--t-base); font-weight: var(--w-bold); letter-spacing: -0.02em;
+}
+.shopcoach__slimtitle .probadge-sport { margin-left: 0; }
+.shopcoach--prime .primechip--admin { color: var(--gold); background: rgba(251, 191, 36, 0.12); border-color: rgba(251, 191, 36, 0.3); }
+
+@media (prefers-reduced-motion: reduce) {
+  .coachglance__row, .coachglance__row > svg, .coachglance__row b { transition: none; }
+}
+
+/* Platform fees, under the coach (components/FeeDueCard.tsx). Owed: a slow
+   glow round the edge and a ringing bell, so it is not read past. */
+.feedue {
+  --fee: var(--gold);
+  position: relative;
+  display: grid; gap: var(--s2);
+  margin: 0 0 var(--s4); padding: var(--s3) var(--s4);
+  border: 1px solid color-mix(in srgb, var(--fee) 55%, transparent);
+  border-radius: var(--r-xl);
+  background: linear-gradient(color-mix(in srgb, var(--fee) 12%, transparent), color-mix(in srgb, var(--fee) 4%, transparent)), var(--surface);
+  color: inherit; text-decoration: none;
+}
+.feedue--bad { --fee: var(--coral); }
+.feedue--warn { --fee: var(--warn); }
+.feedue--due, .feedue--warn, .feedue--bad { animation: feedue-glow 2.4s ease-in-out infinite; }
+.feedue--bad { animation-duration: 1.6s; }
+@keyframes feedue-glow {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--fee) 0%, transparent); }
+  50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--fee) 22%, transparent), 0 10px 28px -12px color-mix(in srgb, var(--fee) 70%, transparent); }
+}
+.feedue--calm { display: flex; align-items: center; gap: var(--s3); --fee: var(--text-faint); border-color: var(--border); background: var(--surface); }
+.feedue__head { display: flex; align-items: center; gap: var(--s3); }
+.feedue__icon {
+  display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--fee) 22%, transparent); color: var(--fee);
+}
+.feedue--due .feedue__icon, .feedue--warn .feedue__icon, .feedue--bad .feedue__icon { animation: feedue-ring 3.2s ease-in-out infinite; transform-origin: 50% 10%; }
+@keyframes feedue-ring {
+  0%, 82%, 100% { transform: rotate(0); }
+  85% { transform: rotate(-12deg); } 88% { transform: rotate(10deg); } 91% { transform: rotate(-7deg); } 94% { transform: rotate(4deg); }
+}
+.feedue__text { display: grid; gap: 1px; flex: 1; min-width: 0; }
+.feedue__kicker { font-size: var(--t-xs); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fee); }
+.feedue__amount { font-size: var(--t-lg); line-height: 1.15; }
+.feedue__when { display: inline-flex; align-items: center; gap: 4px; color: var(--text-dim); }
+.feedue__pay { flex: none; background: var(--fee); color: #111; border-color: transparent; }
+.feedue__miss { margin: 0; font-size: var(--t-sm); color: var(--text-dim); line-height: 1.45; }
+@media (prefers-reduced-motion: reduce) {
+  .feedue, .feedue__icon { animation: none !important; }
+}
+html[data-motion='reduced'] .feedue, html[data-motion='reduced'] .feedue__icon { animation: none !important; }
+/* Inside the coach card it is one of its rows, not a card of its own. */
+.shopcoach .feedue { margin: 0; }
+
+/* Platform fees as one line of the coach: a slow pulse and a bell that shakes now and then. */
+.coachglance--solo { margin-top: var(--s2); }
+.feeline { --tone: var(--gold); position: relative; border-radius: var(--r-sm); animation: feeline-pulse 3.6s ease-in-out infinite; }
+.feeline--warn { --tone: var(--warn); }
+.feeline--bad { --tone: var(--coral); animation-duration: 2.4s; }
+.feeline .coachglance__row b { color: var(--tone); }
+.feeline .coachglance__row small { color: var(--tone); opacity: 0.85; }
+.feeline__bell { animation: feeline-shake 2.8s ease-in-out infinite; transform-origin: 50% 12%; }
+@keyframes feeline-pulse {
+  0%, 100% { background: transparent; box-shadow: inset 0 0 0 1px transparent; }
+  50% { background: color-mix(in srgb, var(--tone) 13%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 35%, transparent); }
+}
+@keyframes feeline-shake {
+  0%, 68%, 100% { rotate: 0deg; }
+  72% { rotate: 18deg; } 76% { rotate: -15deg; } 80% { rotate: 11deg; } 84% { rotate: -7deg; } 88% { rotate: 3deg; }
+}
+.shopcoach__fees { margin-bottom: var(--s3); }
+@media (prefers-reduced-motion: reduce) {
+  .feeline, .feeline__bell { animation: none !important; }
+  .feeline { background: color-mix(in srgb, var(--tone) 10%, transparent); }
+}
+html[data-motion='reduced'] .feeline, html[data-motion='reduced'] .feeline__bell { animation: none !important; }

@@ -137,6 +137,90 @@
 }
 .etasuggest--market .etasuggest__src { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
 
+/*
+ * The pre-order box. Two number tiles on top, then the questions in grouped
+ * lists (hairlines between rows, like a settings screen), the line buyers will
+ * read, and a quiet tip. Two columns everywhere: the labels are short on purpose.
+ * Tinted with the box's own colour (--tint, set by .lbox--rose).
+ */
+.pob { --pob-tint: var(--tint, 236, 72, 153); display: grid; gap: 12px; }
+.pob__eyebrow {
+  display: block; font-size: var(--t-2xs); font-weight: var(--w-semi);
+  text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-dim);
+}
+.pob__dim { color: var(--text-dim); font-size: var(--t-sm); }
+
+.pob__stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pob__stat {
+  display: grid; gap: 6px; padding: 10px 12px; border-radius: var(--r-md); cursor: text;
+  background: rgba(var(--pob-tint), 0.07); box-shadow: inset 0 0 0 1px rgba(var(--pob-tint), 0.18);
+  transition: box-shadow var(--dur-1, 0.15s) ease;
+}
+.pob__stat:focus-within { box-shadow: inset 0 0 0 1px rgba(var(--pob-tint), 0.55); }
+.pob__statval { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.pob .pob__big {
+  /* As wide as the number in it (set inline), so the unit sits right beside it. */
+  width: 3ch; min-width: 0; padding: 0; border: 0; background: transparent;
+  font-size: var(--t-xl); font-weight: var(--w-bold); font-variant-numeric: tabular-nums; color: var(--text);
+}
+.pob .pob__big:focus { outline: none; }
+
+.pob__group {
+  display: grid; border-radius: var(--r-md); overflow: hidden;
+  background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border);
+}
+.pob__row {
+  display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; gap: var(--s3);
+  min-width: 0; padding: 10px 12px;
+}
+.pob__row + .pob__row { border-top: 1px solid var(--border); }
+.pob__row--stack > .field__hint { grid-column: 1 / -1; margin: 0; }
+.pob__label {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: var(--t-xs); font-weight: var(--w-semi); color: var(--text-dim);
+}
+.pob__ctl { display: grid; gap: 6px; min-width: 0; justify-items: start; }
+.pob__inline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.pob .pob__num {
+  width: 54px; padding: 7px 4px; text-align: center; font-variant-numeric: tabular-nums;
+  border-radius: var(--r-sm); font-weight: var(--w-semi); background: var(--surface);
+}
+.pob__row > .fmselect, .pob__release > .fmselect {
+  min-width: 0; width: 100%; padding: 8px var(--s3); font-size: var(--t-sm);
+  border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface);
+}
+.pob__release { display: flex; align-items: center; gap: var(--s2); min-width: 0; width: 100%; }
+.pob__release > .fmselect { flex: 1 1 auto; }
+.pob__pill, .pob__chip {
+  flex: none; border-radius: var(--r-pill); cursor: pointer; white-space: nowrap;
+  font-size: var(--t-xs); font-weight: var(--w-semi); background: transparent;
+  transition: background var(--dur-1, 0.15s) ease, border-color var(--dur-1, 0.15s) ease, color var(--dur-1, 0.15s) ease;
+}
+.pob__pill { padding: 7px 11px; border: 1px solid var(--border); color: var(--text-dim); }
+.pob__pill:hover { color: var(--text); }
+.pob__pill.is-on { color: var(--text); border-color: rgba(var(--pob-tint), 0.6); background: rgba(var(--pob-tint), 0.18); }
+.pob__chip {
+  padding: 3px 9px; white-space: normal; text-align: left;
+  border: 1px solid color-mix(in srgb, var(--aqua) 40%, transparent); color: var(--aqua);
+}
+.pob__chip:hover { background: color-mix(in srgb, var(--aqua) 12%, transparent); }
+.pob__error { font-size: var(--t-xs); color: var(--danger-text); }
+
+/* What buyers will read, built from the answers above. */
+.pob__preview {
+  margin: 0; display: grid; gap: 3px; padding: 10px 12px 10px 14px; border-radius: var(--r-md);
+  font-size: var(--t-sm); line-height: 1.45; color: var(--text);
+  background: linear-gradient(90deg, rgba(var(--pob-tint), 0.12), rgba(var(--pob-tint), 0.03));
+  box-shadow: inset 3px 0 0 rgba(var(--pob-tint), 0.75);
+}
+.pob__tip {
+  margin: 0; display: flex; gap: 8px; align-items: baseline;
+  font-size: var(--t-xs); color: var(--text-dim); line-height: 1.5;
+}
+.pob__tip b { color: var(--text); font-weight: var(--w-semi); }
+.pob__tip a { white-space: nowrap; font-weight: var(--w-semi); }
+.pob .notice { margin: 0; }
+
 /* An item somebody has bought: what stays as it sold. */
 .editlock { margin: 0; font-size: var(--t-xs); line-height: 1.45; }
 .editlock__facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 0 0 var(--s2); }
@@ -144,3 +228,21 @@
 .editlock__facts > div { display: grid; gap: 1px; padding: 8px 10px; border-radius: var(--r-md); background: var(--surface-2); }
 .editlock__facts dt { font-size: var(--t-2xs); color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.05em; }
 .editlock__facts dd { margin: 0; font-size: var(--t-sm); font-weight: var(--w-semi); overflow-wrap: anywhere; }
+
+/* The pre-order's two switches - waitlist, more than one each - as one stack. */
+.pob__toggles { display: grid; gap: var(--s2); }
+
+/* The advance: a share of the price or a flat amount, picked with two pills. */
+.advpick { display: grid; gap: var(--s2); }
+.advpick__modes { display: inline-flex; gap: 4px; padding: 3px; border-radius: var(--r-pill); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); justify-self: start; }
+.advpick__mode {
+  padding: 7px 14px; border: 0; border-radius: var(--r-pill); background: transparent; cursor: pointer;
+  font-size: var(--t-xs); font-weight: var(--w-semi); color: var(--text-dim);
+}
+.advpick__mode.is-on { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25), inset 0 0 0 1px var(--border-strong); }
+.advpick__err { color: var(--warn); }
+
+/* Shipping by quantity: a figure for 1, 2, 3 or more. */
+.shipbands { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+.shipbands > .row, .shipbands > .field__hint { grid-column: 1 / -1; }
+.shipbands__step { margin: 0; }

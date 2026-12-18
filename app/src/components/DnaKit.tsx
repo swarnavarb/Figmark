@@ -291,7 +291,7 @@ export function WantDna({ buyerId, wantId, title }: { buyerId: string; wantId: s
  * or its words name, up to five. Its author can tag more or take one off.
  */
 export function PostDna({ channelId, postId, about }: { channelId: string; postId: string; about: string }) {
-  const [state, setState] = useState<{ dnas: DnaSummary[]; yours: boolean } | null>(null);
+  const [state, setState] = useState<{ dnas: DnaSummary[]; yours: boolean; card?: boolean } | null>(null);
   const [tagging, setTagging] = useState(false);
   const load = () => api.dnaOfPost(channelId, postId).then(setState).catch(() => undefined);
   useEffect(() => { void load(); }, [channelId, postId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -314,7 +314,8 @@ export function PostDna({ channelId, postId, about }: { channelId: string; postI
         )}
       </div>
       {tagging && (
-        <DnaPicker title="What's in your post?" seed={about} current={state.dnas} many
+        // A card's words name a board, not a product: staff search from nothing.
+        <DnaPicker title={state.card ? 'Tag a product on this card' : "What's in your post?"} seed={state.card ? '' : about} current={state.dnas} many
           onClose={() => setTagging(false)}
           onPick={async (to) => {
             await api.fixDna({ kind: 'post', id: postId, partition: channelId, action: 'tag', to: to.id });

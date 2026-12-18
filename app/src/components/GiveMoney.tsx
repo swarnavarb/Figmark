@@ -39,7 +39,9 @@ export function GiveMoneyPanel({ kind, ownerId }: { kind: GiverKind; ownerId?: s
           <h2 style={{ margin: 0 }}>Pay or credit someone</h2>
           <small className="faint">A refund, a goodwill gesture, a mistake put right - to anyone, with or without an order.</small>
         </div>
-        <button type="button" className="btn" disabled={!view} onClick={() => setOpen(true)}>Pay or credit</button>
+        <button type="button" className="btn" disabled={!view} aria-busy={!view} onClick={() => setOpen(true)}>
+          {view ? 'Pay or credit' : 'Loading…'}
+        </button>
       </div>
       {view && view.gifts.length > 0 && (
         <ul className="stack" style={{ listStyle: 'none', margin: 0, padding: 0, gap: 6 }}>

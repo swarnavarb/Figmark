@@ -10,7 +10,7 @@ import type { OverviewQueues } from '@shared/overview';
 
 export type Tab =
   | 'overview' | 'users' | 'stores' | 'disputes' | 'approvals' | 'payments' | 'reports'
-  | 'devices' | 'photos' | 'routes' | 'challenge' | 'settings' | 'learn' | 'audit' | 'pricing' | 'pro' | 'fees' | 'cancels' | 'coach' | 'dna';
+  | 'devices' | 'photos' | 'routes' | 'challenge' | 'settings' | 'learn' | 'audit' | 'pricing' | 'pro' | 'fees' | 'cancels' | 'coach' | 'dna' | 'photodna' | 'scan' | 'places';
 
 export interface Section {
   tab: Tab;
@@ -21,11 +21,11 @@ export interface Section {
 }
 
 export const GROUPS: { title: string | null; sections: Section[] }[] = [
-  { title: null, sections: [{ tab: 'overview', label: 'Overview', icon: 'home' }] },
+  { title: null, sections: [{ tab: 'overview', label: 'Dashboard', icon: 'home' }] },
   {
     title: 'People',
     sections: [
-      { tab: 'users', label: 'People and stores', icon: 'users' },
+      { tab: 'users', label: 'People and stores', icon: 'users', queue: 'warningsOpen' },
       { tab: 'stores', label: 'Service stores', icon: 'box', queue: 'storesPending' },
     ],
   },
@@ -36,12 +36,14 @@ export const GROUPS: { title: string | null; sections: Section[] }[] = [
       { tab: 'approvals', label: 'Approvals', icon: 'check', queue: 'actionsPending' },
       { tab: 'reports', label: 'Reports', icon: 'megaphone', queue: 'reportsOpen' },
       { tab: 'dna', label: 'Product DNA', icon: 'dna', queue: 'dnaReportsOpen' },
+      { tab: 'photodna', label: 'Photo DNA checks', icon: 'image', queue: 'photoDnaDoubts' },
     ],
   },
   {
     title: 'Money',
     sections: [
       { tab: 'payments', label: 'Earnings & payments', icon: 'bank' },
+      { tab: 'places', label: 'Where orders come from', icon: 'truck' },
       { tab: 'pricing', label: 'Pricing, fees & GST', icon: 'tag' },
       { tab: 'fees', label: 'Platform fees owed', icon: 'lock' },
       { tab: 'cancels', label: 'Cancellations', icon: 'close' },
@@ -53,6 +55,7 @@ export const GROUPS: { title: string | null; sections: Section[] }[] = [
     sections: [
       { tab: 'devices', label: 'Installs & devices', icon: 'phone' },
       { tab: 'photos', label: 'Stored photos', icon: 'image' },
+      { tab: 'scan', label: 'Photo learning', icon: 'camera' },
       { tab: 'routes', label: 'Routes', icon: 'truck' },
       { tab: 'challenge', label: 'Weekly challenge', icon: 'trophy' },
       { tab: 'coach', label: 'Shop coach results', icon: 'spark' },

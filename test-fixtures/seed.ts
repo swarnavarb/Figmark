@@ -8,7 +8,7 @@ import type {
   Lot,
   Order,
   Dispute,
-  Pledge,
+  WaitlistEntry,
   Post,
   Review,
   SellerTrustSignals,
@@ -134,6 +134,26 @@ const sellerTrust = (score = 0, completed = 0, onTime: number | null = null): Se
 /* -------------------------------------------------------------------------- */
 
 export function seedUsers(): User[] {
+  return withHomeAddress(baseUsers());
+}
+
+/**
+ * Every seeded account has somewhere to receive a parcel, as a real buyer
+ * does by the time they check out: nothing is placed without an address.
+ */
+function withHomeAddress(users: User[]): User[] {
+  const at = '2026-01-01T00:00:00.000Z';
+  return users.map((user) => (user.shippingAddresses?.length ? user : {
+    ...user,
+    shippingAddresses: [{
+      id: `adr_${user.id}`, label: 'Home', name: user.displayName, phone: user.phone || '+919876543210', altPhone: '',
+      line1: '1 Seed Street', line2: '', locality: 'Bandra West', city: 'Mumbai', state: 'Maharashtra', pincode: '400050',
+      isDefault: true, createdAt: at, updatedAt: at,
+    }],
+  }));
+}
+
+function baseUsers(): User[] {
   return [
     /* The single sign-in account. Both buyer and seller, as every account is. */
     {
@@ -241,18 +261,18 @@ export function seedUsers(): User[] {
        accounts you can sign in as. */
     asManager(
       storefront('usr_kaiju', 'Kaiju Imports', 'Ravi Krishnan', 'kaiju-imports', 'Bengaluru, KA', 91, 148, 0.96,
-        'Weekly pre-orders from Guangzhou. Scale figures and garage kits.'),
+        'Weekly pre-orders from Guangzhou. Scale figures and garage kits.', ['Scale figures', 'Garage kits']),
     ),
     storefront('usr_tokyoline', 'Tokyo Line', 'Meiko Tanaka', 'tokyo-line', 'Delhi, DL', 84, 96, 0.91,
-      'Anime merch and trading cards, direct from Akihabara runs.'),
+      'Anime merch and trading cards, direct from Akihabara runs.', ['Anime merch', 'Trading cards']),
     storefront('usr_sneakervault', 'Sneaker Vault', 'Imran Shaikh', 'sneaker-vault', 'Pune, MH', 77, 61, 0.88,
-      'Deadstock sneakers, authenticated before dispatch.'),
+      'Deadstock sneakers, authenticated before dispatch.', ['Sneakers', 'Deadstock']),
     storefront('usr_gadgetgrid', 'Gadget Grid', 'Sneha Pillai', 'gadget-grid', 'Hyderabad, TS', 69, 40, 0.83,
-      'Shenzhen electronics — audio, handhelds, accessories.'),
+      'Shenzhen electronics — audio, handhelds, accessories.', ['Audio', 'Handhelds']),
     // Nobody in the demo follows this one, on purpose: it is what the
     // trending view is for - finding a shop you did not know to look for.
     storefront('usr_courtside', 'Courtside Kicks', 'Kabir Sethi', 'courtside-kicks', 'Mumbai, MH', 81, 72, 0.9,
-      'Performance basketball and running shoes, imported from the US and Japan.'),
+      'Performance basketball and running shoes, imported from the US and Japan.', ['Basketball shoes', 'Running shoes']),
 
     /* Freight forwarders. Directory entries, also not sign-in accounts. */
     forwarder('usr_fwd_lotus', 'Lotus Freight', 'lotus-freight', 'ops@lotusfreight.example',
@@ -316,7 +336,7 @@ function asManager(user: User): User {
 
 function storefront(
   id: string, name: string, owner: string, slug: string, region: string,
-  score: number, completed: number, onTime: number, bio: string,
+  score: number, completed: number, onTime: number, bio: string, tags: string[],
 ): User {
   return {
     id,
@@ -345,7 +365,10 @@ function storefront(
       depositHeldMinor: score > 80 ? 25_00_000 : 0,
       dispatchRegion: region,
       followerCount: Math.round(completed * 2.4),
-      tags: [region.split(',')[0]!.trim(), score > 80 ? 'Pro seller' : 'Verified', `${completed} sales`],
+      // What the shop sells, as a real shop would tag itself. Never a figure
+      // like "148 sales": a typed number goes stale and contradicts the counts
+      // the page works out beside it.
+      tags,
       // Every seeded shop can be paid directly, or the buy flow has nothing to
       // show: without details there is nowhere to send the money and the
       // direct route is correctly refused.
@@ -803,20 +826,17 @@ const LISTINGS: ListingSeed[] = [
 /**
  * The two pre-order counters, summed from the rows they are a cache of.
  *
- * Typed by hand they drift the first time a fixture order or pledge is edited,
+ * Typed by hand they drift the first time a fixture order is edited,
  * and the symptom is a bar in the feed that disagrees with the list of people
  * on the listing page - which is worse than having no bar, because one of them
  * is lying and the reader cannot tell which.
  */
-function seededCounts(listingId: string): { filledCount: number; pledgedCount: number } {
+function seededCounts(listingId: string): { filledCount: number } {
   const orders = [...seedOrders(), seedLiveSale(), ...seedLotOrders()];
   return {
     filledCount: orders
       .filter((order) => order.listingId === listingId && !isCancelledLike(order.status))
       .reduce((total, order) => total + order.quantity, 0),
-    pledgedCount: seedPledges()
-      .filter((pledge) => pledge.listingId === listingId)
-      .reduce((total, pledge) => total + pledge.units, 0),
   };
 }
 
@@ -1155,59 +1175,11 @@ export function seedWants(): Want[] {
 }
 
 /**
- * People already in the two open group-buys.
- *
- * Without these the meter demonstrates nothing: a bar at 2 of 20 with nobody
- * named looks like an item nobody wants rather than a thing you can join. The
- * units and the naming choices are mixed on purpose, because both halves of the
- * bar and both privacy answers have to be visible somewhere.
- *
- * The counts here are what make one campaign read as filling and the other as
- * nearly there, which are the two states worth seeing before you have used it.
+ * Waitlist entries. None in the demo: neither fixture campaign is fully
+ * booked, and a waitlist only opens once one is.
  */
-export function seedPledges(): Pledge[] {
-  const at = (listingId: string, sellerId: string) =>
-    (
-      buyerIndex: number,
-      units: number,
-      listed: boolean,
-      days: number,
-      broughtBy: string | null = null,
-    ): Pledge => {
-      const [userId] = LOT_BUYERS[buyerIndex % LOT_BUYERS.length]!;
-      return {
-        id: `pdg_${listingId.replace('lst_', '')}_${buyerIndex}`,
-        listingId,
-        userId,
-        sellerId,
-        units,
-        listed,
-        broughtBy,
-        convertedOrderId: null,
-        createdAt: iso(days),
-        updatedAt: iso(days),
-      };
-    };
-
-  const dragon = at('lst_dragon_knight', 'usr_kaiju');
-  const iem = at('lst_iem_audio', 'usr_gadgetgrid');
-  const [first] = LOT_BUYERS[0]!;
-
-  return [
-    // Filling: 2 booked and 5 pledged against 20, so the card asks for 13.
-    dragon(0, 2, true, -5),
-    dragon(1, 1, true, -4),
-    dragon(2, 1, false, -3),
-    // One of these came in through the first pledger's link, so the credit
-    // line has something true to say the moment anybody looks.
-    dragon(3, 1, true, -2, first),
-    // Nearly there: 1 booked and 10 pledged against 12, so it needs one more.
-    iem(4, 3, true, -6),
-    iem(5, 2, false, -5),
-    iem(6, 2, true, -4),
-    iem(7, 2, true, -3),
-    iem(8, 1, false, -1),
-  ];
+export function seedWaitlist(): WaitlistEntry[] {
+  return [];
 }
 
 /** One answer already on the board, so it does not read as a place nobody uses. */
@@ -1623,6 +1595,23 @@ export function seedArt([rawCaption, from, to]: [string, string, string], index:
  * further down the file, and a constant here would read it before it exists.
  */
 export const reactorIds = (): string[] => LOT_BUYERS.map(([id]) => id);
+
+/**
+ * Who hearted a seed comment: a different number on each (none on some, up to
+ * `most`), from a different stretch of the pool, never the comment's author -
+ * every comment having the same two hearts read as made up.
+ */
+export function seedCommentHearts(pool: readonly string[], key: string, authorId: string, most = 6): string[] {
+  let hash = 0;
+  for (const char of key) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  const others = pool.filter((id) => id !== authorId);
+  if (others.length === 0) return [];
+  // Weighted toward few: most comments get a heart or two, now and then one gets more.
+  const shape = [0, 1, 1, 2, 3, 0, 1, 4, 2, 5, 1, most];
+  const count = Math.min(others.length, shape[hash % shape.length]!, most);
+  const start = (hash >>> 4) % others.length;
+  return Array.from({ length: count }, (_, step) => others[(start + step) % others.length]!);
+}
 const SEED_KINDS: ReactionKind[] = ['love', 'fire', 'love', 'clap', 'haha', 'wow', 'love', 'fire'];
 
 export function seedPosts(): Post[] {
@@ -1642,11 +1631,11 @@ export function seedPosts(): Post[] {
     const comments: StoredComment[] = [];
     (entry.talk ?? []).forEach(([authorId, authorName, body, replies], index) => {
       const id = `cmt_${entry.id}_${index}`;
-      comments.push({ id, authorId, authorName, body, parentId: null, likedBy: reactors.slice(0, 3 - index), createdAt: at });
+      comments.push({ id, authorId, authorName, body, parentId: null, likedBy: seedCommentHearts(everyone, id, authorId), createdAt: at });
       (replies ?? []).forEach(([replyAuthor, replyName, replyBody], replyIndex) => {
         comments.push({
           id: `${id}_${replyIndex}`, authorId: replyAuthor, authorName: replyName, body: replyBody,
-          parentId: id, likedBy: reactors.slice(0, 1), createdAt: at,
+          parentId: id, likedBy: seedCommentHearts(everyone, `${id}_${replyIndex}`, replyAuthor, 3), createdAt: at,
         });
       });
     });

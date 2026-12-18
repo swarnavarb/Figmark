@@ -14,43 +14,9 @@
 .meter--social { position: relative; }
 .meter--social .meter__fill { position: absolute; top: 0; bottom: 0; left: 0; height: auto; }
 .meter__fill--booked { background: var(--accent); z-index: 2; }
-.meter__fill--pledged {
-  z-index: 1;
-  background: repeating-linear-gradient(
-    115deg,
-    color-mix(in srgb, var(--accent) 45%, transparent) 0 4px,
-    color-mix(in srgb, var(--accent) 10%, transparent) 4px 9px
-  );
-}
 .fillblock { display: grid; gap: var(--s2); }
-.fillblock__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
-.gap--warn { color: var(--warn); }
-.gap--ok { color: var(--ok); }
-.gap--dead { color: var(--text-faint); }
 .fillkey { display: flex; flex-wrap: wrap; gap: var(--s1) 10px; align-items: center; }
 .fillkey__booked { background: var(--accent); }
-.fillkey__pledged {
-  background: repeating-linear-gradient(
-    115deg,
-    color-mix(in srgb, var(--accent) 45%, transparent) 0 3px,
-    color-mix(in srgb, var(--accent) 10%, transparent) 3px 7px
-  );
-}
-.pile { display: flex; align-items: center; }
-.pile b.pile__more { background: var(--surface-2); color: var(--text-dim); margin-right: 0; font-size: var(--t-2xs); }
-.roster__row {
-  display: flex; align-items: center; gap: 10px;
-  padding: 9px 0;
-  border-bottom: 1px solid var(--border);
-}
-.roster__who { flex: 1; min-width: 0; }
-.roster__quiet {
-  width: 30px; height: 30px; flex: none;
-  display: grid; place-items: center;
-  border-radius: var(--r-pill);
-  background: var(--surface-2); color: var(--text-dim);
-  font-size: var(--t-xs); font-weight: var(--w-bold);
-}
 .post__foot { display: flex; align-items: center; gap: 14px; color: var(--text-faint); font-size: var(--t-xs); }
 .lp__private {
   display: flex; align-items: center; gap: var(--s3); margin: 10px 0; padding: var(--s3) 14px; border-radius: var(--r-lg);
@@ -66,12 +32,38 @@
 .buybox { display: grid; gap: 10px; padding: 14px; }
 .buybox__top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); }
 .buybox__adv { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--t-xs); color: var(--text-dim); }
+/* When it comes, under the price: one small card per fact - delivery, release. */
+/* The places left on a pre-order, where other items show their stock. */
+.pochip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: var(--r-pill);
+  font-size: var(--t-xs); font-weight: var(--w-semi); color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent);
+}
+.pochip--left { color: var(--violet-text); background: var(--violet-soft); box-shadow: inset 0 0 0 1px var(--violet-line); }
+.buyfacts { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--s2); }
+.buyfact {
+  display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 12px;
+  border-radius: var(--r-md); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border);
+}
+.buyfact__icon {
+  flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px;
+  color: var(--pink-text); background: color-mix(in srgb, var(--pink-text) 14%, transparent);
+}
+.buyfact--release .buyfact__icon { color: var(--violet-text); background: var(--violet-soft); }
+.buyfact__text { display: grid; gap: 1px; min-width: 0; line-height: 1.2; }
+.buyfact__text small {
+  font-size: var(--t-2xs); font-weight: var(--w-semi); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-faint);
+}
+.buyfact__text b { font-size: var(--t-md); font-weight: var(--w-bold); color: var(--text); white-space: nowrap; }
+.buyfact__text em { font-style: normal; font-size: var(--t-2xs); color: var(--text-dim); }
 .buybox__acts { display: flex; gap: var(--s2); }
 .qtystep {
   display: inline-flex; align-items: center; flex: none;
   border-radius: var(--r-pill); background: var(--surface-2);
   box-shadow: inset 0 0 0 1px var(--border);
 }
+/* Accepted off the waitlist: the number the seller set, not one to change. */
+.qtystep--fixed { padding: 0 var(--s4); }
+.buybox__accepted { display: grid; gap: 6px; }
 .buybox__buy:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 12px 28px var(--acid-glow); background: var(--acid); }
 .buybox__opening::after { content: '…'; display: inline-block; width: 1em; text-align: left; animation: lp-dots 1s steps(4) infinite; }
 .pocard__head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--s3); align-items: center; }
@@ -129,18 +121,69 @@
 .meter.is-hot .meter__fill { background: linear-gradient(135deg, var(--coral), var(--warn)); }
 .meter.is-full .meter__fill { background: var(--grad-play); }
 /* Dashed: they are in, but they have not paid. The bar says the same thing. */
-.pile b.pile__soft { border-style: dashed; border-color: var(--text-faint); opacity: 0.8; }
-.roster__row:last-child { border-bottom: 0; }
 .lp__title { margin: 0; font-family: var(--display); font-size: clamp(26px, 4vw, 38px); line-height: 1.1; letter-spacing: -0.02em; }
 .buybox__price { font-family: var(--display); font-size: calc(30px * var(--text-scale)); font-weight: var(--w-bold); letter-spacing: -0.03em; line-height: 1; }
 .buybox__was { font-size: var(--t-md); font-weight: var(--w-medium); color: var(--text-faint); letter-spacing: 0; }
 .buybox__buy:active:not(:disabled) { transform: scale(0.97); }
 .buybox__fine { margin: 0; font-size: var(--t-2xs); color: var(--text-faint); }
 .pocard__title { font-family: var(--display); font-size: var(--t-lg); line-height: 1.15; }
+/* Under the booked number: the waitlist it feeds, and how many more to go, as chips. */
+.pocard__chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.pocard__wait, .pocard__togo {
+  display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: var(--r-pill);
+  font-size: var(--t-xs); font-weight: var(--w-semi);
+}
+.pocard__wait { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.pocard__togo { color: var(--text-dim); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); }
+/* The release, as a soft info row rather than a paragraph. */
+.pocard__info {
+  display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 10px 12px; border-radius: var(--r-md);
+  background: var(--surface-2); font-size: var(--t-sm); line-height: 1.45; color: var(--text);
+}
+.pocard__info small { display: block; margin-top: 2px; font-size: var(--t-xs); color: var(--text-faint); }
+.pocard__infoicon {
+  flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px;
+  color: var(--violet-text); background: var(--violet-soft);
+}
+/* The seller's waitlist: a card of its own, one row per person. */
+.powait { display: grid; gap: var(--s2); padding: 12px; border-radius: var(--r-md); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); }
+.powait__head { display: flex; align-items: center; gap: 8px; }
+.powait__head b { font-size: var(--t-sm); }
+.powait__count {
+  min-width: 22px; padding: 1px 7px; border-radius: var(--r-pill); text-align: center;
+  font-size: var(--t-xs); font-weight: var(--w-bold); color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent);
+}
+.powait__due { margin: 0; font-size: var(--t-xs); font-weight: var(--w-semi); color: var(--warn); line-height: 1.45; }
+.powait__hint { margin: 0; font-size: var(--t-xs); color: var(--text-dim); line-height: 1.45; }
+.powait__row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px 10px; padding: 10px; border-radius: var(--r-md); background: var(--surface); }
+.powait__row.is-accepted {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--ok) 7%, var(--surface)), var(--surface));
+  box-shadow: inset 3px 0 0 var(--ok), inset 0 0 0 1px color-mix(in srgb, var(--ok) 30%, transparent);
+}
+.powait__who { display: grid; gap: 2px; min-width: 0; font-size: var(--t-xs); }
+.powait__row > .badge { grid-column: 1 / -1; justify-self: start; }
+.powait__row > .wldec { grid-column: 1 / -1; }
+.pocard__urgent { display: grid; }
+.powait__empty { display: flex; gap: 8px; align-items: flex-start; margin: 0; font-size: var(--t-xs); color: var(--text-dim); line-height: 1.45; }
+/* The seller's three settings, as one tidy list. */
+.posettings { display: grid; margin: 0; padding: 0; list-style: none; border-radius: var(--r-md); overflow: hidden; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); }
+.posettings li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 11px 12px; }
+.posettings li + li { border-top: 1px solid var(--border); }
+.posettings__icon { font-size: var(--t-md); }
+.posettings__label { font-size: var(--t-sm); color: var(--text-dim); }
+.posettings b { font-size: var(--t-sm); text-align: right; }
+.posettings b.is-on { color: var(--ok); }
+/* The seller's waitlist: one row per person, Accept and Reject on each. */
+.pocard__waitlist { display: grid; gap: var(--s2); }
+.buybox__note { margin: 6px 0 0; font-size: var(--t-xs); line-height: 1.45; }
 .pocard__note { margin: 0; font-size: var(--t-sm); color: var(--text-dim); line-height: 1.55; }
 /* The seller's own controls, set apart from what buyers see by a rule above them. */
 .pocard__run { padding-top: var(--s3); border-top: 1px dashed var(--border); font-size: var(--t-sm); }
 .pocard__run input[type="number"] { padding: 6px var(--s2); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface); color: inherit; font: inherit; }
+.pocard__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.pocard__actions .btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.pocard__stop { margin-left: auto; background: var(--danger-soft); border-color: rgba(244, 63, 94, 0.35); color: var(--danger-text); box-shadow: none; }
+.pocard__stop:hover:not(:disabled) { background: rgba(244, 63, 94, 0.24); box-shadow: none; filter: none; }
 .fillring__track { fill: none; stroke: rgba(255, 255, 255, 0.08); stroke-width: 6; }
 .gallery__badges .qribbon { position: static; transform: none; border-radius: var(--r-pill); padding: var(--s1) 10px; }
 .hashtag__hash {
@@ -235,6 +278,16 @@
 .buybox__bumpbtn--plain { padding-right: 10px; border-color: var(--border-strong); background: var(--surface-2); }
 .buybox__bumpbtn--plain:hover:not(:disabled) { border-color: var(--text-dim); box-shadow: none; }
 .buybox__bumpbtn--plain .buybox__bumpicon { background: var(--surface); color: var(--text); box-shadow: inset 0 0 0 1px var(--border-strong); }
+/* What it cost you: the whole width of the box, never half a row. */
+.buybox__acts--own .buybox__costbtn, .buybox__acts--own .buybox__costnote { grid-column: 1 / -1; }
+.buybox__costnote {
+  display: flex; align-items: flex-start; gap: 10px; padding: 12px; border: 1px solid var(--border-strong);
+  border-radius: var(--r-md); background: var(--surface-2);
+}
+.buybox__costnote .buybox__bumpicon { background: var(--surface); color: var(--text); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.buybox__costnote .buybox__bumptext { gap: 4px; }
+.buybox__costnote .buybox__bumptext small { line-height: 1.45; }
+.buybox__costcalc { justify-self: start; display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; }
 .lshare {
   display: flex; align-items: center; gap: var(--s3); width: 100%; margin: var(--s3) 0; padding: var(--s3) 14px;
   border-radius: var(--r-md); border: 1px solid var(--border-strong); background: var(--surface);
@@ -270,6 +323,8 @@
   background: var(--surface-2); border-left: 3px solid var(--warn);
 }
 .buybox__shut--stopped { border-left-color: #F87171; }
+.buybox__shut--nopay { border-left-color: var(--warn); }
+.buybox__shut--banned { border-left-color: var(--warn); }
 
 /* Add to cart, beside Buy now. */
 .buybox__cart { flex: 0 0 48px; padding: 0; justify-content: center; }
@@ -309,3 +364,37 @@
 
 /* The shop's own answers stand out from the questions. */
 .post--seller .post__bubble { background: rgba(168, 85, 247, 0.12); box-shadow: inset 2px 0 0 var(--violet-text); }
+
+/* Pre-order buy box: one status line and the sum in full. */
+.pstatline { margin: 0; padding: 8px 12px; border-radius: var(--r-md); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); font-size: var(--t-sm); color: var(--text-muted, inherit); line-height: 1.4; }
+.pstatline--go { box-shadow: inset 0 0 0 1px var(--accent-line); background: var(--accent-soft); }
+.pstatline--wait { box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.4); background: var(--warn-soft); }
+.pstatline--done { box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.4); background: var(--ok-soft); }
+.pmath { display: grid; gap: 4px; padding: 10px 12px; border-radius: var(--r-md); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
+.pmath__row { display: flex; justify-content: space-between; gap: 12px; }
+.pmath__row > span:last-child { text-align: right; white-space: nowrap; }
+.pmath__row--off { color: var(--ok); }
+.pmath__row--total { padding-top: 6px; margin-top: 2px; border-top: 1px solid var(--border); font-weight: 700; font-size: var(--t-md); }
+.pmath__row--fills { color: var(--accent-text); font-size: var(--t-xs); }
+
+/* Seller: who bought, how they paid. */
+.pobuyers { display: grid; gap: 8px; }
+.pobuyers__head { display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.pobuyers__head > span:last-child { margin-left: auto; }
+.pobuyers__list { display: grid; margin: 0; padding: 0; list-style: none; border-radius: var(--r-md); overflow: hidden; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); }
+.pobuyers__list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 10px; padding: 9px 12px; font-size: var(--t-sm); }
+.pobuyers__list li + li { border-top: 1px solid var(--border); }
+.pobuyers__pay { padding: 2px 8px; border-radius: var(--r-pill); font-size: var(--t-xs); background: var(--surface); }
+.pobuyers__pay--paid { background: var(--ok-soft); color: var(--ok); }
+.pobuyers__pay--deposit { background: var(--accent-soft); color: var(--accent-text); }
+.pobuyers__pay--claimed { background: var(--warn-soft); color: var(--warn); }
+.pobuyers__pay--refund_due { background: var(--danger-soft); color: var(--danger-text); }
+
+/* Views, saves and the mood under the title. */
+.lbuzz { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 10px; font-size: var(--t-sm); color: var(--text-dim, var(--text-faint)); }
+.lbuzz__stat { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+.lbuzz__mood { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-weight: var(--w-semi); background: var(--surface-2); color: var(--text); }
+.lbuzz__emoji { letter-spacing: -2px; }
+.lbuzz--loved .lbuzz__mood { color: #FF7AB0; background: rgba(255, 77, 141, 0.14); }
+.lbuzz--warm .lbuzz__mood, .lbuzz--hot .lbuzz__mood { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.lbuzz--mixed .lbuzz__mood { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }

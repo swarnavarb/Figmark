@@ -1,9 +1,9 @@
 import { useRef, useState, type ReactNode, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { verifiedChecks } from '@shared/verification';
 import { Icon, useDialog } from './ui';
-import { useSession } from '../session';
+import { useSession, type VerifyPromptState } from '../session';
 
 /*
  * The verification reminders shown around the app. Kept apart from the
@@ -23,6 +23,7 @@ const NUDGE_DISMISSED_KEY = 'figmark:verify-nudge-dismissed';
 
 export function VerifyNudge() {
   const { user } = useSession();
+  const { pathname } = useLocation();
   const [dismissed, setDismissed] = useState(() => {
     try {
       return sessionStorage.getItem(NUDGE_DISMISSED_KEY) === '1';
@@ -31,6 +32,9 @@ export function VerifyNudge() {
     }
   });
   if (!user || dismissed || verifiedChecks(user).email) return null;
+  // The shop screens carry the Start selling list, whose next step is this same
+  // code: one reminder there, not two stacked banners.
+  if (/^\/shop(\/|$)/.test(pathname)) return null;
 
   function dismiss() {
     setDismissed(true);
@@ -64,9 +68,16 @@ const SETUP_FOLDED_KEY = 'figmark.setup.folded';
 
 export function SetupChecklist({ hasStore, onOpenStore }: { hasStore: boolean; onOpenStore?: () => void }) {
   const { user } = useSession();
-  /* Open until the seller folds it; folded stays folded on this device. */
+  /* Open the first time it is seen; folded to one line ("Next: ...") on every
+     visit after, unless the seller opened it again. Their own choice sticks. */
   const [folded, setFolded] = useState(() => {
-    try { return window.localStorage.getItem(SETUP_FOLDED_KEY) === '1'; } catch { return false; }
+    try {
+      const kept = window.localStorage.getItem(SETUP_FOLDED_KEY);
+      if (kept === '1' || kept === '0') return kept === '1';
+      if (kept === 'seen') return true;
+      window.localStorage.setItem(SETUP_FOLDED_KEY, 'seen');
+      return false;
+    } catch { return false; }
   });
   if (!user) return null;
   const fold = (next: boolean) => {
@@ -122,21 +133,25 @@ export function VerifyPrompt() {
   const { verifyPrompt, closeVerifyPrompt } = useSession();
   if (!verifyPrompt) return null;
   // On the body, so it stays usable over a sheet that has made the page inert.
-  return createPortal(<VerifyPromptBox message={verifyPrompt} onClose={closeVerifyPrompt} />, document.body);
+  return createPortal(<VerifyPromptBox prompt={verifyPrompt} onClose={closeVerifyPrompt} />, document.body);
 }
 
-function VerifyPromptBox({ message: verifyPrompt, onClose: closeVerifyPrompt }: { message: string; onClose: () => void }) {
+function VerifyPromptBox({ prompt, onClose: closeVerifyPrompt }: { prompt: VerifyPromptState; onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   useDialog(box, closeVerifyPrompt);
   return (
-    <div ref={box} tabIndex={-1} className="authpop" role="dialog" aria-modal="true" aria-label="Verification needed"
+    <div ref={box} tabIndex={-1} className="authpop" role="dialog" aria-modal="true"
+      aria-label={prompt.paused ? 'Paused by Figmark' : 'Verification needed'}
       onMouseDown={(event) => event.target === event.currentTarget && closeVerifyPrompt()}>
       <div className="authpop__panel stack">
-        <h2 style={{ margin: 0 }}>Verify to continue</h2>
-        <p style={{ margin: 0 }}>{verifyPrompt}</p>
+        {/* A pause is the operators' decision, not a step left undone: verifying again would not lift it. */}
+        <h2 style={{ margin: 0 }}>{prompt.paused ? 'Paused by Figmark\'s team' : 'Verify to continue'}</h2>
+        <p style={{ margin: 0 }}>{prompt.message}</p>
         <div className="row" style={{ justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-          <button type="button" className="btn btn--quiet" onClick={closeVerifyPrompt}>Not now</button>
-          <Link to="/verify" className="btn" onClick={closeVerifyPrompt}>Verify now</Link>
+          <button type="button" className="btn btn--quiet" onClick={closeVerifyPrompt}>{prompt.paused ? 'Close' : 'Not now'}</button>
+          {prompt.paused
+            ? <a href="mailto:support@figmark.in" className="btn" onClick={closeVerifyPrompt}>Write to support</a>
+            : <Link to="/verify" className="btn" onClick={closeVerifyPrompt}>Verify now</Link>}
         </div>
       </div>
     </div>

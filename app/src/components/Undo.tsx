@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from './Icon';
 
@@ -11,6 +11,7 @@ import { Icon } from './Icon';
  * counting down, with one button. It lives above the routes so it survives
  * moving between screens, and a newer action replaces an older one - only the
  * last thing done is offered, which is the one a slip of the thumb was.
+ * When the last thing done was itself a take-back, the button is "Redo".
  */
 export interface UndoRequest {
   /** What was done, in a few words: "Lot 24 moved to Customs". */
@@ -23,6 +24,16 @@ export interface UndoRequest {
   note?: string;
   /** Called once it has been taken back, to refresh whatever showed it. */
   onUndone?: () => void;
+  /**
+   * What was done was itself a take-back - a step undone, a lot moved back -
+   * so the button puts the step back: "Redo", not "Undo".
+   */
+  redo?: boolean;
+  /**
+   * Called once the three minutes are over and it is on the timeline, to show
+   * that without a reload. Called even if the bar was closed or replaced.
+   */
+  onSettled?: () => void;
 }
 
 const UndoContext = createContext<(request: UndoRequest) => void>(() => {});
@@ -37,11 +48,27 @@ export function UndoHost({ children }: { children: ReactNode }) {
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  /* The refresh due when each offer's three minutes end, so the timeline
+     shows what it now holds. A little after the server's clock, not before. */
+  const settling = useRef(new Map<UndoRequest, number>());
 
   const offer = useCallback((request: UndoRequest) => {
     setFailed(null);
     setNow(Date.now());
     setCurrent(request);
+    if (request.onSettled) {
+      const settled = request.onSettled;
+      const timer = window.setTimeout(() => {
+        settling.current.delete(request);
+        settled();
+      }, Math.max(0, Date.parse(request.until) - Date.now()) + 1500);
+      settling.current.set(request, timer);
+    }
+  }, []);
+
+  useEffect(() => {
+    const timers = settling.current;
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
   }, []);
 
   const left = current ? Date.parse(current.until) - now : 0;
@@ -61,10 +88,14 @@ export function UndoHost({ children }: { children: ReactNode }) {
     setFailed(null);
     try {
       await current.undo();
+      /* Taken back: nothing is left to land on the timeline. */
+      const timer = settling.current.get(current);
+      if (timer !== undefined) window.clearTimeout(timer);
+      settling.current.delete(current);
       current.onUndone?.();
       setCurrent(null);
     } catch (err) {
-      setFailed(err instanceof Error ? err.message : 'Could not undo that.');
+      setFailed(err instanceof Error ? err.message : current.redo ? 'Could not redo that.' : 'Could not undo that.');
     } finally {
       setBusy(false);
     }
@@ -83,10 +114,12 @@ export function UndoHost({ children }: { children: ReactNode }) {
             style={{ ['--left' as string]: `${Math.max(0, Math.min(1, left / (3 * 60 * 1000))) * 360}deg` }} />
           <span className="undobar__text">
             <b>{current.label}</b>
-            <span>{failed ?? current.note ?? `Buyers see it in ${clock} — until then you can take it back.`}</span>
+            <span>{failed ?? current.note ?? (current.redo
+              ? `Buyers are told in ${clock} — until then you can redo it.`
+              : `Buyers see it in ${clock} — until then you can take it back.`)}</span>
           </span>
           <button type="button" className="undobar__btn" disabled={busy} onClick={() => void run()}>
-            {busy ? 'Undoing…' : 'Undo'}
+            {current.redo ? (busy ? 'Redoing…' : 'Redo') : (busy ? 'Undoing…' : 'Undo')}
           </button>
           <button type="button" className="undobar__x" aria-label="Keep it" onClick={() => setCurrent(null)}>
             <Icon name="close" size={13} />

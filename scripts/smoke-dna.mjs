@@ -81,9 +81,17 @@ await check('a name is the title without its selling words', () => {
   assert.equal(dna.nameFrom('Nike Dunk Low Panda UK 9 deadstock'), 'Nike Dunk Low Panda');
 });
 
+await check('a name keeps what the seller put before a dash, not selling words or the size after it', () => {
+  assert.equal(dna.nameFrom('TEST - Claude listing'), 'TEST - Claude listing');
+  assert.equal(dna.nameFrom('BNIB | Nike Dunk Low Panda'), 'Nike Dunk Low Panda');
+  assert.equal(dna.nameFrom('Nike Dunk Low Panda — UK 8, worn'), 'Nike Dunk Low Panda');
+  assert.equal(dna.shownName({ name: 'Claude listing' }, ['TEST - Claude listing']), 'TEST - Claude listing');
+  assert.equal(dna.shownName({ name: 'Claude listing', namedBy: 'staff' }, ['TEST - Claude listing']), 'Claude listing');
+});
+
 await check('heat climbs with demand and never passes 100', () => {
-  const none = dna.heatOf({ hunting: 0, saves: 0, views: 0, sold: 0, pledged: 0, waiting: 0 });
-  const lots = dna.heatOf({ hunting: 500, saves: 9000, views: 1e6, sold: 900, pledged: 90, waiting: 90 });
+  const none = dna.heatOf({ hunting: 0, saves: 0, views: 0, sold: 0, preOrdered: 0, waiting: 0 });
+  const lots = dna.heatOf({ hunting: 500, saves: 9000, views: 1e6, sold: 900, preOrdered: 90, waiting: 90 });
   assert.equal(none.heat, 0);
   assert.equal(lots.heat, 100);
   assert.equal(lots.label, 'On fire');
@@ -816,7 +824,9 @@ await check('a shop saying "not this product" while the photos say it is: moved,
   const mine = ironMine;
   assert.ok(mine);
   const from = await of(mine);
-  const before = (await repository.listNotifications(me.id, 100)).length;
+  const { loadOpsInbox } = await import(new URL('api/src/ops-inbox.js', dist));
+  const before = (await loadOpsInbox(repository)).length;
+  const personal = (await repository.listNotifications(me.id, 100)).length;
   const moved = await routes.dnaFixRoute(req({ headers: me.headers, body: { kind: 'listing', id: mine.id, partition: me.id, action: 'new' } }), ctx);
   assert.equal(moved.status, 200, JSON.stringify(moved.jsonBody));
   forgetDnaIndex();
@@ -825,13 +835,97 @@ await check('a shop saying "not this product" while the photos say it is: moved,
   assert.equal(report.status, 'open');
   assert.equal(report.dnaId, from.id);
   assert.equal(report.doubt?.why, 'same-photo', JSON.stringify(report.doubt));
-  assert.ok((await repository.listNotifications(me.id, 100)).length > before, 'operators told');
+  const alerts = await loadOpsInbox(repository);
+  assert.equal(alerts.length, before + 1, 'operators told, in the console inbox');
+  assert.equal(alerts[0].kind, 'dna');
+  assert.equal(alerts[0].link, 'dna');
+  assert.equal((await repository.listNotifications(me.id, 100)).length, personal, 'not in the operator\'s personal bell');
   // A move the pictures agree with raises nothing.
   const lone = await list(me.id, 'Sideshow Darth Vader Premium Format', { authenticity: 'Original' }, 3000000, { category: 'Figures', photos: await stored('cyclops-in-hand') });
   forgetCatalogue();
   await of(lone);
   await routes.dnaFixRoute(req({ headers: me.headers, body: { kind: 'listing', id: lone.id, partition: me.id, action: 'new' } }), ctx);
   assert.equal((await repository.getSiteContent(`dnarep:${lone.id}`))?.data ?? null, null, 'nothing to doubt');
+});
+
+await check('staff delete a product\'s DNA for good: gone everywhere, and nothing on it is matched again', async () => {
+  const lib = await import(new URL('api/src/dna.js', dist));
+  const first = await list(me.id, 'Zorblax Kaiju resin statue', { authenticity: 'Original' }, 450000);
+  const second = await list(otherSeller, 'Zorblax Kaiju resin statue boxed', { authenticity: 'Original' }, 470000);
+  const doomed = await of(first);
+  assert.ok(doomed?.id);
+  assert.equal((await of(second))?.id, doomed.id, 'both shops on one product');
+  // Nobody but staff may delete one.
+  const anon = await routes.dnaDeleteRoute(req({ params: { id: doomed.id } }), ctx);
+  assert.ok(anon.status === 401 || anon.status === 403, `refused: ${anon.status}`);
+  const asked = await routes.dnaDeleteRoute(req({ headers: me.headers, params: { id: doomed.id } }), ctx);
+  if (asked.status === 403) {
+    // The demo operator has no authenticator: operator actions are refused, so delete as the route would.
+    assert.match(JSON.stringify(asked.jsonBody), /two-step|authenticator|mfa|2fa/i);
+    await lib.deleteDna(repository, await lib.getDna(repository, doomed.id), me.id);
+  } else {
+    assert.equal(asked.status, 200, JSON.stringify(asked.jsonBody));
+  }
+  for (const fresh of [false, true]) {
+    if (fresh) lib.forgetDnaIndex();
+    assert.equal(await lib.getDna(repository, doomed.id), null, 'no such product any more');
+    assert.equal((await routes.dnaViewRoute(req({ params: { id: doomed.id } }), ctx)).status, 404);
+    // Its listings are on no DNA, and asking again does not start one.
+    assert.equal(await of(first), null);
+    assert.equal(await of(second), null);
+    forgetCatalogue();
+  }
+  // Its seller can still say what it is by hand.
+  const own = await routes.dnaFixRoute(req({ headers: me.headers, body: { kind: 'listing', id: first.id, partition: me.id, action: 'new' } }), ctx);
+  assert.equal(own.status, 200, JSON.stringify(own.jsonBody));
+  assert.ok(own.jsonBody.dna && own.jsonBody.dna !== doomed.id);
+});
+
+await check('Figmark\'s own share cards are known for certain: nothing tagged, only staff can tag one', async () => {
+  const { isShareCaption } = await import(new URL('shared/share-captions.js', dist));
+  // The words the app writes under its cards, as it writes them.
+  for (const caption of [
+    '🥇 I finished 1st on the Action figures leaderboard on Figmark in November 2026!\nhttps://figmark.in/quests?board=figures#boards',
+    'Just hit level 4 (Collector) on Figmark ⭐ Come play - pre-orders, quests and hobby leaderboards.',
+    'We\'re on Figmark 🏪 Follow Toy Vault for pre-orders and new drops.',
+    'Follow Toy Vault on Figmark 🏪 for pre-orders and new drops.',
+    'Join me on Figmark - pre-orders from verified sellers, quests and leaderboards for what you collect. Here is my invite:',
+    'Selling imports? Open a shop on Figmark with my invite:',
+  ]) assert.ok(isShareCaption(caption), caption);
+  // Anything a person writes is scanned as always - a doubt still goes to staff.
+  for (const words of ['Rotation this week: my Dunk Low Panda', 'I finished my Dunk Low Panda restoration!', '', null]) {
+    assert.equal(isShareCaption(words), false, String(words));
+  }
+
+  const person = await login(req({ body: { identifier: 'meera@figmark.in', password: fixtures.DEMO_PASSWORD } }), ctx);
+  assert.equal(person.status, 200, JSON.stringify(person.jsonBody));
+  const poster = { id: person.jsonBody.user.id, headers: { authorization: `Bearer ${person.jsonBody.token}` } };
+  const medal = await repository.createPost({
+    ...structuredClone(post), id: 'pst_dna_card', authorId: poster.id, channelId: poster.id,
+    // A card's words name a board - here one that sounds like a product.
+    body: '🥇 I finished 1st on the Dunk Low Panda leaderboard on Figmark in November 2026!',
+    createdAt: new Date().toISOString(),
+  });
+  // Tagged before cards were known, by the matcher: it comes off.
+  await (await import(new URL('api/src/dna.js', dist))).addLink(repository, panda.id, {
+    kind: 'post', id: medal.id, partition: medal.channelId, by: 'auto', at: new Date().toISOString(),
+  });
+  const ask = (who) => routes.dnaOfPostRoute(req({ params: { channel: medal.channelId, id: medal.id }, headers: who?.headers ?? {} }), ctx);
+  const seen = await ask(poster);
+  assert.equal(seen.status, 200, JSON.stringify(seen.jsonBody));
+  assert.deepEqual(seen.jsonBody.dnas, [], 'no product on a medal');
+  assert.equal(seen.jsonBody.card, true);
+  assert.equal(seen.jsonBody.yours, false, 'its poster gets no Tag products');
+  const tag = (who) => routes.dnaFixRoute(req({ headers: who.headers, body: {
+    kind: 'post', id: medal.id, partition: medal.channelId, action: 'tag', to: panda.id,
+  } }), ctx);
+  assert.equal((await tag(poster)).status, 403, 'its poster cannot tag one');
+  // Staff can, and what staff tagged stays.
+  assert.equal((await ask(me)).jsonBody.yours, true);
+  const tagged = await tag(me);
+  assert.equal(tagged.status, 200, JSON.stringify(tagged.jsonBody));
+  forgetDnaIndex();
+  assert.deepEqual((await ask(poster)).jsonBody.dnas.map((entry) => entry.id), [panda.id]);
 });
 
 console.log(`\n${passed} DNA checks passed`);

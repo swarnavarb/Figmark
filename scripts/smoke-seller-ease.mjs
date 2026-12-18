@@ -88,11 +88,27 @@ await check('a step reads as a range, never one number, and a stuck lot is left 
   assert.deepEqual(stepDays.rangeOf([2.2], 'yours'), { low: 2, high: 3, source: 'yours', samples: 1 }, 'one time still reads as two numbers');
 });
 
+await check('a step taken back, or pressed through in minutes, is not a measured time', () => {
+  const ev = (step, day) => ({ step, enteredAt: at(day), kind: 'step' });
+  const spans = stepDays.stepSpans([
+    // Sent on, called back, sent on again: one time for the warehouse, from first arrival.
+    [ev('Warehouse', 0), ev('Dispatched', 2), ev('Warehouse', 2.5), ev('Dispatched', 3), ev('Forwarder', 6)],
+    // A seller trying the buttons: every gap a few minutes.
+    [ev('Warehouse', 0), ev('Dispatched', 0.002), ev('Forwarder', 0.004)],
+  ]);
+  assert.deepEqual(spans.get('warehouse'), [3]);
+  assert.deepEqual(spans.get('dispatched'), [3]);
+  assert.equal(spans.get('forwarder'), undefined);
+});
+
 await check('the shop\'s own times win; with too few of its own, the market\'s are used and say so', () => {
   assert.equal(stepDays.pickRange([3, 4, 5], [10, 11]).source, 'yours');
   assert.equal(stepDays.pickRange([3], [10, 11, 12]).source, 'market');
-  assert.equal(stepDays.pickRange([], [10, 11]).source, 'market');
+  assert.equal(stepDays.pickRange([], [10, 11, 12]).source, 'market');
   assert.equal(stepDays.pickRange(undefined, undefined), null);
+  // Too few anywhere: no chip at all, not a guess from one or two moves.
+  assert.equal(stepDays.pickRange([0.01], undefined), null, 'one move says nothing');
+  assert.equal(stepDays.pickRange([3, 4], [10, 11]), null, 'two and two is still not enough');
 });
 
 await check('the days left add up every step still to come, or say nothing', () => {
@@ -312,12 +328,15 @@ await check('several listings change in one request, each by the single edit\'s 
 
 await check('several orders are answered in one request; one with nothing to accept is named, not fatal', async () => {
   const [order] = await repository.listOrdersForSeller(shop.id);
-  const answer = await desk.answerOrdersRoute(req({ headers: shop.headers, body: { ids: [order.id, 'ord_not_there'], action: 'accept' } }), ctx);
+  const answer = await desk.answerOrdersRoute(req({ headers: shop.headers, body: { ids: [order.id, 'ord_not_there'], action: 'received' } }), ctx);
   assert.equal(answer.status, 200, JSON.stringify(answer.jsonBody));
   assert.equal(answer.jsonBody.results.length, 2);
   assert.equal(answer.jsonBody.results[1].ok, false);
   const bad = await desk.answerOrdersRoute(req({ headers: shop.headers, body: { ids: [order.id], action: 'deny' } }), ctx);
   assert.equal(bad.status, 400);
+  // There is no booking to accept any more: an order is placed by paying for it.
+  const gone = await desk.answerOrdersRoute(req({ headers: shop.headers, body: { ids: [order.id], action: 'accept' } }), ctx);
+  assert.equal(gone.status, 400);
 });
 
 console.log(`\n${passed} seller-ease checks passed`);

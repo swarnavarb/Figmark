@@ -12,15 +12,19 @@ import { LearnView } from './LearnView';
 import { CoachView } from './CoachView';
 import { ReportsView } from './ReportsView';
 import { DnaReportsView } from './DnaReportsView';
+import { PhotoDnaView } from './PhotoDnaView';
+import { PhotoLearningView } from './PhotoLearningView';
 import { SettingsView } from './SettingsView';
 import { PricingView } from './PricingView';
 import { CancelsAdminView, FeesAdminView, ProAdminView } from './ProAdminView';
 import { StoresView } from './StoresView';
+import { PlacesView } from './PlacesView';
 import { DevicesView } from './DevicesView';
 import { PhotosView } from './PhotosView';
 import { RoutesView } from './RoutesView';
 import { ChallengeView } from './ChallengeView';
 import { DashboardView } from './DashboardView';
+import { OpsBell } from './OpsBell';
 import { GROUPS, SECTIONS, isTab, type Tab } from './sections';
 import { backOps, goOps, useOpsPath } from './nav';
 import { BackBar } from '../components/ScrollManager';
@@ -91,21 +95,17 @@ function Console() {
   if (loading) return <main className="ops__body"><SkelRows n={6} /></main>;
   if (!user) return <SignIn onSignedIn={refresh} />;
 
-  // Signed in, but not as an operator. Said plainly rather than shown an empty
-  // console: the fix is a configuration change, and the person reading this is
-  // the one who would make it.
+  // Signed in, but not as an operator. Nothing about how access is granted is
+  // shown here: that is for whoever runs the deployment, not for anyone who
+  // happens to open this address.
   if (!user.capabilities.isAdmin) {
     return (
       <main className="ops__body stack">
-        <h1>Not an operator</h1>
+        <h1>No access</h1>
         <p className="muted">
-          <code>{user.email}</code> is signed in, but is not listed as an operator of this marketplace.
+          <code>{user.email}</code> cannot use this page.
         </p>
-        <p className="notice notice--info">
-          Operators are named in the <code>ADMIN_EMAILS</code> application setting, as a comma-separated
-          list of email addresses. Nobody has it by default — including whoever deployed this. The address
-          must also be confirmed on the account (Profile → Verification).
-        </p>
+        <a className="btn" style={{ justifySelf: 'start' }} href="/">Back to Figmark</a>
         <button className="btn btn--quiet" style={{ justifySelf: 'start' }}
           onClick={() => void admin.signOut().then(refresh)}>
           Sign out
@@ -186,6 +186,8 @@ function Console() {
         </div>
       </aside>
 
+      <OpsBell />
+
       <main className="opsx__main ops">
         {/* A screen opened inside a tab draws its own back control; a tab's is back to the overview. */}
         {!nested && tab !== 'overview' && <BackBar onBack={() => backOps('overview')} title={SECTIONS[tab].label} />}
@@ -199,15 +201,18 @@ function Console() {
           : tab === 'payments' ? <PaymentsView />
           : tab === 'reports' ? <ReportsView />
           : tab === 'dna' ? <DnaReportsView />
+          : tab === 'photodna' ? <PhotoDnaView />
           : tab === 'devices' ? <DevicesView />
           : tab === 'coach' ? <CoachView />
           : tab === 'photos' ? <PhotosView />
+          : tab === 'scan' ? <PhotoLearningView />
           : tab === 'routes' ? <RoutesView />
           : tab === 'challenge' ? <ChallengeView />
           : tab === 'settings' ? <SettingsView />
           : tab === 'pricing' ? <PricingView />
           : tab === 'pro' ? <ProAdminView />
           : tab === 'fees' ? <FeesAdminView />
+          : tab === 'places' ? <PlacesView />
           : tab === 'cancels' ? <CancelsAdminView />
           : tab === 'audit' ? <AuditView />
           : <LearnView />}
@@ -219,10 +224,11 @@ function Console() {
 }
 
 const waitingTotal = (queues: OverviewQueues) =>
-  (queues.disputesOpen ?? 0) + (queues.actionsPending ?? 0) + (queues.reportsOpen ?? 0) + (queues.dnaReportsOpen ?? 0) + (queues.storesPending ?? 0);
+  (queues.disputesOpen ?? 0) + (queues.actionsPending ?? 0) + (queues.reportsOpen ?? 0) + (queues.dnaReportsOpen ?? 0) + (queues.photoDnaDoubts ?? 0) + (queues.storesPending ?? 0) + (queues.warningsOpen ?? 0);
 
 /** How long the overview counts as fresh: opening another tab inside it does not ask again. */
 const OVERVIEW_FRESH_MS = 30_000;
+const QUEUES_CHANGED = 'figmark:ops-queues';
 
 /**
  * The overview, held by the console: the dashboard draws it and the menu's
@@ -252,6 +258,13 @@ function useOverview(ready: boolean, tab: Tab) {
   useEffect(() => {
     if (ready && Date.now() - asked.current > OVERVIEW_FRESH_MS) reload();
   }, [ready, tab, reload]);
+
+  // A screen that just cleared something off a queue says so, and the counts follow at once.
+  useEffect(() => {
+    const on = () => reload();
+    window.addEventListener(QUEUES_CHANGED, on);
+    return () => window.removeEventListener(QUEUES_CHANGED, on);
+  }, [reload]);
 
   return { data, error, busy, reload };
 }

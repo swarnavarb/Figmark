@@ -1,5 +1,6 @@
 import type { Listing, QuestState, WantTally } from './models.js';
 import { FORUM_UNLOCK_LEVELS } from './enums.js';
+import { clockEndsAt, isTakingBookings } from './preorder.js';
 
 /**
  * The collector game, as rules.
@@ -95,15 +96,17 @@ export function listingRarity(listing: RarityInput, now: number = Date.now()): L
 
   let fill = 0;
   if (listing.preOrder && listing.preOrder.fillThreshold > 0) {
-    const committed = listing.preOrder.filledCount + (listing.preOrder.pledgedCount ?? 0);
+    const committed = listing.preOrder.filledCount;
     fill = Math.min(1, committed / listing.preOrder.fillThreshold);
   }
 
   let heat = sold * 8 + likes * 1.5 + views * 0.05 + fill * 40;
+  // A pre-order nobody can book any more is not news, nor nearly full to join.
+  const bookingClosed = Boolean(listing.preOrder) && !isTakingBookings(listing.preOrder, now);
 
-  const hoursLeft = listing.expiresAt
-    ? Math.max(0, (Date.parse(listing.expiresAt) - now) / 3_600_000)
-    : null;
+  // A pre-order's clock is its booking cutoff, and stops once bookings close.
+  const endsAt = clockEndsAt(listing, now);
+  const hoursLeft = endsAt !== null ? Math.max(0, (endsAt - now) / 3_600_000) : null;
   if (hoursLeft !== null) {
     if (hoursLeft <= 24) heat *= 1.6;
     else if (hoursLeft <= 72) heat *= 1.3;
@@ -118,18 +121,19 @@ export function listingRarity(listing: RarityInput, now: number = Date.now()): L
 
   if (sold >= 5) reasons.push('Selling fast');
   if (likes >= 25) reasons.push('Most saved');
-  if (fill >= 0.8 && fill < 1) reasons.push('Almost full');
+  if (fill >= 0.8 && fill < 1 && !bookingClosed) reasons.push('Almost full');
   if (scarce) reasons.push(`Only ${left} left`);
   if (hoursLeft !== null && hoursLeft <= 72) reasons.push(hoursLeft < 1 ? 'Last hour' : `Ends in ${formatHours(hoursLeft)}`);
 
   const priceDropPercent = priceDrop(listing);
-  if (priceDropPercent) reasons.push(`${priceDropPercent}% off`);
+  // The seller lowered the price: said as a price cut, never as "off", which reads as an offer that is not set.
+  if (priceDropPercent) reasons.push(`Price cut ${priceDropPercent}%`);
 
   let tier: RarityTier | null = null;
   const lastCall = hoursLeft !== null && hoursLeft <= 6 && heat >= 20;
   if (heat >= LEGENDARY_HEAT || fill >= 0.9 || lastCall) tier = 'legendary';
   else if (heat >= EPIC_HEAT || fill >= 0.6 || (hoursLeft !== null && hoursLeft <= 72 && heat >= 15)) tier = 'epic';
-  else {
+  else if (!bookingClosed) {
     const fresh = [listing.createdAt, listing.restockedAt]
       .filter((at): at is string => Boolean(at))
       .some((at) => now - Date.parse(at) <= NEW_WINDOW_HOURS * 3_600_000);
@@ -144,8 +148,9 @@ export function listingRarity(listing: RarityInput, now: number = Date.now()): L
   return { tier, heat, reasons: reasons.slice(0, 3), hoursLeft, priceDropPercent };
 }
 
+/** Whole hours, rounded down - the same as the ⏳ countdown chip, so the two never disagree (1h 59m is "1h", not "2h"). */
 function formatHours(hours: number): string {
-  if (hours < 24) return `${Math.ceil(hours)}h`;
+  if (hours < 24) return `${Math.floor(hours)}h`;
   return `${Math.floor(hours / 24)}d ${Math.floor(hours % 24)}h`;
 }
 
@@ -355,7 +360,6 @@ export interface QuestFacts {
   posts: { createdAt: string }[];
   /** Wanted posts, counted as they were posted (see WantTally). */
   wants: WantTally;
-  pledges: number;
   disputesLost: number;
   /** XP community managers' approved decisions took away. */
   penaltyXp?: number;
@@ -762,8 +766,8 @@ interface Starter {
 const STARTERS: readonly Starter[] = [
   { key: 'photo', title: 'Add a profile photo', blurb: 'Shops and collectors trust a face over a blank circle.', goal: 1,
     href: '/me?tab=settings', have: ({ facts }) => Number(Boolean(facts.hasPhoto)) },
-  { key: 'phone', title: 'Confirm your phone', blurb: 'One code by SMS. It keeps your account yours.', goal: 1,
-    href: '/me?tab=settings', have: ({ facts }) => Number(Boolean(facts.phoneVerified)) },
+  { key: 'phone', title: 'Confirm your phone', blurb: 'One WhatsApp message. It keeps your account yours.', goal: 1,
+    href: '/me?tab=settings#phone', have: ({ facts }) => Number(Boolean(facts.phoneVerified)) },
   { key: 'hobbies', title: 'Pick three hobbies', blurb: 'Add three tags to your page - figures, kits, cards, sneakers, whatever you collect.', goal: 3,
     href: '/me?tab=settings', have: ({ facts }) => facts.tagCount ?? 0 },
   { key: 'board', title: 'Join a leaderboard', blurb: 'Pick a hobby board and compete with the people who collect what you do.', goal: 1,
@@ -773,7 +777,7 @@ const STARTERS: readonly Starter[] = [
   { key: 'save1', title: 'Save your first find', blurb: 'Tap the heart on anything you would buy.', goal: 1,
     href: '/', have: ({ facts }) => facts.likes.length },
   { key: 'notify', title: 'Turn on notifications', blurb: 'Hear the moment a pre-order fills, an order ships or someone replies.', goal: 1,
-    href: '/me?tab=settings', have: ({ facts }) => Number(Boolean(facts.pushOn)) },
+    href: '/me?tab=settings#notifications', have: ({ facts }) => Number(Boolean(facts.pushOn)) },
   { key: 'post1', title: 'Say hello in Social', blurb: 'Post a haul, a question or what you are hunting for.', goal: 1,
     href: '/social', have: ({ facts }) => facts.posts.length },
   { key: 'share1', title: 'Share something', blurb: 'Send a find to a friend or a group - it is how good drops travel.', goal: 1,
@@ -1193,7 +1197,7 @@ const STICKERS: readonly StickerDef[] = [
   { id: 'backer', name: 'Backer', hue: 'violet', glyph: 'bolt', tiers: [1, 5, 25, 75, 200],
     meaning: 'Helps pre-orders reach their goal, so shops can import things the community wants.',
     how: 'Join pre-orders',
-    have: ({ facts }) => facts.orders.filter((order) => order.preOrder).length + facts.pledges },
+    have: ({ facts }) => facts.orders.filter((order) => order.preOrder).length },
   { id: 'early-backer', name: 'Early Backer', hue: 'lime', glyph: 'clock', tiers: [1, 5, 15, 40, 100],
     meaning: `Gets into pre-orders in their first ${EARLY_BACK_HOURS} hours - the push that tells a shop the import is worth it.`,
     how: `Join pre-orders within ${EARLY_BACK_HOURS} hours of them opening`,

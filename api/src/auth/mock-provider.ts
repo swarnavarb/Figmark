@@ -1,4 +1,5 @@
 import type { HttpRequest } from '@azure/functions';
+import { appealIsFree, BEHAVIOUR_LABELS, needsReview } from '../../../shared/behaviour.js';
 import type {
   AuthMode,
   AuthUser,
@@ -26,11 +27,11 @@ import {
   readDeviceEntries,
   type SessionPayload,
   type TokenFailure,
+  type TokenInspection,
   buildClearedSessionCookie,
   buildSessionCookie,
   createSessionToken,
   inspectSessionToken,
-  verifySessionToken,
 } from './tokens.js';
 import type { AuthService, ClientContext } from './types.js';
 import { forget, limited } from '../rate-limit.js';
@@ -59,7 +60,41 @@ export class MockAuthProvider implements AuthService {
     private readonly repository: Repository,
     private readonly sessionSecret: string,
     private readonly sessionTtlSeconds: number,
+    /** Keys sessions were signed with before; read with, never signed with. */
+    private readonly previousSecrets: readonly string[] = [],
   ) {}
+
+  /**
+   * Check a token against the current key, then against earlier ones.
+   *
+   * `stale` marks a token signed with an earlier key: it is good, and the next
+   * refresh reissues it under the current key, so changing the key does not
+   * sign everyone out.
+   */
+  private inspect(token: string): TokenInspection & { stale?: boolean } {
+    const result = inspectSessionToken(token, this.sessionSecret);
+    if (result.ok || result.failure !== 'bad_signature') return result;
+    for (const secret of this.previousSecrets) {
+      const earlier = inspectSessionToken(token, secret);
+      if (earlier.ok) return { ...earlier, stale: true };
+      if (earlier.failure === 'expired') return earlier;
+    }
+    return result;
+  }
+
+  private verify(token: string): SessionPayload | null {
+    const result = this.inspect(token);
+    return result.ok ? result.payload : null;
+  }
+
+  /** Device entries signed with the current key or an earlier one. */
+  private deviceEntries(device: string | null | undefined): Map<string, number> {
+    const entries = readDeviceEntries(device, this.sessionSecret);
+    for (const secret of this.previousSecrets) {
+      for (const [id, at] of readDeviceEntries(device, secret)) if (!entries.has(id)) entries.set(id, at);
+    }
+    return entries;
+  }
 
   /**
    * No key, no sessions. An empty secret would make every token's signature
@@ -111,7 +146,7 @@ export class MockAuthProvider implements AuthService {
     // Any one of the tokens presented may be the live one, so a dead cookie
     // sitting alongside a good one must not decide the answer.
     for (const token of readTokens(request)) {
-      const payload = verifySessionToken(token, this.sessionSecret);
+      const payload = this.verify(token);
       if (!payload) continue;
 
       if (await this.repository.isSessionRevoked(token)) continue;
@@ -155,7 +190,7 @@ export class MockAuthProvider implements AuthService {
 
     let best: TokenFailure = 'malformed';
     for (const token of tokens) {
-      const result = inspectSessionToken(token, this.sessionSecret);
+      const result = this.inspect(token);
       if (!result.ok) {
         // Expiry is the most informative failure, so let it win the report.
         if (result.failure === 'expired') best = 'expired';
@@ -204,6 +239,8 @@ export class MockAuthProvider implements AuthService {
     if (!hasAnyCapability(user.capabilities, capabilities)) {
       // Buying and selling are closed until verification is done, and the
       // person needs to be told what to do rather than that they may not.
+      const paused = AuthError.tradePaused(user, capabilities);
+      if (paused) throw paused;
       if (capabilities.includes('buy') || capabilities.includes('sell')) throw AuthError.verificationRequired(capabilities, verifiedChecks(user));
       throw AuthError.forbidden(
         `This action requires one of: ${capabilities.join(', ')}.`,
@@ -307,7 +344,7 @@ export class MockAuthProvider implements AuthService {
 
   /** True when the device cookie shows this browser signed in to `user` since it last signed out everywhere. */
   private trustsDevice(user: User, device: string | null | undefined): boolean {
-    const issuedAt = readDeviceEntries(device, this.sessionSecret).get(user.id);
+    const issuedAt = this.deviceEntries(device).get(user.id);
     if (issuedAt === undefined) return false;
     const after = user.sessionsValidAfter ? Date.parse(user.sessionsValidAfter) : NaN;
     return !Number.isFinite(after) || issuedAt * 1000 >= after;
@@ -455,6 +492,40 @@ export class MockAuthProvider implements AuthService {
   }
 
   /**
+   * Changes the password of a signed-in account, given the current one.
+   *
+   * Every other session ends, as on a reset - a change is often made because
+   * somebody else may know the old one - and this device gets a fresh session
+   * so its owner stays signed in.
+   */
+  async changePassword(userId: string, current: string, next: string): Promise<LoginResponse> {
+    this.requireSigningKey();
+    const user = await this.repository.getUserById(userId);
+    if (!user || user.suspended) throw AuthError.accountMissing();
+    if (!(await this.passwordMatches(userId, current))) {
+      throw new AuthError(403, 'wrong_password', 'That is not your current password.');
+    }
+    if (current === next) throw new AuthError(400, 'invalid_password', 'Choose a password different from the one you have now.');
+    const weak = await passwordProblem(next, {
+      email: user.email, username: user.username ?? undefined, displayName: user.displayName,
+    }, { breachCheck: config.passwordBreachCheck });
+    if (weak) throw new AuthError(400, 'invalid_password', weak);
+    user.passwordHash = await hashPasswordAsync(next);
+    user.sessionsValidAfter = new Date().toISOString();
+    user.updatedAt = new Date().toISOString();
+    await this.repository.updateUser(user);
+
+    const principal = toAuthUser(user);
+    const { token, expiresAt } = createSessionToken(
+      user.id,
+      this.sessionSecret,
+      this.sessionTtlSeconds,
+      this.storeIsEphemeral ? principal : undefined,
+    );
+    return { user: principal, token, expiresAt: expiresAt.toISOString() };
+  }
+
+  /**
    * Sets a new password with an emailed code, and signs in with it.
    *
    * Every other session ends: whoever made the reset necessary may be signed
@@ -517,10 +588,12 @@ export class MockAuthProvider implements AuthService {
     if (!this.sessionSecret) return [];
     const cookieTokens = readCookieTokens(request);
     for (const token of cookieTokens) {
-      const payload = verifySessionToken(token, this.sessionSecret);
-      if (!payload) continue;
+      const checked = this.inspect(token);
+      if (!checked.ok) continue;
+      const payload = checked.payload;
       const now = Math.floor(Date.now() / 1000);
-      if (now - payload.iat < SESSION_REFRESH_AFTER_SECONDS) return [];
+      // A session under an earlier key is reissued straight away.
+      if (!checked.stale && now - payload.iat < SESSION_REFRESH_AFTER_SECONDS) return [];
       // The token this request was already recognised by needs no second look.
       const known = await this.resolve(request);
       if (known.token !== token && await this.repository.isSessionRevoked(token)) continue;
@@ -535,8 +608,9 @@ export class MockAuthProvider implements AuthService {
         this.storeIsEphemeral ? principal : undefined,
         payload.aut ?? payload.iat,
       );
-      // Nothing to gain once the absolute limit is what decides the expiry.
-      if (fresh.expiresAt.getTime() / 1000 <= payload.exp) return [];
+      // Nothing to gain once the absolute limit is what decides the expiry -
+      // unless the old token is under a key that may not be accepted for ever.
+      if (!checked.stale && fresh.expiresAt.getTime() / 1000 <= payload.exp) return [];
       return [buildSessionCookie(fresh.token, Math.max(1, Math.floor(fresh.expiresAt.getTime() / 1000) - now))];
     }
     return [];
@@ -547,7 +621,7 @@ export class MockAuthProvider implements AuthService {
     this.resolved.delete(request);
     const token = readToken(request);
     if (!token) return;
-    const payload = verifySessionToken(token, this.sessionSecret);
+    const payload = this.verify(token);
     if (!payload) return;
     // Tokens are stateless, so an explicit logout is recorded until the token
     // would have expired anyway.
@@ -740,11 +814,8 @@ function signedOutEverywhere(user: User, payload: SessionPayload): boolean {
   if (!user.sessionsValidAfter) return false;
   const after = Date.parse(user.sessionsValidAfter);
   if (!Number.isFinite(after)) return false;
-  // A token from before `iam` existed only knows its second, so any token from
-  // the second of the sign-out could have been the one in use: refused.
-  return typeof payload.iam === 'number'
-    ? payload.iam < after
-    : payload.iat * 1000 < Math.ceil(after / 1000) * 1000;
+  // Every token this API issues carries `iam`; one without it is refused.
+  return typeof payload.iam !== 'number' || payload.iam < after;
 }
 
 /** True when the request presented a session cookie, whatever its state. */
@@ -806,7 +877,7 @@ function fromSnapshot(user: AuthUser): AuthUser {
  * it holds. The proof matters - without it, whoever signed up first with a
  * listed address that its owner had not yet registered was an operator.
  */
-function isOperator(user: { email: string; verification: VerificationState }): boolean {
+export function isOperator(user: { email: string; verification: VerificationState }): boolean {
   if (!config.adminEmails.includes(user.email.trim().toLowerCase())) return false;
   const proof = user.verification.proofs?.email;
   return verifiedChecks(user).email && (proof?.address === 'seed' || proof?.address?.toLowerCase() === user.email.trim().toLowerCase());
@@ -830,6 +901,24 @@ export function toAuthUser(user: User): AuthUser {
     pro: user.pro ?? null,
     feeLock: user.feeLock ?? null,
     cancelFlag: user.cancelFlag ?? null,
+    tradePause: user.tradeOverride && (user.tradeOverride.buy === 'block' || user.tradeOverride.sell === 'block')
+      ? {
+        buy: user.tradeOverride.buy === 'block', sell: user.tradeOverride.sell === 'block', reason: user.tradeOverride.reason,
+        appealedAt: user.behaviour?.appeal?.at ?? null,
+        appealWith: user.behaviour?.appeal ? user.behaviour.appeal.managerName ?? 'Figmark' : null,
+        freeAppeal: appealIsFree(user.behaviour),
+      }
+      : null,
+    // Warnings the team (or an appeal) has handed back, with nothing new since, no longer stand over the app.
+    standing: user.behaviour && (user.behaviour.appeal
+      || (user.behaviour.warnings.length > 0 && (needsReview(user.behaviour) || user.behaviour.review?.decision !== 'restore')))
+      ? {
+        warnings: user.behaviour.warnings.map((warning) => BEHAVIOUR_LABELS[warning.kind]?.label ?? warning.kind),
+        appealedAt: user.behaviour.appeal?.at ?? null,
+        appealWith: user.behaviour.appeal ? user.behaviour.appeal.managerName ?? 'Figmark' : null,
+        freeAppeal: appealIsFree(user.behaviour),
+      }
+      : null,
     mfaEnabled: mfaOn(user),
     mfaRequired: config.staffMfa && !mfaOn(user) && (operator || Boolean(user.managerRights)),
     bio: user.bio ?? '',

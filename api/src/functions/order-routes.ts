@@ -6,11 +6,11 @@ import { REVIEW_DIRECTIONS, type DisputeReason } from '../../../shared/enums.js'
 import { threadIdFor } from '../../../shared/handles.js';
 import {
   REVIEW_PHOTO_MAX,
-  type CreditRecord, type Dispute, type DisputeTopic, type Message, type MessageParty, type Order, type PaymentRecord,
+  type CreditRecord, type Dispute, type DisputeTopic, type Message, type MessageParty, type Order, type PaymentClaim, type PaymentRecord,
   type Review, type SellerPaymentDetails, type User,
 } from '../../../shared/models.js';
 import {
-  PAYMENT_KIND_LABELS, advanceMinor, allocatePayment, creditIsLive, creditLeft, methodOf, orderMoney, rupees,
+  PAYMENT_KIND_LABELS, advanceDueMinor, allocatePayment, hasAdvance, hasPaymentDetails, creditIsLive, creditLeft, methodOf, orderMoney, rupees,
 } from '../../../shared/payments.js';
 import { orderTotalMinor } from '../../../shared/service-stores.js';
 import { applyLoyaltyOff, checkoutLoyalty } from '../loyalty.js';
@@ -24,14 +24,20 @@ import { personRef, sellerRef } from '../../../shared/parties.js';
 import {
   actionsFor,
   protectionFeeMinor,
-  daysFrom,
+
   disputeSubjects,
   isCancelledLike,
   REVIEW_PROMPT_DAYS,
+  NOT_RECEIVED_EXTRA_DAYS,
+  NOT_RECEIVED_MAX,
+  closesAt,
+  daysSince,
   isOpenUnpaid,
+  awaitingBuyerConfirm,
   isPlaced,
   isStopped,
   nothingAtStake,
+  disputeOpensAt,
   owedMinor,
   scoreFrom,
   sideOf,
@@ -41,20 +47,28 @@ import { DISPUTE_SUBJECT_LABELS, DISPUTE_TOPIC_LABELS, currentRound, reasonsFor 
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { confirmReceived, settleDue } from '../delivery.js';
+import { compressPhotoAsync } from '../storage/compress.js';
 import { autoReleaseDays, marketSettings } from '../settings.js';
 import { availableManagers, bringUpToDate, feeGst, managerName, pickManager, quoteFee, recordFee, type FeeInput } from '../community.js';
 import { actorName, gistOf, stars, toWhom } from '../../../shared/notifications.js';
-import { notify, orderNames } from './notify.js';
+import { notify, orderNames, storeCrew } from './notify.js';
 import { openDisputeRecord } from './dispute-routes.js';
-import { adjustHeldCredit, heldCreditMinor, placeOrder, repriceCheckout, returnKeptCredit, returnSpentStoreCredit, unavailableReason } from './placement.js';
+import { defaultAddress } from '../../../shared/shipping.js';
+import { NO_ADDRESS, acceptedPlace, heldCreditMinor, holdStock, placeOrder, preOrderBlock, releaseHold, repriceCheckout, returnKeptCredit, returnSpentStoreCredit, syncSoldCount, unavailableReason } from './placement.js';
+import { freedSpots, sellerDecides, slipRefundOpen, preOrderMoneyMoved, reconcilePreOrder, payFromOf } from './preorder.js';
+import { releaseWindow } from '../../../shared/preorder.js';
 import { error, handler, json } from './http.js';
+import { simulatedMoneyRefused } from '../simulated-money.js';
 import { callOffOrder } from './call-off.js';
+import { checkBehaviour } from '../behaviour-watch.js';
 import { ownPhotos } from '../storage/index.js';
 import { claimPhotos } from '../storage/release.js';
 import { tooFast } from '../rate-limit.js';
-import { milestone } from '../play.js';
+import { badgeIdOf, badgePagePath, milestone } from '../play.js';
 import { tellRestocked } from './stock-alert-routes.js';
-import { SALE_MILESTONES } from '../../../shared/play.js';
+import { MAX_DENIED_CLAIMS } from '../../../shared/orders.js';
+import { blockedByHold, holdsStock, soonestHoldEnd } from '../../../shared/stock-holds.js';
+import { SALE_MILESTONES, SALE_TIER_NAMES } from '../../../shared/play.js';
 
 /**
  * What happens to an order after it is placed.
@@ -138,7 +152,7 @@ function statusFromMoney(order: Order): void {
  * is worked out - the buyer is charged the figure the checkout showed.
  */
 async function settlePayInFull(repository: Repo, order: Order, plan: unknown): Promise<void> {
-  if (!order.advancePercent) return;
+  if (!hasAdvance(order)) return;
   const full = plan !== 'advance';
   if ((order.paidInFull === true) === full) return;
   order.paidInFull = full;
@@ -148,8 +162,8 @@ async function settlePayInFull(repository: Repo, order: Order, plan: unknown): P
 function planAmount(order: Order, plan: unknown): { plan: 'full' | 'advance'; amountMinor: number } | null {
   const totalMinor = orderTotalMinor(order);
   if (plan !== 'advance') return { plan: 'full', amountMinor: totalMinor };
-  if (!order.advancePercent) return null;
-  return { plan: 'advance', amountMinor: advanceMinor(totalMinor, order.advancePercent) };
+  if (!hasAdvance(order)) return null;
+  return { plan: 'advance', amountMinor: advanceDueMinor(totalMinor, order, order.quantity) };
 }
 
 /**
@@ -177,19 +191,21 @@ function idempotencyKey(raw: unknown): string | null {
 }
 
 /**
- * POST /api/orders/{id}/pay - the buyer pays, with or without protection.
+ * POST /api/orders/{id}/pay - the buyer pays with Buyer Protection.
  *
- * Protection is what makes Figmark hold the money. Bought, Figmark holds the
- * payment and the system assigns a community manager to the purchase: they
- * hear any dispute over it, release the money once the result is agreed, and
- * are paid a share of the fee. Declined, the money goes to the seller and the
- * buyer is on their own with them. That is a real choice
- * with a real cost either way, so the checkout states both halves rather than
- * defaulting the buyer into one quietly.
+ * Protection is what makes Figmark hold the money: Figmark holds the payment
+ * and the system assigns a community manager to the purchase. They hear any
+ * dispute over it, release the money once the result is agreed, and are paid
+ * a share of the fee.
  */
 async function pay(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   const user = await auth.requireCapability(request, ['buy']);
+  // Buyer Protection only: Figmark holds the money through the (still
+  // simulated) gateway, so production refuses it. Paying the seller directly
+  // goes through claim-payment, which the seller confirms.
+  const simulated = simulatedMoneyRefused();
+  if (simulated) return simulated;
   const repository = await getRepository();
 
   const found = await ownOrder(request, repository, user.id);
@@ -200,9 +216,11 @@ async function pay(request: HttpRequest, _context: InvocationContext) {
   try {
     body = (await request.json()) as typeof body;
   } catch {
-    // Paying without a body is paying without protection. Explicit is better,
-    // but a missing body must not become an accidental purchase of it.
     body = {};
+  }
+  // Explicit, so a missing body never becomes an accidental purchase of protection.
+  if (body.protection !== true) {
+    return error(400, 'protection_required', 'This pays with Buyer Protection. To pay the seller directly, send them the money and tell them it is paid.');
   }
 
   // A retry of a payment that already went through gets the same answer, not
@@ -218,16 +236,10 @@ async function pay(request: HttpRequest, _context: InvocationContext) {
     return error(409, 'not_payable', 'This order is not waiting for payment.');
   }
 
-  const protect = body.protection === true;
-  // A seller flagged for cancelling too often takes protected payments only.
-  if (!protect) {
-    const paused = await directRefusal(repository, order.sellerId);
-    if (paused) return error(409, 'direct_paused', `${paused.replace('Pay with the gateway', 'Turn on Buyer Protection')}`);
-  }
   // Whoever is available, carrying the fewest cases - never either end of
   // the trade, who cannot be neutral in it.
-  const manager = protect ? await pickManager(repository, [order.buyerId, order.sellerId]) : null;
-  if (protect && !manager) {
+  const manager = await pickManager(repository, [order.buyerId, order.sellerId]);
+  if (!manager) {
     return error(409, 'protection_unavailable', 'No community manager is available for Buyer Protection right now. Try again soon, or buy directly.');
   }
 
@@ -247,71 +259,56 @@ async function pay(request: HttpRequest, _context: InvocationContext) {
   order.acceptedAt = order.acceptedAt ?? now;
   order.updatedAt = now;
   order.paymentPlan = terms.plan;
-  order.paymentMethod = protect ? 'protected' : 'direct';
+  order.paymentMethod = 'protected';
   order.payKey = payKey;
 
   // Worked out now, charged only once the order is saved: of two payments made
   // at the same moment, the one that loses the write must not have paid for
   // protection on the way.
-  let fee: { input: FeeInput; payment: ReturnType<typeof quoteFee> } | null = null;
-  if (manager) {
-    // Set centrally by the operators, and paid through the gateway like every
-    // other fee: Figmark keeps its commission, the assigned manager the rest.
-    const settings = await marketSettings(repository);
-    const feeMinor = protectionFeeMinor(totalMinor, settings.protectionFeeMinor);
-    const input = {
-      kind: 'protection' as const, payerId: user.id, amountMinor: feeMinor, currency: order.currency,
-      reference: order.id, managerId: manager.id,
-    };
-    fee = { input, payment: quoteFee(input, settings, await feeGst(repository, 'protection')) };
-    order.protection = {
-      managerId: manager.id,
-      // Their name as it was today: a later rename must not rewrite the terms.
-      managerName: managerName(manager),
-      // The fee is copied onto the order, not looked up later: it is a term of
-      // this transaction and must not move when the setting changes.
-      feeMinor,
-      commissionMinor: fee.payment.commissionMinor,
-      gatewayRef: fee.payment.gatewayRef,
-      boughtAt: now,
-      refundedAt: null,
-    };
-    order.hold = {
-      ...order.hold,
-      state: 'held',
-      heldAt: now,
-      // Deliberately not set yet. The clock starts at dispatch, because an
-      // import can sit in a lot for weeks and a window opened at checkout would
-      // pay the seller for a box still with their supplier.
-      autoReleaseAt: null,
-    };
-    note(order, `Paid with Buyer Protection. Figmark is holding it; ${order.protection.managerName} is the community manager on it.`, user.id);
-  } else {
-    order.protection = null;
-    order.hold = { ...order.hold, state: 'none', heldAt: null, autoReleaseAt: null };
-    note(order, 'Paid directly to the seller, without protection.', user.id);
-  }
-
-  // A booking was placed without touching kept credit; paying for it is when
-  // that money moves. That spends credit on the buyer's other orders, so this
-  // one is saved first: a second payment made at the same moment is refused
-  // here, before it can spend the same credit again.
-  if (order.bookingOnly) {
-    await repository.updateOrder(order);
-    await adjustHeldCredit(repository, order, user.id);
-  }
+  // Set centrally by the operators, and paid through the gateway like every
+  // other fee: Figmark keeps its commission, the assigned manager the rest.
+  const settings = await marketSettings(repository);
+  const feeMinor = protectionFeeMinor(totalMinor, settings.protectionFeeMinor);
+  const input = {
+    kind: 'protection' as const, payerId: user.id, amountMinor: feeMinor, currency: order.currency,
+    reference: order.id, managerId: manager.id,
+  };
+  const fee = { input, payment: quoteFee(input, settings, await feeGst(repository, 'protection')) };
+  order.protection = {
+    managerId: manager.id,
+    // Their name as it was today: a later rename must not rewrite the terms.
+    managerName: managerName(manager),
+    // The fee is copied onto the order, not looked up later: it is a term of
+    // this transaction and must not move when the setting changes.
+    feeMinor,
+    commissionMinor: fee.payment.commissionMinor,
+    gatewayRef: fee.payment.gatewayRef,
+    boughtAt: now,
+    refundedAt: null,
+  };
+  order.hold = {
+    ...order.hold,
+    state: 'held',
+    heldAt: now,
+    // Deliberately not set yet. The clock starts at dispatch, because an
+    // import can sit in a lot for weeks and a window opened at checkout would
+    // pay the seller for a box still with their supplier.
+    autoReleaseAt: null,
+  };
+  note(order, `Paid with Buyer Protection. Figmark is holding it; ${order.protection.managerName} is the community manager on it.`, user.id);
 
   // Credit the seller kept for this buyer was spent when the order was
   // placed, so only what it did not cover is asked for now.
   const dueMinor = dueAfterCredit(order, terms.amountMinor);
-  if (manager) order.hold = { ...order.hold, amountMinor: dueMinor };
+  order.hold = { ...order.hold, amountMinor: dueMinor };
   if (dueMinor > 0) {
     record(order, { kind: terms.plan, method: order.paymentMethod, amountMinor: dueMinor, recordedBy: user.id });
   }
   statusFromMoney(order);
 
   const saved = await repository.updateOrder(order);
-  if (fee) await recordFee(repository, fee.input, fee.payment);
+  await recordFee(repository, fee.input, fee.payment);
+  await preOrderMoneyMoved(repository, [saved]);
 
   return json(200, {
     order: saved,
@@ -340,10 +337,21 @@ async function checkout(request: HttpRequest, _context: InvocationContext) {
   // it was when Buy was pressed: the seller may have repriced it, sold the
   // last one or taken it down since.
   let unavailable: string | null = null;
+  // When another buyer's hold on it ends, if that is all that is in the way.
+  let heldUntil: string | null = null;
+  // Spots the seller accepted this buyer for off a pre-order's waitlist: when they must be paid for by.
+  let acceptedPayBy: string | null = null;
+  let acceptedPayFrom: string | null = null;
   if (order.placedAt === null) {
-    const listing = await repository.getListing(order.listingId);
-    unavailable = unavailableReason(listing, order)
-      ?? shopRefusal((await repository.getUserById(order.sellerId))?.sellerProfile?.orderStatus);
+    let listing = await repository.getListing(order.listingId);
+    if (listing && blockedByHold(listing, order)) heldUntil = soonestHoldEnd(listing, order.id);
+    if (listing?.preOrder) listing = (await reconcilePreOrder(repository, listing)).listing;
+    const place = await acceptedPlace(repository, listing, order.buyerId);
+    acceptedPayBy = place?.payBy ?? null;
+    acceptedPayFrom = place ? payFromOf(place) : null;
+    unavailable = unavailableReason(listing, order, { accepted: Boolean(place) })
+      ?? shopRefusal((await repository.getUserById(order.sellerId))?.sellerProfile?.orderStatus)
+      ?? (listing ? await preOrderBlock(repository, listing, order) : null);
     if (listing) await repriceCheckout(repository, order, listing);
     // Whether they pay in full is decided when they pay, not before: a checkout
     // opened again starts from the price without the pay-in-full offer.
@@ -390,15 +398,31 @@ async function checkout(request: HttpRequest, _context: InvocationContext) {
     /** Credit this seller kept for this buyer, spent on the order the moment it is placed. */
     creditMinor: Math.min(totalMinor, await heldCreditMinor(repository, order)),
     /** Null when the seller does not take an advance on this item. */
-    advanceMinor: order.advancePercent ? advanceMinor(totalMinor, order.advancePercent) : null,
-    advancePercent: order.advancePercent ?? null,
+    advanceMinor: hasAdvance(order) ? advanceDueMinor(totalMinor, order, order.quantity) : null,
+    advancePercent: order.advanceFlatMinor ? null : order.advancePercent ?? null,
+    /** The flat advance per item, when the shop asks one instead of a percentage. */
+    advanceFlatMinor: order.advanceFlatMinor ?? null,
     currency: order.currency,
     seller: sellerRef(seller),
     /**
      * How to pay them, if they have said. Null means a direct sale cannot be
      * offered at all - there is nowhere to send the money.
      */
-    sellerPayment: payment && hasAnyDetail(payment) ? payment : null,
+    sellerPayment: payment && hasAnyDetail(payment) && (order.placedAt !== null || holdsStock(order)) ? payment : null,
+    /**
+     * Whether paying the seller directly can be offered. Their details are
+     * only sent once the item is set aside for this buyer (POST .../hold), so
+     * nobody sends money for something somebody else is buying.
+     */
+    directReady: Boolean(payment && hasAnyDetail(payment)),
+    /** When the item set aside for this buyer stops being theirs, while it is. */
+    holdUntil: order.placedAt === null && holdsStock(order) ? order.stockHold!.until : null,
+    /** Somebody else is paying for it right now; when their hold ends. */
+    heldUntil,
+    /** Accepted off a pre-order's waitlist: the deadline to pay for the spots held for them. */
+    acceptedPayBy,
+    /** When that time to pay began. */
+    acceptedPayFrom,
     /** Buyer Protection: Figmark holds the payment until the buyer has the item. */
     protectionFeeMinor: protectionFeeMinor(totalMinor, protectionFlat),
     /** False when no community manager could be assigned - neither party, and available. */
@@ -412,7 +436,7 @@ async function checkout(request: HttpRequest, _context: InvocationContext) {
 
 /** True once a seller has filled in at least one way to be paid. */
 function hasAnyDetail(payment: SellerPaymentDetails): boolean {
-  return Boolean(payment.upiId?.trim() || payment.qrUrl || (payment.accountNumber?.trim() && payment.ifsc?.trim()));
+  return hasPaymentDetails(payment);
 }
 
 /**
@@ -436,6 +460,61 @@ async function confirm(request: HttpRequest, _context: InvocationContext) {
   }
 
   return json(200, { order: await confirmReceived(order, user.id, repository) });
+}
+
+/**
+ * POST /api/orders/{id}/not-received - the buyer says it has not reached them yet.
+ *
+ * Not a dispute: a "still waiting" the seller hears at once, with how many
+ * days it has been since dispatch, so they can chase the courier. The order
+ * then waits NOT_RECEIVED_EXTRA_DAYS longer before it closes on its own -
+ * a few times over, after which a dispute is how to go on.
+ */
+async function notReceived(request: HttpRequest, _context: InvocationContext) {
+  const auth = await getAuthService();
+  const user = await auth.requireAuth(request);
+  const repository = await getRepository();
+
+  const found = await ownOrder(request, repository, user.id);
+  if ('refusal' in found) return found.refusal;
+  const order = await settleDue(found.order, repository);
+
+  if (!actionsFor(order, user.id).includes('not_received')) {
+    return error(409, 'not_waiting', (order.notReceived?.length ?? 0) >= NOT_RECEIVED_MAX
+      ? `You have already said so ${NOT_RECEIVED_MAX} times. If it still has not come, raise a dispute.`
+      : 'This order is not waiting on delivery.');
+  }
+
+  const now = new Date();
+  const at = now.toISOString();
+  const sentAt = order.checkpoints?.dispatched ?? order.checkpoints?.delivered ?? null;
+  const days = sentAt ? daysSince(sentAt, now.getTime()) : 0;
+  order.notReceived = [...(order.notReceived ?? []), { at, daysSinceDispatch: days }];
+  /* The close waits longer: the held money's release, or the window after delivery. */
+  if (order.hold.state === 'held') {
+    const from = order.hold.autoReleaseAt ? Math.max(Date.parse(order.hold.autoReleaseAt), now.getTime()) : null;
+    if (from !== null) order.hold = { ...order.hold, autoReleaseAt: new Date(from + NOT_RECEIVED_EXTRA_DAYS * 86_400_000).toISOString() };
+  } else {
+    order.closeExtraDays = (order.closeExtraDays ?? 0) + NOT_RECEIVED_EXTRA_DAYS;
+  }
+  const closes = closesAt(order, await autoReleaseDays(repository));
+  const dated = closes ? new Date(closes).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : null;
+  const since = sentAt ? `${days} ${days === 1 ? 'day' : 'days'} since dispatch` : 'not dispatched yet';
+  note(order, `Buyer says it has not arrived yet (${since}).${dated ? ` The order now stays open until ${dated}.` : ''}`, user.id);
+  order.updatedAt = at;
+  const saved = await repository.updateOrder(order);
+
+  const named = await orderNames(repository, saved);
+  await notify(repository, [saved.sellerId], {
+    kind: 'order_not_received',
+    title: `${named.buyer} has not received ${gistOf(saved.itemName, 'their order', 40)} yet`,
+    body: sentAt
+      ? `It's been ${days} ${days === 1 ? 'day' : 'days'} since dispatch${saved.shipment?.awb ? ` (AWB ${saved.shipment.awb})` : ''}. Check with the courier.${dated ? ` The order now stays open until ${dated}.` : ''}`
+      : `It has not been marked dispatched yet.${dated ? ` The order stays open until ${dated}.` : ''}`,
+    link: `/order/${encodeURIComponent(saved.id)}`,
+  }, { except: user.id });
+
+  return json(200, { order: saved, closesAt: closes });
 }
 
 /**
@@ -506,6 +585,9 @@ async function review(request: HttpRequest, _context: InvocationContext) {
   }
   if (isOpenUnpaid(order)) {
     return error(409, 'not_reviewable', 'Reviews open once the order is paid in full, or the seller closes it.');
+  }
+  if (awaitingBuyerConfirm(order)) {
+    return error(409, 'not_reviewable', 'Reviews open once the buyer confirms it arrived, or a few days after it was marked delivered.');
   }
 
   const side = sideOf(order, user.id)!;
@@ -718,13 +800,19 @@ async function orderState(request: HttpRequest, _context: InvocationContext) {
 
   // Everything else this screen needs is independent of everything else, so
   // it is read side by side rather than one round trip after another.
-  const [reviews, people, dispute, releaseDays] = await Promise.all([
+  const [reviews, people, dispute, releaseDays, lotmates] = await Promise.all([
     repository.listReviewsForOrder(order.id),
     // Both parties at once: the counterparty's name, the buyer's reversal
     // details (seller side) and the buyer's own collection (buyer side).
     repository.listUsersByIds([...new Set([otherId, user.id])]),
     order.hold.disputeId ? repository.getDispute(order.id, order.hold.disputeId) : Promise.resolve(null),
     autoReleaseDays(repository),
+    /* Seller side, in a lot: this customer's other orders there, which can be
+       packed and dispatched with this one as one box. */
+    side === 'seller' && order.lotId
+      ? repository.listOrdersForLot(order.lotId).then((list) => list.filter((other) => other.id !== order.id
+        && other.buyerId === order.buyerId && other.sellerId === order.sellerId && !isStopped(other.status)))
+      : Promise.resolve([]),
   ]);
   const mine = reviews.find((entry) => entry.authorId === user.id) ?? null;
   const theirs = reviews.find((entry) => entry.authorId !== user.id) ?? null;
@@ -764,6 +852,10 @@ async function orderState(request: HttpRequest, _context: InvocationContext) {
     /** The protection window as operators have it set today, for the words on screen. */
     autoReleaseDays: releaseDays,
     /** Whether the buyer already has this one on a collection shelf. */
+    /** Seller side: the same customer's other live orders in this lot. */
+    lotmates,
+    /** When it closes on its own while waiting on the buyer's word - null when nothing is counting down. */
+    closesAt: closesAt(order, releaseDays),
     inCollection: side === 'buyer'
       ? Boolean(self?.collection?.some((item) => item.orderId === order.id))
       : false,
@@ -778,6 +870,78 @@ async function orderState(request: HttpRequest, _context: InvocationContext) {
  * Refusing with the actual size beats a write that fails deep in the store.
  */
 const MAX_SCREENSHOT_BYTES = 400_000;
+
+/** What a payment screenshot may weigh once compressed, in bytes: the app sends one at 70-90 KB. */
+const SCREENSHOT_KEPT_BYTES = 150 * 1024;
+
+/**
+ * A payment screenshot, checked and compressed the same way every photo is
+ * (see storage/compress.ts), as the data URL the order keeps. The app
+ * compresses it before sending; this is the backstop, so a client that skips
+ * that still cannot store a large one. Empty in, empty out.
+ */
+async function compactScreenshot(raw: string | undefined): Promise<{ screenshot: string } | { refusal: ReturnType<typeof error> }> {
+  const text = (raw ?? '').trim();
+  if (!text) return { screenshot: '' };
+  const match = /^data:(image\/[\w.+-]+);base64,([A-Za-z0-9+/=\s]+)$/.exec(text);
+  if (!match) return { refusal: error(400, 'invalid_screenshot', 'That does not look like an image.') };
+  if (text.length > MAX_SCREENSHOT_BYTES * 4) {
+    return { refusal: error(413, 'screenshot_too_large', 'That screenshot is too large. Send it again from the app, which makes it smaller first.') };
+  }
+  const contentType = match[1]!.toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1]!.toLowerCase();
+  const out = await compressPhotoAsync(new Uint8Array(Buffer.from(match[2]!, 'base64')), contentType);
+  if (out.bytes.byteLength > SCREENSHOT_KEPT_BYTES) {
+    return {
+      refusal: error(413, 'screenshot_too_large',
+        `That screenshot is ${Math.round(out.bytes.byteLength / 1024)} KB even compressed, and the limit is ${SCREENSHOT_KEPT_BYTES / 1024} KB. A smaller crop of the confirmation is enough.`),
+    };
+  }
+  return { screenshot: out.recompressed ? `data:${out.contentType};base64,${Buffer.from(out.bytes).toString('base64')}` : text };
+}
+
+/**
+ * POST /api/orders/{id}/hold - set the item aside before paying the seller directly.
+ *
+ * A direct payment happens outside the app, so the stock has to be this
+ * buyer's before they are shown where to send the money, not after they say
+ * they sent it. Answers with when the hold ends and the seller's details; a
+ * buyer beaten to it is told somebody else is buying it, before paying.
+ */
+async function holdForPayment(request: HttpRequest, _context: InvocationContext) {
+  const auth = await getAuthService();
+  const user = await auth.requireCapability(request, ['buy']);
+  const repository = await getRepository();
+
+  const found = await ownOrder(request, repository, user.id);
+  if ('refusal' in found) return found.refusal;
+  const order = found.order;
+  if (order.buyerId !== user.id) return error(403, 'not_the_buyer', 'Only the buyer can pay for this.');
+  if (!actionsFor(order, user.id).includes('pay')) {
+    return error(409, 'not_payable', 'This order is not waiting for payment.');
+  }
+  const paused = await directRefusal(repository, order.sellerId);
+  if (paused) return error(409, 'direct_paused', paused);
+  const seller = await repository.getUserById(order.sellerId);
+  const payment = seller?.sellerProfile?.payment ?? null;
+  if (!payment || !hasAnyDetail(payment)) {
+    return error(409, 'no_payment_details', 'This seller has not added any payment details, so there is nowhere to send the money.');
+  }
+
+  // A placed order already owns its stock: there is nothing to set aside, only
+  // somewhere to send the money.
+  if (order.placedAt !== null) return json(200, { until: null, sellerPayment: payment });
+  // Nothing is set aside before there is somewhere to send it.
+  if (!order.shipTo && !defaultAddress((await repository.getUserById(user.id))?.shippingAddresses)) return error(409, 'no_address', NO_ADDRESS);
+  const result = await holdStock(repository, order);
+  if ('code' in result) {
+    const listing = await repository.getListing(order.listingId);
+    return json(409, {
+      error: result.code, message: result.message,
+      heldUntil: listing && blockedByHold(listing, order) ? soonestHoldEnd(listing, order.id) : null,
+    });
+  }
+  return json(200, { until: result.until, sellerPayment: payment });
+}
 
 /**
  * POST /api/orders/{id}/claim-payment - the buyer says they have sent it.
@@ -815,7 +979,9 @@ async function claimPayment(request: HttpRequest, _context: InvocationContext) {
   if (!terms) return error(400, 'no_advance', 'This item does not take an advance.');
 
   const reference = (body.reference ?? '').trim();
-  const screenshot = (body.screenshot ?? '').trim();
+  const shot = await compactScreenshot(body.screenshot);
+  if ('refusal' in shot) return shot.refusal;
+  const { screenshot } = shot;
 
   // Kept credit that covers the whole of what is due needs no proof: no money
   // is moving, so there is nothing for the seller to check.
@@ -825,21 +991,10 @@ async function claimPayment(request: HttpRequest, _context: InvocationContext) {
     if (paused) return error(409, 'direct_paused', paused);
   }
 
-  // One of the two, at minimum. A claim with neither is just a button press,
-  // and the seller has nothing to check it against.
-  if (!covered && !reference && !screenshot) {
-    return error(400, 'no_proof', 'Add the transaction reference or a screenshot of it.');
-  }
-  if (screenshot && !screenshot.startsWith('data:image/')) {
-    return error(400, 'invalid_screenshot', 'That does not look like an image.');
-  }
-  if (screenshot.length > MAX_SCREENSHOT_BYTES) {
-    return error(
-      413,
-      'screenshot_too_large',
-      `That screenshot is ${Math.round(screenshot.length / 1000)} KB and the limit is ` +
-        `${MAX_SCREENSHOT_BYTES / 1000} KB. A smaller crop of the confirmation is enough.`,
-    );
+  // The screenshot, always: a reference alone is a string anyone can type,
+  // and the seller - or a community manager, later - has nothing to look at.
+  if (!covered && !screenshot) {
+    return error(400, 'no_screenshot', 'Add a screenshot of the payment. The transaction reference is optional.');
   }
 
   // The claim itself tells the seller, so placing stays quiet.
@@ -852,7 +1007,6 @@ async function claimPayment(request: HttpRequest, _context: InvocationContext) {
       + 'message the shop from this page and ask them to send it back.');
   }
   if (refusal) return error(409, refusal.code, refusal.message);
-  if (order.bookingOnly) await adjustHeldCredit(repository, order, user.id);
 
   const now = new Date().toISOString();
   const dueMinor = dueAfterCredit(order, terms.amountMinor);
@@ -867,6 +1021,7 @@ async function claimPayment(request: HttpRequest, _context: InvocationContext) {
     statusFromMoney(order);
     note(order, 'Paid with the credit the seller kept for you.', user.id);
     const saved = await repository.updateOrder(order);
+    await preOrderMoneyMoved(repository, [saved]);
     const named = await orderNames(repository, order);
     await notify(repository, [order.sellerId], {
       kind: 'order_placed',
@@ -878,7 +1033,7 @@ async function claimPayment(request: HttpRequest, _context: InvocationContext) {
   }
   order.paymentStatus = 'claimed';
   order.updatedAt = now;
-  order.paymentClaim = {
+  putClaim(order, {
     claimedAt: now,
     reference: reference || null,
     screenshot: screenshot || null,
@@ -887,10 +1042,12 @@ async function claimPayment(request: HttpRequest, _context: InvocationContext) {
     decidedReason: null,
     plan: terms.plan,
     amountMinor: dueMinor,
-  };
+  });
   order.paymentPlan = terms.plan;
   order.paymentMethod = 'direct';
   note(order, reference ? `Buyer paid directly — reference ${reference}.` : 'Buyer paid directly.', user.id);
+  // Held for the buyer, not sold: "N sold" waits for the shop to confirm the money.
+  await syncSoldCount(repository, order);
   await repository.updateOrder(order);
 
   // The seller is the only person who can answer this, and they have no reason
@@ -904,6 +1061,30 @@ async function claimPayment(request: HttpRequest, _context: InvocationContext) {
   });
 
   return json(200, { order, awaiting: 'seller' });
+}
+
+/** How many replaced payment claims an order keeps, screenshots and all. */
+const PAST_CLAIMS_KEPT = 8;
+/** Room for the replaced claims' screenshots together, beside the current one's 400 KB. */
+const PAST_SCREENSHOTS_BUDGET = 800_000;
+
+/**
+ * A new payment claim on the order. The one it replaces is kept on
+ * `pastClaims`, so its reference and screenshot stay on the timeline.
+ */
+function putClaim(order: Order, claim: PaymentClaim): void {
+  if (order.paymentClaim) order.pastClaims = [...(order.pastClaims ?? []), order.paymentClaim].slice(-PAST_CLAIMS_KEPT);
+  order.paymentClaim = claim;
+  // An order is one database item, and that stops at 2 MB: the screenshots
+  // it carries share a budget, and the oldest give way first. Their
+  // reference, amount and answer stay.
+  let room = PAST_SCREENSHOTS_BUDGET;
+  order.pastClaims = (order.pastClaims ?? []).slice().reverse().map((past) => {
+    const size = past.screenshot?.length ?? 0;
+    if (size === 0) return past;
+    if (size <= room) { room -= size; return past; }
+    return { ...past, screenshot: null };
+  }).reverse();
 }
 
 /**
@@ -927,7 +1108,7 @@ async function settleClaim(request: HttpRequest, _context: InvocationContext) {
     return error(409, 'nothing_to_settle', 'There is no payment waiting on you for this order.');
   }
 
-  let body: { accept?: boolean; reason?: string };
+  let body: { accept?: boolean; reason?: string; keepWaiting?: boolean };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -945,7 +1126,16 @@ async function settleClaim(request: HttpRequest, _context: InvocationContext) {
   }
 
   const now = new Date().toISOString();
+  const wasCancelled = order.status === 'cancelled';
   const claim = order.paymentClaim;
+  // An "I paid" on an order nothing was ever paid on is what keeps an item
+  // reserved. Denied, the seller chooses: give the buyer a second chance, or
+  // put the item back on sale. Asked without a choice, it goes back on sale.
+  // Past the last chance it always does: one buyer cannot hold an item with
+  // claim after claim.
+  const firstMoney = order.status === 'pending_payment' && !order.accepted && (order.payments ?? []).length === 0;
+  const deniedBefore = (order.pastClaims ?? []).filter((past) => past.decision === 'denied').length;
+  const lastChance = deniedBefore + 1 >= MAX_DENIED_CLAIMS;
   if (claim) {
     claim.decision = body.accept ? 'accepted' : 'denied';
     claim.decidedAt = now;
@@ -1002,10 +1192,55 @@ async function settleClaim(request: HttpRequest, _context: InvocationContext) {
   } else {
     statusFromMoney(order);
     note(order, `Seller says the payment has not arrived: ${reason}`, user.id);
+    // Counted towards the buyer's warning signs, unless the order is paid after all.
+    order.claimsDeniedAt = [...(order.claimsDeniedAt ?? []), now].slice(-20);
+  }
+
+  if (!body.accept && firstMoney && !wasCancelled && (body.keepWaiting !== true || lastChance)) {
+    await releaseOrder(repository, order, reason, user.id, now,
+      lastChance && body.keepWaiting === true
+        ? `The payment did not arrive ${MAX_DENIED_CLAIMS} times, so the order closed and the item went back on sale.`
+        : 'The payment did not arrive, so the order closed and the item went back on sale.');
+    await checkBehaviour(repository, order.buyerId, Date.now(), 'fake_claims');
+    await checkBehaviour(repository, order.sellerId, Date.now(), 'denied_payments');
+    const named = await orderNames(repository, order);
+    await notify(repository, [order.buyerId], {
+      kind: 'payment_settled',
+      title: `${named.shop} says your payment has not arrived`,
+      body: `${reason} The order is closed and the item is back on sale. If you did send the money, message the shop with proof.`,
+      link: `/order/${order.id}`,
+    });
+    return json(200, { order, released: true });
+  }
+
+  // Called off while the claim waited: the money has arrived for an order that
+  // is no longer happening, so it is owed straight back, on the Refunds list.
+  let owedBack = 0;
+  if (body.accept && order.status !== 'payment_reversal_pending' && order.cancelReason && wasCancelled) {
+    owedBack = callOffOrder(order, order.cancelReason, user.id, 'seller');
   }
 
   order.updatedAt = now;
+  // The money arrived: now it is a sale, and counts as sold.
+  await syncSoldCount(repository, order);
   await repository.updateOrder(order);
+  await preOrderMoneyMoved(repository, [order]);
+  if (body.accept) await saleMilestones(repository, order.sellerId);
+  // A denial may cross the buyer's limit; a payment confirmed may lift one.
+  // The same for the seller: payments denied to many buyers are worth a look.
+  await checkBehaviour(repository, order.buyerId, Date.now(), 'fake_claims');
+  await checkBehaviour(repository, order.sellerId, Date.now(), 'denied_payments');
+
+  if (owedBack > 0) {
+    const named = await orderNames(repository, order);
+    await notify(repository, [order.buyerId], {
+      kind: 'payment_reversal_pending',
+      title: `${named.shop} is returning ${rupees(owedBack)} for ${order.itemName}`,
+      body: `Your payment arrived after the order was called off: ${order.cancelReason}`,
+      link: `/order/${order.id}`,
+    });
+    return json(200, { order });
+  }
 
   // The buyer has sent money somewhere and is waiting to hear. A denial is the
   // one they most need, because it is the one they have to act on.
@@ -1037,7 +1272,7 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
   const user = await auth.requireAuth(request);
   const repository = await getRepository();
 
-  let body: { orderIds?: string[]; amountMinor?: number; reference?: string };
+  let body: { orderIds?: string[]; amountMinor?: number; reference?: string; screenshot?: string };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -1048,6 +1283,9 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
   if (ids.length === 0) return error(400, 'no_items', 'Choose at least one item to pay towards.');
   if (ids.length > 100) return error(400, 'too_many_items', 'Up to 100 items at a time.');
   if (amountMinor <= 0) return error(400, 'invalid_amount', 'Enter an amount above zero.');
+  const shot = await compactScreenshot(typeof body.screenshot === 'string' ? body.screenshot : undefined);
+  if ('refusal' in shot) return shot.refusal;
+  const { screenshot } = shot;
 
   const selected: Order[] = [];
   // Read together, then judged in the order they were asked for.
@@ -1089,15 +1327,23 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
   // seller before it counts as paid. A further instalment is no different -
   // it went outside the app the same way the first one did, so it gets the
   // same "did this arrive?" before it is recorded.
+  // Anything else is a Buyer Protection top-up through the simulated gateway.
+  if (method !== 'direct') {
+    const simulated = simulatedMoneyRefused();
+    if (simulated) return simulated;
+  }
+  if (method === 'direct' && !screenshot) {
+    return error(400, 'no_screenshot', 'Add a screenshot of the payment. The transaction reference is optional.');
+  }
   if (method === 'direct') {
     for (const line of plan.lines) {
       const order = byId.get(line.orderId)!;
       order.paymentStatus = 'claimed';
-      order.paymentClaim = {
-        claimedAt: now, reference, screenshot: null, decision: null, decidedAt: null, decidedReason: null,
+      putClaim(order, {
+        claimedAt: now, reference, screenshot: screenshot || null, decision: null, decidedAt: null, decidedReason: null,
         plan: 'additional', amountMinor: line.amountMinor, batchId, batchTotalMinor: amountMinor,
         excessMinor: line.orderId === holderId ? plan.extraMinor : undefined,
-      };
+      });
       note(order, reference ? `Buyer paid directly — reference ${reference}.` : 'Buyer paid directly.', user.id);
       touched.set(order.id, order);
     }
@@ -1106,15 +1352,16 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
     if (plan.extraMinor > 0 && !touched.has(holderId)) {
       const holder = byId.get(holderId)!;
       holder.paymentStatus = 'claimed';
-      holder.paymentClaim = {
-        claimedAt: now, reference, screenshot: null, decision: null, decidedAt: null, decidedReason: null,
+      putClaim(holder, {
+        claimedAt: now, reference, screenshot: screenshot || null, decision: null, decidedAt: null, decidedReason: null,
         plan: 'additional', amountMinor: 0, batchId, batchTotalMinor: amountMinor, excessMinor: plan.extraMinor,
-      };
+      });
       note(holder, reference ? `Buyer paid directly — reference ${reference}.` : 'Buyer paid directly.', user.id);
       touched.set(holder.id, holder);
     }
     const saved: Order[] = [];
     for (const order of touched.values()) saved.push(await repository.updateOrder({ ...order, updatedAt: now }));
+  await preOrderMoneyMoved(repository, saved);
 
     const named = await orderNames(repository, first);
     await notify(repository, [first.sellerId], {
@@ -1162,6 +1409,7 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
 
   const saved: Order[] = [];
   for (const order of touched.values()) saved.push(await repository.updateOrder({ ...order, updatedAt: now }));
+  await preOrderMoneyMoved(repository, saved);
 
   const named = await orderNames(repository, first);
   await notify(repository, [first.sellerId], {
@@ -1208,7 +1456,7 @@ async function refundCredit(request: HttpRequest, _context: InvocationContext) {
     creditId: string; reference: string; screenshotUrl: string; message: string; amountMinor: number; inPerson: boolean;
   }>(request);
   const reference = body.reference?.trim() || null;
-  const proof = refundProof(reference, body.screenshotUrl);
+  const proof = refundProof(reference, body.screenshotUrl, body.inPerson === true);
   if ('refusal' in proof) return proof.refusal;
   const screenshotUrl = proof.screenshotUrl;
   const blocked = await refundBlocked(repository, order, body.inPerson === true);
@@ -1247,14 +1495,24 @@ async function refundCredit(request: HttpRequest, _context: InvocationContext) {
  * is uploaded to the photo store first and arrives here as its address.
  */
 function refundProof(
-  reference: string | null, rawUrl: string | undefined,
+  reference: string | null, rawUrl: string | undefined, inPerson = false,
 ): { screenshotUrl: string | null } | { refusal: ReturnType<typeof error> } {
   const screenshotUrl = rawUrl?.trim() || null;
   if (screenshotUrl && !screenshotUrl.startsWith('/api/photos/') && !screenshotUrl.startsWith('https://')) {
     return { refusal: error(400, 'invalid_screenshot', 'That screenshot did not upload properly. Try attaching it again.') };
   }
-  if (!reference && !screenshotUrl) {
-    return { refusal: error(400, 'no_proof', 'Add the transaction id or attach a screenshot of the transfer.') };
+  // Cash across a counter has no transfer to show: when and where it was
+  // handed over is what the buyer is asked to recognise.
+  if (inPerson) {
+    if (!reference && !screenshotUrl) {
+      return { refusal: error(400, 'no_proof', 'Say when and where you handed it back.') };
+    }
+    return { screenshotUrl };
+  }
+  // A transfer always carries its screenshot, the same as a buyer's payment:
+  // a typed id alone gives the buyer, or a manager later, nothing to look at.
+  if (!screenshotUrl) {
+    return { refusal: error(400, 'no_screenshot', 'Attach a screenshot of the transfer. The transaction id is optional.') };
   }
   return { screenshotUrl };
 }
@@ -1343,7 +1601,7 @@ async function startRefund(request: HttpRequest, _context: InvocationContext) {
   const reference = body.reference?.trim() || null;
   if (amountMinor <= 0) return error(400, 'invalid_amount', 'Enter the amount you are refunding.');
   if (reason.length < 3) return error(400, 'no_reason', 'Say what this refund is for, so the buyer knows.');
-  const proof = refundProof(reference, body.screenshotUrl);
+  const proof = refundProof(reference, body.screenshotUrl, body.inPerson === true);
   if ('refusal' in proof) return proof.refusal;
   const blocked = await refundBlocked(repository, order, body.inPerson === true);
   if (blocked) return blocked;
@@ -1737,6 +1995,7 @@ async function applyCredit(request: HttpRequest, _context: InvocationContext) {
   source.updatedAt = now;
 
   const [savedSource, savedTarget] = [await repository.updateOrder(source), await repository.updateOrder(target)];
+  await preOrderMoneyMoved(repository, [savedSource, savedTarget]);
 
   const named = await orderNames(repository, source);
   await notify(repository, [source.buyerId], {
@@ -1840,6 +2099,12 @@ async function flagDispute(request: HttpRequest, _context: InvocationContext) {
   if (!body.subject && nothingAtStake(order)) {
     return error(409, 'nothing_at_stake', 'Nothing has been paid or sent on this order yet, so there is nothing to dispute. Message the other side instead.');
   }
+  // The seller gets a few days after the money is sent to accept, ship or
+  // answer before the order as a whole can be taken to a manager.
+  const opensAt = body.subject ? null : disputeOpensAt(order);
+  if (opensAt) {
+    return error(409, 'too_early', `The seller has until ${new Date(opensAt).toUTCString().slice(5, 16)} to act on this order. If they have not by then, you can raise a dispute. Message them in the meantime.`);
+  }
 
   // While buyer protection still holds the money, every complaint about the
   // purchase goes through the protection claim: it is free, it freezes the
@@ -1856,6 +2121,12 @@ async function flagDispute(request: HttpRequest, _context: InvocationContext) {
   let subject: string | undefined;
   let amountMinor: number | null = null;
   let reason: string;
+  // A payment dispute without a subject is about the payment the seller
+  // turned down, when there is one still to dispute: the same record the
+  // "Dispute this" beside it raises.
+  if (!body.subject && reasonCode === 'payment_not_accepted') {
+    body.subject = disputeSubjects(order, user.id).find((entry) => entry.kind === 'payment_rejected')?.subject;
+  }
   if (body.subject) {
     const offered = disputeSubjects(order, user.id).find((entry) => entry.subject === body.subject);
     if (!offered) return error(409, 'not_disputable', 'There is nothing of yours to dispute there, or it is already disputed.');
@@ -2003,30 +2274,50 @@ async function pendingReviews(request: HttpRequest, _context: InvocationContext)
   const awaiting = await Promise.all(recent.map(async (order) => ({
     order, reviews: await repository.listReviewsForOrder(order.id),
   })));
-  const owed = awaiting.filter(({ order, reviews }) => !isOpenUnpaid(order) && !reviews.some((entry) => entry.authorId === user.id));
+  const owed = awaiting.filter(({ order, reviews }) => !isOpenUnpaid(order) && !awaitingBuyerConfirm(order)
+    && !reviews.some((entry) => entry.authorId === user.id));
 
-  // Delivered, but the buyer has not said it arrived: nothing can be reviewed until they do.
-  const toConfirm = bought.filter((order) => order.status === 'delivered' && !order.completedAt && !isStopped(order.status));
+  // Delivered, but the buyer has not said it arrived: nothing can be reviewed
+  // until they do. The app asks about each one again and again - received,
+  // not received yet, or a dispute - until it is answered or closes itself.
+  const toConfirm = bought.filter((order) => order.status === 'delivered' && !order.receivedAt
+    && (order.hold.state === 'held' || awaitingBuyerConfirm(order)) && !isStopped(order.status)
+    && actionsFor(order, user.id).includes('confirm'));
+  const releaseDays = toConfirm.length > 0 ? await autoReleaseDays(repository) : 0;
 
   const listings = new Map<string, Awaited<ReturnType<typeof repository.getListing>>>();
-  for (const { order } of owed) {
+  for (const order of [...owed.map(({ order }) => order), ...toConfirm]) {
     if (!listings.has(order.listingId)) listings.set(order.listingId, await repository.getListing(order.listingId));
   }
+  const photoOf = (order: Order) =>
+    listings.get(order.listingId)?.photos?.[0]?.thumbUrl ?? listings.get(order.listingId)?.photos?.[0]?.url ?? null;
   return json(200, {
     pending: owed.map(({ order }) => ({
       orderId: order.id,
       itemName: order.itemName,
-      photoUrl: listings.get(order.listingId)?.photos?.[0]?.thumbUrl ?? listings.get(order.listingId)?.photos?.[0]?.url ?? null,
+      photoUrl: photoOf(order),
       side: order.buyerId === user.id ? 'buyer' : 'seller',
       completedAt: order.completedAt,
     })),
-    toConfirm: toConfirm.map((order) => ({ orderId: order.id, itemName: order.itemName })),
+    toConfirm: toConfirm.map((order) => ({
+      orderId: order.id,
+      itemName: order.itemName,
+      photoUrl: photoOf(order),
+      /** Confirming also releases money Figmark holds. */
+      held: order.hold.state === 'held',
+      holdMinor: order.hold.state === 'held' ? order.hold.amountMinor : 0,
+      currency: order.currency,
+      closesAt: closesAt(order, releaseDays),
+      canNotReceive: actionsFor(order, user.id).includes('not_received'),
+      notReceivedCount: order.notReceived?.length ?? 0,
+    })),
     days: REVIEW_PROMPT_DAYS,
   });
 }
 export const pendingReviewsRoute = handler(pendingReviews);
 
 export const claimPaymentRoute = handler(claimPayment);
+export const holdForPaymentRoute = handler(holdForPayment);
 /**
  * POST /api/orders/{id}/reject - the seller cannot serve this order.
  *
@@ -2046,6 +2337,43 @@ export const claimPaymentRoute = handler(claimPayment);
  * stock nobody can buy and a pre-order that can never fill.
  */
 /**
+ * Turn an order down and put what it held back on sale: the seller's "I can't
+ * sell you this", and the end of an "I paid" the money never followed. Saves
+ * the order; telling the buyer is the caller's, since why differs.
+ */
+async function releaseOrder(
+  repository: Repo, order: Order, reason: string, actorId: string, now: string,
+  told = `Seller could not serve this order: ${reason}`,
+): Promise<void> {
+  // Turning down an order the buyer already paid for counts as calling it off.
+  const wasPaid = order.paymentStatus === 'paid' || order.paymentStatus === 'claimed' || orderMoney(order).paidMinor > 0;
+  if (wasPaid && actorId === order.sellerId) order.sellerCancelledAt = now;
+  order.status = 'rejected';
+  // Said back to the buyer on the order itself, not only in the timeline.
+  order.cancelReason = reason;
+  // Any claim on it is answered by the same act: the order is off, so the
+  // money - if it was sent - is going back rather than being confirmed.
+  if (order.paymentClaim && !order.paymentClaim.decision) {
+    order.paymentClaim.decision = 'denied';
+    order.paymentClaim.decidedAt = now;
+    order.paymentClaim.decidedReason = reason;
+  }
+  // Kept credit a booking spent goes back to the buyer's balance with this
+  // seller; it was never money the buyer sent, so there is nothing to refund.
+  await returnKeptCredit(repository, order, actorId);
+  if (order.paymentStatus === 'paid' || order.paymentStatus === 'claimed') {
+    order.paymentStatus = 'refunded';
+  }
+  order.updatedAt = now;
+  note(order, told, actorId);
+  await repository.updateOrder(order);
+  await repriceBasket(repository, order.sellerId, order.buyerId, 'cancelled', { actorId });
+
+  await restock(repository, order, now);
+  if (order.sellerCancelledAt) await noteSellerCancel(repository, order.sellerId).catch(() => null);
+}
+
+/**
  * A first sale and a hundredth earn the shop a badge for its page. Counted
  * from the orders it has accepted, so a sale undone and made again is
  * still one sale - and the badge, once given, stays.
@@ -2053,8 +2381,21 @@ export const claimPaymentRoute = handler(claimPayment);
 async function saleMilestones(repository: Repo, sellerId: string): Promise<void> {
   try {
     const accepted = (await repository.listOrdersForSeller(sellerId)).filter((entry) => entry.accepted).length;
-    for (const step of SALE_MILESTONES.filter((entry) => accepted >= entry.count)) {
-      await milestone(repository, sellerId, step, '/wallet');
+    const reached = SALE_MILESTONES.filter((entry) => accepted >= entry.count);
+    const top = reached[reached.length - 1];
+    if (!top) return;
+    const seller = await repository.getUserById(sellerId);
+    // The shop's page, with the badge open; a shop with no handle yet gets its Sell tab.
+    const page = badgePagePath(seller?.sellerProfile?.username, badgeIdOf(top.kind)) ?? '/shop?tab=storefront';
+    // Every step reached is kept, so none is won twice; only the newest is news.
+    for (const step of reached) {
+      const last = step === top;
+      await milestone(repository, sellerId, step, page, {
+        quiet: !last,
+        kind: 'shop_badge',
+        open: page,
+        body: last ? `Your shop reached ${SALE_TIER_NAMES[step.tier - 1]}. ${step.detail}. Tap to see it on your shop's page.` : undefined,
+      });
     }
   } catch {
     /* A badge is a nicety; the order is what matters. */
@@ -2062,6 +2403,11 @@ async function saleMilestones(repository: Repo, sellerId: string): Promise<void>
 }
 
 async function restock(repository: Repo, order: Order, now: string, units = true): Promise<void> {
+  // Called off, so never a sale: its units come off "N sold" whether or not
+  // they go back on the shelf.
+  const wasCounted = order.soldCounted !== false;
+  await syncSoldCount(repository, order);
+  if (wasCounted && !order.soldCounted) await repository.updateOrder(order).catch(() => null);
   const listing = await repository.getListing(order.listingId);
   if (!listing) return;
   // Pieces go back on sale one by one: their crosses come off the photo.
@@ -2114,34 +2460,7 @@ async function rejectOrder(request: HttpRequest, _context: InvocationContext) {
     return error(400, 'no_reason', 'Say why, so the buyer knows where they stand.');
   }
 
-  const now = new Date().toISOString();
-  // Turning down an order the buyer already paid for counts as calling it off.
-  const wasPaid = order.paymentStatus === 'paid' || order.paymentStatus === 'claimed' || orderMoney(order).paidMinor > 0;
-  if (wasPaid && user.id === order.sellerId) order.sellerCancelledAt = now;
-  order.status = 'rejected';
-  // Said back to the buyer on the order itself, not only in the timeline.
-  order.cancelReason = reason;
-  // Any claim on it is answered by the same act: the order is off, so the
-  // money - if it was sent - is going back rather than being confirmed.
-  if (order.paymentClaim && !order.paymentClaim.decision) {
-    order.paymentClaim.decision = 'denied';
-    order.paymentClaim.decidedAt = now;
-    order.paymentClaim.decidedReason = reason;
-  }
-  // Kept credit a booking spent goes back to the buyer's balance with this
-  // seller; it was never money the buyer sent, so there is nothing to refund.
-  await returnKeptCredit(repository, order, user.id);
-  if (order.paymentStatus === 'paid' || order.paymentStatus === 'claimed') {
-    order.paymentStatus = 'refunded';
-  }
-  order.updatedAt = now;
-  note(order, `Seller could not serve this order: ${reason}`, user.id);
-  await repository.updateOrder(order);
-  await repriceBasket(repository, order.sellerId, order.buyerId, 'cancelled', { actorId: user.id });
-
-  await restock(repository, order, now);
-  if (order.sellerCancelledAt) await noteSellerCancel(repository, order.sellerId).catch(() => null);
-
+  await releaseOrder(repository, order, reason, user.id, new Date().toISOString());
   const named = await orderNames(repository, order);
   await notify(repository, [order.buyerId], {
     kind: 'order_rejected',
@@ -2207,6 +2526,7 @@ export const closeOrderRoute = handler(closeOrder);
 export const settleClaimRoute = handler(settleClaim);
 export const rejectOrderRoute = handler(rejectOrder);
 export const confirmRoute = handler(confirm);
+export const notReceivedRoute = handler(notReceived);
 export const unboxingRoute = handler(unboxing);
 // One route, two verbs: POST writes your review, PUT changes it.
 export const reviewRoute = handler((request: HttpRequest, context: InvocationContext) => (request.method === 'PUT' ? editReview(request, context) : review(request, context)));
@@ -2248,68 +2568,6 @@ async function systemMessage(repository: Repo, from: User, to: User, body: strin
 }
 
 /**
- * POST /api/orders/{id}/accept - the seller says yes to a fresh order or booking.
- *
- * The line the X button's meaning turns on: before this, calling the order
- * off is `reject`; after it, `cancel`. For a booking specifically, saying yes
- * does not move any money - it only opens the door for the buyer to pay,
- * which they are told to do.
- */
-async function acceptOrder(request: HttpRequest, _context: InvocationContext) {
-  const auth = await getAuthService();
-  const user = await auth.requireAuth(request);
-  const repository = await getRepository();
-
-  const found = await ownOrder(request, repository, user.id);
-  if ('refusal' in found) return found.refusal;
-  const order = found.order;
-
-  if (!actionsFor(order, user.id).includes('accept')) {
-    return error(409, 'cannot_accept', 'There is nothing new on this order to accept.');
-  }
-
-  const now = new Date().toISOString();
-  order.accepted = true;
-  order.acceptedAt = now;
-  order.updatedAt = now;
-  // A booking that kept credit already covers in full has nothing left to pay
-  // for, so saying yes is what confirms it.
-  const covered = (order.payments ?? []).length > 0 && orderMoney(order).outstandingMinor === 0;
-  if (covered) {
-    order.status = 'confirmed';
-    order.paymentStatus = 'paid';
-    order.paymentMethod = order.paymentMethod ?? 'direct';
-  }
-  note(order, order.bookingOnly ? 'Booking accepted by seller.' : 'Order accepted by seller.', user.id);
-  await repository.updateOrder(order);
-  await saleMilestones(repository, order.sellerId);
-  // A booking becomes a sale the moment it is accepted, and only then.
-  if (order.bookingOnly) {
-    const listing = await repository.getListing(order.listingId);
-    if (listing) await repository.updateListing({ ...listing, soldCount: (listing.soldCount ?? 0) + order.quantity });
-  }
-
-  const named = await orderNames(repository, order);
-  await notify(repository, [order.buyerId], order.bookingOnly
-    ? {
-        kind: 'booking_accepted',
-        title: `${named.shop} accepted your booking`,
-        body: covered
-          ? `${order.itemName} · paid with the credit they kept for you`
-          : `${order.itemName} · make the payment to lock it in`,
-        link: `/order/${order.id}`,
-      }
-    : {
-        kind: 'order_accepted',
-        title: `${named.shop} accepted your order`,
-        body: order.itemName,
-        link: `/order/${order.id}`,
-      });
-
-  return json(200, { order });
-}
-
-/**
  * POST /api/orders/{id}/cancel - the seller calls off an order already
  * accepted or placed.
  *
@@ -2321,8 +2579,9 @@ async function acceptOrder(request: HttpRequest, _context: InvocationContext) {
  * is recorded - see `submitReversal`.
  */
 /**
- * Takes an item out of the cart: a Buy that was never paid or booked. Nothing
- * is held for a checkout and the seller was never told, so it simply goes.
+ * Takes an item out of the cart: a Buy that was never paid or booked. The
+ * seller was never told, so it simply goes, and anything set aside while the
+ * buyer was paying goes back on sale.
  * With `save`, the item is kept on the buyer's Saved list instead.
  */
 async function discardCheckout(request: HttpRequest, _context: InvocationContext) {
@@ -2345,6 +2604,8 @@ async function discardCheckout(request: HttpRequest, _context: InvocationContext
     saved = (await repository.listLikedListingIds(user.id)).includes(order.listingId)
       || (await repository.toggleLike(user.id, order.listingId));
   }
+  // Anything set aside while they were paying goes straight back on sale.
+  await releaseHold(repository, order);
   await repository.deleteOrder(order);
   await repriceBasket(repository, order.sellerId, order.buyerId, 'cancelled', { actorId: user.id });
   return json(200, { removed: order.id, saved });
@@ -2363,7 +2624,7 @@ async function cancelOrder(request: HttpRequest, _context: InvocationContext) {
     return error(409, 'cannot_cancel', 'This order cannot be cancelled here.');
   }
 
-  let body: { reason?: string; message?: string; restock?: boolean };
+  let body: { reason?: string; message?: string; restock?: boolean; spot?: { to?: string; payDays?: number } };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -2371,6 +2632,14 @@ async function cancelOrder(request: HttpRequest, _context: InvocationContext) {
   }
   const reason = (body.reason ?? '').trim();
   if (reason.length < 4) return error(400, 'no_reason', 'Say why, so the buyer knows where they stand.');
+  // A seller cancelling a pre-order booking says where its spot goes: to the
+  // people next on the waitlist, with days to pay, or back open for booking.
+  const offerWaitlist = body.spot?.to === 'waitlist';
+  const payDays = Number(body.spot?.payDays ?? 2);
+  if (offerWaitlist && !(Number.isInteger(payDays) && payDays >= 1 && payDays <= 7)) {
+    return error(400, 'invalid_pay_days', 'Give the waitlist between 1 and 7 days to pay.');
+  }
+  const freed = user.id === order.sellerId ? await freedSpots(repository, order) : null;
 
   const buyer = await repository.getUserById(order.buyerId);
   const seller = await repository.getUserById(order.sellerId);
@@ -2388,6 +2657,7 @@ async function cancelOrder(request: HttpRequest, _context: InvocationContext) {
   await restock(repository, order, new Date().toISOString(), body.restock === true && !shippedOut);
   // The rest of this buyer's basket loses whatever this item was earning it.
   await repriceBasket(repository, order.sellerId, order.buyerId, 'cancelled', { actorId: user.id });
+  const offered = await placeFreedSpots(repository, order, freed, offerWaitlist ? payDays : null, user.id);
 
   if (owed <= 0) {
     const named = await orderNames(repository, order);
@@ -2402,7 +2672,7 @@ async function cancelOrder(request: HttpRequest, _context: InvocationContext) {
         || `Your order for ${order.itemName} has been cancelled: ${reason}`;
       await systemMessage(repository, seller, buyer, text, order.sellerId);
     }
-    return json(200, { order });
+    return json(200, { order, offered });
   }
 
   const named = await orderNames(repository, order);
@@ -2428,8 +2698,47 @@ async function cancelOrder(request: HttpRequest, _context: InvocationContext) {
     }
   }
 
-  return json(200, { order });
+  return json(200, { order, offered });
 }
+
+/**
+ * Where the spots of a cancelled pre-order booking go. Offered to the waitlist
+ * when the seller chose that - whoever is next and fits is accepted and given
+ * `payDays` to pay, and any spot nobody fits stays open for booking. Otherwise
+ * the count simply comes down and new buyers can book them. Returns how many
+ * spots were offered; a failure here never undoes the cancellation.
+ */
+async function placeFreedSpots(repository: Repo, order: Order, freed: Awaited<ReturnType<typeof freedSpots>> | null, payDays: number | null, actorId: string): Promise<number> {
+  if (!freed || freed.spots === 0) return 0;
+  try {
+    const listing = await repository.getListing(order.listingId);
+    if (!listing?.preOrder) return 0;
+    if (payDays !== null && freed.offerable > 0) {
+      const done = await sellerDecides(repository, listing, { action: 'offer', spots: freed.spots, payDays }, actorId);
+      return 'refusal' in done ? 0 : freed.offerable;
+    }
+    await reconcilePreOrder(repository, listing, { actorId });
+  } catch {
+    // The next read settles the count; the waitlist can still be accepted by hand.
+  }
+  return 0;
+}
+
+/**
+ * GET /api/orders/{id}/freed-spots - before a seller cancels a pre-order
+ * booking: how many spots it frees, whether people on the waitlist fit them,
+ * and whether new buyers could book them instead.
+ */
+async function freedSpotsOf(request: HttpRequest, _context: InvocationContext) {
+  const auth = await getAuthService();
+  const user = await auth.requireAuth(request);
+  const repository = await getRepository();
+  const found = await ownOrder(request, repository, user.id);
+  if ('refusal' in found) return found.refusal;
+  if (found.order.sellerId !== user.id) return error(403, 'forbidden', 'Only the seller decides where a spot goes.');
+  return json(200, await freedSpots(repository, found.order));
+}
+export const freedSpotsRoute = handler(freedSpotsOf);
 
 /**
  * POST /api/orders/{id}/reversal/request-details - the seller nudges a buyer
@@ -2578,15 +2887,11 @@ async function submitReversal(request: HttpRequest, _context: InvocationContext)
     body = {};
   }
   const reference = (body.reference ?? '').trim();
-  const screenshot = (body.screenshot ?? '').trim();
-  if (!reference && !screenshot) {
-    return error(400, 'no_proof', 'Add the reversal transaction reference or a screenshot of it.');
-  }
-  if (screenshot && !screenshot.startsWith('data:image/')) {
-    return error(400, 'invalid_screenshot', 'That does not look like an image.');
-  }
-  if (screenshot.length > MAX_SCREENSHOT_BYTES) {
-    return error(413, 'screenshot_too_large', 'That screenshot is too large. A smaller crop is enough.');
+  const shot = await compactScreenshot(body.screenshot);
+  if ('refusal' in shot) return shot.refusal;
+  const { screenshot } = shot;
+  if (!screenshot) {
+    return error(400, 'no_screenshot', 'Attach a screenshot of the reversal. The transaction reference is optional.');
   }
 
   const reversal = order.reversal as NonNullable<Order['reversal']>;
@@ -2627,6 +2932,8 @@ async function submitReversal(request: HttpRequest, _context: InvocationContext)
   order.updatedAt = now;
   note(order, `Payment reversed — ${rupees(amountMinor)}`, user.id);
   await repository.updateOrder(order);
+  // The refund went back: a warning for an overdue one can lift.
+  await checkBehaviour(repository, order.sellerId);
 
   const named = await orderNames(repository, order);
   await notify(repository, [order.buyerId], {
@@ -2748,14 +3055,16 @@ async function raiseDispute(request: HttpRequest, _context: InvocationContext) {
   return json(200, { order, dispute });
 }
 
+
 /**
- * POST /api/orders/{id}/book - the buyer chooses Book instead of paying now.
+ * POST /api/orders/{id}/slip-refund - the buyer would rather have their money
+ * back than wait for a release that moved later.
  *
- * Booking is not a payment: it turns a fresh, unpaid order into a pledge that
- * asks the seller to confirm availability first. Only available while the
- * order is still exactly what `pay` would otherwise apply to.
+ * Only where the seller chose to allow it, only for an order placed before the
+ * slip, and only until it ships. Paid money becomes a reversal on the seller's
+ * Refunds list, like any called-off order; the spot goes back to the pre-order.
  */
-async function bookOrder(request: HttpRequest, _context: InvocationContext) {
+async function slipRefund(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   const user = await auth.requireAuth(request);
   const repository = await getRepository();
@@ -2763,30 +3072,48 @@ async function bookOrder(request: HttpRequest, _context: InvocationContext) {
   const found = await ownOrder(request, repository, user.id);
   if ('refusal' in found) return found.refusal;
   const order = found.order;
+  if (order.buyerId !== user.id) return error(403, 'forbidden', 'Only the buyer can ask for this.');
 
-  if (order.buyerId !== user.id || !actionsFor(order, user.id).includes('pay') || order.bookingOnly) {
-    return error(409, 'cannot_book', 'This order cannot be booked.');
+  const listing = await repository.getListing(order.listingId);
+  const pre = listing?.preOrder;
+  const slipped = Boolean(pre?.releaseSlippedAt && order.placedAt && order.placedAt < pre.releaseSlippedAt);
+  if (!pre || !slipped) return error(409, 'no_slip', 'The release date has not moved since you ordered.');
+  if (pre.slipRefund !== true) return error(409, 'no_slip_refund', 'This seller does not offer a refund when the release moves.');
+  if (!slipRefundOpen(order)) {
+    return error(409, 'cannot_cancel', 'This order is already on its way, so it can no longer be swapped for a refund.');
   }
 
-  // Marked before placing, so the order is a booking from its first save -
-  // placing reads it to leave kept credit alone, and the seller's first look
-  // at it must be a booking waiting on their yes.
-  order.bookingOnly = true;
-  const refusal = await placeOrder(repository, order, 'booked', user.id);
-  if (refusal) {
-    order.bookingOnly = false;
-    return error(409, refusal.code, refusal.message);
-  }
-
-  order.updatedAt = new Date().toISOString();
-  note(order, 'Buyer chose to book — payment is due once the seller confirms availability.', user.id);
+  const was = releaseWindow(pre.releaseWasAt)?.label ?? 'the old date';
+  const now = releaseWindow(pre.releaseAt)?.label ?? 'a later date';
+  const reason = `The buyer chose a refund after the release moved from ${was} to ${now}.`;
+  await returnSpentStoreCredit(repository, order, user.id);
+  const owed = callOffOrder(order, reason, user.id, 'buyer');
   await repository.updateOrder(order);
+  await restock(repository, order, new Date().toISOString(), false);
+  await repriceBasket(repository, order.sellerId, order.buyerId, 'cancelled', { actorId: user.id });
+  await preOrderMoneyMoved(repository, [order]);
 
+  const named = await orderNames(repository, order);
+  const seller = await repository.getUserById(order.sellerId);
+  await notify(repository, seller?.sellerProfile ? storeCrew(seller, 'lots') : [order.sellerId], {
+    kind: owed > 0 ? 'payment_reversal_pending' : 'order_cancelled',
+    title: owed > 0
+      ? `Refund ${rupees(owed)}: a buyer took a refund for ${order.itemName} after the delay`
+      : `A buyer cancelled ${order.itemName} after the delay`,
+    body: owed > 0 ? `${reason} It is on your Refunds list.` : reason,
+    link: `/order/${order.id}`,
+  });
+  if (owed > 0) {
+    await notify(repository, [order.buyerId], {
+      kind: 'payment_reversal_pending',
+      title: `${named.shop} owes you ${rupees(owed)} for ${order.itemName}`,
+      body: 'Your order is cancelled and the refund is with the seller.',
+      link: `/order/${order.id}`,
+    });
+  }
   return json(200, { order });
 }
-
-export const bookOrderRoute = handler(bookOrder);
-export const acceptOrderRoute = handler(acceptOrder);
+export const slipRefundRoute = handler(slipRefund);
 export const cancelOrderRoute = handler(cancelOrder);
 export const requestReversalDetailsRoute = handler(requestReversalDetails);
 export const confirmReversalDetailsRoute = handler(confirmReversalDetails);
@@ -2810,19 +3137,21 @@ app.http('my-refunds', { ...anon, methods: ['GET'], route: 'me/refunds', handler
 app.http('order-credit-hold', { ...anon, methods: ['POST'], route: 'orders/{id}/credit-hold', handler: holdCreditRoute });
 app.http('order-pay', { ...anon, methods: ['POST'], route: 'orders/{id}/pay', handler: payRoute });
 app.http('order-claim-payment', { ...anon, methods: ['POST'], route: 'orders/{id}/claim-payment', handler: claimPaymentRoute });
+app.http('order-hold', { ...anon, methods: ['POST'], route: 'orders/{id}/hold', handler: holdForPaymentRoute });
 app.http('order-settle-claim', { ...anon, methods: ['POST'], route: 'orders/{id}/settle-claim', handler: settleClaimRoute });
 app.http('order-reject', { ...anon, methods: ['POST'], route: 'orders/{id}/reject', handler: rejectOrderRoute });
 app.http('order-close', { ...anon, methods: ['POST'], route: 'orders/{id}/close', handler: closeOrderRoute });
 app.http('order-confirm', { ...anon, methods: ['POST'], route: 'orders/{id}/confirm', handler: confirmRoute });
+app.http('order-not-received', { ...anon, methods: ['POST'], route: 'orders/{id}/not-received', handler: notReceivedRoute });
 app.http('order-review', { ...anon, methods: ['POST', 'PUT'], route: 'orders/{id}/review', handler: reviewRoute });
 app.http('order-unboxing', { ...anon, methods: ['POST'], route: 'orders/{id}/unboxing', handler: unboxingRoute });
 app.http('order-state', { ...anon, methods: ['GET'], route: 'orders/{id}/state', handler: orderStateRoute });
 app.http('order-checkout', { ...anon, methods: ['GET'], route: 'orders/{id}/checkout', handler: checkoutRoute });
-app.http('order-book', { ...anon, methods: ['POST'], route: 'orders/{id}/book', handler: bookOrderRoute });
-app.http('order-accept', { ...anon, methods: ['POST'], route: 'orders/{id}/accept', handler: acceptOrderRoute });
 export const discardCheckoutRoute = handler(discardCheckout);
 app.http('order-discard', { ...anon, methods: ['POST'], route: 'orders/{id}/discard', handler: discardCheckoutRoute });
 app.http('order-cancel', { ...anon, methods: ['POST'], route: 'orders/{id}/cancel', handler: cancelOrderRoute });
+app.http('order-freed-spots', { ...anon, methods: ['GET'], route: 'orders/{id}/freed-spots', handler: freedSpotsRoute });
+app.http('order-slip-refund', { ...anon, methods: ['POST'], route: 'orders/{id}/slip-refund', handler: slipRefundRoute });
 app.http('order-reversal-request-details', { ...anon, methods: ['POST'], route: 'orders/{id}/reversal/request-details', handler: requestReversalDetailsRoute });
 app.http('order-reversal-confirm-details', { ...anon, methods: ['POST'], route: 'orders/{id}/reversal/confirm-details', handler: confirmReversalDetailsRoute });
 app.http('order-reversal-submit', { ...anon, methods: ['POST'], route: 'orders/{id}/reversal/submit', handler: submitReversalRoute });

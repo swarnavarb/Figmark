@@ -13,6 +13,7 @@ import './functions/crew-routes.js';
 import './functions/seller-routes.js';
 import './functions/social-routes.js';
 import './functions/message-routes.js';
+import './functions/ban-routes.js';
 import './functions/order-routes.js';
 import './functions/dispute-routes.js';
 import './functions/profile-routes.js';
@@ -42,6 +43,7 @@ import './functions/template-routes.js';
 import './functions/seller-desk-routes.js';
 import './functions/admin-routes.js';
 import './functions/overview-routes.js';
+import './functions/action-centre-routes.js';
 import './functions/quest-routes.js';
 import './functions/board-routes.js';
 import './functions/collection-routes.js';
@@ -57,6 +59,7 @@ import './functions/feed-routes.js';
 import './functions/dna-routes.js';
 import './functions/stock-alert-routes.js';
 import './functions/account-routes.js';
+import './functions/shipping-routes.js';
 import './functions/bootstrap-routes.js';
 
 // Inert under Static Web Apps (HTTP triggers only); live under `func start`.

@@ -1,5 +1,5 @@
 import type { OrderCheckpoint } from './enums.js';
-import type { Lot, Order, OrderPhoto, PhotoAudience, User } from './models.js';
+import type { Lot, Order, OrderPhoto, PhotoAudience, StageEvent, User } from './models.js';
 import { currentStepOf, itemLeaveIndex, joinIndexOf, lotEndIndex, renderStepText, routeOf, stepButtonLabel, stepTickKey } from './routes.js';
 import { isLive } from './service-stores.js';
 
@@ -207,17 +207,23 @@ export interface CrewButton {
   courier?: boolean;
 }
 
-type CrewLot = Pick<Lot, 'route' | 'originCountry' | 'destinationCountry' | 'crew'>;
+type CrewLot = Pick<Lot, 'route' | 'originCountry' | 'destinationCountry' | 'crew' | 'handler'>;
 
 /**
  * Whether the seller clears each customer before the handler may dispatch.
  *
- * Always, for any order riding a lot: "Ready to dispatch" is the seller's
- * press - paid up, nothing still to add - and the handler holds the parcel
- * until it is made. It used to be a per-lot switch; it is not optional now.
+ * Whenever the lot has a domestic handler: "Ready to dispatch" is the
+ * seller's word to them - paid up, nothing still to add, send it - and the
+ * handler holds the parcel until it is said. A lot with no handler has
+ * nobody to tell: the seller dispatches it themselves, so there is no gate.
  */
-export function readyGated(lot: object | null | undefined): boolean {
-  return Boolean(lot);
+export function readyGated(lot: { handler?: Lot['handler'] } | null | undefined): boolean {
+  return hasHandler(lot);
+}
+
+/** Whether the seller has named a domestic handler on the lot, from the directory or by hand. */
+export function hasHandler(lot: { handler?: Lot['handler'] } | null | undefined): boolean {
+  return Boolean(lot?.handler && (lot.handler.handlerUserId || lot.handler.name?.trim()));
 }
 
 const placesOfLot = (lot: CrewLot) => ({ origin: lot.originCountry ?? null, destination: lot.destinationCountry ?? null });
@@ -317,4 +323,46 @@ export function photosFor(order: Pick<Order, 'photos'>, as: 'seller' | PhotoAudi
   const all = order.photos ?? [];
   if (as === 'seller') return all;
   return all.filter((photo) => photo.showTo.includes(as) || (as !== 'buyer' && userId !== undefined && photo.addedBy === userId));
+}
+
+/**
+ * A timeline as the buyer's tracking draws it, photos included.
+ *
+ * A photo's line names the photo rather than carrying it, so it is looked up
+ * here. A "Photo added" line the buyer saw is never left with nothing to
+ * show: once the photo is deleted or taken off their view, a "Photo removed"
+ * line follows it and the added line stays as history, without the picture.
+ * An added line with no removal after it shows the photo, and is not drawn
+ * while the buyer cannot see it. Seller and buyer read the same lines, so the
+ * shop sees what its buyer sees.
+ */
+export function withPhotoLines<T extends StageEvent>(history: readonly T[], order: Pick<Order, 'photos'>): T[] {
+  const shown = new Map(photosFor(order, 'buyer').map((photo) => [photo.id, photo]));
+  /* Each "added" line, read against what came after it for the same photo:
+     followed by a "removed" line, it stays as history, without the picture;
+     not followed by one, it is the photo as it stands now. */
+  const closed = new Set<number>();
+  const lastOpen = new Map<string, number>();
+  const open = new Map<string, number[]>();
+  history.forEach((event, at) => {
+    if (!event.photoId) return;
+    if (event.photoAction === 'added') {
+      open.set(event.photoId, [...(open.get(event.photoId) ?? []), at]);
+    } else if (event.photoAction === 'removed') {
+      for (const added of open.get(event.photoId) ?? []) closed.add(added);
+      open.delete(event.photoId);
+    }
+  });
+  for (const [photoId, lines] of open) lastOpen.set(photoId, lines[lines.length - 1]!);
+  return history.flatMap((event, at) => {
+    if (!event.photoId || event.photoAction !== 'added') return [event];
+    if (closed.has(at)) return [{ ...event, photo: null }];
+    /* Open: the photo as it is now - and drawn only with its picture. A line
+       with no picture and nothing saying why reads as a fault, so one whose
+       photo the buyer cannot see (its removal still inside its three
+       minutes, or a duplicate from before this rule) is left out. */
+    const photo = shown.get(event.photoId);
+    if (lastOpen.get(event.photoId) !== at || !photo) return [];
+    return [{ ...event, photo: { url: photo.url, ...(photo.thumbUrl ? { thumbUrl: photo.thumbUrl } : {}) } }];
+  });
 }

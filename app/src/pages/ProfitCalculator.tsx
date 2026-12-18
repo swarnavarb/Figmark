@@ -217,6 +217,14 @@ export function ProfitCalculator({ store }: { store: StoreAccess }) {
         </div>
       </section>
 
+      <label className="pc__float">
+        <input type="checkbox" checked={floating} onChange={(e) => setFloating(e.target.checked)} />
+        <span>
+          <b>Floating calculator button</b>
+          <small>A <CalcIcon size={13} /> button on every screen, bottom right. Opens this calculator over whatever you are doing.</small>
+        </span>
+      </label>
+
       {flash && <p className="notice notice--ok">{flash}</p>}
       {error && <ErrorNotice message={error} />}
 
@@ -240,7 +248,7 @@ export function ProfitCalculator({ store }: { store: StoreAccess }) {
               <PriceRoute template={active} input={input} result={result} />
               <div className="pc__fields pc__fields--three">
                 <Num label="Selling price ₹" value={input.sellingPrice} onChange={(sellingPrice) => set({ sellingPrice })} />
-                <Num label="Quantity" value={input.quantity} step={1} onChange={(quantity) => set({ quantity: Math.max(1, Math.round(quantity)) })} />
+                <Num label="Items in this order" value={input.quantity} step={1} onChange={(quantity) => set({ quantity: Math.max(1, Math.round(quantity)) })} />
                 <Num label="Weight kg" value={input.weightKg} step={0.05} onChange={(weightKg) => set({ weightKg })} />
               </div>
               <div className="pc__links">
@@ -363,14 +371,6 @@ export function ProfitCalculator({ store }: { store: StoreAccess }) {
           )}
         </>
       )}
-
-      <label className="pc__float">
-        <input type="checkbox" checked={floating} onChange={(e) => setFloating(e.target.checked)} />
-        <span>
-          <b>Floating calculator button</b>
-          <small>A <CalcIcon size={13} /> button on every screen, bottom right. Opens this calculator over whatever you are doing.</small>
-        </span>
-      </label>
     </div>
   );
 }
@@ -608,7 +608,7 @@ function Charges({ sheet, result, onChange }: {
 
   const unitOf = (line: CostLine) => {
     if (line.kind === 'percent') return '%';
-    const per = line.kind === 'per_kg' ? '/kg' : line.kind === 'per_shipment' ? '/shipment' : '';
+    const per = line.kind === 'per_kg' ? '/kg' : line.kind === 'per_shipment' ? '/order' : '';
     return `${sign(line.currency === 'pay' && !via ? 'foreign' : line.currency)}${per}`;
   };
 
@@ -809,7 +809,7 @@ function SaveToItem({ template, result, shop, itemPrice, quantity, sellingPrice,
           ))}
         </Select>
       </label>
-      {item && <span className="field__hint">{steps.length} steps · {inr(result.landed)} per unit · selling price set to the item's</span>}
+      {item && <span className="field__hint">{steps.length} steps · {inr(result.landed)} per item · selling price set to the item's</span>}
       <button type="button" className="btn btn--sm" disabled={!item || busy || steps.length === 0} onClick={() => void save()}>
         Save costs to this item
       </button>

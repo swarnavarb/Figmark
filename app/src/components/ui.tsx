@@ -102,16 +102,19 @@ export function TrustBadge({ score, tier }: { score: number; tier?: string }) {
  * The default is the six-point spark the "everything" tile uses, which is the
  * nearest thing this app has to a shrug.
  */
-export function EmptyState({ icon, title, children }: {
+export function EmptyState({ icon, title, children, actions }: {
   icon?: ReactNode;
   title: string;
   children?: ReactNode;
+  /** Buttons out of the dead end, under the explanation. */
+  actions?: ReactNode;
 }) {
   return (
     <div className="empty">
       <div className="empty__icon">{icon ?? <Icon name="spark" size={26} />}</div>
       <h3>{title}</h3>
       {children && <p className="muted">{children}</p>}
+      {actions && <div className="empty__actions">{actions}</div>}
     </div>
   );
 }
@@ -134,6 +137,26 @@ export function PageError({ message, title = 'This page did not load' }: { messa
       <EmptyState icon={<Icon name="close" size={26} />} title={title}>{message}</EmptyState>
       <div className="pageerror__acts">
         <button type="button" className="btn" onClick={() => window.location.reload()}>Try again</button>
+      </div>
+    </main>
+  );
+}
+
+/**
+ * A whole page whose subject is not there: the server answered, and the answer
+ * was "no such thing". Not an error to retry - trying again asks the same
+ * question and gets the same answer - so it offers ways on instead: back,
+ * the catalogue, Discover. Looks like NotFoundPage, which is the same dead
+ * end reached by an address the app has no screen for.
+ */
+export function PageMissing({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <main className="page pageerror">
+      <BackLink to="/">Back</BackLink>
+      <EmptyState icon={<Icon name="search" size={26} />} title={title}>{children}</EmptyState>
+      <div className="notfound__go">
+        <Link to="/" className="btn">Go to the catalogue</Link>
+        <Link to="/discover" className="btn btn--ghost">Discover</Link>
       </div>
     </main>
   );
@@ -270,17 +293,26 @@ export function useDialog(ref: { current: HTMLElement | null }, onClose: () => v
   }, [ref]);
 }
 
-export function Modal({ title, onClose, children, layout = 'box', badge }: {
+export function Modal({ title, onClose, children, layout = 'box', badge, onShare, bare = false }: {
   title: string;
+  /** Panel only: no header bar - the content starts at the top, with a round close button over its corner. */
+  bare?: boolean;
   /** Shown beside the title, like a Pro badge. */
   badge?: ReactNode;
   onClose: () => void;
+  /** A share button just before the close button: badges and honours. */
+  onShare?: () => void;
   children: ReactNode;
   /** `box`, the default: a card. `panel`: a header bar over a scrolling body, which becomes a sheet on a phone. */
   layout?: 'box' | 'panel';
 }) {
   const box = useRef<HTMLDivElement>(null);
   useDialog(box, onClose);
+  const shareButton = onShare && (
+    <button type="button" className="btn btn--quiet btn--sm" onClick={onShare} aria-label="Share">
+      <Icon name="share" size={14} />
+    </button>
+  );
 
   // Rendered at the top of the document rather than where it was written.
   //
@@ -294,22 +326,34 @@ export function Modal({ title, onClose, children, layout = 'box', badge }: {
     <div className="modal" role="dialog" aria-modal="true" aria-label={title}
       onClick={(event) => event.target === event.currentTarget && onClose()}>
       {layout === 'panel' ? (
-        <div className="modal__panel" ref={box} tabIndex={-1}>
+        <div className={`modal__panel${bare ? ' modal__panel--bare' : ''}`} ref={box} tabIndex={-1}>
+          {bare ? (
+            <button type="button" className="modal__floatclose" onClick={onClose} aria-label="Close">
+              <Icon name="close" size={16} />
+            </button>
+          ) : (
           <div className="modal__head">
             <h2 className={badge ? 'modal__badged' : undefined}>{title}{badge}</h2>
-            <button type="button" className="btn btn--quiet btn--sm" onClick={onClose} aria-label="Close">
-              <Icon name="close" size={14} />
-            </button>
+            <span className="modal__actions">
+              {shareButton}
+              <button type="button" className="btn btn--quiet btn--sm" onClick={onClose} aria-label="Close">
+                <Icon name="close" size={14} />
+              </button>
+            </span>
           </div>
+          )}
           <div className="modal__body">{children}</div>
         </div>
       ) : (
         <div className="modal__box" ref={box} tabIndex={-1}>
           <div className="row row--between" style={{ marginBottom: 10 }}>
             <h2 className="modal__title" style={{ margin: 0 }}>{title}</h2>
-            <button type="button" className="btn btn--quiet btn--sm" onClick={onClose} aria-label="Close">
-              <Icon name="close" size={14} />
-            </button>
+            <span className="modal__actions">
+              {shareButton}
+              <button type="button" className="btn btn--quiet btn--sm" onClick={onClose} aria-label="Close">
+                <Icon name="close" size={14} />
+              </button>
+            </span>
           </div>
           {children}
         </div>
@@ -323,6 +367,8 @@ export function Modal({ title, onClose, children, layout = 'box', badge }: {
 export interface ConfirmAsk {
   title: string;
   body?: ReactNode;
+  /** A warning above the question - money still owed, say. */
+  alert?: ReactNode;
   /** The button that does it. */
   action: string;
   /** Red, for something that cannot be undone. */
@@ -360,6 +406,7 @@ export function useConfirm() {
   const dialog = asking ? (
     <Modal title={asking.title} onClose={() => answer(false)}>
       <div className="confirm">
+        {asking.alert}
         {asking.body && <p className="confirm__body">{asking.body}</p>}
         <div className="confirm__actions">
           <button type="button" className="btn btn--ghost" onClick={() => answer(false)}>Cancel</button>

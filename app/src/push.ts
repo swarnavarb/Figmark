@@ -63,8 +63,6 @@ async function currentSubscription(): Promise<PushSubscription | null> {
 export async function pushState(): Promise<PushState> {
   if (isMobile() && !isInstalled()) {
     if (!(await publicKey())) return 'unavailable';
-    // Already turned on in this tab before install-first existed: leave it on.
-    if (browserSupportsPush() && Notification.permission === 'granted' && (await currentSubscription())) return 'on';
     // Safari on an iPhone has no PushManager in a tab at all; from the home
     // screen it does. Android could, but the home screen is where it belongs.
     return 'needs-install';

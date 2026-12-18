@@ -22,7 +22,11 @@ export interface MarketSettings {
   autoReleaseDays: number;
   /** Buyer protection, a flat amount in minor units paid on top of the order. */
   protectionFeeMinor: number;
-  /** Raising a dispute (round one), in minor units. Not charged on a protected purchase. */
+  /**
+   * Raising a dispute (round one), in minor units. Not charged on a protected
+   * purchase. Also what an appeal against a pause or warning costs, from the
+   * second one on (the first is free and reviewed by Figmark).
+   */
   disputeFeeMinor: number;
   /** The first escalation (round two), in minor units. */
   escalationFeeMinor: number;

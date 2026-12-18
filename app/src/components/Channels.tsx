@@ -85,7 +85,7 @@ export function ChannelList() {
             <span className="chmine__kicker">{row.service ? `Your ${row.service === 'forwarder' ? 'freight' : 'studio'} channel` : 'Your channel'}</span>
             <strong className="chmine__name">{row.name}</strong>
             <span className="chmine__stats">
-              {row.service ? 'Company channel' : `${row.followerCount ?? 0} followers`}
+              {row.service ? 'Company channel' : `${row.followerCount ?? 0} ${row.followerCount === 1 ? 'follower' : 'followers'}`}
               {row.lastPostAt && <> · last post {timeAgo(row.lastPostAt)}</>}
             </span>
           </span>
@@ -159,7 +159,7 @@ function DiscoverCard({ row, onFollowed }: { row: ChannelRow; onFollowed: () => 
         <Avatar name={row.name} size={46} />
         <strong className="chcard__name">{row.name}{row.pro && <ProBadge />}</strong>
         <span className="chcard__bio">{row.bio || row.lastPost || 'A shop on Figmark'}</span>
-        <span className="chcard__stats">{row.followerCount ?? 0} followers</span>
+        <span className="chcard__stats">{row.followerCount ?? 0} {row.followerCount === 1 ? 'follower' : 'followers'}</span>
       </Link>
       {/* People follow; a shop does not. */}
       {!voice.storeId && <button type="button" className="followbtn chcard__follow" disabled={busy}
@@ -408,7 +408,7 @@ function Room() {
       <RoomBar onBack={back} reveal
         avatar={channel.photoUrl ? <img loading="lazy" decoding="async" className="roombar__photo" src={channel.photoUrl} alt="" /> : <Avatar name={channel.name} size={34} />}
         title={<>{channel.name}{channel.pro && <ProBadge />}</>}
-        sub={<>{channel.followerCount ?? 0} followers{channel.handle && <> · @{channel.handle}</>}</>}
+        sub={<>{channel.followerCount ?? 0} {channel.followerCount === 1 ? 'follower' : 'followers'}{channel.handle && <> · @{channel.handle}</>}</>}
         action={channel.handle && (
           <Link to={`/${channel.handle}`} className="roombar__btn"><Icon name="tag" size={13} /> Shop</Link>
         )} />
@@ -423,7 +423,7 @@ function Room() {
             <h1 className="chhero__name">{channel.name}</h1>
             {channel.pro && <ProBadge size="md" />}
             <p className="chhero__meta">
-              {channel.postCount ?? 0} messages · {channel.followerCount ?? 0} followers
+              {channel.postCount ?? 0} {channel.postCount === 1 ? 'message' : 'messages'} · {channel.followerCount ?? 0} {channel.followerCount === 1 ? 'follower' : 'followers'}
               {channel.handle && <> · @{channel.handle}</>}
             </p>
           </div>

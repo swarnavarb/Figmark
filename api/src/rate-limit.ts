@@ -306,6 +306,55 @@ export function writeBackstop(request: HttpRequest, now = Date.now()): ReturnTyp
     : null;
 }
 
+/* ── Read backstop and scrapers ─────────────────────────────────────────── */
+
+/**
+ * A ceiling on reads, the bandwidth bill's floor.
+ *
+ * Reads were never counted, so a crawler, a scraper, or a screen of ours stuck
+ * re-asking in a loop could call the catalogue as fast as a worker answers -
+ * each call a Function run, Cosmos request units and outbound bytes, paid for
+ * with nobody noticing until the invoice. A person reading the site makes a
+ * few calls a screen; these limits sit far above that and only stop machines.
+ * The address bucket is wide for the same reason as the write backstop's: a
+ * mobile carrier puts thousands of people behind one address. Same switch as
+ * the write backstop (Azure only; FIGMARK_WRITE_BACKSTOP=on anywhere).
+ */
+const READ_BACKSTOP = { session: 600, address: 3000, ms: MINUTE } as const;
+
+/**
+ * Crawlers that read for themselves - model training, SEO indexes, bulk
+ * scrapers - and say so in their user agent. They get nothing from the API
+ * (robots.txt asks them to stay away; this is for the ones that do not ask).
+ * Link previews (WhatsApp, Facebook, Telegram, Slack, Twitter, LinkedIn) and
+ * search engines are not on the list: a shared link must still unfurl.
+ */
+const SCRAPER = /GPTBot|ChatGPT-User|OAI-SearchBot|ClaudeBot|anthropic-ai|CCBot|Bytespider|Amazonbot|PerplexityBot|Google-Extended|meta-externalagent|Diffbot|ImagesiftBot|Omgili|AhrefsBot|SemrushBot|MJ12bot|DotBot|PetalBot|DataForSeoBot|BLEXBot|serpstatbot|Scrapy|python-requests|aiohttp|Go-http-client|HeadlessChrome/i;
+
+export function isScraper(request: HttpRequest): boolean {
+  return SCRAPER.test(request.headers.get('user-agent') ?? '');
+}
+
+/**
+ * The refusal for a read over the backstop, or by a declared scraper, or
+ * null. Writes go through writeBackstop; preflights are never counted.
+ */
+export function readBackstop(request: HttpRequest, now = Date.now()): ReturnType<typeof error> | null {
+  const method = (request.method ?? 'GET').toUpperCase();
+  if ((method !== 'GET' && method !== 'HEAD') || !backstopOn()) return null;
+  if (isScraper(request)) return error(403, 'automated_client', 'Automated reading of Figmark is not allowed.');
+  if (now - writeSweptAt >= WRITE_BACKSTOP.ms) {
+    writeSweptAt = now;
+    for (const [key, window] of writeWindows) if (now - window.start >= WRITE_BACKSTOP.ms) writeWindows.delete(key);
+  }
+  const session = /(?:^|;\s*)figmark_session=[^.;]+\.([A-Za-z0-9_-]{16,})/.exec(request.headers.get('cookie') ?? '')?.[1];
+  const overAddress = overWindow(`rip:${clientIp(request)}`, READ_BACKSTOP.address, now);
+  const overSession = session ? overWindow(`rs:${session.slice(-22)}`, READ_BACKSTOP.session, now) : false;
+  return overAddress || overSession
+    ? error(429, 'slow_down', 'That is a lot in a short time. Try again in a minute.')
+    : null;
+}
+
 /** Forget everything, for tests. */
 export function resetRateLimits() {
   seen.clear();

@@ -86,6 +86,32 @@ function oneEach(rows: readonly AppNotification[]): AppNotification[] {
   });
 }
 
+/**
+ * Kinds that ask the reader to act, so being on the page is not having dealt
+ * with them. A warning is one: it links to the purchases page the person may
+ * already be on, and has to be read to count as seen.
+ */
+const ASKS = new Set<string>(['preorder_offer', 'preorder_decide', 'behaviour_warning', 'behaviour_review', 'payment_reminder', 'ready_to_dispatch']);
+
+/** Kinds read in full in the bell: a warning's what-to-do and what-can-follow is the point of it. */
+const WHOLE = new Set<string>(['behaviour_warning', 'behaviour_review']);
+
+/** Warnings about the person's own behaviour: drawn to alarm, never to blend in. */
+const WARNINGS = new Set<string>(['behaviour_warning']);
+
+/** The words on a warning's tag: a pause and a final warning say so. */
+function warningTag(title: string): string {
+  if (/has paused/i.test(title)) return 'Account paused';
+  if (/final warning/i.test(title)) return 'Final warning';
+  return 'Warning';
+}
+
+/** The title without its "Warning:" lead, which the tag already says. */
+function warningTitle(title: string): string {
+  const rest = title.replace(/^warning:\s*/i, '');
+  return rest.charAt(0).toUpperCase() + rest.slice(1);
+}
+
 export function Notifications() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -184,7 +210,8 @@ export function Notifications() {
   /* Being on the page a notice points at is having seen it, whether you got
      there from the bell, the lock screen, the inbox or a link. */
   useEffect(() => {
-    const seen = rows.filter((row) => !row.read && isAt(row.link, location.pathname, location.search));
+    // A notice that asks for something - pay by a deadline, decide - stays unread until it is opened from the bell.
+    const seen = rows.filter((row) => !row.read && !ASKS.has(row.kind) && isAt(row.link, location.pathname, location.search));
     if (seen.length === 0) return;
     const ids = new Set(seen.map((row) => row.id));
     setRows((current) => current.map((row) => (ids.has(row.id) ? { ...row, read: true } : row)));
@@ -231,7 +258,9 @@ export function Notifications() {
      server first only made every tap feel slow. */
   function follow(row: AppNotification) {
     setOpen(false);
-    navigate(row.link);
+    // The operators' console is its own page, not a screen of this app.
+    if (row.link.startsWith('/admin.html')) window.location.assign(row.link);
+    else navigate(row.link);
     if (row.read) return;
     setRows((current) => current.map((item) => (item.id === row.id ? { ...item, read: true } : item)));
     setUnread((count) => Math.max(0, count - 1));
@@ -245,34 +274,43 @@ export function Notifications() {
   }
 
   const shownUnread = filter ? byCategory[filter] ?? 0 : unread;
-  const fresh = rows.filter((row) => !row.read);
+  // Unread warnings first: they are the ones that must not be missed.
+  const fresh = rows.filter((row) => !row.read)
+    .sort((a, b) => Number(WARNINGS.has(b.kind)) - Number(WARNINGS.has(a.kind)));
+  const warned = fresh.some((row) => WARNINGS.has(row.kind));
   const earlier = rows.filter((row) => row.read);
 
-  const line = (row: AppNotification) => (
+  const line = (row: AppNotification) => {
+    const warning = WARNINGS.has(row.kind);
+    return (
     <button key={row.id} type="button"
-      className={`bell__row${row.read ? '' : ' is-unread'}`}
+      className={`bell__row${row.read ? '' : ' is-unread'}${warning ? ' bell__row--warning' : ''}`}
       onClick={() => follow(row)}>
-      <span className={`bell__glyph bell__glyph--${row.category}`} aria-hidden="true">
-        <Icon name={CATEGORY_ICON[row.category] ?? 'bell'} size={15} />
-      </span>
+      {warning ? <span className="bell__warnglyph" aria-hidden="true">⚠️</span> : (
+        <span className={`bell__glyph bell__glyph--${row.category}`} aria-hidden="true">
+          <Icon name={CATEGORY_ICON[row.category] ?? 'bell'} size={15} />
+        </span>
+      )}
       <span className="bell__text">
-        <span className="bell__title">{row.title}</span>
-        {row.body && <span className="faint bell__body">{row.body}</span>}
+        {warning && <span className="bell__warntag">{warningTag(row.title)}</span>}
+        <span className="bell__title">{warning ? warningTitle(row.title) : row.title}</span>
+        {row.body && <span className={`faint bell__body${WHOLE.has(row.kind) ? ' bell__body--whole' : ''}`}>{row.body}</span>}
         <span className="faint bell__when">{timeAgo(row.createdAt)}</span>
       </span>
       {!row.read && (row.count > 1
         ? <span className="bell__count" aria-label={`${row.count} new`}>{row.count > 99 ? '99+' : row.count}</span>
         : <span className="bell__unread" aria-label="Unread" />)}
     </button>
-  );
+    );
+  };
 
   return (
     <div className="bell" ref={panel}>
-      <button type="button" className="bell__button" aria-label={
-        unread > 0 ? `${unread} unread notification${unread === 1 ? '' : 's'}` : 'Notifications'
+      <button type="button" className={`bell__button${warned ? ' bell__button--warning' : ''}`} aria-label={
+        unread > 0 ? `${unread} unread notification${unread === 1 ? '' : 's'}${warned ? ', including a warning' : ''}` : 'Notifications'
       } aria-expanded={open} onClick={() => setOpen(!open)}>
         {<Icon name="bell" size={18} />}
-        {unread > 0 && <span className="bell__dot">{unread > 9 ? '9+' : unread}</span>}
+        {unread > 0 && <span className="bell__dot">{warned ? '!' : unread > 9 ? '9+' : unread}</span>}
       </button>
 
       {open && (
@@ -341,7 +379,7 @@ export function NotificationLinks() {
       // Mid-way through reloading onto a new version, moving in place is lost:
       // the reload comes back to the address it started from. Loading the
       // page the tap is for instead overrides the reload, on the new version.
-      if (isReloading()) {
+      if (isReloading() || link.startsWith('/admin.html')) {
         loadFresh(link);
         return;
       }

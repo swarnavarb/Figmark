@@ -38,8 +38,12 @@ export interface ShopDays {
   delivery: Partial<Record<Sourcing, DayRange>>;
 }
 
-/** Measurements needed before a shop's own history is trusted over the market's. */
-export const OWN_MIN_SAMPLES = 2;
+/**
+ * Measurements needed before a range is shown at all, the shop's own or the
+ * market's. One or two moves - often a seller trying the buttons out - say
+ * nothing about how long a step takes, so with fewer there is no chip.
+ */
+export const OWN_MIN_SAMPLES = 3;
 
 const DAY_MS = 86_400_000;
 
@@ -83,10 +87,22 @@ export function dayRangeLabel(range: Pick<DayRange, 'low' | 'high'>): string {
 }
 
 /**
+ * A gap shorter than this is somebody pressing the buttons through, not a
+ * step taking time: a seller trying the app out, or catching up on moves
+ * that happened days ago. Counting it would read as "Usually 1–2 days".
+ */
+export const MIN_SPAN_DAYS = 1 / 24;
+
+/**
  * Each step's measured times, in days, from timelines: the gap between one
  * step being reached and the next. A note is not a step, a move still inside
  * its undo window is not history yet, an undone tick is not a step reached,
  * and two events on the same step in a row are one arrival.
+ *
+ * A step taken back never happened: reaching a step already passed rewinds
+ * the timeline to it, so a lot sent on and called back counts its time there
+ * once, from when it first got there. Each timeline gives a step at most one
+ * time, and a time shorter than MIN_SPAN_DAYS is not counted.
  */
 export function stepSpans(histories: Iterable<readonly HistoryEvent[] | undefined>, now = Date.now()): Map<string, number[]> {
   const spans = new Map<string, number[]>();
@@ -100,11 +116,13 @@ export function stepSpans(histories: Iterable<readonly HistoryEvent[] | undefine
       .filter((event) => Number.isFinite(event.at))
       .sort((a, b) => a.at - b.at);
     for (const event of events) {
-      if (arrivals.length && arrivals[arrivals.length - 1]!.key === event.key) continue;
-      arrivals.push(event);
+      const earlier = arrivals.findIndex((arrival) => arrival.key === event.key);
+      if (earlier >= 0) arrivals.length = earlier + 1;
+      else arrivals.push(event);
     }
     for (let index = 0; index + 1 < arrivals.length; index += 1) {
       const days = (arrivals[index + 1]!.at - arrivals[index]!.at) / DAY_MS;
+      if (days < MIN_SPAN_DAYS) continue;
       const list = spans.get(arrivals[index]!.key);
       if (list) list.push(days);
       else spans.set(arrivals[index]!.key, [days]);
@@ -132,23 +150,16 @@ export function deliverySpans(orders: Iterable<DeliveredOrder>): Record<Sourcing
     const reached = [order.checkpoints?.delivered, order.completedAt, order.receivedAt]
       .filter((at): at is string => Boolean(at)).sort()[0];
     const arrived = reached ? Date.parse(reached) : NaN;
-    if (!Number.isFinite(placed) || !Number.isFinite(arrived) || arrived < placed) continue;
+    if (!Number.isFinite(placed) || !Number.isFinite(arrived) || (arrived - placed) / DAY_MS < MIN_SPAN_DAYS) continue;
     (out[order.lotId === DIRECT_LOT_ID ? 'in_hand' : 'import'] ??= []).push((arrived - placed) / DAY_MS);
   }
   return out;
 }
 
-/** The shop's own range where it has enough of its own, the market's where it does not. */
+/** The shop's own range where it has enough of its own, the market's where it does not, and none without enough of either. */
 export function pickRange(own: readonly number[] | undefined, market: readonly number[] | undefined): DayRange | null {
-  if (own && own.length >= OWN_MIN_SAMPLES) {
-    const mine = rangeOf(own, 'yours');
-    if (mine) return mine;
-  }
-  if (market && market.length >= OWN_MIN_SAMPLES) {
-    const theirs = rangeOf(market, 'market');
-    if (theirs) return theirs;
-  }
-  return own && own.length ? rangeOf(own, 'yours') : null;
+  const enough = (range: DayRange | null) => (range && range.samples >= OWN_MIN_SAMPLES ? range : null);
+  return (own && enough(rangeOf(own, 'yours'))) || (market && enough(rangeOf(market, 'market'))) || null;
 }
 
 /** Every step either side has measured, each with the range it should show. */

@@ -350,10 +350,6 @@ function shortDays(days: string): string {
   return days.replace(/\s*days?\b/i, 'd');
 }
 
-function moreOf(count: number, noun: string): string {
-  return count > 0 ? `+${count} ${noun}${count === 1 ? '' : 's'} · ` : '';
-}
-
 /** A row of service cards, for search: "custom paint" brings up the studios that do it. */
 export function ServiceStrip({ title, sub, picks }: { title: string; sub?: string; picks: ProviderPick[] | null }) {
   if (!picks || picks.length === 0) return null;

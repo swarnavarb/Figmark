@@ -5,7 +5,7 @@ import '../styles/InfoTip.css';
 /** A small ⓘ that opens a note beside it. Escape, a tap elsewhere or scrolling closes it. */
 export function InfoTip({ label, children }: { label: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  const [at, setAt] = useState<{ top: number; left: number; width: number } | null>(null);
+  const [at, setAt] = useState<{ top: number; left: number; width: number; maxHeight?: number } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const bubble = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -20,6 +20,22 @@ export function InfoTip({ label, children }: { label: string; children: ReactNod
     setAt({ top: rect.bottom + 8, left, width });
   }, [open]);
 
+  // Once drawn: a note too tall for the room below the ⓘ opens above it
+  // instead, when there is more room there, and scrolls if it fits neither.
+  useLayoutEffect(() => {
+    if (!open || !at || at.maxHeight !== undefined || !button.current || !bubble.current) return;
+    const rect = button.current.getBoundingClientRect();
+    const height = bubble.current.offsetHeight;
+    const below = window.innerHeight - rect.bottom - 16;
+    const above = rect.top - 16;
+    if (height <= below || below >= above) {
+      setAt({ ...at, maxHeight: below });
+    } else {
+      const room = Math.min(height, above);
+      setAt({ ...at, top: rect.top - 8 - room, maxHeight: room });
+    }
+  }, [open, at]);
+
   useEffect(() => {
     if (!open) return;
     const close = () => setOpen(false);
@@ -30,12 +46,14 @@ export function InfoTip({ label, children }: { label: string; children: ReactNod
     };
     window.addEventListener('keydown', onKey);
     window.addEventListener('pointerdown', onDown);
-    window.addEventListener('scroll', close, true);
+    // Scrolling the note itself, when it is tall, keeps it open.
+    const onScroll = (event: Event) => { if (!bubble.current?.contains(event.target as Node)) close(); };
+    window.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', close);
     return () => {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('pointerdown', onDown);
-      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', close);
     };
   }, [open]);
@@ -48,7 +66,7 @@ export function InfoTip({ label, children }: { label: string; children: ReactNod
         i
       </button>
       {open && at && createPortal(
-        <div ref={bubble} id={id} role="note" className="qinfo__bubble" style={{ top: at.top, left: at.left, width: at.width }}>
+        <div ref={bubble} id={id} role="note" className="qinfo__bubble" style={{ top: at.top, left: at.left, width: at.width, maxHeight: at.maxHeight, overflowY: 'auto' }}>
           {children}
         </div>,
         document.body,

@@ -1,6 +1,6 @@
 import type { ReactNode, CSSProperties } from 'react';
-import type { Order } from '@shared/models';
-import { renderStepText, type RouteStep, type StageIcon } from '@shared/routes';
+import type { Order, StageEvent } from '@shared/models';
+import { type RouteStep, type StageIcon } from '@shared/routes';
 import { settledHistory } from '@shared/fulfilment';
 import { formatDateOrdinal, timeAgo } from '../format';
 import { ShipmentChip } from './OrderStatus';
@@ -99,13 +99,9 @@ function directSteps(order: Order): Step[] {
   const dispatchedAt = order.checkpoints?.dispatched ?? null;
   const delivered = order.status === 'delivered';
   return [
-    { key: 'placed', icon: '🧾', label: order.bookingOnly ? 'Booked' : 'Order placed',
+    { key: 'placed', icon: '🧾', label: 'Order placed',
       // Pressing Buy only opens a checkout; it is placed once they choose how to pay.
       at: order.placedAt ?? order.createdAt, done: order.placedAt !== null },
-    {
-      key: 'accepted', icon: '🤝', label: 'Seller accepted',
-      at: order.acceptedAt ?? null, done: Boolean(order.accepted) || paid,
-    },
     {
       key: 'paid', icon: '💳', label: order.paymentStatus === 'partially_paid' ? 'Advance paid' : 'Paid',
       at: paidAt, done: paid,
@@ -145,7 +141,9 @@ export function endedOf(order: Pick<Order, 'status' | 'updatedAt'> & { cancelRea
   return label ? { label, at: order.updatedAt, note: order.cancelReason ?? null } : null;
 }
 
-export function DirectTrack({ order, actFor }: {
+export function DirectTrack({ order, actFor, noteView }: {
+  /** A note drawn as more than text; null keeps the text. */
+  noteView?: (event: StageEvent) => ReactNode;
   order: Order;
   /** The seller's buttons, on the rungs they reach. */
   actFor?: (step: RouteStep, index: number, steps: readonly RouteStep[]) => ReactNode;
@@ -179,7 +177,7 @@ export function DirectTrack({ order, actFor }: {
       done={done} total={steps.length}>
       {order.shipment && <ShipmentChip shipment={order.shipment} />}
       <div className="trk__ladder">
-        <Ladder steps={rungs} current={done - 1} actFor={actFor} lockFrom={3} ended={endedOf(order)} />
+        <Ladder noLot steps={rungs} current={done - 1} actFor={actFor} lockFrom={3} ended={endedOf(order)} />
       </div>
       {order.receivedAt && <span className="faint">Buyer confirmed receipt {timeAgo(order.receivedAt)}.</span>}
       {notes.length > 0 && (
@@ -187,7 +185,7 @@ export function DirectTrack({ order, actFor }: {
           <span className="trk__eyebrow">Updates</span>
           {notes.map((event, index) => (
             <p key={`${event.enteredAt}-${index}`} className="trk__note">
-              <span>{event.note}</span>
+              <span>{noteView?.(event) ?? event.note}</span>
               <span className="faint">{timeAgo(event.enteredAt)}</span>
             </p>
           ))}

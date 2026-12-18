@@ -1,9 +1,8 @@
 import { lotNo } from '../../../shared/routes.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
-import type { Listing, Order, User } from '../../../shared/models.js';
+import type { BookFigures, Listing, Order, User } from '../../../shared/models.js';
 import type { OrderStatus } from '../../../shared/enums.js';
 import { isExpired, orderMoney } from '../../../shared/payments.js';
-import { awaitingAcceptance } from '../../../shared/orders.js';
 import {
   cleanCostSheet, sheetTotal,
   type CostStep, type ItemCostSheet,
@@ -59,6 +58,82 @@ function photoOf(listing: Listing | undefined): string | null {
 /** On sale right now. */
 const onSale = (listing: Listing) => listing.status === 'active' && !isExpired(listing);
 
+/**
+ * The lines an order makes in the profit book: one, or - for pieces ticked
+ * off one photo and checked out together - one per piece, each with its share
+ * of the order's price, so two figures bought at once are costed apart.
+ * `key` is what the line's own costs and book figures are kept under.
+ */
+interface BookLine { key: string; pieceId: string | null; itemName: string; unitPriceMinor: number; quantity: number; share: number }
+
+const lineKey = (orderId: string, pieceId: string | null) => (pieceId ? `${orderId}~${pieceId}` : orderId);
+
+function bookLines(order: Order): BookLine[] {
+  const pieces = order.pieces ?? [];
+  if (pieces.length < 2) {
+    return [{ key: order.id, pieceId: null, itemName: order.itemName, unitPriceMinor: order.unitPriceMinor, quantity: order.quantity, share: 1 }];
+  }
+  const listed = pieces.reduce((sum, piece) => sum + piece.priceMinor, 0);
+  const whole = order.unitPriceMinor * order.quantity;
+  let left = whole;
+  return pieces.map((piece, at) => {
+    const share = listed > 0 ? piece.priceMinor / listed : 1 / pieces.length;
+    // The last piece takes what rounding leaves, so the lines add up to the order.
+    const price = at === pieces.length - 1 ? left : Math.round(whole * share);
+    left -= price;
+    return { key: lineKey(order.id, piece.id), pieceId: piece.id, itemName: piece.title, unitPriceMinor: price, quantity: 1, share };
+  });
+}
+
+/** Split a sum over an order's lines by their shares, to the paisa. */
+function shareOut(total: number, lines: BookLine[]): number[] {
+  let left = total;
+  return lines.map((line, at) => {
+    const part = at === lines.length - 1 ? left : Math.round(total * line.share);
+    left -= part;
+    return part;
+  });
+}
+
+/** A line's selling price per unit and quantity as the profit book counts them: the seller's, else the order's. */
+function bookFigures(line: BookLine, listing: Listing | undefined): { unitPriceMinor: number; quantity: number } {
+  const own = listing?.orderBook?.[line.key];
+  return { unitPriceMinor: own?.unitPriceMinor ?? line.unitPriceMinor, quantity: own?.quantity ?? line.quantity };
+}
+
+/** The most a book figure may be: ₹1 crore a unit, 100,000 units. */
+const MAX_BOOK_PRICE_MINOR = 1_000_000_000;
+const MAX_BOOK_QUANTITY = 100_000;
+
+/**
+ * A book change's figures put over what is kept: a number sets it, null puts
+ * the order's own back, left out keeps it. Undefined when nothing is left of
+ * the seller's own; a string when a figure is not one that can be kept.
+ */
+function nextBook(kept: BookFigures | undefined, asked: unknown, order: Pick<BookLine, 'unitPriceMinor' | 'quantity'>): BookFigures | undefined | string {
+  if (asked === null) return undefined;
+  if (typeof asked !== 'object' || asked === undefined) return 'Send the selling price or quantity to keep.';
+  const { unitPriceMinor, quantity } = asked as { unitPriceMinor?: unknown; quantity?: unknown };
+  const next: BookFigures = { ...(kept ?? {}) };
+  if (unitPriceMinor === null) delete next.unitPriceMinor;
+  else if (unitPriceMinor !== undefined) {
+    if (typeof unitPriceMinor !== 'number' || !Number.isInteger(unitPriceMinor) || unitPriceMinor < 0 || unitPriceMinor > MAX_BOOK_PRICE_MINOR) {
+      return 'A selling price is a whole number of paise, from 0 to ₹1,00,00,000.';
+    }
+    if (unitPriceMinor === order.unitPriceMinor) delete next.unitPriceMinor;
+    else next.unitPriceMinor = unitPriceMinor;
+  }
+  if (quantity === null) delete next.quantity;
+  else if (quantity !== undefined) {
+    if (typeof quantity !== 'number' || !Number.isInteger(quantity) || quantity < 1 || quantity > MAX_BOOK_QUANTITY) {
+      return 'A quantity is a whole number from 1 to 1,00,000.';
+    }
+    if (quantity === order.quantity) delete next.quantity;
+    else next.quantity = quantity;
+  }
+  return next.unitPriceMinor === undefined && next.quantity === undefined ? undefined : next;
+}
+
 /* ── Real profit ─────────────────────────────────────────────────────────── */
 
 /**
@@ -84,38 +159,57 @@ async function costs(request: HttpRequest, _context: InvocationContext) {
     .sort((a, b) => placedAt(a).localeCompare(placedAt(b)));
   const who = await names(repository, kept.map((order) => order.buyerId));
 
-  const rows = kept.map((order) => {
+  const rows = kept.flatMap((order) => {
     const listing = listingById.get(order.listingId);
-    const own = listing?.orderCosts?.[order.id];
     const money = orderMoney(order);
-    return {
-      orderId: order.id,
-      listingId: order.listingId,
-      /** Null for an item sold from hand, or from a lot that is gone. */
-      lotId: lotById.has(order.lotId) ? order.lotId : null,
-      itemName: order.itemName || listing?.title || 'Item',
-      photo: photoOf(listing),
-      buyerId: order.buyerId,
-      status: order.status,
-      placedAt: placedAt(order),
-      quantity: order.quantity,
-      unitPriceMinor: order.unitPriceMinor,
-      totalMinor: money.totalMinor,
-      paidMinor: money.paidMinor,
-      pendingMinor: money.outstandingMinor,
-      /** What one unit cost, step by step. */
-      steps: own ?? listing?.costSheet?.steps ?? [],
-      /** The steps are this order's own, not the item's. */
-      own: Boolean(own),
-      /** The calculator the item's costs came from, for the sums of costs saved without them. */
-      templateId: listing?.costSheet?.templateId ?? null,
-      templateName: listing?.costSheet?.templateName ?? null,
-    };
+    const lines = bookLines(order);
+    const paid = shareOut(money.paidMinor, lines);
+    const pending = shareOut(money.outstandingMinor, lines);
+    const total = shareOut(money.totalMinor, lines);
+    const writtenOff = shareOut(order.closure?.owedMinor ?? 0, lines);
+    return lines.map((line, at) => {
+      const own = listing?.orderCosts?.[line.key];
+      const book = bookFigures(line, listing);
+      return {
+        /** The line's own key: the order's id, or the order's and the piece's. */
+        rowId: line.key,
+        orderId: order.id,
+        pieceId: line.pieceId,
+        listingId: order.listingId,
+        /** Null for an item sold from hand, or from a lot that is gone. */
+        lotId: lotById.has(order.lotId) ? order.lotId : null,
+        itemName: line.itemName || listing?.title || 'Item',
+        photo: photoOf(listing),
+        buyerId: order.buyerId,
+        status: order.status,
+        placedAt: placedAt(order),
+        /** As the profit book counts them: the seller's own where changed there, else the order's. */
+        quantity: book.quantity,
+        unitPriceMinor: book.unitPriceMinor,
+        /** The order's own, which the buyer sees and owes on - for putting the book back. */
+        orderQuantity: line.quantity,
+        orderUnitPriceMinor: line.unitPriceMinor,
+        totalMinor: total[at]!,
+        paidMinor: paid[at]!,
+        pendingMinor: pending[at]!,
+        /** When it left the shop - dispatched, or delivered - so money still owed on it is money already sent out. */
+        sentAt: order.checkpoints?.dispatched ?? order.checkpoints?.delivered ?? null,
+        /** Owed when the seller closed it unpaid: never coming, so off the profit. */
+        writtenOffMinor: writtenOff[at]!,
+        /** What one unit cost, step by step. A piece has only its own: the item's costs are for the whole photo. */
+        steps: own ?? (line.pieceId ? [] : listing?.costSheet?.steps ?? []),
+        /** The steps are this line's own, not the item's. */
+        own: Boolean(own),
+        /** The calculator the item's costs came from, for the sums of costs saved without them. */
+        templateId: listing?.costSheet?.templateId ?? null,
+        templateName: listing?.costSheet?.templateName ?? null,
+      };
+    });
   });
   const orderCount = new Map<string, number>();
   const unitsSold = new Map<string, number>();
   for (const order of kept) unitsSold.set(order.listingId, (unitsSold.get(order.listingId) ?? 0) + order.quantity);
-  for (const row of rows) if (row.lotId) orderCount.set(row.lotId, (orderCount.get(row.lotId) ?? 0) + 1);
+  for (const order of kept) if (lotById.has(order.lotId)) orderCount.set(order.lotId, (orderCount.get(order.lotId) ?? 0) + 1);
 
   return json(200, {
     lots: lots
@@ -150,51 +244,13 @@ async function costs(request: HttpRequest, _context: InvocationContext) {
 }
 
 /**
- * POST /api/me/orders/{id}/costs - one order's own cost steps, per unit, as
- * typed into the profit book; `steps: null` goes back to the item's costs.
- *
- * Kept on the item, keyed by order, because the item is where costs already
- * live out of a buyer's sight - the order itself is read by the buyer.
- */
-async function saveOrderCosts(request: HttpRequest, _context: InvocationContext) {
-  const { repository, shopId } = await open(request);
-  if (!shopId) return error(403, 'forbidden', 'You cannot change the costs for that shop.');
-  const order = await repository.getOrder(request.params.id ?? '');
-  if (!order || order.sellerId !== shopId) return error(404, 'not_found', 'No such order in this shop.');
-  const listing = await repository.getListing(order.listingId);
-  if (!listing || listing.sellerId !== shopId) return error(404, 'not_found', 'That order’s item is gone.');
-
-  let body: { steps?: unknown };
-  try {
-    body = (await request.json()) as typeof body;
-  } catch {
-    return error(400, 'invalid_body', 'Request body must be JSON.');
-  }
-  const now = new Date().toISOString();
-  const orderCosts = { ...(listing.orderCosts ?? {}) };
-  if (body.steps === null) {
-    delete orderCosts[order.id];
-  } else {
-    let sheet: ItemCostSheet | null;
-    try {
-      sheet = cleanCostSheet({ steps: body.steps }, now, order.unitPriceMinor / 100);
-    } catch (err) {
-      return error(400, 'invalid_sheet', (err as Error).message);
-    }
-    // No steps at all is a real answer for one order: it cost nothing more.
-    orderCosts[order.id] = sheet?.steps ?? [];
-  }
-  const saved = await repository.updateListing({ ...listing, orderCosts, updatedAt: now });
-  const own = saved.orderCosts?.[order.id];
-  return json(200, { orderId: order.id, own: Boolean(own), steps: own ?? saved.costSheet?.steps ?? [] });
-}
-
-/**
  * POST /api/me/order-costs - several orders' costs in one go: a supplier paid
  * once for many items, split across them, or an undo of a change that touched
- * many. Body `{ changes: [{ orderId, steps }] }`, `steps: null` for back to the
- * item's costs. All checked before any is kept, and each item written once, so
- * two orders of one item cannot overwrite each other.
+ * many. Body `{ changes: [{ orderId, steps?, book? }] }`, `steps: null` for back
+ * to the item's costs; `book` sets the book's own `{ unitPriceMinor, quantity }`
+ * (a figure null, or `book: null`, puts the order's back) - never the order.
+ * All checked before any is kept, and each item written once, so two orders
+ * of one item cannot overwrite each other.
  */
 async function saveOrderCostsBatch(request: HttpRequest, _context: InvocationContext) {
   const { repository, shopId } = await open(request);
@@ -205,43 +261,66 @@ async function saveOrderCostsBatch(request: HttpRequest, _context: InvocationCon
   } catch {
     return error(400, 'invalid_body', 'Request body must be JSON.');
   }
-  const changes = Array.isArray(body.changes) ? (body.changes as { orderId?: unknown; steps?: unknown }[]) : [];
+  const changes = Array.isArray(body.changes) ? (body.changes as { orderId?: unknown; pieceId?: unknown; steps?: unknown; book?: unknown }[]) : [];
   if (changes.length === 0) return error(400, 'invalid_body', 'Send the changes to save.');
   if (changes.length > 500) return error(400, 'invalid_body', 'Up to 500 orders at a time.');
 
   const now = new Date().toISOString();
-  const byListing = new Map<string, { listing: Listing; orderCosts: Record<string, CostStep[]>; orderIds: string[] }>();
+  const byListing = new Map<string, {
+    listing: Listing; orderCosts: Record<string, CostStep[]>; orderBook: Record<string, BookFigures>; lines: Map<string, { order: Order; line: BookLine }>;
+  }>();
   // Every order is read up front, a batch at a time, rather than one per change in turn.
   const orders = await inBatches(changes, 25, (change) =>
     typeof change.orderId === 'string' ? repository.getOrder(change.orderId) : Promise.resolve(null));
   for (const [index, change] of changes.entries()) {
     const order = orders[index] ?? null;
     if (!order || order.sellerId !== shopId) return error(404, 'not_found', 'No such order in this shop.');
+    // A piece of an order of several is a line of its own; an order of one is its only line.
+    const lines = bookLines(order);
+    const line = typeof change.pieceId === 'string' ? lines.find((entry) => entry.pieceId === change.pieceId)
+      : lines.length === 1 ? lines[0] : undefined;
+    if (!line) return error(404, 'not_found', 'No such item in that order.');
     let entry = byListing.get(order.listingId);
     if (!entry) {
       const listing = await repository.getListing(order.listingId);
       if (!listing || listing.sellerId !== shopId) return error(404, 'not_found', 'That order’s item is gone.');
-      entry = { listing, orderCosts: { ...(listing.orderCosts ?? {}) }, orderIds: [] };
+      entry = { listing, orderCosts: { ...(listing.orderCosts ?? {}) }, orderBook: { ...(listing.orderBook ?? {}) }, lines: new Map() };
       byListing.set(order.listingId, entry);
     }
+    // The book's selling price and quantity first: a percentage of the selling price is worked out on it.
+    if (change.book !== undefined) {
+      const book = nextBook(entry.orderBook[line.key], change.book, line);
+      if (typeof book === 'string') return error(400, 'invalid_book', book);
+      if (book) entry.orderBook[line.key] = book;
+      else delete entry.orderBook[line.key];
+    }
+    const selling = (entry.orderBook[line.key]?.unitPriceMinor ?? line.unitPriceMinor) / 100;
     if (change.steps === null) {
-      delete entry.orderCosts[order.id];
-    } else {
+      delete entry.orderCosts[line.key];
+    } else if (change.steps !== undefined) {
       try {
-        entry.orderCosts[order.id] = cleanCostSheet({ steps: change.steps }, now, order.unitPriceMinor / 100)?.steps ?? [];
+        entry.orderCosts[line.key] = cleanCostSheet({ steps: change.steps }, now, selling)?.steps ?? [];
       } catch (err) {
         return error(400, 'invalid_sheet', (err as Error).message);
       }
+    } else if (change.book === undefined) {
+      return error(400, 'invalid_body', 'Send the costs or the book figures to save.');
     }
-    entry.orderIds.push(order.id);
+    entry.lines.set(line.key, { order, line });
   }
 
-  const rows: { orderId: string; own: boolean; steps: CostStep[] }[] = [];
-  for (const { listing, orderCosts, orderIds } of byListing.values()) {
-    const saved = await repository.updateListing({ ...listing, orderCosts, updatedAt: now });
-    for (const orderId of new Set(orderIds)) {
-      const own = saved.orderCosts?.[orderId];
-      rows.push({ orderId, own: Boolean(own), steps: own ?? saved.costSheet?.steps ?? [] });
+  const rows: { rowId: string; orderId: string; own: boolean; steps: CostStep[]; quantity: number; unitPriceMinor: number }[] = [];
+  for (const { listing, orderCosts, orderBook, lines } of byListing.values()) {
+    const saved = await repository.updateListing({
+      ...listing, orderCosts, orderBook: Object.keys(orderBook).length ? orderBook : undefined, updatedAt: now,
+    });
+    for (const { order, line } of lines.values()) {
+      const own = saved.orderCosts?.[line.key];
+      const book = bookFigures(line, saved);
+      rows.push({
+        rowId: line.key, orderId: order.id, own: Boolean(own),
+        steps: own ?? (line.pieceId ? [] : saved.costSheet?.steps ?? []), ...book,
+      });
     }
   }
   return json(200, { rows });
@@ -412,11 +491,11 @@ async function deep(request: HttpRequest, _context: InvocationContext) {
       const recent = kept.filter((order) => order.listingId === listing.id && now - Date.parse(placedAt(order)) < 28 * DAY);
       const perWeek = recent.reduce((sum, order) => sum + order.quantity, 0) / 4;
       const waiting = likes.filter((like) => like.listingId === listing.id && !bought.has(`${like.userId}:${like.listingId}`)).length;
-      const pledged = listing.preOrder ? (listing.preOrder.pledgedCount ?? 0) : 0;
-      const next = Math.ceil(perWeek * (cycleDays / 7) + waiting * conversion + pledged);
+      const waitlisted = listing.preOrder ? (listing.preOrder.waitlistCount ?? 0) : 0;
+      const next = Math.ceil(perWeek * (cycleDays / 7) + waiting * conversion + waitlisted);
       return {
         listingId: listing.id, title: listing.title, photo: photoOf(listing),
-        perWeek: Math.round(perWeek * 10) / 10, waiting, pledged,
+        perWeek: Math.round(perWeek * 10) / 10, waiting, waitlisted,
         inStock: listing.quantityMode === 'multiple' ? null : listing.quantityAvailable,
         next,
       };
@@ -533,8 +612,7 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
     const time = Date.parse(placedAt(order));
     return time >= start && time < end;
   };
-  // A booking the seller has not yet said yes to is a pledge, not a sale.
-  const period = kept.filter((order) => inRange(order, from, now) && !awaitingAcceptance(order));
+  const period = kept.filter((order) => inRange(order, from, now));
   const before = kept.filter((order) => inRange(order, from - days * DAY, from));
   const sum = (rows: Order[]) => ({
     orders: rows.length,
@@ -545,8 +623,9 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
 
   /* Over time. */
   const bucket: Bucket = days <= 31 ? 'day' : days <= 120 ? 'week' : 'month';
+  // Days start at midnight in India, as every other chart in Insights draws them.
   const startOf = (time: number) => {
-    const date = new Date(time);
+    const date = new Date(time + 330 * 60_000);
     date.setUTCHours(0, 0, 0, 0);
     if (bucket === 'week') date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
     if (bucket === 'month') date.setUTCDate(1);
@@ -720,17 +799,20 @@ async function nudge(request: HttpRequest, _context: InvocationContext) {
     return error(400, 'invalid_nudge', 'Say what the reminder is about.');
   }
 
+  /* A balance to pay is a payment notice: filed with payments, and kept
+     unread until the buyer opens it rather than the moment they pass by. */
+  const kind = body.kind === 'payment' ? 'payment_reminder' as const : 'seller_nudge' as const;
   const recent = await repository.listNotifications(buyerId, 50);
-  if (recent.some((row) => row.kind === 'seller_nudge' && row.link === link && Date.now() - Date.parse(row.createdAt) < DAY)) {
+  if (recent.some((row) => (row.kind === 'seller_nudge' || row.kind === 'payment_reminder')
+    && row.link === link && Date.now() - Date.parse(row.createdAt) < DAY)) {
     return error(429, 'too_soon', 'They were reminded about this in the last 24 hrs.');
   }
-  await notify(repository, [buyerId], { kind: 'seller_nudge', title, body: text, link }, { except: user.id });
+  await notify(repository, [buyerId], { kind, title, body: text, link }, { except: user.id });
   return json(200, { sent: true });
 }
 
 export const costsRoute = handler(costs);
 export const saveCostSheetRoute = handler(saveCostSheet);
-export const saveOrderCostsRoute = handler(saveOrderCosts);
 export const saveOrderCostsBatchRoute = handler(saveOrderCostsBatch);
 export const deepRoute = handler(deep);
 export const salesReportRoute = handler(sales);
@@ -739,9 +821,6 @@ export const nudgeRoute = handler(nudge);
 app.http('me-costs', { authLevel: 'anonymous', methods: ['GET'], route: 'me/costs', handler: costsRoute });
 app.http('me-cost-sheet', {
   authLevel: 'anonymous', methods: ['POST'], route: 'me/listings/{id}/cost-sheet', handler: saveCostSheetRoute,
-});
-app.http('me-order-costs', {
-  authLevel: 'anonymous', methods: ['POST'], route: 'me/orders/{id}/costs', handler: saveOrderCostsRoute,
 });
 app.http('me-order-costs-batch', {
   authLevel: 'anonymous', methods: ['POST'], route: 'me/order-costs', handler: saveOrderCostsBatchRoute,

@@ -34,27 +34,54 @@ import { orderTotalMinor } from './service-stores.js';
  */
 export const DEFAULT_AUTO_RELEASE_DAYS = 10;
 
+/** Days each "Not received yet" adds to the time an order stays open for the buyer's word. */
+export const NOT_RECEIVED_EXTRA_DAYS = 5;
+/** How many times the buyer can push the close back that way: after that, a dispute is how to go on. */
+export const NOT_RECEIVED_MAX = 3;
+
+const DAY_MS = 86_400_000;
+
+/** Whole days since a moment, never below nothing. */
+export function daysSince(at: string, now = Date.now()): number {
+  return Math.max(0, Math.floor((now - Date.parse(at)) / DAY_MS));
+}
+
 /**
- * Days a blind review stays hidden when only one side has written.
- *
- * Two-sided rating is worthless if the second person can read the first: the
- * honest review gets answered with a retaliatory one. So neither is visible
- * until both are in, and this window stops a review being buried forever by a
- * counterparty who simply never writes theirs.
+ * When an order waiting on the buyer's word closes on its own, or null when
+ * nothing is counting down. Held money: when the hold releases. Nothing held:
+ * the auto-release window after the seller marked it delivered, plus the days
+ * the buyer's "Not received yet" added.
  */
-export const REVIEW_REVEAL_DAYS = 14;
+export function closesAt(
+  order: Pick<Order, 'hold' | 'status'> & Partial<Pick<Order, 'receivedAt' | 'trustCountedAt' | 'checkpoints' | 'completedAt' | 'closeExtraDays'>>,
+  days: number,
+): string | null {
+  if (order.receivedAt) return null;
+  if (order.hold.state === 'held') return order.hold.autoReleaseAt ?? null;
+  if (order.status !== 'delivered' || !awaitingBuyerConfirm(order)) return null;
+  const delivered = order.checkpoints?.delivered ?? order.completedAt;
+  if (!delivered) return null;
+  return new Date(Date.parse(delivered) + (days + (order.closeExtraDays ?? 0)) * DAY_MS).toISOString();
+}
+
+/** Whole days left before `closesAt`, at least one while it has not passed. */
+export function daysLeft(at: string, now = Date.now()): number {
+  return Math.max(0, Math.ceil((Date.parse(at) - now) / DAY_MS));
+}
 
 
 export type OrderAction =
   | 'pay' | 'settle_claim' | 'confirm' | 'dispute' | 'review' | 'reject' | 'pay_more' | 'refund_credit'
-  // Accepting a fresh order or booking, and calling one off once it is.
-  | 'accept' | 'cancel'
+  // Calling an order off once it is under way.
+  | 'cancel'
   // The reversal of a paid, cancelled order, and the dispute at the end of it.
   | 'request_reversal_details' | 'submit_reversal' | 'confirm_reversal_details' | 'ack_reversal' | 'raise_dispute'
   // The buyer answering whether a returned extra payment reached them.
   | 'ack_credit_refund'
   // The seller closing a delivered order that was never paid in full.
-  | 'close';
+  | 'close'
+  // The buyer saying the parcel has not reached them yet: the auto-close waits longer and the seller is told.
+  | 'not_received';
 
 /**
  * Buyer protection costs a flat amount Figmark sets, whatever the order is
@@ -74,11 +101,86 @@ export function sideOf(order: Pick<Order, 'buyerId' | 'sellerId'>, viewerId: str
 }
 
 /**
- * Whether the buyer has gone past Buy - paid, paid an advance, or booked.
+ * Whether the buyer has gone past Buy - paid, or paid an advance.
  * Until then the order is the buyer's checkout and nobody else's business.
  */
 export function isPlaced(order: Pick<Order, 'placedAt'>): boolean {
   return order.placedAt !== null;
+}
+
+/**
+ * The buyer says they paid and the seller has not yet said whether the money
+ * arrived. The order holds its stock - so the item is not sold twice - but it
+ * is not a sale yet: nothing anybody's standing is built from (sales counts,
+ * takings, honours, trust) may count it until the seller confirms.
+ */
+export function awaitingPaymentCheck(
+  order: Pick<Order, 'status' | 'paymentStatus'> & Partial<Pick<Order, 'accepted' | 'paymentClaim' | 'payments'>>,
+): boolean {
+  if (order.status !== 'pending_payment' || order.accepted === true) return false;
+  if (order.paymentStatus === 'claimed') return true;
+  // A claim the seller said never arrived, on an order the seller chose to keep
+  // waiting on: still holding the item, and still not a sale.
+  return claimDeniedUnpaid(order);
+}
+
+/**
+ * Payments on one order the seller may say never arrived before the item goes
+ * back on sale whatever the seller picks: one buyer cannot hold an item with
+ * claim after claim.
+ */
+export const MAX_DENIED_CLAIMS = 3;
+
+/**
+ * The buyer said they paid, the seller said the money never came, and nothing
+ * has been paid since. The order still holds the item: the seller may put it
+ * back on sale, and a second denial does that on its own.
+ */
+export function claimDeniedUnpaid(
+  order: Pick<Order, 'status' | 'paymentStatus'> & Partial<Pick<Order, 'accepted' | 'paymentClaim' | 'payments'>>,
+): boolean {
+  return order.status === 'pending_payment' && order.accepted !== true && order.paymentStatus === 'unpaid'
+    && order.paymentClaim?.decision === 'denied' && (order.payments ?? []).length === 0;
+}
+
+/**
+ * A placed order that counts as a sale (for the shop) and a purchase (for the
+ * buyer): not called off, and not just an unchecked "I paid".
+ */
+export function countsAsSale(
+  order: Pick<Order, 'placedAt' | 'status' | 'paymentStatus'> & Partial<Pick<Order, 'accepted' | 'paymentClaim' | 'payments'>>,
+): boolean {
+  return isPlaced(order) && !isCancelledLike(order.status) && !awaitingPaymentCheck(order);
+}
+
+/** The units an order holds on its listing: its pieces, or its quantity. */
+export const unitsOf = (order: Pick<Order, 'quantity'> & Partial<Pick<Order, 'pieces'>>): number =>
+  order.pieces?.length || order.quantity;
+
+/**
+ * The things an order puts in a box, as a person counting them would: pieces
+ * picked from one photo are each an item, and a lot sold all together is
+ * every item in it. Not stock units - a bundle takes one off the shelf.
+ */
+export const itemsIn = (order: Pick<Order, 'quantity'> & Partial<Pick<Order, 'pieces' | 'feeUnits'>>): number =>
+  order.pieces?.length
+    ? order.pieces.length * order.quantity
+    : Math.max(1, order.feeUnits ?? 1) * order.quantity;
+
+/**
+ * The listings whose stock is held, at least in part, by an "I paid" the shop
+ * has not confirmed, with how many units: reserved, not sold. A listing out of
+ * stock only because of these is not sold out - it comes back if the money
+ * never came - and earns no honour for selling out.
+ */
+export function unitsAwaitingCheck(
+  orders: readonly (Pick<Order, 'listingId' | 'status' | 'paymentStatus' | 'quantity'> & Partial<Pick<Order, 'accepted' | 'paymentClaim' | 'payments' | 'pieces'>>)[],
+): Map<string, number> {
+  const held = new Map<string, number>();
+  for (const order of orders) {
+    if (awaitingPaymentCheck(order)) held.set(order.listingId, (held.get(order.listingId) ?? 0) + unitsOf(order));
+  }
+  return held;
 }
 
 /**
@@ -106,29 +208,29 @@ export function actionsFor(
   order: Pick<
     Order,
     'buyerId' | 'sellerId' | 'status' | 'paymentStatus' | 'hold' | 'completedAt' | 'protection'
-  > & Partial<Pick<Order, 'credits' | 'accepted' | 'paymentClaim' | 'reversal' | 'bookingOnly' | 'payments' | 'detailsCheck' | 'placedAt' | 'receivedAt'
-    | 'unitPriceMinor' | 'quantity' | 'addOns' | 'closure'>>,
+  > & Partial<Pick<Order, 'credits' | 'accepted' | 'paymentClaim' | 'reversal' | 'payments' | 'detailsCheck' | 'placedAt' | 'receivedAt' | 'createdAt'
+    | 'unitPriceMinor' | 'quantity' | 'addOns' | 'closure' | 'checkpoints' | 'trustCountedAt' | 'notReceived' | 'managerClosure'>>,
   viewerId: string,
   reviewed = false,
 ): OrderAction[] {
   const side = sideOf(order, viewerId);
   if (!side) return [];
+  // Closed by the community manager on its dispute: nothing left to do here
+  // unless the dispute is escalated, which reopens it.
+  if (order.managerClosure) return [];
   // A checkout the buyer has not gone ahead with is not the seller's yet.
   if (side === 'seller' && order.placedAt === null) return [];
 
   const actions: OrderAction[] = [];
 
-  // Only the buyer pays, and only while nothing has been paid. A booking is
-  // a pledge, not a payment - it asks for money only once the seller has
-  // said yes, per the tagline on the Book option itself.
-  const mayPayNow = !order.bookingOnly || order.accepted === true;
-  // An accepted booking the seller sent out on trust is still owed: its buyer
-  // can pay once it is on its way or has arrived, too.
+  // Only the buyer pays, and only while nothing has been paid. An order the
+  // seller sent out on trust is still owed: its buyer can pay once it is on
+  // its way or has arrived, too.
   const payableStatus = order.status === 'pending_payment'
     || (order.placedAt != null && (order.status === 'shipped' || order.status === 'delivered'));
   // A seller who closed it unpaid has stopped asking for the money.
   const closed = Boolean(order.closure);
-  if (side === 'buyer' && mayPayNow && !closed && order.paymentStatus === 'unpaid' && payableStatus) {
+  if (side === 'buyer' && !closed && order.paymentStatus === 'unpaid' && payableStatus) {
     actions.push('pay');
   }
 
@@ -151,35 +253,26 @@ export function actionsFor(
     actions.push('ack_credit_refund');
   }
 
-  // A brand new order or booking is waiting on the seller to say yes before
-  // anything else happens to it - nobody has paid, nobody has claimed to, and
-  // the seller has not yet said either way.
-  //
-  // Credit the seller kept for this buyer is not the buyer paying: it is the
-  // seller's own money moving between two of their orders. A booking placed
-  // before bookings stopped spending it (see placeOrder) carries a credit
-  // payment and so reads as part-paid, and must still be accepted or rejected.
+  // An order placed with nothing paid and nothing claimed - only ever left
+  // over from before checkout always asked for the money - may be declined
+  // by the seller, so it never sits in their list for good.
   const payments = order.payments ?? [];
-  const onlyKeptCredit = payments.length > 0 && payments.every((payment) => payment.kind === 'credit');
-  const fresh = order.status === 'pending_payment'
-    && (order.paymentStatus === 'unpaid' || (onlyKeptCredit && order.paymentStatus !== 'claimed'))
-    && !order.accepted && !order.paymentClaim;
-  if (side === 'seller' && fresh) actions.push('accept');
+  const unanswered = order.placedAt != null && order.status === 'pending_payment'
+    && order.paymentStatus === 'unpaid' && payments.length === 0 && !order.accepted
+    // A claim the seller already said never arrived does not tie their hands:
+    // they may put the item back on sale rather than wait on it for ever.
+    && (!order.paymentClaim || order.paymentClaim.decision === 'denied');
+  if (side === 'seller' && unanswered && order.hold.state !== 'held') actions.push('reject');
 
-  // The seller cannot serve it. Every order on this marketplace is a promise
-  // made before anything moves - the stock may be gone, the supplier may have
-  // pulled the line, the lot may not go - so the seller needs a way to say so
-  // that is not silence. Only before it is accepted, and never once money is
-  // held: after that it is `cancel`, a different button with a different
-  // ending, because the buyer was already told yes.
-  if (side === 'seller' && fresh && order.hold.state !== 'held') actions.push('reject');
-
-  // Once accepted or placed, the same X button means something else: the
-  // order is being called off after the buyer was told it would happen.
+  // Once under way, the X button calls the order off after the buyer was
+  // told it would happen - but only while the parcel is still with the seller.
+  // Once it is dispatched the buyer may already be holding it: calling it off
+  // (and reversing the payment) from one side would leave the parcel and the
+  // money going opposite ways. A parcel that never arrives is a dispute.
   const acceptedOrPlaced =
     (order.status === 'pending_payment' && order.accepted === true)
-    || order.status === 'confirmed' || order.status === 'in_fulfilment' || order.status === 'shipped';
-  if (side === 'seller' && acceptedOrPlaced) actions.push('cancel');
+    || order.status === 'confirmed' || order.status === 'in_fulfilment';
+  if (side === 'seller' && acceptedOrPlaced && !isDispatched(order)) actions.push('cancel');
 
   // The reversal of a paid, cancelled order - one step at a time, and only
   // for the two people it concerns.
@@ -221,13 +314,22 @@ export function actionsFor(
     && (order.hold.state === 'held' ? order.paymentStatus === 'paid' : order.hold.state === 'none');
   if (side === 'buyer' && confirmable) actions.push('confirm');
 
+  // Not there yet: the buyer says so, the seller hears how long it has been,
+  // and the order waits longer before it closes on its own - a few times,
+  // then a dispute is the way to go on.
+  const waitingOnBuyer = order.hold.state === 'held' || awaitingBuyerConfirm(order);
+  if (side === 'buyer' && onItsWayOrDelivered && !order.receivedAt && waitingOnBuyer
+    && (order.notReceived?.length ?? 0) < NOT_RECEIVED_MAX) {
+    actions.push('not_received');
+  }
+
   // Disputing needs something to dispute over. Without protection the money
   // went straight to the seller and there is nothing for the company to hold,
   // which is exactly what declining protection means — so this is the one place
   // the choice made at checkout actually bites.
   const protectedAndHeld = order.protection != null && order.hold.state === 'held';
   const disputable = side === 'buyer'
-    ? protectedAndHeld
+    ? protectedAndHeld && disputeOpensAt(order) === null
     : protectedAndHeld && (order.status === 'shipped' || order.status === 'delivered');
   if (disputable) actions.push('dispute');
 
@@ -237,10 +339,44 @@ export function actionsFor(
   if (side === 'seller' && open) actions.push('close');
 
   // A review is earned by a completed transaction, never by an opinion - and
-  // a transaction is not complete while it is still owed for.
-  if (order.completedAt && !open && !reviewed) actions.push('review');
+  // a transaction is not complete while it is still owed for, nor while the
+  // only word that it arrived is the seller's own.
+  if (order.completedAt && !open && !reviewed && !awaitingBuyerConfirm(order)) actions.push('review');
 
   return actions;
+}
+
+/**
+ * Marked delivered with no money held, and nobody but the seller has said so
+ * yet. The parcel may well be there, but the order is not closed: the buyer's
+ * "I received it" closes it, or the auto-release window passing with no word
+ * from them. Until then it counts toward nobody's record and opens no reviews -
+ * otherwise a seller could finish an order, and earn standing from it, alone.
+ */
+export function awaitingBuyerConfirm(
+  order: Pick<Order, 'hold'> & Partial<Pick<Order, 'receivedAt' | 'trustCountedAt' | 'managerClosure'>>,
+): boolean {
+  return order.hold.state === 'none' && !order.receivedAt && !order.trustCountedAt && !order.managerClosure;
+}
+
+/**
+ * The buyer's side of the delivery is settled: they said it arrived, the
+ * window closed with no word from them, or the held money was released or
+ * refunded. Until then an order the seller marked delivered is not finished -
+ * not on the seller's Completed list, and its lot is not a completed lot.
+ */
+export function buyerSettled(
+  order: Pick<Order, 'hold'> & Partial<Pick<Order, 'receivedAt' | 'trustCountedAt' | 'managerClosure'>>,
+): boolean {
+  // Closed by the community manager: their decision stands until escalated.
+  return Boolean(order.managerClosure) || Boolean(order.receivedAt) || Boolean(order.trustCountedAt)
+    || order.hold.state === 'released' || order.hold.state === 'refunded';
+}
+
+/** The seller has sent it: marked dispatched, or the order is on its way or arrived. */
+export function isDispatched(order: Pick<Order, 'status'> & Partial<Pick<Order, 'checkpoints'>>): boolean {
+  return order.status === 'shipped' || order.status === 'delivered'
+    || Boolean(order.checkpoints?.dispatched) || Boolean(order.checkpoints?.delivered);
 }
 
 /**
@@ -274,10 +410,12 @@ export function isOpenUnpaid(
 
 /** A review is revealed once both sides have written, or the window has passed. */
 export function reviewRevealed(
-  review: Pick<Review, 'revealed' | 'revealAt'>,
+  review: Pick<Review, 'revealed' | 'revealAt'> & Partial<Pick<Review, 'heldFor'>>,
   counterpartWrote: boolean,
   now = new Date(),
 ): boolean {
+  // Under dispute: hidden from everybody until the matter is sorted.
+  if (review.heldFor) return false;
   if (review.revealed) return true;
   if (counterpartWrote) return true;
   return new Date(review.revealAt).getTime() <= now.getTime();
@@ -328,20 +466,6 @@ export function isStopped(status: OrderStatus): boolean {
 }
 
 /**
- * A booking the seller has not yet said yes to.
- *
- * It is a pledge, not a sale: nothing may ship it or mark it delivered until
- * the seller accepts it. Otherwise it walks past the one place Accept and
- * Reject are offered, and a buyer who was never told yes ends up with a
- * delivered order they may not even have paid for.
- */
-export function awaitingAcceptance(order: Pick<Order, 'status'> & Partial<Pick<Order, 'bookingOnly' | 'accepted'>>): boolean {
-  return order.bookingOnly === true && order.accepted !== true && !isStopped(order.status);
-}
-
-export const NOT_ACCEPTED_MESSAGE = 'Accept this booking before you dispatch or deliver it.';
-
-/**
  * The status an order takes when its lot (or the seller) moves it along the
  * route short of delivery.
  *
@@ -356,8 +480,8 @@ export function travellingStatus(status: OrderStatus): OrderStatus {
 
 /**
  * Placed, but nothing has happened that two people could disagree about: no
- * money paid or claimed, and nothing sent. A booking still waiting on the
- * seller, or an order they declined before anyone paid, is one of these -
+ * money paid or claimed, and nothing sent. An order the seller declined
+ * before anyone paid is one of these -
  * raising a paid dispute over it would charge the fee for nothing.
  */
 export function nothingAtStake(
@@ -366,6 +490,40 @@ export function nothingAtStake(
   const early = order.status === 'pending_payment' || order.status === 'rejected' || order.status === 'cancelled';
   return early && order.paymentStatus === 'unpaid' && (order.payments ?? []).length === 0
     && !order.paymentClaim && !order.checkpoints?.dispatched;
+}
+
+/**
+ * Days the seller has, once money is sent, to accept, ship or answer before
+ * a dispute can be raised about the order as a whole. A dispute the moment
+ * after paying asks a manager to judge a seller who has not yet had a chance
+ * to do anything.
+ */
+export const SELLER_ACT_DAYS = 3;
+
+/**
+ * When a dispute about the order as a whole may first be raised, or null when
+ * it may be raised now (or the wait does not apply).
+ *
+ * The wait covers a paid order still with the seller: not yet dispatched and
+ * not called off. It runs from the latest money the buyer sent (a recorded
+ * payment or an "I paid"), or from placing it. A payment the seller said never
+ * arrived ends the wait: the seller has answered, and that is disputable.
+ */
+export function disputeOpensAt(
+  order: Pick<Order, 'status'> & Partial<Pick<Order, 'payments' | 'paymentClaim' | 'placedAt' | 'checkpoints' | 'createdAt'>>,
+  now = new Date(),
+): string | null {
+  const early = order.status === 'pending_payment' || order.status === 'confirmed' || order.status === 'in_fulfilment';
+  if (!early || order.checkpoints?.dispatched) return null;
+  if (order.paymentClaim?.decision === 'denied') return null;
+  const times = [
+    ...(order.payments ?? []).filter((entry) => entry.kind !== 'refund').map((entry) => entry.at),
+    order.paymentClaim?.claimedAt,
+    order.placedAt ?? order.createdAt,
+  ].filter((at): at is string => Boolean(at)).map((at) => new Date(at).getTime()).filter(Number.isFinite);
+  if (times.length === 0) return null;
+  const opens = Math.max(...times) + SELLER_ACT_DAYS * 86_400_000;
+  return opens > now.getTime() ? new Date(opens).toISOString() : null;
 }
 
 /** One rejection the viewer could dispute, and what to call it. */

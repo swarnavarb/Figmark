@@ -20,6 +20,10 @@ import '../styles/PendingReviews.css';
 const ASK_AFTER_MS = 3 * 60 * 1000;
 const SEEN_KEY = 'figmark.reviewPromptDay';
 
+/** Asked only at a quiet moment: not over another dialog, and not while the person is tapping or typing. */
+const QUIET_MS = 20 * 1000;
+const RETRY_MS = 60 * 1000;
+
 const today = (): string => new Date().toISOString().slice(0, 10);
 
 function askedToday(): boolean {
@@ -45,16 +49,31 @@ export function PendingReviewsPrompt() {
   useEffect(() => {
     if (!user || askedToday()) return undefined;
     let live = true;
-    const timer = window.setTimeout(() => {
+    /* It used to open on its timer whatever was happening - over a lot the
+       seller had just tapped open. Now it waits for a quiet moment. */
+    let lastActive = Date.now();
+    const touch = () => { lastActive = Date.now(); };
+    window.addEventListener('pointerdown', touch, { passive: true });
+    window.addEventListener('keydown', touch);
+    const busy = () => Date.now() - lastActive < QUIET_MS
+      || Boolean(document.querySelector('[aria-modal="true"], dialog[open]'))
+      || /^\/sell(\/|$)/.test(window.location.pathname);
+    let timer = 0;
+    const ask = () => {
       // Still not asked by another tab in the meantime.
-      if (askedToday()) return;
+      if (!live || askedToday()) return;
+      if (busy()) { timer = window.setTimeout(ask, RETRY_MS); return; }
       void api.pendingReviews().then((result) => {
-        if (live && (result.pending.length > 0 || result.toConfirm.length > 0)) setOwed(result);
+        /* Deliveries still to confirm are asked about by ArrivalPrompt, on their own. */
+        if (live && !busy() && result.pending.length > 0) setOwed({ ...result, toConfirm: [] });
       }).catch(() => undefined);
-    }, ASK_AFTER_MS);
+    };
+    timer = window.setTimeout(ask, ASK_AFTER_MS);
     return () => {
       live = false;
       window.clearTimeout(timer);
+      window.removeEventListener('pointerdown', touch);
+      window.removeEventListener('keydown', touch);
     };
   }, [user?.id]);
 
@@ -67,7 +86,7 @@ export function PendingReviewsPrompt() {
     <Modal title={count > 0 ? `You have ${count} pending review${count === 1 ? '' : 's'}` : 'Confirm your delivery'} onClose={close}>
       <div className="pendrev">
         <p className="pendrev__lead">
-          Review {count === 1 ? 'it' : 'them'} to rank up your trust and reputation.
+          Rate {count === 1 ? 'it' : 'them'} while it is fresh: your rating is what the other side's trust score is built from, and it counts toward your quests.
           {owed.toConfirm.length > 0 && ' Confirming that your orders arrived counts too.'}
         </p>
         <ul className="pendrev__list">

@@ -20,8 +20,10 @@ const { coachRoute, coachEventsRoute, opsCoachRoute } = await import(new URL('co
 const coach = await import(new URL('shared/coach.js', dist));
 const clog = await import(new URL('shared/coach-log.js', dist));
 const learn = await import(new URL('shared/coach-learn.js', dist));
-const { coachAnswerRoute } = await import(new URL('coach-routes.js', fns));
+const { coachAnswerRoute, coachChatRoute } = await import(new URL('coach-routes.js', fns));
+const prime = await import(new URL('shared/prime.js', dist));
 const { getRepository } = await import(new URL('api/src/data/index.js', dist));
+const { config } = await import(new URL('api/src/config.js', dist));
 
 const ctx = { error: () => {}, log: () => {}, warn: () => {}, info: () => {} };
 const req = ({ headers = {}, body, query = {}, params = {} } = {}) => ({
@@ -104,12 +106,13 @@ await check('items that need a hand are named, each with the tool for it', () =>
   assert.ok(byId['ending:e'].priority > byId['unseen:u'].priority, 'a closing item is more urgent than a buried one');
 });
 
-await check('an import on sale with no shipment is flagged, unless orders already are', () => {
+await check('only orders are filed into a lot: an unsold import is not flagged, an order waiting is', () => {
   const listings = { ...healthy().listings, importsNoLot: 2 };
-  assert.ok(ids(healthy({ listings })).includes('importsnolot'));
-  const both = ids(healthy({ listings, orders: { ...healthy().orders, noLot: 1 } }));
-  assert.ok(both.includes('nolot') && !both.includes('importsnolot'), 'one tip, the more urgent one');
-  assert.ok(coach.shopHealth(healthy({ listings })) < 100);
+  assert.ok(!ids(healthy({ listings })).includes('importsnolot'), 'a listing never goes into a lot on its own');
+  assert.equal(coach.shopHealth(healthy({ listings })), coach.shopHealth(healthy()));
+  const waiting = healthy({ listings, orders: { ...healthy().orders, noLot: 1 } });
+  assert.ok(ids(waiting).includes('nolot'));
+  assert.ok(coach.shopHealth(waiting) < 100);
 });
 
 await check('a slump points a free shop at offers and a Pro shop at a live drop', () => {
@@ -523,15 +526,58 @@ console.log('GET /api/me/coach');
 const session = await login(req({ body: { identifier: fixtures.DEMO_EMAIL, password: fixtures.DEMO_PASSWORD } }), ctx);
 const shop = { id: session.jsonBody.user.id, headers: { authorization: `Bearer ${session.jsonBody.token}` } };
 
-await check('the coach is a Pro tool: a shop without Pro is refused by the server, not only hidden', async () => {
+await check('Prime: every 20 followers opens 15 days, a milestone counts once, and 100 opens it for good', () => {
+  const day = 86_400_000;
+  const now = Date.parse('2026-06-01T00:00:00Z');
+  assert.equal(prime.primeAfter(null, 19, now).changed, false, 'nothing below 20');
+  const first = prime.primeAfter(null, 20, now);
+  assert.equal(first.unlocked, 'days');
+  assert.equal(Date.parse(first.prime.until), now + 15 * day);
+  // Dropping back and climbing to 20 again earns nothing more.
+  assert.equal(prime.primeAfter(first.prime, 20, now + day).changed, false);
+  // 40 adds 15 days onto what is left.
+  const second = prime.primeAfter(first.prime, 40, now + day);
+  assert.equal(Date.parse(second.prime.until), now + 30 * day);
+  // A shop already past several milestones is given one window, not a pile.
+  assert.equal(Date.parse(prime.primeAfter(null, 85, now).prime.until), now + 15 * day);
+  const forever = prime.primeAfter(second.prime, 100, now);
+  assert.equal(forever.unlocked, 'forever');
+  assert.equal(prime.primeStatus(forever.prime, 60, now + 400 * day).via, 'forever', 'for good, even after followers drop');
+  assert.equal(prime.primeStatus(first.prime, 25, now + 16 * day).open, false, 'a window that ran out shuts the coach');
+  assert.equal(prime.primeStatus(first.prime, 25, now + 16 * day).next, 40);
+  assert.equal(prime.primeStatus(null, 3, now).open, false, 'Pro or not, a shop needs followers');
+});
+
+await check('the coach is Prime: a shop without followers or Pro is refused by the server, not only hidden', async () => {
   const repository = await getRepository();
   const owner = await repository.getUserById(shop.id);
   owner.pro = { until: null, history: [] };
+  owner.sellerProfile.followerCount = 5;
+  owner.sellerProfile.prime = null;
   await repository.updateUser(owner);
-  for (const [route, body] of [[coachRoute, undefined], [coachEventsRoute, { seen: ['post'] }], [coachAnswerRoute, { source: 'market', helpful: true }]]) {
-    const out = await route(req({ headers: shop.headers, body }), ctx);
-    assert.equal(out.status, 402, JSON.stringify(out.jsonBody));
-    assert.equal(out.jsonBody.error, 'pro_required');
+  // The demo shop is an operator's: open as an exception, with no followers to speak of.
+  const operatorCoach = await coachRoute(req({ headers: shop.headers }), ctx);
+  assert.equal(operatorCoach.status, 200, 'an operator\'s own shop has the coach');
+  // Every other shop earns it: the same shop, no longer an operator's, is refused.
+  const admins = [...config.adminEmails];
+  config.adminEmails.splice(0, config.adminEmails.length);
+  try {
+    for (const [route, body] of [[coachRoute, undefined], [coachEventsRoute, { seen: ['post'] }], [coachAnswerRoute, { source: 'market', helpful: true }]]) {
+      const out = await route(req({ headers: shop.headers, body }), ctx);
+      assert.equal(out.status, 402, JSON.stringify(out.jsonBody));
+      assert.equal(out.jsonBody.error, 'prime_required');
+    }
+    // 20 followers opens it, without Pro - but the AI chat inside stays Pro.
+    const grown = await repository.getUserById(shop.id);
+    grown.sellerProfile.followerCount = 20;
+    await repository.updateUser(grown);
+    assert.equal((await coachRoute(req({ headers: shop.headers }), ctx)).status, 200);
+    assert.ok((await repository.getUserById(shop.id)).sellerProfile.prime.until, 'the window is saved on the shop');
+    const chat = await coachChatRoute(req({ headers: shop.headers, body: { turns: [{ role: 'user', content: 'How do I price?' }] } }), ctx);
+    assert.equal(chat.status, 402, JSON.stringify(chat.jsonBody));
+    assert.equal(chat.jsonBody.error, 'pro_required');
+  } finally {
+    config.adminEmails.push(...admins);
   }
   // From here on the demo shop is Pro.
   const pro = await repository.getUserById(shop.id);
@@ -684,6 +730,229 @@ await check('Auto: Figgy answers what its guides answer well, the AI takes the r
   // A guide sellers rated poorly is left to the AI.
   const top = coach.matchGuides('How do I get more buyers?')[0].id;
   assert.equal(pick('How do I get more buyers?', { [top]: 0.7 }), 'ai');
+});
+
+await check('the coach points the shop at its quests: ready to collect, bumps to spend, or a plan to start', () => {
+  const ready = coach.coachTips(healthy({ quests: { ready: 3, bumps: 2, collected7: 1 } }));
+  const collect = ready.find((tip) => tip.id === 'questready');
+  assert.equal(collect.tool, 'quests');
+  assert.match(collect.title, /3 quests ready to collect/);
+  assert.ok(ready.some((tip) => tip.id === 'bumps'), 'unused bump points are worth a tip');
+  assert.ok(!ready.some((tip) => tip.id === 'quests'), 'no "start quests" nag while some are ready');
+  const idle = ids(healthy({ quests: { ready: 0, bumps: 0, collected7: 0 } }));
+  assert.ok(idle.includes('quests'), 'a shop not playing is invited to');
+  assert.ok(!ids(healthy({ quests: { ready: 0, bumps: 0, collected7: 2 } })).includes('quests'), 'a shop playing is left alone');
+  assert.ok(!ids(healthy()).some((id) => ['questready', 'bumps', 'quests'].includes(id)), 'no board read, no quest tips');
+  for (const tip of [...ready, ...coach.coachTips(healthy({ quests: { ready: 0, bumps: 0, collected7: 0 } }))]) {
+    for (const sentence of tip.why.split(/(?<=[.!?:])\s+/)) assert.ok(sentence.split(/\s+/).length <= 24, sentence);
+  }
+  assert.ok(coach.DID_YOU_KNOW.filter((tip) => tip.tool === 'quests').length >= 4, 'quests have their own "Did you know?" lines');
+});
+
+/* ── The later feeds, the coach's own settings and drafts ─────────────── */
+
+const prefsLib = await import(new URL('shared/coach-prefs.js', dist));
+const templates = await import(new URL('shared/templates.js', dist));
+const { coachPrefsRoute, coachBenchRoute, sendCoachBriefs } = await import(new URL('coach-routes.js', fns));
+const { saveDraftRoute, listDraftsRoute, deleteDraftRoute, sweepOldDrafts } = await import(new URL('seller-desk-routes.js', fns));
+
+await check('feeds become tips: disputes first, late shipments, wants, reviews, prices, restocks', () => {
+  const signals = healthy({
+    disputes: { open: [{ id: 'dsp_1', orderId: 'o1', item: 'Gundam', respondByAt: '2026-11-24T06:00:00.000Z', buyerName: 'Riya Shah', buyerHandle: 'riya', reason: 'damaged' }] },
+    lots: { late: [{ id: 'lot_1', name: 'Guangzhou run', buyers: 9, daysLate: 4, people: [{ name: 'Asha', handle: 'asha' }] }] },
+    wants: [{ id: 'w1', buyerId: 'b1', title: 'Hot Wheels Supra', seekers: 4, budgetMinor: 500_00, currency: 'INR', match: { kind: 'draft', id: 'ldr_1', title: 'Hot Wheels Supra STH' } }],
+    reviews: { toAsk: [{ orderId: 'o2', buyerName: 'Kabir', buyerHandle: null, item: 'Tomica' }], low: [{ orderId: 'o3', rating: 2, item: 'Funko', buyerName: 'Meera', buyerHandle: 'meera', at: '2026-11-20T00:00:00.000Z' }], average: 4.2, count: 12 },
+    market: [{ item: item({ id: 'l9', title: 'Bandai RX-78', priceMinor: 6_000_00 }), lowMinor: 3_500_00, highMinor: 4_200_00, count: 6 }],
+    restock: [item({ id: 'l7', title: 'Tomica GT-R', sold30: 5, quantityAvailable: 0 })],
+  });
+  const tips = coach.coachPlan(signals).tips;
+  const ids = tips.map((tip) => tip.id);
+  assert.equal(ids[0], 'dispute:dsp_1', 'a dispute due within two days comes first');
+  assert.ok(tips[0].link.startsWith('/dispute/'), 'and opens the dispute itself');
+  assert.ok(ids.includes('late:lot_1') && tips.find((tip) => tip.id === 'late:lot_1').reply === 'late_lot');
+  const want = tips.find((tip) => tip.id === 'want:w1');
+  assert.match(want.title, /4 people want "Hot Wheels Supra"/);
+  assert.match(want.link, /draft=ldr_1/, 'a matching draft is published from the tip');
+  assert.match(tips.find((tip) => tip.id === 'price:l9').why, /Similar items sell for ₹3,500–₹4,200/);
+  assert.ok(ids.includes('restock:l7') && ids.includes('lowreview:o3') && ids.includes('askreview'));
+  // Every sentence the coach writes stays short.
+  for (const tip of tips) for (const sentence of tip.why.split(/(?<=\.)\s+/)) assert.ok(sentence.split(/\s+/).length <= 30, sentence);
+});
+
+await check('the second group of feeds: fees, late orders, questions, searches, saves, pre-orders and the rest', () => {
+  const now = Date.parse(healthy().now);
+  const tips = coach.coachPlan(healthy({
+    fees: { owedMinor: 1_200_00, overdueMinor: 1_200_00, nextDueAt: null, locked: true },
+    overdue: [{ orderId: 'o5', item: 'Gundam', buyerName: 'Ravi', buyerHandle: 'ravi', daysLate: 3 }],
+    questions: { open: [{ listingId: 'l2', title: 'Funko Goku', author: 'Isha', body: 'Is the box mint?', at: '2026-11-22T00:00:00.000Z' }], replyHours: 5 },
+    searches: [{ term: 'tomica supra', count: 40, emptyShare: 90 }],
+    saved: [item({ id: 'l4', title: 'RX-78 Ver.Ka', saves: 12 })],
+    filling: [{ item: item({ id: 'l6', title: 'MG Zaku', fill: 0.8 }), left: 3 }],
+    waitlist: [{ item: item({ id: 'l9', title: 'RG Nu' }), waiting: 2, decideBy: new Date(now + 3 * 86_400_000).toISOString() }],
+    margins: [{ item: item({ id: 'l8', title: 'Card sleeves', priceMinor: 200_00 }), costMinor: 230_00, profitMinor: -30_00 }],
+    shipping: { freeOrders30: 9, costMinor30: 900_00, averageOrderMinor: 700_00 },
+    repeatBuyers: [{ name: 'Riya', handle: 'riya', orders: 4, lastAt: '2026-11-20T00:00:00.000Z' }],
+    sources: [{ source: 'feed', label: 'Buy feed', views: 120, share: 60 }],
+    prime: { via: 'followers', daysLeft: 3, followers: 32, next: 40 },
+  })).tips;
+  const byId = (id) => tips.find((tip) => tip.id === id);
+  assert.equal(tips[0].id, 'feesdue', 'overdue fees come first: the shop is hidden until they are paid');
+  assert.match(byId('feesdue').why, /listings are hidden/);
+  assert.equal(byId('lateorders').reply, 'late_order');
+  assert.match(byId('questions').why, /You usually answer in 5 hours/);
+  assert.match(byId('search:tomica supra').title, /searched 40 times/);
+  assert.equal(byId('saved:l4').fix, 'reprice');
+  assert.match(byId('saved:l4').why, /everyone who saved it gets a notification/);
+  assert.match(byId('filling:l6').title, /3 more people and "MG Zaku" fills/);
+  assert.match(byId('waitlist').title, /2 people on your waitlist for "RG Nu"/);
+  assert.equal(byId('waitlist').tool, 'orders');
+  assert.match(byId('waitlist').why, /within 3 days, or they are turned away automatically/);
+  assert.match(byId('margin:l8').title, /sells at a loss/);
+  assert.match(byId('shipping').why, /above ₹1,100/);
+  assert.equal(byId('repeat3').reply, 'thank_repeat');
+  assert.match(byId('sources').title, /60% of your views come from buy feed/);
+  assert.match(byId('prime').why, /8 more followers keeps it open 15 more days/);
+  for (const tip of tips) for (const sentence of tip.why.split(/(?<=\.)\s+/)) assert.ok(sentence.split(/\s+/).length <= 30, sentence);
+  assert.ok(now > 0);
+});
+
+await check('one-tap fixes come with the tips that need them', () => {
+  const tips = coach.coachPlan(healthy({
+    orders: { toAnswer: 0, unpaid: 2, noLot: 0, inTransit: 0, delivered30: 0, cancelled30: 0 },
+    listings: { ...healthy().listings, unseen: [item({ id: 'l3', title: 'Slow one', ageDays: 30 })] },
+    quick: { expired: [{ id: 'l5', title: 'Old', priceMinor: 100_00 }], slow: [{ id: 'l3', title: 'Slow one', priceMinor: 999_00 }], unpaid: [{ orderId: 'o9', buyerName: 'Dev', item: 'Card' }] },
+  })).tips;
+  assert.equal(tips.find((tip) => tip.id === 'unpaid').fix, 'remind');
+  assert.equal(tips.find((tip) => tip.id === 'expired').fix, 'relist');
+  assert.equal(tips.find((tip) => tip.id === 'unseen:l3').fix, 'reprice');
+});
+
+await check('festivals: a heads-up about four weeks before, never on the day', () => {
+  const at = (iso) => Date.parse(iso);
+  assert.equal(coach.seasonAhead(at('2026-11-29T06:00:00Z')).name, 'Christmas');
+  assert.equal(coach.seasonAhead(at('2026-11-29T06:00:00Z')).days, 26);
+  assert.equal(coach.seasonAhead(at('2026-10-20T06:00:00Z')).name, 'Diwali');
+  assert.notEqual(coach.seasonAhead(at('2026-12-24T06:00:00Z'))?.name, 'Christmas', 'too late to get ready the day before');
+  assert.equal(coach.seasonAhead(at('2026-12-24T06:00:00Z'))?.name, 'New Year', 'the next one instead');
+});
+
+await check('message drafts are short, kind and name the person', () => {
+  const text = coach.replyText('ask_review', { shop: 'Toy Den', name: 'Riya Shah', item: 'Gundam' });
+  assert.match(text, /^Hi Riya,/);
+  assert.match(text, /review/);
+  assert.match(coach.replyText('late_lot', { shop: 'Toy Den', name: 'Asha', lot: 'Guangzhou run', days: 4 }), /about 4 days late/);
+});
+
+await check('prefs: a streak counts cleared days in a row, the brief is switched, goals are checked', () => {
+  const day = 86_400_000;
+  const now = Date.parse('2026-11-29T06:00:00Z');
+  let prefs;
+  for (let n = 3; n >= 0; n -= 1) prefs = prefsLib.notePrefs(prefs, { now: now - n * day, urgent: 0, health: 70, postHour: 19 }) ?? prefs;
+  assert.equal(prefsLib.prefsView(prefs, now).streak, 4);
+  assert.equal(prefsLib.notePrefs(prefs, { now, urgent: 0, health: 70, postHour: 19 }), null, 'nothing new: nothing written');
+  prefs = prefsLib.applyPrefsChange(prefs, { brief: true }, now, 19);
+  assert.equal(prefsLib.prefsView(prefs, now).brief, true);
+  assert.equal(prefs.briefHour, 19, 'the brief goes at the best hour to post');
+  assert.equal(typeof prefsLib.cleanPrefsChange({ goalMinor: 5 }), 'string', 'a goal under ₹1 is refused');
+  assert.deepEqual(prefsLib.cleanPrefsChange({ goalMinor: 50_000_00 }), { goalMinor: 50_000_00 });
+});
+
+await check('the goal: behind pace brings a catch-up tip', () => {
+  const tips = coach.coachPlan(healthy({
+    prefs: { goalMinor: 100_000_00, brief: false, streak: 0, bestStreak: 0, healthLastWeek: null },
+    month: { salesMinor: 20_000_00, dayOfMonth: 20, daysInMonth: 30 },
+  })).tips;
+  assert.match(tips.find((tip) => tip.id === 'goal').title, /₹80,000 to go/);
+});
+
+await check('GET /api/me/coach carries the new feeds, and the settings save', async () => {
+  const response = await coachRoute(req({ headers: shop.headers }), ctx);
+  assert.equal(response.status, 200);
+  const { signals } = response.jsonBody;
+  for (const key of ['quick', 'week', 'offers', 'followers', 'verification', 'prefs', 'photos', 'repeatBuyers', 'shipping', 'margins',
+    'questions', 'messages', 'sources', 'searches', 'overdue', 'filling', 'waitlist', 'fees', 'prime', 'saved']) assert.ok(key in signals, key);
+  const goal = await coachPrefsRoute(req({ headers: shop.headers, body: { goalMinor: 75_000_00 } }), ctx);
+  assert.equal(goal.status, 200);
+  assert.equal(goal.jsonBody.prefs.goalMinor, 75_000_00);
+  const brief = await coachPrefsRoute(req({ headers: shop.headers, body: { brief: true } }), ctx);
+  assert.equal(brief.jsonBody.prefs.brief, true);
+  const bad = await coachPrefsRoute(req({ headers: shop.headers, body: { goalMinor: 'DROP TABLE' } }), ctx);
+  assert.equal(bad.status, 400);
+  // The brief goes once a day, at the shop's hour.
+  const repository = await getRepository();
+  const owner = await repository.getUserById(shop.id);
+  const hour = owner.coachPrefs.briefHour;
+  const at = new Date(Date.UTC(2026, 10, 30, (hour + 24 - 6) % 24, 31));
+  const first = await sendCoachBriefs(repository, at);
+  assert.ok(first >= 1, 'sent at the shop\'s hour');
+  assert.equal(await sendCoachBriefs(repository, at), 0, 'and only once that day');
+  const bench = await coachBenchRoute(req({ headers: shop.headers }), ctx);
+  assert.ok([200, 402].includes(bench.status), 'the comparison is Pro');
+  if (bench.status === 200) assert.ok('reason' in bench.jsonBody);
+});
+
+await check('chats the shop has not replied to are listed, oldest wait first; answered and old ones are not', async () => {
+  const { buildFor } = await import(new URL('coach-routes.js', fns));
+  const repository = await getRepository();
+  const owner = await repository.getUserById(shop.id);
+  const handle = owner.sellerProfile.username;
+  assert.ok(handle, 'the demo shop has a handle');
+  const us = { handle, userId: owner.id, isStore: true, displayName: owner.sellerProfile.storefrontName };
+  const person = (name) => ({ handle: `chat_${name}`, userId: `chat-user-${name}`, isStore: false, displayName: name });
+  const at = (hoursAgo) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
+  const say = (from, to, hoursAgo, body, readAt = null) => repository.sendMessage({
+    id: `chat-${from.handle}-${to.handle}-${hoursAgo}`, threadId: [from.handle, to.handle].sort().join('|'),
+    from, to, body, readAt, createdAt: at(hoursAgo), updatedAt: at(hoursAgo),
+  });
+  const [asha, ravi, meera, old] = ['Asha', 'Ravi', 'Meera', 'Old'].map(person);
+  await say(asha, us, 30, 'Is the Gundam still there?', at(29));
+  await say(asha, us, 5, 'Hello?');
+  await say(ravi, us, 10, 'Can you ship to Pune?');
+  await say(us, ravi, 9, 'Yes, two days.');
+  await say(ravi, us, 2, 'Great, thanks');
+  await say(meera, us, 20, 'Price for two?');
+  await say(us, meera, 19, 'Rs 900 for both.');
+  await say(old, us, 24 * 40, 'Still selling?');
+
+  const silent = await buildFor(repository, owner, owner.id, true, true, false);
+  assert.equal(silent.signals.messages, null, 'nobody who may not speak as the shop reads its chats');
+  const { signals, plan } = await buildFor(repository, owner, owner.id, true, true, true);
+  const waiting = signals.messages.waiting.filter((chat) => chat.handle.startsWith('chat_'));
+  assert.deepEqual(waiting.map((chat) => chat.name), ['Asha', 'Ravi'], 'Meera was answered; a 40-day-old chat is history');
+  assert.equal(waiting[0].count, 2, 'both of Asha\'s messages since the shop last wrote');
+  assert.equal(waiting[0].last, 'Hello?');
+  assert.equal(waiting[0].unread, true);
+  assert.equal(waiting[1].count, 1, 'only what Ravi wrote after the reply');
+  const tip = plan.tips.find((entry) => entry.id === 'messages');
+  assert.ok(tip, 'the plan asks the shop to reply');
+  assert.match(tip.title, /waiting for a reply/);
+  assert.doesNotMatch(coach.coachBrief(signals, plan), /Gundam still there|Hello\?/, 'the AI is told the count, never what people wrote');
+});
+
+await check('drafts: five at most, deleted for good after three months', async () => {
+  const repository = await getRepository();
+  const existing = await repository.listListingDrafts(shop.id);
+  for (const draft of existing) await repository.deleteListingDraft(shop.id, draft.id);
+  for (let n = 0; n < templates.MAX_LISTING_DRAFTS; n += 1) {
+    const saved = await saveDraftRoute(req({ headers: shop.headers, body: { form: { title: `Draft ${n}`, photos: [] } } }), ctx);
+    assert.equal(saved.status, 200);
+  }
+  const sixth = await saveDraftRoute(req({ headers: shop.headers, body: { form: { title: 'One too many', photos: [] } } }), ctx);
+  assert.equal(sixth.status, 409);
+  assert.equal(sixth.jsonBody.error, 'too_many_drafts');
+  const list = await listDraftsRoute(req({ headers: shop.headers }), ctx);
+  assert.equal(list.jsonBody.drafts.length, 5);
+  assert.ok(list.jsonBody.drafts[0].deletesAt, 'each says when it is deleted');
+  assert.equal(templates.draftExpiryWords(new Date(Date.now() - 89.5 * 86_400_000).toISOString()), 'Deletes today');
+  // Three months on, the sweep deletes them all.
+  const old = await repository.listListingDrafts(shop.id);
+  for (const draft of old) await repository.saveListingDraft({ ...draft, createdAt: new Date(Date.now() - 91 * 86_400_000).toISOString() });
+  assert.equal(await sweepOldDrafts(repository), 5);
+  assert.equal((await repository.listListingDrafts(shop.id)).length, 0);
+  const again = await saveDraftRoute(req({ headers: shop.headers, body: { form: { title: 'Fresh', photos: [] } } }), ctx);
+  assert.equal(again.status, 200, 'room again once they are gone');
+  const gone = await deleteDraftRoute(req({ headers: shop.headers, params: { id: again.jsonBody.draft.id } }), ctx);
+  assert.equal(gone.status, 200);
 });
 
 console.log(`\n${passed} coach checks passed`);

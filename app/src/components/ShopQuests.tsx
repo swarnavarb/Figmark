@@ -56,7 +56,7 @@ export function ShopQuests({ store }: { store: StoreAccess }) {
     kind: 'shop',
     moment: {
       photo: data.photoUrl, title: data.name,
-      detail: `Level ${data.levelTag.level} ${data.levelTag.title}${data.followers ? ` · ${formatCount(data.followers)} followers` : ''}`,
+      detail: `Level ${data.levelTag.level} ${data.levelTag.title}${data.followers ? ` · ${formatCount(data.followers)} ${data.followers === 1 ? 'follower' : 'followers'}` : ''}`,
       headline: 'Shop with us', byline: `@${data.handle} on Figmark`, badge,
     },
     link: { to: 'page', handle: data.handle },
@@ -67,7 +67,7 @@ export function ShopQuests({ store }: { store: StoreAccess }) {
 
   const itemSpec = (listing: Listing): ShareSpec => {
     const pre = listing.preOrder && listing.preOrder.fillThreshold > 0 ? listing.preOrder : null;
-    const joined = pre ? Math.min(pre.fillThreshold, pre.filledCount + (pre.pledgedCount ?? 0)) : 0;
+    const joined = pre ? Math.min(pre.fillThreshold, pre.filledCount) : 0;
     const left = pre ? pre.fillThreshold - joined : 0;
     const price = formatMoney(listing.priceMinor, listing.currency);
     const filling = Boolean(pre && left > 0);
@@ -124,7 +124,7 @@ export function ShopQuests({ store }: { store: StoreAccess }) {
       const result = await bumpItem(listing);
       if (!result) return;
       setData((current) => (current ? { ...current, view: { ...current.view, bumps: result.bumps } } : current));
-      toast(`${listing.title} is back at the top of the feed.`, 'ok');
+      toast(`${listing.title} is at the top of the feed for 24 hours.`, 'ok');
     } catch (err) {
       toast(err instanceof ApiRequestError ? err.message : 'Could not bump that.', 'error');
     } finally {
@@ -140,6 +140,9 @@ export function ShopQuests({ store }: { store: StoreAccess }) {
     if (task.action === 'list') return <Link to="/sell" className="btn btn--sm btn--quiet">List</Link>;
     if (task.action === 'orders') return <Link to="/shop?tab=payments" className="btn btn--sm btn--quiet">Orders</Link>;
     if (task.action === 'settings') return <Link to="/shop?tab=storefront" className="btn btn--sm btn--quiet">Set up</Link>;
+    if (task.action === 'coach') return <Link to="/shop" className="btn btn--sm btn--quiet">Coach</Link>;
+    if (task.action === 'engage') return <Link to="/shop?tab=engage" className="btn btn--sm btn--quiet">Engage</Link>;
+    if (task.action === 'offers') return <Link to="/shop?tab=offers" className="btn btn--sm btn--quiet">Offers</Link>;
     if (task.action === null) return null;
     return <a href="#shop-items" className="btn btn--sm btn--quiet">Share</a>;
   };
@@ -204,7 +207,7 @@ export function ShopQuests({ store }: { store: StoreAccess }) {
         <BoardHead info={(
           <>
             <b>Shop quests</b>
-            <p>Start is Getting started: one-time steps that set the shop up, {TASK_XP.starter} XP each.</p>
+            <p>Start is Getting started: one-time steps that set the shop up, then unlock the shop coach, Engage and Offers - {TASK_XP.starter} XP each.</p>
             <p>Daily quests reset at midnight, India time; weekly ones on Monday; monthly ones on the 1st.</p>
             <p>Each weekly quest pays 1 bump point and each monthly one pays 2. Upkeep pays {upkeep} of the XP and no bump points.</p>
             <p>Milestones pay once a step, then a bigger step appears. Followers, hearts and ratings only count while you keep them.</p>
@@ -234,7 +237,7 @@ export function ShopQuests({ store }: { store: StoreAccess }) {
           <h3><Glyph name="bolt" size={15} /> Share or bump an item</h3>
           <InfoTip label="About sharing and bumping">
             <b>Share or bump</b>
-            <p>Share sends a picture of the item with a link. Bump spends one of the shop's bump points to put it back at the top of the feed - the same as Bump on the item's own page.</p>
+            <p>Share sends a picture of the item with a link. Bump spends one of the shop's bump points to put it at the top of the feed for 24 hours - the same as Bump on the item's own page.</p>
           </InfoTip>
         </div>
         {!items ? <SkeletonText lines={3} /> : items.length === 0 ? (

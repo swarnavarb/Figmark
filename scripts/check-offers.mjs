@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 
 const offers = await import(new URL('../api/dist/shared/offers.js', import.meta.url));
-const { priceBasket, cleanOffers, offerLabel, offerSummary, offerTerms, wholesaleHint, earlyBirdOpen, nextStepFor } = offers;
+const { priceBasket, cleanOffers, offerLabel, offerSummary, offerTerms, wholesaleHint, earlyBirdOpen, nextStepFor, preOrderOfferClash } = offers;
 
 let passed = 0;
 const check = (name, fn) => {
@@ -155,6 +155,31 @@ check('group-buy reward arrives only once the group buy fills', () => {
   assert.equal(price([line({ offers: [g], groupFilled: true })]).get('o1').shippingMinor, 0);
   const d = { id: 'g2', kind: 'group_fill', discount: { type: 'fixed', value: 10_000 } };
   assert.equal(price([line({ offers: [d], groupFilled: true })]).get('o1').discountMinor, 10_000);
+});
+
+check('a group-buy money reward comes on top of the wholesale price, worked out on that price', () => {
+  const w = { id: 'w', kind: 'wholesale', tiers: [{ minQty: 2, type: 'price', value: 468_000 }] };
+  const g = { id: 'g', kind: 'group_fill', freeShipping: false, discount: { type: 'fixed', value: 5_000 } };
+  // 2 at ₹5,000 → wholesale ₹4,680 each; once it fills, ₹50 more off each.
+  const before = price([line({ quantity: 2, unitPriceMinor: 500_000, offers: [w, g] })]).get('o1');
+  assert.equal(before.discountMinor, 64_000);
+  const filled = price([line({ quantity: 2, unitPriceMinor: 500_000, offers: [w, g], groupFilled: true })]).get('o1');
+  assert.equal(filled.discountMinor, 64_000 + 10_000);
+  assert.deepEqual(filled.applied.map((a) => [a.kind, a.savedMinor]), [['wholesale', 64_000], ['group_fill', 10_000]]);
+  // A percentage is taken off the wholesale price, not the list price.
+  const pct = { ...g, discount: { type: 'percent', value: 10 } };
+  const out = price([line({ quantity: 2, unitPriceMinor: 500_000, offers: [w, pct], groupFilled: true })]).get('o1');
+  assert.equal(out.discountMinor, 64_000 + 93_600);
+  // Other offers still do not stack with wholesale.
+  const e = { id: 'e', kind: 'early_bird', discount: { type: 'fixed', value: 1_000 } };
+  assert.equal(price([line({ quantity: 2, unitPriceMinor: 500_000, offers: [w, e], lockedOfferIds: ['e'] })]).get('o1').discountMinor, 64_000);
+});
+
+check('a multi-item discount cannot go on a pre-order', () => {
+  const d = { id: 'd', kind: 'discount', scope: 'lot', minItems: 2, discount: { type: 'fixed', value: 1_000 } };
+  assert.match(preOrderOfferClash([d], true), /pre-order/);
+  assert.equal(preOrderOfferClash([d], false), null);
+  assert.equal(preOrderOfferClash([{ id: 'w', kind: 'wholesale' }], true), null);
 });
 
 check('first-order and repeat-buyer perks follow what was settled at ordering', () => {

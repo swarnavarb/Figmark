@@ -298,20 +298,6 @@ function photoScore(listing: Listing, pictures: Map<string, PictureMatch>, descr
   return pictureScore(pictures.get(listing.id)) + words;
 }
 
-/** Matches for the photo, best first, then items related to them. */
-export async function rankByPhoto(
-  pool: Listing[],
-  hash: string | string[] | null,
-  description: PhotoDescription | PhotoDescription[] | null,
-  learned: LearnedHash[] = [],
-): Promise<Listing[]> {
-  const hashes = hash === null ? [] : Array.isArray(hash) ? hash : [hash];
-  const descriptions = description === null ? [] : Array.isArray(description) ? description : [description];
-  const pictures = hashes.length > 0 ? await pictureMatches(pool, hashes, learned) : new Map<string, PictureMatch>();
-  const matches = rankMatches(pool, pictures, descriptions, RESULTS);
-  return [...matches, ...relatedTo(pool, matches, descriptions[0] ?? null)];
-}
-
 /** The listings that match, best first, at most `limit`. */
 export function rankMatches(
   pool: Listing[], pictures: Map<string, PictureMatch>, descriptions: PhotoDescription[], limit: number,

@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type HttpResponseInit, type InvocationContext } from '@azure/functions';
-import { MAX_DRAFT_BYTES, MAX_LISTING_DRAFTS, type ListingDraft } from '../../../shared/templates.js';
+import { DRAFT_KEEP_DAYS, MAX_DRAFT_BYTES, MAX_IMPORTED_DRAFTS, MAX_LISTING_DRAFTS, draftDeletesAt, type ListingDraft } from '../../../shared/templates.js';
+import type { Repository } from '../data/repository.js';
+import { releaseDraftPhotos } from '../storage/release.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { deleteListingRoute, editListingRoute } from './catalog-routes.js';
-import { acceptOrderRoute, settleClaimRoute } from './order-routes.js';
+import { settleClaimRoute } from './order-routes.js';
 import { listingShop } from './template-routes.js';
 import { error, handler, json } from './http.js';
 
@@ -65,12 +67,10 @@ function cleanIds(raw: unknown): string[] {
 }
 
 /**
- * POST /api/me/orders/answer - say yes to several orders, or that several
- * claimed payments arrived.
+ * POST /api/me/orders/answer - say that several claimed payments arrived.
  *
- * `accept` is the seller's yes to a fresh order; `received` confirms a payment
- * the buyer says they sent. Denying a payment is not here: it needs a reason,
- * and a reason is written about one order.
+ * `received` confirms a payment the buyer says they sent. Denying a payment is
+ * not here: it needs a reason, and a reason is written about one order.
  */
 async function answerOrders(request: HttpRequest, context: InvocationContext) {
   const auth = await getAuthService();
@@ -78,15 +78,13 @@ async function answerOrders(request: HttpRequest, context: InvocationContext) {
   const body = await request.json().catch(() => null) as { ids?: unknown; action?: unknown } | null;
   const ids = cleanIds(body?.ids);
   if (ids.length === 0) return error(400, 'invalid_request', 'Name the orders to answer.');
-  if (body?.action !== 'accept' && body?.action !== 'received') {
-    return error(400, 'invalid_request', 'Say whether to accept the orders or confirm their payments.');
+  if (body?.action !== 'received') {
+    return error(400, 'invalid_request', 'Say which payments to confirm.');
   }
   const results: BatchResult[] = [];
   // One at a time: two of a shop's orders can draw on the same stock.
   for (const id of ids) {
-    results.push(body.action === 'accept'
-      ? await runOne(acceptOrderRoute as Route, request, context, id, {})
-      : await runOne(settleClaimRoute as Route, request, context, id, { accept: true }));
+    results.push(await runOne(settleClaimRoute as Route, request, context, id, { accept: true }));
   }
   return summary(results);
 }
@@ -125,6 +123,37 @@ async function batchListings(request: HttpRequest, context: InvocationContext) {
 
 /* ── Drafts ────────────────────────────────────────────────────────────── */
 
+const DAY_MS = 86_400_000;
+
+/** The moment before which a draft is past keeping. */
+const keepCutoff = (now = Date.now()) => new Date(now - DRAFT_KEEP_DAYS * DAY_MS).toISOString();
+
+/** A shop's drafts with any past keeping deleted first - record, form and photos. */
+async function liveDrafts(repository: Repository, shopId: string): Promise<ListingDraft[]> {
+  const all = await repository.listListingDrafts(shopId);
+  const cutoff = keepCutoff();
+  const old = all.filter((draft) => draft.createdAt < cutoff);
+  if (old.length === 0) return all;
+  for (const draft of old) await repository.deleteListingDraft(shopId, draft.id);
+  await releaseDraftPhotos(old, repository);
+  return all.filter((draft) => draft.createdAt >= cutoff);
+}
+
+/**
+ * The clock's daily sweep: every shop's drafts past keeping are deleted for
+ * good, with their photos. Returns how many drafts went.
+ */
+export async function sweepOldDrafts(repository: Repository, now = Date.now()): Promise<number> {
+  const old = await repository.listListingDraftsCreatedBefore(keepCutoff(now), 500);
+  if (old.length === 0) return 0;
+  for (const draft of old) await repository.deleteListingDraft(draft.sellerId, draft.id);
+  await releaseDraftPhotos(old, repository);
+  return old.length;
+}
+
+/** What a shelf card carries: everything but the form, and the day it is deleted. */
+const cardOf = ({ form: _form, ...card }: ListingDraft) => ({ ...card, deletesAt: draftDeletesAt(card.createdAt) });
+
 /** GET /api/me/drafts?store= - listings started and not yet published. */
 async function listDrafts(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
@@ -132,14 +161,14 @@ async function listDrafts(request: HttpRequest, _context: InvocationContext) {
   const repository = await getRepository();
   const shop = await listingShop(request, user.id, repository);
   if ('refusal' in shop) return shop.refusal;
-  const drafts = await repository.listListingDrafts(shop.shopId);
+  const drafts = await liveDrafts(repository, shop.shopId);
   // The shelf draws a card from the summary; the form comes with one draft, when it is opened.
   const id = request.query.get('id');
   if (id) {
     const draft = drafts.find((entry) => entry.id === id);
-    return draft ? json(200, { draft }) : error(404, 'not_found', 'No such draft.');
+    return draft ? json(200, { draft: { ...draft, deletesAt: draftDeletesAt(draft.createdAt) } }) : error(404, 'not_found', 'No such draft.');
   }
-  return json(200, { drafts: drafts.map(({ form: _form, ...card }) => card) });
+  return json(200, { drafts: drafts.map(cardOf), max: MAX_LISTING_DRAFTS, maxImported: MAX_IMPORTED_DRAFTS, keepDays: DRAFT_KEEP_DAYS });
 }
 
 /**
@@ -157,7 +186,7 @@ async function saveDraft(request: HttpRequest, _context: InvocationContext) {
   const owner = await repository.getUserById(shop.shopId);
   if (!owner?.sellerProfile) return error(409, 'no_storefront', 'Open a storefront first — every item is listed from one.');
 
-  const body = await request.json().catch(() => null) as { id?: unknown; form?: unknown } | null;
+  const body = await request.json().catch(() => null) as { id?: unknown; form?: unknown; imported?: unknown } | null;
   const form = body?.form;
   if (!form || typeof form !== 'object' || Array.isArray(form)) return error(400, 'invalid_draft', 'There is nothing to keep.');
   if (JSON.stringify(form).length > MAX_DRAFT_BYTES) return error(413, 'draft_too_big', 'This draft is too long to keep.');
@@ -169,8 +198,16 @@ async function saveDraft(request: HttpRequest, _context: InvocationContext) {
   const lead = photos.find((photo) => photo?.isPrimary) ?? photos[0];
 
   const existing = typeof body?.id === 'string' ? await repository.getListingDraft(shop.shopId, body.id) : null;
-  if (!existing && (await repository.listListingDrafts(shop.shopId)).length >= MAX_LISTING_DRAFTS) {
-    return error(409, 'too_many_drafts', `A shop keeps up to ${MAX_LISTING_DRAFTS} drafts. Publish or delete one first.`);
+  // A spreadsheet row has its own allowance; the 5 are for listings started by hand.
+  const imported = existing ? existing.imported === true : body?.imported === true;
+  if (!existing) {
+    const kept = (await liveDrafts(repository, shop.shopId)).filter((draft) => (draft.imported === true) === imported).length;
+    if (imported && kept >= MAX_IMPORTED_DRAFTS) {
+      return error(409, 'too_many_drafts', `You can keep up to ${MAX_IMPORTED_DRAFTS} imported drafts. Publish or delete some to import more.`);
+    }
+    if (!imported && kept >= MAX_LISTING_DRAFTS) {
+      return error(409, 'too_many_drafts', `You can keep up to ${MAX_LISTING_DRAFTS} drafts. Publish or delete one to save this one.`);
+    }
   }
   const now = new Date().toISOString();
   const draft: ListingDraft = {
@@ -183,12 +220,12 @@ async function saveDraft(request: HttpRequest, _context: InvocationContext) {
     photoUrl: lead && typeof lead.url === 'string' ? lead.url.slice(0, 600) : null,
     form: form as Record<string, unknown>,
     savedBy: user.id,
+    ...(imported ? { imported: true } : {}),
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   };
   await repository.saveListingDraft(draft);
-  const { form: _form, ...card } = draft;
-  return json(200, { draft: card });
+  return json(200, { draft: cardOf(draft) });
 }
 
 /** POST /api/me/drafts/{id}/delete?store= - published, or given up on. */
@@ -200,8 +237,13 @@ async function deleteDraft(request: HttpRequest, _context: InvocationContext) {
   const repository = await getRepository();
   const shop = await listingShop(request, user.id, repository);
   if ('refusal' in shop) return shop.refusal;
+  // Published: the listing now names the photos, so there is nothing to release.
+  const body = await request.json().catch(() => null) as { published?: unknown } | null;
+  const draft = body?.published === true ? null : await repository.getListingDraft(shop.shopId, id);
   // Gone already is the answer that was wanted.
   await repository.deleteListingDraft(shop.shopId, id);
+  // Deleted for good: its photos go too, unless something else still shows them.
+  if (draft) await releaseDraftPhotos([draft], repository);
   return json(200, { deleted: id });
 }
 

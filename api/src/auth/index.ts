@@ -21,7 +21,7 @@ export async function getAuthService(): Promise<AuthService> {
   cached =
     config.authMode === 'swa'
       ? new StaticWebAppsAuthProvider(repository)
-      : new MockAuthProvider(repository, config.sessionSecret, config.sessionTtlSeconds);
+      : new MockAuthProvider(repository, config.sessionSecret, config.sessionTtlSeconds, config.previousSessionSecrets);
 
   return cached;
 }

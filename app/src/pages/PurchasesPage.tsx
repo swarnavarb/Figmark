@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { PAYMENT_METHOD_LABELS, allocatePayment } from '@shared/payments';
-import { ApiRequestError, api, type ItemGroup, type QuoteRow, type RequestRow } from '../api';
+import { ApiRequestError, api, type ItemGroup, type MyWaitlistEntry, type QuoteRow, type RequestRow } from '../api';
 import { requestIsOpen } from '@shared/service-work';
 import { QuoteRowCard, RequestRowCard } from '../components/ServiceWorkKit';
-import { BuyerLotBox, ItemRow, LotPeek, ShelfTrack } from '../components/BuyerLots';
+import { BuyerLotBox, ItemRow, LotPeek, ShelfTrack, dueOf } from '../components/BuyerLots';
 import { Modal } from '../components/LotFields';
 import { EmptyState, ErrorNotice, Thumb } from '../components/ui';
 import { ItemCard, PriceChangeNote, Svg } from '../components/ListingBlocks';
 import { formatMoney, timeAgo } from '../format';
+import { compressImage } from '../imageCompress';
 import { useToast } from '../components/Feedback';
 import { SkelCards } from '../components/PageSkeletons';
+import { PayClock } from '../components/PayClock';
 
 type Item = ItemGroup['items'][number];
 
@@ -67,6 +69,7 @@ export function PurchasesPage() {
   const [peeking, setPeeking] = useState<ItemGroup | null>(null);
   const [cartCount, setCartCount] = useState(0);
   const [services, setServices] = useState<{ requests: RequestRow[]; quotes: QuoteRow[] } | null>(null);
+  const [waitlists, setWaitlists] = useState<MyWaitlistEntry[]>([]);
   // `?pay=<order>` - the order page's "Pay more" lands here with its dialog open.
   const [params, setParams] = useSearchParams();
   const payFor = params.get('pay');
@@ -81,6 +84,10 @@ export function PurchasesPage() {
     }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  // Pre-orders they joined the waitlist of: not orders yet, but theirs to follow.
+  useEffect(() => {
+    void api.myWaitlist().then((result) => setWaitlists(result.entries)).catch(() => setWaitlists([]));
+  }, []);
   // Parcels sent with a forwarder and work asked of an artist: tracked here with everything else bought.
   useEffect(() => {
     void Promise.all([api.myServiceRequests(), api.myServiceQuotes()])
@@ -99,20 +106,70 @@ export function PurchasesPage() {
   const toPay = items.filter((item) => item.canPay);
   // A balance after an advance is money owed too, and has its own button.
   const toPayMore = items.filter((item) => item.canPayMore && !item.canPay);
-  const toConfirm = items.filter((item) => item.canConfirm);
   const owing = [...toPay, ...toPayMore];
-  const owedMinor = owing.reduce((sum, item) => sum + item.outstandingMinor, 0);
+  const owedMinor = owing.reduce((sum, item) => sum + dueOf(item), 0);
   const groupOf = (item: Item) => all.find((group) => group.items.some((entry) => entry.id === item.id)) ?? null;
   // A lot stays a box on its way until everything of theirs in it has arrived.
   const boxes = all.filter((group) => group.kind === 'lot' && group.items.some((item) => !arrived(item)));
   const shelf = all.filter((group) => group.kind === 'direct').flatMap((group) => group.items).filter((item) => !arrived(item));
-  const waiting = all.filter((group) => group.kind === 'awaiting').flatMap((group) => group.items).filter((item) => !arrived(item));
+  const waiting = all.filter((group) => group.kind === 'awaiting')
+    .flatMap((group) => group.items.map((item) => ({ item, sellerName: group.sellerName })))
+    .filter(({ item }) => !arrived(item));
   const landed = items.filter(arrived).sort((a, b) => (b.deliveredAt ?? '').localeCompare(a.deliveredAt ?? ''));
   const uncollected = landed.some((item) => !item.inCollection);
   const openWork = (services?.requests ?? []).filter((row) => requestIsOpen(row.request));
   const doneWork = (services?.requests ?? []).filter((row) => !requestIsOpen(row.request)).slice(0, 5);
   const quotes = services?.quotes ?? [];
   const hasServices = openWork.length + doneWork.length + quotes.length > 0;
+  // Accepted places are money to pay against a clock: they lead the list.
+  const waitlistsInOrder = [...waitlists.filter((entry) => entry.accepted), ...waitlists.filter((entry) => !entry.accepted)];
+  const waitlistSection = waitlists.length > 0 && (
+    <section className="purch__section">
+      <h2 className="purch__h">⏳ On a waitlist <span className="faint">full pre-orders - the seller accepts or rejects you</span></h2>
+      <div className="stack" style={{ gap: 10 }}>
+        {waitlistsInOrder.map((entry) => entry.accepted ? (
+          // Accepted: money to pay against a clock - the item, the deal, the countdown, one button.
+          <Link key={entry.listingId} to={`/listing/${entry.listingId}`} className="waitcard is-accepted"
+            aria-label={`${entry.title}: accepted, pay for ${entry.units === 1 ? '1 spot' : `${entry.units} spots`}`}>
+            <Thumb seed={entry.listingId} label={entry.title} photo={entry.photo ? { url: entry.photo } : null} />
+            <span className="waitcard__text">
+              <span className="waitcard__badge">✓ Accepted off the waitlist</span>
+              <b>{entry.title}</b>
+              <span className="faint">{entry.shopName} · {formatMoney(entry.priceMinor, entry.currency)}{entry.units > 1 ? ` × ${entry.units}` : ''}</span>
+            </span>
+            <span className="waitcard__deal">
+              Pay for <b>exactly {entry.units === 1 ? '1 spot' : `${entry.units} spots`}</b> before the clock runs out, or {entry.units === 1 ? 'it goes' : 'they go'} to the next buyer.
+              {entry.unitsWas != null && entry.unitsWas !== entry.units && (
+                <span className="waitcard__note">
+                  The seller changed your spots from {entry.unitsWas} to {entry.units}{entry.requestedUnits && entry.requestedUnits !== entry.unitsWas ? ` (you asked for ${entry.requestedUnits})` : ''}.
+                </span>
+              )}
+            </span>
+            {entry.dueAt && <PayClock dueAt={entry.dueAt} fromAt={entry.payFrom} size="sm" />}
+            <span className="waitcard__pay" aria-hidden="true">
+              <span>Pay for {entry.units === 1 ? '1 spot' : `${entry.units} spots`}</span>
+              <span className="waitcard__payamt">{formatMoney(entry.priceMinor * entry.units, entry.currency)} <i>→</i></span>
+            </span>
+          </Link>
+        ) : (
+          <Link key={entry.listingId} to={`/listing/${entry.listingId}`} className="waitcard">
+            <Thumb seed={entry.listingId} label={entry.title} photo={entry.photo ? { url: entry.photo } : null} />
+            <span className="waitcard__text">
+              <b>{entry.title}</b>
+              <span className="faint">{entry.shopName} · {formatMoney(entry.priceMinor, entry.currency)}{entry.units > 1 ? ` × ${entry.units}` : ''}</span>
+              <span className="waitcard__tag">#{entry.position} on the waitlist · joined {timeAgo(entry.joinedAt)}</span>
+              {entry.unitsWas != null && entry.unitsWas !== entry.units && (
+                <span className="waitcard__tag">The seller changed your request from {entry.unitsWas} to {entry.units} spot{entry.units === 1 ? '' : 's'}</span>
+              )}
+            </span>
+            <span className="waitcard__go" aria-hidden="true">→</span>
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
+  // What an item needs from them sits on the item itself.
+  const needFor = (item: Item) => <ItemNeed item={item} onPayMore={() => { const group = groupOf(item); if (group) setPaying(group); }} />;
   const serviceSection = hasServices && (
     <section className="purch__section">
       <h2 className="purch__h">✈️ Shipping & services <span className="faint">parcels with forwarders, work with artists</span></h2>
@@ -167,8 +224,11 @@ export function PurchasesPage() {
       {error && <ErrorNotice message={error} />}
       {!groups ? (
         <SkelCards n={3} h={120} />
-      ) : groups.length === 0 && hasServices ? (
-        <div className="stack purch">{serviceSection}</div>
+      ) : groups.length === 0 && (hasServices || waitlists.length > 0) ? (
+        <div className="stack purch">
+          {waitlistSection}
+          {serviceSection}
+        </div>
       ) : groups.length === 0 ? (
         <EmptyState icon="🛍️" title="No purchases yet">
           Orders you pay for or book show up here.{' '}
@@ -176,49 +236,7 @@ export function PurchasesPage() {
         </EmptyState>
       ) : (
         <div className="stack purch">
-          {/* What needs them, and nothing else, first. Money is said plainly. */}
-          <section className="needs" aria-label="Needs you">
-            {owing.length === 0 && toConfirm.length === 0 ? (
-              <p className="needs__calm">✨ Nothing needs you right now — sit back, we will shout when something does.</p>
-            ) : (
-              <>
-                <span className="needs__title">Needs you</span>
-                {toPay.length > 0 && (
-                  <div className="needs__row needs__row--pay">
-                    <span>💳 Pay <b>{formatMoney(owedMinor, toPay[0]?.currency)}</b> for {toPay.length === 1 ? '1 item' : `${toPay.length} items`}</span>
-                    <div className="needs__chips">
-                      {toPay.map((item) => (
-                        <Link key={item.id} to={`/order/${item.id}`} className="needs__chip">{item.itemName} →</Link>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {toPayMore.length > 0 && (
-                  <div className="needs__row needs__row--pay">
-                    <span>💳 Balance left on {toPayMore.length === 1 ? '1 item' : `${toPayMore.length} items`}</span>
-                    <div className="needs__chips">
-                      {toPayMore.map((item) => (
-                        <button key={item.id} type="button" className="needs__chip"
-                          onClick={() => { const group = groupOf(item); if (group) setPaying(group); }}>
-                          💳 Pay more · {item.itemName} · {formatMoney(item.outstandingMinor, item.currency)} left
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {toConfirm.length > 0 && (
-                  <div className="needs__row needs__row--confirm">
-                    <span>📬 {toConfirm.length === 1 ? '1 item has' : `${toConfirm.length} items have`} arrived — tell the shop it reached you</span>
-                    <div className="needs__chips">
-                      {toConfirm.map((item) => (
-                        <Link key={item.id} to={`/order/${item.id}`} className="needs__chip">{item.itemName} →</Link>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
-          </section>
+          {waitlistSection}
 
           {serviceSection}
 
@@ -241,6 +259,7 @@ export function PurchasesPage() {
                   <div key={item.id} className="shelfcard">
                     <ItemRow item={item} />
                     <ShelfTrack item={item} />
+                    {needFor(item)}
                   </div>
                 ))}
               </div>
@@ -249,9 +268,17 @@ export function PurchasesPage() {
 
           {waiting.length > 0 && (
             <section className="purch__section">
-              <h2 className="purch__h">⏳ Waiting for a box <span className="faint">the shop puts these in a lot soon</span></h2>
+              <h2 className="purch__h">🧾 Orders placed <span className="faint">not in a shipment lot yet</span></h2>
               <div className="stack" style={{ gap: 10 }}>
-                {waiting.map((item) => <ItemRow key={item.id} item={item} note="Not in a lot yet — you will see its box here once it is." />)}
+                {waiting.map(({ item, sellerName }) => {
+                  const need = needFor(item);
+                  return item.canPay || item.canPayMore || item.canConfirm ? (
+                    <div key={item.id} className="shelfcard">
+                      <ItemRow item={item} seller={sellerName} note="Not in a lot yet — you will see its box here once it is." />
+                      {need}
+                    </div>
+                  ) : <ItemRow key={item.id} item={item} seller={sellerName} note="Not in a lot yet — you will see its box here once it is." />;
+                })}
               </div>
             </section>
           )}
@@ -261,12 +288,13 @@ export function PurchasesPage() {
               <h2 className="purch__h">🎁 Arrived</h2>
               <div className="arrived">
                 {landed.map((item) => (
-                  <Link key={item.id} to={`/order/${item.id}`} className="arrived__item">
+                  <Link key={item.id} to={`/order/${item.id}${item.canConfirm ? '?arrived=1' : ''}`}
+                    className={`arrived__item${item.canConfirm ? ' arrived__item--ask' : ''}`}>
                     <Thumb seed={item.id} label={item.itemName} photo={item.photo ? { url: item.photo } : null} />
                     <span className="arrived__name">{item.itemName}</span>
                     {item.canConfirm
-                      ? <span className="arrived__tag arrived__tag--ask">Confirm it</span>
-                      : item.outstandingMinor > 0
+                      ? <span className="arrived__tag arrived__tag--ask">📬 Did it arrive?</span>
+                      : dueOf(item) > 0
                         ? <span className="arrived__tag arrived__tag--ask">{formatMoney(item.outstandingMinor, item.currency)} still owed</span>
                       : item.inCollection
                         ? <span className="arrived__tag">On your shelf</span>
@@ -275,7 +303,7 @@ export function PurchasesPage() {
                 ))}
               </div>
               {uncollected && (
-                <Link to="/me?tab=collection" className="btn btn--quiet btn--block">🎁 Add them to your collection</Link>
+                <Link to="/me?tab=collection#ready" className="btn btn--quiet btn--block">🎁 Add them to your collection</Link>
               )}
             </section>
           )}
@@ -292,6 +320,35 @@ export function PurchasesPage() {
       )}
     </main>
   );
+}
+
+/**
+ * What one item needs from the buyer, on the item: pay for it, pay the
+ * balance after an advance, or say it arrived. Nothing when it needs nothing.
+ */
+function ItemNeed({ item, onPayMore }: { item: Item; onPayMore: () => void }) {
+  if (item.canPay) {
+    return (
+      <Link to={`/order/${item.id}`} className="itemneed itemneed--pay">
+        💳 Pay {formatMoney(item.outstandingMinor, item.currency)} →
+      </Link>
+    );
+  }
+  if (item.canPayMore) {
+    return (
+      <button type="button" className="itemneed itemneed--pay" onClick={onPayMore}>
+        💳 Pay the balance · {formatMoney(item.outstandingMinor, item.currency)} left
+      </button>
+    );
+  }
+  if (item.canConfirm) {
+    return (
+      <Link to={`/order/${item.id}`} className="itemneed itemneed--ok">
+        📬 It arrived? Tell the shop →
+      </Link>
+    );
+  }
+  return null;
 }
 
 /**
@@ -319,11 +376,23 @@ export function CartPage() {
     }
   }
 
-  useEffect(() => {
-    void api.myItems()
-      .then((result) => setItems(cartOnly(result.groups)))
-      .catch((err: unknown) => setError(err instanceof ApiRequestError ? err.message : 'Could not load your cart.'));
-  }, []);
+  const loadCart = useCallback(() => api.myItems()
+    .then((result) => setItems(cartOnly(result.groups)))
+    .catch((err: unknown) => setError(err instanceof ApiRequestError ? err.message : 'Could not load your cart.')), []);
+  useEffect(() => { void loadCart(); }, [loadCart]);
+
+  /** One more or one fewer, priced again by the server before it shows. */
+  async function setQuantity(item: Item, quantity: number) {
+    setBusy(item.id);
+    try {
+      await api.setCheckoutQuantity(item.id, quantity);
+      await loadCart();
+    } catch (err) {
+      toast(err instanceof ApiRequestError ? err.message : 'Could not change the quantity.', 'error');
+    } finally {
+      setBusy(null);
+    }
+  }
 
   // What can still be bought; an item that sold out is shown but not counted.
   const total = (items ?? []).reduce((sumMinor, { item }) => sumMinor + (item.unavailable ? 0 : item.totalMinor), 0);
@@ -384,6 +453,15 @@ export function CartPage() {
                 <p className="cartnote cartnote--gone"><Svg name="box" size={14} /> {item.unavailable}</p>
               )}
               {!item.unavailable && item.priceChange && <PriceChangeNote change={item.priceChange} currency={item.currency} />}
+              {!item.unavailable && item.maxQuantity != null && item.maxQuantity > 1 && (
+                <span className="cartqty" role="group" aria-label={`Quantity of ${item.itemName}`}>
+                  <button type="button" className="btn btn--ghost btn--sm" aria-label="One fewer"
+                    disabled={busy === item.id || item.quantity <= 1} onClick={() => void setQuantity(item, item.quantity - 1)}>−</button>
+                  <b aria-live="polite">{item.quantity}</b>
+                  <button type="button" className="btn btn--ghost btn--sm" aria-label="One more"
+                    disabled={busy === item.id || item.quantity >= item.maxQuantity} onClick={() => void setQuantity(item, item.quantity + 1)}>+</button>
+                </span>
+              )}
               {!item.unavailable && <Link to={`/order/${item.id}`} className="btn btn--sm icard__go">Checkout →</Link>}
               <span className="cartacts">
                 <button type="button" className="btn btn--ghost btn--sm" disabled={busy === item.id}
@@ -414,8 +492,24 @@ export function PayMore({ group, onClose, onPaid }: {
   const [picked, setPicked] = useState<string[]>(() => eligible.slice(0, 1).map((item) => item.id));
   const [amount, setAmount] = useState('');
   const [reference, setReference] = useState('');
+  const [screenshot, setScreenshot] = useState<string | null>(null);
+  const [shrinking, setShrinking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  /** The payment's screenshot, shrunk on this device before it is sent. */
+  async function pickShot(file: File | undefined) {
+    if (!file) return;
+    setShrinking(true);
+    setError(null);
+    try {
+      setScreenshot(await compressImage(file));
+    } catch {
+      setError('That image could not be read. A PNG or JPEG screenshot works.');
+    } finally {
+      setShrinking(false);
+    }
+  }
 
   const currency = eligible[0]?.currency ?? 'INR';
   const byId = new Map(eligible.map((item) => [item.id, item]));
@@ -437,7 +531,7 @@ export function PayMore({ group, onClose, onPaid }: {
     setBusy(true);
     setError(null);
     try {
-      await api.payMore({ orderIds: picked, amountMinor, reference: reference.trim() || undefined });
+      await api.payMore({ orderIds: picked, amountMinor, reference: reference.trim() || undefined, screenshot: screenshot ?? undefined });
       await onPaid();
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'That payment did not go through.');
@@ -477,6 +571,21 @@ export function PayMore({ group, onClose, onPaid }: {
           <span>Transaction reference (optional)</span>
           <input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="UTR / UPI ref" />
         </label>
+        {method === 'direct' && (
+          <label className="field">
+            <span>Screenshot of the payment (required)</span>
+            <input type="file" accept="image/*" required onChange={(e) => void pickShot(e.target.files?.[0])} />
+            <span className="field__hint">
+              {shrinking ? 'Compressing it…' : 'Compressed on this device before it is sent. The seller checks it before confirming.'}
+            </span>
+          </label>
+        )}
+        {screenshot && (
+          <div className="row" style={{ alignItems: 'flex-start', gap: 8 }}>
+            <img loading="lazy" decoding="async" src={screenshot} alt="Your payment screenshot" className="proof" style={{ maxWidth: 160 }} />
+            <button type="button" className="btn btn--sm btn--quiet" onClick={() => setScreenshot(null)}>Remove</button>
+          </div>
+        )}
 
         {amountMinor > 0 && selected.length > 0 && (
           <div className="alloc">
@@ -510,10 +619,14 @@ export function PayMore({ group, onClose, onPaid }: {
         )}
         {error && <ErrorNotice message={error} />}
         <button type="button" className="btn btn--lg btn--block"
-          disabled={busy || amountMinor <= 0 || selected.length === 0 || methods.size > 1}
+          disabled={busy || shrinking || amountMinor <= 0 || selected.length === 0 || methods.size > 1
+            || (method === 'direct' && !screenshot)}
           onClick={() => void confirm()}>
           {busy ? 'Paying…' : `Confirm ${amountMinor > 0 ? formatMoney(amountMinor, currency) : ''}`}
         </button>
+        {method === 'direct' && !screenshot && (
+          <span className="field__hint" style={{ marginTop: -6 }}>Add the screenshot of the payment first.</span>
+        )}
       </div>
     </Modal>
   );

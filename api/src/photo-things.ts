@@ -20,8 +20,10 @@ export interface ServerThing extends Thing {
 
 export async function thingsInPhoto(
   bytes: Uint8Array, contentType: string, raw: Raw | null, found: readonly RegionBox[] = [],
+  { vision = true }: { vision?: boolean } = {},
 ): Promise<{ things: ServerThing[]; descriptions: PhotoDescription[] | null }> {
-  const read = visionAvailable() ? await describeItems(bytes, contentType) : null;
+  // `vision: false` reads the pixels alone: no photo leaves Figmark.
+  const read = vision && visionAvailable() ? await describeItems(bytes, contentType) : null;
   const named = (read ?? []).filter((item) => (item.boxes?.length ?? 0) > 0 || item.box)
     .map((item) => ({ label: item.query || null, boxes: item.boxes?.length ? item.boxes : [item.box!], description: item }));
   const blobs: RegionBox[] = [];

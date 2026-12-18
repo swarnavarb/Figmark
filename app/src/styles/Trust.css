@@ -104,9 +104,12 @@
 
 /* ── The footer ──
    Deep ink under a hairline of the brand ramp, a soft glow behind the mark,
-   the safeguards as seals, and the links set small and quiet. */
+   the safeguards as seals, and the links set small and quiet.
+   Never a scroll anchor: a page that reloads its content while the footer is
+   on screen would otherwise stay pinned to the footer as the content grows. */
 .sitefoot {
   position: relative; isolation: isolate; overflow: hidden;
+  overflow-anchor: none;
   margin-top: auto;
   background: linear-gradient(180deg, #0B0E17 0%, #05070C 100%);
   color: var(--text-dim);

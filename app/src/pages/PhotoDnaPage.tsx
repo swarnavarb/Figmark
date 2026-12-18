@@ -1,12 +1,12 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import type { DnaSummary } from '@shared/dna';
 import { ApiRequestError, api, type PhotoBox, type PhotoSalesResponse } from '../api';
 import { BackLink } from '../components/ScrollManager';
-import { CropPic, DnaHelix, dnaHref, sequenceOf } from '../components/DnaKit';
+import { CropPic, DnaHelix, PostDna, dnaHref, sequenceOf } from '../components/DnaKit';
 import { Icon } from '../components/Icon';
-import { SalesDetails, type PhotoPoster } from '../components/PhotoSales';
-import { PageError } from '../components/ui';
+import { AddPhotoDna, SalesDetails, forgetPhotoSales, type PhotoPoster } from '../components/PhotoSales';
+import { PageError, useConfirm } from '../components/ui';
 import { formatMoney } from '../format';
 import { useSession } from '../session';
 import '../styles/PhotoDnaPage.css';
@@ -56,6 +56,9 @@ export function PhotoDnaPage() {
   const by = params.get('b') ?? '';
   const posterName = params.get('pn');
   const posterHandle = params.get('ph');
+  // The post the photo is in, when it was opened from one: staff tag its products here.
+  const postChannel = params.get('pc');
+  const postId = params.get('pi');
   const { user } = useSession();
   const poster: PhotoPoster | null = posterName && posterHandle && user?.id !== by
     ? { name: posterName, handle: posterHandle, link: params.get('pl') ?? undefined }
@@ -65,6 +68,29 @@ export function PhotoDnaPage() {
   const [error, setError] = useState<string | null>(null);
   const [ratio, setRatio] = useState<number | null>(null);
   const [lit, setLit] = useState<string | null>(null);
+  const staff = Boolean(user?.capabilities?.isAdmin);
+  const [deciding, setDeciding] = useState(false);
+  const [decideError, setDecideError] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
+  const { confirm, dialog } = useConfirm();
+
+  // Staff only: delete this photo's Product DNA for good, or bring it back.
+  async function decide(state: 'removed' | 'kept') {
+    if (state === 'removed' && !(await confirm({
+      title: 'Delete the Product DNA of this photo?', body: 'It goes from every post that shows it, for everybody.', action: 'Delete', danger: true,
+    }))) return;
+    setDeciding(true);
+    setDecideError(null);
+    try {
+      await api.decidePhotoDna(url, state);
+      forgetPhotoSales(url);
+      setReload((n) => n + 1);
+    } catch (err) {
+      setDecideError(err instanceof ApiRequestError ? err.message : 'Could not save that.');
+    } finally {
+      setDeciding(false);
+    }
+  }
 
   useEffect(() => {
     if (!url) { setError('No photo to read.'); return; }
@@ -76,10 +102,46 @@ export function PhotoDnaPage() {
       (err) => { if (live) setError(err instanceof ApiRequestError ? err.message : 'Could not read this photo.'); },
     );
     return () => { live = false; };
-  }, [url, about, by]);
+  }, [url, about, by, reload]);
 
   const title = <span className="pdnap__backtitle"><Icon name="dna" size={15} /> Product DNA</span>;
   if (error) return <main className="page"><BackLink to="/discover?lens=products" title={title} /><PageError message={error} /></main>;
+
+  // Staff only, and small: this photo's Product DNA can be deleted for good.
+  const staffLine = staff && sales && !sales.noDna && (
+    <span className="pdna-add pdnap__staff">
+      <button type="button" className="pdna-add__btn" disabled={deciding} onClick={() => void decide('removed')}>
+        <Icon name="close" size={12} /> {deciding ? 'Deleting…' : 'Delete Product DNA'}
+      </button>
+      {decideError && <span className="pdna-add__problem">{decideError}</span>}
+    </span>
+  );
+
+  // Staff only: link products to the post this photo is in, or take one off -
+  // the same picker a poster tags with, for any post.
+  const staffTools = staff && sales && postChannel && postId && (
+    <section className="pdnap__section pdnap__stafftools" aria-labelledby="pdnap-staff">
+      <h2 id="pdnap-staff" className="pdnap__h2">Products in this post <small className="pdnap__h2note">Staff</small></h2>
+      <PostDna channelId={postChannel} postId={postId} about={about} />
+    </section>
+  );
+
+  if (sales?.noDna) {
+    // No Product DNA: nothing to show anybody - only staff and the photo's
+    // poster get one small line to turn it on.
+    if (!sales.canAdd) return <Navigate to="/discover?lens=products" replace />;
+    return (
+      <main className="page pdnap">
+        <BackLink to="/discover?lens=products" title={title} />
+        <header className="pdnap__hero">
+          <div className="pdnap__photo"><img src={url} alt={sales.card ? 'A Figmark achievement card' : 'The photo'} decoding="async" /></div>
+          <div className="pdnap__herotext">
+            <AddPhotoDna url={url} tone="dark" onAdded={() => { forgetPhotoSales(url); setReload((n) => n + 1); }} />
+          </div>
+        </header>
+      </main>
+    );
+  }
 
   const things = sales ? thingsOf(sales) : [];
   const placed = things.filter((thing) => thing.box);
@@ -126,6 +188,7 @@ export function PhotoDnaPage() {
                 : things.length === 1 ? (things[0]!.dna?.name ?? capital(things[0]!.label ?? 'One thing'))
                   : `${things.length} things in this photo`}
           </h1>
+          {staffLine}
           {sales && (
             <p className="pdnap__lede">
               {things.length > 1 && `${named} of them ${named === 1 ? 'has' : 'have'} a Product DNA. `}
@@ -189,7 +252,7 @@ export function PhotoDnaPage() {
       {loose.length > 0 && (
         <section className="pdnap__section" aria-labelledby="pdnap-loose">
           <h2 id="pdnap-loose" className="pdnap__h2">
-            {rows.length > 0 ? `${loose.length} more in the photo` : `${loose.length} things in the photo`}
+            {rows.length > 0 ? `${loose.length} more in the photo` : `${loose.length} ${loose.length === 1 ? 'thing' : 'things'} in the photo`}
             <small className="pdnap__h2note">Not on Figmark yet</small>
           </h2>
           <ol className="pdnap__loose">
@@ -214,6 +277,8 @@ export function PhotoDnaPage() {
           <SalesDetails sales={sales} poster={own.length === 0 ? poster : null} by={by} />
         </section>
       )}
+      {staffTools}
+      {dialog}
     </main>
   );
 }

@@ -177,27 +177,27 @@
 }
 
 /* The podium rises once, second then first then third - the one flourish a competition earns. */
-.podium { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: var(--s2); padding-top: 6px; }
-.podium__step { display: grid; gap: 6px; margin: 0; min-width: 0; animation: podium-rise 520ms var(--ease-out) both; }
-.podium__step--1 { order: 2; }
-.podium__step--2 { order: 1; }
-.podium__step--3 { order: 3; }
-.podium__photo { position: relative; aspect-ratio: 1; border-radius: var(--r-md); overflow: hidden; border: 2px solid var(--border-strong); }
-.podium__step--1 .podium__photo { border-color: var(--warn); box-shadow: 0 8px 26px rgba(251, 191, 36, 0.35); }
-.podium__photo img { width: 100%; height: 100%; object-fit: cover; }
-.podium__medal { position: absolute; top: 4px; left: 4px; font-size: calc(22px * var(--text-scale)); filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.5)); }
-.podium__step figcaption { display: grid; gap: 1px; text-align: center; font-size: var(--t-xs); min-width: 0; }
-.podium__step figcaption strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-sm); }
-.podium__prize { color: var(--warn); font-weight: var(--w-semi); }
-.podium__block {
+.ppodium { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: var(--s2); padding-top: 6px; }
+.ppodium__step { display: grid; gap: 6px; margin: 0; min-width: 0; animation: ppodium-rise 520ms var(--ease-out) both; }
+.ppodium__step--1 { order: 2; }
+.ppodium__step--2 { order: 1; }
+.ppodium__step--3 { order: 3; }
+.ppodium__photo { position: relative; aspect-ratio: 1; border-radius: var(--r-md); overflow: hidden; border: 2px solid var(--border-strong); }
+.ppodium__step--1 .ppodium__photo { border-color: var(--warn); box-shadow: 0 8px 26px rgba(251, 191, 36, 0.35); }
+.ppodium__photo img { width: 100%; height: 100%; object-fit: cover; }
+.ppodium__medal { position: absolute; top: 4px; left: 4px; font-size: calc(22px * var(--text-scale)); filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.5)); }
+.ppodium__step figcaption { display: grid; gap: 1px; text-align: center; font-size: var(--t-xs); min-width: 0; }
+.ppodium__step figcaption strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-sm); }
+.ppodium__prize { color: var(--warn); font-weight: var(--w-semi); }
+.ppodium__block {
   display: grid; place-items: center; border-radius: var(--r-sm) var(--r-sm) 0 0;
   font: var(--w-bold) var(--t-lg)/1 var(--display); color: rgba(255, 255, 255, 0.85);
   background: linear-gradient(180deg, var(--surface-hover), var(--surface));
 }
-.podium__step--1 .podium__block { height: 54px; background: var(--grad-gold); color: #241300; }
-.podium__step--2 .podium__block { height: 38px; }
-.podium__step--3 .podium__block { height: 26px; }
-@keyframes podium-rise { from { opacity: 0; transform: translateY(28px); } }
+.ppodium__step--1 .ppodium__block { height: 54px; background: var(--grad-gold); color: #241300; }
+.ppodium__step--2 .ppodium__block { height: 38px; }
+.ppodium__step--3 .ppodium__block { height: 26px; }
+@keyframes ppodium-rise { from { opacity: 0; transform: translateY(28px); } }
 
 /* ── Guess the price ───────────────────────────────────────────────────── */
 
@@ -233,7 +233,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .pgrid__cell, .pgrid__pct, .pgrid__crown, .prate__avg, .pcontest__strip img, .pcontest__drop img,
-  .pcontest__mark, .podium__step, .pguess__result, .prate__star.is-mine {
+  .pcontest__mark, .ppodium__step, .pguess__result, .prate__star.is-mine {
     animation: fade-in 160ms ease both;
   }
   .pguess__answer { animation: fade-in 200ms ease both; }

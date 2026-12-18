@@ -281,6 +281,14 @@ function FollowingFeed() {
     }
   }, [as, filter, load]);
 
+  // Somebody was just followed: read the feed now, and once more a moment
+  // later - the follow may not have reached every server the first read can
+  // land on, and a feed still saying "quiet" after a follow reads as broken.
+  const refollowed = useCallback(() => {
+    void load();
+    window.setTimeout(() => void load(), 1500);
+  }, [load]);
+
   const reachEnd = useNearScreen(!own && next && !error ? loadMore : null);
 
   // A channel message is said to the room, never to the feed - whatever the
@@ -333,15 +341,18 @@ function FollowingFeed() {
         <FeedSkeleton />
       ) : filter === 'all' && shown.length === 0 && !next ? (
         <>
-          <EmptyState title="Your feed is quiet">
-            This is where the shops, collectors and groups you follow post their drops, unboxings and flexes.
-            Follow a few and it fills up.
-            <span className="feed__empty-go">
+          <div className="feed__start">
+            <p className="feed__starttext">
+              <strong>Nothing from people you follow yet.</strong> Follow shops, collectors and groups to see their
+              drops, unboxings and flexes first. Until then, here's what's happening across Figmark.
+            </p>
+            <span className="feed__start-go">
               <Link to="/discover" className="btn btn--sm">Find people in Discover</Link>
               <Link to="/social?view=forums" className="btn btn--quiet btn--sm">Browse forums</Link>
             </span>
-          </EmptyState>
-          <FollowSuggestions title="Start with these" onFollowed={() => void load()} />
+          </div>
+          <FollowSuggestions title="Start with these" onFollowed={refollowed} />
+          <AfterFollowing exclude={[]} empty />
         </>
       ) : shown.length === 0 ? (
         filter === 'saved' ? (
@@ -362,7 +373,7 @@ function FollowingFeed() {
         )
       ) : (
         <>
-          {starting && filter === 'all' && <FollowSuggestions title="Follow a few more" onFollowed={() => void load()} />}
+          {starting && filter === 'all' && <FollowSuggestions title="Follow a few more" onFollowed={refollowed} />}
           {entries.map((entry, index) => (
             <FeedItem key={entry.kind === 'post' ? `${as ?? 'me'}-${entry.card.post.id}` : `run-${entry.cards[0]!.post.id}`}
               entry={entry} caughtUp={index === caughtUpAt} onRemoved={remove} onReposted={repost} />
@@ -382,12 +393,18 @@ function FollowingFeed() {
 }
 
 /**
- * Under the last post from the people followed: Discover, carrying on.
+ * Under the last post from the people followed: Discover, carrying on. With
+ * nothing followed (a brand-new account), it is the feed itself, so the page
+ * is never empty.
  *
  * Only what is new to Discover is shown here - when Discover starts going
  * round again with older favourites, this stops and points there instead.
  */
-function AfterFollowing({ exclude }: { exclude: readonly PostCard[] }) {
+function AfterFollowing({ exclude, empty = false }: {
+  exclude: readonly PostCard[];
+  /** Nothing from the people followed at all: Discover is the feed, not an epilogue to it. */
+  empty?: boolean;
+}) {
   const [cards, setCards] = useState<PostCard[]>([]);
   /** Undefined before the first page; null when there is nothing more. */
   const [cursor, setCursor] = useState<string | null | undefined>(undefined);
@@ -411,10 +428,12 @@ function AfterFollowing({ exclude }: { exclude: readonly PostCard[] }) {
   const reach = useNearScreen(cursor === null ? null : pull);
   return (
     <section className="feed__after" aria-label="More from across Figmark">
-      <div className="feed__caught" role="separator">
-        <Icon name="check" size={14} /> <span>You've seen everything from people you follow</span>
-      </div>
-      {cards.length > 0 && <h2 className="feed__aftertitle">More from across Figmark</h2>}
+      {!empty && (
+        <div className="feed__caught" role="separator">
+          <Icon name="check" size={14} /> <span>You've seen everything from people you follow</span>
+        </div>
+      )}
+      {cards.length > 0 && <h2 className="feed__aftertitle">{empty ? 'Happening across Figmark' : 'More from across Figmark'}</h2>}
       {cards.map((card) => <SocialPostCard key={`after-${card.post.id}`} card={card} />)}
       {cursor !== null ? (
         <div ref={reach} className="feed__afterload"><Spinner size={14} label="Loading" /></div>
