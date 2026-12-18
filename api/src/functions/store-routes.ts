@@ -101,7 +101,7 @@ interface StoreBody {
   kind?: StoreKind;
   companyName?: string; tagline?: string; description?: string;
   logoUrl?: string | null; coverUrl?: string | null; accent?: string;
-  city?: string; country?: string; businessId?: string | null; since?: number | null;
+  address?: string; city?: string; country?: string; businessId?: string | null; since?: number | null;
   contactEmail?: string; contactPhone?: string; links?: StoreLink[];
   listedInDirectory?: boolean;
   payment?: SellerPaymentDetails | null;
@@ -250,6 +250,7 @@ function mergeStore(kind: StoreKind, account: User, input: StoreBody): Forwarder
     logoUrl: input.logoUrl === undefined ? (existing?.logoUrl ?? null) : url(input.logoUrl),
     coverUrl: input.coverUrl === undefined ? (existing?.coverUrl ?? null) : url(input.coverUrl),
     accent: (STORE_ACCENTS as readonly string[]).includes(input.accent ?? '') ? input.accent : (existing?.accent ?? (kind === 'artist' ? 'pink' : 'aqua')),
+    address: input.address === undefined ? (existing?.address ?? '') : text(input.address, 300),
     city: input.city === undefined ? (existing?.city ?? '') : text(input.city, 60),
     country: input.country === undefined ? (existing?.country ?? '') : text(input.country, 60),
     businessId: input.businessId === undefined ? (existing?.businessId ?? null) : text(input.businessId, 60) || null,
@@ -340,7 +341,7 @@ async function apply(request: HttpRequest, _context: InvocationContext) {
   if (badUpi) return error(400, 'invalid_upi', badUpi);
 
   const store = mergeStore(kind, account, input);
-  const gaps = applicationGaps(kind, store);
+  const gaps = applicationGaps(kind, store, { applying: true });
   if (gaps.length > 0) return error(400, 'incomplete', `Still needed: ${gaps.join(', ')}.`);
 
   const now = new Date().toISOString();
@@ -1559,6 +1560,7 @@ async function opsStores(request: HttpRequest, _context: InvocationContext) {
       submittedAt: store.application?.submittedAt ?? null,
       store: publicStore(owner, kind),
       businessId: store.businessId ?? null,
+      address: store.address ?? '',
       history: store.application?.history ?? [],
       team: store.team ?? [],
       payment: Boolean(store.payment),

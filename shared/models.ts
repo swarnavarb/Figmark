@@ -816,6 +816,12 @@ export interface StoreCore {
   coverUrl?: string | null;
   /** One of the app's hues, for the store page's wash. */
   accent?: string;
+  /**
+   * The registered or operating address of the business - street and area.
+   * City and country sit beside it and are what the public page shows; the
+   * full line is read by reviewers.
+   */
+  address?: string;
   city?: string;
   country?: string;
   /** GST, company or studio registration - read by operators, shown as "registered". */

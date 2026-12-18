@@ -10,6 +10,8 @@ import type { StoreDraft } from '../api';
 import { upiProblem } from '@shared/payments';
 import { formatMoney } from '../format';
 import { Icon } from './ui';
+import { PictureField } from './PageFields';
+import type { DraftUploads } from '../draft-uploads';
 import { LaneTicket, MoneyInput, OfferingCard, PlanCard, PortfolioGrid, StoreCover, StoreMark, accentStyle } from './StoreKit';
 import '../styles/StoreApplyPage.css';
 
@@ -28,11 +30,17 @@ export interface SectionProps {
   kind: StoreKind;
   draft: StoreDraft;
   set: (patch: Partial<StoreDraft>) => void;
+  /**
+   * The page's held uploads, so a logo or cover picked and never sent is
+   * deleted again. Owned by the page, not the step: the wizard drops a step
+   * long before it submits.
+   */
+  uploads?: DraftUploads;
 }
 
 /* ── The face of it ──────────────────────────────────────────────────── */
 
-export function BasicsSection({ kind, draft, set }: SectionProps) {
+export function BasicsSection({ kind, draft, set, uploads }: SectionProps) {
   return (
     <div className="sf-grid">
       <div className="stack">
@@ -57,28 +65,42 @@ export function BasicsSection({ kind, draft, set }: SectionProps) {
               : 'Your style, your tools, how long you have been at it, and how you keep a buyer in the loop.'} />
           <span className="field__hint">{(draft.description ?? '').trim().length} / 30 characters at least</span>
         </label>
-        <div className="field-row">
-          <label className="field">
-            <span>City</span>
-            <input value={draft.city ?? ''} onChange={(e) => set({ city: e.target.value })}
-              placeholder={kind === 'forwarder' ? 'Guangzhou' : 'Pune'} />
-          </label>
-          <label className="field">
-            <span>Country</span>
-            <input value={draft.country ?? ''} onChange={(e) => set({ country: e.target.value })}
-              placeholder={kind === 'forwarder' ? 'China' : 'India'} />
-          </label>
-        </div>
-        <div className="field-row">
-          <label className="field">
-            <span>Logo (image link)</span>
-            <input value={draft.logoUrl ?? ''} onChange={(e) => set({ logoUrl: e.target.value || null })} placeholder="https://…" />
-          </label>
-          <label className="field">
-            <span>Cover (image link)</span>
-            <input value={draft.coverUrl ?? ''} onChange={(e) => set({ coverUrl: e.target.value || null })} placeholder="https://…" />
-          </label>
-        </div>
+        {kind === 'forwarder' ? (
+          <div className="field" role="group" aria-label="Registered or operating address">
+            <span>Registered or operating address</span>
+            <span className="field__hint">The company's official address — as on its registration, or where it trades from. Reviewers read the full address; your page shows the city and country.</span>
+            <textarea rows={2} value={draft.address ?? ''} maxLength={300} aria-label="Street address"
+              onChange={(e) => set({ address: e.target.value })}
+              placeholder="Unit, building, street, district" />
+            <div className="field-row">
+              <label className="field">
+                <span>City</span>
+                <input value={draft.city ?? ''} maxLength={60} onChange={(e) => set({ city: e.target.value })} placeholder="Guangzhou" />
+              </label>
+              <label className="field">
+                <span>Country</span>
+                <CountrySelect value={draft.country ?? ''} onChange={(country) => set({ country })} />
+              </label>
+            </div>
+          </div>
+        ) : (
+          <div className="field-row">
+            <label className="field">
+              <span>City</span>
+              <input value={draft.city ?? ''} onChange={(e) => set({ city: e.target.value })} placeholder="Pune" />
+            </label>
+            <label className="field">
+              <span>Country</span>
+              <input value={draft.country ?? ''} onChange={(e) => set({ country: e.target.value })} placeholder="India" />
+            </label>
+          </div>
+        )}
+        <PictureField label="Logo" shape="square" uploads={uploads}
+          hint="Square works best. Compressed on your phone before it uploads."
+          value={draft.logoUrl ?? ''} onChange={(url) => set({ logoUrl: url || null })} />
+        <PictureField label="Cover" shape="wide" uploads={uploads}
+          hint="A wide picture across the top of your page."
+          value={draft.coverUrl ?? ''} onChange={(url) => set({ coverUrl: url || null })} />
         <div className="field">
           <span>Store colour</span>
           <div className="sf-swatches" role="radiogroup" aria-label="Store colour">
@@ -451,7 +473,7 @@ export function CoverSection({ draft, set }: SectionProps) {
                   onChange={(e) => update(plan.id, e.target.checked ? { premiumBasisPoints: 0, minPremiumMinor: 0 } : { premiumBasisPoints: 150, minPremiumMinor: 4_900 })} />
                 <span>Free — included on every parcel</span>
               </label>
-              {(plan.premiumBasisPoints > 0 || plan.minPremiumMinor > 0) && (
+              {plan.premiumBasisPoints > 0 || plan.minPremiumMinor > 0 ? (
               <div className="sf-cols3">
                 <label className="field"><span>Premium (% of value)</span>
                   <input inputMode="decimal" value={plan.premiumBasisPoints ? plan.premiumBasisPoints / 100 : ''}
@@ -462,6 +484,11 @@ export function CoverSection({ draft, set }: SectionProps) {
                   <MoneyInput label="Most it pays" value={plan.maxCoverMinor ?? 0} placeholder="No cap"
                     onChange={(value) => update(plan.id, { maxCoverMinor: value || null })} /></label>
               </div>
+              ) : (
+                <label className="field"><span>Pays up to</span>
+                  <MoneyInput label="Pays up to" value={plan.maxCoverMinor ?? 0} placeholder="No cap"
+                    onChange={(value) => update(plan.id, { maxCoverMinor: value || null })} />
+                  <span className="field__hint">The most free cover pays on one parcel. Leave empty for no cap.</span></label>
               )}
               <label className="field"><span>What it covers, and how to claim</span>
                 <textarea rows={3} value={plan.terms} onChange={(e) => update(plan.id, { terms: e.target.value })}

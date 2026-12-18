@@ -31,6 +31,7 @@ import {
 } from '../components/StoreForm';
 import { Timeline } from './StoreApplyPage';
 import { PageLoading } from '../components/Feedback';
+import { useDraftUploads } from '../draft-uploads';
 import '../styles/StoreConsolePage.css';
 
 /**
@@ -957,6 +958,8 @@ const SECTIONS: Record<StoreKind, { id: string; label: string; render: (props: S
 function StoreEditor({ kind, console, onSaved }: { kind: StoreKind; console: StoreConsole; onSaved: (next: StoreConsole) => void }) {
   const [section, setSection] = useState(SECTIONS[kind][0]!.id);
   const [draft, setDraft] = useState<StoreDraft>({ ...console.store });
+  /** A logo or cover picked and never saved is deleted when the editor closes. */
+  const uploads = useDraftUploads();
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -994,7 +997,7 @@ function StoreEditor({ kind, console, onSaved }: { kind: StoreKind; console: Sto
         <div className="sa-card__head"><h2>{current.label}</h2>
           {console.status === 'approved' && <span className="muted">Changes go live the moment you save.</span>}
         </div>
-        {current.render({ kind, draft, set })}
+        {current.render({ kind, draft, set, uploads })}
         {error && <ErrorNotice message={error} />}
         {console.status === 'approved' && gaps.length > 0 && <p className="faint">A live store still needs: {gaps.join(', ')}.</p>}
         <div className="sc-savebar">

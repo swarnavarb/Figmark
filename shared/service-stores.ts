@@ -288,12 +288,25 @@ export function liveOfferings(profile: Pick<ArtistProfile, 'offerings'> | null |
  * What an application must carry before an operator will read it. Said once
  * here so the wizard's "Submit" lights up exactly when the server would take it.
  */
-export function applicationGaps(kind: StoreKind, draft: Partial<StoreCore> & Partial<ForwarderProfile> & Partial<ArtistProfile>): string[] {
+export function applicationGaps(
+  kind: StoreKind,
+  draft: Partial<StoreCore> & Partial<ForwarderProfile> & Partial<ArtistProfile>,
+  /**
+   * Applying, rather than saving a store that is already live. A forwarder's
+   * registered address became required after stores were approved without
+   * one; those stores must still be able to save, so it is asked of new
+   * applications (and re-sent ones) only.
+   */
+  { applying = false }: { applying?: boolean } = {},
+): string[] {
   const gaps: string[] = [];
   if (!draft.companyName?.trim()) gaps.push('A store name');
   if ((draft.description ?? '').trim().length < 30) gaps.push('A few lines about what you do (30+ characters)');
   if (!draft.contactPhone?.trim() && !draft.contactEmail?.trim()) gaps.push('A phone or an email');
-  if (!draft.city?.trim()) gaps.push('Where you are based');
+  const company = kind === 'forwarder' && applying;
+  if (company && !draft.address?.trim()) gaps.push('Your registered or operating address');
+  if (!draft.city?.trim()) gaps.push(company ? 'The city of that address' : 'Where you are based');
+  if (company && !draft.country?.trim()) gaps.push('The country of that address');
   if (kind === 'forwarder' && (draft.lanes ?? []).filter((lane) => lane.originCity && lane.destinationCity && lane.ratePerKgMinor > 0).length === 0) {
     gaps.push('At least one lane with a rate');
   }
