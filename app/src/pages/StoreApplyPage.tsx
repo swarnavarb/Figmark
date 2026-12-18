@@ -44,7 +44,7 @@ const STEPS: Record<StoreKind, Step[]> = {
 
 function freshDraft(kind: StoreKind): StoreDraft {
   return kind === 'forwarder'
-    ? { accent: 'aqua', country: 'China', lanes: [emptyLane()], insurance: [], autoAccept: true, links: [] }
+    ? { accent: 'aqua', country: 'India', lanes: [emptyLane()], insurance: [], autoAccept: true, links: [] }
     : { accent: 'pink', country: 'India', offerings: [], portfolio: [], specialties: [], acceptingWork: true, links: [] };
 }
 
