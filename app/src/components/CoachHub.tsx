@@ -17,6 +17,7 @@ import { Icon, type IconName } from './Icon';
 import { PrimeBadge, ProBadge } from './Billing';
 import { Modal } from './ui';
 import { shopBadge, useShareSheet } from './ShareKit';
+import { jumpToShopTabs } from '../shopJump';
 
 /**
  * The shop coach's business dashboard: everything that needs the seller, in
@@ -62,30 +63,7 @@ const HOUR = 3_600_000;
 
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
-/**
- * After a tap moves the shop console to another tab, bring that tab into
- * view: the tabs sit under the coach, so without this the page changed
- * off-screen and the tap looked like it did nothing.
- */
-export function jumpToShopTabs(target?: string) {
-  const scrollTo = (el: Element) => {
-    const top = el.getBoundingClientRect().top + window.scrollY - 72;
-    window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
-  };
-  window.setTimeout(() => {
-    const tabs = document.querySelector('.selltabs');
-    if (!target) { if (tabs) scrollTo(tabs); return; }
-    // A block inside the tab loads after it opens: wait for it a little, else stop at the tabs.
-    let tries = 0;
-    const look = () => {
-      const el = document.querySelector(target);
-      if (el) return scrollTo(el);
-      if (++tries < 25) return void window.setTimeout(look, 120);
-      if (tabs) scrollTo(tabs);
-    };
-    look();
-  }, 140);
-}
+export { jumpToShopTabs };
 
 /** What needs the shop, worst first. Empty until the coach's signals are in. */
 export function useAttention(store: StoreAccess, signals: CoachSignals | null, onLeave: () => void) {

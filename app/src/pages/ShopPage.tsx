@@ -29,10 +29,7 @@ import { WaitlistDecide, type WaitlistDecision } from '../components/WaitlistDec
 import { listingRarity } from '@shared/quest';
 import { LotPhaseBadge, lotLabel } from '../components/LotName';
 import { useUndo } from '../components/Undo';
-import { INSIGHT_HOME, isInsightCategory } from './InsightsPanel';
-import { CustomersSection, DataOverviewSection, ItemsDataSection, OperationsSection, RealProfitSection } from './DataSections';
-import { ProfitCalculator } from './ProfitCalculator';
-import { SalesPanel } from './SalesPanel';
+import { INSIGHT_HOME, isInsightCategory } from '../insightHome';
 import { BackBar, scrollToTopOf } from '../components/ScrollManager';
 import { QUICK_FILL_BACK } from '../components/QuickFillPicker';
 import { RarityRibbon, XpBar } from '../components/Quest';
@@ -42,8 +39,7 @@ import { MAX_IMPORTED_DRAFTS, MAX_LISTING_DRAFTS, draftDaysLeft, draftExpiryWord
 import { pressedWith, type CardButton } from '@shared/buttons';
 import { ReceivedDialog } from '../components/ReceivedDialog';
 import { SALES_NEWS_EVENT } from '../components/Notifications';
-import { ShopCoach } from '../components/ShopCoach';
-import { jumpToShopTabs } from '../components/CoachHub';
+import { jumpToShopTabs } from '../shopJump';
 import { SerialButtons, isPackButton, nextItemButton, nextItemNumber, nextStopIsLot } from '../components/SerialButtons';
 import { playStepMovie, movieKindFor, stepTitle } from '../components/StepMovieHost';
 import { LotMoveDialog } from '../components/LotMoveDialog';
@@ -128,6 +124,14 @@ const RoutesList = lazy(() => import('./RoutesPage').then((module) => ({ default
 const ShopOffers = lazy(() => import('../components/ShopOffers').then((module) => ({ default: module.ShopOffers })));
 const LoyaltyManager = lazy(() => import('../components/LoyaltyManager').then((module) => ({ default: module.LoyaltyManager })));
 const PowerSalePanel = lazy(() => import('../components/PowerSale').then((module) => ({ default: module.PowerSalePanel })));
+const CustomersSection = lazy(() => import('./ShopData').then((module) => ({ default: module.CustomersSection })));
+const DataOverviewSection = lazy(() => import('./ShopData').then((module) => ({ default: module.DataOverviewSection })));
+const ItemsDataSection = lazy(() => import('./ShopData').then((module) => ({ default: module.ItemsDataSection })));
+const OperationsSection = lazy(() => import('./ShopData').then((module) => ({ default: module.OperationsSection })));
+const RealProfitSection = lazy(() => import('./ShopData').then((module) => ({ default: module.RealProfitSection })));
+const SalesPanel = lazy(() => import('./ShopData').then((module) => ({ default: module.SalesPanel })));
+const ShopCoach = lazy(() => import('../components/ShopCoach').then((module) => ({ default: module.ShopCoach })));
+const ProfitCalculator = lazy(() => import('./ShopData').then((module) => ({ default: module.ProfitCalculator })));
 const LotDetail = lazy(() => import('./LotsPage').then((module) => ({ default: module.LotDetail })));
 const NewLotForm = lazy(() => import('./LotsPage').then((module) => ({ default: module.NewLotForm })));
 
@@ -587,7 +591,7 @@ function ShopConsole({ store, onChanged, justOpened = false }: { store: StoreAcc
       {!coachOpen && <NeedsYou store={store} todo={data?.todo ?? null} section={active} onGo={setSection} />}
 
       {/* What needs the shop, what to do next and when, with a button into the tool for each. */}
-      {coachShown && <ShopCoach store={store} />}
+      {coachShown && <Suspense fallback={null}><ShopCoach store={store} /></Suspense>}
 
       <nav className="selltabs" role="tablist" aria-label="Shop">
         {groups.map((group) => (
@@ -640,12 +644,12 @@ function ShopConsole({ store, onChanged, justOpened = false }: { store: StoreAcc
         <div className="tab-view sellbody" key={`${store.ownerId}:${active}`}>
           {active === 'items' && <MyItems store={store} />}
           {active === 'payments' && <Orders store={store} />}
-          {active === 'overview' && <DataOverviewSection store={store} onGo={(section) => setSection(section)} />}
-          {active === 'customers' && <CustomersSection store={store} />}
-          {active === 'itemdata' && <ItemsDataSection store={store} />}
-          {active === 'operations' && <OperationsSection store={store} />}
-          {active === 'profit' && <ProGate feature="insights" ownerId={store.ownerId}><RealProfitSection store={store} /></ProGate>}
-          {active === 'calculator' && <ProGate feature="calculator" ownerId={store.ownerId}><ProfitCalculator store={store} /></ProGate>}
+          {active === 'overview' && <Later><DataOverviewSection store={store} onGo={(section) => setSection(section)} /></Later>}
+          {active === 'customers' && <Later><CustomersSection store={store} /></Later>}
+          {active === 'itemdata' && <Later><ItemsDataSection store={store} /></Later>}
+          {active === 'operations' && <Later><OperationsSection store={store} /></Later>}
+          {active === 'profit' && <ProGate feature="insights" ownerId={store.ownerId}><Later><RealProfitSection store={store} /></Later></ProGate>}
+          {active === 'calculator' && <ProGate feature="calculator" ownerId={store.ownerId}><Later><ProfitCalculator store={store} /></Later></ProGate>}
           {active === 'refunds' && <Refunds store={store} />}
           {active === 'lots' && <Lots store={store} spotlightNew={params.get('spotlight') === 'new'} />}
           {active === 'routes' && <Later><RoutesList spotlightNew={params.get('spotlight') === 'new'} /></Later>}
@@ -6136,7 +6140,7 @@ function MoneySection({ store }: { store: StoreAccess }) {
       {store.permissions.includes('admin') && <PayoutsPanel storeId={shop} />}
       {proError && <p className="faint">{proError}</p>}
       {pro && <RunningShop data={pro} />}
-      <SalesPanel shop={shop} />
+      <Later><SalesPanel shop={shop} /></Later>
     </div>
   );
 }
