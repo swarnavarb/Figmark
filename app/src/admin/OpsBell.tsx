@@ -3,6 +3,7 @@ import { admin, type OpsAlert } from './api';
 import { goOps } from './nav';
 import { timeAgo } from '../format';
 import { Icon } from '../components/Icon';
+import { SkelRows } from '../components/PageSkeletons';
 
 /**
  * The console's own notifications: alerts about the marketplace that need an
@@ -81,7 +82,7 @@ export function OpsBell() {
             <strong>Admin alerts</strong>
             {unread > 0 && <button type="button" className="opsdash__link" onClick={readAll}>Mark all read</button>}
           </div>
-          {!items ? <p className="muted opsbell__empty">Loading…</p>
+          {!items ? <SkelRows n={3} />
             : items.length === 0 ? <p className="muted opsbell__empty">Nothing yet. Alerts about Figmark that need you show up here.</p> : (
               <ul className="opsbell__list">
                 {items.map((item) => (

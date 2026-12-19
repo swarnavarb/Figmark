@@ -5,6 +5,7 @@ import { ApiRequestError, api, type VerificationStatus } from '../api';
 import { ErrorNotice } from './ui';
 import { useSession } from '../session';
 import { useToast } from './Feedback';
+import { SkelInline } from './PageSkeletons';
 
 /**
  * Where the account's email and phone checks stand, read once for the
@@ -112,7 +113,7 @@ export function PhoneNumberSettings({ status }: { status: VerificationStatus | n
     <section id="phone" className="card card--pad stack" style={{ marginTop: 18, maxWidth: 560, scrollMarginTop: 80 }}>
       <span className="card__title">Phone number</span>
       {!status ? (
-        <p className="faint" style={{ margin: 0 }}>Loading…</p>
+        <span className="stack" style={{ gap: 8 }} role="status" aria-label="Loading"><SkelInline w="70%" h={11} /><SkelInline w={150} h={34} /></span>
       ) : status.checks.phone && status.phone ? (
         <>
           <p className="faint" style={{ margin: 0 }}>

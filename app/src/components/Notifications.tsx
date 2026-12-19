@@ -9,6 +9,7 @@ import { setBadge } from '../push';
 import { isReloading, isStale, loadFresh } from '../freshness';
 import { onBellChanged } from '../live';
 import { Spinner } from './Spinner';
+import { SkelRows } from './PageSkeletons';
 
 /**
  * What happened while you were not looking.
@@ -121,6 +122,8 @@ export function Notifications() {
   const [nextBefore, setNextBefore] = useState<string | null>(null);
   const [filter, setFilter] = useState<NotificationCategory | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  // Whether the list for the chosen filter has answered yet, so "Nothing yet" is only said once it is true.
+  const [loaded, setLoaded] = useState(false);
   const [open, setOpen] = useState(false);
   const panel = useRef<HTMLDivElement | null>(null);
   const push = usePush();
@@ -178,6 +181,8 @@ export function Notifications() {
     } catch {
       // A bell that cannot load is not worth an error on somebody's screen.
       return false;
+    } finally {
+      if (asked.current === category) setLoaded(true);
     }
   }, []);
 
@@ -230,6 +235,7 @@ export function Notifications() {
     setFilter(category);
     shown.current = [];
     setRows([]);
+    setLoaded(false);
     setNextBefore(null);
     void load();
   }
@@ -340,7 +346,9 @@ export function Notifications() {
             ))}
           </div>
 
-          {rows.length === 0 ? (
+          {rows.length === 0 && !loaded ? (
+            <div className="bell__list"><SkelRows n={3} /></div>
+          ) : rows.length === 0 ? (
             <p className="faint bell__empty">
               {filter ? `No ${CATEGORY_SHORT[filter].toLowerCase()} notifications yet.` : 'Nothing yet.'}
             </p>
