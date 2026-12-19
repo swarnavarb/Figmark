@@ -354,6 +354,7 @@ async function changeParcelLots(request: HttpRequest, _context: InvocationContex
   if (!lotId && add.length === 0) return error(400, 'no_parcels', 'Pick at least one active parcel for the lot.');
   if (lotId && add.length > 0 && lot.completedAt && input?.complete !== false) return error(409, 'lot_done', 'That lot is completed. Reopen it to add parcels.');
   if (lotId && add.length > 0 && lot.arrivedAt) return error(409, 'lot_arrived', 'That lot has already arrived, so no more parcels can go in it.');
+  if (lotId && add.length > 0 && (lot.stage === 'in_transit' || lot.stage === 'customs')) return error(409, 'lot_left', 'That lot has already left, so no more parcels can go in it.');
   if (lotId && lot.arrivedAt && (input?.stage !== undefined || remove.length > 0)) return error(409, 'lot_arrived', 'That lot has arrived: its parcels are now received and weighed one by one.');
 
   const touched: ServiceRequest[] = [];
@@ -386,6 +387,15 @@ async function changeParcelLots(request: HttpRequest, _context: InvocationContex
       lot.tracking = awb ? { courier: text(input.courier, 60), awb } : null;
       awbMoved = true;
     }
+  }
+  // One step at a time: it cannot leave with a parcel the forwarder has not received, and cannot arrive before it left.
+  if (lotId && (input?.arrived === true || (input?.stage !== undefined && ['in_transit', 'customs'].includes(input.stage)))) {
+    const inside = (await repository.listServiceWork<ServiceRequest>(key, 'request', 5_000)).filter((row) => row.lotId === lot.id && requestIsOpen(row));
+    const waiting = inside.find((row) => row.billing === 'arrival' && ['booked', 'sent_in'].includes(row.status));
+    if (waiting) return error(409, 'parcel_not_received', `${waiting.customerName}'s parcel has not been marked received at your warehouse yet. Receive it, or take it out of the lot.`);
+    const left = lot.stage === 'in_transit' || lot.stage === 'customs' || (lot.updates ?? []).some((row) => row.stage === 'in_transit');
+    if (input?.arrived === true && !left) return error(409, 'not_left', 'Mark the lot in transit before it arrives.');
+    if (input?.stage === 'customs' && !left) return error(409, 'not_left', 'Mark the lot in transit before customs.');
   }
   // Moving the lot tells every customer with a parcel in it.
   let moved: LotUpdate | null = null;
