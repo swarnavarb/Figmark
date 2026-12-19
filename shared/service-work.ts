@@ -158,6 +158,36 @@ export function formOf(kind: StoreKind, form: ServiceFormField[] | null | undefi
   return [...locked, ...missing];
 }
 
+/**
+ * What booking asks. A store on its own outside form still asks here what a
+ * parcel has to say for itself: the tracking number to match the box, what is
+ * in it and whether it holds batteries (customs and the airline ask both).
+ */
+export const OUTSIDE_FORM_KEYS: Record<StoreKind, readonly ServiceFieldKey[]> = {
+  forwarder: ['awb', 'items', 'battery'],
+  artist: [],
+};
+export function bookingForm(kind: StoreKind, form: ServiceFormField[], external: boolean): ServiceFormField[] {
+  return external ? form.filter((row) => row.key && OUTSIDE_FORM_KEYS[kind].includes(row.key)) : form;
+}
+
+/** A parcel's items as one line - "2 × Nendoroid @ ₹1,500; 1 × Base" - or '' when none were given. */
+export function parcelItemsText(request: Pick<ServiceRequest, 'fields' | 'answers'>): string {
+  const items = answerFor<ItemRow[]>(request.fields, request.answers, 'items') ?? [];
+  return items.filter((row) => row.name).map((row) => `${row.qty} × ${row.name}${row.valueMinor ? ` @ ₹${(row.valueMinor / 100).toLocaleString('en-IN')}` : ''}`).join('; ');
+}
+/** What a parcel's items are worth together, in paise. */
+export function parcelItemsValueMinor(request: Pick<ServiceRequest, 'fields' | 'answers'>): number {
+  const items = answerFor<ItemRow[]>(request.fields, request.answers, 'items') ?? [];
+  return items.reduce((sum, row) => sum + (row.valueMinor || 0) * (row.qty || 0), 0);
+}
+/** The battery answer in words, or '' when the booking never said. */
+export function parcelBatteryText(request: Pick<ServiceRequest, 'fields' | 'answers'>): string {
+  const answer = answerFor<AnswerValue>(request.fields, request.answers, 'battery');
+  if (answer === null || answer === undefined || answer === '') return '';
+  return BATTERY_CHOICES[['none', 'in_device', 'loose'].indexOf(batteryContentOf(answer))] ?? '';
+}
+
 /** One line of the items list. */
 export interface ItemRow {
   name: string;

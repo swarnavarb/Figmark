@@ -4,7 +4,7 @@ import type { ArtistProfile, BatteryRule, ForwarderProfile, FreightLane, Post, S
 import { STORE_KINDS, isLive, laneLabel, liveOfferings, livePlans, rightsIn, storeOf, insuranceQuote, type StoreKind } from '../../../shared/service-stores.js';
 import {
   ARRIVAL_MOVES, CHANNEL_MAX_CHARS, REQUEST_MOVES, answerFor, batteryContentOf, batteryFits, batteryRuleOf,
-  billFor, checkAnswers, coverOwedMinor, estimate, followId, formOf, latestExpiry, planIsFree, quoteIsExpired, quoteIsUsable,
+  billFor, bookingForm, checkAnswers, coverOwedMinor, estimate, followId, formOf, latestExpiry, planIsFree, quoteIsExpired, quoteIsUsable,
   quoteNumber, readWarehouses, requestActions, addressLine, deliveryOf, needsDelivery, withDelivery, requestDueMinor, requestIsOpen, requestNumber, parcelLotNumber, PARCEL_AUTO_DELIVER_DAYS, REVIEW_REVEAL_DAYS, lotStageLabel, LOT_STAGES, statusLabel, storeKey, warehousesOf,
   type ChannelMessage, type CustomQuote, type Dimensions, type ItemRow, type LotParcel, type LotStage, type LotTrack, type LotUpdate, type ParcelLot, type ParcelLotView, type RequestAction, type ServiceRequest, type StoreFollow,
 } from '../../../shared/service-work.js';
@@ -143,9 +143,8 @@ async function submitRequest(request: HttpRequest, _context: InvocationContext) 
   let coverDue: ServiceRequest['coverDue'] = null;
   let quote: CustomQuote | null = null;
   // Even on the store's own form, a forwarder still needs the tracking number here: it is how the box is matched.
-  const form = external
-    ? (kind === 'forwarder' ? formOf(kind, store.requestForm).filter((row) => row.key === 'awb') : [])
-    : formOf(kind, store.requestForm);
+  // Even on the store's own form, a forwarder still needs the tracking number, the items and the batteries here.
+  const form = bookingForm(kind, formOf(kind, store.requestForm), external);
   const { answers, gaps } = checkAnswers(form, input.answers);
   if (gaps.length > 0) return error(400, 'incomplete', `Still needed: ${gaps.join(', ')}.`);
 
