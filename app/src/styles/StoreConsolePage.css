@@ -166,15 +166,13 @@
 .sc-req__pick { display: grid; place-items: center; padding: 0 4px 0 10px; cursor: pointer; }
 .sc-req__pick input { width: 20px; height: 20px; accent-color: var(--sk, var(--accent)); }
 .sc-req__lot { display: inline-flex; align-items: center; gap: 5px; margin: 0 14px 10px; color: var(--text-dim); font-size: var(--t-xs); }
-.sc-pickbar { position: sticky; top: calc(var(--header-h, 56px) + 8px); z-index: 5; display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--sk, var(--border)); border-radius: var(--r-lg); background: var(--surface-2); box-shadow: var(--shadow); }
+.sc-pickbar { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--sk, var(--border)); border-radius: var(--r-lg); background: var(--surface-2); box-shadow: var(--shadow); }
 .sc-pickbar__acts { display: flex; gap: 8px; }
 .sc-lotparcels { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .sc-lotparcels li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-md); font-size: var(--t-sm); }
 
 .sc-working { display: flex; align-items: center; gap: 10px; margin: 18px 0; color: var(--text-dim); font-size: var(--t-sm); }
-.sc-addlot { justify-self: start; gap: 8px; }
 .sc-pickhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border: 1px dashed var(--sk, var(--border)); border-radius: var(--r-lg); background: var(--sk-soft, var(--surface)); font-size: var(--t-sm); }
-.sc-pickhead__acts { display: flex; gap: 6px; }
 .sc-req__pick { animation: sc-pop 0.18s ease-out both; }
 @keyframes sc-pop { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .sc-req__pick { animation: none; } }
@@ -208,3 +206,8 @@
 .sc-lotcard__toggle { display: inline-flex; align-items: center; gap: 6px; justify-self: start; padding: 0; border: 0; background: none; color: var(--text-dim); font: inherit; font-size: var(--t-xs); cursor: pointer; }
 .sc-lotlog { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: var(--t-xs); }
 .sc-lotlog li { display: flex; justify-content: space-between; gap: 8px; }
+.sc-subrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.sc-subrow .sc-sub { margin: 0; }
+.sc-lotpanel { display: grid; gap: 10px; animation: sc-drop 0.18s ease-out both; }
+@keyframes sc-drop { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .sc-lotpanel { animation: none; } }
