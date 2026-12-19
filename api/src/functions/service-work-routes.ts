@@ -336,6 +336,7 @@ async function changeParcelLots(request: HttpRequest, _context: InvocationContex
   const now = new Date().toISOString();
   const lotId = request.params.lotId ?? '';
   let lot: ParcelLot;
+  let awbMoved = false;
   if (lotId) {
     const existing = await repository.getServiceWork<ParcelLot>(key, lotId);
     if (!existing || existing.type !== 'parcel_lot') return error(404, 'not_found', 'No such lot.');
@@ -377,6 +378,7 @@ async function changeParcelLots(request: HttpRequest, _context: InvocationContex
     if (input?.courier !== undefined || input?.awb !== undefined) {
       const awb = text(input.awb, 60);
       lot.tracking = awb ? { courier: text(input.courier, 60), awb } : null;
+      awbMoved = true;
     }
   }
   // Moving the lot tells every customer with a parcel in it.
@@ -393,9 +395,23 @@ async function changeParcelLots(request: HttpRequest, _context: InvocationContex
   }
   lot.updatedAt = now;
   await repository.saveServiceWork(lot);
+  if (awbMoved && lot.tracking) {
+    const riding = (await repository.listServiceWork<ServiceRequest>(key, 'request', 5_000)).filter((row) => row.lotId === lot.id && requestIsOpen(row));
+    for (const rider of riding) {
+      rider.history = [...rider.history, { at: now, by: user.id, byName: found.store.companyName, note: `Lot AWB ${[lot.tracking.courier, lot.tracking.awb].filter(Boolean).join(' ')} · ${lot.name}`, status: rider.status }].slice(-80);
+      rider.updatedAt = now;
+      await repository.saveServiceWork(rider);
+    }
+  }
   if (moved) {
     const riders = (await repository.listServiceWork<ServiceRequest>(key, 'request', 5_000)).filter((row) => row.lotId === lot.id && requestIsOpen(row) && row.customerId);
     const label = lotStageLabel(lot);
+    // The same move goes on each parcel's own timeline, so there is one tracking trail to follow.
+    for (const rider of riders) {
+      rider.history = [...rider.history, { at: now, by: user.id, byName: found.store.companyName, note: `${label} · ${lot.name}`, status: rider.status }].slice(-80);
+      rider.updatedAt = now;
+      await repository.saveServiceWork(rider);
+    }
     await notify(repository, [...new Set(riders.map((row) => row.customerId as string))], {
       kind: 'service_store', title: `${found.store.companyName}: ${label}`,
       body: `Your parcel is in ${lot.name}${lot.tracking ? ` · ${[lot.tracking.courier, lot.tracking.awb].filter(Boolean).join(' ')}` : ''}.`,
