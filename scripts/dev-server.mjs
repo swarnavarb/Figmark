@@ -142,7 +142,7 @@ const {
 } = await import(new URL('store-routes.js', apiRoot));
 const {
   submitRequestRoute, channelRoute, channelPostRoute, channelDeleteRoute, followStoreRoute, myRequestsRoute, assignedRequestsRoute,
-  requestRoute, requestActRoute, storeRequestsRoute, paymentLinkRoute,
+  requestRoute, requestActRoute, storeRequestsRoute, paymentLinkRoute, parcelLotsRoute, parcelLotsChangeRoute,
   askQuoteRoute, myQuotesRoute, storeQuotesRoute, quoteRoute, quoteActRoute,
 } = await import(new URL('service-work-routes.js', apiRoot));
 const {
@@ -634,6 +634,9 @@ const routes = [
   ['GET', '/api/service-quotes/:kind/:ownerId/:id', quoteRoute],
   ['POST', '/api/service-quotes/:kind/:ownerId/:id/act', quoteActRoute],
   ['POST', '/api/service-stores/:kind/:ownerId/links', paymentLinkRoute],
+  ['GET', '/api/service-stores/:kind/:ownerId/parcel-lots', parcelLotsRoute],
+  ['POST', '/api/service-stores/:kind/:ownerId/parcel-lots', parcelLotsChangeRoute],
+  ['POST', '/api/service-stores/:kind/:ownerId/parcel-lots/:lotId', parcelLotsChangeRoute],
   ['GET', '/api/lots/:id/forwarders', lotForwarderOptionsRoute],
   ['POST', '/api/lots/:id/forwarder-store', bookForwarderRoute],
   ['GET', '/api/orders/:id/services', orderServicesRoute],

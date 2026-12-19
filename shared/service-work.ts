@@ -737,6 +737,8 @@ export interface ServiceRequest {
   coverPayment?: RequestPayment | null;
   /** The customer's parcel on its way to the origin warehouse. */
   inbound?: { courier: string; awb: string; at: string } | null;
+  /** The forwarder's own lot this parcel was put in, if any. */
+  lotId?: string | null;
   /** The tracking number was already on another request at this store: kept, but flagged to both sides. */
   awbRepeat?: { numbers: string[]; at: string } | null;
   /** Weighed at the destination: what is owed, and the photo of the scale. */
@@ -1033,7 +1035,50 @@ export function quoteNumber(): string {
   return requestNumber('forwarder').replace(/^FR-/, 'QT-');
 }
 
-export type ServiceWorkDoc = ServiceRequest | ChannelMessage | StoreFollow | CustomQuote;
+/**
+ * A forwarder's own lot: active parcels it chose to fly together.
+ *
+ * Which parcels are in it is read from each request's `lotId`, so a parcel is
+ * in at most one lot. It is active until marked completed, or until every
+ * parcel in it is finished.
+ */
+export interface ParcelLot {
+  id: string;
+  type: 'parcel_lot';
+  /** Partition key: `forwarder:ownerId`. */
+  storeId: string;
+  ownerId: string;
+  number: string;
+  name: string;
+  /** Set by hand; a lot whose parcels are all finished counts as completed without it. */
+  completedAt: string | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function parcelLotNumber(): string {
+  return requestNumber('forwarder').replace(/^FR-/, 'LT-');
+}
+
+/** One parcel as a lot lists it. */
+export interface LotParcel {
+  id: string;
+  customerName: string;
+  awb: string;
+  status: RequestStatus;
+  open: boolean;
+  weightKg: number | null;
+}
+
+export interface ParcelLotView {
+  lot: ParcelLot;
+  completed: boolean;
+  parcels: LotParcel[];
+  weightKg: number;
+}
+
+export type ServiceWorkDoc = ServiceRequest | ChannelMessage | StoreFollow | CustomQuote | ParcelLot;
 
 export const CHANNEL_MAX_CHARS = 1000;
 export const followId = (userId: string) => `follow:${userId}`;
