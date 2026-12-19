@@ -17,6 +17,9 @@ export const loaders = {
   listing: () => import('./pages/ListingPage'),
   sell: () => import('./pages/SellPage'),
   shop: () => import('./pages/ShopPage'),
+  // The shop console's own lazy parts (ShopPage.tsx imports the same modules).
+  shopCoach: () => import('./components/ShopCoach'),
+  shopData: () => import('./pages/ShopData'),
   lotBoard: () => import('./pages/LotBoardPage'),
   routes: () => import('./pages/RoutesPage'),
   routeStudio: () => import('./pages/RouteStudioPage'),
@@ -125,11 +128,38 @@ export function warmPage(path: string, search = ''): void {
   // An order's two reads leave with its code, on the first screen and on every
   // tap of an order card: the screen used to wait for the chunk, then ask.
   if (found[1] === 'order') warmOrderReads(path);
+  // The Sell tab: the coach panel and the figures strip are what it draws first,
+  // and each used to start only once the page had drawn. They leave with its code.
+  if (found[1] === 'shop') warmShopConsole();
   booted = true;
 }
 
 /** Whether the first screen's warm-up (main.tsx) has run. */
 let booted = false;
+
+/**
+ * What the shop console draws first, started beside its own code: the coach
+ * panel's chunk, and the figures read (the shop's id comes from the startup
+ * answer for /me/stores, so this costs no request of its own).
+ */
+function warmShopConsole(): void {
+  void loaders.shopCoach().catch(() => undefined);
+  void api.stores()
+    .then((result) => {
+      const own = result.stores.find((entry) => entry.isOwner);
+      if (own) warmReads([() => api.sellDashboard(own.ownerId)]);
+    })
+    .catch(() => undefined);
+}
+
+/** Fetch the console's other screens once the phone is idle, so opening Insights or Sales draws at once. */
+export function warmShopScreensWhenIdle(): void {
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+  if (connection?.saveData) return;
+  const idle = (run: () => void) =>
+    typeof window.requestIdleCallback === 'function' ? window.requestIdleCallback(run, { timeout: 5000 }) : window.setTimeout(run, 2000);
+  idle(() => void loaders.shopData().catch(() => undefined));
+}
 
 /** What ListingPage asks for as it opens, with the same arguments, so its request rides this one. */
 function warmListingRead(path: string, search: string): void {
