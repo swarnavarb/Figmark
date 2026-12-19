@@ -196,7 +196,7 @@ const {
 const { exportMineRoute, clientErrorRoute } = await import(new URL('account-routes.js', apiRoot));
 const {
   addressesRoute, oneAddressRoute, defaultAddressRoute, orderShipToRoute, shopPlacesRoute, opsPlacesRoute, addressCheckRoute,
-  addressAskRoute, shipToRequestRoute, shipToDecideRoute,
+  addressAskRoute, shipToRequestRoute, shipToDecideRoute, pinPlaceRoute,
 } = await import(new URL('shipping-routes.js', apiRoot));
 const { bootstrapRoute } = await import(new URL('bootstrap-routes.js', apiRoot));
 
@@ -467,6 +467,7 @@ const routes = [
   ['POST', '/api/ops/users/:id/behaviour-review', adminBehaviourReviewRoute],
   ['GET', '/api/pricing', pricingRoute],
   ['GET', '/api/me/fees', myFeesRoute],
+  ['GET', '/api/places/pin/:pin', pinPlaceRoute],
   ['GET', '/api/me/addresses', addressesRoute],
   ['POST', '/api/me/addresses', addressesRoute],
   ['PUT', '/api/me/addresses/:addressId', oneAddressRoute],

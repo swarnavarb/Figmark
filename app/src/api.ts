@@ -3292,6 +3292,15 @@ export interface OpsStoreRow {
 
 /* ── Shipping details ─────────────────────────────────────────────────── */
 
+/** What a PIN code says about a place (see the pin-place route). */
+export interface PinPlace {
+  pincode: string;
+  state: string | null;
+  city: string | null;
+  localities: string[];
+  source: 'post' | 'prefix';
+}
+
 export interface AddressBook {
   addresses: ShippingAddress[];
   max: number;
@@ -3384,6 +3393,7 @@ export function announceFollow(key: string, following: boolean): void {
 export const api = {
   /* Shipping details */
   addresses: () => request<AddressBook>('/me/addresses'),
+  pinPlace: (pin: string) => request<PinPlace>(`/places/pin/${encodeURIComponent(pin)}`),
   addAddress: (body: AddressInput) => post<AddressBook & { address: ShippingAddress }>('/me/addresses', body),
   editAddress: (id: string, body: AddressInput) => put<AddressBook>(`/me/addresses/${encodeURIComponent(id)}`, body),
   removeAddress: (id: string) => request<AddressBook>(`/me/addresses/${encodeURIComponent(id)}`, { method: 'DELETE' }),

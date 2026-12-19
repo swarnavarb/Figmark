@@ -5,7 +5,7 @@ import { isStopped } from '../../../shared/orders.js';
 import { GONE_STATUSES } from '../../../shared/customers.js';
 import {
   ADDRESS_ASK_GAP_MS, MAX_ADDRESSES, TOGETHER_OFFER_KINDS, addressAskOpensAt, cleanAddress, defaultAddress, orderPlaces, shipToFrom, shortPlace,
-  withOneDefault, type ShippingAddress,
+  withOneDefault, INDIAN_STATES, stateForPin, type ShippingAddress,
 } from '../../../shared/shipping.js';
 import { messageFromShop, messageToShop } from './message-routes.js';
 import { getAuthService } from '../auth/index.js';
@@ -402,6 +402,65 @@ async function opsPlaces(request: HttpRequest, _context: InvocationContext) {
   return json(200, { days, shops, ...orderPlaces(orders, 15) });
 }
 
+/* ── What a PIN code says: state, city and the post offices in it ───────── */
+
+export interface PinPlace {
+  pincode: string;
+  state: string | null;
+  city: string | null;
+  /** Delivery post offices under the PIN, a good list of localities to pick from. */
+  localities: string[];
+  /** 'post' when India Post answered; 'prefix' when only the first digits could be read. */
+  source: 'post' | 'prefix';
+}
+
+const squash = (value: string) => value.toLowerCase().replace(/&/g, 'and').replace(/[^a-z]/g, '');
+/** India Post's state, written the way the address form lists it. */
+function stateNamed(raw: unknown): string | null {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  const want = squash(raw);
+  return INDIAN_STATES.find((state) => squash(state) === want) ?? null;
+}
+
+/** India Post's answer read into a place, or null when it found nothing. */
+export function placeFromPost(pincode: string, answer: unknown): PinPlace | null {
+  const first = Array.isArray(answer) ? answer[0] as { Status?: string; PostOffice?: unknown } | undefined : undefined;
+  if (!first || first.Status !== 'Success' || !Array.isArray(first.PostOffice) || first.PostOffice.length === 0) return null;
+  const offices = first.PostOffice as { Name?: unknown; District?: unknown; State?: unknown; DeliveryStatus?: unknown; BranchType?: unknown }[];
+  const named = (value: unknown) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '');
+  const delivering = offices.filter((office) => named(office.DeliveryStatus) !== 'Non-Delivery');
+  const localities = [...new Set((delivering.length ? delivering : offices).map((office) => named(office.Name)).filter(Boolean))].slice(0, 40);
+  // A head post office is named for its town (Serampore, not the Hooghly district); otherwise the district is the city (Mumbai, Kolkata).
+  const head = offices.find((office) => named(office.BranchType) === 'Head Post Office');
+  const city = named(head?.Name) || named(offices[0]?.District) || null;
+  return { pincode, state: stateNamed(offices[0]?.State) ?? stateForPin(pincode), city, localities, source: 'post' };
+}
+
+const pinCache = new Map<string, PinPlace>();
+const PIN_CACHE_MAX = 5000;
+
+async function pinPlace(request: HttpRequest, _context: InvocationContext) {
+  await (await getAuthService()).requireAuth(request);
+  const pincode = String(request.params.pin ?? '');
+  if (!/^[1-9]\d{5}$/.test(pincode)) return error(400, 'bad_pin', 'A PIN code is six digits.');
+  const known = pinCache.get(pincode);
+  if (known) return json(200, known);
+  const guess: PinPlace = { pincode, state: stateForPin(pincode), city: null, localities: [], source: 'prefix' };
+  try {
+    const response = await fetch(`https://api.postalpincode.in/pincode/${pincode}`, { signal: AbortSignal.timeout(4000) });
+    if (!response.ok) return json(200, guess);
+    const place = placeFromPost(pincode, await response.json());
+    if (!place) return json(200, guess);
+    if (pinCache.size >= PIN_CACHE_MAX) pinCache.delete(pinCache.keys().next().value!);
+    pinCache.set(pincode, place);
+    return json(200, place);
+  } catch {
+    // India Post slow or down: the state still comes from the PIN's first digits.
+    return json(200, guess);
+  }
+}
+
+export const pinPlaceRoute = handler(pinPlace);
 export const addressesRoute = handler(addresses);
 export const oneAddressRoute = handler(oneAddress);
 export const defaultAddressRoute = handler(makeDefault);
@@ -414,6 +473,7 @@ export const shipToDecideRoute = handler(shipToDecide);
 export const opsPlacesRoute = handler(opsPlaces);
 
 const anon = { authLevel: 'anonymous' } as const;
+app.http('pin-place', { ...anon, methods: ['GET'], route: 'places/pin/{pin}', handler: pinPlaceRoute });
 app.http('me-addresses', { ...anon, methods: ['GET', 'POST'], route: 'me/addresses', handler: addressesRoute });
 app.http('me-address', { ...anon, methods: ['PUT', 'DELETE'], route: 'me/addresses/{addressId}', handler: oneAddressRoute });
 app.http('me-address-default', { ...anon, methods: ['POST'], route: 'me/addresses/{addressId}/default', handler: defaultAddressRoute });
