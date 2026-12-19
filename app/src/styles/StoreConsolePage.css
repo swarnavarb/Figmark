@@ -232,12 +232,12 @@
 .sc-tagbar button i { width: 8px; height: 8px; border-radius: 50%; background: var(--pt, var(--text-faint)); }
 .sc-tagbar button.is-on { border-color: var(--pt, var(--accent)); color: var(--text); background: var(--surface-2); }
 .sc-export { align-items: center; gap: 8px; }
-.sc-req__awbline { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 0 14px 12px; }
-.sc-req__tag { display: inline-flex; align-items: center; gap: 6px; font-size: var(--t-xs); font-weight: var(--w-semi); color: var(--pt); }
+.sc-req__awbline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 14px 12px; }
+.sc-req__tag { display: inline-flex; flex: 0 1 auto; max-width: 8.5em; align-items: center; gap: 6px; line-height: 1.2; font-size: var(--t-xs); font-weight: var(--w-semi); color: var(--pt); }
 .sc-req__tag i { width: 8px; height: 8px; border-radius: 50%; background: var(--pt); }
-.sc-req__awb { font-size: var(--t-md); color: var(--text-dim); }
-.sc-req__awb b { font-size: var(--t-lg, 18px); letter-spacing: 0.02em; color: var(--text); }
-.sc-req__recv { margin-left: auto; }
+.sc-req__awb { flex: 1 1 0; min-width: 0; font-size: var(--t-xs); line-height: 1.15; color: var(--text-dim); overflow-wrap: anywhere; }
+.sc-req__awb b { display: block; font-size: var(--t-lg, 18px); letter-spacing: 0.02em; color: var(--text); }
+.sc-req__recv { flex: none; margin-left: auto; }
 .sc-req__err { flex-basis: 100%; color: var(--danger-text); font-size: var(--t-xs); }
 /* The stage line belongs to the card: one box, with the stage colour down its edge. */
 .sc-req[class*="pt-"] { border-top: 1px solid var(--border); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); background: var(--surface); overflow: hidden; }
