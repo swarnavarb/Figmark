@@ -302,3 +302,4 @@
   .sc-req.is-flash { animation: sc-flash-still 2.4s linear both; }
   @keyframes sc-flash-still { 0%, 70% { box-shadow: 0 0 0 3px var(--pt, var(--accent)); } 100% { box-shadow: 0 0 0 0 transparent; } }
 }
+.sc-req__pick.is-locked { color: var(--text-faint); cursor: not-allowed; }
