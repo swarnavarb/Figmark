@@ -5,8 +5,8 @@ import { STORE_KINDS, isLive, laneLabel, liveOfferings, livePlans, rightsIn, sto
 import {
   ARRIVAL_MOVES, CHANNEL_MAX_CHARS, REQUEST_MOVES, answerFor, batteryContentOf, batteryFits, batteryRuleOf,
   billFor, checkAnswers, coverOwedMinor, estimate, followId, formOf, latestExpiry, planIsFree, quoteIsExpired, quoteIsUsable,
-  quoteNumber, readWarehouses, requestActions, addressLine, deliveryOf, needsDelivery, withDelivery, requestDueMinor, requestIsOpen, requestNumber, parcelLotNumber, statusLabel, storeKey, warehousesOf,
-  type ChannelMessage, type CustomQuote, type Dimensions, type ItemRow, type LotParcel, type ParcelLot, type ParcelLotView, type RequestAction, type ServiceRequest, type StoreFollow,
+  quoteNumber, readWarehouses, requestActions, addressLine, deliveryOf, needsDelivery, withDelivery, requestDueMinor, requestIsOpen, requestNumber, parcelLotNumber, lotStageLabel, LOT_STAGES, statusLabel, storeKey, warehousesOf,
+  type ChannelMessage, type CustomQuote, type Dimensions, type ItemRow, type LotParcel, type LotStage, type LotTrack, type LotUpdate, type ParcelLot, type ParcelLotView, type RequestAction, type ServiceRequest, type StoreFollow,
 } from '../../../shared/service-work.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
@@ -331,7 +331,7 @@ async function changeParcelLots(request: HttpRequest, _context: InvocationContex
   if (found.refusal) return found.refusal;
   if (found.kind !== 'forwarder') return error(404, 'not_found', 'Only freight forwarders have parcel lots.');
   const { repository, key, owner, user } = found;
-  const input = await body<{ name?: string; add?: unknown; remove?: unknown; complete?: boolean }>(request);
+  const input = await body<{ name?: string; add?: unknown; remove?: unknown; complete?: boolean; stage?: string; text?: string; courier?: string; awb?: string }>(request);
   const ids = (value: unknown) => (Array.isArray(value) ? [...new Set(value.filter((row): row is string => typeof row === 'string'))].slice(0, 200) : []);
   const now = new Date().toISOString();
   const lotId = request.params.lotId ?? '';
@@ -374,9 +374,34 @@ async function changeParcelLots(request: HttpRequest, _context: InvocationContex
     if (name) lot.name = name;
     if (input?.complete === true) lot.completedAt = lot.completedAt ?? now;
     if (input?.complete === false) lot.completedAt = null;
+    if (input?.courier !== undefined || input?.awb !== undefined) {
+      const awb = text(input.awb, 60);
+      lot.tracking = awb ? { courier: text(input.courier, 60), awb } : null;
+    }
+  }
+  // Moving the lot tells every customer with a parcel in it.
+  let moved: LotUpdate | null = null;
+  if (lotId && input?.stage !== undefined) {
+    if (!(LOT_STAGES as readonly string[]).includes(input.stage)) return error(400, 'bad_stage', 'Pick one of the stages.');
+    const stage = input.stage as LotStage;
+    const words = text(input.text, 140);
+    if (stage === 'custom' && !words) return error(400, 'no_text', 'Write the update for your customers.');
+    moved = { at: now, stage, text: stage === 'custom' ? words : '' };
+    lot.stage = stage;
+    lot.stageText = moved.text;
+    lot.updates = [...(lot.updates ?? []), moved].slice(-40);
   }
   lot.updatedAt = now;
   await repository.saveServiceWork(lot);
+  if (moved) {
+    const riders = (await repository.listServiceWork<ServiceRequest>(key, 'request', 5_000)).filter((row) => row.lotId === lot.id && requestIsOpen(row) && row.customerId);
+    const label = lotStageLabel(lot);
+    await notify(repository, [...new Set(riders.map((row) => row.customerId as string))], {
+      kind: 'service_store', title: `${found.store.companyName}: ${label}`,
+      body: `Your parcel is in ${lot.name}${lot.tracking ? ` · ${[lot.tracking.courier, lot.tracking.awb].filter(Boolean).join(' ')}` : ''}.`,
+      link: `/services/mine`,
+    });
+  }
   for (const parcel of touched) await repository.saveServiceWork(parcel);
   const [lots, requests] = await Promise.all([
     repository.listServiceWork<ParcelLot>(key, 'parcel_lot'),
@@ -445,8 +470,14 @@ async function requestFor(request: HttpRequest) {
 async function getRequest(request: HttpRequest, _context: InvocationContext) {
   const found = await requestFor(request);
   if (found.refusal) return found.refusal;
+  // Where the lot this parcel rides in has got to, for either side to follow.
+  const ridden = found.doc.lotId ? await found.repository.getServiceWork<ParcelLot>(found.doc.storeId, found.doc.lotId) : null;
+  const lot: LotTrack | null = ridden && ridden.type === 'parcel_lot' ? {
+    name: ridden.name, stage: ridden.stage ?? 'packing', label: lotStageLabel(ridden), tracking: ridden.tracking ?? null, updates: ridden.updates ?? [],
+  } : null;
   return json(200, {
     ...requestView(found.doc, found.side, found.store, found.kind),
+    lot,
     store: { name: found.store.companyName, slug: found.store.directorySlug, accent: found.store.accent ?? null, logoUrl: found.store.logoUrl ?? null },
     team: found.side === 'store' ? teamOf(found.owner, found.kind) : [],
   });
