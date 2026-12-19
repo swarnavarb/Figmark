@@ -91,6 +91,11 @@ export function StoreConsolePage() {
     setParcelLots(own.lots);
   }, [kind, ownerId]);
 
+  // Weights and stages change on the Parcels tab; the lots are read again whenever they are opened.
+  useEffect(() => {
+    if (tab === 'work' && kind === 'forwarder' && user) void api.parcelLots(ownerId).then((own) => setParcelLots(own.lots)).catch(() => undefined);
+  }, [tab, kind, ownerId, user]);
+
   useEffect(() => {
     if (user) void load();
   }, [load, user]);
@@ -470,6 +475,10 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
   kind: StoreKind; as: string | null; ownerId: string; lots: ParcelLotView[]; onReload: () => Promise<void>; rows: RequestRow[]; team: TeamRow[]; focus: string | null; startLinking: boolean; onChanged: (row: RequestRow) => void;
 }) {
   const [open, setOpen] = useState<string | null>(focus);
+  // Arriving from a lot: bring that parcel into view.
+  useEffect(() => {
+    if (focus) document.getElementById(`r_${focus}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [focus, rows.length]);
   const [filter, setFilter] = useState<'all' | 'mine'>('all');
   const [linking, setLinking] = useState(startLinking);
   const { user } = useSession();
@@ -480,7 +489,10 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
     && (!needle || awbOf(row.request).toLowerCase().replace(/\s+/g, '').includes(needle) || row.request.number.toLowerCase().includes(needle)));
   // A forwarder's parcels are either still moving or done; only the moving ones can go in a lot.
   const forwarder = kind === 'forwarder';
-  const [view, setView] = useState<'active' | 'completed'>('active');
+  const [view, setView] = useState<'active' | 'completed'>(() => {
+    const target = rows.find((row) => row.request.id === focus);
+    return target && !requestIsOpen(target.request) ? 'completed' : 'active';
+  });
   const [picked, setPicked] = useState<string[]>([]);
   // Nothing has a tick box until "Add to a lot" is pressed.
   const [picking, setPicking] = useState(false);
@@ -550,7 +562,7 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
             </div>
           )}
           {group.rows.map((row) => (
-            <div key={row.request.id} className={`sc-req${open === row.request.id ? ' is-open' : ''}`}>
+            <div key={row.request.id} id={`r_${row.request.id}`} className={`sc-req${open === row.request.id ? ' is-open' : ''}`}>
               <div className="sc-req__line">
                 {forwarder && picking && requestIsOpen(row.request) && (
                   <label className="sc-req__pick">
@@ -912,7 +924,7 @@ function LotCard({ ownerId, entry, onChanged }: { ownerId: string; entry: Parcel
       <header className="sc-lotcard__head">
         <span className="sc-lotcard__title">
           <b>{lot.name}</b>
-          <span className="faint">{lot.number} · {entry.parcels.length} {entry.parcels.length === 1 ? 'parcel' : 'parcels'} · {formatWeight(Math.round(entry.weightKg * 1000))}</span>
+          <span className="faint">{lot.number} · {entry.parcels.length} {entry.parcels.length === 1 ? 'parcel' : 'parcels'} · {entry.weighed > 0 ? `${formatWeight(Math.round(entry.weightKg * 1000))} weighed${entry.weighed < entry.parcels.length ? ` (${entry.weighed} of ${entry.parcels.length})` : ''}` : 'not weighed yet'}</span>
         </span>
         <span className={`sc-lotcard__chip${entry.completed ? ' is-done' : ''}`}>{entry.completed ? 'Completed' : arrived ? 'Arrived in India' : lotStageLabel(lot)}</span>
       </header>
@@ -979,8 +991,10 @@ function LotCard({ ownerId, entry, onChanged }: { ownerId: string; entry: Parcel
             <ul className="sc-lotparcels">
               {entry.parcels.map((row) => (
                 <li key={row.id}>
-                  <span><b>{row.customerName}</b>{row.awb && <span className="faint"> · AWB {row.awb}</span>}</span>
-                  <span className="faint">{row.open ? row.status.replace('_', ' ') : 'finished'}</span>
+                  <Link className="sc-lotparcels__go" to={`?tab=requests&r=${row.id}`}>
+                    <span><b>{row.customerName}</b>{row.awb && <span className="faint"> · AWB {row.awb}</span>}</span>
+                    <span className="faint">{row.weightKg !== null ? <b>{row.weightKg} kg</b> : 'to weigh'} · {row.open ? row.status.replace('_', ' ') : 'finished'}</span>
+                  </Link>
                   {!entry.completed && !arrived && (
                     <button type="button" className="btn btn--ghost btn--sm" disabled={working} onClick={() => void run(`out:${row.id}`, { remove: [row.id] })}>
                       {label(`out:${row.id}`, 'Take out')}
@@ -1000,7 +1014,7 @@ function LotCard({ ownerId, entry, onChanged }: { ownerId: string; entry: Parcel
       )}
 
       {arrived && !entry.completed && (
-        <p className="sc-lotcard__hint"><Icon name="check" size={13} /> Arrived. Update each package on its own: mark it received, weigh it and send its bill. <Link to="?tab=requests">Go to the packages</Link></p>
+        <p className="sc-lotcard__hint"><Icon name="check" size={13} /><span>Arrived. Update each package on its own: mark it received, weigh it and send its bill. <Link to="?tab=requests">Go to the packages</Link></span></p>
       )}
       {!arrived && !entry.completed && (
         <div className="sc-lot__acts">
