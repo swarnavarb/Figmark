@@ -12,7 +12,7 @@ import {
   ApiRequestError, api, type ArtistJobRow, type ForwarderLotRow, type QuoteRow, type RequestRow, type StoreConsole, type StoreDraft, type StoreInsightsView, type StoreWork, type TeamRow,
 } from '../api';
 import {
-  BATTERY_RULE_LABELS, QUOTE_MAX_DAYS, LOT_STAGE_LABELS, coverOwedMinor, lotStageLabel, requestIsOpen, type LotStage, type ParcelLotView, type ServiceRequest,
+  BATTERY_RULE_LABELS, PARCEL_TAGS, PARCEL_TAG_LABELS, parcelTag, QUOTE_MAX_DAYS, LOT_STAGE_LABELS, addressLine, coverOwedMinor, deliveryOf, lotStageLabel, requestIsOpen, type LotStage, type ParcelLotView, type ParcelTag, type ServiceRequest,
 } from '@shared/service-work';
 import type { BatteryRule } from '@shared/models';
 import type { InsightRow, StoreInsights } from '@shared/service-insights';
@@ -489,7 +489,10 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
   // A box at the warehouse is found by the tracking number on it, or the request number.
   const [find, setFind] = useState('');
   const needle = find.trim().toLowerCase().replace(/\s+/g, '');
-  const visible = rows.filter((row) => (filter === 'all' || row.request.assigneeId === user?.id)
+  // A forwarder's parcels sort by where they stand; "not in a lot" cuts across the stages.
+  const [tagFilter, setTagFilter] = useState<'all' | 'nolot' | ParcelTag>('all');
+  const tagOk = (row: RequestRow) => tagFilter === 'all' || (tagFilter === 'nolot' ? !row.request.lotId && requestIsOpen(row.request) : parcelTag(row.request) === tagFilter);
+  const visible = rows.filter((row) => (filter === 'all' || row.request.assigneeId === user?.id) && (kind !== 'forwarder' || tagOk(row))
     && (!needle || awbOf(row.request).toLowerCase().replace(/\s+/g, '').includes(needle) || row.request.number.toLowerCase().includes(needle)));
   // A forwarder's parcels are either still moving or done; only the moving ones can go in a lot.
   const forwarder = kind === 'forwarder';
@@ -524,6 +527,27 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
         <div className="sc-filter" role="radiogroup" aria-label="Parcels">
           <button type="button" className={view === 'active' ? 'is-on' : ''} onClick={() => setView('active')}>Active · {activeCount}</button>
           <button type="button" className={view === 'completed' ? 'is-on' : ''} onClick={() => setView('completed')}>Completed · {rows.length - activeCount}</button>
+        </div>
+      )}
+      {forwarder && view === 'active' && activeCount > 0 && (
+        <div className="stack">
+          <div className="sc-tagbar" role="radiogroup" aria-label="Sort parcels">
+            <button type="button" className={tagFilter === 'all' ? 'is-on' : ''} onClick={() => setTagFilter('all')}>All · {activeCount}</button>
+            {PARCEL_TAGS.map((tag) => {
+              const count = rows.filter((row) => requestIsOpen(row.request) && parcelTag(row.request) === tag).length;
+              return count > 0 && (
+                <button key={tag} type="button" className={`${TAG_CLASS[tag]}${tagFilter === tag ? ' is-on' : ''}`} onClick={() => setTagFilter(tagFilter === tag ? 'all' : tag)}>
+                  <i aria-hidden="true" /> {PARCEL_TAG_LABELS[tag]} · {count}
+                </button>
+              );
+            })}
+            <button type="button" className={tagFilter === 'nolot' ? 'is-on' : ''} onClick={() => setTagFilter(tagFilter === 'nolot' ? 'all' : 'nolot')}>Not in a lot · {rows.filter((row) => requestIsOpen(row.request) && !row.request.lotId).length}</button>
+          </div>
+          <div className="row sc-export">
+            <span className="faint">Export the {visible.filter((row) => requestIsOpen(row.request)).length} shown</span>
+            <button type="button" className="btn btn--ghost btn--sm" onClick={() => exportParcels(visible.filter((row) => requestIsOpen(row.request)), lots, 'csv')}>CSV</button>
+            <button type="button" className="btn btn--ghost btn--sm" onClick={() => exportParcels(visible.filter((row) => requestIsOpen(row.request)), lots, 'xls')}>Excel</button>
+          </div>
         </div>
       )}
       {kind === 'forwarder' && rows.length > 0 && (
@@ -566,7 +590,7 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
             </div>
           )}
           {group.rows.map((row) => (
-            <div key={row.request.id} id={`r_${row.request.id}`} className={`sc-req${open === row.request.id ? ' is-open' : ''}`}>
+            <div key={row.request.id} id={`r_${row.request.id}`} className={`sc-req${open === row.request.id ? ' is-open' : ''}${forwarder && requestIsOpen(row.request) ? ` ${TAG_CLASS[parcelTag(row.request)]}` : ''}`}>
               <div className="sc-req__line">
                 {forwarder && picking && requestIsOpen(row.request) && (
                   <label className="sc-req__pick">
@@ -578,6 +602,13 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
                   <RequestRowCard request={row.request} due={row.due} side="store" actions={row.actions} lotName={lotName(row.request.lotId)} />
                 </button>
               </div>
+              {forwarder && requestIsOpen(row.request) && (
+                <div className="sc-req__awbline">
+                  <span className="sc-req__tag"><i aria-hidden="true" /> {PARCEL_TAG_LABELS[parcelTag(row.request)]}</span>
+                  {awbOf(row.request) && <span className="sc-req__awb">AWB <b>{awbOf(row.request)}</b></span>}
+                  <QuickReceive kind={kind} row={row} onChanged={onChanged} />
+                </div>
+              )}
               {open === row.request.id && <RequestDetail kind={kind} as={as} row={row} team={team} onChanged={onChanged} />}
             </div>
           ))}
@@ -585,6 +616,66 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
       ))}
     </div>
   );
+}
+
+/** The one tap a packing desk needs: the parcel is here. At the warehouse, or once it has landed in India. */
+function QuickReceive({ kind, row, onChanged }: { kind: StoreKind; row: RequestRow; onChanged: (row: RequestRow) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const action = row.actions.includes('receive') ? 'receive' : row.actions.includes('land') ? 'land' : null;
+  if (!action) return null;
+  async function press() {
+    if (!action) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await api.actOnServiceRequest(kind, row.request.ownerId, row.request.id, { action });
+      onChanged({ request: next.request, actions: next.actions, due: next.due });
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <button type="button" className="btn btn--sm sc-req__recv" disabled={busy} onClick={() => void press()}>
+        {busy ? <Spinner size={14} /> : <Icon name="check" size={14} />} {action === 'land' ? 'Received in India' : 'Received'}
+      </button>
+      {error && <span className="sc-req__err">{error}</span>}
+    </>
+  );
+}
+
+/** Each stage's colour class, written out so the style checks can see them. */
+const TAG_CLASS: Record<ParcelTag, string> = {
+  unreceived: 'pt-unreceived', unlotted: 'pt-unlotted', in_lot: 'pt-in-lot', transit: 'pt-transit',
+  landed: 'pt-landed', to_pay: 'pt-to-pay', to_ship: 'pt-to-ship', out: 'pt-out',
+};
+
+/** The shown parcels as a spreadsheet: a CSV, or an .xls table Excel opens straight away. */
+function exportParcels(rows: RequestRow[], lots: ParcelLotView[], format: 'csv' | 'xls') {
+  const head = ['Customer', 'AWB', 'Stage', 'Status', 'Lot', 'Route', 'Weight (kg)', 'Bill (₹)', 'Delivery address', 'Booked', 'Updated'];
+  const lotOf = (id: string | null | undefined) => lots.find((entry) => entry.lot.id === id)?.lot.name ?? '';
+  const body = rows.map(({ request: r }) => [
+    r.customerName, awbOf(r), PARCEL_TAG_LABELS[parcelTag(r)], r.status.replace('_', ' '), lotOf(r.lotId), r.subject?.label ?? r.title,
+    r.bill?.weightKg ?? '', r.bill ? Math.round(r.bill.totalMinor) / 100 : '', (() => { const d = deliveryOf(r); return d ? addressLine(d) : ''; })(),
+    r.createdAt.slice(0, 10), r.updatedAt.slice(0, 10),
+  ]);
+  const day = new Date().toISOString().slice(0, 10);
+  let blob: Blob;
+  if (format === 'csv') {
+    const cell = (value: unknown) => `"${String(value).replace(/"/g, '""')}"`;
+    blob = new Blob([`\uFEFF${[head, ...body].map((line) => line.map(cell).join(',')).join('\r\n')}`], { type: 'text/csv;charset=utf-8' });
+  } else {
+    const esc = (value: unknown) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const table = `<table><tr>${head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr>${body.map((line) => `<tr>${line.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>`;
+    blob = new Blob([`<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body>${table}</body></html>`], { type: 'application/vnd.ms-excel' });
+  }
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = `active-parcels-${day}.${format}`;
+  link.click();
+  URL.revokeObjectURL(link.href);
 }
 
 function RequestDetail({ kind, as, row, team, onChanged }: { kind: StoreKind; as: string | null; row: RequestRow; team: TeamRow[]; onChanged: (row: RequestRow) => void }) {

@@ -527,12 +527,13 @@ export function RequestRowCard({ request, due, to, side, actions, lotName }: {
         </span>
         <RequestBadge request={request} />
       </span>
+      {side === 'store' && request.billing === 'arrival' && request.kind === 'forwarder' && needsDelivery(request) && !['delivered', 'cancelled', 'declined'].includes(request.status) && <span className="faint">No delivery address yet</span>}
       <RequestProgress request={request} />
       <span className="svk-row__facts">
         {lotName && <span className="svk-row__lot"><Icon name="box" size={12} /> Lot <b>{lotName}</b></span>}
         <span>{priceWord(request)} <b>{formatMoney(due)}</b></span>
         {request.chargeableKg ? <span><b>{request.chargeableKg}</b> kg</span> : null}
-        {request.billing === 'arrival' && awbOf(request) && <span>AWB <b>{awbOf(request)}</b></span>}
+        {request.billing === 'arrival' && awbOf(request) && !(side === 'store' && request.kind === 'forwarder') && <span>AWB <b>{awbOf(request)}</b></span>}
         {request.awbRepeat && <span className="svk-row__ping" title={`Also on ${request.awbRepeat.numbers.join(', ')}`}>AWB used before</span>}
         {side === 'store' && request.payment && !request.payment.confirmedAt && <span className="svk-row__ping">Payment to confirm</span>}
         {side === 'store' && request.coverPayment && !request.coverPayment.confirmedAt && <span className="svk-row__ping">Cover to confirm</span>}
@@ -540,7 +541,6 @@ export function RequestRowCard({ request, due, to, side, actions, lotName }: {
         {side === 'customer' && (actions.includes('pay') || actions.includes('pay_cover')) && <span className="svk-row__ping">Pay now</span>}
         {side === 'customer' && actions.includes('send_in') && <span className="svk-row__ping">Send your parcel</span>}
         {side === 'customer' && actions.includes('address') && needsDelivery(request) && <span className="svk-row__ping">Add delivery address</span>}
-        {side === 'store' && request.billing === 'arrival' && request.kind === 'forwarder' && needsDelivery(request) && <span className="faint">No delivery address yet</span>}
         {actions.length > 0 && side === 'store' && !request.payment?.confirmedAt && request.status === 'submitted' && <span className="svk-row__ping">Needs a quote</span>}
         {request.review && <Stars value={request.review.stars} size={12} />}
       </span>
