@@ -14328,6 +14328,7 @@ await check('a forwarder\'s lot: parcels ride together, arrive, are received and
   assert.equal(made.status, 201, JSON.stringify(made.jsonBody));
   const lotId = made.jsonBody.lotId;
   const lotParams = { ...storeParams, lotId };
+  assert.equal((await lots(lotusTeam, storeParams, { name: 'Second', add: [one] })).status, 409, 'a parcel in a lot cannot go in another until taken out');
 
   // In a lot, the parcel cannot be received here until the lot arrives.
   assert.equal((await act(one, lotusTeam, { action: 'land' })).status, 409, 'not before its lot arrives');

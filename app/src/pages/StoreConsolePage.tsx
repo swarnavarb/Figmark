@@ -522,7 +522,7 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
   ];
   const groups = !forwarder ? all : view === 'active' ? all.slice(0, 2) : all.slice(2);
   const lotName = (id: string | null | undefined) => (id ? lots.find((entry) => entry.lot.id === id)?.lot.name ?? null : null);
-  const toggle = (id: string) => setPicked((now) => (now.includes(id) ? now.filter((row) => row !== id) : [...now, id]));
+  const toggle = (id: string) => rows.find((row) => row.request.id === id)?.request.lotId ? undefined : setPicked((now) => (now.includes(id) ? now.filter((row) => row !== id) : [...now, id]));
 
   return (
     <div className="stack">
@@ -604,7 +604,7 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
           {forwarder && view === 'active' && index === 0 && picking && (
             <div className="sc-lotpanel">
               <div className="sc-pickhead">
-                <span>{picked.length === 0 ? 'Tick the parcels to put in a lot' : `${picked.length} selected`}</span>
+                <span>{picked.length === 0 ? 'Tick the parcels to put in a lot. Locked ones are already in one.' : `${picked.length} selected`}</span>
                 <button type="button" className="btn btn--ghost btn--sm"
                   onClick={() => setPicked(rows.filter((row) => requestIsOpen(row.request) && !row.request.lotId).map((row) => row.request.id))}>Select all unassigned</button>
               </div>
@@ -617,12 +617,17 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
           {group.rows.map((row) => (
             <div key={row.request.id} id={`r_${row.request.id}`} className={`sc-req${open === row.request.id ? ' is-open' : ''}${flash === row.request.id ? ' is-flash' : ''}${forwarder && requestIsOpen(row.request) ? ` ${TAG_CLASS[parcelTag(row.request)]}` : ''}`}>
               <div className="sc-req__line">
-                {forwarder && picking && requestIsOpen(row.request) && (
+                {/* A parcel already in a lot stays there until it is taken out: no tick box for it. */}
+                {forwarder && picking && requestIsOpen(row.request) && (row.request.lotId ? (
+                  <span className="sc-req__pick is-locked" title={`Already in ${lotName(row.request.lotId) ?? 'a lot'}. Take it out of that lot first.`}>
+                    <Icon name="lock" size={15} />
+                  </span>
+                ) : (
                   <label className="sc-req__pick">
                     <input type="checkbox" checked={picked.includes(row.request.id)} onChange={() => toggle(row.request.id)}
                       aria-label={`Select ${row.request.customerName}'s parcel for a lot`} />
                   </label>
-                )}
+                ))}
                 <button type="button" className="sc-req__toggle" onClick={() => setOpen(open === row.request.id ? null : row.request.id)} aria-expanded={open === row.request.id}>
                   <RequestRowCard request={row.request} due={row.due} side="store" actions={row.actions} lotName={lotName(row.request.lotId)} />
                 </button>
