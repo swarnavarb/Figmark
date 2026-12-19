@@ -3804,7 +3804,7 @@ export const api = {
     send<{ lots: ParcelLotView[] }>(`/service-stores/forwarder/${encodeURIComponent(ownerId)}/parcel-lots`),
   makeParcelLot: (ownerId: string, body: { name: string; add: string[] }) =>
     post<{ lots: ParcelLotView[]; lotId: string }>(`/service-stores/forwarder/${encodeURIComponent(ownerId)}/parcel-lots`, body),
-  changeParcelLot: (ownerId: string, lotId: string, body: { add?: string[]; remove?: string[]; name?: string; complete?: boolean; stage?: LotStage; text?: string; courier?: string; awb?: string }) =>
+  changeParcelLot: (ownerId: string, lotId: string, body: { add?: string[]; remove?: string[]; name?: string; complete?: boolean; arrived?: boolean; stage?: LotStage; text?: string; courier?: string; awb?: string }) =>
     post<{ lots: ParcelLotView[]; lotId: string }>(`/service-stores/forwarder/${encodeURIComponent(ownerId)}/parcel-lots/${encodeURIComponent(lotId)}`, body),
   createPaymentLink: (kind: StoreKind, ownerId: string, body: { title: string; description: string; amountMinor: number; days?: number; subjectId?: string }) =>
     post<{ request: ServiceRequest; link: string }>(`/service-stores/${kind}/${encodeURIComponent(ownerId)}/links`, body),

@@ -876,6 +876,13 @@ export class MemoryRepository implements Repository {
       .map((doc) => structuredClone(doc));
   }
 
+  async listShippedServiceRequests(beforeIso: string, limit: number): Promise<ServiceRequest[]> {
+    return [...this.serviceWork.values()]
+      .filter((doc): doc is ServiceRequest => doc.type === 'request' && doc.status === 'shipped' && Boolean(doc.tracking) && doc.tracking!.at <= beforeIso)
+      .slice(0, limit)
+      .map((doc) => structuredClone(doc));
+  }
+
   async listServiceStoresFollowedBy(userId: string): Promise<string[]> {
     return [...this.serviceWork.values()]
       .filter((doc) => doc.type === 'follow' && (doc as { userId?: string }).userId === userId)

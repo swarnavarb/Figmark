@@ -15,6 +15,7 @@ import { ApiRequestError, api, type ChannelView, type RequestView, type TeamRow 
 import { useSession } from '../session';
 import { formatMoney, timeAgo } from '../format';
 import { EmptyState, ErrorNotice, Icon } from './ui';
+import { Spinner } from './Spinner';
 import { MoneyInput } from './StoreKit';
 import { markSeen } from './channelSeen';
 import { shrink } from './PhotoManager';
@@ -590,6 +591,8 @@ export function RequestActions({ view, team, onChanged }: {
   };
 
   const simple = (['receive', 'start', 'deliver', 'complete', 'accept', 'confirm_payment', 'confirm_cover'] as const).filter((action) => actions.includes(action));
+  const [cStars, setCStars] = useState(0);
+  const [cReview, setCReview] = useState('');
 
   return (
     <div className="svk-acts stack">
@@ -621,6 +624,11 @@ export function RequestActions({ view, team, onChanged }: {
             <input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="UPI ref / UTR" /></label>
           <button type="submit" className="btn svk-acts__wide" disabled={busy}>{words.pay_cover} · {formatMoney(view.coverDue)}</button>
         </form>
+      )}
+      {actions.includes('land') && (
+        <button type="button" className="btn svk-acts__wide" disabled={busy} onClick={() => void act('land')}>
+          {busy ? <Spinner size={14} /> : <Icon name="check" size={14} />} {words.land}
+        </button>
       )}
       {actions.includes('bill') && <BillForm request={request} busy={busy} onSend={(extra) => void act('bill', extra)} />}
       {actions.includes('address') && !(missingAddress && actions.includes('pay')) && (
@@ -684,6 +692,14 @@ export function RequestActions({ view, team, onChanged }: {
           <label className="field svk-acts__wide"><span>A few words for others</span>
             <textarea rows={2} value={review} onChange={(e) => setReview(e.target.value)} /></label>
           <button type="submit" className="btn svk-acts__wide" disabled={busy || !stars}>Post rating</button>
+        </form>
+      )}
+      {actions.includes('review_customer') && (
+        <form className="svk-acts__form" onSubmit={submit('review_customer', { stars: cStars, text: cReview })}>
+          <div className="field svk-acts__wide"><span>How was {request.customerName} to work with?</span><Stars value={cStars} size={26} onPick={setCStars} /></div>
+          <label className="field svk-acts__wide"><span>A few words (they see it once they have rated you, or after a week)</span>
+            <textarea rows={2} value={cReview} onChange={(e) => setCReview(e.target.value)} /></label>
+          <button type="submit" className="btn svk-acts__wide" disabled={busy || !cStars}>{busy ? <Spinner size={14} /> : null} Post rating</button>
         </form>
       )}
       {actions.includes('cancel') && (

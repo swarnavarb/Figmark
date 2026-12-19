@@ -21,7 +21,7 @@ import { tickPowerSales } from './functions/power-sale.js';
 import { closeDuePreOrders } from './functions/preorder.js';
 import { settleDueGames } from './play.js';
 import { sendHeldPushes } from './push.js';
-import { sweepExpiredQuotes } from './functions/service-work-routes.js';
+import { sweepExpiredQuotes, sweepShippedParcels } from './functions/service-work-routes.js';
 import { refreshAllSellerStats } from './seller-stats.js';
 import { sweepFees } from './billing.js';
 import { refreshBoards } from './functions/board-routes.js';
@@ -78,6 +78,9 @@ app.timer('clock', {
 
     /* Forwarders' custom quotes past the date they set are deleted. */
     await run(context, 'quote-clock', () => sweepExpiredQuotes(repository), (n) => `deleted ${n} expired quote(s)`);
+
+    /* A parcel out for delivery for a week with nobody objecting counts as delivered, and both sides are asked to rate. */
+    await run(context, 'parcel-clock', () => sweepShippedParcels(repository), (n) => `closed ${n} delivered parcel(s)`);
 
     /* Hunts past the end their poster chose are deleted with their answers and photos. */
     await run(context, 'want-clock', () => sweepEndedWants(repository), (n) => `deleted ${n} ended hunt(s)`);

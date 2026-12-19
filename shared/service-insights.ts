@@ -33,7 +33,7 @@ const WEEKS = 12;
 
 // A parcel booked on a listed route has its price already: it counts as quoted.
 const reachedQuote = (row: ServiceRequest) => row.quoteMinor !== null || row.origin === 'link' || row.billing === 'arrival';
-const reachedAccept = (row: ServiceRequest) => ['accepted', 'booked', 'sent_in', 'paid', 'received', 'in_progress', 'billed', 'shipped', 'delivered'].includes(row.status);
+const reachedAccept = (row: ServiceRequest) => ['accepted', 'booked', 'sent_in', 'paid', 'received', 'in_progress', 'arrived', 'billed', 'shipped', 'delivered'].includes(row.status);
 const paidMinor = (row: ServiceRequest) => (row.payment?.confirmedAt ? (row.payment.amountMinor || requestDueMinor(row)) : 0);
 
 /** Monday of the week a moment falls in, as a date. */

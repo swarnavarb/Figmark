@@ -112,6 +112,7 @@ export function ServiceRequestPage() {
             {request.tracking && <p className="srq-track"><Icon name="truck" size={15} /> {request.tracking.courier} <b>{request.tracking.awb}</b></p>}
             <RequestActions view={view} onChanged={(changed) => setView({ ...view, ...changed })} />
             {request.review && <p className="srq-rated"><Stars value={request.review.stars} /> {request.review.text}</p>}
+            {request.customerReview && <p className="srq-rated"><Stars value={request.customerReview.stars} /> {request.storeName} rated you{request.customerReview.text ? `: ${request.customerReview.text}` : ''}</p>}
           </section>
 
           {isLink && request.description && <section className="srq-sec"><h2>What it is for</h2><p className="srq-text">{request.description}</p></section>}
@@ -149,7 +150,8 @@ function nextStep(view: RequestView): { title: string; body?: string } {
       case 'booked': return { title: 'Send your parcel to the warehouse', body: `Send it to the address below, then add the courier and tracking number (AWB) so they can spot it. You pay once it is weighed at the destination.${cover}` };
       case 'sent_in': return { title: 'On its way to the warehouse', body: `They will tell you when it arrives.${cover}` };
       case 'received': return { title: 'At the origin warehouse', body: `It flies out with the next batch.${cover}` };
-      case 'in_progress': return { title: 'In transit', body: 'They weigh it when it lands and send you the bill with a photo of the scale.' };
+      case 'in_progress': return { title: 'In transit', body: 'They mark it received when it lands, then weigh it and send you the bill with a photo of the scale.' };
+      case 'arrived': return { title: 'Received in India', body: 'They are weighing it now and will send you the bill with a photo of the scale.' };
       case 'billed': return request.payment && !request.payment.confirmedAt
         ? { title: 'Payment sent — waiting for them to confirm', body: `You said you paid ${formatMoney(request.payment.amountMinor)}${request.payment.reference ? ` (ref ${request.payment.reference})` : ''}.` }
         : { title: `Arrived — pay ${formatMoney(view.due)} to get it delivered`, body: 'Check the weight, the photo and where it is delivered below — change the address now if it needs to go somewhere else. Questions? Ask in their channel before paying.' };
@@ -167,7 +169,7 @@ function nextStep(view: RequestView): { title: string; body?: string } {
     case 'received': return { title: request.kind === 'forwarder' ? 'At the warehouse' : 'Arrived at the studio' };
     case 'in_progress': return { title: request.kind === 'forwarder' ? 'On its way to India' : 'Being worked on' };
     case 'shipped': return { title: 'On its way to you', body: 'Tell them once you have it.' };
-    case 'delivered': return request.review ? { title: 'Done — thank you for rating it' } : { title: 'Done. How was it?', body: 'Your rating is what this store’s level is made of.' };
+    case 'delivered': return request.review ? { title: 'Done — thank you for rating it' } : { title: 'Done. How was it?', body: 'Your rating is what this store’s level is made of. It is also marked delivered by itself a week after dispatch.' };
     case 'declined': return { title: 'They could not take this one' };
     case 'cancelled': return { title: 'Cancelled' };
     default: return { title: statusLabel(request).label };
