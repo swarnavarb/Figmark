@@ -39,7 +39,7 @@ import type { FindWhy } from '@shared/discover-finds';
 import type { BoxEstimate, LotPhase, Timings } from '@shared/insights';
 import type { CrewRole, ServiceKind, ServiceMeta } from '@shared/services';
 import type { ArtistJobAction, StoreKind } from '@shared/service-stores';
-import type { AddressValue, ChannelMessage, CustomQuote, Dimensions, RequestAction, ServiceRequest, Standing } from '@shared/service-work';
+import type { AddressValue, ChannelMessage, CustomQuote, Dimensions, ParcelLotView, RequestAction, ServiceRequest, Standing } from '@shared/service-work';
 import type { RouteStep, StageIcon, StepAssignee, StepSide, StepTrigger, TrackingRoute } from '@shared/routes';
 import type { CardButton, SerialButton } from '@shared/buttons';
 import type { LevelTag, MergedRating, StoreLevel } from '@shared/storefront';
@@ -3798,6 +3798,12 @@ export const api = {
   }) => post<RequestView & { team: TeamRow[] }>(`/service-requests/${kind}/${encodeURIComponent(ownerId)}/${encodeURIComponent(id)}/act`, body),
   storeRequests: (kind: StoreKind, ownerId: string) =>
     send<{ requests: RequestRow[]; team: TeamRow[] }>(`/service-stores/${kind}/${encodeURIComponent(ownerId)}/requests`),
+  parcelLots: (ownerId: string) =>
+    send<{ lots: ParcelLotView[] }>(`/service-stores/forwarder/${encodeURIComponent(ownerId)}/parcel-lots`),
+  makeParcelLot: (ownerId: string, body: { name: string; add: string[] }) =>
+    post<{ lots: ParcelLotView[]; lotId: string }>(`/service-stores/forwarder/${encodeURIComponent(ownerId)}/parcel-lots`, body),
+  changeParcelLot: (ownerId: string, lotId: string, body: { add?: string[]; remove?: string[]; name?: string; complete?: boolean }) =>
+    post<{ lots: ParcelLotView[]; lotId: string }>(`/service-stores/forwarder/${encodeURIComponent(ownerId)}/parcel-lots/${encodeURIComponent(lotId)}`, body),
   createPaymentLink: (kind: StoreKind, ownerId: string, body: { title: string; description: string; amountMinor: number; days?: number; subjectId?: string }) =>
     post<{ request: ServiceRequest; link: string }>(`/service-stores/${kind}/${encodeURIComponent(ownerId)}/links`, body),
   storeChannel: (kind: StoreKind, ownerId: string) =>

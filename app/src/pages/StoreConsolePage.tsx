@@ -12,7 +12,7 @@ import {
   ApiRequestError, api, type ArtistJobRow, type ForwarderLotRow, type QuoteRow, type RequestRow, type StoreConsole, type StoreDraft, type StoreInsightsView, type StoreWork, type TeamRow,
 } from '../api';
 import {
-  BATTERY_RULE_LABELS, QUOTE_MAX_DAYS, coverOwedMinor, requestIsOpen, type ServiceRequest,
+  BATTERY_RULE_LABELS, QUOTE_MAX_DAYS, coverOwedMinor, requestIsOpen, type ParcelLotView, type ServiceRequest,
 } from '@shared/service-work';
 import type { BatteryRule } from '@shared/models';
 import type { InsightRow, StoreInsights } from '@shared/service-insights';
@@ -55,6 +55,7 @@ export function StoreConsolePage() {
 
   const [console, setConsole] = useState<StoreConsole | null>(null);
   const [work, setWork] = useState<StoreWork | null>(null);
+  const [parcelLots, setParcelLots] = useState<ParcelLotView[]>([]);
   const [requests, setRequests] = useState<{ requests: RequestRow[]; team: TeamRow[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -65,9 +66,13 @@ export function StoreConsolePage() {
       setConsole(view);
       if (view.status === 'approved' && view.rights.includes('work')) {
         // Both at once: the dashboard draws when the slower of the two arrives, not the sum.
-        const [lots, direct] = await Promise.all([api.storeWork(kind, ownerId), api.storeRequests(kind, ownerId)]);
+        const [lots, direct, own] = await Promise.all([
+          api.storeWork(kind, ownerId), api.storeRequests(kind, ownerId),
+          kind === 'forwarder' ? api.parcelLots(ownerId).then((result) => result.lots).catch(() => [] as ParcelLotView[]) : Promise.resolve([] as ParcelLotView[]),
+        ]);
         setWork(lots);
         setRequests(direct);
+        setParcelLots(own);
       }
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'Could not load the store.');
@@ -148,7 +153,7 @@ export function StoreConsolePage() {
 
       {tab === 'overview' && <Overview kind={kind} console={console} work={work} requests={requests?.requests ?? []} onGo={go} />}
       {tab === 'requests' && requests && (
-        <RequestsBoard kind={kind} as={console.handle} ownerId={ownerId} rows={requests.requests} team={requests.team} focus={params.get('r')} startLinking={params.get('link') === '1'}
+        <RequestsBoard kind={kind} as={console.handle} ownerId={ownerId} lots={parcelLots} onReload={load} rows={requests.requests} team={requests.team} focus={params.get('r')} startLinking={params.get('link') === '1'}
           onChanged={(next) => setRequests((current) => current ? {
             ...current, requests: current.requests.some((row) => row.request.id === next.request.id)
               ? current.requests.map((row) => (row.request.id === next.request.id ? next : row))
@@ -162,7 +167,7 @@ export function StoreConsolePage() {
           accentLogo={<StoreMark name={store.companyName} logoUrl={store.logoUrl} accent={store.accent} size={22} />} />
       )}
       {tab === 'work' && work && (kind === 'forwarder'
-        ? <ForwarderLots ownerId={ownerId} rows={work.lots} onChanged={load} />
+        ? <LotsTab ownerId={ownerId} shopLots={work.lots} own={parcelLots} onChanged={load} />
         : <CommissionBoard ownerId={ownerId} rows={work.jobs} onChanged={load} />)}
       {tab === 'refunds' && <GiveMoneyPanel kind={kind} ownerId={ownerId} />}
       {tab === 'store' && <StoreEditor kind={kind} console={console} onSaved={setConsole} />}
@@ -447,8 +452,8 @@ function Glance({ title, value, onClick }: { title: string; value: ReactNode; on
  * board the whole team works from. Grouped by who has to move next, so the
  * top of the list is always the work.
  */
-function RequestsBoard({ kind, as, ownerId, rows, team, focus, startLinking, onChanged }: {
-  kind: StoreKind; as: string | null; ownerId: string; rows: RequestRow[]; team: TeamRow[]; focus: string | null; startLinking: boolean; onChanged: (row: RequestRow) => void;
+function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, startLinking, onChanged }: {
+  kind: StoreKind; as: string | null; ownerId: string; lots: ParcelLotView[]; onReload: () => Promise<void>; rows: RequestRow[]; team: TeamRow[]; focus: string | null; startLinking: boolean; onChanged: (row: RequestRow) => void;
 }) {
   const [open, setOpen] = useState<string | null>(focus);
   const [filter, setFilter] = useState<'all' | 'mine'>('all');
@@ -459,11 +464,19 @@ function RequestsBoard({ kind, as, ownerId, rows, team, focus, startLinking, onC
   const needle = find.trim().toLowerCase().replace(/\s+/g, '');
   const visible = rows.filter((row) => (filter === 'all' || row.request.assigneeId === user?.id)
     && (!needle || awbOf(row.request).toLowerCase().replace(/\s+/g, '').includes(needle) || row.request.number.toLowerCase().includes(needle)));
-  const groups: { title: string; rows: RequestRow[] }[] = [
+  // A forwarder's parcels are either still moving or done; only the moving ones can go in a lot.
+  const forwarder = kind === 'forwarder';
+  const [view, setView] = useState<'active' | 'completed'>('active');
+  const [picked, setPicked] = useState<string[]>([]);
+  const activeCount = rows.filter((row) => requestIsOpen(row.request)).length;
+  const all: { title: string; rows: RequestRow[] }[] = [
     { title: 'Needs you', rows: visible.filter((row) => row.actions.some((action) => action !== 'assign')) },
     { title: 'Waiting on the customer', rows: visible.filter((row) => requestIsOpen(row.request) && !row.actions.some((action) => action !== 'assign')) },
     { title: 'Finished', rows: visible.filter((row) => !requestIsOpen(row.request)) },
   ];
+  const groups = !forwarder ? all : view === 'active' ? all.slice(0, 2) : all.slice(2);
+  const lotName = (id: string | null | undefined) => (id ? lots.find((entry) => entry.lot.id === id)?.lot.name ?? null : null);
+  const toggle = (id: string) => setPicked((now) => (now.includes(id) ? now.filter((row) => row !== id) : [...now, id]));
 
   return (
     <div className="stack">
@@ -474,6 +487,16 @@ function RequestsBoard({ kind, as, ownerId, rows, team, focus, startLinking, onC
         </div>
         <button type="button" className="btn btn--sm" onClick={() => setLinking(!linking)}><Icon name="link" size={14} /> {linking ? 'Close' : 'New payment link'}</button>
       </div>
+      {forwarder && rows.length > 0 && (
+        <div className="sc-filter" role="radiogroup" aria-label="Parcels">
+          <button type="button" className={view === 'active' ? 'is-on' : ''} onClick={() => setView('active')}>Active · {activeCount}</button>
+          <button type="button" className={view === 'completed' ? 'is-on' : ''} onClick={() => setView('completed')}>Completed · {rows.length - activeCount}</button>
+        </div>
+      )}
+      {forwarder && picked.length > 0 && (
+        <LotPicker ownerId={ownerId} picked={picked} lots={lots}
+          onClear={() => setPicked([])} onDone={async () => { setPicked([]); await onReload(); }} />
+      )}
       {kind === 'forwarder' && rows.length > 0 && (
         <label className="field sc-find"><span>A box arrived? Find it by its tracking number</span>
           <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Tracking number (AWB)" /></label>
@@ -485,14 +508,26 @@ function RequestsBoard({ kind, as, ownerId, rows, team, focus, startLinking, onC
           Customers send one from a {kind === 'forwarder' ? 'route' : 'service'} on your page. Or make a payment link for a custom job and send it to them.
         </EmptyState>
       )}
+      {forwarder && rows.length > 0 && groups.every((group) => group.rows.length === 0) && !needle && (
+        <p className="faint">{view === 'active' ? 'No active parcels right now.' : 'No completed parcels yet.'}</p>
+      )}
       {groups.filter((group) => group.rows.length > 0).map((group) => (
         <section key={group.title} className="stack">
           <h3 className="sc-sub">{group.title} <span className="faint">{group.rows.length}</span></h3>
           {group.rows.map((row) => (
             <div key={row.request.id} className={`sc-req${open === row.request.id ? ' is-open' : ''}`}>
-              <button type="button" className="sc-req__toggle" onClick={() => setOpen(open === row.request.id ? null : row.request.id)} aria-expanded={open === row.request.id}>
-                <RequestRowCard request={row.request} due={row.due} side="store" actions={row.actions} />
-              </button>
+              <div className="sc-req__line">
+                {forwarder && requestIsOpen(row.request) && (
+                  <label className="sc-req__pick">
+                    <input type="checkbox" checked={picked.includes(row.request.id)} onChange={() => toggle(row.request.id)}
+                      aria-label={`Select ${row.request.customerName}'s parcel for a lot`} />
+                  </label>
+                )}
+                <button type="button" className="sc-req__toggle" onClick={() => setOpen(open === row.request.id ? null : row.request.id)} aria-expanded={open === row.request.id}>
+                  <RequestRowCard request={row.request} due={row.due} side="store" actions={row.actions} />
+                </button>
+              </div>
+              {lotName(row.request.lotId) && <span className="sc-req__lot"><Icon name="box" size={12} /> In lot {lotName(row.request.lotId)}</span>}
               {open === row.request.id && <RequestDetail kind={kind} as={as} row={row} team={team} onChanged={onChanged} />}
             </div>
           ))}
@@ -706,6 +741,133 @@ function PaymentLinkForm({ kind, ownerId, onMade }: { kind: StoreKind; ownerId: 
 }
 
 /* ── Forwarder: lots ─────────────────────────────────────────────────── */
+
+/** The bar that appears once parcels are ticked: put them in an open lot, or start one. */
+function LotPicker({ ownerId, picked, lots, onClear, onDone }: {
+  ownerId: string; picked: string[]; lots: ParcelLotView[]; onClear: () => void; onDone: () => Promise<void>;
+}) {
+  const open = lots.filter((entry) => !entry.completed);
+  const [target, setTarget] = useState<string>(open[0]?.lot.id ?? 'new');
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const making = target === 'new' || !open.some((entry) => entry.lot.id === target);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      if (making) await api.makeParcelLot(ownerId, { name: name.trim(), add: picked });
+      else await api.changeParcelLot(ownerId, target, { add: picked });
+      await onDone();
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="sc-pickbar" onSubmit={(event) => void submit(event)}>
+      <b>{picked.length} {picked.length === 1 ? 'parcel' : 'parcels'} selected</b>
+      <label className="field"><span>Put in</span>
+        <select value={making ? 'new' : target} onChange={(event) => setTarget(event.target.value)}>
+          {open.map((entry) => <option key={entry.lot.id} value={entry.lot.id}>{entry.lot.name} · {entry.parcels.length} in it</option>)}
+          <option value="new">A new lot…</option>
+        </select>
+      </label>
+      {making && (
+        <label className="field"><span>Lot name</span>
+          <input value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Saturday flight" maxLength={80} required /></label>
+      )}
+      {error && <ErrorNotice message={error} />}
+      <span className="sc-pickbar__acts">
+        <button type="submit" className="btn btn--sm" disabled={busy || (making && !name.trim())}>{busy ? 'Saving…' : making ? 'Make lot' : 'Add to lot'}</button>
+        <button type="button" className="btn btn--ghost btn--sm" onClick={onClear} disabled={busy}>Clear</button>
+      </span>
+    </form>
+  );
+}
+
+/** Shop lots: the forwarder's own lots, then the ones shops booked it on, each active or completed. */
+function LotsTab({ ownerId, shopLots, own, onChanged }: { ownerId: string; shopLots: ForwarderLotRow[]; own: ParcelLotView[]; onChanged: () => Promise<void> }) {
+  const [view, setView] = useState<'active' | 'completed'>('active');
+  // A shop's lot is done once it reaches its last step; one the forwarder turned down is over too.
+  const shopDone = (row: ForwarderLotRow) => row.acceptance === 'declined' || (row.acceptance === 'accepted' && row.lot.steps > 1 && row.lot.stepIndex >= row.lot.steps - 1);
+  const mine = own.filter((entry) => entry.completed === (view === 'completed'));
+  const shops = shopLots.filter((row) => shopDone(row) === (view === 'completed'));
+  const activeCount = own.filter((entry) => !entry.completed).length + shopLots.filter((row) => !shopDone(row)).length;
+  const doneCount = own.length + shopLots.length - activeCount;
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function change(lotId: string, body: { remove?: string[]; complete?: boolean }) {
+    setBusy(lotId);
+    setError(null);
+    try {
+      await api.changeParcelLot(ownerId, lotId, body);
+      await onChanged();
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (own.length === 0 && shopLots.length === 0) {
+    return (
+      <EmptyState icon={<Icon name="plane" size={26} />} title="No lots yet">
+        Tick active parcels on the Parcels tab to put them in a lot. When a shop books you on a lot it lands here too, with its weight and the lane it picked.
+      </EmptyState>
+    );
+  }
+  return (
+    <div className="stack">
+      <div className="sc-filter" role="radiogroup" aria-label="Lots">
+        <button type="button" className={view === 'active' ? 'is-on' : ''} onClick={() => setView('active')}>Active · {activeCount}</button>
+        <button type="button" className={view === 'completed' ? 'is-on' : ''} onClick={() => setView('completed')}>Completed · {doneCount}</button>
+      </div>
+      {error && <ErrorNotice message={error} />}
+      {mine.length > 0 && <h3 className="sc-sub">Your lots</h3>}
+      {mine.map((entry) => (
+        <article key={entry.lot.id} className="sc-lot">
+          <span className="sc-lot__top">
+            <span className="sc-lot__name">{entry.lot.name} <span className="faint">{entry.lot.number}</span></span>
+            <span className="faint">{entry.parcels.filter((row) => row.open).length} active</span>
+          </span>
+          <span className="sc-lot__stats">
+            <span><b>{entry.parcels.length}</b> {entry.parcels.length === 1 ? 'parcel' : 'parcels'}</span>
+            <span><b>{formatWeight(Math.round(entry.weightKg * 1000))}</b></span>
+          </span>
+          {entry.parcels.length === 0 && <p className="faint">Empty: tick parcels on the Parcels tab to fill it.</p>}
+          <ul className="sc-lotparcels">
+            {entry.parcels.map((row) => (
+              <li key={row.id}>
+                <span><b>{row.customerName}</b>{row.awb && <span className="faint"> · AWB {row.awb}</span>}</span>
+                <span className="faint">{row.open ? row.status.replace('_', ' ') : 'finished'}</span>
+                {!entry.completed && (
+                  <button type="button" className="btn btn--ghost btn--sm" disabled={busy === entry.lot.id}
+                    onClick={() => void change(entry.lot.id, { remove: [row.id] })}>Take out</button>
+                )}
+              </li>
+            ))}
+          </ul>
+          <div className="sc-lot__acts">
+            {entry.completed
+              ? entry.lot.completedAt && <button type="button" className="btn btn--ghost btn--sm" disabled={busy === entry.lot.id} onClick={() => void change(entry.lot.id, { complete: false })}>Reopen</button>
+              : <button type="button" className="btn btn--sm" disabled={busy === entry.lot.id} onClick={() => void change(entry.lot.id, { complete: true })}><Icon name="check" size={14} /> Mark completed</button>}
+          </div>
+        </article>
+      ))}
+      {shops.length > 0 && mine.length > 0 && <h3 className="sc-sub">From shops</h3>}
+      {(shops.length > 0 || mine.length === 0) && (
+        shops.length > 0
+          ? <ForwarderLots ownerId={ownerId} rows={shops} onChanged={onChanged} />
+          : <p className="faint">{view === 'active' ? 'No active lots right now.' : 'No completed lots yet.'}</p>
+      )}
+    </div>
+  );
+}
 
 function ForwarderLots({ ownerId, rows, onChanged }: { ownerId: string; rows: ForwarderLotRow[]; onChanged: () => Promise<void> }) {
   const [busy, setBusy] = useState<string | null>(null);
