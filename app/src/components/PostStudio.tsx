@@ -889,7 +889,7 @@ export function PostStudio({
               )}
             </div>
           ) : (
-            <div className="pstudio__cover"><img src={photos[at]} alt="" /></div>
+            <div className="pstudio__cover"><img src={photos[at]} alt="" loading="lazy" decoding="async" /></div>
           )}
           <div className="flexstrip">
             {photos.map((url, index) => (
@@ -1149,7 +1149,7 @@ export function PostStudio({
                     <button type="button" className="pstudio__answerphoto" disabled={draft.uploading}
                       onClick={() => { setAnswerAt(index); answerFiles.current?.click(); }}
                       aria-label={entry.photo ? `Change the photo for answer ${index + 1}` : `Add a photo for answer ${index + 1}`}>
-                      {entry.photo ? <img src={entry.photo} alt="" /> : (
+                      {entry.photo ? <img src={entry.photo} alt="" loading="lazy" decoding="async" /> : (
                         <span className="debedit__empty"><Icon name="image" size={20} />{draft.uploading && answerAt === index ? 'Uploading…' : 'Add photo'}</span>
                       )}
                       {faceOf === 'versus' && <span className="debedit__tag">{index === 0 ? 'A' : 'B'}</span>}

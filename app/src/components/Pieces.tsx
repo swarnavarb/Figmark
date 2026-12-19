@@ -93,7 +93,7 @@ export function PiecePhoto({ src, pieces, picked, onPick, alt, children }: {
 }) {
   return (
     <div className="pcs-photo">
-      <img src={src} alt={alt} draggable={false} />
+      <img src={src} alt={alt} loading="lazy" decoding="async" draggable={false} />
       {pieces.map((piece, index) => piece.boxes.map((box, view) => {
         const sold = isPieceSold(piece);
         const on = picked?.has(piece.id) ?? false;

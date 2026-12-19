@@ -86,7 +86,7 @@ function ReportCard({ row, onDone }: { row: Row; onDone: () => Promise<void> }) 
         </span>
       </div>
       <div className="row" style={{ gap: 12, alignItems: 'center' }}>
-        {row.photoUrl && <img src={row.photoUrl} alt="" width={56} height={56} style={{ borderRadius: 10, objectFit: 'cover', flex: 'none' }} />}
+        {row.photoUrl && <img src={row.photoUrl} alt="" loading="lazy" decoding="async" width={56} height={56} style={{ borderRadius: 10, objectFit: 'cover', flex: 'none' }} />}
         <div className="stack" style={{ gap: 2, minWidth: 0 }}>
           <span><b>Listing</b> “{row.listingTitle}”</span>
           <span><b>On product</b> “{row.dnaNow?.name ?? row.dnaName}”{moved ? ' (since merged)' : ''}</span>

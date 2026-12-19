@@ -97,7 +97,7 @@ export function DnaCheckFlow({ listingId, title, compact = false, onEdit, onSett
           <h3 className="dnac__q">Which one are you selling?</h3>
           <p className="dnac__hint">Your photo shows {check.photo.boxes.length} things. Tap yours and help the community by keeping the product DNA accurate.</p>
           <div className="dnac__photo"><span className="dnac__frame">
-            <img src={check.photo.url} alt={`Photo of ${title}`} />
+            <img src={check.photo.url} alt={`Photo of ${title}`} loading="lazy" decoding="async" />
             {check.photo.boxes.map((box, index) => (
               <button key={box.join(',')} type="button" className="dnac__box" disabled={busy !== null}
                 aria-label={`Thing ${index + 1}`}
@@ -279,7 +279,7 @@ export function DnaAskPopup({ dnaId, dnaName, cover, coverBox }: {
           <>
             <p className="dnaask__eyebrow"><Icon name="dna" size={13} /> Help the community</p>
             <div className="dnaask__pair">
-              <span className="dnaask__pic">{ask.photoUrl ? <img src={ask.photoUrl} alt="" /> : <Icon name="image" size={18} />}</span>
+              <span className="dnaask__pic">{ask.photoUrl ? <img src={ask.photoUrl} alt="" loading="lazy" decoding="async" /> : <Icon name="image" size={18} />}</span>
               <span className="dnaask__link" aria-hidden="true"><i /><b>?</b><i /></span>
               <span className="dnaask__pic is-dna">{cover ? <CropPic src={cover} box={coverBox} /> : <Icon name="dna" size={18} />}</span>
             </div>
