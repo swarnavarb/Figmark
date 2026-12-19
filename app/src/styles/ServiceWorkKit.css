@@ -181,3 +181,4 @@
 .svk-paidlink { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: var(--w-semi); text-decoration: underline; text-underline-offset: 3px; cursor: zoom-in; }
 .svk-reject { padding: 10px; border: 1px solid var(--danger-soft); border-radius: var(--r-md); background: var(--surface-2); }
 .svk-rejected { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: var(--r-md); background: var(--danger-soft); color: var(--danger-text); font-size: var(--t-sm); }
+.svk-dispute { justify-self: start; color: var(--text-dim); }
