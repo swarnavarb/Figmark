@@ -588,13 +588,18 @@ export function RequestActions({ view, team, onChanged }: {
   // The buyer's saved addresses: offered first, and a new one is kept there for next time.
   const [book, setBook] = useState<ShippingAddress[] | null>(null);
   const [saveToBook, setSaveToBook] = useState(true);
+  const [registered, setRegistered] = useState<{ name: string; phone: string } | null>(null);
+  /** Which choice the saved-address menu was last set to: a saved address, 'new', or nothing yet. */
+  const [picked, setPicked] = useState('');
   const wantsAddress = side === 'customer' && request.kind === 'forwarder' && (missingAddress || editingAddress);
   useEffect(() => {
     if (!wantsAddress || book) return;
     void api.addresses().then((view) => {
       setBook(view.addresses);
+      setRegistered(view.registered);
       const first = defaultAddress(view.addresses);
       if (first && missingAddress) setAddress((now) => (now && addressComplete(now) ? now : fromSaved(first)));
+      if (first) setPicked(first.id);
       else if (missingAddress) setAddress((now) => now ?? { name: view.registered.name, phone: view.registered.phone, line: '', city: '', state: '', pincode: '' });
     }).catch(() => setBook([]));
   }, [wantsAddress, book, missingAddress]);
@@ -606,11 +611,25 @@ export function RequestActions({ view, team, onChanged }: {
       await api.addAddress({ label: book?.length ? 'Delivery' : 'Home', name: address.name, phone: address.phone, line1: address.line, city: address.city, state: address.state, pincode: address.pincode, isDefault: !book?.length });
     } catch { /* not worth stopping the payment for */ }
   }
+  // The menu shows the saved address the form holds, or "new" once it holds one of its own.
+  const matching = address ? (book ?? []).find((row) => fromSaved(row).line === address.line && row.pincode === address.pincode) : undefined;
+  const pickValue = matching?.id ?? (picked ? 'new' : '');
+  function pickAddress(id: string) {
+    setPicked(id);
+    if (id === 'new') {
+      // A fresh address: who it is for stays, where it goes is typed in.
+      setAddress((now) => ({ name: now?.name || registered?.name || '', phone: now?.phone || registered?.phone || '', line: '', city: '', state: '', pincode: '' }));
+      return;
+    }
+    const pick = (book ?? []).find((row) => row.id === id);
+    if (pick) setAddress(fromSaved(pick));
+  }
   const savedPicker = book && book.length > 0 && (
-    <label className="field svk-acts__wide"><span>Use a saved address</span>
-      <select value="" onChange={(e) => { const pick = book.find((row) => row.id === e.target.value); if (pick) setAddress(fromSaved(pick)); }}>
-        <option value="">Choose…</option>
+    <label className="field svk-acts__wide"><span>Deliver to which address</span>
+      <select value={pickValue} onChange={(e) => pickAddress(e.target.value)}>
+        {!pickValue && <option value="">Choose…</option>}
         {book.map((row) => <option key={row.id} value={row.id}>{row.label || row.name} · {row.line1}, {row.city}</option>)}
+        <option value="new">+ Add a new address</option>
       </select></label>
   );
   const saveBox = unsaved && (book?.length ?? 0) < 5 && (
@@ -717,7 +736,9 @@ export function RequestActions({ view, team, onChanged }: {
               {savedPicker}
               <AddressInput value={address} onChange={setAddress} />
               {saveBox}
-              <span className="field__hint">{book?.length ? 'From your saved addresses — change it if it should go elsewhere.' : 'Where it goes once you have paid.'}</span></div>
+              <span className="field__hint">{pickValue === 'new'
+                ? ((book?.length ?? 0) >= 5 ? 'A new address for this parcel. Your address book is full (5), so it is not kept.' : 'A new address — fill it in, and tick "Save to my addresses" to keep it for next time.')
+                : book?.length ? 'From your saved addresses — pick another or add a new one above.' : 'Where it goes once you have paid.'}</span></div>
           )}
           <label className="field svk-acts__wide"><span>Payment reference</span>
             <input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="UPI ref / UTR" /></label>
