@@ -1,3 +1,4 @@
+import { INSIGHT_HOME as _home, type InsightCategory } from '../insightHome';
 import { ProGate } from '../components/Billing';
 import { SkelFigures, SkelRows } from '../components/PageSkeletons';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -58,22 +59,10 @@ const CATEGORIES: { id: Category; icon: string; label: string; tone: string }[] 
 
 const DEEP_VIEWS: Category[] = ['loyalty', 'pricing', 'forecast', 'reminders', 'bundles', 'returns'];
 
-/**
- * Which Data section each view now lives under. The Insights tab became five
- * sections (Overview, Customers, Items, Operations, Money); every view it had
- * is still here, filed under the job it helps with, and an old link to
- * `?tab=insights&view=…` lands in the right one.
- */
-export const INSIGHT_HOME: Record<Category, 'customers' | 'itemdata' | 'operations' | 'profit'> = {
-  saved: 'customers', checkout: 'customers', customers: 'customers', places: 'customers', leads: 'customers', loyalty: 'customers', reminders: 'customers',
-  trending: 'itemdata', market: 'itemdata', tags: 'itemdata', funnel: 'itemdata', pricing: 'itemdata', bundles: 'itemdata',
-  returns: 'itemdata', timing: 'itemdata',
-  packing: 'operations', lots: 'operations', forecast: 'operations',
-  profit: 'profit',
-};
-
-export const isInsightCategory = (value: string | null): value is Category =>
-  value !== null && CATEGORIES.some((entry) => entry.id === value);
+/** Compile-time guard: the home map must cover exactly the categories listed here. */
+const _homeCovers: Record<Category, unknown> = _home satisfies Record<InsightCategory, unknown>;
+void _homeCovers;
+export { INSIGHT_HOME, isInsightCategory } from '../insightHome';
 
 const HOUR = (hour: number) => `${hour % 12 || 12}${hour < 12 ? 'am' : 'pm'}`;
 
