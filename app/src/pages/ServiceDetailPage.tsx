@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import type { InsurancePlan } from '@shared/models';
 import { FREIGHT_MODE_LABELS, insuranceQuote, laneLabel, minKgLabel, transitLabel, type FreightMode, type StoreKind } from '@shared/service-stores';
 import {
-  BASIS_LABELS, BATTERY_RULE_LABELS, answerFor, batteryRuleOf, checkAnswers, estimate, fromPriceMinor, laneFromMinor, planIsFree,
+  BASIS_LABELS, BATTERY_RULE_LABELS, answerFor, batteryRuleOf, bookingForm, checkAnswers, estimate, fromPriceMinor, laneFromMinor, planIsFree,
   volumetricLabel, warehousesOf,
   type AnswerValue, type Answers, type Dimensions, type ItemRow,
 } from '@shared/service-work';
@@ -197,7 +197,7 @@ function RequestSheet({ data, laneId, offeringId, quote, onClose }: {
   const plan = store.insurance.find((row) => row.id === planId) ?? null;
   const warehouses = quote ? quote.sendTo : listed ? warehousesOf(listed, store.warehouse) : [];
   // A forwarder's own form still leaves the tracking number here: the warehouse matches the box by it.
-  const form = external ? (forwarder ? store.form.filter((row) => row.key === 'awb') : []) : store.form;
+  const form = bookingForm(store.kind, store.form, external);
 
   useEffect(() => {
     const close = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
