@@ -935,6 +935,8 @@ export interface FreightLane {
   ratePerKgMinor: number;
   /** The least weight billed, in kg. */
   minChargeKg: number;
+  /** Optional domestic shipping within India, per kg, billed on request when the parcel is weighed. */
+  domesticPerKgMinor?: number;
   transitDaysMin: number;
   transitDaysMax: number;
   /** Duty and clearance handled by the forwarder at destination. */

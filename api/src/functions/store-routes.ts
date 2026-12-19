@@ -130,6 +130,7 @@ function readLanes(input: unknown, previous: FreightLane[] = []): FreightLane[] 
     mode: (FREIGHT_MODES as readonly string[]).includes(raw.mode as string) ? raw.mode as FreightLane['mode'] : 'air',
     ratePerKgMinor: money(raw.ratePerKgMinor),
     minChargeKg: Math.max(0, Math.min(10_000, Number(raw.minChargeKg) || 0)),
+    domesticPerKgMinor: money(raw.domesticPerKgMinor),
     transitDaysMin: count(raw.transitDaysMin, 180),
     transitDaysMax: count(raw.transitDaysMax, 180),
     customsIncluded: raw.customsIncluded === true,
