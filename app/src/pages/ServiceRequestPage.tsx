@@ -8,7 +8,7 @@ import { BackLink } from '../components/ScrollManager';
 import { EmptyState, Icon } from '../components/ui';
 import { formatMoney } from '../format';
 import { StoreMark, accentStyle } from '../components/StoreKit';
-import { AnswerList, BillCard, PriceRows, RequestActions, RequestBadge, RequestLog, RequestProgress, Stars, WarehouseCards, priceWord } from '../components/ServiceWorkKit';
+import { AnswerList, BillCard, PriceRows, RequestActions, RequestBadge, RequestLog, RequestProgress, Stars, WarehouseCards, awbOf, priceWord } from '../components/ServiceWorkKit';
 import { PageLoading } from '../components/Feedback';
 import '../styles/ServiceRequestPage.css';
 
@@ -50,7 +50,7 @@ export function ServiceRequestPage() {
   return (
     <main className="page srq-page" style={accentStyle(store.accent)}>
       <CreditChip storeId={`${request.kind}:${request.ownerId}`} />
-      <BackLink to="/services/mine">{request.number}</BackLink>
+      <BackLink to="/services/mine">{request.kind === 'forwarder' ? (awbOf(request) ? `AWB ${awbOf(request)}` : 'Shipping request') : request.number}</BackLink>
       {params.get('sent') && request.status === 'submitted' && (
         <p className="srq-sent"><Icon name="check" size={15} /> Sent. Everyone on {store.name}’s team has been told — you will hear here when they quote.</p>
       )}
@@ -60,7 +60,7 @@ export function ServiceRequestPage() {
       <section className="srq-head">
         <Link to={`/services/${request.kind}/${store.slug}`} className="srq-head__store">
           <StoreMark name={store.name} logoUrl={store.logoUrl} accent={store.accent} size={44} />
-          <span><b>{store.name}</b><span className="faint">{isLink ? 'Payment link' : request.kind === 'forwarder' ? 'Shipping request' : 'Commission'} · {request.number}</span></span>
+          <span><b>{store.name}</b><span className="faint">{isLink ? 'Payment link' : request.kind === 'forwarder' ? 'Shipping request' : 'Commission'}{request.kind === 'forwarder' ? '' : ` · ${request.number}`}</span></span>
         </Link>
         <h1>{isLink ? request.title : request.subject?.label}</h1>
         <div className="srq-head__status"><RequestBadge request={request} /><RequestProgress request={request} /></div>
@@ -86,7 +86,7 @@ export function ServiceRequestPage() {
                 {view.payTo.accountNumber && <div><dt>Account</dt><dd>{view.payTo.accountNumber}</dd></div>}
                 {view.payTo.ifsc && <div><dt>IFSC</dt><dd>{view.payTo.ifsc}</dd></div>}
                 {view.payTo.instructions && <div><dt>Note</dt><dd>{view.payTo.instructions}</dd></div>}
-                <div><dt>Amount</dt><dd><b>{formatMoney(payAmount)}</b> · {arrival && request.status !== 'billed' ? 'cover' : request.bill ? 'bill' : 'quote'} {request.number}</dd></div>
+                <div><dt>Amount</dt><dd><b>{formatMoney(payAmount)}</b> · {arrival && request.status !== 'billed' ? 'cover' : request.bill ? 'bill' : 'quote'}{request.kind === 'forwarder' ? '' : ` ${request.number}`}</dd></div>
               </dl>
             )}
             {view.sendTo.length > 0 && (request.kind === 'forwarder' ? ['submitted', 'quoted', 'accepted', 'paid', 'booked', 'sent_in'] : ['paid']).includes(request.status)
@@ -98,6 +98,9 @@ export function ServiceRequestPage() {
             )}
             {request.inbound?.awb && ['sent_in', 'received'].includes(request.status) && (
               <p className="srq-track"><Icon name="truck" size={15} /> To the warehouse: {request.inbound.courier} <b>{request.inbound.awb}</b></p>
+            )}
+            {request.awbRepeat && (
+              <p className="srq-track srq-track--warn"><Icon name="bolt" size={15} /> This tracking number was used on another parcel before. We have told {store.name} too, so check you typed it right.</p>
             )}
             {request.tracking && <p className="srq-track"><Icon name="truck" size={15} /> {request.tracking.courier} <b>{request.tracking.awb}</b></p>}
             <RequestActions view={view} onChanged={(changed) => setView({ ...view, ...changed })} />

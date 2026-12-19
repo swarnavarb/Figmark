@@ -429,7 +429,22 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       if (!awb) return error(400, 'no_awb', 'Give the tracking number on the box - the warehouse matches your parcel by it.');
       doc.inbound = { courier: text(input.courier, 60) || text(answerFor<string>(doc.fields, doc.answers, 'origin_courier'), 60), awb, at: now };
       doc.status = 'sent_in';
+      // A number used before is accepted (couriers do reuse them, and people mistype), but both sides are told.
+      const squash = (value: string) => value.toLowerCase().replace(/[\s-]+/g, '');
+      const mine = squash(awb);
+      const earlier = (await repository.listServiceWork<ServiceRequest>(doc.storeId, 'request'))
+        .filter((row) => row.id !== doc.id && squash(row.inbound?.awb ?? '') === mine);
+      doc.awbRepeat = earlier.length > 0 ? { numbers: earlier.map((row) => row.number).slice(0, 5), at: now } : null;
       told = { to: 'store', title: `${doc.customerName} sent ${doc.number} to your warehouse`, body: [doc.inbound.courier, doc.inbound.awb].filter(Boolean).join(' ') || 'No tracking number given.' };
+      if (doc.awbRepeat) {
+        told = { ...told, title: `Tracking number ${awb} was used before · ${doc.customerName}`, body: `It is already on ${doc.awbRepeat.numbers.join(', ')}. Check the box before you receive it.` };
+        if (doc.customerId) {
+          await notify(repository, [doc.customerId], {
+            kind: 'service_store', title: `That tracking number was used before`,
+            body: `${awb} is already on another parcel at ${store.companyName}. Check you typed it right; they have been told too.`, link: customerLink(doc),
+          });
+        }
+      }
       break;
     }
     case 'bill': {
@@ -518,7 +533,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     decline: 'Declined', accept: 'Accepted the quote', cancel: 'Cancelled',
     pay: `Paid ₹${((doc.payment?.amountMinor ?? 0) / 100).toLocaleString('en-IN')}${doc.payment?.reference ? ` (ref ${doc.payment.reference})` : ''}`,
     confirm_payment: 'Confirmed the payment arrived',
-    send_in: `Sent it to the warehouse${doc.inbound?.awb ? ` · ${[doc.inbound.courier, doc.inbound.awb].filter(Boolean).join(' ')}` : ''}`,
+    send_in: `Sent it to the warehouse${doc.inbound?.awb ? ` · ${[doc.inbound.courier, doc.inbound.awb].filter(Boolean).join(' ')}` : ''}${doc.awbRepeat ? ' · tracking number already used on another request' : ''}`,
     bill: `Weighed ${doc.bill?.weightKg ?? ''} kg · bill ${rupees(doc.bill?.totalMinor ?? 0)}`,
     pay_cover: `Paid the cover ${rupees(doc.coverPayment?.amountMinor ?? 0)}${doc.coverPayment?.reference ? ` (ref ${doc.coverPayment.reference})` : ''}`,
     confirm_cover: 'Confirmed the cover payment arrived',

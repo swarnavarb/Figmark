@@ -4947,26 +4947,33 @@ a.pdna-card__text:hover { color: var(--violet-text); }
 .chlist__search input { flex: 1; min-width: 0; border: 0; background: none; color: var(--text); font-size: var(--t-base); }
 .chlist__search input:focus { outline: none; }
 
-.chmine {
-  position: relative; overflow: hidden; isolation: isolate;
-  display: flex; align-items: center; gap: 14px;
-  padding: var(--s4); border-radius: var(--r-xl); color: #fff;
-  background: var(--sx-grad);
-  box-shadow: var(--sx-glow);
-  transition: transform var(--dur-2) var(--ease);
+.chmine-list {
+  border: 1px solid var(--border); border-radius: var(--r-lg);
+  background: var(--surface); overflow: hidden;
 }
-.chmine:hover { transform: translateY(-2px); }
-.chmine .avatar { box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.85); }
-.chmine__body { display: grid; min-width: 0; flex: 1; }
-.chmine__kicker { font-size: var(--t-2xs); font-weight: var(--w-bold); letter-spacing: 0.14em; text-transform: uppercase; opacity: 0.85; }
-.chmine__name { font-family: var(--display); font-size: var(--t-lg); font-style: italic; line-height: 1.1; }
-.chmine__stats { font-size: var(--t-xs); opacity: 0.9; }
+.chmine {
+  display: flex; align-items: center; gap: 12px;
+  padding: 12px 14px; color: var(--text);
+  border-bottom: 1px solid var(--border);
+  transition: background var(--dur-2) var(--ease);
+}
+.chmine:last-child { border-bottom: 0; }
+.chmine:hover { background: var(--surface-2); }
+.chmine__body { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.chmine__name { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--t-base); font-weight: var(--w-semi); line-height: 1.25; }
+.chmine__tag {
+  flex: 0 0 auto; padding: 1px 7px; border-radius: var(--r-pill);
+  border: 1px solid var(--border); color: var(--text-dim);
+  font-size: var(--t-2xs); font-weight: var(--w-semi); letter-spacing: 0.04em;
+}
+.chmine__stats { color: var(--text-dim); font-size: var(--t-xs); }
 .chmine__cta {
   flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px;
-  padding: var(--s2) 14px; border-radius: var(--r-pill);
-  background: #fff; color: var(--sx-ink);
-  font-weight: 800; font-size: var(--t-xs); text-transform: uppercase; font-style: italic; letter-spacing: 0.05em;
+  padding: 7px 12px; border-radius: var(--r-pill);
+  border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+  font-weight: var(--w-semi); font-size: var(--t-xs);
 }
+.chmine:hover .chmine__cta { border-color: var(--accent-line); }
 
 .chsection { display: grid; gap: 10px; }
 .chsection__title {

@@ -508,7 +508,7 @@ export function RequestRowCard({ request, due, to, side, actions }: {
         <span className="svk-row__title">
           <b>{request.origin === 'link' ? request.title : request.subject?.label ?? request.title}</b>
           <span className="faint">
-            {request.number} · {side === 'store' ? request.customerName : request.storeName} · {timeAgo(request.updatedAt)}
+            {[request.kind === 'forwarder' ? null : request.number, side === 'store' ? request.customerName : request.storeName, timeAgo(request.updatedAt)].filter(Boolean).join(' · ')}
             {side === 'store' && request.assigneeName ? ` · ${request.assigneeName}` : ''}
           </span>
         </span>
@@ -519,6 +519,7 @@ export function RequestRowCard({ request, due, to, side, actions }: {
         <span>{priceWord(request)} <b>{formatMoney(due)}</b></span>
         {request.chargeableKg ? <span><b>{request.chargeableKg}</b> kg</span> : null}
         {request.billing === 'arrival' && awbOf(request) && <span>AWB <b>{awbOf(request)}</b></span>}
+        {request.awbRepeat && <span className="svk-row__ping" title={`Also on ${request.awbRepeat.numbers.join(', ')}`}>AWB used before</span>}
         {side === 'store' && request.payment && !request.payment.confirmedAt && <span className="svk-row__ping">Payment to confirm</span>}
         {side === 'store' && request.coverPayment && !request.coverPayment.confirmedAt && <span className="svk-row__ping">Cover to confirm</span>}
         {side === 'store' && actions.includes('bill') && request.status !== 'billed' && <span className="svk-row__ping">Weigh & bill</span>}
