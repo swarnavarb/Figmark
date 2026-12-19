@@ -622,7 +622,8 @@ export function statusLabel(request: Pick<ServiceRequest, 'kind' | 'status' | 'b
 export type RequestAction =
   | 'quote' | 'decline' | 'confirm_payment' | 'receive' | 'start' | 'ship' | 'deliver' | 'assign'
   | 'accept' | 'pay' | 'cancel' | 'complete' | 'review'
-  | 'send_in' | 'bill' | 'pay_cover' | 'confirm_cover' | 'address' | 'land' | 'review_customer';
+  | 'send_in' | 'bill' | 'pay_cover' | 'confirm_cover' | 'address' | 'land' | 'review_customer'
+  | 'reject_payment' | 'reject_cover';
 
 type Moves = Partial<Record<RequestAction, { by: 'store' | 'customer'; from: readonly RequestStatus[] }>>;
 
@@ -638,6 +639,8 @@ export const ARRIVAL_MOVES: Moves = {
   bill: { by: 'store', from: ['arrived'] },
   pay: { by: 'customer', from: ['billed'] },
   confirm_payment: { by: 'store', from: ['billed'] },
+  // The money never came: the claim is taken back and the customer pays again.
+  reject_payment: { by: 'store', from: ['billed'] },
   ship: { by: 'store', from: ['paid'] },
   deliver: { by: 'store', from: ['shipped'] },
   complete: { by: 'customer', from: ['shipped'] },
@@ -649,6 +652,7 @@ export const ARRIVAL_MOVES: Moves = {
   // Where it is delivered can change until the bill is paid: the bill itself asks the buyer to check it.
   address: { by: 'customer', from: ['booked', 'sent_in', 'received', 'in_progress', 'arrived', 'billed'] },
   confirm_cover: { by: 'store', from: ['booked', 'sent_in', 'received', 'in_progress', 'arrived', 'billed'] },
+  reject_cover: { by: 'store', from: ['booked', 'sent_in', 'received', 'in_progress', 'arrived', 'billed'] },
   review_customer: { by: 'store', from: ['delivered'] },
 };
 
@@ -656,6 +660,7 @@ export const REQUEST_MOVES: Moves = {
   quote: { by: 'store', from: ['submitted', 'quoted'] },
   decline: { by: 'store', from: ['submitted', 'quoted'] },
   confirm_payment: { by: 'store', from: ['accepted'] },
+  reject_payment: { by: 'store', from: ['accepted'] },
   receive: { by: 'store', from: ['paid'] },
   start: { by: 'store', from: ['received'] },
   ship: { by: 'store', from: ['in_progress'] },
@@ -674,11 +679,11 @@ export const ACTION_LABELS: Record<StoreKind, Partial<Record<RequestAction, stri
     quote: 'Send quote', decline: 'Decline', confirm_payment: 'The money arrived', receive: 'Parcel reached the warehouse',
     start: 'Shipped out — in transit', ship: 'Handed to domestic courier', deliver: 'Mark delivered',
     accept: 'Accept quote', pay: 'I have paid', cancel: 'Cancel request', complete: 'I got it', review: 'Rate this',
-    send_in: 'I’ve sent it to the warehouse', land: 'Mark received', review_customer: 'Rate the customer', bill: 'Send the bill', pay_cover: 'I paid for the cover', confirm_cover: 'Cover payment arrived',
+    send_in: 'I’ve sent it to the warehouse', land: 'Mark received', review_customer: 'Rate the customer', bill: 'Send the bill', pay_cover: 'I paid for the cover', confirm_cover: 'Cover payment arrived', reject_payment: 'Not received', reject_cover: 'Not received',
     address: 'Save delivery address',
   },
   artist: {
-    quote: 'Send quote', decline: 'Decline', confirm_payment: 'The money arrived', receive: 'The piece is here',
+    quote: 'Send quote', decline: 'Decline', confirm_payment: 'The money arrived', reject_payment: 'Not received', receive: 'The piece is here',
     start: 'Start work', ship: 'Shipped back', deliver: 'Mark complete',
     accept: 'Accept quote', pay: 'I have paid', cancel: 'Cancel request', complete: 'I got it back', review: 'Rate this',
   },
@@ -818,7 +823,7 @@ export function requestActions(request: ActionInput, side: 'store' | 'customer')
     if (move.by !== side || !move.from.includes(request.status)) return false;
     const claimed = Boolean(request.payment && !request.payment.confirmedAt);
     if (action === 'pay') return !claimed;
-    if (action === 'confirm_payment') return claimed;
+    if (action === 'confirm_payment' || action === 'reject_payment') return claimed;
     if (action === 'review') return !request.review;
     if (action === 'review_customer') return !request.customerReview;
     // In a lot, a parcel is received in India once the lot has arrived; on its own, any time after it left.
@@ -826,7 +831,7 @@ export function requestActions(request: ActionInput, side: 'store' | 'customer')
     if (action === 'start') return !request.lotId;
     if (action === 'land') return !request.lotId || Boolean(request.lotArrivedAt);
     if (action === 'pay_cover') return coverOwedMinor(request) > 0;
-    if (action === 'confirm_cover') return Boolean(request.coverPayment && !request.coverPayment.confirmedAt);
+    if (action === 'confirm_cover' || action === 'reject_cover') return Boolean(request.coverPayment && !request.coverPayment.confirmedAt);
     if (action === 'bill') return !claimed;
     if (action === 'address') return !claimed;
     return true;
