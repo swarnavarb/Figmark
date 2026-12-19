@@ -13,7 +13,7 @@ import { getRepository } from '../data/index.js';
 import { limited, tooFast } from '../rate-limit.js';
 import { ownPhotos } from '../storage/index.js';
 import { notify } from './notify.js';
-import { spendStoreCredit, termsFor } from '../billing.js';
+import { spendStoreCredit, termsFor, unspendStoreCredit } from '../billing.js';
 import { creditStoreId } from '../../../shared/billing.js';
 import { error, handler, json } from './http.js';
 import { forgetPageStats, lanesOf } from './store-routes.js';
@@ -619,6 +619,26 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       };
       break;
     }
+    case 'reject_payment': {
+      const said = doc.payment!;
+      // Store credit taken for it goes back: the customer pays the whole amount again.
+      if (said.creditMinor && doc.customerId) await unspendStoreCredit(repository, doc.customerId, creditStoreId(kind, doc.ownerId), doc.id);
+      doc.payment = null;
+      told = {
+        to: 'customer', title: `Payment not received · ${refOf(doc)}`,
+        body: `${doc.storeName} has not received your ${rupees(said.amountMinor)}${said.reference ? ` (ref ${said.reference})` : ''}.${note ? ` "${note}"` : ''} Check the transfer and pay again, or ask them in their channel.`,
+      };
+      break;
+    }
+    case 'reject_cover': {
+      const said = doc.coverPayment!;
+      doc.coverPayment = null;
+      told = {
+        to: 'customer', title: `Cover payment not received · ${refOf(doc)}`,
+        body: `${doc.storeName} has not received your ${rupees(said.amountMinor)} for the cover.${note ? ` "${note}"` : ''} Check the transfer and pay again.`,
+      };
+      break;
+    }
     case 'confirm_payment':
       doc.payment = { ...doc.payment!, confirmedAt: now, confirmedBy: user.id };
       doc.status = 'paid';
@@ -749,6 +769,8 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     decline: 'Declined', accept: 'Accepted the quote', cancel: 'Cancelled',
     pay: `Paid ₹${((doc.payment?.amountMinor ?? 0) / 100).toLocaleString('en-IN')}${doc.payment?.reference ? ` (ref ${doc.payment.reference})` : ''}`,
     confirm_payment: 'Confirmed the payment arrived',
+    reject_payment: 'Said the payment has not arrived',
+    reject_cover: 'Said the cover payment has not arrived',
     send_in: `Sent it to the warehouse${doc.inbound?.awb ? ` · ${[doc.inbound.courier, doc.inbound.awb].filter(Boolean).join(' ')}` : ''}${doc.awbRepeat ? ' · tracking number already used on another request' : ''}`,
     bill: `Weighed ${doc.bill?.weightKg ?? ''} kg · bill ${rupees(doc.bill?.totalMinor ?? 0)}`,
     pay_cover: `Paid the cover ${rupees(doc.coverPayment?.amountMinor ?? 0)}${doc.coverPayment?.reference ? ` (ref ${doc.coverPayment.reference})` : ''}`,

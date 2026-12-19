@@ -8,7 +8,7 @@ import {
   ACTION_LABELS, BASIS_LABELS, CHANNEL_MAX_CHARS, addressComplete, addressLine, answerText, billFor, deliveryOf, emptyAddress, flowOf,
   needsDelivery, statusLabel,
   type AddressValue, type AnswerValue, type Answers, type ChannelMessage, type Dimensions, type Estimate, type ItemRow,
-  type CustomQuote, type RequestAction, type RequestBill, type ServiceRequest, type Standing,
+  type CustomQuote, type RequestAction, type RequestBill, type RequestPayment, type ServiceRequest, type Standing,
 } from '@shared/service-work';
 import { FREIGHT_MODE_LABELS, laneLabel, type FreightMode } from '@shared/service-stores';
 import { platformFee } from '@shared/billing';
@@ -586,6 +586,9 @@ export function RequestActions({ view, team, onChanged }: {
   // The transfer screenshot: shrunk and uploaded as soon as it is picked, deleted if the payment is never sent.
   const [shot, setShot] = useState<string | null>(null);
   const [viewShot, setViewShot] = useState<string | null>(null);
+  // "Not received": which payment, and what to tell the customer.
+  const [rejecting, setRejecting] = useState<'reject_payment' | 'reject_cover' | null>(null);
+  const [rejectNote, setRejectNote] = useState('');
   // "I've sent it" starts from the tracking number given on the form.
   const given = (key: 'awb' | 'origin_courier') => {
     const field = request.fields.find((row) => row.key === key);
@@ -785,6 +788,12 @@ export function RequestActions({ view, team, onChanged }: {
           )}
         </div>
       )}
+      {side === 'customer' && (actions.includes('pay') || actions.includes('pay_cover')) && /payment has not arrived/.test(request.history[request.history.length - 1]?.note ?? '') && (
+        <div className="svk-rejected svk-acts__wide" role="alert">
+          <Icon name="bell" size={16} />
+          <span><b>{request.storeName} has not received your payment.</b> {request.history[request.history.length - 1]!.note.split(' — ')[1]?.replace(/\.$/, '') ?? 'Check the transfer, then pay again with the screenshot.'}</span>
+        </div>
+      )}
       {actions.includes('pay') && (
         <form className="svk-acts__form" onSubmit={(event) => { if (!shot) { event.preventDefault(); return; } if (missingAddress) void remember(); submit('pay', missingAddress ? { reference, address, screenshotUrl: shot } : { reference, screenshotUrl: shot })(event); }}>
           {missingAddress && (
@@ -827,7 +836,24 @@ export function RequestActions({ view, team, onChanged }: {
               {action === 'confirm_payment' && <Icon name="check" size={14} />} {words[action]}
             </button>
           ))}
+          {(['reject_payment', 'reject_cover'] as const).filter((action) => actions.includes(action)).map((action) => (
+            <button key={action} type="button" className="btn btn--danger" disabled={busy} aria-expanded={rejecting === action}
+              onClick={() => { setRejectNote(''); setRejecting(rejecting === action ? null : action); }}>
+              <Icon name="close" size={14} /> {action === 'reject_cover' ? 'Cover not received' : 'Not received'}
+            </button>
+          ))}
         </div>
+      )}
+      {rejecting && actions.includes(rejecting) && (
+        <form className="svk-acts__form svk-reject" onSubmit={(event) => { event.preventDefault(); void act(rejecting, { note: rejectNote }); }}>
+          <label className="field svk-acts__wide"><span>What should they know? (optional)</span>
+            <input value={rejectNote} onChange={(e) => setRejectNote(e.target.value)} placeholder="Nothing came in with that reference / ₹500 short" maxLength={300} /></label>
+          <p className="faint svk-acts__wide">They are told the money has not arrived, and asked to pay again.{rejecting === 'reject_payment' && request.payment?.creditMinor ? ' The store credit it used goes back to them.' : ''}</p>
+          <div className="row svk-acts__wide">
+            <button type="submit" className="btn btn--danger" disabled={busy}>Tell them it has not arrived</button>
+            <button type="button" className="btn btn--quiet" disabled={busy} onClick={() => setRejecting(null)}>Cancel</button>
+          </div>
+        </form>
       )}
       {actions.includes('review') && (
         <form className="svk-acts__form" onSubmit={submit('review', { stars, text: review })}>
@@ -981,13 +1007,41 @@ function BillForm({ request, busy, onSend }: {
  * The one timeline of a request. A customer sees the company's moves under the
  * company's name; the store's own team sees which person made each one.
  */
+/**
+ * "Paid ₹10,150" as a link that opens the transfer screenshot, when there is one.
+ * Anything else passed through stays plain text.
+ */
+export function PaidLink({ payment, children }: { payment: RequestPayment | null | undefined; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const url = payment?.screenshotUrl;
+  if (!url) return <>{children}</>;
+  return (
+    <>
+      <button type="button" className="svk-paidlink" onClick={() => setOpen(true)} title="See the payment screenshot">
+        {children} <Icon name="image" size={12} />
+      </button>
+      {open && <Lightbox photos={[url]} start={0} plain onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
 export function RequestLog({ request, side = 'store' }: { request: ServiceRequest; side?: 'store' | 'customer' }) {
   // The company speaks, not the person on its team: both sides see the company's name for its moves.
   const who = (event: ServiceRequest['history'][number]) => (event.by !== request.customerId && event.by !== 'system' ? request.storeName : event.byName);
+  // Only the latest "Paid" line is the claim the screenshot belongs to: one taken back earlier has none.
+  const lastIndex = (match: RegExp) => request.history.map((event) => match.test(event.note)).lastIndexOf(true);
+  const payAt = request.payment ? lastIndex(/^Paid ₹/) : -1;
+  const coverAt = request.coverPayment ? lastIndex(/^Paid the cover ₹/) : -1;
+  const note = (event: ServiceRequest['history'][number], index: number) => {
+    const linked = index === payAt ? { match: /^Paid ₹[\d,.]+/, payment: request.payment } : index === coverAt ? { match: /^Paid the cover ₹[\d,.]+/, payment: request.coverPayment } : null;
+    const head = linked ? event.note.match(linked.match)?.[0] : undefined;
+    if (!linked || !head || !linked.payment?.screenshotUrl) return event.note;
+    return <><PaidLink payment={linked.payment}>{head}</PaidLink>{event.note.slice(head.length)}</>;
+  };
   return (
     <ol className="svk-log">
-      {[...request.history].reverse().map((event, index) => (
-        <li key={`${event.at}-${index}`}><span><b>{who(event)}</b> {event.note}</span><span className="faint">{timeAgo(event.at)}</span></li>
+      {request.history.map((event, index) => ({ event, index })).reverse().map(({ event, index }) => (
+        <li key={`${event.at}-${index}`}><span><b>{who(event)}</b> {note(event, index)}</span><span className="faint">{timeAgo(event.at)}</span></li>
       ))}
     </ol>
   );

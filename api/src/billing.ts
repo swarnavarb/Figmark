@@ -470,6 +470,26 @@ export async function spendStoreCredit(
   return spent;
 }
 
+/**
+ * Puts back credit spent on one request or order whose payment fell through.
+ * Saves the person; returns what went back.
+ */
+export async function unspendStoreCredit(repository: Repo, userId: string, storeId: string, orderId: string): Promise<number> {
+  const person = await repository.getUserById(userId);
+  if (!person?.storeCredits?.length) return 0;
+  let back = 0;
+  const next = person.storeCredits.map((credit) => {
+    if (credit.storeId !== storeId) return credit;
+    const mine = credit.spends.filter((spend) => spend.orderId === orderId);
+    if (mine.length === 0) return credit;
+    const amount = mine.reduce((sum, spend) => sum + spend.amountMinor, 0);
+    back += amount;
+    return { ...credit, spentMinor: Math.max(0, credit.spentMinor - amount), spends: credit.spends.filter((spend) => spend.orderId !== orderId) };
+  });
+  if (back > 0) await repository.updateUser({ ...person, storeCredits: next });
+  return back;
+}
+
 /* ── Pro, enforced ───────────────────────────────────────────────────────── */
 
 /**
