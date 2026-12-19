@@ -588,6 +588,9 @@ function RequestDetail({ kind, as, row, team, onChanged }: { kind: StoreKind; as
         </div>
       )}
       {request.description && <p className="sc-req__desc">{request.description}</p>}
+      {request.lotId && !request.lotArrivedAt && request.billing === 'arrival' && ['received', 'in_progress'].includes(request.status) && (
+        <p className="faint">In a lot that has not arrived yet. Mark the lot arrived on the Shop lots tab, then you can mark this parcel received.</p>
+      )}
       {request.awbRepeat && <p className="awb-flag"><Icon name="bolt" size={15} /> This tracking number is already on {request.awbRepeat.numbers.join(', ')}. Check the box before you receive it; the customer has been told too.</p>}
       {request.customerHandle && <Link to={`/messages/${request.customerHandle}${as ? `?as=${encodeURIComponent(as)}` : ''}`} className="btn btn--ghost btn--sm sc-req__msg"><Icon name="message" size={13} /> Message {request.customerName}</Link>}
       {request.option && <p className="faint">Price picked: {request.option.name}</p>}
@@ -869,12 +872,14 @@ const LOT_TRACK: { stage: LotStage; label: string; icon: IconName }[] = [
   { stage: 'packing', label: 'Packing', icon: 'box' },
   { stage: 'in_transit', label: 'In transit', icon: 'plane' },
   { stage: 'customs', label: 'Customs', icon: 'bank' },
+  { stage: 'arrived', label: 'Arrived', icon: 'home' },
 ];
 
 /** One of the forwarder's own lots: where it is, its AWB, the parcels in it. */
 function LotCard({ ownerId, entry, onChanged }: { ownerId: string; entry: ParcelLotView; onChanged: () => Promise<void> }) {
   const { lot } = entry;
   const stage: LotStage = lot.stage ?? 'packing';
+  const arrived = Boolean(lot.arrivedAt);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showParcels, setShowParcels] = useState(false);
@@ -884,7 +889,7 @@ function LotCard({ ownerId, entry, onChanged }: { ownerId: string; entry: Parcel
   const [awb, setAwb] = useState(lot.tracking?.awb ?? '');
   const moving = entry.parcels.filter((row) => row.open).length;
   // A custom note does not move the lot along the line: the dots stay on the last real stage.
-  const onTrack = [...(lot.updates ?? [])].reverse().find((row) => row.stage !== 'custom')?.stage ?? 'packing';
+  const onTrack = arrived ? 'arrived' : [...(lot.updates ?? [])].reverse().find((row) => row.stage !== 'custom')?.stage ?? 'packing';
   const reached = LOT_TRACK.findIndex((row) => row.stage === (stage === 'custom' ? onTrack : stage));
 
   async function run(key: string, body: Parameters<typeof api.changeParcelLot>[2], after?: () => void) {
@@ -910,7 +915,7 @@ function LotCard({ ownerId, entry, onChanged }: { ownerId: string; entry: Parcel
           <b>{lot.name}</b>
           <span className="faint">{lot.number} · {entry.parcels.length} {entry.parcels.length === 1 ? 'parcel' : 'parcels'} · {formatWeight(Math.round(entry.weightKg * 1000))}</span>
         </span>
-        <span className={`sc-lotcard__chip${entry.completed ? ' is-done' : ''}`}>{entry.completed ? 'Completed' : lotStageLabel(lot)}</span>
+        <span className={`sc-lotcard__chip${entry.completed ? ' is-done' : ''}`}>{entry.completed ? 'Completed' : arrived ? 'Arrived in India' : lotStageLabel(lot)}</span>
       </header>
 
       {!entry.completed && (
@@ -928,7 +933,7 @@ function LotCard({ ownerId, entry, onChanged }: { ownerId: string; entry: Parcel
         {lot.tracking
           ? <span><Icon name="plane" size={14} /> {lot.tracking.courier && <>{lot.tracking.courier} · </>}<b>{lot.tracking.awb}</b></span>
           : <span className="faint">No lot AWB yet</span>}
-        {!entry.completed && (
+        {!entry.completed && !arrived && (
           <button type="button" className="btn btn--ghost btn--sm" disabled={working} onClick={() => setComposing(composing === 'awb' ? null : 'awb')}>
             {lot.tracking ? 'Edit AWB' : 'Add AWB'}
           </button>
@@ -942,7 +947,7 @@ function LotCard({ ownerId, entry, onChanged }: { ownerId: string; entry: Parcel
         </form>
       )}
 
-      {!entry.completed && (
+      {!entry.completed && !arrived && (
         <div className="sc-lotcard__moves" role="group" aria-label="Move the lot">
           <span className="faint">Move the lot</span>
           {LOT_TRACK.map((step) => (
@@ -977,7 +982,7 @@ function LotCard({ ownerId, entry, onChanged }: { ownerId: string; entry: Parcel
                 <li key={row.id}>
                   <span><b>{row.customerName}</b>{row.awb && <span className="faint"> · AWB {row.awb}</span>}</span>
                   <span className="faint">{row.open ? row.status.replace('_', ' ') : 'finished'}</span>
-                  {!entry.completed && (
+                  {!entry.completed && !arrived && (
                     <button type="button" className="btn btn--ghost btn--sm" disabled={working} onClick={() => void run(`out:${row.id}`, { remove: [row.id] })}>
                       {label(`out:${row.id}`, 'Take out')}
                     </button>
@@ -995,13 +1000,16 @@ function LotCard({ ownerId, entry, onChanged }: { ownerId: string; entry: Parcel
         </ul>
       )}
 
-      <div className="sc-lot__acts">
-        {entry.completed
-          ? lot.completedAt && <button type="button" className="btn btn--ghost btn--sm" disabled={working} onClick={() => void run('reopen', { complete: false })}>{label('reopen', 'Reopen')}</button>
-          : <button type="button" className="btn btn--sm" disabled={working} onClick={() => void run('done', { complete: true })}>
-            {busy === 'done' ? <Spinner size={14} /> : <Icon name="check" size={14} />} Mark completed
-          </button>}
-      </div>
+      {arrived && !entry.completed && (
+        <p className="sc-lotcard__hint"><Icon name="check" size={13} /> Arrived. On the Parcels tab, mark each parcel received, then weigh it and send its bill. The lot completes by itself once every parcel is delivered.</p>
+      )}
+      {!arrived && !entry.completed && (
+        <div className="sc-lot__acts">
+          <button type="button" className="btn btn--sm" disabled={working || entry.parcels.length === 0} onClick={() => void run('arrive', { arrived: true })}>
+            {busy === 'arrive' ? <Spinner size={14} /> : <Icon name="check" size={14} />} Mark arrived
+          </button>
+        </div>
+      )}
     </article>
   );
 }

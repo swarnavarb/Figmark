@@ -5,7 +5,7 @@ import { STORE_KINDS, isLive, laneLabel, liveOfferings, livePlans, rightsIn, sto
 import {
   ARRIVAL_MOVES, CHANNEL_MAX_CHARS, REQUEST_MOVES, answerFor, batteryContentOf, batteryFits, batteryRuleOf,
   billFor, checkAnswers, coverOwedMinor, estimate, followId, formOf, latestExpiry, planIsFree, quoteIsExpired, quoteIsUsable,
-  quoteNumber, readWarehouses, requestActions, addressLine, deliveryOf, needsDelivery, withDelivery, requestDueMinor, requestIsOpen, requestNumber, parcelLotNumber, lotStageLabel, LOT_STAGES, statusLabel, storeKey, warehousesOf,
+  quoteNumber, readWarehouses, requestActions, addressLine, deliveryOf, needsDelivery, withDelivery, requestDueMinor, requestIsOpen, requestNumber, parcelLotNumber, PARCEL_AUTO_DELIVER_DAYS, REVIEW_REVEAL_DAYS, lotStageLabel, LOT_STAGES, statusLabel, storeKey, warehousesOf,
   type ChannelMessage, type CustomQuote, type Dimensions, type ItemRow, type LotParcel, type LotStage, type LotTrack, type LotUpdate, type ParcelLot, type ParcelLotView, type RequestAction, type ServiceRequest, type StoreFollow,
 } from '../../../shared/service-work.js';
 import { getAuthService } from '../auth/index.js';
@@ -88,8 +88,11 @@ function requestView(request: ServiceRequest, side: 'store' | 'customer', store:
     : ['accepted', 'paid', 'received', 'in_progress', 'shipped', 'delivered'].includes(request.status);
   const forwarder = kind === 'forwarder' ? (store as ForwarderProfile) : null;
   const lane = forwarder ? lanesOf(forwarder).find((row) => row.id === request.subject?.id) : undefined;
+  // Like an order's reviews, the store's rating of a customer stays hidden from them until they have rated back, or a week has passed.
+  const hidden = side === 'customer' && request.customerReview && !request.review
+    && Date.now() - Date.parse(request.customerReview.at) < REVIEW_REVEAL_DAYS * 86_400_000;
   return {
-    request,
+    request: hidden ? { ...request, customerReview: null } : request,
     side,
     actions: requestActions(request, side),
     due: requestDueMinor(request),
@@ -331,7 +334,7 @@ async function changeParcelLots(request: HttpRequest, _context: InvocationContex
   if (found.refusal) return found.refusal;
   if (found.kind !== 'forwarder') return error(404, 'not_found', 'Only freight forwarders have parcel lots.');
   const { repository, key, owner, user } = found;
-  const input = await body<{ name?: string; add?: unknown; remove?: unknown; complete?: boolean; stage?: string; text?: string; courier?: string; awb?: string }>(request);
+  const input = await body<{ name?: string; add?: unknown; remove?: unknown; complete?: boolean; arrived?: boolean; stage?: string; text?: string; courier?: string; awb?: string }>(request);
   const ids = (value: unknown) => (Array.isArray(value) ? [...new Set(value.filter((row): row is string => typeof row === 'string'))].slice(0, 200) : []);
   const now = new Date().toISOString();
   const lotId = request.params.lotId ?? '';
@@ -350,6 +353,8 @@ async function changeParcelLots(request: HttpRequest, _context: InvocationContex
   const remove = ids(input?.remove);
   if (!lotId && add.length === 0) return error(400, 'no_parcels', 'Pick at least one active parcel for the lot.');
   if (lotId && add.length > 0 && lot.completedAt && input?.complete !== false) return error(409, 'lot_done', 'That lot is completed. Reopen it to add parcels.');
+  if (lotId && add.length > 0 && lot.arrivedAt) return error(409, 'lot_arrived', 'That lot has already arrived, so no more parcels can go in it.');
+  if (lotId && lot.arrivedAt && (input?.stage !== undefined || remove.length > 0)) return error(409, 'lot_arrived', 'That lot has arrived: its parcels are now received and weighed one by one.');
 
   const touched: ServiceRequest[] = [];
   for (const id of add) {
@@ -366,6 +371,7 @@ async function changeParcelLots(request: HttpRequest, _context: InvocationContex
     const parcel = await repository.getServiceWork<ServiceRequest>(key, id);
     if (!parcel || parcel.type !== 'request' || parcel.lotId !== lot.id) continue;
     parcel.lotId = null;
+    parcel.lotArrivedAt = null;
     parcel.history = [...parcel.history, { at: now, by: user.id, byName: user.displayName, note: `Taken out of lot ${lot.name}.`, status: parcel.status }].slice(-80);
     parcel.updatedAt = now;
     touched.push(parcel);
@@ -383,8 +389,15 @@ async function changeParcelLots(request: HttpRequest, _context: InvocationContex
   }
   // Moving the lot tells every customer with a parcel in it.
   let moved: LotUpdate | null = null;
-  if (lotId && input?.stage !== undefined) {
-    if (!(LOT_STAGES as readonly string[]).includes(input.stage)) return error(400, 'bad_stage', 'Pick one of the stages.');
+  if (lotId && input?.arrived === true && !lot.arrivedAt) {
+    // Arriving is the lot's last move: from here each parcel is marked received, weighed and billed on its own.
+    lot.arrivedAt = now;
+    lot.stage = 'arrived';
+    lot.stageText = '';
+    moved = { at: now, stage: 'arrived', text: '' };
+    lot.updates = [...(lot.updates ?? []), moved].slice(-40);
+  } else if (lotId && input?.stage !== undefined) {
+    if (!(LOT_STAGES as readonly string[]).includes(input.stage) || input.stage === 'arrived') return error(400, 'bad_stage', 'Pick one of the stages. A lot arrives with “Mark arrived”.');
     const stage = input.stage as LotStage;
     const words = text(input.text, 140);
     if (stage === 'custom' && !words) return error(400, 'no_text', 'Write the update for your customers.');
@@ -408,13 +421,16 @@ async function changeParcelLots(request: HttpRequest, _context: InvocationContex
     const label = lotStageLabel(lot);
     // The same move goes on each parcel's own timeline, so there is one tracking trail to follow.
     for (const rider of riders) {
+      if (lot.stage === 'arrived') rider.lotArrivedAt = now;
+      // A parcel waiting at the origin warehouse leaves with its lot.
+      if (lot.stage === 'in_transit' && rider.billing === 'arrival' && rider.status === 'received') rider.status = 'in_progress';
       rider.history = [...rider.history, { at: now, by: user.id, byName: found.store.companyName, note: `${label} · ${lot.name}`, status: rider.status }].slice(-80);
       rider.updatedAt = now;
       await repository.saveServiceWork(rider);
     }
     await notify(repository, [...new Set(riders.map((row) => row.customerId as string))], {
       kind: 'service_store', title: `${found.store.companyName}: ${label}`,
-      body: `Your parcel is in ${lot.name}${lot.tracking ? ` · ${[lot.tracking.courier, lot.tracking.awb].filter(Boolean).join(' ')}` : ''}.`,
+      body: `${lot.stage === 'arrived' ? 'Your parcel has reached India in' : 'Your parcel is in'} ${lot.name}${lot.tracking ? ` · ${[lot.tracking.courier, lot.tracking.awb].filter(Boolean).join(' ')}` : ''}.`,
       link: `/services/mine`,
     });
   }
@@ -645,6 +661,19 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       doc.coverPayment = { ...doc.coverPayment!, confirmedAt: now, confirmedBy: user.id };
       told = { to: 'customer', title: `Cover confirmed · ${doc.number}`, body: 'Your parcel is covered.' };
       break;
+    case 'land':
+      doc.status = 'arrived';
+      told = { to: 'customer', title: `${doc.number}: ${label('arrived')}`, body: note || `${store.companyName} will weigh it and send the bill.` };
+      break;
+    case 'review_customer': {
+      const stars = Math.round(Number(input.stars));
+      if (!(stars >= 1 && stars <= 5)) return error(400, 'no_stars', 'Pick one to five stars.');
+      doc.customerReview = { stars, text: text(input.text, 1000), at: now };
+      told = doc.review
+        ? { to: 'customer', title: `${store.companyName} rated you ${'★'.repeat(stars)}`, body: doc.customerReview.text || 'Both ratings are open now.' }
+        : { to: 'customer', title: `${store.companyName} has rated you`, body: 'Rate them back and both ratings open.' };
+      break;
+    }
     case 'receive':
     case 'start':
       doc.status = action === 'receive' ? 'received' : 'in_progress';
@@ -663,8 +692,8 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       doc.status = 'delivered';
       forgetPageStats(kind, owner.id);
       told = action === 'deliver'
-        ? { to: 'customer', title: `${doc.number}: ${label('delivered')}`, body: 'Tell others how it went — rate it.' }
-        : { to: 'store', title: `${doc.customerName} got ${doc.number}`, body: 'Marked as received.' };
+        ? { to: 'customer', title: `${doc.number}: ${label('delivered')}`, body: `Tell others how it went — rate ${store.companyName}.` }
+        : { to: 'store', title: `${doc.customerName} got ${doc.number}`, body: `Marked as received. Rate ${doc.customerName} too.` };
       break;
     case 'cancel':
       doc.status = 'cancelled';
@@ -702,6 +731,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     confirm_cover: 'Confirmed the cover payment arrived',
     address: 'Changed the delivery address',
     complete: 'Confirmed it arrived', review: `Rated it ${doc.review?.stars ?? ''}★`,
+    land: 'Marked received in India', review_customer: `Rated the customer ${doc.customerReview?.stars ?? ''}★`,
     ship: `Shipped${doc.tracking ? ` · ${[doc.tracking.courier, doc.tracking.awb].filter(Boolean).join(' ')}` : ''}`,
   };
   const words = action === 'assign'
@@ -955,6 +985,36 @@ async function liveQuotes(repository: Repo, rows: CustomQuote[]): Promise<Custom
   const expired = rows.filter((row) => quoteIsExpired(row, now));
   await Promise.all(expired.map((row) => repository.deleteServiceWork(row.storeId, row.id)));
   return rows.filter((row) => !quoteIsExpired(row, now));
+}
+
+/**
+ * The clock's sweep: a parcel dispatched to its customer that nobody has
+ * confirmed within a few days counts as delivered, as an order does, and both
+ * sides are asked to rate. Its lot completes by itself once every parcel in it
+ * is delivered.
+ */
+export async function sweepShippedParcels(repository: Repo): Promise<number> {
+  const now = new Date();
+  const cutoff = new Date(now.getTime() - PARCEL_AUTO_DELIVER_DAYS * 86_400_000).toISOString();
+  const rows = await repository.listShippedServiceRequests(cutoff, 100);
+  let done = 0;
+  for (const row of rows) {
+    if (row.status !== 'shipped') continue;
+    row.status = 'delivered';
+    row.history = [...row.history, { at: now.toISOString(), by: 'system', byName: row.storeName, note: `Marked delivered: ${PARCEL_AUTO_DELIVER_DAYS} days after it was dispatched with no problem raised.`, status: 'delivered' as const }].slice(-80);
+    row.updatedAt = now.toISOString();
+    await repository.saveServiceWork(row);
+    forgetPageStats(row.kind, row.ownerId);
+    const owner = await repository.getUserById(row.ownerId);
+    if (row.customerId) {
+      await notify(repository, [row.customerId], { kind: 'service_store', title: `${row.storeName}: ${row.number} delivered`, body: `Tell others how it went — rate ${row.storeName}.`, link: customerLink(row) });
+    }
+    if (owner) {
+      await notify(repository, crewIds(owner, row.kind), { kind: 'service_store', title: `${row.customerName}'s parcel counts as delivered`, body: `Rate ${row.customerName}.`, link: consoleLink(row) });
+    }
+    done += 1;
+  }
+  return done;
 }
 
 /** The clock's sweep: every quote past its date is deleted. */

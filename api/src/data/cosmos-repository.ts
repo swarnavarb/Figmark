@@ -1395,6 +1395,17 @@ export class CosmosRepository implements Repository {
     return resources;
   }
 
+  async listShippedServiceRequests(beforeIso: string, limit: number): Promise<ServiceRequest[]> {
+    // Cross-partition, but only what is out for delivery and past its window.
+    const { resources } = await this.container('serviceWork')
+      .items.query<ServiceRequest>({
+        query: "SELECT TOP @limit * FROM c WHERE c.type = 'request' AND c.status = 'shipped' AND c.tracking.at <= @before",
+        parameters: [{ name: '@before', value: beforeIso }, { name: '@limit', value: limit }],
+      })
+      .fetchAll();
+    return resources;
+  }
+
   async listServiceStoresFollowedBy(userId: string): Promise<string[]> {
     // Cross-partition, but one small value per store followed.
     const { resources } = await this.container('serviceWork')

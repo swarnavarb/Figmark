@@ -342,6 +342,8 @@ export interface Repository {
   listServiceQuotesFor(customerId: string): Promise<CustomQuote[]>;
   /** Custom quotes past their expiry, for the clock to delete. */
   listExpiredServiceQuotes(nowIso: string, limit: number): Promise<CustomQuote[]>;
+  /** Parcels dispatched to their customer before `beforeIso` and still not delivered: what the delivery clock closes. */
+  listShippedServiceRequests(beforeIso: string, limit: number): Promise<ServiceRequest[]>;
   /**
    * Pre-orders with a deadline behind them that nobody has acted on yet: the
    * cutoff passed before it went ahead, or the seller's time to decide ran out.
