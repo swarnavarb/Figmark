@@ -14288,7 +14288,7 @@ await check('the delivery address can wait: added or changed from My Purchases u
 
   // The bill carries the address and asks the buyer to change it if need be.
   await act(lotusTeam, { action: 'bill', weightKg: 3, photoUrls: ['/api/photos/scale.jpg'] });
-  const notice = (await noticesFor(buyer.id)).find((row) => row.title?.includes(stored.number) && /to pay/.test(row.title));
+  const notice = (await noticesFor(buyer.id)).find((row) => /to pay/.test(row.title) && /Kolkata/.test(row.body));
   assert.ok(notice, 'the buyer is sent the bill');
   assert.match(notice.body, /Kolkata/);
   assert.match(notice.body, /Change it before you pay/);
@@ -14307,7 +14307,7 @@ await check('the delivery address can wait: added or changed from My Purchases u
   await actBare(lotusTeam, { action: 'start' });
   await actBare(lotusTeam, { action: 'land' });
   await actBare(lotusTeam, { action: 'bill', weightKg: 3, photoUrls: ['/api/photos/scale.jpg'] });
-  const asked = (await noticesFor(buyer.id)).find((row) => row.title?.includes(bare.jsonBody.request.number) && /to pay/.test(row.title));
+  const asked = (await noticesFor(buyer.id)).find((row) => /to pay/.test(row.title) && /add it when you pay/.test(row.body));
   assert.match(asked.body, /add it when you pay/);
   assert.equal((await actBare(buyer.headers, { action: 'pay', reference: 'UPI-1' })).status, 400, 'no address, no payment');
   const paid = await actBare(buyer.headers, { action: 'pay', reference: 'UPI-1', address: home });

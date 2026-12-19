@@ -19,6 +19,7 @@ import { EmptyState, ErrorNotice, Icon } from './ui';
 import { Spinner } from './Spinner';
 import { MoneyInput } from './StoreKit';
 import { markSeen } from './channelSeen';
+import { Lightbox } from './SocialPost';
 import { shrink } from './PhotoManager';
 import '../styles/ServiceWorkKit.css';
 import { useDraftUploads } from '../draft-uploads';
@@ -476,13 +477,17 @@ export function QuoteRowCard({ quote, usable, side, to }: { quote: CustomQuote; 
 
 /** The bill for a weighed parcel: the scale photo, the weight, and every line. */
 export function BillCard({ bill }: { bill: RequestBill }) {
+  const [viewing, setViewing] = useState<number | null>(null);
   return (
     <div className="svk-bill">
       <div className="svk-bill__photos">
-        {bill.photoUrls.map((url) => (
-          <a key={url} href={url} target="_blank" rel="noopener noreferrer"><img src={url} alt="The parcel on the scale" loading="lazy" decoding="async" /></a>
+        {bill.photoUrls.map((url, index) => (
+          <button key={url} type="button" className="svk-bill__photo" aria-label="Open the scale photo" onClick={() => setViewing(index)}>
+            <img src={url} alt="The parcel on the scale" loading="lazy" decoding="async" />
+          </button>
         ))}
       </div>
+      {viewing !== null && <Lightbox photos={bill.photoUrls} start={viewing} plain onClose={() => setViewing(null)} />}
       <div className="svk-bill__body">
         <span className="svk-bill__kg"><b>{bill.weightKg} kg</b> on the scale
           {bill.by !== 'actual' && <span className="faint"> · billed {bill.chargeableKg} kg {bill.by === 'volumetric' ? 'by size' : 'minimum'}</span>}

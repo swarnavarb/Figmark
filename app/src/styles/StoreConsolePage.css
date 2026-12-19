@@ -212,10 +212,7 @@
 .sc-lotpanel { display: grid; gap: 10px; animation: sc-drop 0.18s ease-out both; }
 @keyframes sc-drop { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .sc-lotpanel { animation: none; } }
-.sc-lotcard__hint { display: flex; gap: 6px; align-items: flex-start; margin: 0; padding: 10px 12px; border-radius: var(--r-md); background: var(--surface-2); color: var(--text-dim); font-size: var(--t-xs); }
 .sc-lotparcels li:has(.sc-lotparcels__go) { padding: 0; }
 .sc-lotparcels__go { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; color: inherit; text-decoration: none; }
-.sc-lotcard__hint a { color: var(--accent); font-weight: var(--w-semi); }
 .sc-lotparcels li:has(.sc-lotparcels__go) { padding: 0; }
 .sc-lotparcels__go { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; color: inherit; text-decoration: none; }
-.sc-lotcard__hint a { color: var(--accent); font-weight: var(--w-semi); }

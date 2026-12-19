@@ -605,7 +605,7 @@ export const ARRIVAL_MOVES: Moves = {
   start: { by: 'store', from: ['received'] },
   // The parcel is marked received in India (`land`) before it is put on the scale.
   land: { by: 'store', from: ['in_progress'] },
-  bill: { by: 'store', from: ['arrived', 'billed'] },
+  bill: { by: 'store', from: ['arrived'] },
   pay: { by: 'customer', from: ['billed'] },
   confirm_payment: { by: 'store', from: ['billed'] },
   ship: { by: 'store', from: ['paid'] },
@@ -1110,6 +1110,8 @@ export interface LotParcel {
   awb: string;
   status: RequestStatus;
   open: boolean;
+  /** What the bill came to once sent. */
+  billMinor: number | null;
   /** The scale's weight once the parcel has been weighed and billed. */
   weightKg: number | null;
 }
@@ -1131,6 +1133,8 @@ export interface ParcelLotView {
   weightKg: number;
   /** How many parcels have been weighed. */
   weighed: number;
+  /** What the weighed parcels have been billed, in all. */
+  billedMinor: number;
 }
 
 export type ServiceWorkDoc = ServiceRequest | ChannelMessage | StoreFollow | CustomQuote | ParcelLot;
