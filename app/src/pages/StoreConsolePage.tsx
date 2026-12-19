@@ -510,26 +510,6 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
           <button type="button" className={view === 'completed' ? 'is-on' : ''} onClick={() => setView('completed')}>Completed · {rows.length - activeCount}</button>
         </div>
       )}
-      {forwarder && view === 'active' && activeCount > 0 && (
-        picking ? (
-          <div className="sc-pickhead">
-            <span>{picked.length === 0 ? 'Tick the parcels to put in a lot' : `${picked.length} selected`}</span>
-            <span className="sc-pickhead__acts">
-              <button type="button" className="btn btn--ghost btn--sm"
-                onClick={() => setPicked(rows.filter((row) => requestIsOpen(row.request) && !row.request.lotId).map((row) => row.request.id))}>Select all unassigned</button>
-              <button type="button" className="btn btn--ghost btn--sm" onClick={stopPicking}>Cancel</button>
-            </span>
-          </div>
-        ) : (
-          <button type="button" className="btn btn--ghost sc-addlot" onClick={() => setPicking(true)}>
-            <Icon name="box" size={15} /> Add to a lot
-          </button>
-        )
-      )}
-      {forwarder && picking && picked.length > 0 && (
-        <LotPicker ownerId={ownerId} picked={picked} lots={lots}
-          onClear={() => setPicked([])} onDone={async () => { stopPicking(); await onReload(); }} />
-      )}
       {kind === 'forwarder' && rows.length > 0 && (
         <label className="field sc-find"><span>A box arrived? Find it by its tracking number</span>
           <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Tracking number (AWB)" /></label>
@@ -544,9 +524,31 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
       {forwarder && rows.length > 0 && groups.every((group) => group.rows.length === 0) && !needle && (
         <p className="faint">{view === 'active' ? 'No active parcels right now.' : 'No completed parcels yet.'}</p>
       )}
-      {groups.filter((group) => group.rows.length > 0).map((group) => (
+      {groups.filter((group) => group.rows.length > 0).map((group, index) => (
         <section key={group.title} className="stack">
-          <h3 className="sc-sub">{group.title} <span className="faint">{group.rows.length}</span></h3>
+          <div className="sc-subrow">
+            <h3 className="sc-sub">{group.title} <span className="faint">{group.rows.length}</span></h3>
+            {/* On the first heading, at the right: it opens the tick boxes and the lot panel just below. */}
+            {forwarder && view === 'active' && index === 0 && (
+              <button type="button" className={`btn btn--sm${picking ? ' btn--ghost' : ''}`} aria-expanded={picking}
+                onClick={() => (picking ? stopPicking() : setPicking(true))}>
+                {picking ? <><Icon name="close" size={13} /> Cancel</> : <><Icon name="box" size={14} /> Add to a lot</>}
+              </button>
+            )}
+          </div>
+          {forwarder && view === 'active' && index === 0 && picking && (
+            <div className="sc-lotpanel">
+              <div className="sc-pickhead">
+                <span>{picked.length === 0 ? 'Tick the parcels to put in a lot' : `${picked.length} selected`}</span>
+                <button type="button" className="btn btn--ghost btn--sm"
+                  onClick={() => setPicked(rows.filter((row) => requestIsOpen(row.request) && !row.request.lotId).map((row) => row.request.id))}>Select all unassigned</button>
+              </div>
+              {picked.length > 0 && (
+                <LotPicker ownerId={ownerId} picked={picked} lots={lots}
+                  onClear={() => setPicked([])} onDone={async () => { stopPicking(); await onReload(); }} />
+              )}
+            </div>
+          )}
           {group.rows.map((row) => (
             <div key={row.request.id} className={`sc-req${open === row.request.id ? ' is-open' : ''}`}>
               <div className="sc-req__line">
