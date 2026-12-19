@@ -19,6 +19,7 @@ import { ErrorNotice, Modal, PersonLink, Tile } from '../components/ui';
 import { Select } from '../components/Select';
 import { InfoTip } from '../components/InfoTip';
 import { scrollToTopOf } from '../components/ScrollManager';
+import '../styles/ProfitBook.css';
 
 /**
  * Real profit as a book: lots, and what was sold from hand. A lot opens to
