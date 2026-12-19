@@ -518,7 +518,7 @@ export function volumetricLabel(rule: VolumetricRule): string {
 /* ── A request, start to finish ──────────────────────────────────────── */
 
 export const REQUEST_STATUSES = [
-  'submitted', 'quoted', 'accepted', 'booked', 'sent_in', 'paid', 'received', 'in_progress', 'billed', 'shipped', 'delivered', 'declined', 'cancelled',
+  'submitted', 'quoted', 'accepted', 'booked', 'sent_in', 'paid', 'received', 'in_progress', 'arrived', 'billed', 'shipped', 'delivered', 'declined', 'cancelled',
 ] as const;
 export type RequestStatus = (typeof REQUEST_STATUSES)[number];
 
@@ -538,7 +538,7 @@ export type RequestBilling = 'quote' | 'arrival';
 
 /** The steps a request moves through, for the progress strip. */
 export const REQUEST_FLOW: readonly RequestStatus[] = ['submitted', 'quoted', 'accepted', 'paid', 'received', 'in_progress', 'shipped', 'delivered'];
-export const ARRIVAL_FLOW: readonly RequestStatus[] = ['booked', 'sent_in', 'received', 'in_progress', 'billed', 'paid', 'shipped', 'delivered'];
+export const ARRIVAL_FLOW: readonly RequestStatus[] = ['booked', 'sent_in', 'received', 'in_progress', 'arrived', 'billed', 'paid', 'shipped', 'delivered'];
 
 export const flowOf = (request: Pick<ServiceRequest, 'billing'>): readonly RequestStatus[] =>
   request.billing === 'arrival' ? ARRIVAL_FLOW : REQUEST_FLOW;
@@ -555,7 +555,8 @@ export const REQUEST_LABELS: Record<StoreKind, Record<RequestStatus, { label: st
     paid: { label: 'Paid — send the parcel', tone: 'accent' },
     received: { label: 'At the warehouse', tone: 'accent' },
     in_progress: { label: 'In transit', tone: 'accent' },
-    billed: { label: 'Arrived — bill sent', tone: 'warn' },
+    arrived: { label: 'Received in India — to be weighed', tone: 'warn' },
+    billed: { label: 'Weighed — bill sent', tone: 'warn' },
     shipped: { label: 'Out for delivery', tone: 'ok' },
     delivered: { label: 'Delivered', tone: 'ok' },
     declined: { label: 'Declined', tone: 'danger' },
@@ -570,6 +571,7 @@ export const REQUEST_LABELS: Record<StoreKind, Record<RequestStatus, { label: st
     paid: { label: 'Paid — send the piece', tone: 'accent' },
     received: { label: 'Piece received', tone: 'accent' },
     in_progress: { label: 'In the studio', tone: 'accent' },
+    arrived: { label: 'Arrived', tone: 'warn' },
     billed: { label: 'Bill sent', tone: 'warn' },
     shipped: { label: 'Shipped back', tone: 'ok' },
     delivered: { label: 'Complete', tone: 'ok' },
@@ -590,18 +592,20 @@ export function statusLabel(request: Pick<ServiceRequest, 'kind' | 'status' | 'b
 export type RequestAction =
   | 'quote' | 'decline' | 'confirm_payment' | 'receive' | 'start' | 'ship' | 'deliver' | 'assign'
   | 'accept' | 'pay' | 'cancel' | 'complete' | 'review'
-  | 'send_in' | 'bill' | 'pay_cover' | 'confirm_cover' | 'address';
+  | 'send_in' | 'bill' | 'pay_cover' | 'confirm_cover' | 'address' | 'land' | 'review_customer';
 
 type Moves = Partial<Record<RequestAction, { by: 'store' | 'customer'; from: readonly RequestStatus[] }>>;
 
-const OPEN_ARRIVAL: readonly RequestStatus[] = ['booked', 'sent_in', 'received', 'in_progress', 'billed', 'paid', 'shipped'];
+const OPEN_ARRIVAL: readonly RequestStatus[] = ['booked', 'sent_in', 'received', 'in_progress', 'arrived', 'billed', 'paid', 'shipped'];
 
 /** Pay on arrival: no quote, the bill comes once the parcel is weighed at the destination. */
 export const ARRIVAL_MOVES: Moves = {
   send_in: { by: 'customer', from: ['booked'] },
   receive: { by: 'store', from: ['booked', 'sent_in'] },
   start: { by: 'store', from: ['received'] },
-  bill: { by: 'store', from: ['received', 'in_progress', 'billed'] },
+  // The parcel is marked received in India (`land`) before it is put on the scale.
+  land: { by: 'store', from: ['received', 'in_progress'] },
+  bill: { by: 'store', from: ['arrived', 'billed'] },
   pay: { by: 'customer', from: ['billed'] },
   confirm_payment: { by: 'store', from: ['billed'] },
   ship: { by: 'store', from: ['paid'] },
@@ -611,10 +615,11 @@ export const ARRIVAL_MOVES: Moves = {
   cancel: { by: 'customer', from: ['booked', 'sent_in'] },
   decline: { by: 'store', from: ['booked', 'sent_in'] },
   assign: { by: 'store', from: OPEN_ARRIVAL },
-  pay_cover: { by: 'customer', from: ['booked', 'sent_in', 'received', 'in_progress'] },
+  pay_cover: { by: 'customer', from: ['booked', 'sent_in', 'received', 'in_progress', 'arrived'] },
   // Where it is delivered can change until the bill is paid: the bill itself asks the buyer to check it.
-  address: { by: 'customer', from: ['booked', 'sent_in', 'received', 'in_progress', 'billed'] },
-  confirm_cover: { by: 'store', from: ['booked', 'sent_in', 'received', 'in_progress', 'billed'] },
+  address: { by: 'customer', from: ['booked', 'sent_in', 'received', 'in_progress', 'arrived', 'billed'] },
+  confirm_cover: { by: 'store', from: ['booked', 'sent_in', 'received', 'in_progress', 'arrived', 'billed'] },
+  review_customer: { by: 'store', from: ['delivered'] },
 };
 
 export const REQUEST_MOVES: Moves = {
@@ -639,7 +644,7 @@ export const ACTION_LABELS: Record<StoreKind, Partial<Record<RequestAction, stri
     quote: 'Send quote', decline: 'Decline', confirm_payment: 'The money arrived', receive: 'Parcel reached the warehouse',
     start: 'Shipped out — in transit', ship: 'Handed to domestic courier', deliver: 'Mark delivered',
     accept: 'Accept quote', pay: 'I have paid', cancel: 'Cancel request', complete: 'I got it', review: 'Rate this',
-    send_in: 'I’ve sent it to the warehouse', bill: 'Send the bill', pay_cover: 'I paid for the cover', confirm_cover: 'Cover payment arrived',
+    send_in: 'I’ve sent it to the warehouse', land: 'Mark received', review_customer: 'Rate the customer', bill: 'Send the bill', pay_cover: 'I paid for the cover', confirm_cover: 'Cover payment arrived',
     address: 'Save delivery address',
   },
   artist: {
@@ -739,6 +744,10 @@ export interface ServiceRequest {
   inbound?: { courier: string; awb: string; at: string } | null;
   /** The forwarder's own lot this parcel was put in, if any. */
   lotId?: string | null;
+  /** When that lot was marked arrived: what lets the parcel be marked received in India. */
+  lotArrivedAt?: string | null;
+  /** The store's rating of the customer, written after delivery. */
+  customerReview?: RequestReview | null;
   /** The tracking number was already on another request at this store: kept, but flagged to both sides. */
   awbRepeat?: { numbers: string[]; at: string } | null;
   /** Weighed at the destination: what is owed, and the photo of the scale. */
@@ -761,7 +770,7 @@ export interface ServiceRequest {
   updatedAt: string;
 }
 
-type ActionInput = Pick<ServiceRequest, 'status' | 'payment' | 'review' | 'customerId' | 'billing' | 'coverDue' | 'coverPayment' | 'plan'>;
+type ActionInput = Pick<ServiceRequest, 'status' | 'payment' | 'review' | 'customerId' | 'billing' | 'coverDue' | 'coverPayment' | 'plan'> & Partial<Pick<ServiceRequest, 'lotId' | 'lotArrivedAt' | 'customerReview'>>;
 
 /** Paid cover the customer pays before sending the parcel, and has not yet. */
 export function coverOwedMinor(request: Pick<ServiceRequest, 'billing' | 'coverDue' | 'coverPayment' | 'plan'>): number {
@@ -779,6 +788,9 @@ export function requestActions(request: ActionInput, side: 'store' | 'customer')
     if (action === 'pay') return !claimed;
     if (action === 'confirm_payment') return claimed;
     if (action === 'review') return !request.review;
+    if (action === 'review_customer') return !request.customerReview;
+    // In a lot, a parcel is received in India once the lot has arrived; on its own, any time after it left.
+    if (action === 'land') return !request.lotId || Boolean(request.lotArrivedAt);
     if (action === 'pay_cover') return coverOwedMinor(request) > 0;
     if (action === 'confirm_cover') return Boolean(request.coverPayment && !request.coverPayment.confirmedAt);
     if (action === 'bill') return !claimed;
@@ -1052,6 +1064,8 @@ export interface ParcelLot {
   name: string;
   /** Set by hand; a lot whose parcels are all finished counts as completed without it. */
   completedAt: string | null;
+  /** Marked arrived in India: its parcels can now be received and weighed. */
+  arrivedAt?: string | null;
   /** Where the lot is now. Absent on a lot made before tracking: `packing`. */
   stage?: LotStage;
   /** The words for a `custom` stage. */
@@ -1065,10 +1079,15 @@ export interface ParcelLot {
   updatedAt: string;
 }
 
-export const LOT_STAGES = ['packing', 'in_transit', 'customs', 'custom'] as const;
+/** A parcel dispatched to the customer counts as delivered this many days on, if nobody has said otherwise. */
+export const PARCEL_AUTO_DELIVER_DAYS = 7;
+/** How long the store's rating of a customer stays hidden from them, if they have not rated yet. */
+export const REVIEW_REVEAL_DAYS = 7;
+
+export const LOT_STAGES = ['packing', 'in_transit', 'customs', 'arrived', 'custom'] as const;
 export type LotStage = (typeof LOT_STAGES)[number];
 export const LOT_STAGE_LABELS: Record<LotStage, string> = {
-  packing: 'Packing', in_transit: 'In transit', customs: 'Customs clearance', custom: 'Update',
+  packing: 'Packing', in_transit: 'In transit', customs: 'Customs clearance', arrived: 'Arrived', custom: 'Update',
 };
 export interface LotUpdate { at: string; stage: LotStage; text: string }
 

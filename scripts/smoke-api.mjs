@@ -14092,7 +14092,7 @@ await check('a buyer shows off what arrived in the shop\'s channel, without a ra
 const {
   submitRequestRoute: submitServiceRequest, requestActRoute: actOnServiceRequest, assignedRequestsRoute: assignedRequests,
   askQuoteRoute: askQuote, quoteActRoute: actOnQuote, myQuotesRoute: myQuotes, storeQuotesRoute: storeQuotes, sweepExpiredQuotes,
-  myRequestsRoute: myServiceRequests,
+  myRequestsRoute: myServiceRequests, parcelLotsRoute, parcelLotsChangeRoute, sweepShippedParcels,
 } = await import(new URL('service-work-routes.js', fns));
 const {
   serviceSearchRoute: serviceSearch, storeInsightsRoute: storeInsights, myServiceStoresRoute: myServiceStores,
@@ -14217,6 +14217,10 @@ await check('pay on arrival: booked, sent in, weighed with a photo, billed, paid
   await act(lotusTeam, { action: 'receive' });
   await act(lotusTeam, { action: 'start' });
 
+  // It is marked received in India before it goes on the scale.
+  assert.equal((await act(lotusTeam, { action: 'bill', weightKg: 7, photoUrls: ['/api/photos/scale.jpg'] })).status, 409, 'not weighed before it is received here');
+  assert.equal((await act(lotusTeam, { action: 'land' })).jsonBody.request.status, 'arrived');
+
   // The bill needs the weight and a photo of the scale.
   assert.equal((await act(lotusTeam, { action: 'bill', weightKg: 7 })).status, 400, 'no photo, no bill');
   const billed = await act(lotusTeam, { action: 'bill', weightKg: 7, photoUrls: ['/api/photos/scale.jpg'], added: [{ label: 'Duty', minor: 50000 }] });
@@ -14262,6 +14266,7 @@ await check('the delivery address can wait: added or changed from My Purchases u
   await act(buyer.headers, { action: 'send_in' });
   await act(lotusTeam, { action: 'receive' });
   await act(lotusTeam, { action: 'start' });
+  await act(lotusTeam, { action: 'land' });
   const home = { name: 'Address Tester', phone: '9876500000', line: '4 Park Street', city: 'Kolkata', state: 'West Bengal', pincode: '700016' };
   const changed = await act(buyer.headers, { action: 'address', address: home });
   assert.equal(changed.status, 200, JSON.stringify(changed.jsonBody));
@@ -14286,6 +14291,7 @@ await check('the delivery address can wait: added or changed from My Purchases u
   }), ctx);
   const actBare = (headers, body) => actOnServiceRequest(req({ headers, params: { kind: 'forwarder', ownerId: 'usr_fwd_lotus', id: bare.jsonBody.request.id }, body }), ctx);
   await actBare(lotusTeam, { action: 'receive' });
+  await actBare(lotusTeam, { action: 'land' });
   await actBare(lotusTeam, { action: 'bill', weightKg: 3, photoUrls: ['/api/photos/scale.jpg'] });
   const asked = (await noticesFor(buyer.id)).find((row) => row.title?.includes(bare.jsonBody.request.number) && /to pay/.test(row.title));
   assert.match(asked.body, /add it when you pay/);
@@ -14293,6 +14299,90 @@ await check('the delivery address can wait: added or changed from My Purchases u
   const paid = await actBare(buyer.headers, { action: 'pay', reference: 'UPI-1', address: home });
   assert.equal(paid.status, 200, JSON.stringify(paid.jsonBody));
   assert.ok(paid.jsonBody.request.payment);
+});
+
+await check('a forwarder\'s lot: parcels ride together, arrive, are received and weighed one by one, close by themselves, and both sides rate', async () => {
+  resetRateLimits();
+  const buyer = await newMember('Lot Tester', 'lot.tester@figmark.example', '+919000078940');
+  const page = (await storePage(req({ params: { kind: 'forwarder', slug: 'lotus-freight' } }), ctx)).jsonBody.store;
+  const storeParams = { kind: 'forwarder', ownerId: 'usr_fwd_lotus' };
+  const book = async (awb) => {
+    const answers = lotusAnswers(page.form);
+    answers[page.form.find((field) => field.key === 'awb').id] = awb;
+    const made = await submitServiceRequest(req({ headers: buyer.headers, params: storeParams, body: { subjectId: 'lane_gz_blr', answers } }), ctx);
+    assert.equal(made.status, 201, JSON.stringify(made.jsonBody));
+    return made.jsonBody.request.id;
+  };
+  const act = (id, headers, body) => actOnServiceRequest(req({ headers, params: { ...storeParams, id }, body }), ctx);
+  const [one, two] = [await book('LOTTEST-1'), await book('LOTTEST-2')];
+  for (const id of [one, two]) {
+    await act(id, buyer.headers, { action: 'send_in', courier: 'SF', awb: `SENT-${id.slice(-4)}` });
+    await act(id, lotusTeam, { action: 'receive' });
+  }
+  const lots = (headers, params, body) => parcelLotsChangeRoute(req({ headers, params, body }), ctx);
+
+  assert.equal((await lots(buyer.headers, storeParams, { name: 'X', add: [one] })).status, 403, 'only the store\'s team makes lots');
+  assert.equal((await lots(lotusTeam, storeParams, { name: 'Nobody', add: [] })).status, 400, 'a lot needs a parcel');
+  const made = await lots(lotusTeam, storeParams, { name: 'Saturday flight', add: [one, two] });
+  assert.equal(made.status, 201, JSON.stringify(made.jsonBody));
+  const lotId = made.jsonBody.lotId;
+  const lotParams = { ...storeParams, lotId };
+
+  // In a lot, the parcel cannot be received here until the lot arrives.
+  assert.equal((await act(one, lotusTeam, { action: 'land' })).status, 409, 'not before its lot arrives');
+  assert.equal((await lots(lotusTeam, lotParams, { stage: 'arrived' })).status, 400, 'arriving has its own button');
+  const moved = await lots(lotusTeam, lotParams, { stage: 'in_transit', courier: 'DHL', awb: 'LOT-777' });
+  assert.equal(moved.status, 200, JSON.stringify(moved.jsonBody));
+  const rider = (await act(one, lotusTeam, { action: 'assign', assigneeId: null })).jsonBody.request;
+  assert.equal(rider.status, 'in_progress', 'a parcel waiting at the origin leaves with its lot');
+  assert.ok(rider.history.some((row) => /In transit/.test(row.note) && row.byName === 'Lotus Freight'), 'the move is on the parcel\'s own timeline, under the company');
+  assert.ok((await noticesFor(buyer.id)).some((row) => /In transit/.test(row.title)), 'the customer is told');
+
+  const arrived = await lots(lotusTeam, lotParams, { arrived: true });
+  assert.equal(arrived.status, 200, JSON.stringify(arrived.jsonBody));
+  assert.ok(arrived.jsonBody.lots[0].lot.arrivedAt);
+  assert.equal((await lots(lotusTeam, lotParams, { stage: 'customs' })).status, 409, 'nothing moves after it arrived');
+
+  // Each parcel is received, weighed and billed on its own.
+  const bill = { action: 'bill', weightKg: 2, photoUrls: ['/api/photos/scale.jpg'] };
+  assert.equal((await act(one, lotusTeam, bill)).status, 409, 'received before weighed');
+  for (const id of [one, two]) {
+    assert.equal((await act(id, lotusTeam, { action: 'land' })).jsonBody.request.status, 'arrived');
+    assert.equal((await act(id, lotusTeam, bill)).status, 200);
+    await act(id, buyer.headers, { action: 'address', address: { name: 'Lot Tester', phone: '9876500000', line: '4 Park Street', city: 'Kolkata', state: 'West Bengal', pincode: '700016' } });
+    await act(id, buyer.headers, { action: 'pay', reference: `UPI-${id.slice(-4)}` });
+    await act(id, lotusTeam, { action: 'confirm_payment' });
+    assert.equal((await act(id, lotusTeam, { action: 'ship', courier: 'Delhivery', awb: `DEL-${id.slice(-4)}` })).jsonBody.request.status, 'shipped');
+  }
+  const open = (await parcelLotsRoute(req({ headers: lotusTeam, params: storeParams }), ctx)).jsonBody.lots.find((row) => row.lot.id === lotId);
+  assert.equal(open.completed, false, 'still active while the parcels are out for delivery');
+
+  // One is confirmed by the customer; the other is left alone and closes itself a week after dispatch.
+  assert.equal((await act(one, buyer.headers, { action: 'complete' })).jsonBody.request.status, 'delivered');
+  assert.equal(await sweepShippedParcels(await getRepository()), 0, 'too soon');
+  const repository = await getRepository();
+  const waiting = await repository.getServiceWork('forwarder:usr_fwd_lotus', two);
+  waiting.tracking = { ...waiting.tracking, at: new Date(Date.now() - 8 * 86_400_000).toISOString() };
+  await repository.saveServiceWork(waiting);
+  assert.equal(await sweepShippedParcels(repository), 1);
+  const closed = await repository.getServiceWork('forwarder:usr_fwd_lotus', two);
+  assert.equal(closed.status, 'delivered');
+  assert.ok((await noticesFor(buyer.id)).some((row) => /rate/i.test(row.body)), 'both sides are asked to rate');
+  const done = (await parcelLotsRoute(req({ headers: lotusTeam, params: storeParams }), ctx)).jsonBody.lots.find((row) => row.lot.id === lotId);
+  assert.equal(done.completed, true, 'the lot completes by itself');
+
+  // Ratings both ways, the store\'s hidden from the customer until they have rated back.
+  assert.equal((await act(one, lotusTeam, { action: 'review_customer', stars: 0 })).status, 400);
+  const theirs = await act(one, lotusTeam, { action: 'review_customer', stars: 4, text: 'Easy to deal with' });
+  assert.equal(theirs.status, 200, JSON.stringify(theirs.jsonBody));
+  assert.equal(theirs.jsonBody.actions.includes('review_customer'), false);
+  assert.equal((await act(one, lotusTeam, { action: 'review_customer', stars: 5 })).status, 409, 'once');
+  const view = (await actOnServiceRequest(req({ headers: buyer.headers, params: { ...storeParams, id: one }, body: { action: 'review', stars: 5, text: 'Fast' } }), ctx)).jsonBody;
+  assert.equal(view.request.review.stars, 5);
+  assert.equal(view.request.customerReview?.stars, 4, 'visible once they have rated back');
+  assert.equal((await act(two, buyer.headers, { action: 'review', stars: 3 })).status, 200);
+  await act(two, lotusTeam, { action: 'review_customer', stars: 5 });
+  assert.equal((await act(two, buyer.headers, { action: 'review', stars: 3 })).status, 409, 'rated once');
 });
 
 await check('custom quotes: asked, priced with an expiry of at most three months, shipped on, and deleted once expired', async () => {
