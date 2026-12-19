@@ -373,6 +373,7 @@ async function changeParcelLots(request: HttpRequest, _context: InvocationContex
     if (!parcel || parcel.type !== 'request') return error(404, 'not_found', 'One of those parcels is gone.');
     if (!requestIsOpen(parcel)) return error(409, 'not_active', `${parcel.customerName}'s parcel is finished, so it cannot go in a lot.`);
     if (parcel.lotId === lot.id) continue;
+    if (parcel.lotId) return error(409, 'in_a_lot', `${parcel.customerName}'s parcel is already in another lot. Take it out of that lot first.`);
     parcel.lotId = lot.id;
     parcel.history = [...parcel.history, { at: now, by: user.id, byName: user.displayName, note: `Added to lot ${lot.name}.`, status: parcel.status }].slice(-80);
     parcel.updatedAt = now;
