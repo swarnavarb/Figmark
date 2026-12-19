@@ -12,7 +12,7 @@ import {
   ApiRequestError, api, type ArtistJobRow, type ForwarderLotRow, type QuoteRow, type RequestRow, type StoreConsole, type StoreDraft, type StoreInsightsView, type StoreWork, type TeamRow,
 } from '../api';
 import {
-  BATTERY_RULE_LABELS, PARCEL_TAGS, PARCEL_TAG_LABELS, parcelTag, QUOTE_MAX_DAYS, LOT_STAGE_LABELS, addressLine, coverOwedMinor, deliveryOf, lotStageLabel, requestIsOpen, type LotStage, type ParcelLotView, type ParcelTag, type ServiceRequest,
+  BATTERY_RULE_LABELS, PARCEL_TAGS, parcelBatteryText, parcelItemsText, parcelItemsValueMinor, PARCEL_TAG_LABELS, parcelTag, QUOTE_MAX_DAYS, LOT_STAGE_LABELS, addressLine, coverOwedMinor, deliveryOf, lotStageLabel, requestIsOpen, type LotStage, type ParcelLotView, type ParcelTag, type ServiceRequest,
 } from '@shared/service-work';
 import type { BatteryRule } from '@shared/models';
 import type { InsightRow, StoreInsights } from '@shared/service-insights';
@@ -685,10 +685,11 @@ const TAG_CLASS: Record<ParcelTag, string> = {
 
 /** The shown parcels as a spreadsheet: a CSV, or an .xls table Excel opens straight away. */
 function exportParcels(rows: RequestRow[], lots: ParcelLotView[], format: 'csv' | 'xls') {
-  const head = ['Customer', 'AWB', 'Stage', 'Status', 'Lot', 'Route', 'Weight (kg)', 'Bill (₹)', 'Delivery address', 'Booked', 'Updated'];
+  const head = ['Customer', 'AWB', 'Stage', 'Status', 'Lot', 'Route', 'Items', 'Items value (₹)', 'Batteries', 'Weight (kg)', 'Bill (₹)', 'Delivery address', 'Booked', 'Updated'];
   const lotOf = (id: string | null | undefined) => lots.find((entry) => entry.lot.id === id)?.lot.name ?? '';
   const body = rows.map(({ request: r }) => [
     r.customerName, awbOf(r), PARCEL_TAG_LABELS[parcelTag(r)], r.status.replace('_', ' '), lotOf(r.lotId), r.subject?.label ?? r.title,
+    parcelItemsText(r) || 'Not given', (() => { const v = parcelItemsValueMinor(r); return v ? v / 100 : ''; })(), parcelBatteryText(r) || 'Not given',
     r.bill?.weightKg ?? '', r.bill ? Math.round(r.bill.totalMinor) / 100 : '', (() => { const d = deliveryOf(r); return d ? addressLine(d) : ''; })(),
     r.createdAt.slice(0, 10), r.updatedAt.slice(0, 10),
   ]);
