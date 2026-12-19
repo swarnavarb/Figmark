@@ -159,3 +159,14 @@
 .sc-qform { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
 .sc-qform__wide { grid-column: 1 / -1; }
 .sc-find { max-width: 420px; }
+
+/* Ticking parcels into a lot. */
+.sc-req__line { display: flex; align-items: stretch; gap: 8px; }
+.sc-req__line .sc-req__toggle { flex: 1; min-width: 0; }
+.sc-req__pick { display: grid; place-items: center; padding: 0 4px 0 10px; cursor: pointer; }
+.sc-req__pick input { width: 20px; height: 20px; accent-color: var(--sk, var(--accent)); }
+.sc-req__lot { display: inline-flex; align-items: center; gap: 5px; margin: 0 14px 10px; color: var(--text-dim); font-size: var(--t-xs); }
+.sc-pickbar { position: sticky; top: calc(var(--header-h, 56px) + 8px); z-index: 5; display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--sk, var(--border)); border-radius: var(--r-lg); background: var(--surface-2); box-shadow: var(--shadow); }
+.sc-pickbar__acts { display: flex; gap: 8px; }
+.sc-lotparcels { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.sc-lotparcels li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-md); font-size: var(--t-sm); }

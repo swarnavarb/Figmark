@@ -5,8 +5,8 @@ import { STORE_KINDS, isLive, laneLabel, liveOfferings, livePlans, rightsIn, sto
 import {
   ARRIVAL_MOVES, CHANNEL_MAX_CHARS, REQUEST_MOVES, answerFor, batteryContentOf, batteryFits, batteryRuleOf,
   billFor, checkAnswers, coverOwedMinor, estimate, followId, formOf, latestExpiry, planIsFree, quoteIsExpired, quoteIsUsable,
-  quoteNumber, readWarehouses, requestActions, addressLine, deliveryOf, needsDelivery, withDelivery, requestDueMinor, requestNumber, statusLabel, storeKey, warehousesOf,
-  type ChannelMessage, type CustomQuote, type Dimensions, type ItemRow, type RequestAction, type ServiceRequest, type StoreFollow,
+  quoteNumber, readWarehouses, requestActions, addressLine, deliveryOf, needsDelivery, withDelivery, requestDueMinor, requestIsOpen, requestNumber, parcelLotNumber, statusLabel, storeKey, warehousesOf,
+  type ChannelMessage, type CustomQuote, type Dimensions, type ItemRow, type LotParcel, type ParcelLot, type ParcelLotView, type RequestAction, type ServiceRequest, type StoreFollow,
 } from '../../../shared/service-work.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
@@ -292,6 +292,97 @@ async function earlierWithAwb(repository: Awaited<ReturnType<typeof getRepositor
   if (!mine) return [];
   return (await repository.listServiceWork<ServiceRequest>(doc.storeId, 'request'))
     .filter((row) => row.id !== doc.id && squash(awbOn(row)) === mine);
+}
+
+/* ── A forwarder's own lots ──────────────────────────────────────────── */
+
+function lotViews(lots: ParcelLot[], requests: ServiceRequest[]): ParcelLotView[] {
+  return lots.map((lot) => {
+    const parcels: LotParcel[] = requests.filter((row) => row.lotId === lot.id).map((row) => ({
+      id: row.id, customerName: row.customerName, awb: awbOn(row), status: row.status, open: requestIsOpen(row),
+      weightKg: row.bill?.weightKg ?? row.chargeableKg ?? null,
+    }));
+    return {
+      lot, parcels,
+      completed: Boolean(lot.completedAt) || (parcels.length > 0 && parcels.every((row) => !row.open)),
+      weightKg: Math.round(parcels.reduce((sum, row) => sum + (row.weightKg ?? 0), 0) * 100) / 100,
+    };
+  }).sort((a, b) => b.lot.createdAt.localeCompare(a.lot.createdAt));
+}
+
+/** GET /api/service-stores/forwarder/{ownerId}/parcel-lots */
+async function listParcelLots(request: HttpRequest, _context: InvocationContext) {
+  const found = await crewStore(request);
+  if (found.refusal) return found.refusal;
+  if (found.kind !== 'forwarder') return error(404, 'not_found', 'Only freight forwarders have parcel lots.');
+  const [lots, requests] = await Promise.all([
+    found.repository.listServiceWork<ParcelLot>(found.key, 'parcel_lot'),
+    found.repository.listServiceWork<ServiceRequest>(found.key, 'request', 5_000),
+  ]);
+  return json(200, { lots: lotViews(lots, requests) });
+}
+
+/**
+ * POST /api/service-stores/forwarder/{ownerId}/parcel-lots - make a lot from parcels.
+ * POST /api/service-stores/forwarder/{ownerId}/parcel-lots/{lotId} - add, remove, rename, complete or reopen.
+ */
+async function changeParcelLots(request: HttpRequest, _context: InvocationContext) {
+  const found = await crewStore(request);
+  if (found.refusal) return found.refusal;
+  if (found.kind !== 'forwarder') return error(404, 'not_found', 'Only freight forwarders have parcel lots.');
+  const { repository, key, owner, user } = found;
+  const input = await body<{ name?: string; add?: unknown; remove?: unknown; complete?: boolean }>(request);
+  const ids = (value: unknown) => (Array.isArray(value) ? [...new Set(value.filter((row): row is string => typeof row === 'string'))].slice(0, 200) : []);
+  const now = new Date().toISOString();
+  const lotId = request.params.lotId ?? '';
+  let lot: ParcelLot;
+  if (lotId) {
+    const existing = await repository.getServiceWork<ParcelLot>(key, lotId);
+    if (!existing || existing.type !== 'parcel_lot') return error(404, 'not_found', 'No such lot.');
+    lot = existing;
+  } else {
+    const name = text(input?.name, 80);
+    if (!name) return error(400, 'no_name', 'Name the lot.');
+    lot = { id: `lot_${randomUUID()}`, type: 'parcel_lot', storeId: key, ownerId: owner.id, number: parcelLotNumber(), name, completedAt: null, createdBy: user.id, createdAt: now, updatedAt: now };
+  }
+  const add = ids(input?.add);
+  const remove = ids(input?.remove);
+  if (!lotId && add.length === 0) return error(400, 'no_parcels', 'Pick at least one active parcel for the lot.');
+  if (lotId && add.length > 0 && lot.completedAt && input?.complete !== false) return error(409, 'lot_done', 'That lot is completed. Reopen it to add parcels.');
+
+  const touched: ServiceRequest[] = [];
+  for (const id of add) {
+    const parcel = await repository.getServiceWork<ServiceRequest>(key, id);
+    if (!parcel || parcel.type !== 'request') return error(404, 'not_found', 'One of those parcels is gone.');
+    if (!requestIsOpen(parcel)) return error(409, 'not_active', `${parcel.customerName}'s parcel is finished, so it cannot go in a lot.`);
+    if (parcel.lotId === lot.id) continue;
+    parcel.lotId = lot.id;
+    parcel.history = [...parcel.history, { at: now, by: user.id, byName: user.displayName, note: `Added to lot ${lot.name}.`, status: parcel.status }].slice(-80);
+    parcel.updatedAt = now;
+    touched.push(parcel);
+  }
+  for (const id of remove) {
+    const parcel = await repository.getServiceWork<ServiceRequest>(key, id);
+    if (!parcel || parcel.type !== 'request' || parcel.lotId !== lot.id) continue;
+    parcel.lotId = null;
+    parcel.history = [...parcel.history, { at: now, by: user.id, byName: user.displayName, note: `Taken out of lot ${lot.name}.`, status: parcel.status }].slice(-80);
+    parcel.updatedAt = now;
+    touched.push(parcel);
+  }
+  if (lotId) {
+    const name = text(input?.name, 80);
+    if (name) lot.name = name;
+    if (input?.complete === true) lot.completedAt = lot.completedAt ?? now;
+    if (input?.complete === false) lot.completedAt = null;
+  }
+  lot.updatedAt = now;
+  await repository.saveServiceWork(lot);
+  for (const parcel of touched) await repository.saveServiceWork(parcel);
+  const [lots, requests] = await Promise.all([
+    repository.listServiceWork<ParcelLot>(key, 'parcel_lot'),
+    repository.listServiceWork<ServiceRequest>(key, 'request', 5_000),
+  ]);
+  return json(lotId ? 200 : 201, { lots: lotViews(lots, requests), lotId: lot.id });
 }
 
 /**
@@ -782,6 +873,8 @@ export const requestRoute = handler(getRequest);
 export const requestActRoute = handler(actOnRequest);
 export const storeRequestsRoute = handler(storeRequests);
 export const paymentLinkRoute = handler(createLink);
+export const parcelLotsRoute = handler(listParcelLots);
+export const parcelLotsChangeRoute = handler(changeParcelLots);
 
 app.http('svc-request-submit', { ...anon, methods: ['POST'], route: 'service-store/{kind}/{ownerId}/requests', handler: submitRequestRoute });
 // One template, two methods: the Functions host refuses the same route registered twice.
@@ -796,6 +889,11 @@ app.http('svc-assigned-requests', { ...anon, methods: ['GET'], route: 'me/assign
 app.http('svc-request', { ...anon, methods: ['GET'], route: 'service-requests/{kind}/{ownerId}/{id}', handler: requestRoute });
 app.http('svc-request-act', { ...anon, methods: ['POST'], route: 'service-requests/{kind}/{ownerId}/{id}/act', handler: requestActRoute });
 app.http('svc-store-requests', { ...anon, methods: ['GET'], route: 'service-stores/{kind}/{ownerId}/requests', handler: storeRequestsRoute });
+app.http('svc-parcel-lots', {
+  ...anon, methods: ['GET', 'POST'], route: 'service-stores/{kind}/{ownerId}/parcel-lots',
+  handler: (request, context) => (request.method === 'POST' ? parcelLotsChangeRoute(request, context) : parcelLotsRoute(request, context)),
+});
+app.http('svc-parcel-lot', { ...anon, methods: ['POST'], route: 'service-stores/{kind}/{ownerId}/parcel-lots/{lotId}', handler: parcelLotsChangeRoute });
 app.http('svc-store-links', { ...anon, methods: ['POST'], route: 'service-stores/{kind}/{ownerId}/links', handler: paymentLinkRoute });
 
 /* ── Custom quotes ───────────────────────────────────────────────────── */
