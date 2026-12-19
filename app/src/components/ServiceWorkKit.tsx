@@ -24,6 +24,7 @@ import { defaultAddress, type ShippingAddress } from '@shared/shipping';
 import { shrink } from './PhotoManager';
 import '../styles/ServiceWorkKit.css';
 import { useDraftUploads } from '../draft-uploads';
+import { ProofPicker } from './ProofPicker';
 
 /**
  * The pieces every screen of a store's direct work is drawn from: the page a
@@ -566,6 +567,9 @@ export function RequestActions({ view, team, onChanged }: {
   const [days, setDays] = useState(String(request.turnaroundDays ?? ''));
   const [note, setNote] = useState('');
   const [reference, setReference] = useState('');
+  // The transfer screenshot: shrunk and uploaded as soon as it is picked, deleted if the payment is never sent.
+  const [shot, setShot] = useState<string | null>(null);
+  const [viewShot, setViewShot] = useState<string | null>(null);
   // "I've sent it" starts from the tracking number given on the form.
   const given = (key: 'awb' | 'origin_courier') => {
     const field = request.fields.find((row) => row.key === key);
@@ -664,10 +668,11 @@ export function RequestActions({ view, team, onChanged }: {
         </form>
       )}
       {actions.includes('pay_cover') && (
-        <form className="svk-acts__form" onSubmit={submit('pay_cover', { reference })}>
+        <form className="svk-acts__form" onSubmit={submit('pay_cover', { reference, screenshotUrl: shot })}>
           <label className="field svk-acts__wide"><span>Payment reference for the cover</span>
             <input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="UPI ref / UTR" /></label>
-          <button type="submit" className="btn svk-acts__wide" disabled={busy}>{words.pay_cover} · {formatMoney(view.coverDue)}</button>
+          <div className="field svk-acts__wide"><span>Payment screenshot *</span><ProofPicker value={shot} onChange={setShot} /></div>
+          <button type="submit" className="btn svk-acts__wide" disabled={busy || !shot}>{words.pay_cover} · {formatMoney(view.coverDue)}</button>
         </form>
       )}
       {actions.includes('land') && (
@@ -706,7 +711,7 @@ export function RequestActions({ view, team, onChanged }: {
         </div>
       )}
       {actions.includes('pay') && (
-        <form className="svk-acts__form" onSubmit={(event) => { if (missingAddress) void remember(); submit('pay', missingAddress ? { reference, address } : { reference })(event); }}>
+        <form className="svk-acts__form" onSubmit={(event) => { if (missingAddress) void remember(); submit('pay', missingAddress ? { reference, address, screenshotUrl: shot } : { reference, screenshotUrl: shot })(event); }}>
           {missingAddress && (
             <div className="field svk-acts__wide"><span>Deliver to *</span>
               {savedPicker}
@@ -716,7 +721,9 @@ export function RequestActions({ view, team, onChanged }: {
           )}
           <label className="field svk-acts__wide"><span>Payment reference</span>
             <input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="UPI ref / UTR" /></label>
-          <button type="submit" className="btn svk-acts__wide" disabled={busy || (missingAddress && !addressComplete(address))}>{words.pay} · {formatMoney(view.due)}</button>
+          <div className="field svk-acts__wide"><span>Payment screenshot *</span><ProofPicker value={shot} onChange={setShot} />
+            {!shot && <span className="field__hint">Attach the screenshot of your transfer so they can match it.</span>}</div>
+          <button type="submit" className="btn svk-acts__wide" disabled={busy || !shot || (missingAddress && !addressComplete(address))}>{words.pay} · {formatMoney(view.due)}</button>
         </form>
       )}
       {actions.includes('ship') && (
@@ -726,6 +733,16 @@ export function RequestActions({ view, team, onChanged }: {
           <button type="submit" className="btn svk-acts__wide" disabled={busy || !awb.trim()}>{words.ship}</button>
         </form>
       )}
+      {(['confirm_payment', 'confirm_cover'] as const).map((action) => {
+        const url = actions.includes(action) ? (action === 'confirm_payment' ? request.payment : request.coverPayment)?.screenshotUrl : null;
+        return url ? (
+          <button key={action} type="button" className="svk-acts__shot svk-acts__wide" onClick={() => setViewShot(url)}>
+            <img src={url} alt="Payment screenshot" loading="lazy" decoding="async" />
+            <span><b>Payment screenshot</b><span className="faint">Tap to check it before you confirm</span></span>
+          </button>
+        ) : null;
+      })}
+      {viewShot && <Lightbox photos={[viewShot]} start={0} plain onClose={() => setViewShot(null)} />}
       {simple.length > 0 && (
         <div className="row svk-acts__row">
           {simple.map((action) => (

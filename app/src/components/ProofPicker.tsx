@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ApiRequestError } from '../api';
 import { shrink } from './PhotoManager';
 import { useDraftUploads } from '../draft-uploads';
+import { Lightbox } from './SocialPost';
 
 /**
  * Attach a screenshot of a transfer.
@@ -18,6 +19,7 @@ export function ProofPicker({ value, onChange }: {
   const uploads = useDraftUploads();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [viewing, setViewing] = useState(false);
 
   async function pick(file: File | undefined) {
     if (!file) return;
@@ -37,9 +39,9 @@ export function ProofPicker({ value, onChange }: {
     <div className="proofpick">
       {value ? (
         <div className="proofpick__done">
-          <a href={value} target="_blank" rel="noopener noreferrer">
-            <img loading="lazy" decoding="async" src={value} alt="Transfer screenshot" className="proofpick__img" />
-          </a>
+          <button type="button" className="proofpick__view" onClick={() => setViewing(true)} aria-label="View the screenshot">
+            <img decoding="async" src={value} alt="Transfer screenshot" className="proofpick__img" />
+          </button>
           <button type="button" className="btn btn--quiet btn--sm" onClick={() => { uploads.discard(value); onChange(null); }}>Remove</button>
         </div>
       ) : (
@@ -49,6 +51,7 @@ export function ProofPicker({ value, onChange }: {
           <span>{busy ? 'Uploading…' : '📎 Attach screenshot'}</span>
         </label>
       )}
+      {viewing && value && <Lightbox photos={[value]} start={0} plain onClose={() => setViewing(false)} />}
       {error && <span className="field__hint" style={{ color: 'var(--danger-text)' }}>{error}</span>}
     </div>
   );

@@ -659,6 +659,8 @@ export interface RequestPayment {
   /** Paid out of store credit the store gave the customer: part of `amountMinor`. */
   creditMinor?: number;
   reference: string | null;
+  /** A screenshot of the transfer the customer attached, for the store to check against. */
+  screenshotUrl?: string | null;
   claimedAt: string;
   confirmedAt: string | null;
   confirmedBy: string | null;
