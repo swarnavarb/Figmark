@@ -1110,6 +1110,7 @@ export interface LotParcel {
   awb: string;
   status: RequestStatus;
   open: boolean;
+  /** The scale's weight once the parcel has been weighed and billed. */
   weightKg: number | null;
 }
 
@@ -1126,7 +1127,10 @@ export interface ParcelLotView {
   lot: ParcelLot;
   completed: boolean;
   parcels: LotParcel[];
+  /** What the scale showed, summed over the parcels weighed so far. */
   weightKg: number;
+  /** How many parcels have been weighed. */
+  weighed: number;
 }
 
 export type ServiceWorkDoc = ServiceRequest | ChannelMessage | StoreFollow | CustomQuote | ParcelLot;
