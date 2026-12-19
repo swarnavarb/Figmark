@@ -517,43 +517,58 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
 
   return (
     <div className="stack">
-      <div className="sc-reqbar">
-        <div className="sc-filter" role="radiogroup" aria-label="Show">
-          <button type="button" className={filter === 'all' ? 'is-on' : ''} onClick={() => setFilter('all')}>Everyone’s</button>
-          <button type="button" className={filter === 'mine' ? 'is-on' : ''} onClick={() => setFilter('mine')}>Assigned to me</button>
+      {!forwarder && (
+        <div className="sc-reqbar">
+          <div className="sc-filter" role="radiogroup" aria-label="Show">
+            <button type="button" className={filter === 'all' ? 'is-on' : ''} onClick={() => setFilter('all')}>Everyone’s</button>
+            <button type="button" className={filter === 'mine' ? 'is-on' : ''} onClick={() => setFilter('mine')}>Assigned to me</button>
+          </div>
+          <button type="button" className="btn btn--sm" onClick={() => setLinking(!linking)}><Icon name="link" size={14} /> {linking ? 'Close' : 'New payment link'}</button>
         </div>
-        {!forwarder && <button type="button" className="btn btn--sm" onClick={() => setLinking(!linking)}><Icon name="link" size={14} /> {linking ? 'Close' : 'New payment link'}</button>}
-      </div>
+      )}
       {forwarder && rows.length > 0 && (
-        <div className="sc-filter" role="radiogroup" aria-label="Parcels">
-          <button type="button" className={view === 'active' ? 'is-on' : ''} onClick={() => setView('active')}>Active · {activeCount}</button>
-          <button type="button" className={view === 'completed' ? 'is-on' : ''} onClick={() => setView('completed')}>Completed · {rows.length - activeCount}</button>
-        </div>
-      )}
-      {forwarder && view === 'active' && activeCount > 0 && (
-        <div className="stack">
-          <div className="sc-tagbar" role="radiogroup" aria-label="Sort parcels">
-            <button type="button" className={tagFilter === 'all' ? 'is-on' : ''} onClick={() => setTagFilter('all')}>All · {activeCount}</button>
-            {PARCEL_TAGS.map((tag) => {
-              const count = rows.filter((row) => requestIsOpen(row.request) && parcelTag(row.request) === tag).length;
-              return count > 0 && (
-                <button key={tag} type="button" className={`${TAG_CLASS[tag]}${tagFilter === tag ? ' is-on' : ''}`} onClick={() => setTagFilter(tagFilter === tag ? 'all' : tag)}>
-                  <i aria-hidden="true" /> {PARCEL_TAG_LABELS[tag]} · {count}
-                </button>
-              );
-            })}
-            <button type="button" className={tagFilter === 'nolot' ? 'is-on' : ''} onClick={() => setTagFilter(tagFilter === 'nolot' ? 'all' : 'nolot')}>Not in a lot · {rows.filter((row) => requestIsOpen(row.request) && !row.request.lotId).length}</button>
+        <div className="sc-desk">
+          <div className="sc-desk__top">
+            <div className="sc-seg" role="radiogroup" aria-label="Parcels">
+              <button type="button" role="radio" aria-checked={view === 'active'} className={view === 'active' ? 'is-on' : ''} onClick={() => setView('active')}>Active <b>{activeCount}</b></button>
+              <button type="button" role="radio" aria-checked={view === 'completed'} className={view === 'completed' ? 'is-on' : ''} onClick={() => setView('completed')}>Completed <b>{rows.length - activeCount}</b></button>
+            </div>
+            <div className="sc-seg" role="radiogroup" aria-label="Whose">
+              <button type="button" role="radio" aria-checked={filter === 'all'} className={filter === 'all' ? 'is-on' : ''} onClick={() => setFilter('all')}>Everyone’s</button>
+              <button type="button" role="radio" aria-checked={filter === 'mine'} className={filter === 'mine' ? 'is-on' : ''} onClick={() => setFilter('mine')}>Mine</button>
+            </div>
           </div>
-          <div className="row sc-export">
-            <span className="faint">Export the {visible.filter((row) => requestIsOpen(row.request)).length} shown</span>
-            <button type="button" className="btn btn--ghost btn--sm" onClick={() => exportParcels(visible.filter((row) => requestIsOpen(row.request)), lots, 'csv')}>CSV</button>
-            <button type="button" className="btn btn--ghost btn--sm" onClick={() => exportParcels(visible.filter((row) => requestIsOpen(row.request)), lots, 'xls')}>Excel</button>
+          {view === 'active' && activeCount > 0 && (
+            <div className="sc-stages" role="radiogroup" aria-label="Sort parcels by stage">
+              <button type="button" role="radio" aria-checked={tagFilter === 'all'} className={`sc-stage sc-stage--all${tagFilter === 'all' ? ' is-on' : ''}`} onClick={() => setTagFilter('all')}>
+                <b>{activeCount}</b><span>All active</span>
+              </button>
+              {PARCEL_TAGS.map((tag) => {
+                const count = rows.filter((row) => requestIsOpen(row.request) && parcelTag(row.request) === tag).length;
+                return count > 0 && (
+                  <button key={tag} type="button" role="radio" aria-checked={tagFilter === tag} className={`sc-stage ${TAG_CLASS[tag]}${tagFilter === tag ? ' is-on' : ''}`} onClick={() => setTagFilter(tagFilter === tag ? 'all' : tag)}>
+                    <i aria-hidden="true" /><b>{count}</b><span>{PARCEL_TAG_LABELS[tag]}</span>
+                  </button>
+                );
+              })}
+              <button type="button" role="radio" aria-checked={tagFilter === 'nolot'} className={`sc-stage sc-stage--all${tagFilter === 'nolot' ? ' is-on' : ''}`} onClick={() => setTagFilter(tagFilter === 'nolot' ? 'all' : 'nolot')}>
+                <b>{rows.filter((row) => requestIsOpen(row.request) && !row.request.lotId).length}</b><span>Not in a lot</span>
+              </button>
+            </div>
+          )}
+          <div className="sc-desk__find">
+            <label className="sc-search">
+              <Icon name="search" size={16} />
+              <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="A box arrived? Scan or type its AWB" aria-label="Find a parcel by its tracking number" />
+            </label>
+            {view === 'active' && activeCount > 0 && (
+              <div className="sc-export" role="group" aria-label={`Export the ${visible.filter((row) => requestIsOpen(row.request)).length} parcels shown`}>
+                <button type="button" onClick={() => exportParcels(visible.filter((row) => requestIsOpen(row.request)), lots, 'csv')}><Icon name="down" size={14} /> CSV</button>
+                <button type="button" onClick={() => exportParcels(visible.filter((row) => requestIsOpen(row.request)), lots, 'xls')}><Icon name="down" size={14} /> Excel</button>
+              </div>
+            )}
           </div>
         </div>
-      )}
-      {kind === 'forwarder' && rows.length > 0 && (
-        <label className="field sc-find"><span>A box arrived? Find it by its tracking number</span>
-          <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Tracking number (AWB)" /></label>
       )}
       {needle && visible.length === 0 && <p className="faint">Nothing with that tracking number. Check the label, or message the customer.</p>}
       {linking && <PaymentLinkForm kind={kind} ownerId={ownerId} onMade={(row) => { onChanged(row); setLinking(false); setOpen(row.request.id); }} />}
@@ -605,8 +620,8 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
               </div>
               {forwarder && requestIsOpen(row.request) && (
                 <div className="sc-req__awbline">
-                  <span className="sc-req__tag"><i aria-hidden="true" /> {PARCEL_TAG_LABELS[parcelTag(row.request)]}</span>
-                  {awbOf(row.request) && <span className="sc-req__awb">AWB <b>{awbOf(row.request)}</b></span>}
+                  <span className="sc-req__tag"><i aria-hidden="true" /><span>{PARCEL_TAG_LABELS[parcelTag(row.request)]}</span></span>
+                  <span className="sc-req__awb">AWB <b>{awbOf(row.request) || '—'}</b></span>
                   <QuickReceive kind={kind} row={row} onChanged={onChanged} />
                 </div>
               )}
@@ -646,6 +661,9 @@ function QuickReceive({ kind, row, onChanged }: { kind: StoreKind; row: RequestR
     </>
   );
 }
+
+/** A lot's colour by where it is, written out so the style checks can see them. */
+const LOT_CLASS: Record<LotStage, string> = { packing: 'lt-packing', in_transit: 'lt-transit', customs: 'lt-customs', arrived: 'lt-arrived', custom: 'lt-transit' };
 
 /** Each stage's colour class, written out so the style checks can see them. */
 const TAG_CLASS: Record<ParcelTag, string> = {
@@ -1032,14 +1050,19 @@ function LotCard({ ownerId, entry, onChanged }: { ownerId: string; entry: Parcel
   const label = (key: string, words: string) => (busy === key ? <><Spinner size={14} /> {words}</> : words);
 
   return (
-    <article className={`sc-lotcard${entry.completed ? ' is-done' : ''}`}>
+    <article className={`sc-lotcard ${entry.completed ? 'lt-done is-done' : arrived ? 'lt-arrived' : LOT_CLASS[stage]}`}>
       <header className="sc-lotcard__head">
         <span className="sc-lotcard__title">
           <b>{lot.name}</b>
-          <span className="faint">{lot.number} · {entry.parcels.length} {entry.parcels.length === 1 ? 'parcel' : 'parcels'} · {entry.weighed > 0 ? `${formatWeight(Math.round(entry.weightKg * 1000))} weighed · ${formatMoney(entry.billedMinor)} billed${entry.weighed < entry.parcels.length ? ` (${entry.weighed} of ${entry.parcels.length})` : ''}` : 'not weighed yet'}</span>
+          <span className="faint">{lot.number}</span>
         </span>
-        <span className={`sc-lotcard__chip${entry.completed ? ' is-done' : ''}`}>{entry.completed ? 'Completed' : arrived ? 'Arrived in India' : lotStageLabel(lot)}</span>
+        <span className={`sc-lotcard__chip${entry.completed ? ' is-done' : ''}`}><i aria-hidden="true" /> {entry.completed ? 'Completed' : arrived ? 'Arrived in India' : lotStageLabel(lot)}</span>
       </header>
+      <div className="sc-lotstats">
+        <span><b>{entry.parcels.length}</b>{entry.parcels.length === 1 ? 'parcel' : 'parcels'}</span>
+        <span><b>{entry.weighed > 0 ? formatWeight(Math.round(entry.weightKg * 1000)) : '—'}</b>{entry.weighed > 0 && entry.weighed < entry.parcels.length ? `weighed · ${entry.weighed} of ${entry.parcels.length}` : 'weighed'}</span>
+        <span><b>{entry.weighed > 0 ? formatMoney(entry.billedMinor) : '—'}</b>billed</span>
+      </div>
 
       {!entry.completed && (
         <ol className="sc-lottrack" aria-label="Where the lot is">
@@ -1102,10 +1125,13 @@ function LotCard({ ownerId, entry, onChanged }: { ownerId: string; entry: Parcel
           : (
             <ul className="sc-lotparcels">
               {entry.parcels.map((row) => (
-                <li key={row.id}>
+                <li key={row.id} className={row.open ? TAG_CLASS[parcelTag({ status: row.status, lotId: lot.id, lotArrivedAt: lot.arrivedAt ?? null })] : 'pt-out'}>
                   <Link className="sc-lotparcels__go" to={`?tab=requests&r=${row.id}`}>
-                    <span><b>{row.customerName}</b>{row.awb && <span className="faint"> · AWB {row.awb}</span>}</span>
-                    <span className="faint">{row.weightKg !== null ? <><b>{row.weightKg} kg</b>{row.billMinor !== null && <> · <b>{formatMoney(row.billMinor)}</b></>}</> : 'to weigh'} · {row.open ? row.status.replace('_', ' ') : 'finished'}</span>
+                    <span className="sc-lotparcels__who"><i aria-hidden="true" /><span><b>{row.customerName}</b>{row.awb && <small>AWB {row.awb}</small>}</span></span>
+                    <span className="sc-lotparcels__fig">
+                      {row.weightKg !== null ? <><b>{row.weightKg} kg</b>{row.billMinor !== null && <b>{formatMoney(row.billMinor)}</b>}</> : <small>to weigh</small>}
+                      <small>{row.open ? PARCEL_TAG_LABELS[parcelTag({ status: row.status, lotId: lot.id, lotArrivedAt: lot.arrivedAt ?? null })] : 'Finished'}</small>
+                    </span>
                   </Link>
                   {!entry.completed && !arrived && (
                     <button type="button" className="btn btn--ghost btn--sm" disabled={working} onClick={() => void run(`out:${row.id}`, { remove: [row.id] })}>
@@ -1119,8 +1145,8 @@ function LotCard({ ownerId, entry, onChanged }: { ownerId: string; entry: Parcel
       )}
       {(lot.updates?.length ?? 0) > 0 && (
         <ul className="sc-lotlog" aria-label="Updates">
-          {[...(lot.updates ?? [])].reverse().slice(0, 4).map((row) => (
-            <li key={row.at}><span>{row.stage === 'custom' ? row.text : LOT_STAGE_LABELS[row.stage]}</span><span className="faint">{timeAgo(row.at)}</span></li>
+          {[...(lot.updates ?? [])].reverse().slice(0, 4).map((row, index) => (
+            <li key={`${row.at}-${index}`}><span>{row.stage === 'custom' ? row.text : LOT_STAGE_LABELS[row.stage]}</span><span className="faint">{timeAgo(row.at)}</span></li>
           ))}
         </ul>
       )}
