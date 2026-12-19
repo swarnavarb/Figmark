@@ -9,7 +9,7 @@ export function jumpToShopTabs(target?: string) {
     window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
   };
   window.setTimeout(() => {
-    const tabs = document.querySelector('.selltabs');
+    const tabs = document.querySelector('[data-shop-tabs]');
     if (!target) { if (tabs) scrollTo(tabs); return; }
     // A block inside the tab loads after it opens: wait for it a little, else stop at the tabs.
     let tries = 0;
