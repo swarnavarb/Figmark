@@ -734,7 +734,7 @@ export interface ServiceRequest {
   /** The custom quote it was booked on, if any. */
   quoteId?: string | null;
   /** The rate it was booked at, kept so a later price change cannot move the bill. */
-  rate?: { ratePerKgMinor: number; minChargeKg: number; volumetric: VolumetricRule | null } | null;
+  rate?: { ratePerKgMinor: number; minChargeKg: number; volumetric: VolumetricRule | null; domesticPerKgMinor?: number } | null;
   /** Where the parcel goes, as it was when booked. */
   sendTo?: StoreWarehouse[];
   /** For paid cover on a pay-on-arrival request: paid before sending, or on the bill. */
