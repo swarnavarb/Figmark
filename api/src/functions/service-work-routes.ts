@@ -253,6 +253,10 @@ async function submitRequest(request: HttpRequest, _context: InvocationContext) 
     createdAt: now,
     updatedAt: now,
   };
+  // A tracking number used before is accepted, but both sides are told.
+  const bookedAwb = awbOn(doc);
+  const earlierBooked = bookedAwb ? await earlierWithAwb(repository, doc, bookedAwb) : [];
+  if (earlierBooked.length > 0) doc.awbRepeat = { numbers: earlierBooked.map((row) => row.number).slice(0, 5), at: now };
   await repository.saveServiceWork(doc);
   if (quote) await repository.saveServiceWork({ ...quote, used: quote.used + 1, updatedAt: now });
   await notify(repository, crewIds(owner, kind), {
@@ -263,7 +267,31 @@ async function submitRequest(request: HttpRequest, _context: InvocationContext) 
       : `${doc.customerName} sent the form${chargeableKg ? ` · about ${chargeableKg} kg` : ''}.`,
     link: consoleLink(doc),
   }, { except: user.id });
+  if (doc.awbRepeat) {
+    await notify(repository, crewIds(owner, kind), {
+      kind: 'service_store', title: `Tracking number ${bookedAwb} was used before · ${doc.customerName}`,
+      body: `It is already on ${doc.awbRepeat.numbers.join(', ')}. Check the box before you receive it.`, link: consoleLink(doc),
+    }, { except: user.id });
+    await notify(repository, [user.id], {
+      kind: 'service_store', title: 'That tracking number was used before',
+      body: `${bookedAwb} is already on another parcel at ${store.companyName}. Check you typed it right; they have been told too.`, link: customerLink(doc),
+    });
+  }
   return json(201, requestView(doc, 'customer', store, kind));
+}
+
+/** The tracking number a request is matched by: from "I've sent it", else the booking form. */
+function awbOn(row: Pick<ServiceRequest, 'inbound' | 'fields' | 'answers'>): string {
+  return row.inbound?.awb || text(answerFor<string>(row.fields, row.answers, 'awb'), 60);
+}
+
+/** Other requests at this store carrying the same tracking number (spaces, dashes and case ignored). */
+async function earlierWithAwb(repository: Awaited<ReturnType<typeof getRepository>>, doc: ServiceRequest, awb: string) {
+  const squash = (value: string) => value.toLowerCase().replace(/[\s-]+/g, '');
+  const mine = squash(awb);
+  if (!mine) return [];
+  return (await repository.listServiceWork<ServiceRequest>(doc.storeId, 'request'))
+    .filter((row) => row.id !== doc.id && squash(awbOn(row)) === mine);
 }
 
 /**
@@ -430,10 +458,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       doc.inbound = { courier: text(input.courier, 60) || text(answerFor<string>(doc.fields, doc.answers, 'origin_courier'), 60), awb, at: now };
       doc.status = 'sent_in';
       // A number used before is accepted (couriers do reuse them, and people mistype), but both sides are told.
-      const squash = (value: string) => value.toLowerCase().replace(/[\s-]+/g, '');
-      const mine = squash(awb);
-      const earlier = (await repository.listServiceWork<ServiceRequest>(doc.storeId, 'request'))
-        .filter((row) => row.id !== doc.id && squash(row.inbound?.awb ?? '') === mine);
+      const earlier = await earlierWithAwb(repository, doc, awb);
       doc.awbRepeat = earlier.length > 0 ? { numbers: earlier.map((row) => row.number).slice(0, 5), at: now } : null;
       told = { to: 'store', title: `${doc.customerName} sent ${doc.number} to your warehouse`, body: [doc.inbound.courier, doc.inbound.awb].filter(Boolean).join(' ') || 'No tracking number given.' };
       if (doc.awbRepeat) {
