@@ -9,6 +9,7 @@ import { formatMoney } from '../format';
 import { useToast } from './Feedback';
 import { Modal } from './LotFields';
 import { shrink } from './PhotoManager';
+import { useDraftUploads } from '../draft-uploads';
 import { Select } from './Select';
 
 /**
@@ -29,6 +30,7 @@ export function ScreenshotPicker({ value, onChange, max = 6 }: {
   onChange: (next: EvidenceDraft[]) => void;
   max?: number;
 }) {
+  const uploads = useDraftUploads();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,7 +41,7 @@ export function ScreenshotPicker({ value, onChange, max = 6 }: {
     try {
       const added: EvidenceDraft[] = [];
       for (const file of [...files].slice(0, max - value.length)) {
-        const { url } = await api.uploadPhoto(await shrink(file));
+        const { url } = await uploads.upload(await shrink(file));
         added.push({ url, caption: '' });
       }
       onChange([...value, ...added]);
@@ -60,7 +62,7 @@ export function ScreenshotPicker({ value, onChange, max = 6 }: {
               <input value={item.caption} placeholder="What it shows" maxLength={200}
                 onChange={(e) => onChange(value.map((entry, i) => (i === index ? { ...entry, caption: e.target.value } : entry)))} />
               <button type="button" className="btn btn--quiet btn--sm"
-                onClick={() => onChange(value.filter((_, i) => i !== index))}>Remove</button>
+                onClick={() => { uploads.discard(item.url); onChange(value.filter((_, i) => i !== index)); }}>Remove</button>
             </figure>
           ))}
         </div>
