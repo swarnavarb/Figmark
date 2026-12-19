@@ -32,3 +32,10 @@
 .srq-sec h2 { margin: 0; font-size: var(--t-md); }
 .srq-sec .faint { margin: 0; font-size: var(--t-xs); }
 .srq-text { margin: 0; white-space: pre-line; color: var(--text-dim); font-size: var(--t-sm); line-height: 1.6; }
+
+/* The lot this parcel is flying in. */
+.srq-lot { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--sk, var(--border)); border-radius: var(--r-lg); background: var(--sk-soft, var(--surface)); font-size: var(--t-sm); }
+.srq-lot__top { display: flex; align-items: center; gap: 8px; }
+.srq-lot__stage { justify-self: start; padding: 3px 10px; border-radius: var(--r-pill); background: var(--sk, var(--accent)); color: var(--surface); font-size: var(--t-xs); font-weight: var(--w-semi); }
+.srq-lot__log { display: grid; gap: 3px; margin: 4px 0 0; padding: 0; list-style: none; font-size: var(--t-xs); }
+.srq-lot__log li { display: flex; justify-content: space-between; gap: 8px; }

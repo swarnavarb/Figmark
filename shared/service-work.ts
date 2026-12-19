@@ -1052,9 +1052,30 @@ export interface ParcelLot {
   name: string;
   /** Set by hand; a lot whose parcels are all finished counts as completed without it. */
   completedAt: string | null;
+  /** Where the lot is now. Absent on a lot made before tracking: `packing`. */
+  stage?: LotStage;
+  /** The words for a `custom` stage. */
+  stageText?: string;
+  /** The airline or courier carrying the whole lot. */
+  tracking?: { courier: string; awb: string } | null;
+  /** Every move, newest last, so a customer can follow along. */
+  updates?: LotUpdate[];
   createdBy: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export const LOT_STAGES = ['packing', 'in_transit', 'customs', 'custom'] as const;
+export type LotStage = (typeof LOT_STAGES)[number];
+export const LOT_STAGE_LABELS: Record<LotStage, string> = {
+  packing: 'Packing', in_transit: 'In transit', customs: 'Customs clearance', custom: 'Update',
+};
+export interface LotUpdate { at: string; stage: LotStage; text: string }
+
+/** The words for where a lot is: the stage, or the forwarder's own text. */
+export function lotStageLabel(lot: Pick<ParcelLot, 'stage' | 'stageText'>): string {
+  const stage = lot.stage ?? 'packing';
+  return stage === 'custom' ? (lot.stageText || LOT_STAGE_LABELS.custom) : LOT_STAGE_LABELS[stage];
 }
 
 export function parcelLotNumber(): string {
@@ -1069,6 +1090,15 @@ export interface LotParcel {
   status: RequestStatus;
   open: boolean;
   weightKg: number | null;
+}
+
+/** What a customer sees of the lot their parcel is in. */
+export interface LotTrack {
+  name: string;
+  stage: LotStage;
+  label: string;
+  tracking: { courier: string; awb: string } | null;
+  updates: LotUpdate[];
 }
 
 export interface ParcelLotView {

@@ -39,7 +39,7 @@ import type { FindWhy } from '@shared/discover-finds';
 import type { BoxEstimate, LotPhase, Timings } from '@shared/insights';
 import type { CrewRole, ServiceKind, ServiceMeta } from '@shared/services';
 import type { ArtistJobAction, StoreKind } from '@shared/service-stores';
-import type { AddressValue, ChannelMessage, CustomQuote, Dimensions, ParcelLotView, RequestAction, ServiceRequest, Standing } from '@shared/service-work';
+import type { AddressValue, ChannelMessage, CustomQuote, Dimensions, LotStage, LotTrack, ParcelLotView, RequestAction, ServiceRequest, Standing } from '@shared/service-work';
 import type { RouteStep, StageIcon, StepAssignee, StepSide, StepTrigger, TrackingRoute } from '@shared/routes';
 import type { CardButton, SerialButton } from '@shared/buttons';
 import type { LevelTag, MergedRating, StoreLevel } from '@shared/storefront';
@@ -3202,6 +3202,8 @@ export interface RequestView extends RequestRow {
   coverDue: number;
   /** Where to send the goods: every origin warehouse on the route, or the studio once paid. */
   sendTo: StoreWarehouse[];
+  /** The lot this parcel rides in, once the forwarder has put it in one. */
+  lot?: LotTrack | null;
 }
 
 export interface ChannelView {
@@ -3802,7 +3804,7 @@ export const api = {
     send<{ lots: ParcelLotView[] }>(`/service-stores/forwarder/${encodeURIComponent(ownerId)}/parcel-lots`),
   makeParcelLot: (ownerId: string, body: { name: string; add: string[] }) =>
     post<{ lots: ParcelLotView[]; lotId: string }>(`/service-stores/forwarder/${encodeURIComponent(ownerId)}/parcel-lots`, body),
-  changeParcelLot: (ownerId: string, lotId: string, body: { add?: string[]; remove?: string[]; name?: string; complete?: boolean }) =>
+  changeParcelLot: (ownerId: string, lotId: string, body: { add?: string[]; remove?: string[]; name?: string; complete?: boolean; stage?: LotStage; text?: string; courier?: string; awb?: string }) =>
     post<{ lots: ParcelLotView[]; lotId: string }>(`/service-stores/forwarder/${encodeURIComponent(ownerId)}/parcel-lots/${encodeURIComponent(lotId)}`, body),
   createPaymentLink: (kind: StoreKind, ownerId: string, body: { title: string; description: string; amountMinor: number; days?: number; subjectId?: string }) =>
     post<{ request: ServiceRequest; link: string }>(`/service-stores/${kind}/${encodeURIComponent(ownerId)}/links`, body),

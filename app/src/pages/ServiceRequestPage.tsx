@@ -2,11 +2,11 @@ import { CreditChip } from '../components/Billing';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { StoreKind } from '@shared/service-stores';
-import { statusLabel } from '@shared/service-work';
+import { LOT_STAGE_LABELS, statusLabel } from '@shared/service-work';
 import { ApiRequestError, api, type RequestView, type TeamRow } from '../api';
 import { BackLink } from '../components/ScrollManager';
 import { EmptyState, Icon } from '../components/ui';
-import { formatMoney } from '../format';
+import { formatMoney, timeAgo } from '../format';
 import { StoreMark, accentStyle } from '../components/StoreKit';
 import { AnswerList, BillCard, PriceRows, RequestActions, RequestBadge, RequestLog, RequestProgress, Stars, WarehouseCards, awbOf, priceWord } from '../components/ServiceWorkKit';
 import { PageLoading } from '../components/Feedback';
@@ -101,6 +101,20 @@ export function ServiceRequestPage() {
             )}
             {request.awbRepeat && (
               <p className="awb-flag"><Icon name="bolt" size={15} /> This tracking number was used on another parcel before. We have told {store.name} too, so check you typed it right.</p>
+            )}
+            {view.lot && (
+              <section className="srq-lot" aria-label="Where your lot is">
+                <span className="srq-lot__top"><Icon name="plane" size={15} /> <b>Travelling in {view.lot.name}</b></span>
+                <span className="srq-lot__stage">{view.lot.label}</span>
+                {view.lot.tracking && <span className="faint">{[view.lot.tracking.courier, view.lot.tracking.awb].filter(Boolean).join(' · ')}</span>}
+                {view.lot.updates.length > 0 && (
+                  <ul className="srq-lot__log">
+                    {[...view.lot.updates].reverse().slice(0, 4).map((row) => (
+                      <li key={row.at}><span>{row.stage === 'custom' ? row.text : LOT_STAGE_LABELS[row.stage]}</span><span className="faint">{timeAgo(row.at)}</span></li>
+                    ))}
+                  </ul>
+                )}
+              </section>
             )}
             {request.tracking && <p className="srq-track"><Icon name="truck" size={15} /> {request.tracking.courier} <b>{request.tracking.awb}</b></p>}
             <RequestActions view={view} onChanged={(changed) => setView({ ...view, ...changed })} />
