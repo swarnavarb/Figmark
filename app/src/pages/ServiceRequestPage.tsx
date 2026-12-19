@@ -100,7 +100,7 @@ export function ServiceRequestPage() {
               <p className="srq-track"><Icon name="truck" size={15} /> To the warehouse: {request.inbound.courier} <b>{request.inbound.awb}</b></p>
             )}
             {request.awbRepeat && (
-              <p className="srq-track srq-track--warn"><Icon name="bolt" size={15} /> This tracking number was used on another parcel before. We have told {store.name} too, so check you typed it right.</p>
+              <p className="awb-flag"><Icon name="bolt" size={15} /> This tracking number was used on another parcel before. We have told {store.name} too, so check you typed it right.</p>
             )}
             {request.tracking && <p className="srq-track"><Icon name="truck" size={15} /> {request.tracking.courier} <b>{request.tracking.awb}</b></p>}
             <RequestActions view={view} onChanged={(changed) => setView({ ...view, ...changed })} />
