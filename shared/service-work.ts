@@ -802,6 +802,28 @@ export function requestActions(request: ActionInput, side: 'store' | 'customer')
 }
 
 /**
+ * Where a forwarder's parcel stands, in the words a packing desk sorts by.
+ * One tag each, so a parcel can be coloured, filtered and exported by it.
+ */
+export const PARCEL_TAGS = ['unreceived', 'unlotted', 'in_lot', 'transit', 'landed', 'to_pay', 'to_ship', 'out'] as const;
+export type ParcelTag = (typeof PARCEL_TAGS)[number];
+export const PARCEL_TAG_LABELS: Record<ParcelTag, string> = {
+  unreceived: 'Not yet received', unlotted: 'Received · not in a lot', in_lot: 'In a lot', transit: 'In transit',
+  landed: 'Newly arrived', to_pay: 'Awaiting payment', to_ship: 'Paid · to dispatch', out: 'Dispatched',
+};
+export function parcelTag(request: Pick<ServiceRequest, 'status' | 'lotId' | 'lotArrivedAt'>): ParcelTag {
+  switch (request.status) {
+    case 'booked': case 'sent_in': return 'unreceived';
+    case 'received': return request.lotId ? 'in_lot' : 'unlotted';
+    case 'in_progress': return request.lotArrivedAt ? 'landed' : request.lotId ? 'in_lot' : 'transit';
+    case 'arrived': return 'landed';
+    case 'billed': return 'to_pay';
+    case 'paid': return 'to_ship';
+    default: return 'out';
+  }
+}
+
+/**
  * What the customer owes. On a quote: the quote (with any cover), or the
  * estimate if none was needed. Pay on arrival: the bill once weighed, and the
  * estimate until then - a guide, never charged.

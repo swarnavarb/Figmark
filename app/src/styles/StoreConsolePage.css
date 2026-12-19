@@ -216,3 +216,26 @@
 .sc-lotparcels__go { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; color: inherit; text-decoration: none; }
 .sc-lotparcels li:has(.sc-lotparcels__go) { padding: 0; }
 .sc-lotparcels__go { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; color: inherit; text-decoration: none; }
+
+/* A forwarder's parcels by stage: one colour each, on the chips, the tag and the card's edge. */
+.sc-req.pt-unreceived, .sc-tagbar .pt-unreceived { --pt: var(--warn, #e0a030); }
+.sc-req.pt-unlotted, .sc-tagbar .pt-unlotted { --pt: #4aa3ff; }
+.sc-req.pt-in-lot, .sc-tagbar .pt-in-lot { --pt: #9b7bff; }
+.sc-req.pt-transit, .sc-tagbar .pt-transit { --pt: #29c3d6; }
+.sc-req.pt-landed, .sc-tagbar .pt-landed { --pt: #3ccf7a; }
+.sc-req.pt-to-pay, .sc-tagbar .pt-to-pay { --pt: #f0c030; }
+.sc-req.pt-to-ship, .sc-tagbar .pt-to-ship { --pt: #ff8a4a; }
+.sc-req.pt-out, .sc-tagbar .pt-out { --pt: #8a93a6; }
+.sc-req[class*="pt-"] { border-left: 4px solid var(--pt); }
+.sc-tagbar { display: flex; flex-wrap: wrap; gap: 6px; }
+.sc-tagbar button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: var(--r-pill); border: 1px solid var(--border); background: transparent; color: var(--text-dim); font-size: var(--t-xs); cursor: pointer; }
+.sc-tagbar button i { width: 8px; height: 8px; border-radius: 50%; background: var(--pt, var(--text-faint)); }
+.sc-tagbar button.is-on { border-color: var(--pt, var(--accent)); color: var(--text); background: var(--surface-2); }
+.sc-export { align-items: center; gap: 8px; }
+.sc-req__awbline { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 0 14px 12px; }
+.sc-req__tag { display: inline-flex; align-items: center; gap: 6px; font-size: var(--t-xs); font-weight: var(--w-semi); color: var(--pt); }
+.sc-req__tag i { width: 8px; height: 8px; border-radius: 50%; background: var(--pt); }
+.sc-req__awb { font-size: var(--t-md); color: var(--text-dim); }
+.sc-req__awb b { font-size: var(--t-lg, 18px); letter-spacing: 0.02em; color: var(--text); }
+.sc-req__recv { margin-left: auto; }
+.sc-req__err { flex-basis: 100%; color: var(--danger-text); font-size: var(--t-xs); }
