@@ -5,7 +5,7 @@ import { STORE_KINDS, isLive, laneLabel, liveOfferings, livePlans, rightsIn, sto
 import {
   ARRIVAL_MOVES, CHANNEL_MAX_CHARS, REQUEST_MOVES, answerFor, batteryContentOf, batteryFits, batteryRuleOf,
   billFor, bookingForm, checkAnswers, coverOwedMinor, estimate, followId, formOf, latestExpiry, planIsFree, quoteIsExpired, quoteIsUsable,
-  quoteNumber, readWarehouses, requestActions, addressLine, deliveryOf, needsDelivery, withDelivery, requestDueMinor, requestIsOpen, requestNumber, parcelLotNumber, PARCEL_AUTO_DELIVER_DAYS, REVIEW_REVEAL_DAYS, lotStageLabel, LOT_STAGES, statusLabel, storeKey, warehousesOf,
+  quoteNumber, readWarehouses, requestActions, addressLine, deliveryOf, needsDelivery, withDelivery, requestDueMinor, requestIsOpen, requestNumber, parcelLotNumber, PARCEL_AUTO_DELIVER_DAYS, PARCEL_REMIND_AFTER_DAYS, REVIEW_REVEAL_DAYS, lotStageLabel, LOT_STAGES, statusLabel, storeKey, warehousesOf,
   type ChannelMessage, type CustomQuote, type Dimensions, type ItemRow, type LotParcel, type LotStage, type LotTrack, type LotUpdate, type ParcelLot, type ParcelLotView, type RequestAction, type ServiceRequest, type StoreFollow,
 } from '../../../shared/service-work.js';
 import { getAuthService } from '../auth/index.js';
@@ -1067,13 +1067,30 @@ async function liveQuotes(repository: Repo, rows: CustomQuote[]): Promise<Custom
 export async function sweepShippedParcels(repository: Repo): Promise<number> {
   const now = new Date();
   const cutoff = new Date(now.getTime() - PARCEL_AUTO_DELIVER_DAYS * 86_400_000).toISOString();
-  const rows = await repository.listShippedServiceRequests(cutoff, 100);
+  const askFrom = new Date(now.getTime() - PARCEL_REMIND_AFTER_DAYS * 86_400_000).toISOString();
+  const rows = await repository.listShippedServiceRequests(askFrom, 200);
   let done = 0;
   for (const row of rows) {
-    if (row.status !== 'shipped') continue;
+    if (row.status !== 'shipped' || !row.tracking) continue;
     // A problem raised about it holds the clock: it is not "delivered with nobody objecting".
     const disputes = await repository.listDisputesForOrder(subjectPartition('parcel', row.id));
     if (disputes.some((entry) => !isClosed(entry))) continue;
+    if (row.tracking.at > cutoff) {
+      // Not a week yet: from the second day the customer is asked once a day whether it has come.
+      if (row.customerId && (!row.receiptAskedAt || now.getTime() - Date.parse(row.receiptAskedAt) >= 86_400_000 - 600_000)) {
+        const closesOn = new Date(Date.parse(row.tracking.at) + PARCEL_AUTO_DELIVER_DAYS * 86_400_000)
+          .toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
+        await notify(repository, [row.customerId], {
+          kind: 'service_store',
+          title: `Has ${refOf(row)} reached you?`,
+          body: `Tap "I got it" once it is with you, or raise a dispute if it has not come. Otherwise it counts as delivered on ${closesOn}.`,
+          link: customerLink(row),
+        });
+        row.receiptAskedAt = now.toISOString();
+        await repository.saveServiceWork(row);
+      }
+      continue;
+    }
     row.status = 'delivered';
     row.history = [...row.history, { at: now.toISOString(), by: 'system', byName: row.storeName, note: `Marked delivered: ${PARCEL_AUTO_DELIVER_DAYS} days after it was dispatched with no problem raised.`, status: 'delivered' as const }].slice(-80);
     row.updatedAt = now.toISOString();

@@ -6,7 +6,7 @@ import { COUNTRY_CHOICES, countryFlag } from '@shared/countries';
 import type { StoreKind } from '@shared/service-stores';
 import {
   ACTION_LABELS, BASIS_LABELS, CHANNEL_MAX_CHARS, addressComplete, addressLine, answerText, billFor, deliveryOf, emptyAddress, flowOf,
-  needsDelivery, statusLabel,
+  needsDelivery, statusLabel, PARCEL_AUTO_DELIVER_DAYS, PARCEL_REMIND_AFTER_DAYS,
   type AddressValue, type AnswerValue, type Answers, type ChannelMessage, type Dimensions, type Estimate, type ItemRow,
   type CustomQuote, type RequestAction, type RequestBill, type RequestPayment, type ServiceRequest, type Standing,
 } from '@shared/service-work';
@@ -883,6 +883,12 @@ export function RequestActions({ view, team, onChanged }: {
             {team.map((row) => <option key={row.userId} value={row.userId}>{row.name}{row.tag ? ` · ${row.tag}` : ''}</option>)}
           </select>
         </label>
+      )}
+      {side === 'store' && request.billing === 'arrival' && request.status === 'shipped' && request.tracking && (
+        <p className="faint svk-acts__wide">
+          Waiting for {request.customerName} to tap “I got it”. They are reminded daily from day {PARCEL_REMIND_AFTER_DAYS}, and it counts as delivered on{' '}
+          {new Date(Date.parse(request.tracking.at) + PARCEL_AUTO_DELIVER_DAYS * 86_400_000).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} if nobody raises a problem.
+        </p>
       )}
       {error && <ErrorNotice message={error} />}
       {request.kind === 'forwarder' && <ParcelDispute request={request} side={side} />}

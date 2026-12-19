@@ -14365,6 +14365,17 @@ await check('a forwarder\'s lot: parcels ride together, arrive, are received and
   assert.equal((await act(one, buyer.headers, { action: 'complete' })).jsonBody.request.status, 'delivered');
   assert.equal(await sweepShippedParcels(await getRepository()), 0, 'too soon');
   const repository = await getRepository();
+  assert.equal((await act(two, lotusTeam, { action: 'deliver' })).status, 409, 'only the customer, or the week, closes a parcel');
+  // From the second day after dispatch the customer is asked once a day whether it came.
+  const asked = async () => (await noticesFor(buyer.id)).filter((row) => /reached you\?/.test(row.title)).length;
+  const early = await repository.getServiceWork('forwarder:usr_fwd_lotus', two);
+  early.tracking = { ...early.tracking, at: new Date(Date.now() - 3 * 86_400_000).toISOString() };
+  await repository.saveServiceWork(early);
+  const before = await asked();
+  assert.equal(await sweepShippedParcels(repository), 0, 'three days is not a week');
+  assert.equal(await asked(), before + 1, 'reminded on day three');
+  await sweepShippedParcels(repository);
+  assert.equal(await asked(), before + 1, 'once a day, not every run');
   const waiting = await repository.getServiceWork('forwarder:usr_fwd_lotus', two);
   waiting.tracking = { ...waiting.tracking, at: new Date(Date.now() - 8 * 86_400_000).toISOString() };
   await repository.saveServiceWork(waiting);
