@@ -40,6 +40,7 @@ import { pressedWith, type CardButton } from '@shared/buttons';
 import { ReceivedDialog } from '../components/ReceivedDialog';
 import { SALES_NEWS_EVENT } from '../components/Notifications';
 import { jumpToShopTabs } from '../shopJump';
+import { warmShopScreensWhenIdle } from '../pageLoaders';
 import { SerialButtons, isPackButton, nextItemButton, nextItemNumber, nextStopIsLot } from '../components/SerialButtons';
 import { playStepMovie, movieKindFor, stepTitle } from '../components/StepMovieHost';
 import { LotMoveDialog } from '../components/LotMoveDialog';
@@ -499,6 +500,7 @@ function ShopConsole({ store, onChanged, justOpened = false }: { store: StoreAcc
   }, [location.key, scrollTo, active]);
   const chips = active ? visible.filter((entry) => SECTION_GROUPS[groupOf(active)].includes(entry.id)) : [];
   const { data, failed } = useSellData(store.ownerId, active);
+  useEffect(() => { warmShopScreensWhenIdle(); }, []);
   /** A shop already trading - orders, shipments or followers - keeps every tab out from the start. */
   const established = Boolean(data && ((data.orders && (data.orders.open + data.orders.delivered30) > 0)
     || (data.shipments && (data.shipments.open + data.shipments.done) > 0) || (data.shop && data.shop.followers >= 20)));
@@ -593,7 +595,7 @@ function ShopConsole({ store, onChanged, justOpened = false }: { store: StoreAcc
       {/* What needs the shop, what to do next and when, with a button into the tool for each. */}
       {coachShown && <Suspense fallback={null}><ShopCoach store={store} /></Suspense>}
 
-      <nav className="selltabs" role="tablist" aria-label="Shop">
+      <nav className="selltabs" data-shop-tabs="" role="tablist" aria-label="Shop">
         {groups.map((group) => (
           <button key={group.id} type="button" role="tab" aria-selected={activeGroup === group.id}
             className={`selltab${activeGroup === group.id ? ' is-on' : ''}`}
