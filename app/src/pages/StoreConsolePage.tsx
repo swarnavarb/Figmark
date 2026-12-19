@@ -23,6 +23,7 @@ import { useSession } from '../session';
 import { BackLink } from '../components/ScrollManager';
 import { WorkSwitcher } from '../components/WorkSwitcher';
 import { EmptyState, ErrorNotice, Icon, type IconName } from '../components/ui';
+import { SegPill } from '../components/SegPill';
 import { Spinner } from '../components/Spinner';
 import { formatDate, formatMoney, formatWeight, plural, timeAgo } from '../format';
 import { MoneyInput, Picture, StatTile, StatusPill, StoreCover, StoreMark, accentStyle } from '../components/StoreKit';
@@ -539,14 +540,10 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
       {forwarder && rows.length > 0 && (
         <div className="sc-desk">
           <div className="sc-desk__top">
-            <div className="sc-seg" role="radiogroup" aria-label="Parcels">
-              <button type="button" role="radio" aria-checked={view === 'active'} className={view === 'active' ? 'is-on' : ''} onClick={() => setView('active')}>Active <b>{activeCount}</b></button>
-              <button type="button" role="radio" aria-checked={view === 'completed'} className={view === 'completed' ? 'is-on' : ''} onClick={() => setView('completed')}>Completed <b>{rows.length - activeCount}</b></button>
-            </div>
-            <div className="sc-seg" role="radiogroup" aria-label="Whose">
-              <button type="button" role="radio" aria-checked={filter === 'all'} className={filter === 'all' ? 'is-on' : ''} onClick={() => setFilter('all')}>Everyone’s</button>
-              <button type="button" role="radio" aria-checked={filter === 'mine'} className={filter === 'mine' ? 'is-on' : ''} onClick={() => setFilter('mine')}>Mine</button>
-            </div>
+            <SegPill label="Parcels" value={view} onChange={setView}
+              options={[{ id: 'active', label: 'Active', count: activeCount }, { id: 'completed', label: 'Completed', count: rows.length - activeCount }]} />
+            <SegPill label="Whose" value={filter} onChange={setFilter}
+              options={[{ id: 'all', label: 'Everyone’s' }, { id: 'mine', label: 'Mine' }]} />
           </div>
           {view === 'active' && activeCount > 0 && (
             <div className="sc-stages" role="radiogroup" aria-label="Sort parcels by stage">
@@ -1008,10 +1005,8 @@ function LotsTab({ ownerId, shopLots, own, onChanged, onShopChanged }: {
   }
   return (
     <div className="stack">
-      <div className="sc-filter" role="radiogroup" aria-label="Lots">
-        <button type="button" className={view === 'active' ? 'is-on' : ''} onClick={() => setView('active')}>Active · {activeCount}</button>
-        <button type="button" className={view === 'completed' ? 'is-on' : ''} onClick={() => setView('completed')}>Completed · {doneCount}</button>
-      </div>
+      <SegPill label="Lots" value={view} onChange={setView}
+        options={[{ id: 'active', label: 'Active', count: activeCount }, { id: 'completed', label: 'Completed', count: doneCount }]} />
       {mine.length > 0 && <h3 className="sc-sub">Your lots <span className="faint">{mine.length}</span></h3>}
       {mine.map((entry) => <LotCard key={entry.lot.id} ownerId={ownerId} entry={entry} onChanged={onChanged} />)}
       {shops.length > 0 && mine.length > 0 && <h3 className="sc-sub">From shops <span className="faint">{shops.length}</span></h3>}
