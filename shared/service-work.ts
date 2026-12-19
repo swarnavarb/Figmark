@@ -737,6 +737,8 @@ export interface ServiceRequest {
   coverPayment?: RequestPayment | null;
   /** The customer's parcel on its way to the origin warehouse. */
   inbound?: { courier: string; awb: string; at: string } | null;
+  /** The tracking number was already on another request at this store: kept, but flagged to both sides. */
+  awbRepeat?: { numbers: string[]; at: string } | null;
   /** Weighed at the destination: what is owed, and the photo of the scale. */
   bill?: RequestBill | null;
   /** Figmark's platform fee as agreed when the request was made. */

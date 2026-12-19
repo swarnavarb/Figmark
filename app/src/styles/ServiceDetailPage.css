@@ -8,10 +8,10 @@
  * `.shell--tabbed .page`, whose 96px would otherwise win.
  */
 .sd-page,
-.shell--tabbed .page.sd-page { max-width: 720px; padding-bottom: calc(var(--tabbar-h, 64px) + 14px + 52px + 32px + env(safe-area-inset-bottom, 0px)); }
+.shell--tabbed .page.sd-page { max-width: 720px; padding-bottom: 24px; }
 @media (min-width: 900px) {
   .sd-page,
-  .shell--tabbed .page.sd-page { padding-bottom: calc(24px + 52px + 40px); }
+  .shell--tabbed .page.sd-page { padding-bottom: 24px; }
 }
 .sd-head { display: grid; gap: 6px; margin: 6px 0 20px; }
 .sd-head h1 { margin: 4px 0 0; font-size: clamp(1.5rem, 4vw, 2.1rem); letter-spacing: -0.02em; }
@@ -40,8 +40,8 @@
 
 /* The button that is always there. */
 .sd-fab {
-  position: fixed; left: 50%; bottom: calc(var(--tabbar-h, 64px) + 14px + env(safe-area-inset-bottom, 0px)); z-index: 40;
-  transform: translateX(-50%); width: min(calc(100% - 32px), 460px);
+  position: sticky; bottom: calc(var(--tabbar-h, 64px) + 14px + env(safe-area-inset-bottom, 0px)); z-index: 40;
+  margin: 22px auto 0; width: min(100%, 460px);
 }
 @media (min-width: 900px) {
   .sd-fab { bottom: 24px; }

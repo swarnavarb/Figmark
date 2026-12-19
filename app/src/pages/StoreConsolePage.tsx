@@ -476,7 +476,7 @@ function RequestsBoard({ kind, as, ownerId, rows, team, focus, startLinking, onC
       </div>
       {kind === 'forwarder' && rows.length > 0 && (
         <label className="field sc-find"><span>A box arrived? Find it by its tracking number</span>
-          <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="AWB or FR- number" /></label>
+          <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Tracking number (AWB)" /></label>
       )}
       {needle && visible.length === 0 && <p className="faint">Nothing with that tracking number. Check the label, or message the customer.</p>}
       {linking && <PaymentLinkForm kind={kind} ownerId={ownerId} onMade={(row) => { onChanged(row); setLinking(false); setOpen(row.request.id); }} />}
@@ -518,6 +518,7 @@ function RequestDetail({ kind, as, row, team, onChanged }: { kind: StoreKind; as
         </div>
       )}
       {request.description && <p className="sc-req__desc">{request.description}</p>}
+      {request.awbRepeat && <p className="srq-track srq-track--warn"><Icon name="bolt" size={15} /> This tracking number is already on {request.awbRepeat.numbers.join(', ')}. Check the box before you receive it; the customer has been told too.</p>}
       {request.customerHandle && <Link to={`/messages/${request.customerHandle}${as ? `?as=${encodeURIComponent(as)}` : ''}`} className="btn btn--ghost btn--sm sc-req__msg"><Icon name="message" size={13} /> Message {request.customerName}</Link>}
       {request.option && <p className="faint">Price picked: {request.option.name}</p>}
       {request.plan && <p className="faint">Cover: {request.plan.name} · {request.plan.premiumMinor ? `premium ${formatMoney(request.plan.premiumMinor)}` : 'free'}{request.plan.coverMinor ? ` · covers ${formatMoney(request.plan.coverMinor)}` : ''}</p>}

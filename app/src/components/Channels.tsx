@@ -78,20 +78,29 @@ export function ChannelList() {
           placeholder="Search channels and messages" aria-label="Search channels" />
       </label>
 
-      {mine.map((row) => (
-        <Link key={row.sellerId} to={row.href ?? `/social/c/${row.sellerId}`} className="chmine">
-          <Avatar name={row.name} size={52} />
-          <span className="chmine__body">
-            <span className="chmine__kicker">{row.service ? `Your ${row.service === 'forwarder' ? 'freight' : 'studio'} channel` : 'Your channel'}</span>
-            <strong className="chmine__name">{row.name}</strong>
-            <span className="chmine__stats">
-              {row.service ? 'Company channel' : `${row.followerCount ?? 0} ${row.followerCount === 1 ? 'follower' : 'followers'}`}
-              {row.lastPostAt && <> · last post {timeAgo(row.lastPostAt)}</>}
-            </span>
-          </span>
-          <span className="chmine__cta"><Icon name="megaphone" size={15} /> Post</span>
-        </Link>
-      ))}
+      {mine.length > 0 && (
+        <section className="chsection">
+          <h2 className="chsection__title">Your channels</h2>
+          <div className="chmine-list">
+            {mine.map((row) => (
+              <Link key={row.sellerId} to={row.href ?? `/social/c/${row.sellerId}`} className="chmine">
+                <Avatar name={row.name} size={44} />
+                <span className="chmine__body">
+                  <strong className="chmine__name">
+                    {row.name}
+                    {row.service && <span className="chmine__tag">{row.service === 'forwarder' ? 'Freight' : 'Studio'}</span>}
+                  </strong>
+                  <span className="chmine__stats">
+                    {row.service ? 'Company channel' : `${row.followerCount ?? 0} ${row.followerCount === 1 ? 'follower' : 'followers'}`}
+                    {row.lastPostAt && <> · last post {timeAgo(row.lastPostAt)}</>}
+                  </span>
+                </span>
+                <span className="chmine__cta"><Icon name="megaphone" size={14} /> Post</span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="chsection">
         <h2 className="chsection__title">

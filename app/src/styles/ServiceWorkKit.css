@@ -168,3 +168,6 @@
 .svk-deliver__head > span { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .svk-deliver__head .faint { font-size: var(--t-xs); }
 .svk-deliver > p { margin: 0; font-size: var(--t-xs); }
+
+/* A tracking number that was on another request: accepted, but said out loud. */
+.srq-track--warn { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 12px; border: 1px solid color-mix(in srgb, #f5b942 50%, transparent); border-radius: var(--r-md); background: color-mix(in srgb, #f5b942 10%, transparent); font-size: var(--t-sm); }
