@@ -790,7 +790,7 @@ function BillForm({ request, busy, onSend }: {
           {photos.map((url) => (
             <span key={url} className="svk-billform__photo">
               <img src={url} alt="" />
-              <button type="button" aria-label="Remove photo" onClick={() => setPhotos(photos.filter((row) => row !== url))}><Icon name="close" size={12} /></button>
+              <button type="button" aria-label="Remove photo" onClick={() => { uploads.discard(url); setPhotos(photos.filter((row) => row !== url)); }}><Icon name="close" size={12} /></button>
             </span>
           ))}
           {photos.length < 4 && (

@@ -502,7 +502,7 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
           <button type="button" className={filter === 'all' ? 'is-on' : ''} onClick={() => setFilter('all')}>Everyone’s</button>
           <button type="button" className={filter === 'mine' ? 'is-on' : ''} onClick={() => setFilter('mine')}>Assigned to me</button>
         </div>
-        {!forwarder && <button type="button" className="btn btn--sm" onClick={() => setLinking(!linking)}><Icon name="link" size={14} /> {linking ? 'Close' : 'New payment link'}</button>}
+        <button type="button" className="btn btn--sm" onClick={() => setLinking(!linking)}><Icon name="link" size={14} /> {linking ? 'Close' : 'New payment link'}</button>
       </div>
       {forwarder && rows.length > 0 && (
         <div className="sc-filter" role="radiogroup" aria-label="Parcels">
@@ -518,7 +518,7 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
       {linking && <PaymentLinkForm kind={kind} ownerId={ownerId} onMade={(row) => { onChanged(row); setLinking(false); setOpen(row.request.id); }} />}
       {rows.length === 0 && !linking && (
         <EmptyState icon={<Icon name={kind === 'forwarder' ? 'plane' : 'spark'} size={26} />} title="No requests yet">
-          Customers send one from a {kind === 'forwarder' ? 'route' : 'service'} on your page.{kind === 'forwarder' ? '' : ' Or make a payment link for a custom job and send it to them.'}
+          Customers send one from a {kind === 'forwarder' ? 'route' : 'service'} on your page. Or make a payment link for a custom job and send it to them.
         </EmptyState>
       )}
       {forwarder && rows.length > 0 && groups.every((group) => group.rows.length === 0) && !needle && (
