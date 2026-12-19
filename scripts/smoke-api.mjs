@@ -14291,6 +14291,7 @@ await check('the delivery address can wait: added or changed from My Purchases u
   }), ctx);
   const actBare = (headers, body) => actOnServiceRequest(req({ headers, params: { kind: 'forwarder', ownerId: 'usr_fwd_lotus', id: bare.jsonBody.request.id }, body }), ctx);
   await actBare(lotusTeam, { action: 'receive' });
+  await actBare(lotusTeam, { action: 'start' });
   await actBare(lotusTeam, { action: 'land' });
   await actBare(lotusTeam, { action: 'bill', weightKg: 3, photoUrls: ['/api/photos/scale.jpg'] });
   const asked = (await noticesFor(buyer.id)).find((row) => row.title?.includes(bare.jsonBody.request.number) && /to pay/.test(row.title));
@@ -14331,6 +14332,8 @@ await check('a forwarder\'s lot: parcels ride together, arrive, are received and
   // In a lot, the parcel cannot be received here until the lot arrives.
   assert.equal((await act(one, lotusTeam, { action: 'land' })).status, 409, 'not before its lot arrives');
   assert.equal((await lots(lotusTeam, lotParams, { stage: 'arrived' })).status, 400, 'arriving has its own button');
+  assert.equal((await lots(lotusTeam, lotParams, { arrived: true })).status, 409, 'it cannot arrive before it left');
+  assert.equal((await act(one, lotusTeam, { action: 'start' })).status, 409, 'a parcel in a lot is moved with its lot');
   const moved = await lots(lotusTeam, lotParams, { stage: 'in_transit', courier: 'DHL', awb: 'LOT-777' });
   assert.equal(moved.status, 200, JSON.stringify(moved.jsonBody));
   const rider = (await act(one, lotusTeam, { action: 'assign', assigneeId: null })).jsonBody.request;

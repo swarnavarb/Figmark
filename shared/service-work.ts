@@ -604,7 +604,7 @@ export const ARRIVAL_MOVES: Moves = {
   receive: { by: 'store', from: ['booked', 'sent_in'] },
   start: { by: 'store', from: ['received'] },
   // The parcel is marked received in India (`land`) before it is put on the scale.
-  land: { by: 'store', from: ['received', 'in_progress'] },
+  land: { by: 'store', from: ['in_progress'] },
   bill: { by: 'store', from: ['arrived', 'billed'] },
   pay: { by: 'customer', from: ['billed'] },
   confirm_payment: { by: 'store', from: ['billed'] },
@@ -790,6 +790,8 @@ export function requestActions(request: ActionInput, side: 'store' | 'customer')
     if (action === 'review') return !request.review;
     if (action === 'review_customer') return !request.customerReview;
     // In a lot, a parcel is received in India once the lot has arrived; on its own, any time after it left.
+    // A parcel in a lot rides with it: the lot is what goes in transit.
+    if (action === 'start') return !request.lotId;
     if (action === 'land') return !request.lotId || Boolean(request.lotArrivedAt);
     if (action === 'pay_cover') return coverOwedMinor(request) > 0;
     if (action === 'confirm_cover') return Boolean(request.coverPayment && !request.coverPayment.confirmedAt);

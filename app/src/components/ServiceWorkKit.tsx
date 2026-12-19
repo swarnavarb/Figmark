@@ -501,8 +501,8 @@ export function BillCard({ bill }: { bill: RequestBill }) {
 }
 
 /** One request as a row in a list, opening wherever `to` says. */
-export function RequestRowCard({ request, due, to, side, actions }: {
-  request: ServiceRequest; due: number; to?: string; side: 'store' | 'customer'; actions: RequestAction[];
+export function RequestRowCard({ request, due, to, side, actions, lotName }: {
+  request: ServiceRequest; due: number; to?: string; side: 'store' | 'customer'; actions: RequestAction[]; lotName?: string | null;
 }) {
   const body = (
     <>
@@ -518,6 +518,7 @@ export function RequestRowCard({ request, due, to, side, actions }: {
       </span>
       <RequestProgress request={request} />
       <span className="svk-row__facts">
+        {lotName && <span className="svk-row__lot"><Icon name="box" size={12} /> Lot <b>{lotName}</b></span>}
         <span>{priceWord(request)} <b>{formatMoney(due)}</b></span>
         {request.chargeableKg ? <span><b>{request.chargeableKg}</b> kg</span> : null}
         {request.billing === 'arrival' && awbOf(request) && <span>AWB <b>{awbOf(request)}</b></span>}
@@ -840,7 +841,8 @@ function BillForm({ request, busy, onSend }: {
  * company's name; the store's own team sees which person made each one.
  */
 export function RequestLog({ request, side = 'store' }: { request: ServiceRequest; side?: 'store' | 'customer' }) {
-  const who = (event: ServiceRequest['history'][number]) => (side === 'customer' && event.by !== request.customerId ? request.storeName : event.byName);
+  // The company speaks, not the person on its team: both sides see the company's name for its moves.
+  const who = (event: ServiceRequest['history'][number]) => (event.by !== request.customerId && event.by !== 'system' ? request.storeName : event.byName);
   return (
     <ol className="svk-log">
       {[...request.history].reverse().map((event, index) => (

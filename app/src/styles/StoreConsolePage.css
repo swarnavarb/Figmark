@@ -165,7 +165,8 @@
 .sc-req__line .sc-req__toggle { flex: 1; min-width: 0; }
 .sc-req__pick { display: grid; place-items: center; padding: 0 4px 0 10px; cursor: pointer; }
 .sc-req__pick input { width: 20px; height: 20px; accent-color: var(--sk, var(--accent)); }
-.sc-req__lot { display: inline-flex; align-items: center; gap: 5px; margin: 0 14px 10px; color: var(--text-dim); font-size: var(--t-xs); }
+.sc-req__golot { margin: 0; color: var(--text-dim); font-size: var(--t-sm); }
+.sc-req__golot a { color: var(--accent); font-weight: var(--w-semi); }
 .sc-pickbar { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--sk, var(--border)); border-radius: var(--r-lg); background: var(--surface-2); box-shadow: var(--shadow); }
 .sc-pickbar__acts { display: flex; gap: 8px; }
 .sc-lotparcels { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
