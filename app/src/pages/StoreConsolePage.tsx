@@ -179,7 +179,11 @@ export function StoreConsolePage() {
               : [next, ...current.requests],
           } : current)} />
       )}
-      {tab === 'quotes' && <QuotesBoard kind={kind} as={console.handle} ownerId={ownerId} focus={params.get('q')} />}
+      {tab === 'quotes' && <QuotesBoard kind={kind} as={console.handle} ownerId={ownerId} focus={params.get('q')}
+        onLinkMade={(row) => {
+          setRequests((current) => current ? { ...current, requests: [row, ...current.requests] } : current);
+          setParams({ tab: 'requests', r: row.request.id });
+        }} />}
       {tab === 'insights' && <InsightsPanel kind={kind} ownerId={ownerId} />}
       {tab === 'channel' && (
         <StoreChannel kind={kind} ownerId={ownerId} storeName={store.companyName}
@@ -514,7 +518,7 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
           <button type="button" className={filter === 'all' ? 'is-on' : ''} onClick={() => setFilter('all')}>Everyone’s</button>
           <button type="button" className={filter === 'mine' ? 'is-on' : ''} onClick={() => setFilter('mine')}>Assigned to me</button>
         </div>
-        <button type="button" className="btn btn--sm" onClick={() => setLinking(!linking)}><Icon name="link" size={14} /> {linking ? 'Close' : 'New payment link'}</button>
+        {!forwarder && <button type="button" className="btn btn--sm" onClick={() => setLinking(!linking)}><Icon name="link" size={14} /> {linking ? 'Close' : 'New payment link'}</button>}
       </div>
       {forwarder && rows.length > 0 && (
         <div className="sc-filter" role="radiogroup" aria-label="Parcels">
@@ -530,7 +534,7 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
       {linking && <PaymentLinkForm kind={kind} ownerId={ownerId} onMade={(row) => { onChanged(row); setLinking(false); setOpen(row.request.id); }} />}
       {rows.length === 0 && !linking && (
         <EmptyState icon={<Icon name={kind === 'forwarder' ? 'plane' : 'spark'} size={26} />} title="No requests yet">
-          Customers send one from a {kind === 'forwarder' ? 'route' : 'service'} on your page. Or make a payment link for a custom job and send it to them.
+          Customers send one from a {kind === 'forwarder' ? 'route' : 'service'} on your page.{forwarder ? '' : ' Or make a payment link for a custom job and send it to them.'}
         </EmptyState>
       )}
       {forwarder && rows.length > 0 && groups.every((group) => group.rows.length === 0) && !needle && (
@@ -637,7 +641,21 @@ function RequestDetail({ kind, as, row, team, onChanged }: { kind: StoreKind; as
  * batteries it takes, where to send - and sets when it expires, no more than
  * three months out. Expired quotes are deleted, so this list only holds live ones.
  */
-function QuotesBoard({ kind, as, ownerId, focus }: { kind: StoreKind; as: string | null; ownerId: string; focus: string | null }) {
+function QuotesBoard({ kind, as, ownerId, focus, onLinkMade }: { kind: StoreKind; as: string | null; ownerId: string; focus: string | null; onLinkMade: (row: RequestRow) => void }) {
+  const [linking, setLinking] = useState(false);
+  return (
+    <div className="stack">
+      <div className="sc-reqbar">
+        <span className="faint">A custom job priced by you? Send a payment link.</span>
+        <button type="button" className="btn btn--sm" onClick={() => setLinking(!linking)}><Icon name="link" size={14} /> {linking ? 'Close' : 'New payment link'}</button>
+      </div>
+      {linking && <PaymentLinkForm kind={kind} ownerId={ownerId} onMade={(row) => { setLinking(false); onLinkMade(row); }} />}
+      <QuotesList kind={kind} as={as} ownerId={ownerId} focus={focus} />
+    </div>
+  );
+}
+
+function QuotesList({ kind, as, ownerId, focus }: { kind: StoreKind; as: string | null; ownerId: string; focus: string | null }) {
   const [rows, setRows] = useState<QuoteRow[] | null>(null);
   const [open, setOpen] = useState<string | null>(focus);
   const [error, setError] = useState<string | null>(null);
@@ -901,7 +919,9 @@ function LotCard({ ownerId, entry, onChanged }: { ownerId: string; entry: Parcel
   const moving = entry.parcels.filter((row) => row.open).length;
   // A custom note does not move the lot along the line: the dots stay on the last real stage.
   const onTrack = arrived ? 'arrived' : [...(lot.updates ?? [])].reverse().find((row) => row.stage !== 'custom')?.stage ?? 'packing';
-  const reached = LOT_TRACK.findIndex((row) => row.stage === (stage === 'custom' ? onTrack : stage));
+  // Customs is optional: it shows only once the lot has been through it.
+  const steps = LOT_TRACK.filter((row) => row.stage !== 'customs' || stage === 'customs' || (lot.updates ?? []).some((u) => u.stage === 'customs'));
+  const reached = steps.findIndex((row) => row.stage === (stage === 'custom' ? onTrack : stage));
 
   async function run(key: string, body: Parameters<typeof api.changeParcelLot>[2], after?: () => void) {
     setBusy(key);
@@ -924,14 +944,14 @@ function LotCard({ ownerId, entry, onChanged }: { ownerId: string; entry: Parcel
       <header className="sc-lotcard__head">
         <span className="sc-lotcard__title">
           <b>{lot.name}</b>
-          <span className="faint">{lot.number} · {entry.parcels.length} {entry.parcels.length === 1 ? 'parcel' : 'parcels'} · {entry.weighed > 0 ? `${formatWeight(Math.round(entry.weightKg * 1000))} weighed${entry.weighed < entry.parcels.length ? ` (${entry.weighed} of ${entry.parcels.length})` : ''}` : 'not weighed yet'}</span>
+          <span className="faint">{lot.number} · {entry.parcels.length} {entry.parcels.length === 1 ? 'parcel' : 'parcels'} · {entry.weighed > 0 ? `${formatWeight(Math.round(entry.weightKg * 1000))} weighed · ${formatMoney(entry.billedMinor)} billed${entry.weighed < entry.parcels.length ? ` (${entry.weighed} of ${entry.parcels.length})` : ''}` : 'not weighed yet'}</span>
         </span>
         <span className={`sc-lotcard__chip${entry.completed ? ' is-done' : ''}`}>{entry.completed ? 'Completed' : arrived ? 'Arrived in India' : lotStageLabel(lot)}</span>
       </header>
 
       {!entry.completed && (
         <ol className="sc-lottrack" aria-label="Where the lot is">
-          {LOT_TRACK.map((step, index) => (
+          {steps.map((step, index) => (
             <li key={step.stage} className={index <= reached ? 'is-reached' : ''}>
               <span className="sc-lottrack__dot"><Icon name={step.icon} size={13} /></span>
               <span>{step.label}</span>
@@ -961,7 +981,7 @@ function LotCard({ ownerId, entry, onChanged }: { ownerId: string; entry: Parcel
       {!entry.completed && !arrived && (
         <div className="sc-lotcard__moves" role="group" aria-label="Move the lot">
           <span className="faint">Move the lot</span>
-          {LOT_TRACK.map((step) => (
+          {LOT_TRACK.filter((step) => step.stage !== 'arrived').map((step) => (
             <button key={step.stage} type="button" className={`sc-chipbtn${stage === step.stage ? ' is-on' : ''}`}
               disabled={working || (stage === step.stage)} onClick={() => void run(step.stage, { stage: step.stage })}>
               {label(step.stage, step.label)}
@@ -993,7 +1013,7 @@ function LotCard({ ownerId, entry, onChanged }: { ownerId: string; entry: Parcel
                 <li key={row.id}>
                   <Link className="sc-lotparcels__go" to={`?tab=requests&r=${row.id}`}>
                     <span><b>{row.customerName}</b>{row.awb && <span className="faint"> · AWB {row.awb}</span>}</span>
-                    <span className="faint">{row.weightKg !== null ? <b>{row.weightKg} kg</b> : 'to weigh'} · {row.open ? row.status.replace('_', ' ') : 'finished'}</span>
+                    <span className="faint">{row.weightKg !== null ? <><b>{row.weightKg} kg</b>{row.billMinor !== null && <> · <b>{formatMoney(row.billMinor)}</b></>}</> : 'to weigh'} · {row.open ? row.status.replace('_', ' ') : 'finished'}</span>
                   </Link>
                   {!entry.completed && !arrived && (
                     <button type="button" className="btn btn--ghost btn--sm" disabled={working} onClick={() => void run(`out:${row.id}`, { remove: [row.id] })}>
@@ -1013,9 +1033,6 @@ function LotCard({ ownerId, entry, onChanged }: { ownerId: string; entry: Parcel
         </ul>
       )}
 
-      {arrived && !entry.completed && (
-        <p className="sc-lotcard__hint"><Icon name="check" size={13} /><span>Arrived. Update each package on its own: mark it received, weigh it and send its bill. <Link to="?tab=requests">Go to the packages</Link></span></p>
-      )}
       {!arrived && !entry.completed && (
         <div className="sc-lot__acts">
           <button type="button" className="btn btn--sm" disabled={working || entry.parcels.length === 0 || !(lot.updates ?? []).some((row) => row.stage === 'in_transit')} onClick={() => void run('arrive', { arrived: true })}>
