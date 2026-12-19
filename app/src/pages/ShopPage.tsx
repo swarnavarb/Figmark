@@ -94,6 +94,7 @@ import {
 import { ItemHead } from '../components/ItemHead';
 import { Avatar, EmptyState, ErrorNotice, Icon, type IconName, Modal, Thumb, leadPhoto, PageError, useConfirm } from '../components/ui';
 import { PageLoading } from '../components/Feedback';
+import { SegPill } from '../components/SegPill';
 import { SkelBlock, SkelCards, SkelInline, SkelRows } from '../components/PageSkeletons';
 import {
   currencySymbol, formatCount, formatDate, formatDateOrdinal, formatMoney, formatTotals, fromMinor, timeAgo, toMinor,
@@ -2811,10 +2812,9 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
            there is something to answer, and the switch that folds every customer. */
         <div className="ofilters">
           <div className="segwrap">
-            <SegTabs label="Order status" value={statusFilter} onChange={setStatusFilter}
-              tabs={(['active', 'completed', 'closed'] as const).map((entry) => ({
-                /* An empty bucket says so by having no count: room is short on a phone. */
-                id: entry, label: ORDER_STATE_LABELS[entry], count: countOfState(entry) || undefined,
+            <SegPill label="Order status" value={statusFilter} onChange={setStatusFilter}
+              options={(['active', 'completed', 'closed'] as const).map((entry) => ({
+                id: entry, label: ORDER_STATE_LABELS[entry], count: countOfState(entry),
               }))} />
           </div>
           {statusFilter === 'active' && toAnswer.length > 0 && (
@@ -2843,7 +2843,7 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
         const answerCount = book.filter((row) => stateOf(row) === 'active' && needsAnswer.has(row.id)).length;
         const nolotCount = book.filter((row) => stateOf(row) === 'active' && row.awaitingLot).length;
         const tabs: { id: View; label: ReactNode; count?: number; hot?: boolean }[] = [
-          { id: 'all', label: ORDER_STATE_LABELS.active, count: activeCount },
+          { id: 'all', label: 'All', count: activeCount },
           { id: 'answer', label: 'To answer', count: answerCount, hot: answerCount > 0 },
           { id: 'nolot', label: 'No lot', count: nolotCount },
           // Reached from the figures above the tab; on the row only while open.
@@ -2865,16 +2865,28 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
                 }, { replace: true })} />
             </label>
           </div>
-          <div className="segwrap">
-            <SegTabs label="Which orders" value={view}
-              onChange={(next) => setParams((current) => {
-                const copy = new URLSearchParams(current);
-                if (next === 'completed' || next === 'closed') { copy.set('state', next); copy.set('show', 'all'); }
-                else { copy.set('state', 'active'); copy.set('show', next); }
-                return copy;
-              }, { replace: true })}
-              tabs={tabs.filter((tab) => tab.id === 'all' || tab.id === view || (tab.count ?? 0) > 0)} />
-          </div>
+          {/* Active, Completed, Cancelled: the same switch as every other desk. */}
+          <SegPill label="Order status" value={statusFilter}
+            onChange={(next) => setParams((current) => {
+              const copy = new URLSearchParams(current);
+              copy.set('state', next);
+              copy.set('show', 'all');
+              return copy;
+            }, { replace: true })}
+            options={(['active', 'completed', 'closed'] as const).map((entry) => ({ id: entry, label: ORDER_STATE_LABELS[entry], count: countOfState(entry) }))} />
+          {/* The sorting chips only when there is more than "All" to choose from. */}
+          {statusFilter === 'active' && tabs.filter((tab) => tab.id !== 'all' && tab.id !== 'completed' && tab.id !== 'closed' && (tab.id === view || (tab.count ?? 0) > 0)).length > 0 && (
+            <div className="segwrap">
+              <SegTabs label="Which active orders" value={view}
+                onChange={(next) => setParams((current) => {
+                  const copy = new URLSearchParams(current);
+                  copy.set('state', 'active');
+                  copy.set('show', next);
+                  return copy;
+                }, { replace: true })}
+                tabs={tabs.filter((tab) => tab.id !== 'completed' && tab.id !== 'closed' && (tab.id === 'all' || tab.id === view || (tab.count ?? 0) > 0))} />
+            </div>
+          )}
           <div className="ogroup" role="group" aria-label="Group orders">
             <span className="ogroup__label">Group</span>
             {GROUPINGS.map((entry) => (
@@ -5979,15 +5991,11 @@ function Lots({ store, spotlightNew = false }: { store: StoreAccess; spotlightNe
         </EmptyState>
       ) : (
         <>
-          <div className="seg" role="tablist" aria-label="Lot status">
-            {(['active', 'completed'] as const).map((entry) => (
-              <button key={entry} type="button" role="tab" aria-selected={statusFilter === entry}
-                className={statusFilter === entry ? 'is-on' : ''}
-                onClick={() => setStatusFilter(entry)}>
-                {entry === 'active' ? 'Active lots' : 'Completed lots'}
-              </button>
-            ))}
-          </div>
+          <SegPill label="Lot status" value={statusFilter} onChange={setStatusFilter}
+            options={(['active', 'completed'] as const).map((entry) => ({
+              id: entry, label: entry === 'active' ? 'Active' : 'Completed',
+              count: data.lots.filter((summary) => (lotCompleted(summary) ? 'completed' : 'active') === entry).length,
+            }))} />
 
           {filtered.length === 0 ? (
             <p className="muted">No {statusFilter} lots.</p>
