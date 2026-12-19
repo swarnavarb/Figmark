@@ -519,9 +519,10 @@ export function RequestRowCard({ request, due, to, side, actions, lotName }: {
     <>
       <span className="svk-row__top">
         <span className="svk-row__title">
-          <b>{request.origin === 'link' ? request.title : request.subject?.label ?? request.title}</b>
+          {/* A packing desk looks for whose parcel it is; the customer looks for where it is going. */}
+          <b>{side === 'store' && request.kind === 'forwarder' && request.origin !== 'link' ? request.customerName : request.origin === 'link' ? request.title : request.subject?.label ?? request.title}</b>
           <span className="faint">
-            {[request.kind === 'forwarder' ? null : request.number, side === 'store' ? request.customerName : request.storeName, timeAgo(request.updatedAt)].filter(Boolean).join(' · ')}
+            {[request.kind === 'forwarder' ? null : request.number, side === 'store' ? (request.kind === 'forwarder' && request.origin !== 'link' ? request.subject?.label ?? request.title : request.customerName) : request.storeName, timeAgo(request.updatedAt)].filter(Boolean).join(' · ')}
             {side === 'store' && request.assigneeName ? ` · ${request.assigneeName}` : ''}
           </span>
         </span>
@@ -542,7 +543,7 @@ export function RequestRowCard({ request, due, to, side, actions, lotName }: {
         {side === 'customer' && actions.includes('address') && needsDelivery(request) && <span className="svk-row__ping">Add delivery address</span>}
         {actions.length > 0 && side === 'store' && !request.payment?.confirmedAt && request.status === 'submitted' && <span className="svk-row__ping">Needs a quote</span>}
         {request.review && <Stars value={request.review.stars} size={12} />}
-        {side === 'store' && request.billing === 'arrival' && request.kind === 'forwarder' && needsDelivery(request) && !['delivered', 'cancelled', 'declined'].includes(request.status) && <span className="faint svk-row__noaddr">No delivery address yet</span>}
+        {side === 'store' && request.billing === 'arrival' && request.kind === 'forwarder' && needsDelivery(request) && !['delivered', 'cancelled', 'declined'].includes(request.status) && <span className="svk-row__noaddr"><Icon name="home" size={12} /> No address yet</span>}
       </span>
     </>
   );
