@@ -1398,7 +1398,7 @@ export interface ManagerOption {
 
 /** What a dispute is about, as the raise popup names it. */
 export interface DisputeTarget {
-  type: 'order' | 'review' | 'store_review' | 'comment' | 'post_comment' | 'post' | 'forum_post' | 'user';
+  type: 'order' | 'review' | 'store_review' | 'comment' | 'post_comment' | 'post' | 'forum_post' | 'user' | 'parcel';
   id: string;
   parentId?: string;
   /** Who it would be against, so the picker can leave them out. */
@@ -4092,7 +4092,7 @@ export const api = {
   disputeDecide: (id: string, body: { favour: 'raiser' | 'respondent'; reasoning: string; refundMinor?: number | null; sanctions: DisputeSanction[] }) =>
     post<{ dispute: Dispute; order: Order | null }>(`/disputes/${encodeURIComponent(id)}/decide`, body),
   /** Raise a dispute about a review, comment, post or person - paid through the gateway. */
-  raiseCommunityDispute: (body: { subject: { type: string; id: string; parentId?: string }; reason: string; evidence: EvidenceDraft[] }) =>
+  raiseCommunityDispute: (body: { subject: { type: string; id: string; parentId?: string }; reason: string; evidence: EvidenceDraft[]; reasonCode?: string }) =>
     post<{ dispute: Dispute; payment: FeePayment }>('/disputes', body),
   communityManagers: (against?: string) =>
     request<{ feeMinor: number; currency: string; managers: ManagerOption[] }>(`/community/managers${against ? `?against=${encodeURIComponent(against)}` : ''}`),

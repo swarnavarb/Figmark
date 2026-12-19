@@ -16,6 +16,7 @@ import { notify } from './notify.js';
 import { spendStoreCredit, termsFor, unspendStoreCredit } from '../billing.js';
 import { creditStoreId } from '../../../shared/billing.js';
 import { error, handler, json } from './http.js';
+import { isClosed, subjectPartition } from '../../../shared/disputes.js';
 import { forgetPageStats, lanesOf } from './store-routes.js';
 
 /**
@@ -516,6 +517,28 @@ async function requestFor(request: HttpRequest) {
   const side: 'store' | 'customer' | null = rights.includes('work') ? 'store' : (isCustomer || openLink) ? 'customer' : null;
   if (!side) return { refusal: error(404, 'not_found', 'No such request.') } as const;
   return { refusal: null, user, repository, doc, side, ...found } as const;
+}
+
+/**
+ * A parcel as a dispute sees it: who is raising (its customer, or someone on
+ * the forwarder's team), who it is against, and how to name and open it.
+ * Null when the person is neither side of it.
+ */
+export async function parcelForDispute(repository: Repo, storeId: string, id: string, userId: string) {
+  const [kind, ownerId] = storeId.split(':');
+  const found = await storeAt(repository, kind, ownerId);
+  if (!found) return null;
+  const doc = await repository.getServiceWork<ServiceRequest>(found.key, id);
+  if (!doc || doc.type !== 'request') return null;
+  const side: 'store' | 'customer' | null = rightsIn(found.owner, found.kind, userId).includes('work') ? 'store'
+    : doc.customerId === userId ? 'customer' : null;
+  if (!side || (side === 'store' && !doc.customerId)) return null;
+  return {
+    doc, side,
+    againstId: side === 'customer' ? found.owner.id : doc.customerId!,
+    excerpt: `${capFirst(refOf(doc))} · ${found.store.companyName} · ${doc.customerName} · ${statusLabel({ kind: found.kind, status: doc.status, billing: doc.billing }).label}`,
+    link: `/services/requests/${found.kind}/${found.owner.id}/${doc.id}`,
+  };
 }
 
 /** GET /api/service-requests/{kind}/{ownerId}/{id} */
@@ -1048,6 +1071,9 @@ export async function sweepShippedParcels(repository: Repo): Promise<number> {
   let done = 0;
   for (const row of rows) {
     if (row.status !== 'shipped') continue;
+    // A problem raised about it holds the clock: it is not "delivered with nobody objecting".
+    const disputes = await repository.listDisputesForOrder(subjectPartition('parcel', row.id));
+    if (disputes.some((entry) => !isClosed(entry))) continue;
     row.status = 'delivered';
     row.history = [...row.history, { at: now.toISOString(), by: 'system', byName: row.storeName, note: `Marked delivered: ${PARCEL_AUTO_DELIVER_DAYS} days after it was dispatched with no problem raised.`, status: 'delivered' as const }].slice(-80);
     row.updatedAt = now.toISOString();
