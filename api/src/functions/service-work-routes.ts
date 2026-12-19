@@ -550,7 +550,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     action?: RequestAction; quoteMinor?: number; days?: number; note?: string; reference?: string; amountMinor?: number;
     courier?: string; awb?: string; stars?: number; text?: string; assigneeId?: string | null;
     weightKg?: number; box?: Partial<Dimensions> | null; photoUrls?: unknown; added?: { label?: string; minor?: number }[];
-    address?: unknown; useCredit?: boolean;
+    address?: unknown; useCredit?: boolean; screenshotUrl?: unknown;
   }>(request);
   if (!input?.action || !(Object.hasOwn(REQUEST_MOVES, input.action) || Object.hasOwn(ARRIVAL_MOVES, input.action))) return error(400, 'invalid_action', 'Unknown move.');
   const action = input.action;
@@ -610,7 +610,9 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       const credit = input.useCredit === false ? 0
         : await spendStoreCredit(repository, user.id, creditStoreId(kind, doc.ownerId), amount, { orderId: doc.id, itemName: `${doc.number} · ${doc.title || doc.storeName}` });
       const reference = text(input.reference, 80) || (credit >= amount ? 'Store credit' : null);
-      doc.payment = { amountMinor: amount, ...(credit > 0 ? { creditMinor: credit } : {}), reference, claimedAt: now, confirmedAt: null, confirmedBy: null };
+      const shot = input.screenshotUrl ? await ownPhotos([input.screenshotUrl], 1) : [];
+      if (shot === null) return error(400, 'bad_photo', 'That screenshot did not upload properly - attach it again.');
+      doc.payment = { amountMinor: amount, ...(credit > 0 ? { creditMinor: credit } : {}), reference, screenshotUrl: shot[0] ?? null, claimedAt: now, confirmedAt: null, confirmedBy: null };
       told = {
         to: 'store',
         title: `${doc.customerName} says they paid ${refOf(doc)}`,
@@ -674,7 +676,9 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     }
     case 'pay_cover': {
       const amount = coverOwedMinor(doc);
-      doc.coverPayment = { amountMinor: amount, reference: text(input.reference, 80) || null, claimedAt: now, confirmedAt: null, confirmedBy: null };
+      const coverShot = input.screenshotUrl ? await ownPhotos([input.screenshotUrl], 1) : [];
+      if (coverShot === null) return error(400, 'bad_photo', 'That screenshot did not upload properly - attach it again.');
+      doc.coverPayment = { amountMinor: amount, reference: text(input.reference, 80) || null, screenshotUrl: coverShot[0] ?? null, claimedAt: now, confirmedAt: null, confirmedBy: null };
       told = { to: 'store', title: `${doc.customerName} paid the cover on ${refOf(doc)}`, body: `${rupees(amount)}${doc.coverPayment.reference ? ` · ref ${doc.coverPayment.reference}` : ''} — check and confirm.` };
       break;
     }
