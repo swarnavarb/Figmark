@@ -239,3 +239,7 @@
 .sc-req__awb b { font-size: var(--t-lg, 18px); letter-spacing: 0.02em; color: var(--text); }
 .sc-req__recv { margin-left: auto; }
 .sc-req__err { flex-basis: 100%; color: var(--danger-text); font-size: var(--t-xs); }
+/* The stage line belongs to the card: one box, with the stage colour down its edge. */
+.sc-req[class*="pt-"] { border-top: 1px solid var(--border); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); background: var(--surface); overflow: hidden; }
+.sc-req[class*="pt-"] .svk-row { border: 0; border-radius: 0; background: transparent; }
+.sc-req[class*="pt-"] .sc-req__awbline { margin: 0; padding: 0 14px 14px; }
