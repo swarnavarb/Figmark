@@ -38,7 +38,7 @@ export function TrackPage() {
   return (
     <main className="page trackpage">
       <header className="trackpage__head">
-        {data.photo && <img className="trackpage__photo" src={data.photo.thumbUrl ?? data.photo.url} alt="" />}
+        {data.photo && <img className="trackpage__photo" src={data.photo.thumbUrl ?? data.photo.url} alt="" loading="lazy" decoding="async" />}
         <div>
           <h1>{data.itemName}{data.quantity > 1 ? ` ×${data.quantity}` : ''}</h1>
           {data.shop && (

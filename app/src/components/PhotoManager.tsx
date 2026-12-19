@@ -137,7 +137,7 @@ export function PhotoManager({ photos, onChange, label = 'Item photos', keep = [
 
         {pending.map((row) => (
           <figure key={row.key} className="photo photo--sending" aria-label="Uploading photo">
-            <img src={row.preview} alt="" />
+            <img src={row.preview} alt="" loading="lazy" decoding="async" />
             <span className="photo__ring" aria-hidden="true" />
           </figure>
         ))}

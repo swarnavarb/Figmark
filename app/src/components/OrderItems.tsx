@@ -81,7 +81,7 @@ function Crop({ url, box, width, height, fit, alt }: {
   };
   return (
     <span className="oitems__crop" style={{ width: frameW, height: frameH }} role="img" aria-label={alt}>
-      <img src={url} alt="" style={image} draggable={false} />
+      <img src={url} alt="" loading="lazy" decoding="async" style={image} draggable={false} />
     </span>
   );
 }
@@ -102,7 +102,7 @@ function CropLightbox({ url, box, title, onClose }: { url: string; box: RegionBo
       onClick={(event) => event.target === event.currentTarget && onClose()}>
       <button type="button" className="lightbox__close" onClick={onClose} aria-label="Close"><Icon name="close" size={18} /></button>
       {whole
-        ? <img className="lightbox__img" src={url} alt={`The whole photo ${title} is in`} />
+        ? <img className="lightbox__img" src={url} alt={`The whole photo ${title} is in`} loading="lazy" decoding="async" />
         : <Crop url={url} box={box} width={view.width - 24} height={view.height - 160} fit="contain" alt={title} />}
       <div className="oitems__lightcap">
         <b>{title}</b>
