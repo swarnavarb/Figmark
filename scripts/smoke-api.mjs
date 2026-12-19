@@ -14381,6 +14381,18 @@ await check('a forwarder\'s lot: parcels ride together, arrive, are received and
   const waiting = await repository.getServiceWork('forwarder:usr_fwd_lotus', two);
   waiting.tracking = { ...waiting.tracking, at: new Date(Date.now() - 8 * 86_400_000).toISOString() };
   await repository.saveServiceWork(waiting);
+  // A dispute about it holds the week's clock; once it is withdrawn the clock runs again.
+  const parcelSubject = { type: 'parcel', id: two, parentId: 'forwarder:usr_fwd_lotus' };
+  const why = 'The courier says delivered but nothing reached me, checked with neighbours too.';
+  const unpicked = await raiseSubjectDispute(req({ headers: buyer.headers, body: { subject: parcelSubject, reason: why, reasonCode: 'buyer_unresponsive' } }), ctx);
+  assert.equal(unpicked.status, 400, 'a customer picks from the customer list');
+  const raised = await raiseSubjectDispute(req({ headers: buyer.headers, body: { subject: parcelSubject, reason: why, reasonCode: 'not_received' } }), ctx);
+  assert.equal(raised.status, 201, JSON.stringify(raised.jsonBody));
+  assert.equal(raised.jsonBody.dispute.againstUserId, 'usr_fwd_lotus');
+  assert.equal(raised.jsonBody.dispute.reasonCode, 'not_received');
+  assert.equal((await raiseSubjectDispute(req({ headers: buyer.headers, body: { subject: parcelSubject, reason: why, reasonCode: 'damaged' } }), ctx)).status, 409, 'one open at a time');
+  assert.equal(await sweepShippedParcels(repository), 0, 'held while disputed');
+  assert.equal((await withdrawDispute(req({ headers: buyer.headers, params: { id: raised.jsonBody.dispute.id } }), ctx)).status, 200);
   assert.equal(await sweepShippedParcels(repository), 1);
   const closed = await repository.getServiceWork('forwarder:usr_fwd_lotus', two);
   assert.equal(closed.status, 'delivered');

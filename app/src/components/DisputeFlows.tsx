@@ -137,8 +137,11 @@ export function ReportModal({ targetType, targetId, parentId, kind, onClose, onS
  * and nothing to pay - its assigned manager hears it - but the reason is one of the
  * structured ones, because that decides what happens to the held money.
  */
-export function RaiseDisputeModal({ target, onClose, protectedOrder, side, orderSubject, paymentSubject, nothingPaid, claimWaiting }: {
+export function RaiseDisputeModal({ target, onClose, protectedOrder, side, orderSubject, paymentSubject, nothingPaid, claimWaiting, reasonChoices, initialReason }: {
   target: DisputeTarget;
+  /** A list of its own to pick from (a parcel's), with the one its stage points to already picked. */
+  reasonChoices?: { code: string; label: string }[];
+  initialReason?: string;
   onClose: () => void;
   /** On an order: the particular rejected payment or refund being disputed. */
   orderSubject?: string;
@@ -162,7 +165,7 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
   // Opened about a payment the seller turned down: it is a payment dispute
   // until the raiser says otherwise.
   const aboutPayment = Boolean(orderSubject && orderSubject === paymentSubject);
-  const [reasonCode, setReasonCode] = useState(aboutPayment ? 'payment_not_accepted' : '');
+  const [reasonCode, setReasonCode] = useState(initialReason ?? (aboutPayment ? 'payment_not_accepted' : ''));
   const [shots, setShots] = useState<EvidenceDraft[]>([]);
   const [managers, setManagers] = useState<ManagerOption[] | null>(null);
   const [fee, setFee] = useState<{ feeMinor: number; currency: string } | null>(null);
@@ -195,7 +198,7 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
   // protection claim does - including one opened about a turned-down
   // payment, where the payment dispute is already picked. A refund or
   // reversal the other side turned down needs no list: it says itself.
-  const picksReason = claim || (target.type === 'order' && (!orderSubject || aboutPayment));
+  const picksReason = Boolean(reasonChoices) || claim || (target.type === 'order' && (!orderSubject || aboutPayment));
   // The payment dispute is about the turned-down payment; anything else
   // picked instead is about the order as a whole.
   const subject = aboutPayment || (!orderSubject && paymentSubject)
@@ -221,7 +224,7 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
       } else {
         id = (await api.raiseCommunityDispute({
           subject: { type: target.type, id: target.id, parentId: target.parentId },
-          reason: reason.trim(), evidence,
+          reason: reason.trim(), evidence, ...(reasonChoices ? { reasonCode } : {}),
         })).dispute.id;
       }
       toast(free ? 'Dispute raised with the community manager on your purchase' : 'Dispute raised - it is in My Disputes', 'ok');
@@ -243,10 +246,15 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
           <label className="field">
             <span>What went wrong</span>
             <Select value={reasonCode} onChange={(e) => setReasonCode(e.target.value)}>
-              <option value="">Pick one…</option>
-              {reasons.map((code) => <option key={code} value={code}>{DISPUTE_REASON_LABELS[code]}</option>)}
-              {!claim && <option value="other">{DISPUTE_REASON_LABELS.other}</option>}
+              {!reasonCode && <option value="">Pick one…</option>}
+              {reasonChoices
+                ? reasonChoices.map((choice) => <option key={choice.code} value={choice.code}>{choice.label}</option>)
+                : <>
+                  {reasons.map((code) => <option key={code} value={code}>{DISPUTE_REASON_LABELS[code]}</option>)}
+                  {!claim && <option value="other">{DISPUTE_REASON_LABELS.other}</option>}
+                </>}
             </Select>
+            {reasonChoices && initialReason && reasonCode === initialReason && <span className="field__hint">Picked from where it stands now - change it if it is something else.</span>}
           </label>
         )}
 

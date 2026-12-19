@@ -90,7 +90,13 @@ export const DISPUTE_SUBJECT_LABELS: Record<DisputeSubjectType, string> = {
   post: 'Feed post',
   forum_post: 'Forum post',
   user: 'Member',
+  parcel: 'Parcel',
 };
+
+/** Whether a dispute's subject is something written, which can be hidden and taken down. A person or a parcel is not. */
+export function subjectIsContent(type: DisputeSubjectType): boolean {
+  return type !== 'user' && type !== 'parcel';
+}
 
 /**
  * Actions a community manager can ask for on the losing side's profile - or
@@ -334,7 +340,7 @@ export function canTakeDown(
   viewerId: string,
 ): boolean {
   const subject = dispute.subjectRef;
-  if (!subject || subject.type === 'user') return false;
+  if (!subject || !subjectIsContent(subject.type)) return false;
   if (dispute.subjectState === 'taken_down') return false;
   if (dispute.status === 'resolved' ? dispute.result?.how !== 'decided' : dispute.status !== 'decided') return false;
   const latest = [...roundsOf(dispute)].reverse().find((round) => round.decision);
@@ -424,4 +430,49 @@ export function subjectPartition(type: DisputeSubjectType, id: string): string {
 /** Days from now, as an ISO date: deadlines are stored, never re-derived. */
 export function inDays(days: number, from = new Date()): string {
   return new Date(from.getTime() + days * DAY_MS).toISOString();
+}
+
+/* ── Disputes about a parcel with a freight forwarder ───────────────────── */
+
+/** What a customer can raise about a parcel, in the order the popup lists them. */
+export const PARCEL_CUSTOMER_REASONS = ['payment_not_accepted', 'delayed', 'overcharged', 'not_received', 'damaged', 'wrong_item', 'other'] as const;
+/** What the forwarder can raise about a customer's parcel. */
+export const PARCEL_STORE_REASONS = ['buyer_unresponsive', 'false_claim', 'other'] as const;
+
+/** The same reasons in a parcel's words. */
+export const PARCEL_REASON_LABELS: Partial<Record<DisputeReason, string>> = {
+  payment_not_accepted: 'Payment dispute - they say my payment did not arrive',
+  delayed: 'Taking too long, or no update',
+  overcharged: 'Charged too much - the weight or the bill is wrong',
+  not_received: 'Dispatched, but it never reached me',
+  damaged: 'Arrived damaged',
+  wrong_item: 'Items missing or wrong',
+  buyer_unresponsive: 'Customer will not pay or reply',
+  false_claim: 'The claim against us is untrue',
+  other: 'Something else',
+};
+
+/**
+ * The reason a parcel's stage points to, picked for the raiser before they
+ * open the list: a bill they say is wrong once it is sent, "never arrived"
+ * once it is dispatched, and so on. They can still pick another.
+ */
+export function parcelDisputeReason(
+  request: { status: string; history: { note: string }[]; payment?: { confirmedAt: string | null } | null },
+  side: 'customer' | 'store',
+): DisputeReason {
+  const last = request.history[request.history.length - 1]?.note ?? '';
+  if (side === 'store') {
+    if (request.status === 'billed' || request.status === 'shipped') return 'buyer_unresponsive';
+    return 'other';
+  }
+  if (/payment has not arrived/.test(last)) return 'payment_not_accepted';
+  switch (request.status) {
+    case 'billed': return request.payment && !request.payment.confirmedAt ? 'payment_not_accepted' : 'overcharged';
+    case 'paid': return 'delayed';
+    case 'shipped': return 'not_received';
+    case 'delivered': return 'damaged';
+    case 'booked': case 'sent_in': case 'received': case 'in_progress': case 'arrived': return 'delayed';
+    default: return 'other';
+  }
 }

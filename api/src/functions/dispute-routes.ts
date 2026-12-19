@@ -8,6 +8,7 @@ import type {
 import {
   DECISION_SANCTIONS, DISPUTE_SUBJECT_LABELS, MAX_ROUNDS, bothAgreed, communityActionsFor, currentRound, decisionOverdue, escalationOpen, releaseOverdue,
   holdsMoney, inDays, isClosed, isParty, offerFromManager, reasonsFor, roundsOf, standingDecision, subjectPartition,
+  PARCEL_CUSTOMER_REASONS, PARCEL_STORE_REASONS, subjectIsContent,
 } from '../../../shared/disputes.js';
 import { REASON_MIN, REPORT_TARGETS, type ReportTarget } from '../../../shared/moderation.js';
 import { actionsFor, isStopped, sideOf } from '../../../shared/orders.js';
@@ -27,6 +28,7 @@ import { marketSettings } from '../settings.js';
 import { capital, notify, notifySides, type OrderNames } from './notify.js';
 import { whose } from '../../../shared/notifications.js';
 import { findTarget } from './report-routes.js';
+import { parcelForDispute } from './service-work-routes.js';
 import { error, handler, json } from './http.js';
 import { appealsForManager, decideAppealAsManager } from '../behaviour-watch.js';
 import { BEHAVIOUR_LABELS } from '../../../shared/behaviour.js';
@@ -449,7 +451,7 @@ async function open(request: HttpRequest, _context: InvocationContext) {
  * person as such - a grievance with somebody is about something they wrote
  * or sold, and one about the person would sidestep "one dispute per matter".
  */
-const SUBJECT_TYPES: readonly DisputeSubjectType[] = REPORT_TARGETS.filter((type): type is Exclude<ReportTarget, 'listing'> => type !== 'listing');
+const SUBJECT_TYPES: readonly DisputeSubjectType[] = [...REPORT_TARGETS.filter((type): type is Exclude<ReportTarget, 'listing'> => type !== 'listing'), 'parcel'];
 
 /** Where a piece of content is opened, as the app routes it. */
 async function linkFor(repository: Repo, type: DisputeSubjectType, id: string, parentId: string): Promise<string | null> {
@@ -485,7 +487,7 @@ async function raise(request: HttpRequest, _context: InvocationContext) {
 
   const body = await bodyOf<{
     subject?: { type?: string; id?: string; parentId?: string };
-    reason?: string; evidence?: unknown; managerId?: string;
+    reason?: string; evidence?: unknown; managerId?: string; reasonCode?: string;
   }>(request);
   if (!body) return error(400, 'invalid_body', 'Request body must be JSON.');
 
@@ -505,7 +507,19 @@ async function raise(request: HttpRequest, _context: InvocationContext) {
   // What it is about, read fresh: whose it is, and what it said.
   let ownerId: string;
   let excerpt: string;
-  if (type === 'user') {
+  let link: string | null = null;
+  // A parcel says what went wrong from its own list; anything else is about words, and says it in the text.
+  let reasonCode: DisputeReason = 'other';
+  if (type === 'parcel') {
+    const parcel = await parcelForDispute(repository, parentId, targetId, user.id);
+    if (!parcel) return error(404, 'not_found', 'No such parcel of yours.');
+    const allowed: readonly string[] = parcel.side === 'customer' ? PARCEL_CUSTOMER_REASONS : PARCEL_STORE_REASONS;
+    if (!body.reasonCode || !allowed.includes(body.reasonCode)) return error(400, 'invalid_reason', 'Pick what went wrong.');
+    reasonCode = body.reasonCode as DisputeReason;
+    ownerId = parcel.againstId;
+    excerpt = parcel.excerpt;
+    link = parcel.link;
+  } else if (type === 'user') {
     const person = await repository.getUserById(targetId);
     if (!person || person.suspended) return error(404, 'not_found', 'That member is not here.');
     ownerId = person.id;
@@ -540,7 +554,7 @@ async function raise(request: HttpRequest, _context: InvocationContext) {
 
   const subjectRef: DisputeSubjectRef = {
     type, id: targetId, parentId: type === 'user' ? targetId : parentId, ownerId, excerpt,
-    link: await linkFor(repository, type, targetId, parentId),
+    link: type === 'parcel' ? link : await linkFor(repository, type, targetId, parentId),
   };
   const record: Dispute = {
     id,
@@ -551,7 +565,7 @@ async function raise(request: HttpRequest, _context: InvocationContext) {
     raisedBy: user.id,
     againstUserId: ownerId,
     raisedSide: 'member',
-    reasonCode: 'other',
+    reasonCode,
     reason,
     status: 'awaiting_response',
     messages: [message(user.id, 'member', reason, evidence)],
@@ -577,7 +591,7 @@ async function raise(request: HttpRequest, _context: InvocationContext) {
   const what = DISPUTE_SUBJECT_LABELS[type].toLowerCase();
   await notify(repository, [ownerId], {
     kind: 'dispute_opened',
-    title: `${user.displayName ?? 'Someone'} raised a dispute about your ${type === 'user' ? 'account' : what}`,
+    title: `${user.displayName ?? 'Someone'} raised a dispute about ${type === 'user' ? 'your account' : type === 'parcel' ? excerpt.split(' · ')[0]!.toLowerCase() : `your ${what}`}`,
     body: reason.slice(0, 160),
     link: `/dispute/${id}`,
   });
@@ -931,7 +945,7 @@ async function sanctionsFrom(
 
     if (kind === 'remove_content') {
       const subject = dispute.subjectRef;
-      if (!subject || subject.type === 'user' || subject.ownerId !== targetUserId) {
+      if (!subject || !subjectIsContent(subject.type) || subject.ownerId !== targetUserId) {
         return 'Only the disputed content can be removed, and only its author\'s.';
       }
     }

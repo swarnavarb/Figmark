@@ -2,7 +2,7 @@ import { CreditChip } from '../components/Billing';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { StoreKind } from '@shared/service-stores';
-import { statusLabel } from '@shared/service-work';
+import { PARCEL_AUTO_DELIVER_DAYS, statusLabel } from '@shared/service-work';
 import { ApiRequestError, api, type RequestView, type TeamRow } from '../api';
 import { BackLink } from '../components/ScrollManager';
 import { EmptyState, Icon } from '../components/ui';
@@ -156,6 +156,7 @@ function nextStep(view: RequestView): { title: string; body?: string } {
         ? { title: 'Payment sent — waiting for them to confirm', body: `You said you paid ${formatMoney(request.payment.amountMinor)}${request.payment.reference ? ` (ref ${request.payment.reference})` : ''}.` }
         : { title: `Arrived — pay ${formatMoney(view.due)} to get it delivered`, body: 'Check the weight, the photo and where it is delivered below — change the address now if it needs to go somewhere else. Questions? Ask in their channel before paying.' };
       case 'paid': return { title: 'Paid — delivering soon', body: 'They hand it to a courier next and send you the tracking number.' };
+      case 'shipped': return { title: 'Package dispatched', body: `Tap "I got it" once it reaches you. If you do not, it is marked delivered by itself ${PARCEL_AUTO_DELIVER_DAYS} days after dispatch - unless you raise a dispute below before then.` };
       default: break;
     }
   }
@@ -169,7 +170,7 @@ function nextStep(view: RequestView): { title: string; body?: string } {
     case 'received': return { title: request.kind === 'forwarder' ? 'At the warehouse' : 'Arrived at the studio' };
     case 'in_progress': return { title: request.kind === 'forwarder' ? 'On its way to India' : 'Being worked on' };
     case 'shipped': return { title: 'On its way to you', body: 'Tell them once you have it.' };
-    case 'delivered': return request.review ? { title: 'Done — thank you for rating it' } : { title: 'Done. How was it?', body: 'Your rating is what this store’s level is made of. It is also marked delivered by itself a week after dispatch.' };
+    case 'delivered': return request.review ? { title: 'Done — thank you for rating it' } : { title: 'Done. How was it?', body: 'Your rating is what this store’s level is made of. Parcels are also marked delivered by themselves a week after dispatch.' };
     case 'declined': return { title: 'They could not take this one' };
     case 'cancelled': return { title: 'Cancelled' };
     default: return { title: statusLabel(request).label };

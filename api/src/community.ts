@@ -2,7 +2,7 @@ import { addOpsAlert, type OpsAlertKind } from './ops-inbox.js';
 import { randomUUID } from 'node:crypto';
 import {
   XP_PENALTY, inDays, autoReassignDue, currentRound, decisionOverdue, finalDue, holdsMoney, isClosed,
-  releaseOverdue, releaseReassignDue, roundsOf, standingDecision, subjectTakenDown,
+  releaseOverdue, releaseReassignDue, roundsOf, standingDecision, subjectIsContent, subjectTakenDown,
 } from '../../shared/disputes.js';
 import type { ContentReport, ReportTarget } from '../../shared/moderation.js';
 import type {
@@ -809,7 +809,7 @@ export async function takeDownSubject(repository: Repo, dispute: Dispute, byId: 
 
 /** Takes it down or puts it back up, and saves what happened on the dispute. Null when there was nothing to do. */
 export async function settleSubject(repository: Repo, dispute: Dispute, byId: string, byName: string): Promise<Dispute | null> {
-  if (!dispute.subjectRef || dispute.subjectRef.type === 'user') return null;
+  if (!dispute.subjectRef || !subjectIsContent(dispute.subjectRef.type)) return null;
   const before = dispute.subjectState ?? null;
   await releaseSubject(repository, dispute, byId, byName);
   return dispute.subjectState === before && before !== 'taken_down' ? null : commit(repository, dispute);

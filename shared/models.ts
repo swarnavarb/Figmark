@@ -2967,7 +2967,7 @@ export type DisputeSide = 'buyer' | 'seller' | 'member';
 
 /** What a non-order dispute is about. */
 export type DisputeSubjectType =
-  | 'review' | 'store_review' | 'comment' | 'post_comment' | 'post' | 'forum_post' | 'user';
+  | 'review' | 'store_review' | 'comment' | 'post_comment' | 'post' | 'forum_post' | 'user' | 'parcel';
 
 export interface DisputeSubjectRef {
   type: DisputeSubjectType;

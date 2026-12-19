@@ -25,6 +25,8 @@ import { shrink } from './PhotoManager';
 import '../styles/ServiceWorkKit.css';
 import { useDraftUploads } from '../draft-uploads';
 import { AddressForm, emptyAddressInput, usePinPlace } from './Shipping';
+import { RaiseDisputeModal } from './DisputeFlows';
+import { PARCEL_CUSTOMER_REASONS, PARCEL_REASON_LABELS, PARCEL_STORE_REASONS, parcelDisputeReason } from '@shared/disputes';
 import { ProofPicker } from './ProofPicker';
 
 /**
@@ -883,7 +885,37 @@ export function RequestActions({ view, team, onChanged }: {
         </label>
       )}
       {error && <ErrorNotice message={error} />}
+      {request.kind === 'forwarder' && <ParcelDispute request={request} side={side} />}
     </div>
+  );
+}
+
+/**
+ * "Raise a dispute" on a parcel, from either side and at any stage: the
+ * category its stage points to is already picked (a wrong bill once billed,
+ * "never arrived" once dispatched), and the customer's 7-day auto-delivery
+ * waits while it is open.
+ */
+function ParcelDispute({ request, side }: { request: ServiceRequest; side: 'store' | 'customer' }) {
+  const [open, setOpen] = useState(false);
+  if (request.status === 'cancelled' || request.status === 'declined') return null;
+  const againstId = side === 'customer' ? request.ownerId : request.customerId;
+  if (!againstId) return null;
+  const codes = side === 'customer' ? PARCEL_CUSTOMER_REASONS : PARCEL_STORE_REASONS;
+  const picked = parcelDisputeReason(request, side);
+  return (
+    <>
+      <button type="button" className="btn btn--quiet btn--sm svk-dispute" onClick={() => setOpen(true)}>
+        <Icon name="megaphone" size={13} /> Raise a dispute
+      </button>
+      {open && (
+        <RaiseDisputeModal
+          target={{ type: 'parcel', id: request.id, parentId: request.storeId, againstId, label: side === 'customer' ? `Parcel ${awbOf(request) || request.number} with ${request.storeName}` : `${request.customerName}'s parcel ${awbOf(request) || request.number}` }}
+          reasonChoices={codes.map((code) => ({ code, label: PARCEL_REASON_LABELS[code] ?? code }))}
+          initialReason={picked}
+          onClose={() => setOpen(false)} />
+      )}
+    </>
   );
 }
 
