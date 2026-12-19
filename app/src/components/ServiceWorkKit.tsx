@@ -15,15 +15,16 @@ import { platformFee } from '@shared/billing';
 import { ApiRequestError, api, type ChannelView, type RequestView, type TeamRow } from '../api';
 import { useSession } from '../session';
 import { formatMoney, timeAgo } from '../format';
-import { EmptyState, ErrorNotice, Icon } from './ui';
+import { EmptyState, ErrorNotice, Icon, Modal } from './ui';
 import { Spinner } from './Spinner';
 import { MoneyInput } from './StoreKit';
 import { markSeen } from './channelSeen';
 import { Lightbox } from './SocialPost';
-import { defaultAddress, type ShippingAddress } from '@shared/shipping';
+import { defaultAddress, type AddressInput as SavedAddressInput, type ShippingAddress } from '@shared/shipping';
 import { shrink } from './PhotoManager';
 import '../styles/ServiceWorkKit.css';
 import { useDraftUploads } from '../draft-uploads';
+import { AddressForm, emptyAddressInput, usePinPlace } from './Shipping';
 import { ProofPicker } from './ProofPicker';
 
 /**
@@ -197,16 +198,31 @@ function ItemsInput({ value, onChange }: { value: ItemRow[]; onChange: (rows: It
 export function AddressInput({ value, onChange }: { value: AddressValue | null; onChange: (next: AddressValue) => void }) {
   const a = value ?? emptyAddress();
   const set = (patch: Partial<AddressValue>) => onChange({ ...a, ...patch });
+  // The PIN comes first and fills in the city and state; one typed over is left be.
+  const { place, finding } = usePinPlace(a.pincode);
+  const filled = useRef({ city: '', state: '' });
+  const latest = useRef(a);
+  latest.current = a;
+  useEffect(() => {
+    if (!place) return;
+    const now = latest.current;
+    const patch: Partial<AddressValue> = {};
+    if (place.state && (!now.state || now.state === filled.current.state)) { patch.state = place.state; filled.current.state = place.state; }
+    if (place.city && (!now.city || now.city === filled.current.city)) { patch.city = place.city; filled.current.city = place.city; }
+    if (Object.keys(patch).length) onChange({ ...now, ...patch });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [place]);
   return (
     <div className="svk-address">
       <input value={a.name} placeholder="Full name" aria-label="Full name" autoComplete="name" onChange={(e) => set({ name: e.target.value })} />
       <input value={a.phone} placeholder="Phone" aria-label="Phone" inputMode="tel" autoComplete="tel" onChange={(e) => set({ phone: e.target.value })} />
-      <input className="svk-address__wide" value={a.line} placeholder="House, street, area" aria-label="Address" autoComplete="street-address"
-        onChange={(e) => set({ line: e.target.value })} />
+      <input value={a.pincode} placeholder="PIN code first" aria-label="PIN code" inputMode="numeric" autoComplete="postal-code" maxLength={6}
+        onChange={(e) => set({ pincode: e.target.value.replace(/\D/g, '').slice(0, 6) })} />
+      <span className="svk-address__pin faint">{finding ? 'Finding the place…' : place?.city ? 'City and state filled in' : 'City and state fill in from it'}</span>
       <input value={a.city} placeholder="City" aria-label="City" autoComplete="address-level2" onChange={(e) => set({ city: e.target.value })} />
       <input value={a.state} placeholder="State" aria-label="State" autoComplete="address-level1" onChange={(e) => set({ state: e.target.value })} />
-      <input value={a.pincode} placeholder="PIN code" aria-label="PIN code" inputMode="numeric" autoComplete="postal-code"
-        onChange={(e) => set({ pincode: e.target.value })} />
+      <input className="svk-address__wide" value={a.line} placeholder="House, street, area" aria-label="Address" autoComplete="street-address"
+        onChange={(e) => set({ line: e.target.value })} />
     </div>
   );
 }
@@ -591,6 +607,9 @@ export function RequestActions({ view, team, onChanged }: {
   const [registered, setRegistered] = useState<{ name: string; phone: string } | null>(null);
   /** Which choice the saved-address menu was last set to: a saved address, 'new', or nothing yet. */
   const [picked, setPicked] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [addBusy, setAddBusy] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
   const wantsAddress = side === 'customer' && request.kind === 'forwarder' && (missingAddress || editingAddress);
   useEffect(() => {
     if (!wantsAddress || book) return;
@@ -615,22 +634,58 @@ export function RequestActions({ view, team, onChanged }: {
   const matching = address ? (book ?? []).find((row) => fromSaved(row).line === address.line && row.pincode === address.pincode) : undefined;
   const pickValue = matching?.id ?? (picked ? 'new' : '');
   function pickAddress(id: string) {
+    if (id === 'new') { setAddError(null); setAdding(true); return; }
     setPicked(id);
-    if (id === 'new') {
-      // A fresh address: who it is for stays, where it goes is typed in.
-      setAddress((now) => ({ name: now?.name || registered?.name || '', phone: now?.phone || registered?.phone || '', line: '', city: '', state: '', pincode: '' }));
-      return;
-    }
     const pick = (book ?? []).find((row) => row.id === id);
     if (pick) setAddress(fromSaved(pick));
   }
-  const savedPicker = book && book.length > 0 && (
+  /** A new address from the shipping-details form: kept in the address book, and used for this parcel. */
+  async function addNew(value: SavedAddressInput) {
+    const full = (book?.length ?? 0) >= 5;
+    if (full) {
+      setAddress(fromSaved(value as ShippingAddress));
+      setPicked('new');
+      setAdding(false);
+      return;
+    }
+    setAddBusy(true);
+    setAddError(null);
+    try {
+      const saved = await api.addAddress(value);
+      setBook(saved.addresses);
+      setAddress(fromSaved(saved.address));
+      setPicked(saved.address.id);
+      setAdding(false);
+    } catch (err) {
+      setAddError(err instanceof ApiRequestError ? err.message : 'That address did not save.');
+    } finally {
+      setAddBusy(false);
+    }
+  }
+  const addModal = adding && (
+    <Modal title="Add a new address" onClose={() => setAdding(false)}>
+      {(book?.length ?? 0) >= 5 && <p className="faint">Your address book is full (5), so this one is used for this parcel only.</p>}
+      <AddressForm
+        initial={{ ...emptyAddressInput(registered ?? { name: address?.name ?? '', phone: address?.phone ?? '' }), isDefault: !(book?.length) }}
+        registeredPhone={registered?.phone ?? ''} canDefault={(book?.length ?? 0) > 0 && (book?.length ?? 0) < 5}
+        busy={addBusy} error={addError} onCancel={() => setAdding(false)} onSave={(value) => void addNew(value)} />
+    </Modal>
+  );
+  const savedPicker = book && book.length === 0 ? (
+    <>
+      <button type="button" className="btn btn--ghost btn--sm svk-acts__wide" onClick={() => { setAddError(null); setAdding(true); }}>
+        <Icon name="plus" size={13} /> Add a new address
+      </button>
+    </>
+  ) : book && book.length > 0 && (
+    <>
     <label className="field svk-acts__wide"><span>Deliver to which address</span>
       <select value={pickValue} onChange={(e) => pickAddress(e.target.value)}>
         {!pickValue && <option value="">Choose…</option>}
         {book.map((row) => <option key={row.id} value={row.id}>{row.label || row.name} · {row.line1}, {row.city}</option>)}
         <option value="new">+ Add a new address</option>
       </select></label>
+    </>
   );
   const saveBox = unsaved && (book?.length ?? 0) < 5 && (
     <label className="tick svk-acts__wide"><input type="checkbox" checked={saveToBook} onChange={(e) => setSaveToBook(e.target.checked)} /><span>Save to my addresses</span></label>
@@ -664,6 +719,7 @@ export function RequestActions({ view, team, onChanged }: {
 
   return (
     <div className="svk-acts stack">
+      {addModal}
       {actions.includes('quote') && (
         <form className="svk-acts__form" onSubmit={submit('quote', { quoteMinor: quote, days: Number(days) || undefined, note })}>
           <label className="field"><span>Your price</span><MoneyInput label="Quote" value={quote} onChange={setQuote} /></label>
@@ -730,7 +786,7 @@ export function RequestActions({ view, team, onChanged }: {
         </div>
       )}
       {actions.includes('pay') && (
-        <form className="svk-acts__form" onSubmit={(event) => { if (missingAddress) void remember(); submit('pay', missingAddress ? { reference, address, screenshotUrl: shot } : { reference, screenshotUrl: shot })(event); }}>
+        <form className="svk-acts__form" onSubmit={(event) => { if (!shot) { event.preventDefault(); return; } if (missingAddress) void remember(); submit('pay', missingAddress ? { reference, address, screenshotUrl: shot } : { reference, screenshotUrl: shot })(event); }}>
           {missingAddress && (
             <div className="field svk-acts__wide"><span>Deliver to *</span>
               {savedPicker}
