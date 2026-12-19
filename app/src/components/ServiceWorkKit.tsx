@@ -791,11 +791,16 @@ function BillForm({ request, busy, onSend }: {
   );
 }
 
-export function RequestLog({ request }: { request: ServiceRequest }) {
+/**
+ * The one timeline of a request. A customer sees the company's moves under the
+ * company's name; the store's own team sees which person made each one.
+ */
+export function RequestLog({ request, side = 'store' }: { request: ServiceRequest; side?: 'store' | 'customer' }) {
+  const who = (event: ServiceRequest['history'][number]) => (side === 'customer' && event.by !== request.customerId ? request.storeName : event.byName);
   return (
     <ol className="svk-log">
       {[...request.history].reverse().map((event, index) => (
-        <li key={`${event.at}-${index}`}><span><b>{event.byName}</b> {event.note}</span><span className="faint">{timeAgo(event.at)}</span></li>
+        <li key={`${event.at}-${index}`}><span><b>{who(event)}</b> {event.note}</span><span className="faint">{timeAgo(event.at)}</span></li>
       ))}
     </ol>
   );
