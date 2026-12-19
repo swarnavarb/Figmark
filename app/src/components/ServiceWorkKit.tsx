@@ -527,7 +527,6 @@ export function RequestRowCard({ request, due, to, side, actions, lotName }: {
         </span>
         <RequestBadge request={request} />
       </span>
-      {side === 'store' && request.billing === 'arrival' && request.kind === 'forwarder' && needsDelivery(request) && !['delivered', 'cancelled', 'declined'].includes(request.status) && <span className="faint">No delivery address yet</span>}
       <RequestProgress request={request} />
       <span className="svk-row__facts">
         {lotName && <span className="svk-row__lot"><Icon name="box" size={12} /> Lot <b>{lotName}</b></span>}
@@ -543,6 +542,7 @@ export function RequestRowCard({ request, due, to, side, actions, lotName }: {
         {side === 'customer' && actions.includes('address') && needsDelivery(request) && <span className="svk-row__ping">Add delivery address</span>}
         {actions.length > 0 && side === 'store' && !request.payment?.confirmedAt && request.status === 'submitted' && <span className="svk-row__ping">Needs a quote</span>}
         {request.review && <Stars value={request.review.stars} size={12} />}
+        {side === 'store' && request.billing === 'arrival' && request.kind === 'forwarder' && needsDelivery(request) && !['delivered', 'cancelled', 'declined'].includes(request.status) && <span className="faint svk-row__noaddr">No delivery address yet</span>}
       </span>
     </>
   );
