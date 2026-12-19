@@ -502,7 +502,7 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
           <button type="button" className={filter === 'all' ? 'is-on' : ''} onClick={() => setFilter('all')}>Everyone’s</button>
           <button type="button" className={filter === 'mine' ? 'is-on' : ''} onClick={() => setFilter('mine')}>Assigned to me</button>
         </div>
-        <button type="button" className="btn btn--sm" onClick={() => setLinking(!linking)}><Icon name="link" size={14} /> {linking ? 'Close' : 'New payment link'}</button>
+        {!forwarder && <button type="button" className="btn btn--sm" onClick={() => setLinking(!linking)}><Icon name="link" size={14} /> {linking ? 'Close' : 'New payment link'}</button>}
       </div>
       {forwarder && rows.length > 0 && (
         <div className="sc-filter" role="radiogroup" aria-label="Parcels">
@@ -518,7 +518,7 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
       {linking && <PaymentLinkForm kind={kind} ownerId={ownerId} onMade={(row) => { onChanged(row); setLinking(false); setOpen(row.request.id); }} />}
       {rows.length === 0 && !linking && (
         <EmptyState icon={<Icon name={kind === 'forwarder' ? 'plane' : 'spark'} size={26} />} title="No requests yet">
-          Customers send one from a {kind === 'forwarder' ? 'route' : 'service'} on your page. Or make a payment link for a custom job and send it to them.
+          Customers send one from a {kind === 'forwarder' ? 'route' : 'service'} on your page.{kind === 'forwarder' ? '' : ' Or make a payment link for a custom job and send it to them.'}
         </EmptyState>
       )}
       {forwarder && rows.length > 0 && groups.every((group) => group.rows.length === 0) && !needle && (
@@ -559,10 +559,9 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
                   </label>
                 )}
                 <button type="button" className="sc-req__toggle" onClick={() => setOpen(open === row.request.id ? null : row.request.id)} aria-expanded={open === row.request.id}>
-                  <RequestRowCard request={row.request} due={row.due} side="store" actions={row.actions} />
+                  <RequestRowCard request={row.request} due={row.due} side="store" actions={row.actions} lotName={lotName(row.request.lotId)} />
                 </button>
               </div>
-              {lotName(row.request.lotId) && <span className="sc-req__lot"><Icon name="box" size={12} /> In lot {lotName(row.request.lotId)}</span>}
               {open === row.request.id && <RequestDetail kind={kind} as={as} row={row} team={team} onChanged={onChanged} />}
             </div>
           ))}
@@ -589,7 +588,7 @@ function RequestDetail({ kind, as, row, team, onChanged }: { kind: StoreKind; as
       )}
       {request.description && <p className="sc-req__desc">{request.description}</p>}
       {request.lotId && !request.lotArrivedAt && request.billing === 'arrival' && ['received', 'in_progress'].includes(request.status) && (
-        <p className="faint">In a lot that has not arrived yet. Mark the lot arrived on the Shop lots tab, then you can mark this parcel received.</p>
+        <p className="sc-req__golot">This parcel travels with its lot, so its tracking is updated there. <Link to="?tab=work">Go to the lot</Link></p>
       )}
       {request.awbRepeat && <p className="awb-flag"><Icon name="bolt" size={15} /> This tracking number is already on {request.awbRepeat.numbers.join(', ')}. Check the box before you receive it; the customer has been told too.</p>}
       {request.customerHandle && <Link to={`/messages/${request.customerHandle}${as ? `?as=${encodeURIComponent(as)}` : ''}`} className="btn btn--ghost btn--sm sc-req__msg"><Icon name="message" size={13} /> Message {request.customerName}</Link>}
@@ -1001,11 +1000,11 @@ function LotCard({ ownerId, entry, onChanged }: { ownerId: string; entry: Parcel
       )}
 
       {arrived && !entry.completed && (
-        <p className="sc-lotcard__hint"><Icon name="check" size={13} /> Arrived. On the Parcels tab, mark each parcel received, then weigh it and send its bill. The lot completes by itself once every parcel is delivered.</p>
+        <p className="sc-lotcard__hint"><Icon name="check" size={13} /> Arrived. Update each package on its own: mark it received, weigh it and send its bill. <Link to="?tab=requests">Go to the packages</Link></p>
       )}
       {!arrived && !entry.completed && (
         <div className="sc-lot__acts">
-          <button type="button" className="btn btn--sm" disabled={working || entry.parcels.length === 0} onClick={() => void run('arrive', { arrived: true })}>
+          <button type="button" className="btn btn--sm" disabled={working || entry.parcels.length === 0 || !(lot.updates ?? []).some((row) => row.stage === 'in_transit')} onClick={() => void run('arrive', { arrived: true })}>
             {busy === 'arrive' ? <Spinner size={14} /> : <Icon name="check" size={14} />} Mark arrived
           </button>
         </div>

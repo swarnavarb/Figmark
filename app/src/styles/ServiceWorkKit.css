@@ -171,3 +171,4 @@
 
 .svk-billform__calc { margin: 2px 0 0; font-size: var(--t-sm); color: var(--text-dim); }
 .svk-billform__fee { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); font-size: var(--t-sm); }
+.svk-row__lot { display: inline-flex; align-items: center; gap: 5px; color: var(--text-dim); }
