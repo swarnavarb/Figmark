@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { ApiRequestError, api, type PublicTracking } from '../api';
 import { formatDate } from '../format';
 import { DaysChip } from '../components/StepDays';
+import { SkelBlock, SkelInline } from '../components/PageSkeletons';
 import '../styles/TrackPage.css';
 
 /**
@@ -31,7 +32,18 @@ export function TrackPage() {
       </main>
     );
   }
-  if (!data) return <main className="page trackpage"><p className="muted">Loading…</p></main>;
+  if (!data) {
+    // The page's own shape - photo, name, shop, then the journey card - with a shimmer where each goes.
+    return (
+      <main className="page trackpage" role="status" aria-label="Loading the tracking">
+        <header className="trackpage__head" aria-hidden="true">
+          <SkelBlock w={56} h={56} r={12} />
+          <div style={{ display: 'grid', gap: 6, flex: 1 }}><SkelInline w={180} h={16} /><SkelInline w={110} h={10} /></div>
+        </header>
+        <SkelBlock h={220} r={16} />
+      </main>
+    );
+  }
 
   const now = data.steps[data.at] ?? 'On its way';
   const total = Math.max(1, data.steps.length);

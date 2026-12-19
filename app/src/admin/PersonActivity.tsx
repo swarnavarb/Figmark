@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ApiRequestError, admin, type ChatLine, type ChatThread, type PersonHistory } from './api';
 import { formatDate, timeAgo } from '../format';
+import { SkelRows } from '../components/PageSkeletons';
 
 /**
  * One person, in more depth: what they have done and what was done about
@@ -27,7 +28,7 @@ export function HistoryPanel({ id }: { id: string }) {
   return (
     <div className="card card--pad stack">
       <span className="card__title">Their history</span>
-      {error ? <p className="notice notice--error">{error}</p> : !data ? <p className="muted">Loading…</p> : (
+      {error ? <p className="notice notice--error">{error}</p> : !data ? <SkelRows n={3} /> : (
         <>
           <div className="pa__facts">
             <Fact n={data.summary.purchases} label="bought" />
@@ -91,11 +92,11 @@ export function ChatsPanel({ id }: { id: string }) {
       <span className="card__title">Their chats {threads && <span className="faint">{threads.length}</span>}</span>
       <p className="faint">Read a chat only when you need to, for example to check a complaint. Each chat you open is written in the audit trail.</p>
       {error && <p className="notice notice--error">{error}</p>}
-      {!threads ? <p className="muted">Loading…</p> : threads.length === 0 ? <p className="muted">No chats.</p> : open ? (
+      {!threads ? <SkelRows n={3} /> : threads.length === 0 ? <p className="muted">No chats.</p> : open ? (
         <div className="stack">
           <button type="button" className="btn btn--quiet btn--sm" style={{ justifySelf: 'start' }} onClick={() => setOpen(null)}>← All chats</button>
           <strong>Chat with {open.with} <span className="faint">@{open.withHandle}</span></strong>
-          {!lines ? <p className="muted">Loading…</p> : (
+          {!lines ? <SkelRows n={3} /> : (
             <ul className="pa__chat">
               {lines.map((line) => (
                 <li key={line.id} className={line.mine ? 'pa__msg pa__msg--mine' : 'pa__msg'}>

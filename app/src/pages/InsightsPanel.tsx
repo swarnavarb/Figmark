@@ -1,6 +1,6 @@
 import { INSIGHT_HOME as _home, type InsightCategory } from '../insightHome';
 import { ProGate } from '../components/Billing';
-import { SkelFigures, SkelRows } from '../components/PageSkeletons';
+import { SkelFigures, SkelInline, SkelRows } from '../components/PageSkeletons';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import type { StoreAccess } from '@shared/stores';
@@ -83,9 +83,11 @@ function InsightsPanelOpen({ store, only, title }: {
   title?: string;
 }) {
   const [data, setData] = useState<InterestResponse | null>(null);
-  const [lots, setLots] = useState<InsightsResponse | null>(null);
-  const [deep, setDeep] = useState<DeepResponse | null>(null);
-  const [costs, setCosts] = useState<CostsResponse | null>(null);
+  // The second reads: undefined while asked, null if they failed - so a view
+  // waits on a skeleton instead of saying "nothing yet" before it knows.
+  const [lots, setLots] = useState<InsightsResponse | null | undefined>(undefined);
+  const [deep, setDeep] = useState<DeepResponse | null | undefined>(undefined);
+  const [costs, setCosts] = useState<CostsResponse | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [params, setParams] = useSearchParams();
   const { pathname } = useLocation();
@@ -147,14 +149,18 @@ function InsightsPanelOpen({ store, only, title }: {
         {view === 'trending' && <Trending data={data} />}
         {view === 'market' && <Market shop={shop} />}
         {view === 'tags' && <Tags shop={shop} />}
-        {view === 'customers' && <Customers data={data} lots={lots} />}
+        {view === 'customers' && <Customers data={data} lots={lots ?? null} />}
         {view === 'places' && <Places shop={shop} />}
         {view === 'leads' && <Leads data={data} />}
-        {view === 'packing' && <Packing data={lots} />}
-        {view === 'lots' && <Lots data={lots} />}
+        {(view === 'packing' || view === 'lots') && lots === undefined && <SkelFigures />}
+        {view === 'packing' && lots !== undefined && <Packing data={lots} />}
+        {view === 'lots' && lots !== undefined && <Lots data={lots} />}
         {view === 'timing' && <Timing data={data} />}
-        {view === 'profit' && <ProfitBook shop={shop} data={costs} reload={reloadCosts} />}
-        {DEEP_VIEWS.includes(view) && !deep && <SkelFigures />}
+        {view === 'profit' && (costs === null
+          ? <ErrorNotice message="Could not load your profit book." />
+          : <ProfitBook shop={shop} data={costs ?? null} reload={reloadCosts} />)}
+        {DEEP_VIEWS.includes(view) && deep === undefined && <SkelFigures />}
+        {DEEP_VIEWS.includes(view) && deep === null && <ErrorNotice message="Could not load these figures." />}
         {deep && view === 'loyalty' && <Loyalty deep={deep} />}
         {deep && view === 'pricing' && <Pricing deep={deep} />}
         {deep && view === 'forecast' && <Forecast deep={deep} />}
@@ -165,7 +171,13 @@ function InsightsPanelOpen({ store, only, title }: {
     );
   }
 
-  return <Dashboard data={data} lots={lots} deep={deep} costs={costs} open={open} only={only} title={title} />;
+  // Tiles whose figures are still being read show a shimmer, not a zero that then jumps.
+  const pending = new Set<Category>([
+    ...(lots === undefined ? ['packing', 'lots'] as Category[] : []),
+    ...(deep === undefined ? DEEP_VIEWS : []),
+    ...(costs === undefined ? ['profit'] as Category[] : []),
+  ]);
+  return <Dashboard data={data} lots={lots ?? null} deep={deep ?? null} costs={costs ?? null} pending={pending} open={open} only={only} title={title} />;
 }
 
 /** A week's change as an arrow and a percentage. */
@@ -195,8 +207,9 @@ function Spark({ values, tone = 'violet' }: { values: number[]; tone?: string })
  * category with the one thing worth knowing from it. Everything deeper is a
  * tap away rather than stacked on one long page.
  */
-function Dashboard({ data, lots, deep, costs, open, only, title }: {
+function Dashboard({ data, lots, deep, costs, pending, open, only, title }: {
   data: InterestResponse; lots: InsightsResponse | null; deep: DeepResponse | null; costs: CostsResponse | null;
+  pending: ReadonlySet<Category>;
   open: (next: Category) => void;
   only?: Category[];
   title?: string;
@@ -300,8 +313,11 @@ function Dashboard({ data, lots, deep, costs, open, only, title }: {
           {CATEGORIES.filter((entry) => only.includes(entry.id)).map((entry) => (
             <button key={entry.id} type="button" className={`instile instile--${entry.tone}`} onClick={() => open(entry.id)}>
               <span className="instile__head"><span aria-hidden="true">{entry.icon}</span> {entry.label}</span>
-              <b className="instile__big">{preview[entry.id].big}</b>
-              <small className="instile__line">{preview[entry.id].line}</small>
+              {pending.has(entry.id) ? (
+                <><b className="instile__big"><SkelInline w={48} h={22} /></b><small className="instile__line"><SkelInline w="80%" /></small></>
+              ) : (
+                <><b className="instile__big">{preview[entry.id].big}</b><small className="instile__line">{preview[entry.id].line}</small></>
+              )}
             </button>
           ))}
         </div>
@@ -356,8 +372,11 @@ function Dashboard({ data, lots, deep, costs, open, only, title }: {
         {CATEGORIES.map((entry) => (
           <button key={entry.id} type="button" className={`instile instile--${entry.tone}`} onClick={() => open(entry.id)}>
             <span className="instile__head"><span aria-hidden="true">{entry.icon}</span> {entry.label}</span>
-            <b className="instile__big">{preview[entry.id].big}</b>
-            <small className="instile__line">{preview[entry.id].line}</small>
+            {pending.has(entry.id) ? (
+              <><b className="instile__big"><SkelInline w={48} h={22} /></b><small className="instile__line"><SkelInline w="80%" /></small></>
+            ) : (
+              <><b className="instile__big">{preview[entry.id].big}</b><small className="instile__line">{preview[entry.id].line}</small></>
+            )}
           </button>
         ))}
         <Link to="/shop?tab=calculator" className="instile instile--gold">

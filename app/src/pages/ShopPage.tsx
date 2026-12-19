@@ -6287,7 +6287,7 @@ function People({ store, onChanged }: { store: StoreAccess; onChanged: () => voi
       <section className="sfsec">
         <header className="sfsec__head crewset__head">
           <h3 className="sfsec__title">Team</h3>
-          <p className="sfsec__note">{managers ? `${count} ${count === 1 ? 'person' : 'people'}` : 'Loading…'}</p>
+          <p className="sfsec__note">{managers ? `${count} ${count === 1 ? 'person' : 'people'}` : <SkelInline w={64} />}</p>
         </header>
         <ul className="crewset__list">
           <li className="crewset__row">
