@@ -288,3 +288,17 @@
 .sc-lotlog li { position: relative; display: flex; justify-content: space-between; gap: 8px; }
 .sc-lotlog li::before { content: ''; position: absolute; left: -18px; top: 4px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--lt); background: var(--surface); }
 .sc-lotlog li:first-child::before { background: var(--lt); box-shadow: 0 0 8px var(--lt); }
+
+/* A parcel picked from a lot: a ring that pulses twice in its stage colour, then fades. */
+.sc-req.is-flash { animation: sc-flash 2.4s var(--ease, ease-out) both; }
+@keyframes sc-flash {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--pt, var(--accent)) 0%, transparent); transform: scale(1); }
+  12% { box-shadow: 0 0 0 3px var(--pt, var(--accent)), 0 0 28px 4px color-mix(in srgb, var(--pt, var(--accent)) 55%, transparent); transform: scale(1.015); }
+  30% { box-shadow: 0 0 0 2px var(--pt, var(--accent)), 0 0 10px 0 color-mix(in srgb, var(--pt, var(--accent)) 30%, transparent); transform: scale(1); }
+  48% { box-shadow: 0 0 0 3px var(--pt, var(--accent)), 0 0 28px 4px color-mix(in srgb, var(--pt, var(--accent)) 55%, transparent); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sc-req.is-flash { animation: sc-flash-still 2.4s linear both; }
+  @keyframes sc-flash-still { 0%, 70% { box-shadow: 0 0 0 3px var(--pt, var(--accent)); } 100% { box-shadow: 0 0 0 0 transparent; } }
+}
