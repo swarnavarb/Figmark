@@ -131,6 +131,7 @@
 .svk-bill { display: grid; gap: 12px; grid-template-columns: minmax(0, 120px) minmax(0, 1fr); align-items: start; }
 .svk-bill__photos { display: grid; gap: 6px; }
 .svk-bill__photos img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--r-md); border: 1px solid var(--border); display: block; }
+.svk-bill__photo { padding: 0; border: 0; background: none; cursor: zoom-in; }
 .svk-bill__body { display: grid; gap: 8px; min-width: 0; }
 .svk-bill__kg { font-size: var(--t-sm); }
 .svk-billform h3 { margin: 0; font-size: var(--t-md); }

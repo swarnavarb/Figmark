@@ -264,7 +264,7 @@ async function submitRequest(request: HttpRequest, _context: InvocationContext) 
   if (quote) await repository.saveServiceWork({ ...quote, used: quote.used + 1, updatedAt: now });
   await notify(repository, crewIds(owner, kind), {
     kind: 'service_store',
-    title: `${kind === 'forwarder' ? 'Parcel booked' : 'New request'} ${doc.number} · ${subject?.label ?? store.companyName}`,
+    title: `${kind === 'forwarder' ? 'Parcel booked' : `New request ${doc.number}`} · ${subject?.label ?? store.companyName}`,
     body: external
       ? `${doc.customerName} says they filled in your form.`
       : `${doc.customerName} sent the form${chargeableKg ? ` · about ${chargeableKg} kg` : ''}.`,
@@ -288,6 +288,14 @@ function awbOn(row: Pick<ServiceRequest, 'inbound' | 'fields' | 'answers'>): str
   return row.inbound?.awb || text(answerFor<string>(row.fields, row.answers, 'awb'), 60);
 }
 
+/** How a request is named in a message: a parcel by its tracking number, never by an internal number. */
+function refOf(row: ServiceRequest): string {
+  if (row.kind !== 'forwarder') return row.number;
+  const awb = awbOn(row);
+  return awb ? `parcel ${awb}` : 'parcel';
+}
+const capFirst = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
+
 /** Other requests at this store carrying the same tracking number (spaces, dashes and case ignored). */
 async function earlierWithAwb(repository: Awaited<ReturnType<typeof getRepository>>, doc: ServiceRequest, awb: string) {
   const squash = (value: string) => value.toLowerCase().replace(/[\s-]+/g, '');
@@ -303,11 +311,12 @@ function lotViews(lots: ParcelLot[], requests: ServiceRequest[]): ParcelLotView[
   return lots.map((lot) => {
     const parcels: LotParcel[] = requests.filter((row) => row.lotId === lot.id).map((row) => ({
       id: row.id, customerName: row.customerName, awb: awbOn(row), status: row.status, open: requestIsOpen(row),
-      weightKg: row.bill?.weightKg ?? null,
+      weightKg: row.bill?.weightKg ?? null, billMinor: row.bill?.totalMinor ?? null,
     }));
     return {
       lot, parcels,
       completed: Boolean(lot.completedAt) || (parcels.length > 0 && parcels.every((row) => !row.open)),
+      billedMinor: parcels.reduce((sum, row) => sum + (row.billMinor ?? 0), 0),
       weighed: parcels.filter((row) => row.weightKg !== null).length,
       weightKg: Math.round(parcels.reduce((sum, row) => sum + (row.weightKg ?? 0), 0) * 100) / 100,
     };
@@ -561,12 +570,12 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       doc.quoteNote = note;
       doc.turnaroundDays = Math.max(0, Math.min(365, Math.round(Number(input.days) || 0))) || null;
       doc.status = 'quoted';
-      told = { to: 'customer', title: `${store.companyName} quoted ${doc.number}`, body: `₹${(quote / 100).toLocaleString('en-IN')}${note ? ` · ${note}` : ''}` };
+      told = { to: 'customer', title: `${store.companyName} quoted ${refOf(doc)}`, body: `₹${(quote / 100).toLocaleString('en-IN')}${note ? ` · ${note}` : ''}` };
       break;
     }
     case 'decline':
       doc.status = 'declined';
-      told = { to: 'customer', title: `${store.companyName} declined ${doc.number}`, body: note || 'They cannot take this one.' };
+      told = { to: 'customer', title: `${store.companyName} declined ${refOf(doc)}`, body: note || 'They cannot take this one.' };
       break;
     case 'accept':
       if (!doc.customerId) {
@@ -575,7 +584,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
         doc.customerHandle = actor?.username ?? null;
       }
       doc.status = 'accepted';
-      told = { to: 'store', title: `${doc.customerName} accepted ${doc.number}`, body: 'They will pay next.' };
+      told = { to: 'store', title: `${doc.customerName} accepted ${refOf(doc)}`, body: 'They will pay next.' };
       break;
     case 'address': {
       const next = withDelivery(doc, input.address);
@@ -583,7 +592,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       doc.fields = next.fields;
       doc.answers = next.answers;
       const where = deliveryOf(doc);
-      told = { to: 'store', title: `${doc.customerName} changed the delivery address on ${doc.number}`, body: where ? addressLine(where) : '' };
+      told = { to: 'store', title: `${doc.customerName} changed the delivery address on ${refOf(doc)}`, body: where ? addressLine(where) : '' };
       break;
     }
     case 'pay': {
@@ -603,7 +612,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       doc.payment = { amountMinor: amount, ...(credit > 0 ? { creditMinor: credit } : {}), reference, claimedAt: now, confirmedAt: null, confirmedBy: null };
       told = {
         to: 'store',
-        title: `${doc.customerName} says they paid ${doc.number}`,
+        title: `${doc.customerName} says they paid ${refOf(doc)}`,
         body: `₹${(amount / 100).toLocaleString('en-IN')}${credit > 0 ? ` (₹${(credit / 100).toLocaleString('en-IN')} from store credit)` : ''}${doc.payment.reference ? ` · ref ${doc.payment.reference}` : ''} — check and confirm.`,
       };
       break;
@@ -612,7 +621,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       doc.payment = { ...doc.payment!, confirmedAt: now, confirmedBy: user.id };
       doc.status = 'paid';
       told = {
-        to: 'customer', title: `Payment confirmed · ${doc.number}`,
+        to: 'customer', title: `Payment confirmed · ${refOf(doc)}`,
         body: doc.billing === 'arrival' ? 'It goes out for delivery next.' : kind === 'forwarder' ? 'Send your parcel to the warehouse.' : 'Send your piece to the studio.',
       };
       break;
@@ -625,7 +634,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       // A number used before is accepted (couriers do reuse them, and people mistype), but both sides are told.
       const earlier = await earlierWithAwb(repository, doc, awb);
       doc.awbRepeat = earlier.length > 0 ? { numbers: earlier.map((row) => row.number).slice(0, 5), at: now } : null;
-      told = { to: 'store', title: `${doc.customerName} sent ${doc.number} to your warehouse`, body: [doc.inbound.courier, doc.inbound.awb].filter(Boolean).join(' ') || 'No tracking number given.' };
+      told = { to: 'store', title: `${doc.customerName} sent ${refOf(doc)} to your warehouse`, body: [doc.inbound.courier, doc.inbound.awb].filter(Boolean).join(' ') || 'No tracking number given.' };
       if (doc.awbRepeat) {
         told = { ...told, title: `Tracking number ${awb} was used before · ${doc.customerName}`, body: `It is already on ${doc.awbRepeat.numbers.join(', ')}. Check the box before you receive it.` };
         if (doc.customerId) {
@@ -654,7 +663,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       doc.status = 'billed';
       const where = deliveryOf(doc);
       told = {
-        to: 'customer', title: `${doc.number} arrived · ${rupees(priced.totalMinor)} to pay`,
+        to: 'customer', title: `${capFirst(refOf(doc))} arrived · ${rupees(priced.totalMinor)} to pay`,
         body: `Weighed ${weightKg} kg${priced.by !== 'actual' ? ` (billed ${priced.chargeableKg} kg ${priced.by})` : ''}. `
           + (where
             ? `Delivering to: ${addressLine(where)}. Need it somewhere else? Change it before you pay.`
@@ -665,16 +674,16 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     case 'pay_cover': {
       const amount = coverOwedMinor(doc);
       doc.coverPayment = { amountMinor: amount, reference: text(input.reference, 80) || null, claimedAt: now, confirmedAt: null, confirmedBy: null };
-      told = { to: 'store', title: `${doc.customerName} paid the cover on ${doc.number}`, body: `${rupees(amount)}${doc.coverPayment.reference ? ` · ref ${doc.coverPayment.reference}` : ''} — check and confirm.` };
+      told = { to: 'store', title: `${doc.customerName} paid the cover on ${refOf(doc)}`, body: `${rupees(amount)}${doc.coverPayment.reference ? ` · ref ${doc.coverPayment.reference}` : ''} — check and confirm.` };
       break;
     }
     case 'confirm_cover':
       doc.coverPayment = { ...doc.coverPayment!, confirmedAt: now, confirmedBy: user.id };
-      told = { to: 'customer', title: `Cover confirmed · ${doc.number}`, body: 'Your parcel is covered.' };
+      told = { to: 'customer', title: `Cover confirmed · ${refOf(doc)}`, body: 'Your parcel is covered.' };
       break;
     case 'land':
       doc.status = 'arrived';
-      told = { to: 'customer', title: `${doc.number}: ${label('arrived')}`, body: note || `${store.companyName} will weigh it and send the bill.` };
+      told = { to: 'customer', title: `${capFirst(refOf(doc))}: ${label('arrived')}`, body: note || `${store.companyName} will weigh it and send the bill.` };
       break;
     case 'review_customer': {
       const stars = Math.round(Number(input.stars));
@@ -688,14 +697,14 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     case 'receive':
     case 'start':
       doc.status = action === 'receive' ? 'received' : 'in_progress';
-      told = { to: 'customer', title: `${doc.number}: ${label(doc.status)}`, body: note || store.companyName };
+      told = { to: 'customer', title: `${capFirst(refOf(doc))}: ${label(doc.status)}`, body: note || store.companyName };
       break;
     case 'ship': {
       const awb = text(input.awb, 60);
       if (!awb) return error(400, 'no_awb', 'Give the tracking number.');
       doc.tracking = { courier: text(input.courier, 60), awb, at: now };
       doc.status = 'shipped';
-      told = { to: 'customer', title: `${doc.number}: ${label('shipped')}`, body: `${doc.tracking.courier ? `${doc.tracking.courier} ` : ''}${awb}` };
+      told = { to: 'customer', title: `${capFirst(refOf(doc))}: ${label('shipped')}`, body: `${doc.tracking.courier ? `${doc.tracking.courier} ` : ''}${awb}` };
       break;
     }
     case 'deliver':
@@ -703,19 +712,19 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       doc.status = 'delivered';
       forgetPageStats(kind, owner.id);
       told = action === 'deliver'
-        ? { to: 'customer', title: `${doc.number}: ${label('delivered')}`, body: `Tell others how it went — rate ${store.companyName}.` }
-        : { to: 'store', title: `${doc.customerName} got ${doc.number}`, body: `Marked as received. Rate ${doc.customerName} too.` };
+        ? { to: 'customer', title: `${capFirst(refOf(doc))}: ${label('delivered')}`, body: `Tell others how it went — rate ${store.companyName}.` }
+        : { to: 'store', title: `${doc.customerName} got ${refOf(doc)}`, body: `Marked as received. Rate ${doc.customerName} too.` };
       break;
     case 'cancel':
       doc.status = 'cancelled';
-      told = { to: 'store', title: `${doc.customerName} cancelled ${doc.number}`, body: note || 'Nothing more to do.' };
+      told = { to: 'store', title: `${doc.customerName} cancelled ${refOf(doc)}`, body: note || 'Nothing more to do.' };
       break;
     case 'review': {
       const stars = Math.round(Number(input.stars));
       if (!(stars >= 1 && stars <= 5)) return error(400, 'no_stars', 'Pick one to five stars.');
       doc.review = { stars, text: text(input.text, 1000), at: now };
       forgetPageStats(kind, owner.id);
-      told = { to: 'store', title: `${stars}★ for ${doc.number}`, body: doc.review.text || `${doc.customerName} rated it.` };
+      told = { to: 'store', title: `${stars}★ for ${refOf(doc)}`, body: doc.review.text || `${doc.customerName} rated it.` };
       break;
     }
     case 'assign': {
@@ -725,7 +734,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       doc.assigneeId = who?.userId ?? null;
       doc.assigneeName = who?.name ?? null;
       if (who && who.userId !== user.id) {
-        await notify(repository, [who.userId], { kind: 'service_store', title: `${doc.number} is yours`, body: `${byName} assigned it to you.`, link: consoleLink(doc) });
+        await notify(repository, [who.userId], { kind: 'service_store', title: `${capFirst(refOf(doc))} is yours`, body: `${byName} assigned it to you.`, link: consoleLink(doc) });
       }
       break;
     }
@@ -1018,7 +1027,7 @@ export async function sweepShippedParcels(repository: Repo): Promise<number> {
     forgetPageStats(row.kind, row.ownerId);
     const owner = await repository.getUserById(row.ownerId);
     if (row.customerId) {
-      await notify(repository, [row.customerId], { kind: 'service_store', title: `${row.storeName}: ${row.number} delivered`, body: `Tell others how it went — rate ${row.storeName}.`, link: customerLink(row) });
+      await notify(repository, [row.customerId], { kind: 'service_store', title: `${row.storeName}: ${refOf(row)} delivered`, body: `Tell others how it went — rate ${row.storeName}.`, link: customerLink(row) });
     }
     if (owner) {
       await notify(repository, crewIds(owner, row.kind), { kind: 'service_store', title: `${row.customerName}'s parcel counts as delivered`, body: `Rate ${row.customerName}.`, link: consoleLink(row) });
