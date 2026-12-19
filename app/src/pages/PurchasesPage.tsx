@@ -11,7 +11,7 @@ import { ItemCard, PriceChangeNote, Svg } from '../components/ListingBlocks';
 import { formatMoney, timeAgo } from '../format';
 import { compressImage } from '../imageCompress';
 import { useToast } from '../components/Feedback';
-import { SkelCards } from '../components/PageSkeletons';
+import { SkelCards, SkelPurchases } from '../components/PageSkeletons';
 import { PayClock } from '../components/PayClock';
 
 type Item = ItemGroup['items'][number];
@@ -69,13 +69,15 @@ export function PurchasesPage() {
   const [peeking, setPeeking] = useState<ItemGroup | null>(null);
   const [cartCount, setCartCount] = useState(0);
   const [services, setServices] = useState<{ requests: RequestRow[]; quotes: QuoteRow[] } | null>(null);
-  const [waitlists, setWaitlists] = useState<MyWaitlistEntry[]>([]);
+  // Null until asked, so an empty list is never shown before the answer comes back.
+  const [waitlists, setWaitlists] = useState<MyWaitlistEntry[] | null>(null);
   // `?pay=<order>` - the order page's "Pay more" lands here with its dialog open.
   const [params, setParams] = useSearchParams();
   const payFor = params.get('pay');
 
   const load = useCallback(async () => {
     try {
+      setError(null);
       const all = (await api.myItems()).groups;
       setGroups(placedOnly(all));
       setCartCount(cartOnly(all).length);
@@ -122,8 +124,9 @@ export function PurchasesPage() {
   const quotes = services?.quotes ?? [];
   const hasServices = openWork.length + doneWork.length + quotes.length > 0;
   // Accepted places are money to pay against a clock: they lead the list.
-  const waitlistsInOrder = [...waitlists.filter((entry) => entry.accepted), ...waitlists.filter((entry) => !entry.accepted)];
-  const waitlistSection = waitlists.length > 0 && (
+  const waits = waitlists ?? [];
+  const waitlistsInOrder = [...waits.filter((entry) => entry.accepted), ...waits.filter((entry) => !entry.accepted)];
+  const waitlistSection = waits.length > 0 && (
     <section className="purch__section">
       <h2 className="purch__h">⏳ On a waitlist <span className="faint">full pre-orders - the seller accepts or rejects you</span></h2>
       <div className="stack" style={{ gap: 10 }}>
@@ -222,9 +225,12 @@ export function PurchasesPage() {
       )}
 
       {error && <ErrorNotice message={error} />}
-      {!groups ? (
-        <SkelCards n={3} h={120} />
-      ) : groups.length === 0 && (hasServices || waitlists.length > 0) ? (
+      {/* Every list this page draws from is asked for at once; the skeleton
+          stays until all of them answer, so "No purchases yet" never flashes
+          before a waitlist or a service request shows up. */}
+      {!groups || !services || !waitlists ? (
+        !error && <SkelPurchases />
+      ) : groups.length === 0 && (hasServices || waits.length > 0) ? (
         <div className="stack purch">
           {waitlistSection}
           {serviceSection}
@@ -416,7 +422,7 @@ export function CartPage() {
 
       {error && <ErrorNotice message={error} />}
       {!items ? (
-        <SkelCards n={2} h={170} />
+        !error && <SkelCards n={2} h={170} />
       ) : items.length === 0 ? (
         <EmptyState icon={<Svg name="cart" size={26} />} title="Your cart is empty">
           Add anything you like and it waits here. <Link to="/">Go find something fun →</Link>

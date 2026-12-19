@@ -40,7 +40,7 @@ export function GiveMoneyPanel({ kind, ownerId }: { kind: GiverKind; ownerId?: s
           <small className="faint">A refund, a goodwill gesture, a mistake put right - to anyone, with or without an order.</small>
         </div>
         <button type="button" className="btn" disabled={!view} aria-busy={!view} onClick={() => setOpen(true)}>
-          {view ? 'Pay or credit' : 'Loading…'}
+          Pay or credit
         </button>
       </div>
       {view && view.gifts.length > 0 && (

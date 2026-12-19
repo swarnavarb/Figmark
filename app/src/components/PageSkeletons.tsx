@@ -285,7 +285,7 @@ function ThreadBody() {
  */
 
 /** A line of text inside a sentence that has not arrived: "3 on Figmark". */
-export function SkelInline({ w = 90, h = 10 }: { w?: number; h?: number }) {
+export function SkelInline({ w = 90, h = 10 }: { w?: number | string; h?: number }) {
   return <span className="skel psk-inline" style={{ width: w, height: h }} aria-hidden="true" />;
 }
 
@@ -321,6 +321,46 @@ export function SkelCards({ n = 2, h = 110, mark = true, chips = 2 }: { n?: numb
       ))}
     </div>
   );
+}
+
+/**
+ * My Purchases below its header: a row of boxes on their way, then items
+ * straight from a shop, each a thumb, a status and a note - the sections the
+ * page opens with most often, in the page's own section classes.
+ */
+function PurchasesBody() {
+  // The page's section spacing, written in: its stylesheet loads with the page, after this shows.
+  const section: CSSProperties = { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 'var(--s3)', minWidth: 0 };
+  const heading: CSSProperties = { display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: 'var(--s1) 10px' };
+  return (
+    <div className="stack" style={{ gap: 22, minWidth: 0 }} aria-hidden="true">
+      <section style={section}>
+        <span style={heading}><S w={190} h={20} /><S w={120} h={11} /></span>
+        <div className="lot-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: '30px var(--s3)', paddingTop: 20 }}>
+          {Array.from({ length: 2 }, (_, i) => <S key={i} h={168} r={18} />)}
+        </div>
+      </section>
+      <section style={section}>
+        <span style={heading}><S w={210} h={20} /></span>
+        <div className="stack" style={{ gap: 10 }}>
+          {Array.from({ length: 2 }, (_, i) => (
+            <div key={i} className="card card--pad psk-card">
+              <span className="psk-row">
+                <S w={52} h={52} r={12} />
+                <span className="psk-lines" style={{ flex: 1 }}><S w="58%" h={14} /><S w="40%" h={10} /><S w="74%" h={10} /></span>
+              </span>
+              <S h={8} r={999} />
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/** My Purchases while its lists load, under the header the page already shows. */
+export function SkelPurchases() {
+  return <div role="status" aria-label="Loading your purchases"><PurchasesBody /></div>;
 }
 
 /** Number tiles in a grid, before their numbers are known. */
@@ -682,10 +722,7 @@ const SHAPES = {
   purchases: () => (
     <main className="page psk">
       <Hero h={150} />
-      <S h={46} r={12} />
-      <S h={60} r={12} />
-      <S w={110} h={18} />
-      <div className="psk-tiles3">{Array.from({ length: 3 }, (_, i) => <span key={i} className="psk-shelf"><S w={62} h={62} r={12} /><S w="80%" h={9} /><S w="50%" h={9} /></span>)}</div>
+      <PurchasesBody />
     </main>
   ),
   cart: () => (

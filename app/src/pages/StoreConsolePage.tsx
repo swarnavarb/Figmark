@@ -33,6 +33,7 @@ import {
 import { Timeline } from './StoreApplyPage';
 import { PageLoading } from '../components/Feedback';
 import { useDraftUploads } from '../draft-uploads';
+import { SkelCards } from '../components/PageSkeletons';
 import '../styles/StoreConsolePage.css';
 
 /**
@@ -755,7 +756,7 @@ function QuotesList({ kind, as, ownerId, focus }: { kind: StoreKind; as: string 
       .catch((err: unknown) => setError(err instanceof ApiRequestError ? err.message : 'Could not load quotes.'));
   }, [kind, ownerId]);
   if (error) return <ErrorNotice message={error} />;
-  if (!rows) return <p className="faint">Loading…</p>;
+  if (!rows) return <SkelCards n={2} h={100} chips={2} />;
   if (rows.length === 0) {
     return (
       <EmptyState icon={<Icon name="plane" size={26} />} title="No quotes asked for">
