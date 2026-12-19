@@ -644,7 +644,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       doc.status = 'paid';
       told = {
         to: 'customer', title: `Payment confirmed · ${refOf(doc)}`,
-        body: doc.billing === 'arrival' ? 'It goes out for delivery next.' : kind === 'forwarder' ? 'Send your parcel to the warehouse.' : 'Send your piece to the studio.',
+        body: doc.billing === 'arrival' ? 'Your package will be dispatched next.' : kind === 'forwarder' ? 'Send your parcel to the warehouse.' : 'Send your piece to the studio.',
       };
       break;
     case 'send_in': {
@@ -728,7 +728,9 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       if (!awb) return error(400, 'no_awb', 'Give the tracking number.');
       doc.tracking = { courier: text(input.courier, 60), awb, at: now };
       doc.status = 'shipped';
-      told = { to: 'customer', title: `${capFirst(refOf(doc))}: ${label('shipped')}`, body: `${doc.tracking.courier ? `${doc.tracking.courier} ` : ''}${awb}` };
+      told = kind === 'forwarder'
+        ? { to: 'customer', title: `Package dispatched · ${refOf(doc)}`, body: `${doc.tracking.courier ? `${doc.tracking.courier} · ` : ''}tracking ${awb}` }
+        : { to: 'customer', title: `${capFirst(refOf(doc))}: ${label('shipped')}`, body: `${doc.tracking.courier ? `${doc.tracking.courier} ` : ''}${awb}` };
       break;
     }
     case 'deliver':
