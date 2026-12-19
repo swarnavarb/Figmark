@@ -1,7 +1,7 @@
 import { GiveMoneyPanel } from '../components/GiveMoney';
 import { FeeLockBanner, ProBadge } from '../components/Billing';
 import { isProActive } from '@shared/billing';
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode, type CSSProperties } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { StoreMember, StoreRight } from '@shared/models';
 import {
@@ -478,10 +478,20 @@ function Glance({ title, value, onClick }: { title: string; value: ReactNode; on
 function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, startLinking, onChanged }: {
   kind: StoreKind; as: string | null; ownerId: string; lots: ParcelLotView[]; onReload: () => Promise<void>; rows: RequestRow[]; team: TeamRow[]; focus: string | null; startLinking: boolean; onChanged: (row: RequestRow) => void;
 }) {
-  const [open, setOpen] = useState<string | null>(focus);
-  // Arriving from a lot: bring that parcel into view.
+  // A payment link just made opens; a parcel picked from a lot is only pointed at.
+  const [open, setOpen] = useState<string | null>(() => (rows.some((row) => row.request.id === focus && row.request.origin === 'link') ? focus : null));
+  const [flash, setFlash] = useState<string | null>(null);
+  const pointed = useRef<string | null>(null);
+  // Arriving from a lot: bring that parcel into view, still closed, and make it glow for a moment.
   useEffect(() => {
-    if (focus) document.getElementById(`r_${focus}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (!focus || pointed.current === focus) return;
+    const target = document.getElementById(`r_${focus}`);
+    if (!target) return;
+    pointed.current = focus;
+    target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setFlash(focus);
+    const done = window.setTimeout(() => setFlash(null), 2600);
+    return () => window.clearTimeout(done);
   }, [focus, rows.length]);
   const [filter, setFilter] = useState<'all' | 'mine'>('all');
   const [linking, setLinking] = useState(startLinking);
@@ -605,7 +615,7 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
             </div>
           )}
           {group.rows.map((row) => (
-            <div key={row.request.id} id={`r_${row.request.id}`} className={`sc-req${open === row.request.id ? ' is-open' : ''}${forwarder && requestIsOpen(row.request) ? ` ${TAG_CLASS[parcelTag(row.request)]}` : ''}`}>
+            <div key={row.request.id} id={`r_${row.request.id}`} className={`sc-req${open === row.request.id ? ' is-open' : ''}${flash === row.request.id ? ' is-flash' : ''}${forwarder && requestIsOpen(row.request) ? ` ${TAG_CLASS[parcelTag(row.request)]}` : ''}`}>
               <div className="sc-req__line">
                 {forwarder && picking && requestIsOpen(row.request) && (
                   <label className="sc-req__pick">
