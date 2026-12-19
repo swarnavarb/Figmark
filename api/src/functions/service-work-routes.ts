@@ -160,7 +160,7 @@ async function submitRequest(request: HttpRequest, _context: InvocationContext) 
       if (!quoteIsUsable(quote) || !quote.offer) return error(409, 'quote_gone', 'That quote has expired or has not been priced yet.');
       lane = quote.route.laneId ? lanesOf(profile).find((row) => row.id === quote!.route.laneId) : undefined;
       subject = { id: lane?.id ?? quote.id, label: `${laneLabel(quote.route)} · ${quote.route.mode} · quote ${quote.number}` };
-      rate = { ratePerKgMinor: quote.offer.ratePerKgMinor, minChargeKg: quote.offer.minChargeKg, volumetric: lane?.volumetric ?? null };
+      rate = { ratePerKgMinor: quote.offer.ratePerKgMinor, minChargeKg: quote.offer.minChargeKg, volumetric: lane?.volumetric ?? null, domesticPerKgMinor: lane?.domesticPerKgMinor ?? 0 };
       batteries = quote.offer.batteries;
       sendTo = quote.offer.warehouses.length ? quote.offer.warehouses : warehousesOf(lane, profile.warehouse);
     } else {
@@ -168,7 +168,7 @@ async function submitRequest(request: HttpRequest, _context: InvocationContext) 
       if (!lane) return error(400, 'no_route', 'Pick one of the routes this forwarder runs.');
       subject = { id: lane.id, label: `${laneLabel(lane)} · ${lane.mode}` };
       option = (lane.products ?? []).find((row) => row.id === input.optionId) ?? null;
-      rate = { ratePerKgMinor: lane.ratePerKgMinor, minChargeKg: lane.minChargeKg, volumetric: lane.volumetric ?? null };
+      rate = { ratePerKgMinor: lane.ratePerKgMinor, minChargeKg: lane.minChargeKg, volumetric: lane.volumetric ?? null, domesticPerKgMinor: lane.domesticPerKgMinor ?? 0 };
       batteries = batteryRuleOf(lane);
       sendTo = warehousesOf(lane, profile.warehouse);
     }

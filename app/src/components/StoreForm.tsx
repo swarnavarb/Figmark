@@ -276,6 +276,9 @@ function LaneEditor({ lane, onChange }: { lane: FreightLane; onChange: (patch: P
           </span>
         </label>
       </div>
+      <label className="field"><span>Domestic shipping per kg <span className="faint">· optional</span></span>
+        <MoneyInput label="Domestic shipping per kilogram" value={lane.domesticPerKgMinor ?? 0} onChange={(domesticPerKgMinor) => onChange({ domesticPerKgMinor })} />
+        <span className="field__hint">Delivery inside India after it lands. When you weigh a parcel you can tick it on: kg × this rate.</span></label>
       <label className="tick">
         <input type="checkbox" checked={lane.customsIncluded} onChange={(e) => onChange({ customsIncluded: e.target.checked })} />
         <span>Customs clearance included <span className="faint">— duty and clearance handled by you at destination</span></span>

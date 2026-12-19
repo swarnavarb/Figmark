@@ -11,6 +11,7 @@ import {
   type CustomQuote, type RequestAction, type RequestBill, type ServiceRequest, type Standing,
 } from '@shared/service-work';
 import { FREIGHT_MODE_LABELS, laneLabel, type FreightMode } from '@shared/service-stores';
+import { platformFee } from '@shared/billing';
 import { ApiRequestError, api, type ChannelView, type RequestView, type TeamRow } from '../api';
 import { useSession } from '../session';
 import { formatMoney, timeAgo } from '../format';
@@ -737,8 +738,17 @@ function BillForm({ request, busy, onSend }: {
   const [error, setError] = useState<string | null>(null);
   const kg = Number(weight) || 0;
   const hasBox = box.l > 0 && box.w > 0 && box.h > 0;
-  const added = extraLabel.trim() && extraMinor ? [{ label: extraLabel.trim(), minor: extraMinor }] : [];
+  const domesticRate = request.rate?.domesticPerKgMinor ?? 0;
+  const [domestic, setDomestic] = useState(false);
+  const [domesticEdit, setDomesticEdit] = useState<number | null>(null);
+  const domesticMinor = domesticEdit ?? Math.round(domesticRate * kg);
+  const added = [
+    ...(domestic && domesticMinor ? [{ label: `Domestic shipping · ${kg} kg`, minor: domesticMinor }] : []),
+    ...(extraLabel.trim() && extraMinor ? [{ label: extraLabel.trim(), minor: extraMinor }] : []),
+  ];
   const preview = kg > 0 ? billFor(request, kg, hasBox ? box : null, added) : null;
+  const freightRate = request.rate?.ratePerKgMinor ?? 0;
+  const fee = preview && request.feeTerms ? platformFee(request.feeTerms, { amountMinor: preview.totalMinor, kg: preview.chargeableKg }) : null;
 
   async function pick(files: FileList | null) {
     if (!files?.length) return;
@@ -763,6 +773,9 @@ function BillForm({ request, busy, onSend }: {
       <h3 className="svk-acts__wide">{request.bill ? 'Change the bill' : 'Arrived? Weigh it and send the bill'}</h3>
       <label className="field"><span>Weight on the scale (kg)</span>
         <input inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} placeholder="6.4" required /></label>
+      {preview && freightRate > 0 && (
+        <p className="svk-billform__calc svk-acts__wide">{preview.chargeableKg} kg × {formatMoney(freightRate)}/kg = <b>{formatMoney(Math.round(freightRate * preview.chargeableKg))}</b></p>
+      )}
       <div className="field"><span>Box (cm) · if charged by size</span>
         <span className="svk-billform__box">
           {(['l', 'w', 'h'] as const).map((side) => (
@@ -789,6 +802,16 @@ function BillForm({ request, busy, onSend }: {
       </div>
       <label className="field"><span>Anything added</span><input value={extraLabel} onChange={(e) => setExtraLabel(e.target.value)} placeholder="Duty at actuals" /></label>
       <label className="field"><span>Amount</span><MoneyInput label="Amount added" value={extraMinor} onChange={setExtraMinor} /></label>
+      <label className="tick svk-acts__wide">
+        <input type="checkbox" checked={domestic} onChange={(e) => { setDomestic(e.target.checked); setDomesticEdit(null); }} />
+        <span>Domestic shipping in India <span className="faint">{domesticRate > 0 ? `· ${formatMoney(domesticRate)}/kg` : '· no rate set on this route'}</span></span>
+      </label>
+      {domestic && (
+        <div className="field svk-acts__wide"><span>Domestic shipping amount</span>
+          <MoneyInput label="Domestic shipping amount" value={domesticMinor} onChange={setDomesticEdit} />
+          {domesticRate > 0 && kg > 0 && <p className="svk-billform__calc">{kg} kg × {formatMoney(domesticRate)}/kg = <b>{formatMoney(Math.round(domesticRate * kg))}</b></p>}
+        </div>
+      )}
       <label className="field svk-acts__wide"><span>Note to the customer</span>
         <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Repacked to cut the size." /></label>
       {preview && (
@@ -799,6 +822,11 @@ function BillForm({ request, busy, onSend }: {
           <span className="svk-estimate__total"><span>Bill</span><b>{formatMoney(preview.totalMinor)}</b></span>
         </div>
       )}
+      {fee && request.feeTerms?.perKgMinor ? (
+        <p className="svk-billform__fee svk-acts__wide">
+          You need to pay {formatMoney(request.feeTerms.perKgMinor)} × {preview!.chargeableKg} kg = <b>{formatMoney(fee.feeMinor)}</b> to Figmark as fees{fee.gstMinor > 0 ? ` (+ ${formatMoney(fee.gstMinor)} GST)` : ''}. It goes on your statement like the fee on a sale.
+        </p>
+      ) : null}
       {error && <span className="svk-acts__wide"><ErrorNotice message={error} /></span>}
       <button type="submit" className="btn svk-acts__wide" disabled={busy || uploading || !kg || photos.length === 0}>
         {photos.length === 0 ? 'Add the scale photo to send' : `Send the bill${preview ? ` · ${formatMoney(preview.totalMinor)}` : ''}`}
