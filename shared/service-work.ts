@@ -642,7 +642,7 @@ export const ARRIVAL_MOVES: Moves = {
   // The money never came: the claim is taken back and the customer pays again.
   reject_payment: { by: 'store', from: ['billed'] },
   ship: { by: 'store', from: ['paid'] },
-  deliver: { by: 'store', from: ['shipped'] },
+  // Only the customer says it arrived ("I got it"), or the week's clock does: the forwarder cannot close it.
   complete: { by: 'customer', from: ['shipped'] },
   review: { by: 'customer', from: ['delivered'] },
   cancel: { by: 'customer', from: ['booked', 'sent_in'] },
@@ -801,6 +801,8 @@ export interface ServiceRequest {
   assigneeName: string | null;
   payment: RequestPayment | null;
   tracking: { courier: string; awb: string; at: string } | null;
+  /** The last time the customer was asked whether the dispatched parcel has reached them. */
+  receiptAskedAt?: string | null;
   review: RequestReview | null;
   history: RequestEvent[];
   createdAt: string;
@@ -1142,6 +1144,8 @@ export interface ParcelLot {
 
 /** A parcel dispatched to the customer counts as delivered this many days on, if nobody has said otherwise. */
 export const PARCEL_AUTO_DELIVER_DAYS = 7;
+/** From this many days after dispatch the customer is asked, once a day, whether it has reached them. */
+export const PARCEL_REMIND_AFTER_DAYS = 2;
 /** How long the store's rating of a customer stays hidden from them, if they have not rated yet. */
 export const REVIEW_REVEAL_DAYS = 7;
 
