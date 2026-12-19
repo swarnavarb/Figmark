@@ -303,11 +303,12 @@ function lotViews(lots: ParcelLot[], requests: ServiceRequest[]): ParcelLotView[
   return lots.map((lot) => {
     const parcels: LotParcel[] = requests.filter((row) => row.lotId === lot.id).map((row) => ({
       id: row.id, customerName: row.customerName, awb: awbOn(row), status: row.status, open: requestIsOpen(row),
-      weightKg: row.bill?.weightKg ?? row.chargeableKg ?? null,
+      weightKg: row.bill?.weightKg ?? null,
     }));
     return {
       lot, parcels,
       completed: Boolean(lot.completedAt) || (parcels.length > 0 && parcels.every((row) => !row.open)),
+      weighed: parcels.filter((row) => row.weightKg !== null).length,
       weightKg: Math.round(parcels.reduce((sum, row) => sum + (row.weightKg ?? 0), 0) * 100) / 100,
     };
   }).sort((a, b) => b.lot.createdAt.localeCompare(a.lot.createdAt));
