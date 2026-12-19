@@ -170,3 +170,41 @@
 .sc-pickbar__acts { display: flex; gap: 8px; }
 .sc-lotparcels { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .sc-lotparcels li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-md); font-size: var(--t-sm); }
+
+.sc-working { display: flex; align-items: center; gap: 10px; margin: 18px 0; color: var(--text-dim); font-size: var(--t-sm); }
+.sc-addlot { justify-self: start; gap: 8px; }
+.sc-pickhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border: 1px dashed var(--sk, var(--border)); border-radius: var(--r-lg); background: var(--sk-soft, var(--surface)); font-size: var(--t-sm); }
+.sc-pickhead__acts { display: flex; gap: 6px; }
+.sc-req__pick { animation: sc-pop 0.18s ease-out both; }
+@keyframes sc-pop { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .sc-req__pick { animation: none; } }
+
+/* A lot of the forwarder's own. */
+.sc-lotcard { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--border); border-radius: var(--r-xl); background: var(--surface); }
+.sc-lotcard.is-done { opacity: 0.85; }
+.sc-lotcard__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.sc-lotcard__title { display: grid; gap: 2px; min-width: 0; }
+.sc-lotcard__title b { font-size: var(--t-md); overflow-wrap: anywhere; }
+.sc-lotcard__title .faint { font-size: var(--t-xs); }
+.sc-lotcard__chip { flex: 0 0 auto; padding: 4px 10px; border-radius: var(--r-pill); background: var(--sk-soft, var(--surface-2)); border: 1px solid var(--sk, var(--border)); font-size: var(--t-xs); font-weight: var(--w-semi); }
+.sc-lotcard__chip.is-done { border-color: var(--border); background: var(--surface-2); color: var(--text-dim); }
+.sc-lottrack { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; margin: 0; padding: 0; list-style: none; }
+.sc-lottrack li { position: relative; display: grid; justify-items: center; gap: 6px; font-size: var(--t-xs); color: var(--text-faint); text-align: center; }
+.sc-lottrack li::before { content: ''; position: absolute; top: 13px; left: -50%; width: 100%; height: 2px; background: var(--border); }
+.sc-lottrack li:first-child::before { display: none; }
+.sc-lottrack li.is-reached { color: var(--text); }
+.sc-lottrack li.is-reached::before { background: var(--sk, var(--accent)); }
+.sc-lottrack__dot { position: relative; z-index: 1; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--border); background: var(--surface); }
+.sc-lottrack li.is-reached .sc-lottrack__dot { border-color: var(--sk, var(--accent)); background: var(--sk, var(--accent)); color: var(--surface); }
+.sc-lotcard__awb { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--t-sm); }
+.sc-lotcard__awb span { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.sc-lotcard__form { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface-2); }
+.sc-lotcard__form .btn { justify-self: start; }
+.sc-lotcard__moves { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sc-lotcard__moves > .faint { flex: 1 0 100%; font-size: var(--t-xs); }
+.sc-chipbtn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--surface); color: var(--text); font: inherit; font-size: var(--t-xs); cursor: pointer; }
+.sc-chipbtn.is-on { border-color: var(--sk, var(--accent)); background: var(--sk-soft, var(--surface-2)); }
+.sc-chipbtn:disabled { cursor: default; opacity: 0.7; }
+.sc-lotcard__toggle { display: inline-flex; align-items: center; gap: 6px; justify-self: start; padding: 0; border: 0; background: none; color: var(--text-dim); font: inherit; font-size: var(--t-xs); cursor: pointer; }
+.sc-lotlog { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: var(--t-xs); }
+.sc-lotlog li { display: flex; justify-content: space-between; gap: 8px; }

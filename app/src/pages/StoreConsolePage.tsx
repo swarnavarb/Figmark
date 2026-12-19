@@ -12,7 +12,7 @@ import {
   ApiRequestError, api, type ArtistJobRow, type ForwarderLotRow, type QuoteRow, type RequestRow, type StoreConsole, type StoreDraft, type StoreInsightsView, type StoreWork, type TeamRow,
 } from '../api';
 import {
-  BATTERY_RULE_LABELS, QUOTE_MAX_DAYS, coverOwedMinor, requestIsOpen, type ParcelLotView, type ServiceRequest,
+  BATTERY_RULE_LABELS, QUOTE_MAX_DAYS, LOT_STAGE_LABELS, coverOwedMinor, lotStageLabel, requestIsOpen, type LotStage, type ParcelLotView, type ServiceRequest,
 } from '@shared/service-work';
 import type { BatteryRule } from '@shared/models';
 import type { InsightRow, StoreInsights } from '@shared/service-insights';
@@ -22,7 +22,8 @@ import {
 import { useSession } from '../session';
 import { BackLink } from '../components/ScrollManager';
 import { WorkSwitcher } from '../components/WorkSwitcher';
-import { EmptyState, ErrorNotice, Icon } from '../components/ui';
+import { EmptyState, ErrorNotice, Icon, type IconName } from '../components/ui';
+import { Spinner } from '../components/Spinner';
 import { formatDate, formatMoney, formatWeight, plural, timeAgo } from '../format';
 import { MoneyInput, Picture, StatTile, StatusPill, StoreCover, StoreMark, accentStyle } from '../components/StoreKit';
 import {
@@ -62,21 +63,32 @@ export function StoreConsolePage() {
   const load = useCallback(async () => {
     if (!kind || !ownerId) return;
     try {
-      const view = await api.storeConsole(kind, ownerId);
+      // Everything at once: the page draws when the slowest answer lands, not the sum of them. The work
+      // reads are refused for somebody without the right, which is fine: those screens stay hidden.
+      const quiet = <T,>(promise: Promise<T>) => promise.catch(() => null);
+      const [view, lots, direct, own] = await Promise.all([
+        api.storeConsole(kind, ownerId),
+        quiet(api.storeWork(kind, ownerId)),
+        quiet(api.storeRequests(kind, ownerId)),
+        kind === 'forwarder' ? quiet(api.parcelLots(ownerId)) : Promise.resolve(null),
+      ]);
       setConsole(view);
       if (view.status === 'approved' && view.rights.includes('work')) {
-        // Both at once: the dashboard draws when the slower of the two arrives, not the sum.
-        const [lots, direct, own] = await Promise.all([
-          api.storeWork(kind, ownerId), api.storeRequests(kind, ownerId),
-          kind === 'forwarder' ? api.parcelLots(ownerId).then((result) => result.lots).catch(() => [] as ParcelLotView[]) : Promise.resolve([] as ParcelLotView[]),
-        ]);
-        setWork(lots);
-        setRequests(direct);
-        setParcelLots(own);
+        if (lots) setWork(lots);
+        if (direct) setRequests(direct);
+        setParcelLots(own?.lots ?? []);
       }
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'Could not load the store.');
     }
+  }, [kind, ownerId]);
+
+  /** After a lot changes, only the parcels and lots are read again: not the whole console. */
+  const reloadLots = useCallback(async () => {
+    if (!kind || !ownerId) return;
+    const [direct, own] = await Promise.all([api.storeRequests(kind, ownerId), api.parcelLots(ownerId)]);
+    setRequests(direct);
+    setParcelLots(own.lots);
   }, [kind, ownerId]);
 
   useEffect(() => {
@@ -152,8 +164,10 @@ export function StoreConsolePage() {
       {error && <ErrorNotice message={error} />}
 
       {tab === 'overview' && <Overview kind={kind} console={console} work={work} requests={requests?.requests ?? []} onGo={go} />}
+      {tab === 'requests' && !requests && live && <Working label="Loading parcels" />}
+      {tab === 'work' && !work && live && <Working label="Loading lots" />}
       {tab === 'requests' && requests && (
-        <RequestsBoard kind={kind} as={console.handle} ownerId={ownerId} lots={parcelLots} onReload={load} rows={requests.requests} team={requests.team} focus={params.get('r')} startLinking={params.get('link') === '1'}
+        <RequestsBoard kind={kind} as={console.handle} ownerId={ownerId} lots={parcelLots} onReload={reloadLots} rows={requests.requests} team={requests.team} focus={params.get('r')} startLinking={params.get('link') === '1'}
           onChanged={(next) => setRequests((current) => current ? {
             ...current, requests: current.requests.some((row) => row.request.id === next.request.id)
               ? current.requests.map((row) => (row.request.id === next.request.id ? next : row))
@@ -167,7 +181,7 @@ export function StoreConsolePage() {
           accentLogo={<StoreMark name={store.companyName} logoUrl={store.logoUrl} accent={store.accent} size={22} />} />
       )}
       {tab === 'work' && work && (kind === 'forwarder'
-        ? <LotsTab ownerId={ownerId} shopLots={work.lots} own={parcelLots} onChanged={load} />
+        ? <LotsTab ownerId={ownerId} shopLots={work.lots} own={parcelLots} onChanged={reloadLots} onShopChanged={load} />
         : <CommissionBoard ownerId={ownerId} rows={work.jobs} onChanged={load} />)}
       {tab === 'refunds' && <GiveMoneyPanel kind={kind} ownerId={ownerId} />}
       {tab === 'store' && <StoreEditor kind={kind} console={console} onSaved={setConsole} />}
@@ -468,6 +482,9 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
   const forwarder = kind === 'forwarder';
   const [view, setView] = useState<'active' | 'completed'>('active');
   const [picked, setPicked] = useState<string[]>([]);
+  // Nothing has a tick box until "Add to a lot" is pressed.
+  const [picking, setPicking] = useState(false);
+  const stopPicking = () => { setPicking(false); setPicked([]); };
   const activeCount = rows.filter((row) => requestIsOpen(row.request)).length;
   const all: { title: string; rows: RequestRow[] }[] = [
     { title: 'Needs you', rows: visible.filter((row) => row.actions.some((action) => action !== 'assign')) },
@@ -493,9 +510,25 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
           <button type="button" className={view === 'completed' ? 'is-on' : ''} onClick={() => setView('completed')}>Completed · {rows.length - activeCount}</button>
         </div>
       )}
-      {forwarder && picked.length > 0 && (
+      {forwarder && view === 'active' && activeCount > 0 && (
+        picking ? (
+          <div className="sc-pickhead">
+            <span>{picked.length === 0 ? 'Tick the parcels to put in a lot' : `${picked.length} selected`}</span>
+            <span className="sc-pickhead__acts">
+              <button type="button" className="btn btn--ghost btn--sm"
+                onClick={() => setPicked(rows.filter((row) => requestIsOpen(row.request) && !row.request.lotId).map((row) => row.request.id))}>Select all unassigned</button>
+              <button type="button" className="btn btn--ghost btn--sm" onClick={stopPicking}>Cancel</button>
+            </span>
+          </div>
+        ) : (
+          <button type="button" className="btn btn--ghost sc-addlot" onClick={() => setPicking(true)}>
+            <Icon name="box" size={15} /> Add to a lot
+          </button>
+        )
+      )}
+      {forwarder && picking && picked.length > 0 && (
         <LotPicker ownerId={ownerId} picked={picked} lots={lots}
-          onClear={() => setPicked([])} onDone={async () => { setPicked([]); await onReload(); }} />
+          onClear={() => setPicked([])} onDone={async () => { stopPicking(); await onReload(); }} />
       )}
       {kind === 'forwarder' && rows.length > 0 && (
         <label className="field sc-find"><span>A box arrived? Find it by its tracking number</span>
@@ -517,7 +550,7 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
           {group.rows.map((row) => (
             <div key={row.request.id} className={`sc-req${open === row.request.id ? ' is-open' : ''}`}>
               <div className="sc-req__line">
-                {forwarder && requestIsOpen(row.request) && (
+                {forwarder && picking && requestIsOpen(row.request) && (
                   <label className="sc-req__pick">
                     <input type="checkbox" checked={picked.includes(row.request.id)} onChange={() => toggle(row.request.id)}
                       aria-label={`Select ${row.request.customerName}'s parcel for a lot`} />
@@ -769,7 +802,6 @@ function LotPicker({ ownerId, picked, lots, onClear, onDone }: {
 
   return (
     <form className="sc-pickbar" onSubmit={(event) => void submit(event)}>
-      <b>{picked.length} {picked.length === 1 ? 'parcel' : 'parcels'} selected</b>
       <label className="field"><span>Put in</span>
         <select value={making ? 'new' : target} onChange={(event) => setTarget(event.target.value)}>
           {open.map((entry) => <option key={entry.lot.id} value={entry.lot.id}>{entry.lot.name} · {entry.parcels.length} in it</option>)}
@@ -782,15 +814,24 @@ function LotPicker({ ownerId, picked, lots, onClear, onDone }: {
       )}
       {error && <ErrorNotice message={error} />}
       <span className="sc-pickbar__acts">
-        <button type="submit" className="btn btn--sm" disabled={busy || (making && !name.trim())}>{busy ? 'Saving…' : making ? 'Make lot' : 'Add to lot'}</button>
+        <button type="submit" className="btn btn--sm" disabled={busy || (making && !name.trim())}>
+          {busy ? <><Spinner size={14} /> Saving…</> : making ? 'Make lot' : 'Add to lot'}
+        </button>
         <button type="button" className="btn btn--ghost btn--sm" onClick={onClear} disabled={busy}>Clear</button>
       </span>
     </form>
   );
 }
 
+/** A spinner and a few words, for a screen still on its way. */
+function Working({ label }: { label: string }) {
+  return <p className="sc-working" role="status"><Spinner size={18} label={label} /> {label}…</p>;
+}
+
 /** Shop lots: the forwarder's own lots, then the ones shops booked it on, each active or completed. */
-function LotsTab({ ownerId, shopLots, own, onChanged }: { ownerId: string; shopLots: ForwarderLotRow[]; own: ParcelLotView[]; onChanged: () => Promise<void> }) {
+function LotsTab({ ownerId, shopLots, own, onChanged, onShopChanged }: {
+  ownerId: string; shopLots: ForwarderLotRow[]; own: ParcelLotView[]; onChanged: () => Promise<void>; onShopChanged: () => Promise<void>;
+}) {
   const [view, setView] = useState<'active' | 'completed'>('active');
   // A shop's lot is done once it reaches its last step; one the forwarder turned down is over too.
   const shopDone = (row: ForwarderLotRow) => row.acceptance === 'declined' || (row.acceptance === 'accepted' && row.lot.steps > 1 && row.lot.stepIndex >= row.lot.steps - 1);
@@ -798,26 +839,11 @@ function LotsTab({ ownerId, shopLots, own, onChanged }: { ownerId: string; shopL
   const shops = shopLots.filter((row) => shopDone(row) === (view === 'completed'));
   const activeCount = own.filter((entry) => !entry.completed).length + shopLots.filter((row) => !shopDone(row)).length;
   const doneCount = own.length + shopLots.length - activeCount;
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  async function change(lotId: string, body: { remove?: string[]; complete?: boolean }) {
-    setBusy(lotId);
-    setError(null);
-    try {
-      await api.changeParcelLot(ownerId, lotId, body);
-      await onChanged();
-    } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
-    } finally {
-      setBusy(null);
-    }
-  }
 
   if (own.length === 0 && shopLots.length === 0) {
     return (
       <EmptyState icon={<Icon name="plane" size={26} />} title="No lots yet">
-        Tick active parcels on the Parcels tab to put them in a lot. When a shop books you on a lot it lands here too, with its weight and the lane it picked.
+        On the Parcels tab press “Add to a lot”, tick the active parcels and choose a lot. When a shop books you on a lot it lands here too, with its weight and the lane it picked.
       </EmptyState>
     );
   }
@@ -827,45 +853,154 @@ function LotsTab({ ownerId, shopLots, own, onChanged }: { ownerId: string; shopL
         <button type="button" className={view === 'active' ? 'is-on' : ''} onClick={() => setView('active')}>Active · {activeCount}</button>
         <button type="button" className={view === 'completed' ? 'is-on' : ''} onClick={() => setView('completed')}>Completed · {doneCount}</button>
       </div>
-      {error && <ErrorNotice message={error} />}
-      {mine.length > 0 && <h3 className="sc-sub">Your lots</h3>}
-      {mine.map((entry) => (
-        <article key={entry.lot.id} className="sc-lot">
-          <span className="sc-lot__top">
-            <span className="sc-lot__name">{entry.lot.name} <span className="faint">{entry.lot.number}</span></span>
-            <span className="faint">{entry.parcels.filter((row) => row.open).length} active</span>
-          </span>
-          <span className="sc-lot__stats">
-            <span><b>{entry.parcels.length}</b> {entry.parcels.length === 1 ? 'parcel' : 'parcels'}</span>
-            <span><b>{formatWeight(Math.round(entry.weightKg * 1000))}</b></span>
-          </span>
-          {entry.parcels.length === 0 && <p className="faint">Empty: tick parcels on the Parcels tab to fill it.</p>}
-          <ul className="sc-lotparcels">
-            {entry.parcels.map((row) => (
-              <li key={row.id}>
-                <span><b>{row.customerName}</b>{row.awb && <span className="faint"> · AWB {row.awb}</span>}</span>
-                <span className="faint">{row.open ? row.status.replace('_', ' ') : 'finished'}</span>
-                {!entry.completed && (
-                  <button type="button" className="btn btn--ghost btn--sm" disabled={busy === entry.lot.id}
-                    onClick={() => void change(entry.lot.id, { remove: [row.id] })}>Take out</button>
-                )}
-              </li>
-            ))}
-          </ul>
-          <div className="sc-lot__acts">
-            {entry.completed
-              ? entry.lot.completedAt && <button type="button" className="btn btn--ghost btn--sm" disabled={busy === entry.lot.id} onClick={() => void change(entry.lot.id, { complete: false })}>Reopen</button>
-              : <button type="button" className="btn btn--sm" disabled={busy === entry.lot.id} onClick={() => void change(entry.lot.id, { complete: true })}><Icon name="check" size={14} /> Mark completed</button>}
-          </div>
-        </article>
-      ))}
-      {shops.length > 0 && mine.length > 0 && <h3 className="sc-sub">From shops</h3>}
-      {(shops.length > 0 || mine.length === 0) && (
-        shops.length > 0
-          ? <ForwarderLots ownerId={ownerId} rows={shops} onChanged={onChanged} />
-          : <p className="faint">{view === 'active' ? 'No active lots right now.' : 'No completed lots yet.'}</p>
-      )}
+      {mine.length > 0 && <h3 className="sc-sub">Your lots <span className="faint">{mine.length}</span></h3>}
+      {mine.map((entry) => <LotCard key={entry.lot.id} ownerId={ownerId} entry={entry} onChanged={onChanged} />)}
+      {shops.length > 0 && mine.length > 0 && <h3 className="sc-sub">From shops <span className="faint">{shops.length}</span></h3>}
+      {shops.length > 0
+        ? <ForwarderLots ownerId={ownerId} rows={shops} onChanged={onShopChanged} />
+        : mine.length === 0 && <p className="faint">{view === 'active' ? 'No active lots right now.' : 'No completed lots yet.'}</p>}
     </div>
+  );
+}
+
+const LOT_TRACK: { stage: LotStage; label: string; icon: IconName }[] = [
+  { stage: 'packing', label: 'Packing', icon: 'box' },
+  { stage: 'in_transit', label: 'In transit', icon: 'plane' },
+  { stage: 'customs', label: 'Customs', icon: 'bank' },
+];
+
+/** One of the forwarder's own lots: where it is, its AWB, the parcels in it. */
+function LotCard({ ownerId, entry, onChanged }: { ownerId: string; entry: ParcelLotView; onChanged: () => Promise<void> }) {
+  const { lot } = entry;
+  const stage: LotStage = lot.stage ?? 'packing';
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [showParcels, setShowParcels] = useState(false);
+  const [composing, setComposing] = useState<'text' | 'awb' | null>(null);
+  const [text, setText] = useState('');
+  const [courier, setCourier] = useState(lot.tracking?.courier ?? '');
+  const [awb, setAwb] = useState(lot.tracking?.awb ?? '');
+  const moving = entry.parcels.filter((row) => row.open).length;
+  // A custom note does not move the lot along the line: the dots stay on the last real stage.
+  const onTrack = [...(lot.updates ?? [])].reverse().find((row) => row.stage !== 'custom')?.stage ?? 'packing';
+  const reached = LOT_TRACK.findIndex((row) => row.stage === (stage === 'custom' ? onTrack : stage));
+
+  async function run(key: string, body: Parameters<typeof api.changeParcelLot>[2], after?: () => void) {
+    setBusy(key);
+    setError(null);
+    try {
+      await api.changeParcelLot(ownerId, lot.id, body);
+      await onChanged();
+      after?.();
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
+    } finally {
+      setBusy(null);
+    }
+  }
+  const working = busy !== null;
+  const label = (key: string, words: string) => (busy === key ? <><Spinner size={14} /> {words}</> : words);
+
+  return (
+    <article className={`sc-lotcard${entry.completed ? ' is-done' : ''}`}>
+      <header className="sc-lotcard__head">
+        <span className="sc-lotcard__title">
+          <b>{lot.name}</b>
+          <span className="faint">{lot.number} · {entry.parcels.length} {entry.parcels.length === 1 ? 'parcel' : 'parcels'} · {formatWeight(Math.round(entry.weightKg * 1000))}</span>
+        </span>
+        <span className={`sc-lotcard__chip${entry.completed ? ' is-done' : ''}`}>{entry.completed ? 'Completed' : lotStageLabel(lot)}</span>
+      </header>
+
+      {!entry.completed && (
+        <ol className="sc-lottrack" aria-label="Where the lot is">
+          {LOT_TRACK.map((step, index) => (
+            <li key={step.stage} className={index <= reached ? 'is-reached' : ''}>
+              <span className="sc-lottrack__dot"><Icon name={step.icon} size={13} /></span>
+              <span>{step.label}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+
+      <div className="sc-lotcard__awb">
+        {lot.tracking
+          ? <span><Icon name="plane" size={14} /> {lot.tracking.courier && <>{lot.tracking.courier} · </>}<b>{lot.tracking.awb}</b></span>
+          : <span className="faint">No lot AWB yet</span>}
+        {!entry.completed && (
+          <button type="button" className="btn btn--ghost btn--sm" disabled={working} onClick={() => setComposing(composing === 'awb' ? null : 'awb')}>
+            {lot.tracking ? 'Edit AWB' : 'Add AWB'}
+          </button>
+        )}
+      </div>
+      {composing === 'awb' && (
+        <form className="sc-lotcard__form" onSubmit={(event) => { event.preventDefault(); void run('awb', { courier, awb }, () => setComposing(null)); }}>
+          <label className="field"><span>Airline / courier</span><input value={courier} onChange={(e) => setCourier(e.target.value)} placeholder="e.g. DHL, Air India Cargo" maxLength={60} /></label>
+          <label className="field"><span>Lot AWB</span><input value={awb} onChange={(e) => setAwb(e.target.value)} placeholder="Air waybill number" maxLength={60} /></label>
+          <button type="submit" className="btn btn--sm" disabled={working}>{label('awb', awb.trim() ? 'Save AWB' : 'Remove AWB')}</button>
+        </form>
+      )}
+
+      {!entry.completed && (
+        <div className="sc-lotcard__moves" role="group" aria-label="Move the lot">
+          <span className="faint">Move the lot</span>
+          {LOT_TRACK.map((step) => (
+            <button key={step.stage} type="button" className={`sc-chipbtn${stage === step.stage ? ' is-on' : ''}`}
+              disabled={working || (stage === step.stage)} onClick={() => void run(step.stage, { stage: step.stage })}>
+              {label(step.stage, step.label)}
+            </button>
+          ))}
+          <button type="button" className={`sc-chipbtn${stage === 'custom' || composing === 'text' ? ' is-on' : ''}`} disabled={working}
+            onClick={() => setComposing(composing === 'text' ? null : 'text')}>Custom update…</button>
+        </div>
+      )}
+      {composing === 'text' && (
+        <form className="sc-lotcard__form" onSubmit={(event) => { event.preventDefault(); void run('text', { stage: 'custom', text }, () => { setComposing(null); setText(''); }); }}>
+          <label className="field"><span>What should customers see?</span>
+            <input value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. Held for an inspection at Delhi cargo" maxLength={140} required /></label>
+          <button type="submit" className="btn btn--sm" disabled={working || !text.trim()}>{label('text', 'Post update')}</button>
+        </form>
+      )}
+
+      {error && <ErrorNotice message={error} />}
+
+      <button type="button" className="sc-lotcard__toggle" aria-expanded={showParcels} onClick={() => setShowParcels((now) => !now)}>
+        <Icon name={showParcels ? 'up' : 'down'} size={14} /> {showParcels ? 'Hide' : 'Show'} parcels · {moving} active
+      </button>
+      {showParcels && (
+        entry.parcels.length === 0
+          ? <p className="faint">Empty: use “Add to a lot” on the Parcels tab to fill it.</p>
+          : (
+            <ul className="sc-lotparcels">
+              {entry.parcels.map((row) => (
+                <li key={row.id}>
+                  <span><b>{row.customerName}</b>{row.awb && <span className="faint"> · AWB {row.awb}</span>}</span>
+                  <span className="faint">{row.open ? row.status.replace('_', ' ') : 'finished'}</span>
+                  {!entry.completed && (
+                    <button type="button" className="btn btn--ghost btn--sm" disabled={working} onClick={() => void run(`out:${row.id}`, { remove: [row.id] })}>
+                      {label(`out:${row.id}`, 'Take out')}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )
+      )}
+      {(lot.updates?.length ?? 0) > 0 && (
+        <ul className="sc-lotlog" aria-label="Updates">
+          {[...(lot.updates ?? [])].reverse().slice(0, 4).map((row) => (
+            <li key={row.at}><span>{row.stage === 'custom' ? row.text : LOT_STAGE_LABELS[row.stage]}</span><span className="faint">{timeAgo(row.at)}</span></li>
+          ))}
+        </ul>
+      )}
+
+      <div className="sc-lot__acts">
+        {entry.completed
+          ? lot.completedAt && <button type="button" className="btn btn--ghost btn--sm" disabled={working} onClick={() => void run('reopen', { complete: false })}>{label('reopen', 'Reopen')}</button>
+          : <button type="button" className="btn btn--sm" disabled={working} onClick={() => void run('done', { complete: true })}>
+            {busy === 'done' ? <Spinner size={14} /> : <Icon name="check" size={14} />} Mark completed
+          </button>}
+      </div>
+    </article>
   );
 }
 
@@ -906,7 +1041,7 @@ function ForwarderLots({ ownerId, rows, onChanged }: { ownerId: string; rows: Fo
           <LotHead row={row} />
           <div className="sc-lot__acts">
             <button type="button" className="btn" disabled={busy === row.lot.id} onClick={() => void respond(row, true)}>
-              <Icon name="check" size={14} /> Accept lot
+              {busy === row.lot.id ? <Spinner size={14} /> : <Icon name="check" size={14} />} Accept lot
             </button>
             <button type="button" className="btn btn--ghost" disabled={busy === row.lot.id} onClick={() => void respond(row, false)}>Decline</button>
           </div>
