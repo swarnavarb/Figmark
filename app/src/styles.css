@@ -3373,6 +3373,7 @@ a.ocard__buyer:hover { color: var(--accent-text); }
 .proofpick__add.is-busy { opacity: 0.6; cursor: progress; }
 .proofpick__add input { display: none; }
 .proofpick__done { display: flex; align-items: center; gap: 10px; }
+.proofpick__view { padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: var(--r-sm); }
 .proofpick__img { width: 72px; height: 72px; object-fit: cover; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--border); }
 
 /* The buyer's side of a returned extra payment. */
