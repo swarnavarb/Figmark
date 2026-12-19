@@ -158,7 +158,6 @@
 .sc-qask dd { margin: 0; overflow-wrap: anywhere; }
 .sc-qform { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
 .sc-qform__wide { grid-column: 1 / -1; }
-.sc-find { max-width: 420px; }
 
 /* Ticking parcels into a lot. */
 .sc-req__line { display: flex; align-items: stretch; gap: 8px; }
@@ -169,8 +168,6 @@
 .sc-req__golot a { color: var(--accent); font-weight: var(--w-semi); }
 .sc-pickbar { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--sk, var(--border)); border-radius: var(--r-lg); background: var(--surface-2); box-shadow: var(--shadow); }
 .sc-pickbar__acts { display: flex; gap: 8px; }
-.sc-lotparcels { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.sc-lotparcels li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-md); font-size: var(--t-sm); }
 
 .sc-working { display: flex; align-items: center; gap: 10px; margin: 18px 0; color: var(--text-dim); font-size: var(--t-sm); }
 .sc-pickhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border: 1px dashed var(--sk, var(--border)); border-radius: var(--r-lg); background: var(--sk-soft, var(--surface)); font-size: var(--t-sm); }
@@ -179,22 +176,14 @@
 @media (prefers-reduced-motion: reduce) { .sc-req__pick { animation: none; } }
 
 /* A lot of the forwarder's own. */
-.sc-lotcard { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--border); border-radius: var(--r-xl); background: var(--surface); }
-.sc-lotcard.is-done { opacity: 0.85; }
 .sc-lotcard__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .sc-lotcard__title { display: grid; gap: 2px; min-width: 0; }
 .sc-lotcard__title b { font-size: var(--t-md); overflow-wrap: anywhere; }
 .sc-lotcard__title .faint { font-size: var(--t-xs); }
-.sc-lotcard__chip { flex: 0 0 auto; padding: 4px 10px; border-radius: var(--r-pill); background: var(--sk-soft, var(--surface-2)); border: 1px solid var(--sk, var(--border)); font-size: var(--t-xs); font-weight: var(--w-semi); }
-.sc-lotcard__chip.is-done { border-color: var(--border); background: var(--surface-2); color: var(--text-dim); }
 .sc-lottrack { display: flex; justify-content: center; gap: 0; margin: 0; padding: 0; list-style: none; }
 .sc-lottrack li { position: relative; flex: 0 0 25%; min-width: 0; display: grid; justify-items: center; gap: 6px; font-size: var(--t-xs); color: var(--text-faint); text-align: center; }
-.sc-lottrack li::before { content: ''; position: absolute; top: 13px; left: -50%; width: 100%; height: 2px; background: var(--border); }
 .sc-lottrack li:first-child::before { display: none; }
-.sc-lottrack li.is-reached { color: var(--text); }
-.sc-lottrack li.is-reached::before { background: var(--sk, var(--accent)); }
 .sc-lottrack__dot { position: relative; z-index: 1; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--border); background: var(--surface); }
-.sc-lottrack li.is-reached .sc-lottrack__dot { border-color: var(--sk, var(--accent)); background: var(--sk, var(--accent)); color: var(--surface); }
 .sc-lotcard__awb { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--t-sm); }
 .sc-lotcard__awb span { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
 .sc-lotcard__form { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface-2); }
@@ -205,41 +194,97 @@
 .sc-chipbtn.is-on { border-color: var(--sk, var(--accent)); background: var(--sk-soft, var(--surface-2)); }
 .sc-chipbtn:disabled { cursor: default; opacity: 0.7; }
 .sc-lotcard__toggle { display: inline-flex; align-items: center; gap: 6px; justify-self: start; padding: 0; border: 0; background: none; color: var(--text-dim); font: inherit; font-size: var(--t-xs); cursor: pointer; }
-.sc-lotlog { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: var(--t-xs); }
-.sc-lotlog li { display: flex; justify-content: space-between; gap: 8px; }
 .sc-subrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .sc-subrow .sc-sub { margin: 0; }
 .sc-lotpanel { display: grid; gap: 10px; animation: sc-drop 0.18s ease-out both; }
 @keyframes sc-drop { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .sc-lotpanel { animation: none; } }
-.sc-lotparcels li:has(.sc-lotparcels__go) { padding: 0; }
-.sc-lotparcels__go { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; color: inherit; text-decoration: none; }
-.sc-lotparcels li:has(.sc-lotparcels__go) { padding: 0; }
-.sc-lotparcels__go { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; color: inherit; text-decoration: none; }
 
-/* A forwarder's parcels by stage: one colour each, on the chips, the tag and the card's edge. */
-.sc-req.pt-unreceived, .sc-tagbar .pt-unreceived { --pt: var(--warn, #e0a030); }
-.sc-req.pt-unlotted, .sc-tagbar .pt-unlotted { --pt: #4aa3ff; }
-.sc-req.pt-in-lot, .sc-tagbar .pt-in-lot { --pt: #9b7bff; }
-.sc-req.pt-transit, .sc-tagbar .pt-transit { --pt: #29c3d6; }
-.sc-req.pt-landed, .sc-tagbar .pt-landed { --pt: #3ccf7a; }
-.sc-req.pt-to-pay, .sc-tagbar .pt-to-pay { --pt: #f0c030; }
-.sc-req.pt-to-ship, .sc-tagbar .pt-to-ship { --pt: #ff8a4a; }
-.sc-req.pt-out, .sc-tagbar .pt-out { --pt: #8a93a6; }
-.sc-req[class*="pt-"] { border-left: 4px solid var(--pt); }
-.sc-tagbar { display: flex; flex-wrap: wrap; gap: 6px; }
-.sc-tagbar button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: var(--r-pill); border: 1px solid var(--border); background: transparent; color: var(--text-dim); font-size: var(--t-xs); cursor: pointer; }
-.sc-tagbar button i { width: 8px; height: 8px; border-radius: 50%; background: var(--pt, var(--text-faint)); }
-.sc-tagbar button.is-on { border-color: var(--pt, var(--accent)); color: var(--text); background: var(--surface-2); }
-.sc-export { align-items: center; gap: 8px; }
-.sc-req__awbline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 14px 12px; }
-.sc-req__tag { display: inline-flex; flex: 0 1 auto; max-width: 8.5em; align-items: center; gap: 6px; line-height: 1.2; font-size: var(--t-xs); font-weight: var(--w-semi); color: var(--pt); }
-.sc-req__tag i { width: 8px; height: 8px; border-radius: 50%; background: var(--pt); }
-.sc-req__awb { flex: 1 1 0; min-width: 0; font-size: var(--t-xs); line-height: 1.15; color: var(--text-dim); overflow-wrap: anywhere; }
-.sc-req__awb b { display: block; font-size: var(--t-lg, 18px); letter-spacing: 0.02em; color: var(--text); }
+/* ── Forwarder parcels: one colour per stage ─────────────────────────────
+ * Amber: not here yet. Sky: received, loose. Violet: in a lot. Teal: flying.
+ * Emerald: just landed. Pink: bill out. Orange: paid, to dispatch. Slate: gone.
+ */
+.pt-unreceived { --pt: #F5A524; }
+.pt-unlotted { --pt: #38BDF8; }
+.pt-in-lot { --pt: var(--violet-text); }
+.pt-transit { --pt: #2DD4BF; }
+.pt-landed { --pt: var(--ok); }
+.pt-to-pay { --pt: var(--pink-text); }
+.pt-to-ship { --pt: #FB923C; }
+.pt-out { --pt: #94A3B8; }
+
+/* The desk: what is showing, sorted by stage, and the AWB search. */
+.sc-desk { display: grid; gap: 14px; padding: 14px; border: 1px solid var(--border); border-radius: var(--r-xl); background: radial-gradient(120% 90% at 0% 0%, rgba(124, 58, 237, 0.12), transparent 60%), linear-gradient(180deg, var(--surface-2), var(--surface)); box-shadow: var(--shadow); }
+.sc-desk__top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+.sc-seg { display: inline-flex; padding: 3px; border: 1px solid var(--border); border-radius: var(--r-pill); background: rgba(0, 0, 0, 0.28); }
+.sc-seg button { display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; border: 0; border-radius: var(--r-pill); background: transparent; color: var(--text-dim); font: inherit; font-size: var(--t-xs); font-weight: var(--w-semi); cursor: pointer; transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease); }
+.sc-seg button b { min-width: 20px; padding: 1px 6px; border-radius: var(--r-pill); background: rgba(255, 255, 255, 0.06); font-size: var(--t-2xs); text-align: center; }
+.sc-seg button.is-on { background: linear-gradient(180deg, #2A3550, #1C2436); color: var(--text); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 2px 10px rgba(0, 0, 0, 0.4); }
+.sc-seg button.is-on b { background: var(--accent); color: #fff; }
+
+.sc-stages { display: flex; gap: 8px; margin: 0 -14px; padding: 2px 14px 4px; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none; }
+.sc-stages::-webkit-scrollbar { display: none; }
+.sc-stage { flex: 0 0 auto; display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 8px; min-width: 104px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--pt) 28%, var(--border)); border-radius: 14px; background: linear-gradient(160deg, color-mix(in srgb, var(--pt) 13%, transparent), transparent 72%), var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; scroll-snap-align: start; transition: transform var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease); }
+.sc-stage:hover { transform: translateY(-1px); }
+.sc-stage i { width: 8px; height: 8px; border-radius: 50%; background: var(--pt); box-shadow: 0 0 0 3px color-mix(in srgb, var(--pt) 22%, transparent); }
+.sc-stage b { font-size: var(--t-lg); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.sc-stage span { grid-column: 1 / -1; margin-top: 6px; color: var(--text-dim); font-size: var(--t-2xs); white-space: nowrap; }
+.sc-stage--all { --pt: #CBD5E1; grid-template-columns: 1fr; }
+.sc-stage.is-on { border-color: var(--pt); background: linear-gradient(160deg, color-mix(in srgb, var(--pt) 28%, transparent), color-mix(in srgb, var(--pt) 6%, transparent)), var(--surface); box-shadow: inset 0 0 0 1px var(--pt), 0 10px 24px -14px var(--pt); }
+.sc-stage.is-on span { color: var(--text); }
+
+.sc-desk__find { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sc-search { flex: 1 1 200px; display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 12px; border: 1px solid var(--border); border-radius: 12px; background: rgba(0, 0, 0, 0.25); color: var(--text-faint); transition: border-color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease); }
+.sc-search:focus-within { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); color: var(--text-dim); }
+.sc-search input[type="search"] { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent; box-shadow: none; color: var(--text); font: inherit; font-size: var(--t-sm); outline: none; appearance: none; }
+.sc-export { display: inline-flex; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.sc-export button { display: inline-flex; align-items: center; gap: 6px; height: 42px; padding: 0 12px; border: 0; background: var(--surface); color: var(--text-dim); font: inherit; font-size: var(--t-xs); font-weight: var(--w-semi); cursor: pointer; }
+.sc-export button + button { border-left: 1px solid var(--border); }
+.sc-export button:hover { background: var(--surface-hover); color: var(--text); }
+
+/* A parcel card: the stage's colour in its edge, its wash, its bar and its badge. */
+.sc-req[class*="pt-"] { position: relative; overflow: hidden; border: 1px solid color-mix(in srgb, var(--pt) 24%, var(--border)); background: linear-gradient(135deg, color-mix(in srgb, var(--pt) 10%, transparent), transparent 48%), var(--surface); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03), 0 14px 30px -22px color-mix(in srgb, var(--pt) 70%, transparent); transition: border-color var(--dur-1) var(--ease), transform var(--dur-1) var(--ease); }
+.sc-req[class*="pt-"]::before { content: ''; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 0 3px 3px 0; background: var(--pt); box-shadow: 0 0 14px var(--pt); }
+.sc-req[class*="pt-"]:hover { border-color: color-mix(in srgb, var(--pt) 45%, var(--border)); }
+.sc-req[class*="pt-"] .svk-row { border: 0; border-radius: 0; background: transparent; }
+.sc-req[class*="pt-"] .svk-flow span.is-on { background: var(--pt); }
+.sc-req[class*="pt-"] .badge { background: color-mix(in srgb, var(--pt) 15%, transparent); color: var(--pt); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pt) 38%, transparent); }
+.sc-req__awbline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 14px; padding: 12px 0 14px; border-top: 1px dashed color-mix(in srgb, var(--pt) 28%, var(--border)); }
+.sc-req__tag { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 7px; max-width: 9.5em; padding: 6px 10px 6px 8px; border-radius: 10px; background: color-mix(in srgb, var(--pt) 14%, transparent); color: var(--pt); font-size: var(--t-xs); font-weight: var(--w-semi); line-height: 1.2; }
+.sc-req__tag i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--pt); box-shadow: 0 0 8px var(--pt); }
+.sc-req__awb { flex: 1 1 0; min-width: 0; color: var(--text-faint); font-size: var(--t-2xs); letter-spacing: 0.08em; text-transform: uppercase; line-height: 1.2; overflow-wrap: anywhere; }
+.sc-req__awb b { display: block; margin-top: 2px; color: var(--text); font-size: var(--t-md); font-weight: 700; letter-spacing: 0.04em; text-transform: none; font-variant-numeric: tabular-nums; }
 .sc-req__recv { flex: none; margin-left: auto; }
 .sc-req__err { flex-basis: 100%; color: var(--danger-text); font-size: var(--t-xs); }
-/* The stage line belongs to the card: one box, with the stage colour down its edge. */
-.sc-req[class*="pt-"] { border-top: 1px solid var(--border); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); background: var(--surface); overflow: hidden; }
-.sc-req[class*="pt-"] .svk-row { border: 0; border-radius: 0; background: transparent; }
-.sc-req[class*="pt-"] .sc-req__awbline { margin: 0; padding: 0 14px 14px; }
+
+/* A lot: its colour follows where it is. */
+.sc-lotcard { --lt: var(--violet-text); position: relative; display: grid; gap: 14px; padding: 16px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--lt) 26%, var(--border)); border-radius: var(--r-xl); background: radial-gradient(130% 70% at 100% 0%, color-mix(in srgb, var(--lt) 16%, transparent), transparent 60%), linear-gradient(180deg, var(--surface-2), var(--surface)); box-shadow: var(--shadow); }
+.lt-packing { --lt: var(--violet-text); }
+.lt-transit { --lt: #2DD4BF; }
+.lt-customs { --lt: #F5A524; }
+.lt-arrived { --lt: var(--ok); }
+.lt-done { --lt: #94A3B8; }
+.sc-lotcard.is-done { opacity: 0.88; }
+.sc-lotcard__chip { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--lt) 15%, transparent); color: var(--lt); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lt) 40%, transparent); font-size: var(--t-xs); font-weight: var(--w-semi); }
+.sc-lotcard__chip i { width: 7px; height: 7px; border-radius: 50%; background: var(--lt); box-shadow: 0 0 8px var(--lt); }
+.sc-lotstats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.sc-lotstats span { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: rgba(0, 0, 0, 0.22); color: var(--text-faint); font-size: var(--t-2xs); }
+.sc-lotstats b { color: var(--text); font-size: var(--t-md); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sc-lottrack li::before { content: ''; position: absolute; top: 13px; left: -50%; width: 100%; height: 2px; background: var(--border); }
+.sc-lottrack li.is-reached { color: var(--text); }
+.sc-lottrack li.is-reached::before { background: var(--lt); box-shadow: 0 0 8px color-mix(in srgb, var(--lt) 60%, transparent); }
+.sc-lottrack li.is-reached .sc-lottrack__dot { border-color: var(--lt); background: var(--lt); color: #08131A; box-shadow: 0 0 0 4px color-mix(in srgb, var(--lt) 18%, transparent); }
+.sc-lotparcels { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.sc-lotparcels li { display: flex; align-items: center; gap: 8px; padding-right: 8px; border: 1px solid color-mix(in srgb, var(--pt) 22%, var(--border)); border-radius: 12px; background: linear-gradient(90deg, color-mix(in srgb, var(--pt) 10%, transparent), transparent 55%), var(--surface); font-size: var(--t-sm); }
+.sc-lotparcels__go { display: flex; flex: 1; min-width: 0; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; color: inherit; text-decoration: none; }
+.sc-lotparcels__who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.sc-lotparcels__who i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--pt); box-shadow: 0 0 8px var(--pt); }
+.sc-lotparcels__who > span, .sc-lotparcels__fig { display: grid; gap: 1px; min-width: 0; }
+.sc-lotparcels__fig { justify-items: end; text-align: right; }
+.sc-lotparcels small { color: var(--text-faint); font-size: var(--t-2xs); overflow-wrap: anywhere; }
+.sc-lotparcels__fig small:last-child { color: var(--pt); font-weight: var(--w-semi); }
+.sc-lotlog { position: relative; display: grid; gap: 10px; margin: 0; padding: 0 0 0 18px; list-style: none; font-size: var(--t-xs); }
+.sc-lotlog::before { content: ''; position: absolute; left: 4px; top: 4px; bottom: 4px; width: 2px; border-radius: 2px; background: linear-gradient(180deg, var(--lt), transparent); }
+.sc-lotlog li { position: relative; display: flex; justify-content: space-between; gap: 8px; }
+.sc-lotlog li::before { content: ''; position: absolute; left: -18px; top: 4px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--lt); background: var(--surface); }
+.sc-lotlog li:first-child::before { background: var(--lt); box-shadow: 0 0 8px var(--lt); }
