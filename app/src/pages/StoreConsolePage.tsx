@@ -17,7 +17,7 @@ import {
 import type { BatteryRule } from '@shared/models';
 import type { InsightRow, StoreInsights } from '@shared/service-insights';
 import {
-  AnswerList, BillCard, QuoteRowCard, awbOf, RequestActions, RequestLog, RequestRowCard, StoreChannel, expiresIn,
+  AnswerList, BillCard, PaidLink, QuoteRowCard, awbOf, RequestActions, RequestLog, RequestRowCard, StoreChannel, expiresIn,
 } from '../components/ServiceWorkKit';
 import { useSession } from '../session';
 import { BackLink } from '../components/ScrollManager';
@@ -739,14 +739,14 @@ function RequestDetail({ kind, as, row, team, onChanged }: { kind: StoreKind; as
       {request.inbound && <p className="faint">To your warehouse: {[request.inbound.courier, request.inbound.awb].filter(Boolean).join(' ') || 'no tracking given'}</p>}
       {request.coverPayment && (
         <p className={`sc-req__pay${request.coverPayment.confirmedAt ? ' is-ok' : ''}`}>
-          {request.coverPayment.confirmedAt ? '✓ Cover payment confirmed' : 'Customer says they paid the cover'} {formatMoney(request.coverPayment.amountMinor)}
+          <PaidLink payment={request.coverPayment}>{request.coverPayment.confirmedAt ? '✓ Cover payment confirmed' : 'Customer says they paid the cover'} {formatMoney(request.coverPayment.amountMinor)}</PaidLink>
           {request.coverPayment.reference ? ` · ref ${request.coverPayment.reference}` : ''}
         </p>
       )}
       {request.bill && <BillCard bill={request.bill} />}
       {request.payment && (
         <p className={`sc-req__pay${request.payment.confirmedAt ? ' is-ok' : ''}`}>
-          {request.payment.confirmedAt ? '✓ Payment confirmed' : 'Customer says they paid'} {formatMoney(request.payment.amountMinor)}
+          <PaidLink payment={request.payment}>{request.payment.confirmedAt ? '✓ Payment confirmed' : 'Customer says they paid'} {formatMoney(request.payment.amountMinor)}</PaidLink>
           {request.payment.reference ? ` · ref ${request.payment.reference}` : ''}
         </p>
       )}
