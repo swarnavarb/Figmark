@@ -587,7 +587,7 @@ export const REQUEST_LABELS: Record<StoreKind, Record<RequestStatus, { label: st
     in_progress: { label: 'In transit', tone: 'accent' },
     arrived: { label: 'Received in India — to be weighed', tone: 'warn' },
     billed: { label: 'Weighed — bill sent', tone: 'warn' },
-    shipped: { label: 'Out for delivery', tone: 'ok' },
+    shipped: { label: 'Package dispatched', tone: 'ok' },
     delivered: { label: 'Delivered', tone: 'ok' },
     declined: { label: 'Declined', tone: 'danger' },
     cancelled: { label: 'Cancelled', tone: 'quiet' },
