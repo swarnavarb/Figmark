@@ -20,6 +20,7 @@ import { Spinner } from './Spinner';
 import { MoneyInput } from './StoreKit';
 import { markSeen } from './channelSeen';
 import { Lightbox } from './SocialPost';
+import { defaultAddress, type ShippingAddress } from '@shared/shipping';
 import { shrink } from './PhotoManager';
 import '../styles/ServiceWorkKit.css';
 import { useDraftUploads } from '../draft-uploads';
@@ -475,6 +476,11 @@ export function QuoteRowCard({ quote, usable, side, to }: { quote: CustomQuote; 
   return to ? <Link to={to} className="svk-row svk-row--tap">{body}</Link> : <div className="svk-row">{body}</div>;
 }
 
+/** A saved address as the one-line form a request keeps. */
+function fromSaved(row: ShippingAddress): AddressValue {
+  return { name: row.name, phone: row.phone, line: [row.line1, row.line2, row.locality].filter(Boolean).join(', '), city: row.city, state: row.state, pincode: row.pincode };
+}
+
 /** The bill for a weighed parcel: the scale photo, the weight, and every line. */
 export function BillCard({ bill }: { bill: RequestBill }) {
   const [viewing, setViewing] = useState<number | null>(null);
@@ -574,6 +580,37 @@ export function RequestActions({ view, team, onChanged }: {
   const missingAddress = side === 'customer' && needsDelivery(request);
   const [address, setAddress] = useState<AddressValue | null>(() => delivery);
   const [editingAddress, setEditingAddress] = useState(false);
+  // The buyer's saved addresses: offered first, and a new one is kept there for next time.
+  const [book, setBook] = useState<ShippingAddress[] | null>(null);
+  const [saveToBook, setSaveToBook] = useState(true);
+  const wantsAddress = side === 'customer' && request.kind === 'forwarder' && (missingAddress || editingAddress);
+  useEffect(() => {
+    if (!wantsAddress || book) return;
+    void api.addresses().then((view) => {
+      setBook(view.addresses);
+      const first = defaultAddress(view.addresses);
+      if (first && missingAddress) setAddress((now) => (now && addressComplete(now) ? now : fromSaved(first)));
+      else if (missingAddress) setAddress((now) => now ?? { name: view.registered.name, phone: view.registered.phone, line: '', city: '', state: '', pincode: '' });
+    }).catch(() => setBook([]));
+  }, [wantsAddress, book, missingAddress]);
+  const unsaved = Boolean(address && addressComplete(address) && !(book ?? []).some((row) => fromSaved(row).line === address.line && row.pincode === address.pincode));
+  /** Keeps a new delivery address in the buyer's book, quietly: the order does not wait on it. */
+  async function remember() {
+    if (!saveToBook || !unsaved || !address || (book?.length ?? 0) >= 5) return;
+    try {
+      await api.addAddress({ label: book?.length ? 'Delivery' : 'Home', name: address.name, phone: address.phone, line1: address.line, city: address.city, state: address.state, pincode: address.pincode, isDefault: !book?.length });
+    } catch { /* not worth stopping the payment for */ }
+  }
+  const savedPicker = book && book.length > 0 && (
+    <label className="field svk-acts__wide"><span>Use a saved address</span>
+      <select value="" onChange={(e) => { const pick = book.find((row) => row.id === e.target.value); if (pick) setAddress(fromSaved(pick)); }}>
+        <option value="">Choose…</option>
+        {book.map((row) => <option key={row.id} value={row.id}>{row.label || row.name} · {row.line1}, {row.city}</option>)}
+      </select></label>
+  );
+  const saveBox = unsaved && (book?.length ?? 0) < 5 && (
+    <label className="tick svk-acts__wide"><input type="checkbox" checked={saveToBook} onChange={(e) => setSaveToBook(e.target.checked)} /><span>Save to my addresses</span></label>
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const words = ACTION_LABELS[kind];
@@ -655,8 +692,10 @@ export function RequestActions({ view, team, onChanged }: {
             </p>
           )}
           {editingAddress && (
-            <form className="stack" onSubmit={submit('address', { address })}>
+            <form className="stack" onSubmit={(event) => { void remember(); submit('address', { address })(event); }}>
+              {savedPicker}
               <AddressInput value={address} onChange={setAddress} />
+              {saveBox}
               <div className="row">
                 <button type="submit" className="btn btn--sm" disabled={busy || !addressComplete(address)}>{words.address ?? 'Save address'}</button>
                 <button type="button" className="btn btn--quiet btn--sm" disabled={busy} onClick={() => setEditingAddress(false)}>Cancel</button>
@@ -666,11 +705,13 @@ export function RequestActions({ view, team, onChanged }: {
         </div>
       )}
       {actions.includes('pay') && (
-        <form className="svk-acts__form" onSubmit={submit('pay', missingAddress ? { reference, address } : { reference })}>
+        <form className="svk-acts__form" onSubmit={(event) => { if (missingAddress) void remember(); submit('pay', missingAddress ? { reference, address } : { reference })(event); }}>
           {missingAddress && (
             <div className="field svk-acts__wide"><span>Deliver to *</span>
+              {savedPicker}
               <AddressInput value={address} onChange={setAddress} />
-              <span className="field__hint">Where it goes once you have paid.</span></div>
+              {saveBox}
+              <span className="field__hint">{book?.length ? 'From your saved addresses — change it if it should go elsewhere.' : 'Where it goes once you have paid.'}</span></div>
           )}
           <label className="field svk-acts__wide"><span>Payment reference</span>
             <input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="UPI ref / UTR" /></label>
