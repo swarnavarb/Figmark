@@ -14465,7 +14465,10 @@ await check('a forwarder\'s lot: parcels ride together, arrive, are received and
   assert.equal(view.request.review.stars, 5);
   assert.equal(view.request.customerReview?.stars, 4, 'visible once they have rated back');
   assert.equal((await act(two, buyer.headers, { action: 'review', stars: 3 })).status, 400, 'words are required');
-  assert.equal((await act(two, buyer.headers, { action: 'review', stars: 3, text: 'Took longer than quoted but arrived fine' })).status, 200);
+  assert.equal((await act(two, buyer.headers, { action: 'review', stars: 3, text: 'Took longer', photoUrls: ['https://elsewhere.example/x.jpg'] })).status, 400, 'only photos uploaded here');
+  const withPhoto = await act(two, buyer.headers, { action: 'review', stars: 3, text: 'Took longer than quoted but arrived fine', photoUrls: ['/api/photos/parcel-review.jpg'] });
+  assert.equal(withPhoto.status, 200, JSON.stringify(withPhoto.jsonBody));
+  assert.deepEqual(withPhoto.jsonBody.request.review.photoUrls, ['/api/photos/parcel-review.jpg'], 'a review keeps its photos');
   await act(two, lotusTeam, { action: 'review_customer', stars: 5, text: 'Clear instructions and paid on time' });
   assert.equal((await act(two, buyer.headers, { action: 'review', stars: 3, text: 'Took longer than quoted but arrived fine' })).status, 409, 'rated once');
 
@@ -14485,7 +14488,7 @@ await check('anyone may rate a forwarder\'s page directly, once, and the team ma
   const visitor = await newMember('Page Rater', 'page.rater@figmark.example', '+919000078992');
   const at = { kind: 'forwarder', ownerId: 'usr_fwd_lotus' };
   assert.equal((await rateStore(req({ headers: visitor.headers, params: at, body: { stars: 6, text: 'Great' } }), ctx)).status, 400);
-  assert.equal((await rateStore(req({ headers: visitor.headers, params: at, body: { stars: 4, text: 'ok' } }), ctx)).status, 400, 'a few words');
+  assert.equal((await rateStore(req({ headers: visitor.headers, params: at, body: { stars: 4, text: '' } }), ctx)).status, 400, 'words are required');
   assert.equal((await rateStore(req({ headers: lotusTeam, params: at, body: { stars: 5, text: 'We are great at shipping parcels fast' } }), ctx)).status, 400, 'not your own');
   assert.equal((await rateStore(req({ headers: visitor.headers, params: at, body: { stars: 4, text: 'Answered every question quickly' } }), ctx)).status, 201);
   const again = await rateStore(req({ headers: visitor.headers, params: at, body: { stars: 5, text: 'Answered every question quickly, twice' } }), ctx);

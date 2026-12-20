@@ -44,6 +44,8 @@ import { pageReviewSubject, serviceRecord, type ServiceRecordView } from '../ser
 import type { ServiceLevel } from '../../../shared/service-growth.js';
 import type { StickerView } from '../../../shared/quest.js';
 import { ownPhotoName, ownPhotos } from '../storage/index.js';
+import { claimPhotos } from '../storage/release.js';
+import { REVIEW_PHOTO_MAX } from '../../../shared/models.js';
 
 /**
  * Service stores: applying for one, running one, and the people it serves.
@@ -904,6 +906,7 @@ interface StoreReviewRow {
   verified: boolean;
   tag: string | null;
   authorId: string | null;
+  photoUrls?: string[];
 }
 
 
@@ -928,10 +931,12 @@ async function statsFor(repository: Repo, owner: User, kind: StoreKind): Promise
     const verified: StoreReviewRow[] = requests.filter((row) => row.review).map((row) => ({
       id: row.id, stars: row.review!.stars, text: row.review!.text, at: row.review!.at,
       by: row.customerName.split(' ')[0] || 'A customer', verified: true, tag: orderedTag(kind, row), authorId: row.customerId,
+      ...(row.review!.photoUrls?.length ? { photoUrls: row.review!.photoUrls } : {}),
     }));
     const direct: StoreReviewRow[] = onPage.map((entry) => ({
       id: entry.id, stars: entry.rating, text: entry.body, at: entry.updatedAt,
       by: entry.authorName.split(' ')[0] || 'Someone', verified: false, tag: null, authorId: entry.authorId,
+      ...(entry.photoUrls?.length ? { photoUrls: entry.photoUrls } : {}),
     }));
     const all = [...verified, ...direct].sort((a, b) => b.at.localeCompare(a.at));
     const standing = standingOf(requests, lotsCarried + commissions);
@@ -984,7 +989,7 @@ async function storePage(request: HttpRequest, _context: InvocationContext) {
     viewer: viewer ? {
       following, rights: rightsIn(owner, kind, viewer.id),
       /** Their own rating on the page, so the form edits it rather than adding another. */
-      review: yours ? { stars: yours.stars, text: yours.text } : null,
+      review: yours ? { stars: yours.stars, text: yours.text, photoUrls: yours.photoUrls ?? [] } : null,
     } : null,
   });
 }
@@ -1007,25 +1012,30 @@ async function rateStore(request: HttpRequest, _context: InvocationContext) {
   if (!owner || !store || !isLive(store) || owner.suspended) return error(404, 'not_found', 'No such store.');
   if (rightsIn(owner, kind, user.id).length > 0) return error(400, 'own_store', 'You cannot rate your own store.');
 
-  const input = await body<{ stars?: number; text?: string }>(request);
+  const input = await body<{ stars?: number; text?: string; photoUrls?: unknown }>(request);
   if (!input) return error(400, 'invalid_body', 'Request body must be JSON.');
   const stars = Number(input.stars);
   if (!Number.isInteger(stars) || stars < 1 || stars > 5) return error(400, 'invalid_rating', 'A rating is one to five stars.');
   const wrong = reviewTextProblem(input.text);
   if (wrong) return error(400, 'invalid_body', wrong);
   const text = cleanReviewText(input.text, 600);
+  const photoUrls = await ownPhotos(input.photoUrls ?? [], REVIEW_PHOTO_MAX);
+  if (!photoUrls) return error(400, 'invalid_body', `Up to ${REVIEW_PHOTO_MAX} photos, uploaded here.`);
 
   const subjectId = pageReviewSubject(kind, owner.id);
   const existing = (await repository.listStoreReviews(subjectId)).find((entry) => entry.authorId === user.id);
   const author = await repository.getUserById(user.id);
   const now = new Date().toISOString();
+  const reviewId = existing?.id ?? `srv_${randomUUID().slice(0, 12)}`;
   await repository.saveStoreReview({
-    id: existing?.id ?? `srv_${randomUUID().slice(0, 12)}`,
+    id: reviewId,
     subjectId, authorId: user.id,
     authorName: author?.displayName ?? user.displayName, authorHandle: author?.username ?? null,
     rating: stars, body: text, side: 'store',
+    ...(photoUrls.length ? { photoUrls } : {}),
     createdAt: existing?.createdAt ?? now, updatedAt: now,
   });
+  await claimPhotos(photoUrls, `store_review:${reviewId}`);
   forgetPageStats(kind, owner.id);
   await notify(repository, crewOf(owner, kind), {
     kind: 'review_received',
@@ -1033,7 +1043,7 @@ async function rateStore(request: HttpRequest, _context: InvocationContext) {
     body: text.slice(0, 140),
     link: `/services/${kind}/${store.directorySlug}?tab=reviews`,
   });
-  return json(existing ? 200 : 201, { review: { stars, text }, updated: Boolean(existing) });
+  return json(existing ? 200 : 201, { review: { stars, text, photoUrls }, updated: Boolean(existing) });
 }
 export const rateStoreRoute = handler(rateStore);
 

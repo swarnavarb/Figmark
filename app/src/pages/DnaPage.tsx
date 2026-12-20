@@ -9,7 +9,7 @@ import { MergeSheet, MovePreview, SplitSheet } from '../components/DnaUpkeep';
 import { DnaAskPopup } from '../components/DnaCheck';
 import { useToast } from '../components/Feedback';
 import { Icon } from '../components/Icon';
-import { ReviewPhotoPicker, ReviewPhotoStrip } from '../components/ReviewPhotos';
+import { ReviewPhotoPicker, ReviewPhotoStrip, keepReviewPhotos } from '../components/ReviewPhotos';
 import { Lightbox } from '../components/SocialPost';
 import { Modal, PageError, useConfirm } from '../components/ui';
 import { TimedPicker } from '../components/TimedPicker';
@@ -766,6 +766,7 @@ function ReviewForm({ dnaId, view, onDone, onCancel }: { dnaId: string; view: Dn
     setError(null);
     try {
       await api.reviewDna(dnaId, { rating, body: text.trim(), photoUrls: photos });
+      keepReviewPhotos(photos);
       toast(view.yours ? 'Review updated' : 'Thanks - your review is up');
       await onDone();
     } catch (err) {

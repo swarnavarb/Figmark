@@ -828,6 +828,8 @@ export interface RequestReview {
   stars: number;
   text: string;
   at: string;
+  /** Photos of what came, uploaded with the review (compressed in the browser). */
+  photoUrls?: string[];
 }
 
 /**

@@ -3213,7 +3213,7 @@ export interface StorePageView {
     level: ServiceLevel;
     reviews: StoreReviewRow[];
   };
-  viewer: { following: boolean; rights: StoreRight[]; review?: { stars: number; text: string } | null } | null;
+  viewer: { following: boolean; rights: StoreRight[]; review?: { stars: number; text: string; photoUrls?: string[] } | null } | null;
 }
 
 /** A rating on a forwarder's or studio's page: from a finished job (verified), or left on the page. */
@@ -3227,6 +3227,8 @@ export interface StoreReviewRow {
   /** On a verified one, how much was ordered - "Ordered 14 kg of goods" - and nothing more. */
   tag: string | null;
   mine?: boolean;
+  /** Photos the reviewer added; absent when none. */
+  photoUrls?: string[];
 }
 
 export interface TeamRow { userId: string; name: string; tag: string | null }
@@ -3899,8 +3901,8 @@ export const api = {
     post<{ message: ChannelMessage; post: { channelId: string; id: string } | null }>(`/service-store/${kind}/${encodeURIComponent(ownerId)}/channel`, body),
   deleteStoreChannel: (kind: StoreKind, ownerId: string, id: string) =>
     post<{ ok: true }>(`/service-store/${kind}/${encodeURIComponent(ownerId)}/channel/${encodeURIComponent(id)}/delete`),
-  rateStore: (kind: StoreKind, ownerId: string, body: { stars: number; text: string }) =>
-    post<{ review: { stars: number; text: string }; updated: boolean }>(`/service-store/${kind}/${ownerId}/reviews`, body),
+  rateStore: (kind: StoreKind, ownerId: string, body: { stars: number; text: string; photoUrls?: string[] }) =>
+    post<{ review: { stars: number; text: string; photoUrls?: string[] }; updated: boolean }>(`/service-store/${kind}/${ownerId}/reviews`, body),
   followStore: (kind: StoreKind, ownerId: string, follow: boolean) =>
     post<{ following: boolean; followers: number }>(`/service-store/${kind}/${encodeURIComponent(ownerId)}/follow`, { follow }),
   crewLot: (sellerId: string, lotId: string, role?: string) =>
@@ -4036,7 +4038,10 @@ export const api = {
    * Quiet on purpose: the server refuses anything that is not a draft of yours,
    * and a failure only leaves the photo for the operator's scan.
    */
-  discardPhoto: (url: string) => post<{ discarded: boolean }>('/uploads/discard', { url }).catch(() => null),
+  /** `leaving`: the page is closing, so the request must outlive it. */
+  discardPhoto: (url: string, leaving = false) => request<{ discarded: boolean }>('/uploads/discard', {
+    method: 'POST', body: JSON.stringify({ url }), ...(leaving ? { keepalive: true } : {}),
+  }).catch(() => null),
   /** The card for a Figmark link inside a post - the same one a chat app shows. */
   linkPreview: (path: string) => request<LinkPreview>(`/link-preview?u=${encodeURIComponent(path)}`),
   /** File one order into a lot - an existing one, or one opened here. */

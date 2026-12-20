@@ -17,7 +17,7 @@
 .pendrev__stars { display: inline-flex; gap: 2px; }
 .pendrev__stars button { padding: 2px; border: 0; background: none; color: var(--text-faint); cursor: pointer; line-height: 1; font-size: var(--t-xl); }
 .pendrev__stars button.is-on { color: var(--warn); }
-.pendrev__more { color: var(--accent-text); font-size: var(--t-xs); text-decoration: none; }
+.pendrev__photos { display: grid; }
 .pendrev__error { margin: 0; color: var(--danger-text); font-size: var(--t-xs); }
 .pendrev__words { display: grid; gap: 4px; }
 .pendrev__words textarea { width: 100%; resize: vertical; min-height: 56px; font: inherit; font-size: var(--t-sm); }
