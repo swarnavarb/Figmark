@@ -14534,6 +14534,9 @@ await check('forwarders send no payment links: a per-kg quote in chat, accepted 
   assert.equal(parcel.rate.volumetric.divisor, 6000, 'the quote\'s volumetric rule');
   assert.equal(parcel.feeTerms.perKgMinor > 0, true, 'Figmark earns per kg');
   assert.match(parcel.history[0].note, /custom quote QT-.*₹420\/kg · min 5 kg · volumetric ÷6000/);
+  const { billQuote } = await import(new URL('../api/dist/shared/service-work.js', import.meta.url));
+  assert.equal(parcel.quoteNumber, sent.jsonBody.quote.number, 'the parcel keeps the quote number');
+  assert.deepEqual(billQuote(parcel), { number: sent.jsonBody.quote.number, ratePerKgMinor: 42000, minChargeKg: 5, volumetricDivisor: 6000 }, 'its bill carries the quoted terms');
 });
 
 await check('routes are found by country, and filters narrow them', async () => {
