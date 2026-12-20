@@ -3197,6 +3197,8 @@ export interface QuoteRow {
 
 export interface QuoteView extends QuoteRow {
   side: 'store' | 'customer';
+  /** Priced and waiting for the customer to accept or reject it. */
+  open?: boolean;
   sendTo: StoreWarehouse[];
   store: { name: string; slug: string; accent: string | null; logoUrl: string | null };
 }
@@ -3802,9 +3804,15 @@ export const api = {
   serviceQuote: (kind: StoreKind, ownerId: string, id: string) =>
     send<QuoteView>(`/service-quotes/${kind}/${encodeURIComponent(ownerId)}/${encodeURIComponent(id)}`),
   actOnQuote: (kind: StoreKind, ownerId: string, id: string, body: {
-    action: 'offer' | 'decline' | 'withdraw'; ratePerKgMinor?: number; minChargeKg?: number; transitDaysMin?: number; transitDaysMax?: number;
+    action: 'offer' | 'decline' | 'withdraw' | 'accept' | 'reject'; ratePerKgMinor?: number; minChargeKg?: number; volumetricDivisor?: number | null; transitDaysMin?: number; transitDaysMax?: number;
     batteries?: 'all' | 'in_device' | 'none'; note?: string; expiresAt?: string; warehouses?: StoreWarehouse[];
   }) => post<QuoteView & { deleted?: boolean }>(`/service-quotes/${kind}/${encodeURIComponent(ownerId)}/${encodeURIComponent(id)}/act`, body),
+  /** A forwarder's custom quote for someone they are chatting with: it lands there as a card. */
+  sendQuote: (ownerId: string, body: {
+    customer: string; laneId?: string | null; originCountry?: string; destinationCountry?: string; mode?: string; what: string; weightKg?: number | null;
+    ratePerKgMinor: number; minChargeKg: number; volumetricDivisor?: number | null; transitDaysMin?: number; transitDaysMax?: number;
+    batteries?: 'all' | 'in_device' | 'none'; note?: string; expiresAt: string;
+  }) => post<QuoteView & { sentInChat: boolean }>(`/service-store/forwarder/${encodeURIComponent(ownerId)}/quotes/send`, body),
   serviceRequest: (kind: StoreKind, ownerId: string, id: string) =>
     send<RequestView & { store: { name: string; slug: string; accent: string | null; logoUrl: string | null }; team: TeamRow[] }>(
       `/service-requests/${kind}/${encodeURIComponent(ownerId)}/${encodeURIComponent(id)}`),

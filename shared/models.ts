@@ -3985,6 +3985,8 @@ export interface Message extends BaseDocument {
    * link for this person, never typed by the sender.
    */
   payLink?: MessagePayLink | null;
+  /** A forwarder's custom quote, sent in the chat. Figmark-written, like `link`. */
+  quote?: MessageQuote | null;
   /** An item this message is about, so both sides know which one. */
   item?: MessageItem | null;
   /** The message this one answers, as a snapshot so the quote survives. */
@@ -4013,6 +4015,22 @@ export interface MessageAddressChange {
   /** The offers that depend on the items shipping together. */
   offers: string[];
   state?: 'pending' | 'accepted' | 'declined' | 'gone';
+}
+
+/** A forwarder's per-kg custom quote, as its card in a chat. The live status is read from the quote. */
+export interface MessageQuote {
+  ownerId: string;
+  quoteId: string;
+  number: string;
+  storeName: string;
+  route: string;
+  ratePerKgMinor: number;
+  minChargeKg: number;
+  volumetricDivisor: number | null;
+  transitDaysMin: number;
+  transitDaysMax: number;
+  note: string;
+  expiresAt: string;
 }
 
 export interface MessagePayLink {

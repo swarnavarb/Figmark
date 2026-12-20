@@ -14103,7 +14103,7 @@ await check('a buyer shows off what arrived in the shop\'s channel, without a ra
 /* ── shops by what they are about ──────────────────────────────────────── */
 const {
   submitRequestRoute: submitServiceRequest, requestActRoute: actOnServiceRequest, assignedRequestsRoute: assignedRequests,
-  askQuoteRoute: askQuote, quoteActRoute: actOnQuote, myQuotesRoute: myQuotes, storeQuotesRoute: storeQuotes, sweepExpiredQuotes,
+  askQuoteRoute: askQuote, quoteActRoute: actOnQuote, sendQuoteRoute: sendQuote, paymentLinkRoute: paymentLink, myQuotesRoute: myQuotes, storeQuotesRoute: storeQuotes, sweepExpiredQuotes,
   myRequestsRoute: myServiceRequests, parcelLotsRoute, parcelLotsChangeRoute, sweepShippedParcels,
 } = await import(new URL('service-work-routes.js', fns));
 const {
@@ -14468,7 +14468,17 @@ await check('custom quotes: asked, priced with an expiry of at most three months
   }), ctx);
   assert.equal(priced.status, 200, JSON.stringify(priced.jsonBody));
   assert.ok(Date.parse(priced.jsonBody.quote.expiresAt) <= Date.now() + 90 * 86_400_000 + 60_000, 'capped at three months');
-  assert.equal(priced.jsonBody.usable, true);
+  assert.equal(priced.jsonBody.usable, false, 'not shippable until the customer accepts');
+  assert.equal(priced.jsonBody.open, true);
+  assert.equal((await submitServiceRequest(req({
+    headers: buyer.headers, params: { kind: 'forwarder', ownerId: 'usr_fwd_lotus' }, body: { quoteId: quote.id, answers: lotusAnswers(page.form) },
+  }), ctx)).status, 409, 'cannot ship on a quote not yet accepted');
+  assert.equal((await actOnQuote(req({ headers: lotusTeam, params: at, body: { action: 'accept' } }), ctx)).status, 403, 'only the customer accepts');
+  const accepted = await actOnQuote(req({ headers: buyer.headers, params: at, body: { action: 'accept' } }), ctx);
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.jsonBody));
+  assert.equal(accepted.jsonBody.quote.status, 'accepted');
+  assert.equal(accepted.jsonBody.usable, true);
+  assert.equal((await actOnQuote(req({ headers: buyer.headers, params: at, body: { action: 'reject' } }), ctx)).status, 409, 'answered once');
   assert.ok((await storeQuotes(req({ headers: lotusTeam, params: { kind: 'forwarder', ownerId: 'usr_fwd_lotus' } }), ctx)).jsonBody.quotes.some((row) => row.quote.id === quote.id));
 
   const booked = await submitServiceRequest(req({
@@ -14491,6 +14501,39 @@ await check('custom quotes: asked, priced with an expiry of at most three months
   }), ctx)).status, 404);
   const parcel = await repository.getServiceWork('forwarder:usr_fwd_lotus', booked.jsonBody.request.id);
   assert.ok(parcel, 'a parcel already booked on it stays');
+});
+
+await check('forwarders send no payment links: a per-kg quote in chat, accepted or rejected there, then shipped on like any parcel', async () => {
+  resetRateLimits();
+  const buyer = await newMember('Chat Quote Tester', 'chatquote.tester@figmark.example', '+919000078991');
+  const handle = (await (await getRepository()).getUserById(buyer.id)).username;
+  const store = { kind: 'forwarder', ownerId: 'usr_fwd_lotus' };
+  const link = await paymentLink(req({ headers: lotusTeam, params: store, body: { title: 'Sea freight', amountMinor: 820000, customer: handle } }), ctx);
+  assert.equal(link.status, 403, 'no payment links for forwarders');
+  const expiresAt = new Date(Date.now() + 30 * 86_400_000).toISOString();
+  const bad = await sendQuote(req({ headers: lotusTeam, params: store, body: { customer: handle, originCountry: 'China', destinationCountry: 'India', mode: 'sea', what: 'Statues', ratePerKgMinor: 45000, minChargeKg: 5, volumetricDivisor: 50, expiresAt } }), ctx);
+  assert.equal(bad.status, 400, 'a silly divisor is refused');
+  const sent = await sendQuote(req({ headers: lotusTeam, params: store, body: { customer: handle, originCountry: 'China', destinationCountry: 'India', mode: 'sea', what: '3 statue boxes', ratePerKgMinor: 45000, minChargeKg: 5, volumetricDivisor: 5000, transitDaysMin: 20, transitDaysMax: 30, expiresAt } }), ctx);
+  assert.equal(sent.status, 201, JSON.stringify(sent.jsonBody));
+  assert.equal(sent.jsonBody.sentInChat, true, 'it lands in the chat');
+  assert.equal(sent.jsonBody.quote.status, 'quoted');
+  assert.equal(sent.jsonBody.quote.offer.volumetric.divisor, 5000);
+  const at = { ...store, id: sent.jsonBody.quote.id };
+  const rejected = await actOnQuote(req({ headers: buyer.headers, params: at, body: { action: 'reject' } }), ctx);
+  assert.equal(rejected.jsonBody.quote.status, 'rejected');
+  // Priced again, then accepted.
+  const again = await actOnQuote(req({ headers: lotusTeam, params: at, body: { action: 'offer', ratePerKgMinor: 42000, minChargeKg: 5, volumetricDivisor: 6000, expiresAt } }), ctx);
+  assert.equal(again.jsonBody.quote.status, 'quoted');
+  assert.equal((await actOnQuote(req({ headers: buyer.headers, params: at, body: { action: 'accept' } }), ctx)).jsonBody.usable, true);
+  const page = (await storePage(req({ params: { kind: 'forwarder', slug: 'lotus-freight' } }), ctx)).jsonBody.store;
+  const booked = await submitServiceRequest(req({ headers: buyer.headers, params: store, body: { quoteId: at.id, answers: lotusAnswers(page.form) } }), ctx);
+  assert.equal(booked.status, 201, JSON.stringify(booked.jsonBody));
+  const parcel = booked.jsonBody.request;
+  assert.equal(parcel.billing, 'arrival', 'weighed and billed like any parcel');
+  assert.equal(parcel.rate.ratePerKgMinor, 42000);
+  assert.equal(parcel.rate.volumetric.divisor, 6000, 'the quote\'s volumetric rule');
+  assert.equal(parcel.feeTerms.perKgMinor > 0, true, 'Figmark earns per kg');
+  assert.match(parcel.history[0].note, /custom quote QT-.*₹420\/kg · min 5 kg · volumetric ÷6000/);
 });
 
 await check('routes are found by country, and filters narrow them', async () => {

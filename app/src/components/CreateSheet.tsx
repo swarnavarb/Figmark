@@ -64,7 +64,9 @@ function serviceActions(store: ServiceStoreRole): { label: string; actions: Acti
     {
       label: 'Work',
       actions: [
-        { id: 'vlink', emoji: '🔗', title: 'Payment link', line: 'A price for a custom job, sent as a link.', to: () => `${desk}?tab=requests&link=1`, hue: 'lime' },
+        forwarder
+          ? { id: 'vlink', emoji: '✈️', title: 'Custom quote', line: 'A per-kg price, sent in a chat.', to: () => `${desk}?tab=quotes`, hue: 'lime' }
+          : { id: 'vlink', emoji: '🔗', title: 'Payment link', line: 'A price for a custom job, sent as a link.', to: () => `${desk}?tab=requests&link=1`, hue: 'lime' },
         { id: 'vedit', emoji: forwarder ? '🗺️' : '🖌️', title: forwarder ? 'Routes & prices' : 'Menu & prices', line: 'Change what you offer and charge.', to: () => `${desk}?tab=store`, hue: 'blue' },
         { id: 'vinsights', emoji: '📈', title: 'Insights', line: 'Customers, routes and trends.', to: () => `${desk}?tab=insights`, hue: 'gold' },
       ],

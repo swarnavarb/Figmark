@@ -79,7 +79,7 @@ function BandsEditor({ label, bands, onChange }: { label: string; bands: FeeBand
 }
 
 /** What a seller would pay at a couple of prices, as the draft stands. */
-function FeeExample({ terms, gst, amounts }: { terms: Pick<FeeTerms, 'kind' | 'feeBands'>; gst: Pricing['gst']; amounts: number[] }) {
+function FeeExample({ terms, gst, amounts, kgs = [] }: { terms: Pick<FeeTerms, 'kind' | 'feeBands' | 'perKgMinor'>; gst: Pricing['gst']; amounts: number[]; kgs?: number[] }) {
   const full: FeeTerms = { ...terms, discountBp: 0, gst: gst.enabled && gst.applyTo.platform ? { rateBp: gst.rateBp, mode: gst.mode } : null, at: '' };
   return (
     <div className="feegrid__eg">
@@ -87,6 +87,7 @@ function FeeExample({ terms, gst, amounts }: { terms: Pick<FeeTerms, 'kind' | 'f
         const fee = platformFee(full, { amountMinor: amount });
         return <span key={amount}>On {formatMoney(amount)}: <b>{formatMoney(fee.totalMinor)}</b> · seller keeps {formatMoney(amount - fee.totalMinor)}</span>;
       })}
+      {kgs.map((kg) => <span key={kg}>A {kg} kg parcel: <b>{formatMoney(platformFee(full, { amountMinor: 0, kg }).totalMinor)}</b> to Figmark</span>)}
     </div>
   );
 }
@@ -143,15 +144,13 @@ export function PricingView() {
             <FeeExample terms={{ kind: 'shop', feeBands: draft.fees.shop }} gst={draft.gst} amounts={[30_000, 2_50_000]} />
           </section>
           <section className="feegrid__col">
-            <header><span className="feegrid__tag">FF</span><h3>Freight forwarders</h3><p>Weighed parcels pay per kg; jobs priced as a whole - payment links and quotes - pay by price.</p></header>
+            <header><span className="feegrid__tag">FF</span><h3>Freight forwarders</h3><p>Every parcel pays per chargeable kg - on listed routes and on custom quotes sent in chat alike.</p></header>
             <label className="field">
-              <span>Weighed parcels - ₹ per chargeable kg</span>
+              <span>₹ per chargeable kg</span>
               <input type="number" inputMode="decimal" step="0.01" value={rupees(draft.fees.forwarderPerKgMinor)}
                 onChange={(e) => change({ fees: { ...draft.fees, forwarderPerKgMinor: toMinor(e.target.value) } })} />
             </label>
-            <BandsEditor label="Payment links & quotes - fee by price" bands={draft.fees.forwarderFlat}
-              onChange={(bands) => change({ fees: { ...draft.fees, forwarderFlat: bands } })} />
-            <FeeExample terms={{ kind: 'forwarder', feeBands: draft.fees.forwarderFlat }} gst={draft.gst} amounts={[8_20_000]} />
+            <FeeExample terms={{ kind: 'forwarder', perKgMinor: draft.fees.forwarderPerKgMinor }} gst={draft.gst} amounts={[]} kgs={[5, 20]} />
           </section>
           <section className="feegrid__col">
             <header><span className="feegrid__tag">Art</span><h3>Artists</h3><p>Portfolio pieces sold and custom commissions paid by link.</p></header>
