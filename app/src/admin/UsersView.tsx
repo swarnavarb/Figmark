@@ -319,7 +319,7 @@ function UserDetail({ id, onClose }: { id: string; onClose: () => void }) {
         items={data.reviews.map((review) => ({
           id: review.id,
           label: `${review.rating}★ ${review.body || '(no text)'}`,
-          meta: review.revealed ? formatDate(review.createdAt) : 'hidden — not yet revealed',
+          meta: review.revealed ? formatDate(review.createdAt) : 'hidden — held in a dispute',
           ownerId: review.subjectId,
         }))}
         onDelete={(item) =>

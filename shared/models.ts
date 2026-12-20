@@ -2824,7 +2824,7 @@ export interface Review extends BaseDocument {
   direction: ReviewDirection;
   rating: number;
   body: string;
-  /** Hidden until both sides submit or the reveal window expires. */
+  /** Legacy: reviews used to be blind. Every review now shows once written (see `reviewRevealed`). */
   revealed: boolean;
   revealAt: string;
   /**

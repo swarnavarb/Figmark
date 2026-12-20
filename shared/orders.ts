@@ -415,17 +415,18 @@ export function isOpenUnpaid(
   return owedMinor(order) > 0;
 }
 
-/** A review is revealed once both sides have written, or the window has passed. */
+/**
+ * Whether a review can be read. A review shows the moment it is written - no
+ * side waits on the other, including reviews written under the old blind rule
+ * (`revealed: false`). Only a dispute hold hides one.
+ */
 export function reviewRevealed(
-  review: Pick<Review, 'revealed' | 'revealAt'> & Partial<Pick<Review, 'heldFor'>>,
-  counterpartWrote: boolean,
-  now = new Date(),
+  review: Partial<Pick<Review, 'revealed' | 'revealAt' | 'heldFor'>>,
+  _counterpartWrote = false,
+  _now = new Date(),
 ): boolean {
   // Under dispute: hidden from everybody until the matter is sorted.
-  if (review.heldFor) return false;
-  if (review.revealed) return true;
-  if (counterpartWrote) return true;
-  return new Date(review.revealAt).getTime() <= now.getTime();
+  return !review.heldFor;
 }
 
 /**
