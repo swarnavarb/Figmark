@@ -11,3 +11,32 @@
   margin: 0; padding: var(--s3) 14px; border-radius: var(--r-md); background: var(--surface-2);
   font-size: var(--t-sm); line-height: 1.8; columns: 2; user-select: all;
 }
+
+/* Saves: Items and Shops, side by side, each with its count. */
+.savedtabs { max-width: 360px; }
+.savedtabs button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.savedtabs__count { font-size: var(--t-xs); opacity: 0.6; font-variant-numeric: tabular-nums; }
+.savedshops { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.savedshop {
+  display: flex; align-items: center; gap: var(--s2); padding: 10px 8px 10px 12px; min-width: 0;
+  border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--border);
+}
+.savedshop.is-gone { opacity: 0.55; }
+.savedshop__main { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s3); color: inherit; text-decoration: none; }
+.savedshop__face { width: 46px; height: 46px; flex: none; border-radius: 50%; object-fit: cover; background: var(--surface-2); }
+.savedshop__text { min-width: 0; display: grid; gap: 2px; }
+.savedshop__name { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.savedshop__name strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.savedshop__line { font-size: var(--t-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.savedshop__kind {
+  flex: none; padding: 1px 7px; border-radius: var(--r-pill); font-size: var(--t-2xs); font-weight: var(--w-semi);
+  background: var(--violet-soft); color: var(--violet-text);
+}
+.savedshop__kind--forwarder { background: rgba(34, 211, 238, 0.14); color: var(--aqua); }
+.savedshop__kind--artist { background: var(--pink-soft); color: var(--pink-text); }
+.savedshop__heart {
+  flex: none; width: 40px; height: 40px; display: grid; place-items: center; border: none; border-radius: 50%;
+  background: transparent; color: var(--pink-text); cursor: pointer;
+}
+.savedshop__heart:hover { background: var(--pink-soft); }
+.savedshop__heart:active { transform: scale(0.92); }

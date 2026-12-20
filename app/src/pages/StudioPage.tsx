@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { ServiceRecordCard } from '../components/ServiceRecord';
+import { SaveStoreButton } from '../components/SaveStore';
 import { Link, useNavigate } from 'react-router-dom';
 import { PIECE_SHELVES, PIECE_STATE_LABELS, fromPriceMinor, type PublicPiece } from '@shared/service-work';
 import { ApiRequestError, api, type StorePageView } from '../api';
@@ -98,6 +99,7 @@ export function StudioPage({ data, following, followers, onFollow, error, onRelo
                 {following ? <><Icon name="check" size={14} /> Following</> : <><Icon name="plus" size={14} /> Follow</>}
               </button>
             )}
+            {!isTeam && <SaveStoreButton kind="artist" ownerId={store.ownerId} />}
           </div>
           {!store.acceptingWork && <p className="atl-hero__closed">The commission queue is full right now — ready pieces can still be bought.</p>}
         </div>

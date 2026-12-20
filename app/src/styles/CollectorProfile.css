@@ -79,8 +79,6 @@
   background: linear-gradient(var(--surface), var(--surface)) padding-box,
     linear-gradient(135deg, var(--aqua), var(--violet) 55%, var(--pink)) border-box;
 }
-.pbtn--icon { flex: 0 0 42px; padding: 0; color: var(--text-dim); background: var(--surface-2); border-color: var(--border); }
-.pbtn--icon:hover { color: var(--text); }
 .pbio {
   position: relative; margin: 0 0 14px; padding: var(--s3) 14px var(--s3) 18px; border-radius: var(--r-md);
   background: linear-gradient(135deg, rgba(124, 58, 237, 0.12), rgba(236, 72, 153, 0.05) 60%, transparent), var(--surface);
