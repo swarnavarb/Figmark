@@ -3053,12 +3053,11 @@ await check('"Not received yet" tells the shop how long it has been and keeps th
   assert.ok(told, 'the seller is told');
   assert.match(told.body, /4 days since dispatch/);
 
-  // A few times, then a dispute is the way on.
+  // Twice, then a dispute is the way on.
   assert.equal((await notReceived(req({ headers: auth, params: { id: 'ord_nr_1' } }), ctx)).status, 200);
-  assert.equal((await notReceived(req({ headers: auth, params: { id: 'ord_nr_1' } }), ctx)).status, 200);
-  const fourth = await notReceived(req({ headers: auth, params: { id: 'ord_nr_1' } }), ctx);
-  assert.equal(fourth.status, 409);
-  assert.match(fourth.jsonBody.message, /raise a dispute/i);
+  const third = await notReceived(req({ headers: auth, params: { id: 'ord_nr_1' } }), ctx);
+  assert.equal(third.status, 409);
+  assert.match(third.jsonBody.message, /raise a dispute/i);
 
   const { sendClosingReminders } = await import(new URL('../delivery.js', fns));
   // The buyer's daily word that it closes soon: once, then not again the same day.
@@ -14378,19 +14377,43 @@ await check('a forwarder\'s lot: parcels ride together, arrive, are received and
   assert.equal((await act(one, buyer.headers, { action: 'complete' })).jsonBody.request.status, 'delivered');
   assert.equal(await sweepShippedParcels(await getRepository()), 0, 'too soon');
   const repository = await getRepository();
-  assert.equal((await act(two, lotusTeam, { action: 'deliver' })).status, 409, 'only the customer, or the week, closes a parcel');
-  // From the second day after dispatch the customer is asked once a day whether it came.
+  // The forwarder's "delivered" closes nothing: it asks the customer, and is on the tracking.
+  const said = await act(two, lotusTeam, { action: 'deliver' });
+  assert.equal(said.status, 200, JSON.stringify(said.jsonBody));
+  assert.equal(said.jsonBody.request.status, 'shipped', 'only the customer, or the clock, closes a parcel');
+  assert.ok(said.jsonBody.request.storeDeliveredAt);
+  assert.match(said.jsonBody.request.history.at(-1).note, /waiting for the customer/i);
+  assert.ok((await noticesFor(buyer.id)).some((row) => /did you get it\?/.test(row.title)), 'the customer is asked');
+  assert.equal((await act(two, lotusTeam, { action: 'deliver' })).status, 409, 'said once');
+  {
+    const row = await repository.getServiceWork('forwarder:usr_fwd_lotus', two);
+    row.receiptAskedAt = undefined;
+    await repository.saveServiceWork(row);
+  }
+  // From the third day after dispatch the customer is asked once a day whether it came.
   const asked = async () => (await noticesFor(buyer.id)).filter((row) => /reached you\?/.test(row.title)).length;
   const early = await repository.getServiceWork('forwarder:usr_fwd_lotus', two);
   early.tracking = { ...early.tracking, at: new Date(Date.now() - 3 * 86_400_000).toISOString() };
   await repository.saveServiceWork(early);
   const before = await asked();
-  assert.equal(await sweepShippedParcels(repository), 0, 'three days is not a week');
+  assert.equal(await sweepShippedParcels(repository), 0, 'three days is not ten');
   assert.equal(await asked(), before + 1, 'reminded on day three');
   await sweepShippedParcels(repository);
   assert.equal(await asked(), before + 1, 'once a day, not every run');
+  // "Not received yet": five more days each time, twice; then a dispute is the way on.
+  const ten = new Date(Date.now() - 11 * 86_400_000).toISOString();
+  const late = await repository.getServiceWork('forwarder:usr_fwd_lotus', two);
+  late.tracking = { ...late.tracking, at: ten };
+  await repository.saveServiceWork(late);
+  const nr = await act(two, buyer.headers, { action: 'not_received' });
+  assert.equal(nr.status, 200, JSON.stringify(nr.jsonBody));
+  assert.equal(nr.jsonBody.request.closeExtraDays, 5);
+  assert.match(nr.jsonBody.request.history.at(-1).note, /11 days since dispatch/);
+  assert.equal(await sweepShippedParcels(repository), 0, 'eleven days, but it was extended to fifteen');
+  assert.equal((await act(two, buyer.headers, { action: 'not_received' })).status, 200);
+  assert.equal((await act(two, buyer.headers, { action: 'not_received' })).status, 409, 'twice only');
   const waiting = await repository.getServiceWork('forwarder:usr_fwd_lotus', two);
-  waiting.tracking = { ...waiting.tracking, at: new Date(Date.now() - 8 * 86_400_000).toISOString() };
+  waiting.tracking = { ...waiting.tracking, at: new Date(Date.now() - 21 * 86_400_000).toISOString() };
   await repository.saveServiceWork(waiting);
   // A dispute about it holds the week's clock; once it is withdrawn the clock runs again.
   const parcelSubject = { type: 'parcel', id: two, parentId: 'forwarder:usr_fwd_lotus' };

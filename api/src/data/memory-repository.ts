@@ -1262,7 +1262,7 @@ export class MemoryRepository implements Repository {
   }
 
   async listOrdersAwaitingBuyerWord(): Promise<Order[]> {
-    return [...this.orders.values()].filter((order) => isPlaced(order) && order.status === 'delivered' && !order.receivedAt
+    return [...this.orders.values()].filter((order) => isPlaced(order) && (order.status === 'shipped' || order.status === 'delivered') && !order.receivedAt
       && (order.hold.state === 'held' || (order.hold.state === 'none' && !order.trustCountedAt)));
   }
 

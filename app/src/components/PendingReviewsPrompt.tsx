@@ -92,7 +92,7 @@ export function PendingReviewsPrompt() {
         <ul className="pendrev__list">
           {owed.pending.slice(0, 4).map((entry) => (
             <li key={entry.orderId}>
-              <Link to={`/order/${encodeURIComponent(entry.orderId)}`} onClick={close} className="pendrev__item">
+              <Link to={entry.link ?? `/order/${encodeURIComponent(entry.orderId)}`} onClick={close} className="pendrev__item">
                 <Thumb seed={entry.orderId} label={entry.itemName} className="pendrev__thumb"
                   photo={entry.photoUrl ? { url: entry.photoUrl, thumbUrl: entry.photoUrl } : null} />
                 <span className="pendrev__text">
@@ -105,7 +105,7 @@ export function PendingReviewsPrompt() {
           ))}
           {owed.toConfirm.slice(0, 3).map((entry) => (
             <li key={entry.orderId}>
-              <Link to={`/order/${encodeURIComponent(entry.orderId)}`} onClick={close} className="pendrev__item">
+              <Link to={entry.link ?? `/order/${encodeURIComponent(entry.orderId)}`} onClick={close} className="pendrev__item">
                 <span className="pendrev__text">
                   <b>{entry.itemName}</b>
                   <small>Delivered - tell the shop it arrived</small>
@@ -119,7 +119,7 @@ export function PendingReviewsPrompt() {
         <div className="pendrev__acts">
           <button type="button" className="btn btn--ghost" onClick={close}>Later</button>
           {first && (
-            <Link to={`/order/${encodeURIComponent(first.orderId)}`} className="btn" onClick={close}>Review now</Link>
+            <Link to={first.link ?? `/order/${encodeURIComponent(first.orderId)}`} className="btn" onClick={close}>Review now</Link>
           )}
         </div>
       </div>
