@@ -16,7 +16,7 @@ import { useShareSheet, type ShareSpec } from './ShareKit';
 import { Icon } from './Icon';
 import { StarRow } from './ListingBlocks';
 import { Glyph, LevelRing, ShowcaseModal, Sticker, StickerSheet, XpBar, type HonourPage } from './Quest';
-import { ReviewPhotoPicker, ReviewPhotoStrip } from './ReviewPhotos';
+import { ReviewPhotoPicker, ReviewPhotoStrip, keepReviewPhotos } from './ReviewPhotos';
 import { ReportButton } from './ReportButton';
 import { Avatar, ErrorNotice, Modal, PersonLink, Thumb, leadPhoto } from './ui';
 import '../styles/CollectorProfile.css';
@@ -581,6 +581,7 @@ function PageReviewForm({ subjectId, side, existing, onWritten }: {
     setError(null);
     try {
       await api.writePageReview(subjectId, { rating, body: body.trim(), side, photoUrls: photos });
+      keepReviewPhotos(photos);
       setOpen(false);
       setBody('');
       setPhotos([]);
