@@ -1,10 +1,10 @@
 import { countryFlag } from '@shared/countries';
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useId, useState, type CSSProperties, type ReactNode } from 'react';
 import type { ArtistOffering, FreightLane, InsurancePlan, PortfolioPiece, StoreStatus } from '@shared/models';
 import {
   FREIGHT_MODE_LABELS, STORE_STATUS_LABELS, laneQuoteMinor, minKgLabel, transitLabel, type FreightMode,
 } from '@shared/service-stores';
-import { formatMoney, fromMinor, gradientFor, initialsOf, toMinor } from '../format';
+import { formatMoney, fromMinor, initialsOf, toMinor } from '../format';
 import '../styles/StoreKit.css';
 
 /**
@@ -216,12 +216,158 @@ export function OfferingCard({ offering, onPick, picked }: { offering: ArtistOff
   ) : <div className="sk-offer">{inner}</div>;
 }
 
-/** A picture by URL, or for a seeded piece, the same generated square an item without a photo gets. */
+/** A picture by URL, or for a seeded demo piece, a canvas painted from its name. */
 export function Picture({ url, label, className }: { url: string; label: string; className: string }) {
   if (url.startsWith('seed:')) {
-    return <span className={className} style={{ background: gradientFor(url) }}><span className="sk-pic__ini">{initialsOf(label)}</span></span>;
+    return <span className={className} role="img" aria-label={label}><ArtCanvas seed={url} /></span>;
   }
-  return <span className={className}><img src={url} alt={label} loading="lazy" /></span>;
+  return <span className={className}><img src={url} alt={label} loading="lazy" decoding="async" /></span>;
+}
+
+/* ── Demo artwork ────────────────────────────────────────────────────── */
+
+const PALETTES = [
+  ['#1b1029', '#5b1e4b', '#e0475b', '#ff9f5a', '#ffe3b3'],
+  ['#071d2b', '#0e4d64', '#1ea5a5', '#8fe3cf', '#f4f1de'],
+  ['#1a1033', '#46237a', '#a14ee0', '#f08cd1', '#ffe0f3'],
+  ['#14110f', '#3b2f2f', '#b08d57', '#e9c46a', '#fff1d0'],
+  ['#0b1f16', '#1f4d3a', '#3f9b6b', '#b5e48c', '#f1faee'],
+  ['#120a0a', '#4a0d0d', '#b3202a', '#f25c54', '#f7d6bf'],
+] as const;
+const SHAPES: readonly [number, number][] = [[400, 500], [400, 400], [400, 560], [480, 360], [400, 520]];
+
+function seeded(seed: string) {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i += 1) { h ^= seed.charCodeAt(i); h = Math.imul(h, 16777619); }
+  let t = h >>> 0;
+  return () => {
+    t = (t + 0x6d2b79f5) >>> 0;
+    let r = Math.imul(t ^ (t >>> 15), 1 | t);
+    r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Width over height of a demo canvas, so a gallery can lay it out before it paints. */
+export function artAspect(seed: string): number {
+  const rand = seeded(seed);
+  rand(); rand();
+  const [w, h] = SHAPES[Math.floor(rand() * SHAPES.length)]!;
+  return w / h;
+}
+
+/**
+ * A painting made up from a seed: the same seed always paints the same
+ * picture. Demo studios have no photos, and a gallery of initials on flat
+ * gradients sells nothing - this gives each demo piece a canvas of its own.
+ */
+export function ArtCanvas({ seed }: { seed: string }) {
+  const id = useId().replace(/:/g, '');
+  const rand = seeded(seed);
+  const p = PALETTES[Math.floor(rand() * PALETTES.length)]!;
+  const motif = Math.floor(rand() * 5);
+  const [w, h] = SHAPES[Math.floor(rand() * SHAPES.length)]!;
+  const r = (min: number, max: number) => min + rand() * (max - min);
+  const wave = (y: number, amp: number) => {
+    let d = `M0 ${y}`;
+    for (let x = 0; x <= w; x += w / 4) d += ` Q${x + w / 8} ${y + r(-amp, amp)} ${x + w / 4} ${y + r(-amp / 2, amp / 2)}`;
+    return `${d} L${w} ${h} L0 ${h} Z`;
+  };
+  let art: ReactNode;
+  if (motif === 0) {
+    // Sun over layered hills.
+    const sx = r(w * 0.3, w * 0.7);
+    const sy = r(h * 0.25, h * 0.4);
+    art = (
+      <>
+        <rect width={w} height={h} fill={`url(#${id}sky)`} />
+        <circle cx={sx} cy={sy} r={w * 0.32} fill={p[4]} opacity="0.18" filter={`url(#${id}blur)`} />
+        <circle cx={sx} cy={sy} r={w * 0.16} fill={p[4]} />
+        <circle cx={sx} cy={sy} r={w * 0.16} fill={`url(#${id}sun)`} />
+        {[0.55, 0.66, 0.78, 0.9].map((y, i) => <path key={y} d={wave(h * y, 40 - i * 6)} fill={p[Math.max(0, 2 - i)]} opacity={0.55 + i * 0.15} />)}
+      </>
+    );
+  } else if (motif === 1) {
+    // A bust in rim light, under a halo.
+    const cx = w / 2 + r(-20, 20);
+    art = (
+      <>
+        <rect width={w} height={h} fill={p[0]} />
+        <circle cx={cx + r(-60, 60)} cy={h * 0.3} r={w * 0.45} fill={p[2]} opacity="0.35" filter={`url(#${id}blur)`} />
+        <circle cx={cx} cy={h * 0.36} r={w * 0.24} fill="none" stroke={p[4]} strokeWidth="2" opacity="0.6" />
+        <circle cx={cx} cy={h * 0.36} r={w * 0.3} fill="none" stroke={p[3]} strokeWidth="1" opacity="0.35" strokeDasharray="2 8" />
+        <path d={`M${cx - w * 0.36} ${h} C${cx - w * 0.34} ${h * 0.7}, ${cx - w * 0.16} ${h * 0.62}, ${cx} ${h * 0.62} C${cx + w * 0.16} ${h * 0.62}, ${cx + w * 0.34} ${h * 0.7}, ${cx + w * 0.36} ${h} Z`} fill={`url(#${id}body)`} />
+        <ellipse cx={cx} cy={h * 0.42} rx={w * 0.12} ry={w * 0.15} fill={`url(#${id}body)`} />
+        <path d={`M${cx + w * 0.1} ${h * 0.34} q${w * 0.04} ${h * 0.08} 0 ${h * 0.16}`} stroke={p[4]} strokeWidth="3" fill="none" strokeLinecap="round" opacity="0.85" />
+        <path d={`M${cx + w * 0.2} ${h * 0.7} q${w * 0.12} ${h * 0.1} ${w * 0.15} ${h * 0.3}`} stroke={p[3]} strokeWidth="3" fill="none" strokeLinecap="round" opacity="0.7" />
+      </>
+    );
+  } else if (motif === 2) {
+    // Thick brush strokes on raw canvas.
+    art = (
+      <>
+        <rect width={w} height={h} fill={p[4]} />
+        {[0, 1, 2, 3].map((i) => (
+          <path key={i} d={`M${r(-40, w * 0.2)} ${r(h * 0.1, h * 0.9)} C${r(0, w)} ${r(0, h)}, ${r(0, w)} ${r(0, h)}, ${r(w * 0.8, w + 40)} ${r(h * 0.1, h * 0.9)}`}
+            stroke={p[i % 4]} strokeWidth={r(26, 70)} strokeLinecap="round" fill="none" opacity={0.85} />
+        ))}
+        {Array.from({ length: 18 }, (_, i) => <circle key={i} cx={r(0, w)} cy={r(0, h)} r={r(1.5, 6)} fill={p[Math.floor(r(0, 4))]} opacity="0.8" />)}
+      </>
+    );
+  } else if (motif === 3) {
+    // Crystal facets, like a weathered mecha plate.
+    const pts = Array.from({ length: 9 }, () => [r(0, w), r(0, h)] as const);
+    art = (
+      <>
+        <rect width={w} height={h} fill={`url(#${id}sky)`} />
+        {pts.map(([x, y], i) => {
+          const [x2, y2] = pts[(i + 1) % pts.length]!;
+          const [x3, y3] = pts[(i + 3) % pts.length]!;
+          return <path key={i} d={`M${x} ${y} L${x2} ${y2} L${x3} ${y3} Z`} fill={p[1 + (i % 4)]} opacity={0.22 + (i % 3) * 0.14} stroke={p[4]} strokeOpacity="0.35" strokeWidth="1" />;
+        })}
+        <circle cx={r(w * 0.2, w * 0.8)} cy={r(h * 0.2, h * 0.6)} r={w * 0.06} fill={p[3]} filter={`url(#${id}blur)`} />
+      </>
+    );
+  } else {
+    // Ruined arches under a moon.
+    const n = 3 + Math.floor(rand() * 2);
+    art = (
+      <>
+        <rect width={w} height={h} fill={`url(#${id}sky)`} />
+        <circle cx={r(w * 0.2, w * 0.8)} cy={h * 0.2} r={w * 0.09} fill={p[4]} opacity="0.9" />
+        <circle cx={w / 2} cy={h * 0.2} r={w * 0.4} fill={p[3]} opacity="0.12" filter={`url(#${id}blur)`} />
+        {Array.from({ length: n }, (_, i) => {
+          const aw = w / n;
+          const x = i * aw;
+          const top = h * r(0.38, 0.55);
+          return <path key={i} d={`M${x + aw * 0.12} ${h} L${x + aw * 0.12} ${top + aw * 0.38} A${aw * 0.38} ${aw * 0.38} 0 0 1 ${x + aw * 0.88} ${top + aw * 0.38} L${x + aw * 0.88} ${h} L${x + aw * 0.72} ${h} L${x + aw * 0.72} ${top + aw * 0.42} A${aw * 0.22} ${aw * 0.22} 0 0 0 ${x + aw * 0.28} ${top + aw * 0.42} L${x + aw * 0.28} ${h} Z`} fill={p[1]} stroke={p[3]} strokeOpacity="0.4" />;
+        })}
+        <path d={wave(h * 0.9, 12)} fill={p[0]} />
+      </>
+    );
+  }
+  return (
+    <svg className="sk-art" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <linearGradient id={`${id}sky`} x1="0" y1="0" x2="0.3" y2="1">
+          <stop offset="0" stopColor={p[1]} /><stop offset="0.6" stopColor={p[2]} /><stop offset="1" stopColor={p[3]} />
+        </linearGradient>
+        <radialGradient id={`${id}sun`} cx="0.35" cy="0.35" r="0.7">
+          <stop offset="0" stopColor="#fff" stopOpacity="0.6" /><stop offset="1" stopColor={p[3]} stopOpacity="0.4" />
+        </radialGradient>
+        <linearGradient id={`${id}body`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor={p[2]} /><stop offset="1" stopColor={p[1]} />
+        </linearGradient>
+        <filter id={`${id}blur`} x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="28" /></filter>
+        <filter id={`${id}grain`}>
+          <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch" />
+          <feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.5 0" />
+        </filter>
+      </defs>
+      {art}
+      <rect width={w} height={h} filter={`url(#${id}grain)`} opacity="0.35" />
+    </svg>
+  );
 }
 
 export function PortfolioGrid({ pieces, strip = false }: { pieces: PortfolioPiece[]; strip?: boolean }) {

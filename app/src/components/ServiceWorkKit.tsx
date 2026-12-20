@@ -7,7 +7,7 @@ import type { BatteryContent, FreightLane, InfoRow, PriceOption, ServiceFormFiel
 import { COUNTRY_CHOICES, countryFlag } from '@shared/countries';
 import type { StoreKind } from '@shared/service-stores';
 import {
-  ACTION_LABELS, BASIS_LABELS, CHANNEL_MAX_CHARS, addressComplete, addressLine, answerText, billFor, deliveryOf, emptyAddress, flowOf,
+  BASIS_LABELS, CHANNEL_MAX_CHARS, actionLabelsFor, shipsHome, addressComplete, addressLine, answerText, billFor, deliveryOf, emptyAddress, flowOf,
   needsDelivery, statusLabel, PARCEL_REMIND_AFTER_DAYS, parcelClosesAt,
   type AddressValue, type AnswerValue, type Answers, type ChannelMessage, type Dimensions, type Estimate, type ItemRow,
   type CustomQuote, type RequestAction, type RequestBill, type RequestPayment, type ServiceRequest, type Standing,
@@ -19,7 +19,7 @@ import { useSession } from '../session';
 import { formatMoney, timeAgo } from '../format';
 import { EmptyState, ErrorNotice, Icon, Modal } from './ui';
 import { Spinner } from './Spinner';
-import { MoneyInput } from './StoreKit';
+import { MoneyInput, Picture } from './StoreKit';
 import { markSeen } from './channelSeen';
 import { Lightbox } from './SocialPost';
 import { defaultAddress, type AddressInput as SavedAddressInput, type ShippingAddress } from '@shared/shipping';
@@ -356,7 +356,8 @@ export function awbOf(request: Pick<ServiceRequest, 'inbound' | 'fields' | 'answ
 }
 
 /** What the money line says: the bill once weighed, the quote once given, the estimate before either. */
-export function priceWord(request: Pick<ServiceRequest, 'billing' | 'bill' | 'quoteMinor'>): string {
+export function priceWord(request: Pick<ServiceRequest, 'billing' | 'bill' | 'quoteMinor'> & Partial<Pick<ServiceRequest, 'work'>>): string {
+  if (request.work) return 'Price';
   if (request.billing === 'arrival') return request.bill ? 'Bill' : 'Estimate';
   return request.quoteMinor !== null ? 'Quote' : 'Estimate';
 }
@@ -532,6 +533,11 @@ export function BillCard({ bill }: { bill: RequestBill }) {
   );
 }
 
+/** An artwork's picture: a photo, or the generated canvas a seeded piece gets. */
+export function PieceThumb({ url, label }: { url: string; label: string }) {
+  return <Picture url={url} label={label} className="svk-art" />;
+}
+
 /** One request as a row in a list, opening wherever `to` says. */
 export function RequestRowCard({ request, due, to, side, actions, lotName }: {
   request: ServiceRequest; due: number; to?: string; side: 'store' | 'customer'; actions: RequestAction[]; lotName?: string | null;
@@ -539,6 +545,7 @@ export function RequestRowCard({ request, due, to, side, actions, lotName }: {
   const body = (
     <>
       <span className="svk-row__top">
+        {request.piece && <span className="svk-row__art" aria-hidden="true"><PieceThumb url={request.piece.url} label={request.piece.title} /></span>}
         <span className="svk-row__title">
           {/* A packing desk looks for whose parcel it is; the customer looks for where it is going. */}
           <b>{side === 'store' && request.kind === 'forwarder' && request.origin !== 'link' ? request.customerName : request.origin === 'link' ? request.title : request.subject?.label ?? request.title}</b>
@@ -564,7 +571,7 @@ export function RequestRowCard({ request, due, to, side, actions, lotName }: {
         {side === 'customer' && actions.includes('address') && needsDelivery(request) && <span className="svk-row__ping">Add delivery address</span>}
         {actions.length > 0 && side === 'store' && !request.payment?.confirmedAt && request.status === 'submitted' && <span className="svk-row__ping">Needs a quote</span>}
         {request.review && <Stars value={request.review.stars} size={12} />}
-        {side === 'store' && request.billing === 'arrival' && request.kind === 'forwarder' && needsDelivery(request) && !['delivered', 'cancelled', 'declined'].includes(request.status) && <span className="svk-row__noaddr"><Icon name="home" size={12} /> No address yet</span>}
+        {side === 'store' && shipsHome(request) && needsDelivery(request) && !['delivered', 'cancelled', 'declined'].includes(request.status) && <span className="svk-row__noaddr"><Icon name="home" size={12} /> No address yet</span>}
       </span>
     </>
   );
@@ -604,7 +611,7 @@ export function RequestActions({ view, team, onChanged }: {
   const [stars, setStars] = useState(0);
   const [review, setReview] = useState('');
   // Where it is delivered: the buyer may add or change it until they pay, and paying asks for it if missing.
-  const delivery = request.kind === 'forwarder' && request.billing === 'arrival' ? deliveryOf(request) : null;
+  const delivery = shipsHome(request) ? deliveryOf(request) : null;
   const missingAddress = side === 'customer' && needsDelivery(request);
   const [address, setAddress] = useState<AddressValue | null>(() => delivery);
   const [editingAddress, setEditingAddress] = useState(false);
@@ -617,7 +624,7 @@ export function RequestActions({ view, team, onChanged }: {
   const [adding, setAdding] = useState(false);
   const [addBusy, setAddBusy] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
-  const wantsAddress = side === 'customer' && request.kind === 'forwarder' && (missingAddress || editingAddress);
+  const wantsAddress = side === 'customer' && shipsHome(request) && (missingAddress || editingAddress);
   useEffect(() => {
     if (!wantsAddress || book) return;
     void api.addresses().then((view) => {
@@ -699,7 +706,7 @@ export function RequestActions({ view, team, onChanged }: {
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const words = ACTION_LABELS[kind];
+  const words = actionLabelsFor(request);
 
   async function act(action: RequestAction, extra: Record<string, unknown> = {}) {
     setBusy(true);
@@ -723,7 +730,7 @@ export function RequestActions({ view, team, onChanged }: {
   };
 
   const simple = (['receive', 'start', 'deliver', 'complete', 'accept', 'confirm_payment', 'confirm_cover'] as const).filter((action) => actions.includes(action));
-  const closes = request.billing === 'arrival' ? parcelClosesAt(request) : null;
+  const closes = shipsHome(request) ? parcelClosesAt(request) : null;
   const closesWords = closes ? new Date(closes).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '';
   const saidNot = request.notReceived?.length ?? 0;
   const [cStars, setCStars] = useState(0);
@@ -838,7 +845,7 @@ export function RequestActions({ view, team, onChanged }: {
         ) : null;
       })}
       {viewShot && <Lightbox photos={[viewShot]} start={0} plain onClose={() => setViewShot(null)} />}
-      {side === 'customer' && request.billing === 'arrival' && request.status === 'shipped' && closes && (
+      {side === 'customer' && shipsHome(request) && request.status === 'shipped' && closes && (
         <p className="faint svk-acts__wide">
           {request.storeDeliveredAt ? `${request.storeName} says it was delivered. ` : ''}
           Got it? Tap “{words.complete}” and it closes now. Not yet? Tap “{words.not_received}” and it stays open {NOT_RECEIVED_EXTRA_DAYS} more days
@@ -904,14 +911,14 @@ export function RequestActions({ view, team, onChanged }: {
           </select>
         </label>
       )}
-      {side === 'store' && request.billing === 'arrival' && request.status === 'shipped' && request.tracking && (
+      {side === 'store' && shipsHome(request) && request.status === 'shipped' && request.tracking && (
         <p className="faint svk-acts__wide">
           {request.storeDeliveredAt ? 'You marked it delivered — we asked ' : 'Waiting for '}{request.customerName} to tap “{words.complete}”. They are reminded daily from day {PARCEL_REMIND_AFTER_DAYS} after dispatch, and it counts as delivered on {closesWords} if nobody raises a problem.
           {saidNot > 0 && ` They said it has not arrived ${saidNot === 1 ? 'once' : `${saidNot} times`}, so it stays open ${saidNot * NOT_RECEIVED_EXTRA_DAYS} days longer.`}
         </p>
       )}
       {error && <ErrorNotice message={error} />}
-      {request.kind === 'forwarder' && <ParcelDispute request={request} side={side} />}
+      {(request.kind === 'forwarder' || request.work) && <ParcelDispute request={request} side={side} />}
     </div>
   );
 }
@@ -1134,7 +1141,12 @@ export function StoreChannel({ kind, ownerId, storeName, accentLogo }: { kind: S
   }, [kind, ownerId]);
 
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }); }, [view?.messages.length]);
+  // The newest message, in view inside the channel's own list - never by scrolling the page,
+  // which would drag a store page down to its channel the moment it opens.
+  useEffect(() => {
+    const list = end.current?.parentElement;
+    if (list && list.scrollHeight > list.clientHeight) list.scrollTop = list.scrollHeight;
+  }, [view?.messages.length]);
   useEffect(() => { if (view?.me?.canSpeakAsCompany) setAsCompany(true); }, [view?.me?.canSpeakAsCompany]);
 
   async function send(event: FormEvent) {

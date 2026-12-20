@@ -1020,10 +1020,36 @@ export interface ArtistOffering {
   extras?: InfoRow[];
 }
 
+/**
+ * Whether a piece in an artist's portfolio can be had.
+ *
+ * `ready` - finished and for sale at its price, bought straight from the page.
+ * `on_request` - the artist makes one like it to order: the customer asks in
+ * chat and the artist sends a payment link. `unavailable` - shown for the work,
+ * not for sale (kept, sold elsewhere, a one-off).
+ */
+export type PieceAvailability = 'ready' | 'on_request' | 'unavailable';
+
 export interface PortfolioPiece {
   id: string;
   url: string;
   caption: string;
+  /** The piece's name. Older pieces only have a caption, which stands in for it. */
+  title?: string;
+  /** Absent reads as `unavailable`: a picture of past work, not for sale. */
+  availability?: PieceAvailability;
+  /** `ready`: what it sells for. `on_request`: the "from" price, when the artist gives one. */
+  priceMinor?: number;
+  /** "Resin, hand-painted", "Acrylic on canvas". */
+  medium?: string;
+  /** "1/6 scale, 30 cm", "A3". */
+  size?: string;
+  /** More angles, after the lead picture. */
+  photos?: string[];
+  /** The order a ready piece is held for while its buyer pays. Never shown publicly. */
+  heldFor?: string | null;
+  /** Set when a ready piece's payment is confirmed: it is gone. */
+  soldAt?: string | null;
 }
 
 /**
@@ -3953,6 +3979,12 @@ export interface Message extends BaseDocument {
   photos?: string[];
   /** A private deal card, when the message carries one. */
   deal?: MessageDeal | null;
+  /**
+   * A payment link an artist (or forwarder) sent in the chat, as a card with
+   * its price and a button to it. Written by Figmark when the store makes the
+   * link for this person, never typed by the sender.
+   */
+  payLink?: MessagePayLink | null;
   /** An item this message is about, so both sides know which one. */
   item?: MessageItem | null;
   /** The message this one answers, as a snapshot so the quote survives. */
@@ -3981,6 +4013,20 @@ export interface MessageAddressChange {
   /** The offers that depend on the items shipping together. */
   offers: string[];
   state?: 'pending' | 'accepted' | 'declined' | 'gone';
+}
+
+export interface MessagePayLink {
+  kind: 'forwarder' | 'artist';
+  ownerId: string;
+  requestId: string;
+  number: string;
+  storeName: string;
+  title: string;
+  description: string;
+  amountMinor: number;
+  days: number | null;
+  /** The portfolio piece it is modelled on, when it is one. */
+  pieceUrl?: string | null;
 }
 
 export interface MessageLink {

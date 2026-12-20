@@ -568,12 +568,16 @@ const INKWELL_STUDIO: Partial<ArtistProfile> & Pick<ArtistProfile, 'companyName'
     { id: 'svc_diorama', name: 'Diorama base', description: 'A themed base built for your figure: rubble, foliage, water effects.', priceFromMinor: 4_00_000, turnaroundDays: 18, active: true },
   ],
   portfolio: [
-    { id: 'pic_1', url: 'seed:inkwell-1', caption: 'Dragon Knight, battle-worn repaint' },
-    { id: 'pic_2', url: 'seed:inkwell-2', caption: 'Mecha weathering, chipped edges' },
-    { id: 'pic_3', url: 'seed:inkwell-3', caption: 'Custom head, 1/6 scale' },
-    { id: 'pic_4', url: 'seed:inkwell-4', caption: 'Restored 2004 garage kit' },
-    { id: 'pic_5', url: 'seed:inkwell-5', caption: 'Diorama base, ruined temple' },
-    { id: 'pic_6', url: 'seed:inkwell-6', caption: 'Pearl-white gloss repaint' },
+    { id: 'pic_1', url: 'seed:inkwell-dragon', title: 'Dragon Knight, battle-worn', caption: 'Every scratch on the armour is hand-chipped and weathered.', availability: 'ready', priceMinor: 18_500_00, medium: 'Resin, airbrushed & weathered', size: '1/6 scale · 32 cm' },
+    { id: 'pic_2', url: 'seed:inkwell-ember-saint', title: 'Ember Saint bust', caption: 'Glazed in seven layers for the glow.', availability: 'ready', priceMinor: 9_800_00, medium: 'Resin bust, glazed', size: '1/4 scale · 18 cm' },
+    { id: 'pic_3', url: 'seed:inkwell-lagoon', title: 'Lagoon Shrine diorama', caption: 'Real resin water over a carved stone base.', availability: 'ready', priceMinor: 14_200_00, medium: 'Mixed media diorama', size: '24 × 18 cm' },
+    { id: 'pic_4', url: 'seed:inkwell-pearl', title: 'Pearl-white gloss repaint', caption: 'Mirror gloss, ten coats wet-sanded.', availability: 'on_request', priceMinor: 6_500_00, medium: 'Repaint, gloss clear', size: 'Any scale' },
+    { id: 'pic_5', url: 'seed:inkwell-head', title: 'Custom head sculpt', caption: 'Your character, sculpted and cast to match the body.', availability: 'on_request', priceMinor: 12_000_00, medium: 'Sculpt, cast & paint', size: '1/6 or 1/12' },
+    { id: 'pic_6', url: 'seed:inkwell-temple', title: 'Ruined temple base', caption: 'Moonlit arches for a lone hero.', availability: 'on_request', priceMinor: 4_000_00, medium: 'Diorama base', size: '15 cm round' },
+    { id: 'pic_7', url: 'seed:inkwell-mecha', title: 'Mecha weathering, chipped edges', caption: 'Oil washes and salt chipping.', availability: 'unavailable', medium: 'Plastic kit, weathered', size: '1/100 MG', soldAt: '2026-10-02T10:00:00.000Z' },
+    { id: 'pic_8', url: 'seed:inkwell-2004', title: 'Restored 2004 garage kit', caption: 'Yellowing reversed, broken sword re-pinned.', availability: 'unavailable', medium: 'Restoration', size: '1/8 scale' },
+    { id: 'pic_9', url: 'seed:inkwell-orchid', title: 'Orchid Witch', caption: 'Kept in the studio — our favourite.', availability: 'unavailable', medium: 'Resin, NMM gold', size: '1/7 scale' },
+    { id: 'pic_10', url: 'seed:inkwell-crimson', title: 'Crimson Ronin', caption: 'Sold at Comic Con Mumbai.', availability: 'ready', priceMinor: 11_000_00, medium: 'Resin, painted', size: '1/6 scale', soldAt: '2026-11-20T10:00:00.000Z' },
   ],
 };
 
