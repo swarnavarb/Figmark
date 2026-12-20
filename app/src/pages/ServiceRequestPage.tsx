@@ -11,6 +11,7 @@ import { formatMoney } from '../format';
 import { Picture, StoreMark, accentStyle } from '../components/StoreKit';
 import { AnswerList, BillCard, PriceRows, RequestActions, RequestBadge, RequestLog, RequestProgress, Stars, WarehouseCards, awbOf, priceWord } from '../components/ServiceWorkKit';
 import { PageLoading } from '../components/Feedback';
+import { ReviewPhotoStrip } from '../components/ReviewPhotos';
 import '../styles/ServiceRequestPage.css';
 
 type Loaded = RequestView & { store: { name: string; slug: string; accent: string | null; logoUrl: string | null }; team: TeamRow[] };
@@ -120,6 +121,7 @@ export function ServiceRequestPage() {
             {request.tracking && <p className="srq-track"><Icon name="truck" size={15} /> {request.tracking.courier} <b>{request.tracking.awb}</b></p>}
             <RequestActions view={view} onChanged={(changed) => setView({ ...view, ...changed })} />
             {request.review && <p className="srq-rated"><Stars value={request.review.stars} /> {request.review.text}</p>}
+            {request.review && <ReviewPhotoStrip photos={request.review.photoUrls} about={request.storeName} />}
             {request.customerReview && <p className="srq-rated"><Stars value={request.customerReview.stars} /> {request.storeName} rated you{request.customerReview.text ? `: ${request.customerReview.text}` : ''}</p>}
           </section>
 

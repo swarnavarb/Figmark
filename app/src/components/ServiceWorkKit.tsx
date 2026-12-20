@@ -1,6 +1,8 @@
 import { NOT_RECEIVED_EXTRA_DAYS, NOT_RECEIVED_MAX } from '@shared/orders';
 import { reviewTextProblem } from '@shared/review-text';
 import { ReviewWords, reviewWordsOk } from './ReviewWords';
+import { REVIEW_PHOTO_MAX } from '@shared/models';
+import { ReviewPhotoPicker, ReviewPhotoStrip, keepReviewPhotos } from './ReviewPhotos';
 import { useToast } from './Feedback';
 import { askForReviewsNow } from './PendingReviewsPrompt';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -378,7 +380,7 @@ export function StoreReviews({ kind, ownerId, storeName, reviews, yours, canRate
   ownerId: string;
   storeName: string;
   reviews: StoreReviewRow[];
-  yours: { stars: number; text: string } | null;
+  yours: { stars: number; text: string; photoUrls?: string[] } | null;
   canRate: boolean;
   signedIn: boolean;
   limit?: number;
@@ -388,6 +390,7 @@ export function StoreReviews({ kind, ownerId, storeName, reviews, yours, canRate
   const [open, setOpen] = useState(false);
   const [stars, setStars] = useState(yours?.stars ?? 0);
   const [text, setText] = useState(yours?.text ?? '');
+  const [photos, setPhotos] = useState<string[]>(yours?.photoUrls ?? []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const shown = limit ? reviews.slice(0, limit) : reviews;
@@ -400,7 +403,8 @@ export function StoreReviews({ kind, ownerId, storeName, reviews, yours, canRate
     setBusy(true);
     setError(null);
     try {
-      await api.rateStore(kind, ownerId, { stars, text });
+      await api.rateStore(kind, ownerId, { stars, text, photoUrls: photos });
+      keepReviewPhotos(photos);
       toast(yours ? 'Rating updated' : 'Thanks for rating');
       setOpen(false);
       onSaved();
@@ -425,6 +429,8 @@ export function StoreReviews({ kind, ownerId, storeName, reviews, yours, canRate
           <Stars value={stars} size={24} onPick={setStars} />
           <ReviewWords value={text} onChange={setText} max={600} label="Your review"
             placeholder={kind === 'forwarder' ? 'How was it shipping with them? Rates, speed, updates, packing…' : 'How was the work? Finish, communication, turnaround…'} />
+          <div className="field"><span>Photos <small className="faint">· optional, up to {REVIEW_PHOTO_MAX}</small></span>
+            <ReviewPhotoPicker value={photos} onChange={setPhotos} disabled={busy} /></div>
           {error && <ErrorNotice message={error} />}
           <span className="svk-rate__foot">
             <button type="button" className="btn btn--quiet btn--sm" onClick={() => setOpen(false)}>Cancel</button>
@@ -444,6 +450,7 @@ export function StoreReviews({ kind, ownerId, storeName, reviews, yours, canRate
           </span>
           {review.tag && <span className="svk-ordered">{review.tag}</span>}
           {review.text && <p>{review.text}</p>}
+          <ReviewPhotoStrip photos={review.photoUrls} about={storeName} />
         </article>
       ))}
     </div>
@@ -714,6 +721,7 @@ export function RequestActions({ view, team, onChanged }: {
   const [awb, setAwb] = useState(given('awb'));
   const [stars, setStars] = useState(0);
   const [review, setReview] = useState('');
+  const [reviewPhotos, setReviewPhotos] = useState<string[]>([]);
   // Where it is delivered: the buyer may add or change it until they pay, and paying asks for it if missing.
   const delivery = shipsHome(request) ? deliveryOf(request) : null;
   const missingAddress = side === 'customer' && needsDelivery(request);
@@ -817,6 +825,7 @@ export function RequestActions({ view, team, onChanged }: {
     setError(null);
     try {
       const next = await api.actOnServiceRequest(kind, request.ownerId, request.id, { action, ...extra });
+      if (action === 'review') keepReviewPhotos(extra.photoUrls as string[] | undefined);
       setNote('');
       if (action === 'address') setEditingAddress(false);
       onChanged(next);
@@ -990,10 +999,12 @@ export function RequestActions({ view, team, onChanged }: {
         </form>
       )}
       {actions.includes('review') && (
-        <form className="svk-acts__form" onSubmit={submit('review', { stars, text: review })}>
+        <form className="svk-acts__form" onSubmit={submit('review', { stars, text: review, photoUrls: reviewPhotos })}>
           <div className="field svk-acts__wide"><span>How did it go?</span><Stars value={stars} size={26} onPick={setStars} /></div>
           <div className="svk-acts__wide"><ReviewWords value={review} onChange={setReview} rows={2} max={1000} label="A few words for others"
             placeholder={request.kind === 'forwarder' ? 'How fast it came, how it was packed, how well they kept you posted…' : 'How the work turned out, how they kept you posted…'} /></div>
+          <div className="field svk-acts__wide"><span>Photos <small className="faint">· optional, up to {REVIEW_PHOTO_MAX}</small></span>
+            <ReviewPhotoPicker value={reviewPhotos} onChange={setReviewPhotos} disabled={busy} /></div>
           <button type="submit" className="btn svk-acts__wide" disabled={busy || !stars || !reviewWordsOk(review)}>Post rating</button>
         </form>
       )}

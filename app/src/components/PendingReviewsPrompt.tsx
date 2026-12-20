@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { REVIEW_ASK_EVERY_HOURS } from '@shared/orders';
 import { reviewTextProblem } from '@shared/review-text';
+import { ReviewPhotoPicker, keepReviewPhotos } from './ReviewPhotos';
 import { ApiRequestError, api, type PendingReviews } from '../api';
 import { haptic } from '../haptics';
 import { useSession } from '../session';
@@ -136,15 +137,15 @@ export function PendingReviewsPrompt() {
   );
 }
 
-/** One trade: its stars and its own Post button, and a link to write more on its page. */
+/** One trade: its stars, its words, optional photos and its own Post button. */
 function ReviewRow({ entry, done, onDone, onClose }: { entry: Owed; done: boolean; onDone: () => void; onClose: () => void }) {
   const [stars, setStars] = useState(0);
   const [words, setWords] = useState('');
+  const [photos, setPhotos] = useState<string[]>([]);
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const page = entry.link ?? `/order/${encodeURIComponent(entry.orderId)}`;
-  const reviewPage = `${page}${page.includes('?') ? '&' : '?'}review=1`;
   const who = entry.parcel ? 'Rate your forwarder' : entry.side === 'buyer' ? 'Rate the shop' : 'Rate the buyer';
 
   const wordsWrong = reviewTextProblem(words);
@@ -154,8 +155,9 @@ function ReviewRow({ entry, done, onDone, onClose }: { entry: Owed; done: boolea
     setBusy(true);
     setError(null);
     try {
-      if (entry.parcel) await api.actOnServiceRequest(entry.parcel.kind, entry.parcel.ownerId, entry.parcel.id, { action: 'review', stars, text: words.trim() });
-      else await api.reviewOrder(entry.orderId, stars, words.trim());
+      if (entry.parcel) await api.actOnServiceRequest(entry.parcel.kind, entry.parcel.ownerId, entry.parcel.id, { action: 'review', stars, text: words.trim(), photoUrls: photos });
+      else await api.reviewOrder(entry.orderId, stars, words.trim(), photos);
+      keepReviewPhotos(photos);
       haptic('success');
       onDone();
       window.dispatchEvent(new Event(REVIEWED_EVENT));
@@ -198,8 +200,11 @@ function ReviewRow({ entry, done, onDone, onClose }: { entry: Owed; done: boolea
           {touched && wordsWrong && <small className="pendrev__hint">{wordsWrong}</small>}
         </label>
       )}
-      {!done && (
-        <Link to={reviewPage} onClick={onClose} className="pendrev__more">Add photos on the order page</Link>
+      {!done && stars > 0 && (
+        <div className="pendrev__photos">
+          <span className="sr-only">Photos, optional</span>
+          <ReviewPhotoPicker value={photos} onChange={setPhotos} disabled={busy} />
+        </div>
       )}
       {error && <p className="pendrev__error" role="alert">{error}</p>}
     </li>

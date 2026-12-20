@@ -65,7 +65,7 @@ import '../styles/OrderPage.css';
 import { Select } from '../components/Select';
 import { PriceBreakdown } from '../components/Offers';
 import { CheckoutDeals } from '../components/OffersBlock';
-import { ReviewPhotoPicker, ReviewPhotoStrip } from '../components/ReviewPhotos';
+import { ReviewPhotoPicker, ReviewPhotoStrip, keepReviewPhotos } from '../components/ReviewPhotos';
 import { ReviewItemLink } from '../components/DnaKit';
 import { REVIEW_PHOTO_MAX } from '@shared/models';
 import { AddressText, ShipToPicker } from '../components/Shipping';
@@ -2644,6 +2644,7 @@ function ReviewPanel({ state, onDone }: { state: OrderState; onDone: () => Promi
       const fresh = !mine;
       if (mine) await api.editReview(state.order.id, rating, body.trim(), photos);
       else await api.reviewOrder(state.order.id, rating, body.trim(), photos);
+      keepReviewPhotos(photos);
       setEditing(false);
       await onDone();
       if (fresh) setThanked(true);
