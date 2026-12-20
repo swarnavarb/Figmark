@@ -6,10 +6,10 @@ import { useSession } from '../session';
 import { BackLink } from '../components/ScrollManager';
 import { ErrorNotice, Icon } from '../components/ui';
 import { Spinner } from '../components/Spinner';
-import { formatMoney, timeAgo } from '../format';
+import { formatMoney } from '../format';
 import { ProBadge, CreditChip } from '../components/Billing';
 import { ArtCanvas, StatusPill, StoreMark, accentStyle, artAspect } from '../components/StoreKit';
-import { StandingChips, Stars, StoreChannel } from '../components/ServiceWorkKit';
+import { StandingChips, Stars, StoreChannel, StoreReviews } from '../components/ServiceWorkKit';
 import '../styles/StudioPage.css';
 
 /**
@@ -22,14 +22,15 @@ import '../styles/StudioPage.css';
  * to the door exactly as a forwarder's parcel is. No tabs: everything a buyer
  * needs is one scroll away, with a strip of anchors to jump between shelves.
  */
-export function StudioPage({ data, following, followers, onFollow, error }: {
+export function StudioPage({ data, following, followers, onFollow, error, onReload }: {
   data: StorePageView;
   following: boolean;
   followers: number;
   onFollow: () => void;
   error: string | null;
+  onReload: () => void;
 }) {
-  const { store, stats } = data;
+  const { store, stats, viewer } = data;
   const { user } = useSession();
   const isTeam = (data.viewer?.rights.length ?? 0) > 0;
   const [viewing, setViewing] = useState<PublicPiece | null>(null);
@@ -174,19 +175,8 @@ export function StudioPage({ data, following, followers, onFollow, error }: {
                 <span className="sp-rating"><Stars value={stats.standing.rating} size={16} /> <b>{stats.standing.rating.toFixed(1)}</b> <span className="faint">from {stats.standing.reviews}</span></span>
               )}
             </div>
-            {stats.reviews.length === 0 ? (
-              <p className="faint">No reviews yet. Every finished piece can be rated by the person who bought it.</p>
-            ) : (
-              <div className="atl-reviews">
-                {stats.reviews.slice(0, 6).map((review, index) => (
-                  <article key={`${review.at}-${index}`} className="sp-review">
-                    <span className="sp-review__head"><Stars value={review.stars} size={13} /> <b>{review.by}</b>
-                      {review.subject && <span className="faint">· {review.subject}</span>}<span className="faint">· {timeAgo(review.at)}</span></span>
-                    {review.text && <p>{review.text}</p>}
-                  </article>
-                ))}
-              </div>
-            )}
+            <StoreReviews kind="artist" ownerId={store.ownerId} storeName={store.name} reviews={stats.reviews} limit={6}
+              yours={viewer?.review ?? null} canRate={!isTeam} signedIn={Boolean(user)} onSaved={onReload} />
           </section>
 
           <section id="channel" className="atl-sec">

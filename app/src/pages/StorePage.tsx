@@ -3,13 +3,13 @@ import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { FREIGHT_MODE_LABELS, STORE_KIND_LABELS, laneLabel, minKgLabel, transitLabel, type FreightMode, type StoreKind } from '@shared/service-stores';
 import { batteryRuleOf, fromPriceMinor, laneFromMinor } from '@shared/service-work';
-import { ApiRequestError, api, type StorePageView } from '../api';
+import { ApiRequestError, api, type QuoteRow, type StorePageView } from '../api';
 import { useSession } from '../session';
 import { BackLink } from '../components/ScrollManager';
 import { EmptyState, ErrorNotice, Icon } from '../components/ui';
-import { formatMoney, timeAgo } from '../format';
+import { formatMoney } from '../format';
 import { PortfolioGrid, StatusPill, StoreCover, StoreMark, accentStyle } from '../components/StoreKit';
-import { QuoteAskSheet, StandingChips, Stars, StoreChannel } from '../components/ServiceWorkKit';
+import { QuoteAskSheet, QuoteRowCard, StandingChips, Stars, StoreChannel, StoreReviews } from '../components/ServiceWorkKit';
 import { PageLoading } from '../components/Feedback';
 import { loaders } from '../pageLoaders';
 import { StudioPage } from './StudioPage';
@@ -42,12 +42,30 @@ export function StorePage() {
   const [following, setFollowing] = useState(false);
   const [followers, setFollowers] = useState(0);
 
+  // The custom quotes this customer has had from this forwarder, asked for or sent in a chat.
+  const [quotes, setQuotes] = useState<QuoteRow[]>([]);
+  const ownerId = data?.store.ownerId ?? null;
+  const team = (data?.viewer?.rights.length ?? 0) > 0;
+  useEffect(() => {
+    if (!user || !ownerId || kind !== 'forwarder' || team) return;
+    let gone = false;
+    void api.myServiceQuotes().then(({ quotes: rows }) => {
+      if (gone) return;
+      const rank = (row: QuoteRow) => (row.usable ? 0 : row.quote.status === 'quoted' ? 1 : row.quote.status === 'asked' ? 2 : 3);
+      setQuotes(rows.filter((row) => row.quote.ownerId === ownerId)
+        .sort((a, b) => rank(a) - rank(b) || b.quote.updatedAt.localeCompare(a.quote.updatedAt)));
+    }).catch(() => undefined);
+    return () => { gone = true; };
+  }, [user, ownerId, kind, team, asking]);
+
+  const [version, setVersion] = useState(0);
+  const reload = () => setVersion((n) => n + 1);
   useEffect(() => {
     if (kind !== 'forwarder' && kind !== 'artist') return;
     void api.storePage(kind as StoreKind, slug ?? '')
       .then((view) => { setData(view); setFollowing(Boolean(view.viewer?.following)); setFollowers(view.stats.followers); })
       .catch((err: unknown) => setError(err instanceof ApiRequestError ? err.message : 'Could not load that store.'));
-  }, [kind, slug]);
+  }, [kind, slug, version]);
 
   if (error && !data) {
     return <main className="page"><BackLink to={`/services/${kind}`} title="Store" /><EmptyState icon="◌" title="No such store">{error}</EmptyState></main>;
@@ -79,7 +97,7 @@ export function StorePage() {
 
   // A studio is a gallery on one page; a forwarder keeps its tabs.
   if (store.kind === 'artist') {
-    return <StudioPage data={data} following={following} followers={followers} onFollow={() => void toggleFollow()} error={error} />;
+    return <StudioPage data={data} following={following} followers={followers} onFollow={() => void toggleFollow()} error={error} onReload={reload} />;
   }
 
   const tabs: { id: Tab; label: string; count?: number }[] = [
@@ -188,6 +206,19 @@ export function StorePage() {
                       : <Link to="/" className="btn btn--ghost btn--sm">Sign in to ask</Link>}
                   </div>
                 )}
+                {!isTeam && quotes.length > 0 && (
+                  <details className="sp-myq" open>
+                    <summary>
+                      <span><b>Your custom quotes</b><span className="faint">{quotes.length} from {store.name}{quotes.some((row) => row.quote.status === 'quoted') ? ' · one is waiting for your answer' : ''}</span></span>
+                    </summary>
+                    <div className="sp-myq__list">
+                      {quotes.map((row) => (
+                        <QuoteRowCard key={row.quote.id} quote={row.quote} usable={row.usable} side="customer"
+                          to={`/services/quotes/${row.quote.kind}/${row.quote.ownerId}/${row.quote.id}`} />
+                      ))}
+                    </div>
+                  </details>
+                )}
               </section>
               {asking && <QuoteAskSheet store={store} lane={null} onClose={() => setAsking(false)} />}
             </>
@@ -232,15 +263,8 @@ export function StorePage() {
                   <span className="sp-rating"><Stars value={stats.standing.rating} size={16} /> <b>{stats.standing.rating.toFixed(1)}</b> <span className="faint">from {stats.standing.reviews}</span></span>
                 )}
               </div>
-              {stats.reviews.length === 0 ? (
-                <EmptyState icon={<Icon name="star" size={24} />} title="No reviews yet">Every finished job can be rated by the customer who asked for it.</EmptyState>
-              ) : stats.reviews.map((review, index) => (
-                <article key={`${review.at}-${index}`} className="sp-review">
-                  <span className="sp-review__head"><Stars value={review.stars} size={13} /> <b>{review.by}</b>
-                    {review.subject && <span className="faint">· {review.subject}</span>}<span className="faint">· {timeAgo(review.at)}</span></span>
-                  {review.text && <p>{review.text}</p>}
-                </article>
-              ))}
+              <StoreReviews kind={store.kind} ownerId={store.ownerId} storeName={store.name} reviews={stats.reviews}
+                yours={data.viewer?.review ?? null} canRate={!isTeam} signedIn={Boolean(user)} onSaved={reload} />
             </section>
           )}
         </div>

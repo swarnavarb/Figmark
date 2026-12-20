@@ -796,7 +796,33 @@ interface PageStats {
   commissions: number;
   followers: number;
   standing: Standing;
-  reviews: { stars: number; text: string; at: string; by: string; subject: string | null }[];
+  reviews: StoreReviewRow[];
+}
+
+/**
+ * One rating on a forwarder's or studio's page. `verified` ones came from a
+ * finished job, and say only how much was ordered - never the route, the
+ * goods or the tracking number. The rest were left on the page directly.
+ */
+interface StoreReviewRow {
+  id: string;
+  stars: number;
+  text: string;
+  at: string;
+  by: string;
+  verified: boolean;
+  tag: string | null;
+  authorId: string | null;
+}
+
+/** Where a forwarder's or studio's own page reviews are kept. */
+const pageReviewSubject = (kind: StoreKind, ownerId: string) => `store:${storeKey(kind, ownerId)}`;
+
+/** What a verified review says was ordered: the weight, and nothing else. */
+function orderedTag(kind: StoreKind, row: ServiceRequest): string {
+  if (kind === 'artist') return 'Ordered a commission';
+  const kg = row.bill?.weightKg ?? null;
+  return kg ? `Ordered ${kg % 1 === 0 ? kg : kg.toFixed(1)} kg of goods` : 'Ordered a shipment';
 }
 
 export function forgetPageStats(kind: StoreKind, ownerId: string): void {
@@ -808,22 +834,33 @@ async function statsFor(repository: Repo, owner: User, kind: StoreKind): Promise
   const cached = pageStats.get(key);
   if (cached && Date.now() - cached.at < PAGE_STATS_MS) return cached.value;
   const value = (async (): Promise<PageStats> => {
-    const [lotsCarried, commissions, requests, followers] = await Promise.all([
+    const [lotsCarried, commissions, requests, followers, onPage] = await Promise.all([
       kind === 'forwarder' ? lotsBooking(repository, owner.id).then((rows) => rows.filter(({ lot }) => forwarderTookLot(lot)).length) : Promise.resolve(0),
       kind === 'artist' ? repository.listOrdersCommissionedFrom(owner.id).then((rows) => rows.filter((o) => o.artistJob?.status === 'completed').length) : Promise.resolve(0),
       repository.listServiceWork<ServiceRequest>(key, 'request'),
       repository.countServiceFollowers(key),
+      repository.listStoreReviews(pageReviewSubject(kind, owner.id)),
     ]);
+    const verified: StoreReviewRow[] = requests.filter((row) => row.review).map((row) => ({
+      id: row.id, stars: row.review!.stars, text: row.review!.text, at: row.review!.at,
+      by: row.customerName.split(' ')[0] || 'A customer', verified: true, tag: orderedTag(kind, row), authorId: row.customerId,
+    }));
+    const direct: StoreReviewRow[] = onPage.map((entry) => ({
+      id: entry.id, stars: entry.rating, text: entry.body, at: entry.updatedAt,
+      by: entry.authorName.split(' ')[0] || 'Someone', verified: false, tag: null, authorId: entry.authorId,
+    }));
+    const all = [...verified, ...direct].sort((a, b) => b.at.localeCompare(a.at));
+    // The level is earned by work alone; the rating counts everyone who rated the page.
+    const standing = standingOf(requests, lotsCarried + commissions);
+    const rating = all.length ? Math.round((all.reduce((sum, row) => sum + row.stars, 0) / all.length) * 10) / 10 : null;
     return {
       lotsCarried,
       commissions,
       followers,
       // Work carried for shops counts towards the level as much as work for customers.
-      standing: standingOf(requests, lotsCarried + commissions),
-      reviews: requests.filter((row) => row.review).slice(0, 20).map((row) => ({
-        stars: row.review!.stars, text: row.review!.text, at: row.review!.at,
-        by: row.customerName.split(' ')[0] || 'A customer', subject: row.subject?.label ?? null,
-      })),
+      standing: { ...standing, rating, reviews: all.length },
+      // Verified first, so a page's own ratings never bury what customers who paid said.
+      reviews: [...all.filter((row) => row.verified), ...all.filter((row) => !row.verified)].slice(0, 40),
     };
   })();
   pageStats.set(key, { at: Date.now(), value });
@@ -851,12 +888,64 @@ async function storePage(request: HttpRequest, _context: InvocationContext) {
     statsFor(repository, owner, kind),
     viewer ? repository.getServiceWork(storeKey(kind, owner.id), followId(viewer.id)).then(Boolean) : Promise.resolve(false),
   ]);
+  const yours = viewer ? stats.reviews.find((row) => !row.verified && row.authorId === viewer.id) ?? null : null;
   return json(200, {
     store: publicStore(owner, kind),
-    stats,
-    viewer: viewer ? { following, rights: rightsIn(owner, kind, viewer.id) } : null,
+    stats: { ...stats, reviews: stats.reviews.map(({ authorId, ...row }) => ({ ...row, mine: viewer?.id === authorId })) },
+    viewer: viewer ? {
+      following, rights: rightsIn(owner, kind, viewer.id),
+      /** Their own rating on the page, so the form edits it rather than adding another. */
+      review: yours ? { stars: yours.stars, text: yours.text } : null,
+    } : null,
   });
 }
+
+/**
+ * POST /api/service-store/{kind}/{ownerId}/reviews - rate the page itself.
+ *
+ * `{ stars, text }`. Anyone signed in who is not on the team, one each,
+ * replaced rather than added to. Ratings from finished jobs are separate,
+ * written on the job, and shown as verified.
+ */
+async function rateStore(request: HttpRequest, _context: InvocationContext) {
+  const auth = await getAuthService();
+  const user = await auth.requireAuth(request);
+  const kind = request.params.kind;
+  if (!isKind(kind)) return error(404, 'not_found', 'No such store.');
+  const repository = await getRepository();
+  const owner = await repository.getUserById(request.params.ownerId ?? '');
+  const store = owner ? storeOf(owner, kind) : null;
+  if (!owner || !store || !isLive(store) || owner.suspended) return error(404, 'not_found', 'No such store.');
+  if (rightsIn(owner, kind, user.id).length > 0) return error(400, 'own_store', 'You cannot rate your own store.');
+
+  const input = await body<{ stars?: number; text?: string }>(request);
+  if (!input) return error(400, 'invalid_body', 'Request body must be JSON.');
+  const stars = Number(input.stars);
+  if (!Number.isInteger(stars) || stars < 1 || stars > 5) return error(400, 'invalid_rating', 'A rating is one to five stars.');
+  const text = (input.text ?? '').trim().slice(0, 600);
+  if (text.length < 4) return error(400, 'invalid_body', 'Say something about them, not just a number.');
+
+  const subjectId = pageReviewSubject(kind, owner.id);
+  const existing = (await repository.listStoreReviews(subjectId)).find((entry) => entry.authorId === user.id);
+  const author = await repository.getUserById(user.id);
+  const now = new Date().toISOString();
+  await repository.saveStoreReview({
+    id: existing?.id ?? `srv_${randomUUID().slice(0, 12)}`,
+    subjectId, authorId: user.id,
+    authorName: author?.displayName ?? user.displayName, authorHandle: author?.username ?? null,
+    rating: stars, body: text, side: 'store',
+    createdAt: existing?.createdAt ?? now, updatedAt: now,
+  });
+  forgetPageStats(kind, owner.id);
+  await notify(repository, crewOf(owner, kind), {
+    kind: 'review_received',
+    title: `${author?.displayName ?? 'Someone'} ${existing ? 'updated their rating of' : 'rated'} ${store.companyName} ${'★'.repeat(stars)}`,
+    body: text.slice(0, 140),
+    link: `/services/${kind}/${store.directorySlug}?tab=reviews`,
+  });
+  return json(existing ? 200 : 201, { review: { stars, text }, updated: Boolean(existing) });
+}
+export const rateStoreRoute = handler(rateStore);
 
 /** Every live store of one kind, for the directory. */
 export async function liveStores(repository: Repo, kind: StoreKind): Promise<User[]> {
@@ -1708,6 +1797,7 @@ const anon = { authLevel: 'anonymous' } as const;
 
 app.http('svc-store-insights', { ...anon, methods: ['GET'], route: 'service-stores/{kind}/{ownerId}/insights', handler: storeInsightsRoute });
 app.http('service-search', { ...anon, methods: ['GET'], route: 'service-search/{kind}', handler: serviceSearchRoute });
+app.http('svc-rate-store', { ...anon, methods: ['POST'], route: 'service-store/{kind}/{ownerId}/reviews', handler: rateStoreRoute });
 app.http('my-service-stores', { ...anon, methods: ['GET'], route: 'me/service-stores', handler: myServiceStoresRoute });
 app.http('my-services', { ...anon, methods: ['GET'], route: 'me/services', handler: myServicesRoute });
 app.http('services-apply', { ...anon, methods: ['POST'], route: 'me/services/apply', handler: applyStoreRoute });
