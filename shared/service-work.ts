@@ -1,3 +1,4 @@
+import { CONFIRM_PROMPT_AFTER_DAYS, NOT_RECEIVED_MAX } from './orders.js';
 import type { FeeTerms } from './billing.js';
 import type {
   ArtistOffering, BatteryContent, BatteryRule, FreightLane, InfoRow, InsurancePlan, PriceBasis, PriceOption, ServiceAddon,
@@ -623,7 +624,7 @@ export type RequestAction =
   | 'quote' | 'decline' | 'confirm_payment' | 'receive' | 'start' | 'ship' | 'deliver' | 'assign'
   | 'accept' | 'pay' | 'cancel' | 'complete' | 'review'
   | 'send_in' | 'bill' | 'pay_cover' | 'confirm_cover' | 'address' | 'land' | 'review_customer'
-  | 'reject_payment' | 'reject_cover';
+  | 'reject_payment' | 'reject_cover' | 'not_received';
 
 type Moves = Partial<Record<RequestAction, { by: 'store' | 'customer'; from: readonly RequestStatus[] }>>;
 
@@ -642,8 +643,11 @@ export const ARRIVAL_MOVES: Moves = {
   // The money never came: the claim is taken back and the customer pays again.
   reject_payment: { by: 'store', from: ['billed'] },
   ship: { by: 'store', from: ['paid'] },
-  // Only the customer says it arrived ("I got it"), or the week's clock does: the forwarder cannot close it.
+  // Only the customer closes it ("I received it"), or the clock does. The forwarder's
+  // "Delivered" changes nothing but asks the customer, and is written in the tracking.
+  deliver: { by: 'store', from: ['shipped'] },
   complete: { by: 'customer', from: ['shipped'] },
+  not_received: { by: 'customer', from: ['shipped'] },
   review: { by: 'customer', from: ['delivered'] },
   cancel: { by: 'customer', from: ['booked', 'sent_in'] },
   decline: { by: 'store', from: ['booked', 'sent_in'] },
@@ -678,7 +682,7 @@ export const ACTION_LABELS: Record<StoreKind, Partial<Record<RequestAction, stri
   forwarder: {
     quote: 'Send quote', decline: 'Decline', confirm_payment: 'The money arrived', receive: 'Parcel reached the warehouse',
     start: 'Shipped out — in transit', ship: 'Handed to domestic courier', deliver: 'Mark delivered',
-    accept: 'Accept quote', pay: 'I have paid', cancel: 'Cancel request', complete: 'I got it', review: 'Rate this',
+    accept: 'Accept quote', pay: 'I have paid', cancel: 'Cancel request', complete: 'I received it', review: 'Rate this', not_received: 'Not received yet',
     send_in: 'I’ve sent it to the warehouse', land: 'Mark received', review_customer: 'Rate the customer', bill: 'Send the bill', pay_cover: 'I paid for the cover', confirm_cover: 'Cover payment arrived', reject_payment: 'Not received', reject_cover: 'Not received',
     address: 'Save delivery address',
   },
@@ -803,13 +807,18 @@ export interface ServiceRequest {
   tracking: { courier: string; awb: string; at: string } | null;
   /** The last time the customer was asked whether the dispatched parcel has reached them. */
   receiptAskedAt?: string | null;
+  /** Each "Not received yet": the close waits NOT_RECEIVED_EXTRA_DAYS longer, up to NOT_RECEIVED_MAX times. */
+  notReceived?: { at: string; daysSinceDispatch: number }[];
+  closeExtraDays?: number;
+  /** When the forwarder said it was delivered: it closes nothing, only asks the customer. */
+  storeDeliveredAt?: string | null;
   review: RequestReview | null;
   history: RequestEvent[];
   createdAt: string;
   updatedAt: string;
 }
 
-type ActionInput = Pick<ServiceRequest, 'status' | 'payment' | 'review' | 'customerId' | 'billing' | 'coverDue' | 'coverPayment' | 'plan'> & Partial<Pick<ServiceRequest, 'lotId' | 'lotArrivedAt' | 'customerReview'>>;
+type ActionInput = Pick<ServiceRequest, 'status' | 'payment' | 'review' | 'customerId' | 'billing' | 'coverDue' | 'coverPayment' | 'plan'> & Partial<Pick<ServiceRequest, 'lotId' | 'lotArrivedAt' | 'customerReview' | 'notReceived' | 'storeDeliveredAt'>>;
 
 /** Paid cover the customer pays before sending the parcel, and has not yet. */
 export function coverOwedMinor(request: Pick<ServiceRequest, 'billing' | 'coverDue' | 'coverPayment' | 'plan'>): number {
@@ -826,6 +835,8 @@ export function requestActions(request: ActionInput, side: 'store' | 'customer')
     const claimed = Boolean(request.payment && !request.payment.confirmedAt);
     if (action === 'pay') return !claimed;
     if (action === 'confirm_payment' || action === 'reject_payment') return claimed;
+    if (action === 'not_received') return (request.notReceived?.length ?? 0) < NOT_RECEIVED_MAX;
+    if (action === 'deliver' && request.billing === 'arrival') return !request.storeDeliveredAt;
     if (action === 'review') return !request.review;
     if (action === 'review_customer') return !request.customerReview;
     // In a lot, a parcel is received in India once the lot has arrived; on its own, any time after it left.
@@ -1143,9 +1154,15 @@ export interface ParcelLot {
 }
 
 /** A parcel dispatched to the customer counts as delivered this many days on, if nobody has said otherwise. */
-export const PARCEL_AUTO_DELIVER_DAYS = 7;
+export const PARCEL_AUTO_DELIVER_DAYS = 10;
 /** From this many days after dispatch the customer is asked, once a day, whether it has reached them. */
-export const PARCEL_REMIND_AFTER_DAYS = 2;
+export const PARCEL_REMIND_AFTER_DAYS = CONFIRM_PROMPT_AFTER_DAYS;
+
+/** When a dispatched parcel closes as delivered by itself, or null when it is not counting down. */
+export function parcelClosesAt(request: Pick<ServiceRequest, 'status' | 'tracking' | 'closeExtraDays'>): string | null {
+  if (request.status !== 'shipped' || !request.tracking) return null;
+  return new Date(Date.parse(request.tracking.at) + (PARCEL_AUTO_DELIVER_DAYS + (request.closeExtraDays ?? 0)) * 86_400_000).toISOString();
+}
 /** How long the store's rating of a customer stays hidden from them, if they have not rated yet. */
 export const REVIEW_REVEAL_DAYS = 7;
 

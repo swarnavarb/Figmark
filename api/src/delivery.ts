@@ -2,7 +2,7 @@ import { takeFeeOnRelease } from './billing.js';
 import { rupees } from '../../shared/payments.js';
 import { inLot } from '../../shared/fulfilment.js';
 import type { Order, StageEvent } from '../../shared/models.js';
-import { autoReleaseDue, awaitingBuyerConfirm, closesAt, daysFrom, daysLeft, isStopped } from '../../shared/orders.js';
+import { CONFIRM_PROMPT_AFTER_DAYS, autoReleaseDue, awaitingBuyerConfirm, closesAt, daysFrom, daysLeft, isStopped } from '../../shared/orders.js';
 import { autoReleaseDays } from './settings.js';
 import { coarseStage, lotEndIndex, routeOf } from '../../shared/routes.js';
 import type { getRepository } from './data/index.js';
@@ -63,12 +63,10 @@ export function deliver(order: Order, options: DeliverOptions): boolean {
   // Held money waits for the buyer, or for the window. If nothing opened the
   // window (the item was never ticked dispatched), delivery opens it, so the
   // payment can never sit held forever with nobody left to press anything.
-  // The buyer has the whole window from delivery to say it arrived (or did
-  // not): a clock started at dispatch is moved on to it, never brought forward.
-  if (order.hold.state === 'held') {
-    const fromDelivery = daysFrom(options.releaseDays, new Date(now));
-    const set = order.hold.autoReleaseAt;
-    order.hold = { ...order.hold, autoReleaseAt: !set || Date.parse(set) < Date.parse(fromDelivery) ? fromDelivery : set };
+  // The clock runs from dispatch: the seller saying "delivered" does not move
+  // it - it only asks the buyer to confirm.
+  if (order.hold.state === 'held' && !order.hold.autoReleaseAt) {
+    order.hold = { ...order.hold, autoReleaseAt: daysFrom(options.releaseDays, new Date(now)) };
   }
   order.updatedAt = now;
   if (options.note) appendEvent(order, { note: options.note, by: options.by, now, step: options.step });
@@ -283,17 +281,24 @@ export async function settleDue(order: Order, repository: Repo): Promise<Order> 
  * the seller's own Delivered does not finish it.
  */
 async function closeIfQuiet(order: Order, repository: Repo): Promise<Order> {
-  if (order.status !== 'delivered' || !awaitingBuyerConfirm(order)) return order;
-  const deliveredAt = order.checkpoints?.delivered ?? order.completedAt;
-  if (!deliveredAt) return order;
+  if ((order.status !== 'shipped' && order.status !== 'delivered') || !awaitingBuyerConfirm(order)) return order;
+  // Counted from dispatch, whether or not the seller also said it was delivered.
+  const sentAt = order.checkpoints?.dispatched ?? order.checkpoints?.delivered ?? order.completedAt;
+  if (!sentAt) return order;
   const days = (await autoReleaseDays(repository)) + (order.closeExtraDays ?? 0);
-  if (Date.parse(deliveredAt) + days * 86_400_000 > Date.now()) return order;
+  if (Date.parse(sentAt) + days * 86_400_000 > Date.now()) return order;
   const now = new Date().toISOString();
-  appendEvent(order, { note: `Closed automatically: the buyer reported no problem within ${days} days of delivery.`, by: 'system', now });
+  const newlyDelivered = order.status !== 'delivered' && deliver(order, { by: 'system', now, releaseDays: 0 });
+  appendEvent(order, { note: `Closed automatically: the buyer reported no problem within ${days} days of dispatch.`, by: 'system', now });
   order.completedAt = order.completedAt ?? now;
   order.updatedAt = now;
   await countCompleted(order, repository);
-  return repository.updateOrder(order);
+  let saved = await repository.updateOrder(order);
+  if (newlyDelivered && inLot(saved)) {
+    await syncLotDelivery(saved, repository);
+    saved = (await repository.getOrder(saved.id)) ?? saved;
+  }
+  return saved;
 }
 
 /** How long after one closing reminder the next may go: a day, give or take a run of the clock. */
@@ -312,6 +317,9 @@ export async function sendClosingReminders(repository: Repo, now = Date.now()): 
     const order = await settleDue(waiting, repository);
     const closes = closesAt(order, days);
     if (!closes || Date.parse(closes) <= now) continue;
+    // Asked from the third day after dispatch; before that it may simply still be on its way.
+    const sentAt = order.checkpoints?.dispatched ?? order.checkpoints?.delivered;
+    if (sentAt && now - Date.parse(sentAt) < CONFIRM_PROMPT_AFTER_DAYS * 86_400_000) continue;
     if (order.closeRemindedAt && now - Date.parse(order.closeRemindedAt) < REMIND_EVERY_MS) continue;
     const left = Math.max(1, daysLeft(closes, now));
     const named = await orderNames(repository, order);

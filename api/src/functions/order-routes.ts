@@ -31,6 +31,7 @@ import {
   NOT_RECEIVED_EXTRA_DAYS,
   NOT_RECEIVED_MAX,
   closesAt,
+  CONFIRM_PROMPT_AFTER_DAYS,
   daysSince,
   isOpenUnpaid,
   awaitingBuyerConfirm,
@@ -66,6 +67,8 @@ import { claimPhotos } from '../storage/release.js';
 import { tooFast } from '../rate-limit.js';
 import { badgeIdOf, badgePagePath, milestone } from '../play.js';
 import { tellRestocked } from './stock-alert-routes.js';
+import { parcelClosesAt, requestActions, type ServiceRequest } from '../../../shared/service-work.js';
+import { awbOn } from './service-work-routes.js';
 import { MAX_DENIED_CLAIMS } from '../../../shared/orders.js';
 import { blockedByHold, holdsStock, soonestHoldEnd } from '../../../shared/stock-holds.js';
 import { SALE_MILESTONES, SALE_TIER_NAMES } from '../../../shared/play.js';
@@ -2280,7 +2283,13 @@ async function pendingReviews(request: HttpRequest, _context: InvocationContext)
   // Delivered, but the buyer has not said it arrived: nothing can be reviewed
   // until they do. The app asks about each one again and again - received,
   // not received yet, or a dispute - until it is answered or closes itself.
-  const toConfirm = bought.filter((order) => order.status === 'delivered' && !order.receivedAt
+  // From the third day after dispatch the buyer is asked too, delivered or not.
+  const askFrom = Date.now() - CONFIRM_PROMPT_AFTER_DAYS * 86_400_000;
+  const dispatchedLongAgo = (order: Order) => {
+    const sent = order.checkpoints?.dispatched ?? order.completedAt;
+    return Boolean(sent) && Date.parse(sent!) <= askFrom;
+  };
+  const toConfirm = bought.filter((order) => (order.status === 'delivered' || (order.status === 'shipped' && dispatchedLongAgo(order))) && !order.receivedAt
     && (order.hold.state === 'held' || awaitingBuyerConfirm(order)) && !isStopped(order.status)
     && actionsFor(order, user.id).includes('confirm'));
   const releaseDays = toConfirm.length > 0 ? await autoReleaseDays(repository) : 0;
@@ -2291,15 +2300,32 @@ async function pendingReviews(request: HttpRequest, _context: InvocationContext)
   }
   const photoOf = (order: Order) =>
     listings.get(order.listingId)?.photos?.[0]?.thumbUrl ?? listings.get(order.listingId)?.photos?.[0]?.url ?? null;
+  // Parcels with a forwarder: dispatched three days or more (or marked delivered by
+  // them) and not yet confirmed, and delivered ones not yet rated.
+  const parcels = (await repository.listServiceRequestsBy(user.id))
+    .filter((row) => row.kind === 'forwarder' && row.billing === 'arrival');
+  const parcelLink = (row: ServiceRequest) => `/services/requests/${row.kind}/${row.ownerId}/${row.id}`;
+  const parcelName = (row: ServiceRequest) => `Parcel ${awbOn(row) || row.number} · ${row.storeName}`;
+  const parcelConfirm = parcels.filter((row) => row.status === 'shipped' && row.tracking
+    && (row.storeDeliveredAt || Date.parse(row.tracking.at) <= askFrom));
+  const parcelOwed = parcels.filter((row) => row.status === 'delivered' && !row.review
+    && Date.parse(row.updatedAt) >= since);
   return json(200, {
-    pending: owed.map(({ order }) => ({
+    pending: [...owed.map(({ order }) => ({
       orderId: order.id,
       itemName: order.itemName,
       photoUrl: photoOf(order),
       side: order.buyerId === user.id ? 'buyer' : 'seller',
       completedAt: order.completedAt,
-    })),
-    toConfirm: toConfirm.map((order) => ({
+    })), ...parcelOwed.map((row) => ({
+      orderId: row.id,
+      itemName: parcelName(row),
+      photoUrl: null,
+      side: 'buyer' as const,
+      completedAt: row.updatedAt,
+      link: parcelLink(row),
+    }))],
+    toConfirm: [...toConfirm.map((order) => ({
       orderId: order.id,
       itemName: order.itemName,
       photoUrl: photoOf(order),
@@ -2310,7 +2336,20 @@ async function pendingReviews(request: HttpRequest, _context: InvocationContext)
       closesAt: closesAt(order, releaseDays),
       canNotReceive: actionsFor(order, user.id).includes('not_received'),
       notReceivedCount: order.notReceived?.length ?? 0,
-    })),
+    })), ...parcelConfirm.map((row) => ({
+      orderId: row.id,
+      itemName: parcelName(row),
+      photoUrl: null,
+      held: false,
+      holdMinor: 0,
+      currency: 'INR',
+      closesAt: parcelClosesAt(row),
+      canNotReceive: requestActions(row, 'customer').includes('not_received'),
+      notReceivedCount: row.notReceived?.length ?? 0,
+      storeSaysDelivered: Boolean(row.storeDeliveredAt),
+      link: parcelLink(row),
+      parcel: { kind: row.kind, ownerId: row.ownerId, id: row.id },
+    }))],
     days: REVIEW_PROMPT_DAYS,
   });
 }

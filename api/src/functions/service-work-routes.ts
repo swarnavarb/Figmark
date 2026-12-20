@@ -5,7 +5,7 @@ import { STORE_KINDS, isLive, laneLabel, liveOfferings, livePlans, rightsIn, sto
 import {
   ARRIVAL_MOVES, CHANNEL_MAX_CHARS, REQUEST_MOVES, answerFor, batteryContentOf, batteryFits, batteryRuleOf,
   billFor, bookingForm, checkAnswers, coverOwedMinor, estimate, followId, formOf, latestExpiry, planIsFree, quoteIsExpired, quoteIsUsable,
-  quoteNumber, readWarehouses, requestActions, addressLine, deliveryOf, needsDelivery, withDelivery, requestDueMinor, requestIsOpen, requestNumber, parcelLotNumber, PARCEL_AUTO_DELIVER_DAYS, PARCEL_REMIND_AFTER_DAYS, REVIEW_REVEAL_DAYS, lotStageLabel, LOT_STAGES, statusLabel, storeKey, warehousesOf,
+  quoteNumber, readWarehouses, requestActions, addressLine, deliveryOf, needsDelivery, withDelivery, requestDueMinor, requestIsOpen, requestNumber, parcelLotNumber, PARCEL_AUTO_DELIVER_DAYS, PARCEL_REMIND_AFTER_DAYS, REVIEW_REVEAL_DAYS, parcelClosesAt, lotStageLabel, LOT_STAGES, statusLabel, storeKey, warehousesOf,
   type ChannelMessage, type CustomQuote, type Dimensions, type ItemRow, type LotParcel, type LotStage, type LotTrack, type LotUpdate, type ParcelLot, type ParcelLotView, type RequestAction, type ServiceRequest, type StoreFollow,
 } from '../../../shared/service-work.js';
 import { getAuthService } from '../auth/index.js';
@@ -17,6 +17,10 @@ import { spendStoreCredit, termsFor, unspendStoreCredit } from '../billing.js';
 import { creditStoreId } from '../../../shared/billing.js';
 import { error, handler, json } from './http.js';
 import { isClosed, subjectPartition } from '../../../shared/disputes.js';
+import { NOT_RECEIVED_EXTRA_DAYS } from '../../../shared/orders.js';
+
+/** "24 Dec", in India's time. */
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
 import { forgetPageStats, lanesOf } from './store-routes.js';
 
 /**
@@ -284,7 +288,7 @@ async function submitRequest(request: HttpRequest, _context: InvocationContext) 
 }
 
 /** The tracking number a request is matched by: from "I've sent it", else the booking form. */
-function awbOn(row: Pick<ServiceRequest, 'inbound' | 'fields' | 'answers'>): string {
+export function awbOn(row: Pick<ServiceRequest, 'inbound' | 'fields' | 'answers'>): string {
   return row.inbound?.awb || text(answerFor<string>(row.fields, row.answers, 'awb'), 60);
 }
 
@@ -757,6 +761,17 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       break;
     }
     case 'deliver':
+      if (doc.billing === 'arrival') {
+        // The forwarder's word, not the customer's: it closes nothing, and asks them.
+        doc.storeDeliveredAt = now;
+        const closes = parcelClosesAt(doc);
+        told = {
+          to: 'customer', title: `${store.companyName} says ${refOf(doc)} was delivered - did you get it?`,
+          body: `Tap "I received it" once it is with you, or "Not received yet" if it has not come.${closes ? ` If you say nothing it counts as delivered on ${shortDate(closes)}.` : ''}`,
+        };
+        break;
+      }
+      // falls through: elsewhere the store's "complete" finishes the job.
     case 'complete':
       doc.status = 'delivered';
       forgetPageStats(kind, owner.id);
@@ -764,6 +779,19 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
         ? { to: 'customer', title: `${capFirst(refOf(doc))}: ${label('delivered')}`, body: `Tell others how it went — rate ${store.companyName}.` }
         : { to: 'store', title: `${doc.customerName} got ${refOf(doc)}`, body: `Marked as received. Rate ${doc.customerName} too.` };
       break;
+    case 'not_received': {
+      const sentAt = doc.tracking?.at ?? now;
+      const days = Math.max(0, Math.floor((Date.parse(now) - Date.parse(sentAt)) / 86_400_000));
+      doc.notReceived = [...(doc.notReceived ?? []), { at: now, daysSinceDispatch: days }];
+      doc.closeExtraDays = (doc.closeExtraDays ?? 0) + NOT_RECEIVED_EXTRA_DAYS;
+      doc.receiptAskedAt = now;
+      const closes = parcelClosesAt(doc);
+      told = {
+        to: 'store', title: `${doc.customerName} has not received ${refOf(doc)} yet`,
+        body: `It's been ${days} ${days === 1 ? 'day' : 'days'} since dispatch${doc.tracking?.awb ? ` (${[doc.tracking.courier, doc.tracking.awb].filter(Boolean).join(' ')})` : ''}. Check with the courier.${closes ? ` It now stays open until ${shortDate(closes)}.` : ''}`,
+      };
+      break;
+    }
     case 'cancel':
       doc.status = 'cancelled';
       told = { to: 'store', title: `${doc.customerName} cancelled ${refOf(doc)}`, body: note || 'Nothing more to do.' };
@@ -801,10 +829,12 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     pay_cover: `Paid the cover ${rupees(doc.coverPayment?.amountMinor ?? 0)}${doc.coverPayment?.reference ? ` (ref ${doc.coverPayment.reference})` : ''}`,
     confirm_cover: 'Confirmed the cover payment arrived',
     address: 'Changed the delivery address',
-    complete: 'Confirmed it arrived', review: `Rated it ${doc.review?.stars ?? ''}★`,
+    complete: 'Confirmed they received it',
+    not_received: `Said it has not arrived yet (${doc.notReceived?.at(-1)?.daysSinceDispatch ?? 0} days since dispatch)${parcelClosesAt(doc) ? `. It stays open until ${shortDate(parcelClosesAt(doc)!)}` : ''}`, review: `Rated it ${doc.review?.stars ?? ''}★`,
     land: 'Marked received in India', review_customer: `Rated the customer ${doc.customerReview?.stars ?? ''}★`,
     ship: `Shipped${doc.tracking ? ` · ${[doc.tracking.courier, doc.tracking.awb].filter(Boolean).join(' ')}` : ''}`,
   };
+  if (action === 'deliver' && doc.billing === 'arrival') done.deliver = 'Marked it delivered - waiting for the customer to confirm they received it';
   const words = action === 'assign'
     ? (doc.assigneeName ? `Assigned to ${doc.assigneeName}.` : 'Unassigned.')
     : `${done[action] ?? label(doc.status)}${note && action !== 'quote' ? ` — ${note}` : ''}.`;
@@ -1066,7 +1096,6 @@ async function liveQuotes(repository: Repo, rows: CustomQuote[]): Promise<Custom
  */
 export async function sweepShippedParcels(repository: Repo): Promise<number> {
   const now = new Date();
-  const cutoff = new Date(now.getTime() - PARCEL_AUTO_DELIVER_DAYS * 86_400_000).toISOString();
   const askFrom = new Date(now.getTime() - PARCEL_REMIND_AFTER_DAYS * 86_400_000).toISOString();
   const rows = await repository.listShippedServiceRequests(askFrom, 200);
   let done = 0;
@@ -1075,15 +1104,15 @@ export async function sweepShippedParcels(repository: Repo): Promise<number> {
     // A problem raised about it holds the clock: it is not "delivered with nobody objecting".
     const disputes = await repository.listDisputesForOrder(subjectPartition('parcel', row.id));
     if (disputes.some((entry) => !isClosed(entry))) continue;
-    if (row.tracking.at > cutoff) {
-      // Not a week yet: from the second day the customer is asked once a day whether it has come.
+    const closes = parcelClosesAt(row)!;
+    if (Date.parse(closes) > now.getTime()) {
+      // Not closing yet: from the third day after dispatch the customer is asked once a day whether it has come.
       if (row.customerId && (!row.receiptAskedAt || now.getTime() - Date.parse(row.receiptAskedAt) >= 86_400_000 - 600_000)) {
-        const closesOn = new Date(Date.parse(row.tracking.at) + PARCEL_AUTO_DELIVER_DAYS * 86_400_000)
-          .toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
+        const left = Math.max(1, Math.ceil((Date.parse(closes) - now.getTime()) / 86_400_000));
         await notify(repository, [row.customerId], {
           kind: 'service_store',
-          title: `Has ${refOf(row)} reached you?`,
-          body: `Tap "I got it" once it is with you, or raise a dispute if it has not come. Otherwise it counts as delivered on ${closesOn}.`,
+          title: `Has ${refOf(row)} reached you? It closes in ${left} ${left === 1 ? 'day' : 'days'}`,
+          body: `Tap "I received it" once it is with you, or "Not received yet" if it has not come. Otherwise it counts as delivered on ${shortDate(closes)}.`,
           link: customerLink(row),
         });
         row.receiptAskedAt = now.toISOString();
@@ -1092,7 +1121,7 @@ export async function sweepShippedParcels(repository: Repo): Promise<number> {
       continue;
     }
     row.status = 'delivered';
-    row.history = [...row.history, { at: now.toISOString(), by: 'system', byName: row.storeName, note: `Marked delivered: ${PARCEL_AUTO_DELIVER_DAYS} days after it was dispatched with no problem raised.`, status: 'delivered' as const }].slice(-80);
+    row.history = [...row.history, { at: now.toISOString(), by: 'system', byName: row.storeName, note: `Closed automatically: no problem raised within ${PARCEL_AUTO_DELIVER_DAYS + (row.closeExtraDays ?? 0)} days of dispatch.`, status: 'delivered' as const }].slice(-80);
     row.updatedAt = now.toISOString();
     await repository.saveServiceWork(row);
     forgetPageStats(row.kind, row.ownerId);
