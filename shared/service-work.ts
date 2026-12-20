@@ -800,6 +800,28 @@ export interface RequestBill {
   note: string;
   at: string;
   byName: string;
+  /** The custom quote the parcel was billed on, as its terms stood: shown on the bill. */
+  quote?: BillQuote | null;
+}
+
+export interface BillQuote {
+  number: string;
+  ratePerKgMinor: number;
+  minChargeKg: number;
+  volumetricDivisor: number | null;
+}
+
+/** The custom quote terms a parcel is billed on, or null for a listed route. */
+export function billQuote(request: Pick<ServiceRequest, 'quoteId' | 'rate' | 'subject'> & { quoteNumber?: string | null }): BillQuote | null {
+  if (!request.quoteId || !request.rate) return null;
+  // Parcels booked before the number was kept carry it in their subject: "… · quote QT-ABC12".
+  const number = request.quoteNumber ?? /quote (QT-[A-Z0-9]+)/.exec(request.subject?.label ?? '')?.[1] ?? 'Custom quote';
+  return {
+    number,
+    ratePerKgMinor: request.rate.ratePerKgMinor,
+    minChargeKg: request.rate.minChargeKg,
+    volumetricDivisor: request.rate.volumetric?.divisor ?? null,
+  };
 }
 
 export interface RequestReview {
@@ -858,6 +880,7 @@ export interface ServiceRequest {
   piece?: { id: string; title: string; url: string } | null;
   /** The custom quote it was booked on, if any. */
   quoteId?: string | null;
+  quoteNumber?: string | null;
   /** The rate it was booked at, kept so a later price change cannot move the bill. */
   rate?: { ratePerKgMinor: number; minChargeKg: number; volumetric: VolumetricRule | null; domesticPerKgMinor?: number } | null;
   /** Where the parcel goes, as it was when booked. */

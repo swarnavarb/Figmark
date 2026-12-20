@@ -8,7 +8,7 @@ import { COUNTRY_CHOICES, countryFlag } from '@shared/countries';
 import type { StoreKind } from '@shared/service-stores';
 import {
   BASIS_LABELS, CHANNEL_MAX_CHARS, actionLabelsFor, shipsHome, addressComplete, addressLine, answerText, billFor, deliveryOf, emptyAddress, flowOf,
-  needsDelivery, statusLabel, QUOTE_STATUS_LABELS, PARCEL_REMIND_AFTER_DAYS, parcelClosesAt,
+  needsDelivery, statusLabel, QUOTE_STATUS_LABELS, billQuote, type BillQuote, PARCEL_REMIND_AFTER_DAYS, parcelClosesAt,
   type AddressValue, type AnswerValue, type Answers, type ChannelMessage, type Dimensions, type Estimate, type ItemRow,
   type CustomQuote, type RequestAction, type RequestBill, type RequestPayment, type ServiceRequest, type Standing,
 } from '@shared/service-work';
@@ -507,6 +507,18 @@ function fromSaved(row: ShippingAddress): AddressValue {
 }
 
 /** The bill for a weighed parcel: the scale photo, the weight, and every line. */
+/** The custom quote a parcel is billed on: its number and its terms. */
+export function QuoteRateStrip({ quote }: { quote: BillQuote }) {
+  return (
+    <div className="svk-qrate">
+      <span className="svk-qrate__tag"><Icon name="plane" size={12} /> Custom quote {quote.number}</span>
+      <span><b>{formatMoney(quote.ratePerKgMinor)}/kg</b></span>
+      {quote.minChargeKg > 0 && <span>min {quote.minChargeKg} kg</span>}
+      <span>{quote.volumetricDivisor ? `actual or volumetric ÷${quote.volumetricDivisor}, whichever is more` : 'actual weight'}</span>
+    </div>
+  );
+}
+
 export function BillCard({ bill }: { bill: RequestBill }) {
   const [viewing, setViewing] = useState<number | null>(null);
   return (
@@ -520,6 +532,7 @@ export function BillCard({ bill }: { bill: RequestBill }) {
       </div>
       {viewing !== null && <Lightbox photos={bill.photoUrls} start={viewing} plain onClose={() => setViewing(null)} />}
       <div className="svk-bill__body">
+        {bill.quote && <QuoteRateStrip quote={bill.quote} />}
         <span className="svk-bill__kg"><b>{bill.weightKg} kg</b> on the scale
           {bill.by !== 'actual' && <span className="faint"> · billed {bill.chargeableKg} kg {bill.by === 'volumetric' ? 'by size' : 'minimum'}</span>}
           {bill.box && <span className="faint"> · {bill.box.l}×{bill.box.w}×{bill.box.h} cm</span>}
@@ -985,6 +998,7 @@ function BillForm({ request, busy, onSend }: {
   ];
   const preview = kg > 0 ? billFor(request, kg, hasBox ? box : null, added) : null;
   const freightRate = request.rate?.ratePerKgMinor ?? 0;
+  const quoted = billQuote(request);
   const fee = preview && request.feeTerms ? platformFee(request.feeTerms, { amountMinor: preview.totalMinor, kg: preview.chargeableKg }) : null;
 
   async function pick(files: FileList | null) {
@@ -1008,10 +1022,11 @@ function BillForm({ request, busy, onSend }: {
       onSend({ weightKg: kg, box: hasBox ? box : null, photoUrls: photos, added, note });
     }}>
       <h3 className="svk-acts__wide">{request.bill ? 'Change the bill' : 'Arrived? Weigh it and send the bill'}</h3>
+      {quoted && <span className="svk-acts__wide"><QuoteRateStrip quote={quoted} /></span>}
       <label className="field"><span>Weight on the scale (kg)</span>
         <input inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} placeholder="6.4" required /></label>
       {preview && freightRate > 0 && (
-        <p className="svk-billform__calc svk-acts__wide">{preview.chargeableKg} kg × {formatMoney(freightRate)}/kg = <b>{formatMoney(Math.round(freightRate * preview.chargeableKg))}</b></p>
+        <p className="svk-billform__calc svk-acts__wide">{preview.chargeableKg} kg{preview.by !== 'actual' ? ` (${preview.by})` : ''} × {formatMoney(freightRate)}/kg{quoted ? ' quoted' : ''} = <b>{formatMoney(Math.round(freightRate * preview.chargeableKg))}</b></p>
       )}
       <div className="field"><span>Box (cm) · if charged by size</span>
         <span className="svk-billform__box">
