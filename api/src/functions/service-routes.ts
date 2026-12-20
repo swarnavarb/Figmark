@@ -37,6 +37,7 @@ interface ProviderCard {
   userId: string;
   name: string;
   handle: string | null;
+  username?: string | null;
   /** One line under the name: the route, the cities, the fee. */
   line: string;
   description: string;
@@ -94,6 +95,8 @@ function forwarderCard(user: User): ProviderCard {
     userId: user.id,
     name: profile.companyName,
     handle: user.username ?? null,
+    /** The store's own username, so searching @lotusfreight finds it. */
+    username: profile.handle ?? null,
     line: routes.join(' · ') || 'Routes not listed',
     description: profile.description,
     contact: profile.contactEmail || profile.contactPhone || null,
@@ -115,6 +118,8 @@ function artistCard(user: User): ProviderCard {
     userId: user.id,
     name: profile.companyName,
     handle: user.username ?? null,
+    /** The store's own username, so searching @lotusfreight finds it. */
+    username: profile.handle ?? null,
     line: [
       profile.specialties.slice(0, 3).join(' · '),
       from.length ? `from ₹${Math.round(Math.min(...from) / 100).toLocaleString('en-IN')}` : '',
@@ -235,7 +240,7 @@ async function serviceDirectory(request: HttpRequest, _context: InvocationContex
   const query = request.query.get('q')?.trim().toLowerCase();
   const filtered = query
     ? providers.filter((card) =>
-        `${card.name} ${card.line} ${card.description}`.toLowerCase().includes(query))
+        `${card.name} ${card.username ?? ''} ${card.line} ${card.description}`.toLowerCase().includes(query.replace(/^@/, '')))
     : providers;
 
   return json(200, { service: meta, providers: filtered });

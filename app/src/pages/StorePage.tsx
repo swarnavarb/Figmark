@@ -118,6 +118,7 @@ export function StorePage() {
           <div className="sp-hero__text">
             <span className="sp-hero__kind">{STORE_KIND_LABELS[store.kind].store}</span>
             <h1>{store.name}{store.pro && <ProBadge size="md" />}</h1>
+            {store.username && <p className="sp-hero__tag">@{store.username}</p>}
             {store.tagline && <p className="sp-hero__tag">{store.tagline}</p>}
             <div className="sp-hero__chips">
               <StandingChips standing={stats.standing} followers={followers} />

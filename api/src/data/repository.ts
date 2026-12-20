@@ -551,10 +551,14 @@ export interface Repository {
    */
   listStoresManagedBy(userId: string): Promise<User[]>;
 
-  /** Resolves a username to the account behind it, and whether it is a store. */
-  getByHandle(username: string): Promise<{ user: User; isStore: boolean } | null>;
+  /**
+   * Resolves a username to the account behind it, and whether it is a store.
+   * `service` is set when the store is the account's forwarder or studio rather
+   * than its shop.
+   */
+  getByHandle(username: string): Promise<{ user: User; isStore: boolean; service?: StoreKind } | null>;
   /** Claims a username. Returns false when somebody already holds it. */
-  reserveHandle(username: string, userId: string, isStore: boolean): Promise<boolean>;
+  reserveHandle(username: string, userId: string, isStore: boolean, service?: StoreKind): Promise<boolean>;
   /** Gives one up, so a rename does not strand the old handle. */
   releaseHandle(username: string): Promise<void>;
   /**

@@ -9,7 +9,7 @@ import { formatDate } from '../format';
 import { LaneTicket, OfferingCard, PlanCard, PortfolioGrid, StatusPill, StoreCover, StoreMark, accentStyle } from '../components/StoreKit';
 import {
   BasicsSection, BusinessSection, CoverSection, LanesSection, MenuSection, PortfolioSection,
-  emptyLane, type SectionProps,
+  emptyLane, storeUsernameOf, type SectionProps,
 } from '../components/StoreForm';
 import type { StoreReviewEvent, StoreStatus } from '@shared/models';
 import { PageLoading, useToast } from '../components/Feedback';
@@ -173,7 +173,7 @@ export function StoreApplyPage() {
     setBusy(true);
     setError(null);
     try {
-      await api.applyStore(kind, draft);
+      await api.applyStore(kind, { ...draft, username: storeUsernameOf(draft) });
       setStatus('pending');
       setEditing(false);
       setHistory((current) => [...current, { at: new Date().toISOString(), by: user!.id, status: 'pending', note: status ? 'Sent back for review.' : 'Application sent.' }]);

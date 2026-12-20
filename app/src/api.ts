@@ -2950,6 +2950,8 @@ export interface TagInsights {
 }
 
 export interface PublicProfile {
+  /** Set when the username is a forwarder's or studio's: the page to open instead. */
+  redirect?: string;
   /** What a person won in competitions, debates and guesses; for a shop, its one sales badge. */
   gameBadges?: Badge[];
   /** Orders the shop has accepted, toward its next sales step: on the shop's own copy only. */
@@ -3131,7 +3133,7 @@ export interface CrewLotView {
 }
 
 /** Everything a store form edits. */
-export type StoreDraft = Partial<StoreCore> & Partial<Pick<ForwarderProfile, 'lanes' | 'insurance' | 'warehouse' | 'autoAccept' | 'claimedMonthlyCapacityKg' | 'coverPayment'>>
+export type StoreDraft = { /** The store's username to claim; its current one is `handle`. */ username?: string } & Partial<StoreCore> & Partial<Pick<ForwarderProfile, 'lanes' | 'insurance' | 'warehouse' | 'autoAccept' | 'claimedMonthlyCapacityKg' | 'coverPayment'>>
   & Partial<Pick<ArtistProfile, 'specialties' | 'offerings' | 'portfolio' | 'acceptingWork' | 'studioAddress'>>;
 
 export interface StoreConsole {
@@ -3239,6 +3241,8 @@ export interface PublicStore {
   handle: string | null;
   /** The store's own chat handle: messages reach the store, and its crew answer. */
   chatHandle?: string | null;
+  /** The username the store chose, shown as @handle; null before it picks one. */
+  username?: string | null;
   name: string;
   pro?: boolean;
   slug: string;

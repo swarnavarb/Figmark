@@ -764,20 +764,20 @@ export class CosmosRepository implements Repository {
     return joined;
   }
 
-  async getByHandle(username: string): Promise<{ user: User; isStore: boolean } | null> {
+  async getByHandle(username: string): Promise<{ user: User; isStore: boolean; service?: StoreKind } | null> {
     const reservation = await this.readReservation(handleKey(username));
     if (!reservation) return null;
     const user = await this.getUserById(reservation.userId);
-    return user ? { user, isStore: Boolean(reservation.isStore) } : null;
+    return user ? { user, isStore: Boolean(reservation.isStore), ...(reservation.service ? { service: reservation.service } : {}) } : null;
   }
 
-  async reserveHandle(username: string, userId: string, isStore: boolean): Promise<boolean> {
+  async reserveHandle(username: string, userId: string, isStore: boolean, service?: StoreKind): Promise<boolean> {
     const key = handleKey(username);
     const existing = await this.readReservation(key);
     // Re-claiming your own is not a clash; somebody else's is.
-    if (existing) return existing.userId === userId && Boolean(existing.isStore) === isStore;
+    if (existing) return existing.userId === userId && Boolean(existing.isStore) === isStore && existing.service === service;
     try {
-      await this.container('identifiers').items.create({ id: key, userId, isStore });
+      await this.container('identifiers').items.create({ id: key, userId, isStore, ...(service ? { service } : {}) });
       return true;
     } catch (error) {
       // Two claims racing: whoever lost simply did not get it.
@@ -1620,7 +1620,7 @@ export class CosmosRepository implements Repository {
     for (const identifier of identifiersOf(user)) {
       await this.container('identifiers').item(identifier, identifier).delete().catch(() => {});
     }
-    for (const handle of [user.username, user.sellerProfile?.username]) {
+    for (const handle of [user.username, user.sellerProfile?.username, user.forwarderProfile?.handle, user.artistProfile?.handle]) {
       if (!handle) continue;
       const key = handleKey(handle);
       await this.container('identifiers').item(key, key).delete().catch(() => {});
@@ -2734,6 +2734,8 @@ interface IdentifierReservation {
   userId: string;
   /** Only on a `@handle` row: true when the handle belongs to a storefront. */
   isStore?: boolean;
+  /** On a store handle: set when the store is the account's forwarder or studio, not its shop. */
+  service?: StoreKind;
 }
 
 function isConflict(error: unknown): boolean {

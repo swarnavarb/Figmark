@@ -84,7 +84,7 @@ export class MemoryRepository implements Repository {
   private readonly notificationWrites = new Map<string, number>();
   private readonly disputes = new Map<string, Dispute>();
   /** `@username` -> who holds it. Mirrors the reservations in `identifiers`. */
-  private readonly handles = new Map<string, { userId: string; isStore: boolean }>();
+  private readonly handles = new Map<string, { userId: string; isStore: boolean; service?: StoreKind }>();
   private readonly revokedSessions = new Map<string, number>();
 
   /**
@@ -123,6 +123,10 @@ export class MemoryRepository implements Repository {
     if (user.username) this.handles.set(handleKey(user.username), { userId: user.id, isStore: false });
     if (user.sellerProfile?.username) {
       this.handles.set(handleKey(user.sellerProfile.username), { userId: user.id, isStore: true });
+    }
+    for (const kind of STORE_KINDS) {
+      const handle = storeOf(user, kind)?.handle;
+      if (handle) this.handles.set(handleKey(handle), { userId: user.id, isStore: true, service: kind });
     }
   }
 
@@ -661,19 +665,19 @@ export class MemoryRepository implements Repository {
     return user;
   }
 
-  async getByHandle(username: string): Promise<{ user: User; isStore: boolean } | null> {
+  async getByHandle(username: string): Promise<{ user: User; isStore: boolean; service?: StoreKind } | null> {
     const entry = this.handles.get(handleKey(username));
     if (!entry) return null;
     const user = this.users.get(entry.userId);
-    return user ? { user, isStore: entry.isStore } : null;
+    return user ? { user, isStore: entry.isStore, ...(entry.service ? { service: entry.service } : {}) } : null;
   }
 
-  async reserveHandle(username: string, userId: string, isStore: boolean): Promise<boolean> {
+  async reserveHandle(username: string, userId: string, isStore: boolean, service?: StoreKind): Promise<boolean> {
     const key = handleKey(username);
     const existing = this.handles.get(key);
     // Re-claiming your own handle is not a clash; somebody else's is.
-    if (existing && !(existing.userId === userId && existing.isStore === isStore)) return false;
-    this.handles.set(key, { userId, isStore });
+    if (existing && !(existing.userId === userId && existing.isStore === isStore && existing.service === service)) return false;
+    this.handles.set(key, { userId, isStore, ...(service ? { service } : {}) });
     return true;
   }
 

@@ -13481,6 +13481,18 @@ await check('a store opens only when an operator approves it, and says why when 
 
   // A live store edits in place, and applying again is refused.
   const edited = await saveStore(req({ headers: applicant.headers, params: { kind: 'forwarder', ownerId: applicant.id }, body: { tagline: 'Faster now' } }), ctx);
+  // Its own username, like a shop's: given at application, changed from the console, its page at /<username>.
+  const repository = await getRepository();
+  const named = (await repository.getUserById(applicant.id)).forwarderProfile.handle;
+  assert.ok(named, 'applying gave it a username');
+  assert.equal((await saveStore(req({ headers: applicant.headers, params: { kind: 'forwarder', ownerId: applicant.id }, body: { username: 'Bad Name!' } }), ctx)).status, 400);
+  assert.equal((await saveStore(req({ headers: applicant.headers, params: { kind: 'forwarder', ownerId: applicant.id }, body: { username: 'lotusfreight' } }), ctx)).status, 409, 'taken');
+  const renamed = await saveStore(req({ headers: applicant.headers, params: { kind: 'forwarder', ownerId: applicant.id }, body: { username: 'pearlriverfwd' } }), ctx);
+  assert.equal(renamed.status, 200, JSON.stringify(renamed.jsonBody));
+  assert.equal(renamed.jsonBody.handle, 'pearlriverfwd', 'the crew writes as the new username');
+  assert.equal(await repository.getByHandle(named), null, 'the old one is let go');
+  const opened = (await publicProfile(req({ params: { handle: 'pearlriverfwd' } }), ctx)).jsonBody;
+  assert.match(opened.redirect, /^\/services\/forwarder\//, '/<username> opens the store page');
   assert.equal(edited.jsonBody.status, 'approved');
   assert.equal((await applyStore(req({ headers: applicant.headers, body: forwarderApplication('Pearl River Freight') }), ctx)).status, 409);
 });
@@ -14553,7 +14565,7 @@ await check('forwarders send no payment links: a per-kg quote in chat, accepted 
   assert.equal(sent.jsonBody.sentInChat, true, 'it lands in the chat');
   // ...from the forwarder itself, not from whoever on the crew pressed send.
   const lotus = await (await getRepository()).getUserById('usr_fwd_lotus');
-  const storeHandle = `ff-${lotus.forwarderProfile.directorySlug}`;
+  const storeHandle = lotus.forwarderProfile.handle ?? `ff-${lotus.forwarderProfile.directorySlug}`;
   const theirInbox = (await inbox(req({ headers: buyer.headers }), ctx)).jsonBody;
   const storeRow = theirInbox.threads.find((row) => row.them.handle === storeHandle);
   assert.ok(storeRow, `the quote is in a thread with ${storeHandle}`);

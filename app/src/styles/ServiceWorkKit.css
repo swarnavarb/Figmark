@@ -202,7 +202,8 @@
 .svk-verified { display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border-radius: 999px; font-size: var(--t-2xs); font-weight: 700; letter-spacing: .02em; color: var(--ok, #7ee787); background: color-mix(in srgb, var(--ok, #7ee787) 14%, transparent); }
 .svk-ordered { justify-self: start; padding: 2px 8px; border-radius: 999px; font-size: var(--t-xs); color: var(--text-dim); border: 1px solid var(--border); }
 .svk-rate { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 14px; border: 1px dashed var(--border); border-radius: var(--r-lg); }
-.svk-rate > span { display: grid; gap: 2px; min-width: 0; font-size: var(--t-sm); }
+.svk-rate__what { display: grid; gap: 2px; min-width: 0; font-size: var(--t-sm); }
 .svk-rate--form { display: grid; justify-content: stretch; }
+.svk-rate--form .svk-stars { display: flex; gap: 6px; justify-self: start; }
 .svk-rate--form textarea { width: 100%; }
 .svk-rate__foot { display: flex; justify-content: flex-end; gap: 8px; }

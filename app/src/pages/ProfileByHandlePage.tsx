@@ -4,7 +4,7 @@ import { rememberPageKind } from '../components/PageSkeletons';
 import { useEffect, useRef, useState } from 'react';
 import { CommunityAlertBanner } from '../components/CommunityAlerts';
 import { VerifiedChips, VerifiedTick } from '../components/VerifiedChips';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { handleShapeProblem, USERNAME_PROBLEMS } from '@shared/handles';
 import { ApiRequestError, api, type FeedListing, type PostCard, type PublicProfile, type ShelfState } from '../api';
 import { listingRarity } from '@shared/quest';
@@ -42,6 +42,7 @@ type Shelf = 'all' | ShelfState;
 export function ProfileByHandlePage() {
   const { username } = useParams<{ username: string }>();
   const { user } = useSession();
+  const navigate = useNavigate();
   const [data, setData] = useState<PublicProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -58,6 +59,8 @@ export function ProfileByHandlePage() {
     setData(null);
     void api.profile(username)
       .then((page) => {
+        // A forwarder's or studio's username opens its store page.
+        if (page.redirect) { navigate(page.redirect, { replace: true }); return; }
         // The next visit's loading screen is drawn as this kind of page.
         rememberPageKind(username, page.isStore ? 'shop' : 'person');
         setData(page);

@@ -408,7 +408,7 @@ export function StoreReviews({ kind, ownerId, storeName, reviews, yours, canRate
     <div className="stack">
       {canRate && signedIn && !open && (
         <div className="svk-rate">
-          <span><b>{yours ? `You rated ${storeName} ${yours.stars}★` : `Rate ${storeName}`}</b>
+          <span className="svk-rate__what"><b>{yours ? `You rated ${storeName} ${yours.stars}★` : `Rate ${storeName}`}</b>
             <span className="faint">Customers who shipped with them are marked verified.</span></span>
           <button type="button" className="btn btn--ghost btn--sm" onClick={() => setOpen(true)}>{yours ? 'Edit your rating' : 'Write a rating'}</button>
         </div>

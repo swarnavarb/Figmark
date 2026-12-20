@@ -631,6 +631,7 @@ function artist(
       portfolio: [],
       acceptingWork: true,
       studioAddress: '',
+      handle: studio.directorySlug.replace(/-/g, ''),
       ...studio,
     },
     suspended: false,
@@ -659,6 +660,8 @@ function forwarder(
     sellerProfile: null,
     forwarderProfile: {
       companyName: company,
+      // The store's own username: its slug without the hyphens.
+      handle: slug.replace(/-/g, ''),
       directorySlug: slug,
       description,
       routes,

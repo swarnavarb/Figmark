@@ -245,7 +245,7 @@ async function metaFor(repository: Repo, origin: string, url: URL): Promise<Meta
   }
   if (kind === 's' && first === 'p' && second) {
     const found = await repository.getByHandle(second);
-    if (!found) return fallbackMeta;
+    if (!found || found.service) return fallbackMeta;
     const back = `/${encodeURIComponent(second)}${carried(url)}`;
     const { user, isStore } = found;
     if (isStore && user.sellerProfile) {
@@ -474,7 +474,7 @@ async function ogCard(request: HttpRequest, _context: InvocationContext) {
       if (inviter) svg = cardSvg(await inviteCard(origin, inviter, request.query.get('as') === 'seller'), true);
     } else {
       const found = await repository.getByHandle(name);
-      if (found) svg = cardSvg(await personCard(origin, found.user, found.isStore), true);
+      if (found && !found.service) svg = cardSvg(await personCard(origin, found.user, found.isStore), true);
     }
     if (!svg) return { status: 404, body: 'Not found' };
     try {
