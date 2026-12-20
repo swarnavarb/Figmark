@@ -144,7 +144,7 @@ export function SocialTop({ view, onView }: { view: SocialView; onView: (view: S
             <Link to="/" className="soctop__mark" aria-label="Figmark home" />
             <h1 className="soctop__title">Social</h1>
             <div className="soctop__tools">
-              <button type="button" className="soctop__icon" aria-label="Search people, shops and forums"
+              <button type="button" className="soctop__icon" aria-label="Search people, shops, forwarders, artists and forums"
                 onClick={() => setSearching(true)}>
                 <Icon name="search" size={18} />
               </button>
@@ -167,7 +167,7 @@ export function SocialTop({ view, onView }: { view: SocialView; onView: (view: S
             tabIndex={compact ? 0 : -1} onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} />
           <nav className="soccompact__tabs" aria-label="Social sections" ref={slim}>{compact && tabRow(true)}</nav>
           <span className="soctop__voice"><VoicePicker size={34} switchOnly /></span>
-          <button type="button" className="soccompact__search" aria-label="Search people, shops and forums"
+          <button type="button" className="soccompact__search" aria-label="Search people, shops, forwarders, artists and forums"
             tabIndex={compact ? 0 : -1} onClick={() => setSearching(true)}>
             <Icon name="search" size={17} />
           </button>
@@ -226,15 +226,15 @@ export function SocialSearch({ onClose }: { onClose: () => void }) {
     navigate(to);
   };
 
-  const empty = result && result.people.length + result.shops.length + result.forums.length === 0;
+  const empty = result && result.people.length + result.shops.length + result.forums.length + (result.stores?.length ?? 0) === 0;
 
   return (
-    <div className="socsearch social" role="dialog" aria-modal="true" aria-label="Search people, shops and forums">
+    <div className="socsearch social" role="dialog" aria-modal="true" aria-label="Search people, shops, forwarders, artists and forums">
       <div className="socsearch__bar">
         <label className="socsearch__field">
           <Icon name="search" size={17} />
           <input autoFocus value={q} onChange={(event) => setQ(event.target.value)}
-            placeholder="People, shops, forums…" aria-label="Search people, shops and forums" />
+            placeholder="People, shops, forwarders, artists…" aria-label="Search people, shops, forwarders, artists and forums" />
           {busy && <span className="writer__spin socsearch__spin" aria-hidden="true" />}
         </label>
         <button type="button" className="socsearch__close" onClick={onClose}>Cancel</button>
@@ -322,6 +322,24 @@ export function SocialMatches({ result, open, onError }: {
                 </span>
               </button>
               {shop.mine ? <span className="faint">Yours</span> : followButton(shop.id, shop.following)}
+            </div>
+          ))}
+        </section>
+      )}
+
+      {(result.stores?.length ?? 0) > 0 && (
+        <section className="socsearch__group">
+          <h2>Forwarders and artists</h2>
+          {result.stores!.map((store) => (
+            <div key={`${store.kind}:${store.ownerId}`} className="socsearch__row">
+              <button type="button" className="socsearch__open" onClick={() => open(`/services/${store.kind}/${encodeURIComponent(store.slug)}`)}>
+                {store.logoUrl ? <img loading="lazy" decoding="async" className="socsearch__photo" src={store.logoUrl} alt="" /> : <Avatar name={store.name} size={44} />}
+                <span className="socsearch__who">
+                  <strong>{store.name} <span className="socsearch__kind">{store.kind === 'forwarder' ? 'Freight forwarder' : 'Artist'}</span></strong>
+                  {store.tagline && <span className="faint">{store.tagline}</span>}
+                </span>
+              </button>
+              {store.mine && <span className="faint">Yours</span>}
             </div>
           ))}
         </section>

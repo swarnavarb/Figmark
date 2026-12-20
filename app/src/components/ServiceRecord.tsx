@@ -87,7 +87,7 @@ function RecordGrid({ kind, record }: { kind: StoreKind; record: ServiceRecordVi
     ['Disputes won', record.disputesWon],
     ['Disputes lost', record.disputesLost, record.disputesLost > 0],
     ['Returning customers', record.repeatCustomers],
-    ...record.extra.map((row) => [row.label, row.value] as [string, number]),
+    ...record.extra.map((row) => [row.label, row.value] as [string, string | number]),
   ];
   return (
     <div className="svrec__grid">

@@ -62,7 +62,7 @@ async function itemsFor(needle: string): Promise<FeedListing[]> {
   return found.listings;
 }
 
-const NOBODY: SocialSearchResult = { people: [], shops: [], forums: [] };
+const NOBODY: SocialSearchResult = { people: [], shops: [], forums: [], stores: [] };
 
 export function MarketSearch({ initial, onClose, onSubmit, onPhoto }: {
   initial: string;
@@ -152,7 +152,7 @@ export function MarketSearch({ initial, onClose, onSubmit, onPhoto }: {
 
   const needle = q.trim();
   const found = (items?.length ?? 0) + (shops?.length ?? 0)
-    + (others ? others.people.length + others.shops.length + others.forums.length : 0);
+    + (others ? others.people.length + others.shops.length + others.forums.length + (others.stores?.length ?? 0) : 0);
   const settled = needle && !busy && items !== null;
 
   return (
