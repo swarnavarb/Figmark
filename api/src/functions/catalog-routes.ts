@@ -230,10 +230,15 @@ async function feed(request: HttpRequest, _context: InvocationContext) {
   const ended = searching ? catalog.filter((listing) => !listings.includes(listing)) : [];
   // A shop that stopped taking orders leaves the Shop feed and search; its
   // own page (asked for with ?seller=) still shows everything it has up.
+  // Both read their shops and lots at once rather than one after the other.
+  const [liveCards, endedCards] = await Promise.all([
+    feedCards(repository, listings, likedIds, { keepStopped: Boolean(request.query.get('seller')) }),
+    ended.length > 0 ? feedCards(repository, ended, likedIds, { keepEnded: true }) : Promise.resolve([]),
+  ]);
   const all = [
-    ...await feedCards(repository, listings, likedIds, { keepStopped: Boolean(request.query.get('seller')) }),
+    ...liveCards,
     // Last, and saying why it cannot be bought.
-    ...(await feedCards(repository, ended, likedIds, { keepEnded: true })).map((card) => ({ ...card, ended: endedWhy(card) })),
+    ...endedCards.map((card) => ({ ...card, ended: endedWhy(card) })),
   ];
   // Two questions asked of the shop and the promise rather than the item row:
   // how far the shop is trusted, and how soon it says the parcel arrives.
