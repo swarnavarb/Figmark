@@ -11,6 +11,7 @@ import { formatMoney } from '../format';
 import { Picture, StoreMark, accentStyle } from '../components/StoreKit';
 import { AnswerList, BillCard, PriceRows, RequestActions, RequestBadge, RequestLog, RequestProgress, Stars, WarehouseCards, awbOf, priceWord } from '../components/ServiceWorkKit';
 import { PageLoading } from '../components/Feedback';
+import { PayWays } from '../components/PayWays';
 import '../styles/ServiceRequestPage.css';
 
 type Loaded = RequestView & { store: { name: string; slug: string; accent: string | null; logoUrl: string | null }; team: TeamRow[] };
@@ -87,13 +88,9 @@ export function ServiceRequestPage() {
             {next.body && <p>{next.body}</p>}
             {request.quoteNote && request.status === 'quoted' && <blockquote>“{request.quoteNote}”</blockquote>}
             {request.bill && <BillCard bill={request.bill} />}
+            {view.payTo && payable && <PayWays payment={view.payTo} payee={store.name} />}
             {view.payTo && payable && (
               <dl className="srq-pay">
-                {view.payTo.upiId && <div><dt>UPI</dt><dd>{view.payTo.upiId}</dd></div>}
-                {view.payTo.accountName && <div><dt>Name</dt><dd>{view.payTo.accountName}</dd></div>}
-                {view.payTo.accountNumber && <div><dt>Account</dt><dd>{view.payTo.accountNumber}</dd></div>}
-                {view.payTo.ifsc && <div><dt>IFSC</dt><dd>{view.payTo.ifsc}</dd></div>}
-                {view.payTo.instructions && <div><dt>Note</dt><dd>{view.payTo.instructions}</dd></div>}
                 <div><dt>Amount</dt><dd><b>{formatMoney(payAmount)}</b> · {request.work ? 'order' : arrival && request.status !== 'billed' ? 'cover' : request.bill ? 'bill' : 'quote'}{request.kind === 'forwarder' ? '' : ` ${request.number}`}</dd></div>
               </dl>
             )}

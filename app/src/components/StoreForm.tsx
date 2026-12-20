@@ -1,14 +1,14 @@
 import { FeeHint } from './Billing';
 import { useState } from 'react';
 import { COUNTRIES, COUNTRY_CHOICES, countryFlag } from '@shared/countries';
-import type { ArtistOffering, BatteryRule, FreightLane, InfoRow, InsurancePlan, PieceAvailability, PortfolioPiece, PriceOption, ServiceAddon, ServiceFormField, StoreLink, StoreWarehouse } from '@shared/models';
+import type { ArtistOffering, BatteryRule, FreightLane, InfoRow, InsurancePlan, PaymentWay, PieceAvailability, PortfolioPiece, PriceOption, ServiceAddon, SellerPaymentDetails, ServiceFormField, StoreLink, StoreWarehouse } from '@shared/models';
 import { BASIS_LABELS, BATTERY_RULE_LABELS, CUSTOM_FIELD_TYPES, FIELD_TYPE_LABELS, LOCKED_FIELDS, batteryRuleOf, formOf, volumetricLabel } from '@shared/service-work';
 import {
   FREIGHT_MODES, FREIGHT_MODE_LABELS, STORE_ACCENTS, insuranceQuote, partId, type StoreKind,
 } from '@shared/service-stores';
 import type { StoreDraft } from '../api';
 import { checkUsername, USERNAME_PROBLEMS } from '@shared/handles';
-import { upiProblem } from '@shared/payments';
+import { isPaymentWayEmpty, paymentFromWays, paymentWays, upiProblem } from '@shared/payments';
 import { formatMoney } from '../format';
 import { Icon } from './ui';
 import { PictureField } from './PageFields';
@@ -904,31 +904,80 @@ export function ExtrasSection({ kind, draft, set }: SectionProps) {
 }
 
 /** How customers pay this store directly, and the terms on every route or service. */
-export function PaymentTermsSection({ kind, draft, set }: SectionProps) {
-  const payment = draft.payment ?? {};
-  const pay = (patch: Record<string, string>) => set({ payment: { ...payment, ...patch } });
+export function PaymentTermsSection({ kind, draft, set, uploads }: SectionProps) {
   return (
     <div className="stack">
-      <div className="field">
-        <span>Where customers pay you</span>
-        <span className="field__hint">Shown to a customer once they accept your quote or open your payment link — never on your page.</span>
-        <div className="field-row">
-          <input value={payment.upiId ?? ''} onChange={(e) => pay({ upiId: e.target.value })} placeholder="UPI ID" aria-label="UPI ID" inputMode="email" autoCapitalize="off" autoCorrect="off" spellCheck={false}
-            aria-invalid={upiProblem(payment.upiId) ? true : undefined} />
-          <input value={payment.accountName ?? ''} onChange={(e) => pay({ accountName: e.target.value })} placeholder="Account name" aria-label="Account name" />
-        </div>
-        {upiProblem(payment.upiId) && <span className="field__error" role="alert">{upiProblem(payment.upiId)}</span>}
-        <div className="field-row">
-          <input value={payment.accountNumber ?? ''} onChange={(e) => pay({ accountNumber: e.target.value })} placeholder="Account number" aria-label="Account number" />
-          <input value={payment.ifsc ?? ''} onChange={(e) => pay({ ifsc: e.target.value })} placeholder="IFSC" aria-label="IFSC" />
-        </div>
-        <input value={payment.instructions ?? ''} onChange={(e) => pay({ instructions: e.target.value })} placeholder="Anything to quote when paying" aria-label="Payment instructions" />
-      </div>
+      <PaymentWaysField value={draft.payment} onChange={(payment) => set({ payment })} uploads={uploads} />
       <label className="field"><span>Terms for everything you {kind === 'forwarder' ? 'ship' : 'make'}</span>
         <textarea rows={6} value={draft.terms ?? ''} onChange={(e) => set({ terms: e.target.value })}
           placeholder={kind === 'forwarder'
             ? 'Shown under each route’s own terms. Liability, storage, prohibited goods, claims.'
             : 'Shown under each service’s own terms. Deposits, changes, what happens if a piece arrives damaged.'} /></label>
+    </div>
+  );
+}
+
+const MAX_PAYMENT_WAYS = 5;
+
+/**
+ * Every way a store takes money - a UPI ID with its QR screenshot, a second
+ * UPI app, a bank account. All of them are shown to a customer once they owe
+ * the store, so they can pay whichever way suits them.
+ */
+function PaymentWaysField({ value, onChange, uploads }: {
+  value: SellerPaymentDetails | null | undefined;
+  onChange: (next: SellerPaymentDetails) => void;
+  uploads?: DraftUploads;
+}) {
+  // Held here, empty rows and all, so a row being typed into never vanishes; the
+  // draft gets only the rows with something in them.
+  const [ways, setWays] = useState<PaymentWay[]>(() => {
+    const saved = paymentWays(value);
+    return saved.length ? saved : [{}];
+  });
+  const write = (next: PaymentWay[]) => {
+    setWays(next.length ? next : [{}]);
+    onChange(paymentFromWays(next.filter((way) => !isPaymentWayEmpty(way))));
+  };
+  const update = (index: number, patch: Partial<PaymentWay>) => write(ways.map((way, at) => (at === index ? { ...way, ...patch } : way)));
+  const remove = (index: number) => {
+    const qr = ways[index]?.qrUrl;
+    if (qr) uploads?.discard(qr);
+    write(ways.filter((_, at) => at !== index));
+  };
+  return (
+    <div className="field">
+      <span>Where customers pay you</span>
+      <span className="field__hint">Shown to a customer once they accept your quote or open your payment link — never on your page. Add every way you take money; they pick one.</span>
+      {ways.map((way, index) => (
+        <div key={index} className="sf-payway stack">
+          <div className="row row--between">
+            <input className="sf-payway__label" value={way.label ?? ''} onChange={(e) => update(index, { label: e.target.value })}
+              placeholder={index === 0 ? 'Name it — e.g. GPay' : `Way to pay ${index + 1} — e.g. HDFC account`} aria-label="Name for this way to pay" />
+            {(ways.length > 1 || !isPaymentWayEmpty(way)) && (
+              <button type="button" className="btn btn--quiet btn--sm" onClick={() => remove(index)}><Icon name="trash" size={14} /> Remove</button>
+            )}
+          </div>
+          <input value={way.upiId ?? ''} onChange={(e) => update(index, { upiId: e.target.value })} placeholder="UPI ID" aria-label="UPI ID" inputMode="email" autoCapitalize="off" autoCorrect="off" spellCheck={false}
+            aria-invalid={upiProblem(way.upiId) ? true : undefined} />
+          {upiProblem(way.upiId) && <span className="field__error" role="alert">{upiProblem(way.upiId)}</span>}
+          <PictureField label="UPI QR screenshot" shape="qr" uploads={uploads} value={way.qrUrl ?? ''}
+            onChange={(url) => update(index, { qrUrl: url || null })}
+            hint="A screenshot of the QR from your UPI app. Customers scan it to pay." />
+          <div className="field-row">
+            <input value={way.accountName ?? ''} onChange={(e) => update(index, { accountName: e.target.value })} placeholder="Account name" aria-label="Account name" />
+            <input value={way.accountNumber ?? ''} onChange={(e) => update(index, { accountNumber: e.target.value })} placeholder="Account number" aria-label="Account number" />
+          </div>
+          <input value={way.ifsc ?? ''} onChange={(e) => update(index, { ifsc: e.target.value })} placeholder="IFSC" aria-label="IFSC" />
+          <input value={way.instructions ?? ''} onChange={(e) => update(index, { instructions: e.target.value })} placeholder="Anything to quote when paying" aria-label="Payment instructions" />
+        </div>
+      ))}
+      {ways.length < MAX_PAYMENT_WAYS && (
+        <button type="button" className="btn btn--ghost btn--sm" style={{ justifySelf: 'start' }} disabled={isPaymentWayEmpty(ways[ways.length - 1]!)}
+          onClick={() => setWays([...ways, {}])}>
+          <Icon name="plus" size={14} /> Add another way to pay
+        </button>
+      )}
     </div>
   );
 }

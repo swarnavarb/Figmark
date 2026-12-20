@@ -143,6 +143,11 @@
 .sf-piece__fields { display: grid; gap: 10px; }
 @media (max-width: 560px) { .sf-piece { grid-template-columns: 1fr; } .sf-piece__pic { width: 100%; max-width: 220px; } }
 
+/* One way to pay, in the payments editor: a card per UPI app or bank account. */
+.sf-payway { padding: 12px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface-2); gap: 10px; }
+.sf-payway > .row { gap: 8px; flex-wrap: nowrap; }
+.sf-payway__label { flex: 1; min-width: 0; font-weight: 700; }
+
 /* The store's username: an @ in front of the box, like a shop's. */
 .sf-handle { display: flex; align-items: center; gap: 0; border: 1px solid var(--border); border-radius: var(--r-md, 10px); background: var(--surface); }
 .sf-handle > span { padding: 0 2px 0 12px; color: var(--text-faint); font-weight: 700; }

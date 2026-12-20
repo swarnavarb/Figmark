@@ -704,7 +704,9 @@ export interface SellerProfile {
  * carry the details accurately and make the buyer's proof of sending it part of
  * the order, which is what the two of them will argue from if it goes wrong.
  */
-export interface SellerPaymentDetails {
+export interface PaymentWay {
+  /** What the seller calls this way to pay - "GPay", "HDFC current account". */
+  label?: string | null;
   /** A UPI handle, which is how most of these are actually settled. */
   upiId?: string | null;
   accountName?: string | null;
@@ -714,6 +716,14 @@ export interface SellerPaymentDetails {
   instructions?: string | null;
   /** A UPI QR code to scan, uploaded here like the shop's photo. */
   qrUrl?: string | null;
+}
+
+/**
+ * The first way to pay sits on the record itself, so everything that reads one
+ * set of details keeps working; any others a store adds follow in `more`.
+ */
+export interface SellerPaymentDetails extends PaymentWay {
+  more?: PaymentWay[] | null;
 }
 
 /**
