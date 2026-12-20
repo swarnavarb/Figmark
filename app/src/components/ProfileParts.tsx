@@ -484,7 +484,7 @@ export function ReviewsTab({ profile, canWrite, onWritten }: {
         {listed.length === 0 ? (
           <p className="faint">
             No reviews yet{profile.isStore ? ' as a seller' : ' as a buyer'}.
-            {trade.pending > 0 && ` ${trade.pending} written and waiting on the other side.`}
+            {trade.pending > 0 && ` ${trade.pending} held while a dispute is sorted.`}
           </p>
         ) : (
           <div className="revlist">
@@ -517,7 +517,7 @@ export function ReviewsTab({ profile, canWrite, onWritten }: {
                 </div>
               </article>
             ))}
-            {trade.pending > 0 && <p className="faint">{trade.pending} more hidden until both sides have rated.</p>}
+            {trade.pending > 0 && <p className="faint">{trade.pending} more held while a dispute is sorted.</p>}
           </div>
         )}
       </section>

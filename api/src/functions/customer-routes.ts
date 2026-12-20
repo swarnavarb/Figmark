@@ -19,6 +19,7 @@ import { proRefusal } from '../billing.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { Listing, Order, Post, User } from '../../../shared/models.js';
 import type { PartyRef } from '../../../shared/parties.js';
+import { reviewRevealed } from '../../../shared/orders.js';
 import {
   GONE_STATUSES, ORDER_SOURCES, PATH_STEPS, VALUE_LABELS, furthestStep, interestOf, matchScore, nextOrderDue, orderSource,
   owedBy, placedOf, reliabilityOf, reliabilityWord, replyTimes, valueLabel, valueOf, vipCutoff,
@@ -427,7 +428,7 @@ async function customer(request: HttpRequest, _context: InvocationContext) {
     .slice(0, 6)
     .map(({ listing, score }) => ({ listingId: listing.id, title: listing.title, photo: photoOf(listing), priceMinor: listing.priceMinor, score }));
 
-  // Reviews both ways on this customer's orders here, once revealed.
+  // Reviews both ways on this customer's orders here (all but those held in a dispute).
   const orderIds = new Set(rows.map((order) => order.id));
   const [aboutShop, aboutThem] = await Promise.all([
     repository.listReviewsAbout(shopId).catch(() => []),
@@ -480,8 +481,8 @@ async function customer(request: HttpRequest, _context: InvocationContext) {
     waitlist: waitlist.map((entry) => ({ listingId: entry.listingId, title: listingById.get(entry.listingId)?.title ?? 'Item', units: entry.units, at: entry.createdAt })),
     engagement: acts,
     reviews: {
-      aboutShop: aboutShop.filter((row) => row.revealed && orderIds.has(row.orderId) && row.authorId === buyerId).map(review),
-      aboutThem: aboutThem.filter((row) => row.revealed && orderIds.has(row.orderId)).map(review),
+      aboutShop: aboutShop.filter((row) => reviewRevealed(row) && orderIds.has(row.orderId) && row.authorId === buyerId).map(review),
+      aboutThem: aboutThem.filter((row) => reviewRevealed(row) && orderIds.has(row.orderId)).map(review),
     },
     suggestions,
   });

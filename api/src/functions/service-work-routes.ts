@@ -6,7 +6,7 @@ import { FREIGHT_MODE_LABELS, STORE_KINDS, isLive, laneLabel, liveOfferings, liv
 import {
   ARRIVAL_MOVES, CHANNEL_MAX_CHARS, REQUEST_MOVES, answerFor, batteryContentOf, batteryFits, batteryRuleOf,
   billFor, bookingForm, checkAnswers, coverOwedMinor, estimate, followId, formOf, latestExpiry, planIsFree, quoteIsExpired, quoteIsUsable,
-  billQuote, quoteIsOpen, quoteNumber, quoteTerms, readWarehouses, requestActions, addressLine, deliveryOf, needsDelivery, withDelivery, shipsHome, pieceState, PIECE_STATE_LABELS, requestDueMinor, requestIsOpen, requestNumber, parcelLotNumber, PARCEL_AUTO_DELIVER_DAYS, PARCEL_REMIND_AFTER_DAYS, REVIEW_REVEAL_DAYS, parcelClosesAt, lotStageLabel, LOT_STAGES, statusLabel, storeKey, warehousesOf,
+  billQuote, quoteIsOpen, quoteNumber, quoteTerms, readWarehouses, requestActions, addressLine, deliveryOf, needsDelivery, withDelivery, shipsHome, pieceState, PIECE_STATE_LABELS, requestDueMinor, requestIsOpen, requestNumber, parcelLotNumber, PARCEL_AUTO_DELIVER_DAYS, PARCEL_REMIND_AFTER_DAYS, parcelClosesAt, lotStageLabel, LOT_STAGES, statusLabel, storeKey, warehousesOf,
   type ChannelMessage, type CustomQuote, type Dimensions, type ItemRow, type LotParcel, type LotStage, type LotTrack, type LotUpdate, type ParcelLot, type ParcelLotView, type RequestAction, type ServiceRequest, type StoreFollow,
 } from '../../../shared/service-work.js';
 import { getAuthService } from '../auth/index.js';
@@ -97,11 +97,9 @@ function requestView(request: ServiceRequest, side: 'store' | 'customer', store:
     : ['accepted', 'paid', 'received', 'in_progress', 'shipped', 'delivered'].includes(request.status);
   const forwarder = kind === 'forwarder' ? (store as ForwarderProfile) : null;
   const lane = forwarder ? lanesOf(forwarder).find((row) => row.id === request.subject?.id) : undefined;
-  // Like an order's reviews, the store's rating of a customer stays hidden from them until they have rated back, or a week has passed.
-  const hidden = side === 'customer' && request.customerReview && !request.review
-    && Date.now() - Date.parse(request.customerReview.at) < REVIEW_REVEAL_DAYS * 86_400_000;
+  // The store's rating of a customer shows to them the moment it is written.
   return {
-    request: hidden ? { ...request, customerReview: null } : request,
+    request,
     side,
     actions: requestActions(request, side),
     due: requestDueMinor(request),
@@ -754,9 +752,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       const wrongWords = reviewTextProblem(typeof input.text === 'string' ? input.text : '');
       if (wrongWords) return error(400, 'invalid_review', wrongWords);
       doc.customerReview = { stars, text: cleanReviewText(String(input.text), 1000), at: now };
-      told = doc.review
-        ? { to: 'customer', title: `${store.companyName} rated you ${'★'.repeat(stars)}`, body: doc.customerReview.text || 'Both ratings are open now.' }
-        : { to: 'customer', title: `${store.companyName} has rated you`, body: 'Rate them back and both ratings open.' };
+      told = { to: 'customer', title: `${store.companyName} rated you ${'★'.repeat(stars)}`, body: doc.customerReview.text || `For ${refOf(doc)}.` };
       break;
     }
     case 'receive':

@@ -71,7 +71,7 @@ import { badgeIdOf, badgePagePath, milestone } from '../play.js';
 import { tellRestocked } from './stock-alert-routes.js';
 import { parcelClosesAt, requestActions, type ServiceRequest } from '../../../shared/service-work.js';
 import { awbOn } from './service-work-routes.js';
-import { MAX_DENIED_CLAIMS } from '../../../shared/orders.js';
+import { MAX_DENIED_CLAIMS, reviewRevealed } from '../../../shared/orders.js';
 import { blockedByHold, holdsStock, soonestHoldEnd } from '../../../shared/stock-holds.js';
 import { SALE_MILESTONES, SALE_TIER_NAMES } from '../../../shared/play.js';
 
@@ -530,13 +530,10 @@ async function notReceived(request: HttpRequest, _context: InvocationContext) {
  * can answer, and retaliation is what makes two-sided feedback worthless.
  */
 /**
- * The news of an order review, to whoever it is about.
- *
- * Reviews are blind until both sides have written, so the first one cannot
- * say what it says: it says one is waiting, and that writing yours opens
- * both. The second says what the other side gave, now it can be seen.
- * Addressed to the side it is about - "Arjun reviewed Kaiju Imports" to a
- * shop, "Kaiju Imports reviewed you" to a buyer.
+ * The news of an order review, to whoever it is about, with the stars: a
+ * review is public the moment it is written. Addressed to the side it is
+ * about - "Arjun reviewed Kaiju Imports" to a shop, "Kaiju Imports reviewed
+ * you" to a buyer.
  */
 async function announceReview(order: Order, written: Review, repository: Awaited<ReturnType<typeof getRepository>>) {
   const [buyer, seller] = await Promise.all([repository.getUserById(order.buyerId), repository.getUserById(order.sellerId)]);
@@ -545,19 +542,12 @@ async function announceReview(order: Order, written: Review, repository: Awaited
   const who = byBuyer ? actorName(buyer?.displayName ?? 'Your buyer', buyer?.username) : actorName(storeName, seller?.sellerProfile?.username);
   const whom = toWhom(byBuyer ? storeName : null);
   const item = gistOf(order.itemName, 'your order', 40);
-  await notify(repository, [written.subjectId], written.revealed
-    ? {
-      kind: 'review_received',
-      title: `${who} reviewed ${whom} ${stars(written.rating)}`,
-      body: written.body ? `${item}: ${gistOf(written.body, '', 70)}` : item,
-      link: `/order/${encodeURIComponent(order.id)}`,
-    }
-    : {
-      kind: 'review_received',
-      title: `${who} reviewed ${whom}`,
-      body: `Review ${item} too and both reviews open`,
-      link: `/order/${encodeURIComponent(order.id)}`,
-    }, { except: written.authorId });
+  await notify(repository, [written.subjectId], {
+    kind: 'review_received',
+    title: `${who} reviewed ${whom} ${stars(written.rating)}`,
+    body: written.body ? `${item}: ${gistOf(written.body, '', 70)}` : item,
+    link: `/order/${encodeURIComponent(order.id)}`,
+  }, { except: written.authorId });
 }
 
 async function review(request: HttpRequest, _context: InvocationContext) {
@@ -686,9 +676,8 @@ async function editReview(request: HttpRequest, _context: InvocationContext) {
  *
  * The buyer's photos and words, in the shop's channel and on its followers'
  * feeds, with the item attached so the next person can buy it from there.
- * Separate from the review on purpose: a review is blind until both sides have
- * written, and a public post of it would give the rating away. This carries no
- * rating at all. Once per order, buyer only, after it is complete.
+ * Separate from the review on purpose: this is a post to followers, not a
+ * rating, and carries no stars at all. Once per order, buyer only, after it is complete.
  */
 async function unboxing(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
@@ -769,7 +758,7 @@ async function rescore(subjectId: string, repository: Repo): Promise<void> {
 
   const reviews = await repository.listReviewsAbout(subjectId);
   for (const direction of ['buyer_to_seller', 'seller_to_buyer'] as const) {
-    const ratings = reviews.filter((r) => r.revealed && r.direction === direction).map((r) => r.rating);
+    const ratings = reviews.filter((r) => reviewRevealed(r) && r.direction === direction).map((r) => r.rating);
     const score = scoreFrom(ratings);
     if (score === null) continue;
     // A review of a seller scores their seller side; of a buyer, their buyer side.
