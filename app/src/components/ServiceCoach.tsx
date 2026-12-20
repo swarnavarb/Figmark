@@ -8,6 +8,7 @@ import { Icon, type IconName } from './Icon';
 import { Modal } from './ui';
 import { CoachScope } from './CoachScope';
 import { AttentionView, CoachPulse, GlanceRow, HealthScore, type AttentionRow } from './CoachHub';
+import { FeeDueCard, FeeDueLine, useFeeDue } from './FeeDueCard';
 
 /**
  * The coach for a forwarder or a studio, built like the shop coach: a card on
@@ -84,9 +85,11 @@ const coachName = (kind: StoreKind) => (kind === 'forwarder' ? 'Forwarder coach'
 const toneOf = (health: number): 'good' | 'fair' | 'low' => (health >= 75 ? 'good' : health >= 45 ? 'fair' : 'low');
 const healthWords = (health: number) => (health >= 75 ? 'in good shape' : health >= 45 ? 'a few basics to fix' : 'basics missing');
 
-export function ServiceCoachCard({ kind, ownerId, openNow = false, onGo }: {
+export function ServiceCoachCard({ kind, ownerId, isOwner, openNow = false, onGo }: {
   kind: StoreKind;
   ownerId: string;
+  /** Platform fees are the owner's to see and pay, as on the shop coach. */
+  isOwner: boolean;
   /** Opened from a link (`?tab=coach`): straight into the panel. */
   openNow?: boolean;
   /** Open a console tab. */
@@ -101,6 +104,8 @@ export function ServiceCoachCard({ kind, ownerId, openNow = false, onGo }: {
   const [open, setOpen] = useState<View | null>(null);
   const scrollAt = useRef(0);
   const updates = useWorkUpdates(ownerId);
+  // One bill for the whole account - shop sales and service jobs alike.
+  const fees = useFeeDue(isOwner);
 
   const load = useCallback(() => {
     void api.serviceCoach(kind, ownerId).then((next) => { setData(next); setFailed(false); })
@@ -136,8 +141,10 @@ export function ServiceCoachCard({ kind, ownerId, openNow = false, onGo }: {
     else navigate(questLink);
   };
 
-  if (failed || !data) return null;
   const name = coachName(kind);
+  const noun = kind === 'forwarder' ? 'store' : 'studio';
+  // A coach that cannot be read still shows the owner what is owed.
+  if (failed || !data) return <FeeDueCard view={fees} noun={noun} />;
   const urgent = data.tips.filter((tip) => tip.area === 'urgent');
   const growth = data.tips.filter((tip) => tip.area !== 'urgent');
   const top = growth[0] ?? urgent[0];
@@ -150,6 +157,7 @@ export function ServiceCoachCard({ kind, ownerId, openNow = false, onGo }: {
     id: tip.id, level: 'now', icon: AREA_LOOK[tip.area].icon, title: tip.title, line: `${tip.why} · for ${tip.business.name}`,
     go: () => press(tip),
   }));
+  const feeLine = <FeeDueLine view={fees} noun={noun} coach={name.toLowerCase()} onOpen={() => show(urgent.length ? 'attention' : 'today')} />;
   const pulse = <CoachPulse attention={urgent.length} urgent={urgent.length} tips={growth.length} fresh={fresh} onOpen={show} />;
 
   return (
@@ -162,6 +170,7 @@ export function ServiceCoachCard({ kind, ownerId, openNow = false, onGo }: {
             <Icon name="down" size={14} />
           </button>
           {pulse}
+          {fees && <ul className="coachglance coachglance--solo" aria-label="Platform fees">{feeLine}</ul>}
         </section>
       ) : (
         <section className="shopcoach shopcoach--prime" aria-label={name}>
@@ -176,6 +185,7 @@ export function ServiceCoachCard({ kind, ownerId, openNow = false, onGo }: {
           </div>
           {pulse}
           <ul className="coachglance" aria-label="Your store at a glance">
+            {feeLine}
             <GlanceRow icon="bell" tone={urgent.length ? 'hot' : 'calm'} label="Attention"
               value={urgent[0] ? `${urgent[0].title}${urgent.length > 1 ? ` · +${urgent.length - 1}` : ''}` : 'All clear'}
               onOpen={() => show('attention')} />
@@ -216,6 +226,8 @@ export function ServiceCoachCard({ kind, ownerId, openNow = false, onGo }: {
               ))}
             </div>
 
+            {isOwner && <div className="shopcoach__fees"><FeeDueCard view={fees} noun={noun} /></div>}
+
             {open === 'attention' && (
               <AttentionView rows={rows} updates={updates} onLeave={() => setOpen(null)}
                 newsTitle={kind === 'forwarder' ? 'Parcel updates' : 'Studio updates'}
@@ -224,7 +236,7 @@ export function ServiceCoachCard({ kind, ownerId, openNow = false, onGo }: {
 
             {open === 'today' && (
               <>
-                <HealthScore health={data.health} tone={toneOf(data.health)} noun={kind === 'forwarder' ? 'store' : 'studio'} />
+                <HealthScore health={data.health} tone={toneOf(data.health)} noun={noun} />
                 <section className="coachx__group" aria-label="What to do">
                   <h3 className="coachx__kicker">What to do <span>best first</span></h3>
                   {urgent.length > 0 && (
