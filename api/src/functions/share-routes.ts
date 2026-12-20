@@ -157,7 +157,7 @@ async function openTarget(repository: Repo, request: HttpRequest, inviter: User)
   }
   if ((kind === 'shop' || kind === 'profile') && id) {
     const found = await repository.getByHandle(id);
-    if (found) return { kind: found.isStore ? 'shop' as const : 'profile' as const, target: id.toLowerCase(), storeOwnerId: found.isStore ? found.user.id : null };
+    if (found && !found.service) return { kind: found.isStore ? 'shop' as const : 'profile' as const, target: id.toLowerCase(), storeOwnerId: found.isStore ? found.user.id : null };
   }
   return { kind: 'invite' as const, target: inviter.inviteCode ?? '', storeOwnerId: null };
 }

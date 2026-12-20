@@ -67,14 +67,16 @@ export function storeOf(user: Pick<User, 'forwarderProfile' | 'artistProfile'>, 
 /* ── The store's own voice in chat ─────────────────────────────────── */
 
 /**
- * A forwarder's or studio's chat handle: its directory slug behind a prefix
- * that says which kind it is. Usernames cannot hold a hyphen, so these never
- * collide with a person or a shop, and need no reservation of their own.
+ * A forwarder's or studio's chat handle: the username it chose, or - for a
+ * store from before usernames - its directory slug behind a prefix that says
+ * which kind it is. Usernames cannot hold a hyphen, so the fallback never
+ * collides with a person or a shop, and needs no reservation of its own.
  */
 const CHAT_PREFIX: Record<StoreKind, string> = { forwarder: 'ff-', artist: 'art-' };
 
-export function storeChatHandle(kind: StoreKind, slug: string): string {
-  return `${CHAT_PREFIX[kind]}${slug.toLowerCase()}`;
+export function storeChatHandle(kind: StoreKind, store: Pick<StoreCore, 'directorySlug' | 'handle'>): string {
+  // The username the store chose, once it has one; until then its slug, behind the prefix.
+  return store.handle ? store.handle.toLowerCase() : `${CHAT_PREFIX[kind]}${store.directorySlug.toLowerCase()}`;
 }
 
 /** The store a chat handle names, or null when it is a person's or a shop's. */
