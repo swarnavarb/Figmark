@@ -119,7 +119,7 @@ export function StorePage() {
                 {following ? <><Icon name="check" size={14} /> Following</> : <><Icon name="plus" size={14} /> Follow</>}
               </button>
             ) : null}
-            {store.handle && !isTeam && <Link to={`/messages/${store.handle}`} className="btn btn--ghost"><Icon name="message" size={14} /> Message</Link>}
+            {(store.chatHandle ?? store.handle) && !isTeam && <Link to={`/messages/${encodeURIComponent((store.chatHandle ?? store.handle)!)}`} className="btn btn--ghost"><Icon name="message" size={14} /> Message</Link>}
             {store.links.map((link) => (
               <a key={link.url} href={link.url} target="_blank" rel="noreferrer" className="btn btn--ghost btn--sm sp-hero__link" title={link.label} aria-label={link.label}>
                 <Icon name="external" size={14} /> <span>{link.label}</span>
