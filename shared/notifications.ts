@@ -263,8 +263,8 @@ export interface NoticeContext {
   disputeSide: ReadonlyMap<string, 'buyer' | 'seller'>;
 }
 
-/** Notices that are for the operators, not for any of a person's own pages. */
-const STAFF_KINDS = new Set(['behaviour_review', 'dispute_assigned', 'dispute_overdue', 'dispute_action']);
+/** Operators' own screens: a notice pointing there is their work, not one of their pages. */
+const STAFF_LINK = /^(?:disputes|approvals|dna|users\/|\/admin\b)/;
 /** Shop business, wherever its link points. */
 const SHOP_KINDS = new Set(['want_matched', 'dna_report', 'platform_fees', 'pro_plan', 'credit_refund_sent']);
 
@@ -278,11 +278,11 @@ const pathSegment = (link: string, at: number) => {
  * time. A review is marked by what it is about ("Axis Twelve reviewed you" is
  * about the profile; "Arnold reviewed Axis Twelve" about the shop). Read from
  * what every notice already carries, so notices written before this get it too.
- * Null for an operator's notice.
+ * Null for a notice about others' business: an operator's or community manager's work.
  */
 export function noticeIdentity(row: { kind: string; title: string; link: string }, ctx: NoticeContext): ReviewKind | null {
   const { kind, title, link } = row;
-  if (STAFF_KINDS.has(kind)) return null;
+  if (STAFF_LINK.test(link)) return null;
   const path = link.split('?')[0]!;
   const query = new URLSearchParams(link.includes('?') ? link.slice(link.indexOf('?') + 1) : '');
   const side = (s: 'buyer' | 'seller' | undefined) => (s === 'seller' ? 'shop' : s === 'buyer' ? 'profile' : null);
@@ -299,8 +299,9 @@ export function noticeIdentity(row: { kind: string; title: string; link: string 
   }
   if (SHOP_KINDS.has(kind)) return 'shop';
 
-  if (path.startsWith('/order/')) return side(ctx.orderSide.get(pathSegment(path, 2))) ?? 'profile';
-  if (path.startsWith('/dispute/')) return side(ctx.disputeSide.get(pathSegment(path, 2))) ?? 'profile';
+  // Bought or sold; neither means they handle it as a community manager or operator.
+  if (path.startsWith('/order/')) return side(ctx.orderSide.get(pathSegment(path, 2)));
+  if (path.startsWith('/dispute/')) return side(ctx.disputeSide.get(pathSegment(path, 2)));
   if (path.startsWith('/messages/')) return ctx.shopHandle && query.get('as') === ctx.shopHandle ? 'shop' : 'profile';
   if (/^\/social\/[cp]\//.test(path)) return pathSegment(path, 3) === ctx.userId ? 'shop' : 'profile';
   if (/^\/(?:shop|fees|pro|sell)\b/.test(path) || (path === '/wallet' && query.get('tab') === 'earnings')) return 'shop';
