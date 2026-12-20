@@ -13,9 +13,6 @@
  * would turn down.
  */
 
-/** Short enough for "Well packed, arrived in 6 days", long enough to say something. */
-export const REVIEW_MIN_CHARS = 20;
-export const REVIEW_MIN_WORDS = 3;
 export const REVIEW_MAX_CHARS = 2000;
 
 /** Runs of four keys side by side on a keyboard: what a hand mashing the keys leaves behind. */
@@ -24,14 +21,8 @@ const MASH = [
   'poiu', 'lkjh', 'kjhg', 'jhgf', 'hgfd', 'gfds', 'fdsa', 'mnbv', 'nbvc', 'bvcx', 'vcxz', 'rewq', 'qazw', 'wsxe',
 ];
 
-/** Words that mean "I had nothing to say", on their own. */
-const FILLER = new Set([
-  'test', 'testing', 'tested', 'abc', 'xyz', 'na', 'nil', 'none', 'nothing', 'ok', 'okay', 'k', 'hmm', 'hm', 'lol',
-  'blah', 'bla', 'etc', 'aaa', 'xxx', 'yes', 'no', 'good', 'bad', 'nice', 'fine', 'review', 'comment', 'text',
-  'lorem', 'ipsum', 'dolor', 'sit', 'amet',
-]);
-
-const LETTER = /[\p{L}\p{M}]/u;
+/** A letter or a digit in any script: something that can be read. */
+const READABLE = /[\p{L}\p{M}\p{N}]/u;
 
 function wordsOf(text: string): string[] {
   return text.toLowerCase().split(/[^\p{L}\p{M}\p{N}']+/u).filter(Boolean);
@@ -40,45 +31,26 @@ function wordsOf(text: string): string[] {
 /**
  * Why these words cannot be posted as a review, in a line the box can show -
  * or null when they are fine.
+ *
+ * Any language, any length: "Good", "बढ़िया" and a page-long story all pass.
+ * What is refused is a box left empty or filled with noise - only symbols or
+ * emoji, a key held down, the same word over and over, or keys mashed at random.
  */
 export function reviewTextProblem(raw: string | null | undefined): string | null {
   const text = (raw ?? '').replace(/\s+/g, ' ').trim();
-  if (!text) return 'Write a few words about how it went - stars alone do not tell the next person anything.';
+  if (!text) return 'Write something about how it went - stars alone do not tell the next person anything.';
   if (text.length > REVIEW_MAX_CHARS) return `Keep it under ${REVIEW_MAX_CHARS} characters.`;
-  if (text.length < REVIEW_MIN_CHARS) {
-    return `A little more, please - at least ${REVIEW_MIN_CHARS} characters about what you got and how it went.`;
+  if (![...text].some((ch) => READABLE.test(ch))) {
+    return 'Say it in words - symbols and emoji alone cannot be read as a review.';
   }
+  if (/(\p{L})\1{4,}/u.test(text)) return 'That has a key held down. Write it the way you would say it.';
 
-  const visible = [...text.replace(/\s/g, '')];
-  const letters = visible.filter((ch) => LETTER.test(ch)).length;
-  // Emoji and punctuation are welcome alongside words, not instead of them.
-  if (letters < REVIEW_MIN_CHARS * 0.6 || letters / visible.length < 0.55) {
-    return 'Say it in words - symbols, numbers and emoji alone cannot be read as a review.';
-  }
-
-  const words = wordsOf(text).filter((word) => [...word].some((ch) => LETTER.test(ch)));
-  const real = words.filter((word) => word.length >= 2);
-  if (real.length < REVIEW_MIN_WORDS) return `Use at least ${REVIEW_MIN_WORDS} words - what arrived, how it was packed, how it was dealt with.`;
-
-  if (/(\p{L})\1{3,}/u.test(text)) return 'That has a letter held down. Write it the way you would say it.';
-
-  const distinct = new Set(real);
-  if (distinct.size < REVIEW_MIN_WORDS || (real.length >= 4 && distinct.size / real.length < 0.4)) {
+  const words = wordsOf(text);
+  if (words.length >= 4 && new Set(words).size / words.length < 0.4) {
     return 'That repeats itself. Say what was good or bad about it, in your own words.';
   }
-  if ([...distinct].every((word) => FILLER.has(word))) {
-    return 'That does not say anything about this trade yet. What did you get, and how was it?';
-  }
-
-  if (real.some((word) => MASH.some((run) => word.includes(run)))) {
-    return 'That looks like keys pressed at random. Write a real sentence about it.';
-  }
-
-  // Latin-script words of five letters or more with no vowel at all are not words in English or Hinglish.
-  const latin = real.filter((word) => /^[a-z']+$/.test(word) && word.length >= 5);
-  const voweless = latin.filter((word) => !/[aeiouy]/.test(word)).length;
-  if (latin.length > 0 && voweless / Math.max(latin.length, real.length * 0.5) > 0.34) {
-    return 'Some of that is not words. Write a real sentence about it.';
+  if (words.some((word) => MASH.some((run) => word.includes(run)))) {
+    return 'That looks like keys pressed at random. Write what you thought of it.';
   }
   return null;
 }
