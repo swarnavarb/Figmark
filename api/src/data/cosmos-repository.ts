@@ -370,7 +370,7 @@ export class CosmosRepository implements Repository {
     if (!doc._etag) {
       const { resource } = name === 'users'
         ? await this.container(name).items.upsert<T>(doc)
-        : await item.replace<T>(doc);
+        : await item.replace<T>(stamped(name, doc));
       const saved = (resource as T | undefined) ?? doc;
       this.snapshots.remember(name, saved);
       return adopt(doc, saved);
@@ -381,7 +381,7 @@ export class CosmosRepository implements Repository {
     let etag = doc._etag;
     for (let attempt = 0; attempt < 5; attempt += 1) {
       try {
-        const { resource } = await item.replace<T>(next, { accessCondition: { type: 'IfMatch', condition: etag } });
+        const { resource } = await item.replace<T>(stamped(name, next), { accessCondition: { type: 'IfMatch', condition: etag } });
         const saved = (resource as T | undefined) ?? next;
         this.snapshots.remember(name, saved);
         return adopt(doc, saved);
@@ -2442,7 +2442,7 @@ export class CosmosRepository implements Repository {
       const next = change(settleDeal(resource));
       if (!next) return null;
       try {
-        const { resource: saved } = await item.replace<Listing>(next, {
+        const { resource: saved } = await item.replace<Listing>(withListingSearchKey(next), {
           accessCondition: { type: 'IfMatch', condition: etag ?? '' },
         });
         return this.snapshots.remember('listings', saved ?? next);
@@ -2708,17 +2708,40 @@ const CATALOG_ORDER: Record<string, string> = {
 /**
  * One search word's clause: the word, passed as the parameter `name`, somewhere
  * in the title, description, category or a tag - the four fields matchesSearch
- * in shared/catalog reads, matched the same way, ignoring case.
+ * in shared/catalog reads, matched the same way, ignoring case (the word is
+ * already lowercased by searchWords, and so is the stored key).
  */
 function searchClause(name: string): string {
-  return ' AND (CONTAINS(c.title, ' + name + ', true) OR CONTAINS(c.description, ' + name + ', true)' +
+  // The stored key when the row has one (see withListingSearchKey): one
+  // case-sensitive CONTAINS over one field. A row saved before it existed is
+  // read the old way, until its next save writes the key.
+  return ' AND (IS_DEFINED(c.searchKey) ? CONTAINS(c.searchKey, ' + name + ')' +
+    ' : (CONTAINS(c.title, ' + name + ', true) OR CONTAINS(c.description, ' + name + ', true)' +
     ' OR CONTAINS(c.category, ' + name + ', true)' +
-    ' OR EXISTS(SELECT VALUE t FROM t IN c.tags WHERE CONTAINS(t, ' + name + ', true)))';
+    ' OR EXISTS(SELECT VALUE t FROM t IN c.tags WHERE CONTAINS(t, ' + name + ', true))))';
 }
 
 /** A listing as it is stored: with the popularity the catalog orders by. */
 function withPopularity(listing: Listing): Listing {
-  return { ...listing, popularity: popularity(listing) };
+  return withListingSearchKey({ ...listing, popularity: popularity(listing) });
+}
+
+/**
+ * A listing as it is stored: with its searchable words lowercased once into
+ * one field (searchKey), so a search reads one field with a plain CONTAINS
+ * instead of lowercasing four of them, tags through a subquery, on every row
+ * it scans. Lines apart, so a word never matches across two fields - a search
+ * word never holds whitespace. Written on every save that can change the text;
+ * http.ts strips it from every answer, as it does a user's.
+ */
+function withListingSearchKey<T extends Listing>(listing: T): T {
+  const words = [listing.title, listing.description, listing.category, ...(listing.tags ?? [])];
+  return { ...listing, searchKey: words.filter((word) => typeof word === 'string').join('\n').toLowerCase() };
+}
+
+/** What writeChecked sends: a listing carries its search key; any other document goes as it is. */
+function stamped<T extends { id: string }>(name: string, doc: T): T {
+  return name === 'listings' ? withListingSearchKey(doc as unknown as Listing) as unknown as T : doc;
 }
 
 /** The clause for one sort, falling back to newest for anything unrecognised. */
