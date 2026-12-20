@@ -208,6 +208,7 @@ const {
   storePageRoute: storePage, lotForwarderOptionsRoute: lotForwarderOptions, bookForwarderRoute: bookForwarder,
   orderServicesRoute: orderServices, setInsuranceRoute: setInsurance, commissionRoute: commission,
   commissionActRoute: commissionAct, crewLotRoute: crewLot, opsStoresRoute: opsStores, opsReviewRoute: opsReview,
+  rateStoreRoute: rateStore, forgetPageStats,
 } = await import(new URL('store-routes.js', fns));
 const { orderMoney } = await import(new URL('../api/dist/shared/payments.js', import.meta.url));
 const { setCrewRoute: setCrew } = await import(new URL('fulfilment-routes.js', fns));
@@ -14446,12 +14447,46 @@ await check('a forwarder\'s lot: parcels ride together, arrive, are received and
   assert.equal((await act(two, buyer.headers, { action: 'review', stars: 3 })).status, 200);
   await act(two, lotusTeam, { action: 'review_customer', stars: 5 });
   assert.equal((await act(two, buyer.headers, { action: 'review', stars: 3 })).status, 409, 'rated once');
+
+  // On the store page: ratings from these jobs are verified and say only how much was ordered.
+  forgetPageStats('forwarder', 'usr_fwd_lotus');
+  const shown = (await storePage(req({ headers: buyer.headers, params: { kind: 'forwarder', slug: 'lotus-freight' } }), ctx)).jsonBody;
+  const fromJob = shown.stats.reviews.find((row) => row.id === one);
+  assert.ok(fromJob?.verified, 'a rating after a job is verified');
+  assert.match(fromJob.tag, /^Ordered [\d.]+ kg of goods$|^Ordered a shipment$/);
+  assert.equal('subject' in fromJob, false, 'no route, goods or tracking number');
+  assert.equal('authorId' in fromJob, false);
+  assert.equal(fromJob.mine, true);
+});
+
+await check('anyone may rate a forwarder\'s page directly, once, and the team may not', async () => {
+  resetRateLimits();
+  const visitor = await newMember('Page Rater', 'page.rater@figmark.example', '+919000078992');
+  const at = { kind: 'forwarder', ownerId: 'usr_fwd_lotus' };
+  assert.equal((await rateStore(req({ headers: visitor.headers, params: at, body: { stars: 6, text: 'Great' } }), ctx)).status, 400);
+  assert.equal((await rateStore(req({ headers: visitor.headers, params: at, body: { stars: 4, text: 'ok' } }), ctx)).status, 400, 'a few words');
+  assert.equal((await rateStore(req({ headers: lotusTeam, params: at, body: { stars: 5, text: 'We are great' } }), ctx)).status, 400, 'not your own');
+  assert.equal((await rateStore(req({ headers: visitor.headers, params: at, body: { stars: 4, text: 'Answered every question quickly' } }), ctx)).status, 201);
+  const again = await rateStore(req({ headers: visitor.headers, params: at, body: { stars: 5, text: 'Answered every question quickly, twice' } }), ctx);
+  assert.equal(again.status, 200);
+  assert.equal(again.jsonBody.updated, true, 'replaced, not added');
+  const page = (await storePage(req({ headers: visitor.headers, params: { kind: 'forwarder', slug: 'lotus-freight' } }), ctx)).jsonBody;
+  const mine = page.stats.reviews.filter((row) => row.mine);
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0].verified, false, 'a page rating is not verified');
+  assert.equal(mine[0].tag, null);
+  assert.equal(page.viewer.review.stars, 5);
+  assert.ok(page.stats.standing.reviews >= 1);
 });
 
 await check('custom quotes: asked, priced with an expiry of at most three months, shipped on, and deleted once expired', async () => {
   resetRateLimits();
   const buyer = await newMember('Quote Tester', 'quote.tester@figmark.example', '+919000078934');
   const page = (await storePage(req({ params: { kind: 'forwarder', slug: 'lotus-freight' } }), ctx)).jsonBody.store;
+  assert.equal((await askQuote(req({
+    headers: buyer.headers, params: { kind: 'forwarder', ownerId: 'usr_fwd_lotus' },
+    body: { originCountry: 'Japan', destinationCountry: 'India', mode: 'air', what: 'Gunpla every month', battery: 'none' },
+  }), ctx)).status, 400, 'a rough weight is needed');
   const asked = await askQuote(req({
     headers: buyer.headers, params: { kind: 'forwarder', ownerId: 'usr_fwd_lotus' },
     body: { originCountry: 'Japan', destinationCountry: 'India', mode: 'air', what: 'Gunpla, 20 kg a month', weightKg: 20, battery: 'none' },

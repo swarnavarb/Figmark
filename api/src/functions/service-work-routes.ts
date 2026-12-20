@@ -1422,6 +1422,9 @@ async function askQuote(request: HttpRequest, _context: InvocationContext) {
   if (!route.originCountry || !route.destinationCountry) return error(400, 'no_route', 'Say where it ships from and to.');
   const what = text(input.what, 1000);
   if (!what) return error(400, 'incomplete', 'Say what you are sending.');
+  // A per-kg price means nothing without a rough weight to price against.
+  const approxKg = Math.round(Math.min(100_000, Math.max(0, Number(input.weightKg) || 0)) * 10) / 10;
+  if (!approxKg) return error(400, 'no_weight', 'Say roughly how many kg you are sending.');
   const account = await repository.getUserById(user.id);
   const now = new Date().toISOString();
   const name = account?.displayName ?? user.displayName;
@@ -1432,7 +1435,7 @@ async function askQuote(request: HttpRequest, _context: InvocationContext) {
     route,
     ask: {
       what,
-      weightKg: Math.round(Math.min(100_000, Math.max(0, Number(input.weightKg) || 0)) * 10) / 10 || null,
+      weightKg: approxKg,
       battery: input.battery === 'loose' || input.battery === 'in_device' ? input.battery : 'none',
       notes: text(input.notes, 1000),
     },

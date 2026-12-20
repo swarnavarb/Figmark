@@ -194,3 +194,15 @@
 .svk-qrate { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 10px; border-radius: var(--r-sm); border: 1px solid color-mix(in srgb, var(--sk, var(--ok)) 40%, transparent); background: color-mix(in srgb, var(--sk, var(--ok)) 10%, transparent); font-size: var(--t-xs); color: var(--text-dim); }
 .svk-qrate b { color: var(--text); font-variant-numeric: tabular-nums; }
 .svk-qrate__tag { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; color: var(--sk-text, var(--text)); }
+
+/* A store's reviews: verified ones say how much was ordered, nothing more. */
+.svk-review { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); }
+.svk-review__head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--t-sm); }
+.svk-review p { margin: 0; font-size: var(--t-sm); color: var(--text-dim); line-height: 1.55; }
+.svk-verified { display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border-radius: 999px; font-size: var(--t-2xs); font-weight: 700; letter-spacing: .02em; color: var(--ok, #7ee787); background: color-mix(in srgb, var(--ok, #7ee787) 14%, transparent); }
+.svk-ordered { justify-self: start; padding: 2px 8px; border-radius: 999px; font-size: var(--t-xs); color: var(--text-dim); border: 1px solid var(--border); }
+.svk-rate { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 14px; border: 1px dashed var(--border); border-radius: var(--r-lg); }
+.svk-rate > span { display: grid; gap: 2px; min-width: 0; font-size: var(--t-sm); }
+.svk-rate--form { display: grid; justify-content: stretch; }
+.svk-rate--form textarea { width: 100%; }
+.svk-rate__foot { display: flex; justify-content: flex-end; gap: 8px; }
