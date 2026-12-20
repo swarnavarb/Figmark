@@ -136,7 +136,7 @@ const {
   servicesHubRoute, serviceDirectoryRoute, consignmentsRoute, distributionRoute, distributionDetailRoute,
 } = await import(new URL('service-routes.js', apiRoot));
 const {
-  myServicesRoute, myServiceStoresRoute, storeInsightsRoute, serviceSearchRoute, applyStoreRoute, storeConsoleRoute, saveStoreRoute, storeTeamRoute, storeWorkRoute,
+  myServicesRoute, myServiceStoresRoute, rateStoreRoute, storeInsightsRoute, serviceSearchRoute, applyStoreRoute, storeConsoleRoute, saveStoreRoute, storeTeamRoute, storeWorkRoute,
   respondLotRoute, artistActRoute, storePageRoute, opsDemoStoresRoute, lotForwarderOptionsRoute, bookForwarderRoute,
   orderServicesRoute, setInsuranceRoute, commissionRoute, commissionActRoute, crewLotRoute, opsStoresRoute, opsReviewRoute,
 } = await import(new URL('store-routes.js', apiRoot));
@@ -624,6 +624,7 @@ const routes = [
   ['POST', '/api/service-store/:kind/:ownerId/channel', channelPostRoute],
   ['POST', '/api/service-store/:kind/:ownerId/channel/:id/delete', channelDeleteRoute],
   ['POST', '/api/service-store/:kind/:ownerId/follow', followStoreRoute],
+  ['POST', '/api/service-store/:kind/:ownerId/reviews', rateStoreRoute],
   ['GET', '/api/me/service-requests', myRequestsRoute],
   ['GET', '/api/me/assigned-requests', assignedRequestsRoute],
   ['GET', '/api/service-requests/:kind/:ownerId/:id', requestRoute],

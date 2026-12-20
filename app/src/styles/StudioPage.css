@@ -111,8 +111,6 @@
 .atl-sec { display: grid; gap: 14px; margin-bottom: 18px; }
 .atl-sechead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 14px; }
 .atl-sechead h2 { margin: 0; font-family: var(--display); font-size: var(--t-xl); letter-spacing: -0.02em; }
-.atl-reviews { display: grid; gap: 10px; }
-@media (min-width: 640px) { .atl-reviews { grid-template-columns: 1fr 1fr; } }
 .atl-about { position: sticky; top: calc(var(--nav-h) + 70px); display: grid; gap: 12px; padding: 20px; border: 1px solid var(--border); border-radius: var(--r-xl); background: var(--surface); }
 .atl-about h3 { margin: 0; font-size: var(--t-md); }
 .atl-about p { margin: 0; color: var(--text-dim); font-size: var(--t-sm); line-height: 1.6; }

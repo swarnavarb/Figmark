@@ -14,7 +14,7 @@ import {
 } from '@shared/service-work';
 import { FREIGHT_MODE_LABELS, laneLabel, type FreightMode } from '@shared/service-stores';
 import { platformFee } from '@shared/billing';
-import { ApiRequestError, api, type ChannelView, type RequestView, type TeamRow } from '../api';
+import { ApiRequestError, api, type ChannelView, type RequestView, type StoreReviewRow, type TeamRow } from '../api';
 import { useSession } from '../session';
 import { formatMoney, timeAgo } from '../format';
 import { EmptyState, ErrorNotice, Icon, Modal } from './ui';
@@ -364,6 +364,86 @@ export function priceWord(request: Pick<ServiceRequest, 'billing' | 'bill' | 'qu
 }
 
 /**
+ * A store's reviews: anyone may rate the page, and ratings from finished jobs
+ * carry a verified mark and how much was ordered - nothing else about the job.
+ */
+export function StoreReviews({ kind, ownerId, storeName, reviews, yours, canRate, signedIn, limit, onSaved }: {
+  kind: StoreKind;
+  ownerId: string;
+  storeName: string;
+  reviews: StoreReviewRow[];
+  yours: { stars: number; text: string } | null;
+  canRate: boolean;
+  signedIn: boolean;
+  limit?: number;
+  onSaved: () => void;
+}) {
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [stars, setStars] = useState(yours?.stars ?? 0);
+  const [text, setText] = useState(yours?.text ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const shown = limit ? reviews.slice(0, limit) : reviews;
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (!stars) { setError('Pick a number of stars.'); return; }
+    if (text.trim().length < 4) { setError('Say a few words about them.'); return; }
+    setBusy(true);
+    setError(null);
+    try {
+      await api.rateStore(kind, ownerId, { stars, text });
+      toast(yours ? 'Rating updated' : 'Thanks for rating');
+      setOpen(false);
+      onSaved();
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="stack">
+      {canRate && signedIn && !open && (
+        <div className="svk-rate">
+          <span><b>{yours ? `You rated ${storeName} ${yours.stars}★` : `Rate ${storeName}`}</b>
+            <span className="faint">Customers who shipped with them are marked verified.</span></span>
+          <button type="button" className="btn btn--ghost btn--sm" onClick={() => setOpen(true)}>{yours ? 'Edit your rating' : 'Write a rating'}</button>
+        </div>
+      )}
+      {open && (
+        <form className="svk-rate svk-rate--form" onSubmit={(event) => void save(event)}>
+          <Stars value={stars} size={24} onPick={setStars} />
+          <textarea rows={3} value={text} maxLength={600} onChange={(e) => setText(e.target.value)}
+            placeholder="How was it dealing with them?" aria-label="Your review" />
+          {error && <ErrorNotice message={error} />}
+          <span className="svk-rate__foot">
+            <button type="button" className="btn btn--quiet btn--sm" onClick={() => setOpen(false)}>Cancel</button>
+            <button type="submit" className="btn btn--sm" disabled={busy}>{busy ? 'Saving…' : yours ? 'Update rating' : 'Post rating'}</button>
+          </span>
+        </form>
+      )}
+      {shown.length === 0 ? (
+        <p className="faint">No reviews yet.</p>
+      ) : shown.map((review) => (
+        <article key={review.id} className="svk-review">
+          <span className="svk-review__head">
+            <Stars value={review.stars} size={13} /> <b>{review.by}</b>
+            {review.verified && <span className="svk-verified"><Icon name="check" size={11} /> Verified</span>}
+            {review.mine && <span className="faint">· you</span>}
+            <span className="faint">· {timeAgo(review.at)}</span>
+          </span>
+          {review.tag && <span className="svk-ordered">{review.tag}</span>}
+          {review.text && <p>{review.text}</p>}
+        </article>
+      ))}
+    </div>
+  );
+}
+
+/**
  * Asking a forwarder for a custom quote: on one of their routes, or a pair of
  * countries they do not list, with what is being sent. The forwarder replies
  * with a rate the customer can ship on until the date they set.
@@ -397,6 +477,7 @@ export function QuoteAskSheet({ store, lane, onClose }: {
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!what.trim()) { setError('Say what you are sending.'); return; }
+    if (!(Number(weight) > 0)) { setError('Say roughly how many kg you are sending — the rate is per kg.'); return; }
     setBusy(true);
     setError(null);
     try {
@@ -446,8 +527,8 @@ export function QuoteAskSheet({ store, lane, onClose }: {
           )}
           <label className="field"><span>What are you sending?</span>
             <textarea rows={3} value={what} onChange={(e) => setWhat(e.target.value)} placeholder="Boxed figures and model kits, about 20 kg every month." /></label>
-          <label className="field"><span>About how much (kg)</span>
-            <input inputMode="decimal" value={weight} onChange={(e) => setWeight(e.target.value)} placeholder="Optional" /></label>
+          <label className="field"><span>Approximate weight (kg)</span>
+            <input inputMode="decimal" required value={weight} onChange={(e) => setWeight(e.target.value)} placeholder="e.g. 20" aria-label="Approximate weight in kg" /></label>
           <div className="field"><span>Batteries</span>
             <div className="svk-sheet__radios" role="radiogroup" aria-label="Batteries">
               {([['none', 'No battery'], ['in_device', 'Inside an item'], ['loose', 'Loose / power bank']] as const).map(([value, label]) => (

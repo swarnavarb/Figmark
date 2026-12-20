@@ -3177,9 +3177,22 @@ export interface StorePageView {
   store: PublicStore;
   stats: {
     lotsCarried: number; commissions: number; followers: number; standing: Standing;
-    reviews: { stars: number; text: string; at: string; by: string; subject: string | null }[];
+    reviews: StoreReviewRow[];
   };
-  viewer: { following: boolean; rights: StoreRight[] } | null;
+  viewer: { following: boolean; rights: StoreRight[]; review?: { stars: number; text: string } | null } | null;
+}
+
+/** A rating on a forwarder's or studio's page: from a finished job (verified), or left on the page. */
+export interface StoreReviewRow {
+  id: string;
+  stars: number;
+  text: string;
+  at: string;
+  by: string;
+  verified: boolean;
+  /** On a verified one, how much was ordered - "Ordered 14 kg of goods" - and nothing more. */
+  tag: string | null;
+  mine?: boolean;
 }
 
 export interface TeamRow { userId: string; name: string; tag: string | null }
@@ -3842,6 +3855,8 @@ export const api = {
     post<{ message: ChannelMessage; post: { channelId: string; id: string } | null }>(`/service-store/${kind}/${encodeURIComponent(ownerId)}/channel`, body),
   deleteStoreChannel: (kind: StoreKind, ownerId: string, id: string) =>
     post<{ ok: true }>(`/service-store/${kind}/${encodeURIComponent(ownerId)}/channel/${encodeURIComponent(id)}/delete`),
+  rateStore: (kind: StoreKind, ownerId: string, body: { stars: number; text: string }) =>
+    post<{ review: { stars: number; text: string }; updated: boolean }>(`/service-store/${kind}/${ownerId}/reviews`, body),
   followStore: (kind: StoreKind, ownerId: string, follow: boolean) =>
     post<{ following: boolean; followers: number }>(`/service-store/${kind}/${encodeURIComponent(ownerId)}/follow`, { follow }),
   crewLot: (sellerId: string, lotId: string, role?: string) =>
