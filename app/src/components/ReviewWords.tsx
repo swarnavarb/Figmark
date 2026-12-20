@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { REVIEW_MAX_CHARS, REVIEW_MIN_CHARS, reviewTextProblem } from '@shared/review-text';
+import { REVIEW_MAX_CHARS, reviewTextProblem } from '@shared/review-text';
 
 /**
  * The comment box every review form uses.
@@ -26,7 +26,6 @@ export function ReviewWords({ value, onChange, label = 'Your review', placeholde
   const hintId = id.concat('rwnote');
   const [touched, setTouched] = useState(false);
   const wrong = reviewTextProblem(value);
-  const length = value.trim().length;
   const show = (touched || forceHint) && wrong;
   return (
     <label className="field" htmlFor={id}>
@@ -36,7 +35,6 @@ export function ReviewWords({ value, onChange, label = 'Your review', placeholde
         onChange={(event) => onChange(event.target.value)} onBlur={() => setTouched(true)} />
       <span id={hintId} className={`field__hint${show ? ' field__hint--bad' : ''}`}>
         {show ? wrong : hint ?? 'What you got, how it was packed and how you were dealt with - the next person reads this.'}
-        {length > 0 && length < REVIEW_MIN_CHARS && <> · {REVIEW_MIN_CHARS - length} more</>}
       </span>
     </label>
   );

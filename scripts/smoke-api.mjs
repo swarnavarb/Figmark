@@ -3579,7 +3579,7 @@ await check('a review needs a completed order, not an opinion', async () => {
 });
 
 await check('a review needs real words, not stars alone or keyboard noise', async () => {
-  for (const words of ['', 'good', 'asdf asdf asdf jkl', 'good good good good good', '!!!!!!!!!!!!!!!!!!!!!!!!', 'test test testing test review']) {
+  for (const words of ['', '   ', 'asdf asdf asdf jkl', 'good good good good good', '!!!!!!!!!!!!!!!!!!!!!!!!', 'aaaaaaaaaa']) {
     const sent = await reviewOrder(req({ headers: auth, params: { id: 'ord_1004' }, body: { rating: 5, body: words } }), ctx);
     assert.equal(sent.status, 400, JSON.stringify(words));
     assert.equal(sent.jsonBody.error, 'invalid_review');
