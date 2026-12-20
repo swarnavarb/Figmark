@@ -1,7 +1,7 @@
 import { FeeHint } from './Billing';
 import { useState } from 'react';
 import { COUNTRIES, COUNTRY_CHOICES, countryFlag } from '@shared/countries';
-import type { ArtistOffering, BatteryRule, FreightLane, InfoRow, InsurancePlan, PortfolioPiece, PriceOption, ServiceAddon, ServiceFormField, StoreLink, StoreWarehouse } from '@shared/models';
+import type { ArtistOffering, BatteryRule, FreightLane, InfoRow, InsurancePlan, PieceAvailability, PortfolioPiece, PriceOption, ServiceAddon, ServiceFormField, StoreLink, StoreWarehouse } from '@shared/models';
 import { BASIS_LABELS, BATTERY_RULE_LABELS, CUSTOM_FIELD_TYPES, FIELD_TYPE_LABELS, LOCKED_FIELDS, batteryRuleOf, formOf, volumetricLabel } from '@shared/service-work';
 import {
   FREIGHT_MODES, FREIGHT_MODE_LABELS, STORE_ACCENTS, insuranceQuote, partId, type StoreKind,
@@ -12,7 +12,7 @@ import { formatMoney } from '../format';
 import { Icon } from './ui';
 import { PictureField } from './PageFields';
 import type { DraftUploads } from '../draft-uploads';
-import { LaneTicket, MoneyInput, OfferingCard, PlanCard, PortfolioGrid, StoreCover, StoreMark, accentStyle } from './StoreKit';
+import { LaneTicket, MoneyInput, OfferingCard, PlanCard, Picture, StoreCover, StoreMark, accentStyle } from './StoreKit';
 import '../styles/StoreApplyPage.css';
 
 /**
@@ -670,39 +670,79 @@ export function MenuSection({ draft, set }: SectionProps) {
   );
 }
 
-export function PortfolioSection({ draft, set }: SectionProps) {
+export function PortfolioSection({ draft, set, uploads }: SectionProps) {
   const pieces = draft.portfolio ?? [];
   const [link, setLink] = useState('');
   const [caption, setCaption] = useState('');
   const payment = draft.payment ?? {};
   const pay = (patch: Record<string, string>) => set({ payment: { ...payment, ...patch } });
+  const add = (url: string, title: string) => set({
+    portfolio: [...pieces, { id: partId('pic'), url, caption: '', title, availability: 'unavailable' } as PortfolioPiece].slice(0, 36),
+  });
+  const update = (id: string, patch: Partial<PortfolioPiece>) => set({ portfolio: pieces.map((row) => (row.id === id ? { ...row, ...patch } : row)) });
+  const move = (index: number, by: number) => {
+    const next = [...pieces];
+    const [row] = next.splice(index, 1);
+    next.splice(Math.max(0, Math.min(next.length, index + by)), 0, row!);
+    set({ portfolio: next });
+  };
   return (
     <div className="stack">
       <div className="field">
         <span>Portfolio</span>
-        <span className="field__hint">Links to pictures of your work. The first one leads your page.</span>
+        <span className="field__hint">Your work, as a gallery buyers can shop. Mark each piece <b>Ready</b> (buy now at your price), <b>On request</b> (made to order — they ask in chat, you send a payment link) or <b>Not available</b> (shown for the work). The first one leads your page.</span>
+        <PictureField label="Upload a piece" shape="square" uploads={uploads} hint="Each photo becomes a new piece below." value=""
+          onChange={(url) => { if (url) add(url, ''); }} />
         <div className="sf-link">
-          <input value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://… .jpg" aria-label="Picture link" />
-          <input value={caption} onChange={(e) => setCaption(e.target.value)} placeholder="Caption" aria-label="Caption" />
+          <input value={link} onChange={(e) => setLink(e.target.value)} placeholder="…or a picture link https://… .jpg" aria-label="Picture link" />
+          <input value={caption} onChange={(e) => setCaption(e.target.value)} placeholder="Title" aria-label="Title" />
           <button type="button" className="btn btn--ghost btn--sm" disabled={!/^https?:\/\//.test(link.trim())} onClick={() => {
-            set({ portfolio: [...pieces, { id: partId('pic'), url: link.trim(), caption: caption.trim() } as PortfolioPiece].slice(0, 24) });
+            add(link.trim(), caption.trim());
             setLink('');
             setCaption('');
           }}>Add</button>
         </div>
       </div>
-      {pieces.length > 0 && (
-        <>
-          <PortfolioGrid pieces={pieces} />
-          <div className="sf-tags">
-            {pieces.map((piece) => (
-              <button key={piece.id} type="button" className="sf-tag" onClick={() => set({ portfolio: pieces.filter((row) => row.id !== piece.id) })}>
-                {piece.caption || 'Picture'} <Icon name="close" size={11} />
+      {pieces.map((piece, index) => (
+        <div key={piece.id} className="sf-piece">
+          <Picture url={piece.url} label={piece.title || piece.caption || 'Piece'} className="sk-pic sf-piece__pic" />
+          <div className="sf-piece__fields">
+            <div className="field-row">
+              <label className="field"><span>Title</span>
+                <input value={piece.title ?? piece.caption} maxLength={80} onChange={(e) => update(piece.id, { title: e.target.value })} placeholder="Dragon Knight, battle-worn" /></label>
+              <label className="field"><span>Availability</span>
+                <select value={piece.availability ?? 'unavailable'} onChange={(e) => update(piece.id, { availability: e.target.value as PieceAvailability })}
+                  disabled={Boolean(piece.heldFor)}>
+                  <option value="ready">Ready — buy now</option>
+                  <option value="on_request">On request — made to order</option>
+                  <option value="unavailable">Not available — showcase</option>
+                </select></label>
+            </div>
+            <div className="field-row">
+              {piece.availability !== 'unavailable' && piece.availability && (
+                <label className="field"><span>{piece.availability === 'ready' ? 'Price *' : 'From (optional)'}</span>
+                  <MoneyInput label="Price" value={piece.priceMinor ?? 0} onChange={(minor) => update(piece.id, { priceMinor: minor })} /></label>
+              )}
+              <label className="field"><span>Medium</span>
+                <input value={piece.medium ?? ''} maxLength={80} onChange={(e) => update(piece.id, { medium: e.target.value })} placeholder="Resin, hand-painted" /></label>
+              <label className="field"><span>Size</span>
+                <input value={piece.size ?? ''} maxLength={60} onChange={(e) => update(piece.id, { size: e.target.value })} placeholder="1/6 scale, 30 cm" /></label>
+            </div>
+            <label className="field"><span>Story (optional)</span>
+              <input value={piece.caption} maxLength={120} onChange={(e) => update(piece.id, { caption: e.target.value })} placeholder="One line about it" /></label>
+            {piece.soldAt && <span className="faint">Sold {new Date(piece.soldAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}. Set it to Ready again if you have another.</span>}
+            {piece.heldFor && <span className="faint">Reserved — someone is paying for it. It is sold once you confirm their payment.</span>}
+            {piece.availability === 'ready' && !piece.priceMinor && <span className="field__error">A ready piece needs a price, or it shows as not available.</span>}
+            <div className="row">
+              <button type="button" className="btn btn--quiet btn--sm" disabled={index === 0} onClick={() => move(index, -1)} aria-label="Move up"><Icon name="up" size={14} /></button>
+              <button type="button" className="btn btn--quiet btn--sm" disabled={index === pieces.length - 1} onClick={() => move(index, 1)} aria-label="Move down"><Icon name="down" size={14} /></button>
+              <button type="button" className="btn btn--quiet btn--sm" disabled={Boolean(piece.heldFor)} onClick={() => set({ portfolio: pieces.filter((row) => row.id !== piece.id) })}>
+                <Icon name="trash" size={14} /> Remove
               </button>
-            ))}
+            </div>
           </div>
-        </>
-      )}
+        </div>
+      ))}
       <label className="field"><span>Studio address</span>
         <textarea rows={2} value={draft.studioAddress ?? ''} onChange={(e) => set({ studioAddress: e.target.value })}
           placeholder="Where shops send a piece to be worked on. Shown only once a commission is paid." /></label>

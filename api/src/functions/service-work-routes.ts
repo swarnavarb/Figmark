@@ -5,7 +5,7 @@ import { STORE_KINDS, isLive, laneLabel, liveOfferings, livePlans, rightsIn, sto
 import {
   ARRIVAL_MOVES, CHANNEL_MAX_CHARS, REQUEST_MOVES, answerFor, batteryContentOf, batteryFits, batteryRuleOf,
   billFor, bookingForm, checkAnswers, coverOwedMinor, estimate, followId, formOf, latestExpiry, planIsFree, quoteIsExpired, quoteIsUsable,
-  quoteNumber, readWarehouses, requestActions, addressLine, deliveryOf, needsDelivery, withDelivery, requestDueMinor, requestIsOpen, requestNumber, parcelLotNumber, PARCEL_AUTO_DELIVER_DAYS, PARCEL_REMIND_AFTER_DAYS, REVIEW_REVEAL_DAYS, parcelClosesAt, lotStageLabel, LOT_STAGES, statusLabel, storeKey, warehousesOf,
+  quoteNumber, readWarehouses, requestActions, addressLine, deliveryOf, needsDelivery, withDelivery, shipsHome, pieceState, PIECE_STATE_LABELS, requestDueMinor, requestIsOpen, requestNumber, parcelLotNumber, PARCEL_AUTO_DELIVER_DAYS, PARCEL_REMIND_AFTER_DAYS, REVIEW_REVEAL_DAYS, parcelClosesAt, lotStageLabel, LOT_STAGES, statusLabel, storeKey, warehousesOf,
   type ChannelMessage, type CustomQuote, type Dimensions, type ItemRow, type LotParcel, type LotStage, type LotTrack, type LotUpdate, type ParcelLot, type ParcelLotView, type RequestAction, type ServiceRequest, type StoreFollow,
 } from '../../../shared/service-work.js';
 import { getAuthService } from '../auth/index.js';
@@ -22,6 +22,7 @@ import { NOT_RECEIVED_EXTRA_DAYS } from '../../../shared/orders.js';
 /** "24 Dec", in India's time. */
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
 import { forgetPageStats, lanesOf } from './store-routes.js';
+import { messageBetweenPeople } from './message-routes.js';
 
 /**
  * Customers working with a forwarder or an artist directly.
@@ -108,7 +109,7 @@ function requestView(request: ServiceRequest, side: 'store' | 'customer', store:
     /** Where the goods go: a forwarder's warehouses are public; an artist's studio only once paid. */
     sendTo: kind === 'forwarder'
       ? (request.sendTo?.length ? request.sendTo : warehousesOf(lane, forwarder?.warehouse))
-      : (['paid', 'received', 'in_progress'].includes(request.status) && (store as ArtistProfile).studioAddress
+      : !request.work && (['paid', 'received', 'in_progress'].includes(request.status) && (store as ArtistProfile).studioAddress
         ? [{ name: 'Studio', address: (store as ArtistProfile).studioAddress, contact: '', hours: '' }] : []),
   };
 }
@@ -602,6 +603,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     }
     case 'decline':
       doc.status = 'declined';
+      if (doc.work === 'piece') await settlePiece(repository, owner.id, doc, 'release');
       told = { to: 'customer', title: `${store.companyName} declined ${refOf(doc)}`, body: note || 'They cannot take this one.' };
       break;
     case 'accept':
@@ -669,9 +671,13 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     case 'confirm_payment':
       doc.payment = { ...doc.payment!, confirmedAt: now, confirmedBy: user.id };
       doc.status = 'paid';
+      // A ready piece is sold the moment its money is in.
+      if (doc.work === 'piece') await settlePiece(repository, owner.id, doc, 'sold');
       told = {
         to: 'customer', title: `Payment confirmed · ${refOf(doc)}`,
-        body: doc.billing === 'arrival' ? 'Your package will be dispatched next.' : kind === 'forwarder' ? 'Send your parcel to the warehouse.' : 'Send your piece to the studio.',
+        body: doc.work === 'piece' ? `${store.companyName} will pack it and send the tracking number.`
+          : doc.work === 'commission' ? `${store.companyName} will start on it — you will see each step here.`
+          : doc.billing === 'arrival' ? 'Your package will be dispatched next.' : kind === 'forwarder' ? 'Send your parcel to the warehouse.' : 'Send your piece to the studio.',
       };
       break;
     case 'send_in': {
@@ -755,13 +761,13 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       if (!awb) return error(400, 'no_awb', 'Give the tracking number.');
       doc.tracking = { courier: text(input.courier, 60), awb, at: now };
       doc.status = 'shipped';
-      told = kind === 'forwarder'
+      told = kind === 'forwarder' || doc.work
         ? { to: 'customer', title: `Package dispatched · ${refOf(doc)}`, body: `${doc.tracking.courier ? `${doc.tracking.courier} · ` : ''}tracking ${awb}` }
         : { to: 'customer', title: `${capFirst(refOf(doc))}: ${label('shipped')}`, body: `${doc.tracking.courier ? `${doc.tracking.courier} ` : ''}${awb}` };
       break;
     }
     case 'deliver':
-      if (doc.billing === 'arrival') {
+      if (shipsHome(doc)) {
         // The forwarder's word, not the customer's: it closes nothing, and asks them.
         doc.storeDeliveredAt = now;
         const closes = parcelClosesAt(doc);
@@ -794,6 +800,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     }
     case 'cancel':
       doc.status = 'cancelled';
+      if (doc.work === 'piece') await settlePiece(repository, owner.id, doc, 'release');
       told = { to: 'store', title: `${doc.customerName} cancelled ${refOf(doc)}`, body: note || 'Nothing more to do.' };
       break;
     case 'review': {
@@ -832,9 +839,10 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     complete: 'Confirmed they received it',
     not_received: `Said it has not arrived yet (${doc.notReceived?.at(-1)?.daysSinceDispatch ?? 0} days since dispatch)${parcelClosesAt(doc) ? `. It stays open until ${shortDate(parcelClosesAt(doc)!)}` : ''}`, review: `Rated it ${doc.review?.stars ?? ''}★`,
     land: 'Marked received in India', review_customer: `Rated the customer ${doc.customerReview?.stars ?? ''}★`,
+    ...(doc.work ? { start: 'Started making it' } : {}),
     ship: `Shipped${doc.tracking ? ` · ${[doc.tracking.courier, doc.tracking.awb].filter(Boolean).join(' ')}` : ''}`,
   };
-  if (action === 'deliver' && doc.billing === 'arrival') done.deliver = 'Marked it delivered - waiting for the customer to confirm they received it';
+  if (action === 'deliver' && shipsHome(doc)) done.deliver = 'Marked it delivered - waiting for the customer to confirm they received it';
   const words = action === 'assign'
     ? (doc.assigneeName ? `Assigned to ${doc.assigneeName}.` : 'Unassigned.')
     : `${done[action] ?? label(doc.status)}${note && action !== 'quote' ? ` — ${note}` : ''}.`;
@@ -888,10 +896,17 @@ async function createLink(request: HttpRequest, _context: InvocationContext) {
   if (found.refusal) return found.refusal;
   const { owner, kind, store, key, repository, user } = found;
   if (!isLive(store)) return error(409, 'not_live', 'Your store needs to be live to take payments.');
-  const input = await body<{ title?: string; description?: string; amountMinor?: number; days?: number; subjectId?: string; customer?: string }>(request);
+  const input = await body<{ title?: string; description?: string; amountMinor?: number; days?: number; subjectId?: string; customer?: string; pieceId?: string }>(request);
   const title = text(input?.title, 120);
   const amount = money(input?.amountMinor);
   if (!title || !amount) return error(400, 'incomplete', 'Give the link a title and a price.');
+  // Made for one person, from the chat with them: only they can open it, and it lands in that chat.
+  const handle = text(input?.customer, 40).replace(/^@/, '').toLowerCase();
+  const customer = handle ? (await repository.getByHandle(handle))?.user ?? null : null;
+  if (handle && !customer) return error(404, 'no_customer', 'No one by that handle.');
+  if (customer && rightsIn(owner, kind, customer.id).length > 0) return error(400, 'own_team', 'That is someone on your own team.');
+  const piece = kind === 'artist' && input?.pieceId
+    ? ((store as ArtistProfile).portfolio ?? []).find((row) => row.id === input.pieceId) ?? null : null;
   const subjects = kind === 'forwarder'
     ? lanesOf(store as ForwarderProfile).map((lane) => ({ id: lane.id, label: `${laneLabel(lane)} · ${lane.mode}` }))
     : liveOfferings(store as ArtistProfile).map((offering) => ({ id: offering.id, label: offering.name }));
@@ -900,19 +915,127 @@ async function createLink(request: HttpRequest, _context: InvocationContext) {
   const doc: ServiceRequest = {
     id: `req_${randomUUID()}`, type: 'request', storeId: key, kind, ownerId: owner.id, feeTerms: await termsFor(repository, kind, owner),
     storeName: store.companyName, storeSlug: store.directorySlug, number: requestNumber(kind), origin: 'link',
-    subject: subjects.find((row) => row.id === input?.subjectId) ?? null, option: null,
-    customerId: null, customerName: 'Whoever opens the link', customerHandle: null,
+    subject: subjects.find((row) => row.id === input?.subjectId) ?? (piece ? { id: piece.id, label: piece.title || piece.caption } : null), option: null,
+    customerId: customer?.id ?? null, customerName: customer?.displayName ?? 'Whoever opens the link', customerHandle: customer?.username ?? null,
     fields: [], answers: {}, title, description: text(input?.description, 2000), plan: null,
+    // A studio's payment link is a commission: made here, shipped to the customer and tracked like a parcel.
+    ...(kind === 'artist' ? { work: 'commission' as const, billing: 'quote' as const } : {}),
+    ...(piece ? { piece: { id: piece.id, title: piece.title || piece.caption, url: piece.url } } : {}),
     estimateMinor: amount, chargeableKg: null, quoteMinor: amount, quoteNote: '',
     turnaroundDays: Math.max(0, Math.min(365, Math.round(Number(input?.days) || 0))) || null,
     status: 'quoted', assigneeId: user.id, assigneeName: actor?.displayName ?? user.displayName,
     payment: null, tracking: null, review: null,
-    history: [{ at: now, by: user.id, byName: actor?.displayName ?? user.displayName, note: 'Payment link created.' }],
+    history: [{ at: now, by: user.id, byName: actor?.displayName ?? user.displayName, note: customer ? `Payment link sent to ${customer.displayName} in chat.` : 'Payment link created.', status: 'quoted' }],
     createdAt: now, updatedAt: now,
   };
   await repository.saveServiceWork(doc);
-  return json(201, { request: doc, link: customerLink(doc) });
+  let sentInChat = false;
+  if (customer) {
+    // The link goes into the chat as a card, from the person who made it, so the customer pays from where they talked.
+    const sent = await messageBetweenPeople(repository, user.id, customer.id, `Here's the payment link for ${title}.`, {
+      link: { href: customerLink(doc), label: `View & pay ${rupeesOf(amount)}` },
+      payLink: {
+        kind, ownerId: owner.id, requestId: doc.id, number: doc.number, storeName: store.companyName, title,
+        description: doc.description, amountMinor: amount, days: doc.turnaroundDays, pieceUrl: piece?.url ?? null,
+      },
+    });
+    sentInChat = Boolean(sent);
+    if (!sent) {
+      await notify(repository, [customer.id], {
+        kind: 'service_store', title: `${store.companyName} sent you a payment link`, body: `${title} · ${rupeesOf(amount)}`, link: customerLink(doc),
+      });
+    }
+  }
+  return json(201, { request: doc, link: customerLink(doc), sentInChat });
 }
+
+const rupeesOf = (minor: number) => `₹${(minor / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+
+/**
+ * Holds, sells or frees a ready piece for an order: held while its buyer pays,
+ * sold once the money is confirmed, back on sale if the order falls through.
+ */
+async function settlePiece(repository: Repo, ownerId: string, doc: ServiceRequest, to: 'sold' | 'release') {
+  if (!doc.piece) return;
+  const owner = await repository.getUserById(ownerId);
+  const profile = owner?.artistProfile;
+  if (!owner || !profile) return;
+  const now = new Date().toISOString();
+  let changed = false;
+  const portfolio = (profile.portfolio ?? []).map((piece) => {
+    if (piece.id !== doc.piece!.id || piece.heldFor !== doc.id) return piece;
+    changed = true;
+    return to === 'sold' ? { ...piece, heldFor: null, soldAt: now } : { ...piece, heldFor: null };
+  });
+  if (!changed) return;
+  await repository.updateUser({ ...owner, artistProfile: { ...profile, portfolio } });
+  forgetPageStats('artist', ownerId);
+}
+
+/**
+ * POST /api/service-store/artist/{ownerId}/pieces/{pieceId}/buy - buy a ready piece.
+ *
+ * The piece is held for the buyer the moment they order, so two people cannot
+ * pay for one painting. From there it is a request like a forwarder's parcel:
+ * pay the studio direct with a screenshot, the studio confirms, dispatches
+ * with a tracking number, and the buyer closes it - or it closes itself.
+ */
+async function buyPiece(request: HttpRequest, _context: InvocationContext) {
+  const auth = await getAuthService();
+  const user = await auth.requireAuth(request);
+  const wait = await limited(user.id, 'offer');
+  if (wait) return error(429, 'slow_down', `Too many requests. Try again ${wait}.`);
+  const repository = await getRepository();
+  const found = await storeAt(repository, 'artist', request.params.ownerId);
+  if (!found || !isLive(found.store) || found.owner.suspended) return error(404, 'not_found', 'No such studio.');
+  const { owner, store, key } = found;
+  if (rightsIn(owner, 'artist', user.id).length > 0) return error(400, 'own_store', 'This is your own studio.');
+  const profile = store as ArtistProfile;
+  const piece = (profile.portfolio ?? []).find((row) => row.id === request.params.pieceId);
+  if (!piece) return error(404, 'no_piece', 'That piece is not in this portfolio any more.');
+  const state = pieceState(piece);
+  if (state !== 'ready') return error(409, 'not_for_sale', state === 'reserved' ? 'Someone is paying for this piece right now.' : `This piece is ${PIECE_STATE_LABELS[state].toLowerCase()}.`);
+  if (!store.payment) return error(409, 'no_payment', 'This studio has not set up payment details yet - message them instead.');
+  const input = await body<{ address?: unknown }>(request);
+  const now = new Date().toISOString();
+  const account = await repository.getUserById(user.id);
+  const title = piece.title || piece.caption || 'Artwork';
+  const draft: ServiceRequest = {
+    id: `req_${randomUUID()}`, type: 'request', storeId: key, kind: 'artist', ownerId: owner.id,
+    storeName: store.companyName, storeSlug: store.directorySlug, number: requestNumber('artist'), origin: 'form',
+    subject: { id: piece.id, label: title }, option: null,
+    customerId: user.id, customerName: account?.displayName ?? user.displayName, customerHandle: account?.username ?? null,
+    fields: [], answers: {}, title, description: [piece.medium, piece.size].filter(Boolean).join(' · '), plan: null,
+    billing: 'quote', work: 'piece', piece: { id: piece.id, title, url: piece.url },
+    feeTerms: await termsFor(repository, 'artist', owner),
+    estimateMinor: piece.priceMinor ?? 0, chargeableKg: null, quoteMinor: piece.priceMinor ?? 0, quoteNote: '', turnaroundDays: null,
+    status: 'accepted', assigneeId: null, assigneeName: null, payment: null, tracking: null, review: null,
+    history: [{ at: now, by: user.id, byName: account?.displayName ?? user.displayName, note: `Bought ${title} — reserved while they pay.`, status: 'accepted' }],
+    createdAt: now, updatedAt: now,
+  };
+  if (input?.address !== undefined && input.address !== null) {
+    const next = withDelivery(draft, input.address);
+    if (!next.ok) return error(400, 'no_address', 'Give the full delivery address: name, phone, street, city and PIN code.');
+    draft.fields = next.fields;
+    draft.answers = next.answers;
+  }
+  // Held before it is saved, and checked again, so a second buyer in the same moment is turned away.
+  const fresh = await repository.getUserById(owner.id);
+  const live = fresh?.artistProfile?.portfolio?.find((row) => row.id === piece.id);
+  if (!fresh?.artistProfile || !live || pieceState(live) !== 'ready') return error(409, 'not_for_sale', 'Someone is paying for this piece right now.');
+  await repository.updateUser({
+    ...fresh,
+    artistProfile: { ...fresh.artistProfile, portfolio: fresh.artistProfile.portfolio.map((row) => row.id === piece.id ? { ...row, heldFor: draft.id } : row) },
+  });
+  forgetPageStats('artist', owner.id);
+  await repository.saveServiceWork(draft);
+  await notify(repository, crewIds(owner, 'artist'), {
+    kind: 'service_store', title: `${draft.customerName} bought ${title}`,
+    body: `${rupeesOf(draft.quoteMinor ?? 0)} · held for them while they pay.`, link: consoleLink(draft),
+  }, { except: user.id });
+  return json(201, { ...requestView(draft, 'customer', store, 'artist'), link: customerLink(draft) });
+}
+export const buyPieceRoute = handler(buyPiece);
 
 /* ── The channel ─────────────────────────────────────────────────────── */
 
@@ -1072,6 +1195,7 @@ app.http('svc-parcel-lots', {
   handler: (request, context) => (request.method === 'POST' ? parcelLotsChangeRoute(request, context) : parcelLotsRoute(request, context)),
 });
 app.http('svc-parcel-lot', { ...anon, methods: ['POST'], route: 'service-stores/{kind}/{ownerId}/parcel-lots/{lotId}', handler: parcelLotsChangeRoute });
+app.http('svc-piece-buy', { ...anon, methods: ['POST'], route: 'service-store/artist/{ownerId}/pieces/{pieceId}/buy', handler: buyPieceRoute });
 app.http('svc-store-links', { ...anon, methods: ['POST'], route: 'service-stores/{kind}/{ownerId}/links', handler: paymentLinkRoute });
 
 /* ── Custom quotes ───────────────────────────────────────────────────── */

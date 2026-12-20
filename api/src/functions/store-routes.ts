@@ -11,7 +11,7 @@ import {
   livePlans, memberEntry, partId, rightsIn, statusOf, storeOf, storeSlug, transitLabel, type ArtistJobAction, type StoreKind,
 } from '../../../shared/service-stores.js';
 import {
-  batteryFits, batteryRuleOf, followId, formOf, laneFromMinor, readAddons, readForm, readFormUrl, readInfoRows, readOptions, readVolumetric, readWarehouse, readWarehouses, standingOf, storeKey,
+  batteryFits, batteryRuleOf, followId, publicPiece, formOf, laneFromMinor, readAddons, readForm, readFormUrl, readInfoRows, readOptions, readVolumetric, readWarehouse, readWarehouses, standingOf, storeKey,
   type ServiceRequest, type Standing,
 } from '../../../shared/service-work.js';
 import type { BatteryContent, BatteryRule, ServiceFormField, StoreWarehouse } from '../../../shared/models.js';
@@ -183,13 +183,36 @@ function readOfferings(input: unknown, previous: ArtistOffering[] = []): ArtistO
   })).filter((offering) => offering.name);
 }
 
+const AVAILABILITY = new Set(['ready', 'on_request', 'unavailable']);
+/** A portfolio picture: uploaded here (served under /api/photos), or a link. */
+const pieceUrl = (value: unknown): string => {
+  const raw = text(value, 600);
+  return /^\/api\/photos\/[^/?#]+$/.test(raw) ? raw : url(raw) ?? '';
+};
+
 function readPortfolio(input: unknown, previous: PortfolioPiece[] = []): PortfolioPiece[] {
   if (!Array.isArray(input)) return previous;
-  return input.slice(0, 24).map((raw: Partial<PortfolioPiece>) => ({
-    id: text(raw.id, 40) || partId('pic'),
-    url: url(raw.url) ?? '',
-    caption: text(raw.caption, 120),
-  })).filter((piece) => piece.url);
+  const before = new Map(previous.map((piece) => [piece.id, piece]));
+  return input.slice(0, 36).map((raw: Partial<PortfolioPiece>): PortfolioPiece => {
+    const id = text(raw.id, 40) || partId('pic');
+    const was = before.get(id);
+    const availability = typeof raw.availability === 'string' && AVAILABILITY.has(raw.availability) ? raw.availability : 'unavailable';
+    const price = money(raw.priceMinor);
+    return {
+      id,
+      url: pieceUrl(raw.url),
+      caption: text(raw.caption, 120),
+      title: text(raw.title, 80),
+      availability,
+      ...(price ? { priceMinor: price } : {}),
+      medium: text(raw.medium, 80),
+      size: text(raw.size, 60),
+      photos: (Array.isArray(raw.photos) ? raw.photos : []).map(pieceUrl).filter(Boolean).slice(0, 6),
+      // Who it is held for and when it sold are the orders' to say, not the form's.
+      heldFor: was?.heldFor ?? null,
+      soldAt: availability === 'ready' ? (was?.soldAt ?? null) : null,
+    };
+  }).filter((piece) => piece.url);
 }
 
 function readLinks(input: unknown, previous: StoreLink[] = []): StoreLink[] {
@@ -749,7 +772,7 @@ function publicStore(owner: User, kind: StoreKind) {
     ...base,
     lanes: [], insurance: [], warehouse: null, autoAccept: false, coverPayment: 'with_bill' as const, capacityKg: null,
     offerings: liveOfferings(profile),
-    portfolio: profile.portfolio ?? [],
+    portfolio: (profile.portfolio ?? []).map(publicPiece),
     specialties: profile.specialties ?? [],
     acceptingWork: profile.acceptingWork !== false,
   };

@@ -39,7 +39,7 @@ import type { FindWhy } from '@shared/discover-finds';
 import type { BoxEstimate, LotPhase, Timings } from '@shared/insights';
 import type { CrewRole, ServiceKind, ServiceMeta } from '@shared/services';
 import type { ArtistJobAction, StoreKind } from '@shared/service-stores';
-import type { AddressValue, ChannelMessage, CustomQuote, Dimensions, LotStage, LotTrack, ParcelLotView, RequestAction, ServiceRequest, Standing } from '@shared/service-work';
+import type { AddressValue, ChannelMessage, CustomQuote, Dimensions, LotStage, LotTrack, ParcelLotView, PublicPiece, RequestAction, ServiceRequest, Standing } from '@shared/service-work';
 import type { RouteStep, StageIcon, StepAssignee, StepSide, StepTrigger, TrackingRoute } from '@shared/routes';
 import type { CardButton, SerialButton } from '@shared/buttons';
 import type { LevelTag, MergedRating, StoreLevel } from '@shared/storefront';
@@ -3248,7 +3248,7 @@ export interface PublicStore {
   coverPayment: 'upfront' | 'with_bill';
   capacityKg: number | null;
   offerings: ArtistOffering[];
-  portfolio: PortfolioPiece[];
+  portfolio: PublicPiece[];
   specialties: string[];
   acceptingWork: boolean;
   form: ServiceFormField[];
@@ -3822,8 +3822,10 @@ export const api = {
     post<{ lots: ParcelLotView[]; lotId: string }>(`/service-stores/forwarder/${encodeURIComponent(ownerId)}/parcel-lots`, body),
   changeParcelLot: (ownerId: string, lotId: string, body: { add?: string[]; remove?: string[]; name?: string; complete?: boolean; arrived?: boolean; stage?: LotStage; text?: string; courier?: string; awb?: string }) =>
     post<{ lots: ParcelLotView[]; lotId: string }>(`/service-stores/forwarder/${encodeURIComponent(ownerId)}/parcel-lots/${encodeURIComponent(lotId)}`, body),
-  createPaymentLink: (kind: StoreKind, ownerId: string, body: { title: string; description: string; amountMinor: number; days?: number; subjectId?: string }) =>
-    post<{ request: ServiceRequest; link: string }>(`/service-stores/${kind}/${encodeURIComponent(ownerId)}/links`, body),
+  createPaymentLink: (kind: StoreKind, ownerId: string, body: { title: string; description: string; amountMinor: number; days?: number; subjectId?: string; customer?: string; pieceId?: string }) =>
+    post<{ request: ServiceRequest; link: string; sentInChat?: boolean }>(`/service-stores/${kind}/${encodeURIComponent(ownerId)}/links`, body),
+  buyPiece: (ownerId: string, pieceId: string, body: { address?: AddressValue | null }) =>
+    post<RequestView & { link: string }>(`/service-store/artist/${encodeURIComponent(ownerId)}/pieces/${encodeURIComponent(pieceId)}/buy`, body),
   storeChannel: (kind: StoreKind, ownerId: string) =>
     send<ChannelView>(`/service-store/${kind}/${encodeURIComponent(ownerId)}/channel`),
   postStoreChannel: (kind: StoreKind, ownerId: string, body: { body: string; asCompany: boolean; announcement: boolean; toSocial?: boolean; photoUrls?: string[] }) =>

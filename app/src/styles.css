@@ -8300,6 +8300,7 @@ body:has(.undobar) .toasts { bottom: calc(var(--tabbar-h) + 17px + 96px); }
 /* Pictures: a link, or for a seeded piece, a generated square. */
 .sk-pic { position: relative; display: block; overflow: hidden; border-radius: var(--r-md); background: var(--surface-2); aspect-ratio: 1; }
 .sk-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sk-art { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .sk-folio__cell figcaption {
   position: absolute; left: 6px; right: 6px; bottom: 6px; padding: var(--s1) var(--s2); border-radius: var(--r-sm);
   background: rgba(8, 11, 18, 0.72); backdrop-filter: blur(6px);

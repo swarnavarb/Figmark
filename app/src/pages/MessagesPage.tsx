@@ -21,6 +21,7 @@ import { shrink } from '../components/PhotoManager';
 import { Spinner } from '../components/Spinner';
 import { RestrictDialog } from '../components/RestrictDialog';
 import { useSession } from '../session';
+import { CommissionTips, PayLinkCard, PayLinkSheet, useMyStudio } from '../components/CommissionChat';
 import '../styles/MessagesPage.css';
 
 /**
@@ -235,7 +236,10 @@ export function ThreadPage() {
 
   const [data, setData] = useState<Thread | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [body, setBody] = useState('');
+  // Arriving from a studio's "Commission a piece": the first words are written out, ready to finish.
+  const [body, setBody] = useState(() => params.get('say') ?? '');
+  const [commissionTips, setCommissionTips] = useState(params.get('commission') === '1');
+  const [linking, setLinking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   /** Photos on their way: shown at once from the file, sent once they are up. */
@@ -278,6 +282,7 @@ export function ThreadPage() {
   const [menu, setMenu] = useState(false);
   const [restricting, setRestricting] = useState(false);
   const { user } = useSession();
+  const studio = useMyStudio(Boolean(user));
   const [older, setOlder] = useState(false);
   /** The shop's deal picker, open on nothing in particular or on one item. */
   const [picker, setPicker] = useState<{ focus: string | null } | null>(null);
@@ -532,6 +537,14 @@ export function ThreadPage() {
         }],
       });
       setBody('');
+      if (commissionTips || params.has('say')) {
+        // Spent: a reload is the conversation, not the commission prompt and its first words again.
+        setCommissionTips(false);
+        const next = new URLSearchParams(params);
+        next.delete('say');
+        next.delete('commission');
+        navigate(`${location.pathname}${next.size ? `?${next}` : ''}`, { replace: true });
+      }
       setReplyTo(null);
     }
     sendingPhotos.current = sendable.length > 0;
@@ -639,6 +652,8 @@ export function ThreadPage() {
   });
 
   const dealable = data.us.isStore !== data.them.isStore;
+  // An artist talking to a customer as themselves can send them a payment link for a commission.
+  const canLink = Boolean(studio) && !data.us.isStore && !data.them.isStore && data.us.userId === user?.id && data.them.userId !== studio?.ownerId;
 
   return (
     <div className="social dmscreen">
@@ -700,6 +715,11 @@ export function ThreadPage() {
           <DealPicker us={data.us} them={data.them} focus={picker.focus} onClose={() => setPicker(null)} />
         )}
 
+        {linking && studio && (
+          <PayLinkSheet studio={studio} customer={data.them.handle} customerName={data.them.displayName}
+            onClose={() => setLinking(false)} onSent={() => { setLinking(false); setNotice('Payment link sent'); void load(); }} />
+        )}
+
         {asking && !data.us.isStore && data.them.isStore && (
           <DealForm us={data.us} them={data.them} initialTitle={askFor ?? ''} onClose={() => setAsking(false)}
             onSent={() => { setAsking(false); void load(); }} />
@@ -752,6 +772,9 @@ export function ThreadPage() {
             </span>
           </div>
         )}
+        {commissionTips && !data.us.isStore && !data.messages.some((row) => row.from.handle === data.us.handle) && (
+          <CommissionTips storeName={data.them.displayName} onPick={(line) => { setBody((now) => (now.trim() ? `${now.trimEnd()}\n${line}` : line)); input.current?.focus(); }} />
+        )}
         {replyTo && (
           <div className="cbar__reply">
             <span className="cbar__replybody">
@@ -798,6 +821,12 @@ export function ThreadPage() {
               aria-label={data.us.isStore ? 'Make a private deal' : 'Ask for a private deal'}
               title={data.us.isStore ? 'Make a private deal' : 'Ask for a private deal'}>
               🤝
+            </button>
+          )}
+          {canLink && (
+            <button type="button" className="cbar__attach" onClick={() => setLinking(true)}
+              aria-label="Send a payment link" title="Send a payment link for a commission">
+              <Icon name="receipt" size={18} />
             </button>
           )}
           <input ref={fileInput} type="file" accept="image/*" multiple hidden
@@ -920,8 +949,12 @@ function DirectMessage({ message, thread, handle, startsRun, onReply, onJump, on
             )
           )}
           {message.addressChange && <AddressChangeCard change={message.addressChange} mine={mine} />}
+          {message.payLink && (
+            <PayLinkCard payLink={message.payLink} mine={mine}
+              href={message.link && message.link.href.startsWith('/') && !message.link.href.startsWith('//') ? message.link.href : null} />
+          )}
           {/* A button Figmark wrote under a shop's reminder: only ever a path inside the app. */}
-          {message.link && message.link.href.startsWith('/') && !message.link.href.startsWith('//') && (
+          {!message.payLink && message.link && message.link.href.startsWith('/') && !message.link.href.startsWith('//') && (
             <Link to={message.link.href} className="cmsg__link">
               {message.link.label} <Icon name="right" size={14} />
             </Link>

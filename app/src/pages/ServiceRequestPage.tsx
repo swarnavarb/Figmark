@@ -8,7 +8,7 @@ import { ApiRequestError, api, type RequestView, type TeamRow } from '../api';
 import { BackLink } from '../components/ScrollManager';
 import { EmptyState, Icon } from '../components/ui';
 import { formatMoney } from '../format';
-import { StoreMark, accentStyle } from '../components/StoreKit';
+import { Picture, StoreMark, accentStyle } from '../components/StoreKit';
 import { AnswerList, BillCard, PriceRows, RequestActions, RequestBadge, RequestLog, RequestProgress, Stars, WarehouseCards, awbOf, priceWord } from '../components/ServiceWorkKit';
 import { PageLoading } from '../components/Feedback';
 import '../styles/ServiceRequestPage.css';
@@ -64,10 +64,11 @@ export function ServiceRequestPage() {
       {params.get('sent') && request.status === 'booked' && (
         <p className="srq-sent"><Icon name="check" size={15} /> <span>Booked — no quote needed. Send your parcel to a warehouse below and add the tracking number (AWB) once it is on its way.</span></p>
       )}
-      <section className="srq-head">
+      <section className={`srq-head${request.piece ? ' srq-head--art' : ''}`}>
+        {request.piece && <Picture url={request.piece.url} label={request.piece.title} className="srq-art" />}
         <Link to={`/services/${request.kind}/${store.slug}`} className="srq-head__store">
           <StoreMark name={store.name} logoUrl={store.logoUrl} accent={store.accent} size={44} />
-          <span><b>{store.name}</b><span className="faint">{isLink ? 'Payment link' : request.kind === 'forwarder' ? 'Shipping request' : 'Commission'}{request.kind === 'forwarder' ? '' : ` · ${request.number}`}</span></span>
+          <span><b>{store.name}</b><span className="faint">{request.work === 'piece' ? 'Artwork' : request.work === 'commission' ? 'Custom commission' : isLink ? 'Payment link' : request.kind === 'forwarder' ? 'Shipping request' : 'Commission'}{request.kind === 'forwarder' ? '' : ` · ${request.number}`}</span></span>
         </Link>
         <h1>{isLink ? request.title : request.subject?.label}</h1>
         <div className="srq-head__status"><RequestBadge request={request} /><RequestProgress request={request} /></div>
@@ -93,7 +94,7 @@ export function ServiceRequestPage() {
                 {view.payTo.accountNumber && <div><dt>Account</dt><dd>{view.payTo.accountNumber}</dd></div>}
                 {view.payTo.ifsc && <div><dt>IFSC</dt><dd>{view.payTo.ifsc}</dd></div>}
                 {view.payTo.instructions && <div><dt>Note</dt><dd>{view.payTo.instructions}</dd></div>}
-                <div><dt>Amount</dt><dd><b>{formatMoney(payAmount)}</b> · {arrival && request.status !== 'billed' ? 'cover' : request.bill ? 'bill' : 'quote'}{request.kind === 'forwarder' ? '' : ` ${request.number}`}</dd></div>
+                <div><dt>Amount</dt><dd><b>{formatMoney(payAmount)}</b> · {request.work ? 'order' : arrival && request.status !== 'billed' ? 'cover' : request.bill ? 'bill' : 'quote'}{request.kind === 'forwarder' ? '' : ` ${request.number}`}</dd></div>
               </dl>
             )}
             {view.sendTo.length > 0 && (request.kind === 'forwarder' ? ['submitted', 'quoted', 'accepted', 'paid', 'booked', 'sent_in'] : ['paid']).includes(request.status)
@@ -140,7 +141,7 @@ export function ServiceRequestPage() {
             <h2>Tracking</h2>
             <RequestLog request={request} side={view.side} />
           </section>
-          <Link to={`/services/${request.kind}/${store.slug}?tab=channel`} className="btn btn--ghost"><Icon name="forum" size={14} /> {store.name}’s channel</Link>
+          <Link to={request.kind === 'artist' ? `/services/artist/${store.slug}#channel` : `/services/${request.kind}/${store.slug}?tab=channel`} className="btn btn--ghost"><Icon name="forum" size={14} /> {store.name}’s channel</Link>
         </aside>
       </div>
     </main>
@@ -151,6 +152,23 @@ export function ServiceRequestPage() {
 function nextStep(view: RequestView): { title: string; body?: string } {
   const { request } = view;
   const goods = request.kind === 'forwarder' ? 'parcel' : 'piece';
+  if (request.work) {
+    const made = request.work === 'commission';
+    const claimed = request.payment && !request.payment.confirmedAt;
+    switch (request.status) {
+      case 'quoted': return { title: made ? 'Your commission is ready to start' : 'Ready to buy', body: `${formatMoney(view.due)}${request.turnaroundDays ? ` · about ${request.turnaroundDays} days to make` : ''}. Accept, then pay the artist direct — every step is tracked here.` };
+      case 'accepted': return claimed
+        ? { title: 'Payment sent — waiting for the artist to confirm', body: `You said you paid ${formatMoney(request.payment!.amountMinor)}${request.payment!.reference ? ` (ref ${request.payment!.reference})` : ''}.` }
+        : { title: made ? 'Pay to start your commission' : 'Reserved for you — pay to make it yours', body: `Pay ${formatMoney(view.due)} to the details below, attach the screenshot and add where it should be delivered.${made ? '' : ' Nobody else can buy it while you pay.'}` };
+      case 'paid': return made ? { title: 'Paid — you are in the queue', body: 'The artist starts on it next. You will see each step here.' } : { title: 'Paid — being packed', body: 'The artist packs it and sends you the tracking number.' };
+      case 'in_progress': return { title: 'Being made', body: `The artist is working on it${request.turnaroundDays ? ` — about ${request.turnaroundDays} days in all` : ''}. Questions? Ask them in chat.` };
+      // The buttons below say what to tap and when it closes by itself.
+      case 'shipped': return { title: request.storeDeliveredAt ? `${request.storeName} says it was delivered — did you get it?` : 'Shipped to you' };
+      case 'delivered': return request.review ? { title: 'It is yours — thank you for rating it' } : { title: 'It is yours. How was it?', body: 'Your rating is what this studio’s level is made of.' };
+      case 'declined': return { title: made ? 'The artist withdrew this link' : 'The artist released this piece' };
+      default: break;
+    }
+  }
   if (request.billing === 'arrival') {
     const cover = view.coverDue > 0 ? ` Pay ${formatMoney(view.coverDue)} for the cover first.` : request.coverPayment && !request.coverPayment.confirmedAt ? ' Cover payment sent — they will confirm it.' : '';
     switch (request.status) {

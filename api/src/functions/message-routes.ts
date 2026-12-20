@@ -526,6 +526,41 @@ export async function messageToShop(
   return shopThreadMessage(repository, shopId, buyerId, 'buyer', text, buyerId, extras);
 }
 
+/**
+ * A message between two people's own handles, written by the server for the
+ * first - an artist's payment link landing in the chat where the commission
+ * was agreed. Null when either has no handle or one blocked the other.
+ */
+export async function messageBetweenPeople(
+  repository: Repo,
+  fromId: string,
+  toId: string,
+  text: string,
+  extras: Pick<Message, 'link' | 'payLink'>,
+): Promise<Message | null> {
+  const [sender, recipient] = await Promise.all([repository.getUserById(fromId), repository.getUserById(toId)]);
+  if (!sender?.username || !recipient?.username) return null;
+  const [us, them] = await Promise.all([partyFor(sender.username, repository), partyFor(recipient.username, repository)]);
+  if (!us || !them || us.userId === them.userId) return null;
+  if (await blockedBetween(us.userId, them, repository)) return null;
+  const now = new Date().toISOString();
+  const message: Message = {
+    id: `msg_${randomUUID().slice(0, 12)}`,
+    threadId: threadIdFor(us.handle, them.handle),
+    from: us,
+    to: them,
+    body: text,
+    readAt: null,
+    ...(extras.link ? { link: extras.link } : {}),
+    ...(extras.payLink ? { payLink: extras.payLink } : {}),
+    createdAt: now,
+    updatedAt: now,
+  };
+  const saved = await repository.sendMessage(message);
+  await announceMessage(message, fromId, repository);
+  return saved;
+}
+
 async function shopThreadMessage(
   repository: Repo,
   shopId: string,

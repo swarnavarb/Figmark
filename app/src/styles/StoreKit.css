@@ -85,7 +85,6 @@ button.sk-plan__pick { cursor: pointer; }
   background: var(--surface); color: inherit; font: inherit; text-align: left;
 }
 .sk-offer__top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
-.sk-pic__ini { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--display); font-size: var(--t-xl); font-weight: var(--w-bold); color: rgba(255, 255, 255, 0.85); text-shadow: 0 2px 12px rgba(0, 0, 0, 0.3); }
 .sk-folio { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s2); }
 .sk-money { display: flex; align-items: center; gap: 0; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-2); }
 .sk-stat {
