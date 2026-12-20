@@ -64,6 +64,29 @@ export function storeOf(user: Pick<User, 'forwarderProfile' | 'artistProfile'>, 
   return (kind === 'forwarder' ? user.forwarderProfile : user.artistProfile) ?? null;
 }
 
+/* ── The store's own voice in chat ─────────────────────────────────── */
+
+/**
+ * A forwarder's or studio's chat handle: its directory slug behind a prefix
+ * that says which kind it is. Usernames cannot hold a hyphen, so these never
+ * collide with a person or a shop, and need no reservation of their own.
+ */
+const CHAT_PREFIX: Record<StoreKind, string> = { forwarder: 'ff-', artist: 'art-' };
+
+export function storeChatHandle(kind: StoreKind, slug: string): string {
+  return `${CHAT_PREFIX[kind]}${slug.toLowerCase()}`;
+}
+
+/** The store a chat handle names, or null when it is a person's or a shop's. */
+export function parseStoreChatHandle(handle: string): { kind: StoreKind; slug: string } | null {
+  const value = handle.trim().toLowerCase();
+  for (const kind of STORE_KINDS) {
+    const prefix = CHAT_PREFIX[kind];
+    if (value.startsWith(prefix) && value.length > prefix.length) return { kind, slug: value.slice(prefix.length) };
+  }
+  return null;
+}
+
 /* ── The team ────────────────────────────────────────────────────────── */
 
 export const STORE_RIGHTS = ['work', 'store', 'voice', 'team'] as const satisfies readonly StoreRight[];

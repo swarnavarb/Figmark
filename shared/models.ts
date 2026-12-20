@@ -3956,6 +3956,11 @@ export interface MessageParty {
   displayName: string;
   /** Their level beside the name, read fresh when the party is looked up. */
   level?: { level: number; title: string; shop?: boolean };
+  /**
+   * Set when the store is a freight forwarder or an art studio rather than a
+   * shop: the store itself is who you are talking to, and its crew answer.
+   */
+  service?: { kind: 'forwarder' | 'artist'; ownerId: string; slug: string } | null;
 }
 
 export interface Message extends BaseDocument {

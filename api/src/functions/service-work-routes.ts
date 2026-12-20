@@ -22,7 +22,7 @@ import { NOT_RECEIVED_EXTRA_DAYS } from '../../../shared/orders.js';
 /** "24 Dec", in India's time. */
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
 import { forgetPageStats, lanesOf } from './store-routes.js';
-import { messageBetweenPeople } from './message-routes.js';
+import { messageFromServiceStore } from './message-routes.js';
 
 /**
  * Customers working with a forwarder or an artist directly.
@@ -934,8 +934,8 @@ async function createLink(request: HttpRequest, _context: InvocationContext) {
   await repository.saveServiceWork(doc);
   let sentInChat = false;
   if (customer) {
-    // The link goes into the chat as a card, from the person who made it, so the customer pays from where they talked.
-    const sent = await messageBetweenPeople(repository, user.id, customer.id, `Here's the payment link for ${title}.`, {
+    // The link goes into the chat as a card, in the store's own voice, so the customer pays from where they talked.
+    const sent = await messageFromServiceStore(repository, owner.id, kind, user.id, customer.id, `Here's the payment link for ${title}.`, {
       link: { href: customerLink(doc), label: `View & pay ${rupeesOf(amount)}` },
       payLink: {
         kind, ownerId: owner.id, requestId: doc.id, number: doc.number, storeName: store.companyName, title,
@@ -1382,7 +1382,7 @@ async function sendQuote(request: HttpRequest, _context: InvocationContext) {
     createdAt: now, updatedAt: now,
   };
   await repository.saveServiceWork(quote);
-  const sent = await messageBetweenPeople(repository, user.id, customer.id, `Here's my quote for ${laneLabel(route)}.`, quoteMessage(quote));
+  const sent = await messageFromServiceStore(repository, owner.id, kind, user.id, customer.id, `Here's our quote for ${laneLabel(route)}.`, quoteMessage(quote));
   if (!sent) {
     await notify(repository, [customer.id], {
       kind: 'service_store', title: `${store.companyName} sent you a quote`, body: `${quoteTerms(read.offer, rupeesOf)} · ${laneLabel(route)}`, link: quoteLink(quote),
@@ -1552,7 +1552,7 @@ async function actOnQuote(request: HttpRequest, _context: InvocationContext) {
   await repository.saveServiceWork(quote);
   // A price goes into the chat with the customer as a card they accept or reject there.
   const inChat = quote.status === 'quoted'
-    ? await messageBetweenPeople(repository, user.id, quote.customerId, `Here's my quote for ${laneLabel(quote.route)}.`, quoteMessage(quote))
+    ? await messageFromServiceStore(repository, quote.ownerId, quote.kind, user.id, quote.customerId, `Here's our quote for ${laneLabel(quote.route)}.`, quoteMessage(quote))
     : null;
   if (!inChat) {
     await notify(repository, [quote.customerId], {
