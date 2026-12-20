@@ -504,6 +504,7 @@ export function FeesPage() {
           <div key={kind} className="feerate">
             <span className="feerate__kind">{FEE_KIND_LABELS[kind]}</span>
             <FeeHint kind={kind} perKg={kind === 'forwarder'} />
+            {kind === 'forwarder' && <FeeHint kind="forwarder" flat />}
           </div>
         ))}
         {!view.pro && <p className="faint" style={{ margin: 0 }}>Pro lowers the fee for a while after you subscribe. <Link to="/pro">See Pro</Link></p>}

@@ -8,6 +8,8 @@ import { formatMoney } from '../format';
 import { ErrorNotice, Icon } from './ui';
 import { Spinner } from './Spinner';
 import { MoneyInput, Picture } from './StoreKit';
+import { JobFee, liveFeeTerms, usePricing } from './Billing';
+import { platformFee } from '@shared/billing';
 import '../styles/CommissionChat.css';
 
 /**
@@ -40,6 +42,9 @@ export function useMyStores(enabled: boolean): ServiceStoreRole[] {
 
 /** A payment link, as it sits in the chat. */
 export function PayLinkCard({ payLink, href, mine }: { payLink: MessagePayLink; href: string | null; mine: boolean }) {
+  // Only the store's side sees Figmark's commission on the link it sent.
+  const pricing = usePricing();
+  const fee = mine && pricing ? platformFee(liveFeeTerms(pricing, payLink.kind), { amountMinor: payLink.amountMinor }) : null;
   return (
     <div className={`cpl${mine ? ' cpl--mine' : ''}`}>
       <span className="cpl__top">
@@ -55,6 +60,12 @@ export function PayLinkCard({ payLink, href, mine }: { payLink: MessagePayLink; 
         <span><small>Price</small><b>{formatMoney(payLink.amountMinor)}</b></span>
         {payLink.days ? <span><small>{payLink.kind === 'artist' ? 'Made in' : 'Takes'}</small><b>about {payLink.days} days</b></span> : null}
       </span>
+      {fee && (
+        <span className="cpl__fee">
+          <span>Figmark commission <b>− {formatMoney(fee.totalMinor)}</b></span>
+          <span>You keep <b>{formatMoney(Math.max(0, payLink.amountMinor - fee.totalMinor))}</b></span>
+        </span>
+      )}
       {href && (
         <Link to={href} className="cpl__go">
           {mine ? 'Open the request' : 'View & pay'} <Icon name="right" size={14} />
@@ -196,6 +207,7 @@ export function PayLinkSheet({ stores, customer, customerName, onClose, onSent }
             <label className="field"><span>{artist ? 'Days to make' : 'Days door to door'}</span>
               <input inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} placeholder={artist ? '21' : '10'} /></label>
           </div>
+          <JobFee kind={store.kind} amountMinor={amount} />
           {error && <ErrorNotice message={error} />}
         </div>
         <div className="cps__foot">
