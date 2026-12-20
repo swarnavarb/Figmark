@@ -168,7 +168,7 @@ export function StoreConsolePage() {
       {/* The coach is the owner's; the team sees it once the owner shares it. A card above the tabs, as on a shop. */}
       {live && (console.isOwner || store.coachCrew === true) && (
         <Suspense fallback={null}>
-          <ServiceCoachCard kind={kind} ownerId={ownerId} openNow={tab === 'coach'} onGo={(next) => go(next as Tab)} />
+          <ServiceCoachCard kind={kind} ownerId={ownerId} isOwner={console.isOwner} openNow={tab === 'coach'} onGo={(next) => go(next as Tab)} />
         </Suspense>
       )}
 

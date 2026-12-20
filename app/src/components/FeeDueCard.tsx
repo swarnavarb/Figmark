@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import type { FeeKind } from '@shared/billing';
 import { api, type FeesView } from '../api';
 import { daysUntil, formatDate, formatMoney } from '../format';
 import { Icon } from './Icon';
@@ -24,7 +25,21 @@ export function useFeeDue(enabled: boolean): FeesView | null {
 
 type FeeFacts = { tone: 'due' | 'warn' | 'bad'; overdue: boolean; amount: string; when: string; short: string };
 
-function facts(view: FeesView): FeeFacts | null {
+const FEE_FROM: Record<FeeKind, string> = { shop: 'shop sales', forwarder: 'forwarder parcels', artist: 'studio work' };
+
+/**
+ * One bill covers every business the account runs. When fees came from more
+ * than one, say which, so a forwarder's coach does not look like it is asking
+ * for the shop's money without saying so.
+ */
+function sourcesOf(view: FeesView): string | null {
+  const kinds = [...new Set(view.statement.lines.filter((line) => line.via === 'direct' && line.totalMinor > 0).map((line) => line.kind))];
+  if (kinds.length < 2) return null;
+  const words = kinds.map((kind) => FEE_FROM[kind]);
+  return `One bill for all your businesses: ${words.slice(0, -1).join(', ')} and ${words.at(-1)}.`;
+}
+
+function facts(view: FeesView, noun = 'shop'): FeeFacts | null {
   const s = view.statement;
   if (s.owedMinor <= 0) return null;
   const overdue = s.overdueMinor > 0;
@@ -40,19 +55,24 @@ function facts(view: FeesView): FeeFacts | null {
     amount,
     when: overdue ? `Overdue since ${formatDate(since)}` : dueAt ? `Due ${formatDate(dueAt)}${inDays ? ` · ${inDays}` : ''}` : 'Due soon',
     short: overdue
-      ? `${amount} overdue · shop paused`
+      ? `${amount} overdue · ${noun} paused`
       : dueAt ? `${amount} due ${formatDate(dueAt).replace(/ \d{4}$/, '')}${inDays ? ` · ${inDays}` : ''}` : `${amount} due soon`,
   };
 }
 
 /** The one line on the coach card. Nothing owed: no line at all. */
-export function FeeDueLine({ view, onOpen }: { view: FeesView | null; onOpen: () => void }) {
-  const f = view && facts(view);
+export function FeeDueLine({ view, onOpen, noun = 'shop', coach = 'shop coach' }: {
+  view: FeesView | null; onOpen: () => void;
+  /** What gets paused, in the line's words: "shop", "store", "studio". */
+  noun?: string;
+  coach?: string;
+}) {
+  const f = view && facts(view, noun);
   if (!f) return null;
   return (
     <li className={`coachglance__item feeline feeline--${f.tone}`}>
       <button type="button" className="coachglance__row" onClick={onOpen}
-        aria-label={`Platform fees: ${f.short}. Open the shop coach to see more`}>
+        aria-label={`Platform fees: ${f.short}. Open the ${coach} to see more`}>
         <span className="coachglance__icon feeline__bell" aria-hidden="true"><Icon name="bell" size={12} /></span>
         <small>{f.overdue ? 'Overdue' : 'Fees due'}</small>
         <b>{f.short}</b>
@@ -63,9 +83,10 @@ export function FeeDueLine({ view, onOpen }: { view: FeesView | null; onOpen: ()
 }
 
 /** The full block, inside the open coach. */
-export function FeeDueCard({ view }: { view: FeesView | null }) {
+export function FeeDueCard({ view, noun = 'shop' }: { view: FeesView | null; noun?: string }) {
   if (!view) return null;
-  const f = facts(view);
+  const f = facts(view, noun);
+  const sources = sourcesOf(view);
   if (!f) {
     return (
       <Link to="/fees" className="feedue feedue--calm" aria-label="Platform fees: nothing due">
@@ -88,9 +109,10 @@ export function FeeDueCard({ view }: { view: FeesView | null }) {
       </div>
       <p className="feedue__miss">
         {f.overdue
-          ? 'Your shop is paused: listings and services are hidden and nobody can order until this is paid. It reopens the moment you pay.'
-          : 'If the due date passes, your shop is paused - listings and services are hidden from buyers and new orders stop until the fees are paid.'}
+          ? `Your ${noun} is paused: listings and services are hidden and nobody can order until this is paid. It reopens the moment you pay.`
+          : `If the due date passes, your ${noun} is paused - listings and services are hidden from buyers and new orders stop until the fees are paid.`}
       </p>
+      {sources && <p className="feedue__miss">{sources}</p>}
     </section>
   );
 }
