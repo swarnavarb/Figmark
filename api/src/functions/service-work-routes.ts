@@ -5,7 +5,7 @@ import { FREIGHT_MODE_LABELS, STORE_KINDS, isLive, laneLabel, liveOfferings, liv
 import {
   ARRIVAL_MOVES, CHANNEL_MAX_CHARS, REQUEST_MOVES, answerFor, batteryContentOf, batteryFits, batteryRuleOf,
   billFor, bookingForm, checkAnswers, coverOwedMinor, estimate, followId, formOf, latestExpiry, planIsFree, quoteIsExpired, quoteIsUsable,
-  quoteIsOpen, quoteNumber, quoteTerms, readWarehouses, requestActions, addressLine, deliveryOf, needsDelivery, withDelivery, shipsHome, pieceState, PIECE_STATE_LABELS, requestDueMinor, requestIsOpen, requestNumber, parcelLotNumber, PARCEL_AUTO_DELIVER_DAYS, PARCEL_REMIND_AFTER_DAYS, REVIEW_REVEAL_DAYS, parcelClosesAt, lotStageLabel, LOT_STAGES, statusLabel, storeKey, warehousesOf,
+  billQuote, quoteIsOpen, quoteNumber, quoteTerms, readWarehouses, requestActions, addressLine, deliveryOf, needsDelivery, withDelivery, shipsHome, pieceState, PIECE_STATE_LABELS, requestDueMinor, requestIsOpen, requestNumber, parcelLotNumber, PARCEL_AUTO_DELIVER_DAYS, PARCEL_REMIND_AFTER_DAYS, REVIEW_REVEAL_DAYS, parcelClosesAt, lotStageLabel, LOT_STAGES, statusLabel, storeKey, warehousesOf,
   type ChannelMessage, type CustomQuote, type Dimensions, type ItemRow, type LotParcel, type LotStage, type LotTrack, type LotUpdate, type ParcelLot, type ParcelLotView, type RequestAction, type ServiceRequest, type StoreFollow,
 } from '../../../shared/service-work.js';
 import { getAuthService } from '../auth/index.js';
@@ -235,6 +235,7 @@ async function submitRequest(request: HttpRequest, _context: InvocationContext) 
     // A forwarder's listed route needs no quote: the parcel is weighed and billed on arrival.
     billing: kind === 'forwarder' ? 'arrival' : 'quote',
     quoteId: quote?.id ?? null,
+    quoteNumber: quote?.number ?? null,
     rate,
     ...(sendTo ? { sendTo } : {}),
     coverDue,
@@ -715,7 +716,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
         .map((row) => ({ label: text(row?.label, 60), minor: Math.max(-100_000_000, Math.min(100_000_000, Math.round(Number(row?.minor) || 0))) }))
         .filter((row) => row.label && row.minor);
       const priced = billFor(doc, weightKg, box, added);
-      doc.bill = { weightKg, box, ...priced, photoUrls, note, at: now, byName };
+      doc.bill = { weightKg, box, ...priced, photoUrls, note, at: now, byName, quote: billQuote(doc) };
       doc.chargeableKg = priced.chargeableKg;
       doc.status = 'billed';
       const where = deliveryOf(doc);
