@@ -214,13 +214,13 @@ export function CreditChip({ storeId, inline = false }: { storeId: string | null
  * What Figmark takes from a sale at this price (or per kg), as the seller is
  * charged it: their band, with GST when it applies.
  */
-export function FeeHint({ kind, priceMinor, perKg = false, flat = false }: { kind: FeeKind; priceMinor?: number; perKg?: boolean; flat?: boolean }) {
+export function FeeHint({ kind, priceMinor, perKg = false }: { kind: FeeKind; priceMinor?: number; perKg?: boolean }) {
   const pricing = usePricing();
   if (!pricing) return null;
   const gst = pricing.gst.enabled && pricing.gst.applyTo.platform ? { rateBp: pricing.gst.rateBp, mode: pricing.gst.mode } : null;
   const gstNote = gst ? ` ${gst.mode === 'inclusive' ? 'incl.' : '+'} ${gst.rateBp / 100}% GST` : '';
 
-  if (perKg || (kind === 'forwarder' && !priceMinor && !flat)) {
+  if (kind === 'forwarder' || perKg) {
     const perKgMinor = pricing.fees.forwarderPerKgMinor;
     const shown = gstSplit(gst, perKgMinor).totalMinor;
     return (
@@ -229,11 +229,11 @@ export function FeeHint({ kind, priceMinor, perKg = false, flat = false }: { kin
       </span>
     );
   }
-  const bands = kind === 'forwarder' ? pricing.fees.forwarderFlat : pricing.fees[kind];
+  const bands = pricing.fees[kind];
   if (!priceMinor || priceMinor <= 0) {
     return (
       <span className="feehint">
-        {kind === 'forwarder' ? 'On payment links & quotes: ' : 'Figmark fee: '}{bands.map((band, index) => (
+        Figmark fee: {bands.map((band, index) => (
           <span key={index}>
             {index > 0 && ' · '}
             {band.upToMinor === null ? (index === 0 ? '' : 'above that ') : `up to ${formatMoney(band.upToMinor)} `}
@@ -262,7 +262,7 @@ export function FeeHint({ kind, priceMinor, perKg = false, flat = false }: { kin
 export function liveFeeTerms(pricing: Pricing, kind: FeeKind): FeeTerms {
   const gst = pricing.gst.enabled && pricing.gst.applyTo.platform ? { rateBp: pricing.gst.rateBp, mode: pricing.gst.mode } : null;
   return kind === 'forwarder'
-    ? { kind, perKgMinor: pricing.fees.forwarderPerKgMinor, feeBands: pricing.fees.forwarderFlat, discountBp: 0, gst, at: '' }
+    ? { kind, perKgMinor: pricing.fees.forwarderPerKgMinor, discountBp: 0, gst, at: '' }
     : { kind, feeBands: pricing.fees[kind], discountBp: 0, gst, at: '' };
 }
 
@@ -271,8 +271,10 @@ export function liveFeeTerms(pricing: Pricing, kind: FeeKind): FeeTerms {
  * charges, Figmark's commission on it, and what it keeps. With `terms` the
  * request's own fixed terms are used; without, today's pricing.
  */
-export function JobFee({ kind, amountMinor, kg = null, terms = null }: {
+export function JobFee({ kind, amountMinor, kg = null, terms = null, example = false }: {
   kind: FeeKind; amountMinor: number; kg?: number | null; terms?: FeeTerms | null;
+  /** A worked example (a parcel of `kg` at the quoted rate) rather than the price itself. */
+  example?: boolean;
 }) {
   const pricing = usePricing();
   const used = terms ?? (pricing ? liveFeeTerms(pricing, kind) : null);
@@ -289,10 +291,12 @@ export function JobFee({ kind, amountMinor, kg = null, terms = null }: {
   const fee = platformFee(used, { amountMinor, kg });
   return (
     <span className="jobfee" aria-label="Figmark commission">
-      <span className="jobfee__line"><span>You charge</span><b>{formatMoney(amountMinor)}</b></span>
+      <span className="jobfee__line"><span>{example ? `A ${kg} kg parcel — you bill` : 'You charge'}</span><b>{formatMoney(amountMinor)}</b></span>
       <span className="jobfee__line jobfee__line--fee"><span>Figmark commission <small>({rate}{gstNote})</small></span><b>− {formatMoney(fee.totalMinor)}</b></span>
       <span className="jobfee__line jobfee__line--keep"><span>You keep</span><b>{formatMoney(Math.max(0, amountMinor - fee.totalMinor))}</b></span>
-      <small className="jobfee__note">The customer pays you {formatMoney(amountMinor)} direct; the commission goes on your monthly Figmark statement once you confirm the payment.</small>
+      <small className="jobfee__note">{example
+        ? 'Every parcel on this quote is weighed and billed at your rate; Figmark takes its fee per chargeable kg, on your monthly statement.'
+        : `The customer pays you ${formatMoney(amountMinor)} direct; the commission goes on your monthly Figmark statement once you confirm the payment.`}</small>
     </span>
   );
 }

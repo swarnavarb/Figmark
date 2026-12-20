@@ -8,7 +8,7 @@ import { COUNTRY_CHOICES, countryFlag } from '@shared/countries';
 import type { StoreKind } from '@shared/service-stores';
 import {
   BASIS_LABELS, CHANNEL_MAX_CHARS, actionLabelsFor, shipsHome, addressComplete, addressLine, answerText, billFor, deliveryOf, emptyAddress, flowOf,
-  needsDelivery, statusLabel, PARCEL_REMIND_AFTER_DAYS, parcelClosesAt,
+  needsDelivery, statusLabel, QUOTE_STATUS_LABELS, PARCEL_REMIND_AFTER_DAYS, parcelClosesAt,
   type AddressValue, type AnswerValue, type Answers, type ChannelMessage, type Dimensions, type Estimate, type ItemRow,
   type CustomQuote, type RequestAction, type RequestBill, type RequestPayment, type ServiceRequest, type Standing,
 } from '@shared/service-work';
@@ -476,8 +476,10 @@ export function expiresIn(quote: Pick<CustomQuote, 'expiresAt'>): string {
 
 /** A custom quote as a row: the route, the rate once given, and how long it stands. */
 export function QuoteRowCard({ quote, usable, side, to }: { quote: CustomQuote; usable: boolean; side: 'store' | 'customer'; to?: string }) {
-  const tone = quote.status === 'declined' ? 'danger' : usable ? 'ok' : 'warn';
-  const word = quote.status === 'declined' ? 'Declined' : usable ? 'Ready to ship on' : 'Waiting for a price';
+  const tone = quote.status === 'declined' || quote.status === 'rejected' ? 'danger' : usable ? 'ok' : 'warn';
+  const word = usable ? 'Ready to ship on'
+    : quote.status === 'quoted' ? (side === 'customer' ? 'Accept or reject' : 'Waiting for the customer')
+    : QUOTE_STATUS_LABELS[quote.status];
   const body = (
     <>
       <span className="svk-row__top">
@@ -488,7 +490,7 @@ export function QuoteRowCard({ quote, usable, side, to }: { quote: CustomQuote; 
         <span className={`badge badge--${tone}`}>{word}</span>
       </span>
       <span className="svk-row__facts">
-        {quote.offer ? <span><b>{formatMoney(quote.offer.ratePerKgMinor)}</b>/kg{quote.offer.minChargeKg ? ` · min ${quote.offer.minChargeKg} kg` : ''}</span>
+        {quote.offer ? <span><b>{formatMoney(quote.offer.ratePerKgMinor)}</b>/kg{quote.offer.minChargeKg ? ` · min ${quote.offer.minChargeKg} kg` : ''}{quote.offer.volumetric ? ` · vol ÷${quote.offer.volumetric.divisor}` : ''}</span>
           : <span className="faint">{quote.ask.what.slice(0, 80)}</span>}
         <span className="faint">{expiresIn(quote)}</span>
         {quote.used > 0 && <span className="faint">{quote.used} {quote.used === 1 ? 'parcel' : 'parcels'} on it</span>}

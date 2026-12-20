@@ -62,7 +62,7 @@ export function ServiceRequestPage() {
         <p className="srq-sent"><Icon name="check" size={15} /> Sent. Everyone on {store.name}’s team has been told — you will hear here when they quote.</p>
       )}
       {params.get('sent') && request.status === 'booked' && (
-        <p className="srq-sent"><Icon name="check" size={15} /> <span>Booked — no quote needed. Send your parcel to a warehouse below and add the tracking number (AWB) once it is on its way.</span></p>
+        <p className="srq-sent"><Icon name="check" size={15} /> <span>{request.quoteId && request.rate ? `Booked on your custom quote at ${formatMoney(request.rate.ratePerKgMinor)}/kg.` : 'Booked — no quote needed.'} Send your parcel to a warehouse below and add the tracking number (AWB) once it is on its way.</span></p>
       )}
       <section className={`srq-head${request.piece ? ' srq-head--art' : ''}`}>
         {request.piece && <Picture url={request.piece.url} label={request.piece.title} className="srq-art" />}

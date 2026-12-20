@@ -578,7 +578,7 @@ function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, s
         </div>
       )}
       {needle && visible.length === 0 && <p className="faint">Nothing with that tracking number. Check the label, or message the customer.</p>}
-      {linking && <PaymentLinkForm kind={kind} ownerId={ownerId} onMade={(row) => { onChanged(row); setLinking(false); setOpen(row.request.id); }} />}
+      {linking && !forwarder && <PaymentLinkForm kind={kind} ownerId={ownerId} onMade={(row) => { onChanged(row); setLinking(false); setOpen(row.request.id); }} />}
       {rows.length === 0 && !linking && (
         <EmptyState icon={<Icon name={kind === 'forwarder' ? 'plane' : 'spark'} size={26} />} title="No requests yet">
           Customers send one from a {kind === 'forwarder' ? 'route' : 'service'} on your page.{forwarder ? '' : ' Or make a payment link for a custom job and send it to them.'}
@@ -764,15 +764,13 @@ function RequestDetail({ kind, as, row, team, onChanged }: { kind: StoreKind; as
  * batteries it takes, where to send - and sets when it expires, no more than
  * three months out. Expired quotes are deleted, so this list only holds live ones.
  */
-function QuotesBoard({ kind, as, ownerId, focus, onLinkMade }: { kind: StoreKind; as: string | null; ownerId: string; focus: string | null; onLinkMade: (row: RequestRow) => void }) {
-  const [linking, setLinking] = useState(false);
+function QuotesBoard({ kind, as, ownerId, focus }: { kind: StoreKind; as: string | null; ownerId: string; focus: string | null; onLinkMade?: (row: RequestRow) => void }) {
   return (
     <div className="stack">
       <div className="sc-reqbar">
-        <span className="faint">A custom job priced by you? Send a payment link.</span>
-        <button type="button" className="btn btn--sm" onClick={() => setLinking(!linking)}><Icon name="link" size={14} /> {linking ? 'Close' : 'New payment link'}</button>
+        <span className="faint">Pricing a customer unasked? Open your chat with them and tap the ✈ button to send a per-kg quote. They accept it there and send parcels on it.</span>
+        <Link to={`/messages${as ? `?as=${encodeURIComponent(as)}` : ''}`} className="btn btn--sm"><Icon name="message" size={14} /> Messages</Link>
       </div>
-      {linking && <PaymentLinkForm kind={kind} ownerId={ownerId} onMade={(row) => { setLinking(false); onLinkMade(row); }} />}
       <QuotesList kind={kind} as={as} ownerId={ownerId} focus={focus} />
     </div>
   );
@@ -797,7 +795,9 @@ function QuotesList({ kind, as, ownerId, focus }: { kind: StoreKind; as: string 
   }
   const groups = [
     { title: 'Needs a price', rows: rows.filter((row) => row.quote.status === 'asked') },
-    { title: 'Live', rows: rows.filter((row) => row.usable) },
+    { title: 'Rejected — price it again?', rows: rows.filter((row) => row.quote.status === 'rejected') },
+    { title: 'Waiting for the customer', rows: rows.filter((row) => row.quote.status === 'quoted') },
+    { title: 'Accepted — live', rows: rows.filter((row) => row.usable) },
     { title: 'Declined', rows: rows.filter((row) => row.quote.status === 'declined') },
   ];
   return (
@@ -829,6 +829,7 @@ function QuoteDetail({ kind, as, ownerId, row, onChanged }: { kind: StoreKind; a
   const offer = quote.offer;
   const [rate, setRate] = useState(offer?.ratePerKgMinor ?? 0);
   const [minKg, setMinKg] = useState(String(offer?.minChargeKg ?? ''));
+  const [divisor, setDivisor] = useState(String(offer?.volumetric?.divisor ?? ''));
   const [daysMin, setDaysMin] = useState(String(offer?.transitDaysMin ?? ''));
   const [daysMax, setDaysMax] = useState(String(offer?.transitDaysMax ?? ''));
   const [batteries, setBatteries] = useState<BatteryRule>(offer?.batteries ?? (quote.ask.battery === 'loose' ? 'all' : quote.ask.battery === 'in_device' ? 'in_device' : 'none'));
@@ -844,7 +845,7 @@ function QuoteDetail({ kind, as, ownerId, row, onChanged }: { kind: StoreKind; a
     setError(null);
     try {
       const next = await api.actOnQuote(kind, ownerId, quote.id, action === 'decline' ? { action, note } : {
-        action, ratePerKgMinor: rate, minChargeKg: Number(minKg) || 0, transitDaysMin: Number(daysMin) || 0, transitDaysMax: Number(daysMax) || 0,
+        action, ratePerKgMinor: rate, minChargeKg: Number(minKg) || 0, volumetricDivisor: Number(divisor) || null, transitDaysMin: Number(daysMin) || 0, transitDaysMax: Number(daysMax) || 0,
         batteries, note, expiresAt: new Date(`${expires}T23:59:00`).toISOString(),
         warehouses: address.trim() ? [{ name: 'For this quote', address: address.trim(), contact: '', hours: '' }] : [],
       });
@@ -870,6 +871,8 @@ function QuoteDetail({ kind, as, ownerId, row, onChanged }: { kind: StoreKind; a
         <label className="field"><span>Rate per kg</span><MoneyInput label="Rate per kg" value={rate} onChange={setRate} />
           <FeeHint kind="forwarder" perKg /></label>
         <label className="field"><span>Minimum kg *</span><input inputMode="decimal" required value={minKg} onChange={(e) => setMinKg(e.target.value)} placeholder="5" /></label>
+        <label className="field"><span>Volumetric divisor <small className="faint">· empty: actual weight only</small></span>
+          <input inputMode="numeric" value={divisor} onChange={(e) => setDivisor(e.target.value)} placeholder="5000" /></label>
         <label className="field"><span>Days, from</span><input inputMode="numeric" value={daysMin} onChange={(e) => setDaysMin(e.target.value)} placeholder="7" /></label>
         <label className="field"><span>to</span><input inputMode="numeric" value={daysMax} onChange={(e) => setDaysMax(e.target.value)} placeholder="10" /></label>
         <label className="field"><span>Batteries</span>
@@ -883,7 +886,7 @@ function QuoteDetail({ kind, as, ownerId, row, onChanged }: { kind: StoreKind; a
         <label className="field sc-qform__wide"><span>Note to the customer</span>
           <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Weekly flight, duty included." /></label>
         <div className="row sc-qform__wide">
-          <button type="submit" className="btn" disabled={busy || !rate || !expires}>{offer ? 'Update quote' : 'Send quote'}</button>
+          <button type="submit" className="btn" disabled={busy || !rate || !expires}>{offer ? 'Send a new price' : 'Send quote'}</button>
           {quote.status !== 'declined' && <button type="button" className="btn btn--danger" disabled={busy} onClick={() => void act('decline')}>Decline</button>}
         </div>
       </form>
