@@ -1,4 +1,5 @@
 import { CreditChip } from '../components/Billing';
+import { REVIEWED_EVENT } from '../components/PendingReviewsPrompt';
 import { DenyChoice, defaultDenyOutcome, lastDenyChance, type DenyOutcome } from '../components/DenyChoice';
 import { SkelBlock } from '../components/PageSkeletons';
 import { daysAgainstPromise, dueBy, etaLabel, punctuality } from '@shared/delivery-eta';
@@ -132,6 +133,12 @@ export function OrderPage() {
 
   useEffect(() => {
     void load();
+  }, [load]);
+  // Rated from the pending-reviews popup: show it here too.
+  useEffect(() => {
+    const onRated = () => { void load(); };
+    window.addEventListener(REVIEWED_EVENT, onRated);
+    return () => window.removeEventListener(REVIEWED_EVENT, onRated);
   }, [load]);
 
   /* Opened from the "Did it arrive?" prompt: straight to the place it asked

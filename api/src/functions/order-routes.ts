@@ -28,6 +28,7 @@ import {
   disputeSubjects,
   isCancelledLike,
   REVIEW_PROMPT_DAYS,
+  REVIEW_ASK_DAYS,
   NOT_RECEIVED_EXTRA_DAYS,
   NOT_RECEIVED_MAX,
   closesAt,
@@ -2269,7 +2270,7 @@ async function pendingReviews(request: HttpRequest, _context: InvocationContext)
   const user = await auth.requireAuth(request);
   const repository = await getRepository();
 
-  const since = Date.now() - REVIEW_PROMPT_DAYS * 86_400_000;
+  const since = Date.now() - REVIEW_ASK_DAYS * 86_400_000;
   const [bought, sold] = await Promise.all([repository.listOrdersForBuyer(user.id), repository.listOrdersForSeller(user.id)]);
   const mine = [...bought, ...sold.filter((order) => order.buyerId !== user.id)].filter((order) => order.placedAt !== null);
 
@@ -2324,6 +2325,7 @@ async function pendingReviews(request: HttpRequest, _context: InvocationContext)
       side: 'buyer' as const,
       completedAt: row.updatedAt,
       link: parcelLink(row),
+      parcel: { kind: row.kind, ownerId: row.ownerId, id: row.id },
     }))],
     toConfirm: [...toConfirm.map((order) => ({
       orderId: order.id,
@@ -2350,7 +2352,7 @@ async function pendingReviews(request: HttpRequest, _context: InvocationContext)
       link: parcelLink(row),
       parcel: { kind: row.kind, ownerId: row.ownerId, id: row.id },
     }))],
-    days: REVIEW_PROMPT_DAYS,
+    days: REVIEW_ASK_DAYS,
   });
 }
 export const pendingReviewsRoute = handler(pendingReviews);

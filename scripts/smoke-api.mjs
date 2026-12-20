@@ -16119,7 +16119,7 @@ await check('a shop changing its offers later cannot reprice an order already pl
   assert.equal(second.shipPerItemMinor, 50_000);
 });
 
-await check('pending reviews: a recent completed order is asked for once, on both sides, and stops when reviewed', async () => {
+await check('pending reviews: a completed order is asked for on both sides until reviewed, and let go after a month', async () => {
   const { pendingReviewsRoute: pendingReviews } = await import(new URL('order-routes.js', fns));
   const buyer = await newBuyer('Review Prompt Buyer');
   const listing = await offerListing('Review prompt figure');
@@ -16141,8 +16141,11 @@ await check('pending reviews: a recent completed order is asked for once, on bot
   assert.equal(reviewed.jsonBody.review.item.name, 'Review prompt figure', 'the review keeps the item it was about');
   assert.equal((await pendingReviews(req({ headers: buyer.headers }), ctx)).jsonBody.pending.length, 0, 'asked no more once reviewed');
 
-  // A week on, the app lets go of it.
-  const old = new Date(Date.now() - 9 * 86_400_000).toISOString();
+  // It keeps asking until rated - a week on, still asked; a month on, the app lets go of it.
+  const weekOn = new Date(Date.now() - 9 * 86_400_000).toISOString();
+  await repo.updateOrder({ ...(await repo.getOrder(placed.id)), completedAt: weekOn });
+  assert.equal((await pendingReviews(req({ headers: auth }), ctx)).jsonBody.pending.some((row) => row.orderId === placed.id), true, 'still unrated, still asked');
+  const old = new Date(Date.now() - 31 * 86_400_000).toISOString();
   await repo.updateOrder({ ...(await repo.getOrder(placed.id)), completedAt: old });
   assert.equal((await pendingReviews(req({ headers: auth }), ctx)).jsonBody.pending.some((row) => row.orderId === placed.id), false);
 });
