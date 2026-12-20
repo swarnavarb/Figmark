@@ -18,7 +18,7 @@ import { NeedsAttention } from './NeedsAttention';
 import { FeeDueCard, FeeDueLine, useFeeDue } from './FeeDueCard';
 import type { FeesView } from '../api';
 import {
-  AttentionView, CoachPulse, PrimeChip, PrimeLocked, jumpToShopTabs, useAttention, useUpdates, type AttentionRow,
+  AttentionView, CoachPulse, GlanceRow, HealthScore, PrimeChip, PrimeLocked, jumpToShopTabs, useAttention, useUpdates, type AttentionRow,
 } from './CoachHub';
 import type { PrimeStatus } from '@shared/prime';
 import {
@@ -26,6 +26,9 @@ import {
   ViewSources, WeekReport, WhatIf, WhenToPost,
 } from './CoachExtras';
 import '../styles/ShopCoach.css';
+
+/** The forwarder's and studio's coach: in this chunk, so the shop coach's styles come with it. */
+export { ServiceCoachCard } from './ServiceCoach';
 
 /**
  * The shop coach: a card on the shop console with the one thing to do next,
@@ -271,14 +274,6 @@ function readCoach(id: string): Promise<CoachData> {
   return read;
 }
 
-const reducedMotion = () => {
-  try {
-    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  } catch {
-    return false;
-  }
-};
-
 export function ShopCoach({ store }: { store: StoreAccess }) {
   const prime = usePrime(store.ownerId);
   // Start the read now; a shop without Prime is simply refused, and nothing shows it.
@@ -443,25 +438,6 @@ function CoachCard({ store, prime, folded, onFold: fold, fees }: {
   );
 }
 
-/** One line of the card's summary: what it is, where it stands, a tap into the panel. */
-function GlanceRow({ icon, tone, label, value, onOpen, action }: {
-  icon: IconName; tone: string; label: string; value: string; onOpen: () => void;
-  /** A way to do it right here, beside the row: the next step's own button. */
-  action?: ReactNode;
-}) {
-  return (
-    <li className={`coachglance__item coachglance__item--${tone}`}>
-      <button type="button" className="coachglance__row" onClick={onOpen} aria-label={`${label}: ${value}`}>
-        <span className="coachglance__icon" aria-hidden="true"><Icon name={icon} size={12} /></span>
-        <small>{label}</small>
-        <b>{value}</b>
-        {!action && <Icon name="right" size={12} />}
-      </button>
-      {action}
-    </li>
-  );
-}
-
 /**
  * One small fact about Figmark's own tools, with arrows to the rest. Starts on
  * a different one each day, so the card has something new without anyone
@@ -565,51 +541,6 @@ function DidYouKnowStrip({ pro, run, compact = false }: {
       {/* Time until the next tip, as a thin line along the bottom. */}
       {clock}
     </section>
-  );
-}
-
-/**
- * Shop health in colour: the number counts up and the marker slides along a
- * red-to-green scale as the panel opens - the one moment of motion here.
- */
-function HealthScore({ health, tone }: { health: number; tone: 'good' | 'fair' | 'low' }) {
-  const still = reducedMotion();
-  const [shown, setShown] = useState(still ? health : 0);
-  useEffect(() => {
-    if (still) { setShown(health); return; }
-    let frame = 0;
-    const start = performance.now();
-    const tick = (now: number) => {
-      const t = Math.min(1, (now - start) / 650);
-      // Ease out: quick at first, settling on the number.
-      setShown(Math.round(health * (1 - (1 - t) ** 3)));
-      if (t < 1) frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [health, still]);
-  const label = tone === 'good' ? 'Strong' : tone === 'fair' ? 'Getting there' : 'Needs work';
-  // Says what the score means - not the urgent-or-not headline, which can read
-  // "all good" beside a low score.
-  const meaning = tone === 'good'
-    ? 'Your shop is in great shape. Keep following the plan.'
-    : tone === 'fair'
-      ? 'A good start. The tips below will raise your score.'
-      : 'Some basics are missing. Do the tips below to raise your score.';
-  return (
-    <div className={`shopcoach__health shopcoach__health--${tone}`}>
-      <div className="shopcoach__score">
-        <span className="shopcoach__ring"><b className={`shopcoach__num shopcoach__num--${tone}`}>{shown}</b></span>
-        <span>shop health</span>
-      </div>
-      <div className="shopcoach__healthtext">
-        <span className={`shopcoach__tone shopcoach__tone--${tone}`}>{label}</span>
-        <div className="shopcoach__scale" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={health} aria-label="Shop health">
-          <i style={{ left: `${shown}%` }} />
-        </div>
-        <p>{meaning}</p>
-      </div>
-    </div>
   );
 }
 
@@ -843,7 +774,6 @@ type Assistant = 'figgy' | 'puter';
  * chat is back on Auto.
  */
 type Mode = 'auto' | Assistant;
-
 
 interface Said {
   role: 'user' | 'assistant';
