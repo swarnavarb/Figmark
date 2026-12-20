@@ -11138,6 +11138,16 @@ await check('social search finds people, shops and forums by name or handle', as
   assert.deepEqual((await socialSearch(req({ headers: auth, query: { q: '' } }), ctx)).jsonBody.people, []);
 });
 
+await check('social search finds freight forwarders and artist studios by their company name', async () => {
+  const forwarder = (await socialSearch(req({ headers: auth, query: { q: 'lotus freight' } }), ctx)).jsonBody;
+  const lotus = forwarder.stores.find((row) => row.ownerId === 'usr_fwd_lotus');
+  assert.ok(lotus, JSON.stringify(forwarder.stores));
+  assert.equal(lotus.kind, 'forwarder');
+  assert.equal(lotus.slug, 'lotus-freight');
+  const artist = (await socialSearch(req({ headers: auth, query: { q: 'inkwell' } }), ctx)).jsonBody;
+  assert.ok(artist.stores.some((row) => row.kind === 'artist' && row.name === 'Inkwell Figure Studio'), JSON.stringify(artist.stores));
+});
+
 await check('a message can answer another, and take a reaction', async () => {
   const buyer = await newBuyer('Reply Buyer');
   await setUsername(req({ headers: buyer.headers, body: { username: 'reply_buyer' } }), ctx);

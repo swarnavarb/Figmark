@@ -2115,6 +2115,11 @@ export interface SocialSearchResult {
     followerCount: number; tier: string | null; pro?: boolean; following: boolean; mine: boolean;
   }[];
   forums: ForumRow[];
+  /** Freight forwarders and artist studios, by their company's name. */
+  stores?: {
+    kind: StoreKind; ownerId: string; name: string; slug: string; tagline: string;
+    logoUrl: string | null; accent: string; mine: boolean;
+  }[];
 }
 
 /* ── Seller dashboards ─────────────────────────────────────────────────── */

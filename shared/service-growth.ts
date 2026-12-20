@@ -119,7 +119,7 @@ export interface ServiceRecordView {
   repeatCustomers: number;
   customers: number;
   /** Forwarder: lots landed, quotes sent. Studio: pieces sold, commissions. Shown as the store's own two figures. */
-  extra: { label: string; value: number }[];
+  extra: { label: string; value: number | string }[];
   memberSince: string;
 }
 
@@ -559,3 +559,19 @@ export function claimServiceQuests(view: ServiceQuestView, stored: ServiceGrowth
 
 /** Level from XP alone, for places that only need a number. */
 export const serviceLevelFor = levelFor;
+
+/**
+ * How long a store usually takes to answer, in words a customer reads at a
+ * glance: "Under 1 hr", "~3 hrs", "~2 days". The median, so one slow week does
+ * not define a store; "—" until there is anything to measure.
+ */
+export function replyTimeWords(minutes: readonly number[]): string {
+  if (minutes.length === 0) return '—';
+  const sorted = [...minutes].sort((a, b) => a - b);
+  const mid = sorted.length % 2 ? sorted[(sorted.length - 1) / 2]! : (sorted[sorted.length / 2 - 1]! + sorted[sorted.length / 2]!) / 2;
+  if (mid < 60) return 'Under 1 hr';
+  const hours = Math.round(mid / 60);
+  if (hours < 24) return `~${hours} hr${hours === 1 ? '' : 's'}`;
+  const days = Math.round(mid / 1440);
+  return `~${days} day${days === 1 ? '' : 's'}`;
+}

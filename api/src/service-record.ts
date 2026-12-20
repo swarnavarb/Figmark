@@ -4,7 +4,7 @@ import {
   standingOf, storeKey, type ChannelMessage, type CustomQuote, type ParcelLot, type ServiceRequest, type StoreFollow,
 } from '../../shared/service-work.js';
 import {
-  emptyStamps, serviceHonours, serviceLevel, serviceQuests, serviceTrust,
+  emptyStamps, replyTimeWords, serviceHonours, serviceLevel, serviceQuests, serviceTrust,
   type ServiceFacts, type ServiceLevel, type ServiceQuestView, type ServiceRecordView, type ServiceStamps,
 } from '../../shared/service-growth.js';
 import type { StickerView } from '../../shared/quest.js';
@@ -129,6 +129,17 @@ export async function serviceRecord(repository: Repo, owner: User, kind: StoreKi
   stamps.lots = lots.map((lot) => ({ at: lot.createdAt }));
   stamps.pieces = requests.filter((row) => row.work && row.payment?.confirmedAt).map((row) => ({ at: row.payment!.confirmedAt! }));
 
+  // Reply time: from a customer asking - a quote, or a request - to the store's first answer.
+  const minutesBetween = (from: string, to: string) => Math.max(0, (Date.parse(to) - Date.parse(from)) / 60_000);
+  const replies = [
+    ...quotes.filter((quote) => quote.origin !== 'chat' && quote.offer?.sentAt).map((quote) => minutesBetween(quote.createdAt, quote.offer!.sentAt)),
+    ...requests.flatMap((row) => {
+      if (!row.customerId || row.origin === 'link') return [];
+      const first = row.history.find((event) => event.by !== row.customerId && Date.parse(event.at) >= Date.parse(row.createdAt));
+      return first ? [minutesBetween(row.createdAt, first.at)] : [];
+    }),
+  ];
+
   const level = serviceLevel(facts, store.growth);
   const record: ServiceRecordView = {
     rating: facts.rating,
@@ -144,7 +155,7 @@ export async function serviceRecord(repository: Repo, owner: User, kind: StoreKi
     repeatCustomers: facts.repeatCustomers,
     customers: facts.customers,
     extra: kind === 'forwarder'
-      ? [{ label: 'Lots landed', value: facts.lotsLanded + facts.lotsCarried }, { label: 'Quotes answered', value: facts.quotesSent }]
+      ? [{ label: 'Lots landed', value: facts.lotsLanded + facts.lotsCarried }, { label: 'Reply time', value: replyTimeWords(replies) }]
       : [{ label: 'Commissions', value: facts.commissions }, { label: 'Pieces sold', value: facts.piecesSold }],
     memberSince: started,
   };
