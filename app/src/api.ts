@@ -17,7 +17,7 @@ import type { AppliedOffer, ListingOffer } from '@shared/offers';
 import type { RouteWords } from '@shared/route-words';
 import type { ButtonLibrary } from '@shared/route-buttons';
 import type { ContentReport, ModerationMark, ReportTarget } from '@shared/moderation';
-import type { NotificationCategory } from '@shared/notifications';
+import type { NotificationCategory, ReviewKind } from '@shared/notifications';
 import type { FirstDibsView, NotificationPrefs, OrderPhoto, PhotoAudience } from '@shared/models';
 import type { BanScope } from '@shared/shop-bans';
 import type { VerifiedChecks } from '@shared/verification';
@@ -2050,6 +2050,8 @@ export interface AppNotification {
   count: number;
   /** What a run of events is about: the bell shows one line per group. */
   group?: string | null;
+  /** The kind of review it reports, if it reports one. */
+  reviewKind?: ReviewKind | null;
   createdAt: string;
 }
 
