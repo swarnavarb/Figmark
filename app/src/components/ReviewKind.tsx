@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 import { Icon, type IconName } from './Icon';
 
-/** Where a review comes from: a shop order, a person's page, a freight forwarder or an artist. */
-export type ReviewKind = 'shop' | 'profile' | 'forwarder' | 'artist';
+import type { ReviewKind } from '@shared/notifications';
+
+export type { ReviewKind };
 
 const KINDS: Record<ReviewKind, { icon: IconName; label: string }> = {
   shop: { icon: 'bag', label: 'Shop review' },

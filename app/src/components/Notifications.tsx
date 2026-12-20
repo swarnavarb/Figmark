@@ -5,6 +5,7 @@ import { api, type AppNotification, type NotificationPage } from '../api';
 import { Icon, type IconName } from './Icon';
 import { PushRow, usePush } from './PushControls';
 import { timeAgo } from '../format';
+import { ReviewWhen } from './ReviewKind';
 import { setBadge } from '../push';
 import { isReloading, isStale, loadFresh } from '../freshness';
 import { onBellChanged } from '../live';
@@ -301,7 +302,9 @@ export function Notifications() {
         {warning && <span className="bell__warntag">{warningTag(row.title)}</span>}
         <span className="bell__title">{warning ? warningTitle(row.title) : row.title}</span>
         {row.body && <span className={`faint bell__body${WHOLE.has(row.kind) ? ' bell__body--whole' : ''}`}>{row.body}</span>}
-        <span className="faint bell__when">{timeAgo(row.createdAt)}</span>
+        <span className="faint bell__when">{row.reviewKind
+          ? <ReviewWhen kind={row.reviewKind}>{timeAgo(row.createdAt)}</ReviewWhen>
+          : timeAgo(row.createdAt)}</span>
       </span>
       {!row.read && (row.count > 1
         ? <span className="bell__count" aria-label={`${row.count} new`}>{row.count > 99 ? '99+' : row.count}</span>
