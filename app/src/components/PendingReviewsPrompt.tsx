@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, type PendingReviews } from '../api';
+import { REVIEW_ASK_EVERY_HOURS } from '@shared/orders';
+import { ApiRequestError, api, type PendingReviews } from '../api';
+import { haptic } from '../haptics';
 import { useSession } from '../session';
 import { Modal, Thumb } from './ui';
 import '../styles/PendingReviews.css';
@@ -9,26 +11,37 @@ import '../styles/PendingReviews.css';
  * "You have 2 pending reviews."
  *
  * A review written while the trade is fresh is what a trust tier is built
- * from, and the people who owe one rarely remember on their own. So for a week
- * after an order completes, a few minutes after they are using the app, a
- * signed-in person is asked once a day, with the items named and one tap to the
- * place to write it. The server decides what is still owed and for how long;
- * this only decides when to ask, and never twice in a day.
+ * from, and the people who owe one rarely remember on their own. So the app
+ * asks right after something closes - the moment a parcel is confirmed, or
+ * when the app next opens after one closed by itself - and then again every
+ * few hours until each one is rated. Every trade is its own row with its own
+ * stars and its own Post button, so three reviews are three taps and none of
+ * them leaves the popup.
+ *
+ * The server decides what is still owed (and lets go of old trades); this only
+ * decides when to ask.
  */
 
-/** How long after the app opens before asking: long enough to have done what they came for. */
-const ASK_AFTER_MS = 3 * 60 * 1000;
-const SEEN_KEY = 'figmark.reviewPromptDay';
-
+/** A moment after the app opens: long enough to land, not long enough to forget. */
+const ASK_AFTER_MS = 20 * 1000;
+const ASK_EVERY_MS = REVIEW_ASK_EVERY_HOURS * 60 * 60 * 1000;
+const SEEN_KEY = 'figmark.reviewPromptAt';
 /** Asked only at a quiet moment: not over another dialog, and not while the person is tapping or typing. */
-const QUIET_MS = 20 * 1000;
-const RETRY_MS = 60 * 1000;
+const QUIET_MS = 6 * 1000;
+const RETRY_MS = 20 * 1000;
+/** Something just closed: ask now, whenever it was last asked. */
+export const REVIEW_NOW_EVENT = 'figmark:review-now';
+/** A review was posted from the popup: an open page about that trade reloads. */
+export const REVIEWED_EVENT = 'figmark:reviewed';
 
-const today = (): string => new Date().toISOString().slice(0, 10);
+/** Ask for the reviews now - right after a trade closes. */
+export function askForReviewsNow(): void {
+  window.dispatchEvent(new Event(REVIEW_NOW_EVENT));
+}
 
-function askedToday(): boolean {
+function askedRecently(): boolean {
   try {
-    return window.localStorage.getItem(SEEN_KEY) === today();
+    return Date.now() - Number(window.localStorage.getItem(SEEN_KEY) ?? 0) < ASK_EVERY_MS;
   } catch {
     return false;
   }
@@ -36,21 +49,24 @@ function askedToday(): boolean {
 
 function markAsked(): void {
   try {
-    window.localStorage.setItem(SEEN_KEY, today());
+    window.localStorage.setItem(SEEN_KEY, String(Date.now()));
   } catch {
-    /* A private window: it may ask again on the next visit, which is harmless. */
+    /* A private window: it may ask again sooner, which is harmless. */
   }
 }
 
+type Owed = PendingReviews['pending'][number];
+
 export function PendingReviewsPrompt() {
   const { user } = useSession();
-  const [owed, setOwed] = useState<PendingReviews | null>(null);
+  const [owed, setOwed] = useState<Owed[] | null>(null);
+  const [done, setDone] = useState<Set<string>>(new Set());
+  const open = useRef(false);
+  open.current = Boolean(owed);
 
   useEffect(() => {
-    if (!user || askedToday()) return undefined;
+    if (!user) return undefined;
     let live = true;
-    /* It used to open on its timer whatever was happening - over a lot the
-       seller had just tapped open. Now it waits for a quiet moment. */
     let lastActive = Date.now();
     const touch = () => { lastActive = Date.now(); };
     window.addEventListener('pointerdown', touch, { passive: true });
@@ -59,70 +75,120 @@ export function PendingReviewsPrompt() {
       || Boolean(document.querySelector('[aria-modal="true"], dialog[open]'))
       || /^\/sell(\/|$)/.test(window.location.pathname);
     let timer = 0;
-    const ask = () => {
-      // Still not asked by another tab in the meantime.
-      if (!live || askedToday()) return;
-      if (busy()) { timer = window.setTimeout(ask, RETRY_MS); return; }
+    const ask = (now = false) => {
+      window.clearTimeout(timer);
+      if (!live || open.current || document.visibilityState === 'hidden') return;
+      if (!now && askedRecently()) return;
+      if (busy()) { timer = window.setTimeout(() => ask(now), RETRY_MS); return; }
       void api.pendingReviews().then((result) => {
-        /* Deliveries still to confirm are asked about by ArrivalPrompt, on their own. */
-        if (live && !busy() && result.pending.length > 0) setOwed({ ...result, toConfirm: [] });
+        if (!live || open.current || (!now && askedRecently())) return;
+        if (busy()) { timer = window.setTimeout(() => ask(now), RETRY_MS); return; }
+        if (result.pending.length > 0) {
+          markAsked();
+          setDone(new Set());
+          setOwed(result.pending);
+        }
       }).catch(() => undefined);
     };
-    timer = window.setTimeout(ask, ASK_AFTER_MS);
+    timer = window.setTimeout(() => ask(), ASK_AFTER_MS);
+    const onVisible = () => { if (document.visibilityState === 'visible') timer = window.setTimeout(() => ask(), ASK_AFTER_MS); };
+    /* Right after a close the person has just tapped something: give it a beat, then ask. */
+    const onNow = () => { lastActive = 0; timer = window.setTimeout(() => ask(true), 1200); };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener(REVIEW_NOW_EVENT, onNow);
+    const every = window.setInterval(() => ask(), Math.min(ASK_EVERY_MS, 30 * 60 * 1000));
     return () => {
       live = false;
       window.clearTimeout(timer);
+      window.clearInterval(every);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener(REVIEW_NOW_EVENT, onNow);
       window.removeEventListener('pointerdown', touch);
       window.removeEventListener('keydown', touch);
     };
   }, [user?.id]);
 
-  if (!owed) return null;
+  if (!owed || owed.length === 0) return null;
   const close = () => { markAsked(); setOwed(null); };
-  const count = owed.pending.length;
-  const first = owed.pending[0];
+  const left = owed.filter((entry) => !done.has(entry.orderId)).length;
+  const allDone = left === 0;
 
   return (
-    <Modal title={count > 0 ? `You have ${count} pending review${count === 1 ? '' : 's'}` : 'Confirm your delivery'} onClose={close}>
+    <Modal title={allDone ? 'Thanks for rating!' : `You have ${left} pending review${left === 1 ? '' : 's'}`} onClose={close}>
       <div className="pendrev">
         <p className="pendrev__lead">
-          Rate {count === 1 ? 'it' : 'them'} while it is fresh: your rating is what the other side's trust score is built from, and it counts toward your quests.
-          {owed.toConfirm.length > 0 && ' Confirming that your orders arrived counts too.'}
+          {allDone
+            ? 'Every one is rated. Your reviews are what the next buyer reads, and they count toward your quests.'
+            : `Tap the stars and post - one at a time, right here. Your rating is what the other side's trust score is built from. We will keep asking every ${REVIEW_ASK_EVERY_HOURS} hours until ${owed.length === 1 ? 'it is' : 'they are'} rated.`}
         </p>
         <ul className="pendrev__list">
-          {owed.pending.slice(0, 4).map((entry) => (
-            <li key={entry.orderId}>
-              <Link to={entry.link ?? `/order/${encodeURIComponent(entry.orderId)}`} onClick={close} className="pendrev__item">
-                <Thumb seed={entry.orderId} label={entry.itemName} className="pendrev__thumb"
-                  photo={entry.photoUrl ? { url: entry.photoUrl, thumbUrl: entry.photoUrl } : null} />
-                <span className="pendrev__text">
-                  <b>{entry.itemName}</b>
-                  <small>{entry.side === 'buyer' ? 'Review the shop' : 'Review the buyer'}</small>
-                </span>
-                <span className="pendrev__go">Review</span>
-              </Link>
-            </li>
-          ))}
-          {owed.toConfirm.slice(0, 3).map((entry) => (
-            <li key={entry.orderId}>
-              <Link to={entry.link ?? `/order/${encodeURIComponent(entry.orderId)}`} onClick={close} className="pendrev__item">
-                <span className="pendrev__text">
-                  <b>{entry.itemName}</b>
-                  <small>Delivered - tell the shop it arrived</small>
-                </span>
-                <span className="pendrev__go">Confirm</span>
-              </Link>
-            </li>
+          {owed.map((entry) => (
+            <ReviewRow key={entry.orderId} entry={entry} done={done.has(entry.orderId)} onClose={close}
+              onDone={() => setDone((now) => new Set(now).add(entry.orderId))} />
           ))}
         </ul>
-        {count > 4 && <p className="pendrev__more">and {count - 4} more in My Purchases.</p>}
         <div className="pendrev__acts">
-          <button type="button" className="btn btn--ghost" onClick={close}>Later</button>
-          {first && (
-            <Link to={first.link ?? `/order/${encodeURIComponent(first.orderId)}`} className="btn" onClick={close}>Review now</Link>
-          )}
+          <button type="button" className={allDone ? 'btn' : 'btn btn--ghost'} onClick={close}>{allDone ? 'Done' : 'Later'}</button>
         </div>
       </div>
     </Modal>
+  );
+}
+
+/** One trade: its stars and its own Post button, and a link to write more on its page. */
+function ReviewRow({ entry, done, onDone, onClose }: { entry: Owed; done: boolean; onDone: () => void; onClose: () => void }) {
+  const [stars, setStars] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const page = entry.link ?? `/order/${encodeURIComponent(entry.orderId)}`;
+  const reviewPage = `${page}${page.includes('?') ? '&' : '?'}review=1`;
+  const who = entry.parcel ? 'Rate your forwarder' : entry.side === 'buyer' ? 'Rate the shop' : 'Rate the buyer';
+
+  async function post() {
+    if (!stars) return;
+    setBusy(true);
+    setError(null);
+    try {
+      if (entry.parcel) await api.actOnServiceRequest(entry.parcel.kind, entry.parcel.ownerId, entry.parcel.id, { action: 'review', stars, text: '' });
+      else await api.reviewOrder(entry.orderId, stars, '');
+      haptic('success');
+      onDone();
+      window.dispatchEvent(new Event(REVIEWED_EVENT));
+    } catch (err) {
+      haptic('error');
+      setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <li className={`pendrev__row${done ? ' pendrev__row--done' : ''}`}>
+      <Link to={page} onClick={onClose} className="pendrev__item">
+        <Thumb seed={entry.orderId} label={entry.itemName} className="pendrev__thumb"
+          photo={entry.photoUrl ? { url: entry.photoUrl, thumbUrl: entry.photoUrl } : null} />
+        <span className="pendrev__text">
+          <b>{entry.itemName}</b>
+          <small>{done ? 'Rated ✓ - thank you' : who}</small>
+        </span>
+      </Link>
+      {!done && (
+        <div className="pendrev__rate">
+          <span className="pendrev__stars" role="radiogroup" aria-label="Rating">
+            {[1, 2, 3, 4, 5].map((star) => (
+              <button key={star} type="button" role="radio" aria-checked={star === stars} aria-label={`${star} star${star === 1 ? '' : 's'}`}
+                className={star <= stars ? 'is-on' : ''} onClick={() => setStars(star)}>★</button>
+            ))}
+          </span>
+          <button type="button" className="btn btn--sm" disabled={busy || !stars} onClick={() => void post()}>
+            {busy ? 'Posting…' : 'Post review'}
+          </button>
+        </div>
+      )}
+      {!done && (
+        <Link to={reviewPage} onClick={onClose} className="pendrev__more">Write a few words or add photos</Link>
+      )}
+      {error && <p className="pendrev__error" role="alert">{error}</p>}
+    </li>
   );
 }
