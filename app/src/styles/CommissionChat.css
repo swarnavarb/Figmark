@@ -43,3 +43,14 @@
 .cpl__fee { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 7px 10px; border-radius: 10px; border: 1px dashed color-mix(in srgb, var(--warn) 45%, transparent); font-size: var(--t-xs); color: var(--text-dim); }
 .cpl__fee b { color: var(--text); font-variant-numeric: tabular-nums; }
 .cpl__fee span:last-child b { color: var(--ok); }
+
+/* A forwarder's custom quote card and form (QuoteCard, QuoteSheet) */
+.cqc__facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cqc__acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cqc__acts .btn { flex: 1 1 140px; justify-content: center; }
+.cqc__ship { text-decoration: none; }
+.cqc__ok { flex-basis: 100%; display: inline-flex; align-items: center; gap: 4px; font-size: var(--t-xs); color: var(--ok); }
+.cqc__state { display: inline-flex; align-items: center; gap: 6px; font-size: var(--t-xs); color: var(--text-dim); }
+.cqc__store { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--t-xs); }
+.cqc__open { text-decoration: none; }
+.cqs__route { grid-template-columns: 1fr 1fr 1fr; }

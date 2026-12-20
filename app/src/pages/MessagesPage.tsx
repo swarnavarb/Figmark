@@ -21,7 +21,7 @@ import { shrink } from '../components/PhotoManager';
 import { Spinner } from '../components/Spinner';
 import { RestrictDialog } from '../components/RestrictDialog';
 import { useSession } from '../session';
-import { CommissionTips, PayLinkCard, PayLinkSheet, useMyStores } from '../components/CommissionChat';
+import { CommissionTips, PayLinkCard, PayLinkSheet, QuoteCard, QuoteSheet, useMyStores } from '../components/CommissionChat';
 import '../styles/MessagesPage.css';
 
 /**
@@ -240,6 +240,7 @@ export function ThreadPage() {
   const [body, setBody] = useState(() => params.get('say') ?? '');
   const [commissionTips, setCommissionTips] = useState(params.get('commission') === '1');
   const [linking, setLinking] = useState(false);
+  const [quoting, setQuoting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   /** Photos on their way: shown at once from the file, sent once they are up. */
@@ -654,8 +655,12 @@ export function ThreadPage() {
   const dealable = data.us.isStore !== data.them.isStore;
   // An artist or forwarder talking to a customer as themselves can send them a payment link,
   // from any store they work in - not one the person they are talking to owns.
-  const payFrom = linkStores.filter((row) => row.ownerId !== data.them.userId);
-  const canLink = payFrom.length > 0 && !data.us.isStore && !data.them.isStore && data.us.userId === user?.id;
+  // Studios send a payment link; forwarders price by the kg, so they send a custom quote instead.
+  const asPerson = !data.us.isStore && !data.them.isStore && data.us.userId === user?.id;
+  const payFrom = linkStores.filter((row) => row.kind === 'artist' && row.ownerId !== data.them.userId);
+  const quoteFrom = linkStores.find((row) => row.kind === 'forwarder' && row.ownerId !== data.them.userId) ?? null;
+  const canLink = payFrom.length > 0 && asPerson;
+  const canQuote = Boolean(quoteFrom) && asPerson;
 
   return (
     <div className="social dmscreen">
@@ -720,6 +725,11 @@ export function ThreadPage() {
         {linking && payFrom.length > 0 && (
           <PayLinkSheet stores={payFrom} customer={data.them.handle} customerName={data.them.displayName}
             onClose={() => setLinking(false)} onSent={() => { setLinking(false); setNotice('Payment link sent'); void load(); }} />
+        )}
+
+        {quoting && quoteFrom && (
+          <QuoteSheet store={quoteFrom} customer={data.them.handle} customerName={data.them.displayName}
+            onClose={() => setQuoting(false)} onSent={() => { setQuoting(false); setNotice('Quote sent'); void load(); }} />
         )}
 
         {asking && !data.us.isStore && data.them.isStore && (
@@ -829,6 +839,12 @@ export function ThreadPage() {
             <button type="button" className="cbar__attach" onClick={() => setLinking(true)}
               aria-label="Send a payment link" title="Send a payment link">
               <Icon name="receipt" size={18} />
+            </button>
+          )}
+          {canQuote && (
+            <button type="button" className="cbar__attach" onClick={() => setQuoting(true)}
+              aria-label="Send a custom quote" title="Send a custom quote (per kg)">
+              <Icon name="plane" size={18} />
             </button>
           )}
           <input ref={fileInput} type="file" accept="image/*" multiple hidden
@@ -956,7 +972,8 @@ function DirectMessage({ message, thread, handle, startsRun, onReply, onJump, on
               href={message.link && message.link.href.startsWith('/') && !message.link.href.startsWith('//') ? message.link.href : null} />
           )}
           {/* A button Figmark wrote under a shop's reminder: only ever a path inside the app. */}
-          {!message.payLink && message.link && message.link.href.startsWith('/') && !message.link.href.startsWith('//') && (
+          {message.quote && <QuoteCard quote={message.quote} mine={mine} />}
+          {!message.payLink && !message.quote && message.link && message.link.href.startsWith('/') && !message.link.href.startsWith('//') && (
             <Link to={message.link.href} className="cmsg__link">
               {message.link.label} <Icon name="right" size={14} />
             </Link>

@@ -143,7 +143,7 @@ const {
 const {
   submitRequestRoute, channelRoute, channelPostRoute, channelDeleteRoute, followStoreRoute, myRequestsRoute, assignedRequestsRoute,
   requestRoute, requestActRoute, storeRequestsRoute, paymentLinkRoute, buyPieceRoute, parcelLotsRoute, parcelLotsChangeRoute,
-  askQuoteRoute, myQuotesRoute, storeQuotesRoute, quoteRoute, quoteActRoute,
+  askQuoteRoute, myQuotesRoute, storeQuotesRoute, quoteRoute, quoteActRoute, sendQuoteRoute,
 } = await import(new URL('service-work-routes.js', apiRoot));
 const {
   creditRoute, pageReviewsRoute, writePageReviewRoute, tradeReviewsRoute,
@@ -634,6 +634,7 @@ const routes = [
   ['GET', '/api/service-stores/:kind/:ownerId/quotes', storeQuotesRoute],
   ['GET', '/api/service-quotes/:kind/:ownerId/:id', quoteRoute],
   ['POST', '/api/service-quotes/:kind/:ownerId/:id/act', quoteActRoute],
+  ['POST', '/api/service-store/:kind/:ownerId/quotes/send', sendQuoteRoute],
   ['POST', '/api/service-stores/:kind/:ownerId/links', paymentLinkRoute],
   ['POST', '/api/service-store/artist/:ownerId/pieces/:pieceId/buy', buyPieceRoute],
   ['GET', '/api/service-stores/:kind/:ownerId/parcel-lots', parcelLotsRoute],

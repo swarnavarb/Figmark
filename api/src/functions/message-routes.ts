@@ -536,7 +536,7 @@ export async function messageBetweenPeople(
   fromId: string,
   toId: string,
   text: string,
-  extras: Pick<Message, 'link' | 'payLink'>,
+  extras: Pick<Message, 'link' | 'payLink' | 'quote'>,
 ): Promise<Message | null> {
   const [sender, recipient] = await Promise.all([repository.getUserById(fromId), repository.getUserById(toId)]);
   if (!sender?.username || !recipient?.username) return null;
@@ -553,6 +553,7 @@ export async function messageBetweenPeople(
     readAt: null,
     ...(extras.link ? { link: extras.link } : {}),
     ...(extras.payLink ? { payLink: extras.payLink } : {}),
+    ...(extras.quote ? { quote: extras.quote } : {}),
     createdAt: now,
     updatedAt: now,
   };

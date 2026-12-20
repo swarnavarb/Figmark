@@ -181,7 +181,7 @@ function RequestSheet({ data, laneId, offeringId, quote, onClose }: {
   // On a custom quote, the quote's rate stands in for the route's.
   const offer = quote?.quote.offer ?? null;
   const lane = offer
-    ? { ...(listed ?? {}), ratePerKgMinor: offer.ratePerKgMinor, minChargeKg: offer.minChargeKg, volumetric: listed?.volumetric ?? null, products: [] }
+    ? { ...(listed ?? {}), ratePerKgMinor: offer.ratePerKgMinor, minChargeKg: offer.minChargeKg, volumetric: offer.volumetric ?? listed?.volumetric ?? null, products: [] }
     : listed;
   const forwarder = store.kind === 'forwarder';
   const offering = store.offerings.find((row) => row.id === offeringId) ?? null;
@@ -347,6 +347,9 @@ export function ServiceQuotePage() {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
+  // "Send package now" from the chat lands here with ?ship=1: open the booking straight away.
+  const ship = params.get('ship') === '1';
+  useEffect(() => { if (ship && view?.usable && page) setOpen(true); }, [ship, view?.usable, page]);
 
   const load = useCallback(async () => {
     try {
@@ -363,6 +366,18 @@ export function ServiceQuotePage() {
   if (!view) return <PageLoading />;
   const { quote, store } = view;
   const offer = quote.offer;
+  async function answer(action: 'accept' | 'reject') {
+    setBusy(true);
+    setError(null);
+    try {
+      setView(await api.actOnQuote(quote.kind, quote.ownerId, quote.id, { action }));
+      toast(action === 'accept' ? 'Quote accepted — send your package whenever you are ready.' : 'Quote rejected.');
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'That did not go through.');
+    } finally {
+      setBusy(false);
+    }
+  }
   async function withdraw() {
     setBusy(true);
     try {
@@ -392,16 +407,24 @@ export function ServiceQuotePage() {
 
       <div className="sd-main">
         <section className="sd-sec">
-          <h2>{offer ? 'Your rate' : quote.status === 'declined' ? 'They declined this one' : 'Waiting for a price'}</h2>
+          <h2>{quote.status === 'declined' ? 'They declined this one' : quote.status === 'rejected' ? 'You rejected this quote' : offer ? (view.usable ? 'Your rate' : 'Their price — accept or reject it') : 'Waiting for a price'}</h2>
           {offer ? (
             <>
               <PriceRows rows={[
                 { id: 'rate', name: 'Freight', note: offer.minChargeKg ? `Minimum ${offer.minChargeKg} kg billed` : '', price: `${formatMoney(offer.ratePerKgMinor)}/kg` },
+                { id: 'vol', name: 'Billed on', note: offer.volumetric ? `L × W × H (cm) ÷ ${offer.volumetric.divisor}` : '', price: offer.volumetric ? 'Actual or volumetric, whichever is more' : 'Actual weight' },
                 { id: 'days', name: 'Transit', note: '', price: offer.transitDaysMax ? `${offer.transitDaysMin}–${offer.transitDaysMax} days` : '—' },
                 { id: 'bat', name: 'Batteries', note: '', price: BATTERY_RULE_LABELS[offer.batteries] },
                 { id: 'exp', name: 'Valid until', note: 'Then it is deleted', price: new Date(quote.expiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) },
               ]} />
               {offer.note && <p className="sd-note">“{offer.note}” — {offer.sentByName}</p>}
+              {view.open && (
+                <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                  <button type="button" className="btn" disabled={busy} onClick={() => void answer('accept')}><Icon name="check" size={14} /> Accept quote</button>
+                  <button type="button" className="btn btn--ghost" disabled={busy} onClick={() => void answer('reject')}>Reject</button>
+                </div>
+              )}
+              {error && <ErrorNotice message={error} />}
             </>
           ) : quote.status === 'asked' ? (
             <p className="faint">The team prices it and sets how long the price stands — up to three months. You are told the moment they reply.</p>
@@ -414,7 +437,7 @@ export function ServiceQuotePage() {
           </section>
         )}
         <section className="sd-sec">
-          <h2>What you asked</h2>
+          <h2>{quote.origin === 'chat' ? 'What it is for' : 'What you asked'}</h2>
           <InfoRows rows={[
             { label: 'Sending', value: quote.ask.what },
             ...(quote.ask.weightKg ? [{ label: 'About', value: `${quote.ask.weightKg} kg` }] : []),
@@ -428,7 +451,7 @@ export function ServiceQuotePage() {
       {view.usable && page && (
         <div className="sd-fab">
           <button type="button" className="btn sd-fab__btn" onClick={() => setOpen(true)}>
-            <Icon name="plane" size={15} /> Ship a parcel on this quote
+            <Icon name="truck" size={15} /> Send package now
           </button>
         </div>
       )}

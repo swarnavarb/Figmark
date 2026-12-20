@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { ArtistProfile, BatteryRule, ForwarderProfile, FreightLane, Post, StoreCore, StoreWarehouse, User } from '../../../shared/models.js';
-import { STORE_KINDS, isLive, laneLabel, liveOfferings, livePlans, rightsIn, storeOf, insuranceQuote, type StoreKind } from '../../../shared/service-stores.js';
+import { FREIGHT_MODE_LABELS, STORE_KINDS, isLive, laneLabel, liveOfferings, livePlans, rightsIn, storeOf, insuranceQuote, type StoreKind } from '../../../shared/service-stores.js';
 import {
   ARRIVAL_MOVES, CHANNEL_MAX_CHARS, REQUEST_MOVES, answerFor, batteryContentOf, batteryFits, batteryRuleOf,
   billFor, bookingForm, checkAnswers, coverOwedMinor, estimate, followId, formOf, latestExpiry, planIsFree, quoteIsExpired, quoteIsUsable,
-  quoteNumber, readWarehouses, requestActions, addressLine, deliveryOf, needsDelivery, withDelivery, shipsHome, pieceState, PIECE_STATE_LABELS, requestDueMinor, requestIsOpen, requestNumber, parcelLotNumber, PARCEL_AUTO_DELIVER_DAYS, PARCEL_REMIND_AFTER_DAYS, REVIEW_REVEAL_DAYS, parcelClosesAt, lotStageLabel, LOT_STAGES, statusLabel, storeKey, warehousesOf,
+  quoteIsOpen, quoteNumber, quoteTerms, readWarehouses, requestActions, addressLine, deliveryOf, needsDelivery, withDelivery, shipsHome, pieceState, PIECE_STATE_LABELS, requestDueMinor, requestIsOpen, requestNumber, parcelLotNumber, PARCEL_AUTO_DELIVER_DAYS, PARCEL_REMIND_AFTER_DAYS, REVIEW_REVEAL_DAYS, parcelClosesAt, lotStageLabel, LOT_STAGES, statusLabel, storeKey, warehousesOf,
   type ChannelMessage, type CustomQuote, type Dimensions, type ItemRow, type LotParcel, type LotStage, type LotTrack, type LotUpdate, type ParcelLot, type ParcelLotView, type RequestAction, type ServiceRequest, type StoreFollow,
 } from '../../../shared/service-work.js';
 import { getAuthService } from '../auth/index.js';
@@ -164,8 +164,8 @@ async function submitRequest(request: HttpRequest, _context: InvocationContext) 
       if (!quote || quote.type !== 'quote' || quote.customerId !== user.id) return error(404, 'no_quote', 'No such quote.');
       if (!quoteIsUsable(quote) || !quote.offer) return error(409, 'quote_gone', 'That quote has expired or has not been priced yet.');
       lane = quote.route.laneId ? lanesOf(profile).find((row) => row.id === quote!.route.laneId) : undefined;
-      subject = { id: lane?.id ?? quote.id, label: `${laneLabel(quote.route)} · ${quote.route.mode} · quote ${quote.number}` };
-      rate = { ratePerKgMinor: quote.offer.ratePerKgMinor, minChargeKg: quote.offer.minChargeKg, volumetric: lane?.volumetric ?? null, domesticPerKgMinor: lane?.domesticPerKgMinor ?? 0 };
+      subject = { id: lane?.id ?? quote.id, label: `${laneLabel(quote.route)} · ${FREIGHT_MODE_LABELS[quote.route.mode]?.label ?? quote.route.mode} · quote ${quote.number}` };
+      rate = { ratePerKgMinor: quote.offer.ratePerKgMinor, minChargeKg: quote.offer.minChargeKg, volumetric: quote.offer.volumetric ?? lane?.volumetric ?? null, domesticPerKgMinor: lane?.domesticPerKgMinor ?? 0 };
       batteries = quote.offer.batteries;
       sendTo = quote.offer.warehouses.length ? quote.offer.warehouses : warehousesOf(lane, profile.warehouse);
     } else {
@@ -255,7 +255,9 @@ async function submitRequest(request: HttpRequest, _context: InvocationContext) 
     review: null,
     history: [{
       at: now, by: user.id, byName: account?.displayName ?? user.displayName,
-      note: external ? 'Filled in the store’s own form.' : kind === 'forwarder' ? 'Booked a parcel.' : 'Request sent.',
+      note: external ? 'Filled in the store’s own form.'
+        : quote?.offer ? `Booked a parcel on custom quote ${quote.number}: ${quoteTerms({ ...quote.offer, volumetric: rate?.volumetric ?? null }, rupeesOf)}${quote.offer.transitDaysMax ? ` · ${quote.offer.transitDaysMin}–${quote.offer.transitDaysMax} days` : ''}.`
+        : kind === 'forwarder' ? 'Booked a parcel.' : 'Request sent.',
       status: kind === 'forwarder' ? 'booked' : 'submitted',
     }],
     createdAt: now,
@@ -896,6 +898,8 @@ async function createLink(request: HttpRequest, _context: InvocationContext) {
   if (found.refusal) return found.refusal;
   const { owner, kind, store, key, repository, user } = found;
   if (!isLive(store)) return error(409, 'not_live', 'Your store needs to be live to take payments.');
+  // A forwarder prices by the kg: it sends a custom quote, and the customer ships on it like any parcel.
+  if (kind === 'forwarder') return error(403, 'forwarder_quotes', 'Forwarders send a custom per-kg quote in the chat instead of a payment link.');
   const input = await body<{ title?: string; description?: string; amountMinor?: number; days?: number; subjectId?: string; customer?: string; pieceId?: string }>(request);
   const title = text(input?.title, 120);
   const amount = money(input?.amountMinor);
@@ -907,9 +911,7 @@ async function createLink(request: HttpRequest, _context: InvocationContext) {
   if (customer && rightsIn(owner, kind, customer.id).length > 0) return error(400, 'own_team', 'That is someone on your own team.');
   const piece = kind === 'artist' && input?.pieceId
     ? ((store as ArtistProfile).portfolio ?? []).find((row) => row.id === input.pieceId) ?? null : null;
-  const subjects = kind === 'forwarder'
-    ? lanesOf(store as ForwarderProfile).map((lane) => ({ id: lane.id, label: `${laneLabel(lane)} · ${lane.mode}` }))
-    : liveOfferings(store as ArtistProfile).map((offering) => ({ id: offering.id, label: offering.name }));
+  const subjects = liveOfferings(store as ArtistProfile).map((offering) => ({ id: offering.id, label: offering.name }));
   const actor = await repository.getUserById(user.id);
   const now = new Date().toISOString();
   const doc: ServiceRequest = {
@@ -1275,9 +1277,117 @@ function quoteView(quote: CustomQuote, side: 'store' | 'customer', store: StoreC
     quote,
     side,
     usable: quoteIsUsable(quote),
+    open: quoteIsOpen(quote),
     sendTo: quote.offer?.warehouses.length ? quote.offer.warehouses : warehousesOf(lane, profile.warehouse),
     store: { name: store.companyName, slug: store.directorySlug, accent: store.accent ?? null, logoUrl: store.logoUrl ?? null },
   };
+}
+
+type OfferInput = {
+  ratePerKgMinor?: number; minChargeKg?: number; volumetricDivisor?: number | null; transitDaysMin?: number; transitDaysMax?: number;
+  batteries?: string; note?: string; expiresAt?: string; warehouses?: unknown;
+};
+
+/** A forwarder's price on a quote: per kg, a minimum, volumetric or not, and how long it stands. */
+function readOffer(input: OfferInput, byName: string, now: string):
+  { offer: NonNullable<CustomQuote['offer']>; expiresAt: string } | { error: string; code: string } {
+  const ratePerKgMinor = money(input.ratePerKgMinor);
+  if (!ratePerKgMinor) return { code: 'no_price', error: 'Give the rate per kg.' };
+  const minChargeKg = Math.max(0, Math.min(10_000, Number(input.minChargeKg) || 0));
+  if (!minChargeKg) return { code: 'no_min_kg', error: 'Give the minimum kg billed on this quote.' };
+  const expires = Date.parse(String(input.expiresAt ?? ''));
+  if (!Number.isFinite(expires) || expires <= Date.now()) return { code: 'no_expiry', error: 'Pick the date the quote expires.' };
+  const divisor = Math.round(Number(input.volumetricDivisor) || 0);
+  if (divisor && (divisor < 1_000 || divisor > 20_000)) return { code: 'bad_divisor', error: 'The volumetric divisor is 1,000 to 20,000 (5,000 or 6,000 is usual).' };
+  // Never more than three months out: past that the block is deleted anyway.
+  const expiresAt = new Date(Math.min(expires, Date.parse(latestExpiry()))).toISOString();
+  const low = Math.max(0, Math.min(180, Math.round(Number(input.transitDaysMin) || 0)));
+  return {
+    expiresAt,
+    offer: {
+      ratePerKgMinor,
+      minChargeKg,
+      volumetric: divisor ? { divisor, mode: 'greater', note: '' } : null,
+      transitDaysMin: low,
+      transitDaysMax: Math.max(low, Math.min(180, Math.round(Number(input.transitDaysMax) || 0))),
+      batteries: input.batteries === 'all' || input.batteries === 'in_device' ? input.batteries : 'none',
+      note: text(input.note, 1000),
+      warehouses: readWarehouses(input.warehouses),
+      sentAt: now, sentByName: byName,
+    },
+  };
+}
+
+/** The chat card for a priced quote. */
+function quoteMessage(quote: CustomQuote) {
+  const offer = quote.offer!;
+  return {
+    link: { href: quoteLink(quote), label: 'Open the quote' },
+    quote: {
+      ownerId: quote.ownerId, quoteId: quote.id, number: quote.number, storeName: quote.storeName,
+      route: `${laneLabel(quote.route)} · ${FREIGHT_MODE_LABELS[quote.route.mode]?.label ?? quote.route.mode}`,
+      ratePerKgMinor: offer.ratePerKgMinor, minChargeKg: offer.minChargeKg, volumetricDivisor: offer.volumetric?.divisor ?? null,
+      transitDaysMin: offer.transitDaysMin, transitDaysMax: offer.transitDaysMax, note: offer.note, expiresAt: quote.expiresAt,
+    },
+  };
+}
+
+/**
+ * POST /api/service-store/forwarder/{ownerId}/quotes/send - the team prices a
+ * job for someone they are chatting with, unasked. It lands in that chat as a
+ * card the customer accepts or rejects; once accepted they ship on it.
+ */
+async function sendQuote(request: HttpRequest, _context: InvocationContext) {
+  const found = await crewStore(request);
+  if (found.refusal) return found.refusal;
+  const { owner, kind, store, key, repository, user } = found;
+  if (kind !== 'forwarder') return error(400, 'not_forwarder', 'Only forwarders send custom quotes.');
+  if (!isLive(store)) return error(409, 'not_live', 'Your store needs to be live to quote.');
+  const input = await body<OfferInput & {
+    customer?: string; laneId?: string | null; originCountry?: string; destinationCountry?: string; mode?: string; what?: string; weightKg?: number;
+  }>(request);
+  if (!input) return error(400, 'invalid_body', 'Request body must be JSON.');
+  const handle = text(input.customer, 40).replace(/^@/, '').toLowerCase();
+  const customer = handle ? (await repository.getByHandle(handle))?.user ?? null : null;
+  if (!customer) return error(404, 'no_customer', 'No one by that handle.');
+  if (rightsIn(owner, kind, customer.id).length > 0) return error(400, 'own_team', 'That is someone on your own team.');
+  const lane = input.laneId ? lanesOf(store as ForwarderProfile).find((row) => row.id === input.laneId) : undefined;
+  const route = lane
+    ? { laneId: lane.id, originCountry: lane.originCountry, destinationCountry: lane.destinationCountry, mode: lane.mode }
+    : {
+      laneId: null,
+      originCountry: text(input.originCountry, 60),
+      destinationCountry: text(input.destinationCountry, 60),
+      mode: (MODES as readonly string[]).includes(input.mode ?? '') ? input.mode as FreightLane['mode'] : 'air',
+    };
+  if (!route.originCountry || !route.destinationCountry) return error(400, 'no_route', 'Say where it ships from and to.');
+  const what = text(input.what, 1000);
+  if (!what) return error(400, 'incomplete', 'Say what the quote is for.');
+  const actor = await repository.getUserById(user.id);
+  const byName = actor?.displayName ?? user.displayName;
+  const now = new Date().toISOString();
+  const read = readOffer(input, byName, now);
+  if ('error' in read) return error(400, read.code, read.error);
+  const quote: CustomQuote = {
+    id: `qt_${randomUUID()}`, type: 'quote', storeId: key, kind, ownerId: owner.id,
+    storeName: store.companyName, storeSlug: store.directorySlug, number: quoteNumber(), origin: 'chat',
+    customerId: customer.id, customerName: customer.displayName, customerHandle: customer.username ?? null,
+    route,
+    ask: { what, weightKg: Math.round(Math.min(100_000, Math.max(0, Number(input.weightKg) || 0)) * 10) / 10 || null, battery: 'none', notes: '' },
+    status: 'quoted', acceptedAt: null, offer: read.offer,
+    expiresAt: read.expiresAt,
+    used: 0,
+    history: [{ at: now, by: user.id, byName, note: `Sent in chat: ${quoteTerms(read.offer, rupeesOf)} until ${read.expiresAt.slice(0, 10)}.` }],
+    createdAt: now, updatedAt: now,
+  };
+  await repository.saveServiceWork(quote);
+  const sent = await messageBetweenPeople(repository, user.id, customer.id, `Here's my quote for ${laneLabel(route)}.`, quoteMessage(quote));
+  if (!sent) {
+    await notify(repository, [customer.id], {
+      kind: 'service_store', title: `${store.companyName} sent you a quote`, body: `${quoteTerms(read.offer, rupeesOf)} · ${laneLabel(route)}`, link: quoteLink(quote),
+    });
+  }
+  return json(201, { ...quoteView(quote, 'store', store), sentInChat: Boolean(sent) });
 }
 
 /**
@@ -1405,46 +1515,54 @@ async function actOnQuote(request: HttpRequest, _context: InvocationContext) {
     await repository.deleteServiceWork(key, quote.id);
     return json(200, { deleted: true });
   }
+  if (input?.action === 'accept' || input?.action === 'reject') {
+    if (side !== 'customer') return error(403, 'forbidden', 'Only the customer can answer a quote.');
+    if (!quoteIsOpen(quote)) return error(409, 'not_open', 'That quote is not waiting for an answer.');
+    const accepted = input.action === 'accept';
+    quote.status = accepted ? 'accepted' : 'rejected';
+    if (accepted) quote.acceptedAt = now;
+    quote.history = [...quote.history, { at: now, by: user.id, byName, note: accepted ? 'Accepted the quote.' : `Rejected the quote${input.note ? ` — ${text(input.note, 300)}` : ''}.` }];
+    quote.updatedAt = now;
+    await repository.saveServiceWork(quote);
+    await notify(repository, crewIds(found.owner, found.kind), {
+      kind: 'service_store',
+      title: accepted ? `${byName} accepted quote ${quote.number}` : `${byName} rejected quote ${quote.number}`,
+      body: accepted ? 'They can send parcels on it now - each is weighed and billed at the quoted rate.' : 'You can price it again.',
+      link: quoteConsoleLink(quote),
+    }, { except: user.id });
+    return json(200, quoteView(quote, side, store));
+  }
   if (side !== 'store') return error(403, 'forbidden', 'That needs the "work" right in this store.');
   if (input?.action === 'decline') {
     quote.status = 'declined';
     quote.history = [...quote.history, { at: now, by: user.id, byName, note: `Declined${input.note ? ` — ${text(input.note, 300)}` : ''}.` }];
   } else if (input?.action === 'offer') {
-    const ratePerKgMinor = money(input.ratePerKgMinor);
-    if (!ratePerKgMinor) return error(400, 'no_price', 'Give the rate per kg.');
-    const minChargeKg = Math.max(0, Math.min(10_000, Number(input.minChargeKg) || 0));
-    if (!minChargeKg) return error(400, 'no_min_kg', 'Give the minimum kg billed on this quote.');
-    const expires = Date.parse(String(input.expiresAt ?? ''));
-    if (!Number.isFinite(expires) || expires <= Date.now()) return error(400, 'no_expiry', 'Pick the date the quote expires.');
-    // Never more than three months out: past that the block is deleted anyway.
-    const expiresAt = new Date(Math.min(expires, Date.parse(latestExpiry()))).toISOString();
-    const low = Math.max(0, Math.min(180, Math.round(Number(input.transitDaysMin) || 0)));
-    quote.offer = {
-      ratePerKgMinor,
-      minChargeKg,
-      transitDaysMin: low,
-      transitDaysMax: Math.max(low, Math.min(180, Math.round(Number(input.transitDaysMax) || 0))),
-      batteries: input.batteries === 'all' || input.batteries === 'in_device' ? input.batteries : 'none',
-      note: text(input.note, 1000),
-      warehouses: readWarehouses(input.warehouses),
-      sentAt: now, sentByName: byName,
-    };
+    const read = readOffer(input, byName, now);
+    if ('error' in read) return error(400, read.code, read.error);
+    quote.offer = read.offer;
     quote.status = 'quoted';
-    quote.expiresAt = expiresAt;
-    quote.history = [...quote.history, { at: now, by: user.id, byName, note: `Quoted ₹${(ratePerKgMinor / 100).toLocaleString('en-IN')}/kg until ${expiresAt.slice(0, 10)}.` }];
+    quote.acceptedAt = null;
+    quote.expiresAt = read.expiresAt;
+    quote.history = [...quote.history, { at: now, by: user.id, byName, note: `Quoted ${quoteTerms(read.offer, rupeesOf)} until ${read.expiresAt.slice(0, 10)}.` }];
   } else {
     return error(400, 'invalid_action', 'Unknown move.');
   }
   quote.updatedAt = now;
   await repository.saveServiceWork(quote);
-  await notify(repository, [quote.customerId], {
-    kind: 'service_store',
-    title: quote.status === 'quoted' ? `${store.companyName} quoted ${quote.number}` : `${store.companyName} declined ${quote.number}`,
-    body: quote.status === 'quoted' && quote.offer
-      ? `₹${(quote.offer.ratePerKgMinor / 100).toLocaleString('en-IN')}/kg · valid until ${new Date(quote.expiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`
-      : 'They cannot price this one.',
-    link: quoteLink(quote),
-  }, { except: user.id });
+  // A price goes into the chat with the customer as a card they accept or reject there.
+  const inChat = quote.status === 'quoted'
+    ? await messageBetweenPeople(repository, user.id, quote.customerId, `Here's my quote for ${laneLabel(quote.route)}.`, quoteMessage(quote))
+    : null;
+  if (!inChat) {
+    await notify(repository, [quote.customerId], {
+      kind: 'service_store',
+      title: quote.status === 'quoted' ? `${store.companyName} quoted ${quote.number}` : `${store.companyName} declined ${quote.number}`,
+      body: quote.status === 'quoted' && quote.offer
+        ? `${quoteTerms(quote.offer, rupeesOf)} · accept it to start shipping`
+        : 'They cannot price this one.',
+      link: quoteLink(quote),
+    }, { except: user.id });
+  }
   return json(200, quoteView(quote, side, store));
 }
 
@@ -1453,9 +1571,11 @@ export const myQuotesRoute = handler(myQuotes);
 export const storeQuotesRoute = handler(storeQuotes);
 export const quoteRoute = handler(getQuote);
 export const quoteActRoute = handler(actOnQuote);
+export const sendQuoteRoute = handler(sendQuote);
 
 app.http('svc-quote-ask', { ...anon, methods: ['POST'], route: 'service-store/{kind}/{ownerId}/quotes', handler: askQuoteRoute });
 app.http('svc-my-quotes', { ...anon, methods: ['GET'], route: 'me/service-quotes', handler: myQuotesRoute });
 app.http('svc-store-quotes', { ...anon, methods: ['GET'], route: 'service-stores/{kind}/{ownerId}/quotes', handler: storeQuotesRoute });
 app.http('svc-quote', { ...anon, methods: ['GET'], route: 'service-quotes/{kind}/{ownerId}/{id}', handler: quoteRoute });
+app.http('svc-quote-send', { ...anon, methods: ['POST'], route: 'service-store/{kind}/{ownerId}/quotes/send', handler: sendQuoteRoute });
 app.http('svc-quote-act', { ...anon, methods: ['POST'], route: 'service-quotes/{kind}/{ownerId}/{id}/act', handler: quoteActRoute });

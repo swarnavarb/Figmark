@@ -1169,7 +1169,16 @@ export interface CustomQuote {
   customerHandle: string | null;
   route: { laneId: string | null; originCountry: string; destinationCountry: string; mode: FreightLane['mode'] };
   ask: { what: string; weightKg: number | null; battery: BatteryContent; notes: string };
-  status: 'asked' | 'quoted' | 'declined';
+  /**
+   * `asked` - waiting for the forwarder's price. `quoted` - priced, waiting on
+   * the customer. `accepted` - the customer took it: they can send parcels on
+   * it until it expires. `rejected` - the customer turned it down (the team can
+   * price it again). `declined` - the team cannot price it.
+   */
+  status: 'asked' | 'quoted' | 'accepted' | 'rejected' | 'declined';
+  /** `chat` - the forwarder sent it unasked, in a chat. Older quotes were all asked for. */
+  origin?: 'ask' | 'chat';
+  acceptedAt?: string | null;
   offer: QuoteOffer | null;
   /** Unanswered asks expire too, `QUOTE_MAX_DAYS` after they were sent. */
   expiresAt: string;
@@ -1183,6 +1192,8 @@ export interface CustomQuote {
 export interface QuoteOffer {
   ratePerKgMinor: number;
   minChargeKg: number;
+  /** Bill on volumetric weight too, by this rule. Null: the route's rule, or actual weight only. */
+  volumetric?: VolumetricRule | null;
   transitDaysMin: number;
   transitDaysMax: number;
   batteries: BatteryRule;
@@ -1197,9 +1208,31 @@ export function quoteIsExpired(quote: Pick<CustomQuote, 'expiresAt'>, now = Date
   return Date.parse(quote.expiresAt) <= now;
 }
 
-/** Whether a customer can book a parcel on it now. */
+/** Whether a customer can book a parcel on it now: only once they accepted it. */
 export function quoteIsUsable(quote: Pick<CustomQuote, 'status' | 'expiresAt' | 'offer'>, now = Date.now()): boolean {
+  return quote.status === 'accepted' && Boolean(quote.offer) && !quoteIsExpired(quote, now);
+}
+
+/** Whether the customer can still accept or reject it. */
+export function quoteIsOpen(quote: Pick<CustomQuote, 'status' | 'expiresAt' | 'offer'>, now = Date.now()): boolean {
   return quote.status === 'quoted' && Boolean(quote.offer) && !quoteIsExpired(quote, now);
+}
+
+export const QUOTE_STATUS_LABELS: Record<CustomQuote['status'], string> = {
+  asked: 'Waiting for a price',
+  quoted: 'Waiting for the customer',
+  accepted: 'Accepted — ready to ship',
+  rejected: 'Rejected by the customer',
+  declined: 'Declined',
+};
+
+/** "₹450/kg · min 5 kg · volumetric ÷5000" - a quote's terms in a line. */
+export function quoteTerms(offer: Pick<QuoteOffer, 'ratePerKgMinor' | 'minChargeKg' | 'volumetric'>, money: (minor: number) => string): string {
+  return [
+    `${money(offer.ratePerKgMinor)}/kg`,
+    offer.minChargeKg ? `min ${offer.minChargeKg} kg` : '',
+    offer.volumetric ? `volumetric ÷${offer.volumetric.divisor}` : 'actual weight',
+  ].filter(Boolean).join(' · ');
 }
 
 /** The latest expiry a forwarder may set, from now. */
