@@ -1,9 +1,8 @@
 import { GiveMoneyPanel } from '../components/GiveMoney';
-import { ServiceCoach } from '../components/ServiceCoach';
 import { ServiceRecordCard } from '../components/ServiceRecord';
 import { FeeHint, FeeLockBanner, JobFee, ProBadge } from '../components/Billing';
 import { isProActive } from '@shared/billing';
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode, type CSSProperties } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode, type CSSProperties } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { StoreMember, StoreRight } from '@shared/models';
 import {
@@ -39,6 +38,9 @@ import { PageLoading } from '../components/Feedback';
 import { useDraftUploads } from '../draft-uploads';
 import { SkelCards } from '../components/PageSkeletons';
 import '../styles/StoreConsolePage.css';
+
+/** The coach, shop-coach style: lazy, in the shop coach's chunk with its styles. */
+const ServiceCoachCard = lazy(() => import('../components/ShopCoach').then((module) => ({ default: module.ServiceCoachCard })));
 
 /**
  * A service store, from the inside.
@@ -130,8 +132,6 @@ export function StoreConsolePage() {
       count: kind === 'forwarder' ? work?.lots.filter((row) => row.acceptance === 'pending').length : work?.jobs.filter((row) => row.actions.length > 0).length },
     { id: 'insights', label: 'Insights', show: live },
     { id: 'channel', label: 'Channel', show: live },
-    // The coach is the owner's; the team sees it once the owner shares it.
-    { id: 'coach', label: 'Coach', show: live && (console.isOwner || store.coachCrew === true) },
     { id: 'quests', label: 'Quests', show: live },
     { id: 'refunds', label: 'Refunds & credit', show: live && console.rights.includes('store') },
     { id: 'store', label: 'Store', show: console.rights.includes('store') },
@@ -166,6 +166,13 @@ export function StoreConsolePage() {
         </div>
       </section>
 
+      {/* The coach is the owner's; the team sees it once the owner shares it. A card above the tabs, as on a shop. */}
+      {live && (console.isOwner || store.coachCrew === true) && (
+        <Suspense fallback={null}>
+          <ServiceCoachCard kind={kind} ownerId={ownerId} openNow={tab === 'coach'} onGo={(next) => go(next as Tab)} />
+        </Suspense>
+      )}
+
       <div className="tabs sc-tabs">
         {tabs.filter((entry) => entry.show).map((entry) => (
           <button key={entry.id} type="button" className={`tab${tab === entry.id ? ' is-on' : ''}`} onClick={() => go(entry.id)}>
@@ -176,7 +183,7 @@ export function StoreConsolePage() {
 
       {error && <ErrorNotice message={error} />}
 
-      {tab === 'overview' && <Overview kind={kind} console={console} work={work} requests={requests?.requests ?? []} onGo={go} />}
+      {(tab === 'overview' || tab === 'coach') && <Overview kind={kind} console={console} work={work} requests={requests?.requests ?? []} onGo={go} />}
       {tab === 'requests' && !requests && live && <Working label="Loading parcels" />}
       {tab === 'work' && !work && live && <Working label="Loading lots" />}
       {tab === 'requests' && requests && (
@@ -193,7 +200,6 @@ export function StoreConsolePage() {
           setParams({ tab: 'requests', r: row.request.id });
         }} />}
       {tab === 'insights' && <InsightsPanel kind={kind} ownerId={ownerId} />}
-      {tab === 'coach' && <ServiceCoach kind={kind} ownerId={ownerId} onGo={(next) => go(next as Tab)} />}
       {tab === 'quests' && <QuestsTeaser kind={kind} ownerId={ownerId} />}
       {tab === 'channel' && (
         <StoreChannel kind={kind} ownerId={ownerId} storeName={store.companyName}
