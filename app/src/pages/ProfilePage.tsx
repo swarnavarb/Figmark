@@ -29,6 +29,7 @@ import { factsOf } from '@shared/catalog';
 import { SAVED_STORE_KINDS, type SavedStoreKind } from '@shared/feed';
 import { noteStoreSaved } from '../components/SaveStore';
 import { Icon } from '../components/Icon';
+import { SegPill } from '../components/SegPill';
 
 type Tab = 'collection' | 'saved' | 'posts' | 'photos' | 'wins' | 'listings' | 'sales' | 'following' | 'settings';
 
@@ -717,13 +718,9 @@ function SavedItems() {
   const now = Date.now();
   return (
     <div className="stack">
-      <div className="seg savedtabs" role="tablist" aria-label="What you saved">
-        {([['items', 'Items', items?.length], ['shops', 'Shops', stores?.length]] as const).map(([id, label, count]) => (
-          <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? 'is-on' : ''}
-            onClick={() => setView(id)}>
-            {label}{count !== undefined && <span className="savedtabs__count">{count}</span>}
-          </button>
-        ))}
+      <div className="savedtabs">
+        <SegPill label="What you saved" value={view} onChange={setView}
+          options={[{ id: 'items', label: 'Items', count: items?.length }, { id: 'shops', label: 'Shops', count: stores?.length }]} />
       </div>
       {view === 'items' ? (
         error ? <ErrorNotice message={error} />

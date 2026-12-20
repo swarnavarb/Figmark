@@ -13,9 +13,7 @@
 }
 
 /* Saves: Items and Shops, side by side, each with its count. */
-.savedtabs { max-width: 360px; }
-.savedtabs button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
-.savedtabs__count { font-size: var(--t-xs); opacity: 0.6; font-variant-numeric: tabular-nums; }
+.savedtabs { display: flex; justify-content: center; }
 .savedshops { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
 .savedshop {
   display: flex; align-items: center; gap: var(--s2); padding: 10px 8px 10px 12px; min-width: 0;
