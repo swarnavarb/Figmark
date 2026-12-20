@@ -36,7 +36,7 @@ import type { DealState } from '@shared/deals';
 import type { Badge, ContestJudging, GuessView, StoreCredit } from '@shared/play';
 import type { ReferralTiming, ReferralView } from '@shared/referral';
 import type { LotTally } from '@shared/board';
-import type { DiscoverWhy, FollowSuggestion, Leaderboard, SeenEntry, SpottedItem, TopicChip, WantRow } from '@shared/feed';
+import type { DiscoverWhy, FollowSuggestion, Leaderboard, SavedStoreKind, SeenEntry, SpottedItem, TopicChip, WantRow } from '@shared/feed';
 import type { FindWhy } from '@shared/discover-finds';
 import type { BoxEstimate, LotPhase, Timings } from '@shared/insights';
 import type { CrewRole, ServiceKind, ServiceMeta } from '@shared/services';
@@ -2956,6 +2956,21 @@ export interface TagInsights {
   ideas: { key: string; label: string; items: number; likesPerItem: number }[];
 }
 
+/** One saved shop, forwarder or studio, as the Saves page draws it. */
+export interface SavedStoreCard {
+  key: string;
+  kind: SavedStoreKind;
+  ownerId: string;
+  name: string;
+  handle: string | null;
+  photoUrl: string | null;
+  line: string;
+  place: string | null;
+  link: string;
+  gone: boolean;
+  savedAt: string;
+}
+
 export interface PublicProfile {
   /** Set when the username is a forwarder's or studio's: the page to open instead. */
   redirect?: string;
@@ -4613,6 +4628,11 @@ export const api = {
     post<{ userId: string; scopes: BanScope[] }>('/me/shop-bans', body),
   unblock: (id: string) => post<{ blocked: boolean }>(`/me/blocked/${encodeURIComponent(id)}/unblock`, {}),
   saved: () => request<{ listings: (FeedListing & { gone: boolean })[] }>('/me/saved'),
+  /** Favourite shops, forwarders and studios, newest save first. */
+  savedStores: () => request<{ stores: SavedStoreCard[] }>('/me/saved-stores'),
+  /** Save a shop, forwarder or studio, or let it go. */
+  toggleSavedStore: (kind: SavedStoreKind, ownerId: string, save: boolean) =>
+    post<{ saved: boolean; key: string }>(`/me/saved-stores/${kind}/${encodeURIComponent(ownerId)}`, { save }),
   createForum: (body: { name: string; description?: string }) =>
     post<{ forum: ForumRow }>('/social/forums/new', body),
   forwarders: (route?: string) =>

@@ -75,6 +75,7 @@ const {
   savePostRoute, savedPostsRoute, hidePostRoute, muteRoute: feedMuteRoute, mutesRoute: feedMutesRoute, seenRoute,
   suggestionsRoute, leaderboardRoute, topicPostsRoute,
 } = await import(new URL('feed-routes.js', apiRoot));
+const { toggleSavedStoreRoute, savedStoresRoute } = await import(new URL('saved-store-routes.js', apiRoot));
 const { inboxRoute, threadRoute, sendMessageRoute, publicProfileRoute, setUsernameRoute, reactToMessageRoute, blockRoute, muteRoute, dealItemsRoute,
   blockedListRoute, unblockRoute, uploadChatPhotoRoute, chatPhotoRoute, deleteMessageRoute, discardChatPhotoRoute } =
   await import(new URL('message-routes.js', apiRoot));
@@ -323,6 +324,8 @@ const routes = [
   ['POST', '/api/social/posts/:channel/:id/save', savePostRoute],
   ['POST', '/api/social/posts/:channel/:id/hide', hidePostRoute],
   ['GET', '/api/social/saved', savedPostsRoute],
+  ['GET', '/api/me/saved-stores', savedStoresRoute],
+  ['POST', '/api/me/saved-stores/:kind/:ownerId', toggleSavedStoreRoute],
   ['POST', '/api/social/mute', feedMuteRoute],
   ['GET', '/api/social/mutes', feedMutesRoute],
   ['POST', '/api/social/seen', seenRoute],

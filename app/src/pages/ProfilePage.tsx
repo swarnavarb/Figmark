@@ -6,7 +6,7 @@ import { actionsFor } from '@shared/orders';
 import { checkUsername, suggestUsername, USERNAME_PROBLEMS } from '@shared/handles';
 import { RestrictDialog } from '../components/RestrictDialog';
 import { BAN_SCOPE_LABELS, isFullBan } from '@shared/shop-bans';
-import { ApiRequestError, api, type ActivityResponse, type BlockedRow, type ShopBanRow, type CollectorPage, type FeedListing, type PostCard, type PublicProfile } from '../api';
+import { ApiRequestError, api, type SavedStoreCard, type ActivityResponse, type BlockedRow, type ShopBanRow, type CollectorPage, type FeedListing, type PostCard, type PublicProfile } from '../api';
 import { listingRarity } from '@shared/quest';
 import { LootCard } from './FeedPage';
 import { SkeletonText, useToast } from '../components/Feedback';
@@ -26,6 +26,9 @@ import { PictureField, TagInput } from '../components/PageFields';
 import { useDraftUploads } from '../draft-uploads';
 import '../styles/ProfilePage.css';
 import { factsOf } from '@shared/catalog';
+import { SAVED_STORE_KINDS, type SavedStoreKind } from '@shared/feed';
+import { noteStoreSaved } from '../components/SaveStore';
+import { Icon } from '../components/Icon';
 
 type Tab = 'collection' | 'saved' | 'posts' | 'photos' | 'wins' | 'listings' | 'sales' | 'following' | 'settings';
 
@@ -57,6 +60,47 @@ function waitingOn(data: ActivityResponse, userId: string) {
     if (order.hold.state === 'disputed') return true;
     return actionsFor(order, userId).some((action) => action === 'pay' || action === 'confirm');
   });
+}
+
+/**
+ * Brings a sticky row of tabs to where it pins - just under the header - and
+ * slides its chosen tab to the row's start, as the menu's Saves opens it.
+ *
+ * Held there while the page above it fills in (the header, the shelf and the
+ * verification card all arrive after the tabs), so a late picture does not
+ * push the tabs back down; any touch, wheel or key lets go at once.
+ */
+function pinTabs(row: HTMLElement | null): () => void {
+  let frame = 0;
+  let quietSince = 0;
+  let lastY = -1;
+  const started = performance.now();
+  const stop = () => {
+    cancelAnimationFrame(frame);
+    for (const kind of ['wheel', 'touchstart', 'keydown', 'mousedown'] as const) window.removeEventListener(kind, stop);
+  };
+  const step = (now: number) => {
+    const el = row ?? document.querySelector<HTMLElement>('.tabs--sticky');
+    if (el) {
+      // Where the row sits in the page when not pinned: measured unstuck, in the same frame, so nothing paints.
+      const was = el.style.position;
+      el.style.position = 'static';
+      const natural = el.getBoundingClientRect().top + window.scrollY;
+      el.style.position = was;
+      const pinAt = parseFloat(getComputedStyle(el).top) || 0;
+      const y = Math.max(0, Math.round(natural - pinAt));
+      if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y);
+      const on = el.querySelector<HTMLElement>('.tab.is-on');
+      if (on) el.scrollLeft = Math.max(0, on.offsetLeft - parseFloat(getComputedStyle(el).paddingLeft || '0'));
+      if (y !== lastY) { lastY = y; quietSince = now; }
+    }
+    // Settled: the target has not moved for a while, or it has been long enough.
+    if ((el && now - quietSince > 600) || now - started > 4000) { stop(); return; }
+    frame = requestAnimationFrame(step);
+  };
+  for (const kind of ['wheel', 'touchstart', 'keydown', 'mousedown'] as const) window.addEventListener(kind, stop, { passive: true });
+  frame = requestAnimationFrame(step);
+  return stop;
 }
 
 /**
@@ -116,6 +160,9 @@ export function ProfilePage() {
   useEffect(() => {
     if (!location.hash || deciding) return;
     const id = location.hash.slice(1);
+    // `#tabs` (Saves and the like, from the profile menu): the row of tabs
+    // pinned under the header, the opened one first in it, from the start.
+    if (id === 'tabs') return pinTabs(tabsRef.current);
     // The section may render a while after the tab (the collection waits on
     // the server): keep looking for a few seconds, then settle for the tabs.
     let tries = 0;
@@ -624,31 +671,120 @@ function PhotoGrid({ posts, listings }: { posts: PostCard[] | null; listings: Ac
   );
 }
 
-/** Everything you saved with the heart, as the Buy tab shows it, sold-out ones dimmed. */
+type SavedView = 'items' | 'shops';
+
+const STORE_KIND_TAG: Record<SavedStoreKind, string> = { shop: 'Shop', forwarder: 'Forwarder', artist: 'Artist' };
+
+/**
+ * Everything saved, in one place: items saved with the heart in Buy, and the
+ * shops, forwarders and artists saved from their pages. Two tabs, Items and
+ * Shops, each with its count, so neither hides the other.
+ */
 function SavedItems() {
+  const toast = useToast();
+  const [params, setParams] = useSearchParams();
+  const view: SavedView = params.get('saved') === 'shops' ? 'shops' : 'items';
+  const setView = (next: SavedView) => setParams((current) => {
+    const copy = new URLSearchParams(current);
+    if (next === 'items') copy.delete('saved'); else copy.set('saved', next);
+    return copy;
+  }, { replace: true });
   const [items, setItems] = useState<(FeedListing & { gone: boolean })[] | null>(null);
+  const [stores, setStores] = useState<SavedStoreCard[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [kind, setKind] = useState<SavedStoreKind | 'all'>('all');
   useEffect(() => {
     void api.saved().then((result) => setItems(result.listings))
       .catch((err: unknown) => setError(err instanceof ApiRequestError ? err.message : 'Could not load your saves.'));
+    void api.savedStores().then((result) => setStores(result.stores)).catch(() => setStores([]));
   }, []);
-  if (error) return <ErrorNotice message={error} />;
-  if (!items) return <SkelGrid n={4} />;
-  if (items.length === 0) {
-    return (
-      <EmptyState icon="♥" title="Nothing saved yet">
-        Tap the heart on anything in <Link to="/">Buy</Link> to keep it here.
-      </EmptyState>
-    );
+
+  async function unsave(store: SavedStoreCard) {
+    setStores((list) => list?.filter((entry) => entry.key !== store.key) ?? list);
+    noteStoreSaved(store.key, false);
+    try {
+      await api.toggleSavedStore(store.kind, store.ownerId, false);
+      toast(`${store.name} removed from your saves.`, 'ok');
+    } catch (err) {
+      setStores((list) => list && [store, ...list].sort((a, b) => b.savedAt.localeCompare(a.savedAt)));
+      noteStoreSaved(store.key, true);
+      toast(err instanceof ApiRequestError ? err.message : 'Could not remove it.', 'error');
+    }
   }
+
+  const kinds = SAVED_STORE_KINDS.filter((entry) => stores?.some((store) => store.kind === entry));
+  const shown = (stores ?? []).filter((store) => kind === 'all' || store.kind === kind);
   const now = Date.now();
   return (
-    <div className="grid qgrid">
-      {items.map((listing) => (
-        <div key={listing.id} className={listing.gone ? 'is-gone' : undefined}>
-          <LootCard listing={{ ...listing, rarity: listingRarity(listing, now) }} />
-        </div>
-      ))}
+    <div className="stack">
+      <div className="seg savedtabs" role="tablist" aria-label="What you saved">
+        {([['items', 'Items', items?.length], ['shops', 'Shops', stores?.length]] as const).map(([id, label, count]) => (
+          <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? 'is-on' : ''}
+            onClick={() => setView(id)}>
+            {label}{count !== undefined && <span className="savedtabs__count">{count}</span>}
+          </button>
+        ))}
+      </div>
+      {view === 'items' ? (
+        error ? <ErrorNotice message={error} />
+          : !items ? <SkelGrid n={4} />
+          : items.length === 0 ? (
+            <EmptyState icon="♥" title="Nothing saved yet">
+              Tap the heart on anything in <Link to="/">Buy</Link> to keep it here.
+            </EmptyState>
+          ) : (
+            <div className="grid qgrid">
+              {items.map((listing) => (
+                <div key={listing.id} className={listing.gone ? 'is-gone' : undefined}>
+                  <LootCard listing={{ ...listing, rarity: listingRarity(listing, now) }} />
+                </div>
+              ))}
+            </div>
+          )
+      ) : !stores ? <SkelRows n={3} /> : stores.length === 0 ? (
+        <EmptyState icon="♥" title="No shops saved yet">
+          Tap the heart on a shop, a <Link to="/services/forwarder">forwarder</Link> or
+          an <Link to="/services/artist">artist</Link> to keep them here.
+        </EmptyState>
+      ) : (
+        <>
+          {kinds.length > 1 && (
+            <div className="chips chips--tight" role="radiogroup" aria-label="Show">
+              {(['all', ...kinds] as const).map((entry) => (
+                <button key={entry} type="button" role="radio" aria-checked={kind === entry}
+                  className={`chip${kind === entry ? ' is-on' : ''}`} onClick={() => setKind(entry)}>
+                  {entry === 'all' ? 'All' : `${STORE_KIND_TAG[entry]}s`}
+                </button>
+              ))}
+            </div>
+          )}
+          <ul className="savedshops">
+            {shown.map((store) => (
+              <li key={store.key} className={`savedshop${store.gone ? ' is-gone' : ''}`}>
+                <Link to={store.link} className="savedshop__main">
+                  {store.photoUrl
+                    ? <img className="savedshop__face" src={store.photoUrl} alt="" loading="lazy" />
+                    : <Avatar name={store.name} size={46} />}
+                  <span className="savedshop__text">
+                    <span className="savedshop__name">
+                      <strong>{store.name}</strong>
+                      <span className={`savedshop__kind savedshop__kind--${store.kind}`}>{STORE_KIND_TAG[store.kind]}</span>
+                    </span>
+                    <span className="faint savedshop__line">
+                      {store.gone ? 'Not taking orders right now'
+                        : [store.handle && `@${store.handle}`, store.place, store.line].filter(Boolean).join(' · ')}
+                    </span>
+                  </span>
+                </Link>
+                <button type="button" className="savedshop__heart" aria-label={`Remove ${store.name} from your saves`}
+                  title="Remove from saves" onClick={() => void unsave(store)}>
+                  <Icon name="heart" size={18} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </div>
   );
 }
