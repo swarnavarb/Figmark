@@ -19,6 +19,8 @@ import { PeriodTag, WinStrip } from '../components/WinStrip';
 import type { Badge } from '@shared/play';
 import { QuestShooter } from '../components/QuestShooter';
 import { ShopQuests } from '../components/ShopQuests';
+import { ServiceQuests } from '../components/ServiceQuests';
+import type { StoreKind } from '@shared/service-stores';
 import { useSession } from '../session';
 import '../styles/QuestsPage.css';
 
@@ -46,31 +48,46 @@ export function QuestsPage() {
   const [cleared, setCleared] = useState(0);
   const [openSticker, setOpenSticker] = useState<StickerView | null>(null);
   const [stores, setStores] = useState<StoreAccess[]>([]);
+  /** Forwarding companies and studios this account runs or works in: each has its own board. */
+  const [services, setServices] = useState<{ kind: StoreKind; ownerId: string; name: string }[]>([]);
   const [params, setParams] = useSearchParams();
 
   useEffect(() => {
     void refresh();
     void api.stores().then(({ stores: mine }) => setStores(mine)).catch(() => setStores([]));
+    void api.myServices()
+      .then(({ stores: mine }) => setServices(mine.filter((row) => row.status === 'approved').map((row) => ({ kind: row.kind, ownerId: row.ownerId, name: row.name }))))
+      .catch(() => setServices([]));
   }, [refresh]);
 
-  const shop = stores.find((store) => store.ownerId === params.get('shop')) ?? null;
+  const svcKey = (row: { kind: StoreKind; ownerId: string }) => `${row.kind}:${row.ownerId}`;
+  const service = services.find((row) => svcKey(row) === params.get('svc')) ?? null;
+  const shop = service ? null : stores.find((store) => store.ownerId === params.get('shop')) ?? null;
   const noBumps = params.get('nobump') === '1';
   const closeNotice = useCallback(
     () => setParams((current) => { current.delete('nobump'); return current; }, { replace: true }),
     [setParams],
   );
   const notice = noBumps && <NoBumpsNotice onClose={closeNotice} />;
-  const sides = stores.length > 0 && (
+  const many = stores.length + services.length > 1;
+  const sides = (stores.length > 0 || services.length > 0) && (
     <div className="seg qsides" role="tablist" aria-label="Whose quests">
-      <button type="button" role="tab" aria-selected={!shop} className={!shop ? 'is-on' : ''}
-        onClick={() => setParams((current) => { current.delete('shop'); return current; }, { replace: true })}>
+      <button type="button" role="tab" aria-selected={!shop && !service} className={!shop && !service ? 'is-on' : ''}
+        onClick={() => setParams((current) => { current.delete('shop'); current.delete('svc'); return current; }, { replace: true })}>
         You
       </button>
       {stores.map((store) => (
         <button key={store.ownerId} type="button" role="tab" aria-selected={shop?.ownerId === store.ownerId}
           className={shop?.ownerId === store.ownerId ? 'is-on' : ''}
-          onClick={() => setParams((current) => { current.set('shop', store.ownerId); return current; }, { replace: true })}>
-          {stores.length === 1 ? 'Store' : store.name}
+          onClick={() => setParams((current) => { current.delete('svc'); current.set('shop', store.ownerId); return current; }, { replace: true })}>
+          {many ? `${store.name} · Shop` : 'Store'}
+        </button>
+      ))}
+      {services.map((row) => (
+        <button key={svcKey(row)} type="button" role="tab" aria-selected={service !== null && svcKey(service) === svcKey(row)}
+          className={service !== null && svcKey(service) === svcKey(row) ? 'is-on' : ''}
+          onClick={() => setParams((current) => { current.delete('shop'); current.set('svc', svcKey(row)); return current; }, { replace: true })}>
+          {row.name} · {row.kind === 'forwarder' ? 'Forwarder' : 'Studio'}
         </button>
       ))}
     </div>
@@ -81,6 +98,15 @@ export function QuestsPage() {
       {sides}
     </div>
   );
+
+  if (service) {
+    return (
+      <main className="page qpage">
+        {bar}
+        <ServiceQuests key={svcKey(service)} kind={service.kind} ownerId={service.ownerId} />
+      </main>
+    );
+  }
 
   if (shop) {
     return (

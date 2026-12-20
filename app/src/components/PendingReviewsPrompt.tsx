@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { REVIEW_ASK_EVERY_HOURS } from '@shared/orders';
+import { reviewTextProblem } from '@shared/review-text';
 import { ApiRequestError, api, type PendingReviews } from '../api';
 import { haptic } from '../haptics';
 import { useSession } from '../session';
@@ -119,7 +120,7 @@ export function PendingReviewsPrompt() {
         <p className="pendrev__lead">
           {allDone
             ? 'Every one is rated. Your reviews are what the next buyer reads, and they count toward your quests.'
-            : `Tap the stars and post - one at a time, right here. Your rating is what the other side's trust score is built from. We will keep asking every ${REVIEW_ASK_EVERY_HOURS} hours until ${owed.length === 1 ? 'it is' : 'they are'} rated.`}
+            : `Tap the stars, say a line about how it went, and post - one at a time, right here. Your rating is what the other side's trust score is built from. We will keep asking every ${REVIEW_ASK_EVERY_HOURS} hours until ${owed.length === 1 ? 'it is' : 'they are'} rated.`}
         </p>
         <ul className="pendrev__list">
           {owed.map((entry) => (
@@ -138,19 +139,23 @@ export function PendingReviewsPrompt() {
 /** One trade: its stars and its own Post button, and a link to write more on its page. */
 function ReviewRow({ entry, done, onDone, onClose }: { entry: Owed; done: boolean; onDone: () => void; onClose: () => void }) {
   const [stars, setStars] = useState(0);
+  const [words, setWords] = useState('');
+  const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const page = entry.link ?? `/order/${encodeURIComponent(entry.orderId)}`;
   const reviewPage = `${page}${page.includes('?') ? '&' : '?'}review=1`;
   const who = entry.parcel ? 'Rate your forwarder' : entry.side === 'buyer' ? 'Rate the shop' : 'Rate the buyer';
 
+  const wordsWrong = reviewTextProblem(words);
   async function post() {
-    if (!stars) return;
+    setTouched(true);
+    if (!stars || wordsWrong) return;
     setBusy(true);
     setError(null);
     try {
-      if (entry.parcel) await api.actOnServiceRequest(entry.parcel.kind, entry.parcel.ownerId, entry.parcel.id, { action: 'review', stars, text: '' });
-      else await api.reviewOrder(entry.orderId, stars, '');
+      if (entry.parcel) await api.actOnServiceRequest(entry.parcel.kind, entry.parcel.ownerId, entry.parcel.id, { action: 'review', stars, text: words.trim() });
+      else await api.reviewOrder(entry.orderId, stars, words.trim());
       haptic('success');
       onDone();
       window.dispatchEvent(new Event(REVIEWED_EVENT));
@@ -180,13 +185,21 @@ function ReviewRow({ entry, done, onDone, onClose }: { entry: Owed; done: boolea
                 className={star <= stars ? 'is-on' : ''} onClick={() => setStars(star)}>★</button>
             ))}
           </span>
-          <button type="button" className="btn btn--sm" disabled={busy || !stars} onClick={() => void post()}>
+          <button type="button" className="btn btn--sm" disabled={busy || !stars || Boolean(wordsWrong)} onClick={() => void post()}>
             {busy ? 'Posting…' : 'Post review'}
           </button>
         </div>
       )}
+      {!done && stars > 0 && (
+        <label className="pendrev__words">
+          <span className="sr-only">What you would tell the next person</span>
+          <textarea rows={2} maxLength={2000} value={words} onChange={(event) => setWords(event.target.value)} onBlur={() => setTouched(true)}
+            placeholder={entry.parcel ? 'How was the forwarder? Speed, packing, updates…' : entry.side === 'buyer' ? 'What arrived, how it was packed, how the shop dealt with you…' : 'How was the buyer? Paid on time, easy to deal with…'} />
+          {touched && wordsWrong && <small className="pendrev__hint">{wordsWrong}</small>}
+        </label>
+      )}
       {!done && (
-        <Link to={reviewPage} onClick={onClose} className="pendrev__more">Write a few words or add photos</Link>
+        <Link to={reviewPage} onClick={onClose} className="pendrev__more">Add photos on the order page</Link>
       )}
       {error && <p className="pendrev__error" role="alert">{error}</p>}
     </li>

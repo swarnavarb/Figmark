@@ -1,4 +1,6 @@
 import { NOT_RECEIVED_EXTRA_DAYS, NOT_RECEIVED_MAX } from '@shared/orders';
+import { reviewTextProblem } from '@shared/review-text';
+import { ReviewWords, reviewWordsOk } from './ReviewWords';
 import { useToast } from './Feedback';
 import { askForReviewsNow } from './PendingReviewsPrompt';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -57,7 +59,7 @@ export function Stars({ value, size = 14, onPick }: { value: number; size?: numb
 }
 
 /** Level, rating and reliability, as chips under a store's name. */
-export function StandingChips({ standing, followers }: { standing: Standing; followers?: number }) {
+export function StandingChips({ standing, followers, record }: { standing: Standing; followers?: number; record?: { trust: number | null; disputesWon: number; disputesLost: number } }) {
   return (
     <>
       <span className="svk-chip svk-chip--level" title={standing.next ? `${standing.points} of ${standing.next} points to the next level` : 'Top level'}>
@@ -66,7 +68,11 @@ export function StandingChips({ standing, followers }: { standing: Standing; fol
       {standing.rating !== null ? (
         <span className="svk-chip"><span className="svk-chip__star">★</span> {standing.rating.toFixed(1)} <span className="faint">({standing.reviews})</span></span>
       ) : <span className="svk-chip faint">No ratings yet</span>}
+      {record && record.trust !== null && <span className="svk-chip" title="Trust score, from ratings by paying customers and the dispute record">🛡️ Trust {record.trust}</span>}
       {standing.reliability !== null && <span className="svk-chip svk-chip--ok">{standing.reliability}% delivered</span>}
+      {record && (record.disputesWon > 0 || record.disputesLost > 0) && (
+        <span className="svk-chip" title="Disputes decided, won and lost">⚖️ {record.disputesWon} won · {record.disputesLost} lost</span>
+      )}
       {followers !== undefined && <span className="svk-chip">{followers} {followers === 1 ? 'follower' : 'followers'}</span>}
     </>
   );
@@ -389,7 +395,8 @@ export function StoreReviews({ kind, ownerId, storeName, reviews, yours, canRate
   async function save(event: FormEvent) {
     event.preventDefault();
     if (!stars) { setError('Pick a number of stars.'); return; }
-    if (text.trim().length < 4) { setError('Say a few words about them.'); return; }
+    const wrong = reviewTextProblem(text);
+    if (wrong) { setError(wrong); return; }
     setBusy(true);
     setError(null);
     try {
@@ -416,12 +423,12 @@ export function StoreReviews({ kind, ownerId, storeName, reviews, yours, canRate
       {open && (
         <form className="svk-rate svk-rate--form" onSubmit={(event) => void save(event)}>
           <Stars value={stars} size={24} onPick={setStars} />
-          <textarea rows={3} value={text} maxLength={600} onChange={(e) => setText(e.target.value)}
-            placeholder="How was it dealing with them?" aria-label="Your review" />
+          <ReviewWords value={text} onChange={setText} max={600} label="Your review"
+            placeholder={kind === 'forwarder' ? 'How was it shipping with them? Rates, speed, updates, packing…' : 'How was the work? Finish, communication, turnaround…'} />
           {error && <ErrorNotice message={error} />}
           <span className="svk-rate__foot">
             <button type="button" className="btn btn--quiet btn--sm" onClick={() => setOpen(false)}>Cancel</button>
-            <button type="submit" className="btn btn--sm" disabled={busy}>{busy ? 'Saving…' : yours ? 'Update rating' : 'Post rating'}</button>
+            <button type="submit" className="btn btn--sm" disabled={busy || !stars || !reviewWordsOk(text)}>{busy ? 'Saving…' : yours ? 'Update rating' : 'Post rating'}</button>
           </span>
         </form>
       )}
@@ -985,17 +992,18 @@ export function RequestActions({ view, team, onChanged }: {
       {actions.includes('review') && (
         <form className="svk-acts__form" onSubmit={submit('review', { stars, text: review })}>
           <div className="field svk-acts__wide"><span>How did it go?</span><Stars value={stars} size={26} onPick={setStars} /></div>
-          <label className="field svk-acts__wide"><span>A few words for others</span>
-            <textarea rows={2} value={review} onChange={(e) => setReview(e.target.value)} /></label>
-          <button type="submit" className="btn svk-acts__wide" disabled={busy || !stars}>Post rating</button>
+          <div className="svk-acts__wide"><ReviewWords value={review} onChange={setReview} rows={2} max={1000} label="A few words for others"
+            placeholder={request.kind === 'forwarder' ? 'How fast it came, how it was packed, how well they kept you posted…' : 'How the work turned out, how they kept you posted…'} /></div>
+          <button type="submit" className="btn svk-acts__wide" disabled={busy || !stars || !reviewWordsOk(review)}>Post rating</button>
         </form>
       )}
       {actions.includes('review_customer') && (
         <form className="svk-acts__form" onSubmit={submit('review_customer', { stars: cStars, text: cReview })}>
           <div className="field svk-acts__wide"><span>How was {request.customerName} to work with?</span><Stars value={cStars} size={26} onPick={setCStars} /></div>
-          <label className="field svk-acts__wide"><span>A few words (they see it once they have rated you, or after a week)</span>
-            <textarea rows={2} value={cReview} onChange={(e) => setCReview(e.target.value)} /></label>
-          <button type="submit" className="btn svk-acts__wide" disabled={busy || !cStars}>{busy ? <Spinner size={14} /> : null} Post rating</button>
+          <div className="svk-acts__wide"><ReviewWords value={cReview} onChange={setCReview} rows={2} max={1000} label="A few words"
+            hint="They see it once they have rated you, or after a week."
+            placeholder="Paid on time? Clear about what they wanted? Easy to deal with?" /></div>
+          <button type="submit" className="btn svk-acts__wide" disabled={busy || !cStars || !reviewWordsOk(cReview)}>{busy ? <Spinner size={14} /> : null} Post rating</button>
         </form>
       )}
       {actions.includes('cancel') && (

@@ -11,6 +11,7 @@ import { formatMoney } from '../format';
 import { PortfolioGrid, StatusPill, StoreCover, StoreMark, accentStyle } from '../components/StoreKit';
 import { QuoteAskSheet, QuoteRowCard, StandingChips, Stars, StoreChannel, StoreReviews } from '../components/ServiceWorkKit';
 import { PageLoading } from '../components/Feedback';
+import { ServiceRecordCard } from '../components/ServiceRecord';
 import { loaders } from '../pageLoaders';
 import { StudioPage } from './StudioPage';
 import '../styles/StorePage.css';
@@ -121,7 +122,7 @@ export function StorePage() {
             {store.username && <p className="sp-hero__tag">@{store.username}</p>}
             {store.tagline && <p className="sp-hero__tag">{store.tagline}</p>}
             <div className="sp-hero__chips">
-              <StandingChips standing={stats.standing} followers={followers} />
+              <StandingChips standing={stats.standing} followers={followers} record={stats.record} />
               {(store.city || store.country) && <span className="sp-chip">📍 {[store.city, store.country].filter(Boolean).join(', ')}</span>}
               {store.registered && <span className="sp-chip sp-chip--ok"><Icon name="check" size={12} /> Registered business</span>}
               {freeCover && <span className="sp-chip sp-chip--ok">🛡️ Free cover</span>}
@@ -271,6 +272,7 @@ export function StorePage() {
         </div>
 
         <aside className="sp-side stack">
+          <ServiceRecordCard kind={store.kind} name={store.name} record={stats.record} level={stats.level} honours={stats.honours} />
           <section className="sp-box">
             <h3>About</h3>
             <p className="sp-about">{store.about}</p>

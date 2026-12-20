@@ -1,4 +1,5 @@
 import { isProActive } from '../../../shared/billing.js';
+import { reviewTextProblem, cleanReviewText } from '../../../shared/review-text.js';
 import { randomUUID } from 'node:crypto';
 import { checkUsername, USERNAME_PROBLEMS } from '../../../shared/handles.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
@@ -39,6 +40,9 @@ import { audited } from '../audit.js';
 import { config } from '../config.js';
 import { createDemoStores } from '../demo-stores.js';
 import { insightsOf } from '../../../shared/service-insights.js';
+import { pageReviewSubject, serviceRecord, type ServiceRecordView } from '../service-record.js';
+import type { ServiceLevel } from '../../../shared/service-growth.js';
+import type { StickerView } from '../../../shared/quest.js';
 import { ownPhotoName, ownPhotos } from '../storage/index.js';
 
 /**
@@ -841,6 +845,11 @@ interface PageStats {
   commissions: number;
   followers: number;
   standing: Standing;
+  /** Rating, trust, disputes won and lost - the record a shop's rating sheet shows. */
+  record: ServiceRecordView;
+  /** Its honours, in its own trade. */
+  honours: StickerView[];
+  level: ServiceLevel;
   reviews: StoreReviewRow[];
 }
 
@@ -860,8 +869,6 @@ interface StoreReviewRow {
   authorId: string | null;
 }
 
-/** Where a forwarder's or studio's own page reviews are kept. */
-const pageReviewSubject = (kind: StoreKind, ownerId: string) => `store:${storeKey(kind, ownerId)}`;
 
 /** What a verified review says was ordered: the weight, and nothing else. */
 function orderedTag(kind: StoreKind, row: ServiceRequest): string {
@@ -879,13 +886,8 @@ async function statsFor(repository: Repo, owner: User, kind: StoreKind): Promise
   const cached = pageStats.get(key);
   if (cached && Date.now() - cached.at < PAGE_STATS_MS) return cached.value;
   const value = (async (): Promise<PageStats> => {
-    const [lotsCarried, commissions, requests, followers, onPage] = await Promise.all([
-      kind === 'forwarder' ? lotsBooking(repository, owner.id).then((rows) => rows.filter(({ lot }) => forwarderTookLot(lot)).length) : Promise.resolve(0),
-      kind === 'artist' ? repository.listOrdersCommissionedFrom(owner.id).then((rows) => rows.filter((o) => o.artistJob?.status === 'completed').length) : Promise.resolve(0),
-      repository.listServiceWork<ServiceRequest>(key, 'request'),
-      repository.countServiceFollowers(key),
-      repository.listStoreReviews(pageReviewSubject(kind, owner.id)),
-    ]);
+    const found = await serviceRecord(repository, owner, kind);
+    const { requests, pageReviews: onPage, lotsCarried, commissions, followers, level } = found;
     const verified: StoreReviewRow[] = requests.filter((row) => row.review).map((row) => ({
       id: row.id, stars: row.review!.stars, text: row.review!.text, at: row.review!.at,
       by: row.customerName.split(' ')[0] || 'A customer', verified: true, tag: orderedTag(kind, row), authorId: row.customerId,
@@ -895,15 +897,20 @@ async function statsFor(repository: Repo, owner: User, kind: StoreKind): Promise
       by: entry.authorName.split(' ')[0] || 'Someone', verified: false, tag: null, authorId: entry.authorId,
     }));
     const all = [...verified, ...direct].sort((a, b) => b.at.localeCompare(a.at));
-    // The level is earned by work alone; the rating counts everyone who rated the page.
     const standing = standingOf(requests, lotsCarried + commissions);
-    const rating = all.length ? Math.round((all.reduce((sum, row) => sum + row.stars, 0) / all.length) * 10) / 10 : null;
     return {
       lotsCarried,
       commissions,
       followers,
-      // Work carried for shops counts towards the level as much as work for customers.
-      standing: { ...standing, rating, reviews: all.length },
+      // The level is the store's XP level - finished work and quests, on the scale every level uses;
+      // the rating counts everyone who rated the page.
+      standing: {
+        ...standing, level: level.level, title: level.title, points: level.points, next: level.next,
+        rating: found.record.rating, reviews: all.length,
+      },
+      record: found.record,
+      honours: found.honours,
+      level,
       // Verified first, so a page's own ratings never bury what customers who paid said.
       reviews: [...all.filter((row) => row.verified), ...all.filter((row) => !row.verified)].slice(0, 40),
     };
@@ -967,8 +974,9 @@ async function rateStore(request: HttpRequest, _context: InvocationContext) {
   if (!input) return error(400, 'invalid_body', 'Request body must be JSON.');
   const stars = Number(input.stars);
   if (!Number.isInteger(stars) || stars < 1 || stars > 5) return error(400, 'invalid_rating', 'A rating is one to five stars.');
-  const text = (input.text ?? '').trim().slice(0, 600);
-  if (text.length < 4) return error(400, 'invalid_body', 'Say something about them, not just a number.');
+  const wrong = reviewTextProblem(input.text);
+  if (wrong) return error(400, 'invalid_body', wrong);
+  const text = cleanReviewText(input.text, 600);
 
   const subjectId = pageReviewSubject(kind, owner.id);
   const existing = (await repository.listStoreReviews(subjectId)).find((entry) => entry.authorId === user.id);

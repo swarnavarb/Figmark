@@ -1358,6 +1358,7 @@ summary::-webkit-details-marker { display: none; }
 .fmcal__day:disabled { color: var(--text-faint); opacity: 0.45; cursor: default; }
 .fmcal__foot { display: flex; justify-content: flex-end; gap: var(--s2); padding: var(--s2) var(--s1) 0; }
 .field__hint { font-size: var(--t-xs); color: var(--text-faint); }
+.field__hint--bad { color: var(--danger-text); }
 .field__error { font-size: var(--t-xs); color: var(--danger); }
 .field input[aria-invalid="true"] { border-color: var(--danger); }
 /* A link in a hint is still a link: the sentence is quiet, the way out of it
@@ -12775,3 +12776,86 @@ html[data-motion='reduced'] .pagehero, html[data-motion='reduced'] .shipcard { a
 .jobfee__line--keep { padding-top: 4px; border-top: 1px solid color-mix(in srgb, var(--warn) 25%, transparent); font-size: var(--t-sm); }
 .jobfee__line--keep b { color: var(--ok); }
 .jobfee__note { line-height: 1.4; }
+
+/* ── A forwarder's or studio's record (components/ServiceRecord.tsx) ── */
+.svrec { gap: var(--s3); }
+.svrec__slab { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--s3); align-items: center; width: 100%; padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); color: inherit; text-align: left; cursor: pointer; font: inherit; }
+.svrec__slab:hover { border-color: var(--accent); }
+.svrec__score { display: grid; justify-items: center; gap: 2px; min-width: 56px; }
+.svrec__score b { font-family: var(--ui); font-size: var(--t-xl); font-variant-numeric: tabular-nums; }
+.svrec__mid { display: grid; gap: 2px; min-width: 0; }
+.svrec__mid small { font-size: var(--t-xs); }
+.svrec__trust { display: grid; justify-items: center; line-height: 1.1; padding: var(--s1) var(--s2); border-radius: var(--r-md); background: var(--surface-2, var(--surface)); }
+.svrec__trust b { font-family: var(--ui); font-size: var(--t-lg); font-variant-numeric: tabular-nums; }
+.svrec__trust small { font-size: var(--t-2xs); color: var(--text-faint); }
+.svrec__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: var(--s2); }
+.svrec__stat { display: grid; gap: 2px; padding: var(--s2); border: 1px solid var(--border); border-radius: var(--r-md); }
+.svrec__stat b { font-family: var(--ui); font-size: var(--t-md); font-variant-numeric: tabular-nums; }
+.svrec__stat small { font-size: var(--t-2xs); color: var(--text-faint); }
+.svrec__stat.is-bad b { color: var(--danger-text); }
+.svrec__held { margin: 0; font-size: var(--t-xs); }
+
+/* ── Which business a coach is for (components/CoachScope.tsx) ── */
+.cscope { display: grid; gap: var(--s2); padding: var(--s3); border: 1px dashed var(--border); border-radius: var(--r-md); font-size: var(--t-sm); }
+.cscope p { margin: 0; }
+.cscope__for { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.cscope__tag { padding: 2px 8px; border-radius: 999px; font-size: var(--t-2xs); font-weight: var(--w-semi); background: var(--surface-2); }
+.cscope__tag--shop { color: var(--accent-text); }
+.cscope__tag--forwarder { color: var(--aqua, var(--accent-text)); }
+.cscope__tag--artist { color: var(--pink, var(--accent-text)); }
+.cscope__others a { color: var(--accent-text); }
+.cscope__crew { display: flex; align-items: center; gap: var(--s2); cursor: pointer; }
+.cscope__note { font-size: var(--t-xs); }
+
+/* ── A forwarder's or studio's coach (components/ServiceCoach.tsx) ── */
+.svcoach { gap: var(--s3); }
+.svcoach__head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--s3); align-items: center; }
+.svcoach__health { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; line-height: 1; background: conic-gradient(var(--accent) var(--p), var(--surface-2) 0); }
+.svcoach__health b { font-family: var(--ui); font-size: var(--t-md); }
+.svcoach__health small { font-size: var(--t-2xs); color: var(--text-faint); }
+.svcoach__sum { display: grid; gap: 2px; min-width: 0; }
+.svcoach__sum small { font-size: var(--t-xs); }
+.svcoach__areas { flex-wrap: wrap; }
+.svcoach__tips { display: grid; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+.svcoach__tip { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s3); align-items: center; padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-md); }
+.svcoach__tip--urgent { border-color: var(--danger-text); }
+.svcoach__body { display: grid; gap: 4px; }
+.svcoach__body small { font-size: var(--t-xs); color: var(--text-muted, var(--text-faint)); }
+.svcoach__meta { display: flex; flex-wrap: wrap; gap: var(--s2); font-size: var(--t-2xs); color: var(--text-faint); }
+.svcoach__area { font-weight: var(--w-semi); text-transform: uppercase; letter-spacing: 0.04em; }
+.svcoach__for { padding: 0 6px; border-radius: 999px; background: var(--surface-2); }
+.scq { display: grid; gap: var(--s3); }
+
+/* ── Level and honours card, and the rating sheet: used by shop, profile and service-store pages ── */
+.qstickers--row{ display: flex; gap: 10px; overflow-x: auto; overflow-y: hidden; margin-top: var(--s3); scrollbar-width: none; }
+.slevel__how li b{ font-family: var(--ui); font-variant-numeric: tabular-nums; color: var(--q-gold); white-space: nowrap; }
+.rsheet{ display: grid; gap: var(--s4); }
+.rsheet__hero{ display: flex; align-items: center; gap: var(--s4); }
+.rsheet__sum{ display: grid; gap: var(--s1); }
+.rsheet__bars{ display: grid; gap: 6px; }
+.rsheet__bar{ display: grid; grid-template-columns: 26px 1fr 24px; gap: var(--s2); align-items: center; font-family: var(--ui); font-variant-numeric: tabular-nums; }
+.rsheet__bar small:last-child{ text-align: right; }
+.rsheet__track{ height: 8px; border-radius: var(--r-sm); overflow: hidden; background: var(--q-track); }
+.rsheet__block{ display: grid; gap: var(--s2); }
+.slevel{
+  display: grid; gap: var(--s3); padding: 14px; margin: 0 0 6px; border-radius: var(--r-lg);
+  background: radial-gradient(100% 120% at 100% 0%, rgba(245, 197, 66, 0.13), transparent 55%), var(--surface);
+  border: 1px solid rgba(245, 197, 66, 0.3);
+}
+.slevel__head{ display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--s3); align-items: center; }
+.slevel__who{ display: grid; gap: 5px; }
+.slevel__count{ display: grid; justify-items: center; text-align: center; line-height: 1.1; }
+.slevel__stickers{ margin-top: 0; padding-bottom: 2px; }
+.slevel__how{ font-size: var(--t-xs); }
+.slevel__how li.is-minus b{ color: var(--coral); }
+.slevel__count{
+  appearance: none; padding: 6px 10px; border: 1px solid rgba(245, 197, 66, 0.3); border-radius: var(--r-md);
+  background: rgba(245, 197, 66, 0.06); color: inherit; font: inherit; cursor: pointer;
+  transition: border-color var(--dur-1) var(--ease), transform var(--dur-1) var(--ease);
+}
+.slevel__count:hover{ border-color: rgba(245, 197, 66, 0.6); }
+.slevel__count:active{ transform: scale(0.97); }
+.slevel__bartitle{ display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--t-sm); font-weight: var(--w-semi); }
+.slevel__bartitle svg{ color: var(--q-gold); }
+.slevel__count:focus-visible{ outline: 2px solid var(--q-gold); outline-offset: 2px; }
+.slevel__empty{ margin: 0; font-size: var(--t-xs); }
