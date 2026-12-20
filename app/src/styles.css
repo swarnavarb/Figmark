@@ -12865,3 +12865,12 @@ html[data-motion='reduced'] .pagehero, html[data-motion='reduced'] .shipcard { a
 .slevel__bartitle svg{ color: var(--q-gold); }
 .slevel__count:focus-visible{ outline: 2px solid var(--q-gold); outline-offset: 2px; }
 .slevel__empty{ margin: 0; font-size: var(--t-xs); }
+
+/* What a review is about, beside its time (components/ReviewKind.tsx): as tall as the time, one colour per kind. */
+.revwhen { display: inline-flex; align-items: center; gap: 0.35em; }
+.revkind { display: inline-flex; flex: none; line-height: 1; }
+.revkind svg { width: 1em; height: 1em; }
+.revkind--shop { color: var(--gold); }
+.revkind--profile { color: var(--lime); }
+.revkind--forwarder { color: var(--blue-text); }
+.revkind--artist { color: var(--pink-text); }
