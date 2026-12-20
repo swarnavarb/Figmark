@@ -1012,7 +1012,7 @@ export interface PublicReview {
 /** What a person still owes a review on, and which deliveries they have yet to confirm arrived. */
 export interface PendingReviews {
   /** `link` is set for a parcel with a forwarder, whose page is not an order's. */
-  pending: { orderId: string; itemName: string; photoUrl: string | null; side: 'buyer' | 'seller'; completedAt: string; link?: string }[];
+  pending: { orderId: string; itemName: string; photoUrl: string | null; side: 'buyer' | 'seller'; completedAt: string; link?: string; parcel?: { kind: 'forwarder' | 'artist'; ownerId: string; id: string } }[];
   /** Delivered and waiting on the buyer's word: received, not yet, or a dispute. */
   toConfirm: {
     orderId: string;

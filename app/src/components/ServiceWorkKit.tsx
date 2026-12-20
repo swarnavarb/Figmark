@@ -1,5 +1,6 @@
 import { NOT_RECEIVED_EXTRA_DAYS, NOT_RECEIVED_MAX } from '@shared/orders';
 import { useToast } from './Feedback';
+import { askForReviewsNow } from './PendingReviewsPrompt';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { BatteryContent, FreightLane, InfoRow, PriceOption, ServiceFormField, StoreWarehouse } from '@shared/models';
@@ -708,6 +709,8 @@ export function RequestActions({ view, team, onChanged }: {
       setNote('');
       if (action === 'address') setEditingAddress(false);
       onChanged(next);
+      // Closed: ask for the rating straight away.
+      if (action === 'complete' && side === 'customer') askForReviewsNow();
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
     } finally {

@@ -1,5 +1,6 @@
 import { CreditChip } from '../components/Billing';
 import { useCallback, useEffect, useState } from 'react';
+import { REVIEWED_EVENT } from '../components/PendingReviewsPrompt';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { StoreKind } from '@shared/service-stores';
 import { PARCEL_AUTO_DELIVER_DAYS, parcelClosesAt, statusLabel } from '@shared/service-work';
@@ -36,6 +37,12 @@ export function ServiceRequestPage() {
     }
   }, [kind, ownerId, id]);
   useEffect(() => { void load(); }, [load]);
+  // Rated from the pending-reviews popup: show it here too.
+  useEffect(() => {
+    const onRated = () => { void load(); };
+    window.addEventListener(REVIEWED_EVENT, onRated);
+    return () => window.removeEventListener(REVIEWED_EVENT, onRated);
+  }, [load]);
 
   if (error && !view) return <main className="page"><BackLink to="/services/mine" title="Requests" /><EmptyState icon="◌" title="Not found">{error}</EmptyState></main>;
   if (!view) return <PageLoading />;

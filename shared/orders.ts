@@ -602,3 +602,11 @@ export function disputeSubjects(
  * reminder that never ends is a nag - so it asks for a week and then lets go.
  */
 export const REVIEW_PROMPT_DAYS = 7;
+
+/**
+ * The pending-reviews popup keeps asking until it is rated - but not for ever:
+ * after this many days a trade drops off the list.
+ */
+export const REVIEW_ASK_DAYS = 30;
+/** How often the pending-reviews popup comes back while something is still unrated. */
+export const REVIEW_ASK_EVERY_HOURS = 4;

@@ -6,6 +6,7 @@ import { formatDate, formatMoney } from '../format';
 import { haptic } from '../haptics';
 import { useSession } from '../session';
 import { ErrorNotice, Modal, Thumb } from './ui';
+import { askForReviewsNow } from './PendingReviewsPrompt';
 import '../styles/ArrivalPrompt.css';
 
 /**
@@ -218,7 +219,7 @@ export function ArrivalPrompt() {
               Thanks for confirming - it counts as a completed order on your record. Rate {parcel ? 'your forwarder' : 'the shop'} while it is fresh:
               your review is what the next buyer reads, and it counts toward your quests.
             </p>
-            <button type="button" className="btn btn--lg btn--block arrpop__yes" onClick={() => go(`${order}${sep}review=1`)}>
+            <button type="button" className="btn btn--lg btn--block arrpop__yes" onClick={() => { if (queue.length > 1) next(); else close(); askForReviewsNow(); }}>
               ⭐ Rate {parcel ? 'the forwarder' : 'the shop'}
             </button>
             <button type="button" className="btn btn--quiet btn--block" onClick={queue.length > 1 ? next : close}>
