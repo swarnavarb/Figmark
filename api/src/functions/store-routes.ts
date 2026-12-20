@@ -1,5 +1,6 @@
 import { isProActive } from '../../../shared/billing.js';
 import { randomUUID } from 'node:crypto';
+import { checkUsername, USERNAME_PROBLEMS } from '../../../shared/handles.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type {
   ArtistJob, ArtistOffering, ArtistProfile, ForwarderProfile, FreightLane, InsurancePlan, Lot, Order, OrderAddOn,
@@ -100,6 +101,8 @@ function storeCardOf(owner: User) {
 
 interface StoreBody {
   kind?: StoreKind;
+  /** The store's own username: chosen when applying, changed later from the console. */
+  username?: string;
   companyName?: string; tagline?: string; description?: string;
   logoUrl?: string | null; coverUrl?: string | null; accent?: string;
   address?: string; city?: string; country?: string; businessId?: string | null; since?: number | null;
@@ -263,6 +266,7 @@ function mergeStore(kind: StoreKind, account: User, input: StoreBody): Forwarder
   const name = text(input.companyName, 80) || existing?.companyName || account.displayName;
   const core: StoreCore = {
     companyName: name,
+    handle: existing?.handle ?? null,
     directorySlug: existing?.directorySlug ?? storeSlug(name, account.id),
     description: input.description === undefined ? (existing?.description ?? '') : text(input.description, 2000),
     contactEmail: input.contactEmail === undefined ? (existing?.contactEmail ?? account.email ?? '') : text(input.contactEmail, 120),
@@ -339,6 +343,38 @@ function setStore(account: User, kind: StoreKind, store: ForwarderProfile | Arti
 /* ── Applying ────────────────────────────────────────────────────────── */
 
 /**
+ * Claims the store's own username, as a shop claims its own: from the one
+ * namespace people and shops share, the new one held before the old one is
+ * let go, so a rename that hits a taken name loses nothing. Null when it is
+ * fine (or unchanged), otherwise the refusal to send.
+ */
+async function claimStoreHandle(repository: Repo, account: User, kind: StoreKind, store: StoreCore, raw: string | undefined, required: boolean) {
+  const wanted = (raw ?? '').trim().replace(/^@/, '').toLowerCase();
+  if (!wanted) {
+    if (!required || store.handle) return null;
+    // The form always offers one; a caller that sent none gets one from the name, free or numbered.
+    const base = store.companyName.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 24) || kind;
+    for (let n = 0; n < 20; n += 1) {
+      const pick = n === 0 ? base : `${base}${n + 1}`;
+      if (pick.length >= 3 && checkUsername(pick) === null && await repository.reserveHandle(pick, account.id, true, kind)) {
+        store.handle = pick;
+        return null;
+      }
+    }
+    return error(400, 'no_username', 'Pick a username for your store - it is how people find and message it.');
+  }
+  if (wanted === store.handle) return null;
+  const problem = checkUsername(wanted);
+  if (problem) return error(400, 'invalid_username', USERNAME_PROBLEMS[problem]);
+  if (!(await repository.reserveHandle(wanted, account.id, true, kind))) {
+    return error(409, 'username_taken', `@${wanted} is already taken.`);
+  }
+  if (store.handle) await repository.releaseHandle(store.handle);
+  store.handle = wanted;
+  return null;
+}
+
+/**
  * POST /api/me/services/apply - send a store for review, or send it back.
  *
  * Anyone can apply; nothing is listed or bookable until an operator approves
@@ -368,6 +404,8 @@ async function apply(request: HttpRequest, _context: InvocationContext) {
   const store = mergeStore(kind, account, input);
   const gaps = applicationGaps(kind, store, { applying: true });
   if (gaps.length > 0) return error(400, 'incomplete', `Still needed: ${gaps.join(', ')}.`);
+  const naming = await claimStoreHandle(repository, account, kind, store, input.username, true);
+  if (naming) return naming;
 
   const now = new Date().toISOString();
   store.status = 'pending';
@@ -430,7 +468,7 @@ function consoleView(owner: User, kind: StoreKind, viewerId: string) {
     ownerId: owner.id,
     ownerName: owner.displayName,
     /** The store's own chat voice, which the crew writes to customers in. */
-    handle: storeChatHandle(kind, store.directorySlug),
+    handle: storeChatHandle(kind, store),
     isOwner: owner.id === viewerId,
     rights: rightsIn(owner, kind, viewerId),
     status: statusOf(store),
@@ -468,6 +506,9 @@ async function saveStore(request: HttpRequest, _context: InvocationContext) {
     const gaps = applicationGaps(kind, store);
     if (gaps.length > 0) return error(400, 'incomplete', `A live store needs: ${gaps.join(', ')}.`);
   }
+  const naming = await claimStoreHandle(repository, owner, kind, store, input.username, false);
+  if (naming) return naming;
+  if (store.handle !== storeOf(owner, kind)?.handle) forgetPageStats(kind, owner.id);
   setStore(owner, kind, store);
   owner.updatedAt = new Date().toISOString();
   const saved = await repository.updateUser(owner);
@@ -498,9 +539,11 @@ async function storeTeam(request: HttpRequest, _context: InvocationContext) {
   } else {
     const identifier = text(input.identifier, 120).replace(/^@/, '');
     if (!identifier) return error(400, 'invalid_member', 'Name the person by @handle, email or phone.');
-    const member = (await repository.getUserByIdentifier(identifier))
-      ?? (await repository.getByHandle(identifier.toLowerCase()))?.user
-      ?? null;
+    const byHandle = await repository.getByHandle(identifier.toLowerCase());
+    if (!(await repository.getUserByIdentifier(identifier)) && byHandle?.isStore) {
+      return error(400, 'is_store', `@${identifier} is a store. Add the person behind it by their own username.`);
+    }
+    const member = (await repository.getUserByIdentifier(identifier)) ?? byHandle?.user ?? null;
     if (!member) return error(404, 'no_such_person', 'Nobody here goes by that.');
     if (member.id === owner.id) return error(400, 'is_owner', 'The owner already holds every right.');
     const rights = (input.rights ?? []).filter((right) => (STORE_RIGHTS as readonly string[]).includes(right));
@@ -731,7 +774,9 @@ function publicStore(owner: User, kind: StoreKind) {
     ownerId: owner.id,
     handle: owner.username ?? null,
     /** Who the Message button reaches: the store itself, answered by its crew. */
-    chatHandle: storeChatHandle(kind, store.directorySlug),
+    chatHandle: storeChatHandle(kind, store),
+    /** The username the store chose, shown as @handle; null before it picks one. */
+    username: store.handle ?? null,
     name: store.companyName,
     pro: isProActive(owner.pro),
     slug: store.directorySlug,

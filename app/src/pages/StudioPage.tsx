@@ -77,6 +77,7 @@ export function StudioPage({ data, following, followers, onFollow, error, onRelo
             Artist studio{store.city ? ` · ${[store.city, store.country].filter(Boolean).join(', ')}` : ''}
           </span>
           <h1>{store.name}{store.pro && <ProBadge size="md" />}</h1>
+          {store.username && <p className="atl-hero__tag">@{store.username}</p>}
           {store.tagline && <p className="atl-hero__tag">{store.tagline}</p>}
           <div className="atl-hero__chips">
             <StandingChips standing={stats.standing} followers={followers} />

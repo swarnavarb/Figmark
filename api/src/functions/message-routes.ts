@@ -134,7 +134,7 @@ export function serviceParty(owner: User, kind: StoreKind): MessageParty | null 
   const store = storeOf(owner, kind);
   if (!store) return null;
   return {
-    handle: storeChatHandle(kind, store.directorySlug),
+    handle: storeChatHandle(kind, store),
     userId: owner.id,
     isStore: true,
     displayName: store.companyName,
@@ -154,6 +154,12 @@ async function partyFor(username: string, repository: Repo): Promise<MessagePart
   }
   const found = await repository.getByHandle(username);
   if (!found) return null;
+  if (found.service) {
+    // A forwarder's or studio's own username: the store, answered by its crew.
+    const store = storeOf(found.user, found.service);
+    if (!store || found.user.suspended || !isLive(store)) return null;
+    return serviceParty(found.user, found.service);
+  }
   const { user, isStore } = found;
   return {
     handle: username.trim().toLowerCase(),
@@ -1096,6 +1102,12 @@ async function publicProfile(request: HttpRequest, _context: InvocationContext) 
 
   const found = await repository.getByHandle(handle);
   if (!found) return error(404, 'not_found', `Nobody holds @${handle}.`);
+  if (found.service) {
+    // A forwarder's or studio's username opens its store page.
+    const store = storeOf(found.user, found.service);
+    if (!store) return error(404, 'not_found', `Nobody holds @${handle}.`);
+    return json(200, { redirect: `/services/${found.service}/${store.directorySlug}` });
+  }
 
   const { user, isStore }: { user: User; isStore: boolean } = found;
   const side = isStore ? 'store' : 'person';

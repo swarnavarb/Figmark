@@ -797,6 +797,13 @@ export interface StoreMember {
  */
 export interface StoreCore {
   companyName: string;
+  /**
+   * The store's own username, from the same namespace as people and shops:
+   * its page is at /<handle> and it is messaged as @<handle>. Optional so a
+   * store opened before usernames still loads; it is then messaged by its
+   * slug (see `storeChatHandle`).
+   */
+  handle?: string | null;
   /** URL slug for the public store page. */
   directorySlug: string;
   description: string;

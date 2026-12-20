@@ -7,6 +7,7 @@ import {
   FREIGHT_MODES, FREIGHT_MODE_LABELS, STORE_ACCENTS, insuranceQuote, partId, type StoreKind,
 } from '@shared/service-stores';
 import type { StoreDraft } from '../api';
+import { checkUsername, USERNAME_PROBLEMS } from '@shared/handles';
 import { upiProblem } from '@shared/payments';
 import { formatMoney } from '../format';
 import { Icon } from './ui';
@@ -40,6 +41,41 @@ export interface SectionProps {
 
 /* ── The face of it ──────────────────────────────────────────────────── */
 
+/** A username worth offering for a store name: lowercase, no spaces, or nothing when the name gives none. */
+export function storeUsernameFrom(name: string | undefined): string {
+  const base = (name ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 24);
+  return base.length >= 3 && checkUsername(base) === null ? base : '';
+}
+
+/** The username to send: what was typed, else the one it has, else one offered from its name. */
+export function storeUsernameOf(draft: StoreDraft): string {
+  return draft.username ?? draft.handle ?? storeUsernameFrom(draft.companyName);
+}
+
+/**
+ * The store's own username, as a shop has one: its page is at /<username> and
+ * people message the store, not the person behind it, at @<username>.
+ */
+function UsernameField({ kind, draft, set }: SectionProps) {
+  const value = storeUsernameOf(draft);
+  const problem = value ? checkUsername(value) : null;
+  return (
+    <label className="field">
+      <span>Username</span>
+      <span className="sf-handle">
+        <span aria-hidden="true">@</span>
+        <input value={value} maxLength={30} autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-label="Store username"
+          onChange={(e) => set({ username: e.target.value.replace(/^@/, '').toLowerCase().replace(/\s+/g, '') })}
+          placeholder={kind === 'forwarder' ? 'lotusfreight' : 'inkwellstudio'} />
+      </span>
+      <span className={`field__hint${problem ? " sf-handle__bad" : ""}`}>
+        {problem ? USERNAME_PROBLEMS[problem]
+          : `People find ${kind === 'forwarder' ? 'your company' : 'your studio'} at /${value || 'username'} and message it as @${value || 'username'} — your team answers. You can change it later.`}
+      </span>
+    </label>
+  );
+}
+
 export function BasicsSection({ kind, draft, set, uploads }: SectionProps) {
   return (
     <div className="sf-grid">
@@ -50,6 +86,7 @@ export function BasicsSection({ kind, draft, set, uploads }: SectionProps) {
             onChange={(e) => set({ companyName: e.target.value })}
             placeholder={kind === 'forwarder' ? 'Lotus Freight' : 'Inkwell Figure Studio'} />
         </label>
+        <UsernameField kind={kind} draft={draft} set={set} />
         <label className="field">
           <span>Tagline</span>
           <input value={draft.tagline ?? ''} maxLength={120} onChange={(e) => set({ tagline: e.target.value })}
