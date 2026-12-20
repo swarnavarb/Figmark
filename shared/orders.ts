@@ -37,7 +37,13 @@ export const DEFAULT_AUTO_RELEASE_DAYS = 10;
 /** Days each "Not received yet" adds to the time an order stays open for the buyer's word. */
 export const NOT_RECEIVED_EXTRA_DAYS = 5;
 /** How many times the buyer can push the close back that way: after that, a dispute is how to go on. */
-export const NOT_RECEIVED_MAX = 3;
+export const NOT_RECEIVED_MAX = 2;
+/**
+ * Days after dispatch before the buyer is asked, again and again, whether it
+ * arrived: by notification every day and by the "Did it arrive?" popup.
+ * Orders and parcels alike.
+ */
+export const CONFIRM_PROMPT_AFTER_DAYS = 3;
 
 const DAY_MS = 86_400_000;
 
@@ -58,10 +64,11 @@ export function closesAt(
 ): string | null {
   if (order.receivedAt) return null;
   if (order.hold.state === 'held') return order.hold.autoReleaseAt ?? null;
-  if (order.status !== 'delivered' || !awaitingBuyerConfirm(order)) return null;
-  const delivered = order.checkpoints?.delivered ?? order.completedAt;
-  if (!delivered) return null;
-  return new Date(Date.parse(delivered) + (days + (order.closeExtraDays ?? 0)) * DAY_MS).toISOString();
+  // The clock starts at dispatch, as a held payment's does: the seller's "Delivered" does not move it.
+  if ((order.status !== 'shipped' && order.status !== 'delivered') || !awaitingBuyerConfirm(order)) return null;
+  const sent = order.checkpoints?.dispatched ?? order.checkpoints?.delivered ?? order.completedAt;
+  if (!sent) return null;
+  return new Date(Date.parse(sent) + (days + (order.closeExtraDays ?? 0)) * DAY_MS).toISOString();
 }
 
 /** Whole days left before `closesAt`, at least one while it has not passed. */

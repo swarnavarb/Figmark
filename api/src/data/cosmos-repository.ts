@@ -1823,7 +1823,7 @@ export class CosmosRepository implements Repository {
   async listOrdersAwaitingBuyerWord(): Promise<Order[]> {
     const { resources } = await this.container('orders')
       .items.query<Order>({
-        query: "SELECT * FROM c WHERE c.status = 'delivered' AND (NOT IS_DEFINED(c.receivedAt) OR IS_NULL(c.receivedAt))"
+        query: "SELECT * FROM c WHERE (c.status = 'shipped' OR c.status = 'delivered') AND (NOT IS_DEFINED(c.receivedAt) OR IS_NULL(c.receivedAt))"
           + " AND (c.hold.state = 'held' OR (c.hold.state = 'none' AND (NOT IS_DEFINED(c.trustCountedAt) OR IS_NULL(c.trustCountedAt))))",
       })
       .fetchAll();

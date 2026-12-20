@@ -1,3 +1,4 @@
+import { NOT_RECEIVED_EXTRA_DAYS, NOT_RECEIVED_MAX } from '@shared/orders';
 import { useToast } from './Feedback';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -6,7 +7,7 @@ import { COUNTRY_CHOICES, countryFlag } from '@shared/countries';
 import type { StoreKind } from '@shared/service-stores';
 import {
   ACTION_LABELS, BASIS_LABELS, CHANNEL_MAX_CHARS, addressComplete, addressLine, answerText, billFor, deliveryOf, emptyAddress, flowOf,
-  needsDelivery, statusLabel, PARCEL_AUTO_DELIVER_DAYS, PARCEL_REMIND_AFTER_DAYS,
+  needsDelivery, statusLabel, PARCEL_REMIND_AFTER_DAYS, parcelClosesAt,
   type AddressValue, type AnswerValue, type Answers, type ChannelMessage, type Dimensions, type Estimate, type ItemRow,
   type CustomQuote, type RequestAction, type RequestBill, type RequestPayment, type ServiceRequest, type Standing,
 } from '@shared/service-work';
@@ -719,6 +720,9 @@ export function RequestActions({ view, team, onChanged }: {
   };
 
   const simple = (['receive', 'start', 'deliver', 'complete', 'accept', 'confirm_payment', 'confirm_cover'] as const).filter((action) => actions.includes(action));
+  const closes = request.billing === 'arrival' ? parcelClosesAt(request) : null;
+  const closesWords = closes ? new Date(closes).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '';
+  const saidNot = request.notReceived?.length ?? 0;
   const [cStars, setCStars] = useState(0);
   const [cReview, setCReview] = useState('');
 
@@ -831,6 +835,14 @@ export function RequestActions({ view, team, onChanged }: {
         ) : null;
       })}
       {viewShot && <Lightbox photos={[viewShot]} start={0} plain onClose={() => setViewShot(null)} />}
+      {side === 'customer' && request.billing === 'arrival' && request.status === 'shipped' && closes && (
+        <p className="faint svk-acts__wide">
+          {request.storeDeliveredAt ? `${request.storeName} says it was delivered. ` : ''}
+          Got it? Tap “{words.complete}” and it closes now. Not yet? Tap “{words.not_received}” and it stays open {NOT_RECEIVED_EXTRA_DAYS} more days
+          {saidNot < NOT_RECEIVED_MAX ? ` (${NOT_RECEIVED_MAX - saidNot} ${NOT_RECEIVED_MAX - saidNot === 1 ? 'time' : 'times'} left)` : ''}. Otherwise it counts as delivered on {closesWords}.
+          {saidNot >= NOT_RECEIVED_MAX && ' You have used both extensions — if it still has not come, raise a dispute below.'}
+        </p>
+      )}
       {simple.length > 0 && (
         <div className="row svk-acts__row">
           {simple.map((action) => (
@@ -838,6 +850,11 @@ export function RequestActions({ view, team, onChanged }: {
               {action === 'confirm_payment' && <Icon name="check" size={14} />} {words[action]}
             </button>
           ))}
+          {actions.includes('not_received') && (
+            <button type="button" className="btn btn--danger" disabled={busy} onClick={() => void act('not_received')}>
+              <Icon name="close" size={14} /> {words.not_received}
+            </button>
+          )}
           {(['reject_payment', 'reject_cover'] as const).filter((action) => actions.includes(action)).map((action) => (
             <button key={action} type="button" className="btn btn--danger" disabled={busy} aria-expanded={rejecting === action}
               onClick={() => { setRejectNote(''); setRejecting(rejecting === action ? null : action); }}>
@@ -886,8 +903,8 @@ export function RequestActions({ view, team, onChanged }: {
       )}
       {side === 'store' && request.billing === 'arrival' && request.status === 'shipped' && request.tracking && (
         <p className="faint svk-acts__wide">
-          Waiting for {request.customerName} to tap “I got it”. They are reminded daily from day {PARCEL_REMIND_AFTER_DAYS}, and it counts as delivered on{' '}
-          {new Date(Date.parse(request.tracking.at) + PARCEL_AUTO_DELIVER_DAYS * 86_400_000).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} if nobody raises a problem.
+          {request.storeDeliveredAt ? 'You marked it delivered — we asked ' : 'Waiting for '}{request.customerName} to tap “{words.complete}”. They are reminded daily from day {PARCEL_REMIND_AFTER_DAYS} after dispatch, and it counts as delivered on {closesWords} if nobody raises a problem.
+          {saidNot > 0 && ` They said it has not arrived ${saidNot === 1 ? 'once' : `${saidNot} times`}, so it stays open ${saidNot * NOT_RECEIVED_EXTRA_DAYS} days longer.`}
         </p>
       )}
       {error && <ErrorNotice message={error} />}
@@ -899,11 +916,11 @@ export function RequestActions({ view, team, onChanged }: {
 /**
  * "Raise a dispute" on a parcel, from either side and at any stage: the
  * category its stage points to is already picked (a wrong bill once billed,
- * "never arrived" once dispatched), and the customer's 7-day auto-delivery
+ * "never arrived" once dispatched), and the customer's 10-day auto-close
  * waits while it is open.
  */
 function ParcelDispute({ request, side }: { request: ServiceRequest; side: 'store' | 'customer' }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('dispute') === '1');
   if (request.status === 'cancelled' || request.status === 'declined') return null;
   const againstId = side === 'customer' ? request.ownerId : request.customerId;
   if (!againstId) return null;

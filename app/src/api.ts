@@ -1011,7 +1011,8 @@ export interface PublicReview {
 
 /** What a person still owes a review on, and which deliveries they have yet to confirm arrived. */
 export interface PendingReviews {
-  pending: { orderId: string; itemName: string; photoUrl: string | null; side: 'buyer' | 'seller'; completedAt: string }[];
+  /** `link` is set for a parcel with a forwarder, whose page is not an order's. */
+  pending: { orderId: string; itemName: string; photoUrl: string | null; side: 'buyer' | 'seller'; completedAt: string; link?: string }[];
   /** Delivered and waiting on the buyer's word: received, not yet, or a dispute. */
   toConfirm: {
     orderId: string;
@@ -1023,6 +1024,11 @@ export interface PendingReviews {
     closesAt?: string | null;
     canNotReceive?: boolean;
     notReceivedCount?: number;
+    /** A parcel: answered on its own page, with the parcel's own actions. */
+    parcel?: { kind: 'forwarder' | 'artist'; ownerId: string; id: string };
+    link?: string;
+    /** The forwarder marked it delivered and is waiting on this answer. */
+    storeSaysDelivered?: boolean;
   }[];
   /** How many days after an order completes the app keeps asking. */
   days: number;
