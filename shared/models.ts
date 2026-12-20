@@ -1,4 +1,5 @@
 import type { ShopBan } from './shop-bans.js';
+import type { ServiceGrowthState } from './service-growth.js';
 import type { ShopOrderStatus } from './shop-status.js';
 import type { StoredBoardScore } from './boards.js';
 import type { CancelFlag, FeeTerms, ProState } from './billing.js';
@@ -684,6 +685,11 @@ export interface SellerProfile {
   levelCache?: number;
   /** Growth quests and the bump points they earned. Absent until the shop first plays. */
   growth?: StoreGrowthState;
+  /**
+   * Whether the shop's crew may open the shop coach too. Off by default: the
+   * coach reads the whole business, so it is the owner's until they share it.
+   */
+  coachCrew?: boolean;
   /** Open, paused or stopped for orders (shared/shop-status.ts). Absent means open. */
   orderStatus?: ShopOrderStatus | null;
   /** The shop coach's Prime windows, earned with followers (shared/prime.ts). */
@@ -858,6 +864,12 @@ export interface StoreCore {
    * that they filled it in, so the request is tracked all the same.
    */
   formUrl?: string | null;
+  /** The store's quest board: which quests it collected, and when. */
+  growth?: ServiceGrowthState | null;
+  /** Coach tips somebody on the team pressed, for the "act on a tip" quest. */
+  coachTips?: number;
+  /** Whether the team may open the coach too; the owner always can. */
+  coachCrew?: boolean;
 }
 
 /** An extra a customer can add to an order: "Door-to-door delivery ₹150". */

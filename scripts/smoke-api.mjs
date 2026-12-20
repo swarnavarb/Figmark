@@ -3572,10 +3572,18 @@ console.log('\ntwo-sided reviews');
 
 await check('a review needs a completed order, not an opinion', async () => {
   const early = await reviewOrder(req({
-    headers: auth, params: { id: 'ord_1001' }, body: { rating: 1, body: 'Slow.' },
+    headers: auth, params: { id: 'ord_1001' }, body: { rating: 1, body: 'Slow to ship and no updates for weeks.' },
   }), ctx);
   assert.equal(early.status, 409);
   assert.equal(early.jsonBody.error, 'not_reviewable');
+});
+
+await check('a review needs real words, not stars alone or keyboard noise', async () => {
+  for (const words of ['', 'good', 'asdf asdf asdf jkl', 'good good good good good', '!!!!!!!!!!!!!!!!!!!!!!!!', 'test test testing test review']) {
+    const sent = await reviewOrder(req({ headers: auth, params: { id: 'ord_1004' }, body: { rating: 5, body: words } }), ctx);
+    assert.equal(sent.status, 400, JSON.stringify(words));
+    assert.equal(sent.jsonBody.error, 'invalid_review');
+  }
 });
 
 await check('a rating outside one to five is refused', async () => {
@@ -3610,7 +3618,7 @@ await check('a review is public the moment it is written', async () => {
 
 await check('reviewing twice is refused', async () => {
   const again = await reviewOrder(req({
-    headers: auth, params: { id: 'ord_1004' }, body: { rating: 1, body: 'Changed my mind.' },
+    headers: auth, params: { id: 'ord_1004' }, body: { rating: 1, body: 'Changed my mind about the packing here.' },
   }), ctx);
   assert.equal(again.status, 409);
 });
@@ -3634,13 +3642,13 @@ await check('a review carries up to six of our own uploaded photos, and they sho
   const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=';
   const mine = (await upload(req({ headers: auth, body: { dataUrl: pixel } }), ctx)).jsonBody;
   const put = (photoUrls) => reviewOrder(req({ method: 'PUT',
-    headers: auth, params: { id: 'ord_1004' }, body: { rating: 5, body: 'With photos.', photoUrls },
+    headers: auth, params: { id: 'ord_1004' }, body: { rating: 5, body: 'Arrived safely, here are the photos.', photoUrls },
   }), ctx);
   assert.equal((await put(Array(7).fill(mine.url))).status, 400, 'seven is one too many');
   assert.equal((await put(['https://tracker.example/pixel.gif'])).status, 400, 'only photos uploaded here');
   assert.equal((await put([mine.url, mine.url])).status, 200);
   // Left out on the next edit, the photos stay.
-  await reviewOrder(req({ method: 'PUT', headers: auth, params: { id: 'ord_1004' }, body: { rating: 5, body: 'Still with photos.' } }), ctx);
+  await reviewOrder(req({ method: 'PUT', headers: auth, params: { id: 'ord_1004' }, body: { rating: 5, body: 'Still happy with it, photos kept.' } }), ctx);
   const state = (await orderState(req({ headers: auth, params: { id: 'ord_1004' } }), ctx)).jsonBody;
   assert.deepEqual(state.myReview.photoUrls, [mine.url, mine.url]);
   const about = (await reviewsAbout(req({ params: { id: state.myReview.subjectId } }), ctx)).jsonBody;
@@ -4045,7 +4053,7 @@ await check('a rating with nothing said is refused', async () => {
 await check('a page review takes at most six photos, all uploaded here', async () => {
   for (const photoUrls of [Array(7).fill('/api/photos/a.jpg'), ['https://tracker.example/pixel.gif'], 'not a list']) {
     const bad = await writePageReview(req({
-      headers: visitorAuth, params: { id: 'usr_kaiju' }, body: { rating: 5, body: 'Nice shop', photoUrls },
+      headers: visitorAuth, params: { id: 'usr_kaiju' }, body: { rating: 5, body: 'Nice shop with quick and friendly replies', photoUrls },
     }), ctx);
     assert.equal(bad.status, 400, JSON.stringify(photoUrls));
   }
@@ -4053,7 +4061,7 @@ await check('a page review takes at most six photos, all uploaded here', async (
 
 await check('nobody reviews their own page', async () => {
   const self = await writePageReview(req({
-    headers: auth, params: { id: 'usr_demo' }, body: { rating: 5, body: 'I am wonderful' },
+    headers: auth, params: { id: 'usr_demo' }, body: { rating: 5, body: 'I am wonderful and always ship on time' },
   }), ctx);
   assert.equal(self.status, 400);
   assert.equal(self.jsonBody.error, 'self_review');
@@ -4070,7 +4078,7 @@ await check('anybody can leave one without having bought anything', async () => 
 
 await check('writing again replaces it rather than stacking another on', async () => {
   const again = await writePageReview(req({
-    headers: visitorAuth, params: { id: 'usr_kaiju' }, body: { rating: 5, body: 'Better than I said.' },
+    headers: visitorAuth, params: { id: 'usr_kaiju' }, body: { rating: 5, body: 'Better than I said, really careful packing.' },
   }), ctx);
   assert.equal(again.status, 200);
 
@@ -7126,7 +7134,7 @@ await check('the buyer cannot turn down their own order, and neither side can on
 
   // The buyer is a party to it, but rejecting is the seller's word.
   const wrongSide = await rejectOrder(req({
-    headers: buyer.headers, params: { id: orderId }, body: { reason: 'Changed my mind.' },
+    headers: buyer.headers, params: { id: orderId }, body: { reason: 'Changed my mind about the packing here.' },
   }), ctx);
   assert.equal(wrongSide.status, 409);
 
@@ -9895,7 +9903,7 @@ await check('a delivered order still owed money stays open until paid, or the se
   assert.ok(!seller.actions.includes('review'), 'not finished while owed for');
   const buyerSide = (await orderState(req({ headers: buyer.headers, params: { id: orderId } }), ctx)).jsonBody;
   assert.ok(buyerSide.actions.includes('pay'), 'the buyer can still pay what is owed');
-  const early = await reviewOrder(req({ headers: buyer.headers, params: { id: orderId }, body: { rating: 5, body: 'Lovely.' } }), ctx);
+  const early = await reviewOrder(req({ headers: buyer.headers, params: { id: orderId }, body: { rating: 5, body: 'Lovely figure, packed with lots of care.' } }), ctx);
   assert.equal(early.status, 409);
 
   assert.equal((await closeOrder(req({ headers: buyer.headers, params: { id: orderId }, body: { reason: 'Not mine to close' } }), ctx)).status, 409,
@@ -14449,16 +14457,17 @@ await check('a forwarder\'s lot: parcels ride together, arrive, are received and
 
   // Ratings both ways, the store\'s hidden from the customer until they have rated back.
   assert.equal((await act(one, lotusTeam, { action: 'review_customer', stars: 0 })).status, 400);
-  const theirs = await act(one, lotusTeam, { action: 'review_customer', stars: 4, text: 'Easy to deal with' });
+  const theirs = await act(one, lotusTeam, { action: 'review_customer', stars: 4, text: 'Easy to deal with and paid on time' });
   assert.equal(theirs.status, 200, JSON.stringify(theirs.jsonBody));
   assert.equal(theirs.jsonBody.actions.includes('review_customer'), false);
-  assert.equal((await act(one, lotusTeam, { action: 'review_customer', stars: 5 })).status, 409, 'once');
-  const view = (await actOnServiceRequest(req({ headers: buyer.headers, params: { ...storeParams, id: one }, body: { action: 'review', stars: 5, text: 'Fast' } }), ctx)).jsonBody;
+  assert.equal((await act(one, lotusTeam, { action: 'review_customer', stars: 5, text: 'Paid quickly and replied to every message' })).status, 409, 'once');
+  const view = (await actOnServiceRequest(req({ headers: buyer.headers, params: { ...storeParams, id: one }, body: { action: 'review', stars: 5, text: 'Fast shipping and clear updates throughout' } }), ctx)).jsonBody;
   assert.equal(view.request.review.stars, 5);
   assert.equal(view.request.customerReview?.stars, 4, 'visible once they have rated back');
-  assert.equal((await act(two, buyer.headers, { action: 'review', stars: 3 })).status, 200);
-  await act(two, lotusTeam, { action: 'review_customer', stars: 5 });
-  assert.equal((await act(two, buyer.headers, { action: 'review', stars: 3 })).status, 409, 'rated once');
+  assert.equal((await act(two, buyer.headers, { action: 'review', stars: 3 })).status, 400, 'words are required');
+  assert.equal((await act(two, buyer.headers, { action: 'review', stars: 3, text: 'Took longer than quoted but arrived fine' })).status, 200);
+  await act(two, lotusTeam, { action: 'review_customer', stars: 5, text: 'Clear instructions and paid on time' });
+  assert.equal((await act(two, buyer.headers, { action: 'review', stars: 3, text: 'Took longer than quoted but arrived fine' })).status, 409, 'rated once');
 
   // On the store page: ratings from these jobs are verified and say only how much was ordered.
   forgetPageStats('forwarder', 'usr_fwd_lotus');
@@ -14477,7 +14486,7 @@ await check('anyone may rate a forwarder\'s page directly, once, and the team ma
   const at = { kind: 'forwarder', ownerId: 'usr_fwd_lotus' };
   assert.equal((await rateStore(req({ headers: visitor.headers, params: at, body: { stars: 6, text: 'Great' } }), ctx)).status, 400);
   assert.equal((await rateStore(req({ headers: visitor.headers, params: at, body: { stars: 4, text: 'ok' } }), ctx)).status, 400, 'a few words');
-  assert.equal((await rateStore(req({ headers: lotusTeam, params: at, body: { stars: 5, text: 'We are great' } }), ctx)).status, 400, 'not your own');
+  assert.equal((await rateStore(req({ headers: lotusTeam, params: at, body: { stars: 5, text: 'We are great at shipping parcels fast' } }), ctx)).status, 400, 'not your own');
   assert.equal((await rateStore(req({ headers: visitor.headers, params: at, body: { stars: 4, text: 'Answered every question quickly' } }), ctx)).status, 201);
   const again = await rateStore(req({ headers: visitor.headers, params: at, body: { stars: 5, text: 'Answered every question quickly, twice' } }), ctx);
   assert.equal(again.status, 200);
@@ -16245,7 +16254,7 @@ await check('pending reviews: a completed order is asked for on both sides until
   const sellerSees = (await pendingReviews(req({ headers: auth }), ctx)).jsonBody;
   assert.ok(sellerSees.pending.some((row) => row.orderId === placed.id && row.side === 'seller'), 'the shop is asked to review the buyer too');
 
-  const reviewed = await reviewOrder(req({ headers: buyer.headers, params: { id: placed.id }, body: { rating: 5, body: 'Great.' } }), ctx);
+  const reviewed = await reviewOrder(req({ headers: buyer.headers, params: { id: placed.id }, body: { rating: 5, body: 'Great seller, fast and well packed.' } }), ctx);
   assert.equal(reviewed.status, 201, JSON.stringify(reviewed.jsonBody));
   assert.equal(reviewed.jsonBody.review.item.name, 'Review prompt figure', 'the review keeps the item it was about');
   assert.equal((await pendingReviews(req({ headers: buyer.headers }), ctx)).jsonBody.pending.length, 0, 'asked no more once reviewed');

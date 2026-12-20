@@ -1,4 +1,5 @@
 import { releasePieces } from '../../../shared/pieces.js';
+import { reviewTextProblem, cleanReviewText } from '../../../shared/review-text.js';
 import { shopRefusal } from '../../../shared/shop-status.js';
 import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
@@ -579,8 +580,9 @@ async function review(request: HttpRequest, _context: InvocationContext) {
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
     return error(400, 'invalid_review', 'A rating is a whole number from 1 to 5.');
   }
-  const text = (body.body ?? '').trim();
-  if (text.length > 2000) return error(400, 'invalid_review', 'Keep a review under 2000 characters.');
+  const wrong = reviewTextProblem(body.body);
+  if (wrong) return error(400, 'invalid_review', wrong);
+  const text = cleanReviewText(body.body);
   const photoUrls = await ownPhotos(body.photoUrls, REVIEW_PHOTO_MAX);
   if (!photoUrls) return error(400, 'invalid_review', `Up to ${REVIEW_PHOTO_MAX} photos, uploaded here.`);
 
@@ -655,8 +657,9 @@ async function editReview(request: HttpRequest, _context: InvocationContext) {
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
     return error(400, 'invalid_review', 'A rating is a whole number from 1 to 5.');
   }
-  const text = (body.body ?? '').trim();
-  if (text.length > 2000) return error(400, 'invalid_review', 'Keep a review under 2000 characters.');
+  const wrong = reviewTextProblem(body.body);
+  if (wrong) return error(400, 'invalid_review', wrong);
+  const text = cleanReviewText(body.body);
   // Left out, the photos stay as they were; sent, they are the new set.
   const photoUrls = body.photoUrls === undefined ? undefined : await ownPhotos(body.photoUrls, REVIEW_PHOTO_MAX);
   if (photoUrls === null) return error(400, 'invalid_review', `Up to ${REVIEW_PHOTO_MAX} photos, uploaded here.`);

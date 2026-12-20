@@ -25,6 +25,8 @@ export interface StoreAccess {
   permissions: StorePermission[];
   /** How many follow the shop, where the list of one's stores says (GET /api/me/stores). */
   followers?: number;
+  /** Whether the owner lets the crew open the shop coach. The owner always can. */
+  coachCrew?: boolean;
 }
 
 /**
@@ -74,6 +76,7 @@ export function accessFor(
     isOwner: owner.id === viewerId,
     handle: owner.sellerProfile?.username ?? null,
     permissions,
+    coachCrew: owner.sellerProfile?.coachCrew === true,
   };
 }
 

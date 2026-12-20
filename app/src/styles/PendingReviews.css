@@ -19,4 +19,7 @@
 .pendrev__stars button.is-on { color: var(--warn); }
 .pendrev__more { color: var(--accent-text); font-size: var(--t-xs); text-decoration: none; }
 .pendrev__error { margin: 0; color: var(--danger-text); font-size: var(--t-xs); }
+.pendrev__words { display: grid; gap: 4px; }
+.pendrev__words textarea { width: 100%; resize: vertical; min-height: 56px; font: inherit; font-size: var(--t-sm); }
+.pendrev__hint { color: var(--danger-text); font-size: var(--t-xs); }
 .pendrev__acts { display: flex; justify-content: flex-end; gap: var(--s2); }

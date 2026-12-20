@@ -457,12 +457,34 @@ export async function bringUpToDate(repository: Repo, dispute: Dispute, now = ne
 
 type Tally = 'disputesLost' | 'disputesWon' | 'disputesSettled';
 
-/** Which of a person's two records a dispute counts on: the side of the trade they were on, or their shop if they have one. */
-async function bump(repository: Repo, userId: string | null, field: Tally, order: Order | null): Promise<void> {
+/**
+ * Which record a dispute counts on: a parcel dispute on the forwarder's or
+ * studio's own store when it is the store's side; otherwise the side of the
+ * trade they were on, or their shop if they have one.
+ */
+async function bump(repository: Repo, userId: string | null, field: Tally, order: Order | null, dispute?: Dispute): Promise<void> {
   if (!userId) return;
+  const subject = dispute?.subjectRef;
+  if (subject?.type === 'parcel') {
+    const [kind, ownerId] = subject.parentId.split(':');
+    if (kind === 'forwarder' || kind === 'artist') {
+      const owner = ownerId ? await repository.getUserById(ownerId) : null;
+      const store = owner ? (kind === 'forwarder' ? owner.forwarderProfile : owner.artistProfile) : null;
+      // The store's side is its owner or anybody on its team who raised it for the store.
+      const onStore = owner && store && (userId === owner.id || (store.team ?? []).some((member) => member.userId === userId));
+      if (owner && store && onStore) {
+        store.trust = store.trust ?? { score: 0, completedTransactions: 0, disputesLost: 0, computedAt: null };
+        store.trust[field] = (store.trust[field] ?? 0) + 1;
+        store.trust.computedAt = new Date().toISOString();
+        owner.updatedAt = store.trust.computedAt;
+        await repository.updateUser(owner);
+        return;
+      }
+    }
+  }
   const person = await repository.getUserById(userId);
   if (!person) return;
-  const asSeller = order ? order.sellerId === userId : Boolean(person.sellerProfile);
+  const asSeller = order ? order.sellerId === userId : subject?.type === 'parcel' ? false : Boolean(person.sellerProfile);
   const signals = asSeller ? person.sellerTrust : person.buyerTrust;
   signals[field] = (signals[field] ?? 0) + 1;
   person.updatedAt = new Date().toISOString();
@@ -518,12 +540,12 @@ export async function finalizeDecided(repository: Repo, dispute: Dispute): Promi
   // ever made final once, however many readers arrive at the same moment.
   const saved = await commit(repository, dispute);
   await releaseOrderFromDispute(repository, saved, order);
-  await bump(repository, loserId, 'disputesLost', order);
+  await bump(repository, loserId, 'disputesLost', order, dispute);
   // A win counts on a profile only if the other side took part. Otherwise a
   // second account that never answers would be a way to buy a record of wins.
   const contested = [dispute.raisedBy, dispute.againstUserId].every((party) =>
     dispute.messages.some((entry) => entry.authorId === party));
-  if (contested) await bump(repository, winnerId, 'disputesWon', order);
+  if (contested) await bump(repository, winnerId, 'disputesWon', order, dispute);
 
   const finalRound = roundsOf(dispute).find((round) => round.n === standing.finalRound)!;
   // Taking the disputed content down is the manager's own call, carried out
@@ -681,8 +703,8 @@ export async function releaseOrderFromDispute(repository: Repo, dispute: Dispute
 
 /** The settlement both parties agreed: nobody won, nobody lost, and both records say so. */
 export async function recordSettled(repository: Repo, dispute: Dispute, order: Order | null): Promise<void> {
-  await bump(repository, dispute.raisedBy, 'disputesSettled', order);
-  await bump(repository, dispute.againstUserId, 'disputesSettled', order);
+  await bump(repository, dispute.raisedBy, 'disputesSettled', order, dispute);
+  await bump(repository, dispute.againstUserId, 'disputesSettled', order, dispute);
 }
 
 /* ── The disputed review, comment or post ───────────────────────────────── */

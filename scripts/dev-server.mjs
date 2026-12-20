@@ -146,6 +146,9 @@ const {
   askQuoteRoute, myQuotesRoute, storeQuotesRoute, quoteRoute, quoteActRoute, sendQuoteRoute,
 } = await import(new URL('service-work-routes.js', apiRoot));
 const {
+  serviceQuestsRoute, serviceClaimRoute, serviceCoachRoute, serviceTipRoute, businessesRoute, crewCoachRoute,
+} = await import(new URL('service-growth-routes.js', apiRoot));
+const {
   creditRoute, pageReviewsRoute, writePageReviewRoute, tradeReviewsRoute,
   saveReversalDetailsRoute, reversalDetailsRoute, saveProfileRoute,
 } = await import(new URL('profile-routes.js', apiRoot));
@@ -617,6 +620,12 @@ const routes = [
   ['POST', '/api/service-stores/:kind/:ownerId/save', saveStoreRoute],
   ['POST', '/api/service-stores/:kind/:ownerId/team', storeTeamRoute],
   ['GET', '/api/service-stores/:kind/:ownerId/work', storeWorkRoute],
+  ['GET', '/api/service-stores/:kind/:ownerId/quests', serviceQuestsRoute],
+  ['POST', '/api/service-stores/:kind/:ownerId/quests/claim', serviceClaimRoute],
+  ['GET', '/api/service-stores/:kind/:ownerId/coach', serviceCoachRoute],
+  ['POST', '/api/service-stores/:kind/:ownerId/coach/tip', serviceTipRoute],
+  ['GET', '/api/me/businesses', businessesRoute],
+  ['POST', '/api/me/coach/crew', crewCoachRoute],
   ['POST', '/api/ops/demo-stores', opsDemoStoresRoute],
   ['GET', '/api/service-store/:kind/:slug', storePageRoute],
   ['POST', '/api/service-store/:kind/:ownerId/requests', submitRequestRoute],

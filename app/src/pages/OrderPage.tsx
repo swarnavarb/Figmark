@@ -1,4 +1,5 @@
 import { CreditChip } from '../components/Billing';
+import { ReviewWords, reviewWordsOk } from '../components/ReviewWords';
 import { REVIEWED_EVENT } from '../components/PendingReviewsPrompt';
 import { DenyChoice, defaultDenyOutcome, lastDenyChance, type DenyOutcome } from '../components/DenyChoice';
 import { SkelBlock } from '../components/PageSkeletons';
@@ -2627,13 +2628,16 @@ function ReviewPanel({ state, onDone }: { state: OrderState; onDone: () => Promi
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [thanked, setThanked] = useState(false);
+  const [tried, setTried] = useState(false);
 
   const other = state.side === 'buyer' ? 'the seller' : 'the buyer';
   const showForm = !mine || editing;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    setTried(true);
     if (rating === 0) { setError('Pick a rating from 1 to 5 stars.'); return; }
+    if (!reviewWordsOk(body)) return;
     setBusy(true);
     setError(null);
     try {
@@ -2690,21 +2694,16 @@ function ReviewPanel({ state, onDone }: { state: OrderState; onDone: () => Promi
             </div>
             {rating === 0 && <span className="field__hint">Tap a star to rate.</span>}
           </label>
-          <label className="field">
-            <span>Anything worth saying?</span>
-            <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={3}
-              placeholder={`How ${other} handled it. Optional.`} />
-            <span className="field__hint">
-              Visible right away, and you can change the rating or the words whenever you like.
-            </span>
-          </label>
+          <ReviewWords value={body} onChange={setBody} label="What would you tell the next person?" forceHint={tried}
+            placeholder={state.side === 'buyer' ? 'What arrived, how it was packed, how the shop kept you posted…' : 'Did they pay on time, reply quickly, collect without fuss…'}
+            hint="Visible right away, and you can change the rating or the words whenever you like." />
           <div className="field">
             <span>Photos <small className="faint">· optional, up to {REVIEW_PHOTO_MAX}</small></span>
             <ReviewPhotoPicker value={photos} onChange={setPhotos} disabled={busy} />
           </div>
           {error && <ErrorNotice message={error} />}
           <div className="row">
-            <button type="submit" className="btn" disabled={busy || rating === 0}>
+            <button type="submit" className="btn" disabled={busy || rating === 0 || !reviewWordsOk(body)}>
               {busy ? 'Saving…' : mine ? 'Save changes' : 'Post review'}
             </button>
             {mine && (

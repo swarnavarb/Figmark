@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { ServiceRecordCard } from '../components/ServiceRecord';
 import { Link, useNavigate } from 'react-router-dom';
 import { PIECE_SHELVES, PIECE_STATE_LABELS, fromPriceMinor, type PublicPiece } from '@shared/service-work';
 import { ApiRequestError, api, type StorePageView } from '../api';
@@ -80,7 +81,7 @@ export function StudioPage({ data, following, followers, onFollow, error, onRelo
           {store.username && <p className="atl-hero__tag">@{store.username}</p>}
           {store.tagline && <p className="atl-hero__tag">{store.tagline}</p>}
           <div className="atl-hero__chips">
-            <StandingChips standing={stats.standing} followers={followers} />
+            <StandingChips standing={stats.standing} followers={followers} record={stats.record} />
             {store.registered && <span className="sp-chip sp-chip--ok"><Icon name="check" size={12} /> Registered</span>}
             {store.since && <span className="sp-chip">Since {store.since}</span>}
             {store.status && store.status !== 'approved' && <StatusPill status={store.status} />}
@@ -188,6 +189,7 @@ export function StudioPage({ data, following, followers, onFollow, error, onRelo
         </div>
 
         <aside className="atl-about">
+          <ServiceRecordCard kind="artist" name={store.name} record={stats.record} level={stats.level} honours={stats.honours} />
           <h3>About the studio</h3>
           <p>{store.about}</p>
           {store.specialties.length > 0 && <div className="sp-tags">{store.specialties.map((tag) => <span key={tag} className="sp-chip">{tag}</span>)}</div>}
