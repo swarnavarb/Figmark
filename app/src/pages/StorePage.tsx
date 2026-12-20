@@ -12,6 +12,7 @@ import { PortfolioGrid, StatusPill, StoreCover, StoreMark, accentStyle } from '.
 import { QuoteAskSheet, StandingChips, Stars, StoreChannel } from '../components/ServiceWorkKit';
 import { PageLoading } from '../components/Feedback';
 import { loaders } from '../pageLoaders';
+import { StudioPage } from './StudioPage';
 import '../styles/StorePage.css';
 
 /**
@@ -74,6 +75,11 @@ export function StorePage() {
       setFollowers((count) => count + (next ? -1 : 1));
       setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
     }
+  }
+
+  // A studio is a gallery on one page; a forwarder keeps its tabs.
+  if (store.kind === 'artist') {
+    return <StudioPage data={data} following={following} followers={followers} onFollow={() => void toggleFollow()} error={error} />;
   }
 
   const tabs: { id: Tab; label: string; count?: number }[] = [

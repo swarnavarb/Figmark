@@ -37,3 +37,9 @@
 .srq-lot { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--sk, var(--border)); border-radius: var(--r-lg); background: var(--sk-soft, var(--surface)); font-size: var(--t-sm); }
 .srq-lot__top { display: flex; align-items: center; gap: 8px; }
 .srq-lot__stage { justify-self: start; padding: 3px 10px; border-radius: var(--r-pill); background: var(--sk, var(--accent)); color: var(--surface); font-size: var(--t-xs); font-weight: var(--w-semi); }
+
+/* An artwork's request leads with the piece. */
+.srq-head--art { grid-template-columns: 1fr; }
+@media (min-width: 720px) { .srq-head--art { grid-template-columns: 180px minmax(0, 1fr); column-gap: 22px; } .srq-head--art > :not(.srq-art) { grid-column: 2; } .srq-head--art .srq-art { grid-row: 1 / span 4; } }
+.srq-art { position: relative; display: block; width: 100%; max-width: 220px; aspect-ratio: 4 / 5; overflow: hidden; border-radius: var(--r-lg); background: var(--surface-2); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.4); }
+.srq-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
