@@ -1,7 +1,7 @@
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { WHATSAPP_UPDATES_CONSENT, type Notification, type NotificationPrefs } from '../../../shared/models.js';
 import {
-  currentNoticeBody, reviewKindOf, categoryOf, isCategory, NOTIFICATION_CATEGORIES, type NotificationCategory,
+  currentNoticeBody, noticeIdentity, type NoticeContext, categoryOf, isCategory, NOTIFICATION_CATEGORIES, type NotificationCategory,
 } from '../../../shared/notifications.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
@@ -78,7 +78,7 @@ function rowCategory(row: Notification) {
   return isSaleBadgeNews(row) ? 'orders' as const : categoryOf(row.kind);
 }
 
-function wire(row: Notification) {
+function wire(row: Notification, ctx: NoticeContext) {
   return {
     id: row.id,
     kind: row.kind,
@@ -86,8 +86,8 @@ function wire(row: Notification) {
     title: row.title,
     body: currentNoticeBody(row.body),
     link: row.link,
-    /** The kind of review it reports, for the mark beside its time; null for any other notice. */
-    reviewKind: reviewKindOf(row),
+    /** Which of the person's identities it is for - profile, shop, forwarder or artist - for the mark beside its time. */
+    identity: noticeIdentity(row, ctx),
     read: row.readAt !== null,
     count: row.count ?? 1,
     /** What it is about, when it stands for a run of events: one row per group. */
@@ -139,6 +139,37 @@ function changedSince(seen: BellVersion, stamp: { count: number; lastWriteAt: nu
  * `{ unchanged: true }` from one small read when nothing has been written
  * since - which is what most polls find - instead of filling a page again.
  */
+/**
+ * What a page of notices needs to say whose each one is: the person's handles,
+ * and for each order or dispute it links to, whether they sold or bought.
+ */
+async function noticeContext(repository: Awaited<ReturnType<typeof getRepository>>, userId: string, page: Notification[]): Promise<NoticeContext> {
+  const idAfter = (prefix: string) => [...new Set(page
+    .map((row) => row.link.split('?')[0]!)
+    .filter((path) => path.startsWith(prefix))
+    .map((path) => { try { return decodeURIComponent(path.slice(prefix.length).split('/')[0]!); } catch { return ''; } })
+    .filter(Boolean))];
+  const sideIn = (order: { buyerId: string; sellerId: string } | null) =>
+    order?.sellerId === userId ? 'seller' as const : order?.buyerId === userId ? 'buyer' as const : null;
+  const [person, orders, disputes] = await Promise.all([
+    repository.getUserById(userId).catch(() => null),
+    Promise.all(idAfter('/order/').map(async (id) => [id, await repository.getOrder(id).catch(() => null)] as const)),
+    Promise.all(idAfter('/dispute/').map(async (id) => {
+      const dispute = await repository.getDisputeById(id).catch(() => null);
+      return [id, dispute ? await repository.getOrder(dispute.orderId).catch(() => null) : null] as const;
+    })),
+  ]);
+  const sides = (rows: readonly (readonly [string, { buyerId: string; sellerId: string } | null])[]) =>
+    new Map(rows.flatMap(([id, order]) => { const s = sideIn(order); return s ? [[id, s] as const] : []; }));
+  return {
+    userId,
+    personHandle: person?.username ?? null,
+    shopHandle: person?.sellerProfile?.username ?? null,
+    orderSide: sides(orders),
+    disputeSide: sides(disputes),
+  };
+}
+
 async function list(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   const user = await auth.requireAuth(request);
@@ -223,9 +254,10 @@ async function list(request: HttpRequest, _context: InvocationContext) {
     if (to) for (const row of page) if (isOldSaleBadgeNews(row)) row.link = to;
   }
 
+  const ctx = await noticeContext(repository, user.id, page);
   return json(200, {
     notifications: page
-      .map(wire)
+      .map((row) => wire(row, ctx))
       // Sorted by when they became visible, so a held notice lands at the top
       // when it appears rather than three minutes down.
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),

@@ -2050,8 +2050,8 @@ export interface AppNotification {
   count: number;
   /** What a run of events is about: the bell shows one line per group. */
   group?: string | null;
-  /** The kind of review it reports, if it reports one. */
-  reviewKind?: ReviewKind | null;
+  /** Which of your identities it is for - profile, shop, forwarder or artist. Null for operators' notices. */
+  identity?: ReviewKind | null;
   createdAt: string;
 }
 
