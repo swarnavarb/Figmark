@@ -21,7 +21,7 @@ import { shrink } from '../components/PhotoManager';
 import { Spinner } from '../components/Spinner';
 import { RestrictDialog } from '../components/RestrictDialog';
 import { useSession } from '../session';
-import { CommissionTips, PayLinkCard, PayLinkSheet, useMyStudio } from '../components/CommissionChat';
+import { CommissionTips, PayLinkCard, PayLinkSheet, useMyStores } from '../components/CommissionChat';
 import '../styles/MessagesPage.css';
 
 /**
@@ -282,7 +282,7 @@ export function ThreadPage() {
   const [menu, setMenu] = useState(false);
   const [restricting, setRestricting] = useState(false);
   const { user } = useSession();
-  const studio = useMyStudio(Boolean(user));
+  const linkStores = useMyStores(Boolean(user));
   const [older, setOlder] = useState(false);
   /** The shop's deal picker, open on nothing in particular or on one item. */
   const [picker, setPicker] = useState<{ focus: string | null } | null>(null);
@@ -652,8 +652,10 @@ export function ThreadPage() {
   });
 
   const dealable = data.us.isStore !== data.them.isStore;
-  // An artist talking to a customer as themselves can send them a payment link for a commission.
-  const canLink = Boolean(studio) && !data.us.isStore && !data.them.isStore && data.us.userId === user?.id && data.them.userId !== studio?.ownerId;
+  // An artist or forwarder talking to a customer as themselves can send them a payment link,
+  // from any store they work in - not one the person they are talking to owns.
+  const payFrom = linkStores.filter((row) => row.ownerId !== data.them.userId);
+  const canLink = payFrom.length > 0 && !data.us.isStore && !data.them.isStore && data.us.userId === user?.id;
 
   return (
     <div className="social dmscreen">
@@ -715,8 +717,8 @@ export function ThreadPage() {
           <DealPicker us={data.us} them={data.them} focus={picker.focus} onClose={() => setPicker(null)} />
         )}
 
-        {linking && studio && (
-          <PayLinkSheet studio={studio} customer={data.them.handle} customerName={data.them.displayName}
+        {linking && payFrom.length > 0 && (
+          <PayLinkSheet stores={payFrom} customer={data.them.handle} customerName={data.them.displayName}
             onClose={() => setLinking(false)} onSent={() => { setLinking(false); setNotice('Payment link sent'); void load(); }} />
         )}
 
@@ -825,7 +827,7 @@ export function ThreadPage() {
           )}
           {canLink && (
             <button type="button" className="cbar__attach" onClick={() => setLinking(true)}
-              aria-label="Send a payment link" title="Send a payment link for a commission">
+              aria-label="Send a payment link" title="Send a payment link">
               <Icon name="receipt" size={18} />
             </button>
           )}
