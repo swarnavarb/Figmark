@@ -527,7 +527,8 @@ function ShopConsole({ store, onChanged, justOpened = false }: { store: StoreAcc
   const canList = store.permissions.includes('listings');
   const dropLocked = useProLocked('powerSale', store.ownerId) === true;
   // While the coach (Prime) is open, its Needs attention says all this; "Needs you" steps aside, and comes back if Prime lapses.
-  const coachShown = canList || isAdmin;
+  // The coach is the owner's; the crew sees it only once the owner shares it.
+  const coachShown = (store.isOwner || store.coachCrew === true) && (canList || isAdmin);
   const coachOpen = usePrime(store.ownerId)?.open === true && coachShown;
 
   return (

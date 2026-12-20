@@ -64,6 +64,10 @@ async function shopAccess(request: HttpRequest) {
   if (!may('listings') && !seesOrders && !seesMoney) {
     return { refusal: error(403, 'forbidden', 'You cannot see that store’s work.') } as const;
   }
+  // The coach reads the whole business, so it is the owner's until they share it with the crew.
+  if (storeId !== user.id && owner.sellerProfile.coachCrew !== true) {
+    return { refusal: error(403, 'coach_owner_only', 'The shop coach is the owner’s. Ask them to share it with the crew.') } as const;
+  }
   // The coach is Prime, earned with followers: shut on the server too, not only hidden in the app.
   const locked = await primeRefusal(repository, owner);
   if (locked) return { refusal: locked as HttpResponseInit } as const;

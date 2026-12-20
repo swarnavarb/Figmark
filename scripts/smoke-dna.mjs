@@ -259,7 +259,7 @@ await check('a review from somebody who bought it here carries the owner mark an
 });
 
 await check('one review each: a second replaces the first', async () => {
-  await routes.dnaReviewRoute(req({ headers: me.headers, params: { id: panda.id }, body: { rating: 4, body: 'Still good a month on.' } }), ctx);
+  await routes.dnaReviewRoute(req({ headers: me.headers, params: { id: panda.id }, body: { rating: 4, body: 'Still good a month on, no wear at all.' } }), ctx);
   const view = (await routes.dnaViewRoute(req({ params: { id: panda.id } }), ctx)).jsonBody;
   assert.equal(view.rating.count, 1);
   assert.equal(view.rating.average, 4);
@@ -268,7 +268,7 @@ await check('one review each: a second replaces the first', async () => {
 await check('a review needs words and a sign-in', async () => {
   const bare = await routes.dnaReviewRoute(req({ headers: me.headers, params: { id: panda.id }, body: { rating: 5, body: '' } }), ctx);
   assert.equal(bare.status, 400);
-  const anon = await routes.dnaReviewRoute(req({ params: { id: panda.id }, body: { rating: 5, body: 'Great shoe' } }), ctx);
+  const anon = await routes.dnaReviewRoute(req({ params: { id: panda.id }, body: { rating: 5, body: 'Great shoe, fits true to size.' } }), ctx);
   assert.equal(anon.status, 401);
 });
 

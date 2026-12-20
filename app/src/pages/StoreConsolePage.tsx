@@ -1,4 +1,6 @@
 import { GiveMoneyPanel } from '../components/GiveMoney';
+import { ServiceCoach } from '../components/ServiceCoach';
+import { ServiceRecordCard } from '../components/ServiceRecord';
 import { FeeHint, FeeLockBanner, JobFee, ProBadge } from '../components/Billing';
 import { isProActive } from '@shared/billing';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode, type CSSProperties } from 'react';
@@ -9,7 +11,7 @@ import {
   applicationGaps, jobDueMinor, liveLanes, livePlans, type StoreKind,
 } from '@shared/service-stores';
 import {
-  ApiRequestError, api, type ArtistJobRow, type ForwarderLotRow, type QuoteRow, type RequestRow, type StoreConsole, type StoreDraft, type StoreInsightsView, type StoreWork, type TeamRow,
+  ApiRequestError, api, type ArtistJobRow, type ForwarderLotRow, type QuoteRow, type RequestRow, type StoreConsole, type StoreDraft, type StoreInsightsView, type StoreWork, type TeamRow, type ServiceQuestBoard,
 } from '../api';
 import {
   BATTERY_RULE_LABELS, PARCEL_TAGS, parcelBatteryText, parcelItemsText, parcelItemsValueMinor, PARCEL_TAG_LABELS, parcelTag, QUOTE_MAX_DAYS, LOT_STAGE_LABELS, addressLine, coverOwedMinor, deliveryOf, lotStageLabel, requestIsOpen, type LotStage, type ParcelLotView, type ParcelTag, type ServiceRequest,
@@ -46,7 +48,7 @@ import '../styles/StoreConsolePage.css';
  * staring at a rate card they cannot change.
  */
 
-type Tab = 'overview' | 'requests' | 'quotes' | 'work' | 'insights' | 'channel' | 'refunds' | 'store' | 'team';
+type Tab = 'overview' | 'requests' | 'quotes' | 'work' | 'insights' | 'channel' | 'coach' | 'quests' | 'refunds' | 'store' | 'team';
 
 export function StoreConsolePage() {
   const { kind: rawKind, ownerId: rawOwner } = useParams<{ kind: string; ownerId?: string }>();
@@ -127,6 +129,9 @@ export function StoreConsolePage() {
       count: kind === 'forwarder' ? work?.lots.filter((row) => row.acceptance === 'pending').length : work?.jobs.filter((row) => row.actions.length > 0).length },
     { id: 'insights', label: 'Insights', show: live },
     { id: 'channel', label: 'Channel', show: live },
+    // The coach is the owner's; the team sees it once the owner shares it.
+    { id: 'coach', label: 'Coach', show: live && (console.isOwner || store.coachCrew === true) },
+    { id: 'quests', label: 'Quests', show: live },
     { id: 'refunds', label: 'Refunds & credit', show: live && console.rights.includes('store') },
     { id: 'store', label: 'Store', show: console.rights.includes('store') },
     { id: 'team', label: 'Team', show: true },
@@ -187,6 +192,8 @@ export function StoreConsolePage() {
           setParams({ tab: 'requests', r: row.request.id });
         }} />}
       {tab === 'insights' && <InsightsPanel kind={kind} ownerId={ownerId} />}
+      {tab === 'coach' && <ServiceCoach kind={kind} ownerId={ownerId} onGo={(next) => go(next as Tab)} />}
+      {tab === 'quests' && <QuestsTeaser kind={kind} ownerId={ownerId} />}
       {tab === 'channel' && (
         <StoreChannel kind={kind} ownerId={ownerId} storeName={store.companyName}
           accentLogo={<StoreMark name={store.companyName} logoUrl={store.logoUrl} accent={store.accent} size={22} />} />
@@ -1590,5 +1597,41 @@ function MemberEditor({ member, busy, onSave }: { member: StoreMember; busy: boo
         <button type="button" className="btn btn--quiet btn--sm" onClick={() => setOpen(false)}>Cancel</button>
       </span>
     </span>
+  );
+}
+
+/**
+ * The store's level and quests at a glance; the board itself is on the Quests
+ * page, beside the owner's own and the shop's, so there is one place for quests.
+ */
+function QuestsTeaser({ kind, ownerId }: { kind: StoreKind; ownerId: string }) {
+  const [board, setBoard] = useState<ServiceQuestBoard | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    void api.serviceQuests(kind, ownerId).then(setBoard)
+      .catch((err: unknown) => setError(err instanceof ApiRequestError ? err.message : 'Could not load the quests.'));
+  }, [kind, ownerId]);
+  if (error) return <ErrorNotice message={error} />;
+  if (!board) return <Working label="Loading quests" />;
+  const ready = board.view.quests.filter((quest) => quest.claimable).length;
+  const open = board.view.quests.filter((quest) => !quest.done && quest.kind !== 'milestone').slice(0, 4);
+  return (
+    <section className="scq">
+      <ServiceRecordCard kind={kind} name={board.name} record={board.record} level={board.level} honours={board.honours} />
+      <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <Link to={`/quests?svc=${kind}:${encodeURIComponent(ownerId)}`} className="btn">
+          {ready ? `Collect ${ready} finished quest${ready === 1 ? '' : 's'}` : 'Open the quest board'}
+        </Link>
+      </div>
+      {open.length > 0 && (
+        <ul className="svcoach__tips">
+          {open.map((quest) => (
+            <li key={quest.id} className="svcoach__tip">
+              <span className="svcoach__body"><b>{quest.title}</b><small>{quest.blurb} · {quest.progress}/{quest.goal} · {quest.xp} XP</small></span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

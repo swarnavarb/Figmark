@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { CoachScope } from './CoachScope';
 import { useNavigate } from 'react-router-dom';
 import {
   AREA_NAMES, DID_YOU_KNOW, FIGGY, PRO_TOOLS, hourName, PRIVATE_ANSWER, TOOL_LABELS, answerOffline, autoPick, coachBrief, isPrivateQuestion,
@@ -429,6 +430,7 @@ function CoachCard({ store, prime, folded, onFold: fold, fees }: {
       )}
       {open && (
         <Modal title="Shop coach" layout="panel" onClose={close} badge={<PrimeBadge />}>
+          <CoachScope kind="shop" ownerId={store.ownerId} name={store.name} isOwner={store.isOwner} coachCrew={store.coachCrew === true} />
           <CoachPanel store={store} signals={signals} plan={plan} results={data.results} guides={data.learned?.guides ?? {}}
             view={open} onView={show} run={run} press={press} record={record} chatLocked={chatLocked} onReload={reload}
             attentionRows={attention.rows} updates={updates} onLeave={() => setOpen(null)}

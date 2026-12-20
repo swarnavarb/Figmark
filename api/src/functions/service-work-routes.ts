@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { reviewTextProblem, cleanReviewText } from '../../../shared/review-text.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { ArtistProfile, BatteryRule, ForwarderProfile, FreightLane, Post, StoreCore, StoreWarehouse, User } from '../../../shared/models.js';
 import { FREIGHT_MODE_LABELS, STORE_KINDS, isLive, laneLabel, liveOfferings, livePlans, rightsIn, storeOf, insuranceQuote, type StoreKind } from '../../../shared/service-stores.js';
@@ -748,7 +749,9 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     case 'review_customer': {
       const stars = Math.round(Number(input.stars));
       if (!(stars >= 1 && stars <= 5)) return error(400, 'no_stars', 'Pick one to five stars.');
-      doc.customerReview = { stars, text: text(input.text, 1000), at: now };
+      const wrongWords = reviewTextProblem(typeof input.text === 'string' ? input.text : '');
+      if (wrongWords) return error(400, 'invalid_review', wrongWords);
+      doc.customerReview = { stars, text: cleanReviewText(String(input.text), 1000), at: now };
       told = doc.review
         ? { to: 'customer', title: `${store.companyName} rated you ${'★'.repeat(stars)}`, body: doc.customerReview.text || 'Both ratings are open now.' }
         : { to: 'customer', title: `${store.companyName} has rated you`, body: 'Rate them back and both ratings open.' };
@@ -809,7 +812,9 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     case 'review': {
       const stars = Math.round(Number(input.stars));
       if (!(stars >= 1 && stars <= 5)) return error(400, 'no_stars', 'Pick one to five stars.');
-      doc.review = { stars, text: text(input.text, 1000), at: now };
+      const wrongWords = reviewTextProblem(typeof input.text === 'string' ? input.text : '');
+      if (wrongWords) return error(400, 'invalid_review', wrongWords);
+      doc.review = { stars, text: cleanReviewText(String(input.text), 1000), at: now };
       forgetPageStats(kind, owner.id);
       told = { to: 'store', title: `${stars}★ for ${refOf(doc)}`, body: doc.review.text || `${doc.customerName} rated it.` };
       break;

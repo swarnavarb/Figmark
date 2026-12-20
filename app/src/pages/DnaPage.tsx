@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { ReviewWords, reviewWordsOk } from '../components/ReviewWords';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { DnaListingCard, DnaSummary, DnaView } from '@shared/dna';
 import { ApiRequestError, api } from '../api';
@@ -760,6 +761,7 @@ function ReviewForm({ dnaId, view, onDone, onCancel }: { dnaId: string; view: Dn
 
   async function send() {
     if (rating < 1) { setError('Pick how many stars.'); return; }
+    if (!reviewWordsOk(text)) { setError('Add a few words about it as well as the stars.'); return; }
     setBusy(true);
     setError(null);
     try {
@@ -787,13 +789,13 @@ function ReviewForm({ dnaId, view, onDone, onCancel }: { dnaId: string; view: Dn
             onClick={() => setRating(n)}>★</button>
         ))}
       </div>
-      <textarea className="dnap__textarea" value={text} onChange={(event) => setText(event.target.value)} maxLength={800} rows={4}
-        placeholder="How is it in hand? Quality, size, anything you wish you had known." aria-label="Your review" />
+      <ReviewWords value={text} onChange={setText} max={800} rows={4} label="Your review"
+        placeholder="How is it in hand? Quality, size, anything you wish you had known." hint="Quality, paint, size, what came in the box - what an owner would want to know." />
       <ReviewPhotoPicker value={photos} onChange={setPhotos} disabled={busy} />
       {error && <p className="dnap__error" role="alert">{error}</p>}
       <div className="dnap__formacts">
         <button type="button" className="btn btn--quiet" onClick={onCancel} disabled={busy}>Cancel</button>
-        <button type="submit" className="btn" disabled={busy}>{busy ? 'Sending…' : view.yours ? 'Update review' : 'Post review'}</button>
+        <button type="submit" className="btn" disabled={busy || rating < 1 || !reviewWordsOk(text)}>{busy ? 'Sending…' : view.yours ? 'Update review' : 'Post review'}</button>
       </div>
     </form>
   );

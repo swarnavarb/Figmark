@@ -11,6 +11,8 @@ import type { LotCostKey, LotSplit } from '@shared/lot-costs';
 import type { CancelFlag, FeeSettlement, FeeStatement, GiftMethod, GiverKind, PlatformFees, Pricing, ProFeatureId, ProGrant, ProPlan, ProVoucherPreview, StoreGift } from '@shared/billing';
 import type { CardProgress, IssuedReward, LoyaltyApplied, LoyaltyCard, LoyaltyReward, LoyaltySettings } from '@shared/loyalty';
 import type { StoreInsights } from '@shared/service-insights';
+import type { ServiceLevel, ServiceQuestView, ServiceRecordView } from '@shared/service-growth';
+import type { BusinessKind, BusinessRef, ServiceCoachTip, ServiceQueue } from '@shared/service-coach';
 import type { AppliedOffer, ListingOffer } from '@shared/offers';
 import type { RouteWords } from '@shared/route-words';
 import type { ButtonLibrary } from '@shared/route-buttons';
@@ -3175,10 +3177,40 @@ export interface StoreWork {
   jobs: ArtistJobRow[];
 }
 
+/** A forwarder's or studio's quest board, with its level and honours. */
+export interface ServiceQuestBoard {
+  name: string;
+  kind: StoreKind;
+  handle: string | null;
+  slug: string;
+  view: ServiceQuestView;
+  level: ServiceLevel;
+  honours: StickerView[];
+  record: ServiceRecordView;
+}
+
+/** A forwarder's or studio's coach. */
+export interface ServiceCoachView {
+  business: { kind: StoreKind; ownerId: string; name: string; label: string };
+  isOwner: boolean;
+  coachCrew: boolean;
+  tips: ServiceCoachTip[];
+  health: number;
+  queue: ServiceQueue;
+  record: ServiceRecordView;
+  level: ServiceLevel;
+  /** The other businesses this person runs or works in. */
+  others: BusinessRef[];
+}
+
 export interface StorePageView {
   store: PublicStore;
   stats: {
     lotsCarried: number; commissions: number; followers: number; standing: Standing;
+    /** Rating, trust, disputes won and lost: the record a shop's rating sheet shows. */
+    record: ServiceRecordView;
+    honours: StickerView[];
+    level: ServiceLevel;
     reviews: StoreReviewRow[];
   };
   viewer: { following: boolean; rights: StoreRight[]; review?: { stars: number; text: string } | null } | null;
@@ -3776,6 +3808,14 @@ export const api = {
 
   services: () => request<ServicesHub>('/services'),
   myServices: () => request<MyServicesView>('/me/services'),
+  serviceQuests: (kind: StoreKind, ownerId: string) => request<ServiceQuestBoard>(`/service-stores/${kind}/${encodeURIComponent(ownerId)}/quests`),
+  claimServiceQuest: (kind: StoreKind, ownerId: string, id: string | 'all') =>
+    post<ServiceQuestBoard & { gained: { xp: number; quests: number } }>(`/service-stores/${kind}/${encodeURIComponent(ownerId)}/quests/claim`, { id }),
+  serviceCoach: (kind: StoreKind, ownerId: string) => request<ServiceCoachView>(`/service-stores/${kind}/${encodeURIComponent(ownerId)}/coach`),
+  serviceCoachTip: (kind: StoreKind, ownerId: string, id: string) =>
+    post<{ coachTips: number }>(`/service-stores/${kind}/${encodeURIComponent(ownerId)}/coach/tip`, { id }),
+  businesses: () => request<{ businesses: BusinessRef[] }>('/me/businesses'),
+  setCrewCoach: (kind: BusinessKind, on: boolean) => post<{ kind: BusinessKind; coachCrew: boolean }>('/me/coach/crew', { kind, on }),
   applyStore: (kind: StoreKind, draft: StoreDraft) => post<{ kind: StoreKind; store: StoreCore }>('/me/services/apply', { ...draft, kind }),
   storeConsole: (kind: StoreKind, ownerId: string) =>
     request<StoreConsole>(`/service-stores/${kind}/${encodeURIComponent(ownerId)}`),

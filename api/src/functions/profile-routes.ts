@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { reviewTextProblem, cleanReviewText } from '../../../shared/review-text.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { REVIEW_PHOTO_MAX, type Order, type Review, type StoreReview, type User } from '../../../shared/models.js';
 import { reviewRevealed, scoreFrom } from '../../../shared/orders.js';
@@ -216,10 +217,9 @@ async function writePageReview(request: HttpRequest, _context: InvocationContext
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
     return error(400, 'invalid_rating', 'A rating is one to five stars.');
   }
-  const text = (body.body ?? '').trim();
-  if (text.length < 4) {
-    return error(400, 'invalid_body', 'Say something about them, not just a number.');
-  }
+  const wrong = reviewTextProblem(body.body);
+  if (wrong) return error(400, 'invalid_body', wrong);
+  const text = cleanReviewText(body.body);
   const photoUrls = await ownPhotos(body.photoUrls, REVIEW_PHOTO_MAX);
   if (!photoUrls) return error(400, 'invalid_body', `Up to ${REVIEW_PHOTO_MAX} photos, uploaded here.`);
 
