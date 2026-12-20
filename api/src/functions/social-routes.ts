@@ -3667,13 +3667,17 @@ async function search(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   const user = await auth.requireAuth(request);
   const needle = (request.query?.get('q') ?? '').trim().toLowerCase().replace(/^@/, '');
-  if (needle.length < 1) return json(200, { people: [], shops: [], forums: [] });
+  if (needle.length < 1) return json(200, { people: [], shops: [], forums: [], stores: [] });
   const repository = await getRepository();
   // A bounded, filtered read rather than every account: twelve of each are shown.
-  const [everyone, followed, forums] = await Promise.all([
+  const [everyone, followed, forums, forwarders, artists] = await Promise.all([
     repository.searchUsers(needle, 60),
     repository.listFollowedSellerIds(user.id),
     repository.listForums(),
+    // Forwarders and studios go by their company's name, which is not on the
+    // account the people search reads - so they are looked for on their own.
+    repository.listForwarders(),
+    repository.listServiceStoreOwners('artist'),
   ]);
   const following = new Set(followed);
   const hit = (...fields: (string | null | undefined)[]) =>
@@ -3714,7 +3718,21 @@ async function search(request: HttpRequest, _context: InvocationContext) {
     .filter((forum) => hit(forum.name, forum.description))
     .map((forum) => forumRow(forum, user.id))
     .slice(0, 6);
-  return json(200, { people, shops, forums: rooms });
+  const stores = ([...forwarders.map((owner) => ['forwarder', owner] as const), ...artists.map((owner) => ['artist', owner] as const)])
+    .flatMap(([kind, owner]) => {
+      const store = storeOf(owner, kind);
+      // Only the stores a customer could find in the directory: live, listed, not suspended.
+      if (!store || !storeIsLive(store) || !store.listedInDirectory || owner.suspended) return [];
+      if (!hit(store.companyName, store.directorySlug, store.tagline)) return [];
+      return [{
+        kind, ownerId: owner.id, name: store.companyName, slug: store.directorySlug, tagline: store.tagline ?? '',
+        logoUrl: store.logoUrl ?? null, accent: store.accent ?? (kind === 'artist' ? 'pink' : 'aqua'),
+        mine: rightsIn(owner, kind, user.id).length > 0,
+      }];
+    })
+    .sort((a, b) => rank(a.name, a.slug) - rank(b.name, b.slug) || a.name.localeCompare(b.name))
+    .slice(0, 12);
+  return json(200, { people, shops, forums: rooms, stores });
 }
 
 /**
