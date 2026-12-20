@@ -16,6 +16,7 @@ import { EmptyState, ErrorNotice, Modal, PersonLink, Thumb } from '../components
 import { NudgeButton } from '../components/NudgeButton';
 import { InsightsPanel } from './InsightsPanel';
 import { ProfitBook } from './ProfitBook';
+import { ReviewWhen } from '../components/ReviewKind';
 import '../styles/DataSections.css';
 
 /**
@@ -648,8 +649,8 @@ function CustomerSheet({ buyerId, shop, asStore, onClose }: { buyerId: string; s
           {(data.reviews.aboutShop.length > 0 || data.reviews.aboutThem.length > 0) && (
             <section className="stack">
               <h3>Reviews</h3>
-              {data.reviews.aboutShop.map((row) => <p key={`s${row.orderId}`}><b>{'★'.repeat(row.rating)}</b> they wrote: {row.body || '(no words)'}</p>)}
-              {data.reviews.aboutThem.map((row) => <p key={`t${row.orderId}`}><b>{'★'.repeat(row.rating)}</b> you wrote: {row.body || '(no words)'}</p>)}
+              {data.reviews.aboutShop.map((row) => <p key={`s${row.orderId}`}><b>{'★'.repeat(row.rating)}</b> they wrote: {row.body || '(no words)'} <span className="faint"><ReviewWhen kind="shop">{timeAgo(row.at)}</ReviewWhen></span></p>)}
+              {data.reviews.aboutThem.map((row) => <p key={`t${row.orderId}`}><b>{'★'.repeat(row.rating)}</b> you wrote: {row.body || '(no words)'} <span className="faint"><ReviewWhen kind="shop">{timeAgo(row.at)}</ReviewWhen></span></p>)}
             </section>
           )}
         </div>

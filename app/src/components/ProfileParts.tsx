@@ -14,6 +14,7 @@ import { EarnPill, earnOf } from './Affiliate';
 import { SkeletonText, useToast } from './Feedback';
 import { useShareSheet, type ShareSpec } from './ShareKit';
 import { Icon } from './Icon';
+import { ReviewWhen } from './ReviewKind';
 import { StarRow } from './ListingBlocks';
 import { Glyph, LevelRing, ShowcaseModal, Sticker, StickerSheet, XpBar, type HonourPage } from './Quest';
 import { ReviewPhotoPicker, ReviewPhotoStrip, keepReviewPhotos } from './ReviewPhotos';
@@ -474,6 +475,9 @@ export function ReviewsTab({ profile, canWrite, onWritten }: {
 
   const direction = profile.isStore ? 'buyer_to_seller' : 'seller_to_buyer';
   const listed = trade?.reviews.filter((review) => review.direction === direction) ?? [];
+  // Forwarders and artists rate the customers they served: shown on a person's page.
+  const served = profile.isStore ? [] : trade?.fromStores ?? [];
+  const pageKind = profile.isStore ? 'shop' : 'profile';
 
   if (!trade || !page) return <SkeletonText lines={4} />;
 
@@ -481,7 +485,7 @@ export function ReviewsTab({ profile, canWrite, onWritten }: {
     <div className="stack">
       <section className="stack">
         <h3 className="revhead">After orders <span className="badge badge--ok">Verified</span></h3>
-        {listed.length === 0 ? (
+        {listed.length === 0 && served.length === 0 ? (
           <p className="faint">
             No reviews yet{profile.isStore ? ' as a seller' : ' as a buyer'}.
             {trade.pending > 0 && ` ${trade.pending} held while a dispute is sorted.`}
@@ -494,7 +498,7 @@ export function ReviewsTab({ profile, canWrite, onWritten }: {
                   <Avatar name={review.author.name} size={36} />
                   <span className="revcard__who">
                     <PersonLink party={review.author} />
-                    <span className="faint">{timeAgo(review.createdAt)}</span>
+                    <span className="faint"><ReviewWhen kind="shop">{timeAgo(review.createdAt)}</ReviewWhen></span>
                   </span>
                   <StarRow value={review.rating} />
                 </div>
@@ -515,6 +519,20 @@ export function ReviewsTab({ profile, canWrite, onWritten }: {
                   <ReportButton targetType="review" targetId={review.id} parentId={profile.sellerId}
                     mine={Boolean(review.mine)} moderation={review.moderation} label={`Review by ${review.author.name}`} />
                 </div>
+              </article>
+            ))}
+            {served.map((rating, i) => (
+              <article key={rating.id} className="revcard" style={{ ['--i' as string]: listed.length + i }}>
+                <div className="revcard__head">
+                  <Avatar name={rating.storeName} size={36} />
+                  <span className="revcard__who">
+                    <Link to={`/services/${rating.kind}/${encodeURIComponent(rating.storeSlug)}`}>{rating.storeName}</Link>
+                    <span className="faint"><ReviewWhen kind={rating.kind}>{timeAgo(rating.createdAt)}</ReviewWhen></span>
+                  </span>
+                  <StarRow value={rating.rating} />
+                </div>
+                {rating.body && <p className="revcard__body">{rating.body}</p>}
+                <div className="revcard__foot"><span className="faint">{rating.kind === 'forwarder' ? 'Shipped' : 'Commissioned'} · {rating.about}</span></div>
               </article>
             ))}
             {trade.pending > 0 && <p className="faint">{trade.pending} more held while a dispute is sorted.</p>}
@@ -541,7 +559,7 @@ export function ReviewsTab({ profile, canWrite, onWritten }: {
                       <PersonLink party={{ name: review.authorName, handle: review.authorHandle }} />
                       {review.mine && <span className="badge" style={{ marginLeft: 8 }}>yours</span>}
                     </span>
-                    <span className="faint">{timeAgo(review.createdAt)}</span>
+                    <span className="faint"><ReviewWhen kind={pageKind}>{timeAgo(review.createdAt)}</ReviewWhen></span>
                   </span>
                   <StarRow value={review.rating} />
                 </div>

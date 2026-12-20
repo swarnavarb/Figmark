@@ -1660,8 +1660,23 @@ export interface RatingSummary {
   count: number;
 }
 
+/** A forwarder's or artist's rating of a customer they served. */
+export interface StoreRatingOfPerson {
+  id: string;
+  kind: StoreKind;
+  storeName: string;
+  storeSlug: string;
+  rating: number;
+  body: string;
+  createdAt: string;
+  /** The request's reference. */
+  about: string;
+}
+
 export interface ReviewsAbout {
   reviews: PublicReview[];
+  /** Ratings from forwarders and artists who served this person. */
+  fromStores?: StoreRatingOfPerson[];
   /** Split, because being a good seller and a good buyer are different claims. */
   asSeller: RatingSummary;
   asBuyer: RatingSummary;

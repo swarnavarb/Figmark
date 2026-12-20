@@ -29,6 +29,7 @@ import { markSeen } from './channelSeen';
 import { Lightbox } from './SocialPost';
 import { defaultAddress, type AddressInput as SavedAddressInput, type ShippingAddress } from '@shared/shipping';
 import { shrink } from './PhotoManager';
+import { ReviewWhen } from './ReviewKind';
 import '../styles/ServiceWorkKit.css';
 import { useDraftUploads } from '../draft-uploads';
 import { AddressForm, emptyAddressInput, usePinPlace } from './Shipping';
@@ -446,7 +447,7 @@ export function StoreReviews({ kind, ownerId, storeName, reviews, yours, canRate
             <Stars value={review.stars} size={13} /> <b>{review.by}</b>
             {review.verified && <span className="svk-verified"><Icon name="check" size={11} /> Verified</span>}
             {review.mine && <span className="faint">· you</span>}
-            <span className="faint">· {timeAgo(review.at)}</span>
+            <span className="faint">· <ReviewWhen kind={kind}>{timeAgo(review.at)}</ReviewWhen></span>
           </span>
           {review.tag && <span className="svk-ordered">{review.tag}</span>}
           {review.text && <p>{review.text}</p>}

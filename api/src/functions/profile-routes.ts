@@ -277,8 +277,25 @@ async function tradeReviews(request: HttpRequest, _context: InvocationContext) {
   const id = request.params.id;
   if (!id) return error(400, 'invalid_request', 'A user id is required.');
 
-  const all = await repository.listReviewsAbout(id);
+  const [all, served] = await Promise.all([
+    repository.listReviewsAbout(id),
+    // Forwarders and artists rate the customers they served, too.
+    repository.listServiceRequestsBy(id).catch(() => []),
+  ]);
   const visible = all.filter((entry) => reviewRevealed(entry, false));
+  const fromStores = served
+    .filter((row) => row.customerId === id && row.customerReview)
+    .map((row) => ({
+      id: `svc_${row.id}`,
+      kind: row.kind,
+      storeName: row.storeName,
+      storeSlug: row.storeSlug,
+      rating: row.customerReview!.stars,
+      body: row.customerReview!.text,
+      createdAt: row.customerReview!.at,
+      about: row.number,
+    }))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const [moderated, viewer] = await Promise.all([
     moderation(repository),
     getAuthService().then((auth) => auth.getCurrentUser(request)),
@@ -323,6 +340,7 @@ async function tradeReviews(request: HttpRequest, _context: InvocationContext) {
           : null,
       };
     }),
+    fromStores,
     asSeller: summarise(visible, 'buyer_to_seller'),
     asBuyer: summarise(visible, 'seller_to_buyer'),
     count: visible.length,
