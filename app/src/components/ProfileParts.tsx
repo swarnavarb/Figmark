@@ -496,7 +496,7 @@ export function ReviewsTab({ profile, canWrite, onWritten }: {
                   <Avatar name={review.author.name} size={36} />
                   <span className="revcard__who">
                     <PersonLink party={review.author} />
-                    <span className="faint"><ReviewWhen kind="shop">{timeAgo(review.createdAt)}</ReviewWhen></span>
+                    <span className="faint"><ReviewWhen kind={pageKind}>{timeAgo(review.createdAt)}</ReviewWhen></span>
                   </span>
                   <StarRow value={review.rating} />
                 </div>
@@ -525,7 +525,7 @@ export function ReviewsTab({ profile, canWrite, onWritten }: {
                   <Avatar name={rating.storeName} size={36} />
                   <span className="revcard__who">
                     <Link to={`/services/${rating.kind}/${encodeURIComponent(rating.storeSlug)}`}>{rating.storeName}</Link>
-                    <span className="faint"><ReviewWhen kind={rating.kind}>{timeAgo(rating.createdAt)}</ReviewWhen></span>
+                    <span className="faint"><ReviewWhen kind="profile">{timeAgo(rating.createdAt)}</ReviewWhen></span>
                   </span>
                   <StarRow value={rating.rating} />
                 </div>
