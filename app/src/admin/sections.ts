@@ -44,7 +44,7 @@ export const GROUPS: { title: string | null; sections: Section[] }[] = [
     sections: [
       { tab: 'payments', label: 'Earnings & payments', icon: 'bank' },
       { tab: 'places', label: 'Where orders come from', icon: 'truck' },
-      { tab: 'pricing', label: 'Pricing, fees & GST', icon: 'tag' },
+      { tab: 'pricing', label: 'Fees: Sell, FF & Artists', icon: 'tag' },
       { tab: 'fees', label: 'Platform fees owed', icon: 'lock' },
       { tab: 'cancels', label: 'Cancellations', icon: 'close' },
       { tab: 'pro', label: 'Pro & vouchers', icon: 'spark' },

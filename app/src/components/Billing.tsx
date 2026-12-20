@@ -2,14 +2,14 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { Link, useNavigate } from 'react-router-dom';
 import {
   PRO_FEATURES, bandFor, bandWords, gstSplit, platformFee,
-  type FeeKind, type Pricing, type ProFeatureId,
+  type FeeKind, type FeeTerms, type Pricing, type ProFeatureId,
 } from '@shared/billing';
 import type { PrimeStatus } from '@shared/prime';
 import { api, type ProStatus } from '../api';
 import { useSession } from '../session';
 import { formatMoney } from '../format';
 import { InfoTip } from './InfoTip';
-import { Modal } from './ui';
+import { Icon, Modal } from './ui';
 
 /**
  * Figmark's money, wherever it shows on a screen: the Pro badge beside a
@@ -214,13 +214,13 @@ export function CreditChip({ storeId, inline = false }: { storeId: string | null
  * What Figmark takes from a sale at this price (or per kg), as the seller is
  * charged it: their band, with GST when it applies.
  */
-export function FeeHint({ kind, priceMinor, perKg = false }: { kind: FeeKind; priceMinor?: number; perKg?: boolean }) {
+export function FeeHint({ kind, priceMinor, perKg = false, flat = false }: { kind: FeeKind; priceMinor?: number; perKg?: boolean; flat?: boolean }) {
   const pricing = usePricing();
   if (!pricing) return null;
   const gst = pricing.gst.enabled && pricing.gst.applyTo.platform ? { rateBp: pricing.gst.rateBp, mode: pricing.gst.mode } : null;
   const gstNote = gst ? ` ${gst.mode === 'inclusive' ? 'incl.' : '+'} ${gst.rateBp / 100}% GST` : '';
 
-  if (kind === 'forwarder' || perKg) {
+  if (perKg || (kind === 'forwarder' && !priceMinor && !flat)) {
     const perKgMinor = pricing.fees.forwarderPerKgMinor;
     const shown = gstSplit(gst, perKgMinor).totalMinor;
     return (
@@ -229,11 +229,11 @@ export function FeeHint({ kind, priceMinor, perKg = false }: { kind: FeeKind; pr
       </span>
     );
   }
-  const bands = pricing.fees[kind];
+  const bands = kind === 'forwarder' ? pricing.fees.forwarderFlat : pricing.fees[kind];
   if (!priceMinor || priceMinor <= 0) {
     return (
       <span className="feehint">
-        Figmark fee: {bands.map((band, index) => (
+        {kind === 'forwarder' ? 'On payment links & quotes: ' : 'Figmark fee: '}{bands.map((band, index) => (
           <span key={index}>
             {index > 0 && ' · '}
             {band.upToMinor === null ? (index === 0 ? '' : 'above that ') : `up to ${formatMoney(band.upToMinor)} `}
@@ -251,6 +251,48 @@ export function FeeHint({ kind, priceMinor, perKg = false }: { kind: FeeKind; pr
       Figmark fee on this sale: <b>{formatMoney(fee.totalMinor)}</b>
       {band && <> ({bandWords(band, (minor) => formatMoney(minor))}{gstNote})</>}
       {' '}· you keep <b>{formatMoney(Math.max(0, priceMinor - fee.totalMinor))}</b>
+    </span>
+  );
+}
+
+/**
+ * The fee terms a new sale of this kind would be made on, from the live pricing.
+ * A request already made keeps its own (`request.feeTerms`).
+ */
+export function liveFeeTerms(pricing: Pricing, kind: FeeKind): FeeTerms {
+  const gst = pricing.gst.enabled && pricing.gst.applyTo.platform ? { rateBp: pricing.gst.rateBp, mode: pricing.gst.mode } : null;
+  return kind === 'forwarder'
+    ? { kind, perKgMinor: pricing.fees.forwarderPerKgMinor, feeBands: pricing.fees.forwarderFlat, discountBp: 0, gst, at: '' }
+    : { kind, feeBands: pricing.fees[kind], discountBp: 0, gst, at: '' };
+}
+
+/**
+ * Under every price a store names for a job - a payment link, a quote: what it
+ * charges, Figmark's commission on it, and what it keeps. With `terms` the
+ * request's own fixed terms are used; without, today's pricing.
+ */
+export function JobFee({ kind, amountMinor, kg = null, terms = null }: {
+  kind: FeeKind; amountMinor: number; kg?: number | null; terms?: FeeTerms | null;
+}) {
+  const pricing = usePricing();
+  const used = terms ?? (pricing ? liveFeeTerms(pricing, kind) : null);
+  if (!used) return null;
+  const weighed = used.kind === 'forwarder' && (kg ?? 0) > 0;
+  const band = weighed ? null : bandFor(used.feeBands ?? [], Math.max(0, amountMinor));
+  const gstNote = used.gst ? ` ${used.gst.mode === 'inclusive' ? 'incl.' : '+'} ${used.gst.rateBp / 100}% GST` : '';
+  const rate = weighed
+    ? `${formatMoney(used.perKgMinor ?? 0)}/kg × ${kg} kg`
+    : band ? bandWords(band, (minor) => formatMoney(minor)) : 'none';
+  if (amountMinor <= 0) {
+    return <span className="jobfee jobfee--rate"><Icon name="tag" size={13} /> Figmark commission: <b>{rate}</b>{gstNote} of the price</span>;
+  }
+  const fee = platformFee(used, { amountMinor, kg });
+  return (
+    <span className="jobfee" aria-label="Figmark commission">
+      <span className="jobfee__line"><span>You charge</span><b>{formatMoney(amountMinor)}</b></span>
+      <span className="jobfee__line jobfee__line--fee"><span>Figmark commission <small>({rate}{gstNote})</small></span><b>− {formatMoney(fee.totalMinor)}</b></span>
+      <span className="jobfee__line jobfee__line--keep"><span>You keep</span><b>{formatMoney(Math.max(0, amountMinor - fee.totalMinor))}</b></span>
+      <small className="jobfee__note">The customer pays you {formatMoney(amountMinor)} direct; the commission goes on your monthly Figmark statement once you confirm the payment.</small>
     </span>
   );
 }

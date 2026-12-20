@@ -51,6 +51,11 @@ export interface PlatformFees {
   artist: FeeBand[];
   /** Per chargeable kg on a forwarder's booking. */
   forwarderPerKgMinor: number;
+  /**
+   * A forwarder's job priced as a whole, with no weight to charge by: a
+   * payment link sent in chat or a quote for the job. By price band, like a sale.
+   */
+  forwarderFlat: FeeBand[];
 }
 
 /* ── GST ─────────────────────────────────────────────────────────────────── */
@@ -294,8 +299,9 @@ export const DEFAULT_PRICING: Pricing = {
       { upToMinor: 50_000, mode: 'flat', value: 1_000 },
       { upToMinor: null, mode: 'percent', value: 300 },
     ],
-    artist: [{ upToMinor: null, mode: 'percent', value: 500 }],
+    artist: [{ upToMinor: null, mode: 'percent', value: 100 }],
     forwarderPerKgMinor: 1_000,
+    forwarderFlat: [{ upToMinor: null, mode: 'percent', value: 100 }],
   },
   graceDays: 7,
   gst: {
@@ -357,9 +363,9 @@ export function cleanPricing(input: unknown): { pricing: Pricing } | { error: st
   const pricing: Pricing = JSON.parse(JSON.stringify(DEFAULT_PRICING)) as Pricing;
 
   const fees = (raw.fees ?? {}) as Record<string, unknown>;
-  for (const kind of ['shop', 'artist'] as const) {
+  for (const kind of ['shop', 'artist', 'forwarderFlat'] as const) {
     if (fees[kind] === undefined) continue;
-    const cleaned = cleanBands(fees[kind], FEE_KIND_LABELS[kind]);
+    const cleaned = cleanBands(fees[kind], kind === 'forwarderFlat' ? 'Forwarder jobs priced as a whole' : FEE_KIND_LABELS[kind]);
     if ('error' in cleaned) return cleaned;
     pricing.fees[kind] = cleaned.feeBands;
   }
@@ -523,7 +529,9 @@ export interface FeeTerms {
 export function feeTermsFor(pricing: Pricing, kind: FeeKind, pro: ProState | null | undefined, now = Date.now()): FeeTerms {
   return {
     kind,
-    ...(kind === 'forwarder' ? { perKgMinor: pricing.fees.forwarderPerKgMinor } : { feeBands: pricing.fees[kind] }),
+    ...(kind === 'forwarder'
+      ? { perKgMinor: pricing.fees.forwarderPerKgMinor, feeBands: pricing.fees.forwarderFlat }
+      : { feeBands: pricing.fees[kind] }),
     discountBp: 0,
     gst: gstFor(pricing.gst, 'platform'),
     at: new Date(now).toISOString(),
@@ -540,7 +548,8 @@ export function platformFee(
   basis: { amountMinor: number; kg?: number | null },
 ): { feeMinor: number; gstMinor: number; totalMinor: number; beforeDiscountMinor: number } {
   let fee = 0;
-  if (terms.kind === 'forwarder') {
+  if (terms.kind === 'forwarder' && ((basis.kg ?? 0) > 0 || !terms.feeBands?.length)) {
+    // Weighed: per chargeable kg. A job priced as a whole (no weight) falls to the bands below.
     fee = Math.round((terms.perKgMinor ?? 0) * Math.max(0, basis.kg ?? 0));
   } else {
     const band = bandFor(terms.feeBands ?? [], basis.amountMinor);
