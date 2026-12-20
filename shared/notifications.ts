@@ -247,3 +247,28 @@ export function inQuietHours(at: Date, timeZone: string | null | undefined): boo
   }
   return hour >= QUIET_FROM_HOUR || hour < QUIET_UNTIL_HOUR;
 }
+
+/** Where a review comes from: a shop order, a person's page, a freight forwarder or an artist. */
+export type ReviewKind = 'shop' | 'profile' | 'forwarder' | 'artist';
+
+/**
+ * Which kind of review a notice reports, or null when it reports none. Read
+ * from what every review notice already carries - its kind, title and link -
+ * so notices written before this existed get their mark too.
+ */
+export function reviewKindOf(row: { kind: string; title: string; link: string }): ReviewKind | null {
+  const service = /\/services\/(?:requests\/|store\/)?(forwarder|artist)\//.exec(row.link)?.[1] as ReviewKind | undefined;
+  if (row.kind === 'review_received') {
+    if (service) return service;
+    if (row.link.startsWith('/order/')) return 'shop';
+    return /\breviewed you\b|\bupdated your review\b/.test(row.title) ? 'profile' : 'shop';
+  }
+  // A forwarder or artist rating a customer, or a customer rating the job.
+  if (row.kind === 'service_store' && service && /\brated you\b|^\d★ for /.test(row.title)) return service;
+  return null;
+}
+
+/** Old wording from when ratings were blind, said as it is now. */
+export function currentNoticeBody(body: string): string {
+  return body === 'Rate them back and both ratings open.' ? 'Tap to see it.' : body;
+}

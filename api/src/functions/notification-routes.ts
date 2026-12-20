@@ -1,7 +1,7 @@
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { WHATSAPP_UPDATES_CONSENT, type Notification, type NotificationPrefs } from '../../../shared/models.js';
 import {
-  categoryOf, isCategory, NOTIFICATION_CATEGORIES, type NotificationCategory,
+  currentNoticeBody, reviewKindOf, categoryOf, isCategory, NOTIFICATION_CATEGORIES, type NotificationCategory,
 } from '../../../shared/notifications.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
@@ -84,8 +84,10 @@ function wire(row: Notification) {
     kind: row.kind,
     category: rowCategory(row),
     title: row.title,
-    body: row.body,
+    body: currentNoticeBody(row.body),
     link: row.link,
+    /** The kind of review it reports, for the mark beside its time; null for any other notice. */
+    reviewKind: reviewKindOf(row),
     read: row.readAt !== null,
     count: row.count ?? 1,
     /** What it is about, when it stands for a run of events: one row per group. */
