@@ -14,6 +14,7 @@ import {
 } from '../../../shared/storefront.js';
 import { moderation } from '../moderation.js';
 import { accessFor } from '../../../shared/stores.js';
+import { hasRight, isLive, parseStoreChatHandle, STORE_KINDS, storeChatHandle, storeOf, type StoreKind } from '../../../shared/service-stores.js';
 import { isReaction, REACTION_META } from '../../../shared/social.js';
 import { actorName, gistOf, toWhom, whose } from '../../../shared/notifications.js';
 import { notify, readGroup, storeCrew } from './notify.js';
@@ -78,6 +79,13 @@ async function handlesFor(userId: string, repository: Repo): Promise<MessagePart
       });
     }
   }
+  // Forwarders and studios answer as themselves too: whoever works the jobs
+  // reads and replies to the store's chats, whether they own it or not.
+  for (const owner of await repository.listServiceStoreOwners()) {
+    for (const kind of STORE_KINDS) {
+      if (storeOf(owner, kind) && hasRight(owner, kind, userId, 'work')) parties.push(serviceParty(owner, kind)!);
+    }
+  }
   return parties;
 }
 
@@ -121,8 +129,29 @@ function isSelf(callerId: string, us: MessageParty, them: MessageParty): boolean
   return them.userId === callerId || them.userId === us.userId;
 }
 
+/** A forwarder's or studio's own voice in chat, or null if it has no store of that kind. */
+export function serviceParty(owner: User, kind: StoreKind): MessageParty | null {
+  const store = storeOf(owner, kind);
+  if (!store) return null;
+  return {
+    handle: storeChatHandle(kind, store.directorySlug),
+    userId: owner.id,
+    isStore: true,
+    displayName: store.companyName,
+    service: { kind, ownerId: owner.id, slug: store.directorySlug },
+  };
+}
+
 /** The party a username resolves to, or null when nobody holds it. */
 async function partyFor(username: string, repository: Repo): Promise<MessageParty | null> {
+  const service = parseStoreChatHandle(username);
+  if (service) {
+    const owner = await repository.findStoreBySlug(service.kind, service.slug);
+    const store = owner ? storeOf(owner, service.kind) : null;
+    // A store still being reviewed, or closed, takes no chats from strangers.
+    if (!owner || !store || owner.suspended || !isLive(store)) return null;
+    return serviceParty(owner, service.kind);
+  }
   const found = await repository.getByHandle(username);
   if (!found) return null;
   const { user, isStore } = found;
@@ -195,7 +224,7 @@ async function inbox(request: HttpRequest, _context: InvocationContext) {
     if (person) {
       row.them = {
         ...row.them,
-        level: row.them.isStore ? storeTag(person.sellerProfile?.levelCache) : buyerTag(person.quest?.levelCache),
+        level: row.them.service ? undefined : row.them.isStore ? storeTag(person.sellerProfile?.levelCache) : buyerTag(person.quest?.levelCache),
       };
     }
   }
@@ -450,7 +479,14 @@ async function mute(request: HttpRequest, _context: InvocationContext) {
  */
 async function listenersFor(party: MessageParty, threadId: string, repository: Repo): Promise<string[]> {
   let ids = [party.userId];
-  if (party.isStore) {
+  if (party.service) {
+    const owner = await repository.getUserById(party.service.ownerId);
+    const store = owner ? storeOf(owner, party.service.kind) : null;
+    if (owner && store) {
+      ids = [owner.id, ...(store.team ?? []).map((member) => member.userId)]
+        .filter((id) => hasRight(owner, party.service!.kind, id, 'work'));
+    }
+  } else if (party.isStore) {
     const owner = await repository.getUserById(party.userId);
     if (owner?.sellerProfile) ids = storeCrew(owner, 'posts');
   }
@@ -527,21 +563,24 @@ export async function messageToShop(
 }
 
 /**
- * A message between two people's own handles, written by the server for the
- * first - an artist's payment link landing in the chat where the commission
- * was agreed. Null when either has no handle or one blocked the other.
+ * A message from a forwarder or studio, in its own voice, to a customer -
+ * the thread the customer reaches from the store's Message button, whoever
+ * on the crew sent it. Null when it cannot be delivered.
  */
-export async function messageBetweenPeople(
+export async function messageFromServiceStore(
   repository: Repo,
-  fromId: string,
-  toId: string,
+  ownerId: string,
+  kind: StoreKind,
+  senderId: string,
+  customerId: string,
   text: string,
   extras: Pick<Message, 'link' | 'payLink' | 'quote'>,
 ): Promise<Message | null> {
-  const [sender, recipient] = await Promise.all([repository.getUserById(fromId), repository.getUserById(toId)]);
-  if (!sender?.username || !recipient?.username) return null;
-  const [us, them] = await Promise.all([partyFor(sender.username, repository), partyFor(recipient.username, repository)]);
-  if (!us || !them || us.userId === them.userId) return null;
+  const [owner, customer] = await Promise.all([repository.getUserById(ownerId), repository.getUserById(customerId)]);
+  const us = owner ? serviceParty(owner, kind) : null;
+  if (!us || !customer?.username) return null;
+  const them = await partyFor(customer.username, repository);
+  if (!them || them.userId === us.userId) return null;
   if (await blockedBetween(us.userId, them, repository)) return null;
   const now = new Date().toISOString();
   const message: Message = {
@@ -558,7 +597,7 @@ export async function messageBetweenPeople(
     updatedAt: now,
   };
   const saved = await repository.sendMessage(message);
-  await announceMessage(message, fromId, repository);
+  await announceMessage(message, senderId, repository);
   return saved;
 }
 

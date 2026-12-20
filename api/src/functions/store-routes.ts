@@ -8,7 +8,7 @@ import type {
 import {
   ARTIST_JOB_MOVES, FREIGHT_MODES, STORE_KINDS, STORE_RIGHTS, STORE_ACCENTS, applicationGaps, coverIsOpen, goodsMinor,
   hasRight, insuranceQuote, isLive, jobActionsFor, jobIsLive, laneLabel, liveAddOns, liveLanes, liveOfferings,
-  livePlans, memberEntry, partId, rightsIn, statusOf, storeOf, storeSlug, transitLabel, type ArtistJobAction, type StoreKind,
+  livePlans, memberEntry, partId, rightsIn, statusOf, storeChatHandle, storeOf, storeSlug, transitLabel, type ArtistJobAction, type StoreKind,
 } from '../../../shared/service-stores.js';
 import {
   batteryFits, batteryRuleOf, followId, publicPiece, formOf, laneFromMinor, readAddons, readForm, readFormUrl, readInfoRows, readOptions, readVolumetric, readWarehouse, readWarehouses, standingOf, storeKey,
@@ -429,7 +429,8 @@ function consoleView(owner: User, kind: StoreKind, viewerId: string) {
     kind,
     ownerId: owner.id,
     ownerName: owner.displayName,
-    handle: owner.username ?? null,
+    /** The store's own chat voice, which the crew writes to customers in. */
+    handle: storeChatHandle(kind, store.directorySlug),
     isOwner: owner.id === viewerId,
     rights: rightsIn(owner, kind, viewerId),
     status: statusOf(store),
@@ -729,6 +730,8 @@ function publicStore(owner: User, kind: StoreKind) {
     kind,
     ownerId: owner.id,
     handle: owner.username ?? null,
+    /** Who the Message button reaches: the store itself, answered by its crew. */
+    chatHandle: storeChatHandle(kind, store.directorySlug),
     name: store.companyName,
     pro: isProActive(owner.pro),
     slug: store.directorySlug,

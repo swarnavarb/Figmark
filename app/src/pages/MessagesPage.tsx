@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { PageSkeleton } from '../components/PageSkeletons';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import type { Message, MessageAddressChange, MessageDeal } from '@shared/models';
+import type { Message, MessageAddressChange, MessageDeal, MessageParty } from '@shared/models';
 import { REACTIONS, REACTION_META, type ReactionKind } from '@shared/social';
 import type { SavedCalc } from '@shared/profit';
 import { ApiRequestError, api, type Inbox, type Thread } from '../api';
@@ -32,6 +32,12 @@ import '../styles/MessagesPage.css';
  * not the same conversation as a message to you. Each row says which of your
  * voices it belongs to, so the two never blur together.
  */
+
+/** The word beside a store's name: shops, forwarders and studios each say what they are. */
+function partyTier(party: MessageParty): string {
+  return party.service ? (party.service.kind === 'forwarder' ? 'FREIGHT' : 'STUDIO') : 'SHOP';
+}
+
 export function MessagesView() {
   const navigate = useNavigate();
   const [data, setData] = useState<Inbox | null>(null);
@@ -189,7 +195,7 @@ export function MessagesView() {
                     {row.them.displayName}
                     {!row.them.isStore && <ManagerMark handle={row.them.handle} />}
                     <LevelChip tag={row.them.level} inline />
-                    {row.them.isStore && <span className="chrow__tier">SHOP</span>}
+                    {row.them.isStore && <span className="chrow__tier">{partyTier(row.them)}</span>}
                   </span>
                   <span className="chrow__time">{timeAgo(row.lastAt)}</span>
                 </span>
@@ -652,26 +658,28 @@ export function ThreadPage() {
     );
   });
 
-  const dealable = data.us.isStore !== data.them.isStore;
-  // An artist or forwarder talking to a customer as themselves can send them a payment link,
-  // from any store they work in - not one the person they are talking to owns.
-  // Studios send a payment link; forwarders price by the kg, so they send a custom quote instead.
-  const asPerson = !data.us.isStore && !data.them.isStore && data.us.userId === user?.id;
-  const payFrom = linkStores.filter((row) => row.kind === 'artist' && row.ownerId !== data.them.userId);
-  const quoteFrom = linkStores.find((row) => row.kind === 'forwarder' && row.ownerId !== data.them.userId) ?? null;
-  const canLink = payFrom.length > 0 && asPerson;
-  const canQuote = Boolean(quoteFrom) && asPerson;
+  // Private deals are a shop's: a forwarder or studio prices its work another way.
+  const dealable = data.us.isStore !== data.them.isStore && !data.us.service && !data.them.service;
+  // A studio or forwarder talking to a customer in its own voice prices the work right there:
+  // studios send a payment link; forwarders price by the kg, so they send a custom quote instead.
+  const speaking = data.us.service && !data.them.isStore ? data.us.service : null;
+  const payFrom = speaking ? linkStores.filter((row) => row.kind === 'artist' && row.ownerId === speaking.ownerId) : [];
+  const quoteFrom = speaking ? linkStores.find((row) => row.kind === 'forwarder' && row.ownerId === speaking.ownerId) ?? null : null;
+  const canLink = payFrom.length > 0;
+  const canQuote = Boolean(quoteFrom);
+  const themService = data.them.service ?? null;
 
   return (
     <div className="social dmscreen">
       <RoomBar tone="chat" onBack={back}
         avatar={<Avatar name={data.them.displayName} size={34} />}
-        title={<>{data.them.displayName}{!data.them.isStore && <ManagerMark handle={data.them.handle} />}<LevelChip tag={data.them.level} inline />{data.them.isStore && <span className="roombar__tier">SHOP</span>}</>}
+        title={<>{data.them.displayName}{!data.them.isStore && <ManagerMark handle={data.them.handle} />}<LevelChip tag={data.them.level} inline />{data.them.isStore && <span className="roombar__tier">{partyTier(data.them)}</span>}</>}
         sub={<>@{data.them.handle} · you as @{data.us.handle}</>}
         action={(
           <span className="dmactions">
-            <Link to={`/${data.them.handle}`} className="roombar__btn">
-              <Icon name={data.them.isStore ? 'tag' : 'users'} size={13} /> {data.them.isStore ? 'Shop' : 'Profile'}
+            <Link to={themService ? `/services/${themService.kind}/${themService.slug}` : `/${data.them.handle}`} className="roombar__btn">
+              <Icon name={themService ? (themService.kind === 'forwarder' ? 'plane' : 'spark') : data.them.isStore ? 'tag' : 'users'} size={13} />
+              {' '}{themService ? (themService.kind === 'forwarder' ? 'Forwarder' : 'Studio') : data.them.isStore ? 'Shop' : 'Profile'}
             </Link>
             <span className="spost__menuwrap">
               <button type="button" className="iconbtn" aria-label="Conversation options" aria-expanded={menu}
@@ -688,7 +696,7 @@ export function ThreadPage() {
                     <Icon name="lock" size={15} /> {data.blocked ? 'Unblock' : `Block @${data.them.handle}`}
                   </button>
                   {/* A shop keeping a person out of buying, messaging or commenting - only the owner's own shop voice. */}
-                  {data.us.isStore && data.us.userId === user?.id && !data.them.isStore && (
+                  {data.us.isStore && !data.us.service && data.us.userId === user?.id && !data.them.isStore && (
                     <button type="button" role="menuitem" className="is-danger" onClick={() => { setMenu(false); setRestricting(true); }}>
                       <Icon name="lock" size={15} /> Restrict from your shop…
                     </button>
@@ -943,7 +951,7 @@ function DirectMessage({ message, thread, handle, startsRun, onReply, onJump, on
       )}
       <div className="cmsg__col">
         {startsRun && !mine && message.from.isStore && (
-          <span className="cmsg__who">{message.from.displayName}<span className="cmsg__role">Shop</span></span>
+          <span className="cmsg__who">{message.from.displayName}<span className="cmsg__role">{message.from.service ? (message.from.service.kind === 'forwarder' ? 'Forwarder' : 'Studio') : 'Shop'}</span></span>
         )}
         <div className="cmsg__bubble" role="button" tabIndex={0} aria-expanded={open}
           aria-label="Message. Press and hold for actions" {...press}

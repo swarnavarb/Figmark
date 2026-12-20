@@ -49,8 +49,9 @@ export function StudioPage({ data, following, followers, onFollow, error }: {
     if (hash) requestAnimationFrame(() => document.getElementById(hash)?.scrollIntoView({ block: 'start' }));
   }, []);
 
-  const chatTo = (say: string) => store.handle
-    ? `/messages/${encodeURIComponent(store.handle)}?commission=1&say=${encodeURIComponent(say)}`
+  const chatHandle = store.chatHandle ?? store.handle;
+  const chatTo = (say: string) => chatHandle
+    ? `/messages/${encodeURIComponent(chatHandle)}?commission=1&say=${encodeURIComponent(say)}`
     : null;
   const commissionHref = user ? chatTo(`Hi ${store.name}! I'd love to commission a piece. Here's my idea: `) : '/';
 
@@ -206,8 +207,8 @@ export function StudioPage({ data, following, followers, onFollow, error }: {
               ))}
             </div>
           )}
-          {store.handle && !isTeam && user && (
-            <Link to={`/messages/${encodeURIComponent(store.handle)}`} className="btn btn--ghost btn--sm"><Icon name="message" size={14} /> Message the artist</Link>
+          {chatHandle && !isTeam && user && (
+            <Link to={`/messages/${encodeURIComponent(chatHandle)}`} className="btn btn--ghost btn--sm"><Icon name="message" size={14} /> Message the studio</Link>
           )}
         </aside>
       </div>

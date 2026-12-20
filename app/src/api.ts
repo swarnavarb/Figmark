@@ -3224,6 +3224,8 @@ export interface PublicStore {
   kind: StoreKind;
   ownerId: string;
   handle: string | null;
+  /** The store's own chat handle: messages reach the store, and its crew answer. */
+  chatHandle?: string | null;
   name: string;
   pro?: boolean;
   slug: string;

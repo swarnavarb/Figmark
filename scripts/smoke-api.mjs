@@ -14516,6 +14516,22 @@ await check('forwarders send no payment links: a per-kg quote in chat, accepted 
   const sent = await sendQuote(req({ headers: lotusTeam, params: store, body: { customer: handle, originCountry: 'China', destinationCountry: 'India', mode: 'sea', what: '3 statue boxes', ratePerKgMinor: 45000, minChargeKg: 5, volumetricDivisor: 5000, transitDaysMin: 20, transitDaysMax: 30, expiresAt } }), ctx);
   assert.equal(sent.status, 201, JSON.stringify(sent.jsonBody));
   assert.equal(sent.jsonBody.sentInChat, true, 'it lands in the chat');
+  // ...from the forwarder itself, not from whoever on the crew pressed send.
+  const lotus = await (await getRepository()).getUserById('usr_fwd_lotus');
+  const storeHandle = `ff-${lotus.forwarderProfile.directorySlug}`;
+  const theirInbox = (await inbox(req({ headers: buyer.headers }), ctx)).jsonBody;
+  const storeRow = theirInbox.threads.find((row) => row.them.handle === storeHandle);
+  assert.ok(storeRow, `the quote is in a thread with ${storeHandle}`);
+  assert.equal(storeRow.them.isStore, true);
+  assert.equal(storeRow.them.service.kind, 'forwarder');
+  assert.equal(storeRow.them.displayName, lotus.forwarderProfile.companyName);
+  const reply = await sendMessage(req({ headers: buyer.headers, params: { handle: storeHandle }, body: { body: 'Can you take a 4th box?' } }), ctx);
+  assert.equal(reply.status, 201, JSON.stringify(reply.jsonBody));
+  assert.equal(reply.jsonBody.message.to.handle, storeHandle, 'the Message button reaches the store');
+  const crewInbox = (await inbox(req({ headers: lotusTeam }), ctx)).jsonBody;
+  assert.ok(crewInbox.handles.some((party) => party.handle === storeHandle), 'the crew speaks as the store');
+  assert.ok(crewInbox.threads.some((row) => row.us.handle === storeHandle && row.them.handle === handle && row.unread > 0), 'and reads its chats');
+  assert.equal((await thread(req({ headers: buyer.headers, params: { handle: 'ff-no-such-store' } }), ctx)).status, 404);
   assert.equal(sent.jsonBody.quote.status, 'quoted');
   assert.equal(sent.jsonBody.quote.offer.volumetric.divisor, 5000);
   const at = { ...store, id: sent.jsonBody.quote.id };
