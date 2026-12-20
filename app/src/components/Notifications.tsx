@@ -302,8 +302,8 @@ export function Notifications() {
         {warning && <span className="bell__warntag">{warningTag(row.title)}</span>}
         <span className="bell__title">{warning ? warningTitle(row.title) : row.title}</span>
         {row.body && <span className={`faint bell__body${WHOLE.has(row.kind) ? ' bell__body--whole' : ''}`}>{row.body}</span>}
-        <span className="faint bell__when">{row.reviewKind
-          ? <ReviewWhen kind={row.reviewKind}>{timeAgo(row.createdAt)}</ReviewWhen>
+        <span className="faint bell__when">{row.identity
+          ? <ReviewWhen kind={row.identity}>{timeAgo(row.createdAt)}</ReviewWhen>
           : timeAgo(row.createdAt)}</span>
       </span>
       {!row.read && (row.count > 1

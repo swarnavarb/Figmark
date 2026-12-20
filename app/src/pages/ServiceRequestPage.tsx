@@ -120,7 +120,7 @@ export function ServiceRequestPage() {
             <RequestActions view={view} onChanged={(changed) => setView({ ...view, ...changed })} />
             {request.review && <p className="srq-rated"><Stars value={request.review.stars} /> {request.review.text} <span className="faint"><ReviewWhen kind={request.kind}>{timeAgo(request.review.at)}</ReviewWhen></span></p>}
             {request.review && <ReviewPhotoStrip photos={request.review.photoUrls} about={request.storeName} />}
-            {request.customerReview && <p className="srq-rated"><Stars value={request.customerReview.stars} /> {request.storeName} rated you{request.customerReview.text ? `: ${request.customerReview.text}` : ''} <span className="faint"><ReviewWhen kind={request.kind}>{timeAgo(request.customerReview.at)}</ReviewWhen></span></p>}
+            {request.customerReview && <p className="srq-rated"><Stars value={request.customerReview.stars} /> {request.storeName} rated you{request.customerReview.text ? `: ${request.customerReview.text}` : ''} <span className="faint"><ReviewWhen kind="profile">{timeAgo(request.customerReview.at)}</ReviewWhen></span></p>}
           </section>
 
           {isLink && request.description && <section className="srq-sec"><h2>What it is for</h2><p className="srq-text">{request.description}</p></section>}
