@@ -7533,6 +7533,12 @@ button.authpop__grip::before { content: ''; position: absolute; inset: -14px -30
 }
 .pbtn:active:not(:disabled) { transform: scale(0.96); }
 .pbtn:disabled { cursor: progress; }
+.pbtn--icon { flex: 0 0 42px; padding: 0; color: var(--text-dim); background: var(--surface-2); border-color: var(--border); }
+.pbtn--icon:hover { color: var(--text); }
+/* The heart on a shop, forwarder or studio: an outline until saved, then filled pink. */
+.savestore svg { fill: none; stroke-width: 1.8; transition: fill var(--dur-2) var(--ease), color var(--dur-2) var(--ease); }
+.savestore.is-on { color: var(--pink-text); border-color: var(--pink-line); }
+.savestore.is-on svg { fill: currentColor; }
 .pbtn--follow {
   color: var(--ink-black); background: var(--acid);
   box-shadow: 0 6px 18px var(--acid-glow), inset 0 1px 0 rgba(255, 255, 255, 0.35);

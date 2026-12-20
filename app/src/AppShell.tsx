@@ -333,7 +333,8 @@ function CartButton() {
 const MENU_TILES: { to: string; label: string; icon: IconName; tone: string }[] = [
   { to: '/purchases', label: 'Purchases', icon: 'bag', tone: 'violet' },
   { to: '/wallet', label: 'Wallet', icon: 'wallet', tone: 'lime' },
-  { to: '/me?tab=saved', label: 'Saves', icon: 'heart', tone: 'pink' },
+  // `#tabs`: opens with the tabs pinned under the header and Saved first in the row.
+  { to: '/me?tab=saved#tabs', label: 'Saves', icon: 'heart', tone: 'pink' },
   { to: '/me?tab=collection', label: 'Collection', icon: 'layers', tone: 'gold' },
   // Off the tab bar, which keeps four sections (TabBar's BAR_TABS); reached from here instead.
   { to: '/quests', label: 'Quests', icon: 'trophy', tone: 'gold' },

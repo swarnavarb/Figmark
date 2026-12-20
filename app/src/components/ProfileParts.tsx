@@ -18,6 +18,7 @@ import { StarRow } from './ListingBlocks';
 import { Glyph, LevelRing, ShowcaseModal, Sticker, StickerSheet, XpBar, type HonourPage } from './Quest';
 import { ReviewPhotoPicker, ReviewPhotoStrip, keepReviewPhotos } from './ReviewPhotos';
 import { ReportButton } from './ReportButton';
+import { SaveStoreButton } from './SaveStore';
 import { Avatar, ErrorNotice, Modal, PersonLink, Thumb, leadPhoto } from './ui';
 import '../styles/CollectorProfile.css';
 
@@ -142,6 +143,7 @@ export function PageActions({ profile, isMe, edit, onFollow }: {
           <FollowButton id={profile.isStore ? profile.sellerId : `person:${profile.sellerId}`}
             following={profile.following} onChange={onFollow} />
           <MessagePill handle={profile.handle} />
+          {profile.isStore && <SaveStoreButton kind="shop" ownerId={profile.sellerId} variant="icon" />}
         </>
       )}
       <ShareProfileButton profile={profile} isMe={isMe} />

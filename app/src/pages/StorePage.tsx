@@ -12,6 +12,7 @@ import { PortfolioGrid, StatusPill, StoreCover, StoreMark, accentStyle } from '.
 import { QuoteAskSheet, QuoteRowCard, StandingChips, Stars, StoreChannel, StoreReviews } from '../components/ServiceWorkKit';
 import { PageLoading } from '../components/Feedback';
 import { ServiceRecordCard } from '../components/ServiceRecord';
+import { SaveStoreButton } from '../components/SaveStore';
 import { loaders } from '../pageLoaders';
 import { StudioPage } from './StudioPage';
 import '../styles/StorePage.css';
@@ -139,6 +140,7 @@ export function StorePage() {
                 {following ? <><Icon name="check" size={14} /> Following</> : <><Icon name="plus" size={14} /> Follow</>}
               </button>
             ) : null}
+            {!isTeam && <SaveStoreButton kind={store.kind} ownerId={store.ownerId} />}
             {(store.chatHandle ?? store.handle) && !isTeam && <Link to={`/messages/${encodeURIComponent((store.chatHandle ?? store.handle)!)}`} className="btn btn--ghost"><Icon name="message" size={14} /> Message</Link>}
             {store.links.map((link) => (
               <a key={link.url} href={link.url} target="_blank" rel="noreferrer" className="btn btn--ghost btn--sm sp-hero__link" title={link.label} aria-label={link.label}>
