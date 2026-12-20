@@ -6,7 +6,7 @@ import { emailUsage } from '../verification/email-providers.js';
 import {
   NEEDS_WORDS, SANCTION_LABELS, currentRound, decisionOverdue, isClosed, releaseOverdue, repeatedTargets, roundsOf, standingDecision,
 } from '../../../shared/disputes.js';
-import { isCancelledLike, isPlaced } from '../../../shared/orders.js';
+import { isCancelledLike, isPlaced, reviewRevealed } from '../../../shared/orders.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import {
@@ -270,7 +270,7 @@ async function userDetail(request: HttpRequest, _context: InvocationContext) {
     orders: { purchases: purchases.length, sales: sales.length },
     reviews: reviewsAbout.map((review) => ({
       id: review.id, subjectId: review.subjectId, rating: review.rating,
-      body: review.body.slice(0, 200), revealed: review.revealed, createdAt: review.createdAt,
+      body: review.body.slice(0, 200), revealed: reviewRevealed(review), createdAt: review.createdAt,
     })),
     // What stands between this account and deletion, if anything.
     blockers: await deletionBlockers(id, repository),

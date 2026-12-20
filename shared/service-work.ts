@@ -1311,8 +1311,6 @@ export function parcelClosesAt(request: Pick<ServiceRequest, 'status' | 'trackin
   if (request.status !== 'shipped' || !request.tracking) return null;
   return new Date(Date.parse(request.tracking.at) + (PARCEL_AUTO_DELIVER_DAYS + (request.closeExtraDays ?? 0)) * 86_400_000).toISOString();
 }
-/** How long the store's rating of a customer stays hidden from them, if they have not rated yet. */
-export const REVIEW_REVEAL_DAYS = 7;
 
 export const LOT_STAGES = ['packing', 'in_transit', 'customs', 'arrived', 'custom'] as const;
 export type LotStage = (typeof LOT_STAGES)[number];
