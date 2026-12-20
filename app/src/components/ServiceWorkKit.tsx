@@ -18,6 +18,7 @@ import { ApiRequestError, api, type ChannelView, type RequestView, type TeamRow 
 import { useSession } from '../session';
 import { formatMoney, timeAgo } from '../format';
 import { EmptyState, ErrorNotice, Icon, Modal } from './ui';
+import { JobFee } from './Billing';
 import { Spinner } from './Spinner';
 import { MoneyInput, Picture } from './StoreKit';
 import { markSeen } from './channelSeen';
@@ -746,6 +747,7 @@ export function RequestActions({ view, team, onChanged }: {
           <label className="field svk-acts__wide"><span>Note to the customer</span>
             <input value={note} onChange={(e) => setNote(e.target.value)}
               placeholder={kind === 'forwarder' ? 'Billed on volumetric 6.2 kg. Flies Saturday.' : 'Includes priming and a gloss coat.'} /></label>
+          <span className="svk-acts__wide"><JobFee kind={kind} amountMinor={quote} kg={request.chargeableKg ?? null} terms={request.feeTerms ?? null} /></span>
           <div className="row svk-acts__wide">
             <button type="submit" className="btn" disabled={busy || !quote}>{request.status === 'quoted' ? 'Update quote' : words.quote}</button>
             {actions.includes('decline') && (

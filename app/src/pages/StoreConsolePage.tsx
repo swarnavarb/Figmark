@@ -1,5 +1,5 @@
 import { GiveMoneyPanel } from '../components/GiveMoney';
-import { FeeLockBanner, ProBadge } from '../components/Billing';
+import { FeeHint, FeeLockBanner, JobFee, ProBadge } from '../components/Billing';
 import { isProActive } from '@shared/billing';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode, type CSSProperties } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
@@ -867,7 +867,8 @@ function QuoteDetail({ kind, as, ownerId, row, onChanged }: { kind: StoreKind; a
       </dl>
       {quote.customerHandle && <Link to={`/messages/${quote.customerHandle}${as ? `?as=${encodeURIComponent(as)}` : ''}`} className="btn btn--ghost btn--sm sc-req__msg"><Icon name="message" size={13} /> Message {quote.customerName}</Link>}
       <form className="sc-qform" onSubmit={(event) => { event.preventDefault(); void act('offer'); }}>
-        <label className="field"><span>Rate per kg</span><MoneyInput label="Rate per kg" value={rate} onChange={setRate} /></label>
+        <label className="field"><span>Rate per kg</span><MoneyInput label="Rate per kg" value={rate} onChange={setRate} />
+          <FeeHint kind="forwarder" perKg /></label>
         <label className="field"><span>Minimum kg *</span><input inputMode="decimal" required value={minKg} onChange={(e) => setMinKg(e.target.value)} placeholder="5" /></label>
         <label className="field"><span>Days, from</span><input inputMode="numeric" value={daysMin} onChange={(e) => setDaysMin(e.target.value)} placeholder="7" /></label>
         <label className="field"><span>to</span><input inputMode="numeric" value={daysMax} onChange={(e) => setDaysMax(e.target.value)} placeholder="10" /></label>
@@ -924,6 +925,7 @@ function PaymentLinkForm({ kind, ownerId, onMade }: { kind: StoreKind; ownerId: 
         <label className="field"><span>Price</span><MoneyInput label="Price" value={amount} onChange={setAmount} /></label>
         <label className="field"><span>Days</span><input inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} /></label>
       </div>
+      <JobFee kind={kind} amountMinor={amount} />
       {error && <ErrorNotice message={error} />}
       <button type="submit" className="btn" disabled={busy || !title.trim() || !amount}>Create link</button>
     </form>
@@ -1353,6 +1355,7 @@ function JobCard({ ownerId, row, onChanged }: { ownerId: string; row: ArtistJobR
               <label className="field"><span>Days</span><input inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} /></label>
               <label className="field sc-job__wide"><span>Note to the buyer</span>
                 <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Includes priming and gloss coat. Ship it to me once paid." /></label>
+              <span className="sc-job__wide"><JobFee kind="artist" amountMinor={quote} /></span>
               <div className="row sc-job__wide">
                 <button type="submit" className="btn" disabled={busy || !quote}>{job.status === 'quoted' ? 'Update quote' : 'Send quote'}</button>
                 {row.actions.includes('decline') && (
