@@ -5,7 +5,7 @@ import { checkUsername, USERNAME_PROBLEMS } from '../../../shared/handles.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type {
   ArtistJob, ArtistOffering, ArtistProfile, ForwarderProfile, FreightLane, InsurancePlan, Lot, Order, OrderAddOn,
-  PortfolioPiece, SellerPaymentDetails, StoreCore, StoreLink, StoreRight, StoreStatus, User,
+  PaymentWay, PortfolioPiece, SellerPaymentDetails, StoreCore, StoreLink, StoreRight, StoreStatus, User,
 } from '../../../shared/models.js';
 import {
   ARTIST_JOB_MOVES, FREIGHT_MODES, STORE_KINDS, STORE_RIGHTS, STORE_ACCENTS, applicationGaps, coverIsOpen, goodsMinor,
@@ -24,7 +24,7 @@ import {
 import { isCancelledLike, protectionFeeMinor } from '../../../shared/orders.js';
 import { marketSettings } from '../settings.js';
 import { availableManagers, chargeFee, managerName, pickManager } from '../community.js';
-import { orderMoney, upiProblem } from '../../../shared/payments.js';
+import { isPaymentWayEmpty, orderMoney, upiProblem } from '../../../shared/payments.js';
 import { can } from '../../../shared/stores.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
@@ -234,14 +234,45 @@ function readPayment(input: unknown, previous: SellerPaymentDetails | null | und
   if (input === undefined) return previous ?? null;
   if (!input || typeof input !== 'object') return null;
   const raw = input as SellerPaymentDetails;
-  const payment = {
+  const ways = [raw, ...(Array.isArray(raw.more) ? raw.more : [])]
+    .slice(0, MAX_PAYMENT_WAYS)
+    .map((way) => readPaymentWay(way && typeof way === 'object' ? way : {}))
+    .filter((way) => !isPaymentWayEmpty(way));
+  if (ways.length === 0) return null;
+  const [first, ...more] = ways;
+  return { ...first, more };
+}
+
+/** A store's ways to pay: the first, and a few more for a second UPI app or a bank account. */
+const MAX_PAYMENT_WAYS = 5;
+
+function readPaymentWay(raw: PaymentWay): PaymentWay {
+  const qr = text(raw.qrUrl, 500);
+  return {
+    label: text(raw.label, 40) || null,
     upiId: text(raw.upiId, 80) || null,
     accountName: text(raw.accountName, 80) || null,
     accountNumber: text(raw.accountNumber, 40) || null,
     ifsc: text(raw.ifsc, 20) || null,
     instructions: text(raw.instructions, 300) || null,
+    qrUrl: qr && !qr.startsWith('data:') ? qr : null,
   };
-  return Object.values(payment).some(Boolean) ? payment : null;
+}
+
+/** Every way to pay in a request body, as sent - for checking before anything is read. */
+function bodyPaymentWays(input: StoreBody): PaymentWay[] {
+  const raw = input.payment as SellerPaymentDetails | null | undefined;
+  if (!raw || typeof raw !== 'object') return [];
+  return [raw, ...(Array.isArray(raw.more) ? raw.more : [])].filter((way): way is PaymentWay => Boolean(way && typeof way === 'object'));
+}
+
+/** The first UPI ID in the body that no UPI app would issue, as the words to say about it. */
+function badPaymentUpi(input: StoreBody): string | null {
+  for (const way of bodyPaymentWays(input)) {
+    const problem = upiProblem(way.upiId ?? undefined);
+    if (problem) return problem;
+  }
+  return null;
 }
 
 /**
@@ -254,6 +285,12 @@ async function foreignImage(input: StoreBody) {
     const link = typeof value === 'string' ? value.trim() : '';
     if (link && (link.length > 500 || !(await ownPhotoName(link)))) {
       return error(400, 'invalid_photo', 'Upload the logo and cover here rather than linking to them.');
+    }
+  }
+  for (const way of bodyPaymentWays(input)) {
+    const link = typeof way.qrUrl === 'string' ? way.qrUrl.trim() : '';
+    if (link && (link.length > 500 || !(await ownPhotoName(link)))) {
+      return error(400, 'invalid_photo', 'Upload the UPI QR screenshot here rather than linking to it.');
     }
   }
   return null;
@@ -402,7 +439,7 @@ async function apply(request: HttpRequest, _context: InvocationContext) {
   if (status === 'suspended') return error(409, 'suspended', 'This store is suspended. Message Figmark to talk about it.');
   const foreign = await foreignImage(input);
   if (foreign) return foreign;
-  const badUpi = upiProblem((input.payment as { upiId?: string } | null | undefined)?.upiId);
+  const badUpi = badPaymentUpi(input);
   if (badUpi) return error(400, 'invalid_upi', badUpi);
 
   const store = mergeStore(kind, account, input);
@@ -502,7 +539,7 @@ async function saveStore(request: HttpRequest, _context: InvocationContext) {
   const { owner, kind, repository, user } = found;
   const foreign = await foreignImage(input);
   if (foreign) return foreign;
-  const badUpi = upiProblem((input.payment as { upiId?: string } | null | undefined)?.upiId);
+  const badUpi = badPaymentUpi(input);
   if (badUpi) return error(400, 'invalid_upi', badUpi);
 
   const store = mergeStore(kind, owner, input);

@@ -1,0 +1,11 @@
+/* Where to send the money: a card per way the store takes it. */
+.payways { display: grid; gap: var(--s2, 10px); }
+.payways__lead { font-size: var(--t-xs); }
+.payways__way { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-2); }
+.payways__name { margin: 0; font-size: var(--t-sm); }
+.payways__rows { display: grid; gap: 4px; margin: 0; }
+.payways__rows > div { display: grid; grid-template-columns: 80px 1fr; gap: 10px; }
+.payways__rows dt { color: var(--text-faint); font-size: var(--t-xs); }
+.payways__rows dd { margin: 0; font-size: var(--t-sm); overflow-wrap: anywhere; }
+.payways__qr { display: grid; justify-items: center; gap: 6px; margin: 4px 0 0; }
+.payways__qr img { width: min(220px, 70vw); aspect-ratio: 1; object-fit: contain; padding: 8px; border-radius: var(--r-md); background: #fff; }

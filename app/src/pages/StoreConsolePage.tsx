@@ -27,11 +27,12 @@ import { WorkSwitcher } from '../components/WorkSwitcher';
 import { EmptyState, ErrorNotice, Icon, type IconName } from '../components/ui';
 import { SegPill } from '../components/SegPill';
 import { Spinner } from '../components/Spinner';
+import { paymentWays } from '@shared/payments';
 import { formatDate, formatMoney, formatWeight, plural, timeAgo } from '../format';
 import { MoneyInput, Picture, StatTile, StatusPill, StoreCover, StoreMark, accentStyle } from '../components/StoreKit';
 import {
   BasicsSection, BusinessSection, CoverSection, ExtrasSection, LanesSection, MenuSection, PaymentTermsSection, PortfolioSection,
-  RequestFormSection, WarehouseSection, type SectionProps,
+  RequestFormSection, type SectionProps,
 } from '../components/StoreForm';
 import { Timeline } from './StoreApplyPage';
 import { PageLoading } from '../components/Feedback';
@@ -439,7 +440,7 @@ function Overview({ kind, console, work, requests, onGo }: { kind: StoreKind; co
         <div className="sc-glance">
           <Glance title="Lanes on sale" value={liveLanes(store).length} onClick={() => onGo('store')} />
           <Glance title="Cover plans" value={livePlans(store).length} onClick={() => onGo('store')} />
-          <Glance title="Bookings" value={store.autoAccept === false ? 'You approve each' : 'Auto-accepted'} onClick={() => onGo('store')} />
+          <Glance title="Ways to pay" value={paymentWays(store.payment).length || 'None yet'} onClick={() => onGo('store')} />
           <Glance title="Team" value={`${1 + (store.team?.length ?? 0)} people`} onClick={() => onGo('team')} />
         </div>
       </div>
@@ -1417,9 +1418,6 @@ const SECTIONS: Record<StoreKind, { id: string; label: string; render: (props: S
   forwarder: [
     { id: 'lanes', label: 'Routes & prices', render: (p) => <LanesSection {...p} /> },
     { id: 'cover', label: 'Transit cover', render: (p) => <CoverSection {...p} /> },
-    { id: 'extras', label: 'Extras', render: (p) => <ExtrasSection {...p} /> },
-    { id: 'warehouse', label: 'Warehouse & bookings', render: (p) => <WarehouseSection {...p} /> },
-    { id: 'form', label: 'Shipping form', render: (p) => <RequestFormSection {...p} /> },
     { id: 'terms', label: 'Payments & terms', render: (p) => <PaymentTermsSection {...p} /> },
     { id: 'basics', label: 'Look & about', render: (p) => <BasicsSection {...p} /> },
     { id: 'business', label: 'Contact & links', render: (p) => <BusinessSection {...p} /> },
