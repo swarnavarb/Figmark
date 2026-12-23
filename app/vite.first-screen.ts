@@ -11,8 +11,10 @@ import { build, type Plugin } from 'vite';
  * loading screen was all there was to see. But a guest's first screen - the
  * header, what Figmark is, the way in - is the same for everybody, so the
  * build draws it once (src/firstScreen.tsx, with the app's own components) and
- * writes it, with just the styles it uses, into home.html: index.html with that
- * in the loading screen's place. Only `/` answers with it (staticwebapp.config.json).
+ * writes it, with just the styles it uses, into index.html, in the
+ * loading screen's place. Azure answers `/` with index.html whatever its routes
+ * say, so that file is Home's; the page without it is app.html, which every
+ * other address falls back to (staticwebapp.config.json).
  * It hands over to the app without a visible change (components/Preloader.tsx).
  */
 
@@ -159,7 +161,8 @@ export function firstScreen(): Plugin {
       page = put(page, '<link rel="preload" href="/fonts/archivo', `<style>${stylesFor(markup, css)}</style>\n    `);
       page = put(page, '<div class="fmload" aria-hidden="true">', `<div class="boot__page">${markup}</div>\n      `);
       page = put(page, '</body>', '  <script src="/boot/home.js"></script>\n  ');
-      this.emitFile({ type: 'asset', fileName: 'home.html', source: page });
+      this.emitFile({ type: 'asset', fileName: 'app.html', source: String(index.source) });
+      index.source = page;
     },
   };
 }
