@@ -1,9 +1,12 @@
-import { useState } from 'react';
+import { Suspense, lazy, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Order, PaymentClaim, StageEvent } from '@shared/models';
 import { formatDateOrdinal, formatMoney, timeAgo } from '../format';
 import { Modal } from './ui';
 import '../styles/PaymentProof.css';
+
+// The full-screen viewer, only fetched once a screenshot is opened.
+const Lightbox = lazy(() => import('./Lightbox').then((module) => ({ default: module.Lightbox })));
 
 /** "Buyer paid directly." or "Buyer paid directly — reference X." - what the API notes for a payment claim. */
 const PAID_NOTE = /^Buyer paid directly(?: — reference (.+?))?\.$/;
@@ -67,8 +70,11 @@ export function PaymentProofModal({ reference, claim, currency, onClose }: {
   onClose: () => void;
 }) {
   const decision = DECISION[claim?.decision ?? 'waiting'];
+  // Where the small screenshot sat when it was tapped; null while it is not enlarged.
+  const [zoomed, setZoomed] = useState<DOMRect | null>(null);
   return createPortal(
-    <Modal title="Payment proof" onClose={onClose}>
+    // Escape on the enlarged screenshot closes only that, back to the proof.
+    <Modal title="Payment proof" onClose={() => { if (!zoomed) onClose(); }}>
       <div className="stack">
         <dl className="payproof__facts">
           {claim?.amountMinor ? <><dt>Amount</dt><dd>{formatMoney(claim.amountMinor, currency)}</dd></> : null}
@@ -80,13 +86,19 @@ export function PaymentProofModal({ reference, claim, currency, onClose }: {
           <p className="payproof__said"><b>Seller:</b> “{claim.decidedReason}”</p>
         )}
         {claim?.screenshot ? (
-          <a href={claim.screenshot} target="_blank" rel="noreferrer" className="payproof__shot">
+          <button type="button" className="payproof__shot" aria-label="Enlarge the payment screenshot"
+            onClick={(event) => setZoomed(event.currentTarget.getBoundingClientRect())}>
             <img src={claim.screenshot} alt={`Screenshot of the payment${reference ? ` with reference ${reference}` : ''}`} />
-          </a>
+          </button>
         ) : (
           <p className="faint" style={{ margin: 0 }}>No screenshot was sent with this payment - only the reference.</p>
         )}
       </div>
+      {zoomed && claim?.screenshot && (
+        <Suspense fallback={null}>
+          <Lightbox plain photos={[claim.screenshot]} start={0} origin={zoomed} onClose={() => setZoomed(null)} />
+        </Suspense>
+      )}
     </Modal>,
     document.body,
   );
