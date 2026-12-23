@@ -1,0 +1,136 @@
+/* The welcome tour. The scenes are drawn on one canvas behind the
+ * pages, edge to edge, and the words sit under them on one plain ground. */
+.wst {
+  position: fixed; inset: 0; z-index: 1;
+  display: flex; flex-direction: column;
+  background: #150F2E; color: #FFFFFF;
+}
+.wst__bar {
+  position: absolute; z-index: 2; top: 0; left: 0; right: 0;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 0;
+  pointer-events: none;
+}
+.wst__brand, .wst__login {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px 0 8px;
+  border: 0; border-radius: var(--r-pill); background: #150F2E; color: #FFFFFF;
+  font: inherit; font-size: var(--t-base); font-weight: var(--w-bold); pointer-events: auto;
+}
+.wst__login { padding: 0 16px; min-height: 44px; cursor: pointer; }
+.wst__login:hover { background: #2A2052; }
+.wst__mark { width: 24px; height: 24px; border-radius: 7px; }
+
+.wst__canvas {
+  position: absolute; inset: 0 auto auto 0; opacity: 0; pointer-events: none;
+}
+.wst--drawn .wst__canvas { opacity: 1; }
+.wst__track {
+  position: relative; flex: 1; min-height: 0; display: flex;
+  overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none;
+  overscroll-behavior-x: contain; outline: none;
+}
+.wst__track::-webkit-scrollbar { display: none; }
+.wst__page {
+  flex: 0 0 100%; min-width: 0; height: 100%; scroll-snap-align: start; scroll-snap-stop: always;
+  display: flex; flex-direction: column;
+}
+.wst__art {
+  position: relative; flex: 1 1 0; min-height: 130px; overflow: hidden;
+  padding-top: calc(50px + env(safe-area-inset-top, 0px));
+}
+.wst--drawn .wst__art { background-color: transparent !important; }
+/* The picture settles into the ground the words stand on. */
+.wst__art::after {
+  content: ''; position: absolute; inset: auto 0 0; height: 26px;
+  background: linear-gradient(transparent, #150F2E); pointer-events: none;
+}
+.wst__svg { display: block; width: 100%; height: 100%; overflow: visible; }
+
+.wst__copy { flex: none; padding: 16px 20px 6px; }
+.wst__kicker { margin: 0 0 4px; color: #C7B6FF; font-size: var(--t-sm); font-weight: var(--w-semi); }
+.wst__title {
+  margin: 0; font-family: var(--display); font-weight: var(--w-bold);
+  font-size: calc(26px * var(--text-scale)); line-height: 1.1; letter-spacing: -0.02em; text-wrap: balance;
+}
+.wst__lede { margin: 10px 0 0; color: #D9D2F0; font-size: var(--t-md); line-height: 1.5; text-wrap: pretty; }
+.wst__gains { margin: 12px 0 0; display: grid; gap: 9px; }
+.wst__gain { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 10px; align-items: baseline; }
+.wst__gain dt {
+  padding: 3px 0; border-radius: var(--r-pill); text-align: center;
+  font-size: var(--t-xs); font-weight: var(--w-bold); color: #150F2E; background: #7BDFF2;
+}
+.wst__gain--sell dt { background: #FFB3A7; }
+.wst__gain--ship dt, .wst__gain--make dt { background: #FFD166; }
+.wst__gain dd { margin: 0; color: #F1EDFC; font-size: var(--t-base); line-height: 1.4; }
+.wst__soon { margin: 10px 0 0; color: #B9AEDD; font-size: var(--t-sm); line-height: 1.4; }
+.wst__soon b { color: #FFD166; font-weight: var(--w-semi); }
+
+/* The way home: the parcel moves one stop along with every page. */
+.wst__foot { flex: none; padding: 8px 20px calc(14px + env(safe-area-inset-bottom, 0px)); }
+.wst__route { position: relative; height: 34px; margin: 0 14px; }
+.wst__route::before, .wst__done { content: ''; position: absolute; left: 0; top: 16px; height: 3px; border-radius: 3px; background: #3A2F66; }
+.wst__route::before { right: 0; }
+.wst__done { background: #FFD166; transition: width 420ms var(--ease); }
+.wst__stop { position: absolute; top: 0; width: 30px; height: 34px; margin-left: -15px; padding: 0; border: 0; background: none; cursor: pointer; }
+.wst__stop::after { content: ''; position: absolute; left: 11px; top: 13px; width: 9px; height: 9px; border-radius: 50%; background: #3A2F66; }
+.wst__stop.is-past::after { background: #FFD166; }
+.wst__parcel {
+  position: absolute; top: 3px; width: 28px; height: 28px; margin-left: -14px; border-radius: 9px;
+  display: grid; place-items: center; background: #FFD166; color: #150F2E; pointer-events: none;
+  transition: left 420ms var(--ease);
+}
+.wst__nav { display: flex; gap: 10px; margin-top: 6px; }
+.wst__back, .wst__next {
+  min-height: 52px; border: 0; border-radius: var(--r-pill); cursor: pointer; font: inherit;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  transition: transform var(--dur-1) var(--ease);
+}
+.wst__back { flex: none; width: 52px; background: #2A2052; color: #FFFFFF; }
+.wst__next { flex: 1; background: #FFFFFF; color: #150F2E; font-size: var(--t-md); font-weight: var(--w-bold); }
+.wst__next--join { background: #FFD166; }
+.wst__back:active, .wst__next:active { transform: scale(0.97); }
+.wst__back:focus-visible, .wst__next:focus-visible, .wst__login:focus-visible, .wst__stop:focus-visible { outline: 3px solid #7BDFF2; outline-offset: 2px; }
+
+/* Lettering inside the pictures: sized in the picture's own units, so it
+ * scales with the drawing rather than with the reader's text size. */
+.wst__svg text { font-family: inherit; fill: #1C1438; }
+.wst__svg .wst__t1 { font: 700 14px var(--display); }
+.wst__svg .wst__t2 { font: 500 12px Archivo, sans-serif; fill: #6A6188; }
+.wst__svg .wst__head { font: 700 19px var(--display); fill: #FFFFFF; }
+.wst__svg .wst__step { font: 600 13px Archivo, sans-serif; fill: #FFFFFF; }
+.wst__svg .wst__place { font: 700 15px var(--display); fill: #FFFFFF; paint-order: stroke; stroke: #0E1B52; stroke-width: 4px; stroke-linejoin: round; }
+
+/* Labels wait until their page is opened, arrive once, and stay. */
+.wst__in { opacity: 0; transform-box: fill-box; transform-origin: center; }
+.is-seen .wst__in { animation: wst-in 460ms cubic-bezier(0.3, 1.4, 0.5, 1) both; }
+@keyframes wst-in { from { opacity: 0; transform: translateY(14px) scale(0.8); } to { opacity: 1; transform: none; } }
+.is-seen .wst__leave { animation: wst-leave 240ms ease-in both; }
+@keyframes wst-leave { to { opacity: 0; } }
+
+@media (max-height: 600px) {
+  .wst__copy { padding-top: 10px; }
+  .wst__title { font-size: calc(22px * var(--text-scale)); }
+  .wst__lede { font-size: var(--t-base); }
+  .wst__gains { margin-top: 8px; gap: 6px; }
+  .wst__gain dd { font-size: var(--t-sm); }
+}
+
+/* Room to spare: the picture on one side, the words on the other. */
+@media (min-width: 720px) {
+  .wel__frame:has(.wst) { max-width: 1040px; min-height: 0; }
+  .wst { position: relative; inset: auto; height: min(640px, calc(100dvh - 64px)); }
+  .wst__page { flex-direction: row; align-items: stretch; }
+  .wst__art { flex: 1 1 54%; }
+  .wst__art::after { display: none; }
+  .wst__copy { flex: 1 1 46%; align-self: center; padding: 60px 36px 110px; }
+  .wst__title { font-size: calc(36px * var(--text-scale)); }
+  .wst__gains { margin-top: 20px; gap: 14px; }
+  .wst__gain dd { font-size: var(--t-md); }
+  .wst__foot { position: absolute; right: 0; bottom: 0; width: 46%; padding: 0 36px 26px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wst *, .wst *::after { animation: none !important; transition: none !important; }
+  .wst__in { opacity: 1; }
+  .wst__leave { opacity: 0; }
+}

@@ -3,4 +3,4 @@
  * Bump it when either changes materially; the version agreed to is kept on
  * each account.
  */
-export const LEGAL_VERSION = '2026-10-20-draft';
+export const LEGAL_VERSION = '2026-12-23-draft';

@@ -57,6 +57,7 @@ export const loaders = {
   billing: () => import('./pages/BillingPages'),
   shipping: () => import('./pages/ShippingPage'),
   notFound: () => import('./pages/NotFoundPage'),
+  welcome: () => import('./pages/WelcomePage'),
 } as const;
 
 type LoaderName = keyof typeof loaders;
@@ -64,6 +65,7 @@ type LoaderName = keyof typeof loaders;
 /** Which screen an address opens, as far as its first segment says. Most specific first. */
 const BY_PATH: [(path: string) => boolean, LoaderName][] = [
   [(path) => path === '/', 'feed'],
+  [(path) => path.startsWith('/welcome'), 'welcome'],
   [(path) => path.startsWith('/listing/'), 'listing'],
   [(path) => path.startsWith('/discover'), 'discover'],
   [(path) => path.startsWith('/dna/'), 'dna'],

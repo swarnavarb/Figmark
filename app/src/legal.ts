@@ -75,8 +75,8 @@ export const LEGAL_DOCS: LegalDoc[] = [
         `${COMPANY} is the Data Fiduciary for personal data processed through Figmark. Contact our Grievance Officer (see the Grievance Officer page) for anything in this policy.`,
       ] },
       { heading: 'What we collect', body: [
-        'Account: name, email, mobile number, username, password (stored only as a one-way hash), and two-factor settings.',
-        'Verification: proof that your email and WhatsApp number are yours; for sellers, from your Aadhaar Secure QR, your name and the last four digits of your Aadhaar and a match against your mobile number. We do not store your full Aadhaar number or the QR image.',
+        'Account: name, email, mobile number, username, password (stored only as a one-way hash), and two-factor settings. If you sign in with Google, Google gives us your name, email and an account ID, and nothing else. If you answer them at sign-up: what you are here to do, what you like and your PIN code.',
+        'Verification: proof that your email and WhatsApp number are yours; for sellers, from your Aadhaar Secure QR, your name, date of birth, gender and the last four digits of your Aadhaar and a match against your mobile number. We do not store your full Aadhaar number or the QR image.',
         'Trading: listings, orders, payments references, delivery addresses and tracking, messages, disputes and reviews.',
         'Technical: device and browser type, IP address (for security, rate limits and, for new shops, a guess at dispatch region), and notification subscriptions.',
       ] },
@@ -87,7 +87,7 @@ export const LEGAL_DOCS: LegalDoc[] = [
       ] },
       { heading: 'Who we share it with', body: [
         'The other side of a trade sees what they need to complete it (for example, the seller sees your delivery address). Community managers see the order and dispute they decide.',
-        'Processors acting for us: cloud hosting (Microsoft Azure, India region [CONFIRM]), email delivery (Brevo, Mailjet or Resend), WhatsApp Business (Meta), our payment partner, and, for photo search, Anthropic (only the photo, only when you search with one). Authorities, when the law requires.',
+        'Processors acting for us: cloud hosting (Microsoft Azure, India region [CONFIRM]), sign-in with Google if you choose it, email delivery (Brevo, Mailjet or Resend), WhatsApp Business (Meta), our payment partner, and, for photo search, Anthropic (only the photo, only when you search with one). Authorities, when the law requires.',
       ] },
       { heading: 'How long we keep it', body: [
         'Account data while your account is open. Order and payment records for [8] years, as tax and accounting law requires, even after you delete your account. Verification data until you delete your account or withdraw consent. Security logs for [180] days.',

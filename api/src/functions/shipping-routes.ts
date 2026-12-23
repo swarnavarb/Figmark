@@ -29,7 +29,7 @@ function bookView(person: User) {
     addresses: withOneDefault(person.shippingAddresses ?? []),
     max: MAX_ADDRESSES,
     // What a new address starts with: the account's own name and registered number.
-    registered: { name: person.displayName, phone: person.phone ?? '' },
+    registered: { name: person.displayName, phone: person.phone ?? '', pincode: person.about?.pincode ?? '' },
   };
 }
 

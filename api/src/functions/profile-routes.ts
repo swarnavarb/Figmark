@@ -403,6 +403,42 @@ async function saveProfile(request: HttpRequest, _context: InvocationContext) {
   });
 }
 
+const HERE_TO = ['buy', 'sell', 'ship', 'create'] as const;
+
+/**
+ * POST /api/me/about - the last welcome step: what they came for, what they
+ * like, and their PIN code. All optional; interests shape Discover, and the
+ * PIN fills in most of their first delivery address.
+ */
+async function saveAbout(request: HttpRequest, _context: InvocationContext) {
+  const auth = await getAuthService();
+  const user = await auth.requireAuth(request);
+  const repository = await getRepository();
+  const record = await repository.getUserById(user.id);
+  if (!record) return error(404, 'not_found', 'This account no longer exists.');
+
+  let body: { hereTo?: unknown; interests?: unknown; pincode?: unknown };
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    return error(400, 'invalid_body', 'Request body must be JSON.');
+  }
+  const words = (value: unknown) => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []);
+  const pincode = typeof body.pincode === 'string' ? body.pincode.trim() : '';
+  if (pincode && !/^[1-9]\d{5}$/.test(pincode)) return error(400, 'invalid_pincode', 'A PIN code is 6 digits.');
+
+  const now = new Date().toISOString();
+  record.about = {
+    hereTo: HERE_TO.filter((role) => words(body.hereTo).includes(role)),
+    interests: [...new Set(words(body.interests).map((item) => item.trim().slice(0, 40)).filter(Boolean))].slice(0, 12),
+    pincode: pincode || null,
+    at: now,
+  };
+  record.updatedAt = now;
+  await repository.updateUser(record);
+  return json(200, { about: record.about });
+}
+
 /**
  * POST /api/me/reversal-details - Buyer Settings' "Payment Reversal Details".
  *
@@ -470,6 +506,7 @@ async function reversalDetails(request: HttpRequest, _context: InvocationContext
 
 export const creditRoute = handler(credit);
 export const saveProfileRoute = handler(saveProfile);
+export const saveAboutRoute = handler(saveAbout);
 export const pageReviewsRoute = handler(pageReviews);
 export const writePageReviewRoute = handler(writePageReview);
 export const tradeReviewsRoute = handler(tradeReviews);
@@ -482,6 +519,7 @@ app.http('user-credit', { ...anon, methods: ['GET'], route: 'users/{id}/credit',
 app.http('page-reviews', { ...anon, methods: ['GET'], route: 'users/{id}/page-reviews', handler: pageReviewsRoute });
 app.http('page-review-write', { ...anon, methods: ['POST'], route: 'users/{id}/page-reviews/new', handler: writePageReviewRoute });
 app.http('user-reviews', { ...anon, methods: ['GET'], route: 'users/{id}/reviews', handler: tradeReviewsRoute });
+app.http('me-about', { ...anon, methods: ['POST'], route: 'me/about', handler: saveAboutRoute });
 app.http('me-profile-save', { ...anon, methods: ['POST'], route: 'me/profile', handler: saveProfileRoute });
 app.http('me-reversal-details-get', { ...anon, methods: ['GET'], route: 'me/reversal-details', handler: reversalDetailsRoute });
 app.http('me-reversal-details-save', { ...anon, methods: ['POST'], route: 'me/reversal-details/save', handler: saveReversalDetailsRoute });

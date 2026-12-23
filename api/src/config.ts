@@ -93,6 +93,12 @@ export interface AppConfig {
    */
   captcha: { siteKey: string; secretKey: string } | null;
   /**
+   * Google's OAuth client ID for "Continue with Google" (GOOGLE_CLIENT_ID).
+   * Public, not a secret, and served to the page at run time, because one
+   * build is deployed to every environment. Null: no Google button.
+   */
+  googleClientId: string | null;
+  /**
    * Whether a new shop's dispatch region is guessed from the IP address it
    * opens from (one lookup per address, at ipapi.co). On in Azure, off
    * locally; REGION_GUESS=on|off overrides it.
@@ -474,6 +480,7 @@ export const config: AppConfig = {
   captcha: env('TURNSTILE_SITE_KEY') && env('TURNSTILE_SECRET_KEY')
     ? { siteKey: env('TURNSTILE_SITE_KEY')!, secretKey: env('TURNSTILE_SECRET_KEY')! }
     : null,
+  googleClientId: env('GOOGLE_CLIENT_ID')?.trim() || null,
   regionGuess: env('REGION_GUESS') ? env('REGION_GUESS') === 'on' : runningInAzure(),
   swaPrincipalTrust: resolveSwaTrust(),
   publicOrigins: resolvePublicOrigins(),

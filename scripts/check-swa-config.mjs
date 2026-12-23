@@ -126,13 +126,14 @@ check('every page is sent with the security headers', () => {
     return [directive, values];
   }));
   // The point of the policy: a script that got into the page by way of
-  // somebody's listing or message does not run. Two other origins are allowed:
-  // Cloudflare Turnstile, the sign-up CAPTCHA, and Puter.js, loaded only when
-  // someone taps "Scan with AI" on a photo; nothing inline.
+  // somebody's listing or message does not run. Three other origins are allowed:
+  // Cloudflare Turnstile, the sign-up CAPTCHA; Puter.js, loaded only when
+  // someone taps "Scan with AI" on a photo; and Google's sign-in button, the
+  // one path of accounts.google.com it needs. Nothing inline.
   // 'wasm-unsafe-eval' lets WebAssembly from this site compile (the ZXing QR
   // reader); it does not allow eval() or inline script.
-  assert.deepEqual(csp['script-src'], ["'self'", "'wasm-unsafe-eval'", 'https://challenges.cloudflare.com', 'https://js.puter.com'], 'scripts come from this site, Turnstile and Puter.js only, none inline');
-  assert.deepEqual(csp['frame-src'], ['https://challenges.cloudflare.com', 'https://puter.com'], 'only the Turnstile and Puter frames');
+  assert.deepEqual(csp['script-src'], ["'self'", "'wasm-unsafe-eval'", 'https://challenges.cloudflare.com', 'https://js.puter.com', 'https://accounts.google.com/gsi/client'], 'scripts come from this site, Turnstile, Puter.js and Google sign-in only, none inline');
+  assert.deepEqual(csp['frame-src'], ['https://challenges.cloudflare.com', 'https://puter.com', 'https://accounts.google.com/gsi/'], 'only the Turnstile, Puter and Google sign-in frames');
   assert.deepEqual(csp['object-src'], ["'none'"]);
   assert.deepEqual(csp['frame-ancestors'], ["'none'"]);
   assert.match(headers['Strict-Transport-Security'], /max-age=\d{7,}/);

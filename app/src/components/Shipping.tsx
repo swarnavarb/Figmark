@@ -19,10 +19,10 @@ import '../styles/Shipping.css';
 
 const message = (err: unknown, fallback: string) => (err instanceof ApiRequestError ? err.message : fallback);
 
-export function emptyAddressInput(registered: { name: string; phone: string }): AddressInput {
+export function emptyAddressInput(registered: { name: string; phone: string; pincode?: string }): AddressInput {
   return {
     label: 'Home', name: registered.name, phone: registered.phone, altPhone: '',
-    line1: '', line2: '', locality: '', city: '', state: '', pincode: '', isDefault: false,
+    line1: '', line2: '', locality: '', city: '', state: '', pincode: registered.pincode ?? '', isDefault: false,
   };
 }
 

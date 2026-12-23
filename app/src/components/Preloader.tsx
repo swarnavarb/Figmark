@@ -45,13 +45,14 @@ export function applyDeferredStyles(): void {
 /**
  * Home opens on its own first screen instead of the logo (vite.first-screen.ts): the
  * same header and welcome the app draws. It goes the moment the app's copy is
- * under it, at once rather than fading, so nothing is seen to change.
+ * under it, at once rather than fading, so nothing is seen to change. Or the
+ * welcome tour is: the front door sends somebody new there instead.
  */
 function handOver(veil: HTMLElement, then?: () => void): void {
   let frame = 0;
   const look = () => {
     const root = document.getElementById('root');
-    const drawn = styled() && root?.querySelector('[data-home-top], main[role="alert"]');
+    const drawn = styled() && root?.querySelector('[data-home-top], [data-welcome], main[role="alert"]');
     if (!drawn) { frame = window.setTimeout(look, 50); return; }
     window.clearTimeout(frame);
     const tapped = veil.querySelector<HTMLElement>('.is-tapped');

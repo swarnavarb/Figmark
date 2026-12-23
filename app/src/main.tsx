@@ -1,4 +1,4 @@
-import { StrictMode, lazy, type ComponentType } from 'react';
+import { StrictMode, Suspense, lazy, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppShell } from './AppShell';
@@ -25,6 +25,7 @@ import { primeStartupReads } from './api';
 import { loaders, screenCode, warmPage, warmTabsWhenIdle } from './pageLoaders';
 import './styles.css';
 import { watchMotion } from './motion';
+import { atTheDoor, hasOnboarded } from './onboarding';
 
 // The stylesheet index.html fetched without blocking the loading screen's paint.
 applyDeferredStyles();
@@ -32,7 +33,8 @@ applyDeferredStyles();
 primeStartupReads();
 loadRouteWords();
 // This address's screen, fetched alongside the session rather than after it.
-const opening = warmPage(location.pathname, location.search);
+// Somebody new at the front door is on their way to the tour.
+const opening = warmPage(atTheDoor() ? '/welcome' : location.pathname, location.search);
 // An order link starts the order's code and both its reads the moment a finger
 // (or the mouse) lands on it - a beat before the tap completes - so the order
 // screen draws with its answers instead of a skeleton. Every order link in the
@@ -117,6 +119,7 @@ const ProPage = page(loaders.billing, 'ProPage');
 const FeesPage = page(loaders.billing, 'FeesPage');
 const ShippingPage = page(loaders.shipping, 'ShippingPage');
 const NotFoundPage = page(loaders.notFound, 'NotFoundPage');
+const WelcomePage = page(loaders.welcome, 'WelcomePage');
 
 /** An old address, sent on to its new one with whatever it asked for (the tab, a highlight). */
 function MovedTo({ pathname }: { pathname: string }) {
@@ -131,6 +134,7 @@ function MovedTo({ pathname }: { pathname: string }) {
  */
 function App() {
   const { user, loading } = useSession();
+  const { pathname } = useLocation();
 
   if (loading) {
     return (
@@ -142,6 +146,11 @@ function App() {
   // locked page and asks you to sign in, without leaving the address.
   const members = (element: JSX.Element) => (user ? element : <GuestWall />);
 
+  // A first-time visitor opening the front door sees the welcome tour first.
+  // Links into the app (an item, a shop, a shared post) still open directly,
+  // and once the tour has been seen it never comes back on their own.
+  if (!user && pathname === '/' && !hasOnboarded()) return <Navigate to="/welcome" replace />;
+
   return (
     <QuestProvider>
     {/* Notifications: the floating prompt, the steps, and where this copy is used. */}
@@ -150,6 +159,8 @@ function App() {
     <FreshOnNavigate />
     <PullToRefresh />
     <Routes>
+      {/* Full screen, outside the shell: the tour and the sign-up steps. */}
+      <Route path="/welcome" element={<Suspense fallback={<PageLoading />}><WelcomePage /></Suspense>} />
       <Route element={<AppShell />}>
         <Route path="/" element={<FeedPage />} />
         {/* Open to everybody, as the catalogue is: the community side, ranked. */}
