@@ -298,9 +298,15 @@ type UnpaidHold = NonNullable<User['unpaidHolds']>[number];
 /** Whether this order is the buyer going on to buy what that lapsed hold was for. */
 async function boughtBy(repository: Repo, hold: UnpaidHold, order: Order): Promise<boolean> {
   if (hold.orderId === order.id) return true;
+  if (!order.placedAt || order.placedAt <= hold.at) return false;
   // Noted before the item was kept with it: the checkout it was on may still say.
   const listingId = hold.listingId ?? (await repository.getOrder(hold.orderId))?.listingId;
-  if (!listingId) return false;
+  if (!listingId) {
+    // That checkout is gone, as it is once the shop edits a deal and the buyer
+    // starts again: theirs if this deal was there then and was edited since.
+    const deal = await repository.getListing(order.listingId);
+    return Boolean(deal && deal.privateFor === order.buyerId && deal.createdAt < hold.at && (deal.dealEditedAt ?? '') > hold.at);
+  }
   if (listingId === order.listingId) return true;
   const [held, bought] = await Promise.all([repository.getListing(listingId), repository.getListing(order.listingId)]);
   return Boolean(held && bought && sameItemAgain(held, bought));
@@ -326,6 +332,30 @@ export async function settleUnpaidHolds(repository: Repo, order: Order): Promise
     await checkBehaviour(repository, order.buyerId, Date.now(), 'unpaid_orders', order.itemName);
   } catch {
     // Tried again when the shop confirms the money.
+  }
+}
+
+/** One person's own look back, at most this often per instance: opening the bell is not worth a read every time. */
+const CATCH_UP_EVERY_MS = 60 * 60_000;
+const caughtUp = new Map<string, number>();
+
+/**
+ * Lapses put right by a purchase nobody matched to them at the time - one paid
+ * for before that was done, or whose check failed. Looked for as the person
+ * opens their notifications, so the notice is there to read. Never throws.
+ */
+export async function catchUpUnpaidHolds(repository: Repo, userId: string, now = Date.now()): Promise<void> {
+  if (now - (caughtUp.get(userId) ?? 0) < CATCH_UP_EVERY_MS) return;
+  if (caughtUp.size > 10_000) caughtUp.clear();
+  caughtUp.set(userId, now);
+  try {
+    const open = ((await repository.getUserById(userId))?.unpaidHolds ?? []).filter((hold) => !hold.boughtAt);
+    if (open.length === 0) return;
+    const paid = (await repository.listOrdersForBuyer(userId))
+      .filter((order) => order.placedAt && counted(order).paidMinor > 0 && open.some((hold) => order.placedAt! > hold.at));
+    for (const order of paid) await settleUnpaidHolds(repository, order);
+  } catch {
+    // Looked for again next time.
   }
 }
 
