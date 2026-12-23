@@ -42,7 +42,7 @@ const {
 const {
   feedRoute, listingDetailRoute, createListingRoute, toggleLikeRoute, bumpListingRoute,
   addCommentRoute, reactToCommentRoute, toggleFollowRoute, createOrderRoute, setCheckoutQuantityRoute, detectPiecesRoute, myActivityRoute, myListingsRoute, attentionRoute, forwardersRoute,
-  editListingRoute, deleteListingRoute, similarListingsRoute, photoSearchRoute, photoSalesRoute, affiliateLinkRoute, openShortLinkRoute, mySavedRoute,
+  editListingRoute, dealStampRoute, deleteListingRoute, similarListingsRoute, photoSearchRoute, photoSalesRoute, affiliateLinkRoute, openShortLinkRoute, mySavedRoute,
 } = await import(new URL('catalog-routes.js', apiRoot));
 const { myAffiliateRoute, markAffiliatePaidRoute } = await import(new URL('affiliate-routes.js', apiRoot));
 const { restockAlertRoute } = await import(new URL('stock-alert-routes.js', apiRoot));
@@ -268,6 +268,7 @@ const routes = [
   ['GET', '/api/link-preview', linkPreviewRoute],
   ['POST', '/api/listings/:id/like', toggleLikeRoute],
   ['POST', '/api/listings/:id/edit', editListingRoute],
+  ['GET', '/api/listings/:id/deal', dealStampRoute],
   ['POST', '/api/listings/:id/delete', deleteListingRoute],
   ['POST', '/api/listings/:id/bump', bumpListingRoute],
   ['POST', '/api/listings/:id/comments', addCommentRoute],

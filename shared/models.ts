@@ -1516,6 +1516,10 @@ export interface Listing extends BaseDocument {
    * can show what it took off. Only ever one of the same shop's items.
    */
   dealFrom?: { listingId: string; priceMinor: number } | null;
+  /** How long a private deal's clock was last started for: an edit starts it again for as long. */
+  dealMinutes?: number | null;
+  /** When the shop last edited a private deal. A checkout opened before it cannot be paid. */
+  dealEditedAt?: string | null;
   /**
    * Affiliate selling: the shop pays this much per unit sold to whoever
    * brought the buyer through their own link. Absent or null means off.
@@ -2455,6 +2459,8 @@ export interface Order extends BaseDocument {
   buyClicks?: number;
   /** Bought from a private deal made in a chat, not from the catalog. */
   privateDeal?: boolean;
+  /** The private deal's `dealEditedAt` when this checkout opened: once the two differ, the buyer starts again. */
+  dealEditedAt?: string | null;
   /**
    * The courier an item went out with, and its AWB, as the seller typed them
    * when they dispatched it. Mostly for in-hand items, which never ride a lot
@@ -4107,6 +4113,8 @@ export interface MessageDeal {
   expiresAt?: string | null;
   /** What the item it was made from cost, when it was made from one. */
   wasMinor?: number | null;
+  /** Sent because the shop edited the deal: what changed, in a few words each. */
+  edited?: string[] | null;
   /** Filled in when the thread is read: where the deal stands now. */
   state?: DealState;
 }

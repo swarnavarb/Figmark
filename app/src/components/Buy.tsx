@@ -3,7 +3,7 @@ import { confirmSentence } from './Ask';
 import { useState, type FormEvent } from 'react';
 import type { Listing } from '@shared/models';
 import { affiliateUnitMinor, linkDiscountMinor } from '@shared/affiliate';
-import { DEAL_DEFAULT_HOURS, DEAL_HOUR_CHOICES, DEAL_MAX_HOURS } from '@shared/deals';
+import { DEAL_DEFAULT_HOURS, DEAL_HOUR_CHOICES, DEAL_MAX_HOURS, dealLength } from '@shared/deals';
 import { ETA_MAX_DAYS, etaLabel, etaProblem, type DeliveryEta } from '@shared/delivery-eta';
 import {
   isExpired, 
@@ -555,23 +555,16 @@ function DeliveryInfo({ preOrder = false }: { preOrder?: boolean }) {
 
 /**
  * How long a private deal stays open: a row of hour choices, two hours unless
- * the shop picks another, never more than a day.
- *
- * `hours` null means leave the clock as it is - only an edit has one already.
+ * the shop picks another, never more than a day. An edit starts it again.
  */
-export function DealClock({ hours, onChange, endsAt = null }: {
+export function DealClock({ hours, onChange }: {
   hours: number | null;
   onChange: (hours: number) => void;
-  /** The clock the deal already has, when editing one. */
-  endsAt?: string | null;
 }) {
-  const ending = hours != null ? new Date(Date.now() + hours * 3_600_000).toISOString() : endsAt;
-  const past = Boolean(ending && Date.parse(ending) <= Date.now());
+  const ending = new Date(Date.now() + (hours ?? DEAL_DEFAULT_HOURS) * 3_600_000).toISOString();
   return (
     <LBox icon="⏱️" title="Deal clock"
-      hint={ending && !past
-        ? `Open until ${formatClock(ending)}. After that the buyer can no longer buy it.`
-        : 'Ran out. Pick a new clock to open it again.'}>
+      hint={`Open until ${formatClock(ending)}. After that the buyer can no longer buy it.`}>
       <div className="dealclock" role="radiogroup" aria-label="How long the deal is open">
         {DEAL_HOUR_CHOICES.map((choice) => (
           <button key={choice} type="button" role="radio" aria-checked={hours === choice}
@@ -645,15 +638,17 @@ export function EditListingDialog({ listing, onClose, onSaved }: {
   });
   const leadUrl = (listing.photos.find((photo) => photo.isPrimary) ?? listing.photos[0])?.url ?? null;
   const privateDeal = Boolean(listing.privateFor);
-  /** A private deal's new clock; null keeps the one it has, unless that ran out. */
-  const [dealHours, setDealHours] = useState<number | null>(privateDeal && expired ? DEAL_DEFAULT_HOURS : null);
+  /** Bought already: nothing left to start again, so an edit is only an edit. */
+  const dealOver = privateDeal && listing.status === 'sold_out';
+  /** A private deal's clock starts again on every save: for as long as it had, unless another is picked. */
+  const [dealHours, setDealHours] = useState<number | null>(privateDeal ? dealLength(listing) / 60 : null);
 
-  async function run(fn: () => Promise<Listing | null>, done: string) {
+  async function run(fn: () => Promise<Listing | null>, done: string | (() => string)) {
     setBusy(true);
     setError(null);
     try {
       onSaved(await fn());
-      toast(done);
+      toast(typeof done === 'string' ? done : done());
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
     } finally {
@@ -670,7 +665,9 @@ export function EditListingDialog({ listing, onClose, onSaved }: {
       const issue = groupProblems({ mode: pieceMode === 'each' ? 'pieces' : 'lot', pieces: items, setPrice: price, confirmed: true, photoUrl: null, reading: false, found: 0 });
       if (issue.length) { setError(`Still needs ${issue.join(', ')}.`); return; }
     }
-    void run(async () => (await api.editListing(listing.id, {
+    let told: boolean | undefined;
+    void run(async () => {
+      const saved = await api.editListing(listing.id, {
       title: title.trim(), description: description.trim(), tags,
       // Only when the category asks anything; an older listing with no answers keeps none.
       ...(visibleFields(listing.category, attributes).length > 0 ? { attributes } : {}),
@@ -679,16 +676,21 @@ export function EditListingDialog({ listing, onClose, onSaved }: {
       ...(pieceMode === 'set' ? { setItems: items.map((piece) => ({ title: piece.title.trim(), boxes: piece.boxes, ...pieceFacts(piece) })) } : {}),
       // Sales made while this was open have already taken their units; only the change here is applied.
       quantityWas: listing.quantityAvailable,
-      // A deal keeps its clock unless a new one was picked.
+      // A deal's clock starts again from this save.
       ...(privateDeal ? {
         affiliateMinor: null, affiliateOffMinor: null,
         expiresAt: dealHours != null ? new Date(Date.now() + dealHours * 3_600_000).toISOString() : listing.expiresAt ?? null,
       } : {}),
-    })).listing, expired ? 'Back on sale ✨' : 'Saved.');
+      });
+      told = saved.buyerTold;
+      return saved.listing;
+    }, () => (told === true ? 'Deal edited. The buyer has a message, and the timer started again.'
+      : told === false ? 'Deal edited and the timer started again, but the buyer could not be messaged. Tell them yourself.'
+      : expired ? 'Back on sale ✨' : 'Saved.'));
   }
 
   return (
-    <Modal title={expired ? 'Expired item' : 'Edit item'} onClose={onClose}>
+    <Modal title={privateDeal ? 'Edit the deal' : expired ? 'Expired item' : 'Edit item'} onClose={onClose}>
       <form className="stack" onSubmit={save}>
         {fix && (
           <div className="notice notice--warn">
@@ -700,8 +702,14 @@ export function EditListingDialog({ listing, onClose, onSaved }: {
         {expired && (
           <p className="notice notice--warn">
             {privateDeal
-              ? 'This deal ran out, so the buyer cannot buy it. Pick a new clock to open it again.'
+              ? 'This deal ran out, so the buyer cannot buy it. Save to open it again.'
               : 'This expired, so buyers cannot purchase it. Clear the expiry or set a new one to put it back on sale.'}
+          </p>
+        )}
+        {privateDeal && !dealOver && (
+          <p className="notice notice--info">
+            When you save, your buyer gets a message with the new deal and the timer starts again.
+            If they were part-way through paying, they start over.
           </p>
         )}
         {bought && <p className="notice notice--warn editlock">🔒 {LOCK_AFTER_SALE_NOTE}</p>}
@@ -759,11 +767,11 @@ export function EditListingDialog({ listing, onClose, onSaved }: {
         )}
         <TermsFields value={terms} onChange={setTerms} preOrder={Boolean(listing.preOrder)} privateDeal={privateDeal}
           priceMinor={Math.round(Number(price) * 100)} listingId={listing.id} itemTitle={listing.title} />
-        {privateDeal && <DealClock hours={dealHours} onChange={setDealHours} endsAt={listing.expiresAt} />}
+        {privateDeal && !dealOver && <DealClock hours={dealHours} onChange={setDealHours} />}
         {error && <ErrorNotice message={error} />}
         <div className="row" style={{ flexWrap: 'wrap' }}>
           <button className="btn btn--lg" disabled={busy}>
-            {expired ? '✨ Make available again' : 'Save'}
+            {privateDeal && !dealOver ? 'Save and tell the buyer' : expired ? '✨ Make available again' : 'Save'}
           </button>
           <button type="button" className="btn btn--danger" disabled={busy || expired}
             onClick={async () => {

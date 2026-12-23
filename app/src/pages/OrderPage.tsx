@@ -1,3 +1,4 @@
+import { onDealChanged } from '../live';
 import { HAS_KEYBOARD } from '../keyboard';
 import { CreditChip } from '../components/Billing';
 import { ReviewWords, reviewWordsOk } from '../components/ReviewWords';
@@ -226,13 +227,15 @@ export function OrderPage() {
   // The listing itself, only while this is still a checkout: its clock and
   // its stock are what say "decide now", and they are the listing's facts.
   const [full, setFull] = useState<Listing | null>(null);
+  /** The shop edited the private deal under this checkout: its clock above is read again. */
+  const [dealMoved, setDealMoved] = useState(false);
   const checkoutOf = data && data.order.placedAt === null ? data.listing?.id ?? null : null;
   useEffect(() => {
     if (!checkoutOf) return;
     let cancelled = false;
     void api.listing(checkoutOf).then((result) => !cancelled && setFull(result.listing)).catch(() => undefined);
     return () => { cancelled = true; };
-  }, [checkoutOf]);
+  }, [checkoutOf, dealMoved]);
 
   if (error && !data) return <PageError message={error} />;
   if (!data || !state) return <PageLoading />;
@@ -395,7 +398,7 @@ export function OrderPage() {
         onConfirmed={() => setConfirmed(true)} />
       {confirmed && <OrderMomentSheet name="confirm" order={order} sellerName={seller ? null : state.counterparty.name}
         onClose={() => setConfirmed(false)} />}
-      <OrderActions state={state} onDone={load} preOrder={pre} cancelAsk={cancelAsk} />
+      <OrderActions onDealMoved={() => setDealMoved(true)} state={state} onDone={load} preOrder={pre} cancelAsk={cancelAsk} />
       {acts.dialogs}
       {lotUndo.dialog}
       <OrderMoment data={data} state={state} />
@@ -920,7 +923,9 @@ function statusWord(order: Order): string {
   return STATUS_SHORT[order.status] ?? order.status.replace(/_/g, ' ');
 }
 
-function OrderActions({ state, onDone, preOrder = null, cancelAsk = 0 }: {
+function OrderActions({ state, onDone, onDealMoved, preOrder = null, cancelAsk = 0 }: {
+  /** The shop edited the private deal this checkout is for. */
+  onDealMoved: () => void;
   state: OrderState; onDone: () => Promise<void>; preOrder?: OrderPreOrder | null;
   /** Counts the header's Cancel order presses: each opens the cancel panel here. */
   cancelAsk?: number;
@@ -1254,6 +1259,7 @@ function OrderActions({ state, onDone, preOrder = null, cancelAsk = 0 }: {
               order={order}
               preOrder={preOrder}
               busy={busy}
+              onDealMoved={onDealMoved}
               onPaid={(body) => run('claim', () => api.claimPayment(order.id, body))}
             />
           )}
@@ -1718,10 +1724,12 @@ function DisputePanel({ state, raiseAsk = 0 }: {
  * with what each one costs and gives up written on it, rather than a tick box
  * on a single Pay button.
  */
-function BuyPanel({ order, preOrder = null, busy, onPaid }: {
+function BuyPanel({ order, preOrder = null, busy, onDealMoved, onPaid }: {
   order: Order;
   preOrder?: OrderPreOrder | null;
   busy: string | null;
+  /** The shop edited the private deal this checkout is for. */
+  onDealMoved: () => void;
   onPaid: (body: { reference: string; screenshot: string | null; plan?: 'full' | 'advance' }) => void | Promise<void>;
 }) {
   const [plan, setPlan] = useState<'full' | 'advance'>('full');
@@ -1788,8 +1796,41 @@ function BuyPanel({ order, preOrder = null, busy, onPaid }: {
     if (quote?.holdUntil && quote.sellerPayment && route === null && !leftDirect) setRoute('direct');
   }, [quote, route, leftDirect]);
 
+  // A private deal can be edited while its buyer is on the way to paying. Watched
+  // here, so they never send money on terms that have gone.
+  const [dealEdited, setDealEdited] = useState(false);
+  const deal = quote?.deal ?? null;
+  const dealStamp = deal?.editedAt ?? null;
+  useEffect(() => {
+    if (!deal) return undefined;
+    if (deal.edited) { setDealEdited(true); return undefined; }
+    return onDealChanged(order.listingId, async () => {
+      if ((await api.dealStamp(order.listingId)).editedAt !== dealStamp) setDealEdited(true);
+    });
+  }, [Boolean(deal), deal?.edited, dealStamp, order.listingId]); // eslint-disable-line react-hooks/exhaustive-deps -- the deal is these three facts
+  useEffect(() => {
+    if (dealEdited) onDealMoved();
+  }, [dealEdited]); // eslint-disable-line react-hooks/exhaustive-deps -- said once
+
   if (error) return <ErrorNotice message={error} />;
   if (!quote) return <SkelBlock h={86} r={14} />;
+
+  if (dealEdited) {
+    return (
+      <div className="notice notice--warn stack" role="alert">
+        <span>
+          <b>✏️ The shop edited this deal.</b> Its timer has started again, and this checkout is closed. Look at the new deal and start from there.
+        </span>
+        <span className="row" style={{ flexWrap: 'wrap' }}>
+          <Link className="btn" to={`/listing/${order.listingId}`} replace>See the new deal</Link>
+          {quote.seller.handle && (
+            <Link className="btn btn--ghost" to={`/messages/${encodeURIComponent(quote.seller.handle)}`}>Message the shop</Link>
+          )}
+        </span>
+        <small>Already sent the money? Don&apos;t pay again. Message the shop first.</small>
+      </div>
+    );
+  }
 
   if (quote.unavailable && quote.heldUntil) {
     return (

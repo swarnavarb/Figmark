@@ -28,6 +28,8 @@ const BELL_MS = 30_000;
 const BELL_PUSH_MS = 10 * 60_000;
 /** An open conversation's clock, while it is on screen. */
 const THREAD_MS = 10_000;
+/** A private deal its buyer is looking at or paying for: soon enough not to pay on the old terms. */
+const DEAL_MS = 8_000;
 /** An open room's clock, while it is on screen. */
 const ROOM_MS = 12_000;
 /** A look this recent, from this tab or another, makes the next one unnecessary. */
@@ -288,4 +290,9 @@ export function onThreadChanged(handle: string, look: Look): () => void {
 /** A channel or forum room: every 12 seconds while it is on screen. */
 export function onChannelChanged(path: string, look: Look): () => void {
   return whileOpen(path.replace(/\/+$/, ''), (onScreen) => (onScreen ? ROOM_MS : null), look);
+}
+
+/** A private deal, on its page or its checkout: every 8 seconds while its buyer has it on screen. */
+export function onDealChanged(listingId: string, look: Look): () => void {
+  return whileOpen(`/listing/${encodeURIComponent(listingId)}`, (onScreen) => (onScreen ? DEAL_MS : null), look);
 }
