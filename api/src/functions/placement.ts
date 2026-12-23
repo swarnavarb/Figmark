@@ -13,6 +13,7 @@ import { repriceBasket } from '../offers.js';
 import { affiliateCommissionMinor } from '../../../shared/affiliate.js';
 import { affiliateFor, creditAffiliate } from '../affiliate.js';
 import type { getRepository } from '../data/index.js';
+import { settleUnpaidHolds } from '../behaviour-watch.js';
 import { notify, orderNames } from './notify.js';
 import { holdsPlace, preOrderMoneyMoved, reconcilePreOrder, roundRows } from './preorder.js';
 import { storeCreditLeft } from '../../../shared/play.js';
@@ -427,6 +428,8 @@ export async function placeOrder(
   }
   // Kept credit spent on it may already have paid for a pre-order place.
   if (listing.preOrder) await preOrderMoneyMoved(repository, [order]);
+  // Let it run out before, and paying for it now: that no longer counts against them.
+  await settleUnpaidHolds(repository, order);
   return null;
 }
 

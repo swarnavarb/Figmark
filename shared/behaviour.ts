@@ -194,7 +194,7 @@ export function countBehaviour(
     purchases: readonly CountedOrder[];
     sales: readonly CountedOrder[];
     entries: readonly CountedEntry[];
-    holds?: readonly { orderId: string; at: string }[];
+    holds?: readonly { orderId: string; at: string; boughtAt?: string | null }[];
   },
   settings: BehaviourSettings,
   now = Date.now(),
@@ -207,7 +207,7 @@ export function countBehaviour(
       .filter((order) => order.paidMinor === 0)
       .reduce((total, order) => total + (order.claimsDeniedAt ?? []).filter((at) => at >= from).length, 0),
     // A hold that ran out on an order bought in the end was a slow payment, not an abandoned one.
-    unpaid_orders: (input.holds ?? []).filter((hold) => hold.at >= from
+    unpaid_orders: (input.holds ?? []).filter((hold) => hold.at >= from && !hold.boughtAt
       && !input.purchases.some((order) => order.id === hold.orderId && order.placedAt)).length,
     waitlist_no_shows: input.entries.filter((entry) => entry.rejectedWhy === 'lapsed' && entry.rejectedAt && entry.rejectedAt >= from).length,
     unreturned_refunds: input.sales.filter((order) => order.status === 'payment_reversal_pending'
@@ -217,6 +217,28 @@ export function countBehaviour(
       .filter((order) => order.paidMinor === 0 && (order.claimsDeniedAt ?? []).some((at) => at >= from))
       .map((order) => order.buyerId ?? order.id)).size,
   };
+}
+
+interface DealtItem {
+  id: string;
+  sellerId: string;
+  title: string;
+  privateFor?: string | null;
+  dealFrom?: { listingId: string } | null;
+}
+
+/**
+ * Whether buying one listing is buying what was set aside on another. The
+ * same listing always is. A private deal sent again is a new listing, so it
+ * is matched to the earlier one, or to the shop's own item both came from -
+ * by that item, or by name when a deal was written from scratch.
+ */
+export function sameItemAgain(held: DealtItem, bought: DealtItem): boolean {
+  if (held.id === bought.id) return true;
+  if (held.sellerId !== bought.sellerId || !(held.privateFor || bought.privateFor)) return false;
+  const source = (item: DealtItem) => item.dealFrom?.listingId ?? item.id;
+  const name = (item: DealtItem) => item.title.trim().toLowerCase().replace(/\s+/g, ' ');
+  return source(held) === source(bought) || name(held) === name(bought);
 }
 
 /** The warnings the counts make now, keeping when each standing one was first crossed. */

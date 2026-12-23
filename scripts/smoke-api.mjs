@@ -5793,6 +5793,72 @@ await check('items set aside and left unpaid warn the buyer at the limit; one bo
   assert.ok((await noticesFor(buyer.id)).some((n) => /orders left unpaid - Figmark's team is reviewing/.test(n.title)));
 });
 
+await check('an unpaid warning is taken back once the buyer pays, on a deal edited or sent again too', async () => {
+  const repository = await getRepository();
+  const { tellHoldsLapsed } = await import(new URL('stock-alert-routes.js', fns));
+  const buyer = await newBuyer('Paid In The End');
+  await setUsername(req({ headers: buyer.headers, body: { username: 'paid_in_the_end' } }), ctx);
+  const source = (await createListing(req({ headers: auth, body: { title: 'Shelf Widow', priceMinor: 50_000 } }), ctx)).jsonBody.listing;
+  const deal = async (title, body = {}) => (await createListing(req({ headers: auth, body: {
+    title, priceMinor: 40_000, quantityAvailable: 3, privateFor: buyer.id, ...body,
+  } }), ctx)).jsonBody.listing;
+  /** Set aside for them, then left to run out. */
+  const lapse = async (listing) => {
+    const order = (await openCheckout(req({ headers: buyer.headers, body: { listingId: listing.id } }), ctx)).jsonBody.order;
+    assert.equal((await holdForPayment(req({ headers: buyer.headers, params: { id: order.id } }), ctx)).status, 200);
+    const past = new Date(Date.now() - 60_000).toISOString();
+    const held = await repository.changeListing(listing.id, listing.sellerId, (row) => ({
+      ...row, stockHolds: row.stockHolds.map((hold) => ({ ...hold, until: past })),
+    }));
+    await repository.updateOrder({ ...(await repository.getOrder(order.id)), stockHold: { until: past } });
+    await tellHoldsLapsed(repository, [held]);
+    return order;
+  };
+  const pay = async (listing) => {
+    const order = (await openCheckout(req({ headers: buyer.headers, body: { listingId: listing.id } }), ctx)).jsonBody.order;
+    const paid = await claimPayment(req({ headers: buyer.headers, params: { id: order.id }, body: { reference: 'PAID' } }), ctx);
+    assert.equal(paid.status, 200, JSON.stringify(paid.jsonBody));
+    return order;
+  };
+  const count = async () => (await repository.getUserById(buyer.id)).behaviour.counts.unpaid_orders;
+  const told = async () => (await noticesFor(buyer.id)).filter((n) => n.kind === 'behaviour_warning');
+  const cleared = async () => (await told()).filter((n) => /^Warning (cleared|reduced): orders left unpaid/.test(n.title));
+
+  // Edited: the old checkout is gone and they pay through a new one.
+  const first = await deal('Edited Widow');
+  const old = await lapse(first);
+  assert.equal(await count(), 1);
+  await editListing(req({ headers: auth, params: { id: first.id }, body: { priceMinor: 41_000 } }), ctx);
+  const order = await pay(first);
+  assert.notEqual(order.id, old.id);
+  assert.equal(await count(), 0, 'no longer counts');
+  assert.match((await cleared())[0].title, /Warning cleared: orders left unpaid \(0 of 3\)/);
+  assert.match((await cleared())[0].body, /You went on to buy Edited Widow/);
+  const stored = (await repository.listNotifications(buyer.id)).filter((n) => /^Warning: orders left unpaid/.test(n.title));
+  assert.ok(stored.length === 1 && stored.every((n) => n.readAt), 'the old warning stops alarming the bell');
+  await settleClaim(req({ headers: auth, params: { id: order.id }, body: { accept: true } }), ctx);
+  assert.equal((await cleared()).length, 1, 'said once, not again when the shop confirms');
+
+  // Sent again: a new deal from the same item, and one written afresh under the same name.
+  await lapse(await deal('Widow deal', { dealFromId: source.id }));
+  await lapse(await deal('Fresh  Widow'));
+  await lapse(await deal('Something else'));
+  assert.equal(await count(), 3);
+  await pay(await deal('Widow, better price', { dealFromId: source.id }));
+  assert.equal(await count(), 2);
+  assert.ok((await cleared()).some((n) => /Warning reduced: .*\(2 of 3\)/.test(n.title)));
+  await pay(await deal('fresh widow'));
+  assert.equal(await count(), 1, 'the item never bought still counts');
+
+  // The clock noticing late, after they bought it, warns about nothing.
+  const late = await deal('Noticed Late');
+  await pay(late);
+  const before = (await told()).length;
+  await watch.noteUnpaidHolds(repository, [{ buyerId: buyer.id, orderId: 'ord_gone', at: new Date(Date.now() - 60_000).toISOString(), listingId: late.id }]);
+  assert.equal(await count(), 1);
+  assert.equal((await told()).length, before);
+});
+
 await check('accepted waitlist spots left unpaid warn the buyer at the limit', async () => {
   const repository = await getRepository();
   const late = await newBuyer('Waitlist No Show');
