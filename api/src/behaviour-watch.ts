@@ -299,24 +299,21 @@ type UnpaidHold = NonNullable<User['unpaidHolds']>[number];
 async function boughtBy(repository: Repo, hold: UnpaidHold, order: Order): Promise<boolean> {
   if (hold.orderId === order.id) return true;
   if (!order.placedAt || order.placedAt <= hold.at) return false;
-  if (hold.listingId === order.listingId) return true;
-  // Noted before the item was kept with it: the checkout it was on may still say.
-  const checkout = hold.listingId ? null : await repository.getOrder(hold.orderId);
-  const listingId = hold.listingId ?? checkout?.listingId;
-  const bought = await repository.getListing(order.listingId);
+  const { listingId } = hold;
   if (!listingId) {
-    // That checkout is gone, as it is once the shop edits a deal and the buyer
-    // starts again: theirs if this deal was edited, or sent again, since.
-    return Boolean(bought && bought.privateFor === order.buyerId
-      && (bought.createdAt > hold.at || (bought.dealEditedAt ?? '') > hold.at));
+    // Noted before the item was kept with it, so what it was for cannot be told
+    // for certain. The doubt goes to the buyer: paying the same shop makes up
+    // for it, or paying anybody once that checkout is gone, as an edit leaves it.
+    const checkout = await repository.getOrder(hold.orderId);
+    return !checkout || checkout.sellerId === order.sellerId;
   }
   if (listingId === order.listingId) return true;
+  const bought = await repository.getListing(order.listingId);
   if (!bought) return false;
   const held = await repository.getListing(listingId);
   if (held) return sameItemAgain(held, bought);
   // Deleted, and sent again as a new deal: what was kept of it still says what it was.
-  const sellerId = hold.sellerId ?? checkout?.sellerId;
-  const title = hold.title ?? checkout?.itemName;
+  const { sellerId, title } = hold;
   return Boolean(sellerId && title && sameItemAgain({ id: listingId, sellerId, title }, bought));
 }
 
@@ -338,8 +335,9 @@ export async function settleUnpaidHolds(repository: Repo, order: Order): Promise
       ...user, unpaidHolds: (user.unpaidHolds ?? []).map((hold) => (bought.has(hold) ? { ...hold, boughtAt: at } : hold)),
     });
     await tellHoldsBought(repository, order.buyerId, order.itemName);
-  } catch {
+  } catch (err) {
     // Looked for again when the shop confirms the money, or they open the bell.
+    console.error('Could not clear an unpaid warning after a purchase:', err);
   }
 }
 
@@ -389,16 +387,41 @@ export async function catchUpUnpaidHolds(repository: Repo, userId: string, now =
   if (caughtUp.size > 10_000) caughtUp.clear();
   caughtUp.set(userId, now);
   try {
-    const holds = (await repository.getUserById(userId))?.unpaidHolds ?? [];
+    const user = await repository.getUserById(userId);
+    const holds = user?.unpaidHolds ?? [];
+    if (holds.length === 0 && !user?.behaviour) return;
     if (holds.some((hold) => hold.boughtAt && !hold.toldAt)) await tellHoldsBought(repository, userId);
+    const paid = (await repository.listOrdersForBuyer(userId)).filter((order) => order.placedAt && counted(order).paidMinor > 0);
     const open = holds.filter((hold) => !hold.boughtAt);
-    if (open.length === 0) return;
-    const paid = (await repository.listOrdersForBuyer(userId))
-      .filter((order) => order.placedAt && counted(order).paidMinor > 0 && open.some((hold) => order.placedAt! > hold.at));
-    for (const order of paid) await settleUnpaidHolds(repository, order);
-  } catch {
-    // Looked for again next time.
+    for (const order of paid) if (open.some((hold) => order.placedAt! > hold.at)) await settleUnpaidHolds(repository, order);
+    await answerStandingWarning(repository, userId, paid, now);
+  } catch (err) {
+    caughtUp.delete(userId); // Looked for again next time.
+    console.error('Could not look back over unpaid warnings:', err);
   }
+}
+
+/**
+ * The last word on it: a warning in the bell that nothing took back, though
+ * they have paid for something since and nothing counts any more, is answered
+ * however it came to be cleared.
+ */
+async function answerStandingWarning(repository: Repo, userId: string, paid: readonly Order[], now: number): Promise<void> {
+  const about = BEHAVIOUR_LABELS.unpaid_orders.label.toLowerCase();
+  const last = (await repository.listNotifications(userId, 200))
+    .filter((row) => row.kind === 'behaviour_warning' && row.title.toLowerCase().includes(about))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  if (!last || !last.title.startsWith(`Warning: ${about}`)) return;
+  if (!paid.some((order) => order.placedAt! > last.createdAt)) return;
+  const { settings, counts } = await behaviourFor(repository, userId, now);
+  const inWindow = Date.parse(last.createdAt) >= now - settings.windowDays * 86_400_000;
+  if (!settings.enabled || counts.unpaid_orders > 0 || !inWindow) return;
+  await checkBehaviour(repository, userId, now);
+  // Keyed by the warning it answers, so two pages opening together write one.
+  await notify(repository, [userId], {
+    kind: 'behaviour_warning', ...clearedNotice('unpaid_orders', 0, behaviourLimit(settings, 'unpaid_orders')),
+  }, { key: `cleared_${last.id}` });
+  await readWarnings(repository, userId, 'unpaid_orders');
 }
 
 /** Note items that were set aside for a buyer and ran out unpaid, then check them. */

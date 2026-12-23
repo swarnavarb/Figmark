@@ -5875,8 +5875,19 @@ await check('a warning left standing by an edited deal already paid for is taken
   await claimPayment(req({ headers: buyer.headers, params: { id: order.id }, body: { reference: 'BEFORE' } }), ctx);
   await settleClaim(req({ headers: auth, params: { id: order.id }, body: { accept: true } }), ctx);
   const count = async () => (await repository.getUserById(buyer.id)).behaviour.counts.unpaid_orders;
-  assert.equal(await count(), 1, 'nothing ties an unedited deal to it');
-  await repository.changeListing(deal.id, deal.sellerId, (row) => ({ ...row, dealEditedAt: ago(hour) }));
+  // Paid for before any of this was done: the hold is as it was, and nobody was told.
+  const back = async (id) => {
+    for (const row of (await repository.listNotifications(id)).filter((n) => /^Warning (cleared|reduced)/.test(n.title))) {
+      await repository.deleteNotification(id, row.id);
+    }
+  };
+  await back(buyer.id);
+  const paidBefore = await repository.getUserById(buyer.id);
+  await repository.updateUser({
+    ...paidBefore,
+    unpaidHolds: paidBefore.unpaidHolds.map(({ orderId, at }) => ({ orderId, at })),
+    behaviour: { ...paidBefore.behaviour, counts: { ...paidBefore.behaviour.counts, unpaid_orders: 1 } },
+  });
   const page = (await notifications(req({ headers: buyer.headers }), ctx)).jsonBody.notifications;
   assert.ok(page.some((n) => /^Warning cleared: orders left unpaid \(0 of 3\)/.test(n.title) && !n.read), JSON.stringify(page.map((n) => n.title)));
   assert.equal(await count(), 0);
@@ -5894,6 +5905,24 @@ await check('a warning left standing by an edited deal already paid for is taken
   const bell = async () => (await notifications(req({ headers: quiet.headers }), ctx)).jsonBody.notifications.filter((n) => /^Warning cleared/.test(n.title));
   assert.equal((await bell()).length, 1, 'told though the count did not move');
   assert.equal((await bell()).length, 1);
+
+  // Nothing on the account says there was a lapse, only the warning in the bell: answered all the same.
+  const bare = await newBuyer('Only The Warning');
+  await setUsername(req({ headers: bare.headers, body: { username: 'only_the_warning' } }), ctx);
+  await watch.noteUnpaidHolds(repository, [{ buyerId: bare.id, orderId: 'ord_bare', at: ago(hour) }]);
+  const other = (await createListing(req({ headers: auth, body: {
+    title: 'Bare Widow', priceMinor: 40_000, quantityAvailable: 1, privateFor: bare.id,
+  } }), ctx)).jsonBody.listing;
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const bareOrder = (await openCheckout(req({ headers: bare.headers, body: { listingId: other.id } }), ctx)).jsonBody.order;
+  await claimPayment(req({ headers: bare.headers, params: { id: bareOrder.id }, body: { reference: 'BARE' } }), ctx);
+  await settleClaim(req({ headers: auth, params: { id: bareOrder.id }, body: { accept: true } }), ctx);
+  await back(bare.id);
+  await repository.updateUser({ ...(await repository.getUserById(bare.id)), unpaidHolds: [] });
+  const bareBell = async () => (await notifications(req({ headers: bare.headers }), ctx)).jsonBody.notifications
+    .filter((n) => /^Warning cleared: orders left unpaid \(0 of 3\)/.test(n.title));
+  assert.equal((await bareBell()).length, 1);
+  assert.equal((await bareBell()).length, 1);
 
   // Deleted by the shop after it ran out, then sent again as a new deal.
   const again2 = await newBuyer('Sent Again');
