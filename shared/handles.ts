@@ -30,8 +30,8 @@ export const USERNAME_PATTERN = /^[a-z0-9](?:[a-z0-9_.]{1,28}[a-z0-9])$/;
  * the kind of thing that only breaks for the one person who kept the link.
  */
 export const APP_ROUTE_SEGMENTS: readonly string[] = [
-  'admin', 'api', 'assets', 'batches', 'boot', 'buyer-settings', 'cart', 'community-service', 'discover', 'dispute', 'disputes', 'dna', 'fees',
-  'fonts', 'forwarders', 'home.html', 'i', 'index.html', 'learn', 'legal', 'listing', 'lot', 'lots', 'me', 'messages', 'open', 'order', 'packing',
+  'admin', 'api', 'app.html', 'assets', 'batches', 'boot', 'buyer-settings', 'cart', 'community-service', 'discover', 'dispute', 'disputes', 'dna', 'fees',
+  'fonts', 'forwarders', 'i', 'index.html', 'learn', 'legal', 'listing', 'lot', 'lots', 'me', 'messages', 'open', 'order', 'packing',
   'pro', 'purchases', 'quests', 'r', 'refunds', 'routes', 's', 'sell', 'services', 'shipping', 'shop', 'social', 'sw.js', 'tags',
   'track', 'verify', 'wallet',
 ];

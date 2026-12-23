@@ -10,7 +10,7 @@ import { SessionProvider } from './session';
 
 /**
  * Home as a guest first sees it, as markup, for the build to write into
- * home.html (see vite.first-screen.ts). Drawn by the components the app
+ * index.html (see vite.first-screen.ts). Drawn by the components the app
  * itself uses, so the two cannot drift apart. Never part of the app's bundle.
  */
 export function homeMarkup(): string {

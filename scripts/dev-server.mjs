@@ -19,9 +19,9 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const staticRoot = join(root, 'app', 'dist');
-// Shared links answer with the built index.html plus their preview tags; read
+// Shared links answer with the built app.html plus their preview tags; read
 // it from disk rather than fetching it from this very server.
-process.env.FIGMARK_SHELL_FILE ??= join(staticRoot, 'index.html');
+process.env.FIGMARK_SHELL_FILE ??= join(staticRoot, 'app.html');
 const apiRoot = new URL('../api/dist/api/src/functions/', import.meta.url);
 
 if (process.argv.includes('--fixtures')) {
@@ -843,11 +843,11 @@ const server = createServer((request, response) => {
     // staticwebapp.config.json rather than reimplementing a different rule.
     const relative = normalize(url.pathname).replace(/^(\.\.[/\\])+/, '');
     // `/` has a page of its own, with Home's first screen already in it.
-    let filePath = join(staticRoot, url.pathname === '/' ? 'home.html' : relative);
+    let filePath = join(staticRoot, url.pathname === '/' ? 'index.html' : relative);
     const found = await stat(filePath).catch(() => null);
     if (!found?.isFile()) {
       const isOps = url.pathname === '/admin' || url.pathname.startsWith('/admin/');
-      filePath = join(staticRoot, isOps ? 'admin.html' : 'index.html');
+      filePath = join(staticRoot, isOps ? 'admin.html' : 'app.html');
     }
 
     response.writeHead(200, {

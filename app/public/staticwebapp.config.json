@@ -4,7 +4,7 @@
     "apiRuntime": "node:22"
   },
   "navigationFallback": {
-    "rewrite": "/index.html",
+    "rewrite": "/app.html",
     "exclude": ["/api/*", "/admin*", "/assets/*", "/robots.txt", "*.{png,jpg,jpeg,svg,webp,ico,css,js,map,txt}"]
   },
   "routes": [
@@ -37,20 +37,13 @@
       }
     },
     {
-      "route": "/home.html",
+      "route": "/app.html",
       "headers": {
         "Cache-Control": "no-cache"
       }
     },
     {
       "route": "/index.html",
-      "headers": {
-        "Cache-Control": "no-cache"
-      }
-    },
-    {
-      "route": "/",
-      "rewrite": "/home.html",
       "headers": {
         "Cache-Control": "no-cache"
       }

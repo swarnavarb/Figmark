@@ -21,12 +21,12 @@ import { THEMES, WIDE_CARD, type CardSpec } from '../../../shared/shareCard.js';
  * WhatsApp, Instagram, Telegram and the rest never run the app's JavaScript:
  * they read the `og:` tags in the HTML the link first answers with, and that
  * is the card the chat shows - photo, title, a line under it. A single-page
- * app answers every address with the same `index.html`, so every shared item
+ * app answers every address with the same page, so every shared item
  * used to arrive as the word "Figmark" and nothing else.
  *
  * The share addresses - `/r/<code>`, `/i/<code>` and `/s/...` - are rewritten
  * here by `staticwebapp.config.json` (and by the dev server). This reads what
- * the link is about, and answers with the app's own `index.html` with the
+ * the link is about, and answers with the app's own `app.html` with the
  * right tags written into its head. People get the app, booting at the same
  * address; preview fetchers get the card. One response for both, so nothing
  * has to guess which is which.
@@ -528,7 +528,7 @@ function tags(meta: Meta, url: string): string {
   ].join('\n    ');
 }
 
-/** The app's own index.html, with the default title and preview tags swapped for these. */
+/** The app's own page, with the default title and preview tags swapped for these. */
 export function injectMeta(shell: string, meta: Meta, url: string): string {
   const stripped = shell
     .replace(/<title>[\s\S]*?<\/title>/i, '')
@@ -560,7 +560,7 @@ let shellCache: { html: string; at: number; origin: string } | null = null;
 const SHELL_TTL_MS = 5 * 60 * 1000;
 
 /**
- * The deployed index.html, read from the site itself and kept for a few
+ * The deployed app.html (index.html is Home's, with its first screen in it), read from the site itself and kept for a few
  * minutes - a deploy changes its asset names, so it cannot be baked in here.
  */
 async function loadShell(origin: string): Promise<string | null> {
@@ -570,7 +570,7 @@ async function loadShell(origin: string): Promise<string | null> {
   if (file) return readFile(file, 'utf8').catch(() => null);
   if (shellCache && shellCache.origin === origin && Date.now() - shellCache.at < SHELL_TTL_MS) return shellCache.html;
   try {
-    const response = await fetch(`${origin}/index.html`, { signal: AbortSignal.timeout(2500) });
+    const response = await fetch(`${origin}/app.html`, { signal: AbortSignal.timeout(2500) });
     if (!response.ok) return shellCache?.html ?? null;
     const html = await response.text();
     if (!/<div id="root">/.test(html)) return shellCache?.html ?? null;

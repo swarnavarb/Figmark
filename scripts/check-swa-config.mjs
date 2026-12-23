@@ -75,10 +75,13 @@ check('the API is matched before anything that would rewrite it', () => {
 });
 
 check('both bundles are reachable: one served, one fallen back to', () => {
-  // The marketplace falls through to index.html; the console is a bundle of its
+  // The marketplace falls through to app.html; the console is a bundle of its
   // own and has to be excluded from that fallback and routed to its own file.
   const fallback = config.navigationFallback ?? {};
-  assert.equal(fallback.rewrite, '/index.html');
+  assert.equal(fallback.rewrite, '/app.html');
+  // Azure answers `/` with index.html and ignores a rewrite of it, so Home's
+  // own page has to be index.html itself (app/vite.first-screen.ts).
+  assert.ok(!config.routes.some((route) => route.route === '/' && route.rewrite), 'a rewrite of / does nothing on Azure');
   assert.ok(
     (fallback.exclude ?? []).some((pattern) => pattern.startsWith('/admin')),
     'the console must be excluded from the marketplace fallback',
