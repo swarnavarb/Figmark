@@ -308,6 +308,11 @@ export interface User extends BaseDocument {
     listingId?: string;
     /** When they bought it after all: from then on this counts for nothing. */
     boughtAt?: string | null;
+    /** When they were told so, so it is said once and never missed. */
+    toldAt?: string | null;
+    /** Whose item it was and its name, kept in case the listing is deleted and the deal sent again. */
+    sellerId?: string;
+    title?: string;
   }[];
   /**
    * The shop's profit-calculator cost sheets (Pro). Stored beside the account
