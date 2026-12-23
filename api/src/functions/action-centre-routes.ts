@@ -437,7 +437,8 @@ async function history(request: HttpRequest, _context: InvocationContext) {
   for (const entry of audit.filter((e) => e.target?.id === id)) {
     events.push({ at: entry.at, kind: 'team', text: `Figmark's team: ${entry.action.replace(/\./g, ' ')}${entry.actorEmail ? ` by ${entry.actorEmail}` : ''}` });
   }
-  events.sort((a, b) => b.at.localeCompare(a.at));
+  // Joining comes before anything else, even something in the same millisecond.
+  events.sort((a, b) => b.at.localeCompare(a.at) || Number(a.kind === 'joined') - Number(b.kind === 'joined'));
 
   const counts = user.behaviour?.counts ?? {};
   return json(200, {
