@@ -23,7 +23,7 @@ import type { CosmosConfig } from '../config.js';
 import type { BackendStatus, CatalogQuery, OrderFigures, OrderPlaceFacts, PostPageOptions, Repository, SellerCardSource } from './repository.js';
 import { BUMP_COOLDOWN_MS, feedOrder, inPage, sessionDigest } from './repository.js';
 import { mapLimit } from './lot-view.js';
-import { identifiersOf, normaliseIdentifier } from './memory-repository.js';
+import { googleIdentifier, identifiersOf, normaliseIdentifier } from './memory-repository.js';
 import { photoNamesIn } from '../storage/unused.js';
 import { VIEW_LOG_DAYS, dayKey, type ViewSource } from '../../../shared/seller-data.js';
 import { ReadSnapshots, StaleWriteError, adopt, mergeChanges } from './concurrency.js';
@@ -307,11 +307,11 @@ export class CosmosRepository implements Repository {
     }
   }
 
-  /** Accounts holding a password hash, i.e. accounts sign-in can resolve. */
+  /** Accounts with a password or a Google account, i.e. accounts sign-in can resolve. */
   private async countSignInAccounts(): Promise<number> {
     const { resources } = await this.container('users')
       .items.query<number>({
-        query: 'SELECT VALUE COUNT(1) FROM c WHERE IS_DEFINED(c.passwordHash) AND c.passwordHash != null',
+        query: 'SELECT VALUE COUNT(1) FROM c WHERE (IS_DEFINED(c.passwordHash) AND c.passwordHash != null) OR IS_STRING(c.googleSub)',
       })
       .fetchAll();
     return resources[0] ?? 0;
@@ -800,6 +800,10 @@ export class CosmosRepository implements Repository {
 
   async changeEmail(user: User, email: string): Promise<boolean> {
     return this.moveIdentifier(user, user.email, email, () => { user.email = email; });
+  }
+
+  async linkGoogle(user: User, sub: string): Promise<boolean> {
+    return this.moveIdentifier(user, user.googleSub ? googleIdentifier(user.googleSub) : null, googleIdentifier(sub), () => { user.googleSub = sub; });
   }
 
   /**

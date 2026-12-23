@@ -21,11 +21,13 @@ import type { NotificationCategory, ReviewKind } from '@shared/notifications';
 import type { FirstDibsView, NotificationPrefs, OrderPhoto, PhotoAudience } from '@shared/models';
 import type { BanScope } from '@shared/shop-bans';
 import type { VerifiedChecks } from '@shared/verification';
-import type { ReviewRequest, ReviewStep } from '@shared/models';
+import type { ReviewRequest, ReviewStep, SignupAbout } from '@shared/models';
 import type {
   ApiError,
   AuthUser,
   DemoAccount,
+  GoogleAuthRequest,
+  GoogleAuthResponse,
   HealthResponse,
   LoginResponse,
   MeResponse,
@@ -178,7 +180,7 @@ export function setVerificationRequiredHandler(handler: ((message: string, pause
 }
 
 /** Endpoints where a 401 is a normal answer rather than a lost session. */
-const EXPECTS_401 = ['/auth/me', '/auth/login', '/auth/signup'];
+const EXPECTS_401 = ['/auth/me', '/auth/login', '/auth/signup', '/auth/google'];
 
 /**
  * Reads, shared for a moment.
@@ -2954,7 +2956,7 @@ export interface VerificationStatus {
   phone: string | null;
   phoneChallenge: { expiresAt: string; error: string | null } | null;
   emailCodePending: boolean;
-  aadhaar: { name: string; last4: string; at: string } | null;
+  aadhaar: { name: string; dob: string; gender: string; last4: string; at: string } | null;
   ready: { email: boolean; whatsapp: boolean; aadhaar: boolean };
   /** A manual review asked for and not yet decided. */
   review: ReviewRequest | null;
@@ -3431,7 +3433,7 @@ export interface PinPlace {
 export interface AddressBook {
   addresses: ShippingAddress[];
   max: number;
-  registered: { name: string; phone: string };
+  registered: { name: string; phone: string; pincode?: string };
   /** Open orders that had no address and just took the default. */
   filled?: number;
 }
@@ -3588,6 +3590,9 @@ export const api = {
   signup: (body: { displayName: string; username?: string; usernameSuggested?: boolean; email: string; phone: string; password: string; acceptTerms: boolean; captchaToken?: string }) =>
     post<SignupResponse>('/auth/signup', body),
 
+  /** Google's ID token, checked on the server: signs in, or answers `new` until `create` is sent. */
+  google: (body: GoogleAuthRequest) => post<GoogleAuthResponse>('/auth/google', body),
+
   /** Emails a reset code when the account has a confirmed email; answers alike either way. */
   startPasswordReset: (identifier: string) =>
     post<{ sent: boolean; message: string; devCode?: string }>('/auth/reset/start', { identifier }),
@@ -3613,9 +3618,6 @@ export const api = {
     post<{ link: string; message: string; businessNumber: string; expiresAt: string; status: VerificationStatus }>('/verify/phone/start'),
   changePhone: (phone: string) => post<{ status: VerificationStatus }>('/verify/phone/number', { phone }),
   verifyAadhaar: (qr: string) => post<{ status: VerificationStatus }>('/verify/aadhaar', { qr, consent: true }),
-  /** Sign-up's Aadhaar step, before the account exists: checks the QR against the WhatsApp number, saves nothing. */
-  checkAadhaarForSignup: (qr: string, phone: string) =>
-    post<{ name: string; dob: string; gender: string; last4: string; mobileMatch: 'hash' | 'last4' }>('/verify/aadhaar/signup', { qr, phone, consent: true }),
   requestReview: (stuckOn: ReviewStep, note: string) => post<{ status: VerificationStatus }>('/verify/review', { stuckOn, note }),
   withdrawReview: () => post<{ status: VerificationStatus }>('/verify/review', { withdraw: true }),
   /** TEMPORARY: the /verify/aadhaar-test page. Saves nothing. */
@@ -4378,6 +4380,7 @@ export const api = {
     post<{ review: PageReview }>(`/users/${encodeURIComponent(userId)}/page-reviews/new`, body),
   saveProfile: (body: { bio?: string; photoUrl?: string; coverUrl?: string; tags?: string[] }) =>
     post<{ profile: { bio: string; photoUrl: string | null; coverUrl: string | null; tags: string[] } }>('/me/profile', body),
+  saveAbout: (body: Partial<Pick<SignupAbout, 'hereTo' | 'interests' | 'pincode'>>) => post<{ about: SignupAbout }>('/me/about', body),
   setUsername: (username: string) => post<{ username: string }>('/me/username', { username }),
 
   storefront: () =>

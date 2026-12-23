@@ -1,4 +1,4 @@
-/* The welcome tour, ver 3. The scenes are drawn on one canvas behind the
+/* The welcome tour. The scenes are drawn on one canvas behind the
  * pages, edge to edge, and the words sit under them on one plain ground. */
 .wst {
   position: fixed; inset: 0; z-index: 1;
@@ -19,7 +19,6 @@
 .wst__login { padding: 0 16px; min-height: 44px; cursor: pointer; }
 .wst__login:hover { background: #2A2052; }
 .wst__mark { width: 24px; height: 24px; border-radius: 7px; }
-.wst__ver { color: #C7B6FF; font-size: var(--t-xs); }
 
 .wst__canvas {
   position: absolute; inset: 0 auto auto 0; opacity: 0; pointer-events: none;

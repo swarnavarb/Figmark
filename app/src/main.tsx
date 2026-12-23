@@ -25,7 +25,7 @@ import { primeStartupReads } from './api';
 import { loaders, screenCode, warmPage, warmTabsWhenIdle } from './pageLoaders';
 import './styles.css';
 import { watchMotion } from './motion';
-import { hasOnboarded } from './onboarding';
+import { atTheDoor, hasOnboarded } from './onboarding';
 
 // The stylesheet index.html fetched without blocking the loading screen's paint.
 applyDeferredStyles();
@@ -33,7 +33,8 @@ applyDeferredStyles();
 primeStartupReads();
 loadRouteWords();
 // This address's screen, fetched alongside the session rather than after it.
-const opening = warmPage(location.pathname, location.search);
+// Somebody new at the front door is on their way to the tour.
+const opening = warmPage(atTheDoor() ? '/welcome' : location.pathname, location.search);
 // An order link starts the order's code and both its reads the moment a finger
 // (or the mouse) lands on it - a beat before the tap completes - so the order
 // screen draws with its answers instead of a skeleton. Every order link in the
@@ -145,9 +146,9 @@ function App() {
   // locked page and asks you to sign in, without leaving the address.
   const members = (element: JSX.Element) => (user ? element : <GuestWall />);
 
-  // A first-time visitor opening the front door sees the welcome slides first.
+  // A first-time visitor opening the front door sees the welcome tour first.
   // Links into the app (an item, a shop, a shared post) still open directly,
-  // and once the slides have been seen they never come back on their own.
+  // and once the tour has been seen it never comes back on their own.
   if (!user && pathname === '/' && !hasOnboarded()) return <Navigate to="/welcome" replace />;
 
   return (
@@ -158,7 +159,7 @@ function App() {
     <FreshOnNavigate />
     <PullToRefresh />
     <Routes>
-      {/* Full screen, outside the shell: the slides and the sign-up steps. */}
+      {/* Full screen, outside the shell: the tour and the sign-up steps. */}
       <Route path="/welcome" element={<Suspense fallback={<PageLoading />}><WelcomePage /></Suspense>} />
       <Route element={<AppShell />}>
         <Route path="/" element={<FeedPage />} />

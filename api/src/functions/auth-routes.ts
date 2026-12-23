@@ -1,7 +1,8 @@
 import { app, type HttpRequest, type HttpResponseInit, type InvocationContext } from '@azure/functions';
-import type { AuthUser, LoginRequest, MeResponse, SignupRequest, SignupResponse } from '../../../shared/contracts.js';
+import type { AuthUser, GoogleAuthRequest, GoogleAuthResponse, LoginRequest, MeResponse, SignupRequest, SignupResponse } from '../../../shared/contracts.js';
 import { VerificationError, startEmail } from '../verification/index.js';
 import { MockAuthProvider } from '../auth/mock-provider.js';
+import { verifyGoogleToken } from '../auth/google.js';
 import { getAuthService } from '../auth/index.js';
 import { error, handler, json } from './http.js';
 import { getRepository } from '../data/index.js';
@@ -101,6 +102,44 @@ async function signup(request: HttpRequest, _context: InvocationContext) {
   const result = await auth.signup(body);
   await claimReferrals(request, result.user?.id);
   return json(201, { ...result, emailCode: await sendFirstEmailCode(result.user?.id) }, auth.loginCookies(result.token));
+}
+
+/**
+ * POST /api/auth/google - { credential, otp?, create?, displayName?, acceptTerms? }
+ *
+ * One door for both: an account that exists is signed in to. For one that does
+ * not, the first call answers `new` with the name and email to show, and the
+ * page calls again with `create` once the person has agreed to the Terms.
+ */
+async function google(request: HttpRequest, _context: InvocationContext) {
+  const auth = await getAuthService();
+  if (!(auth instanceof MockAuthProvider)) {
+    return error(501, 'not_implemented', 'Sign-in is handled by the identity provider.');
+  }
+  let body: GoogleAuthRequest;
+  try {
+    body = (await request.json()) as GoogleAuthRequest;
+  } catch {
+    return error(400, 'invalid_body', 'Request body must be JSON.');
+  }
+  const slow = await addressLimited(request, 'login');
+  if (slow) return slow;
+
+  const who = await verifyGoogleToken(body.credential);
+  const signedIn = await auth.googleSignIn(who, body.otp, { ip: clientIp(request) });
+  if (signedIn) {
+    await claimReferrals(request, signedIn.user.id);
+    return json(200, { status: 'signed_in', ...signedIn } satisfies GoogleAuthResponse, auth.loginCookies(signedIn.token));
+  }
+  if (!body.create) return json(200, { status: 'new', name: who.name, email: who.email } satisfies GoogleAuthResponse);
+
+  const crowded = await addressLimited(request, 'signup');
+  if (crowded) return crowded;
+  const made = await auth.googleSignUp(who, body);
+  await claimReferrals(request, made.user.id);
+  // Google vouched for the address, so there is a code to send only when it could not.
+  const emailCode = who.ownsMailbox ? { sent: false } : await sendFirstEmailCode(made.user.id);
+  return json(201, { status: 'created', ...made, emailCode } satisfies GoogleAuthResponse, auth.loginCookies(made.token));
 }
 
 /** POST /api/auth/logout - always succeeds, signed in or not. */
@@ -315,6 +354,7 @@ export const changePasswordRoute = handler(changePassword);
 export const resetStartRoute = handler(resetStart);
 export const resetConfirmRoute = handler(resetConfirm);
 export const signupRoute = handler(signup);
+export const googleAuthRoute = handler(google);
 /**
  * GET /api/auth/username/{name} - whether a username can still be claimed.
  *
@@ -344,6 +384,8 @@ app.http('auth-signup', {
   route: 'auth/signup',
   handler: signupRoute,
 });
+
+app.http('auth-google', { methods: ['POST'], authLevel: 'anonymous', route: 'auth/google', handler: googleAuthRoute });
 
 app.http('auth-login', {
   methods: ['POST'],

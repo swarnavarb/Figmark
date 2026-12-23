@@ -138,8 +138,91 @@ export function PhoneNumberSettings({ status }: { status: VerificationStatus | n
   );
 }
 
+/** For an action that asks for the password again, on an account that has none yet: made with Google. */
+export function NeedsPassword({ to }: { to: string }) {
+  return (
+    <p className="notice notice--info" style={{ margin: 0 }}>
+      You sign in with Google, so you have no Figmark password yet. <a href="#password">Set one first</a> to {to}.
+    </p>
+  );
+}
+
+/** A first password, for an account made with Google: a code to its email, then the password. */
+function SetPassword({ email }: { email: string }) {
+  const { resetPassword } = useSession();
+  const toast = useToast();
+  const [sent, setSent] = useState(false);
+  const [code, setCode] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function run(work: () => Promise<unknown>, fallback: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      await work();
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : fallback);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const send = () => run(async () => {
+    const { devCode } = await api.startPasswordReset(email);
+    if (devCode) setCode(devCode);
+    setSent(true);
+  }, 'Could not send the code.');
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    void run(async () => {
+      await resetPassword(email, code, password);
+      toast('Password set. Google still works too.');
+    }, 'Could not set the password.');
+  };
+
+  return (
+    <section id="password" className="card card--pad stack" style={{ marginTop: 18, maxWidth: 560, scrollMarginTop: 80 }}>
+      <span className="card__title">Password</span>
+      <p className="faint" style={{ margin: 0 }}>
+        You sign in with Google. A password is a second way in, and is asked for when you change your email, turn on
+        two-factor sign-in or delete your account.
+      </p>
+      {!sent ? (
+        <>
+          {error && <ErrorNotice message={error} />}
+          <button type="button" className="btn" style={{ justifySelf: 'start' }} disabled={busy} onClick={() => void send()}>
+            {busy ? 'Sending…' : 'Email me a code to set one'}
+          </button>
+        </>
+      ) : (
+        <form className="form" onSubmit={save}>
+          <label className="field">
+            <span>Code sent to {email}</span>
+            <input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" placeholder="123456" required />
+          </label>
+          <label className="field">
+            <span>New password</span>
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" required />
+            <span className="field__hint">At least 8 characters. Other devices are signed out.</span>
+          </label>
+          {error && <ErrorNotice message={error} />}
+          <button type="submit" className="btn" style={{ justifySelf: 'start' }} disabled={busy || code.length !== 6 || !password}>
+            {busy ? 'Saving…' : 'Set password'}
+          </button>
+        </form>
+      )}
+    </section>
+  );
+}
+
 /** Changing the password: the current one, then the new one twice. */
 export function PasswordSettings() {
+  const { user } = useSession();
+  return user && !user.hasPassword ? <SetPassword email={user.email} /> : <ChangePassword />;
+}
+
+function ChangePassword() {
   const toast = useToast();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');

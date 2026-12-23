@@ -168,7 +168,7 @@ export class MemoryRepository implements Repository {
   }
 
   status(): BackendStatus {
-    const signInAccounts = [...this.users.values()].filter((u) => u.passwordHash !== null).length;
+    const signInAccounts = [...this.users.values()].filter((u) => u.passwordHash !== null || u.googleSub).length;
     return {
       connected: true,
       database: null,
@@ -693,6 +693,18 @@ export class MemoryRepository implements Repository {
     if (holder && holder !== user.id) return false;
     const previous = user.phone ? normaliseIdentifier(user.phone) : null;
     user.phone = phone;
+    await this.updateUser(user);
+    if (previous && previous !== next) this.identifiers.delete(previous);
+    return true;
+  }
+
+  async linkGoogle(user: User, sub: string): Promise<boolean> {
+    const next = googleIdentifier(sub);
+    const holder = this.identifiers.get(next);
+    if (holder && holder !== user.id) return false;
+    const previous = user.googleSub ? googleIdentifier(user.googleSub) : null;
+    this.identifiers.set(next, user.id);
+    user.googleSub = sub;
     await this.updateUser(user);
     if (previous && previous !== next) this.identifiers.delete(previous);
     return true;
@@ -1374,8 +1386,11 @@ export function normaliseIdentifier(identifier: string): string {
   return trimmed.includes('@') ? trimmed : trimmed.replace(/[\s()-]/g, '');
 }
 
+/** The reservation that makes a Google account belong to one Figmark account, and finds it in one read. */
+export const googleIdentifier = (sub: string) => `google:${sub}`;
+
 export function identifiersOf(user: User): string[] {
-  const values = [user.email, user.phone].filter((v): v is string => Boolean(v));
+  const values = [user.email, user.phone, user.googleSub ? googleIdentifier(user.googleSub) : null].filter((v): v is string => Boolean(v));
   return values.map(normaliseIdentifier);
 }
 

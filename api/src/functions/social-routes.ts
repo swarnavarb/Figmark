@@ -1386,6 +1386,11 @@ async function discover(request: HttpRequest, _context: InvocationContext) {
   // ── the stream ───────────────────────────────────────────────────────────
   const taste = tasteAt(me?.feedPrefs?.taste, now);
   for (const word of interests) taste.topics[word] = 3;
+  // What a member picked while signing up is a start, not a verdict: only where
+  // nothing they have done since says otherwise.
+  for (const picked of me?.about?.interests ?? []) {
+    for (const word of picked.split('&').map((piece) => tagKey(piece.trim())).filter(Boolean)) taste.topics[word] ??= 2;
+  }
   const tasted = tasteLiftFor(taste, taken, screen);
   const pool = open.filter((post) => post.authorId !== user?.id && post.channelId !== user?.id);
   let pageIds: Placed[] = [];

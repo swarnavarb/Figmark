@@ -21,7 +21,7 @@ import { VerifiedChips } from '../components/VerifiedChips';
 import { EarnPill, earnOf } from '../components/EarnPill';
 import { PushCard } from '../components/PushControls';
 import { TwoFactorSettings } from '../components/TwoFactor';
-import { EmailConfirm, PasswordSettings, PhoneNumberSettings, useVerifyStatus } from '../components/AccountSettings';
+import { EmailConfirm, NeedsPassword, PasswordSettings, PhoneNumberSettings, useVerifyStatus } from '../components/AccountSettings';
 import { PictureField, TagInput } from '../components/PageFields';
 import { useDraftUploads } from '../draft-uploads';
 import '../styles/ProfilePage.css';
@@ -873,7 +873,7 @@ function RestrictedList() {
  * posts go.
  */
 function DeleteAccount() {
-  const { signOut } = useSession();
+  const { user, signOut } = useSession();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
@@ -914,7 +914,7 @@ function DeleteAccount() {
         <button type="button" className="btn btn--danger" style={{ justifySelf: 'start' }} onClick={() => setOpen(true)}>
           Delete my account…
         </button>
-      ) : (
+      ) : !user?.hasPassword ? <NeedsPassword to="delete your account" /> : (
         <form className="form" onSubmit={submit}>
           <label className="field">
             <span>Your password, to confirm</span>
@@ -993,7 +993,7 @@ function EmailSettings({ verify }: { verify: ReturnType<typeof useVerifyStatus> 
       <span className="card__title">Your email</span>
       <p className="faint" style={{ margin: 0 }}>Now <b>{user.email}</b>. Sign-in, reset codes and receipts go here.</p>
       <EmailConfirm status={verify.status} onChanged={verify.setStatus} />
-      {sentTo === null ? (
+      {sentTo === null && !user.hasPassword ? <NeedsPassword to="change your email" /> : sentTo === null ? (
         <form className="form" onSubmit={start}>
           <label className="field">
             <span>New email</span>

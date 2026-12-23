@@ -15,6 +15,7 @@ const ARRIVALS: [path: string, module: string][] = [
   ['^/order/', 'OrderPage.tsx'],
   ['^/purchases$', 'PurchasesPage.tsx'],
   ['^/services', 'ServicesPage.tsx'],
+  ['^/welcome', 'WelcomePage.tsx'],
 ];
 
 /**
@@ -65,14 +66,23 @@ function pagesFirst(): Plugin {
     document.head.appendChild(link);
   };
   document.documentElement.setAttribute('data-opening', '');
+  // Somebody new at the front door is sent to the welcome tour (src/main.tsx), so
+  // Home's first screen is not theirs to see and its reads are not theirs to wait for.
+  // Keep in step with src/onboarding.ts.
+  var member = false, newcomer = false;
+  try {
+    member = localStorage.getItem('figmark:member') === '1';
+    newcomer = location.pathname === '/' && !member && localStorage.getItem('figmark.onboarded') !== '1';
+  } catch (e) { /* Storage refused: a guest's Home, until the app says otherwise. */ }
+  var path = newcomer ? '/welcome' : location.pathname;
   // Home's own first screen is in the page (vite.first-screen.ts): shown in the logo's place.
-  if (${HOME_IS_OPEN} && document.querySelector('meta[name="figmark-first"]')) {
+  if (!newcomer && ${HOME_IS_OPEN} && document.querySelector('meta[name="figmark-first"]')) {
     document.documentElement.setAttribute('data-first', '');
-    try { if (localStorage.getItem('figmark:member') === '1') document.documentElement.setAttribute('data-member', ''); } catch (e) { /* Storage refused: a guest's screen. */ }
+    if (member) document.documentElement.setAttribute('data-member', '');
   }
   // The answers the page starts with, asked for now rather than once it runs.
   add('preload', 'api/bootstrap', 'fetch');
-  if (location.pathname === '/' && !location.search) add('preload', 'api/feed?sort=newest', 'fetch');
+  if (path === '/' && !location.search) add('preload', 'api/feed?sort=newest', 'fetch');
   // An item's own address, spelled as the app spells it (warmListingRead in
   // src/pageLoaders.ts, viewSourceFor in src/cameFrom.ts): any difference would
   // be a second request, and count the view twice.
@@ -95,7 +105,7 @@ function pagesFirst(): Plugin {
     add('preload', 'api/social/discover?lists=1', 'fetch');
   }
   pages.some(function (page) {
-    if (!new RegExp(page[0]).test(location.pathname)) return false;
+    if (!new RegExp(page[0]).test(path)) return false;
     page[1].forEach(function (file) { add('modulepreload', file); });
     page[2].forEach(function (file) { add('preload', file, 'style'); });
     return true;

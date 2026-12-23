@@ -575,6 +575,8 @@ export interface Repository {
   changePhone(user: User, phone: string): Promise<boolean>;
   /** The same for the account's email, the other sign-in identifier. */
   changeEmail(user: User, email: string): Promise<boolean>;
+  /** The same for the Google account it signs in with, by Google's permanent id. */
+  linkGoogle(user: User, sub: string): Promise<boolean>;
 
   /* Messages. */
 

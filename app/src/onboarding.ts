@@ -1,8 +1,8 @@
 /**
- * Whether this browser has been through the welcome slides.
+ * Whether this browser has been through the welcome tour.
  *
- * A first-time visitor lands on /welcome: the slides, then Google, WhatsApp,
- * Aadhaar and the profile. Once they have seen the slides, coming back to sign
+ * A first-time visitor lands on /welcome: the tour, then Google, WhatsApp,
+ * Aadhaar and the profile. Once they have seen the tour, coming back to sign
  * in shows only the sign-in step - nobody wants the pitch twice. Kept in
  * localStorage so it outlives the tab; a private window that refuses storage
  * simply sees the slides again.
@@ -18,6 +18,15 @@ export function hasOnboarded(): boolean {
   }
 }
 
+/** Opening the front page for the first time, as far as this browser knows before the session answers. */
+export function atTheDoor(): boolean {
+  try {
+    return window.location.pathname === '/' && window.localStorage.getItem('figmark:member') !== '1' && !hasOnboarded();
+  } catch {
+    return false;
+  }
+}
+
 export function markOnboarded(): void {
   try {
     window.localStorage.setItem(SEEN_KEY, '1');
@@ -26,20 +35,31 @@ export function markOnboarded(): void {
   }
 }
 
-/** Where somebody got to in the sign-up steps, so leaving halfway resumes there. */
-export function readWelcomeDraft<T>(): T | null {
+/** Asked for the tour again: the next /welcome starts with it. */
+export function forgetOnboarded(): void {
   try {
-    const raw = window.localStorage.getItem(DRAFT_KEY);
-    return raw ? (JSON.parse(raw) as T) : null;
+    window.localStorage.removeItem(SEEN_KEY);
+  } catch {
+    /* storage refused: there was nothing to forget */
+  }
+}
+
+/** The account part-way through the steps, and which of them it put off, so a reload carries on. */
+export interface WelcomeProgress<Step extends string = string> { userId: string; later: Step[] }
+
+export function readWelcomeStep<Step extends string>(userId: string): WelcomeProgress<Step> | null {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(DRAFT_KEY) ?? 'null') as WelcomeProgress<Step> | null;
+    return saved?.userId === userId && Array.isArray(saved.later) ? saved : null;
   } catch {
     return null;
   }
 }
 
-export function saveWelcomeDraft(draft: unknown): void {
+export function saveWelcomeStep(progress: WelcomeProgress | null): void {
   try {
-    if (draft === null) window.localStorage.removeItem(DRAFT_KEY);
-    else window.localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    if (progress === null) window.localStorage.removeItem(DRAFT_KEY);
+    else window.localStorage.setItem(DRAFT_KEY, JSON.stringify(progress));
   } catch {
     /* best effort */
   }

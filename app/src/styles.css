@@ -1473,29 +1473,11 @@ summary::-webkit-details-marker { display: none; }
 
 /* ── Auth page ─────────────────────────────────────────────────────────── */
 
-/*
- * The first screen anyone ever sees, so it is the one that has to say what
- * kind of place this is before a word is read. Three coloured lights over the
- * navy rather than one: violet top left, aqua right, coral low, wide and soft
- * enough that they read as atmosphere rather than as three blobs.
- */
-.auth {
-  min-height: 100vh;
-  min-height: 100dvh;
-  display: grid;
-  place-items: center;
-  padding: var(--s6) var(--s5);
-  background:
-    radial-gradient(760px 520px at 8% -12%, rgba(124, 58, 237, 0.42), transparent 62%),
-    radial-gradient(620px 460px at 102% 6%, rgba(6, 214, 231, 0.20), transparent 58%),
-    radial-gradient(800px 500px at 72% 108%, rgba(236, 72, 153, 0.30), transparent 60%),
-    var(--bg);
-}
-.auth__panel { width: 100%; max-width: 412px; }
 .auth__brand { display: flex; align-items: center; gap: 11px; margin-bottom: 22px; }
 .auth__brand h1 { font-size: var(--t-2xl); }
 .auth__tag { color: var(--text-dim); font-size: var(--t-sm); margin-top: var(--s1); }
 
+.auth__wait { min-height: 160px; }
 .auth__card {
   padding: 26px;
   background: color-mix(in srgb, var(--surface) 88%, transparent);
@@ -6874,74 +6856,8 @@ a.icard__photo:hover { transform: scale(1.05) rotate(-1deg); }
   color: var(--text-dim); background: var(--surface-2); cursor: pointer;
 }
 .authpop__why { margin: 0; font-size: var(--t-sm); color: var(--text-dim); }
-/* The form's own sheet. Without the slides it is the panel's contents, laid out as before. */
-.authpop__sheet { display: grid; gap: var(--s3); min-width: 0; }
-.authpop__title { margin: 0; padding-right: 40px; font-size: var(--t-lg); line-height: 1.25; }
 .linkbtn.authpop__tour { justify-self: center; font-size: var(--t-sm); }
 
-/* With the slides: a coloured tour on top and the form in a sheet pulled up
-   over its foot, the way a phone shows a bottom sheet. */
-.authpop__panel--tour {
-  width: min(100%, 460px); padding: 0; gap: 0; overflow: hidden;
-  background: var(--bg);
-}
-.authpop__panel--tour .authtour { min-height: 380px; }
-.authpop__panel--tour .authpop__sheet {
-  position: relative; margin-top: -26px; padding: 14px var(--s4) var(--s4);
-  border-radius: 28px 28px 0 0; background: var(--surface);
-  box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-}
-.authpop__panel--tour .authpop__close { top: 4px; right: -2px; }
-.authpop__panel--tour .auth__card { padding: 0; border: 0; background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
-.authpop__sheethead { display: grid; gap: var(--s3); }
-.authpop__panel--tour .authpop__sheethead { position: relative; }
-.authpop__grip { justify-self: center; width: 40px; height: 5px; padding: 0; border: 0; border-radius: var(--r-pill); background: var(--border-strong); }
-/* As a button the grip is a bigger target than the bar it draws. */
-button.authpop__grip { position: relative; cursor: pointer; }
-button.authpop__grip::before { content: ''; position: absolute; inset: -14px -30px; }
-.authpop__hint { margin: calc(-1 * var(--s2)) 0 0; font-size: var(--t-sm); color: var(--text-dim); animation: authpop-nudge 2.4s var(--ease) 1.5s infinite; }
-@keyframes authpop-nudge { 0%, 70%, 100% { transform: none; } 80% { transform: translateY(-4px); } }
-@media (prefers-reduced-motion: reduce) { .authpop__hint { animation: none; } }
-
-/* A phone: the slides fill the screen and the form is a bottom sheet over
-   them, resting low until it is swiped up (see useBottomSheet). */
-@media (max-width: 639px) {
-  .authpop:has(.authpop__panel--tour) { padding: 0; place-items: stretch; overflow: hidden; }
-  .authpop__panel--tour { position: relative; display: block; width: 100%; height: 100dvh; border-radius: 0; }
-  .authpop__panel--tour .authtour { min-height: 100%; padding-top: calc(env(safe-area-inset-top, 0px) + 18px); transition: background-color 700ms var(--ease), opacity var(--dur-2) var(--ease); }
-  .authpop__panel--tour.is-sheet-open .authtour { opacity: 0.35; }
-  .authpop__panel--tour .authtour__title { font-size: calc(24px * var(--text-scale)); }
-  .authpop__panel--tour .authtour__art { margin-top: 0; }
-  .authpop__panel--tour .tourart { max-height: 165px; }
-  .authpop__panel--tour .authpop__sheet {
-    position: absolute; inset: calc(env(safe-area-inset-top, 0px) + 12px) 0 0; margin: 0;
-    align-content: start; overflow-y: auto; overscroll-behavior: contain;
-    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--s5));
-    transition: transform 460ms var(--ease);
-    will-change: transform;
-  }
-  .authpop__sheet.is-sheet:not(.is-open) { overflow: hidden; touch-action: none; }
-  .authpop__sheet.is-dragging { transition: none; }
-  .authpop__sheet.is-sheet .authpop__sheethead { touch-action: none; cursor: grab; }
-}
-@media (max-width: 639px) and (prefers-reduced-motion: reduce) {
-  .authpop__panel--tour .authpop__sheet { transition: none; }
-}
-
-/* A wide screen: the tour on the left, the form beside it. */
-@media (min-width: 880px) {
-  .authpop__panel--tour { width: min(100%, 940px); grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }
-  .authpop__panel--tour .authtour { min-height: 560px; padding: 28px 30px 56px; }
-  .authpop__panel--tour .authtour__title { font-size: calc(32px * var(--text-scale)); }
-  .authpop__panel--tour .tourart { max-width: 400px; max-height: 240px; }
-  .authpop__panel--tour .authpop__sheet { margin: 0; padding: 30px 28px 26px; border-radius: 0; box-shadow: none; align-content: start; max-height: calc(100dvh - 2 * var(--s4)); overflow-y: auto; }
-  .authpop__panel--tour .authpop__grip { display: none; }
-}
-
-/* The page version: the same tour above the card. */
-.auth__panel--tour { max-width: 460px; }
-.auth__panel--tour .authtour { min-height: 380px; margin-bottom: -26px; border-radius: var(--r-xl) var(--r-xl) 0 0; }
-.auth__panel--tour .auth__card { position: relative; border-radius: 28px; }
 @keyframes authpop-in { from { opacity: 0; } }
 @keyframes authpop-rise { from { opacity: 0; transform: translateY(18px) scale(0.98); } }
 @media (prefers-reduced-motion: reduce) { .authpop, .authpop__panel { animation: none; } }
@@ -8336,16 +8252,10 @@ html.is-installed, html.is-installed body { overscroll-behavior-y: none; }
 
 /* ── Verification: email, WhatsApp, Aadhaar ──────────────────────────────── */
 .vfy { max-width: 640px; }
-.vfy__steps { display: grid; gap: 14px; margin: var(--s4) 0 0; padding: 0; list-style: none; }
-.vfy__step.is-done { border-color: rgba(52, 211, 153, 0.34); }
-.vfy__rule { margin: 0; }
-.vfy__msg { display: block; margin-top: 6px; padding: var(--s2) 10px; border-radius: var(--r-sm); overflow-wrap: anywhere; background: var(--surface-2); }
-.vfy__consent { display: flex; gap: 10px; align-items: flex-start; font-size: var(--t-sm); line-height: 1.45; cursor: pointer; }
-.vfy__consent input { margin-top: 3px; flex: none; }
+.vfy__steps { max-width: 480px; margin-top: var(--s4); }
 .vfy__camera { display: grid; gap: var(--s2); justify-items: start; }
 .vfy__camera video { width: 100%; max-height: 360px; border-radius: var(--r-md); object-fit: cover; background: #000; }
 .vfy__paste { width: 100%; margin: var(--s2) 0; font-family: var(--mono, monospace); font-size: var(--t-xs); }
-.vfy label.btn.is-disabled { opacity: 0.5; pointer-events: none; }
 
 @keyframes svx-rise { from { opacity: var(--enter, 0); transform: translateY(var(--enter-y, 14px)) scale(var(--enter-scale, 0.985)); } to { opacity: 1; transform: none; } }
 @keyframes svx-sheen { 0%, 100% { background-position: 100% 0; } 50% { background-position: 0% 0; } }

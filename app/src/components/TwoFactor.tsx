@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { ApiRequestError, api } from '../api';
+import { NeedsPassword } from './AccountSettings';
 import { ErrorNotice } from './ui';
 import { useSession } from '../session';
 
@@ -124,7 +125,8 @@ export function TwoFactorSettings() {
         </form>
       )}
 
-      {!recovery && !user.mfaEnabled && !setup && (
+      {!recovery && !user.mfaEnabled && !setup && !user.hasPassword && <NeedsPassword to="turn on two-factor sign-in" />}
+      {!recovery && !user.mfaEnabled && !setup && user.hasPassword && (
         <form className="form" onSubmit={start}>
           <p className="faint" style={{ margin: 0 }}>
             Signing in will also ask for a code from an authenticator app (Google Authenticator, Microsoft

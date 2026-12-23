@@ -6,7 +6,7 @@ import type { Stage } from '../welcome/stage';
 import '../styles/WelcomeStory.css';
 
 /**
- * The welcome tour, ver 3 (/welcome?v=3): one story from first page to last.
+ * The welcome tour: one story from first page to last.
  *
  * There is an empty spot on a shelf. The figure that belongs there is in
  * Tokyo. Each page is one step of getting it home, with one line on what that
@@ -291,7 +291,7 @@ function useScenes(index: number, still: boolean) {
   return { canvas, track, state };
 }
 
-export function WelcomeStory({ onSignIn }: { onSignIn: () => void }) {
+export function WelcomeStory({ onSignIn }: { onSignIn: (mode: 'signin' | 'signup') => void }) {
   const [index, setIndex] = useState(0);
   // The furthest page reached: its picture has played, so it stays complete.
   const [seen, setSeen] = useState(0);
@@ -336,8 +336,8 @@ export function WelcomeStory({ onSignIn }: { onSignIn: () => void }) {
     <section className={`wst wst--${state}`} aria-roledescription="carousel" aria-label="What Figmark is" onKeyDown={onKey}>
       <canvas ref={canvas} className="wst__canvas" aria-hidden="true" />
       <header className="wst__bar">
-        <span className="wst__brand"><span className="brand__mark wst__mark" aria-hidden="true" />Figmark <span className="wst__ver">ver 3</span></span>
-        {!last && <button type="button" className="wst__login" onClick={onSignIn}>{index === 0 ? 'Log in' : 'Join free'}</button>}
+        <span className="wst__brand"><span className="brand__mark wst__mark" aria-hidden="true" />Figmark</span>
+        {!last && <button type="button" className="wst__login" onClick={() => onSignIn(index === 0 ? 'signin' : 'signup')}>{index === 0 ? 'Log in' : 'Join free'}</button>}
       </header>
 
       <div className="wst__track" ref={track} onScroll={onScroll} tabIndex={0} aria-label="Welcome pages">
@@ -380,7 +380,7 @@ export function WelcomeStory({ onSignIn }: { onSignIn: () => void }) {
           {index > 0 && (
             <button type="button" className="wst__back" onClick={() => go(index - 1)} aria-label="Previous"><Icon name="left" size={18} /></button>
           )}
-          <button type="button" className={`wst__next${last ? ' wst__next--join' : ''}`} onClick={last ? onSignIn : () => go(index + 1)}>
+          <button type="button" className={`wst__next${last ? ' wst__next--join' : ''}`} onClick={() => (last ? onSignIn('signup') : go(index + 1))}>
             {last ? 'Sign in and join free' : index === 0 ? 'Get started' : 'Next'} <Icon name="right" size={16} />
           </button>
         </div>

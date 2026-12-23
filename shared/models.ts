@@ -90,6 +90,15 @@ export interface VerificationState {
   proofs?: VerificationProofs;
 }
 
+/** The few questions on the last welcome step. All optional. */
+export interface SignupAbout {
+  hereTo: ('buy' | 'sell' | 'ship' | 'create')[];
+  interests: string[];
+  /** Their first delivery address starts from it. */
+  pincode: string | null;
+  at: string;
+}
+
 export interface VerificationProofs {
   /** A code sent to the address was typed back. */
   email?: { address: string; at: string } | null;
@@ -260,6 +269,13 @@ export interface User extends BaseDocument {
    * credentials externally and leaves this null.
    */
   passwordHash: string | null;
+  /**
+   * Google's permanent id for the person, once they have signed in with
+   * Google. An account made that way has no password until it sets one.
+   */
+  googleSub?: string | null;
+  /** What they told us on the welcome steps: shapes Discover and fills in their first address. */
+  about?: SignupAbout | null;
   verification: VerificationState;
   /** Trust as a buyer. Independent of the seller score below. */
   buyerTrust: TrustSignals;
