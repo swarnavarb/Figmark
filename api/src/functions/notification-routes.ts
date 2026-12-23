@@ -4,6 +4,7 @@ import {
   currentNoticeBody, noticeIdentity, type NoticeContext, categoryOf, isCategory, NOTIFICATION_CATEGORIES, type NotificationCategory,
 } from '../../../shared/notifications.js';
 import { getAuthService } from '../auth/index.js';
+import { catchUpUnpaidHolds } from '../behaviour-watch.js';
 import { getRepository } from '../data/index.js';
 import { badgeIdOf, badgePagePath } from '../play.js';
 import { BADGE_META, SALE_MILESTONES } from '../../../shared/play.js';
@@ -187,6 +188,8 @@ async function list(request: HttpRequest, _context: InvocationContext) {
   // Every open copy of the site asks this once a minute, which makes it the
   // clock for held pushes on a host without timers (see push.ts).
   await sendHeldPushesSoon(repository, now);
+  // Before anything is read, so a warning taken back is on this very page.
+  await catchUpUnpaidHolds(repository, user.id, now);
 
   // Taken before the rows are read, so a write in between shows as news next time.
   const readAt = Math.floor(now / 1000) - VERSION_MARGIN_S;

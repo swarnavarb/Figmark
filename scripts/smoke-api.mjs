@@ -5859,6 +5859,35 @@ await check('an unpaid warning is taken back once the buyer pays, on a deal edit
   assert.equal((await told()).length, before);
 });
 
+await check('a warning left standing by an edited deal already paid for is taken back when the bell is opened', async () => {
+  const repository = await getRepository();
+  const buyer = await newBuyer('Paid Before');
+  await setUsername(req({ headers: buyer.headers, body: { username: 'paid_before' } }), ctx);
+  const deal = (await createListing(req({ headers: auth, body: {
+    title: 'Old Widow', priceMinor: 40_000, quantityAvailable: 3, privateFor: buyer.id,
+  } }), ctx)).jsonBody.listing;
+  const hour = 3_600_000;
+  const ago = (ms) => new Date(Date.now() - ms).toISOString();
+  // As it was stored then: no item on the hold, and its checkout deleted by the edit.
+  await repository.changeListing(deal.id, deal.sellerId, (row) => ({ ...row, createdAt: ago(3 * hour) }));
+  await watch.noteUnpaidHolds(repository, [{ buyerId: buyer.id, orderId: 'ord_deleted_by_edit', at: ago(2 * hour) }]);
+  const order = (await openCheckout(req({ headers: buyer.headers, body: { listingId: deal.id } }), ctx)).jsonBody.order;
+  await claimPayment(req({ headers: buyer.headers, params: { id: order.id }, body: { reference: 'BEFORE' } }), ctx);
+  await settleClaim(req({ headers: auth, params: { id: order.id }, body: { accept: true } }), ctx);
+  const count = async () => (await repository.getUserById(buyer.id)).behaviour.counts.unpaid_orders;
+  assert.equal(await count(), 1, 'nothing ties an unedited deal to it');
+  await repository.changeListing(deal.id, deal.sellerId, (row) => ({ ...row, dealEditedAt: ago(hour) }));
+  const page = (await notifications(req({ headers: buyer.headers }), ctx)).jsonBody.notifications;
+  assert.ok(page.some((n) => /^Warning cleared: orders left unpaid \(0 of 3\)/.test(n.title) && !n.read), JSON.stringify(page.map((n) => n.title)));
+  assert.equal(await count(), 0);
+  const again = (await notifications(req({ headers: buyer.headers }), ctx)).jsonBody.notifications;
+  assert.equal(again.filter((n) => /^Warning cleared/.test(n.title)).length, 1, 'said once');
+  const centre = await import(new URL('action-centre-routes.js', fns));
+  const history = (await centre.opsUserHistoryRoute(req({ headers: auth, params: { id: buyer.id } }), ctx)).jsonBody;
+  assert.equal(history.summary.warningsSent, 1, 'taking one back is not another warning');
+  assert.equal(history.events.find((event) => /Warning cleared/.test(event.text)).tone, 'good');
+});
+
 await check('accepted waitlist spots left unpaid warn the buyer at the limit', async () => {
   const repository = await getRepository();
   const late = await newBuyer('Waitlist No Show');

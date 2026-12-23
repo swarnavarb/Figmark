@@ -427,8 +427,10 @@ async function history(request: HttpRequest, _context: InvocationContext) {
     const raised = dispute.raisedBy === id;
     events.push({ at: dispute.createdAt, kind: 'dispute', text: `${raised ? 'Opened a dispute' : 'Had a dispute opened against them'}: ${dispute.reason.slice(0, 120)} (${statusWords(dispute.status)})`, tone: raised ? undefined : 'bad' });
   }
+  // One taken back or made less is not another warning.
+  const isLifted = (notice: { title: string }) => /^warning (cleared|reduced)/i.test(notice.title);
   for (const notice of notices.filter((n) => n.kind === 'behaviour_warning')) {
-    events.push({ at: notice.createdAt, kind: 'warning', text: `We sent: ${notice.title}`, tone: 'bad' });
+    events.push({ at: notice.createdAt, kind: 'warning', text: `We sent: ${notice.title}`, tone: isLifted(notice) ? 'good' : 'bad' });
   }
   const review = user.behaviour?.review;
   if (review) {
@@ -437,7 +439,7 @@ async function history(request: HttpRequest, _context: InvocationContext) {
   for (const entry of audit.filter((e) => e.target?.id === id)) {
     events.push({ at: entry.at, kind: 'team', text: `Figmark's team: ${entry.action.replace(/\./g, ' ')}${entry.actorEmail ? ` by ${entry.actorEmail}` : ''}` });
   }
-  // Joining comes before anything else, even something in the same millisecond.
+  // Newest first; joining is always the oldest, even in the same instant as something else.
   events.sort((a, b) => b.at.localeCompare(a.at) || Number(a.kind === 'joined') - Number(b.kind === 'joined'));
 
   const counts = user.behaviour?.counts ?? {};
@@ -449,7 +451,7 @@ async function history(request: HttpRequest, _context: InvocationContext) {
       listings: listings.length,
       disputesRaised: disputes.filter((d) => d.raisedBy === id).length,
       disputesAgainst: disputes.filter((d) => d.againstUserId === id).length,
-      warningsSent: notices.filter((n) => n.kind === 'behaviour_warning').length,
+      warningsSent: notices.filter((n) => n.kind === 'behaviour_warning' && !isLifted(n)).length,
       averageRating: reviews.length ? Math.round((reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length) * 10) / 10 : null,
       signs: BEHAVIOUR_KINDS.map((kind) => ({ kind, label: BEHAVIOUR_LABELS[kind].label, count: counts[kind] ?? 0 })),
     },
