@@ -11,7 +11,7 @@
  * "pre-orders" answer different questions, and a single flat chip row that
  * mixes them makes both harder to read.
  */
-import { CATEGORY_SPECS, canonicalCategory } from './category-specs.js';
+import { CATEGORY_SPECS } from './category-specs.js';
 import { clockEndsAt } from './preorder.js';
 import type { PreOrder } from './models.js';
 
@@ -26,14 +26,6 @@ import type { PreOrder } from './models.js';
  */
 export const CATEGORIES: readonly string[] = CATEGORY_SPECS.map((spec) => spec.name);
 export type Category = string;
-
-/**
- * Whether a category name is one this catalog knows: what the create route and
- * the filters check against.
- */
-export function isKnownCategory(name: string | undefined | null): boolean {
-  return canonicalCategory(name) !== undefined;
-}
 
 // The per-category questions live beside the list and are re-exported so every
 // caller that already reaches for `@shared/catalog` finds them there.

@@ -144,6 +144,7 @@ export function WalletStores({ refunds }: { refunds: MyRefund[] }) {
       {rows.length === 0 ? (
         <EmptyState icon="👛" title="Nothing here yet">
           Credit a store keeps or gives you, cashback from loyalty cards and money owed back all show here, store by store.
+          <span className="feed__empty-go"><Link to="/" className="btn btn--sm">Browse the shop</Link></span>
         </EmptyState>
       ) : (
         <div className="wstores">

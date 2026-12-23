@@ -280,7 +280,7 @@
 .opsdash__meter-label { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .opsdash__meter-label--cap { text-transform: capitalize; }
 .opsdash__meter-track { height: 8px; border-radius: var(--r-pill); background: var(--surface-2); overflow: hidden; }
-.opsdash__meter-fill { display: block; height: 100%; min-width: 2px; border-radius: var(--r-pill); background: var(--grad-cool); transition: width var(--dur-2) var(--ease-out); }
+.opsdash__meter-fill { display: block; height: 100%; border-radius: var(--r-pill); background: var(--grad-cool); clip-path: inset(0 calc(100% - var(--w, 0%)) 0 0 round 999px); transition: clip-path var(--dur-2) var(--ease-out); }
 .opsdash__meter--warn .opsdash__meter-fill { background: var(--warn); }
 .opsdash__meter--danger .opsdash__meter-fill { background: var(--danger); }
 .opsdash__meter-value { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }

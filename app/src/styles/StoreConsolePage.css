@@ -1,5 +1,5 @@
 /* Moved from styles.css: rules only this chunk's code can match. */
-.sc-hero__actions .btn--ghost { background: rgba(8, 11, 18, 0.6); backdrop-filter: blur(8px); }
+.sc-hero__actions .btn--ghost { background: rgba(8, 11, 18, 0.6); }
 .sc-hero__text { display: grid; gap: 2px; padding-bottom: 2px; min-width: 0; }
 .sc-tabs__count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border-radius: var(--r-sm); background: var(--warn); color: var(--warn-ink); font-size: var(--t-2xs); font-weight: var(--w-bold); }
 .sc-callout > span:nth-child(2) { flex: 1; }
@@ -77,7 +77,7 @@
 .sc-editor__link { flex: 0 0 auto; padding: 9px var(--s3); border: 1px solid transparent; border-radius: var(--r-md); background: none; color: var(--text-dim); font: inherit; font-size: var(--t-sm); text-align: left; cursor: pointer; white-space: nowrap; }
 .sc-editor__link:hover { color: var(--text); background: var(--surface); }
 .sc-editor__link.is-on { color: var(--text); background: var(--sk-soft); border-color: var(--sk-line); font-weight: var(--w-semi); }
-.sc-savebar { position: sticky; bottom: calc(var(--tabbar-h) + 8px); display: flex; justify-content: space-between; align-items: center; gap: var(--s3); padding: var(--s3) 14px; margin: 0 -6px -6px; border-radius: var(--r-md); background: rgba(15, 20, 32, 0.92); backdrop-filter: blur(10px); border: 1px solid var(--border); }
+.sc-savebar { position: sticky; bottom: calc(var(--tabbar-h) + 8px); display: flex; justify-content: space-between; align-items: center; gap: var(--s3); padding: var(--s3) 14px; margin: 0 -6px -6px; border-radius: var(--r-md); background: rgba(15, 20, 32, 0.92); border: 1px solid var(--border); }
 .sc-people { display: grid; gap: 1px; border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; background: var(--border); }
 .sc-person { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) 14px; background: var(--surface); }
 .sc-person__rights { display: flex; flex-wrap: wrap; gap: var(--s1); }

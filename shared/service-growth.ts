@@ -1,6 +1,6 @@
 import type { StoreKind } from './service-stores.js';
 import {
-  ACTION_XP, MAX_LEVEL, TASK_XP, TIER_FLOORS, TIER_XP, XP, actionXp, dayKey, honourHow, honourTier, levelFor,
+  ACTION_XP, MAX_LEVEL, TASK_XP, TIER_FLOORS, TIER_XP, XP, actionXp, dayKey, honourHow, honourTier, 
   levelWithRecord, monthKey, tierOfLevel, weekKey, xpForLevel, type StickerView, type XpLine,
 } from './quest.js';
 
@@ -456,13 +456,6 @@ function inPeriodOf(kind: Periodic, now: number): (at: string) => boolean {
   return (at) => keyOf(at) === period;
 }
 
-/** The claim key a quest id is collected under now: its id and period. */
-export function serviceClaimKey(id: string, now: number = Date.now()): string | null {
-  const [kind] = id.split(':') as [ServiceQuestKind];
-  if (!['daily', 'weekly', 'monthly', 'milestone', 'starter'].includes(kind)) return null;
-  return `${id}:${periodOf(kind, now)}`;
-}
-
 export function serviceQuests(facts: ServiceFacts, stamps: ServiceStamps, stored: ServiceGrowthState | null | undefined, now: number = Date.now()): ServiceQuestView {
   const claimed = stored?.claimed ?? {};
   const fit = fits(facts.kind);
@@ -556,9 +549,6 @@ export function claimServiceQuests(view: ServiceQuestView, stored: ServiceGrowth
   }
   return { state, gained: { xp: ready.reduce((sum, q) => sum + q.xp, 0), quests: ready.length } };
 }
-
-/** Level from XP alone, for places that only need a number. */
-export const serviceLevelFor = levelFor;
 
 /**
  * How long a store usually takes to answer, in words a customer reads at a

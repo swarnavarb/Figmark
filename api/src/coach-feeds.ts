@@ -16,6 +16,7 @@ import { verifiedChecks, fullyVerified } from '../../shared/verification.js';
 import type { Repository } from './data/repository.js';
 import { loadCards } from './loyalty.js';
 import { shopWaitlist } from './functions/preorder.js';
+import { rupees } from '../../shared/money.js';
 
 /**
  * The coach's later feeds: reviews, disputes, buyer requests, late shipments,
@@ -243,7 +244,7 @@ export async function coachFeeds(input: FeedInput): Promise<Feeds> {
           if (next && next.stamp === stamps + 1) {
             nearReward.push({
               buyerName: nameOf(buyerId), buyerHandle: handleOf(buyerId), cardName: card.name,
-              reward: rewardWords(next.reward, (minor) => `₹${Math.round(minor / 100).toLocaleString('en-IN')}`),
+              reward: rewardWords(next.reward, rupees),
             });
             break;
           }

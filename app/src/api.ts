@@ -93,9 +93,34 @@ import type {
   BuyerReversalDetails, Dispute, DisputeDecision, DisputeSanction, DisputeSide, FeePayment, Forum, ForwarderProfile, Listing, ListingComment, Lot, Message,
   MessageDeal, MessageParty, Order, OrderShipment, PaymentClaim, PaymentMethod, Post, Review, SellerPaymentDetails, SellerProfile, StageEvent,
   StoreManager, RefundLogEntry, RefundOrigin, CreditRecord, DisputeTopic,
-  ArtistJob, ArtistOffering, ArtistProfile, FreightLane, InsurancePlan, OrderAddOn, PortfolioPiece, StoreCore, StoreLink,
+  ArtistJob, ArtistOffering, ArtistProfile, FreightLane, InsurancePlan, OrderAddOn, StoreCore, StoreLink,
   StoreMember, StoreRight, StoreStatus, StoreWarehouse, ServiceFormField,
 } from '@shared/models';
+
+/** Somebody named on a screen, and the page their name opens. */
+
+/** A shop's quests with its level, as the Grow tab and the Quests page show them. */
+export interface ShopQuestBoard {
+  view: GrowthView;
+  level: StoreLevel;
+  handle: string | null;
+  name: string;
+  photoUrl: string | null;
+  levelTag: LevelTag;
+  followers: number;
+}
+export interface PartyRef {
+  name: string;
+  handle: string | null;
+  /** Their level and its title, where the server sends it. */
+  level?: LevelTag;
+}
+
+/** Evidence as the form collects it: a link and a caption. */
+export interface EvidenceDraft {
+  url: string;
+  caption: string;
+}
 
 /**
  * Typed client for the Functions API. Response types come from the shared
@@ -3291,6 +3316,8 @@ export interface QuoteView extends QuoteRow {
 
 export interface RequestView extends RequestRow {
   side: 'store' | 'customer';
+  /** Still to pay, once confirmed part payments are taken off. */
+  left: number;
   payTo: SellerPaymentDetails | null;
   /** Paid cover owed before the parcel is sent, when the store asks for it upfront. */
   coverDue: number;
@@ -3640,7 +3667,7 @@ export const api = {
   /** The same for several photos at once, answered in order: up to ten. */
   photoSalesMany: (photos: { url: string; about?: string; by?: string }[]) =>
     ask<{ answers: PhotoSalesResponse[] }>('/search/photo/sales', { photos }),
-  similar: (id: string) => request<{ listings: FeedListing[] }>(`/listings/${encodeURIComponent(id)}/similar`),
+  similar: (id: string) => request<{ listings: FeedListing[]; shop: { handle: string; name: string } | null }>(`/listings/${encodeURIComponent(id)}/similar`),
   affiliateLink: (listingId: string) =>
     post<{ code: string; path: string }>(`/listings/${encodeURIComponent(listingId)}/affiliate-link`, {}),
   openShortLink: async (code: string) => {
@@ -3681,7 +3708,7 @@ export const api = {
   /** Off sale and out of the shop for good. Orders that name it keep it. */
   removeListing: (id: string) =>
     post<{ expired: boolean; removed: boolean }>(`/listings/${encodeURIComponent(id)}/delete`, { remove: true }),
-  payMore: (body: { orderIds: string[]; amountMinor: number; reference?: string; screenshot?: string }) =>
+  payMore: (body: { orderIds: string[]; amountMinor: number; reference?: string; screenshot?: string; key?: string }) =>
     post<{ allocation: Allocation; method: PaymentMethod; orders: Order[] }>('/me/purchases/pay', body),
   refundCredit: (id: string, body: {
     creditId?: string; reference?: string; screenshotUrl?: string; message?: string; amountMinor?: number;
@@ -3837,7 +3864,7 @@ export const api = {
   updateLotDetails: (id: string, body: Partial<LotDetails>) =>
     post<{ lot: Lot }>(`/lots/${encodeURIComponent(id)}/details`, body),
   /** A link to this order's journey that opens without an account. */
-  trackLink: (orderId: string) => post<{ token: string; path: string }>(`/orders/${encodeURIComponent(orderId)}/track-link`, {}),
+  trackLink: (orderId: string, fresh = false) => post<{ token: string; path: string }>(`/orders/${encodeURIComponent(orderId)}/track-link`, { fresh }),
   publicTracking: (token: string) => request<PublicTracking>(`/track/${encodeURIComponent(token)}`),
   lotContents: (id: string) => request<LotContents>(`/lots/${encodeURIComponent(id)}/contents`),
   assignToLot: (id: string, listingIds: string[], remove = false) =>
@@ -3903,7 +3930,7 @@ export const api = {
     send<QuoteView>(`/service-quotes/${kind}/${encodeURIComponent(ownerId)}/${encodeURIComponent(id)}`),
   actOnQuote: (kind: StoreKind, ownerId: string, id: string, body: {
     action: 'offer' | 'decline' | 'withdraw' | 'accept' | 'reject'; ratePerKgMinor?: number; minChargeKg?: number; volumetricDivisor?: number | null; transitDaysMin?: number; transitDaysMax?: number;
-    batteries?: 'all' | 'in_device' | 'none'; note?: string; expiresAt?: string; warehouses?: StoreWarehouse[];
+    batteries?: 'all' | 'in_device' | 'none'; note?: string; expiresAt?: string; warehouses?: StoreWarehouse[]; seenAt?: string;
   }) => post<QuoteView & { deleted?: boolean }>(`/service-quotes/${kind}/${encodeURIComponent(ownerId)}/${encodeURIComponent(id)}/act`, body),
   /** A forwarder's custom quote for someone they are chatting with: it lands there as a card. */
   sendQuote: (ownerId: string, body: {

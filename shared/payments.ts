@@ -1,6 +1,7 @@
 import type { CreditRecord, Listing, Order, PaymentWay, PreOrder, SellerPaymentDetails } from './models.js';
 import { bookingsClosed } from './preorder.js';
 import { orderTotalMinor } from './service-stores.js';
+import { rupees } from './money.js';
 
 /**
  * Stock, expiry and money-in-instalments, shared by the API and the app.
@@ -213,10 +214,8 @@ export function allocatePayment(
   return { lines, extraMinor: left };
 }
 
-/** Rupees for timeline notes the server writes, matching the app's formatting. */
-export function rupees(minor: number): string {
-  return `₹${Math.round(minor / 100).toLocaleString('en-IN')}`;
-}
+/** Rupees for timeline notes the server writes: money.ts, passed on for those who read it here. */
+export { rupees };
 
 /** The method an order was first paid by. Older orders are read from whether protection was bought. */
 export function methodOf(order: Pick<Order, 'paymentMethod' | 'protection'>): 'direct' | 'protected' {

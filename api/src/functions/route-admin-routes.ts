@@ -7,6 +7,7 @@ import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { cleanCommonSteps, cleanSample, commonSteps, readButtonLibrary, readRouteWords, routeSamples, syncRouteWords } from '../route-library.js';
 import { cached, error, handler, json } from './http.js';
+import { jsonBody as body } from './fields.js';
 
 /**
  * The route library the operators keep for every shop: the sample routes
@@ -15,14 +16,6 @@ import { cached, error, handler, json } from './http.js';
 
 async function operator(request: HttpRequest) {
   return (await getAuthService()).requireCapability(request, ['admin']);
-}
-
-async function body(request: HttpRequest): Promise<unknown> {
-  try {
-    return await request.json();
-  } catch {
-    return undefined;
-  }
 }
 
 /** GET /api/route-words - the short forms, for the app to draw buttons with. */

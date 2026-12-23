@@ -10,7 +10,7 @@ import { advanceDueMinor, hasAdvance, isMultiple } from '@shared/payments';
 import type { Listing } from '@shared/models';
 import { formatMoney, formatDateTime } from '../format';
 import type { PriceChange } from '../api';
-import { Lightbox } from './SocialPost';
+import { Lightbox } from './Lightbox';
 import { FIRST_IN_LINE } from './ui';
 
 /**

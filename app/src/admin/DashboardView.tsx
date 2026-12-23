@@ -166,7 +166,7 @@ function Activity({ activity }: { activity: OverviewActivity | null }) {
           <li key={label} className={index === 3 ? 'opsdash__meter opsdash__meter--split' : 'opsdash__meter'}>
             <span className="opsdash__meter-label">{label}</span>
             <span className="opsdash__meter-track" aria-hidden="true">
-              <span className="opsdash__meter-fill" style={{ width: `${share(value, whole)}%` }} />
+              <span className="opsdash__meter-fill" style={{ ['--w' as string]: `${share(value, whole)}%` }} />
             </span>
             <span className="opsdash__meter-value">
               {big(value)} <span className="faint">{share(value, whole)}%</span>
@@ -214,7 +214,7 @@ function Email({ email }: { email: OpsOverview['email'] }) {
               <li key={provider.name} className={`opsdash__meter${tone}`}>
                 <span className="opsdash__meter-label opsdash__meter-label--cap">{provider.name}</span>
                 <span className="opsdash__meter-track" aria-hidden="true">
-                  <span className="opsdash__meter-fill" style={{ width: `${Math.min(100, used)}%` }} />
+                  <span className="opsdash__meter-fill" style={{ ['--w' as string]: `${Math.min(100, used)}%` }} />
                 </span>
                 <span className="opsdash__meter-value">
                   {provider.exhaustedToday ? 'Used up' : `${count.format(provider.today)} / ${count.format(provider.dailyLimit)}`}

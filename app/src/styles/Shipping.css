@@ -1,0 +1,36 @@
+/* Only components/Shipping.tsx draws these, so they load with it. */
+
+.shipform__labels { display: flex; gap: var(--s2); }
+.shipform__alt { justify-self: start; }
+.shipform__areas { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.shipform__check { display: flex; align-items: center; gap: var(--s2); font-size: var(--t-sm); }
+.shipform__actions { display: flex; justify-content: flex-end; gap: var(--s2); }
+.shipchoice {
+  display: flex; gap: var(--s3); align-items: flex-start; width: 100%; padding: var(--s3); text-align: left;
+  border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface-2); color: inherit; font: inherit; cursor: pointer;
+}
+.shipchoice.is-on { border-color: var(--lime-line); background: linear-gradient(var(--lime-soft), var(--lime-soft)), var(--surface-2); }
+.shipchoice__dot { flex: none; width: 16px; height: 16px; margin-top: 2px; border-radius: 50%; border: 2px solid var(--border-strong); }
+.shipchoice.is-on .shipchoice__dot { border-color: var(--lime); box-shadow: inset 0 0 0 3px var(--surface-2); background: var(--lime); }
+.shipchoice__body { display: grid; gap: 4px; min-width: 0; }
+.shipchoice__label { display: flex; align-items: center; gap: var(--s2); font-weight: var(--w-semi); }
+.shipform { gap: var(--s3); }
+.shipreq { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: var(--s2) var(--s3); border-radius: var(--r-lg); background: var(--warn-soft); color: var(--text); font-size: var(--t-sm); }
+.shipreq > svg { flex: none; margin-top: 2px; color: var(--warn); }
+.shipreq--ok { background: var(--ok-soft, rgba(80, 200, 120, 0.12)); }
+.shipreq--ok > svg { color: var(--ok); }
+.shipreq--no { background: var(--surface-2, rgba(255, 255, 255, 0.05)); color: var(--text-dim); }
+.offeralert { gap: var(--s3); }
+.offeralert__head { display: flex; gap: var(--s3); align-items: flex-start; padding: var(--s3); border-radius: var(--r-lg); background: var(--warn-soft); }
+.offeralert__head p { margin: 0; font-size: var(--t-sm); line-height: 1.45; }
+.offeralert__head b { color: var(--warn); }
+.offeralert__icon { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--warn); color: var(--warn-ink); }
+.offeralert__list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: var(--t-sm); color: var(--text-dim); }
+.offeralert__list li { display: flex; align-items: center; gap: 6px; }
+.offeralert__msg { display: grid; gap: 4px; padding: var(--s3); border-radius: var(--r-lg); border: 1px dashed var(--line); }
+.offeralert__msg small { color: var(--text-dim); font-size: var(--t-xs); }
+.offeralert__msg p { margin: 0; font-size: var(--t-sm); font-style: italic; }
+.offeralert__note { margin: 0; font-size: var(--t-xs); }
+.offeralert__btns { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.offeralert__hint { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: var(--s2) var(--s3); border-radius: var(--r-lg); background: var(--warn-soft); font-size: var(--t-sm); }
+.offeralert__hint > svg { flex: none; margin-top: 2px; color: var(--warn); }

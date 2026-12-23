@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as Reac
 import type { PhotoBox } from '../api';
 import { haptic } from '../haptics';
 import { boxStyle } from './Pieces';
+import '../styles/PhotoMarker.css';
 
 /*
  * The seller's photo of several things, to mark them on: every box can be
@@ -215,6 +216,8 @@ export function PhotoMarker({ photoUrl, things, selected, onSelect, onBox, onAdd
             return (
               <span key={`${thing.key}-${viewIndex}`} style={boxStyle(place)}
                 className={`pcm__box${on ? ' is-on' : ''}${thing.sold ? ' is-sold' : thing.done ? ' is-done' : ''}`}
+                role="button" tabIndex={0} aria-label={`Item ${index + 1}`} aria-pressed={on}
+                onKeyDown={(event) => { if (!adding && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); onSelect(on ? null : thing.key); } }}
                 onPointerDown={editable ? beginEdit('move', thing.key, viewIndex, place) : undefined}
                 onClick={(event) => { event.stopPropagation(); if (!dragged.current && !adding && !on) { haptic('tap'); onSelect(thing.key); } }}>
                 <span className="pcm__n">{index + 1}</span>

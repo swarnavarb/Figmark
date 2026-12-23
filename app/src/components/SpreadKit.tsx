@@ -7,6 +7,7 @@ import { useNow } from '../clock';
 import { useSession } from '../session';
 import { Icon } from './Icon';
 import { useShareSheet, type ShareSpec } from './ShareKit';
+import '../styles/SpreadKit.css';
 
 /*
  * Spread the word, wherever it shows: the post itself, a banner on the shop's

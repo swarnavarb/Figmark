@@ -99,6 +99,7 @@ export function ArrivalPrompt() {
       window.removeEventListener('pointerdown', touch);
       window.removeEventListener('keydown', touch);
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once per account, not per refresh of it
   }, [user?.id]);
 
   if (!queue || queue.length === 0) return null;

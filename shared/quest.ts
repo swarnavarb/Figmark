@@ -1132,7 +1132,6 @@ function tasksFor(context: MeasureContext): TaskView[] {
  */
 export type StickerTier = 0 | 1 | 2 | 3 | 4 | 5;
 export const STICKER_TIER_NAMES = ['Locked', 'Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond'] as const;
-export const HONOUR_TIER_NAMES = STICKER_TIER_NAMES;
 /** The tier a one-step honour reads as once earned. */
 export const SINGLE_STEP_TIER: StickerTier = 5;
 

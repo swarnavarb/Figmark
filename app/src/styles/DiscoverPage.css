@@ -1,7 +1,7 @@
 /* Moved from styles.css: rules only this chunk's code can match. */
 .discitem__photo .ctype {
   position: absolute; top: 8px; left: 8px;
-  background: rgba(8, 11, 18, 0.72); backdrop-filter: blur(6px);
+  background: rgba(8, 11, 18, 0.72);
 }
 
 /* Discover: the public side, ranked. */
@@ -46,8 +46,7 @@
 .dischero__stat strong { font-family: var(--display); }
 .dischero__btn {
   color: var(--text); border-color: var(--border);
-  background: color-mix(in srgb, var(--surface) 70%, transparent);
-  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  background: color-mix(in srgb, var(--surface) 97%, transparent);
 }
 @media (hover: hover) and (pointer: fine) { .dischero__btn:hover:not(.is-on) { border-color: var(--border-strong); } }
 .dischero__btn.is-on { background: var(--chalk); color: var(--ink-black); border-color: transparent; box-shadow: none; }
@@ -79,8 +78,7 @@
 }
 .dischero__kicker {
   font-family: var(--mono); font-size: var(--t-2xs); font-weight: var(--w-semi);
-  letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-dim);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); line-height: 1.35;
 }
 /* A guest's way in: one quiet line, all of it the button. */
 .dischero__guest {
@@ -190,16 +188,15 @@
 }
 .spotcard__left {
   padding: 3px 9px; border-radius: var(--r-pill); background: rgba(4, 6, 12, 0.6);
-  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
   font-size: var(--t-2xs); font-weight: var(--w-bold); color: #fff; white-space: nowrap;
 }
-.spotcard__left.is-soon { background: var(--coral); }
+.spotcard__left.is-soon { background: var(--coral); color: var(--coral-ink); }
 .spotcard__shade { position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, transparent 30%, rgba(4, 6, 12, 0.88) 100%); }
 .spotcard__body { display: grid; gap: 6px; padding: var(--s4); min-width: 0; }
 .spotcard__kind {
   display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
   padding: var(--s1) 10px; border-radius: var(--r-pill);
-  background: rgba(255, 255, 255, 0.16); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  background: rgba(255, 255, 255, 0.16);
   font-size: var(--t-2xs); font-weight: var(--w-bold); letter-spacing: 0.04em;
 }
 .spotcard__title {
@@ -216,7 +213,7 @@
 .spotdeck__dots { display: flex; align-items: center; gap: 2px; }
 /* Each dot is a 24px target around a 6px mark. */
 .spotdeck__dots button {
-  position: relative; width: 20px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer;
+  position: relative; width: 24px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer;
 }
 .spotdeck__dots button::before {
   content: ''; position: absolute; top: 50%; left: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px;
@@ -296,7 +293,7 @@
 .contestcard__art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .contestcard__phase {
   position: absolute; top: 8px; left: 8px; padding: 3px 9px; border-radius: var(--r-pill);
-  background: rgba(0, 0, 0, 0.65); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  background: rgba(0, 0, 0, 0.65);
   font-size: var(--t-2xs); font-weight: var(--w-bold); color: #fff;
 }
 .contestcard__phase--entries { color: var(--lime); }
@@ -377,7 +374,7 @@
 .discitem__cat { font-size: var(--t-xs); font-weight: var(--w-semi); color: var(--text-dim); }
 .discitem__save {
   position: absolute; top: 6px; right: 6px; display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0;
-  border: 0; border-radius: 50%; background: rgba(8, 11, 18, 0.6); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  border: 0; border-radius: 50%; background: rgba(8, 11, 18, 0.6);
   color: #fff; cursor: pointer; transition: transform var(--dur-1) var(--ease-out);
 }
 .discitem__save:active { transform: scale(0.9); }
@@ -417,7 +414,7 @@
 }
 .distopic:hover { border-color: var(--accent-line); background: var(--accent-soft); }
 .distopic--more { background: none; color: var(--text-dim); font: inherit; font-size: var(--t-xs); font-weight: var(--w-semi); cursor: pointer; }
-.livecard__left.is-soon { color: #fff; background: var(--coral); padding: 0 6px; border-radius: var(--r-pill); }
+.livecard__left.is-soon { color: var(--coral-ink); background: var(--coral); padding: 0 6px; border-radius: var(--r-pill); }
 .discend p { margin: 0; }
 
 /* Where a guest's scrolling stops: laid over the last posts, which fade under
@@ -551,3 +548,7 @@ a.discweek__row:active { transform: scale(0.99); }
   /* 16px or iOS zooms the page when the field takes focus. */
   .discsearch__field input { font-size: max(16px, calc(16px * var(--text-scale))); }
 }
+
+/* As tall as the spotlight with its heading and dots. */
+.deckhold { height: 400px; padding: 34px 0 66px; }
+.deckhold .skel { display: block; height: 100%; border-radius: var(--r-xl); }

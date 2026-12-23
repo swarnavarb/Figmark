@@ -10,7 +10,7 @@ import { isOperator } from './auth/mock-provider.js';
 import type { OrderStatus } from '../../shared/enums.js';
 import { orderMoney, rupees } from '../../shared/payments.js';
 import { STORE_KINDS, storeOf } from '../../shared/service-stores.js';
-import { storeKey, type ServiceRequest } from '../../shared/service-work.js';
+import { requestPartsMinor, storeKey, type ServiceRequest } from '../../shared/service-work.js';
 import type { getRepository } from './data/index.js';
 import { mapLimit } from './data/lot-view.js';
 import { notify } from './functions/notify.js';
@@ -166,7 +166,7 @@ export function orderFeeLine(order: Order): FeeLine | null {
 export function requestFeeLine(request: ServiceRequest): FeeLine | null {
   if (!request.feeTerms || !request.payment?.confirmedAt || request.status === 'cancelled' || request.status === 'declined') return null;
   const kg = request.bill?.chargeableKg ?? request.chargeableKg ?? null;
-  const basis = request.payment.amountMinor;
+  const basis = request.payment.amountMinor + requestPartsMinor(request);
   const fee = platformFee(request.feeTerms, { amountMinor: basis, kg });
   if (fee.totalMinor <= 0) return null;
   return {

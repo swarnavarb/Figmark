@@ -147,7 +147,7 @@ async function tagInsights(request: HttpRequest, _context: InvocationContext) {
   const [owner, mine, market, orders, shops] = await Promise.all([
     repository.getUserById(sellerId),
     repository.listListings({ sellerId, includeHidden: true }),
-    repository.listListings({}),
+    repository.listListings({ limit: 2_000 }),
     repository.listOrdersForSeller(sellerId),
     shopIndex(repository),
   ]);

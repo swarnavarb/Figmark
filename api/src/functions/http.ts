@@ -157,6 +157,42 @@ function oversized(request: unknown): HttpResponseInit | null {
 }
 
 /**
+ * The same cap for a body that does not say how long it is (sent in chunks):
+ * read here and counted as it comes, and given up on the moment it is over.
+ * Null when it is too large, else the request to answer, body in hand.
+ */
+async function measured<T>(request: T): Promise<T | null> {
+  const req = request as unknown as { headers?: { get?: (name: string) => string | null }; body?: { getReader?: () => ReadableStreamDefaultReader<Uint8Array> } | null } | undefined;
+  if (typeof req?.headers?.get !== 'function' || req.headers.get('content-length') !== null || typeof req.body?.getReader !== 'function') return request;
+  const chunks: Buffer[] = [];
+  let size = 0;
+  const reader = req.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BODY_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(Buffer.from(value));
+  }
+  const bytes = Buffer.concat(chunks);
+  const read: Record<string, unknown> = {
+    text: async () => bytes.toString('utf8'),
+    json: async () => JSON.parse(bytes.toString('utf8')) as unknown,
+    arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+  };
+  return new Proxy(request as object, {
+    get(target, key) {
+      if (typeof key === 'string' && key in read) return read[key];
+      const value = Reflect.get(target, key, target) as unknown;
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  }) as T;
+}
+
+/**
  * A write sent the way only a cross-site form or a no-CORS request could.
  *
  * Browsers let another page post a form - urlencoded, multipart or plain text
@@ -272,7 +308,9 @@ export function handler<Args extends unknown[]>(
     if (answering.getStore()) return answer(...args);
     const tooMany = readCeiling(args[0]);
     if (tooMany) return tooMany;
-    const response = await answering.run(true, () => answer(...args));
+    const sized = await measured(args[0]);
+    if (sized === null) return error(413, 'body_too_large', 'That is more than Figmark accepts in one go. Send something smaller.');
+    const response = await answering.run(true, () => answer(...([sized, ...args.slice(1)] as unknown as typeof args)));
     return compressed(args[0], response);
   };
 }

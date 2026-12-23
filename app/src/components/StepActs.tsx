@@ -12,13 +12,14 @@ import { sameDoor } from '@shared/shipping';
 import { isStopped, owedMinor } from '@shared/orders';
 import { renderStepText, stepButtonLabel, stepTickKey, ticksOf, type RouteStep, type StepAssignee } from '@shared/routes';
 import { ApiRequestError, api, type OrderState } from '../api';
-import { formatDate, formatMoney } from '../format';
+import { formatDate } from '../format';
 import { ErrorNotice, Modal } from './ui';
 import { useUndo } from './Undo';
 import { haptic } from '../haptics';
 import { playStepMovie, movieKindFor, stepTitle } from './StepMovieHost';
 import { AWB_HINT, DueChip, OwedAlert } from './ShipDialog';
 import '../styles/StepActButtons.css';
+import { HAS_KEYBOARD } from '../keyboard';
 
 /** A button on a rung: the one to press next, one already pressed, or one further on, not open yet. */
 export type StepButtonState = 'done' | 'next' | 'later';
@@ -127,11 +128,6 @@ export function AssigneeTag({ who }: { who: StepAssignee }) {
       {who === 'supplier' ? '🏭 Supplier' : who === 'forwarder' ? '✈️ Forwarder' : '🧑‍🔧 Handler'} can press this too
     </span>
   );
-}
-
-/** Where a Move lot button goes: the lot's Tracking, scrolled to the rung it moves to next. */
-export function lotMoveHref(lotId: string): string {
-  return `/shop?tab=lots&lot=${encodeURIComponent(lotId)}&view=tracking&focus=move`;
 }
 
 /**
@@ -694,7 +690,7 @@ export function useStepActs(
             <label className="field">
               <span>Courier name (required)</span>
               <input value={courier} onChange={(event) => setCourier(event.target.value)} maxLength={80} required aria-required
-                placeholder="Delhivery, Blue Dart, DTDC…" autoFocus />
+                placeholder="Delhivery, Blue Dart, DTDC…" autoFocus={HAS_KEYBOARD} />
             </label>
             <label className="field">
               <span>AWB / tracking number (required)</span>
@@ -794,7 +790,7 @@ export function useStepActs(
             <label className="field">
               <span>Courier name</span>
               <input value={courier} onChange={(event) => setCourier(event.target.value)} maxLength={80}
-                placeholder="DHL, Delhivery, Blue Dart…" autoFocus />
+                placeholder="DHL, Delhivery, Blue Dart…" autoFocus={HAS_KEYBOARD} />
             </label>
             <label className="field">
               <span>AWB / tracking number</span>

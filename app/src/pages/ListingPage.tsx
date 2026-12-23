@@ -1,7 +1,8 @@
+import { HAS_KEYBOARD } from '../keyboard';
 import { CreditChip, ProBadge } from '../components/Billing';
 import { OffersBlock } from '../components/OffersBlock';
 import { viewSourceFor } from '../cameFrom';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiRequestError, api, type ListingDetail, type PreOrderRoster, type WaitlistEntry } from '../api';
@@ -40,7 +41,7 @@ import { ifItFills, priceLine } from '../preorderPrice';
 import { useSession } from '../session';
 import { shopStatusMessage } from '@shared/shop-status';
 import { advanceDueMinor, hasAdvance, isExpired, isMultiple } from '@shared/payments';
-import { EditListingDialog, StockChip } from '../components/Buy';
+import { StockChip } from '../components/MoneyParts';
 import { AffiliateCard, ReferredBy, SimilarItems, prefetchSimilar } from '../components/Affiliate';
 import { ShippingLine } from '../components/Offers';
 import { AFFILIATE_PARAM } from '@shared/affiliate';
@@ -55,12 +56,34 @@ import { openFloatingCalc, useFloatingCalc } from '../components/FloatingCalcFab
 import { sheetTotal } from '@shared/profit';
 import '../styles/ListingPage.css';
 
+/** The shop's own editor: only fetched when the shop opens it. */
+const EditListingDialog = lazy(() => import('../components/Buy').then((module) => ({ default: module.EditListingDialog })));
+
 /** What each verification tier means, in a line. */
 const TIER_NOTES: Record<string, string> = {
   unverified: 'Not verified yet',
   verified: 'ID, phone and bank checked',
   pro: 'Registered business, deposit held',
 };
+
+/** An item that is gone: what is like it, and the shop it came from, instead of a dead end. */
+function MissingItem({ id }: { id: string }) {
+  const [shop, setShop] = useState<{ handle: string; name: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    void api.similar(id).then((found) => live && setShop(found.shop ?? null)).catch(() => undefined);
+    return () => { live = false; };
+  }, [id]);
+  return (
+    <>
+      <PageMissing title="This item is not here">
+        It may have been taken down, or the link is wrong or cut short.
+        {shop && <> <Link className="textlink" to={`/@${shop.handle}`}>See what else {shop.name} has</Link></>}
+      </PageMissing>
+      <div className="page page--under"><SimilarItems listingId={id} /></div>
+    </>
+  );
+}
 
 export function ListingPage() {
   const { id = '' } = useParams();
@@ -180,14 +203,9 @@ export function ListingPage() {
   // The product's owners' reviews, which count toward the mood under the title.
   const [dnaReviews, setDnaReviews] = useState<OwnerReviews | null>(null);
 
-  if (missing) {
-    return (
-      <PageMissing title="This item is not here">
-        It may have been taken down, or the link is wrong or cut short.
-      </PageMissing>
-    );
-  }
   const [floatingOn] = useFloatingCalc();
+
+  if (missing) return <MissingItem id={id} />;
   if (error) return <PageError message={error} />;
   if (!data) return <PageLoading label="Loading the item" shape="listing" />;
 
@@ -988,12 +1006,12 @@ export function ListingPage() {
         document.body,
       )}
       {editing && (
-        <EditListingDialog listing={listing} onClose={() => setEditing(false)}
+        <Suspense fallback={null}><EditListingDialog listing={listing} onClose={() => setEditing(false)}
           onSaved={(saved) => {
             setEditing(false);
             if (!saved) navigate('/shop');
             else setData((prev) => (prev ? { ...prev, listing: { ...prev.listing, ...saved } } : prev));
-          }} />
+          }} /></Suspense>
       )}
       {costing && data.isOwn && (
         <ItemCostDialog listingId={listing.id} title={listing.title} priceMinor={listing.priceMinor} sheet={listing.costSheet}
@@ -1760,7 +1778,7 @@ function OfferDialog({ priceMinor, currency, shop, onClose, onSend }: {
         </p>
         <label className="field">
           <span>Your offer (₹)</span>
-          <input type="number" inputMode="numeric" min="1" value={rupees} autoFocus
+          <input type="number" inputMode="numeric" min="1" value={rupees} autoFocus={HAS_KEYBOARD}
             onChange={(event) => setRupees(event.target.value)} aria-describedby="offer-note" />
         </label>
         <small id="offer-note" className={valid ? 'faint' : 'notice notice--warn'}>

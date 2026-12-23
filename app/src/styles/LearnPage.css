@@ -24,8 +24,14 @@
 .learn__tab.is-on { background: var(--violet-soft); border-color: var(--violet-line); color: var(--text); }
 .learn__icon { font-size: calc(22px * var(--text-scale)); line-height: 1; }
 .learn__label { line-height: 1.2; overflow-wrap: anywhere; }
+/* A phone gives its whole width to the guide: the sections are a row along the top. */
 @media (max-width: 719px) {
-  .learn__bigicon { display: none; }
+  .learn__rail {
+    display: flex; gap: 8px; max-height: none; overflow: auto hidden; z-index: 5;
+    margin: 0 calc(var(--page-pad) * -1) 14px; padding: 8px var(--page-pad); background: var(--bg);
+  }
+  .learn__tab { display: inline-flex; flex: none; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: var(--r-pill); font-size: var(--t-sm); }
+  .learn__icon { font-size: calc(16px * var(--text-scale)); }
 }
 /* On a phone the rail already shows the icon, so the header gives its width to the words. */
 .learn__bigicon {
@@ -44,4 +50,7 @@
   .learn__railhead { display: block; }
   .learn__tab { grid-template-columns: 28px 1fr; justify-items: start; align-items: center; padding: 10px var(--s3); font-size: var(--t-sm); text-align: left; }
   .learn__icon { font-size: var(--t-lg); }
+}
+@media (max-width: 719px) {
+  .learn__bigicon { display: none; }
 }

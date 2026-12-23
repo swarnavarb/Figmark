@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { REVIEWED_EVENT } from '../components/PendingReviewsPrompt';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { StoreKind } from '@shared/service-stores';
-import { PARCEL_AUTO_DELIVER_DAYS, parcelClosesAt, statusLabel } from '@shared/service-work';
+import { PARCEL_AUTO_DELIVER_DAYS, parcelClosesAt, requestPartsMinor, statusLabel } from '@shared/service-work';
 import { ApiRequestError, api, type RequestView, type TeamRow } from '../api';
 import { BackLink } from '../components/ScrollManager';
 import { EmptyState, Icon } from '../components/ui';
@@ -53,7 +53,7 @@ export function ServiceRequestPage() {
   const status = statusLabel(request);
   const arrival = request.billing === 'arrival';
   const payable = arrival ? request.status === 'billed' || view.coverDue > 0 : request.status === 'accepted';
-  const payAmount = arrival && request.status !== 'billed' ? view.coverDue : view.due;
+  const payAmount = arrival && request.status !== 'billed' ? view.coverDue : view.left;
   const isLink = request.origin === 'link';
   const next = nextStep(view);
 
@@ -77,6 +77,10 @@ export function ServiceRequestPage() {
         <div className="srq-head__status"><RequestBadge request={request} /><RequestProgress request={request} /></div>
         <div className="srq-money">
           <span><span className="faint">{priceWord(request) === 'Quote' ? 'Price' : priceWord(request)}</span><b>{formatMoney(view.due)}</b></span>
+          {requestPartsMinor(request) > 0 && <span><span className="faint">Left to pay</span><b>{formatMoney(view.left)}</b></span>}
+          {request.work === 'piece' && request.status === 'accepted' && !request.payment && request.holdUntil && (
+            <span><span className="faint">Reserved until</span><b>{new Date(request.holdUntil).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</b></span>
+          )}
           {request.turnaroundDays && <span><span className="faint">Time</span><b>{request.turnaroundDays} days</b></span>}
           {request.chargeableKg && (!arrival || request.bill) ? <span><span className="faint">Billed weight</span><b>{request.chargeableKg} kg</b></span> : null}
           {request.plan && <span><span className="faint">Cover</span><b>{request.plan.name}</b></span>}
@@ -159,7 +163,7 @@ function nextStep(view: RequestView): { title: string; body?: string } {
       case 'quoted': return { title: made ? 'Your commission is ready to start' : 'Ready to buy', body: `${formatMoney(view.due)}${request.turnaroundDays ? ` · about ${request.turnaroundDays} days to make` : ''}. Accept, then pay the artist direct — every step is tracked here.` };
       case 'accepted': return claimed
         ? { title: 'Payment sent — waiting for the artist to confirm', body: `You said you paid ${formatMoney(request.payment!.amountMinor)}${request.payment!.reference ? ` (ref ${request.payment!.reference})` : ''}.` }
-        : { title: made ? 'Pay to start your commission' : 'Reserved for you — pay to make it yours', body: `Pay ${formatMoney(view.due)} to the details below, attach the screenshot and add where it should be delivered.${made ? '' : ' Nobody else can buy it while you pay.'}` };
+        : { title: made ? 'Pay to start your commission' : 'Reserved for you — pay to make it yours', body: `Pay ${formatMoney(view.left)} to the details below, attach the screenshot and add where it should be delivered.${made ? '' : ' Nobody else can buy it while you pay.'}` };
       case 'paid': return made ? { title: 'Paid — you are in the queue', body: 'The artist starts on it next. You will see each step here.' } : { title: 'Paid — being packed', body: 'The artist packs it and sends you the tracking number.' };
       case 'in_progress': return { title: 'Being made', body: `The artist is working on it${request.turnaroundDays ? ` — about ${request.turnaroundDays} days in all` : ''}. Questions? Ask them in chat.` };
       // The buttons below say what to tap and when it closes by itself.
@@ -179,7 +183,7 @@ function nextStep(view: RequestView): { title: string; body?: string } {
       case 'arrived': return { title: 'Received in India', body: 'They are weighing it now and will send you the bill with a photo of the scale.' };
       case 'billed': return request.payment && !request.payment.confirmedAt
         ? { title: 'Payment sent — waiting for them to confirm', body: `You said you paid ${formatMoney(request.payment.amountMinor)}${request.payment.reference ? ` (ref ${request.payment.reference})` : ''}.` }
-        : { title: `Arrived — pay ${formatMoney(view.due)} to get it delivered`, body: 'Check the weight, the photo and where it is delivered below — change the address now if it needs to go somewhere else. Questions? Ask in their channel before paying.' };
+        : { title: `Arrived — pay ${formatMoney(view.left)} to get it delivered`, body: 'Check the weight, the photo and where it is delivered below — change the address now if it needs to go somewhere else. Questions? Ask in their channel before paying.' };
       case 'paid': return { title: 'Paid — delivering soon', body: 'They hand it to a courier next and send you the tracking number.' };
       case 'shipped': {
         const closes = parcelClosesAt(request);

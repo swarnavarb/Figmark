@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { OrderPhoto, PhotoAudience } from '@shared/models';
 import { ApiRequestError, api } from '../api';
 import { shrink } from './PhotoManager';
-import { Lightbox } from './SocialPost';
+import { Lightbox } from './Lightbox';
 import { Icon, useConfirm } from './ui';
 import '../styles/OrderPhotos.css';
 import { renderStepText } from '@shared/routes';

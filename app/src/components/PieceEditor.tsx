@@ -13,6 +13,7 @@ import { AiScan } from './AiScan';
 import { PhotoMarker } from './PhotoMarker';
 import { Select } from './Select';
 import { MIXED } from '@shared/catalog';
+import '../styles/PieceEditor.css';
 
 /*
  * The sell form's answer to a photo of several things.

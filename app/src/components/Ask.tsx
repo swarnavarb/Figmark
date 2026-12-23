@@ -1,3 +1,4 @@
+import { HAS_KEYBOARD } from '../keyboard';
 import { useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Modal, type ConfirmAsk } from './ui';
@@ -35,7 +36,7 @@ export function confirmAsk(ask: ConfirmAsk): Promise<boolean> {
         {ask.body && <p className="confirm__body">{ask.body}</p>}
         <div className="confirm__actions">
           <button type="button" className="btn btn--ghost" onClick={() => answer(false)}>Cancel</button>
-          <button type="button" className={`btn${ask.danger ? ' btn--danger' : ''}`} autoFocus onClick={() => answer(true)}>
+          <button type="button" className={`btn${ask.danger ? ' btn--danger' : ''}`} autoFocus={HAS_KEYBOARD} onClick={() => answer(true)}>
             {ask.action}
           </button>
         </div>

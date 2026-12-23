@@ -1,3 +1,4 @@
+import { HAS_KEYBOARD } from '../keyboard';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ReviewWords, reviewWordsOk } from '../components/ReviewWords';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -10,7 +11,7 @@ import { DnaAskPopup } from '../components/DnaCheck';
 import { useToast } from '../components/Feedback';
 import { Icon } from '../components/Icon';
 import { ReviewPhotoPicker, ReviewPhotoStrip, keepReviewPhotos } from '../components/ReviewPhotos';
-import { Lightbox } from '../components/SocialPost';
+import { Lightbox } from '../components/Lightbox';
 import { Modal, PageError, useConfirm } from '../components/ui';
 import { TimedPicker } from '../components/TimedPicker';
 import { DEFAULT_TIMED_DAYS, timeLeft } from '@shared/timed';
@@ -312,7 +313,7 @@ function RenameDna({ view, onChanged }: { view: DnaView; onChanged: () => Promis
       {open && (
         <Modal title="Rename this product" onClose={() => setOpen(false)}>
           <form className="dnap__renameform" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-            <input value={name} maxLength={90} autoFocus aria-label="Product name" onChange={(event) => setName(event.target.value)} />
+            <input value={name} maxLength={90} autoFocus={HAS_KEYBOARD} aria-label="Product name" onChange={(event) => setName(event.target.value)} />
             <p className="dnap__renamenote">Every shop's listing on it shows this name. Its old name still finds it.</p>
             <div className="dnap__renameactions">
               <button type="button" className="btn btn--quiet" onClick={() => setOpen(false)}>Cancel</button>
@@ -439,7 +440,7 @@ function WantSheet({ view, onClose, onDone }: { view: DnaView; onClose: () => vo
       {budgeting ? (
         <label className="dnap__sheetfield">
           <span className="dnap__sheetlabel">Budget</span>
-          <input className="dnap__sheetinput" value={budget} inputMode="decimal" autoFocus
+          <input className="dnap__sheetinput" value={budget} inputMode="decimal" autoFocus={HAS_KEYBOARD}
             placeholder={view.price ? `Shops ask around ${formatMoney(view.price.typicalMinor, view.price.currency)}` : 'What you would pay'}
             onChange={(event) => setBudget(event.target.value.replace(/[^\d.,]/g, ''))} />
         </label>

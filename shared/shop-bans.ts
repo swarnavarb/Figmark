@@ -49,5 +49,4 @@ export function isFullBan(scopes: readonly BanScope[]): boolean {
 
 /** What the person kept out is told: plain, and nothing about why. */
 export const BANNED_FROM_BUYING = 'This shop is not taking orders from you.';
-export const BANNED_FROM_MESSAGING = 'This shop is not taking messages from you.';
 export const BANNED_FROM_COMMENTING = 'This shop is not taking comments from you.';

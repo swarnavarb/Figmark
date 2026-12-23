@@ -1,0 +1,38 @@
+/* Only components/SocialChrome.tsx draws these, so they load with it. */
+
+
+.soctab {
+  position: relative; flex: 0 0 auto;
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 9px 15px; border: 1px solid var(--sx-glass-line); border-radius: var(--r-pill);
+  background: var(--sx-glass); color: #fff;
+  font-weight: 700; font-size: var(--t-sm); cursor: pointer;
+  transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease), transform var(--dur-1) var(--ease);
+}
+.soctab:hover { background: rgba(255, 255, 255, 0.26); }
+.soctab:active { transform: scale(0.96); }
+.soctab.is-on { background: #fff; border-color: #fff; color: var(--sx-ink); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18); }
+.soctab.is-on svg { color: var(--sx-blaze); }
+.soctab__badge {
+  position: absolute; top: -5px; right: -3px;
+  box-shadow: 0 0 0 2px rgba(255, 46, 126, 0.9);
+  min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--r-pill);
+  background: var(--sx-volt); color: var(--sx-ink);
+  font-size: var(--t-2xs); font-weight: 800; line-height: 18px; text-align: center;
+}
+.soctab--sm { padding: 6px 11px; font-size: var(--t-xs); gap: 5px; }
+@media (max-width: 520px) {
+  .soctab--sm:not(.is-on) > span:not(.soctab__badge) { display: none; }
+  .soctab--sm:not(.is-on) { padding: 7px 10px; }
+}
+.soctop__tabs .soctab {
+  justify-content: center;
+  padding: 8px 2px; border-radius: var(--r-pill); font-size: var(--t-xs); letter-spacing: 0.01em;
+}
+.soctop__tabs .soctab > svg { display: none; }
+.soctop__tabs .soctab > span:not(.soctab__badge) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (min-width: 720px) {
+  .soctop__tabs .soctab { gap: 7px; font-size: var(--t-sm); padding: 10px var(--s2); }
+  .soctop__tabs .soctab > svg { display: block; }
+}
+.soccompact .soctab__badge { min-width: 16px; height: 16px; line-height: 16px; font-size: var(--t-2xs); }

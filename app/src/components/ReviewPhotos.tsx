@@ -3,7 +3,8 @@ import { REVIEW_PHOTO_MAX } from '@shared/models';
 import { ApiRequestError, api } from '../api';
 import { Icon } from './Icon';
 import { shrink } from './PhotoManager';
-import { Lightbox } from './SocialPost';
+import { Lightbox } from './Lightbox';
+import '../styles/ReviewPhotos.css';
 
 /** Photos a saved review now holds: never discarded when their form closes. */
 const kept = new Set<string>();
@@ -41,7 +42,8 @@ export function ReviewPhotoPicker({ value, onChange, disabled = false }: {
 
   useEffect(() => {
     alive.current = true;
-    const unsent = () => [...fresh.current].filter((url) => !kept.has(url));
+    const mine = fresh.current;
+    const unsent = () => [...mine].filter((url) => !kept.has(url));
     // Not when the page is only being kept for "back": it comes back with the form as it was.
     const leave = (event: PageTransitionEvent) => { if (!event.persisted) for (const url of unsent()) void api.discardPhoto(url, true); };
     window.addEventListener('pagehide', leave);
@@ -49,7 +51,7 @@ export function ReviewPhotoPicker({ value, onChange, disabled = false }: {
       alive.current = false;
       window.removeEventListener('pagehide', leave);
       for (const url of unsent()) void api.discardPhoto(url);
-      fresh.current.clear();
+      mine.clear();
     };
   }, []);
 

@@ -19,6 +19,7 @@ import { CalcIcon } from '../components/CalcIcon';
 import { tagPath } from '../components/ShopCards';
 import { PlacesBreakdown } from '../components/Shipping';
 import type { PlacesView } from '../api';
+import '../styles/InsightsPanel.css';
 
 
 /**
@@ -561,7 +562,7 @@ function Bar({ label, value, max, tone }: { label: string; value: number; max: n
   return (
     <div className="insbar">
       <span>{label}</span>
-      <span className="insbar__track"><span className={`insbar__fill insbar__fill--${tone}`} style={{ width: `${width}%` }} /></span>
+      <span className="insbar__track"><span className={`insbar__fill insbar__fill--${tone}`} style={{ ['--w' as string]: `${width}%` }} /></span>
       <b>{value}</b>
     </div>
   );
@@ -760,8 +761,8 @@ function Trending({ data }: { data: InterestResponse }) {
             <div key={row.category} className="inscatrow">
               <span className="inscatrow__name">{row.category}</span>
               <span className="inscatrow__bars">
-                <span className="insbar__track"><span className="insbar__fill insbar__fill--violet" style={{ width: `${Math.round((row.before / peakCategory) * 100)}%` }} /></span>
-                <span className="insbar__track"><span className="insbar__fill insbar__fill--ok" style={{ width: `${Math.round((row.score / peakCategory) * 100)}%` }} /></span>
+                <span className="insbar__track"><span className="insbar__fill insbar__fill--violet" style={{ ['--w' as string]: `${Math.round((row.before / peakCategory) * 100)}%` }} /></span>
+                <span className="insbar__track"><span className="insbar__fill insbar__fill--ok" style={{ ['--w' as string]: `${Math.round((row.score / peakCategory) * 100)}%` }} /></span>
               </span>
               <Delta now={row.score} before={row.before} />
             </div>
@@ -1191,7 +1192,7 @@ function Lots({ data }: { data: InsightsResponse | null }) {
                 <span className="badge">{row.progress}%</span>
               </div>
               <span className="faint">{PHASE_LABELS[row.phase]}</span>
-              <span className="ins__track"><span className="ins__fill" style={{ width: `${row.progress}%` }} /></span>
+              <span className="ins__track"><span className="ins__fill" style={{ ['--w' as string]: `${row.progress}%` }} /></span>
               <div className="ins__meta">
                 <span>{formatMoney(row.valueMinor)}</span>
                 <span className="faint">
@@ -1228,7 +1229,7 @@ function Lots({ data }: { data: InsightsResponse | null }) {
                     {row.filled ? 'Filled' : row.closedShort ? 'Closed short' : `${percent}%`}
                   </span>
                 </div>
-                <span className="ins__track"><span className="ins__fill" style={{ width: `${percent}%` }} /></span>
+                <span className="ins__track"><span className="ins__fill" style={{ ['--w' as string]: `${percent}%` }} /></span>
                 <span className="faint">
                   {row.booked} paid of {row.threshold} needed{row.waitlist > 0 && ` · ${row.waitlist} on the waitlist`}
                 </span>

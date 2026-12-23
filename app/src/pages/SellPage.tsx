@@ -24,12 +24,13 @@ import {
 import { CategoryFields } from '../components/CategoryFields';
 import { ApiRequestError, api, type DraftCard, type PhotoDraft } from '../api';
 import { ErrorNotice, Icon, Modal, Thumb, leadPhoto } from '../components/ui';
-import { formatDate, formatMoney } from '../format';
+import { formatMoney } from '../format';
 import { useSession } from '../session';
 import { useShopDays } from '../components/StepDays';
 import {
-  AdvanceStrip, DealClock, EtaFields, TermsFields, type TermsDraft, etaOf, shippingMinorOf, termsBody, termsDraft, termsFromTemplate, termsProblem, thenPriceProblem,
+  DealClock, EtaFields, TermsFields, type TermsDraft, etaOf, shippingMinorOf, termsBody, termsDraft, termsFromTemplate, termsProblem, thenPriceProblem,
 } from '../components/Buy';
+import { AdvanceStrip } from '../components/MoneyParts';
 import { NOT_ON_PRE_ORDER, PRE_ORDER_REFUSES, shippingOfferClash } from '@shared/offers';
 import { monthIso, releaseProblem } from '@shared/preorder';
 import { etaLabel } from '@shared/delivery-eta';
@@ -513,6 +514,7 @@ function SellForm({ serverDraft, draftMissing }: {
     if (autoRef.current.full && !autoRef.current.id) return;
     const timer = window.setTimeout(autoSaveNow, 2500);
     return () => window.clearTimeout(timer);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a draft coming back from the shop is not an edit
   }, [autoSaveNow, title, description, category, attributes, price, costSheet, terms, shareToChannel, shareToFeed,
     preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, allowMultiple, waitlistPayHours, slipRefund, release, released, tags, calc, templateId, photos, preLot, shape, group]);
 
@@ -568,6 +570,7 @@ function SellForm({ serverDraft, draftMissing }: {
     return () => { cancelled = true; };
     // Once (and once more if selling opens up): re-applying on every render
     // would undo edits as they were typed.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
   }, [canSell]);
 
   /**

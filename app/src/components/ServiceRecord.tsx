@@ -15,6 +15,7 @@ function gradeFor(average: number | null): string {
 }
 import { Modal } from './ui';
 import { StarRow } from './ListingBlocks';
+import '../styles/ServiceRecord.css';
 
 /**
  * A forwarder's or studio's record, the way a shop's is shown: one rating,

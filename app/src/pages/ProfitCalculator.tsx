@@ -105,6 +105,7 @@ export function ProfitCalculator({ store }: { store: StoreAccess }) {
       })
       .catch((err: unknown) => setError(err instanceof ApiRequestError ? err.message : 'Could not load your calculators.'));
     void api.savedCalcs(store.ownerId).then((result) => setCalcs(result.calcs)).catch(() => setCalcs([]));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the link it was opened by is read once per shop
   }, [shop, store.ownerId]);
 
   useEffect(() => {

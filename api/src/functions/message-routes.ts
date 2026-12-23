@@ -103,7 +103,8 @@ async function defaultVoice(
   repository: Repo,
 ): Promise<MessageParty> {
   const byHandle = new Map(mine.map((party) => [party.handle, party]));
-  const messages = await repository.listMessagesForHandles([...byHandle.keys()]);
+  // Each voice's own conversation with them, however long ago it was.
+  const messages = (await Promise.all(mine.map((party) => repository.listMessages(threadIdFor(party.handle, them), 1)))).flat();
 
   let latest: { at: string; us: MessageParty } | null = null;
   for (const message of messages) {
@@ -171,6 +172,24 @@ async function partyFor(username: string, repository: Repo): Promise<MessagePart
 }
 
 /**
+ * Every message on these handles, newest first, read a page at a time: a busy
+ * week must not push an older conversation out of the inbox. Capped far above
+ * any real inbox, so one account cannot make this read without end.
+ */
+async function everyMessage(repository: Repo, handles: string[]): Promise<Message[]> {
+  const page = 500;
+  const found = new Map<string, Message>();
+  let before: string | undefined;
+  for (let turn = 0; turn < 20; turn += 1) {
+    const rows = await repository.listMessagesForHandles(handles, page, before);
+    for (const row of rows) found.set(row.id, row);
+    if (rows.length < page) break;
+    before = rows.at(-1)!.createdAt;
+  }
+  return [...found.values()];
+}
+
+/**
  * GET /api/messages - the inbox.
  *
  * One row per thread, newest first, across every handle this account speaks as -
@@ -185,7 +204,7 @@ async function inbox(request: HttpRequest, _context: InvocationContext) {
   const mine = await handlesFor(user.id, repository);
   const byHandle = new Map(mine.map((party) => [party.handle, party]));
   const [messages, me] = await Promise.all([
-    repository.listMessagesForHandles([...byHandle.keys()]),
+    everyMessage(repository, [...byHandle.keys()]),
     repository.getUserById(user.id),
   ]);
   const blocked = new Set(me?.messageBlocks ?? []);
@@ -378,7 +397,7 @@ const THREAD_PAGE = 60;
  * Checked by account, both ways round. Blocking somebody also stops you
  * writing to them - a conversation where only one side can speak is not one.
  */
-async function blockedBetween(fromUserId: string, to: MessageParty, repository: Repo): Promise<'you' | 'you_banned' | 'them' | null> {
+async function blockedBetween(fromUserId: string, to: Pick<MessageParty, 'userId'>, repository: Repo): Promise<'you' | 'you_banned' | 'them' | null> {
   const [sender, recipient] = await Promise.all([repository.getUserById(fromUserId), repository.getUserById(to.userId)]);
   if ((sender?.messageBlocks ?? []).includes(to.userId)) return 'you';
   if ((recipient?.messageBlocks ?? []).includes(fromUserId)) return 'them';
@@ -386,6 +405,11 @@ async function blockedBetween(fromUserId: string, to: MessageParty, repository: 
   if (isBanned(sender, to.userId, 'message')) return 'you_banned';
   if (isBanned(recipient, fromUserId, 'message')) return 'them';
   return null;
+}
+
+/** Whether either of two accounts has shut the other out of messaging. */
+export async function messagesBlocked(fromUserId: string, toUserId: string, repository: Repo): Promise<boolean> {
+  return (await blockedBetween(fromUserId, { userId: toUserId }, repository)) !== null;
 }
 
 /**

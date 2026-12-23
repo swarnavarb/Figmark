@@ -1,3 +1,4 @@
+import { HAS_KEYBOARD } from '../keyboard';
 import { Fragment, useState, type ReactNode } from 'react';
 import { isLotEvent, kindOf, settledHistory } from '@shared/fulfilment';
 import { rangeForStep, type StepDayRanges } from '@shared/step-days';
@@ -370,7 +371,7 @@ export function Ladder({
                   <textarea
                     value={draft}
                     rows={2}
-                    autoFocus
+                    autoFocus={HAS_KEYBOARD}
                     aria-label={`Note at ${step.name}`}
                     placeholder="Still waiting on the airline — booked for Thursday."
                     onChange={(event) => setDraft(event.target.value)}

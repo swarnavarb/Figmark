@@ -211,7 +211,7 @@ export function doorToDoor(timings: Timings): number | null {
  * at zero until the final parcel goes out. The weights are AxisTwelve's, and
  * they are judgement rather than arithmetic: the long wait is the water.
  *
- * Distinct from `progressOf` in fulfilment, which reads the order's stage
+ * Distinct from `furthestStage` in fulfilment, which reads the order's stage
  * history. That answers "how far along the timeline is this buyer's order";
  * this answers "how much of the physical work is done", and the two genuinely
  * differ - a lot can be at `india_received` as a stage while two thirds of the
