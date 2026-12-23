@@ -17,6 +17,7 @@ import { notify, orderNames } from './notify.js';
 import { holdsPlace, preOrderMoneyMoved, reconcilePreOrder, roundRows } from './preorder.js';
 import { storeCreditLeft } from '../../../shared/play.js';
 import { refreshLoyaltyOff } from '../loyalty.js';
+import { DEAL_EDITED_REFUSAL, dealMovedOn } from '../../../shared/deals.js';
 import {
   blockedByHold, freeUnits, HOLD_MESSAGE, HOLD_MINUTES, holdsStock, LAPSE_WINDOW_HOURS, MAX_LAPSES, MAX_LIVE_HOLDS, pruneHolds,
 } from '../../../shared/stock-holds.js';
@@ -85,6 +86,8 @@ export function unavailableReason(listing: Listing | null, order: Order, options
   const heldForThem = Boolean(options.accepted && listing.preOrder && (listing.status === 'active' || listing.status === 'sold_out'));
   if (!heldForThem && (listing.status !== 'active' || isExpired(listing))) return 'This item is no longer for sale.';
   if (listing.privateFor && listing.privateFor !== order.buyerId) return 'This item is no longer for sale.';
+  // Opened on the deal as it was: the buyer agrees to the new one before paying for it.
+  if (dealMovedOn(listing, order)) return DEAL_EDITED_REFUSAL;
   if (listing.feeHold) return 'This shop is not taking orders right now.';
   if (firstDibsFor(listing, order.buyerId) === 'waiting') {
     if (listing.firstDibs?.line) return 'The first person in line has first pick for a little while. If they pass, it opens to everybody.';
@@ -718,9 +721,8 @@ export type HoldResult = { until: string | null } | Refusal;
  */
 export async function holdStock(repository: Repo, order: Order): Promise<HoldResult> {
   if (order.placedAt !== null) return { until: null };
-  if (holdsStock(order)) return { until: order.stockHold!.until };
-
   let fetched = await repository.getListing(order.listingId);
+  if (holdsStock(order) && !(fetched && dealMovedOn(fetched, order))) return { until: order.stockHold!.until };
   if (fetched?.preOrder) fetched = (await reconcilePreOrder(repository, fetched)).listing;
   const accepted = Boolean(await acceptedPlace(repository, fetched, order.buyerId));
   const unavailable = unavailableReason(fetched, order, { accepted });
@@ -787,6 +789,21 @@ export async function holdStock(repository: Repo, order: Order): Promise<HoldRes
   order.updatedAt = new Date().toISOString();
   await repository.updateOrder(order);
   return { until };
+}
+
+/**
+ * The buyer's checkouts of a private deal the shop just edited: nothing is set
+ * aside for them any more, and it does not count as one they let run out. The
+ * checkout itself is refused by `dealMovedOn` whether or not this gets through.
+ */
+export async function freeDealCheckouts(repository: Repo, listing: Listing): Promise<void> {
+  if (!listing.privateFor) return;
+  const open = (await repository.listOrdersForBuyer(listing.privateFor))
+    .filter((order) => order.listingId === listing.id && order.placedAt === null && order.stockHold);
+  for (const order of open) {
+    order.stockHold = null;
+    await repository.updateOrder(order).catch(() => null);
+  }
 }
 
 /** Give back what this checkout set aside: it was deleted, or its buyer gave up. */

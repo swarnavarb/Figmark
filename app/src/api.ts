@@ -1150,6 +1150,8 @@ export interface Checkout {
   holdUntil?: string | null;
   /** Somebody else is paying for it right now: when their hold ends, if they do not pay. */
   heldUntil?: string | null;
+  /** Set on a private deal: when the shop last edited it, and whether that was after this checkout opened. */
+  deal?: { editedAt: string | null; edited: boolean } | null;
   /** Accepted off a pre-order's waitlist: the deadline to pay for the spots held for them. */
   acceptedPayBy?: string | null;
   /** When that time to pay began. */
@@ -3702,7 +3704,9 @@ export const api = {
   like: (id: string) => post<{ liked: boolean }>(`/listings/${encodeURIComponent(id)}/like`),
   /** `quantityWas` is the stock the form showed: the server applies the difference, not the number. */
   editListing: (id: string, body: Partial<NewListing> & { quantityWas?: number }) =>
-    post<{ listing: Listing }>(`/listings/${encodeURIComponent(id)}/edit`, body),
+    post<{ listing: Listing; /** On a private deal: whether its buyer was told in the chat. */ buyerTold?: boolean }>(`/listings/${encodeURIComponent(id)}/edit`, body),
+  /** When a private deal was last edited, for its buyer's open page to ask. */
+  dealStamp: (id: string) => request<{ editedAt: string | null }>(`/listings/${encodeURIComponent(id)}/deal`),
   expireListing: (id: string) =>
     post<{ expired: boolean }>(`/listings/${encodeURIComponent(id)}/delete`),
   /** Off sale and out of the shop for good. Orders that name it keep it. */

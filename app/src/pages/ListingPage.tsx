@@ -6,6 +6,7 @@ import { viewSourceFor } from '../cameFrom';
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { onDealChanged } from '../live';
 import { ApiRequestError, api, type ListingDetail, type PreOrderRoster, type WaitlistEntry } from '../api';
 import { Avatar, Icon, Modal, PersonLink, Thumb, useConfirm, PageError, PageMissing } from '../components/ui';
 import { useToast } from '../components/Feedback';
@@ -156,6 +157,7 @@ export function ListingPage() {
     setMissing(false);
     setAction(null);
     setQuantity(1);
+    setDealEdited(false);
     // The shelf under the item is asked for at the same time, not after.
     if (id) void prefetchSimilar(id).catch(() => undefined);
     void api
@@ -171,6 +173,22 @@ export function ListingPage() {
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- where they came from is read once, as the item opens
   }, [id, ref]);
+
+  // A private deal its buyer has open: when the shop edits it, the page becomes
+  // the new deal and says so, rather than selling the old one until a reload.
+  const [dealEdited, setDealEdited] = useState(false);
+  const dealFor = data && !data.isOwn && data.listing.privateFor && data.listing.privateFor === user?.id ? data.listing.id : null;
+  const dealStamp = data?.listing.dealEditedAt ?? null;
+  useEffect(() => {
+    if (!dealFor) return undefined;
+    return onDealChanged(dealFor, async () => {
+      if ((await api.dealStamp(dealFor)).editedAt === dealStamp) return;
+      setData(await api.listing(dealFor));
+      setQuantity(1);
+      setAction(null);
+      setDealEdited(true);
+    });
+  }, [dealFor, dealStamp]);
 
   // Remembered on this device for the Shop tab's "Recently viewed" - never somebody else's private deal.
   useEffect(() => {
@@ -453,7 +471,7 @@ export function ListingPage() {
         <div className="buybox__acts buybox__acts--own">
           <button className="btn buybox__buy" onClick={() => setEditing(true)}>
             {/* A pre-order comes back by reopening its bookings, in its panel below, not by this edit. */}
-            {isExpired(listing) && !listing.preOrder ? 'Make available again' : 'Edit, quantity or delete'}
+            {listing.privateFor && listing.status === 'active' ? (isExpired(listing) ? 'Edit and reopen the deal' : 'Edit the deal') : isExpired(listing) && !listing.preOrder ? 'Make available again' : 'Edit, quantity or delete'}
           </button>
           {byPiece && photos[0] && (
             <button type="button" className="btn btn--ghost buybox__see" onClick={openBoard}>
@@ -768,6 +786,11 @@ export function ListingPage() {
                   </div>
                 ))}
               </dl>
+            )}
+            {dealEdited && (
+              <p className="notice notice--warn" role="status">
+                <b>✏️ The shop just edited this deal.</b> This is the new one, and its timer has started again.
+              </p>
             )}
             {listing.privateFor && (
               <div className="lp__private">

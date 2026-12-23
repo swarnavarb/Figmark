@@ -23,6 +23,50 @@ export function dealEndsAt(asked: string | null | undefined, now = Date.now()): 
   return new Date(clamped).toISOString();
 }
 
+interface Clocked {
+  createdAt: string;
+  expiresAt?: string | null;
+  dealMinutes?: number | null;
+}
+
+/** How long a deal was opened for, in minutes: what "start the timer again" gives it. */
+export function dealLength(deal: Clocked): number {
+  const span = deal.dealMinutes ?? (deal.expiresAt ? (Date.parse(deal.expiresAt) - Date.parse(deal.createdAt)) / 60_000 : Number.NaN);
+  if (!Number.isFinite(span)) return DEAL_DEFAULT_HOURS * 60;
+  return Math.round(Math.min(DEAL_MAX_HOURS * 60, Math.max(DEAL_MIN_MINUTES, span)));
+}
+
+/**
+ * The clock of a deal the shop just edited: always a full one, from now. As
+ * long as the shop asked for, or as long as it was first opened for when it
+ * asked for nothing new - the end it already had, sent back, is not new.
+ */
+export function restartedClock(deal: Clocked, asked: string | null | undefined, now = Date.now()): { expiresAt: string; dealMinutes: number } {
+  const at = asked ? Date.parse(asked) : Number.NaN;
+  const picked = !Number.isNaN(at) && at > now && asked !== deal.expiresAt;
+  const expiresAt = dealEndsAt(picked ? asked : new Date(now + dealLength(deal) * 60_000).toISOString(), now);
+  return { expiresAt, dealMinutes: Math.round((Date.parse(expiresAt) - now) / 60_000) };
+}
+
+/** Said to a buyer whose checkout was opened before the shop edited the deal. */
+export const DEAL_EDITED_REFUSAL = 'The shop edited this deal. Open it and start again from the new one.';
+
+/** Whether a checkout was opened on a private deal as it was before the shop edited it. */
+export function dealMovedOn(
+  listing: { privateFor?: string | null; dealEditedAt?: string | null },
+  order: { dealEditedAt?: string | null },
+): boolean {
+  return Boolean(listing.privateFor) && (listing.dealEditedAt ?? null) !== (order.dealEditedAt ?? null);
+}
+
+/** "2 hours", "30 minutes", "1 hour 30 minutes". */
+export function dealLengthText(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  const said = [hours ? `${hours} hour${hours === 1 ? '' : 's'}` : '', rest ? `${rest} minute${rest === 1 ? '' : 's'}` : ''];
+  return said.filter(Boolean).join(' ');
+}
+
 /** Where a deal, or an item talked about in a chat, stands right now. */
 export type DealState = 'live' | 'bought' | 'expired' | 'gone';
 
