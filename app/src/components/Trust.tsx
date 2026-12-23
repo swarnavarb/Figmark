@@ -10,8 +10,8 @@ import '../styles/Trust.css';
  * runs it, how a payment is kept safe, and how a seller earned their mark.
  */
 
-/** Where the guide explains the three ways to pay, Buyer Protection among them. */
-export const PROTECTION_HELP = '/learn?tab=buy#buying';
+/** Where the guide explains paying directly and Buyer Protection. */
+export const PROTECTION_HELP = '/learn?tab=buy#protection';
 /** Where a buyer writes to a person. The same address the push service signs with. */
 export const SUPPORT_EMAIL = 'support@figmark.in';
 
