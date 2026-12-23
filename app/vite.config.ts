@@ -4,6 +4,85 @@ import react from '@vitejs/plugin-react';
 import postcss, { type AtRule, type Plugin as PostcssPlugin, type Root, type Rule } from 'postcss';
 import { defineConfig, type Plugin } from 'vite';
 
+/** The pages people arrive on from outside, and the file each is written in. */
+const ARRIVALS: [path: string, module: string][] = [
+  ['^/$', 'FeedPage.tsx'],
+  ['^/discover', 'DiscoverPage.tsx'],
+  ['^/listing/', 'ListingPage.tsx'],
+  ['^/shop$', 'ShopPage.tsx'],
+  ['^/social$', 'SocialPage.tsx'],
+  ['^/order/', 'OrderPage.tsx'],
+  ['^/purchases$', 'PurchasesPage.tsx'],
+  ['^/services', 'ServicesPage.tsx'],
+];
+
+/**
+ * A page's own code is asked for with the app's, not after it.
+ *
+ * Each page is a chunk the app imports once it is running, so on a phone the
+ * page's files were not even requested for the first two seconds. This writes
+ * /boot/pages.js, which knows the files of the pages above and starts fetching
+ * the one being opened straight away, with the answers it opens on; the app's
+ * import and requests then find them there.
+ * A file of its own, as the rest of /boot is, because the CSP refuses inline script.
+ */
+function pagesFirst(): Plugin {
+  return {
+    name: 'figmark-pages-first',
+    enforce: 'post',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler: (html, context) => (context.filename.endsWith('index.html')
+        ? html.replace('<script src="/boot/tone.js"></script>', '<script src="/boot/tone.js"></script>\n    <script src="/boot/pages.js"></script>')
+        : html),
+    },
+    generateBundle(_, bundle) {
+      const chunks = Object.values(bundle).flatMap((item) => (item.type === 'chunk' ? [item] : []));
+      const named = new Map(chunks.map((chunk) => [chunk.fileName, chunk]));
+      const reach = (from: string, seen = new Set<string>()): Set<string> => {
+        if (seen.has(from)) return seen;
+        seen.add(from);
+        for (const next of named.get(from)?.imports ?? []) reach(next, seen);
+        return seen;
+      };
+      const main = chunks.find((chunk) => chunk.isEntry && chunk.name === 'main');
+      const already = main ? reach(main.fileName) : new Set<string>();
+      const pages = ARRIVALS.map(([path, module]) => {
+        const home = chunks.find((chunk) => Object.keys(chunk.modules).some((id) => id.endsWith(`/src/pages/${module}`)));
+        if (!home) this.error(`boot/pages.js: no chunk holds ${module}`);
+        const js = [...reach(home!.fileName)].filter((name) => !already.has(name));
+        const css = js.flatMap((name) => [...(named.get(name)?.viteMetadata?.importedCss ?? [])]);
+        return [path, js, css];
+      });
+      // The wave under Home's header: the largest thing on it, and only named in its styles.
+      const wave = Object.keys(bundle).find((name) => /buy-waves[^/]*\.svg$/.test(name));
+      if (!wave) this.error('boot/pages.js: no buy-waves.svg');
+      const source = `(function () {
+  var pages = ${JSON.stringify(pages)};
+  var add = function (rel, href, as) {
+    var link = document.createElement('link');
+    link.rel = rel; link.href = '/' + href; if (as !== 'image') link.crossOrigin = '';
+    if (as) link.as = as;
+    document.head.appendChild(link);
+  };
+  // The answers the page starts with, asked for now rather than once it runs.
+  add('preload', 'api/bootstrap', 'fetch');
+  if (location.pathname === '/' && !location.search) add('preload', 'api/feed?sort=newest', 'fetch');
+  if (location.pathname === '/') add('preload', '${wave}', 'image');
+  pages.some(function (page) {
+    if (!new RegExp(page[0]).test(location.pathname)) return false;
+    page[1].forEach(function (file) { add('modulepreload', file); });
+    page[2].forEach(function (file) { add('preload', file, 'style'); });
+    return true;
+  });
+})();
+`;
+      this.emitFile({ type: 'asset', fileName: 'boot/pages.js', source });
+    },
+  };
+}
+
 /**
  * The loading screen paints before anything else has arrived.
  *
@@ -135,7 +214,7 @@ const hoverNeedsAPointer: PostcssPlugin = {
 };
 
 export default defineConfig({
-  plugins: [react(), bootFirst()],
+  plugins: [react(), bootFirst(), pagesFirst()],
   css: {
     postcss: { plugins: [motionFollowsChoice, hoverNeedsAPointer] },
   },
@@ -174,6 +253,9 @@ export default defineConfig({
         admin: fileURLToPath(new URL('admin.html', import.meta.url)),
       },
       output: {
+        // Dozens of one-kilobyte files each cost a trip: small ones that are
+        // always wanted together travel together.
+        experimentalMinChunkSize: 4_000,
         // React and the router change far less often than the app: kept in a
         // chunk of their own, a deploy of the app leaves them cached.
         manualChunks(id) {

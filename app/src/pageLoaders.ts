@@ -219,6 +219,9 @@ function warmDiscoverReads(): void {
 /** The six tabs' screens, the places a thumb goes next. */
 const TAB_PAGES: LoaderName[] = ['feed', 'discover', 'shop', 'services', 'social', 'quests'];
 
+/** How long after the page has loaded the other tabs start to be fetched. */
+const WARM_AFTER_MS = 4000;
+
 /**
  * Fetch the tabs' screens once the phone has nothing else to do, so switching
  * tab draws the page rather than its skeleton. Only on a connection the browser
@@ -226,19 +229,24 @@ const TAB_PAGES: LoaderName[] = ['feed', 'discover', 'shop', 'services', 'social
  * on a metered plan may never need, and a tab's code is still fetched the
  * moment a finger lands on it (warmTab).
  */
-export function warmTabsWhenIdle(): void {
+export function warmTabsWhenIdle(signedIn = true): void {
   const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
   if (!connection || connection.saveData || connection.effectiveType !== '4g') return;
   const idle = (run: () => void) =>
     typeof window.requestIdleCallback === 'function' ? window.requestIdleCallback(run, { timeout: 4000 }) : window.setTimeout(run, 1500);
   // One at a time, each in its own quiet moment, so none competes with the page.
-  const queue = [...TAB_PAGES];
+  // Somebody just looking has the shop and Discover; the rest ask them to sign in first.
+  const queue = signedIn ? [...TAB_PAGES] : TAB_PAGES.slice(0, 2);
   const next = () => {
     const name = queue.shift();
     if (!name) return;
     void loaders[name]().catch(() => undefined).finally(() => idle(next));
   };
-  idle(next);
+  // Not before the page they came for has had the line to itself: the browser is
+  // idle while it waits on the network, which is the worst moment to ask for more.
+  const begin = () => window.setTimeout(() => idle(next), WARM_AFTER_MS);
+  if (document.readyState === 'complete') begin();
+  else window.addEventListener('load', begin, { once: true });
 }
 
 /** Fetch a tab's screen the moment a finger lands on it, a beat before the tap completes. */

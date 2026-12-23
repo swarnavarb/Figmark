@@ -386,7 +386,7 @@ export function QuoteCard({ quote, mine }: { quote: MessageQuote; mine: boolean 
     setBusy(true);
     setError(null);
     try {
-      setView(await api.actOnQuote('forwarder', quote.ownerId, quote.quoteId, { action }));
+      setView(await api.actOnQuote('forwarder', quote.ownerId, quote.quoteId, { action, seenAt: view?.quote.offer?.sentAt }));
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'That did not go through.');
     } finally {

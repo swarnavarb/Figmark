@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { ServiceRecordCard } from '../components/ServiceRecord';
 import { SaveStoreButton } from '../components/SaveStore';
 import { Link, useNavigate } from 'react-router-dom';
-import { PIECE_SHELVES, PIECE_STATE_LABELS, fromPriceMinor, type PublicPiece } from '@shared/service-work';
+import { PIECE_SHELVES, PIECE_STATE_LABELS, type PublicPiece } from '@shared/service-work';
 import { ApiRequestError, api, type StorePageView } from '../api';
 import { useSession } from '../session';
 import { BackLink } from '../components/ScrollManager';
@@ -10,7 +10,7 @@ import { ErrorNotice, Icon } from '../components/ui';
 import { Spinner } from '../components/Spinner';
 import { formatMoney } from '../format';
 import { ProBadge, CreditChip } from '../components/Billing';
-import { ArtCanvas, StatusPill, StoreMark, accentStyle, artAspect } from '../components/StoreKit';
+import { ArtCanvas, OfferingRows, StatusPill, StoreMark, accentStyle, artAspect } from '../components/StoreKit';
 import { StandingChips, Stars, StoreChannel, StoreReviews } from '../components/ServiceWorkKit';
 import '../styles/StudioPage.css';
 
@@ -154,21 +154,7 @@ export function StudioPage({ data, following, followers, onFollow, error, onRelo
           {store.offerings.length > 0 && (
             <section id="services" className="atl-sec">
               <div className="atl-sechead"><h2>Services</h2><span className="faint">Send in your own piece to be worked on.</span></div>
-              <div className="sp-rows">
-                {store.offerings.map((offering) => {
-                  const from = fromPriceMinor(offering.priceFromMinor, offering.products);
-                  return (
-                    <Link key={offering.id} to={`/services/artist/${store.slug}/service/${offering.id}`} className="sp-row">
-                      <span className="sp-row__body">
-                        <b>{offering.name}</b>
-                        <span className="faint">{offering.turnaroundDays ? `About ${offering.turnaroundDays} days` : offering.description}</span>
-                      </span>
-                      {from > 0 && <span className="sp-row__price">from <b>{formatMoney(from)}</b></span>}
-                      <Icon name="right" size={14} />
-                    </Link>
-                  );
-                })}
-              </div>
+              <OfferingRows store={store} />
             </section>
           )}
 

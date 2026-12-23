@@ -1,0 +1,49 @@
+/* Only pages/InsightsPanel.tsx draws these, so they load with it. */
+
+.insstage b { font-family: var(--mono); font-size: var(--t-xl); color: #fff; letter-spacing: -0.02em; }
+.insstage small { color: var(--text-dim); font-size: var(--t-xs); }
+.insboxes span {
+  flex: 1 1 0; min-width: 80px; padding: var(--s2) 10px; border-radius: var(--r-md); text-align: center;
+  background: var(--surface-2); color: var(--text-dim); font-size: var(--t-sm);
+}
+.insboxes b { display: block; font-size: var(--t-lg); color: var(--text); }
+.inspeople li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 10px;
+  padding: var(--s2) 10px; border-radius: var(--r-md); background: rgba(8, 11, 18, 0.45); font-size: var(--t-sm);
+}
+.inspeak span {
+  padding: 10px 14px; border-radius: var(--r-md); background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.35); color: var(--text-dim);
+}
+.inspeak b { color: var(--gold-text); margin-left: var(--s1); }
+.inshours__col > span { align-self: end; min-height: 2px; border-radius: 4px 4px 2px 2px; background: linear-gradient(180deg, var(--violet-text), var(--violet)); }
+.inshours__col.is-peak > span { background: linear-gradient(180deg, var(--gold-text), var(--pink-text)); }
+.inshours__col small { font-size: var(--t-2xs); color: var(--text-faint); white-space: nowrap; height: 12px; width: 0; overflow: visible; }
+@media (max-width: 640px) {
+  .inspeople li { grid-template-columns: minmax(0, 1fr) auto; } }
+.inskpi > small:first-child { color: rgba(254, 243, 199, 0.7); font-size: var(--t-xs); }
+.inskpi > b { font-size: var(--t-lg); color: var(--gold-pale); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.insspark__bar.is-now { opacity: 1; }
+.insspark__bar--pink { background: var(--pink-text); }
+.instile {
+  display: grid; gap: var(--s1); align-content: start; min-height: 112px; padding: 14px; border-radius: var(--r-lg);
+  border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit;
+  text-align: left; text-decoration: none; cursor: pointer;
+  transition: transform var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease);
+}
+.instile:hover { transform: translateY(-2px); border-color: var(--border-strong); }
+.instile--hot { background: radial-gradient(120% 120% at 100% 0%, rgba(236, 72, 153, 0.18), transparent 60%), var(--surface); }
+.instile--aqua { background: radial-gradient(120% 120% at 100% 0%, rgba(34, 211, 238, 0.16), transparent 60%), var(--surface); }
+.instile--pink { background: radial-gradient(120% 120% at 100% 0%, rgba(244, 114, 182, 0.16), transparent 60%), var(--surface); }
+.instile--warn { background: radial-gradient(120% 120% at 100% 0%, rgba(251, 191, 36, 0.16), transparent 60%), var(--surface); }
+.instile--violet { background: radial-gradient(120% 120% at 100% 0%, rgba(167, 139, 250, 0.18), transparent 60%), var(--surface); }
+.instile--ok { background: radial-gradient(120% 120% at 100% 0%, rgba(52, 211, 153, 0.16), transparent 60%), var(--surface); }
+.instile--gold {
+  border-color: rgba(251, 191, 36, 0.55);
+  background: radial-gradient(120% 140% at 0% 0%, rgba(245, 158, 11, 0.30), transparent 55%), linear-gradient(160deg, #22160A, var(--surface));
+}
+.insnote a { color: var(--text); font-weight: var(--w-semi); }
+.insnote small { color: var(--text-faint); }
+.insmkt__item b { font-size: var(--t-sm); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.insmkt__item small { color: var(--text-faint); font-size: var(--t-xs); }
+.insmkt__thumb { width: 100%; aspect-ratio: 1; height: auto; border-radius: var(--r-sm); }

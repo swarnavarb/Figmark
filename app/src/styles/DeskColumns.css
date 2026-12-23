@@ -1,0 +1,22 @@
+/* The second column a wide screen has room for, beside Discover and the feed. */
+.deskcols__main { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 14px; }
+.deskside { display: none; }
+@media (min-width: 1100px) {
+  .deskcols:has(.deskside) { display: grid; grid-template-columns: minmax(0, 640px) minmax(0, 320px); gap: 40px; align-items: start; }
+  .deskside {
+    display: grid; gap: 14px; position: sticky; top: calc(var(--nav-h) + 16px);
+    max-height: calc(100vh - var(--nav-h) - 32px); overflow-y: auto; scrollbar-width: thin;
+  }
+}
+.deskside__card { display: grid; gap: 4px; padding: 14px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); }
+.deskside__card h2 { margin: 0 0 6px; font-size: var(--t-sm); }
+.deskside__row { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 0; color: var(--text); text-decoration: none; }
+.deskside__row > span:last-child { display: grid; gap: 2px; min-width: 0; }
+.deskside__row b, .deskside__row small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.deskside__row b { font-size: var(--t-sm); }
+.deskside__row small { color: var(--text-dim); font-size: var(--t-xs); }
+.deskside__all { min-height: 28px; align-content: center; color: var(--accent-text); font-size: var(--t-sm); text-decoration: none; }
+.deskside__topics { display: flex; flex-wrap: wrap; gap: 6px; }
+.deskside__topics a { display: inline-flex; gap: 6px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--r-pill); color: var(--text); font-size: var(--t-xs); text-decoration: none; }
+@media (hover: hover) and (pointer: fine) { .deskside__row:hover b, .deskside__all:hover, .deskside__topics a:hover { text-decoration: underline; } }
+.deskside__face { width: 36px; height: 36px; flex: none; border-radius: 50%; object-fit: cover; }

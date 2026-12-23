@@ -842,7 +842,6 @@ button.statuspill:hover { border-color: var(--border-strong); color: var(--text)
   margin-top: var(--s2); padding: var(--s2) var(--s2) var(--s2) var(--s4);
   border: 1px solid var(--border); border-radius: var(--r-pill);
   background: color-mix(in srgb, var(--surface) 97%, transparent);
-  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
   transition: border-color var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease);
 }
 .sfset__bar.is-dirty { position: sticky; bottom: calc(var(--tabbar-h, 0px) + var(--s2)); border-color: var(--border-strong); box-shadow: 0 10px 30px rgba(0, 0, 0, .28); }

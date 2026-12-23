@@ -9,6 +9,7 @@ import { noteUnpaidHolds } from '../behaviour-watch.js';
 import { freeUnits, heldPieceIds, otherHolds } from '../../../shared/stock-holds.js';
 import { piecesLeft } from '../../../shared/pieces.js';
 import { BANNED_FROM_BUYING, isBanned } from '../../../shared/shop-bans.js';
+import { rupees } from '../../../shared/money.js';
 
 type Repo = Awaited<ReturnType<typeof getRepository>>;
 
@@ -228,11 +229,6 @@ export async function tellPriceDropped(repository: Repo, before: Listing, after:
     /* A missed alert is a pity, not a failure of the edit that caused it. */
     return 0;
   }
-}
-
-/** Whole rupees, the way a notification line reads them. */
-function rupees(minor: number): string {
-  return `₹${Math.round(minor / 100).toLocaleString('en-IN')}`;
 }
 
 /**

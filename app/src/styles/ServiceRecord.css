@@ -1,0 +1,18 @@
+/* Only components/ServiceRecord.tsx draws these, so they load with it. */
+
+.svrec { gap: var(--s3); }
+.svrec__slab { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--s3); align-items: center; width: 100%; padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); color: inherit; text-align: left; cursor: pointer; font: inherit; }
+.svrec__slab:hover { border-color: var(--accent); }
+.svrec__score { display: grid; justify-items: center; gap: 2px; min-width: 56px; }
+.svrec__score b { font-family: var(--ui); font-size: var(--t-xl); font-variant-numeric: tabular-nums; }
+.svrec__mid { display: grid; gap: 2px; min-width: 0; }
+.svrec__mid small { font-size: var(--t-xs); }
+.svrec__trust { display: grid; justify-items: center; line-height: 1.1; padding: var(--s1) var(--s2); border-radius: var(--r-md); background: var(--surface-2, var(--surface)); }
+.svrec__trust b { font-family: var(--ui); font-size: var(--t-lg); font-variant-numeric: tabular-nums; }
+.svrec__trust small { font-size: var(--t-2xs); color: var(--text-faint); }
+.svrec__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: var(--s2); }
+.svrec__stat { display: grid; gap: 2px; padding: var(--s2); border: 1px solid var(--border); border-radius: var(--r-md); }
+.svrec__stat b { font-family: var(--ui); font-size: var(--t-md); font-variant-numeric: tabular-nums; }
+.svrec__stat small { font-size: var(--t-2xs); color: var(--text-faint); }
+.svrec__stat.is-bad b { color: var(--danger-text); }
+.svrec__held { margin: 0; font-size: var(--t-xs); }

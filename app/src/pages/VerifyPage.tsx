@@ -63,7 +63,7 @@ export function VerifyPage() {
     setStatus(next);
     // The session carries the capabilities every screen reads; bring it up to date.
     void refresh();
-  }, [refresh]);
+  }, [refresh, toast]);
 
   if (!user) return null;
   if (error && !status) return <PageError message={error} />;

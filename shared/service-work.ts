@@ -772,6 +772,8 @@ export interface RequestPayment {
   amountMinor: number;
   /** Paid out of store credit the store gave the customer: part of `amountMinor`. */
   creditMinor?: number;
+  /** Which spend of that credit this was, so taking it back leaves other payments alone. */
+  creditSpendId?: string;
   reference: string | null;
   /** A screenshot of the transfer the customer attached, for the store to check against. */
   screenshotUrl?: string | null;
@@ -913,6 +915,10 @@ export interface ServiceRequest {
   assigneeId: string | null;
   assigneeName: string | null;
   payment: RequestPayment | null;
+  /** Part payments the store has confirmed, before the one that completes it. */
+  paidParts?: RequestPayment[];
+  /** A ready artwork is reserved until then; unpaid, it goes back on sale. */
+  holdUntil?: string | null;
   tracking: { courier: string; awb: string; at: string } | null;
   /** The last time the customer was asked whether the dispatched parcel has reached them. */
   receiptAskedAt?: string | null;
@@ -927,7 +933,7 @@ export interface ServiceRequest {
   updatedAt: string;
 }
 
-type ActionInput = Pick<ServiceRequest, 'status' | 'payment' | 'review' | 'customerId' | 'billing' | 'coverDue' | 'coverPayment' | 'plan'> & Partial<Pick<ServiceRequest, 'lotId' | 'lotArrivedAt' | 'customerReview' | 'notReceived' | 'storeDeliveredAt' | 'work' | 'kind'>>;
+type ActionInput = Pick<ServiceRequest, 'status' | 'payment' | 'review' | 'customerId' | 'billing' | 'coverDue' | 'coverPayment' | 'plan'> & Partial<Pick<ServiceRequest, 'lotId' | 'lotArrivedAt' | 'customerReview' | 'notReceived' | 'storeDeliveredAt' | 'work' | 'kind' | 'paidParts'>>;
 
 /** Paid cover the customer pays before sending the parcel, and has not yet. */
 export function coverOwedMinor(request: Pick<ServiceRequest, 'billing' | 'coverDue' | 'coverPayment' | 'plan'>): number {
@@ -941,6 +947,8 @@ export function requestActions(request: ActionInput, side: 'store' | 'customer')
   return (Object.keys(table) as RequestAction[]).filter((action) => {
     const move = table[action]!;
     if (move.by !== side || !move.from.includes(request.status)) return false;
+    // Money has already moved: walking away now is a refund to agree, not a button.
+    if ((request.paidParts?.length ?? 0) > 0 && (action === 'cancel' || action === 'decline' || action === 'quote')) return false;
     const claimed = Boolean(request.payment && !request.payment.confirmedAt);
     if (action === 'pay') return !claimed;
     if (action === 'confirm_payment' || action === 'reject_payment') return claimed;
@@ -996,6 +1004,18 @@ export function requestDueMinor(request: Pick<ServiceRequest, 'quoteMinor' | 'es
   if (request.billing === 'arrival') return request.bill?.totalMinor ?? request.estimateMinor;
   return (request.quoteMinor ?? request.estimateMinor) + (request.quoteMinor === null ? 0 : (request.plan?.premiumMinor ?? 0));
 }
+
+/** What the store has confirmed so far, before the payment that completes it. */
+export const requestPartsMinor = (request: Pick<ServiceRequest, 'paidParts'>): number =>
+  (request.paidParts ?? []).reduce((sum, part) => sum + part.amountMinor, 0);
+
+/** What is still to pay: the price less the parts already confirmed. */
+export const requestLeftMinor = (request: Parameters<typeof requestDueMinor>[0] & Pick<ServiceRequest, 'paidParts'>): number =>
+  Math.max(0, requestDueMinor(request) - requestPartsMinor(request));
+
+/** The least one part payment may be: a fifth of the price, or whatever is left. */
+export const smallestPartMinor = (request: Parameters<typeof requestLeftMinor>[0]): number =>
+  Math.min(requestLeftMinor(request), Math.ceil(requestDueMinor(request) / 5));
 
 /**
  * The bill for a parcel weighed at the destination: the booked rate on the
@@ -1374,6 +1394,9 @@ export const followId = (userId: string) => `follow:${userId}`;
  * Where a portfolio piece stands for a buyer: on sale, held for someone who
  * is paying, gone, made to order, or only there to show the work.
  */
+/** How long a ready artwork is kept for a buyer who has not paid. */
+export const PIECE_HOLD_HOURS = 24;
+
 export type PieceState = 'ready' | 'reserved' | 'sold' | 'on_request' | 'unavailable';
 
 export function pieceState(piece: Pick<PortfolioPiece, 'availability' | 'priceMinor' | 'heldFor' | 'soldAt'>): PieceState {

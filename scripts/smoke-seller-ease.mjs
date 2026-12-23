@@ -216,12 +216,20 @@ await check('the shop reads its own money; anybody else is refused', async () =>
 
 console.log('public tracking');
 
-await check('a tracking token round-trips, and an edited one does not verify', () => {
-  const token = track.trackToken('ord_abc123');
-  assert.equal(track.orderOfTrackToken(token), 'ord_abc123');
-  assert.equal(track.orderOfTrackToken(`${token.slice(0, -1)}x`), null);
-  assert.equal(track.orderOfTrackToken(token.replace(/^[^.]+/, Buffer.from('ord_other').toString('base64url'))), null);
-  assert.equal(track.orderOfTrackToken('garbage'), null);
+await check('a tracking key opens its own order only, until it is replaced or the journey is long over', () => {
+  const order = { id: 'ord_abc123', status: 'shipped', updatedAt: new Date().toISOString(), trackLink: { key: 'k'.repeat(22) } };
+  const { orderId, key } = track.readTrackToken(track.trackToken(order));
+  assert.equal(orderId, 'ord_abc123');
+  assert.ok(track.trackKeyOpens(order, key));
+  assert.ok(!track.trackKeyOpens(order, `${key.slice(0, -1)}x`));
+  assert.ok(!track.trackKeyOpens({ ...order, id: 'ord_other', trackLink: { key: 'z'.repeat(22) } }, key));
+  assert.equal(track.readTrackToken('garbage'), null);
+  const signed = track.readTrackToken(track.trackToken({ id: order.id })).key;
+  assert.ok(track.trackKeyOpens(order, signed), 'a link from before orders had keys still opens');
+  assert.ok(!track.trackKeyOpens({ ...order, trackLink: { key, replaced: true } }, signed), 'until links are turned off');
+  const longAgo = new Date(Date.now() - 61 * 86_400_000).toISOString();
+  assert.ok(!track.trackKeyOpens({ ...order, status: 'delivered', updatedAt: longAgo }, key));
+  assert.ok(track.trackKeyOpens({ ...order, updatedAt: longAgo }, key), 'still on its way: still open');
 });
 
 await check('the shop gets a link for its order, and the page shows the journey with nothing personal', async () => {

@@ -1,3 +1,4 @@
+import { HAS_KEYBOARD } from '../keyboard';
 import { CreditChip } from '../components/Billing';
 import { ReviewWords, reviewWordsOk } from '../components/ReviewWords';
 import { REVIEWED_EVENT } from '../components/PendingReviewsPrompt';
@@ -13,7 +14,7 @@ import { ManagerMark } from '../components/ManagerBadge';
 import { compressImage } from '../imageCompress';
 import { OrderServices } from '../components/OrderServices';
 import { OfferRefundChoice } from '../components/OfferRefundChoice';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { FileIntoLot } from '../components/FileIntoLot';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { BackBar, canGoBack } from '../components/ScrollManager';
@@ -38,7 +39,7 @@ import { LotPhaseBadge } from '../components/LotName';
 import { Ladder } from '../components/Ladder';
 import { ReportButton } from '../components/ReportButton';
 import { ProofPicker } from '../components/ProofPicker';
-import { PaymentHistory } from '../components/Buy';
+import { PaymentHistory } from '../components/MoneyParts';
 import { creditLeft, orderMoney } from '@shared/payments';
 import { HOLD_MINUTES } from '@shared/stock-holds';
 import { ErrorNotice, Icon, LevelChip, Modal, PersonLink, PageError, useConfirm } from '../components/ui';
@@ -54,7 +55,7 @@ import { ItemCard, PriceChangeNote, Svg, Urgency } from '../components/ListingBl
 import type { Listing } from '@shared/models';
 import { formatDate, formatDateOrdinal, formatDateTime, formatMoney, timeAgo } from '../format';
 import { AffiliateOwed, ReferredBy } from '../components/Affiliate';
-import { MomentBanner, shopBadge, type ShareSpec } from '../components/ShareKit';
+import { shopBadge, type ShareSpec } from '../components/ShareKit';
 import { OrderPhotos } from '../components/OrderPhotos';
 import { PageLoading, useToast } from '../components/Feedback';
 import { SuccessMoment, firstTime } from '../components/SuccessMoment';
@@ -72,6 +73,10 @@ import { AddressText, ShipToPicker } from '../components/Shipping';
 import { TOGETHER_OFFER_KINDS, addressAskOpensAt, addressLines, defaultAddress } from '@shared/shipping';
 import { CustomerPopup } from '../components/CustomerPopup';
 import { movieKindFor, stepTitle, useStepMovieOnce } from '../components/StepMovieHost';
+
+/** The picture of the moment, drawn once the order itself is on screen. */
+const MomentPicture = lazy(() => import('../components/ShareSheet').then((module) => ({ default: module.MomentBanner })));
+const MomentBanner = (props: { spec: ShareSpec; title: string; note: string }) => <Suspense fallback={null}><MomentPicture {...props} /></Suspense>;
 
 /**
  * One order, as the buyer sees it.
@@ -769,7 +774,7 @@ function AskShopDialog({ order, shopName, shopHandle, onClose }: {
         {writing && (
           <label className="field">
             <span>Your message</span>
-            <textarea value={own} onChange={(event) => setOwn(event.target.value)} rows={3} maxLength={1000} autoFocus
+            <textarea value={own} onChange={(event) => setOwn(event.target.value)} rows={3} maxLength={1000} autoFocus={HAS_KEYBOARD}
               placeholder="Hi! Just checking on my order…" />
           </label>
         )}
@@ -803,13 +808,13 @@ function PromiseRow({ order }: { order: Order }) {
       : state === 'overdue' ? `${off} day${off === 1 ? '' : 's'} past the promise`
         : state === 'pending' && off != null ? `${-off} day${off === -1 ? '' : 's'} left` : null;
   return (
-    <div className="kv">
+    <dl className="kv">
       <dt>Promised delivery</dt>
       <dd>
         {etaLabel(order.deliveryEta)}{order.etaFromAt ? ' after the release' : ''}{due ? ` · by ${formatDate(due)}` : ''}{' '}
         {note && <span className={`badge ${state === 'on_time' || state === 'pending' ? 'badge--ok' : 'badge--warn'}`} style={{ marginLeft: 6 }}>{note}</span>}
       </dd>
-    </div>
+    </dl>
   );
 }
 
@@ -1853,11 +1858,11 @@ function BuyPanel({ order, preOrder = null, busy, onPaid }: {
         fill={preOrder && preOrder.stage === 'filling' ? { joined: preOrder.joined, threshold: preOrder.threshold } : null} />
       {credit > 0 && (
         <>
-          <div className="kv kv--credit">
+          <dl className="kv kv--credit">
             <dt>💰 Credit kept for you by <PersonLink party={quote.seller} bare /></dt>
             <dd>−{formatMoney(Math.min(credit, planDue), quote.currency)}</dd>
-          </div>
-          <div className="kv"><dt><strong>Due now</strong></dt><dd><strong>{formatMoney(dueNow, quote.currency)}</strong></dd></div>
+          </dl>
+          <dl className="kv"><dt><strong>Due now</strong></dt><dd><strong>{formatMoney(dueNow, quote.currency)}</strong></dd></dl>
         </>
       )}
       {coveredByCredit && (
@@ -1944,14 +1949,14 @@ function BuyPanel({ order, preOrder = null, busy, onPaid }: {
 
       {route === 'protected' && (
         <div className="card card--pad stack">
-          <div className="kv">
+          <dl className="kv">
             <dt>Buyer protection · held by Figmark, with a community manager assigned</dt>
             <dd>{formatMoney(protectionFee, quote.currency)}</dd>
-          </div>
-          <div className="kv">
+          </dl>
+          <dl className="kv">
             <dt><strong>Total</strong></dt>
             <dd><strong>{formatMoney(dueNow + protectionFee, quote.currency)}</strong></dd>
-          </div>
+          </dl>
 
           {/* Said before the button rather than after it is pressed: the fee
               is priced, and the part that moves the money is not built.
@@ -2045,15 +2050,15 @@ function DirectPay({ orderId, quote, payment, until, rehold, reholding, busy, on
           <strong>Send {formatMoney(quote.itemMinor, quote.currency)} to <PersonLink party={quote.seller} bare /></strong>
         </div>
         {rows.filter(([, value]) => value).map(([label, value]) => (
-          <div className="kv" key={label}>
+          <dl className="kv" key={label}>
             <dt>{label}</dt>
             <dd><code>{value}</code></dd>
-          </div>
+          </dl>
         ))}
-        <div className="kv">
+        <dl className="kv">
           <dt>Order number <span className="faint">· put it in the payment note</span></dt>
           <dd><code>{orderId}</code></dd>
-        </div>
+        </dl>
         {payment.qrUrl && (
           <figure className="payqr">
             <img loading="lazy" decoding="async" src={payment.qrUrl} alt={`QR code to pay ${quote.seller.name ?? 'the seller'}`} className="payqr__img" />
@@ -2223,25 +2228,25 @@ function SettleClaim({ order, busy, onAnswer, onCancel }: {
           <span className="claimcard__amount">{formatMoney(sentMinor, order.currency)}</span>
         </div>
         {sentMinor !== claimedMinor && (
-          <div className="kv"><dt>Towards this order</dt><dd>{formatMoney(claimedMinor, order.currency)}</dd></div>
+          <dl className="kv"><dt>Towards this order</dt><dd>{formatMoney(claimedMinor, order.currency)}</dd></dl>
         )}
         {excessMinor > 0 && (
-          <div className="kv"><dt>Over what was owed (credit for the buyer)</dt><dd>{formatMoney(excessMinor, order.currency)}</dd></div>
+          <dl className="kv"><dt>Over what was owed (credit for the buyer)</dt><dd>{formatMoney(excessMinor, order.currency)}</dd></dl>
         )}
         {sentMinor - claimedMinor - excessMinor > 0 && (
-          <div className="kv"><dt>For their other items, in the same payment</dt><dd>{formatMoney(sentMinor - claimedMinor - excessMinor, order.currency)}</dd></div>
+          <dl className="kv"><dt>For their other items, in the same payment</dt><dd>{formatMoney(sentMinor - claimedMinor - excessMinor, order.currency)}</dd></dl>
         )}
         {creditMinor > 0 && (
-          <div className="kv"><dt>Paid from credit you kept for them</dt><dd>{formatMoney(creditMinor, order.currency)}</dd></div>
+          <dl className="kv"><dt>Paid from credit you kept for them</dt><dd>{formatMoney(creditMinor, order.currency)}</dd></dl>
         )}
-        <div className="kv"><dt>Already paid before this{creditMinor > 0 ? ', credit included' : ''}</dt><dd>{formatMoney(money.paidMinor, order.currency)}</dd></div>
-        <div className="kv"><dt>Order total</dt><dd>{formatMoney(money.totalMinor, order.currency)}</dd></div>
-        <div className="kv"><dt>Balance left if accepted</dt><dd>{formatMoney(balanceAfter, order.currency)}</dd></div>
+        <dl className="kv"><dt>Already paid before this{creditMinor > 0 ? ', credit included' : ''}</dt><dd>{formatMoney(money.paidMinor, order.currency)}</dd></dl>
+        <dl className="kv"><dt>Order total</dt><dd>{formatMoney(money.totalMinor, order.currency)}</dd></dl>
+        <dl className="kv"><dt>Balance left if accepted</dt><dd>{formatMoney(balanceAfter, order.currency)}</dd></dl>
         {claim?.reference && (
-          <div className="kv"><dt>Reference</dt><dd><code>{claim.reference}</code></dd></div>
+          <dl className="kv"><dt>Reference</dt><dd><code>{claim.reference}</code></dd></dl>
         )}
         {claim?.claimedAt && (
-          <div className="kv"><dt>Said to be paid</dt><dd>{timeAgo(claim.claimedAt)}</dd></div>
+          <dl className="kv"><dt>Said to be paid</dt><dd>{timeAgo(claim.claimedAt)}</dd></dl>
         )}
         {claim?.screenshot ? (
           <img loading="lazy" decoding="async" src={claim.screenshot} alt="The buyer's payment confirmation" className="proof" />
@@ -2485,13 +2490,13 @@ function ReversalPanel({ order, buyerHasReversalDetails, buyerDetails, busy, onR
 
   return (
     <div className="stack">
-      <div className="kv"><dt>Reversal amount</dt><dd>{formatMoney(reversal?.amountMinor ?? 0, order.currency)}</dd></div>
+      <dl className="kv"><dt>Reversal amount</dt><dd>{formatMoney(reversal?.amountMinor ?? 0, order.currency)}</dd></dl>
       {buyerDetails && (
         <div className="card card--pad stack">
           <strong>Send it to</strong>
-          <div className="kv"><dt>Method</dt><dd>{buyerDetails.method}</dd></div>
-          <div className="kv"><dt>Account / UPI</dt><dd><code>{buyerDetails.identifier}</code></dd></div>
-          <div className="kv"><dt>Name</dt><dd>{buyerDetails.accountName}</dd></div>
+          <dl className="kv"><dt>Method</dt><dd>{buyerDetails.method}</dd></dl>
+          <dl className="kv"><dt>Account / UPI</dt><dd><code>{buyerDetails.identifier}</code></dd></dl>
+          <dl className="kv"><dt>Name</dt><dd>{buyerDetails.accountName}</dd></dl>
           {buyerDetails.notes && <p className="faint" style={{ margin: 0 }}>{buyerDetails.notes}</p>}
           {buyerDetails.qrCodeUrl && (
             <img loading="lazy" decoding="async" src={buyerDetails.qrCodeUrl} alt="The buyer's payment QR code" className="payqr__img" />
@@ -2557,7 +2562,7 @@ function DisputeForm({ side, busy, onOpen, onCancel }: {
       <label className="field">
         <span>In your own words</span>
         <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3}
-          placeholder="What happened, and what you would like done about it." autoFocus />
+          placeholder="What happened, and what you would like done about it." autoFocus={HAS_KEYBOARD} />
         <span className="field__hint">
           The other side reads everything here, and so does whoever settles it if they cannot.
         </span>
@@ -2612,10 +2617,8 @@ export function EvidenceFields({ evidence, onChange }: {
 }
 
 /**
- * The two-sided review, and why the other one is not showing yet.
- *
- * Neither is visible until both are written, so the wait is explained rather
- * than looking like the counterparty said nothing.
+ * What each side said about the other. A review shows as soon as it is
+ * written; one side does not wait for the other.
  */
 function ReviewPanel({ state, onDone }: { state: OrderState; onDone: () => Promise<void> }) {
   const mine = state.myReview;

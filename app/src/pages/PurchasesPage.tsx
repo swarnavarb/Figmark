@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { PAYMENT_METHOD_LABELS, allocatePayment } from '@shared/payments';
 import { ApiRequestError, api, type ItemGroup, type MyWaitlistEntry, type QuoteRow, type RequestRow } from '../api';
@@ -533,11 +533,14 @@ export function PayMore({ group, onClose, onPaid }: {
   const toggle = (id: string) =>
     setPicked((now) => (now.includes(id) ? now.filter((entry) => entry !== id) : [...now, id]));
 
+  // One payment, one key: pressing again after a dropped connection cannot pay twice.
+  const payKey = useMemo(() => crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`, [picked, amountMinor, screenshot]); // eslint-disable-line react-hooks/exhaustive-deps -- a different payment gets its own
+
   async function confirm() {
     setBusy(true);
     setError(null);
     try {
-      await api.payMore({ orderIds: picked, amountMinor, reference: reference.trim() || undefined, screenshot: screenshot ?? undefined });
+      await api.payMore({ key: payKey, orderIds: picked, amountMinor, reference: reference.trim() || undefined, screenshot: screenshot ?? undefined });
       await onPaid();
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'That payment did not go through.');

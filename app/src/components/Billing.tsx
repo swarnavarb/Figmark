@@ -10,6 +10,7 @@ import { useSession } from '../session';
 import { formatMoney } from '../format';
 import { InfoTip } from './InfoTip';
 import { Icon, Modal } from './ui';
+import '../styles/Billing.css';
 
 /**
  * Figmark's money, wherever it shows on a screen: the Pro badge beside a
@@ -108,7 +109,7 @@ export function usePrime(ownerId?: string | null): PrimeStatus | null {
 /** PRO beside a store's name: slanted, striped, in motion. */
 export function ProBadge({ size = 'sm', title = 'Pro store' }: { size?: 'sm' | 'md'; title?: string }) {
   return (
-    <span className={`probadge-sport probadge-sport--${size}`} title={title} aria-label={title}>
+    <span className={`probadge-sport probadge-sport--${size}`} role="img" title={title} aria-label={title}>
       <span aria-hidden="true">PRO</span>
     </span>
   );

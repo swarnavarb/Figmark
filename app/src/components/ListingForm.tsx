@@ -6,6 +6,7 @@ import {
   monthIso, monthLabel, releaseLine, releaseMonths, releaseProblem,
 } from '@shared/preorder';
 import { Select } from './Select';
+import '../styles/ListingForm.css';
 
 /**
  * The pieces every listing form is built from - the sell page, a private
@@ -321,21 +322,6 @@ export function showOffers(): void {
   if (!box) return;
   box.scrollIntoView({ behavior: 'smooth', block: 'center' });
   box.querySelector<HTMLButtonElement>('.ofc-open')?.click();
-}
-
-/**
- * Brings the pre-order switch into view and draws the eye to it - for a
- * note elsewhere on the form that only applies to pre-orders.
- */
-export function showPreOrderSwitch(): void {
-  const toggle = document.querySelector<HTMLElement>('#sell-preorder [role="switch"]');
-  if (!toggle) return;
-  toggle.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  toggle.focus({ preventScroll: true });
-  toggle.classList.remove('is-flash');
-  void toggle.offsetWidth;
-  toggle.classList.add('is-flash');
-  window.setTimeout(() => toggle.classList.remove('is-flash'), 1800);
 }
 
 /** The two choices a seller makes about a pre-order: when it is short, and the waitlist once it is full. */

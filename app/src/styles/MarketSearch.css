@@ -1,0 +1,38 @@
+/* Only components/MarketSearch.tsx draws these, so they load with it. */
+
+:root[data-tone='buy'] .mktsearch { --sx-grad: linear-gradient(90deg, #0B0B0C 0%, #1B1E14 100%); }
+:root[data-tone='buy'] .mktsearch .socsearch__bar { background: var(--sx-grad); }
+.mktsearch {
+  --sx-blaze: var(--top-ink);
+  --sx-grad: var(--top-grad);
+  --sx-wash: rgba(255, 255, 255, 0.06);
+  --sx-line: rgba(255, 255, 255, 0.14);
+}
+.mktsearch .socsearch__bar { background: var(--top-grad); }
+.mktsearch__clear {
+  display: grid; place-items: center; width: 24px; height: 24px; flex: 0 0 auto; padding: 0;
+  border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.22); color: #fff; cursor: pointer;
+}
+.mktsearch__thumb {
+  width: 52px; height: 52px; flex: 0 0 auto; aspect-ratio: auto;
+  border-radius: var(--r-md); overflow: hidden; font-size: var(--t-sm);
+}
+.mktsearch .socsearch__who strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mktsearch__price { flex: 0 0 auto; font-weight: var(--w-bold); font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
+.mktsearch__all {
+  justify-self: start; display: inline-flex; align-items: center; gap: var(--s1);
+  margin-top: var(--s1); padding: 6px var(--s1); border: 0; background: none;
+  color: var(--top-ink); font: inherit; font-weight: var(--w-bold); font-size: var(--t-sm); cursor: pointer;
+}
+.mktsearch__camera {
+  display: grid; place-items: center; width: 32px; height: 32px; flex: 0 0 auto; margin-right: -6px; padding: 0;
+  border: 0; border-radius: var(--r-sm); background: none; color: #fff; cursor: pointer;
+  transition: background var(--dur-1) var(--ease), transform var(--dur-1) var(--ease);
+}
+.mktsearch__camera:hover { background: rgba(255, 255, 255, 0.16); }
+.mktsearch__camera:active { transform: scale(0.92); }
+.mktsearch__byphoto {
+  display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; padding: var(--s2) 14px;
+  border: 1px solid var(--border-strong); border-radius: var(--r-pill); background: var(--surface);
+  color: var(--text); font: inherit; font-weight: var(--w-bold); font-size: var(--t-sm); cursor: pointer;
+}

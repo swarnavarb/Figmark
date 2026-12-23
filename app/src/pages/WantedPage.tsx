@@ -528,10 +528,10 @@ function WantDialog({ card, onClose, onChanged }: {
         {card.condition ? ` · ${conditionWords(card.condition)!.words}` : ''} · {timeAgo(card.createdAt)} · {timeLeft(card.expiresAt)}
       </p>
 
-      <div className="kv">
+      <dl className="kv">
         <dt>Budget</dt>
         <dd>{card.budgetMinor === null ? 'Open to offers' : formatMoney(card.budgetMinor, card.currency)}</dd>
-      </div>
+      </dl>
       {card.details && <p className="muted">{card.details}</p>}
       {/* The product this hunt is for: its prices, shops and owners, one tap away. */}
       <WantDna buyerId={card.buyerId} wantId={card.id} title={card.title} />
@@ -617,10 +617,10 @@ function WantDialog({ card, onClose, onChanged }: {
                     </div>
                     <p className="muted" style={{ margin: 0 }}>{offer.message}</p>
                     {offer.priceMinor !== null && (
-                      <div className="kv">
+                      <dl className="kv">
                         <dt>{Object.values(data.yoursBy).some((mine) => mine?.id === offer.id) ? 'Your price' : 'Their price'}</dt>
                         <dd>{formatMoney(offer.priceMinor, card.currency)}</dd>
-                      </div>
+                      </dl>
                     )}
                     {/* An answer with nothing attached is the one that matters
                         here: most of what is wanted has not been bought yet. */}

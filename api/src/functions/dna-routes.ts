@@ -27,6 +27,7 @@ import { alertFollowers, followsOf, marketOf, setFollow } from '../dna-follow.js
 import { timedDays } from '../../../shared/timed.js';
 import { createWant } from './want-routes.js';
 import { settleDnaReport, weighShopsNo } from './dna-check-routes.js';
+import { wholeMoney as money } from '../../../shared/money.js';
 
 /**
  * Product DNA over HTTP.
@@ -451,10 +452,6 @@ async function buildView(repository: Repo, dna: ProductDna, viewerId: string | n
     watchers: follows.length,
     hunting: theirHunt ? { id: theirHunt.id, buyerId: theirHunt.buyerId, expiresAt: theirHunt.expiresAt } : null,
   };
-}
-
-function money(minor: number, currency: string): string {
-  return new Intl.NumberFormat('en-IN', { style: 'currency', currency, maximumFractionDigits: 0 }).format(minor / 100);
 }
 
 /* -------------------------------------------------------------------------- */

@@ -7,7 +7,7 @@
 }
 .ins__fill {
   display: block; height: 100%; border-radius: var(--r-pill);
-  background: linear-gradient(90deg, var(--accent), var(--accent-hover)); transition: width 0.4s;
+  background: linear-gradient(90deg, var(--accent), var(--accent-hover)); clip-path: inset(0 calc(100% - var(--w, 0%)) 0 0 round 999px); transition: clip-path 0.4s;
 }
 .ins__meta {
   display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px;
@@ -57,7 +57,7 @@
 .insbars { display: grid; gap: 6px; }
 .insbar { display: grid; grid-template-columns: 112px minmax(0, 1fr) 36px; align-items: center; gap: 10px; font-size: var(--t-xs); color: var(--text-dim); }
 .insbar__track { height: 10px; border-radius: var(--r-pill); background: rgba(255, 255, 255, 0.06); overflow: hidden; }
-.insbar__fill { display: block; height: 100%; border-radius: var(--r-pill); transition: width 0.4s ease; }
+.insbar__fill { display: block; height: 100%; border-radius: var(--r-pill); clip-path: inset(0 calc(100% - var(--w, 0%)) 0 0 round 999px); transition: clip-path 0.4s ease; }
 .insbar__fill--warn { background: linear-gradient(90deg, var(--gold), var(--gold-text)); }
 .insbar__fill--violet { background: linear-gradient(90deg, var(--violet), var(--violet-text)); }
 .insbar__fill--ok { background: linear-gradient(90deg, #10B981, var(--ok-pale)); }

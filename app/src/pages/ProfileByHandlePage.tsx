@@ -66,6 +66,7 @@ export function ProfileByHandlePage() {
         setData(page);
       })
       .catch((err: unknown) => setError(err instanceof ApiRequestError ? err.message : 'Could not open that page.'));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once per username
   }, [username]);
 
   if (error) {

@@ -1,4 +1,4 @@
-import { config } from './config.js';
+import { config, runningInAzure } from './config.js';
 import { error } from './functions/http.js';
 
 /**
@@ -12,9 +12,17 @@ import { error } from './functions/http.js';
  * refuses until a gateway is wired in, or an operator deliberately sets
  * FIGMARK_SIMULATED_BILLING=on. Direct payments (UPI to the seller, confirmed
  * by the seller) never pass through here.
+ *
+ * It fails closed: only a site that says by name that it is for testing allows
+ * it. A deployment with the setting missing or misspelled is treated as real;
+ * a copy running on somebody's own machine is not a deployment at all.
  */
+const TEST_SITES = new Set(['development', 'dev', 'preview', 'staging', 'test', 'local']);
+
 export function simulatedMoneyAllowed(): boolean {
-  return config.siteEnvironment !== 'production' || process.env.FIGMARK_SIMULATED_BILLING === 'on';
+  if (process.env.FIGMARK_SIMULATED_BILLING === 'on') return true;
+  const site = config.siteEnvironment;
+  return site ? TEST_SITES.has(site) : !runningInAzure();
 }
 
 /** The refusal to send when simulated money is not allowed here, else null. */

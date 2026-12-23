@@ -56,7 +56,7 @@
 .payclock__bar > span {
   display: block; height: 100%; border-radius: inherit;
   background: linear-gradient(90deg, var(--lime), var(--gold));
-  transition: width 1s linear;
+  clip-path: inset(0 calc(100% - var(--w, 0%)) 0 0 round 999px); transition: clip-path 1s linear;
 }
 .payclock.is-urgent .payclock__bar > span { background: linear-gradient(90deg, var(--gold), var(--coral)); }
 .payclock.is-up .payclock__bar > span { background: var(--border-strong); }

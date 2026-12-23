@@ -10,6 +10,7 @@ import { formatMoney, timeAgo } from '../format';
 import { Icon } from './Icon';
 import { Select } from './Select';
 import { ErrorNotice, Modal } from './ui';
+import '../styles/Shipping.css';
 
 /**
  * Shipping details, wherever they show: the form for one address, an address

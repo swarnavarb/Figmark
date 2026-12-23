@@ -1,3 +1,4 @@
+import { HAS_KEYBOARD } from '../keyboard';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { CommunityNotices } from '../components/CommunityAlerts';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
@@ -15,6 +16,7 @@ import { WantedPage } from './WantedPage';
 import { VerifyNudge } from '../components/VerifyNudges';
 import { useToast } from '../components/Feedback';
 import { Spinner } from '../components/Spinner';
+import { DeskColumns } from '../components/DeskColumns';
 import { FollowSuggestions } from '../components/FollowSuggestions';
 import { useSession } from '../session';
 import { PostDna } from '../components/DnaKit';
@@ -49,7 +51,7 @@ export function SocialPage() {
         <VerifyNudge />
         <main className="page social">
           <div className="tab-view" key={view}>
-            {view === 'feed' && <><CommunityNotices /><FollowingFeed /></>}
+            {view === 'feed' && <DeskColumns><CommunityNotices /><FollowingFeed /></DeskColumns>}
             {view === 'wanted' && <WantedPage />}
             {view === 'channels' && <ChannelList />}
             {view === 'forums' && <Forums />}
@@ -758,7 +760,7 @@ function Forums() {
 
       {creating && (
         <form className="forumnew" onSubmit={create}>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name it - Customs and duty" required autoFocus
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name it - Customs and duty" required autoFocus={HAS_KEYBOARD}
             aria-label="Forum name" />
           <input value={description} onChange={(e) => setDescription(e.target.value)}
             placeholder="One line on what it is for" aria-label="What it is for" />

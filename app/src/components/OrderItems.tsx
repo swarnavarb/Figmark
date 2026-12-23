@@ -3,8 +3,9 @@ import { createPortal } from 'react-dom';
 import type { SaleRow } from '../api';
 import { lineCount, type OrderLine } from '@shared/pieces';
 import type { RegionBox } from '@shared/models';
-import { Lightbox } from './SocialPost';
+import { Lightbox } from './Lightbox';
 import { Icon, Modal, useDialog } from './ui';
+import '../styles/OrderItems.css';
 
 /**
  * How many things a group of orders comes to, and the list of them.

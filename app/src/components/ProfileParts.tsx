@@ -16,7 +16,7 @@ import { useShareSheet, type ShareSpec } from './ShareKit';
 import { Icon } from './Icon';
 import { ReviewWhen } from './ReviewKind';
 import { StarRow } from './ListingBlocks';
-import { Glyph, LevelRing, ShowcaseModal, Sticker, StickerSheet, XpBar, type HonourPage } from './Quest';
+import type { HonourPage } from './Quest';
 import { ReviewPhotoPicker, ReviewPhotoStrip, keepReviewPhotos } from './ReviewPhotos';
 import { ReportButton } from './ReportButton';
 import { SaveStoreButton } from './SaveStore';

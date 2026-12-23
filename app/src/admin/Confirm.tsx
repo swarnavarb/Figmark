@@ -1,3 +1,4 @@
+import { HAS_KEYBOARD } from '../keyboard';
 import { useRef, useState, type ReactNode } from 'react';
 import { useDialog } from '../components/ui';
 
@@ -39,7 +40,7 @@ export function Confirm({ title, children, confirmWord, confirmLabel, onConfirm,
         {confirmWord && (
           <label className="field">
             <span>Type <code>{confirmWord}</code> to confirm</span>
-            <input value={typed} onChange={(event) => setTyped(event.target.value)} autoFocus
+            <input value={typed} onChange={(event) => setTyped(event.target.value)} autoFocus={HAS_KEYBOARD}
               autoCapitalize="characters" autoCorrect="off" spellCheck={false} />
           </label>
         )}

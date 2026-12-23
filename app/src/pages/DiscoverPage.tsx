@@ -13,6 +13,7 @@ import { tagKey, tagSlug } from '@shared/shop-tags';
 import { ApiRequestError, api, type DiscoverResponse, type FeedListing, type PostCard } from '../api';
 import { ContentBadge, SocialPostCard, postHref } from '../components/SocialPost';
 import { VoiceProvider } from '../components/SocialVoice';
+import { DeskColumns } from '../components/DeskColumns';
 import { FollowSuggestions } from '../components/FollowSuggestions';
 import { SpreadRow } from '../components/SpreadKit';
 import { ShopsForYou, useShopsForYou } from '../components/ShopCards';
@@ -608,6 +609,7 @@ function DiscoverBody() {
         ))}
       </nav>
 
+      {!stream && lens === 'all' && <div className="discats" aria-hidden="true"><span className="discat">All</span></div>}
       {showChips && (
         <nav className="discats" aria-label="Categories">
           <button type="button" className={`discat${!category ? ' is-on' : ''}`} aria-pressed={!category} onClick={() => setParam('cat', null)}>
@@ -626,6 +628,9 @@ function DiscoverBody() {
         </nav>
       )}
 
+      <DeskColumns topics={rails.topics.slice(0, 10).map((topic) => ({
+        key: topic.key, label: topic.label.replace(/ /g, ''), posts: topic.posts, to: `/tags/${encodeURIComponent(tagSlug(topic.key))}`,
+      }))}>
       {error && <ErrorNotice message={error} />}
 
       {fresh && (
@@ -635,9 +640,11 @@ function DiscoverBody() {
       )}
 
       {loading ? (
-        <DiscoverSkeleton />
+        <>{lens === 'all' && !narrowed && <DeckSkeleton />}<DiscoverSkeleton /></>
       ) : lens === 'all' ? (
         <>
+          {/* The lists come after the first posts: their place is held, so nothing jumps. */}
+          {!stream && !narrowed && <DeckSkeleton />}
           {spots.length > 0 && !words.length && <SpotlightDeck spots={spots} />}
           {spreads.length > 0 && !narrowed && (
             <SpreadChapter cards={spreads} onAll={() => setLens('spread')} />
@@ -748,6 +755,7 @@ function DiscoverBody() {
           </button>
         </div>
       ))}
+      </DeskColumns>
     </main>
   );
 }
@@ -1640,6 +1648,11 @@ function WeeklyBest() {
 }
 
 /** Shapes where the stream is about to be, so it does not jump in. */
+/** Where the spotlight goes, held open while it is read. */
+function DeckSkeleton() {
+  return <div className="deckhold" aria-hidden="true"><span className="skel" /></div>;
+}
+
 function DiscoverSkeleton() {
   return (
     <div className="discover__stream" aria-hidden="true">

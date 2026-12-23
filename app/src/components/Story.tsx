@@ -1,4 +1,5 @@
 import { useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react';
+import '../styles/Story.css';
 
 /**
  * Discover's sections read as chapters of one story. Each is a band running

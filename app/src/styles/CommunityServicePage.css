@@ -9,4 +9,4 @@
 .cmdesk .rfhist__row { position: relative; }
 .cmdesk .rfhist__open { color: inherit; text-decoration: none; }
 .cmdesk .rfhist__open::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
-.cmdesk .rfhist__cta { color: var(--accent); font-weight: var(--w-semi); }
+.cmdesk .rfhist__cta { color: var(--accent-text); font-weight: var(--w-semi); }

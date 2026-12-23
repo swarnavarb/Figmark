@@ -1,4 +1,5 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import type { Order } from '../../../shared/models.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { asBuyerSees, inLot, lotIsDone, settledHistory } from '../../../shared/fulfilment.js';
 import { ladderBeforeLot, withReceivedAs } from '../../../shared/buttons.js';
@@ -20,23 +21,35 @@ import { daysLeftRange, rangeForStep, type DayRange } from '../../../shared/step
  * sends it to a buyer who asks on WhatsApp instead of opening the app. Both
  * questions were a message the seller had to answer by hand.
  *
- * The link is signed rather than stored, like an affiliate link: nothing to
- * issue, nothing to look up, and an edited link simply does not verify. It
- * shows the item, the shop and the journey - never the buyer's name, address,
- * phone, or anything about money.
+ * Each order keeps the key its link ends in, so either side can turn an old
+ * link off (a new key) and changing the site's own secret breaks none of them.
+ * A link stops by itself a while after the journey is over. It shows the item,
+ * the shop and the journey - never the buyer's name, address, phone, or
+ * anything about money.
+ *
+ * Links made before orders had keys were signed instead; those still open
+ * until somebody turns that order's link off.
  */
+
+/** How long a link goes on opening once the order is delivered or called off. */
+const LINK_KEEP_DAYS = 60;
+
+const same = (given: string, expected: string) => {
+  const [a, b] = [Buffer.from(given), Buffer.from(expected)];
+  return a.length === b.length && timingSafeEqual(a, b);
+};
 
 function signature(orderId: string): string {
   return createHmac('sha256', config.sessionSecret).update(`track:v1:${orderId}`).digest('base64url').slice(0, 22);
 }
 
 /** The token in `/track/<token>` for one order. */
-export function trackToken(orderId: string): string {
-  return `${Buffer.from(orderId, 'utf8').toString('base64url')}.${signature(orderId)}`;
+export function trackToken(order: Pick<Order, 'id' | 'trackLink'>): string {
+  return `${Buffer.from(order.id, 'utf8').toString('base64url')}.${order.trackLink?.key ?? signature(order.id)}`;
 }
 
-/** The order a token names, or null when it was not issued here. */
-export function orderOfTrackToken(token: string | undefined): string | null {
+/** The order a token names and the key it was given with, or null when it is not one. */
+export function readTrackToken(token: string | undefined): { orderId: string; key: string } | null {
   if (!token) return null;
   const cut = token.lastIndexOf('.');
   if (cut <= 0) return null;
@@ -47,32 +60,51 @@ export function orderOfTrackToken(token: string | undefined): string | null {
     return null;
   }
   if (!orderId || orderId.length > 120) return null;
-  const given = Buffer.from(token.slice(cut + 1));
-  const expected = Buffer.from(signature(orderId));
-  return given.length === expected.length && timingSafeEqual(given, expected) ? orderId : null;
+  return { orderId, key: token.slice(cut + 1) };
 }
 
-/** Buyer or seller of the order: the link to share. */
+/** Whether a key still opens this order's page. */
+export function trackKeyOpens(order: Pick<Order, 'id' | 'status' | 'updatedAt' | 'trackLink'>, key: string, now = Date.now()): boolean {
+  const mine = order.trackLink;
+  const known = (mine && same(key, mine.key)) || (!mine?.replaced && same(key, signature(order.id)));
+  if (!known) return false;
+  const over = ['delivered', 'cancelled', 'rejected', 'cancelled_reversed'].includes(order.status);
+  const since = Math.max(Date.parse(order.updatedAt), Date.parse(mine?.at ?? '') || 0);
+  return !over || now - since < LINK_KEEP_DAYS * 86_400_000;
+}
+
+/** Buyer or seller of the order: the link to share. `{ fresh: true }` turns every link given out before off. */
 async function makeTrackLink(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   const user = await auth.requireAuth(request);
   const id = request.params.id;
   if (!id) return error(400, 'invalid_request', 'An order id is required.');
   const repository = await getRepository();
-  const order = await repository.getOrder(id);
+  let order = await repository.getOrder(id);
   if (!order) return error(404, 'not_found', 'No such order.');
   if (order.buyerId !== user.id && order.sellerId !== user.id) throw AuthError.forbidden('That order is not yours.');
-  const token = trackToken(order.id);
+  const input = await request.json().catch(() => null) as { fresh?: unknown } | null;
+  const at = new Date().toISOString();
+  if (order.trackLink && input?.fresh !== true) {
+    // Asked for again after it had stopped: the same link, good for another while.
+    if (!trackKeyOpens(order, order.trackLink.key)) order = await repository.updateOrder({ ...order, trackLink: { ...order.trackLink, at } });
+  } else {
+    order = await repository.updateOrder({
+      ...order,
+      trackLink: { key: randomBytes(16).toString('base64url'), at, ...(input?.fresh === true || order.trackLink?.replaced ? { replaced: true } : {}) },
+    });
+  }
+  const token = trackToken(order);
   return json(200, { token, path: `/track/${token}` });
 }
 
 /** Anybody with the link: the journey, and nothing personal. */
 async function publicTracking(request: HttpRequest, _context: InvocationContext) {
-  const orderId = orderOfTrackToken(request.params.token);
-  if (!orderId) return error(404, 'not_found', 'This tracking link is not valid.');
+  const asked = readTrackToken(request.params.token);
+  if (!asked) return error(404, 'not_found', 'This tracking link is not valid.');
   const repository = await getRepository();
-  const stored = await repository.getOrder(orderId);
-  if (!stored) return error(404, 'not_found', 'This tracking link is not valid.');
+  const stored = await repository.getOrder(asked.orderId);
+  if (!stored || !trackKeyOpens(stored, asked.key)) return error(404, 'not_found', 'This tracking link is no longer active. Ask whoever sent it for a new one.');
   // What the buyer would see: a dispatch that can still be taken back has not happened yet.
   const order = asBuyerSees(stored);
   const stopped = order.status === 'cancelled' || order.status === 'rejected' || order.status === 'cancelled_reversed';

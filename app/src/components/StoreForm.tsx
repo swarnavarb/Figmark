@@ -15,6 +15,7 @@ import { PictureField } from './PageFields';
 import type { DraftUploads } from '../draft-uploads';
 import { LaneTicket, MoneyInput, OfferingCard, PlanCard, Picture, StoreCover, StoreMark, accentStyle } from './StoreKit';
 import '../styles/StoreApplyPage.css';
+import '../styles/StoreForm.css';
 
 /**
  * The sections a service store is written in.
@@ -575,40 +576,6 @@ export function CoverSection({ draft, set }: SectionProps) {
           )}
         </div>
       )}
-    </div>
-  );
-}
-
-export function WarehouseSection({ draft, set }: SectionProps) {
-  const warehouse = draft.warehouse ?? { address: '', contact: '', hours: '' };
-  const put = (patch: Partial<typeof warehouse>) => set({ warehouse: { ...warehouse, ...patch } });
-  return (
-    <div className="stack">
-      <label className="field"><span>Origin warehouse address</span>
-        <textarea rows={2} value={warehouse.address} onChange={(e) => put({ address: e.target.value })}
-          placeholder="Where suppliers drop goods for you to consolidate" /></label>
-      <div className="field-row">
-        <label className="field"><span>Warehouse contact</span>
-          <input value={warehouse.contact} onChange={(e) => put({ contact: e.target.value })} placeholder="Name · phone · WeChat" /></label>
-        <label className="field"><span>Hours and cut-offs</span>
-          <input value={warehouse.hours} onChange={(e) => put({ hours: e.target.value })} placeholder="Mon–Sat 9–6, cut-off Thu 3pm" /></label>
-      </div>
-      <label className="field"><span>Monthly capacity (kg)</span>
-        <input inputMode="numeric" value={draft.claimedMonthlyCapacityKg ?? ''}
-          onChange={(e) => set({ claimedMonthlyCapacityKg: Number(e.target.value.replace(/\D/g, '')) || null })} placeholder="8000" /></label>
-      <div className="sf-switchcard">
-        <label className="sf-toggle sf-toggle--big">
-          <input type="checkbox" checked={draft.autoAccept !== false} onChange={(e) => set({ autoAccept: e.target.checked })} />
-          <span>
-            <b>Accept every booking automatically</b>
-            <span className="faint">
-              {draft.autoAccept !== false
-                ? 'A shop picks you on a lot and it is yours at once — your team can start pressing buttons.'
-                : 'Each lot arrives as a request. Your team accepts or declines it before working it.'}
-            </span>
-          </span>
-        </label>
-      </div>
     </div>
   );
 }

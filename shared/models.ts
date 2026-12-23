@@ -2370,6 +2370,8 @@ export interface Order extends BaseDocument {
    * argument and deleting the evidence would leave only one side of it.
    */
   paymentClaim?: PaymentClaim | null;
+  /** The key its public tracking link ends in; `replaced` once an older link was turned off. */
+  trackLink?: { key: string; at?: string; replaced?: boolean };
   /**
    * Earlier payment claims on this order, oldest first, each kept with its
    * reference and screenshot when a newer one replaced it - so every

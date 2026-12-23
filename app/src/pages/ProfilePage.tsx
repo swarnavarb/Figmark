@@ -178,6 +178,7 @@ export function ProfilePage() {
     };
     const frame = requestAnimationFrame(find);
     return () => { cancelAnimationFrame(frame); window.clearTimeout(timer); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the ref is read when it runs
   }, [tab, deciding, location.hash, location.key]);
 
   useEffect(() => {
@@ -624,11 +625,11 @@ function UsernameSettings() {
 
       <div className="card card--pad stack">
         <span className="card__title">Your addresses</span>
-        <div className="kv">
+        <dl className="kv">
           <dt>You</dt>
           <dd>{user.username ? <Link to={`/${user.username}`}>@{user.username}</Link> : 'Not picked yet'}</dd>
-        </div>
-        <div className="kv">
+        </dl>
+        <dl className="kv">
           <dt>Your shop</dt>
           <dd>
             {user.sellerProfile?.username ? (
@@ -639,7 +640,7 @@ function UsernameSettings() {
               <Link to="/shop">No storefront yet</Link>
             )}
           </dd>
-        </div>
+        </dl>
         <p className="faint">
           Two separate addresses, and messages to each are separate conversations — so a question for the
           shop does not land in the same thread as a message to you.

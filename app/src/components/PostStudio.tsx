@@ -1,3 +1,4 @@
+import { HAS_KEYBOARD } from '../keyboard';
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import type { Post } from '@shared/models';
 import {
@@ -1106,7 +1107,7 @@ export function PostStudio({
             <div className="hotform">
               <label className="field">
                 <span>What is it?</span>
-                <input autoFocus value={spotLabel} maxLength={HOTSPOT_LABEL_MAX_CHARS}
+                <input autoFocus={HAS_KEYBOARD} value={spotLabel} maxLength={HOTSPOT_LABEL_MAX_CHARS}
                   onChange={(event) => setSpotLabel(event.target.value)} placeholder="Nendoroid Frieren #2367" />
               </label>
               <div className="hotform__status" role="radiogroup" aria-label="This piece is">

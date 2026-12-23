@@ -7,7 +7,7 @@ import { itemLeaveIndex, lotNo, lotTag, renderStepText, type RouteStep } from '@
 import { endedOf, withLastMile } from '../components/OrderTrack';
 import { LotRoute } from '../components/LotRoute';
 import { ApiRequestError, api, type ItemGroup, type OrderTracking } from '../api';
-import { MoneyBar } from '../components/Buy';
+import { MoneyBar } from '../components/MoneyParts';
 import { PayChip, PhaseTrack, factsOf, hueOfLot, laneFlags, piecesWords, yoursWords, type BuyerItem } from '../components/BuyerLots';
 import { Ladder } from '../components/Ladder';
 import { LotPhaseBadge } from '../components/LotName';

@@ -10,6 +10,7 @@ import { Avatar, ErrorNotice, Modal } from './ui';
 import { RestrictDialog } from './RestrictDialog';
 import { BAN_SCOPE_LABELS, type BanScope } from '@shared/shop-bans';
 import { useSession } from '../session';
+import '../styles/CustomerPopup.css';
 
 /** The shop whose orders are on screen, so any buyer's name in them can open their card. */
 export const CustomerShop = createContext<string | null>(null);

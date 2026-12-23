@@ -8,6 +8,7 @@ import type { SavedCalc } from '@shared/profit';
 import { ApiRequestError, api, type DealItem } from '../api';
 import { formatMoney } from '../format';
 import { ErrorNotice, Icon, Modal, Thumb } from './ui';
+import '../styles/PrivateDeal.css';
 
 /**
  * Private deals, made in a chat, either way round.

@@ -6,6 +6,7 @@ import { timedUntil } from '../../shared/timed.js';
 import { getRepository } from './data/index.js';
 import { dnasLinked, getDna, itemOnSale, linkedItems } from './dna.js';
 import { notify } from './functions/notify.js';
+import { wholeMoney as money } from '../../shared/money.js';
 
 /**
  * Following a Product DNA: for a while the person picks, up to three months,
@@ -92,10 +93,6 @@ export async function setFollow(
   };
   await repository.saveSiteContent(rowOf(follow));
   return follow;
-}
-
-function money(minor: number, currency: string): string {
-  return new Intl.NumberFormat('en-IN', { style: 'currency', currency, maximumFractionDigits: 0 }).format(minor / 100);
 }
 
 /** What changed for one follower, in a line, or null when nothing worth saying did. */

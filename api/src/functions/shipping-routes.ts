@@ -14,6 +14,7 @@ import { error, handler, json } from './http.js';
 import { shopFor } from './insight-routes.js';
 import { notify } from './notify.js';
 import { can } from '../../../shared/stores.js';
+import { bodyFields as readBody } from './fields.js';
 
 /**
  * Shipping details: the buyer's address book (up to five, one default), the
@@ -22,15 +23,6 @@ import { can } from '../../../shared/stores.js';
  */
 
 type Repo = Awaited<ReturnType<typeof getRepository>>;
-
-async function readBody(request: HttpRequest): Promise<Record<string, unknown>> {
-  try {
-    const body = await request.json();
-    return body && typeof body === 'object' ? body as Record<string, unknown> : {};
-  } catch {
-    return {};
-  }
-}
 
 function bookView(person: User) {
   return {

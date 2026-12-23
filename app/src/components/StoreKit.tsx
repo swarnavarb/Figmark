@@ -4,7 +4,11 @@ import type { ArtistOffering, FreightLane, InsurancePlan, PortfolioPiece, StoreS
 import {
   FREIGHT_MODE_LABELS, STORE_STATUS_LABELS, laneQuoteMinor, minKgLabel, transitLabel, type FreightMode,
 } from '@shared/service-stores';
+import { Link } from 'react-router-dom';
+import { fromPriceMinor } from '@shared/service-work';
+import type { StorePageView } from '../api';
 import { formatMoney, fromMinor, initialsOf, toMinor } from '../format';
+import { Icon } from './ui';
 import '../styles/StoreKit.css';
 
 /**
@@ -404,6 +408,28 @@ export function StatTile({ value, label, tone }: { value: ReactNode; label: stri
     <div className={`sk-stat${tone ? ` sk-stat--${tone}` : ''}`}>
       <span className="sk-stat__value">{value}</span>
       <span className="sk-stat__label">{label}</span>
+    </div>
+  );
+}
+
+/** A studio's services as rows: what each is, how long it takes and where its price starts. */
+export function OfferingRows({ store, onWarm }: { store: Pick<StorePageView['store'], 'slug' | 'offerings'>; onWarm?: () => void }) {
+  return (
+    <div className="sp-rows">
+      {store.offerings.map((offering) => {
+        const from = fromPriceMinor(offering.priceFromMinor, offering.products);
+        return (
+          <Link key={offering.id} to={`/services/artist/${store.slug}/service/${offering.id}`} className="sp-row"
+            onPointerEnter={onWarm} onTouchStart={onWarm} onFocus={onWarm}>
+            <span className="sp-row__body">
+              <b>{offering.name}</b>
+              <span className="faint">{offering.turnaroundDays ? `About ${offering.turnaroundDays} days` : offering.description}</span>
+            </span>
+            {from > 0 && <span className="sp-row__price">from <b>{formatMoney(from)}</b></span>}
+            <Icon name="right" size={14} />
+          </Link>
+        );
+      })}
     </div>
   );
 }

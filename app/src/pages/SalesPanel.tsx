@@ -176,7 +176,7 @@ export function SalesPanel({ shop }: { shop?: string }) {
           <div key={row.source} className="insbar">
             <span>{SOURCES[row.source].icon} {SOURCES[row.source].label}</span>
             <span className="insbar__track">
-              <span className="insbar__fill insbar__fill--violet" style={{ width: `${Math.round((row.orders / sourceTotal) * 100)}%` }} />
+              <span className="insbar__fill insbar__fill--violet" style={{ ['--w' as string]: `${Math.round((row.orders / sourceTotal) * 100)}%` }} />
             </span>
             <b>{row.orders}</b>
           </div>

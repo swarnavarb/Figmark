@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ApiRequestError } from '../api';
 import { shrink } from './PhotoManager';
 import { useDraftUploads } from '../draft-uploads';
-import { Lightbox } from './SocialPost';
+import { Lightbox } from './Lightbox';
 
 /**
  * Attach a screenshot of a transfer.

@@ -108,6 +108,7 @@ export function PendingReviewsPrompt() {
       window.removeEventListener('pointerdown', touch);
       window.removeEventListener('keydown', touch);
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once per account, not per refresh of it
   }, [user?.id]);
 
   if (!owed || owed.length === 0) return null;

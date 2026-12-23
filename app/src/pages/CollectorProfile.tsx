@@ -83,6 +83,7 @@ export function CollectorHeader({ person, actions, page, onReviews, onWins, onLo
         onLoaded?.(next);
       })
       .catch((err: unknown) => setError(err instanceof ApiRequestError ? err.message : 'Could not load their record.'));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the person changes; the callback is whoever is listening now
   }, [person.userId]);
 
   const stats = collector?.stats;

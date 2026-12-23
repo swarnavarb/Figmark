@@ -1,3 +1,4 @@
+import { HAS_KEYBOARD } from '../keyboard';
 import { useUndo } from '../components/Undo';
 import { confirmSentence } from '../components/Ask';
 import { createContext, useContext, useState, useEffect, type FormEvent, type ReactNode } from 'react';
@@ -55,34 +56,6 @@ function ensureDelivered(steps: readonly RouteStep[]): RouteStep[] {
     id: stepId(steps.length), name: 'Delivered', description: 'It reached you.', position: 0,
     side: 'post', locked: true, trigger: 'delivered' as StepTrigger, lastMile: true,
   }];
-}
-
-/**
- * A ready-made route's steps, put in order the way the Studio would before
- * saving: Delivered last, buttons handed out, the lot's two lines placed.
- *
- * So the new-lot form can save a template as the shop's own route in one tap,
- * without opening the Studio, and get exactly what opening it there and
- * pressing Save would have given.
- */
-export function routeStepsFrom(from: readonly RouteStep[]) {
-  const withSides = ensureDelivered(from).map((step, index) => ({ ...step, position: index, side: sideOf(step, index) }));
-  const given = assignButtons(withSides).steps;
-  const join = joinIndexOf({ steps: given });
-  const dispatched = given.findIndex((step) => step.trigger === 'dispatched');
-  const leave = dispatched >= 0 ? Math.min(leaveIndexOf({ steps: given }), dispatched) : leaveIndexOf({ steps: given });
-  const sided = given.map((step, index) => ({
-    ...step,
-    side: index < join ? ('pre' as const) : ('post' as const),
-    lastMile: index >= leave ? true : undefined,
-  }));
-  return assignButtons(sided).steps
-    .filter((step) => step.name.trim())
-    .map((step) => ({
-      id: step.id, name: step.name.trim(), description: step.description.trim(), side: step.side,
-      trigger: step.trigger, forward: step.forward, waitMessage: step.waitMessage, lastMile: step.lastMile,
-      button: step.button, custom: step.custom, assignee: step.assignee,
-    }));
 }
 
 /**
@@ -944,7 +917,7 @@ function StepNode({ step, index, zone, open, onToggle, problems, canUp, canDown,
           <label className="rsfield">
             <span>Step name</span>
             <input value={step.name} placeholder="What happens here"
-              aria-label={`Step ${index + 1} name`} disabled={isDelivered} autoFocus={!step.name}
+              aria-label={`Step ${index + 1} name`} disabled={isDelivered} autoFocus={HAS_KEYBOARD && (!step.name)}
               onChange={(event) => onChange({ name: event.target.value })} />
           </label>
           <PlaceTags onAdd={(tag) => onChange({ name: `${step.name.trimEnd()} ${tag}`.trim() })} what="name" />
