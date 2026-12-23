@@ -135,7 +135,6 @@ async function liveDrafts(repository: Repository, shopId: string): Promise<Listi
   const old = all.filter((draft) => draft.createdAt < cutoff);
   if (old.length === 0) return all;
   for (const draft of old) await repository.deleteListingDraft(shopId, draft.id);
-  await releaseDraftPhotos(old, repository);
   return all.filter((draft) => draft.createdAt >= cutoff);
 }
 
@@ -237,13 +236,9 @@ async function deleteDraft(request: HttpRequest, _context: InvocationContext) {
   const repository = await getRepository();
   const shop = await listingShop(request, user.id, repository);
   if ('refusal' in shop) return shop.refusal;
-  // Published: the listing now names the photos, so there is nothing to release.
-  const body = await request.json().catch(() => null) as { published?: unknown } | null;
-  const draft = body?.published === true ? null : await repository.getListingDraft(shop.shopId, id);
   // Gone already is the answer that was wanted.
   await repository.deleteListingDraft(shop.shopId, id);
-  // Deleted for good: its photos go too, unless something else still shows them.
-  if (draft) await releaseDraftPhotos([draft], repository);
+  // Its photos go with the nightly photo sweep, which reads the database once for all of them.
   return json(200, { deleted: id });
 }
 

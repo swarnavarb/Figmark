@@ -6,18 +6,22 @@ import { FREIGHT_MODE_LABELS, STORE_KINDS, isLive, laneLabel, liveOfferings, liv
 import {
   ARRIVAL_MOVES, CHANNEL_MAX_CHARS, REQUEST_MOVES, answerFor, batteryContentOf, batteryFits, batteryRuleOf,
   billFor, bookingForm, checkAnswers, coverOwedMinor, estimate, followId, formOf, latestExpiry, planIsFree, quoteIsExpired, quoteIsUsable,
-  billQuote, quoteIsOpen, quoteNumber, quoteTerms, readWarehouses, requestActions, addressLine, deliveryOf, needsDelivery, withDelivery, shipsHome, pieceState, PIECE_STATE_LABELS, requestDueMinor, requestIsOpen, requestNumber, parcelLotNumber, PARCEL_AUTO_DELIVER_DAYS, PARCEL_REMIND_AFTER_DAYS, parcelClosesAt, lotStageLabel, LOT_STAGES, statusLabel, storeKey, warehousesOf,
-  type ChannelMessage, type CustomQuote, type Dimensions, type ItemRow, type LotParcel, type LotStage, type LotTrack, type LotUpdate, type ParcelLot, type ParcelLotView, type RequestAction, type ServiceRequest, type StoreFollow,
+  billQuote, quoteIsOpen, quoteNumber, quoteTerms, readWarehouses, requestActions, addressLine, deliveryOf, needsDelivery, withDelivery, shipsHome, pieceState, PIECE_HOLD_HOURS, PIECE_STATE_LABELS, requestDueMinor, requestLeftMinor, requestPartsMinor, smallestPartMinor, requestIsOpen, requestNumber, parcelLotNumber, PARCEL_AUTO_DELIVER_DAYS, PARCEL_REMIND_AFTER_DAYS, parcelClosesAt, lotStageLabel, LOT_STAGES, statusLabel, storeKey, warehousesOf,
+  type ChannelMessage, type CustomQuote, type Dimensions, type ItemRow, type LotParcel, type LotStage, type LotTrack, type LotUpdate, type ParcelLot, type ParcelLotView, type RequestAction, type ServiceRequest, type ServiceWorkDoc, type StoreFollow,
 } from '../../../shared/service-work.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import { limited, tooFast } from '../rate-limit.js';
 import { ownPhotos } from '../storage/index.js';
+import { StaleWriteError } from '../data/concurrency.js';
+import { dropPublicCopy, keepUploadedProof, requestProof } from '../storage/proofs.js';
+import { mapLimit } from '../data/lot-view.js';
 import { claimPhotos } from '../storage/release.js';
 import { REVIEW_PHOTO_MAX } from '../../../shared/models.js';
 import { notify } from './notify.js';
 import { spendStoreCredit, termsFor, unspendStoreCredit } from '../billing.js';
 import { creditStoreId } from '../../../shared/billing.js';
+import { storeCreditLeft } from '../../../shared/play.js';
 import { error, handler, json } from './http.js';
 import { isClosed, subjectPartition } from '../../../shared/disputes.js';
 import { NOT_RECEIVED_EXTRA_DAYS } from '../../../shared/orders.js';
@@ -25,7 +29,7 @@ import { NOT_RECEIVED_EXTRA_DAYS } from '../../../shared/orders.js';
 /** "24 Dec", in India's time. */
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
 import { forgetPageStats, lanesOf } from './store-routes.js';
-import { messageFromServiceStore } from './message-routes.js';
+import { messageFromServiceStore, messagesBlocked } from './message-routes.js';
 
 /**
  * Customers working with a forwarder or an artist directly.
@@ -103,6 +107,8 @@ function requestView(request: ServiceRequest, side: 'store' | 'customer', store:
     side,
     actions: requestActions(request, side),
     due: requestDueMinor(request),
+    /** What is still to pay once any confirmed part payments are taken off. */
+    left: request.payment?.confirmedAt ? 0 : requestLeftMinor(request),
     /** Paid cover owed before the parcel is sent, when the store asks for it upfront. */
     coverDue: coverOwedMinor(request),
     /** Where to pay, once there is something to pay for. */
@@ -120,7 +126,7 @@ function requestView(request: ServiceRequest, side: 'store' | 'customer', store:
 /** POST /api/service-store/{kind}/{ownerId}/requests - send the store's form. */
 async function submitRequest(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
-  const user = await auth.requireAuth(request);
+  const user = await auth.requireCapability(request, ['buy', 'sell']);
   const wait = await limited(user.id, 'offer');
   if (wait) return error(429, 'slow_down', `Too many requests. Try again ${wait}.`);
   const repository = await getRepository();
@@ -270,7 +276,7 @@ async function submitRequest(request: HttpRequest, _context: InvocationContext) 
   const earlierBooked = bookedAwb ? await earlierWithAwb(repository, doc, bookedAwb) : [];
   if (earlierBooked.length > 0) doc.awbRepeat = { numbers: earlierBooked.map((row) => row.number).slice(0, 5), at: now };
   await repository.saveServiceWork(doc);
-  if (quote) await repository.saveServiceWork({ ...quote, used: quote.used + 1, updatedAt: now });
+  if (quote) await changeWork<CustomQuote>(repository, key, quote.id, (row) => { row.used += 1; row.updatedAt = now; });
   await notify(repository, crewIds(owner, kind), {
     kind: 'service_store',
     title: `${kind === 'forwarder' ? 'Parcel booked' : `New request ${doc.number}`} · ${subject?.label ?? store.companyName}`,
@@ -376,27 +382,43 @@ async function changeParcelLots(request: HttpRequest, _context: InvocationContex
   if (lotId && add.length > 0 && (lot.stage === 'in_transit' || lot.stage === 'customs')) return error(409, 'lot_left', 'That lot has already left, so no more parcels can go in it.');
   if (lotId && lot.arrivedAt && (input?.stage !== undefined || remove.length > 0)) return error(409, 'lot_arrived', 'That lot has arrived: its parcels are now received and weighed one by one.');
 
-  const touched: ServiceRequest[] = [];
+  // The store's whole book, read once: it answers who is in the lot, and what the reply shows.
+  const book = new Map((await repository.listServiceWork<ServiceRequest>(key, 'request', 5_000)).map((row) => [row.id, row]));
+  const rider = (id: string) => book.get(id) ?? null;
+  /* Every change a parcel gets here, made in one write each: a parcel added
+     and moved in the same press must not be written twice from two copies. */
+  const changes = new Map<string, ((row: ServiceRequest) => void)[]>();
+  const alter = (id: string, change: (row: ServiceRequest) => void) => {
+    const row = book.get(id);
+    if (row) change(row);
+    changes.set(id, [...(changes.get(id) ?? []), change]);
+  };
+  const line = (row: ServiceRequest, byName: string, note: string) => {
+    row.history = [...row.history, { at: now, by: user.id, byName, note, status: row.status }].slice(-80);
+    row.updatedAt = now;
+  };
   for (const id of add) {
-    const parcel = await repository.getServiceWork<ServiceRequest>(key, id);
-    if (!parcel || parcel.type !== 'request') return error(404, 'not_found', 'One of those parcels is gone.');
+    const parcel = rider(id);
+    if (!parcel) return error(404, 'not_found', 'One of those parcels is gone.');
     if (!requestIsOpen(parcel)) return error(409, 'not_active', `${parcel.customerName}'s parcel is finished, so it cannot go in a lot.`);
     if (parcel.lotId === lot.id) continue;
     if (parcel.lotId) return error(409, 'in_a_lot', `${parcel.customerName}'s parcel is already in another lot. Take it out of that lot first.`);
-    parcel.lotId = lot.id;
-    parcel.history = [...parcel.history, { at: now, by: user.id, byName: user.displayName, note: `Added to lot ${lot.name}.`, status: parcel.status }].slice(-80);
-    parcel.updatedAt = now;
-    touched.push(parcel);
+    alter(id, (row) => {
+      if (row.lotId && row.lotId !== lot.id) throw new StaleWriteError(`${row.customerName}'s parcel was just put in another lot.`);
+      row.lotId = lot.id;
+      line(row, user.displayName, `Added to lot ${lot.name}.`);
+    });
   }
   for (const id of remove) {
-    const parcel = await repository.getServiceWork<ServiceRequest>(key, id);
-    if (!parcel || parcel.type !== 'request' || parcel.lotId !== lot.id) continue;
-    parcel.lotId = null;
-    parcel.lotArrivedAt = null;
-    parcel.history = [...parcel.history, { at: now, by: user.id, byName: user.displayName, note: `Taken out of lot ${lot.name}.`, status: parcel.status }].slice(-80);
-    parcel.updatedAt = now;
-    touched.push(parcel);
+    if (rider(id)?.lotId !== lot.id) continue;
+    alter(id, (row) => {
+      if (row.lotId !== lot.id) return;
+      row.lotId = null;
+      row.lotArrivedAt = null;
+      line(row, user.displayName, `Taken out of lot ${lot.name}.`);
+    });
   }
+  const riding = () => [...book.values()].filter((row) => row.lotId === lot.id && requestIsOpen(row));
   if (lotId) {
     const name = text(input?.name, 80);
     if (name) lot.name = name;
@@ -410,7 +432,7 @@ async function changeParcelLots(request: HttpRequest, _context: InvocationContex
   }
   // One step at a time: it cannot leave with a parcel the forwarder has not received, and cannot arrive before it left.
   if (lotId && (input?.arrived === true || (input?.stage !== undefined && ['in_transit', 'customs'].includes(input.stage)))) {
-    const inside = (await repository.listServiceWork<ServiceRequest>(key, 'request', 5_000)).filter((row) => row.lotId === lot.id && requestIsOpen(row));
+    const inside = riding();
     const waiting = inside.find((row) => row.billing === 'arrival' && ['booked', 'sent_in'].includes(row.status));
     if (waiting) return error(409, 'parcel_not_received', `${waiting.customerName}'s parcel has not been marked received at your warehouse yet. Receive it, or take it out of the lot.`);
     const left = lot.stage === 'in_transit' || lot.stage === 'customs' || (lot.updates ?? []).some((row) => row.stage === 'in_transit');
@@ -439,36 +461,33 @@ async function changeParcelLots(request: HttpRequest, _context: InvocationContex
   lot.updatedAt = now;
   await repository.saveServiceWork(lot);
   if (awbMoved && lot.tracking) {
-    const riding = (await repository.listServiceWork<ServiceRequest>(key, 'request', 5_000)).filter((row) => row.lotId === lot.id && requestIsOpen(row));
-    for (const rider of riding) {
-      rider.history = [...rider.history, { at: now, by: user.id, byName: found.store.companyName, note: `Lot AWB ${[lot.tracking.courier, lot.tracking.awb].filter(Boolean).join(' ')} · ${lot.name}`, status: rider.status }].slice(-80);
-      rider.updatedAt = now;
-      await repository.saveServiceWork(rider);
-    }
+    const tracking = [lot.tracking.courier, lot.tracking.awb].filter(Boolean).join(' ');
+    for (const row of riding()) alter(row.id, (parcel) => line(parcel, found.store.companyName, `Lot AWB ${tracking} · ${lot.name}`));
   }
-  if (moved) {
-    const riders = (await repository.listServiceWork<ServiceRequest>(key, 'request', 5_000)).filter((row) => row.lotId === lot.id && requestIsOpen(row) && row.customerId);
-    const label = lotStageLabel(lot);
-    // The same move goes on each parcel's own timeline, so there is one tracking trail to follow.
-    for (const rider of riders) {
-      if (lot.stage === 'arrived') rider.lotArrivedAt = now;
+  const told = moved ? riding().filter((row) => row.customerId) : [];
+  const label = lotStageLabel(lot);
+  // The same move goes on each parcel's own timeline, so there is one tracking trail to follow.
+  for (const row of told) {
+    alter(row.id, (parcel) => {
+      if (lot.stage === 'arrived') parcel.lotArrivedAt = now;
       // A parcel waiting at the origin warehouse leaves with its lot.
-      if (lot.stage === 'in_transit' && rider.billing === 'arrival' && rider.status === 'received') rider.status = 'in_progress';
-      rider.history = [...rider.history, { at: now, by: user.id, byName: found.store.companyName, note: `${label} · ${lot.name}`, status: rider.status }].slice(-80);
-      rider.updatedAt = now;
-      await repository.saveServiceWork(rider);
-    }
-    await notify(repository, [...new Set(riders.map((row) => row.customerId as string))], {
+      if (lot.stage === 'in_transit' && parcel.billing === 'arrival' && parcel.status === 'received') parcel.status = 'in_progress';
+      line(parcel, found.store.companyName, `${label} · ${lot.name}`);
+    });
+  }
+  await mapLimit([...changes], 8, async ([id, steps]) => {
+    const saved = await changeWork<ServiceRequest>(repository, key, id, (row) => { for (const step of steps) step(row); });
+    if (saved) book.set(id, saved);
+  });
+  if (told.length > 0) {
+    await notify(repository, [...new Set(told.map((row) => row.customerId as string))], {
       kind: 'service_store', title: `${found.store.companyName}: ${label}`,
       body: `${lot.stage === 'arrived' ? 'Your parcel has reached India in' : 'Your parcel is in'} ${lot.name}${lot.tracking ? ` · ${[lot.tracking.courier, lot.tracking.awb].filter(Boolean).join(' ')}` : ''}.`,
       link: `/services/mine`,
     });
   }
-  for (const parcel of touched) await repository.saveServiceWork(parcel);
-  const [lots, requests] = await Promise.all([
-    repository.listServiceWork<ParcelLot>(key, 'parcel_lot'),
-    repository.listServiceWork<ServiceRequest>(key, 'request', 5_000),
-  ]);
+  const lots = await repository.listServiceWork<ParcelLot>(key, 'parcel_lot');
+  const requests = [...book.values()];
   return json(lotId ? 200 : 201, { lots: lotViews(lots, requests), lotId: lot.id });
 }
 
@@ -582,6 +601,8 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     courier?: string; awb?: string; stars?: number; text?: string; assigneeId?: string | null;
     weightKg?: number; box?: Partial<Dimensions> | null; photoUrls?: unknown; added?: { label?: string; minor?: number }[];
     address?: unknown; useCredit?: boolean; screenshotUrl?: unknown;
+    /** The price on the customer's screen when they accepted. */
+    seenMinor?: number;
   }>(request);
   if (!input?.action || !(Object.hasOwn(REQUEST_MOVES, input.action) || Object.hasOwn(ARRIVAL_MOVES, input.action))) return error(400, 'invalid_action', 'Unknown move.');
   const action = input.action;
@@ -591,6 +612,10 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
   const now = new Date().toISOString();
   const note = text(input.note, 500);
   let told: { to: 'customer' | 'store'; title: string; body: string } | null = null;
+  // What this move does outside the request itself, done only once the request
+  // is saved: a move that loses a race must leave nothing behind it.
+  const after: (() => Promise<unknown>)[] = [];
+  let undo: (() => Promise<unknown>) | null = null;
   const label = (status: ServiceRequest['status']) => statusLabel({ kind, status, billing: doc.billing }).label;
   const rupees = (minor: number) => `₹${(minor / 100).toLocaleString('en-IN', { minimumFractionDigits: minor % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 
@@ -607,10 +632,13 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     }
     case 'decline':
       doc.status = 'declined';
-      if (doc.work === 'piece') await settlePiece(repository, owner.id, doc, 'release');
+      if (doc.work === 'piece') after.push(() => settlePiece(repository, owner.id, doc, 'release'));
       told = { to: 'customer', title: `${store.companyName} declined ${refOf(doc)}`, body: note || 'They cannot take this one.' };
       break;
     case 'accept':
+      if (input.seenMinor !== undefined && Math.round(Number(input.seenMinor)) !== requestDueMinor(doc)) {
+        return error(409, 'price_changed', `The price is now ${rupees(requestDueMinor(doc))}. Check it and accept again.`);
+      }
       if (!doc.customerId) {
         doc.customerId = user.id;
         doc.customerName = byName;
@@ -637,26 +665,41 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
         doc.answers = next.answers;
       }
       if (needsDelivery(doc)) return error(400, 'no_address', 'Add where it should be delivered before you pay.');
-      const amount = money(input.amountMinor) || requestDueMinor(doc);
+      // Checked before any credit is touched: a refusal here must cost nothing.
+      const left = requestLeftMinor(doc);
+      if (left <= 0) return error(409, 'nothing_due', 'There is nothing left to pay on this.');
+      const amount = Math.min(left, money(input.amountMinor) || left);
+      if (amount < smallestPartMinor(doc)) return error(400, 'too_little', `Pay at least ${rupees(smallestPartMinor(doc))} at a time.`);
+      const shot = input.screenshotUrl ? await keepUploadedProof(input.screenshotUrl, requestProof(doc), user.id) : null;
+      if (input.screenshotUrl && !shot) return error(400, 'bad_photo', 'That screenshot did not upload properly - attach it again.');
+      if (shot) after.push(() => dropPublicCopy(input.screenshotUrl, user.id));
+      const storeCredit = creditStoreId(kind, doc.ownerId);
+      const kept = input.useCredit === false ? 0 : (actor?.storeCredits ?? [])
+        .filter((row) => row.storeId === storeCredit).reduce((sum, row) => sum + storeCreditLeft(row), 0);
+      if (!shot && kept < amount) return error(400, 'no_screenshot', 'Attach a screenshot of the transfer. The transaction reference is optional.');
       // Credit the store gave this customer comes off first, on its own.
+      const spendId = `${doc.id}#${randomUUID().slice(0, 8)}`;
       const credit = input.useCredit === false ? 0
-        : await spendStoreCredit(repository, user.id, creditStoreId(kind, doc.ownerId), amount, { orderId: doc.id, itemName: `${doc.number} · ${doc.title || doc.storeName}` });
+        : await spendStoreCredit(repository, user.id, storeCredit, amount, { orderId: spendId, itemName: `${doc.number} · ${doc.title || doc.storeName}` });
       const reference = text(input.reference, 80) || (credit >= amount ? 'Store credit' : null);
-      const shot = input.screenshotUrl ? await ownPhotos([input.screenshotUrl], 1) : [];
-      if (shot === null) return error(400, 'bad_photo', 'That screenshot did not upload properly - attach it again.');
-      doc.payment = { amountMinor: amount, ...(credit > 0 ? { creditMinor: credit } : {}), reference, screenshotUrl: shot[0] ?? null, claimedAt: now, confirmedAt: null, confirmedBy: null };
+      if (credit > 0) undo = () => unspendStoreCredit(repository, user.id, storeCredit, spendId);
+      doc.payment = { amountMinor: amount, ...(credit > 0 ? { creditMinor: credit, creditSpendId: spendId } : {}), reference, screenshotUrl: shot, claimedAt: now, confirmedAt: null, confirmedBy: null };
       told = {
         to: 'store',
         title: `${doc.customerName} says they paid ${refOf(doc)}`,
-        body: `₹${(amount / 100).toLocaleString('en-IN')}${credit > 0 ? ` (₹${(credit / 100).toLocaleString('en-IN')} from store credit)` : ''}${doc.payment.reference ? ` · ref ${doc.payment.reference}` : ''} — check and confirm.`,
+        body: `${amount < left ? `Part payment: ₹${(amount / 100).toLocaleString('en-IN')} of ${rupees(left)}` : `₹${(amount / 100).toLocaleString('en-IN')}`}${credit > 0 ? ` (₹${(credit / 100).toLocaleString('en-IN')} from store credit)` : ''}${doc.payment.reference ? ` · ref ${doc.payment.reference}` : ''} — check and confirm.`,
       };
       break;
     }
     case 'reject_payment': {
       const said = doc.payment!;
       // Store credit taken for it goes back: the customer pays the whole amount again.
-      if (said.creditMinor && doc.customerId) await unspendStoreCredit(repository, doc.customerId, creditStoreId(kind, doc.ownerId), doc.id);
+      if (said.creditMinor && doc.customerId) {
+        after.push(() => unspendStoreCredit(repository, doc.customerId!, creditStoreId(kind, doc.ownerId), said.creditSpendId ?? doc.id));
+      }
       doc.payment = null;
+      // They thought it was paid, so they get their time to pay again.
+      if (doc.work === 'piece') doc.holdUntil = holdEnds();
       told = {
         to: 'customer', title: `Payment not received · ${refOf(doc)}`,
         body: `${doc.storeName} has not received your ${rupees(said.amountMinor)}${said.reference ? ` (ref ${said.reference})` : ''}.${note ? ` "${note}"` : ''} Check the transfer and pay again, or ask them in their channel.`,
@@ -672,11 +715,22 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       };
       break;
     }
-    case 'confirm_payment':
-      doc.payment = { ...doc.payment!, confirmedAt: now, confirmedBy: user.id };
+    case 'confirm_payment': {
+      const paidNow = { ...doc.payment!, confirmedAt: now, confirmedBy: user.id };
+      if (paidNow.amountMinor < requestLeftMinor(doc)) {
+        // Part of it: counted, and the rest is still owed before anything moves.
+        doc.paidParts = [...(doc.paidParts ?? []), paidNow];
+        doc.payment = null;
+        told = {
+          to: 'customer', title: `${rupees(paidNow.amountMinor)} received · ${refOf(doc)}`,
+          body: `${rupees(requestLeftMinor(doc))} left to pay before ${store.companyName} goes on.`,
+        };
+        break;
+      }
+      doc.payment = paidNow;
       doc.status = 'paid';
       // A ready piece is sold the moment its money is in.
-      if (doc.work === 'piece') await settlePiece(repository, owner.id, doc, 'sold');
+      if (doc.work === 'piece') after.push(() => settlePiece(repository, owner.id, doc, 'sold'));
       told = {
         to: 'customer', title: `Payment confirmed · ${refOf(doc)}`,
         body: doc.work === 'piece' ? `${store.companyName} will pack it and send the tracking number.`
@@ -684,6 +738,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
           : doc.billing === 'arrival' ? 'Your package will be dispatched next.' : kind === 'forwarder' ? 'Send your parcel to the warehouse.' : 'Send your piece to the studio.',
       };
       break;
+    }
     case 'send_in': {
       // The tracking number is how the warehouse matches the box to this customer.
       const awb = text(input.awb, 60) || text(answerFor<string>(doc.fields, doc.answers, 'awb'), 60);
@@ -697,10 +752,10 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       if (doc.awbRepeat) {
         told = { ...told, title: `Tracking number ${awb} was used before · ${doc.customerName}`, body: `It is already on ${doc.awbRepeat.numbers.join(', ')}. Check the box before you receive it.` };
         if (doc.customerId) {
-          await notify(repository, [doc.customerId], {
+          after.push(() => notify(repository, [doc.customerId], {
             kind: 'service_store', title: `That tracking number was used before`,
             body: `${awb} is already on another parcel at ${store.companyName}. Check you typed it right; they have been told too.`, link: customerLink(doc),
-          });
+          }));
         }
       }
       break;
@@ -732,9 +787,10 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     }
     case 'pay_cover': {
       const amount = coverOwedMinor(doc);
-      const coverShot = input.screenshotUrl ? await ownPhotos([input.screenshotUrl], 1) : [];
-      if (coverShot === null) return error(400, 'bad_photo', 'That screenshot did not upload properly - attach it again.');
-      doc.coverPayment = { amountMinor: amount, reference: text(input.reference, 80) || null, screenshotUrl: coverShot[0] ?? null, claimedAt: now, confirmedAt: null, confirmedBy: null };
+      const coverShot = await keepUploadedProof(input.screenshotUrl, requestProof(doc), user.id);
+      if (!coverShot) return error(400, input.screenshotUrl ? 'bad_photo' : 'no_screenshot', input.screenshotUrl ? 'That screenshot did not upload properly - attach it again.' : 'Attach a screenshot of the transfer.');
+      after.push(() => dropPublicCopy(input.screenshotUrl, user.id));
+      doc.coverPayment = { amountMinor: amount, reference: text(input.reference, 80) || null, screenshotUrl: coverShot, claimedAt: now, confirmedAt: null, confirmedBy: null };
       told = { to: 'store', title: `${doc.customerName} paid the cover on ${refOf(doc)}`, body: `${rupees(amount)}${doc.coverPayment.reference ? ` · ref ${doc.coverPayment.reference}` : ''} — check and confirm.` };
       break;
     }
@@ -804,7 +860,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     }
     case 'cancel':
       doc.status = 'cancelled';
-      if (doc.work === 'piece') await settlePiece(repository, owner.id, doc, 'release');
+      if (doc.work === 'piece') after.push(() => settlePiece(repository, owner.id, doc, 'release'));
       told = { to: 'store', title: `${doc.customerName} cancelled ${refOf(doc)}`, body: note || 'Nothing more to do.' };
       break;
     case 'review': {
@@ -815,7 +871,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       const reviewPhotos = await ownPhotos(input.photoUrls ?? [], REVIEW_PHOTO_MAX);
       if (reviewPhotos === null) return error(400, 'invalid_review', `Up to ${REVIEW_PHOTO_MAX} photos, uploaded here.`);
       doc.review = { stars, text: cleanReviewText(String(input.text), 1000), at: now, ...(reviewPhotos.length ? { photoUrls: reviewPhotos } : {}) };
-      await claimPhotos(reviewPhotos, `service_review:${doc.id}`);
+      after.push(() => claimPhotos(reviewPhotos, `service_review:${doc.id}`));
       forgetPageStats(kind, owner.id);
       told = { to: 'store', title: `${stars}★ for ${refOf(doc)}`, body: doc.review.text || `${doc.customerName} rated it.` };
       break;
@@ -827,7 +883,7 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       doc.assigneeId = who?.userId ?? null;
       doc.assigneeName = who?.name ?? null;
       if (who && who.userId !== user.id) {
-        await notify(repository, [who.userId], { kind: 'service_store', title: `${capFirst(refOf(doc))} is yours`, body: `${byName} assigned it to you.`, link: consoleLink(doc) });
+        after.push(() => notify(repository, [who.userId], { kind: 'service_store', title: `${capFirst(refOf(doc))} is yours`, body: `${byName} assigned it to you.`, link: consoleLink(doc) }));
       }
       break;
     }
@@ -837,7 +893,8 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     quote: `Quoted ₹${((doc.quoteMinor ?? 0) / 100).toLocaleString('en-IN')}`,
     decline: 'Declined', accept: 'Accepted the quote', cancel: 'Cancelled',
     pay: `Paid ₹${((doc.payment?.amountMinor ?? 0) / 100).toLocaleString('en-IN')}${doc.payment?.reference ? ` (ref ${doc.payment.reference})` : ''}`,
-    confirm_payment: 'Confirmed the payment arrived',
+    confirm_payment: doc.payment ? 'Confirmed the payment arrived'
+      : `Confirmed a part payment of ${rupees(doc.paidParts?.at(-1)?.amountMinor ?? 0)} arrived · ${rupees(requestLeftMinor(doc))} left`,
     reject_payment: 'Said the payment has not arrived',
     reject_cover: 'Said the cover payment has not arrived',
     send_in: `Sent it to the warehouse${doc.inbound?.awb ? ` · ${[doc.inbound.courier, doc.inbound.awb].filter(Boolean).join(' ')}` : ''}${doc.awbRepeat ? ' · tracking number already used on another request' : ''}`,
@@ -857,7 +914,14 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
     : `${done[action] ?? label(doc.status)}${note && action !== 'quote' ? ` — ${note}` : ''}.`;
   doc.history = [...doc.history, { at: now, by: user.id, byName, note: words, status: doc.status }].slice(-80);
   doc.updatedAt = now;
-  await repository.saveServiceWork(doc);
+  try {
+    await repository.saveServiceWork(doc);
+  } catch (err) {
+    // Somebody else moved it first: any credit taken for this goes back.
+    if (undo) await undo();
+    throw err;
+  }
+  for (const step of after) await step();
 
   if (told) {
     const audience = told.to === 'customer' ? [doc.customerId] : crewIds(owner, kind);
@@ -907,6 +971,8 @@ async function createLink(request: HttpRequest, _context: InvocationContext) {
   if (!isLive(store)) return error(409, 'not_live', 'Your store needs to be live to take payments.');
   // A forwarder prices by the kg: it sends a custom quote, and the customer ships on it like any parcel.
   if (kind === 'forwarder') return error(403, 'forwarder_quotes', 'Forwarders send a custom per-kg quote in the chat instead of a payment link.');
+  const wait = await limited(user.id, 'paylink');
+  if (wait) return error(429, 'slow_down', `Too many links. Try again ${wait}.`);
   const input = await body<{ title?: string; description?: string; amountMinor?: number; days?: number; subjectId?: string; customer?: string; pieceId?: string }>(request);
   const title = text(input?.title, 120);
   const amount = money(input?.amountMinor);
@@ -916,6 +982,7 @@ async function createLink(request: HttpRequest, _context: InvocationContext) {
   const customer = handle ? (await repository.getByHandle(handle))?.user ?? null : null;
   if (handle && !customer) return error(404, 'no_customer', 'No one by that handle.');
   if (customer && rightsIn(owner, kind, customer.id).length > 0) return error(400, 'own_team', 'That is someone on your own team.');
+  if (customer && await messagesBlocked(owner.id, customer.id, repository)) return error(403, 'blocked', NOT_REACHABLE);
   const piece = kind === 'artist' && input?.pieceId
     ? ((store as ArtistProfile).portfolio ?? []).find((row) => row.id === input.pieceId) ?? null : null;
   const subjects = liveOfferings(store as ArtistProfile).map((offering) => ({ id: offering.id, label: offering.name }));
@@ -958,6 +1025,11 @@ async function createLink(request: HttpRequest, _context: InvocationContext) {
   return json(201, { request: doc, link: customerLink(doc), sentInChat });
 }
 
+/** Said to a store that cannot reach somebody, whichever side shut it: who blocked whom is not theirs to know. */
+const NOT_REACHABLE = 'You cannot send this person anything right now.';
+
+const holdEnds = () => new Date(Date.now() + PIECE_HOLD_HOURS * 3_600_000).toISOString();
+
 const rupeesOf = (minor: number) => `₹${(minor / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
 /**
@@ -991,7 +1063,8 @@ async function settlePiece(repository: Repo, ownerId: string, doc: ServiceReques
  */
 async function buyPiece(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
-  const user = await auth.requireAuth(request);
+  // The same bar as any order: an account that cannot pay must not keep a painting from one that can.
+  const user = await auth.requireCapability(request, ['buy']);
   const wait = await limited(user.id, 'offer');
   if (wait) return error(429, 'slow_down', `Too many requests. Try again ${wait}.`);
   const repository = await getRepository();
@@ -1018,8 +1091,8 @@ async function buyPiece(request: HttpRequest, _context: InvocationContext) {
     billing: 'quote', work: 'piece', piece: { id: piece.id, title, url: piece.url },
     feeTerms: await termsFor(repository, 'artist', owner),
     estimateMinor: piece.priceMinor ?? 0, chargeableKg: null, quoteMinor: piece.priceMinor ?? 0, quoteNote: '', turnaroundDays: null,
-    status: 'accepted', assigneeId: null, assigneeName: null, payment: null, tracking: null, review: null,
-    history: [{ at: now, by: user.id, byName: account?.displayName ?? user.displayName, note: `Bought ${title} — reserved while they pay.`, status: 'accepted' }],
+    status: 'accepted', holdUntil: holdEnds(), assigneeId: null, assigneeName: null, payment: null, tracking: null, review: null,
+    history: [{ at: now, by: user.id, byName: account?.displayName ?? user.displayName, note: `Bought ${title} — reserved for ${PIECE_HOLD_HOURS} hours while they pay.`, status: 'accepted' }],
     createdAt: now, updatedAt: now,
   };
   if (input?.address !== undefined && input.address !== null) {
@@ -1037,10 +1110,15 @@ async function buyPiece(request: HttpRequest, _context: InvocationContext) {
     artistProfile: { ...fresh.artistProfile, portfolio: fresh.artistProfile.portfolio.map((row) => row.id === piece.id ? { ...row, heldFor: draft.id } : row) },
   });
   forgetPageStats('artist', owner.id);
-  await repository.saveServiceWork(draft);
+  try {
+    await repository.saveServiceWork(draft);
+  } catch (err) {
+    await settlePiece(repository, owner.id, draft, 'release');
+    throw err;
+  }
   await notify(repository, crewIds(owner, 'artist'), {
     kind: 'service_store', title: `${draft.customerName} bought ${title}`,
-    body: `${rupeesOf(draft.quoteMinor ?? 0)} · held for them while they pay.`, link: consoleLink(draft),
+    body: `${rupeesOf(draft.quoteMinor ?? 0)} · held for them for ${PIECE_HOLD_HOURS} hours while they pay.`, link: consoleLink(draft),
   }, { except: user.id });
   return json(201, { ...requestView(draft, 'customer', store, 'artist'), link: customerLink(draft) });
 }
@@ -1230,9 +1308,8 @@ async function liveQuotes(repository: Repo, rows: CustomQuote[]): Promise<Custom
 export async function sweepShippedParcels(repository: Repo): Promise<number> {
   const now = new Date();
   const askFrom = new Date(now.getTime() - PARCEL_REMIND_AFTER_DAYS * 86_400_000).toISOString();
-  const rows = await repository.listShippedServiceRequests(askFrom, 200);
   let done = 0;
-  for (const row of rows) {
+  for await (const row of shippedBefore(repository, askFrom)) {
     if (row.status !== 'shipped' || !row.tracking) continue;
     // A problem raised about it holds the clock: it is not "delivered with nobody objecting".
     const disputes = await repository.listDisputesForOrder(subjectPartition('parcel', row.id));
@@ -1248,15 +1325,20 @@ export async function sweepShippedParcels(repository: Repo): Promise<number> {
           body: `Tap "I received it" once it is with you, or "Not received yet" if it has not come. Otherwise it counts as delivered on ${shortDate(closes)}.`,
           link: customerLink(row),
         });
-        row.receiptAskedAt = now.toISOString();
-        await repository.saveServiceWork(row);
+        await changeWork<ServiceRequest>(repository, row.storeId, row.id, (fresh) => { fresh.receiptAskedAt = now.toISOString(); });
       }
       continue;
     }
     row.status = 'delivered';
     row.history = [...row.history, { at: now.toISOString(), by: 'system', byName: row.storeName, note: `Closed automatically: no problem raised within ${PARCEL_AUTO_DELIVER_DAYS + (row.closeExtraDays ?? 0)} days of dispatch.`, status: 'delivered' as const }].slice(-80);
     row.updatedAt = now.toISOString();
-    await repository.saveServiceWork(row);
+    try {
+      await repository.saveServiceWork(row);
+    } catch (err) {
+      // Somebody pressed something on it this very moment; the next run looks again.
+      if (err instanceof StaleWriteError) continue;
+      throw err;
+    }
     forgetPageStats(row.kind, row.ownerId);
     const owner = await repository.getUserById(row.ownerId);
     if (row.customerId) {
@@ -1268,6 +1350,76 @@ export async function sweepShippedParcels(repository: Repo): Promise<number> {
     done += 1;
   }
   return done;
+}
+
+/** Every parcel dispatched before then, a page at a time, so ones held by a dispute never hide the rest. */
+async function* shippedBefore(repository: Repo, beforeIso: string): AsyncGenerator<ServiceRequest> {
+  const seen = new Set<string>();
+  let from = '';
+  for (let page = 0; page < 25; page += 1) {
+    const rows = await repository.listShippedServiceRequests(beforeIso, 200, from);
+    for (const row of rows) {
+      if (seen.has(row.id)) continue;
+      seen.add(row.id);
+      yield row;
+    }
+    if (rows.length < 200) return;
+    from = rows.at(-1)!.tracking!.at;
+  }
+}
+
+/**
+ * The clock's sweep: a ready artwork reserved by a buyer who has not paid in
+ * time goes back on sale, and both sides are told.
+ */
+export async function sweepLapsedPieces(repository: Repo): Promise<number> {
+  const now = new Date();
+  const rows = await repository.listLapsedPieceHolds(now.toISOString(), new Date(now.getTime() - PIECE_HOLD_HOURS * 3_600_000).toISOString(), 200);
+  let done = 0;
+  for (const row of rows) {
+    // A part payment is money the studio has: that is theirs to settle, not the clock's.
+    if ((row.paidParts?.length ?? 0) > 0) continue;
+    row.status = 'cancelled';
+    row.history = [...row.history, { at: now.toISOString(), by: 'system', byName: row.storeName, note: 'Not paid in time, so it went back on sale.', status: 'cancelled' as const }].slice(-80);
+    row.updatedAt = now.toISOString();
+    try {
+      await repository.saveServiceWork(row);
+    } catch (err) {
+      if (err instanceof StaleWriteError) continue;
+      throw err;
+    }
+    await settlePiece(repository, row.ownerId, row, 'release');
+    await notify(repository, [row.customerId], {
+      kind: 'service_store', title: `${row.title} is back on sale`,
+      body: `It was reserved for you, but ${row.storeName} did not get a payment in time. You can buy it again while it is there.`, link: customerLink(row),
+    });
+    const owner = await repository.getUserById(row.ownerId);
+    if (owner) {
+      await notify(repository, crewIds(owner, 'artist'), {
+        kind: 'service_store', title: `${row.title} is back on sale`, body: `${row.customerName} reserved it and did not pay in time.`, link: consoleLink(row),
+      });
+    }
+    done += 1;
+  }
+  return done;
+}
+
+/**
+ * Reads one of a store's documents, changes it and writes it back, starting
+ * again when somebody else wrote it in between. Only for changes that hold
+ * whatever the document says by then, like one more line on its history.
+ */
+async function changeWork<T extends ServiceWorkDoc>(repository: Repo, storeId: string, id: string, change: (doc: T) => void): Promise<T | null> {
+  for (let attempt = 0; ; attempt += 1) {
+    const doc = await repository.getServiceWork<T>(storeId, id);
+    if (!doc) return null;
+    change(doc);
+    try {
+      return await repository.saveServiceWork(doc);
+    } catch (err) {
+      if (!(err instanceof StaleWriteError) || attempt >= 4) throw err;
+    }
+  }
 }
 
 /** The clock's sweep: every quote past its date is deleted. */
@@ -1358,6 +1510,9 @@ async function sendQuote(request: HttpRequest, _context: InvocationContext) {
   const customer = handle ? (await repository.getByHandle(handle))?.user ?? null : null;
   if (!customer) return error(404, 'no_customer', 'No one by that handle.');
   if (rightsIn(owner, kind, customer.id).length > 0) return error(400, 'own_team', 'That is someone on your own team.');
+  const wait = await limited(user.id, 'paylink');
+  if (wait) return error(429, 'slow_down', `Too many quotes. Try again ${wait}.`);
+  if (await messagesBlocked(owner.id, customer.id, repository)) return error(403, 'blocked', NOT_REACHABLE);
   const lane = input.laneId ? lanesOf(store as ForwarderProfile).find((row) => row.id === input.laneId) : undefined;
   const route = lane
     ? { laneId: lane.id, originCountry: lane.originCountry, destinationCountry: lane.destinationCountry, mode: lane.mode }
@@ -1403,7 +1558,7 @@ async function sendQuote(request: HttpRequest, _context: InvocationContext) {
  */
 async function askQuote(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
-  const user = await auth.requireAuth(request);
+  const user = await auth.requireCapability(request, ['buy', 'sell']);
   const wait = await limited(user.id, 'offer');
   if (wait) return error(429, 'slow_down', `Too many requests. Try again ${wait}.`);
   const repository = await getRepository();
@@ -1515,6 +1670,8 @@ async function actOnQuote(request: HttpRequest, _context: InvocationContext) {
   const input = await body<{
     action?: string; ratePerKgMinor?: number; minChargeKg?: number; transitDaysMin?: number; transitDaysMax?: number;
     batteries?: string; note?: string; expiresAt?: string; warehouses?: unknown;
+    /** When the offer on the customer's screen was sent. */
+    seenAt?: string;
   }>(request);
   const actor = await repository.getUserById(user.id);
   const byName = actor?.displayName ?? user.displayName;
@@ -1529,6 +1686,10 @@ async function actOnQuote(request: HttpRequest, _context: InvocationContext) {
     if (side !== 'customer') return error(403, 'forbidden', 'Only the customer can answer a quote.');
     if (!quoteIsOpen(quote)) return error(409, 'not_open', 'That quote is not waiting for an answer.');
     const accepted = input.action === 'accept';
+    // Priced again while they were reading: they agree to what they saw, or look again.
+    if (accepted && input.seenAt && input.seenAt !== quote.offer?.sentAt) {
+      return error(409, 'price_changed', 'The forwarder changed this quote a moment ago. Check the new terms and accept again.');
+    }
     quote.status = accepted ? 'accepted' : 'rejected';
     if (accepted) quote.acceptedAt = now;
     quote.history = [...quote.history, { at: now, by: user.id, byName, note: accepted ? 'Accepted the quote.' : `Rejected the quote${input.note ? ` — ${text(input.note, 300)}` : ''}.` }];
@@ -1547,6 +1708,7 @@ async function actOnQuote(request: HttpRequest, _context: InvocationContext) {
     quote.status = 'declined';
     quote.history = [...quote.history, { at: now, by: user.id, byName, note: `Declined${input.note ? ` — ${text(input.note, 300)}` : ''}.` }];
   } else if (input?.action === 'offer') {
+    if (await messagesBlocked(quote.ownerId, quote.customerId, repository)) return error(403, 'blocked', NOT_REACHABLE);
     const read = readOffer(input, byName, now);
     if ('error' in read) return error(400, read.code, read.error);
     quote.offer = read.offer;

@@ -180,8 +180,8 @@ async function listingMeta(
     fill?.line,
     `from ${shopLine(seller)}`,
     moment === 'booked' || moment === 'fill' || (listing.preOrder && !moment)
-      ? 'Join the pre-order - it ships when it fills. Buyer Protection on Figmark.'
-      : 'Buyer Protection on Figmark.',
+      ? 'Join the pre-order - it ships when it fills. Every seller is verified.'
+      : 'Every seller on Figmark is verified.',
   ].filter(Boolean);
   return { title, description: parts.join(' · '), image: listingCardUrl(origin, listing, seller, offMinor, code), large: true, fallback, ...CARD_TAGS };
 }
@@ -204,7 +204,7 @@ async function metaFor(repository: Repo, origin: string, url: URL): Promise<Meta
     return code ? resolveInvite(repository, code) : null;
   };
   const fallbackMeta: Meta = {
-    title: 'Figmark - import pre-orders, Buyer Protection and real reviews',
+    title: 'Figmark - import pre-orders, verified sellers and real reviews',
     description: 'Join pre-orders from import resellers, track every stage, and pay with Buyer Protection (Upcoming). Every seller verifies their identity before they can sell.',
     image: `${origin}${DEFAULT_IMAGE}`,
     large: true,
@@ -228,7 +228,7 @@ async function metaFor(repository: Repo, origin: string, url: URL): Promise<Meta
     return seller
       ? {
           title: `${name} invited you to sell on Figmark`,
-          description: 'Run pre-orders with order manifests, tracking buyers can see, Buyer Protection and affiliates who sell for you. Opening a shop takes a minute.',
+          description: 'Run pre-orders with order manifests, tracking buyers can see and affiliates who sell for you. Opening a shop takes a minute.',
           image: inviteCardUrl(origin, first, true, inviter), large: true, fallback: `/?i=${encodeURIComponent(first)}`, ...CARD_TAGS,
         }
       : {
@@ -442,7 +442,7 @@ async function inviteCard(origin: string, inviter: User, seller: boolean): Promi
     headline: seller ? 'Sell with me on Figmark' : 'Come shop with me',
     hero: { kind: 'brand' },
     title: seller ? 'Open your shop' : 'Join me on Figmark',
-    detail: seller ? 'Pre-orders · tracking · Buyer Protection · affiliates' : 'Pre-orders · Buyer Protection · hobby leaderboards',
+    detail: seller ? 'Pre-orders · tracking · affiliates' : 'Pre-orders · verified sellers · hobby leaderboards',
     badge: {
       name: shop?.storefrontName ?? inviter.displayName,
       level,
@@ -592,7 +592,7 @@ async function og(request: HttpRequest, _context: InvocationContext) {
     meta = await metaFor(await getRepository(), origin, url);
   } catch {
     meta = {
-      title: 'Figmark', description: 'Import pre-orders, Buyer Protection and real reviews.',
+      title: 'Figmark', description: 'Import pre-orders, verified sellers and real reviews.',
       image: `${origin}${DEFAULT_IMAGE}`, large: true, fallback: '/', ...CARD_TAGS,
     };
   }

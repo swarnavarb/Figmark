@@ -76,6 +76,7 @@ const {
   suggestionsRoute, leaderboardRoute, topicPostsRoute,
 } = await import(new URL('feed-routes.js', apiRoot));
 const { toggleSavedStoreRoute, savedStoresRoute } = await import(new URL('saved-store-routes.js', apiRoot));
+const { proofRoute } = await import(new URL('../api/dist/api/src/functions/proof-routes.js', import.meta.url));
 const { inboxRoute, threadRoute, sendMessageRoute, publicProfileRoute, setUsernameRoute, reactToMessageRoute, blockRoute, muteRoute, dealItemsRoute,
   blockedListRoute, unblockRoute, uploadChatPhotoRoute, chatPhotoRoute, deleteMessageRoute, discardChatPhotoRoute } =
   await import(new URL('message-routes.js', apiRoot));
@@ -360,6 +361,7 @@ const routes = [
   ['POST', '/api/message-photos/discard', discardChatPhotoRoute],
   ['POST', '/api/messages/:handle/delete', deleteMessageRoute],
   ['GET', '/api/messages/:handle/photos/:name', chatPhotoRoute],
+  ['GET', '/api/proofs/:name', proofRoute],
   ['GET', '/api/u/:handle', publicProfileRoute],
   ['POST', '/api/me/username', setUsernameRoute],
   ['GET', '/api/orders/:id/state', orderStateRoute],

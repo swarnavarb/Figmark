@@ -1,7 +1,7 @@
 import { releasePieces } from '../../../shared/pieces.js';
 import { reviewTextProblem, cleanReviewText } from '../../../shared/review-text.js';
 import { shopRefusal } from '../../../shared/shop-status.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { REVIEW_DIRECTIONS, type DisputeReason } from '../../../shared/enums.js';
 import { threadIdFor } from '../../../shared/handles.js';
@@ -64,7 +64,9 @@ import { error, handler, json } from './http.js';
 import { simulatedMoneyRefused } from '../simulated-money.js';
 import { callOffOrder } from './call-off.js';
 import { checkBehaviour } from '../behaviour-watch.js';
-import { ownPhotos } from '../storage/index.js';
+import { ownPhotoName, ownPhotos } from '../storage/index.js';
+import { dropPublicCopy, keepInlineProof, keepUploadedProof, orderProof } from '../storage/proofs.js';
+import { StaleWriteError } from '../data/concurrency.js';
 import { claimPhotos } from '../storage/release.js';
 import { tooFast } from '../rate-limit.js';
 import { badgeIdOf, badgePagePath, milestone } from '../play.js';
@@ -1032,7 +1034,7 @@ async function claimPayment(request: HttpRequest, _context: InvocationContext) {
   putClaim(order, {
     claimedAt: now,
     reference: reference || null,
-    screenshot: screenshot || null,
+    screenshot: screenshot ? await keepInlineProof(screenshot, orderProof(order), user.id) : null,
     decision: null,
     decidedAt: null,
     decidedReason: null,
@@ -1268,7 +1270,7 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
   const user = await auth.requireAuth(request);
   const repository = await getRepository();
 
-  let body: { orderIds?: string[]; amountMinor?: number; reference?: string; screenshot?: string };
+  let body: { orderIds?: string[]; amountMinor?: number; reference?: string; screenshot?: string; key?: string };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -1283,12 +1285,26 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
   if ('refusal' in shot) return shot.refusal;
   const { screenshot } = shot;
 
+  /* One press, one payment: sent again after a dropped connection or a half
+     finished save, the same key finds what it already did and finishes the
+     rest, instead of claiming the money twice. */
+  const batchId = typeof body.key === 'string' && body.key.length >= 8
+    ? `bat_${createHash('sha256').update(`${user.id}|${body.key}`).digest('hex').slice(0, 12)}`
+    : `bat_${randomUUID().slice(0, 12)}`;
+  const doneMinor = (order: Order): number | null => {
+    if (order.paymentClaim?.batchId === batchId) return 0;
+    const paid = (order.payments ?? []).filter((entry) => entry.batchId === batchId);
+    return paid.length > 0 ? paid.reduce((sum, entry) => sum + entry.amountMinor, 0)
+      : (order.credits ?? []).some((credit) => credit.batchId === batchId) ? 0 : null;
+  };
+  const payable = (order: Order) => doneMinor(order) !== null || actionsFor(order, user.id).includes('pay_more');
+
   const selected: Order[] = [];
   // Read together, then judged in the order they were asked for.
   const read = await Promise.all(ids.map((id) => repository.getOrder(id)));
   for (const order of read) {
     if (!order || order.buyerId !== user.id) return error(404, 'not_found', 'No such purchase of yours.');
-    if (!actionsFor(order, user.id).includes('pay_more')) {
+    if (!payable(order)) {
       return error(409, 'not_payable', `${order.itemName} is not waiting on a further payment.`);
     }
     selected.push(order);
@@ -1306,14 +1322,35 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
   // lot, still owing, and paid the same way.
   const others = (await repository.listOrdersForBuyer(user.id)).filter((o) =>
     o.sellerId === first.sellerId && o.lotId === first.lotId && !ids.includes(o.id)
-    && actionsFor(o, user.id).includes('pay_more') && methodOf(o) === method);
+    && payable(o) && methodOf(o) === method);
 
   const byId = new Map([...selected, ...others].map((o) => [o.id, o]));
-  const outstanding = (o: Order) => ({ id: o.id, outstandingMinor: orderMoney(o).outstandingMinor });
+  const outstanding = (o: Order) => ({ id: o.id, outstandingMinor: orderMoney(o).outstandingMinor + (doneMinor(o) ?? 0) });
   const plan = allocatePayment(amountMinor, selected.map(outstanding), others.map(outstanding));
 
-  const batchId = `bat_${randomUUID().slice(0, 12)}`;
-  const touched = new Map<string, Order>();
+  /** What this payment does to each order it reaches, so it can be done again on a fresh copy. */
+  const steps = new Map<string, ((order: Order) => void)[]>();
+  const onto = (id: string, step: (order: Order) => void) => steps.set(id, [...(steps.get(id) ?? []), step]);
+  const saveAll = async (): Promise<Order[]> => {
+    const saved: Order[] = [];
+    for (const [id, todo] of steps) {
+      let order = byId.get(id)!;
+      for (let attempt = 0; ; attempt += 1) {
+        if (doneMinor(order) !== null) { saved.push(order); break; }
+        for (const step of todo) step(order);
+        try {
+          saved.push(await repository.updateOrder({ ...order, updatedAt: now }));
+          break;
+        } catch (err) {
+          // Somebody moved this one at the same moment: look again, and only go on if it still takes money.
+          const fresh = err instanceof StaleWriteError && attempt < 3 ? await repository.getOrder(id) : null;
+          if (!fresh || !payable(fresh)) throw err;
+          order = fresh;
+        }
+      }
+    }
+    return saved;
+  };
   const now = new Date().toISOString();
   const reference = body.reference?.trim() || null;
   const holderId = plan.lines.at(-1)?.orderId ?? first.id;
@@ -1332,32 +1369,28 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
     return error(400, 'no_screenshot', 'Add a screenshot of the payment. The transaction reference is optional.');
   }
   if (method === 'direct') {
-    for (const line of plan.lines) {
-      const order = byId.get(line.orderId)!;
+    const proof = await keepInlineProof(screenshot, orderProof(first), user.id);
+    for (const line of plan.lines) onto(line.orderId, (order) => {
       order.paymentStatus = 'claimed';
       putClaim(order, {
-        claimedAt: now, reference, screenshot: screenshot || null, decision: null, decidedAt: null, decidedReason: null,
+        claimedAt: now, reference, screenshot: proof, decision: null, decidedAt: null, decidedReason: null,
         plan: 'additional', amountMinor: line.amountMinor, batchId, batchTotalMinor: amountMinor,
         excessMinor: line.orderId === holderId ? plan.extraMinor : undefined,
       });
       note(order, reference ? `Buyer paid directly — reference ${reference}.` : 'Buyer paid directly.', user.id);
-      touched.set(order.id, order);
-    }
+    });
     // Everything owing was covered and there is still money left over: it
     // has nowhere to land but the group's own last order, claimed on its own.
-    if (plan.extraMinor > 0 && !touched.has(holderId)) {
-      const holder = byId.get(holderId)!;
+    if (plan.extraMinor > 0 && !steps.has(holderId)) onto(holderId, (holder) => {
       holder.paymentStatus = 'claimed';
       putClaim(holder, {
-        claimedAt: now, reference, screenshot: screenshot || null, decision: null, decidedAt: null, decidedReason: null,
+        claimedAt: now, reference, screenshot: proof, decision: null, decidedAt: null, decidedReason: null,
         plan: 'additional', amountMinor: 0, batchId, batchTotalMinor: amountMinor, excessMinor: plan.extraMinor,
       });
       note(holder, reference ? `Buyer paid directly — reference ${reference}.` : 'Buyer paid directly.', user.id);
-      touched.set(holder.id, holder);
-    }
-    const saved: Order[] = [];
-    for (const order of touched.values()) saved.push(await repository.updateOrder({ ...order, updatedAt: now }));
-  await preOrderMoneyMoved(repository, saved);
+    });
+    const saved = await saveAll();
+    await preOrderMoneyMoved(repository, saved);
 
     const named = await orderNames(repository, first);
     await notify(repository, [first.sellerId], {
@@ -1370,8 +1403,7 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
     return json(200, { allocation: plan, method, orders: saved, awaiting: 'seller', simulatedPayment: false });
   }
 
-  for (const line of plan.lines) {
-    const order = byId.get(line.orderId)!;
+  for (const line of plan.lines) onto(line.orderId, (order) => {
     record(order, {
       kind: 'additional', method, amountMinor: line.amountMinor, batchId, batchTotalMinor: amountMinor,
       reference, recordedBy: user.id,
@@ -1380,12 +1412,10 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
     if (order.hold.state === 'held') {
       order.hold = { ...order.hold, amountMinor: order.hold.amountMinor + line.amountMinor };
     }
-    touched.set(order.id, order);
-  }
+  });
 
   // Over the balance: kept against the last item it reached, never dropped.
-  if (plan.extraMinor > 0) {
-    const holder = byId.get(holderId)!;
+  if (plan.extraMinor > 0) onto(holderId, (holder) => {
     holder.credits = [
       ...(holder.credits ?? []),
       {
@@ -1400,11 +1430,9 @@ async function payMore(request: HttpRequest, _context: InvocationContext) {
       },
     ];
     note(holder, `💰 Extra payment / credit — ${rupees(plan.extraMinor)}`, user.id);
-    touched.set(holder.id, holder);
-  }
+  });
 
-  const saved: Order[] = [];
-  for (const order of touched.values()) saved.push(await repository.updateOrder({ ...order, updatedAt: now }));
+  const saved = await saveAll();
   await preOrderMoneyMoved(repository, saved);
 
   const named = await orderNames(repository, first);
@@ -1452,7 +1480,7 @@ async function refundCredit(request: HttpRequest, _context: InvocationContext) {
     creditId: string; reference: string; screenshotUrl: string; message: string; amountMinor: number; inPerson: boolean;
   }>(request);
   const reference = body.reference?.trim() || null;
-  const proof = refundProof(reference, body.screenshotUrl, body.inPerson === true);
+  const proof = await refundProof(reference, body.screenshotUrl, body.inPerson === true);
   if ('refusal' in proof) return proof.refusal;
   const screenshotUrl = proof.screenshotUrl;
   const blocked = await refundBlocked(repository, order, body.inPerson === true);
@@ -1478,10 +1506,24 @@ async function refundCredit(request: HttpRequest, _context: InvocationContext) {
 
   note(order, `↩️ Seller refunded ${rupees(total)}${reference ? ` (reference ${reference})` : ''}. Waiting for the buyer to confirm it arrived.`, user.id);
   order.updatedAt = now;
+  await hideRefundProof(order, screenshotUrl, user.id);
   const saved = await repository.updateOrder(order);
+  await dropPublicCopy(screenshotUrl, user.id);
 
   await tellBuyerRefunded(repository, order, total, reference, body.message);
   return json(200, { order: saved, sentMinor: total });
+}
+
+/** Swaps a refund's uploaded screenshot for a private copy, wherever the order's credits name it. */
+async function hideRefundProof(order: Order, url: string | null, by: string): Promise<void> {
+  const kept = url ? await keepUploadedProof(url, orderProof(order), by) : null;
+  if (!kept) return;
+  const swap = <T extends { screenshotUrl?: string | null }>(entry: T): T => (entry.screenshotUrl === url ? { ...entry, screenshotUrl: kept } : entry);
+  order.credits = (order.credits ?? []).map((credit) => ({
+    ...credit,
+    ...(credit.pendingRefund ? { pendingRefund: swap(credit.pendingRefund) } : {}),
+    ...(credit.refundLog ? { refundLog: credit.refundLog.map(swap) } : {}),
+  }));
 }
 
 /**
@@ -1490,11 +1532,11 @@ async function refundCredit(request: HttpRequest, _context: InvocationContext) {
  * asked whether it arrived and needs something to look for. The screenshot
  * is uploaded to the photo store first and arrives here as its address.
  */
-function refundProof(
+async function refundProof(
   reference: string | null, rawUrl: string | undefined, inPerson = false,
-): { screenshotUrl: string | null } | { refusal: ReturnType<typeof error> } {
+): Promise<{ screenshotUrl: string | null } | { refusal: ReturnType<typeof error> }> {
   const screenshotUrl = rawUrl?.trim() || null;
-  if (screenshotUrl && !screenshotUrl.startsWith('/api/photos/') && !screenshotUrl.startsWith('https://')) {
+  if (screenshotUrl && !(await ownPhotoName(screenshotUrl))) {
     return { refusal: error(400, 'invalid_screenshot', 'That screenshot did not upload properly. Try attaching it again.') };
   }
   // Cash across a counter has no transfer to show: when and where it was
@@ -1597,7 +1639,7 @@ async function startRefund(request: HttpRequest, _context: InvocationContext) {
   const reference = body.reference?.trim() || null;
   if (amountMinor <= 0) return error(400, 'invalid_amount', 'Enter the amount you are refunding.');
   if (reason.length < 3) return error(400, 'no_reason', 'Say what this refund is for, so the buyer knows.');
-  const proof = refundProof(reference, body.screenshotUrl, body.inPerson === true);
+  const proof = await refundProof(reference, body.screenshotUrl, body.inPerson === true);
   if ('refusal' in proof) return proof.refusal;
   const blocked = await refundBlocked(repository, order, body.inPerson === true);
   if (blocked) return blocked;
@@ -1623,10 +1665,12 @@ async function startRefund(request: HttpRequest, _context: InvocationContext) {
   order.credits = [...(order.credits ?? []), credit];
   note(order, `↩️ Seller refunded ${rupees(amountMinor)} — ${reason}${reference ? ` (reference ${reference})` : ''}. Waiting for the buyer to confirm it arrived.`, user.id);
   order.updatedAt = now;
+  await hideRefundProof(order, proof.screenshotUrl, user.id);
   const saved = await repository.updateOrder(order);
+  await dropPublicCopy(proof.screenshotUrl, user.id);
 
   await tellBuyerRefunded(repository, order, amountMinor, reference, body.message);
-  return json(201, { order: saved, credit });
+  return json(201, { order: saved, credit: saved.credits?.find((entry) => entry.id === credit.id) ?? credit });
 }
 
 /**
@@ -2957,7 +3001,7 @@ async function submitReversal(request: HttpRequest, _context: InvocationContext)
   record(order, { kind: 'refund', method: methodOf(order), amountMinor, reference: reference || null, recordedBy: user.id });
 
   order.reversal = {
-    ...reversal, reference: reference || null, screenshot: screenshot || null, reversedAt: now, reversedBy: user.id,
+    ...reversal, reference: reference || null, screenshot: await keepInlineProof(screenshot, orderProof(order), user.id), reversedAt: now, reversedBy: user.id,
     amountMinor,
   };
   order.status = 'cancelled_reversed';

@@ -3837,7 +3837,7 @@ export const api = {
   updateLotDetails: (id: string, body: Partial<LotDetails>) =>
     post<{ lot: Lot }>(`/lots/${encodeURIComponent(id)}/details`, body),
   /** A link to this order's journey that opens without an account. */
-  trackLink: (orderId: string) => post<{ token: string; path: string }>(`/orders/${encodeURIComponent(orderId)}/track-link`, {}),
+  trackLink: (orderId: string, fresh = false) => post<{ token: string; path: string }>(`/orders/${encodeURIComponent(orderId)}/track-link`, { fresh }),
   publicTracking: (token: string) => request<PublicTracking>(`/track/${encodeURIComponent(token)}`),
   lotContents: (id: string) => request<LotContents>(`/lots/${encodeURIComponent(id)}/contents`),
   assignToLot: (id: string, listingIds: string[], remove = false) =>

@@ -21,7 +21,7 @@ import { tickPowerSales } from './functions/power-sale.js';
 import { closeDuePreOrders } from './functions/preorder.js';
 import { settleDueGames } from './play.js';
 import { sendHeldPushes } from './push.js';
-import { sweepExpiredQuotes, sweepShippedParcels } from './functions/service-work-routes.js';
+import { sweepExpiredQuotes, sweepLapsedPieces, sweepShippedParcels } from './functions/service-work-routes.js';
 import { refreshAllSellerStats } from './seller-stats.js';
 import { sweepFees } from './billing.js';
 import { refreshBoards } from './functions/board-routes.js';
@@ -81,6 +81,9 @@ app.timer('clock', {
 
     /* A parcel out for delivery for a week with nobody objecting counts as delivered, and both sides are asked to rate. */
     await run(context, 'parcel-clock', () => sweepShippedParcels(repository), (n) => `closed ${n} delivered parcel(s)`);
+
+    /* An artwork reserved by a buyer who never paid goes back on sale. */
+    await run(context, 'piece-clock', () => sweepLapsedPieces(repository), (n) => `released ${n} unpaid artwork(s)`);
 
     /* Hunts past the end their poster chose are deleted with their answers and photos. */
     await run(context, 'want-clock', () => sweepEndedWants(repository), (n) => `deleted ${n} ended hunt(s)`);

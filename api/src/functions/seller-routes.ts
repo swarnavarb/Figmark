@@ -15,6 +15,7 @@ import { USERNAME_PROBLEMS, checkUsername, suggestUsername } from '../../../shar
 import { personRef } from '../../../shared/parties.js';
 import { hasArrived, readyGated, supplierIdOf } from '../../../shared/services.js';
 import { getAuthService } from '../auth/index.js';
+import { claimForList } from '../storage/proofs.js';
 import { getRepository } from '../data/index.js';
 import { mapLimit } from '../data/lot-view.js';
 
@@ -455,7 +456,7 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
       shipTo: order.shipTo ?? null,
       paymentStatus: order.paymentStatus,
       status: order.status,
-      claim: order.paymentClaim ?? null,
+      claim: claimForList(order),
       /** Earlier payments on this order the seller said never arrived: the deny form's default follows it. */
       claimsDenied: (order.pastClaims ?? []).filter((past) => past.decision === 'denied').length,
       /** Nothing paid on it yet, so a denial decides whether the item stays reserved. */

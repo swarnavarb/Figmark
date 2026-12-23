@@ -49,7 +49,7 @@ import type { SellerCardSource } from '../data/repository.js';
 import { loadReports, moderation, saveReports } from '../moderation.js';
 import type { ContentReport } from '../../../shared/moderation.js';
 import { isLive } from '../../../shared/service-stores.js';
-import { claimPhotos, releaseListingPhotos } from '../storage/release.js';
+import { claimPhotos } from '../storage/release.js';
 import { getPhotoStore, ownPhotoName } from '../storage/index.js';
 import { error, handler, json } from './http.js';
 import { acceptedPlace, checkoutUnitPriceMinor, releaseHold, repriceCheckout } from './placement.js';
@@ -2685,12 +2685,8 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
   await tellPriceDropped(repository, listing, updated);
   if (!updated.privateFor) await everyListing(repository).then((all) => alertForListing(repository, updated, all)).catch(() => 0);
   await claimPhotos(updated.photos.map((photo) => photo.blobName || photo.url), `listing:${updated.id}`);
-  if (Array.isArray(body.photos)) {
-    // Photos taken off the listing leave the blob too, unless something else still names them.
-    const names = new Set(updated.photos.flatMap((photo) => [photo.url, photo.blobName]));
-    const dropped = listing.photos.filter((photo) => !names.has(photo.url) && !(photo.blobName && names.has(photo.blobName)));
-    if (dropped.length > 0) await releaseListingPhotos([{ ...listing, photos: dropped }], repository);
-  }
+  // Photos taken off are left to the nightly photo sweep: knowing that nothing
+  // else shows one means reading the whole database, once a night, not per edit.
   // A new expiry moves the item between counting fully and counting half.
   if (body.expiresAt !== undefined) await refreshIdentity(repository, updated.sellerId);
   return json(200, { listing: updated });

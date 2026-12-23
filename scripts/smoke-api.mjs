@@ -382,7 +382,7 @@ const expireCampaign = async (id) => {
  */
 const PAY_SHOT = 'data:image/png;base64,iVBORw0KGgo=';
 /** The same for a refund the seller sends: its screenshot, uploaded first, arrives as an address. */
-const TRANSFER_SHOT = 'https://example.com/transfer-screenshot.jpg';
+const TRANSFER_SHOT = '/api/photos/cccccccc-cccc-4ccc-8ccc-cccccccccccc.jpg';
 const withShot = (request, field = 'screenshot', value = PAY_SHOT) => {
   const read = request.json;
   return { ...request, json: async () => {
@@ -413,6 +413,17 @@ const req = ({ headers = {}, body, query = {}, params = {}, bytes, method } = {}
     return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   },
 });
+
+/** Paying a store needs a screenshot: one is uploaded and attached unless the check says otherwise. */
+const { getPhotoStore: proofStore } = await import(new URL('../api/dist/api/src/storage/index.js', import.meta.url));
+const actOnServiceRequest = async (request, context) => {
+  const body = await request.json();
+  if (['pay', 'pay_cover'].includes(body?.action) && !('screenshotUrl' in body)) {
+    const { url } = await (await proofStore()).upload(new Uint8Array(Buffer.from('PNG')), 'image/png');
+    return actOnServiceRequestRaw({ ...request, json: async () => ({ ...body, screenshotUrl: url }) }, context);
+  }
+  return actOnServiceRequestRaw(request, context);
+};
 
 let passed = 0;
 const check = async (name, fn) => {
@@ -9539,7 +9550,7 @@ await check('an additional payment asks the seller before it counts, same as the
   assert.equal(claimed.jsonBody.method, 'direct', 'the original method is kept');
   const claimedOrder = claimed.jsonBody.orders.find((o) => o.id === oA.id);
   assert.equal(claimedOrder.paymentStatus, 'claimed');
-  assert.equal(claimedOrder.paymentClaim.screenshot, 'data:image/png;base64,UE5H', 'the screenshot goes to the seller with the claim');
+  assert.match(claimedOrder.paymentClaim.screenshot, /^\/api\/proofs\/[\w-]+\.png$/, 'the screenshot goes to the seller with the claim, by its private address');
   const state = (await orderState(req({ headers: auth, params: { id: oA.id } }), ctx)).jsonBody;
   assert.ok(state.actions.includes('settle_claim'), 'the seller is asked whether it arrived');
   const denied = await settleClaim(req({ headers: auth, params: { id: oA.id }, body: { accept: false, reason: 'Never landed' } }), ctx);
@@ -9668,7 +9679,7 @@ await check('an extra payment can be kept for later, then moved onto the buyer\'
 await check('the rest is returned, the buyer confirms, and only then is it a refund', async () => {
   const id = oC.id;
   // A screenshot alone is proof enough.
-  const sent = (await refundCredit(req({ headers: auth, params: { id }, body: { screenshotUrl: '/api/photos/rtn2.jpg' } }), ctx)).jsonBody;
+  const sent = (await refundCredit(req({ headers: auth, params: { id }, body: { screenshotUrl: '/api/photos/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.jpg' } }), ctx)).jsonBody;
   assert.equal(sent.sentMinor, 60_000, 'only what was not moved elsewhere');
   const got = (await ackCreditRefund(req({ headers: payAuth, params: { id }, body: { received: true } }), ctx)).jsonBody;
   const credit = got.order.credits[0];
@@ -10171,9 +10182,9 @@ await check('a cancelled paid order lands on Refunds, and part-refunds leave the
 
   // The rest, and the reversal finishes on its own.
   await refundCredit(req({ headers: auth, params: { id: orderId },
-    body: { creditId: listed.creditId, amountMinor: 20_000, screenshotUrl: '/api/photos/p2.jpg' } }), ctx);
+    body: { creditId: listed.creditId, amountMinor: 20_000, screenshotUrl: '/api/photos/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.jpg' } }), ctx);
   const shots = (await sales(req({ headers: auth }), ctx)).jsonBody.refundHistory.filter((h) => h.orderId === orderId);
-  assert.ok(shots.some((h) => h.screenshotUrl === '/api/photos/p2.jpg'), 'the screenshot is kept in the history');
+  assert.ok(shots.some((h) => h.screenshotUrl === '/api/photos/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.jpg'), 'the screenshot is kept in the history');
   const done = (await ackCreditRefund(req({ headers: buyer.headers, params: { id: orderId }, body: { received: true } }), ctx)).jsonBody.order;
   assert.equal(done.status, 'cancelled_reversed');
   assert.equal(done.paymentStatus, 'refunded');
@@ -10248,7 +10259,7 @@ await check('a direct payment needs its screenshot, and a big one is compressed 
     body: { screenshot: `data:image/jpeg;base64,${big.toString('base64')}` } }), ctx);
   assert.equal(claimed.status, 200, JSON.stringify(claimed.jsonBody));
   const kept = (await (await getRepository()).getOrder(orderId)).paymentClaim.screenshot;
-  const keptBytes = Buffer.from(kept.split(',')[1], 'base64').byteLength;
+  const keptBytes = (await (await proofStore()).readPrivate(kept.split('/').pop())).bytes.byteLength;
   assert.ok(keptBytes <= 150 * 1024 && keptBytes < big.byteLength, `compressed: ${big.byteLength} -> ${keptBytes}`);
 });
 
@@ -10280,7 +10291,7 @@ await check('a payment turned down, then paid and confirmed, no longer counts as
   // The turned-down claim is kept, reference and all, for the timeline's proof link.
   const reclaimed = await repository.getOrder(orderId);
   assert.deepEqual(reclaimed.pastClaims.map((claim) => [claim.reference, claim.decision]), [['UTR-CW-1', 'denied']]);
-  assert.equal(reclaimed.paymentClaim.screenshot, 'data:image/jpeg;base64,QUJD');
+  assert.match(reclaimed.paymentClaim.screenshot, /^\/api\/proofs\//);
   await settleClaim(req({ headers: auth, params: { id: orderId }, body: { accept: true } }), ctx);
   // A shop with sales behind it is not told this one is its first.
   const tracked = (await orderTracking(req({ headers: auth, params: { id: orderId } }), ctx)).jsonBody;
@@ -14133,7 +14144,7 @@ await check('a buyer shows off what arrived in the shop\'s channel, without a ra
 
 /* ── shops by what they are about ──────────────────────────────────────── */
 const {
-  submitRequestRoute: submitServiceRequest, requestActRoute: actOnServiceRequest, assignedRequestsRoute: assignedRequests,
+  submitRequestRoute: submitServiceRequest, requestActRoute: actOnServiceRequestRaw, assignedRequestsRoute: assignedRequests,
   askQuoteRoute: askQuote, quoteActRoute: actOnQuote, sendQuoteRoute: sendQuote, paymentLinkRoute: paymentLink, myQuotesRoute: myQuotes, storeQuotesRoute: storeQuotes, sweepExpiredQuotes,
   myRequestsRoute: myServiceRequests, parcelLotsRoute, parcelLotsChangeRoute, sweepShippedParcels,
 } = await import(new URL('service-work-routes.js', fns));

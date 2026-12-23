@@ -328,7 +328,13 @@ export interface Repository {
    */
   listServiceWork<T extends ServiceWorkDoc>(storeId: string, type: T['type'], limit?: number): Promise<T[]>;
   getServiceWork<T extends ServiceWorkDoc>(storeId: string, id: string): Promise<T | null>;
+  /**
+   * Write one. A document read from here is refused with `StaleWriteError`
+   * when somebody else wrote it in between; a new one is written as it is.
+   */
   saveServiceWork<T extends ServiceWorkDoc>(doc: T): Promise<T>;
+  /** Artworks reserved for a buyer whose time to pay has run out. */
+  listLapsedPieceHolds(nowIso: string, madeBeforeIso: string, limit: number): Promise<ServiceRequest[]>;
   deleteServiceWork(storeId: string, id: string): Promise<void>;
   /** Every request one customer has made, across stores. */
   listServiceRequestsBy(customerId: string): Promise<ServiceRequest[]>;
@@ -343,7 +349,7 @@ export interface Repository {
   /** Custom quotes past their expiry, for the clock to delete. */
   listExpiredServiceQuotes(nowIso: string, limit: number): Promise<CustomQuote[]>;
   /** Parcels dispatched to their customer before `beforeIso` and still not delivered: what the delivery clock closes. */
-  listShippedServiceRequests(beforeIso: string, limit: number): Promise<ServiceRequest[]>;
+  listShippedServiceRequests(beforeIso: string, limit: number, fromIso?: string): Promise<ServiceRequest[]>;
   /**
    * Pre-orders with a deadline behind them that nobody has acted on yet: the
    * cutoff passed before it went ahead, or the seller's time to decide ran out.
@@ -579,7 +585,7 @@ export interface Repository {
    */
   listMessages(threadId: string, limit?: number, before?: string): Promise<Message[]>;
   /** Every message touching any of these handles, for the inbox. */
-  listMessagesForHandles(handles: readonly string[], limit?: number): Promise<Message[]>;
+  listMessagesForHandles(handles: readonly string[], limit?: number, before?: string): Promise<Message[]>;
   sendMessage(message: Message): Promise<Message>;
   /** Writes a message back, for reactions. */
   updateMessage(message: Message): Promise<Message>;

@@ -42,6 +42,9 @@ function revocationId(token: string): string {
   return `revoked:${sessionDigest(token)}`;
 }
 
+/** More listings than any shop, or the site, holds: "no limit" for a query that has to name one. */
+const EVERY_LISTING = 100_000;
+
 /**
  * Cosmos DB (Core/SQL) implementation.
  *
@@ -842,7 +845,7 @@ export class CosmosRepository implements Repository {
     return resources.reverse();
   }
 
-  async listMessagesForHandles(handles: readonly string[], limit = 300): Promise<Message[]> {
+  async listMessagesForHandles(handles: readonly string[], limit = 300, before = '~'): Promise<Message[]> {
     if (handles.length === 0) return [];
     const lowered = handles.map((handle) => handle.toLowerCase());
     const { resources } = await this.container('messages')
@@ -851,10 +854,11 @@ export class CosmosRepository implements Repository {
           // `from` and `to` are reserved words in Cosmos SQL, so they can only
           // be reached through the bracket form: `c.from` is a syntax error and
           // the whole query comes back 400.
-          'SELECT * FROM c WHERE ARRAY_CONTAINS(@handles, c["from"].handle) OR ARRAY_CONTAINS(@handles, c["to"].handle)' +
+          'SELECT * FROM c WHERE (ARRAY_CONTAINS(@handles, c["from"].handle) OR ARRAY_CONTAINS(@handles, c["to"].handle)) AND c.createdAt <= @before' +
             ' ORDER BY c.createdAt DESC OFFSET 0 LIMIT @limit',
         parameters: [
           { name: '@handles', value: lowered },
+          { name: '@before', value: before },
           { name: '@limit', value: limit },
         ],
       })
@@ -1340,8 +1344,22 @@ export class CosmosRepository implements Repository {
   }
 
   async saveServiceWork<T extends ServiceWorkDoc>(doc: T): Promise<T> {
-    const { resource } = await this.container('serviceWork').items.upsert<T>(doc);
-    return (resource as T | undefined) ?? doc;
+    // Read earlier, so written only if nobody else wrote it since: two people
+    // answering one parcel must not both be told it worked. A document with no
+    // etag was made here and is written as it is.
+    const etag = (doc as T & { _etag?: string })._etag;
+    if (!etag) {
+      const { resource } = await this.container('serviceWork').items.upsert<T>(doc);
+      return resource ? adopt(doc, resource as T) : doc;
+    }
+    try {
+      const { resource } = await this.container('serviceWork').item(doc.id, doc.storeId)
+        .replace<T>(doc, { accessCondition: { type: 'IfMatch', condition: etag } });
+      return resource ? adopt(doc, resource as T) : doc;
+    } catch (error) {
+      if ((error as { code?: number }).code === 412 || isNotFound(error)) throw new StaleWriteError();
+      throw error;
+    }
   }
 
   async deleteServiceWork(storeId: string, id: string): Promise<void> {
@@ -1395,12 +1413,24 @@ export class CosmosRepository implements Repository {
     return resources;
   }
 
-  async listShippedServiceRequests(beforeIso: string, limit: number): Promise<ServiceRequest[]> {
+  async listShippedServiceRequests(beforeIso: string, limit: number, fromIso = ''): Promise<ServiceRequest[]> {
     // Cross-partition, but only what is out for delivery and past its window.
     const { resources } = await this.container('serviceWork')
       .items.query<ServiceRequest>({
-        query: "SELECT TOP @limit * FROM c WHERE c.type = 'request' AND c.status = 'shipped' AND c.tracking.at <= @before",
-        parameters: [{ name: '@before', value: beforeIso }, { name: '@limit', value: limit }],
+        query: "SELECT TOP @limit * FROM c WHERE c.type = 'request' AND c.status = 'shipped' AND c.tracking.at <= @before AND c.tracking.at >= @from ORDER BY c.tracking.at",
+        parameters: [{ name: '@from', value: fromIso }, { name: '@before', value: beforeIso }, { name: '@limit', value: limit }],
+      })
+      .fetchAll();
+    return resources;
+  }
+
+  async listLapsedPieceHolds(nowIso: string, madeBeforeIso: string, limit: number): Promise<ServiceRequest[]> {
+    // Cross-partition, but only artworks reserved and not paid for in time.
+    const { resources } = await this.container('serviceWork')
+      .items.query<ServiceRequest>({
+        query: "SELECT TOP @limit * FROM c WHERE c.type = 'request' AND c.work = 'piece' AND c.status = 'accepted' AND IS_NULL(c.payment)"
+          + " AND (c.holdUntil <= @now OR (NOT IS_DEFINED(c.holdUntil) AND c.createdAt <= @before)) ORDER BY c.createdAt",
+        parameters: [{ name: '@now', value: nowIso }, { name: '@before', value: madeBeforeIso }, { name: '@limit', value: limit }],
       })
       .fetchAll();
     return resources;
@@ -2142,7 +2172,10 @@ export class CosmosRepository implements Repository {
    * query check reads like any other.
    */
   async listListings(query: CatalogQuery = {}): Promise<Listing[]> {
-    const limit = query.limit ?? 100;
+    // One shop's whole book - to delete an account, export it, or list it to its
+    // owner - is all of it unless the caller asks for less. Only the open
+    // catalog has a page size of its own.
+    const limit = query.limit ?? (query.includeHidden ? EVERY_LISTING : 100);
     // "Newest" means the later of listed and bumped, which Cosmos cannot ORDER BY.
     const ranked = !query.sort || query.sort === 'newest';
     // One clause per search word. Only the number of clauses follows the term;

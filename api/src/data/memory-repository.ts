@@ -414,7 +414,9 @@ export class MemoryRepository implements Repository {
         items.sort(newestOrder);
     }
 
-    return query.limit ? items.slice(0, query.limit) : items;
+    // The open catalog has a page size, as in Cosmos; a shop's whole book does not.
+    const limit = query.limit ?? (query.includeHidden ? items.length : 100);
+    return items.slice(0, limit);
   }
 
   async getListing(id: string): Promise<Listing | null> {
@@ -715,10 +717,10 @@ export class MemoryRepository implements Repository {
       .slice(-limit);
   }
 
-  async listMessagesForHandles(handles: readonly string[], limit = 300): Promise<Message[]> {
+  async listMessagesForHandles(handles: readonly string[], limit = 300, before = '~'): Promise<Message[]> {
     const mine = new Set(handles.map((handle) => handle.toLowerCase()));
     return [...this.messages.values()]
-      .filter((message) => mine.has(message.from.handle) || mine.has(message.to.handle))
+      .filter((message) => (mine.has(message.from.handle) || mine.has(message.to.handle)) && message.createdAt <= before)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .slice(0, limit);
   }
@@ -843,8 +845,23 @@ export class MemoryRepository implements Repository {
   }
 
   async saveServiceWork<T extends ServiceWorkDoc>(doc: T): Promise<T> {
-    this.serviceWork.set(this.serviceKey(doc.storeId, doc.id), structuredClone(doc));
+    // As in Cosmos: written only if nobody else wrote it since it was read.
+    const key = this.serviceKey(doc.storeId, doc.id);
+    const versioned = doc as T & { _etag?: string };
+    if (versioned._etag && (this.serviceWork.get(key) as { _etag?: string } | undefined)?._etag !== versioned._etag) throw new StaleWriteError();
+    versioned._etag = `w${this.serviceWrites += 1}`;
+    this.serviceWork.set(key, structuredClone(doc));
     return doc;
+  }
+  private serviceWrites = 0;
+
+  async listLapsedPieceHolds(nowIso: string, madeBeforeIso: string, limit: number): Promise<ServiceRequest[]> {
+    return [...this.serviceWork.values()]
+      .filter((doc): doc is ServiceRequest => doc.type === 'request' && doc.work === 'piece' && doc.status === 'accepted' && !doc.payment
+        && (doc.holdUntil ? doc.holdUntil <= nowIso : doc.createdAt <= madeBeforeIso))
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .slice(0, limit)
+      .map((doc) => structuredClone(doc));
   }
 
   async deleteServiceWork(storeId: string, id: string): Promise<void> {
@@ -880,9 +897,10 @@ export class MemoryRepository implements Repository {
       .map((doc) => structuredClone(doc));
   }
 
-  async listShippedServiceRequests(beforeIso: string, limit: number): Promise<ServiceRequest[]> {
+  async listShippedServiceRequests(beforeIso: string, limit: number, fromIso = ''): Promise<ServiceRequest[]> {
     return [...this.serviceWork.values()]
-      .filter((doc): doc is ServiceRequest => doc.type === 'request' && doc.status === 'shipped' && Boolean(doc.tracking) && doc.tracking!.at <= beforeIso)
+      .filter((doc): doc is ServiceRequest => doc.type === 'request' && doc.status === 'shipped' && Boolean(doc.tracking) && doc.tracking!.at <= beforeIso && doc.tracking!.at >= fromIso)
+      .sort((a, b) => a.tracking!.at.localeCompare(b.tracking!.at))
       .slice(0, limit)
       .map((doc) => structuredClone(doc));
   }
