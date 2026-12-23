@@ -44,7 +44,7 @@ const SHOP_TABS: Record<string, string> = {
   items: 'Listings', payments: 'Orders', orders: 'Orders', refunds: 'Refunds', lots: 'Lots', routes: 'Routes', engage: 'Engage',
   offers: 'Offers', loyalty: 'Loyalty cards', overview: 'Overview', insights: 'Insights', customers: 'Customers', itemdata: 'Items',
   operations: 'Operations', analytics: 'Money', profit: 'Real profit', calculator: 'Calculator', storefront: 'Storefront',
-  templates: 'Quick fill', people: 'Crew',
+  templates: 'Quick fill', people: 'Crew', shipments: 'Shipments', grow: 'Grow', money: 'Money', data: 'Insights',
 };
 
 function nameOf(pathname: string, search: string): string {
@@ -79,7 +79,7 @@ export function PageTitle() {
     read();
     const page = document.querySelector('.route-fade')?.parentElement;
     const watch = page ? new MutationObserver(soon) : null;
-    if (page) watch?.observe(page, { childList: true, subtree: true });
+    if (page) watch?.observe(page, { childList: true, subtree: true, characterData: true });
     return () => {
       window.clearTimeout(timer);
       watch?.disconnect();

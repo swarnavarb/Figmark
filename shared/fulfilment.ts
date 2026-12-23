@@ -204,22 +204,6 @@ export function labelFor(stage: FulfilmentStage): string {
   );
 }
 
-/**
- * How far through its pipeline an order is, 0-1.
- *
- * Read from the order's own history rather than its current stage, so an item
- * moved into a later shipment does not appear to go backwards: progress is the
- * furthest stage it has ever reached.
- */
-export function progressOf(order: Pick<Order, 'lotId' | 'stage' | 'stageHistory'>): number {
-  const stages = stagesFor(order);
-  const reached = [order.stage, ...order.stageHistory.map((event) => event.stage)]
-    .map((stage) => stages.indexOf(stage))
-    .filter((index) => index >= 0);
-  if (reached.length === 0) return 0;
-  return (Math.max(...reached) + 1) / stages.length;
-}
-
 /** The furthest stage the order has reached, for rendering the timeline. */
 export function furthestStage(
   order: Pick<Order, 'lotId' | 'stage' | 'stageHistory'>,

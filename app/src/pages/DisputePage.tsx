@@ -105,10 +105,10 @@ export function DisputePage() {
           </p>
         )}
         {data.holdsMoney && data.heldMinor !== null && (
-          <div className="kv">
+          <dl className="kv">
             <dt>Held by Figmark</dt>
             <dd>{formatMoney(data.heldMinor, data.currency)}</dd>
-          </div>
+          </dl>
         )}
         {order && !data.holdsMoney && (
           <p className="faint" style={{ margin: 0 }}>
@@ -119,10 +119,10 @@ export function DisputePage() {
           </p>
         )}
         {current && !dispute.resolvedAt && (
-          <div className="kv">
+          <dl className="kv">
             <dt>Round {current.n} of {MAX_ROUNDS}</dt>
             <dd>{current.managerName}<ManagerMark id={current.managerId} /> decides by {formatDateOrdinal(current.decideBy)}</dd>
-          </div>
+          </dl>
         )}
         {data.overdue && !dispute.resolvedAt && (
           <p className="notice notice--warn" style={{ margin: 0 }}>
@@ -148,10 +148,10 @@ export function DisputePage() {
                 : `${nameOf(offer.fromUserId)} offered to settle`}
             </span>
             {data.holdsMoney && (
-              <div className="kv">
+              <dl className="kv">
                 <dt>Back to the buyer</dt>
                 <dd>{formatMoney(offer.refundMinor, data.currency)}</dd>
-              </div>
+              </dl>
             )}
             {(offer.terms || offer.note) && <p className="muted" style={{ margin: 0 }}>{offer.terms || offer.note}</p>}
             {fromManager && (

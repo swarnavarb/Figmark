@@ -29,24 +29,30 @@ export function HeldOpen({ name, first, children }: { name: string; first: numbe
       setHold(0);
       return undefined;
     }
-    let kept = rememberedHeight(name, first);
-    setHold(kept);
+    const wanted = rememberedHeight(name, first);
+    setHold(wanted);
+    let settled = 0;
     const watch = new ResizeObserver(([entry]) => {
       const height = Math.round(entry?.contentRect.height ?? 0);
       if (height < 40) return;
-      if (height >= kept * 0.9) setHold(0);
-      kept = height;
-      try {
-        localStorage.setItem(heightKey(name), String(height));
-      } catch {
-        // Only a nicety: without storage the default is used again.
-      }
+      // Pieces arrive one by one: let go only once they fill the room, and
+      // remember a height only when it has stopped changing.
+      if (height >= wanted * 0.9) setHold(0);
+      window.clearTimeout(settled);
+      settled = window.setTimeout(() => {
+        try {
+          localStorage.setItem(heightKey(name), String(height));
+        } catch {
+          // Only a nicety: without storage the default is used again.
+        }
+      }, 1500);
     });
     watch.observe(box);
     const timer = window.setTimeout(() => setHold(0), HOLD_MS);
     return () => {
       watch.disconnect();
       window.clearTimeout(timer);
+      window.clearTimeout(settled);
     };
   }, [name, first]);
 

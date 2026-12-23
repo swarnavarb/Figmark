@@ -55,17 +55,21 @@ function pagesFirst(): Plugin {
         const css = js.flatMap((name) => [...(named.get(name)?.viteMetadata?.importedCss ?? [])]);
         return [path, js, css];
       });
+      // The wave under Home's header: the largest thing on it, and only named in its styles.
+      const wave = Object.keys(bundle).find((name) => /buy-waves[^/]*\.svg$/.test(name));
+      if (!wave) this.error('boot/pages.js: no buy-waves.svg');
       const source = `(function () {
   var pages = ${JSON.stringify(pages)};
   var add = function (rel, href, as) {
     var link = document.createElement('link');
-    link.rel = rel; link.href = '/' + href; link.crossOrigin = '';
+    link.rel = rel; link.href = '/' + href; if (as !== 'image') link.crossOrigin = '';
     if (as) link.as = as;
     document.head.appendChild(link);
   };
   // The answers the page starts with, asked for now rather than once it runs.
   add('preload', 'api/bootstrap', 'fetch');
   if (location.pathname === '/' && !location.search) add('preload', 'api/feed?sort=newest', 'fetch');
+  if (location.pathname === '/') add('preload', '${wave}', 'image');
   pages.some(function (page) {
     if (!new RegExp(page[0]).test(location.pathname)) return false;
     page[1].forEach(function (file) { add('modulepreload', file); });

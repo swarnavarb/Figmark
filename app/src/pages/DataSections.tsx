@@ -101,7 +101,7 @@ function DayBars({ days, label }: { days: { day: string; views: number }[]; labe
   const shown = days.find((row) => row.day === picked);
   return (
     <div className="dbars-wrap">
-      <div className="dbars" role="img" aria-label={label}>
+      <div className="dbars" role="group" aria-label={label}>
         {days.map((row) => (
           <button key={row.day} type="button" className={`dbars__bar${picked === row.day ? ' is-on' : ''}`}
             style={{ height: `${Math.max(4, Math.round((row.views / peak) * 100))}%` }}

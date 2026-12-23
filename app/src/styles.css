@@ -1550,6 +1550,7 @@ summary::-webkit-details-marker { display: none; }
 .row { display: flex; align-items: center; gap: 10px; }
 .row--between { justify-content: space-between; }
 
+dl.kv { margin-block: 0; }
 .kv { display: flex; justify-content: space-between; gap: 14px; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: var(--t-sm); }
 .kv:last-child { border-bottom: 0; }
 .kv dt { color: var(--text-dim); }
@@ -5659,7 +5660,7 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
   font-family: var(--ui); font-variant-numeric: tabular-nums; font-size: var(--t-2xs); font-weight: var(--w-semi); letter-spacing: 0.08em; text-transform: uppercase;
 }
 .qrarity--legendary { background: var(--q-gold); color: var(--q-gold-ink); }
-.qrarity--epic { background: var(--q-epic); color: #fff; }
+.qrarity--epic { background: var(--q-epic); color: #14052B; }
 .qrarity--new { background: var(--lime); color: var(--lime-ink); }
 .qrarity--rare { background: var(--blue); color: #fff; }
 .qrarity--common { background: var(--surface-hover); color: var(--text-dim); }
@@ -5950,7 +5951,8 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
   background: linear-gradient(160deg, var(--qh, var(--violet)), color-mix(in srgb, var(--qh, var(--violet)) 45%, #000));
   color: #0B0F18;
 }
-.qsticker.is-locked { opacity: 0.38; filter: grayscale(1); }
+.qsticker.is-locked { filter: grayscale(1); }
+.qsticker.is-locked .qsticker__hex { opacity: 0.38; }
 .qsticker__name { font-weight: var(--w-semi); }
 
 /* ── Celebration ───────────────────────────────────────────────────────── */
@@ -8733,7 +8735,7 @@ html.is-installed, html.is-installed body { overscroll-behavior-y: none; }
   padding: 3px var(--s2); border-radius: var(--r-pill);
   font-family: var(--mono); font-size: var(--t-2xs); font-weight: var(--w-medium);
   letter-spacing: 0.08em; text-transform: uppercase; line-height: 1.3;
-  color: var(--violet-text); background: var(--violet-soft); border: 1px solid var(--violet-line);
+  color: var(--violet-pale); background: var(--violet-soft); border: 1px solid var(--violet-line);
 }
 .ctype--sale { color: var(--lime-pale); background: var(--lime-soft); border-color: var(--lime-line); }
 .ctype--debate { color: var(--pink-text); background: var(--pink-soft); border-color: var(--pink-line); }

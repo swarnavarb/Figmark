@@ -288,7 +288,7 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
             )}
             {fee && (
               <div className="raise__pay">
-                <div className="kv"><dt>Dispute fee</dt><dd>{formatMoney(fee.feeMinor, fee.currency)}</dd></div>
+                <dl className="kv"><dt>Dispute fee</dt><dd>{formatMoney(fee.feeMinor, fee.currency)}</dd></dl>
                 <p className="faint" style={{ margin: 0 }}>
                   No payment provider is connected yet, so nothing is charged now: the fee is recorded against you and
                   collected by Figmark later, never paid to a person. It is not refunded, whatever the result. If you are
