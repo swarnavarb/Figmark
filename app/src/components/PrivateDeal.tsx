@@ -208,10 +208,11 @@ export function DealForm({ us, them, onClose, onSent, initialTitle = '' }: {
 }
 
 /** "1h 42m left", "8m left", ticking. */
-function useCountdown(until: string | null | undefined): { left: number; label: string } {
+function useCountdown(until: string | null | undefined, from: string): { left: number; label: string } {
   const now = useNow(until ? 15_000 : null);
   if (!until) return { left: Infinity, label: '' };
-  const left = Date.parse(until) - now;
+  // The page's clock ticks every 15 seconds, so it can be behind a card that has just arrived.
+  const left = Date.parse(until) - Math.max(now, Date.parse(from));
   if (left <= 0) return { left: 0, label: 'Ended' };
   const minutes = Math.ceil(left / 60_000);
   const label = minutes >= 60
@@ -224,17 +225,21 @@ function useCountdown(until: string | null | undefined): { left: number; label: 
  * A deal inside a chat bubble: the item, the price made for this buyer and
  * what it took off, and a clock running down to when it closes.
  */
-export function DealCard({ message, mine, us, onAnswer, answered = false }: {
+export function DealCard({ message, mine, us, onAnswer, onEdit, answered = false, replaced = false }: {
   message: Message;
   mine: boolean;
   us: MessageParty;
   onAnswer: (deal: MessageDeal) => void;
+  /** The shop's own offer: change it, which tells the buyer and starts its clock again. */
+  onEdit?: (listingId: string) => void;
+  /** Edited since: a later card in this chat has the deal as it is now. */
+  replaced?: boolean;
   /** A request the shop has already sent a deal for, later in this chat: not made twice by mistake. */
   answered?: boolean;
 }) {
   const deal = message.deal!;
   const offer = deal.kind === 'offer';
-  const clock = useCountdown(offer ? deal.expiresAt : null);
+  const clock = useCountdown(offer ? deal.expiresAt : null, message.createdAt);
   const state: DealState = !offer ? 'live'
     : deal.state && deal.state !== 'live' ? deal.state
     : clock.left <= 0 ? 'expired' : 'live';
@@ -262,10 +267,21 @@ export function DealCard({ message, mine, us, onAnswer, answered = false }: {
     );
   }
 
+  // The deal as it was: what it said, without a price or a button that no longer hold.
+  if (replaced) {
+    return (
+      <div className="dealcard dealcard--offer is-replaced">
+        <span className="dealcard__tag">🤝 Private deal</span>
+        <b className="dealcard__title">{deal.title}</b>
+        <span className="dealcard__ended">✏️ {mine ? 'You edited this deal' : 'The shop edited this deal'}. The new one is below.</span>
+      </div>
+    );
+  }
+
   return (
     <div className={`dealcard dealcard--offer is-${state}${urgent ? ' is-urgent' : ''}`}>
       <div className="dealcard__head">
-        <span className="dealcard__tag">🤝 {mine ? 'Private deal' : 'Just for you'}</span>
+        <span className="dealcard__tag">{deal.edited ? '✏️ Deal edited' : `🤝 ${mine ? 'Private deal' : 'Just for you'}`}</span>
         <span className={`dealcard__clock${state === 'live' ? '' : ' is-done'}`}>
           {state === 'live' ? <>⏱ {clock.label}</> : state === 'bought' ? '✓ Bought' : state === 'expired' ? 'Deal ended' : 'Withdrawn'}
         </span>
@@ -286,14 +302,25 @@ export function DealCard({ message, mine, us, onAnswer, answered = false }: {
           </span>
         </span>
       </div>
+      {deal.edited && (
+        <span className="dealcard__edits">
+          {deal.edited.map((change) => <b key={change}>{change}</b>)}
+          <span>{mine ? 'Your buyer got this message. The timer started again.' : 'The timer started again. If you had begun paying, start over from here.'}</span>
+        </span>
+      )}
       {state === 'live' && span > 0 && (
         <span className="dealcard__bar" aria-hidden="true"><i style={{ '--p': `${fraction * 100}%` } as CSSProperties} /></span>
       )}
       {deal.listingId && (
         mine ? (
-          <Link to={`/listing/${deal.listingId}`} className="btn btn--sm btn--ghost dealcard__go">
-            {state === 'expired' ? 'Reopen with a new clock' : 'Open the deal'}
-          </Link>
+          <span className="dealcard__acts">
+            {onEdit && (state === 'live' || state === 'expired') && (
+              <button type="button" className="btn btn--sm dealcard__go" onClick={() => onEdit(deal.listingId!)}>
+                {state === 'expired' ? 'Edit and reopen' : 'Edit the deal'}
+              </button>
+            )}
+            <Link to={`/listing/${deal.listingId}`} className="btn btn--sm btn--ghost dealcard__go">Open the deal</Link>
+          </span>
         ) : state === 'live' ? (
           <Link to={`/listing/${deal.listingId}`} className="btn btn--sm dealcard__go">View and buy</Link>
         ) : state === 'bought' ? (

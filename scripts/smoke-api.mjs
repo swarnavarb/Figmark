@@ -144,7 +144,7 @@ const {
   startRefundRoute: startRefundRaw, myRefundsRoute: myRefunds, flagDisputeRoute: flagDisputeNow, myDisputesRoute: myDisputes,
   slipRefundRoute: slipRefund,
 } = await import(new URL('order-routes.js', fns));
-const { editListingRoute: editListing, deleteListingRoute: deleteListing } =
+const { editListingRoute: editListing, dealStampRoute: dealStamp, deleteListingRoute: deleteListing } =
   await import(new URL('catalog-routes.js', fns));
 const {
   wantsBoardRoute: wantsBoard, wantPostRoute: postWant, wantReadRoute: readWant,
@@ -12870,6 +12870,88 @@ await check('a private deal never pays commission and runs on a clock of at most
 
   const posted = await createPost(req({ headers: auth, body: { body: 'Look', storeId: 'usr_demo', listingId: plain.id } }), ctx);
   assert.equal(posted.status, 404, 'a private deal is never posted');
+});
+
+await check('editing a private deal tells the buyer, restarts its clock, and starts their checkout again', async () => {
+  const buyer = await newBuyer('Edited Deal Buyer');
+  await setUsername(req({ headers: buyer.headers, body: { username: 'edited_deal_buyer' } }), ctx);
+  const repository = await getRepository();
+  const made = (await createListing(req({ headers: auth, body: {
+    title: 'Deal To Edit', priceMinor: 9_000, quantityAvailable: 1, privateFor: buyer.id,
+    expiresAt: new Date(Date.now() + 4 * 3_600_000).toISOString(),
+  } }), ctx)).jsonBody.listing;
+  assert.equal(made.dealMinutes, 240);
+  await sendMessage(req({ headers: auth, params: { handle: 'edited_deal_buyer' },
+    body: { as: 'arjun_collects', deal: { kind: 'offer', listingId: made.id } } }), ctx);
+  // Three hours in, with an hour left, and the buyer part-way through paying.
+  await repository.changeListing(made.id, 'usr_demo', (row) => ({ ...row, expiresAt: new Date(Date.now() + 3_600_000).toISOString() }));
+  const old = (await openCheckout(req({ headers: buyer.headers, body: { listingId: made.id } }), ctx)).jsonBody.order;
+  const held = await holdForPayment(req({ headers: buyer.headers, params: { id: old.id } }), ctx);
+  assert.equal(held.status, 200, JSON.stringify(held.jsonBody));
+  assert.ok(held.jsonBody.until, 'set aside');
+
+  // The clock it has, sent back by an older form, is not a new one: it starts again in full.
+  const stored = await repository.getListing(made.id);
+  const edit = await editListing(req({ headers: auth, params: { id: made.id }, body: {
+    priceMinor: 8_000, expiresAt: stored.expiresAt, shippingMinor: 0, offers: [], description: '', advancePercent: null,
+  } }), ctx);
+  assert.equal(edit.status, 200, JSON.stringify(edit.jsonBody));
+  assert.equal(edit.jsonBody.buyerTold, true);
+  const left = Date.parse(edit.jsonBody.listing.expiresAt) - Date.now();
+  assert.ok(left > 3.9 * 3_600_000 && left <= 4 * 3_600_000, `the full four hours again, got ${left}`);
+  assert.deepEqual((await repository.getListing(made.id)).stockHolds, [], 'nothing is set aside on the old terms');
+
+  const chat = (await thread(req({ headers: buyer.headers, params: { handle: 'arjun_collects' } }), ctx)).jsonBody.messages;
+  assert.equal(chat.length, 2);
+  assert.equal(chat[1].deal.priceMinor, 8_000);
+  assert.equal(chat[1].deal.state, 'live');
+  assert.equal(chat[1].deal.edited.length, 1, 'only the price changed');
+  assert.match(chat[1].body, /edited your private deal.*timer starts again: 4 hours/);
+  const bell = (await notifications(req({ headers: buyer.headers }), ctx)).jsonBody.notifications;
+  assert.ok(bell.some((notice) => /edited a private deal for you/.test(notice.title)), JSON.stringify(bell.map((notice) => notice.title)));
+
+  // The old checkout is closed at every door.
+  const quote = (await checkout(req({ headers: buyer.headers, params: { id: old.id } }), ctx)).jsonBody;
+  assert.equal(quote.deal.edited, true);
+  assert.equal(quote.sellerPayment, null, 'nowhere to send money on the old terms');
+  assert.equal(quote.holdUntil, null);
+  assert.equal((await holdForPayment(req({ headers: buyer.headers, params: { id: old.id } }), ctx)).status, 409);
+  const claim = await claimPayment(req({ headers: buyer.headers, params: { id: old.id }, body: { reference: 'OLD' } }), ctx);
+  assert.equal(claim.status, 409);
+  assert.match(claim.jsonBody.message, /edited this deal.*message the shop/);
+
+  // Buying again is a new checkout at the new price, and the old one has not cost them a lapse.
+  const fresh = (await openCheckout(req({ headers: buyer.headers, body: { listingId: made.id } }), ctx)).jsonBody.order;
+  assert.notEqual(fresh.id, old.id);
+  assert.equal(fresh.unitPriceMinor, 8_000);
+  assert.equal(await repository.getOrder(old.id), null, 'nothing of the old one is left in the cart');
+  assert.equal((await dealStamp(req({ headers: buyer.headers, params: { id: made.id } }), ctx)).jsonBody.editedAt, edit.jsonBody.listing.dealEditedAt);
+  const nosy = await newBuyer('Nosy About Deals');
+  assert.equal((await dealStamp(req({ headers: nosy.headers, params: { id: made.id } }), ctx)).status, 404);
+  assert.equal((await holdForPayment(req({ headers: buyer.headers, params: { id: fresh.id } }), ctx)).status, 200);
+  const paid = await claimPayment(req({ headers: buyer.headers, params: { id: fresh.id }, body: { reference: 'NEW' } }), ctx);
+  assert.equal(paid.status, 200, JSON.stringify(paid.jsonBody));
+
+  // Bought: the order is safe from a later edit, which starts nothing again and says nothing.
+  const after = await editListing(req({ headers: auth, params: { id: made.id }, body: { description: 'Boxed.' } }), ctx);
+  assert.equal(after.status, 200);
+  assert.equal(after.jsonBody.buyerTold, undefined);
+  assert.equal(after.jsonBody.listing.dealEditedAt, edit.jsonBody.listing.dealEditedAt);
+  assert.equal((await repository.getOrder(fresh.id)).unitPriceMinor, 8_000);
+  assert.equal((await thread(req({ headers: buyer.headers, params: { handle: 'arjun_collects' } }), ctx)).jsonBody.messages.length, 2);
+});
+
+await check('an ended private deal opens again when it is edited, for as long as the shop picks', async () => {
+  const buyer = await newBuyer('Reopened Deal Buyer');
+  await setUsername(req({ headers: buyer.headers, body: { username: 'reopened_deal' } }), ctx);
+  const made = (await createListing(req({ headers: auth, body: { title: 'Deal To Reopen', priceMinor: 9_000, privateFor: buyer.id } }), ctx)).jsonBody.listing;
+  await (await getRepository()).changeListing(made.id, 'usr_demo', (row) => ({ ...row, expiresAt: new Date(Date.now() - 60_000).toISOString() }));
+  const edit = (await editListing(req({ headers: auth, params: { id: made.id }, body: {
+    title: 'Deal To Reopen', expiresAt: new Date(Date.now() + 6 * 3_600_000).toISOString(),
+  } }), ctx)).jsonBody;
+  assert.equal(edit.listing.dealMinutes, 360);
+  assert.equal(edit.buyerTold, true);
+  assert.equal((await openCheckout(req({ headers: buyer.headers, body: { listingId: made.id } }), ctx)).status, 201);
 });
 
 await check('a deal made from an item shows what it took off', async () => {

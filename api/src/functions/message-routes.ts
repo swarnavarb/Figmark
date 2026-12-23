@@ -5,7 +5,8 @@ import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { checkUsername, threadIdFor, USERNAME_PROBLEMS } from '../../../shared/handles.js';
 import type { StickerView } from '../../../shared/quest.js';
 import type { Listing, Message, MessageDeal, MessageItem, MessageLink, MessageParty, User } from '../../../shared/models.js';
-import type { DealState } from '../../../shared/deals.js';
+import { dealLength, dealLengthText, type DealState } from '../../../shared/deals.js';
+import { rupees } from '../../../shared/money.js';
 import { isExpired, isMultiple } from '../../../shared/payments.js';
 import { awaitingPaymentCheck, reviewRevealed } from '../../../shared/orders.js';
 import { isBanned } from '../../../shared/shop-bans.js';
@@ -537,7 +538,9 @@ async function announceMessage(message: Message, senderId: string, repository: R
   const { from, to } = message;
   const sender = actorName(from.displayName, from.handle);
   const recipient = toWhom(to.isStore ? to.displayName : null);
-  const first = message.deal?.kind === 'offer'
+  const first = message.deal?.edited
+    ? `${sender} edited a private deal for ${recipient}`
+    : message.deal?.kind === 'offer'
     ? `${sender} sent ${recipient} a private deal`
     : message.deal?.kind === 'request'
       ? `${sender} asked ${recipient} for a private deal`
@@ -552,7 +555,8 @@ async function announceMessage(message: Message, senderId: string, repository: R
     group: {
       key: messageGroup(message.threadId),
       actor: sender,
-      title: ({ count }) => (count === 1 ? first : `${sender} sent ${recipient} ${count} messages`),
+      // An edited deal is named even in a run of messages: what the buyer was doing with it has to start again.
+      title: ({ count }) => (count === 1 || message.deal?.edited ? first : `${sender} sent ${recipient} ${count} messages`),
     },
   }, { except: senderId });
 }
@@ -576,6 +580,58 @@ export async function messageFromShop(
   link?: MessageLink,
 ): Promise<Message | null> {
   return shopThreadMessage(repository, shopId, buyerId, 'shop', text, senderId, link ? { link } : {});
+}
+
+/** A private deal as its card in the chat shows it, now. */
+function offerOf(listing: Listing): MessageDeal {
+  const photo = listing.photos.find((row) => row.isPrimary) ?? listing.photos[0];
+  return {
+    kind: 'offer', listingId: listing.id, title: listing.title, priceMinor: listing.priceMinor,
+    quantity: listing.quantityAvailable, photo: photo?.url || null,
+    expiresAt: listing.expiresAt ?? null,
+    wasMinor: listing.dealFrom && listing.dealFrom.priceMinor !== listing.priceMinor ? listing.dealFrom.priceMinor : null,
+  };
+}
+
+/** What an edit changed about a private deal, as its buyer would say it. */
+function dealChanges(before: Listing, after: Listing): string[] {
+  const photos = (listing: Listing) => listing.photos.map((photo) => photo.url || photo.blobName).join();
+  // The form sends every field back, so "not set" comes home as 0, "" or an empty list: none of those is a change.
+  const plain = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.length ? value.map(plain) : null;
+    if (value && typeof value === 'object') {
+      const kept = Object.entries(value).map(([key, entry]) => [key, plain(entry)] as const)
+        .filter(([, entry]) => entry !== null).sort(([a], [b]) => a.localeCompare(b));
+      return kept.length ? kept : null;
+    }
+    return value || null;
+  };
+  const same = (a: unknown, b: unknown) => JSON.stringify(plain(a)) === JSON.stringify(plain(b));
+  const units = (count: number) => `${count} unit${count === 1 ? '' : 's'}`;
+  return [
+    before.priceMinor !== after.priceMinor ? `Price ${rupees(before.priceMinor)} → ${rupees(after.priceMinor)}` : '',
+    before.quantityAvailable !== after.quantityAvailable ? `${units(before.quantityAvailable)} → ${units(after.quantityAvailable)}` : '',
+    before.title !== after.title ? 'New title' : '',
+    photos(before) !== photos(after) ? 'New photos' : '',
+    !same([before.shippingMinor, before.shippingBands], [after.shippingMinor, after.shippingBands]) ? 'New shipping price' : '',
+    !same([before.advancePercent, before.advanceFlatMinor], [after.advancePercent, after.advanceFlatMinor]) ? 'New advance' : '',
+    (before.description ?? '') !== (after.description ?? '') || !same(before.attributes, after.attributes)
+      || !same(before.deliveryEta, after.deliveryEta) || !same(before.offers, after.offers) ? 'New details' : '',
+  ].filter(Boolean);
+}
+
+/**
+ * Tell a private deal's buyer the shop edited it: the deal as it is now, in
+ * their chat, with a notice. True when it reached them.
+ */
+export async function tellDealEdited(repository: Repo, before: Listing, after: Listing, senderId: string): Promise<boolean> {
+  if (!after.privateFor) return false;
+  const changes = dealChanges(before, after);
+  const text = `I edited your private deal: ${after.title}. ${changes.length ? `${changes.join(', ')}. ` : ''}`
+    + `The timer starts again: ${dealLengthText(dealLength(after))}.`;
+  const sent = await shopThreadMessage(repository, after.sellerId, after.privateFor, 'shop', text, senderId,
+    { deal: { ...offerOf(after), edited: changes } });
+  return sent !== null;
 }
 
 /**
@@ -638,7 +694,7 @@ async function shopThreadMessage(
   speaker: 'shop' | 'buyer',
   text: string,
   senderId: string,
-  extras: Pick<Message, 'link' | 'addressChange' | 'item'>,
+  extras: Pick<Message, 'link' | 'addressChange' | 'item' | 'deal'>,
 ): Promise<Message | null> {
   const [shop, buyer] = await Promise.all([repository.getUserById(shopId), repository.getUserById(buyerId)]);
   const shopHandle = shop?.sellerProfile?.username;
@@ -662,6 +718,7 @@ async function shopThreadMessage(
     readAt: null,
     ...(extras.link ? { link: extras.link } : {}),
     ...(extras.item ? { item: extras.item } : {}),
+    ...(extras.deal ? { deal: extras.deal } : {}),
     ...(extras.addressChange ? { addressChange: extras.addressChange } : {}),
     createdAt: now,
     updatedAt: now,
@@ -774,13 +831,7 @@ async function send(request: HttpRequest, _context: InvocationContext) {
     if (!us.isStore || !listing || listing.privateFor !== them.userId || listing.sellerId !== us.userId) {
       return error(400, 'invalid_deal', 'Make the private deal for this buyer first.');
     }
-    const photo = listing.photos.find((row) => row.isPrimary) ?? listing.photos[0];
-    deal = {
-      kind: 'offer', listingId: listing.id, title: listing.title, priceMinor: listing.priceMinor,
-      quantity: listing.quantityAvailable, photo: photo?.url || null,
-      expiresAt: listing.expiresAt ?? null,
-      wasMinor: listing.dealFrom && listing.dealFrom.priceMinor !== listing.priceMinor ? listing.dealFrom.priceMinor : null,
-    };
+    deal = offerOf(listing);
     text ||= `Private deal for you: ${listing.title}`;
   } else if (body.deal?.kind === 'request') {
     if (!them.isStore) return error(400, 'invalid_deal', 'Ask a shop for a private deal.');

@@ -1,8 +1,8 @@
 import { HAS_KEYBOARD } from '../keyboard';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { PageSkeleton } from '../components/PageSkeletons';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import type { Message, MessageAddressChange, MessageDeal, MessageParty } from '@shared/models';
+import type { Listing, Message, MessageAddressChange, MessageDeal, MessageParty } from '@shared/models';
 import { REACTIONS, REACTION_META, type ReactionKind } from '@shared/social';
 import type { SavedCalc } from '@shared/profit';
 import { ApiRequestError, api, type Inbox, type Thread } from '../api';
@@ -25,6 +25,9 @@ import { RestrictDialog } from '../components/RestrictDialog';
 import { useSession } from '../session';
 import { CommissionTips, PayLinkCard, PayLinkSheet, QuoteCard, QuoteSheet, useMyStores } from '../components/CommissionChat';
 import '../styles/MessagesPage.css';
+
+// The full item form: only a shop editing a private deal from the chat needs it.
+const EditListingDialog = lazy(() => import('../components/Buy').then((module) => ({ default: module.EditListingDialog })));
 
 /**
  * The inbox.
@@ -352,17 +355,19 @@ export function ThreadPage() {
   // since the newest message here, rather than the whole conversation again.
   // When is live.ts's call: a clock, the tab coming back, a push for this chat.
   const latest = data?.messages.at(-1)?.createdAt;
+  const catchUp = async () => {
+    if (!handle) return;
+    const fresh = await api.thread(handle, as, latest ? { since: latest } : {});
+    if (fresh.messages.length === 0) return;
+    setData((current) => {
+      if (!current) return fresh;
+      const known = new Set(current.messages.map((message) => message.id));
+      return { ...current, messages: [...current.messages, ...fresh.messages.filter((message) => !known.has(message.id))] };
+    });
+  };
   useEffect(() => {
     if (!handle || !data) return undefined;
-    return onThreadChanged(handle, async () => {
-      const fresh = await api.thread(handle, as, latest ? { since: latest } : {});
-      if (fresh.messages.length === 0) return;
-      setData((current) => {
-        if (!current) return fresh;
-        const known = new Set(current.messages.map((message) => message.id));
-        return { ...current, messages: [...current.messages, ...fresh.messages.filter((message) => !known.has(message.id))] };
-      });
-    });
+    return onThreadChanged(handle, catchUp);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- listens again only when the newest message moves, not on every read receipt
   }, [handle, as, latest, Boolean(data)]);
 
@@ -390,6 +395,16 @@ export function ThreadPage() {
       setError(err instanceof ApiRequestError ? err.message : 'Could not load earlier messages.');
     } finally {
       setOlder(false);
+    }
+  }
+
+  /** The private deal being edited from its card here, as it is now. */
+  const [dealEditing, setDealEditing] = useState<Listing | null>(null);
+  async function editDeal(listingId: string) {
+    try {
+      setDealEditing((await api.listing(listingId)).listing);
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'Could not open that deal.');
     }
   }
 
@@ -657,6 +672,7 @@ export function ThreadPage() {
         onReply={() => setReplyTo(message)} onJump={jump} onNotice={setNotice}
         onDeal={(deal) => makeDeal(data.us, data.them, { from: deal })}
         onDealFrom={(listingId) => setPicker({ focus: listingId })}
+        onDealEdit={(listingId) => void editDeal(listingId)}
         onReactions={(reactions) => patch(message.id, { reactions })}
         onDelete={() => void removeMessage(message)}
         handle={handle!} />,
@@ -713,6 +729,14 @@ export function ThreadPage() {
         )} />
 
       {dialog}
+      {dealEditing && (
+        <Suspense fallback={null}><EditListingDialog listing={dealEditing} onClose={() => setDealEditing(null)}
+          onSaved={() => {
+            setDealEditing(null);
+            // The card the buyer was just sent, straight away; an ended deal's card is read again.
+            void catchUp().catch(() => undefined);
+          }} /></Suspense>
+      )}
       {restricting && (
         <RestrictDialog userId={data.them.userId} name={data.them.displayName} onClose={() => setRestricting(false)}
           onDone={() => void load()} />
@@ -888,7 +912,7 @@ export function ThreadPage() {
 }
 
 /** One message in a conversation: hold it for the rest. */
-function DirectMessage({ message, thread, handle, startsRun, onReply, onJump, onNotice, onDeal, onDealFrom, onReactions, onDelete }: {
+function DirectMessage({ message, thread, handle, startsRun, onReply, onJump, onNotice, onDeal, onDealFrom, onDealEdit, onReactions, onDelete }: {
   message: Message;
   thread: Thread;
   handle: string;
@@ -898,6 +922,7 @@ function DirectMessage({ message, thread, handle, startsRun, onReply, onJump, on
   onNotice: (text: string) => void;
   onDeal: (deal: MessageDeal) => void;
   onDealFrom: (listingId: string) => void;
+  onDealEdit: (listingId: string) => void;
   onReactions: (reactions: NonNullable<Message['reactions']>) => void;
   onDelete: () => void;
 }) {
@@ -970,7 +995,9 @@ function DirectMessage({ message, thread, handle, startsRun, onReply, onJump, on
           )}
           {message.item && <ItemRefCard message={message} mine={mine} us={thread.us} onDealFrom={onDealFrom} />}
           {message.deal ? (
-            <DealCard message={message} mine={mine} us={thread.us} onAnswer={onDeal}
+            <DealCard message={message} mine={mine} us={thread.us} onAnswer={onDeal} onEdit={onDealEdit}
+              replaced={message.deal.kind === 'offer' && thread.messages.some((other) => other.deal?.edited
+                && other.deal.listingId === message.deal!.listingId && other.createdAt > message.createdAt)}
               answered={message.deal.kind === 'request' && thread.messages.some((other) => other.deal?.kind === 'offer'
                 && other.from.handle !== message.from.handle && other.createdAt > message.createdAt)} />
           ) : message.item && message.body === `About ${message.item.title}` ? null : (

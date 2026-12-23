@@ -73,6 +73,7 @@ import { tellRestocked } from './stock-alert-routes.js';
 import { parcelClosesAt, requestActions, type ServiceRequest } from '../../../shared/service-work.js';
 import { awbOn } from './service-work-routes.js';
 import { MAX_DENIED_CLAIMS, reviewRevealed } from '../../../shared/orders.js';
+import { dealMovedOn } from '../../../shared/deals.js';
 import { blockedByHold, holdsStock, soonestHoldEnd } from '../../../shared/stock-holds.js';
 import { SALE_MILESTONES, SALE_TIER_NAMES } from '../../../shared/play.js';
 
@@ -348,8 +349,11 @@ async function checkout(request: HttpRequest, _context: InvocationContext) {
   // Spots the seller accepted this buyer for off a pre-order's waitlist: when they must be paid for by.
   let acceptedPayBy: string | null = null;
   let acceptedPayFrom: string | null = null;
+  // A private deal: when the shop last edited it, and whether that was after this checkout opened.
+  let deal: { editedAt: string | null; edited: boolean } | null = null;
   if (order.placedAt === null) {
     let listing = await repository.getListing(order.listingId);
+    if (listing?.privateFor) deal = { editedAt: listing.dealEditedAt ?? null, edited: dealMovedOn(listing, order) };
     if (listing && blockedByHold(listing, order)) heldUntil = soonestHoldEnd(listing, order.id);
     if (listing?.preOrder) listing = (await reconcilePreOrder(repository, listing)).listing;
     const place = await acceptedPlace(repository, listing, order.buyerId);
@@ -425,6 +429,8 @@ async function checkout(request: HttpRequest, _context: InvocationContext) {
     holdUntil: order.placedAt === null && holdsStock(order) ? order.stockHold!.until : null,
     /** Somebody else is paying for it right now; when their hold ends. */
     heldUntil,
+    /** Set on a private deal; `edited` once the shop changed it after this checkout opened. */
+    deal,
     /** Accepted off a pre-order's waitlist: the deadline to pay for the spots held for them. */
     acceptedPayBy,
     /** When that time to pay began. */
