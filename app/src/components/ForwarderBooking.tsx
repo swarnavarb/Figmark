@@ -6,7 +6,8 @@ import { laneQuoteMinor } from '@shared/service-stores';
 import { api, type PublicStore } from '../api';
 import { formatMoney, formatWeight } from '../format';
 import { Icon, TrustBadge } from './ui';
-import { LaneTicket, PlanCard, StoreMark, accentStyle } from './StoreKit';
+import { LaneTicket, PlanCard, StoreMark } from './StoreKit';
+import { accentStyle } from './storeAccent';
 
 import '../styles/LotsPage.css';
 

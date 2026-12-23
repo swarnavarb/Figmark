@@ -8,7 +8,7 @@ import { ApiRequestError, api, type CoachBench } from '../api';
 import { formatMoney } from '../format';
 import type { StoreAccess } from '@shared/stores';
 import { Icon } from './Icon';
-import { ProBadge } from './Billing';
+import { ProBadge } from './ProBadge';
 import '../styles/CoachExtras.css';
 
 /**

@@ -18,7 +18,7 @@ import { formatMoney, timeAgo } from '../format';
 import { useSession } from '../session';
 import { verifiedChecks } from '@shared/verification';
 import { VerifiedChips } from '../components/VerifiedChips';
-import { EarnPill, earnOf } from '../components/Affiliate';
+import { EarnPill, earnOf } from '../components/EarnPill';
 import { PushCard } from '../components/PushControls';
 import { TwoFactorSettings } from '../components/TwoFactor';
 import { EmailConfirm, PasswordSettings, PhoneNumberSettings, useVerifyStatus } from '../components/AccountSettings';

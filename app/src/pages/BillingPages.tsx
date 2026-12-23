@@ -8,7 +8,8 @@ import { Icon } from '../components/Icon';
 import { PageHero } from '../components/PageHero';
 import { ErrorNotice, Modal, PageError, useConfirm } from '../components/ui';
 import { PageLoading } from '../components/Feedback';
-import { FeeHint, FeeLockBanner, ProBadge, forgetProStatus } from '../components/Billing';
+import { FeeHint, FeeLockBanner, forgetProStatus } from '../components/Billing';
+import { ProBadge } from '../components/ProBadge';
 import '../styles/BillingPages.css';
 
 /**

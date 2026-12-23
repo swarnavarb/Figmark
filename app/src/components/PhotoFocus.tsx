@@ -4,6 +4,7 @@ import type { PhotoBox, PhotoItem, PhotoSuggestion } from '../api';
 import { formatMoney } from '../format';
 import type { PhotoQuery } from '../photoQuery';
 import { Icon, Thumb, leadPhoto } from './ui';
+import '../styles/PhotoFocus.css';
 
 /** Smaller than this, as a share of the photo's width or height, a box is a slip of the finger. */
 const MIN_SIDE = 0.05;

@@ -1,39 +1,14 @@
 import { countryFlag } from '@shared/countries';
-import { useId, useState, type CSSProperties, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import type { ArtistOffering, FreightLane, InsurancePlan, PortfolioPiece, StoreStatus } from '@shared/models';
-import {
-  FREIGHT_MODE_LABELS, STORE_STATUS_LABELS, laneQuoteMinor, minKgLabel, transitLabel, type FreightMode,
-} from '@shared/service-stores';
+import { FREIGHT_MODE_LABELS, STORE_STATUS_LABELS, laneQuoteMinor, minKgLabel, transitLabel, type FreightMode } from '@shared/service-stores';
 import { Link } from 'react-router-dom';
 import { fromPriceMinor } from '@shared/service-work';
 import type { StorePageView } from '../api';
 import { formatMoney, fromMinor, initialsOf, toMinor } from '../format';
 import { Icon } from './ui';
 import '../styles/StoreKit.css';
-
-/**
- * The pieces every service-store screen is built from.
- *
- * A store wears one of the app's six hues as its accent, set as custom
- * properties on the element so every child - the mark, the cover, a ticket's
- * stub - takes it without being told. Nothing here invents a colour.
- */
-
-const TEXT_INK: Record<string, string> = {
-  violet: 'var(--violet-text)', blue: 'var(--blue-text)', pink: 'var(--pink-text)',
-  aqua: 'var(--aqua)', lime: 'var(--lime)', coral: 'var(--coral)',
-};
-
-/** A store's accent, as the custom properties its screens read. */
-export function accentStyle(accent: string | null | undefined): CSSProperties {
-  const hue = accent && TEXT_INK[accent] ? accent : 'violet';
-  return {
-    '--sk': `var(--${hue === 'violet' ? 'violet-lit' : hue})`,
-    '--sk-soft': `var(--${hue}-soft)`,
-    '--sk-line': `var(--${hue}-line)`,
-    '--sk-text': TEXT_INK[hue],
-  } as CSSProperties;
-}
+import { accentStyle } from './storeAccent';
 
 /** The store's logo, or its initials on its own hue. */
 export function StoreMark({ name, logoUrl, accent, size = 52 }: {

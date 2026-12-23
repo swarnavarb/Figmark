@@ -85,6 +85,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setVerificationRequiredHandler((message, paused) => setVerifyPrompt({ message, paused: paused === true }));
     return () => setVerificationRequiredHandler(null);
   }, []);
+  // Which first screen the next visit opens on: a guest's or a member's (/boot/pages.js).
+  useEffect(() => {
+    if (loading) return;
+    try {
+      if (user) localStorage.setItem('figmark:member', '1');
+      else localStorage.removeItem('figmark:member');
+    } catch {
+      // Storage refused: every visit opens on the guest's.
+    }
+  }, [user, loading]);
   const userRef = useRef<AuthUser | null>(null);
   userRef.current = user;
   const loadingRef = useRef(true);

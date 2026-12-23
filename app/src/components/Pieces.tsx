@@ -5,7 +5,7 @@ import { isPieceSold, piecesLeft } from '@shared/pieces';
 import type { PhotoBox } from '../api';
 import { formatMoney } from '../format';
 import { haptic } from '../haptics';
-import { Svg } from './ListingBlocks';
+import { Svg } from './BlockIcons';
 import '../styles/Pieces.css';
 
 /*

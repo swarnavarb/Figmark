@@ -2,9 +2,9 @@ import { Link } from 'react-router-dom';
 import { hoursToEnd, isEndingSoon, isInDemand, popularity } from '@shared/catalog';
 import { isTakingBookings, preOrderView } from '@shared/preorder';
 import type { FeedListing } from '../api';
-import { Fire, Rush, Svg } from './ListingBlocks';
+import { Fire, Rush, Svg } from './BlockIcons';
 import { Thumb, leadPhoto } from './ui';
-import { EarnPill, earnOf } from './Affiliate';
+import { EarnPill, earnOf } from './EarnPill';
 
 /**
  * The shelves dropped in between the feed's cards: what people are looking at
