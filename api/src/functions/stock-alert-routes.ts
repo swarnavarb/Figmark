@@ -76,12 +76,12 @@ export async function tellHoldsLapsed(repository: Repo, listings: readonly Listi
   for (const listing of listings) {
     try {
       let watchers: string[] = [];
-      let ranOut: { buyerId: string; orderId: string; at: string; listingId: string }[] = [];
+      let ranOut: { buyerId: string; orderId: string; at: string; listingId: string; sellerId: string; title: string }[] = [];
       const saved = await repository.changeListing(listing.id, listing.sellerId, (current) => {
         const holds = current.stockHolds ?? [];
         const lapsed = holds.filter((hold) => Date.parse(hold.until) <= now && !hold.toldAt);
         if (lapsed.length === 0) return null;
-        ranOut = lapsed.map((hold) => ({ buyerId: hold.buyerId, orderId: hold.orderId, at: hold.until, listingId: listing.id }));
+        ranOut = lapsed.map((hold) => ({ buyerId: hold.buyerId, orderId: hold.orderId, at: hold.until, listingId: listing.id, sellerId: listing.sellerId, title: current.title }));
         // Told holds are dropped; those still counting stay.
         const kept = holds.filter((hold) => Date.parse(hold.until) > now);
         const next = { ...current, stockHolds: kept };

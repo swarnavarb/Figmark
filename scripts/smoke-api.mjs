@@ -5882,6 +5882,40 @@ await check('a warning left standing by an edited deal already paid for is taken
   assert.equal(await count(), 0);
   const again = (await notifications(req({ headers: buyer.headers }), ctx)).jsonBody.notifications;
   assert.equal(again.filter((n) => /^Warning cleared/.test(n.title)).length, 1, 'said once');
+
+  // The count already lowered by another check without a word: they are still told.
+  const quiet = await newBuyer('Quiet Clear');
+  await setUsername(req({ headers: quiet.headers, body: { username: 'quiet_clear' } }), ctx);
+  await watch.noteUnpaidHolds(repository, [{ buyerId: quiet.id, orderId: 'ord_quiet', at: ago(hour) }]);
+  const lapsed = await repository.getUserById(quiet.id);
+  await repository.updateUser({ ...lapsed, unpaidHolds: lapsed.unpaidHolds.map((hold) => ({ ...hold, boughtAt: ago(hour / 2) })) });
+  await watch.checkBehaviour(repository, quiet.id);
+  assert.equal((await repository.getUserById(quiet.id)).behaviour.counts.unpaid_orders, 0);
+  const bell = async () => (await notifications(req({ headers: quiet.headers }), ctx)).jsonBody.notifications.filter((n) => /^Warning cleared/.test(n.title));
+  assert.equal((await bell()).length, 1, 'told though the count did not move');
+  assert.equal((await bell()).length, 1);
+
+  // Deleted by the shop after it ran out, then sent again as a new deal.
+  const again2 = await newBuyer('Sent Again');
+  await setUsername(req({ headers: again2.headers, body: { username: 'sent_again' } }), ctx);
+  const send = async (title) => (await createListing(req({ headers: auth, body: {
+    title, priceMinor: 40_000, quantityAvailable: 3, privateFor: again2.id,
+  } }), ctx)).jsonBody.listing;
+  const gone = await send('Deleted Widow');
+  await watch.noteUnpaidHolds(repository, [
+    { buyerId: again2.id, orderId: 'ord_gone_1', at: ago(hour), listingId: gone.id, sellerId: gone.sellerId, title: gone.title },
+  ]);
+  await repository.deleteListing(gone.sellerId, gone.id);
+  assert.equal(await repository.getListing(gone.id), null);
+  const buy = async (listing) => {
+    const opened = (await openCheckout(req({ headers: again2.headers, body: { listingId: listing.id } }), ctx)).jsonBody.order;
+    assert.equal((await claimPayment(req({ headers: again2.headers, params: { id: opened.id }, body: { reference: 'R' } }), ctx)).status, 200);
+    return (await repository.getUserById(again2.id)).behaviour.counts.unpaid_orders;
+  };
+  assert.equal(await buy(await send('Another thing')), 1, 'another item does not make up for it');
+  assert.equal(await buy(await send('Deleted widow')), 0);
+  assert.equal((await noticesFor(again2.id)).filter((n) => /^Warning cleared/.test(n.title)).length, 1);
+
   const centre = await import(new URL('action-centre-routes.js', fns));
   const history = (await centre.opsUserHistoryRoute(req({ headers: auth, params: { id: buyer.id } }), ctx)).jsonBody;
   assert.equal(history.summary.warningsSent, 1, 'taking one back is not another warning');
