@@ -1779,6 +1779,12 @@ function BuyPanel({ order, preOrder = null, busy, onDealMoved, onPaid }: {
     }
   }
 
+  /** The other buyer's hold may be over: show the checkout as it is now. */
+  const recheckHold = useCallback(() => {
+    setHoldRefusal(null);
+    setRepriced((n) => n + 1);
+  }, []);
+
   useEffect(() => {
     void api
       .checkout(order.id)
@@ -1834,7 +1840,7 @@ function BuyPanel({ order, preOrder = null, busy, onDealMoved, onPaid }: {
 
   if (quote.unavailable && quote.heldUntil) {
     return (
-      <HeldNotice listingId={order.listingId} until={quote.heldUntil} message={quote.unavailable} />
+      <HeldNotice listingId={order.listingId} until={quote.heldUntil} message={quote.unavailable} onRecheck={recheckHold} />
     );
   }
 
@@ -1942,7 +1948,7 @@ function BuyPanel({ order, preOrder = null, busy, onDealMoved, onPaid }: {
       )}
 
       {holdRefusal && (holdRefusal.heldUntil
-        ? <HeldNotice listingId={order.listingId} until={holdRefusal.heldUntil} message={holdRefusal.message} />
+        ? <HeldNotice listingId={order.listingId} until={holdRefusal.heldUntil} message={holdRefusal.message} onRecheck={recheckHold} />
         : <ErrorNotice message={holdRefusal.message} />)}
 
       <div className="buyway__headrow">
@@ -2179,10 +2185,26 @@ function clock(seconds: number): string {
  * Somebody else is paying the seller for this right now. Said before this
  * buyer sends anything, with a way to be told if it comes back.
  */
-function HeldNotice({ listingId, until, message }: { listingId: string; until: string; message: string }) {
+function HeldNotice({ listingId, until, message, onRecheck }: {
+  listingId: string;
+  until: string;
+  message: string;
+  /** Read the checkout again: the item may be free now. */
+  onRecheck: () => void;
+}) {
   const [on, setOn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Out of date once the hold ends, and perhaps after time away from the page.
+  useEffect(() => {
+    const timer = window.setTimeout(onRecheck, Math.max(1000, Date.parse(until) - Date.now() + 1000));
+    window.addEventListener('focus', onRecheck);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', onRecheck);
+    };
+  }, [until, onRecheck]);
 
   async function ask() {
     setBusy(true);
@@ -2190,7 +2212,9 @@ function HeldNotice({ listingId, until, message }: { listingId: string; until: s
     try {
       setOn((await api.restockAlert(listingId, !on)).on);
     } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : 'Could not set that.');
+      // Free already: show the ways to buy it rather than an error.
+      if (err instanceof ApiRequestError && err.code === 'in_stock') onRecheck();
+      else setError(err instanceof ApiRequestError ? err.message : 'Could not set that.');
     } finally {
       setBusy(false);
     }
