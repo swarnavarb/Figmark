@@ -20,7 +20,8 @@ const { verifiedSignup } = await import('./verified-signup.mjs');
 const signup = verifiedSignup(rawSignup);
 const { createListingRoute: createListing, createOrderRoute: openCheckout, listingDetailRoute: listingDetail } = await import(new URL('catalog-routes.js', fns));
 const { holdStock, placeOrder } = await import(new URL('placement.js', fns));
-const { restockAlertRoute: restockAlert } = await import(new URL('stock-alert-routes.js', fns));
+const { discardCheckoutRoute: discardCheckout } = await import(new URL('order-routes.js', fns));
+const { restockAlertRoute: restockAlert, sweepLapsedHolds, tellRestocked } = await import(new URL('stock-alert-routes.js', fns));
 const { costsRoute, saveOrderCostsBatchRoute } = await import(new URL('pro-routes.js', fns));
 const { orderFeeLine } = await import(new URL('api/src/billing.js', dist));
 const { getRepository } = await import(new URL('api/src/data/index.js', dist));
@@ -186,6 +187,98 @@ await check('told your piece is being bought, you can ask to be told, though oth
   assert.equal(asked.status, 200, JSON.stringify(asked.jsonBody));
   assert.equal(asked.jsonBody.on, true);
   assert.equal((await ask(other)).status, 409, 'not for the buyer holding it');
+});
+
+/** A fresh shelf, one buyer paying for a piece, and people waiting on pieces they cannot have. */
+const heldShelf = async (id, fields = {}) => {
+  const shelf = await repository.createListing({ ...lot, id, title: id, _etag: undefined, status: 'active', quantityAvailable: 3, pieces: pieces.map((piece) => ({ ...piece, soldAt: null, soldOrderId: null })), stockHolds: [], restockWatch: [], ...fields });
+  const open = async (who, body) => (await openCheckout(req({ headers: who.headers, body: { listingId: shelf.id, ...body } }), ctx)).jsonBody.order;
+  const hold = async (who, body) => { const order = await open(who, body); assert.ok((await holdStock(repository, order)).until); return order; };
+  const wait = async (who, body) => {
+    const order = await open(who, body);
+    const asked = await restockAlert(req({ headers: who.headers, params: { id } , body: { on: true } }), ctx);
+    assert.equal(asked.status, 200, JSON.stringify(asked.jsonBody));
+    return order;
+  };
+  const told = async (who) => (await repository.listNotifications(who.id, 200)).filter((n) => n.kind === 'back_in_stock' && n.title.includes(id)).length;
+  let lapses = 0;
+  const lapse = async (order) => {
+    // Never the same moment twice, however quick the test.
+    lapses += 1;
+    const until = new Date(Date.now() - 1000 * lapses).toISOString();
+    await repository.changeListing(id, shelf.sellerId, (current) => ({ ...current, stockHolds: current.stockHolds.map((held) => (held.orderId === order.id ? { ...held, until } : held)) }));
+    await repository.updateOrder({ ...(await repository.getOrder(order.id)), stockHold: { until } });
+  };
+  return { open, hold, wait, told, lapse, now: () => repository.getListing(id) };
+};
+const person = async (name, n) => {
+  const made = await signup(req({ body: { acceptTerms: true, displayName: name, email: `pieces${n}@figmark.example`, phone: `+91900007100${n}`, password: 'longenough1' } }), ctx);
+  return { id: made.jsonBody.user.id, headers: { authorization: `Bearer ${made.jsonBody.token}` } };
+};
+const third = await person('Third Buyer', 3);
+const fourth = await person('Fourth Buyer', 4);
+
+await check('a piece freed tells whoever wants that piece, and leaves the others waiting', async () => {
+  const shelf = await heldShelf('Alert shelf');
+  const wasp = await shelf.hold(other, { pieceIds: [pieces[0].id] });
+  const thing = await shelf.hold(fourth, { pieceIds: [pieces[1].id] });
+  await shelf.wait(buyer, { pieceIds: [pieces[0].id] });
+  await shelf.wait(third, { pieceIds: [pieces[1].id] });
+  await shelf.lapse(wasp);
+  assert.ok(await sweepLapsedHolds(repository) >= 1);
+  assert.equal(await shelf.told(buyer), 1, 'theirs is free');
+  assert.equal(await shelf.told(third), 0, 'theirs is still being paid for');
+  assert.deepEqual((await shelf.now()).restockWatch, [third.id], 'and they keep their place');
+  // Taken out of the cart, long before the time is up.
+  assert.equal((await discardCheckout(req({ headers: fourth.headers, params: { id: thing.id }, body: {} }), ctx)).status, 200);
+  assert.equal(await shelf.told(third), 1, 'told as soon as the buyer gives it up');
+  assert.deepEqual((await shelf.now()).restockWatch, []);
+});
+
+await check('a sold piece handed back tells whoever wanted it, though others were on sale all along', async () => {
+  const shelf = await heldShelf('Return shelf');
+  const order = await shelf.hold(other, { pieceIds: [pieces[0].id] });
+  await shelf.wait(buyer, { pieceIds: [pieces[0].id] });
+  assert.equal(await placeOrder(repository, order, 'paid', other.id, { tellSeller: false }), null);
+  const before = structuredClone(await shelf.now());
+  assert.equal(before.status, 'active');
+  const after = await repository.changeListing(before.id, before.sellerId, (current) => P.releasePieces(current, order.id));
+  assert.equal(await tellRestocked(repository, before, after), 1);
+  assert.equal(await shelf.told(buyer), 1);
+});
+
+await check('a plain item given up early tells the line, not the buyer who gave it up', async () => {
+  const single = await heldShelf('Single item', { pieces: undefined, quantityAvailable: 1 });
+  const order = await single.hold(other, { quantity: 1 });
+  await single.wait(buyer, { quantity: 1 });
+  await repository.changeListing('Single item', lot.sellerId, (current) => ({ ...current, restockWatch: [other.id, ...current.restockWatch] }));
+  await discardCheckout(req({ headers: other.headers, params: { id: order.id }, body: {} }), ctx);
+  assert.equal(await single.told(buyer), 1);
+  assert.equal(await single.told(other), 0);
+  assert.deepEqual((await single.now()).firstDibs.voterIds, [buyer.id], 'first in line gets first pick');
+});
+
+await check('setting an item aside again after the time ran out still counts as left unpaid, once', async () => {
+  const shelf = await heldShelf('Again shelf');
+  const order = await shelf.hold(third, { pieceIds: [pieces[0].id] });
+  const count = async () => (await repository.getUserById(third.id)).unpaidHolds?.length ?? 0;
+  assert.equal(await count(), 0);
+  await shelf.lapse(order);
+  // Before the clock has seen it.
+  assert.ok((await holdStock(repository, await repository.getOrder(order.id))).until);
+  assert.equal(await count(), 1, 'counted by asking again');
+  const warned = (await repository.listNotifications(third.id, 200)).find((n) => n.title.startsWith('Warning: orders left unpaid (1 of 3)'));
+  assert.match(warned.body, /Buy the same item and this warning is removed/);
+  await sweepLapsedHolds(repository);
+  assert.equal(await count(), 1, 'the clock does not count it twice');
+  // Dropped from the cart after running out: that counts too.
+  await shelf.lapse(order);
+  await discardCheckout(req({ headers: third.headers, params: { id: order.id }, body: {} }), ctx);
+  assert.equal(await count(), 2);
+  // And buying the same item removes both.
+  const bought = await shelf.open(third, { pieceIds: [pieces[0].id] });
+  assert.equal(await placeOrder(repository, bought, 'paid', third.id, { tellSeller: false }), null);
+  assert.equal((await repository.getUserById(third.id)).behaviour.counts.unpaid_orders, 0);
 });
 
 await check('two buyers at the same last piece: one gets it', async () => {

@@ -64,7 +64,7 @@ const WHAT: Record<BehaviourKind, { one: string; many: (n: number) => string; fi
   unpaid_orders: {
     one: 'An item a seller set aside for you ran out before you paid for it.',
     many: (n) => `${n} items sellers set aside for you ran out before you paid for them.`,
-    fix: 'Tap Buy only when you are ready to pay.',
+    fix: 'Buy the same item and this warning is removed. Tap Buy only when you are ready to pay.',
     risk: 'pausing your buying',
   },
   waitlist_no_shows: {

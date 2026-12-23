@@ -13,7 +13,8 @@ import { repriceBasket } from '../offers.js';
 import { affiliateCommissionMinor } from '../../../shared/affiliate.js';
 import { affiliateFor, creditAffiliate } from '../affiliate.js';
 import type { getRepository } from '../data/index.js';
-import { settleUnpaidHolds } from '../behaviour-watch.js';
+import { noteUnpaidHolds, settleUnpaidHolds } from '../behaviour-watch.js';
+import { tellHoldReleased } from './stock-alert-routes.js';
 import { notify, orderNames } from './notify.js';
 import { holdsPlace, preOrderMoneyMoved, reconcilePreOrder, roundRows } from './preorder.js';
 import { storeCreditLeft } from '../../../shared/play.js';
@@ -726,6 +727,8 @@ export async function holdStock(repository: Repo, order: Order): Promise<HoldRes
   if (order.placedAt !== null) return { until: null };
   let fetched = await repository.getListing(order.listingId);
   if (holdsStock(order) && !(fetched && dealMovedOn(fetched, order))) return { until: order.stockHold!.until };
+  // Their last time ran out: counted now, as setting it aside again takes that hold off the listing.
+  await noteLapse(repository, order, fetched);
   if (fetched?.preOrder) fetched = (await reconcilePreOrder(repository, fetched)).listing;
   const accepted = Boolean(await acceptedPlace(repository, fetched, order.buyerId));
   const unavailable = unavailableReason(fetched, order, { accepted });
@@ -809,10 +812,24 @@ export async function freeDealCheckouts(repository: Repo, listing: Listing): Pro
   }
 }
 
-/** Give back what this checkout set aside: it was deleted, or its buyer gave up. */
+/**
+ * Count a hold this checkout let run out, if it has one, towards its buyer's
+ * warnings. The clock does the same; whichever comes first counts it, once.
+ */
+async function noteLapse(repository: Repo, order: Order, listing: Listing | null): Promise<void> {
+  if (!order.stockHold || holdsStock(order)) return;
+  await noteUnpaidHolds(repository, [{
+    buyerId: order.buyerId, orderId: order.id, at: order.stockHold.until,
+    listingId: order.listingId, sellerId: order.sellerId, title: listing?.title ?? order.itemName,
+  }]);
+}
+
+/** Give back what this checkout set aside: it was deleted, or its buyer gave up. Whoever is waiting for it is told. */
 export async function releaseHold(repository: Repo, order: Order): Promise<void> {
   if (!order.stockHold) return;
-  await repository.changeListing(order.listingId, order.sellerId, (current) =>
+  const freed = await repository.changeListing(order.listingId, order.sellerId, (current) =>
     (current.stockHolds ?? []).some((hold) => hold.orderId === order.id) ? pruneHolds(current, order.id) : null,
   ).catch(() => null);
+  await noteLapse(repository, order, freed);
+  if (freed) await tellHoldReleased(repository, freed, order.buyerId);
 }

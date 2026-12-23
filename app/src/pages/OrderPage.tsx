@@ -1883,8 +1883,6 @@ function BuyPanel({ order, preOrder = null, busy, onDealMoved, onPaid }: {
         quote={{ ...quote, itemMinor: dueNow }}
         payment={directPayment}
         until={held ? held.until : quote.holdUntil ?? null}
-        rehold={() => void startDirect()}
-        reholding={holding}
         busy={busy === 'claim'}
         onPaid={(body) => onPaid({ ...body, plan })}
         onBack={() => { setLeftDirect(true); setRoute(null); }}
@@ -2031,16 +2029,13 @@ function BuyPanel({ order, preOrder = null, busy, onDealMoved, onPaid }: {
  * make the buyer's proof part of the order, because the screenshot is the whole
  * of their case if the seller later says nothing arrived.
  */
-function DirectPay({ orderId, quote, payment, until, rehold, reholding, busy, onPaid, onBack }: {
+function DirectPay({ orderId, quote, payment, until, busy, onPaid, onBack }: {
   /** Quoted in the payment note, so the seller can match the money to the order. */
   orderId: string;
   quote: Checkout;
   payment: SellerPaymentDetails;
   /** When the item set aside for this buyer stops being theirs; null when nothing needs holding. */
   until: string | null;
-  /** Set it aside again, once the time ran out. */
-  rehold: () => void;
-  reholding: boolean;
   busy: boolean;
   onPaid: (body: { reference: string; screenshot: string | null }) => void | Promise<void>;
   onBack: () => void;
@@ -2072,6 +2067,8 @@ function DirectPay({ orderId, quote, payment, until, rehold, reholding, busy, on
   ];
 
   const left = useSecondsLeft(until);
+  // Somebody else may have it now, so where to send the money is no longer shown.
+  const over = Boolean(until) && left === 0;
 
   return (
     <div className="stack">
@@ -2085,15 +2082,15 @@ function DirectPay({ orderId, quote, payment, until, rehold, reholding, busy, on
         <div className="notice notice--warn stack">
           <span>
             <b>Your {HOLD_MINUTES} minutes are up</b> and it is back on sale. If you have already sent the money,
-            tell the seller below straight away. If not, set it aside again before you pay.
+            tell the seller below straight away. If not, do not send it now.
           </span>
-          <button type="button" className="btn btn--ghost" style={{ justifySelf: 'start' }} disabled={reholding} onClick={rehold}>
-            {reholding ? 'Setting it aside…' : 'Set it aside again'}
-          </button>
+          <span>
+            This counts as an item left unpaid, and you get a warning for it. Buying the same item removes the warning.
+          </span>
         </div>
       ))}
 
-      <div className="card card--pad stack">
+      {!over && <div className="card card--pad stack">
         <div className="row row--between">
           <strong>Send {formatMoney(quote.itemMinor, quote.currency)} to <PersonLink party={quote.seller} bare /></strong>
         </div>
@@ -2114,7 +2111,7 @@ function DirectPay({ orderId, quote, payment, until, rehold, reholding, busy, on
           </figure>
         )}
         {payment.instructions && <p className="faint" style={{ margin: 0 }}>{payment.instructions}</p>}
-      </div>
+      </div>}
 
       <p className="notice notice--info">
         Figmark is not handling this payment and is not holding anything. Once you have sent it,
