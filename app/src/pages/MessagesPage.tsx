@@ -1,25 +1,33 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { HAS_KEYBOARD } from '../keyboard';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { PageSkeleton } from '../components/PageSkeletons';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import type { Message, MessageDeal } from '@shared/models';
+import type { Listing, Message, MessageAddressChange, MessageDeal, MessageParty } from '@shared/models';
 import { REACTIONS, REACTION_META, type ReactionKind } from '@shared/social';
 import type { SavedCalc } from '@shared/profit';
 import { ApiRequestError, api, type Inbox, type Thread } from '../api';
 import { onThreadChanged } from '../live';
 import { MESSAGES_NEWS_EVENT } from '../components/Notifications';
 import { ManagerMark } from '../components/ManagerBadge';
-import { Avatar, EmptyState, ErrorNotice, Icon, LevelChip, useConfirm } from '../components/ui';
+import { ErrorNote, Avatar, EmptyState, ErrorNotice, Icon, LevelChip, useConfirm } from '../components/ui';
 import { SkeletonRows, useToast } from '../components/Feedback';
 import { haptic } from '../haptics';
 import { DealCard, DealForm, DealPicker, ItemRefCard, useMakeDeal } from '../components/PrivateDeal';
 import { formatMoney } from '../format';
 import { timeAgo } from '../format';
 import { VoicePicker, VoiceScope } from '../components/SocialVoice';
-import { RoomBar, useLongPress } from '../components/SocialChrome';
+import { RoomBar } from '../components/SocialChrome';
+import { useLongPress } from '../components/useLongPress';
 import { useGoBack } from '../components/ScrollManager';
 import { shrink } from '../components/PhotoManager';
 import { Spinner } from '../components/Spinner';
+import { RestrictDialog } from '../components/RestrictDialog';
+import { useSession } from '../session';
+import { CommissionTips, PayLinkCard, PayLinkSheet, QuoteCard, QuoteSheet, useMyStores } from '../components/CommissionChat';
 import '../styles/MessagesPage.css';
+
+// The full item form: only a shop editing a private deal from the chat needs it.
+const EditListingDialog = lazy(() => import('../components/Buy').then((module) => ({ default: module.EditListingDialog })));
 
 /**
  * The inbox.
@@ -29,6 +37,12 @@ import '../styles/MessagesPage.css';
  * not the same conversation as a message to you. Each row says which of your
  * voices it belongs to, so the two never blur together.
  */
+
+/** The word beside a store's name: shops, forwarders and studios each say what they are. */
+function partyTier(party: MessageParty): string {
+  return party.service ? (party.service.kind === 'forwarder' ? 'FREIGHT' : 'STUDIO') : 'SHOP';
+}
+
 export function MessagesView() {
   const navigate = useNavigate();
   const [data, setData] = useState<Inbox | null>(null);
@@ -136,7 +150,7 @@ export function MessagesView() {
       {composing && (
         <form className="inbox__new" onSubmit={start}>
           <span className="inbox__newicon" aria-hidden="true">@</span>
-          <input autoFocus value={to} onChange={(e) => setTo(e.target.value)} placeholder="username"
+          <input autoFocus={HAS_KEYBOARD} value={to} onChange={(e) => setTo(e.target.value)} placeholder="username"
             aria-label="Message someone by username" />
           <button type="submit" className="inbox__go" disabled={!to.trim()} aria-label="Open conversation">
             <Icon name="send" size={15} />
@@ -186,7 +200,7 @@ export function MessagesView() {
                     {row.them.displayName}
                     {!row.them.isStore && <ManagerMark handle={row.them.handle} />}
                     <LevelChip tag={row.them.level} inline />
-                    {row.them.isStore && <span className="chrow__tier">SHOP</span>}
+                    {row.them.isStore && <span className="chrow__tier">{partyTier(row.them)}</span>}
                   </span>
                   <span className="chrow__time">{timeAgo(row.lastAt)}</span>
                 </span>
@@ -233,7 +247,11 @@ export function ThreadPage() {
 
   const [data, setData] = useState<Thread | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [body, setBody] = useState('');
+  // Arriving from a studio's "Commission a piece": the first words are written out, ready to finish.
+  const [body, setBody] = useState(() => params.get('say') ?? '');
+  const [commissionTips, setCommissionTips] = useState(params.get('commission') === '1');
+  const [linking, setLinking] = useState(false);
+  const [quoting, setQuoting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   /** Photos on their way: shown at once from the file, sent once they are up. */
@@ -274,6 +292,9 @@ export function ThreadPage() {
   /** The list of messages, which scrolls on its own between the header and the bar. */
   const scroller = useRef<HTMLElement>(null);
   const [menu, setMenu] = useState(false);
+  const [restricting, setRestricting] = useState(false);
+  const { user } = useSession();
+  const linkStores = useMyStores(Boolean(user));
   const [older, setOlder] = useState(false);
   /** The shop's deal picker, open on nothing in particular or on one item. */
   const [picker, setPicker] = useState<{ focus: string | null } | null>(null);
@@ -289,12 +310,14 @@ export function ThreadPage() {
       setAbout({
         id: listing.id, title: listing.title, photo: photo?.url || null,
         priceMinor: listing.priceMinor, currency: listing.currency, condition: listing.condition,
+        gone: listing.status !== 'active' || (listing.quantityMode !== 'multiple' && listing.quantityAvailable <= 0),
       });
       // Arriving from "Make an offer": the offer is written out, ready to send.
       const offer = Number(params.get('offer'));
       if (offer > 0) setBody((now) => now || `I'd like to offer ${formatMoney(offer, listing.currency)} for this. Would you take it?`);
     }).catch(() => undefined);
     return () => { cancelled = true; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once per item asked about
   }, [aboutId]);
   const dropAbout = () => {
     setAbout(null);
@@ -332,17 +355,20 @@ export function ThreadPage() {
   // since the newest message here, rather than the whole conversation again.
   // When is live.ts's call: a clock, the tab coming back, a push for this chat.
   const latest = data?.messages.at(-1)?.createdAt;
+  const catchUp = async () => {
+    if (!handle) return;
+    const fresh = await api.thread(handle, as, latest ? { since: latest } : {});
+    if (fresh.messages.length === 0) return;
+    setData((current) => {
+      if (!current) return fresh;
+      const known = new Set(current.messages.map((message) => message.id));
+      return { ...current, messages: [...current.messages, ...fresh.messages.filter((message) => !known.has(message.id))] };
+    });
+  };
   useEffect(() => {
     if (!handle || !data) return undefined;
-    return onThreadChanged(handle, async () => {
-      const fresh = await api.thread(handle, as, latest ? { since: latest } : {});
-      if (fresh.messages.length === 0) return;
-      setData((current) => {
-        if (!current) return fresh;
-        const known = new Set(current.messages.map((message) => message.id));
-        return { ...current, messages: [...current.messages, ...fresh.messages.filter((message) => !known.has(message.id))] };
-      });
-    });
+    return onThreadChanged(handle, catchUp);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- listens again only when the newest message moves, not on every read receipt
   }, [handle, as, latest, Boolean(data)]);
 
   /** The page before the first message here, kept in place on screen. */
@@ -369,6 +395,16 @@ export function ThreadPage() {
       setError(err instanceof ApiRequestError ? err.message : 'Could not load earlier messages.');
     } finally {
       setOlder(false);
+    }
+  }
+
+  /** The private deal being edited from its card here, as it is now. */
+  const [dealEditing, setDealEditing] = useState<Listing | null>(null);
+  async function editDeal(listingId: string) {
+    try {
+      setDealEditing((await api.listing(listingId)).listing);
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'Could not open that deal.');
     }
   }
 
@@ -425,6 +461,7 @@ export function ThreadPage() {
       }
       newest.current = last;
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the messages do
   }, [data?.messages, marker]);
 
   // Somebody reading the newest messages stays at them when the list
@@ -527,6 +564,14 @@ export function ThreadPage() {
         }],
       });
       setBody('');
+      if (commissionTips || params.has('say')) {
+        // Spent: a reload is the conversation, not the commission prompt and its first words again.
+        setCommissionTips(false);
+        const next = new URLSearchParams(params);
+        next.delete('say');
+        next.delete('commission');
+        navigate(`${location.pathname}${next.size ? `?${next}` : ''}`, { replace: true });
+      }
       setReplyTo(null);
     }
     sendingPhotos.current = sendable.length > 0;
@@ -627,24 +672,35 @@ export function ThreadPage() {
         onReply={() => setReplyTo(message)} onJump={jump} onNotice={setNotice}
         onDeal={(deal) => makeDeal(data.us, data.them, { from: deal })}
         onDealFrom={(listingId) => setPicker({ focus: listingId })}
+        onDealEdit={(listingId) => void editDeal(listingId)}
         onReactions={(reactions) => patch(message.id, { reactions })}
         onDelete={() => void removeMessage(message)}
         handle={handle!} />,
     );
   });
 
-  const dealable = data.us.isStore !== data.them.isStore;
+  // Private deals are a shop's: a forwarder or studio prices its work another way.
+  const dealable = data.us.isStore !== data.them.isStore && !data.us.service && !data.them.service;
+  // A studio or forwarder talking to a customer in its own voice prices the work right there:
+  // studios send a payment link; forwarders price by the kg, so they send a custom quote instead.
+  const speaking = data.us.service && !data.them.isStore ? data.us.service : null;
+  const payFrom = speaking ? linkStores.filter((row) => row.kind === 'artist' && row.ownerId === speaking.ownerId) : [];
+  const quoteFrom = speaking ? linkStores.find((row) => row.kind === 'forwarder' && row.ownerId === speaking.ownerId) ?? null : null;
+  const canLink = payFrom.length > 0;
+  const canQuote = Boolean(quoteFrom);
+  const themService = data.them.service ?? null;
 
   return (
     <div className="social dmscreen">
       <RoomBar tone="chat" onBack={back}
         avatar={<Avatar name={data.them.displayName} size={34} />}
-        title={<>{data.them.displayName}{!data.them.isStore && <ManagerMark handle={data.them.handle} />}<LevelChip tag={data.them.level} inline />{data.them.isStore && <span className="roombar__tier">SHOP</span>}</>}
+        title={<>{data.them.displayName}{!data.them.isStore && <ManagerMark handle={data.them.handle} />}<LevelChip tag={data.them.level} inline />{data.them.isStore && <span className="roombar__tier">{partyTier(data.them)}</span>}</>}
         sub={<>@{data.them.handle} · you as @{data.us.handle}</>}
         action={(
           <span className="dmactions">
-            <Link to={`/${data.them.handle}`} className="roombar__btn">
-              <Icon name={data.them.isStore ? 'tag' : 'users'} size={13} /> {data.them.isStore ? 'Shop' : 'Profile'}
+            <Link to={themService ? `/services/${themService.kind}/${themService.slug}` : `/${data.them.handle}`} className="roombar__btn">
+              <Icon name={themService ? (themService.kind === 'forwarder' ? 'plane' : 'spark') : data.them.isStore ? 'tag' : 'users'} size={13} />
+              {' '}{themService ? (themService.kind === 'forwarder' ? 'Forwarder' : 'Studio') : data.them.isStore ? 'Shop' : 'Profile'}
             </Link>
             <span className="spost__menuwrap">
               <button type="button" className="iconbtn" aria-label="Conversation options" aria-expanded={menu}
@@ -660,6 +716,12 @@ export function ThreadPage() {
                     onClick={() => void toggleBlock()}>
                     <Icon name="lock" size={15} /> {data.blocked ? 'Unblock' : `Block @${data.them.handle}`}
                   </button>
+                  {/* A shop keeping a person out of buying, messaging or commenting - only the owner's own shop voice. */}
+                  {data.us.isStore && !data.us.service && data.us.userId === user?.id && !data.them.isStore && (
+                    <button type="button" role="menuitem" className="is-danger" onClick={() => { setMenu(false); setRestricting(true); }}>
+                      <Icon name="lock" size={15} /> Restrict from your shop…
+                    </button>
+                  )}
                 </span>
               )}
             </span>
@@ -667,6 +729,18 @@ export function ThreadPage() {
         )} />
 
       {dialog}
+      {dealEditing && (
+        <Suspense fallback={null}><EditListingDialog listing={dealEditing} onClose={() => setDealEditing(null)}
+          onSaved={() => {
+            setDealEditing(null);
+            // The card the buyer was just sent, straight away; an ended deal's card is read again.
+            void catchUp().catch(() => undefined);
+          }} /></Suspense>
+      )}
+      {restricting && (
+        <RestrictDialog userId={data.them.userId} name={data.them.displayName} onClose={() => setRestricting(false)}
+          onDone={() => void load()} />
+      )}
       <main className="page social chroom dmroom" ref={scroller}>
         <div className="chthread">
           {data.more && (
@@ -685,6 +759,16 @@ export function ThreadPage() {
           <DealPicker us={data.us} them={data.them} focus={picker.focus} onClose={() => setPicker(null)} />
         )}
 
+        {linking && payFrom.length > 0 && (
+          <PayLinkSheet stores={payFrom} customer={data.them.handle} customerName={data.them.displayName}
+            onClose={() => setLinking(false)} onSent={() => { setLinking(false); setNotice('Payment link sent'); void load(); }} />
+        )}
+
+        {quoting && quoteFrom && (
+          <QuoteSheet store={quoteFrom} customer={data.them.handle} customerName={data.them.displayName}
+            onClose={() => setQuoting(false)} onSent={() => { setQuoting(false); setNotice('Quote sent'); void load(); }} />
+        )}
+
         {asking && !data.us.isStore && data.them.isStore && (
           <DealForm us={data.us} them={data.them} initialTitle={askFor ?? ''} onClose={() => setAsking(false)}
             onSent={() => { setAsking(false); void load(); }} />
@@ -694,13 +778,24 @@ export function ThreadPage() {
 
       {data.blocked ? (
         <div className="cbar cbar--blocked">
-          {error && <p className="notice notice--error" onClick={() => setError(null)}>{error}</p>}
+          {error && <ErrorNote onClose={() => setError(null)}>{error}</ErrorNote>}
           <p>You blocked @{data.them.handle}. Neither of you can write here.</p>
           <button type="button" className="followbtn" onClick={() => void toggleBlock()}>Unblock</button>
         </div>
+      ) : data.shut ? (
+        <div className="cbar cbar--blocked">
+          {data.shut === 'you_banned' ? (
+            <>
+              <p>Your shop keeps @{data.them.handle} out of messaging. Neither of you can write here.</p>
+              <Link to="/me?tab=settings#restricted" className="followbtn">Manage</Link>
+            </>
+          ) : (
+            <p>This shop is not taking messages from you.</p>
+          )}
+        </div>
       ) : (
       <form className="cbar" onSubmit={(event) => void send(event)}>
-        {error && <p className="notice notice--error" onClick={() => setError(null)}>{error}</p>}
+        {error && <ErrorNote onClose={() => setError(null)}>{error}</ErrorNote>}
         {about && (
           <div className="cbar__about">
             <span className="cbar__aboutitem">
@@ -725,6 +820,9 @@ export function ThreadPage() {
               ))}
             </span>
           </div>
+        )}
+        {commissionTips && !data.us.isStore && !data.messages.some((row) => row.from.handle === data.us.handle) && (
+          <CommissionTips storeName={data.them.displayName} onPick={(line) => { setBody((now) => (now.trim() ? `${now.trimEnd()}\n${line}` : line)); input.current?.focus(); }} />
         )}
         {replyTo && (
           <div className="cbar__reply">
@@ -774,6 +872,18 @@ export function ThreadPage() {
               🤝
             </button>
           )}
+          {canLink && (
+            <button type="button" className="cbar__attach" onClick={() => setLinking(true)}
+              aria-label="Send a payment link" title="Send a payment link">
+              <Icon name="receipt" size={18} />
+            </button>
+          )}
+          {canQuote && (
+            <button type="button" className="cbar__attach" onClick={() => setQuoting(true)}
+              aria-label="Send a custom quote" title="Send a custom quote (per kg)">
+              <Icon name="plane" size={18} />
+            </button>
+          )}
           <input ref={fileInput} type="file" accept="image/*" multiple hidden
             onChange={(event) => { void addPhotos(event.target.files); event.target.value = ''; }} />
           <button type="button" className="cbar__attach" onClick={() => fileInput.current?.click()}
@@ -802,7 +912,7 @@ export function ThreadPage() {
 }
 
 /** One message in a conversation: hold it for the rest. */
-function DirectMessage({ message, thread, handle, startsRun, onReply, onJump, onNotice, onDeal, onDealFrom, onReactions, onDelete }: {
+function DirectMessage({ message, thread, handle, startsRun, onReply, onJump, onNotice, onDeal, onDealFrom, onDealEdit, onReactions, onDelete }: {
   message: Message;
   thread: Thread;
   handle: string;
@@ -812,6 +922,7 @@ function DirectMessage({ message, thread, handle, startsRun, onReply, onJump, on
   onNotice: (text: string) => void;
   onDeal: (deal: MessageDeal) => void;
   onDealFrom: (listingId: string) => void;
+  onDealEdit: (listingId: string) => void;
   onReactions: (reactions: NonNullable<Message['reactions']>) => void;
   onDelete: () => void;
 }) {
@@ -870,7 +981,7 @@ function DirectMessage({ message, thread, handle, startsRun, onReply, onJump, on
       )}
       <div className="cmsg__col">
         {startsRun && !mine && message.from.isStore && (
-          <span className="cmsg__who">{message.from.displayName}<span className="cmsg__role">Shop</span></span>
+          <span className="cmsg__who">{message.from.displayName}<span className="cmsg__role">{message.from.service ? (message.from.service.kind === 'forwarder' ? 'Forwarder' : 'Studio') : 'Shop'}</span></span>
         )}
         <div className="cmsg__bubble" role="button" tabIndex={0} aria-expanded={open}
           aria-label="Message. Press and hold for actions" {...press}
@@ -884,15 +995,25 @@ function DirectMessage({ message, thread, handle, startsRun, onReply, onJump, on
           )}
           {message.item && <ItemRefCard message={message} mine={mine} us={thread.us} onDealFrom={onDealFrom} />}
           {message.deal ? (
-            <DealCard message={message} mine={mine} us={thread.us} onAnswer={onDeal} />
+            <DealCard message={message} mine={mine} us={thread.us} onAnswer={onDeal} onEdit={onDealEdit}
+              replaced={message.deal.kind === 'offer' && thread.messages.some((other) => other.deal?.edited
+                && other.deal.listingId === message.deal!.listingId && other.createdAt > message.createdAt)}
+              answered={message.deal.kind === 'request' && thread.messages.some((other) => other.deal?.kind === 'offer'
+                && other.from.handle !== message.from.handle && other.createdAt > message.createdAt)} />
           ) : message.item && message.body === `About ${message.item.title}` ? null : (
             // A photo with no words of its own is just the photo.
             message.photos?.length && /^Sent (a photo|\d+ photos)$/.test(message.body) ? null : (
               <p className="cmsg__body">{message.body}</p>
             )
           )}
+          {message.addressChange && <AddressChangeCard change={message.addressChange} mine={mine} />}
+          {message.payLink && (
+            <PayLinkCard payLink={message.payLink} mine={mine}
+              href={message.link && message.link.href.startsWith('/') && !message.link.href.startsWith('//') ? message.link.href : null} />
+          )}
           {/* A button Figmark wrote under a shop's reminder: only ever a path inside the app. */}
-          {message.link && message.link.href.startsWith('/') && !message.link.href.startsWith('//') && (
+          {message.quote && <QuoteCard quote={message.quote} mine={mine} />}
+          {!message.payLink && !message.quote && message.link && message.link.href.startsWith('/') && !message.link.href.startsWith('//') && (
             <Link to={message.link.href} className="cmsg__link">
               {message.link.label} <Icon name="right" size={14} />
             </Link>
@@ -967,10 +1088,15 @@ interface AboutItem {
   priceMinor: number;
   currency: string;
   condition: string;
+  /** Sold out or off sale: nothing to bargain over, only whether it comes back. */
+  gone?: boolean;
 }
 
 /** What people ask about an item, ready to tap - the bargain priced off this item. */
 function aboutPrompts(item: AboutItem): string[] {
+  if (item.gone) {
+    return ['Will you restock this?', 'Can you get me another one?', 'Could you make me a private deal for one?'];
+  }
   // Ten percent off, rounded to a tidy figure: a first offer, not an insult.
   const step = item.priceMinor >= 100_000 ? 10_000 : item.priceMinor >= 10_000 ? 1_000 : 100;
   const offer = Math.max(step, Math.round((item.priceMinor * 0.9) / step) * step);
@@ -995,4 +1121,54 @@ const RUN_GAP_MS = 5 * 60 * 1000;
 
 function gapTooBig(earlier: string, later: string): boolean {
   return new Date(later).getTime() - new Date(earlier).getTime() > RUN_GAP_MS;
+}
+
+/**
+ * A buyer asking the shop to send one order to another address while an
+ * offer ties it to their other items. The shop answers Yes or No right here;
+ * yes moves the order's address. The buyer sees where it stands.
+ */
+function AddressChangeCard({ change, mine }: { change: MessageAddressChange; mine: boolean }) {
+  const toast = useToast();
+  const [state, setState] = useState(change.state ?? 'pending');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setState(change.state ?? 'pending'), [change.state]);
+  const decide = async (accept: boolean) => {
+    setBusy(true);
+    try {
+      await api.shipToDecide(change.orderId, accept);
+      setState(accept ? 'accepted' : 'declined');
+      haptic('success');
+    } catch (err) {
+      toast(err instanceof ApiRequestError ? err.message : 'That did not go through. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className={`addrreq addrreq--${state}`}>
+      <span className="addrreq__head"><Icon name="truck" size={14} /> Change of address</span>
+      <span className="addrreq__item">{change.itemName}</span>
+      <span className="addrreq__to">To {change.place}</span>
+      {change.offers.length > 0 && <span className="addrreq__offer"><Icon name="tag" size={12} /> {change.offers.join(' · ')}</span>}
+      {state === 'pending' && !mine ? (
+        <span className="addrreq__btns">
+          <button type="button" className="btn btn--sm" disabled={busy} onClick={(event) => { event.stopPropagation(); void decide(true); }}>
+            <Icon name="check" size={14} /> Yes, ship it there
+          </button>
+          <button type="button" className="btn btn--sm btn--quiet" disabled={busy} onClick={(event) => { event.stopPropagation(); void decide(false); }}>
+            No
+          </button>
+        </span>
+      ) : (
+        <span className="addrreq__state">
+          {state === 'pending' ? 'Waiting for the shop to answer'
+            : state === 'accepted' ? 'The shop said yes - the address is updated'
+              : state === 'declined' ? 'The shop said no - the address stays'
+                : 'A newer request replaced this one'}
+        </span>
+      )}
+      <Link to={`/order/${encodeURIComponent(change.orderId)}`} className="addrreq__open" onClick={(event) => event.stopPropagation()}>Open the order</Link>
+    </div>
+  );
 }

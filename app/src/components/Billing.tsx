@@ -1,14 +1,17 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  PRO_FEATURES, bandFor, bandWords, gstSplit, isProActive, platformFee,
-  type FeeKind, type Pricing, type ProFeatureId,
+  PRO_FEATURES, bandFor, bandWords, gstSplit, platformFee, type FeeKind, type FeeTerms, type Pricing,
+  type ProFeatureId,
 } from '@shared/billing';
+import type { PrimeStatus } from '@shared/prime';
 import { api, type ProStatus } from '../api';
 import { useSession } from '../session';
 import { formatMoney } from '../format';
 import { InfoTip } from './InfoTip';
-import { Modal } from './ui';
+import { Icon, Modal } from './ui';
+import '../styles/Billing.css';
+import { ProBadge } from './ProBadge';
 
 /**
  * Figmark's money, wherever it shows on a screen: the Pro badge beside a
@@ -73,13 +76,43 @@ export function useProLocked(feature: ProFeatureId, ownerId?: string | null): bo
   return locked;
 }
 
-/* ── The badge ───────────────────────────────────────────────────────────── */
+/**
+ * Whether the shop coach (Prime, shared/prime.ts) is open for the store in
+ * hand, from the same status read as the Pro locks; null while it is being found out.
+ */
+export function usePrime(ownerId?: string | null): PrimeStatus | null {
+  const { user } = useSession();
+  const fromContext = useContext(ProOwner);
+  const owner = ownerId ?? fromContext ?? user?.id ?? null;
+  const [prime, setPrime] = useState<PrimeStatus | null>(null);
+  useEffect(() => {
+    if (!owner) {
+      setPrime(null);
+      return;
+    }
+    let live = true;
+    let read = statusReads.get(owner);
+    if (!read) {
+      read = api.proStatus(owner);
+      statusReads.set(owner, read);
+      read.catch(() => statusReads.delete(owner));
+    }
+    // A status that cannot be read shows the coach locked; the server decides either way.
+    read.then((status) => live && setPrime(status.prime ?? null))
+      .catch(() => live && setPrime({ open: false, via: null, until: null, daysLeft: 0, followers: 0, next: 20 }));
+    return () => { live = false; };
+  }, [owner]);
+  return prime;
+}
 
-/** PRO beside a store's name: slanted, striped, in motion. */
-export function ProBadge({ size = 'sm', title = 'Pro store' }: { size?: 'sm' | 'md'; title?: string }) {
+/**
+ * Beside the shop coach: free, unlocked with followers. Deliberately not the
+ * Pro badge's shape - one paid label only, so this never reads as a second paywall.
+ */
+export function PrimeBadge({ size = 'sm', title = 'Free: unlocked with followers' }: { size?: 'sm' | 'md'; title?: string }) {
   return (
-    <span className={`probadge-sport probadge-sport--${size}`} title={title} aria-label={title}>
-      <span aria-hidden="true">PRO</span>
+    <span className={`primebadge primebadge--${size}`} title={title} aria-label={title}>
+      Free with followers
     </span>
   );
 }
@@ -113,7 +146,7 @@ export function ProLock({ feature, inline = false, title }: { feature: ProFeatur
       <span className="prolock prolock--inline">
         <span className="prolock__name">🔒 {name}</span>
         <InfoTip label={`What ${name} is`}>{meta.line}</InfoTip>
-        <button type="button" className="prolock__go" onClick={() => navigate('/pro')}>Subscribe to Pro</button>
+        <button type="button" className="prolock__go" onClick={() => navigate(`/pro?for=${feature}`)}>Subscribe to Pro</button>
       </span>
     );
   }
@@ -125,7 +158,7 @@ export function ProLock({ feature, inline = false, title }: { feature: ProFeatur
         <InfoTip label={`What ${name} is`}>{meta.line}</InfoTip>
         <ProBadge />
       </div>
-      <button type="button" className="btn prolock__cta" onClick={() => navigate('/pro')}>
+      <button type="button" className="btn prolock__cta" onClick={() => navigate(`/pro?for=${feature}`)}>
         🔒 Subscribe to Pro
       </button>
     </section>
@@ -166,11 +199,6 @@ export function CreditChip({ storeId, inline = false }: { storeId: string | null
   );
 }
 
-/** After a purchase spends credit, the corner reads again. */
-export function forgetStoreCredit(): void {
-  creditRead = null;
-}
-
 /* ── The platform fee, under a price ─────────────────────────────────────── */
 
 /**
@@ -179,7 +207,6 @@ export function forgetStoreCredit(): void {
  */
 export function FeeHint({ kind, priceMinor, perKg = false }: { kind: FeeKind; priceMinor?: number; perKg?: boolean }) {
   const pricing = usePricing();
-  const { user } = useSession();
   if (!pricing) return null;
   const gst = pricing.gst.enabled && pricing.gst.applyTo.platform ? { rateBp: pricing.gst.rateBp, mode: pricing.gst.mode } : null;
   const gstNote = gst ? ` ${gst.mode === 'inclusive' ? 'incl.' : '+'} ${gst.rateBp / 100}% GST` : '';
@@ -219,6 +246,52 @@ export function FeeHint({ kind, priceMinor, perKg = false }: { kind: FeeKind; pr
   );
 }
 
+/**
+ * The fee terms a new sale of this kind would be made on, from the live pricing.
+ * A request already made keeps its own (`request.feeTerms`).
+ */
+export function liveFeeTerms(pricing: Pricing, kind: FeeKind): FeeTerms {
+  const gst = pricing.gst.enabled && pricing.gst.applyTo.platform ? { rateBp: pricing.gst.rateBp, mode: pricing.gst.mode } : null;
+  return kind === 'forwarder'
+    ? { kind, perKgMinor: pricing.fees.forwarderPerKgMinor, discountBp: 0, gst, at: '' }
+    : { kind, feeBands: pricing.fees[kind], discountBp: 0, gst, at: '' };
+}
+
+/**
+ * Under every price a store names for a job - a payment link, a quote: what it
+ * charges, Figmark's commission on it, and what it keeps. With `terms` the
+ * request's own fixed terms are used; without, today's pricing.
+ */
+export function JobFee({ kind, amountMinor, kg = null, terms = null, example = false }: {
+  kind: FeeKind; amountMinor: number; kg?: number | null; terms?: FeeTerms | null;
+  /** A worked example (a parcel of `kg` at the quoted rate) rather than the price itself. */
+  example?: boolean;
+}) {
+  const pricing = usePricing();
+  const used = terms ?? (pricing ? liveFeeTerms(pricing, kind) : null);
+  if (!used) return null;
+  const weighed = used.kind === 'forwarder' && (kg ?? 0) > 0;
+  const band = weighed ? null : bandFor(used.feeBands ?? [], Math.max(0, amountMinor));
+  const gstNote = used.gst ? ` ${used.gst.mode === 'inclusive' ? 'incl.' : '+'} ${used.gst.rateBp / 100}% GST` : '';
+  const rate = weighed
+    ? `${formatMoney(used.perKgMinor ?? 0)}/kg × ${kg} kg`
+    : band ? bandWords(band, (minor) => formatMoney(minor)) : 'none';
+  if (amountMinor <= 0) {
+    return <span className="jobfee jobfee--rate"><Icon name="tag" size={13} /> Figmark commission: <b>{rate}</b>{gstNote} of the price</span>;
+  }
+  const fee = platformFee(used, { amountMinor, kg });
+  return (
+    <span className="jobfee" aria-label="Figmark commission">
+      <span className="jobfee__line"><span>{example ? `A ${kg} kg parcel — you bill` : 'You charge'}</span><b>{formatMoney(amountMinor)}</b></span>
+      <span className="jobfee__line jobfee__line--fee"><span>Figmark commission <small>({rate}{gstNote})</small></span><b>− {formatMoney(fee.totalMinor)}</b></span>
+      <span className="jobfee__line jobfee__line--keep"><span>You keep</span><b>{formatMoney(Math.max(0, amountMinor - fee.totalMinor))}</b></span>
+      <small className="jobfee__note">{example
+        ? 'Every parcel on this quote is weighed and billed at your rate; Figmark takes its fee per chargeable kg, on your monthly statement.'
+        : `The customer pays you ${formatMoney(amountMinor)} direct; the commission goes on your monthly Figmark statement once you confirm the payment.`}</small>
+    </span>
+  );
+}
+
 /* ── The lock on a shop that owes ────────────────────────────────────────── */
 
 /** Over a shop or a store console while its owner owes fees past their due date. */
@@ -237,12 +310,6 @@ export function FeeLockBanner({ owner }: { owner?: { feeLock?: { overdueMinor: n
       {mine && <Link to="/fees" className="btn btn--sm">Pay now</Link>}
     </div>
   );
-}
-
-/** Whether this account is Pro right now, from the session: for its own badge. */
-export function useIAmPro(): boolean {
-  const { user } = useSession();
-  return isProActive(user?.pro ?? null);
 }
 
 /* ── Flagged for cancelling too often ────────────────────────────────────── */

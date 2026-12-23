@@ -1,32 +1,34 @@
+import { HAS_KEYBOARD } from '../keyboard';
 import { askText } from './Ask';
 import { SkelRows } from './PageSkeletons';
 import { ReportButton } from './ReportButton';
 import { useNow } from '../clock';
-import { RaiseDisputeModal, ReportModal } from './DisputeFlows';
 import { useSession } from '../session';
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import { Suspense, lazy, memo, useCallback, useMemo, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ApiRequestError, api, type PostBoost, type PostCard } from '../api';
+import { ApiRequestError, FOLLOW_EVENT, announceFollow, api, type FollowEventDetail, type PostBoost, type PostCard } from '../api';
 import {
-  BLUR_LABELS, HOTSPOT_LABELS, POST_BLURS, REACTIONS, REACTION_META, VIBE_MAX_CHARS,
-  type CommentThread, type CommentView, type PostBlur, type PostHotspot, type ReactionKind, type ReactionSummary,
+  BLUR_LABELS, POST_BLURS, REACTIONS, REACTION_META, VIBE_MAX_CHARS,
+  type CommentThread, type CommentView, type PostBlur, type ReactionKind, type ReactionSummary,
   type ReactorRow,
 } from '@shared/social';
 import { CompareSlider } from './CompareSlider';
 import { isAnnouncement } from '@shared/posts';
 import { conditionWords } from '@shared/enums';
+import { boardOfPath } from '@shared/boards';
 import { MentionSuggest } from './MentionSuggest';
 import { formatMoney, timeAgo } from '../format';
 import { ManagerMark } from './ManagerBadge';
-import { Avatar, Modal, PersonLink, Thumb, useConfirm } from './ui';
+import { ErrorNote, Avatar, Modal, PersonLink, Thumb, useConfirm } from './ui';
 import { Icon } from './Icon';
 import { useVoice, VoiceAvatar } from './SocialVoice';
 import { PostInFigmark } from './PostInFigmark';
 import { figmarkLink, LinkCard } from './LinkCard';
 import { OpeningCard } from './Showcase';
 import { useToast } from './Feedback';
-import { PhotoSales, type PhotoPoster } from './PhotoSales';
+import { Lightbox } from './Lightbox';
+import { PhotoSales } from './PhotoSales';
+import { isShareCaption } from '@shared/share-captions';
 import { ContestPlay, GuessPlay, PollPlay, TeamChip } from './PostPlay';
 import { SpreadPlay, driveShareSpec } from './SpreadKit';
 import { linkFor } from './ShareKit';
@@ -35,6 +37,10 @@ import { HASHTAG, MENTION } from '@shared/feed';
 import { tagKey, tagSlug } from '@shared/shop-tags';
 import { reducedMotion } from '../motion';
 import { FlexShelf } from './FlexShelf';
+import '../styles/SocialPost.css';
+
+const ReportModal = lazy(() => import('./DisputeFlows').then((module) => ({ default: module.ReportModal })));
+const RaiseDisputeModal = lazy(() => import('./DisputeFlows').then((module) => ({ default: module.RaiseDisputeModal })));
 
 /**
  * One post, and everything people do with it.
@@ -297,7 +303,7 @@ export function ContentBadge({ type }: { type: ContentType }) {
   return <span className={`ctype ctype--${type}`}>{CONTENT_TYPES[type]}</span>;
 }
 
-export function SocialPostCard({
+function SocialPostCardView({
   card: initial, openComments = false, onRemoved, onReposted, nested = false, rank, inForum = false, canModerate = false, onPinned,
   promoted = false, inDiscover = false,
 }: {
@@ -359,6 +365,18 @@ export function SocialPostCard({
     setFollowing(initial.following);
     setSaved(Boolean(initial.saved));
   }, [initial]);
+
+  // Followed somewhere else on screen - the profile's own button, another
+  // post by the same person: this card says so too.
+  useEffect(() => {
+    const heard = (event: Event) => {
+      const { key, following: now } = (event as CustomEvent<FollowEventDetail>).detail;
+      setFollowTarget((target) => (target && target.key === key && target.following !== now ? { ...target, following: now } : target));
+      if (key === initial.post.channelId) setFollowing(now);
+    };
+    window.addEventListener(FOLLOW_EVENT, heard);
+    return () => window.removeEventListener(FOLLOW_EVENT, heard);
+  }, [initial.post.channelId]);
 
   // Read on its own page, with its conversation open, is a post opened.
   useEffect(() => {
@@ -451,6 +469,7 @@ export function SocialPostCard({
       const now = was.service
         ? (await api.followStore(was.service.kind, was.service.ownerId, !was.following)).following
         : (await api.follow(was.key)).following;
+      if (was.service) announceFollow(was.key, now);
       setFollowTarget({ ...was, following: now });
       if (was.key === post.channelId) setFollowing(now);
     } catch (err) {
@@ -513,6 +532,7 @@ export function SocialPostCard({
         : social.guess ? <span className="spost__kind spost__kind--poll">🎯 Guess the price</span>
           : social.poll && !post.debate && <span className="spost__kind spost__kind--poll"><Icon name="poll" size={11} /> {social.poll.stock ? 'Stock poll' : 'Poll'}</span>}
       {post.delivered && <span className="spost__kind spost__kind--sale"><Icon name="box" size={11} /> Arrived</span>}
+      {post.dnaReview && <span className="spost__kind spost__kind--review"><Icon name="star" size={11} /> Review</span>}
       {post.question && (post.question.acceptedId
         ? <span className="spost__kind spost__kind--answered">✅ Answered</span>
         : <span className="spost__kind spost__kind--question">❓ Question</span>)}
@@ -692,6 +712,7 @@ export function SocialPostCard({
         </div>
         {!nested && !menuInWhy && moreMenu}
       </header>
+      {objecting && <Suspense fallback={null}>
       {objecting === 'report' && (
         <ReportModal targetType={post.channel === 'forum' ? 'forum_post' : 'post'} targetId={post.id} parentId={post.channelId}
           kind="report" onClose={() => setObjecting(null)} />
@@ -703,10 +724,11 @@ export function SocialPostCard({
             againstId: post.authorId, label: `${post.channel === 'forum' ? 'Forum post' : 'Post'} by ${post.authorName}`,
           }} />
       )}
+      </Suspense>}
 
       {editing && (
         <div className="spost__editor">
-          <textarea value={editing.body} rows={4} autoFocus aria-label="Edit your post"
+          <textarea value={editing.body} rows={4} autoFocus={HAS_KEYBOARD} aria-label="Edit your post"
             maxLength={post.vibe ? VIBE_MAX_CHARS : 2000}
             onChange={(event) => setEditing({ ...editing, body: event.target.value })} />
           <div className="spost__editrow">
@@ -736,6 +758,7 @@ export function SocialPostCard({
         </button>
       )}
       <div className="spost__veiled" aria-hidden={post.blur && !revealed ? true : undefined}>
+      {post.dnaReview && <ReviewOf review={post.dnaReview} />}
       {editing ? null : post.vibe ? (
         <div className={`vibe vibe--${post.vibe}`}><p>{post.body}</p></div>
       ) : (
@@ -771,14 +794,14 @@ export function SocialPostCard({
               <FlexShelf photos={photos} hotspots={post.flex.hotspots} alt={post.body || `Collection of ${post.authorName}`}
                 onOpen={(index) => { if (user) markOpened(post); setLightbox(index); }} />
             ) : (
-              <Carousel photos={photos} alt={post.body || `Photo by ${post.authorName}`} burst={burst}
+              <Carousel photos={photos} alt={isShareCaption(post.body) ? `A Figmark achievement card: ${post.body}` : post.body || `Photo by ${post.authorName}`} burst={burst}
                 onOpen={(index) => { if (user) markOpened(post); setLightbox(index); }} onDoubleTap={nested ? undefined : loveFromPhoto} />
             ))}
             {/* Whether what is in the photo can be bought here, without opening it. */}
             {/* Not on a guess: matching shops would give the answer away. */}
             {photos.length > 0 && !versus && !nested && !social.guess && (
-              <PhotoSales url={photos[0]} about={post.body} by={post.authorId} tone="inline"
-                poster={{ name: post.authorName, handle: author.handle, link: postHref(post) }} />
+              <PhotoSales url={photos[0]} about={post.body} by={post.authorId} tone="inline" listingId={post.listingId ?? undefined}
+                poster={{ name: post.authorName, handle: author.handle, link: postHref(post) }} post={{ channelId: post.channelId, id: post.id }} />
             )}
             {social.poll && <PollPlay card={card} photos={photos} disabled={nested || !user} vote={vote} />}
             {social.guess && <GuessPlay card={card} disabled={nested || !user} onCard={setCard} />}
@@ -826,7 +849,7 @@ export function SocialPostCard({
             </button>
           </div>
 
-          {error && <p className="spost__error" role="alert" onClick={() => setError(null)}>{error}</p>}
+          {error && <ErrorNote className="spost__error" onClose={() => setError(null)}>{error}</ErrorNote>}
 
           {!showComments && social.preview.length > 0 && (
             <button type="button" className="spost__preview" onClick={() => setShowComments(true)}>
@@ -836,7 +859,7 @@ export function SocialPostCard({
                 </span>
               ))}
               {social.commentCount > social.preview.length && (
-                <span className="faint">View all {social.commentCount} comments</span>
+                <span className="faint">View all {social.commentCount} {social.commentCount === 1 ? 'comment' : 'comments'}</span>
               )}
             </button>
           )}
@@ -859,8 +882,9 @@ export function SocialPostCard({
       )}
 
       {lightbox !== null && (
-        <Lightbox photos={photos} start={lightbox} about={post.body} by={post.authorId}
-          poster={{ name: post.authorName, handle: author.handle, link: postHref(post) }} onClose={() => setLightbox(null)} />
+        <Lightbox photos={photos} start={lightbox} about={post.body} by={post.authorId} listingId={post.listingId ?? undefined}
+          poster={{ name: post.authorName, handle: author.handle, link: postHref(post) }} post={{ channelId: post.channelId, id: post.id }}
+          onClose={() => setLightbox(null)} />
       )}
     </article>
   );
@@ -973,11 +997,13 @@ export function Linked({ text }: { text: string }) {
         } catch {
           return part;
         }
-        const shown = url.replace(/^https?:\/\//, '').replace(/[?#].*$/, '');
+        // A board reads as an invitation to it, not as its address.
+        const board = inside ? boardOfPath(inside) : null;
+        const shown = board ? `${board.glyph} Join the ${board.label} board →` : url.replace(/^https?:\/\//, '').replace(/[?#].*$/, '');
         return (
           <span key={index}>
             {inside
-              ? <Link className="spost__link" to={inside} onClick={(event) => event.stopPropagation()}>{shown}</Link>
+              ? <Link className={`spost__link${board ? ' spost__link--join' : ''}`} to={inside} onClick={(event) => event.stopPropagation()}>{shown}</Link>
               : <a className="spost__link" href={url} target="_blank" rel="noopener noreferrer nofollow ugc" onClick={(event) => event.stopPropagation()}>{shown}</a>}
             {tail}
           </span>
@@ -1098,130 +1124,6 @@ function Carousel({ photos, alt, burst, onOpen, onDoubleTap }: {
   );
 }
 
-/** A photo filling the screen, with the rest a swipe or an arrow key away. */
-export function Lightbox({ photos, start, onClose, title, caption, about, by, poster, origin, royal }: {
-  photos: string[];
-  start: number;
-  onClose: () => void;
-  /** Where the tapped photo sat, so the viewer grows out of it and shrinks back into it. */
-  origin?: DOMRect | null;
-  /** The listing's dress: a blurred wash of the photo behind it and gold chrome. */
-  royal?: boolean;
-  /** A heading over the photo - a collection card's name. */
-  title?: string;
-  /** One line under the heading - when it joined the collection. */
-  caption?: string;
-  /** The words shown with the photos - a post's text - searched with them for where to buy. Defaults to the title. */
-  about?: string;
-  /** Who posted the photos, so their own listings rank first among probable matches. */
-  by?: string;
-  /** Who posted them, to ask about a photo with nothing of theirs tagged on it. */
-  poster?: PhotoPoster | null;
-}) {
-  const [index, setIndex] = useState(start);
-  const touch = useRef<number | null>(null);
-  const img = useRef<HTMLImageElement>(null);
-  const shell = useRef<HTMLDivElement>(null);
-  const closing = useRef(false);
-  const still = reducedMotion();
-
-  /** The transform that puts the full-size photo exactly over the thumbnail it came from. */
-  const fromOrigin = () => {
-    const box = img.current?.getBoundingClientRect();
-    if (!origin || !box || !box.width) return null;
-    const dx = origin.left + origin.width / 2 - (box.left + box.width / 2);
-    const dy = origin.top + origin.height / 2 - (box.top + box.height / 2);
-    return `translate(${dx}px, ${dy}px) scale(${origin.width / box.width})`;
-  };
-
-  // Grows out of the photo that was tapped. Only the first photo does it: once
-  // they have swiped on, the thumbnail on the page is no longer the one shown.
-  useEffect(() => {
-    const el = img.current;
-    if (!el || still || !origin) return;
-    const run = () => {
-      const from = fromOrigin();
-      if (from) el.animate([{ transform: from, borderRadius: '12px' }, { transform: 'none', borderRadius: '4px' }],
-        { duration: 460, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
-    };
-    if (el.complete) run(); else el.addEventListener('load', run, { once: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const close = useCallback(() => {
-    if (closing.current) return;
-    closing.current = true;
-    const from = index === start ? fromOrigin() : null;
-    if (still || !img.current) { onClose(); return; }
-    shell.current?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, easing: 'ease-out', fill: 'forwards' });
-    img.current.animate(from
-      ? [{ transform: 'none' }, { transform: from }]
-      : [{ transform: 'none', opacity: 1 }, { transform: 'scale(0.92)', opacity: 0 }],
-    { duration: 320, easing: 'cubic-bezier(0.32, 0.72, 0, 1)', fill: 'forwards' }).finished.then(onClose, onClose);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [index, start, onClose, still]);
-
-  useEffect(() => {
-    const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') close();
-      if (event.key === 'ArrowRight') setIndex((at) => Math.min(photos.length - 1, at + 1));
-      if (event.key === 'ArrowLeft') setIndex((at) => Math.max(0, at - 1));
-    };
-    window.addEventListener('keydown', onKey);
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      document.body.style.overflow = overflow;
-    };
-  }, [close, photos.length]);
-
-  return createPortal(
-    <div ref={shell} className={`lightbox${royal ? ' lightbox--royal' : ''}`} role="dialog" aria-modal="true" aria-label="Photo"
-      onClick={(event) => event.target === event.currentTarget && close()}
-      onTouchStart={(event) => { touch.current = event.touches[0]?.clientX ?? null; }}
-      onTouchEnd={(event) => {
-        const from = touch.current;
-        const to = event.changedTouches[0]?.clientX;
-        touch.current = null;
-        if (from === null || to === undefined || Math.abs(to - from) < 40) return;
-        setIndex((at) => Math.max(0, Math.min(photos.length - 1, at + (to < from ? 1 : -1))));
-      }}>
-      {royal && <img loading="lazy" decoding="async" className="lightbox__wash" src={photos[index]} alt="" aria-hidden="true" />}
-      <button type="button" className="lightbox__close" aria-label="Close" onClick={close}>
-        <Icon name="close" size={20} />
-      </button>
-      {(title || caption) && (
-        <div className="lightbox__head">
-          {title && <b className="lightbox__title">{title}</b>}
-          {caption && <span className="lightbox__caption">{caption}</span>}
-        </div>
-      )}
-      <img loading="lazy" decoding="async" ref={img} key={index} className="lightbox__img" src={photos[index]} alt={`Photo ${index + 1} of ${photos.length}`} />
-      {/* Following a link out of it leaves the photo behind, without the shrink back into the page. */}
-      <PhotoSales url={photos[index]} about={about ?? title} by={by} poster={poster} onLeave={onClose} />
-      {photos.length > 1 && (
-        <>
-          <span className="lightbox__count">{index + 1} / {photos.length}</span>
-          {index > 0 && (
-            <button type="button" className="lightbox__nav lightbox__nav--prev" aria-label="Previous photo"
-              onClick={() => setIndex(index - 1)}>
-              <Icon name="left" size={22} />
-            </button>
-          )}
-          {index < photos.length - 1 && (
-            <button type="button" className="lightbox__nav lightbox__nav--next" aria-label="Next photo"
-              onClick={() => setIndex(index + 1)}>
-              <Icon name="right" size={22} />
-            </button>
-          )}
-        </>
-      )}
-    </div>,
-    document.body,
-  );
-}
-
 /* ── Reactions ─────────────────────────────────────────────────────────── */
 
 /**
@@ -1337,20 +1239,20 @@ function Tally({ card, onComments }: { card: PostCard; onComments: () => void })
   const rest = Math.max(0, others - named.length);
   const parts = [...(reactions.mine ? ['You'] : []), ...named];
   const label = rest > 0
-    ? `${parts.join(', ')}${parts.length ? ' and ' : ''}${compact(rest)}${parts.length ? ' others' : ''}`
+    ? `${parts.join(', ')}${parts.length ? ' and ' : ''}${compact(rest)}${parts.length ? (rest === 1 ? ' other' : ' others') : ''}`
     : parts.join(' and ');
 
   return (
     <div className="spost__tally">
       {reactions.total > 0 ? (
         <button type="button" className="spost__reacted" onClick={() => setWho(true)}
-          aria-label={`${reactions.total} reactions. See who reacted`}>
+          aria-label={`${reactions.total} ${reactions.total === 1 ? 'reaction' : 'reactions'}. See who reacted`}>
           <span className="spost__stack">
             {reactions.counts.slice(0, 3).map((entry) => (
               <span key={entry.kind} className="spost__stackitem">{REACTION_META[entry.kind].emoji}</span>
             ))}
           </span>
-          <span className="spost__reactedlabel">{label || compact(reactions.total)}</span>
+          <span className="spost__reactedlabel">{label || `${compact(reactions.total)} ${reactions.total === 1 ? 'reaction' : 'reactions'}`}</span>
         </button>
       ) : <span />}
       <span className="spost__counts">
@@ -1438,6 +1340,23 @@ function Comments({ card, onCount, onPost }: {
   const { user, promptAuth } = useSession();
   const { voice } = useVoice();
   const as = voice.storeId;
+  // Who is already here - the post's author, then whoever replied, latest
+  // first - so a bare "@" offers them before anyone has to know a handle.
+  const inConversation = useMemo(() => {
+    const rows: { id: string; name: string; handle: string; shop: boolean }[] = [];
+    const add = (party: { name: string; handle: string | null } | null | undefined) => {
+      if (party?.handle && !rows.some((row) => row.handle === party.handle)) {
+        rows.push({ id: `in:${party.handle}`, name: party.name, handle: party.handle, shop: false });
+      }
+    };
+    add(card.author);
+    if (replyTo) add(replyTo.author);
+    for (const thread of [...(threads ?? [])].reverse()) {
+      for (const reply of [...thread.replies].reverse()) add(reply.author);
+      add(thread.author);
+    }
+    return rows;
+  }, [card.author, threads, replyTo]);
 
   useEffect(() => {
     let live = true;
@@ -1531,7 +1450,7 @@ function Comments({ card, onCount, onPost }: {
           </button>
         </div>
         )}
-        {user && <MentionSuggest field={input} value={text} onChange={setText} />}
+        {user && <MentionSuggest field={input} value={text} onChange={setText} nearby={inConversation} />}
       </div>
     </section>
   );
@@ -1563,7 +1482,7 @@ function Thread({ thread, fresh, card, onReply, onChanged }: {
           ) : (
             <button type="button" className="cmts__more" onClick={() => setOpen(true)}>
               <span className="cmts__line" aria-hidden="true" />
-              View {thread.replies.length} replies
+              View {thread.replies.length} {thread.replies.length === 1 ? 'reply' : 'replies'}
             </button>
           )}
         </div>
@@ -1700,6 +1619,8 @@ function PostShareSheet({ card, onClose, onShared }: {
   const [done, setDone] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [elsewhere, setElsewhere] = useState(false);
+  const [reposted, setReposted] = useState(false);
+  const toast = useToast();
   // Share the original when this is a repost: that is what the link should open.
   const target = card.original?.post ?? card.post;
   // A freight or art store has no wall to repost onto: it shares the link.
@@ -1727,12 +1648,18 @@ function PostShareSheet({ card, onClose, onShared }: {
   }
 
   async function repost() {
+    // One share per tap: a second tap while it is going, or after it went, does nothing.
+    if (busy || reposted) return;
     setBusy(true);
     setError(null);
     try {
       await count('repost', thought.trim());
-      setDone(voice.storeId ? `Shared as ${voice.name} 🎉` : 'Shared to your feed 🎉');
-      window.setTimeout(onClose, 900);
+      setReposted(true);
+      setThought('');
+      // Shared is the end of it: say so and close, rather than leave the box
+      // full with the button live again.
+      toast(voice.storeId ? `Shared as ${voice.name} 🎉` : 'Shared to your feed 🎉', 'ok');
+      onClose();
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'Could not share that.');
     } finally {
@@ -1772,7 +1699,7 @@ function PostShareSheet({ card, onClose, onShared }: {
             <textarea rows={2} value={thought} maxLength={2000}
               placeholder="Say something about this (optional)…"
               onChange={(event) => setThought(event.target.value)} />
-            <button type="button" className="btn btn--block" disabled={busy} onClick={() => void repost()}>
+            <button type="button" className="btn btn--block" disabled={busy || reposted} onClick={() => void repost()}>
               <Icon name="repost" size={16} /> {busy ? 'Sharing…' : voice.storeId ? `Share to ${voice.name}` : 'Share to my feed'}
             </button>
           </div>
@@ -1799,7 +1726,7 @@ function PostShareSheet({ card, onClose, onShared }: {
           </button>
         </div>
         {elsewhere && (
-          <PostInFigmark feed={false} asStore={Boolean(voice.storeId)}
+          <PostInFigmark feed={false}
             text={`${thought.trim() ? `${thought.trim()}\n` : ''}${window.location.origin}${shareHref(target)}`}
             onPosted={() => void count('link').catch(() => undefined)} />
         )}
@@ -1811,3 +1738,32 @@ function PostShareSheet({ card, onClose, onShared }: {
 }
 
 export { Confetti } from './Confetti';
+
+/**
+ * A post in a stream. Kept from drawing again when nothing it was given
+ * changed: a long stream re-renders whenever the page around it does (a
+ * "new posts" note, a lens count), and every post redrawing for that is most
+ * of what made scrolling Discover heavy.
+ */
+export const SocialPostCard = memo(SocialPostCardView);
+
+/**
+ * The product a review post is about: its picture, its name and the stars,
+ * opening its Product DNA, where the other reviews are.
+ */
+function ReviewOf({ review }: { review: NonNullable<PostCard['post']['dnaReview']> }) {
+  return (
+    <Link to={`/dna/${encodeURIComponent(review.dnaId)}#review-${encodeURIComponent(review.reviewId)}`} className="spost__review"
+      aria-label={`Review of ${review.name}: ${review.rating} out of 5 stars. Open its Product DNA`}>
+      <span className="spost__reviewpic">{review.cover ? <img src={review.cover} alt="" loading="lazy" decoding="async" /> : <Icon name="dna" size={18} />}</span>
+      <span className="spost__reviewtext">
+        <small>Reviewed</small>
+        <b>{review.name}</b>
+        <span className="spost__reviewstars" aria-hidden="true">
+          {[1, 2, 3, 4, 5].map((n) => <span key={n} className={n <= review.rating ? 'is-on' : ''}>★</span>)}
+        </span>
+      </span>
+      <Icon name="right" size={14} />
+    </Link>
+  );
+}

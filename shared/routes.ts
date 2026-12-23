@@ -1,7 +1,7 @@
 import { LOT_STAGES, LOT_STAGE_LABELS, ORDER_CHECKPOINTS, type LotStage, type OrderCheckpoint } from './enums.js';
 import type { BaseDocument, Lot } from './models.js';
 import { COUNTRIES, countryFlag } from './countries.js';
-import { renderButtonText } from './route-words.js';
+import { placeWarehouse, renderButtonText, tagOldWarehouse } from './route-words.js';
 
 /**
  * A route is the list of steps a lot travels through.
@@ -196,7 +196,8 @@ export function cleanTypicalDays(value: unknown): number | undefined {
 
 /** A step's name as two lots would both write it: case and spacing do not make it another step. */
 export function stepNameKey(name: string): string {
-  return name.trim().toLowerCase().replace(/\s+/g, ' ');
+  /* Events stored under the old built-in name still belong to its rung. */
+  return tagOldWarehouse(name).trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
 /**
@@ -232,22 +233,6 @@ export function learnedStepDays(
     out[key] = { days: Math.min(TYPICAL_DAYS_MAX, Math.max(1, Math.ceil(middle))), lots: sorted.length };
   }
   return out;
-}
-
-/**
- * Roughly how many days are left once a lot is at `at`: what is left of the
- * step it is on, plus every later step's usual time. Null when any step
- * still to come has no time given, since a total that silently skips one
- * would promise an arrival too early.
- */
-export function daysLeftOn(route: HasSteps, at: number, daysIntoStep = 0): number | null {
-  let total = 0;
-  for (let index = Math.max(0, at); index < route.steps.length - 1; index += 1) {
-    const days = route.steps[index]!.typicalDays;
-    if (!days) return null;
-    total += index === at ? Math.max(0, days - daysIntoStep) : days;
-  }
-  return total;
 }
 
 /**
@@ -432,7 +417,7 @@ export function renderStepText(text: string, vars: { origin?: string | null; des
     if (!name) return word;
     return COUNTRIES.includes(name) ? `${countryFlag(name)} ${name}` : name;
   };
-  const out = text
+  const out = placeWarehouse(text, vars.origin)
     .replace(/'?\{origin\}'?/g, place(vars.origin, 'the origin'))
     .replace(/'?\{dest(?:ination|\.)?\}'?/g, place(vars.destination, 'the destination'));
   // A step that opens on a place with no country set still opens on a capital.
@@ -835,7 +820,7 @@ export const ROUTE_PRESETS: readonly RoutePreset[] = [
     name: 'Pre-order',
     blurb: 'Bought before it exists. Months of waiting before anything moves.',
     steps: [
-      { name: 'Pre-order placed', description: 'Your place is reserved against the release.', side: 'pre' },
+      { name: 'Pre-order placed', description: 'Your spot is reserved against the release.', side: 'pre' },
       { name: 'Release month reached', description: 'The maker has reached the announced release window.', side: 'pre' },
       { name: 'Produced', description: 'The piece has been made and shipped to the warehouse.', side: 'pre' },
       { name: 'At {origin} warehouse', description: 'Arrived in {origin} and waiting for a lot.', side: 'pre', trigger: 'china_received' },
@@ -948,35 +933,6 @@ export const ROUTE_TEMPLATES: readonly RouteTemplate[] = [
   },
 ];
 
-/**
- * The tracking statuses a seller reaches for most often.
- *
- * Offered as a dropdown so a step is one tap to name rather than a blank field
- * every route repeats slightly differently - "Received at warehouse" typed once
- * as "warehouse received" is a step nobody's search or preset recognises later.
- * `'Custom'` is not a status; it is the sentinel that opens the free-text field
- * for the one in twenty steps that needs its own words.
- */
-export const TRACKING_STATUS_OPTIONS = [
-  'Order placed',
-  'Payment received',
-  'Supplier accepted',
-  'Preparing order',
-  'Accumulating orders',
-  'Ready for dispatch',
-  'Dispatched',
-  'Received at warehouse',
-  'Consolidating',
-  'Shipment booked',
-  'In transit',
-  'Arrived at {dest}',
-  'Customs clearance',
-  'Customs cleared',
-  'Received by domestic handler',
-  'Out for delivery',
-  'Delivered',
-] as const;
-
 /** Ids that are stable for a saved step and unique within a route. */
 export function stepId(seed: number): string {
   return `st_${seed.toString(36)}${Math.random().toString(36).slice(2, 7)}`;
@@ -1037,33 +993,6 @@ export interface StageGroup {
   stageName: string;
   stageIcon: StageIcon | undefined;
   steps: { step: RouteStep; index: number }[];
-}
-
-/**
- * Steps folded into their stage boxes, for the builder and for the buyer's
- * timeline alike - one grouping, read the same way everywhere it is drawn.
- *
- * A step with no `stageId` is a box of one, named after itself: routes
- * written before stages existed, and the built-in route, still draw
- * correctly, just as one box per step.
- */
-export function groupStages(steps: readonly RouteStep[]): StageGroup[] {
-  const groups: StageGroup[] = [];
-  steps.forEach((step, index) => {
-    const id = step.stageId ?? step.id;
-    const last = groups[groups.length - 1];
-    if (last && last.stageId === id) {
-      last.steps.push({ step, index });
-      return;
-    }
-    groups.push({
-      stageId: id,
-      stageName: step.stageName ?? step.name,
-      stageIcon: step.stageIcon,
-      steps: [{ step, index }],
-    });
-  });
-  return groups;
 }
 
 /** The route this lot travels: its own, or the one that has always been here. */
@@ -1174,6 +1103,27 @@ const LOT_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
  * the year is swapped for a letter and digit drawn from the number's own tail,
  * so a number saved the old way reads the same as one made today.
  */
+/**
+ * "Lot - PO", "Lot - 0042": a lot as people are shown it, everywhere.
+ *
+ * A name that already starts with "Lot" ("Lot #26", "Lot 24") is said as
+ * it is, never "Lot - Lot #26".
+ */
+/** The longest a lot's name may be: short enough to sit on a lot card whole. */
+export const LOT_NAME_MAX = 12;
+
+export function lotTag(name: string | null | undefined, lotNumber?: string | null): string {
+  const said = name?.trim() ?? '';
+  if (/^lot\b/i.test(said)) return said;
+  return `Lot - ${said || lotNo(lotNumber) || '?'}`;
+}
+
+/** "🇨🇳 → 🇮🇳": where a lot travels, as flags; empty when neither country is set. */
+export function laneFlags(lot: { originCountry?: string | null; destinationCountry?: string | null }): string {
+  if (!lot.originCountry?.trim() && !lot.destinationCountry?.trim()) return '';
+  return `${countryFlag(lot.originCountry)} → ${countryFlag(lot.destinationCountry)}`;
+}
+
 export function lotNo(number: string): string;
 export function lotNo(number: string | null | undefined): string | null | undefined;
 export function lotNo(number: string | null | undefined): string | null | undefined {
@@ -1205,30 +1155,6 @@ export const WAITING_FOR_LOT = 'Prepping for dispatch from the warehouse';
 
 /** The same wait, before the item has a lot at all to be prepped into. */
 export const WAITING_FOR_A_LOT = 'Waiting for a shipment to travel in';
-
-/**
- * A name to open a lot under, when the seller has not thought of one.
- *
- * Prefilled rather than defaulted: a name that appears in the field is a name
- * the seller reads and corrects, and one applied silently when the field is
- * left blank is how a shop ends up with "Lot for Marvel Legends Rivals
- * Punisher" holding thirty other people's parcels.
- *
- * The month, because that is how consolidation runs are actually talked about,
- * and the origin when there is one.
- */
-/**
- * Where a lot travels, by country: "China → India".
- *
- * A route template says "Origin → Destination" because the same template
- * serves every lane a shop runs; this is what fills those words in for one
- * particular lot, falling back to the generic word when the seller has not
- * picked a country yet.
- */
-export function laneOf(lot: Pick<Lot, 'originCountry' | 'destinationCountry'>): string {
-  return `${lot.originCountry?.trim() || 'Origin'} → ${lot.destinationCountry?.trim() || 'Destination'}`;
-}
-
 
 /**
  * A button's name short enough for a small pill or "Packed all 3". The

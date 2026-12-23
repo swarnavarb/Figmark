@@ -18,6 +18,7 @@
  */
 
 import { DEFAULT_LOYALTY, cleanLoyaltySettings, type LoyaltySettings } from './loyalty.js';
+import { DEFAULT_BEHAVIOUR, cleanBehaviourSettings, type BehaviourSettings } from './behaviour.js';
 
 /* ── Platform fee ────────────────────────────────────────────────────────── */
 
@@ -116,34 +117,39 @@ export interface ProPlan {
 /** Every tool Pro unlocks, as the subscribe page lists it and a locked box names it. */
 export const PRO_FEATURES = [
   {
-    id: 'insights', icon: '✨', title: 'Insights', punch: 'See what sells before it sells out',
-    line: 'This week against last, retention, customer value, price changes and the next-lot forecast.',
-    benefit: 'Know which items are heating up, which customers are drifting away and what your next lot should hold - so you buy what sells and stop guessing.',
+    id: 'insights', icon: '✨', title: 'Insights', punch: 'See what sells, and why',
+    line: 'Easy reports on your shop: profit, trends, buyers and what to buy next.',
+    benefit: 'All your shop numbers in one place, in easy reports. See your real profit, what is trending, who saved your items and who stopped at Buy. Find your best time to post and what to buy in your next lot. Stop guessing.',
   },
   {
-    id: 'calculator', icon: '🧮', title: 'Profit calculator', punch: 'Price it right in seconds',
-    line: 'Price abroad in, profit out - with your own rates, saved calculators and the floating calculator.',
-    benefit: 'Type the price abroad and see your landed cost, margin and a selling price at once - with your own freight and exchange rates, everywhere in the app.',
+    id: 'coach', icon: '💬', title: 'Ask Figgy, the coach chat', punch: 'Ask any selling question',
+    line: 'Chat with Figgy, the AI coach that knows your shop, inside the shop coach.',
+    benefit: 'Ask Figgy how to list, price, ship or market anything, and get answers that know your shop. The shop coach itself is free with followers: every 20 followers unlocks it for 15 days, and 100 followers unlocks it forever.',
   },
   {
-    id: 'costs', icon: '🧾', title: 'Item cost sheets', punch: 'Real profit, not a guess',
-    line: 'What each item really cost you, step by step, so the profit book shows real profit.',
-    benefit: 'Freight, customs, packing and fees, item by item. Your profit book then shows what you actually made - and which items quietly lose you money.',
+    id: 'calculator', icon: '🧮', title: 'Profit calculator', punch: 'Set the right price fast',
+    line: 'Type what you paid. See your cost, your profit and a good price.',
+    benefit: 'Type the price you paid. See your total cost, your profit and a good selling price. It uses your own shipping and exchange rates.',
   },
   {
-    id: 'customers', icon: '🎯', title: 'Customer signals & messaging', punch: 'Reach buyers who already want it',
-    line: 'Who saved, pledged or wants what, what they might buy next, and messaging the ones you pick.',
-    benefit: 'See who saved, pledged or asked for an item and message just them when it lands - the warmest buyers you have, one tap away.',
+    id: 'costs', icon: '🧾', title: 'Item cost sheets', punch: 'Know your real profit',
+    line: 'Add all the costs of each item to see your real profit.',
+    benefit: 'Add shipping, customs, packing and fees for each item. Then see how much you really made, and which items lose money.',
   },
   {
-    id: 'powerSale', icon: '⚡', title: 'Power sales & exclusive drops', punch: 'Sell out in minutes',
-    line: 'Timed drops for your followers, with quick fill and power templates.',
-    benefit: 'Run a timed drop for your followers. Everybody gets told at once, and the rush fills your orders before the timer runs out.',
+    id: 'customers', icon: '🎯', title: 'Customer signals & messaging', punch: 'Message buyers who want it',
+    line: 'See who wants an item, and send them a message.',
+    benefit: 'See who saved or asked for an item. When it arrives, send a message to just those people.',
   },
   {
-    id: 'loyalty', icon: '🎟️', title: 'Loyalty cards', punch: 'Turn buyers into regulars',
-    line: 'Eight-stamp cards with cashback, free items and money off on the stamps you pick.',
-    benefit: 'Every delivered order stamps the buyer\'s card. Put cashback or a free item on the stamps you choose - buyers see how close they are on every item you list, and come back to fill it.',
+    id: 'powerSale', icon: '⚡', title: 'Power sales & exclusive drops', punch: 'Run a power sale',
+    line: 'A power sale or live drop with a timer, just for your followers.',
+    benefit: 'Schedule a power sale or a live drop with a timer. All your followers hear about it at once, so items sell fast. Offer special discounts for a limited time, exclusive to your channel, and then the items are listed automatically.',
+  },
+  {
+    id: 'loyalty', icon: '🎟️', title: 'Loyalty cards', punch: 'Bring buyers back',
+    line: 'Buyers collect stamps and win rewards you choose.',
+    benefit: 'Buyers get a stamp for every order. You choose the rewards: cashback, a free item or money off.',
   },
 ] as const;
 export type ProFeatureId = (typeof PRO_FEATURES)[number]['id'];
@@ -219,7 +225,14 @@ export interface ProVoucher {
   maxUses: number;
   expiresAt: string | null;
   disabled: boolean;
+  /** For the console only: why the code was made. */
   note: string;
+  /**
+   * What the code is, in the words the person claiming it reads in the popup
+   * before they apply it. Empty: a plain line made from the days.
+   */
+  title?: string;
+  details?: string;
   createdAt: string;
   createdBy: string;
   redeemed: { userId: string; name: string; at: string }[];
@@ -234,6 +247,28 @@ export function voucherProblem(voucher: ProVoucher | undefined, userId: string, 
   return null;
 }
 
+/** What a person sees about a code before they apply it - never who used it. */
+export interface ProVoucherPreview {
+  code: string;
+  title: string;
+  details: string;
+  days: number;
+  expiresAt: string | null;
+}
+
+export const VOUCHER_TITLE_MAX = 80;
+export const VOUCHER_DETAILS_MAX = 600;
+
+export function voucherPreview(voucher: ProVoucher): ProVoucherPreview {
+  return {
+    code: voucher.code,
+    title: voucher.title?.trim() || `${voucher.days} days of Pro, free`,
+    details: voucher.details?.trim() || '',
+    days: voucher.days,
+    expiresAt: voucher.expiresAt,
+  };
+}
+
 export const cleanVoucherCode = (raw: unknown) =>
   typeof raw === 'string' ? raw.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 32) : '';
 
@@ -246,6 +281,8 @@ export interface Pricing {
   gst: GstSettings;
   pro: ProSettings;
   cancels: CancelSettings;
+  /** Warning signs on buyers and sellers: see behaviour.ts. */
+  behaviour: BehaviourSettings;
   loyalty: LoyaltySettings;
   updatedAt?: string | null;
   updatedBy?: string | null;
@@ -257,7 +294,7 @@ export const DEFAULT_PRICING: Pricing = {
       { upToMinor: 50_000, mode: 'flat', value: 1_000 },
       { upToMinor: null, mode: 'percent', value: 300 },
     ],
-    artist: [{ upToMinor: null, mode: 'percent', value: 500 }],
+    artist: [{ upToMinor: null, mode: 'percent', value: 100 }],
     forwarderPerKgMinor: 1_000,
   },
   graceDays: 7,
@@ -276,9 +313,10 @@ export const DEFAULT_PRICING: Pricing = {
       { months: 12, priceMinor: 1_59_900, bumpPoints: 30, enabled: true },
     ],
     trialDays: 0,
-    features: { insights: true, calculator: true, costs: true, customers: true, powerSale: true, loyalty: true },
+    features: { insights: true, coach: true, calculator: true, costs: true, customers: true, powerSale: true, loyalty: true },
   },
-  cancels: { enabled: true, windowDays: 30, maxPct: 20, minOrders: 5, pauseDirect: true },
+  cancels: { enabled: true, windowDays: 30, maxPct: 20, minOrders: 5, minCancels: 10, pauseDirect: true },
+  behaviour: { ...DEFAULT_BEHAVIOUR },
   loyalty: DEFAULT_LOYALTY,
 };
 
@@ -387,12 +425,17 @@ export function cleanPricing(input: unknown): { pricing: Pricing } | { error: st
     ['windowDays', 7, 180, 'Cancellations are counted over 7 to 180 days.'],
     ['maxPct', 1, 100, 'The cancellation limit is 1% to 100%.'],
     ['minOrders', 1, 1_000, 'Count a seller from 1 to 1,000 orders.'],
+    ['minCancels', 1, 1_000, 'Flag a seller from 1 to 1,000 cancellations.'],
   ] as const) {
     if (cancels[key] === undefined) continue;
     const value = int(cancels[key]);
     if (value === null || value < low || value > high) return { error: message };
     pricing.cancels[key] = value;
   }
+
+  const behaviour = cleanBehaviourSettings(raw.behaviour, pricing.behaviour);
+  if ('error' in behaviour) return behaviour;
+  pricing.behaviour = behaviour.behaviour;
 
   const loyalty = cleanLoyaltySettings(raw.loyalty, pricing.loyalty);
   if ('error' in loyalty) return loyalty;
@@ -417,6 +460,11 @@ export interface CancelSettings {
   maxPct: number;
   /** Too few orders to judge below this. */
   minOrders: number;
+  /**
+   * Cancellations in the window before a seller can be flagged at all, however
+   * high the rate: a couple of honest call-offs on a quiet shop are not a pattern.
+   */
+  minCancels: number;
   /** Pause direct buying for a flagged seller. */
   pauseDirect: boolean;
 }
@@ -447,7 +495,10 @@ export function cancelStats(
   const placed = orders.filter((order) => Boolean(order.placedAt) && order.placedAt! >= from);
   const cancelled = placed.filter((order) => order.sellerCancelledAt).length;
   const ratePct = placed.length ? Math.round((cancelled / placed.length) * 1000) / 10 : 0;
-  return { orders: placed.length, cancelled, ratePct, over: settings.enabled && placed.length >= settings.minOrders && ratePct >= settings.maxPct };
+  return {
+    orders: placed.length, cancelled, ratePct,
+    over: settings.enabled && placed.length >= settings.minOrders && cancelled >= (settings.minCancels ?? 1) && ratePct >= settings.maxPct,
+  };
 }
 
 /* ── Fee terms, fixed on each sale ───────────────────────────────────────── */
@@ -490,6 +541,7 @@ export function platformFee(
 ): { feeMinor: number; gstMinor: number; totalMinor: number; beforeDiscountMinor: number } {
   let fee = 0;
   if (terms.kind === 'forwarder') {
+    // A forwarder pays per chargeable kg, on every parcel - custom quotes included.
     fee = Math.round((terms.perKgMinor ?? 0) * Math.max(0, basis.kg ?? 0));
   } else {
     const band = bandFor(terms.feeBands ?? [], basis.amountMinor);
@@ -499,6 +551,45 @@ export function platformFee(
   const discounted = Math.max(0, Math.round(beforeDiscountMinor * (1 - terms.discountBp / 10_000)));
   const split = gstSplit(terms.gst, discounted);
   return { feeMinor: split.baseMinor, gstMinor: split.gstMinor, totalMinor: split.totalMinor, beforeDiscountMinor };
+}
+
+type Fee = ReturnType<typeof platformFee>;
+
+function addFees(parts: { fee: Fee; times: number }[]): Fee {
+  return parts.reduce<Fee>((sum, { fee, times }) => ({
+    feeMinor: sum.feeMinor + fee.feeMinor * times,
+    gstMinor: sum.gstMinor + fee.gstMinor * times,
+    totalMinor: sum.totalMinor + fee.totalMinor * times,
+    beforeDiscountMinor: sum.beforeDiscountMinor + fee.beforeDiscountMinor * times,
+  }), { feeMinor: 0, gstMinor: 0, totalMinor: 0, beforeDiscountMinor: 0 });
+}
+
+/**
+ * The platform fee on a sale of several things, as if each were sold on its
+ * own - which is what it would have cost to list them one by one.
+ *
+ * - `pieces`: things sold separately from one photo, each at its own price.
+ * - `units`: things in a lot sold all together, the price shared out evenly.
+ *
+ * With neither it is `platformFee` on the amount. See shared/pieces.ts.
+ */
+export function saleFee(
+  terms: FeeTerms,
+  sale: { amountMinor: number; pieces?: readonly { priceMinor: number; units?: number }[] | null; units?: number | null },
+): Fee {
+  if (terms.kind !== 'forwarder' && sale.pieces && sale.pieces.length > 0) {
+    // A piece holding several different things pays for each of them.
+    return addFees(sale.pieces.map((piece) => ({ fee: saleFee(terms, { amountMinor: piece.priceMinor, units: piece.units ?? 1 }), times: 1 })));
+  }
+  const units = Math.max(1, Math.round(sale.units ?? 1));
+  if (terms.kind === 'forwarder' || units <= 1 || sale.amountMinor <= 0) return platformFee(terms, { amountMinor: sale.amountMinor });
+  // Shared out in whole paise: some units carry one paisa more, so the shares add back up.
+  const share = Math.floor(sale.amountMinor / units);
+  const over = sale.amountMinor - share * units;
+  return addFees([
+    { fee: platformFee(terms, { amountMinor: share }), times: units - over },
+    { fee: platformFee(terms, { amountMinor: share + 1 }), times: over },
+  ]);
 }
 
 /** "3%", "₹10 flat", "₹10 per kg" - a band in words, for a hint under a price. */

@@ -1,18 +1,22 @@
 import { LotCostCard } from '../components/LotCosts';
 import { haptic } from '../haptics';
+import { reducedMotion } from '../motion';
+import { useToast } from '../components/Feedback';
 import { confirmSentence } from '../components/Ask';
-import { Fragment, useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode, type CSSProperties } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { clearLotDraft, readLotDraft, writeLotDraft } from '../lotDraft';
 import { BackBar } from '../components/ScrollManager';
 import {
   WAITING_FOR_LOT, itemLeaveIndex, lotEndIndex, renderStepText, routeJoinsLot, routeParts, sameSteps,
   type RouteStep, type TrackingRoute, lotNo,
-  atSellerYet,
+  atSellerYet, laneFlags, lotTag, LOT_NAME_MAX,
 } from '@shared/routes';
-import { lotIsDone, lotPhase } from '@shared/fulfilment';
+import { FileIntoLot } from '../components/FileIntoLot';
+import { lotIsDone, lotPhase, lotTakesOrders } from '@shared/fulfilment';
+import { ClosedLotNotice } from '../components/ClosedLotNotice';
 import type { Lot, Order } from '@shared/models';
-import { COUNTRIES } from '@shared/countries';
+import { COUNTRY_CHOICES, countryFlag } from '@shared/countries';
 import {
   ApiRequestError, api,
   type LotBoard, type LotContents, type LotDetails, type LotRouteView, type LotsResponse,
@@ -20,10 +24,12 @@ import {
 } from '../api';
 import { LotPhaseBadge, lotLabel } from '../components/LotName';
 import { useUndo } from '../components/Undo';
+import { UndoStepDialog, pendingOf } from '../components/UndoStepDialog';
 import { Ladder } from '../components/Ladder';
+import { LotMoveDialog } from '../components/LotMoveDialog';
 import { SerialButtons } from '../components/SerialButtons';
-import { holdsLotBack, serialButtons, withReceivedAs } from '@shared/buttons';
-import { isStopped } from '@shared/orders';
+import { holdsLotBack, pressTagsOf, pressedWith, serialButtons, withReceivedAs } from '@shared/buttons';
+import { isCancelledLike, isStopped } from '@shared/orders';
 import { LotPeople } from '../components/LotPeople';
 import { PersonTag } from '../components/PersonTag';
 import { TAGGED_ROLES, crewButtons, crewSlots, type TaggedRole } from '@shared/services';
@@ -31,15 +37,19 @@ import { LotDetailFields, emptyLotDetails, lotDetailsOf } from '../components/Lo
 import { Avatar, ErrorNotice, Icon, Modal, type IconName } from '../components/ui';
 import { ItemHead } from '../components/ItemHead';
 import { InfoTip } from '../components/InfoTip';
-import { endedOf } from '../components/OrderTrack';
+import { TrackHero, endedOf, stepEmoji } from '../components/OrderTrack';
 import { RouteStudio } from './RouteStudioPage';
 import { ForwarderBooking } from '../components/ForwarderBooking';
 import { formatDate, formatMoney, formatWeight } from '../format';
 import { ConditionTag } from '../components/ConditionTag';
 import { PageSkeleton, SkelCards, SkelInline, SkelRows } from '../components/PageSkeletons';
 import { Select } from '../components/Select';
+import { Spinner } from '../components/Spinner';
 import { DaysChip, useShopDays } from '../components/StepDays';
 import { daysLeftRange, rangeForStep } from '@shared/step-days';
+import { BuyerName, CustomerShop } from '../components/CustomerPopup';
+import { askShipment } from '../components/Ask';
+import { movieKindFor, playStepMovie } from '../components/StepMovieHost';
 
 /**
  * Who moves this lot, and how to reach them.
@@ -286,7 +296,7 @@ function CrewButtonsCard({ lot, busy, onRun }: {
           <div className="crewbtns__opt is-on crewbtns__fixed">
             <span className="crewbtns__label">✓ You clear each customer: Ready to dispatch</span>
             <span className="faint">
-              Always on. You press Ready to dispatch for each customer on the lot’s Customers list, and
+              Always on. You press Ready to dispatch for each customer on the lot’s Orders tab, and
               {' '}{lot.handler?.name || 'the handler'} cannot dispatch their parcel until you have.
             </span>
           </div>
@@ -442,6 +452,10 @@ export function NewLotForm({ onDone, onCancel, bare = false }: {
       setError('Give the lot a name.');
       return;
     }
+    if (details.name.trim().length > LOT_NAME_MAX) {
+      setError(`Shorten the lot name to ${LOT_NAME_MAX} characters.`);
+      return;
+    }
     // Said out loud: the country pickers are drawn by the app, so a browser's
     // own "fill this in" bubble has nothing to point at.
     if (!details.originCountry || !details.destinationCountry) {
@@ -496,9 +510,16 @@ export function NewLotForm({ onDone, onCancel, bare = false }: {
       <section className="rsgroup rsgroup--lot" aria-labelledby="nl-group-lot">
         <h3 id="nl-group-lot" className="rsgroup__title"><span aria-hidden="true">📦</span> Lot</h3>
         <label className="rsfield">
-          <span>Lot name</span>
-          <input value={details.name} required placeholder="e.g. Diwali air run"
+          <span>Lot name *</span>
+          {/* No maxLength: it cut a pasted name off without a word. The count says it instead. */}
+          <input value={details.name} required placeholder="e.g. Diwali run"
+            aria-invalid={details.name.length > LOT_NAME_MAX ? true : undefined}
             onChange={(e) => setDetails({ ...details, name: e.target.value })} />
+          <span className={details.name.length > LOT_NAME_MAX ? 'rsgroup__hint rsgroup__hint--bad' : 'rsgroup__hint'}>
+            {details.name.length > LOT_NAME_MAX
+              ? `${details.name.length - LOT_NAME_MAX} characters too long - up to ${LOT_NAME_MAX}.`
+              : `${details.name.length} / ${LOT_NAME_MAX}`}
+          </span>
         </label>
         <div className="rsgroup__lane">
           <label className="rsfield">
@@ -506,7 +527,7 @@ export function NewLotForm({ onDone, onCancel, bare = false }: {
             <Select value={details.originCountry ?? ''} required aria-label="Ships from"
               onChange={(e) => setDetails({ ...details, originCountry: e.target.value })}>
               <option value="" disabled>Country</option>
-              {COUNTRIES.map((country) => <option key={country} value={country}>{country}</option>)}
+              {COUNTRY_CHOICES.map((country) => <option key={country} value={country}>{country}</option>)}
             </Select>
           </label>
           <span className="rsgroup__arrow" aria-hidden="true"><Icon name="right" size={14} /></span>
@@ -515,7 +536,7 @@ export function NewLotForm({ onDone, onCancel, bare = false }: {
             <Select value={details.destinationCountry ?? ''} required aria-label="Ships to"
               onChange={(e) => setDetails({ ...details, destinationCountry: e.target.value })}>
               <option value="" disabled>Country</option>
-              {COUNTRIES.map((country) => <option key={country} value={country}>{country}</option>)}
+              {COUNTRY_CHOICES.map((country) => <option key={country} value={country}>{country}</option>)}
             </Select>
           </label>
         </div>
@@ -543,7 +564,11 @@ export function NewLotForm({ onDone, onCancel, bare = false }: {
 
       {/* The route: added from the shop's own, or written on the Studio page. */}
       <section className="rsgroup rsgroup--route" aria-labelledby="nl-group-route">
-        <h3 id="nl-group-route" className="rsgroup__title"><span aria-hidden="true">🧭</span> Route</h3>
+        <h3 id="nl-group-route" className="rsgroup__title"><span aria-hidden="true">🧭</span> Route *</h3>
+        <span className="rsgroup__hint">
+          Needed to open the lot: the steps it moves through, which buyers follow.
+          {library && routes.length === 0 ? ' You have none yet - create one; what you typed here is kept.' : ''}
+        </span>
 
         {!library && <SkelRows n={1} />}
 
@@ -574,6 +599,16 @@ export function NewLotForm({ onDone, onCancel, bare = false }: {
       </section>
 
       {error && <ErrorNotice message={error} />}
+      {/* What is still missing, said before Open is pressed rather than one error at a time after. */}
+      {!error && (() => {
+        const left = [
+          !details.name.trim() ? 'a name' : details.name.trim().length > LOT_NAME_MAX ? 'a shorter name' : null,
+          !details.originCountry ? 'the country it ships from' : null,
+          !details.destinationCountry ? 'the country it ships to' : null,
+          !routeId ? 'a route' : null,
+        ].filter(Boolean);
+        return left.length > 0 ? <p className="faint" role="status" style={{ margin: 0 }}>Still needed: {left.join(', ')}.</p> : null;
+      })()}
       <div className="row">
         <button type="submit" className="btn" disabled={busy}>
           {busy ? 'Opening…' : 'Open the lot'}
@@ -768,8 +803,10 @@ function EditLotDialog({ lot, onSaved, onCancel }: {
  * own. Before that the ticks would be a lie - nothing can be packed while it is
  * over the Bay of Bengal - so they are not offered.
  */
-function LotItemRow({ item, lotId, lotStep, vars, steps, others, busy, onTick, onLot, onMove, onNote, onRelot }: {
+function LotItemRow({ item, lotId, lotStep, vars, steps, others, busy, box, onTick, onLot, onMove, onNote, onRelot }: {
   item: LotItem;
+  /** The customer's other orders a press on this one moves too: those boxed, or pressed, with it. */
+  box?: (key: string, on: boolean) => LotItem[];
   lotId: string;
   /** The lot's route, which is the ladder this item rides. */
   steps: RouteStep[];
@@ -830,6 +867,22 @@ function LotItemRow({ item, lotId, lotStep, vars, steps, others, busy, onTick, o
         busy={busy}
         who={{ itemName: item.itemName, buyerName: item.buyerName }}
         onItem={(key, on) => onTick(key, on)}
+        alertFor={(button) => {
+          const mates = box?.(button.key, true) ?? [];
+          return mates.length > 0 ? (
+            <div className="notice" role="note" style={{ margin: 0 }}>
+              <b>📦 Packed in one box with {mates.length === 1 ? 'another order' : `${mates.length} other orders`}, so all {mates.length + 1} move on together:</b>
+              <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                {[item, ...mates].map((one) => <li key={one.id}>{one.itemName}</li>)}
+              </ul>
+            </div>
+          ) : null;
+        }}
+        more={(button) => { const n = box?.(button.key, true).length ?? 0; return n > 0 ? `box of ${n + 1}` : null; }}
+        together={(key) => {
+          const group = box?.(key, false) ?? [];
+          return group.length > 0 ? { names: [item.itemName, ...group.map((one) => one.itemName)], unpacks: false } : null;
+        }}
         onLot={onLot}
         orderLink={{ to: `/order/${item.id}`, state: { from: `/shop?tab=lots&lot=${encodeURIComponent(lotId)}` } }}
         stepOf={{ at: item.currentStep, of: steps.length }}
@@ -905,10 +958,15 @@ function itemsByCustomer(items: readonly LotItem[]) {
  * three weeks before the run was opened simply sat there, and the buyer was
  * shown a domestic timeline for something that had not been bought yet.
  */
-function AddItemsPanel({ lotId, onClose, onAdded }: {
+function AddItemsPanel({ lotId, closed = false, moved = false, onClose, onAdded, onReopened }: {
   lotId: string;
+  /** Shut to new orders: nothing goes in until it is reopened. */
+  closed?: boolean;
+  /** Taken a step of its own, so it cannot be reopened. */
+  moved?: boolean;
   onClose: () => void;
   onAdded: () => void;
+  onReopened?: (quiet: boolean) => void;
 }) {
   const [items, setItems] = useState<CandidateItem[] | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
@@ -951,6 +1009,10 @@ function AddItemsPanel({ lotId, onClose, onAdded }: {
         <button type="button" className="btn btn--quiet btn--sm" onClick={onClose}>Close</button>
       </div>
 
+      {closed ? (
+        <ClosedLotNotice lotId={lotId} moved={moved} onReopened={(_lot, quiet) => onReopened?.(quiet)} />
+      ) : (<>
+
       <div className="search">
         <span className="search__icon"><Icon name="search" /></span>
         <input value={query} onChange={(event) => setQuery(event.target.value)}
@@ -987,6 +1049,7 @@ function AddItemsPanel({ lotId, onClose, onAdded }: {
       <button type="button" className="btn" disabled={busy || picked.length === 0} onClick={() => void add()}>
         {busy ? 'Adding…' : `Add selected${picked.length > 0 ? ` (${picked.length})` : ''}`}
       </button>
+      </>)}
     </div>
   );
 }
@@ -996,12 +1059,38 @@ function AddItemsPanel({ lotId, onClose, onAdded }: {
 type LotSection = 'people' | 'tracking' | 'crew' | 'costs' | 'settings';
 
 const LOT_SECTIONS: { id: LotSection; label: string; icon: IconName; hint: string }[] = [
-  { id: 'people', label: 'Customers', icon: 'users', hint: 'Customers & Orders: every order, customer by customer, and what each still owes' },
+  { id: 'people', label: 'Orders', icon: 'users', hint: 'Customers & Orders: every order, customer by customer, and what each still owes' },
   { id: 'tracking', label: 'Tracking', icon: 'truck', hint: 'Where the whole lot is, and every item in it' },
   { id: 'crew', label: 'Crew', icon: 'plane', hint: 'Who moves it' },
   { id: 'costs', label: 'Costs', icon: 'bank', hint: 'Freight, duty and fees, split into landed cost and margin per item' },
-  { id: 'settings', label: 'Settings', icon: 'tag', hint: 'Its name and its route' },
+  { id: 'settings', label: 'Settings', icon: 'settings', hint: 'Its name and its route' },
 ];
+
+/*
+ * What an order that holds a lot back is still missing, said in plain words
+ * a seller reads at a glance: "not in the 🇨🇳 China warehouse yet". One
+ * sentence per checkpoint, the country filled in from the lot; a button of
+ * the seller's own falls back to its step's name.
+ */
+type Lane = { origin?: string | null; destination?: string | null };
+function placeName(country: string | null | undefined, fallback: string) {
+  const name = country?.trim();
+  return name ? renderStepText('{origin}', { origin: name }) : fallback;
+}
+function notYet(key: string, step: string, lane: Lane): { short: string; fix: string | null } {
+  const origin = `the ${placeName(lane.origin, 'origin')} warehouse`;
+  const dest = `the ${placeName(lane.destination, 'destination')} warehouse`;
+  switch (key) {
+    case 'china_received': return { short: `not in ${origin} yet`, fix: 'received' };
+    case 'china_packed': return { short: `not packed at ${origin} yet`, fix: 'packed' };
+    case 'india_received': return { short: `not in ${dest} yet`, fix: 'received' };
+    case 'ready_to_dispatch': return { short: 'not ready to send yet', fix: 'ready' };
+    case 'packed': return { short: 'not packed yet', fix: 'packed' };
+    case 'dispatched': return { short: 'not sent out yet', fix: 'sent' };
+    case 'delivered': return { short: 'not delivered yet', fix: 'delivered' };
+    default: return { short: `not at “${step}” yet`, fix: null };
+  }
+}
 
 /**
  * One lot, in five faces.
@@ -1020,10 +1109,9 @@ export function LotDetail({ lotId, onBack, customers }: {
    * cards, so the two screens draw one card and not two. Without it the
    * section falls back to the packing board.
    */
-  customers?: (ctx: { onChanged: () => void; onTracking: () => void }) => ReactNode;
+  customers?: (ctx: { onChanged: () => void; onTracking: () => void; onCrew: () => void }) => ReactNode;
 }) {
   const [data, setData] = useState<LotContents | null>(null);
-  const [unassigned, setUnassigned] = useState<LotsResponse['unassigned']>([]);
   const offerUndo = useUndo();
   const [siblings, setSiblings] = useState<LotsResponse['lots']>([]);
   const [error, setError] = useState<string | null>(null);
@@ -1041,10 +1129,22 @@ export function LotDetail({ lotId, onBack, customers }: {
     missing: { item: LotItem; needs: { key: string; label: string; step: string } }[];
   } | null>(null);
   const [confirmingBypass, setConfirmingBypass] = useState(false);
+  /** Asking before a closed lot opens again: its customers are told. */
+  const [reopening, setReopening] = useState(false);
   /* Every move made from Tracking asks first - the lot's and one item's
      alike - because each one changes what a buyer reads. The gate above is a
      second question, asked only where items would pass the warehouse unticked. */
   const [asking, setAsking] = useState<{ title: string; text: ReactNode; yes: string; go: () => void } | null>(null);
+  /**
+   * The latest step being taken back, the lot's or one item's: asked first,
+   * saying whether anyone will be told. `recheck` reads whether it is still
+   * inside its three minutes when the answer comes, not when it was asked.
+   */
+  const [undoAsk, setUndoAsk] = useState<{
+    name: string; who: string; pending: boolean;
+    recheck: () => { id: string } | null;
+    go: (pending: { id: string } | null) => void;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   /* Whether it worked is decided where it happened, not guessed from the
      wording afterwards - which is what a growing regular expression over
@@ -1053,8 +1153,27 @@ export function LotDetail({ lotId, onBack, customers }: {
   /* Customers & Orders first: it's where every item's own tracking - and
      the one tick that ends it, "Delivered" - actually happens. */
   /* `view=tracking` opens straight onto Tracking: the Lot button on an order card lands here. */
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const [section, setSection] = useState<LotSection>(params.get('view') === 'tracking' ? 'tracking' : 'people');
+  /*
+   * `focus=move`: sent here by a Move lot button - on an order card, or on an
+   * order's timeline. Tracking opens on the very rung the lot moves to next,
+   * not at the top of the page, so the press that brought the seller here is
+   * finished by one more press where they land.
+   */
+  const [focusing, setFocusing] = useState(() => params.get('focus') === 'move');
+  /** The lot being moved on to its next step, in the shared Move popup. */
+  const [moving, setMoving] = useState(false);
+  const toast = useToast();
+  /* Good news is a toast, not a green block pushing the page down; only a
+     problem stays on the page, beside what it is about. */
+  useEffect(() => {
+    if (!flash?.ok) return;
+    toast(flash.text, 'ok');
+    setFlash(null);
+  }, [flash, toast]);
+  /** Reopening runs several requests; the button says so until they are done. */
+  const [reopenBusy, setReopenBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const [rerouting, setRerouting] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -1078,7 +1197,6 @@ export function LotDetail({ lotId, onBack, customers }: {
       ]);
       setData(contents);
       if (lots) {
-        setUnassigned(lots.unassigned);
         setSiblings(lots.lots);
       }
     } catch (err) {
@@ -1095,6 +1213,69 @@ export function LotDetail({ lotId, onBack, customers }: {
       .catch((err: unknown) =>
         setError(err instanceof ApiRequestError ? err.message : 'Could not load who is in this lot.'));
   }, [section, people, lotId, customers]);
+
+  /* Landed from a Move lot button: scroll to the rung it moves to, and if the
+     lot is still taking orders, say that it has to be closed first. */
+  const filling = data ? lotTakesOrders(lotPhase(data.lot)) : false;
+  const focusTimers = useRef<number[]>([]);
+  useEffect(() => () => { focusTimers.current.forEach(window.clearTimeout); }, []);
+  useEffect(() => {
+    if (!focusing || !data || section !== 'tracking') return undefined;
+    setFocusing(false);
+    if (params.get('focus')) {
+      setParams((current) => {
+        const copy = new URLSearchParams(current);
+        copy.delete('focus');
+        return copy;
+      }, { replace: true });
+    }
+    /* Once now, and once more after what loads above it (the shop's header,
+       its coach) has had time to push it down. Not cancelled when this effect
+       re-runs for `focusing` going false - only when the lot is closed. */
+    const find = () => {
+      const box = document.getElementById('lot-tracking');
+      // The rung with its Move here button, else the one the lot is on.
+      return box?.querySelector('.ladder__move')?.closest('li') ?? box?.querySelector('li.is-current') ?? box;
+    };
+    focusTimers.current.push(window.setTimeout(() => {
+      const rung = find();
+      if (!rung) return;
+      rung.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center' });
+      spotlight(rung);
+    }, 160), window.setTimeout(() => {
+      const rung = find();
+      if (!rung) return;
+      const box = rung.getBoundingClientRect();
+      const middle = box.top + box.height / 2;
+      if (Math.abs(middle - window.innerHeight / 2) > window.innerHeight / 3) {
+        rung.scrollIntoView({ behavior: 'auto', block: 'center' });
+      }
+    }, 1100));
+    if (filling) askToClose();
+    return undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusing, data, section]);
+
+  /** Bring the seller to Tracking, on the rung the lot moves to next. */
+  function goMove() {
+    setSection('tracking');
+    requestMove(nextAt, undefined, '');
+  }
+
+  /** A lot moves only once it is closed: say so, and take them to the button that does it. */
+  function askToClose() {
+    haptic('tap');
+    toast('Close the lot before moving it - no more orders can join once it is closed.', 'info', {
+      label: 'Go to Close lot',
+      onClick: () => {
+        const button = document.getElementById('lot-close');
+        if (!button) return;
+        button.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center' });
+        spotlight(button);
+        (button as HTMLButtonElement).focus({ preventScroll: true });
+      },
+    });
+  }
 
   // A <div>, not a <main>: this is drawn inside the Sell tab's own <main>.
   /* How long each step usually takes - measured, never typed: the late flag and the time to go. */
@@ -1152,9 +1333,18 @@ export function LotDetail({ lotId, onBack, customers }: {
       })
     : []);
   const holding = nextStep ? holdingAt(nextAt) : [];
-  const status = lotIsDone(lot) ? 'Delivered' : lotStep < 0 ? 'Filling' : renderStepText(lotSteps[lotStep]?.name ?? 'Filling', lane);
   const done = lotIsDone(lot) || lotStep >= lotSteps.length - 1;
   const phase = lotPhase(lot);
+  /* Before its first step a lot is Filling, or Closed once the seller shuts it;
+     after that, the step it is on - and the phase badge follows on its own. */
+  const status = lotIsDone(lot) ? 'Delivered'
+    : lotStep < 0 ? (phase === 'closed' ? 'Closed' : phase === 'reopened' ? 'Reopened' : 'Filling')
+      : renderStepText(lotSteps[lotStep]?.name ?? 'Filling', lane);
+  /* The step said short for the badge: "Dispatched 🇩🇪" for "Dispatched from
+     the 🇩🇪 Germany warehouse". The full wording is on the Tracking ladder. */
+  const statusShort = shortStatus(status);
+  /** One colour per state: amber while filling, blue on the move, green once delivered. */
+  const tone = done ? 'done' : lotStep < 0 ? 'filling' : 'moving';
 
   /** `membership` for anything that moves an item or listing in or out of this lot. */
   async function run(label: string, fn: () => Promise<void>, membership = false) {
@@ -1166,7 +1356,8 @@ export function LotDetail({ lotId, onBack, customers }: {
       // The board is a second read of the same lot, so a tick that changes one
       // must not leave the other showing what it used to say.
       setPeople(null);
-      setFlash({ text: label, ok: true });
+      // A move says itself on the badge and the undo bar; no label, no flash.
+      if (label) setFlash({ text: label, ok: true });
     } catch (err) {
       /* Refused because items changed since this page loaded: every one of
          them is named, not only the first, and the board is read again so
@@ -1203,6 +1394,27 @@ export function LotDetail({ lotId, onBack, customers }: {
     label: string,
     confirmed = false,
   ) {
+    /* Back a step: the undo of the latest move, asked first. Inside its three
+       minutes it comes off with no trace; after them it is a move of its own. */
+    if (targetAbsolute < route.currentStep && !confirmed) {
+      const latest = () => pendingOf([...(data?.history ?? [])].reverse().find((event) => event.movedLot));
+      const customers = new Set(items.map((item) => item.buyerName)).size;
+      setUndoAsk({
+        name: renderStepText(route.steps[route.currentStep]?.name ?? 'This step', lane),
+        who: customers === 0 ? 'nobody' : customers === 1 ? 'the customer in this lot' : `each of the ${customers} customers in this lot`,
+        pending: Boolean(latest()),
+        recheck: latest,
+        go: (pending) => void run(pending ? 'Move undone. Nobody was told.' : label, () => (pending
+          ? api.stepLot(lot.id, { to: targetAbsolute, undoOf: pending.id }).then(() => {})
+          : api.stepLot(lot.id, { to: targetAbsolute, ...details }).then((result) => offerLotUndo(result, true)))),
+      });
+      return;
+    }
+    // Only a closed lot sets off: until then orders can still join it.
+    if (lotTakesOrders(phase) && targetAbsolute > route.currentStep) {
+      askToClose();
+      return;
+    }
     if (targetAbsolute > crateEnd) {
       setFlash({
         text: 'This lot is unpacked. Mark each item dispatched and delivered on its own; the lot closes when the last one arrives.',
@@ -1216,42 +1428,133 @@ export function LotDetail({ lotId, onBack, customers }: {
       setGate({ targetAbsolute, details, label, missing });
       return;
     }
+    /* On to the next step: one popup, the same one every Move lot button
+       opens - a note, and the courier and tracking ID on a hand-over. */
+    if (!confirmed && !details && targetAbsolute === nextAt) {
+      setMoving(true);
+      return;
+    }
     if (!confirmed && targetAbsolute <= crateEnd) {
-      const name = route.steps[targetAbsolute]?.name ?? 'that step';
+      const name = renderStepText(route.steps[targetAbsolute]?.name ?? 'that step', lane);
       setAsking({
         title: 'Move the whole lot?',
-        text: <><strong>{lot.name}</strong> moves to <strong>{name}</strong>. Every item in it moves with it, and
+        text: <><strong>{lotTag(lot.name)}</strong> moves to <strong>{name}</strong>. Every item in it moves with it, and
           every customer in it reads the new step.</>,
         yes: `🚢 Move lot to ${name}`,
         go: () => requestMove(targetAbsolute, details, label, true),
       });
       return;
     }
-    void run(label, () => api.stepLot(lot.id, { to: targetAbsolute, ...details }).then(offerLotUndo));
+    void run(label, () => api.stepLot(lot.id, { to: targetAbsolute, ...details }).then((result) => {
+      const step = route.steps[targetAbsolute];
+      if (step) {
+        const said = renderStepText(step.name, { origin: lot.originCountry, destination: lot.destinationCountry });
+        playStepMovie({ kind: movieKindFor(step.trigger ?? null, said), title: said, sub: `${lotTag(lot.name)} · every order in it moved` });
+      }
+      offerLotUndo(result);
+    }));
   }
 
   /** After a move of the whole lot: three minutes to take it back. */
-  function offerLotUndo(result: { undo?: { id: string; until: string; to: number } }) {
+  function offerLotUndo(result: { undo?: { id: string; until: string; to: number } }, back = false) {
     // Felt as well as seen: the whole crate just moved.
     haptic();
     const undo = result.undo;
     if (!undo) return;
+    /* A step taken back: undoing it puts the step back. */
     offerUndo({
-      label: `${lot.name} moved`,
+      label: back ? `${lotTag(lot.name)} moved back` : `${lotTag(lot.name)} moved`,
       until: undo.until,
       undo: async () => { await api.stepLot(lot.id, { to: undo.to, undoOf: undo.id }); },
-      onUndone: () => { setFlash({ text: 'Move undone. Nobody was told.', ok: true }); void load(); },
+      onUndone: () => {
+        setFlash({ text: back ? 'Step put back. Nobody was told.' : 'Move undone. Nobody was told.', ok: true });
+        void load();
+      },
+      redo: back,
+      onSettled: () => void load(),
     });
   }
 
-  /** After an item's button or move: three minutes to take it back. */
-  function offerItemUndo(itemName: string, undo: { id: string; until: string } | undefined, back: () => Promise<unknown>) {
+  /** After closing the lot: three minutes to open it again, as if it never shut. */
+  function offerCloseUndo(result: { undo?: { id: string; until: string } }) {
+    haptic();
+    const undo = result.undo;
     if (!undo) return;
     offerUndo({
-      label: `${itemName} updated`,
+      label: `${lotTag(lot.name)} closed`,
+      until: undo.until,
+      undo: async () => { await api.closeLot(lot.id, false, undo.id); },
+      onUndone: () => { setFlash({ text: 'Close undone. The lot is taking orders again, and nobody was told.', ok: true }); void load(); },
+    });
+  }
+
+  /**
+   * Open a closed lot again. One that has already moved goes back to where it
+   * sat closed first - a box on its way cannot take another piece - and then
+   * opens. Either way, one undo bar takes all of it back for three minutes;
+   * until then its customers are not told.
+   */
+  async function reopenLot() {
+    const floor = route.offset - 1;
+    let back: { to: number; id: string } | undefined;
+    let movedTo: number | undefined;
+    let result: Awaited<ReturnType<typeof api.closeLot>> | undefined;
+    setReopenBusy(true);
+    await run('', async () => {
+      if (route.currentStep > floor) {
+        movedTo = route.currentStep;
+        /* The latest move still inside its three minutes comes off with no trace. */
+        const latest = pendingOf([...(data?.history ?? [])].reverse().find((event) => event.movedLot));
+        let at = route.currentStep;
+        if (latest) at = (await api.stepLot(lot.id, { to: floor, undoOf: latest.id })).lot.currentStep ?? floor;
+        if (at > floor) back = (await api.stepLot(lot.id, { to: floor })).undo;
+      }
+      result = await api.closeLot(lot.id, false);
+    }).finally(() => setReopenBusy(false));
+    if (!result) return;
+    haptic();
+    const undo = result.undo;
+    const until = undo?.until ?? new Date(Date.now() + 3 * 60 * 1000).toISOString();
+    offerUndo({
+      label: `${lotTag(lot.name)} reopened`,
+      until,
+      undo: async () => {
+        // Shut again, then put back the steps it gave up to open.
+        await api.closeLot(lot.id, true, undo?.id);
+        if (back) await api.stepLot(lot.id, { to: back.to, undoOf: back.id });
+        else if (movedTo !== undefined) await api.stepLot(lot.id, { to: movedTo });
+      },
+      onUndone: () => {
+        setFlash({ text: movedTo !== undefined ? 'Reopen undone. The lot is closed and back where it was.' : 'Reopen undone. The lot is closed again.', ok: true });
+        void load();
+      },
+      onSettled: () => void load(),
+    });
+  }
+
+  /**
+   * The customer's other orders that a press on this one moves too. Forward:
+   * those packed in the same box that have not had this step yet. Back: those
+   * pressed together with it, still pressed - an undo takes them all back.
+   */
+  function boxMates(item: LotItem, key: string, on: boolean): LotItem[] {
+    const others = items.filter((one) => one.id !== item.id && !isStopped(one.status as Parameters<typeof isStopped>[0]));
+    const pressed = (one: LotItem) => Boolean(one.ticks[key]) || (key === 'delivered' && one.status === 'delivered');
+    if (on) return item.parcelId ? others.filter((one) => one.parcelId === item.parcelId && !pressed(one)) : [];
+    const tags = (one: LotItem) => pressTagsOf({ stageHistory: one.history });
+    return pressedWith(key, tags(item), others, tags, pressed);
+  }
+
+  /** After an item's button or move: three minutes to take it back. */
+  function offerItemUndo(itemName: string, undo: { id: string; until: string } | undefined, back: () => Promise<unknown>, redo = false) {
+    if (!undo) return;
+    offerUndo({
+      label: redo ? `Undone: a step of ${itemName}` : `${itemName} updated`,
       until: undo.until,
       undo: async () => { await back(); },
-      onUndone: () => { setFlash({ text: 'Undone. Nobody was told.', ok: true }); void load(); },
+      onUndone: () => { setFlash({ text: redo ? 'Step put back. Nobody was told.' : 'Undone. Nobody was told.', ok: true }); void load(); },
+      redo,
+      onSettled: () => void load(),
     });
   }
 
@@ -1283,32 +1586,58 @@ export function LotDetail({ lotId, onBack, customers }: {
     <div className="lotdetail">
       <BackBar onBack={onBack}>Lot</BackBar>
 
+      {reopening && (
+        <Modal title="Reopen this lot?" onClose={() => setReopening(false)}>
+          <div className="stack">
+            {lotStep >= 0 ? (
+              <p style={{ margin: 0 }}>
+                <strong>{lotTag(lot.name)}</strong> has already moved {lotStep + 1 === 1 ? '1 step' : `${lotStep + 1} steps`}, to{' '}
+                <strong>{status}</strong>. To reopen it, {lotStep + 1 === 1 ? 'that step is' : 'those steps are'} undone
+                first and it goes back to Closed, then it takes orders again until you close it.
+              </p>
+            ) : (
+              <p style={{ margin: 0 }}>
+                <strong>{lotTag(lot.name)}</strong> takes orders again until you close it.
+              </p>
+            )}
+            <p className="notice notice--info" style={{ margin: 0 }}>
+              ↩ You can undo this for 3 minutes. After that it shows on every customer&apos;s tracking, and they are told.
+            </p>
+            <button type="button" className="btn btn--block" disabled={busy}
+              onClick={() => { setReopening(false); void reopenLot(); }}>
+              {lotStep >= 0 ? `Undo ${lotStep + 1 === 1 ? 'the step' : `${lotStep + 1} steps`} and reopen` : 'Reopen lot'}
+            </button>
+            <button type="button" className="btn btn--quiet btn--block" onClick={() => setReopening(false)}>
+              Keep it closed
+            </button>
+          </div>
+        </Modal>
+      )}
+
       {/* The lot, said once and properly: what it is called, which one it is,
           and what it is doing. Everything else is a section below. */}
-      <header className={`lothero lothero--${done ? 'done' : lotStep < 0 ? 'filling' : 'moving'}`}>
+      {/* The lot, said once and plainly: its name, where it is as one coloured
+          word, how far along, and the one thing to do next. Everything else is
+          a section below. */}
+      <header className={`lothero lothero--${tone}`}>
         <div className="lothero__top">
-          <h1 className="lothero__name">{lot.name}</h1>
-          <span className="lothero__id">LOT {lotNo(route.lotNumber)}</span>
+          <h1 className="lothero__name">{lotTag(lot.name)}</h1>
+          <span className="lothero__id">#{lotNo(route.lotNumber)}</span>
         </div>
         <div className="lothero__now">
-          <span className="lothero__pulse" aria-hidden="true" />
-          {/* Keyed by the step, so a move replays its arrival: the new step
-              rises into place where it used to just swap text. */}
-          <span className="lothero__state lothero__state--arrive" key={lotStep}>{status}</span>
+          {/* Keyed by the step, so a move replays its arrival. */}
+          <span className="lothero__badge lothero__state--arrive" key={lotStep}>
+            <span className="lothero__pulse" aria-hidden="true" />
+            <span title={status}>{statusShort}</span>
+          </span>
+          <span className="lothero__step">Step {Math.max(0, lotStep + 1)} of {lotSteps.length}</span>
           <InfoTip label="What customers see">
             Customers see this lot as <b><LotPhaseBadge phase={phase} /></b> on their order&apos;s tracking.
-            {phase === 'filling' && ' Close the lot when nothing more is going in; they then see it being prepped for dispatch.'}
           </InfoTip>
-          <span className="lothero__step">Step {Math.max(0, lotStep + 1)}/{lotSteps.length}</span>
         </div>
-        {contactNow && (
-          <p className="lothero__pace">
-            {contactNow.role} for this step: <b>{contactNow.name}</b>
-            {contactNow.contact && <> · {/^[+\d][\d\s-]{6,}$/.test(contactNow.contact)
-              ? <a href={`tel:${contactNow.contact.replace(/[\s-]/g, '')}`}>{contactNow.contact}</a>
-              : /@/.test(contactNow.contact) ? <a href={`mailto:${contactNow.contact}`}>{contactNow.contact}</a> : contactNow.contact}</>}
-          </p>
-        )}
+        <div className="lothero__bar" aria-hidden="true">
+          <span style={{ '--p': `${((lotStep + 1) / Math.max(1, lotSteps.length)) * 100}%` } as CSSProperties} />
+        </div>
         {(usualDays !== null || daysLeft !== null) && daysOnStep !== null && !lotIsDone(lot) && (
           <p className={`lothero__pace${late ? ' is-late' : ''}`} role={late ? 'status' : undefined}>
             Day {daysOnStep + 1} on this step{late ? ' - running late' : ''}
@@ -1316,9 +1645,46 @@ export function LotDetail({ lotId, onBack, customers }: {
             {daysLeft !== null && daysLeft.high > 0 && <> <DaysChip range={{ ...daysLeft, low: Math.max(1, daysLeft.low) }} lead="About" /> to go</>}
           </p>
         )}
-        <div className="lothero__bar" aria-hidden="true">
-          <span style={{ width: `${((lotStep + 1) / Math.max(1, lotSteps.length)) * 100}%` }} />
+        {contactNow && (
+          <p className="lothero__pace">
+            {contactNow.role}: <b>{contactNow.name}</b>
+            {contactNow.contact && <> · {/^[+\d][\d\s-]{6,}$/.test(contactNow.contact)
+              ? <a href={`tel:${contactNow.contact.replace(/[\s-]/g, '')}`}>{contactNow.contact}</a>
+              : /@/.test(contactNow.contact) ? <a href={`mailto:${contactNow.contact}`}>{contactNow.contact}</a> : contactNow.contact}</>}
+          </p>
+        )}
+
+        {/* What to do now, in one sentence, beside the button that does it. */}
+        <div className="lothero__next">
+          <div className="lothero__nexttext">
+            <span className="lothero__nextlabel">{lotIsDone(lot) || done ? 'All done' : 'Next'}</span>
+            <span>
+              {lotTakesOrders(phase)
+                ? 'Add orders. Close the lot when nothing more is going in.'
+                : phase === 'closed' && lotStep < 0
+                  ? 'Lot is closed. Move it to its first step when it ships.'
+                  : nextStep && !done
+                    ? <>Move it to <b>{renderStepText(nextStep.name, lane)}</b> when it gets there.</>
+                    : done
+                      ? 'Every order has reached its customer.'
+                      : 'Tick Dispatched and Delivered on each order.'}
+            </span>
+          </div>
+          {lotTakesOrders(phase) ? (
+            <button type="button" id="lot-close" className="btn btn--sm lothero__cta" disabled={busy}
+              onClick={() => void run(
+                'Lot closed. It can move now.',
+                async () => offerCloseUndo(await api.closeLot(lot.id, true)),
+              )}>
+              Close lot
+            </button>
+          ) : nextStep && !done ? (
+            <button type="button" className="btn btn--sm lothero__cta" onClick={goMove}>
+              Move lot ›
+            </button>
+          ) : null}
         </div>
+
         <div className="lothero__foot">
           <p className="lothero__line">
             {[
@@ -1327,23 +1693,22 @@ export function LotDetail({ lotId, onBack, customers }: {
               totals.weightGrams > 0 ? formatWeight(totals.weightGrams) : null,
             ].filter(Boolean).join(' · ')}
           </p>
-          {(phase === 'filling' || (phase === 'closed' && lotStep < 0)) && (
-            <button type="button" className="btn btn--ghost btn--sm" disabled={busy}
-              onClick={() => void run(
-                phase === 'filling' ? 'Lot closed. Customers now see it is being prepped for dispatch.' : 'Lot reopened for orders.',
-                async () => { await api.closeLot(lot.id, phase === 'filling'); },
-              )}>
-              {phase === 'filling' ? 'Close lot' : 'Reopen lot'}
-            </button>
-          )}
-          {items.length > 0 && (
-            <button type="button" className="btn btn--ghost btn--sm"
-              onClick={() => downloadManifest(lot, route, items)}>
-              ⬇ Manifest (CSV)
-            </button>
-          )}
+          <span className="lothero__tools">
+            {lot.status === 'filled' && !lotIsDone(lot) && !done && (
+              <button type="button" className="lothero__link" disabled={busy}
+                aria-busy={reopenBusy}
+                onClick={() => setReopening(true)}>
+                {reopenBusy ? <><Spinner size={13} label="Reopening" /> Reopening…</> : 'Reopen lot'}
+              </button>
+            )}
+            {items.length > 0 && (
+              <button type="button" className="lothero__link"
+                onClick={() => downloadManifest(lot, route, items)}>
+                ⬇ Manifest
+              </button>
+            )}
+          </span>
         </div>
-        {/* The lane and the route are on Settings; here only what changes day to day. */}
       </header>
 
       <nav className="lotnav" aria-label="This lot">
@@ -1366,7 +1731,7 @@ export function LotDetail({ lotId, onBack, customers }: {
         <div className="stack">
           {customers
             ? <Fragment key={joined}>
-                {customers({ onChanged: () => void load(), onTracking: () => setSection('tracking') })}
+                {customers({ onChanged: () => void load(), onTracking: goMove, onCrew: () => setSection('crew') })}
               </Fragment>
             : people
               ? <LotPeople board={people} onChanged={setPeople} onError={setError} />
@@ -1385,6 +1750,12 @@ export function LotDetail({ lotId, onBack, customers }: {
             {adding && (
               <AddItemsPanel
                 lotId={lot.id}
+                closed={!lotTakesOrders(phase)}
+                moved={lotStep >= 0}
+                onReopened={(quiet) => {
+                  setFlash({ text: quiet ? 'Lot reopened. It had only just closed, so its customers were never told either way.' : 'Lot reopened. Its customers have been told, and you can add orders now.', ok: true });
+                  void load();
+                }}
                 onClose={() => setAdding(false)}
                 onAdded={() => { setAdding(false); setJoined((count) => count + 1); void load(); }}
               />
@@ -1395,31 +1766,48 @@ export function LotDetail({ lotId, onBack, customers }: {
 
       {section === 'tracking' && (
         <div className="stack">
-          <div id="lot-tracking" className="card card--pad stack">
-            <div>
-              <span className="faint">Where the lot is</span>
-              <div className="card__title">
-                {lotStep < 0 ? 'Filling — nothing dispatched yet' : status}
-              </div>
-              <span className="field__hint">
-                {route.name}
-                {route.offset === 1 && ' · the step before this happens to each order on its own'}
-                {route.offset > 1 && ` · the ${route.offset} steps before this happen to each order on its own`}
+          <div id="lot-tracking">
+          {/* The same card an order's own tracking is: a headline for where the
+              lot is, how far along, and the steps below it. */}
+          <TrackHero
+            icon={done ? '✅' : lotStep < 0 ? (phase === 'closed' ? '🔒' : '📥') : stepEmoji(lotSteps[lotStep]!, lotStep)}
+            now={lotStep < 0 ? (phase === 'closed' ? 'Ready to move' : phase === 'reopened' ? 'Taking a few more orders' : 'Nothing dispatched yet') : status}
+            sub={<>
+              <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                <span style={{ minWidth: 0 }}>
+                  {lotTag(lot.name, lot.lotNumber)} <span className="lotname__no">({lotNo(route.lotNumber)})</span>
+                  {laneFlags(lot) ? ` ${laneFlags(lot)}` : ''}
+                </span>
+                <LotPhaseBadge phase={phase} />
               </span>
-            </div>
-
+              <span style={{ display: 'block', marginTop: 4 }}>
+                {route.name}
+              </span>
+            </>}
+            done={Math.max(0, lotStep + 1)} total={lotSteps.length}>
+            <div className="trk__ladder">
             {/* Sliced, and every index translated back before it leaves: the
                 store keeps one position into the whole route, so nothing
                 downstream has to know this screen shows half of it. */}
             <Ladder
+              brief
               steps={lotSteps}
               /* A lot further back than filling still moves onto its own first step next. */
               current={Math.max(lotStep, -1)}
+              /* Its first step can be taken back too: to the rung before, where it sat closed. */
+              backTo={route.offset > 0 ? -1 : 0}
               history={data.history}
               days={shopDays?.steps}
               /* Where the crate is unpacked: from the rung after it, each item
                  is dispatched and delivered on its own, from its own order. */
               leaveAt={itemLeaveIndex(route) - route.offset}
+              /* Before the lot each order is moved on its own card. */
+              preNote={
+                <a href="#orders"
+                  onClick={(event) => { event.preventDefault(); setSection('people'); }}>
+                  Go to orders
+                </a>
+              }
               leaveNote={
                 <button type="button" className="ladder__leave-go"
                   onClick={() => document.getElementById('lot-items')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
@@ -1436,27 +1824,27 @@ export function LotDetail({ lotId, onBack, customers }: {
                 ? 'Nothing is riding in this lot yet, so this is a note to yourself.'
                 : items.length === 1 ? 'The customer in this lot reads it.' : `Every one of the ${items.length} customers in this lot reads it.`}
               onMove={done ? undefined : (to, details) =>
-                requestMove(to + route.offset, details, `Now: ${renderStepText(lotSteps[to]?.name ?? 'moved', lane)}.`)}
+                requestMove(to + route.offset, details, '')}
+              onMoveNext={done ? undefined : (to) => requestMove(to + route.offset, undefined, '')}
               onNote={(text, at) => run('Note added.', () =>
                 api.noteOnLot(lot.id, text, at + route.offset).then(() => {}))}
             />
+            </div>
 
             {nextStep && !done && holding.length > 0 && (
               <p className="notice notice--info lotgate__hint">
-                ⏳ {holding.length === 1 ? '1 order' : `${holding.length} orders`} still{' '}
-                {holding.length === 1 ? 'needs' : 'need'} progressing before the lot can move to{' '}
-                <b>{renderStepText(nextStep.name, lane)}</b> - press{' '}
-                {holding.length === 1 ? 'its' : 'their'} next button, or cancel {holding.length === 1 ? 'it' : 'them'}.{' '}
+                ⏳ {holding.length === 1 ? '1 order is' : `${holding.length} orders are`} not ready yet, so the
+                lot can&apos;t go to <b>{renderStepText(nextStep.name, lane)}</b>.{' '}
                 <button type="button" className="ladder__act ladder__act--move"
-                  onClick={() => setGate({ targetAbsolute: nextAt, label: `Now: ${renderStepText(nextStep.name, lane)}.`, missing: holding })}>
-                  See which
+                  onClick={() => setGate({ targetAbsolute: nextAt, label: '', missing: holding })}>
+                  Show which
                 </button>
               </p>
             )}
             {nextStep && !done ? (
               /* The same lot button every order riding in this lot carries on its card. */
               <button className="btn btn--block" disabled={busy}
-                onClick={() => requestMove(nextAt, undefined, `Now: ${nextStep.name}.`)}>
+                onClick={() => requestMove(nextAt, undefined, '')}>
                 🚢 Move lot to {renderStepText(nextStep.name, lane)}
               </button>
             ) : done ? (
@@ -1469,7 +1857,26 @@ export function LotDetail({ lotId, onBack, customers }: {
             ) : (
               <p className="notice notice--ok">{status}. Nothing further to do.</p>
             )}
+          </TrackHero>
           </div>
+
+          {moving && (
+            <LotMoveDialog lotId={lot.id} onClose={() => setMoving(false)}
+              onMoved={async () => { await load(); setPeople(null); }} />
+          )}
+
+          {undoAsk && (
+            <UndoStepDialog name={undoAsk.name} pending={undoAsk.pending} who={undoAsk.who} busy={busy}
+              onConfirm={() => {
+                const pending = undoAsk.recheck();
+                // The three minutes ran out while it was open: say what happens now instead.
+                if (undoAsk.pending && !pending) { setUndoAsk({ ...undoAsk, pending: false }); return; }
+                const go = undoAsk.go;
+                setUndoAsk(null);
+                go(pending);
+              }}
+              onClose={() => setUndoAsk(null)} />
+          )}
 
           {asking && (
             <Modal title={asking.title} onClose={() => setAsking(null)}>
@@ -1502,9 +1909,9 @@ export function LotDetail({ lotId, onBack, customers }: {
                   <header className="ocust__head">
                     <Avatar name={name} size={36} />
                     <div className="ocust__who">
-                      {handle
-                        ? <Link to={`/${handle}`} className="ocust__name">{name}</Link>
-                        : <span className="ocust__name">{name}</span>}
+                      <CustomerShop.Provider value={data.lot.sellerId}>
+                        <BuyerName buyer={{ name, handle }} buyerId={key} className="ocust__name" />
+                      </CustomerShop.Provider>
                       <span className="ocust__meta">{rows.length} {rows.length === 1 ? 'order' : 'orders'}</span>
                     </div>
                   </header>
@@ -1519,22 +1926,63 @@ export function LotDetail({ lotId, onBack, customers }: {
                   steps={route.steps}
                   others={others}
                   busy={busy}
-                  onTick={(key, on) =>
-                    run('Item updated.', () => api.setCheckpoint(item.id, key, on).then((result) =>
+                  box={(key, on) => boxMates(item, key, on)}
+                  onTick={async (key, on) => {
+                    /* Packed in one box with the customer's other orders: the box moves on as one -
+                       all of them or none, with one undo - as it does from the order cards. */
+                    const mates = boxMates(item, key, on);
+                    if (mates.length > 0) {
+                      const all = [item, ...mates];
+                      const ids = all.map((one) => one.id);
+                      const shipment = on && key === 'dispatched'
+                        ? await askShipment(`${all.length} orders in one box: one AWB goes on all of them.`)
+                        : undefined;
+                      if (shipment === null) return;
+                      await run(`${all.length} orders in the box updated.`, () => api.setBox(ids, key, on, { ...shipment, pack: !on && key === 'packed' }).then((result) => {
+                        if (!result.undo) return;
+                        const undo = result.undo;
+                        offerUndo({
+                          label: on ? `${all.length} orders in the box updated` : `Undone on ${all.length} orders`,
+                          until: undo.until,
+                          undo: async () => { await api.setBox(ids, key, !on, { undoOf: undo.id, pack: on && key === 'packed' }); },
+                          onUndone: () => { setFlash({ text: on ? 'Undone. Nobody was told.' : 'Step put back. Nobody was told.', ok: true }); void load(); },
+                          redo: !on,
+                          onSettled: () => void load(),
+                        });
+                      }));
+                      return;
+                    }
+                    /* Dispatched goes out with its AWB, asked here first. */
+                    const shipment = on && key === 'dispatched'
+                      ? await askShipment(`${item.itemName}: add the courier and AWB so the customer can track it.`)
+                      : undefined;
+                    if (shipment === null) return;
+                    await run('Item updated.', () => api.setCheckpoint(item.id, key, on, shipment).then((result) =>
                       offerItemUndo(item.itemName, result.undo, () =>
-                        api.setCheckpoint(item.id, key, !on, undefined, result.undo!.id))))}
+                        api.setCheckpoint(item.id, key, !on, undefined, result.undo!.id), !on)));
+                  }}
                   onLot={() => document.getElementById('lot-tracking')
                     ?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-                  onMove={(to, details) => setAsking({
+                  onMove={(to, details) => (to < item.currentStep ? setUndoAsk({
+                    name: renderStepText(route.steps[item.currentStep]?.name ?? 'This step', lane),
+                    who: item.buyerName,
+                    pending: Boolean(pendingOf([...item.history].reverse().find((event) => typeof event.undoFrom === 'number'))),
+                    recheck: () => pendingOf([...item.history].reverse().find((event) => typeof event.undoFrom === 'number')),
+                    go: (pending) => void run(pending ? 'Undone. Nobody was told.' : `Item moved back to ${renderStepText(route.steps[to]?.name ?? 'that step', lane)}.`, () => (pending
+                      ? api.stepItem(item.id, { to, undoOf: pending.id }).then(() => {})
+                      : api.stepItem(item.id, { to, ...details }).then((result) =>
+                        offerItemUndo(item.itemName, result.undo, () =>
+                          api.stepItem(item.id, { to: result.undo!.to, undoOf: result.undo!.id }), true)))),
+                  }) : setAsking({
                     title: 'Move this one item?',
-                    text: <>Only <strong>{item.itemName}</strong> moves, to <strong>{route.steps[to]?.name ?? 'that step'}</strong>.
+                    text: <>Only <strong>{item.itemName}</strong> moves, to <strong>{renderStepText(route.steps[to]?.name ?? 'that step', lane)}</strong>.
                       {' '}{item.buyerName} reads it; the rest of the lot stays where it is.</>,
                     yes: 'Move this item',
-                    go: () => void run(`Item moved to ${route.steps[to]?.name ?? 'that step'}.`, () =>
+                    go: () => void run(`Item moved to ${renderStepText(route.steps[to]?.name ?? 'that step', lane)}.`, () =>
                       api.stepItem(item.id, { to, ...details }).then((result) =>
                         offerItemUndo(item.itemName, result.undo, () =>
                           api.stepItem(item.id, { to: result.undo!.to, undoOf: result.undo!.id })))),
-                  })}
+                  }))}
                   onNote={(text, at) =>
                     run('Note added.', () => api.stepItem(item.id, { note: text, at }).then(() => {}))}
                   onRelot={(to) =>
@@ -1548,56 +1996,73 @@ export function LotDetail({ lotId, onBack, customers }: {
             )}
           </div>
 
-          {gate && (
-            <Modal
-              title={confirmingBypass ? 'Press and move the lot?' : `${gate.missing.length === 1 ? 'One order is' : `${gate.missing.length} orders are`} not ready to move`}
-              onClose={() => { setGate(null); setConfirmingBypass(false); }}>
+          {gate && (() => {
+            const count = gate.missing.length;
+            const one = count === 1;
+            const it = one ? 'it' : 'them';
+            const target = renderStepText(route.steps[gate.targetAbsolute]?.name ?? 'the next step', lane);
+            const rows = gate.missing.map((row) => ({ ...row, plain: notYet(row.needs.key, row.needs.step, lane) }));
+            /* All held back for the same reason: say that reason in the title. */
+            const same = rows.every((row) => row.needs.key === rows[0]!.needs.key) ? rows[0]!.plain : null;
+            const orders = one ? '1 order is' : `${count} orders are`;
+            const title = confirmingBypass
+              ? (one ? 'Mark it done and move the lot?' : 'Mark them done and move the lot?')
+              : same ? `${orders} ${same.short}` : `${orders} not ready yet`;
+            return (
+            <Modal title={title} onClose={() => { setGate(null); setConfirmingBypass(false); }}>
               {!confirmingBypass ? (
                 <div className="stack">
                   <p style={{ margin: 0 }}>
-                    The lot moves every order in it together, so it can&apos;t go to{' '}
-                    <strong>{renderStepText(route.steps[gate.targetAbsolute]?.name ?? 'the next step', lane)}</strong> until{' '}
-                    {gate.missing.length === 1 ? 'this order catches up' : 'these orders catch up'}.
-                    {gate.missing.length === 1
-                      ? 'Progress it, or cancel it if it isn\'t going, then move the lot.'
-                      : 'Progress each one, or cancel the ones that aren\'t going, then move the lot.'}
+                    All orders in a lot move together. The lot can&apos;t go to <strong>{target}</strong> until{' '}
+                    {one ? 'this order is ready' : 'every order is ready'}.
                   </p>
                   <ul className="lotgate">
-                    {gate.missing.map(({ item, needs }) => (
+                    {rows.map(({ item, plain }) => (
                       <li key={item.id} className="lotgate__row">
                         <span className="lotgate__who">
                           <b>{item.itemName}</b>
-                          <span className="faint">{item.buyerName} · still needs <b>⚡ {needs.label}</b></span>
+                          <span className="faint">{item.buyerName}</span>
+                          <span className="lotgate__why">⏳ {plain.short.charAt(0).toUpperCase() + plain.short.slice(1)}</span>
                         </span>
                         <Link className="ladder__act ladder__act--move" to={`/order/${encodeURIComponent(item.id)}`}>
-                          Open order
+                          Open
                         </Link>
                       </li>
                     ))}
                   </ul>
+                  <div className="lotgate__todo">
+                    <b>What to do</b>
+                    <ol>
+                      <li>Find {it} in the list and {same?.fix ? `mark ${it} as ${same.fix}` : 'press the next button'}.</li>
+                      <li>Not coming? Cancel {it}.</li>
+                      <li>Then move the lot.</li>
+                    </ol>
+                  </div>
                   <button type="button" className="btn btn--block"
                     onClick={() => {
                       setGate(null);
                       setConfirmingBypass(false);
                       document.getElementById('lot-items')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                     }}>
-                    {gate.missing.length === 1 ? 'Progress it in the list' : 'Progress them in the list'}
+                    {one ? 'Show me the order' : 'Show me the orders'}
                   </button>
                   <button type="button" className="btn btn--ghost btn--block"
                     onClick={() => setConfirmingBypass(true)}>
-                    {gate.missing.length === 1 ? 'Already done? Press it and move the lot' : 'Already done? Press them all and move the lot'}
+                    {one ? 'It is done. Mark it and move the lot' : 'They are done. Mark them and move the lot'}
                   </button>
                 </div>
               ) : (
                 <div className="stack">
                   <p style={{ margin: 0 }}>
-                    This presses the buttons still missing on {gate.missing.length}{' '}
-                    {gate.missing.length === 1 ? 'order' : 'orders'} - their customers read each step - and then
-                    moves the lot to <strong>{renderStepText(route.steps[gate.targetAbsolute]?.name ?? 'the next step', lane)}</strong>.
+                    We will mark {one ? 'this order' : `these ${count} orders`} as done. Then the lot moves to{' '}
+                    <strong>{target}</strong>.
+                  </p>
+                  <p className="faint" style={{ margin: 0 }}>
+                    {one ? 'The customer gets' : 'Each customer gets'} an update for every step.
                   </p>
                   <button type="button" className="btn btn--block" disabled={busy}
                     onClick={() => void confirmBypass()}>
-                    {busy ? 'Updating…' : 'Press them and move the lot'}
+                    {busy ? 'Updating…' : 'Yes, mark and move'}
                   </button>
                   <button type="button" className="btn btn--quiet btn--block"
                     onClick={() => setConfirmingBypass(false)}>
@@ -1606,7 +2071,8 @@ export function LotDetail({ lotId, onBack, customers }: {
                 </div>
               )}
             </Modal>
-          )}
+            );
+          })()}
         </div>
       )}
 
@@ -1619,93 +2085,11 @@ export function LotDetail({ lotId, onBack, customers }: {
       )}
 
       {section === 'settings' && (
-        <div className="stack">
-          <div className="card card--pad stack">
-            <div>
-              <h2>This lot</h2>
-              <span className="field__hint">
-                What it is called and where it comes from. Customers see the lot number, never
-                the name.
-              </span>
-            </div>
-            <button type="button" className="btn btn--quiet btn--sm" style={{ justifySelf: 'start' }}
-              onClick={() => setEditing(true)}>
-              Rename &amp; details
-            </button>
-            <dl className="factlist">
-              <div><dt>Origin</dt><dd>{lot.originCountry || lot.origin || 'Not set'}</dd></div>
-              <div><dt>Destination</dt><dd>{lot.destinationCountry || 'Not set'}</dd></div>
-              <div><dt>Est. dispatch</dt>
-                <dd>{lot.estimatedDispatchAt ? formatDate(lot.estimatedDispatchAt) : 'Not set'}</dd></div>
-            </dl>
-          </div>
-
-          {/* The Lot's own view of its route: what it is, never how it was
-              made. Designing one happens in the Routes tab - this only picks
-              between what is already there, or points a seller at that tab. */}
-          <div className="card card--pad stack">
-            <div>
-              <h2>How this lot travels</h2>
-              <span className="field__hint">
-                Every item in this lot follows these steps, and customers read them as their tracking.
-              </span>
-            </div>
-            <div className="row" style={{ gap: 10, alignItems: 'center' }}>
-              <span aria-hidden="true" style={{ fontSize: 20 }}>🚚</span>
-              <div style={{ minWidth: 0 }}>
-                <div className="pick__name">{route.name}</div>
-                <div className="pick__steps">{summarise(route.steps, lane)}</div>
-              </div>
-            </div>
-            <div className="row row--tight">
-              {!done && (
-                <button type="button" className="btn btn--quiet btn--sm" onClick={() => setRerouting(true)}>
-                  Change route
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="card card--pad stack">
-            <div>
-              <h2>Listings that feed this lot</h2>
-              <span className="field__hint">
-                Every new order of one of these listings goes straight into this lot, rather than
-                waiting to be added by hand.
-              </span>
-            </div>
-            {listings.length === 0 ? (
-              <p className="muted">Nothing tagged in yet.</p>
-            ) : (
-              listings.map((listing) => (
-                <div key={listing.id} className="row row--between tagrow">
-                  <span className="tagrow__name">{listing.title}</span>
-                  <button className="btn btn--quiet btn--sm" disabled={busy}
-                    onClick={() => void run('Removed from lot.', () =>
-                      api.assignToLot(lot.id, [listing.id], true).then(() => {}), true)}>
-                    Remove
-                  </button>
-                </div>
-              ))
-            )}
-
-            {unassigned.length > 0 && (
-              <>
-                <h3 className="settings__sub">Imports not feeding any lot</h3>
-                {unassigned.map((listing) => (
-                  <div key={listing.id} className="row row--between tagrow">
-                    <span className="tagrow__name muted">{listing.title}</span>
-                    <button className="btn btn--ghost btn--sm" disabled={busy}
-                      onClick={() => void run('Added to lot.', () =>
-                        api.assignToLot(lot.id, [listing.id]).then(() => {}), true)}>
-                      Add
-                    </button>
-                  </div>
-                ))}
-              </>
-            )}
-          </div>
-        </div>
+        <LotSettings lot={lot} routeName={route.name} routeSummary={summarise(route.steps, lane)}
+          stepCount={route.steps.length} status={status} done={done}
+          listings={listings} orders={data.orders} busy={busy} run={run}
+          onEdit={() => setEditing(true)} onReroute={() => setRerouting(true)}
+          onMoved={() => void load(true)} onDeleted={onBack} />
       )}
 
       {editing && (
@@ -1720,6 +2104,204 @@ export function LotDetail({ lotId, onBack, customers }: {
       )}
     </div>
   );
+}
+
+/**
+ * A lot's settings: what it is, how it travels, what feeds it, and deleting it.
+ *
+ * Sold items with no lot sit here too, one tap from going in - the question
+ * a seller has open on this page is "what belongs in this lot", and listings
+ * that feed it only answer it for orders not yet made.
+ */
+function LotSettings({ lot, routeName, routeSummary, stepCount, status, done, listings, orders, busy, run, onEdit, onReroute, onMoved, onDeleted }: {
+  lot: Lot;
+  routeName: string;
+  routeSummary: string;
+  stepCount: number;
+  /** Where it is, in a word or two: Filling, Closed, or the step it is on. */
+  status: string;
+  done: boolean;
+  listings: LotContents['listings'];
+  orders: Order[];
+  busy: boolean;
+  run: (label: string, fn: () => Promise<void>, membership?: boolean) => Promise<void>;
+  onEdit: () => void;
+  onReroute: () => void;
+  /** Items were moved out to another lot. */
+  onMoved: () => void;
+  onDeleted: () => void;
+}) {
+  const toast = useToast();
+  const [waiting, setWaiting] = useState<CandidateItem[] | null>(null);
+  const [deleting, setDeleting] = useState<'ask' | 'move' | null>(null);
+  const [gone, setGone] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadWaiting = useCallback(() => {
+    void api.lotCandidates(lot.id).then((result) => setWaiting(result.items)).catch(() => setWaiting([]));
+  }, [lot.id]);
+  useEffect(() => { loadWaiting(); }, [loadWaiting]);
+
+  /* What has to leave before the lot can go: every live item. Delivered ones
+     cannot leave, and keep the lot as their record. */
+  const live = orders.filter((order) => !isCancelledLike(order.status));
+  const delivered = live.filter((order) => order.status === 'delivered').length;
+  const inside = live.filter((order) => order.status !== 'delivered');
+  const lane = laneFlags(lot);
+
+  async function remove() {
+    setGone(true);
+    setError(null);
+    try {
+      await api.deleteLot(lot.id);
+      toast(`${lotTag(lot.name, lot.lotNumber)} deleted.`, 'ok');
+      setDeleting(null);
+      onDeleted();
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'Could not delete the lot.');
+      setGone(false);
+    }
+  }
+
+  return (
+    <div className="lotset">
+      {/* What it is: the name the shop knows it by, the number customers see, and where it goes. */}
+      <section className="card card--pad lotset__hero">
+        <div className="lotset__head">
+          <div className="lotset__title">
+            <span className="lotset__kicker">LOT {lotNo(lot.lotNumber) ?? '—'}</span>
+            <h2>{lotTag(lot.name)}</h2>
+            {lane && <span className="lotset__lane">{countryLine(lot)}</span>}
+          </div>
+          <button type="button" className="btn btn--quiet btn--sm" onClick={onEdit}>
+            <Icon name="compose" size={14} /> Edit
+          </button>
+        </div>
+        <dl className="lotset__facts">
+          <div><dt>Now</dt><dd>{status}</dd></div>
+          <div><dt>Items</dt><dd>{live.length}</dd></div>
+          <div><dt>Est. dispatch</dt><dd>{lot.estimatedDispatchAt ? formatDate(lot.estimatedDispatchAt) : 'Not set'}</dd></div>
+        </dl>
+        <p className="lotset__hint">Customers see the lot number and countries, never the name.</p>
+      </section>
+
+      {/* How it travels: the route's steps are every customer's tracking. */}
+      <section className="card card--pad lotset__block">
+        <div className="lotset__bar">
+          <h3>Route</h3>
+          {!done && <button type="button" className="btn btn--quiet btn--sm" onClick={onReroute}>Change</button>}
+        </div>
+        <div className="lotset__route">
+          <span className="lotset__icon" aria-hidden="true">🚚</span>
+          <div style={{ minWidth: 0 }}>
+            <div className="lotset__name">{routeName} <span className="lotset__count">{stepCount} steps</span></div>
+            <div className="lotset__sub">{routeSummary}</div>
+          </div>
+        </div>
+      </section>
+
+      {/* Sold and in no lot: one tap puts each in this one. */}
+      {!done && (
+        <section className="card card--pad lotset__block">
+          <div className="lotset__bar">
+            <h3>Items sold that are not in a lot</h3>
+            {waiting && waiting.length > 0 && <span className="lotset__count">{waiting.length}</span>}
+          </div>
+          {waiting === null ? <SkelRows n={2} /> : waiting.length === 0 ? (
+            <p className="lotset__empty">Every item sold is in a lot.</p>
+          ) : (
+            <ul className="lotset__list">
+              {waiting.map((item) => (
+                <li key={item.id} className="lotset__row">
+                  <span className="lotset__rowtext">
+                    <span className="lotset__name">{item.itemName}{item.quantity > 1 ? ` ×${item.quantity}` : ''}</span>
+                    <span className="lotset__sub">{item.buyerName}</span>
+                  </span>
+                  <button type="button" className="btn btn--sm" disabled={busy || lot.status === 'filled'}
+                    onClick={() => void run(`${item.itemName} added to this lot.`, async () => {
+                      await api.addItemsToLot(lot.id, [item.id]);
+                      loadWaiting();
+                    }, true)}>
+                    Add
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {lot.status === 'filled' && waiting && waiting.length > 0 && (
+            <p className="lotset__empty">This lot is closed. Reopen it to add items.</p>
+          )}
+        </section>
+      )}
+
+      {/* Listings whose new orders land here without anybody filing them. */}
+      <section className="card card--pad lotset__block">
+        <div className="lotset__bar">
+          <h3>Listings that feed this lot</h3>
+          {listings.length > 0 && <span className="lotset__count">{listings.length}</span>}
+        </div>
+        <p className="lotset__hint">New orders of these go straight into this lot.</p>
+        {listings.length === 0 ? (
+          <p className="lotset__empty">None yet. Tick “Send future orders straight into this lot” when you add an order.</p>
+        ) : (
+          <ul className="lotset__list">
+            {listings.map((listing) => (
+              <li key={listing.id} className="lotset__row">
+                <span className="lotset__rowtext"><span className="lotset__name">{listing.title}</span></span>
+                <button type="button" className="btn btn--quiet btn--sm" disabled={busy}
+                  onClick={() => void run('Stopped feeding this lot.', () =>
+                    api.assignToLot(lot.id, [listing.id], true).then(() => {}), true)}>
+                  Remove
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* Deleting: only an empty lot, so nobody's parcel loses its tracking. */}
+      <section className="card card--pad lotset__block lotset__danger">
+        <div className="lotset__bar">
+          <h3>Delete this lot</h3>
+        </div>
+        <p className="lotset__hint">
+          {delivered > 0
+            ? `${delivered === 1 ? 'An item has' : `${delivered} items have`} already been delivered from this lot, so it stays as ${delivered === 1 ? 'its' : 'their'} record.`
+            : inside.length > 0
+              ? `${inside.length === 1 ? 'The item' : `All ${inside.length} items`} in it move${inside.length === 1 ? 's' : ''} to another lot first.`
+              : 'It is empty, so nothing else changes.'}
+        </p>
+        <button type="button" className="btn btn--danger btn--sm" style={{ justifySelf: 'start' }}
+          disabled={delivered > 0} onClick={() => { setError(null); setDeleting(inside.length > 0 ? 'move' : 'ask'); }}>
+          Delete lot
+        </button>
+      </section>
+
+      {deleting === 'ask' && (
+        <Modal title={`Delete ${lotTag(lot.name, lot.lotNumber)}?`} onClose={() => setDeleting(null)}>
+          <div className="stack">
+            <p style={{ margin: 0 }}>The lot is deleted for good.{listings.length > 0 ? ' Its listings stop feeding it.' : ''}</p>
+            {error && <ErrorNotice message={error} />}
+            <button type="button" className="btn btn--danger btn--block" disabled={gone} onClick={() => void remove()}>
+              {gone ? 'Deleting…' : 'Delete lot'}
+            </button>
+            <button type="button" className="btn btn--quiet btn--block" onClick={() => setDeleting(null)}>Keep it</button>
+          </div>
+        </Modal>
+      )}
+      {deleting === 'move' && (
+        <FileIntoLot rows={inside} from={{ id: lot.id, name: lotTag(lot.name, lot.lotNumber) }}
+          onClose={() => setDeleting(null)}
+          onDone={(said: string) => { toast(said, 'ok'); setDeleting('ask'); onMoved(); }} />
+      )}
+    </div>
+  );
+}
+
+/** "🇩🇪 Germany → 🇮🇳 India", or one side when only one is set. */
+function countryLine(lot: Lot): string {
+  const side = (country: string | null | undefined) => (country?.trim() ? `${countryFlag(country)} ${country}` : '?');
+  return `${side(lot.originCountry)} → ${side(lot.destinationCountry)}`;
 }
 
 /**
@@ -1752,4 +2334,23 @@ function downloadManifest(lot: Lot, route: LotRouteView, items: LotItem[]) {
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** A brief glow on what the seller was just brought to, so the eye lands on it. */
+function spotlight(el: Element) {
+  el.classList.remove('is-spotlit');
+  // Restarted, not stacked, when the same thing is pointed at twice.
+  void (el as HTMLElement).offsetWidth;
+  el.classList.add('is-spotlit');
+  window.setTimeout(() => el.classList.remove('is-spotlit'), 2400);
+}
+
+/** A step's wording cut to its verb and flag: "Dispatched from the 🇩🇪 Germany warehouse" is "Dispatched 🇩🇪". */
+function shortStatus(text: string): string {
+  const said = text.replace(/\s+/g, ' ').trim();
+  if (said.length <= 18) return said;
+  const flag = /[\u{1F1E6}-\u{1F1FF}]{2}/u.exec(said)?.[0];
+  const head = said.split(/:\s|\s(?:from|at|to|in|into|for|with|by|via|on)\s/i)[0]!.trim();
+  const cut = head.length > 18 ? `${head.slice(0, 17).trimEnd()}…` : head;
+  return flag && !cut.includes(flag) ? `${cut} ${flag}` : cut;
 }

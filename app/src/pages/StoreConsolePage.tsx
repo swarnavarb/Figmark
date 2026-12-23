@@ -1,7 +1,9 @@
 import { GiveMoneyPanel } from '../components/GiveMoney';
-import { FeeLockBanner, ProBadge } from '../components/Billing';
+import { ServiceRecordCard } from '../components/ServiceRecord';
+import { FeeHint, FeeLockBanner, JobFee } from '../components/Billing';
+import { ProBadge } from '../components/ProBadge';
 import { isProActive } from '@shared/billing';
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode, type CSSProperties } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import type { StoreMember, StoreRight } from '@shared/models';
 import {
@@ -9,29 +11,39 @@ import {
   applicationGaps, jobDueMinor, liveLanes, livePlans, type StoreKind,
 } from '@shared/service-stores';
 import {
-  ApiRequestError, api, type ArtistJobRow, type ForwarderLotRow, type QuoteRow, type RequestRow, type StoreConsole, type StoreDraft, type StoreInsightsView, type StoreWork, type TeamRow,
+  ApiRequestError, api, type ArtistJobRow, type ForwarderLotRow, type QuoteRow, type RequestRow, type StoreConsole, type StoreDraft, type StoreInsightsView, type StoreWork, type TeamRow, type ServiceQuestBoard,
 } from '../api';
 import {
-  BATTERY_RULE_LABELS, QUOTE_MAX_DAYS, coverOwedMinor, requestIsOpen, type ServiceRequest,
+  BATTERY_RULE_LABELS, PARCEL_TAGS, parcelBatteryText, parcelItemsText, parcelItemsValueMinor, PARCEL_TAG_LABELS, parcelTag, QUOTE_MAX_DAYS, LOT_STAGE_LABELS, addressLine, coverOwedMinor, deliveryOf, lotStageLabel, requestIsOpen, type LotStage, type ParcelLotView, type ParcelTag, type ServiceRequest,
+  requestLeftMinor, requestPartsMinor,
 } from '@shared/service-work';
 import type { BatteryRule } from '@shared/models';
 import type { InsightRow, StoreInsights } from '@shared/service-insights';
 import {
-  AnswerList, BillCard, QuoteRowCard, awbOf, RequestActions, RequestLog, RequestRowCard, StoreChannel, expiresIn,
+  AnswerList, BillCard, PaidLink, QuoteRowCard, awbOf, RequestActions, RequestLog, RequestRowCard, StoreChannel, expiresIn,
 } from '../components/ServiceWorkKit';
 import { useSession } from '../session';
 import { BackLink } from '../components/ScrollManager';
 import { WorkSwitcher } from '../components/WorkSwitcher';
-import { EmptyState, ErrorNotice, Icon } from '../components/ui';
-import { formatDate, formatMoney, formatWeight, timeAgo } from '../format';
-import { MoneyInput, Picture, StatTile, StatusPill, StoreCover, StoreMark, accentStyle } from '../components/StoreKit';
+import { EmptyState, ErrorNotice, Icon, type IconName } from '../components/ui';
+import { SegPill } from '../components/SegPill';
+import { Spinner } from '../components/Spinner';
+import { paymentWays } from '@shared/payments';
+import { formatDate, formatMoney, formatWeight, plural, timeAgo } from '../format';
+import { MoneyInput, Picture, StatTile, StatusPill, StoreCover, StoreMark } from '../components/StoreKit';
+import { accentStyle } from '../components/storeAccent';
 import {
   BasicsSection, BusinessSection, CoverSection, ExtrasSection, LanesSection, MenuSection, PaymentTermsSection, PortfolioSection,
-  RequestFormSection, WarehouseSection, type SectionProps,
+  RequestFormSection, type SectionProps,
 } from '../components/StoreForm';
 import { Timeline } from './StoreApplyPage';
 import { PageLoading } from '../components/Feedback';
+import { useDraftUploads } from '../draft-uploads';
+import { SkelCards } from '../components/PageSkeletons';
 import '../styles/StoreConsolePage.css';
+
+/** The coach, shop-coach style: lazy, in the shop coach's chunk with its styles. */
+const ServiceCoachCard = lazy(() => import('../components/ShopCoach').then((module) => ({ default: module.ServiceCoachCard })));
 
 /**
  * A service store, from the inside.
@@ -42,7 +54,7 @@ import '../styles/StoreConsolePage.css';
  * staring at a rate card they cannot change.
  */
 
-type Tab = 'overview' | 'requests' | 'quotes' | 'work' | 'insights' | 'channel' | 'refunds' | 'store' | 'team';
+type Tab = 'overview' | 'requests' | 'quotes' | 'work' | 'insights' | 'channel' | 'coach' | 'quests' | 'refunds' | 'store' | 'team';
 
 export function StoreConsolePage() {
   const { kind: rawKind, ownerId: rawOwner } = useParams<{ kind: string; ownerId?: string }>();
@@ -54,24 +66,45 @@ export function StoreConsolePage() {
 
   const [console, setConsole] = useState<StoreConsole | null>(null);
   const [work, setWork] = useState<StoreWork | null>(null);
+  const [parcelLots, setParcelLots] = useState<ParcelLotView[]>([]);
   const [requests, setRequests] = useState<{ requests: RequestRow[]; team: TeamRow[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!kind || !ownerId) return;
     try {
-      const view = await api.storeConsole(kind, ownerId);
+      // Everything at once: the page draws when the slowest answer lands, not the sum of them. The work
+      // reads are refused for somebody without the right, which is fine: those screens stay hidden.
+      const quiet = <T,>(promise: Promise<T>) => promise.catch(() => null);
+      const [view, lots, direct, own] = await Promise.all([
+        api.storeConsole(kind, ownerId),
+        quiet(api.storeWork(kind, ownerId)),
+        quiet(api.storeRequests(kind, ownerId)),
+        kind === 'forwarder' ? quiet(api.parcelLots(ownerId)) : Promise.resolve(null),
+      ]);
       setConsole(view);
       if (view.status === 'approved' && view.rights.includes('work')) {
-        // Both at once: the dashboard draws when the slower of the two arrives, not the sum.
-        const [lots, direct] = await Promise.all([api.storeWork(kind, ownerId), api.storeRequests(kind, ownerId)]);
-        setWork(lots);
-        setRequests(direct);
+        if (lots) setWork(lots);
+        if (direct) setRequests(direct);
+        setParcelLots(own?.lots ?? []);
       }
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'Could not load the store.');
     }
   }, [kind, ownerId]);
+
+  /** After a lot changes, only the parcels and lots are read again: not the whole console. */
+  const reloadLots = useCallback(async () => {
+    if (!kind || !ownerId) return;
+    const [direct, own] = await Promise.all([api.storeRequests(kind, ownerId), api.parcelLots(ownerId)]);
+    setRequests(direct);
+    setParcelLots(own.lots);
+  }, [kind, ownerId]);
+
+  // Weights and stages change on the Parcels tab; the lots are read again whenever they are opened.
+  useEffect(() => {
+    if (tab === 'work' && kind === 'forwarder' && user) void api.parcelLots(ownerId).then((own) => setParcelLots(own.lots)).catch(() => undefined);
+  }, [tab, kind, ownerId, user]);
 
   useEffect(() => {
     if (user) void load();
@@ -102,6 +135,7 @@ export function StoreConsolePage() {
       count: kind === 'forwarder' ? work?.lots.filter((row) => row.acceptance === 'pending').length : work?.jobs.filter((row) => row.actions.length > 0).length },
     { id: 'insights', label: 'Insights', show: live },
     { id: 'channel', label: 'Channel', show: live },
+    { id: 'quests', label: 'Quests', show: live },
     { id: 'refunds', label: 'Refunds & credit', show: live && console.rights.includes('store') },
     { id: 'store', label: 'Store', show: console.rights.includes('store') },
     { id: 'team', label: 'Team', show: true },
@@ -112,7 +146,7 @@ export function StoreConsolePage() {
   return (
     <main className="page sc-page" style={accentStyle(store.accent)}>
       {/* One workspace among the others the Sell tab switches between. */}
-      <WorkSwitcher />
+      <WorkSwitcher always />
       {console.isOwner && <FeeLockBanner />}
       <section className="sc-hero">
         <StoreCover kind={kind} coverUrl={store.coverUrl} accent={store.accent}>
@@ -135,6 +169,13 @@ export function StoreConsolePage() {
         </div>
       </section>
 
+      {/* The coach is the owner's; the team sees it once the owner shares it. A card above the tabs, as on a shop. */}
+      {live && (console.isOwner || store.coachCrew === true) && (
+        <Suspense fallback={null}>
+          <ServiceCoachCard kind={kind} ownerId={ownerId} isOwner={console.isOwner} openNow={tab === 'coach'} onGo={(next) => go(next as Tab)} />
+        </Suspense>
+      )}
+
       <div className="tabs sc-tabs">
         {tabs.filter((entry) => entry.show).map((entry) => (
           <button key={entry.id} type="button" className={`tab${tab === entry.id ? ' is-on' : ''}`} onClick={() => go(entry.id)}>
@@ -145,23 +186,30 @@ export function StoreConsolePage() {
 
       {error && <ErrorNotice message={error} />}
 
-      {tab === 'overview' && <Overview kind={kind} console={console} work={work} requests={requests?.requests ?? []} onGo={go} />}
+      {(tab === 'overview' || tab === 'coach') && <Overview kind={kind} console={console} work={work} requests={requests?.requests ?? []} onGo={go} />}
+      {tab === 'requests' && !requests && live && <Working label="Loading parcels" />}
+      {tab === 'work' && !work && live && <Working label="Loading lots" />}
       {tab === 'requests' && requests && (
-        <RequestsBoard kind={kind} ownerId={ownerId} rows={requests.requests} team={requests.team} focus={params.get('r')} startLinking={params.get('link') === '1'}
+        <RequestsBoard kind={kind} as={console.handle} ownerId={ownerId} lots={parcelLots} onReload={reloadLots} rows={requests.requests} team={requests.team} focus={params.get('r')} startLinking={params.get('link') === '1'}
           onChanged={(next) => setRequests((current) => current ? {
             ...current, requests: current.requests.some((row) => row.request.id === next.request.id)
               ? current.requests.map((row) => (row.request.id === next.request.id ? next : row))
               : [next, ...current.requests],
           } : current)} />
       )}
-      {tab === 'quotes' && <QuotesBoard kind={kind} ownerId={ownerId} focus={params.get('q')} />}
+      {tab === 'quotes' && <QuotesBoard kind={kind} as={console.handle} ownerId={ownerId} focus={params.get('q')}
+        onLinkMade={(row) => {
+          setRequests((current) => current ? { ...current, requests: [row, ...current.requests] } : current);
+          setParams({ tab: 'requests', r: row.request.id });
+        }} />}
       {tab === 'insights' && <InsightsPanel kind={kind} ownerId={ownerId} />}
+      {tab === 'quests' && <QuestsTeaser kind={kind} ownerId={ownerId} />}
       {tab === 'channel' && (
         <StoreChannel kind={kind} ownerId={ownerId} storeName={store.companyName}
           accentLogo={<StoreMark name={store.companyName} logoUrl={store.logoUrl} accent={store.accent} size={22} />} />
       )}
       {tab === 'work' && work && (kind === 'forwarder'
-        ? <ForwarderLots ownerId={ownerId} rows={work.lots} onChanged={load} />
+        ? <LotsTab ownerId={ownerId} shopLots={work.lots} own={parcelLots} onChanged={reloadLots} onShopChanged={load} />
         : <CommissionBoard ownerId={ownerId} rows={work.jobs} onChanged={load} />)}
       {tab === 'refunds' && <GiveMoneyPanel kind={kind} ownerId={ownerId} />}
       {tab === 'store' && <StoreEditor kind={kind} console={console} onSaved={setConsole} />}
@@ -307,7 +355,7 @@ function InsightsPanel({ kind, ownerId }: { kind: StoreKind; ownerId: string }) 
       </section>
 
       <section className="sc-rank">
-        <h3>On Social <span className="faint">· {audience.followers} followers · {audience.posts} posts · {audience.reactions} reactions · {audience.comments} comments</span></h3>
+        <h3>On Social <span className="faint">· {plural(audience.followers, 'follower')} · {plural(audience.posts, 'post')} · {plural(audience.reactions, 'reaction')} · {plural(audience.comments, 'comment')}</span></h3>
         {audience.best.length === 0 ? <p className="faint">Post from the + button to reach your followers and Discover.</p> : (
           <ol>
             {audience.best.map((post) => (
@@ -368,7 +416,7 @@ function Overview({ kind, console, work, requests, onGo }: { kind: StoreKind; co
       <div className="sc-stats">
         <StatTile value={requests.filter((row) => requestIsOpen(row.request) && !['submitted', 'booked'].includes(row.request.status)).length} label="Requests on" tone="accent" />
         <StatTile value={requests.filter((row) => row.request.status === 'delivered').length} label="Delivered" tone="ok" />
-        <StatTile value={formatMoney(requests.filter((row) => row.request.payment?.confirmedAt).reduce((sum, row) => sum + row.request.payment!.amountMinor, 0))} label="Taken direct" />
+        <StatTile value={formatMoney(requests.reduce((sum, { request }) => sum + (request.payment?.confirmedAt ? request.payment.amountMinor : 0) + requestPartsMinor(request), 0))} label="Taken direct" />
         <StatTile value={(() => {
           const rated = requests.map((row) => row.request.review?.stars).filter((stars): stars is number => Boolean(stars));
           return rated.length ? `★ ${(rated.reduce((a, b) => a + b, 0) / rated.length).toFixed(1)}` : '—';
@@ -401,7 +449,7 @@ function Overview({ kind, console, work, requests, onGo }: { kind: StoreKind; co
         <div className="sc-glance">
           <Glance title="Lanes on sale" value={liveLanes(store).length} onClick={() => onGo('store')} />
           <Glance title="Cover plans" value={livePlans(store).length} onClick={() => onGo('store')} />
-          <Glance title="Bookings" value={store.autoAccept === false ? 'You approve each' : 'Auto-accepted'} onClick={() => onGo('store')} />
+          <Glance title="Ways to pay" value={paymentWays(store.payment).length || 'None yet'} onClick={() => onGo('store')} />
           <Glance title="Team" value={`${1 + (store.team?.length ?? 0)} people`} onClick={() => onGo('team')} />
         </div>
       </div>
@@ -446,53 +494,167 @@ function Glance({ title, value, onClick }: { title: string; value: ReactNode; on
  * board the whole team works from. Grouped by who has to move next, so the
  * top of the list is always the work.
  */
-function RequestsBoard({ kind, ownerId, rows, team, focus, startLinking, onChanged }: {
-  kind: StoreKind; ownerId: string; rows: RequestRow[]; team: TeamRow[]; focus: string | null; startLinking: boolean; onChanged: (row: RequestRow) => void;
+function RequestsBoard({ kind, as, ownerId, lots, onReload, rows, team, focus, startLinking, onChanged }: {
+  kind: StoreKind; as: string | null; ownerId: string; lots: ParcelLotView[]; onReload: () => Promise<void>; rows: RequestRow[]; team: TeamRow[]; focus: string | null; startLinking: boolean; onChanged: (row: RequestRow) => void;
 }) {
-  const [open, setOpen] = useState<string | null>(focus);
+  // A payment link just made opens; a parcel picked from a lot is only pointed at.
+  const [open, setOpen] = useState<string | null>(() => (rows.some((row) => row.request.id === focus && row.request.origin === 'link') ? focus : null));
+  const [flash, setFlash] = useState<string | null>(null);
+  const pointed = useRef<string | null>(null);
+  // Arriving from a lot: bring that parcel into view, still closed, and make it glow for a moment.
+  useEffect(() => {
+    if (!focus || pointed.current === focus) return;
+    const target = document.getElementById(`r_${focus}`);
+    if (!target) return;
+    pointed.current = focus;
+    target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setFlash(focus);
+    const done = window.setTimeout(() => setFlash(null), 2600);
+    return () => window.clearTimeout(done);
+  }, [focus, rows.length]);
   const [filter, setFilter] = useState<'all' | 'mine'>('all');
   const [linking, setLinking] = useState(startLinking);
   const { user } = useSession();
   // A box at the warehouse is found by the tracking number on it, or the request number.
   const [find, setFind] = useState('');
   const needle = find.trim().toLowerCase().replace(/\s+/g, '');
-  const visible = rows.filter((row) => (filter === 'all' || row.request.assigneeId === user?.id)
+  // A forwarder's parcels sort by where they stand; "not in a lot" cuts across the stages.
+  const [tagFilter, setTagFilter] = useState<'all' | 'nolot' | ParcelTag>('all');
+  const tagOk = (row: RequestRow) => tagFilter === 'all' || (tagFilter === 'nolot' ? !row.request.lotId && requestIsOpen(row.request) : parcelTag(row.request) === tagFilter);
+  const visible = rows.filter((row) => (filter === 'all' || row.request.assigneeId === user?.id) && (kind !== 'forwarder' || tagOk(row))
     && (!needle || awbOf(row.request).toLowerCase().replace(/\s+/g, '').includes(needle) || row.request.number.toLowerCase().includes(needle)));
-  const groups: { title: string; rows: RequestRow[] }[] = [
+  // A forwarder's parcels are either still moving or done; only the moving ones can go in a lot.
+  const forwarder = kind === 'forwarder';
+  const [view, setView] = useState<'active' | 'completed'>(() => {
+    const target = rows.find((row) => row.request.id === focus);
+    return target && !requestIsOpen(target.request) ? 'completed' : 'active';
+  });
+  const [picked, setPicked] = useState<string[]>([]);
+  // Nothing has a tick box until "Add to a lot" is pressed.
+  const [picking, setPicking] = useState(false);
+  const stopPicking = () => { setPicking(false); setPicked([]); };
+  const activeCount = rows.filter((row) => requestIsOpen(row.request)).length;
+  const all: { title: string; rows: RequestRow[] }[] = [
     { title: 'Needs you', rows: visible.filter((row) => row.actions.some((action) => action !== 'assign')) },
     { title: 'Waiting on the customer', rows: visible.filter((row) => requestIsOpen(row.request) && !row.actions.some((action) => action !== 'assign')) },
     { title: 'Finished', rows: visible.filter((row) => !requestIsOpen(row.request)) },
   ];
+  const groups = !forwarder ? all : view === 'active' ? all.slice(0, 2) : all.slice(2);
+  const lotName = (id: string | null | undefined) => (id ? lots.find((entry) => entry.lot.id === id)?.lot.name ?? null : null);
+  const toggle = (id: string) => rows.find((row) => row.request.id === id)?.request.lotId ? undefined : setPicked((now) => (now.includes(id) ? now.filter((row) => row !== id) : [...now, id]));
 
   return (
     <div className="stack">
-      <div className="sc-reqbar">
-        <div className="sc-filter" role="radiogroup" aria-label="Show">
-          <button type="button" className={filter === 'all' ? 'is-on' : ''} onClick={() => setFilter('all')}>Everyone’s</button>
-          <button type="button" className={filter === 'mine' ? 'is-on' : ''} onClick={() => setFilter('mine')}>Assigned to me</button>
+      {!forwarder && (
+        <div className="sc-reqbar">
+          <div className="sc-filter" role="radiogroup" aria-label="Show">
+            <button type="button" className={filter === 'all' ? 'is-on' : ''} onClick={() => setFilter('all')}>Everyone’s</button>
+            <button type="button" className={filter === 'mine' ? 'is-on' : ''} onClick={() => setFilter('mine')}>Assigned to me</button>
+          </div>
+          <button type="button" className="btn btn--sm" onClick={() => setLinking(!linking)}><Icon name="link" size={14} /> {linking ? 'Close' : 'New payment link'}</button>
         </div>
-        <button type="button" className="btn btn--sm" onClick={() => setLinking(!linking)}><Icon name="link" size={14} /> {linking ? 'Close' : 'New payment link'}</button>
-      </div>
-      {kind === 'forwarder' && rows.length > 0 && (
-        <label className="field sc-find"><span>A box arrived? Find it by its tracking number</span>
-          <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="AWB or FR- number" /></label>
+      )}
+      {forwarder && rows.length > 0 && (
+        <div className="sc-desk">
+          <div className="sc-desk__top">
+            <SegPill label="Parcels" value={view} onChange={setView}
+              options={[{ id: 'active', label: 'Active', count: activeCount }, { id: 'completed', label: 'Completed', count: rows.length - activeCount }]} />
+            <SegPill label="Whose" value={filter} onChange={setFilter}
+              options={[{ id: 'all', label: 'Everyone’s' }, { id: 'mine', label: 'Mine' }]} />
+          </div>
+          {view === 'active' && activeCount > 0 && (
+            <div className="sc-stages" role="radiogroup" aria-label="Sort parcels by stage">
+              <button type="button" role="radio" aria-checked={tagFilter === 'all'} className={`sc-stage sc-stage--all${tagFilter === 'all' ? ' is-on' : ''}`} onClick={() => setTagFilter('all')}>
+                <b>{activeCount}</b><span>All active</span>
+              </button>
+              {PARCEL_TAGS.map((tag) => {
+                const count = rows.filter((row) => requestIsOpen(row.request) && parcelTag(row.request) === tag).length;
+                return count > 0 && (
+                  <button key={tag} type="button" role="radio" aria-checked={tagFilter === tag} className={`sc-stage ${TAG_CLASS[tag]}${tagFilter === tag ? ' is-on' : ''}`} onClick={() => setTagFilter(tagFilter === tag ? 'all' : tag)}>
+                    <i aria-hidden="true" /><b>{count}</b><span>{PARCEL_TAG_LABELS[tag]}</span>
+                  </button>
+                );
+              })}
+              <button type="button" role="radio" aria-checked={tagFilter === 'nolot'} className={`sc-stage sc-stage--all${tagFilter === 'nolot' ? ' is-on' : ''}`} onClick={() => setTagFilter(tagFilter === 'nolot' ? 'all' : 'nolot')}>
+                <b>{rows.filter((row) => requestIsOpen(row.request) && !row.request.lotId).length}</b><span>Not in a lot</span>
+              </button>
+            </div>
+          )}
+          <div className="sc-desk__find">
+            <label className="sc-search">
+              <Icon name="search" size={16} />
+              <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="A box arrived? Scan or type its AWB" aria-label="Find a parcel by its tracking number" />
+            </label>
+            {view === 'active' && activeCount > 0 && (
+              <div className="sc-export" role="group" aria-label={`Export the ${visible.filter((row) => requestIsOpen(row.request)).length} parcels shown`}>
+                <button type="button" onClick={() => exportParcels(visible.filter((row) => requestIsOpen(row.request)), lots, 'csv')}><Icon name="down" size={14} /> CSV</button>
+                <button type="button" onClick={() => exportParcels(visible.filter((row) => requestIsOpen(row.request)), lots, 'xls')}><Icon name="down" size={14} /> Excel</button>
+              </div>
+            )}
+          </div>
+        </div>
       )}
       {needle && visible.length === 0 && <p className="faint">Nothing with that tracking number. Check the label, or message the customer.</p>}
-      {linking && <PaymentLinkForm kind={kind} ownerId={ownerId} onMade={(row) => { onChanged(row); setLinking(false); setOpen(row.request.id); }} />}
+      {linking && !forwarder && <PaymentLinkForm kind={kind} ownerId={ownerId} onMade={(row) => { onChanged(row); setLinking(false); setOpen(row.request.id); }} />}
       {rows.length === 0 && !linking && (
         <EmptyState icon={<Icon name={kind === 'forwarder' ? 'plane' : 'spark'} size={26} />} title="No requests yet">
-          Customers send one from a {kind === 'forwarder' ? 'route' : 'service'} on your page. Or make a payment link for a custom job and send it to them.
+          Customers send one from a {kind === 'forwarder' ? 'route' : 'service'} on your page.{forwarder ? '' : ' Or make a payment link for a custom job and send it to them.'}
         </EmptyState>
       )}
-      {groups.filter((group) => group.rows.length > 0).map((group) => (
+      {forwarder && rows.length > 0 && groups.every((group) => group.rows.length === 0) && !needle && (
+        <p className="faint">{view === 'active' ? 'No active parcels right now.' : 'No completed parcels yet.'}</p>
+      )}
+      {groups.filter((group) => group.rows.length > 0).map((group, index) => (
         <section key={group.title} className="stack">
-          <h3 className="sc-sub">{group.title} <span className="faint">{group.rows.length}</span></h3>
-          {group.rows.map((row) => (
-            <div key={row.request.id} className={`sc-req${open === row.request.id ? ' is-open' : ''}`}>
-              <button type="button" className="sc-req__toggle" onClick={() => setOpen(open === row.request.id ? null : row.request.id)} aria-expanded={open === row.request.id}>
-                <RequestRowCard request={row.request} due={row.due} side="store" actions={row.actions} />
+          <div className="sc-subrow">
+            <h3 className="sc-sub">{group.title} <span className="faint">{group.rows.length}</span></h3>
+            {/* On the first heading, at the right: it opens the tick boxes and the lot panel just below. */}
+            {forwarder && view === 'active' && index === 0 && (
+              <button type="button" className={`btn btn--sm${picking ? ' btn--ghost' : ''}`} aria-expanded={picking}
+                onClick={() => (picking ? stopPicking() : setPicking(true))}>
+                {picking ? <><Icon name="close" size={13} /> Cancel</> : <><Icon name="box" size={14} /> Add to a lot</>}
               </button>
-              {open === row.request.id && <RequestDetail kind={kind} row={row} team={team} onChanged={onChanged} />}
+            )}
+          </div>
+          {forwarder && view === 'active' && index === 0 && picking && (
+            <div className="sc-lotpanel">
+              <div className="sc-pickhead">
+                <span>{picked.length === 0 ? 'Tick the parcels to put in a lot. Locked ones are already in one.' : `${picked.length} selected`}</span>
+                <button type="button" className="btn btn--ghost btn--sm"
+                  onClick={() => setPicked(rows.filter((row) => requestIsOpen(row.request) && !row.request.lotId).map((row) => row.request.id))}>Select all unassigned</button>
+              </div>
+              {picked.length > 0 && (
+                <LotPicker ownerId={ownerId} picked={picked} lots={lots}
+                  onClear={() => setPicked([])} onDone={async () => { stopPicking(); await onReload(); }} />
+              )}
+            </div>
+          )}
+          {group.rows.map((row) => (
+            <div key={row.request.id} id={`r_${row.request.id}`} className={`sc-req${open === row.request.id ? ' is-open' : ''}${flash === row.request.id ? ' is-flash' : ''}${forwarder && requestIsOpen(row.request) ? ` ${TAG_CLASS[parcelTag(row.request)]}` : ''}`}>
+              <div className="sc-req__line">
+                {/* A parcel already in a lot stays there until it is taken out: no tick box for it. */}
+                {forwarder && picking && requestIsOpen(row.request) && (row.request.lotId ? (
+                  <span className="sc-req__pick is-locked" title={`Already in ${lotName(row.request.lotId) ?? 'a lot'}. Take it out of that lot first.`}>
+                    <Icon name="lock" size={15} />
+                  </span>
+                ) : (
+                  <label className="sc-req__pick">
+                    <input type="checkbox" checked={picked.includes(row.request.id)} onChange={() => toggle(row.request.id)}
+                      aria-label={`Select ${row.request.customerName}'s parcel for a lot`} />
+                  </label>
+                ))}
+                <button type="button" className="sc-req__toggle" onClick={() => setOpen(open === row.request.id ? null : row.request.id)} aria-expanded={open === row.request.id}>
+                  <RequestRowCard request={row.request} due={row.due} side="store" actions={row.actions} lotName={lotName(row.request.lotId)} />
+                </button>
+              </div>
+              {forwarder && requestIsOpen(row.request) && (
+                <div className="sc-req__awbline">
+                  <span className="sc-req__tag"><i aria-hidden="true" /><span>{PARCEL_TAG_LABELS[parcelTag(row.request)]}</span></span>
+                  <span className="sc-req__awb">AWB <b>{awbOf(row.request) || '—'}</b></span>
+                  <QuickReceive kind={kind} row={row} onChanged={onChanged} />
+                </div>
+              )}
+              {open === row.request.id && <RequestDetail kind={kind} as={as} row={row} team={team} onChanged={onChanged} />}
             </div>
           ))}
         </section>
@@ -501,7 +663,71 @@ function RequestsBoard({ kind, ownerId, rows, team, focus, startLinking, onChang
   );
 }
 
-function RequestDetail({ kind, row, team, onChanged }: { kind: StoreKind; row: RequestRow; team: TeamRow[]; onChanged: (row: RequestRow) => void }) {
+/** The one tap a packing desk needs: the parcel is here. At the warehouse, or once it has landed in India. */
+function QuickReceive({ kind, row, onChanged }: { kind: StoreKind; row: RequestRow; onChanged: (row: RequestRow) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const action = row.actions.includes('receive') ? 'receive' : row.actions.includes('land') ? 'land' : null;
+  if (!action) return null;
+  async function press() {
+    if (!action) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await api.actOnServiceRequest(kind, row.request.ownerId, row.request.id, { action });
+      onChanged({ request: next.request, actions: next.actions, due: next.due });
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <button type="button" className="btn btn--sm sc-req__recv" disabled={busy} onClick={() => void press()}>
+        {busy ? <Spinner size={14} /> : <Icon name="check" size={14} />} {action === 'land' ? 'Received in India' : 'Received'}
+      </button>
+      {error && <span className="sc-req__err">{error}</span>}
+    </>
+  );
+}
+
+/** A lot's colour by where it is, written out so the style checks can see them. */
+const LOT_CLASS: Record<LotStage, string> = { packing: 'lt-packing', in_transit: 'lt-transit', customs: 'lt-customs', arrived: 'lt-arrived', custom: 'lt-transit' };
+
+/** Each stage's colour class, written out so the style checks can see them. */
+const TAG_CLASS: Record<ParcelTag, string> = {
+  unreceived: 'pt-unreceived', unlotted: 'pt-unlotted', in_lot: 'pt-in-lot', transit: 'pt-transit',
+  landed: 'pt-landed', to_pay: 'pt-to-pay', to_ship: 'pt-to-ship', out: 'pt-out',
+};
+
+/** The shown parcels as a spreadsheet: a CSV, or an .xls table Excel opens straight away. */
+function exportParcels(rows: RequestRow[], lots: ParcelLotView[], format: 'csv' | 'xls') {
+  const head = ['Customer', 'AWB', 'Stage', 'Status', 'Lot', 'Route', 'Items', 'Items value (₹)', 'Batteries', 'Weight (kg)', 'Bill (₹)', 'Delivery address', 'Booked', 'Updated'];
+  const lotOf = (id: string | null | undefined) => lots.find((entry) => entry.lot.id === id)?.lot.name ?? '';
+  const body = rows.map(({ request: r }) => [
+    r.customerName, awbOf(r), PARCEL_TAG_LABELS[parcelTag(r)], r.status.replace('_', ' '), lotOf(r.lotId), r.subject?.label ?? r.title,
+    parcelItemsText(r) || 'Not given', (() => { const v = parcelItemsValueMinor(r); return v ? v / 100 : ''; })(), parcelBatteryText(r) || 'Not given',
+    r.bill?.weightKg ?? '', r.bill ? Math.round(r.bill.totalMinor) / 100 : '', (() => { const d = deliveryOf(r); return d ? addressLine(d) : ''; })(),
+    r.createdAt.slice(0, 10), r.updatedAt.slice(0, 10),
+  ]);
+  const day = new Date().toISOString().slice(0, 10);
+  let blob: Blob;
+  if (format === 'csv') {
+    const cell = (value: unknown) => `"${String(value).replace(/"/g, '""')}"`;
+    blob = new Blob([`\uFEFF${[head, ...body].map((line) => line.map(cell).join(',')).join('\r\n')}`], { type: 'text/csv;charset=utf-8' });
+  } else {
+    const esc = (value: unknown) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const table = `<table><tr>${head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr>${body.map((line) => `<tr>${line.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>`;
+    blob = new Blob([`<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body>${table}</body></html>`], { type: 'application/vnd.ms-excel' });
+  }
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = `active-parcels-${day}.${format}`;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+function RequestDetail({ kind, as, row, team, onChanged }: { kind: StoreKind; as: string | null; row: RequestRow; team: TeamRow[]; onChanged: (row: RequestRow) => void }) {
   const { request } = row;
   const [copied, setCopied] = useState(false);
   const link = `${location.origin}/services/requests/${kind}/${request.ownerId}/${request.id}`;
@@ -517,7 +743,11 @@ function RequestDetail({ kind, row, team, onChanged }: { kind: StoreKind; row: R
         </div>
       )}
       {request.description && <p className="sc-req__desc">{request.description}</p>}
-      {request.customerHandle && <Link to={`/messages/${request.customerHandle}`} className="btn btn--ghost btn--sm sc-req__msg"><Icon name="message" size={13} /> Message {request.customerName}</Link>}
+      {request.lotId && !request.lotArrivedAt && request.billing === 'arrival' && ['received', 'in_progress'].includes(request.status) && (
+        <p className="sc-req__golot">This parcel travels with its lot, so its tracking is updated there. <Link to="?tab=work">Go to the lot</Link></p>
+      )}
+      {request.awbRepeat && <p className="awb-flag"><Icon name="bolt" size={15} /> This tracking number is already on {request.awbRepeat.numbers.join(', ')}. Check the box before you receive it; the customer has been told too.</p>}
+      {request.customerHandle && <Link to={`/messages/${request.customerHandle}${as ? `?as=${encodeURIComponent(as)}` : ''}`} className="btn btn--ghost btn--sm sc-req__msg"><Icon name="message" size={13} /> Message {request.customerName}</Link>}
       {request.option && <p className="faint">Price picked: {request.option.name}</p>}
       {request.plan && <p className="faint">Cover: {request.plan.name} · {request.plan.premiumMinor ? `premium ${formatMoney(request.plan.premiumMinor)}` : 'free'}{request.plan.coverMinor ? ` · covers ${formatMoney(request.plan.coverMinor)}` : ''}</p>}
       {(request.addons?.length ?? 0) > 0 && <p className="faint">Extras: {request.addons!.map((row) => `${row.name} (${row.priceMinor ? formatMoney(row.priceMinor) : 'free'})`).join(', ')}</p>}
@@ -526,18 +756,24 @@ function RequestDetail({ kind, row, team, onChanged }: { kind: StoreKind; row: R
       {request.inbound && <p className="faint">To your warehouse: {[request.inbound.courier, request.inbound.awb].filter(Boolean).join(' ') || 'no tracking given'}</p>}
       {request.coverPayment && (
         <p className={`sc-req__pay${request.coverPayment.confirmedAt ? ' is-ok' : ''}`}>
-          {request.coverPayment.confirmedAt ? '✓ Cover payment confirmed' : 'Customer says they paid the cover'} {formatMoney(request.coverPayment.amountMinor)}
+          <PaidLink payment={request.coverPayment}>{request.coverPayment.confirmedAt ? '✓ Cover payment confirmed' : 'Customer says they paid the cover'} {formatMoney(request.coverPayment.amountMinor)}</PaidLink>
           {request.coverPayment.reference ? ` · ref ${request.coverPayment.reference}` : ''}
         </p>
       )}
       {request.bill && <BillCard bill={request.bill} />}
+      {(request.paidParts ?? []).map((paid) => (
+        <p key={paid.confirmedAt ?? paid.claimedAt} className="sc-req__pay is-ok">
+          <PaidLink payment={paid}>✓ Part payment confirmed {formatMoney(paid.amountMinor)}</PaidLink>
+          {paid.reference ? ` · ref ${paid.reference}` : ''}
+        </p>
+      ))}
       {request.payment && (
         <p className={`sc-req__pay${request.payment.confirmedAt ? ' is-ok' : ''}`}>
-          {request.payment.confirmedAt ? '✓ Payment confirmed' : 'Customer says they paid'} {formatMoney(request.payment.amountMinor)}
+          <PaidLink payment={request.payment}>{request.payment.confirmedAt ? '✓ Payment confirmed' : 'Customer says they paid'} {formatMoney(request.payment.amountMinor)}</PaidLink>
           {request.payment.reference ? ` · ref ${request.payment.reference}` : ''}
         </p>
       )}
-      <RequestActions view={{ ...row, side: 'store', payTo: null, sendTo: [], coverDue: coverOwedMinor(request) }} team={team}
+      <RequestActions view={{ ...row, side: 'store', left: requestLeftMinor(request), payTo: null, sendTo: [], coverDue: coverOwedMinor(request) }} team={team}
         onChanged={(next) => onChanged({ request: next.request, actions: next.actions, due: next.due })} />
       <RequestLog request={request} />
     </div>
@@ -551,7 +787,19 @@ function RequestDetail({ kind, row, team, onChanged }: { kind: StoreKind; row: R
  * batteries it takes, where to send - and sets when it expires, no more than
  * three months out. Expired quotes are deleted, so this list only holds live ones.
  */
-function QuotesBoard({ kind, ownerId, focus }: { kind: StoreKind; ownerId: string; focus: string | null }) {
+function QuotesBoard({ kind, as, ownerId, focus }: { kind: StoreKind; as: string | null; ownerId: string; focus: string | null; onLinkMade?: (row: RequestRow) => void }) {
+  return (
+    <div className="stack">
+      <div className="sc-reqbar">
+        <span className="faint">Pricing a customer unasked? Open your chat with them and tap the ✈ button to send a per-kg quote. They accept it there and send parcels on it.</span>
+        <Link to={`/messages${as ? `?as=${encodeURIComponent(as)}` : ''}`} className="btn btn--sm"><Icon name="message" size={14} /> Messages</Link>
+      </div>
+      <QuotesList kind={kind} as={as} ownerId={ownerId} focus={focus} />
+    </div>
+  );
+}
+
+function QuotesList({ kind, as, ownerId, focus }: { kind: StoreKind; as: string | null; ownerId: string; focus: string | null }) {
   const [rows, setRows] = useState<QuoteRow[] | null>(null);
   const [open, setOpen] = useState<string | null>(focus);
   const [error, setError] = useState<string | null>(null);
@@ -560,7 +808,7 @@ function QuotesBoard({ kind, ownerId, focus }: { kind: StoreKind; ownerId: strin
       .catch((err: unknown) => setError(err instanceof ApiRequestError ? err.message : 'Could not load quotes.'));
   }, [kind, ownerId]);
   if (error) return <ErrorNotice message={error} />;
-  if (!rows) return <p className="faint">Loading…</p>;
+  if (!rows) return <SkelCards n={2} h={100} chips={2} />;
   if (rows.length === 0) {
     return (
       <EmptyState icon={<Icon name="plane" size={26} />} title="No quotes asked for">
@@ -570,7 +818,9 @@ function QuotesBoard({ kind, ownerId, focus }: { kind: StoreKind; ownerId: strin
   }
   const groups = [
     { title: 'Needs a price', rows: rows.filter((row) => row.quote.status === 'asked') },
-    { title: 'Live', rows: rows.filter((row) => row.usable) },
+    { title: 'Rejected — price it again?', rows: rows.filter((row) => row.quote.status === 'rejected') },
+    { title: 'Waiting for the customer', rows: rows.filter((row) => row.quote.status === 'quoted') },
+    { title: 'Accepted — live', rows: rows.filter((row) => row.usable) },
     { title: 'Declined', rows: rows.filter((row) => row.quote.status === 'declined') },
   ];
   return (
@@ -584,7 +834,7 @@ function QuotesBoard({ kind, ownerId, focus }: { kind: StoreKind; ownerId: strin
                 <QuoteRowCard quote={row.quote} usable={row.usable} side="store" />
               </button>
               {open === row.quote.id && (
-                <QuoteDetail kind={kind} ownerId={ownerId} row={row}
+                <QuoteDetail kind={kind} as={as} ownerId={ownerId} row={row}
                   onChanged={(next) => setRows((current) => current && current.map((entry) => (entry.quote.id === next.quote.id ? next : entry)))} />
               )}
             </div>
@@ -597,11 +847,12 @@ function QuotesBoard({ kind, ownerId, focus }: { kind: StoreKind; ownerId: strin
 
 const isoDay = (at: number) => new Date(at).toISOString().slice(0, 10);
 
-function QuoteDetail({ kind, ownerId, row, onChanged }: { kind: StoreKind; ownerId: string; row: QuoteRow; onChanged: (row: QuoteRow) => void }) {
+function QuoteDetail({ kind, as, ownerId, row, onChanged }: { kind: StoreKind; as: string | null; ownerId: string; row: QuoteRow; onChanged: (row: QuoteRow) => void }) {
   const { quote } = row;
   const offer = quote.offer;
   const [rate, setRate] = useState(offer?.ratePerKgMinor ?? 0);
   const [minKg, setMinKg] = useState(String(offer?.minChargeKg ?? ''));
+  const [divisor, setDivisor] = useState(String(offer?.volumetric?.divisor ?? ''));
   const [daysMin, setDaysMin] = useState(String(offer?.transitDaysMin ?? ''));
   const [daysMax, setDaysMax] = useState(String(offer?.transitDaysMax ?? ''));
   const [batteries, setBatteries] = useState<BatteryRule>(offer?.batteries ?? (quote.ask.battery === 'loose' ? 'all' : quote.ask.battery === 'in_device' ? 'in_device' : 'none'));
@@ -617,7 +868,7 @@ function QuoteDetail({ kind, ownerId, row, onChanged }: { kind: StoreKind; owner
     setError(null);
     try {
       const next = await api.actOnQuote(kind, ownerId, quote.id, action === 'decline' ? { action, note } : {
-        action, ratePerKgMinor: rate, minChargeKg: Number(minKg) || 0, transitDaysMin: Number(daysMin) || 0, transitDaysMax: Number(daysMax) || 0,
+        action, ratePerKgMinor: rate, minChargeKg: Number(minKg) || 0, volumetricDivisor: Number(divisor) || null, transitDaysMin: Number(daysMin) || 0, transitDaysMax: Number(daysMax) || 0,
         batteries, note, expiresAt: new Date(`${expires}T23:59:00`).toISOString(),
         warehouses: address.trim() ? [{ name: 'For this quote', address: address.trim(), contact: '', hours: '' }] : [],
       });
@@ -638,10 +889,13 @@ function QuoteDetail({ kind, ownerId, row, onChanged }: { kind: StoreKind; owner
         <div><dt>Mode</dt><dd>{quote.route.mode}{quote.route.laneId ? ' · one of your routes' : ' · not a listed route'}</dd></div>
         {quote.ask.notes && <div><dt>Notes</dt><dd>{quote.ask.notes}</dd></div>}
       </dl>
-      {quote.customerHandle && <Link to={`/messages/${quote.customerHandle}`} className="btn btn--ghost btn--sm sc-req__msg"><Icon name="message" size={13} /> Message {quote.customerName}</Link>}
+      {quote.customerHandle && <Link to={`/messages/${quote.customerHandle}${as ? `?as=${encodeURIComponent(as)}` : ''}`} className="btn btn--ghost btn--sm sc-req__msg"><Icon name="message" size={13} /> Message {quote.customerName}</Link>}
       <form className="sc-qform" onSubmit={(event) => { event.preventDefault(); void act('offer'); }}>
-        <label className="field"><span>Rate per kg</span><MoneyInput label="Rate per kg" value={rate} onChange={setRate} /></label>
+        <label className="field"><span>Rate per kg</span><MoneyInput label="Rate per kg" value={rate} onChange={setRate} />
+          <FeeHint kind="forwarder" perKg /></label>
         <label className="field"><span>Minimum kg *</span><input inputMode="decimal" required value={minKg} onChange={(e) => setMinKg(e.target.value)} placeholder="5" /></label>
+        <label className="field"><span>Volumetric divisor <small className="faint">· empty: actual weight only</small></span>
+          <input inputMode="numeric" value={divisor} onChange={(e) => setDivisor(e.target.value)} placeholder="5000" /></label>
         <label className="field"><span>Days, from</span><input inputMode="numeric" value={daysMin} onChange={(e) => setDaysMin(e.target.value)} placeholder="7" /></label>
         <label className="field"><span>to</span><input inputMode="numeric" value={daysMax} onChange={(e) => setDaysMax(e.target.value)} placeholder="10" /></label>
         <label className="field"><span>Batteries</span>
@@ -655,7 +909,7 @@ function QuoteDetail({ kind, ownerId, row, onChanged }: { kind: StoreKind; owner
         <label className="field sc-qform__wide"><span>Note to the customer</span>
           <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Weekly flight, duty included." /></label>
         <div className="row sc-qform__wide">
-          <button type="submit" className="btn" disabled={busy || !rate || !expires}>{offer ? 'Update quote' : 'Send quote'}</button>
+          <button type="submit" className="btn" disabled={busy || !rate || !expires}>{offer ? 'Send a new price' : 'Send quote'}</button>
           {quote.status !== 'declined' && <button type="button" className="btn btn--danger" disabled={busy} onClick={() => void act('decline')}>Decline</button>}
         </div>
       </form>
@@ -697,6 +951,7 @@ function PaymentLinkForm({ kind, ownerId, onMade }: { kind: StoreKind; ownerId: 
         <label className="field"><span>Price</span><MoneyInput label="Price" value={amount} onChange={setAmount} /></label>
         <label className="field"><span>Days</span><input inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} /></label>
       </div>
+      <JobFee kind={kind} amountMinor={amount} />
       {error && <ErrorNotice message={error} />}
       <button type="submit" className="btn" disabled={busy || !title.trim() || !amount}>Create link</button>
     </form>
@@ -704,6 +959,247 @@ function PaymentLinkForm({ kind, ownerId, onMade }: { kind: StoreKind; ownerId: 
 }
 
 /* ── Forwarder: lots ─────────────────────────────────────────────────── */
+
+/** The bar that appears once parcels are ticked: put them in an open lot, or start one. */
+function LotPicker({ ownerId, picked, lots, onClear, onDone }: {
+  ownerId: string; picked: string[]; lots: ParcelLotView[]; onClear: () => void; onDone: () => Promise<void>;
+}) {
+  const open = lots.filter((entry) => !entry.completed);
+  const [target, setTarget] = useState<string>(open[0]?.lot.id ?? 'new');
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const making = target === 'new' || !open.some((entry) => entry.lot.id === target);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      if (making) await api.makeParcelLot(ownerId, { name: name.trim(), add: picked });
+      else await api.changeParcelLot(ownerId, target, { add: picked });
+      await onDone();
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="sc-pickbar" onSubmit={(event) => void submit(event)}>
+      <label className="field"><span>Put in</span>
+        <select value={making ? 'new' : target} onChange={(event) => setTarget(event.target.value)}>
+          {open.map((entry) => <option key={entry.lot.id} value={entry.lot.id}>{entry.lot.name} · {entry.parcels.length} in it</option>)}
+          <option value="new">A new lot…</option>
+        </select>
+      </label>
+      {making && (
+        <label className="field"><span>Lot name</span>
+          <input value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Saturday flight" maxLength={80} required /></label>
+      )}
+      {error && <ErrorNotice message={error} />}
+      <span className="sc-pickbar__acts">
+        <button type="submit" className="btn btn--sm" disabled={busy || (making && !name.trim())}>
+          {busy ? <><Spinner size={14} /> Saving…</> : making ? 'Make lot' : 'Add to lot'}
+        </button>
+        <button type="button" className="btn btn--ghost btn--sm" onClick={onClear} disabled={busy}>Clear</button>
+      </span>
+    </form>
+  );
+}
+
+/** A spinner and a few words, for a screen still on its way. */
+function Working({ label }: { label: string }) {
+  return <p className="sc-working" role="status"><Spinner size={18} label={label} /> {label}…</p>;
+}
+
+/** Shop lots: the forwarder's own lots, then the ones shops booked it on, each active or completed. */
+function LotsTab({ ownerId, shopLots, own, onChanged, onShopChanged }: {
+  ownerId: string; shopLots: ForwarderLotRow[]; own: ParcelLotView[]; onChanged: () => Promise<void>; onShopChanged: () => Promise<void>;
+}) {
+  const [view, setView] = useState<'active' | 'completed'>('active');
+  // A shop's lot is done once it reaches its last step; one the forwarder turned down is over too.
+  const shopDone = (row: ForwarderLotRow) => row.acceptance === 'declined' || (row.acceptance === 'accepted' && row.lot.steps > 1 && row.lot.stepIndex >= row.lot.steps - 1);
+  const mine = own.filter((entry) => entry.completed === (view === 'completed'));
+  const shops = shopLots.filter((row) => shopDone(row) === (view === 'completed'));
+  const activeCount = own.filter((entry) => !entry.completed).length + shopLots.filter((row) => !shopDone(row)).length;
+  const doneCount = own.length + shopLots.length - activeCount;
+
+  if (own.length === 0 && shopLots.length === 0) {
+    return (
+      <EmptyState icon={<Icon name="plane" size={26} />} title="No lots yet">
+        On the Parcels tab press “Add to a lot”, tick the active parcels and choose a lot. When a shop books you on a lot it lands here too, with its weight and the lane it picked.
+      </EmptyState>
+    );
+  }
+  return (
+    <div className="stack">
+      <SegPill label="Lots" value={view} onChange={setView}
+        options={[{ id: 'active', label: 'Active', count: activeCount }, { id: 'completed', label: 'Completed', count: doneCount }]} />
+      {mine.length > 0 && <h3 className="sc-sub">Your lots <span className="faint">{mine.length}</span></h3>}
+      {mine.map((entry) => <LotCard key={entry.lot.id} ownerId={ownerId} entry={entry} onChanged={onChanged} />)}
+      {shops.length > 0 && mine.length > 0 && <h3 className="sc-sub">From shops <span className="faint">{shops.length}</span></h3>}
+      {shops.length > 0
+        ? <ForwarderLots ownerId={ownerId} rows={shops} onChanged={onShopChanged} />
+        : mine.length === 0 && <p className="faint">{view === 'active' ? 'No active lots right now.' : 'No completed lots yet.'}</p>}
+    </div>
+  );
+}
+
+const LOT_TRACK: { stage: LotStage; label: string; icon: IconName }[] = [
+  { stage: 'packing', label: 'Packing', icon: 'box' },
+  { stage: 'in_transit', label: 'In transit', icon: 'plane' },
+  { stage: 'customs', label: 'Customs', icon: 'bank' },
+  { stage: 'arrived', label: 'Arrived', icon: 'home' },
+];
+
+/** One of the forwarder's own lots: where it is, its AWB, the parcels in it. */
+function LotCard({ ownerId, entry, onChanged }: { ownerId: string; entry: ParcelLotView; onChanged: () => Promise<void> }) {
+  const { lot } = entry;
+  const stage: LotStage = lot.stage ?? 'packing';
+  const arrived = Boolean(lot.arrivedAt);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [showParcels, setShowParcels] = useState(false);
+  const [composing, setComposing] = useState<'text' | 'awb' | null>(null);
+  const [text, setText] = useState('');
+  const [courier, setCourier] = useState(lot.tracking?.courier ?? '');
+  const [awb, setAwb] = useState(lot.tracking?.awb ?? '');
+  const moving = entry.parcels.filter((row) => row.open).length;
+  // A custom note does not move the lot along the line: the dots stay on the last real stage.
+  const onTrack = arrived ? 'arrived' : [...(lot.updates ?? [])].reverse().find((row) => row.stage !== 'custom')?.stage ?? 'packing';
+  // Customs is optional: it shows only once the lot has been through it.
+  const steps = LOT_TRACK.filter((row) => row.stage !== 'customs' || stage === 'customs' || (lot.updates ?? []).some((u) => u.stage === 'customs'));
+  const reached = steps.findIndex((row) => row.stage === (stage === 'custom' ? onTrack : stage));
+
+  async function run(key: string, body: Parameters<typeof api.changeParcelLot>[2], after?: () => void) {
+    setBusy(key);
+    setError(null);
+    try {
+      await api.changeParcelLot(ownerId, lot.id, body);
+      await onChanged();
+      after?.();
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'That did not save.');
+    } finally {
+      setBusy(null);
+    }
+  }
+  const working = busy !== null;
+  const label = (key: string, words: string) => (busy === key ? <><Spinner size={14} /> {words}</> : words);
+
+  return (
+    <article className={`sc-lotcard ${entry.completed ? 'lt-done is-done' : arrived ? 'lt-arrived' : LOT_CLASS[stage]}`}>
+      <header className="sc-lotcard__head">
+        <span className="sc-lotcard__title">
+          <b>{lot.name}</b>
+          <span className="faint">{lot.number}</span>
+        </span>
+        <span className={`sc-lotcard__chip${entry.completed ? ' is-done' : ''}`}><i aria-hidden="true" /> {entry.completed ? 'Completed' : arrived ? 'Arrived in India' : lotStageLabel(lot)}</span>
+      </header>
+      <div className="sc-lotstats">
+        <span><b>{entry.parcels.length}</b>{entry.parcels.length === 1 ? 'parcel' : 'parcels'}</span>
+        <span><b>{entry.weighed > 0 ? formatWeight(Math.round(entry.weightKg * 1000)) : '—'}</b>{entry.weighed > 0 && entry.weighed < entry.parcels.length ? `weighed · ${entry.weighed} of ${entry.parcels.length}` : 'weighed'}</span>
+        <span><b>{entry.weighed > 0 ? formatMoney(entry.billedMinor) : '—'}</b>billed</span>
+      </div>
+
+      {!entry.completed && (
+        <ol className="sc-lottrack" aria-label="Where the lot is">
+          {steps.map((step, index) => (
+            <li key={step.stage} className={index <= reached ? 'is-reached' : ''}>
+              <span className="sc-lottrack__dot"><Icon name={step.icon} size={13} /></span>
+              <span>{step.label}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+
+      <div className="sc-lotcard__awb">
+        {lot.tracking
+          ? <span><Icon name="plane" size={14} /> {lot.tracking.courier && <>{lot.tracking.courier} · </>}<b>{lot.tracking.awb}</b></span>
+          : <span className="faint">No lot AWB yet</span>}
+        {!entry.completed && !arrived && (
+          <button type="button" className="btn btn--ghost btn--sm" disabled={working} onClick={() => setComposing(composing === 'awb' ? null : 'awb')}>
+            {lot.tracking ? 'Edit AWB' : 'Add AWB'}
+          </button>
+        )}
+      </div>
+      {composing === 'awb' && (
+        <form className="sc-lotcard__form" onSubmit={(event) => { event.preventDefault(); void run('awb', { courier, awb }, () => setComposing(null)); }}>
+          <label className="field"><span>Airline / courier</span><input value={courier} onChange={(e) => setCourier(e.target.value)} placeholder="e.g. DHL, Air India Cargo" maxLength={60} /></label>
+          <label className="field"><span>Lot AWB</span><input value={awb} onChange={(e) => setAwb(e.target.value)} placeholder="Air waybill number" maxLength={60} /></label>
+          <button type="submit" className="btn btn--sm" disabled={working}>{label('awb', awb.trim() ? 'Save AWB' : 'Remove AWB')}</button>
+        </form>
+      )}
+
+      {!entry.completed && !arrived && (
+        <div className="sc-lotcard__moves" role="group" aria-label="Move the lot">
+          <span className="faint">Move the lot</span>
+          {LOT_TRACK.filter((step) => step.stage !== 'arrived').map((step) => (
+            <button key={step.stage} type="button" className={`sc-chipbtn${stage === step.stage ? ' is-on' : ''}`}
+              disabled={working || (stage === step.stage)} onClick={() => void run(step.stage, { stage: step.stage })}>
+              {label(step.stage, step.label)}
+            </button>
+          ))}
+          <button type="button" className={`sc-chipbtn${stage === 'custom' || composing === 'text' ? ' is-on' : ''}`} disabled={working}
+            onClick={() => setComposing(composing === 'text' ? null : 'text')}>Custom update…</button>
+        </div>
+      )}
+      {composing === 'text' && (
+        <form className="sc-lotcard__form" onSubmit={(event) => { event.preventDefault(); void run('text', { stage: 'custom', text }, () => { setComposing(null); setText(''); }); }}>
+          <label className="field"><span>What should customers see?</span>
+            <input value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. Held for an inspection at Delhi cargo" maxLength={140} required /></label>
+          <button type="submit" className="btn btn--sm" disabled={working || !text.trim()}>{label('text', 'Post update')}</button>
+        </form>
+      )}
+
+      {error && <ErrorNotice message={error} />}
+
+      <button type="button" className="sc-lotcard__toggle" aria-expanded={showParcels} onClick={() => setShowParcels((now) => !now)}>
+        <Icon name={showParcels ? 'up' : 'down'} size={14} /> {showParcels ? 'Hide' : 'Show'} parcels · {moving} active
+      </button>
+      {showParcels && (
+        entry.parcels.length === 0
+          ? <p className="faint">Empty: use “Add to a lot” on the Parcels tab to fill it.</p>
+          : (
+            <ul className="sc-lotparcels">
+              {entry.parcels.map((row) => (
+                <li key={row.id} className={row.open ? TAG_CLASS[parcelTag({ status: row.status, lotId: lot.id, lotArrivedAt: lot.arrivedAt ?? null })] : 'pt-out'}>
+                  <Link className="sc-lotparcels__go" to={`?tab=requests&r=${row.id}`}>
+                    <span className="sc-lotparcels__who"><i aria-hidden="true" /><span><b>{row.customerName}</b>{row.awb && <small>AWB {row.awb}</small>}</span></span>
+                    <span className="sc-lotparcels__fig">
+                      {row.weightKg !== null ? <><b>{row.weightKg} kg</b>{row.billMinor !== null && <b>{formatMoney(row.billMinor)}</b>}</> : <small>to weigh</small>}
+                      <small>{row.open ? PARCEL_TAG_LABELS[parcelTag({ status: row.status, lotId: lot.id, lotArrivedAt: lot.arrivedAt ?? null })] : 'Finished'}</small>
+                    </span>
+                  </Link>
+                  {!entry.completed && !arrived && (
+                    <button type="button" className="btn btn--ghost btn--sm" disabled={working} onClick={() => void run(`out:${row.id}`, { remove: [row.id] })}>
+                      {label(`out:${row.id}`, 'Take out')}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )
+      )}
+      {(lot.updates?.length ?? 0) > 0 && (
+        <ul className="sc-lotlog" aria-label="Updates">
+          {[...(lot.updates ?? [])].reverse().slice(0, 4).map((row, index) => (
+            <li key={`${row.at}-${index}`}><span>{row.stage === 'custom' ? row.text : LOT_STAGE_LABELS[row.stage]}</span><span className="faint">{timeAgo(row.at)}</span></li>
+          ))}
+        </ul>
+      )}
+
+      {!arrived && !entry.completed && (
+        <div className="sc-lot__acts">
+          <button type="button" className="btn btn--sm" disabled={working || entry.parcels.length === 0 || !(lot.updates ?? []).some((row) => row.stage === 'in_transit')} onClick={() => void run('arrive', { arrived: true })}>
+            {busy === 'arrive' ? <Spinner size={14} /> : <Icon name="check" size={14} />} Mark arrived
+          </button>
+        </div>
+      )}
+    </article>
+  );
+}
 
 function ForwarderLots({ ownerId, rows, onChanged }: { ownerId: string; rows: ForwarderLotRow[]; onChanged: () => Promise<void> }) {
   const [busy, setBusy] = useState<string | null>(null);
@@ -742,7 +1238,7 @@ function ForwarderLots({ ownerId, rows, onChanged }: { ownerId: string; rows: Fo
           <LotHead row={row} />
           <div className="sc-lot__acts">
             <button type="button" className="btn" disabled={busy === row.lot.id} onClick={() => void respond(row, true)}>
-              <Icon name="check" size={14} /> Accept lot
+              {busy === row.lot.id ? <Spinner size={14} /> : <Icon name="check" size={14} />} Accept lot
             </button>
             <button type="button" className="btn btn--ghost" disabled={busy === row.lot.id} onClick={() => void respond(row, false)}>Decline</button>
           </div>
@@ -774,7 +1270,7 @@ function LotHead({ row }: { row: ForwarderLotRow }) {
         <span className="faint">{row.store.name}</span>
       </span>
       {row.laneLabel && <span className="sc-lot__lane"><Icon name="plane" size={13} /> {row.laneLabel}</span>}
-      <span className="ms-crew__bar" aria-hidden="true"><span style={{ width: `${Math.round(progress * 100)}%` }} /></span>
+      <span className="ms-crew__bar" aria-hidden="true"><span style={{ '--p': `${Math.round(progress * 100)}%` } as CSSProperties} /></span>
       <span className="sc-lot__stats">
         <span><b>{row.pieces}</b> orders</span>
         <span><b>{formatWeight(row.weightGrams)}</b></span>
@@ -885,6 +1381,7 @@ function JobCard({ ownerId, row, onChanged }: { ownerId: string; row: ArtistJobR
               <label className="field"><span>Days</span><input inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value)} /></label>
               <label className="field sc-job__wide"><span>Note to the buyer</span>
                 <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Includes priming and gloss coat. Ship it to me once paid." /></label>
+              <span className="sc-job__wide"><JobFee kind="artist" amountMinor={quote} /></span>
               <div className="row sc-job__wide">
                 <button type="submit" className="btn" disabled={busy || !quote}>{job.status === 'quoted' ? 'Update quote' : 'Send quote'}</button>
                 {row.actions.includes('decline') && (
@@ -936,9 +1433,6 @@ const SECTIONS: Record<StoreKind, { id: string; label: string; render: (props: S
   forwarder: [
     { id: 'lanes', label: 'Routes & prices', render: (p) => <LanesSection {...p} /> },
     { id: 'cover', label: 'Transit cover', render: (p) => <CoverSection {...p} /> },
-    { id: 'extras', label: 'Extras', render: (p) => <ExtrasSection {...p} /> },
-    { id: 'warehouse', label: 'Warehouse & bookings', render: (p) => <WarehouseSection {...p} /> },
-    { id: 'form', label: 'Shipping form', render: (p) => <RequestFormSection {...p} /> },
     { id: 'terms', label: 'Payments & terms', render: (p) => <PaymentTermsSection {...p} /> },
     { id: 'basics', label: 'Look & about', render: (p) => <BasicsSection {...p} /> },
     { id: 'business', label: 'Contact & links', render: (p) => <BusinessSection {...p} /> },
@@ -957,6 +1451,8 @@ const SECTIONS: Record<StoreKind, { id: string; label: string; render: (props: S
 function StoreEditor({ kind, console, onSaved }: { kind: StoreKind; console: StoreConsole; onSaved: (next: StoreConsole) => void }) {
   const [section, setSection] = useState(SECTIONS[kind][0]!.id);
   const [draft, setDraft] = useState<StoreDraft>({ ...console.store });
+  /** A logo or cover picked and never saved is deleted when the editor closes. */
+  const uploads = useDraftUploads();
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -994,7 +1490,7 @@ function StoreEditor({ kind, console, onSaved }: { kind: StoreKind; console: Sto
         <div className="sa-card__head"><h2>{current.label}</h2>
           {console.status === 'approved' && <span className="muted">Changes go live the moment you save.</span>}
         </div>
-        {current.render({ kind, draft, set })}
+        {current.render({ kind, draft, set, uploads })}
         {error && <ErrorNotice message={error} />}
         {console.status === 'approved' && gaps.length > 0 && <p className="faint">A live store still needs: {gaps.join(', ')}.</p>}
         <div className="sc-savebar">
@@ -1114,5 +1610,41 @@ function MemberEditor({ member, busy, onSave }: { member: StoreMember; busy: boo
         <button type="button" className="btn btn--quiet btn--sm" onClick={() => setOpen(false)}>Cancel</button>
       </span>
     </span>
+  );
+}
+
+/**
+ * The store's level and quests at a glance; the board itself is on the Quests
+ * page, beside the owner's own and the shop's, so there is one place for quests.
+ */
+function QuestsTeaser({ kind, ownerId }: { kind: StoreKind; ownerId: string }) {
+  const [board, setBoard] = useState<ServiceQuestBoard | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    void api.serviceQuests(kind, ownerId).then(setBoard)
+      .catch((err: unknown) => setError(err instanceof ApiRequestError ? err.message : 'Could not load the quests.'));
+  }, [kind, ownerId]);
+  if (error) return <ErrorNotice message={error} />;
+  if (!board) return <Working label="Loading quests" />;
+  const ready = board.view.quests.filter((quest) => quest.claimable).length;
+  const open = board.view.quests.filter((quest) => !quest.done && quest.kind !== 'milestone').slice(0, 4);
+  return (
+    <section className="scq">
+      <ServiceRecordCard kind={kind} name={board.name} record={board.record} level={board.level} honours={board.honours} />
+      <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <Link to={`/quests?svc=${kind}:${encodeURIComponent(ownerId)}`} className="btn">
+          {ready ? `Collect ${ready} finished quest${ready === 1 ? '' : 's'}` : 'Open the quest board'}
+        </Link>
+      </div>
+      {open.length > 0 && (
+        <ul className="svcoach__tips">
+          {open.map((quest) => (
+            <li key={quest.id} className="svcoach__tip">
+              <span className="svcoach__body"><b>{quest.title}</b><small>{quest.blurb} · {quest.progress}/{quest.goal} · {quest.xp} XP</small></span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

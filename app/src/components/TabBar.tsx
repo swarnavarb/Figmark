@@ -1,11 +1,13 @@
 import type React from 'react';
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useSession } from '../session';
-import { CreateSheet } from './CreateSheet';
 import { warmTab } from '../pageLoaders';
 import { haptic } from '../haptics';
 import { workHome } from './WorkSwitcher';
+
+const createSheet = () => import('./CreateSheet');
+const CreateSheet = lazy(() => createSheet().then((module) => ({ default: module.CreateSheet })));
 
 /**
  * Six places and one action.
@@ -245,7 +247,7 @@ export function TabBar() {
           <span className="tab-item__label" aria-hidden="true">Create</span>
         </div>
         {bar.slice(CREATE_COLUMN).map(tabLink)}
-        {creating && <CreateSheet onClose={() => setCreating(false)} />}
+        {creating && <Suspense fallback={null}><CreateSheet onClose={() => setCreating(false)} /></Suspense>}
       </nav>
     </div>
   );

@@ -1,0 +1,33 @@
+/* Engage → Spread the word, checked against every listed item. */
+.spl { display: grid; gap: var(--s2); }
+.spl__note { margin: 0; font-size: var(--t-sm); color: var(--text-dim); }
+.spl__card {
+  display: grid; gap: 6px; padding: var(--s3); border-radius: var(--r-md);
+  border: 1px solid var(--border); background: var(--surface);
+}
+.spl__card--sug { border-color: var(--gold); background: radial-gradient(120% 160% at 100% 0%, var(--warn-soft), transparent 60%), var(--surface); }
+.spl__card--warn { border-color: var(--warn); background: var(--warn-soft); }
+.spl__kicker { font-size: var(--t-xs); font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); }
+.spl__why { margin: 0; padding-left: 1.1em; font-size: var(--t-sm); color: var(--text-dim); display: grid; gap: 2px; }
+.spl__go { justify-self: start; }
+.spl__ok { font-size: var(--t-sm); color: var(--ok); font-weight: 600; }
+.spl__bad { font-size: var(--t-sm); color: var(--warn); font-weight: 600; }
+.spl__listhead { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s2); flex-wrap: wrap; margin-top: var(--s2); font-size: var(--t-sm); }
+.spl__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.spl__row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2); align-items: center;
+  padding: 10px 12px; border-radius: var(--r-md); border: 1px solid var(--border); background: var(--surface);
+}
+.spl__row--warn { border-color: var(--warn); }
+.spl__row--danger { border-color: var(--danger); background: var(--danger-soft); }
+.spl__rowmain { display: grid; gap: 4px; min-width: 0; }
+.spl__name { font-weight: 700; color: var(--text); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spl__kept { font-size: var(--t-xs); color: var(--text-dim); }
+.spl__kept b { color: var(--text); }
+.spl__bar { height: 5px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.spl__bar span { display: block; height: 100%; border-radius: inherit; background: var(--ok); }
+.spl__row--warn .spl__bar span { background: var(--warn); }
+.spl__row--danger .spl__bar span { background: var(--danger); }
+.spl__issues { display: flex; flex-wrap: wrap; gap: 4px; }
+.spl__issues span { font-size: var(--t-xs); font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--warn-soft); color: var(--text); }
+.spl__save { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--s2); width: 100%; }

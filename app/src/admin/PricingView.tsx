@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
-  FEE_KIND_LABELS, GST_SCOPES, GST_SCOPE_LABELS, PRO_FEATURES,
-  type FeeBand, type Pricing,
+  GST_SCOPES, GST_SCOPE_LABELS, PRO_FEATURES, platformFee,
+  type FeeBand, type FeeTerms, type Pricing,
 } from '@shared/billing';
 import { REWARD_KINDS, REWARD_META, STAMPS } from '@shared/loyalty';
 import { ApiRequestError, admin } from './api';
@@ -78,6 +78,20 @@ function BandsEditor({ label, bands, onChange }: { label: string; bands: FeeBand
   );
 }
 
+/** What a seller would pay at a couple of prices, as the draft stands. */
+function FeeExample({ terms, gst, amounts, kgs = [] }: { terms: Pick<FeeTerms, 'kind' | 'feeBands' | 'perKgMinor'>; gst: Pricing['gst']; amounts: number[]; kgs?: number[] }) {
+  const full: FeeTerms = { ...terms, discountBp: 0, gst: gst.enabled && gst.applyTo.platform ? { rateBp: gst.rateBp, mode: gst.mode } : null, at: '' };
+  return (
+    <div className="feegrid__eg">
+      {amounts.map((amount) => {
+        const fee = platformFee(full, { amountMinor: amount });
+        return <span key={amount}>On {formatMoney(amount)}: <b>{formatMoney(fee.totalMinor)}</b> · seller keeps {formatMoney(amount - fee.totalMinor)}</span>;
+      })}
+      {kgs.map((kg) => <span key={kg}>A {kg} kg parcel: <b>{formatMoney(platformFee(full, { amountMinor: 0, kg }).totalMinor)}</b> to Figmark</span>)}
+    </div>
+  );
+}
+
 export function PricingView() {
   const [saved, setSaved] = useState<Pricing | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -116,20 +130,35 @@ export function PricingView() {
   return (
     <div className="stack">
       <div className="card card--pad stack">
-        <h2>Platform fee</h2>
+        <h2>Platform fees &amp; commission</h2>
         <p className="field__hint" style={{ margin: 0 }}>
-          What Figmark takes from each sale. Charged on direct sales too: paid through the gateway it comes out of the
-          payment; paid direct to the seller it is added to their monthly statement. Sellers see the fee while they list.
+          What Figmark takes, for every kind of seller, in one place. Charged on direct sales too: paid through the gateway it
+          comes out of the payment; paid direct it goes on the seller&apos;s monthly statement. Sellers see it under every
+          price they set - listings, quotes and payment links in chat. A change applies to sales made from now on.
         </p>
-        {(['shop', 'artist'] as const).map((kind) => (
-          <BandsEditor key={kind} label={FEE_KIND_LABELS[kind]} bands={draft.fees[kind]}
-            onChange={(bands) => change({ fees: { ...draft.fees, [kind]: bands } })} />
-        ))}
-        <label className="field" style={{ maxWidth: 260 }}>
-          <span>{FEE_KIND_LABELS.forwarder} - ₹ per chargeable kg</span>
-          <input type="number" inputMode="decimal" step="0.01" value={rupees(draft.fees.forwarderPerKgMinor)}
-            onChange={(e) => change({ fees: { ...draft.fees, forwarderPerKgMinor: toMinor(e.target.value) } })} />
-        </label>
+        <div className="feegrid">
+          <section className="feegrid__col">
+            <header><span className="feegrid__tag">Sell</span><h3>Shops</h3><p>Every item sold in a shop or a lot.</p></header>
+            <BandsEditor label="Fee by price" bands={draft.fees.shop}
+              onChange={(bands) => change({ fees: { ...draft.fees, shop: bands } })} />
+            <FeeExample terms={{ kind: 'shop', feeBands: draft.fees.shop }} gst={draft.gst} amounts={[30_000, 2_50_000]} />
+          </section>
+          <section className="feegrid__col">
+            <header><span className="feegrid__tag">FF</span><h3>Freight forwarders</h3><p>Every parcel pays per chargeable kg - on listed routes and on custom quotes sent in chat alike.</p></header>
+            <label className="field">
+              <span>₹ per chargeable kg</span>
+              <input type="number" inputMode="decimal" step="0.01" value={rupees(draft.fees.forwarderPerKgMinor)}
+                onChange={(e) => change({ fees: { ...draft.fees, forwarderPerKgMinor: toMinor(e.target.value) } })} />
+            </label>
+            <FeeExample terms={{ kind: 'forwarder', perKgMinor: draft.fees.forwarderPerKgMinor }} gst={draft.gst} amounts={[]} kgs={[5, 20]} />
+          </section>
+          <section className="feegrid__col">
+            <header><span className="feegrid__tag">Art</span><h3>Artists</h3><p>Portfolio pieces sold and custom commissions paid by link.</p></header>
+            <BandsEditor label="Commission by price" bands={draft.fees.artist}
+              onChange={(bands) => change({ fees: { ...draft.fees, artist: bands } })} />
+            <FeeExample terms={{ kind: 'artist', feeBands: draft.fees.artist }} gst={draft.gst} amounts={[13_50_000]} />
+          </section>
+        </div>
         <label className="field" style={{ maxWidth: 260 }}>
           <span>Grace days into the next month</span>
           <input type="number" inputMode="numeric" value={draft.graceDays}
@@ -236,7 +265,8 @@ export function PricingView() {
         <h2>Sellers who cancel too often</h2>
         <p className="field__hint" style={{ margin: 0 }}>
           A seller calling off a paid order is the easy way round a platform fee. Over the limit, they are flagged under
-          Cancellations, told, and can appeal from their shop.
+          Cancellations, told, and can appeal from their shop. Both have to be true: at least the number of
+          cancellations below, and a share of orders at or over the limit.
         </p>
         <label className="row" style={{ gap: 8 }}>
           <input type="checkbox" checked={draft.cancels.enabled} onChange={(e) => change({ cancels: { ...draft.cancels, enabled: e.target.checked } })} />
@@ -254,6 +284,11 @@ export function PricingView() {
               onChange={(e) => change({ cancels: { ...draft.cancels, windowDays: Math.round(Number(e.target.value) || 0) } })} />
           </label>
           <label className="field" style={{ maxWidth: 180 }}>
+            <span>Only after this many cancellations</span>
+            <input type="number" inputMode="numeric" value={draft.cancels.minCancels}
+              onChange={(e) => change({ cancels: { ...draft.cancels, minCancels: Math.round(Number(e.target.value) || 0) } })} />
+          </label>
+          <label className="field" style={{ maxWidth: 180 }}>
             <span>Only after this many orders</span>
             <input type="number" inputMode="numeric" value={draft.cancels.minOrders}
               onChange={(e) => change({ cancels: { ...draft.cancels, minOrders: Math.round(Number(e.target.value) || 0) } })} />
@@ -263,6 +298,35 @@ export function PricingView() {
           <input type="checkbox" checked={draft.cancels.pauseDirect} onChange={(e) => change({ cancels: { ...draft.cancels, pauseDirect: e.target.checked } })} />
           <span>Pause direct buying for a flagged seller - buyers can only pay through the gateway until it is cleared</span>
         </label>
+      </div>
+
+      <div className="card card--pad stack">
+        <h2>Warning signs</h2>
+        <p className="field__hint" style={{ margin: 0 }}>
+          Every time one of these happens the person is warned, with how many they have left. At the limit you are
+          notified and they wait under People for your decision: no action, a final warning, or a pause. Nothing is
+          paused unless you decide it.
+        </p>
+        <label className="row" style={{ gap: 8 }}>
+          <input type="checkbox" checked={draft.behaviour.enabled} onChange={(e) => change({ behaviour: { ...draft.behaviour, enabled: e.target.checked } })} />
+          <span>Warn about these patterns</span>
+        </label>
+        <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
+          {([
+            ['windowDays', 'Counted over (days)'],
+            ['fakeClaims', 'Payment claims not received'],
+            ['unpaidOrders', 'Items set aside and not paid'],
+            ['waitlistNoShows', 'Waitlist spots not paid'],
+            ['refundOverdueDays', 'Refund not returned after (days)'],
+            ['deniedPayments', 'Sellers: buyers told payment never arrived'],
+          ] as const).map(([key, label]) => (
+            <label key={key} className="field" style={{ maxWidth: 180 }}>
+              <span>{label}</span>
+              <input type="number" inputMode="numeric" value={draft.behaviour[key]}
+                onChange={(e) => change({ behaviour: { ...draft.behaviour, [key]: Math.round(Number(e.target.value) || 0) } })} />
+            </label>
+          ))}
+        </div>
       </div>
 
       <div className="card card--pad stack">

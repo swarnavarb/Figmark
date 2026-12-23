@@ -86,6 +86,26 @@ export function shortenWords(text: string, words: RouteWords = current): string 
  * A button's words: the lot's countries as flags (or the plain word "origin"
  * where no country is set yet), then the short forms.
  */
+/**
+ * A warehouse at the far end before anyone knows which country it is in.
+ *
+ * Before an item is in a lot nothing says where it ships from, so "{origin}
+ * warehouse" reads "international warehouse" rather than "the origin
+ * warehouse"; the lot's country fills it once there is one. The built-in
+ * step was once stored as "China / international warehouse" on every order
+ * placed with it - read as the tag, so those orders say the same.
+ */
+/** The old built-in "China / international warehouse" as the `{origin}` tag it now is. */
+export function tagOldWarehouse(text: string): string {
+  return text.replace(/\bChina\s*\/\s*international\s+(warehouse|WH)\b/gi, '{origin} $1');
+}
+
+export function placeWarehouse(text: string, origin: string | null | undefined): string {
+  const tagged = tagOldWarehouse(text);
+  if (origin?.trim()) return tagged;
+  return tagged.replace(/(?:\bthe\s+)?'?\{origin\}'?(?=\s+(?:warehouse|WH)\b)/gi, 'international');
+}
+
 export function renderButtonText(
   text: string,
   vars: { origin?: string | null; destination?: string | null } = {},
@@ -96,7 +116,7 @@ export function renderButtonText(
     if (!name) return word;
     return words.flags && COUNTRIES.includes(name) ? countryFlag(name) : name;
   };
-  const filled = text
+  const filled = placeWarehouse(text, vars.origin)
     .replace(/(?:\bthe\s+)?'?\{origin\}'?/gi, place(vars.origin, 'origin'))
     .replace(/(?:\bthe\s+)?'?\{dest(?:ination|\.)?\}'?/gi, place(vars.destination, 'destination'));
   return shortenWords(filled, words).replace(/\s+/g, ' ').trim();

@@ -38,6 +38,12 @@ export interface OverviewQueues {
   releasesPending: number | null;
   actionsPending: number | null;
   reportsOpen: number | null;
+  /** Listings people said are on the wrong Product DNA, not yet fixed. */
+  dnaReportsOpen: number | null;
+  /** Photos the scanner could not tell hold a product, waiting for staff to keep or delete their Product DNA. */
+  photoDnaDoubts: number | null;
+  /** People over a warning-sign limit with no operator decision yet. */
+  warningsOpen: number | null;
 }
 
 export interface OverviewMoney {

@@ -25,6 +25,10 @@ Set these as Static Web App application settings
 | `WEB_PUSH_PUBLIC_KEY`, `WEB_PUSH_PRIVATE_KEY`, `WEB_PUSH_SUBJECT` | `npm run push:keys` | Lock-screen notifications. |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Cloudflare dashboard → Turnstile | CAPTCHA on sign-up. Off when unset. |
 | `ANTHROPIC_API_KEY` | optional | Photo search by what is in the picture. |
+| `GEMINI_API_KEY` | optional | Free key from Google AI Studio (no card). Behind Puter: "Scan with AI" and the coach chat. `GEMINI_MODEL` overrides `gemini-flash-lite-latest`; `GEMINI_DAILY_LIMIT` (450) is the site's own daily budget for it. |
+| `GROQ_API_KEY` | optional | Free key from console.groq.com (no card). Behind Puter: the coach chat. `GROQ_MODEL` overrides `openai/gpt-oss-120b`; `GROQ_DAILY_LIMIT` (900). |
+| `FREE_AI_<n>_URL`, `_KEY`, `_MODEL` | optional | Any more free OpenAI-compatible APIs, `n` = 1-20 (OpenRouter, Cerebras, Mistral, Cloudflare...). Optional `_NAME`, `_DAILY` (100), `_VISION` (`on` if it reads photos), `_CHAT` (on). Set `_DAILY` a little under the plan's free limit. |
+| `AI_RELAY_URL`, `AI_RELAY_SECRET` | optional | Send the free-AI calls through the clock app's relay, because Gemini and Groq refuse this API's region (Hong Kong). The clock app needs the same `AI_RELAY_SECRET`. See AZURE.md, "The AI relay". |
 
 After setting them, open `/api/health` signed in as an operator: every line
 should read connected, `sessionSecretSource` should be `configured`, and
@@ -126,6 +130,36 @@ Run it against the development deployment on Cosmos, never production. Watch
 Cosmos "Normalized RU Consumption" while it runs: above 70% at your expected
 peak, move from serverless to provisioned throughput (autoscale), or add
 indexes for the queries that cost most (Cosmos Insights → Top queries by RU).
+
+One machine is held to 3,000 API reads a minute by the read backstop (§5a),
+so above about 50 requests per second from one address the test measures
+the backstop, not the site. Spread a bigger test over several machines.
+
+## 5a. Runaway bills: bots, loops and messages
+
+Four guards against the bill that arrives overnight, each in the code:
+
+- **Bots.** `robots.txt` turns away AI-training and SEO crawlers and keeps
+  every crawler off `/api/`. The API also refuses outright the scrapers that
+  name themselves in their user agent (`isScraper` in `api/src/rate-limit.ts`);
+  link previews and search engines are not refused, so shared links unfurl.
+- **Bandwidth.** A read backstop beside the write one: 600 reads a minute per
+  session, 3,000 per address, per worker (Azure only, same
+  `FIGMARK_WRITE_BACKSTOP` switch). Refusals are 429s, so the 429 alert in §4
+  also catches a scraper.
+- **Loops.** The app stops sending any one request after 60 in 10 seconds and
+  logs `Runaway request loop stopped`, so a screen stuck re-asking cannot run
+  all night. The wake queue's trigger never throws a message back for
+  redelivery. Nothing on the server calls itself.
+- **Messages.** WhatsApp shipment updates go only to people who turned them on
+  in Settings. The time and the exact words they agreed to are stored on the
+  account (`notificationPrefs.whatsappUpdatesConsent`); turning them off
+  drops it. A verified number alone is never treated as a yes.
+
+None of these replaces the **budget alarm** in `docs/ENVIRONMENTS.md` §1: set
+it, with alerts at 50%, 90% and 100%, before launch. Static Web Apps,
+Functions and Blob Storage have no hard spending cap of their own, so the
+alarm is what tells a person in time.
 
 ## 6. Launch checklist
 

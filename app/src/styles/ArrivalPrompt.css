@@ -1,0 +1,19 @@
+/* The "Did it arrive?" popup: the item, then one big yes and the other answers. */
+.arrpop { display: grid; gap: var(--s3); }
+.arrpop__item {
+  display: flex; align-items: center; gap: var(--s3); min-width: 0;
+  padding: var(--s2) var(--s3); border-radius: var(--r-md);
+  border: 1px solid var(--lime-line);
+  background: radial-gradient(120% 90% at 0% 0%, rgba(163, 230, 53, 0.14), transparent 65%), var(--surface-2);
+  color: var(--text); text-decoration: none;
+}
+.thumb.arrpop__thumb { flex: none; width: 56px; height: 56px; aspect-ratio: 1; border-radius: var(--r-sm); overflow: hidden; font-size: var(--t-sm); }
+.arrpop__text { display: grid; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.arrpop__text b { font-size: var(--t-sm); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.arrpop__text small { color: var(--text-faint); font-size: var(--t-xs); }
+.arrpop__count { flex: none; font-size: var(--t-2xs); font-weight: var(--w-semi); color: var(--lime-pale); }
+.arrpop__lead { margin: 0; color: var(--text-dim); font-size: var(--t-sm); line-height: 1.5; }
+.arrpop__lead b { color: var(--text); }
+.arrpop__yes { min-height: 50px; }
+.arrpop__alt { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
+.arrpop__alt .btn { justify-content: center; white-space: nowrap; font-size: var(--t-sm); padding-inline: var(--s2); }

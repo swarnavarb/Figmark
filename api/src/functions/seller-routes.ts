@@ -3,21 +3,25 @@ import { STORE_PERMISSIONS, type StorePermission } from '../../../shared/enums.j
 import type { BuyerReversalDetails, Listing, Order, SellerProfile } from '../../../shared/models.js';
 import { awaitingLot, inLot, isDirect, lotIsDone } from '../../../shared/fulfilment.js';
 import { currentStepOf, itemStepOn, lotEndIndex, lotNo, lotNumberFrom, lotOffset, renderStepText, routeOf, type RouteStep, ticksOf } from '../../../shared/routes.js';
-import { cardButtons, holdsLotBack, ladderBeforeLot, serialButtons, withLastMile, withReceivedAs } from '../../../shared/buttons.js';
+import { cardButtons, holdsLotBack, ladderBeforeLot, pressTagsOf, serialButtons, withLastMile, withReceivedAs } from '../../../shared/buttons.js';
 import { accessFor, can, managerEntry, type StoreAccess } from '../../../shared/stores.js';
-import { actionsFor, awaitingAcceptance, disputeSubjects, isCancelledLike, isPlaced } from '../../../shared/orders.js';
-import { creditIsLive, creditLeft, expiresSoon, isExpired, isLowStock, keptCreditMinor, orderMoney } from '../../../shared/payments.js';
+import { actionsFor, buyerSettled, countsAsSale, disputeSubjects, isCancelledLike, isPlaced, unitsAwaitingCheck } from '../../../shared/orders.js';
+import { creditIsLive, creditLeft, expiresSoon, isExpired, isLowStock, keptCreditMinor, orderMoney, upiProblem } from '../../../shared/payments.js';
 import { orderTotalMinor } from '../../../shared/service-stores.js';
 import { payoutsOf } from '../../../shared/payouts.js';
+import { dayKey as indiaDay } from '../../../shared/seller-data.js';
+import { orderLines } from '../../../shared/pieces.js';
 import { USERNAME_PROBLEMS, checkUsername, suggestUsername } from '../../../shared/handles.js';
 import { personRef } from '../../../shared/parties.js';
 import { hasArrived, readyGated, supplierIdOf } from '../../../shared/services.js';
 import { getAuthService } from '../auth/index.js';
+import { claimForList } from '../storage/proofs.js';
 import { getRepository } from '../data/index.js';
 import { mapLimit } from '../data/lot-view.js';
 
 type Repo = Awaited<ReturnType<typeof getRepository>>;
 import { error, handler, json } from './http.js';
+import { shopWaitlist } from './preorder.js';
 import { getPhotoStore, ownPhotoName } from '../storage/index.js';
 import { tooFast } from '../rate-limit.js';
 import { readPhoto } from './template-routes.js';
@@ -257,10 +261,12 @@ async function updateStorefront(request: HttpRequest, _context: InvocationContex
     existing.alsoSells = cleanAlsoSells(raw, ALSO_SELLS_OPTIONS, existing.tags ?? []);
   }
   if (body.payment !== undefined) {
-    // Carried as typed. The platform does not move this money and cannot
-    // verify an account exists, so validating the shape of it would only
-    // suggest it had checked something. Length is capped; nothing else.
+    // The platform does not move this money and cannot verify an account
+    // exists, but a UPI ID that cannot be real (no @, or a handle no UPI app
+    // issues) would send every buyer's money nowhere, so that much is checked.
     const trim = (value: string | undefined) => (value ?? '').trim().slice(0, 120) || null;
+    const badUpi = upiProblem(body.payment?.upiId);
+    if (badUpi) return error(400, 'invalid_upi', badUpi);
     // The QR is a picture like the shop's own: uploaded here, never a link.
     const qrUrl = body.payment
       ? await storefrontPhoto(body.payment.qrUrl ?? '', existing.payment?.qrUrl ?? null, record.id)
@@ -431,6 +437,8 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
     return {
       ...buttonsFor(order, lot, listing?.lotRouteId ? routes.get(listing.lotRouteId) ?? null : null),
       photoUrl: photo?.url ?? null,
+      /** The things it carries, each with its place in that photo, for the item list and its count. */
+      lines: orderLines(order, listing),
       /** Bought from a private deal made in a chat. */
       privateDeal: order.privateDeal === true,
       paidMinor,
@@ -443,9 +451,16 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
       totalMinor: orderTotalMinor(order),
       currency: order.currency,
       buyer: buyers.get(order.buyerId) ?? personRef(null),
+      /* Who, to open the customer card from the orders list, and where it goes. */
+      buyerId: order.buyerId,
+      shipTo: order.shipTo ?? null,
       paymentStatus: order.paymentStatus,
       status: order.status,
-      claim: order.paymentClaim ?? null,
+      claim: claimForList(order),
+      /** Earlier payments on this order the seller said never arrived: the deny form's default follows it. */
+      claimsDenied: (order.pastClaims ?? []).filter((past) => past.decision === 'denied').length,
+      /** Nothing paid on it yet, so a denial decides whether the item stays reserved. */
+      firstMoney: order.status === 'pending_payment' && !order.accepted && (order.payments ?? []).length === 0,
       createdAt: order.createdAt,
       /* Everything the order card shows, so one screen answers "where is this
          and what does it need" without opening anything. */
@@ -454,18 +469,28 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
       inHand: isDirect(order),
       /** The courier and AWB it went out with, once dispatched. */
       shipment: order.shipment ?? null,
+      /** The box it was packed in with this customer's other orders. */
+      parcelId: order.parcelId ?? null,
       dispatchedAt: order.checkpoints?.dispatched ?? null,
       /** Closed by the seller while still owed money, and why. */
       closure: order.closure ? { reason: order.closure.reason, owedMinor: order.closure.owedMinor } : null,
+      /** Closed by the community manager on its dispute. */
+      managerClosure: order.managerClosure ? { round: order.managerClosure.round, byName: order.managerClosure.byName } : null,
       /** A cancelled order's money kept as the buyer's credit. */
       keptCreditMinor: keptCreditMinor(order),
       awaitingLot: awaitingLot(order),
       lotId: lot?.id ?? null,
       lotName: lot?.name ?? null,
       lotNumber: lot ? lotNo(lot.lotNumber) ?? lotNumberFrom(lot.id, lot.createdAt) : null,
+      /* A lot still behind its own first step is filling: the steps before
+         that are each item's own presses, not somewhere the crate has been. */
       lotStep: lot
-        ? renderStepText(routeOf(lot).steps[currentStepOf(lot)]?.name ?? '', { origin: lot.originCountry, destination: lot.destinationCountry }) || null
+        ? currentStepOf(lot) < lotOffset(routeOf(lot))
+          ? 'Filling'
+          : renderStepText(routeOf(lot).steps[currentStepOf(lot)]?.name ?? '', { origin: lot.originCountry, destination: lot.destinationCountry }) || null
         : null,
+      /** Bought on a pre-order, so the Orders list can keep a pre-order's buyers together. */
+      preOrder: Boolean(listing?.preOrder),
       /**
        * Where this order is on its lot's route, counted over every step of
        * it - the same "step 3 of 6" the Studio, the lot and the buyer's
@@ -479,6 +504,10 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
       lotNext: lotNextFor(lot),
       /** The route's buttons and the lot's moves, in order - null when not in a lot. */
       serial: serialFor(order, lot),
+      /** The press behind each pressed button: orders sharing one were pressed together, and are undone together. */
+      pressTags: pressTagsOf(order),
+      /** The buyer's latest "Not received yet", while it still has not reached them. */
+      notReceived: !order.receivedAt ? order.notReceived?.[order.notReceived.length - 1] ?? null : null,
       /** The seller's go-ahead that this customer's parcel can ship. */
       readyAt: order.checkpoints?.ready_to_dispatch ?? null,
       /** Reached the destination, so it can be marked Ready to dispatch. */
@@ -502,6 +531,11 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
        *  which a seller's tick deliberately never touches (see setCheckpoint
        *  in fulfilment-routes.ts). */
       deliveredAt: order.checkpoints?.delivered ?? null,
+      /** The buyer said it arrived, or the window to say so closed: only then
+       *  is a delivered order Completed. The seller's own tick never finishes it. */
+      buyerSettled: buyerSettled(order),
+      /** When the buyer last said it arrived, for the card's line. */
+      receivedAt: order.receivedAt ?? null,
       /**
        * The route the item's template said a lot carrying it should travel.
        *
@@ -510,14 +544,12 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
        * template once, and the buyer's whole journey is configured.
        */
       lotRouteId: listing?.lotRouteId ?? null,
-      /** Whether the buyer chose Book: no charge yet, waiting on acceptance. */
-      bookingOnly: order.bookingOnly ?? false,
       accepted: order.accepted ?? false,
       cancelReason: order.cancelReason ?? null,
       reversal: order.reversal ?? null,
       /** From the one shared rule, so this card never offers a button the
        *  server would refuse. */
-      canAccept: actions.includes('accept'),
+      canReject: actions.includes('reject'),
       canCancel: actions.includes('cancel'),
     };
   };
@@ -538,7 +570,7 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
   const placed = orders
     // The same rule that draws the Accept button, so an order or booking is in
     // this pile exactly when the seller has a yes or no to give on it.
-    .filter((order) => actionsFor(order, storeId).includes('accept'))
+    .filter((order) => actionsFor(order, storeId).includes('reject'))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 
   /*
@@ -552,7 +584,7 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
    * buyer to confirm a return stays, so it is not forgotten either.
    */
   const credits = orders.flatMap((order) => (order.credits ?? [])
-    .filter((credit) => creditIsLive(credit) || credit.status === 'refund_pending')
+    .filter((credit) => creditIsLive(credit) || credit.status === 'refund_pending' || credit.status === 'choosing')
     .map((credit) => ({
       orderId: order.id,
       itemName: order.itemName,
@@ -567,6 +599,8 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
       leftMinor: creditLeft(credit),
       status: credit.status,
       pendingRefund: credit.pendingRefund ?? null,
+      storeCreditOfferMinor: credit.storeCreditOfferMinor ?? null,
+      chosen: credit.chosen ?? null,
       refundDenials: credit.refundDenials?.length ?? 0,
       buyerDetails: payouts.get(order.buyerId) ?? null,
       detailsCheck: order.detailsCheck ?? null,
@@ -594,11 +628,11 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
       ...(credit.refundLog ?? []).map((entry) => ({
         ...common, id: entry.id, kind: 'refund' as const, amountMinor: entry.amountMinor, at: entry.sentAt,
         reference: entry.reference, screenshotUrl: entry.screenshotUrl ?? null,
-        status: entry.status, answeredAt: entry.answeredAt, movedTo: null,
+        status: entry.status, answeredAt: entry.answeredAt, movedTo: null, storeCreditMinor: entry.storeCreditMinor ?? null,
       })),
       ...(credit.applications ?? []).map((moved, at) => ({
         ...common, id: `${credit.id}-mv${at}`, kind: 'moved' as const, amountMinor: moved.amountMinor, at: moved.at,
-        reference: null, screenshotUrl: null, status: 'received' as const, answeredAt: moved.at, movedTo: moved.itemName,
+        reference: null, screenshotUrl: null, status: 'received' as const, answeredAt: moved.at, movedTo: moved.itemName, storeCreditMinor: null,
       })),
     ];
   })).sort((a, b) => b.at.localeCompare(a.at));
@@ -608,7 +642,7 @@ async function sales(request: HttpRequest, _context: InvocationContext) {
   const refundable = orders
     .map((order) => {
       const reserved = (order.credits ?? [])
-        .filter((credit) => credit.origin === 'cancelled' || credit.origin === 'manual')
+        .filter((credit) => credit.origin === 'cancelled' || credit.origin === 'manual' || credit.origin === 'offer')
         .reduce((sum, credit) => sum + credit.amountMinor, 0);
       return {
         orderId: order.id, itemName: order.itemName, currency: order.currency, createdAt: order.createdAt,
@@ -694,9 +728,9 @@ async function sellDashboard(request: HttpRequest, _context: InvocationContext) 
   const monthAgo = new Date(now - 30 * dayMs).toISOString();
   const twoMonthsAgo = new Date(now - 60 * dayMs).toISOString();
   const placed = figures.filter((order) => isPlaced(order));
-  // A booking the seller has not yet said yes to is a pledge, not a sale.
-  const sold = placed.filter((order) => !isCancelledLike(order.status) && order.status !== 'cancelled_reversed'
-    && !awaitingAcceptance(order));
+  const reserved = unitsAwaitingCheck(placed);
+  // An "I paid" the shop has not confirmed is not takings yet.
+  const sold = placed.filter((order) => countsAsSale(order) && order.status !== 'cancelled_reversed');
   const value = (order: (typeof figures)[number]) => order.quantity * order.unitPriceMinor;
   const recent = sold.filter((order) => order.createdAt >= monthAgo);
   const before = sold.filter((order) => order.createdAt >= twoMonthsAgo && order.createdAt < monthAgo);
@@ -707,7 +741,7 @@ async function sellDashboard(request: HttpRequest, _context: InvocationContext) 
   const waiting = seesOrders
     ? figures.filter((order) => !isFinished(order) && (
       ((order.paymentStatus === 'claimed' || order.status === 'payment_reversal_pending') && !isCancelledLike(order.status))
-      || actionsFor(order, storeId).includes('accept')))
+      || actionsFor(order, storeId).includes('reject')))
     : null;
   const ordersNoLot = figures.filter((order) => !isFinished(order) && awaitingLot(order)).length;
   const listingsNoLot = onSale.filter((listing) => !listing.lotId && listing.sourcing === 'import').length;
@@ -715,11 +749,12 @@ async function sellDashboard(request: HttpRequest, _context: InvocationContext) 
   // Fourteen days of takings, oldest first, for the Data card's line.
   const start = now - 13 * dayMs;
   const daily = Array.from({ length: 14 }, (_, index) => ({
-    date: new Date(start + index * dayMs).toISOString().slice(0, 10), revenueMinor: 0,
+    // India days, the same as the views chart beside it: an order at 1am IST is that day's, not yesterday's.
+    date: indiaDay(start + index * dayMs), revenueMinor: 0,
   }));
   const dayOf = new Map(daily.map((day) => [day.date, day]));
   for (const order of sold) {
-    const day = dayOf.get(order.createdAt.slice(0, 10));
+    const day = dayOf.get(indiaDay(order.createdAt));
     if (day) day.revenueMinor += value(order);
   }
 
@@ -738,7 +773,8 @@ async function sellDashboard(request: HttpRequest, _context: InvocationContext) 
       onSale: onSale.length,
       // Forms kept half-written, and any listing saved without being published.
       drafts: drafts.length + shelf.filter((listing) => listing.status === 'draft').length,
-      soldOut: shelf.filter((listing) => listing.status === 'sold_out' && !isExpired(listing)).length,
+      // Not one a buyer's unchecked "I paid" is holding: that is reserved, and comes back if the money never came.
+      soldOut: shelf.filter((listing) => listing.status === 'sold_out' && !isExpired(listing) && !reserved.has(listing.id)).length,
       expired: shelf.filter((listing) => listing.status !== 'draft' && isExpired(listing)).length,
       lowStock: onSale.filter((listing) => isLowStock(listing)).length,
       endingSoon: onSale.filter((listing) => expiresSoon(listing)).length,
@@ -774,6 +810,10 @@ async function sellDashboard(request: HttpRequest, _context: InvocationContext) 
       noLot: seesLots ? ordersNoLot : null,
       noLotListings: seesLots ? listingsNoLot : null,
       lowStock: seesListings ? onSale.filter((listing) => isLowStock(listing)).length : null,
+      // Waitlist requests waiting for the seller to accept or reject.
+      waitlist: seesListings
+        ? (await shopWaitlist(repository, listings)).reduce((total, group) => total + group.waiting.length, 0)
+        : null,
     },
     money: seesMoney ? {
       revenue30Minor: revenue,
@@ -836,7 +876,7 @@ async function myStores(request: HttpRequest, _context: InvocationContext) {
 
   if (mine?.sellerProfile) {
     const access = accessFor(mine, user.id);
-    if (access) stores.push(access);
+    if (access) stores.push({ ...access, followers: mine.sellerProfile.followerCount ?? 0 });
   }
 
   // Stores that named this account as a manager, found by the database from
@@ -844,7 +884,7 @@ async function myStores(request: HttpRequest, _context: InvocationContext) {
   for (const owner of await repository.listStoresManagedBy(user.id)) {
     if (owner.id === user.id) continue;
     const access = accessFor(owner, user.id);
-    if (access) stores.push(access);
+    if (access) stores.push({ ...access, followers: owner.sellerProfile?.followerCount ?? 0 });
   }
 
   return json(200, { stores });

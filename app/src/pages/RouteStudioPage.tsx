@@ -1,3 +1,4 @@
+import { HAS_KEYBOARD } from '../keyboard';
 import { useUndo } from '../components/Undo';
 import { confirmSentence } from '../components/Ask';
 import { createContext, useContext, useState, useEffect, type FormEvent, type ReactNode } from 'react';
@@ -8,8 +9,8 @@ import { assignButtons, checkButtons, stepChoices, type ButtonChange, type StepK
 import { setButtonLibrary, stepKinds } from '@shared/route-buttons';
 import {
   DEFAULT_WAIT_MESSAGES, NO_WAIT_MESSAGE, WAIT_MESSAGE_PRESETS, joinIndexOf, leaveIndexOf,
-  renderStepText, sideOf, stepButtonLabel, stepId, stepTickKey, tagStepPlaces, waitMessageFor,
-  routeParts, routePartsLine, routeJoinsLot,
+  renderStepText, sideOf, stepButtonLabel, stepId, stepTickKey, tagStepPlaces,
+  routeJoinsLot,
   type RouteStep, type StepAssignee, type StepTrigger, type TrackingRoute,
 } from '@shared/routes';
 import { ApiRequestError, api, type RoutesResponse } from '../api';
@@ -23,7 +24,7 @@ import { InfoTip } from '../components/InfoTip';
 import { MoreMenu } from '../components/MoreMenu';
 import { RoutePreview } from '../components/RoutePreview';
 import { Select } from '../components/Select';
-import { COUNTRIES } from '@shared/countries';
+import { COUNTRY_CHOICES } from '@shared/countries';
 import { useSession } from '../session';
 import { useShopDays } from '../components/StepDays';
 
@@ -55,34 +56,6 @@ function ensureDelivered(steps: readonly RouteStep[]): RouteStep[] {
     id: stepId(steps.length), name: 'Delivered', description: 'It reached you.', position: 0,
     side: 'post', locked: true, trigger: 'delivered' as StepTrigger, lastMile: true,
   }];
-}
-
-/**
- * A ready-made route's steps, put in order the way the Studio would before
- * saving: Delivered last, buttons handed out, the lot's two lines placed.
- *
- * So the new-lot form can save a template as the shop's own route in one tap,
- * without opening the Studio, and get exactly what opening it there and
- * pressing Save would have given.
- */
-export function routeStepsFrom(from: readonly RouteStep[]) {
-  const withSides = ensureDelivered(from).map((step, index) => ({ ...step, position: index, side: sideOf(step, index) }));
-  const given = assignButtons(withSides).steps;
-  const join = joinIndexOf({ steps: given });
-  const dispatched = given.findIndex((step) => step.trigger === 'dispatched');
-  const leave = dispatched >= 0 ? Math.min(leaveIndexOf({ steps: given }), dispatched) : leaveIndexOf({ steps: given });
-  const sided = given.map((step, index) => ({
-    ...step,
-    side: index < join ? ('pre' as const) : ('post' as const),
-    lastMile: index >= leave ? true : undefined,
-  }));
-  return assignButtons(sided).steps
-    .filter((step) => step.name.trim())
-    .map((step) => ({
-      id: step.id, name: step.name.trim(), description: step.description.trim(), side: step.side,
-      trigger: step.trigger, forward: step.forward, waitMessage: step.waitMessage, lastMile: step.lastMile,
-      button: step.button, custom: step.custom, assignee: step.assignee,
-    }));
 }
 
 /**
@@ -231,11 +204,7 @@ export function RouteStudio({ editing, onSaved, onCancel, intro, cancelLabel = '
    * had to change on a saved route is returned, for Pip to say.
    */
   function open(from: readonly RouteStep[], called: string): ButtonChange[] {
-    const withDelivered = ensureDelivered(from.map(tagStepPlaces));
-    const withSides = withDelivered.map((step, index) => ({ ...step, position: index, side: sideOf(step, index) }));
-    const { steps: given, changes } = assignButtons(withSides);
-    const join = joinIndexOf({ steps: given });
-    const leave = Math.min(leaveIndexOf({ steps: given }), given.findIndex((step) => step.trigger === 'dispatched'));
+    const { given, changes, join, leave } = laidOut(from);
     setName(called);
     setSteps(given);
     setJoinAt(join);
@@ -573,7 +542,7 @@ export function RouteStudio({ editing, onSaved, onCancel, intro, cancelLabel = '
                     {/* Its three parts as one bar, in the colours the editor uses for them. */}
                     <PartsBar steps={template.steps} />
                   </span>
-                  <span className="rsnew__count">{template.steps.length} steps</span>
+                  <span className="rsnew__count">{laidOut(template.steps).given.length} steps</span>
                   <Icon name="right" size={16} />
                 </button>
               ))}
@@ -641,7 +610,7 @@ export function RouteStudio({ editing, onSaved, onCancel, intro, cancelLabel = '
                 <Select value={lane.origin} aria-label="Preview from"
                   onChange={(event) => setLane({ ...lane, origin: event.target.value })}>
                   <option value="">Country</option>
-                  {COUNTRIES.map((country) => <option key={country} value={country}>{country}</option>)}
+                  {COUNTRY_CHOICES.map((country) => <option key={country} value={country}>{country}</option>)}
                 </Select>
               </label>
               <span className="rsgroup__arrow" aria-hidden="true"><Icon name="right" size={14} /></span>
@@ -650,7 +619,7 @@ export function RouteStudio({ editing, onSaved, onCancel, intro, cancelLabel = '
                 <Select value={lane.destination} aria-label="Preview to"
                   onChange={(event) => setLane({ ...lane, destination: event.target.value })}>
                   <option value="">Country</option>
-                  {COUNTRIES.map((country) => <option key={country} value={country}>{country}</option>)}
+                  {COUNTRY_CHOICES.map((country) => <option key={country} value={country}>{country}</option>)}
                 </Select>
               </label>
             </div>
@@ -948,7 +917,7 @@ function StepNode({ step, index, zone, open, onToggle, problems, canUp, canDown,
           <label className="rsfield">
             <span>Step name</span>
             <input value={step.name} placeholder="What happens here"
-              aria-label={`Step ${index + 1} name`} disabled={isDelivered} autoFocus={!step.name}
+              aria-label={`Step ${index + 1} name`} disabled={isDelivered} autoFocus={HAS_KEYBOARD && (!step.name)}
               onChange={(event) => onChange({ name: event.target.value })} />
           </label>
           <PlaceTags onAdd={(tag) => onChange({ name: `${step.name.trimEnd()} ${tag}`.trim() })} what="name" />
@@ -1121,12 +1090,32 @@ function PlaceTags({ what, onAdd }: { what: 'name' | 'button'; onAdd: (tag: stri
   );
 }
 
-/** A route's three parts as one bar - before the lot, in it, after it - sized by their steps. */
-function PartsBar({ steps }: { steps: RouteStep[] }) {
-  const parts = routeParts({ steps });
+/**
+ * A route as the Studio lays it out: Delivered ensured, every button on the
+ * step it really moves, and the two lines drawn. The sample cards count from
+ * this too, so "2 before, 3 in, 2 after" on a card is what opens.
+ */
+function laidOut(from: readonly RouteStep[]) {
+  const withDelivered = ensureDelivered(from.map(tagStepPlaces));
+  const withSides = withDelivered.map((step, index) => ({ ...step, position: index, side: sideOf(step, index) }));
+  const { steps: given, changes } = assignButtons(withSides);
+  const join = joinIndexOf({ steps: given });
+  const dispatched = given.findIndex((step) => step.trigger === 'dispatched');
+  const leave = Math.max(join, Math.min(leaveIndexOf({ steps: given }), dispatched >= 0 ? dispatched : given.length));
+  return { given, changes, join, leave };
+}
+
+/** A route's three parts as one bar - before the lot, in it, after it - sized by their steps, as the Studio opens it. */
+function PartsBar({ steps: raw }: { steps: RouteStep[] }) {
+  const { given: steps, join, leave } = laidOut(raw);
+  const lot = join >= steps.length ? 0 : leave - join;
+  const parts = lot === 0 ? { before: steps.length, lot: 0, after: 0 } : { before: join, lot, after: steps.length - leave };
   const total = Math.max(1, steps.length);
+  const line = lot === 0
+    ? `${steps.length} ${steps.length === 1 ? 'step' : 'steps'}, never joins a lot`
+    : `${parts.before} before the lot · ${parts.lot} in the lot · ${parts.after} after`;
   return (
-    <span className="rsnew__bar" role="img" aria-label={routePartsLine({ steps })} title={routePartsLine({ steps })}>
+    <span className="rsnew__bar" role="img" aria-label={line} title={line}>
       {parts.before > 0 && <span className="rsnew__seg rsnew__seg--pre" style={{ flexGrow: parts.before / total }} />}
       {parts.lot > 0 && <span className="rsnew__seg rsnew__seg--lot" style={{ flexGrow: parts.lot / total }} />}
       {parts.after > 0 && <span className="rsnew__seg rsnew__seg--post" style={{ flexGrow: parts.after / total }} />}

@@ -1,9 +1,6 @@
 /* Moved from styles.css: rules only this chunk's code can match. */
 .trk__now { display: grid; gap: 2px; min-width: 0; }
-.stepact__who.is-supplier { background: var(--aqua-soft); color: var(--aqua); }
-.stepact__who.is-handler { background: var(--lime-soft); color: var(--lime); }
 
-.stepact__who.is-forwarder { background: var(--blue-soft); color: var(--blue-text); }
 
 /*
  * Styles only components/OrderTrack.tsx and what it brings in can draw, loaded with that
@@ -38,5 +35,3 @@
   display: flex; justify-content: space-between; gap: 10px; margin: 0;
   font-size: var(--t-xs); color: var(--text-dim);
 }
-.stepact__wait { font-size: var(--t-xs); color: var(--text-dim); }
-.stepact__who { font-size: var(--t-2xs); padding: 2px var(--s2); border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-dim); }

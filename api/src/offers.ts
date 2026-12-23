@@ -3,10 +3,12 @@ import type { LinePricing, OfferLine, ListingOffer } from '../../shared/offers.j
 import type { Listing, Order } from '../../shared/models.js';
 import { inLot } from '../../shared/fulfilment.js';
 import { isStopped } from '../../shared/orders.js';
-import { orderMoney, rupees } from '../../shared/payments.js';
+import { inRound } from '../../shared/preorder.js';
+import { hasAdvance, orderMoney, rupees } from '../../shared/payments.js';
 import { orderTotalMinor } from '../../shared/service-stores.js';
 import type { getRepository } from './data/index.js';
 import { notify, orderNames } from './functions/notify.js';
+import { choiceLink, choiceMessage, isOfferChoice, offerSettledMinor, orderMessage, syncOfferChoice } from './offer-refund.js';
 
 type Repo = Awaited<ReturnType<typeof getRepository>>;
 
@@ -16,18 +18,21 @@ type Repo = Awaited<ReturnType<typeof getRepository>>;
  * Lots are often decided after the sale, so the commonest reason is the shop
  * filing items into one lot - and the price follows the moment it does.
  */
-export type RepriceCause = 'ordered' | 'lot' | 'cancelled' | 'placed';
+export type RepriceCause = 'ordered' | 'lot' | 'cancelled' | 'placed' | 'tier' | 'filled';
 
 const CAUSE_WORDS: Record<RepriceCause, string> = {
   ordered: 'because of what is in your basket',
   placed: 'because of what is in your basket',
   lot: 'because the shop put your items in a lot together',
   cancelled: 'because an item was cancelled or called off',
+  tier: 'because the pre-order reached a new price step as more spots were booked',
+  filled: 'because the pre-order filled and is going ahead',
 };
 
 /** The ways an order can be priced before anybody pays: what the listing says now. */
 export function snapshotFromListing(order: Order, listing: Listing): void {
   order.shipPerItemMinor = Math.max(0, listing.shippingMinor ?? 0);
+  order.shipBands = listing.shippingBands?.length ? [...listing.shippingBands] : null;
   order.offerRules = (listing.offers ?? []).map((offer) => ({ ...offer }));
 }
 
@@ -42,15 +47,21 @@ export async function lockTimedOffers(repository: Repo, order: Order, listing: L
   const timed = (listing.offers ?? []).filter((offer) => ['early_bird', 'first_order', 'repeat_buyer'].includes(offer.kind));
   if (timed.length === 0) return;
   const before = (await repository.listOrdersForListing(listing.id))
-    .filter((other) => other.id !== order.id && !isStopped(other.status) && other.placedAt !== null).length;
-  const repeat = (await repository.listOrdersForBuyer(order.buyerId))
-    .some((other) => other.sellerId === order.sellerId && other.id !== order.id && other.trustCountedAt && !isStopped(other.status));
+    // A reopened pre-order's early birds are this run's first, not the listing's.
+    .filter((other) => other.id !== order.id && !isStopped(other.status) && other.placedAt !== null
+      && inRound(listing.preOrder, other.placedAt ?? other.createdAt)).length;
+  const theirs = (await repository.listOrdersForBuyer(order.buyerId))
+    .filter((other) => other.sellerId === order.sellerId && other.id !== order.id && !isStopped(other.status));
+  const repeat = theirs.some((other) => other.trustCountedAt);
+  // A first order is one nothing came before: any order already placed with
+  // the shop - a pre-order still waiting included - means this is not it.
+  const ordered = theirs.some((other) => other.placedAt !== null);
   order.lockedOfferIds = timed
-    .filter((offer) => offer.kind === 'early_bird' ? earlyBirdOpen(offer, before) : offer.kind === 'repeat_buyer' ? repeat : !repeat)
+    .filter((offer) => offer.kind === 'early_bird' ? earlyBirdOpen(offer, before) : offer.kind === 'repeat_buyer' ? repeat : !ordered)
     .map((offer) => offer.id);
 }
 
-function lineOf(order: Order, listing: Listing | null, groupFilled: boolean): OfferLine {
+function lineOf(order: Order, listing: Listing | null, groupFilled: boolean, groupBooked = 0): OfferLine {
   const placed = order.placedAt !== null;
   // A placed order keeps the offers it was bought under; a checkout follows the item.
   const all: readonly ListingOffer[] = placed ? (order.offerRules ?? []) : (listing?.offers ?? order.offerRules ?? []);
@@ -63,11 +74,15 @@ function lineOf(order: Order, listing: Listing | null, groupFilled: boolean): Of
     listingId: order.listingId,
     lotId: inLot(order) ? order.lotId : null,
     quantity: order.quantity,
+    // Several items picked from one photo are one line; they count as what they are.
+    items: order.pieces?.length ? order.pieces.length * order.quantity : order.quantity,
     unitPriceMinor: order.unitPriceMinor,
     shippingPerItemMinor: shipping,
+    shippingBands: placed ? order.shipBands ?? null : listing ? listing.shippingBands ?? null : order.shipBands ?? null,
     offers: rules,
     lockedOfferIds: order.lockedOfferIds,
     groupFilled,
+    groupBooked,
     paidInFull: order.paidInFull === true,
     active: !isStopped(order.status),
   };
@@ -93,7 +108,16 @@ export async function priceBuyerBasket(
   const lines = orders.map((order) => {
     const listing = listings.get(order.listingId) ?? null;
     const filled = Boolean(listing?.preOrder?.filledAt || listing?.preOrder?.proceededShortAt);
-    return lineOf(order, listing, filled);
+    const line = lineOf(order, listing, filled, listing?.preOrder?.filledCount ?? 0);
+    // A checkout's first-order offer was settled when it opened. Another order
+    // placed since then makes it no longer the first, so it loses it; once
+    // placed, what it was bought under is kept.
+    if (order.placedAt === null && line.lockedOfferIds?.length
+      && mine.some((other) => other.id !== order.id && other.placedAt !== null && !isStopped(other.status))) {
+      const firsts = new Set(line.offers.filter((offer) => offer.kind === 'first_order').map((offer) => offer.id));
+      line.lockedOfferIds = line.lockedOfferIds.filter((offerId) => !firsts.has(offerId));
+    }
+    return line;
   });
   return { orders, pricing: priceBasket(lines, { repeatBuyer }) };
 }
@@ -141,20 +165,30 @@ export async function repriceBasket(
     const after = orderTotalMinor(order);
     // Money already paid: say what is owed back or owed on top, and keep the
     // payment status honest for orders settled outside Figmark.
+    // What an offer already gave back - a refund the buyer chose, or store
+    // credit they took instead - is no longer theirs to claim on this order.
     const money = orderMoney(order);
+    const kept = money.paidMinor - offerSettledMinor(order);
     if (money.paidMinor > 0) {
-      order.offerRefundDueMinor = Math.max(0, money.paidMinor - after);
-      order.offerBalanceDueMinor = Math.max(0, after - money.paidMinor);
+      order.offerRefundDueMinor = Math.max(0, kept - after);
+      order.offerBalanceDueMinor = Math.max(0, after - kept);
       if (order.hold.state === 'none') {
-        if (order.paymentStatus === 'paid' && money.paidMinor < after) order.paymentStatus = 'partially_paid';
-        else if (order.paymentStatus === 'partially_paid' && money.paidMinor >= after) order.paymentStatus = 'paid';
+        if (order.paymentStatus === 'paid' && kept < after) order.paymentStatus = 'partially_paid';
+        else if (order.paymentStatus === 'partially_paid' && kept >= after) order.paymentStatus = 'paid';
       }
     } else {
       order.offerRefundDueMinor = 0;
       order.offerBalanceDueMinor = 0;
     }
+    // Owed back: the buyer chooses a refund or the shop's store credit.
+    const choice = syncOfferChoice(order, order.updatedAt);
     await repository.updateOrder(order);
     changed.push(order);
+
+    const open = (order.credits ?? []).find(isOfferChoice);
+    if (!options.quiet && open && (choice === 'opened' || choice === 'changed')) {
+      await orderMessage(repository, order, 'seller', choiceMessage(order, open), choiceLink(order));
+    }
 
     if (!options.quiet && !unplaced && after !== before) {
       await tellBoth(repository, order, before, after, next, cause, options.actorId);
@@ -180,7 +214,7 @@ async function tellBoth(
       ? `Good news: ${order.itemName} from ${names.shop} is ${diff} cheaper`
       : `The price of ${order.itemName} from ${names.shop} went up by ${diff}`,
     body: down
-      ? `Now ${rupees(after)}, ${why}: ${describe(pricing)}.${owed > 0 ? ` ${names.shop} will send back the ${rupees(owed)} you already paid.` : ''}`
+      ? `Now ${rupees(after)}, ${why}: ${describe(pricing)}.${owed > 0 ? ` ${rupees(owed)} you already paid is yours back: choose a refund or store credit.` : ''}`
       : `Now ${rupees(after)}, ${why}. The offer it was under no longer applies.${topUp > 0 ? ` ${rupees(topUp)} is now due.` : ''}`,
     link,
   }, { except: actorId });
@@ -190,9 +224,9 @@ async function tellBoth(
       ? `${names.buyer}'s ${order.itemName} dropped by ${diff}`
       : `${names.buyer}'s ${order.itemName} went up by ${diff}`,
     body: down
-      ? `Now ${rupees(after)}, ${why}: ${describe(pricing)}.${owed > 0 ? ` Send back ${rupees(owed)}, which they paid already.` : ''}`
+      ? `Now ${rupees(after)}, ${why}: ${describe(pricing)}.${owed > 0 ? ` ${rupees(owed)} they paid is owed back: they choose a refund or store credit, and you can offer more credit.` : ''}`
       : `Now ${rupees(after)}, ${why}.${topUp > 0 ? ` They owe ${rupees(topUp)} more.` : ''}`,
-    link,
+    link: owed > 0 ? '/shop?tab=refunds' : link,
   }, { except: actorId });
 }
 
@@ -229,7 +263,7 @@ export async function cancellationImpact(
  * advance - the pay-in-full offer, read before the buyer chooses.
  */
 export async function prepaySavingMinor(repository: Repo, order: Order): Promise<number> {
-  if (!order.advancePercent || !(order.offerRules ?? []).some((offer) => offer.kind === 'prepay')) return 0;
+  if (!hasAdvance(order) || !(order.offerRules ?? []).some((offer) => offer.kind === 'prepay')) return 0;
   const current = await priceBuyerBasket(repository, order.sellerId, order.buyerId, { include: [{ ...order, paidInFull: false }] });
   const full = await priceBuyerBasket(repository, order.sellerId, order.buyerId, { include: [{ ...order, paidInFull: true }] });
   const a = current.pricing.get(order.id);

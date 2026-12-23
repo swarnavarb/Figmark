@@ -171,6 +171,7 @@ function listingFor(sale: PowerSale, item: PowerSaleItem, index: number, showAt:
     quantityMode: item.quantityMode ?? 'fixed',
     expiresAt: item.expiresAt ?? null,
     advancePercent: item.advancePercent ?? null,
+    advanceFlatMinor: item.advanceFlatMinor ?? null,
     deliveryEta: item.deliveryEta ?? null,
     preOrder: null,
     lotId: item.lotId ?? null,

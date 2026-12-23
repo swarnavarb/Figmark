@@ -140,125 +140,211 @@ export function cleanLearn(input: unknown): { doc: Omit<LearnDoc, 'updatedAt' | 
 /* The guide that ships                                                       */
 /* -------------------------------------------------------------------------- */
 
+/*
+ * How it is written: short sentences, everyday words, one idea at a time, and
+ * button names exactly as they read on screen. Somebody reading English as a
+ * second language, on a phone, should never need to read a line twice.
+ *
+ * Links elsewhere in the app open some of these sections by id (`buying`,
+ * `protection` and `safety` under `buy`, and the `sell` tab - see Trust.tsx),
+ * so rename those only together with the links.
+ */
+
 const step = (title: string, body: string, image: string | null = null, caption = ''): LearnStep => ({ title, body, image, caption });
+
+const START: LearnTab = {
+  id: 'start',
+  title: 'Start',
+  icon: '👋',
+  hidden: false,
+  intro: 'New here? Read this page first. It takes about three minutes.',
+  sections: [
+    {
+      id: 'what-is-figmark',
+      title: 'What is Figmark?',
+      body: 'Figmark is a marketplace for collectors in India. People buy and sell figures, model kits, trading cards, sneakers and more.\n\n- **Shops sell the items.** Figmark is the place where you meet. It does not own the items.\n- **Some items are in India now.** Others come from abroad, and you can follow them on the way.\n- **One account does everything.** You can buy, sell and chat from the same account.\n\nLooking around is free. You do not need an account for that.',
+      steps: [],
+    },
+    {
+      id: 'find-your-way',
+      title: 'Find your way around',
+      body: 'The bar at the bottom of the screen has five buttons:\n\n- **Shop**: everything for sale.\n- **Discover**: new and popular things, when you do not know what you want.\n- **Create (+)**: post something, or list an item for sale.\n- **Sell**: your own shop.\n- **Social**: posts, forums and messages.\n\nAt the top you can search, open your cart and see your notifications.',
+      steps: [
+        step('Open your account menu', 'Tap your picture at the top right. Here you find **Purchases**, **Wallet**, **Saves**, **Collection**, **Quests**, **Services**, **Messages**, **Disputes** and **Settings**.', '/learn/start-menu.jpg', 'Your account menu.'),
+      ],
+    },
+    {
+      id: 'get-ready',
+      title: 'Get ready to buy',
+      body: 'You must be 18 or older. To buy, you need to confirm your email and your WhatsApp number. It takes about two minutes.',
+      steps: [
+        step('Make an account', 'Tap **Log in** and create an account with your name, WhatsApp number, email and a password.'),
+        step('Confirm your email', 'Open the [Verification page](/verify). We email you a 6-digit code. Type it in.', '/learn/start-verify.jpg', 'The three checks. Buyers need only the first two.'),
+        step('Confirm your WhatsApp number', 'Tap the button and send us the message that opens in WhatsApp. That shows the number is yours.'),
+        step('Add your address', 'Open [Shipping details](/shipping) and add where parcels should go. You can save up to five addresses.'),
+        step('Want to sell too?', 'Then also verify your Aadhaar. See the [Sell guide](/learn?tab=sell).'),
+      ],
+    },
+    {
+      id: 'words',
+      title: 'Words you will see',
+      body: '- **In hand**: the seller has the item now and can send it.\n- **Import**: the item is coming from another country, so it takes longer.\n- **Pre-order**: you book now. The seller orders the item later, when enough people have booked.\n- **Lot**: one big shipment with many orders inside.\n- **Forwarder**: a company that brings shipments from abroad to India.\n- **Advance**: a part of the price that you pay first. You pay the rest later.\n- **Balance**: the money you still have to pay.\n- **Store credit**: money you can spend only at one shop.\n- **UTR**: the reference number your bank or UPI app gives a payment.\n- **AWB**: the courier\'s tracking number.\n- **Drop**: items that go on sale at a set time.',
+      steps: [],
+    },
+    {
+      id: 'conditions',
+      title: 'What the condition labels mean',
+      body: '- **MISB**: new and still sealed by the factory.\n- **MIB**: like new, in its box.\n- **BIB**: opened, but back in its box.\n- **LOOSE**: no box.\n\nNot sure? Ask the seller for more photos before you buy.',
+      steps: [],
+    },
+  ],
+};
 
 const BUY: LearnTab = {
   id: 'buy',
   title: 'Buy',
   icon: '🛍️',
   hidden: false,
-  intro:
-    'Everything about finding something you want and getting it home: browsing, pre-orders, paying safely, tracking, and what to do if something goes wrong. Work through it top to bottom the first time, or jump to a section.',
+  intro: 'How to find an item, check the seller and pay.',
   sections: [
     {
       id: 'at-a-glance',
-      title: 'The Buy tab at a glance',
-      body: 'The Buy tab is the whole catalogue in one place - figures, kits, cards, sneakers, electronics and more, from every shop on Figmark. There are two designs: **Quest**, with rarity labels and daily rewards, and **Classic**, a plain grid. Both show exactly the same items.',
+      title: 'Find something you like',
+      body: '',
       steps: [
-        step('Open Buy', 'Tap **Buy** in the bar at the bottom of the screen. It is also where the app opens.', '/learn/buy-feed.jpg', 'The Buy tab in the Quest design.'),
-        step('Pick a design', 'Use the **Quest | Classic** switch at the top. Your choice is remembered on this device, and switching never loses your search or filters.'),
-        step('Search', 'Type in the search bar at the very top - a name, a series, a brand. Extra words narrow the results.'),
-        step('Choose a zone', 'Tap a round badge - **Everything**, **Figures**, **Model kits**, **Cards**, **Sneakers** and more - to see only that kind of thing.', '/learn/buy-filters.jpg', 'Zones, how it is sold, rarity and the filters.'),
-        step('Filter', 'The first row of chips is **how it is sold**: All, Pre-orders, Mixed lots or In hand. Below that you can sort (newest, price) and filter by price, condition and type. Tap **Clear** to start again.'),
+        step('Open Shop', 'Tap **Shop** at the bottom of the screen.', '/learn/buy-feed.jpg', 'The Shop page.'),
+        step('Search', 'Tap the search icon at the top. Type a name, a series or a brand.'),
+        step('Pick a type', 'Tap a picture like **Figures**, **Model kits** or **Cards** to see only those.', '/learn/buy-filters.jpg', 'Pick a type, then choose Pre-orders or In hand.'),
+        step('Make the list shorter', 'Tap **In hand** or **Pre-orders**. Tap **Filters** for more choices, and **Newest** to change the order.'),
+        step('Save it for later', 'Tap the heart on an item. You find it again under **Saves** in your account menu. We tell you if the price drops.'),
       ],
     },
     {
       id: 'reading-a-card',
-      title: 'Reading a listing card',
-      body: 'Each card tells you enough to decide whether to tap it:\n\n- **Rarity ribbon** at the top: Legendary, Epic or New (see the next section).\n- **Condition stamp** at the bottom left: MISB (mint in sealed box), MIB (mint in box), BIB (box in box, opened), LOOSE, and so on.\n- **Chest** at the top right: saves the item to your wishlist.\n- **Price**, and a struck-through old price when it has dropped.\n- **In hand** (ships from the seller now) or **Import** (comes in a shipment), the category, and how many are left.\n- **LV bar** on a pre-order: how many places are taken out of how many are needed.\n- **Countdown** when the seller set an end time - it turns red in the last day.\n- **Crest** next to the shop name: bronze, silver or gold for the shop\'s trust score.',
+      title: 'What an item card tells you',
+      body: '- **The label on the photo**: the condition, like MISB or Loose.\n- **The price.** If an old price is crossed out, it costs less now.\n- **In hand or Import**: here now, or coming from abroad.\n- **How many are left.**\n- **LV bar**: on a pre-order, how many places are booked. "2/10" means 2 of 10.\n- **A clock**: the time left to buy.\n- **The shop\'s name** at the bottom. A blue tick means its identity was checked.',
       steps: [
-        step('Look closer', 'Tap anywhere on a card to open the full listing with photos, description, the seller and questions from other buyers.', '/learn/buy-cards.jpg', 'Legendary, Epic and plain cards side by side.'),
+        step('See more', 'Tap the card to see all photos, the description and the seller.', '/learn/buy-cards.jpg', 'Item cards on the Shop page.'),
       ],
     },
     {
       id: 'rarity',
       title: 'Legendary, Epic and New',
-      body: 'Rarity is worked out from real demand - sales, saves, views and how full a pre-order is. Sellers cannot choose it, and it changes as things sell.\n\n- **Legendary**: selling hard or heavily saved, a pre-order that is 90% full, or a timed item in its last six hours that people want.\n- **Epic**: strong demand, a pre-order past 60%, or real interest with under three days left.\n- **New**: listed, or back in stock, in the last three days.\n\n**Timers matter.** The closer an item is to its end time, the more the same interest counts, so a timed drop climbs from plain to Epic to Legendary as it runs out. Items ending soonest are also collected in the **Ending soon** row. Use the Legendary, Epic and New chips to see only those.',
+      body: 'These labels show how many people want an item. Sellers cannot choose them.\n\n- **Legendary**: very many people want it, or it is almost gone.\n- **Epic**: many people want it.\n- **New**: listed or back in stock in the last three days.\n\nA label can change from day to day. It does not tell you about quality.',
       steps: [],
     },
     {
-      id: 'save-and-loot',
-      title: 'Saving, and the daily Loot',
-      body: 'Two small habits that pay off.',
-      steps: [
-        step('Save with the heart', 'Tap the heart on any card or **Save** on a listing. Saved items are easy to find again, sellers see the interest, and each save earns a little XP.'),
-        step('Reveal the Loot of the day', 'At the top of the Buy tab is a face-down tile. Tap **Reveal now** once a day: it turns over to show one of the rarest items in the catalogue, and pays a little XP.', '/learn/buy-reveal.jpg', 'The daily reveal. The same pick for everybody all day.'),
-        step('Do today\'s quests', 'Under the Loot is a short list of today\'s quests - check in, reveal, and two more that change daily. Finished ones can be claimed for XP. See **Quests, XP and levels** below.'),
-      ],
+      id: 'check-the-seller',
+      title: 'Check the seller first',
+      body: 'Scroll down on the item page to see the seller. Look at:\n\n- **Trust**: a score out of 100, from buyer reviews.\n- **On time**: how often orders came by the promised day.\n- **Repeat buyers**: how many people bought there again.\n- **Verification**: whether the seller\'s identity was checked.\n\nTap the shop\'s name to read its reviews. If something is not clear, tap **Ask a question**. Everyone can see the answer.',
+      steps: [],
     },
     {
       id: 'buying',
-      title: 'Buying an item, step by step',
-      body: 'Nothing is charged until you choose how to pay, and you always see the total first.',
+      title: 'Buy an item, step by step',
+      body: 'Tapping Buy does not take any money. You always see the total first.',
       steps: [
-        step('Open the listing', 'Check the photos, the condition, how many are left, whether it is **In hand** or an **Import**, and any end time. Read the questions other buyers asked.', '/learn/buy-listing.jpg', 'A listing, with the Buy button and the seller\'s record.'),
-        step('Check the seller', 'The seller card shows their trust score, their on-time rate (orders that arrived within the days the listing promised), repeat buyers and followers. Tap their name to see reviews from earlier buyers.'),
-        step('Tap Buy now', 'On a pre-order the button says **Book a place** instead. This opens checkout - it does not charge you.'),
-        step('Full or advance', 'If the seller accepts an advance you can pay a percentage now and the rest later from **My Purchases**, with the same payment method.'),
-        step('Choose how to pay', '- **Buy directly from the seller**: you pay them yourself (UPI, bank transfer - whatever they list). Nothing is held, so anything that goes wrong is between the two of you.\n- **Add Buyer Protection**: the payment is held by an approved Buyer Protection agent until you confirm the item arrived, and settled by Figmark if you disagree. A small fee is added.\n- **Book**: reserve it now and pay the moment the seller confirms it is available. Booking is not payment.', '/learn/buy-checkout.jpg', 'The three ways to pay, with the total for each.'),
-        step('Pay and show it went through', 'Pay using the details shown, then enter the payment reference and, if you like, a screenshot of the confirmation. The seller confirms the money arrived before the order moves on.'),
-        step('Done', 'Your order is in **My Purchases** (profile menu). You will get a notification at every step.'),
+        step('Tap Buy now', 'Check the photos, condition, price and delivery time. Then tap **Buy now**. Want to keep looking? Add it to your cart.', '/learn/buy-listing.jpg', 'The Buy button and the delivery time.'),
+        step('Check your address', 'Make sure the address is right. You can change it until the item is sent.'),
+        step('Full price or advance', 'Some sellers let you pay a part now and the rest later. If so, you see **Pay advance** here.'),
+        step('Choose how to buy', 'Tap **Buy directly** to pay the seller yourself. Buyer Protection is coming later, so you cannot pay with it yet.', '/learn/buy-checkout.jpg', 'The total is shown on each button.'),
+        step('Send the money', 'You see the seller\'s UPI or bank details. Pay in your own UPI or bank app, and write the order number in the payment note. The item is kept for you for 8 minutes.', '/learn/buy-pay.jpg', 'Who to pay, how much, and the order number.'),
+        step('Tell the seller you paid', 'Come back to Figmark and tick **I have sent the payment**. Add a screenshot of the payment. Then slide the button to tell the seller.'),
+        step('Wait for the seller', 'The seller checks their account and confirms the money came. You get a notification. Your order is now in [My Purchases](/purchases).'),
       ],
+    },
+    {
+      id: 'protection',
+      title: 'Direct payment and Buyer Protection',
+      body: '**Buy directly** (works now)\n\n- You pay the seller yourself.\n- Figmark does not hold the money and **cannot make the seller give it back**.\n- So check the seller well before you pay.\n\n**Buyer Protection** (coming soon)\n\n- Figmark will keep your money until you say the item came.\n- If something goes wrong, the money can come back to you.\n- There is a small fee. You see it before you pay.\n- You can see the price at checkout, but you cannot pay this way yet.',
+      steps: [],
     },
     {
       id: 'pre-orders',
       title: 'Pre-orders',
-      body: 'A pre-order is how a shop buys together with its buyers: the seller only orders the item from abroad once enough people want it. That is how rare imports become affordable.',
+      body: 'In a pre-order, many buyers join together. The seller orders the item from abroad when enough people have booked.',
       steps: [
-        step('Read the bar', 'The LV bar and the pre-order panel on the listing show how many places are taken out of the goal, who is in, and when it closes.', '/learn/buy-preorder.jpg', 'A pre-order panel with its fill bar and the people in it.'),
-        step('Book or pledge', '**Book a place** pays (or books) a unit now. **+ I\'m in** is a free pledge: you are counted, and only asked to pay - within a day - once the pre-order fills.'),
-        step('Bring people in', 'Tap **Bring someone in** to copy a link. The fuller it gets, the sooner it goes ahead.'),
-        step('When it fills', 'The seller places the order, pledges are called in for payment, and you can follow the shipment in My Purchases.'),
-        step('If it closes short', 'Nothing is lost: bookings are refunded in full and pledges were never charged.'),
-      ],
-    },
-    {
-      id: 'tracking',
-      title: 'After you buy: tracking and receiving',
-      body: 'Every order has its own page with a timeline from the seller, through any warehouse and forwarder, to your door.',
-      steps: [
-        step('Open My Purchases', 'Profile icon → **My Purchases**. Orders are grouped by shop, with what you owe and what to do next.', '/learn/buy-purchases.jpg', 'My Purchases, grouped by shop.'),
-        step('Follow the timeline', 'Open an order to see each stage as it happens, the tracking number once it ships, and any notes from the seller. An imported item travels in a lot; once the lot lands it is unpacked and your item is sent to you on its own, with its own dispatch and delivery.', '/learn/buy-tracking.jpg', 'An order\'s tracking timeline.'),
-        step('Pay the balance', 'If you paid an advance, pay the rest from the order or from My Purchases when the seller asks for it.'),
-        step('Confirm it arrived', 'When the parcel is in your hands, confirm it on the order - the same step however you paid. Paid directly, tap **I received it**: the money is already with the seller, so this just closes the delivery. With buyer protection the button reads **Yes, it arrived - release the payment**, because confirming is what releases the held money; if you do nothing and raise no dispute, it releases on its own 10 days after your item is dispatched (the order page shows the date).'),
-      ],
-    },
-    {
-      id: 'reviews-disputes',
-      title: 'Reviews, refunds and disputes',
-      body: 'Reviews are two-sided: you rate the seller, the seller rates you, and each shows the moment it is posted, with no waiting on the other side. You can edit your own rating and words later. Your rating as a buyer shows on your profile, so paying on time and being easy to deal with matters.',
-      steps: [
-        step('Review the seller', 'After the order completes, the order page asks for a rating and a few words. Mention how the item compared with the listing, the packing and the speed.'),
-        step('Refunds', 'If an order is cancelled after you paid, the seller refunds you and asks for your refund details once. Keep them current in **My wallet** → details.'),
-        step('Open a dispute', 'If something is wrong - not as described, damaged, never arrived - open a dispute from the order before the protection window closes. Explain what happened and attach photos.'),
-        step('Dispute a review or comment', 'Every review and comment has a **Dispute** button: tell Figmark if it is untrue, abusive or not about a real trade, and an operator decides whether it stays. On your own review or comment the same button reads **Ask to validate** - an operator checks it, and if it holds up it shows a ✓ Validated mark.'),
-        step('Settle it', 'The seller can reply and either side can offer a refund amount the other accepts in one tap. If you cannot agree, escalate it and Figmark decides.'),
-      ],
-    },
-    {
-      id: 'collection',
-      title: 'Your collection',
-      body: 'Things delivered to you can go on your profile as cards - a shelf of everything you have collected through Figmark.',
-      steps: [
-        step('Add a delivered item', 'Profile → **Collection** tab. Delivered orders wait under **Ready to add**; tap **Add**.', '/learn/buy-collection.jpg', 'A collection with cards on shelves.'),
-        step('Name it', 'Type a name under the picture. Long names are shortened with "…" so every card stays the same size.'),
-        step('Group into shelves', 'Tap **+ Shelves** to make shelves (by series, shop, year - anything), then move a card with the ⋯ menu under it.'),
-        step('Show it off', 'Tap a card to see all its photos full screen - swipe between them - with the name and the day it was delivered.'),
-      ],
-    },
-    {
-      id: 'quests',
-      title: 'Quests, XP and levels',
-      body: 'Figmark rewards being a good member of the market. You earn XP for orders, received items, reviews, pre-orders, saves, check-ins and quests; low ratings from sellers and lost disputes take XP away. XP raises your level, your level reads as a rank (Newcomer, Rising Collector, Trusted Collector, Elite Collector and up to Icon), and honours (Bronze, Silver, Gold, Platinum, Diamond) show on your profile.\n\n- **Start** holds one-time Getting started steps; **daily** quests change every day, **weekly** every Monday, **monthly** on the 1st.\n- **Milestones** repeat with bigger goals: 1 order, then 5, 10, 25...\n- **Hobby leaderboards**: join up to three - a category or any hobby - and compete each month. The top three go into the Hall of Fame.\n- Everything is on the [Quests page](/quests), including exactly where your XP came from.',
-      steps: [
-        step('Open Quests', 'Tap the level chip at the top of the Buy tab, or profile icon → **Quests & rewards**.', '/learn/buy-quests.jpg', 'Your level, streak, packs and quests.'),
+        step('Look at the numbers', '"2 of 20 booked" means 18 more people are needed. You also see when booking closes and when the item should come.', '/learn/buy-preorder.jpg', 'How many places are booked.'),
+        step('Buy a spot', 'Tap **Buy 1 spot** and pay like any other order. Your spot counts when the seller has your payment.'),
+        step('If it is full', 'Tap **Join the waitlist** if you see it. It is free. If the seller accepts you, pay before the date shown, or the next person gets the spot.'),
+        step('If not enough people book', 'The seller may cancel and return your money in full, or go ahead anyway. The item page tells you which.'),
+        step('If the date moves', 'We tell you the new date. If the seller allows it, you can tap **I\'d like a refund instead** on your order.'),
       ],
     },
     {
       id: 'safety',
-      title: 'Tips for buying safely',
-      body: '- Prefer **buyer protection** for expensive items or sellers you do not know.\n- Check the seller\'s reviews and on-time rate before paying.\n- Keep every payment reference and screenshot - add them at checkout.\n- Ask questions on the listing before you buy; the answers stay public.\n- Never pay outside the payment details shown for the order.\n- Confirm delivery only once the item is actually in your hands.',
+      title: 'Buy safely',
+      body: '- Read the reviews and look at the **On time** number before you pay.\n- Is this your first time with a seller? Start with something cheap.\n- Pay only to the details shown on your order page. If someone sends you other details in a chat, do not use them.\n- Write the order number in the payment note, and keep the screenshot.\n- Never share an OTP, PIN or password. Nobody at Figmark will ask for them.\n- Is the price too good to be true? Ask for more photos first.\n- Film yourself opening the parcel. It helps if something is broken or missing.',
       steps: [],
+    },
+  ],
+};
+
+const ORDERS: LearnTab = {
+  id: 'orders',
+  title: 'My orders',
+  icon: '🚚',
+  hidden: false,
+  intro: 'What happens after you pay: tracking, delivery, refunds and reviews.',
+  sections: [
+    {
+      id: 'tracking',
+      title: 'Where is my order?',
+      body: '',
+      steps: [
+        step('Open My Purchases', 'Tap your picture, then **Purchases**. You see every order and what happens next.', '/learn/buy-purchases.jpg', 'My Purchases.'),
+        step('Tap an order', 'The **Tracking** part shows each step with its date. A green tick means the step is done.', '/learn/buy-tracking.jpg', 'Every step of an order from abroad.'),
+        step('Know what is normal', 'Items from abroad can take weeks. They travel with other orders first. Then your parcel is sent to you on its own.'),
+        step('Is it late?', 'Message the shop from its page and ask for a new date.'),
+      ],
+    },
+    {
+      id: 'balance',
+      title: 'Pay the rest',
+      body: 'Did you pay an advance? Then you still have a balance. Open the order in [My Purchases](/purchases) and pay the rest when the seller asks for it. You use the same way of paying as the first time.',
+      steps: [],
+    },
+    {
+      id: 'received',
+      title: 'When your parcel comes',
+      body: '',
+      steps: [
+        step('Open it and check', 'Film or photograph the parcel while you open it. Compare the item with the listing.'),
+        step('Tap "I received it"', 'Do this only when the item is in your hands. It closes the order. If you do nothing, the order closes by itself after some days.'),
+        step('Something is wrong?', 'Do not tap it yet. Message the seller first. If that does not help, see [Problems](/learn?tab=help).'),
+      ],
+    },
+    {
+      id: 'cancel-refund',
+      title: 'Cancel an order or get a refund',
+      body: '**Only the seller can cancel an order.** You cannot cancel it yourself after you place it. If you changed your mind, message the seller soon and ask.\n\nIf the seller cancels after you paid, they must send your money back.',
+      steps: [
+        step('Add your refund details', 'Open your [Wallet](/wallet) and add your UPI or bank details under **Payment reversal details**.'),
+        step('Wait for the seller', 'The seller sends the money and adds the payment reference.'),
+        step('Say if it came', 'Check your bank or UPI app. Then answer on the order whether the money reached you. If it did not, you can raise a dispute.'),
+      ],
+    },
+    {
+      id: 'wallet',
+      title: 'Your Wallet',
+      body: 'Your [Wallet](/wallet) shows money that shops owe you or gave you.\n\n- **Store credit** can be used only at the shop that gave it. It comes off your next order there by itself.\n- **Loyalty cards** collect a stamp for each order. A full card gives you a reward.\n- **Refunds** shows money that is coming back to you.\n- **Affiliate earnings** shows what you earned by sharing items.',
+      steps: [],
+    },
+    {
+      id: 'reviews',
+      title: 'Write a review',
+      body: 'When an order is finished, you can review the seller. The seller can also review you.\n\n- Give stars and write a few words.\n- Say if the item matched the listing, how it was packed, and if it came on time.\n- Your review shows at once. You can edit it later.\n\nOnly people with a finished order can write one. That is why reviews here are real.',
+      steps: [],
+    },
+    {
+      id: 'collection',
+      title: 'Show your collection',
+      body: 'Your collection is a shelf on your profile with the things you bought here.',
+      steps: [
+        step('Add an item', 'Open **Collection** in your account menu. Items that came are under **Ready to add**. Tap **Add**.', '/learn/buy-collection.jpg', 'Items waiting to be added.'),
+        step('Make shelves', 'Tap **+ Shelves** to group items, for example by series.'),
+        step('Change it', 'Tap a card to move it to a shelf or choose its photo.'),
+      ],
     },
   ],
 };
@@ -268,12 +354,112 @@ const SELL: LearnTab = {
   title: 'Sell',
   icon: '📦',
   hidden: false,
-  intro: 'Opening a shop, listing items, running pre-orders and shipping lots. A full step-by-step guide is on its way; here is the short version.',
+  intro: 'How to open a shop, list your first item and send your first order.',
   sections: [
     {
       id: 'overview',
-      title: 'Selling on Figmark',
-      body: '- Any account can sell: tap **Sell** and set up your storefront.\n- List an item with photos, condition, price and quantity, and optionally an end time or an advance percentage.\n- Turn on **pre-order** to only buy stock once enough people commit.\n- Group imported items into **lots** and move them through the shipping steps; buyers see the tracking automatically.\n- Add your payment details so buyers can pay you directly.',
+      title: 'Selling in five steps',
+      body: 'Any account can sell. The sections below explain each step.',
+      steps: [
+        step('Verify yourself', 'Confirm your email, WhatsApp number and Aadhaar.'),
+        step('Set up your shop', 'Add a name, a photo and your UPI or bank details.'),
+        step('List an item', 'Add photos, a price and a delivery time.'),
+        step('Get an order', 'Check that the money is in your account, then confirm it.'),
+        step('Send it', 'Pack it well, send it and update the tracking.'),
+      ],
+    },
+    {
+      id: 'verify',
+      title: 'Verify your Aadhaar',
+      body: 'This shows buyers that you are a real person. Figmark keeps only your name, date of birth, gender and the last 4 digits. It never keeps your full Aadhaar number.',
+      steps: [
+        step('Use the right number', 'Your WhatsApp number must be the same mobile number that is linked to your Aadhaar. If it is different, this check will fail.'),
+        step('Scan the QR code', 'Open the [Verification page](/verify). Scan the big QR code on your Aadhaar letter, your e-Aadhaar PDF or the mAadhaar app.'),
+        step('It does not work?', 'At the bottom of the same page you can ask our team to check it by hand.'),
+      ],
+    },
+    {
+      id: 'set-up',
+      title: 'Set up your shop',
+      body: '',
+      steps: [
+        step('Open your shop', 'Tap **Sell** at the bottom of the screen.', '/learn/sell-shop.jpg', 'Your shop. Settings are next to the shop name.'),
+        step('Add a name and photos', 'Tap the settings icon next to your shop name. Under **Storefront**, add a name, a photo and a few lines about what you sell.'),
+        step('Add how you get paid', 'Scroll to **Getting paid** and add your UPI ID or bank account. **Without this, nobody can buy from you.** Send yourself ₹1 to test it.', '/learn/sell-storefront.jpg', 'Your payment details. Only a buyer who is paying you sees them.'),
+      ],
+    },
+    {
+      id: 'list-an-item',
+      title: 'List an item',
+      body: '',
+      steps: [
+        step('Tap List an item', 'It is at the top of your shop.'),
+        step('Add photos and a title', 'Add up to six photos: front, back, box and any damage. Write the title the way people search, like "Hot Toys Iron Man Mark 85 1/6".', '/learn/sell-form.jpg', 'Start with a photo and a title.'),
+        step('Say where the item is', '- **In hand**: you have it now.\n- **Importing**: it is on the way from abroad.\n- **Pre-order**: buyers book first and you order later.'),
+        step('Fill in the details', 'Add the category, condition, price, number of items, shipping charge and delivery time. Be honest about damage, and always say if it is a copy.'),
+        step('Publish', 'Your item is now in the Shop. To change it later, open it and tap **Edit, quantity or delete**.'),
+      ],
+    },
+    {
+      id: 'handle-an-order',
+      title: 'When you get an order',
+      body: '',
+      steps: [
+        step('Open Orders', 'Go to your shop and tap **Orders**. New orders are waiting there.', '/learn/sell-orders.jpg', 'The Orders tab.'),
+        step('Check the money', 'Look in your own bank or UPI app. **Do not trust a screenshot alone.** Confirm the payment only when you see the money.'),
+        step('Cannot send it?', 'Reject the order and give a reason. If the buyer paid, send the money back.'),
+        step('Pack it well', 'Use a strong box and bubble wrap. Take a photo of the item and of the closed parcel. The photos help you if there is a problem.'),
+        step('Send it', 'Add the courier and tracking number (AWB), then mark the order as dispatched. The buyer is told at once.'),
+        step('Ask for a review', 'When the parcel arrives, the buyer confirms it. Then ask them for a review.'),
+      ],
+    },
+    {
+      id: 'imports',
+      title: 'Imports, lots and routes',
+      body: 'Do you bring items from abroad? Then you can update many buyers with one tap.\n\n- A **lot** is one shipment. You put the orders in it.\n- A **route** is the list of steps the shipment goes through, like "Customs".',
+      steps: [
+        step('Make a route', 'Go to **Shipments**, then **Routes**. You can use the same route again and again.'),
+        step('Create a lot', 'Go to **Shipments**, then **Lots**. Tap **Create a new lot** and pick your route.', '/learn/sell-lots.jpg', 'Your lots.'),
+        step('Add the orders', 'Put every order from this shipment into the lot.'),
+        step('Tick each step', 'When the shipment moves, tick the step. Every buyer in the lot gets the update.'),
+      ],
+    },
+    {
+      id: 'run-a-pre-order',
+      title: 'Run a pre-order',
+      body: 'A pre-order helps you to buy only what people want.',
+      steps: [
+        step('List it as a pre-order', 'Choose **Pre-order** in the form. Set how many bookings you need and when booking closes.'),
+        step('Allow an advance', 'Buyers can pay a part now. More people join when the first payment is small.'),
+        step('Share it', 'Send it to your WhatsApp and Instagram groups. The more people see it, the faster it fills.'),
+        step('Order the items', 'When it is full, order from your supplier. Then add the orders to a lot.'),
+        step('If it does not fill', 'If you cancel, return all the money that buyers paid.'),
+      ],
+    },
+    {
+      id: 'refunds',
+      title: 'Give a refund',
+      body: 'Open **Orders**, then **Refunds**. You see everything you need to pay back. Send the money, then add the payment reference. The buyer tells you when it comes.\n\nDo this quickly. A slow refund can become a dispute and hurt your score.',
+      steps: [],
+    },
+    {
+      id: 'grow',
+      title: 'Get more buyers',
+      body: '- **Share**: tap Share on an item. You get a picture and a link for WhatsApp or Instagram.\n- **Post in your channel**: your followers see new items first.\n- **Offers**: give a discount for a few days.\n- **Polls and games**: ask what people want, or run a small competition.\n- **Spread the word**: your buyers bring new people, and you give them store credit.\n- **Shop coach**: tells you what to do next. It opens for 15 days with every 20 followers, and for good at 100.',
+      steps: [
+        step('Open Grow', 'Go to your shop and tap **Grow**. Tap the small **i** on any card to see what it does.', '/learn/sell-grow.jpg', 'Ways to bring buyers.'),
+      ],
+    },
+    {
+      id: 'fees',
+      title: 'Fees and Pro',
+      body: '**Fees.** Figmark takes a small fee on each sale. Listing is free. See your rates, what you owe and the last day to pay on the [Platform fees page](/fees).\n\n**Pro.** Pro is optional. It adds tools like live drops, loyalty cards, a profit calculator and better reports. You pay once and it does not renew by itself. See [Pro](/pro).',
+      steps: [],
+    },
+    {
+      id: 'pause',
+      title: 'Take a break, or get help',
+      body: '- **Going away?** Tap **Open** at the top of your shop. You can pause for up to 3 days, or close until you open it again.\n- **Need help?** In the shop settings, tap **Crew** to add people. You choose what each person can do.\n- **Listing many items?** Use **Quick fills** to save details you use often, or **Bulk listing** to add many items at once.',
       steps: [],
     },
   ],
@@ -284,12 +470,43 @@ const SERVICES: LearnTab = {
   title: 'Services',
   icon: '🧭',
   hidden: false,
-  intro: 'Forwarders, handlers, packers and Buyer Protection agents - the people who move things between countries and keep payments safe. A full guide is on its way.',
+  intro: 'People who can help you: forwarders bring parcels to India, and artists paint or repair figures.',
   sections: [
     {
       id: 'overview',
-      title: 'What Services are for',
-      body: '- **Forwarders** consolidate shipments abroad and send them on.\n- **Handlers** receive lots in India and get parcels to buyers.\n- **Buyer Protection agents** hold payments until the buyer has the item.\n- Browse them in the **Services** tab and see their routes, trust and reviews.',
+      title: 'What you can find here',
+      body: '- **Freight forwarders** take parcels from abroad, handle customs and bring them to India.\n- **Artists** repaint figures, make custom parts and repair broken pieces.\n\nEach one has a page with prices and reviews. Figmark checks them before they can open a page.',
+      steps: [
+        step('Open Services', 'Tap your picture, then **Services**. Tap **Explore** on the one you need.', '/learn/services-home.jpg', 'The Services page.'),
+      ],
+    },
+    {
+      id: 'use-a-forwarder',
+      title: 'Bring a parcel with a forwarder',
+      body: '',
+      steps: [
+        step('Pick a route', 'Choose where the parcel is and where it should go. You see each price per kg and how many days it takes.', '/learn/services-forwarders.jpg', 'Choose From and To, then compare.'),
+        step('Read the details', 'Check the lowest weight they charge for, what they cannot carry, and if customs is included.'),
+        step('Book', 'Some forwarders have fixed prices. Others send you a price first. Extra cover for damage or loss costs a little more.'),
+        step('Send the parcel', 'Send it to the warehouse address on their page. Add the courier and tracking number so they can find it.'),
+        step('Follow it and pay', 'You see each step on Figmark. If you pay on arrival, the bill comes after they weigh the parcel.'),
+      ],
+    },
+    {
+      id: 'use-an-artist',
+      title: 'Order work from an artist',
+      body: '',
+      steps: [
+        step('Look at their work', 'Open an artist\'s page to see finished pieces, prices and reviews. Some pieces are ready to buy now.'),
+        step('Tell them your idea', 'Tap **Start a commission chat**. Send photos, the size and your budget.'),
+        step('Pay from the chat', 'The artist sends a payment link with the price and time. Pay only when you agree with both.'),
+        step('Follow the work', 'You see each step until the piece comes to your door. Then you can write a review.'),
+      ],
+    },
+    {
+      id: 'offer-a-service',
+      title: 'Offer your own service',
+      body: 'Are you a forwarder or an artist? Open that page in **Services**, tap the three dots (⋯) and choose **Apply**. Our team looks at it before your page opens.\n\nSuppliers and people who hand out parcels in India do not apply here. A shop adds them to its lot. Your work then shows under **Sell**.',
       steps: [],
     },
   ],
@@ -300,15 +517,149 @@ const SOCIAL: LearnTab = {
   title: 'Social',
   icon: '💬',
   hidden: false,
-  intro: 'Forums, shop channels, messages and Wanted (ISO) requests. A full guide is on its way.',
+  intro: 'Talk to other collectors, follow shops and ask for things you want.',
   sections: [
     {
       id: 'overview',
-      title: 'Talking to the community',
-      body: '- **Forums** are open rooms for everyone - share hauls, ask questions.\n- **Shop channels** are for a shop\'s followers: drops, restocks and sales.\n- **Messages** are private chats with a person or a shop.\n- **Wanted (ISO)**: post what you are hunting for and let sellers come to you.',
+      title: 'What is in Social',
+      body: '- **Following**: posts from people and shops.\n- **Channels**: news from shops, like new items and sales.\n- **Wanted**: things people are looking for.\n- **Forums**: groups about one topic. Everyone can join in.\n- **Messages**: private chats with a person or a shop.',
+      steps: [
+        step('Open Social', 'Tap **Social** at the bottom of the screen. Choose a part at the top.', '/learn/social-home.jpg', 'The Social page.'),
+      ],
+    },
+    {
+      id: 'post',
+      title: 'Post something',
+      body: '',
+      steps: [
+        step('Tap the + button', 'It is in the middle of the bottom bar.', '/learn/social-create.jpg', 'Choose what you want to make.'),
+        step('Choose a type', 'Share a photo, start a poll or a debate, ask a question, or show a before and after.'),
+        step('Post it', 'People can react, comment and share. Do not show phone numbers, addresses or order details in photos.'),
+      ],
+    },
+    {
+      id: 'wanted',
+      title: 'Ask for an item you cannot find',
+      body: '',
+      steps: [
+        step('Post a want', 'Go to **Social**, then **Wanted**. Tap **Post a want**.', '/learn/social-wanted.jpg', 'The Wanted page.'),
+        step('Say what you need', 'Write the exact name, the condition and the most you want to pay.'),
+        step('Get offers', 'Sellers who have it can send you an offer. Check the seller before you buy, like always.'),
+        step('Want the same thing?', 'Tap **+Me** on someone else\'s want. Sellers then see that more people want it.'),
+      ],
+    },
+    {
+      id: 'messages',
+      title: 'Messages and offers',
+      body: '- Tap **Message** on a shop or a person to start a chat.\n- Tap **Make an offer** on an item to suggest a lower price. The seller can say yes or no.\n- Agreed on a price? Always place the order on Figmark. Then you have a record if something goes wrong.',
+      steps: [],
+    },
+    {
+      id: 'report-block',
+      title: 'Report or block someone',
+      body: '- **Report**: tap the three dots (⋯) on a post, comment or review, then **Report now**. It is free, and our team looks at it.\n- **Block**: a person you block cannot message you, and you cannot message them. Their shop is blocked too. See your list in **Settings**, under **Blocked people and shops**.',
       steps: [],
     },
   ],
 };
 
-export const DEFAULT_LEARN: LearnDoc = { tabs: [BUY, SELL, SERVICES, SOCIAL], updatedAt: null, updatedBy: null };
+const QUESTS: LearnTab = {
+  id: 'quests',
+  title: 'Quests',
+  icon: '🏆',
+  hidden: false,
+  intro: 'Quests are small tasks that give you points. They are only for fun: you can buy and sell without them.',
+  sections: [
+    {
+      id: 'quests',
+      title: 'How quests work',
+      body: '- Do a task, like saving an item or writing a review.\n- Tap **Claim** to get your points. The points are called **XP**.\n- More XP gives you a higher **level**. Your level shows on your profile.\n\nThere are **Start** tasks for new members, and new tasks every day, week and month. **Milestones** are bigger goals.',
+      steps: [
+        step('Open Quests', 'Tap your picture, then **Quests**. You can also tap **Quests** at the top of the Shop page.', '/learn/buy-quests.jpg', 'Your level and your tasks.'),
+        step('Check in every day', 'Tap **Check in**. If you come back every day, your streak grows.'),
+      ],
+    },
+    {
+      id: 'loot',
+      title: 'Loot of the day',
+      body: 'At the top of the Shop page there is a hidden card. Tap **Reveal now** once a day to see a special item that is on sale, and get a few XP. It is free, and you do not have to buy it.',
+      steps: [
+        step('Tap Reveal now', 'A new item is hidden every day.', '/learn/buy-reveal.jpg', 'Today\'s item after it is revealed.'),
+      ],
+    },
+    {
+      id: 'levels',
+      title: 'Levels, honours and leaderboards',
+      body: '- **Levels**: you start as Newcomer. Good buying and selling moves you up.\n- **Honours**: awards for things you did well, like writing many reviews.\n- **Leaderboards**: join up to three hobbies and compete with others each month.\n- **Bump points**: weekly and monthly quests give you these. If you sell, one point puts an item back at the top of the feed.\n\nLow ratings and lost disputes take XP away.',
+      steps: [],
+    },
+    {
+      id: 'earn',
+      title: 'Earn by sharing',
+      body: '- **Spread the word**: some shops give store credit when a new person joins with your link and confirms their phone number.\n- **Affiliate links**: some items pay you when somebody buys with your link.\n\nThe page always shows how much you can get and until when. Store credit can be spent only at that shop.',
+      steps: [],
+    },
+  ],
+};
+
+const HELP: LearnTab = {
+  id: 'help',
+  title: 'Problems',
+  icon: '🛟',
+  hidden: false,
+  intro: 'Something went wrong? Start here. Most problems are solved by one calm message to the other person.',
+  sections: [
+    {
+      id: 'first-steps',
+      title: 'What to do first',
+      body: '',
+      steps: [
+        step('Message the seller', 'Say what is wrong and what you want: a refund, a new item or an answer. Add photos.'),
+        step('Give them some time', 'If you paid and nothing is sent yet, the seller has 3 days to act before you can raise a dispute.'),
+        step('Keep everything', 'Save the payment screenshot, the photos and the chat. You may need them later.'),
+        step('Still not solved?', 'Raise a dispute. The next section shows how.'),
+      ],
+    },
+    {
+      id: 'disputes',
+      title: 'Raise a dispute',
+      body: 'A dispute asks a **community manager** to look at the problem. This is a trusted member who is not the buyer and not the seller.\n\n**Good to know before you start:**\n\n- There can be a fee. You see it before you send. You do not get it back, even if you win.\n- If you paid the seller directly, nobody can force them to return the money. A lost dispute still shows on their page, and Figmark can act against the shop.',
+      steps: [
+        step('Open the order', 'Tap **Raise a dispute** on the order. You can also use the [Disputes page](/disputes).'),
+        step('Explain it', 'Choose what went wrong. Write what happened and when, and add your photos and screenshots.'),
+        step('Try to agree', 'You can both still find a solution, like a part refund. If you both accept it, the dispute ends.'),
+        step('Get a decision', 'If you do not agree, the manager decides. If you think the decision is wrong, you can ask another manager to look, up to two times. This also has a fee.'),
+      ],
+    },
+    {
+      id: 'common-problems',
+      title: 'Common problems',
+      body: '**"I paid, but the seller says no money came."** Check in your bank or UPI app that the payment worked and went to the right person. Send the seller the UTR number.\n\n**"My 8 minutes ended while I was paying."** If you already sent the money, tell the seller on the order page straight away. If not, tap **Set it aside again** before you pay.\n\n**"The item is broken or wrong."** Take photos of the item and the box. Message the seller the same day.\n\n**"I cannot buy."** Confirm your email and WhatsApp number on the [Verification page](/verify). The shop may also be closed for a few days.\n\n**"The Buy directly button does not work."** Add a delivery address first. If it still does not work, the seller has not added payment details yet. Send them a message.',
+      steps: [],
+    },
+    {
+      id: 'scams',
+      title: 'Stay away from scams',
+      body: '- **Never share an OTP, PIN or password.**\n- You never need to enter a PIN or scan a QR code to **get** money.\n- Do not pay outside the order page, even for a discount.\n- Sellers: a payment screenshot can be fake. Look in your own bank app.\n- Does something feel wrong? Stop, and write to us first.',
+      steps: [],
+    },
+    {
+      id: 'account',
+      title: 'Keep your account safe',
+      body: 'Open your account menu and tap **Settings**.\n\n- **Two-factor sign-in**: asks for a code from an app when you sign in. We suggest that you turn it on.\n- **Password**: when you change it, all your other devices are signed out.\n- **Lost your phone?** Tap **Sign out**, then **Sign out from everywhere**.\n- **Notifications**: choose what reaches your phone, and turn on quiet hours at night.\n- **Text size**: make the words bigger under **Display**.\n- **Your data**: download everything we hold about you, or delete your account. Deleting cannot be undone.',
+      steps: [],
+    },
+    {
+      id: 'contact',
+      title: 'Talk to us',
+      body: 'Write to **support@figmark.in**. Add your order number and a screenshot, so we can help you faster.\n\nYou can also read our [rules and policies](/legal).',
+      steps: [],
+    },
+  ],
+};
+
+export const DEFAULT_LEARN: LearnDoc = {
+  tabs: [START, BUY, ORDERS, SELL, SERVICES, SOCIAL, QUESTS, HELP],
+  updatedAt: null,
+  updatedBy: null,
+};

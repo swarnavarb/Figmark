@@ -12,7 +12,7 @@ import '../styles/LotCosts.css';
 const SPLITS: { id: LotSplit; label: string }[] = [
   { id: 'value', label: 'By price' },
   { id: 'weight', label: 'By weight' },
-  { id: 'units', label: 'Per unit' },
+  { id: 'units', label: 'Per item' },
 ];
 
 /**

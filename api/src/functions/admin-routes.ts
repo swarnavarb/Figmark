@@ -3,8 +3,10 @@ import type { ManagerRights, TradeRight, User } from '../../../shared/models.js'
 import { deriveCapabilities } from '../../../shared/capabilities.js';
 import { verifiedChecks } from '../../../shared/verification.js';
 import { emailUsage } from '../verification/email-providers.js';
-import { currentRound, decisionOverdue, isClosed, releaseOverdue, roundsOf, standingDecision } from '../../../shared/disputes.js';
-import { isCancelledLike, isPlaced } from '../../../shared/orders.js';
+import {
+  NEEDS_WORDS, SANCTION_LABELS, currentRound, decisionOverdue, isClosed, releaseOverdue, repeatedTargets, roundsOf, standingDecision,
+} from '../../../shared/disputes.js';
+import { isCancelledLike, isPlaced, reviewRevealed } from '../../../shared/orders.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import {
@@ -12,6 +14,8 @@ import {
   pickManagerFor, reassignRelease, reassignRound,
 } from '../community.js';
 import { notify } from './notify.js';
+import { behaviourFor, decideBehaviour, loadReviewIndex } from '../behaviour-watch.js';
+import { BEHAVIOUR_DECISIONS, needsReview, type BehaviourDecision } from '../../../shared/behaviour.js';
 import { error, handler, json } from './http.js';
 import { getPhotoStore } from '../storage/index.js';
 import { releaseListingPhotos, releasePostPhotos } from '../storage/release.js';
@@ -67,6 +71,13 @@ function row(user: User) {
         }
       : null,
     managerRights: user.managerRights ?? null,
+    // Warning signs standing at their last check: see behaviour.ts.
+    warnings: user.behaviour?.warnings ?? [],
+    // A warning no operator has decided on yet, and the last decision.
+    needsReview: needsReview(user.behaviour),
+    behaviourReview: user.behaviour?.review ?? null,
+    // Their own case, when they asked the team to look again.
+    behaviourAppeal: user.behaviour?.appeal ?? null,
     buyerTrust: user.buyerTrust,
     sellerTrust: user.sellerTrust,
     // Whether they can be signed into at all. A catalog fixture is not an
@@ -94,6 +105,45 @@ async function reviews(request: HttpRequest, _context: InvocationContext) {
   await operator(request);
   const waiting = await (await getRepository()).listReviewRequests();
   return json(200, { users: waiting.map(row) });
+}
+
+/**
+ * GET /api/ops/behaviour-reviews - people over a warning-sign limit that no
+ * operator has decided on yet, longest waiting first.
+ */
+async function behaviourReviews(request: HttpRequest, _context: InvocationContext) {
+  await operator(request);
+  const repository = await getRepository();
+  const index = await loadReviewIndex(repository);
+  const ids = Object.entries(index).sort(([, a], [, b]) => a.at.localeCompare(b.at)).map(([id]) => id);
+  const users = (await Promise.all(ids.map((id) => repository.getUserById(id))))
+    .filter((user): user is NonNullable<typeof user> => Boolean(user) && needsReview(user!.behaviour));
+  return json(200, { users: users.map((user) => ({ ...row(user), waitingSince: index[user.id]?.at ?? null })) });
+}
+
+/**
+ * POST /api/ops/users/{id}/behaviour-review - { decision, note }: what follows
+ * someone's warning signs. No action, a final warning, or a pause on buying,
+ * selling or both. Anything but no action needs a note: the person is sent it.
+ */
+async function behaviourReview(request: HttpRequest, _context: InvocationContext) {
+  const admin = await operator(request);
+  const repository = await getRepository();
+  const id = request.params.id;
+  if (!id) return error(400, 'invalid_request', 'A user id is required.');
+  let body: { decision?: unknown; note?: unknown };
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    return error(400, 'invalid_body', 'Request body must be JSON.');
+  }
+  const decision = body.decision as BehaviourDecision;
+  if (!BEHAVIOUR_DECISIONS.includes(decision)) return error(400, 'invalid_decision', 'Choose what happens next.');
+  const note = typeof body.note === 'string' ? body.note.trim().slice(0, 500) : '';
+  if (decision !== 'none' && !note) return error(400, 'note_required', 'Write the note: it is sent to them.');
+  const saved = await decideBehaviour(repository, id, admin, decision, note);
+  if (!saved) return error(404, 'not_found', 'No such account.');
+  return json(200, { user: row(saved) });
 }
 
 /** GET /api/ops/email-usage - how much of each free email tier today has used. */
@@ -220,10 +270,12 @@ async function userDetail(request: HttpRequest, _context: InvocationContext) {
     orders: { purchases: purchases.length, sales: sales.length },
     reviews: reviewsAbout.map((review) => ({
       id: review.id, subjectId: review.subjectId, rating: review.rating,
-      body: review.body.slice(0, 200), revealed: review.revealed, createdAt: review.createdAt,
+      body: review.body.slice(0, 200), revealed: reviewRevealed(review), createdAt: review.createdAt,
     })),
     // What stands between this account and deletion, if anything.
     blockers: await deletionBlockers(id, repository),
+    // Warning signs counted now, against the operators' limits.
+    behaviour: (await behaviourFor(repository, id)).rows,
   });
 }
 
@@ -536,11 +588,13 @@ async function reassign(request: HttpRequest, _context: InvocationContext) {
   return json(200, { dispute: await commit(repository, dispute) });
 }
 
-/** GET /api/ops/actions - managers' decisions waiting for an operator: alert banners and XP deductions. */
+/** GET /api/ops/actions - every action community managers asked for, waiting for an admin to decide. */
 async function actions(request: HttpRequest, _context: InvocationContext) {
   await operator(request);
   const all = await loadActions(await getRepository());
   return json(200, {
+    // Accounts more than one dispute asked about: shown first, as a pattern.
+    repeated: repeatedTargets(all),
     actions: [...all].sort((a, b) => Number(b.status === 'pending') - Number(a.status === 'pending') || b.createdAt.localeCompare(a.createdAt)),
   });
 }
@@ -548,15 +602,17 @@ async function actions(request: HttpRequest, _context: InvocationContext) {
 /**
  * POST /api/ops/actions/{id}/decide - approve or reject one.
  *
- * An operator may adjust it on the way through - a shorter banner, a lighter
- * deduction - but not change what it is or who it is against.
+ * Every action a community manager asks for lands here: the manager only
+ * taps, the admin decides. An operator may word it and adjust it on the way
+ * through - a shorter banner, a lighter deduction, fewer rating points - but
+ * not change what it is or who it is against.
  */
 async function decideAction(request: HttpRequest, _context: InvocationContext) {
   const admin = await operator(request);
   const repository = await getRepository();
   const id = request.params.id;
 
-  let body: { approve?: boolean; days?: number; severity?: string; note?: string };
+  let body: { approve?: boolean; days?: number; severity?: string; points?: number; message?: string; forumId?: string | null; note?: string };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -577,6 +633,23 @@ async function decideAction(request: HttpRequest, _context: InvocationContext) {
   if (body.severity !== undefined) {
     if (body.severity !== 'light' && body.severity !== 'severe') return error(400, 'invalid_request', 'Light or severe.');
     sanction.severity = body.severity;
+  }
+  if (body.points !== undefined) {
+    const points = Number(body.points);
+    if (!Number.isInteger(points) || points < 1 || points > 50) return error(400, 'invalid_request', 'Between 1 and 50 rating points.');
+    sanction.points = points;
+  }
+  if (body.message !== undefined) sanction.message = String(body.message).trim().slice(0, 300);
+  if (body.forumId !== undefined && sanction.kind === 'warning_post') {
+    if (body.forumId) {
+      const forum = await repository.getForum(String(body.forumId));
+      if (!forum) return error(400, 'invalid_request', 'No such forum.');
+      sanction.forumId = forum.id;
+    } else sanction.forumId = null;
+  }
+  // The manager only asked; whatever everybody will read, the admin words.
+  if (body.approve && NEEDS_WORDS.includes(sanction.kind) && sanction.message.length < 4) {
+    return error(400, 'invalid_request', 'Write what the warning or alert should say before approving it.');
   }
 
   const now = new Date().toISOString();
@@ -608,7 +681,7 @@ async function decideAction(request: HttpRequest, _context: InvocationContext) {
   }
   await notify(repository, [action.managerId], {
     kind: 'dispute_action',
-    title: `Figmark ${body.approve ? 'approved' : 'rejected'} your ${sanction.kind === 'xp_deduction' ? 'XP deduction' : 'alert banner'}`,
+    title: `Figmark ${body.approve ? 'approved' : 'turned down'} your request: ${SANCTION_LABELS[sanction.kind].toLowerCase()}`,
     body: `Against ${action.targetName}. ${action.note ?? ''}`.trim(),
     link: `/dispute/${action.disputeId}`,
   });
@@ -659,11 +732,15 @@ export const adminDecideActionRoute = audited('dispute.action.decide', handler(d
 export const adminAuditRoute = handler(auditTrail);
 export const adminLedgerRoute = handler(ledger);
 export const adminReviewsRoute = handler(reviews);
+export const adminBehaviourReviewsRoute = handler(behaviourReviews);
+export const adminBehaviourReviewRoute = audited('user.behaviour', handler(behaviourReview));
 
 const anon = { authLevel: 'anonymous' } as const;
 
 app.http('admin-users', { ...anon, methods: ['GET'], route: 'ops/users', handler: adminUsersRoute });
 app.http('admin-reviews', { ...anon, methods: ['GET'], route: 'ops/reviews', handler: adminReviewsRoute });
+app.http('admin-behaviour-reviews', { ...anon, methods: ['GET'], route: 'ops/behaviour-reviews', handler: adminBehaviourReviewsRoute });
+app.http('admin-behaviour-review', { ...anon, methods: ['POST'], route: 'ops/users/{id}/behaviour-review', handler: adminBehaviourReviewRoute });
 app.http('admin-user', { ...anon, methods: ['GET'], route: 'ops/users/{id}', handler: adminUserDetailRoute });
 app.http('admin-suspend', { ...anon, methods: ['POST'], route: 'ops/users/{id}/suspend', handler: adminSuspendRoute });
 app.http('admin-delete-user', { ...anon, methods: ['POST'], route: 'ops/users/{id}/delete', handler: adminDeleteUserRoute });

@@ -1,3 +1,4 @@
+import { HAS_KEYBOARD } from '../keyboard';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
@@ -102,16 +103,19 @@ export function TrustBadge({ score, tier }: { score: number; tier?: string }) {
  * The default is the six-point spark the "everything" tile uses, which is the
  * nearest thing this app has to a shrug.
  */
-export function EmptyState({ icon, title, children }: {
+export function EmptyState({ icon, title, children, actions }: {
   icon?: ReactNode;
   title: string;
   children?: ReactNode;
+  /** Buttons out of the dead end, under the explanation. */
+  actions?: ReactNode;
 }) {
   return (
     <div className="empty">
       <div className="empty__icon">{icon ?? <Icon name="spark" size={26} />}</div>
       <h3>{title}</h3>
       {children && <p className="muted">{children}</p>}
+      {actions && <div className="empty__actions">{actions}</div>}
     </div>
   );
 }
@@ -139,7 +143,37 @@ export function PageError({ message, title = 'This page did not load' }: { messa
   );
 }
 
+/**
+ * A whole page whose subject is not there: the server answered, and the answer
+ * was "no such thing". Not an error to retry - trying again asks the same
+ * question and gets the same answer - so it offers ways on instead: back,
+ * the catalogue, Discover. Looks like NotFoundPage, which is the same dead
+ * end reached by an address the app has no screen for.
+ */
+export function PageMissing({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <main className="page pageerror">
+      <BackLink to="/">Back</BackLink>
+      <EmptyState icon={<Icon name="search" size={26} />} title={title}>{children}</EmptyState>
+      <div className="notfound__go">
+        <Link to="/" className="btn">Go to the catalogue</Link>
+        <Link to="/discover" className="btn btn--ghost">Discover</Link>
+      </div>
+    </main>
+  );
+}
+
 export type { StepState };
+
+/** Something that went wrong, with a real button to put it away. */
+export function ErrorNote({ children, onClose, className = 'notice notice--error' }: { children: ReactNode; onClose: () => void; className?: string }) {
+  return (
+    <p className={`${className} errnote`} role="alert">
+      <span>{children}</span>
+      <button type="button" className="errnote__x" aria-label="Dismiss" onClick={onClose}><Icon name="close" size={14} /></button>
+    </p>
+  );
+}
 
 /**
  * How one step of a journey reads, drawn the same way everywhere a journey is
@@ -231,7 +265,12 @@ export function useDialog(ref: { current: HTMLElement | null }, onClose: () => v
       'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
     ) ?? [])].filter((element) => element.offsetParent !== null || element === document.activeElement);
     // The first field if there is one, else the dialog itself - never the close button by default.
-    const first = focusable().find((element) => element.matches('input, select, textarea')) ?? box;
+    // On a touch screen focusing a field opens the on-screen keyboard over the
+    // dialog before anyone asked to type (tapping Share raised the keyboard for
+    // its optional "say something" box), so there the dialog itself takes focus.
+    // A field that must be typed into straight away says so with autoFocus.
+    const touch = typeof window.matchMedia === 'function' && window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+    const first = (touch ? null : focusable().find((element) => element.matches('input, select, textarea'))) ?? box;
     if (first && !box?.contains(document.activeElement)) first.focus({ preventScroll: true });
 
     const onKey = (event: KeyboardEvent) => {
@@ -265,15 +304,26 @@ export function useDialog(ref: { current: HTMLElement | null }, onClose: () => v
   }, [ref]);
 }
 
-export function Modal({ title, onClose, children, layout = 'box' }: {
+export function Modal({ title, onClose, children, layout = 'box', badge, onShare, bare = false }: {
   title: string;
+  /** Panel only: no header bar - the content starts at the top, with a round close button over its corner. */
+  bare?: boolean;
+  /** Shown beside the title, like a Pro badge. */
+  badge?: ReactNode;
   onClose: () => void;
+  /** A share button just before the close button: badges and honours. */
+  onShare?: () => void;
   children: ReactNode;
   /** `box`, the default: a card. `panel`: a header bar over a scrolling body, which becomes a sheet on a phone. */
   layout?: 'box' | 'panel';
 }) {
   const box = useRef<HTMLDivElement>(null);
   useDialog(box, onClose);
+  const shareButton = onShare && (
+    <button type="button" className="btn btn--quiet btn--sm" onClick={onShare} aria-label="Share">
+      <Icon name="share" size={14} />
+    </button>
+  );
 
   // Rendered at the top of the document rather than where it was written.
   //
@@ -287,22 +337,34 @@ export function Modal({ title, onClose, children, layout = 'box' }: {
     <div className="modal" role="dialog" aria-modal="true" aria-label={title}
       onClick={(event) => event.target === event.currentTarget && onClose()}>
       {layout === 'panel' ? (
-        <div className="modal__panel" ref={box} tabIndex={-1}>
-          <div className="modal__head">
-            <h2>{title}</h2>
-            <button type="button" className="btn btn--quiet btn--sm" onClick={onClose} aria-label="Close">
-              <Icon name="close" size={14} />
+        <div className={`modal__panel${bare ? ' modal__panel--bare' : ''}`} ref={box} tabIndex={-1}>
+          {bare ? (
+            <button type="button" className="modal__floatclose" onClick={onClose} aria-label="Close">
+              <Icon name="close" size={16} />
             </button>
+          ) : (
+          <div className="modal__head">
+            <h2 className={badge ? 'modal__badged' : undefined}>{title}{badge}</h2>
+            <span className="modal__actions">
+              {shareButton}
+              <button type="button" className="btn btn--quiet btn--sm" onClick={onClose} aria-label="Close">
+                <Icon name="close" size={14} />
+              </button>
+            </span>
           </div>
+          )}
           <div className="modal__body">{children}</div>
         </div>
       ) : (
         <div className="modal__box" ref={box} tabIndex={-1}>
           <div className="row row--between" style={{ marginBottom: 10 }}>
             <h2 className="modal__title" style={{ margin: 0 }}>{title}</h2>
-            <button type="button" className="btn btn--quiet btn--sm" onClick={onClose} aria-label="Close">
-              <Icon name="close" size={14} />
-            </button>
+            <span className="modal__actions">
+              {shareButton}
+              <button type="button" className="btn btn--quiet btn--sm" onClick={onClose} aria-label="Close">
+                <Icon name="close" size={14} />
+              </button>
+            </span>
           </div>
           {children}
         </div>
@@ -316,6 +378,8 @@ export function Modal({ title, onClose, children, layout = 'box' }: {
 export interface ConfirmAsk {
   title: string;
   body?: ReactNode;
+  /** A warning above the question - money still owed, say. */
+  alert?: ReactNode;
   /** The button that does it. */
   action: string;
   /** Red, for something that cannot be undone. */
@@ -353,10 +417,11 @@ export function useConfirm() {
   const dialog = asking ? (
     <Modal title={asking.title} onClose={() => answer(false)}>
       <div className="confirm">
+        {asking.alert}
         {asking.body && <p className="confirm__body">{asking.body}</p>}
         <div className="confirm__actions">
           <button type="button" className="btn btn--ghost" onClick={() => answer(false)}>Cancel</button>
-          <button type="button" className={`btn${asking.danger ? ' btn--danger' : ''}`} autoFocus
+          <button type="button" className={`btn${asking.danger ? ' btn--danger' : ''}`} autoFocus={HAS_KEYBOARD}
             onClick={() => answer(true)}>
             {asking.action}
           </button>
@@ -381,7 +446,7 @@ export function useConfirm() {
  */
 type Tag = { level: number; title: string; shop?: boolean };
 
-export function PersonLink({ party, className, children, bare, levelFrom = 0, after }: {
+export function PersonLink({ party, className, children, bare, levelFrom = 0, after, shopMark = true }: {
   party: { name: string; handle: string | null; level?: Tag; id?: string | null; href?: string } | null | undefined;
   className?: string;
   children?: ReactNode;
@@ -395,6 +460,8 @@ export function PersonLink({ party, className, children, bare, levelFrom = 0, af
   levelFrom?: number;
   /** Sits on the name's own line, after it - such as a Follow button - never on the tagline under it. */
   after?: ReactNode;
+  /** Leave the "Shop" mark off, where it is plain the name is a shop's. */
+  shopMark?: boolean;
 }) {
   if (!party) return null;
   const label = children ?? party.name;
@@ -408,12 +475,12 @@ export function PersonLink({ party, className, children, bare, levelFrom = 0, af
   const mark = party.level?.shop ? null : <ManagerMark id={party.id} handle={party.handle} />;
   if (bare || !party.level) return after ? <span className="pname__line">{name}{mark}{after}</span> : <>{name}{mark}</>;
   if (party.level.level < levelFrom) {
-    return party.level.shop
+    return party.level.shop && shopMark
       ? <span className="pname"><span className="pname__line">{name}{after}</span><span className="lvtag"><span className="lvtag__shop">Shop</span></span></span>
       : <span className="pname__line">{name}{mark}{after}</span>;
   }
   // The level reads as a tagline under the name.
-  return <span className="pname"><span className="pname__line">{name}{mark}{after}</span><LevelChip tag={party.level} /></span>;
+  return <span className="pname"><span className="pname__line">{name}{mark}{after}</span><LevelChip tag={shopMark ? party.level : { ...party.level, shop: false }} /></span>;
 }
 
 /**

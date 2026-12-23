@@ -1,13 +1,16 @@
-import { ProBadge } from '../components/Billing';
-import { ShippingChip, WholesaleChip } from '../components/Offers';
+import { advanceLabel, hasAdvance } from '@shared/payments';
+import { ProBadge } from '../components/ProBadge';
+import { HeartPop, PixelHeart } from '../components/PixelHeart';
+import { ShippingChip, WholesaleChip } from '../components/OfferChips';
 import { wholesaleHint } from '@shared/offers';
 import { useNow } from '../clock';
 import {
-  Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
-  type MouseEvent, type PointerEvent, type ReactNode,
+  Fragment, Suspense, lazy, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
+  type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode,
 } from 'react';
+import zoneSprite from '../assets/zones.webp';
 import { Link, useSearchParams } from 'react-router-dom';
-import { AdvanceStrip } from '../components/Buy';
+import { AdvanceStrip } from '../components/MoneyParts';
 import { SOURCING_LABELS } from '@shared/enums';
 import {
   CATALOG_KINDS, CATALOG_KIND_LABELS, CATALOG_SORTS, CATALOG_SORT_LABELS, CATEGORY_GROUPS, CONDITION_BUCKETS, categoriesIn, factsOf, filterOptions, matchesKind, priceCeiling,
@@ -15,35 +18,49 @@ import {
 } from '@shared/catalog';
 import { isTakingBookings, preOrderView } from '@shared/preorder';
 import { RARITY_LABELS, XP, dayKey, listingRarity, type ListingRarity, type RarityTier } from '@shared/quest';
-import { api, type FeedListing, type FeedResponse, type ShopCard } from '../api';
-import { ShopStrip, ShopsForYou, useShopsForYou } from '../components/ShopCards';
+import { api, feedPath, lastRead, type FeedListing, type FeedResponse, type PhotoBox, type PhotoItem, type PhotoSuggestion, type ShopCard } from '../api';
+import { useShopsForYou } from '../components/useShopsForYou';
 import {
   ServiceCard, ServiceGrid, ServiceStrip, placeServices, searchWants, useProviders, useStudioSearch,
   type ForwarderPick, type ProviderPick, type Providers,
 } from '../components/ServiceCards';
 import { FREIGHT_MODE_LABELS } from '@shared/service-stores';
 import { countryFlag } from '@shared/countries';
-import { EarnPill, earnOf } from '../components/Affiliate';
-import { CategoryIcon } from '../components/CategoryIcon';
+import { EarnPill, earnOf } from '../components/EarnPill';
 import {
   DemandRail, EarnRail, EndingRail, FEED_VIEW_TITLES, PreOrderRail, demandPicks, earnPicks, endingPicks, isFeedView,
   preOrderPicks,
 } from '../components/FeedRails';
 import { DropsStage, FillingBoxes, useDrops, useFillingLots } from '../components/Showcase';
 import { SkeletonGrid } from '../components/Feedback';
-import { ActiveOrders } from '../components/ActiveOrders';
-import { FeedSkeletonParts } from '../components/PageSkeletons';
+import { useBelowLater } from '../belowLater';
+import { FeedDailySkeleton, FeedSkeletonParts } from '../components/PageSkeletons';
+import { useSession } from '../session';
 import { CollectorChip, Glyph, RarityRibbon, StoreChip, XpBar, useQuest } from '../components/Quest';
-import { EmptyState, ErrorNotice, Icon, LevelChip, Thumb, leadPhoto } from '../components/ui';
+import { Svg } from '../components/BlockIcons';
+import { buzzOf } from '../buzz';
+import { EmptyState, ErrorNotice, Icon, Thumb, leadPhoto } from '../components/ui';
+import { SellerLevel, SellerTick, WelcomePanel } from '../components/Trust';
 import { useSave } from '../components/useSave';
 import { formatMoney, timeAgo } from '../format';
+import { popularity } from '@shared/catalog';
+import { useMasonry, type MasonryGap } from '../masonry';
 import { useRecentlyViewed } from '../recentViews';
 import {
   AlertMe, DAY_CHOICES, FilterChips, FilterSheet, RecentRail, priceLabel, sheetCount, type FilterValues,
 } from '../components/ShopFinder';
-import { clearPhotoQuery, usePhotoQuery } from '../photoQuery';
+import { clearPhotoQuery, holdsPhotoQuery, usePhotoQuery } from '../photoQuery';
+import { MAX_THINGS, mergeThings, overlayScan, type FoundThing } from '../photoThings';
+import { readingOrder } from '@shared/photo-things';
 import '../styles/FeedPage.css';
 import { Select } from '../components/Select';
+
+/* Not on the first screen, or only for a search by photo: fetched when shown. */
+const ShopStrip = lazy(() => import('../components/ShopCards').then((module) => ({ default: module.ShopStrip })));
+const ShopsForYou = lazy(() => import('../components/ShopCards').then((module) => ({ default: module.ShopsForYou })));
+const PhotoFocus = lazy(() => import('../components/PhotoFocus').then((module) => ({ default: module.PhotoFocus })));
+const PhotoSuggestions = lazy(() => import('../components/PhotoFocus').then((module) => ({ default: module.PhotoSuggestions })));
+const AiScan = lazy(() => import('../components/AiScan').then((module) => ({ default: module.AiScan })));
 
 /**
  * The catalogue as the URL describes it, and the ways to change it.
@@ -56,14 +73,39 @@ import { Select } from '../components/Select';
  */
 /** Listings per catalogue page, as the API counts them. */
 const CATALOG_PAGE = 100;
+const NO_ITEMS: PhotoItem[] = [];
+const NO_THINGS: FoundThing[] = [];
 /** The API's own ceiling (400 listings). */
 const CATALOG_MAX_PAGES = 4;
 
+/** What the catalogue asks the API for, for these filters and this many pages. */
+function catalogQuery(params: URLSearchParams, pages: number): Record<string, string | undefined> {
+  const get = (key: string) => params.get(key) || undefined;
+  return {
+    q: get('q'), group: get('group'), category: get('category'), condition: get('condition'),
+    type: get('type'), size: get('size'), authenticity: get('authenticity'),
+    // Mixed lots are no longer a tab; an old link to them shows everything.
+    kind: params.get('kind') === 'mixed_lot' ? undefined : get('kind'),
+    sort: get('sort') ?? 'newest', maxPrice: get('maxPrice'), minPrice: get('minPrice'),
+    minTrust: get('minTrust'), maxDays: get('maxDays'),
+    limit: pages > 1 ? String(pages * CATALOG_PAGE) : undefined,
+  };
+}
+
+/**
+ * How many pages each filtered view had asked for when it was left, so going
+ * back to it asks for as many again: the spot read last is still there.
+ */
+const pagesLeft = new Map<string, number>();
+
 export function useCatalog() {
   const [params, setParams] = useSearchParams();
-  const [data, setData] = useState<FeedResponse | null>(null);
+  // Back on a view already seen this visit, it draws what it showed then at
+  // once, and asks again behind it: no skeleton while the same grid comes back.
+  const [data, setData] = useState<FeedResponse | null>(() =>
+    params.get('photo') ? null : lastRead<FeedResponse>(feedPath(catalogQuery(params, pagesLeft.get(params.toString()) ?? 1))) ?? null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => data === null);
 
   const search = params.get('q') ?? '';
   const group = params.get('group') ?? '';
@@ -88,27 +130,93 @@ export function useCatalog() {
   const photoId = params.get('photo') ?? '';
   const photo = usePhotoQuery(photoId);
   const [photoFound, setPhotoFound] = useState<FeedListing[] | null>(null);
+  const [photoSuggested, setPhotoSuggested] = useState<PhotoSuggestion[]>([]);
+  // Which part of the photo is searched with, and the things found in it -
+  // all belong to one photo, so a new photo starts afresh. The things come
+  // from the phone's own look (photoDetect.ts) and from the server's answer
+  // about the whole photo, which finds what stands off a plain backdrop - a
+  // shoe, a watch, a ring the phone's detector has no name for.
+  const [focus, setFocus] = useState<{ photoId: string; box: PhotoBox | null }>({ photoId: '', box: null });
+  const [seen, setSeen] = useState<{ photoId: string; items: PhotoItem[] }>({ photoId: '', items: [] });
+  const [told, setTold] = useState<{ photoId: string; items: PhotoItem[] }>({ photoId: '', items: [] });
+  const photoRegion = photo && focus.photoId === photo.id ? focus.box : null;
+  const seenItems = photo && seen.photoId === photo.id ? seen.items : NO_ITEMS;
+  const toldItems = photo && told.photoId === photo.id ? told.items : NO_ITEMS;
+  // Put together exactly as the sell form does, so a photo shows the same things in both.
+  // What the AI found, when asked to look closer, first of all.
+  const [scanned, setScanned] = useState<{ photoId: string; things: FoundThing[] }>({ photoId: '', things: [] });
+  const takeScan = useCallback((things: FoundThing[]) => {
+    if (photo) setScanned({ photoId: photo.id, things });
+  }, [photo]);
+  const scannedThings = photo && scanned.photoId === photo.id ? scanned.things : NO_THINGS;
+  const photoItems = useMemo(() => overlayScan(scannedThings, mergeThings(
+    toldItems.map((item) => ({ label: item.label, boxes: [item.box] })),
+    seenItems.map((item) => item.box),
+  )).sort(readingOrder).slice(0, MAX_THINGS)
+    .map((thing): PhotoItem => ({ box: thing.boxes[0]!, label: thing.label })), [seenItems, toldItems, scannedThings]);
+  const pickRegion = useCallback((box: PhotoBox | null) => {
+    if (photo) setFocus({ photoId: photo.id, box });
+  }, [photo]);
+  // What the phone has found so far, for the whole-photo search to send.
+  const seenBoxes = useRef<{ photoId: string; boxes: PhotoBox[] }>({ photoId: '', boxes: [] });
 
-  // A reload forgets the photo; the catalogue it leaves behind is the ordinary one.
+  // A reload forgets the photo; the catalogue it leaves behind is the ordinary
+  // one. A photo that is held but is not this one is a new search on its way
+  // here - the address changes a moment after the photo does - so that is
+  // waited out, and only a stale address is let go.
   useEffect(() => {
     if (!photoId || photo) return;
-    const next = new URLSearchParams(params);
-    next.delete('photo');
-    setParams(next, { replace: true });
-  }, [photoId, photo, params, setParams]);
+    const settle = window.setTimeout(() => {
+      const still = new URLSearchParams(window.location.search).get('photo');
+      if (still !== photoId) return;
+      const next = new URLSearchParams(window.location.search);
+      next.delete('photo');
+      setParams(next, { replace: true });
+    }, holdsPhotoQuery() ? 250 : 0);
+    return () => window.clearTimeout(settle);
+  }, [photoId, photo, setParams]);
 
-  // Sent once per photo; the filters below narrow what came back without
-  // sending the photo again.
+  // The phone looks for the things in the photo: a quick look, then a closer one.
+  useEffect(() => {
+    if (!photo) return;
+    let cancelled = false;
+    const show = (boxes: PhotoBox[]) => {
+      if (cancelled) return;
+      seenBoxes.current = { photoId: photo.id, boxes };
+      setSeen({ photoId: photo.id, items: boxes.map((box) => ({ box, label: null })) });
+    };
+    void import('../photoDetect').then(({ detectThings }) => detectThings(photo, show)).then(show).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [photo]);
+
+  // Once the things are known, the first is searched with, as a shopper
+  // pointing at one would; "All" is a tap away. Once anything has been picked
+  // for this photo - "All" included - that choice stands.
+  const firstItem = photoItems[0]?.box;
+  useEffect(() => {
+    if (!photo || !firstItem) return;
+    setFocus((was) => (was.photoId === photo.id ? was : { photoId: photo.id, box: firstItem }));
+  }, [photo, firstItem]);
+
+  // Sent at once - the results do not wait for the phone's look - and again
+  // when another part is picked; the filters below narrow what came back
+  // without sending the photo again.
   useEffect(() => {
     setPhotoFound(null);
+    setPhotoSuggested([]);
     if (!photo) return;
     let cancelled = false;
     setLoading(true);
-    void api
-      .photoSearch(photo.dataUrl)
+    const known = !photoRegion && seenBoxes.current.photoId === photo.id ? seenBoxes.current.boxes : [];
+    void api.photoSearch(photo.dataUrl, photoRegion, known)
       .then((result) => {
+        // What the server found in the whole photo, beside what the phone
+        // found - kept even when a pick has since been made, which happens
+        // as soon as the phone's first dot comes: told is kept per photo.
+        if (!photoRegion) setTold({ photoId: photo.id, items: result.items ?? [] });
         if (cancelled) return;
         setPhotoFound(result.listings);
+        setPhotoSuggested(result.suggested ?? []);
         setError(null);
       })
       .catch((err: Error) => !cancelled && setError(err.message))
@@ -116,7 +224,7 @@ export function useCatalog() {
     return () => {
       cancelled = true;
     };
-  }, [photo]);
+  }, [photo, photoRegion]);
 
   const photoData: FeedResponse | null = useMemo(() => {
     if (!photoFound) return null;
@@ -143,7 +251,7 @@ export function useCatalog() {
 
   // How many pages of the catalogue are asked for: "Show more" adds one, and
   // any change of filter starts again from the first.
-  const [pages, setPages] = useState(1);
+  const [pages, setPages] = useState(() => pagesLeft.get(params.toString()) ?? 1);
   const filters = `${search}|${group}|${category}|${condition}|${type}|${size}|${authenticity}|${kind}|${sort}|${maxPrice}|${minPrice}|${minTrust}|${maxDays}`;
   const [pagesFor, setPagesFor] = useState(filters);
   if (pagesFor !== filters) {
@@ -151,17 +259,23 @@ export function useCatalog() {
     setPages(1);
   }
   const showMore = useCallback(() => setPages((count) => Math.min(CATALOG_MAX_PAGES, count + 1)), []);
+  const viewKey = params.toString();
+  useEffect(() => {
+    if (pages > 1) pagesLeft.set(viewKey, pages);
+    else pagesLeft.delete(viewKey);
+  }, [viewKey, pages]);
 
   useEffect(() => {
     if (photoId) return;
     let cancelled = false;
+    // This render's filters: every one of them is in the list below.
+    const query = catalogQuery(params, pages);
+    // A view seen before this visit shows its last answer while this one comes.
+    const known = lastRead<FeedResponse>(feedPath(query));
+    if (known) setData(known);
     setLoading(true);
     void api
-      .feed({
-        q: search, group, category, condition, type, size, authenticity, kind, sort, maxPrice,
-        minPrice: minPrice || undefined, minTrust: minTrust || undefined, maxDays: maxDays || undefined,
-        limit: pages > 1 ? String(pages * CATALOG_PAGE) : undefined,
-      })
+      .feed(query)
       .then((result) => {
         if (cancelled) return;
         setData(result);
@@ -172,6 +286,7 @@ export function useCatalog() {
     return () => {
       cancelled = true;
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- every filter the query is built from is listed
   }, [photoId, search, group, category, condition, type, size, authenticity, kind, sort, maxPrice, minPrice, minTrust, maxDays, pages]);
 
   /** Back to the ordinary catalogue, with the filters as they are. */
@@ -245,9 +360,9 @@ export function useCatalog() {
   return {
     params, setParams, data: photoId ? photoData : data, error, loading, setData,
     // More to come: the server said this is not every match, and there is room to ask for more.
-    canShowMore: !photoId && data?.complete === false && pages < CATALOG_MAX_PAGES, showMore,
+    canShowMore: !photoId && data?.complete === false && !data.near && pages < CATALOG_MAX_PAGES, showMore,
     search, group, category, condition, type, size, authenticity, kind, sort, maxPrice, minPrice, minTrust, maxDays,
-    photo, clearPhoto,
+    photo, clearPhoto, photoItems, photoRegion, pickRegion, photoSuggested, takeScan,
     toggle, chooseGroup, chooseKind, set, activeFilters,
   };
 }
@@ -275,7 +390,7 @@ export function FeedPage() {
   const {
     params, setParams, data, error, loading,
     search, group, category, condition, type, size, authenticity, kind, sort, maxPrice, minPrice, minTrust, maxDays,
-    photo, clearPhoto,
+    photo, clearPhoto, photoItems, photoRegion, pickRegion, photoSuggested, takeScan,
     chooseGroup, chooseKind, set, activeFilters,
     canShowMore, showMore,
   } = useCatalog();
@@ -299,17 +414,24 @@ export function FeedPage() {
   const now = useNow(60_000);
 
   const rated: Rated[] = useMemo(
-    () => (data?.listings ?? []).map((listing) => ({ ...listing, rarity: listingRarity(listing, now) })),
+    // Something that ended earns no rarity: it is in a search to be found, not sold.
+    () => (data?.listings ?? []).map((listing) => ({
+      ...listing,
+      rarity: listing.ended ? { ...listingRarity(listing, now), tier: null, reasons: [], hoursLeft: null } : listingRarity(listing, now),
+    })),
     [data, now],
   );
+  // The shelves are for buying: only what is on sale.
+  const onSale = useMemo(() => rated.filter((listing) => !listing.ended), [rated]);
   const viewParam = params.get('view') ?? '';
   const feedView = isFeedView(viewParam) ? viewParam : null;
-  const demand = useMemo(() => demandPicks(rated), [rated]);
-  const endingSoon = useMemo(() => endingPicks(rated, now), [rated, now]);
-  const earn = useMemo(() => earnPicks(rated), [rated]);
-  const preOrders = useMemo(() => preOrderPicks(rated), [rated]);
+  const demand = useMemo(() => demandPicks(onSale), [onSale]);
+  const endingSoon = useMemo(() => endingPicks(onSale, now), [onSale, now]);
+  const earn = useMemo(() => earnPicks(onSale), [onSale]);
+  const preOrders = useMemo(() => preOrderPicks(onSale), [onSale]);
   const base = feedView ? { demand, ending: endingSoon, earn, preorder: preOrders }[feedView] : rated;
   const shown = rarityFilter ? base.filter((listing) => listing.rarity.tier === rarityFilter) : base;
+  const [masonry, gaps] = useMasonry(GAP_TILE_MIN);
   const [drawn, sentinel] = useProgressive(shown.length, `${params.toString()}`);
   const fillingLots = useFillingLots();
   const drops = useDrops();
@@ -345,19 +467,22 @@ export function FeedPage() {
   /* The page fills top to bottom: the daily pick, the drops, then the grid. A
      section waits for the ones above it, so nothing that answers late pushes
      down what is already being read. */
+  const below = useBelowLater();
   const answered = Boolean(data) || Boolean(error);
   const [showDaily, showDrops, showGrid] = useCascade([
     !browsing || answered,
-    !browsing || drops !== null,
+    below && (!browsing || drops !== null),
     answered || !loading,
   ]);
   /* The route's own feed skeleton, carried on: the same shape that showed
      while the page's code loaded holds until its sections can draw. */
-  const pending = (daily: boolean) => (
+  const pending = (
     <div className="psk-feed" role="status" aria-label="Loading the shop">
-      <FeedSkeletonParts daily={daily} />
+      <FeedSkeletonParts daily={false} />
     </div>
   );
+
+  const bandRef = useBandTop();
 
   // The chosen badge in view: most categories sit past the edge on a phone.
   const zonesRef = useRef<HTMLDivElement>(null);
@@ -379,7 +504,8 @@ export function FeedPage() {
   const wants = search && !photo ? searchWants(search) : null;
   const studioHits = useStudioSearch(wants === 'artist' ? search : null);
   // What has loaded is not everything there is: counts say so with a "+".
-  const more = !photo && data?.complete === false;
+  // Close matches are already every one there is: incomplete only so typing further asks again.
+  const more = !photo && data?.complete === false && !data.near;
   const counts = useMemo(() => Object.fromEntries(
     RARITY_FILTERS.map((tier) => [tier, rated.filter((listing) => listing.rarity.tier === tier).length]),
   ) as Record<RarityTier, number>, [rated]);
@@ -402,7 +528,7 @@ export function FeedPage() {
         ? <div className="qshelf-wide"><FillingBoxes lots={fillingLots} /></div> : null },
       { at: after(7), node: <EndingRail listings={endingSoon} now={now} /> },
       { at: after(9), node: forYou && forYou.length > 0
-        ? <div className="qshelf-wide"><ShopsForYou shops={forYou} /></div> : null },
+        ? <div className="qshelf-wide"><Suspense fallback={null}><ShopsForYou shops={forYou} /></Suspense></div> : null },
       { at: after(11), node: <EarnRail listings={earn} /> },
       { at: after(15), node: <PreOrderRail listings={preOrders} now={now} /> },
     ];
@@ -436,20 +562,31 @@ export function FeedPage() {
     size && { key: 'size', label: option(sizeOptions, size), clear: () => set('size', '') },
   ].filter((chip): chip is { key: string; label: string; clear: () => void } => Boolean(chip));
   const onSheet = sheetCount(values);
+  /** Anything narrowing the grid besides the words searched for. */
+  const narrowed = activeFilters > 0 || Boolean(rarityFilter) || Boolean(feedView);
+  /** Every filter off, the search kept: the way out of an empty grid. */
+  const clearEveryFilter = () => setMany({
+    ...Object.fromEntries(SHEET_KEYS.map((key) => [key, ''])), view: '', group: '', kind: '',
+  });
 
   return (
     <main className="page qfeed">
       {/* The catalogue's cards are its heading; this names the page for screen readers. */}
       <h1 className="sr-only">Shop</h1>
+      {/* The top of the page sits on a block of colour, edge to edge; the drops come after it. */}
+      <div className="qfeed__band" data-home-top="" ref={bandRef}>
+      {/* A first visit starts with what this place is and why it is safe to pay here. */}
+      {browsing && <WelcomePanel />}
       <QuestBar />
-      {/* Orders still on their way, first: after paying, "where is it?" is the question. */}
-      {browsing && <ActiveOrders />}
 
       {/* Until a section can show, its place holds a skeleton and nothing below it draws. */}
-      {!showDaily && pending(true)}
+      {!showDaily && <FeedDailySkeleton />}
       {browsing && showDaily && <DailyDrop listings={rated} now={now} />}
-      {/* Drops sit up top, before the catalogue: an event on now beats any one item. */}
-      {showDaily && !showDrops && pending(false)}
+      </div>
+
+      {/* Drops sit up top, before the catalogue: an event on now beats any one item.
+          On the page, out of the block of colour. */}
+      {!showDrops && pending}
       {browsing && showDrops && <DropsStage drops={drops} />}
 
       {showDrops && (
@@ -458,14 +595,14 @@ export function FeedPage() {
         <div className="qzones" role="tablist" aria-label="Categories" ref={zonesRef}>
           <button type="button" role="tab" aria-selected={group === '' && !svc}
             className={`qzone${group === '' && !svc ? ' is-on' : ''}`} onClick={() => chooseGroup('')}>
-            <span className="qzone__medal qhue--gold"><CategoryIcon id="everything" /></span>
+            <ZonePhoto id="everything" />
             <span className="qzone__label">Everything</span>
           </button>
           {/* Services next to Everything: who ships it in, who makes it one of a kind. */}
           {SERVICE_ZONES.map((entry) => (
             <button key={entry.kind} type="button" role="tab" aria-selected={svc === entry.kind}
               className={`qzone qzone--service${svc === entry.kind ? ' is-on' : ''}`} onClick={() => chooseService(entry.kind)}>
-              <span className={`qzone__medal qhue--${entry.hue}`}>{entry.icon}</span>
+              <ZonePhoto id={entry.kind} />
               <span className="qzone__label">{entry.label}</span>
             </button>
           ))}
@@ -473,7 +610,7 @@ export function FeedPage() {
           {CATEGORY_GROUPS.map((entry) => (
             <button key={entry.id} type="button" role="tab" aria-selected={group === entry.id}
               className={`qzone${group === entry.id ? ' is-on' : ''}`} onClick={() => chooseGroup(entry.id)}>
-              <span className={`qzone__medal qhue--${entry.hue}`}><CategoryIcon id={entry.id} /></span>
+              <ZonePhoto id={entry.id} />
               <span className="qzone__label">{entry.label}</span>
             </button>
           ))}
@@ -507,21 +644,23 @@ export function FeedPage() {
 
       {wants === 'artist' && <ServiceStrip title="Artists who do this" sub="Restore, repaint, customise" picks={studioHits} />}
       {wants === 'forwarder' && <ServiceStrip title="Forwarders" sub="Routes, days and price per kg" picks={providers.forwarders} />}
-      {search && !photo && <ShopStrip title={`Shops for “${search}”`} sub="Known for it by name, tags or what they list" shops={searchShops} />}
+      {search && !photo && <Suspense fallback={null}><ShopStrip title={`Shops for “${search}”`} sub="Known for it by name, tags or what they list" shops={searchShops} /></Suspense>}
 
       {showGrid && svc ? <ServiceResults kind={svc} providers={providers} params={params} /> : (
       <>
       {showGrid && error && <ErrorNotice message={error} />}
 
+      {photo && (
+        <Suspense fallback={null}>
+        <PhotoFocus photo={photo} items={photoItems} region={photoRegion} onPick={pickRegion} onClear={clearPhoto} busy={loading} />
+        <AiScan photoUrl={photo.original ?? photo.dataUrl}
+          onFound={takeScan} />
+        </Suspense>
+      )}
+      {photo && !loading && <Suspense fallback={null}><PhotoSuggestions listings={photoSuggested} /></Suspense>}
       <div className="qrow__head">
         {photo ? (
-          <h2 className="qphoto">
-            <img loading="lazy" decoding="async" src={photo.dataUrl} alt="" />
-            Your photo
-            <button type="button" className="qphoto__clear" aria-label="Clear photo search" onClick={clearPhoto}>
-              <Icon name="close" size={12} />
-            </button>
-          </h2>
+          <h2>{photoRegion ? 'Matches for your pick' : 'Matches for your photo'}</h2>
         ) : (
           <h2>{search ? `“${search}”` : rarityFilter ? `${RARITY_LABELS[rarityFilter]} finds` : feedView ? FEED_VIEW_TITLES[feedView] : 'All items'}</h2>
         )}
@@ -530,29 +669,51 @@ export function FeedPage() {
           {search && !photo && <AlertMe search={search} category={category} maxPrice={maxPrice} condition={condition} seen={seenCategories} />}
         </span>
       </div>
+      {search && !photo && data?.near && shown.length > 0 && (
+        <p className="qrow__near muted">No exact matches for “{search}”. Showing close matches.</p>
+      )}
 
       {!showGrid || (loading && !data) ? (
         <SkeletonGrid count={6} />
       ) : shown.length === 0 ? (
         <>
-        <EmptyState title={photo ? 'Nothing like your photo yet'
-          : rarityFilter ? `Nothing ${RARITY_LABELS[rarityFilter].toLowerCase()} right now`
-          : browsing ? 'Nothing for sale yet' : 'Nothing matches those filters'}>
-          {photo
-            ? 'Try another photo, or search with words instead.'
-            : rarityFilter
-            ? 'Rarity moves with demand. Check back as things sell and fill.'
-            : search
-              ? 'Try something broader, or press “Alert me” to be told when a shop lists it.'
-              : activeFilters > 0
-                ? 'Try removing a filter.'
-                : 'Be the first to list something.'}
-        </EmptyState>
+        {photo ? (
+          <EmptyState title={photoRegion ? 'Nothing like that yet' : 'Nothing like your photo yet'}>
+            {photoRegion
+              ? 'Try another part of the photo, the whole photo, or search with words instead.'
+              : 'Try drawing round one thing in it, another photo, or search with words instead.'}
+          </EmptyState>
+        ) : search ? (
+          <EmptyState icon={<Icon name="search" size={24} />}
+            title={narrowed ? `Nothing for “${search}” with those filters` : `Nothing found for “${search}”`}
+            actions={<>
+              {narrowed && <button type="button" className="btn" onClick={clearEveryFilter}>Clear filters</button>}
+              <button type="button" className={narrowed ? 'btn btn--ghost' : 'btn'} onClick={() => set('q', '')}>Clear search</button>
+            </>}>
+            {narrowed
+              ? 'It may be here without them. Clear the filters, or search for something else.'
+              : 'Check the spelling or try something broader, or press “Alert me” to be told when a shop lists it.'}
+          </EmptyState>
+        ) : narrowed ? (
+          rarityFilter && activeFilters === 0 && !feedView ? (
+            <EmptyState title={`Nothing ${RARITY_LABELS[rarityFilter].toLowerCase()} right now`}
+              actions={<button type="button" className="btn btn--ghost" onClick={clearEveryFilter}>Show everything</button>}>
+              Rarity moves with demand. Check back as things sell and fill.
+            </EmptyState>
+          ) : (
+            <EmptyState title="Nothing matches those filters"
+              actions={<button type="button" className="btn" onClick={clearEveryFilter}>Clear filters</button>}>
+              Try removing a filter, or clear them all to see everything.
+            </EmptyState>
+          )
+        ) : (
+          <EmptyState title="Nothing for sale yet">Be the first to list something.</EmptyState>
+        )}
         {/* No items to show, but the people offering services are still worth knowing about. */}
         {browsing && <ServiceGrid providers={providers} />}
         </>
       ) : (
-        <div className="grid qgrid">
+        <div className="grid qgrid" ref={masonry}>
           {shown.slice(0, drawn).map((listing, n) => (
             <Fragment key={listing.id}>
               <LootCard listing={listing} priority={n < 2} />
@@ -562,6 +723,7 @@ export function FeedPage() {
             </Fragment>
           ))}
           {drawn < shown.length && <span ref={sentinel} className="qgrid__more" aria-hidden="true" />}
+          {gaps.map((gap, n) => <GapTile key={`${gap.column}:${gap.rowStart}`} gap={gap} listings={shown} slot={n} />)}
         </div>
       )}
       {drawn >= shown.length && canShowMore && (
@@ -578,6 +740,10 @@ export function FeedPage() {
 }
 
 const PAGE = 24;
+/** Cards drawn at first: past the end of the screen, with the rest a scroll away. */
+const FIRST_PAGE = 8;
+/** How many cards each view had drawn when it was left, by its filters. */
+const drawnLeft = new Map<string, number>();
 
 /** Longest a slow section holds back the ones below it. */
 const CASCADE_WAIT_MS = 1200;
@@ -610,11 +776,22 @@ function useCascade(ready: boolean[]): boolean[] {
  * over whenever the filters change.
  */
 function useProgressive(total: number, resetKey: string) {
-  const [drawn, setDrawn] = useState(PAGE);
+  // Back on a view, as many cards as were drawn when it was left: the spot
+  // being returned to is further down than the first screenful.
+  const [drawn, setDrawn] = useState(() => drawnLeft.get(resetKey) ?? FIRST_PAGE);
   const [sentinel, setSentinel] = useState<HTMLElement | null>(null);
   const totalRef = useRef(total);
   totalRef.current = total;
-  useEffect(() => setDrawn(PAGE), [resetKey]);
+  const keyRef = useRef(resetKey);
+  useEffect(() => {
+    if (keyRef.current === resetKey) return;
+    keyRef.current = resetKey;
+    setDrawn(FIRST_PAGE);
+  }, [resetKey]);
+  useEffect(() => {
+    if (drawn > FIRST_PAGE) drawnLeft.set(resetKey, drawn);
+    else drawnLeft.delete(resetKey);
+  }, [resetKey, drawn]);
   useEffect(() => {
     if (!sentinel) return;
     const watcher = new IntersectionObserver(([entry]) => {
@@ -624,6 +801,37 @@ function useProgressive(total: number, resetKey: string) {
     return () => watcher.disconnect();
   }, [sentinel]);
   return [drawn, setSentinel] as const;
+}
+
+/* ── The band of colour at the top ─────────────────────────────────────── */
+
+/**
+ * Where the band starts on the page, as --band-top on it, so its halftone
+ * carry on from the header's without a break. The header's height is its
+ * content's on a phone, and a notice can sit between the two, so it is
+ * measured rather than assumed.
+ */
+function useBandTop() {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const band = ref.current;
+    if (!band) return;
+    // Layout offsets, not the on-screen box: the page slides in on arrival,
+    // and a measure taken mid-slide would be off by the slide.
+    const measure = () => {
+      let top = 0;
+      for (let node: HTMLElement | null = band; node; node = node.offsetParent as HTMLElement | null) top += node.offsetTop;
+      band.style.setProperty('--band-top', `${top}px`);
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    const nav = document.querySelector('.nav');
+    if (nav) watch.observe(nav);
+    watch.observe(document.body);
+    window.addEventListener('resize', measure);
+    return () => { watch.disconnect(); window.removeEventListener('resize', measure); };
+  }, []);
+  return ref;
 }
 
 /* ── The top bar ───────────────────────────────────────────────────────── */
@@ -660,6 +868,7 @@ function QuestBar() {
  */
 function DailyDrop({ listings, now }: { listings: Rated[]; now: number }) {
   const { view, act } = useQuest();
+  const { user, promptAuth } = useSession();
   const [busy, setBusy] = useState(false);
   // Whether the flipped card is open in full; folded to a line unless opened.
   const [open, setOpen] = useState(false);
@@ -739,7 +948,8 @@ function DailyDrop({ listings, now }: { listings: Rated[]; now: number }) {
           <>
             <h3>Something rare is waiting</h3>
             <p className="qdrop__meta">Flip it for today&rsquo;s pick and +{XP.reveal} XP.</p>
-            <button type="button" className="btn btn--sm qbtn-gold" disabled={busy || !view} onClick={() => void reveal()}>
+            <button type="button" className="btn btn--sm qbtn-gold" disabled={busy || Boolean(user && !view)}
+              onClick={() => (user ? void reveal() : promptAuth("Sign in to flip today's pick and earn XP."))}>
               {busy ? 'Revealing…' : 'Reveal now'}
             </button>
           </>
@@ -750,49 +960,6 @@ function DailyDrop({ listings, now }: { listings: Rated[]; now: number }) {
 }
 
 /* ── One listing ───────────────────────────────────────────────────────── */
-
-/** A pixel heart for saving: hollow until saved, then full. */
-const HEART_FULL = 'M1 0h1v1h-1zM2 0h1v1h-1zM6 0h1v1h-1zM7 0h1v1h-1zM0 1h1v1h-1zM1 1h1v1h-1zM2 1h1v1h-1zM3 1h1v1h-1zM5 1h1v1h-1zM6 1h1v1h-1zM7 1h1v1h-1zM8 1h1v1h-1zM0 2h1v1h-1zM1 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM4 2h1v1h-1zM5 2h1v1h-1zM6 2h1v1h-1zM7 2h1v1h-1zM8 2h1v1h-1zM0 3h1v1h-1zM1 3h1v1h-1zM2 3h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM5 3h1v1h-1zM6 3h1v1h-1zM7 3h1v1h-1zM8 3h1v1h-1zM1 4h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM4 4h1v1h-1zM5 4h1v1h-1zM6 4h1v1h-1zM7 4h1v1h-1zM2 5h1v1h-1zM3 5h1v1h-1zM4 5h1v1h-1zM5 5h1v1h-1zM6 5h1v1h-1zM3 6h1v1h-1zM4 6h1v1h-1zM5 6h1v1h-1zM4 7h1v1h-1z';
-const HEART_EDGE = 'M1 0h1v1h-1zM2 0h1v1h-1zM6 0h1v1h-1zM7 0h1v1h-1zM0 1h1v1h-1zM3 1h1v1h-1zM5 1h1v1h-1zM8 1h1v1h-1zM0 2h1v1h-1zM4 2h1v1h-1zM8 2h1v1h-1zM0 3h1v1h-1zM8 3h1v1h-1zM1 4h1v1h-1zM7 4h1v1h-1zM2 5h1v1h-1zM6 5h1v1h-1zM3 6h1v1h-1zM5 6h1v1h-1zM4 7h1v1h-1z';
-
-function PixelHeart({ full }: { full: boolean }) {
-  return (
-    <svg width="18" height="16" viewBox="0 0 9 8" shapeRendering="crispEdges" aria-hidden="true">
-      {full ? <path d={HEART_FULL} fill="currentColor" /> : <path d={HEART_EDGE} fill="currentColor" />}
-      {full ? <path d="M2 1h1v1h-1zM1 2h1v1h-1z" fill="#fff" opacity=".85" /> : null}
-    </svg>
-  );
-}
-
-/** Where each little heart of a save's burst flies to, and how big it is. */
-// The button sits in the card's top-right corner, so the burst spills down
-// and to the left, into the photo, where none of it is cut off by the edge.
-const HEART_BURST = [
-  { x: -30, y: -12, s: 0.9, r: -18 }, { x: -40, y: 10, s: 1.1, r: -6 }, { x: -24, y: 30, s: 0.9, r: 12 },
-  { x: 0, y: 38, s: 0.75, r: 20 }, { x: 14, y: 24, s: 0.6, r: 28 }, { x: -52, y: -4, s: 0.6, r: -26 },
-  { x: -46, y: 34, s: 0.65, r: 8 },
-];
-
-/**
- * The save's reward, in the card's own pixel art: little hearts burst out of
- * the button and blink out as they rise, over a quick square ring. Taking a
- * save back drops one grey, broken-looking heart instead.
- */
-function HeartPop({ gain }: { gain: boolean }) {
-  return (
-    <span className={`qpop${gain ? '' : ' qpop--loss'}`} aria-hidden="true">
-      {gain && <span className="qpop__ring" />}
-      {(gain ? HEART_BURST : [{ x: 0, y: 26, s: 0.9, r: 14 }]).map((spot, i) => (
-        <span key={i} className="qpop__heart" style={{
-          ['--x' as string]: `${spot.x}px`, ['--y' as string]: `${spot.y}px`,
-          ['--s' as string]: spot.s, ['--r' as string]: `${spot.r}deg`, ['--d' as string]: `${i * 25}ms`,
-        }}>
-          <svg width="9" height="8" viewBox="0 0 9 8" shapeRendering="crispEdges"><path d={HEART_FULL} fill="currentColor" /></svg>
-        </span>
-      ))}
-    </span>
-  );
-}
 
 /**
  * A listing as a collectible: a frame in its rarity, the condition stamped on
@@ -809,6 +976,10 @@ export const LootCard = memo(function LootCard({ listing, priority = false }: { 
   // A closed campaign stays on the listing; the card only advertises one still taking bookings.
   const view = isTakingBookings(listing.preOrder) ? preOrderView(listing.preOrder!) : null;
   const left = listing.quantityMode === 'multiple' ? null : listing.quantityAvailable;
+  // The clock in the meta line already says when it ends; saying it again is a wasted line.
+  const why = rarity.reasons
+    .filter((reason) => rarity.hoursLeft === null || !(reason.startsWith('Ends in') || reason === 'Last hour'))
+    .slice(0, 2);
   const wasPrice = rarity.priceDropPercent
     ? Math.max(...(listing.priceHistory ?? []).map((entry) => entry.priceMinor))
     : null;
@@ -822,8 +993,10 @@ export const LootCard = memo(function LootCard({ listing, priority = false }: { 
   }
 
   return (
-    <Link to={`/listing/${listing.id}`} onPointerDown={tapFx}
-      className={`qloot qloot--${tier ?? 'plain'}${listing.affiliate ? ' is-affiliate' : ''}`}>
+    // The id is what going back returns to (ScrollManager): the same card,
+    // even after something above it - the "you looked at" row - has grown.
+    <Link to={`/listing/${listing.id}`} onPointerDown={tapFx} data-masonry-id={listing.id} id={`feed-${listing.id}`}
+      className={`qloot qloot--${tier ?? 'plain'}${listing.affiliate ? ' is-affiliate' : ''}${listing.ended ? ' is-ended' : ''}`}>
       <Thumb seed={listing.id} label={listing.title} photo={leadPhoto(listing)} className="thumb qloot__art" priority={priority}>
         {tier && <RarityRibbon tier={tier} />}
         <span className="qgrade" title="Condition">{factsOf(listing).condition}</span>
@@ -833,21 +1006,25 @@ export const LootCard = memo(function LootCard({ listing, priority = false }: { 
           <PixelHeart full={liked} />
           {pop && <HeartPop key={pop.id} gain={pop.gain} />}
         </button>
-        {rarity.priceDropPercent && <span className="qsticker-tag qsticker-tag--drop">−{rarity.priceDropPercent}%</span>}
-        {view && !rarity.priceDropPercent && <span className="qsticker-tag">Pre-order</span>}
+        {listing.ended
+          ? <span className="qsticker-tag qsticker-tag--drop">{ENDED_LABELS[listing.ended]}</span>
+          : <>
+              {rarity.priceDropPercent && <span className="qsticker-tag qsticker-tag--drop">−{rarity.priceDropPercent}%</span>}
+              {view && !rarity.priceDropPercent && <span className="qsticker-tag">Pre-order</span>}
+            </>}
       </Thumb>
       {/* Under the picture rather than on it: on the picture it sat on the
           condition stamp. With a booking amount too, the two share one strip
           rather than stacking into two bands of different heights. */}
-      {listing.channelDrop && listing.advancePercent ? (
+      {listing.channelDrop && hasAdvance(listing) ? (
         <span className="qloot__strips">
           <span className="qloot__drop" title="Exclusive channel drop"><Glyph name="bolt" size={11} /><span>Exclusive</span></span>
-          <span className="qloot__book" title={`Book with ${listing.advancePercent}% of the price`}>Book {listing.advancePercent}%</span>
+          <span className="qloot__book" title={`Book with ${advanceLabel(listing)}`}>Book {advanceLabel(listing)}</span>
         </span>
       ) : listing.channelDrop ? (
         <span className="qloot__drop" title="Exclusive channel drop"><Glyph name="bolt" size={11} /><span>Channel exclusive</span></span>
       ) : (
-        <AdvanceStrip percent={listing.advancePercent} />
+        <AdvanceStrip percent={listing.advancePercent} flatMinor={listing.advanceFlatMinor} />
       )}
 
       <div className="qloot__body">
@@ -862,7 +1039,7 @@ export const LootCard = memo(function LootCard({ listing, priority = false }: { 
         {/* Shipping is beside the price, never in it; wholesale is the one offer worth a flag. */}
         {(listing.shippingMinor != null || wholesaleHint(listing.offers, listing.priceMinor)) && (
           <span className="offr-chips">
-            <ShippingChip shippingMinor={listing.shippingMinor} />
+            <ShippingChip shippingMinor={listing.shippingMinor} offers={listing.offers} />
             <WholesaleChip offers={listing.offers} priceMinor={listing.priceMinor} currency={listing.currency} />
           </span>
         )}
@@ -888,9 +1065,11 @@ export const LootCard = memo(function LootCard({ listing, priority = false }: { 
           </span>
         )}
 
-        {rarity.reasons.length > 0 && (
-          <span className="qloot__why">{rarity.reasons.slice(0, 2).join(' · ')}</span>
-        )}
+        {why.length > 0 && <span className="qloot__why">{why.join(' · ')}</span>}
+
+        {/* Views, saves and the mood they add up to, as the listing page says it. */}
+        <CardBuzz views={listing.viewCount ?? 0} sold={listing.soldCount ?? 0}
+          saves={Math.max(0, (listing.likeCount ?? 0) + (liked === listing.liked ? 0 : liked ? 1 : -1))} />
 
         {/* The store, then its level under it: side by side they never fit a phone's half-width card. */}
         {listing.seller && (
@@ -899,8 +1078,8 @@ export const LootCard = memo(function LootCard({ listing, priority = false }: { 
               <Glyph name="crest" size={13} />
               {listing.seller.photoUrl && <StorePic url={listing.seller.photoUrl} />}
             </span>
-            <span className="qseller__name">{listing.seller.storefrontName}{listing.seller.pro && <ProBadge />}</span>
-            <span className="qseller__lv"><LevelChip tag={listing.seller.level} /></span>
+            <span className="qseller__name">{listing.seller.storefrontName}<SellerTick tier={listing.seller.tier} size={14} />{listing.seller.pro && <ProBadge />}</span>
+            <span className="qseller__lv"><SellerLevel seller={listing.seller} /></span>
           </span>
         )}
       </div>
@@ -910,7 +1089,158 @@ export const LootCard = memo(function LootCard({ listing, priority = false }: { 
 // minute, and most cards have nothing on that clock.
 }, (before, after) => before.listing.id === after.listing.id
   && before.listing.liked === after.listing.liked
+  && before.listing.ended === after.listing.ended
+  && before.listing.viewCount === after.listing.viewCount
+  && before.listing.likeCount === after.listing.likeCount
   && JSON.stringify(before.listing.rarity) === JSON.stringify(after.listing.rarity));
+
+/** A card's views and saves, short enough for a half-width card, and its mood. */
+function CardBuzz({ views, saves, sold }: { views: number; saves: number; sold: number }) {
+  const buzz = buzzOf({ views, saves, sold });
+  const short = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1).replace(/\.0$/, '')}k` : String(n));
+  return (
+    <span className={`qbuzz qbuzz--${buzz.tone}`} aria-label={`${views} views, ${saves} saves, ${buzz.label}`}>
+      <span className="qbuzz__stat"><Svg name="eye" size={12} />{short(views)}</span>
+      <span className="qbuzz__stat"><Svg name="heart" size={12} />{short(saves)}</span>
+      {/* A brand-new item already says so on its ribbon and in "Just listed". */}
+      {buzz.tone !== 'new' && <span className="qbuzz__mood" title={buzz.label}>{buzz.short}</span>}
+    </span>
+  );
+}
+
+/** What an ended card in a search says, on its picture. */
+const ENDED_LABELS: Record<NonNullable<FeedListing['ended']>, string> = {
+  sold_out: 'Sold out',
+  expired: 'Expired',
+  bookings_closed: 'Bookings closed',
+};
+
+/** A hole in the feed shorter than this is left empty: a tile would only be squeezed into it. */
+const GAP_TILE_MIN = 140;
+/** A hole at least this tall takes the shop's pictures as a 2 by 2. */
+const GAP_TALL = 260;
+/** A hole at least this tall keeps the shop to one row and lists what is trending under it. */
+const GAP_TRENDING = 420;
+/** One trending row's height in pixels, its gap included (see .qtrend__row). */
+const TREND_ROW = 44;
+/** Most trending rows one tile lists. */
+const TREND_MAX = 5;
+
+/** Items in this feed people are looking at, most first; newest first when nobody has looked yet. */
+function trendingOf(listings: FeedListing[]): { items: FeedListing[]; hot: boolean } {
+  const live = listings.filter((listing) => !listing.ended);
+  const scored = live.filter((listing) => popularity(listing) > 0)
+    .sort((a, b) => popularity(b) - popularity(a));
+  if (scored.length >= 3) return { items: scored, hot: true };
+  return { items: [...live].sort((a, b) => b.createdAt.localeCompare(a.createdAt)), hot: false };
+}
+
+/** The categories the trending items are in, busiest first. */
+function hotCategories(items: FeedListing[]): string[] {
+  const count = new Map<string, number>();
+  items.slice(0, 24).forEach((listing) => count.set(listing.category, (count.get(listing.category) ?? 0) + 1));
+  return [...count.entries()].sort((a, b) => b[1] - a[1]).map(([name]) => name);
+}
+
+/**
+ * A hole the masonry feed cannot fill: under the shorter column, above a
+ * full-width shelf. It is laid over the hole (position: absolute on the
+ * hole's grid lines), never in the grid's flow, so it cannot push the shelf
+ * down and make the hole it measures any bigger.
+ *
+ * What it holds grows with the hole: "More from <shop>" (the shop whose card
+ * is right above) as one row of pictures, then as a 2 by 2; a tall hole keeps
+ * the shop to one row and lists what is trending in this feed under it, and
+ * the busiest categories if there is room left. `slot` keeps two holes side
+ * by side from listing the same items.
+ */
+function GapTile({ gap, listings, slot }: { gap: MasonryGap; listings: FeedListing[]; slot: number }) {
+  const above = listings.find((listing) => listing.id === gap.above);
+  const seller = above?.seller ?? null;
+  const shop = seller?.username ? seller : null;
+  const others = shop ? listings.filter((listing) => listing.seller?.id === shop.id && listing.id !== above!.id) : [];
+  const trending = gap.height >= GAP_TRENDING;
+  const tall = !trending && gap.height >= GAP_TALL;
+  const pics = others.slice(0, tall ? 4 : 3);
+
+  // How many trending rows fit is measured, not guessed: the pictures above scale with the column.
+  const list = useRef<HTMLDivElement | null>(null);
+  const [room, setRoom] = useState(0);
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const read = () => setRoom(el.clientHeight);
+    read();
+    const watch = new ResizeObserver(read);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [trending]);
+
+  const { items, hot } = useMemo(() => trendingOf(listings), [listings]);
+  const shopIds = new Set([above?.id, ...others.map((listing) => listing.id)]);
+  const pool = items.filter((listing) => !shopIds.has(listing.id));
+  const rows = Math.max(0, Math.min(TREND_MAX, Math.floor((room - 24) / TREND_ROW)));
+  const picks = pool.slice(slot * TREND_MAX, slot * TREND_MAX + rows);
+  const spare = room - 24 - picks.length * TREND_ROW;
+  const categories = spare >= 96 ? hotCategories(pool).slice(0, 6) : [];
+
+  if (!shop && (!trending || pool.length === 0)) return null;
+  return (
+    <div data-masonry-fill="" className={`qgap${tall ? ' qgap--tall' : ''}${trending ? ' qgap--trend' : ''}`}
+      style={{ gridColumn: gap.column, gridRow: `${gap.rowStart} / ${gap.rowEnd}` }}>
+      {shop && (
+        <Link to={`/${shop.username}`} onPointerDown={tapFx} className="qgap__shop">
+          <span className="qgap__head">
+            <span className="qgap__kicker">More from</span>
+            <span className="qgap__name">{shop.storefrontName}</span>
+          </span>
+          {pics.length > 0 ? (
+            <span className="qgap__pics">
+              {pics.map((listing) => (
+                <Thumb key={listing.id} seed={listing.id} label={listing.title} photo={leadPhoto(listing)} className="thumb qgap__pic" />
+              ))}
+            </span>
+          ) : (
+            <span className="qgap__empty">{shop.followerCount > 0 ? `${shop.followerCount} following` : 'See the whole shop'}</span>
+          )}
+          <span className="qgap__go">Visit shop →</span>
+        </Link>
+      )}
+      {trending && (
+        <div className="qtrend" ref={list}>
+          {picks.length > 0 && (
+            <>
+              <span className="qgap__kicker qtrend__title">
+                <Glyph name="flame" size={11} />{hot ? 'Trending here' : 'Just listed'}
+              </span>
+              <ol className="qtrend__list">
+                {picks.map((listing, n) => (
+                  <li key={listing.id}>
+                    <Link to={`/listing/${listing.id}`} onPointerDown={tapFx} className="qtrend__row">
+                      <span className="qtrend__rank">{slot * TREND_MAX + n + 1}</span>
+                      <Thumb seed={listing.id} label={listing.title} photo={leadPhoto(listing)} className="thumb qtrend__pic" />
+                      <span className="qtrend__text">
+                        <span className="qtrend__name">{listing.title}</span>
+                        <span className="qtrend__price">{formatMoney(listing.priceMinor, listing.currency)}</span>
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
+          {categories.length > 0 && (
+            <span className="qtrend__cats">
+              {categories.map((name) => (
+                <Link key={name} to={`/?category=${encodeURIComponent(name)}`} onPointerDown={tapFx} className="qtrend__cat">{name}</Link>
+              ))}
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 /**
  * The store's picture over its crest. The address already comes with the
@@ -1091,26 +1421,28 @@ function clearServices(params: URLSearchParams) {
   for (const key of SERVICE_KEYS) params.delete(key);
 }
 
-const SERVICE_ZONES: { kind: ServiceKind; label: string; hue: string; icon: ReactNode }[] = [
-  {
-    kind: 'forwarder', label: 'Forwarders', hue: 'aqua',
-    icon: (
-      <svg className="cat__glyph" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-        strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M3 8 12 3l9 5v8l-9 5-9-5z" /><path d="m3 8 9 5 9-5M12 13v8M7.5 5.5l9 5" />
-      </svg>
-    ),
-  },
-  {
-    kind: 'artist', label: 'Artists', hue: 'pink',
-    icon: (
-      <svg className="cat__glyph" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-        strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 2-2 0-1.5-1.5-1.6-1.5-3 0-1.1.9-2 2-2H17a4 4 0 0 0 4-4c0-4-4-7-9-7z" />
-        <circle cx="7.5" cy="11" r="1" /><circle cx="10" cy="7" r="1" /><circle cx="15" cy="7.5" r="1" />
-      </svg>
-    ),
-  },
+/**
+ * The category row's pictures: things cut out of their backgrounds, all in
+ * one image (design/zones/build_sprite.py builds it, in this order). One file
+ * under /assets/ is one request and is cached for a year; it starts loading
+ * as soon as this page's code does, so it is there by the time the row draws.
+ */
+const ZONE_ORDER = ['everything', 'forwarder', 'artist', 'figures', 'models', 'cards', 'wear',
+  'tech', 'electronics', 'beauty', 'bags', 'books', 'home'];
+if (typeof Image !== 'undefined') new Image().src = zoneSprite;
+
+function ZonePhoto({ id }: { id: string }) {
+  const index = Math.max(0, ZONE_ORDER.indexOf(id));
+  return (
+    <span className="qzone__photo" aria-hidden="true">
+      <span className="qzone__pic" style={{ ['--zone' as string]: index, ['--zones' as string]: ZONE_ORDER.length } as CSSProperties} />
+    </span>
+  );
+}
+
+const SERVICE_ZONES: { kind: ServiceKind; label: string }[] = [
+  { kind: 'forwarder', label: 'Forwarders' },
+  { kind: 'artist', label: 'Artists' },
 ];
 
 const FORWARDER_SORTS = [{ value: 'rated', label: 'Top rated' }, { value: 'cheap', label: 'Cheapest per kg' }];

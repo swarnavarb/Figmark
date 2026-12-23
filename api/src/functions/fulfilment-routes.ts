@@ -1,30 +1,37 @@
 import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
-import { LOT_STAGES, LOT_STAGE_LABELS, ORDER_CHECKPOINTS, type LotStage, type OrderCheckpoint } from '../../../shared/enums.js';
+import { ORDER_CHECKPOINTS, type OrderCheckpoint } from '../../../shared/enums.js';
 import { byCustomer, tally } from '../../../shared/board.js';
 import { hasAnyCapability } from '../../../shared/capabilities.js';
 import { can } from '../../../shared/stores.js';
-import { TAGGED_ROLES, crewMayPress, crewSlots, hasArrived, photosFor, readyGated, supplierIdOf, type CrewRole } from '../../../shared/services.js';
+import { TAGGED_ROLES, crewMayPress, crewSlots, hasArrived, photosFor, readyGated, supplierIdOf, withPhotoLines, type CrewRole } from '../../../shared/services.js';
 import { preLotRouteOf } from '../../../shared/templates.js';
 import {
-  atSellerYet, coarseStage, currentStepOf, lotNo, lotNumberFrom, normaliseSteps,
-  itemStepOn, joinIndexOf, lotEndIndex, lotOffset, routeJoinsLot, routeOf, stepForStage, stepTickKey, triggeredStep,
+  LOT_NAME_MAX, atSellerYet, coarseStage, currentStepOf, lotNo, lotNumberFrom, normaliseSteps,
+  itemStepOn, joinIndexOf, lotOffset, renderStepText, routeJoinsLot, routeOf, stepTickKey, triggeredStep,
   type LotRoute, type RouteStep, type StageIcon, type StepSide, type StepTrigger, ticksOf
 } from '../../../shared/routes.js';
+import { tagOldWarehouse } from '../../../shared/route-words.js';
 import { COUNTRIES } from '../../../shared/countries.js';
 import { cleanLotCosts } from '../../../shared/lot-costs.js';
-import { UNDO_EXPIRED, canUndo, undoTag, withoutUndo } from './undo.js';
+import { UNDO_EXPIRED, canUndo, undoTag, withoutUndo, type UndoTag } from './undo.js';
+import { sameDoor } from '../../../shared/shipping.js';
+import { cleanAudience, removePhotos, showToBuyer, storeOrderPhoto, type AfterSave } from './step-photos.js';
+import { withdrawNotices } from './undo.js';
 import { RECEIVED_AS_MAX, ladderBeforeLot, withButtons, withReceivedAs } from '../../../shared/buttons.js';
-import { NOT_ACCEPTED_MESSAGE, awaitingAcceptance, daysFrom, isCancelledLike, isStopped } from '../../../shared/orders.js';
+import { buyerSettled, daysFrom, isCancelledLike, isStopped, itemsIn } from '../../../shared/orders.js';
 import {
-  AWAITING_LOT_ID, asBuyerSees, awaitingLot, furthestStage, inLot, lotPhase, settledHistory, stagesFor,
+  AWAITING_LOT_ID, LOT_CLOSED_MESSAGE, asBuyerSees, awaitingLot, furthestStage, inLot, isPendingUndo, lotPhase, settledHistory, stagesFor,
 } from '../../../shared/fulfilment.js';
-import type { Lot, LotCrewSettings, LotSupplier, Order, StageEvent, User } from '../../../shared/models.js';
+import type { Listing, Lot, LotCrewSettings, LotSupplier, Order, OrderPhoto, StageEvent, User } from '../../../shared/models.js';
+import { releaseWindow } from '../../../shared/preorder.js';
+import { dueBy } from '../../../shared/delivery-eta.js';
+import { slipRefundOpen } from './preorder.js';
 import { AuthError } from '../auth/errors.js';
 import { getAuthService } from '../auth/index.js';
 import { bookingFor, forwarderWorks } from '../service-access.js';
 import { getRepository } from '../data/index.js';
-import { mapLimit, tellLot } from '../data/lot-view.js';
+import { mapLimit } from '../data/lot-view.js';
 import {
   afterDelivered, deliver, dropFromCollection, isDeliveryLocked, lockedReason, syncLotDelivery, undeliver,
 } from '../delivery.js';
@@ -32,7 +39,8 @@ import { autoReleaseDays } from '../settings.js';
 import { offersAffiliate } from '../affiliate.js';
 import { linkDiscountMinor } from '../../../shared/affiliate.js';
 import { storeTag } from '../../../shared/storefront.js';
-import { capital, notify, notifyBuyers } from './notify.js';
+import { notify, notifyBuyers, orderNames } from './notify.js';
+import { gistOf } from '../../../shared/notifications.js';
 import { messageFromShop } from './message-routes.js';
 import { threadIdFor } from '../../../shared/handles.js';
 import { orderMoney, rupees } from '../../../shared/payments.js';
@@ -70,7 +78,7 @@ function stepForCheckpoint(
  * The route steps an order is worked along: its lot's, or - before it has a
  * lot - the before-lot half of the route its listing chose.
  */
-async function routeStepsOf(
+export async function routeStepsOf(
   repository: Awaited<ReturnType<typeof getRepository>>,
   order: Order,
   lot: Lot | null,
@@ -180,6 +188,8 @@ async function updateLotDetails(request: HttpRequest, _context: InvocationContex
   if (body.name !== undefined) {
     const name = body.name.trim();
     if (!name) return error(400, 'invalid_lot', 'A lot needs a name you will recognise.');
+    // Older, longer names stand until they are changed.
+    if (name !== lot.name && name.length > LOT_NAME_MAX) return error(400, 'invalid_lot', `Keep the lot's name to ${LOT_NAME_MAX} characters.`);
     lot.name = name;
   }
   if (body.description !== undefined) lot.description = body.description.trim();
@@ -249,13 +259,22 @@ async function myLots(request: HttpRequest, _context: InvocationContext) {
       lot,
       listingCount: listings.length,
       orderCount: orders.length,
-      unitCount: orders.reduce((sum, order) => sum + order.quantity, 0),
+      unitCount: orders.reduce((sum, order) => sum + itemsIn(order), 0),
       weightGrams: orders.reduce((sum, o) => sum + o.quantity * o.unitWeightGrams, 0),
       valueMinor: orders.reduce((sum, o) => sum + o.quantity * o.unitPriceMinor, 0),
       // The packing tally, off the orders already in hand. Managing a lot
       // and tracking one were two screens asking for the same rows twice;
       // this is the same answer at no extra cost.
       tally: tally(orders),
+      /* Delivered, but the buyer has not said so yet and the window to say it
+         is still open: a lot with any of these is not a completed lot. */
+      ...(() => {
+        const waiting = orders.filter((order) =>
+          (order.status === 'delivered' || order.status === 'shipped' || Boolean(order.checkpoints?.delivered))
+          && !buyerSettled(order));
+        /* People, not orders: one buyer with two orders is one buyer to hear from. */
+        return { awaitingBuyers: new Set(waiting.map((order) => order.buyerId)).size, awaitingOrders: waiting.length };
+      })(),
     };
   });
 
@@ -342,6 +361,7 @@ export async function buildLot(
   // number beside it is only the tiebreak.
   const name = body.name?.trim();
   if (!name) return refuse(400, 'invalid_lot', 'Give this lot a name.');
+  if (name.length > LOT_NAME_MAX) return refuse(400, 'invalid_lot', `Keep the lot's name to ${LOT_NAME_MAX} characters.`);
 
   const originCountry = body.originCountry?.trim();
   const destinationCountry = body.destinationCountry?.trim();
@@ -596,6 +616,8 @@ async function lotContents(request: HttpRequest, _context: InvocationContext) {
       ticks: ticksOf(order),
       /** Its own word for where it was received, which renames that button. */
       receivedAs: order.receivedAs ?? null,
+      /** The box it was packed in with the customer's other orders: they move on together. */
+      parcelId: order.parcelId ?? null,
       /** Where this item is on the lot's route: the lot's, its own, or what it has done. */
       currentStep: itemStepOn(
         route, step, order.currentStep, ticksOf(order),
@@ -620,7 +642,7 @@ async function lotContents(request: HttpRequest, _context: InvocationContext) {
     /* Called-off orders stay on the manifest above but are not counted. */
     totals: {
       lines: orders.filter(countsAsOrder).length,
-      units: orders.filter(countsAsOrder).reduce((sum, o) => sum + o.quantity, 0),
+      units: orders.filter(countsAsOrder).reduce((sum, o) => sum + itemsIn(o), 0),
       weightGrams: orders.filter(countsAsOrder).reduce((sum, o) => sum + o.quantity * o.unitWeightGrams, 0),
       valueMinor: orders.filter(countsAsOrder).reduce((sum, o) => sum + o.quantity * o.unitPriceMinor, 0),
     },
@@ -643,6 +665,8 @@ async function assignToLot(request: HttpRequest, _context: InvocationContext) {
     return error(400, 'invalid_request', 'Pick at least one listing.');
   }
 
+  // Nothing new goes into a closed lot: it is reopened first, and its buyers told.
+  if (!body.remove && lot.status === 'filled') return error(409, 'lot_closed', LOT_CLOSED_MESSAGE);
   const repository = await getRepository();
   const changed = await repository.assignListingsToLot(
     userId,
@@ -653,92 +677,39 @@ async function assignToLot(request: HttpRequest, _context: InvocationContext) {
 }
 
 /**
- * POST /api/lots/{id}/stage - advance the lot one stage.
+ * POST /api/lots/{id}/delete - delete a lot the shop no longer wants.
  *
- * The write that matters: it appends to the lot's history *and* to every order
- * inside it, which is what the buyer's tracking reads. Appending rather than
- * recomputing is what stops a re-tagged item rewinding someone's timeline.
+ * Only an empty one. Every item still in it is somebody's parcel with a
+ * timeline, so it is moved to another lot first - the screen offers that -
+ * and a lot something was delivered from stays as that item's record. Orders
+ * called off while in it keep nothing worth a lot, and listings feeding it
+ * stop feeding anything.
  */
-async function advanceStage(request: HttpRequest, _context: InvocationContext) {
+async function deleteLot(request: HttpRequest, _context: InvocationContext) {
   const id = request.params.id;
   if (!id) return error(400, 'invalid_request', 'A lot id is required.');
   const { lot, userId } = await ownedLot(request, id);
-
-  let body: { stage?: LotStage; note?: string };
-  try {
-    body = (await request.json()) as typeof body;
-  } catch {
-    return error(400, 'invalid_body', 'Request body must be JSON.');
-  }
-
-  const target = body.stage;
-  if (!target || !LOT_STAGES.includes(target)) {
-    return error(400, 'invalid_stage', 'Unknown stage.');
-  }
-  if (LOT_STAGES.indexOf(target) <= LOT_STAGES.indexOf(lot.stage)) {
-    return error(409, 'stage_not_forward', 'A lot can only move forward through its stages.');
-  }
-  // A landed lot is unpacked and its items go out one by one, so the crate is
-  // never "delivered" as a whole: each item is, and the lot closes itself once
-  // the last of them has.
-  if (target === 'delivered' || stepForStage(routeOf(lot), target) > lotEndIndex(routeOf(lot))) {
-    return error(
-      409,
-      'deliver_individually',
-      'After a lot is unpacked each item is dispatched and delivered on its own. Mark the items delivered one by one.',
-    );
-  }
-
-  // One lot, one position. This route names a stage and the route screen names
-  // a step, and they are two doors onto the same thing: a lot advanced through
-  // here without moving its step would read as still at the start, and every
-  // buyer in it would be told nothing had happened.
-  const route = routeOf(lot);
-  const step = stepForStage(route, target);
-  const now = new Date().toISOString();
-  const event: StageEvent = {
-    stage: target,
-    step: route.steps[step]?.name,
-    enteredAt: now,
-    note: body.note?.trim() || null,
-    recordedBy: userId,
-  };
-
-  // The lot alone: every order still riding in it reads the move off the lot
-  // (data/lot-view.ts). Called-off orders stay as they are, and an item
-  // already delivered on its own has left the crate - the crate's later news
-  // is not about it.
   const repository = await getRepository();
-  const updated = await repository.updateLot({
-    ...lot,
-    stage: target,
-    currentStep: step,
-    ...tellLot(lot, event, { moved: true }),
-    updatedAt: now,
-  });
-
-  const orders = (await repository.listOrdersForLot(lot.id))
-    .filter((order) => !isStopped(order.status) && order.status !== 'delivered');
-
-  // Every buyer in the lot, in one go. This is the notification the whole
-  // product is really for: twenty people paid for one shipment weeks ago and
-  // have no way of knowing it cleared customs unless somebody tells them.
-  // Without this they ask the seller one at a time, which is the conversation
-  // the channel exists to stop happening twenty times.
-  // To their own order rather than to the lot, which is the seller's view of
-  // it and shows them everybody else's purchases.
-  await notifyBuyers(
-    repository,
-    orders,
-    ({ items, shop }) => ({
-      kind: 'lot_moved',
-      title: `${capital(items)} from ${shop}: ${LOT_STAGE_LABELS[target]}`,
-      body: `Travelling with ${lot.name}. Tap to see where it is.`,
-    }),
-    { except: lot.sellerId, track: lot.id },
-  );
-
-  return json(200, { lot: updated, ordersUpdated: orders.length });
+  const orders = (await repository.listOrdersForLot(id)).filter((order) => !isCancelledLike(order.status));
+  const delivered = orders.filter((order) => order.status === 'delivered').length;
+  if (delivered > 0) {
+    return error(409, 'lot_delivered', delivered === 1
+      ? 'An item in this lot has already been delivered, so the lot stays as its record.'
+      : `${delivered} items in this lot have already been delivered, so the lot stays as their record.`);
+  }
+  if (orders.length > 0) {
+    return json(409, {
+      error: 'lot_not_empty',
+      count: orders.length,
+      message: orders.length === 1
+        ? 'Move the item in this lot to another lot first, then delete it.'
+        : `Move the ${orders.length} items in this lot to another lot first, then delete it.`,
+    });
+  }
+  const feeding = await repository.listListingsInLot(id);
+  if (feeding.length > 0) await repository.assignListingsToLot(userId, feeding.map((listing) => listing.id), null);
+  await repository.deleteLot(lot.sellerId, id);
+  return json(200, { deleted: id });
 }
 
 /** POST /api/lots/{id}/tracking - record the forwarder's tracking reference. */
@@ -895,6 +866,15 @@ async function setCrew(request: HttpRequest, _context: InvocationContext) {
  * unit counts. Just this order's own timeline, plus the tracking reference and
  * dispatch estimate, which are the only two lot facts a buyer needs.
  */
+/** The earliest undo window still open on these events, or null. */
+function nextSettle(events: readonly Pick<StageEvent, 'undoUntil'>[], now = Date.now()): string | null {
+  let soonest: string | null = null;
+  for (const event of events) {
+    if (event.undoUntil && isPendingUndo(event, now) && (soonest === null || event.undoUntil < soonest)) soonest = event.undoUntil;
+  }
+  return soonest;
+}
+
 async function orderTracking(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   const user = await auth.requireAuth(request);
@@ -910,9 +890,12 @@ async function orderTracking(request: HttpRequest, _context: InvocationContext) 
   // A dispatch the seller can still take back has not happened yet for the buyer.
   const order = stored.sellerId === user.id ? stored : asBuyerSees(stored);
 
-  const lot = inLot(order) ? await repository.getLot(order.sellerId, order.lotId) : null;
-  const sellers = await repository.listUsersByIds([order.sellerId]);
-  const listing = await repository.getListing(order.listingId);
+  // Independent reads, side by side rather than one round trip after another.
+  const [lot, sellers, listing] = await Promise.all([
+    inLot(order) ? repository.getLot(order.sellerId, order.lotId) : Promise.resolve(null),
+    repository.listUsersByIds([order.sellerId]),
+    repository.getListing(order.listingId),
+  ]);
   const leadPhoto = listing?.photos.find((photo) => photo.isPrimary) ?? listing?.photos[0] ?? null;
 
   /* The timeline the buyer reads is the lot's route, in the seller's own
@@ -955,7 +938,13 @@ async function orderTracking(request: HttpRequest, _context: InvocationContext) 
   // A step that can still be undone is in effect but on no timeline yet.
   const orderForClient = {
     ...order,
-    stageHistory: settledHistory(healedHistory),
+    // Photo lines show the photo, and only while the buyer is shown it.
+    stageHistory: withPhotoLines(settledHistory(healedHistory), order).map((event) => {
+      /* A line written with the old built-in step's name ("Photo added ·
+         Received at China / international warehouse") reads as the step now does. */
+      const said = event.note ? tagOldWarehouse(event.note) : event.note;
+      return said === event.note ? event : { ...event, note: renderStepText(said!, { origin: lot?.originCountry, destination: lot?.destinationCountry }) };
+    }),
     // The buyer sees the photos the shop shared with them, and no others.
     photos: order.sellerId === user.id ? order.photos ?? [] : photosFor(order, 'buyer'),
   };
@@ -1001,8 +990,37 @@ async function orderTracking(request: HttpRequest, _context: InvocationContext) 
     route && position === join - 1 && currentStepOf(lot!) < join && join < route.steps.length,
   );
 
+  // The shop's very first sale is the order whose money reached it first,
+  // pre-orders included - worked out here, so "Your first sale!" is never
+  // shown on a second sale just because this phone had not shown it yet.
+  const firstPaidAt = (entry: { payments?: readonly { at: string; kind: string; amountMinor: number }[] | null }) =>
+    (entry.payments ?? []).filter((payment) => payment.kind !== 'refund' && payment.amountMinor > 0)
+      .reduce<string | null>((first, payment) => (first === null || payment.at < first ? payment.at : first), null);
+  let firstSale = false;
+  // The moment is only shown fresh: an order first paid weeks ago is not
+  // worth reading the shop's whole order book on every open.
+  const paidAt = firstPaidAt(order);
+  if (stored.buyerId !== user.id && paidAt !== null && Date.now() - Date.parse(paidAt) < 14 * 86_400_000) {
+    const sold = (await repository.listOrderFiguresForSeller(order.sellerId))
+      .map((entry) => ({ id: entry.id, at: firstPaidAt(entry) }))
+      .filter((entry): entry is { id: string; at: string } => entry.at !== null)
+      .sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
+    firstSale = sold[0]?.id === order.id;
+  }
+
+  /* Packed in one box with the same customer's other orders: which ones. */
+  const boxMates = order.parcelId
+    ? (await repository.listOrdersForBuyer(order.buyerId))
+      .filter((other) => other.parcelId === order.parcelId && other.sellerId === order.sellerId)
+      .map((other) => ({ id: other.id, itemName: other.itemName, quantity: other.quantity }))
+    : [];
+
   return json(200, {
     order: orderForClient,
+    /** The box this order shares with the customer's other orders, or null. */
+    box: order.parcelId ? { id: order.parcelId, orders: boxMates } : null,
+    /** For the shop: this is the first order it was ever paid for. */
+    firstSale,
     stages: stagesFor(order),
     currentStage: furthestStage(order),
     preLot: {
@@ -1026,7 +1044,7 @@ async function orderTracking(request: HttpRequest, _context: InvocationContext) 
           originCountry: lot!.originCountry ?? null,
           destinationCountry: lot!.destinationCountry ?? null,
           /** The lot as a whole, in a few words: filling, closed, in transit, received. */
-          lotPhase: lotPhase(lot!),
+          lotPhase: lotPhase(lot!, { asBuyer: stored.sellerId !== user.id }),
         }
       : null,
     /** True while it is sold, bound for a lot, and not in one. */
@@ -1040,17 +1058,20 @@ async function orderTracking(request: HttpRequest, _context: InvocationContext) 
     // The only two things the lot contributes to the buyer's view.
     trackingReference: lot?.forwarder?.trackingReference ?? (order.shipment?.awb || null),
     estimatedDispatchAt: lot?.estimatedDispatchAt ?? null,
+    /**
+     * When the next step still inside its three minutes lands on this
+     * timeline, or null. Nothing is written then - the step was saved long
+     * before - so an open page reads again at this time rather than waiting
+     * for somebody to reload it.
+     */
+    settlesAt: nextSettle([...stored.stageHistory, ...(lot?.stageHistory ?? [])]),
     // For the Details tab's product card - the listing as it is now, not the
     // order's own frozen snapshot, so a photo added after the sale still shows.
     listing: listing ? {
       id: listing.id, title: listing.title, photoUrl: leadPhoto?.url ?? null,
       // What a shared picture of this order says: how full the group buy is,
       // and whether a link to it pays whoever shares it.
-      preOrder: listing.preOrder ? {
-        joined: listing.preOrder.filledCount + (listing.preOrder.pledgedCount ?? 0),
-        threshold: listing.preOrder.fillThreshold,
-        cutoffAt: listing.preOrder.cutoffAt,
-      } : null,
+      preOrder: listing.preOrder ? preOrderFacts(listing.preOrder, order) : null,
       affiliate: offersAffiliate(listing),
       /** What a friend saves through the sharer's link, in paise; 0 when the shop offers none. */
       buyerOffMinor: offersAffiliate(listing) ? linkDiscountMinor(listing.affiliate) : 0,
@@ -1092,49 +1113,6 @@ export async function lotsStoreFor(
   const owner = await repository.getUserById(storeId);
   if (!owner?.sellerProfile) return null;
   return can(owner, user.id, 'lots') ? owner.id : null;
-}
-
-/**
- * GET /api/me/lots/board - the tracking screen.
- *
- * One card per lot, with the counts it is read by. Every number is derived from
- * the orders in the lot rather than stored on it, so a card can never claim
- * progress the items themselves have not made.
- */
-async function lotsBoard(request: HttpRequest, _context: InvocationContext) {
-  const auth = await getAuthService();
-  const user = await auth.requireCapability(request, ['sell']);
-
-  const sellerId = await lotsStoreFor(request, user, request.query.get('store') ?? undefined);
-  if (!sellerId) return error(403, 'forbidden', 'You cannot work the lots in that store.');
-
-  const repository = await getRepository();
-  const lots = await repository.listLots({ sellerId });
-
-  const cards = await Promise.all(
-    lots.map(async (lot) => {
-      const orders = await repository.listOrdersForLot(lot.id);
-      return {
-        lot: {
-          id: lot.id,
-          name: lot.name,
-          stage: lot.stage,
-          status: lot.status,
-          origin: lot.origin ?? '',
-          estimatedDispatchAt: lot.estimatedDispatchAt,
-          updatedAt: lot.updatedAt,
-        },
-        tally: tally(orders),
-      };
-    }),
-  );
-
-  // Most recently touched first: the lot that just moved is the lot being
-  // worked, which is what the board is for. Creation order would put a quiet
-  // old lot above the one filling up right now.
-  cards.sort((a, b) => b.lot.id.localeCompare(a.lot.id));
-  cards.sort((a, b) => (a.lot.updatedAt < b.lot.updatedAt ? 1 : -1));
-  return json(200, { lots: cards });
 }
 
 /**
@@ -1223,6 +1201,19 @@ async function lotBoard(request: HttpRequest, _context: InvocationContext) {
 /** Ticks made as part of a batch, which reads the board once rather than per order. */
 const IN_BATCH = new WeakSet<HttpRequest>();
 
+/**
+ * What a batch hands each of its ticks: one undo tag for the whole press, so
+ * one Undo takes back every order in it; the box the orders were packed in;
+ * and `quiet`, where the batch tells the buyer once itself rather than once
+ * per order.
+ */
+interface BatchTick { tag?: UndoTag | null; parcelId?: string | null; unpack?: boolean; quiet?: boolean }
+const BATCH_TICKS = new WeakMap<HttpRequest, BatchTick>();
+
+/** Said when Dispatched is pressed without the tracking number. */
+const AWB_REQUIRED = 'Add the AWB / tracking number to dispatch it - the customer tracks their parcel by it.';
+const COURIER_REQUIRED = 'Add the courier name to dispatch it - the customer needs it to track their parcel by its AWB.';
+
 async function setCheckpoint(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   // Only authenticated here. Who may tick what depends on which side of the
@@ -1232,7 +1223,13 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
   const orderId = request.params.id;
   if (!orderId) return error(400, 'invalid_order', 'An order id is required.');
 
-  let body: { checkpoint?: string; on?: boolean; orderIds?: string[]; courier?: string; awb?: string; label?: string; undoOf?: string };
+  let body: {
+    checkpoint?: string; on?: boolean; orderIds?: string[]; courier?: string; awb?: string; label?: string; undoOf?: string;
+    /** An optional photo of this press, as a data URL; see step-photos.ts. */
+    photo?: string;
+    /** Who sees that photo, the shop's choice: the buyer, the supplier, the handler. The crew's starts as theirs. */
+    photoShowTo?: string[];
+  };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -1259,6 +1256,8 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
   if (customId && !button) return error(404, 'no_such_button', 'That route has no such button.');
 
   const sellerId = await lotsStoreFor(request, user, order.sellerId);
+  /** Who is pressing, as a photo of it is labelled; null for a forwarder, who keeps no order photos. */
+  let pressedAs: 'seller' | 'supplier' | 'handler' | null = 'seller';
   if (sellerId === order.sellerId) {
     // Working it as the store, which is a selling action like any other.
     if (!hasAnyCapability(user.capabilities, ['sell'])) {
@@ -1288,6 +1287,7 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
             : 'The shop has not handed you that button on this lot.',
       );
     }
+    pressedAs = role === 'forwarder' ? null : role;
     /* The ready gate: the seller says a customer's parcel can go - paid up,
        nothing still to add - and until then the handler holds it. */
     if (role === 'handler' && readyGated(lot) && checkpoint === 'dispatched' && body.on !== false
@@ -1310,14 +1310,95 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
      written under it. Outside the window it is an ordinary press. */
   const undoing = body.undoOf ?? null;
   if (undoing && !canUndo(order.stageHistory, undoing)) return error(409, 'undo_expired', UNDO_EXPIRED);
-  const tag = undoing ? null : undoTag(now);
+  const batch = BATCH_TICKS.get(request) ?? null;
+  const tag = undoing ? null : batch?.tag ?? undoTag(now);
+  /* Packed into a box with their other orders, or taken out of it again. */
+  const boxIt = () => {
+    if (on && !undoing && batch?.parcelId) order.parcelId = batch.parcelId;
+    else if (!on && (batch?.unpack || checkpoint === 'packed')) order.parcelId = null;
+  };
   const undoReply = (key: string) => (tag ? { undo: { id: tag.undoId, until: tag.undoUntil, checkpoint: key, on: !on } } : {});
 
-  // Shipping or handing over a booking is serving it, and the seller has not
-  // yet said they will. Undoing a tick is always allowed.
-  if (on && (checkpoint === 'dispatched' || checkpoint === 'delivered') && awaitingAcceptance(order)) {
-    return error(409, 'not_accepted', NOT_ACCEPTED_MESSAGE);
-  }
+  /* The step as the buyer reads it, for a photo's caption and the notice. */
+  const stepLabel = () => {
+    // The name the tick is filed under on the timeline, so the photo's caption matches it.
+    const said = typeof body.label === 'string' ? body.label.trim().slice(0, RECEIVED_AS_MAX) : '';
+    if (checkpoint === 'china_received' && (said || order.receivedAs)) return said || order.receivedAs!;
+    const filed = customId ? null : stepForCheckpoint(lot ? routeOf(lot).steps : preLotRouteOf(order).steps, checkpoint, order);
+    // In words a person reads: the lot's country, or "international" before there is a lot.
+    const vars = { origin: lot?.originCountry, destination: lot?.destinationCountry };
+    return renderStepText(filed?.name || button?.name || (customId ? key : CHECKPOINT_EVENT_TEXT[checkpoint].replace(/\.$/, '')), vars);
+  };
+
+  /* The press's photo, if one came with it: one of the order's photos, of
+     this step, shown to whoever the shop chose (the crew's to themselves).
+     Stored only once nothing else can refuse the press, so a refusal never
+     leaves a photo behind. */
+  const wantsPhoto = on && !undoing && pressedAs !== null && typeof body.photo === 'string' && body.photo.length > 0;
+  const audience = body.photoShowTo === undefined ? ['buyer' as const] : cleanAudience(body.photoShowTo);
+  if (wantsPhoto && pressedAs === 'seller' && !audience) return error(400, 'invalid_audience', 'Show a photo to the buyer, the supplier or the handler.');
+  /** What to do once the order is saved: notices, deleted files. */
+  const afters: AfterSave[] = [];
+  const takePhoto = async () => {
+    if (!wantsPhoto) return { photo: null };
+    return storeOrderPhoto(body.photo!, user.id, order, now, {
+      addedAs: pressedAs!, showTo: pressedAs === 'seller' ? audience! : [pressedAs!], step: key, stepName: stepLabel(),
+    });
+  };
+  /** A photo that came with the press and is shown to the buyer: told with the step, one notice not two. */
+  let withPhoto = false;
+  const addPhoto = (photo: OrderPhoto | null) => {
+    if (!photo) return;
+    order.photos = [...(order.photos ?? []), photo];
+    withPhoto = photo.showTo.includes('buyer');
+    if (withPhoto) afters.push(showToBuyer(order, photo, user.id, now, true));
+  };
+  /* Taking a press back takes its photos with it: off the order and the
+     timeline here, out of the store once the order is saved. */
+  const dropPhotos = () => {
+    if (on) return;
+    afters.push(removePhotos(order, (order.photos ?? []).filter((photo) => photo.step === key), user.id, now));
+  };
+  /* The buyer hears of every press once the three minutes it can be undone
+     in have passed - and never, if it is undone in them. */
+  const tellBuyer = async (saved: Order) => {
+    /* Ready to dispatch is the shop's word to its handler, not news for the
+       buyer: told to them it read as progress, and taking it back sent "took
+       back a step", which buried the real news of the lot in their bell. */
+    if (checkpoint === 'ready_to_dispatch' && !customId) {
+      if (undoing) {
+        const handlerId = lot?.handler?.handlerUserId;
+        if (handlerId) await withdrawNotices(repository, [handlerId], undoing);
+        return;
+      }
+      // A batch tells the handler once for the whole parcel (setCheckpoints).
+      if (lot && tag && !IN_BATCH.has(request)) {
+        await tellHandlerReady(repository, [saved], lot, on, { except: user.id, notBefore: tag.undoUntil, undoId: tag.undoId });
+      }
+      return;
+    }
+    if (undoing) {
+      await withdrawNotices(repository, [order.buyerId], undoing);
+      return;
+    }
+    if (!tag) return;
+    // A box's press - or its take-back - is told once, for the whole box, by the batch.
+    if (batch?.quiet) return;
+    const name = stepLabel();
+    await notifyBuyers(repository, [saved], ({ items, shop }) => ({
+      kind: 'lot_moved',
+      title: on ? `${items.charAt(0).toUpperCase()}${items.slice(1)} from ${shop}: ${name}` : `${shop} took back a step on ${items}`,
+      body: on ? (withPhoto ? 'It moved on - with a photo. Tap to see it.' : 'It moved on. Tap to see where it is.') : `${name} - taken back.`,
+    }), {
+      except: order.sellerId, notBefore: tag.undoUntil, undoId: tag.undoId,
+      /* Progress shares one row per lot, the latest step on top. A step taken
+         back gets a row of its own, so it never hides the news before it. */
+      ...(on ? { track: order.lotId ?? order.id } : {}),
+    });
+  };
+  const finish = async () => {
+    for (const after of afters) await after(repository);
+  };
 
   /* A step the route says changes hands with a courier (`forward`) takes the
      courier name and AWB with its button, whichever button that is. Kept on
@@ -1337,15 +1418,25 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
     if (isStopped(order.status)) {
       return error(409, 'order_stopped', 'That order was called off or refunded, so it no longer moves along the route.');
     }
+    const shot = await takePhoto();
+    if ('refusal' in shot) return shot.refusal;
+    dropPhotos();
     order.customTicks = { ...(order.customTicks ?? {}), [customId]: on ? now : null };
     order.updatedAt = now;
+    boxIt();
     order.stageHistory = undoing
       ? withoutUndo(order.stageHistory, undoing)
       : [
           ...order.stageHistory,
-          { stage: order.stage, step: button.name, enteredAt: now, note: on ? `${button.name}.` : `${button.name} — undone.`, recordedBy: user.id, ...handOver, ...tag },
+          {
+            stage: order.stage, step: button.name, enteredAt: now, note: on ? `${button.name}.` : `${button.name} — undone.`,
+            recordedBy: user.id, ...(on ? { tick: key } : {}), ...handOver, ...tag,
+          },
         ];
+    addPhoto(shot.photo);
     const saved = await repository.updateOrder(order);
+    await finish();
+    await tellBuyer(saved);
     return json(200, {
       order: { id: saved.id, checkpoints: saved.checkpoints ?? {}, customTicks: saved.customTicks ?? {}, status: saved.status },
       ...undoReply(key),
@@ -1369,6 +1460,17 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
   if (on && (checkpoint === 'dispatched' || checkpoint === 'delivered') && order.paymentStatus === 'claimed') {
     return error(409, 'awaiting_payment', 'The buyer says they paid. Check whether it arrived and answer that first, then dispatch it.');
   }
+  /* The customer tracks their parcel by its AWB, so it goes out with one:
+     Dispatched is never pressed without it. Taking it back needs none. */
+  if (checkpoint === 'dispatched' && on && !undoing && !order.checkpoints?.dispatched) {
+    if (!awb) return error(400, 'awb_required', AWB_REQUIRED);
+    if (!courier) return error(400, 'courier_required', COURIER_REQUIRED);
+  }
+  /* Correcting a sent parcel's details keeps both: neither is cleared on its own. */
+  if (checkpoint === 'dispatched' && on && order.checkpoints?.dispatched && (courier || awb)) {
+    if (!awb) return error(400, 'awb_required', AWB_REQUIRED);
+    if (!courier) return error(400, 'courier_required', COURIER_REQUIRED);
+  }
   if (withShipment && isStopped(order.status)) {
     return error(409, 'order_stopped', 'That order was called off or refunded, so it is not being shipped.');
   }
@@ -1385,14 +1487,24 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
       { stage: order.stage, enteredAt: now, note: `${shipmentNote} (updated)`, recordedBy: user.id },
     ];
     const saved = await repository.updateOrder(order);
-    await notifyBuyers(repository, [order], ({ items, shop }) => ({
-      kind: 'lot_moved',
-      title: `${shop} added tracking for ${items}`,
-      body: shipmentNote!,
-    }), { except: order.sellerId });
     const siblings = !inLot(order)
       ? await repository.listSellerOrdersIn(order.lotId, order.sellerId)
       : await repository.listOrdersForLot(order.lotId);
+    /* One box, one AWB: correcting it on one order corrects the box. */
+    const boxed = order.parcelId
+      ? siblings.filter((other) => other.id !== order.id && other.parcelId === order.parcelId && other.checkpoints?.dispatched)
+      : [];
+    for (const other of boxed) {
+      other.shipment = { courier, awb, at: now };
+      other.updatedAt = now;
+      other.stageHistory = [...other.stageHistory, { stage: other.stage, enteredAt: now, note: `${shipmentNote} (updated)`, recordedBy: user.id }];
+      await repository.updateOrder(other);
+    }
+    await notifyBuyers(repository, [order, ...boxed], ({ items, shop }) => ({
+      kind: 'lot_moved',
+      title: `${shop} added tracking for ${items}`,
+      body: shipmentNote!,
+    }), { except: order.sellerId, link: `/order/${encodeURIComponent(order.id)}` });
     return json(200, {
       order: { id: saved.id, checkpoints: saved.checkpoints ?? {}, status: saved.status },
       tally: tally(siblings),
@@ -1419,8 +1531,13 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
     }
   }
 
+  const shot = await takePhoto();
+  if ('refusal' in shot) return shot.refusal;
+  dropPhotos();
+
   order.checkpoints = { ...(order.checkpoints ?? {}), [checkpoint]: on ? now : null };
   order.updatedAt = now;
+  boxIt();
 
   /* Where it was received, in the seller's words, for an item with no lot
      yet: the same tick, only labelled. Undoing the tick drops the label. */
@@ -1449,6 +1566,7 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
       enteredAt: now,
       note: on ? receivedNote ?? `${CHECKPOINT_EVENT_TEXT[checkpoint]}` : `${CHECKPOINT_EVENT_TEXT[checkpoint]} — undone.`,
       recordedBy: user.id,
+      ...(on ? { tick: key } : {}),
       ...handOver,
       ...tag,
       ...(undoBefore ? { undoBefore } : {}),
@@ -1490,8 +1608,12 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
     }
   }
 
+  addPhoto(shot.photo);
   let saved = await repository.updateOrder(order);
-  if (delivered) saved = await afterDelivered(saved, repository, user.id);
+  await finish();
+  // A delivery sends its own notice, with what to do next - held the same way.
+  if (delivered) saved = await afterDelivered(saved, repository, user.id, tag ? { notBefore: tag.undoUntil, undoId: tag.undoId } : undefined, { quiet: batch?.quiet === true });
+  if (!delivered || undoing) await tellBuyer(saved);
 
   // A lot is done once every live item in it has reached its buyer; a direct
   // sale has no lot, and its board is this shop's own direct orders only.
@@ -1524,7 +1646,16 @@ async function setCheckpoint(request: HttpRequest, _context: InvocationContext) 
 async function setCheckpoints(request: HttpRequest, context: InvocationContext) {
   const auth = await getAuthService();
   await auth.requireAuth(request);
-  let body: { orderIds?: unknown; checkpoint?: string; on?: boolean; label?: string };
+  let body: {
+    orderIds?: unknown; checkpoint?: string; on?: boolean; label?: string;
+    /** The courier and AWB, with Dispatched: one box, one tracking number. */
+    courier?: string; awb?: string;
+    /**
+     * One customer's orders as one box: all of them or none, one undo for the
+     * lot, one word to the buyer. With `pack`, this press puts them in the box.
+     */
+    together?: boolean; pack?: boolean; undoOf?: string;
+  };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -1535,26 +1666,207 @@ async function setCheckpoints(request: HttpRequest, context: InvocationContext) 
     : [];
   if (ids.length === 0) return error(400, 'invalid_request', 'Pick at least one order.');
   if (ids.length > 100) return error(400, 'too_many', 'At most a hundred at a time.');
+  const on = body.on !== false;
+  const courier = typeof body.courier === 'string' ? body.courier.trim().slice(0, 80) : '';
+  const awb = typeof body.awb === 'string' ? body.awb.trim().slice(0, 80) : '';
+  if (body.together === true) return setBox(request, context, ids, { ...body, on, courier, awb });
 
-  const one = { checkpoint: body.checkpoint, on: body.on, label: body.label };
+  const one = { checkpoint: body.checkpoint, on: body.on, label: body.label, ...(courier ? { courier } : {}), ...(awb ? { awb } : {}) };
   /* A delivery can finish its lot, so deliveries go one at a time: two
      closing the same lot at once would race on the lot itself. */
-  const results = await mapLimit(ids, body.checkpoint === 'delivered' ? 1 : 4, async (id) => {
-    const tick = {
-      headers: request.headers,
-      query: new URLSearchParams(),
-      params: { id },
-      json: async () => one,
-    } as unknown as HttpRequest;
-    IN_BATCH.add(tick);
-    const answer = await setCheckpointRoute(tick, context);
-    const reply = answer.jsonBody as { order?: { id: string; checkpoints: Record<string, string | null>; status: string }; message?: string; error?: string };
-    return answer.status && answer.status >= 300
-      ? { id, ok: false as const, error: reply.error ?? 'refused', message: reply.message ?? 'That did not save.' }
-      : { id, ok: true as const, order: reply.order };
-  });
+  const results = await mapLimit(ids, body.checkpoint === 'delivered' ? 1 : 8, (id) => batchTick(request, context, id, one));
   const failed = results.filter((result) => !result.ok).length;
+  /* A customer's parcel cleared (or held) in one go is one word to the
+     handler, not one per order. */
+  const landed = results.filter((result) => result.ok).map((result) => result.id);
+  if (body.checkpoint === 'ready_to_dispatch' && landed.length > 0) {
+    try {
+      const repository = await getRepository();
+      const user = await auth.requireAuth(request);
+      const orders = (await Promise.all(landed.map((id) => repository.getOrder(id)))).filter((order): order is Order => Boolean(order));
+      const byLot = new Map<string, Order[]>();
+      for (const order of orders) if (inLot(order)) byLot.set(order.lotId, [...(byLot.get(order.lotId) ?? []), order]);
+      for (const [lotId, theirs] of byLot) {
+        const lot = await repository.getLot(theirs[0]!.sellerId, lotId);
+        if (lot) await tellHandlerReady(repository, theirs, lot, body.on !== false, { except: user.id });
+      }
+    } catch {
+      // The ticks are saved; the handler still sees them on their board.
+    }
+  }
   return json(200, { results, done: results.length - failed, failed });
+}
+
+/** One order's tick inside a batch, answered as a line of the batch's results. */
+async function batchTick(
+  request: HttpRequest, context: InvocationContext, id: string,
+  one: Record<string, unknown>, extra?: BatchTick,
+): Promise<{ id: string; ok: true; order: { id: string; checkpoints: Record<string, string | null>; status: string } | undefined }
+  | { id: string; ok: false; error: string; message: string }> {
+  const tick = {
+    headers: request.headers,
+    query: new URLSearchParams(),
+    params: { id },
+    json: async () => one,
+  } as unknown as HttpRequest;
+  IN_BATCH.add(tick);
+  if (extra) BATCH_TICKS.set(tick, extra);
+  const answer = await setCheckpointRoute(tick, context);
+  const reply = answer.jsonBody as { order?: { id: string; checkpoints: Record<string, string | null>; status: string }; message?: string; error?: string };
+  return answer.status && answer.status >= 300
+    ? { id, ok: false as const, error: reply.error ?? 'refused', message: reply.message ?? 'That did not save.' }
+    : { id, ok: true as const, order: reply.order };
+}
+
+/**
+ * One customer's orders pressed as one box: "Pack all" puts them in it, and
+ * "Dispatch box" sends it on one AWB. All or none - an order that refuses
+ * puts the others back - with one undo for the whole box and one notice to
+ * the customer, not one per order.
+ */
+async function setBox(
+  request: HttpRequest, context: InvocationContext, ids: string[],
+  body: { checkpoint?: string; on: boolean; label?: string; courier: string; awb: string; pack?: boolean; undoOf?: string },
+) {
+  const key = typeof body.checkpoint === 'string' ? body.checkpoint : '';
+  if (!key) return error(400, 'invalid_checkpoint', 'Name a checkpoint to tick.');
+  const { on } = body;
+  const undoing = typeof body.undoOf === 'string' && body.undoOf ? body.undoOf : null;
+  const repository = await getRepository();
+  const orders = (await Promise.all(ids.map((id) => repository.getOrder(id)))).filter((order): order is Order => Boolean(order));
+  if (orders.length !== ids.length) return error(404, 'not_found', 'No such order.');
+  const first = orders[0]!;
+  if (orders.some((order) => order.sellerId !== first.sellerId || order.buyerId !== first.buyerId)) {
+    return error(400, 'one_customer', 'A box goes to one customer: pick one customer\'s orders.');
+  }
+  if (on && !undoing) {
+    if (orders.some((order) => !sameDoor(order.shipTo, first.shipTo))) {
+      return error(409, 'different_address', 'These orders go to different addresses, so they cannot share a box. Pack them one by one.');
+    }
+    if (key === 'dispatched' && !body.awb) return error(400, 'awb_required', AWB_REQUIRED);
+    if (key === 'dispatched' && !body.courier) return error(400, 'courier_required', COURIER_REQUIRED);
+    const stopped = orders.find((order) => isStopped(order.status));
+    if (stopped) return error(409, 'order_stopped', `${stopped.itemName} was called off or refunded, so it is not in the box.`);
+  }
+
+  const now = new Date().toISOString();
+  const tag = undoing ? null : undoTag(now);
+  const parcelId = on && !undoing && body.pack ? `pcl_${randomUUID().slice(0, 12)}` : null;
+  const one = {
+    checkpoint: key, on, label: body.label,
+    ...(body.courier ? { courier: body.courier } : {}), ...(body.awb ? { awb: body.awb } : {}),
+    ...(undoing ? { undoOf: undoing } : {}),
+  };
+  const extra: BatchTick = { tag, parcelId, unpack: !on && body.pack === true, quiet: true };
+  const results = await mapLimit(ids, 8, (id) => batchTick(request, context, id, one, extra));
+  const refused = results.filter((result) => !result.ok);
+
+  if (refused.length > 0) {
+    /* All or none: what did go through is taken back, as if never pressed. */
+    if (tag) {
+      const back = { checkpoint: key, on: !on, undoOf: tag.undoId };
+      await mapLimit(results.filter((result) => result.ok), 8, async (result) => {
+        const undone = await batchTick(request, context, result.id, back, { unpack: on && body.pack === true, quiet: true });
+        // Past its window already: the plain press the other way instead.
+        if (!undone.ok) await batchTick(request, context, result.id, { checkpoint: key, on: !on }, { unpack: on && body.pack === true, quiet: true });
+      });
+    }
+    const why = refused[0] as { id: string; message: string };
+    const name = orders.find((order) => order.id === why.id)?.itemName ?? 'One order';
+    return json(409, { error: 'box_refused', message: `${name}: ${why.message}`, results, done: 0, failed: refused.length });
+  }
+
+  if (undoing) {
+    await withdrawNotices(repository, [first.buyerId], undoing).catch(() => undefined);
+  } else if (!on && tag) {
+    /* Taken back for the whole box at once: one word for it, not one per order. */
+    const lot = inLot(first) ? await repository.getLot(first.sellerId, first.lotId) : null;
+    const filed = stepForCheckpoint(lot ? routeOf(lot).steps : preLotRouteOf(first).steps, key as OrderCheckpoint, first);
+    const name = renderStepText(filed?.name || (ORDER_CHECKPOINTS.includes(key as OrderCheckpoint) ? CHECKPOINT_EVENT_TEXT[key as OrderCheckpoint].replace(/\.$/, '') : key),
+      { origin: lot?.originCountry, destination: lot?.destinationCountry });
+    const count = orders.length;
+    await notifyBuyers(repository, orders, ({ shop }) => ({
+      kind: 'lot_moved',
+      title: `${shop} took back a step on your ${count} orders`,
+      body: `${name} - taken back.`,
+    }), {
+      except: first.sellerId, notBefore: tag.undoUntil, undoId: tag.undoId,
+      link: `/order/${encodeURIComponent(first.id)}`,
+    }).catch(() => undefined);
+  } else if (on && tag && key === 'delivered') {
+    /* Delivered: one notice for the whole box, written once every order in it
+       is delivered - naming each one, so none is missed. It used to be one
+       per order, written from parallel ticks, and a buyer could end up told
+       about only one of them. */
+    const fresh = (await Promise.all(ids.map((id) => repository.getOrder(id)))).filter((order): order is Order => Boolean(order));
+    const held = fresh.some((order) => order.hold.state === 'held');
+    const named = await orderNames(repository, first);
+    const count = fresh.length;
+    const names = fresh.map((order) => order.itemName).join(', ');
+    await notify(repository, [first.buyerId], {
+      kind: 'order_delivered',
+      title: count === 1 ? `Your order from ${named.shop} was delivered` : `Your ${count} orders from ${named.shop} were delivered`,
+      body: `${gistOf(names, `${count} orders`, 140)}. Tap "${held ? 'Yes, it arrived' : 'I received it'}" on each once it is in your hands`
+        + ` - each counts as a completed order on your record - then rate the shop.`,
+      link: count === 1 ? `/order/${encodeURIComponent(first.id)}` : '/purchases',
+    }, { except: first.sellerId, notBefore: tag.undoUntil, undoId: tag.undoId }).catch(() => undefined);
+  } else if (on && tag) {
+    /* Anything else: one word for the box: what happened to it, and its tracking number. */
+    const lot = inLot(first) ? await repository.getLot(first.sellerId, first.lotId) : null;
+    const filed = stepForCheckpoint(lot ? routeOf(lot).steps : preLotRouteOf(first).steps, key as OrderCheckpoint, first);
+    const name = renderStepText(filed?.name || (ORDER_CHECKPOINTS.includes(key as OrderCheckpoint) ? CHECKPOINT_EVENT_TEXT[key as OrderCheckpoint].replace(/\.$/, '') : key),
+      { origin: lot?.originCountry, destination: lot?.destinationCountry });
+    const count = orders.length;
+    await notifyBuyers(repository, orders, ({ shop }) => ({
+      kind: 'lot_moved',
+      title: key === 'dispatched'
+        ? `${shop} dispatched your ${count} orders in one box`
+        : body.pack ? `${shop} packed your ${count} orders in one box` : `Your ${count} orders from ${shop}: ${name}`,
+      body: key === 'dispatched'
+        ? `Courier: ${body.courier} · AWB ${body.awb}. Tap to track it.`
+        : 'Tap to see it.',
+    }), {
+      except: first.sellerId, notBefore: tag.undoUntil, undoId: tag.undoId,
+      track: first.lotId ?? first.id, link: `/order/${encodeURIComponent(first.id)}`,
+    }).catch(() => undefined);
+  }
+
+  const parcels = parcelId ?? (orders.find((order) => order.parcelId)?.parcelId ?? null);
+  return json(200, {
+    results, done: results.length, failed: 0, parcelId: parcels,
+    ...(tag ? { undo: { id: tag.undoId, until: tag.undoUntil, checkpoint: key, on: !on } } : {}),
+  });
+}
+
+/**
+ * Tell the lot's domestic handler that a customer's parcel is cleared to
+ * dispatch - or, taken back, to hold it. One row per customer in their bell,
+ * the latest word on top, opening their board for the lot.
+ */
+async function tellHandlerReady(
+  repository: Awaited<ReturnType<typeof getRepository>>,
+  orders: readonly Order[],
+  lot: Lot,
+  on: boolean,
+  options: { except?: string; notBefore?: string; undoId?: string },
+): Promise<void> {
+  const handlerId = lot.handler?.handlerUserId;
+  if (!handlerId || orders.length === 0) return;
+  const byBuyer = new Map<string, Order[]>();
+  for (const order of orders) byBuyer.set(order.buyerId, [...(byBuyer.get(order.buyerId) ?? []), order]);
+  for (const [buyerId, theirs] of byBuyer) {
+    const names = await orderNames(repository, theirs[0]!);
+    const items = theirs.length === 1 ? gistOf(theirs[0]!.itemName, '1 order', 40) : `${theirs.length} orders`;
+    await notify(repository, [handlerId], {
+      kind: 'ready_to_dispatch',
+      title: on ? `Ready to dispatch: ${names.buyer}'s parcel` : `Hold ${names.buyer}'s parcel`,
+      body: on
+        ? `${names.shop} cleared ${items} to go out. Dispatch it and add the courier and AWB.`
+        : `${names.shop} took back Ready to dispatch on ${items}. Do not send it yet.`,
+      link: `/services/crew/${encodeURIComponent(lot.sellerId)}/${encodeURIComponent(lot.id)}`,
+      group: { key: `ready:${lot.id}:${buyerId}`, actor: names.shop, title: () => (on ? `Ready to dispatch: ${names.buyer}'s parcel` : `Hold ${names.buyer}'s parcel`) },
+    }, options);
+  }
 }
 
 /**
@@ -1564,13 +1876,21 @@ async function setCheckpoints(request: HttpRequest, context: InvocationContext) 
  * every order of one customer: `{ orderIds }`. It goes as a message from the
  * shop, in the thread the two of them already have, so the customer can answer
  * it; a customer with no handle yet gets it on their bell instead. Once a day
- * for the same orders: a reminder on every tap is how a shop gets muted.
+ * for the same customer: a reminder on every tap is how a shop gets muted.
+ *
+ * `{ draft: true }` sends nothing: it answers with the words the shop would
+ * send, the button under them, and whether it can go now, for the seller to
+ * read and edit first. `{ text }` sends the seller's own words in place of
+ * ours; the pay button goes under them either way.
  */
+/** The longest payment reminder a seller can write. */
+const REMINDER_TEXT_MAX = 1000;
+
 async function paymentReminder(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   const user = await auth.requireCapability(request, ['sell']);
 
-  let body: { orderIds?: unknown };
+  let body: { orderIds?: unknown; text?: unknown; draft?: unknown };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -1578,6 +1898,10 @@ async function paymentReminder(request: HttpRequest, _context: InvocationContext
   }
   const ids = Array.isArray(body.orderIds) ? [...new Set(body.orderIds.filter((id): id is string => typeof id === 'string'))] : [];
   if (ids.length === 0 || ids.length > 50) return error(400, 'invalid_orders', 'Name the orders to remind them about.');
+  const draft = body.draft === true;
+  const own = typeof body.text === 'string' ? body.text.trim() : null;
+  if (body.text !== undefined && (own === null || own.length === 0)) return error(400, 'invalid_text', 'Write something to send.');
+  if (own && own.length > REMINDER_TEXT_MAX) return error(400, 'invalid_text', `Keep it under ${REMINDER_TEXT_MAX} characters.`);
 
   const repository = await getRepository();
   const found = await Promise.all(ids.map((id) => repository.getOrder(id)));
@@ -1601,34 +1925,48 @@ async function paymentReminder(request: HttpRequest, _context: InvocationContext
   const what = due.length === 1
     ? `your ${due[0]!.itemName} is ready to go out`
     : `your ${due.length} orders (${due.map((order) => order.itemName).join(', ')}) are ready to go out`;
-  const text = `${hello}${what}. ${rupees(owedMinor)} is still due - please pay it so we can dispatch `
+  const ours = `${hello}${what}. ${rupees(owedMinor)} is still due - please pay it so we can dispatch `
     + `${due.length === 1 ? 'it' : 'them'} to you. Thank you! - ${shopName}`;
+  const text = own ?? ours;
   const link = `/order/${due[0]!.id}`;
+  const button = due.length === 1 ? { href: link, label: 'View order & pay' } : { href: '/purchases', label: `View your ${due.length} orders & pay` };
+  const title = `A reminder from ${shopName}`;
 
-  /* Once a day. The words carry the orders and the amount, so the same
-     reminder again is the same text - and a changed balance is news. */
+  /* Once a day for this customer, whatever the words: the seller can edit
+     them, so the same reminder again need not be the same text. */
   const DAY = 86_400_000;
   const recent = await repository.listNotifications(first!.buyerId, 50);
-  const sentBell = recent.some((row) => row.kind === 'seller_nudge' && row.body === text && Date.now() - Date.parse(row.createdAt) < DAY);
+  const sentBell = recent.some((row) => (row.kind === 'seller_nudge' || row.kind === 'payment_reminder') && row.title === title && Date.now() - Date.parse(row.createdAt) < DAY);
   const handles = [shop?.sellerProfile?.username, buyer?.username];
   const thread = handles.every(Boolean) ? threadIdFor(handles[0]!, handles[1]!) : null;
   const sentMessage = thread
-    ? (await repository.listMessages(thread, 30)).some((message) => message.body === text && Date.now() - Date.parse(message.createdAt) < DAY)
+    ? (await repository.listMessages(thread, 30)).some((message) => message.from.userId === first!.sellerId
+      && Boolean(message.link?.label.endsWith('& pay')) && Date.now() - Date.parse(message.createdAt) < DAY)
     : false;
-  if (sentBell || sentMessage) return error(429, 'too_soon', 'They were reminded about this in the last 24 hrs.');
+  const tooSoon = sentBell || sentMessage;
+  if (draft) {
+    return json(200, {
+      draft: true, text: ours, button: { label: button.label }, owedMinor, currency: due[0]!.currency,
+      via: thread ? 'message' : 'bell', tooSoon,
+      /* For "Send + WhatsApp": the number the seller's WhatsApp opens a chat
+         with (already on the lot board for them), and the page the pay
+         button opens, to put under the words there too. */
+      whatsapp: { phone: buyer?.phone ?? null, payPath: button.href },
+    });
+  }
+  if (tooSoon) return error(429, 'too_soon', 'They were reminded about this in the last 24 hrs.');
 
-  const message = await messageFromShop(repository, first!.sellerId, first!.buyerId, text, user.id,
-    due.length === 1 ? { href: link, label: 'View order & pay' } : { href: '/purchases', label: `View your ${due.length} orders & pay` });
+  const message = await messageFromShop(repository, first!.sellerId, first!.buyerId, text, user.id, button);
   if (message) {
     // Where the seller can read the conversation it went into.
     return json(200, { sent: true, via: 'message', thread: `/messages/${encodeURIComponent(message.to.handle)}?as=${encodeURIComponent(message.from.handle)}` });
   }
-  await notify(repository, [first!.buyerId], { kind: 'seller_nudge', title: `A reminder from ${shopName}`, body: text, link }, { except: user.id });
+  await notify(repository, [first!.buyerId], { kind: 'payment_reminder', title, body: text, link }, { except: user.id });
   return json(200, { sent: true, via: 'bell', thread: null });
 }
 
-export const lotsBoardRoute = handler(lotsBoard);
 export const lotBoardRoute = handler(lotBoard);
+export const deleteLotRoute = handler(deleteLot);
 export const setCheckpointRoute = handler(setCheckpoint);
 export const setCheckpointsRoute = handler(setCheckpoints);
 export const paymentReminderRoute = handler(paymentReminder);
@@ -1636,7 +1974,6 @@ export const myLotsRoute = handler(myLots);
 export const createLotRoute = handler(createLot);
 export const lotContentsRoute = handler(lotContents);
 export const assignToLotRoute = handler(assignToLot);
-export const advanceStageRoute = handler(advanceStage);
 export const setTrackingRoute = handler(setTracking);
 export const setCrewRoute = handler(setCrew);
 export const updateLotDetailsRoute = handler(updateLotDetails);
@@ -1648,12 +1985,40 @@ app.http('me-lots', { ...anon, methods: ['GET'], route: 'me/lots', handler: myLo
 app.http('lot-create', { ...anon, methods: ['POST'], route: 'lots', handler: createLotRoute });
 app.http('lot-contents', { ...anon, methods: ['GET'], route: 'lots/{id}/contents', handler: lotContentsRoute });
 app.http('lot-assign', { ...anon, methods: ['POST'], route: 'lots/{id}/assign', handler: assignToLotRoute });
-app.http('lot-stage', { ...anon, methods: ['POST'], route: 'lots/{id}/stage', handler: advanceStageRoute });
 app.http('lot-tracking', { ...anon, methods: ['POST'], route: 'lots/{id}/tracking', handler: setTrackingRoute });
 app.http('lot-details', { ...anon, methods: ['POST'], route: 'lots/{id}/details', handler: updateLotDetailsRoute });
-app.http('lots-board', { ...anon, methods: ['GET'], route: 'me/lots/board', handler: lotsBoardRoute });
+app.http('lot-delete', { ...anon, methods: ['POST'], route: 'lots/{id}/delete', handler: deleteLotRoute });
 app.http('lot-board', { ...anon, methods: ['GET'], route: 'lots/{id}/board', handler: lotBoardRoute });
 app.http('order-checkpoint', { ...anon, methods: ['POST'], route: 'orders/{id}/checkpoint', handler: setCheckpointRoute });
 app.http('order-checkpoints', { ...anon, methods: ['POST'], route: 'orders/checkpoints', handler: setCheckpointsRoute });
 app.http('order-payment-reminder', { ...anon, methods: ['POST'], route: 'orders/payment-reminder', handler: paymentReminderRoute });
 app.http('order-tracking', { ...anon, methods: ['GET'], route: 'orders/{id}', handler: orderTrackingRoute });
+
+/**
+ * What the order page says about the pre-order this order is in: where it has
+ * got to, when it is expected, and - after a release slip - the new date and
+ * whether the buyer may swap the order for a refund.
+ */
+function preOrderFacts(pre: NonNullable<Listing['preOrder']>, order: Order) {
+  const inThisRun = !pre.roundFrom || (order.placedAt ?? order.createdAt) >= pre.roundFrom;
+  const stage = !inThisRun ? 'going'
+    : pre.closedAt ? 'closed'
+      : pre.decisionDueAt ? 'deciding'
+        : pre.filledAt || pre.proceededShortAt ? 'going' : 'filling';
+  const slipped = Boolean(pre.releaseSlippedAt && pre.releaseWasAt && order.placedAt && order.placedAt < pre.releaseSlippedAt);
+  return {
+    joined: pre.filledCount,
+    threshold: pre.fillThreshold,
+    cutoffAt: pre.cutoffAt,
+    stage,
+    released: pre.released === true,
+    release: pre.released ? null : releaseWindow(pre.releaseAt)?.label ?? null,
+    slip: slipped ? {
+      at: pre.releaseSlippedAt!,
+      was: releaseWindow(pre.releaseWasAt)?.label ?? null,
+      now: releaseWindow(pre.releaseAt)?.label ?? null,
+      dueBy: dueBy(order),
+    } : null,
+    slipRefundable: slipped && pre.slipRefund === true && slipRefundOpen(order),
+  };
+}

@@ -4,7 +4,9 @@ import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react
 import { labelFor } from '@shared/fulfilment';
 import { actionsFor } from '@shared/orders';
 import { checkUsername, suggestUsername, USERNAME_PROBLEMS } from '@shared/handles';
-import { ApiRequestError, api, type ActivityResponse, type BlockedRow, type CollectorPage, type FeedListing, type PostCard, type PublicProfile } from '../api';
+import { RestrictDialog } from '../components/RestrictDialog';
+import { BAN_SCOPE_LABELS, isFullBan } from '@shared/shop-bans';
+import { ApiRequestError, api, type SavedStoreCard, type ActivityResponse, type BlockedRow, type ShopBanRow, type CollectorPage, type FeedListing, type PostCard, type PublicProfile } from '../api';
 import { listingRarity } from '@shared/quest';
 import { LootCard } from './FeedPage';
 import { SkeletonText, useToast } from '../components/Feedback';
@@ -16,13 +18,18 @@ import { formatMoney, timeAgo } from '../format';
 import { useSession } from '../session';
 import { verifiedChecks } from '@shared/verification';
 import { VerifiedChips } from '../components/VerifiedChips';
-import { EarnPill, earnOf } from '../components/Affiliate';
+import { EarnPill, earnOf } from '../components/EarnPill';
 import { PushCard } from '../components/PushControls';
 import { TwoFactorSettings } from '../components/TwoFactor';
+import { EmailConfirm, PasswordSettings, PhoneNumberSettings, useVerifyStatus } from '../components/AccountSettings';
 import { PictureField, TagInput } from '../components/PageFields';
 import { useDraftUploads } from '../draft-uploads';
 import '../styles/ProfilePage.css';
 import { factsOf } from '@shared/catalog';
+import { SAVED_STORE_KINDS, type SavedStoreKind } from '@shared/feed';
+import { noteStoreSaved } from '../components/SaveStore';
+import { Icon } from '../components/Icon';
+import { SegPill } from '../components/SegPill';
 
 type Tab = 'collection' | 'saved' | 'posts' | 'photos' | 'wins' | 'listings' | 'sales' | 'following' | 'settings';
 
@@ -57,6 +64,47 @@ function waitingOn(data: ActivityResponse, userId: string) {
 }
 
 /**
+ * Brings a sticky row of tabs to where it pins - just under the header - and
+ * slides its chosen tab to the row's start, as the menu's Saves opens it.
+ *
+ * Held there while the page above it fills in (the header, the shelf and the
+ * verification card all arrive after the tabs), so a late picture does not
+ * push the tabs back down; any touch, wheel or key lets go at once.
+ */
+function pinTabs(row: HTMLElement | null): () => void {
+  let frame = 0;
+  let quietSince = 0;
+  let lastY = -1;
+  const started = performance.now();
+  const stop = () => {
+    cancelAnimationFrame(frame);
+    for (const kind of ['wheel', 'touchstart', 'keydown', 'mousedown'] as const) window.removeEventListener(kind, stop);
+  };
+  const step = (now: number) => {
+    const el = row ?? document.querySelector<HTMLElement>('.tabs--sticky');
+    if (el) {
+      // Where the row sits in the page when not pinned: measured unstuck, in the same frame, so nothing paints.
+      const was = el.style.position;
+      el.style.position = 'static';
+      const natural = el.getBoundingClientRect().top + window.scrollY;
+      el.style.position = was;
+      const pinAt = parseFloat(getComputedStyle(el).top) || 0;
+      const y = Math.max(0, Math.round(natural - pinAt));
+      if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y);
+      const on = el.querySelector<HTMLElement>('.tab.is-on');
+      if (on) el.scrollLeft = Math.max(0, on.offsetLeft - parseFloat(getComputedStyle(el).paddingLeft || '0'));
+      if (y !== lastY) { lastY = y; quietSince = now; }
+    }
+    // Settled: the target has not moved for a while, or it has been long enough.
+    if ((el && now - quietSince > 600) || now - started > 4000) { stop(); return; }
+    frame = requestAnimationFrame(step);
+  };
+  for (const kind of ['wheel', 'touchstart', 'keydown', 'mousedown'] as const) window.addEventListener(kind, stop, { passive: true });
+  frame = requestAnimationFrame(step);
+  return stop;
+}
+
+/**
  * One profile, both sides of the account.
  *
  * "My Listings" and "My Purchases" sit side by side as tabs rather than behind
@@ -77,7 +125,16 @@ export function ProfilePage() {
   const [waiting, setWaiting] = useState<boolean | null>(null);
   useEffect(() => {
     if (named || waiting !== null) return;
-    void api.myCollection().then((result) => setWaiting(result.candidates.length > 0)).catch(() => setWaiting(false));
+    let settled = false;
+    void api.myCollection()
+      .then((result) => { if (!settled) setWaiting(result.candidates.length > 0); })
+      .catch(() => { if (!settled) setWaiting(false); })
+      .finally(() => { settled = true; });
+    // Never held up on it: settling every purchase can take a while on a cold
+    // server, and the page must not sit on a skeleton for it. Past a moment it
+    // opens on posts, and a late answer does not move the tab under the reader.
+    const timer = window.setTimeout(() => { if (!settled) { settled = true; setWaiting(false); } }, 700);
+    return () => { window.clearTimeout(timer); settled = true; };
   }, [named, waiting]);
   const tab: Tab = named ?? (waiting ? 'collection' : 'posts');
   const deciding = !named && waiting === null;
@@ -90,16 +147,39 @@ export function ProfilePage() {
   }, [user?.username]);
   const setTab = (next: Tab) => setParams({ tab: next }, { replace: true });
   const [tabsRef, stuck, tabsAttach] = useStuck<HTMLDivElement>();
+  const verify = useVerifyStatus();
   const location = useLocation();
   /** Edit profile: the Settings tab, scrolled to, so the tap lands somewhere visible. */
   const editProfile = () => navigate({ search: '?tab=settings', hash: '#settings' }, { replace: true });
 
   // `#settings` (from Edit profile here or on your public page) brings the
-  // settings into view once the tab has rendered.
+  // settings into view once the tab has rendered; `#phone`, `#notifications`
+  // and `#password` (from Quests and elsewhere) bring their own section.
+  // `#ready` (from Add to collection on an order) brings the deliveries
+  // waiting to be added into view; a hash naming nothing on the page lands on
+  // the tabs, so the opened tab is at least on screen.
   useEffect(() => {
-    if (tab !== 'settings' || location.hash !== '#settings') return;
-    requestAnimationFrame(() => document.getElementById('settings')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-  }, [tab, location.hash, location.key]);
+    if (!location.hash || deciding) return;
+    const id = location.hash.slice(1);
+    // `#tabs` (Saves and the like, from the profile menu): the row of tabs
+    // pinned under the header, the opened one first in it, from the start.
+    if (id === 'tabs') return pinTabs(tabsRef.current);
+    // The section may render a while after the tab (the collection waits on
+    // the server): keep looking for a few seconds, then settle for the tabs.
+    let tries = 0;
+    let timer = 0;
+    const find = () => {
+      const target = document.getElementById(id);
+      // Once the shelf has loaded without it (nothing waiting), stop looking.
+      const settled = id === 'ready' && document.querySelector('.qcollection');
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      else if (!settled && ++tries < 60) timer = window.setTimeout(find, 100);
+      else tabsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+    const frame = requestAnimationFrame(find);
+    return () => { cancelAnimationFrame(frame); window.clearTimeout(timer); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the ref is read when it runs
+  }, [tab, deciding, location.hash, location.key]);
 
   useEffect(() => {
     let cancelled = false;
@@ -178,8 +258,8 @@ export function ProfilePage() {
           {user.capabilities.canForward && <span className="badge badge--accent">Forwarder</span>}
           {user.capabilities.isAdmin && <span className="badge badge--accent">Admin</span>}
           {!verified && <span className="badge badge--warn">Not verified</span>}
-          <span className="badge">Buyer trust {user.buyerTrust.score}</span>
-          {user.sellerProfile && <span className="badge">Seller trust {user.sellerTrust.score}</span>}
+          <span className="badge" title={user.buyerTrust.computedAt ? undefined : 'Starts once a shop rates you'}>Buyer trust {user.buyerTrust.computedAt ? user.buyerTrust.score : 'new'}</span>
+          {user.sellerProfile && <span className="badge" title={user.sellerTrust.computedAt ? undefined : 'Starts once a buyer rates you'}>Seller trust {user.sellerTrust.computedAt ? user.sellerTrust.score : 'new'}</span>}
         </div>
         <div className="card card--pad stack" style={{ margin: 0 }}>
           <div className="row row--between" style={{ flexWrap: 'wrap', gap: 8 }}>
@@ -202,10 +282,6 @@ export function ProfilePage() {
           )}
         </div>
       </div>
-
-      {/* Notifications for this device, with a test, so "am I getting
-          them?" has an answer on the spot. */}
-      <PushCard />
 
       {/* Something with money on it and a person waiting. Above the tabs,
           because it is the reason to have opened this page at all. */}
@@ -259,15 +335,24 @@ export function ProfilePage() {
       ) : tab === 'saved' ? (
         <SavedItems />
       ) : tab === 'wins' ? (
-        <WinsTab wins={publicPage?.gameBadges ?? []} podiums={podiums} isMe name={user.displayName} />
+        <WinsTab wins={publicPage?.gameBadges ?? []} podiums={podiums} isMe name={user.displayName}
+          owner={user.username ? { handle: user.username, name: user.displayName, isStore: false } : null} />
       ) : tab === 'settings' ? (
         <>
           <MyPageSettings />
           <UsernameSettings />
-          <EmailSettings />
+          <EmailSettings verify={verify} />
+          <PhoneNumberSettings status={verify.status} />
+          <PasswordSettings />
           <TwoFactorSettings />
+          {/* Notifications for this device and what reaches it, with a test,
+              so "am I getting them?" has an answer on the spot. */}
+          <div id="notifications" style={{ marginTop: 18, maxWidth: 560, scrollMarginTop: 80 }}>
+            <PushCard />
+          </div>
           <DisplaySettings />
           <BlockedList />
+          {user.sellerProfile && <RestrictedList />}
           <DeleteAccount />
         </>
       ) : tab === 'posts' ? (
@@ -309,7 +394,7 @@ export function ProfilePage() {
                     <span className="listing__price">{formatMoney(listing.priceMinor, listing.currency)}</span>
                     <EarnPill amountMinor={earnOf(listing)} currency={listing.currency} />
                   </span>
-                  <span className="faint">{listing.viewCount} views · {listing.likeCount} saved</span>
+                  <span className="faint">{listing.viewCount} view{listing.viewCount === 1 ? "" : "s"} · {listing.likeCount} saved</span>
                 </div>
               </Link>
             ))}
@@ -364,7 +449,7 @@ export function ProfilePage() {
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div className="card__title">{seller.storefrontName}</div>
                 <LevelChip tag={seller.level} />
-                <span className="faint">{seller.dispatchRegion} · {seller.followerCount} followers</span>
+                <span className="faint">{seller.dispatchRegion} · {seller.followerCount} {seller.followerCount === 1 ? 'follower' : 'followers'}</span>
               </div>
               <TrustBadge score={seller.trustScore} tier={seller.tier} />
             </article>
@@ -540,11 +625,11 @@ function UsernameSettings() {
 
       <div className="card card--pad stack">
         <span className="card__title">Your addresses</span>
-        <div className="kv">
+        <dl className="kv">
           <dt>You</dt>
           <dd>{user.username ? <Link to={`/${user.username}`}>@{user.username}</Link> : 'Not picked yet'}</dd>
-        </div>
-        <div className="kv">
+        </dl>
+        <dl className="kv">
           <dt>Your shop</dt>
           <dd>
             {user.sellerProfile?.username ? (
@@ -555,7 +640,7 @@ function UsernameSettings() {
               <Link to="/shop">No storefront yet</Link>
             )}
           </dd>
-        </div>
+        </dl>
         <p className="faint">
           Two separate addresses, and messages to each are separate conversations — so a question for the
           shop does not land in the same thread as a message to you.
@@ -588,31 +673,116 @@ function PhotoGrid({ posts, listings }: { posts: PostCard[] | null; listings: Ac
   );
 }
 
-/** Everything you saved with the heart, as the Buy tab shows it, sold-out ones dimmed. */
+type SavedView = 'items' | 'shops';
+
+const STORE_KIND_TAG: Record<SavedStoreKind, string> = { shop: 'Shop', forwarder: 'Forwarder', artist: 'Artist' };
+
+/**
+ * Everything saved, in one place: items saved with the heart in Buy, and the
+ * shops, forwarders and artists saved from their pages. Two tabs, Items and
+ * Shops, each with its count, so neither hides the other.
+ */
 function SavedItems() {
+  const toast = useToast();
+  const [params, setParams] = useSearchParams();
+  const view: SavedView = params.get('saved') === 'shops' ? 'shops' : 'items';
+  const setView = (next: SavedView) => setParams((current) => {
+    const copy = new URLSearchParams(current);
+    if (next === 'items') copy.delete('saved'); else copy.set('saved', next);
+    return copy;
+  }, { replace: true });
   const [items, setItems] = useState<(FeedListing & { gone: boolean })[] | null>(null);
+  const [stores, setStores] = useState<SavedStoreCard[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [kind, setKind] = useState<SavedStoreKind | 'all'>('all');
   useEffect(() => {
     void api.saved().then((result) => setItems(result.listings))
       .catch((err: unknown) => setError(err instanceof ApiRequestError ? err.message : 'Could not load your saves.'));
+    void api.savedStores().then((result) => setStores(result.stores)).catch(() => setStores([]));
   }, []);
-  if (error) return <ErrorNotice message={error} />;
-  if (!items) return <SkelGrid n={4} />;
-  if (items.length === 0) {
-    return (
-      <EmptyState icon="♥" title="Nothing saved yet">
-        Tap the heart on anything in <Link to="/">Buy</Link> to keep it here.
-      </EmptyState>
-    );
+
+  async function unsave(store: SavedStoreCard) {
+    setStores((list) => list?.filter((entry) => entry.key !== store.key) ?? list);
+    noteStoreSaved(store.key, false);
+    try {
+      await api.toggleSavedStore(store.kind, store.ownerId, false);
+      toast(`${store.name} removed from your saves.`, 'ok');
+    } catch (err) {
+      setStores((list) => list && [store, ...list].sort((a, b) => b.savedAt.localeCompare(a.savedAt)));
+      noteStoreSaved(store.key, true);
+      toast(err instanceof ApiRequestError ? err.message : 'Could not remove it.', 'error');
+    }
   }
+
+  const kinds = SAVED_STORE_KINDS.filter((entry) => stores?.some((store) => store.kind === entry));
+  const shown = (stores ?? []).filter((store) => kind === 'all' || store.kind === kind);
   const now = Date.now();
   return (
-    <div className="grid qgrid">
-      {items.map((listing) => (
-        <div key={listing.id} className={listing.gone ? 'is-gone' : undefined}>
-          <LootCard listing={{ ...listing, rarity: listingRarity(listing, now) }} />
-        </div>
-      ))}
+    <div className="stack">
+      <div className="savedtabs">
+        <SegPill label="What you saved" value={view} onChange={setView}
+          options={[{ id: 'items', label: 'Items', count: items?.length }, { id: 'shops', label: 'Shops', count: stores?.length }]} />
+      </div>
+      {view === 'items' ? (
+        error ? <ErrorNotice message={error} />
+          : !items ? <SkelGrid n={4} />
+          : items.length === 0 ? (
+            <EmptyState icon="♥" title="Nothing saved yet">
+              Tap the heart on anything in <Link to="/">Buy</Link> to keep it here.
+            </EmptyState>
+          ) : (
+            <div className="grid qgrid">
+              {items.map((listing) => (
+                <div key={listing.id} className={listing.gone ? 'is-gone' : undefined}>
+                  <LootCard listing={{ ...listing, rarity: listingRarity(listing, now) }} />
+                </div>
+              ))}
+            </div>
+          )
+      ) : !stores ? <SkelRows n={3} /> : stores.length === 0 ? (
+        <EmptyState icon="♥" title="No shops saved yet">
+          Tap the heart on a shop, a <Link to="/services/forwarder">forwarder</Link> or
+          an <Link to="/services/artist">artist</Link> to keep them here.
+        </EmptyState>
+      ) : (
+        <>
+          {kinds.length > 1 && (
+            <div className="chips chips--tight" role="radiogroup" aria-label="Show">
+              {(['all', ...kinds] as const).map((entry) => (
+                <button key={entry} type="button" role="radio" aria-checked={kind === entry}
+                  className={`chip${kind === entry ? ' is-on' : ''}`} onClick={() => setKind(entry)}>
+                  {entry === 'all' ? 'All' : `${STORE_KIND_TAG[entry]}s`}
+                </button>
+              ))}
+            </div>
+          )}
+          <ul className="savedshops">
+            {shown.map((store) => (
+              <li key={store.key} className={`savedshop${store.gone ? ' is-gone' : ''}`}>
+                <Link to={store.link} className="savedshop__main">
+                  {store.photoUrl
+                    ? <img className="savedshop__face" src={store.photoUrl} alt="" loading="lazy" />
+                    : <Avatar name={store.name} size={46} />}
+                  <span className="savedshop__text">
+                    <span className="savedshop__name">
+                      <strong>{store.name}</strong>
+                      <span className={`savedshop__kind savedshop__kind--${store.kind}`}>{STORE_KIND_TAG[store.kind]}</span>
+                    </span>
+                    <span className="faint savedshop__line">
+                      {store.gone ? 'Not taking orders right now'
+                        : [store.handle && `@${store.handle}`, store.place, store.line].filter(Boolean).join(' · ')}
+                    </span>
+                  </span>
+                </Link>
+                <button type="button" className="savedshop__heart" aria-label={`Remove ${store.name} from your saves`}
+                  title="Remove from saves" onClick={() => void unsave(store)}>
+                  <Icon name="heart" size={18} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </div>
   );
 }
@@ -652,6 +822,45 @@ function BlockedList() {
             </li>
           ))}
         </ul>
+      )}
+    </section>
+  );
+}
+
+/** People the shop keeps out - fully or in part - each one a tap from changing. */
+function RestrictedList() {
+  const [rows, setRows] = useState<ShopBanRow[] | null>(null);
+  const [editing, setEditing] = useState<ShopBanRow | null>(null);
+  const load = () => void api.shopBans().then((result) => setRows(result.bans)).catch(() => setRows([]));
+  useEffect(load, []);
+  return (
+    <section id="restricted" className="card card--pad stack" style={{ marginTop: 18 }}>
+      <span className="card__title">Restricted from your shop</span>
+      <p className="faint" style={{ margin: 0 }}>
+        People you keep out of buying, messaging or commenting. Restrict someone from their customer card or from your chat with them.
+      </p>
+      {!rows ? <SkelRows n={2} /> : rows.length === 0 ? <p className="muted">Nobody is restricted.</p> : (
+        <ul className="followlist">
+          {rows.map((row) => (
+            <li key={row.userId} className="followlist__row">
+              <Avatar name={row.name} size={34} />
+              <span style={{ flex: 1 }}>
+                <strong>{row.name}</strong>{' '}
+                <span className={`badge ${isFullBan(row.scopes) ? 'badge--danger' : 'badge--warn'}`} style={{ width: 'fit-content', justifySelf: 'start', alignSelf: 'flex-start' }}>
+                  {isFullBan(row.scopes) ? 'Banned' : 'Partly restricted'}
+                </span>
+                <span className="faint" style={{ display: 'block' }}>
+                  {row.handle && `@${row.handle} · `}No {row.scopes.map((scope) => BAN_SCOPE_LABELS[scope].toLowerCase()).join(', ')}
+                  {row.reason && ` · “${row.reason}”`}
+                </span>
+              </span>
+              <button type="button" className="btn btn--ghost btn--sm" onClick={() => setEditing(row)}>Change</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {editing && (
+        <RestrictDialog userId={editing.userId} name={editing.name} onClose={() => setEditing(null)} onDone={load} />
       )}
     </section>
   );
@@ -732,7 +941,7 @@ function DeleteAccount() {
  * Moving the account to another email. A code goes to the new address and
  * nothing changes until it comes back; the old address is told afterwards.
  */
-function EmailSettings() {
+function EmailSettings({ verify }: { verify: ReturnType<typeof useVerifyStatus> }) {
   const { user, refresh } = useSession();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -768,6 +977,7 @@ function EmailSettings() {
       await api.confirmEmailChange(code);
       await refresh();
       setFlash(`Your email is now ${sentTo}.`);
+      void verify.reload();
       setSentTo(null);
       setEmail('');
       setCode('');
@@ -782,6 +992,7 @@ function EmailSettings() {
     <section className="card card--pad stack" style={{ marginTop: 18, maxWidth: 560 }}>
       <span className="card__title">Your email</span>
       <p className="faint" style={{ margin: 0 }}>Now <b>{user.email}</b>. Sign-in, reset codes and receipts go here.</p>
+      <EmailConfirm status={verify.status} onChanged={verify.setStatus} />
       {sentTo === null ? (
         <form className="form" onSubmit={start}>
           <label className="field">

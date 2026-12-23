@@ -7,7 +7,9 @@ import {
 import { ApiRequestError, api, type OrderServicesView } from '../api';
 import { formatMoney, timeAgo } from '../format';
 import { ErrorNotice, Icon } from './ui';
-import { PlanCard, Picture, StoreMark, accentStyle } from './StoreKit';
+import { PlanCard, Picture, StoreMark } from './StoreKit';
+import { accentStyle } from './storeAccent';
+import { PayWays } from './PayWays';
 
 /**
  * What a buyer can add to an item, on the order itself.
@@ -276,11 +278,7 @@ function JobTracker({ orderId, view, onChanged, onError }: {
             </>
           ) : commission.artistPayment && (
             <>
-              <div className="os-payto">
-                {commission.artistPayment.upiId && <span>UPI <b className="mono">{commission.artistPayment.upiId}</b></span>}
-                {commission.artistPayment.accountName && <span>{commission.artistPayment.accountName}</span>}
-                {commission.artistPayment.instructions && <span className="faint">{commission.artistPayment.instructions}</span>}
-              </div>
+              <PayWays payment={commission.artistPayment} />
               <label className="field"><span>Payment reference</span>
                 <input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="UPI transaction ID" /></label>
               <div className="os-total"><span>Send</span><b>{formatMoney(job.quoteMinor)}</b></div>

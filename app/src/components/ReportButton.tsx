@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { REPORT_TARGET_LABELS, type ModerationMark, type ReportTarget } from '@shared/moderation';
 import { useSession } from '../session';
-import { ContentMenu } from './DisputeFlows';
+import { ContentMenu } from './ContentMenu';
 
 /**
  * The ⋮ under every review, comment and post.
@@ -12,7 +12,7 @@ import { ContentMenu } from './DisputeFlows';
  * saying an operator looked.
  */
 export function ReportButton({ targetType, targetId, parentId, mine, moderation, authorId, label, onDelete }: {
-  targetType: ReportTarget;
+  targetType: Exclude<ReportTarget, 'listing'>;
   targetId: string;
   /** Whose page a review is on, the listing a comment is under, `channelId:postId`, or a post's channel. */
   parentId: string;

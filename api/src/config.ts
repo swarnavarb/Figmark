@@ -29,6 +29,14 @@ export interface AppConfig {
   authMode: AuthMode;
   sessionSecret: string;
   sessionSecretSource: SessionSecretSource;
+  /**
+   * Earlier keys a session may still be signed with. Accepted for reading a
+   * session only, and a session found under one is reissued under
+   * `sessionSecret` - so changing how the key is chosen (setting
+   * AUTH_SESSION_SECRET where it was derived, adding a database) does not sign
+   * everybody out.
+   */
+  previousSessionSecrets: string[];
   sessionTtlSeconds: number;
   /** Null when Cosmos is not configured; the in-memory repository is used instead. */
   cosmos: CosmosConfig | null;
@@ -51,6 +59,19 @@ export interface AppConfig {
    * ANTHROPIC_API_KEY is unset; photo search then matches on the picture alone.
    */
   vision: VisionConfig | null;
+  /**
+   * Free-tier AI keys (no card needed) for "Scan with AI" and the coach chat,
+   * so nobody has to sign in to Puter. Each is null until its key is set:
+   * GEMINI_API_KEY (scan and chat) and GROQ_API_KEY (chat). See free-ai.ts.
+   */
+  freeAi: FreeAiConfig;
+  /**
+   * Where free-AI requests are sent from, when this API's own region is one the
+   * services refuse (Hong Kong): the clock app's relay route (ai-relay.ts).
+   * AI_RELAY_URL (e.g. https://func-figmark-clocks-dev.azurewebsites.net/api/ai-relay)
+   * and AI_RELAY_SECRET, the same secret the clock app holds. Null: sent direct.
+   */
+  aiRelay: { url: string; secret: string } | null;
   /** Email, WhatsApp and Aadhaar verification. Each piece is null until configured. */
   verification: VerificationConfig;
   /**
@@ -146,6 +167,79 @@ export interface VerificationConfig {
    * shipped in api/assets/uidai. Null: only the shipped ones are used.
    */
   aadhaarCertificate: string | null;
+}
+
+/**
+ * One free-tier AI service the site holds a key for. `daily` is how many
+ * requests the site lets itself send it per day (Pacific time, when free
+ * plans reset) - set a little under the plan's own limit, so it is never hit.
+ */
+export interface FreeAiProvider {
+  id: string;
+  /** Gemini's own API, or any OpenAI-compatible chat completions API (Groq, OpenRouter, Cerebras, Mistral...). */
+  kind: 'gemini' | 'openai';
+  /** Gemini: unused. OpenAI-compatible: the full chat completions URL. */
+  url: string;
+  apiKey: string;
+  model: string;
+  /** Reads photos ("Scan with AI"). */
+  vision: boolean;
+  /** Answers the coach chat. */
+  chat: boolean;
+  daily: number;
+}
+
+export type FreeAiConfig = FreeAiProvider[];
+
+/** How many numbered FREE_AI_<n>_* services are looked for. */
+const MAX_EXTRA_PROVIDERS = 20;
+
+function flag(name: string, fallback: boolean): boolean {
+  const value = env(name)?.toLowerCase();
+  if (!value) return fallback;
+  return value === 'on' || value === 'true' || value === '1' || value === 'yes';
+}
+
+function chatUrl(base: string): string {
+  const trimmed = base.replace(/\/+$/, '');
+  return /\/chat\/completions$/.test(trimmed) ? trimmed : `${trimmed}/chat/completions`;
+}
+
+/**
+ * The free AI services, from GEMINI_API_KEY and GROQ_API_KEY and any number
+ * of numbered extras - FREE_AI_1_URL, _KEY, _MODEL, and optionally _NAME,
+ * _DAILY, _VISION, _CHAT - so another free API is a few settings, not code.
+ */
+function resolveFreeAi(): FreeAiConfig {
+  const providers: FreeAiProvider[] = [];
+  const geminiKey = env('GEMINI_API_KEY');
+  if (geminiKey) {
+    providers.push({
+      id: 'gemini', kind: 'gemini', url: '', apiKey: geminiKey,
+      // Flash-Lite: the free plan's largest daily allowance, and it answers with boxes.
+      model: env('GEMINI_MODEL') ?? 'gemini-flash-lite-latest',
+      vision: true, chat: true, daily: limit('GEMINI_DAILY_LIMIT', 450),
+    });
+  }
+  const groqKey = env('GROQ_API_KEY');
+  if (groqKey) {
+    providers.push({
+      id: 'groq', kind: 'openai', url: 'https://api.groq.com/openai/v1/chat/completions', apiKey: groqKey,
+      model: env('GROQ_MODEL') ?? 'openai/gpt-oss-120b',
+      vision: false, chat: true, daily: limit('GROQ_DAILY_LIMIT', 900),
+    });
+  }
+  for (let n = 1; n <= MAX_EXTRA_PROVIDERS; n += 1) {
+    const url = env(`FREE_AI_${n}_URL`); const apiKey = env(`FREE_AI_${n}_KEY`); const model = env(`FREE_AI_${n}_MODEL`);
+    if (!url || !apiKey || !model) continue;
+    providers.push({
+      id: (env(`FREE_AI_${n}_NAME`) ?? `free-${n}`).toLowerCase().replace(/[^a-z0-9-]+/g, '-'),
+      kind: 'openai', url: chatUrl(url), apiKey, model,
+      vision: flag(`FREE_AI_${n}_VISION`, false), chat: flag(`FREE_AI_${n}_CHAT`, true),
+      daily: limit(`FREE_AI_${n}_DAILY`, 100),
+    });
+  }
+  return providers;
 }
 
 export interface VisionConfig {
@@ -312,12 +406,7 @@ function resolveSessionSecret(hasRealBackend: boolean): {
   if (configured) return { secret: configured, source: 'configured' };
 
   const material = env('COSMOS_KEY') ?? env('STORAGE_KEY') ?? env('STORAGE_CONNECTION_STRING');
-  if (material) {
-    return {
-      secret: createHmac('sha256', material).update('figmark-session-v1').digest('hex'),
-      source: 'derived',
-    };
-  }
+  if (material) return { secret: deriveSessionSecret(material), source: 'derived' };
 
   // A throwaway local run: in-memory data, nobody else can reach it.
   if (!hasRealBackend && !runningInAzure()) return { secret: DEV_SESSION_SECRET, source: 'development' };
@@ -326,6 +415,30 @@ function resolveSessionSecret(hasRealBackend: boolean): {
   // constant here: the secret is left empty and the auth provider refuses to
   // issue or accept sessions until AUTH_SESSION_SECRET is set.
   return { secret: '', source: 'missing' };
+}
+
+function deriveSessionSecret(material: string): string {
+  return createHmac('sha256', material).update('figmark-session-v1').digest('hex');
+}
+
+/**
+ * Every key a session could have been signed with before, other than the
+ * current one: AUTH_SESSION_SECRET_PREVIOUS (comma-separated, for a deliberate
+ * rotation), the key derived from each credential the deployment holds (any of
+ * them may have been the one in force before AUTH_SESSION_SECRET was set or a
+ * database was added), and on a developer's machine the development constant.
+ * The published constant is never accepted on a deployment.
+ */
+function resolvePreviousSessionSecrets(current: string, hasRealBackend: boolean): string[] {
+  if (!current) return [];
+  const keys = [
+    ...(env('AUTH_SESSION_SECRET_PREVIOUS') ?? '').split(',').map((key) => key.trim()),
+    ...[env('COSMOS_KEY'), env('STORAGE_KEY'), env('STORAGE_CONNECTION_STRING')]
+      .filter((material): material is string => Boolean(material))
+      .map(deriveSessionSecret),
+    !hasRealBackend && !runningInAzure() ? DEV_SESSION_SECRET : '',
+  ];
+  return [...new Set(keys)].filter((key) => key && key !== current);
 }
 
 // Above `config`: a const is unreadable until its line has run, and `config`
@@ -345,11 +458,16 @@ export const config: AppConfig = {
   authMode: resolveAuthMode(),
   sessionSecret: session.secret,
   sessionSecretSource: session.source,
+  previousSessionSecrets: resolvePreviousSessionSecrets(session.secret, cosmos !== null),
   sessionTtlSeconds: 60 * 60 * 12,
   cosmos,
   storage: resolveStorage(),
   adminEmails: resolveAdmins(),
   vision: resolveVision(),
+  freeAi: resolveFreeAi(),
+  aiRelay: env('AI_RELAY_URL') && env('AI_RELAY_SECRET')
+    ? { url: env('AI_RELAY_URL')!.replace(/\/+$/, ''), secret: env('AI_RELAY_SECRET')! }
+    : null,
   verification: resolveVerification(),
   passwordBreachCheck: env('PASSWORD_BREACH_CHECK') ? env('PASSWORD_BREACH_CHECK') === 'on' : runningInAzure(),
   staffMfa: env('STAFF_MFA') ? env('STAFF_MFA') === 'on' : runningInAzure(),

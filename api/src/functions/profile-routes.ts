@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { reviewTextProblem, cleanReviewText } from '../../../shared/review-text.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { REVIEW_PHOTO_MAX, type Order, type Review, type StoreReview, type User } from '../../../shared/models.js';
 import { reviewRevealed, scoreFrom } from '../../../shared/orders.js';
@@ -54,7 +55,11 @@ const FINISHED: ReadonlySet<string> = new Set(['delivered', ...GONE_STATUSES]);
  * Counted from the rows rather than stored, because a stored total is a total
  * that can drift from what it claims to count.
  */
-function creditFrom(orders: { asSeller: Order[]; asBuyer: Order[] }, reviews: readonly Review[], disputesLost: number) {
+function creditFrom(
+  orders: { asSeller: Order[]; asBuyer: Order[] },
+  reviews: readonly Review[],
+  trust: { seller: { disputesLost: number; disputesWon?: number }; buyer: { disputesLost: number; disputesWon?: number } },
+) {
   const done = (list: Order[]) => list.filter((order) => order.status === 'delivered').length;
   const praised = (direction: string) =>
     reviews.filter((entry) => entry.direction === direction && entry.rating >= 4).length;
@@ -68,7 +73,11 @@ function creditFrom(orders: { asSeller: Order[]; asBuyer: Order[] }, reviews: re
     asSeller: {
       goodRate: rate(praised('buyer_to_seller'), rated('buyer_to_seller')),
       deliveredRate: rate(done(orders.asSeller), orders.asSeller.filter((order) => FINISHED.has(order.status)).length),
-      disputes: disputesLost,
+      // Reviews buyers wrote after an order, counted: the same number the
+      // "after orders" rating already shows beside it.
+      reviewed: rated('buyer_to_seller'),
+      disputes: trust.seller.disputesLost,
+      disputesWon: trust.seller.disputesWon ?? 0,
     },
     asBuyer: {
       bought: orders.asBuyer.length,
@@ -76,7 +85,8 @@ function creditFrom(orders: { asSeller: Order[]; asBuyer: Order[] }, reviews: re
       praised: praised('seller_to_buyer'),
       rated: rated('seller_to_buyer'),
       goodRate: rate(praised('seller_to_buyer'), rated('seller_to_buyer')),
-      disputes: 0,
+      disputes: trust.buyer.disputesLost,
+      disputesWon: trust.buyer.disputesWon ?? 0,
     },
   };
 }
@@ -107,7 +117,7 @@ async function credit(request: HttpRequest, _context: InvocationContext) {
 
   const visible = reviews.filter((entry) => reviewRevealed(entry, false));
   const checks = verifiedChecks(user);
-  const record = creditFrom({ asSeller, asBuyer }, visible, user.sellerTrust.disputesLost);
+  const record = creditFrom({ asSeller, asBuyer }, visible, { seller: user.sellerTrust, buyer: user.buyerTrust });
 
   // A page review an operator took down after a dispute no longer counts.
   const moderated = await moderation(repository);
@@ -207,10 +217,9 @@ async function writePageReview(request: HttpRequest, _context: InvocationContext
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
     return error(400, 'invalid_rating', 'A rating is one to five stars.');
   }
-  const text = (body.body ?? '').trim();
-  if (text.length < 4) {
-    return error(400, 'invalid_body', 'Say something about them, not just a number.');
-  }
+  const wrong = reviewTextProblem(body.body);
+  if (wrong) return error(400, 'invalid_body', wrong);
+  const text = cleanReviewText(body.body);
   const photoUrls = await ownPhotos(body.photoUrls, REVIEW_PHOTO_MAX);
   if (!photoUrls) return error(400, 'invalid_body', `Up to ${REVIEW_PHOTO_MAX} photos, uploaded here.`);
 
@@ -268,8 +277,25 @@ async function tradeReviews(request: HttpRequest, _context: InvocationContext) {
   const id = request.params.id;
   if (!id) return error(400, 'invalid_request', 'A user id is required.');
 
-  const all = await repository.listReviewsAbout(id);
+  const [all, served] = await Promise.all([
+    repository.listReviewsAbout(id),
+    // Forwarders and artists rate the customers they served, too.
+    repository.listServiceRequestsBy(id).catch(() => []),
+  ]);
   const visible = all.filter((entry) => reviewRevealed(entry, false));
+  const fromStores = served
+    .filter((row) => row.customerId === id && row.customerReview)
+    .map((row) => ({
+      id: `svc_${row.id}`,
+      kind: row.kind,
+      storeName: row.storeName,
+      storeSlug: row.storeSlug,
+      rating: row.customerReview!.stars,
+      body: row.customerReview!.text,
+      createdAt: row.customerReview!.at,
+      about: row.number,
+    }))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const [moderated, viewer] = await Promise.all([
     moderation(repository),
     getAuthService().then((auth) => auth.getCurrentUser(request)),
@@ -314,6 +340,7 @@ async function tradeReviews(request: HttpRequest, _context: InvocationContext) {
           : null,
       };
     }),
+    fromStores,
     asSeller: summarise(visible, 'buyer_to_seller'),
     asBuyer: summarise(visible, 'seller_to_buyer'),
     count: visible.length,

@@ -25,7 +25,8 @@ import { countryFlag } from '@shared/countries';
 import { formatMoney } from '../format';
 import { BATTERY_RULE_LABELS, requestIsOpen } from '@shared/service-work';
 import { EmptyState, ErrorNotice, Icon, type IconName, PageError } from '../components/ui';
-import { Picture, StatusPill, StoreMark, accentStyle } from '../components/StoreKit';
+import { Picture, StatusPill, StoreMark } from '../components/StoreKit';
+import { accentStyle } from '../components/storeAccent';
 import { useSession } from '../session';
 import { RequestRowCard } from '../components/ServiceWorkKit';
 import { BackBar, BackLink } from '../components/ScrollManager';
@@ -34,6 +35,8 @@ import { ConditionTag } from '../components/ConditionTag';
 import { PageLoading } from '../components/Feedback';
 import { SkelCards, SkelFaces, SkelInline } from '../components/PageSkeletons';
 import '../styles/ServicesPage.css';
+import { askShipment } from '../components/Ask';
+import type { Shipment } from '../components/ShipDialog';
 
 /**
  * The trades around the trade.
@@ -60,7 +63,7 @@ export function ServicesPage() {
   }, [user]);
 
   return (
-    <main className="page tab-view">
+    <main className="page">
       <div className="page__head">
         <div>
           <h1>Services</h1>
@@ -649,7 +652,7 @@ export function SupplierPage() {
 
   const waiting = (rows ?? []).filter((row) => row.toPress > 0).length;
   return (
-    <main className="page tab-view">
+    <main className="page">
       <WorkSwitcher />
       <div className="page__head">
         <div>
@@ -717,7 +720,7 @@ function CrewCard({ row }: { row: CrewRow }) {
           : <span className="badge badge--ok">Done for now</span>}
       </span>
       <span className="faint">{row.store.name} · {row.lot.step || row.lot.stage.replace(/_/g, ' ')}</span>
-      <span className="ms-crew__bar" aria-hidden="true"><span style={{ width: `${Math.round(progress * 100)}%` }} /></span>
+      <span className="ms-crew__bar" aria-hidden="true"><span style={{ '--p': `${Math.round(progress * 100)}%` } as CSSProperties} /></span>
       <span className="ms-crew__btns">
         {row.buttons.length === 0
           ? <span className="faint">No buttons handed to you on this route yet.</span>
@@ -824,7 +827,7 @@ export function DistributionPage() {
   }
 
   return (
-    <main className="page tab-view">
+    <main className="page">
       <WorkSwitcher />
       <div className="page__head">
         <div>
@@ -900,12 +903,17 @@ function DistributionDetail({ lotId, onBack }: { lotId: string; onBack: () => vo
   async function markParcel(buyerId: string, checkpoint: OrderCheckpoint, on: boolean) {
     const parcel = data?.parcels.find((row) => row.buyerId === buyerId);
     if (!parcel) return;
+    /* Dispatched goes out with its AWB: one parcel, one AWB on every item in it. */
+    let shipment: Shipment | undefined;
+    if (on && checkpoint === 'dispatched') {
+      const asked = await askShipment(`${parcel.items.length === 1 ? 'This parcel' : `${parcel.items.length} items in one parcel`}: add the courier and AWB so the customer can track it.`);
+      if (!asked) return;
+      shipment = asked;
+    }
     setBusy(buyerId);
     setError(null);
     try {
-      for (const item of parcel.items) {
-        await api.setCheckpoint(item.id, checkpoint, on);
-      }
+      await Promise.all(parcel.items.map((item) => api.setCheckpoint(item.id, checkpoint, on, shipment)));
       await load();
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'That did not save.');

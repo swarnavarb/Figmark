@@ -1,41 +1,50 @@
+import { LOCK_AFTER_SALE_NOTE } from '@shared/listing-lock';
 import { FeeHint } from '../components/Billing';
 import { ServiceNudge } from '../components/ServiceCards';
 import { haptic } from '../haptics';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { TagInput } from '../components/PageFields';
 import { PageLoading } from '../components/Feedback';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { lotDraftWaitingAt } from '../lotDraft';
 import { tagKey } from '@shared/shop-tags';
 import { SOURCING_LABELS, type Sourcing } from '@shared/enums';
-import { currentStepOf, lotOffset, renderStepText, routeOf } from '@shared/routes';
+import { hasPaymentDetails } from '@shared/payments';
 import {
-  CATEGORIES, MAX_PRICE_MINOR, MIN_PRICE_MINOR, canonicalCategory, conditionTagFor, conditionValueForTag, factsOf,
-  missingFields, pruneAttributes, specFor, type Attributes,
+  CATEGORIES, MAX_PRICE_MINOR, MIN_PRICE_MINOR, MIXED, canonicalCategory, conditionTagFor, conditionValueForTag, factsOf,
+  MIXABLE_FIELDS, missingFields, mixedFields, optionsOf, visibleFields, pruneAttributes, specFor, type Attributes,
 } from '@shared/catalog';
 import type { SavedCalc } from '@shared/profit';
 import type { RouteStep } from '@shared/routes';
-import type { Lot, PreOrderFullRule, PreOrderShortRule } from '@shared/models';
-import { fillFrom, type PostTemplate } from '@shared/templates';
+import type { PreOrderFullRule, PreOrderShortRule } from '@shared/models';
+import { MAX_LISTING_DRAFTS, draftExpiryWords, fillFrom, type PostTemplate } from '@shared/templates';
 import { PhotoManager } from '../components/PhotoManager';
+import {
+  PhotoGroupBox, emptyGroup, groupBody, groupPriceMinor, groupProblems, mixedProblems, type BulkFact, type MixedFact, type PhotoGroup,
+} from '../components/PieceEditor';
 import { CategoryFields } from '../components/CategoryFields';
-import { ApiRequestError, api, type LotSummary, type PhotoDraft } from '../api';
+import { ApiRequestError, api, type DraftCard, type PhotoDraft } from '../api';
 import { ErrorNotice, Icon, Modal, Thumb, leadPhoto } from '../components/ui';
-import { formatDate, formatMoney } from '../format';
+import { formatMoney } from '../format';
 import { useSession } from '../session';
 import { useShopDays } from '../components/StepDays';
-import { AdvanceStrip, DealClock, EtaFields, TermsFields, etaOf, termsBody, termsDraft, termsFromTemplate, termsProblem } from '../components/Buy';
+import {
+  DealClock, EtaFields, TermsFields, type TermsDraft, etaOf, shippingMinorOf, termsBody, termsDraft, termsFromTemplate, termsProblem, thenPriceProblem,
+} from '../components/Buy';
+import { AdvanceStrip } from '../components/MoneyParts';
+import { NOT_ON_PRE_ORDER, PRE_ORDER_REFUSES, shippingOfferClash } from '@shared/offers';
+import { monthIso, releaseProblem } from '@shared/preorder';
+import { etaLabel } from '@shared/delivery-eta';
 import { DEAL_DEFAULT_HOURS } from '@shared/deals';
 import {
-  LBox, OptionTiles, PreOrderBox, ToggleRow, isoInDays, type Shape,
+  LBox, OptionTiles, PreOrderBox, ToggleRow, isoInDays, showOffers, type Shape,
 } from '../components/ListingForm';
 import { RarityRibbon } from '../components/Quest';
 import { CostSheetField, type CostSheetDraft } from '../components/CostSheetField';
 import { BackBar, useGoBack } from '../components/ScrollManager';
-import { lotLabel } from '../components/LotName';
-import { NewLotForm } from './LotsPage';
 import { OpenBusinessChooser } from '../components/OpenBusiness';
 import { QuickFillPicker } from '../components/QuickFillPicker';
+import { ListingCoach, type CoachInput } from '../components/ListingCoach';
+import { cardBody } from '../components/OfferCenter';
 import '../styles/SellPage.css';
 import { Select } from '../components/Select';
 
@@ -96,15 +105,24 @@ type SellDraft = {
   title: string; description: string; category: string; attributes?: Attributes; price: string;
   costSheet: CostSheetDraft | null; terms: ReturnType<typeof termsDraft>;
   shareToChannel: boolean; shareToFeed: boolean; preOrderMode: boolean; fillThreshold: string; preOrderDays: string;
-  whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule;
+  whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; allowMultiple?: boolean;
+  waitlistPayHours?: number; slipRefund?: boolean;
+  /** Tentative release month ("2026-11"), or already released, for a pre-order. */
+  release?: string; released?: boolean;
   tags: string; calc: SavedCalc | null; templateId: string; photos: PhotoDraft[];
-  preLot: RouteStep[] | null; shape: Shape; lotId: string;
+  preLot: RouteStep[] | null; shape: Shape;
+  /** Kept so older drafts still read; the form no longer files a listing into a lot. */
+  lotId?: string;
   /** The listing already made from this form, when only the step after it failed. */
   createdListingId?: string | null;
   /** When it was last written, so old visits' drafts can be let go. */
   savedAt?: number;
   /** The copy of this form kept with the shop, once it has been saved as a draft. */
   serverDraftId?: string | null;
+  /** A photo of several things: sold separately, as a lot, or as one item. */
+  group?: PhotoGroup;
+  /** Past the first step - the photo, the title, and how it is sold. */
+  started?: boolean;
 };
 
 /** How many visits' drafts are kept. Each visit has its own key, and nothing else ever removed them. */
@@ -178,14 +196,19 @@ function writePending(draft: SellDraft) {
 }
 
 /** Where the item is, which decides whether it travels in a lot at all. */
-const WHERE_OPTIONS: { id: 'in_hand' | 'import'; icon: string; title: string; note: string }[] = [
+type Where = 'in_hand' | 'import' | 'preorder';
+const WHERE_OPTIONS: { id: Where; icon: string; title: string; note: string }[] = [
   { id: 'in_hand', icon: '🏠', title: 'In hand', note: 'On your shelf, ready to ship' },
   { id: 'import', icon: '✈️', title: 'Importing', note: 'Coming in from abroad' },
+  { id: 'preorder', icon: '📅', title: 'Pre-order', note: 'Buyers book before you import' },
 ];
 
-/** The lot picker's own choices, beside the lots themselves. */
-const LOT_LATER = '';
-const LOT_NEW = '__new';
+/** The delivery time to start from when nothing better is known, by how the item comes in. */
+const ETA_FALLBACK: Record<'in_hand' | 'import', { low: number; high: number }> = {
+  in_hand: { low: 3, high: 5 },
+  import: { low: 41, high: 48 },
+};
+
 
 
 const ETA_KEY = 'figmark:last-eta';
@@ -302,6 +325,19 @@ function SellForm({ serverDraft, draftMissing }: {
   // under its current name.
   const [category, setCategory] = useState<string>(
     canonicalCategory(restored?.category ?? prefill?.category) ?? CATEGORIES[0]!);
+  // Until the seller picks one, the category follows what the title says it is:
+  // a "booster box" is trading cards, not the first category in the list.
+  const categoryPicked = useRef(Boolean(restored?.category ?? prefill?.category));
+  useEffect(() => {
+    if (categoryPicked.current) return;
+    const guess = categoryFromTitle(title);
+    if (guess && guess !== category) {
+      setCategory(guess);
+      setAttributes((current) => pruneAttributes(guess, current));
+    }
+    // Follows the title only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [title]);
   // What this category asks - kind, condition, original or copy, size - kept as
   // one map so a new question is an edit to the category definition and not
   // another piece of state here. A grade ("MISB") from a prefill becomes this
@@ -328,16 +364,26 @@ function SellForm({ serverDraft, draftMissing }: {
     }
     return draft;
   });
+  /* The delivery time follows "Where is it?", unless the seller typed their own
+     (or a quick fill set one): an import left at "3 to 5 days" promises buyers the wrong date. */
+  const etaTyped = useRef(Boolean(restored?.terms?.etaMin));
+  const [etaMoved, setEtaMoved] = useState<string | null>(null);
   const [shareToChannel, setShareToChannel] = useState(restored?.shareToChannel ?? prefill?.share?.channel ?? true);
   const [shareToFeed, setShareToFeed] = useState(restored?.shareToFeed ?? prefill?.share?.feed ?? true);
   // The Create sheet's "Pre-order" opens this form already set to take them.
   const askedPreOrder = params.get('preorder') === '1';
   const [preOrderMode, setPreOrderMode] = useState(restored?.preOrderMode ?? askedPreOrder);
-  const [whenShort, setWhenShort] = useState<PreOrderShortRule>(restored?.whenShort ?? 'cancel');
-  const [whenFull, setWhenFull] = useState<PreOrderFullRule>(restored?.whenFull ?? 'keep_open');
+  const [whenShort, setWhenShort] = useState<PreOrderShortRule>(restored?.whenShort ?? 'ask');
+  const [whenFull, setWhenFull] = useState<PreOrderFullRule>(restored?.whenFull ?? 'waitlist');
+  const [allowMultiple, setAllowMultiple] = useState(restored?.allowMultiple ?? true);
+  const [waitlistPayHours, setWaitlistPayHours] = useState(restored?.waitlistPayHours ?? 0);
+  const [slipRefund, setSlipRefund] = useState(restored?.slipRefund ?? true);
   const [fillThreshold, setFillThreshold] = useState(restored?.fillThreshold ?? '20');
   /** Days until bookings close - also the item's expiry, so a pre-order has one date, not two. */
   const [preOrderDays, setPreOrderDays] = useState(restored?.preOrderDays ?? '14');
+  // A month, "2026-11": an older draft may hold a day, which keeps its month.
+  const [release, setRelease] = useState((restored?.release ?? '').slice(0, 7));
+  const [released, setReleased] = useState(restored?.released ?? false);
   const [tags, setTags] = useState(restored?.tags ?? prefill?.tags?.join(', ') ?? '');
   /** A private deal's clock, in hours. */
   const [dealHours, setDealHours] = useState<number>(DEAL_DEFAULT_HOURS);
@@ -357,15 +403,20 @@ function SellForm({ serverDraft, draftMissing }: {
   // None when the form starts from an existing item: that item is the template.
   const [templateId, setTemplateId] = useState<string>(() => restored?.templateId ?? (prefill?.fromItem || prefill?.copyOf ? '' : lastTemplate() ?? ''));
   const [photos, setPhotos] = useState<PhotoDraft[]>(restored?.photos ?? prefill?.photos ?? []);
+  /** What the lead photo holds, and how the seller chose to sell it. */
+  const [group, setGroup] = useState<PhotoGroup>(() => {
+    const kept = restored?.group;
+    return kept ? { ...kept, reading: false } : emptyGroup();
+  });
+  /** Past the first step: a photo and a title, read, and a way of selling chosen. */
+  const [started, setStarted] = useState(() => Boolean(restored && (restored.started || restored.price
+    || restored.group?.mode === 'pieces' || restored.group?.mode === 'lot')));
   const [preLot, setPreLot] = useState<RouteStep[] | null>(restored?.preLot ?? null);
-  const [shape, setShape] = useState<Shape>(restored?.shape ?? 'single');
-  const [lots, setLots] = useState<LotSummary[]>([]);
-  const [lotId, setLotId] = useState(restored?.lotId ?? '');
-  /** The new-lot form, open over this one. */
-  /* Open again on the way back from writing that lot's route, as it was left. */
-  const [openingLot, setOpeningLot] = useState(() => lotDraftWaitingAt(`${location.pathname}${location.search}`));
+  /* A lot is filled from orders, never from the listing form: an older draft
+     that had picked one comes back as an import waiting for its orders. */
+  const [shape, setShape] = useState<Shape>(restored?.shape === 'lot' ? 'waiting' : restored?.shape ?? 'single');
   /** Everything past the basics, folded until asked for. */
-  const [more, setMore] = useState(() => Boolean(restored?.preOrderMode || askedPreOrder || prefill?.costSheet || prefill?.quantity));
+  const [more, setMore] = useState(() => Boolean(prefill?.costSheet || prefill?.quantity));
   /* The listing this form already made, when publishing got that far and the
      private-deal message after it did not. Publishing again then only retries
      the message, rather than making a second copy of the item. */
@@ -376,6 +427,8 @@ function SellForm({ serverDraft, draftMissing }: {
   const [savedNote, setSavedNote] = useState<string | null>(null);
   /** The buyer's-eye card, opened over the form on a phone. */
   const [peek, setPeek] = useState(false);
+  /** The publish bar's list of what is left, opened from its one-line summary. */
+  const [needsOpen, setNeedsOpen] = useState(false);
   /** Which publish button was pressed: back to a fresh form, or on to the listing. */
   const another = useRef(false);
 
@@ -390,8 +443,8 @@ function SellForm({ serverDraft, draftMissing }: {
   const published = useRef(false);
   latest.current = {
     title, description, category, attributes, price, costSheet, terms, shareToChannel, shareToFeed,
-    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, tags, calc, templateId, photos, preLot, shape, lotId,
-    createdListingId, serverDraftId,
+    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, allowMultiple, waitlistPayHours, slipRefund, release, released, tags, calc, templateId, photos, preLot, shape,
+    createdListingId, serverDraftId, group, started,
   };
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -399,11 +452,71 @@ function SellForm({ serverDraft, draftMissing }: {
     }, 400);
     return () => window.clearTimeout(timer);
   }, [draftKey, title, description, category, attributes, price, costSheet, terms, shareToChannel, shareToFeed,
-    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, tags, calc, templateId, photos, preLot, shape, lotId,
-    createdListingId]);
+    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, allowMultiple, waitlistPayHours, slipRefund, release, released, tags, calc, templateId, photos, preLot, shape,
+    createdListingId, group]);
   useEffect(() => () => {
     if (!published.current && latest.current) writeDraft(draftKey, latest.current);
   }, [draftKey]);
+
+  /* Auto save: a moment after typing stops, the form is kept with the shop
+     too - on the Drafts shelf, on every device - without pressing Save. One
+     save at a time; a change made while one is on its way is saved after it.
+     A private deal is never a draft, and a published form has nothing to keep. */
+  const [autoSave, setAutoSave] = useState<'idle' | 'saving' | 'saved' | 'failed' | 'full'>('idle');
+  const autoRef = useRef<{ running: boolean; again: boolean; last: string | null; id: string | null; full: boolean }>({
+    running: false, again: false, last: null, id: restored?.serverDraftId ?? serverDraft?.id ?? null, full: false,
+  });
+  const busyRef = useRef(false);
+  busyRef.current = busy;
+  if (serverDraftId) autoRef.current.id = serverDraftId;
+  const autoSaveNow = useCallback(() => {
+    const auto = autoRef.current;
+    if (deal || published.current || busyRef.current || !latest.current) return;
+    // All the shop's draft places are taken: a new one is not kept until one is freed.
+    if (auto.full && !auto.id) return;
+    const form = latest.current;
+    if (!form.title.trim() && form.photos.length === 0) return;
+    const snapshot = JSON.stringify({ ...form, serverDraftId: null });
+    if (snapshot === auto.last) return;
+    if (auto.running) { auto.again = true; return; }
+    auto.running = true;
+    setAutoSave('saving');
+    void api.saveDraft(form, auto.id, storeId)
+      .then((result) => {
+        // Published while this was on its way: it is no longer a draft anywhere.
+        if (published.current) {
+          if (result.draft.id !== auto.id) void api.deleteDraft(result.draft.id, storeId).catch(() => undefined);
+          return;
+        }
+        auto.id = result.draft.id;
+        auto.last = snapshot;
+        setServerDraftId(result.draft.id);
+        setAutoSave('saved');
+      })
+      .catch((err: unknown) => {
+        if (published.current) return;
+        if (err instanceof ApiRequestError && err.code === 'too_many_drafts') {
+          auto.full = true;
+          setAutoSave('full');
+        } else setAutoSave('failed');
+      })
+      .finally(() => {
+        auto.running = false;
+        if (auto.again) { auto.again = false; autoSaveNow(); }
+      });
+  }, [deal, storeId]);
+  useEffect(() => {
+    // The form as it came back from the shop is already saved there.
+    if (autoRef.current.last === null && serverDraft && latest.current) {
+      autoRef.current.last = JSON.stringify({ ...latest.current, serverDraftId: null });
+    }
+    setAutoSave((now) => (now === 'saved' ? 'idle' : now));
+    if (autoRef.current.full && !autoRef.current.id) return;
+    const timer = window.setTimeout(autoSaveNow, 2500);
+    return () => window.clearTimeout(timer);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a draft coming back from the shop is not an edit
+  }, [autoSaveNow, title, description, category, attributes, price, costSheet, terms, shareToChannel, shareToFeed,
+    preOrderMode, fillThreshold, preOrderDays, whenShort, whenFull, allowMultiple, waitlistPayHours, slipRefund, release, released, tags, calc, templateId, photos, preLot, shape, group]);
 
   // Saved calculations, lots and templates are a verified seller's: an
   // unverified one is not allowed to read them, so the form does not ask.
@@ -436,23 +549,6 @@ function SellForm({ serverDraft, draftMissing }: {
     setCostSheet(picked.steps.length ? { templateId: picked.templateId, templateName: picked.templateName, steps: picked.steps } : null);
   }
 
-  // The seller's open lots, so an item can be filed as it is listed rather
-  // than published first and tidied up afterwards.
-  useEffect(() => {
-    if (!canSell) return;
-    let cancelled = false;
-    void api
-      .myLots(storeId)
-      .then((result) => {
-        if (cancelled) return;
-        setLots(result.lots.filter((entry) => entry.lot.status === 'open'));
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [canSell, storeId]);
-
   useEffect(() => {
     if (!canSell) return;
     let cancelled = false;
@@ -474,6 +570,7 @@ function SellForm({ serverDraft, draftMissing }: {
     return () => { cancelled = true; };
     // Once (and once more if selling opens up): re-applying on every render
     // would undo edits as they were typed.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
   }, [canSell]);
 
   /**
@@ -523,28 +620,79 @@ function SellForm({ serverDraft, draftMissing }: {
     // Advance, expiry, shipping, offers and commission, when the template set them.
     // Stock is the item's own, so it is kept as the form has it.
     if (fill.terms && !(initial && prefill)) {
+      if (fill.terms.deliveryEta) { etaTyped.current = true; setEtaMoved(null); }
       setTerms((current) => termsFromTemplate(current, {
         ...fill.terms!, quantityMode: current.quantityMode, quantity: Number(current.quantity) || 1,
       }));
     }
     setPreLot(template.preLotRoute?.steps ?? null);
-    // A lot named by the template wins; otherwise the template's own answer
-    // about what it lists, which is the thing a shop should not have to repeat
-    // forty times a month.
-    if (fill.lotId) {
-      setLotId(fill.lotId);
-      setShape('lot');
-    } else {
-      setShape(fill.sourcing === 'import' ? 'waiting' : 'single');
-    }
+    // The template's own answer about what it lists, which is the thing a
+    // shop should not have to repeat forty times a month. A lot it once named
+    // is not applied: orders go into a lot once they are placed.
+    setShape(fill.sourcing === 'import' || fill.lotId ? 'waiting' : 'single');
   }
 
-  const priceMinor = Math.round(Number(price || 0) * 100);
+  /** Sold piece by piece: each piece has its price, and the listing reads "from" the cheapest. */
+  const separately = group.mode === 'pieces' && !deal && !preOrderMode;
+  const asLot = group.mode === 'lot' && !deal && !preOrderMode;
+  const priceMinor = separately || asLot ? groupPriceMinor(group) : Math.round(Number(price || 0) * 100);
+  // Several items in the photo may be "Mixed" in condition or original-or-copy,
+  // each item then saying its own. One item never is: the answer is asked again.
+  const several = separately || asLot;
+  const answers: Attributes = several ? attributes
+    : Object.fromEntries(Object.entries(attributes).filter(([, answer]) => answer !== MIXED));
+  const mixed: MixedFact[] = several
+    ? mixedFields(category, attributes).map((field) => ({
+        key: field.key as MixedFact['key'], label: field.label, options: optionsOf(field, attributes),
+      }))
+    : [];
+  // Asked once for all the items, in the photo's editor rather than further down.
+  const bulk: BulkFact[] = several
+    ? visibleFields(category, attributes)
+        .filter((field) => (MIXABLE_FIELDS as readonly string[]).includes(field.key))
+        .map((field) => ({
+          key: field.key as BulkFact['key'], label: field.label, required: Boolean(field.required),
+          value: attributes[field.key] ?? '', options: optionsOf(field, attributes),
+          missing: triedPublish && Boolean(field.required) && !attributes[field.key],
+        }))
+    : [];
+  const setBulk = (key: BulkFact['key'], answer: string) => setAttributes((current) => {
+    const next = { ...current };
+    if (answer) next[key] = answer; else delete next[key];
+    return pruneAttributes(category, next);
+  });
+  const groupNeeded = several ? [...groupProblems(group), ...mixedProblems(group.pieces, mixed)] : [];
   // A lot listing needs a lot; there is nothing to publish into otherwise.
   // A lot is bookkeeping the shop does when the lot is packed, which is
   // usually long after the item goes up. Nothing waits on it.
   const etaIssue = termsProblem(terms);
-  const canPublish = title.trim().length > 2 && priceMinor >= MIN_PRICE_MINOR && priceMinor <= MAX_PRICE_MINOR && !etaIssue;
+  // Free shipping on the item and a free-shipping offer: the offer would give nothing.
+  const shippingClash = shippingOfferClash(terms.offers, shippingMinorOf(terms));
+  // A deal that ends in a price rise needs that price, above the deal price.
+  const thenIssue = thenPriceProblem(terms, priceMinor);
+  // A pre-order books one place at a time, so an offer that counts items
+  // together is taken off as soon as it is one - and the seller is told why.
+  const [preOrderDropped, setPreOrderDropped] = useState(false);
+  useEffect(() => {
+    if (!preOrderMode || deal || !terms.offers.some((offer) => NOT_ON_PRE_ORDER.includes(offer.kind))) return;
+    setTerms((current) => ({ ...current, offers: current.offers.filter((offer) => !NOT_ON_PRE_ORDER.includes(offer.kind)) }));
+    setPreOrderDropped(true);
+  }, [preOrderMode, deal, terms.offers]);
+  useEffect(() => { if (!preOrderMode) setPreOrderDropped(false); }, [preOrderMode]);
+  const releaseIssue = preOrderMode && !deal
+    ? (released ? null : releaseProblem(release ? monthIso(release) : ''))
+    : null;
+  /** One delivery time for the item: in the pre-order box while it is one, on its own otherwise. */
+  const preOrdering = preOrderMode && !deal;
+  /* Said by the field the moment it is typed, not only in the line at the
+     bottom: "-50" or "0" is a price no buyer can pay. */
+  const priceProblem = separately || asLot || !price.trim() ? null
+    : !Number.isFinite(Number(price)) ? 'Enter the price as a number.'
+      : priceMinor < MIN_PRICE_MINOR ? `The price has to be at least ${formatMoney(MIN_PRICE_MINOR)}.`
+        : priceMinor > MAX_PRICE_MINOR ? `The price can be at most ${formatMoney(MAX_PRICE_MINOR)}.`
+          : null;
+  const canPublish = title.trim().length > 2 && priceMinor >= MIN_PRICE_MINOR && priceMinor <= MAX_PRICE_MINOR && !etaIssue
+    && !shippingClash && !thenIssue && groupNeeded.length === 0;
   // Everything still standing between this form and a listing, said at once
   // and from the start - not one line at a time beside a button that will not press.
   const basicsNeeded = [
@@ -552,40 +700,52 @@ function SellForm({ serverDraft, draftMissing }: {
     priceMinor < MIN_PRICE_MINOR ? (price ? `a price of at least ${formatMoney(MIN_PRICE_MINOR)}` : 'a price')
       : priceMinor > MAX_PRICE_MINOR ? `a price of at most ${formatMoney(MAX_PRICE_MINOR)}` : null,
     etaIssue ? 'a delivery time' : null,
+    shippingClash ? 'free shipping taken off the offers (the item already ships free)' : null,
+    thenIssue ? 'a price after the deal, above the deal price' : null,
+    ...groupNeeded,
   ].filter((text): text is string => Boolean(text));
   // The category's required questions are asked after the first press of
   // Publish, with the unanswered ones marked, rather than leaving a button
   // that will not press.
-  const missing = missingFields(category, attributes);
+  const missing = missingFields(category, answers);
   // The grade the rest of the app understands, derived from the category's own
   // wording ("Deadstock", "New with tags") rather than asked for twice.
-  const condition = conditionTagFor(category, attributes) ?? 'LOOSE';
-  const facts = factsOf({ category, condition, attributes });
+  const condition = conditionTagFor(category, answers) ?? 'LOOSE';
+  const facts = factsOf({ category, condition, attributes: answers });
   // The lot is the answer: in one means import, out of one means in hand.
   const effectiveSourcing: Sourcing = shape === 'single' ? 'in_hand' : 'import';
+  const eta = (
+    <EtaFields value={terms} onChange={setTermsTyped} suggest={shopDays?.delivery[effectiveSourcing] ?? null} sourcing={effectiveSourcing}
+      inPreOrder={preOrdering} />
+  );
   const chosenTemplate = templates.find((row) => row.id === templateId) ?? null;
   /** Quick Fill is on while a template is picked; its lot steps only travel then. */
   const quickFill = Boolean(chosenTemplate);
   const verified = Boolean(user?.capabilities.canSell);
 
-  /** Where it is, as one answer: the lot picker under "Importing" says the rest. */
-  const where: 'in_hand' | 'import' = shape === 'single' ? 'in_hand' : 'import';
-  function pickWhere(next: 'in_hand' | 'import') {
-    if (next === 'in_hand') setShape('single');
-    else setShape(lotId && lots.some((entry) => entry.lot.id === lotId) ? 'lot' : 'waiting');
+  /** Where it is, as one answer. An import waits for its orders to be filed into a lot; a pre-order is an import booked first. */
+  const where: Where = preOrdering ? 'preorder' : shape === 'single' ? 'in_hand' : 'import';
+  function etaFor(sourcing: 'in_hand' | 'import') {
+    return shopDays?.delivery[sourcing] ?? ETA_FALLBACK[sourcing];
   }
-  function pickLot(value: string) {
-    if (value === LOT_NEW) { setOpeningLot(true); return; }
-    setLotId(value);
-    setShape(value === LOT_LATER ? 'waiting' : 'lot');
+  function pickWhere(next: Where) {
+    setShape(next === 'in_hand' ? 'single' : 'waiting');
+    if (!deal) setPreOrderMode(next === 'preorder');
+    const sourcing = next === 'in_hand' ? 'in_hand' : 'import';
+    if (etaTyped.current || sourcing === effectiveSourcing) return;
+    const range = etaFor(sourcing);
+    setTerms((current) => ({ ...current, etaMin: String(range.low), etaMax: String(range.high) }));
+    setEtaMoved(`Delivery time set to ${range.low}–${range.high} days${next === 'preorder' ? ', counted from the release month' : ''}. Change it if you know better.`);
+  }
+  function setTermsTyped(next: TermsDraft) {
+    if (next.etaMin !== terms.etaMin || next.etaMax !== terms.etaMax) { etaTyped.current = true; setEtaMoved(null); }
+    setTerms(next);
   }
 
   /** What is switched on under "More options", said on the fold. */
   function moreSummary(): string[] {
-    const preOrdering = preOrderMode && !deal;
     return [
-      preOrdering ? `Pre-order · ${fillThreshold || 2} bookings` : null,
-      terms.advance ? `${Number(terms.advancePercent) || 20}% advance` : null,
+      terms.advance ? (terms.advanceMode === 'flat' ? `₹${Number(terms.advanceFlat) || 0} advance` : `${Number(terms.advancePercent) || 20}% advance`) : null,
       terms.limited && !deal ? `Ends in ${terms.days} ${Number(terms.days) === 1 ? 'day' : 'days'}` : null,
       terms.affiliate && !deal ? 'Affiliate commission' : null,
       !deal ? (shareToChannel || shareToFeed
@@ -603,6 +763,8 @@ function SellForm({ serverDraft, draftMissing }: {
     try {
       const result = await api.saveDraft(latest.current, serverDraftId, storeId);
       setServerDraftId(result.draft.id);
+      autoRef.current.id = result.draft.id;
+      autoRef.current.last = JSON.stringify({ ...latest.current, serverDraftId: null });
       setSavedNote('Draft saved. It is on your Drafts shelf, on any device.');
       return true;
     } catch (err) {
@@ -635,8 +797,29 @@ function SellForm({ serverDraft, draftMissing }: {
     if (!canPublish) {
       setTriedPublish(true);
       haptic('error');
+      if (shippingClash && groupNeeded.length === 0 && title.trim().length > 2 && !etaIssue
+        && priceMinor >= MIN_PRICE_MINOR && priceMinor <= MAX_PRICE_MINOR) {
+        setMore(true);
+        requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-offer-editor]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+        return;
+      }
+      if (groupNeeded.length > 0 && title.trim().length > 2) {
+        document.querySelector<HTMLElement>('.pcs-edit, .pcs-pick')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+      // A pre-order's delivery time sits in its own box, under "Where is it?".
+      if (title.trim().length > 2 && etaIssue && preOrdering && priceMinor >= MIN_PRICE_MINOR && priceMinor <= MAX_PRICE_MINOR) {
+        requestAnimationFrame(() => document.querySelector<HTMLElement>('#sell-eta input')?.focus());
+        return;
+      }
       document.querySelector<HTMLElement>(title.trim().length <= 2 ? '#sell-title' : etaIssue && priceMinor >= MIN_PRICE_MINOR && priceMinor <= MAX_PRICE_MINOR ? '#sell-eta input' : '#sell-price')
         ?.focus();
+      return;
+    }
+    if (releaseIssue) {
+      setError(releaseIssue);
+      haptic('error');
+      document.querySelector<HTMLElement>('#sell-preorder')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
     if (missing.length > 0) {
@@ -665,7 +848,7 @@ function SellForm({ serverDraft, draftMissing }: {
         description: description.trim(),
         category,
         condition,
-        attributes,
+        attributes: answers,
         priceMinor,
         // A pre-order has no fixed count, and its bookings-close date is
         // the date it comes down.
@@ -673,6 +856,10 @@ function SellForm({ serverDraft, draftMissing }: {
           ? { ...termsBody({ ...terms, quantityMode: 'multiple' }), expiresAt: closesAt }
           : termsBody(terms)),
         bundle: false,
+        // A photo of several things: each piece priced, or a counted lot.
+        ...(separately || asLot ? groupBody(group) : {}),
+        // Sold as one item, what was found in the lead photo still goes with it: the fee counts it.
+        ...(!separately && !asLot && !deal && !preOrderMode && group.photoUrl === ((photos.find((photo) => photo.isPrimary) ?? photos[0])?.url ?? null) ? groupBody(group) : {}),
         // A private deal is never announced: only its buyer ever sees it.
         shareToChannel: deal ? false : shareToChannel,
         shareToFeed: deal ? false : shareToFeed,
@@ -690,10 +877,15 @@ function SellForm({ serverDraft, draftMissing }: {
               cutoffAt: closesAt,
               whenShort,
               whenFull,
+              allowMultiple,
+              waitlistPayHours: whenFull === 'waitlist' ? waitlistPayHours : 0,
+              slipRefund,
+              ...(released ? { released: true } : release ? { releaseAt: monthIso(release) } : {}),
             }
           : null,
         sourcing: effectiveSourcing,
-        lotId: shape === 'lot' && lotId ? lotId : null,
+        // Orders go into a lot once they are placed, never the listing itself.
+        lotId: null,
         ...(storeId ? { storeId } : {}),
         ...(fromPoll ? { fromPoll: { channelId: fromPoll.channelId, postId: fromPoll.postId, optionId: fromPoll.optionId } } : {}),
         tags: tags.split(',').map((t) => t.trim()).filter(Boolean),
@@ -709,6 +901,13 @@ function SellForm({ serverDraft, draftMissing }: {
       })).listing.id;
       const eta = etaOf(terms);
       if (eta) rememberEta(eta);
+      // Loyalty cards picked under Offers & rewards: the item joins each, now that it exists.
+      if (!deal && terms.loyaltyCardIds?.length) await joinCards(listingId, terms.loyaltyCardIds);
+      // Spread the word set up for this item before it existed: started now, about it.
+      if (!deal && terms.spreadLater?.referral && !createdListingId) {
+        await api.createPost({ ...terms.spreadLater, referral: { ...terms.spreadLater.referral, target: { kind: 'listing', listingId } } })
+          .catch(() => undefined);
+      }
       if (!createdListingId) {
         setCreatedListingId(listingId);
         // Remembered for the next item, which is the point of a template.
@@ -729,14 +928,14 @@ function SellForm({ serverDraft, draftMissing }: {
         }
         published.current = true;
         clearDraft(draftKey);
-        if (serverDraftId) await api.deleteDraft(serverDraftId, storeId).catch(() => undefined);
+        if (serverDraftId) await api.deleteDraft(serverDraftId, storeId, true).catch(() => undefined);
         navigate(`/messages/${encodeURIComponent(deal.handle)}?as=${encodeURIComponent(deal.as)}`, { replace: true });
         return;
       }
       published.current = true;
       clearDraft(draftKey);
       // Published, so it is no longer a draft anywhere.
-      if (serverDraftId) await api.deleteDraft(serverDraftId, storeId).catch(() => undefined);
+      if (serverDraftId) await api.deleteDraft(serverDraftId, storeId, true).catch(() => undefined);
       if (another.current) {
         // A clean form for the next one, saying what just went up.
         navigate(`/sell${storeId ? `?store=${encodeURIComponent(storeId)}` : ''}`, { replace: true, state: { listed: { id: listingId, title: title.trim() } } });
@@ -754,7 +953,7 @@ function SellForm({ serverDraft, draftMissing }: {
   // filled in and refused on publish.
   if (!storeId && user && user.sellerProfile === null) {
     return (
-      <main className="page tab-view">
+      <main className="page">
         <div className="page__head">
           <div>
             <h1>Open a business</h1>
@@ -771,10 +970,12 @@ function SellForm({ serverDraft, draftMissing }: {
       <Thumb seed={title || 'preview'} label={title || 'Your listing'} photo={leadPhoto({ photos })}
         className="thumb qloot__art">
         <RarityRibbon tier="new" />
-        <span className="qgrade">{attributes['condition'] ? facts.condition : 'Pick a condition'}</span>
+        <span className="qgrade">{answers['condition'] ? facts.condition : 'Pick a condition'}</span>
         {preOrderMode && !deal && <span className="qsticker-tag">Pre-order</span>}
       </Thumb>
-      {terms.advance && <AdvanceStrip percent={Number(terms.advancePercent) || 20} />}
+      {terms.advance && (terms.advanceMode === 'flat'
+        ? <AdvanceStrip percent={null} flatMinor={Math.round((Number(terms.advanceFlat) || 0) * 100)} />
+        : <AdvanceStrip percent={Number(terms.advancePercent) || 20} />)}
       <div className="qloot__body">
         <span className="qloot__title">{title || 'Your listing title'}</span>
         <span className="qloot__price">{priceMinor > 0 ? formatMoney(priceMinor) : '₹—'}</span>
@@ -792,16 +993,28 @@ function SellForm({ serverDraft, draftMissing }: {
     </div>
   );
 
+  // A new listing starts with only its photo and title; the rest follows once
+  // the photo is read and a way of selling it is chosen. A deal, a pre-order
+  // or a listing made from another starts with everything.
+  const showRest = !(verified && !deal && !preOrderMode && !prefill) || started;
+
+  /* What would help this listing sell, worked out from the form as it stands. */
+  const coachInput: CoachInput = {
+    photos: photos.length, title, priceMinor, missingDetails: missing.length, description,
+    tags: splitTags(tags).length, hasEta: Boolean(etaOf(terms)),
+    hasPerk: terms.offers.length > 0 || terms.shipping === 'free',
+  };
+  // The offers live under "More options": opened before the coach goes there.
+  const beforeGo = (target: string) => { if (target === 'sell-offers' && !more) setMore(true); };
+
   return (
     <main className="page">
       <BackBar onBack={goBack} title={deal ? `Private deal for ${deal.displayName}` : 'List an item'} />
       <div className="page__head">
         <div>
-          <p className="muted">
-            {deal
-              ? `Only ${deal.displayName} can see and buy this. It never appears in your shop, channel or the feed - once bought it is a normal order.`
-              : 'About a minute. You can edit it any time.'}
-          </p>
+          {deal && (
+            <p className="muted">Only {deal.displayName} can see and buy this. It never appears in your shop, channel or the feed - once bought it is a normal order.</p>
+          )}
           {copyOf && (
             <p className="dealfrom">
               A copy of <b>{copyOf.title}</b>, photos and all. Change what differs - size, colour, price, how
@@ -827,6 +1040,16 @@ function SellForm({ serverDraft, draftMissing }: {
         </p>
       )}
 
+      {/* Nothing can be bought from a shop that has not said where the money
+          goes, so publishing waits for it. Say so before the form is filled in. */}
+      {user && !storeId && user.sellerProfile && !hasPaymentDetails(user.sellerProfile.payment) && (
+        <p className="notice notice--warn" role="status" style={{ marginBottom: 20 }}>
+          <b>Add your payment details before you publish.</b> Buyers pay you directly, so they need your UPI id,
+          QR code or bank account - without one, nobody could pay for this item.{' '}
+          <Link to="/shop?tab=storefront&focus=paid">Add payment details</Link>
+        </p>
+      )}
+
       {justListed && (
         <p className="notice notice--ok" role="status" style={{ marginBottom: 20 }}>
           <b>{justListed.title}</b> is live. <Link to={`/listing/${encodeURIComponent(justListed.id)}`}>See it</Link> - or list the next one below.
@@ -846,12 +1069,16 @@ function SellForm({ serverDraft, draftMissing }: {
       )}
 
       <div className="sellgrid">
-        <form className="sellform" onSubmit={publish}>
+        <form className="sellform sellsteps" onSubmit={publish}>
           {/* Quick Fill first, because it fills in most of what is below it,
               and already on the last template used. A row of names to tap
               rather than a switch and a dropdown: one tap, and "None" to let
               it go. */}
-          {verified && (
+          {!deal && !serverDraftId && !title.trim() && photos.length === 0 && (
+            <DraftStart storeId={storeId} />
+          )}
+
+          {verified && showRest && (
             <LBox icon="⚡" title="Quick fill" hint="Start from a quick fill - everything stays editable.">
               <QuickFillPicker templates={templates} value={quickFill ? templateId : ''}
                 onPick={(template) => { setTemplateId(template.id); applyTemplate(template); }}
@@ -869,26 +1096,48 @@ function SellForm({ serverDraft, draftMissing }: {
             </LBox>
           )}
 
-          <LBox icon="📸" title="Photos" hint={verified ? 'The first one leads the listing.' : undefined}>
+          {/* The start: a photo and a title. From them Figmark reads what is for
+              sale - one item, copies of one, or different items - and offers
+              the ways to sell that fit, before anything else is asked. */}
+          <div id="sell-photos">
+          <LBox icon="📸" title="Photo and title" hint={showRest ? undefined : 'Start with a clear photo and a title buyers would search for.'}>
             {verified
               ? <PhotoManager photos={photos} onChange={setPhotos} label={null} />
               : <span className="lbox__hint">Add photos once you are verified - the rest of the draft is kept.</span>}
-          </LBox>
-
-          <LBox icon="🏷️" title="The item">
             <label className="field">
               <span>Title</span>
               <input id="sell-title" value={title} onChange={(e) => setTitle(e.target.value)}
-                placeholder="1/7 scale figure, sealed" aria-invalid={triedPublish && title.trim().length <= 2 ? true : undefined} />
+                placeholder={separately ? 'Marvel Legends lot - pick what you want' : asLot ? 'Marvel Legends lot of 12' : 'e.g. Hot Toys Terminator 1/6, or Funko Pop Groot x3'} aria-invalid={triedPublish && title.trim().length <= 2 ? true : undefined} />
             </label>
+            {verified && !deal && !preOrderMode && (
+              <PhotoGroupBox photoUrl={(photos.find((photo) => photo.isPrimary) ?? photos[0])?.url ?? null}
+                group={group} onChange={setGroup} title={title} category={category}
+                onStock={(count) => setTerms((current) => ({ ...current, quantityMode: 'fixed', quantity: String(count) }))}
+                onContinue={() => setStarted(true)} mixed={mixed} bulk={bulk} onBulk={setBulk} />
+            )}
+          </LBox>
+          </div>
+
+          {showRest && !deal && <ListingCoach input={coachInput} compact className="lcoach--inform" beforeGo={beforeGo} />}
+
+          {showRest && (<div className="sellform__rest">
+          <div id="sell-pricebox">
+          <LBox icon="💰" title="Price and stock" hint={separately || asLot ? undefined : 'Tip: a round price just under a mark (₹1,450 not ₹1,500) feels like a deal.'}>
             {/* Price and stock side by side: the two numbers every listing has.
                 Stock used to sit under "More options", three taps from here. */}
+            {separately || asLot ? (
+              <p className="feehint">{separately
+                ? <>Each item has its own price above. Buyers see <b>from {priceMinor > 0 ? formatMoney(priceMinor) : '₹—'}</b>, and sold items are crossed out on the photo.</>
+                : <>Sold as one set for <b>{priceMinor > 0 ? formatMoney(priceMinor) : '₹—'}</b>, priced above.</>}</p>
+            ) : (<>
             <div className="field-row sellnums">
               <label className="field">
                 <span>Price (₹)</span>
                 <input id="sell-price" type="number" min="1" step="1" value={price} inputMode="numeric"
                   onChange={(e) => setPrice(e.target.value)} placeholder="1450"
-                  aria-invalid={triedPublish && (priceMinor < MIN_PRICE_MINOR || priceMinor > MAX_PRICE_MINOR) ? true : undefined} />
+                  aria-invalid={priceProblem || (triedPublish && (priceMinor < MIN_PRICE_MINOR || priceMinor > MAX_PRICE_MINOR)) ? true : undefined}
+                  aria-describedby={priceProblem ? 'sell-price-problem' : undefined} />
+                {priceProblem && <span id="sell-price-problem" className="field__error" role="alert">{priceProblem}</span>}
               </label>
               {!(preOrderMode && !deal) && (
                 <div className="field">
@@ -907,15 +1156,22 @@ function SellForm({ serverDraft, draftMissing }: {
               )}
             </div>
             <FeeHint kind="shop" priceMinor={priceMinor} />
+            </>)}
+          </LBox>
+          </div>
+
+          <LBox icon="📝" title="Details" hint="What buyers filter and search by.">
             {/* What is it? Tags, not a dropdown: every category is visible at
                 once, and the line under them says what lives in the one picked. */}
+            <div id="sell-details" className="selldetails">
             <div className="field" role="group" aria-label="Category">
               <span>Category</span>
-              <div className="tags">
+              <div className="tags tags--scroll">
                 {CATEGORIES.map((entry) => (
                   <button key={entry} type="button" className={`tag${category === entry ? ' is-on' : ''}`}
                     aria-pressed={category === entry}
                     onClick={() => {
+                      categoryPicked.current = true;
                       setCategory(entry);
                       setAttributes((current) => pruneAttributes(entry, current));
                     }}>
@@ -928,53 +1184,56 @@ function SellForm({ serverDraft, draftMissing }: {
             {/* The questions this category asks. A shirt has a size and a figure
                 has a box grade; one shared form asked everybody the wrong things. */}
             <CategoryFields category={category} value={attributes} onChange={setAttributes}
-              showMissing={triedPublish} />
+              showMissing={triedPublish} hide={several ? MIXABLE_FIELDS : []} />
+            </div>
             <label className="field">
               <span>Description</span>
-              <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3}
-                placeholder="Condition, what's included…" />
+              <textarea id="sell-desc" value={description} onChange={(e) => setDescription(e.target.value)} rows={3}
+                placeholder="What's in the box, any marks or wear, how it ships…" />
             </label>
             {/* Chips, not a comma-typed line: each tag is one thing to add or
                 take off, and the shop's own tags are one tap each. */}
+            <div id="sell-tags">
             <TagInput value={splitTags(tags)} onChange={(next) => setTags(next.join(', '))} ideas={tagIdeas}
               hint="Words buyers search for: resin, sealed, 1/7 scale." fullHint="Six tags is the most a listing carries." />
+            </div>
           </LBox>
 
-          {/* One question - where is it? - and the lot only for an import,
-              as a choice with "later" first: filing it is bookkeeping the
-              shop often does weeks after the item goes up. */}
+          {/* One question - where is it? An import is not put in a lot here:
+              its orders are, from Orders, once people have bought it. */}
           <LBox icon="🚚" title="Where is it?">
-            <OptionTiles label="Where is it?" value={where} onChange={pickWhere} options={WHERE_OPTIONS} />
+            <OptionTiles label="Where is it?" value={where} onChange={pickWhere}
+              options={deal ? WHERE_OPTIONS.filter((option) => option.id !== 'preorder') : WHERE_OPTIONS} />
+            {etaMoved && <p className="field__hint" role="status" style={{ margin: 0 }}>⏱️ {etaMoved}</p>}
             {where === 'import' && (
-              <label className="field">
-                <span>Lot</span>
-                <Select value={shape === 'lot' ? lotId : LOT_LATER} onChange={(e) => pickLot(e.target.value)}>
-                  <option value={LOT_LATER}>Add to a lot later</option>
-                  {lots.map(({ lot, orderCount }) => (
-                    <option key={lot.id} value={lot.id}>
-                      {[lotLabel(lot),
-                        lot.originCountry && lot.destinationCountry ? `${lot.originCountry} → ${lot.destinationCountry}` : lot.origin,
-                        lotWhere(lot),
-                        lot.estimatedDispatchAt ? `ships ${formatDate(lot.estimatedDispatchAt)}` : null,
-                        `${orderCount} order${orderCount === 1 ? '' : 's'}`,
-                      ].filter(Boolean).join(' · ')}
-                    </option>
-                  ))}
-                  {verified && <option value={LOT_NEW}>+ Open a new lot…</option>}
-                </Select>
-                <span className="field__hint">
-                  {shape === 'lot'
-                    ? 'Buyers follow this lot’s tracking from the day they order.'
-                    : 'Buyers see it as an import; file it into a lot whenever the shipment is packed.'}
-                </span>
-              </label>
+              <p className="field__hint" style={{ margin: 0 }}>
+                Buyers see it as an import. Once orders come in, add them to a lot from Orders — a pre-order’s bookings go in together, in one go.
+              </p>
             )}
             {/* The seller is the one who brings an import in, so this is where a forwarder is some use. */}
-            {where === 'import' && <ServiceNudge kind="forwarder" lead="Need it shipped in? Compare forwarders" />}
+            {where !== 'in_hand' && <ServiceNudge kind="forwarder" lead="Need it shipped in? Compare forwarders" />}
           </LBox>
 
-          {/* Asked of every item, never folded away: it is what buyers ask first. */}
-          <div id="sell-eta"><EtaFields value={terms} onChange={setTerms} suggest={shopDays?.delivery[effectiveSourcing] ?? null} sourcing={effectiveSourcing} /></div>
+          {/* A pre-order is an answer to "Where is it?", not an extra under
+              "More options": its rules sit right under the choice. */}
+          {preOrdering && (
+            <PreOrderBox on={preOrderMode} onToggle={(on) => pickWhere(on ? 'preorder' : 'import')}
+              units={fillThreshold} onUnits={setFillThreshold}
+              closes={preOrderDays} onCloses={setPreOrderDays}
+              whenShort={whenShort} onWhenShort={setWhenShort} whenFull={whenFull} onWhenFull={setWhenFull}
+              allowMultiple={allowMultiple} onAllowMultiple={setAllowMultiple}
+              waitlistPayHours={waitlistPayHours} onWaitlistPayHours={setWaitlistPayHours}
+              slipRefund={slipRefund} onSlipRefund={setSlipRefund}
+              release={release} onRelease={setRelease} released={released} onReleased={setReleased}
+              delivery={<div id="sell-eta">{eta}</div>}
+              eta={etaLabel(etaOf(terms))}
+              onShowOffers={() => { setMore(true); requestAnimationFrame(showOffers); }}
+              notice={preOrderDropped ? <p className="notice notice--warn" role="status">{PRE_ORDER_REFUSES} It was taken off this item.</p> : null} />
+          )}
+
+          {/* Asked of every item: it is what buyers ask first. A pre-order asks
+              it inside its own box instead, next to the release it waits on. */}
+          {!preOrdering && <div id="sell-eta">{eta}</div>}
 
           {deal && <DealClock hours={dealHours} onChange={setDealHours} />}
 
@@ -990,14 +1249,8 @@ function SellForm({ serverDraft, draftMissing }: {
 
           {more && (
             <>
-              {!deal && (
-                <PreOrderBox on={preOrderMode} onToggle={setPreOrderMode}
-                  units={fillThreshold} onUnits={setFillThreshold}
-                  closes={preOrderDays} onCloses={setPreOrderDays}
-                  whenShort={whenShort} onWhenShort={setWhenShort} whenFull={whenFull} onWhenFull={setWhenFull} />
-              )}
-
-              <TermsFields value={terms} onChange={setTerms} preOrder={preOrderMode && !deal} privateDeal={Boolean(deal)} priceMinor={priceMinor} withEta={false} withStock={false} />
+              <TermsFields value={terms} onChange={setTerms} preOrder={preOrderMode && !deal} privateDeal={Boolean(deal)} priceMinor={priceMinor} withEta={false} withStock={false} cardsAfterPublish={!deal} itemTitle={title.trim()}
+                onShowPreOrder={deal ? undefined : () => pickWhere('preorder')} />
 
               {/* Telling people is part of listing, not a second job to remember
                   afterwards. Both on unless the seller says otherwise. */}
@@ -1014,31 +1267,63 @@ function SellForm({ serverDraft, draftMissing }: {
             </>
           )}
 
+          </div>)}
+
           {error && <ErrorNotice message={error} />}
 
           {savedNote && !error && <p className="notice notice--ok" role="status">{savedNote}</p>}
 
+          {/* Said before it goes live: once bought, it stays the item that was bought. */}
+          {showRest && verified && <p className="sellform__lock">🔒 {LOCK_AFTER_SALE_NOTE}</p>}
+
           {/* Pinned to the bottom of a phone screen, so it is never a scroll away. */}
+          {showRest && (<>
           <div className="sellform__bar">
-            {verified && (basicsNeeded.length > 0 || missing.length > 0) && (
-              <p className={`sellform__needs${triedPublish ? ' is-shown' : ''}`} role="status">
-                Still needs {[...basicsNeeded, ...missing.map((field) => field.label.replace(/\?$/, '').toLowerCase())].join(', ')}.
-              </p>
-            )}
+            {/* One short line, never three: what is left, tapped open for the list. */}
+            {(() => {
+              const needs = verified ? [...basicsNeeded, ...missing.map((field) => field.label.replace(/\?$/, '').toLowerCase())] : [];
+              const full = autoSave === 'full' && !serverDraftId;
+              if (needs.length === 0 && !full) return null;
+              return (
+                <>
+                  <div className="sellbar__status">
+                    {needs.length > 0 && (
+                      <button type="button" className={`sellbar__needs${triedPublish ? ' is-shown' : ''}`} aria-expanded={needsOpen}
+                        onClick={() => setNeedsOpen(!needsOpen)}>
+                        <b>{needs.length} left</b>
+                        <span className="sellbar__first">{needs[0]}{needs.length > 1 ? ` +${needs.length - 1}` : ''}</span>
+                        <Icon name={needsOpen ? 'down' : 'up'} size={12} />
+                      </button>
+                    )}
+                    {full && (
+                      <span className="sellbar__full" role="status" title={`Your ${MAX_LISTING_DRAFTS} drafts are full, so this one is not saved.`}>
+                        Drafts full - not saved
+                        {shopHome === '/shop' && <>{' · '}<Link to="/shop?tab=items&shelf=drafts">Free one</Link></>}
+                      </span>
+                    )}
+                  </div>
+                  {needsOpen && needs.length > 0 && (
+                    <ul className="sellbar__list" role="status">
+                      {needs.map((text) => <li key={text}>{text}</li>)}
+                    </ul>
+                  )}
+                </>
+              );
+            })()}
             <div className="sellform__btns">
               <button type="button" className="btn btn--ghost sellform__peek" onClick={() => setPeek(true)}>Preview</button>
               {!deal && (
                 <button type="button" className="btn btn--ghost" disabled={savingDraft || busy}
                   onClick={() => void saveServerDraft()}>
-                  {savingDraft ? 'Saving…' : serverDraftId ? 'Save' : 'Save draft'}
+                  {savingDraft || autoSave === 'saving' ? 'Saving…' : autoSave === 'saved' ? 'Saved ✓' : 'Save'}
                 </button>
               )}
               {verified ? (
-                <button type="submit" className="btn btn--lg sellform__go" disabled={busy} onClick={() => { another.current = false; }}>
+                <button type="submit" className="btn sellform__go sellgo" disabled={busy} onClick={() => { another.current = false; }}>
                   {busy ? (deal ? 'Sending…' : 'Publishing…') : deal ? 'Send private deal' : 'Publish'}
                 </button>
               ) : (
-                <button type="button" className="btn btn--lg sellform__go" disabled={savingDraft} onClick={() => void saveForLater()}>
+                <button type="button" className="btn sellform__go" disabled={savingDraft} onClick={() => void saveForLater()}>
                   Save and verify
                 </button>
               )}
@@ -1050,14 +1335,16 @@ function SellForm({ serverDraft, draftMissing }: {
               Publish and list another
             </button>
           )}
+          </>)}
         </form>
 
         {/* The same card the Buy tab draws, so what the seller sees here is
             what a buyer will scroll past. Beside the form on a wide screen;
             behind the Preview button on a phone, where it used to sit under
             the whole form. */}
-        <aside className="sellpreview">
-          <span className="lbox__hint">Preview</span>
+        <aside className="sellpreview" hidden={!showRest}>
+          {!deal && <ListingCoach input={coachInput} beforeGo={beforeGo} />}
+          <span className="lbox__hint">How buyers see it</span>
           {previewCard}
         </aside>
       </div>
@@ -1069,28 +1356,61 @@ function SellForm({ serverDraft, draftMissing }: {
           <div className="sellpeek">{previewCard}</div>
         </Modal>
       )}
-      {openingLot && (
-        <Modal title="New lot" onClose={() => setOpeningLot(false)}>
-          <NewLotForm bare
-            onCancel={() => setOpeningLot(false)}
-            onDone={(lot) => {
-              setOpeningLot(false);
-              setLotId(lot.id);
-              void api.myLots(storeId)
-                .then((result) => setLots(result.lots.filter((entry) => entry.lot.status === 'open')))
-                .catch(() => undefined);
-              setShape('lot');
-            }} />
-        </Modal>
-      )}
     </main>
   );
 }
 
-/** Where a lot is, in a seller's words: still filling, or the step it is on. */
-function lotWhere(lot: Lot): string {
-  const route = routeOf(lot);
-  const at = currentStepOf(lot);
-  if (at < lotOffset(route)) return 'Filling';
-  return renderStepText(route.steps[at]?.name ?? 'Filling', { origin: lot.originCountry, destination: lot.destinationCountry });
+/** Add a new item to the loyalty cards picked for it. A card that will not take it leaves the item listed. */
+async function joinCards(listingId: string, cardIds: readonly string[]): Promise<void> {
+  const cards = await api.myLoyaltyCards().then((result) => result.cards).catch(() => []);
+  await Promise.all(cards
+    .filter((card) => cardIds.includes(card.id) && card.listingIds && !card.listingIds.includes(listingId))
+    .map((card) => api.saveLoyaltyCard(cardBody(card, [...card.listingIds!, listingId])).catch(() => undefined)));
+}
+
+/**
+ * Start from a draft: the shop's saved drafts, on a fresh form, one tap each.
+ * Hidden once the form has a title or a photo, so it never gets in the way of
+ * a listing already being typed.
+ */
+function DraftStart({ storeId }: { storeId?: string }) {
+  const [drafts, setDrafts] = useState<DraftCard[] | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void api.drafts(storeId).then((result) => { if (!cancelled) setDrafts(result.drafts); }).catch(() => { if (!cancelled) setDrafts([]); });
+    return () => { cancelled = true; };
+  }, [storeId]);
+  if (!drafts || drafts.length === 0) return null;
+  const store = storeId ? `store=${encodeURIComponent(storeId)}&` : '';
+  return (
+    <LBox icon="📝" title="Start from a draft" hint={`${drafts.filter((draft) => !draft.imported).length} of ${MAX_LISTING_DRAFTS} drafts saved${drafts.some((draft) => draft.imported) ? `, plus ${drafts.filter((draft) => draft.imported).length} imported` : ''}. Pick one to carry on, or start fresh below.`}>
+      <div className="draftstart">
+        {drafts.map((draft) => (
+          <Link key={draft.id} className="draftstart__item" to={`/sell?${store}draft=${encodeURIComponent(draft.id)}`}>
+            <Thumb seed={draft.id} label={draft.title || 'Draft'} photo={draft.photoUrl ? { url: draft.photoUrl } : null} className="thumb draftstart__art" />
+            <span className="draftstart__text">
+              <b>{draft.title || 'Untitled draft'}</b>
+              <span>{[draft.priceMinor ? formatMoney(draft.priceMinor) : null, draftExpiryWords(draft.createdAt)].filter(Boolean).join(' · ')}</span>
+            </span>
+          </Link>
+        ))}
+      </div>
+    </LBox>
+  );
+}
+
+/** Words in a title that say which category it is, checked in order. */
+const TITLE_CATEGORIES: [RegExp, string][] = [
+  [/\b(booster|tcg|trading card|elite trainer|etb|card ?game|pok[eé]mon cards?|yu-?gi-?oh|one piece card|psa ?\d|bgs|graded card|sealed pack|display box)\b/i, 'Trading cards'],
+  [/\b(gunpla|model kit|master grade|real grade|high grade|\bmg\b|\brg\b|\bhg\b|pg unleashed)\b/i, 'Model kits'],
+  [/\b(sneakers?|jordan|yeezy|dunk|air max|new balance)\b/i, 'Sneakers'],
+  [/\b(manga|light novel|artbook|art book|volume \d+)\b/i, 'Books & manga'],
+  [/\b(ps5|ps4|xbox|switch|nintendo|console|game boy)\b/i, 'Games & consoles'],
+  [/\b(nendoroid|figma|figure|figuarts|statue|scale figure|pop up parade)\b/i, 'Figures'],
+];
+
+function categoryFromTitle(title: string): string | null {
+  const text = title.trim();
+  if (text.length < 4) return null;
+  return TITLE_CATEGORIES.find(([words]) => words.test(text))?.[1] ?? null;
 }

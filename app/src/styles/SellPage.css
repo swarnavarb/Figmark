@@ -29,8 +29,7 @@
 .sellform__btns { display: flex; gap: var(--s2); }
 .sellform__btns .btn--ghost { padding-inline: var(--s3); white-space: nowrap; }
 .sellform__btns .sellform__go { flex: 1 1 auto; }
-.sellform__needs { margin: 0; font-size: var(--t-xs); color: var(--text-faint); }
-.sellform__needs.is-shown { color: var(--coral-pale); }
+.sellform__lock { margin: 0; padding: 10px 12px; border-radius: var(--r-md); font-size: var(--t-xs); line-height: 1.45; color: var(--text-dim); background: var(--surface-2); border-left: 3px solid var(--warn); }
 .sellform__again { justify-self: center; font-size: var(--t-sm); color: var(--text-dim); }
 .sellform__again:disabled { opacity: .5; cursor: default; }
 /* The card sits beside the form on a wide screen, so the button is a phone's. */
@@ -51,3 +50,81 @@
     box-shadow: 0 -10px 24px rgba(0, 0, 0, 0.45);
   }
 }
+
+/* Start from a draft: the shop's saved drafts as a short tap list. */
+.draftstart { display: grid; gap: 6px; }
+.draftstart__item { display: flex; align-items: center; gap: var(--s3); padding: 6px; border: 1px solid var(--border); border-radius: var(--r-md); color: inherit; text-decoration: none; }
+.draftstart__item:hover { background: var(--surface-hover); }
+.draftstart__art { flex: none; width: 40px; height: 40px; border-radius: var(--r-sm); }
+.draftstart__text { min-width: 0; display: grid; gap: 1px; }
+.draftstart__text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-sm); }
+.draftstart__text span { font-size: var(--t-xs); color: var(--text-faint); }
+
+/* ── Simpler, calmer form ──────────────────────────────────────────────── */
+/* The coach rides in the form on a phone and beside it on a wide screen. */
+@media (min-width: 900px) { .lcoach--inform { display: none; } }
+.sellpreview { max-width: 300px; }
+@media (min-width: 900px) { .sellgrid { grid-template-columns: minmax(0, 1fr) 300px; } }
+.sellform__rest { display: grid; gap: inherit; }
+/* Revealed once the photo is read: the boxes rise in one after another. */
+.sellform__rest > * { animation: sell-rise 520ms var(--ease-out) both; }
+.sellform__rest > :nth-child(2) { animation-delay: 60ms; }
+.sellform__rest > :nth-child(3) { animation-delay: 120ms; }
+.sellform__rest > :nth-child(4) { animation-delay: 180ms; }
+.sellform__rest > :nth-child(n+5) { animation-delay: 240ms; }
+@keyframes sell-rise { from { opacity: 0; transform: translateY(14px) scale(.99); } to { opacity: 1; transform: none; } }
+.sellsteps .lbox { transition: box-shadow 260ms var(--ease), transform 260ms var(--ease); }
+.sellsteps .lbox:focus-within {
+  box-shadow: inset 0 0 0 1px rgba(var(--tint, 139, 92, 246), 0.6), 0 16px 36px -22px rgba(var(--tint, 139, 92, 246), 0.9);
+}
+.selldetails { display: grid; gap: var(--s3); }
+/* Categories as one swipeable row rather than a wall of chips. */
+.tags--scroll {
+  flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+  margin-inline: -14px; padding: 2px 14px 4px;
+  scroll-snap-type: x proximity;
+  mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 28px), transparent);
+}
+.tags--scroll::-webkit-scrollbar { display: none; }
+.tags--scroll > .tag { flex: none; scroll-snap-align: start; }
+.tags--scroll > .tag.is-on { box-shadow: 0 6px 18px -8px var(--accent); }
+.sellgo { position: relative; overflow: hidden; }
+.sellgo:not(:disabled)::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, .28) 50%, transparent 70%);
+  transform: translateX(-120%); animation: sell-sheen 3.6s var(--ease) 1.2s infinite;
+}
+@keyframes sell-sheen { 0%, 70% { transform: translateX(-120%); } 100% { transform: translateX(120%); } }
+@media (prefers-reduced-motion: reduce) {
+  .sellform__rest > *, .sellgo::after { animation: none; }
+}
+
+/* The publish bar, slim: one status line, then one row of buttons. */
+.sellbar__status { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
+.sellbar__needs {
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; padding: 0; border: 0;
+  background: none; color: var(--text-faint); font: inherit; font-size: var(--t-xs); text-align: left; cursor: pointer;
+}
+.sellbar__needs b {
+  flex: none; padding: 1px 8px; border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-dim); font-weight: 800;
+}
+.sellbar__needs.is-shown { color: var(--coral-pale); }
+.sellbar__needs.is-shown b { background: var(--danger-soft); color: var(--coral-pale); }
+.sellbar__first { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sellbar__full {
+  flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 1px 8px; border-radius: var(--r-pill); background: var(--warn-soft); color: var(--warn); font-size: var(--t-2xs); font-weight: 700;
+}
+.sellbar__full a { color: inherit; text-decoration: underline; }
+.sellbar__list {
+  margin: 0; padding: 6px 10px 6px 26px; border-radius: var(--r-md); background: var(--surface-2);
+  font-size: var(--t-xs); color: var(--text-dim); display: grid; gap: 2px;
+  animation: sell-rise 260ms var(--ease-out);
+}
+.sellform__btns .btn { min-height: 44px; }
+@media (max-width: 719px) {
+  .sellform__bar { gap: 6px; padding: 8px; }
+  .sellform__btns { gap: 6px; }
+  .sellform__btns .btn--ghost { padding-inline: 12px; }
+}
+@media (prefers-reduced-motion: reduce) { .sellbar__list { animation: none; } }

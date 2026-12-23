@@ -30,23 +30,67 @@
 .disputebar--done:hover { color: var(--text); }
 .buyway[class*='buyway--']::after {
   content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  background: radial-gradient(120% 90% at 10% 0%, rgba(255, 255, 255, 0.22), transparent 58%);
+  background: radial-gradient(120% 100% at 0% 0%, rgba(255, 255, 255, 0.28), transparent 55%);
 }
+/* A slow sheen crossing each button in turn, so the two read as the live choices on the screen. */
+.buyway[class*='buyway--']::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(105deg, transparent 38%, rgba(255, 255, 255, 0.32) 50%, transparent 62%);
+  transform: translateX(-110%);
+  animation: bw-sheen 4.2s cubic-bezier(0.4, 0, 0.2, 1) infinite; animation-delay: calc(1.2s + var(--i, 0) * 0.5s);
+}
+@keyframes bw-sheen { 0% { transform: translateX(-110%); } 32%, 100% { transform: translateX(110%); } }
+.buyway[class*='buyway--']:disabled::before { animation: none; }
 .buyway__icon {
-  grid-column: 1; grid-row: 1 / span 3; align-self: start; display: grid; place-items: center; width: 44px; height: 44px;
-  border-radius: var(--r-md); background: rgba(255, 255, 255, 0.22); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+  display: grid; place-items: center; width: 44px; height: 44px; flex: none;
+  border-radius: 14px; background: rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35), 0 4px 10px rgba(0, 0, 0, 0.12);
+  transition: transform 220ms var(--lp-ease);
 }
-.buyway__tag {
-  grid-column: 2 / -1; justify-self: start; padding: 2px 9px; border-radius: var(--r-pill);
-  font-size: var(--t-2xs); font-weight: var(--w-semi); background: rgba(0, 0, 0, 0.22);
+.buyway__go {
+  display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.22); transition: transform 220ms var(--lp-ease), background 220ms;
 }
+.buyway__text { display: grid; gap: 2px; min-width: 0; }
 .buyway__adv { margin: 0; padding: var(--s3) 14px; font-size: var(--t-sm); }
 .seg--vivid { padding: 5px; background: var(--surface-2); }
 .icard__note {
   flex: 1 1 100%; margin: 0; padding: 9px var(--s3); border-radius: var(--r-sm); font-size: var(--t-xs); color: var(--text-dim); line-height: 1.5;
   background: rgba(251, 191, 36, 0.07); box-shadow: inset 3px 0 0 var(--warn);
 }
-.icard__open:hover { background: var(--surface-hover); transform: translateY(-1px); }
+/* Who the order is with, their level and when - one row that wraps as a whole. */
+.icard__party { display: grid; gap: 6px; justify-items: start; }
+.icard__partywho { min-width: 0; overflow-wrap: anywhere; }
+.icard__partywho .personlink { font-weight: var(--w-semi); }
+.icard__partysub { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.icard__partywhen { color: var(--text-faint); white-space: nowrap; }
+.icard__partysub > .lvtag + .icard__partywhen::before { content: '·'; margin-right: 8px; }
+
+/* The order's own actions beside the listing: three equal pills that share
+   one row, each tinted for what it does. */
+.icard__acts {
+  flex: 1 1 100%;
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px;
+  padding-top: var(--s3); border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.icard__act {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: 40px;
+  padding: 8px 10px; border-radius: var(--r-pill);
+  font: inherit; font-size: var(--t-xs); font-weight: var(--w-semi); white-space: nowrap; line-height: 1.1;
+  color: var(--text); text-decoration: none; cursor: pointer;
+  background: var(--surface-2); border: 1px solid rgba(255, 255, 255, 0.08);
+  -webkit-tap-highlight-color: transparent;
+  transition: background var(--dur-2) var(--ease), border-color var(--dur-2) var(--ease), transform 140ms var(--ease);
+}
+.icard__act svg { flex: none; }
+.icard__act:hover { background: var(--surface-hover); border-color: rgba(255, 255, 255, 0.16); }
+.icard__act:active { transform: scale(0.96); }
+.icard__act:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.icard__act--danger { color: var(--coral-pale); background: rgba(248, 113, 113, 0.08); border-color: rgba(248, 113, 113, 0.28); }
+.icard__act--danger:hover { background: rgba(248, 113, 113, 0.16); border-color: rgba(248, 113, 113, 0.45); }
+.icard__act--warn { color: var(--gold-text); background: rgba(251, 191, 36, 0.08); border-color: rgba(251, 191, 36, 0.28); }
+.icard__act--warn:hover { background: rgba(251, 191, 36, 0.16); border-color: rgba(251, 191, 36, 0.45); }
+@media (prefers-reduced-motion: reduce) { .icard__act { transition: none; } }
 .os-card__top > span:nth-child(2) { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .os-flow li.is-on { background: var(--grad-warm); }
 
@@ -61,16 +105,26 @@
 .buyway:disabled { opacity: 0.55; cursor: not-allowed; }
 .buyway__headrow { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); flex-wrap: wrap; }
 .buyway__head { font-family: var(--display); font-size: var(--t-lg); font-weight: var(--w-bold); }
-.buyway[class*='buyway--']:hover:not(:disabled) { transform: translateY(-3px); box-shadow: 0 16px 34px var(--bw-glow); background: var(--bw-grad); }
-.buyway[class*='buyway--']:active:not(:disabled) { transform: scale(0.98); }
-.buyway[class*='buyway--'].is-on { box-shadow: 0 0 0 3px #fff, 0 16px 34px var(--bw-glow); background: var(--bw-grad); }
+@media (hover: hover) {
+  .buyway[class*='buyway--']:hover:not(:disabled) {
+    transform: translateY(-2px); background: var(--bw-grad);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 -2px 0 rgba(0, 0, 0, 0.18), 0 14px 30px var(--bw-glow);
+  }
+  .buyway[class*='buyway--']:hover:not(:disabled) .buyway__go { transform: translateX(3px); background: rgba(255, 255, 255, 0.34); }
+  .buyway[class*='buyway--']:hover:not(:disabled) .buyway__icon { transform: rotate(-6deg) scale(1.05); }
+}
+.buyway[class*='buyway--']:active:not(:disabled) { transform: scale(0.97); transition-duration: 90ms; }
+.buyway[class*='buyway--'].is-on {
+  background: var(--bw-grad);
+  box-shadow: 0 0 0 2px var(--bg, #0b0f1a), 0 0 0 4px rgba(255, 255, 255, 0.9), 0 14px 30px var(--bw-glow);
+}
+.buyway[class*='buyway--'].is-on .buyway__go { transform: rotate(90deg); }
 .buyway[class*='buyway--']:disabled { filter: grayscale(0.8); }
 .buyway--sea  { --bw-grad: var(--grad-sea);  --bw-glow: rgba(6, 214, 231, 0.3); }
 .buyway--cool { --bw-grad: var(--grad-cool); --bw-glow: rgba(124, 58, 237, 0.35); }
-.buyway--warm { --bw-grad: var(--grad-warm); --bw-glow: rgba(236, 72, 153, 0.35); }
-.buyway[class*='buyway--'] .buyway__title { grid-column: 2; grid-row: 1; font-size: var(--t-md); font-weight: var(--w-bold); }
-.buyway[class*='buyway--'] .buyway__price { grid-column: 3; grid-row: 1; font-size: var(--t-md); font-weight: var(--w-bold); }
-.buyway[class*='buyway--'] .buyway__note { grid-column: 2 / -1; color: rgba(255, 255, 255, 0.9); }
+.buyway[class*='buyway--'] .buyway__title { font-size: var(--t-md); font-weight: var(--w-bold); letter-spacing: -0.01em; }
+.buyway[class*='buyway--'] .buyway__price { font-size: var(--t-lg); font-weight: var(--w-bold); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.buyway[class*='buyway--'] .buyway__note { color: rgba(255, 255, 255, 0.88); line-height: 1.3; }
 .buyway[class*='buyway--'] .buyway__note a { color: #fff; text-decoration: underline; }
 .trk-photos { margin-top: 14px; }
 .os { display: grid; gap: var(--s3); margin: 6px 0 18px; }
@@ -108,7 +162,6 @@
 .os-ship { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--t-sm); color: var(--ok); }
 .os-studio { display: grid; gap: var(--s1); padding: var(--s3) 14px; border-radius: var(--r-md); border: 1px solid var(--pink-line); background: var(--pink-soft); font-size: var(--t-sm); }
 .os-pay { display: grid; gap: 10px; padding: 14px; border-radius: var(--r-lg); background: var(--surface-2); }
-.os-payto { display: grid; gap: var(--s1); padding: var(--s3); border-radius: var(--r-md); border: 1px dashed var(--border-strong); font-size: var(--t-sm); }
 .os-total { display: flex; justify-content: space-between; align-items: baseline; font-size: var(--t-sm); color: var(--text-dim); }
 .os-log ol { margin-top: var(--s2); }
 .payqr { display: grid; justify-items: center; gap: 6px; margin: var(--s1) 0; }
@@ -136,3 +189,86 @@
 .sharetrack__text { display: grid; gap: 2px; }
 .sharetrack__acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .sharetrack__url { width: 100%; font-size: var(--t-sm); }
+
+/* Pre-order on an order: the summary at checkout and a slipped release. */
+.presum { display: grid; gap: 6px; }
+.presum__head { margin: 0; }
+.presum__list { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: var(--t-sm); color: var(--text-faint); }
+.slipnote { border: 1px solid rgba(251, 191, 36, 0.4); background: var(--warn-soft); }
+.slipnote__head, .slipnote__due { margin: 0; }
+
+/* The buyer's message to the shop about an order not in a lot yet: ready lines to pick, or their own. */
+.askshop__presets { display: grid; gap: 8px; }
+.askshop__preset {
+  text-align: left; padding: 10px 12px; border-radius: var(--r-md); font: inherit; font-size: var(--t-sm);
+  color: var(--text-dim); background: var(--surface); border: 1px solid var(--border); cursor: pointer;
+}
+.askshop__preset:hover { color: var(--text); border-color: var(--border-strong); }
+.askshop__preset.is-on { color: var(--text); border-color: var(--accent, var(--ok)); background: color-mix(in srgb, var(--accent, var(--ok)) 10%, var(--surface)); }
+
+/* "Did it arrive?" - the one place the buyer answers: received, not yet, or
+   a dispute. Lit in the brand lime so it is the first thing on the order. */
+.arrask {
+  position: relative;
+  display: grid; gap: var(--s3);
+  margin-bottom: 20px;
+  padding: var(--s4);
+  border-radius: var(--r-lg);
+  border: 1.5px solid var(--lime-line);
+  background:
+    radial-gradient(120% 80% at 0% 0%, rgba(163, 230, 53, 0.16), transparent 60%),
+    var(--surface);
+  box-shadow: 0 0 0 4px rgba(163, 230, 53, 0.06), 0 12px 32px rgba(0, 0, 0, 0.35);
+  scroll-margin-top: 96px;
+}
+.arrask__head { display: flex; align-items: center; gap: var(--s3); }
+.arrask__icon {
+  flex: none; display: grid; place-items: center;
+  width: 44px; height: 44px; border-radius: var(--r-md);
+  background: var(--lime-soft); font-size: calc(22px * var(--text-scale));
+  animation: arrask-bob 2.4s ease-in-out infinite;
+}
+@keyframes arrask-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .arrask__icon { animation: none; } }
+.arrask__titles { display: grid; gap: 2px; min-width: 0; }
+.arrask__eyebrow { font-size: var(--t-2xs); font-weight: var(--w-bold); letter-spacing: 0.08em; text-transform: uppercase; color: var(--lime-pale); }
+.arrask__title { margin: 0; font-size: var(--t-lg); line-height: 1.2; }
+.arrask__body { margin: 0; color: var(--text-dim); line-height: 1.5; }
+.arrask__body b { color: var(--text); }
+.arrask__yes { min-height: 52px; font-size: var(--t-md); }
+.arrask__alt { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--s2); }
+.arrask__alt:empty { display: none; }
+.arrask__no { justify-content: center; border: 1px solid var(--border-strong); }
+.arrask__note { margin: 0; font-size: var(--t-xs); color: var(--text-faint); line-height: 1.45; }
+
+/* Only pages/OrderPage.tsx draws these, so they load with it. */
+.lp > .orderpromise { margin-top: 14px; }
+.offr-warn { margin: 0; padding: var(--s2) var(--s3); border-radius: var(--r-md); background: var(--coral-soft); color: var(--coral); font-size: var(--t-sm); }
+.lot-alert {
+  position: relative;
+  display: inline-flex; align-items: center; gap: 10px;
+  min-height: 40px; padding: 8px 14px 8px 8px;
+  border-radius: 999px; border: 1px solid rgba(251, 191, 36, 0.75);
+  background: linear-gradient(90deg, rgba(251, 191, 36, 0.22), rgba(249, 115, 22, 0.14));
+  color: var(--gold-text); font: inherit; font-size: var(--t-sm); text-align: left;
+  cursor: pointer;
+  animation: lot-alert-ring 1.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 160ms var(--ease, ease), background 160ms ease;
+}
+.lot-alert:hover { background: linear-gradient(90deg, rgba(251, 191, 36, 0.32), rgba(249, 115, 22, 0.22)); }
+.lot-alert:active { transform: scale(0.97); }
+.lot-alert:focus-visible { outline: 2px solid var(--warn); outline-offset: 3px; }
+.lot-alert b { color: var(--gold-pale); font-weight: 700; }
+.lot-alert__text { flex: 1; min-width: 0; }
+.lot-alert__icon {
+  flex: none; display: grid; place-items: center;
+  width: 24px; height: 24px; border-radius: 50%;
+  background: var(--warn); color: #1A1204;
+  font-weight: 800; font-size: var(--t-sm); line-height: 1;
+  animation: lot-alert-blink 1.6s steps(1, end) infinite;
+}
+.lot-alert--wide { display: flex; width: 100%; margin-top: 14px; border-radius: 14px; padding: 12px 14px 12px 10px; }
+@media (prefers-reduced-motion: reduce) {
+  .lot-alert, .lot-alert__icon { animation: none; }
+}

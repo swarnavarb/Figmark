@@ -1,14 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { storeCreditLeft } from '../../shared/play.js';
 import {
-  DEFAULT_PRICING, PRO_FEATURES, buildStatement, reconcileFeeBook, cleanPricing, feeTermsFor, gstFor, gstSplit, platformFee, proLocked,
+  DEFAULT_PRICING, PRO_FEATURES, buildStatement, reconcileFeeBook, cleanPricing, feeTermsFor, gstFor, gstSplit, platformFee, proLocked, saleFee,
   type FeeBookEntry, type FeeKind, type ProFeatureId, type FeeLine, type FeeSettlement, type FeeStatement, type FeeTerms, type Pricing,
 } from '../../shared/billing.js';
 import type { Order, User } from '../../shared/models.js';
+import { primeAfter, primeForAdmin, primeStatus, type PrimeStatus } from '../../shared/prime.js';
+import { isOperator } from './auth/mock-provider.js';
 import type { OrderStatus } from '../../shared/enums.js';
 import { orderMoney, rupees } from '../../shared/payments.js';
 import { STORE_KINDS, storeOf } from '../../shared/service-stores.js';
-import { storeKey, type ServiceRequest } from '../../shared/service-work.js';
+import { requestPartsMinor, storeKey, type ServiceRequest } from '../../shared/service-work.js';
 import type { getRepository } from './data/index.js';
 import { mapLimit } from './data/lot-view.js';
 import { notify } from './functions/notify.js';
@@ -135,13 +137,23 @@ export function orderFeeLine(order: Order): FeeLine | null {
   const money = orderMoney(order);
   if (money.paidMinor <= 0) return null;
   const basis = order.quantity * order.unitPriceMinor;
-  const fee = platformFee(order.feeTerms, { amountMinor: basis });
+  // Several things sold at once pay as if each were sold alone: the pieces
+  // ticked from one photo, or every item in a lot sold together.
+  const fee = saleFee(order.feeTerms, {
+    amountMinor: basis,
+    pieces: order.pieces ?? null,
+    units: order.feeUnits ? order.feeUnits * order.quantity : null,
+  });
   if (fee.totalMinor <= 0) return null;
   const firstPaid = (order.payments ?? []).filter((payment) => payment.kind !== 'refund').map((payment) => payment.at).sort()[0];
   return {
     id: `o:${order.id}`,
     kind: 'shop',
-    label: order.quantity > 1 ? `${order.itemName} ×${order.quantity}` : order.itemName,
+    label: order.pieces?.length
+      ? `${order.itemName} · ${order.pieces.length} pieces`
+      : order.feeUnits && order.feeUnits > 1
+        ? `${order.itemName} · lot of ${order.feeUnits}${order.quantity > 1 ? ` ×${order.quantity}` : ''}`
+        : order.quantity > 1 ? `${order.itemName} ×${order.quantity}` : order.itemName,
     link: `/order/${order.id}`,
     at: firstPaid ?? order.placedAt ?? order.createdAt,
     basisMinor: basis,
@@ -154,7 +166,7 @@ export function orderFeeLine(order: Order): FeeLine | null {
 export function requestFeeLine(request: ServiceRequest): FeeLine | null {
   if (!request.feeTerms || !request.payment?.confirmedAt || request.status === 'cancelled' || request.status === 'declined') return null;
   const kg = request.bill?.chargeableKg ?? request.chargeableKg ?? null;
-  const basis = request.payment.amountMinor;
+  const basis = request.payment.amountMinor + requestPartsMinor(request);
   const fee = platformFee(request.feeTerms, { amountMinor: basis, kg });
   if (fee.totalMinor <= 0) return null;
   return {
@@ -369,8 +381,33 @@ export async function takeFeeOnRelease(repository: Repo, order: Order): Promise<
 const DAY = 86_400_000;
 
 /**
+ * Which reminder is due for an account today, or null: a week, three days,
+ * one day before and on the due day itself, then every other day while it
+ * stays overdue. Keyed so each one goes out once, however often the clock runs.
+ */
+export function feeReminderStage(
+  statement: Pick<FeeStatement, 'owedMinor' | 'overdueMinor' | 'nextDueAt' | 'locked'>,
+  lockedSince: string | null,
+  now = Date.now(),
+): { key: string; overdue: boolean; daysLeft: number } | null {
+  if (statement.overdueMinor > 0) {
+    const since = lockedSince ? Date.parse(lockedSince) : now;
+    const late = Math.max(0, Math.floor((now - since) / DAY));
+    // The day it locks has its own notice (syncFeeLock); the nudges start the day after.
+    if (late < 1) return null;
+    return { key: `late:${lockedSince ?? 'now'}:${Math.floor((late - 1) / 2)}`, overdue: true, daysLeft: -late };
+  }
+  const due = statement.nextDueAt;
+  if (!due || statement.owedMinor <= 0) return null;
+  const left = Math.ceil((Date.parse(due) - now) / DAY);
+  const stage = [0, 1, 3, 7].find((mark) => left <= mark);
+  if (stage === undefined) return null;
+  return { key: `due:${due}:${stage}`, overdue: false, daysLeft: left };
+}
+
+/**
  * Every account with fees, once a day: lock what is overdue, open what was
- * paid, and remind anybody whose month falls due within three days.
+ * paid, and keep reminding until it is paid (see `feeReminderStage`).
  */
 export async function sweepFees(repository: Repo, now = Date.now()): Promise<number> {
   const index = await loadFeeIndex(repository);
@@ -379,19 +416,27 @@ export async function sweepFees(repository: Repo, now = Date.now()): Promise<num
     const owner = await repository.getUserById(ownerId);
     if (!owner) return;
     const wasLocked = Boolean(owner.feeLock);
-    const { statement } = await refreshFees(repository, owner, now);
+    const { statement, owner: after } = await refreshFees(repository, owner, now);
     if (statement.locked !== wasLocked) changed += 1;
-    const month = statement.nextDueAt;
-    if (month && !statement.locked && statement.owedMinor > 0
-      && Date.parse(month) - now < 3 * DAY && index[ownerId]?.remindedFor !== month) {
-      await notify(repository, [ownerId], {
+    const stage = feeReminderStage(statement, after.feeLock?.since ?? null, now);
+    if (!stage || index[ownerId]?.remindedFor === stage.key) return;
+    const due = statement.nextDueAt ? new Date(statement.nextDueAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '';
+    await notify(repository, [ownerId], stage.overdue
+      ? {
         kind: 'platform_fees',
-        title: `${rupees(statement.owedMinor)} in platform fees is due soon`,
-        body: `Pay it before ${new Date(month).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} to keep your shop open.`,
+        title: `Reminder: ${rupees(statement.overdueMinor)} in platform fees is overdue`,
+        body: 'Your shop stays paused - listings hidden, no new orders - until it is paid. Pay now to reopen at once.',
+        link: '/fees',
+      }
+      : {
+        kind: 'platform_fees',
+        title: stage.daysLeft <= 0
+          ? `${rupees(statement.owedMinor)} in platform fees is due today`
+          : `${rupees(statement.owedMinor)} in platform fees is due ${stage.daysLeft === 1 ? 'tomorrow' : `in ${stage.daysLeft} days`}`,
+        body: `Pay it before ${due} to keep your shop open. Miss it and your listings are hidden until it is paid.`,
         link: '/fees',
       });
-      await writeIndex(repository, ownerId, { name: index[ownerId]!.name, remindedFor: month });
-    }
+    await writeIndex(repository, ownerId, { name: index[ownerId]!.name, remindedFor: stage.key });
   });
   return changed;
 }
@@ -425,6 +470,26 @@ export async function spendStoreCredit(
   return spent;
 }
 
+/**
+ * Puts back credit spent on one request or order whose payment fell through.
+ * Saves the person; returns what went back.
+ */
+export async function unspendStoreCredit(repository: Repo, userId: string, storeId: string, orderId: string): Promise<number> {
+  const person = await repository.getUserById(userId);
+  if (!person?.storeCredits?.length) return 0;
+  let back = 0;
+  const next = person.storeCredits.map((credit) => {
+    if (credit.storeId !== storeId) return credit;
+    const mine = credit.spends.filter((spend) => spend.orderId === orderId);
+    if (mine.length === 0) return credit;
+    const amount = mine.reduce((sum, spend) => sum + spend.amountMinor, 0);
+    back += amount;
+    return { ...credit, spentMinor: Math.max(0, credit.spentMinor - amount), spends: credit.spends.filter((spend) => spend.orderId !== orderId) };
+  });
+  if (back > 0) await repository.updateUser({ ...person, storeCredits: next });
+  return back;
+}
+
 /* ── Pro, enforced ───────────────────────────────────────────────────────── */
 
 /**
@@ -439,4 +504,38 @@ export async function proRefusal(
   if (!proLocked(feature, pricing.pro, owner?.pro ?? null)) return null;
   const title = PRO_FEATURES.find((entry) => entry.id === feature)?.title ?? 'This';
   return { status: 402, jsonBody: { error: 'pro_required', message: `${title} is part of Pro. Subscribe to Pro to unlock it.` } };
+}
+
+/* ── Prime, enforced ─────────────────────────────────────────────────────── */
+
+/**
+ * Whether the shop coach is open for this shop (shared/prime.ts). A shop
+ * that passed a follower milestone before Prime existed, or whose count was
+ * put right since, is caught up here, so the status never lags the count.
+ */
+export async function primeFor(repository: Repo, owner: User, now = Date.now()): Promise<PrimeStatus> {
+  const profile = owner.sellerProfile;
+  if (!profile) return primeStatus(null, 0, now);
+  const followers = profile.followerCount ?? 0;
+  // An operator's own shop has the coach as an exception; followers still count up underneath.
+  if (isOperator(owner)) return primeForAdmin(followers);
+  const next = primeAfter(profile.prime, followers, now);
+  if (next.changed) {
+    profile.prime = next.prime;
+    await repository.updateUser(owner).catch(() => undefined);
+  }
+  return primeStatus(profile.prime, followers, now);
+}
+
+/** Why the shop coach is shut for this shop, as an HTTP refusal, or null when it is open. */
+export async function primeRefusal(repository: Repo, owner: User) {
+  const status = await primeFor(repository, owner);
+  if (status.open) return null;
+  return {
+    status: 402,
+    jsonBody: {
+      error: 'prime_required',
+      message: `The shop coach is free with followers. Every 20 followers unlocks it for 15 days, and 100 followers unlocks it forever.`,
+    },
+  };
 }

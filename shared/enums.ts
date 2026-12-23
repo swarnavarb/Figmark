@@ -206,6 +206,7 @@ export type DisputeOutcome = (typeof DISPUTE_OUTCOMES)[number];
  * because a code never captures the specific thing that went wrong.
  */
 export const BUYER_DISPUTE_REASONS = [
+  'payment_not_accepted',
   'not_received',
   'not_as_described',
   'damaged',
@@ -225,10 +226,14 @@ export const SELLER_DISPUTE_REASONS = [
  * from a rejected payment or a free-form complaint rather than the protection
  * claim form, whose topic already says what they are about.
  */
-export const DISPUTE_REASONS = [...BUYER_DISPUTE_REASONS, ...SELLER_DISPUTE_REASONS, 'other'] as const;
+/** A parcel with a freight forwarder can also be billed wrongly or stall. */
+export const PARCEL_ONLY_DISPUTE_REASONS = ['overcharged', 'delayed'] as const;
+
+export const DISPUTE_REASONS = [...BUYER_DISPUTE_REASONS, ...SELLER_DISPUTE_REASONS, ...PARCEL_ONLY_DISPUTE_REASONS, 'other'] as const;
 export type DisputeReason = (typeof DISPUTE_REASONS)[number];
 
 export const DISPUTE_REASON_LABELS: Record<DisputeReason, string> = {
+  payment_not_accepted: 'Payment dispute - the seller says my payment did not arrive',
   not_received: 'Never arrived',
   not_as_described: 'Not what was described',
   damaged: 'Arrived damaged',
@@ -238,6 +243,8 @@ export const DISPUTE_REASON_LABELS: Record<DisputeReason, string> = {
   false_claim: 'The claim against me is untrue',
   returned_damaged: 'Came back damaged',
   delivery_refused: 'Buyer refused the delivery',
+  overcharged: 'Charged too much - the weight or the bill is wrong',
+  delayed: 'Taking too long, or no update',
   other: 'Something else',
 };
 

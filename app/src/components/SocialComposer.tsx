@@ -2,7 +2,7 @@ import { Suspense, lazy, useEffect, useRef, useState, type FormEvent } from 'rea
 import { SkelRows } from './PageSkeletons';
 import { ApiRequestError, api, type ForumRow, type ShareableListing } from '../api';
 import type { Post } from '@shared/models';
-import { Thumb } from './ui';
+import { ErrorNote, Thumb } from './ui';
 import { Icon } from './Icon';
 import { Confetti } from './Confetti';
 import { VoiceAvatar, VoicePicker, useVoice } from './SocialVoice';
@@ -238,8 +238,13 @@ export function Composer({ onPosted, forum = null }: {
     <Suspense fallback={null}>
       <PostStudio mode="poll" storeId={forum ? null : voice.storeId} storeName={forum ? null : voice.name}
         forumId={forum?.id ?? null} onClose={() => setPolling(false)}
+        // What was typed in the box becomes the poll's question rather than
+        // being left behind, unposted, under the poll.
+        presets={body.trim() ? { text: body.trim() } : undefined}
         onPosted={(post) => {
           setPolling(false);
+          // Posted as the poll: the box it came from is emptied with it.
+          setBody('');
           setParty((count) => count + 1);
           void onPosted(post);
         }} />
@@ -441,7 +446,7 @@ export function Composer({ onPosted, forum = null }: {
           e.target.value = '';
         }} />
 
-      {error && <p className="notice notice--error" onClick={() => setError(null)}>{error}</p>}
+      {error && <ErrorNote onClose={() => setError(null)}>{error}</ErrorNote>}
 
       <div className="writer__foot">
         {tools}

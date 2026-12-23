@@ -11,7 +11,9 @@
  * "pre-orders" answer different questions, and a single flat chip row that
  * mixes them makes both harder to read.
  */
-import { CATEGORY_SPECS, canonicalCategory } from './category-specs.js';
+import { CATEGORY_SPECS } from './category-specs.js';
+import { clockEndsAt } from './preorder.js';
+import type { PreOrder } from './models.js';
 
 /**
  * The categories a seller may choose from.
@@ -24,14 +26,6 @@ import { CATEGORY_SPECS, canonicalCategory } from './category-specs.js';
  */
 export const CATEGORIES: readonly string[] = CATEGORY_SPECS.map((spec) => spec.name);
 export type Category = string;
-
-/**
- * Whether a category name is one this catalog knows: what the create route and
- * the filters check against.
- */
-export function isKnownCategory(name: string | undefined | null): boolean {
-  return canonicalCategory(name) !== undefined;
-}
 
 // The per-category questions live beside the list and are re-exported so every
 // caller that already reaches for `@shared/catalog` finds them there.
@@ -81,10 +75,13 @@ export const CATEGORY_GROUPS: readonly CategoryGroup[] = [
   { id: 'models', label: 'Model kits', glyph: '🤖', hue: 'aqua', members: ['Model kits'] },
   { id: 'cards', label: 'Cards', glyph: '🃏', hue: 'pink', members: ['Trading cards'] },
   { id: 'wear', label: 'Sneakers & wear', glyph: '👟', hue: 'lime', members: ['Sneakers', 'Streetwear'] },
-  // The id stays `tech`: it is in links people have already shared.
-  { id: 'tech', label: 'Tech & games', glyph: '🎧', hue: 'blue', members: ['Electronics', 'Games & consoles'] },
-  { id: 'beauty', label: 'Beauty & bags', glyph: '💄', hue: 'coral', members: ['Beauty', 'Bags & watches'] },
-  { id: 'home', label: 'Books & home', glyph: '📚', hue: 'aqua', members: ['Books & manga', 'Home & decor'] },
+  // The ids `tech`, `beauty` and `home` stay: they are in links people have already shared.
+  { id: 'tech', label: 'Gaming', glyph: '🎮', hue: 'violet', members: ['Games & consoles'] },
+  { id: 'electronics', label: 'Electronics', glyph: '🎧', hue: 'blue', members: ['Electronics'] },
+  { id: 'beauty', label: 'Beauty', glyph: '💄', hue: 'coral', members: ['Beauty'] },
+  { id: 'bags', label: 'Bags', glyph: '👜', hue: 'pink', members: ['Bags & watches'] },
+  { id: 'books', label: 'Books', glyph: '📚', hue: 'lime', members: ['Books & manga'] },
+  { id: 'home', label: 'Home', glyph: '🪴', hue: 'aqua', members: ['Home & decor'] },
 ];
 
 /** The categories under one heading, or an empty list for an unknown one. */
@@ -157,14 +154,20 @@ export function isInDemand(listing: PopularityShape): boolean {
 /** How far ahead a timer has to end for the listing to count as ending soon. */
 export const ENDING_SOON_HOURS = 7 * 24;
 
-/** Hours until a listing's offer ends, or null when it has no timer or it already ended. */
-export function hoursToEnd(listing: { expiresAt?: string | null }, now: number = Date.now()): number | null {
-  if (!listing.expiresAt) return null;
-  const left = (Date.parse(listing.expiresAt) - now) / 3_600_000;
+type Timed = { expiresAt?: string | null; preOrder?: PreOrder | null };
+
+/**
+ * Hours until a listing's clock runs out, or null when it has no timer or it
+ * already ended. A pre-order's clock is its booking cutoff (see clockEndsAt).
+ */
+export function hoursToEnd(listing: Timed, now: number = Date.now()): number | null {
+  const end = clockEndsAt(listing, now);
+  if (end === null) return null;
+  const left = (end - now) / 3_600_000;
   return left > 0 ? left : null;
 }
 
-export function isEndingSoon(listing: { expiresAt?: string | null }, now: number = Date.now()): boolean {
+export function isEndingSoon(listing: Timed, now: number = Date.now()): boolean {
   const left = hoursToEnd(listing, now);
   return left !== null && left <= ENDING_SOON_HOURS;
 }
@@ -240,6 +243,70 @@ export function matchesSearch(listing: SearchShape, term: string): boolean {
 }
 
 /**
+ * How many typos a search word may carry and still find what it meant: none
+ * for short words, where one slip is a different word ("cat" and "car"), one
+ * from four letters, two from eight. Looser, asked only when that found
+ * nothing, two from six letters - "godzla" is two letters short of Godzilla.
+ */
+function typosAllowed(word: string, looser: boolean): number {
+  if (word.length < 4) return 0;
+  return word.length >= (looser ? 6 : 8) ? 2 : 1;
+}
+
+/**
+ * Whether `a` is within `max` edits (insert, delete, swap a letter, or swap
+ * two neighbours) of `b`. Gives up as soon as no cell of a row is within
+ * reach, so a long word that is nothing alike costs a row or two.
+ */
+function withinEdits(a: string, b: string, max: number): boolean {
+  if (Math.abs(a.length - b.length) > max) return false;
+  let before: number[] = [];
+  let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i += 1) {
+    const current = [i];
+    let best = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      let cell = Math.min(previous[j]! + 1, current[j - 1]! + 1, previous[j - 1]! + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) cell = Math.min(cell, before[j - 2]! + 1);
+      current.push(cell);
+      best = Math.min(best, cell);
+    }
+    if (best > max) return false;
+    before = previous;
+    previous = current;
+  }
+  return previous[b.length]! <= max;
+}
+
+/**
+ * Whether a listing answers a search term typed with a slip or two -
+ * "godzila" for Godzilla, "nendroid" for Nendoroid.
+ *
+ * Every word still has to be found, as in matchesSearch; a word is found when
+ * it appears outright, or is a few edits from a word in the title,
+ * description, category or a tag, or from the start of one (so a half-typed
+ * "godzil" still finds "godzilla"). Only asked once the exact search found
+ * nothing, over a capped slice of the catalogue, so it runs in JavaScript on
+ * both stores rather than in SQL. `looser` allows a second slip in words of
+ * six letters or more: for when the stricter pass found nothing, since asked
+ * first it would bury a one-slip match among words that only look alike.
+ */
+export function matchesSearchLoosely(listing: SearchShape, term: string, looser = false): boolean {
+  const words = searchWords(term);
+  if (words.length === 0) return true;
+  const fields = [listing.title, listing.description, listing.category, ...listing.tags].map((field) => field.toLowerCase());
+  const tokens = [...new Set(fields.flatMap((field) => field.split(/[^\p{L}\p{N}]+/u)).filter(Boolean))];
+  return words.every((word) => {
+    if (fields.some((field) => field.includes(word))) return true;
+    const max = typosAllowed(word, looser);
+    if (max === 0) return false;
+    return tokens.some((token) => withinEdits(word, token, max)
+      || (token.length > word.length && withinEdits(word, token.slice(0, word.length), max)));
+  });
+}
+
+/**
  * The lowest price an item may be listed at, in paise: one rupee.
  *
  * Nothing is listed for nothing. A price that rounds to zero rupees on the
@@ -275,16 +342,29 @@ interface FreshnessShape {
   sellerId: string;
 }
 
-/** When an item last came to the top: its bump, or when it was listed. */
-export function freshness(listing: FreshnessShape): string {
-  return listing.bumpedAt && listing.bumpedAt > listing.createdAt ? listing.bumpedAt : listing.createdAt;
+/**
+ * How long a bump keeps an item at the top. After that it goes back to where
+ * it was listed: a bump is a day in the spotlight, not a new listing date.
+ */
+export const BUMP_TOP_MS = 24 * 3_600_000;
+
+/**
+ * When an item last came to the top: a bump from the last 24 hours, or when
+ * it was listed. Editing never moves it - only `createdAt` and a recent
+ * `bumpedAt` count, and an edit changes neither.
+ */
+export function freshness(listing: FreshnessShape, now = Date.now()): string {
+  const bumped = listing.bumpedAt && listing.bumpedAt > listing.createdAt
+    && now - Date.parse(listing.bumpedAt) < BUMP_TOP_MS ? listing.bumpedAt : null;
+  return bumped ?? listing.createdAt;
 }
 
 /**
  * The "newest" order of the Buy tab: whatever went up most recently leads,
- * whether it was just listed or just bumped. The same for every reader -
- * following a shop does not push its older stock above a new listing.
+ * whether it was just listed or bumped in the last day. The same for every
+ * reader - following a shop does not push its older stock above a new listing.
  */
 export function newestOrder(a: FreshnessShape, b: FreshnessShape): number {
-  return freshness(b).localeCompare(freshness(a));
+  const now = Date.now();
+  return freshness(b, now).localeCompare(freshness(a, now));
 }

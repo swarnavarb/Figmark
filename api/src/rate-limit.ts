@@ -15,10 +15,11 @@ import { error } from './functions/http.js';
  * reached the local count still applies: a limit that fails open is better
  * than an endpoint that fails closed.
  */
-export type Action = 'post' | 'seen' | 'feedpref' | 'comment' | 'react' | 'share' | 'message' | 'want' | 'offer' | 'push_test' | 'chatphoto' | 'photosearch' | 'photosales'
+export type Action = 'post' | 'seen' | 'feedpref' | 'comment' | 'react' | 'share' | 'message' | 'want' | 'offer' | 'push_test' | 'chatphoto' | 'photosearch' | 'photopicture' | 'photosales'
   | 'verify_email' | 'verify_code' | 'verify_phone' | 'verify_aadhaar' | 'verify_review'
   | 'upload' | 'login' | 'signup' | 'login_fail' | 'login_fail_account' | 'handle_check'
-  | 'reset' | 'reset_account' | 'export' | 'clienterror' | 'billing' | 'voucher' | 'gift';
+  | 'reset' | 'reset_account' | 'export' | 'clienterror' | 'billing' | 'voucher' | 'gift'
+  | 'aiscan' | 'aicoach' | 'paylink';
 
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
@@ -30,9 +31,14 @@ const LIMITS: Record<Action, { max: number; ms: number }[]> = {
   // Paying fees or buying Pro: a double tap is the only reason to come back so soon.
   billing: [{ max: 6, ms: MINUTE }],
   // Pro codes: few enough tries that guessing one is hopeless.
-  voucher: [{ max: 8, ms: 10 * MINUTE }, { max: 30, ms: DAY }],
+  // Checking a code and then applying it are two tries each.
+  voucher: [{ max: 12, ms: 10 * MINUTE }, { max: 40, ms: DAY }],
   // A store paying or crediting people.
   gift: [{ max: 20, ms: 10 * MINUTE }, { max: 200, ms: DAY }],
+  // Free-tier AI: the site's whole daily allowance is shared, so no one
+  // account may spend much of it.
+  aiscan: [{ max: 6, ms: MINUTE }, { max: 25, ms: DAY }],
+  aicoach: [{ max: 10, ms: MINUTE }, { max: 60, ms: DAY }],
   // A batch of what was on screen, sent every few seconds while somebody scrolls.
   seen: [{ max: 30, ms: MINUTE }, { max: 600, ms: HOUR }],
   // Saving, hiding and muting: a tap each, but a tap that writes the account.
@@ -43,10 +49,15 @@ const LIMITS: Record<Action, { max: number; ms: number }[]> = {
   message: [{ max: 30, ms: MINUTE }, { max: 300, ms: HOUR }],
   want: [{ max: 10, ms: HOUR }],
   offer: [{ max: 30, ms: HOUR }],
+  // A studio's payment links and a forwarder's quotes: each one lands on somebody's phone.
+  paylink: [{ max: 10, ms: MINUTE }, { max: 60, ms: HOUR }],
   push_test: [{ max: 5, ms: MINUTE }],
   chatphoto: [{ max: 20, ms: MINUTE }, { max: 150, ms: HOUR }],
   // Each one may be a call to Claude, which is paid for.
   photosearch: [{ max: 10, ms: MINUTE }, { max: 60, ms: HOUR }],
+  // Matching by picture alone, with no call to Claude: a shopper moving and
+  // stretching the box round one thing after another searches each time.
+  photopicture: [{ max: 40, ms: MINUTE }, { max: 400, ms: HOUR }],
   // Only counted when a photo nobody has opened yet is read by Claude; scrolling
   // through a feed opens many, so it allows more than a search does.
   photosales: [{ max: 30, ms: MINUTE }, { max: 300, ms: HOUR }],
@@ -292,6 +303,55 @@ export function writeBackstop(request: HttpRequest, now = Date.now()): ReturnTyp
   const session = /(?:^|;\s*)figmark_session=[^.;]+\.([A-Za-z0-9_-]{16,})/.exec(request.headers.get('cookie') ?? '')?.[1];
   const overAddress = overWindow(`ip:${clientIp(request)}`, WRITE_BACKSTOP.address, now);
   const overSession = session ? overWindow(`s:${session.slice(-22)}`, WRITE_BACKSTOP.session, now) : false;
+  return overAddress || overSession
+    ? error(429, 'slow_down', 'That is a lot in a short time. Try again in a minute.')
+    : null;
+}
+
+/* ── Read backstop and scrapers ─────────────────────────────────────────── */
+
+/**
+ * A ceiling on reads, the bandwidth bill's floor.
+ *
+ * Reads were never counted, so a crawler, a scraper, or a screen of ours stuck
+ * re-asking in a loop could call the catalogue as fast as a worker answers -
+ * each call a Function run, Cosmos request units and outbound bytes, paid for
+ * with nobody noticing until the invoice. A person reading the site makes a
+ * few calls a screen; these limits sit far above that and only stop machines.
+ * The address bucket is wide for the same reason as the write backstop's: a
+ * mobile carrier puts thousands of people behind one address. Same switch as
+ * the write backstop (Azure only; FIGMARK_WRITE_BACKSTOP=on anywhere).
+ */
+const READ_BACKSTOP = { session: 600, address: 3000, ms: MINUTE } as const;
+
+/**
+ * Crawlers that read for themselves - model training, SEO indexes, bulk
+ * scrapers - and say so in their user agent. They get nothing from the API
+ * (robots.txt asks them to stay away; this is for the ones that do not ask).
+ * Link previews (WhatsApp, Facebook, Telegram, Slack, Twitter, LinkedIn) and
+ * search engines are not on the list: a shared link must still unfurl.
+ */
+const SCRAPER = /GPTBot|ChatGPT-User|OAI-SearchBot|ClaudeBot|anthropic-ai|CCBot|Bytespider|Amazonbot|PerplexityBot|Google-Extended|meta-externalagent|Diffbot|ImagesiftBot|Omgili|AhrefsBot|SemrushBot|MJ12bot|DotBot|PetalBot|DataForSeoBot|BLEXBot|serpstatbot|Scrapy|python-requests|aiohttp|Go-http-client|HeadlessChrome/i;
+
+export function isScraper(request: HttpRequest): boolean {
+  return SCRAPER.test(request.headers.get('user-agent') ?? '');
+}
+
+/**
+ * The refusal for a read over the backstop, or by a declared scraper, or
+ * null. Writes go through writeBackstop; preflights are never counted.
+ */
+export function readBackstop(request: HttpRequest, now = Date.now()): ReturnType<typeof error> | null {
+  const method = (request.method ?? 'GET').toUpperCase();
+  if ((method !== 'GET' && method !== 'HEAD') || !backstopOn()) return null;
+  if (isScraper(request)) return error(403, 'automated_client', 'Automated reading of Figmark is not allowed.');
+  if (now - writeSweptAt >= WRITE_BACKSTOP.ms) {
+    writeSweptAt = now;
+    for (const [key, window] of writeWindows) if (now - window.start >= WRITE_BACKSTOP.ms) writeWindows.delete(key);
+  }
+  const session = /(?:^|;\s*)figmark_session=[^.;]+\.([A-Za-z0-9_-]{16,})/.exec(request.headers.get('cookie') ?? '')?.[1];
+  const overAddress = overWindow(`rip:${clientIp(request)}`, READ_BACKSTOP.address, now);
+  const overSession = session ? overWindow(`rs:${session.slice(-22)}`, READ_BACKSTOP.session, now) : false;
   return overAddress || overSession
     ? error(429, 'slow_down', 'That is a lot in a short time. Try again in a minute.')
     : null;

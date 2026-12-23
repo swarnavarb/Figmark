@@ -4,8 +4,9 @@ import { api, type RouteMatch, type SearchStore, type StudioMatch } from '../api
 import { FREIGHT_MODE_LABELS } from '@shared/service-stores';
 import { countryCode, countryFlag } from '@shared/countries';
 import { formatMoney } from '../format';
-import { accentStyle } from './StoreKit';
+import { accentStyle } from './storeAccent';
 import { gradientFor, initialsOf } from '../format';
+import '../styles/ServiceCards.css';
 
 /**
  * Forwarders and artists, shown where they are some use.
@@ -348,10 +349,6 @@ export function ServiceGrid({ providers }: { providers: Providers }) {
 /** "7–10 days" as "7–10d": a line on a half-width card has no room to spare. */
 function shortDays(days: string): string {
   return days.replace(/\s*days?\b/i, 'd');
-}
-
-function moreOf(count: number, noun: string): string {
-  return count > 0 ? `+${count} ${noun}${count === 1 ? '' : 's'} · ` : '';
 }
 
 /** A row of service cards, for search: "custom paint" brings up the studios that do it. */

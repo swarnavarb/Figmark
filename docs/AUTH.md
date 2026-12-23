@@ -138,7 +138,7 @@ in `api/src/auth/index.ts`. No handler changes either way.
 Every `User` carries a full `VerificationState` plus separate buyer and seller
 trust records from day one, described in [DATA-MODEL.md](DATA-MODEL.md).
 
-Buying and selling (listings, private deals, power sales, want offers, pledges,
+Buying and selling (listings, private deals, power sales, want offers, pre-order waitlists,
 checkout and payment) need **email, a WhatsApp-verified phone and an Aadhaar
 whose linked mobile is that same phone** - see [VERIFICATION.md](VERIFICATION.md).
 Nothing typed in at sign-up is treated as verified. Each status needs its proof

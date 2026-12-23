@@ -2,19 +2,16 @@ import { useToast } from './Feedback';
 import { askText } from './Ask';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AFFILIATE_STATUS_LABELS, affiliateCommissionMinor, affiliateStatus, affiliateUnitMinor } from '@shared/affiliate';
+import { AFFILIATE_STATUS_LABELS, affiliateCommissionMinor, affiliateStatus } from '@shared/affiliate';
 import type { Order } from '@shared/models';
 import { ApiRequestError, api, type FeedListing, type PartyRef } from '../api';
 import { formatMoney } from '../format';
 import { useSession } from '../session';
-import { Svg } from './ListingBlocks';
+import { Svg } from './BlockIcons';
 import { LevelChip, Thumb, leadPhoto } from './ui';
+import { StoryTag, useStory } from './Story';
 import '../styles/Affiliate.css';
-
-/** What sharing a listing pays per sale, in paise; zero when it pays nothing. */
-export function earnOf(listing: { affiliate?: { amountMinor?: number; percent?: number } | null; priceMinor: number }): number {
-  return affiliateUnitMinor(listing.affiliate, listing.priceMinor);
-}
+import { EarnPill, earnOf } from './EarnPill';
 
 /**
  * Who sent the buyer here, shown quietly and locked.
@@ -136,33 +133,42 @@ export function AffiliateCard({ listingId, amountMinor, offMinor = 0, currency, 
   );
 }
 
-/**
- * "Earn ₹50", beside the price on a thumbnail: buying through somebody's link
- * pays them, and sharing it pays you. Its border runs round it, so it reads
- * as an offer rather than another fact about the item.
- */
-export function EarnPill({ amountMinor, currency = 'INR', bare }: { amountMinor: number; currency?: string; bare?: boolean }) {
-  if (amountMinor <= 0) return null;
-  return (
-    <span className="earnpill" title={`Share it and earn ${formatMoney(amountMinor, currency)} per sale`}>
-      <span className="earnpill__text">{bare ? '' : '💸 '}Earn {formatMoney(amountMinor, currency)}</span>
-    </span>
-  );
-}
+/** Each print's slant, in turn. */
+const TILTS = [-3, 2.2, -1.4, 3, -2.2, 1.4];
 
 /**
  * More like this, under the item: same category first, then shared tags,
  * then the same shop. A shelf that scrolls sideways, so it never pushes the
  * comments further than one row down.
  */
+/** The shelf's answer per item, asked for as the item itself opens: kept a minute. */
+const similarAsked = new Map<string, { at: number; listings: Promise<FeedListing[]> }>();
+const SIMILAR_MS = 60_000;
+
+/**
+ * Ask for an item's "You might also like" shelf now, alongside the item, so
+ * it is there by the time the reader scrolls down rather than fetched only
+ * once the page has drawn.
+ */
+export function prefetchSimilar(listingId: string): Promise<FeedListing[]> {
+  const kept = similarAsked.get(listingId);
+  if (kept && Date.now() - kept.at < SIMILAR_MS) return kept.listings;
+  const listings = api.similar(listingId).then((result) => result.listings);
+  similarAsked.set(listingId, { at: Date.now(), listings });
+  // A failed ask is not kept, so the next look tries again.
+  listings.catch(() => { if (similarAsked.get(listingId)?.listings === listings) similarAsked.delete(listingId); });
+  return listings;
+}
+
 export function SimilarItems({ listingId }: { listingId: string }) {
   const [items, setItems] = useState<FeedListing[] | null>(null);
+  const story = useStory('night');
 
   useEffect(() => {
     let cancelled = false;
     setItems(null);
-    void api.similar(listingId)
-      .then((result) => !cancelled && setItems(result.listings))
+    void prefetchSimilar(listingId)
+      .then((listings) => !cancelled && setItems(listings))
       .catch(() => !cancelled && setItems([]));
     return () => {
       cancelled = true;
@@ -172,7 +178,9 @@ export function SimilarItems({ listingId }: { listingId: string }) {
   if (items && items.length === 0) return null;
 
   return (
-    <section className="similar" aria-label="Similar items">
+    <section ref={story.ref} className={`similar ${story.className}`} aria-label="Similar items">
+      {story.scene}
+      <StoryTag>Written in the stars</StoryTag>
       <header className="similar__head">
         <span className="similar__icon" aria-hidden="true"><Svg name="star" size={16} /></span>
         <span className="similar__titles">
@@ -180,20 +188,23 @@ export function SimilarItems({ listingId }: { listingId: string }) {
           <small>Picked for being like this one</small>
         </span>
       </header>
-      <div className="similar__track">
+      <div className="similar__track story__row">
         {items === null
           ? Array.from({ length: 4 }, (_, n) => <span key={n} className="simcard simcard--ghost" aria-hidden="true" />)
           : items.map((item, n) => (
             <Link key={item.id} to={`/listing/${item.id}`} className={`simcard${item.affiliate ? ' is-affiliate' : ''}`}
-              style={{ ['--i' as string]: n }}>
-              <Thumb seed={item.id} label={item.title} photo={leadPhoto(item)} className="thumb simcard__photo" />
-              <span className="simcard__body">
-                <span className="simcard__title">{item.title}</span>
-                <span className="pricerow">
-                  <b className="simcard__price">{formatMoney(item.priceMinor, item.currency)}</b>
-                  <EarnPill amountMinor={earnOf(item)} currency={item.currency} />
+              style={{ ['--i' as string]: n, ['--tilt' as string]: `${TILTS[n % TILTS.length]}deg` }}>
+              {/* A print pinned to the night by a star, each at its own slant. */}
+              <span className="simcard__frame">
+                <Thumb seed={item.id} label={item.title} photo={leadPhoto(item)} className="thumb simcard__photo" />
+                <span className="simcard__body">
+                  <span className="simcard__title">{item.title}</span>
+                  <span className="simcard__foot">
+                    <b className="simcard__price">{formatMoney(item.priceMinor, item.currency)}</b>
+                    <EarnPill amountMinor={earnOf(item)} currency={item.currency} />
+                  </span>
+                  <small className="simcard__shop">{item.seller?.storefrontName ?? item.category}{(item.seller?.level?.level ?? 0) >= 3 && <LevelChip tag={item.seller?.level} inline />}</small>
                 </span>
-                <small className="simcard__shop">{item.seller?.storefrontName ?? item.category}<LevelChip tag={item.seller?.level} inline /></small>
               </span>
             </Link>
           ))}

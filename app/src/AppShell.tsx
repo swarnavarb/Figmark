@@ -1,30 +1,37 @@
 import { OfflineBar } from './components/OfflineBar';
 import { isProActive, proDaysLeft } from '@shared/billing';
-import { ProBadge } from './components/Billing';
 import { notePath } from './cameFrom';
-import { type ReactNode, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { FloatingCalc } from './components/FloatingCalcFab';
 import { Notifications } from './components/Notifications';
 import { ScrollBars } from './components/ScrollBars';
 import { ScrollManager } from './components/ScrollManager';
 import { TabBar, tabFor, type TabId } from './components/TabBar';
-import { MarketSearch } from './components/MarketSearch';
+import { PageTitle } from './components/PageTitle';
 import { ViewportSync } from './components/ViewportSync';
 import { Avatar, Icon, Modal } from './components/ui';
+import type { IconName } from './components/Icon';
+import { createPortal } from 'react-dom';
+import { fullyVerified } from '@shared/verification';
 import { api } from './api';
 import { VoicePicker } from './components/SocialVoice';
 import { useSession } from './session';
 import { DriveWelcome, rememberDriveWelcome } from './components/DriveWelcome';
 import { VerifyNudge, VerifyPrompt } from './components/VerifyNudges';
-import { PendingReviewsPrompt } from './components/PendingReviewsPrompt';
 import { inviteCodeFor } from './components/inviteCode';
 import { setPhotoQuery } from './photoQuery';
 import { PageLoading } from './components/Feedback';
 import { reducedMotion, setMotion, useReducedMotion } from './motion';
+import { SiteFooter } from './components/Trust';
 
 /** The sign-in sheet, fetched the first time somebody needs it. */
 const AuthModal = lazy(() => import('./pages/AuthPage').then((module) => ({ default: module.AuthModal })));
+/** Drawn only now and then, so not part of what every page waits for. */
+const MarketSearch = lazy(() => import('./components/MarketSearch').then((module) => ({ default: module.MarketSearch })));
+const StandingBanner = lazy(() => import('./components/StandingBanner').then((module) => ({ default: module.StandingBanner })));
+const PendingReviewsPrompt = lazy(() => import('./components/PendingReviewsPrompt').then((module) => ({ default: module.PendingReviewsPrompt })));
+const ArrivalPrompt = lazy(() => import('./components/ArrivalPrompt').then((module) => ({ default: module.ArrivalPrompt })));
 
 /**
  * Persistent chrome: brand, search, the cart and who you are.
@@ -36,6 +43,24 @@ const AuthModal = lazy(() => import('./pages/AuthPage').then((module) => ({ defa
 // bar takes it too rather than the Social tab's pink.
 const FORUM_STATUS = '#C627CB';
 
+/**
+ * The first thing a keyboard reaches: past the header's links straight to the
+ * page (WCAG 2.4.1). Hidden until focused. Each page draws its own <main>, so
+ * it is found when pressed rather than named by id.
+ */
+function SkipLink() {
+  return (
+    <a href="#main" className="skiplink" onClick={(event) => {
+      const main = document.querySelector<HTMLElement>('main:not([aria-hidden="true"])');
+      if (!main) return;
+      event.preventDefault();
+      if (!main.hasAttribute('tabindex')) main.setAttribute('tabindex', '-1');
+      main.focus();
+      main.scrollIntoView({ block: 'start' });
+    }}>Skip to content</a>
+  );
+}
+
 export function AppShell() {
   const { user, warning, sessionsInsecure, missingContainers, dataPerWorker, testEnvironment, signOut, authPrompt, closeAuth, promptAuth } = useSession();
   const isStaff = Boolean(user?.capabilities?.isAdmin);
@@ -46,9 +71,14 @@ export function AppShell() {
   const { pathname, search: locationSearch } = useLocation();
   // Noted after the screen has drawn, so the screen can still read where the reader came from.
   useEffect(() => { notePath(pathname, locationSearch); }, [pathname, locationSearch]);
-  const social = pathname.startsWith('/social') || pathname.startsWith('/messages/');
+  // A signed-out visitor on a members-only social screen gets the locked page,
+  // which has no social header of its own: the marketplace header stays, so
+  // the logo, search and Log in are still there. A shared post is public and
+  // brings its own header either way.
+  const guestWall = !user && !pathname.startsWith('/social/p/');
+  const social = (pathname.startsWith('/social') || pathname.startsWith('/messages/')) && !guestWall;
   // A room you write in: the tab bar steps aside for the bar you write from.
-  const room = pathname.startsWith('/social/c/') || pathname.startsWith('/messages/');
+  const room = (pathname.startsWith('/social/c/') || pathname.startsWith('/messages/')) && !guestWall;
 
   // A test site is kept out of search results, so nobody finds it instead of
   // the real one. Added once the health check names the environment.
@@ -98,9 +128,9 @@ export function AppShell() {
     navigate(suffix ? `/?${suffix}` : '/');
   }, [navigate, params, pathname]);
   /** A photo search starts the catalogue afresh: the photo is the whole question. */
-  const searchPhoto = useCallback((dataUrl: string) => {
+  const searchPhoto = useCallback((dataUrl: string, original: Blob) => {
     setSearching(false);
-    navigate(`/?photo=${setPhotoQuery(dataUrl).id}`);
+    navigate(`/?photo=${setPhotoQuery(dataUrl, original).id}`);
   }, [navigate]);
 
   return (
@@ -112,10 +142,13 @@ export function AppShell() {
           section: Safari samples its status bar colour again when the bar
           at the top is replaced, but not when its colour changes. */}
       <div key={pathname.startsWith('/social/f/') ? `${tone}-forum` : tone} className="topstrip" aria-hidden="true" />
+      <SkipLink />
+      <PageTitle />
       <ScrollManager />
       <ScrollBars />
       <ViewportSync />
       <header className="nav">
+        <span className="nav__pattern" aria-hidden="true" />
         <NavLink to="/" className="brand" aria-label="Figmark home">
           <span className="brand__mark" aria-hidden="true" />
           <span className="brand__name">Figmark</span>
@@ -125,6 +158,13 @@ export function AppShell() {
             the things that are not a section - search, who you are, and the
             way out. */}
         <nav className="nav__links">
+          {/* Development shares the code and the look of the real site, so the
+              header says which one this is, in a word, on every page. */}
+          {testEnvironment && (
+            <span className="navenv" role="note"
+              aria-label={`${testEnvironment}: a test site with test data. Nothing here is real.`}
+              title="A test site with test data. Nothing here is real.">DEV</span>
+          )}
           {/* The social tab's search, with items in it: a glass icon that
               opens the search sheet, marked while a search is on. */}
           <button type="button" className={`navsearch${query || params.get('photo') ? ' is-set' : ''}`} onClick={() => setSearching(true)}
@@ -160,6 +200,7 @@ export function AppShell() {
           The social screens' headers run to the top of the screen, so there it
           sits under the social header instead (see SocialPage). */}
       {!social && <VerifyNudge />}
+      {!social && (user?.tradePause || user?.standing?.warnings.length) && <Suspense fallback={null}><StandingBanner /></Suspense>}
 
       {isStaff && sessionsInsecure && (
         <div className="page page--notice">
@@ -188,15 +229,6 @@ export function AppShell() {
         </div>
       )}
 
-      {/* Development shares the code and the look of the real site, so say on
-          every page which one this is. */}
-      {testEnvironment && (
-        <div className="page page--notice">
-          <p className="notice notice--info notice--standing">
-            <strong>{testEnvironment.toUpperCase()}</strong> - this is a test site with test data. Nothing here is real.
-          </p>
-        </div>
-      )}
 
       {/* Each worker has its own memory, so a tester's new account or item is
           there on one page load and gone on the next. Say so before it reads as a bug. */}
@@ -223,15 +255,19 @@ export function AppShell() {
         </Suspense>
       </RouteFade>
 
+      {/* Who runs this and how to reach them, under every marketplace page.
+          The social screens and chat rooms scroll forever, so not there. */}
+      {!social && !room && <SiteFooter />}
+
       {user && <FloatingCalc />}
 
       <DriveWelcome />
       <TabBar />
       <OfflineBar />
-      {searching && <MarketSearch initial={query} onClose={closeSearch} onSubmit={submitSearch} onPhoto={searchPhoto} />}
+      {searching && <Suspense fallback={null}><MarketSearch initial={query} onClose={closeSearch} onSubmit={submitSearch} onPhoto={searchPhoto} /></Suspense>}
       {authPrompt && <Suspense fallback={null}><AuthModal reason={authPrompt.reason} mode={authPrompt.mode} onClose={closeAuth} /></Suspense>}
       <VerifyPrompt />
-      {user && <PendingReviewsPrompt />}
+      {user && <Suspense fallback={null}><PendingReviewsPrompt /><ArrivalPrompt /></Suspense>}
     </div>
   );
 }
@@ -244,7 +280,7 @@ export function AppShell() {
  * colours, to set the first page's tone before paint.
  */
 const TONE_STATUS: Record<TabId, string> = {
-  buy: '#5B5EF1',
+  buy: '#B6FF2E',
   discover: '#8B2FC9',
   sell: '#177ACE',
   services: '#3A8C4E',
@@ -252,11 +288,14 @@ const TONE_STATUS: Record<TabId, string> = {
   quests: '#C46A08',
 };
 
+/** Screens where the cart can have changed. */
+const CART_MOVES = /^\/(listing|order|cart|purchases)(\/|$)/;
+
 /**
  * The cart, with how many items are waiting in it.
  *
- * Re-counted whenever the screen changes, because that is when an item can
- * have joined it (Buy on a listing) or left it (paid or booked on the order).
+ * Re-counted on leaving a screen where an item can have joined it (Buy on a
+ * listing) or left it (paid or booked on the order), not on every tap.
  */
 function CartButton() {
   const { pathname } = useLocation();
@@ -270,6 +309,13 @@ function CartButton() {
     return () => window.removeEventListener('figmark:cart', bump);
   }, []);
 
+  // A new number each time a screen that moves the cart is opened or left.
+  const [seen, setSeen] = useState({ pathname, moves: 0 });
+  if (seen.pathname !== pathname) {
+    const moves = CART_MOVES.test(seen.pathname) || CART_MOVES.test(pathname);
+    setSeen({ pathname, moves: seen.moves + (moves ? 1 : 0) });
+  }
+
   useEffect(() => {
     let cancelled = false;
     void api.myItems()
@@ -279,7 +325,7 @@ function CartButton() {
       })
       .catch(() => { /* A count that cannot load is simply not shown. */ });
     return () => { cancelled = true; };
-  }, [pathname, added]);
+  }, [seen.moves, added]);
 
   return (
     <NavLink to="/cart" className={({ isActive }) => `navcart${isActive ? ' is-active' : ''}`}
@@ -295,106 +341,283 @@ function CartButton() {
   );
 }
 
+/** The eight places one tap away, each in its own hue. */
+const MENU_TILES: { to: string; label: string; icon: IconName; tone: string }[] = [
+  { to: '/purchases', label: 'Purchases', icon: 'bag', tone: 'violet' },
+  { to: '/wallet', label: 'Wallet', icon: 'wallet', tone: 'lime' },
+  // `#tabs`: opens with the tabs pinned under the header and Saved first in the row.
+  { to: '/me?tab=saved#tabs', label: 'Saves', icon: 'heart', tone: 'pink' },
+  { to: '/me?tab=collection', label: 'Collection', icon: 'layers', tone: 'gold' },
+  // Off the tab bar, which keeps four sections (TabBar's BAR_TABS); reached from here instead.
+  { to: '/quests', label: 'Quests', icon: 'trophy', tone: 'gold' },
+  { to: '/services', label: 'Services', icon: 'wrench', tone: 'aqua' },
+  { to: '/social?view=messages', label: 'Messages', icon: 'message', tone: 'blue' },
+  { to: '/disputes', label: 'Disputes', icon: 'scale', tone: 'coral' },
+];
+
 /**
- * The avatar opens who you are: your page, your shop, what you bought, and the
- * way out. "My Purchases" rather than "My Orders" - it is the buyer's word.
+ * The avatar opens who you are: a drawer from the right edge, led by the
+ * account's member card (trust, deals, verified), then the places one tap
+ * away, then settings and the way out. It slides back on the scrim, on
+ * Escape, on the close button, or on a swipe to the right.
  */
 export function ProfileMenu({ name, onSignOut }: { name: string; onSignOut: () => void }) {
   const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
   const { pathname } = useLocation();
-  const { signOutEverywhere, user } = useSession();
+  const { signOutEverywhere, user, refresh } = useSession();
   // One Sign Out, and then the question of where: just here, or everywhere.
   const [choosing, setChoosing] = useState(false);
   const isPro = isProActive(user?.pro ?? null);
-  const hasStore = Boolean(user?.sellerProfile || user?.forwarderProfile || user?.capabilities.canSell);
+  // Only somebody who actually sells - a shop, a forwarder, or fees on the books - sees the Selling block;
+  // being allowed to sell (verified) is not the same as having a store.
+  const hasStore = Boolean(user?.sellerProfile || user?.forwarderProfile || user?.feeLock);
   const feeLocked = Boolean(user?.feeLock);
+  const verified = user ? fullyVerified(user) : false;
+  // Not every check finished, but an operator reviewed the account and opened
+  // selling for it: that is not "unverified".
+  const approved = !verified && Boolean(user?.capabilities?.canSell);
+  const deals = (user?.buyerTrust.completedTransactions ?? 0) + (user?.sellerTrust.completedTransactions ?? 0);
+  const trust = Math.round(Math.max(user?.buyerTrust.score ?? 0, user?.sellerTrust.score ?? 0));
+  /* A score comes from ratings others gave, once revealed. Until the first one,
+     the account is new rather than scored zero. */
+  const rated = Boolean(user?.buyerTrust.computedAt || user?.sellerTrust.computedAt);
   const still = useReducedMotion();
+  const panel = useRef<HTMLElement>(null);
+  const closeBtn = useRef<HTMLButtonElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+
+  // Mounted a beat past closing, so the drawer can slide back out.
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (open) { setShown(true); return; }
+    if (still) setShown(false);
+  }, [open, still]);
 
   useEffect(() => setOpen(false), [pathname]);
+  // The card reads the account as it is now: a verification approved, or a
+  // deal completed, since this tab signed in shows the moment it is opened.
+  useEffect(() => { if (open) void refresh(); }, [open, refresh]);
   useEffect(() => {
     if (!open) return;
-    const close = (event: MouseEvent) => {
-      if (!box.current?.contains(event.target as Node)) setOpen(false);
-    };
     const escape = (event: KeyboardEvent) => event.key === 'Escape' && setOpen(false);
-    document.addEventListener('mousedown', close);
     document.addEventListener('keydown', escape);
+    // The page underneath holds still while the drawer is out.
+    const root = document.documentElement;
+    const before = root.style.overflow;
+    root.style.overflow = 'hidden';
+    closeBtn.current?.focus({ preventScroll: true });
+    const back = trigger.current;
     return () => {
-      document.removeEventListener('mousedown', close);
       document.removeEventListener('keydown', escape);
+      root.style.overflow = before;
+      back?.focus({ preventScroll: true });
     };
   }, [open]);
 
-  return (
-    <div className="pmenu" ref={box}>
-      <button type="button" className="pmenu__btn" aria-haspopup="menu" aria-expanded={open}
-        title={name} onClick={() => setOpen((now) => !now)}>
-        <Avatar name={name} size={30} />
-      </button>
-      {open && (
-        <div className="pmenu__panel" role="menu">
-          <Link role="menuitem" to="/me" className="pmenu__card">
-            <Avatar name={name} size={44} />
-            <span className="pmenu__id">
-              <b>{name} {isPro && <ProBadge />}</b>
-              <small>{user?.username ? `@${user.username} · ` : ''}View profile</small>
+  // Swipe right to put it away: the drawer follows the finger, then either
+  // goes or springs back. Vertical drags stay the list's own scroll.
+  const drag = useRef<{ x: number; y: number; t: number; dx: number; on: boolean } | null>(null);
+  const onPointerDown = (event: ReactPointerEvent) => {
+    if (event.pointerType === 'mouse') return;
+    drag.current = { x: event.clientX, y: event.clientY, t: performance.now(), dx: 0, on: false };
+  };
+  const onPointerMove = (event: ReactPointerEvent) => {
+    const d = drag.current;
+    const el = panel.current;
+    if (!d || !el) return;
+    const dx = event.clientX - d.x;
+    const dy = event.clientY - d.y;
+    if (!d.on) {
+      if (Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) { drag.current = null; return; }
+      if (dx < 8) return;
+      d.on = true;
+      el.setPointerCapture(event.pointerId);
+      el.classList.add('is-dragging');
+    }
+    d.dx = Math.max(0, dx);
+    el.style.transform = `translateX(${d.dx}px)`;
+    const scrim = el.previousElementSibling as HTMLElement | null;
+    if (scrim) scrim.style.opacity = String(Math.max(0, 1 - d.dx / el.offsetWidth));
+  };
+  const onPointerUp = () => {
+    const d = drag.current;
+    const el = panel.current;
+    drag.current = null;
+    if (!d?.on || !el) return;
+    el.classList.remove('is-dragging');
+    const speed = d.dx / Math.max(1, performance.now() - d.t);
+    const scrim = el.previousElementSibling as HTMLElement | null;
+    if (d.dx > el.offsetWidth * 0.33 || speed > 0.5) {
+      // Leave it where the finger let go; the slide out carries on from there.
+      el.style.setProperty('--from', `${d.dx}px`);
+      setOpen(false);
+      return;
+    }
+    el.style.transform = '';
+    scrim?.style.removeProperty('opacity');
+  };
+
+  // The member card leans toward the finger, and its foil catches the light.
+  const tilt = (event: ReactPointerEvent<HTMLElement>) => {
+    if (still) return;
+    const box = event.currentTarget.getBoundingClientRect();
+    const px = (event.clientX - box.left) / box.width;
+    const py = (event.clientY - box.top) / box.height;
+    event.currentTarget.style.setProperty('--px', px.toFixed(3));
+    event.currentTarget.style.setProperty('--py', py.toFixed(3));
+  };
+  const untilt = (event: ReactPointerEvent<HTMLElement>) => {
+    event.currentTarget.style.removeProperty('--px');
+    event.currentTarget.style.removeProperty('--py');
+  };
+
+  const drawer = shown && createPortal(
+    <div className="pmenu" data-state={open ? 'open' : 'closed'}>
+      <div className="pmenu__scrim" aria-hidden="true" onClick={() => setOpen(false)} />
+      <aside ref={panel} className="pmenu__panel" role="dialog" aria-modal="true" aria-label="Your account"
+        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
+        onAnimationEnd={(event) => {
+          if (!open && event.target === event.currentTarget) {
+            event.currentTarget.style.removeProperty('--from');
+            setShown(false);
+          }
+        }}>
+        <header className="pmenu__top">
+          <span className="pmenu__grab" aria-hidden="true" />
+          <span className="pmenu__title">Account</span>
+          <button ref={closeBtn} type="button" className="pmenu__close" aria-label="Close" onClick={() => setOpen(false)}>
+            <Icon name="close" size={18} />
+          </button>
+        </header>
+
+        <div className="pmenu__body">
+          <Link to="/me" className={`pmenu__card${isPro ? ' is-pro' : ''}`} onPointerMove={tilt} onPointerLeave={untilt}>
+            <span className="pmenu__foil" aria-hidden="true" />
+            <span className="pmenu__who">
+              <span className="pmenu__ava"><Avatar name={name} size={40} /></span>
+              <span className="pmenu__id">
+                <span className="pmenu__brand">Figmark · {isPro ? 'Pro member' : 'Collector'}</span>
+                <b>{name}</b>
+                <small>{user?.username ? `@${user.username}` : 'View your page'}</small>
+              </span>
+              <span className="pmenu__chip" aria-hidden="true" />
             </span>
-            <span className="pmenu__arrow" aria-hidden="true">›</span>
+            <span className="pmenu__stats">
+              <span title={rated ? undefined : 'Your trust score starts once a shop or buyer rates you'}><b>{rated ? trust : 'New'}</b><small>Trust</small></span>
+              <span><b>{deals}</b><small>{deals === 1 ? 'Deal' : 'Deals'}</small></span>
+              <span className={verified || approved ? 'is-ok' : 'is-todo'}>
+                <b>{verified || approved ? <Icon name="check" size={13} /> : '—'}</b>
+                <small>{verified ? 'Verified' : approved ? 'Approved' : 'Unverified'}</small>
+              </span>
+            </span>
           </Link>
 
-          <Link role="menuitem" to="/pro" className={`pmenu__pro${isPro ? ' is-on' : ''}`}>
-            <span className="pmenu__probolt" aria-hidden="true">⚡</span>
+          <Link to="/pro" className={`pmenu__pro${isPro ? ' is-on' : ''}`}>
+            <Icon name="bolt" size={16} className="pmenu__probolt" />
             <span className="pmenu__protext">
               <b>{isPro ? `Pro · ${proDaysLeft(user?.pro ?? null)} days left` : 'Go Pro'}</b>
               <small>{isPro ? 'Add time, see your perks' : 'Loyalty cards · insights · bumps'}</small>
             </span>
-            <span className="pmenu__arrow" aria-hidden="true">›</span>
+            <Icon name="right" size={16} className="pmenu__go" />
           </Link>
 
-          <div className="pmenu__tiles">
-            <Link role="menuitem" to="/purchases" className="pmenu__tile"><span aria-hidden="true">🛍️</span>Purchases</Link>
-            <Link role="menuitem" to="/wallet" className="pmenu__tile"><span aria-hidden="true">👛</span>Wallet</Link>
-            <Link role="menuitem" to="/me?tab=saved" className="pmenu__tile"><span aria-hidden="true">♥</span>Saves</Link>
-            <Link role="menuitem" to="/me?tab=collection" className="pmenu__tile"><span aria-hidden="true">🗂️</span>Collection</Link>
-            {/* Off the tab bar, which keeps four sections (TabBar's BAR_TABS); reached from here instead. */}
-            <Link role="menuitem" to="/quests" className="pmenu__tile"><span aria-hidden="true">🏆</span>Quests</Link>
-            <Link role="menuitem" to="/services" className="pmenu__tile"><span aria-hidden="true">🛠️</span>Services</Link>
-            <Link role="menuitem" to="/social?view=messages" className="pmenu__tile"><span aria-hidden="true">💬</span>Messages</Link>
-            <Link role="menuitem" to="/disputes" className="pmenu__tile"><span aria-hidden="true">⚖️</span>Disputes</Link>
-          </div>
+          <nav className="pmenu__tiles" aria-label="Shortcuts">
+            {MENU_TILES.map((tile, index) => (
+              <Link key={tile.to} to={tile.to} className={`pmenu__tile hue-${tile.tone}`}
+                style={{ '--i': index } as CSSProperties}>
+                <span className="pmenu__well"><Icon name={tile.icon} size={20} /></span>
+                {tile.label}
+              </Link>
+            ))}
+          </nav>
+
+          <section className="pmenu__group">
+            <h3>Account</h3>
+            <Link to="/me?tab=settings#settings" className="pmenu__row">
+              <span className="pmenu__glyph hue-blue"><Icon name="settings" size={15} /></span>
+              <span className="pmenu__label">
+                Settings
+                <small>Username, email, sign-in, display, blocked</small>
+              </span>
+              <Icon name="right" size={16} className="pmenu__go" />
+            </Link>
+          </section>
+
+          <section className="pmenu__group">
+            <h3>Buying</h3>
+            <Link to="/shipping" className="pmenu__row">
+              <span className="pmenu__glyph hue-lime"><Icon name="truck" size={15} /></span>
+              <span className="pmenu__label">
+                Shipping details
+                <small>Where sellers send your parcels</small>
+              </span>
+              <Icon name="right" size={16} className="pmenu__go" />
+            </Link>
+          </section>
 
           {hasStore && (
-            <>
-              <span className="pmenu__group">Selling</span>
-              <Link role="menuitem" to="/fees" className="pmenu__item">
-                <span aria-hidden="true">🧾</span> Platform fees
-                {feeLocked && <span className="badge badge--danger pmenu__flag">Due</span>}
+            <section className="pmenu__group">
+              <h3>Selling</h3>
+              <Link to="/fees" className="pmenu__row">
+                <span className="pmenu__glyph hue-gold"><Icon name="receipt" size={15} /></span>
+                <span className="pmenu__label">Platform fees</span>
+                {feeLocked ? <span className="badge badge--danger">Due</span> : <Icon name="right" size={16} className="pmenu__go" />}
               </Link>
-              <Link role="menuitem" to="/shop?tab=offers" className="pmenu__item"><span aria-hidden="true">🎟️</span> Offers &amp; loyalty</Link>
-            </>
+              <Link to="/shop?tab=offers" className="pmenu__row">
+                <span className="pmenu__glyph hue-pink"><Icon name="ticket" size={15} /></span>
+                <span className="pmenu__label">Offers &amp; loyalty</span>
+                <Icon name="right" size={16} className="pmenu__go" />
+              </Link>
+            </section>
           )}
-          <span className="pmenu__group">This device</span>
-          {/* Stays open on a flip, so the change can be seen and undone. */}
-          <button role="menuitemcheckbox" type="button" aria-checked={still}
-            className="pmenu__item pmenu__item--switch" onClick={() => setMotion(still ? 'full' : 'reduced')}>
-            <span aria-hidden="true">🐢</span>
-            <span className="pmenu__switchtext">
-              Reduce motion
-              <small>{still ? 'Still and light on battery' : 'Full animation'}</small>
-            </span>
-            <span className="pmenu__switch" aria-hidden="true" />
-          </button>
-          <span className="pmenu__group">Help</span>
-          <Link role="menuitem" to="/disputes" className="pmenu__item"><span aria-hidden="true">⚖️</span> My disputes</Link>
-          <Link role="menuitem" to="/learn" className="pmenu__item"><span aria-hidden="true">📘</span> Learn</Link>
-          <Link role="menuitem" to="/legal" className="pmenu__item"><span aria-hidden="true">📄</span> Terms &amp; policies</Link>
-          <button role="menuitem" type="button" className="pmenu__item pmenu__item--out"
-            onClick={() => { setOpen(false); setChoosing(true); }}>
-            <span aria-hidden="true">👋</span> Sign out
+
+          <section className="pmenu__group">
+            <h3>This device</h3>
+            {/* Stays open on a flip, so the change can be seen and undone. */}
+            <button role="switch" type="button" aria-checked={still}
+              className="pmenu__row" onClick={() => setMotion(still ? 'full' : 'reduced')}>
+              <span className="pmenu__glyph hue-aqua"><Icon name="motion" size={15} /></span>
+              <span className="pmenu__label">
+                Reduce motion
+                <small>{still ? 'Still and light on battery' : 'Full animation'}</small>
+              </span>
+              <span className="pmenu__switch" aria-hidden="true" />
+            </button>
+          </section>
+
+          <section className="pmenu__group">
+            <h3>Help</h3>
+            <Link to="/learn" className="pmenu__row">
+              <span className="pmenu__glyph hue-blue"><Icon name="book" size={15} /></span>
+              <span className="pmenu__label">
+                Learn
+                <small>How to buy, sell and stay safe</small>
+              </span>
+              <Icon name="right" size={16} className="pmenu__go" />
+            </Link>
+            <Link to="/legal" className="pmenu__row">
+              <span className="pmenu__glyph hue-violet"><Icon name="file" size={15} /></span>
+              <span className="pmenu__label">Terms &amp; policies</span>
+              <Icon name="right" size={16} className="pmenu__go" />
+            </Link>
+          </section>
+
+          <button type="button" className="pmenu__out" onClick={() => { setOpen(false); setChoosing(true); }}>
+            <Icon name="logout" size={18} /> Sign out
           </button>
         </div>
-      )}
+      </aside>
+    </div>,
+    document.body,
+  );
+
+  return (
+    <div className="pmenu__anchor">
+      <button ref={trigger} type="button" className={`pmenu__btn${open ? ' is-open' : ''}`} aria-haspopup="dialog" aria-expanded={open}
+        title={name} onClick={() => setOpen((now) => !now)}>
+        <Avatar name={name} size={30} />
+      </button>
+      {drawer}
       {choosing && (
         <Modal title="Sign out" onClose={() => setChoosing(false)}>
           <div className="stack">
@@ -504,6 +727,9 @@ function RouteFade({ children }: { children: ReactNode }) {
   const first = useRef(true);
   useLayoutEffect(() => {
     if (first.current) { first.current = false; return; }
+    // Home opened already drawn, so without its entrances; from here on they play.
+    document.documentElement.removeAttribute('data-first');
+    document.documentElement.removeAttribute('data-opening');
     const element = ref.current;
     if (!element || typeof element.animate !== 'function') return;
     if (reducedMotion()) return;

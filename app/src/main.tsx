@@ -6,7 +6,8 @@ import { SessionProvider, useSession } from './session';
 import { VoiceProvider } from './components/SocialVoice';
 import { PageLoading, ToastHost } from './components/Feedback';
 import { UndoHost } from './components/Undo';
-import { QuestProvider } from './components/Quest';
+import { StepMovieHost } from './components/StepMovieHost';
+import { QuestProvider } from './components/QuestContext';
 import { GuestWall } from './components/GuestWall';
 import { registerServiceWorker } from './push';
 import { listenForInstallPrompt } from './device';
@@ -21,7 +22,7 @@ import { listenForErrors } from './errors';
 import { listenForPresses } from './pressFeedback';
 import { pauseOffscreenAnimations } from './pauseOffscreen';
 import { primeStartupReads } from './api';
-import { loaders, warmPage, warmTabsWhenIdle } from './pageLoaders';
+import { loaders, screenCode, warmPage, warmTabsWhenIdle } from './pageLoaders';
 import './styles.css';
 import { watchMotion } from './motion';
 import { hasOnboarded } from './onboarding';
@@ -32,7 +33,15 @@ applyDeferredStyles();
 primeStartupReads();
 loadRouteWords();
 // This address's screen, fetched alongside the session rather than after it.
-warmPage(location.pathname, location.search);
+const opening = warmPage(location.pathname, location.search);
+// An order link starts the order's code and both its reads the moment a finger
+// (or the mouse) lands on it - a beat before the tap completes - so the order
+// screen draws with its answers instead of a skeleton. Every order link in the
+// app at once, rather than each list remembering to.
+document.addEventListener('pointerdown', (event) => {
+  const link = (event.target as Element | null)?.closest?.('a[href^="/order/"]');
+  if (link) warmPage(new URL((link as HTMLAnchorElement).href).pathname);
+}, { capture: true, passive: true });
 
 /**
  * A screen, fetched the first time it is opened.
@@ -43,7 +52,10 @@ warmPage(location.pathname, location.search);
  * AppShell shows the loading mark in the page area while one arrives.
  */
 function page<M, K extends keyof M>(load: () => Promise<M>, name: K) {
-  return lazy(() => load().then((module) => ({ default: module[name] as ComponentType })));
+  return lazy(() => {
+    const code = screenCode(load);
+    return { then: (done, failed) => code.then((module) => done?.({ default: module[name] as ComponentType }), failed) } as Promise<{ default: ComponentType }>;
+  });
 }
 
 const FeedPage = page(loaders.feed, 'FeedPage');
@@ -91,6 +103,8 @@ const MyDisputesPage = page(loaders.disputes, 'MyDisputesPage');
 const QuestsPage = page(loaders.quests, 'QuestsPage');
 const LearnPage = page(loaders.learn, 'LearnPage');
 const TagPage = page(loaders.tag, 'TagPage');
+const DnaPage = page(loaders.dna, 'DnaPage');
+const PhotoDnaPage = page(loaders.photoDna, 'PhotoDnaPage');
 const ProfileByHandlePage = page(loaders.profileByHandle, 'ProfileByHandlePage');
 const ShortLinkPage = page(loaders.shortLink, 'ShortLinkPage');
 const InvitePage = page(loaders.invite, 'InvitePage');
@@ -102,6 +116,7 @@ const SharedDiscover = page(loaders.invite, 'SharedDiscover');
 const PowerSaleBuilderPage = page(loaders.powerSale, 'PowerSaleBuilderPage');
 const ProPage = page(loaders.billing, 'ProPage');
 const FeesPage = page(loaders.billing, 'FeesPage');
+const ShippingPage = page(loaders.shipping, 'ShippingPage');
 const NotFoundPage = page(loaders.notFound, 'NotFoundPage');
 const WelcomePage = page(loaders.welcome, 'WelcomePage');
 
@@ -217,12 +232,17 @@ function App() {
         <Route path="/quests" element={members(<QuestsPage />)} />
         <Route path="/pro" element={members(<ProPage />)} />
         <Route path="/fees" element={members(<FeesPage />)} />
+        <Route path="/shipping" element={members(<ShippingPage />)} />
         <Route path="/learn" element={<LearnPage />} />
         <Route path="/legal" element={<LegalPage />} />
         <Route path="/legal/:doc" element={<LegalPage />} />
         {/* Open to anybody with the link: an order's journey, shared by its buyer or shop. */}
         <Route path="/track/:token" element={<TrackPage />} />
         <Route path="/tags/:slug" element={<TagPage />} />
+        {/* A product's shared page: every shop, post, hunt and review about it. Open to everybody. */}
+        {/* A photo's Product DNA: each thing in it, cut out and followed to its product, and where to get them. */}
+        <Route path="/dna/photo" element={<PhotoDnaPage />} />
+        <Route path="/dna/:id" element={<DnaPage />} />
         {/* Last, so every screen above keeps its path: `/<username>` is the
             fallback reading of a single segment, not the first one. */}
         <Route path="/:username" element={<ProfileByHandlePage />} />
@@ -236,6 +256,10 @@ function App() {
 // Errors in the browser reach the server's log.
 listenForErrors();
 watchMotion();
+// Safari on iPhone draws a pressed (`:active`) state only on pages that listen
+// for touches. An empty listener is enough, and every press style in the
+// stylesheets (cards, tiles, buttons squashing in) then shows under a finger.
+document.addEventListener('touchstart', () => {}, { passive: true });
 // A spinner on whichever button was pressed and is now working.
 listenForPresses();
 pauseOffscreenAnimations();
@@ -249,9 +273,14 @@ keepFresh();
 const container = document.getElementById('root');
 if (!container) throw new Error('Root element #root is missing from index.html.');
 
-liftBootScreen(warmTabsWhenIdle);
+// By then the header says whether anybody is signed in.
+liftBootScreen(() => warmTabsWhenIdle(!document.querySelector('.navlogin')));
 
-createRoot(container).render(
+/** How long the first drawing waits for the opening screen's code, behind the loading screen. */
+const OPENING_WAIT_MS = 700;
+
+const root = createRoot(container);
+const draw = () => root.render(
   <StrictMode>
     <BrowserRouter>
       <SessionProvider>
@@ -263,9 +292,16 @@ createRoot(container).render(
                 <App />
               </VoiceProvider>
             </ErrorBoundary>
+            {/* A step's short movie, over whatever page is open. */}
+            <StepMovieHost />
           </UndoHost>
         </ToastHost>
       </SessionProvider>
     </BrowserRouter>
   </StrictMode>,
 );
+
+// Drawn once, whole, rather than the frame of the app with a skeleton in it and
+// the screen half a second later. The loading screen is up meanwhile; code that
+// takes longer than this gets the skeleton after all.
+void Promise.race([opening, new Promise((resolve) => { window.setTimeout(resolve, OPENING_WAIT_MS); })]).then(draw);

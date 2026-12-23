@@ -111,7 +111,7 @@
   padding: 3px 10px; border-radius: var(--r-pill);
   background: linear-gradient(115deg, #FF5B1F, var(--gold)); color: #fff; font-size: var(--t-xs);
 }
-.wanted .alsome .btn:not(.btn--quiet) { background: var(--sx-grad); border-color: transparent; color: #fff; }
+.wanted .alsome .btn:not(.btn--quiet) { background: var(--acid); border-color: transparent; color: var(--ink-black); }
 /* ISO: photos on a request, and who answered. */
 .want__photo { width: 56px; height: 56px; flex: 0 0 auto; border-radius: var(--r-md); object-fit: cover; }
 .isophotos--view .isophotos__tile { width: 96px; height: 96px; }
@@ -122,8 +122,13 @@
 .isoanswer__tag--person { background: rgba(212, 255, 58, 0.14); color: #D4FF3A; }
 
 /* ── Following: the way out of an empty feed ────────────────────────────── */
-
-.feed__empty-go { display: flex; justify-content: center; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
+.feed__start {
+  display: grid; gap: var(--s2); padding: var(--s3);
+  border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface-2);
+}
+.feed__starttext { margin: 0; font-size: var(--t-sm); color: var(--text-dim); line-height: 1.45; }
+.feed__starttext strong { display: block; margin-bottom: 2px; color: var(--text); }
+.feed__start-go { display: flex; flex-wrap: wrap; gap: var(--s2); }
 
 /* ── ISO board: what is already listed, and answering with it ──────────── */
 

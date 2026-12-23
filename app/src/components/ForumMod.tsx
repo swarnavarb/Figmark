@@ -1,3 +1,4 @@
+import { HAS_KEYBOARD } from '../keyboard';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { SkelRows } from './PageSkeletons';
 import { Link } from 'react-router-dom';
@@ -199,7 +200,7 @@ export function ForumPeople({ forumId, description, rules, onClose, onForum }: {
             if (await act('warn', warning.member.id, `${warning.member.name} warned.`, { note: warning.note })) setWarning(null);
           }}>
             <strong><Icon name="bell" size={14} /> Warn {warning.member.name}</strong>
-            <textarea value={warning.note} autoFocus rows={3} maxLength={300} placeholder="What for - they will see this."
+            <textarea value={warning.note} autoFocus={HAS_KEYBOARD} rows={3} maxLength={300} placeholder="What for - they will see this."
               onChange={(e) => setWarning({ ...warning, note: e.target.value })} />
             <span className="row" style={{ gap: 8 }}>
               <button type="button" className="btn btn--ghost btn--sm" onClick={() => setWarning(null)}>Cancel</button>

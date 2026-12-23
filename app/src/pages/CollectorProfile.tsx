@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { BadgeDialog, useBadgeParam, type BadgeOwner } from '../components/BadgeDialog';
 import { BADGE_META, badgeDetail, type Badge, type BadgeKind } from '@shared/play';
-import { boardInfo, seasonLabel } from '@shared/boards';
+import { boardInfo, medalLink, seasonLabel } from '@shared/boards';
 import type { CollectionItem } from '@shared/models';
 import {
   ApiRequestError, api,
@@ -82,6 +83,7 @@ export function CollectorHeader({ person, actions, page, onReviews, onWins, onLo
         onLoaded?.(next);
       })
       .catch((err: unknown) => setError(err instanceof ApiRequestError ? err.message : 'Could not load their record.'));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the person changes; the callback is whoever is listening now
   }, [person.userId]);
 
   const stats = collector?.stats;
@@ -173,6 +175,7 @@ export function CollectorHeader({ person, actions, page, onReviews, onWins, onLo
         ) : (
           <HonoursCard level={collector.level} title={collector.title} progress={collector.progress}
             stickers={collector.stickers} whose={isMe ? 'mine' : 'theirs'}
+            page={page ? { handle: page.handle, name: page.displayName } : null}
             line={`${formatCount(collector.xp)} XP · ${formatCount(collector.nextLevelXp - collector.xp)} to level ${collector.level + 1}`}
             how={LEVELS_EXPLAINED}
             note={(
@@ -322,7 +325,10 @@ const WIN_TONE: Record<BadgeKind, 'gold' | 'violet' | 'cyan' | 'green' | 'coral'
   helpful_10: 'green',
   helpful_50: 'green',
   first_sale: 'coral',
+  sales_10: 'coral',
+  sales_50: 'coral',
   hundred_sales: 'coral',
+  sales_500: 'coral',
 };
 
 type Podium = CollectorPage['podiums'][number];
@@ -330,11 +336,11 @@ type Podium = CollectorPage['podiums'][number];
 const PLACE = { 1: { tone: 'gold', name: '1st' }, 2: { tone: 'silver', name: '2nd' }, 3: { tone: 'bronze', name: '3rd' } } as const;
 
 /** One top-3 finish on a monthly leaderboard, as a medal on its ribbon. */
-function MedalCard({ finish, index }: { finish: Podium; index: number }) {
+function MedalCard({ finish, index, isMe }: { finish: Podium; index: number; isMe: boolean }) {
   const board = boardInfo(finish.board);
   const place = PLACE[finish.place];
   return (
-    <Link to="/quests" className={`medalcard medalcard--${place.tone}`} style={{ ['--i' as string]: index }}
+    <Link to={isMe ? medalLink(finish.board, finish.season) : '/quests'} className={`medalcard medalcard--${place.tone}`} style={{ ['--i' as string]: index }}
       aria-label={`${place.name} on the ${board?.label ?? 'hobby'} leaderboard, ${seasonLabel(finish.season)}`}>
       <span className="medalcard__ribbon" aria-hidden="true" />
       <span className="medalcard__medal" aria-hidden="true"><b>{finish.place}</b></span>
@@ -352,14 +358,18 @@ function MedalCard({ finish, index }: { finish: Podium; index: number }) {
  * top three - then competitions, debates, guess games and best answers, one
  * card each, newest first. A card opens what it was won on.
  */
-export function WinsTab({ wins, podiums, isMe, name }: {
+export function WinsTab({ wins, podiums, isMe, name, owner = null }: {
   wins: Badge[];
   /** Absent while their record loads. */
   podiums: Podium[] | null;
   isMe: boolean;
   name: string;
+  /** Whose page: with it, a card opens the badge up close, to share. */
+  owner?: BadgeOwner | null;
 }) {
+  const { asked, open, close } = useBadgeParam(wins);
   if (podiums === null) return <SkeletonText lines={3} />;
+  const dialog = asked && owner ? <BadgeDialog badge={asked} owner={owner} isMe={isMe} onClose={close} /> : null;
   if (wins.length === 0 && podiums.length === 0) {
     return (
       <EmptyState title="No wins yet">
@@ -377,7 +387,7 @@ export function WinsTab({ wins, podiums, isMe, name }: {
         <section className="winsec" aria-label="Leaderboard">
           <h3 className="winsec__title"><Glyph name="crown" size={14} /> Leaderboard <small>{medals.length}</small></h3>
           <div className="medalcards">
-            {medals.map((finish, i) => <MedalCard key={`${finish.board}-${finish.season}`} finish={finish} index={i} />)}
+            {medals.map((finish, i) => <MedalCard key={`${finish.board}-${finish.season}`} finish={finish} index={i} isMe={isMe} />)}
           </div>
         </section>
       )}
@@ -385,20 +395,30 @@ export function WinsTab({ wins, podiums, isMe, name }: {
         <section className="winsec" aria-label="Wins">
           {medals.length > 0 && <h3 className="winsec__title"><Glyph name="bolt" size={14} /> Wins <small>{wins.length}</small></h3>}
           <div className="wincards">
-            {wins.map((badge, i) => (
-              <Link key={badge.id} to={badge.link} className={`wincard wincard--${WIN_TONE[badge.kind]}`} style={{ ['--i' as string]: i }}>
-                <span className="wincard__medal" aria-hidden="true"><span>{BADGE_META[badge.kind].emoji}</span></span>
-                <span className="wincard__body">
-                  <span className="wincard__kind">{BADGE_META[badge.kind].label}</span>
-                  <strong className="wincard__what">{badgeDetail(badge)}</strong>
-                  <small className="wincard__when">Won {formatDate(badge.at)}</small>
-                </span>
-                <span className="wincard__go" aria-hidden="true">›</span>
-              </Link>
-            ))}
+            {wins.map((badge, i) => {
+              const inner = (
+                <>
+                  <span className="wincard__medal" aria-hidden="true"><span>{BADGE_META[badge.kind].emoji}</span></span>
+                  <span className="wincard__body">
+                    <span className="wincard__kind">{BADGE_META[badge.kind].label}</span>
+                    <strong className="wincard__what">{badgeDetail(badge)}</strong>
+                    <small className="wincard__when">Won {formatDate(badge.at)}</small>
+                  </span>
+                  <span className="wincard__go" aria-hidden="true">›</span>
+                </>
+              );
+              const className = `wincard wincard--${WIN_TONE[badge.kind]}`;
+              const style = { ['--i' as string]: i };
+              return owner ? (
+                <button key={badge.id} type="button" className={className} style={style} onClick={() => open(badge.id)}>{inner}</button>
+              ) : (
+                <Link key={badge.id} to={badge.link} className={className} style={style}>{inner}</Link>
+              );
+            })}
           </div>
         </section>
       )}
+      {dialog}
     </div>
   );
 }
@@ -488,7 +508,7 @@ export function PurchasedCollection({ userId, isMe, owner = null }: {
       </p>
 
       {isMe && candidates.length > 0 && (
-        <section className="qready">
+        <section className="qready" id="ready">
           <div className="qpanel__head">
             <h3><Glyph name="gift" size={15} /> Ready to add · {candidates.length}</h3>
           </div>
@@ -737,8 +757,11 @@ export function CollectorProfile({ profile, isMe, onFollow, reload }: {
   reload: () => void;
 }) {
   const [posts, setPosts] = useState<PostCard[] | null>(null);
-  // Feed first: the shelf above the tabs already shows the collection.
-  const [tab, setTab] = useState<Tab>('feed');
+  // Feed first: the shelf above the tabs already shows the collection -
+  // unless the news of a badge brought them here, which opens it under Wins.
+  const [params] = useSearchParams();
+  const badgeAsked = params.has('badge');
+  const [tab, setTab] = useState<Tab>(badgeAsked ? 'wins' : 'feed');
   const [tabsRef, stuck, tabsAttach] = useStuck<HTMLDivElement>();
   const [podiums, setPodiums] = useState<CollectorPage['podiums'] | null>(null);
   const openTab = (next: Tab) => {
@@ -750,7 +773,8 @@ export function CollectorProfile({ profile, isMe, onFollow, reload }: {
   // Posts are read when the tab is first opened: most visits are not for them.
   useEffect(() => {
     setPosts(null);
-    setTab('feed');
+    setTab(badgeAsked ? 'wins' : 'feed');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new person resets the tab.
   }, [profile.sellerId]);
   useEffect(() => {
     if (tab !== 'feed' || posts !== null) return;
@@ -815,7 +839,8 @@ export function CollectorProfile({ profile, isMe, onFollow, reload }: {
             </div>
           )
         ) : tab === 'wins' ? (
-          <WinsTab wins={profile.gameBadges ?? []} podiums={podiums} isMe={isMe} name={profile.displayName} />
+          <WinsTab wins={profile.gameBadges ?? []} podiums={podiums} isMe={isMe} name={profile.displayName}
+            owner={{ handle: profile.handle, name: profile.displayName, isStore: false }} />
         ) : (
           <ReviewsTab profile={profile} canWrite={!isMe} onWritten={reload} />
         )}

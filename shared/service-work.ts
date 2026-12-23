@@ -1,6 +1,7 @@
+import { CONFIRM_PROMPT_AFTER_DAYS, NOT_RECEIVED_MAX } from './orders.js';
 import type { FeeTerms } from './billing.js';
 import type {
-  ArtistOffering, BatteryContent, BatteryRule, FreightLane, InfoRow, InsurancePlan, PriceBasis, PriceOption, ServiceAddon,
+  ArtistOffering, PortfolioPiece, BatteryContent, BatteryRule, FreightLane, InfoRow, InsurancePlan, PriceBasis, PriceOption, ServiceAddon,
   ServiceFieldKey, ServiceFormField, StoreWarehouse, VolumetricRule,
 } from './models.js';
 import type { StoreKind } from './service-stores.js';
@@ -156,6 +157,36 @@ export function formOf(kind: StoreKind, form: ServiceFormField[] | null | undefi
     return row.required === required ? row : { ...row, required };
   });
   return [...locked, ...missing];
+}
+
+/**
+ * What booking asks. A store on its own outside form still asks here what a
+ * parcel has to say for itself: the tracking number to match the box, what is
+ * in it and whether it holds batteries (customs and the airline ask both).
+ */
+export const OUTSIDE_FORM_KEYS: Record<StoreKind, readonly ServiceFieldKey[]> = {
+  forwarder: ['awb', 'items', 'battery'],
+  artist: [],
+};
+export function bookingForm(kind: StoreKind, form: ServiceFormField[], external: boolean): ServiceFormField[] {
+  return external ? form.filter((row) => row.key && OUTSIDE_FORM_KEYS[kind].includes(row.key)) : form;
+}
+
+/** A parcel's items as one line - "2 × Nendoroid @ ₹1,500; 1 × Base" - or '' when none were given. */
+export function parcelItemsText(request: Pick<ServiceRequest, 'fields' | 'answers'>): string {
+  const items = answerFor<ItemRow[]>(request.fields, request.answers, 'items') ?? [];
+  return items.filter((row) => row.name).map((row) => `${row.qty} × ${row.name}${row.valueMinor ? ` @ ₹${(row.valueMinor / 100).toLocaleString('en-IN')}` : ''}`).join('; ');
+}
+/** What a parcel's items are worth together, in paise. */
+export function parcelItemsValueMinor(request: Pick<ServiceRequest, 'fields' | 'answers'>): number {
+  const items = answerFor<ItemRow[]>(request.fields, request.answers, 'items') ?? [];
+  return items.reduce((sum, row) => sum + (row.valueMinor || 0) * (row.qty || 0), 0);
+}
+/** The battery answer in words, or '' when the booking never said. */
+export function parcelBatteryText(request: Pick<ServiceRequest, 'fields' | 'answers'>): string {
+  const answer = answerFor<AnswerValue>(request.fields, request.answers, 'battery');
+  if (answer === null || answer === undefined || answer === '') return '';
+  return BATTERY_CHOICES[['none', 'in_device', 'loose'].indexOf(batteryContentOf(answer))] ?? '';
 }
 
 /** One line of the items list. */
@@ -518,7 +549,7 @@ export function volumetricLabel(rule: VolumetricRule): string {
 /* ── A request, start to finish ──────────────────────────────────────── */
 
 export const REQUEST_STATUSES = [
-  'submitted', 'quoted', 'accepted', 'booked', 'sent_in', 'paid', 'received', 'in_progress', 'billed', 'shipped', 'delivered', 'declined', 'cancelled',
+  'submitted', 'quoted', 'accepted', 'booked', 'sent_in', 'paid', 'received', 'in_progress', 'arrived', 'billed', 'shipped', 'delivered', 'declined', 'cancelled',
 ] as const;
 export type RequestStatus = (typeof REQUEST_STATUSES)[number];
 
@@ -538,10 +569,26 @@ export type RequestBilling = 'quote' | 'arrival';
 
 /** The steps a request moves through, for the progress strip. */
 export const REQUEST_FLOW: readonly RequestStatus[] = ['submitted', 'quoted', 'accepted', 'paid', 'received', 'in_progress', 'shipped', 'delivered'];
-export const ARRIVAL_FLOW: readonly RequestStatus[] = ['booked', 'sent_in', 'received', 'in_progress', 'billed', 'paid', 'shipped', 'delivered'];
+export const ARRIVAL_FLOW: readonly RequestStatus[] = ['booked', 'sent_in', 'received', 'in_progress', 'arrived', 'billed', 'paid', 'shipped', 'delivered'];
 
-export const flowOf = (request: Pick<ServiceRequest, 'billing'>): readonly RequestStatus[] =>
-  request.billing === 'arrival' ? ARRIVAL_FLOW : REQUEST_FLOW;
+/** A ready artwork bought off the page: pay, it is packed and shipped. */
+export const PIECE_FLOW: readonly RequestStatus[] = ['accepted', 'paid', 'shipped', 'delivered'];
+/** A commission agreed in chat: the payment link, then made, shipped and tracked to the door. */
+export const COMMISSION_FLOW: readonly RequestStatus[] = ['quoted', 'accepted', 'paid', 'in_progress', 'shipped', 'delivered'];
+
+export const flowOf = (request: Pick<ServiceRequest, 'billing'> & Partial<Pick<ServiceRequest, 'work'>>): readonly RequestStatus[] =>
+  request.work === 'piece' ? PIECE_FLOW : request.work === 'commission' ? COMMISSION_FLOW
+    : request.billing === 'arrival' ? ARRIVAL_FLOW : REQUEST_FLOW;
+
+/**
+ * Whether the store ships this to the customer's door and the customer closes
+ * it - a forwarder's parcel billed on arrival, or an artwork bought or
+ * commissioned from a studio. These take a delivery address, ask "Did you get
+ * it?" with "Not received yet", and close themselves ten days after dispatch.
+ */
+export function shipsHome(request: Pick<ServiceRequest, 'kind' | 'billing'> & Partial<Pick<ServiceRequest, 'work'>>): boolean {
+  return Boolean(request.work) || (request.kind === 'forwarder' && request.billing === 'arrival');
+}
 
 type Tone = 'ok' | 'warn' | 'quiet' | 'accent' | 'danger';
 
@@ -555,8 +602,9 @@ export const REQUEST_LABELS: Record<StoreKind, Record<RequestStatus, { label: st
     paid: { label: 'Paid — send the parcel', tone: 'accent' },
     received: { label: 'At the warehouse', tone: 'accent' },
     in_progress: { label: 'In transit', tone: 'accent' },
-    billed: { label: 'Arrived — bill sent', tone: 'warn' },
-    shipped: { label: 'Out for delivery', tone: 'ok' },
+    arrived: { label: 'Received in India — to be weighed', tone: 'warn' },
+    billed: { label: 'Weighed — bill sent', tone: 'warn' },
+    shipped: { label: 'Package dispatched', tone: 'ok' },
     delivered: { label: 'Delivered', tone: 'ok' },
     declined: { label: 'Declined', tone: 'danger' },
     cancelled: { label: 'Cancelled', tone: 'quiet' },
@@ -570,6 +618,7 @@ export const REQUEST_LABELS: Record<StoreKind, Record<RequestStatus, { label: st
     paid: { label: 'Paid — send the piece', tone: 'accent' },
     received: { label: 'Piece received', tone: 'accent' },
     in_progress: { label: 'In the studio', tone: 'accent' },
+    arrived: { label: 'Arrived', tone: 'warn' },
     billed: { label: 'Bill sent', tone: 'warn' },
     shipped: { label: 'Shipped back', tone: 'ok' },
     delivered: { label: 'Complete', tone: 'ok' },
@@ -578,8 +627,30 @@ export const REQUEST_LABELS: Record<StoreKind, Record<RequestStatus, { label: st
   },
 };
 
+/** Words for an artwork's steps, where they differ from a studio service. */
+const WORK_LABELS: Record<'piece' | 'commission', Partial<Record<RequestStatus, { label: string; tone: Tone }>>> = {
+  piece: {
+    accepted: { label: 'Reserved — waiting for payment', tone: 'warn' },
+    paid: { label: 'Paid — being packed', tone: 'accent' },
+    shipped: { label: 'Dispatched', tone: 'ok' },
+    delivered: { label: 'Delivered', tone: 'ok' },
+  },
+  commission: {
+    quoted: { label: 'Payment link sent', tone: 'accent' },
+    accepted: { label: 'Waiting for payment', tone: 'warn' },
+    paid: { label: 'Paid — in the queue', tone: 'accent' },
+    in_progress: { label: 'Being made', tone: 'accent' },
+    shipped: { label: 'Dispatched', tone: 'ok' },
+    delivered: { label: 'Delivered', tone: 'ok' },
+  },
+};
+
 /** A request's label, with the pay-on-arrival words where they differ. */
-export function statusLabel(request: Pick<ServiceRequest, 'kind' | 'status' | 'billing'>): { label: string; tone: Tone } {
+export function statusLabel(request: Pick<ServiceRequest, 'kind' | 'status' | 'billing'> & Partial<Pick<ServiceRequest, 'work'>>): { label: string; tone: Tone } {
+  if (request.work) {
+    const words = WORK_LABELS[request.work][request.status];
+    if (words) return words;
+  }
   if (request.billing === 'arrival') {
     if (request.status === 'paid') return { label: 'Paid — delivering soon', tone: 'accent' };
     if (request.status === 'received') return { label: 'At the origin warehouse', tone: 'accent' };
@@ -590,37 +661,73 @@ export function statusLabel(request: Pick<ServiceRequest, 'kind' | 'status' | 'b
 export type RequestAction =
   | 'quote' | 'decline' | 'confirm_payment' | 'receive' | 'start' | 'ship' | 'deliver' | 'assign'
   | 'accept' | 'pay' | 'cancel' | 'complete' | 'review'
-  | 'send_in' | 'bill' | 'pay_cover' | 'confirm_cover' | 'address';
+  | 'send_in' | 'bill' | 'pay_cover' | 'confirm_cover' | 'address' | 'land' | 'review_customer'
+  | 'reject_payment' | 'reject_cover' | 'not_received';
 
 type Moves = Partial<Record<RequestAction, { by: 'store' | 'customer'; from: readonly RequestStatus[] }>>;
 
-const OPEN_ARRIVAL: readonly RequestStatus[] = ['booked', 'sent_in', 'received', 'in_progress', 'billed', 'paid', 'shipped'];
+const OPEN_ARRIVAL: readonly RequestStatus[] = ['booked', 'sent_in', 'received', 'in_progress', 'arrived', 'billed', 'paid', 'shipped'];
 
 /** Pay on arrival: no quote, the bill comes once the parcel is weighed at the destination. */
 export const ARRIVAL_MOVES: Moves = {
   send_in: { by: 'customer', from: ['booked'] },
   receive: { by: 'store', from: ['booked', 'sent_in'] },
   start: { by: 'store', from: ['received'] },
-  bill: { by: 'store', from: ['received', 'in_progress', 'billed'] },
+  // The parcel is marked received in India (`land`) before it is put on the scale.
+  land: { by: 'store', from: ['in_progress'] },
+  bill: { by: 'store', from: ['arrived'] },
   pay: { by: 'customer', from: ['billed'] },
   confirm_payment: { by: 'store', from: ['billed'] },
+  // The money never came: the claim is taken back and the customer pays again.
+  reject_payment: { by: 'store', from: ['billed'] },
   ship: { by: 'store', from: ['paid'] },
+  // Only the customer closes it ("I received it"), or the clock does. The forwarder's
+  // "Delivered" changes nothing but asks the customer, and is written in the tracking.
   deliver: { by: 'store', from: ['shipped'] },
   complete: { by: 'customer', from: ['shipped'] },
+  not_received: { by: 'customer', from: ['shipped'] },
   review: { by: 'customer', from: ['delivered'] },
   cancel: { by: 'customer', from: ['booked', 'sent_in'] },
   decline: { by: 'store', from: ['booked', 'sent_in'] },
   assign: { by: 'store', from: OPEN_ARRIVAL },
-  pay_cover: { by: 'customer', from: ['booked', 'sent_in', 'received', 'in_progress'] },
+  pay_cover: { by: 'customer', from: ['booked', 'sent_in', 'received', 'in_progress', 'arrived'] },
   // Where it is delivered can change until the bill is paid: the bill itself asks the buyer to check it.
-  address: { by: 'customer', from: ['booked', 'sent_in', 'received', 'in_progress', 'billed'] },
-  confirm_cover: { by: 'store', from: ['booked', 'sent_in', 'received', 'in_progress', 'billed'] },
+  address: { by: 'customer', from: ['booked', 'sent_in', 'received', 'in_progress', 'arrived', 'billed'] },
+  confirm_cover: { by: 'store', from: ['booked', 'sent_in', 'received', 'in_progress', 'arrived', 'billed'] },
+  reject_cover: { by: 'store', from: ['booked', 'sent_in', 'received', 'in_progress', 'arrived', 'billed'] },
+  review_customer: { by: 'store', from: ['delivered'] },
+};
+
+/**
+ * An artwork from a studio: a ready piece bought off the page (it starts
+ * `accepted`, waiting for payment) or a commission sent as a payment link in
+ * chat (it starts `quoted`). Paid the same way as a forwarder's bill, then
+ * shipped and closed by the customer - or by the clock - the same way too.
+ */
+export const MADE_MOVES: Moves = {
+  quote: { by: 'store', from: ['submitted', 'quoted'] },
+  decline: { by: 'store', from: ['submitted', 'quoted', 'accepted'] },
+  accept: { by: 'customer', from: ['quoted'] },
+  pay: { by: 'customer', from: ['accepted'] },
+  confirm_payment: { by: 'store', from: ['accepted'] },
+  reject_payment: { by: 'store', from: ['accepted'] },
+  address: { by: 'customer', from: ['quoted', 'accepted', 'paid', 'in_progress'] },
+  start: { by: 'store', from: ['paid'] },
+  ship: { by: 'store', from: ['paid', 'in_progress'] },
+  deliver: { by: 'store', from: ['shipped'] },
+  complete: { by: 'customer', from: ['shipped'] },
+  not_received: { by: 'customer', from: ['shipped'] },
+  review: { by: 'customer', from: ['delivered'] },
+  review_customer: { by: 'store', from: ['delivered'] },
+  cancel: { by: 'customer', from: ['submitted', 'quoted', 'accepted'] },
+  assign: { by: 'store', from: ['submitted', 'quoted', 'accepted', 'paid', 'in_progress', 'shipped'] },
 };
 
 export const REQUEST_MOVES: Moves = {
   quote: { by: 'store', from: ['submitted', 'quoted'] },
   decline: { by: 'store', from: ['submitted', 'quoted'] },
   confirm_payment: { by: 'store', from: ['accepted'] },
+  reject_payment: { by: 'store', from: ['accepted'] },
   receive: { by: 'store', from: ['paid'] },
   start: { by: 'store', from: ['received'] },
   ship: { by: 'store', from: ['in_progress'] },
@@ -638,22 +745,38 @@ export const ACTION_LABELS: Record<StoreKind, Partial<Record<RequestAction, stri
   forwarder: {
     quote: 'Send quote', decline: 'Decline', confirm_payment: 'The money arrived', receive: 'Parcel reached the warehouse',
     start: 'Shipped out — in transit', ship: 'Handed to domestic courier', deliver: 'Mark delivered',
-    accept: 'Accept quote', pay: 'I have paid', cancel: 'Cancel request', complete: 'I got it', review: 'Rate this',
-    send_in: 'I’ve sent it to the warehouse', bill: 'Send the bill', pay_cover: 'I paid for the cover', confirm_cover: 'Cover payment arrived',
+    accept: 'Accept quote', pay: 'I have paid', cancel: 'Cancel request', complete: 'I received it', review: 'Rate this', not_received: 'Not received yet',
+    send_in: 'I’ve sent it to the warehouse', land: 'Mark received', review_customer: 'Rate the customer', bill: 'Send the bill', pay_cover: 'I paid for the cover', confirm_cover: 'Cover payment arrived', reject_payment: 'Not received', reject_cover: 'Not received',
     address: 'Save delivery address',
   },
   artist: {
-    quote: 'Send quote', decline: 'Decline', confirm_payment: 'The money arrived', receive: 'The piece is here',
+    quote: 'Send quote', decline: 'Decline', confirm_payment: 'The money arrived', reject_payment: 'Not received', receive: 'The piece is here',
     start: 'Start work', ship: 'Shipped back', deliver: 'Mark complete',
     accept: 'Accept quote', pay: 'I have paid', cancel: 'Cancel request', complete: 'I got it back', review: 'Rate this',
   },
 };
 
+/** The words on each button for an artwork, over the studio's own. */
+const WORK_ACTION_LABELS: Partial<Record<RequestAction, string>> = {
+  start: 'Start making it', ship: 'Mark dispatched', deliver: 'Mark delivered', accept: 'Accept & continue',
+  complete: 'I received it', not_received: 'Not received yet', review_customer: 'Rate the customer',
+  decline: 'Release it', cancel: 'Cancel order', address: 'Save delivery address',
+};
+
+/** The words on a request's buttons. */
+export function actionLabelsFor(request: Pick<ServiceRequest, 'kind'> & Partial<Pick<ServiceRequest, 'work'>>): Partial<Record<RequestAction, string>> {
+  return request.work ? { ...ACTION_LABELS[request.kind], ...WORK_ACTION_LABELS } : ACTION_LABELS[request.kind];
+}
+
 export interface RequestPayment {
   amountMinor: number;
   /** Paid out of store credit the store gave the customer: part of `amountMinor`. */
   creditMinor?: number;
+  /** Which spend of that credit this was, so taking it back leaves other payments alone. */
+  creditSpendId?: string;
   reference: string | null;
+  /** A screenshot of the transfer the customer attached, for the store to check against. */
+  screenshotUrl?: string | null;
   claimedAt: string;
   confirmedAt: string | null;
   confirmedBy: string | null;
@@ -679,12 +802,36 @@ export interface RequestBill {
   note: string;
   at: string;
   byName: string;
+  /** The custom quote the parcel was billed on, as its terms stood: shown on the bill. */
+  quote?: BillQuote | null;
+}
+
+export interface BillQuote {
+  number: string;
+  ratePerKgMinor: number;
+  minChargeKg: number;
+  volumetricDivisor: number | null;
+}
+
+/** The custom quote terms a parcel is billed on, or null for a listed route. */
+export function billQuote(request: Pick<ServiceRequest, 'quoteId' | 'rate' | 'subject'> & { quoteNumber?: string | null }): BillQuote | null {
+  if (!request.quoteId || !request.rate) return null;
+  // Parcels booked before the number was kept carry it in their subject: "… · quote QT-ABC12".
+  const number = request.quoteNumber ?? /quote (QT-[A-Z0-9]+)/.exec(request.subject?.label ?? '')?.[1] ?? 'Custom quote';
+  return {
+    number,
+    ratePerKgMinor: request.rate.ratePerKgMinor,
+    minChargeKg: request.rate.minChargeKg,
+    volumetricDivisor: request.rate.volumetric?.divisor ?? null,
+  };
 }
 
 export interface RequestReview {
   stars: number;
   text: string;
   at: string;
+  /** Photos of what came, uploaded with the review (compressed in the browser). */
+  photoUrls?: string[];
 }
 
 /**
@@ -726,10 +873,20 @@ export interface ServiceRequest {
   external?: boolean;
   /** Absent on requests from before pay-on-arrival: those are `quote`. */
   billing?: RequestBilling;
+  /**
+   * An artwork rather than a studio service: `piece` - a ready piece bought
+   * off the portfolio; `commission` - made to order, agreed in chat and sent
+   * as a payment link. Both are made and shipped by the studio, so nothing is
+   * sent in: they move like a forwarder's parcel from payment to the door.
+   */
+  work?: 'piece' | 'commission';
+  /** The portfolio piece it is, or is modelled on, as it was then. */
+  piece?: { id: string; title: string; url: string } | null;
   /** The custom quote it was booked on, if any. */
   quoteId?: string | null;
+  quoteNumber?: string | null;
   /** The rate it was booked at, kept so a later price change cannot move the bill. */
-  rate?: { ratePerKgMinor: number; minChargeKg: number; volumetric: VolumetricRule | null } | null;
+  rate?: { ratePerKgMinor: number; minChargeKg: number; volumetric: VolumetricRule | null; domesticPerKgMinor?: number } | null;
   /** Where the parcel goes, as it was when booked. */
   sendTo?: StoreWarehouse[];
   /** For paid cover on a pay-on-arrival request: paid before sending, or on the bill. */
@@ -737,6 +894,14 @@ export interface ServiceRequest {
   coverPayment?: RequestPayment | null;
   /** The customer's parcel on its way to the origin warehouse. */
   inbound?: { courier: string; awb: string; at: string } | null;
+  /** The forwarder's own lot this parcel was put in, if any. */
+  lotId?: string | null;
+  /** When that lot was marked arrived: what lets the parcel be marked received in India. */
+  lotArrivedAt?: string | null;
+  /** The store's rating of the customer, written after delivery. */
+  customerReview?: RequestReview | null;
+  /** The tracking number was already on another request at this store: kept, but flagged to both sides. */
+  awbRepeat?: { numbers: string[]; at: string } | null;
   /** Weighed at the destination: what is owed, and the photo of the scale. */
   bill?: RequestBill | null;
   /** Figmark's platform fee as agreed when the request was made. */
@@ -750,14 +915,25 @@ export interface ServiceRequest {
   assigneeId: string | null;
   assigneeName: string | null;
   payment: RequestPayment | null;
+  /** Part payments the store has confirmed, before the one that completes it. */
+  paidParts?: RequestPayment[];
+  /** A ready artwork is reserved until then; unpaid, it goes back on sale. */
+  holdUntil?: string | null;
   tracking: { courier: string; awb: string; at: string } | null;
+  /** The last time the customer was asked whether the dispatched parcel has reached them. */
+  receiptAskedAt?: string | null;
+  /** Each "Not received yet": the close waits NOT_RECEIVED_EXTRA_DAYS longer, up to NOT_RECEIVED_MAX times. */
+  notReceived?: { at: string; daysSinceDispatch: number }[];
+  closeExtraDays?: number;
+  /** When the forwarder said it was delivered: it closes nothing, only asks the customer. */
+  storeDeliveredAt?: string | null;
   review: RequestReview | null;
   history: RequestEvent[];
   createdAt: string;
   updatedAt: string;
 }
 
-type ActionInput = Pick<ServiceRequest, 'status' | 'payment' | 'review' | 'customerId' | 'billing' | 'coverDue' | 'coverPayment' | 'plan'>;
+type ActionInput = Pick<ServiceRequest, 'status' | 'payment' | 'review' | 'customerId' | 'billing' | 'coverDue' | 'coverPayment' | 'plan'> & Partial<Pick<ServiceRequest, 'lotId' | 'lotArrivedAt' | 'customerReview' | 'notReceived' | 'storeDeliveredAt' | 'work' | 'kind' | 'paidParts'>>;
 
 /** Paid cover the customer pays before sending the parcel, and has not yet. */
 export function coverOwedMinor(request: Pick<ServiceRequest, 'billing' | 'coverDue' | 'coverPayment' | 'plan'>): number {
@@ -767,20 +943,56 @@ export function coverOwedMinor(request: Pick<ServiceRequest, 'billing' | 'coverD
 
 /** The moves one side may make now. */
 export function requestActions(request: ActionInput, side: 'store' | 'customer'): RequestAction[] {
-  const table = request.billing === 'arrival' ? ARRIVAL_MOVES : REQUEST_MOVES;
+  const table = request.work ? MADE_MOVES : request.billing === 'arrival' ? ARRIVAL_MOVES : REQUEST_MOVES;
   return (Object.keys(table) as RequestAction[]).filter((action) => {
     const move = table[action]!;
     if (move.by !== side || !move.from.includes(request.status)) return false;
+    // Money has already moved: walking away now is a refund to agree, not a button.
+    if ((request.paidParts?.length ?? 0) > 0 && (action === 'cancel' || action === 'decline' || action === 'quote')) return false;
     const claimed = Boolean(request.payment && !request.payment.confirmedAt);
     if (action === 'pay') return !claimed;
-    if (action === 'confirm_payment') return claimed;
+    if (action === 'confirm_payment' || action === 'reject_payment') return claimed;
+    if (action === 'not_received') return (request.notReceived?.length ?? 0) < NOT_RECEIVED_MAX;
+    if (action === 'deliver' && (request.billing === 'arrival' || request.work)) return !request.storeDeliveredAt;
+    // A ready piece is already made: it goes straight from paid to dispatched.
+    if (action === 'start' && request.work === 'piece') return false;
+    // An unpaid artwork can be released, but not once the customer says they paid.
+    if (action === 'decline' && request.work) return !claimed;
+    if (action === 'address' && request.work) return true;
     if (action === 'review') return !request.review;
+    if (action === 'review_customer') return !request.customerReview;
+    // In a lot, a parcel is received in India once the lot has arrived; on its own, any time after it left.
+    // A parcel in a lot rides with it: the lot is what goes in transit.
+    if (action === 'start') return !request.lotId;
+    if (action === 'land') return !request.lotId || Boolean(request.lotArrivedAt);
     if (action === 'pay_cover') return coverOwedMinor(request) > 0;
-    if (action === 'confirm_cover') return Boolean(request.coverPayment && !request.coverPayment.confirmedAt);
+    if (action === 'confirm_cover' || action === 'reject_cover') return Boolean(request.coverPayment && !request.coverPayment.confirmedAt);
     if (action === 'bill') return !claimed;
     if (action === 'address') return !claimed;
     return true;
   });
+}
+
+/**
+ * Where a forwarder's parcel stands, in the words a packing desk sorts by.
+ * One tag each, so a parcel can be coloured, filtered and exported by it.
+ */
+export const PARCEL_TAGS = ['unreceived', 'unlotted', 'in_lot', 'transit', 'landed', 'to_pay', 'to_ship', 'out'] as const;
+export type ParcelTag = (typeof PARCEL_TAGS)[number];
+export const PARCEL_TAG_LABELS: Record<ParcelTag, string> = {
+  unreceived: 'Not yet received', unlotted: 'Received · not in a lot', in_lot: 'In a lot', transit: 'In transit',
+  landed: 'Newly arrived', to_pay: 'Awaiting payment', to_ship: 'Paid · to dispatch', out: 'Dispatched',
+};
+export function parcelTag(request: Pick<ServiceRequest, 'status' | 'lotId' | 'lotArrivedAt'>): ParcelTag {
+  switch (request.status) {
+    case 'booked': case 'sent_in': return 'unreceived';
+    case 'received': return request.lotId ? 'in_lot' : 'unlotted';
+    case 'in_progress': return request.lotArrivedAt ? 'landed' : request.lotId ? 'in_lot' : 'transit';
+    case 'arrived': return 'landed';
+    case 'billed': return 'to_pay';
+    case 'paid': return 'to_ship';
+    default: return 'out';
+  }
 }
 
 /**
@@ -792,6 +1004,18 @@ export function requestDueMinor(request: Pick<ServiceRequest, 'quoteMinor' | 'es
   if (request.billing === 'arrival') return request.bill?.totalMinor ?? request.estimateMinor;
   return (request.quoteMinor ?? request.estimateMinor) + (request.quoteMinor === null ? 0 : (request.plan?.premiumMinor ?? 0));
 }
+
+/** What the store has confirmed so far, before the payment that completes it. */
+export const requestPartsMinor = (request: Pick<ServiceRequest, 'paidParts'>): number =>
+  (request.paidParts ?? []).reduce((sum, part) => sum + part.amountMinor, 0);
+
+/** What is still to pay: the price less the parts already confirmed. */
+export const requestLeftMinor = (request: Parameters<typeof requestDueMinor>[0] & Pick<ServiceRequest, 'paidParts'>): number =>
+  Math.max(0, requestDueMinor(request) - requestPartsMinor(request));
+
+/** The least one part payment may be: a fifth of the price, or whatever is left. */
+export const smallestPartMinor = (request: Parameters<typeof requestLeftMinor>[0]): number =>
+  Math.min(requestLeftMinor(request), Math.ceil(requestDueMinor(request) / 5));
 
 /**
  * The bill for a parcel weighed at the destination: the booked rate on the
@@ -838,8 +1062,8 @@ export function deliveryOf(request: Pick<ServiceRequest, 'fields' | 'answers'>):
  * Whether paying needs a delivery address first: a forwarder's parcel billed
  * on arrival goes out for delivery once paid, so it must know where to.
  */
-export function needsDelivery(request: Pick<ServiceRequest, 'kind' | 'billing' | 'fields' | 'answers'>): boolean {
-  return request.kind === 'forwarder' && request.billing === 'arrival' && !deliveryOf(request);
+export function needsDelivery(request: Pick<ServiceRequest, 'kind' | 'billing' | 'fields' | 'answers'> & Partial<Pick<ServiceRequest, 'work'>>): boolean {
+  return shipsHome(request) && !deliveryOf(request);
 }
 
 /**
@@ -847,7 +1071,8 @@ export function needsDelivery(request: Pick<ServiceRequest, 'kind' | 'billing' |
  * store's own form has no delivery field yet, so it gains one.
  */
 export function withDelivery<T extends Pick<ServiceRequest, 'kind' | 'fields' | 'answers'>>(request: T, raw: unknown): { ok: true; fields: ServiceFormField[]; answers: Answers } | { ok: false } {
-  const base = defaultForm(request.kind).find((row) => row.key === 'delivery');
+  // A studio's form has no delivery field of its own: an artwork shipped home takes the forwarder's.
+  const base = defaultForm(request.kind).find((row) => row.key === 'delivery') ?? defaultForm('forwarder').find((row) => row.key === 'delivery');
   const existing = request.fields.find((row) => row.key === 'delivery');
   const fieldDef = existing ?? base;
   if (!fieldDef) return { ok: false };
@@ -989,7 +1214,16 @@ export interface CustomQuote {
   customerHandle: string | null;
   route: { laneId: string | null; originCountry: string; destinationCountry: string; mode: FreightLane['mode'] };
   ask: { what: string; weightKg: number | null; battery: BatteryContent; notes: string };
-  status: 'asked' | 'quoted' | 'declined';
+  /**
+   * `asked` - waiting for the forwarder's price. `quoted` - priced, waiting on
+   * the customer. `accepted` - the customer took it: they can send parcels on
+   * it until it expires. `rejected` - the customer turned it down (the team can
+   * price it again). `declined` - the team cannot price it.
+   */
+  status: 'asked' | 'quoted' | 'accepted' | 'rejected' | 'declined';
+  /** `chat` - the forwarder sent it unasked, in a chat. Older quotes were all asked for. */
+  origin?: 'ask' | 'chat';
+  acceptedAt?: string | null;
   offer: QuoteOffer | null;
   /** Unanswered asks expire too, `QUOTE_MAX_DAYS` after they were sent. */
   expiresAt: string;
@@ -1003,6 +1237,8 @@ export interface CustomQuote {
 export interface QuoteOffer {
   ratePerKgMinor: number;
   minChargeKg: number;
+  /** Bill on volumetric weight too, by this rule. Null: the route's rule, or actual weight only. */
+  volumetric?: VolumetricRule | null;
   transitDaysMin: number;
   transitDaysMax: number;
   batteries: BatteryRule;
@@ -1017,9 +1253,31 @@ export function quoteIsExpired(quote: Pick<CustomQuote, 'expiresAt'>, now = Date
   return Date.parse(quote.expiresAt) <= now;
 }
 
-/** Whether a customer can book a parcel on it now. */
+/** Whether a customer can book a parcel on it now: only once they accepted it. */
 export function quoteIsUsable(quote: Pick<CustomQuote, 'status' | 'expiresAt' | 'offer'>, now = Date.now()): boolean {
+  return quote.status === 'accepted' && Boolean(quote.offer) && !quoteIsExpired(quote, now);
+}
+
+/** Whether the customer can still accept or reject it. */
+export function quoteIsOpen(quote: Pick<CustomQuote, 'status' | 'expiresAt' | 'offer'>, now = Date.now()): boolean {
   return quote.status === 'quoted' && Boolean(quote.offer) && !quoteIsExpired(quote, now);
+}
+
+export const QUOTE_STATUS_LABELS: Record<CustomQuote['status'], string> = {
+  asked: 'Waiting for a price',
+  quoted: 'Waiting for the customer',
+  accepted: 'Accepted — ready to ship',
+  rejected: 'Rejected by the customer',
+  declined: 'Declined',
+};
+
+/** "₹450/kg · min 5 kg · volumetric ÷5000" - a quote's terms in a line. */
+export function quoteTerms(offer: Pick<QuoteOffer, 'ratePerKgMinor' | 'minChargeKg' | 'volumetric'>, money: (minor: number) => string): string {
+  return [
+    `${money(offer.ratePerKgMinor)}/kg`,
+    offer.minChargeKg ? `min ${offer.minChargeKg} kg` : '',
+    offer.volumetric ? `volumetric ÷${offer.volumetric.divisor}` : 'actual weight',
+  ].filter(Boolean).join(' · ');
 }
 
 /** The latest expiry a forwarder may set, from now. */
@@ -1031,7 +1289,138 @@ export function quoteNumber(): string {
   return requestNumber('forwarder').replace(/^FR-/, 'QT-');
 }
 
-export type ServiceWorkDoc = ServiceRequest | ChannelMessage | StoreFollow | CustomQuote;
+/**
+ * A forwarder's own lot: active parcels it chose to fly together.
+ *
+ * Which parcels are in it is read from each request's `lotId`, so a parcel is
+ * in at most one lot. It is active until marked completed, or until every
+ * parcel in it is finished.
+ */
+export interface ParcelLot {
+  id: string;
+  type: 'parcel_lot';
+  /** Partition key: `forwarder:ownerId`. */
+  storeId: string;
+  ownerId: string;
+  number: string;
+  name: string;
+  /** Set by hand; a lot whose parcels are all finished counts as completed without it. */
+  completedAt: string | null;
+  /** Marked arrived in India: its parcels can now be received and weighed. */
+  arrivedAt?: string | null;
+  /** Where the lot is now. Absent on a lot made before tracking: `packing`. */
+  stage?: LotStage;
+  /** The words for a `custom` stage. */
+  stageText?: string;
+  /** The airline or courier carrying the whole lot. */
+  tracking?: { courier: string; awb: string } | null;
+  /** Every move, newest last, so a customer can follow along. */
+  updates?: LotUpdate[];
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** A parcel dispatched to the customer counts as delivered this many days on, if nobody has said otherwise. */
+export const PARCEL_AUTO_DELIVER_DAYS = 10;
+/** From this many days after dispatch the customer is asked, once a day, whether it has reached them. */
+export const PARCEL_REMIND_AFTER_DAYS = CONFIRM_PROMPT_AFTER_DAYS;
+
+/** When a dispatched parcel closes as delivered by itself, or null when it is not counting down. */
+export function parcelClosesAt(request: Pick<ServiceRequest, 'status' | 'tracking' | 'closeExtraDays'>): string | null {
+  if (request.status !== 'shipped' || !request.tracking) return null;
+  return new Date(Date.parse(request.tracking.at) + (PARCEL_AUTO_DELIVER_DAYS + (request.closeExtraDays ?? 0)) * 86_400_000).toISOString();
+}
+
+export const LOT_STAGES = ['packing', 'in_transit', 'customs', 'arrived', 'custom'] as const;
+export type LotStage = (typeof LOT_STAGES)[number];
+export const LOT_STAGE_LABELS: Record<LotStage, string> = {
+  packing: 'Packing', in_transit: 'In transit', customs: 'Customs clearance', arrived: 'Arrived', custom: 'Update',
+};
+export interface LotUpdate { at: string; stage: LotStage; text: string }
+
+/** The words for where a lot is: the stage, or the forwarder's own text. */
+export function lotStageLabel(lot: Pick<ParcelLot, 'stage' | 'stageText'>): string {
+  const stage = lot.stage ?? 'packing';
+  return stage === 'custom' ? (lot.stageText || LOT_STAGE_LABELS.custom) : LOT_STAGE_LABELS[stage];
+}
+
+export function parcelLotNumber(): string {
+  return requestNumber('forwarder').replace(/^FR-/, 'LT-');
+}
+
+/** One parcel as a lot lists it. */
+export interface LotParcel {
+  id: string;
+  customerName: string;
+  awb: string;
+  status: RequestStatus;
+  open: boolean;
+  /** What the bill came to once sent. */
+  billMinor: number | null;
+  /** The scale's weight once the parcel has been weighed and billed. */
+  weightKg: number | null;
+}
+
+/** What a customer sees of the lot their parcel is in. */
+export interface LotTrack {
+  name: string;
+  stage: LotStage;
+  label: string;
+  tracking: { courier: string; awb: string } | null;
+  updates: LotUpdate[];
+}
+
+export interface ParcelLotView {
+  lot: ParcelLot;
+  completed: boolean;
+  parcels: LotParcel[];
+  /** What the scale showed, summed over the parcels weighed so far. */
+  weightKg: number;
+  /** How many parcels have been weighed. */
+  weighed: number;
+  /** What the weighed parcels have been billed, in all. */
+  billedMinor: number;
+}
+
+export type ServiceWorkDoc = ServiceRequest | ChannelMessage | StoreFollow | CustomQuote | ParcelLot;
 
 export const CHANNEL_MAX_CHARS = 1000;
 export const followId = (userId: string) => `follow:${userId}`;
+
+/* ── An artist's portfolio, as a shop window ─────────────────────────── */
+
+/**
+ * Where a portfolio piece stands for a buyer: on sale, held for someone who
+ * is paying, gone, made to order, or only there to show the work.
+ */
+/** How long a ready artwork is kept for a buyer who has not paid. */
+export const PIECE_HOLD_HOURS = 24;
+
+export type PieceState = 'ready' | 'reserved' | 'sold' | 'on_request' | 'unavailable';
+
+export function pieceState(piece: Pick<PortfolioPiece, 'availability' | 'priceMinor' | 'heldFor' | 'soldAt'>): PieceState {
+  if (piece.soldAt) return 'sold';
+  if (piece.availability === 'ready') return piece.heldFor ? 'reserved' : (piece.priceMinor ?? 0) > 0 ? 'ready' : 'unavailable';
+  if (piece.availability === 'on_request') return 'on_request';
+  return 'unavailable';
+}
+
+/** A piece as the public page shows it: never who it is held for. */
+export type PublicPiece = Omit<PortfolioPiece, 'heldFor'> & { state: PieceState };
+
+export function publicPiece(piece: PortfolioPiece): PublicPiece {
+  const { heldFor: _held, ...rest } = piece;
+  return { ...rest, title: piece.title || piece.caption, state: pieceState(piece) };
+}
+
+/** The three shelves of a studio's page, in the order they are shown. */
+export const PIECE_SHELVES = [
+  { id: 'ready', title: 'Ready to own', line: 'Finished pieces, yours today. Pay, and it is packed and tracked to your door.', states: ['ready', 'reserved'] },
+  { id: 'on_request', title: 'Made to order', line: 'Ask for one like it — the artist makes yours and sends a payment link in chat.', states: ['on_request'] },
+  { id: 'unavailable', title: 'From the collection', line: 'Past work, sold or kept. Love one? Commission something in its spirit.', states: ['sold', 'unavailable'] },
+] as const satisfies readonly { id: string; title: string; line: string; states: readonly PieceState[] }[];
+
+export const PIECE_STATE_LABELS: Record<PieceState, string> = {
+  ready: 'Ready', reserved: 'Reserved', sold: 'Sold', on_request: 'On request', unavailable: 'Not available',
+};

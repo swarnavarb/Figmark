@@ -41,19 +41,16 @@
   transition: background-color 700ms var(--ease), color 700ms var(--ease);
 }
 .authtour__dots { display: flex; align-items: center; gap: 2px; }
-.authtour__dot {
-  position: relative; overflow: hidden;
-  width: 7px; height: 7px; margin: 8px 3px; padding: 0; border: 0; border-radius: var(--r-pill);
+/* The button is a finger's width; the dot is drawn inside it. */
+.authtour__dot { position: relative; width: 24px; height: 24px; padding: 0; border: 0; background: none; cursor: pointer; }
+.authtour__dot::before {
+  content: ''; position: absolute; top: 9px; left: 9px; width: 7px; height: 7px; border-radius: var(--r-pill);
   background: color-mix(in srgb, var(--text) 30%, transparent);
-  cursor: pointer;
-  transition: width var(--dur-2) var(--ease), background-color var(--dur-2) var(--ease);
 }
-/* A bigger hit area than the dot it draws. */
-.authtour__dot::before { content: ''; position: absolute; inset: -8px -4px; }
-.authtour__dot.is-on { width: 24px; background: color-mix(in srgb, var(--tone) 45%, transparent); }
-.authtour__dot.is-on:not(:has(.authtour__fill)) { background: var(--tone); }
+.authtour__dot.is-on::before { left: 0; width: 24px; background: color-mix(in srgb, var(--tone) 45%, transparent); }
+.authtour__dot.is-on:not(:has(.authtour__fill))::before { background: var(--tone); }
 .authtour__fill {
-  position: absolute; inset: 0; transform-origin: left center;
+  position: absolute; top: 9px; left: 0; right: 0; height: 7px; border-radius: var(--r-pill); transform-origin: left center;
   background: var(--tone);
   animation: authtour-fill linear both;
 }

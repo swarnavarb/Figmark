@@ -32,7 +32,7 @@ export interface SessionPayload {
   /**
    * Issued-at in milliseconds. `iat` is whole seconds, too coarse to tell a
    * token from just before "sign out everywhere" from one signed in just
-   * after it in the same second. Absent on older tokens.
+   * after it in the same second.
    */
   iam?: number;
   /**
@@ -124,12 +124,6 @@ export function inspectSessionToken(token: string, secret: string): TokenInspect
   }
   if (payload.exp <= Math.floor(Date.now() / 1000)) return { ok: false, failure: 'expired' };
   return { ok: true, payload };
-}
-
-/** Returns the payload when the signature is valid and unexpired, else null. */
-export function verifySessionToken(token: string, secret: string): SessionPayload | null {
-  const result = inspectSessionToken(token, secret);
-  return result.ok ? result.payload : null;
 }
 
 export const SESSION_COOKIE_NAME = 'figmark_session';

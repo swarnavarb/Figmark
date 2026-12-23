@@ -1,3 +1,5 @@
+import { takePieces } from '../../../shared/pieces.js';
+import { blockedByHold, pruneHolds } from '../../../shared/stock-holds.js';
 import { StaleWriteError } from './concurrency.js';
 import { isPersonFollow, personFollowId } from '../../../shared/storefront.js';
 import type { CustomQuote, ServiceRequest, ServiceWorkDoc } from '../../../shared/service-work.js';
@@ -10,13 +12,14 @@ import { randomUUID } from 'node:crypto';
 import type { BackendKind, DemoAccount } from '../../../shared/contracts.js';
 import type {
   ClientDevice,
-  Dispute, Follow, Forum, Like, Listing, ListingComment, Lot, Message, Order, Pledge, Post, Notification, PowerSale, Review, SiteContent, StoreReview, User, Want, WantOffer, WantSeeker,
+  Dispute, Follow, Forum, WaitlistEntry, Like, Listing, ListingComment, Lot, Message, Order, Post, Notification, PowerSale, Review, SiteContent, StoreReview, User, Want, WantOffer, WantSeeker,
 } from '../../../shared/models.js';
 import { handleKey } from '../../../shared/handles.js';
 import { STORE_KINDS, storeOf, type StoreKind } from '../../../shared/service-stores.js';
 import { matchesKind, matchesSearch, newestOrder, popularity } from '../../../shared/catalog.js';
+import { settleDeal } from '../../../shared/deals.js';
 import type { BackendStatus, CatalogQuery, OrderFigures, PostPageOptions, Repository, SellerCardSource } from './repository.js';
-import { BUMP_COOLDOWN_MS, ORDER_FIGURE_FIELDS, feedOrder, inPage, sessionDigest } from './repository.js';
+import { BUMP_COOLDOWN_MS, ORDER_FIGURE_FIELDS, type OrderPlaceFacts, feedOrder, inPage, sessionDigest } from './repository.js';
 import { photoNamesIn } from '../storage/unused.js';
 import { VIEW_LOG_DAYS, dayKey, type ViewSource } from '../../../shared/seller-data.js';
 
@@ -38,7 +41,7 @@ export interface Fixtures {
   disputes: Dispute[];
   wants: Want[];
   wantOffers: WantOffer[];
-  pledges: Pledge[];
+  waitlist: WaitlistEntry[];
   /** The accounts the sign-in page offers, with their published password. */
   demoAccounts: DemoAccount[];
 }
@@ -74,14 +77,14 @@ export class MemoryRepository implements Repository {
   private readonly wants = new Map<string, Want>();
   private readonly wantOffers = new Map<string, WantOffer>();
   private readonly wantSeekers = new Map<string, WantSeeker>();
-  private readonly pledges = new Map<string, Pledge>();
+  private readonly waitlist = new Map<string, WaitlistEntry>();
   private readonly powerSales = new Map<string, PowerSale>();
   private readonly notifications = new Map<string, Notification>();
   /** When each person's notices were last written, in whole seconds, as Cosmos keeps `_ts`. */
   private readonly notificationWrites = new Map<string, number>();
   private readonly disputes = new Map<string, Dispute>();
   /** `@username` -> who holds it. Mirrors the reservations in `identifiers`. */
-  private readonly handles = new Map<string, { userId: string; isStore: boolean }>();
+  private readonly handles = new Map<string, { userId: string; isStore: boolean; service?: StoreKind }>();
   private readonly revokedSessions = new Map<string, number>();
 
   /**
@@ -109,7 +112,7 @@ export class MemoryRepository implements Repository {
     for (const record of set.disputes) this.disputes.set(record.id, record);
     for (const record of set.wants) this.wants.set(record.id, record);
     for (const record of set.wantOffers) this.wantOffers.set(record.id, record);
-    for (const record of set.pledges) this.pledges.set(record.id, record);
+    for (const record of set.waitlist) this.waitlist.set(record.id, record);
   }
 
   private indexUser(user: User): void {
@@ -120,6 +123,10 @@ export class MemoryRepository implements Repository {
     if (user.username) this.handles.set(handleKey(user.username), { userId: user.id, isStore: false });
     if (user.sellerProfile?.username) {
       this.handles.set(handleKey(user.sellerProfile.username), { userId: user.id, isStore: true });
+    }
+    for (const kind of STORE_KINDS) {
+      const handle = storeOf(user, kind)?.handle;
+      if (handle) this.handles.set(handleKey(handle), { userId: user.id, isStore: true, service: kind });
     }
   }
 
@@ -244,6 +251,13 @@ export class MemoryRepository implements Repository {
     return draft;
   }
 
+  async listListingDraftsCreatedBefore(beforeIso: string, limit: number): Promise<ListingDraft[]> {
+    return [...this.listingDrafts.values()]
+      .filter((draft) => draft.createdAt < beforeIso)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .slice(0, limit);
+  }
+
   async deleteListingDraft(sellerId: string, draftId: string): Promise<boolean> {
     const draft = this.listingDrafts.get(draftId);
     if (!draft || draft.sellerId !== sellerId) return false;
@@ -351,8 +365,9 @@ export class MemoryRepository implements Repository {
     // item is buyable from the channel post that dropped it, and nowhere else,
     // until its members' window closes. The operations console is the one
     // caller that has to see them, because it deletes what an account made.
-    let items = [...this.listings.values()].filter(
-      (l) => query.includeHidden || (l.status === 'active' && !l.unlisted && !l.feeHold),
+    let items = [...this.listings.values()].map((l) => this.settled(l)).filter(
+      (l) => query.includeHidden
+        || ((l.status === 'active' || (query.withEnded === true && l.status === 'sold_out')) && !l.unlisted && !l.feeHold),
     );
 
     if (query.sellerId) items = items.filter((l) => l.sellerId === query.sellerId);
@@ -399,13 +414,22 @@ export class MemoryRepository implements Repository {
         items.sort(newestOrder);
     }
 
-    return query.limit ? items.slice(0, query.limit) : items;
+    // The open catalog has a page size, as in Cosmos; a shop's whole book does not.
+    const limit = query.limit ?? (query.includeHidden ? items.length : 100);
+    return items.slice(0, limit);
   }
 
   async getListing(id: string): Promise<Listing | null> {
     const listing = this.listings.get(id);
     if (!listing) return null;
-    return listing;
+    return this.settled(listing);
+  }
+
+  /** A listing at the price that applies now: a deal that has ended is at its full price, and kept so. */
+  private settled(listing: Listing): Listing {
+    const now = settleDeal(listing);
+    if (now !== listing) this.listings.set(listing.id, now);
+    return now;
   }
 
   async createListing(listing: Listing): Promise<Listing> {
@@ -465,6 +489,20 @@ export class MemoryRepository implements Repository {
   async takeStock(order: Order): Promise<boolean> {
     const listing = this.listings.get(order.listingId);
     if (!listing) return false;
+    // Somebody else paying the seller for it right now keeps it until their hold lapses.
+    if (blockedByHold(listing, order)) return false;
+    // This order's own hold, if it had one, is spent by taking the stock.
+    listing.stockHolds = pruneHolds(listing, order.id).stockHolds;
+    // Pieces from one photo: every one ticked, or none of them.
+    if (order.pieces?.length) {
+      const next = takePieces(listing, order, new Date().toISOString());
+      if (!next) return false;
+      Object.assign(listing, next, {
+        soldCount: (listing.soldCount ?? 0) + order.pieces.length,
+        updatedAt: new Date().toISOString(),
+      });
+      return true;
+    }
     if (listing.quantityMode !== 'multiple' && listing.quantityAvailable < order.quantity) return false;
     // A "multiple" item has no count to run down, so it never sells out.
     if (listing.quantityMode !== 'multiple') {
@@ -476,7 +514,7 @@ export class MemoryRepository implements Repository {
       // order rather than being counted at read time.
       if (listing.preOrder) listing.preOrder.filledCount += order.quantity;
       // A booking holds the stock but is not a sale until the seller says yes.
-      if (!order.bookingOnly) listing.soldCount = (listing.soldCount ?? 0) + order.quantity;
+      listing.soldCount = (listing.soldCount ?? 0) + order.quantity;
     }
     return true;
   }
@@ -517,7 +555,7 @@ export class MemoryRepository implements Repository {
   }
 
   async listListingsInLot(lotId: string): Promise<Listing[]> {
-    return [...this.listings.values()].filter((listing) => listing.lotId === lotId);
+    return [...this.listings.values()].filter((listing) => listing.lotId === lotId).map((l) => this.settled(l));
   }
 
   async assignListingsToLot(
@@ -629,19 +667,19 @@ export class MemoryRepository implements Repository {
     return user;
   }
 
-  async getByHandle(username: string): Promise<{ user: User; isStore: boolean } | null> {
+  async getByHandle(username: string): Promise<{ user: User; isStore: boolean; service?: StoreKind } | null> {
     const entry = this.handles.get(handleKey(username));
     if (!entry) return null;
     const user = this.users.get(entry.userId);
-    return user ? { user, isStore: entry.isStore } : null;
+    return user ? { user, isStore: entry.isStore, ...(entry.service ? { service: entry.service } : {}) } : null;
   }
 
-  async reserveHandle(username: string, userId: string, isStore: boolean): Promise<boolean> {
+  async reserveHandle(username: string, userId: string, isStore: boolean, service?: StoreKind): Promise<boolean> {
     const key = handleKey(username);
     const existing = this.handles.get(key);
     // Re-claiming your own handle is not a clash; somebody else's is.
-    if (existing && !(existing.userId === userId && existing.isStore === isStore)) return false;
-    this.handles.set(key, { userId, isStore });
+    if (existing && !(existing.userId === userId && existing.isStore === isStore && existing.service === service)) return false;
+    this.handles.set(key, { userId, isStore, ...(service ? { service } : {}) });
     return true;
   }
 
@@ -679,10 +717,10 @@ export class MemoryRepository implements Repository {
       .slice(-limit);
   }
 
-  async listMessagesForHandles(handles: readonly string[], limit = 300): Promise<Message[]> {
+  async listMessagesForHandles(handles: readonly string[], limit = 300, before = '~'): Promise<Message[]> {
     const mine = new Set(handles.map((handle) => handle.toLowerCase()));
     return [...this.messages.values()]
-      .filter((message) => mine.has(message.from.handle) || mine.has(message.to.handle))
+      .filter((message) => (mine.has(message.from.handle) || mine.has(message.to.handle)) && message.createdAt <= before)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .slice(0, limit);
   }
@@ -761,11 +799,33 @@ export class MemoryRepository implements Repository {
     this.wantSeekers.delete(id);
   }
 
+  async listWantsEndedBefore(beforeIso: string, limit: number): Promise<Want[]> {
+    return [...this.wants.values()]
+      .filter((want) => want.expiresAt <= beforeIso)
+      .sort((a, b) => a.expiresAt.localeCompare(b.expiresAt))
+      .slice(0, limit);
+  }
+
+  async deleteWant(id: string): Promise<void> {
+    this.wants.delete(id);
+  }
+
+  async deleteWantOffer(id: string): Promise<void> {
+    this.wantOffers.delete(id);
+  }
+
   async listPreOrdersDue(nowIso: string, limit: number): Promise<Listing[]> {
     return [...this.listings.values()].filter(({ preOrder: pre }) => pre && !pre.closedAt && (
       (pre.cutoffAt <= nowIso && !pre.filledAt && !pre.proceededShortAt && !pre.decisionDueAt)
       || (Boolean(pre.decisionDueAt) && pre.decisionDueAt! <= nowIso)
+      || (Boolean(pre.offerCheckAt) && pre.offerCheckAt! <= nowIso)
     )).slice(0, limit);
+  }
+
+  async listListingsWithLapsedHolds(nowIso: string, limit: number): Promise<Listing[]> {
+    return [...this.listings.values()]
+      .filter((listing) => (listing.stockHolds ?? []).some((hold) => hold.until <= nowIso && !hold.toldAt))
+      .slice(0, limit);
   }
 
   private readonly serviceWork = new Map<string, ServiceWorkDoc>();
@@ -785,8 +845,23 @@ export class MemoryRepository implements Repository {
   }
 
   async saveServiceWork<T extends ServiceWorkDoc>(doc: T): Promise<T> {
-    this.serviceWork.set(this.serviceKey(doc.storeId, doc.id), structuredClone(doc));
+    // As in Cosmos: written only if nobody else wrote it since it was read.
+    const key = this.serviceKey(doc.storeId, doc.id);
+    const versioned = doc as T & { _etag?: string };
+    if (versioned._etag && (this.serviceWork.get(key) as { _etag?: string } | undefined)?._etag !== versioned._etag) throw new StaleWriteError();
+    versioned._etag = `w${this.serviceWrites += 1}`;
+    this.serviceWork.set(key, structuredClone(doc));
     return doc;
+  }
+  private serviceWrites = 0;
+
+  async listLapsedPieceHolds(nowIso: string, madeBeforeIso: string, limit: number): Promise<ServiceRequest[]> {
+    return [...this.serviceWork.values()]
+      .filter((doc): doc is ServiceRequest => doc.type === 'request' && doc.work === 'piece' && doc.status === 'accepted' && !doc.payment
+        && (doc.holdUntil ? doc.holdUntil <= nowIso : doc.createdAt <= madeBeforeIso))
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .slice(0, limit)
+      .map((doc) => structuredClone(doc));
   }
 
   async deleteServiceWork(storeId: string, id: string): Promise<void> {
@@ -822,6 +897,14 @@ export class MemoryRepository implements Repository {
       .map((doc) => structuredClone(doc));
   }
 
+  async listShippedServiceRequests(beforeIso: string, limit: number, fromIso = ''): Promise<ServiceRequest[]> {
+    return [...this.serviceWork.values()]
+      .filter((doc): doc is ServiceRequest => doc.type === 'request' && doc.status === 'shipped' && Boolean(doc.tracking) && doc.tracking!.at <= beforeIso && doc.tracking!.at >= fromIso)
+      .sort((a, b) => a.tracking!.at.localeCompare(b.tracking!.at))
+      .slice(0, limit)
+      .map((doc) => structuredClone(doc));
+  }
+
   async listServiceStoresFollowedBy(userId: string): Promise<string[]> {
     return [...this.serviceWork.values()]
       .filter((doc) => doc.type === 'follow' && (doc as { userId?: string }).userId === userId)
@@ -832,25 +915,25 @@ export class MemoryRepository implements Repository {
     return [...this.serviceWork.values()].filter((doc) => doc.storeId === storeId && doc.type === 'follow').length;
   }
 
-  async listPledges(listingId: string): Promise<Pledge[]> {
-    return [...this.pledges.values()]
-      .filter((pledge) => pledge.listingId === listingId)
+  async listWaitlist(listingId: string): Promise<WaitlistEntry[]> {
+    return [...this.waitlist.values()]
+      .filter((entry) => entry.listingId === listingId)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
 
-  async savePledge(pledge: Pledge): Promise<Pledge> {
-    this.pledges.set(pledge.id, pledge);
-    return pledge;
+  async saveWaitlistEntry(entry: WaitlistEntry): Promise<WaitlistEntry> {
+    this.waitlist.set(entry.id, entry);
+    return entry;
   }
 
-  async deletePledge(id: string): Promise<void> {
-    this.pledges.delete(id);
+  async deleteWaitlistEntry(id: string): Promise<void> {
+    this.waitlist.delete(id);
   }
 
-  async listPledgedListingIds(userId: string): Promise<string[]> {
-    return [...this.pledges.values()]
-      .filter((pledge) => pledge.userId === userId)
-      .map((pledge) => pledge.listingId);
+  async listWaitlistListingIds(userId: string): Promise<string[]> {
+    return [...this.waitlist.values()]
+      .filter((entry) => entry.userId === userId)
+      .map((entry) => entry.listingId);
   }
 
   async updateListing(listing: Listing): Promise<Listing> {
@@ -860,8 +943,9 @@ export class MemoryRepository implements Repository {
   }
 
   async changeListing(id: string, sellerId: string, change: (listing: Listing) => Listing | null): Promise<Listing | null> {
-    const current = this.listings.get(id);
-    if (!current || current.sellerId !== sellerId) return null;
+    const stored = this.listings.get(id);
+    if (!stored || stored.sellerId !== sellerId) return null;
+    const current = this.settled(stored);
     const next = change(structuredClone(current));
     if (!next) return null;
     this.listings.set(id, next);
@@ -1119,7 +1203,7 @@ export class MemoryRepository implements Repository {
 
   async deleteListing(_sellerId: string, id: string): Promise<void> {
     this.listings.delete(id);
-    for (const map of [this.comments, this.pledges, this.likes] as Map<string, { listingId: string }>[]) {
+    for (const map of [this.comments, this.waitlist, this.likes] as Map<string, { listingId: string }>[]) {
       for (const [key, row] of map) if (row.listingId === id) map.delete(key);
     }
   }
@@ -1178,6 +1262,12 @@ export class MemoryRepository implements Repository {
     });
   }
 
+  async listOrderPlaces(sellerId: string | null, sinceIso: string): Promise<OrderPlaceFacts[]> {
+    return [...this.orders.values()]
+      .filter((order) => (sellerId === null || order.sellerId === sellerId) && (order.placedAt ?? null) !== null && order.placedAt! >= sinceIso)
+      .map(({ id, sellerId: shop, status, quantity, unitPriceMinor, placedAt, shipTo }) => ({ id, sellerId: shop, status, quantity, unitPriceMinor, placedAt, shipTo: shipTo ?? null }));
+  }
+
   async listSellerOrdersIn(lotId: string, sellerId: string): Promise<Order[]> {
     return [...this.orders.values()].filter((order) =>
       order.lotId === lotId && order.sellerId === sellerId && isPlaced(order));
@@ -1191,6 +1281,11 @@ export class MemoryRepository implements Repository {
 
   async listOrdersForSeller(sellerId: string): Promise<Order[]> {
     return [...this.orders.values()].filter((order) => order.sellerId === sellerId && isPlaced(order));
+  }
+
+  async listOrdersAwaitingBuyerWord(): Promise<Order[]> {
+    return [...this.orders.values()].filter((order) => isPlaced(order) && (order.status === 'shipped' || order.status === 'delivered') && !order.receivedAt
+      && (order.hold.state === 'held' || (order.hold.state === 'none' && !order.trustCountedAt)));
   }
 
   async listPosts(channelId: string, limit = 50): Promise<Post[]> {

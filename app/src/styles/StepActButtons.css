@@ -1,0 +1,35 @@
+/* The step buttons' own rules: only components/StepActs.tsx draws these, so they load with it. */
+.stepact__who.is-supplier { background: var(--aqua-soft); color: var(--aqua); }
+.stepact__who.is-handler { background: var(--lime-soft); color: var(--lime); }
+.stepact__who.is-forwarder { background: var(--blue-soft); color: var(--blue-text); }
+.stepact__wait { font-size: var(--t-xs); color: var(--text-dim); }
+.stepact__who { font-size: var(--t-2xs); padding: 2px var(--s2); border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-dim); }
+
+/* Move lot on an order's timeline: the order card's lot button (SerialButtons),
+   a size smaller to sit on a rung. */
+.lotmove {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 30px; padding: 3px 12px 3px 4px; border: 0; border-radius: var(--r-md); cursor: pointer;
+  font: inherit; font-size: var(--t-2xs); font-weight: var(--w-semi); line-height: 1.2;
+  background: linear-gradient(135deg, #0891B2, var(--aqua)); color: #032027;
+  box-shadow: 0 6px 16px -8px rgba(6, 214, 231, 0.85);
+  animation: serial-next-lot 2.4s var(--ease) infinite;
+  transition: transform var(--dur-1) var(--ease);
+}
+.lotmove:active { transform: scale(0.96); }
+.lotmove__n {
+  flex: none; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%;
+  font-family: var(--mono); font-size: var(--t-2xs); font-weight: var(--w-bold);
+  background: rgba(255, 255, 255, 0.22); color: #fff;
+}
+@media (prefers-reduced-motion: reduce) { .lotmove { animation: none; } }
+
+/* Pack or dispatch with the customer's other orders in the lot: one or several, in one box. */
+.boxpick { display: grid; gap: 4px; margin: 0; padding: var(--s2) var(--s3); border: 0; border-radius: var(--r-md); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--violet-line); }
+.boxpick__head { padding: 0; font-size: var(--t-sm); font-weight: var(--w-bold); color: var(--text); }
+.boxpick__hint { font-size: var(--t-xs); color: var(--text-dim); }
+.boxpick__row { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: center; column-gap: var(--s2); min-height: 40px; padding: 4px 0; cursor: pointer; }
+.boxpick__row input { width: 18px; height: 18px; accent-color: var(--accent); }
+.boxpick__row.is-locked { cursor: default; }
+.boxpick__name { min-width: 0; font-size: var(--t-sm); font-weight: var(--w-semi); color: var(--text); overflow-wrap: anywhere; }
+.boxpick__meta { grid-column: 2; font-size: var(--t-xs); color: var(--text-dim); }

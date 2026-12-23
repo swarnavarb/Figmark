@@ -14,11 +14,11 @@ export function ShareTracking({ orderId, itemName, seller }: { orderId: string; 
   const [said, setSaid] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function link(): Promise<string | null> {
-    if (url) return url;
+  async function link(fresh = false): Promise<string | null> {
+    if (url && !fresh) return url;
     setBusy(true);
     try {
-      const { path } = await api.trackLink(orderId);
+      const { path } = await api.trackLink(orderId, fresh);
       const full = `${window.location.origin}${path}`;
       setUrl(full);
       return full;
@@ -72,6 +72,12 @@ export function ShareTracking({ orderId, itemName, seller }: { orderId: string; 
         </button>
       </div>
       {url && <input className="sharetrack__url" readOnly value={url} aria-label="Tracking link" onFocus={(event) => event.target.select()} />}
+      {url && (
+        <button type="button" className="linkbtn" disabled={busy}
+          onClick={async () => { if (await link(true)) setSaid('Links sent before this one no longer open.'); }}>
+          Turn off old links
+        </button>
+      )}
       {said && <span className="faint" role="status">{said}</span>}
     </div>
   );

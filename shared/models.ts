@@ -1,11 +1,20 @@
+import type { ShopBan } from './shop-bans.js';
+import type { ServiceGrowthState } from './service-growth.js';
 import type { ShopOrderStatus } from './shop-status.js';
 import type { StoredBoardScore } from './boards.js';
 import type { CancelFlag, FeeTerms, ProState } from './billing.js';
+import type { BehaviourWatch } from './behaviour.js';
+import type { BundleCount, ListingPiece, OrderPiece } from './pieces.js';
+import type { ListingFix, PhotoReview } from './listing-fix.js';
 import type { CostStep, ItemCostSheet, ProfitTemplate, SavedCalc } from './profit.js';
 import type { DealState } from './deals.js';
 import type { DeliveryEta } from './delivery-eta.js';
 import type { ViewLog } from './seller-data.js';
+import type { AddressChangeRequest, OrderShipTo, ShippingAddress } from './shipping.js';
+import type { CoachLog } from './coach-log.js';
+import type { CoachPrefs } from './coach-prefs.js';
 import type { NotificationCategory } from './notifications.js';
+import type { PrimeState } from './prime.js';
 import type { LotRoute } from './routes.js';
 import type { ShopTag } from './shop-tags.js';
 import type { AppliedOffer, ListingOffer, Perk } from './offers.js';
@@ -233,6 +242,8 @@ export interface User extends BaseDocument {
    * handle, so a blocked person cannot come back as their shop.
    */
   messageBlocks?: string[];
+  /** People this account's shop keeps out of buying, messaging or commenting: see shop-bans.ts. */
+  shopBans?: ShopBan[];
   /** Conversations this account keeps but is not told about: no unread count. */
   mutedThreads?: string[];
   /** Who the feed should leave out, what was saved to read again, where the feed was read up to. */
@@ -271,6 +282,10 @@ export interface User extends BaseDocument {
   feeLock?: { since: string; overdueMinor: number } | null;
   /** Flagged for calling off too many orders: see `CancelFlag`. */
   cancelFlag?: CancelFlag | null;
+  /** Warning signs standing at the last check: see behaviour.ts. */
+  behaviour?: BehaviourWatch | null;
+  /** Items set aside for them to pay the seller directly that ran out unpaid, newest last. Counted for warning signs. */
+  unpaidHolds?: { orderId: string; at: string }[];
   /**
    * The shop's profit-calculator cost sheets (Pro). Stored beside the account
    * in its `profit` part (see api/src/data/user-parts.ts): a shop has a handful
@@ -307,6 +322,8 @@ export interface User extends BaseDocument {
   handlerProfile?: HandlerProfile | null;
   /** An artist's studio, opened on application. */
   artistProfile?: ArtistProfile | null;
+  /** Where this person wants parcels sent: up to five, one the default (shared/shipping.ts). */
+  shippingAddresses?: ShippingAddress[];
   /**
    * Non-null once an operator has appointed this person a community manager.
    * Absent on every account that has not been, which is most.
@@ -391,7 +408,11 @@ export interface User extends BaseDocument {
    */
   boardScores?: Record<string, StoredBoardScore>;
   /** Top-three finishes in hobby leaderboard seasons that have ended, recorded once each. */
-  podiums?: { board: string; season: string; place: 1 | 2 | 3 }[];
+  podiums?: {
+    board: string; season: string; place: 1 | 2 | 3;
+    /** When the winner was told, so the news goes out once. Absent on medals from before winners were told. */
+    toldAt?: string;
+  }[];
   /**
    * Delivered purchases the person chose to show off, as cards on their page.
    * Stored in the account's `collection` part, since it grows by a card per
@@ -419,6 +440,13 @@ export interface User extends BaseDocument {
   badges?: Badge[];
   /** Answers of theirs that the asker marked as the answer, all told: for the helpful badges. */
   helpfulAnswers?: number;
+  /**
+   * The shop coach's record of the tips this shop was shown and what followed
+   * (shared/coach-log.ts). The shop's own: never read for anybody else.
+   */
+  coachLog?: CoachLog;
+  /** What the shop chose for its coach: goal, daily brief, hidden tips, streak (shared/coach-prefs.ts). */
+  coachPrefs?: CoachPrefs;
   /** This person's invite code, for `/i/<code>`: made the first time they invite anybody. */
   inviteCode?: string;
   /** Who brought this account to Figmark, if anybody did. Set once, at sign-up. */
@@ -458,7 +486,7 @@ export interface ShareEvent {
 
 export type ShareKind =
   | 'item' | 'fill' | 'booked' | 'purchased' | 'delivered' | 'sold' | 'filled'
-  | 'level' | 'shop' | 'invite' | 'invite_seller' | 'profile';
+  | 'level' | 'shop' | 'invite' | 'invite_seller' | 'profile' | 'medal' | 'badge';
 
 /**
  * A shop's growth quests: which it collected, and the bump points they paid.
@@ -530,6 +558,17 @@ export interface CollectionGroup {
 }
 
 /** What the collector game has to remember, because no other row records it. */
+/** Wanted posts as counts: all of them, and those in the current week and month. */
+export interface WantTally {
+  total: number;
+  /** The week `inWeek` counts, as its Monday's day key. */
+  week: string;
+  inWeek: number;
+  /** The month `inMonth` counts, YYYY-MM. */
+  month: string;
+  inMonth: number;
+}
+
 export interface QuestState {
   /** Day keys (YYYY-MM-DD, India time) the person checked in on, oldest first. */
   checkIns: string[];
@@ -550,6 +589,12 @@ export interface QuestState {
    * toward a check-in quest.
    */
   repairs?: string[];
+  /**
+   * How many Wanted posts this person has made: in all, this week and this
+   * month. Counted when each is posted, so a hunt deleted when its time is up
+   * keeps what it earned. Counts only - nothing about any hunt is kept here.
+   */
+  wantTally?: WantTally;
   /** The last XP and level worked out, so a name can wear its level without a recount. */
   xpCache?: number;
   levelCache?: number;
@@ -640,8 +685,15 @@ export interface SellerProfile {
   levelCache?: number;
   /** Growth quests and the bump points they earned. Absent until the shop first plays. */
   growth?: StoreGrowthState;
+  /**
+   * Whether the shop's crew may open the shop coach too. Off by default: the
+   * coach reads the whole business, so it is the owner's until they share it.
+   */
+  coachCrew?: boolean;
   /** Open, paused or stopped for orders (shared/shop-status.ts). Absent means open. */
   orderStatus?: ShopOrderStatus | null;
+  /** The shop coach's Prime windows, earned with followers (shared/prime.ts). */
+  prime?: PrimeState | null;
 }
 
 /**
@@ -652,7 +704,9 @@ export interface SellerProfile {
  * carry the details accurately and make the buyer's proof of sending it part of
  * the order, which is what the two of them will argue from if it goes wrong.
  */
-export interface SellerPaymentDetails {
+export interface PaymentWay {
+  /** What the seller calls this way to pay - "GPay", "HDFC current account". */
+  label?: string | null;
   /** A UPI handle, which is how most of these are actually settled. */
   upiId?: string | null;
   accountName?: string | null;
@@ -662,6 +716,14 @@ export interface SellerPaymentDetails {
   instructions?: string | null;
   /** A UPI QR code to scan, uploaded here like the shop's photo. */
   qrUrl?: string | null;
+}
+
+/**
+ * The first way to pay sits on the record itself, so everything that reads one
+ * set of details keeps working; any others a store adds follow in `more`.
+ */
+export interface SellerPaymentDetails extends PaymentWay {
+  more?: PaymentWay[] | null;
 }
 
 /**
@@ -751,6 +813,13 @@ export interface StoreMember {
  */
 export interface StoreCore {
   companyName: string;
+  /**
+   * The store's own username, from the same namespace as people and shops:
+   * its page is at /<handle> and it is messaged as @<handle>. Optional so a
+   * store opened before usernames still loads; it is then messaged by its
+   * slug (see `storeChatHandle`).
+   */
+  handle?: string | null;
   /** URL slug for the public store page. */
   directorySlug: string;
   description: string;
@@ -770,6 +839,12 @@ export interface StoreCore {
   coverUrl?: string | null;
   /** One of the app's hues, for the store page's wash. */
   accent?: string;
+  /**
+   * The registered or operating address of the business - street and area.
+   * City and country sit beside it and are what the public page shows; the
+   * full line is read by reviewers.
+   */
+  address?: string;
   city?: string;
   country?: string;
   /** GST, company or studio registration - read by operators, shown as "registered". */
@@ -799,6 +874,12 @@ export interface StoreCore {
    * that they filled it in, so the request is tracked all the same.
    */
   formUrl?: string | null;
+  /** The store's quest board: which quests it collected, and when. */
+  growth?: ServiceGrowthState | null;
+  /** Coach tips somebody on the team pressed, for the "act on a tip" quest. */
+  coachTips?: number;
+  /** Whether the team may open the coach too; the owner always can. */
+  coachCrew?: boolean;
 }
 
 /** An extra a customer can add to an order: "Door-to-door delivery ₹150". */
@@ -883,6 +964,8 @@ export interface FreightLane {
   ratePerKgMinor: number;
   /** The least weight billed, in kg. */
   minChargeKg: number;
+  /** Optional domestic shipping within India, per kg, billed on request when the parcel is weighed. */
+  domesticPerKgMinor?: number;
   transitDaysMin: number;
   transitDaysMax: number;
   /** Duty and clearance handled by the forwarder at destination. */
@@ -966,10 +1049,36 @@ export interface ArtistOffering {
   extras?: InfoRow[];
 }
 
+/**
+ * Whether a piece in an artist's portfolio can be had.
+ *
+ * `ready` - finished and for sale at its price, bought straight from the page.
+ * `on_request` - the artist makes one like it to order: the customer asks in
+ * chat and the artist sends a payment link. `unavailable` - shown for the work,
+ * not for sale (kept, sold elsewhere, a one-off).
+ */
+export type PieceAvailability = 'ready' | 'on_request' | 'unavailable';
+
 export interface PortfolioPiece {
   id: string;
   url: string;
   caption: string;
+  /** The piece's name. Older pieces only have a caption, which stands in for it. */
+  title?: string;
+  /** Absent reads as `unavailable`: a picture of past work, not for sale. */
+  availability?: PieceAvailability;
+  /** `ready`: what it sells for. `on_request`: the "from" price, when the artist gives one. */
+  priceMinor?: number;
+  /** "Resin, hand-painted", "Acrylic on canvas". */
+  medium?: string;
+  /** "1/6 scale, 30 cm", "A3". */
+  size?: string;
+  /** More angles, after the lead picture. */
+  photos?: string[];
+  /** The order a ready piece is held for while its buyer pays. Never shown publicly. */
+  heldFor?: string | null;
+  /** Set when a ready piece's payment is confirmed: it is gone. */
+  soldAt?: string | null;
 }
 
 /**
@@ -1080,9 +1189,52 @@ export interface ListingPhoto {
   url?: string;
   /** A small copy for cards and grids; absent on photos stored before these were made, and on pasted links. */
   thumbUrl?: string;
-  /** Perceptual hash, reserved for reverse-image search. */
+  /** Perceptual hash of the whole picture, for reverse-image search. */
   imageHash: string | null;
+  /**
+   * One hash per item found in the picture, when it shows more than one - a
+   * lot, a bundle, a shelf. A shopper's photo of one of those items then finds
+   * this listing even though the listing's picture shows several. Absent on
+   * photos fingerprinted before items were told apart, and on single-item photos
+   * it is an empty list.
+   */
+  regions?: PhotoRegion[];
   isPrimary: boolean;
+}
+
+/** Where an item sits in a photo, as fractions of its width and height: left, top, width, height. */
+export type RegionBox = [number, number, number, number];
+
+/** One item in a photo, and its own fingerprint. */
+export interface PhotoRegion {
+  box: RegionBox;
+  imageHash: string;
+}
+
+/** What a limited time deal becomes when it ends, when that is a new price rather than the item coming off sale. */
+export interface AfterDeal {
+  at: string;
+  priceMinor: number;
+}
+
+/** Stock set aside for one checkout while its buyer pays the seller directly. */
+export interface StockHold {
+  orderId: string;
+  buyerId: string;
+  /** Units of a counted item; 0 when the hold is on pieces instead. */
+  units: number;
+  /** Pieces from one photo, when that is what is held. */
+  pieceIds?: string[];
+  /** When it stops counting. */
+  until: string;
+  /** Set once the people waiting were told it lapsed, so they are told once. */
+  toldAt?: string | null;
+}
+
+/** An order's selling price (per unit, paise) and quantity as the profit book has them, where the seller changed them. */
+export interface BookFigures {
+  unitPriceMinor?: number;
+  quantity?: number;
 }
 
 export interface Listing extends BaseDocument {
@@ -1122,12 +1274,25 @@ export interface Listing extends BaseDocument {
    * about it. Shown beside the price, never added to it.
    */
   shippingMinor?: number | null;
+  /**
+   * Shipping by how many are bought, when it is not simply `shippingMinor`
+   * per piece: what the whole parcel costs for 1, 2, ... pieces, the last
+   * figure covering that many and more. One figure is one charge whatever the
+   * quantity. Absent or empty: `shippingMinor` for each piece. See
+   * `shippingFor` in shared/shipping-bands.ts.
+   */
+  shippingBands?: number[] | null;
   /** What the shop offers on this item: see `shared/offers.ts`. */
   offers?: ListingOffer[];
   /** When it stops being buyable. Read against the clock; null or absent never expires. */
   expiresAt?: string | null;
   /** Buyers may pay this percentage up front instead of the full amount. Null or absent: full only. */
   advancePercent?: number | null;
+  /**
+   * Or a flat amount per item up front, in paise. Wins over `advancePercent`
+   * when set. Null or absent: none.
+   */
+  advanceFlatMinor?: number | null;
   /**
    * Days from the order being placed to the buyer receiving it in hand - "45-50 days".
    * Asked on every new listing; absent only on listings from before it was.
@@ -1204,6 +1369,13 @@ export interface Listing extends BaseDocument {
    */
   restockWatch?: string[];
   /**
+   * Stock set aside for buyers who are paying the seller directly right now,
+   * one entry per checkout. Each lapses on its own at `until`: a lapsed hold
+   * simply stops counting, so nothing has to clear it for the item to be on
+   * sale again (see shared/stock-holds.ts).
+   */
+  stockHolds?: StockHold[];
+  /**
    * Stocked because a stock poll asked for it: until `until`, only the
    * people who voted for it may buy. Everybody else sees it and when they
    * can.
@@ -1218,6 +1390,43 @@ export interface Listing extends BaseDocument {
    * this existed are all single items.
    */
   bundle?: boolean;
+  /**
+   * How many things a lot sold all together holds: the seller's count,
+   * Figmark's own from the photos, and the one the platform fee is charged
+   * on (the larger). See shared/pieces.ts. Absent on single items and on
+   * lots listed before it was asked.
+   */
+  bundleCount?: BundleCount | null;
+  /** Figmark asked the shop to fix this listing; open until `fixedAt` or `cancelledAt` (shared/listing-fix.ts). */
+  fixRequest?: ListingFix | null;
+  /** An operator looked at what Figmark made of this listing's photo (Photo learning). */
+  photoReview?: PhotoReview | null;
+  /**
+   * Sold piece by piece from one photo: each thing in the lead photo with its
+   * own title, price and place in the picture. Absent, or empty, for an
+   * ordinary listing. While present, `priceMinor` is the cheapest piece still
+   * for sale and `quantityAvailable` the number of pieces left.
+   */
+  pieces?: ListingPiece[] | null;
+  /**
+   * What a set sold all together holds: each thing in the lead photo, with
+   * its share of the set's price. For the seller and the fee; buyers buy the
+   * set. Absent on single items and on sets listed before it was asked.
+   */
+  setItems?: ListingPiece[] | null;
+  /**
+   * Every place the seller's phone found a thing in the lead photo when it
+   * was listed: part of what the fee is counted from, kept so an edit
+   * cannot count lower than the photo shows.
+   */
+  foundBoxes?: RegionBox[] | null;
+  /**
+   * For one item whose lead photo shows several things: the one the seller
+   * said they are selling, where it sits in the photo; null when they said
+   * every thing in it is the same item (a figure and its box). Product DNA
+   * then matches on that part of the photo alone. Absent until asked.
+   */
+  dnaFocus?: { box: RegionBox | null; at: string } | null;
   photos: ListingPhoto[];
   /**
    * The ladder a buyer reads before this item is in a lot.
@@ -1277,10 +1486,22 @@ export interface Listing extends BaseDocument {
    */
   orderCosts?: Record<string, CostStep[]>;
   /**
+   * The profit book's own selling price and quantity for an order, by order
+   * id - for the shop's sums only. The buyer's order, what they owe and what
+   * they paid stay exactly as they are.
+   */
+  orderBook?: Record<string, BookFigures>;
+  /**
    * Every price this item has been on sale at, oldest first, appended when the
    * seller edits the price. Absent for items never repriced.
    */
   priceHistory?: { priceMinor: number; at: string }[];
+  /**
+   * A limited time deal that ends in a price rise rather than the item coming
+   * off sale: from `at`, the item sells at `priceMinor`. Read from the clock
+   * (shared/deals.ts, settleDeal), never written by a job.
+   */
+  afterDeal?: AfterDeal | null;
   /** Last time it went from sold out back on sale. */
   restockedAt?: string | null;
   /**
@@ -1295,6 +1516,10 @@ export interface Listing extends BaseDocument {
    * can show what it took off. Only ever one of the same shop's items.
    */
   dealFrom?: { listingId: string; priceMinor: number } | null;
+  /** How long a private deal's clock was last started for: an edit starts it again for as long. */
+  dealMinutes?: number | null;
+  /** When the shop last edited a private deal. A checkout opened before it cannot be paid. */
+  dealEditedAt?: string | null;
   /**
    * Affiliate selling: the shop pays this much per unit sold to whoever
    * brought the buyer through their own link. Absent or null means off.
@@ -1308,25 +1533,15 @@ export interface Listing extends BaseDocument {
 /**
  * A buyer-facing pre-order campaign attached to one listing.
  *
- * Two counters rather than one, because a group-buy has two kinds of member.
- * `filledCount` is money: units somebody has actually ordered. `pledgedCount`
- * is intent: units somebody said they would take if enough others did, which
- * costs nothing and is called in for payment the moment the two together reach
- * the threshold. The cheap first click is what gets a bar off zero, and a bar
- * at zero recruits nobody - but a pledge is not a sale and is never counted as
- * one, which is why they are stored and displayed apart.
+ * Buyers book a place by buying it. Once it has filled, a seller who keeps the
+ * waitlist on queues newcomers instead, and accepts or rejects each of them;
+ * somebody accepted holds a place - and counts as booked - while they pay.
  */
 export interface PreOrder {
   /** Units that must be committed before the seller places the order. */
   fillThreshold: number;
   /** Units booked so far. Denormalised from orders for cheap list reads. */
   filledCount: number;
-  /**
-   * Units pledged but not yet paid for. Denormalised from the `pledges`
-   * container the same way, and optional because campaigns written before
-   * pledges existed carry no such field.
-   */
-  pledgedCount?: number;
   /** ISO-8601 after which no further pre-bookings are accepted. */
   cutoffAt: string;
   /**
@@ -1337,16 +1552,22 @@ export interface PreOrder {
    * cost more trust than the extra unit is worth.
    */
   nearlyNotifiedAt?: string | null;
-  /** When booked + pledged first reached the threshold. */
+  /** When the bookings first reached the threshold. */
   filledAt?: string | null;
   /**
-   * The deadline for pledges to become bookings, set when the meter fills.
-   *
-   * A pledge that is never called in is a promise nobody has to keep, which
-   * makes the hatched half of the bar a lie. After this passes the place is
-   * offered to whoever is behind it.
+   * When everybody in it was repriced for it going ahead, so a reward for
+   * filling reaches orders placed before it did. Set once; also catches up
+   * pre-orders that filled before this was recorded.
    */
-  pledgeDueAt?: string | null;
+  fillRepricedAt?: string | null;
+  /**
+   * The next moment the waitlist needs the clock: bookings closing (to tell the
+   * seller to decide), then the end of the seller's window to decide (to turn
+   * away whoever is still waiting). Denormalised so the clock can find it.
+   */
+  offerCheckAt?: string | null;
+  /** When the seller was told bookings closed with people still on the waitlist. */
+  waitlistNoticeAt?: string | null;
   /** When the campaign ended without going ahead: short at the cutoff, or called off. */
   closedAt?: string | null;
   /**
@@ -1361,9 +1582,10 @@ export interface PreOrder {
   /**
    * What happens to people who come after it fills.
    *
-   * `keep_open` takes more bookings until the cutoff; `waitlist` queues them
-   * behind the places that are taken, for the seller to admit; `close` stops
-   * taking anyone. Absent reads as `keep_open`, which is what it always did.
+   * `waitlist` (the default for new campaigns) queues them for the seller to
+   * accept or reject one by one; `keep_open` takes more bookings until the
+   * cutoff; `close` stops taking anyone. Absent reads as `keep_open`, which is
+   * what campaigns made before the waitlist did.
    */
   whenFull?: PreOrderFullRule;
   /**
@@ -1375,58 +1597,98 @@ export interface PreOrder {
   proceededShortAt?: string | null;
   /** When the one "last call" before the cutoff went out, so it goes out once. */
   lastCallAt?: string | null;
-  /** Units queued after it filled. Denormalised like the other two counts. */
+  /**
+   * Units on the waitlist: queued, or accepted by the seller and not bought
+   * yet. Denormalised like the other counts.
+   */
   waitlistCount?: number;
+  /**
+   * When the seller expects the item to be released, tentatively. A date the
+   * seller does not control (a launch, a factory run), so it is said as
+   * "around", never promised. Absent when the seller gave none.
+   */
+  releaseAt?: string | null;
+  /** The item is already out, so there is no release date to wait for. */
+  released?: boolean;
+  /**
+   * Whether one buyer may book more than one place. On unless the seller
+   * turns it off; absent reads as on.
+   */
+  allowMultiple?: boolean;
+  /**
+   * When this run of bookings opened, on a campaign the seller reopened on the
+   * same listing. Orders and waitlist entries from before it belong to earlier
+   * runs: kept, shipped and refunded as they were, never counted in this one.
+   * Absent on a campaign that was never reopened.
+   */
+  roundFrom?: string | null;
+  /** Which run this is, from 1. Absent reads as 1. */
+  round?: number;
+  /**
+   * How long somebody accepted off the waitlist has to pay, chosen by the
+   * seller: null or 0 is until bookings close; a number is that many hours
+   * after bookings close. Somebody accepted after that moment gets
+   * WAITLIST_LATE_PAY_HOURS from being accepted. See `waitlistPayBy`.
+   */
+  waitlistPayHours?: number | null;
+  /**
+   * Whether buyers may take a refund instead when the release date moves
+   * later, chosen by the seller. On, every buyer is told the new delivery date
+   * with a one-tap "I'd like a refund instead" until the item ships.
+   */
+  slipRefund?: boolean;
+  /** When the release last moved later, and the release it moved from. */
+  releaseSlippedAt?: string | null;
+  releaseWasAt?: string | null;
 }
+
 
 export type PreOrderShortRule = 'cancel' | 'proceed' | 'ask';
 export type PreOrderFullRule = 'keep_open' | 'waitlist' | 'close';
 
 /**
- * "I am in, if enough others are."
+ * A place on a full pre-order's waitlist.
  *
- * A soft commitment on one pre-order: no money moves, nothing is reserved, and
- * it converts into a real order when the campaign fills. It exists because the
- * first person to pay into a group-buy is taking the whole risk of it never
- * happening, and most people will not - so the bar stays at zero and the item
- * never gets imported, which is a worse outcome for everybody than a softer
- * first step.
+ * One per person per pre-order (its id is made from both), reused if they
+ * join again. It waits until the seller accepts it - it then holds a place,
+ * and the buyer is asked to pay - or rejects it; once the payment arrives it
+ * becomes the order.
  */
-export interface Pledge extends BaseDocument {
-  /** Partition key: a campaign and everyone in it are read together. */
+export interface WaitlistEntry extends BaseDocument {
+  /** Partition key: a pre-order and its waitlist are read together. */
   listingId: string;
   userId: string;
-  /** Denormalised so the seller can find what was pledged in their shop. */
+  /** Denormalised so the shop can find its waitlists. */
   sellerId: string;
   units: number;
+  /** When the seller accepted them: they hold a place until they pay or are rejected. */
+  admittedAt: string | null;
+  /** The order the place became, once it was paid for. */
+  orderId: string | null;
+  /** When the seller - or the end of the decision window - turned them away. */
+  rejectedAt: string | null;
+  /** When an accepted place must be paid for, or it goes to the next buyer. */
+  payBy?: string | null;
+  /** When the one "pay soon" reminder went out. */
+  remindedAt?: string | null;
+  /** Orders already counted against an acceptance for several places, bought one at a time. */
+  paidOrderIds?: string[];
+  /** Why it was turned away: by the seller, or the payment window ran out. */
+  rejectedWhy?: 'seller' | 'auto' | 'lapsed' | null;
   /**
-   * Whether this person may be named in the roster.
-   *
-   * Off by default. Being one of twenty is a fact about a group; being named
-   * tells strangers what you buy and roughly what you spend, and that is the
-   * person's call to make rather than a side effect of joining.
+   * How many spots the buyer asked for when they joined. The seller can accept
+   * them for fewer - never more - and change it again until they pay. Absent on
+   * entries made before sellers could change it: `units` was what they asked for.
    */
-  listed: boolean;
-  /** Who brought them in, when they arrived through somebody's share link. */
-  broughtBy: string | null;
-  /** The order this became, once the pledge was called in and paid. */
-  convertedOrderId: string | null;
-  /**
-   * Joined after it filled, under `whenFull: 'waitlist'`: queued, not counted,
-   * until the seller admits them or a place frees up.
-   */
-  waitlisted?: boolean;
-  /**
-   * Admitted off the waitlist: their own deadline to book, in place of the
-   * campaign's `pledgeDueAt`, which had already started before they were in.
-   */
-  offerDueAt?: string | null;
-  /**
-   * No longer holding a place: called in and not paid in time, or let go from
-   * the waitlist. Kept rather than deleted, because it carries who brought
-   * them in and the seller can see who dropped out.
-   */
-  lapsedAt?: string | null;
+  requestedUnits?: number | null;
+  /** What `units` was before the seller last changed it, so both sides can be told. */
+  unitsWas?: number | null;
+  /** When the seller last changed how many spots, or how long they have to pay. */
+  changedAt?: string | null;
+  /** When the time to pay by `payBy` began: accepted, or the deadline last reset. */
+  payFrom?: string | null;
+  /** Where they stood in line when last told, so a move up is told once. */
+  toldPosition?: number | null;
 }
 
 /** Public Q&A on a listing, visible to everyone - distinct from private chat. */
@@ -1487,6 +1749,16 @@ export interface OrderLotView {
   follows: boolean;
   /** Which of the lot's news reaches it: all of it, notes only once delivered, none once stopped. */
   reach: 'all' | 'notes' | 'none';
+}
+
+/** A photo on one press of a step; see `StageEvent.photo`. */
+export interface StepPhoto {
+  url: string;
+  /** The small copy the timeline draws, when one was made. */
+  thumbUrl?: string;
+  blobName: string;
+  addedAt: string;
+  addedBy: string;
 }
 
 export interface StageEvent {
@@ -1556,8 +1828,34 @@ export interface StageEvent {
    * before lot news stopped being copied onto each order.
    */
   seq?: number;
+  /**
+   * The button this event is the press of - a checkpoint like
+   * `china_received`, or `custom:<step id>` - on presses recorded since step
+   * photos existed. What a step's photo is found by, and taken away with
+   * when the press is undone.
+   */
+  tick?: string;
+  /**
+   * A photo of the order being shown to the buyer (`added`), or one they had
+   * been shown being taken down (`removed`): its own dated line, filed where
+   * the tracking was when it happened. `photoId` names the `OrderPhoto`;
+   * the photo itself is looked up when the timeline is read, so a photo no
+   * longer shown to the buyer is no longer drawn.
+   */
+  photoId?: string;
+  photoAction?: 'added' | 'removed';
+  /**
+   * On a timeline as read: the photo an `added` line shows, put there from
+   * `photoId` when the order is read. Never stored on events written since
+   * step photos became order photos.
+   */
+  photo?: Pick<StepPhoto, 'url' | 'thumbUrl'> | null;
   /** On lot news that moved the lot. An item delivered on its own has left the crate and hears only the rest. */
   movedLot?: boolean;
+  /** The seller shut the lot to new orders here (POST /lots/{id}/close): undoable like a move. */
+  closedLot?: boolean;
+  /** The seller opened a closed lot to orders again: its buyers see it as Reopened until it closes. */
+  reopenedLot?: boolean;
   /**
    * On an order as read: the lot whose news this event is. Put there by the
    * repository when it lays the lot's history over the item's own, and taken
@@ -1697,6 +1995,16 @@ export interface OrderPhoto {
   addedBy: string;
   addedAs: 'seller' | 'supplier' | 'handler';
   showTo: PhotoAudience[];
+  /** The small copy, when one was made. */
+  thumbUrl?: string;
+  /**
+   * The step it is a photo of: the button's tick key (`china_received`,
+   * `custom:<id>`), on a photo taken from a step's button or dialog. Absent on
+   * a photo of the order in general. Undoing that step deletes it.
+   */
+  step?: string;
+  /** That step's name when the photo was taken, for its caption and the timeline. */
+  stepName?: string;
 }
 
 export interface LotHandler {
@@ -1894,6 +2202,34 @@ export interface Order extends BaseDocument {
   affiliate?: OrderAffiliate | null;
   /** Figmark's platform fee as agreed when the order was placed. Absent on orders from before fees. */
   feeTerms?: FeeTerms | null;
+  /**
+   * Where the parcel goes: a copy of one of the buyer's addresses, taken when
+   * the order is placed (their default unless they chose another) and
+   * changeable by the buyer until it is dispatched.
+   */
+  shipTo?: OrderShipTo | null;
+  /**
+   * The shop asking the buyer whether the address on the order is right and
+   * can be shipped to, and the buyer's answer. Asking again starts over.
+   */
+  addressCheck?: { askedAt: string; askedBy: string; confirmedAt: string | null } | null;
+  /**
+   * The buyer asking to send this order somewhere else while an offer on it
+   * (free shipping, money off on several) depends on it shipping with their
+   * other items. The shop says yes or no in the chat; yes moves the address.
+   */
+  addressChange?: AddressChangeRequest | null;
+  /**
+   * The pieces of a listing sold piece by piece that this order bought,
+   * snapshotted with their prices. Quantity is then 1 and the unit price the
+   * pieces' sum; the platform fee is charged on each piece's own price.
+   */
+  pieces?: OrderPiece[] | null;
+  /**
+   * How many things one unit of this order is, for the platform fee: a lot
+   * sold all together counts every item in it. Absent means one.
+   */
+  feeUnits?: number | null;
   /** When the seller called this order off (cancelled, or turned it down after it was paid): counts towards their cancellation rate. */
   sellerCancelledAt?: string | null;
   /**
@@ -1915,6 +2251,19 @@ export interface Order extends BaseDocument {
    */
   closure?: { at: string; by: string; reason: string; owedMinor: number } | null;
   /**
+   * The community manager closing the order after deciding its dispute.
+   *
+   * The decision is final until it is escalated, so a closed order is a
+   * completed one: delivered, settled for the buyer, its lot free to complete,
+   * and nothing more for either side to do. Escalating the dispute to the
+   * next round reopens it automatically, back where it stood.
+   */
+  managerClosure?: {
+    disputeId: string; round: number; at: string; by: string; byName: string;
+    /** Where the order stood before it was closed as completed, so an escalation can put it back. */
+    before?: { status: OrderStatus; stage: FulfilmentStage; completedAt: string | null; delivered: string | null } | null;
+  } | null;
+  /**
    * When this order was counted toward both sides' completed trades.
    *
    * An order can reach `delivered` more than once (a tick undone and redone)
@@ -1923,6 +2272,14 @@ export interface Order extends BaseDocument {
    * were counted when their payment released.
    */
   trustCountedAt?: string | null;
+  /**
+   * Whether this order's units are in its listing's `soldCount` ("N sold").
+   * Taking the stock counts them; an "I paid" the shop has not confirmed takes
+   * them back off until the shop says the money arrived, and a cancelled order
+   * takes them off for good (see `syncSoldCount`). Absent on older orders,
+   * which were counted as soon as they were placed.
+   */
+  soldCounted?: boolean;
   /**
    * What shipping this order costs the buyer now, after any offer, and what
    * the offers took off the goods. Both are worked out by `priceBasket` and
@@ -1950,6 +2307,8 @@ export interface Order extends BaseDocument {
    * already placed. A checkout that has not been placed follows the listing.
    */
   shipPerItemMinor?: number;
+  /** The listing's shipping by quantity when ordered (see Listing.shippingBands). */
+  shipBands?: number[] | null;
   offerRules?: ListingOffer[];
   /** The buyer chose to pay everything rather than an advance (see the pay-in-full offer). */
   paidInFull?: boolean;
@@ -1971,6 +2330,16 @@ export interface Order extends BaseDocument {
    * no money to release, and it simply closes the delivery.
    */
   receivedAt?: string | null;
+  /**
+   * Each time the buyer said "Not received yet": when, and how many days it
+   * had been since dispatch. Each one pushes the auto-close back
+   * (NOT_RECEIVED_EXTRA_DAYS) and tells the seller.
+   */
+  notReceived?: { at: string; daysSinceDispatch: number }[];
+  /** Days "Not received yet" added to an order with nothing held: its auto-close after delivery moves back by these. */
+  closeExtraDays?: number;
+  /** The last "closes in N days" reminder sent to the buyer, so it goes once a day. */
+  closeRemindedAt?: string | null;
   /**
    * When each physical checkpoint was ticked for this one item.
    *
@@ -2005,6 +2374,16 @@ export interface Order extends BaseDocument {
    * argument and deleting the evidence would leave only one side of it.
    */
   paymentClaim?: PaymentClaim | null;
+  /** The key its public tracking link ends in; `replaced` once an older link was turned off. */
+  trackLink?: { key: string; at?: string; replaced?: boolean };
+  /**
+   * Earlier payment claims on this order, oldest first, each kept with its
+   * reference and screenshot when a newer one replaced it - so every
+   * "Buyer paid directly - reference …" on the timeline can still show its proof.
+   */
+  pastClaims?: PaymentClaim[];
+  /** Each time the seller said a claimed payment never arrived. Counted for warning signs. */
+  claimsDeniedAt?: string[];
   /** Full or advance, as the buyer chose at checkout. */
   paymentPlan?: 'full' | 'advance';
   /**
@@ -2013,6 +2392,13 @@ export interface Order extends BaseDocument {
    * answered with the order as it was saved, not charged a second time.
    */
   payKey?: string | null;
+  /**
+   * While this is a checkout: when the stock set aside for this buyer to pay
+   * the seller directly stops being theirs. Null or past means nothing is held.
+   */
+  stockHold?: { until: string } | null;
+  /** When earlier holds on this checkout ran out unpaid: counted to stop one buyer blocking items. */
+  lapsedHolds?: string[];
   /**
    * Set while this is still a checkout and the item's price has moved since
    * Buy was pressed: what it was then and what it is now. The checkout is
@@ -2026,11 +2412,19 @@ export interface Order extends BaseDocument {
   paymentMethod?: PaymentMethod;
   /** Copied from the listing at purchase, so editing the listing cannot move it. */
   advancePercent?: number | null;
+  /** The flat advance per item, copied from the listing at purchase like the percentage. */
+  advanceFlatMinor?: number | null;
   /**
    * The delivery time promised when the checkout opened, copied so editing the
    * listing cannot move it. The on-time rate measures the order against this.
    */
   deliveryEta?: DeliveryEta | null;
+  /**
+   * Where the delivery time starts counting, when not from placing the order:
+   * a pre-order's days count from the end of its release window. Moves with
+   * the release when the seller moves it.
+   */
+  etaFromAt?: string | null;
   /** Every payment as its own dated transaction; balances are summed from these. */
   payments?: PaymentRecord[];
   /** Money paid over the balance, held for the seller to refund. */
@@ -2043,16 +2437,9 @@ export interface Order extends BaseDocument {
   /** Every dispute raised on this order, of any topic; the records themselves live with the disputes. */
   disputeLinks?: DisputeLink[];
   /**
-   * Placed as a booking - the buyer's word that they want it, with no payment
-   * yet. Payment is asked for only once the seller has accepted; on any other
-   * order this is simply absent.
-   */
-  bookingOnly?: boolean;
-  /**
-   * The seller has said yes to this order or booking. Drawn separately from
-   * `status` because a booking is accepted before a rupee moves, and because
-   * this is exactly the line the X button's meaning turns on: `reject` before
-   * it, `cancel` after.
+   * The seller said yes to this order before any money moved. Only orders
+   * from before checkout always asked for payment carry it; it still decides
+   * whether the X button reads `reject` or `cancel` on those.
    */
   accepted?: boolean;
   acceptedAt?: string | null;
@@ -2072,12 +2459,20 @@ export interface Order extends BaseDocument {
   buyClicks?: number;
   /** Bought from a private deal made in a chat, not from the catalog. */
   privateDeal?: boolean;
+  /** The private deal's `dealEditedAt` when this checkout opened: once the two differ, the buyer starts again. */
+  dealEditedAt?: string | null;
   /**
    * The courier an item went out with, and its AWB, as the seller typed them
    * when they dispatched it. Mostly for in-hand items, which never ride a lot
    * and so have no lot tracking reference to borrow.
    */
   shipment?: OrderShipment | null;
+  /**
+   * The box this order was packed in with the same customer's other orders:
+   * set by "Pack all", shared by every order in that box. The box goes out as
+   * one parcel, so its orders are dispatched together on one AWB.
+   */
+  parcelId?: string | null;
   /**
    * Extras the buyer opted into on this item - transit cover so far. Their
    * premiums are part of what the order costs (`orderTotalMinor`), paid the
@@ -2268,8 +2663,19 @@ export interface CreditRecord {
    * `open` - nobody has decided yet. `held` - the seller is keeping it for
    * the buyer's future orders. `refund_pending` - the seller says they sent it
    * back and the buyer has not answered. `refunded` / `applied` - nothing left.
+   * `choosing` - an offer lowered the price after it was paid, and the buyer
+   * has yet to choose money back or the store credit the shop offers instead.
    */
-  status: 'open' | 'held' | 'refund_pending' | 'refunded' | 'applied';
+  status: 'open' | 'held' | 'refund_pending' | 'refunded' | 'applied' | 'choosing';
+  /**
+   * Money owed back because an offer lowered the price: the store credit the
+   * shop offers instead of a refund - never less than what is owed, and only
+   * ever raised - with every offer it made, and what the buyer chose.
+   */
+  storeCreditOfferMinor?: number;
+  creditOffers?: { amountMinor: number; at: string }[];
+  chosen?: 'refund' | 'store_credit' | null;
+  chosenAt?: string | null;
   /** Moved onto the buyer's other orders from this seller. */
   appliedMinor?: number;
   applications?: { orderId: string; itemName: string; amountMinor: number; at: string }[];
@@ -2290,7 +2696,7 @@ export interface CreditRecord {
   refundLog?: RefundLogEntry[];
 }
 
-export type RefundOrigin = 'overpaid' | 'cancelled' | 'manual';
+export type RefundOrigin = 'overpaid' | 'cancelled' | 'manual' | 'offer';
 
 /**
  * What a dispute is about. Every dispute on the marketplace is one `Dispute`
@@ -2328,6 +2734,8 @@ export interface RefundLogEntry {
   /** `awaiting` until the buyer answers. */
   status: 'awaiting' | 'received' | 'not_received';
   answeredAt: string | null;
+  /** Settled as store credit at the shop rather than money: what was credited. */
+  storeCreditMinor?: number;
 }
 
 /** One buyer's assertion that they sent the money, and the seller's answer. */
@@ -2424,7 +2832,7 @@ export interface Review extends BaseDocument {
   direction: ReviewDirection;
   rating: number;
   body: string;
-  /** Hidden until both sides submit or the reveal window expires. */
+  /** Legacy: reviews used to be blind. Every review now shows once written (see `reviewRevealed`). */
   revealed: boolean;
   revealAt: string;
   /**
@@ -2436,6 +2844,8 @@ export interface Review extends BaseDocument {
   photoUrls?: string[];
   /** When its author last changed it; absent if never edited. */
   editedAt?: string;
+  /** A dispute about it is open: hidden from everybody until it is sorted. */
+  heldFor?: string | null;
 }
 
 /** How many photos one review can carry, verified or left on a page. */
@@ -2467,6 +2877,8 @@ export interface StoreReview extends BaseDocument {
   side?: 'store' | 'person';
   /** Photos with it, uploaded and compressed; at most `REVIEW_PHOTO_MAX`. */
   photoUrls?: string[];
+  /** A product review's post on its writer's wall, so an edit can follow it. */
+  postId?: string | null;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2528,6 +2940,11 @@ export interface DisputeOffer {
   note: string;
   /** The terms in words, for a settlement that moves no money. */
   terms?: string;
+  /**
+   * A proposal from the community manager needs both parties: who has taken it
+   * so far. A party's own offer needs only the other party, so this stays empty.
+   */
+  acceptedBy?: string[];
   createdAt: string;
 }
 
@@ -2576,6 +2993,13 @@ export interface Dispute extends BaseDocument {
    */
   subjectRef?: DisputeSubjectRef | null;
   /**
+   * What happened to the disputed review, comment or post: hidden from the
+   * public the moment the dispute was raised, then taken down by the
+   * community manager's decision or put back up with a new date once it is
+   * sorted. Absent on disputes about a person, and on older disputes.
+   */
+  subjectState?: 'hidden' | 'taken_down' | 'republished' | null;
+  /**
    * Up to three rounds, each decided by a different community manager. Round
    * one is the dispute as raised; two and three are paid escalations. Absent
    * on disputes from before rounds existed - read through `roundsOf`.
@@ -2606,7 +3030,7 @@ export type DisputeSide = 'buyer' | 'seller' | 'member';
 
 /** What a non-order dispute is about. */
 export type DisputeSubjectType =
-  | 'review' | 'store_review' | 'comment' | 'post_comment' | 'post' | 'forum_post' | 'user';
+  | 'review' | 'store_review' | 'comment' | 'post_comment' | 'post' | 'forum_post' | 'user' | 'parcel';
 
 export interface DisputeSubjectRef {
   type: DisputeSubjectType;
@@ -2624,7 +3048,7 @@ export interface DisputeSubjectRef {
 /** A fee paid through the gateway, split between Figmark and the manager doing the work. */
 export interface FeePayment {
   id: string;
-  kind: 'dispute' | 'escalation' | 'protection' | 'platform' | 'pro';
+  kind: 'dispute' | 'escalation' | 'protection' | 'platform' | 'pro' | 'appeal';
   payerId: string;
   amountMinor: number;
   currency: string;
@@ -2886,6 +3310,13 @@ export interface Post extends BaseDocument {
   audience?: string[];
   /** A buyer showing what arrived: the order it came from. */
   delivered?: { orderId: string; itemName: string } | null;
+  /**
+   * A product review, put on its writer's wall so the people who follow them
+   * see it in Social and Discover. The review itself lives on the product's
+   * DNA; this is the card that points at it, and it follows the review when
+   * it is edited.
+   */
+  dnaReview?: { dnaId: string; reviewId: string; name: string; rating: number; cover: string | null } | null;
   /** The hunt this post answers, when a shop posted its answer to the feed. */
   answersWant?: { id: string; buyerId: string; title: string } | null;
   /** Orders placed from this post's Buy button. */
@@ -3012,6 +3443,10 @@ export interface Want extends BaseDocument {
    * every row behind every card.
    */
   seekerCount?: number;
+  /**
+   * When the hunt ends: as long as its poster chose, up to three months. Past
+   * it the hunt is deleted, with its answers, names and photos.
+   */
   expiresAt: string;
   /** Set when the buyer says they are done, and why. */
   closedAt: string | null;
@@ -3121,9 +3556,27 @@ export interface NotificationPrefs {
   timeZone: string | null;
   /** No group messages from shops - "new drop for our VIPs" and the like. Order news still comes. */
   shopMessagesOff?: boolean;
-  /** No shipment updates on WhatsApp. Absent means on, for a verified number. */
+  /**
+   * No shipment updates on WhatsApp. They go only to somebody who turned them
+   * on themselves (whatsappUpdatesConsent below); absent with no consent means off.
+   */
   whatsappUpdatesOff?: boolean;
+  /**
+   * When they turned WhatsApp updates on, and the words they were shown, kept
+   * as the record that they asked for them. A verified number is proof of
+   * who somebody is, not a yes to being messaged. Null once turned off.
+   */
+  whatsappUpdatesConsent?: { at: string; wording: string } | null;
 }
+
+/**
+ * What somebody agrees to by turning on WhatsApp shipment updates. Shown
+ * beside the switch and stored with the consent, so a change here is a new
+ * agreement: people who agreed to the old words keep their record of them.
+ */
+export const WHATSAPP_UPDATES_CONSENT =
+  'I agree to get shipment updates for my orders from Figmark on WhatsApp at my verified number. '
+  + 'These are order updates only, never marketing. I can turn them off here at any time.';
 
 export const CLIENT_PLATFORMS = ['ios', 'android', 'mac', 'windows', 'linux', 'other'] as const;
 export type ClientPlatform = (typeof CLIENT_PLATFORMS)[number];
@@ -3190,6 +3643,10 @@ export type NotificationKind =
   | 'want_listed'
   /** A new ISO matches something this seller has listed. */
   | 'want_matched'
+  /** A Product DNA you follow changed price, came back on sale, or gained a shop. */
+  | 'dna_alert'
+  /** Somebody said a listing is on the wrong Product DNA: its shop and the operators are asked to fix it. */
+  | 'dna_report'
   | 'payment_claimed'
   | 'payment_received'
   | 'credit_refunded'
@@ -3207,6 +3664,10 @@ export type NotificationKind =
   | 'credit_lapsing'
   /** Flagged for cancelling too often, an appeal, or the flag cleared. */
   | 'cancel_flag'
+  /** A warning sign, each time one happens, or an operator's decision on them: see behaviour.ts. */
+  | 'behaviour_warning'
+  /** To operators: someone crossed a warning-sign limit and needs a decision. */
+  | 'behaviour_review'
   /** A loyalty stamp, or a reward it earned. */
   | 'loyalty'
   | 'payment_dispute'
@@ -3228,37 +3689,42 @@ export type NotificationKind =
 
   /** One item reached its buyer - the step after a lot is unpacked. */
   | 'order_delivered'
+  /** The buyer says the parcel has not reached them yet: told to the shop, with how long it has been. */
+  | 'order_not_received'
+  /** The order closes on its own in a few days: the buyer is asked whether it arrived. */
+  | 'order_closing'
+  /** The shop asked the buyer to confirm the delivery address, or the buyer confirmed it. */
+  | 'address_check'
   /** A held payment went to the seller: confirmed by the buyer, or on its own. */
   | 'payment_released'
   /** The buyer confirmed an item reached them (paid directly, so no money moves). */
   | 'order_received'
   /** Somebody disputed a review or comment, or asked for one to be validated, and it was decided. */
   | 'content_report_settled'
+  /** Figmark asked a shop to fix one of its listings (shared/listing-fix.ts). */
+  | 'listing_fix'
   /** An operator answered the manual review of your verification you asked for. */
   | 'verification_review'
   | 'preorder_nearly'
   | 'preorder_filled'
-  | 'preorder_due'
   | 'preorder_closed'
-  /** A called-in pledge was not paid in time, and the place was let go. */
+  /** A place accepted off the waitlist was not bought in time, and was let go. */
   | 'preorder_lapsed'
-  /** A place opened for somebody on the waitlist. */
+  /** The seller accepted you off the waitlist. */
   | 'preorder_offer'
+  /** Somebody joined the waitlist of your full pre-order. */
+  | 'preorder_waitlist'
   /** A pre-order came up short and the seller has to decide what happens. */
   | 'preorder_decide'
   /** The seller changed the threshold, the cutoff or the outcome of a pre-order you are in. */
   | 'preorder_changed'
   /** One day left and still short: the one reminder before a cutoff. */
   | 'preorder_last_call'
-  /** Somebody joined a pre-order through your link. */
-  | 'preorder_brought'
   | 'sale_opened'
   | 'sale_item'
   | 'order_placed'
   | 'order_rejected'
   | 'order_closed'
-  | 'order_accepted'
-  | 'booking_accepted'
   | 'order_cancelled'
   | 'payment_reversal_pending'
   | 'reversal_details_needed'
@@ -3266,8 +3732,12 @@ export type NotificationKind =
   | 'payment_reversed'
   | 'reversal_ack'
   | 'dispute_raised_reversal'
-  /** A shop nudging a buyer: a balance to pay, a checkout left open, a saved item back. */
+  /** A shop nudging a buyer: a checkout left open, a saved item back. */
   | 'seller_nudge'
+  /** A shop asking a buyer to pay what is still due: filed under payments, unread until opened. */
+  | 'payment_reminder'
+  /** A shop telling its domestic handler a customer's parcel is cleared to dispatch. */
+  | 'ready_to_dispatch'
   /** A shop's short message to a group of its customers - a drop, early access. Turned off with `shopMessagesOff`. */
   | 'shop_message'
   | 'post_reacted'
@@ -3286,9 +3756,13 @@ export type NotificationKind =
   | 'contest_update'
   /** You won something: store credit, a badge, or both. */
   | 'prize_won'
+  /** Your shop earned a sales badge: its first sale, its 10th, on up. Shop news, not social. */
+  | 'shop_badge'
   /** A service store's application was decided, or a lot was booked with one. */
   | 'service_store'
   /** An artist commission moved: quoted, paid, finished, shipped. */
+  /** The shop coach's daily brief: the day's top jobs, at the shop's best hour. */
+  | 'coach_brief'
   | 'commission'
   /** The asker marked your comment as the answer to their question. */
   | 'answer_accepted'
@@ -3403,6 +3877,8 @@ export interface PowerSaleItem {
   quantityMode?: 'fixed' | 'multiple';
   expiresAt?: string | null;
   advancePercent?: number | null;
+  /** A flat advance per item, in paise, in place of the percentage. */
+  advanceFlatMinor?: number | null;
   deliveryEta?: DeliveryEta | null;
   /** The lot it travels in, when the shop picked one. */
   lotId?: string | null;
@@ -3438,6 +3914,11 @@ export interface FirstDibs {
   postId: string;
   /** The answer it is, or the poll's question when it answers the whole poll. */
   label: string;
+  /**
+   * Not a poll's: the first person in an item's "tell me when it's back"
+   * line, given a turn before everybody else when it comes back on sale.
+   */
+  line?: boolean;
 }
 
 /** A first-dibs window as a reader sees it: never who voted. */
@@ -3447,6 +3928,8 @@ export interface FirstDibsView {
   /** Whether this reader voted, and so may buy now. */
   mine: boolean;
   open: boolean;
+  /** The first in the item's waiting line has it, not a poll's voters. */
+  line?: boolean;
 }
 
 export interface PostDrop {
@@ -3510,6 +3993,11 @@ export interface MessageParty {
   displayName: string;
   /** Their level beside the name, read fresh when the party is looked up. */
   level?: { level: number; title: string; shop?: boolean };
+  /**
+   * Set when the store is a freight forwarder or an art studio rather than a
+   * shop: the store itself is who you are talking to, and its crew answer.
+   */
+  service?: { kind: 'forwarder' | 'artist'; ownerId: string; slug: string } | null;
 }
 
 export interface Message extends BaseDocument {
@@ -3533,6 +4021,14 @@ export interface Message extends BaseDocument {
   photos?: string[];
   /** A private deal card, when the message carries one. */
   deal?: MessageDeal | null;
+  /**
+   * A payment link an artist (or forwarder) sent in the chat, as a card with
+   * its price and a button to it. Written by Figmark when the store makes the
+   * link for this person, never typed by the sender.
+   */
+  payLink?: MessagePayLink | null;
+  /** A forwarder's custom quote, sent in the chat. Figmark-written, like `link`. */
+  quote?: MessageQuote | null;
   /** An item this message is about, so both sides know which one. */
   item?: MessageItem | null;
   /** The message this one answers, as a snapshot so the quote survives. */
@@ -3545,6 +4041,52 @@ export interface Message extends BaseDocument {
    * people cannot set it, so it cannot be used to send anyone elsewhere.
    */
   link?: MessageLink | null;
+  /**
+   * A buyer asking the shop to send one order to another address, with Yes
+   * and No for the shop. Written by Figmark, never by the sender; `state` is
+   * read from the order when the thread is read.
+   */
+  addressChange?: MessageAddressChange | null;
+}
+
+export interface MessageAddressChange {
+  orderId: string;
+  itemName: string;
+  /** The new address in one line. */
+  place: string;
+  /** The offers that depend on the items shipping together. */
+  offers: string[];
+  state?: 'pending' | 'accepted' | 'declined' | 'gone';
+}
+
+/** A forwarder's per-kg custom quote, as its card in a chat. The live status is read from the quote. */
+export interface MessageQuote {
+  ownerId: string;
+  quoteId: string;
+  number: string;
+  storeName: string;
+  route: string;
+  ratePerKgMinor: number;
+  minChargeKg: number;
+  volumetricDivisor: number | null;
+  transitDaysMin: number;
+  transitDaysMax: number;
+  note: string;
+  expiresAt: string;
+}
+
+export interface MessagePayLink {
+  kind: 'forwarder' | 'artist';
+  ownerId: string;
+  requestId: string;
+  number: string;
+  storeName: string;
+  title: string;
+  description: string;
+  amountMinor: number;
+  days: number | null;
+  /** The portfolio piece it is modelled on, when it is one. */
+  pieceUrl?: string | null;
 }
 
 export interface MessageLink {
@@ -3571,6 +4113,8 @@ export interface MessageDeal {
   expiresAt?: string | null;
   /** What the item it was made from cost, when it was made from one. */
   wasMinor?: number | null;
+  /** Sent because the shop edited the deal: what changed, in a few words each. */
+  edited?: string[] | null;
   /** Filled in when the thread is read: where the deal stands now. */
   state?: DealState;
 }

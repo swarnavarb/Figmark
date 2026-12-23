@@ -59,7 +59,6 @@
   position: sticky; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); z-index: 2;
   display: flex; align-items: center; gap: var(--s2); padding: 10px var(--s3); border-radius: var(--r-lg);
   background: rgba(20, 14, 28, 0.94); box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.45), 0 10px 30px rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(10px);
 }
 .pc__scen {
   display: grid; gap: var(--s1); align-content: start; padding: 14px; border-radius: var(--r-lg); cursor: pointer; text-align: left;
@@ -114,6 +113,11 @@
 .costfield__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); color: var(--gold-text); }
 .costfield__fill { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--s2); align-items: end; }
 .costfield__row { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; justify-content: space-between; }
+.costfield__adds { justify-content: flex-start; }
+.costfield__headtools { display: inline-flex; align-items: center; gap: var(--s2); margin-left: auto; }
+.costfield__help { display: grid; gap: 6px; }
+.costfield__help p { margin: 0; }
+.costfield__adds .btn--quiet { margin-left: auto; }
 .fcalc__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); flex-wrap: wrap; }
 .fcalc__body { gap: 10px; }
 .fcalc__result {
@@ -160,7 +164,7 @@
 .costswitch__knob {
   position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%;
   background: var(--text-dim); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
-  transition: transform var(--dur-2) cubic-bezier(0.34, 1.4, 0.64, 1), background var(--dur-2) ease;
+  transition: transform var(--spring-snappy-dur) var(--spring-snappy), background var(--dur-2) ease;
 }
 .costswitch.is-on { background: linear-gradient(135deg, var(--gold), var(--pink)); border-color: transparent; }
 .costswitch.is-on .costswitch__knob { transform: translateX(18px); background: #fff; }
@@ -176,3 +180,7 @@
 .pc__conv { font-family: var(--mono); font-size: var(--t-xs); color: var(--blue-pale); }
 .pc__more summary { cursor: pointer; color: var(--text-faint); font-size: var(--t-xs); }
 .pc__more[open] summary { margin-bottom: var(--s2); }
+.costfield__start { gap: 8px; padding: var(--s3); border: 1px solid var(--border); border-radius: 12px; }
+.costfield__start p { margin: 0; }
+.costfield__rec { margin-left: 6px; padding: 2px 8px; border-radius: 999px; font-size: 0.75em; font-weight: 600; background: var(--accent-soft); color: var(--accent-text); vertical-align: middle; }
+.costfield__manual button.textlink { background: none; border: 0; padding: 0; cursor: pointer; }

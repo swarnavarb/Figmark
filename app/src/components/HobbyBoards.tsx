@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { BOARD_POINTS, BOARD_POST_CAP, seasonLabel, type BoardRow, type BoardScope, type BoardView } from '@shared/boards';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { BOARD_POINTS, BOARD_POST_CAP, boardInfo, medalKey, parseMedalKey, seasonLabel, type BoardRow, type BoardScope, type BoardView } from '@shared/boards';
 import { ApiRequestError, api, type BoardList } from '../api';
 import { useSession } from '../session';
 import { SkeletonText, useToast } from './Feedback';
 import { Glyph } from './Quest';
 import { InfoTip } from './QuestKit';
 import { Avatar } from './ui';
-import { MedalStrip, PeriodTag } from './WinStrip';
+import { MedalDialog } from './MedalDialog';
+import { MedalStrip, PeriodTag, type PodiumFinish } from './WinStrip';
 
 /**
  * Hobby leaderboards on the Quests page.
@@ -24,11 +25,31 @@ export function HobbyBoards() {
   const [list, setList] = useState<BoardList | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   const [view, setView] = useState<BoardView | null>(null);
+  // A board that would not load says so, instead of shimmering forever.
+  const [boardFailed, setBoardFailed] = useState(false);
   const [season, setSeason] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const [scope, setScope] = useState<BoardScope>('all');
   const [busy, setBusy] = useState(false);
+  // Bumped by joining or leaving, so the open board is read again even when it
+  // is the one already chosen - or it keeps offering Join to a member.
+  const [stamp, setStamp] = useState(0);
+  // `?medal=cat:figures~2026-11` - where the news of a medal opens - shows that medal up close.
+  const [params, setParams] = useSearchParams();
+  const asked = parseMedalKey(params.get('medal'));
+  const medal = asked && list
+    ? (list.podiums ?? []).find((finish) => finish.board === asked.board && finish.season === asked.season) ?? null
+    : null;
+  const openMedal = useCallback((finish: PodiumFinish) => setParams((current) => {
+    current.set('medal', medalKey(finish.board, finish.season));
+    return current;
+  }, { replace: true }), [setParams]);
+  const closeMedal = useCallback(() => setParams((current) => {
+    current.delete('medal');
+    return current;
+  }, { replace: true }), [setParams]);
 
+  const linkedBoard = useRef(params.get('board'));
   const loadList = useCallback(() => api.boards().then((next) => {
     setList(next);
     return next;
@@ -37,8 +58,12 @@ export function HobbyBoards() {
   useEffect(() => {
     void loadList().then((next) => {
       if (!next) return;
-      setChosen((current) => current ?? next.mine[0] ?? next.boards[0]?.id ?? null);
-      if (next.mine.length === 0) setPicking(true);
+      // `?board=cat:figures` - a post pointing at a board - opens that board, ready to join.
+      const linked = boardInfo(linkedBoard.current ?? '')?.id;
+      const asked = linked && next.boards.some((board) => board.id === linked) ? linked : null;
+      setChosen((current) => current ?? asked ?? next.mine[0] ?? next.boards[0]?.id ?? null);
+      if (next.mine.length === 0 && !asked) setPicking(true);
+      if (asked) requestAnimationFrame(() => document.getElementById('boards')?.scrollIntoView({ block: 'start' }));
     });
   }, [loadList]);
 
@@ -46,9 +71,10 @@ export function HobbyBoards() {
     if (!chosen) return;
     let live = true;
     setView(null);
-    api.board(chosen, season ?? undefined, scope).then((next) => live && setView(next)).catch(() => live && setView(null));
+    setBoardFailed(false);
+    api.board(chosen, season ?? undefined, scope).then((next) => live && setView(next)).catch(() => live && setBoardFailed(true));
     return () => { live = false; };
-  }, [chosen, season, scope]);
+  }, [chosen, season, scope, stamp]);
 
   async function join(target: { board: string }) {
     setBusy(true);
@@ -58,6 +84,7 @@ export function HobbyBoards() {
       setChosen(joined.id);
       setSeason(null);
       setPicking(false);
+      setStamp((n) => n + 1);
       toast(`You are on the ${joined.label} board.`, 'ok');
     } catch (err) {
       toast(err instanceof ApiRequestError ? err.message : 'Could not join that board.', 'error');
@@ -73,6 +100,7 @@ export function HobbyBoards() {
       await loadList();
       if (chosen === board) setChosen(boards[0] ?? null);
       if (boards.length === 0) setPicking(true);
+      setStamp((n) => n + 1);
     } catch (err) {
       toast(err instanceof ApiRequestError ? err.message : 'Could not leave that board.', 'error');
     } finally {
@@ -98,7 +126,10 @@ export function HobbyBoards() {
 
       {!list ? <SkeletonText lines={3} /> : (
         <>
-          {user && <MedalStrip podiums={list.podiums ?? []} profileHref="/me?tab=wins" />}
+          {user && <MedalStrip podiums={list.podiums ?? []} profileHref="/me?tab=wins" onOpen={openMedal} />}
+          {medal && (
+            <MedalDialog finish={medal} onClose={closeMedal} />
+          )}
           <div className="chips qboards__mine">
             {mine.map((board) => (
               <button key={board.id} type="button" className={`chip${chosen === board.id ? ' is-on' : ''}`}
@@ -139,12 +170,24 @@ export function HobbyBoards() {
             </div>
           )}
 
-          {chosen && <Standings view={view} onLeave={leave} busy={busy} onSeason={setSeason} onJoin={(id) => void join({ board: id })}
+          {chosen && boardFailed && (
+            <p className="muted">Could not load this board.{' '}
+              <button type="button" className="btn btn--sm btn--quiet" onClick={() => setStamp((n) => n + 1)}>Try again</button>
+            </p>
+          )}
+          {chosen && !boardFailed && <Standings view={view} onLeave={leave} busy={busy} onSeason={setSeason} onJoin={(id) => void join({ board: id })}
             canJoin={Boolean(user) && !full} scope={scope} onScope={user ? setScope : null} />}
         </>
       )}
     </section>
   );
+}
+
+/** Who has joined, from the reader's side: never "1 joined" when that one is you. */
+function membersWords(members: number, joined: boolean): string {
+  if (joined && members <= 1) return 'just you so far';
+  if (joined) return `you and ${members - 1} other${members - 1 === 1 ? '' : 's'}`;
+  return `${members} joined`;
 }
 
 function daysLeft(endsAt: string): string {
@@ -172,7 +215,7 @@ function Standings({ view, onLeave, onSeason, onJoin, busy, canJoin, scope, onSc
       <div className="qboards__head">
         <b>{view.board.glyph} {view.board.label}</b>
         <span className="faint">
-          Monthly season · {seasonLabel(view.season)} · {current ? daysLeft(view.endsAt) : 'final'} · {view.board.members} on the board
+          Monthly season · {seasonLabel(view.season)} · {current ? daysLeft(view.endsAt) : 'final'} · {membersWords(view.board.members, view.joined)}
         </span>
         {!current && <button type="button" className="btn btn--sm btn--quiet" onClick={() => onSeason(null)}>This month</button>}
         {view.joined
@@ -199,7 +242,9 @@ function Standings({ view, onLeave, onSeason, onJoin, busy, canJoin, scope, onSc
         <p className="faint" style={{ margin: 0 }}>
           {view.scope === 'following'
             ? 'Nobody you follow has scored on this board this month. Follow other collectors to race them here.'
-            : 'Nobody has scored this month yet. An order in this hobby that arrives, a collection piece or a post about it puts you on the board.'}
+            : view.joined
+              ? `You're in. Nobody has scored points yet this month${view.board.members > 1 ? ', you or the others' : ''} - an order in this hobby that arrives, a collection piece or a post about it puts you on the standings.`
+              : 'Nobody has scored this month yet. An order in this hobby that arrives, a collection piece or a post about it puts you on the standings.'}
         </p>
       ) : (
         <ol className="qleaders">

@@ -1,24 +1,11 @@
-import { StrictMode, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { HAS_KEYBOARD } from '../keyboard';
+import { StrictMode, Suspense, lazy, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { AuthUser, HealthResponse } from '@shared/contracts';
 import type { OpsOverview, OverviewQueues } from '@shared/overview';
 import { ApiRequestError, admin } from './api';
-import { UsersView } from './UsersView';
-import { DisputesView } from './DisputesView';
-import { ApprovalsView } from './ApprovalsView';
-import { PaymentsView } from './PaymentsView';
-import { AuditView } from './AuditView';
-import { LearnView } from './LearnView';
-import { ReportsView } from './ReportsView';
-import { SettingsView } from './SettingsView';
-import { PricingView } from './PricingView';
-import { CancelsAdminView, FeesAdminView, ProAdminView } from './ProAdminView';
-import { StoresView } from './StoresView';
-import { DevicesView } from './DevicesView';
-import { PhotosView } from './PhotosView';
-import { RoutesView } from './RoutesView';
-import { ChallengeView } from './ChallengeView';
 import { DashboardView } from './DashboardView';
+import { OpsBell } from './OpsBell';
 import { GROUPS, SECTIONS, isTab, type Tab } from './sections';
 import { backOps, goOps, useOpsPath } from './nav';
 import { BackBar } from '../components/ScrollManager';
@@ -27,6 +14,30 @@ import { SkelRows } from '../components/PageSkeletons';
 import '../styles.css';
 import '../styles/admin.css';
 import { watchMotion } from '../motion';
+
+/** Each section is its own download, fetched when it is opened. */
+const UsersView = lazy(() => import('./UsersView').then((module) => ({ default: module.UsersView })));
+const DisputesView = lazy(() => import('./DisputesView').then((module) => ({ default: module.DisputesView })));
+const ApprovalsView = lazy(() => import('./ApprovalsView').then((module) => ({ default: module.ApprovalsView })));
+const PaymentsView = lazy(() => import('./PaymentsView').then((module) => ({ default: module.PaymentsView })));
+const AuditView = lazy(() => import('./AuditView').then((module) => ({ default: module.AuditView })));
+const LearnView = lazy(() => import('./LearnView').then((module) => ({ default: module.LearnView })));
+const CoachView = lazy(() => import('./CoachView').then((module) => ({ default: module.CoachView })));
+const ReportsView = lazy(() => import('./ReportsView').then((module) => ({ default: module.ReportsView })));
+const DnaReportsView = lazy(() => import('./DnaReportsView').then((module) => ({ default: module.DnaReportsView })));
+const PhotoDnaView = lazy(() => import('./PhotoDnaView').then((module) => ({ default: module.PhotoDnaView })));
+const PhotoLearningView = lazy(() => import('./PhotoLearningView').then((module) => ({ default: module.PhotoLearningView })));
+const SettingsView = lazy(() => import('./SettingsView').then((module) => ({ default: module.SettingsView })));
+const PricingView = lazy(() => import('./PricingView').then((module) => ({ default: module.PricingView })));
+const CancelsAdminView = lazy(() => import('./ProAdminView').then((module) => ({ default: module.CancelsAdminView })));
+const FeesAdminView = lazy(() => import('./ProAdminView').then((module) => ({ default: module.FeesAdminView })));
+const ProAdminView = lazy(() => import('./ProAdminView').then((module) => ({ default: module.ProAdminView })));
+const StoresView = lazy(() => import('./StoresView').then((module) => ({ default: module.StoresView })));
+const PlacesView = lazy(() => import('./PlacesView').then((module) => ({ default: module.PlacesView })));
+const DevicesView = lazy(() => import('./DevicesView').then((module) => ({ default: module.DevicesView })));
+const PhotosView = lazy(() => import('./PhotosView').then((module) => ({ default: module.PhotosView })));
+const RoutesView = lazy(() => import('./RoutesView').then((module) => ({ default: module.RoutesView })));
+const ChallengeView = lazy(() => import('./ChallengeView').then((module) => ({ default: module.ChallengeView })));
 
 /**
  * The operations console.
@@ -89,21 +100,17 @@ function Console() {
   if (loading) return <main className="ops__body"><SkelRows n={6} /></main>;
   if (!user) return <SignIn onSignedIn={refresh} />;
 
-  // Signed in, but not as an operator. Said plainly rather than shown an empty
-  // console: the fix is a configuration change, and the person reading this is
-  // the one who would make it.
+  // Signed in, but not as an operator. Nothing about how access is granted is
+  // shown here: that is for whoever runs the deployment, not for anyone who
+  // happens to open this address.
   if (!user.capabilities.isAdmin) {
     return (
       <main className="ops__body stack">
-        <h1>Not an operator</h1>
+        <h1>No access</h1>
         <p className="muted">
-          <code>{user.email}</code> is signed in, but is not listed as an operator of this marketplace.
+          <code>{user.email}</code> cannot use this page.
         </p>
-        <p className="notice notice--info">
-          Operators are named in the <code>ADMIN_EMAILS</code> application setting, as a comma-separated
-          list of email addresses. Nobody has it by default — including whoever deployed this. The address
-          must also be confirmed on the account (Profile → Verification).
-        </p>
+        <a className="btn" style={{ justifySelf: 'start' }} href="/">Back to Figmark</a>
         <button className="btn btn--quiet" style={{ justifySelf: 'start' }}
           onClick={() => void admin.signOut().then(refresh)}>
           Sign out
@@ -184,10 +191,13 @@ function Console() {
         </div>
       </aside>
 
+      <OpsBell />
+
       <main className="opsx__main ops">
         {/* A screen opened inside a tab draws its own back control; a tab's is back to the overview. */}
         {!nested && tab !== 'overview' && <BackBar onBack={() => backOps('overview')} title={SECTIONS[tab].label} />}
 
+        <Suspense fallback={<SkelRows n={6} />}>
         {tab === 'overview' ? (
           <DashboardView data={overview.data} error={overview.error} busy={overview.busy} onRefresh={overview.reload} />
         ) : tab === 'users' ? <UsersView />
@@ -196,17 +206,23 @@ function Console() {
           : tab === 'approvals' ? <ApprovalsView />
           : tab === 'payments' ? <PaymentsView />
           : tab === 'reports' ? <ReportsView />
+          : tab === 'dna' ? <DnaReportsView />
+          : tab === 'photodna' ? <PhotoDnaView />
           : tab === 'devices' ? <DevicesView />
+          : tab === 'coach' ? <CoachView />
           : tab === 'photos' ? <PhotosView />
+          : tab === 'scan' ? <PhotoLearningView />
           : tab === 'routes' ? <RoutesView />
           : tab === 'challenge' ? <ChallengeView />
           : tab === 'settings' ? <SettingsView />
           : tab === 'pricing' ? <PricingView />
           : tab === 'pro' ? <ProAdminView />
           : tab === 'fees' ? <FeesAdminView />
+          : tab === 'places' ? <PlacesView />
           : tab === 'cancels' ? <CancelsAdminView />
           : tab === 'audit' ? <AuditView />
           : <LearnView />}
+        </Suspense>
 
         <BackendStatus />
       </main>
@@ -215,10 +231,11 @@ function Console() {
 }
 
 const waitingTotal = (queues: OverviewQueues) =>
-  (queues.disputesOpen ?? 0) + (queues.actionsPending ?? 0) + (queues.reportsOpen ?? 0) + (queues.storesPending ?? 0);
+  (queues.disputesOpen ?? 0) + (queues.actionsPending ?? 0) + (queues.reportsOpen ?? 0) + (queues.dnaReportsOpen ?? 0) + (queues.photoDnaDoubts ?? 0) + (queues.storesPending ?? 0) + (queues.warningsOpen ?? 0);
 
 /** How long the overview counts as fresh: opening another tab inside it does not ask again. */
 const OVERVIEW_FRESH_MS = 30_000;
+const QUEUES_CHANGED = 'figmark:ops-queues';
 
 /**
  * The overview, held by the console: the dashboard draws it and the menu's
@@ -248,6 +265,13 @@ function useOverview(ready: boolean, tab: Tab) {
   useEffect(() => {
     if (ready && Date.now() - asked.current > OVERVIEW_FRESH_MS) reload();
   }, [ready, tab, reload]);
+
+  // A screen that just cleared something off a queue says so, and the counts follow at once.
+  useEffect(() => {
+    const on = () => reload();
+    window.addEventListener(QUEUES_CHANGED, on);
+    return () => window.removeEventListener(QUEUES_CHANGED, on);
+  }, [reload]);
 
   return { data, error, busy, reload };
 }
@@ -339,7 +363,7 @@ function SignIn({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
         {askOtp && (
           <label className="field">
             <span>Code from your authenticator app</span>
-            <input value={otp} onChange={(e) => setOtp(e.target.value.slice(0, 16))} autoFocus
+            <input value={otp} onChange={(e) => setOtp(e.target.value.slice(0, 16))} autoFocus={HAS_KEYBOARD}
               autoComplete="one-time-code" required />
           </label>
         )}

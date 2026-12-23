@@ -73,10 +73,12 @@ export function deliveredAtOf(order: Pick<Order, 'checkpoints' | 'completedAt' |
 }
 
 /** The last day an order can arrive and still be on time, or null without a promise to measure. */
-export function dueBy(order: Pick<Order, 'deliveryEta' | 'placedAt' | 'createdAt'>): string | null {
+export function dueBy(order: Pick<Order, 'deliveryEta' | 'placedAt' | 'createdAt' | 'etaFromAt'>): string | null {
   const placed = placedAtOf(order);
   if (!order.deliveryEta || !placed) return null;
-  return new Date(Date.parse(placed) + order.deliveryEta.maxDays * DAY_MS).toISOString();
+  // A pre-order's days count from its release, when that comes after the booking.
+  const from = Math.max(Date.parse(placed), order.etaFromAt ? Date.parse(order.etaFromAt) || 0 : 0);
+  return new Date(from + order.deliveryEta.maxDays * DAY_MS).toISOString();
 }
 
 export type Punctuality = 'on_time' | 'late' | 'overdue' | 'pending' | 'none';
@@ -92,7 +94,7 @@ export type Punctuality = 'on_time' | 'late' | 'overdue' | 'pending' | 'none';
  * - `none`: nothing to measure - no promise, never placed, or called off.
  */
 export function punctuality(
-  order: Pick<Order, 'deliveryEta' | 'placedAt' | 'createdAt' | 'checkpoints' | 'completedAt' | 'receivedAt' | 'status'>,
+  order: Pick<Order, 'deliveryEta' | 'placedAt' | 'createdAt' | 'etaFromAt' | 'checkpoints' | 'completedAt' | 'receivedAt' | 'status'>,
   now = new Date(),
 ): Punctuality {
   const due = dueBy(order);

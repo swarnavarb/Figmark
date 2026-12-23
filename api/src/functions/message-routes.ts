@@ -5,14 +5,17 @@ import { app, type HttpRequest, type InvocationContext } from '@azure/functions'
 import { checkUsername, threadIdFor, USERNAME_PROBLEMS } from '../../../shared/handles.js';
 import type { StickerView } from '../../../shared/quest.js';
 import type { Listing, Message, MessageDeal, MessageItem, MessageLink, MessageParty, User } from '../../../shared/models.js';
-import type { DealState } from '../../../shared/deals.js';
+import { dealLength, dealLengthText, type DealState } from '../../../shared/deals.js';
+import { rupees } from '../../../shared/money.js';
 import { isExpired, isMultiple } from '../../../shared/payments.js';
-import { reviewRevealed } from '../../../shared/orders.js';
+import { awaitingPaymentCheck, reviewRevealed } from '../../../shared/orders.js';
+import { isBanned } from '../../../shared/shop-bans.js';
 import {
   buyerTag, mergedRating, personFollowId, reviewSide, storeLevel, storeStickers, storeTag,
 } from '../../../shared/storefront.js';
 import { moderation } from '../moderation.js';
 import { accessFor } from '../../../shared/stores.js';
+import { hasRight, isLive, parseStoreChatHandle, STORE_KINDS, storeChatHandle, storeOf, type StoreKind } from '../../../shared/service-stores.js';
 import { isReaction, REACTION_META } from '../../../shared/social.js';
 import { actorName, gistOf, toWhom, whose } from '../../../shared/notifications.js';
 import { notify, readGroup, storeCrew } from './notify.js';
@@ -20,14 +23,14 @@ import { AuthError, getAuthService } from '../auth/index.js';
 import { tooFast } from '../rate-limit.js';
 import { getRepository } from '../data/index.js';
 import { error, handler, json } from './http.js';
-import { SALE_MILESTONES, badgeDetail, type BadgeKind } from '../../../shared/play.js';
+import { SALE_MILESTONES, badgeDetail, topSaleBadge, type Badge, type BadgeKind } from '../../../shared/play.js';
 import { affiliateUnitMinor } from '../../../shared/affiliate.js';
 import { verifiedChecks } from '../../../shared/verification.js';
 import { storeFactsFrom } from '../store-facts.js';
 import { realFollowerCount } from '../follower-count.js';
 import { getPhotoStore } from '../storage/index.js';
 import { readPhotoRequest } from './template-routes.js';
-import { earnedTags } from '../../../shared/shop-tags.js';
+import { cleanIdentity, earnedTags } from '../../../shared/shop-tags.js';
 
 /**
  * The handle namespace, and the messages addressed through it.
@@ -77,6 +80,13 @@ async function handlesFor(userId: string, repository: Repo): Promise<MessagePart
       });
     }
   }
+  // Forwarders and studios answer as themselves too: whoever works the jobs
+  // reads and replies to the store's chats, whether they own it or not.
+  for (const owner of await repository.listServiceStoreOwners()) {
+    for (const kind of STORE_KINDS) {
+      if (storeOf(owner, kind) && hasRight(owner, kind, userId, 'work')) parties.push(serviceParty(owner, kind)!);
+    }
+  }
   return parties;
 }
 
@@ -94,7 +104,8 @@ async function defaultVoice(
   repository: Repo,
 ): Promise<MessageParty> {
   const byHandle = new Map(mine.map((party) => [party.handle, party]));
-  const messages = await repository.listMessagesForHandles([...byHandle.keys()]);
+  // Each voice's own conversation with them, however long ago it was.
+  const messages = (await Promise.all(mine.map((party) => repository.listMessages(threadIdFor(party.handle, them), 1)))).flat();
 
   let latest: { at: string; us: MessageParty } | null = null;
   for (const message of messages) {
@@ -120,10 +131,37 @@ function isSelf(callerId: string, us: MessageParty, them: MessageParty): boolean
   return them.userId === callerId || them.userId === us.userId;
 }
 
+/** A forwarder's or studio's own voice in chat, or null if it has no store of that kind. */
+export function serviceParty(owner: User, kind: StoreKind): MessageParty | null {
+  const store = storeOf(owner, kind);
+  if (!store) return null;
+  return {
+    handle: storeChatHandle(kind, store),
+    userId: owner.id,
+    isStore: true,
+    displayName: store.companyName,
+    service: { kind, ownerId: owner.id, slug: store.directorySlug },
+  };
+}
+
 /** The party a username resolves to, or null when nobody holds it. */
 async function partyFor(username: string, repository: Repo): Promise<MessageParty | null> {
+  const service = parseStoreChatHandle(username);
+  if (service) {
+    const owner = await repository.findStoreBySlug(service.kind, service.slug);
+    const store = owner ? storeOf(owner, service.kind) : null;
+    // A store still being reviewed, or closed, takes no chats from strangers.
+    if (!owner || !store || owner.suspended || !isLive(store)) return null;
+    return serviceParty(owner, service.kind);
+  }
   const found = await repository.getByHandle(username);
   if (!found) return null;
+  if (found.service) {
+    // A forwarder's or studio's own username: the store, answered by its crew.
+    const store = storeOf(found.user, found.service);
+    if (!store || found.user.suspended || !isLive(store)) return null;
+    return serviceParty(found.user, found.service);
+  }
   const { user, isStore } = found;
   return {
     handle: username.trim().toLowerCase(),
@@ -132,6 +170,24 @@ async function partyFor(username: string, repository: Repo): Promise<MessagePart
     displayName: isStore ? (user.sellerProfile?.storefrontName ?? user.displayName) : user.displayName,
     level: isStore ? storeTag(user.sellerProfile?.levelCache) : buyerTag(user.quest?.levelCache),
   };
+}
+
+/**
+ * Every message on these handles, newest first, read a page at a time: a busy
+ * week must not push an older conversation out of the inbox. Capped far above
+ * any real inbox, so one account cannot make this read without end.
+ */
+async function everyMessage(repository: Repo, handles: string[]): Promise<Message[]> {
+  const page = 500;
+  const found = new Map<string, Message>();
+  let before: string | undefined;
+  for (let turn = 0; turn < 20; turn += 1) {
+    const rows = await repository.listMessagesForHandles(handles, page, before);
+    for (const row of rows) found.set(row.id, row);
+    if (rows.length < page) break;
+    before = rows.at(-1)!.createdAt;
+  }
+  return [...found.values()];
 }
 
 /**
@@ -149,7 +205,7 @@ async function inbox(request: HttpRequest, _context: InvocationContext) {
   const mine = await handlesFor(user.id, repository);
   const byHandle = new Map(mine.map((party) => [party.handle, party]));
   const [messages, me] = await Promise.all([
-    repository.listMessagesForHandles([...byHandle.keys()]),
+    everyMessage(repository, [...byHandle.keys()]),
     repository.getUserById(user.id),
   ]);
   const blocked = new Set(me?.messageBlocks ?? []);
@@ -194,7 +250,7 @@ async function inbox(request: HttpRequest, _context: InvocationContext) {
     if (person) {
       row.them = {
         ...row.them,
-        level: row.them.isStore ? storeTag(person.sellerProfile?.levelCache) : buyerTag(person.quest?.levelCache),
+        level: row.them.service ? undefined : row.them.isStore ? storeTag(person.sellerProfile?.levelCache) : buyerTag(person.quest?.levelCache),
       };
     }
   }
@@ -250,6 +306,9 @@ async function thread(request: HttpRequest, _context: InvocationContext) {
   // Reading the conversation is reading the news of it.
   if (!before && !since) await readGroup(repository, user.id, messageGroup(threadId));
   const me = await repository.getUserById(user.id);
+  // A shop's ban on messaging, either way round: the thread shows it instead of a box nobody can send from.
+  const shut = isBanned(me, them.userId, 'message') ? 'you_banned'
+    : isBanned(await repository.getUserById(them.userId), user.id, 'message') ? 'banned_you' : null;
 
   // Every voice the caller has, so the thread can offer a switch rather than
   // making them go back to the inbox to change who is speaking.
@@ -261,6 +320,7 @@ async function thread(request: HttpRequest, _context: InvocationContext) {
     firstUnreadId,
     unread,
     blocked: (me?.messageBlocks ?? []).includes(them.userId),
+    shut,
     muted: (me?.mutedThreads ?? []).includes(threadId),
   });
 }
@@ -281,6 +341,7 @@ function stateOf(listing: Listing | null): DealState {
  * from the item, so a card never offers something that has gone.
  */
 async function withLiveItems(messages: Message[], repository: Repo): Promise<Message[]> {
+  messages = await withLiveAddressChanges(messages, repository);
   const ids = new Set<string>();
   for (const message of messages) {
     if (message.deal?.kind === 'offer' && message.deal.listingId) ids.add(message.deal.listingId);
@@ -311,6 +372,23 @@ async function withLiveItems(messages: Message[], repository: Repo): Promise<Mes
   });
 }
 
+/**
+ * A buyer's request to send an order elsewhere, with where it stands now: the
+ * shop's Yes and No show only while it is still the order's open request.
+ */
+async function withLiveAddressChanges(messages: Message[], repository: Repo): Promise<Message[]> {
+  const ids = new Set(messages.flatMap((message) => (message.addressChange ? [message.addressChange.orderId] : [])));
+  if (ids.size === 0) return messages;
+  const orders = new Map(await Promise.all([...ids].map(async (id) => [id, await repository.getOrder(id)] as const)));
+  return messages.map((message) => {
+    if (!message.addressChange) return message;
+    const request = orders.get(message.addressChange.orderId)?.addressChange ?? null;
+    // A later request replaces this one; this card then has nothing to decide.
+    const current = request && request.messageId === message.id;
+    return { ...message, addressChange: { ...message.addressChange, state: current ? request.status : 'gone' } };
+  });
+}
+
 /** How many messages a conversation opens with, and each page back adds. */
 const THREAD_PAGE = 60;
 
@@ -320,11 +398,19 @@ const THREAD_PAGE = 60;
  * Checked by account, both ways round. Blocking somebody also stops you
  * writing to them - a conversation where only one side can speak is not one.
  */
-async function blockedBetween(fromUserId: string, to: MessageParty, repository: Repo): Promise<'you' | 'them' | null> {
+async function blockedBetween(fromUserId: string, to: Pick<MessageParty, 'userId'>, repository: Repo): Promise<'you' | 'you_banned' | 'them' | null> {
   const [sender, recipient] = await Promise.all([repository.getUserById(fromUserId), repository.getUserById(to.userId)]);
   if ((sender?.messageBlocks ?? []).includes(to.userId)) return 'you';
   if ((recipient?.messageBlocks ?? []).includes(fromUserId)) return 'them';
+  // A shop that keeps somebody out of messaging is a block by another name.
+  if (isBanned(sender, to.userId, 'message')) return 'you_banned';
+  if (isBanned(recipient, fromUserId, 'message')) return 'them';
   return null;
+}
+
+/** Whether either of two accounts has shut the other out of messaging. */
+export async function messagesBlocked(fromUserId: string, toUserId: string, repository: Repo): Promise<boolean> {
+  return (await blockedBetween(fromUserId, { userId: toUserId }, repository)) !== null;
 }
 
 /**
@@ -424,7 +510,14 @@ async function mute(request: HttpRequest, _context: InvocationContext) {
  */
 async function listenersFor(party: MessageParty, threadId: string, repository: Repo): Promise<string[]> {
   let ids = [party.userId];
-  if (party.isStore) {
+  if (party.service) {
+    const owner = await repository.getUserById(party.service.ownerId);
+    const store = owner ? storeOf(owner, party.service.kind) : null;
+    if (owner && store) {
+      ids = [owner.id, ...(store.team ?? []).map((member) => member.userId)]
+        .filter((id) => hasRight(owner, party.service!.kind, id, 'work'));
+    }
+  } else if (party.isStore) {
     const owner = await repository.getUserById(party.userId);
     if (owner?.sellerProfile) ids = storeCrew(owner, 'posts');
   }
@@ -445,7 +538,9 @@ async function announceMessage(message: Message, senderId: string, repository: R
   const { from, to } = message;
   const sender = actorName(from.displayName, from.handle);
   const recipient = toWhom(to.isStore ? to.displayName : null);
-  const first = message.deal?.kind === 'offer'
+  const first = message.deal?.edited
+    ? `${sender} edited a private deal for ${recipient}`
+    : message.deal?.kind === 'offer'
     ? `${sender} sent ${recipient} a private deal`
     : message.deal?.kind === 'request'
       ? `${sender} asked ${recipient} for a private deal`
@@ -460,7 +555,8 @@ async function announceMessage(message: Message, senderId: string, repository: R
     group: {
       key: messageGroup(message.threadId),
       actor: sender,
-      title: ({ count }) => (count === 1 ? first : `${sender} sent ${recipient} ${count} messages`),
+      // An edited deal is named even in a run of messages: what the buyer was doing with it has to start again.
+      title: ({ count }) => (count === 1 || message.deal?.edited ? first : `${sender} sent ${recipient} ${count} messages`),
     },
   }, { except: senderId });
 }
@@ -483,15 +579,134 @@ export async function messageFromShop(
   /** A button under the words: where the buyer acts on it, inside Figmark. */
   link?: MessageLink,
 ): Promise<Message | null> {
+  return shopThreadMessage(repository, shopId, buyerId, 'shop', text, senderId, link ? { link } : {});
+}
+
+/** A private deal as its card in the chat shows it, now. */
+function offerOf(listing: Listing): MessageDeal {
+  const photo = listing.photos.find((row) => row.isPrimary) ?? listing.photos[0];
+  return {
+    kind: 'offer', listingId: listing.id, title: listing.title, priceMinor: listing.priceMinor,
+    quantity: listing.quantityAvailable, photo: photo?.url || null,
+    expiresAt: listing.expiresAt ?? null,
+    wasMinor: listing.dealFrom && listing.dealFrom.priceMinor !== listing.priceMinor ? listing.dealFrom.priceMinor : null,
+  };
+}
+
+/** What an edit changed about a private deal, as its buyer would say it. */
+function dealChanges(before: Listing, after: Listing): string[] {
+  const photos = (listing: Listing) => listing.photos.map((photo) => photo.url || photo.blobName).join();
+  // The form sends every field back, so "not set" comes home as 0, "" or an empty list: none of those is a change.
+  const plain = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.length ? value.map(plain) : null;
+    if (value && typeof value === 'object') {
+      const kept = Object.entries(value).map(([key, entry]) => [key, plain(entry)] as const)
+        .filter(([, entry]) => entry !== null).sort(([a], [b]) => a.localeCompare(b));
+      return kept.length ? kept : null;
+    }
+    return value || null;
+  };
+  const same = (a: unknown, b: unknown) => JSON.stringify(plain(a)) === JSON.stringify(plain(b));
+  const units = (count: number) => `${count} unit${count === 1 ? '' : 's'}`;
+  return [
+    before.priceMinor !== after.priceMinor ? `Price ${rupees(before.priceMinor)} → ${rupees(after.priceMinor)}` : '',
+    before.quantityAvailable !== after.quantityAvailable ? `${units(before.quantityAvailable)} → ${units(after.quantityAvailable)}` : '',
+    before.title !== after.title ? 'New title' : '',
+    photos(before) !== photos(after) ? 'New photos' : '',
+    !same([before.shippingMinor, before.shippingBands], [after.shippingMinor, after.shippingBands]) ? 'New shipping price' : '',
+    !same([before.advancePercent, before.advanceFlatMinor], [after.advancePercent, after.advanceFlatMinor]) ? 'New advance' : '',
+    (before.description ?? '') !== (after.description ?? '') || !same(before.attributes, after.attributes)
+      || !same(before.deliveryEta, after.deliveryEta) || !same(before.offers, after.offers) ? 'New details' : '',
+  ].filter(Boolean);
+}
+
+/**
+ * Tell a private deal's buyer the shop edited it: the deal as it is now, in
+ * their chat, with a notice. True when it reached them.
+ */
+export async function tellDealEdited(repository: Repo, before: Listing, after: Listing, senderId: string): Promise<boolean> {
+  if (!after.privateFor) return false;
+  const changes = dealChanges(before, after);
+  const text = `I edited your private deal: ${after.title}. ${changes.length ? `${changes.join(', ')}. ` : ''}`
+    + `The timer starts again: ${dealLengthText(dealLength(after))}.`;
+  const sent = await shopThreadMessage(repository, after.sellerId, after.privateFor, 'shop', text, senderId,
+    { deal: { ...offerOf(after), edited: changes } });
+  return sent !== null;
+}
+
+/**
+ * A message from a buyer to a shop, written by the server for them - asking
+ * the shop to send one order to another address, with Yes and No under it.
+ */
+export async function messageToShop(
+  repository: Repo,
+  shopId: string,
+  buyerId: string,
+  text: string,
+  extras: Pick<Message, 'addressChange' | 'item'>,
+): Promise<Message | null> {
+  return shopThreadMessage(repository, shopId, buyerId, 'buyer', text, buyerId, extras);
+}
+
+/**
+ * A message from a forwarder or studio, in its own voice, to a customer -
+ * the thread the customer reaches from the store's Message button, whoever
+ * on the crew sent it. Null when it cannot be delivered.
+ */
+export async function messageFromServiceStore(
+  repository: Repo,
+  ownerId: string,
+  kind: StoreKind,
+  senderId: string,
+  customerId: string,
+  text: string,
+  extras: Pick<Message, 'link' | 'payLink' | 'quote'>,
+): Promise<Message | null> {
+  const [owner, customer] = await Promise.all([repository.getUserById(ownerId), repository.getUserById(customerId)]);
+  const us = owner ? serviceParty(owner, kind) : null;
+  if (!us || !customer?.username) return null;
+  const them = await partyFor(customer.username, repository);
+  if (!them || them.userId === us.userId) return null;
+  if (await blockedBetween(us.userId, them, repository)) return null;
+  const now = new Date().toISOString();
+  const message: Message = {
+    id: `msg_${randomUUID().slice(0, 12)}`,
+    threadId: threadIdFor(us.handle, them.handle),
+    from: us,
+    to: them,
+    body: text,
+    readAt: null,
+    ...(extras.link ? { link: extras.link } : {}),
+    ...(extras.payLink ? { payLink: extras.payLink } : {}),
+    ...(extras.quote ? { quote: extras.quote } : {}),
+    createdAt: now,
+    updatedAt: now,
+  };
+  const saved = await repository.sendMessage(message);
+  await announceMessage(message, senderId, repository);
+  return saved;
+}
+
+async function shopThreadMessage(
+  repository: Repo,
+  shopId: string,
+  buyerId: string,
+  speaker: 'shop' | 'buyer',
+  text: string,
+  senderId: string,
+  extras: Pick<Message, 'link' | 'addressChange' | 'item' | 'deal'>,
+): Promise<Message | null> {
   const [shop, buyer] = await Promise.all([repository.getUserById(shopId), repository.getUserById(buyerId)]);
   const shopHandle = shop?.sellerProfile?.username;
   if (!shop || !buyer?.username || !shopHandle) return null;
-  const us: MessageParty = {
+  const store: MessageParty = {
     handle: shopHandle.toLowerCase(), userId: shop.id, isStore: true,
     displayName: shop.sellerProfile!.storefrontName || shop.displayName,
   };
-  const them = await partyFor(buyer.username, repository);
-  if (!them || isSelf(senderId, us, them) || await blockedBetween(shop.id, them, repository)) return null;
+  const person = await partyFor(buyer.username, repository);
+  if (!person) return null;
+  const [us, them] = speaker === 'shop' ? [store, person] : [person, store];
+  if (isSelf(senderId, us, them) || await blockedBetween(us.userId, them, repository)) return null;
 
   const now = new Date().toISOString();
   const message: Message = {
@@ -501,7 +716,10 @@ export async function messageFromShop(
     to: them,
     body: text,
     readAt: null,
-    ...(link ? { link } : {}),
+    ...(extras.link ? { link: extras.link } : {}),
+    ...(extras.item ? { item: extras.item } : {}),
+    ...(extras.deal ? { deal: extras.deal } : {}),
+    ...(extras.addressChange ? { addressChange: extras.addressChange } : {}),
     createdAt: now,
     updatedAt: now,
   };
@@ -522,8 +740,6 @@ const SHOP_BADGES = new Set<BadgeKind>(SALE_MILESTONES.map((step) => step.kind))
 const SALES_LINES: ReadonlySet<string> = new Set(['Orders completed', 'Dispatched on time']);
 /** Stickers that are nothing but a sales count. */
 const SALES_STICKERS: ReadonlySet<string> = new Set(['s-sales']);
-/** Badges that name a sales count. */
-const SALES_BADGES: ReadonlySet<BadgeKind> = new Set<BadgeKind>(['hundred_sales']);
 
 /** An honour (sticker) as a visitor sees it: the tier earned, never the count behind it. */
 function publicSticker<T extends StickerView>(sticker: T): T[] {
@@ -545,6 +761,8 @@ async function send(request: HttpRequest, _context: InvocationContext) {
     body?: string; as?: string; deal?: Partial<MessageDeal> | null; replyToId?: string | null;
     /** An item this message is about: one either side of the chat sells. */
     itemId?: string | null;
+    /** An order between these two that the message is about: it carries a button to it. */
+    orderId?: string | null;
     /** Names from POST /api/message-photos, uploaded by the sender. */
     photos?: unknown;
   };
@@ -563,7 +781,7 @@ async function send(request: HttpRequest, _context: InvocationContext) {
     }
     photoNames = [...new Set(body.photos as string[])];
   }
-  if (!text && !body.deal && !body.itemId && photoNames.length === 0) {
+  if (!text && !body.deal && !body.itemId && !body.orderId && photoNames.length === 0) {
     return error(400, 'invalid_message', 'Write something first.');
   }
   if (text.length > 4000) return error(400, 'invalid_message', 'Keep a message under 4000 characters.');
@@ -583,6 +801,7 @@ async function send(request: HttpRequest, _context: InvocationContext) {
   if (them.handle === us.handle || isSelf(user.id, us, them)) return error(400, 'invalid_handle', 'You cannot message yourself.');
   const wall = await blockedBetween(user.id, them, repository);
   if (wall === 'you') return error(403, 'blocked', `You blocked @${them.handle}. Unblock them to write.`);
+  if (wall === 'you_banned') return error(403, 'blocked', `Your shop keeps @${them.handle} out of messaging. Lift it under Profile → Settings → Restricted from your shop to write.`);
   // Not saying who blocked whom: being told is its own message.
   if (wall === 'them') return error(403, 'blocked', `@${them.handle} is not taking messages from you.`);
 
@@ -612,13 +831,7 @@ async function send(request: HttpRequest, _context: InvocationContext) {
     if (!us.isStore || !listing || listing.privateFor !== them.userId || listing.sellerId !== us.userId) {
       return error(400, 'invalid_deal', 'Make the private deal for this buyer first.');
     }
-    const photo = listing.photos.find((row) => row.isPrimary) ?? listing.photos[0];
-    deal = {
-      kind: 'offer', listingId: listing.id, title: listing.title, priceMinor: listing.priceMinor,
-      quantity: listing.quantityAvailable, photo: photo?.url || null,
-      expiresAt: listing.expiresAt ?? null,
-      wasMinor: listing.dealFrom && listing.dealFrom.priceMinor !== listing.priceMinor ? listing.dealFrom.priceMinor : null,
-    };
+    deal = offerOf(listing);
     text ||= `Private deal for you: ${listing.title}`;
   } else if (body.deal?.kind === 'request') {
     if (!them.isStore) return error(400, 'invalid_deal', 'Ask a shop for a private deal.');
@@ -635,10 +848,30 @@ async function send(request: HttpRequest, _context: InvocationContext) {
     return error(400, 'invalid_deal', 'A deal is an offer or a request.');
   }
 
+  // An order the message is about: one between these two, and nobody else.
+  // The button to it is written here, never taken from the sender, so it is
+  // only ever this order's own page - the shop has it to hand when it replies.
+  let item: MessageItem | null = null;
+  let link: MessageLink | null = null;
+  if (body.orderId) {
+    const order = await repository.getOrder(String(body.orderId));
+    const ends = new Set([us.userId, them.userId]);
+    if (!order || !ends.has(order.buyerId) || !ends.has(order.sellerId)) {
+      return error(404, 'not_found', 'That order is not one between the two of you.');
+    }
+    link = { href: `/order/${encodeURIComponent(order.id)}`, label: 'Open the order' };
+    const listing = await repository.getListing(order.listingId);
+    const photo = listing ? listing.photos.find((row) => row.isPrimary) ?? listing.photos[0] : null;
+    item = {
+      listingId: order.listingId, title: order.itemName, photo: photo?.url || null,
+      priceMinor: order.unitPriceMinor, currency: order.currency, condition: listing?.condition ?? '',
+    };
+    text ||= `About my order: ${order.itemName}`;
+  }
+
   // An item the message is about: one this chat's shop sells, and that the
   // writer can see - a private deal is its own buyer's and its shop's only.
-  let item: MessageItem | null = null;
-  if (body.itemId) {
+  if (body.itemId && !item) {
     const listing = await repository.getListing(String(body.itemId));
     const sellers = new Set([us.userId, them.userId]);
     const visible = listing && listing.status !== 'draft' && listing.status !== 'archived'
@@ -678,6 +911,7 @@ async function send(request: HttpRequest, _context: InvocationContext) {
     ...(deal ? { deal } : {}),
     ...(item ? { item } : {}),
     ...(replyTo ? { replyTo } : {}),
+    ...(link ? { link } : {}),
     createdAt: now,
     updatedAt: now,
   };
@@ -943,6 +1177,12 @@ async function publicProfile(request: HttpRequest, _context: InvocationContext) 
 
   const found = await repository.getByHandle(handle);
   if (!found) return error(404, 'not_found', `Nobody holds @${handle}.`);
+  if (found.service) {
+    // A forwarder's or studio's username opens its store page.
+    const store = storeOf(found.user, found.service);
+    if (!store) return error(404, 'not_found', `Nobody holds @${handle}.`);
+    return json(200, { redirect: `/services/${found.service}/${store.directorySlug}` });
+  }
 
   const { user, isStore }: { user: User; isStore: boolean } = found;
   const side = isStore ? 'store' : 'person';
@@ -984,10 +1224,13 @@ async function publicProfile(request: HttpRequest, _context: InvocationContext) 
   const shop = isStore ? user.sellerProfile : null;
 
   const now = Date.now();
-  const stateOf = (listing: Listing): 'active' | 'sold' | 'expired' =>
-    listing.status === 'sold_out' || listing.quantityAvailable === 0 ? 'sold'
+  // Out of stock only because a buyer says they paid and the shop has not
+  // confirmed it: reserved, not sold - it comes back if the money never came.
+  const checking = new Set(sales.filter(awaitingPaymentCheck).map((order) => order.listingId));
+  const stateOf = (listing: Listing): 'active' | 'reserved' | 'sold' | 'expired' =>
+    listing.status === 'sold_out' || listing.quantityAvailable === 0 ? (checking.has(listing.id) ? 'reserved' : 'sold')
       : listing.expiresAt && Date.parse(listing.expiresAt) <= now ? 'expired' : 'active';
-  const ORDER = { active: 0, sold: 1, expired: 2 } as const;
+  const ORDER = { active: 0, reserved: 1, sold: 2, expired: 3 } as const;
   // Drafts, private deals and members-only drops are nobody else's business.
   const listings = all
     .filter((listing) => (listing.status === 'active' || listing.status === 'sold_out') && !listing.unlisted && !listing.feeHold && !listing.privateFor)
@@ -1029,7 +1272,7 @@ async function publicProfile(request: HttpRequest, _context: InvocationContext) 
     tags: (isStore ? shop?.tags : user.tags) ?? [],
     // What the shop is known for beyond its own tags, from what it lists;
     // and badges read off its orders, worked out here and never stored.
-    identity: (shop?.identity ?? []).map((tag) => ({ key: tag.k, label: tag.l, own: Boolean(tag.own) })),
+    identity: cleanIdentity(shop?.identity ?? []).map((tag) => ({ key: tag.k, label: tag.l, own: Boolean(tag.own) })),
     // The other categories the shop says it carries, beside what it is known for.
     alsoSells: isStore ? (shop?.alsoSells ?? []) : [],
     earned: isStore ? earnedTags(sales) : [],
@@ -1046,7 +1289,9 @@ async function publicProfile(request: HttpRequest, _context: InvocationContext) 
     ownerHandle: isStore ? (user.username ?? null) : null,
     sellerId: user.id,
     // The same Trust a listing's "Posted by" card shows, so the two never disagree.
-    trustScore: isStore ? user.sellerTrust.score : null,
+    // Null until an order with the shop has completed: before that the score
+    // is nothing buyers said, exactly as the listing's card puts it.
+    trustScore: isStore && (user.sellerTrust.completedTransactions ?? 0) > 0 ? user.sellerTrust.score : null,
     // "Finish 7 more orders" is a sales count too: the visitor sees the level, not why it waits.
     level: level && !own ? { ...level, heldBack: null, breakdown: level.breakdown.filter((line) => !SALES_LINES.has(line.label)) } : level,
     stickers: isStore ? storeStickers(facts).flatMap((sticker) => (own ? [sticker] : publicSticker(sticker))) : [],
@@ -1059,12 +1304,17 @@ async function publicProfile(request: HttpRequest, _context: InvocationContext) 
     // What the person has won in competitions, debates and guesses: a person's page only.
     // A shop and its owner are one account: sale milestones are the shop's,
     // everything else - wins, accepted answers - is the person's.
-    gameBadges: [...(user.badges ?? [])]
-      .filter((badge) => SHOP_BADGES.has(badge.kind) === isStore && (own || !SALES_BADGES.has(badge.kind)))
+    // A shop wears one sales badge - its highest step, Bronze to Diamond - which
+    // says the step reached and never the count past it.
+    gameBadges: (isStore
+      ? [topSaleBadge(user.badges ?? [])].filter((badge): badge is Badge => Boolean(badge))
+      : [...(user.badges ?? [])].filter((badge) => !SHOP_BADGES.has(badge.kind)))
       .sort((a, b) => b.at.localeCompare(a.at)).slice(0, 12)
       .map((badge) => ({ ...badge, detail: badgeDetail(badge) })),
+    // How far toward the next sales step: the shop's own business, so only its own copy has it.
+    salesCount: isStore && own ? sales.filter((order) => order.accepted).length : null,
     /** What the tabs and chips count, so neither has to guess. */
-    counts: { listings: listings.length, onSale: count('active'), sold: count('sold'), expired: count('expired') },
+    counts: { listings: listings.length, onSale: count('active'), reserved: count('reserved'), sold: count('sold'), expired: count('expired') },
     // Active first, then sold out, then expired.
     listings: listings.map(({ listing, state }) => ({
       id: listing.id,

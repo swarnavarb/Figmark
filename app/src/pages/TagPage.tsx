@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { SkelGrid } from '../components/PageSkeletons';
+import { SkelGrid, SkelPosts } from '../components/PageSkeletons';
 import { Link, useParams } from 'react-router-dom';
 import { ApiRequestError, api, type PostCard, type ShopCard } from '../api';
 import { SocialPostCard } from '../components/SocialPost';
@@ -22,16 +22,17 @@ export function TagPage() {
   const { slug = '' } = useParams<{ slug: string }>();
   const [data, setData] = useState<{ tag: { key: string; label: string }; shops: ShopCard[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [posts, setPosts] = useState<PostCard[]>([]);
+  // Null until the posts answer, so "Nothing here yet" waits for both lists.
+  const [posts, setPosts] = useState<PostCard[] | null>(null);
 
   useEffect(() => {
     setData(null);
     setError(null);
-    setPosts([]);
+    setPosts(null);
     void api.shopsByTag(slug).then(setData).catch((err: unknown) =>
       setError(err instanceof ApiRequestError ? err.message : 'Could not load this tag.'));
     // The posts are extra: a tag with no posts is still a page of shops.
-    void api.topicPosts(slug).then((found) => setPosts(found.posts)).catch(() => undefined);
+    void api.topicPosts(slug).then((found) => setPosts(found.posts)).catch(() => setPosts([]));
   }, [slug]);
 
   return (
@@ -51,14 +52,15 @@ export function TagPage() {
             </div>
             <Link to={`/?q=${encodeURIComponent(data.tag.label)}`} className="btn btn--quiet">See items</Link>
           </div>
-          {data.shops.length === 0 && posts.length === 0 ? (
+          {data.shops.length === 0 && posts?.length === 0 ? (
             <EmptyState title="Nothing here yet">Try another tag, or search for what you are after.</EmptyState>
           ) : data.shops.length > 0 && (
             <div className="tagpage__grid">
               {data.shops.map((shop) => <ShopTile key={shop.id} shop={shop} />)}
             </div>
           )}
-          {posts.length > 0 && (
+          {posts === null && <SkelPosts n={data.shops.length === 0 ? 2 : 1} />}
+          {posts && posts.length > 0 && (
             <section className="tagpage__posts">
               <h2 className="tagpage__sub">Posts about {data.tag.label}</h2>
               <VoiceProvider>

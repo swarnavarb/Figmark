@@ -1,3 +1,4 @@
+import { HAS_KEYBOARD } from '../keyboard';
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import type { Post } from '@shared/models';
 import {
@@ -15,11 +16,19 @@ import { formatMoney } from '../format';
 import { shrink } from './PhotoManager';
 import { ErrorNotice, Modal, Thumb, leadPhoto } from './ui';
 import { Icon } from './Icon';
+import { InfoTip } from './InfoTip';
+import { EngageHelp } from './EngageHelp';
 import { PostPreview } from './PostPreview';
 import { useSession } from '../session';
 import { CREDIT_LIFE_DAYS } from '@shared/play';
 import { PERK_IDEAS, REFERRAL_DEFAULT_PER_PERSON, REFERRAL_MAX_MILESTONES, REFERRAL_MAX_PER_PERSON, REFERRAL_PERK_MAX, TIMING_LABELS } from '@shared/referral';
 import type { SpreadAbout } from './SpreadKit';
+import { affiliateUnitMinor, linkDiscountMinor } from '@shared/affiliate';
+import {
+  KEEP_WARN_SHARE, driveImpact, driveOverlaps, listingPlanInput, suggestDrive,
+  type DriveAction, type DriveAmounts, type DriveItem, type DriveSuggestion, type ItemPlan,
+} from '@shared/offer-plan';
+import type { LoyaltyCard } from '@shared/loyalty';
 import type { Listing } from '@shared/models';
 import type { PowerSaleView } from '../api';
 import '../styles/PostStudio.css';
@@ -113,6 +122,106 @@ interface Answer {
 const blank = (): Answer => ({ label: '', photo: null, item: null });
 
 /** Rupees typed, as paise; null when it is not a sensible amount. */
+/**
+ * The shop's items a drive covers, as the overlap check reads them: every item
+ * for the whole shop (null), one item by id, nothing for a drop (undefined).
+ */
+function driveItems(items: readonly Listing[] | null, only: string | null | undefined): DriveItem[] {
+  if (!items || only === undefined) return [];
+  return items
+    .filter((listing) => only === null || listing.id === only)
+    .map((listing) => {
+      const commissionMinor = affiliateUnitMinor(listing.affiliate, listing.priceMinor);
+      return {
+        title: listing.title,
+        commissionMinor,
+        linkOffMinor: commissionMinor > 0 ? linkDiscountMinor(listing.affiliate) : 0,
+        firstOrder: (listing.offers ?? []).some((offer) => offer.kind === 'first_order'),
+      };
+    });
+}
+
+/**
+ * The drive as typed, priced on every listed item with what each already
+ * gives - the same sums as the item's Offers & rewards popup - and the
+ * amounts the planner would suggest instead.
+ */
+function DriveCheck({ items, cards, amounts, target, onUse }: {
+  items: Listing[] | null;
+  cards: LoyaltyCard[];
+  amounts: DriveAmounts;
+  target: Parameters<typeof driveImpact>[1];
+  onUse: (suggestion: DriveSuggestion) => void;
+}) {
+  if (!items || items.length === 0) return null;
+  const plans: ItemPlan[] = items.map((listing) => ({ id: listing.id, title: listing.title, input: listingPlanInput(listing, cards) }));
+  const impact = driveImpact(amounts, target, plans);
+  const suggestion = suggestDrive(plans);
+  const same = suggestion && suggestion.rewardMinor === amounts.rewardMinor && suggestion.welcomeMinor === amounts.welcomeMinor
+    && (suggestion.target.kind === target.kind) && (suggestion.target.kind === 'shop' || (target.kind === 'listing' && suggestion.target.listingId === target.listingId));
+  const covered = impact.rows.filter((row) => row.covered);
+  const low = covered.filter((row) => row.worst.keptShare < KEEP_WARN_SHARE);
+  const pct = (share: number) => `${Math.max(0, Math.round(share * 100))}%`;
+  return (
+    <div className="pstudio__check">
+      <p className="pstudio__checkhead">
+        <b>🧮 Checked on {covered.length === 1 ? 'the item' : `${covered.length} listed items`}</b>
+        <span>Worst case per sale: a new buyer through a link, with your offers, commission and this drive.</span>
+      </p>
+      {covered.length === 0 ? null : low.length === 0 ? (
+        <p className="pstudio__checkok">✓ Every item still keeps at least {pct(KEEP_WARN_SHARE)} of its price. Lowest: {covered[0]!.title} at {pct(covered[0]!.worst.keptShare)}.</p>
+      ) : (
+        <ul className="pstudio__checklow">
+          {low.slice(0, 4).map((row) => (
+            <li key={row.id} className={row.worst.keptMinor <= 0 ? 'is-loss' : undefined}>
+              <span>{row.title}</span>
+              <b>{row.worst.keptMinor <= 0 ? 'could lose money' : `keeps ${pct(row.worst.keptShare)}`}</b>
+            </li>
+          ))}
+          {low.length > 4 && <li><span>and {low.length - 4} more under {pct(KEEP_WARN_SHARE)}</span></li>}
+        </ul>
+      )}
+      {suggestion && !same && (
+        <div className="pstudio__sug">
+          <span>
+            <b>Suggested: {suggestion.rewardMinor ? `${formatMoney(suggestion.rewardMinor, 'INR')} per new buyer` : 'no per-buyer credit'}
+              {suggestion.welcomeMinor ? `, ${formatMoney(suggestion.welcomeMinor, 'INR')} welcome credit` : ', no welcome credit'}
+              {suggestion.target.kind === 'listing' ? ` on "${suggestion.title}"` : ' on your whole shop'}</b>
+            {suggestion.why.map((line) => <small key={line}>{line}</small>)}
+          </span>
+          <button type="button" className="btn btn--sm" onClick={() => onUse(suggestion)}>Use these</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Where a drive doubles up on the shop's item offers, with the shop's choice for each. */
+function DriveOverlapNotes({ overlaps, onPick }: {
+  overlaps: ReturnType<typeof driveOverlaps>;
+  onPick: (id: string, action: DriveAction) => void;
+}) {
+  if (overlaps.length === 0) return null;
+  return (
+    <div className="pstudio__clashes">
+      {overlaps.map((overlap) => (
+        <div key={overlap.id} className="pstudio__clash" role="status">
+          <b>⚠️ {overlap.title}</b>
+          <p>{overlap.body}</p>
+          <div className="pstudio__clashpick">
+            {overlap.choices.map((choice) => (
+              <button key={choice.id} type="button" className="pstudio__clashbtn" onClick={() => onPick(overlap.id, choice.id)}>
+                <b>{choice.label}</b>
+                {choice.hint && <span>{choice.hint}</span>}
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function paise(text: string): number | null {
   const value = Number(text.replace(/[,\s₹]/g, ''));
   if (!text.trim() || !Number.isFinite(value) || value < 0) return null;
@@ -309,6 +418,15 @@ function TermsField({ value, onChange }: { value: string; onChange: (value: stri
   );
 }
 
+/** What a studio can open already set up with. */
+export type StudioPresets = {
+  stock?: boolean; prize?: boolean; spread?: SpreadAbout; spreadAmounts?: DriveAmounts;
+  /** Words already typed somewhere else - the feed's post box - to start the text from. */
+  text?: string;
+  /** An item not yet published: the drive is handed back rather than posted, and started once the item is live. */
+  spreadLater?: (body: NewPost) => void;
+};
+
 export function PostStudio({
   mode: start, storeId = null, storeName = null, forumId = null, figmark = false, presets = {}, onClose, onPosted,
 }: {
@@ -318,7 +436,7 @@ export function PostStudio({
    * stock next?", "Debate with a prize" - and what a Spread the word started
    * from a live drop or an item is about.
    */
-  presets?: { stock?: boolean; prize?: boolean; spread?: SpreadAbout };
+  presets?: StudioPresets;
   /** Said as this shop; null for the person. */
   storeId?: string | null;
   storeName?: string | null;
@@ -336,7 +454,7 @@ export function PostStudio({
   const [mode, setMode] = useState<StudioMode>(figmark ? 'contest' : (start === 'contest' || start === 'guess' || start === 'spread') && !asShop ? 'photo' : start);
   const draft = useDraftPhotos();
   const { photos } = draft;
-  const [text, setText] = useState('');
+  const [text, setText] = useState(presets.text ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const files = useRef<HTMLInputElement | null>(null);
@@ -345,6 +463,8 @@ export function PostStudio({
   const [terms, setTerms] = useState(() => lastTerms(storeId));
   // How long credit won on this post lasts, in days; 0 for never. The shop's call.
   const [creditDays, setCreditDays] = useState(0);
+  // The help sheet the i in the header opens.
+  const [helpOpen, setHelpOpen] = useState(false);
 
   // Photo / flex
   const [at, setAt] = useState(0);
@@ -404,7 +524,8 @@ export function PostStudio({
   const [timing, setTiming] = useState<'before' | 'during' | 'after'>(about?.kind === 'drop' ? about.timing : 'before');
   const [spreadItem, setSpreadItem] = useState<string>(about?.kind === 'listing' ? about.listingId : '');
   const [driveHours, setDriveHours] = useState(72);
-  const [perJoin, setPerJoin] = useState('100');
+  const amounts = presets.spreadAmounts;
+  const [perJoin, setPerJoin] = useState(amounts ? (amounts.rewardMinor ? String(amounts.rewardMinor / 100) : '') : '100');
   const [perPerson, setPerPerson] = useState(String(REFERRAL_DEFAULT_PER_PERSON));
   const [topOn, setTopOn] = useState(false);
   // Goals the whole drive unlocks together, and the welcome a new buyer gets: the shop sets each.
@@ -412,11 +533,15 @@ export function PostStudio({
     { at: '10', credit: '50', perk: about?.kind === 'drop' ? PERK_IDEAS[0] : '' },
     { at: '25', credit: '', perk: about?.kind === 'drop' ? PERK_IDEAS[1] : PERK_IDEAS[2] },
   ]);
-  const [welcomeOn, setWelcomeOn] = useState(true);
-  const [welcome, setWelcome] = useState('50');
+  const [welcomeOn, setWelcomeOn] = useState(amounts ? amounts.welcomeMinor > 0 : true);
+  const [welcome, setWelcome] = useState(amounts?.welcomeMinor ? String(amounts.welcomeMinor / 100) : '50');
   const [topPrize, setTopPrize] = useState('500');
   const [drops, setDrops] = useState<PowerSaleView[] | null>(null);
   const [ownItems, setOwnItems] = useState<Listing[] | null>(null);
+  /** Overlaps with the shop's item offers that the shop chose to keep. */
+  const [keptOverlaps, setKeptOverlaps] = useState<string[]>([]);
+  /** The shop's loyalty cards, so the item check counts their rewards too. */
+  const [cards, setCards] = useState<LoyaltyCard[]>([]);
 
   useEffect(() => {
     if (mode !== 'spread' || !storeId || !asShop) return;
@@ -426,6 +551,7 @@ export function PostStudio({
         .catch(() => live && setDrops([]));
     }
     if (!ownItems) {
+      api.myLoyaltyCards().then((result) => live && setCards(result.cards)).catch(() => undefined);
       api.myListings(storeId).then((result) => live && setOwnItems(result.listings.filter((listing) => listing.status === 'active' && !listing.privateFor)))
         .catch(() => live && setOwnItems([]));
     }
@@ -569,7 +695,7 @@ export function PostStudio({
       if (topOn && !paise(topPrize)) return 'Set the bonus, or turn it off';
       if (spreadOn === 'drop' && !pickedDrop) return 'Pick the live drop';
       if (spreadOn === 'drop' && dropDone && timing !== 'after') return 'That drop has ended: pick After';
-      if (spreadOn === 'listing' && !spreadItem) return 'Pick the item';
+      if (spreadOn === 'listing' && !spreadItem && !presets.spreadLater) return 'Pick the item';
       return null;
     }
     if (voting) {
@@ -691,6 +817,13 @@ export function PostStudio({
         },
       };
     }
+    // For an item still being listed: kept with its form, and posted the moment it is live.
+    if (mode === 'spread' && presets.spreadLater) {
+      draft.keep(body.photoUrls ?? []);
+      presets.spreadLater(body);
+      setBusy(false);
+      return;
+    }
     try {
       const { post } = await api.createPost(body);
       if (tc && prizeUsed) rememberTerms(storeId, tc);
@@ -757,7 +890,7 @@ export function PostStudio({
               )}
             </div>
           ) : (
-            <div className="pstudio__cover"><img src={photos[at]} alt="" /></div>
+            <div className="pstudio__cover"><img src={photos[at]} alt="" loading="lazy" decoding="async" /></div>
           )}
           <div className="flexstrip">
             {photos.map((url, index) => (
@@ -839,13 +972,30 @@ export function PostStudio({
 
         {view === 'edit' && (
         <div className={`pstudio__hero pstudio__hero--${meta.hue}`} key={`hero-${mode}`}>
-          <span className="pstudio__heroemoji" aria-hidden="true">{meta.emoji}</span>
+          {/* The Grow page's cards outnumber these tabs: "What to stock next" is a
+              poll and "Debate with a prize" a debate. Named as the card was, so the
+              seller sees the thing they tapped, not a different-sounding tab. */}
+          <span className="pstudio__heroemoji" aria-hidden="true">{mode === 'poll' && stock ? '📦' : meta.emoji}</span>
           <span className="pstudio__herocopy">
-            <strong>{figmark ? 'Weekly theme challenge' : meta.title}</strong>
-            <span>{meta.line}</span>
+            <strong>{figmark ? 'Weekly theme challenge'
+              : mode === 'poll' && stock ? 'What to stock next'
+              : mode === 'debate' && prizeOn && asShop ? 'Debate with a prize' : meta.title}</strong>
+            <span>{mode === 'poll' && stock
+              ? 'A poll of what to bring in next. Voters get first dibs when you list it.'
+              : mode === 'debate' && prizeOn && asShop ? 'Two sides, and store credit for the best argument.' : meta.line}</span>
           </span>
+          {asShop && !figmark && (
+            <button type="button" className="pstudio__info" aria-label={`What is ${meta.title} and when to use it`}
+              onClick={() => setHelpOpen(true)}>i</button>
+          )}
         </div>
         )}
+        {helpOpen && (() => {
+          // A stock poll and a debate with or without a prize each have their own help.
+          const key = mode === 'poll' && stock ? 'stock' : mode === 'debate' ? (prizeOn && asShop ? 'debate' : 'versus') : mode;
+          const title = key === 'stock' ? 'What to stock next' : key === 'debate' ? 'Debate with a prize' : key === 'versus' ? 'Debate' : meta.title;
+          return <EngageHelp id={key} title={title} emoji={meta.emoji} onClose={() => setHelpOpen(false)} />;
+        })()}
 
         <div className="pstudio__view" role="tablist" aria-label="Edit or preview">
           {(['edit', 'preview'] as const).map((entry) => (
@@ -881,7 +1031,7 @@ export function PostStudio({
                 when: spreadOn === 'drop' && timing !== 'after' ? TIMING_LABELS[timing]
                   : `${label(DRIVE_HOURS, driveHours) ?? ''} left`,
                 about: spreadOn === 'drop' ? (pickedDrop?.name ?? 'your live drop')
-                  : spreadOn === 'listing' ? ((ownItems ?? []).find((item) => item.id === spreadItem)?.title ?? 'this item')
+                  : spreadOn === 'listing' ? ((ownItems ?? []).find((item) => item.id === spreadItem)?.title ?? (about?.kind === 'listing' ? about.title : 'this item'))
                     : (storeName ?? 'your shop'),
               } : null,
             }} />
@@ -957,7 +1107,7 @@ export function PostStudio({
             <div className="hotform">
               <label className="field">
                 <span>What is it?</span>
-                <input autoFocus value={spotLabel} maxLength={HOTSPOT_LABEL_MAX_CHARS}
+                <input autoFocus={HAS_KEYBOARD} value={spotLabel} maxLength={HOTSPOT_LABEL_MAX_CHARS}
                   onChange={(event) => setSpotLabel(event.target.value)} placeholder="Nendoroid Frieren #2367" />
               </label>
               <div className="hotform__status" role="radiogroup" aria-label="This piece is">
@@ -1000,7 +1150,7 @@ export function PostStudio({
                     <button type="button" className="pstudio__answerphoto" disabled={draft.uploading}
                       onClick={() => { setAnswerAt(index); answerFiles.current?.click(); }}
                       aria-label={entry.photo ? `Change the photo for answer ${index + 1}` : `Add a photo for answer ${index + 1}`}>
-                      {entry.photo ? <img src={entry.photo} alt="" /> : (
+                      {entry.photo ? <img src={entry.photo} alt="" loading="lazy" decoding="async" /> : (
                         <span className="debedit__empty"><Icon name="image" size={20} />{draft.uploading && answerAt === index ? 'Uploading…' : 'Add photo'}</span>
                       )}
                       {faceOf === 'versus' && <span className="debedit__tag">{index === 0 ? 'A' : 'B'}</span>}
@@ -1060,7 +1210,7 @@ export function PostStudio({
               )}
               {mode === 'poll' && (
                 <Toggle on={stock} onChange={setStock} title="Ask what to stock next"
-                  line="The results show in your Store Console, beside your insights." />
+                  line="The results show on your shop's Grow tab, under What buyers want you to stock." />
               )}
               <Toggle on={rewardOn} onChange={(on) => { setRewardOn(on); if (on && !closes) setCloses(72); }}
                 title="Reward the winning voters" line="Store credit for whoever picked the winner, earliest first.">
@@ -1118,8 +1268,24 @@ export function PostStudio({
 
           {mode === 'spread' && (
             <>
-              <Choice label="What are people sharing" value={spreadOn} onChange={setSpreadOn}
-                options={[{ id: 'shop', label: '🏪 Your shop' }, { id: 'drop', label: '⚡ A live drop' }, { id: 'listing', label: '🏷️ An item' }]} />
+              <p className="pstudio__note">
+                <Icon name="megaphone" size={14} /> You pay store credit for each <b>new person who joins Figmark</b> through a sharer&apos;s link. They do not need to buy.
+                Use it to get new followers or fill a live drop.{' '}
+                <InfoTip label="How is this different from affiliate commission?">
+                  <p><b>Spread the word</b> pays for new people who join. No purchase is needed. It runs for a short time, and the reward is store credit for your shop.</p>
+                  <p><b>Affiliate commission</b> pays for a sale of one item, from any buyer. It is always on, and the reward is money in the sharer&apos;s wallet. You set it on the item.</p>
+                  <p>Want more people? Spread the word. Want more sales of an item? Affiliate.</p>
+                </InfoTip>
+              </p>
+              {/* Opened from an item: it is about that item, so there is nothing to choose. */}
+              {about?.kind === 'listing' ? (
+                <p className="pstudio__note">
+                  <span>🏷️ People share <b>{about.title || 'this item'}</b>{presets.spreadLater ? ' - it starts the moment the item is live.' : '.'}</span>
+                </p>
+              ) : (
+                <Choice label="What are people sharing" value={spreadOn} onChange={setSpreadOn}
+                  options={[{ id: 'shop', label: '🏪 Your shop' }, { id: 'drop', label: '⚡ A live drop' }, { id: 'listing', label: '🏷️ An item' }]} />
+              )}
               {spreadOn === 'drop' && (
                 drops === null ? <p className="faint">Loading your live drops…</p>
                   : drops.length === 0 ? <p className="pstudio__note"><Icon name="bolt" size={14} /> No live drops coming up. Plan one first, then spread the word about it.</p>
@@ -1148,7 +1314,7 @@ export function PostStudio({
                       </>
                     )
               )}
-              {spreadOn === 'listing' && (
+              {spreadOn === 'listing' && about?.kind !== 'listing' && (
                 <label className="field">
                   <span>The item</span>
                   <select value={spreadItem} onChange={(event) => setSpreadItem(event.target.value)}>
@@ -1224,6 +1390,26 @@ export function PostStudio({
                   line="Paid on top, when the timer ends.">
                   <Rupees label="Bonus" value={topPrize} onChange={setTopPrize} placeholder="500" />
                 </Toggle>
+                <DriveCheck items={ownItems} cards={cards}
+                  amounts={{ rewardMinor: paise(perJoin) ?? 0, welcomeMinor: welcomeOn ? (paise(welcome) ?? 0) : 0 }}
+                  target={spreadOn === 'listing' && spreadItem ? { kind: 'listing', listingId: spreadItem } : { kind: 'shop' }}
+                  onUse={(suggestion) => {
+                    setPerJoin(suggestion.rewardMinor ? String(suggestion.rewardMinor / 100) : '');
+                    setWelcomeOn(suggestion.welcomeMinor > 0);
+                    if (suggestion.welcomeMinor > 0) setWelcome(String(suggestion.welcomeMinor / 100));
+                    if (suggestion.target.kind === 'listing') { setSpreadOn('listing'); setSpreadItem(suggestion.target.listingId); }
+                    else if (spreadOn === 'listing') setSpreadOn('shop');
+                  }} />
+                <DriveOverlapNotes
+                  overlaps={driveOverlaps(
+                    { rewardMinor: paise(perJoin) ?? 0, welcomeMinor: welcomeOn ? (paise(welcome) ?? 0) : 0 },
+                    driveItems(ownItems, spreadOn === 'listing' ? spreadItem : spreadOn === 'shop' ? null : undefined),
+                  ).filter((overlap) => !keptOverlaps.includes(overlap.id))}
+                  onPick={(id, action) => {
+                    if (action === 'no_welcome') setWelcomeOn(false);
+                    else if (action === 'no_per_buyer') setPerJoin('');
+                    else setKeptOverlaps((all) => [...all, id]);
+                  }} />
                 <p className="faint pstudio__cost">
                   At most {formatMoney((paise(perJoin) ?? 0) * Math.max(1, Number(perPerson) || 1)
                     + goals.reduce((sum, goal) => sum + (paise(goal.credit) ?? 0), 0), 'INR')} per sharer
@@ -1330,7 +1516,7 @@ export function PostStudio({
             {busy ? 'Posting…' : mode === 'photo' ? (spots.length ? `Post flex · ${spots.length} tagged` : 'Post')
               : mode === 'compare' ? 'Post before & after' : mode === 'question' ? 'Ask'
               : mode === 'debate' ? 'Start the debate' : mode === 'poll' ? 'Start the poll'
-                : mode === 'guess' ? 'Start guessing' : mode === 'spread' ? 'Start spreading' : 'Launch competition'}
+                : mode === 'guess' ? 'Start guessing' : mode === 'spread' ? (presets.spreadLater ? 'Start when live' : 'Start spreading') : 'Launch competition'}
           </button>
         </div>
       </div>

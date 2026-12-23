@@ -7,7 +7,7 @@ import type { BackendKind, DemoAccount } from '../../../shared/contracts.js';
 import type { ViewSource } from '../../../shared/seller-data.js';
 import type {
   ClientDevice,
-  Dispute, Follow, Forum, SiteContent, Like, Listing, ListingComment, Lot, Message, Order, Pledge, Post, Notification, PowerSale, Review, StoreReview, User, Want, WantOffer, WantSeeker,
+  Dispute, Follow, Forum, SiteContent, WaitlistEntry, Like, Listing, ListingComment, Lot, Message, Order, Post, Notification, PowerSale, Review, StoreReview, User, Want, WantOffer, WantSeeker,
 } from '../../../shared/models.js';
 
 export interface BackendStatus {
@@ -76,6 +76,12 @@ export interface CatalogQuery {
    * list is how a row outlives the account that made it.
    */
   includeHidden?: boolean;
+  /**
+   * Sold out too, not only active: for a search, which shows what has ended
+   * after what can be bought. Still never a draft, an archived item or one
+   * hidden behind a members' window.
+   */
+  withEnded?: boolean;
   /** The most an item may cost, in paise. Absent, zero or less means no ceiling. */
   maxPriceMinor?: number;
   /** The least an item may cost, in paise. Absent, zero or less means no floor. */
@@ -92,11 +98,13 @@ export interface CatalogQuery {
 /** What `listOrderFiguresForSeller` reads of each order. */
 export const ORDER_FIGURE_FIELDS = [
   'id', 'lotId', 'sellerId', 'buyerId', 'listingId', 'status', 'paymentStatus', 'hold', 'completedAt',
-  'protection', 'credits', 'accepted', 'paymentClaim', 'reversal', 'bookingOnly', 'payments', 'detailsCheck',
+  'protection', 'credits', 'accepted', 'paymentClaim', 'reversal', 'payments', 'detailsCheck',
   'placedAt', 'receivedAt', 'createdAt', 'updatedAt', 'quantity', 'unitPriceMinor', 'currency', 'checkpoints',
   'closure',
 ] as const;
 export type OrderFigures = Pick<Order, (typeof ORDER_FIGURE_FIELDS)[number]>;
+/** What `listOrderPlaces` reads of each order. */
+export type OrderPlaceFacts = Pick<Order, 'id' | 'sellerId' | 'status' | 'quantity' | 'unitPriceMinor' | 'placedAt' | 'shipTo'>;
 
 /**
  * Which slice of a feed to read. Posts sort newest first, ties by id
@@ -187,6 +195,8 @@ export interface Repository {
   getListingDraft(sellerId: string, draftId: string): Promise<ListingDraft | null>;
   saveListingDraft(draft: ListingDraft): Promise<ListingDraft>;
   deleteListingDraft(sellerId: string, draftId: string): Promise<boolean>;
+  /** Drafts of every shop first saved before this moment, oldest first: the ones past keeping. */
+  listListingDraftsCreatedBefore(beforeIso: string, limit: number): Promise<ListingDraft[]>;
 
   /** The route templates a shop has written. */
   listRoutes(sellerId: string): Promise<TrackingRoute[]>;
@@ -300,19 +310,31 @@ export interface Repository {
   listWantIdsSeekingBy(userId: string): Promise<string[]>;
   deleteWantSeeker(id: string, wantId: string): Promise<void>;
   /**
-   * Everyone who has pledged to one pre-order.
-   *
-   * Read to draw the meter, to name the roster, and to call the pledges in the
-   * moment it fills - all three want the whole set, which is one partition.
+   * Hunts whose time ran out before `beforeIso`, open or closed, oldest first:
+   * for the clock that deletes them with everything hanging off them.
    */
-  listPledges(listingId: string): Promise<Pledge[]>;
+  listWantsEndedBefore(beforeIso: string, limit: number): Promise<Want[]>;
+  /** Delete one hunt row. Its answers, names and photos are the caller's to delete. */
+  deleteWant(id: string, buyerId: string): Promise<void>;
+  deleteWantOffer(id: string, wantId: string): Promise<void>;
+  /**
+   * One pre-order's waitlist, oldest first - waiting, accepted, rejected and
+   * bought alike. One partition.
+   */
+  listWaitlist(listingId: string): Promise<WaitlistEntry[]>;
   /**
    * A forwarder or artist store's work of one type - requests, channel
    * messages, followers - newest first. One partition: the store's.
    */
   listServiceWork<T extends ServiceWorkDoc>(storeId: string, type: T['type'], limit?: number): Promise<T[]>;
   getServiceWork<T extends ServiceWorkDoc>(storeId: string, id: string): Promise<T | null>;
+  /**
+   * Write one. A document read from here is refused with `StaleWriteError`
+   * when somebody else wrote it in between; a new one is written as it is.
+   */
   saveServiceWork<T extends ServiceWorkDoc>(doc: T): Promise<T>;
+  /** Artworks reserved for a buyer whose time to pay has run out. */
+  listLapsedPieceHolds(nowIso: string, madeBeforeIso: string, limit: number): Promise<ServiceRequest[]>;
   deleteServiceWork(storeId: string, id: string): Promise<void>;
   /** Every request one customer has made, across stores. */
   listServiceRequestsBy(customerId: string): Promise<ServiceRequest[]>;
@@ -326,6 +348,8 @@ export interface Repository {
   listServiceQuotesFor(customerId: string): Promise<CustomQuote[]>;
   /** Custom quotes past their expiry, for the clock to delete. */
   listExpiredServiceQuotes(nowIso: string, limit: number): Promise<CustomQuote[]>;
+  /** Parcels dispatched to their customer before `beforeIso` and still not delivered: what the delivery clock closes. */
+  listShippedServiceRequests(beforeIso: string, limit: number, fromIso?: string): Promise<ServiceRequest[]>;
   /**
    * Pre-orders with a deadline behind them that nobody has acted on yet: the
    * cutoff passed before it went ahead, or the seller's time to decide ran out.
@@ -334,16 +358,16 @@ export interface Repository {
    * list - it closes, goes ahead or waits on the seller - so the list drains.
    */
   listPreOrdersDue(nowIso: string, limit: number): Promise<Listing[]>;
-  savePledge(pledge: Pledge): Promise<Pledge>;
-  deletePledge(id: string, listingId: string): Promise<void>;
   /**
-   * The listing ids this person has pledged to.
-   *
-   * One query rather than a partition read per card, for the same reason as
-   * `listWantIdsSeekingBy`: the feed needs to know which of fifty cards the
-   * reader is already in, and asking fifty times is fifty times too many.
+   * Listings with a stock hold that has lapsed and whose waiting buyers have
+   * not been told yet (see shared/stock-holds.ts). Telling them marks the
+   * hold, so the list drains.
    */
-  listPledgedListingIds(userId: string): Promise<string[]>;
+  listListingsWithLapsedHolds(nowIso: string, limit: number): Promise<Listing[]>;
+  saveWaitlistEntry(entry: WaitlistEntry): Promise<WaitlistEntry>;
+  deleteWaitlistEntry(id: string, listingId: string): Promise<void>;
+  /** The pre-orders this person has a waitlist entry on: one query, across them all. */
+  listWaitlistListingIds(userId: string): Promise<string[]>;
   /**
    * Rewrite one listing, whole.
    *
@@ -533,10 +557,14 @@ export interface Repository {
    */
   listStoresManagedBy(userId: string): Promise<User[]>;
 
-  /** Resolves a username to the account behind it, and whether it is a store. */
-  getByHandle(username: string): Promise<{ user: User; isStore: boolean } | null>;
+  /**
+   * Resolves a username to the account behind it, and whether it is a store.
+   * `service` is set when the store is the account's forwarder or studio rather
+   * than its shop.
+   */
+  getByHandle(username: string): Promise<{ user: User; isStore: boolean; service?: StoreKind } | null>;
   /** Claims a username. Returns false when somebody already holds it. */
-  reserveHandle(username: string, userId: string, isStore: boolean): Promise<boolean>;
+  reserveHandle(username: string, userId: string, isStore: boolean, service?: StoreKind): Promise<boolean>;
   /** Gives one up, so a rename does not strand the old handle. */
   releaseHandle(username: string): Promise<void>;
   /**
@@ -557,7 +585,7 @@ export interface Repository {
    */
   listMessages(threadId: string, limit?: number, before?: string): Promise<Message[]>;
   /** Every message touching any of these handles, for the inbox. */
-  listMessagesForHandles(handles: readonly string[], limit?: number): Promise<Message[]>;
+  listMessagesForHandles(handles: readonly string[], limit?: number, before?: string): Promise<Message[]>;
   sendMessage(message: Message): Promise<Message>;
   /** Writes a message back, for reactions. */
   updateMessage(message: Message): Promise<Message>;
@@ -568,12 +596,20 @@ export interface Repository {
 
   /** Every order a seller has taken, for the tracking and analytics views. */
   listOrdersForSeller(sellerId: string): Promise<Order[]>;
+  /** Every delivered order still waiting on its buyer's word - held money, or nothing held and not confirmed - for the closing reminders. */
+  listOrdersAwaitingBuyerWord(): Promise<Order[]>;
   /**
    * The same orders, as only the fields totals and to-do counts read - none
    * of the timeline, photos or shipment that make an order heavy. For screens
    * that count the book rather than draw it.
    */
   listOrderFiguresForSeller(sellerId: string): Promise<OrderFigures[]>;
+  /**
+   * Placed orders since a time with only what "where do orders come from"
+   * reads: the address copy, quantity and price. One shop's, or every shop's
+   * (null) for the operators' console.
+   */
+  listOrderPlaces(sellerId: string | null, sinceIso: string): Promise<OrderPlaceFacts[]>;
   /**
    * One shop's placed orders filed under one lot id - a single partition. For
    * the sentinels (direct sales, awaiting a lot), which every shop shares, so

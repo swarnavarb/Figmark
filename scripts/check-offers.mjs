@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 
 const offers = await import(new URL('../api/dist/shared/offers.js', import.meta.url));
-const { priceBasket, cleanOffers, offerLabel, offerSummary, offerTerms, wholesaleHint, earlyBirdOpen, nextStepFor } = offers;
+const { priceBasket, cleanOffers, offerLabel, offerSummary, offerTerms, wholesaleHint, earlyBirdOpen, nextStepFor, preOrderOfferClash } = offers;
 
 let passed = 0;
 const check = (name, fn) => {
@@ -55,6 +55,14 @@ check('an order not yet in any lot does not count toward a lot offer, and gets i
   assert.equal(waiting.get('a').shippingMinor, 5_000);
   const filed = price([line({ id: 'a', lotId: 'lotA', offers: [freeShip] }), line({ id: 'b', lotId: 'lotA', offers: [freeShip] })]);
   assert.equal(filed.get('a').shippingMinor, 0);
+});
+
+check('several items picked from one photo count together, with no lot at all', () => {
+  // One order of 3 pieces is one line of quantity 1 holding 3 items: they ship together.
+  const picked = price([line({ id: 'a', lotId: null, items: 3, offers: [freeShip] })]);
+  assert.equal(picked.get('a').shippingMinor, 0);
+  const one = price([line({ id: 'a', lotId: null, items: 1, offers: [freeShip] })]);
+  assert.equal(one.get('a').shippingMinor, 5_000, 'one item alone still pays shipping');
 });
 
 check('a shop-wide offer counts items across different lots', () => {
@@ -149,6 +157,31 @@ check('group-buy reward arrives only once the group buy fills', () => {
   assert.equal(price([line({ offers: [d], groupFilled: true })]).get('o1').discountMinor, 10_000);
 });
 
+check('a group-buy money reward comes on top of the wholesale price, worked out on that price', () => {
+  const w = { id: 'w', kind: 'wholesale', tiers: [{ minQty: 2, type: 'price', value: 468_000 }] };
+  const g = { id: 'g', kind: 'group_fill', freeShipping: false, discount: { type: 'fixed', value: 5_000 } };
+  // 2 at ₹5,000 → wholesale ₹4,680 each; once it fills, ₹50 more off each.
+  const before = price([line({ quantity: 2, unitPriceMinor: 500_000, offers: [w, g] })]).get('o1');
+  assert.equal(before.discountMinor, 64_000);
+  const filled = price([line({ quantity: 2, unitPriceMinor: 500_000, offers: [w, g], groupFilled: true })]).get('o1');
+  assert.equal(filled.discountMinor, 64_000 + 10_000);
+  assert.deepEqual(filled.applied.map((a) => [a.kind, a.savedMinor]), [['wholesale', 64_000], ['group_fill', 10_000]]);
+  // A percentage is taken off the wholesale price, not the list price.
+  const pct = { ...g, discount: { type: 'percent', value: 10 } };
+  const out = price([line({ quantity: 2, unitPriceMinor: 500_000, offers: [w, pct], groupFilled: true })]).get('o1');
+  assert.equal(out.discountMinor, 64_000 + 93_600);
+  // Other offers still do not stack with wholesale.
+  const e = { id: 'e', kind: 'early_bird', discount: { type: 'fixed', value: 1_000 } };
+  assert.equal(price([line({ quantity: 2, unitPriceMinor: 500_000, offers: [w, e], lockedOfferIds: ['e'] })]).get('o1').discountMinor, 64_000);
+});
+
+check('a multi-item discount cannot go on a pre-order', () => {
+  const d = { id: 'd', kind: 'discount', scope: 'lot', minItems: 2, discount: { type: 'fixed', value: 1_000 } };
+  assert.match(preOrderOfferClash([d], true), /pre-order/);
+  assert.equal(preOrderOfferClash([d], false), null);
+  assert.equal(preOrderOfferClash([{ id: 'w', kind: 'wholesale' }], true), null);
+});
+
 check('first-order and repeat-buyer perks follow what was settled at ordering', () => {
   const first = { id: 'f', kind: 'first_order', discount: { type: 'fixed', value: 10_000 } };
   const repeat = { id: 'r', kind: 'repeat_buyer', discount: { type: 'fixed', value: 7_000 } };
@@ -215,6 +248,30 @@ check('card hint: the lowest wholesale price, worked out from the unit price', (
 check('progress message stays generic about lots', () => {
   assert.match(nextStepFor(freeShip, { items: 1, spendMinor: 0 }), /to the same lot/);
   assert.equal(nextStepFor(freeShip, { items: 2, spendMinor: 0 }), null);
+});
+
+check('an item that ships free cannot also offer free shipping', () => {
+  const { shippingOfferClash, FREE_SHIPPING_TAKEN } = offers;
+  const ship = [{ id: 'a', kind: 'free_shipping', minItems: 2, scope: 'lot' }];
+  assert.equal(shippingOfferClash(ship, 0), FREE_SHIPPING_TAKEN);
+  assert.equal(shippingOfferClash([{ id: 'b', kind: 'spend_free_shipping', minSpendMinor: 100_000 }], 0), FREE_SHIPPING_TAKEN);
+  assert.equal(shippingOfferClash([{ id: 'c', kind: 'group_fill', freeShipping: true }], 0), FREE_SHIPPING_TAKEN);
+  assert.equal(shippingOfferClash([{ id: 'd', kind: 'group_fill', freeShipping: false }], 0), null, 'money off when it fills is fine');
+  assert.equal(shippingOfferClash(ship, 5_000), null, 'paid shipping can be made free by an offer');
+  assert.equal(shippingOfferClash(ship, null), null);
+});
+
+check('free shipping is listed first, and a card says it in a few words', () => {
+  const { offersInOrder, freeShipShort, cleanOffers: clean } = offers;
+  const list = [
+    { id: 'd', kind: 'discount', minItems: 3, scope: 'lot', discount: { type: 'percent', value: 10 } },
+    { id: 'f', kind: 'free_shipping', minItems: 2, scope: 'lot' },
+  ];
+  assert.deepEqual(offersInOrder(list).map((offer) => offer.id), ['f', 'd']);
+  assert.deepEqual(clean(list, 100_000).offers.map((offer) => offer.id), ['f', 'd'], 'saved in that order');
+  assert.equal(freeShipShort(list), 'Free ship on 2+');
+  assert.match(freeShipShort([{ id: 's', kind: 'spend_free_shipping', minSpendMinor: 200_000 }]), /^Free ship over ₹2,?000$/);
+  assert.equal(freeShipShort([list[0]]), null);
 });
 
 console.log(`\n${passed} checks passed`);

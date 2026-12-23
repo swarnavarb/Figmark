@@ -1,26 +1,45 @@
+import { shippingBandsProblem } from '../../../shared/shipping-bands.js';
+import { lockedChange } from '../../../shared/listing-lock.js';
+import {
+  MAX_BUNDLE_COUNT, cleanBox, cleanPieces, cleanSetItems, fromPriceMinor, hasPieces, isPieceSold, mergePieces, piecesLeft, piecesName, publicPieces, spreadUnits,
+  type BundleCount, type ListingPiece, type OrderPiece,
+} from '../../../shared/pieces.js';
+import { FIND_SLACK, analyseThings, countThings, photoOpinion, readStoredPieces, storedPixels } from '../pieces.js';
+import { fixOpen, fixSettledBy } from '../../../shared/listing-fix.js';
+import { WAIT_MS, learnFromOperator, logCase, opinionWithin, type CaseOutcome, type ItemCount, type SellerChoice } from '../photo-check.js';
+import { thingsInPhoto } from '../photo-things.js';
+import { blocksDna, noteScan, photoDnaRecord, savePhotoDna } from '../photo-dna-gate.js';
+import { isShareCaption } from '../../../shared/share-captions.js';
+import { MAX_THINGS } from '../../../shared/photo-things.js';
 import { listedInShop, shopRefusal, shopStatusOf } from '../../../shared/shop-status.js';
 import { isProActive } from '../../../shared/billing.js';
+import { PRIME_DAYS, PRIME_STEP, primeAfter } from '../../../shared/prime.js';
 import { lockTimedOffers, repriceBasket, snapshotFromListing } from '../offers.js';
-import { cleanOffers } from '../../../shared/offers.js';
+import { cleanOffers, preOrderOfferClash, shippingOfferClash } from '../../../shared/offers.js';
 import { randomUUID } from 'node:crypto';
 import { forgetFollowerCount, realFollowerCount } from '../follower-count.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { Sourcing } from '../../../shared/enums.js';
 import {
-  authenticityValues, canonicalCategory, categoriesIn, cleanAttributes, conditionTagFor,
-  PRICE_RANGE_MESSAGE, listablePrice, priceCeiling,
+  authenticityValues, canonicalCategory, categoriesIn, cleanAttributes, cleanPieceFacts, conditionTagFor,
+  PRICE_RANGE_MESSAGE, listablePrice, matchesSearchLoosely, priceCeiling,
 } from '../../../shared/catalog.js';
 import { PERSON_FOLLOW, isPersonFollow, storeTag } from '../../../shared/storefront.js';
 import { can } from '../../../shared/stores.js';
 import { AWAITING_LOT_ID, DIRECT_LOT_ID, lotIsDone } from '../../../shared/fulfilment.js';
 import { lotNo, lotNumberFrom, normaliseSteps } from '../../../shared/routes.js';
-import type { FirstDibs, Listing, ListingComment, Order, PreOrderFullRule, PreOrderShortRule, StageEvent } from '../../../shared/models.js';
+import type {
+  FirstDibs, Listing, ListingComment, Order, PreOrderFullRule, PreOrderShortRule, RegionBox, StageEvent,
+} from '../../../shared/models.js';
 import { personRef } from '../../../shared/parties.js';
 import { REACTIONS, REACTION_META, isReaction, type ReactionKind } from '../../../shared/social.js';
 import { actorName, andOthers, gistOf, toWhom, whose } from '../../../shared/notifications.js';
 import { notify, storeCrew } from './notify.js';
-import { isExpired, isMultiple } from '../../../shared/payments.js';
-import { dealEndsAt } from '../../../shared/deals.js';
+import { hasPaymentDetails, isExpired, isMultiple, isOffSale } from '../../../shared/payments.js';
+import { awaitingPaymentCheck } from '../../../shared/orders.js';
+import { BANNED_FROM_BUYING, BANNED_FROM_COMMENTING, banScopesFor, isBanned } from '../../../shared/shop-bans.js';
+import { afterDealProblem, dealMovedOn, restartedClock } from '../../../shared/deals.js';
+import { tellDealEdited } from './message-routes.js';
 import { cleanEta, etaProblem, type DeliveryEta } from '../../../shared/delivery-eta.js';
 import { cleanCostSheet } from '../../../shared/profit.js';
 import { BUMP_GUARD_MS, emptyQuestState, tidyQuestState } from '../../../shared/quest.js';
@@ -28,12 +47,13 @@ import { emptyGrowth, tidyGrowth } from '../../../shared/store-growth.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
 import type { SellerCardSource } from '../data/repository.js';
-import { moderation } from '../moderation.js';
+import { loadReports, moderation, saveReports } from '../moderation.js';
+import type { ContentReport } from '../../../shared/moderation.js';
 import { isLive } from '../../../shared/service-stores.js';
-import { claimPhotos, releaseListingPhotos } from '../storage/release.js';
+import { claimPhotos } from '../storage/release.js';
 import { getPhotoStore, ownPhotoName } from '../storage/index.js';
 import { error, handler, json } from './http.js';
-import { checkoutUnitPriceMinor, placeOrder, repriceCheckout } from './placement.js';
+import { acceptedPlace, checkoutUnitPriceMinor, freeDealCheckouts, releaseHold, repriceCheckout } from './placement.js';
 import {
   affiliateFor, claimCookieReferrals, offersAffiliate, recordReferral, referralCookie, referralsInCookie,
   resolveShortCode, shortCodeFor, verifyAffiliateToken,
@@ -42,22 +62,44 @@ import { recordOpen } from '../share.js';
 import {
   AFFILIATE_PARAM, SHORT_LINK_PREFIX, affiliateUnitMinor, cleanAffiliateMinor, cleanBuyerOffMinor, linkDiscountMinor,
 } from '../../../shared/affiliate.js';
-import { closeDuePreOrdersSoon, reconcilePreOrder, rosterOf, verifiedReferrer } from './preorder.js';
-import { FULL_RULES, SHORT_RULES, cutoffProblem, thresholdProblem } from '../../../shared/preorder.js';
+import { closeDuePreOrdersSoon, reconcilePreOrder, rosterOf, verifiedReferrer, waitlistPayProblem } from './preorder.js';
+import { FULL_RULES, SHORT_RULES, cutoffProblem, monthIso, releaseProblem, thresholdProblem } from '../../../shared/preorder.js';
 import { ALLOWED_TYPES, MAX_PHOTO_BYTES } from './template-routes.js';
 import { thumbNameOf } from '../storage/types.js';
 import { sniffImageType } from '../storage/sanitize.js';
-import { fingerprint, storedFingerprint } from '../image-hash.js';
-import { rankByPhoto, type LearnedHash } from '../photo-search.js';
+import {
+ coversNamed, cropPixels, overlapOfBoxes, isolatedFingerprints, itemColour, printsOfPixels, readBox, regionFingerprint, storedPrints,
+  storedPrintsAt, tiltedFingerprints,
+} from '../image-hash.js';
+import { decodeJpeg, encodeJpeg, type Raw } from '../storage/compress.js';
+import {
+  PHOTO_RESULTS, leadPhotoName, looksBesideMatches, namedBoxes, onlyAlike, pictureLooksEach, rankMatches, relatedItems, suggestionsFor,
+  type LearnedHash,
+} from '../photo-search.js';
 import { alreadyRead, everListed, findSales, onSale, type PhotoSales } from '../photo-sales.js';
-import { announceFirstDibs, firstDibsView, restockView, startFirstDibs, tellPriceDropped, tellRestocked } from './stock-alert-routes.js';
+import { announceFirstDibs, firstDibsView, holdView, restockView, startFirstDibs, tellHoldsLapsed, tellPriceDropped, tellRestocked } from './stock-alert-routes.js';
 import { tooFast, clientIp } from '../rate-limit.js';
-import { describePhoto, visionAvailable } from '../vision.js';
+import { describePhoto, visionAvailable, type PhotoDescription } from '../vision.js';
 import { refreshIdentity } from '../shop-identity.js';
 import { refreshIfStale } from '../seller-stats.js';
 import { isViewSource, searchTerm } from '../../../shared/seller-data.js';
 import { recordSearch } from '../search-log.js';
 import { alertWantsListed } from './want-routes.js';
+import { dnasForListing, holds, itemsOf, summaryOf, thingsNamed } from '../dna.js';
+import type { DnaSummary } from '../../../shared/dna.js';
+import { alertForListing } from '../dna-follow.js';
+import { forgetRecentWrites, withRecentWrites } from '../data/listing-writes.js';
+
+/**
+ * The refusal for publishing from a shop buyers cannot pay: with no UPI id,
+ * QR code or bank account, Buy now would only lead to a checkout where every
+ * way to pay is switched off.
+ */
+function noPaymentDetails(forAnotherShop: boolean) {
+  return error(409, 'no_payment_details', forAnotherShop
+    ? 'This shop has no payment details yet, so buyers could not pay for the item. Ask the owner to add a UPI id, QR code or bank account first.'
+    : 'Add your payment details first (a UPI id, QR code or bank account) so buyers can pay you. Shop → Settings → Payment details.');
+}
 
 /** Public seller summary attached to feed cards and listing pages. */
 function toSellerCard(user: SellerCardSource) {
@@ -77,6 +119,10 @@ function toSellerCard(user: SellerCardSource) {
     dispatchRegion: user.sellerProfile?.dispatchRegion ?? null,
     followerCount: user.sellerProfile?.followerCount ?? 0,
     trustScore: user.sellerTrust.score,
+    // Whether any order with the shop has completed. Until one has, the score
+    // is the formula's starting point, so the card says "not rated yet". The
+    // count itself stays private, as a shop's sales always do.
+    rated: (user.sellerTrust.completedTransactions ?? 0) > 0,
     // Worked out from the shop's orders against the delivery time each listing
     // promised (api/src/seller-stats.ts); null until five orders are measured.
     onTimeDispatchRate: user.sellerTrust.onTimeDispatchRate,
@@ -91,6 +137,9 @@ function toSellerCard(user: SellerCardSource) {
     coverUrl: user.sellerProfile?.coverUrl ?? null,
     // Open, paused or stopped for orders, so a card can say so before Buy is pressed.
     orderState: shopStatusOf(user.sellerProfile?.orderStatus).state,
+    // Whether the shop has said where to send money. Without it nothing can be
+    // paid for, so Buy is not offered - better than a dead end at checkout.
+    takesPayment: hasPaymentDetails(user.sellerProfile?.payment),
     // When a pause lifts on its own; null otherwise.
     orderUntil: shopStatusOf(user.sellerProfile?.orderStatus).until,
   };
@@ -133,7 +182,11 @@ async function feed(request: HttpRequest, _context: InvocationContext) {
       : authenticityParam === 'copies'
         ? authenticityValues(false)
         : [authenticityParam];
-  const catalogRead = repository.listListings({
+  // Searching for something by name: what ended is still worth finding - to
+  // see what it sold for, save it, or follow the shop - so it comes back too,
+  // after everything that can be bought. Browsing shows only what is on sale.
+  const searching = Boolean(searchTerm(request.query.get('q'))) && !request.query.get('seller');
+  const catalogQuery = {
     limit,
     search: request.query.get('q') ?? undefined,
     category: request.query.get('category') ?? undefined,
@@ -148,22 +201,46 @@ async function feed(request: HttpRequest, _context: InvocationContext) {
     minPriceMinor: priceCeiling(request.query.get('minPrice')),
     // One shop's live stock, for its storefront.
     sellerId: request.query.get('seller') ?? undefined,
+    // A search shows what has ended too, after what can be bought.
+    withEnded: searching,
+  };
+  // A search that finds nothing as typed is read again for what it most
+  // likely meant: the same filters without the words, the newest FEED_MAX of
+  // them, kept when a slip or two away from the term ("godzila", "godzla").
+  const catalogRead = repository.listListings(catalogQuery).then(async (exact) => {
+    if (!searching || exact.length > 0) return { found: exact, near: false };
+    const pool = await repository.listListings({ ...catalogQuery, search: undefined, limit: FEED_MAX });
+    const term = catalogQuery.search ?? '';
+    // One slip first; two in a longer word only if one found nothing.
+    let found = pool.filter((listing) => matchesSearchLoosely(listing, term));
+    if (found.length === 0) found = pool.filter((listing) => matchesSearchLoosely(listing, term, true));
+    return { found, near: found.length > 0 };
   });
   catalogRead.catch(() => undefined);
   // Every feed load is a chance to settle campaigns whose cutoff passed unseen.
   closeDuePreOrdersSoon(repository);
   const viewer = await auth.getCurrentUser(request);
-  const [followedSellerIds, liked, catalog] = await Promise.all([
+  const [followedSellerIds, liked, { found: catalog, near }] = await Promise.all([
     viewer ? repository.listFollowedSellerIds(viewer.id) : Promise.resolve([] as string[]),
     viewer ? repository.listLikedListingIds(viewer.id) : Promise.resolve([] as string[]),
     catalogRead,
   ]);
   const likedIds = new Set(liked);
   // Expired is read off the clock, so it is filtered here rather than stored.
-  const listings = catalog.filter((listing) => !isExpired(listing));
+  const listings = catalog.filter((listing) => listing.status === 'active' && !isOffSale(listing));
+  const ended = searching ? catalog.filter((listing) => !listings.includes(listing)) : [];
   // A shop that stopped taking orders leaves the Shop feed and search; its
   // own page (asked for with ?seller=) still shows everything it has up.
-  const all = await feedCards(repository, listings, likedIds, { keepStopped: Boolean(request.query.get('seller')) });
+  // Both read their shops and lots at once rather than one after the other.
+  const [liveCards, endedCards] = await Promise.all([
+    feedCards(repository, listings, likedIds, { keepStopped: Boolean(request.query.get('seller')) }),
+    ended.length > 0 ? feedCards(repository, ended, likedIds, { keepEnded: true }) : Promise.resolve([]),
+  ]);
+  const all = [
+    ...liveCards,
+    // Last, and saying why it cannot be bought.
+    ...endedCards.map((card) => ({ ...card, ended: endedWhy(card) })),
+  ];
   // Two questions asked of the shop and the promise rather than the item row:
   // how far the shop is trusted, and how soon it says the parcel arrives.
   // Answered here, after the shops are read, so the stored query stays the same.
@@ -190,9 +267,18 @@ async function feed(request: HttpRequest, _context: InvocationContext) {
     categories: [...new Set(cards.map((l) => l.category))].sort(),
     followedSellerIds,
     // Under a page's worth: this is every match there is, so a search typed
-    // further can narrow these on the device instead of asking again.
-    complete: catalog.length < limit,
+    // further can narrow these on the device instead of asking again. Close
+    // matches are never complete: typing further may yet match exactly.
+    complete: !near && catalog.length < limit,
+    // Nothing matched the term as typed; these are what it most likely meant.
+    ...(near ? { near: true } : {}),
   });
+}
+
+/** Why an ended listing in a search cannot be bought. */
+function endedWhy(listing: Listing): 'sold_out' | 'expired' | 'bookings_closed' {
+  if (listing.status === 'sold_out') return 'sold_out';
+  return isExpired(listing) ? 'expired' : 'bookings_closed';
 }
 
 /**
@@ -205,9 +291,9 @@ async function feed(request: HttpRequest, _context: InvocationContext) {
  */
 export async function feedCards(
   repository: Awaited<ReturnType<typeof getRepository>>, catalog: readonly Listing[], likedIds: ReadonlySet<string>,
-  { keepStopped = false }: { keepStopped?: boolean } = {},
+  { keepStopped = false, keepEnded = false }: { keepStopped?: boolean; keepEnded?: boolean } = {},
 ) {
-  const listings = catalog.filter((listing) => !isExpired(listing));
+  const listings = keepEnded ? [...catalog] : catalog.filter((listing) => !isOffSale(listing));
   // Only the lots these listings ride in, not every lot on the site.
   const lotKeys = [...new Map(listings.filter((l) => l.lotId).map((l) => [l.lotId!, l.sellerId])).entries()];
   const [sellers, lots] = await Promise.all([
@@ -233,11 +319,16 @@ export async function feedCards(
  * buyer's it was made for and the shop's, and nobody else's - so nobody else
  * can save it, comment on it or buy it either.
  */
-async function canSee(repository: Awaited<ReturnType<typeof getRepository>>, listing: Listing, viewerId: string | undefined) {
+async function canSee(
+  repository: Awaited<ReturnType<typeof getRepository>>,
+  listing: Listing,
+  viewerId: string | undefined,
+  manages: () => Promise<boolean> = () => mayManage(repository, listing, viewerId),
+) {
   // A shop that owes platform fees past their due date is hidden from
   // everybody but itself until it pays.
-  if (listing.feeHold) return mayManage(repository, listing, viewerId);
-  return !listing.privateFor || viewerId === listing.privateFor || await mayManage(repository, listing, viewerId);
+  if (listing.feeHold) return manages();
+  return !listing.privateFor || viewerId === listing.privateFor || await manages();
 }
 
 /**
@@ -248,11 +339,19 @@ async function canSee(repository: Awaited<ReturnType<typeof getRepository>>, lis
  */
 function publicListing(listing: Listing): Listing {
   const {
-    costSheet: _cost, costSheetPrevious: _history, orderCosts: _orders, priceHistory, restockWatch: _watch, firstDibs,
+    costSheet: _cost, costSheetPrevious: _history, orderCosts: _orders, orderBook: _book, priceHistory, restockWatch: _watch, firstDibs,
+    // Who is paying for it right now is nobody else's business; readers get `stockHold` instead.
+    stockHolds: _holds,
     ...rest
   } = listing;
   // Who voted is the voters' business: a reader sees only when it opens.
   if (firstDibs) (rest as Listing).firstDibs = { ...firstDibs, voterIds: [] };
+  // Which order holds each piece is the shop's business: a reader sees only that it sold.
+  if (rest.pieces?.length) (rest as Listing).pieces = publicPieces(rest.pieces);
+  // What the fee was counted from is the shop's and Figmark's business.
+  delete (rest as Listing).foundBoxes;
+  // Each item's fingerprint is for matching here; a lot can carry dozens, and no reader uses them.
+  (rest as Listing).photos = rest.photos.map(({ regions: _regions, ...photo }) => photo);
   const highest = Math.max(0, ...(priceHistory ?? []).map((entry) => entry.priceMinor));
   return highest > listing.priceMinor
     ? { ...rest, priceHistory: [{ priceMinor: highest, at: listing.createdAt }] }
@@ -284,75 +383,111 @@ async function listingDetail(request: HttpRequest, _context: InvocationContext) 
   if (!id) return error(400, 'invalid_request', 'A listing id is required.');
 
   const [repository, auth] = await Promise.all([getRepository(), getAuthService()]);
-  const listing = await repository.getListing(id);
+  // Who is reading does not depend on the listing, so both are asked at once.
+  const [listing, viewer] = await Promise.all([repository.getListing(id), auth.getCurrentUser(request)]);
   if (!listing) return error(404, 'not_found', 'No such listing.');
 
-  const viewer = await auth.getCurrentUser(request);
+  // Whether the reader runs this shop: asked at most once - the visibility
+  // check and the answer's cost sheet both need it, and it reads the shop's account.
+  let managing: Promise<boolean> | null = null;
+  const manages = () => (managing ??= mayManage(repository, listing, viewer?.id));
+
   // A private deal is visible to the buyer it was made for and the shop that
   // made it, and to nobody else - not even as "sold".
-  if (!(await canSee(repository, listing, viewer?.id))) return error(404, 'not_found', 'No such listing.');
+  if (!(await canSee(repository, listing, viewer?.id, manages))) return error(404, 'not_found', 'No such listing.');
   // The shop's own visits are not interest in it.
   // Counted under where the viewer came from, which the app says; never who they are.
   const from = request.query.get('from');
   if (viewer?.id !== listing.sellerId) void repository.countView(listing, isViewSource(from) ? from : 'other');
-  const [sellers, rawComments, likedIds, followed] = await Promise.all([
-    repository.listUsersByIds([listing.sellerId]),
-    repository.listComments(id),
-    viewer ? repository.listLikedListingIds(viewer.id) : Promise.resolve([]),
-    viewer ? repository.listFollowedSellerIds(viewer.id) : Promise.resolve([]),
-  ]);
+  // A buyer it was set aside for let the time run out: whoever asked hears now, not at the next clock run.
+  if ((listing.stockHolds ?? []).some((hold) => Date.parse(hold.until) <= Date.now() && !hold.toldAt)) {
+    void tellHoldsLapsed(repository, [listing]).catch(() => 0);
+  }
+
+  // Everything below depends only on the listing and the reader, not on each
+  // other, so it is all asked at once: the page used to wait for each of these
+  // in turn - comments, then their authors, then moderation, the lot, the
+  // pre-order roster, the referral - a dozen database round trips end to end.
 
   // A comment keeps the name it was written under, which is right, but the
   // address has to be current - so it is resolved now rather than frozen into
   // the row. A commenter is a person, so it opens their page, not a shop.
-  const commenters = await repository.listUsersByIds([
-    ...new Set(rawComments.map((comment) => comment.authorId)),
-  ]);
-  const commenterOf = new Map(commenters.map((person) => [person.id, person]));
   // A comment an operator took down after a dispute is gone for every reader;
   // the rest carry what the button under them needs to say.
-  const moderated = await moderation(repository);
-  const comments = rawComments
-    .filter((comment) => !moderated.isRemoved('comment', comment.id))
-    .map((comment) => ({
-      ...publicComment(comment, viewer?.id ?? null),
-      author: personRef(commenterOf.get(comment.authorId), comment.authorName),
-      moderation: moderated.mark('comment', comment.id, viewer?.id),
-    }));
+  const commentsRead = (async () => {
+    const [rawComments, moderated] = await Promise.all([repository.listComments(id), moderation(repository)]);
+    const commenters = await repository.listUsersByIds([
+      ...new Set(rawComments.map((comment) => comment.authorId)),
+    ]);
+    const commenterOf = new Map(commenters.map((person) => [person.id, person]));
+    return rawComments
+      .filter((comment) => !moderated.isRemoved('comment', comment.id))
+      .map((comment) => ({
+        ...publicComment(comment, viewer?.id ?? null),
+        author: personRef(commenterOf.get(comment.authorId), comment.authorName),
+        moderation: moderated.mark('comment', comment.id, viewer?.id),
+      }));
+  })();
 
   // Deliberately not returning the lot: which consignment an item rides in,
   // who else is in it and what stage it is at are the seller's business. The
   // buyer gets the dispatch estimate, and their own order's tracking later.
-  const lot = listing.lotId ? await repository.getLot(listing.sellerId, listing.lotId) : null;
+  const lotRead = listing.lotId ? repository.getLot(listing.sellerId, listing.lotId) : Promise.resolve(null);
 
   // A campaign whose cutoff has passed is noticed by somebody opening it -
   // there is no scheduler here - and the page needs the roster anyway, so the
   // read that draws it is the read that settles it.
-  const settled = listing.preOrder
-    ? await reconcilePreOrder(repository, listing)
-    : { listing, pledges: [], orders: [] };
-  const preOrder = listing.preOrder
-    ? await rosterOf(repository, settled.listing, settled.pledges, settled.orders, viewer?.id ?? null)
-    : null;
+  const preOrderRead = (async () => {
+    const settled = listing.preOrder
+      ? await reconcilePreOrder(repository, listing)
+      : { listing, entries: [], orders: [] };
+    const preOrder = listing.preOrder
+      ? await rosterOf(repository, settled.listing, settled.entries, settled.orders, viewer?.id ?? null, await manages())
+      : null;
+    return { settled, preOrder };
+  })();
 
   // Affiliate links. Whoever is reading gets their own link to share; whoever
   // arrived through somebody else's is remembered against their account, so
   // the credit holds when they sign up first or come back days later to buy.
   const affiliateOn = offersAffiliate(listing);
-  const linkFrom = affiliateOn ? verifyAffiliateToken(listing.id, request.query.get(AFFILIATE_PARAM)) : null;
-  let referrerId = linkFrom && linkFrom !== viewer?.id && linkFrom !== listing.sellerId ? linkFrom : null;
-  if (viewer && affiliateOn) {
-    // A short link opened before signing in is held in a cookie until now.
-    await claimCookieReferrals(repository, request, viewer.id);
-    const account = await repository.getUserById(viewer.id);
-    if (account && referrerId) await recordReferral(repository, account, listing, referrerId);
-    referrerId ??= account?.referrals?.find((entry) => entry.listingId === listing.id)?.referrerId ?? null;
-  }
-  if (!viewer && affiliateOn) {
-    referrerId ??= referralsInCookie(request).find((entry) => entry.listingId === listing.id)?.referrerId ?? null;
-  }
-  const referredBy = referrerId ? await repository.getUserById(referrerId) : null;
+  const referralRead = (async () => {
+    const linkFrom = affiliateOn ? verifyAffiliateToken(listing.id, request.query.get(AFFILIATE_PARAM)) : null;
+    let referrerId = linkFrom && linkFrom !== viewer?.id && linkFrom !== listing.sellerId ? linkFrom : null;
+    if (viewer && affiliateOn) {
+      // A short link opened before signing in is held in a cookie until now.
+      await claimCookieReferrals(repository, request, viewer.id);
+      const account = await repository.getUserById(viewer.id);
+      if (account && referrerId) await recordReferral(repository, account, listing, referrerId);
+      referrerId ??= account?.referrals?.find((entry) => entry.listingId === listing.id)?.referrerId ?? null;
+    }
+    if (!viewer && affiliateOn) {
+      referrerId ??= referralsInCookie(request).find((entry) => entry.listingId === listing.id)?.referrerId ?? null;
+    }
+    return referrerId ? repository.getUserById(referrerId) : null;
+  })();
 
+  const [sellers, likedIds, followed, comments, lot, { settled, preOrder }, referredBy, isManager] = await Promise.all([
+    repository.listUsersByIds([listing.sellerId]),
+    viewer ? repository.listLikedListingIds(viewer.id) : Promise.resolve([]),
+    viewer ? repository.listFollowedSellerIds(viewer.id) : Promise.resolve([]),
+    commentsRead,
+    lotRead,
+    preOrderRead,
+    referralRead,
+    manages(),
+  ]);
+
+  // Units taken by an "I paid" the shop has not confirmed are held, not sold:
+  // the "N sold" line and the sold-out state wait for the shop's answer.
+  const checking = (listing.soldCount ?? 0) > 0 || listing.status === 'sold_out' || listing.quantityAvailable <= 0
+    ? (await repository.listOrdersForListing(listing.id)).filter(awaitingPaymentCheck)
+    : [];
+  const checkingUnits = checking.reduce((sum, order) => sum + (order.pieces?.length || order.quantity), 0);
+  // Claims made before "N sold" left them out are still in the stored count.
+  const stillCounted = checking.filter((order) => order.soldCounted !== false)
+    .reduce((sum, order) => sum + (order.pieces?.length || order.quantity), 0);
+  const shown = isManager ? settled.listing : publicListing(settled.listing);
   return json(200, {
     affiliate: affiliateOn ? {
       /** What one sale through a link pays, in paise. */
@@ -364,7 +499,7 @@ async function listingDetail(request: HttpRequest, _context: InvocationContext) 
       referredBy: referredBy && !referredBy.suspended ? personRef(referredBy) : null,
     } : null,
     // What the item cost the shop is the shop's own business.
-    listing: (await mayManage(repository, listing, viewer?.id)) ? settled.listing : publicListing(settled.listing),
+    listing: stillCounted > 0 ? { ...shown, soldCount: Math.max(0, (shown.soldCount ?? 0) - stillCounted) } : shown,
     /** The group behind the meter: counts, roster, and the reader's own place. */
     preOrder,
     seller: sellers[0] ? toSellerCard(sellers[0]) : null,
@@ -377,6 +512,15 @@ async function listingDetail(request: HttpRequest, _context: InvocationContext) 
     restockAlert: restockView(listing, viewer?.id ?? null),
     /** A stock poll's voters' head start, as this reader stands in it. */
     firstDibs: firstDibsView(listing, viewer?.id ?? null),
+    /** "Someone is buying this right now": set while what is left is set aside for a buyer paying directly. */
+    stockHold: holdView(listing, viewer?.id ?? null),
+    /**
+     * Out of stock only because a buyer says they paid and the shop has not
+     * confirmed it yet: reserved, not sold. It comes back if the money never came.
+     */
+    paymentCheck: checkingUnits > 0 && !isMultiple(listing) && (listing.status === 'sold_out' || listing.quantityAvailable <= 0),
+    /** What this shop keeps the reader out of - buying, messaging, commenting - so the page says so up front. */
+    restricted: viewer && viewer.id !== listing.sellerId ? banScopesFor(sellers[0], viewer.id) : [],
   });
 }
 
@@ -393,8 +537,12 @@ async function similarListings(request: HttpRequest, _context: InvocationContext
   if (!listing) return error(404, 'not_found', 'No such listing.');
 
   const tags = new Set(listing.tags.map((tag) => tag.toLowerCase()));
-  const pool = (await repository.listListings({})).filter((entry) =>
-    entry.id !== listing.id && !isExpired(entry) && !entry.privateFor);
+  // From the catalogue kept in memory, not a fresh cross-partition read: this
+  // shelf sits under every item, and on the database it arrived seconds after
+  // the page. A listing from the last minute shows up on the next look.
+  const pool = (await everyListing(repository)).filter((entry) =>
+    entry.id !== listing.id && entry.status === 'active' && !entry.unlisted && !entry.feeHold
+    && !isOffSale(entry) && !entry.privateFor);
   const score = (entry: Listing) =>
     (entry.category === listing.category ? 10 : 0)
     + entry.tags.filter((tag) => tags.has(tag.toLowerCase())).length * 4
@@ -409,9 +557,13 @@ async function similarListings(request: HttpRequest, _context: InvocationContext
     .slice(0, 12)
     .map((pick) => pick.entry);
 
-  const sellers = await repository.listUsersByIds([...new Set(picks.map((entry) => entry.sellerId))]);
+  // Whose item it was, for the page an item leaves behind - never for a private deal.
+  const from = listing.privateFor ? null : listing.sellerId;
+  const sellers = await repository.listUsersByIds([...new Set([...picks.map((entry) => entry.sellerId), ...(from ? [from] : [])])]);
   const sellerById = new Map(sellers.map((seller) => [seller.id, toSellerCard(seller)]));
+  const shop = sellers.find((seller) => seller.id === from);
   return json(200, {
+    shop: shop?.username ? { handle: shop.username, name: shop.sellerProfile?.storefrontName ?? shop.displayName } : null,
     listings: picks.map((entry) => ({
       ...publicListing(entry),
       liked: false,
@@ -424,6 +576,13 @@ async function similarListings(request: HttpRequest, _context: InvocationContext
 /**
  * POST /api/search/photo - the catalogue, ranked against a photo.
  *
+ * A photo of several things is told apart into its items - by Claude, which
+ * names them and says where each is, and by the picture itself, where each
+ * thing stands off its backdrop - and the answer lists them, each with a peek
+ * at its best matches, so the shopper can tap one. The whole photo searches
+ * with every item in it at once; `region` (left, top, width, height, as
+ * fractions) searches with one item, or any box the shopper draws.
+ *
  * The photo arrives as a data URL and is never stored - not in the photo store,
  * not in the database, not in a log. It is fingerprinted and, when vision is
  * on, described by Claude, in memory, and dropped when the request ends.
@@ -434,10 +593,11 @@ async function photoSearch(request: HttpRequest, _context: InvocationContext) {
   const [repository, auth] = await Promise.all([getRepository(), getAuthService()]);
   const viewer = await auth.getCurrentUser(request);
   const who = viewer?.id ?? `ip:${clientIp(request)}`;
-  const slow = await tooFast(who, 'photosearch');
+  // A search Claude reads costs money and is held to fewer; one matched by picture alone is not.
+  const slow = await tooFast(who, visionAvailable() ? 'photosearch' : 'photopicture');
   if (slow) return slow;
 
-  let body: { dataUrl?: string };
+  let body: { dataUrl?: string; region?: unknown; boxes?: unknown };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -459,36 +619,131 @@ async function photoSearch(request: HttpRequest, _context: InvocationContext) {
   if (sniffImageType(bytes) !== contentType) {
     return error(400, 'invalid_photo', 'That file is not the kind of picture it says it is.');
   }
+  const region = body.region === undefined || body.region === null ? null : readBox(body.region);
+  if (body.region != null && !region) return error(400, 'invalid_region', 'Pick an item inside the photo.');
+  // The things the phone found in the photo, if it looked: a box that is not one is passed over.
+  const boxes = (Array.isArray(body.boxes) ? body.boxes : []).slice(0, MAX_THINGS)
+    .map(readBox).filter((box): box is RegionBox => box !== null);
 
-  const hash = fingerprint(bytes, contentType);
+  let raw: Raw | null = null;
+  if (contentType === 'image/jpeg') {
+    try { raw = decodeJpeg(bytes); } catch { raw = null; }
+  }
+  if (region && !raw) return error(422, 'unreadable_photo', 'Could not read that photo to pick an item in it. Try a JPEG.');
+
   // The whole catalogue, from the copy kept for photo answers: no read of its
   // own, and every listing rather than the newest hundred.
-  const [description, all] = await Promise.all([
-    describePhoto(bytes, contentType),
-    everyListing(repository),
-  ]);
-  if (!hash && !description) {
+  const searched = region
+    ? await searchOneItem(raw!, region)
+    : await searchWholePhoto(bytes, contentType, raw, boxes);
+  const all = await everyListing(repository);
+  if (searched.hashes.length === 0 && searched.descriptions === null) {
     return error(422, 'unreadable_photo', 'Could not read that photo. Try a JPEG, or a clearer picture.');
   }
   const pool = all.filter((listing) => onSale(listing) && everListed(listing));
   const learned: LearnedHash[] = [];
-  const found = await rankByPhoto(pool, hash, description, learned);
+  const descriptions = searched.descriptions ?? [];
+  // The photo as a whole, and every item in it: any of them may match.
+  const [looks] = await pictureLooksEach(pool, [searched.hashes], learned);
+  const matches = rankMatches(pool, onlyAlike(looks!), descriptions, PHOTO_RESULTS);
+  // Beside the matches: listings named almost the same, and the same shape in other colours.
+  const suggested = suggestionsFor(pool, matches, looks!, await looksBesideMatches(pool, matches, looks!, learned));
+  const suggestedIds = new Set(suggested.map((entry) => entry.listing.id));
+  const found = [...matches, ...relatedItems(pool, matches, descriptions[0] ?? null).filter((listing) => !suggestedIds.has(listing.id))];
+  // Where each thing is, and what to call it: what Claude read it as, or its colour. Each
+  // is searched on its own only when picked, so a look at the whole photo stays one pass.
+  const items = searched.items.map((item) => ({
+    box: item.box,
+    label: item.description?.query || (item.colour ? `${item.colour} item` : null),
+  }));
   const storing = storeLearned(repository, learned);
 
   const likedIds = viewer ? new Set(await repository.listLikedListingIds(viewer.id)) : new Set<string>();
-  const sellers = await repository.listUsersByIds([...new Set(found.map((listing) => listing.sellerId))]);
+  const shown = [...found, ...suggested.map((entry) => entry.listing)];
+  const sellers = await repository.listUsersByIds([...new Set(shown.map((listing) => listing.sellerId))]);
   const sellerById = new Map(sellers.map((seller) => [seller.id, toSellerCard(seller)]));
   await storing;
+  const card = (listing: Listing) => ({
+    ...publicListing(listing),
+    liked: likedIds.has(listing.id),
+    seller: sellerById.get(listing.sellerId) ?? null,
+    estimatedDispatchAt: null,
+  });
   // One list, best first: what matches the photo, then what is related to it.
   return json(200, {
-    listings: found.map((listing) => ({
-      ...publicListing(listing),
-      liked: likedIds.has(listing.id),
-      seller: sellerById.get(listing.sellerId) ?? null,
-      estimatedDispatchAt: null,
-    })),
+    listings: found.map(card),
+    // Suggested beside them, each saying why: almost the same name, or another colour.
+    suggested: suggested.map(({ listing, because }) => ({ ...card(listing), because })),
     vision: visionAvailable(),
+    // What was searched with: one item, or the whole photo (null).
+    region,
+    items,
   });
+}
+
+/** An item found in a search photo: where it is, its fingerprint, and what Claude read it as. */
+interface FoundItem {
+  box: RegionBox;
+  /** What colour it mostly is, as a word; null when the photo could not be decoded. */
+  colour: string | null;
+  description: PhotoDescription | null;
+}
+
+interface Searched {
+  hashes: string[];
+  /** Null when Claude could not read the photo, or vision is off. */
+  descriptions: PhotoDescription[] | null;
+  items: FoundItem[];
+}
+
+/** Things matched against the catalogue in a whole-photo search, at most: the rest wait to be picked. */
+const SEARCH_ITEMS = 30;
+
+/** Items smaller than this share of the photo are not worth offering on their own when they are the only one. */
+const LONE_ITEM_MAX = 0.5;
+
+/**
+ * The whole photo: its fingerprint, and each item in it - those Claude names
+ * and boxes first, then any thing standing off the backdrop that Claude did
+ * not mention - each fingerprinted on its own.
+ */
+async function searchWholePhoto(bytes: Uint8Array, contentType: string, raw: Raw | null, found: RegionBox[] = []): Promise<Searched> {
+  // The same reading the sell form makes of a sale photo (api/src/photo-things.ts):
+  // what Claude names, what the phone found, and what stands off the backdrop.
+  const { things, descriptions: read } = await thingsInPhoto(bytes, contentType, raw, found);
+  // Every thing is offered, as the sell form lists every thing in a sale photo.
+  const boxes = things.map((thing) => ({ box: thing.boxes[0]!, description: thing.description }));
+  // One item filling most of the photo is the photo: nothing to choose between.
+  const offered = boxes.length >= 2 || (boxes.length === 1 && boxes[0]!.box[2] * boxes[0]!.box[3] < LONE_ITEM_MAX)
+    ? boxes
+    : [];
+  // The whole photo is matched through its largest things; any other is searched when picked.
+  const printed = [...offered].sort((a, b) => b.box[2] * b.box[3] - a.box[2] * a.box[3]).slice(0, SEARCH_ITEMS);
+  const prints = raw ? printsOfPixels(raw, printed.map((item) => item.box)) : null;
+  const items = offered.map((item) => ({
+    ...item, hash: prints?.regions.find((region) => region.box === item.box)?.imageHash ?? null,
+  }));
+  return {
+    // The photo, each item in it, and the photo as if shot at a slant each way.
+    hashes: prints ? [prints.hash, ...prints.regions.map((entry) => entry.imageHash), ...tiltedFingerprints(raw!)] : [],
+    // Read as items, but a photo Claude saw nothing for sale in is still worth one look as a whole.
+    descriptions: read === null ? null : read.length > 0 ? read : await describePhoto(bytes, contentType).then((one) => (one ? [one] : [])),
+    items: items.map((item) => ({ ...item, colour: raw ? itemColour(raw, item.box) : null })),
+  };
+}
+
+/**
+ * One item, cut from the photo: its fingerprint read against the whole photo's
+ * backdrop, and against the margin round it (a box the shopper drew loosely
+ * has one), lifted onto a plain backdrop and tilted each way, and Claude's
+ * reading of just that part.
+ */
+async function searchOneItem(raw: Raw, box: RegionBox): Promise<Searched> {
+  const crop = cropPixels(raw, box);
+  const hashes = [regionFingerprint(raw, box), printsOfPixels(crop)?.hash ?? null, ...isolatedFingerprints(raw, box)]
+    .filter((hash): hash is string => hash !== null);
+  const description = visionAvailable() ? await describePhoto(encodeJpeg(crop, 85), 'image/jpeg') : null;
+  return { hashes, descriptions: description ? [description] : null, items: [] };
 }
 
 /**
@@ -502,7 +757,7 @@ async function photoSearch(request: HttpRequest, _context: InvocationContext) {
 let catalogue: { at: number; listings: Promise<Listing[]>; next: Promise<Listing[]> | null } | null = null;
 const CATALOGUE_MS = 60_000;
 
-function everyListing(repository: Awaited<ReturnType<typeof getRepository>>): Promise<Listing[]> {
+export function everyListing(repository: Awaited<ReturnType<typeof getRepository>>): Promise<Listing[]> {
   if (!catalogue) {
     const listings = repository.listListings({ includeHidden: true });
     catalogue = { at: Date.now(), listings, next: null };
@@ -512,19 +767,25 @@ function everyListing(repository: Awaited<ReturnType<typeof getRepository>>): Pr
     // Past its minute, the copy is still answered from while a fresh one is
     // read: nobody waits on the database for a hint under a photo.
     const held = catalogue;
+    const startedAt = Date.now();
     const next = repository.listListings({ includeHidden: true });
     held.next = next;
     next.then(
-      () => { if (catalogue === held) catalogue = { at: Date.now(), listings: next, next: null }; },
+      // Dated from when the read began: a write while it ran may not be in it.
+      () => { if (catalogue === held) catalogue = { at: startedAt, listings: next, next: null }; },
       () => { if (catalogue === held) held.next = null; },
     );
   }
-  return catalogue.listings;
+  // What this instance wrote since the copy was read is read as written: a
+  // price changed a moment ago is never shown at the old one.
+  const { at, listings } = catalogue;
+  return listings.then((rows) => withRecentWrites(rows, at));
 }
 
 /** For tests that write listings and then look straight away. */
 export function forgetCatalogue(): void {
   catalogue = null;
+  forgetRecentWrites();
 }
 
 /**
@@ -546,24 +807,28 @@ const LEARNED_PER_ANSWER = 25;
  * listing changed or gone meanwhile is simply left for next time.
  */
 async function storeLearned(repository: Awaited<ReturnType<typeof getRepository>>, learned: LearnedHash[]): Promise<void> {
-  const byListing = new Map<string, { listing: Listing; hashes: Map<string, string> }>();
-  for (const { listing, blobName, hash } of learned.slice(0, LEARNED_PER_ANSWER)) {
-    const entry = byListing.get(listing.id) ?? { listing, hashes: new Map<string, string>() };
-    entry.hashes.set(blobName, hash);
-    byListing.set(listing.id, entry);
+  const byListing = new Map<string, { listing: Listing; hashes: Map<string, LearnedHash> }>();
+  for (const entry of learned.slice(0, LEARNED_PER_ANSWER)) {
+    const kept = byListing.get(entry.listing.id) ?? { listing: entry.listing, hashes: new Map<string, LearnedHash>() };
+    kept.hashes.set(entry.blobName, entry);
+    byListing.set(entry.listing.id, kept);
   }
+  const apply = (photos: Listing['photos'], hashes: Map<string, LearnedHash>) => photos.map((photo) => {
+    const learnt = hashes.get(photo.blobName);
+    return learnt ? { ...photo, imageHash: learnt.hash, regions: learnt.regions } : photo;
+  });
   await Promise.all([...byListing.values()].map(async ({ listing, hashes }) => {
     const stored = await repository.changeListing(listing.id, listing.sellerId, (current) => ({
       ...current,
-      photos: current.photos.map((photo) => (hashes.has(photo.blobName) ? { ...photo, imageHash: hashes.get(photo.blobName)! } : photo)),
+      photos: apply(current.photos, hashes),
     })).catch(() => null);
     // The kept copy of the catalogue learns it too, rather than being read
     // again: otherwise every look until the next read would store it again.
-    if (stored) {
-      listing.photos = listing.photos.map((photo) => (hashes.has(photo.blobName) ? { ...photo, imageHash: hashes.get(photo.blobName)! } : photo));
-    }
+    if (stored) listing.photos = apply(listing.photos, hashes);
   }));
 }
+
+type SalesGroupKey = PhotoSales['items'][number];
 
 /** Photos answered per request, at most: a screenful of the feed. */
 const PHOTOS_PER_ASK = 10;
@@ -571,6 +836,7 @@ const PHOTOS_PER_ASK = 10;
 interface PhotoAsk {
   /** The photo's blob name, or null for an address this app does not store. */
   name: string | null;
+  url: string;
   about: string;
   by: string | null;
 }
@@ -583,6 +849,7 @@ async function photoAsk(entry: unknown): Promise<PhotoAsk | string> {
   return {
     // Somebody else's server is never fetched; there is simply nothing to say about it.
     name: await ownPhotoName(url),
+    url,
     // The words shown with the photo - a caption, a title - searched alongside it.
     about: typeof body.about === 'string' ? body.about.slice(0, 500) : '',
     // Who posted it: people post what they sell, so their own listings are likelier.
@@ -604,13 +871,15 @@ const OWN_TAGS = 4;
  */
 async function photoSales(request: HttpRequest, _context: InvocationContext) {
   const [repository, auth] = await Promise.all([getRepository(), getAuthService()]);
-  let body: { url?: string; about?: string; by?: string; photos?: unknown };
+  let body: { url?: string; about?: string; by?: string; photos?: unknown; dna?: boolean };
   try {
     body = (await request.json()) as typeof body;
   } catch {
     return error(400, 'invalid_body', 'Request body must be JSON.');
   }
   const several = Array.isArray(body.photos);
+  // The Product DNA of each thing in the photo: asked for by the photo's own page, one photo at a time.
+  const withDna = body.dna === true && !several;
   if (several && ((body.photos as unknown[]).length === 0 || (body.photos as unknown[]).length > PHOTOS_PER_ASK)) {
     return error(400, 'invalid_photo', `Send between 1 and ${PHOTOS_PER_ASK} photos.`);
   }
@@ -621,17 +890,52 @@ async function photoSales(request: HttpRequest, _context: InvocationContext) {
     asks.push(ask);
   }
 
-  const vision = visionAvailable();
+  // Photos are read on Figmark's own servers, from their pixels: no outside AI.
+  const vision = false;
+  // Photos with no Product DNA - a share card, a drawn picture, or deleted by
+  // staff - are not looked at at all.
+  const gates = await Promise.all(asks.map((ask) => (ask.name ? photoDnaRecord(repository, ask.name) : null)));
+  // A picture under words Figmark wrote for its own share card is one of its
+  // cards, posted before cards were marked: known for certain, never doubted.
+  await Promise.all(asks.map(async (ask, at) => {
+    if (!ask.name || gates[at] || !isShareCaption(ask.about)) return;
+    gates[at] = await savePhotoDna(repository, {
+      blobName: ask.name, url: ask.url, state: 'card', why: 'Share card', about: ask.about.slice(0, 300), by: ask.by, decidedBy: null,
+    }).catch(() => null);
+  }));
+  const isCard = asks.map((_, at) => gates[at]?.state === 'card');
+  const shut = asks.map((_, at) => blocksDna(gates[at]?.state));
+  // The poster or staff turned it on: it shows whatever the scan finds, even nothing.
+  const forced = asks.map((_, at) => gates[at]?.state === 'added' || gates[at]?.state === 'kept');
   const viewer = asks.some((ask) => ask.name) ? await auth.getCurrentUser(request) : null;
   // Opening a photo somebody already opened costs nothing; reading a new one may be a call to Claude.
-  for (const ask of asks) {
-    if (!ask.name || alreadyRead(ask.name, vision)) continue;
+  for (const [at, ask] of asks.entries()) {
+    if (!ask.name || shut[at] || alreadyRead(ask.name, vision)) continue;
     const slow = await tooFast(viewer?.id ?? `ip:${clientIp(request)}`, 'photosales');
     if (slow) return slow;
   }
 
   const catalogue = asks.some((ask) => ask.name) ? await everyListing(repository) : [];
-  const found = await Promise.all(asks.map((ask) => (ask.name ? findSales(ask.name, catalogue, ask.about, ask.by) : null)));
+  const read = await Promise.all(asks.map((ask, at) => (ask.name && !shut[at] ? findSales(ask.name, catalogue, ask.about, ask.by) : null)));
+  // What the scanner made of each: a drawn picture closes the photo; nothing
+  // found hides it; a doubt goes to staff. The poster or staff can turn it on.
+  await Promise.all(read.map(async (entry, at) => {
+    if (!entry || entry.product === 'yes' || forced[at]) return;
+    if (entry.product === 'empty') { shut[at] = true; return; }
+    const ask = asks[at]!;
+    const record = await noteScan(repository, ask.name!, ask.url, entry.product, entry.productWhy, ask.about, ask.by).catch(() => null);
+    if (blocksDna(record?.state)) shut[at] = true;
+  }));
+  // Who may turn a hidden photo's Product DNA on: staff, and whoever posted the photo - unless staff took it off.
+  const staff = Boolean(viewer?.capabilities.isAdmin);
+  const canAdd = await Promise.all(asks.map(async (ask, at) => {
+    if (!shut[at] || !viewer || !ask.name) return false;
+    if (staff) return true;
+    // A card Figmark drew is shut for certain: only staff can say otherwise.
+    if (gates[at]?.state === 'removed' || isCard[at]) return false;
+    return (await (await getPhotoStore()).publicInfo(ask.name).catch(() => null))?.uploadedBy === viewer.id;
+  }));
+  const found = read.map((entry, at) => (shut[at] ? null : entry));
   const answered = found.filter((entry): entry is PhotoSales => entry !== null);
 
   const listings = answered.flatMap((entry) => [
@@ -668,9 +972,51 @@ async function photoSales(request: HttpRequest, _context: InvocationContext) {
       .slice(0, OWN_TAGS)
       .map(card);
   };
-  const reply = (entry: PhotoSales | null, by: string | null) => (!entry ? { items: [], sellers: [], likely: [], probable: [], own: [], vision } : {
+  // Each thing's product: the DNA of the listing it best matched - for a lot, the thing in it the label names.
+  const dnaOf = new Map<SalesGroupKey, DnaSummary>();
+  if (withDna && answered[0]) {
+    const byId = new Map(catalogue.map((listing) => [listing.id, listing]));
+    for (const group of answered[0].items) {
+      const best = group.listings.find(everListed);
+      if (!best) continue;
+      const dnas = await dnasForListing(repository, best, catalogue).catch(() => []);
+      const dna = thingsNamed(dnas, group.label ?? '')[0];
+      if (dna) dnaOf.set(group, summaryOf(dna, byId));
+    }
+  }
+  // The things in the photo, each with its product. A listing's own lead photo
+  // is the seller's: the things they named in it, where they put them, come
+  // first; anything else the photo was read to hold follows.
+  let photoThings: { label: string | null; boxes: RegionBox[]; dna?: DnaSummary | null }[] | null = null;
+  if (withDna && answered[0] && asks[0]!.name) {
+    const byId = new Map(catalogue.map((listing) => [listing.id, listing]));
+    const scanned = answered[0].things.map((thing, at) => ({
+      ...thing, dna: dnaOf.get(answered[0]!.items.find((item) => item.thing === at)!) ?? null,
+    }));
+    const owner = catalogue.find((listing) => everListed(listing) && itemsOf(listing)[0]!.piece !== null
+      && (listing.photos.find((photo) => photo.isPrimary) ?? listing.photos[0])?.blobName === asks[0]!.name);
+    if (owner) {
+      const dnas = await dnasForListing(repository, owner, catalogue).catch(() => []);
+      const named = itemsOf(owner).filter((item) => item.boxes.length > 0).map((item) => {
+        const dna = dnas.find((entry) => holds(entry, owner.id, item.piece));
+        return { label: item.title, boxes: item.boxes, dna: dna ? summaryOf(dna, byId) : null };
+      });
+      const rest = scanned.filter((thing) => !named.some((piece) => piece.boxes
+        .some((box) => thing.boxes.some((other) => overlapOfBoxes(box, other) >= 0.5))));
+      photoThings = [...named, ...rest];
+    } else {
+      photoThings = scanned;
+    }
+  }
+  const reply = (entry: PhotoSales | null, by: string | null, at: number) => (!entry ? { things: [], items: [], sellers: [], likely: [], probable: [], own: [], vision, noDna: shut[at], canAdd: canAdd[at], dnaOn: forced[at], card: isCard[at] } : {
+    dnaOn: forced[at],
+    card: isCard[at],
     own: ownOf(entry, by),
-    items: entry.items.map((item) => ({ label: item.label, listings: item.listings.map(card) })),
+    things: photoThings ?? entry.things,
+    items: entry.items.map((item) => ({
+      label: item.label, boxes: item.boxes, thing: item.thing, listings: item.listings.map(card),
+      ...(withDna ? { dna: dnaOf.get(item) ?? null } : {}),
+    })),
     probable: entry.probable.map((guess) => ({ ...card(guess.listing), chance: Math.round(guess.chance * 100) / 100 })),
     sellers: entry.sellers.flatMap((seller) => {
       const shop = sellerById.get(seller.sellerId);
@@ -683,8 +1029,8 @@ async function photoSales(request: HttpRequest, _context: InvocationContext) {
     vision,
   });
   return json(200, several
-    ? { answers: found.map((entry, at) => reply(entry, asks[at]!.by)) }
-    : reply(found[0]!, asks[0]!.by));
+    ? { answers: found.map((entry, at) => reply(entry, asks[at]!.by, at)) }
+    : reply(found[0]!, asks[0]!.by, 0));
 }
 
 /**
@@ -750,13 +1096,15 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
   const repository = await getRepository();
 
   let body: Partial<Listing> & {
-    preOrder?: { fillThreshold: number; cutoffAt: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule };
+    preOrder?: { fillThreshold: number; cutoffAt: string; whenShort?: PreOrderShortRule; whenFull?: PreOrderFullRule; releaseAt?: string | null; released?: boolean; allowMultiple?: boolean; waitlistPayHours?: number | null; slipRefund?: boolean };
     /** The store to list into; absent means the caller's own. */
     storeId?: string;
     quantityMode?: 'fixed' | 'multiple';
     expiresAt?: string | null;
     advancePercent?: number | null;
+    advanceFlatMinor?: number | null;
     shippingMinor?: number | null;
+    shippingBands?: number[] | null;
     offers?: unknown;
     affiliateMinor?: number | null;
     affiliateOffMinor?: number | null;
@@ -771,6 +1119,20 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
     dealFromId?: string | null;
     /** Listed because a stock poll asked for it: its voters get first dibs. */
     fromPoll?: { channelId?: unknown; postId?: unknown; optionId?: unknown } | null;
+    /** Sold piece by piece from the lead photo: see shared/pieces.ts. */
+    pieces?: unknown;
+    /** A set sold all together: each thing in the lead photo. The price is shared out among them. */
+    setItems?: unknown;
+    /** Every place the seller's phone found a thing in the lead photo: part of what the fee is counted from. */
+    seen?: unknown;
+    /** Older clients: how many things a lot holds. Only ever a floor; the photo is counted too. */
+    bundleItems?: number | null;
+    /**
+     * The seller says the photo is one item although it read as several - a
+     * boxed figure with its accessories. Charged as one, and put in front of
+     * an operator to check.
+     */
+    oneItem?: boolean;
   };
   try {
     body = (await request.json()) as typeof body;
@@ -792,6 +1154,7 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
       return error(403, 'forbidden', 'You cannot list items in that store.');
     }
     sellerId = owner.id;
+    if (!hasPaymentDetails(owner.sellerProfile.payment)) return noPaymentDetails(true);
   } else {
     const mine = await repository.getUserById(user.id);
     if (!mine?.sellerProfile) {
@@ -801,6 +1164,7 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
         'Open a storefront first — every item is listed from one.',
       );
     }
+    if (!hasPaymentDetails(mine.sellerProfile.payment)) return noPaymentDetails(false);
   }
 
   const title = body.title?.trim();
@@ -822,8 +1186,16 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
       ?? (body.preOrder.whenShort !== undefined && !SHORT_RULES.includes(body.preOrder.whenShort)
         ? 'Pick what happens if it comes up short.' : null)
       ?? (body.preOrder.whenFull !== undefined && !FULL_RULES.includes(body.preOrder.whenFull)
-        ? 'Pick what happens once it fills.' : null);
+        ? 'Pick what happens once it fills.' : null)
+      ?? (body.preOrder.released !== undefined && typeof body.preOrder.released !== 'boolean' ? 'Say whether it is already released.' : null)
+      ?? (body.preOrder.allowMultiple !== undefined && typeof body.preOrder.allowMultiple !== 'boolean' ? 'Say whether a buyer may book more than one.' : null)
+      ?? waitlistPayProblem(body.preOrder.waitlistPayHours)
+      ?? (body.preOrder.slipRefund !== undefined && typeof body.preOrder.slipRefund !== 'boolean' ? 'Say whether buyers may take a refund if the release moves.' : null)
+      ?? (body.preOrder.released ? null : releaseProblem(body.preOrder.releaseAt));
     if (problem) return error(400, 'invalid_preorder', problem);
+    // Bookings are one place each: an offer that counts items together has nothing to count.
+    const clash = preOrderOfferClash(cleanOffers(body.offers).offers, true);
+    if (clash) return error(400, 'invalid_offer', clash);
   }
 
   // A private deal is for one named buyer, never the shop itself.
@@ -856,8 +1228,75 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
   } catch (err) {
     return error(400, 'invalid_listing', (err as Error).message);
   }
+  // The lead photo, and the places the seller's phone found things in it.
+  const leadBlob = (photos.find((photo) => photo.isPrimary) ?? photos[0])?.blobName ?? null;
+  const seen = (Array.isArray(body.seen) ? body.seen : []).slice(0, 120).map(cleanBox).filter((box): box is RegionBox => box !== null);
+
+  // Sold piece by piece: each piece its own price, and the listing's price
+  // the cheapest of them. Never a private deal or a pre-order, which are
+  // promises about one item.
+  let pieces: ListingPiece[] | null = null;
+  /** A photo the scan saw several things in: what the seller made of it, for the log and for learning (photo-check.ts). */
+  let photoCase: { scanFound: number; seller: SellerChoice; sellerCount: number; opinion: ItemCount | null; outcome: CaseOutcome } | null = null;
+  if (body.pieces !== undefined && body.pieces !== null) {
+    if (body.privateFor || body.preOrder) return error(400, 'invalid_listing', 'A private deal or a pre-order is one item, not a photo of several.');
+    if (photos.length === 0) return error(400, 'invalid_listing', 'Add the photo the items are in.');
+    const cleaned = cleanPieces(body.pieces);
+    if ('error' in cleaned) return error(400, 'invalid_pieces', cleaned.error);
+    // Each row is charged for every different thing in it, as Figmark sees them.
+    // Taking found items off the list does not lower it: the rest of the floor is spread over the rows.
+    const counted = await countThings(leadBlob, cleaned.pieces.map((piece) => piece.boxes), seen).catch(() => null);
+    if (counted && counted.found > 1) photoCase = { scanFound: counted.found, seller: 'pieces', sellerCount: cleaned.pieces.length, opinion: null, outcome: 'agreed' };
+    const units = spreadUnits(cleaned.pieces.map((_, index) => counted?.perRow[index] ?? 1), counted?.charged ?? 0);
+    pieces = cleaned.pieces.map((piece, index) => ({ ...piece, units: units[index] ?? 1 }));
+    body.priceMinor = fromPriceMinor(pieces);
+  }
   const priceMinor = listablePrice(body.priceMinor);
   if (priceMinor === null) return error(400, 'invalid_listing', PRICE_RANGE_MESSAGE);
+
+  // A set sold all together: the fee is per different thing in it, counted
+  // from the photo by Figmark - never from a number the seller typed.
+  let bundleCount: BundleCount | null = null;
+  let setItems: ListingPiece[] | null = null;
+  if (body.bundle === true && !pieces) {
+    if (body.setItems !== undefined && body.setItems !== null) {
+      if (photos.length === 0) return error(400, 'invalid_listing', 'Add the photo the set is in.');
+      const cleaned = cleanSetItems(body.setItems, priceMinor);
+      if ('error' in cleaned) return error(400, 'invalid_pieces', cleaned.error);
+      setItems = cleaned.items;
+    }
+    const counted = await countThings(leadBlob, (setItems ?? []).map((item) => item.boxes), seen)
+      .catch(() => ({ charged: 1, found: 0, perRow: [] as number[] }));
+    const declared = setItems ? setItems.length : Math.round(Number(body.bundleItems ?? 1));
+    if (counted.found > 1) photoCase = { scanFound: counted.found, seller: 'set', sellerCount: Math.max(1, declared || 1), opinion: null, outcome: 'agreed' };
+    if (!Number.isFinite(declared) || declared < 1 || declared > MAX_BUNDLE_COUNT) {
+      return error(400, 'invalid_listing', `A set holds 1 to ${MAX_BUNDLE_COUNT} items.`);
+    }
+    // With its items marked, the count is the photo's; an older client's number is only a floor.
+    bundleCount = { declared, detected: counted.found, charged: setItems ? counted.charged : Math.max(declared, counted.charged) };
+  } else if (!pieces && photos.length > 0 && !body.privateFor && seen.length >= 2) {
+    // Called one item: the photo is counted all the same, so a photo of
+    // several different things is not one fee because the seller said so.
+    // Views of one thing, the same thing twice, or any doubt, count one.
+    const counted = await countThings(leadBlob, [], seen).catch(() => null);
+    // Copies stocked: each sale is one of them, so the photo's count is shared over the stock.
+    const stock = body.quantityMode === 'multiple' ? 1 : Math.max(1, Math.round(Number(body.quantityAvailable ?? 1)) || 1);
+    const charged = counted ? Math.max(1, Math.ceil(counted.found / stock)) : 1;
+    if (counted && charged > 1 && body.oneItem === true && leadBlob) {
+      // The scan saw several and the seller says it is one item: checked - what
+      // Figmark already knows of this very picture, or the free AI. Agreed, it
+      // is one item and one fee, learned on its own; not agreed (or no answer),
+      // one fee until an operator decides. A seller who agrees there are
+      // several is never second-guessed: no AI is asked.
+      const opinion = await opinionWithin(WAIT_MS, photoOpinion(leadBlob, { title: body.title?.trim(), category: body.category }));
+      const agrees = opinion?.items === 1;
+      photoCase = { scanFound: counted.found, seller: 'one_override', sellerCount: 1, opinion, outcome: agrees ? 'accepted' : 'review' };
+      if (!agrees) bundleCount = { declared: 1, detected: counted.found, charged: 1, sellerSaysOne: true };
+    } else if (counted && charged > 1) {
+      bundleCount = { declared: 1, detected: counted.found, charged };
+      if (stock > 1) photoCase = { scanFound: counted.found, seller: 'copies', sellerCount: stock, opinion: null, outcome: 'agreed' };
+    }
+  }
 
   // How long it takes to reach the buyer is the first thing every buyer asks,
   // so every item says it. A private deal made from one of the shop's items
@@ -907,13 +1346,25 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
   // behaviour: just a category and a grade.
   let attributes: Record<string, string> | undefined;
   if (body.attributes !== undefined && body.attributes !== null) {
-    const cleaned = cleanAttributes(category, body.attributes);
+    // "Mixed" condition or original-or-copy is for a photo of several items only.
+    const cleaned = cleanAttributes(category, body.attributes, { allowMixed: Boolean(pieces || setItems) });
     if (cleaned.error) return error(400, 'invalid_listing', cleaned.error);
     attributes = cleaned.attributes;
+  }
+  // Each item's own answer to what was "Mixed", in the order the rows were sent.
+  if (attributes && (pieces || setItems)) {
+    const sent: unknown = pieces ? body.pieces : body.setItems;
+    const sentRows = (Array.isArray(sent) ? sent : []) as Record<string, unknown>[];
+    const withFacts = (rows: ListingPiece[]) => rows.map((row, index) => ({ ...row, ...cleanPieceFacts(category, attributes!, sentRows[index] ?? {}) }));
+    if (pieces) pieces = withFacts(pieces);
+    if (setItems) setItems = withFacts(setItems);
   }
 
   const offerProblem = offerRefusal(body, priceMinor);
   if (offerProblem) return offerProblem;
+  const dealProblem = afterDealRefusal(body, priceMinor,
+    Boolean(pieces?.length) || Boolean(setItems?.length) || Boolean(body.preOrder) || Boolean(privateFor));
+  if (dealProblem) return dealProblem;
 
   const now = new Date().toISOString();
   const listing: Listing = {
@@ -929,8 +1380,14 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
     status: 'active',
     priceMinor,
     currency: 'INR',
-    quantityAvailable: Math.max(1, Math.round(body.quantityAvailable ?? 1)),
+    quantityAvailable: pieces ? pieces.length : Math.max(1, Math.round(body.quantityAvailable ?? 1)),
     ...listingTerms(body, priceMinor),
+    // Each piece is one of a kind: there is no shelf count to leave open.
+    ...(pieces ? { quantityMode: 'fixed' as const, pieces } : {}),
+    ...(bundleCount ? { bundleCount } : {}),
+    ...(setItems ? { setItems } : {}),
+    // Kept wherever the scan saw several things: an operator may send it back to have them marked.
+    ...((pieces || setItems || bundleCount || photoCase) && seen.length ? { foundBoxes: seen } : {}),
     // Pre-order and shipment lot are independent: a listing opts into demand
     // pooling here, and gets tagged into a lot separately, from the seller's
     // lot console.
@@ -940,14 +1397,26 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
             fillThreshold: Math.round(body.preOrder.fillThreshold),
             filledCount: 0,
             cutoffAt: new Date(body.preOrder.cutoffAt).toISOString(),
-            whenShort: body.preOrder.whenShort ?? 'cancel',
-            whenFull: body.preOrder.whenFull ?? 'keep_open',
+            // Short at the close: ask the seller, unless they chose otherwise.
+            whenShort: body.preOrder.whenShort ?? 'ask',
+            // The waitlist is on unless the seller turns it off.
+            whenFull: body.preOrder.whenFull ?? 'waitlist',
+            // More than one place per buyer, unless the seller turns it off.
+            allowMultiple: body.preOrder.allowMultiple !== false,
+            // Accepted waitlist buyers pay before bookings close unless the seller gives them longer.
+            waitlistPayHours: body.preOrder.waitlistPayHours ? Math.round(body.preOrder.waitlistPayHours) : 0,
+            // A slip offers a refund instead, unless the seller turns it off.
+            slipRefund: body.preOrder.slipRefund !== false,
+            // Already out: there is no date to wait for, whatever else was sent.
+            ...(body.preOrder.released === true ? { released: true }
+              // A month, never a day: kept as the first of it.
+              : body.preOrder.releaseAt ? { releaseAt: monthIso(new Date(body.preOrder.releaseAt).toISOString()) } : {}),
           }
         : null,
     lotId,
     sourcing,
     /** Sold as one assorted lot rather than as a single named item. */
-    bundle: body.bundle === true,
+    bundle: body.bundle === true && !pieces,
     /* Photos as the manager arranged them: at most six, first one primary
        unless the seller said otherwise. The cap is here rather than in the
        browser because a document with forty images in it is the kind of thing
@@ -967,18 +1436,36 @@ async function createListing(request: HttpRequest, _context: InvocationContext) 
     // Never an affiliate item - a price made for one buyer is not a price to
     // hand round for commission - and always on a clock of at most a day.
     ...(privateFor
-      ? { privateFor, unlisted: true, affiliate: null, expiresAt: dealEndsAt(body.expiresAt), dealFrom }
+      ? { privateFor, unlisted: true, affiliate: null, dealFrom,
+          ...restartedClock({ createdAt: now }, body.expiresAt) }
       : {}),
     ...(dibs ? { firstDibs: dibs.dibs } : {}),
     createdAt: now,
     updatedAt: now,
   };
 
+  // Each thing the photo holds, findable on its own from the start.
+  listing.photos = (await photosWithNamedItems(listing)) ?? listing.photos;
   const created = await repository.createListing(listing);
+  if (photoCase && leadBlob) {
+    if (photoCase.outcome === 'review') await raiseOneItemCheck(repository, created, photoCase).catch(() => undefined);
+    const raw = await storedPixels(leadBlob).catch(() => null);
+    await logCase(repository, {
+      listingId: created.id, sellerId: created.sellerId, blob: leadBlob, category: created.category, title: created.title, ...photoCase,
+    }, raw).catch(() => undefined);
+  }
   await claimPhotos(created.photos.map((photo) => photo.blobName || photo.url), `listing:${created.id}`);
   if (dibs) await announceFirstDibs(repository, created, dibs.optionId).catch(() => undefined);
   // What a shop lists is what it is about: its tags count toward its identity.
   if (!privateFor) await refreshIdentity(repository, created.sellerId);
+  // Its Product DNA: joined to the same product's, or started. Never the reason a listing fails.
+  if (!privateFor) {
+    await everyListing(repository).then(async (all) => {
+      await dnasForListing(repository, created, all);
+      // Whoever follows the product hears a shop started selling it.
+      await alertForListing(repository, created, all);
+    }).catch(() => null);
+  }
   // Anybody hunting for this hears it is here. Never the reason a listing fails.
   if (!privateFor && !created.unlisted) {
     const shop = await repository.getUserById(sellerId).catch(() => null);
@@ -1090,7 +1577,7 @@ async function bumpListing(request: HttpRequest, _context: InvocationContext) {
   const owner = await repository.getUserById(listing.sellerId);
   const allowed = owner && (owner.sellerProfile ? can(owner, principal.id, 'listings') : owner.id === principal.id);
   if (!owner || !allowed) return error(403, 'forbidden', 'Only the seller can bump this item.');
-  if (listing.status !== 'active' || isExpired(listing)) return error(409, 'not_active', 'Only a live item can be bumped.');
+  if (listing.status !== 'active' || isOffSale(listing)) return error(409, 'not_active', 'Only a live item can be bumped.');
 
   const presser = owner.id === principal.id ? owner : await repository.getUserById(principal.id);
   const shopLeft = owner.sellerProfile?.growth?.spotlights ?? 0;
@@ -1164,6 +1651,9 @@ async function addComment(request: HttpRequest, _context: InvocationContext) {
   const repository = await getRepository();
   const listing = await repository.getListing(id);
   if (!listing || !(await canSee(repository, listing, user.id))) return error(404, 'not_found', 'No such listing.');
+  if (listing.sellerId !== user.id && isBanned(await repository.getUserById(listing.sellerId), user.id, 'comment')) {
+    return error(403, 'banned', BANNED_FROM_COMMENTING);
+  }
   const existing = await repository.listComments(id);
   // A few a minute is a conversation; more is somebody flooding the page.
   const recent = existing.filter((c) => c.authorId === user.id && Date.parse(c.createdAt) > Date.now() - 60_000);
@@ -1293,8 +1783,22 @@ async function toggleFollow(request: HttpRequest, _context: InvocationContext) {
   const step = following ? 1 : -1;
   if (person) target.followerCount = Math.max(0, (target.followerCount ?? 0) + step);
   else target.sellerProfile!.followerCount = Math.max(0, target.sellerProfile!.followerCount + step);
+  // Every 20 followers opens the shop coach's Prime for 15 days; 100 opens it forever.
+  const prime = !person && following ? primeAfter(target.sellerProfile!.prime, target.sellerProfile!.followerCount) : null;
+  if (prime?.changed) target.sellerProfile!.prime = prime.prime;
   target.updatedAt = new Date().toISOString();
   await repository.updateUser(target);
+  if (prime?.unlocked) {
+    const forever = prime.unlocked === 'forever';
+    await notify(repository, storeCrew(target, 'listings'), {
+      kind: 'pro_plan',
+      title: forever ? 'Shop coach unlocked forever' : `Shop coach unlocked free for ${PRIME_DAYS} days`,
+      body: forever
+        ? `${target.sellerProfile!.storefrontName} reached 100 followers. Your business dashboard stays open.`
+        : `${target.sellerProfile!.storefrontName} reached ${prime.prime.reached} followers. Every ${PRIME_STEP} more adds ${PRIME_DAYS} days.`,
+      link: '/shop?coach=1',
+    }).catch(() => undefined);
+  }
 
   if (following) {
     // "followed you" and "followed Kaiju Imports" are different news to
@@ -1339,13 +1843,63 @@ async function postSelling(
   return post?.listingId === listingId ? { channelId, postId } : null;
 }
 
+/**
+ * POST /api/orders/{id}/quantity - how many of an item, changed in the cart.
+ *
+ * Only on a checkout (nothing placed, nothing paid), only on an item sold by
+ * count rather than by picked pieces, and never past the stock left. A hold
+ * set aside for the old number no longer fits and is let go.
+ */
+async function setCheckoutQuantity(request: HttpRequest, _context: InvocationContext) {
+  const auth = await getAuthService();
+  const user = await auth.requireCapability(request, ['buy']);
+  const repository = await getRepository();
+
+  const order = await repository.getOrder(request.params.id ?? '');
+  if (!order || order.buyerId !== user.id) return error(404, 'not_found', 'No such order.');
+  if (order.placedAt !== null || order.status !== 'pending_payment') {
+    return error(409, 'placed', 'This order is already placed, so its quantity cannot be changed.');
+  }
+  if (order.pieces?.length) return error(409, 'pieces', 'Pick the items you want on the listing instead.');
+
+  let body: { quantity?: unknown };
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    return error(400, 'invalid_body', 'Request body must be JSON.');
+  }
+  const quantity = body.quantity;
+  if (typeof quantity !== 'number' || !Number.isInteger(quantity) || quantity < 1 || quantity > MAX_ORDER_QUANTITY) {
+    return error(400, 'invalid_quantity', `Quantity must be a whole number from 1 to ${MAX_ORDER_QUANTITY}.`);
+  }
+  const listing = await repository.getListing(order.listingId);
+  if (!listing) return error(404, 'not_found', 'That item is no longer listed.');
+  if (listing.preOrder && await acceptedPlace(repository, listing, user.id)) {
+    return error(409, 'held_spots', 'These spots were accepted off the waitlist as they are, so the number cannot change.');
+  }
+  if (!isMultiple(listing) && quantity > listing.quantityAvailable) {
+    return error(409, 'insufficient_stock', `Only ${listing.quantityAvailable} left.`);
+  }
+  if (quantity === order.quantity) return json(200, { order });
+
+  if (order.stockHold) {
+    await releaseHold(repository, order);
+    order.stockHold = null;
+  }
+  order.quantity = quantity;
+  await repriceCheckout(repository, order, listing);
+  order.hold = { ...order.hold, amountMinor: order.unitPriceMinor * quantity };
+  order.updatedAt = new Date().toISOString();
+  return json(200, { order: await repository.updateOrder(order) });
+}
+
 /** POST /api/orders - buy an in-stock item, or join a group-buy lot. */
 async function createOrder(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   const user = await auth.requireCapability(request, ['buy']);
   const repository = await getRepository();
 
-  let body: { listingId?: string; quantity?: number; via?: string; plan?: 'book'; ref?: string; fromPost?: unknown };
+  let body: { listingId?: string; quantity?: number; via?: string; ref?: string; fromPost?: unknown; pieceIds?: unknown };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -1360,13 +1914,26 @@ async function createOrder(request: HttpRequest, _context: InvocationContext) {
   }
   if (listing.privateFor && listing.privateFor !== user.id) return error(404, 'not_found', 'No such listing.');
 
+  // Accepted off a pre-order's waitlist: the spots are held for this buyer until
+  // their own payment deadline, so the listing running out its time does not
+  // take them away. Up to date first, so a deadline that just passed counts.
+  const held = listing.preOrder
+    ? await acceptedPlace(repository, (await reconcilePreOrder(repository, listing)).listing, user.id)
+    : null;
   // Enforced here, not only by hiding the button: an expired or withdrawn item
   // is not for sale whatever the client sends.
-  if (isExpired(listing)) return error(409, 'expired', 'This item has expired and cannot be bought.');
-  if (listing.status !== 'active') return error(409, 'unavailable', 'This item is not for sale.');
+  if (!held) {
+    if (isExpired(listing)) return error(409, 'expired', 'This item has expired and cannot be bought.');
+    if (listing.status !== 'active') return error(409, 'unavailable', 'This item is not for sale.');
+  } else if (listing.status !== 'active' && listing.status !== 'sold_out') {
+    return error(409, 'unavailable', 'This item is not for sale.');
+  }
   // A shop that paused or stopped orders takes none, whatever the client sends.
-  const shopClosed = shopRefusal((await repository.getUserById(listing.sellerId))?.sellerProfile?.orderStatus);
+  const shopOwner = await repository.getUserById(listing.sellerId);
+  const shopClosed = shopRefusal(shopOwner?.sellerProfile?.orderStatus);
   if (shopClosed) return error(409, 'shop_closed', shopClosed);
+  // Nor from somebody the shop keeps out.
+  if (isBanned(shopOwner, user.id, 'buy')) return error(403, 'banned', BANNED_FROM_BUYING);
 
   // A whole number from 1 up, or nothing at all - anything else is refused
   // rather than coerced, because NaN passes every comparison below it.
@@ -1374,10 +1941,25 @@ async function createOrder(request: HttpRequest, _context: InvocationContext) {
   if (typeof asked !== 'number' || !Number.isInteger(asked) || asked < 1 || asked > MAX_ORDER_QUANTITY) {
     return error(400, 'invalid_quantity', `Quantity must be a whole number from 1 to ${MAX_ORDER_QUANTITY}.`);
   }
-  const quantity = asked;
-  if (!isMultiple(listing) && quantity > listing.quantityAvailable) {
+  // Exactly the spots the seller accepted them for: not fewer, not more.
+  let quantity = held ? held.units : asked;
+  // Pieces from one photo: the buyer ticks which, and checks them out together.
+  let pieces: OrderPiece[] | null = null;
+  if (hasPieces(listing)) {
+    const ids = Array.isArray(body.pieceIds) ? [...new Set(body.pieceIds.filter((id): id is string => typeof id === 'string'))] : [];
+    if (ids.length === 0) return error(400, 'pick_pieces', 'Pick which items you want.');
+    pieces = [];
+    for (const id of ids) {
+      const piece = listing.pieces!.find((entry) => entry.id === id);
+      if (!piece) return error(409, 'unavailable', 'One of those items is no longer for sale.');
+      if (isPieceSold(piece)) return error(409, 'insufficient_stock', `${piece.title} has already sold.`);
+      pieces.push({ id: piece.id, title: piece.title, priceMinor: piece.priceMinor, box: piece.boxes[0] ?? null, ...(piece.units && piece.units > 1 ? { units: piece.units } : {}) });
+    }
+    quantity = 1;
+  } else if (!held && !isMultiple(listing) && quantity > listing.quantityAvailable) {
     return error(409, 'insufficient_stock', `Only ${listing.quantityAvailable} left.`);
   }
+  const itemName = pieces ? piecesName(pieces) : listing.title;
 
   // A link followed straight into Buy is remembered like one opened first.
   // The credit itself is read back from the account, never from the request,
@@ -1393,14 +1975,31 @@ async function createOrder(request: HttpRequest, _context: InvocationContext) {
 
   // Pressing Buy again on an item already at the checkout goes back to that
   // checkout rather than opening a second one nobody asked for.
-  if (body.plan !== 'book') {
-    const open = (await repository.listOrdersForBuyer(user.id)).find((entry) =>
+  {
+    let open = (await repository.listOrdersForBuyer(user.id)).find((entry) =>
       entry.listingId === listing.id && entry.placedAt === null && entry.status === 'pending_payment');
+    // The shop edited this deal since: nothing of the old checkout carries over.
+    if (open && dealMovedOn(listing, open)) {
+      await releaseHold(repository, open);
+      await repository.deleteOrder(open);
+      open = undefined;
+    }
     if (open) {
       // Nothing is paid at a checkout, so its price follows both the link
       // that brought the buyer and whatever the seller charges now.
       if (affiliate && open.affiliate?.referrerId !== affiliate.referrerId) open.affiliate = affiliate;
+      // Something else to buy than what was set aside: the hold no longer fits it.
+      const samePieces = (open.pieces ?? []).map((piece) => piece.id).join() === (pieces ?? open.pieces ?? []).map((piece) => piece.id).join();
+      if (open.stockHold && (open.quantity !== quantity || !samePieces)) {
+        await releaseHold(repository, open);
+        open.stockHold = null;
+      }
       open.quantity = quantity;
+      // A checkout of pieces is what was ticked this time.
+      if (pieces) {
+        open.pieces = pieces;
+        open.itemName = itemName;
+      }
       if (fromPost && !open.fromPost) open.fromPost = fromPost;
       await repriceCheckout(repository, open, listing);
       open.hold = { ...open.hold, amountMinor: open.unitPriceMinor * quantity };
@@ -1408,17 +2007,11 @@ async function createOrder(request: HttpRequest, _context: InvocationContext) {
       open.updatedAt = new Date().toISOString();
       return json(200, { order: await repository.updateOrder(open) });
     }
-  } else {
-    // Booking again while the last booking still waits on the shop is the
-    // same booking: the shop is not told twice.
-    const waiting = (await repository.listOrdersForBuyer(user.id)).find((entry) =>
-      entry.listingId === listing.id && entry.bookingOnly && !entry.accepted && entry.status === 'pending_payment');
-    if (waiting) return json(200, { order: waiting });
   }
 
   const now = new Date().toISOString();
   // A buyer who came through somebody's link pays the shop's link price.
-  const unitPriceMinor = checkoutUnitPriceMinor(listing, { affiliate });
+  const unitPriceMinor = checkoutUnitPriceMinor(listing, { affiliate, pieces });
   const amountMinor = unitPriceMinor * quantity;
   const now2 = new Date().toISOString();
 
@@ -1460,16 +2053,19 @@ async function createOrder(request: HttpRequest, _context: InvocationContext) {
     sellerId: listing.sellerId,
     buyerId: user.id,
     listingId: listing.id,
-    itemName: listing.title,
+    itemName,
     condition: listing.condition,
     quantity,
+    ...(pieces ? { pieces } : {}),
     unitWeightGrams: 0,
     unitPriceMinor,
     currency: listing.currency,
     status: 'pending_payment',
     paymentStatus: 'unpaid',
     advancePercent: listing.advancePercent ?? null,
+    advanceFlatMinor: listing.advanceFlatMinor ?? null,
     deliveryEta: listing.deliveryEta ?? null,
+    ...(listing.privateFor ? { dealEditedAt: listing.dealEditedAt ?? null } : {}),
     payments: [],
     credits: [],
     stage: bornInLot || listing.lotId ? 'ordering' : 'preparing',
@@ -1495,20 +2091,15 @@ async function createOrder(request: HttpRequest, _context: InvocationContext) {
       autoReleaseAt: null,
       disputeId: null,
     },
-    // Whoever brought them in, if they arrived through a share link - or
-    // whoever brought them in when they first pledged, because the credit
-    // belongs to that moment rather than to the click that finally paid.
+    // Whoever brought them in, if they arrived through a share link.
     broughtBy: await verifiedReferrer(repository, body.via, user.id, listing),
     affiliate,
     fromPost,
     completedAt: null,
     createdAt: now,
     updatedAt: now,
-    // Book: a pledge to buy with no payment yet. Payment is asked for once
-    // the seller has accepted - see acceptOrder in order-routes.ts.
-    bookingOnly: body.plan === 'book',
     accepted: false,
-    // A checkout until the buyer picks pay, advance or book - see placement.ts.
+    // A checkout until the buyer picks pay or advance - see placement.ts.
     placedAt: null,
     buyClicks: 1,
   };
@@ -1519,12 +2110,6 @@ async function createOrder(request: HttpRequest, _context: InvocationContext) {
   await lockTimedOffers(repository, order, listing);
   const placed = await repository.createOrder(order);
   await repriceBasket(repository, placed.sellerId, placed.buyerId, 'ordered', { include: [placed], quiet: true, actorId: user.id });
-
-  // Book straight from the item page: the choice is made, so it is an order.
-  if (body.plan === 'book') {
-    const refusal = await placeOrder(repository, placed, 'booked', user.id);
-    if (refusal) return error(409, refusal.code, refusal.message);
-  }
 
   return json(201, { order: placed });
 }
@@ -1575,8 +2160,8 @@ async function mySaved(request: HttpRequest, _context: InvocationContext) {
       liked: true,
       seller: sellerById.get(listing.sellerId) ?? null,
       estimatedDispatchAt: null,
-      // Sold out or past its date: still yours to look back at, but not buyable.
-      gone: listing.status !== 'active' || isExpired(listing),
+      // Sold out, past its date or bookings closed: still yours to look back at, but not buyable.
+      gone: listing.status !== 'active' || isOffSale(listing),
     })),
   });
 }
@@ -1587,6 +2172,30 @@ async function mySaved(request: HttpRequest, _context: InvocationContext) {
  * What the Sell tab's Items screen draws. It used to read `/me/activity`,
  * which also fetches every purchase, sale, like and follow on the account.
  */
+/**
+ * GET /api/me/attention?store= - what a shop must act on now: listings
+ * Figmark sent back to fix (shared/listing-fix.ts), paused ones first.
+ * Shown under Needs attention in the shop coach, to every shop, Pro or not.
+ */
+async function attention(request: HttpRequest, _context: InvocationContext) {
+  const auth = await getAuthService();
+  const user = await auth.requireAuth(request);
+  const repository = await getRepository();
+  const storeId = request.query.get('store');
+  let sellerId = user.id;
+  if (storeId && storeId !== user.id) {
+    const owner = await repository.getUserById(storeId);
+    if (!owner?.sellerProfile) return error(404, 'not_found', 'No such store.');
+    if (!can(owner, user.id, 'listings')) return error(403, 'forbidden', 'You cannot see that store\u2019s items.');
+    sellerId = owner.id;
+  }
+  const fixes = (await repository.listListings({ sellerId, includeHidden: true, limit: 10_000 }))
+    .filter((listing) => fixOpen(listing))
+    .sort((a, b) => Number(Boolean(b.fixRequest?.pausedFrom)) - Number(Boolean(a.fixRequest?.pausedFrom))
+      || (a.fixRequest?.requestedAt ?? '').localeCompare(b.fixRequest?.requestedAt ?? ''));
+  return json(200, { fixes });
+}
+
 async function myListings(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   const user = await auth.requireAuth(request);
@@ -1605,23 +2214,40 @@ async function myListings(request: HttpRequest, _context: InvocationContext) {
     sellerId = owner.id;
   }
   // The same shelf as `/me/activity`: sold out and expired included, withdrawn
-  // and scheduled-sale items not.
+  // and scheduled-sale items not. A private deal is unlisted too, but it is still
+  // the shop's own item: `?deals=1` (the Listings shelf) keeps it, so a deal the
+  // seller just sent does not vanish from their own listings.
+  const withDeals = request.query.get('deals') === '1';
   const listings = (await repository.listListings({ sellerId, includeHidden: true, limit: 10_000 }))
-    .filter((row) => row.status !== 'archived' && !row.unlisted);
+    .filter((row) => row.status !== 'archived' && (!row.unlisted || (withDeals && Boolean(row.privateFor))));
   return json(200, { listings });
 }
 
 /** Why this shipping fee or these offers cannot be saved, or null when they can. */
-function offerRefusal(body: { shippingMinor?: number | null; offers?: unknown }, priceMinor: number): ReturnType<typeof error> | null {
+function offerRefusal(
+  body: { shippingMinor?: number | null; shippingBands?: unknown; offers?: unknown },
+  priceMinor: number,
+  /** On an edit, what the listing has now, for whichever of the two the edit leaves alone. */
+  current?: Pick<Listing, 'shippingMinor' | 'offers'>,
+): ReturnType<typeof error> | null {
   if (body.shippingMinor !== undefined && body.shippingMinor !== null) {
     const fee = Number(body.shippingMinor);
     if (!Number.isFinite(fee) || fee < 0 || fee > 10_000_000) {
       return error(400, 'invalid_listing', 'Shipping has to be between free and \u20b9100,000 per item.');
     }
   }
+  const bandsProblem = shippingBandsProblem(body.shippingBands);
+  if (bandsProblem) return error(400, 'invalid_listing', bandsProblem);
   if (body.offers !== undefined) {
     const { error: problem } = cleanOffers(body.offers, priceMinor);
     if (problem) return error(400, 'invalid_offer', problem);
+  }
+  // Free shipping on the item already: a free-shipping offer would give nothing.
+  if (body.shippingMinor !== undefined || body.offers !== undefined) {
+    const shipping = body.shippingMinor !== undefined ? body.shippingMinor : current?.shippingMinor;
+    const offers = body.offers !== undefined ? cleanOffers(body.offers, priceMinor).offers : current?.offers;
+    const clash = shippingOfferClash(offers, shipping === null || shipping === undefined ? shipping : Math.round(Number(shipping)));
+    if (clash) return error(400, 'invalid_offer', clash);
   }
   return null;
 }
@@ -1636,6 +2262,8 @@ function listingTerms(body: {
   quantityMode?: 'fixed' | 'multiple';
   expiresAt?: string | null;
   advancePercent?: number | null;
+  /** A flat advance per item, in paise; null or 0 turns it off. Wins over the percentage. */
+  advanceFlatMinor?: number | null;
   /** Commission per unit sold, in paise; null or 0 turns it off. */
   affiliateMinor?: number | null;
   /** What a buyer through a link saves per unit, in paise; null or 0 turns it off. */
@@ -1644,16 +2272,27 @@ function listingTerms(body: {
   deliveryEta?: DeliveryEta | null;
   /** Shipping per item inside India, in paise; 0 is free, null says nothing. */
   shippingMinor?: number | null;
+  /** Shipping by quantity (see shared/shipping-bands.ts); null or empty goes back to per piece. */
+  shippingBands?: number[] | null;
   /** The shop's offers on the item; checked by `offerRefusal` before they get here. */
   offers?: unknown;
-}, priceMinor: number, previous?: Listing['affiliate']): Partial<Pick<Listing, 'quantityMode' | 'expiresAt' | 'advancePercent' | 'affiliate' | 'shippingMinor' | 'offers' | 'deliveryEta'>> {
-  const terms: Partial<Pick<Listing, 'quantityMode' | 'expiresAt' | 'advancePercent' | 'affiliate' | 'shippingMinor' | 'offers' | 'deliveryEta'>> = {};
+  /** A deal that ends in a new price; checked by `afterDealRefusal` before it gets here. */
+  afterDeal?: { at?: string; priceMinor?: number } | null;
+}, priceMinor: number, previous?: Listing['affiliate']): Partial<Pick<Listing, 'quantityMode' | 'expiresAt' | 'advancePercent' | 'advanceFlatMinor' | 'affiliate' | 'shippingMinor' | 'shippingBands' | 'offers' | 'deliveryEta' | 'afterDeal'>> {
+  const terms: Partial<Pick<Listing, 'quantityMode' | 'expiresAt' | 'advancePercent' | 'advanceFlatMinor' | 'affiliate' | 'shippingMinor' | 'shippingBands' | 'offers' | 'deliveryEta' | 'afterDeal'>> = {};
   if (body.deliveryEta !== undefined) {
     const eta = cleanEta(body.deliveryEta);
     if (eta) terms.deliveryEta = eta;
   }
   if (body.shippingMinor !== undefined) {
     terms.shippingMinor = body.shippingMinor === null ? null : Math.round(Number(body.shippingMinor));
+  }
+  if (body.shippingBands !== undefined) {
+    terms.shippingBands = Array.isArray(body.shippingBands) && body.shippingBands.length > 0
+      ? body.shippingBands.map((band) => Math.round(Number(band)))
+      : null;
+    // The first step is what one piece costs to ship, which is what the price line shows.
+    if (terms.shippingBands) terms.shippingMinor = terms.shippingBands[0];
   }
   if (body.offers !== undefined) terms.offers = cleanOffers(body.offers, priceMinor).offers;
   if (body.affiliateMinor !== undefined || body.affiliateOffMinor !== undefined) {
@@ -1676,7 +2315,33 @@ function listingTerms(body: {
     const percent = Math.round(Number(body.advancePercent) || 0);
     terms.advancePercent = percent > 0 && percent < 100 ? percent : null;
   }
+  // A flat amount per item, less than the price; it takes the place of a percentage.
+  if (body.advanceFlatMinor !== undefined) {
+    const flat = Math.round(Number(body.advanceFlatMinor) || 0);
+    terms.advanceFlatMinor = flat >= 100 && flat < priceMinor ? flat : null;
+    if (terms.advanceFlatMinor) terms.advancePercent = null;
+  }
+  if (body.afterDeal !== undefined) {
+    terms.afterDeal = body.afterDeal
+      ? { at: new Date(String(body.afterDeal.at)).toISOString(), priceMinor: Math.round(Number(body.afterDeal.priceMinor)) }
+      : null;
+    // A deal that ends in a new price keeps the item on sale: it has no expiry.
+    if (terms.afterDeal) terms.expiresAt = null;
+  }
   return terms;
+}
+
+/**
+ * Why this deal's ending cannot be saved, or null when it can. Only a single
+ * item on sale now can change price when a deal ends: pieces and sets carry
+ * their own prices, a pre-order closes on its own date, and a private deal
+ * runs on hours.
+ */
+function afterDealRefusal(body: { afterDeal?: { at?: unknown; priceMinor?: unknown } | null }, priceMinor: number, notSingle: boolean): ReturnType<typeof error> | null {
+  if (!body.afterDeal) return null;
+  if (notSingle) return error(400, 'invalid_listing', 'Only a single item on sale now can go to a new price when its deal ends.');
+  const problem = afterDealProblem(body.afterDeal, priceMinor);
+  return problem ? error(400, 'invalid_listing', problem) : null;
 }
 
 /** The listing, if the caller may manage the store it is in. */
@@ -1698,6 +2363,24 @@ async function manageable(request: HttpRequest): Promise<
     }
   }
   return { listing, repository, user };
+}
+
+/**
+ * The listing's photos with its lead photo fingerprinted at every place the
+ * listing names a thing - each piece, each item of a set, each thing the
+ * seller's phone found - so a shopper's photo of any one of them finds this
+ * listing, and each piece's Product DNA has the fingerprint of its own place.
+ * Null when nothing needs doing: no places named, or the stored items already
+ * cover them. Never the reason a save fails.
+ */
+async function photosWithNamedItems(listing: Listing): Promise<Listing['photos'] | null> {
+  const named = namedBoxes(listing);
+  const lead = leadPhotoName(listing);
+  const photo = listing.photos.find((entry) => entry.blobName === lead);
+  if (named.length === 0 || !lead || !photo || coversNamed(photo.regions ?? [], named)) return null;
+  const prints = await storedPrintsAt(lead, named).catch(() => null);
+  if (!prints) return null;
+  return listing.photos.map((entry) => (entry.blobName === lead ? { ...entry, imageHash: prints.hash, regions: prints.regions } : entry));
 }
 
 /**
@@ -1743,9 +2426,11 @@ async function sellerPhotos(
       ours = other === listingId || (await repository.getListing(other))?.sellerId === sellerId;
     }
     if (!ours) return null;
-    // Fingerprinted now, so photo search and "seen for sale" never have to read it again.
+    // Fingerprinted now - the whole photo and each item in it - so photo
+    // search and "seen for sale" never have to read it again.
+    const prints = await storedPrints(name);
     rows.push({
-      blobName: name, url, imageHash: await storedFingerprint(name), isPrimary,
+      blobName: name, url, imageHash: prints?.hash ?? null, regions: prints?.regions ?? [], isPrimary,
       ...(info.hasThumb ? { thumbUrl: store.urlFor(thumbNameOf(name)) ?? undefined } : {}),
     });
   }
@@ -1769,11 +2454,20 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
     title?: string; description?: string; priceMinor?: number; quantityAvailable?: number;
     /** The stock the seller's form showed, so the new number is read as a change from it. */
     quantityWas?: number;
-    quantityMode?: 'fixed' | 'multiple'; expiresAt?: string | null; advancePercent?: number | null; shippingMinor?: number | null; offers?: unknown;
+    quantityMode?: 'fixed' | 'multiple'; expiresAt?: string | null; advancePercent?: number | null; advanceFlatMinor?: number | null; shippingMinor?: number | null; shippingBands?: number[] | null; offers?: unknown;
+    /** A limited time deal that ends in a new price: when, and at what. Null takes it off. */
+    afterDeal?: { at?: string; priceMinor?: number } | null;
     affiliateMinor?: number | null;
     affiliateOffMinor?: number | null;
     deliveryEta?: DeliveryEta | null;
     photos?: { blobName?: string; url: string; isPrimary?: boolean }[];
+    /** The pieces of a listing sold piece by piece, as the seller left them: see mergePieces. */
+    pieces?: unknown;
+    /** What a set holds, as the seller left it. */
+    setItems?: unknown;
+    /** The category's questions - condition, original or copy, type, size… */
+    attributes?: unknown;
+    tags?: unknown;
   };
   try {
     body = (await request.json()) as typeof body;
@@ -1782,6 +2476,57 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
   }
 
   if (body.title !== undefined && !body.title.trim()) return error(400, 'invalid_listing', 'A title is required.');
+  // The category's answers, checked as on the way in; "Mixed" only for several items in one photo.
+  let attributes: Record<string, string> | undefined;
+  if (body.attributes !== undefined && body.attributes !== null) {
+    const cleaned = cleanAttributes(listing.category, body.attributes, { allowMixed: hasPieces(listing) || Boolean(listing.bundle) });
+    if (cleaned.error) return error(400, 'invalid_listing', cleaned.error);
+    attributes = cleaned.attributes;
+  }
+  const tags = Array.isArray(body.tags)
+    ? [...new Set(body.tags.filter((tag): tag is string => typeof tag === 'string').map((tag) => tag.trim().replace(/^#/, '')).filter(Boolean))].slice(0, 20)
+    : undefined;
+  // Bought once, it stays the item that was bought (shared/listing-lock.ts).
+  const locked = lockedChange(listing, {
+    ...(body.title !== undefined ? { title: body.title.trim() } : {}),
+    attributes: attributes ?? null,
+    photos: Array.isArray(body.photos) ? body.photos : null,
+  });
+  if (locked) return error(409, 'locked_after_sale', locked);
+  // The items in the photo, edited after publishing. Sold pieces stay as they
+  // sold; the fee count is worked out from the photo again, and never drops
+  // below what the photo showed when it was listed.
+  const leadBlob = (listing.photos.find((photo) => photo.isPrimary) ?? listing.photos[0])?.blobName ?? null;
+  let editedPieces: { pieces: ListingPiece[]; ids: (string | null)[] } | null = null;
+  if (body.pieces !== undefined && body.pieces !== null) {
+    // Sent back to mark its items: a 1-item listing may become one sold piece by piece.
+    if (!hasPieces(listing) && !convertible(listing)) return error(400, 'invalid_pieces', 'This item is not sold piece by piece.');
+    const sent = Array.isArray(body.pieces) ? body.pieces as { id?: unknown }[] : [];
+    const cleaned = cleanPieces(sent);
+    if ('error' in cleaned) return error(400, 'invalid_pieces', cleaned.error);
+    const counted = await countThings(leadBlob, cleaned.pieces.map((piece) => piece.boxes), listing.foundBoxes ?? []).catch(() => null);
+    const units = spreadUnits(cleaned.pieces.map((_, index) => counted?.perRow[index] ?? 1), counted?.charged ?? 0);
+    editedPieces = {
+      pieces: cleaned.pieces.map((piece, index) => ({
+        ...piece, units: units[index] ?? 1,
+        ...cleanPieceFacts(listing.category, listing.attributes ?? {}, (sent[index] ?? {}) as Record<string, unknown>),
+      })),
+      ids: sent.map((entry) => (typeof entry?.id === 'string' ? entry.id : null)),
+    };
+  }
+  let editedSet: { items: unknown; charged: number; found: number; rows: number } | null = null;
+  if (body.setItems !== undefined && body.setItems !== null) {
+    if (!listing.bundle && !convertible(listing)) return error(400, 'invalid_pieces', 'This item is not sold as a set.');
+    const check = cleanSetItems(body.setItems, listing.priceMinor);
+    if ('error' in check) return error(400, 'invalid_pieces', check.error);
+    const counted = await countThings(leadBlob, check.items.map((item) => item.boxes), listing.foundBoxes ?? []).catch(() => null);
+    editedSet = {
+      items: body.setItems,
+      charged: Math.max(counted?.charged ?? 1, Math.ceil((listing.bundleCount?.detected ?? 0) * (1 - FIND_SLACK))),
+      found: Math.max(counted?.found ?? 0, listing.bundleCount?.detected ?? 0),
+      rows: check.items.length,
+    };
+  }
   // Once given, a delivery time can be changed but not taken away.
   if (body.deliveryEta !== undefined) {
     const etaIssue = etaProblem(body.deliveryEta);
@@ -1789,8 +2534,15 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
   }
   const newPrice = body.priceMinor === undefined ? undefined : listablePrice(body.priceMinor);
   if (newPrice === null) return error(400, 'invalid_listing', PRICE_RANGE_MESSAGE);
-  const offerProblem = offerRefusal(body, newPrice ?? listing.priceMinor);
+  const offerProblem = offerRefusal(body, newPrice ?? listing.priceMinor, listing);
   if (offerProblem) return offerProblem;
+  const dealProblem = afterDealRefusal(body, newPrice ?? listing.priceMinor,
+    hasPieces(listing) || Boolean(listing.setItems?.length) || Boolean(listing.preOrder) || Boolean(listing.privateFor));
+  if (dealProblem) return dealProblem;
+  if (body.offers !== undefined && listing.preOrder) {
+    const clash = preOrderOfferClash(cleanOffers(body.offers).offers, true);
+    if (clash) return error(400, 'invalid_offer', clash);
+  }
   // Stock is a change, not a count. The form was drawn minutes ago; a sale
   // since then has already taken its unit, and writing the old number back
   // would hand that unit to a second buyer. So what the seller moved - from
@@ -1811,12 +2563,31 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
   // if somebody else wrote it in between: sold count, pre-order fill and stock
   // a buyer took are never rolled back by a seller saving a title.
   const change = (current: Listing): Listing | null => {
-    const price = newPrice ?? current.priceMinor;
-    const next: Listing = { ...current, ...listingTerms(body, price, current.affiliate), updatedAt: new Date().toISOString() };
-    // A private deal stays one: no commission, and a new clock is at most a day from now.
+    // Sold piece by piece: the price and the count are the pieces', not the form's.
+    if (hasPieces(current)) {
+      body.priceMinor = undefined;
+      body.quantityAvailable = undefined;
+    }
+    const price = hasPieces(current) ? current.priceMinor : newPrice ?? current.priceMinor;
+    const next: Listing = {
+      ...current, ...listingTerms(body, price, current.affiliate), updatedAt: new Date().toISOString(),
+      // An edit never moves the item: where it sits is when it was listed, or
+      // a bump in the last day - and only a bump point can change that.
+      createdAt: current.createdAt, bumpedAt: current.bumpedAt ?? null,
+    };
+    // A private deal stays one: no commission. Its clock starts again in full on
+    // every edit, and is at most a day long.
     if (current.privateFor) {
       next.affiliate = null;
-      if (body.expiresAt !== undefined) next.expiresAt = dealEndsAt(body.expiresAt);
+      Object.assign(next, restartedClock(current, body.expiresAt));
+    }
+    // A pre-order's clock is its booking cutoff, moved under its pre-order and
+    // never by this form: the form's day count, sent back on every save, would
+    // otherwise push the listing past its cutoff and leave it on sale with
+    // bookings closed.
+    if (current.preOrder) {
+      next.expiresAt = current.expiresAt ?? null;
+      next.afterDeal = current.afterDeal ?? null;
     }
     // A cheaper price can leave an old commission bigger than the item; it is
     // brought back under the new price rather than left owing more than it took.
@@ -1827,7 +2598,27 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
     }
     if (body.title !== undefined) next.title = body.title.trim();
     if (body.description !== undefined) next.description = body.description.trim();
+    if (tags) next.tags = tags;
+    if (attributes) {
+      next.attributes = attributes;
+      next.condition = conditionTagFor(current.category, attributes) || current.condition;
+    }
     if (photos) next.photos = photos;
+    // Marked into pieces at Figmark's request: what was 1 item is now sold piece by piece.
+    if (editedPieces && !hasPieces(current) && convertible(current)) {
+      next.pieces = editedPieces.pieces;
+      next.priceMinor = fromPriceMinor(editedPieces.pieces);
+      next.quantityAvailable = editedPieces.pieces.length;
+      next.quantityMode = 'fixed';
+      next.bundle = false; next.setItems = null; next.bundleCount = null;
+    } else if (editedPieces && hasPieces(current)) {
+      const merged = mergePieces(current.pieces!, editedPieces.pieces, editedPieces.ids);
+      const left = piecesLeft(merged).length;
+      next.pieces = merged;
+      next.priceMinor = fromPriceMinor(merged);
+      next.quantityAvailable = left;
+      if (next.status === 'active' || next.status === 'sold_out') next.status = left > 0 ? 'active' : 'sold_out';
+    }
     if (body.priceMinor !== undefined) {
       next.priceMinor = price;
       // Kept so Insights can say what a price change did to demand.
@@ -1838,10 +2629,33 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
         next.priceHistory = [...history, { priceMinor: next.priceMinor, at: next.updatedAt }].slice(-20);
       }
     }
-    if (stockDelta !== 0) next.quantityAvailable = Math.max(0, current.quantityAvailable + stockDelta);
-    if (next.expiresAt && isExpired(next) && body.expiresAt !== undefined) {
+    if (stockDelta !== 0 && !hasPieces(current)) next.quantityAvailable = Math.max(0, current.quantityAvailable + stockDelta);
+    // A set's items share its price as it is now, whichever of the two changed.
+    // Marked as a set at Figmark's request: what was 1 item is now a set of them.
+    if (editedSet && !current.bundle && convertible(current)) next.bundle = true;
+    if (next.bundle && (editedSet || (body.priceMinor !== undefined && current.setItems?.length))) {
+      const source: unknown = editedSet?.items ?? current.setItems;
+      const items = cleanSetItems(source, next.priceMinor);
+      if (!('error' in items)) {
+        const rows = (Array.isArray(source) ? source : []) as Record<string, unknown>[];
+        next.setItems = items.items.map((item, index) => ({
+          ...item, id: current.setItems?.[index]?.id ?? item.id,
+          ...cleanPieceFacts(current.category, current.attributes ?? {}, rows[index] ?? {}),
+        }));
+        if (editedSet) {
+          next.bundleCount = { declared: editedSet.rows, detected: editedSet.found, charged: editedSet.charged };
+        }
+      }
+    }
+    if (next.expiresAt && isExpired(next) && body.expiresAt !== undefined && !current.preOrder) {
       refusal = error(400, 'invalid_expiry', 'Pick an expiry in the future, or none.');
       return null;
+    }
+    // A fix this edit settles: done, and back on sale if it was paused for it.
+    if (fixSettledBy(next)) {
+      const paused = next.fixRequest!.pausedFrom;
+      next.fixRequest = { ...next.fixRequest!, fixedAt: next.updatedAt };
+      if (paused && next.status === 'draft') next.status = paused;
     }
     // Stock decides whether it is on the shelf; a multiple is never sold out.
     if (next.status === 'active' || next.status === 'sold_out') {
@@ -1849,24 +2663,77 @@ async function editListing(request: HttpRequest, _context: InvocationContext) {
       // Back on the shelf: the people who saved it while it was gone are worth telling.
       if (current.status === 'sold_out' && next.status === 'active') next.restockedAt = next.updatedAt;
     }
+    if (current.privateFor) {
+      if (next.status === 'active') {
+        // The buyer starts afresh: what was set aside for a payment on the old terms is let go in this same write.
+        next.dealEditedAt = next.updatedAt;
+        next.stockHolds = [];
+      } else {
+        // Already bought: there is no clock left to start again.
+        next.expiresAt = current.expiresAt ?? null;
+        next.dealMinutes = current.dealMinutes ?? null;
+      }
+    }
     return next;
   };
 
-  const updated = await repository.changeListing(listing.id, listing.sellerId, change);
+  let updated = await repository.changeListing(listing.id, listing.sellerId, change);
   if (refusal) return refusal;
   if (!updated) return error(404, 'not_found', 'No such listing.');
+  // Its items marked at Figmark's request: what the seller marked is what the photo shows, from now on.
+  if (listing.fixRequest?.kind === 'items' && fixOpen(listing) && updated.fixRequest?.fixedAt) {
+    const lead = leadPhotoName(updated);
+    const items = updated.pieces?.length || updated.setItems?.length || 0;
+    if (lead && items > 1) {
+      await learnFromOperator(repository, lead, await storedPixels(lead).catch(() => null), items, updated.category).catch(() => undefined);
+    }
+    // An open Photo check on it is settled by the seller's own fix: it was not 1 item.
+    const reports = await loadReports(repository).catch(() => null);
+    const open = reports?.find((report) => report.targetType === 'listing' && report.targetId === updated!.id && report.status === 'open');
+    if (reports && open) {
+      await saveReports(repository, reports.map((report) => (report.id === open.id
+        ? { ...report, status: 'removed' as const, resolvedAt: updated!.updatedAt, resolvedBy: 'Figmark', resolutionNote: 'The seller marked the items after a fix request.' }
+        : report)), 'figmark').catch(() => undefined);
+    }
+  }
+  // Pieces moved, or a new lead photo: its items are fingerprinted where the listing now says they are.
+  const reprinted = await photosWithNamedItems(updated);
+  if (reprinted) {
+    const lead = leadPhotoName(updated);
+    const fresh = reprinted.find((photo) => photo.blobName === lead);
+    updated = (await repository.changeListing(listing.id, listing.sellerId, (current) => ({
+      ...current,
+      photos: current.photos.map((photo) => (fresh && photo.blobName === fresh.blobName ? fresh : photo)),
+    })).catch(() => null)) ?? updated;
+  }
   await tellRestocked(repository, listing, updated);
   await tellPriceDropped(repository, listing, updated);
-  await claimPhotos(updated.photos.map((photo) => photo.blobName || photo.url), `listing:${updated.id}`);
-  if (Array.isArray(body.photos)) {
-    // Photos taken off the listing leave the blob too, unless something else still names them.
-    const names = new Set(updated.photos.flatMap((photo) => [photo.url, photo.blobName]));
-    const dropped = listing.photos.filter((photo) => !names.has(photo.url) && !(photo.blobName && names.has(photo.blobName)));
-    if (dropped.length > 0) await releaseListingPhotos([{ ...listing, photos: dropped }], repository);
+  let buyerTold: boolean | undefined;
+  if (updated.privateFor && updated.dealEditedAt !== (listing.dealEditedAt ?? null) && updated.status === 'active') {
+    await freeDealCheckouts(repository, updated).catch(() => undefined);
+    // The edit is saved whatever comes of the message; the shop is told if it did not reach them.
+    buyerTold = await tellDealEdited(repository, listing, updated, user.id).catch(() => false);
   }
+  if (!updated.privateFor) await everyListing(repository).then((all) => alertForListing(repository, updated, all)).catch(() => 0);
+  await claimPhotos(updated.photos.map((photo) => photo.blobName || photo.url), `listing:${updated.id}`);
+  // Photos taken off are left to the nightly photo sweep: knowing that nothing
+  // else shows one means reading the whole database, once a night, not per edit.
   // A new expiry moves the item between counting fully and counting half.
   if (body.expiresAt !== undefined) await refreshIdentity(repository, updated.sellerId);
-  return json(200, { listing: updated });
+  return json(200, { listing: updated, ...(buyerTold !== undefined ? { buyerTold } : {}) });
+}
+
+/**
+ * GET /api/listings/{id}/deal - when a private deal was last edited, for its
+ * buyer's open page or checkout to ask while they look at it.
+ */
+async function dealStamp(request: HttpRequest, _context: InvocationContext) {
+  const auth = await getAuthService();
+  const user = await auth.requireAuth(request);
+  const repository = await getRepository();
+  const listing = await repository.getListing(request.params.id ?? '');
+  if (!listing?.privateFor || (listing.privateFor !== user.id && listing.sellerId !== user.id)) return error(404, 'not_found', 'No such deal.');
+  return json(200, { editedAt: listing.dealEditedAt ?? null });
 }
 
 /**
@@ -1912,6 +2779,54 @@ async function forwarders(request: HttpRequest, _context: InvocationContext) {
   return json(200, { forwarders: entries });
 }
 
+/**
+ * POST /api/pieces/detect - the things for sale in one of the seller's photos.
+ *
+ * What the sell form asks when a photo goes in, so it can say "this looks
+ * like 12 items - sell them separately or all together?" and lay out a row
+ * for each. A guess the seller corrects: they mark what it missed and take
+ * off what is not for sale.
+ */
+async function detectPieces(request: HttpRequest, _context: InvocationContext) {
+  const auth = await getAuthService();
+  const user = await auth.requireCapability(request, ['sell']);
+  const slow = await tooFast(user.id, 'photopicture');
+  if (slow) return slow;
+  const body = await request.json().catch(() => ({})) as { url?: unknown; blobName?: unknown; boxes?: unknown; check?: unknown; title?: unknown; category?: unknown };
+  const url = typeof body.url === 'string' ? body.url : '';
+  const name = (url ? await ownPhotoName(url) : null) ?? (typeof body.blobName === 'string' ? body.blobName : null);
+  if (!name || !/^[A-Za-z0-9._-]{8,120}$/.test(name)) return error(400, 'invalid_photo', 'That photo did not come through.');
+  const info = await (await getPhotoStore()).publicInfo(name);
+  if (!info) return error(404, 'not_found', 'That photo is not there any more.');
+  // Somebody else's photo is not the caller's to read for them.
+  if (info.uploadedBy && info.uploadedBy !== user.id) {
+    const attached = info.attachedTo?.startsWith('listing:') ? await getRepository().then((r) => r.getListing(info.attachedTo!.slice(8))) : null;
+    const owner = attached ? await getRepository().then((r) => r.getUserById(attached.sellerId)) : null;
+    if (!owner || (owner.id !== user.id && !can(owner, user.id, 'listings'))) {
+      const uploader = await getRepository().then((r) => r.getUserById(info.uploadedBy!));
+      if (!uploader || !can(uploader, user.id, 'listings')) return error(403, 'forbidden', 'That is not your photo.');
+    }
+  }
+  // With the places found sent back, what they make up: one item, copies of one, or different things.
+  if (Array.isArray(body.boxes)) {
+    const boxes = body.boxes.slice(0, 120).map(cleanBox).filter((box): box is RegionBox => box !== null);
+    return json(200, { analysis: await analyseThings(name, boxes) });
+  }
+  // The seller said "it's 1 item" of a photo the scan saw several things in:
+  // checked now, while they fill the form in, so publishing need not wait.
+  if (body.check === true) {
+    const hint = {
+      ...(typeof body.title === 'string' && body.title.trim() ? { title: body.title.trim().slice(0, 160) } : {}),
+      ...(typeof body.category === 'string' && body.category.trim() ? { category: body.category.trim().slice(0, 60) } : {}),
+    };
+    await photoOpinion(name, hint).catch(() => null);
+    return json(200, { ok: true });
+  }
+  const reading = await readStoredPieces(name);
+  return json(200, { pieces: reading.pieces, method: reading.method, vision: visionAvailable() });
+}
+
+export const detectPiecesRoute = handler(detectPieces);
 export const feedRoute = handler(feed);
 export const listingDetailRoute = handler(listingDetail);
 export const createListingRoute = handler(createListing);
@@ -1921,10 +2836,13 @@ export const addCommentRoute = handler(addComment);
 export const reactToCommentRoute = handler(reactToComment);
 export const toggleFollowRoute = handler(toggleFollow);
 export const createOrderRoute = handler(createOrder);
+export const setCheckoutQuantityRoute = handler(setCheckoutQuantity);
 export const editListingRoute = handler(editListing);
+export const dealStampRoute = handler(dealStamp);
 export const deleteListingRoute = handler(deleteListing);
 export const myActivityRoute = handler(myActivity);
 export const myListingsRoute = handler(myListings);
+export const attentionRoute = handler(attention);
 export const forwardersRoute = handler(forwarders);
 
 const anon = { authLevel: 'anonymous' } as const;
@@ -1947,10 +2865,55 @@ app.http('listing-bump', { ...anon, methods: ['POST'], route: 'listings/{id}/bum
 app.http('listing-comment', { ...anon, methods: ['POST'], route: 'listings/{id}/comments', handler: addCommentRoute });
 app.http('listing-comment-react', { ...anon, methods: ['POST'], route: 'listings/{id}/comments/{commentId}/react', handler: reactToCommentRoute });
 app.http('seller-follow', { ...anon, methods: ['POST'], route: 'sellers/{id}/follow', handler: toggleFollowRoute });
+app.http('listing-deal', { ...anon, methods: ['GET'], route: 'listings/{id}/deal', handler: dealStampRoute });
 app.http('listing-edit', { ...anon, methods: ['POST'], route: 'listings/{id}/edit', handler: editListingRoute });
 app.http('listing-delete', { ...anon, methods: ['POST'], route: 'listings/{id}/delete', handler: deleteListingRoute });
 app.http('order-create', { ...anon, methods: ['POST'], route: 'orders', handler: createOrderRoute });
+app.http('order-quantity', { ...anon, methods: ['POST'], route: 'orders/{id}/quantity', handler: setCheckoutQuantityRoute });
+app.http('pieces-detect', { ...anon, methods: ['POST'], route: 'pieces/detect', handler: detectPiecesRoute });
 app.http('me-activity', { ...anon, methods: ['GET'], route: 'me/activity', handler: myActivityRoute });
+app.http('me-attention', { ...anon, methods: ['GET'], route: 'me/attention', handler: attentionRoute });
 app.http('me-saved', { ...anon, methods: ['GET'], route: 'me/saved', handler: mySavedRoute });
 app.http('me-listings', { ...anon, methods: ['GET'], route: 'me/listings', handler: myListingsRoute });
 app.http('forwarders', { ...anon, methods: ['GET'], route: 'forwarders', handler: forwardersRoute });
+
+
+/**
+ * A listing the seller called one item while its photo read as several, put
+ * in the operations console's reports queue: charged as one until an operator
+ * decides otherwise (report-routes.ts, target `listing`).
+ */
+async function raiseOneItemCheck(
+  repository: Awaited<ReturnType<typeof getRepository>>, listing: Listing, claim: { scanFound: number; opinion: ItemCount | null },
+): Promise<void> {
+  const reports = await loadReports(repository);
+  if (reports.some((report) => report.status === 'open' && report.targetType === 'listing' && report.targetId === listing.id)) return;
+  const report: ContentReport = {
+    id: `rpt_${randomUUID().slice(0, 12)}`,
+    kind: 'dispute',
+    targetType: 'listing',
+    targetId: listing.id,
+    parentId: listing.sellerId,
+    authorId: listing.sellerId,
+    excerpt: listing.title.slice(0, 600),
+    reporterId: 'figmark',
+    reporterName: 'Photo scan',
+    reason: `Figmark's scan read ${claim.scanFound} items; the seller says it is one item (packaging or accessories). Charged as one until decided.`,
+    photoCheck: { scanFound: claim.scanFound, opinion: claim.opinion ? { items: claim.opinion.items, source: claim.opinion.source } : null },
+    status: 'open',
+    createdAt: new Date().toISOString(),
+    resolvedAt: null,
+    resolvedBy: null,
+    resolutionNote: null,
+  };
+  await saveReports(repository, [...reports, report], 'figmark');
+}
+
+/**
+ * A listing Figmark sent back to mark its items, not yet bought: it may be
+ * turned from 1 item into pieces or a set. Never a private deal or a pre-order.
+ */
+function convertible(listing: Listing): boolean {
+  return fixOpen(listing) && listing.fixRequest!.kind === 'items' && !hasPieces(listing) && !listing.bundle
+    && !listing.privateFor && !listing.preOrder && !((listing.soldCount ?? 0) > 0);
+}

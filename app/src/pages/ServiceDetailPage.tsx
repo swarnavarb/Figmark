@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import type { InsurancePlan } from '@shared/models';
 import { FREIGHT_MODE_LABELS, insuranceQuote, laneLabel, minKgLabel, transitLabel, type FreightMode, type StoreKind } from '@shared/service-stores';
 import {
-  BASIS_LABELS, BATTERY_RULE_LABELS, answerFor, batteryRuleOf, checkAnswers, estimate, fromPriceMinor, laneFromMinor, planIsFree,
+  BASIS_LABELS, BATTERY_RULE_LABELS, answerFor, batteryRuleOf, bookingForm, checkAnswers, estimate, fromPriceMinor, laneFromMinor, planIsFree,
   volumetricLabel, warehousesOf,
   type AnswerValue, type Answers, type Dimensions, type ItemRow,
 } from '@shared/service-work';
@@ -12,7 +12,8 @@ import { useSession } from '../session';
 import { BackLink } from '../components/ScrollManager';
 import { EmptyState, ErrorNotice, Icon } from '../components/ui';
 import { formatMoney } from '../format';
-import { StoreMark, accentStyle } from '../components/StoreKit';
+import { StoreMark } from '../components/StoreKit';
+import { accentStyle } from '../components/storeAccent';
 import { EstimateBox, FormFields, InfoRows, PriceOptions, PriceRows, QuoteAskSheet, StandingChips, WarehouseCards, expiresIn } from '../components/ServiceWorkKit';
 import { PageLoading, useToast } from '../components/Feedback';
 import { loaders } from '../pageLoaders';
@@ -181,7 +182,7 @@ function RequestSheet({ data, laneId, offeringId, quote, onClose }: {
   // On a custom quote, the quote's rate stands in for the route's.
   const offer = quote?.quote.offer ?? null;
   const lane = offer
-    ? { ...(listed ?? {}), ratePerKgMinor: offer.ratePerKgMinor, minChargeKg: offer.minChargeKg, volumetric: listed?.volumetric ?? null, products: [] }
+    ? { ...(listed ?? {}), ratePerKgMinor: offer.ratePerKgMinor, minChargeKg: offer.minChargeKg, volumetric: offer.volumetric ?? listed?.volumetric ?? null, products: [] }
     : listed;
   const forwarder = store.kind === 'forwarder';
   const offering = store.offerings.find((row) => row.id === offeringId) ?? null;
@@ -197,7 +198,7 @@ function RequestSheet({ data, laneId, offeringId, quote, onClose }: {
   const plan = store.insurance.find((row) => row.id === planId) ?? null;
   const warehouses = quote ? quote.sendTo : listed ? warehousesOf(listed, store.warehouse) : [];
   // A forwarder's own form still leaves the tracking number here: the warehouse matches the box by it.
-  const form = external ? (forwarder ? store.form.filter((row) => row.key === 'awb') : []) : store.form;
+  const form = bookingForm(store.kind, store.form, external);
 
   useEffect(() => {
     const close = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
@@ -241,7 +242,7 @@ function RequestSheet({ data, laneId, offeringId, quote, onClose }: {
   const note = [
     figures.chargeable?.by === 'volumetric' ? `Billed on volumetric weight: ${figures.chargeable.volumetricKg} kg.`
       : figures.chargeable?.by === 'minimum' ? `Billed at the minimum of ${lane?.minChargeKg} kg.` : '',
-    forwarder ? 'Nothing to pay now: the bill comes once it is weighed at the destination.' : 'The team confirms the final price in their quote.',
+    forwarder ? 'This is an approximate price: the final bill depends on the exact weight when the forwarder weighs it. Nothing to pay now.' : 'The team confirms the final price in their quote.',
     forwarder && paidCover ? (store.coverPayment === 'upfront' ? `Cover (${formatMoney(figures.premiumMinor)}) is paid upfront, before you send it.` : 'Cover is added to that bill.') : '',
   ].filter(Boolean).join(' ');
   let step = 0;
@@ -262,7 +263,7 @@ function RequestSheet({ data, laneId, offeringId, quote, onClose }: {
             <section className="sd-step">
               <h3><span className="sd-step__n">{++step}</span> Send your parcel to {warehouses.length > 1 ? 'one of these' : 'this address'}</h3>
               <WarehouseCards warehouses={warehouses} />
-              <p className="faint">You get a request number once you send this — write it on the box.</p>
+              <p className="faint">Once you book, add the courier and tracking number (AWB) so they can spot your parcel.</p>
             </section>
           )}
 
@@ -320,7 +321,7 @@ function RequestSheet({ data, laneId, offeringId, quote, onClose }: {
             </section>
           )}
 
-          {!external && <EstimateBox estimate={figures} note={note} totalLabel={forwarder ? 'About' : 'Estimate'} />}
+          {!external && <EstimateBox estimate={figures} note={note} totalLabel={forwarder ? 'Estimated total' : 'Estimate'} />}
           {error && <ErrorNotice message={error} />}
         </div>
         <div className="sd-sheet__foot">
@@ -347,6 +348,9 @@ export function ServiceQuotePage() {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
+  // "Send package now" from the chat lands here with ?ship=1: open the booking straight away.
+  const ship = params.get('ship') === '1';
+  useEffect(() => { if (ship && view?.usable && page) setOpen(true); }, [ship, view?.usable, page]);
 
   const load = useCallback(async () => {
     try {
@@ -363,6 +367,18 @@ export function ServiceQuotePage() {
   if (!view) return <PageLoading />;
   const { quote, store } = view;
   const offer = quote.offer;
+  async function answer(action: 'accept' | 'reject') {
+    setBusy(true);
+    setError(null);
+    try {
+      setView(await api.actOnQuote(quote.kind, quote.ownerId, quote.id, { action, seenAt: offer?.sentAt }));
+      toast(action === 'accept' ? 'Quote accepted — send your package whenever you are ready.' : 'Quote rejected.');
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'That did not go through.');
+    } finally {
+      setBusy(false);
+    }
+  }
   async function withdraw() {
     setBusy(true);
     try {
@@ -392,16 +408,24 @@ export function ServiceQuotePage() {
 
       <div className="sd-main">
         <section className="sd-sec">
-          <h2>{offer ? 'Your rate' : quote.status === 'declined' ? 'They declined this one' : 'Waiting for a price'}</h2>
+          <h2>{quote.status === 'declined' ? 'They declined this one' : quote.status === 'rejected' ? 'You rejected this quote' : offer ? (view.usable ? 'Your rate' : 'Their price — accept or reject it') : 'Waiting for a price'}</h2>
           {offer ? (
             <>
               <PriceRows rows={[
                 { id: 'rate', name: 'Freight', note: offer.minChargeKg ? `Minimum ${offer.minChargeKg} kg billed` : '', price: `${formatMoney(offer.ratePerKgMinor)}/kg` },
+                { id: 'vol', name: 'Billed on', note: offer.volumetric ? `L × W × H (cm) ÷ ${offer.volumetric.divisor}` : '', price: offer.volumetric ? 'Actual or volumetric, whichever is more' : 'Actual weight' },
                 { id: 'days', name: 'Transit', note: '', price: offer.transitDaysMax ? `${offer.transitDaysMin}–${offer.transitDaysMax} days` : '—' },
                 { id: 'bat', name: 'Batteries', note: '', price: BATTERY_RULE_LABELS[offer.batteries] },
                 { id: 'exp', name: 'Valid until', note: 'Then it is deleted', price: new Date(quote.expiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) },
               ]} />
               {offer.note && <p className="sd-note">“{offer.note}” — {offer.sentByName}</p>}
+              {view.open && (
+                <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                  <button type="button" className="btn" disabled={busy} onClick={() => void answer('accept')}><Icon name="check" size={14} /> Accept quote</button>
+                  <button type="button" className="btn btn--ghost" disabled={busy} onClick={() => void answer('reject')}>Reject</button>
+                </div>
+              )}
+              {error && <ErrorNotice message={error} />}
             </>
           ) : quote.status === 'asked' ? (
             <p className="faint">The team prices it and sets how long the price stands — up to three months. You are told the moment they reply.</p>
@@ -414,7 +438,7 @@ export function ServiceQuotePage() {
           </section>
         )}
         <section className="sd-sec">
-          <h2>What you asked</h2>
+          <h2>{quote.origin === 'chat' ? 'What it is for' : 'What you asked'}</h2>
           <InfoRows rows={[
             { label: 'Sending', value: quote.ask.what },
             ...(quote.ask.weightKg ? [{ label: 'About', value: `${quote.ask.weightKg} kg` }] : []),
@@ -428,7 +452,7 @@ export function ServiceQuotePage() {
       {view.usable && page && (
         <div className="sd-fab">
           <button type="button" className="btn sd-fab__btn" onClick={() => setOpen(true)}>
-            <Icon name="plane" size={15} /> Ship a parcel on this quote
+            <Icon name="truck" size={15} /> Send package now
           </button>
         </div>
       )}

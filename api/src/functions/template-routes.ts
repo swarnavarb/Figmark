@@ -2,10 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { CONDITION_TAGS, type ConditionTag } from '../../../shared/enums.js';
 import { cleanEta } from '../../../shared/delivery-eta.js';
-import { inLot, isDirect, lotIsDone } from '../../../shared/fulfilment.js';
+import { LOT_CLOSED_MESSAGE, inLot, isDirect, lotIsDone } from '../../../shared/fulfilment.js';
 import { isCancelledLike } from '../../../shared/orders.js';
 import type { Order, StageEvent } from '../../../shared/models.js';
-import { coarseStage, currentStepOf, itemStepOn, lotRefOf, normaliseSteps, routeOf, ticksOf } from '../../../shared/routes.js';
+import { coarseStage, currentStepOf, itemStepOn, laneFlags, lotRefOf, lotTag, normaliseSteps, routeOf, ticksOf } from '../../../shared/routes.js';
 import type { PostTemplate, TemplateTerms } from '../../../shared/templates.js';
 import { cleanOffers } from '../../../shared/offers.js';
 import { canonicalCategory, conditionTagFor, pruneAttributes } from '../../../shared/catalog.js';
@@ -94,6 +94,7 @@ function readTerms(raw: Partial<TemplateTerms> | null | undefined): TemplateTerm
     quantityMode: raw.quantityMode === 'multiple' ? 'multiple' : 'fixed',
     quantity: whole(raw.quantity, 1, 9999) ?? 1,
     advancePercent: raw.advancePercent == null ? null : whole(raw.advancePercent, 1, 99),
+    advanceFlatMinor: raw.advanceFlatMinor == null ? null : whole(raw.advanceFlatMinor, 100, 100_000_000),
     limitedDays: raw.limitedDays == null ? null : whole(raw.limitedDays, 1, 365),
     allowMultiple: Boolean(raw.allowMultiple),
     deliveryEta: cleanEta(raw.deliveryEta),
@@ -418,7 +419,7 @@ async function assignOrderToLot(request: HttpRequest, _context: InvocationContex
     return error(409, 'lot_done', 'That lot is finished. Pick an open lot, or start a new one.');
   }
   if (lot && lot.status === 'filled') {
-    return error(409, 'lot_closed', 'This lot is closed to new orders. Reopen it, or pick a lot that is still filling.');
+    return error(409, 'lot_closed', LOT_CLOSED_MESSAGE);
   }
 
   if (!lot) {
@@ -468,16 +469,21 @@ async function assignOrderToLot(request: HttpRequest, _context: InvocationContex
 
   const named = await orderNames(repository, moved);
   const item = gistOf(moved.itemName, 'Your item', 30);
+  /* "Lot - PO 🇨🇳 → 🇮🇳": the lot as the buyer's order card names it, and
+     where it goes. Never the route's name - that is the shop's own label
+     for a lane ("Regular Route"), and means nothing to a buyer. */
+  const flags = laneFlags(lot);
+  const lotLabel = `${lotTag(lot.name, lot.lotNumber)}${flags ? ` ${flags}` : ''}`;
   await notify(
     repository,
     [moved.buyerId],
     {
       kind: 'lot_moved',
-      title: was ? `${named.shop} moved ${item} to ${lot.name}` : `${named.shop} put ${item} in ${lot.name}`,
+      title: was ? `${named.shop} moved ${item} to ${lotLabel}` : `${named.shop} put ${item} in ${lotLabel}`,
       body: body.note?.trim()
         || (was
-          ? `It travels with ${lot.name} now instead of ${was.name}.`
-          : `It now travels with the lot: ${route.name}.`),
+          ? `It travels with ${lotTag(lot.name, lot.lotNumber)} now instead of ${lotTag(was.name, was.number)}.`
+          : 'It now travels with the lot. Tap to see where it is.'),
       link: '/me?tab=purchases',
     },
     { except: user.id },

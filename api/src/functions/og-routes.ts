@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import type { Listing, User } from '../../../shared/models.js';
 import { rupees } from '../../../shared/payments.js';
-import { storeTitleFor } from '../../../shared/storefront.js';
+import { storeTitleFor, TRUSTED_MIN_ORDERS } from '../../../shared/storefront.js';
 import { tagFromSlug, tagSlug, tidyLabel } from '../../../shared/shop-tags.js';
 import { titleFor } from '../../../shared/quest.js';
 import { linkDiscountMinor } from '../../../shared/affiliate.js';
@@ -21,12 +21,12 @@ import { THEMES, WIDE_CARD, type CardSpec } from '../../../shared/shareCard.js';
  * WhatsApp, Instagram, Telegram and the rest never run the app's JavaScript:
  * they read the `og:` tags in the HTML the link first answers with, and that
  * is the card the chat shows - photo, title, a line under it. A single-page
- * app answers every address with the same `index.html`, so every shared item
+ * app answers every address with the same page, so every shared item
  * used to arrive as the word "Figmark" and nothing else.
  *
  * The share addresses - `/r/<code>`, `/i/<code>` and `/s/...` - are rewritten
  * here by `staticwebapp.config.json` (and by the dev server). This reads what
- * the link is about, and answers with the app's own `index.html` with the
+ * the link is about, and answers with the app's own `app.html` with the
  * right tags written into its head. People get the app, booting at the same
  * address; preview fetchers get the card. One response for both, so nothing
  * has to guess which is which.
@@ -133,7 +133,7 @@ function firstName(user: User | null): string {
 function fillLine(listing: Listing, now: number): { line: string; left: number } | null {
   const pre = listing.preOrder;
   if (!pre || pre.fillThreshold <= 0) return null;
-  const joined = Math.min(pre.fillThreshold, pre.filledCount + (pre.pledgedCount ?? 0));
+  const joined = Math.min(pre.fillThreshold, pre.filledCount);
   const left = Math.max(0, pre.fillThreshold - joined);
   const days = Math.ceil((Date.parse(pre.cutoffAt) - now) / 86_400_000);
   const clock = days > 1 ? ` · closes in ${days} days` : days === 1 ? ' · closes tomorrow' : '';
@@ -180,8 +180,8 @@ async function listingMeta(
     fill?.line,
     `from ${shopLine(seller)}`,
     moment === 'booked' || moment === 'fill' || (listing.preOrder && !moment)
-      ? 'Join the pre-order - it ships when it fills. Buyer Protection on Figmark.'
-      : 'Buyer Protection on Figmark.',
+      ? 'Join the pre-order - it ships when it fills. Every seller is verified.'
+      : 'Every seller on Figmark is verified.',
   ].filter(Boolean);
   return { title, description: parts.join(' · '), image: listingCardUrl(origin, listing, seller, offMinor, code), large: true, fallback, ...CARD_TAGS };
 }
@@ -204,8 +204,8 @@ async function metaFor(repository: Repo, origin: string, url: URL): Promise<Meta
     return code ? resolveInvite(repository, code) : null;
   };
   const fallbackMeta: Meta = {
-    title: 'Figmark - import pre-orders, Buyer Protection and real reviews',
-    description: 'Join pre-orders from import resellers, track every stage, and pay with Buyer Protection. Collect cards and level up as you shop.',
+    title: 'Figmark - import pre-orders, verified sellers and real reviews',
+    description: 'Join pre-orders from import resellers, track every stage, and pay with Buyer Protection (Upcoming). Every seller verifies their identity before they can sell.',
     image: `${origin}${DEFAULT_IMAGE}`,
     large: true,
     fallback: '/',
@@ -228,12 +228,12 @@ async function metaFor(repository: Repo, origin: string, url: URL): Promise<Meta
     return seller
       ? {
           title: `${name} invited you to sell on Figmark`,
-          description: 'Run pre-orders with order manifests, tracking buyers can see, Buyer Protection and affiliates who sell for you. Opening a shop takes a minute.',
+          description: 'Run pre-orders with order manifests, tracking buyers can see and affiliates who sell for you. Opening a shop takes a minute.',
           image: inviteCardUrl(origin, first, true, inviter), large: true, fallback: `/?i=${encodeURIComponent(first)}`, ...CARD_TAGS,
         }
       : {
           title: `${name} invited you to Figmark`,
-          description: 'Pre-orders from import resellers, Buyer Protection on payments and reviews only real buyers can leave. Collect cards and level up as you shop.',
+          description: 'Pre-orders from import resellers, Buyer Protection on payments (Upcoming) and reviews only real buyers can leave. Every seller verifies their identity before they can sell.',
           image: inviteCardUrl(origin, first, false, inviter), large: true, fallback: `/?i=${encodeURIComponent(first)}`, ...CARD_TAGS,
         };
   }
@@ -245,7 +245,7 @@ async function metaFor(repository: Repo, origin: string, url: URL): Promise<Meta
   }
   if (kind === 's' && first === 'p' && second) {
     const found = await repository.getByHandle(second);
-    if (!found) return fallbackMeta;
+    if (!found || found.service) return fallbackMeta;
     const back = `/${encodeURIComponent(second)}${carried(url)}`;
     const { user, isStore } = found;
     if (isStore && user.sellerProfile) {
@@ -253,8 +253,8 @@ async function metaFor(repository: Repo, origin: string, url: URL): Promise<Meta
       const level = shop.levelCache ?? 1;
       const bits = [
         `Level ${level} ${storeTitleFor(level)}`,
-        shop.followerCount ? `${shop.followerCount.toLocaleString('en-IN')} followers` : null,
-        user.sellerTrust.score >= 80 ? 'Trusted seller' : null,
+        shop.followerCount ? `${shop.followerCount.toLocaleString('en-IN')} ${shop.followerCount === 1 ? 'follower' : 'followers'}` : null,
+        user.sellerTrust.score >= 80 && user.sellerTrust.completedTransactions >= TRUSTED_MIN_ORDERS ? 'Trusted seller' : null,
         shop.bio?.trim().slice(0, 120) || null,
       ].filter(Boolean);
       return { title: `${shop.storefrontName} on Figmark`, description: bits.join(' · '), image: personCardUrl(origin, second, user), large: true, fallback: back, ...CARD_TAGS };
@@ -316,7 +316,7 @@ function versionOf(...parts: unknown[]): string {
 }
 
 function listingCardUrl(origin: string, listing: Listing, seller: User | null, offMinor: number, code: string | null): string {
-  const v = versionOf(listing.updatedAt, listing.title, listing.priceMinor, listing.preOrder?.filledCount, listing.preOrder?.pledgedCount,
+  const v = versionOf(listing.updatedAt, listing.title, listing.priceMinor, listing.preOrder?.filledCount, listing.preOrder?.waitlistCount,
     seller?.sellerProfile?.levelCache, seller?.sellerProfile?.storefrontName, seller?.sellerProfile?.photoUrl?.length, offMinor, leadPhoto(listing));
   const via = offMinor > 0 && code ? `&r=${encodeURIComponent(code)}` : '';
   return `${origin}/api/og/card/l/${encodeURIComponent(listing.id)}.jpg?v=${v}${via}`;
@@ -379,7 +379,7 @@ async function listingCard(repository: Repo, origin: string, listing: Listing, c
       ...(listing.condition ? [{ label: listing.condition.toUpperCase(), fill: 'rgba(8,11,18,0.62)', ink: '#FFFFFF' }] : []),
     ],
     meter: pre && fill && pre.fillThreshold > 0
-      ? { joined: Math.min(pre.fillThreshold, pre.filledCount + (pre.pledgedCount ?? 0)), total: pre.fillThreshold, line: fill.line.split(' · ')[0]! }
+      ? { joined: Math.min(pre.fillThreshold, pre.filledCount), total: pre.fillThreshold, line: fill.line.split(' · ')[0]! }
       : null,
     headline: offMinor > 0 ? `Get ${rupees(offMinor)} off with my link` : null,
     title: listing.title,
@@ -411,8 +411,8 @@ async function personCard(origin: string, user: User, isStore: boolean): Promise
       title: shop.storefrontName,
       detail: [
         `Level ${level} ${storeTitleFor(level)}`,
-        shop.followerCount ? `${shop.followerCount.toLocaleString('en-IN')} followers` : null,
-        user.sellerTrust.score >= 80 ? 'Trusted seller' : null,
+        shop.followerCount ? `${shop.followerCount.toLocaleString('en-IN')} ${shop.followerCount === 1 ? 'follower' : 'followers'}` : null,
+        user.sellerTrust.score >= 80 && user.sellerTrust.completedTransactions >= TRUSTED_MIN_ORDERS ? 'Trusted seller' : null,
       ].filter(Boolean).join(' · '),
       protection: true,
     };
@@ -442,7 +442,7 @@ async function inviteCard(origin: string, inviter: User, seller: boolean): Promi
     headline: seller ? 'Sell with me on Figmark' : 'Come shop with me',
     hero: { kind: 'brand' },
     title: seller ? 'Open your shop' : 'Join me on Figmark',
-    detail: seller ? 'Pre-orders · tracking · Buyer Protection · affiliates' : 'Pre-orders · Buyer Protection · hobby leaderboards',
+    detail: seller ? 'Pre-orders · tracking · affiliates' : 'Pre-orders · verified sellers · hobby leaderboards',
     badge: {
       name: shop?.storefrontName ?? inviter.displayName,
       level,
@@ -474,7 +474,7 @@ async function ogCard(request: HttpRequest, _context: InvocationContext) {
       if (inviter) svg = cardSvg(await inviteCard(origin, inviter, request.query.get('as') === 'seller'), true);
     } else {
       const found = await repository.getByHandle(name);
-      if (found) svg = cardSvg(await personCard(origin, found.user, found.isStore), true);
+      if (found && !found.service) svg = cardSvg(await personCard(origin, found.user, found.isStore), true);
     }
     if (!svg) return { status: 404, body: 'Not found' };
     try {
@@ -528,7 +528,7 @@ function tags(meta: Meta, url: string): string {
   ].join('\n    ');
 }
 
-/** The app's own index.html, with the default title and preview tags swapped for these. */
+/** The app's own page, with the default title and preview tags swapped for these. */
 export function injectMeta(shell: string, meta: Meta, url: string): string {
   const stripped = shell
     .replace(/<title>[\s\S]*?<\/title>/i, '')
@@ -560,7 +560,7 @@ let shellCache: { html: string; at: number; origin: string } | null = null;
 const SHELL_TTL_MS = 5 * 60 * 1000;
 
 /**
- * The deployed index.html, read from the site itself and kept for a few
+ * The deployed app.html (index.html is Home's, with its first screen in it), read from the site itself and kept for a few
  * minutes - a deploy changes its asset names, so it cannot be baked in here.
  */
 async function loadShell(origin: string): Promise<string | null> {
@@ -570,7 +570,7 @@ async function loadShell(origin: string): Promise<string | null> {
   if (file) return readFile(file, 'utf8').catch(() => null);
   if (shellCache && shellCache.origin === origin && Date.now() - shellCache.at < SHELL_TTL_MS) return shellCache.html;
   try {
-    const response = await fetch(`${origin}/index.html`, { signal: AbortSignal.timeout(2500) });
+    const response = await fetch(`${origin}/app.html`, { signal: AbortSignal.timeout(2500) });
     if (!response.ok) return shellCache?.html ?? null;
     const html = await response.text();
     if (!/<div id="root">/.test(html)) return shellCache?.html ?? null;
@@ -592,7 +592,7 @@ async function og(request: HttpRequest, _context: InvocationContext) {
     meta = await metaFor(await getRepository(), origin, url);
   } catch {
     meta = {
-      title: 'Figmark', description: 'Import pre-orders, Buyer Protection and real reviews.',
+      title: 'Figmark', description: 'Import pre-orders, verified sellers and real reviews.',
       image: `${origin}${DEFAULT_IMAGE}`, large: true, fallback: '/', ...CARD_TAGS,
     };
   }

@@ -4,3 +4,9 @@
  * where each class is used; see the note at the top of styles.css.
  */
 .tiles--big { grid-template-columns: repeat(2, 1fr); }
+
+/* A case row opens the case wherever it is tapped, not only on its title. */
+.cmdesk .rfhist__row { position: relative; }
+.cmdesk .rfhist__open { color: inherit; text-decoration: none; }
+.cmdesk .rfhist__open::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.cmdesk .rfhist__cta { color: var(--accent-text); font-weight: var(--w-semi); }

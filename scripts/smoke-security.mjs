@@ -209,48 +209,13 @@ await check('a shared counter counts across calls, reads without creating, and t
 });
 
 /* ── Sign-in throttling ────────────────────────────────────────────────── */
-await check('a sign-out is kept in siteContent, and one from before the move still counts', async () => {
+await check('a sign-out is kept in siteContent', async () => {
   const siteContent = new Map();
-  const legacy = new Map();
   const repository = cosmosOn(new Map([['siteContent', siteContent]]));
-  // The retired `sessions` container, reached by name rather than through the schema.
-  let legacyExists = true;
-  let legacyThrottled = false;
-  const legacyFake = etagContainer(legacy);
-  repository.database = {
-    container: () => ({
-      ...legacyFake,
-      async read() { if (!legacyExists) throw { code: 404 }; return { resource: { id: 'sessions' } }; },
-      item: (id) => ({
-        async read() {
-          if (legacyThrottled) throw { code: 429 };
-          return legacyFake.item(id).read();
-        },
-      }),
-    }),
-  };
-
   await repository.revokeSession('token-new', new Date(Date.now() + 60_000));
   assert.ok([...siteContent.keys()].every((id) => id.startsWith('revoked:')), 'recorded under the revoked: prefix');
   assert.equal(await repository.isSessionRevoked('token-new'), true);
   assert.equal(await repository.isSessionRevoked('token-live'), false);
-
-  // Signed out before the move: only the old container knows.
-  const { createHash } = await import('node:crypto');
-  const digest = createHash('sha256').update('token-old').digest('hex');
-  legacy.set(digest, { id: digest, revokedAt: new Date().toISOString() });
-  assert.equal(await repository.isSessionRevoked('token-old'), true, 'a sign-out from before the move holds');
-
-  // A throttle on the old container must not wave a signed-out token through.
-  legacyThrottled = true;
-  await assert.rejects(repository.isSessionRevoked('token-old'));
-  legacyThrottled = false;
-
-  // Once provisioning deletes it, the old container is asked about no more.
-  legacyExists = false;
-  repository.legacySessions = null;
-  assert.equal(await repository.isSessionRevoked('token-old'), false);
-  assert.equal(await repository.isSessionRevoked('token-new'), true);
 });
 
 console.log('\nan account and its parts');
@@ -600,6 +565,41 @@ await check('a flood of writes hits the backstop; reads and other sessions are n
     assert.equal(writeBackstop({
       method: 'POST', headers: new Headers({ 'x-client-ip': '198.51.100.91' }),
     }, now + 61_000), null, 'a minute later the window is fresh');
+  } finally {
+    if (was === undefined) delete process.env.FIGMARK_WRITE_BACKSTOP;
+    else process.env.FIGMARK_WRITE_BACKSTOP = was;
+    resetRateLimits();
+  }
+});
+
+await check('a flood of reads hits the read backstop; declared scrapers are refused, link previews are not', async () => {
+  const { readBackstop } = await import(new URL('api/src/rate-limit.js', base));
+  const was = process.env.FIGMARK_WRITE_BACKSTOP;
+  process.env.FIGMARK_WRITE_BACKSTOP = 'on';
+  try {
+    resetRateLimits();
+    const now = Date.now();
+    const read = ({ session, ip = '198.51.100.93', agent = 'Mozilla/5.0 (iPhone)', method = 'GET' } = {}) => readBackstop({
+      method,
+      headers: new Headers({
+        'x-client-ip': ip, 'user-agent': agent,
+        ...(session ? { cookie: `${SESSION_COOKIE_NAME}=payload.${session}` } : {}),
+      }),
+    }, now);
+    const one = 'c'.repeat(43);
+    for (let i = 0; i < 600; i += 1) assert.equal(read({ session: one }), null, `read ${i + 1} of the session's 600`);
+    assert.equal(read({ session: one })?.status, 429, 'the 601st read in a minute from one session');
+    assert.equal(read({ session: one, method: 'POST' }), null, 'writes are the write backstop\'s');
+    assert.equal(read({ session: 'd'.repeat(43) }), null, 'another session on the address carries on');
+    let refused = 0;
+    for (let i = 0; i < 3001; i += 1) if (read({ ip: '198.51.100.94' })) refused += 1;
+    assert.equal(refused, 1, 'only the 3001st from one address is refused');
+    for (const agent of ['Mozilla/5.0 (compatible; GPTBot/1.2)', 'CCBot/2.0', 'Bytespider', 'python-requests/2.31', 'Scrapy/2.11']) {
+      assert.equal(read({ ip: '198.51.100.95', agent })?.status, 403, agent);
+    }
+    for (const agent of ['WhatsApp/2.23.20.0', 'facebookexternalhit/1.1', 'TelegramBot (like TwitterBot)', 'Googlebot/2.1']) {
+      assert.equal(read({ ip: '198.51.100.96', agent }), null, `${agent} still reads, so shared links unfurl`);
+    }
   } finally {
     if (was === undefined) delete process.env.FIGMARK_WRITE_BACKSTOP;
     else process.env.FIGMARK_WRITE_BACKSTOP = was;

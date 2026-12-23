@@ -29,13 +29,14 @@ const {
   myActivityRoute: myActivity, forwardersRoute: forwarders,
 } = await import(new URL('catalog-routes.js', fns));
 const { placeOrder, unavailableReason } = await import(new URL('placement.js', fns));
-const { restockAlertRoute: restockAlert } = await import(new URL('stock-alert-routes.js', fns));
+const { restockAlertRoute: restockAlert, sweepLapsedHolds } = await import(new URL('stock-alert-routes.js', fns));
+const { holdForPaymentRoute: holdForPayment } = await import(new URL('order-routes.js', fns));
+const { shopBansRoute: shopBans } = await import(new URL('ban-routes.js', fns));
 /**
  * Pressing Buy only opens a checkout now; the order reaches the seller when
- * the buyer pays, pays an advance or books. Every fixture below was written
+ * the buyer pays or pays an advance. Every fixture below was written
  * when Buy was the order, and is about what happens after it - so this places
- * the checkout straight away, through the same function the pay and book
- * routes use (quietly, so no fixture's notification count moves). The tests
+ * the checkout straight away, through the same function the pay routes use (quietly, so no fixture's notification count moves). The tests
  * about the checkout itself call `openCheckout`.
  */
 const createOrder = async (request, ctx) => {
@@ -46,6 +47,33 @@ const createOrder = async (request, ctx) => {
   const refusal = await placeOrder(repository, order, 'paid', order.buyerId, { tellSeller: false });
   if (refusal) throw new Error(refusal.message);
   return { ...opened, status: 201, jsonBody: { ...opened.jsonBody, order: await repository.getOrder(order.id) } };
+};
+/**
+ * An order placed with nothing paid yet - the shape orders placed by the old
+ * Book option still have in real data. Placed through the same function the
+ * pay routes use, telling the seller as they do. Fixtures that need a placed
+ * order and are not about money use it.
+ */
+const placeUnpaid = async (request) => {
+  const id = request.params.id;
+  const repository = await (await import(new URL('../api/dist/api/src/data/index.js', import.meta.url))).getRepository();
+  const order = await repository.getOrder(id);
+  const refusal = await placeOrder(repository, order, 'paid', order.buyerId);
+  if (refusal) return { status: 409, jsonBody: { error: refusal.code, message: refusal.message } };
+  return { status: 200, jsonBody: { order: await repository.getOrder(id) } };
+};
+/**
+ * The seller's yes on an unpaid order, from before every checkout asked for
+ * the money. Nothing in the app sets it any more, but orders that carry it
+ * still decide between Reject and Cancel, so fixtures put it there directly.
+ */
+const acceptOrder = async (request) => {
+  const repository = await (await import(new URL('../api/dist/api/src/data/index.js', import.meta.url))).getRepository();
+  const order = await repository.getOrder(request.params.id);
+  if (!order || order.placedAt === null) return { status: 409, jsonBody: { error: 'cannot_accept' } };
+  const now = new Date().toISOString();
+  const saved = await repository.updateOrder({ ...order, accepted: true, acceptedAt: now, updatedAt: now });
+  return { status: 200, jsonBody: { order: saved } };
 };
 const {
   myLotsRoute: myLots, createLotRoute: createLotHandler, lotContentsRoute: lotContents,
@@ -81,12 +109,12 @@ const {
   sellDashboardRoute: sellDashboard,
 } = await import(new URL('seller-routes.js', fns));
 const {
-  socialFeedRoute: socialFeed, channelsRoute: channels, channelThreadRoute: channelThread,
+  channelsRoute: channels, channelThreadRoute: channelThread,
   createPostRoute: createPost, listForumsRoute: listForums, createForumRoute: createForum,
   readPostRoute: readPost, reactRoute: reactTo, reactorsRoute: reactors,
   addPostCommentRoute: commentOn, likeCommentRoute: likeComment,
   deletePostCommentRoute: deleteComment, sharePostRoute: sharePost, voteRoute: vote,
-  removePostRoute: removePost, trendingRoute: trending, homeRoute: socialHome, followingRoute: socialFollowing, shareableRoute: shareable, pinPostRoute: pinPost,
+  removePostRoute: removePost, trendingRoute: trending, followingRoute: socialFollowing, shareableRoute: shareable, pinPostRoute: pinPost,
   editPostRoute: editPost, acceptAnswerRoute: acceptAnswer,
   joinForumRoute: joinForum, socialSearchRoute: socialSearch,
   forumMembersRoute: forumMembers, moderateForumRoute: moderateForum, shopFeedRoute: shopFeed, followsRoute: follows,
@@ -94,9 +122,9 @@ const {
   enterContestRoute: enterContest, guessPriceRoute: guessPrice, judgeRoute: judgeGame, myRewardsRoute: myRewards,
 } = await import(new URL('social-routes.js', fns));
 const {
-  assignToLotRoute: assignToLot, advanceStageRoute: advanceStage,
+  assignToLotRoute: assignToLot,
   setTrackingRoute: setTracking, orderTrackingRoute: orderTracking,
-  lotsBoardRoute: lotsBoard, lotBoardRoute: lotBoard, setCheckpointRoute: setCheckpoint, setCheckpointsRoute: setCheckpoints,
+  lotBoardRoute: lotBoard, deleteLotRoute: deleteLot, setCheckpointRoute: setCheckpoint, setCheckpointsRoute: setCheckpoints,
   paymentReminderRoute: paymentReminder,
 } = await import(new URL('fulfilment-routes.js', fns));
 const {
@@ -108,14 +136,15 @@ const {
 const { unboxingRoute: shareUnboxing } = await import(new URL('order-routes.js', fns));
 const { resetRateLimits } = await import(new URL('../rate-limit.js', fns));
 const {
-  payRoute: payOrder, confirmRoute: confirmOrder, reviewRoute: reviewOrder,
+  payRoute: payOrder, confirmRoute: confirmOrder, notReceivedRoute: notReceived, reviewRoute: reviewOrder,
   orderStateRoute: orderState, checkoutRoute: checkout,
-  claimPaymentRoute: claimPayment, settleClaimRoute: settleClaim,
-  payMoreRoute: payMore, refundCreditRoute: refundCredit,
+  claimPaymentRoute: claimPaymentRaw, settleClaimRoute: settleClaim,
+  payMoreRoute: payMoreRaw, refundCreditRoute: refundCreditRaw,
   ackCreditRefundRoute: ackCreditRefund, applyCreditRoute: applyCredit, holdCreditRoute: holdCredit,
-  startRefundRoute: startRefund, myRefundsRoute: myRefunds, flagDisputeRoute: flagDispute, myDisputesRoute: myDisputes,
+  startRefundRoute: startRefundRaw, myRefundsRoute: myRefunds, flagDisputeRoute: flagDisputeNow, myDisputesRoute: myDisputes,
+  slipRefundRoute: slipRefund,
 } = await import(new URL('order-routes.js', fns));
-const { editListingRoute: editListing, deleteListingRoute: deleteListing } =
+const { editListingRoute: editListing, dealStampRoute: dealStamp, deleteListingRoute: deleteListing } =
   await import(new URL('catalog-routes.js', fns));
 const {
   wantsBoardRoute: wantsBoard, wantPostRoute: postWant, wantReadRoute: readWant,
@@ -124,9 +153,22 @@ const {
 const { notificationsRoute: notifications, notificationsReadRoute: markRead } =
   await import(new URL('notification-routes.js', fns));
 const {
-  preOrderReadRoute: readPreOrder, preOrderPledgeRoute: pledge,
+  preOrderWaitlistRoute: toggleWaitlist,
   preOrderEditRoute: editPreOrder, preOrderDecideRoute: decidePreOrder,
 } = await import(new URL('preorder-routes.js', fns));
+/** A pre-order's roster, as the app reads it: from the listing page, which settles it on the way. */
+const readPreOrder = async (request, ctx) => {
+  // Without counting a view: these checks look at the roster, not the traffic.
+  const repository = await (await import(new URL('../api/dist/api/src/data/index.js', import.meta.url))).getRepository();
+  const countView = repository.countView;
+  repository.countView = async () => {};
+  try {
+    const page = await listingDetail(request, ctx);
+    return page.status === 200 ? { ...page, jsonBody: page.jsonBody.preOrder } : page;
+  } finally {
+    repository.countView = countView;
+  }
+};
 const {
   powerSalesRoute: powerSales, powerSaleCreateRoute: schedulePowerSaleRaw,
   powerSaleReadRoute: readPowerSale, powerSaleStopRoute: stopPowerSale,
@@ -138,9 +180,9 @@ const { rejectOrderRoute: rejectOrder } = await import(new URL('order-routes.js'
 const { closeOrderRoute: closeOrder } = await import(new URL('order-routes.js', fns));
 const { discardCheckoutRoute: discardCheckout } = await import(new URL('order-routes.js', fns));
 const {
-  acceptOrderRoute: acceptOrder, cancelOrderRoute: cancelOrder, bookOrderRoute: bookOrder,
+  cancelOrderRoute: cancelOrder, freedSpotsRoute: readFreedSpots,
   requestReversalDetailsRoute: requestReversalDetails, confirmReversalDetailsRoute: confirmReversalDetails,
-  submitReversalRoute: submitReversal, ackReversalRoute: ackReversal, raiseDisputeRoute: raiseDispute,
+  submitReversalRoute: submitReversalRaw, ackReversalRoute: ackReversal, raiseDisputeRoute: raiseDispute,
 } = await import(new URL('order-routes.js', fns));
 const {
   saveReversalDetailsRoute: saveReversalDetails, reversalDetailsRoute: readReversalDetails,
@@ -153,11 +195,11 @@ const {
 } = await import(new URL('profit-routes.js', fns));
 const { calculateProfit, starterLines, sheetTotal, SCENARIOS } = await import(new URL('../api/dist/shared/profit.js', import.meta.url));
 const {
-  costsRoute: costsRead, saveCostSheetRoute: saveCostSheet, saveOrderCostsRoute: saveOrderCosts, saveOrderCostsBatchRoute: saveOrderCostsBatch, deepRoute: deepRead, salesReportRoute: salesReport, nudgeRoute: nudge,
+  costsRoute: costsRead, saveCostSheetRoute: saveCostSheet, saveOrderCostsBatchRoute: saveOrderCostsBatch, deepRoute: deepRead, salesReportRoute: salesReport, nudgeRoute: nudge,
 } = await import(new URL('pro-routes.js', fns));
 const {
   servicesHubRoute: servicesHub, serviceDirectoryRoute: serviceDirectory,
-  offerServiceRoute: offerService, consignmentsRoute: consignments,
+  consignmentsRoute: consignments,
   distributionRoute: distribution, distributionDetailRoute: distributionDetail,
 } = await import(new URL('service-routes.js', fns));
 const {
@@ -166,6 +208,7 @@ const {
   storePageRoute: storePage, lotForwarderOptionsRoute: lotForwarderOptions, bookForwarderRoute: bookForwarder,
   orderServicesRoute: orderServices, setInsuranceRoute: setInsurance, commissionRoute: commission,
   commissionActRoute: commissionAct, crewLotRoute: crewLot, opsStoresRoute: opsStores, opsReviewRoute: opsReview,
+  rateStoreRoute: rateStore, forgetPageStats,
 } = await import(new URL('store-routes.js', fns));
 const { orderMoney } = await import(new URL('../api/dist/shared/payments.js', import.meta.url));
 const { setCrewRoute: setCrew } = await import(new URL('fulfilment-routes.js', fns));
@@ -189,16 +232,16 @@ const {
   saveProfileRoute: saveProfile,
 } = await import(new URL('profile-routes.js', fns));
 const {
-  openDisputeRoute: openDispute, readDisputeRoute: readDispute, replyDisputeRoute: replyDispute,
+  openDisputeRoute: openDisputeNow, readDisputeRoute: readDispute, replyDisputeRoute: replyDispute,
   offerDisputeRoute: offerDispute, acceptDisputeRoute: acceptDispute,
   withdrawDisputeRoute: withdrawDispute, escalateDisputeRoute: escalateDispute,
-  decideDisputeRoute: decideDispute, agreeDisputeRoute: agreeDispute, releaseDisputeRoute: releaseDispute,
-  raiseSubjectDisputeRoute: raiseSubjectDispute, communityCasesRoute: communityCases,
+  decideDisputeRoute: decideDispute, agreeDisputeRoute: agreeDispute, releaseDisputeRoute: releaseDispute, closeOrderDisputeRoute: closeOrderDispute, takeDownDisputeRoute: takeDownDispute,
+  raiseSubjectDisputeRoute: raiseSubjectDisputeNow, communityCasesRoute: communityCases,
   communityAvailabilityRoute: communityAvailability, communityManagersRoute: communityManagers,
   communityNoticesRoute: communityNotices, communityStandingRoute: communityStanding, communityTeamRoute: communityTeam,
 } = await import(new URL('dispute-routes.js', fns));
 const {
-  adminUsersRoute: adminUsers, adminUserDetailRoute: adminUser,
+  adminUsersRoute: adminUsers, adminUserDetailRoute: adminUser, adminBehaviourReviewsRoute: behaviourQueue, adminBehaviourReviewRoute: decideWarnings,
   adminSuspendRoute: adminSuspend, adminDeleteUserRoute: adminDeleteUser,
   adminDeleteResourceRoute: adminDeleteResource, adminManagerRoute: adminManager,
   adminDisputesRoute: adminDisputes, adminReassignRoute: adminReassign,
@@ -206,7 +249,6 @@ const {
   adminPhotoScanRoute: adminPhotoScan, adminPhotoCleanupRoute: adminPhotoCleanup,
 } = await import(new URL('admin-routes.js', fns));
 const { isAnnouncement } = await import(new URL('../api/dist/shared/posts.js', import.meta.url));
-const { LOT_STAGES } = await import(new URL('../api/dist/shared/enums.js', import.meta.url));
 const {
   aggregateBox, boxClassFor, checkpointProgress, doorToDoor, packingEstimate,
   phaseOf, phaseOfCounts, timingsOf,
@@ -221,6 +263,58 @@ const ctx = { error: () => {}, log: () => {}, warn: () => {}, info: () => {} };
 
 /** Reads a row straight from the store, for the state a response does not carry. */
 const { getRepository } = await import(new URL('../api/dist/api/src/data/index.js', import.meta.url));
+/**
+ * The seller gets a few days after the money is sent before an order can be
+ * disputed. The fixtures below are about what a dispute does, not when it may
+ * start, so each is raised as if those days had passed: the order's payment
+ * and placing are moved back until the wait is over. The wait itself is
+ * checked on its own, with the routes called directly.
+ */
+const { disputeOpensAt, SELLER_ACT_DAYS } = await import(new URL('../api/dist/shared/orders.js', import.meta.url));
+async function letSellerAct(id) {
+  const repository = await getRepository();
+  const order = id ? await repository.getOrder(id) : null;
+  if (!order || !disputeOpensAt(order)) return;
+  const back = (iso) => (iso ? new Date(Date.parse(iso) - (SELLER_ACT_DAYS + 1) * 86_400_000).toISOString() : iso);
+  await repository.updateOrder({
+    ...order,
+    placedAt: back(order.placedAt),
+    createdAt: back(order.createdAt),
+    payments: (order.payments ?? []).map((entry) => ({ ...entry, at: back(entry.at) })),
+    paymentClaim: order.paymentClaim ? { ...order.paymentClaim, claimedAt: back(order.paymentClaim.claimedAt) } : order.paymentClaim,
+  });
+}
+/**
+ * Nobody picks who hears their dispute: the system assigns whoever is free.
+ * Fixtures that follow one manager through a case still name them, and the
+ * name is honoured the way the system would honour it - every other manager
+ * is off for the moment of raising, so the free one is the one named.
+ */
+async function heardBy(managerId, raise) {
+  const repository = await getRepository();
+  const wanted = managerId ? await repository.getUserById(managerId) : null;
+  if (!wanted?.managerRights) return raise();
+  const others = (await repository.listManagers()).filter((user) => user.id !== managerId && user.managerRights?.available !== false);
+  for (const user of others) await repository.updateUser({ ...user, managerRights: { ...user.managerRights, available: false } });
+  try {
+    return await raise();
+  } finally {
+    for (const user of others) {
+      const now = await repository.getUserById(user.id);
+      if (now?.managerRights) await repository.updateUser({ ...now, managerRights: { ...now.managerRights, available: true } });
+    }
+  }
+}
+const openDispute = async (request, context) => { await letSellerAct(request.params?.id); return openDisputeNow(request, context); };
+const flagDispute = async (request, context) => {
+  await letSellerAct(request.params?.id);
+  const body = await request.json().catch(() => null);
+  return heardBy(body?.managerId, () => flagDisputeNow(request, context));
+};
+const raiseSubjectDispute = async (request, context) => {
+  const body = await request.json().catch(() => null);
+  return heardBy(body?.managerId, () => raiseSubjectDisputeNow(request, context));
+};
 const repository_user = async (id) => (await getRepository()).getUserById(id);
 // These checks were written while every Pro tool was open to every shop.
 // Pro, platform fees, GST and vouchers have their own (smoke-billing.mjs);
@@ -233,6 +327,9 @@ const repository_dispute = async (id) => (await getRepository()).getDisputeById(
 // Fixture buyers have no password, so their notifications are read through the
 // same repository the routes write them to rather than by signing in as them.
 const noticesFor = async (id) => (await getRepository()).listNotifications(id, 40);
+/** The console's own inbox, where operator alerts go instead of anyone's personal bell. */
+const opsInbox = await import(new URL('../api/dist/api/src/ops-inbox.js', import.meta.url));
+const opsAlerts = async () => opsInbox.loadOpsInbox(await getRepository());
 
 /*
  * Every sale now waits at least 30 minutes between its opening message and
@@ -279,6 +376,28 @@ const expireCampaign = async (id) => {
     preOrder: { ...listing.preOrder, cutoffAt: new Date(Date.now() - 1000).toISOString() },
   });
 };
+/**
+ * A payment's screenshot is required, so every claim here carries one unless
+ * the test says otherwise (`screenshot: null` sends none).
+ */
+const PAY_SHOT = 'data:image/png;base64,iVBORw0KGgo=';
+/** The same for a refund the seller sends: its screenshot, uploaded first, arrives as an address. */
+const TRANSFER_SHOT = '/api/photos/cccccccc-cccc-4ccc-8ccc-cccccccccccc.jpg';
+const withShot = (request, field = 'screenshot', value = PAY_SHOT) => {
+  const read = request.json;
+  return { ...request, json: async () => {
+    const body = await read();
+    if (!body || typeof body !== 'object' || field in body || body.inPerson === true) {
+      return body && typeof body === 'object' && body[field] === null ? { ...body, [field]: undefined } : body;
+    }
+    return { ...body, [field]: value };
+  } };
+};
+const claimPayment = (request, context) => claimPaymentRaw(withShot(request), context);
+const payMore = (request, context) => payMoreRaw(withShot(request), context);
+const submitReversal = (request, context) => submitReversalRaw(withShot(request), context);
+const refundCredit = (request, context) => refundCreditRaw(withShot(request, 'screenshotUrl', TRANSFER_SHOT), context);
+const startRefund = (request, context) => startRefundRaw(withShot(request, 'screenshotUrl', TRANSFER_SHOT), context);
 const req = ({ headers = {}, body, query = {}, params = {}, bytes, method } = {}) => ({
   method,
   headers: new Headers(headers),
@@ -294,6 +413,17 @@ const req = ({ headers = {}, body, query = {}, params = {}, bytes, method } = {}
     return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   },
 });
+
+/** Paying a store needs a screenshot: one is uploaded and attached unless the check says otherwise. */
+const { getPhotoStore: proofStore } = await import(new URL('../api/dist/api/src/storage/index.js', import.meta.url));
+const actOnServiceRequest = async (request, context) => {
+  const body = await request.json();
+  if (['pay', 'pay_cover'].includes(body?.action) && !('screenshotUrl' in body)) {
+    const { url } = await (await proofStore()).upload(new Uint8Array(Buffer.from('PNG')), 'image/png');
+    return actOnServiceRequestRaw({ ...request, json: async () => ({ ...body, screenshotUrl: url }) }, context);
+  }
+  return actOnServiceRequestRaw(request, context);
+};
 
 let passed = 0;
 const check = async (name, fn) => {
@@ -319,6 +449,10 @@ const readyLot = async (request) => {
   let to = board.route.currentStep + 1;
   try { const body = await request.json(); if (typeof body?.to === 'number') to = body.to; } catch { /* no body: one step on */ }
   if (to <= board.route.currentStep) return;
+  /* A lot sets off only once it is closed: the seller presses Close lot first. */
+  if (board.route.currentStep < board.route.offset && board.lot?.status === 'open') {
+    await closeLot(req({ headers, params: { id } }), ctx);
+  }
   for (const item of board.items) {
     if (STOPPED.has(item.status)) continue;
     for (let index = 0; index < to && index < board.route.steps.length; index += 1) {
@@ -577,6 +711,21 @@ await check('extra search words narrow rather than widen', async () => {
   assert.ok(two < one, 'a second term should narrow the result set');
 });
 
+await check('a search with a typo finds what it meant, marked as close matches', async () => {
+  const exact = (await feed(req({ query: { q: 'sneaker' } }), ctx)).jsonBody;
+  assert.ok(!exact.near, 'an exact hit is not a close match');
+  const typo = (await feed(req({ query: { q: 'sneakr' } }), ctx)).jsonBody;
+  assert.equal(typo.near, true);
+  assert.equal(typo.complete, false, 'close matches must not be narrowed on the device');
+  assert.ok(typo.listings.length > 0 && exact.listings.every((l) => typo.listings.some((t) => t.id === l.id)));
+  // Two slips in a six-letter word, asked only once one slip finds nothing.
+  const two = (await feed(req({ query: { q: 'snekar' } }), ctx)).jsonBody;
+  assert.equal(two.near, true);
+  assert.ok(exact.listings.every((l) => two.listings.some((t) => t.id === l.id)), '"snekar" should find the sneakers');
+  const nothing = (await feed(req({ query: { q: 'xylophonequark' } }), ctx)).jsonBody;
+  assert.equal(nothing.listings.length, 0, 'a word near nothing still finds nothing');
+});
+
 await check('filters by kind, condition and price', async () => {
   const pre = (await feed(req({ query: { kind: 'pre_order' } }), ctx)).jsonBody.listings;
   assert.ok(pre.length > 0 && pre.every((l) => l.preOrder !== null));
@@ -600,6 +749,24 @@ await check('nothing is listed for nothing', async () => {
   const item = (await createListing(req({ headers: auth, body: { title: 'Priced', priceMinor: 1_000 } }), ctx)).jsonBody.listing;
   const zeroed = await editListing(req({ headers: auth, params: { id: item.id }, body: { priceMinor: 0 } }), ctx);
   assert.equal(zeroed.status, 400, 'an edit cannot take the price to nothing either');
+});
+
+await check('an edit can change the description, tags and condition - until somebody buys it', async () => {
+  const item = (await createListing(req({ headers: auth, body: { title: 'Hot Toys Iron Man Mark 85', priceMinor: 9_000 } }), ctx)).jsonBody.listing;
+  const edited = await editListing(req({ headers: auth, params: { id: item.id }, body: { description: 'Boxed, all parts.', tags: ['marvel', '#hottoys'] } }), ctx);
+  assert.equal(edited.status, 200, JSON.stringify(edited.jsonBody));
+  assert.equal(edited.jsonBody.listing.description, 'Boxed, all parts.');
+  assert.deepEqual(edited.jsonBody.listing.tags, ['marvel', 'hottoys']);
+  // Somebody buys it: it stays the item they bought.
+  const repo = await getRepository();
+  await repo.updateListing({ ...(await repo.getListing(item.id)), soldCount: 1 });
+  const typo = await editListing(req({ headers: auth, params: { id: item.id }, body: { title: 'Hot Toys Iron Man Mark 85 (1/6)' } }), ctx);
+  assert.equal(typo.status, 200, 'a detail added to the title is fine');
+  const swapped = await editListing(req({ headers: auth, params: { id: item.id }, body: { title: 'Nendoroid Frieren' } }), ctx);
+  assert.equal(swapped.status, 409, 'a different item is refused');
+  assert.equal(swapped.jsonBody.error, 'locked_after_sale');
+  const priced = await editListing(req({ headers: auth, params: { id: item.id }, body: { priceMinor: 8_000, description: 'Still boxed.' } }), ctx);
+  assert.equal(priced.status, 200, 'price and description still change');
 });
 
 await check('search finds a word in any of title, description, category or tags', async () => {
@@ -796,7 +963,8 @@ await check('a bumped item goes to the top of the Buy tab', async () => {
       const after = (await feed(req({ headers }), ctx)).jsonBody.listings;
       assert.equal(after[0].id, oldest.id, 'the item bumped a moment ago must lead the feed');
     }
-    // A bump is recency: anything listed after it goes above it.
+    // A bump is recency for a day: anything listed after it goes above it, and
+    // a bump older than 24 hours goes back to where the item was listed.
     const { newestOrder } = await import(new URL('../api/dist/shared/catalog.js', import.meta.url));
     const at = (h) => new Date(Date.now() - h * 3600_000).toISOString();
     const items = [
@@ -805,7 +973,7 @@ await check('a bumped item goes to the top of the Buy tab', async () => {
       { id: 'fresh', sellerId: 'b', createdAt: at(1), bumpedAt: null },
       { id: 'bumped', sellerId: 'b', createdAt: at(80), bumpedAt: at(2) },
     ];
-    assert.deepEqual(items.sort(newestOrder).map((l) => l.id), ['fresh', 'bumped', 'stale_bump', 'older']);
+    assert.deepEqual(items.sort(newestOrder).map((l) => l.id), ['fresh', 'bumped', 'older', 'stale_bump']);
   } finally {
     row.bumpedAt = saved;
     await repository.updateListing(row);
@@ -869,7 +1037,7 @@ console.log('\nshipment lots');
 const lot = await createLot(req({
   headers: auth,
   body: {
-    name: 'Test consignment', description: 'smoke',
+    name: 'Test consign', description: 'smoke',
     origin: 'Guangzhou, CN',
     supplierName: 'Baiyun Hobby', supplierContact: 'wechat: baiyun', supplierReference: 'BH-1',
     estimatedDispatchAt: new Date(Date.now() + 6e8).toISOString(), forwarderName: 'Test Freight',
@@ -916,7 +1084,7 @@ await check('a lot needs both an origin and a destination country', async () => 
   assert.equal(badCountry.status, 400);
 
   const ok = await createLotHandler(req({
-    headers: auth, body: { name: 'Good countries', originCountry: 'Vietnam', destinationCountry: 'United Arab Emirates', ...standardRoute },
+    headers: auth, body: { name: 'Good lands', originCountry: 'Vietnam', destinationCountry: 'United Arab Emirates', ...standardRoute },
   }), ctx);
   assert.equal(ok.status, 201);
   assert.equal(ok.jsonBody.lot.originCountry, 'Vietnam');
@@ -927,10 +1095,14 @@ await check('every detail can be corrected afterwards', async () => {
   const id = lot.jsonBody.lot.id;
   const edited = await updateLotDetails(req({
     headers: auth, params: { id },
-    body: { name: 'Renamed consignment', origin: 'Yiwu, CN', supplierName: 'Yiwu Trading' },
+    body: { name: 'Renamed lot', origin: 'Yiwu, CN', supplierName: 'Yiwu Trading' },
   }), ctx);
   assert.equal(edited.status, 200);
-  assert.equal(edited.jsonBody.lot.name, 'Renamed consignment');
+  assert.equal(edited.jsonBody.lot.name, 'Renamed lot');
+  const tooLong = await updateLotDetails(req({ headers: auth, params: { id }, body: { name: 'Thirteen char' } }), ctx);
+  assert.equal(tooLong.status, 400, 'a lot name is 12 characters at most');
+  const tooLongNew = await createLot(req({ headers: auth, body: { name: 'Thirteen char' } }), ctx);
+  assert.equal(tooLongNew.status, 400, 'and a new lot is held to the same');
   assert.equal(edited.jsonBody.lot.origin, 'Yiwu, CN');
   assert.equal(edited.jsonBody.lot.supplier.name, 'Yiwu Trading');
   // Untouched keys stay as they were: editing the origin must not blank notes.
@@ -946,7 +1118,7 @@ await check('every detail can be corrected afterwards', async () => {
   assert.equal(tagged.status, 200, JSON.stringify(tagged.jsonBody));
   assert.equal(tagged.jsonBody.lot.supplier.supplierUserId, 'usr_tokyoline');
   assert.equal(tagged.jsonBody.lot.supplier.contact, 'wechat: yiwu');
-  assert.equal(tagged.jsonBody.lot.name, 'Renamed consignment', 'and naming one renames nothing');
+  assert.equal(tagged.jsonBody.lot.name, 'Renamed lot', 'and naming one renames nothing');
 
   // A handle nobody answers to is refused rather than silently dropped: a tag
   // that quietly did nothing is worse than one that failed.
@@ -1039,7 +1211,7 @@ await check('listing it can tell the channel and the feed at the same time', asy
     'and the post points at the item',
   );
 
-  const feedPosts = (await socialFeed(req({ headers: auth }), ctx)).jsonBody.posts;
+  const feedPosts = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody.posts;
   assert.ok(
     feedPosts.some((card) => card.post.listingId === made.jsonBody.listing.id),
     'the feed heard about it too',
@@ -1050,7 +1222,7 @@ await check('listing it can tell the channel and the feed at the same time', asy
   const quiet = await createListing(req({
     headers: auth, body: { title: 'Told the room only', priceMinor: 4_000, shareToChannel: true },
   }), ctx);
-  const quietFeed = (await socialFeed(req({ headers: auth }), ctx)).jsonBody.posts;
+  const quietFeed = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody.posts;
   assert.ok(!quietFeed.some((card) => card.post.listingId === quiet.jsonBody.listing.id));
 });
 
@@ -1103,17 +1275,10 @@ await check('items can be tagged into and out of a lot', async () => {
 await check("a seller cannot touch someone else's lot", async () => {
   for (const call of [
     lotContents(req({ headers: auth, params: { id: 'lot_gz_sep' } }), ctx),
-    advanceStage(req({ headers: auth, params: { id: 'lot_gz_sep' }, body: { stage: 'qc_repack' } }), ctx),
+    stepLotRaw(req({ headers: auth, params: { id: 'lot_gz_sep' }, body: {} }), ctx),
   ]) {
     assert.equal((await call).status, 403);
   }
-});
-
-await check('stages only move forward', async () => {
-  const back = await advanceStage(req({ headers: auth, params: { id: lotId }, body: { stage: 'ordering' } }), ctx);
-  assert.equal(back.status, 409);
-  const bogus = await advanceStage(req({ headers: auth, params: { id: lotId }, body: { stage: 'teleported' } }), ctx);
-  assert.equal(bogus.status, 400);
 });
 
 await check('advancing a lot writes tracking onto every order in it', async () => {
@@ -1127,13 +1292,11 @@ await check('advancing a lot writes tracking onto every order in it', async () =
   assert.equal(placed.status, 201);
   assert.equal(placed.jsonBody.order.lotId, lotId, 'the order inherits the item\'s lot');
 
-  const moved = await advanceStage(req({ headers: auth, params: { id: lotId }, body: { stage: 'china_wh_received', note: 'Checked in' } }), ctx);
-  assert.equal(moved.status, 200);
-  assert.ok(moved.jsonBody.ordersUpdated >= 1);
-
-  const tracked = (await orderTracking(req({ headers: buyerAuth, params: { id: placed.jsonBody.order.id } }), ctx)).jsonBody;
-  assert.equal(tracked.currentStage, 'china_wh_received');
-  assert.ok(tracked.order.stageHistory.some((e) => e.note === 'Checked in'));
+  const track = async () => (await orderTracking(req({ headers: buyerAuth, params: { id: placed.jsonBody.order.id } }), ctx)).jsonBody;
+  const before = (await track()).order.stageHistory.length;
+  const moved = await stepLot(req({ headers: auth, params: { id: lotId }, body: {} }), ctx);
+  assert.equal(moved.status, 200, JSON.stringify(moved.jsonBody));
+  assert.ok((await track()).order.stageHistory.length > before, 'the order records the lot moving');
 });
 
 await check("the buyer's order view never names the lot", async () => {
@@ -1141,7 +1304,7 @@ await check("the buyer's order view never names the lot", async () => {
   const orders = (await myActivity(req({ headers: { authorization: `Bearer ${buyer.jsonBody.token}` } }), ctx)).jsonBody.orders;
   const view = (await orderTracking(req({ headers: { authorization: `Bearer ${buyer.jsonBody.token}` }, params: { id: orders[0].id } }), ctx)).jsonBody;
   assert.ok(!('lot' in view), 'no lot object');
-  assert.ok(!JSON.stringify(view).includes('Test consignment'), 'the lot name must not leak');
+  assert.ok(!JSON.stringify(view).includes('Test consign'), 'the lot name must not leak');
   // But the two facts it does contribute are present.
   assert.ok('trackingReference' in view && 'estimatedDispatchAt' in view);
 });
@@ -1292,27 +1455,35 @@ await check('the dispatch region guess never asks the browser, and says nothing 
 console.log('\nsocial');
 
 await check('the feed carries posts from the sellers you follow', async () => {
-  const body = (await socialFeed(req({ headers: auth }), ctx)).jsonBody;
+  const body = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody;
   assert.ok(body.posts.length > 0);
   const authors = new Set(body.posts.map((card) => card.post.channelId));
   assert.ok(authors.has('usr_kaiju'), 'expected a followed seller in the feed');
-  // Newest first, so the feed reads as a feed.
-  const dates = body.posts.map((card) => card.post.createdAt);
+  // Newest first, so the feed reads as a feed. (A debate result the reader
+  // voted in is placed by hand, under their own fresh posts.)
+  const dates = body.posts.filter((card) => !card.badges?.includes('result')).map((card) => card.post.createdAt);
   assert.deepEqual(dates, [...dates].sort().reverse());
 });
 
 await check('a sale post carries the item, so it can be rendered inline', async () => {
-  const body = (await socialFeed(req({ headers: auth }), ctx)).jsonBody;
+  const body = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody;
   const sale = body.posts.find((card) => card.post.kind === 'sale');
   assert.ok(sale, 'expected a sale post');
   assert.ok(sale.listing, 'a sale post must carry its listing');
   assert.equal(typeof sale.listing.priceMinor, 'number');
 });
 
-await check('the feed never carries someone you do not follow', async () => {
-  const body = (await socialFeed(req({ headers: auth }), ctx)).jsonBody;
+await check('the feed carries someone you do not follow only when it is new, and says so', async () => {
+  const body = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody;
   const followed = new Set([...(await feed(req({ headers: auth }), ctx)).jsonBody.followedSellerIds, 'usr_demo']);
-  for (const card of body.posts) {
+  // New posts from others are mixed in, each marked as such and under three days old.
+  const others = body.posts.filter((entry) => entry.why?.kind === 'new');
+  for (const card of others) {
+    assert.ok(Date.now() - Date.parse(card.post.createdAt) < 3 * 86_400_000, 'only new posts from others');
+    assert.ok(!followed.has(card.post.channelId), 'a followed post is not marked new');
+  }
+  // The other exception is the result of a debate they voted in.
+  for (const card of body.posts.filter((entry) => !entry.badges?.includes('result') && entry.why?.kind !== 'new')) {
     // A forum post arrives by its author's wall, so it is the author who is followed.
     const via = card.forum ? card.post.authorId : card.post.channelId;
     assert.ok(followed.has(via), `${via} is not followed`);
@@ -1389,14 +1560,14 @@ await check('the shop speaking in its own room speaks as the shop', async () => 
 await check('a channel message stays in the channel', async () => {
   // The whole point of having one: somewhere to say "customs cleared" without
   // it being an announcement to everybody's feed in the same breath.
-  const before = (await socialFeed(req({ headers: auth }), ctx)).jsonBody.posts.length;
+  const before = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody.posts.length;
 
   const said = await createPost(req({
     headers: auth, body: { body: 'Two units short on the mecha kits.', channelId: 'usr_demo' },
   }), ctx);
   assert.equal(said.jsonBody.post.reach, 'channel');
 
-  const after = (await socialFeed(req({ headers: auth }), ctx)).jsonBody;
+  const after = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody;
   assert.equal(after.posts.length, before, 'the feed did not grow');
   assert.equal(after.posts.some((card) => card.post.id === said.jsonBody.post.id), false);
 
@@ -1411,7 +1582,7 @@ await check('posting from the feed still reaches followers', async () => {
   }), ctx);
   assert.equal(said.jsonBody.post.reach ?? 'feed', 'feed');
 
-  const feedNow = (await socialFeed(req({ headers: auth }), ctx)).jsonBody;
+  const feedNow = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody;
   assert.ok(feedNow.posts.some((card) => card.post.id === said.jsonBody.post.id));
 });
 
@@ -1479,7 +1650,7 @@ await check('who reacted is a list of names and how each reacted', async () => {
 });
 
 await check('the feed summarises reactions without handing out the list', async () => {
-  const cards = (await socialFeed(req({ headers: auth }), ctx)).jsonBody.posts;
+  const cards = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody.posts;
   const card = cards.find((entry) => entry.post.id === 'pst_kaiju_1');
   assert.ok(card.social.reactions.total > 0);
   assert.equal(card.post.reactions, undefined, 'who reacted is its own request');
@@ -1541,7 +1712,7 @@ await check('a repost reaches your followers and points at the original', async 
   const repost = shared.jsonBody.repost;
   assert.equal(repost.original.post.id, 'pst_tokyo_1');
 
-  const feedNow = (await socialFeed(req({ headers: auth }), ctx)).jsonBody.posts;
+  const feedNow = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody.posts;
   const inFeed = feedNow.find((card) => card.post.id === repost.post.id);
   assert.ok(inFeed, 'the repost is in the feed');
   assert.equal(inFeed.original.post.id, 'pst_tokyo_1');
@@ -1644,7 +1815,7 @@ await check('nobody speaks for a shop they do not run', async () => {
   assert.equal((await commentOn(req({
     headers: auth, params: on(post), query: { as: 'usr_kaiju' }, body: { body: 'hi' },
   }), ctx)).status, 403);
-  assert.equal((await socialFeed(req({ headers: auth, query: { as: 'usr_kaiju' } }), ctx)).status, 403);
+  assert.equal((await socialFollowing(req({ headers: auth, query: { as: 'usr_kaiju' } }), ctx)).status, 403);
 });
 
 await check('trending brings in people and shops you do not follow', async () => {
@@ -1658,7 +1829,7 @@ await check('trending brings in people and shops you do not follow', async () =>
 
   // Following from trending puts them in the feed.
   await toggleFollow(req({ headers: auth, params: { id: 'usr_courtside' } }), ctx);
-  const feedNow = (await socialFeed(req({ headers: auth }), ctx)).jsonBody.posts;
+  const feedNow = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody.posts;
   const courtside = feedNow.find((card) => card.post.channelId === 'usr_courtside');
   assert.ok(courtside);
   assert.equal(courtside.following, true);
@@ -2032,28 +2203,6 @@ await check('removing someone takes the store away with it', async () => {
 /* ── the lot board ─────────────────────────────────────────────────────── */
 console.log('\nthe lot board');
 
-await check('the board counts orders past each checkpoint, never a lot state', async () => {
-  const body = (await lotsBoard(req({ headers: auth }), ctx)).jsonBody;
-  const open = body.lots.find((entry) => entry.lot.id === 'lot_open_24');
-  assert.ok(open, 'expected the open lot');
-  assert.equal(open.tally.customers, 15);
-  assert.equal(open.tally.orders, 34);
-
-  // The straggler is the whole point: 33 of 34 landed, one has not.
-  const china = open.tally.counts.find((row) => row.checkpoint === 'china_received');
-  assert.equal(china.done, 33);
-  assert.equal(china.total, 34);
-});
-
-await check('the card charts three checkpoints, in travel order', async () => {
-  const body = (await lotsBoard(req({ headers: auth }), ctx)).jsonBody;
-  const open = body.lots.find((entry) => entry.lot.id === 'lot_open_24');
-  assert.deepEqual(
-    open.tally.progress.map((row) => row.checkpoint),
-    ['china_received', 'china_packed', 'india_received'],
-  );
-});
-
 await check('a lot is grouped by customer, because a parcel goes to a person', async () => {
   const body = (await lotBoard(req({ headers: auth, params: { id: 'lot_open_24' } }), ctx)).jsonBody;
   assert.equal(body.customers.length, 15);
@@ -2097,7 +2246,7 @@ await check('a customer counts as ready only when everything of theirs is', asyn
   assert.equal(early.status, 409);
   assert.equal(early.jsonBody.error, 'not_arrived');
 
-  const tick = (order, checkpoint, on) => setCheckpoint(req({ headers: auth, params: { id: order.id }, body: { checkpoint, on } }), ctx);
+  const tick = (order, checkpoint, on) => setCheckpoint(req({ headers: auth, params: { id: order.id }, body: { checkpoint, on, ...(checkpoint === 'dispatched' ? { awb: 'AWB-TEST', courier: 'TestCourier' } : {}) } }), ctx);
   for (const order of many.orders) assert.equal((await tick(order, 'india_received', true)).status, 200);
   let tally;
   for (const [index, order] of many.orders.entries()) {
@@ -2254,13 +2403,24 @@ await check('an account without one is refused, and told what to do', async () =
   assert.match(refused.jsonBody.message, /storefront/i);
 });
 
-await check('opening one unblocks it, and the item goes out under the shop', async () => {
+await check('opening one and adding payment details unblocks it, and the item goes out under the shop', async () => {
   const opened = await saveStorefront(req({
     headers: shopless, body: { storefrontName: "Sam's Corner", username: 'sams_corner' },
   }), ctx);
   assert.equal(opened.status, 200);
   assert.equal(opened.jsonBody.storefront.username, 'sams_corner');
 
+  // A shop buyers cannot pay goes nowhere: Buy now would only lead to a
+  // checkout with every way to pay switched off.
+  const unpaid = await createListing(req({
+    headers: shopless, body: { title: 'Now it works', priceMinor: 5_000 },
+  }), ctx);
+  assert.equal(unpaid.status, 409);
+  assert.equal(unpaid.jsonBody.error, 'no_payment_details');
+  assert.match(unpaid.jsonBody.message, /payment details/i);
+
+  const paid = await saveStorefront(req({ headers: shopless, body: { payment: { upiId: 'sams@upi' } } }), ctx);
+  assert.equal(paid.status, 200);
   const listed = await createListing(req({
     headers: shopless, body: { title: 'Now it works', priceMinor: 5_000 },
   }), ctx);
@@ -2700,37 +2860,32 @@ await check('ticking protection makes Figmark hold the money, with a neutral man
   assert.equal(paid.jsonBody.order.hold.autoReleaseAt, null);
 });
 
-await check('declining it pays the seller directly, and holds nothing', async () => {
-  const paid = await payOrder(req({
-    headers: { ...auth, 'idempotency-key': 'pay-ord_1003-a' }, params: { id: 'ord_1003' }, body: { protection: false },
-  }), ctx);
-  assert.equal(paid.status, 200);
-  assert.equal(paid.jsonBody.order.paymentStatus, 'paid');
-  assert.equal(paid.jsonBody.order.hold.state, 'none');
-  assert.equal(paid.jsonBody.order.protection, null);
+await check('the pay route takes Buyer Protection only: paying directly is a claim the seller confirms', async () => {
+  for (const body of [{ protection: false }, {}]) {
+    const refused = await payOrder(req({ headers: auth, params: { id: 'ord_1003' }, body }), ctx);
+    assert.equal(refused.status, 400);
+    assert.equal(refused.jsonBody.error, 'protection_required');
+  }
 });
 
 await check('a retried payment with the same key is answered, not charged again', async () => {
+  const pay = (key) => payOrder(req({ headers: { ...auth, 'idempotency-key': key }, params: { id: 'ord_1003' }, body: { protection: true } }), ctx);
+  assert.equal((await pay('pay-ord_1003-a')).status, 200);
   const before = (await (await getRepository()).getOrder('ord_1003')).payments.length;
-  const again = await payOrder(req({
-    headers: { ...auth, 'idempotency-key': 'pay-ord_1003-a' }, params: { id: 'ord_1003' }, body: { protection: false },
-  }), ctx);
+  const again = await pay('pay-ord_1003-a');
   assert.equal(again.status, 200);
   assert.equal(again.jsonBody.replayed, true);
   assert.equal((await (await getRepository()).getOrder('ord_1003')).payments.length, before, 'no second payment');
   // A different key is a different attempt, and this order is already paid.
-  const other = await payOrder(req({
-    headers: { ...auth, 'idempotency-key': 'pay-ord_1003-b' }, params: { id: 'ord_1003' }, body: { protection: false },
-  }), ctx);
-  assert.equal(other.status, 409);
+  assert.equal((await pay('pay-ord_1003-b')).status, 409);
 });
 
 await check('an unprotected order has nothing to dispute, and says so', async () => {
-  const body = (await orderState(req({ headers: auth, params: { id: 'ord_1003' } }), ctx)).jsonBody;
+  const body = (await orderState(req({ headers: auth, params: { id: 'ord_1004' } }), ctx)).jsonBody;
   assert.equal(body.actions.includes('dispute'), false);
 
   const refused = await openDispute(req({
-    headers: auth, params: { id: 'ord_1003' },
+    headers: auth, params: { id: 'ord_1004' },
     body: { reasonCode: 'not_received', reason: 'Never turned up.' },
   }), ctx);
   assert.equal(refused.status, 409);
@@ -2738,7 +2893,194 @@ await check('an unprotected order has nothing to dispute, and says so', async ()
 });
 
 await check('paying twice is refused rather than charging twice', async () => {
-  assert.equal((await payOrder(req({ headers: auth, params: { id: 'ord_1005' }, body: {} }), ctx)).status, 409);
+  assert.equal((await payOrder(req({ headers: auth, params: { id: 'ord_1005' }, body: { protection: true } }), ctx)).status, 409);
+});
+
+await check('a customer\'s orders pack into one box and go out on one AWB, all or none', async () => {
+  const repository = await getRepository();
+  const base = await repository.getOrder('ord_2004');
+  const make = async (id, extra = {}) => repository.createOrder({
+    ...base, id, buyerId: 'usr_gadgetgrid', status: 'confirmed', paymentStatus: 'paid', checkpoints: {},
+    stageHistory: [...base.stageHistory], hold: { ...base.hold, state: 'none', autoReleaseAt: null },
+    protection: null, shipTo: null, parcelId: null, shipment: null, ...extra,
+  });
+  await make('ord_box_a');
+  await make('ord_box_b');
+  const ids = ['ord_box_a', 'ord_box_b'];
+  const batch = (body) => setCheckpoints(req({ headers: auth, body: { orderIds: ids, together: true, ...body } }), ctx);
+
+  // Dispatched never goes out without its tracking number.
+  const bare = await setCheckpoint(req({ headers: auth, params: { id: 'ord_box_a' }, body: { checkpoint: 'dispatched', on: true } }), ctx);
+  assert.equal(bare.status, 400);
+  assert.equal(bare.jsonBody.error, 'awb_required');
+  const noCourier = await setCheckpoint(req({ headers: auth, params: { id: 'ord_box_a' }, body: { checkpoint: 'dispatched', on: true, awb: 'X1' } }), ctx);
+  assert.equal(noCourier.jsonBody.error, 'courier_required');
+
+  // A box is one customer's.
+  await make('ord_box_x', { buyerId: 'usr_tokyoline' });
+  const mixed = await setCheckpoints(req({ headers: auth, body: { orderIds: ['ord_box_a', 'ord_box_x'], checkpoint: 'packed', on: true, together: true, pack: true } }), ctx);
+  assert.equal(mixed.status, 400);
+  assert.equal(mixed.jsonBody.error, 'one_customer');
+
+  // Pack all: one press, one box id on both.
+  const packed = await batch({ checkpoint: 'packed', on: true, pack: true });
+  assert.equal(packed.status, 200, JSON.stringify(packed.jsonBody));
+  assert.ok(packed.jsonBody.parcelId);
+  const [a, b] = await Promise.all(ids.map((id) => repository.getOrder(id)));
+  assert.equal(a.parcelId, packed.jsonBody.parcelId);
+  assert.equal(b.parcelId, packed.jsonBody.parcelId);
+  assert.ok(a.checkpoints.packed && b.checkpoints.packed);
+
+  // The box needs its AWB too.
+  assert.equal((await batch({ checkpoint: 'dispatched', on: true })).jsonBody.error, 'awb_required');
+  // And its courier.
+  assert.equal((await batch({ checkpoint: 'dispatched', on: true, awb: 'BOX-1' })).jsonBody.error, 'courier_required');
+
+  // All or none: one order the box cannot send puts the other back.
+  await repository.updateOrder({ ...(await repository.getOrder('ord_box_b')), paymentStatus: 'claimed' });
+  const refused = await batch({ checkpoint: 'dispatched', on: true, awb: 'BOX-1', courier: 'Delhivery' });
+  assert.equal(refused.status, 409);
+  assert.equal(refused.jsonBody.error, 'box_refused');
+  assert.equal((await repository.getOrder('ord_box_a')).checkpoints.dispatched ?? null, null, 'the other order was put back');
+  await repository.updateOrder({ ...(await repository.getOrder('ord_box_b')), paymentStatus: 'paid' });
+
+  // Dispatch box: both shipped, on the same AWB.
+  const sent = await batch({ checkpoint: 'dispatched', on: true, awb: 'BOX-1', courier: 'Delhivery' });
+  assert.equal(sent.status, 200, JSON.stringify(sent.jsonBody));
+  for (const id of ids) {
+    const order = await repository.getOrder(id);
+    assert.equal(order.status, 'shipped');
+    assert.equal(order.shipment.awb, 'BOX-1');
+  }
+
+  // The buyer's tracking names the box and what else is in it.
+  const view = await orderTracking(req({ headers: auth, params: { id: 'ord_box_a' } }), ctx);
+  assert.deepEqual(view.jsonBody.box.orders.map((order) => order.id).sort(), ids);
+
+  // Correcting the AWB on one order corrects the box.
+  await setCheckpoint(req({ headers: auth, params: { id: 'ord_box_a' }, body: { checkpoint: 'dispatched', on: true, awb: 'BOX-2', courier: 'Delhivery' } }), ctx);
+  assert.equal((await repository.getOrder('ord_box_b')).shipment.awb, 'BOX-2');
+
+  // One press is one action on every order in it: the same undo id on each, so it is taken back together.
+  const tagOf = (order, key) => [...order.stageHistory].reverse().find((event) => event.tick === key)?.undoId;
+  const [sa, sb] = await Promise.all(ids.map((id) => repository.getOrder(id)));
+  assert.ok(tagOf(sa, 'dispatched'));
+  assert.equal(tagOf(sa, 'dispatched'), tagOf(sb, 'dispatched'));
+
+  // Delivered together: one press for the box, both delivered - with its minutes to take it back in.
+  process.env.FIGMARK_UNDO_WINDOW_MS = String(3 * 60 * 1000);
+  let arrived;
+  try { arrived = await batch({ checkpoint: 'delivered', on: true }); } finally { process.env.FIGMARK_UNDO_WINDOW_MS = '0'; }
+  assert.equal(arrived.status, 200, JSON.stringify(arrived.jsonBody));
+  for (const id of ids) assert.equal((await repository.getOrder(id)).status, 'delivered');
+  // The box tells its buyer once, about both orders in it.
+  const told = (await repository.listNotifications('usr_gadgetgrid', 60)).filter((row) => row.kind === 'order_delivered');
+  assert.equal(told.length, 1, JSON.stringify(told.map((row) => row.title)));
+  assert.match(told[0].title, /2 orders .* were delivered/);
+  assert.equal(told[0].link, '/purchases');
+
+  // Taken back together, inside its minutes: both go back, as if never pressed.
+  const back = await batch({ checkpoint: 'delivered', on: false, undoOf: arrived.jsonBody.undo.id });
+  assert.equal(back.status, 200, JSON.stringify(back.jsonBody));
+  for (const id of ids) {
+    const order = await repository.getOrder(id);
+    assert.notEqual(order.status, 'delivered');
+    assert.equal(order.checkpoints.delivered ?? null, null);
+  }
+
+  // Dispatched taken back together after its minutes: both back, the box they were packed in kept.
+  const unsent = await batch({ checkpoint: 'dispatched', on: false });
+  assert.equal(unsent.status, 200, JSON.stringify(unsent.jsonBody));
+  for (const id of ids) {
+    const order = await repository.getOrder(id);
+    assert.equal(order.checkpoints.dispatched ?? null, null);
+    assert.equal(order.parcelId, packed.jsonBody.parcelId);
+  }
+});
+
+await check('a box delivered inside a lot asks its buyer about every order in it', async () => {
+  const repository = await getRepository();
+  const base = await repository.getOrder('ord_2004');
+  const lot = (await repository.listLots({ sellerId: base.sellerId })).find((entry) => entry.status !== 'cancelled');
+  assert.ok(lot, 'a lot to put them in');
+  const make = (id) => repository.createOrder({
+    ...base, id, buyerId: 'usr_tokyoline', lotId: lot.id, status: 'shipped', paymentStatus: 'paid',
+    checkpoints: { dispatched: new Date().toISOString() }, stageHistory: [...base.stageHistory],
+    hold: { ...base.hold, state: 'none', autoReleaseAt: null }, protection: null, shipTo: null,
+    parcelId: 'pcl_lotbox', shipment: { courier: 'Delhivery', awb: 'L-1' }, receivedAt: null, trustCountedAt: null,
+  });
+  await make('ord_lotbox_a');
+  await make('ord_lotbox_b');
+  const ids = ['ord_lotbox_a', 'ord_lotbox_b'];
+  process.env.FIGMARK_UNDO_WINDOW_MS = String(3 * 60 * 1000);
+  let arrived;
+  try {
+    arrived = await setCheckpoints(req({ headers: auth, body: { orderIds: ids, together: true, checkpoint: 'delivered', on: true } }), ctx);
+  } finally { process.env.FIGMARK_UNDO_WINDOW_MS = '0'; }
+  assert.equal(arrived.status, 200, JSON.stringify(arrived.jsonBody));
+  for (const id of ids) assert.equal((await repository.getOrder(id)).status, 'delivered');
+  const told = (await repository.listNotifications('usr_tokyoline', 60)).filter((row) => row.kind === 'order_delivered');
+  assert.equal(told.length, 1, JSON.stringify(told.map((row) => row.title)));
+  assert.match(told[0].title, /2 orders .* were delivered/);
+
+  // A failed write is tried again rather than dropped: the buyer is still told.
+  const save = repository.saveNotification.bind(repository);
+  let failures = 1;
+  repository.saveNotification = async (row) => { if (failures-- > 0) throw Object.assign(new Error('busy'), { code: 429 }); return save(row); };
+  try {
+    await make('ord_lotbox_c');
+    const one = await setCheckpoint(req({ headers: auth, params: { id: 'ord_lotbox_c' }, body: { checkpoint: 'delivered', on: true } }), ctx);
+    assert.equal(one.status, 200, JSON.stringify(one.jsonBody));
+  } finally { repository.saveNotification = save; }
+  const after = (await repository.listNotifications('usr_tokyoline', 60)).filter((row) => row.kind === 'order_delivered');
+  assert.ok(after.some((row) => row.link === '/order/ord_lotbox_c'), 'told after a refused write');
+});
+
+await check('"Not received yet" tells the shop how long it has been and keeps the order open five more days', async () => {
+  const repository = await getRepository();
+  const base = await repository.getOrder('ord_2004');
+  const me = session.jsonBody.user.id;
+  const sentAt = new Date(Date.now() - 4 * 86_400_000).toISOString();
+  const deliveredAt = new Date(Date.now() - 86_400_000).toISOString();
+  await repository.createOrder({
+    ...base, id: 'ord_nr_1', buyerId: me, sellerId: 'usr_gadgetgrid', status: 'delivered', paymentStatus: 'paid',
+    checkpoints: { dispatched: sentAt, delivered: deliveredAt }, completedAt: deliveredAt, receivedAt: null, trustCountedAt: null,
+    stageHistory: [...base.stageHistory], hold: { ...base.hold, state: 'none', autoReleaseAt: null, disputeId: null },
+    protection: null, notReceived: [], closeExtraDays: 0, closeRemindedAt: null, shipment: { courier: 'Delhivery', awb: 'NR-1', at: sentAt },
+  });
+  const state = async () => (await orderState(req({ headers: auth, params: { id: 'ord_nr_1' } }), ctx)).jsonBody;
+  const before = await state();
+  assert.ok(before.actions.includes('not_received'));
+  assert.ok(before.closesAt, 'a delivered order waiting on the buyer counts down');
+
+  const said = await notReceived(req({ headers: auth, params: { id: 'ord_nr_1' } }), ctx);
+  assert.equal(said.status, 200, JSON.stringify(said.jsonBody));
+  assert.equal(Date.parse(said.jsonBody.closesAt) - Date.parse(before.closesAt), 5 * 86_400_000, 'five more days');
+  const saved = await repository.getOrder('ord_nr_1');
+  assert.equal(saved.notReceived.length, 1);
+  assert.equal(saved.notReceived[0].daysSinceDispatch, 4);
+
+  // The shop hears it, with the days since dispatch.
+  const told = (await noticesFor('usr_gadgetgrid')).find((notice) => notice.kind === 'order_not_received');
+  assert.ok(told, 'the seller is told');
+  assert.match(told.body, /4 days since dispatch/);
+
+  // Twice, then a dispute is the way on.
+  assert.equal((await notReceived(req({ headers: auth, params: { id: 'ord_nr_1' } }), ctx)).status, 200);
+  const third = await notReceived(req({ headers: auth, params: { id: 'ord_nr_1' } }), ctx);
+  assert.equal(third.status, 409);
+  assert.match(third.jsonBody.message, /raise a dispute/i);
+
+  const { sendClosingReminders } = await import(new URL('../delivery.js', fns));
+  // The buyer's daily word that it closes soon: once, then not again the same day.
+  assert.ok(await sendClosingReminders(repository) >= 1);
+  const reminder = (await noticesFor(me)).find((notice) => notice.kind === 'order_closing');
+  assert.ok(reminder, 'the buyer is reminded');
+  assert.match(reminder.title, /closes in \d+ days?/);
+  const again = await sendClosingReminders(repository);
+  assert.equal((await repository.getOrder('ord_nr_1')).closeRemindedAt !== null, true);
+  assert.equal((await noticesFor(me)).filter((notice) => notice.kind === 'order_closing' && notice.link === '/order/ord_nr_1').length, 1, 'one row per order');
+  assert.ok(again >= 0);
 });
 
 await check('the seller ticking dispatched is what starts the clock', async () => {
@@ -2749,7 +3091,7 @@ await check('the seller ticking dispatched is what starts the clock', async () =
   assert.equal(before.order.hold.autoReleaseAt, null);
 
   const ticked = await setCheckpoint(req({
-    headers: auth, params: { id: 'ord_2004' }, body: { checkpoint: 'dispatched', on: true },
+    headers: auth, params: { id: 'ord_2004' }, body: { checkpoint: 'dispatched', on: true, awb: 'AWB-TEST', courier: 'TestCourier' },
   }), ctx);
   assert.equal(ticked.status, 200);
 
@@ -2783,9 +3125,10 @@ await check('a stranger cannot see or touch an order', async () => {
 console.log('\nbuying directly from the seller');
 
 await check('the checkout carries the seller\'s details, so there is somewhere to send it', async () => {
+  // A placed order: nothing to set aside, so the details come with it.
   const body = (await checkout(req({ headers: auth, params: { id: 'ord_1005' } }), ctx)).jsonBody;
-  assert.ok(body.sellerPayment, 'the seller can be paid directly');
-  assert.ok(body.sellerPayment.upiId, 'and the UPI id is what a buyer needs');
+  assert.equal(body.directReady, true, 'the seller can be paid directly');
+  assert.ok(body.sellerPayment?.upiId, 'and the UPI id is what a buyer needs');
 });
 
 /* A whole direct sale, end to end, on an order of its own. */
@@ -2803,12 +3146,12 @@ const directOrder = (await createOrder(req({
   headers: directAuth, body: { listingId: directListing.jsonBody.listing.id, quantity: 1 },
 }), ctx)).jsonBody.order;
 
-await check('a claim needs proof, not just a button press', async () => {
-  const empty = await claimPayment(req({
-    headers: directAuth, params: { id: directOrder.id }, body: {},
-  }), ctx);
-  assert.equal(empty.status, 400);
-  assert.equal(empty.jsonBody.error, 'no_proof');
+await check('a claim needs a screenshot, not just a button press or a typed reference', async () => {
+  for (const body of [{}, { reference: 'UTR-TYPED-ONLY' }]) {
+    const bare = await claimPaymentRaw(req({ headers: directAuth, params: { id: directOrder.id }, body }), ctx);
+    assert.equal(bare.status, 400);
+    assert.equal(bare.jsonBody.error, 'no_screenshot');
+  }
 });
 
 await check('a screenshot that is not an image is refused', async () => {
@@ -2826,7 +3169,7 @@ await check('an oversized screenshot is refused with its actual size', async () 
     body: { screenshot: `data:image/jpeg;base64,${'A'.repeat(500_000)}` },
   }), ctx);
   assert.equal(huge.status, 413);
-  assert.match(huge.jsonBody.message, /KB and the limit is/);
+  assert.match(huge.jsonBody.message, /KB even compressed, and the limit is/);
 });
 
 await check('only the buyer can say they have paid', async () => {
@@ -2848,6 +3191,15 @@ await check('claiming puts it in front of the seller, and is not the same as pai
   assert.equal(claimed.jsonBody.awaiting, 'seller');
   assert.equal(claimed.jsonBody.order.paymentClaim.reference, 'UTR12345');
   assert.equal(claimed.jsonBody.order.paymentClaim.decision, null);
+});
+
+await check('an unchecked "I paid" holds the item but is not counted sold', async () => {
+  const listing = await (await getRepository()).getListing(directListing.jsonBody.listing.id);
+  assert.equal(listing.quantityAvailable, 0, 'held for the buyer');
+  assert.equal(listing.soldCount ?? 0, 0, 'not "1 sold" until the shop confirms');
+  const view = (await listingDetail(req({ params: { id: listing.id } }), ctx)).jsonBody;
+  assert.equal(view.paymentCheck, true, 'shown as reserved');
+  assert.equal(view.listing.soldCount ?? 0, 0);
 });
 
 await check('the buyer has nothing left to do; the seller has the only button', async () => {
@@ -2956,10 +3308,12 @@ await check('a denial puts it back to unpaid and keeps the evidence', async () =
   const denied = await settleClaim(req({
     headers: auth,
     params: { id: directOrder.id },
-    body: { accept: false, reason: 'Nothing has landed in the account yet.' },
+    // The seller chose to wait for it, rather than put the item back on sale.
+    body: { accept: false, reason: 'Nothing has landed in the account yet.', keepWaiting: true },
   }), ctx);
   assert.equal(denied.status, 200);
   assert.equal(denied.jsonBody.order.paymentStatus, 'unpaid');
+  assert.equal(denied.jsonBody.order.status, 'pending_payment');
   // A denied claim is the start of an argument, so the buyer's proof survives it.
   assert.equal(denied.jsonBody.order.paymentClaim.decision, 'denied');
   assert.equal(denied.jsonBody.order.paymentClaim.reference, 'UTR12345');
@@ -2999,6 +3353,94 @@ await check('a direct sale has nothing to dispute, which is what it cost', async
   assert.equal(state.actions.includes('dispute'), false);
 });
 
+console.log('\nan "I paid" that never arrives cannot hold an item for ever');
+
+/** A one-off item of the demo shop's, ordered and claimed by the direct buyer. */
+async function claimedOneOff(title) {
+  const listing = (await createListing(req({ headers: auth, body: { title, priceMinor: 9_000, sourcing: 'in_hand', category: 'Books & manga' } }), ctx)).jsonBody.listing;
+  const order = (await createOrder(req({ headers: directAuth, body: { listingId: listing.id, quantity: 1 } }), ctx)).jsonBody.order;
+  const claimed = await claimPayment(req({
+    headers: directAuth, params: { id: order.id }, body: { reference: 'UTR-NOPE', screenshot: 'data:image/jpeg;base64,QUJD' },
+  }), ctx);
+  assert.equal(claimed.status, 200);
+  return { listing, order };
+}
+
+await check('denied, the order closes and the item is back on sale by default', async () => {
+  const { listing, order } = await claimedOneOff('Back on sale after a fake claim');
+  const denied = await settleClaim(req({
+    headers: auth, params: { id: order.id }, body: { accept: false, reason: 'Nothing arrived at all.' },
+  }), ctx);
+  assert.equal(denied.status, 200);
+  assert.equal(denied.jsonBody.released, true);
+  assert.equal(denied.jsonBody.order.status, 'rejected');
+  const back = (await getRepository()).getListing(listing.id);
+  assert.equal((await back).status, 'active');
+  // And the buyer cannot claim on it again.
+  const again = await claimPayment(req({
+    headers: directAuth, params: { id: order.id }, body: { reference: 'UTR-AGAIN', screenshot: 'data:image/jpeg;base64,QUJD' },
+  }), ctx);
+  assert.notEqual(again.status, 200);
+});
+
+await check('a seller who waited can still put it back on sale', async () => {
+  const { order } = await claimedOneOff('Waited, then gave up');
+  await settleClaim(req({
+    headers: auth, params: { id: order.id }, body: { accept: false, reason: 'Not yet.', keepWaiting: true },
+  }), ctx);
+  const sellers = (await orderState(req({ headers: auth, params: { id: order.id } }), ctx)).jsonBody;
+  assert.ok(sellers.actions.includes('reject'), 'the seller can release it');
+});
+
+await check('the seller may give second chances, but the third payment that never arrives releases it', async () => {
+  const { listing, order } = await claimedOneOff('Three fake claims');
+  for (const round of [1, 2]) {
+    const waited = await settleClaim(req({
+      headers: auth, params: { id: order.id }, body: { accept: false, reason: 'Not yet.', keepWaiting: true },
+    }), ctx);
+    assert.equal(waited.jsonBody.order.status, 'pending_payment', `chance ${round} kept`);
+    const claimed = await claimPayment(req({
+      headers: directAuth, params: { id: order.id }, body: { reference: `UTR-${round}`, screenshot: 'data:image/jpeg;base64,QUJD' },
+    }), ctx);
+    assert.equal(claimed.status, 200);
+  }
+  const third = await settleClaim(req({
+    headers: auth, params: { id: order.id }, body: { accept: false, reason: 'Still nothing.', keepWaiting: true },
+  }), ctx);
+  assert.equal(third.jsonBody.order.status, 'rejected');
+  assert.equal((await (await getRepository()).getListing(listing.id)).status, 'active');
+});
+
+console.log('\na shop keeping somebody out');
+
+await check('a shop can ban a buyer from buying only, and they cannot order', async () => {
+  const buyerId = directOrder.buyerId;
+  const set = await shopBans(req({ method: 'POST', headers: auth, body: { userId: buyerId, scopes: ['buy'] } }), ctx);
+  assert.equal(set.status, 200);
+  const listing = (await createListing(req({ headers: auth, body: { title: 'Not for them', priceMinor: 5_000, sourcing: 'in_hand', category: 'Books & manga' } }), ctx)).jsonBody.listing;
+  const refused = await openCheckout(req({ headers: directAuth, body: { listingId: listing.id, quantity: 1 } }), ctx);
+  assert.equal(refused.status, 403);
+  assert.equal(refused.jsonBody.error, 'banned');
+  const page = (await listingDetail(req({ headers: directAuth, params: { id: listing.id } }), ctx)).jsonBody;
+  assert.deepEqual(page.restricted, ['buy']);
+  // Commenting is still open to them: the ban was partial.
+  const comment = await addComment(req({ headers: directAuth, params: { id: listing.id }, body: { body: 'Is this boxed?' } }), ctx);
+  assert.equal(comment.status, 201);
+});
+
+await check('a full ban stops comments too, and lifting it lets them back', async () => {
+  const buyerId = directOrder.buyerId;
+  await shopBans(req({ method: 'POST', headers: auth, body: { userId: buyerId, scopes: ['buy', 'message', 'comment'] } }), ctx);
+  const listing = (await createListing(req({ headers: auth, body: { title: 'Still not for them', priceMinor: 5_000, sourcing: 'in_hand', category: 'Books & manga' } }), ctx)).jsonBody.listing;
+  const comment = await addComment(req({ headers: directAuth, params: { id: listing.id }, body: { body: 'Hello?' } }), ctx);
+  assert.equal(comment.status, 403);
+  const list = (await shopBans(req({ method: 'GET', headers: auth }), ctx)).jsonBody;
+  assert.equal(list.bans.find((row) => row.userId === buyerId).scopes.length, 3);
+  await shopBans(req({ method: 'POST', headers: auth, body: { userId: buyerId, scopes: [] } }), ctx);
+  const ok = await openCheckout(req({ headers: directAuth, body: { listingId: listing.id, quantity: 1 } }), ctx);
+  assert.equal(ok.status, 201);
+});
+
 console.log('\ndisputes, from both sides');
 
 await check('a seller can raise one too, with reasons only a seller has', async () => {
@@ -3019,6 +3461,17 @@ await check('a seller can raise one too, with reasons only a seller has', async 
   const after = (await orderState(req({ headers: auth, params: { id: 'ord_2004' } }), ctx)).jsonBody;
   assert.equal(after.order.hold.state, 'disputed');
   assert.equal(after.order.hold.autoReleaseAt, null);
+});
+
+await check('a buyer cannot dispute in the days the seller has to act after paying', async () => {
+  // ord_1005 was paid for with protection a moment ago: too soon to dispute.
+  const early = await openDisputeNow(req({
+    headers: auth, params: { id: 'ord_1005' },
+    body: { reasonCode: 'damaged', reason: 'Too soon to say this.' },
+  }), ctx);
+  assert.equal(early.status, 409);
+  const flagged = await flagDisputeNow(req({ headers: auth, params: { id: 'ord_1005' }, body: { reason: 'Too soon to say this.' } }), ctx);
+  assert.equal(flagged.status, 409);
 });
 
 await check('neither side can give the other side\'s reasons', async () => {
@@ -3130,10 +3583,18 @@ console.log('\ntwo-sided reviews');
 
 await check('a review needs a completed order, not an opinion', async () => {
   const early = await reviewOrder(req({
-    headers: auth, params: { id: 'ord_1001' }, body: { rating: 1, body: 'Slow.' },
+    headers: auth, params: { id: 'ord_1001' }, body: { rating: 1, body: 'Slow to ship and no updates for weeks.' },
   }), ctx);
   assert.equal(early.status, 409);
   assert.equal(early.jsonBody.error, 'not_reviewable');
+});
+
+await check('a review needs real words, not stars alone or keyboard noise', async () => {
+  for (const words of ['', '   ', 'asdf asdf asdf jkl', 'good good good good good', '!!!!!!!!!!!!!!!!!!!!!!!!', 'aaaaaaaaaa']) {
+    const sent = await reviewOrder(req({ headers: auth, params: { id: 'ord_1004' }, body: { rating: 5, body: words } }), ctx);
+    assert.equal(sent.status, 400, JSON.stringify(words));
+    assert.equal(sent.jsonBody.error, 'invalid_review');
+  }
 });
 
 await check('a rating outside one to five is refused', async () => {
@@ -3168,7 +3629,7 @@ await check('a review is public the moment it is written', async () => {
 
 await check('reviewing twice is refused', async () => {
   const again = await reviewOrder(req({
-    headers: auth, params: { id: 'ord_1004' }, body: { rating: 1, body: 'Changed my mind.' },
+    headers: auth, params: { id: 'ord_1004' }, body: { rating: 1, body: 'Changed my mind about the packing here.' },
   }), ctx);
   assert.equal(again.status, 409);
 });
@@ -3192,13 +3653,13 @@ await check('a review carries up to six of our own uploaded photos, and they sho
   const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=';
   const mine = (await upload(req({ headers: auth, body: { dataUrl: pixel } }), ctx)).jsonBody;
   const put = (photoUrls) => reviewOrder(req({ method: 'PUT',
-    headers: auth, params: { id: 'ord_1004' }, body: { rating: 5, body: 'With photos.', photoUrls },
+    headers: auth, params: { id: 'ord_1004' }, body: { rating: 5, body: 'Arrived safely, here are the photos.', photoUrls },
   }), ctx);
   assert.equal((await put(Array(7).fill(mine.url))).status, 400, 'seven is one too many');
   assert.equal((await put(['https://tracker.example/pixel.gif'])).status, 400, 'only photos uploaded here');
   assert.equal((await put([mine.url, mine.url])).status, 200);
   // Left out on the next edit, the photos stay.
-  await reviewOrder(req({ method: 'PUT', headers: auth, params: { id: 'ord_1004' }, body: { rating: 5, body: 'Still with photos.' } }), ctx);
+  await reviewOrder(req({ method: 'PUT', headers: auth, params: { id: 'ord_1004' }, body: { rating: 5, body: 'Still happy with it, photos kept.' } }), ctx);
   const state = (await orderState(req({ headers: auth, params: { id: 'ord_1004' } }), ctx)).jsonBody;
   assert.deepEqual(state.myReview.photoUrls, [mine.url, mine.url]);
   const about = (await reviewsAbout(req({ params: { id: state.myReview.subjectId } }), ctx)).jsonBody;
@@ -3293,6 +3754,34 @@ await check('the manager reads the same thread the two parties do', async () => 
   assert.equal(said.jsonBody.dispute.messages.at(-1).authorRole, 'manager');
 });
 
+await check('the manager can put a settlement to both parties, and it settles only once both take it', async () => {
+  const id = heldDispute.jsonBody.dispute.id;
+  const record = await repository_dispute(id);
+  const offered = await offerDispute(req({
+    headers: manager, params: { id }, body: { refundMinor: 100, terms: 'Half back for the bases, keep the statues.' },
+  }), ctx);
+  assert.equal(offered.status, 200, JSON.stringify(offered.jsonBody));
+  const offerId = offered.jsonBody.dispute.offer.id;
+  // The other two hear about it.
+  const told = await noticesFor(record.againstUserId);
+  assert.ok(told.some((row) => /proposed a settlement/.test(row.title) && row.link === `/dispute/${id}`), 'the seller is told');
+  // The manager cannot take their own proposal.
+  const managerView = (await readDispute(req({ headers: manager, params: { id } }), ctx)).jsonBody;
+  assert.equal(managerView.actions.includes('accept_settlement'), false);
+  // One party taking it does not settle it.
+  const first = await acceptDispute(req({ headers: auth, params: { id }, body: { offerId } }), ctx);
+  assert.equal(first.status, 200, JSON.stringify(first.jsonBody));
+  assert.notEqual(first.jsonBody.dispute.status, 'resolved');
+  assert.deepEqual(first.jsonBody.dispute.offer.acceptedBy, [record.raisedBy]);
+  const again = (await readDispute(req({ headers: auth, params: { id } }), ctx)).jsonBody;
+  assert.equal(again.actions.includes('accept_settlement'), false, 'nothing more for them to take');
+  // Put back as it was: the checks below are about deciding.
+  const back = await repository_dispute(id);
+  back.offer = null;
+  back.messages = record.messages;
+  await (await getRepository()).updateDispute(back);
+});
+
 await check('the manager may not rule before the other side has answered or had their days', async () => {
   const id = heldDispute.jsonBody.dispute.id;
   const early = await decideDispute(req({
@@ -3339,6 +3828,28 @@ await check('a decision cannot be withdrawn from, and only the losing side can e
   assert.equal(read.escalation.feeMinor, 19_900, 'the first escalation fee, set centrally');
 });
 
+await check('the manager who decided can close the order, and nobody else can', async () => {
+  const id = heldDispute.jsonBody.dispute.id;
+  const orderId = heldDispute.jsonBody.dispute.orderId;
+  const party = await closeOrderDispute(req({ headers: auth, params: { id } }), ctx);
+  assert.equal(party.status, 409, 'a party cannot close it');
+  const read = (await readDispute(req({ headers: manager, params: { id } }), ctx)).jsonBody;
+  assert.ok(read.actions.includes('close_order'), 'offered to the manager once they decided');
+  const closed = await closeOrderDispute(req({ headers: manager, params: { id } }), ctx);
+  assert.equal(closed.status, 200, JSON.stringify(closed.jsonBody));
+  assert.equal(closed.jsonBody.order.managerClosure.disputeId, id);
+  assert.equal(closed.jsonBody.order.hold.state, 'disputed', 'closing moves no money');
+  assert.equal(closed.jsonBody.order.status, 'delivered', 'a closed order is a completed one');
+  assert.ok(closed.jsonBody.order.completedAt);
+  assert.ok(closed.jsonBody.order.managerClosure.before, 'where it stood is kept for an escalation');
+  assert.ok(closed.jsonBody.order.stageHistory.some((event) => /closed the order/.test(event.note ?? '')), 'the tracking says so');
+  const chat = await replyDispute(req({ headers: auth, params: { id }, body: { body: 'But wait.' } }), ctx);
+  assert.equal(chat.status, 409, 'the chat closed with the decision');
+  const state = (await orderState(req({ headers: auth, params: { id: orderId } }), ctx)).jsonBody;
+  assert.deepEqual(state.actions, [], 'nothing left to do on a closed order');
+  assert.equal((await closeOrderDispute(req({ headers: manager, params: { id } }), ctx)).status, 409, 'closed once');
+});
+
 // A manager who is neither party nor Meera, for the system to assign.
 await adminManager(req({ headers: auth, params: { id: helperId }, body: { enabled: true } }), ctx);
 
@@ -3356,6 +3867,10 @@ await check('escalating is paid, and the system assigns a manager who has not he
   assert.equal(round.payment.amountMinor, 19_900);
   assert.equal(round.payment.commissionMinor + round.payment.managerShareMinor, 19_900);
   assert.equal(up.jsonBody.dispute.status, 'in_discussion');
+  const order = (await orderState(req({ headers: auth, params: { id: up.jsonBody.dispute.orderId } }), ctx)).jsonBody.order;
+  assert.equal(order.managerClosure ?? null, null, 'escalating reopens the order the last decision closed');
+  assert.notEqual(order.status, 'delivered', 'back where it stood before it was closed');
+  assert.equal((await replyDispute(req({ headers: auth, params: { id }, body: { body: 'Round two.' } }), ctx)).status, 200, 'the chat opens again');
 });
 
 await check('two decisions that disagree leave one more round to the other side', async () => {
@@ -3549,7 +4064,7 @@ await check('a rating with nothing said is refused', async () => {
 await check('a page review takes at most six photos, all uploaded here', async () => {
   for (const photoUrls of [Array(7).fill('/api/photos/a.jpg'), ['https://tracker.example/pixel.gif'], 'not a list']) {
     const bad = await writePageReview(req({
-      headers: visitorAuth, params: { id: 'usr_kaiju' }, body: { rating: 5, body: 'Nice shop', photoUrls },
+      headers: visitorAuth, params: { id: 'usr_kaiju' }, body: { rating: 5, body: 'Nice shop with quick and friendly replies', photoUrls },
     }), ctx);
     assert.equal(bad.status, 400, JSON.stringify(photoUrls));
   }
@@ -3557,7 +4072,7 @@ await check('a page review takes at most six photos, all uploaded here', async (
 
 await check('nobody reviews their own page', async () => {
   const self = await writePageReview(req({
-    headers: auth, params: { id: 'usr_demo' }, body: { rating: 5, body: 'I am wonderful' },
+    headers: auth, params: { id: 'usr_demo' }, body: { rating: 5, body: 'I am wonderful and always ship on time' },
   }), ctx);
   assert.equal(self.status, 400);
   assert.equal(self.jsonBody.error, 'self_review');
@@ -3574,7 +4089,7 @@ await check('anybody can leave one without having bought anything', async () => 
 
 await check('writing again replaces it rather than stacking another on', async () => {
   const again = await writePageReview(req({
-    headers: visitorAuth, params: { id: 'usr_kaiju' }, body: { rating: 5, body: 'Better than I said.' },
+    headers: visitorAuth, params: { id: 'usr_kaiju' }, body: { rating: 5, body: 'Better than I said, really careful packing.' },
   }), ctx);
   assert.equal(again.status, 200);
 
@@ -3981,12 +4496,15 @@ await check('a claimed payment tells the seller, and nobody else', async () => {
   // And the answer comes back the other way.
   await settleClaim(req({
     headers: auth, params: { id: order.id },
-    body: { accept: false, reason: 'Nothing against that reference yet.' },
+    body: { accept: false, reason: 'Nothing against that reference yet.', keepWaiting: true },
   }), ctx);
   const answered = (await notifications(req({ headers: theirs }), ctx)).jsonBody;
-  assert.equal(answered.notifications[0].kind, 'payment_settled');
+  const settled = answered.notifications.find((entry) => entry.kind === 'payment_settled');
+  assert.ok(settled);
   // A denial is the one they have to act on, so it carries the reason.
-  assert.match(answered.notifications[0].body, /Nothing against that reference/);
+  assert.match(settled.body, /Nothing against that reference/);
+  // And it is a warning sign: they are warned, with how many before the team reviews.
+  assert.match(answered.notifications.find((entry) => entry.kind === 'behaviour_warning').title, /\(1 of 5\)/);
 });
 
 await check('a lot moving tells everybody who bought into it', async () => {
@@ -4002,25 +4520,21 @@ await check('a lot moving tells everybody who bought into it', async () => {
   const buyerIds = [...new Set(inLot.map((order) => order.buyerId))];
   assert.ok(buyerIds.length > 0, 'somebody bought into this lot');
 
+  // Counted with what folded in: a lot's news joins the buyer's unread row for
+  // that lot (their own steps there included), rather than adding a row.
+  const told = (rows) => rows.reduce((sum, row) => sum + (row.count ?? 1), 0);
   const before = await Promise.all(
-    buyerIds.map(async (id) => (await noticesFor(id)).length),
+    buyerIds.map(async (id) => told(await noticesFor(id))),
   );
 
   // Whatever comes next from where the lot actually is: earlier tests move
   // it, and a hard-coded stage fails for a reason that has nothing to do with
   // whether anybody was told.
-  const lot = await (await getRepository()).getLot('usr_demo', 'lot_my_batch');
-  const stages = LOT_STAGES;
-  const next = stages[stages.indexOf(lot.stage) + 1];
-  assert.ok(next, 'the lot has somewhere left to go');
-
-  const moved = await advanceStage(req({
-    headers: auth, params: { id: 'lot_my_batch' }, body: { stage: next },
-  }), ctx);
+  const moved = await stepLot(req({ headers: auth, params: { id: 'lot_my_batch' }, body: {} }), ctx);
   assert.equal(moved.status, 200, JSON.stringify(moved.jsonBody));
 
   const after = await Promise.all(
-    buyerIds.map(async (id) => (await noticesFor(id)).length),
+    buyerIds.map(async (id) => told(await noticesFor(id))),
   );
   for (const [index, id] of buyerIds.entries()) {
     assert.ok(after[index] > before[index], `${id} was told`);
@@ -4324,7 +4838,7 @@ await check('deleting an account takes what it made and frees its identifiers', 
   }), ctx);
   const theirs = { authorization: `Bearer ${made.jsonBody.token}` };
   await saveStorefront(req({
-    headers: theirs, body: { storefrontName: 'Passing Shop', username: 'passing_shop' },
+    headers: theirs, body: { storefrontName: 'Passing Shop', username: 'passing_shop', payment: { upiId: 'passing@upi' } },
   }), ctx);
   await createListing(req({ headers: theirs, body: { title: 'A thing', priceMinor: 1_000 } }), ctx);
 
@@ -4353,16 +4867,18 @@ console.log('\nfilling a pre-order together');
  * fixtures: these checks are about numbers moving, and a fixture another check
  * has already bought into has numbers that moved for reasons of its own.
  */
-const openCampaign = async (threshold, title = 'Group-buy fixture', rules = {}) => {
+const openCampaign = async (threshold, title = 'Group-buy fixture', rules = {}, category = 'Figures') => {
   const made = await createListing(req({
     headers: auth,
     body: {
       title,
       priceMinor: 120_000,
-      category: 'Figures',
+      category,
       preOrder: {
         fillThreshold: threshold,
         cutoffAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+        // These checks were written when a short campaign closed by default.
+        whenShort: 'cancel',
         ...rules,
       },
       quantityAvailable: 50,
@@ -4378,7 +4894,7 @@ const newBuyer = async (name) => {
   const made = await signup(req({
     body: { acceptTerms: true,
       displayName: name,
-      email: `pledger${buyerSeq}@figmark.example`,
+      email: `preorder${buyerSeq}@figmark.example`,
       phone: `+91900007${String(1000 + buyerSeq).slice(-4)}`,
       password: 'longenough1',
     },
@@ -4390,67 +4906,191 @@ const newBuyer = async (name) => {
   };
 };
 
-await check('pledging joins the number without paying anything', async () => {
-  const id = await openCampaign(10);
-  const buyer = await newBuyer('Pledger One');
+// Ordering a place, without paying: placed, but not booked yet.
+const orderUnpaid = async (buyer, id, quantity = 1) => {
+  const made = await createOrder(req({ headers: buyer.headers, body: { listingId: id, quantity } }), ctx);
+  assert.equal(made.status, 201, JSON.stringify(made.jsonBody));
+  return made.jsonBody.order;
+};
+// The buyer says they paid; the seller (the demo shop, which runs these campaigns) confirms it arrived.
+const payFor = async (buyer, orderId) => {
+  const claimed = await claimPayment(req({ headers: buyer.headers, params: { id: orderId }, body: { reference: `UTR-${orderId}`, plan: 'full' } }), ctx);
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.jsonBody));
+  const settled = await settleClaim(req({ headers: auth, params: { id: orderId }, body: { accept: true } }), ctx);
+  assert.equal(settled.status, 200, JSON.stringify(settled.jsonBody));
+  return settled.jsonBody.order;
+};
+// Booking a place is buying it and paying for it: a place counts once the money arrives.
+const book = async (buyer, id, quantity = 1) => payFor(buyer, (await orderUnpaid(buyer, id, quantity)).id);
 
-  const joined = await pledge(req({ headers: buyer.headers, params: { id }, body: { units: 2 } }), ctx);
-  assert.equal(joined.status, 200);
-
-  const view = joined.jsonBody.preOrder;
-  assert.equal(view.pledgedCount, 2);
-  // The half that is money has not moved, which is the whole point of it.
-  assert.equal(view.filledCount, 0);
-  assert.equal(view.committed, 2);
-  assert.equal(view.toGo, 8);
-  assert.equal(view.state, 'open');
-  assert.deepEqual(joined.jsonBody.mine, { pledged: true, booked: 0, units: 2, listed: false, waitlisted: null, dueAt: null });
+await check('a reward for filling reaches the orders placed before it filled', async () => {
+  const made = await createListing(req({
+    headers: auth,
+    body: {
+      title: 'Fill reward fixture', priceMinor: 480_000, category: 'Figures', quantityAvailable: 50,
+      preOrder: { fillThreshold: 2, cutoffAt: new Date(Date.now() + 7 * 86_400_000).toISOString(), whenShort: 'cancel' },
+      offers: [{ id: 'off_fill', kind: 'group_fill', discount: { type: 'fixed', value: 5_000 } }],
+    },
+  }), ctx);
+  assert.equal(made.status, 201, JSON.stringify(made.jsonBody));
+  const id = made.jsonBody.listing.id;
+  const repository = await (await import(new URL('../api/dist/api/src/data/index.js', import.meta.url))).getRepository();
+  const early = await newBuyer('Early Filler');
+  const earlyOrder = await orderUnpaid(early, id);
+  await payFor(early, earlyOrder.id);
+  assert.equal((await repository.getOrder(earlyOrder.id)).offerDiscountMinor ?? 0, 0, 'nothing off before it fills');
+  await book(await newBuyer('Late Filler'), id);
+  assert.ok((await repository.getListing(id)).preOrder.filledAt, 'it filled');
+  assert.equal((await repository.getOrder(earlyOrder.id)).offerDiscountMinor, 5_000, 'the early order gets the reward once it fills');
 });
 
-await check('a second tap is leaving, and the number goes back down', async () => {
+await check('booking a place moves the number, and there is no free pledge any more', async () => {
   const id = await openCampaign(10);
-  const buyer = await newBuyer('Pledger Two');
+  const buyer = await newBuyer('Booker One');
+  await book(buyer, id, 2);
 
-  await pledge(req({ headers: buyer.headers, params: { id } }), ctx);
-  const left = await pledge(req({ headers: buyer.headers, params: { id } }), ctx);
-  assert.equal(left.jsonBody.preOrder.pledgedCount, 0);
-  assert.equal(left.jsonBody.mine, null);
+  const roster = (await readPreOrder(req({ headers: buyer.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(roster.preOrder.filledCount, 2);
+  assert.equal('pledgedCount' in roster.preOrder, false, 'pledges are gone');
+  assert.equal(roster.preOrder.committed, 2);
+  assert.equal(roster.preOrder.toGo, 8);
+  assert.equal(roster.preOrder.state, 'open');
+  assert.deepEqual(roster.mine, { booked: 2, units: 2, awaitingPayment: 0, accepted: false, acceptedUnits: 0, waitlisted: null, dueAt: null,
+    requestedUnits: 0, waitingUnits: 0, unitsWas: null, payFrom: null });
+
+  // While places are left there is nothing to wait for: the waitlist is shut.
+  const early = await toggleWaitlist(req({ headers: (await newBuyer('Too Early')).headers, params: { id } }), ctx);
+  assert.equal(early.status, 409);
+  assert.equal(early.jsonBody.error, 'preorder_open');
 });
 
-await check('nobody pledges their own campaign, and nothing else is one', async () => {
+await check('nobody waits on their own campaign, and nothing else has a waitlist', async () => {
   const id = await openCampaign(10);
-  const own = await pledge(req({ headers: auth, params: { id } }), ctx);
+  const own = await toggleWaitlist(req({ headers: auth, params: { id } }), ctx);
   assert.equal(own.status, 400);
   assert.equal(own.jsonBody.error, 'own_listing');
 
-  // An ordinary listing has no meter to join.
+  // An ordinary listing has no waitlist to join.
   const plain = await createListing(req({ headers: auth, body: { title: 'Just a thing', priceMinor: 900 } }), ctx);
-  const buyer = await newBuyer('Pledger Three');
-  const refused = await pledge(req({
-    headers: buyer.headers, params: { id: plain.jsonBody.listing.id },
+  const refused = await toggleWaitlist(req({
+    headers: (await newBuyer('Plain Waiter')).headers, params: { id: plain.jsonBody.listing.id },
   }), ctx);
   assert.equal(refused.status, 409);
   assert.equal(refused.jsonBody.error, 'not_a_preorder');
 });
 
-await check('being named is opt in, and being counted is not optional', async () => {
+await check('nobody who booked is named - to strangers, to each other, or on the seller\'s page', async () => {
   const id = await openCampaign(10);
-  const shy = await newBuyer('Shy Pledger');
-  const loud = await newBuyer('Loud Pledger');
+  const one = await newBuyer('Roster One');
+  const two = await newBuyer('Roster Two');
+  await book(one, id);
+  await book(two, id);
 
-  await pledge(req({ headers: shy.headers, params: { id }, body: { units: 1 } }), ctx);
-  await pledge(req({ headers: loud.headers, params: { id }, body: { units: 1, listed: true } }), ctx);
+  for (const headers of [undefined, one.headers]) {
+    const roster = (await readPreOrder(req({ headers, params: { id } }), ctx)).jsonBody;
+    assert.equal(roster.preOrder.committed, 2);
+    assert.deepEqual(roster.people, []);
+    assert.equal(roster.seller, null, 'the buyer list is the seller\'s alone');
+    assert.ok(!JSON.stringify(roster).includes('Roster Two'), 'no booked buyer\'s name anywhere in it');
+  }
+  // The seller sees who bought - in their own panel, never in the public people list.
+  const own = (await readPreOrder(req({ headers: auth, params: { id } }), ctx)).jsonBody;
+  assert.deepEqual(own.people, []);
+  assert.equal(own.seller.buyers.length, 2);
+  // Each buyer still learns their own place.
+  const theirs = (await readPreOrder(req({ headers: one.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(theirs.mine.booked, 1);
+  assert.equal((await readPreOrder(req({ params: { id } }), ctx)).jsonBody.waitlist, null, 'the waitlist is the seller\'s');
+  assert.deepEqual((await readPreOrder(req({ headers: auth, params: { id } }), ctx)).jsonBody.waitlist, []);
+});
 
-  // A stranger sees the count in full and one name.
-  const outside = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody;
-  assert.equal(outside.preOrder.pledgedCount, 2);
-  assert.deepEqual(outside.people.map((row) => row.ref.name), ['Loud Pledger']);
-  assert.equal(outside.unlisted, 1);
+await check('a place counts as booked only once the seller has the money', async () => {
+  const id = await openCampaign(10, 'Paid to count');
+  const buyer = await newBuyer('Pays Later');
+  const order = await orderUnpaid(buyer, id, 2);
+  let roster = (await readPreOrder(req({ headers: buyer.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(roster.preOrder.committed, 0, 'ordered, not paid: not booked');
+  assert.equal(roster.mine.awaitingPayment, 2);
 
-  // ...and the shy one still sees their own place in it.
-  const theirs = (await readPreOrder(req({ headers: shy.headers, params: { id } }), ctx)).jsonBody;
-  assert.ok(theirs.people.some((row) => row.ref.name === 'Shy Pledger'));
-  assert.equal(theirs.unlisted, 0, 'their own row is named to them, so nobody is left uncounted');
+  // Claimed but not confirmed by the seller is still not money received.
+  await claimPayment(req({ headers: buyer.headers, params: { id: order.id }, body: { reference: 'UTR-CLAIM', plan: 'full' } }), ctx);
+  assert.equal((await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder.committed, 0, 'a claim is not a payment');
+
+  await settleClaim(req({ headers: auth, params: { id: order.id }, body: { accept: true } }), ctx);
+  roster = (await readPreOrder(req({ headers: buyer.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(roster.preOrder.committed, 2, 'paid: booked');
+  assert.equal(roster.mine.booked, 2);
+  assert.equal(roster.mine.awaitingPayment, 0);
+  // And the stored count the feed draws moved with the payment, without a page read.
+  assert.equal((await (await getRepository()).getListing(id)).preOrder.filledCount, 2);
+});
+
+await check('unpaid orders still hold their places, so nobody books past the number', async () => {
+  const id = await openCampaign(2, 'Held places', { whenFull: 'waitlist' });
+  await orderUnpaid(await newBuyer('Holds One'), id);
+  await orderUnpaid(await newBuyer('Holds Two'), id);
+  const late = await createOrder(req({ headers: (await newBuyer('Holds Late')).headers, body: { listingId: id } }), ctx).catch((err) => err);
+  assert.match(String(late.message ?? late.jsonBody?.message), /Every spot is taken for now/);
+});
+
+await check('paying the seller directly for every place left is not refused as full', async () => {
+  const id = await openCampaign(5, 'Direct for all', { whenFull: 'waitlist' });
+  const buyer = await newBuyer('Direct All');
+  const opened = (await openCheckout(req({ headers: buyer.headers, body: { listingId: id, quantity: 5 } }), ctx)).jsonBody.order;
+  assert.equal((await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder.committed, 0);
+  const claimed = await claimPayment(req({ headers: buyer.headers, params: { id: opened.id }, body: { reference: '1234', plan: 'full' } }), ctx);
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.jsonBody));
+  const view = (await readPreOrder(req({ headers: buyer.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(view.preOrder.committed, 0, 'claimed, not confirmed: not booked yet');
+  assert.equal(view.mine.awaitingPayment, 5);
+  await settleClaim(req({ headers: auth, params: { id: opened.id }, body: { accept: true } }), ctx);
+  assert.equal((await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder.committed, 5);
+});
+
+await check('a campaign that filled and is no longer full opens again, rather than refusing everyone as full', async () => {
+  // Filled under older rules (unpaid orders, pledges) or by bookings since cancelled: the flag stayed behind.
+  const id = await openCampaign(5, 'Stale fill', { whenFull: 'waitlist' });
+  const store = await getRepository();
+  const stale = await store.getListing(id);
+  await store.updateListing({ ...stale, preOrder: { ...stale.preOrder, filledAt: new Date(Date.now() - 3_600_000).toISOString() } });
+  const view = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
+  assert.equal(view.state, 'open');
+  assert.equal((await (await getRepository()).getListing(id)).preOrder.filledAt ?? null, null);
+
+  const buyer = await newBuyer('After Stale');
+  const opened = (await openCheckout(req({ headers: buyer.headers, body: { listingId: id, quantity: 5 } }), ctx)).jsonBody.order;
+  const claimed = await claimPayment(req({ headers: buyer.headers, params: { id: opened.id }, body: { reference: '1234', plan: 'full' } }), ctx);
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.jsonBody));
+});
+
+await check('a checkout nobody finished is not a booking', async () => {
+  const id = await openCampaign(10);
+  const browser = await newBuyer('Unfinished Checkout');
+  const opened = await openCheckout(req({ headers: browser.headers, body: { listingId: id } }), ctx);
+  assert.equal(opened.status, 201, JSON.stringify(opened.jsonBody));
+  assert.equal(opened.jsonBody.order.placedAt, null);
+  const view = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
+  assert.equal(view.committed, 0, 'booked only once paid or booked at the checkout');
+});
+
+await check('one buyer can book several places - unless the seller says one each', async () => {
+  const many = await openCampaign(10, 'Several each');
+  const buyer = await newBuyer('Several Buyer');
+  await book(buyer, many, 3);
+  const view = (await readPreOrder(req({ headers: buyer.headers, params: { id: many } }), ctx)).jsonBody;
+  assert.equal(view.preOrder.committed, 3);
+  assert.equal(view.preOrder.allowMultiple, true, 'on by default');
+
+  const single = await openCampaign(10, 'One each', { allowMultiple: false });
+  const refused = await createOrder(req({ headers: buyer.headers, body: { listingId: single, quantity: 2 } }), ctx).catch((err) => err);
+  assert.match(String(refused.message ?? refused.jsonBody?.message), /one spot per buyer/);
+  await book(buyer, single, 1);
+
+  // With the waitlist on, nobody books past the number: the rest is the waitlist's.
+  const nearly = await openCampaign(3, 'Places left', { whenFull: 'waitlist' });
+  await book(buyer, nearly, 2);
+  const over = await createOrder(req({ headers: (await newBuyer('Over Buyer')).headers, body: { listingId: nearly, quantity: 2 } }), ctx).catch((err) => err);
+  assert.match(String(over.message ?? over.jsonBody?.message), /Only 1 spot is free right now/);
 });
 
 await check('nearly there tells everyone who is in, once', async () => {
@@ -4458,11 +5098,12 @@ await check('nearly there tells everyone who is in, once', async () => {
   const first = await newBuyer('Nearly One');
   const second = await newBuyer('Nearly Two');
 
-  await pledge(req({ headers: first.headers, params: { id }, body: { units: 5 } }), ctx);
-  assert.equal((await noticesFor(first.id)).length, 0, 'halfway is not news');
+  await book(first, id, 5);
+  assert.equal((await noticesFor(first.id)).filter((r) => r.kind === 'preorder_nearly').length, 0, 'halfway is not news');
 
-  const near = await pledge(req({ headers: second.headers, params: { id }, body: { units: 4 } }), ctx);
-  assert.equal(near.jsonBody.preOrder.state, 'nearly');
+  await book(second, id, 4);
+  const near = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody;
+  assert.equal(near.preOrder.state, 'nearly');
 
   for (const person of [first, second]) {
     const notices = (await noticesFor(person.id)).filter((row) => row.kind === 'preorder_nearly');
@@ -4477,59 +5118,29 @@ await check('nearly there tells everyone who is in, once', async () => {
   assert.equal((await noticesFor(first.id)).filter((r) => r.kind === 'preorder_nearly').length, 1);
 });
 
-await check('filling calls the pledges in, and says so to the right people', async () => {
+await check('filling tells everyone it is going ahead, and bills nobody', async () => {
   const id = await openCampaign(4);
-  const pledger = await newBuyer('Filling Pledger');
-  const buyer = await newBuyer('Filling Buyer');
+  const one = await newBuyer('Filling One');
+  const two = await newBuyer('Filling Two');
+  await book(one, id, 2);
+  await book(two, id, 2);
 
-  await pledge(req({ headers: pledger.headers, params: { id }, body: { units: 2 } }), ctx);
-  const bought = await createOrder(req({ headers: buyer.headers, body: { listingId: id, quantity: 2 } }), ctx);
-  assert.equal(bought.status, 201);
+  const roster = (await readPreOrder(req({ headers: two.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(roster.preOrder.committed, 4);
+  assert.equal(roster.preOrder.state, 'going');
 
-  // Read as the buyer, who is always shown their own row whether or not they
-  // asked to be named.
-  const roster = (await readPreOrder(req({ headers: buyer.headers, params: { id } }), ctx)).jsonBody;
-  const view = roster.preOrder;
-  assert.equal(view.filledCount, 2);
-  assert.equal(view.pledgedCount, 2);
-  // An order exists, but the buyer has not paid yet - they choose how on the
-  // next screen. The roster must not say otherwise to the people weighing up
-  // whether to join.
-  const booker = roster.people.find((row) => row.booked);
-  assert.equal(booker.paid, false, 'an unpaid order must not be shown as paid');
-  // Committed, not sold: two of these four are still only promised, and the
-  // state says which.
-  assert.equal(view.state, 'called');
-  assert.ok(view.pledgeDueAt, 'a called-in pledge has a deadline to be called in by');
-
-  // Everybody hears it is happening; only the one who has not paid is billed.
-  for (const person of [pledger, buyer]) {
+  for (const person of [one, two]) {
     assert.equal((await noticesFor(person.id)).filter((r) => r.kind === 'preorder_filled').length, 1);
+    assert.equal((await noticesFor(person.id)).filter((r) => r.kind === 'preorder_due').length, 0);
   }
-  assert.equal((await noticesFor(pledger.id)).filter((r) => r.kind === 'preorder_due').length, 1);
-  assert.equal((await noticesFor(buyer.id)).filter((r) => r.kind === 'preorder_due').length, 0);
-});
-
-await check('booking a pledge you already made does not count you twice', async () => {
-  const id = await openCampaign(10);
-  const buyer = await newBuyer('Converting Buyer');
-
-  await pledge(req({ headers: buyer.headers, params: { id }, body: { units: 3 } }), ctx);
-  await createOrder(req({ headers: buyer.headers, body: { listingId: id, quantity: 3 } }), ctx);
-
-  const after = (await readPreOrder(req({ headers: buyer.headers, params: { id } }), ctx)).jsonBody;
-  assert.equal(after.preOrder.filledCount, 3);
-  assert.equal(after.preOrder.pledgedCount, 0, 'the pledge became the order rather than joining it');
-  assert.equal(after.preOrder.committed, 3);
-  assert.deepEqual(after.mine, { pledged: false, booked: 3, units: 3, listed: false, waitlisted: null, dueAt: null });
 });
 
 await check('a campaign that runs out of time says so, and says what happened to the money', async () => {
   const id = await openCampaign(10);
-  const pledger = await newBuyer('Short Pledger');
-  const buyer = await newBuyer('Short Buyer');
-  await pledge(req({ headers: pledger.headers, params: { id }, body: { units: 1 } }), ctx);
-  await createOrder(req({ headers: buyer.headers, body: { listingId: id, quantity: 1 } }), ctx);
+  const one = await newBuyer('Short One');
+  const two = await newBuyer('Short Two');
+  await book(one, id);
+  await book(two, id);
 
   await expireCampaign(id);
 
@@ -4537,17 +5148,15 @@ await check('a campaign that runs out of time says so, and says what happened to
   assert.equal(closed.state, 'closed');
   assert.ok(closed.closedAt);
 
-  for (const person of [pledger, buyer]) {
+  for (const person of [one, two]) {
     const notices = (await noticesFor(person.id)).filter((r) => r.kind === 'preorder_closed');
     assert.equal(notices.length, 1);
     assert.match(notices[0].title, /8 short/);
+    assert.match(notices[0].body, /refunded/);
   }
-  // A refund is only mentioned to a campaign that took money.
-  assert.match((await noticesFor(buyer.id)).find((r) => r.kind === 'preorder_closed').body, /refunded/);
 
-  // And a closed campaign takes no more pledges.
-  const late = await newBuyer('Late Pledger');
-  const refused = await pledge(req({ headers: late.headers, params: { id } }), ctx);
+  // And a closed campaign takes nobody onto a waitlist.
+  const refused = await toggleWaitlist(req({ headers: (await newBuyer('Late Waiter')).headers, params: { id } }), ctx);
   assert.equal(refused.status, 409);
 });
 
@@ -4556,7 +5165,7 @@ await check('the pre-order clock closes a campaign whose cutoff passed with nobo
   const repository = await getRepository();
   const id = await openCampaign(10);
   const buyer = await newBuyer('Unseen Buyer');
-  await createOrder(req({ headers: buyer.headers, body: { listingId: id, quantity: 1 } }), ctx);
+  await book(buyer, id);
 
   await expireCampaign(id);
   // Nobody has opened it since, so the stored copy - the one the feed draws - still says open.
@@ -4570,54 +5179,124 @@ await check('the pre-order clock closes a campaign whose cutoff passed with nobo
   assert.ok(!(await repository.listPreOrdersDue(new Date().toISOString(), 1000)).some((l) => l.id === id));
 });
 
-await check('whoever brought someone in gets the credit, and cannot give it to themselves', async () => {
+await check('a pre-order whose bookings closed is off sale: out of the feed though its listing runs on', async () => {
+  const { isOffSale } = await import(new URL('../api/dist/shared/payments.js', import.meta.url));
+  const { feedCards: cardsOf } = await import(new URL('catalog-routes.js', fns));
+  const repository = await getRepository();
   const id = await openCampaign(10);
-  const recruiter = await newBuyer('Recruiter');
-  const recruited = await newBuyer('Recruited');
+  const inFeed = async () => (await cardsOf(repository, [await repository.getListing(id)], new Set())).some((c) => c.id === id);
+  assert.ok(await inFeed(), 'open for bookings, it is on sale');
 
-  await pledge(req({ headers: recruiter.headers, params: { id }, body: { listed: true } }), ctx);
-  await pledge(req({
-    headers: recruited.headers, params: { id }, body: { listed: true, via: recruiter.id },
-  }), ctx);
+  // Bookings close with the listing itself still an hour from its end.
+  const listing = await repository.getListing(id);
+  await repository.updateListing({ ...listing, expiresAt: new Date(Date.now() + 3_600_000).toISOString() });
+  await expireCampaign(id);
+  const closed = await repository.getListing(id);
+  assert.ok(isOffSale(closed), 'cutoff passed is off sale');
+  assert.ok(!(await inFeed()), 'and out of the feed');
 
-  const theirs = (await readPreOrder(req({ headers: recruiter.headers, params: { id } }), ctx)).jsonBody;
-  assert.deepEqual(theirs.brought.map((ref) => ref.name), ['Recruited']);
-
-  // Nobody credits themselves, and the seller does not recruit for their own.
-  const selfMade = await newBuyer('Self Made');
-  await pledge(req({
-    headers: selfMade.headers, params: { id }, body: { via: selfMade.id },
-  }), ctx);
-  const sellerId = (await getRepository()).getListing(id).then((l) => l.sellerId);
-  const viaSeller = await newBuyer('Via Seller');
-  await pledge(req({
-    headers: viaSeller.headers, params: { id }, body: { via: await sellerId },
-  }), ctx);
-
-  const own = (await readPreOrder(req({ headers: selfMade.headers, params: { id } }), ctx)).jsonBody;
-  assert.deepEqual(own.brought, []);
-
-  // Nor can a link credit somebody who is not in it at all.
-  const outsider = await newBuyer('Outsider');
-  const lured = await newBuyer('Lured');
-  await pledge(req({ headers: lured.headers, params: { id }, body: { via: outsider.id } }), ctx);
-  const outsiders = (await readPreOrder(req({ headers: outsider.headers, params: { id } }), ctx)).jsonBody;
-  assert.deepEqual(outsiders.brought, [], 'only somebody in the group buy can bring people in');
+  const ahead = { expiresAt: closed.expiresAt, preOrder: { ...closed.preOrder, cutoffAt: new Date(Date.now() + 86_400_000).toISOString() } };
+  assert.ok(!isOffSale(ahead), 'a cutoff still ahead is on sale');
+  assert.ok(isOffSale({ ...ahead, preOrder: { ...ahead.preOrder, closedAt: new Date().toISOString() } }), 'a called-off campaign is not');
+  assert.ok(isOffSale({ expiresAt: new Date(Date.now() - 1000).toISOString(), preOrder: null }), 'plain expiry still counts');
 });
 
-await check('the credit follows a pledge into the order it becomes', async () => {
+await check('a search shows what ended after what is on sale, and browsing shows only what is on sale', async () => {
+  const repository = await getRepository();
+  const make = async (title) => {
+    const made = await createListing(req({ headers: auth, body: { title, priceMinor: 9_000, category: 'Figures', quantityAvailable: 3 } }), ctx);
+    assert.equal(made.status, 201);
+    return made.jsonBody.listing.id;
+  };
+  const gone = await make('Quorvane sold-out figure');
+  const old = await make('Quorvane expired figure');
+  const live = await make('Quorvane boxed figure');
+  const soldOut = await repository.getListing(gone);
+  await repository.updateListing({ ...soldOut, quantityAvailable: 0, status: 'sold_out' });
+  const expired = await repository.getListing(old);
+  await repository.updateListing({ ...expired, expiresAt: new Date(Date.now() - 60_000).toISOString() });
+
+  const found = (await feed(req({ query: { q: 'quorvane' } }), ctx)).jsonBody.listings.filter((l) => [gone, old, live].includes(l.id));
+  assert.deepEqual(found.map((l) => l.id)[0], live, 'what can be bought comes first');
+  assert.equal(found[0].ended, undefined);
+  assert.deepEqual(new Set(found.slice(1).map((l) => l.id)), new Set([gone, old]));
+  assert.equal(found.find((l) => l.id === gone).ended, 'sold_out');
+  assert.equal(found.find((l) => l.id === old).ended, 'expired');
+
+  const browsing = (await feed(req({ query: { limit: '400' } }), ctx)).jsonBody.listings.map((l) => l.id);
+  assert.ok(!browsing.includes(gone) && !browsing.includes(old), 'browsing leaves them out');
+});
+
+await check("a pre-order's listing ends with its bookings: an edit cannot push it past the cutoff", async () => {
+  const repository = await getRepository();
+  const id = await openCampaign(10);
+  const start = await repository.getListing(id);
+  await repository.updateListing({ ...start, expiresAt: start.preOrder.cutoffAt });
+
+  // The edit form sends its day count back on every save; on a pre-order it moves nothing.
+  const later = new Date(Date.now() + 30 * 86_400_000).toISOString();
+  const saved = await editListing(req({ headers: auth, params: { id }, body: { title: 'Group-buy fixture, boxed', expiresAt: later } }), ctx);
+  assert.equal(saved.status, 200);
+  assert.equal((await repository.getListing(id)).expiresAt, start.preOrder.cutoffAt);
+
+  // An earlier cutoff brings the listing's end in with it.
+  const sooner = new Date(Date.now() + 2 * 86_400_000).toISOString();
+  assert.equal((await editPreOrder(req({ headers: auth, params: { id }, body: { cutoffAt: sooner } }), ctx)).status, 200);
+  const moved = await repository.getListing(id);
+  assert.equal(moved.expiresAt, moved.preOrder.cutoffAt);
+  assert.equal(moved.expiresAt, new Date(sooner).toISOString());
+});
+
+await check('a closed pre-order reopens on the same listing as a fresh run, and its old orders carry on', async () => {
+  const repository = await getRepository();
+  const id = await openCampaign(10, 'Reopen fixture');
+  const early = await newBuyer('First Run');
+  await book(early, id, 2);
+  const cutoffNext = () => new Date(Date.now() + 5 * 86_400_000).toISOString();
+
+  // Still open: more time is a moved cutoff, not a new run.
+  const tooSoon = await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'reopen', cutoffAt: cutoffNext() } }), ctx);
+  assert.equal(tooSoon.status, 409);
+  assert.match(tooSoon.jsonBody.message, /still open/);
+
+  await expireCampaign(id);
+  const over = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
+  assert.equal(over.state, 'closed');
+  const oldOrders = (await repository.listOrdersForListing(id)).map((o) => [o.id, o.status]);
+  const shelf = (await repository.listListings({ sellerId: 'usr_demo', limit: 10_000, includeHidden: true })).length;
+
+  const reopened = await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'reopen', cutoffAt: cutoffNext() } }), ctx);
+  assert.equal(reopened.status, 200);
+  const fresh = reopened.jsonBody.preOrder;
+  assert.equal(fresh.committed, 0, 'the count starts again');
+  assert.equal(fresh.closedAt, null);
+  assert.notEqual(fresh.state, 'closed');
+
+  const listing = await repository.getListing(id);
+  assert.equal(listing.preOrder.round, 2);
+  assert.equal(listing.expiresAt, listing.preOrder.cutoffAt, 'it comes down with its new bookings');
+  assert.equal((await repository.listListings({ sellerId: 'usr_demo', limit: 10_000, includeHidden: true })).length, shelf, 'no second listing');
+  assert.deepEqual((await repository.listOrdersForListing(id)).map((o) => [o.id, o.status]), oldOrders, 'the last run is untouched');
+  assert.equal((await noticesFor(early.id)).filter((r) => r.kind === 'preorder_closed').length, 1, 'told once, not again');
+
+  // The new run counts only its own bookings.
+  await book(await newBuyer('Second Run'), id);
+  assert.equal((await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder.committed, 1);
+});
+
+await check('a share link credits somebody who booked, and nobody else', async () => {
   const id = await openCampaign(10);
   const recruiter = await newBuyer('Credit Recruiter');
   const recruited = await newBuyer('Credit Recruited');
+  await book(recruiter, id);
+  const bought = await createOrder(req({ headers: recruited.headers, body: { listingId: id, via: recruiter.id } }), ctx);
+  assert.equal(bought.jsonBody.order.broughtBy, recruiter.id);
 
-  // The recruiter is in it themselves: a link only credits somebody who is.
-  await pledge(req({ headers: recruiter.headers, params: { id } }), ctx);
-  await pledge(req({ headers: recruited.headers, params: { id }, body: { via: recruiter.id } }), ctx);
-  const bought = await createOrder(req({ headers: recruited.headers, body: { listingId: id } }), ctx);
-  assert.equal(bought.jsonBody.order.broughtBy, recruiter.id, 'paying does not lose the recruiter their credit');
-
-  const theirs = (await readPreOrder(req({ headers: recruiter.headers, params: { id } }), ctx)).jsonBody;
-  assert.deepEqual(theirs.brought.map((ref) => ref.name), ['Credit Recruited']);
+  // A link from somebody who is not in it credits nobody.
+  const outsider = await newBuyer('Credit Outsider');
+  const lured = await newBuyer('Credit Lured');
+  const viaOutsider = await createOrder(req({ headers: lured.headers, body: { listingId: id, via: outsider.id } }), ctx);
+  assert.equal(viaOutsider.jsonBody.order.broughtBy ?? null, null);
 });
 
 /* ── what the seller decides ── */
@@ -4641,6 +5320,546 @@ const bookingRefusal = async (buyer, id) => {
 const orderFor = async (id, buyerId) =>
   (await (await getRepository()).listOrdersForListing(id)).find((order) => order.buyerId === buyerId);
 
+await check('a slipped release tells every buyer the new date, and offers a refund only when the seller allows it', async () => {
+  const firstOf = (offsetMonths) => {
+    const now = new Date();
+    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offsetMonths, 1)).toISOString();
+  };
+  const id = await openCampaign(5, 'Slipping campaign', { releaseAt: firstOf(2) }, 'Books & manga');
+  assert.equal((await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder.slipRefund, true, 'on unless the seller turns it off');
+  const buyer = await newBuyer('Slip Buyer');
+  const bought = await book(buyer, id);
+  const early = await slipRefund(req({ headers: buyer.headers, params: { id: bought.id } }), ctx);
+  assert.equal(early.status, 409, 'nothing slipped yet');
+
+  assert.equal((await editPreOrder(req({ headers: auth, params: { id }, body: { releaseAt: firstOf(4) } }), ctx)).status, 200);
+  const told = (await noticesFor(buyer.id)).find((n) => /New delivery date/.test(n.body ?? ''));
+  assert.ok(told, 'the buyer is told the new delivery date');
+  assert.match(told.body, /refund/i);
+
+  const stranger = await newBuyer('Slip Stranger');
+  assert.equal((await slipRefund(req({ headers: stranger.headers, params: { id: bought.id } }), ctx)).status, 403);
+  const out = await slipRefund(req({ headers: buyer.headers, params: { id: bought.id } }), ctx);
+  assert.equal(out.status, 200, JSON.stringify(out.jsonBody));
+  // Paid in full, so the seller now owes it back: the usual reversal flow takes over.
+  assert.equal((await orderFor(id, buyer.id)).status, 'payment_reversal_pending');
+  assert.equal((await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder.committed, 0, 'the spot is free again');
+
+  // A seller who turned it off: the date still reaches everyone, the refund button does not.
+  const fixed = await openCampaign(5, 'No-slip campaign', { releaseAt: firstOf(2), slipRefund: false }, 'Books & manga');
+  const held = await newBuyer('Held Buyer');
+  const order = await book(held, fixed);
+  assert.equal((await editPreOrder(req({ headers: auth, params: { id: fixed }, body: { releaseAt: firstOf(4) } }), ctx)).status, 200);
+  const note = (await noticesFor(held.id)).find((n) => /New delivery date/.test(n.body ?? ''));
+  assert.ok(note);
+  assert.doesNotMatch(note.body, /refund instead/i);
+  const refused = await slipRefund(req({ headers: held.headers, params: { id: order.id } }), ctx);
+  assert.equal(refused.status, 409);
+  assert.equal(refused.jsonBody.error, 'no_slip_refund');
+});
+
+await check('the seller sets how long an accepted waitlist buyer has to pay, and an unpaid spot is released', async () => {
+  const bad = await createListing(req({ headers: auth, body: { title: 'Bad window', priceMinor: 900, category: 'Figures',
+    preOrder: { fillThreshold: 2, cutoffAt: new Date(Date.now() + 7 * 86_400_000).toISOString(), waitlistPayHours: 999 } } }), ctx);
+  assert.equal(bad.status, 400, 'more than two weeks is refused');
+
+  const id = await openCampaign(2, 'Pay-window campaign', { whenFull: 'waitlist', waitlistPayHours: 48 }, 'Books & manga');
+  await book(await newBuyer('Window First'), id);
+  await book(await newBuyer('Window Second'), id);
+  const late = await newBuyer('Window Late');
+  await toggleWaitlist(req({ headers: late.headers, params: { id } }), ctx);
+  const [entry] = (await readPreOrder(req({ headers: auth, params: { id } }), ctx)).jsonBody.waitlist;
+  await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'admit', entryId: entry.id } }), ctx);
+  const view = (await readPreOrder(req({ headers: late.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(Date.parse(view.mine.dueAt), Date.parse(view.preOrder.cutoffAt) + 48 * 3_600_000, 'two days after bookings close');
+
+  // The deadline passes unpaid: the spot goes back and both sides hear about it.
+  const repository = await getRepository();
+  const stored = (await repository.listWaitlist(id)).find((e) => e.id === entry.id);
+  await repository.saveWaitlistEntry({ ...stored, payBy: new Date(Date.now() - 60_000).toISOString() });
+  const after = (await readPreOrder(req({ headers: late.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(after.mine?.accepted ?? false, false, 'no longer held');
+  assert.equal(after.preOrder.acceptedCount, 0);
+  assert.ok((await noticesFor(late.id)).some((n) => /not paid|in time/i.test(`${n.title} ${n.body ?? ''}`)), 'the buyer hears the spot went');
+});
+
+await check('a seller cancelling a booking on a full pre-order offers the spot to the waitlist, with days to pay', async () => {
+  const id = await openCampaign(2, 'Freed spot to waitlist', { whenFull: 'waitlist' }, 'Books & manga');
+  const first = await newBuyer('Freed First');
+  const booked = await book(first, id);
+  await book(await newBuyer('Freed Second'), id);
+  const waiting = await newBuyer('Freed Waiting');
+  await toggleWaitlist(req({ headers: waiting.headers, params: { id } }), ctx);
+
+  const choice = await readFreedSpots(req({ headers: auth, params: { id: booked.id } }), ctx);
+  assert.equal(choice.status, 200, JSON.stringify(choice.jsonBody));
+  assert.deepEqual(choice.jsonBody, { spots: 1, waiting: 1, offerable: 1, canOpen: true });
+  assert.equal((await readFreedSpots(req({ headers: first.headers, params: { id: booked.id } }), ctx)).status, 403, 'only the seller decides');
+
+  const cancelled = await cancelOrder(req({ headers: auth, params: { id: booked.id },
+    body: { reason: 'Could not get enough stock', spot: { to: 'waitlist', payDays: 3 } } }), ctx);
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled.jsonBody));
+  assert.equal(cancelled.jsonBody.offered, 1);
+  const view = (await readPreOrder(req({ headers: waiting.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(view.mine.accepted, true, 'the next in line is accepted');
+  assert.ok(Math.abs(Date.parse(view.mine.dueAt) - (Date.now() + 3 * 86_400_000)) < 60_000, 'with three days to pay');
+  assert.ok((await noticesFor(waiting.id)).some((n) => /pay by/i.test(n.title)), 'and told to pay');
+
+  // The spot is theirs: a newcomer cannot book it out from under them.
+  const newcomer = await newBuyer('Freed Newcomer');
+  await assert.rejects(createOrder(req({ headers: newcomer.headers, body: { listingId: id, quantity: 1 } }), ctx),
+    /full/i, 'the held spot is not open to newcomers');
+  // They pay, and it is full again.
+  await book(waiting, id);
+  assert.equal((await readPreOrder(req({ headers: auth, params: { id } }), ctx)).jsonBody.preOrder.filledCount, 2);
+});
+
+await check('a buyer cannot cancel a booking once it is paid, nor leave the waitlist to undo it', async () => {
+  const id = await openCampaign(2, 'Buyer cannot cancel', { whenFull: 'waitlist' }, 'Books & manga');
+  const buyer = await newBuyer('No Cancel Buyer');
+  const paid = await book(buyer, id);
+  const tried = await cancelOrder(req({ headers: buyer.headers, params: { id: paid.id }, body: { reason: 'Changed my mind' } }), ctx);
+  assert.equal(tried.status, 409, JSON.stringify(tried.jsonBody));
+  assert.equal(tried.jsonBody.error, 'cannot_cancel');
+  assert.equal((await readFreedSpots(req({ headers: buyer.headers, params: { id: paid.id } }), ctx)).status, 403);
+  // Tapping the waitlist button again cannot touch a paid booking either.
+  await toggleWaitlist(req({ headers: buyer.headers, params: { id } }), ctx);
+  const view = (await readPreOrder(req({ headers: buyer.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(view.preOrder.filledCount, 1, 'the paid spot is still booked');
+  const repository = await getRepository();
+  assert.equal((await repository.getOrder(paid.id)).status, paid.status, 'the order is untouched');
+});
+
+await check('a seller can open a freed spot for booking instead, and with nobody waiting it simply opens', async () => {
+  const id = await openCampaign(2, 'Freed spot to booking', { whenFull: 'waitlist' }, 'Books & manga');
+  const booked = await book(await newBuyer('Open First'), id);
+  await book(await newBuyer('Open Second'), id);
+  const waiting = await newBuyer('Open Waiting');
+  await toggleWaitlist(req({ headers: waiting.headers, params: { id } }), ctx);
+  const cancelled = await cancelOrder(req({ headers: auth, params: { id: booked.id },
+    body: { reason: 'Buyer asked to cancel', spot: { to: 'open' } } }), ctx);
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled.jsonBody));
+  assert.equal(cancelled.jsonBody.offered, 0);
+  const view = (await readPreOrder(req({ headers: waiting.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(view.mine.accepted, false, 'the waitlist stays as it was');
+  assert.equal(view.preOrder.filledCount, 1, 'the count comes down');
+  await book(await newBuyer('Open Newcomer'), id);
+  assert.equal((await readPreOrder(req({ headers: auth, params: { id } }), ctx)).jsonBody.preOrder.filledCount, 2, 'a newcomer books it');
+
+  const lone = await openCampaign(2, 'Freed spot, nobody waiting', { whenFull: 'waitlist' }, 'Books & manga');
+  const only = await book(await newBuyer('Lone First'), lone);
+  await book(await newBuyer('Lone Second'), lone);
+  assert.deepEqual((await readFreedSpots(req({ headers: auth, params: { id: only.id } }), ctx)).jsonBody,
+    { spots: 1, waiting: 0, offerable: 0, canOpen: true }, 'nothing to offer: it opens');
+});
+
+await check('over the number with accepted waitlist buyers, a cancelled spot can still go to whoever is waiting', async () => {
+  const id = await openCampaign(2, 'Freed spot over target', { whenFull: 'waitlist' }, 'Books & manga');
+  const booked = await book(await newBuyer('Over First'), id);
+  await book(await newBuyer('Over Second'), id);
+  const early = await newBuyer('Over Early');
+  const later = await newBuyer('Over Later');
+  await toggleWaitlist(req({ headers: early.headers, params: { id } }), ctx);
+  await toggleWaitlist(req({ headers: later.headers, params: { id } }), ctx);
+  const [entry] = (await readPreOrder(req({ headers: auth, params: { id } }), ctx)).jsonBody.waitlist;
+  await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'admit', entryId: entry.id } }), ctx);
+  await book(early, id);
+
+  const choice = (await readFreedSpots(req({ headers: auth, params: { id: booked.id } }), ctx)).jsonBody;
+  assert.deepEqual(choice, { spots: 1, waiting: 1, offerable: 1, canOpen: false }, 'still full: nothing opens, but the waitlist fits');
+  const cancelled = await cancelOrder(req({ headers: auth, params: { id: booked.id },
+    body: { reason: 'Duplicate order', spot: { to: 'waitlist', payDays: 2 } } }), ctx);
+  assert.equal(cancelled.jsonBody.offered, 1);
+  assert.equal((await readPreOrder(req({ headers: later.headers, params: { id } }), ctx)).jsonBody.mine.accepted, true);
+});
+
+/* ── Warning signs ─────────────────────────────────────────────────────── */
+const watch = await import(new URL('../behaviour-watch.js', fns));
+
+await check('every payment claim a seller says never arrived warns the buyer; at the limit the operators are told and the console asks for a decision', async () => {
+  const id = await openCampaign(10, 'Warning signs: claims', {}, 'Books & manga');
+  const buyer = await newBuyer('Claims Not Received');
+  const reviewsFor = async () => (await opsAlerts()).filter((n) => n.kind === 'behaviour' && n.link === `users/${buyer.id}`);
+  const deny = async (index) => {
+    const order = await orderUnpaid(buyer, id);
+    const claimed = await claimPayment(req({ headers: buyer.headers, params: { id: order.id }, body: { reference: `UTR-NOPE-${index}`, plan: 'full' } }), ctx);
+    assert.equal(claimed.status, 200, JSON.stringify(claimed.jsonBody));
+    const denied = await settleClaim(req({ headers: auth, params: { id: order.id }, body: { accept: false, reason: 'Nothing in my bank account' } }), ctx);
+    assert.equal(denied.status, 200, JSON.stringify(denied.jsonBody));
+  };
+  for (let index = 0; index < 5; index += 1) {
+    await deny(index);
+    const warned = (await noticesFor(buyer.id)).filter((n) => n.kind === 'behaviour_warning');
+    assert.equal(warned.length, index + 1, `warned for denial ${index + 1}`);
+    assert.ok(warned.some((n) => (index < 4 ? new RegExp(`\\(${index + 1} of 5\\)`) : /reviewing/).test(n.title)), `warning ${index + 1} says where they stand`);
+    assert.equal((await reviewsFor()).length, index < 4 ? 0 : 1, 'operators told only at the limit');
+  }
+  const repository = await getRepository();
+  assert.deepEqual((await repository.getUserById(buyer.id)).behaviour.warnings.map((w) => [w.kind, w.count]), [['fake_claims', 5]]);
+  const rows = (await adminUsers(req({ headers: auth, query: { q: 'Claims Not Received' } }), ctx)).jsonBody.users;
+  const listed = rows.find((row) => row.id === buyer.id);
+  assert.deepEqual(listed.warnings.map((w) => w.kind), ['fake_claims'], 'the row in People carries it');
+  assert.equal(listed.needsReview, true);
+  assert.ok((await behaviourQueue(req({ headers: auth }), ctx)).jsonBody.users.some((row) => row.id === buyer.id), 'on the queue');
+  const overview = await import(new URL('./overview-routes.js', fns));
+  assert.ok((await overview.opsOverviewRoute(req({ headers: auth }), ctx)).jsonBody.queues.warningsOpen >= 1, 'counted on the overview');
+  const detail = (await adminUser(req({ headers: auth, params: { id: buyer.id } }), ctx)).jsonBody;
+  assert.deepEqual(detail.behaviour.find((row) => row.kind === 'fake_claims'), {
+    kind: 'fake_claims', label: 'Payment claims not received', hint: detail.behaviour[0].hint, count: 5, limit: 5,
+  });
+  // Past the limit: warned again, and the operators hear again.
+  await deny(6);
+  assert.equal((await noticesFor(buyer.id)).filter((n) => n.kind === 'behaviour_warning').length, 6);
+  assert.equal((await reviewsFor()).length, 2);
+  assert.ok(!(await noticesFor('usr_demo')).some((n) => n.kind === 'behaviour_review' || /limit 5/.test(n.title)), 'never in the operator\'s personal bell');
+  assert.equal((await repository.getUserById(buyer.id)).behaviour.warnings[0].count, 6);
+
+  // The operator decides. A pause needs a note, which the person is sent.
+  const decide = (body) => decideWarnings(req({ headers: auth, params: { id: buyer.id }, body }), ctx);
+  assert.equal((await decide({ decision: 'pause_buying', note: '' })).status, 400);
+  assert.equal((await decide({ decision: 'banish', note: 'x' })).status, 400);
+  const paused = await decide({ decision: 'pause_buying', note: 'Four payments you reported never arrived.' });
+  assert.equal(paused.status, 200, JSON.stringify(paused.jsonBody));
+  assert.equal(paused.jsonBody.user.canBuy, false, 'buying paused');
+  assert.equal(paused.jsonBody.user.tradeOverride.buy, 'block');
+  assert.equal(paused.jsonBody.user.needsReview, false, 'decided');
+  assert.equal(paused.jsonBody.user.behaviourReview.decision, 'pause_buying');
+  const told = (await noticesFor(buyer.id)).find((n) => /paused your buying/.test(n.title));
+  assert.ok(told);
+  assert.match(told.body, /Four payments you reported never arrived/);
+  assert.ok(!(await behaviourQueue(req({ headers: auth }), ctx)).jsonBody.users.some((row) => row.id === buyer.id), 'off the queue');
+  // Trying to buy now says it is a pause, with the reason - not that they still have to verify.
+  const refused = await createOrder(req({ headers: buyer.headers, body: { listingId: id } }), ctx);
+  assert.equal(refused.status, 403);
+  assert.equal(refused.jsonBody.error, 'trade_paused', JSON.stringify(refused.jsonBody));
+  assert.match(refused.jsonBody.message, /paused your buying\. Four payments you reported never arrived/);
+});
+
+await check('no action is kept quietly, and a new warning after it asks the operators again', async () => {
+  const repository = await getRepository();
+  const buyer = await newBuyer('Quiet Decision');
+  const base = Date.now();
+  const at = (minutes) => new Date(base - minutes * 60_000).toISOString();
+  await watch.noteUnpaidHolds(repository, ['a', 'b', 'c'].map((tag, index) => ({ buyerId: buyer.id, orderId: `ord_quiet_${tag}`, at: at(40 - index) })));
+  assert.equal((await repository.getUserById(buyer.id)).behaviour.warnings[0].count, 3);
+  const noticed = (await noticesFor(buyer.id)).length;
+  const kept = await decideWarnings(req({ headers: auth, params: { id: buyer.id }, body: { decision: 'none', note: '' } }), ctx);
+  assert.equal(kept.status, 200, JSON.stringify(kept.jsonBody));
+  assert.equal(kept.jsonBody.user.needsReview, false);
+  assert.equal(kept.jsonBody.user.canBuy, true, 'nothing paused');
+  assert.equal((await noticesFor(buyer.id)).length, noticed, 'the person is not told about no action');
+  await watch.noteUnpaidHolds(repository, [{ buyerId: buyer.id, orderId: 'ord_quiet_d', at: at(5) }]);
+  assert.equal((await repository.getUserById(buyer.id)).behaviour.warnings[0].count, 4);
+  const again = (await adminUsers(req({ headers: auth, query: { q: 'Quiet Decision' } }), ctx)).jsonBody.users.find((row) => row.id === buyer.id);
+  assert.equal(again.needsReview, true, 'a fourth asks again');
+  const warned = await decideWarnings(req({ headers: auth, params: { id: buyer.id }, body: { decision: 'warn', note: 'Pay for what you reserve.' } }), ctx);
+  assert.equal(warned.status, 200);
+  assert.ok((await noticesFor(buyer.id)).some((n) => /final warning/i.test(n.title)));
+});
+
+await check('the action centre says in plain words what is waiting, the inbox is the console\'s own, and a person\'s history and chats can be read', async () => {
+  const centre = await import(new URL('./action-centre-routes.js', fns));
+  const at0 = () => new Date().toISOString();
+  const { loadAudit } = await import(new URL('../audit.js', fns));
+  const repository = await getRepository();
+  const buyer = await newBuyer('Centre Person');
+  const base = Date.now();
+  await watch.noteUnpaidHolds(repository, ['a', 'b', 'c'].map((tag, index) => ({
+    buyerId: buyer.id, orderId: `ord_centre_${tag}`, at: new Date(base - (30 - index) * 60_000).toISOString(),
+  })));
+
+  const view = await centre.opsActionCentreRoute(req({ headers: auth }), ctx);
+  assert.equal(view.status, 200, JSON.stringify(view.jsonBody));
+  const item = view.jsonBody.items.find((entry) => entry.id === `behaviour:${buyer.id}`);
+  assert.ok(item, 'the person is on the to-do list');
+  assert.equal(item.urgency, 'today');
+  assert.equal(item.title, 'Centre Person keeps breaking a rule');
+  assert.match(item.what, /3 times \(the limit is 3\)\. We already warned them/);
+  assert.match(item.todo, /no action, a final warning, or pause their buying or selling/);
+  assert.equal(item.link, `users/${buyer.id}`);
+  assert.ok(['good', 'watch', 'bad'].includes(view.jsonBody.health.score));
+  assert.ok(view.jsonBody.health.items.some((entry) => entry.label === 'Your to-do list' && entry.state !== 'good'));
+  assert.equal(view.jsonBody.charts.warnings.length, 14);
+  assert.ok(view.jsonBody.charts.warnings.at(-1) >= 3, 'warnings sent today are charted');
+  assert.equal((await centre.opsActionCentreRoute(req({ headers: buyer.headers }), ctx)).status, 403, 'operators only');
+
+  // The inbox: the alert is there, unread, and each operator reads their own.
+  const inbox = (await centre.opsInboxRoute(req({ headers: auth }), ctx)).jsonBody;
+  const alert = inbox.items.find((entry) => entry.link === `users/${buyer.id}`);
+  assert.ok(alert && !alert.read, 'in the console inbox');
+  assert.match(alert.title, /Centre Person: orders left unpaid \(3, limit 3\)/);
+  await centre.opsInboxReadRoute(req({ headers: auth, body: { ids: [alert.id] } }), ctx);
+  const after = (await centre.opsInboxRoute(req({ headers: auth }), ctx)).jsonBody;
+  assert.equal(after.items.find((entry) => entry.id === alert.id).read, true);
+  assert.equal(after.unread, inbox.unread - 1);
+  await centre.opsInboxReadRoute(req({ headers: auth, body: {} }), ctx);
+  assert.equal((await centre.opsInboxRoute(req({ headers: auth }), ctx)).jsonBody.unread, 0, 'mark all read');
+  assert.equal((await centre.opsInboxRoute(req({ headers: buyer.headers }), ctx)).status, 403);
+  // A new alert, then a decision: the alert is done and unread for nobody.
+  await watch.noteUnpaidHolds(repository, [{ buyerId: buyer.id, orderId: 'ord_centre_d', at: new Date(base - 60_000).toISOString() }]);
+  assert.equal((await centre.opsInboxRoute(req({ headers: auth }), ctx)).jsonBody.unread, 1, 'a fourth alerts again');
+
+  // History: the warnings sent, and the decision with who made it (on the trail when it is on).
+  const settings = await repository.getSiteContent('settings');
+  await repository.saveSiteContent({ id: 'settings', data: { ...(settings?.data ?? {}), auditTrail: true }, updatedBy: 'smoke', createdAt: at0(), updatedAt: at0() });
+  await decideWarnings(req({ headers: auth, params: { id: buyer.id }, body: { decision: 'warn', note: 'Pay for what you reserve.' } }), ctx);
+  const closed = (await centre.opsInboxRoute(req({ headers: auth }), ctx)).jsonBody;
+  assert.equal(closed.unread, 0, 'deciding closes the alert');
+  assert.ok(closed.items.filter((entry) => entry.link === `users/${buyer.id}`).every((entry) => entry.done && entry.read));
+  const history = (await centre.opsUserHistoryRoute(req({ headers: auth, params: { id: buyer.id } }), ctx)).jsonBody;
+  assert.equal(history.summary.warningsSent, 3, 'two warnings and the final one');
+  assert.ok(history.events.some((event) => event.kind === 'warning' && /left unpaid/i.test(event.text)));
+  assert.ok(history.events.some((event) => event.kind === 'decision' && /Pay for what you reserve/.test(event.text)));
+  assert.ok(history.events.some((event) => event.kind === 'team' && /user behaviour/.test(event.text)));
+  assert.equal(history.events.at(-1).kind, 'joined');
+  if (settings) await repository.saveSiteContent(settings);
+  else await repository.deleteSiteContent('settings');
+
+  // Chats: listed, opened, and the opening recorded.
+  const person = await repository.getUserById(buyer.id);
+  await repository.updateUser({ ...person, username: 'centreperson' });
+  const threadId = 'centreperson|someshop';
+  const at = new Date().toISOString();
+  await repository.sendMessage({
+    id: 'msg_centre_1', threadId, body: 'I paid already, promise', readAt: null, createdAt: at, updatedAt: at,
+    from: { handle: 'centreperson', userId: buyer.id, isStore: false, displayName: 'Centre Person' },
+    to: { handle: 'someshop', userId: 'usr_someone', isStore: true, displayName: 'Some Shop' },
+  });
+  const threads = (await centre.opsUserChatsRoute(req({ headers: auth, params: { id: buyer.id } }), ctx)).jsonBody.threads;
+  assert.deepEqual(threads.map((t) => [t.with, t.count, t.last]), [['Some Shop', 1, 'I paid already, promise']]);
+  const chat = await centre.opsUserChatRoute(req({ headers: auth, params: { id: buyer.id, thread: encodeURIComponent(threadId) } }), ctx);
+  assert.equal(chat.status, 200, JSON.stringify(chat.jsonBody));
+  assert.deepEqual(chat.jsonBody.messages.map((m) => [m.mine, m.body]), [[true, 'I paid already, promise']]);
+  assert.equal((await centre.opsUserChatRoute(req({ headers: auth, params: { id: buyer.id, thread: 'a|b' } }), ctx)).status, 404, 'not their chat');
+  assert.equal((await centre.opsUserChatsRoute(req({ headers: buyer.headers, params: { id: buyer.id } }), ctx)).status, 403);
+  assert.ok((await loadAudit(1)).some((entry) => entry.action === 'user.chat.read' && entry.target.id === buyer.id),
+    'reading a chat is in the audit trail, even with the trail switched off');
+});
+
+await check('a denied claim that is paid in the end does not count against the buyer', async () => {
+  const id = await openCampaign(10, 'Warning signs: slow bank', {}, 'Books & manga');
+  const buyer = await newBuyer('Slow Bank Buyer');
+  const order = await orderUnpaid(buyer, id);
+  await claimPayment(req({ headers: buyer.headers, params: { id: order.id }, body: { reference: 'UTR-SLOW-1', plan: 'full' } }), ctx);
+  await settleClaim(req({ headers: auth, params: { id: order.id }, body: { accept: false, reason: 'Not arrived yet', keepWaiting: true } }), ctx);
+  assert.equal((await adminUser(req({ headers: auth, params: { id: buyer.id } }), ctx)).jsonBody.behaviour[0].count, 1);
+  await payFor(buyer, order.id);
+  assert.equal((await adminUser(req({ headers: auth, params: { id: buyer.id } }), ctx)).jsonBody.behaviour[0].count, 0, 'paid after all');
+});
+
+await check('a seller who says payments never arrived to many different buyers is warned and reviewed too', async () => {
+  const listed = (await createListing(req({ headers: auth, body: { title: 'Many denials', priceMinor: 4_000, quantityAvailable: 9, category: 'Books & manga' } }), ctx)).jsonBody.listing;
+  for (const name of ['Denied One', 'Denied Two', 'Denied Three', 'Denied Four', 'Denied Five']) {
+    const buyer = await newBuyer(name);
+    const order = (await createOrder(req({ headers: buyer.headers, body: { listingId: listed.id } }), ctx)).jsonBody.order;
+    await claimPayment(req({ headers: buyer.headers, params: { id: order.id }, body: { reference: `UTR-${name}`, plan: 'full' } }), ctx);
+    await settleClaim(req({ headers: auth, params: { id: order.id }, body: { accept: false, reason: 'Nothing came' } }), ctx);
+  }
+  const shop = await (await getRepository()).getUserById('usr_demo');
+  const warning = shop.behaviour.warnings.find((w) => w.kind === 'denied_payments');
+  assert.ok(warning && warning.count >= 5 && warning.limit === 5, JSON.stringify(shop.behaviour.warnings));
+  assert.ok((await noticesFor('usr_demo')).some((n) => n.kind === 'behaviour_warning' && /denied to many buyers/i.test(n.title)));
+});
+
+await check('the first appeal is free and reviewed by Figmark; it is handed back after its review time without saying how', async () => {
+  const { behaviourAppealRoute: appealRoute } = await import(new URL('cancel-routes.js', fns));
+  const repository = await getRepository();
+  const buyer = await newBuyer('Appealing Buyer');
+  const appeal = (body) => appealRoute(req({ headers: buyer.headers, body }), ctx);
+  const quote = async () => (await appealRoute(req({ method: 'GET', headers: buyer.headers }), ctx)).jsonBody;
+  const onQueue = async () => (await behaviourQueue(req({ headers: auth }), ctx)).jsonBody.users.some((row) => row.id === buyer.id);
+  assert.equal((await appeal({ text: 'I really did pay for all of these orders.' })).status, 409, 'nothing to appeal yet');
+  await decideWarnings(req({ headers: auth, params: { id: buyer.id }, body: { decision: 'pause_buying', note: 'False payment claims.' } }), ctx);
+  assert.equal((await appeal({ text: 'short' })).status, 400);
+  assert.equal((await appeal({ text: 'I paid by UPI, UTR 4021 on 13 Dec.', attachments: [{ url: 'javascript:alert(1)' }] })).status, 400, 'only screenshots or http links');
+  assert.equal((await quote()).free, true, 'the first is free');
+
+  const first = await appeal({
+    text: 'I paid by UPI, UTR 4021 on 13 Dec, here is the proof.',
+    attachments: [{ url: '/api/photos/proof-1.jpg', caption: 'UPI receipt' }],
+  });
+  assert.equal(first.status, 200, JSON.stringify(first.jsonBody));
+  assert.deepEqual([first.jsonBody.free, first.jsonBody.reviewer, first.jsonBody.feeMinor], [true, 'Figmark', 0]);
+  let after = await repository.getUserById(buyer.id);
+  assert.equal(after.tradeOverride.buy, 'block', 'not handed back on the spot');
+  assert.deepEqual(after.behaviour.appeal.attachments, [{ url: '/api/photos/proof-1.jpg', caption: 'UPI receipt' }]);
+  assert.ok(after.behaviour.appeal.reviewAt, 'a review time is set');
+  assert.equal(await onQueue(), false, 'Figmark answers it on its own; nothing for the console');
+  assert.equal((await appeal({ text: 'I paid by UPI, UTR 4021 on 13 Dec, here is the proof.' })).status, 409, 'one at a time');
+  const told = (await noticesFor(buyer.id)).filter((n) => /appeal/i.test(n.title));
+  assert.ok(told.some((n) => /Figmark is reviewing your appeal/.test(n.title) && /first appeal is free/.test(n.body)));
+  assert.ok(!told.some((n) => /automatic/i.test(`${n.title} ${n.body}`)), 'never told it is automatic');
+
+  // Not yet due: nothing happens.
+  assert.equal(await watch.sweepFreeAppeals(repository, Date.now()), 0);
+  // Due: handed back, as a review.
+  assert.equal(await watch.sweepFreeAppeals(repository, Date.now() + 2 * 3_600_000), 1);
+  after = await repository.getUserById(buyer.id);
+  assert.equal(after.tradeOverride, null, 'buying handed back');
+  assert.equal(after.behaviour.appeal, null);
+  assert.match(after.behaviour.review.note, /approved automatically/, 'the console says how');
+  const approved = (await noticesFor(buyer.id)).find((n) => /Figmark reviewed your appeal: your buying and selling are back/.test(n.title));
+  assert.ok(approved, 'told Figmark reviewed it');
+  assert.ok(!/automatic/i.test(`${approved.title} ${approved.body}`), 'and not how');
+  assert.equal(await watch.sweepFreeAppeals(repository, Date.now() + 2 * 3_600_000), 0, 'once');
+});
+
+await check('an operator can answer a free appeal before its review time', async () => {
+  const { behaviourAppealRoute: appealRoute } = await import(new URL('cancel-routes.js', fns));
+  const repository = await getRepository();
+  const buyer = await newBuyer('Early Answer');
+  await decideWarnings(req({ headers: auth, params: { id: buyer.id }, body: { decision: 'pause_both', note: 'Many unpaid orders.' } }), ctx);
+  await appealRoute(req({ headers: buyer.headers, body: { text: 'I will pay for every one of them today.' } }), ctx);
+  await decideWarnings(req({ headers: auth, params: { id: buyer.id }, body: { decision: 'none', note: '' } }), ctx);
+  assert.ok((await noticesFor(buyer.id)).some((n) => /Figmark reviewed your appeal: things stay as they are/.test(n.title)));
+  assert.equal(await watch.sweepFreeAppeals(repository, Date.now() + 2 * 3_600_000), 0, 'the clock does not answer it again');
+  assert.equal((await repository.getUserById(buyer.id)).tradeOverride.buy, 'block');
+});
+
+await check('from the second appeal, buyer or seller pays and a community manager is assigned to decide it', async () => {
+  const { behaviourAppealRoute: appealRoute } = await import(new URL('cancel-routes.js', fns));
+  const { decideAppealRoute } = await import(new URL('dispute-routes.js', fns));
+  const { loadLedger } = await import(new URL('../api/dist/api/src/community.js', import.meta.url));
+  const repository = await getRepository();
+  const seller = await newBuyer('Appealing Seller');
+  const appeal = (text, attachments) => appealRoute(req({ headers: seller.headers, body: { text, attachments } }), ctx);
+  await decideWarnings(req({ headers: auth, params: { id: seller.id }, body: { decision: 'pause_selling', note: 'Denied many payments.' } }), ctx);
+  await appeal('Those buyers never paid, my bank statement shows it.');
+  await watch.sweepFreeAppeals(repository, Date.now() + 2 * 3_600_000);
+  assert.equal((await repository.getUserById(seller.id)).tradeOverride, null, 'the free one handed it back');
+
+  await decideWarnings(req({ headers: auth, params: { id: seller.id }, body: { decision: 'pause_selling', note: 'It happened again.' } }), ctx);
+  const quote = (await appealRoute(req({ method: 'GET', headers: seller.headers }), ctx)).jsonBody;
+  assert.equal(quote.free, false);
+  assert.equal(quote.feeMinor, 9_900, 'the dispute fee, set centrally');
+  const { marketSettings } = await import(new URL('../api/dist/api/src/settings.js', import.meta.url));
+  assert.equal(quote.feeMinor, (await marketSettings(repository)).disputeFeeMinor, 'an appeal costs what a dispute does');
+  const ledgerBefore = (await loadLedger(repository)).length;
+  const second = await appeal('Still true, here is the statement for December.', [{ url: 'https://example.com/statement.pdf', caption: 'Statement' }]);
+  assert.equal(second.status, 200, JSON.stringify(second.jsonBody));
+  assert.equal(second.jsonBody.free, false);
+  assert.equal(second.jsonBody.feeMinor, 9_900, 'paid');
+  const ledger = await loadLedger(repository);
+  assert.equal(ledger.length, ledgerBefore + 1);
+  const paid = ledger.at(-1);
+  assert.deepEqual([paid.kind, paid.payerId, paid.amountMinor], ['appeal', seller.id, 9_900]);
+  let after = await repository.getUserById(seller.id);
+  const assigned = after.behaviour.appeal.managerId;
+  assert.ok(assigned, 'a community manager is assigned');
+  assert.equal(paid.managerId, assigned, 'their share is theirs');
+  assert.equal(second.jsonBody.reviewer, after.behaviour.appeal.managerName);
+  assert.equal(after.tradeOverride.sell, 'block', 'paused until decided');
+  assert.ok((await noticesFor(assigned)).some((n) => /You have an appeal to decide/.test(n.title)));
+  assert.ok((await noticesFor(seller.id)).some((n) => /Your appeal is with .*, a community manager/.test(n.title)));
+  assert.ok((await watch.appealsForManager(repository, assigned)).some((u) => u.id === seller.id), 'on their desk');
+
+  // Somebody else cannot decide it; the assigned manager can.
+  const stranger = await newBuyer('Not Their Appeal');
+  assert.equal((await decideAppealRoute(req({ headers: stranger.headers, params: { id: seller.id }, body: { outcome: 'restore', note: 'Looks fine to me.' } }), ctx)).status, 403);
+  const kept = await watch.decideAppealAsManager(repository, assigned, seller.id, 'keep', 'The statement does not show the payments.');
+  assert.ok(kept.user);
+  after = await repository.getUserById(seller.id);
+  assert.equal(after.tradeOverride.sell, 'block', 'kept');
+  assert.equal(after.behaviour.appeal, null);
+  assert.ok((await noticesFor(seller.id)).some((n) => /reviewed your appeal: things stay as they are/.test(n.title) && /does not show/.test(n.body)));
+
+  // A third: paid again; handed back this time.
+  const third = await appeal('Here is the bank letter confirming the buyers never paid.');
+  assert.equal(third.jsonBody.free, false);
+  const thirdManager = (await repository.getUserById(seller.id)).behaviour.appeal.managerId;
+  assert.equal((await watch.decideAppealAsManager(repository, 'usr_nobody', seller.id, 'restore', 'Fine.')).status, 404, 'only the assigned manager');
+  await watch.decideAppealAsManager(repository, thirdManager, seller.id, 'restore', 'The bank letter settles it.');
+  assert.equal((await repository.getUserById(seller.id)).tradeOverride, null, 'selling handed back');
+  assert.ok((await noticesFor(seller.id)).some((n) => /reviewed your appeal: your buying and selling are back/.test(n.title)));
+});
+
+await check('items set aside and left unpaid warn the buyer at the limit; one bought in the end does not count', async () => {
+  const repository = await getRepository();
+  const buyer = await newBuyer('Holds Run Out');
+  const base = Date.now();
+  const at = (minutes) => new Date(base - minutes * 60_000).toISOString();
+  await watch.noteUnpaidHolds(repository, [
+    { buyerId: buyer.id, orderId: 'ord_hold_a', at: at(30) },
+    { buyerId: buyer.id, orderId: 'ord_hold_b', at: at(20) },
+  ]);
+  assert.equal((await repository.getUserById(buyer.id)).behaviour?.warnings.length ?? 0, 0, 'two is under three');
+  assert.match((await noticesFor(buyer.id)).find((n) => n.kind === 'behaviour_warning').title, /\(2 of 3\)/, 'warned even under the limit');
+  // The same lapse seen twice by the clock is one lapse.
+  await watch.noteUnpaidHolds(repository, [{ buyerId: buyer.id, orderId: 'ord_hold_b', at: at(20) }]);
+  assert.equal((await repository.getUserById(buyer.id)).unpaidHolds.length, 2);
+  await watch.noteUnpaidHolds(repository, [{ buyerId: buyer.id, orderId: 'ord_hold_c', at: at(10) }]);
+  assert.deepEqual((await repository.getUserById(buyer.id)).behaviour.warnings.map((w) => [w.kind, w.count]), [['unpaid_orders', 3]]);
+  assert.equal((await noticesFor(buyer.id)).filter((n) => n.kind === 'behaviour_warning').length, 2, 'one notice per lapse seen, the repeat not counted');
+  assert.ok((await noticesFor(buyer.id)).some((n) => /orders left unpaid - Figmark's team is reviewing/.test(n.title)));
+});
+
+await check('accepted waitlist spots left unpaid warn the buyer at the limit', async () => {
+  const repository = await getRepository();
+  const late = await newBuyer('Waitlist No Show');
+  for (const round of [1, 2]) {
+    const id = await openCampaign(2, `Warning signs: no show ${round}`, { whenFull: 'waitlist' }, 'Books & manga');
+    await book(await newBuyer(`No Show Filler ${round}a`), id);
+    await book(await newBuyer(`No Show Filler ${round}b`), id);
+    await toggleWaitlist(req({ headers: late.headers, params: { id } }), ctx);
+    const [entry] = (await readPreOrder(req({ headers: auth, params: { id } }), ctx)).jsonBody.waitlist;
+    await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'admit', entryId: entry.id } }), ctx);
+    const stored = (await repository.listWaitlist(id)).find((e) => e.id === entry.id);
+    await repository.saveWaitlistEntry({ ...stored, payBy: new Date(Date.now() - 60_000).toISOString() });
+    await readPreOrder(req({ headers: late.headers, params: { id } }), ctx);
+  }
+  assert.deepEqual((await repository.getUserById(late.id)).behaviour.warnings.map((w) => [w.kind, w.count]), [['waitlist_no_shows', 2]]);
+  const told = (await noticesFor(late.id)).filter((n) => n.kind === 'behaviour_warning');
+  assert.equal(told.length, 2, 'warned for each lapse');
+  assert.ok(told.some((n) => /\(1 of 2\)/.test(n.title)));
+  assert.ok(told.some((n) => /reviewing/.test(n.title)));
+});
+
+await check('a refund left unsent past the limit warns the seller once a day, and lifts once it is sent', async () => {
+  const repository = await getRepository();
+  const id = await openCampaign(10, 'Warning signs: refund owed', {}, 'Books & manga');
+  const buyer = await newBuyer('Refund Owed Buyer');
+  const paid = await book(buyer, id);
+  const cancelled = await cancelOrder(req({ headers: auth, params: { id: paid.id }, body: { reason: 'Supplier let me down' } }), ctx);
+  assert.equal(cancelled.jsonBody.order.status, 'payment_reversal_pending');
+  const sellerId = paid.sellerId;
+  const before = (await repository.getUserById(sellerId)).behaviour?.warnings.some((w) => w.kind === 'unreturned_refunds') ?? false;
+  assert.equal(before, false, 'a fresh reversal is not overdue');
+  const stored = await repository.getOrder(paid.id);
+  await repository.updateOrder({ ...stored, reversal: { ...stored.reversal, initiatedAt: new Date(Date.now() - 8 * 86_400_000).toISOString() } });
+  await watch.sweepOverdueRefunds(repository);
+  const warned = (await repository.getUserById(sellerId)).behaviour.warnings.find((w) => w.kind === 'unreturned_refunds');
+  assert.ok(warned && warned.count >= 1, 'warned');
+  assert.ok((await noticesFor(sellerId)).some((n) => n.kind === 'behaviour_warning' && /refunds not returned/.test(n.title)));
+  const reminders = (await noticesFor(sellerId)).filter((n) => n.kind === 'behaviour_warning').length;
+  await watch.sweepOverdueRefunds(repository);
+  assert.equal((await noticesFor(sellerId)).filter((n) => n.kind === 'behaviour_warning').length, reminders, 'the same overdue refund is not warned about twice');
+  // Sent and recorded: no longer owed, and the warning lifts once nothing else is overdue.
+  await repository.updateOrder({ ...(await repository.getOrder(paid.id)), status: 'cancelled_reversed' });
+  await watch.sweepOverdueRefunds(repository);
+  const after = (await repository.getUserById(sellerId)).behaviour.warnings.find((w) => w.kind === 'unreturned_refunds');
+  assert.ok(!after || after.count < warned.count, 'lifted or fewer');
+});
+
+await check('shipping can be one charge, or a figure for 1, 2, 3 or more', async () => {
+  const make = (shippingBands) => createListing(req({ headers: auth, body: {
+    title: 'Banded shipping', priceMinor: 50_000, category: 'Figures', quantityAvailable: 10, quantityMode: 'multiple',
+    shippingMinor: 10_000, shippingBands,
+  } }), ctx);
+  assert.equal((await make([10_000, -5])).status, 400, 'a negative step is refused');
+  assert.equal((await make([1, 2, 3, 4, 5, 6])).status, 400, 'too many steps is refused');
+  const made = await make([10_000, 15_000, 18_000]);
+  assert.equal(made.status, 201, JSON.stringify(made.jsonBody));
+  assert.deepEqual(made.jsonBody.listing.shippingBands, [10_000, 15_000, 18_000]);
+  const buyer = await newBuyer('Band Buyer');
+  for (const [quantity, shipping] of [[1, 10_000], [2, 15_000], [5, 18_000]]) {
+    const order = await orderUnpaid(buyer, made.jsonBody.listing.id, quantity);
+    assert.equal(orderMoney(order).totalMinor, 50_000 * quantity + shipping, `${quantity} ships for ${shipping}`);
+    await discardCheckout(req({ headers: buyer.headers, params: { id: order.id } }), ctx);
+  }
+  // Leave the catalog as it was: later checks count what the feed shows.
+  assert.equal((await deleteListing(req({ headers: auth, params: { id: made.jsonBody.listing.id } }), ctx)).status, 200);
+});
+
 await check('a pre-order has to ask for a real number by a real date', async () => {
   const cases = [
     { fillThreshold: 1, cutoffAt: new Date(Date.now() + 86_400_000).toISOString() },
@@ -4654,10 +5873,64 @@ await check('a pre-order has to ask for a real number by a real date', async () 
     assert.equal(made.status, 400, JSON.stringify(preOrder));
     assert.equal(made.jsonBody.error, 'invalid_preorder');
   }
-  const id = await openCampaign(5, 'Rules default');
+  // Nothing said: the defaults a seller gets on the form.
+  const plain = await createListing(req({ headers: auth, body: {
+    title: 'Rules default', priceMinor: 120_000, category: 'Figures', quantityAvailable: 50,
+    preOrder: { fillThreshold: 5, cutoffAt: new Date(Date.now() + 7 * 86_400_000).toISOString() },
+  } }), ctx);
+  const id = plain.jsonBody.listing.id;
   const view = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
-  assert.equal(view.whenShort, 'cancel');
-  assert.equal(view.whenFull, 'keep_open');
+  assert.equal(view.whenShort, 'ask', 'short at the close asks the seller by default');
+  assert.equal(view.allowMultiple, true);
+  assert.equal(view.whenFull, 'waitlist', 'the waitlist is on unless the seller turns it off');
+});
+
+await check('a pre-order carries a release month or already released, counts delivery from the release, and refuses a multi-item discount', async () => {
+  const day = 86_400_000;
+  const firstOf = (offsetMonths) => {
+    const now = new Date();
+    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offsetMonths, 1)).toISOString();
+  };
+  const cutoffAt = new Date(Date.now() + 7 * day).toISOString();
+  for (const extra of [{ releaseAt: 'soon' }, { releaseAt: firstOf(-1) }, { released: 'yes' }]) {
+    const made = await createListing(req({ headers: auth, body: { title: 'Bad release', priceMinor: 900, preOrder: { fillThreshold: 5, cutoffAt, ...extra } } }), ctx);
+    assert.equal(made.status, 400, JSON.stringify(extra));
+    assert.equal(made.jsonBody.error, 'invalid_preorder');
+  }
+  const discount = { kind: 'discount', scope: 'lot', minItems: 2, discount: { type: 'fixed', value: 100 } };
+  const refused = await createListing(req({ headers: auth, body: {
+    title: 'Discounted campaign', priceMinor: 900, offers: [discount], preOrder: { fillThreshold: 5, cutoffAt },
+  } }), ctx);
+  assert.equal(refused.status, 400);
+  assert.equal(refused.jsonBody.error, 'invalid_offer');
+  assert.match(refused.jsonBody.message, /pre-order/);
+
+  // A day inside a month is kept as that month: the release is never a day.
+  const inMonth = new Date(Date.parse(firstOf(2)) + 17 * day).toISOString();
+  const id = await openCampaign(5, 'Dated campaign', { releaseAt: inMonth });
+  const view = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
+  assert.equal(view.releaseAt, firstOf(2));
+
+  // Booked now, its delivery days count from the end of the two-month window.
+  const buyer = await newBuyer('Release Buyer');
+  await createOrder(req({ headers: buyer.headers, body: { listingId: id } }), ctx);
+  const windowEnd = new Date(Date.parse(firstOf(4)) - 1).toISOString();
+  assert.equal((await orderFor(id, buyer.id)).etaFromAt, windowEnd);
+
+  // Launches slip: moving the month moves the order's start with it.
+  const moved = await editPreOrder(req({ headers: auth, params: { id }, body: { releaseAt: firstOf(5) } }), ctx);
+  assert.equal(moved.status, 200, JSON.stringify(moved.jsonBody));
+  assert.equal(moved.jsonBody.preOrder.releaseAt, firstOf(5));
+  assert.equal((await orderFor(id, buyer.id)).etaFromAt, new Date(Date.parse(firstOf(7)) - 1).toISOString());
+  const bad = await editPreOrder(req({ headers: auth, params: { id }, body: { releaseAt: 'whenever' } }), ctx);
+  assert.equal(bad.status, 409);
+
+  // Already out: no month to wait for, even one sent alongside, and the days count from the booking.
+  const out = await editPreOrder(req({ headers: auth, params: { id }, body: { released: true, releaseAt: firstOf(3) } }), ctx);
+  assert.equal(out.status, 200, JSON.stringify(out.jsonBody));
+  assert.equal(out.jsonBody.preOrder.released, true);
+  assert.equal(out.jsonBody.preOrder.releaseAt, null);
+  assert.equal((await orderFor(id, buyer.id)).etaFromAt, null);
 });
 
 await check('a closed campaign takes no bookings, and closing calls off the ones it had', async () => {
@@ -4671,27 +5944,100 @@ await check('a closed campaign takes no bookings, and closing calls off the ones
   assert.equal((await orderFor(id, buyer.id)).status, 'cancelled', 'nothing paid, so it is simply cancelled');
 });
 
-await check('a called-in pledge that is not paid in time is let go', async () => {
-  const id = await openCampaign(2, 'Lapsing campaign', { whenShort: 'proceed' });
-  const buyer = await newBuyer('Lapse Buyer');
-  const pledger = await newBuyer('Lapse Pledger');
-  await createOrder(req({ headers: buyer.headers, body: { listingId: id } }), ctx);
-  await pledge(req({ headers: pledger.headers, params: { id } }), ctx);
+// Somebody's waitlist entry, straight from the store.
+const entryOf = async (id, userId) =>
+  (await (await getRepository()).listWaitlist(id)).find((entry) => entry.userId === userId && !entry.rejectedAt);
 
-  await patchCampaign(id, { pledgeDueAt: lapseDeadline() });
-  const view = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
-  assert.equal(view.pledgedCount, 0, 'the unpaid place no longer counts');
-  assert.equal((await noticesFor(pledger.id)).filter((r) => r.kind === 'preorder_lapsed').length, 1);
-  // Short again, and the seller said in advance to go ahead regardless.
-  assert.equal(view.proceededShort, true);
-  assert.equal(view.state, 'going');
+await check('an accepted place has no clock: it waits for payment until the seller rejects it', async () => {
+  const id = await openCampaign(2, 'No clock campaign', { whenFull: 'waitlist' });
+  for (const name of ['Clock A', 'Clock B']) await book(await newBuyer(name), id);
+  const waiter = await newBuyer('Clock Waiter');
+  await toggleWaitlist(req({ headers: waiter.headers, params: { id } }), ctx);
+  const entry = await entryOf(id, waiter.id);
+  await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'admit', entryId: entry.id } }), ctx);
+
+  // A day and more goes by: still accepted, still on the waitlist.
+  const repository = await getRepository();
+  await repository.saveWaitlistEntry({ ...(await entryOf(id, waiter.id)), admittedAt: new Date(Date.now() - 3 * 86_400_000).toISOString() });
+  let view = (await readPreOrder(req({ headers: waiter.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(view.mine.accepted, true);
+  assert.equal(view.preOrder.waitlistCount, 1);
+  assert.equal((await noticesFor(waiter.id)).filter((r) => r.kind === 'preorder_lapsed').length, 0);
+
+  // The seller gives the place to someone else by rejecting them.
+  const rejected = await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'dismiss', entryId: entry.id } }), ctx);
+  assert.equal(rejected.status, 200, JSON.stringify(rejected.jsonBody));
+  view = (await readPreOrder(req({ headers: waiter.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(view.preOrder.waitlistCount, 0);
+  assert.equal(view.mine, null);
+  assert.ok((await noticesFor(waiter.id)).some((r) => r.kind === 'preorder_changed'));
+});
+
+await check('an accepted waitlist buyer pays for exactly the spots the seller set, even after the item expired', async () => {
+  const id = await openCampaign(2, 'Accepted after expiry', { whenFull: 'waitlist', allowMultiple: true }, 'Books & manga');
+  for (const name of ['Expiry A', 'Expiry B']) await book(await newBuyer(name), id);
+  const late = await newBuyer('Expiry Late');
+  await toggleWaitlist(req({ headers: late.headers, params: { id }, body: { units: 2 } }), ctx);
+  const entry = await entryOf(id, late.id);
+  assert.equal(entry.units, 2);
+  const decide = (body) => decidePreOrder(req({ headers: auth, params: { id }, body: { entryId: entry.id, ...body } }), ctx);
+
+  // Never more than they asked for, and only a sensible number of days.
+  assert.equal((await decide({ action: 'admit', units: 3 })).status, 409, 'more than asked is refused');
+  assert.equal((await decide({ action: 'admit', payDays: 30 })).status, 409, 'more than two weeks is refused');
+  assert.equal((await decide({ action: 'adjust', payDays: 2 })).status, 409, 'no time to pay before they are accepted');
+
+  // Accepted for both, with three days to pay.
+  const accepted = await decide({ action: 'admit', units: 2, payDays: 3 });
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.jsonBody));
+  let view = (await readPreOrder(req({ headers: late.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(view.mine.acceptedUnits, 2);
+  assert.ok(Math.abs(Date.parse(view.mine.dueAt) - (Date.now() + 3 * 86_400_000)) < 60_000, 'three days from now');
+
+  // The seller drops it to one: the buyer and the seller both see it, and the deadline moves.
+  const fewer = await decide({ action: 'adjust', units: 1, payDays: 1 });
+  assert.equal(fewer.status, 200, JSON.stringify(fewer.jsonBody));
+  const row = fewer.jsonBody.waitlist.find((one) => one.id === entry.id);
+  assert.deepEqual([row.units, row.requestedUnits, row.unitsWas], [1, 2, 2], 'the seller sees what changed');
+  view = (await readPreOrder(req({ headers: late.headers, params: { id } }), ctx)).jsonBody;
+  assert.deepEqual([view.mine.acceptedUnits, view.mine.requestedUnits, view.mine.unitsWas], [1, 2, 2], 'and so does the buyer');
+  assert.ok(Math.abs(Date.parse(view.mine.dueAt) - (Date.now() + 86_400_000)) < 60_000, 'one day from now');
+  assert.ok((await noticesFor(late.id)).some((n) => /changed your spots from 2 to 1/.test(n.title)), 'the buyer is told');
+  assert.equal((await decide({ action: 'adjust', units: 3 })).status, 409, 'still never more than asked');
+  // Back up to what they asked for is fine.
+  assert.equal((await decide({ action: 'adjust', units: 2 })).status, 200);
+  assert.equal((await decide({ action: 'adjust', units: 1 })).status, 200);
+
+  // The listing runs out its time: a stranger cannot buy, the accepted buyer can.
+  const repository = await getRepository();
+  const listing = await repository.getListing(id);
+  await repository.updateListing({ ...listing, expiresAt: new Date(Date.now() - 60_000).toISOString() });
+  const stranger = await createOrder(req({ headers: (await newBuyer('Expiry Stranger')).headers, body: { listingId: id } }), ctx);
+  assert.equal(stranger.status, 409);
+  // Asking for more than was accepted buys exactly what was accepted.
+  const made = await createOrder(req({ headers: late.headers, body: { listingId: id, quantity: 2 } }), ctx);
+  assert.equal(made.status, 201, JSON.stringify(made.jsonBody));
+  assert.equal(made.jsonBody.order.quantity, 1, 'exactly the one spot the seller accepted');
+  const paid = await payFor(late, made.jsonBody.order.id);
+  assert.ok(paid.placedAt, 'placed and paid after the item expired');
+  view = (await readPreOrder(req({ headers: late.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(view.mine.accepted, false, 'the held spot is now the order');
+  assert.equal(view.mine.booked, 1);
+  // Once paid, there is nothing left to change.
+  assert.equal((await decide({ action: 'adjust', units: 1 })).status, 409);
+
+  // Kept out of the demo shop's trending list, which later checks read the top of.
+  const longAgo = new Date(Date.now() - 60 * 86_400_000).toISOString();
+  for (const order of await repository.listOrdersForListing(id)) {
+    await repository.updateOrder({ ...order, createdAt: longAgo, placedAt: order.placedAt ? longAgo : null });
+  }
 });
 
 await check('short at the cutoff under "ask me": paused, and the seller decides', async () => {
   const id = await openCampaign(10, 'Asking campaign', { whenShort: 'ask' });
-  const pledger = await newBuyer('Ask Pledger');
+  const buyer = await newBuyer('Ask Buyer');
   const sellerId = (await (await getRepository()).getListing(id)).sellerId;
-  await pledge(req({ headers: pledger.headers, params: { id }, body: { units: 3 } }), ctx);
+  await book(buyer, id, 3);
   await expireCampaign(id);
 
   const paused = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
@@ -4701,22 +6047,20 @@ await check('short at the cutoff under "ask me": paused, and the seller decides'
   assert.match(await bookingRefusal(await newBuyer('Ask Late'), id), /deciding/);
 
   // Somebody who is not the seller cannot decide for them.
-  const outsider = await decidePreOrder(req({ headers: pledger.headers, params: { id }, body: { action: 'proceed' } }), ctx);
+  const outsider = await decidePreOrder(req({ headers: buyer.headers, params: { id }, body: { action: 'proceed' } }), ctx);
   assert.ok(outsider.status === 403 || outsider.status === 401, `got ${outsider.status}`);
 
   const going = await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'proceed' } }), ctx);
   assert.equal(going.status, 200, JSON.stringify(going.jsonBody));
-  assert.equal(going.jsonBody.preOrder.state, 'called', 'going ahead, with the pledges being called in');
+  assert.equal(going.jsonBody.preOrder.state, 'going', 'everybody in it has booked');
   assert.equal(going.jsonBody.preOrder.proceededShort, true);
-  assert.equal((await noticesFor(pledger.id)).filter((r) => r.kind === 'preorder_due').length, 1);
-  // ...and the pledger can book their place after the cutoff.
-  assert.equal(await bookingRefusal(pledger, id), null);
+  assert.ok((await noticesFor(buyer.id)).some((r) => r.kind === 'preorder_filled' && /going ahead/.test(r.title)));
 });
 
 await check('a paused campaign can be given more time, and cancels itself if nobody decides', async () => {
   const id = await openCampaign(10, 'Extend campaign', { whenShort: 'ask' });
-  const pledger = await newBuyer('Extend Pledger');
-  await pledge(req({ headers: pledger.headers, params: { id } }), ctx);
+  const buyer = await newBuyer('Extend Buyer');
+  await book(buyer, id);
   await expireCampaign(id);
   await readPreOrder(req({ params: { id } }), ctx);
 
@@ -4725,10 +6069,10 @@ await check('a paused campaign can be given more time, and cancels itself if nob
   assert.equal(extended.status, 200, JSON.stringify(extended.jsonBody));
   assert.equal(extended.jsonBody.preOrder.state, 'open');
   assert.equal(extended.jsonBody.preOrder.cutoffAt, cutoffAt);
-  assert.ok((await noticesFor(pledger.id)).some((r) => r.kind === 'preorder_changed' && /more time/.test(r.title)));
+  assert.ok((await noticesFor(buyer.id)).some((r) => r.kind === 'preorder_changed' && /more time/.test(r.title)));
 
   const idle = await openCampaign(10, 'Undecided campaign', { whenShort: 'ask' });
-  await pledge(req({ headers: pledger.headers, params: { id: idle } }), ctx);
+  await book(buyer, idle);
   await expireCampaign(idle);
   await readPreOrder(req({ params: { id: idle } }), ctx);
   await patchCampaign(idle, { decisionDueAt: lapseDeadline() });
@@ -4738,7 +6082,7 @@ await check('a paused campaign can be given more time, and cancels itself if nob
 await check('the seller can go ahead early with fewer, or call it off and refund', async () => {
   const id = await openCampaign(10, 'Early campaign');
   const buyer = await newBuyer('Early Buyer');
-  await createOrder(req({ headers: buyer.headers, body: { listingId: id } }), ctx);
+  await book(buyer, id);
   const early = await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'proceed' } }), ctx);
   assert.equal(early.jsonBody.preOrder.state, 'going', 'everybody in it has booked');
 
@@ -4753,107 +6097,297 @@ await check('the seller can go ahead early with fewer, or call it off and refund
 
 await check('the seller edits the number, the date and the rules', async () => {
   const id = await openCampaign(10, 'Edited campaign');
-  const pledger = await newBuyer('Edit Pledger');
-  await pledge(req({ headers: pledger.headers, params: { id }, body: { units: 3 } }), ctx);
+  const buyer = await newBuyer('Edit Buyer');
+  await book(buyer, id, 3);
 
-  const stranger = await editPreOrder(req({ headers: pledger.headers, params: { id }, body: { fillThreshold: 3 } }), ctx);
+  const stranger = await editPreOrder(req({ headers: buyer.headers, params: { id }, body: { fillThreshold: 3 } }), ctx);
   assert.ok(stranger.status === 403 || stranger.status === 401, `got ${stranger.status}`);
 
   const past = await editPreOrder(req({ headers: auth, params: { id }, body: { cutoffAt: lapseDeadline() } }), ctx);
   assert.equal(past.status, 409);
 
-  const rules = await editPreOrder(req({ headers: auth, params: { id }, body: { whenShort: 'ask', whenFull: 'waitlist' } }), ctx);
+  const rules = await editPreOrder(req({ headers: auth, params: { id }, body: { whenShort: 'ask', whenFull: 'keep_open' } }), ctx);
   assert.equal(rules.status, 200, JSON.stringify(rules.jsonBody));
   assert.equal(rules.jsonBody.preOrder.whenShort, 'ask');
-  assert.equal(rules.jsonBody.preOrder.whenFull, 'waitlist');
+  assert.equal(rules.jsonBody.preOrder.whenFull, 'keep_open');
 
   // Lowered to what is already in: it fills on the spot.
   const lowered = await editPreOrder(req({ headers: auth, params: { id }, body: { fillThreshold: 3 } }), ctx);
-  assert.equal(lowered.jsonBody.preOrder.state, 'called');
-  assert.ok((await noticesFor(pledger.id)).some((r) => r.kind === 'preorder_changed'));
-  assert.equal((await noticesFor(pledger.id)).filter((r) => r.kind === 'preorder_filled').length, 1);
+  assert.equal(lowered.jsonBody.preOrder.state, 'going');
+  assert.ok((await noticesFor(buyer.id)).some((r) => r.kind === 'preorder_changed'));
+  assert.equal((await noticesFor(buyer.id)).filter((r) => r.kind === 'preorder_filled').length, 1);
 
   const settled = await editPreOrder(req({ headers: auth, params: { id }, body: { fillThreshold: 20 } }), ctx);
   assert.equal(settled.status, 409, 'the number is settled once it is going ahead');
 });
 
-await check('after it fills, newcomers wait in line, and freed places go to them', async () => {
+await check('once every place is booked, newcomers join the waitlist instead of buying', async () => {
   const id = await openCampaign(2, 'Waitlist campaign', { whenFull: 'waitlist' });
-  const first = await newBuyer('Wait First');
-  const second = await newBuyer('Wait Second');
+  const sellerId = (await (await getRepository()).getListing(id)).sellerId;
+  await book(await newBuyer('Wait First'), id);
+  await book(await newBuyer('Wait Second'), id);
   const third = await newBuyer('Wait Third');
-  await pledge(req({ headers: first.headers, params: { id } }), ctx);
-  await pledge(req({ headers: second.headers, params: { id } }), ctx);
 
-  const queued = await pledge(req({ headers: third.headers, params: { id } }), ctx);
+  assert.match(await bookingRefusal(third, id), /waitlist/, 'full: no more buying');
+  const queued = await toggleWaitlist(req({ headers: third.headers, params: { id } }), ctx);
   assert.equal(queued.status, 200, JSON.stringify(queued.jsonBody));
   assert.equal(queued.jsonBody.preOrder.waitlistCount, 1);
-  assert.equal(queued.jsonBody.preOrder.committed, 2, 'waiting is not being in');
+  assert.equal(queued.jsonBody.preOrder.committed, 2, 'waiting is not booked');
   assert.equal(queued.jsonBody.mine.waitlisted, 1);
-  assert.match(await bookingRefusal(third, id), /waitlist/);
+  assert.equal(queued.jsonBody.mine.accepted, false);
+  assert.ok((await noticesFor(sellerId)).some((r) => r.kind === 'preorder_waitlist' && /Wait Third/.test(r.title)),
+    'the seller hears somebody is waiting');
 
-  // The first books; the second does not pay in time, which frees a place.
-  await createOrder(req({ headers: first.headers, body: { listingId: id } }), ctx);
-  await patchCampaign(id, { pledgeDueAt: lapseDeadline() });
-  const after = (await readPreOrder(req({ headers: third.headers, params: { id } }), ctx)).jsonBody;
-  assert.equal(after.preOrder.waitlistCount, 0);
-  assert.equal(after.mine.waitlisted, null);
-  assert.ok(after.mine.dueAt, 'an offer comes with its own deadline');
-  assert.equal((await noticesFor(third.id)).filter((r) => r.kind === 'preorder_offer').length, 1);
-  assert.equal(await bookingRefusal(third, id), null, 'an offered place can be booked');
+  // A second tap is leaving.
+  const left = await toggleWaitlist(req({ headers: third.headers, params: { id } }), ctx);
+  assert.equal(left.jsonBody.preOrder.waitlistCount, 0);
+  assert.equal(left.jsonBody.mine, null);
 });
 
-await check('the seller admits the waitlist, or lets it go', async () => {
-  const id = await openCampaign(2, 'Admit campaign', { whenFull: 'waitlist' });
-  const people = [];
-  for (const name of ['Admit A', 'Admit B', 'Admit C', 'Admit D', 'Admit E']) people.push(await newBuyer(name));
-  for (const person of people) await pledge(req({ headers: person.headers, params: { id } }), ctx);
+await check('the seller accepts or rejects each person on the waitlist', async () => {
+  const id = await openCampaign(5, 'Accept campaign', { whenFull: 'waitlist' });
+  for (const name of ['Admit A', 'Admit B', 'Admit C', 'Admit D', 'Admit E']) await book(await newBuyer(name), id);
+  const waiters = [];
+  for (const name of ['Waiter F', 'Waiter G', 'Waiter H']) {
+    const person = await newBuyer(name);
+    await toggleWaitlist(req({ headers: person.headers, params: { id } }), ctx);
+    waiters.push(person);
+  }
 
-  const before = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
-  assert.equal(before.waitlistCount, 3);
+  const seller = (await readPreOrder(req({ headers: auth, params: { id } }), ctx)).jsonBody;
+  assert.equal(seller.preOrder.waitlistCount, 3);
+  assert.deepEqual(seller.waitlist.map((entry) => entry.ref.name), ['Waiter F', 'Waiter G', 'Waiter H']);
+  const buyerView = (await readPreOrder(req({ headers: waiters[0].headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(buyerView.waitlist, null, 'only the seller sees who is waiting');
 
-  const admitted = await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'admit', units: 1 } }), ctx);
-  assert.equal(admitted.status, 200, JSON.stringify(admitted.jsonBody));
-  assert.equal(admitted.jsonBody.preOrder.waitlistCount, 2);
-  assert.equal(admitted.jsonBody.preOrder.committed, 3, 'the seller chose to take one more than the threshold');
-  assert.equal((await noticesFor(people[2].id)).filter((r) => r.kind === 'preorder_offer').length, 1);
+  // Accept one: they are told, and stay on the waitlist until they buy.
+  const [f, g] = seller.waitlist;
+  const accepted = await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'admit', entryId: f.id } }), ctx);
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.jsonBody));
+  assert.equal(accepted.jsonBody.preOrder.committed, 5, 'not booked until they buy');
+  assert.equal(accepted.jsonBody.preOrder.waitlistCount, 3);
+  assert.equal(accepted.jsonBody.preOrder.acceptedCount, 1);
+  assert.deepEqual(accepted.jsonBody.waitlist.map((entry) => [entry.ref.name, Boolean(entry.acceptedAt)]),
+    [['Waiter F', true], ['Waiter G', false], ['Waiter H', false]]);
+  assert.equal((await noticesFor(waiters[0].id)).filter((r) => r.kind === 'preorder_offer').length, 1);
 
-  const dismissed = await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'dismiss' } }), ctx);
-  assert.equal(dismissed.jsonBody.preOrder.waitlistCount, 0);
-  assert.ok((await noticesFor(people[4].id)).some((r) => r.kind === 'preorder_changed'));
+  // The accepted buyer holds a place, with a day to buy it - and can.
+  const mine = (await readPreOrder(req({ headers: waiters[0].headers, params: { id } }), ctx)).jsonBody.mine;
+  assert.equal(mine.accepted, true);
+  // The seller left the default: pay while bookings are open, so the deadline is the cutoff.
+  const cutoffAt = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder.cutoffAt;
+  assert.equal(mine.dueAt, cutoffAt, 'an accepted spot is paid for by the time bookings close');
+  assert.match((await noticesFor(waiters[0].id)).find((r) => r.kind === 'preorder_offer').title, /^Pay by /);
+  const placed = await orderUnpaid(waiters[0], id);
+  const pending = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
+  assert.equal(pending.committed, 5, 'ordered, not paid: still on the waitlist');
+  assert.equal(pending.waitlistCount, 3);
+  await payFor(waiters[0], placed.id);
+  const after = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
+  assert.equal(after.committed, 6, 'bought: now it is booked - 6 of 5');
+  assert.equal(after.waitlistCount, 2, 'and off the waitlist');
+  assert.equal(after.acceptedCount, 0);
+
+  // Reject one: they are let go and told; the last one still waits.
+  const rejected = await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'dismiss', entryId: g.id } }), ctx);
+  assert.equal(rejected.jsonBody.preOrder.waitlistCount, 1);
+  assert.equal(rejected.jsonBody.preOrder.committed, 6);
+  assert.ok((await noticesFor(waiters[1].id)).some((r) => r.kind === 'preorder_changed'));
+  assert.match(await bookingRefusal(waiters[1], id), /waitlist/);
+
+  const gone = await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'admit', entryId: g.id } }), ctx);
+  assert.equal(gone.status, 409, 'somebody rejected is no longer there to accept');
+  const stranger = await decidePreOrder(req({ headers: waiters[2].headers, params: { id }, body: { action: 'admit' } }), ctx);
+  assert.ok(stranger.status === 403 || stranger.status === 401, `got ${stranger.status}`);
+});
+
+await check('my purchases lists the waitlists a buyer is on, and an accepted place', async () => {
+  const { myWaitlistRoute: myWaitlist } = await import(new URL('preorder-routes.js', fns));
+  const id = await openCampaign(2, 'Listed waitlist', { whenFull: 'waitlist' });
+  for (const name of ['Listed A', 'Listed B']) await book(await newBuyer(name), id);
+  const waiter = await newBuyer('Listed Waiter');
+  await toggleWaitlist(req({ headers: waiter.headers, params: { id } }), ctx);
+
+  let entries = (await myWaitlist(req({ headers: waiter.headers }), ctx)).jsonBody.entries;
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].listingId, id);
+  assert.equal(entries[0].position, 1);
+  assert.equal(entries[0].accepted, false);
+
+  const entry = await entryOf(id, waiter.id);
+  await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'admit', entryId: entry.id } }), ctx);
+  entries = (await myWaitlist(req({ headers: waiter.headers }), ctx)).jsonBody.entries;
+  assert.equal(entries[0].accepted, true);
+  // The pay-by deadline shows in My Purchases too - here, when bookings close.
+  assert.equal(entries[0].dueAt, (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder.cutoffAt);
+
+  // Bought: no longer a waitlist, it is an order in My Purchases.
+  await book(waiter, id);
+  assert.deepEqual((await myWaitlist(req({ headers: waiter.headers }), ctx)).jsonBody.entries, []);
+});
+
+await check('once bookings close the seller has 7 days to decide, then the waitlist is turned away - with nobody looking', async () => {
+  const { closeDuePreOrders } = await import(new URL('preorder.js', fns));
+  const repository = await getRepository();
+  const id = await openCampaign(2, 'Closing waitlist', { whenFull: 'waitlist' });
+  const sellerId = (await repository.getListing(id)).sellerId;
+  for (const name of ['Window A', 'Window B']) await book(await newBuyer(name), id);
+  const waiters = [await newBuyer('Window Waiter 1'), await newBuyer('Window Waiter 2')];
+  for (const person of waiters) await toggleWaitlist(req({ headers: person.headers, params: { id } }), ctx);
+  assert.equal((await repository.getListing(id)).preOrder.offerCheckAt, (await repository.getListing(id)).preOrder.cutoffAt,
+    'the clock looks again when bookings close');
+
+  // Bookings close: the seller is told, once, and by when to decide.
+  const closedAt = new Date(Date.now() - 60_000).toISOString();
+  await patchCampaign(id, { cutoffAt: closedAt, offerCheckAt: closedAt });
+  assert.ok(await closeDuePreOrders(repository) >= 1);
+  await readPreOrder(req({ params: { id } }), ctx);
+  const told = (await noticesFor(sellerId)).filter((r) => r.kind === 'preorder_waitlist' && /Bookings closed/.test(r.title));
+  assert.equal(told.length, 1);
+  assert.match(told[0].body, /rejected automatically/);
+  const { waitlistDecideBy } = await import(new URL('../api/dist/shared/preorder.js', import.meta.url));
+  assert.equal((await repository.getListing(id)).preOrder.offerCheckAt, waitlistDecideBy({ cutoffAt: closedAt }));
+
+  // The window ends and nobody decided: the clock turns them away, and tells everyone.
+  const longAgo = new Date(Date.now() - 8 * 86_400_000).toISOString();
+  await patchCampaign(id, { cutoffAt: longAgo, offerCheckAt: longAgo });
+  assert.ok(await closeDuePreOrders(repository) >= 1);
+  const after = (await repository.getListing(id)).preOrder;
+  assert.equal(after.waitlistCount, 0);
+  assert.equal(after.offerCheckAt ?? null, null);
+  for (const person of waiters) {
+    assert.ok((await noticesFor(person.id)).some((r) => r.kind === 'preorder_changed' && /could not take you/.test(r.title)));
+  }
+  assert.ok((await noticesFor(sellerId)).some((r) => r.kind === 'preorder_waitlist' && /cleared/.test(r.title)));
+});
+
+await check('going ahead with fewer: closed bookings say closed, open ones still sell, and the seller can extend', async () => {
+  // The listing in the report: going ahead with fewer, nobody paid, bookings closed.
+  const id = await openCampaign(5, 'Short and closed', { whenFull: 'waitlist' });
+  const past = new Date(Date.now() - 3_600_000).toISOString();
+  await patchCampaign(id, { cutoffAt: past, filledAt: past, proceededShortAt: past });
+  const late = await newBuyer('Short Late');
+  const refused = await bookingRefusal(late, id);
+  assert.match(refused, /closed/, 'not "full" - bookings have closed');
+  assert.doesNotMatch(refused, /full/);
+
+  // A checkout opened while it was open says so before any money is sent, not after.
+  const early = await openCampaign(5, 'Closed while in the cart', { whenFull: 'waitlist' });
+  const carted = await newBuyer('Cart Holder');
+  assert.equal(await bookingRefusal(carted, early), null);
+  const draft = await orderFor(early, carted.id);
+  await patchCampaign(early, { cutoffAt: past, filledAt: past, proceededShortAt: past });
+  // Still in the cart: not placed yet.
+  await (await getRepository()).updateOrder({ ...draft, placedAt: null, status: 'pending_payment' });
+  const quote = await checkout(req({ headers: carted.headers, params: { id: draft.id } }), ctx);
+  assert.equal(quote.status, 200);
+  assert.match(quote.jsonBody.unavailable ?? '', /closed/, 'the checkout stops them before the payment form');
+
+  // Before the cutoff, going ahead with places left still sells them.
+  const open = await openCampaign(5, 'Short and open', { whenFull: 'waitlist' });
+  await patchCampaign(open, { filledAt: past, proceededShortAt: past });
+  assert.equal(await bookingRefusal(await newBuyer('Short Early'), open), null);
+
+  // The seller can give the closed one more time, and it fills again.
+  const cutoffAt = new Date(Date.now() + 5 * 86_400_000).toISOString();
+  const extended = await editPreOrder(req({ headers: auth, params: { id }, body: { cutoffAt } }), ctx);
+  assert.equal(extended.status, 200, JSON.stringify(extended.jsonBody));
+  assert.equal(extended.jsonBody.preOrder.proceededShort, false);
+  assert.equal(extended.jsonBody.preOrder.state, 'open');
+  assert.equal(await bookingRefusal(late, id), null);
+});
+
+await check('the 7-day mark clears accepted buyers who have not paid, too', async () => {
+  const { closeDuePreOrders } = await import(new URL('preorder.js', fns));
+  const repository = await getRepository();
+  const id = await openCampaign(2, 'Clears accepted', { whenFull: 'waitlist' });
+  for (const name of ['Clear A', 'Clear B']) await book(await newBuyer(name), id);
+  const accepted = await newBuyer('Clear Accepted');
+  await toggleWaitlist(req({ headers: accepted.headers, params: { id } }), ctx);
+  await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'admit', entryId: (await entryOf(id, accepted.id)).id } }), ctx);
+  const longAgo = new Date(Date.now() - 8 * 86_400_000).toISOString();
+  await patchCampaign(id, { cutoffAt: longAgo, offerCheckAt: longAgo, waitlistNoticeAt: longAgo });
+  assert.ok(await closeDuePreOrders(repository) >= 1);
+  assert.equal((await repository.getListing(id)).preOrder.waitlistCount, 0);
+  const roster = (await readPreOrder(req({ headers: accepted.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(roster.mine, null, 'their accepted place is cleared');
+});
+
+await check('somebody rejected can join the waitlist again, on the same entry', async () => {
+  const id = await openCampaign(2, 'Rejoin', { whenFull: 'waitlist' });
+  for (const name of ['Rejoin A', 'Rejoin B']) await book(await newBuyer(name), id);
+  const waiter = await newBuyer('Rejoin Waiter');
+  await toggleWaitlist(req({ headers: waiter.headers, params: { id } }), ctx);
+  const first = await entryOf(id, waiter.id);
+  await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'dismiss', entryId: first.id } }), ctx);
+  const again = await toggleWaitlist(req({ headers: waiter.headers, params: { id } }), ctx);
+  assert.equal(again.status, 200, JSON.stringify(again.jsonBody));
+  assert.equal(again.jsonBody.mine.waitlisted, 1);
+  const entries = await (await getRepository()).listWaitlist(id);
+  assert.equal(entries.filter((entry) => entry.userId === waiter.id).length, 1, 'one entry per person per pre-order');
+});
+
+await check('the shop sees every waitlist request on its Orders tab and in "needs you"', async () => {
+  const { waitlistRequestsRoute: waitlistRequests } = await import(new URL('preorder-routes.js', fns));
+  const id = await openCampaign(2, 'Orders waitlist', { whenFull: 'waitlist' });
+  for (const name of ['Orders A', 'Orders B']) await book(await newBuyer(name), id);
+  const first = await newBuyer('Orders Waiter 1');
+  const second = await newBuyer('Orders Waiter 2');
+  for (const person of [first, second]) await toggleWaitlist(req({ headers: person.headers, params: { id } }), ctx);
+  await decidePreOrder(req({ headers: auth, params: { id }, body: { action: 'admit', entryId: (await entryOf(id, first.id)).id } }), ctx);
+
+  const { groups } = (await waitlistRequests(req({ headers: auth }), ctx)).jsonBody;
+  const group = groups.find((entry) => entry.listingId === id);
+  assert.ok(group, 'the pre-order is listed');
+  assert.deepEqual(group.waiting.map((entry) => entry.ref.name), ['Orders Waiter 2']);
+  assert.deepEqual(group.accepted.map((entry) => entry.ref.name), ['Orders Waiter 1']);
+  assert.equal(group.decideBy, null, 'bookings are still open');
+
+  const todo = (await sellDashboard(req({ headers: auth }), ctx)).jsonBody.todo;
+  assert.ok(todo.waitlist >= 1, 'counted under needs you');
+  const stranger = await waitlistRequests(req({ headers: first.headers, query: { store: 'usr_demo' } }), ctx);
+  assert.equal(stranger.status, 403);
+});
+
+await check('with the waitlist off, it keeps taking bookings or stops - nobody queues', async () => {
+  const open = await openCampaign(2, 'Keep-open campaign', { whenFull: 'keep_open' });
+  for (const name of ['Open A', 'Open B']) await book(await newBuyer(name), open);
+  const late = await newBuyer('Open Late');
+  assert.equal(await bookingRefusal(late, open), null, 'still taking bookings');
+  const noQueue = await toggleWaitlist(req({ headers: late.headers, params: { id: open } }), ctx);
+  assert.equal(noQueue.status, 409);
+  assert.equal(noQueue.jsonBody.error, 'preorder_open');
 
   const closed = await openCampaign(2, 'Full-stop campaign', { whenFull: 'close' });
-  await pledge(req({ headers: people[0].headers, params: { id: closed } }), ctx);
-  await pledge(req({ headers: people[1].headers, params: { id: closed } }), ctx);
-  const turnedAway = await pledge(req({ headers: people[2].headers, params: { id: closed } }), ctx);
+  for (const name of ['Stop A', 'Stop B']) await book(await newBuyer(name), closed);
+  const turnedAway = await toggleWaitlist(req({ headers: late.headers, params: { id: closed } }), ctx);
   assert.equal(turnedAway.status, 409);
   assert.equal(turnedAway.jsonBody.error, 'preorder_full');
 });
 
-await check('one last call on the final day, and the recruiter hears who came', async () => {
+await check('one last call on the final day, said once', async () => {
   const id = await openCampaign(10, 'Last call campaign');
-  const recruiter = await newBuyer('Last Recruiter');
-  const recruited = await newBuyer('Last Recruited');
-  await pledge(req({ headers: recruiter.headers, params: { id } }), ctx);
-  await pledge(req({ headers: recruited.headers, params: { id }, body: { via: recruiter.id } }), ctx);
-  const told = (await noticesFor(recruiter.id)).filter((r) => r.kind === 'preorder_brought');
-  assert.equal(told.length, 1);
-  assert.match(told[0].title, /Last Recruited/);
+  const buyer = await newBuyer('Last Caller');
+  await book(buyer, id);
 
   await patchCampaign(id, { cutoffAt: new Date(Date.now() + 6 * 3_600_000).toISOString() });
   await readPreOrder(req({ params: { id } }), ctx);
   await readPreOrder(req({ params: { id } }), ctx);
-  assert.equal((await noticesFor(recruited.id)).filter((r) => r.kind === 'preorder_last_call').length, 1);
+  assert.equal((await noticesFor(buyer.id)).filter((r) => r.kind === 'preorder_last_call').length, 1);
 });
 
 await check('the listing page carries the group, not just the counter', async () => {
   const id = await openCampaign(10, 'Detail campaign');
-  const buyer = await newBuyer('Detail Pledger');
-  await pledge(req({ headers: buyer.headers, params: { id }, body: { listed: true } }), ctx);
+  const buyer = await newBuyer('Detail Buyer');
+  await book(buyer, id);
 
   const page = (await listingDetail(req({ params: { id } }), ctx)).jsonBody;
-  assert.equal(page.preOrder.preOrder.pledgedCount, 1);
-  assert.deepEqual(page.preOrder.people.map((row) => row.ref.name), ['Detail Pledger']);
+  assert.equal(page.preOrder.preOrder.committed, 1);
+  assert.equal(page.preOrder.unlisted, 1);
+  // The seller's page carries the waitlist, and still no booked buyer's name.
+  const own = (await listingDetail(req({ headers: auth, params: { id } }), ctx)).jsonBody;
+  assert.deepEqual(own.preOrder.people, []);
+  assert.deepEqual(own.preOrder.waitlist, []);
 
   // An ordinary listing has none of it rather than an empty one.
   const plain = await createListing(req({ headers: auth, body: { title: 'No meter', priceMinor: 500 } }), ctx);
@@ -4863,7 +6397,7 @@ await check('the listing page carries the group, not just the counter', async ()
 
 await check('the bar and the list under it are the same set of people', async () => {
   // The one way this feature can lie: counters cached on the listing drifting
-  // from the pledges and orders the roster is drawn from. Checked against the
+  // from the waitlist and orders the roster is drawn from. Checked against the
   // fixtures rather than something built here, because those are the rows that
   // predate the counters and would drift first.
   const board = (await feed(req({ query: { kind: 'pre_order' } }), ctx)).jsonBody.listings;
@@ -4873,14 +6407,14 @@ await check('the bar and the list under it are the same set of people', async ()
     const roster = (await readPreOrder(req({ params: { id: card.id } }), ctx)).jsonBody;
     const view = roster.preOrder;
 
-    assert.equal(view.committed, view.filledCount + view.pledgedCount, card.id);
+    assert.equal(view.committed, view.filledCount, card.id);
 
     const booked = roster.people.filter((row) => row.booked).reduce((n, row) => n + row.units, 0);
-    const pledged = roster.people.filter((row) => !row.booked).reduce((n, row) => n + row.units, 0);
+    const accepted = roster.people.filter((row) => !row.booked).reduce((n, row) => n + row.units, 0);
     // Named people only, so the roster can be short of the count - but never
     // over it, which would mean somebody is on the list and not in the number.
     assert.ok(booked <= view.filledCount, `${card.id}: more booked rows than booked units`);
-    assert.ok(pledged <= view.pledgedCount, `${card.id}: more pledged rows than pledged units`);
+    assert.equal(accepted, 0, `${card.id}: nobody is named who has not booked`);
     assert.equal(
       roster.people.length + roster.unlisted >= 1 || view.committed === 0,
       true,
@@ -5490,7 +7024,7 @@ await check('deleting an account takes its hidden listings too', async () => {
   assert.equal(seller.status, 201, JSON.stringify(seller.jsonBody));
   const theirs = { authorization: `Bearer ${seller.jsonBody.token}` };
   const shop = await saveStorefront(req({
-    headers: theirs, body: { storefrontName: 'Briefly', username: 'briefly_shop' },
+    headers: theirs, body: { storefrontName: 'Briefly', username: 'briefly_shop', payment: { upiId: 'briefly@upi' } },
   }), ctx);
   assert.equal(shop.status, 200, JSON.stringify(shop.jsonBody));
 
@@ -5584,16 +7118,19 @@ await check('a rejected pre-order gives its place back too', async () => {
   const buyer = await newBuyer('Rejected Booker');
   const placed = await createOrder(req({ headers: buyer.headers, body: { listingId: id, quantity: 2 } }), ctx);
 
-  const filled = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
-  assert.equal(filled.filledCount, 2);
+  // Not paid yet, so not booked - but it holds its places while it waits.
+  const filled = (await readPreOrder(req({ headers: buyer.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(filled.preOrder.filledCount, 0);
+  assert.equal(filled.mine.awaitingPayment, 2);
 
   await rejectOrder(req({
     headers: auth, params: { id: placed.jsonBody.order.id },
     body: { reason: 'The supplier pulled this line.' },
   }), ctx);
 
-  const after = (await readPreOrder(req({ params: { id } }), ctx)).jsonBody.preOrder;
-  assert.equal(after.filledCount, 0, 'a cancelled order must not hold a place nobody can take');
+  const after = (await readPreOrder(req({ headers: buyer.headers, params: { id } }), ctx)).jsonBody;
+  assert.equal(after.preOrder.filledCount, 0);
+  assert.equal(after.mine, null, 'a cancelled order must not hold a place nobody can take');
 });
 
 await check('the buyer cannot turn down their own order, and neither side can once money is held', async () => {
@@ -5608,7 +7145,7 @@ await check('the buyer cannot turn down their own order, and neither side can on
 
   // The buyer is a party to it, but rejecting is the seller's word.
   const wrongSide = await rejectOrder(req({
-    headers: buyer.headers, params: { id: orderId }, body: { reason: 'Changed my mind.' },
+    headers: buyer.headers, params: { id: orderId }, body: { reason: 'Changed my mind about the packing here.' },
   }), ctx);
   assert.equal(wrongSide.status, 409);
 
@@ -5900,53 +7437,6 @@ await check('an unlisted handler is a working handler, not a listed one', async 
   assert.deepEqual(filtered.providers.map((row) => row.userId), ['usr_hnd_southline']);
 });
 
-await check('offering a service puts you on the list, and withdrawing takes you off', async () => {
-  const made = await signup(req({
-    body: {
-      acceptTerms: true, displayName: 'Kochi Parcel Co', email: 'kochi@figmark.example',
-      phone: '+919000078811', password: 'longenough1',
-    },
-  }), ctx);
-  assert.equal(made.status, 201, JSON.stringify(made.jsonBody));
-  const theirs = { authorization: `Bearer ${made.jsonBody.token}` };
-
-  const offered = await offerService(req({
-    headers: theirs,
-    body: {
-      kind: 'handler', companyName: 'Kochi Parcel Co', places: ['Kochi', 'Thrissur'],
-      description: 'Same-day breakdown at COK.', contactPhone: '+919000078811',
-    },
-  }), ctx);
-  assert.equal(offered.status, 200, JSON.stringify(offered.jsonBody));
-  assert.deepEqual(offered.jsonBody.profile.cities, ['Kochi', 'Thrissur']);
-
-  const listed = (await serviceDirectory(req({ params: { kind: 'handler' } }), ctx)).jsonBody;
-  assert.ok(listed.providers.some((row) => row.name === 'Kochi Parcel Co'));
-
-  // And it is now one of their own.
-  const hub = (await servicesHub(req({ headers: theirs }), ctx)).jsonBody;
-  assert.deepEqual(hub.mine, ['handler']);
-
-  // Withdrawing is a flag, not a delete: the lots they have already carried
-  // still have to resolve to a name.
-  const withdrawn = await offerService(req({ headers: theirs, body: { kind: 'handler', listed: false } }), ctx);
-  assert.equal(withdrawn.status, 200);
-  assert.equal(withdrawn.jsonBody.profile.companyName, 'Kochi Parcel Co', 'the entry survives');
-  const after = (await serviceDirectory(req({ params: { kind: 'handler' } }), ctx)).jsonBody;
-  assert.equal(after.providers.some((row) => row.name === 'Kochi Parcel Co'), false);
-  // Still theirs, still on their own screen - just not on offer.
-  assert.deepEqual((await servicesHub(req({ headers: theirs }), ctx)).jsonBody.mine, ['handler']);
-});
-
-await check('what you cannot sign up for, you cannot sign up for', async () => {
-  for (const kind of ['supplier', 'plumber']) {
-    const refused = await offerService(req({ headers: auth, body: { kind } }), ctx);
-    assert.equal(refused.status, 400, `${kind} should not be self-service`);
-    assert.equal(refused.jsonBody.error, 'invalid_service');
-  }
-
-});
-
 await check('a shop names a handler, and the lot turns up on their screen', async () => {
   const handlerAuth = { authorization: `Bearer ${(await login(req({
     body: { identifier: HANDLER_EMAIL, password: DEMO_PASSWORD },
@@ -6008,10 +7498,20 @@ await check('a handler works the India end, and no earlier', async () => {
   assert.equal(ready.status, 403, 'Ready to dispatch is the shop’s press on every lot');
   await setCheckpoint(req({ headers: auth, params: { id: order.id }, body: { checkpoint: 'ready_to_dispatch', on: false } }), ctx);
   await setCheckpoint(req({ headers: auth, params: { id: order.id }, body: { checkpoint: 'dispatched', on: false } }), ctx);
-  const early = await setCheckpoint(req({ headers: handlerAuth, params: { id: order.id }, body: { checkpoint: 'dispatched', on: true } }), ctx);
+  const early = await setCheckpoint(req({ headers: handlerAuth, params: { id: order.id }, body: { checkpoint: 'dispatched', on: true, awb: 'AWB-TEST', courier: 'TestCourier' } }), ctx);
   assert.equal(early.status, 409, 'nothing goes out before the shop clears it');
   assert.equal((await setCheckpoint(req({ headers: auth, params: { id: order.id }, body: { checkpoint: 'ready_to_dispatch', on: true } }), ctx)).status, 200);
-  const sent = await setCheckpoint(req({ headers: handlerAuth, params: { id: order.id }, body: { checkpoint: 'dispatched', on: true } }), ctx);
+  // The go-ahead is word to the handler, never news for the buyer.
+  {
+    const repo = await getRepository();
+    const full = await repo.getOrder(order.id);
+    const lot = await repo.getLot(full.sellerId, full.lotId);
+    const toHandler = await noticesFor(lot.handler.handlerUserId);
+    assert.ok(toHandler.some((n) => n.kind === 'ready_to_dispatch' && n.link.includes(lot.id)), 'the handler is told to dispatch');
+    const toBuyer = await noticesFor(full.buyerId);
+    assert.ok(!toBuyer.some((n) => /ready to dispatch/i.test(`${n.title} ${n.body}`)), 'the buyer is not told of the go-ahead');
+  }
+  const sent = await setCheckpoint(req({ headers: handlerAuth, params: { id: order.id }, body: { checkpoint: 'dispatched', on: true, awb: 'AWB-TEST', courier: 'TestCourier' } }), ctx);
   assert.equal(sent.status, 200, 'cleared, the handler dispatches it');
 
   // Not theirs: the packing floor in Guangzhou.
@@ -6043,7 +7543,7 @@ await check('somebody else’s lot is not on your screen and not yours to tick',
   const board = (await lotBoard(req({ headers: auth, params: { id: 'lot_open_24' } }), ctx)).jsonBody;
   const tick = await setCheckpoint(req({
     headers: theirs, params: { id: board.customers[0].orders[0].id },
-    body: { checkpoint: 'dispatched', on: true },
+    body: { checkpoint: 'dispatched', on: true, awb: 'AWB-TEST', courier: 'TestCourier' },
   }), ctx);
   assert.equal(tick.status, 403);
 });
@@ -6084,7 +7584,7 @@ await check('naming a supplier on one lot hands over that lot and no other', asy
 
   // Still only the one checkpoint: being named is not being made staff.
   const refused = await setCheckpoint(req({
-    headers: theirs, params: { id: list.items[0].id }, body: { checkpoint: 'dispatched', on: true },
+    headers: theirs, params: { id: list.items[0].id }, body: { checkpoint: 'dispatched', on: true, awb: 'AWB-TEST', courier: 'TestCourier' },
   }), ctx);
   assert.equal(refused.status, 403);
 
@@ -6098,16 +7598,17 @@ await check('naming a supplier on one lot hands over that lot and no other', asy
 
 /** A complete forwarder application, as the wizard sends it. */
 const forwarderApplication = (name) => ({
-  kind: 'forwarder', companyName: name, city: 'Guangzhou', country: 'China', contactPhone: '+8613800009999',
+  kind: 'forwarder', companyName: name, address: 'Unit 5, 88 Airport Road, Baiyun District', city: 'Guangzhou', country: 'China', contactPhone: '+8613800009999',
   description: 'Consolidated air freight from Guangzhou to Mumbai, customs cleared at both ends, weekly.',
-  lanes: [{ originCity: 'Guangzhou', destinationCity: 'Mumbai', mode: 'air', ratePerKgMinor: 50_000, minChargeKg: 5, transitDaysMin: 8, transitDaysMax: 11, customsIncluded: true }],
+  lanes: [{ originCity: 'Guangzhou', destinationCity: 'Mumbai', mode: 'air', ratePerKgMinor: 50_000, minChargeKg: 5, transitDaysMin: 8, transitDaysMax: 11, customsIncluded: true,
+    warehouses: [{ name: 'Baiyun', address: 'Gate 3, 12 Konggang Road, Baiyun, Guangzhou', contact: 'Li Wei +8613800009999', hours: 'Mon-Sat 9-6' }] }],
   insurance: [{ name: 'Transit cover', coverPercent: 100, premiumBasisPoints: 200, minPremiumMinor: 5_000 }],
 });
 
 await check('a forwarder finally has a screen of their own', async () => {
   // The directory has existed since the first week and led nowhere: a forwarder
   // could be listed, chosen and consigned to, and had no way to see any of it.
-  // Listing yourself is gone too - a forwarder applies for a store now.
+  // A forwarder applies for a store.
   const made = await signup(req({
     body: {
       acceptTerms: true, displayName: 'Harbour Air Cargo', email: 'harbour@figmark.example',
@@ -6115,12 +7616,6 @@ await check('a forwarder finally has a screen of their own', async () => {
     },
   }), ctx);
   const theirs = { authorization: `Bearer ${made.jsonBody.token}` };
-  const listed = await offerService(req({
-    headers: theirs,
-    body: { kind: 'forwarder', companyName: 'Harbour Air Cargo', places: ['Guangzhou → Mumbai'] },
-  }), ctx);
-  assert.equal(listed.status, 400);
-  assert.equal(listed.jsonBody.error, 'apply_instead');
 
   assert.equal((await applyStore(req({ headers: theirs, body: forwarderApplication('Harbour Air Cargo') }), ctx)).status, 200);
   assert.equal((await opsReview(req({ headers: auth, params: { kind: 'forwarder', ownerId: made.jsonBody.user.id }, body: { decision: 'approved' } }), ctx)).status, 200);
@@ -6440,7 +7935,10 @@ await check('filling a lot moves the item into it, and tells the buyer', async (
 await check('a lot waits for an order whose own buttons are not pressed yet, and says which', async () => {
   const before = (await lotContents(req({ headers: auth, params: { id: routedLot.id } }), ctx)).jsonBody;
   assert.ok(before.items.some((item) => !item.ticks.china_received), 'an item here has not been checked in');
+  // Shut first, as a seller must before moving it; opened again after, for the checks below.
+  await closeLot(req({ headers: auth, params: { id: routedLot.id }, body: { closed: true } }), ctx);
   const held = await stepLotRaw(req({ headers: auth, params: { id: routedLot.id }, body: {} }), ctx);
+  await closeLot(req({ headers: auth, params: { id: routedLot.id }, body: { closed: false } }), ctx);
   assert.equal(held.status, 409);
   assert.equal(held.jsonBody.error, 'orders_not_ready');
   assert.match(held.jsonBody.message, /cancel/, 'it says the order can be progressed or cancelled');
@@ -6748,28 +8246,6 @@ await check('the buyer sees one timeline per lot, not one per item', async () =>
   if (waiting) assert.equal(after.groups[0].kind, 'awaiting');
 });
 
-await check('the two ways to move a lot cannot disagree about where it is', async () => {
-  // `advanceStage` names one of the seven fixed stages and the route screen
-  // names a step. They are two doors onto one lot, so both have to set its
-  // position - otherwise a lot advanced through the old door reads as still
-  // at step zero and every buyer in it is told nothing happened.
-  // Short of the landing: on a route the lot ends there and items go on alone.
-  const made = await createLot(req({ headers: auth, body: { name: 'Two doors' } }), ctx);
-  const id = made.jsonBody.lot.id;
-
-  const moved = await advanceStage(req({
-    headers: auth, params: { id }, body: { stage: 'dispatched_from_china' },
-  }), ctx);
-  assert.equal(moved.status, 200, JSON.stringify(moved.jsonBody));
-
-  const body = (await lotContents(req({ headers: auth, params: { id } }), ctx)).jsonBody;
-  assert.equal(body.lot.stage, 'dispatched_from_china');
-  assert.equal(body.route.steps[body.route.currentStep].name, 'Dispatched from origin');
-  // And the history says what happened in the same words the ladder shows.
-  const last = body.lot.stageHistory[body.lot.stageHistory.length - 1];
-  assert.equal(last.step, 'Dispatched from origin');
-});
-
 await check('a route can be dropped, and the lots on it carry on', async () => {
   const gone = await deleteRoute(req({ headers: auth, params: { id: routeFixture.id } }), ctx);
   assert.equal(gone.status, 200);
@@ -6798,7 +8274,7 @@ await check('a lot closes itself once every piece in it is marked delivered', as
   }), ctx)).jsonBody.order;
 
   const lot = (await createLot(req({
-    headers: auth, body: { name: 'Two to deliver', origin: 'Guangzhou, CN' },
+    headers: auth, body: { name: 'Two to send', origin: 'Guangzhou, CN' },
   }), ctx)).jsonBody.lot;
   await assignOrderToLot(req({ headers: auth, params: { id: orderA.id }, body: { lotId: lot.id } }), ctx);
   await assignOrderToLot(req({ headers: auth, params: { id: orderB.id }, body: { lotId: lot.id } }), ctx);
@@ -7204,7 +8680,7 @@ await check('one order, one move: a lot opened and the order filed into it', asy
     headers: auth, params: { id: templatedOrder.id },
     body: {
       newLot: {
-        name: 'Opened from an order', origin: 'Guangzhou, CN', originCountry: 'China', destinationCountry: 'India',
+        name: 'From order', origin: 'Guangzhou, CN', originCountry: 'China', destinationCountry: 'India',
         ...standardRoute,
       },
     },
@@ -7248,7 +8724,7 @@ await check('an item bought into a lot says so before it says anything else', as
   // shipment it travels with - not "added to a lot" halfway down a ladder it
   // was never off.
   const lot = await createLot(req({
-    headers: auth, body: { name: 'Listed against this one', origin: 'Guangzhou, CN' },
+    headers: auth, body: { name: 'Listed lot', origin: 'Guangzhou, CN' },
   }), ctx);
   const lotId = lot.jsonBody.lot.id;
 
@@ -7265,7 +8741,7 @@ await check('an item bought into a lot says so before it says anything else', as
   const history = placed.jsonBody.order.stageHistory;
   assert.equal(history[0].kind, 'joined', 'the lot comes first');
   assert.equal(history[0].lot.id, lotId);
-  assert.equal(history[0].lot.name, 'Listed against this one');
+  assert.equal(history[0].lot.name, 'Listed lot');
   assert.ok(history[0].lot.number);
   assert.equal(history[1].note, 'Order placed.', 'and the order after it');
 
@@ -7274,14 +8750,14 @@ await check('an item bought into a lot says so before it says anything else', as
     headers: buyer.headers, params: { id: placed.jsonBody.order.id },
   }), ctx)).jsonBody;
   assert.equal(tracking.order.stageHistory[0].kind, 'joined');
-  assert.equal(tracking.route.lotName, 'Listed against this one');
+  assert.equal(tracking.route.lotName, 'Listed lot');
 });
 
 await check('an item can be moved to another lot, and the timeline says so', async () => {
   // A piece misses the cut-off and rides the next run. It used to be refused,
   // and the only way to do it was to tell the buyer nothing.
   const first = await createLot(req({
-    headers: auth, body: { name: 'Missed the cut-off', origin: 'Guangzhou, CN' },
+    headers: auth, body: { name: 'Missed cut', origin: 'Guangzhou, CN' },
   }), ctx);
   const second = await createLot(req({
     headers: auth, body: { name: 'The next run', origin: 'Guangzhou, CN' },
@@ -7310,7 +8786,7 @@ await check('an item can be moved to another lot, and the timeline says so', asy
   const event = moved.jsonBody.order.stageHistory.at(-1);
   assert.equal(event.kind, 'moved');
   assert.equal(event.lot.name, 'The next run');
-  assert.equal(event.from.name, 'Missed the cut-off', 'and where it came from');
+  assert.equal(event.from.name, 'Missed cut', 'and where it came from');
 
   // Both lots are on the buyer's record, in the order they happened, so the
   // move reads as a move rather than as the first lot quietly disappearing.
@@ -7318,7 +8794,7 @@ await check('an item can be moved to another lot, and the timeline says so', asy
     headers: buyer.headers, params: { id: order.id },
   }), ctx)).jsonBody;
   const lots = tracking.order.stageHistory.filter((row) => row.kind === 'joined' || row.kind === 'moved');
-  assert.deepEqual(lots.map((row) => row.lot.name), ['Missed the cut-off', 'The next run']);
+  assert.deepEqual(lots.map((row) => row.lot.name), ['Missed cut', 'The next run']);
   assert.equal(tracking.route.lotName, 'The next run');
 
   // It is off the first lot's manifest and on the second's.
@@ -7360,7 +8836,7 @@ await check('the warehouse tick stops at the hand-over, not past it', async () =
   }), ctx);
   const lot = await createLot(req({
     headers: auth,
-    body: { name: 'Hand-over lot', origin: 'Guangzhou, CN', routeId: route.jsonBody.route.id },
+    body: { name: 'Handover lot', origin: 'Guangzhou, CN', routeId: route.jsonBody.route.id },
   }), ctx);
 
   const listing = await createListing(req({
@@ -7563,7 +9039,7 @@ await check('an item counted into the warehouse has done it, and says so', async
   // Filed into a lot afterwards: the join is recorded where the item was, so
   // "travelling with" falls after the arrival rather than above it.
   const lot = await createLot(req({
-    headers: auth, body: { name: 'Takes counted items', origin: 'Guangzhou, CN' },
+    headers: auth, body: { name: 'Counted lot', origin: 'Guangzhou, CN' },
   }), ctx);
   await assignOrderToLot(req({
     headers: auth, params: { id: order.id }, body: { lotId: lot.jsonBody.lot.id },
@@ -7607,7 +9083,7 @@ await check('a button the shop already presses writes the buyer\'s tracking', as
 
   const lot = await createLot(req({
     headers: auth,
-    body: { name: 'Triggered run', origin: 'Guangzhou, CN', routeId: route.jsonBody.route.id },
+    body: { name: 'Trigger run', origin: 'Guangzhou, CN', routeId: route.jsonBody.route.id },
   }), ctx);
   const lotId = lot.jsonBody.lot.id;
   const listing = await createListing(req({
@@ -7691,7 +9167,7 @@ await check('a button the shop already presses writes the buyer\'s tracking', as
 
   // ...and each item goes out on its own, on its own button.
   await setCheckpoint(req({
-    headers: auth, params: { id: order.id }, body: { checkpoint: 'dispatched', on: true },
+    headers: auth, params: { id: order.id }, body: { checkpoint: 'dispatched', on: true, awb: 'AWB-TEST', courier: 'TestCourier' },
   }), ctx);
   assert.equal(await where(), 'Out for delivery');
 });
@@ -7916,8 +9392,11 @@ await check('an expired item cannot be bought, and can be made available again',
   const refused = await buy(item.id);
   assert.equal(refused.status, 409);
   assert.equal(refused.jsonBody.error, 'expired');
-  const catalog = (await feed(req({ query: { q: 'flash drop' } }), ctx)).jsonBody.listings;
+  // Out of the catalog; a search still finds it, after what is on sale, marked as ended.
+  const catalog = (await feed(req({ query: { limit: '400' } }), ctx)).jsonBody.listings;
   assert.ok(!catalog.some((l) => l.id === item.id), 'expired items leave the catalog');
+  const searched = (await feed(req({ query: { q: 'flash drop' } }), ctx)).jsonBody.listings;
+  assert.equal(searched.find((l) => l.id === item.id)?.ended, 'expired', 'a search shows it as expired');
   const mine = (await myActivity(req({ headers: auth }), ctx)).jsonBody.listings;
   assert.ok(mine.some((l) => l.id === item.id), 'the seller still sees it, for the Expired tab');
   assert.ok(await repo.getOrder(earlier.id), 'history survives expiry');
@@ -8062,11 +9541,16 @@ const payMoreAndSettle = async (orderIds, amountMinor) => {
 };
 
 await check('an additional payment asks the seller before it counts, same as the first', async () => {
-  const claimed = await payMore(req({ headers: payAuth, body: { orderIds: [oA.id], amountMinor: 50_000 } }), ctx);
+  assert.equal((await payMore(req({ headers: payAuth, body: { orderIds: [oA.id], amountMinor: 50_000, screenshot: 'not an image' } }), ctx)).status, 400);
+  const bare = await payMore(req({ headers: payAuth, body: { orderIds: [oA.id], amountMinor: 50_000, reference: 'UTR-ONLY', screenshot: null } }), ctx);
+  assert.equal(bare.status, 400, 'a direct payment needs its screenshot');
+  assert.equal(bare.jsonBody.error, 'no_screenshot');
+  const claimed = await payMore(req({ headers: payAuth, body: { orderIds: [oA.id], amountMinor: 50_000, screenshot: 'data:image/png;base64,UE5H' } }), ctx);
   assert.equal(claimed.status, 200);
   assert.equal(claimed.jsonBody.method, 'direct', 'the original method is kept');
   const claimedOrder = claimed.jsonBody.orders.find((o) => o.id === oA.id);
   assert.equal(claimedOrder.paymentStatus, 'claimed');
+  assert.match(claimedOrder.paymentClaim.screenshot, /^\/api\/proofs\/[\w-]+\.png$/, 'the screenshot goes to the seller with the claim, by its private address');
   const state = (await orderState(req({ headers: auth, params: { id: oA.id } }), ctx)).jsonBody;
   assert.ok(state.actions.includes('settle_claim'), 'the seller is asked whether it arrived');
   const denied = await settleClaim(req({ headers: auth, params: { id: oA.id }, body: { accept: false, reason: 'Never landed' } }), ctx);
@@ -8100,7 +9584,7 @@ await check('a checkpoint tick on the built-in pre-lot route is dated and filed 
     (event) => event.note === 'Received at the international warehouse.',
   );
   assert.ok(warehouseNote, 'the tick is a dated event, not just a flag');
-  assert.equal(warehouseNote.step, 'Received at China / international warehouse', 'filed under its own rung');
+  assert.equal(warehouseNote.step, 'Received at {origin} warehouse', 'filed under its own rung');
   assert.ok(warehouseNote.enteredAt, 'and it carries a real timestamp');
 });
 
@@ -8195,7 +9679,7 @@ await check('an extra payment can be kept for later, then moved onto the buyer\'
 await check('the rest is returned, the buyer confirms, and only then is it a refund', async () => {
   const id = oC.id;
   // A screenshot alone is proof enough.
-  const sent = (await refundCredit(req({ headers: auth, params: { id }, body: { screenshotUrl: '/api/photos/rtn2.jpg' } }), ctx)).jsonBody;
+  const sent = (await refundCredit(req({ headers: auth, params: { id }, body: { screenshotUrl: '/api/photos/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.jpg' } }), ctx)).jsonBody;
   assert.equal(sent.sentMinor, 60_000, 'only what was not moved elsewhere');
   const got = (await ackCreditRefund(req({ headers: payAuth, params: { id }, body: { received: true } }), ctx)).jsonBody;
   const credit = got.order.credits[0];
@@ -8248,97 +9732,6 @@ await check('credit kept for later is taken off the buyer\'s next order on its o
   assert.equal(kept.status, 'applied');
 });
 
-await check('a booking leaves kept credit alone until it is accepted, so the seller can still say yes or no', async () => {
-  const repository = await getRepository();
-  const source = await repository.getOrder(oA.id);
-  await repository.updateOrder({
-    ...source,
-    credits: [...(source.credits ?? []), {
-      id: 'cr_book', createdAt: new Date().toISOString(), amountMinor: 50_000, batchId: null,
-      refundedMinor: 0, refundedAt: null, refundedBy: null, status: 'held',
-    }],
-  });
-  const open = async (title, priceMinor) =>
-    (await openCheckout(req({ headers: payAuth, body: { listingId: (await list({ title, priceMinor })).id } }), ctx)).jsonBody.order;
-
-  // Booked: nothing moves, and the seller has the decision in front of them.
-  const first = await open('Item J', 30_000);
-  const booked = await bookOrder(req({ headers: payAuth, params: { id: first.id }, body: {} }), ctx);
-  assert.equal(booked.status, 200, JSON.stringify(booked.jsonBody));
-  assert.equal(booked.jsonBody.order.paymentStatus, 'unpaid');
-  assert.deepEqual(booked.jsonBody.order.payments, []);
-  const seen = (await orderState(req({ headers: auth, params: { id: first.id } }), ctx)).jsonBody;
-  assert.ok(seen.actions.includes('accept') && seen.actions.includes('reject'), JSON.stringify(seen.actions));
-  const row = (await sales(req({ headers: auth }), ctx)).jsonBody.placed.find((entry) => entry.id === first.id);
-  assert.ok(row?.canAccept, 'in the pile waiting on the seller, with the button');
-  assert.equal((await repository.getOrder(oA.id)).credits.find((c) => c.id === 'cr_book').appliedMinor ?? 0, 0);
-
-  // Accepted, then paid: the credit covers it and no proof is needed.
-  await acceptOrder(req({ headers: auth, params: { id: first.id }, body: {} }), ctx);
-  const paid = await claimPayment(req({ headers: payAuth, params: { id: first.id }, body: { plan: 'full' } }), ctx);
-  assert.equal(paid.status, 200, JSON.stringify(paid.jsonBody));
-  assert.equal(paid.jsonBody.order.paymentStatus, 'paid');
-  assert.deepEqual(paid.jsonBody.order.payments.map((p) => [p.kind, p.amountMinor]), [['credit', 30_000]]);
-});
-
-await check('a booking stuck part-paid by kept credit can still be accepted or rejected, and rejecting gives the credit back', async () => {
-  // The shape bookings had before they stopped spending credit on placement.
-  const repository = await getRepository();
-  const listing = await list({ title: 'Item K', priceMinor: 40_000 });
-  const opened = (await openCheckout(req({ headers: payAuth, body: { listingId: listing.id } }), ctx)).jsonBody.order;
-  const booked = (await bookOrder(req({ headers: payAuth, params: { id: opened.id }, body: {} }), ctx)).jsonBody.order;
-  const sourceBefore = await repository.getOrder(oA.id);
-  const at = new Date().toISOString();
-  await repository.updateOrder({
-    ...sourceBefore,
-    credits: sourceBefore.credits.map((c) => c.id === 'cr_book'
-      ? { ...c, appliedMinor: 50_000, status: 'applied', applications: [...(c.applications ?? []), { orderId: booked.id, itemName: 'Item K', amountMinor: 20_000, at }] }
-      : c),
-  });
-  await repository.updateOrder({
-    ...booked,
-    paymentStatus: 'partially_paid',
-    payments: [{ id: 'pay_stuck', at, kind: 'credit', method: 'direct', amountMinor: 20_000, batchId: null, batchTotalMinor: null, reference: null, recordedBy: booked.buyerId }],
-  });
-
-  const seen = (await orderState(req({ headers: auth, params: { id: booked.id } }), ctx)).jsonBody;
-  assert.ok(seen.actions.includes('accept') && seen.actions.includes('reject'), JSON.stringify(seen.actions));
-
-  const rejected = await rejectOrder(req({ headers: auth, params: { id: booked.id }, body: { reason: 'Out of stock' } }), ctx);
-  assert.equal(rejected.status, 200, JSON.stringify(rejected.jsonBody));
-  assert.equal(rejected.jsonBody.order.status, 'rejected');
-  assert.equal(rejected.jsonBody.order.paymentStatus, 'unpaid');
-  assert.deepEqual(rejected.jsonBody.order.payments, []);
-  const back = (await repository.getOrder(oA.id)).credits.find((c) => c.id === 'cr_book');
-  assert.equal(back.status, 'held');
-  assert.equal(back.appliedMinor, 30_000);
-  assert.ok(!back.applications.some((entry) => entry.orderId === booked.id));
-
-  // Leave the shop as the checks after this one expect it: nothing kept.
-  const tidy = await repository.getOrder(oA.id);
-  await repository.updateOrder({ ...tidy, credits: tidy.credits.filter((c) => c.id !== 'cr_book') });
-});
-
-await check('a booking cannot be dispatched or delivered until the seller accepts it', async () => {
-  const listing = await list({ title: 'Item L', priceMinor: 25_000 });
-  const opened = (await openCheckout(req({ headers: payAuth, body: { listingId: listing.id } }), ctx)).jsonBody.order;
-  const booked = (await bookOrder(req({ headers: payAuth, params: { id: opened.id }, body: {} }), ctx)).jsonBody.order;
-  const tick = (checkpoint) => setCheckpoint(req({ headers: auth, params: { id: booked.id }, body: { checkpoint, on: true } }), ctx);
-
-  for (const checkpoint of ['dispatched', 'delivered']) {
-    const refused = await tick(checkpoint);
-    assert.equal(refused.status, 409, `${checkpoint}: ${JSON.stringify(refused.jsonBody)}`);
-    assert.equal(refused.jsonBody.error, 'not_accepted');
-  }
-  const still = (await orderState(req({ headers: auth, params: { id: booked.id } }), ctx)).jsonBody;
-  assert.equal(still.order.status, 'pending_payment', 'nothing moved');
-  assert.ok(still.actions.includes('accept') && still.actions.includes('reject'), 'and the decision is still there');
-
-  await acceptOrder(req({ headers: auth, params: { id: booked.id }, body: {} }), ctx);
-  const shipped = await tick('dispatched');
-  assert.equal(shipped.status, 200, JSON.stringify(shipped.jsonBody));
-});
-
 await check('a payment the buyer claimed is answered before the order ships', async () => {
   const listing = await list({ title: 'Item Claimed', priceMinor: 30_000 });
   const opened = (await openCheckout(req({ headers: payAuth, body: { listingId: listing.id } }), ctx)).jsonBody.order;
@@ -8351,12 +9744,12 @@ await check('a payment the buyer claimed is answered before the order ships', as
   }
 });
 
-await check('an accepted booking sent out before payment can still be paid for', async () => {
+await check('an accepted order sent out before payment can still be paid for', async () => {
   const listing = await list({ title: 'Item Trust', priceMinor: 30_000 });
   const opened = (await openCheckout(req({ headers: payAuth, body: { listingId: listing.id } }), ctx)).jsonBody.order;
-  await bookOrder(req({ headers: payAuth, params: { id: opened.id }, body: {} }), ctx);
+  await placeUnpaid(req({ headers: payAuth, params: { id: opened.id } }));
   await acceptOrder(req({ headers: auth, params: { id: opened.id }, body: {} }), ctx);
-  const shipped = await setCheckpoint(req({ headers: auth, params: { id: opened.id }, body: { checkpoint: 'dispatched', on: true } }), ctx);
+  const shipped = await setCheckpoint(req({ headers: auth, params: { id: opened.id }, body: { checkpoint: 'dispatched', on: true, awb: 'AWB-TEST', courier: 'TestCourier' } }), ctx);
   assert.equal(shipped.status, 200, JSON.stringify(shipped.jsonBody));
   const seen = (await orderState(req({ headers: payAuth, params: { id: opened.id } }), ctx)).jsonBody;
   assert.ok(seen.actions.includes('pay'), JSON.stringify(seen.actions));
@@ -8378,7 +9771,7 @@ await check('cancelling an accepted order puts the stock back only when the sell
   const listing = await list({ title: 'Item Restock', priceMinor: 30_000, quantityAvailable: 3 });
   const cancelWith = async (restock) => {
     const opened = (await openCheckout(req({ headers: payAuth, body: { listingId: listing.id } }), ctx)).jsonBody.order;
-    await bookOrder(req({ headers: payAuth, params: { id: opened.id }, body: {} }), ctx);
+    await placeUnpaid(req({ headers: payAuth, params: { id: opened.id } }));
     await acceptOrder(req({ headers: auth, params: { id: opened.id }, body: {} }), ctx);
     const cancelled = await cancelOrder(req({ headers: auth, params: { id: opened.id }, body: { reason: 'Damaged on the shelf', restock } }), ctx);
     assert.equal(cancelled.status, 200, JSON.stringify(cancelled.jsonBody));
@@ -8407,6 +9800,29 @@ await check('an advance is a whole rupee, so advance and balance add up to the t
   assert.equal(advanceMinor(150, 50), 100, 'never more than the total, never a fraction of a rupee');
 });
 
+await check('an advance can be a flat amount per item instead of a share of the price', async () => {
+  const { advanceDueMinor, advanceLabel, hasAdvance } = await import(new URL('../api/dist/shared/payments.js', import.meta.url));
+  assert.equal(advanceDueMinor(300_000, { advanceFlatMinor: 50_000 }, 2), 100_000, 'per item, times the quantity');
+  assert.equal(advanceDueMinor(80_000, { advanceFlatMinor: 50_000 }, 2), 80_000, 'never more than the total');
+  assert.equal(advanceLabel({ advanceFlatMinor: 50_000 }), '₹500 per item');
+  assert.equal(advanceLabel({ advancePercent: 30 }), '30%');
+  assert.equal(hasAdvance({}), false);
+
+  const item = await list({ title: 'Flat advance', priceMinor: 150_000, advanceFlatMinor: 50_000, advancePercent: 30 });
+  assert.equal(item.advanceFlatMinor, 50_000);
+  assert.equal(item.advancePercent, null, 'a flat amount takes the place of the percentage');
+  const opened = (await buy(item.id)).jsonBody.order;
+  const quote = (await checkout(req({ headers: payAuth, params: { id: opened.id } }), ctx)).jsonBody;
+  assert.equal(quote.advanceMinor, 50_000);
+  assert.equal(quote.advanceFlatMinor, 50_000);
+  const order = await paidBy(opened.id, 'advance');
+  assert.deepEqual(order.payments.map((p) => [p.kind, p.amountMinor]), [['advance', 50_000]]);
+
+  // A flat amount at or above the price is no advance at all.
+  const tooBig = await list({ title: 'Flat too big', priceMinor: 40_000, advanceFlatMinor: 50_000 });
+  assert.equal(tooBig.advanceFlatMinor ?? null, null);
+});
+
 await check('a group paid two different ways is refused rather than switched', async () => {
   const lD = await list({ title: 'Item D', priceMinor: 200_000, advancePercent: 50 });
   const lE = await list({ title: 'Item E', priceMinor: 200_000, advancePercent: 50 });
@@ -8428,10 +9844,10 @@ await check('my purchases group by store, then lot, with the money on every item
   assert.equal(a.method, 'direct');
 });
 
-/* ── booking, accepting, cancelling and reversing a paid order ───────────── */
-console.log('\naccepting, cancelling and reversing an order');
+/* ── declining, cancelling and reversing an order ───────────────────────── */
+console.log('\ndeclining, cancelling and reversing an order');
 
-await check('a fresh order waits on Accept or Reject, and Accept opens the door to pay', async () => {
+await check('an unpaid order left over from booking can be rejected, and nobody can accept anything any more', async () => {
   const listed = await createListing(req({
     headers: auth, body: { title: 'Fresh Order Item', priceMinor: 10_000, quantityAvailable: 3 },
   }), ctx);
@@ -8440,8 +9856,10 @@ await check('a fresh order waits on Accept or Reject, and Accept opens the door 
   const orderId = placed.jsonBody.order.id;
 
   const state = (await orderState(req({ headers: auth, params: { id: orderId } }), ctx)).jsonBody;
-  assert.ok(state.actions.includes('accept'));
+  assert.ok(!state.actions.includes('accept'), 'there is no accept: checkout always asks for the money');
   assert.ok(state.actions.includes('reject'));
+  const buyerSide = (await orderState(req({ headers: buyer.headers, params: { id: orderId } }), ctx)).jsonBody;
+  assert.ok(buyerSide.actions.includes('pay'), 'and its buyer can pay for it');
 
   const accepted = await acceptOrder(req({ headers: auth, params: { id: orderId } }), ctx);
   assert.equal(accepted.status, 200);
@@ -8453,30 +9871,14 @@ await check('a fresh order waits on Accept or Reject, and Accept opens the door 
   assert.ok(after.actions.includes('cancel'));
 });
 
-await check('booking does not count as payment, and asks the seller to confirm first', async () => {
-  const listed = await createListing(req({
-    headers: auth, body: { title: 'Bookable Item', priceMinor: 25_000, quantityAvailable: 2 },
-  }), ctx);
-  const buyer = await newBuyer('Booking Buyer');
-  const placed = await createOrder(req({ headers: buyer.headers, body: { listingId: listed.jsonBody.listing.id } }), ctx);
-  const orderId = placed.jsonBody.order.id;
-
-  const booked = await bookOrder(req({ headers: buyer.headers, params: { id: orderId } }), ctx);
-  assert.equal(booked.status, 200);
-  assert.equal(booked.jsonBody.order.bookingOnly, true);
-
-  // Payment is not on the table until the seller accepts.
-  const beforeAccept = (await orderState(req({ headers: buyer.headers, params: { id: orderId } }), ctx)).jsonBody;
-  assert.ok(!beforeAccept.actions.includes('pay'));
-
-  const accepted = await acceptOrder(req({ headers: auth, params: { id: orderId } }), ctx);
-  assert.equal(accepted.status, 200);
-  const told = (await noticesFor(buyer.id)).filter((row) => row.kind === 'booking_accepted');
-  assert.equal(told.length, 1);
-
-  const afterAccept = (await orderState(req({ headers: buyer.headers, params: { id: orderId } }), ctx)).jsonBody;
-  assert.ok(afterAccept.actions.includes('pay'), 'payment opens up once the seller has accepted');
-});
+/** Pays an order directly, the way the app does: the buyer says so, the shop confirms. */
+const payDirect = async (buyerHeaders, orderId, sellerHeaders = auth) => {
+  const claimed = await claimPayment(req({ headers: buyerHeaders, params: { id: orderId }, body: { reference: `UTR${orderId}` } }), ctx);
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.jsonBody));
+  const settled = await settleClaim(req({ headers: sellerHeaders, params: { id: orderId }, body: { accept: true } }), ctx);
+  assert.equal(settled.status, 200, JSON.stringify(settled.jsonBody));
+  return settled;
+};
 
 /** Places, accepts and pays an order in full, and returns its id and buyer. */
 let paidOrderSeq = 0;
@@ -8487,8 +9889,7 @@ async function paidAcceptedOrder(title, priceMinor, { details = false } = {}) {
   const placed = await createOrder(req({ headers: buyer.headers, body: { listingId: listed.jsonBody.listing.id } }), ctx);
   const orderId = placed.jsonBody.order.id;
   await acceptOrder(req({ headers: auth, params: { id: orderId } }), ctx);
-  const paid = await payOrder(req({ headers: buyer.headers, params: { id: orderId }, body: {} }), ctx);
-  assert.equal(paid.status, 200, JSON.stringify(paid.jsonBody));
+  await payDirect(buyer.headers, orderId);
   // A refund needs somewhere to go; the tests that refund say so.
   if (details) {
     await saveReversalDetails(req({ headers: buyer.headers,
@@ -8503,7 +9904,7 @@ await check('a delivered order still owed money stays open until paid, or the se
   const orderId = (await createOrder(req({ headers: buyer.headers, body: { listingId: listed.jsonBody.listing.id } }), ctx)).jsonBody.order.id;
   await acceptOrder(req({ headers: auth, params: { id: orderId } }), ctx);
   // Dispatching unpaid is allowed.
-  const sent = await setCheckpoint(req({ headers: auth, params: { id: orderId }, body: { checkpoint: 'dispatched', on: true } }), ctx);
+  const sent = await setCheckpoint(req({ headers: auth, params: { id: orderId }, body: { checkpoint: 'dispatched', on: true, awb: 'AWB-TEST', courier: 'TestCourier' } }), ctx);
   assert.equal(sent.status, 200, JSON.stringify(sent.jsonBody));
   const received = await confirmOrder(req({ headers: buyer.headers, params: { id: orderId } }), ctx);
   assert.equal(received.status, 200, JSON.stringify(received.jsonBody));
@@ -8513,7 +9914,7 @@ await check('a delivered order still owed money stays open until paid, or the se
   assert.ok(!seller.actions.includes('review'), 'not finished while owed for');
   const buyerSide = (await orderState(req({ headers: buyer.headers, params: { id: orderId } }), ctx)).jsonBody;
   assert.ok(buyerSide.actions.includes('pay'), 'the buyer can still pay what is owed');
-  const early = await reviewOrder(req({ headers: buyer.headers, params: { id: orderId }, body: { rating: 5, body: 'Lovely.' } }), ctx);
+  const early = await reviewOrder(req({ headers: buyer.headers, params: { id: orderId }, body: { rating: 5, body: 'Lovely figure, packed with lots of care.' } }), ctx);
   assert.equal(early.status, 409);
 
   assert.equal((await closeOrder(req({ headers: buyer.headers, params: { id: orderId }, body: { reason: 'Not mine to close' } }), ctx)).status, 409,
@@ -8590,8 +9991,9 @@ await check('Scenario B: cancel after payment reverses cleanly once the buyer ha
   assert.equal(state.buyerHasReversalDetails, true);
   assert.ok(state.actions.includes('submit_reversal'));
 
-  const missingProof = await submitReversal(req({ headers: auth, params: { id: orderId }, body: {} }), ctx);
+  const missingProof = await submitReversalRaw(req({ headers: auth, params: { id: orderId }, body: { reference: 'REV-TYPED-ONLY' } }), ctx);
   assert.equal(missingProof.status, 400);
+  assert.equal(missingProof.jsonBody.error, 'no_screenshot', 'a reversal carries its screenshot');
 
   const reversed = await submitReversal(req({
     headers: auth, params: { id: orderId }, body: { reference: 'REV123' },
@@ -8752,9 +10154,9 @@ await check('a cancelled paid order lands on Refunds, and part-refunds leave the
   assert.equal(listed.leftMinor, 30_000);
   assert.equal(listed.reason, 'Supplier ran out.');
 
-  const noProof = await refundCredit(req({ headers: auth, params: { id: orderId },
-    body: { creditId: listed.creditId, amountMinor: 10_000 } }), ctx);
-  assert.equal(noProof.jsonBody.error, 'no_proof', 'a transaction id or a screenshot, at least one');
+  const noProof = await refundCreditRaw(req({ headers: auth, params: { id: orderId },
+    body: { creditId: listed.creditId, amountMinor: 10_000, reference: 'UTR-TYPED-ONLY' } }), ctx);
+  assert.equal(noProof.jsonBody.error, 'no_screenshot', 'a transfer carries its screenshot; the id alone is not enough');
   const badShot = await refundCredit(req({ headers: auth, params: { id: orderId },
     body: { creditId: listed.creditId, amountMinor: 10_000, screenshotUrl: 'javascript:alert(1)' } }), ctx);
   assert.equal(badShot.jsonBody.error, 'invalid_screenshot');
@@ -8780,9 +10182,9 @@ await check('a cancelled paid order lands on Refunds, and part-refunds leave the
 
   // The rest, and the reversal finishes on its own.
   await refundCredit(req({ headers: auth, params: { id: orderId },
-    body: { creditId: listed.creditId, amountMinor: 20_000, screenshotUrl: '/api/photos/p2.jpg' } }), ctx);
+    body: { creditId: listed.creditId, amountMinor: 20_000, screenshotUrl: '/api/photos/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.jpg' } }), ctx);
   const shots = (await sales(req({ headers: auth }), ctx)).jsonBody.refundHistory.filter((h) => h.orderId === orderId);
-  assert.ok(shots.some((h) => h.screenshotUrl === '/api/photos/p2.jpg'), 'the screenshot is kept in the history');
+  assert.ok(shots.some((h) => h.screenshotUrl === '/api/photos/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb.jpg'), 'the screenshot is kept in the history');
   const done = (await ackCreditRefund(req({ headers: buyer.headers, params: { id: orderId }, body: { received: true } }), ctx)).jsonBody.order;
   assert.equal(done.status, 'cancelled_reversed');
   assert.equal(done.paymentStatus, 'refunded');
@@ -8799,8 +10201,8 @@ await check('a seller can start a refund themselves, for an amount they type and
     'no amount, no refund - nothing is filled in for a fresh one');
   assert.equal((await startRefund(req({ headers: auth, params: { id: orderId }, body: { amountMinor: 5_000 } }), ctx)).status, 400,
     'and it has to say what it is for');
-  assert.equal((await startRefund(req({ headers: auth, params: { id: orderId },
-    body: { amountMinor: 5_000, reason: 'No proof' } }), ctx)).jsonBody.error, 'no_proof');
+  assert.equal((await startRefundRaw(req({ headers: auth, params: { id: orderId },
+    body: { amountMinor: 5_000, reason: 'No proof', reference: 'UTR-TYPED-ONLY' } }), ctx)).jsonBody.error, 'no_screenshot');
   assert.equal((await startRefund(req({ headers: auth, params: { id: orderId },
     body: { amountMinor: 60_000, reason: 'Too much', reference: 'X' } }), ctx)).jsonBody.error, 'too_much', 'never more than was paid');
   assert.equal((await startRefund(req({ headers: buyer.headers, params: { id: orderId },
@@ -8839,6 +10241,68 @@ await check('somebody else’s refunds are not on your list', async () => {
 /* ── disputes: the record of "I paid, they say it never came" ───────────── */
 console.log('\ndisputes');
 
+await check('a direct payment needs its screenshot, and a big one is compressed before it is kept', async () => {
+  const listed = await createListing(req({ headers: auth, body: { title: 'Screenshot Proof Item', priceMinor: 7_000, quantityAvailable: 2 } }), ctx);
+  const buyer = await newBuyer('Screenshot Proof Buyer');
+  const orderId = (await createOrder(req({ headers: buyer.headers, body: { listingId: listed.jsonBody.listing.id } }), ctx)).jsonBody.order.id;
+  const bare = await claimPaymentRaw(req({ headers: buyer.headers, params: { id: orderId }, body: { reference: 'UTR-NO-SHOT' } }), ctx);
+  assert.equal(bare.status, 400);
+  assert.equal(bare.jsonBody.error, 'no_screenshot');
+  // A phone photo sent as it is: noisy, 700 px, high quality - far over what is kept.
+  const { encodeJpeg } = await import(new URL('../storage/compress.js', fns));
+  const side = 700;
+  const data = new Uint8Array(side * side * 4);
+  for (let i = 0; i < data.length; i += 1) data[i] = (i * 2654435761) >>> 24;
+  const big = Buffer.from(encodeJpeg({ data, width: side, height: side }, 95));
+  assert.ok(big.byteLength > 150 * 1024, `the test photo is big (${big.byteLength})`);
+  const claimed = await claimPaymentRaw(req({ headers: buyer.headers, params: { id: orderId },
+    body: { screenshot: `data:image/jpeg;base64,${big.toString('base64')}` } }), ctx);
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.jsonBody));
+  const kept = (await (await getRepository()).getOrder(orderId)).paymentClaim.screenshot;
+  const keptBytes = (await (await proofStore()).readPrivate(kept.split('/').pop())).bytes.byteLength;
+  assert.ok(keptBytes <= 150 * 1024 && keptBytes < big.byteLength, `compressed: ${big.byteLength} -> ${keptBytes}`);
+});
+
+await check('the header Dispute with "Payment dispute" raises the same record as "Dispute this"', async () => {
+  const listed = await createListing(req({ headers: auth, body: { title: 'Payment Dispute Item', priceMinor: 9_000, quantityAvailable: 2 } }), ctx);
+  const buyer = await newBuyer('Payment Dispute Buyer');
+  const orderId = (await createOrder(req({ headers: buyer.headers, body: { listingId: listed.jsonBody.listing.id } }), ctx)).jsonBody.order.id;
+  await claimPayment(req({ headers: buyer.headers, params: { id: orderId }, body: { reference: 'UTR-PD-1' } }), ctx);
+  await settleClaim(req({ headers: auth, params: { id: orderId }, body: { accept: false, reason: 'Not in my account' } }), ctx);
+  const raised = await flagDispute(req({ headers: buyer.headers, params: { id: orderId },
+    body: { reasonCode: 'payment_not_accepted', reason: 'I paid, here is the UTR' } }), ctx);
+  assert.equal(raised.status, 201, JSON.stringify(raised.jsonBody));
+  assert.equal(raised.jsonBody.dispute.topic, 'payment_rejected');
+  assert.equal(raised.jsonBody.dispute.reasonCode, 'payment_not_accepted');
+  assert.deepEqual((await orderState(req({ headers: buyer.headers, params: { id: orderId } }), ctx)).jsonBody.disputable, [],
+    'the denied payment is now disputed, so "Dispute this" is gone');
+});
+
+await check('a payment turned down, then paid and confirmed, no longer counts as a warning', async () => {
+  const listed = await createListing(req({ headers: auth, body: { title: 'Cleared Warning Item', priceMinor: 8_000, quantityAvailable: 2 } }), ctx);
+  const buyer = await newBuyer('Cleared Warning Buyer');
+  const orderId = (await createOrder(req({ headers: buyer.headers, body: { listingId: listed.jsonBody.listing.id } }), ctx)).jsonBody.order.id;
+  await claimPayment(req({ headers: buyer.headers, params: { id: orderId }, body: { reference: 'UTR-CW-1' } }), ctx);
+  await settleClaim(req({ headers: auth, params: { id: orderId }, body: { accept: false, reason: 'Not yet', keepWaiting: true } }), ctx);
+  const repository = await getRepository();
+  assert.equal((await repository.getUserById(buyer.id)).behaviour.counts.fake_claims, 1);
+  await claimPayment(req({ headers: buyer.headers, params: { id: orderId },
+    body: { reference: 'UTR-CW-2', screenshot: 'data:image/jpeg;base64,QUJD' } }), ctx);
+  // The turned-down claim is kept, reference and all, for the timeline's proof link.
+  const reclaimed = await repository.getOrder(orderId);
+  assert.deepEqual(reclaimed.pastClaims.map((claim) => [claim.reference, claim.decision]), [['UTR-CW-1', 'denied']]);
+  assert.match(reclaimed.paymentClaim.screenshot, /^\/api\/proofs\//);
+  await settleClaim(req({ headers: auth, params: { id: orderId }, body: { accept: true } }), ctx);
+  // A shop with sales behind it is not told this one is its first.
+  const tracked = (await orderTracking(req({ headers: auth, params: { id: orderId } }), ctx)).jsonBody;
+  assert.equal(tracked.firstSale, false);
+  assert.equal(tracked.order.pastClaims.length, 1, 'both sides read the earlier claim');
+  assert.equal((await repository.getUserById(buyer.id)).behaviour.counts.fake_claims, 0, 'back to 0');
+  const told = (await notifications(req({ headers: buyer.headers }), ctx)).jsonBody.notifications;
+  assert.ok(told.some((entry) => entry.kind === 'behaviour_warning' && /Warning cleared: .*\(0 of 5\)/.test(entry.title)),
+    JSON.stringify(told.map((entry) => entry.title)));
+});
+
 await check('a buyer whose payment the seller denies can dispute it, once', async () => {
   const listed = await createListing(req({ headers: auth, body: { title: 'Denied Payment Item', priceMinor: 12_000, quantityAvailable: 2 } }), ctx);
   const buyer = await newBuyer('Denied Buyer');
@@ -8855,7 +10319,8 @@ await check('a buyer whose payment the seller denies can dispute it, once', asyn
 
   const raised = await flagDispute(req({ headers: buyer.headers, params: { id: orderId }, body: { subject: mine[0].subject } }), ctx);
   assert.equal(raised.status, 201, JSON.stringify(raised.jsonBody));
-  assert.equal(raised.jsonBody.order.status, 'pending_payment', 'recording a dispute changes nothing else');
+  // The denial closed the order and put the item back on sale; the buyer can still dispute it.
+  assert.equal(raised.jsonBody.order.status, 'rejected', 'recording a dispute changes nothing else');
   assert.ok(raised.jsonBody.order.stageHistory.some((e) => /Dispute raised by the buyer/.test(e.note ?? '')));
   assert.equal((await flagDispute(req({ headers: buyer.headers, params: { id: orderId }, body: { subject: mine[0].subject } }), ctx)).status, 409);
 
@@ -8881,7 +10346,7 @@ await check('a buyer whose payment the seller denies can dispute it, once', asyn
   // Withdrawn by whoever raised it - and no money moves, because none was held.
   const dropped = (await withdrawDispute(req({ headers: buyer.headers, params: { id: record.id } }), ctx)).jsonBody;
   assert.equal(dropped.dispute.status, 'withdrawn');
-  assert.equal(dropped.order.status, 'pending_payment');
+  assert.equal(dropped.order.status, 'rejected');
   assert.equal(dropped.order.hold.state, 'none');
   assert.equal((await myDisputes(req({ headers: buyer.headers }), ctx)).jsonBody.asBuyer
     .find((d) => d.id === record.id).status, 'withdrawn');
@@ -9040,22 +10505,8 @@ await check('a cart item can be removed, or moved to saved; a placed order canno
   const again = await discardCheckout(req({ headers: buyer.headers, params: { id: second }, body: { save: true } }), ctx);
   assert.equal(again.jsonBody.saved, true, 'saving twice keeps it saved');
   const third = (await openCheckout(req({ headers: buyer.headers, body: { listingId } }), ctx)).jsonBody.order.id;
-  await bookOrder(req({ headers: buyer.headers, params: { id: third } }), ctx);
+  await placeUnpaid(req({ headers: buyer.headers, params: { id: third } }));
   assert.equal((await discardCheckout(req({ headers: buyer.headers, params: { id: third }, body: {} }), ctx)).status, 409);
-});
-
-await check('booking from the checkout places the order and tells the seller', async () => {
-  const listed = await createListing(req({ headers: auth, body: { title: 'Booked Later', priceMinor: 9_000, quantityAvailable: 2 } }), ctx);
-  const listingId = listed.jsonBody.listing.id;
-  const buyer = await newBuyer('Booker');
-  const orderId = (await openCheckout(req({ headers: buyer.headers, body: { listingId } }), ctx)).jsonBody.order.id;
-  const booked = await bookOrder(req({ headers: buyer.headers, params: { id: orderId } }), ctx);
-  assert.equal(booked.status, 200);
-  assert.ok(booked.jsonBody.order.placedAt);
-  assert.equal((await listingDetail(req({ params: { id: listingId } }), ctx)).jsonBody.listing.quantityAvailable, 1);
-  assert.ok(await sellerSees(orderId));
-  assert.ok((await noticesFor('usr_demo')).some((n) => n.kind === 'order_placed' && n.link === `/order/${orderId}`));
-  assert.ok((await orderState(req({ headers: auth, params: { id: orderId } }), ctx)).jsonBody.actions.includes('accept'));
 });
 
 await check('saying you paid places the order too, with the claim as the only notice', async () => {
@@ -9077,8 +10528,8 @@ await check('a checkout cannot be placed once the item has gone', async () => {
   const fast = await newBuyer('Fast Buyer');
   const slowId = (await openCheckout(req({ headers: slow.headers, body: { listingId } }), ctx)).jsonBody.order.id;
   const fastId = (await openCheckout(req({ headers: fast.headers, body: { listingId } }), ctx)).jsonBody.order.id;
-  assert.equal((await bookOrder(req({ headers: fast.headers, params: { id: fastId } }), ctx)).status, 200);
-  const late = await bookOrder(req({ headers: slow.headers, params: { id: slowId } }), ctx);
+  assert.equal((await claimPayment(req({ headers: fast.headers, params: { id: fastId }, body: { reference: 'UTR-FAST' } }), ctx)).status, 200);
+  const late = await claimPayment(req({ headers: slow.headers, params: { id: slowId }, body: { reference: 'UTR-SLOW' } }), ctx);
   assert.equal(late.status, 409);
   assert.equal(late.jsonBody.error, 'unavailable');
 });
@@ -9267,7 +10718,7 @@ await check('market trends show other shops’ items without the shops', async (
   const mine = await createListing(req({ headers: auth, body: { title: 'My Resin Statue', priceMinor: 30_000, quantityAvailable: 3, category: 'Figures' } }), ctx);
   assert.equal(mine.status, 201, JSON.stringify(mine.jsonBody));
   const rival = await newBuyer('Rival Shop');
-  const opened = await saveStorefront(req({ headers: rival.headers, body: { storefrontName: 'Rival Figures Co' } }), ctx);
+  const opened = await saveStorefront(req({ headers: rival.headers, body: { storefrontName: 'Rival Figures Co', payment: { upiId: 'rival@upi' } } }), ctx);
   assert.equal(opened.status, 200, JSON.stringify(opened.jsonBody));
   const theirs = await createListing(req({ headers: rival.headers, body: { title: 'Their Hot Statue', priceMinor: 25_000, quantityAvailable: 9, category: 'Figures' } }), ctx);
   assert.equal(theirs.status, 201, JSON.stringify(theirs.jsonBody));
@@ -9298,9 +10749,16 @@ const listItem = async (title, priceMinor, quantityAvailable = 5) =>
   (await createListing(req({ headers: auth, body: { title, priceMinor, quantityAvailable } }), ctx)).jsonBody.listing.id;
 const bookFor = async (buyer, listingId) => {
   const orderId = (await openCheckout(req({ headers: buyer.headers, body: { listingId } }), ctx)).jsonBody.order.id;
-  const booked = await bookOrder(req({ headers: buyer.headers, params: { id: orderId } }), ctx);
+  const booked = await placeUnpaid(req({ headers: buyer.headers, params: { id: orderId } }));
   assert.equal(booked.status, 200, JSON.stringify(booked.jsonBody));
   return orderId;
+};
+
+// One order's costs, through the batch door the app uses.
+const saveOrderCosts = async (request, context) => {
+  const { steps } = await request.json();
+  const response = await saveOrderCostsBatch({ ...request, json: async () => ({ changes: [{ orderId: request.params.id, steps }] }) }, context);
+  return response.status === 200 ? { ...response, jsonBody: response.jsonBody.rows[0] } : response;
 };
 
 await check('the profit book: every order with its costs, an order can have its own, and what is still owed', async () => {
@@ -9503,7 +10961,7 @@ await check('a private deal is for one buyer, and becomes an ordinary order', as
     body: { as: 'arjun', deal: { kind: 'offer', listingId: listing.id } } }), ctx)).status, 400, 'only the shop that made it can offer it');
 
   const orderId = (await openCheckout(req({ headers: buyer.headers, body: { listingId: listing.id } }), ctx)).jsonBody.order.id;
-  assert.equal((await bookOrder(req({ headers: buyer.headers, params: { id: orderId } }), ctx)).status, 200);
+  assert.equal((await placeUnpaid(req({ headers: buyer.headers, params: { id: orderId } }))).status, 200);
   const row = (await sales(req({ headers: auth }), ctx)).jsonBody.orders.find((entry) => entry.id === orderId);
   assert.ok(row, 'in the order book like any other');
   assert.equal(row.privateDeal, true);
@@ -9634,7 +11092,7 @@ await check('a forum post can go on your wall too, as one conversation', async (
   const forumPost = posted.jsonBody.post;
   assert.ok(forumPost.wallPostId, 'the forum post knows its wall entry');
 
-  const mine = (await socialFeed(req({ headers: auth }), ctx)).jsonBody.posts;
+  const mine = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody.posts;
   const onWall = mine.filter((card) => card.post.id === forumPost.id);
   assert.equal(onWall.length, 1, 'read once, as the forum post');
   assert.deepEqual(onWall[0].forum, { id: 'frm_imports', name: 'Import questions' });
@@ -9647,12 +11105,12 @@ await check('a forum post can go on your wall too, as one conversation', async (
 
   // Deleting it takes the wall entry with it.
   await removePost(req({ headers: auth, params: { channel: 'frm_imports', id: forumPost.id } }), ctx);
-  const after = (await socialFeed(req({ headers: auth }), ctx)).jsonBody.posts;
+  const after = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody.posts;
   assert.ok(!after.some((card) => card.post.id === forumPost.id));
 });
 
 await check('a followed person\'s forum post reaches the feed with the forum named', async () => {
-  const feedPosts = (await socialFeed(req({ headers: auth }), ctx)).jsonBody.posts;
+  const feedPosts = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody.posts;
   const sana = feedPosts.find((card) => card.post.id === 'pst_frm_deals_1');
   assert.ok(sana, 'Sana put it on her wall and is followed');
   assert.equal(sana.forum.name, 'Deal spotting');
@@ -9689,6 +11147,16 @@ await check('social search finds people, shops and forums by name or handle', as
   const rooms = (await socialSearch(req({ headers: auth, query: { q: 'deal' } }), ctx)).jsonBody;
   assert.ok(rooms.forums.some((forum) => forum.name === 'Deal spotting'));
   assert.deepEqual((await socialSearch(req({ headers: auth, query: { q: '' } }), ctx)).jsonBody.people, []);
+});
+
+await check('social search finds freight forwarders and artist studios by their company name', async () => {
+  const forwarder = (await socialSearch(req({ headers: auth, query: { q: 'lotus freight' } }), ctx)).jsonBody;
+  const lotus = forwarder.stores.find((row) => row.ownerId === 'usr_fwd_lotus');
+  assert.ok(lotus, JSON.stringify(forwarder.stores));
+  assert.equal(lotus.kind, 'forwarder');
+  assert.equal(lotus.slug, 'lotus-freight');
+  const artist = (await socialSearch(req({ headers: auth, query: { q: 'inkwell' } }), ctx)).jsonBody;
+  assert.ok(artist.stores.some((row) => row.kind === 'artist' && row.name === 'Inkwell Figure Studio'), JSON.stringify(artist.stores));
 });
 
 await check('a message can answer another, and take a reaction', async () => {
@@ -9738,8 +11206,19 @@ await check('rarity reads sales and saves, and a timer turns the heat up', () =>
   assert.equal(quest.listingRarity({ ...base, likeCount: 12 }, now).tier, null, 'twelve saves alone is not enough');
   assert.equal(quest.listingRarity(timed, now).tier, 'epic', 'the same interest with a day left is');
   assert.equal(quest.listingRarity({ ...timed, expiresAt: '2026-09-27T15:00:00Z' }, now).tier, 'legendary', 'last call');
-  const nearlyFull = { ...base, preOrder: { fillThreshold: 10, filledCount: 7, pledgedCount: 2, cutoffAt: '2026-10-10T00:00:00Z' } };
+  const nearlyFull = { ...base, preOrder: { fillThreshold: 10, filledCount: 9, cutoffAt: '2026-10-10T00:00:00Z' } };
   assert.equal(quest.listingRarity(nearlyFull, now).tier, 'legendary', 'a group buy at 90% is legendary');
+  // A pre-order's clock is its booking cutoff: none once that has passed, even
+  // while the listing itself still runs, and the cutoff when it comes first.
+  const closedPre = { ...base, expiresAt: '2026-09-27T13:00:00Z', preOrder: { fillThreshold: 10, filledCount: 2, cutoffAt: '2026-09-27T11:00:00Z' } };
+  assert.equal(quest.listingRarity(closedPre, now).hoursLeft, null, 'no clock once bookings close');
+  const earlyCut = { ...closedPre, expiresAt: '2026-09-29T12:00:00Z', preOrder: { ...closedPre.preOrder, cutoffAt: '2026-09-27T18:00:00Z' } };
+  assert.equal(quest.listingRarity(earlyCut, now).hoursLeft, 6, 'the clock runs to the cutoff');
+  const freshPre = { ...base, createdAt: '2026-09-26T12:00:00Z', preOrder: { fillThreshold: 10, filledCount: 2, cutoffAt: '2026-10-10T00:00:00Z' } };
+  assert.equal(quest.listingRarity(freshPre, now).tier, 'new', 'a fresh pre-order taking bookings is new');
+  const freshClosed = quest.listingRarity({ ...freshPre, preOrder: { ...freshPre.preOrder, cutoffAt: '2026-09-27T11:00:00Z' } }, now);
+  assert.equal(freshClosed.tier, null, 'a closed pre-order is not new');
+  assert.ok(!freshClosed.reasons.includes('Just listed'), 'nor "just listed"');
   const dropped = quest.listingRarity({ ...base, priceHistory: [{ priceMinor: 12_500, at: base.createdAt }] }, now);
   assert.equal(dropped.priceDropPercent, 20);
 });
@@ -9901,12 +11380,12 @@ await check('the follower quests ask a bigger shop for more new followers', asyn
   };
   const small = goals(base);
   assert.equal(small.week.goal, 3);
-  assert.equal(small.week.title, 'Three new followers');
+  assert.equal(small.week.title, '3 new followers');
   assert.equal(small.month.goal, 10);
 
   const big = goals({ ...base, totals: { ...totals, followers: 120 } });
   assert.equal(big.week.goal, 10, 'a hundred followers asks for ten a week');
-  assert.equal(big.week.title, 'Ten new followers');
+  assert.equal(big.week.title, '10 new followers');
   assert.equal(big.month.goal, 40);
   assert.equal(goals({ ...base, totals: { ...totals, followers: 5000 } }).week.goal, 50, 'the top size');
 
@@ -9953,6 +11432,36 @@ await check('a shop has Getting started steps and the new marketing quests', asy
     assert.ok(view.tasks.some((task) => task.id === id), `${id} is offered`);
   }
   assert.equal(view.tasks.find((task) => task.id === 'monthly-game1').claimable, true, 'a competition run this month counts');
+});
+
+await check('unlock quests walk a shop to the coach, Engage, Spread the word and Offers', async () => {
+  const growth = await import(new URL('../api/dist/shared/store-growth.js', import.meta.url));
+  const totals = {
+    completedSales: 0, affiliateSales: 0, affiliateItems: 0, posts: 0, followers: 12, likes: 0,
+    ratingAverage: null, ratingCount: 0, stars: [0, 0, 0, 0, 0], tradeGoodReviews: 0, listings: 0, soldOut: 0, trust: 0,
+    preOrders: 0, disputesLost: 0, ageDays: 0,
+  };
+  const facts = {
+    shares: [], opens: [], posts: [], affiliateSales: [], sales: [], delivered: [], goodReviews: [], hearts: [],
+    listed: [], follows: [], preOrdersRun: [], affiliateItems: 0, bestFill: 0, totals,
+    tried: { engage: 1, spread: 0, offers: 2, coachTips: 0 },
+  };
+  const pick = (view, id) => view.tasks.find((task) => task.id === id);
+  const view = growth.growthView(facts, undefined);
+  const coach = pick(view, 'starter-coach');
+  assert.equal(coach.title, 'Unlock the shop coach');
+  assert.deepEqual([coach.progress, coach.goal, coach.claimable], [12, 20, false], '20 followers opens the coach');
+  assert.equal(pick(view, 'starter-engage1').claimable, true, 'a poll or game counts');
+  assert.equal(pick(view, 'starter-spread1').claimable, false);
+  assert.equal(pick(view, 'starter-offer1').claimable, true);
+  assert.equal(pick(view, 'starter-coachtip1').action, 'coach');
+  assert.equal(pick(growth.growthView({ ...facts, totals: { ...totals, followers: 20 } }, undefined), 'starter-coach').claimable, true);
+  // Older shops without the new facts still read: nothing tried yet.
+  const { tried: _tried, ...bare } = facts;
+  assert.equal(pick(growth.growthView(bare, undefined), 'starter-engage1').progress, 0);
+  // Every quest title says its number in figures.
+  assert.equal(pick(view, 'weekly-visits5').title, '5 visitors from shared links');
+  for (const task of view.tasks) assert.ok(!/\b(Two|Three|Five|Eight|Ten|Fifteen|Sixty|Twenty)\b/.test(task.title), task.title);
 });
 
 await check('honours climb five tiers, Bronze to Diamond, and one-off honours wear the top rim', () => {
@@ -10245,8 +11754,7 @@ await check('joining boards: up to three, and leaving makes room', async () => {
   assert.equal((await boardJoin(req({ headers: player.headers, body: { tag: 'my own thing' } }), ctx)).status, 400, 'no made-up boards');
   assert.equal((await boardJoin(req({ headers: player.headers, body: { board: 'cat:figures' } }), ctx)).status, 200);
   assert.equal((await boardJoin(req({ headers: player.headers, body: { board: 'cat:figures' } }), ctx)).status, 200, 'twice is fine');
-  const tag = (await boardJoin(req({ headers: player.headers, body: { tag: '#Gunpla' } }), ctx)).jsonBody;
-  assert.equal(tag.joined.id, 'cat:models', 'an older app sending a hobby joins its board');
+  assert.equal((await boardJoin(req({ headers: player.headers, body: { board: 'cat:models' } }), ctx)).jsonBody.joined.id, 'cat:models');
   await boardJoin(req({ headers: player.headers, body: { board: 'cat:sneakers' } }), ctx);
   const full = await boardJoin(req({ headers: player.headers, body: { board: 'cat:cards' } }), ctx);
   assert.equal(full.status, 409);
@@ -10275,6 +11783,27 @@ await check('an account on old boards is read onto the boards they became', asyn
   assert.equal((await boardsList(req(), ctx)).jsonBody.podiums.length, 0, 'nobody\'s medals when signed out');
   const view = (await boardRead(req({ headers: player.headers, params: { id: 'cat:sneakers' } }), ctx)).jsonBody;
   assert.equal(view.joined, true);
+});
+
+await check('a finished season tells its podium, once, with a link that opens the medal to share', async () => {
+  const repository = await getRepository();
+  const winner = await newBuyer('Podium Winner');
+  const last = boardsRules.seasonsBack(Date.now(), 2)[1];
+  const account = await repository.getUserById(winner.id);
+  await repository.updateUser({ ...account, boards: ['cat:home'], boardScores: {
+    'cat:home': { at: new Date().toISOString(), seasons: { [last]: { points: 10, delivered: 1, collected: 0, reviews: 0, posts: 0 } } },
+  } });
+  // Read by somebody else, so the winner's stored score stands as it is.
+  await boardRead(req({ params: { id: 'cat:home' } }), ctx);
+  const saved = await repository.getUserById(winner.id);
+  const medal = (saved.podiums ?? []).find((entry) => entry.board === 'cat:home' && entry.season === last);
+  assert.equal(medal?.place, 1, 'the medal is recorded');
+  assert.ok(medal.toldAt, 'and marked as told');
+  const told = (await noticesFor(winner.id)).filter((notice) => notice.link === boardsRules.medalLink('cat:home', last));
+  assert.equal(told.length, 1, 'the winner hears about it');
+  assert.equal(told[0].kind, 'prize_won');
+  assert.match(told[0].title, /1st on the .*Home & decor board/);
+  assert.deepEqual(boardsRules.parseMedalKey(new URLSearchParams(told[0].link.split('?')[1]).get('medal')), { board: 'cat:home', season: last });
 });
 
 await check('a board ranks this month by activity in the hobby, and the viewer sees whether they are on it', async () => {
@@ -10321,13 +11850,33 @@ const {
   learnRoute: learnRead, opsLearnRoute: opsLearnRead, opsLearnSaveRoute: opsLearnSave, opsLearnResetRoute: opsLearnReset,
 } = await import(new URL('learn-routes.js', fns));
 
-await check('the guide ships with Buy, Sell, Services and Social, and anybody can read it', async () => {
+const GUIDE_TABS = ['start', 'buy', 'orders', 'sell', 'services', 'social', 'quests', 'help'];
+
+await check('the guide ships whole, and anybody can read it', async () => {
   const guide = (await learnRead(req(), ctx)).jsonBody;
-  assert.deepEqual(guide.tabs.map((tab) => tab.id), ['buy', 'sell', 'services', 'social']);
+  assert.deepEqual(guide.tabs.map((tab) => tab.id), GUIDE_TABS);
   assert.equal(guide.customised, false);
-  const buy = guide.tabs[0];
+  const buy = guide.tabs.find((tab) => tab.id === 'buy');
   assert.ok(buy.sections.length >= 8, 'the Buy guide is complete');
   assert.ok(buy.sections.some((section) => section.steps.some((entry) => entry.image?.startsWith('/learn/'))), 'with pictures');
+});
+
+await check('every picture and link in the guide goes somewhere', async () => {
+  const { access, readFile } = await import('node:fs/promises');
+  const app = new URL('../app/', import.meta.url);
+  const guide = (await learnRead(req(), ctx)).jsonBody;
+  for (const entry of guide.tabs.flatMap((tab) => tab.sections).flatMap((section) => section.steps)) {
+    if (entry.image) await access(new URL(`public${entry.image}`, app));
+  }
+  // The guide's own links, and the ones the app has into it.
+  const links = [JSON.stringify(guide), await readFile(new URL('src/components/Trust.tsx', app), 'utf8')]
+    .flatMap((text) => [...text.matchAll(/\/learn\?tab=([\w-]+)(?:#([\w-]+))?/g)]);
+  assert.ok(links.length > 0);
+  for (const [link, tabId, sectionId] of links) {
+    const tab = guide.tabs.find((one) => one.id === tabId);
+    assert.ok(tab, link);
+    if (sectionId) assert.ok(tab.sections.some((section) => section.id === sectionId), link);
+  }
 });
 
 await check('only an operator can change the guide', async () => {
@@ -10359,7 +11908,7 @@ await check('an operator can add a tab, hide one, and reset to the default', asy
 
   const back = (await opsLearnReset(req({ headers: auth }), ctx)).jsonBody;
   assert.equal(back.customised, false);
-  assert.deepEqual(back.tabs.map((tab) => tab.id), ['buy', 'sell', 'services', 'social']);
+  assert.deepEqual(back.tabs.map((tab) => tab.id), GUIDE_TABS);
 });
 
 await check('a guide that could not be drawn is refused with the reason', async () => {
@@ -10379,7 +11928,7 @@ await check('a guide that could not be drawn is refused with the reason', async 
 console.log('\ndelivery, protection window and disputed reviews');
 
 const {
-  settingsRoute: readSettings, opsSettingsRoute: opsSettings, opsSettingsSaveRoute: saveSettings,
+  opsSettingsRoute: opsSettings, opsSettingsSaveRoute: saveSettings,
 } = await import(new URL('settings-routes.js', fns));
 const {
   reportCreateRoute: createReport, opsReportsRoute: opsReports, opsReportResolveRoute: resolveReport,
@@ -10397,18 +11946,17 @@ const sale = async (name, { protection = false } = {}) => {
     headers: buyer.headers, body: { listingId: listing.jsonBody.listing.id },
   }), ctx);
   assert.ok(opened.jsonBody.order, JSON.stringify(opened.jsonBody));
-  const paid = await payOrder(req({
-    headers: buyer.headers, params: { id: opened.jsonBody.order.id },
-    body: protection ? { protection: true } : {},
-  }), ctx);
+  const paid = protection
+    ? await payOrder(req({ headers: buyer.headers, params: { id: opened.jsonBody.order.id }, body: { protection: true } }), ctx)
+    : await payDirect(buyer.headers, opened.jsonBody.order.id);
   assert.equal(paid.status, 200, JSON.stringify(paid.jsonBody));
   return { buyer, order: paid.jsonBody.order };
 };
 const tick = (id, checkpoint, on = true) =>
-  setCheckpoint(req({ headers: auth, params: { id }, body: { checkpoint, on } }), ctx);
+  setCheckpoint(req({ headers: auth, params: { id }, body: { checkpoint, on, ...(checkpoint === 'dispatched' ? { awb: 'AWB-TEST', courier: 'TestCourier' } : {}) } }), ctx);
 
 await check('the protection window is 10 days unless an operator changes it', async () => {
-  assert.equal((await readSettings(req(), ctx)).jsonBody.autoReleaseDays, 10);
+  assert.equal((await opsSettings(req({ headers: auth }), ctx)).jsonBody.autoReleaseDays, 10);
   const buyer = await newBuyer('Not An Operator');
   assert.equal((await opsSettings(req({ headers: buyer.headers }), ctx)).status, 403);
   assert.equal((await saveSettings(req({ headers: buyer.headers, body: { autoReleaseDays: 3 } }), ctx)).status, 403);
@@ -10600,10 +12148,9 @@ await check('direct and protected buyers in one lot go through the same unpack-a
     }), ctx);
     const buyer = await newBuyer(`${name} buyer`);
     const opened = await openCheckout(req({ headers: buyer.headers, body: { listingId: listing.jsonBody.listing.id } }), ctx);
-    const paid = await payOrder(req({
-      headers: buyer.headers, params: { id: opened.jsonBody.order.id },
-      body: protection ? { protection: true } : {},
-    }), ctx);
+    const paid = protection
+      ? await payOrder(req({ headers: buyer.headers, params: { id: opened.jsonBody.order.id }, body: { protection: true } }), ctx)
+      : await payDirect(buyer.headers, opened.jsonBody.order.id);
     assert.equal(paid.status, 200, JSON.stringify(paid.jsonBody));
     return { buyer, order: paid.jsonBody.order };
   };
@@ -10612,7 +12159,7 @@ await check('direct and protected buyers in one lot go through the same unpack-a
   assert.equal(direct.order.hold.state, 'none');
   assert.equal(guarded.order.hold.state, 'held');
 
-  const lot = (await createLot(req({ headers: auth, body: { name: 'Mixed payments' } }), ctx)).jsonBody.lot;
+  const lot = (await createLot(req({ headers: auth, body: { name: 'Mixed pay' } }), ctx)).jsonBody.lot;
   for (const { order } of [direct, guarded]) {
     await assignOrderToLot(req({ headers: auth, params: { id: order.id }, body: { lotId: lot.id } }), ctx);
   }
@@ -10667,8 +12214,8 @@ await check('a quest claimed on saves opens again, and pays nothing, once the sa
   const now = Date.now();
   const at = new Date(now).toISOString();
   const facts = (saves) => ({
-    orders: [], reviewsWritten: [], ratingsReceived: [], pageRatings: [], follows: [], posts: [], wants: [],
-    pledges: 0, disputesLost: 0, collection: [], hasBio: false, hasTags: false, shares: 0, referredSales: 0,
+    orders: [], reviewsWritten: [], ratingsReceived: [], pageRatings: [], follows: [], posts: [], wants: { total: 0, week: '', inWeek: 0, month: '', inMonth: 0 },
+    disputesLost: 0, collection: [], hasBio: false, hasTags: false, shares: 0, referredSales: 0,
     shareOpens: [], sharesSent: [], invites: [], invitedSellers: 0,
     likes: Array.from({ length: saves }, () => ({ createdAt: at })),
   });
@@ -10734,7 +12281,7 @@ await check('a button handed to the handler is theirs to press', async () => {
 /* ── disputes about anything, decided by community managers ────────────── */
 console.log('\ndisputes about anything, decided by community managers');
 
-await check('a comment can be disputed with a manager the raiser picks, for the fee set centrally', async () => {
+await check('a comment can be disputed, heard by a manager the system assigns, for the fee set centrally', async () => {
   const listing = await createListing(req({
     headers: auth, body: { title: 'Argued over', priceMinor: 5_000, sourcing: 'domestic' },
   }), ctx);
@@ -10756,13 +12303,12 @@ await check('a comment can be disputed with a manager the raiser picks, for the 
   }), ctx);
   assert.equal(own.status, 400, 'your own words are validated, not disputed');
 
-  const noManager = await raiseSubjectDispute(req({ headers: auth, body: { subject, reason: 'They have never bought from me.' } }), ctx);
-  assert.equal(noManager.status, 400);
-
+  // The raiser does not choose who decides it: a manager named in the request
+  // is ignored, and the system assigns whoever is free and neither party.
   const raised = await raiseSubjectDispute(req({
     headers: auth,
     body: {
-      subject, reason: 'They have never bought from me, and the claim is false.', managerId: 'usr_escrow_meera',
+      subject, reason: 'They have never bought from me, and the claim is false.', managerId: 'usr_not_a_manager',
       evidence: [{ url: '/api/photos/screenshot.png', caption: 'Order history' }],
     },
   }), ctx);
@@ -10770,8 +12316,10 @@ await check('a comment can be disputed with a manager the raiser picks, for the 
   const dispute = raised.jsonBody.dispute;
   assert.equal(dispute.againstUserId, writer.id);
   assert.equal(dispute.subjectRef.type, 'comment');
-  assert.equal(dispute.rounds[0].managerId, 'usr_escrow_meera');
-  assert.equal(dispute.rounds[0].assignedBy, 'raiser');
+  assert.notEqual(dispute.rounds[0].managerId, 'usr_not_a_manager', 'the raiser does not pick');
+  assert.ok(![writer.id, 'usr_demo'].includes(dispute.rounds[0].managerId), 'never a party');
+  assert.ok((await repository_user(dispute.rounds[0].managerId))?.managerRights, 'a community manager');
+  assert.equal(dispute.rounds[0].assignedBy, 'system');
   assert.equal(dispute.rounds[0].payment.amountMinor, 9_900);
   assert.equal(dispute.rounds[0].payment.commissionMinor, 1_980, '20% commission to Figmark');
   assert.equal(dispute.messages[0].evidence.length, 1, 'the screenshot is attached');
@@ -10843,7 +12391,7 @@ await check('two managers who agree make it final, and no third round is offered
   ];
   const bad = await decideDispute(req({
     headers: manager, params: { id },
-    body: { favour: 'raiser', reasoning: 'No order exists.', sanctions: [{ kind: 'flag', targetUserId: 'usr_kaiju', message: 'Not a party.' }] },
+    body: { favour: 'raiser', reasoning: 'No order exists.', sanctions: [{ kind: 'rating_reduction', targetUserId: 'usr_kaiju', message: 'Not a party.' }] },
   }), ctx);
   assert.equal(bad.status, 400, 'an action is only ever against one of the two parties');
 
@@ -10852,9 +12400,14 @@ await check('two managers who agree make it final, and no third round is offered
   }), ctx);
   assert.equal(first.status, 200, JSON.stringify(first.jsonBody));
   assert.equal(first.jsonBody.dispute.status, 'decided');
-  // Nothing has happened to the comment yet: the decision is not final.
+  // Hidden from the public from the moment the dispute was raised.
   const before = (await listingDetail(req({ params: { id: listingId } }), ctx)).jsonBody;
-  assert.ok(before.comments.some((c) => c.id === commentId), 'sanctions wait for the final result');
+  assert.equal(before.comments.some((c) => c.id === commentId), false, 'hidden while the dispute is open');
+  assert.equal(first.jsonBody.dispute.subjectState, 'hidden');
+  assert.equal((await takeDownDispute(req({ headers: writer.headers, params: { id } }), ctx)).status, 409, 'only the manager takes it down');
+  const down = await takeDownDispute(req({ headers: manager, params: { id } }), ctx);
+  assert.equal(down.status, 200, JSON.stringify(down.jsonBody));
+  assert.equal(down.jsonBody.dispute.subjectState, 'taken_down');
 
   // The writer escalates, and pays the first escalation fee. Kaiju is off for
   // now, so the system's pick by availability is the helper.
@@ -10867,6 +12420,7 @@ await check('two managers who agree make it final, and no third round is offered
   await repository.updateUser(kaiju);
   assert.equal(up.status, 200, JSON.stringify(up.jsonBody));
   assert.equal(up.jsonBody.payment.amountMinor, 19_900);
+  assert.equal(up.jsonBody.dispute.subjectState, 'hidden', 'escalating puts it back under review, still hidden');
   const second = up.jsonBody.dispute.rounds[1];
   assert.notEqual(second.managerId, 'usr_escrow_meera');
   const secondHeaders = second.managerId === helperId ? helper : null;
@@ -10887,9 +12441,15 @@ await check('two managers who agree make it final, and no third round is offered
   // one's agreed, but it is the latest agreeing decision that is carried out.
   const loser = await repository_user(writer.id);
   assert.equal(loser.buyerTrust.disputesLost, 1);
+  // Round two did not take it down, so it is back up, dated today.
+  assert.equal(agree.jsonBody.dispute.subjectState, 'republished');
+  const after = (await listingDetail(req({ params: { id: listingId } }), ctx)).jsonBody;
+  const back = after.comments.find((c) => c.id === commentId);
+  assert.ok(back, 'put back up once it was sorted');
+  assert.ok(Date.now() - Date.parse(back.createdAt) < 60_000, 'with a new date');
 });
 
-await check('a final decision\'s sanctions: removal and warnings now, banner and XP after an operator', async () => {
+await check('a final decision\'s requested actions all wait for an admin, who words and approves them', async () => {
   const listing = await createListing(req({
     headers: auth, body: { title: 'Argued over a third time', priceMinor: 5_000, sourcing: 'domestic' },
   }), ctx);
@@ -10913,7 +12473,6 @@ await check('a final decision\'s sanctions: removal and warnings now, banner and
       sanctions: [
         { kind: 'remove_content', targetUserId: writer.id, message: 'False accusation.' },
         { kind: 'warning_post', targetUserId: writer.id, message: 'Accused a shop of fraud with no order behind it.', days: 5 },
-        { kind: 'flag', targetUserId: writer.id, message: 'Dispute lost: false accusation.' },
         { kind: 'alert_banner', targetUserId: writer.id, message: 'Lost a dispute for a false accusation.', days: 7 },
         { kind: 'xp_deduction', targetUserId: writer.id, message: 'False accusation.', severity: 'severe' },
       ],
@@ -10928,20 +12487,26 @@ await check('a final decision\'s sanctions: removal and warnings now, banner and
   const final = (await readDispute(req({ headers: auth, params: { id } }), ctx)).jsonBody;
   assert.equal(final.dispute.status, 'resolved');
 
+  // The take-down is the manager's own call, carried out at once; the rest waits for an admin.
+  assert.equal(final.dispute.subjectState, 'taken_down');
   const after = (await listingDetail(req({ params: { id: listingId } }), ctx)).jsonBody;
   assert.equal(after.comments.some((c) => c.id === commentId), false, 'the comment is gone');
-  const notices = (await communityNotices(req(), ctx)).jsonBody.notices;
-  assert.ok(notices.some((notice) => notice.disputeId === id && notice.targetUserId === writer.id), 'the warning is in the feed');
-
   let standing = (await communityStanding(req({ params: { id: writer.id } }), ctx)).jsonBody;
   assert.equal(standing.alert, null, 'the banner waits for an operator');
-  assert.equal(standing.flags.length, 1, 'a flag is the manager\'s own call');
 
   const queue = (await adminActions(req({ headers: auth }), ctx)).jsonBody.actions.filter((entry) => entry.disputeId === id);
-  assert.equal(queue.length, 2);
+  assert.equal(queue.length, 3, 'every action against the person is queued for an admin');
   assert.ok(queue.every((entry) => entry.status === 'pending'));
+  assert.ok(!queue.some((entry) => entry.sanction.kind === 'remove_content'), 'the take-down is not');
   const banner = queue.find((entry) => entry.sanction.kind === 'alert_banner');
   const xp = queue.find((entry) => entry.sanction.kind === 'xp_deduction');
+  const warning = queue.find((entry) => entry.sanction.kind === 'warning_post');
+
+  const unworded = await adminDecideAction(req({ headers: auth, params: { id: warning.id }, body: { approve: true, message: '' } }), ctx);
+  assert.equal(unworded.status, 400, 'a warning everyone reads needs words');
+  assert.equal((await adminDecideAction(req({ headers: auth, params: { id: warning.id }, body: { approve: true } }), ctx)).status, 200);
+  const notices = (await communityNotices(req(), ctx)).jsonBody.notices;
+  assert.ok(notices.some((notice) => notice.disputeId === id && notice.targetUserId === writer.id), 'the warning is in the feed');
 
   const approved = await adminDecideAction(req({ headers: auth, params: { id: banner.id }, body: { approve: true, days: 3 } }), ctx);
   assert.equal(approved.status, 200, JSON.stringify(approved.jsonBody));
@@ -10995,7 +12560,7 @@ await check('operators set every fee centrally, and the next escalation charges 
   assert.equal(saved.status, 200, JSON.stringify(saved.jsonBody));
   assert.equal(saved.jsonBody.escalationFeeMinor, 25_000);
   assert.equal(saved.jsonBody.autoReleaseDays, 10, 'what was not sent is left as it was');
-  const pub = (await readSettings(req(), ctx)).jsonBody;
+  const pub = (await opsSettings(req({ headers: auth }), ctx)).jsonBody;
   assert.equal(pub.escalationFeeMinor, 25_000);
   assert.equal(pub.protectionFeeMinor, 4_900, 'buyer protection is a flat ₹ amount');
   const bad = await saveSettings(req({ headers: auth, body: { disputeFeeMinor: -1 } }), ctx);
@@ -11066,17 +12631,27 @@ await check('actions only ever fall on the side the decision goes against', asyn
   await replyDispute(req({ headers: writer.headers, params: { id }, body: { body: 'I stand by it.' } }), ctx);
   const onWinner = await decideDispute(req({
     headers: manager, params: { id },
-    body: { favour: 'raiser', reasoning: 'No order exists.', sanctions: [{ kind: 'flag', targetUserId: 'usr_demo', message: 'Flag the winner.' }] },
+    body: { favour: 'raiser', reasoning: 'No order exists.', sanctions: [{ kind: 'rating_reduction', targetUserId: 'usr_demo', message: 'Cut the winner.' }] },
   }), ctx);
   assert.equal(onWinner.status, 400);
   const twice = await decideDispute(req({
     headers: manager, params: { id },
     body: { favour: 'raiser', reasoning: 'No order exists.', sanctions: [
-      { kind: 'flag', targetUserId: writer.id, message: 'Once.' }, { kind: 'flag', targetUserId: writer.id, message: 'Twice.' }] },
+      { kind: 'rating_reduction', targetUserId: writer.id, message: 'Once.' }, { kind: 'rating_reduction', targetUserId: writer.id, message: 'Twice.' }] },
   }), ctx);
   assert.equal(twice.status, 400, 'one of each action per decision');
   const junk = await decideDispute(req({ headers: manager, params: { id }, body: { favour: 'raiser', reasoning: 'x', sanctions: [null] } }), ctx);
   assert.equal(junk.status, 400, 'a malformed action is refused, not a crash');
+  const flagged = await decideDispute(req({
+    headers: manager, params: { id },
+    body: { favour: 'raiser', reasoning: 'No order exists.', sanctions: [{ kind: 'flag', targetUserId: writer.id, message: 'Lost.' }] },
+  }), ctx);
+  assert.equal(flagged.status, 400, 'a "dispute lost" flag is no longer an action: results are counted automatically');
+  const tapped = await decideDispute(req({
+    headers: manager, params: { id },
+    body: { favour: 'raiser', reasoning: 'No order exists.', sanctions: [{ kind: 'alert_banner', targetUserId: writer.id }] },
+  }), ctx);
+  assert.equal(tapped.status, 200, 'a manager only taps: the admin words it');
 });
 
 await check('two people accepting the same settlement at once settle it once', async () => {
@@ -11168,9 +12743,12 @@ await check('a manager who does not release in time is reported, then replaced a
   const overdue = await repository_dispute(id);
   overdue.releaseDuty.dueBy = new Date(Date.now() - 60_000).toISOString();
   await repository.updateDispute(overdue);
+  const alertsBefore = (await opsAlerts()).filter((alert) => alert.kind === 'dispute').length;
   await readDispute(req({ headers: auth, params: { id } }), ctx);
-  // The operators (in the demo, the demo account) are told.
-  assert.ok((await noticesFor('usr_demo')).some((notice) => notice.kind === 'dispute_overdue' && notice.link === `/dispute/${id}`));
+  // The operators are told in the console's inbox, not in anyone's personal bell.
+  assert.equal((await opsAlerts()).filter((alert) => alert.kind === 'dispute' && /released a held payment/.test(alert.title)).length > 0, true);
+  assert.equal((await opsAlerts()).filter((alert) => alert.kind === 'dispute').length, alertsBefore + 1);
+  assert.ok(!(await noticesFor('usr_demo')).some((notice) => notice.kind === 'dispute_overdue' && notice.link === `/dispute/${id}`));
   assert.equal((await repository_dispute(id)).releaseDuty.managerId, first, 'not moved yet: the operators get their two days');
 
   const stale = await repository_dispute(id);
@@ -11244,10 +12822,17 @@ await check('a manager past their decision deadline is reported to the operators
   const record = await repository_dispute(id);
   record.rounds.at(-1).decideBy = new Date(Date.now() - 60_000).toISOString();
   await (await getRepository()).updateDispute(record);
+  const alertsBefore = (await opsAlerts()).length;
   await readDispute(req({ headers: auth, params: { id } }), ctx);
   const round = (await repository_dispute(id)).rounds.at(-1);
   assert.ok(round.adminNotifiedAt, 'told once');
-  assert.ok((await noticesFor('usr_demo')).some((notice) => notice.kind === 'dispute_overdue' && notice.link === `/dispute/${id}`));
+  const alerts = await opsAlerts();
+  assert.equal(alerts.length, alertsBefore + 1);
+  assert.equal(alerts[0].kind, 'dispute');
+  assert.equal(alerts[0].link, 'disputes');
+  assert.ok(!(await noticesFor('usr_demo')).some((notice) => notice.kind === 'dispute_overdue' && notice.link === `/dispute/${id}`));
+  await readDispute(req({ headers: auth, params: { id } }), ctx);
+  assert.equal((await opsAlerts()).length, alertsBefore + 1, 'and only once');
 });
 
 await check('a dispute is about something somebody wrote, not about a person', async () => {
@@ -11305,6 +12890,88 @@ await check('a private deal never pays commission and runs on a clock of at most
 
   const posted = await createPost(req({ headers: auth, body: { body: 'Look', storeId: 'usr_demo', listingId: plain.id } }), ctx);
   assert.equal(posted.status, 404, 'a private deal is never posted');
+});
+
+await check('editing a private deal tells the buyer, restarts its clock, and starts their checkout again', async () => {
+  const buyer = await newBuyer('Edited Deal Buyer');
+  await setUsername(req({ headers: buyer.headers, body: { username: 'edited_deal_buyer' } }), ctx);
+  const repository = await getRepository();
+  const made = (await createListing(req({ headers: auth, body: {
+    title: 'Deal To Edit', priceMinor: 9_000, quantityAvailable: 1, privateFor: buyer.id,
+    expiresAt: new Date(Date.now() + 4 * 3_600_000).toISOString(),
+  } }), ctx)).jsonBody.listing;
+  assert.equal(made.dealMinutes, 240);
+  await sendMessage(req({ headers: auth, params: { handle: 'edited_deal_buyer' },
+    body: { as: 'arjun_collects', deal: { kind: 'offer', listingId: made.id } } }), ctx);
+  // Three hours in, with an hour left, and the buyer part-way through paying.
+  await repository.changeListing(made.id, 'usr_demo', (row) => ({ ...row, expiresAt: new Date(Date.now() + 3_600_000).toISOString() }));
+  const old = (await openCheckout(req({ headers: buyer.headers, body: { listingId: made.id } }), ctx)).jsonBody.order;
+  const held = await holdForPayment(req({ headers: buyer.headers, params: { id: old.id } }), ctx);
+  assert.equal(held.status, 200, JSON.stringify(held.jsonBody));
+  assert.ok(held.jsonBody.until, 'set aside');
+
+  // The clock it has, sent back by an older form, is not a new one: it starts again in full.
+  const stored = await repository.getListing(made.id);
+  const edit = await editListing(req({ headers: auth, params: { id: made.id }, body: {
+    priceMinor: 8_000, expiresAt: stored.expiresAt, shippingMinor: 0, offers: [], description: '', advancePercent: null,
+  } }), ctx);
+  assert.equal(edit.status, 200, JSON.stringify(edit.jsonBody));
+  assert.equal(edit.jsonBody.buyerTold, true);
+  const left = Date.parse(edit.jsonBody.listing.expiresAt) - Date.now();
+  assert.ok(left > 3.9 * 3_600_000 && left <= 4 * 3_600_000, `the full four hours again, got ${left}`);
+  assert.deepEqual((await repository.getListing(made.id)).stockHolds, [], 'nothing is set aside on the old terms');
+
+  const chat = (await thread(req({ headers: buyer.headers, params: { handle: 'arjun_collects' } }), ctx)).jsonBody.messages;
+  assert.equal(chat.length, 2);
+  assert.equal(chat[1].deal.priceMinor, 8_000);
+  assert.equal(chat[1].deal.state, 'live');
+  assert.equal(chat[1].deal.edited.length, 1, 'only the price changed');
+  assert.match(chat[1].body, /edited your private deal.*timer starts again: 4 hours/);
+  const bell = (await notifications(req({ headers: buyer.headers }), ctx)).jsonBody.notifications;
+  assert.ok(bell.some((notice) => /edited a private deal for you/.test(notice.title)), JSON.stringify(bell.map((notice) => notice.title)));
+
+  // The old checkout is closed at every door.
+  const quote = (await checkout(req({ headers: buyer.headers, params: { id: old.id } }), ctx)).jsonBody;
+  assert.equal(quote.deal.edited, true);
+  assert.equal(quote.sellerPayment, null, 'nowhere to send money on the old terms');
+  assert.equal(quote.holdUntil, null);
+  assert.equal((await holdForPayment(req({ headers: buyer.headers, params: { id: old.id } }), ctx)).status, 409);
+  const claim = await claimPayment(req({ headers: buyer.headers, params: { id: old.id }, body: { reference: 'OLD' } }), ctx);
+  assert.equal(claim.status, 409);
+  assert.match(claim.jsonBody.message, /edited this deal.*message the shop/);
+
+  // Buying again is a new checkout at the new price, and the old one has not cost them a lapse.
+  const fresh = (await openCheckout(req({ headers: buyer.headers, body: { listingId: made.id } }), ctx)).jsonBody.order;
+  assert.notEqual(fresh.id, old.id);
+  assert.equal(fresh.unitPriceMinor, 8_000);
+  assert.equal(await repository.getOrder(old.id), null, 'nothing of the old one is left in the cart');
+  assert.equal((await dealStamp(req({ headers: buyer.headers, params: { id: made.id } }), ctx)).jsonBody.editedAt, edit.jsonBody.listing.dealEditedAt);
+  const nosy = await newBuyer('Nosy About Deals');
+  assert.equal((await dealStamp(req({ headers: nosy.headers, params: { id: made.id } }), ctx)).status, 404);
+  assert.equal((await holdForPayment(req({ headers: buyer.headers, params: { id: fresh.id } }), ctx)).status, 200);
+  const paid = await claimPayment(req({ headers: buyer.headers, params: { id: fresh.id }, body: { reference: 'NEW' } }), ctx);
+  assert.equal(paid.status, 200, JSON.stringify(paid.jsonBody));
+
+  // Bought: the order is safe from a later edit, which starts nothing again and says nothing.
+  const after = await editListing(req({ headers: auth, params: { id: made.id }, body: { description: 'Boxed.' } }), ctx);
+  assert.equal(after.status, 200);
+  assert.equal(after.jsonBody.buyerTold, undefined);
+  assert.equal(after.jsonBody.listing.dealEditedAt, edit.jsonBody.listing.dealEditedAt);
+  assert.equal((await repository.getOrder(fresh.id)).unitPriceMinor, 8_000);
+  assert.equal((await thread(req({ headers: buyer.headers, params: { handle: 'arjun_collects' } }), ctx)).jsonBody.messages.length, 2);
+});
+
+await check('an ended private deal opens again when it is edited, for as long as the shop picks', async () => {
+  const buyer = await newBuyer('Reopened Deal Buyer');
+  await setUsername(req({ headers: buyer.headers, body: { username: 'reopened_deal' } }), ctx);
+  const made = (await createListing(req({ headers: auth, body: { title: 'Deal To Reopen', priceMinor: 9_000, privateFor: buyer.id } }), ctx)).jsonBody.listing;
+  await (await getRepository()).changeListing(made.id, 'usr_demo', (row) => ({ ...row, expiresAt: new Date(Date.now() - 60_000).toISOString() }));
+  const edit = (await editListing(req({ headers: auth, params: { id: made.id }, body: {
+    title: 'Deal To Reopen', expiresAt: new Date(Date.now() + 6 * 3_600_000).toISOString(),
+  } }), ctx)).jsonBody;
+  assert.equal(edit.listing.dealMinutes, 360);
+  assert.equal(edit.buyerTold, true);
+  assert.equal((await openCheckout(req({ headers: buyer.headers, body: { listingId: made.id } }), ctx)).status, 201);
 });
 
 await check('a deal made from an item shows what it took off', async () => {
@@ -11438,7 +13105,7 @@ await check('a person cannot refer themselves', async () => {
 
 await check('the commission is pending until delivery, then earned, then paid by the shop', async () => {
   const open = (await openCheckout(req({ headers: referredBuyer.headers, body: { listingId: affListed.id, quantity: 2 } }), ctx)).jsonBody.order;
-  const booked = (await bookOrder(req({ headers: referredBuyer.headers, params: { id: open.id }, body: {} }), ctx)).jsonBody.order;
+  const booked = (await placeUnpaid(req({ headers: referredBuyer.headers, params: { id: open.id } }))).jsonBody.order;
   const wallet = async () => (await myAffiliate(req({ headers: affiliatePerson.headers }), ctx)).jsonBody.earnings
     .find((entry) => entry.orderId === booked.id);
 
@@ -11467,7 +13134,7 @@ await check('the commission is pending until delivery, then earned, then paid by
 
 await check('a cancelled referred sale owes nothing', async () => {
   const open = (await openCheckout(req({ headers: referredBuyer.headers, body: { listingId: affListed.id } }), ctx)).jsonBody.order;
-  const booked = (await bookOrder(req({ headers: referredBuyer.headers, params: { id: open.id }, body: {} }), ctx)).jsonBody.order;
+  const booked = (await placeUnpaid(req({ headers: referredBuyer.headers, params: { id: open.id } }))).jsonBody.order;
   await rejectOrder(req({ headers: auth, params: { id: booked.id }, body: { reason: 'Out of stock' } }), ctx);
   const entry = (await myAffiliate(req({ headers: affiliatePerson.headers }), ctx)).jsonBody.earnings.find((e) => e.orderId === booked.id);
   assert.equal(entry.status, 'void');
@@ -11505,7 +13172,7 @@ await check('an edited route reaches the lots on it only when the seller says so
   }), ctx);
   assert.equal(made.status, 201, JSON.stringify(made.jsonBody));
   const route = made.jsonBody.route;
-  const lot = (await createLot(req({ headers: auth, body: { name: 'Rides the edit', routeId: route.id } }), ctx)).jsonBody.lot;
+  const lot = (await createLot(req({ headers: auth, body: { name: 'Rides edit', routeId: route.id } }), ctx)).jsonBody.lot;
   const listing = (await createListing(req({
     headers: auth, body: { title: 'On an edited route', priceMinor: 4_000, sourcing: 'import' },
   }), ctx)).jsonBody.listing;
@@ -11574,12 +13241,94 @@ await check('a closed lot takes no new orders, and its buyers are told it is pre
   const refused = await assignOrderToLot(req({ headers: auth, params: { id: second.id }, body: { lotId: lot.id } }), ctx);
   assert.equal(refused.status, 409);
   assert.equal(refused.jsonBody.error, 'lot_closed');
+  assert.match(refused.jsonBody.message, /nothing can be added/, 'it says why, and that reopening is the way in');
+  // Nor does a listing start feeding it.
+  const feedRefused = await assignToLot(req({ headers: auth, params: { id: lot.id }, body: { listingIds: [listing.id] } }), ctx);
+  assert.equal(feedRefused.status, 409);
 
-  // Reopened, it fills again.
+  // Reopened, it fills again - and its buyers are told, on their tracking and in a notification.
   const reopened = await closeLot(req({ headers: auth, params: { id: lot.id }, body: { closed: false } }), ctx);
   assert.equal(reopened.jsonBody.lot.status, 'open');
+  tracked = (await orderTracking(req({ headers: buyer.headers, params: { id: first.id } }), ctx)).jsonBody;
+  assert.equal(tracked.route.lotPhase, 'reopened', 'a buyer reads it as reopened, not filling');
+  assert.ok(tracked.order.stageHistory.some((event) => /reopened/i.test(event.note ?? '')), 'the reopen is on their timeline');
+  assert.ok(tracked.order.stageHistory.some((event) => /closed/i.test(event.note ?? '')), 'and so is the close before it');
+  assert.ok((await noticesFor(buyer.id)).some((row) => /reopened/i.test(row.title)), 'and they were notified');
   const filed = await assignOrderToLot(req({ headers: auth, params: { id: second.id }, body: { lotId: lot.id } }), ctx);
   assert.equal(filed.status, 200, JSON.stringify(filed.jsonBody));
+});
+
+await check('a lot is deleted only once its items have moved to another lot', async () => {
+  const lot = (await createLot(req({ headers: auth, body: { name: 'Doomed box' } }), ctx)).jsonBody.lot;
+  const other = (await createLot(req({ headers: auth, body: { name: 'Next box' } }), ctx)).jsonBody.lot;
+  const listing = (await createListing(req({
+    headers: auth, body: { title: 'Doomed item', priceMinor: 2_000, sourcing: 'import', quantityAvailable: 2 },
+  }), ctx)).jsonBody.listing;
+  const buyer = await newBuyer('Doomed Buyer');
+  const order = (await createOrder(req({ headers: buyer.headers, body: { listingId: listing.id } }), ctx)).jsonBody.order;
+  await assignOrderToLot(req({ headers: auth, params: { id: order.id }, body: { lotId: lot.id } }), ctx);
+  await assignToLot(req({ headers: auth, params: { id: lot.id }, body: { listingIds: [listing.id] } }), ctx);
+
+  const refused = await deleteLot(req({ headers: auth, params: { id: lot.id } }), ctx);
+  assert.equal(refused.status, 409);
+  assert.equal(refused.jsonBody.error, 'lot_not_empty');
+  assert.equal(refused.jsonBody.count, 1);
+
+  const moved = await assignOrderToLot(req({ headers: auth, params: { id: order.id }, body: { lotId: other.id } }), ctx);
+  assert.equal(moved.status, 200, JSON.stringify(moved.jsonBody));
+  const gone = await deleteLot(req({ headers: auth, params: { id: lot.id } }), ctx);
+  assert.equal(gone.status, 200, JSON.stringify(gone.jsonBody));
+  const repository = await getRepository();
+  assert.equal(await repository.getLot(lot.sellerId, lot.id), null, 'the lot is gone');
+  assert.equal((await repository.getListing(listing.id)).lotId ?? null, null, 'its listing feeds nothing now');
+  assert.equal((await repository.getOrder(order.id)).lotId, other.id, 'the item rides the other lot');
+});
+
+await check('a buyer is told the lot by name and lane, and is told when a step is taken back', async () => {
+  const lot = (await createLot(req({
+    headers: auth, body: { name: 'PO', originCountry: 'China', destinationCountry: 'India' },
+  }), ctx)).jsonBody.lot;
+  const listing = (await createListing(req({
+    headers: auth, body: { title: 'Taken back item', priceMinor: 2_000, sourcing: 'import', quantityAvailable: 2 },
+  }), ctx)).jsonBody.listing;
+  const buyer = await newBuyer('Taken Back Buyer');
+  const order = (await createOrder(req({ headers: buyer.headers, body: { listingId: listing.id } }), ctx)).jsonBody.order;
+  const filed = await assignOrderToLot(req({ headers: auth, params: { id: order.id }, body: { lotId: lot.id } }), ctx);
+  assert.equal(filed.status, 200, JSON.stringify(filed.jsonBody));
+  // "Lot - PO", where it goes as flags, and never the shop's own name for the route.
+  const put = (await noticesFor(buyer.id)).find((row) => row.kind === 'lot_moved');
+  assert.ok(put, 'the buyer is told it joined a lot');
+  assert.match(put.title, /in Lot - PO 🇨🇳 → 🇮🇳$/, put.title);
+  assert.ok(!/:/.test(put.body), `no route name: ${put.body}`);
+
+  // A step taken back once it was history is told as taken back, not as a move.
+  const start = (await lotContents(req({ headers: auth, params: { id: lot.id } }), ctx)).jsonBody.route.currentStep;
+  const on = await stepItem(req({ headers: auth, params: { id: order.id }, body: { to: start + 1 } }), ctx);
+  assert.equal(on.status, 200, JSON.stringify(on.jsonBody));
+  const back = await stepItem(req({ headers: auth, params: { id: order.id }, body: { to: start } }), ctx);
+  assert.equal(back.status, 200, JSON.stringify(back.jsonBody));
+  const told = (await noticesFor(buyer.id)).find((row) => row.kind === 'lot_moved' && /took back/.test(row.title));
+  assert.ok(told, 'the buyer hears it was taken back');
+  assert.match(told.body, /taken back/);
+});
+
+await check('an order page is told when its pending step lands, so it reads again then', async () => {
+  process.env.FIGMARK_UNDO_WINDOW_MS = String(3 * 60 * 1000);
+  try {
+    const listing = (await createListing(req({
+      headers: auth, body: { title: 'Settles item', priceMinor: 2_000, sourcing: 'import', quantityAvailable: 2 },
+    }), ctx)).jsonBody.listing;
+    const buyer = await newBuyer('Settles Buyer');
+    const order = (await createOrder(req({ headers: buyer.headers, body: { listingId: listing.id } }), ctx)).jsonBody.order;
+    let tracked = (await orderTracking(req({ headers: buyer.headers, params: { id: order.id } }), ctx)).jsonBody;
+    assert.equal(tracked.settlesAt, null, 'nothing pending, nothing to wait for');
+    const pressed = await setCheckpoint(req({ headers: auth, params: { id: order.id }, body: { checkpoint: 'china_received', on: true } }), ctx);
+    assert.equal(pressed.status, 200, JSON.stringify(pressed.jsonBody));
+    tracked = (await orderTracking(req({ headers: buyer.headers, params: { id: order.id } }), ctx)).jsonBody;
+    assert.equal(tracked.settlesAt, pressed.jsonBody.undo.until, 'the buyer page knows when the press lands');
+  } finally {
+    process.env.FIGMARK_UNDO_WINDOW_MS = '0';
+  }
 });
 
 await check('a step forward can be undone for three minutes, and shows nowhere until then', async () => {
@@ -11660,10 +13409,10 @@ await check('a route that never joins a lot cannot be given to one', async () =>
   assert.ok(courier, 'a preset that never joins a lot exists');
   const saved = await saveRoute(req({ headers: auth, body: { name: 'Courier only', steps: courier.steps } }), ctx);
   assert.equal(saved.status, 201, JSON.stringify(saved.jsonBody));
-  const refused = await createLot(req({ headers: auth, body: { name: 'Nothing to move', routeId: saved.jsonBody.route.id } }), ctx);
+  const refused = await createLot(req({ headers: auth, body: { name: 'Nothing here', routeId: saved.jsonBody.route.id } }), ctx);
   assert.equal(refused.status, 400);
   assert.equal(refused.jsonBody.error, 'invalid_route');
-  const open = (await createLot(req({ headers: auth, body: { name: 'Rerouted to nothing' } }), ctx)).jsonBody.lot;
+  const open = (await createLot(req({ headers: auth, body: { name: 'Reroute none' } }), ctx)).jsonBody.lot;
   const rerouted = await setLotRoute(req({ headers: auth, params: { id: open.id }, body: { routeId: saved.jsonBody.route.id } }), ctx);
   assert.equal(rerouted.status, 400);
 });
@@ -11675,6 +13424,72 @@ await check('a finished lot stays finished', async () => {
   assert.equal(back.status, 409);
   assert.equal(back.jsonBody.error, 'lot_done');
   assert.equal((await lotContents(req({ headers: auth, params: { id: routedLot.id } }), ctx)).jsonBody.lot.status, 'closed');
+});
+
+await check('a lot still filling will not move until it is closed, and a close undoes for three minutes', async () => {
+  process.env.FIGMARK_UNDO_WINDOW_MS = String(3 * 60 * 1000);
+  try {
+    const lot = (await createLot(req({ headers: auth, body: { name: 'Shut first' } }), ctx)).jsonBody.lot;
+    const board = (await lotContents(req({ headers: auth, params: { id: lot.id } }), ctx)).jsonBody;
+    const first = board.route.offset;
+    const refused = await stepLotRaw(req({ headers: auth, params: { id: lot.id }, body: { to: first } }), ctx);
+    assert.equal(refused.status, 409);
+    assert.equal(refused.jsonBody.error, 'lot_open');
+
+    const closed = await closeLot(req({ headers: auth, params: { id: lot.id }, body: { closed: true } }), ctx);
+    assert.equal(closed.status, 200);
+    assert.equal(closed.jsonBody.lot.status, 'filled');
+    assert.ok(closed.jsonBody.undo?.id, 'a close can be taken back');
+    const undone = await closeLot(req({ headers: auth, params: { id: lot.id }, body: { closed: false, undoOf: closed.jsonBody.undo.id } }), ctx);
+    assert.equal(undone.status, 200, JSON.stringify(undone.jsonBody));
+    assert.equal(undone.jsonBody.lot.status, 'open');
+    assert.ok(!undone.jsonBody.lot.stageHistory.some((event) => event.undoId === closed.jsonBody.undo.id), 'the close is gone from its history');
+
+    // Reopened inside the window: the close is taken back, and nobody hears of either.
+    const shut = await closeLot(req({ headers: auth, params: { id: lot.id }, body: { closed: true } }), ctx);
+    const quiet = await closeLot(req({ headers: auth, params: { id: lot.id }, body: { closed: false } }), ctx);
+    assert.equal(quiet.jsonBody.undone, true);
+    assert.ok(!quiet.jsonBody.lot.stageHistory.some((event) => event.undoId === shut.jsonBody.undo.id || event.reopenedLot));
+
+    await closeLot(req({ headers: auth, params: { id: lot.id }, body: { closed: true } }), ctx);
+    const moved = await stepLotRaw(req({ headers: auth, params: { id: lot.id }, body: { to: first } }), ctx);
+    assert.equal(moved.status, 200, JSON.stringify(moved.jsonBody));
+  } finally {
+    process.env.FIGMARK_UNDO_WINDOW_MS = '0';
+  }
+});
+
+await check('a reopen is held for three minutes and can be taken back, and a moved lot reopens once stepped back', async () => {
+  const lot = (await createLot(req({ headers: auth, body: { name: 'Open again' } }), ctx)).jsonBody.lot;
+  const board = (await lotContents(req({ headers: auth, params: { id: lot.id } }), ctx)).jsonBody;
+  const first = board.route.offset;
+  // Closed and settled before the window opens, so the reopen is the news.
+  await closeLot(req({ headers: auth, params: { id: lot.id }, body: { closed: true } }), ctx);
+  process.env.FIGMARK_UNDO_WINDOW_MS = String(3 * 60 * 1000);
+  try {
+    const reopened = await closeLot(req({ headers: auth, params: { id: lot.id }, body: { closed: false } }), ctx);
+    assert.equal(reopened.jsonBody.lot.status, 'open');
+    assert.ok(reopened.jsonBody.undo?.id, 'a reopen can be taken back');
+    const { lotPhase } = await import(new URL('../api/dist/shared/fulfilment.js', import.meta.url));
+    assert.equal(lotPhase(reopened.jsonBody.lot, { asBuyer: true }), 'closed', 'a buyer still reads it closed for now');
+    const back = await closeLot(req({ headers: auth, params: { id: lot.id }, body: { closed: true, undoOf: reopened.jsonBody.undo.id } }), ctx);
+    assert.equal(back.status, 200, JSON.stringify(back.jsonBody));
+    assert.equal(back.jsonBody.lot.status, 'filled');
+    assert.ok(!back.jsonBody.lot.stageHistory.some((event) => event.reopenedLot), 'the reopen is gone from its history');
+
+    // Moved on: it will not reopen until it is stepped back to where it sat closed.
+    process.env.FIGMARK_UNDO_WINDOW_MS = '0';
+    await stepLotRaw(req({ headers: auth, params: { id: lot.id }, body: { to: first } }), ctx);
+    const refused = await closeLot(req({ headers: auth, params: { id: lot.id }, body: { closed: false } }), ctx);
+    assert.equal(refused.status, 409);
+    const stepped = await stepLotRaw(req({ headers: auth, params: { id: lot.id }, body: { to: first - 1 } }), ctx);
+    assert.equal(stepped.status, 200, JSON.stringify(stepped.jsonBody));
+    const open = await closeLot(req({ headers: auth, params: { id: lot.id }, body: { closed: false } }), ctx);
+    assert.equal(open.status, 200, JSON.stringify(open.jsonBody));
+    assert.equal(open.jsonBody.lot.status, 'open');
+  } finally {
+    process.env.FIGMARK_UNDO_WINDOW_MS = '0';
+  }
 });
 
 await check('moving a lot before its own first step says so, not that it is at the end', async () => {
@@ -11736,9 +13551,28 @@ await check('a store opens only when an operator approves it, and says why when 
   assert.equal(unpriced.status, 400);
   assert.match(unpriced.jsonBody.error?.message ?? JSON.stringify(unpriced.jsonBody), /minimum kg on every route/);
 
+  // A forwarder applies with the company's registered or operating address.
+  const unplaced = await applyStore(req({ headers: applicant.headers, body: { ...forwarderApplication('Pearl River Freight'), address: '' } }), ctx);
+  assert.equal(unplaced.status, 400);
+  assert.match(unplaced.jsonBody.error?.message ?? JSON.stringify(unplaced.jsonBody), /registered or operating address/);
+
+  // ...and every route says where customers drop their parcels.
+  const nowhere = forwarderApplication('Pearl River Freight');
+  nowhere.lanes = nowhere.lanes.map((lane) => ({ ...lane, warehouses: [] }));
+  const undropped = await applyStore(req({ headers: applicant.headers, body: nowhere }), ctx);
+  assert.equal(undropped.status, 400);
+  assert.match(undropped.jsonBody.error?.message ?? JSON.stringify(undropped.jsonBody), /drop their parcels/);
+
   const sent = await applyStore(req({ headers: applicant.headers, body: forwarderApplication('Pearl River Freight') }), ctx);
   assert.equal(sent.status, 200);
   assert.equal(sent.jsonBody.store.status, 'pending');
+
+  // The operators hear about it in the console's alert bell, linked to this application.
+  const reviewLink = `stores/forwarder/${applicant.id}`;
+  const raised = (await opsAlerts()).filter((alert) => alert.link === reviewLink);
+  assert.equal(raised.length, 1);
+  assert.match(raised[0].title, /New freight forwarder application: Pearl River Freight/);
+  assert.equal(raised[0].doneAt ?? null, null);
 
   // Nothing public while it waits: not listed, no page for a stranger.
   const listed = (await serviceDirectory(req({ params: { kind: 'forwarder' } }), ctx)).jsonBody.providers;
@@ -11758,9 +13592,15 @@ await check('a store opens only when an operator approves it, and says why when 
   assert.equal((await opsReview(req({ headers: auth, params: { kind: 'forwarder', ownerId: applicant.id }, body: { decision: 'changes', note: 'Add your GST number.' } }), ctx)).status, 200);
   const told = await noticesFor(applicant.id);
   assert.ok(told.some((notice) => notice.kind === 'service_store' && notice.body.includes('GST')));
+  // Decided: the alert is done for everyone.
+  assert.ok((await opsAlerts()).filter((alert) => alert.link === reviewLink).every((alert) => alert.doneAt));
 
   // Fixed and resent, then approved: listed, and the page is public.
   assert.equal((await applyStore(req({ headers: applicant.headers, body: { ...forwarderApplication('Pearl River Freight'), businessId: 'GST-1' } }), ctx)).jsonBody.store.status, 'pending');
+  // Sent again: one fresh alert, saying it is an update.
+  const resent = (await opsAlerts()).filter((alert) => alert.link === reviewLink && !alert.doneAt);
+  assert.equal(resent.length, 1);
+  assert.match(resent[0].title, /Updated freight forwarder application/);
   assert.equal((await opsReview(req({ headers: auth, params: { kind: 'forwarder', ownerId: applicant.id }, body: { decision: 'approved' } }), ctx)).status, 200);
   const live = (await serviceDirectory(req({ params: { kind: 'forwarder' } }), ctx)).jsonBody.providers;
   assert.ok(live.some((row) => row.userId === applicant.id && row.slug === slug));
@@ -11772,6 +13612,18 @@ await check('a store opens only when an operator approves it, and says why when 
 
   // A live store edits in place, and applying again is refused.
   const edited = await saveStore(req({ headers: applicant.headers, params: { kind: 'forwarder', ownerId: applicant.id }, body: { tagline: 'Faster now' } }), ctx);
+  // Its own username, like a shop's: given at application, changed from the console, its page at /<username>.
+  const repository = await getRepository();
+  const named = (await repository.getUserById(applicant.id)).forwarderProfile.handle;
+  assert.ok(named, 'applying gave it a username');
+  assert.equal((await saveStore(req({ headers: applicant.headers, params: { kind: 'forwarder', ownerId: applicant.id }, body: { username: 'Bad Name!' } }), ctx)).status, 400);
+  assert.equal((await saveStore(req({ headers: applicant.headers, params: { kind: 'forwarder', ownerId: applicant.id }, body: { username: 'lotusfreight' } }), ctx)).status, 409, 'taken');
+  const renamed = await saveStore(req({ headers: applicant.headers, params: { kind: 'forwarder', ownerId: applicant.id }, body: { username: 'pearlriverfwd' } }), ctx);
+  assert.equal(renamed.status, 200, JSON.stringify(renamed.jsonBody));
+  assert.equal(renamed.jsonBody.handle, 'pearlriverfwd', 'the crew writes as the new username');
+  assert.equal(await repository.getByHandle(named), null, 'the old one is let go');
+  const opened = (await publicProfile(req({ params: { handle: 'pearlriverfwd' } }), ctx)).jsonBody;
+  assert.match(opened.redirect, /^\/services\/forwarder\//, '/<username> opens the store page');
   assert.equal(edited.jsonBody.status, 'approved');
   assert.equal((await applyStore(req({ headers: applicant.headers, body: forwarderApplication('Pearl River Freight') }), ctx)).status, 409);
 });
@@ -11791,7 +13643,7 @@ await check('a team member holds the rights they were given, and no more', async
 });
 
 await check('booking a store on a lot is instant, or a request the forwarder answers', async () => {
-  const lot = (await createLot(req({ headers: auth, body: { name: 'Booked on Pearl' } }), ctx)).jsonBody.lot;
+  const lot = (await createLot(req({ headers: auth, body: { name: 'Pearl booked' } }), ctx)).jsonBody.lot;
   const options = (await lotForwarderOptions(req({ headers: auth, params: { id: lot.id } }), ctx)).jsonBody;
   const pearl = options.stores.find((row) => row.name === 'Pearl River Freight');
   assert.ok(pearl, 'approved stores are bookable');
@@ -11810,7 +13662,7 @@ await check('booking a store on a lot is instant, or a request the forwarder ans
   const ticked = await setCheckpoint(req({ headers: lotusTeam, params: { id: order.id }, body: { checkpoint: 'china_received' } }), ctx);
   assert.equal(ticked.status, 200);
   // Their own button, and not the handler's.
-  const handlers = await setCheckpoint(req({ headers: lotusTeam, params: { id: order.id }, body: { checkpoint: 'dispatched' } }), ctx);
+  const handlers = await setCheckpoint(req({ headers: lotusTeam, params: { id: order.id }, body: { checkpoint: 'dispatched', awb: 'AWB-TEST', courier: 'TestCourier' } }), ctx);
   assert.equal(handlers.status, 403);
 
   // A store still in review cannot be booked by naming it.
@@ -11894,7 +13746,7 @@ await check('the seller tags people, picks their buttons, gates dispatch and sha
     const buyer = await newMember('Crew Photo Buyer', 'crewphoto@figmark.example', '+919000078950');
     // The copy is of another shop's order; this one is in Lot 24, so it is this shop's.
     const order = await repository.updateOrder({ ...(await freshOrder('ord_crew_gate', 'lot_open_24', buyer.id)), sellerId: 'usr_demo' });
-    const held = await setCheckpoint(req({ headers: handlerHeaders, params: { id: order.id }, body: { checkpoint: 'dispatched' } }), ctx);
+    const held = await setCheckpoint(req({ headers: handlerHeaders, params: { id: order.id }, body: { checkpoint: 'dispatched', awb: 'AWB-TEST', courier: 'TestCourier' } }), ctx);
     assert.equal(held.status, 409);
     assert.equal(held.jsonBody.error, 'not_cleared');
     const notTheirs = await setCheckpoint(req({ headers: handlerHeaders, params: { id: order.id }, body: { checkpoint: 'ready_to_dispatch' } }), ctx);
@@ -11902,24 +13754,56 @@ await check('the seller tags people, picks their buttons, gates dispatch and sha
     const packedRefused = await setCheckpoint(req({ headers: handlerHeaders, params: { id: order.id }, body: { checkpoint: 'india_received' } }), ctx);
     assert.equal(packedRefused.status, 403, 'a stock button the seller left off is refused');
     // Unpaid, the shop can tell the customer - as a message, once a day.
-    const reminded = await paymentReminder(req({ headers: auth, body: { orderIds: [order.id] } }), ctx);
+    // A draft first: the words and the button, for the seller to edit - nothing sent.
+    const drafted = await paymentReminder(req({ headers: auth, body: { orderIds: [order.id], draft: true } }), ctx);
+    assert.equal(drafted.status, 200);
+    assert.equal(drafted.jsonBody.draft, true);
+    assert.ok(drafted.jsonBody.text.includes('still due'), 'the suggested words say what is owed');
+    assert.equal(drafted.jsonBody.button.label, 'View order & pay');
+    assert.equal(drafted.jsonBody.tooSoon, false);
+    assert.equal((await paymentReminder(req({ headers: auth, body: { orderIds: [order.id], text: '   ' } }), ctx)).status, 400, 'blank words are refused');
+    const ownWords = 'Hi! Your figure is in - please clear the balance and I will send it out today.';
+    const reminded = await paymentReminder(req({ headers: auth, body: { orderIds: [order.id], text: ownWords } }), ctx);
     assert.equal(reminded.status, 200);
     assert.ok(['message', 'bell'].includes(reminded.jsonBody.via));
     const tooSoon = await paymentReminder(req({ headers: auth, body: { orderIds: [order.id] } }), ctx);
-    assert.equal(tooSoon.status, 429, 'not again within 24 hrs');
+    assert.equal(tooSoon.status, 429, 'not again within 24 hrs, even in other words');
     assert.equal(tooSoon.jsonBody.message, 'They were reminded about this in the last 24 hrs.');
+    assert.equal((await paymentReminder(req({ headers: auth, body: { orderIds: [order.id], draft: true } }), ctx)).jsonBody.tooSoon, true,
+      'the draft says it cannot go yet');
     if (reminded.jsonBody.via === 'message') {
       assert.ok(reminded.jsonBody.thread.startsWith('/messages/'), 'the seller gets a link to the chat');
       const sent = (await repository.listMessagesForHandles([reminded.jsonBody.thread.split('?as=')[1]]))
         .find((message) => message.link?.href === `/order/${order.id}`);
       assert.ok(sent, 'the message carries a button to the order');
       assert.equal(sent.link.label, 'View order & pay');
+      assert.equal(sent.body, ownWords, 'the seller’s own words are what went');
     }
     assert.equal((await paymentReminder(req({ headers: inkwellTeam, body: { orderIds: [order.id] } }), ctx)).status, 403);
     assert.equal((await paymentReminder(req({ headers: auth, body: { orderIds: [] } }), ctx)).status, 400);
     assert.equal((await setCheckpoint(req({ headers: auth, params: { id: order.id }, body: { checkpoint: 'india_received' } }), ctx)).status, 200);
     assert.equal((await setCheckpoint(req({ headers: auth, params: { id: order.id }, body: { checkpoint: 'ready_to_dispatch' } }), ctx)).status, 200);
-    assert.equal((await setCheckpoint(req({ headers: handlerHeaders, params: { id: order.id }, body: { checkpoint: 'dispatched' } }), ctx)).status, 200);
+    const sent = await setCheckpoint(req({ headers: handlerHeaders, params: { id: order.id }, body: { checkpoint: 'dispatched', awb: 'AWB-TEST', courier: 'TestCourier', photo: tinyPhoto('handler-step'), photoShowTo: ['buyer'] } }), ctx);
+    assert.equal(sent.status, 200, 'the crew’s press can carry a photo too');
+    const stepShot = (await repository.getOrder(order.id)).photos.find((photo) => photo.step === 'dispatched');
+    assert.deepEqual(stepShot.showTo, ['handler'], 'the crew’s photo is theirs until the shop shares it - whatever they asked');
+    const buyerLines = async () => (await orderTracking(req({ headers: buyer.headers, params: { id: order.id } }), ctx)).jsonBody.order.stageHistory
+      .filter((event) => event.photoAction === 'added');
+    assert.equal((await buyerLines()).length, 0, 'not on the customer’s tracking yet');
+    const crewView = async () => (await crewLot(req({ headers: handlerHeaders, params: { sellerId: 'usr_demo', lotId: 'lot_open_24' }, query: { role: 'handler' } }), ctx))
+      .jsonBody.items.find((item) => item.id === order.id);
+    assert.ok((await crewView()).photos.some((photo) => photo.id === stepShot.id && photo.step === 'dispatched'), 'the handler sees it on their step');
+    const notTheirStep = await addOrderPhoto(req({ headers: handlerHeaders, params: { id: order.id }, body: { dataUrl: tinyPhoto('no'), step: 'india_received' } }), ctx);
+    assert.equal(notTheirStep.status, 403, 'not on a button the shop kept for itself');
+    const another = await addOrderPhoto(req({ headers: handlerHeaders, params: { id: order.id }, body: { dataUrl: tinyPhoto('more'), step: 'dispatched' } }), ctx);
+    assert.equal(another.status, 201, 'another of their step, any time');
+    const shownNow = await updateOrderPhoto(req({ headers: auth, params: { id: order.id, photoId: stepShot.id }, body: { showTo: ['handler', 'buyer'] } }), ctx);
+    assert.equal(shownNow.status, 200);
+    assert.equal((await buyerLines()).length, 1, 'shown by the shop: now on the customer’s tracking');
+    for (const photo of [stepShot, another.jsonBody.photo]) {
+      assert.equal((await updateOrderPhoto(req({ headers: handlerHeaders, params: { id: order.id, photoId: photo.id }, body: { remove: true } }), ctx)).status, 200);
+      assert.equal(await (await photoStore()).publicInfo(photo.blobName), null);
+    }
 
     // A photo from the handler: theirs and the seller's until the seller shares it.
     const added = await addOrderPhoto(req({ headers: handlerHeaders, params: { id: order.id }, body: { dataUrl: tinyPhoto('crew') } }), ctx);
@@ -11947,6 +13831,143 @@ await check('the seller tags people, picks their buttons, gates dispatch and sha
     // Later checks read this lot as the seed left it.
     const current = await repository.getLot('usr_demo', 'lot_open_24');
     await repository.updateLot({ ...current, crew: original.crew ?? null, handler: original.handler });
+  }
+});
+
+await check('step photos: who sees them, the buyer’s timeline and notices, and undoing the step deletes them', async () => {
+  const repository = await getRepository();
+  const store = await photoStore();
+  const buyer = await newMember('Step Photo Buyer', 'stepphoto@figmark.example', '+919000078960');
+  const order = await repository.updateOrder({ ...(await freshOrder('ord_step_photo', 'lot_open_24', buyer.id)), sellerId: 'usr_demo' });
+  const press = (body, headers = auth) => setCheckpoint(req({ headers, params: { id: order.id }, body }), ctx);
+  const seen = async (headers) => (await orderTracking(req({ headers, params: { id: order.id } }), ctx)).jsonBody.order;
+  const lines = (view, action) => view.stageHistory.filter((event) => event.photoAction === action);
+  const stored = () => repository.getOrder(order.id);
+  const bell = async () => repository.listNotifications(buyer.id, 50);
+  // Unread news about one lot folds into one row, so count what folded in.
+  const told = async () => (await bell()).reduce((sum, row) => sum + (row.count ?? 1), 0);
+  /** Every "Photo added" line drawn without its picture has a "Photo removed" line after it. */
+  const explained = (view) => view.stageHistory.every((event, at) => event.photoAction !== 'added' || event.photo
+    || view.stageHistory.slice(at + 1).some((later) => later.photoId === event.photoId && later.photoAction === 'removed'));
+
+  // Not a picture: the press is refused whole, so no tick stands without the photo it was sent with.
+  assert.equal((await press({ checkpoint: 'india_received', photo: 'data:application/pdf;base64,AAAA' })).status, 400);
+  assert.equal((await stored()).checkpoints?.india_received ?? null, null);
+
+  // A photo with the press: one of the order's photos, of that step, shown to the customer by default.
+  assert.equal((await press({ checkpoint: 'india_received', photo: tinyPhoto('step') })).status, 200);
+  const [first] = (await stored()).photos;
+  assert.equal(first.step, 'india_received');
+  assert.ok(first.stepName, 'captioned with its step');
+  assert.deepEqual(first.showTo, ['buyer']);
+  assert.ok(await store.read(first.blobName), 'stored');
+  for (const headers of [auth, buyer.headers]) {
+    const added = lines(await seen(headers), 'added');
+    assert.equal(added.length, 1, 'a dated line on the timeline, the same for both sides');
+    assert.equal(added[0].photo.url, first.url, 'showing the photo');
+    assert.equal(added[0].step, undefined, 'filed where the tracking has got to, not under a step of its own');
+  }
+  assert.ok((await bell()).some((row) => row.kind === 'lot_moved' && row.body.includes('with a photo')),
+    'the buyer is told of the step, and that it came with a photo - one notice, not two');
+
+  // A photo for the crew only: not on the buyer's tracking, nothing told.
+  const toldBefore = await told();
+  const crewOnly = await addOrderPhoto(req({ headers: auth, params: { id: order.id }, body: { dataUrl: tinyPhoto('crew-only'), step: 'india_received', showTo: ['supplier'] } }), ctx);
+  assert.equal(crewOnly.status, 201);
+  assert.equal(lines(await seen(buyer.headers), 'added').length, 1);
+  assert.ok(!(await seen(buyer.headers)).photos.some((photo) => photo.id === crewOnly.jsonBody.photo.id));
+  assert.equal(await told(), toldBefore, 'nothing to tell the buyer');
+  // Shown to the buyer later: on their tracking from then, and they are told.
+  const shared = await updateOrderPhoto(req({ headers: auth, params: { id: order.id, photoId: crewOnly.jsonBody.photo.id }, body: { showTo: ['supplier', 'buyer'] } }), ctx);
+  assert.equal(shared.status, 200);
+  assert.equal(lines(await seen(buyer.headers), 'added').length, 2);
+  assert.equal(await told(), toldBefore + 1, 'and they are told');
+  assert.ok((await bell()).some((row) => row.title.includes('added a photo')));
+
+  // Taken off the buyer's view after they saw it: recorded like a removal, and they are told.
+  const crewId = crewOnly.jsonBody.photo.id;
+  const showTo = (to) => updateOrderPhoto(req({ headers: auth, params: { id: order.id, photoId: crewId }, body: { showTo: to } }), ctx);
+  const ofCrew = async () => (await seen(buyer.headers)).stageHistory.filter((event) => event.photoId === crewId);
+  const toldShared = await told();
+  assert.equal((await showTo(['supplier'])).status, 200);
+  const hidden = await ofCrew();
+  assert.deepEqual(hidden.map((event) => event.photoAction), ['added', 'removed'], 'its line stays, and a line says it was removed');
+  assert.equal(hidden[0].photo, null, 'without the picture');
+  assert.equal(await told(), toldShared + 1, 'and they are told');
+  // Shown again: a new line with the picture, after the two.
+  assert.equal((await showTo(['supplier', 'buyer'])).status, 200);
+  const back = await ofCrew();
+  assert.deepEqual(back.map((event) => event.photoAction), ['added', 'removed', 'added']);
+  assert.equal(back[2].photo?.url, crewOnly.jsonBody.photo.url);
+  assert.ok(explained(await seen(buyer.headers)) && explained(await seen(auth)));
+  // Taken off and put back inside the three minutes: nobody saw it go, so nothing is written or told.
+  process.env.FIGMARK_UNDO_WINDOW_MS = String(3 * 60 * 1000);
+  try {
+    const rows = (await bell()).length;
+    assert.equal((await showTo(['supplier'])).status, 200);
+    assert.ok(explained(await seen(buyer.headers)), 'while the removal waits, no line stands without its picture');
+    assert.equal((await showTo(['supplier', 'buyer'])).status, 200);
+    assert.deepEqual((await ofCrew()).map((event) => event.photoAction), ['added', 'removed', 'added'], 'as it was');
+    assert.ok((await ofCrew())[2].photo?.url);
+    assert.equal((await bell()).length, rows, 'the removal’s notice withdrawn');
+  } finally {
+    process.env.FIGMARK_UNDO_WINDOW_MS = '0';
+  }
+  // A step not pressed yet takes no photo.
+  const early = await addOrderPhoto(req({ headers: auth, params: { id: order.id }, body: { dataUrl: tinyPhoto('early'), step: 'dispatched' } }), ctx);
+  assert.equal(early.status, 409);
+
+  // Removed after the buyer saw it: a line says so, and the file is deleted.
+  const removed = await updateOrderPhoto(req({ headers: auth, params: { id: order.id, photoId: first.id }, body: { remove: true } }), ctx);
+  assert.equal(removed.status, 200);
+  assert.equal(lines(await seen(buyer.headers), 'removed').length, 2, 'removing it is on the timeline');
+  assert.equal(await store.publicInfo(first.blobName), null, 'deleted from storage, not just hidden');
+
+  // The step taken back: its photos go, from the order and the store.
+  const second = crewOnly.jsonBody.photo;
+  assert.equal((await press({ checkpoint: 'india_received', on: false })).status, 200);
+  assert.ok(!((await stored()).photos ?? []).some((photo) => photo.step === 'india_received'));
+  assert.equal(await store.publicInfo(second.blobName), null);
+  assert.equal(lines(await seen(buyer.headers), 'removed').length, 3);
+  assert.ok(explained(await seen(buyer.headers)));
+
+  // Inside the three minutes: off the buyer's timeline, the notice held - and undone, no trace.
+  process.env.FIGMARK_UNDO_WINDOW_MS = String(3 * 60 * 1000);
+  try {
+    // Added and deleted inside its three minutes: neither line is ever drawn, and nobody is told.
+    {
+      assert.equal((await press({ checkpoint: 'india_received' })).status, 200);
+      const rows = (await bell()).length;
+      const quick = await addOrderPhoto(req({ headers: auth, params: { id: order.id }, body: { dataUrl: tinyPhoto('quick'), step: 'india_received' } }), ctx);
+      assert.equal(quick.status, 201);
+      assert.deepEqual(quick.jsonBody.photo.showTo, ['buyer']);
+      assert.equal((await updateOrderPhoto(req({ headers: auth, params: { id: order.id, photoId: quick.jsonBody.photo.id }, body: { remove: true } }), ctx)).status, 200);
+      assert.ok(!(await stored()).stageHistory.some((event) => event.photoId === quick.jsonBody.photo.id),
+        'no "Photo added" and no "Photo removed" line, now or once the three minutes pass');
+      assert.equal((await bell()).length, rows, 'its notice withdrawn, none for the removal');
+      assert.equal(await store.publicInfo(quick.jsonBody.photo.blobName), null);
+      const pressed = [...(await stored()).stageHistory].reverse().find((event) => event.tick === 'india_received');
+      assert.equal((await press({ checkpoint: 'india_received', on: false, undoOf: pressed.undoId })).status, 200);
+    }
+    const before = (await bell()).length;
+    const again = await press({ checkpoint: 'india_received', photo: tinyPhoto('undo') });
+    assert.equal(again.status, 200);
+    const pending = (await stored()).photos.find((photo) => photo.step === 'india_received');
+    assert.ok(!(await seen(buyer.headers)).stageHistory.some((event) => event.photoId === pending.id), 'not on the buyer’s timeline yet');
+    const gone = lines(await seen(buyer.headers), 'added');
+    assert.ok(gone.length === 3 && gone.every((event) => event.photo === null), 'deleted photos keep their line, without the picture');
+    assert.ok(explained(await seen(buyer.headers)), 'each beside its "Photo removed"');
+    // Rows written in the same millisecond list in any order: pick the held ones out, not the top few.
+    const now = await bell();
+    const held = now.filter((row) => row.notBefore && Date.parse(row.notBefore) > Date.now());
+    assert.ok(held.length >= 1 && held.length === now.length - before, 'the buyer’s notices wait for the undo time to pass');
+    assert.equal((await press({ checkpoint: 'india_received', on: false, undoOf: again.jsonBody.undo.id })).status, 200);
+    assert.equal((await bell()).length, before, 'undone in time: every notice withdrawn');
+    assert.ok(!((await stored()).photos ?? []).some((photo) => photo.id === pending.id));
+    assert.equal(await store.publicInfo(pending.blobName), null, 'deleted with the undo');
+    assert.ok(!(await stored()).stageHistory.some((event) => event.photoId === pending.id), 'no trace of it');
+  } finally {
+    process.env.FIGMARK_UNDO_WINDOW_MS = '0';
   }
 });
 
@@ -12058,41 +14079,6 @@ await check('two buyers pressing at once cannot both take the last one', async (
   assert.equal((await repository.getListing(id)).quantityAvailable, 0);
 });
 
-await check('the home feed is who you follow, with trending and rising mixed in and badged', async () => {
-  const home = await socialHome(req({ headers: auth }), ctx);
-  assert.equal(home.status, 200);
-  const cards = home.jsonBody.posts;
-  assert.ok(cards.length > 0);
-  assert.ok(cards.some((card) => card.badges?.includes('trending')), 'something is trending');
-  assert.ok(cards.every((card) => card.following || card.post.channelId === 'usr_demo' || card.badges?.length),
-    'a stranger is only here with a reason');
-  assert.equal(new Set(cards.map((card) => card.post.id)).size, cards.length, 'nothing twice');
-  // A forum post put on somebody's wall is read as the forum post, as on the old feed.
-  assert.ok(cards.every((card) => card.post.channel === 'forum' || (card.post.reach ?? 'feed') === 'feed'),
-    'never a shop room message');
-  assert.ok(cards.every((card) => card.post.sharedBy === undefined), 'who shared is not on the wire');
-  assert.equal((await socialHome(req({ headers: auth, query: { as: 'usr_kaiju' } }), ctx)).status, 403);
-});
-
-await check('a new post from a stranger rises to everyone once enough people engage', async () => {
-  const author = await newBuyer('Rising Author');
-  const made = await createPost(req({ headers: author.headers, body: { body: 'Just landed: a sealed box from Osaka.' } }), ctx);
-  assert.equal(made.status, 201);
-  const post = made.jsonBody.post;
-  const fans = [await newBuyer('Rising Fan One'), await newBuyer('Rising Fan Two'), await newBuyer('Rising Fan Three')];
-  for (const fan of fans) {
-    assert.equal((await reactTo(req({ headers: fan.headers, params: on(post), body: { kind: 'fire' } }), ctx)).status, 200);
-  }
-  const cards = (await socialHome(req({ headers: auth }), ctx)).jsonBody.posts;
-  const found = cards.find((card) => card.post.id === post.id);
-  assert.ok(found, 'proven, so shown beyond its followers');
-  assert.ok(found.badges.includes('rising'));
-  assert.equal(found.following, false);
-  // The author's own feed does not offer them their own post as a discovery.
-  const theirs = (await socialHome(req({ headers: author.headers }), ctx)).jsonBody.posts;
-  assert.ok(!theirs.find((card) => card.post.id === post.id)?.badges?.includes('rising'));
-});
-
 await check('what is said in a shop\'s room cannot be touched from outside it', async () => {
   const room = (await createPost(req({
     headers: auth, body: { body: 'Followers only: restock at noon.', channelId: 'usr_demo' },
@@ -12201,11 +14187,11 @@ await check('a blocked person cannot write, a muted thread is not counted, and l
   assert.equal((await sendMessage(req({ headers: pest.headers, params: { handle: 'quiet_person' }, body: { body: 'sorry' } }), ctx)).status, 201);
 });
 
-await check('the home feed pages back through followed posts', async () => {
-  const first = (await socialHome(req({ headers: auth }), ctx)).jsonBody;
+await check('the Social tab pages back through followed posts', async () => {
+  const first = (await socialFollowing(req({ headers: auth }), ctx)).jsonBody;
   assert.ok('next' in first);
   if (first.next) {
-    const second = (await socialHome(req({ headers: auth, query: { before: first.next } }), ctx)).jsonBody;
+    const second = (await socialFollowing(req({ headers: auth, query: { before: first.next } }), ctx)).jsonBody;
     assert.ok(second.posts.every((card) => card.post.createdAt < first.next || card.forum));
   }
 });
@@ -12235,28 +14221,6 @@ await check('a sale post can be bought from, and the post counts what it sold', 
   assert.equal(stray.jsonBody.order.fromPost ?? null, null);
 });
 
-await check('a saved item and an answered hunt reach the people who wanted them', async () => {
-  const stock = (await shareable(req({ headers: auth, query: { as: 'usr_demo' } }), ctx)).jsonBody.listings;
-  const fan = await newBuyer('Item Fan');
-  await toggleLike(req({ headers: fan.headers, params: { id: stock[0].id } }), ctx);
-  const made = (await createPost(req({ headers: auth, body: { body: 'Restocked', storeId: 'usr_demo', listingId: stock[0].id } }), ctx)).jsonBody.post;
-  const fanFeed = (await socialHome(req({ headers: fan.headers }), ctx)).jsonBody.posts;
-  assert.ok(fanFeed.find((card) => card.post.id === made.id)?.badges?.includes('rising'), 'saved it, so sees the new post');
-
-  const hunter = await newBuyer('Hunter One');
-  const hunt = (await postWant(req({ headers: hunter.headers, body: { title: 'ISO restocked thing', category: 'Model kits' } }), ctx)).jsonBody.want;
-  const answered = await offerOnWant(req({
-    headers: auth, params: { id: hunt.id }, query: { buyer: hunter.id },
-    body: { message: 'Have one right here.', storeId: 'usr_demo', listingId: stock[0].id },
-  }), ctx);
-  assert.equal(answered.status, 201);
-  const hunterFeed = (await socialHome(req({ headers: hunter.headers }), ctx)).jsonBody.posts;
-  const answer = hunterFeed.find((card) => card.post.answersWant?.id === hunt.id);
-  assert.ok(answer, 'the hunter sees the answer on their feed');
-  assert.ok(answer.badges.includes('rising'));
-  assert.equal(answer.post.audience, undefined, 'who it was tried on is not on the wire');
-});
-
 await check('a buyer shows off what arrived in the shop\'s channel, without a rating', async () => {
   const stock = (await shareable(req({ headers: auth, query: { as: 'usr_demo' } }), ctx)).jsonBody.listings;
   const buyer = await newBuyer('Happy Buyer');
@@ -12282,9 +14246,9 @@ await check('a buyer shows off what arrived in the shop\'s channel, without a ra
 
 /* ── shops by what they are about ──────────────────────────────────────── */
 const {
-  submitRequestRoute: submitServiceRequest, requestActRoute: actOnServiceRequest, assignedRequestsRoute: assignedRequests,
-  askQuoteRoute: askQuote, quoteActRoute: actOnQuote, myQuotesRoute: myQuotes, storeQuotesRoute: storeQuotes, sweepExpiredQuotes,
-  myRequestsRoute: myServiceRequests,
+  submitRequestRoute: submitServiceRequest, requestActRoute: actOnServiceRequestRaw, assignedRequestsRoute: assignedRequests,
+  askQuoteRoute: askQuote, quoteActRoute: actOnQuote, sendQuoteRoute: sendQuote, paymentLinkRoute: paymentLink, myQuotesRoute: myQuotes, storeQuotesRoute: storeQuotes, sweepExpiredQuotes,
+  myRequestsRoute: myServiceRequests, parcelLotsRoute, parcelLotsChangeRoute, sweepShippedParcels,
 } = await import(new URL('service-work-routes.js', fns));
 const {
   serviceSearchRoute: serviceSearch, storeInsightsRoute: storeInsights, myServiceStoresRoute: myServiceStores,
@@ -12409,6 +14373,10 @@ await check('pay on arrival: booked, sent in, weighed with a photo, billed, paid
   await act(lotusTeam, { action: 'receive' });
   await act(lotusTeam, { action: 'start' });
 
+  // It is marked received in India before it goes on the scale.
+  assert.equal((await act(lotusTeam, { action: 'bill', weightKg: 7, photoUrls: ['/api/photos/scale.jpg'] })).status, 409, 'not weighed before it is received here');
+  assert.equal((await act(lotusTeam, { action: 'land' })).jsonBody.request.status, 'arrived');
+
   // The bill needs the weight and a photo of the scale.
   assert.equal((await act(lotusTeam, { action: 'bill', weightKg: 7 })).status, 400, 'no photo, no bill');
   const billed = await act(lotusTeam, { action: 'bill', weightKg: 7, photoUrls: ['/api/photos/scale.jpg'], added: [{ label: 'Duty', minor: 50000 }] });
@@ -12454,6 +14422,7 @@ await check('the delivery address can wait: added or changed from My Purchases u
   await act(buyer.headers, { action: 'send_in' });
   await act(lotusTeam, { action: 'receive' });
   await act(lotusTeam, { action: 'start' });
+  await act(lotusTeam, { action: 'land' });
   const home = { name: 'Address Tester', phone: '9876500000', line: '4 Park Street', city: 'Kolkata', state: 'West Bengal', pincode: '700016' };
   const changed = await act(buyer.headers, { action: 'address', address: home });
   assert.equal(changed.status, 200, JSON.stringify(changed.jsonBody));
@@ -12462,7 +14431,7 @@ await check('the delivery address can wait: added or changed from My Purchases u
 
   // The bill carries the address and asks the buyer to change it if need be.
   await act(lotusTeam, { action: 'bill', weightKg: 3, photoUrls: ['/api/photos/scale.jpg'] });
-  const notice = (await noticesFor(buyer.id)).find((row) => row.title?.includes(stored.number) && /to pay/.test(row.title));
+  const notice = (await noticesFor(buyer.id)).find((row) => /to pay/.test(row.title) && /Kolkata/.test(row.body));
   assert.ok(notice, 'the buyer is sent the bill');
   assert.match(notice.body, /Kolkata/);
   assert.match(notice.body, /Change it before you pay/);
@@ -12478,8 +14447,10 @@ await check('the delivery address can wait: added or changed from My Purchases u
   }), ctx);
   const actBare = (headers, body) => actOnServiceRequest(req({ headers, params: { kind: 'forwarder', ownerId: 'usr_fwd_lotus', id: bare.jsonBody.request.id }, body }), ctx);
   await actBare(lotusTeam, { action: 'receive' });
+  await actBare(lotusTeam, { action: 'start' });
+  await actBare(lotusTeam, { action: 'land' });
   await actBare(lotusTeam, { action: 'bill', weightKg: 3, photoUrls: ['/api/photos/scale.jpg'] });
-  const asked = (await noticesFor(buyer.id)).find((row) => row.title?.includes(bare.jsonBody.request.number) && /to pay/.test(row.title));
+  const asked = (await noticesFor(buyer.id)).find((row) => /to pay/.test(row.title) && /add it when you pay/.test(row.body));
   assert.match(asked.body, /add it when you pay/);
   assert.equal((await actBare(buyer.headers, { action: 'pay', reference: 'UPI-1' })).status, 400, 'no address, no payment');
   const paid = await actBare(buyer.headers, { action: 'pay', reference: 'UPI-1', address: home });
@@ -12487,10 +14458,182 @@ await check('the delivery address can wait: added or changed from My Purchases u
   assert.ok(paid.jsonBody.request.payment);
 });
 
+await check('a forwarder\'s lot: parcels ride together, arrive, are received and weighed one by one, close by themselves, and both sides rate', async () => {
+  resetRateLimits();
+  const buyer = await newMember('Lot Tester', 'lot.tester@figmark.example', '+919000078940');
+  const page = (await storePage(req({ params: { kind: 'forwarder', slug: 'lotus-freight' } }), ctx)).jsonBody.store;
+  const storeParams = { kind: 'forwarder', ownerId: 'usr_fwd_lotus' };
+  const book = async (awb) => {
+    const answers = lotusAnswers(page.form);
+    answers[page.form.find((field) => field.key === 'awb').id] = awb;
+    const made = await submitServiceRequest(req({ headers: buyer.headers, params: storeParams, body: { subjectId: 'lane_gz_blr', answers } }), ctx);
+    assert.equal(made.status, 201, JSON.stringify(made.jsonBody));
+    return made.jsonBody.request.id;
+  };
+  const act = (id, headers, body) => actOnServiceRequest(req({ headers, params: { ...storeParams, id }, body }), ctx);
+  const [one, two] = [await book('LOTTEST-1'), await book('LOTTEST-2')];
+  for (const id of [one, two]) {
+    await act(id, buyer.headers, { action: 'send_in', courier: 'SF', awb: `SENT-${id.slice(-4)}` });
+    await act(id, lotusTeam, { action: 'receive' });
+  }
+  const lots = (headers, params, body) => parcelLotsChangeRoute(req({ headers, params, body }), ctx);
+
+  assert.equal((await lots(buyer.headers, storeParams, { name: 'X', add: [one] })).status, 403, 'only the store\'s team makes lots');
+  assert.equal((await lots(lotusTeam, storeParams, { name: 'Nobody', add: [] })).status, 400, 'a lot needs a parcel');
+  const made = await lots(lotusTeam, storeParams, { name: 'Saturday flight', add: [one, two] });
+  assert.equal(made.status, 201, JSON.stringify(made.jsonBody));
+  const lotId = made.jsonBody.lotId;
+  const lotParams = { ...storeParams, lotId };
+  assert.equal((await lots(lotusTeam, storeParams, { name: 'Second', add: [one] })).status, 409, 'a parcel in a lot cannot go in another until taken out');
+
+  // In a lot, the parcel cannot be received here until the lot arrives.
+  assert.equal((await act(one, lotusTeam, { action: 'land' })).status, 409, 'not before its lot arrives');
+  assert.equal((await lots(lotusTeam, lotParams, { stage: 'arrived' })).status, 400, 'arriving has its own button');
+  assert.equal((await lots(lotusTeam, lotParams, { arrived: true })).status, 409, 'it cannot arrive before it left');
+  assert.equal((await act(one, lotusTeam, { action: 'start' })).status, 409, 'a parcel in a lot is moved with its lot');
+  const moved = await lots(lotusTeam, lotParams, { stage: 'in_transit', courier: 'DHL', awb: 'LOT-777' });
+  assert.equal(moved.status, 200, JSON.stringify(moved.jsonBody));
+  const rider = (await act(one, lotusTeam, { action: 'assign', assigneeId: null })).jsonBody.request;
+  assert.equal(rider.status, 'in_progress', 'a parcel waiting at the origin leaves with its lot');
+  assert.ok(rider.history.some((row) => /In transit/.test(row.note) && row.byName === 'Lotus Freight'), 'the move is on the parcel\'s own timeline, under the company');
+  assert.ok((await noticesFor(buyer.id)).some((row) => /In transit/.test(row.title)), 'the customer is told');
+
+  const arrived = await lots(lotusTeam, lotParams, { arrived: true });
+  assert.equal(arrived.status, 200, JSON.stringify(arrived.jsonBody));
+  assert.ok(arrived.jsonBody.lots[0].lot.arrivedAt);
+  assert.equal((await lots(lotusTeam, lotParams, { stage: 'customs' })).status, 409, 'nothing moves after it arrived');
+
+  // Each parcel is received, weighed and billed on its own.
+  const bill = { action: 'bill', weightKg: 2, photoUrls: ['/api/photos/scale.jpg'] };
+  assert.equal((await act(one, lotusTeam, bill)).status, 409, 'received before weighed');
+  for (const id of [one, two]) {
+    assert.equal((await act(id, lotusTeam, { action: 'land' })).jsonBody.request.status, 'arrived');
+    assert.equal((await act(id, lotusTeam, bill)).status, 200);
+    await act(id, buyer.headers, { action: 'address', address: { name: 'Lot Tester', phone: '9876500000', line: '4 Park Street', city: 'Kolkata', state: 'West Bengal', pincode: '700016' } });
+    await act(id, buyer.headers, { action: 'pay', reference: `UPI-${id.slice(-4)}` });
+    await act(id, lotusTeam, { action: 'confirm_payment' });
+    assert.equal((await act(id, lotusTeam, { action: 'ship', courier: 'Delhivery', awb: `DEL-${id.slice(-4)}` })).jsonBody.request.status, 'shipped');
+  }
+  const open = (await parcelLotsRoute(req({ headers: lotusTeam, params: storeParams }), ctx)).jsonBody.lots.find((row) => row.lot.id === lotId);
+  assert.equal(open.completed, false, 'still active while the parcels are out for delivery');
+
+  // One is confirmed by the customer; the other is left alone and closes itself a week after dispatch.
+  assert.equal((await act(one, buyer.headers, { action: 'complete' })).jsonBody.request.status, 'delivered');
+  assert.equal(await sweepShippedParcels(await getRepository()), 0, 'too soon');
+  const repository = await getRepository();
+  // The forwarder's "delivered" closes nothing: it asks the customer, and is on the tracking.
+  const said = await act(two, lotusTeam, { action: 'deliver' });
+  assert.equal(said.status, 200, JSON.stringify(said.jsonBody));
+  assert.equal(said.jsonBody.request.status, 'shipped', 'only the customer, or the clock, closes a parcel');
+  assert.ok(said.jsonBody.request.storeDeliveredAt);
+  assert.match(said.jsonBody.request.history.at(-1).note, /waiting for the customer/i);
+  assert.ok((await noticesFor(buyer.id)).some((row) => /did you get it\?/.test(row.title)), 'the customer is asked');
+  assert.equal((await act(two, lotusTeam, { action: 'deliver' })).status, 409, 'said once');
+  {
+    const row = await repository.getServiceWork('forwarder:usr_fwd_lotus', two);
+    row.receiptAskedAt = undefined;
+    await repository.saveServiceWork(row);
+  }
+  // From the third day after dispatch the customer is asked once a day whether it came.
+  const asked = async () => (await noticesFor(buyer.id)).filter((row) => /reached you\?/.test(row.title)).length;
+  const early = await repository.getServiceWork('forwarder:usr_fwd_lotus', two);
+  early.tracking = { ...early.tracking, at: new Date(Date.now() - 3 * 86_400_000).toISOString() };
+  await repository.saveServiceWork(early);
+  const before = await asked();
+  assert.equal(await sweepShippedParcels(repository), 0, 'three days is not ten');
+  assert.equal(await asked(), before + 1, 'reminded on day three');
+  await sweepShippedParcels(repository);
+  assert.equal(await asked(), before + 1, 'once a day, not every run');
+  // "Not received yet": five more days each time, twice; then a dispute is the way on.
+  const ten = new Date(Date.now() - 11 * 86_400_000).toISOString();
+  const late = await repository.getServiceWork('forwarder:usr_fwd_lotus', two);
+  late.tracking = { ...late.tracking, at: ten };
+  await repository.saveServiceWork(late);
+  const nr = await act(two, buyer.headers, { action: 'not_received' });
+  assert.equal(nr.status, 200, JSON.stringify(nr.jsonBody));
+  assert.equal(nr.jsonBody.request.closeExtraDays, 5);
+  assert.match(nr.jsonBody.request.history.at(-1).note, /11 days since dispatch/);
+  assert.equal(await sweepShippedParcels(repository), 0, 'eleven days, but it was extended to fifteen');
+  assert.equal((await act(two, buyer.headers, { action: 'not_received' })).status, 200);
+  assert.equal((await act(two, buyer.headers, { action: 'not_received' })).status, 409, 'twice only');
+  const waiting = await repository.getServiceWork('forwarder:usr_fwd_lotus', two);
+  waiting.tracking = { ...waiting.tracking, at: new Date(Date.now() - 21 * 86_400_000).toISOString() };
+  await repository.saveServiceWork(waiting);
+  // A dispute about it holds the week's clock; once it is withdrawn the clock runs again.
+  const parcelSubject = { type: 'parcel', id: two, parentId: 'forwarder:usr_fwd_lotus' };
+  const why = 'The courier says delivered but nothing reached me, checked with neighbours too.';
+  const unpicked = await raiseSubjectDispute(req({ headers: buyer.headers, body: { subject: parcelSubject, reason: why, reasonCode: 'buyer_unresponsive' } }), ctx);
+  assert.equal(unpicked.status, 400, 'a customer picks from the customer list');
+  const raised = await raiseSubjectDispute(req({ headers: buyer.headers, body: { subject: parcelSubject, reason: why, reasonCode: 'not_received' } }), ctx);
+  assert.equal(raised.status, 201, JSON.stringify(raised.jsonBody));
+  assert.equal(raised.jsonBody.dispute.againstUserId, 'usr_fwd_lotus');
+  assert.equal(raised.jsonBody.dispute.reasonCode, 'not_received');
+  assert.equal((await raiseSubjectDispute(req({ headers: buyer.headers, body: { subject: parcelSubject, reason: why, reasonCode: 'damaged' } }), ctx)).status, 409, 'one open at a time');
+  assert.equal(await sweepShippedParcels(repository), 0, 'held while disputed');
+  assert.equal((await withdrawDispute(req({ headers: buyer.headers, params: { id: raised.jsonBody.dispute.id } }), ctx)).status, 200);
+  assert.equal(await sweepShippedParcels(repository), 1);
+  const closed = await repository.getServiceWork('forwarder:usr_fwd_lotus', two);
+  assert.equal(closed.status, 'delivered');
+  assert.ok((await noticesFor(buyer.id)).some((row) => /rate/i.test(row.body)), 'both sides are asked to rate');
+  const done = (await parcelLotsRoute(req({ headers: lotusTeam, params: storeParams }), ctx)).jsonBody.lots.find((row) => row.lot.id === lotId);
+  assert.equal(done.completed, true, 'the lot completes by itself');
+
+  // Ratings both ways, the store\'s hidden from the customer until they have rated back.
+  assert.equal((await act(one, lotusTeam, { action: 'review_customer', stars: 0 })).status, 400);
+  const theirs = await act(one, lotusTeam, { action: 'review_customer', stars: 4, text: 'Easy to deal with and paid on time' });
+  assert.equal(theirs.status, 200, JSON.stringify(theirs.jsonBody));
+  assert.equal(theirs.jsonBody.actions.includes('review_customer'), false);
+  assert.equal((await act(one, lotusTeam, { action: 'review_customer', stars: 5, text: 'Paid quickly and replied to every message' })).status, 409, 'once');
+  const view = (await actOnServiceRequest(req({ headers: buyer.headers, params: { ...storeParams, id: one }, body: { action: 'review', stars: 5, text: 'Fast shipping and clear updates throughout' } }), ctx)).jsonBody;
+  assert.equal(view.request.review.stars, 5);
+  assert.equal(view.request.customerReview?.stars, 4, 'visible once they have rated back');
+  assert.equal((await act(two, buyer.headers, { action: 'review', stars: 3 })).status, 400, 'words are required');
+  assert.equal((await act(two, buyer.headers, { action: 'review', stars: 3, text: 'Took longer', photoUrls: ['https://elsewhere.example/x.jpg'] })).status, 400, 'only photos uploaded here');
+  const withPhoto = await act(two, buyer.headers, { action: 'review', stars: 3, text: 'Took longer than quoted but arrived fine', photoUrls: ['/api/photos/parcel-review.jpg'] });
+  assert.equal(withPhoto.status, 200, JSON.stringify(withPhoto.jsonBody));
+  assert.deepEqual(withPhoto.jsonBody.request.review.photoUrls, ['/api/photos/parcel-review.jpg'], 'a review keeps its photos');
+  await act(two, lotusTeam, { action: 'review_customer', stars: 5, text: 'Clear instructions and paid on time' });
+  assert.equal((await act(two, buyer.headers, { action: 'review', stars: 3, text: 'Took longer than quoted but arrived fine' })).status, 409, 'rated once');
+
+  // On the store page: ratings from these jobs are verified and say only how much was ordered.
+  forgetPageStats('forwarder', 'usr_fwd_lotus');
+  const shown = (await storePage(req({ headers: buyer.headers, params: { kind: 'forwarder', slug: 'lotus-freight' } }), ctx)).jsonBody;
+  const fromJob = shown.stats.reviews.find((row) => row.id === one);
+  assert.ok(fromJob?.verified, 'a rating after a job is verified');
+  assert.match(fromJob.tag, /^Ordered [\d.]+ kg of goods$|^Ordered a shipment$/);
+  assert.equal('subject' in fromJob, false, 'no route, goods or tracking number');
+  assert.equal('authorId' in fromJob, false);
+  assert.equal(fromJob.mine, true);
+});
+
+await check('anyone may rate a forwarder\'s page directly, once, and the team may not', async () => {
+  resetRateLimits();
+  const visitor = await newMember('Page Rater', 'page.rater@figmark.example', '+919000078992');
+  const at = { kind: 'forwarder', ownerId: 'usr_fwd_lotus' };
+  assert.equal((await rateStore(req({ headers: visitor.headers, params: at, body: { stars: 6, text: 'Great' } }), ctx)).status, 400);
+  assert.equal((await rateStore(req({ headers: visitor.headers, params: at, body: { stars: 4, text: '' } }), ctx)).status, 400, 'words are required');
+  assert.equal((await rateStore(req({ headers: lotusTeam, params: at, body: { stars: 5, text: 'We are great at shipping parcels fast' } }), ctx)).status, 400, 'not your own');
+  assert.equal((await rateStore(req({ headers: visitor.headers, params: at, body: { stars: 4, text: 'Answered every question quickly' } }), ctx)).status, 201);
+  const again = await rateStore(req({ headers: visitor.headers, params: at, body: { stars: 5, text: 'Answered every question quickly, twice' } }), ctx);
+  assert.equal(again.status, 200);
+  assert.equal(again.jsonBody.updated, true, 'replaced, not added');
+  const page = (await storePage(req({ headers: visitor.headers, params: { kind: 'forwarder', slug: 'lotus-freight' } }), ctx)).jsonBody;
+  const mine = page.stats.reviews.filter((row) => row.mine);
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0].verified, false, 'a page rating is not verified');
+  assert.equal(mine[0].tag, null);
+  assert.equal(page.viewer.review.stars, 5);
+  assert.ok(page.stats.standing.reviews >= 1);
+});
+
 await check('custom quotes: asked, priced with an expiry of at most three months, shipped on, and deleted once expired', async () => {
   resetRateLimits();
   const buyer = await newMember('Quote Tester', 'quote.tester@figmark.example', '+919000078934');
   const page = (await storePage(req({ params: { kind: 'forwarder', slug: 'lotus-freight' } }), ctx)).jsonBody.store;
+  assert.equal((await askQuote(req({
+    headers: buyer.headers, params: { kind: 'forwarder', ownerId: 'usr_fwd_lotus' },
+    body: { originCountry: 'Japan', destinationCountry: 'India', mode: 'air', what: 'Gunpla every month', battery: 'none' },
+  }), ctx)).status, 400, 'a rough weight is needed');
   const asked = await askQuote(req({
     headers: buyer.headers, params: { kind: 'forwarder', ownerId: 'usr_fwd_lotus' },
     body: { originCountry: 'Japan', destinationCountry: 'India', mode: 'air', what: 'Gunpla, 20 kg a month', weightKg: 20, battery: 'none' },
@@ -12507,7 +14650,17 @@ await check('custom quotes: asked, priced with an expiry of at most three months
   }), ctx);
   assert.equal(priced.status, 200, JSON.stringify(priced.jsonBody));
   assert.ok(Date.parse(priced.jsonBody.quote.expiresAt) <= Date.now() + 90 * 86_400_000 + 60_000, 'capped at three months');
-  assert.equal(priced.jsonBody.usable, true);
+  assert.equal(priced.jsonBody.usable, false, 'not shippable until the customer accepts');
+  assert.equal(priced.jsonBody.open, true);
+  assert.equal((await submitServiceRequest(req({
+    headers: buyer.headers, params: { kind: 'forwarder', ownerId: 'usr_fwd_lotus' }, body: { quoteId: quote.id, answers: lotusAnswers(page.form) },
+  }), ctx)).status, 409, 'cannot ship on a quote not yet accepted');
+  assert.equal((await actOnQuote(req({ headers: lotusTeam, params: at, body: { action: 'accept' } }), ctx)).status, 403, 'only the customer accepts');
+  const accepted = await actOnQuote(req({ headers: buyer.headers, params: at, body: { action: 'accept' } }), ctx);
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.jsonBody));
+  assert.equal(accepted.jsonBody.quote.status, 'accepted');
+  assert.equal(accepted.jsonBody.usable, true);
+  assert.equal((await actOnQuote(req({ headers: buyer.headers, params: at, body: { action: 'reject' } }), ctx)).status, 409, 'answered once');
   assert.ok((await storeQuotes(req({ headers: lotusTeam, params: { kind: 'forwarder', ownerId: 'usr_fwd_lotus' } }), ctx)).jsonBody.quotes.some((row) => row.quote.id === quote.id));
 
   const booked = await submitServiceRequest(req({
@@ -12530,6 +14683,58 @@ await check('custom quotes: asked, priced with an expiry of at most three months
   }), ctx)).status, 404);
   const parcel = await repository.getServiceWork('forwarder:usr_fwd_lotus', booked.jsonBody.request.id);
   assert.ok(parcel, 'a parcel already booked on it stays');
+});
+
+await check('forwarders send no payment links: a per-kg quote in chat, accepted or rejected there, then shipped on like any parcel', async () => {
+  resetRateLimits();
+  const buyer = await newMember('Chat Quote Tester', 'chatquote.tester@figmark.example', '+919000078991');
+  const handle = (await (await getRepository()).getUserById(buyer.id)).username;
+  const store = { kind: 'forwarder', ownerId: 'usr_fwd_lotus' };
+  const link = await paymentLink(req({ headers: lotusTeam, params: store, body: { title: 'Sea freight', amountMinor: 820000, customer: handle } }), ctx);
+  assert.equal(link.status, 403, 'no payment links for forwarders');
+  const expiresAt = new Date(Date.now() + 30 * 86_400_000).toISOString();
+  const bad = await sendQuote(req({ headers: lotusTeam, params: store, body: { customer: handle, originCountry: 'China', destinationCountry: 'India', mode: 'sea', what: 'Statues', ratePerKgMinor: 45000, minChargeKg: 5, volumetricDivisor: 50, expiresAt } }), ctx);
+  assert.equal(bad.status, 400, 'a silly divisor is refused');
+  const sent = await sendQuote(req({ headers: lotusTeam, params: store, body: { customer: handle, originCountry: 'China', destinationCountry: 'India', mode: 'sea', what: '3 statue boxes', ratePerKgMinor: 45000, minChargeKg: 5, volumetricDivisor: 5000, transitDaysMin: 20, transitDaysMax: 30, expiresAt } }), ctx);
+  assert.equal(sent.status, 201, JSON.stringify(sent.jsonBody));
+  assert.equal(sent.jsonBody.sentInChat, true, 'it lands in the chat');
+  // ...from the forwarder itself, not from whoever on the crew pressed send.
+  const lotus = await (await getRepository()).getUserById('usr_fwd_lotus');
+  const storeHandle = lotus.forwarderProfile.handle ?? `ff-${lotus.forwarderProfile.directorySlug}`;
+  const theirInbox = (await inbox(req({ headers: buyer.headers }), ctx)).jsonBody;
+  const storeRow = theirInbox.threads.find((row) => row.them.handle === storeHandle);
+  assert.ok(storeRow, `the quote is in a thread with ${storeHandle}`);
+  assert.equal(storeRow.them.isStore, true);
+  assert.equal(storeRow.them.service.kind, 'forwarder');
+  assert.equal(storeRow.them.displayName, lotus.forwarderProfile.companyName);
+  const reply = await sendMessage(req({ headers: buyer.headers, params: { handle: storeHandle }, body: { body: 'Can you take a 4th box?' } }), ctx);
+  assert.equal(reply.status, 201, JSON.stringify(reply.jsonBody));
+  assert.equal(reply.jsonBody.message.to.handle, storeHandle, 'the Message button reaches the store');
+  const crewInbox = (await inbox(req({ headers: lotusTeam }), ctx)).jsonBody;
+  assert.ok(crewInbox.handles.some((party) => party.handle === storeHandle), 'the crew speaks as the store');
+  assert.ok(crewInbox.threads.some((row) => row.us.handle === storeHandle && row.them.handle === handle && row.unread > 0), 'and reads its chats');
+  assert.equal((await thread(req({ headers: buyer.headers, params: { handle: 'ff-no-such-store' } }), ctx)).status, 404);
+  assert.equal(sent.jsonBody.quote.status, 'quoted');
+  assert.equal(sent.jsonBody.quote.offer.volumetric.divisor, 5000);
+  const at = { ...store, id: sent.jsonBody.quote.id };
+  const rejected = await actOnQuote(req({ headers: buyer.headers, params: at, body: { action: 'reject' } }), ctx);
+  assert.equal(rejected.jsonBody.quote.status, 'rejected');
+  // Priced again, then accepted.
+  const again = await actOnQuote(req({ headers: lotusTeam, params: at, body: { action: 'offer', ratePerKgMinor: 42000, minChargeKg: 5, volumetricDivisor: 6000, expiresAt } }), ctx);
+  assert.equal(again.jsonBody.quote.status, 'quoted');
+  assert.equal((await actOnQuote(req({ headers: buyer.headers, params: at, body: { action: 'accept' } }), ctx)).jsonBody.usable, true);
+  const page = (await storePage(req({ params: { kind: 'forwarder', slug: 'lotus-freight' } }), ctx)).jsonBody.store;
+  const booked = await submitServiceRequest(req({ headers: buyer.headers, params: store, body: { quoteId: at.id, answers: lotusAnswers(page.form) } }), ctx);
+  assert.equal(booked.status, 201, JSON.stringify(booked.jsonBody));
+  const parcel = booked.jsonBody.request;
+  assert.equal(parcel.billing, 'arrival', 'weighed and billed like any parcel');
+  assert.equal(parcel.rate.ratePerKgMinor, 42000);
+  assert.equal(parcel.rate.volumetric.divisor, 6000, 'the quote\'s volumetric rule');
+  assert.equal(parcel.feeTerms.perKgMinor > 0, true, 'Figmark earns per kg');
+  assert.match(parcel.history[0].note, /custom quote QT-.*₹420\/kg · min 5 kg · volumetric ÷6000/);
+  const { billQuote } = await import(new URL('../api/dist/shared/service-work.js', import.meta.url));
+  assert.equal(parcel.quoteNumber, sent.jsonBody.quote.number, 'the parcel keeps the quote number');
+  assert.deepEqual(billQuote(parcel), { number: sent.jsonBody.quote.number, ratePerKgMinor: 42000, minChargeKg: 5, volumetricDivisor: 6000 }, 'its bill carries the quoted terms');
 });
 
 await check('routes are found by country, and filters narrow them', async () => {
@@ -12568,7 +14773,7 @@ console.log('\nshop tags');
 {
   const tagsLib = await import(new URL('../api/dist/shared/shop-tags.js', import.meta.url));
   const {
-    searchShopsRoute: searchShops, shopsByTagRoute: shopsByTag, similarShopsRoute: similarShops,
+    searchShopsRoute: searchShops, shopsByTagRoute: shopsByTag,
     shopsForYouRoute: shopsForYou, shopTagsRoute: shopTags, tagInsightsRoute: tagInsights,
   } = await import(new URL('shop-tag-routes.js', fns));
   const { forgetIndex } = await import(new URL('../api/dist/api/src/shop-identity.js', import.meta.url));
@@ -12609,7 +14814,7 @@ console.log('\nshop tags');
   const tagSeller = await newBuyer('Tag Seller');
   await check("listing an item adds its tags to the shop's identity", async () => {
     const opened = await saveStorefront(req({
-      headers: tagSeller.headers, body: { storefrontName: 'Zeta Works', username: 'zeta_works' },
+      headers: tagSeller.headers, body: { storefrontName: 'Zeta Works', username: 'zeta_works', payment: { upiId: 'zeta@upi' } },
     }), ctx);
     assert.equal(opened.status, 200, JSON.stringify(opened.jsonBody));
     const made = await createListing(req({
@@ -12647,9 +14852,7 @@ console.log('\nshop tags');
     assert.equal(page.shops[0].id, 'usr_demo');
   });
 
-  await check('similar shops and shops for you leave out the shop itself, and work signed out', async () => {
-    const similar = (await similarShops(req({ params: { id: 'usr_demo' } }), ctx)).jsonBody.shops;
-    assert.equal(similar.some((shop) => shop.id === 'usr_demo'), false);
+  await check('shops for you leave out your own shop, and work signed out', async () => {
     const mine = (await shopsForYou(req({ headers: auth }), ctx)).jsonBody;
     assert.equal(mine.shops.some((shop) => shop.id === 'usr_demo'), false, 'never your own shop');
     const anyone = (await shopsForYou(req(), ctx)).jsonBody.shops;
@@ -12672,7 +14875,7 @@ console.log('\nshop tags');
 }
 
 await check('one request ticks a whole parcel, and says which did not land', async () => {
-  const lot = (await createLot(req({ headers: auth, body: { name: 'Batch tick lot' } }), ctx)).jsonBody.lot;
+  const lot = (await createLot(req({ headers: auth, body: { name: 'Batch ticks' } }), ctx)).jsonBody.lot;
   const buyer = await newBuyer('Batch Buyer');
   const placed = [];
   for (const title of ['Batch one', 'Batch two']) {
@@ -12711,13 +14914,25 @@ const {
 } = await import(new URL('route-admin-routes.js', fns));
 const { renderButtonText, setRouteWords, DEFAULT_ROUTE_WORDS } =
   await import(new URL('../api/dist/shared/route-words.js', import.meta.url));
+const { renderStepText, stepNameKey, lotTag } = await import(new URL('../api/dist/shared/routes.js', import.meta.url));
 
 await check('a button says the lot\'s country as its flag, and the trade\'s short words', async () => {
   setRouteWords(DEFAULT_ROUTE_WORDS);
   assert.equal(renderButtonText('Received at {origin} warehouse', { origin: 'China' }), 'Received at 🇨🇳 WH');
   assert.equal(renderButtonText('Received at the {destination} Warehouse', { destination: 'India' }), 'Received at 🇮🇳 WH');
-  // No country on the lot yet: the plain word stands in.
-  assert.equal(renderButtonText('Received at {origin} warehouse', {}), 'Received at origin WH');
+  // No lot yet, so no country: a warehouse at the far end is the international one.
+  assert.equal(renderButtonText('Received at {origin} warehouse', {}), 'Received at international WH');
+  assert.equal(renderButtonText('Dispatched from {origin}', {}), 'Dispatched from origin');
+  // Orders placed with the old built-in step read the same way, and take the lot's country once in one.
+  assert.equal(renderStepText('Received at China / international warehouse', {}), 'Received at international warehouse');
+  assert.equal(renderStepText('Received at China / international warehouse', { origin: 'China' }), 'Received at 🇨🇳 China warehouse');
+  // A lot is "Lot - PO", and one already named "Lot …" is said as it is.
+  assert.equal(lotTag('PO'), 'Lot - PO');
+  assert.equal(lotTag('Lot #26'), 'Lot #26');
+  assert.equal(lotTag('lot 24'), 'lot 24');
+  assert.equal(lotTag('Lotus run'), 'Lot - Lotus run');
+  // An event stored under the old name still files under the renamed rung.
+  assert.equal(stepNameKey('Received at China / international warehouse'), stepNameKey('Received at {origin} warehouse'));
   // Whole words only: "warehouses" is not "warehouse".
   assert.equal(renderButtonText('Two warehouses', {}), 'Two warehouses');
 });
@@ -12758,8 +14973,8 @@ await check('operators set the short forms every button is drawn with', async ()
 });
 
 
-await check('the Social tab reads who you follow and nobody else, newest first', async () => {
-  const home = await socialHome(req({ headers: auth, query: { following: '1' } }), ctx);
+await check('the Social tab reads who you follow, with new posts from others among them, newest first', async () => {
+  const home = await socialFollowing(req({ headers: auth }), ctx);
   assert.equal(home.status, 200);
   // The one exception is the ending of a debate this person voted in, which
   // leads the feed with its result wherever the debate was had.
@@ -12767,13 +14982,11 @@ await check('the Social tab reads who you follow and nobody else, newest first',
   assert.ok(results.every((card) => card.post.debate && card.social.poll.closed && card.social.poll.myVote));
   const cards = home.jsonBody.posts.slice(results.length);
   assert.ok(cards.length > 0);
-  assert.ok(cards.every((card) => card.following || card.post.channelId === 'usr_demo'), 'only people you follow');
+  // Others appear only while new, and each says it is new on Figmark.
+  assert.ok(cards.every((card) => card.following || card.post.channelId === 'usr_demo' || card.why?.kind === 'new'), 'people you follow, or marked new');
   assert.ok(cards.every((card) => !card.badges), 'nothing slotted in from outside');
   const times = cards.map((card) => card.post.createdAt);
   assert.deepEqual(times, [...times].sort().reverse(), 'in the order it was said');
-  // Without it, the old mixed feed is unchanged.
-  const mixed = (await socialHome(req({ headers: auth }), ctx)).jsonBody.posts;
-  assert.ok(mixed.some((card) => card.badges?.length), 'the mixed feed still finds new people');
 });
 
 let flexPost = null;
@@ -13020,7 +15233,7 @@ await check('a closed debate tells its voters which side won, and comes back on 
   await discover(req(), ctx);
   assert.equal((await noticesFor(voter.id)).filter((notice) => notice.kind === 'debate_result').length, 1, 'once');
 
-  const feed = (await socialHome(req({ headers: voter.headers, query: { following: '1' } }), ctx)).jsonBody.posts;
+  const feed = (await socialFollowing(req({ headers: voter.headers }), ctx)).jsonBody.posts;
   assert.equal(feed[0].post.id, made.id, 'the result is on top of their feed');
   assert.ok(feed[0].badges.includes('result'));
 });
@@ -13331,6 +15544,18 @@ await check('suggestions name people you engage with, never anybody followed or 
   assert.ok(!(await suggestionsR(req({ headers: reader.headers }), ctx)).jsonBody.suggestions.some((entry) => entry.id === writer.id));
 });
 
+await check('people-only suggestions are people, with somebody to show even with nothing to go on', async () => {
+  const fresh = await newBuyer('People Only Reader');
+  const poster = await newBuyer('People Only Poster');
+  resetRateLimits();
+  await createPost(req({ headers: poster.headers, body: { body: 'My shelf this week' } }), ctx);
+  const rows = (await suggestionsR(req({ headers: fresh.headers, query: { only: 'people' } }), ctx)).jsonBody.suggestions;
+  assert.ok(rows.length > 0, 'somebody to suggest');
+  assert.ok(rows.every((entry) => entry.shop === false && entry.followKey.startsWith('person:')), JSON.stringify(rows));
+  assert.ok(rows.every((entry) => typeof entry.postCount === 'number'));
+  assert.ok(rows.every((entry) => entry.id !== fresh.id));
+});
+
 await check('the week\'s best ranks loved shelves and argued debates', async () => {
   resetRateLimits();
   await reactTo(req({ headers: auth, params: on(flexPost), body: { kind: 'fire' } }), ctx);
@@ -13343,8 +15568,9 @@ await check('the week\'s best ranks loved shelves and argued debates', async () 
 await check('the feed says how many new posts are waiting, and where the last visit stopped', async () => {
   const fan = await newBuyer('Feed Fan');
   await toggleFollow(req({ headers: fan.headers, params: { id: 'usr_demo' } }), ctx);
-  const first = (await socialHome(req({ headers: fan.headers, query: { following: '1' } }), ctx)).jsonBody;
-  const newest = first.posts.find((card) => !card.badges)?.post.createdAt;
+  const first = (await socialFollowing(req({ headers: fan.headers }), ctx)).jsonBody;
+  // The newest followed post: new posts from others are mixed in, but do not move the bookmark.
+  const newest = first.posts.find((card) => !card.badges && card.why?.kind !== 'new')?.post.createdAt;
   assert.ok(newest, 'the shop has posts');
   assert.equal(first.lastVisit, null, 'a first visit has nothing to be caught up on');
   assert.equal((await homeNew(req({ headers: fan.headers, query: { since: newest } }), ctx)).jsonBody.count, 0);
@@ -13353,7 +15579,7 @@ await check('the feed says how many new posts are waiting, and where the last vi
   const waiting = (await homeNew(req({ headers: fan.headers, query: { since: newest } }), ctx)).jsonBody;
   assert.equal(waiting.count, 1);
   assert.equal(waiting.names.length, 1);
-  const second = (await socialHome(req({ headers: fan.headers, query: { following: '1' } }), ctx)).jsonBody;
+  const second = (await socialFollowing(req({ headers: fan.headers }), ctx)).jsonBody;
   assert.equal(second.lastVisit, newest, 'the last visit read up to the newest post then');
   assert.equal((await homeNew(req({ headers: fan.headers }), ctx)).status, 400);
 });
@@ -13384,7 +15610,7 @@ await check('the Social tab carries the people you follow, not only shops, and t
   const card = page.posts.find((entry) => entry.post.id === made.id);
   assert.ok(card, 'a followed person\'s post is in the Social tab');
   assert.equal(card.following, true);
-  const legacy = (await socialHome(req({ headers: fan.headers, query: { following: '1' } }), ctx)).jsonBody;
+  const legacy = (await socialFollowing(req({ headers: fan.headers }), ctx)).jsonBody;
   assert.ok(legacy.posts.some((entry) => entry.post.id === made.id), 'the older address answers the same');
   const pill = (await homeNew(req({ headers: fan.headers, query: { since } }), ctx)).jsonBody;
   assert.equal(pill.count, 1);
@@ -13410,19 +15636,52 @@ await check('the Social tab pages small, loses nothing at a page edge, and filte
     made.push(copy.id);
   }
   const seen = [];
+  const others = [];
   let before = null;
   for (let round = 0; round < 10; round += 1) {
     const page = (await socialFollowing(req({ headers: fan.headers, query: { limit: '5', ...(before ? { before } : {}) } }), ctx)).jsonBody;
-    assert.ok(page.posts.length <= 5);
-    seen.push(...page.posts.map((card) => card.post.id));
+    // New posts from others ride along between them; the page size counts followed posts.
+    const followed = page.posts.filter((card) => card.why?.kind !== 'new');
+    assert.ok(followed.length <= 5);
+    seen.push(...followed.map((card) => card.post.id));
+    others.push(...page.posts.filter((card) => card.why?.kind === 'new').map((card) => card.post.id));
     before = page.next;
     if (!before) break;
   }
   assert.deepEqual([...seen].sort(), [...made].sort(), 'every post once, ties and all');
   assert.equal(new Set(seen).size, seen.length);
+  assert.equal(new Set(others).size, others.length, 'a new post from somebody else turns up once');
   const polls = (await socialFollowing(req({ headers: fan.headers, query: { kind: 'polls', limit: '5' } }), ctx)).jsonBody;
   assert.deepEqual(polls.posts.map((card) => card.post.id), ['pst_pager_7'], 'a filter reaches past the first page');
   assert.equal((await socialFollowing(req({ headers: fan.headers, query: { kind: 'nonsense' } }), ctx)).status, 200);
+});
+
+await check('new posts from people you do not follow show in Social: all when few, the best when many', async () => {
+  const reader = await newBuyer('Quiet Reader');
+  const stranger = await newBuyer('New Voice');
+  resetRateLimits();
+  const made = (await createPost(req({ headers: stranger.headers, body: { body: 'My first post on Figmark' } }), ctx)).jsonBody.post;
+  const home = (await socialFollowing(req({ headers: reader.headers }), ctx)).jsonBody;
+  const card = home.posts.find((entry) => entry.post.id === made.id);
+  assert.ok(card, 'a stranger\'s new post reaches somebody who follows nobody');
+  assert.equal(card.why?.kind, 'new');
+  const times = home.posts.map((entry) => entry.post.createdAt);
+  assert.deepEqual(times, [...times].sort().reverse(), 'mixed in by time');
+  // Many new posts at once: only the thirty that suit the reader best come along.
+  const repository = await getRepository();
+  const stored = await repository.getPost(made.channelId, made.id);
+  for (let index = 0; index < 40; index += 1) {
+    await repository.createPost({ ...structuredClone(stored), id: `pst_crowd_${index}`, body: `crowd ${index}`,
+      createdAt: new Date(Date.now() - index * 60_000).toISOString() });
+  }
+  const crowded = (await socialFollowing(req({ headers: reader.headers }), ctx)).jsonBody;
+  const fresh = crowded.posts.filter((entry) => entry.why?.kind === 'new');
+  assert.ok(fresh.length > 0 && fresh.length <= 30, `at most thirty: ${fresh.length}`);
+  // Somebody muted is never mixed in.
+  resetRateLimits();
+  await feedMute(req({ headers: reader.headers, body: { id: stranger.id, on: true } }), ctx);
+  const muted = (await socialFollowing(req({ headers: reader.headers }), ctx)).jsonBody;
+  assert.ok(!muted.posts.some((entry) => entry.post.authorId === stranger.id), 'a muted voice stays out');
 });
 
 await check('reacting and saving teach taste; your own posts teach nothing', async () => {
@@ -13857,15 +16116,42 @@ await check('"tell me when it is back" rings once the item is restocked, then em
   const repository = await getRepository();
   await repository.updateListing({ ...(await repository.getListing(item.id)), status: 'sold_out', quantityAvailable: 0 });
   const on1 = await restockAlert(req({ headers: waiter.headers, params: { id: item.id }, body: { on: true } }), ctx);
-  assert.deepEqual(on1.jsonBody, { on: true, count: 1 });
+  assert.deepEqual(on1.jsonBody, { on: true, count: 1, place: 1 });
   assert.equal((await restockAlert(req({ headers: auth, params: { id: item.id }, body: { on: true } }), ctx)).status, 400, 'not on your own item');
   const detail = (await listingDetail(req({ headers: waiter.headers, params: { id: item.id } }), ctx)).jsonBody;
-  assert.deepEqual(detail.restockAlert, { on: true, count: 1 });
+  assert.deepEqual(detail.restockAlert, { on: true, count: 1, place: 1 });
   assert.equal(detail.listing.restockWatch, undefined, 'who is waiting is not public');
   await editListing(req({ headers: auth, params: { id: item.id }, body: { quantityAvailable: 3, quantityWas: 0 } }), ctx);
   const told = (await notifications(req({ headers: waiter.headers }), ctx)).jsonBody.notifications;
   assert.ok(told.some((row) => row.kind === 'back_in_stock' && row.link === `/listing/${item.id}`));
   assert.deepEqual((await repository.getListing(item.id)).restockWatch, []);
+});
+
+await check('a one-off item coming back is the first in line\'s for an hour; the rest are told when it opens', async () => {
+  const first = await newBuyer('Line First');
+  const second = await newBuyer('Line Second');
+  const item = (await createListing(req({ headers: auth, body: { title: 'One of a kind', priceMinor: 2_000, quantityAvailable: 1 } }), ctx)).jsonBody.listing;
+  const repository = await getRepository();
+  await repository.updateListing({ ...(await repository.getListing(item.id)), status: 'sold_out', quantityAvailable: 0 });
+  await restockAlert(req({ headers: first.headers, params: { id: item.id }, body: { on: true } }), ctx);
+  const joined = await restockAlert(req({ headers: second.headers, params: { id: item.id }, body: { on: true } }), ctx);
+  assert.equal(joined.jsonBody.place, 2, 'second in line');
+  // Asking again keeps your place.
+  assert.equal((await restockAlert(req({ headers: first.headers, params: { id: item.id }, body: { on: true } }), ctx)).jsonBody.place, 1);
+  await editListing(req({ headers: auth, params: { id: item.id }, body: { quantityAvailable: 1, quantityWas: 0 } }), ctx);
+  const back = await repository.getListing(item.id);
+  assert.equal(back.firstDibs?.line, true);
+  assert.deepEqual(back.firstDibs.voterIds, [first.id]);
+  const order = (buyerId) => ({ buyerId, quantity: 1 });
+  assert.equal(unavailableReason(back, order(first.id)), null, 'the first in line may buy');
+  assert.match(unavailableReason(back, order(second.id)), /first person in line/);
+  const toldFirst = (await notifications(req({ headers: first.headers }), ctx)).jsonBody.notifications;
+  assert.ok(toldFirst.some((row) => row.kind === 'back_in_stock' && /Your turn/.test(row.title)));
+  const toldSecond = (await notifications(req({ headers: second.headers }), ctx)).jsonBody.notifications;
+  assert.ok(toldSecond.some((row) => row.kind === 'back_in_stock' && /first pick/.test(row.body)));
+  const seen = (await listingDetail(req({ headers: second.headers, params: { id: item.id } }), ctx)).jsonBody;
+  assert.equal(seen.firstDibs.line, true);
+  assert.equal(seen.firstDibs.mine, false);
 });
 
 await check('a price cut tells whoever saved the item, and nobody else', async () => {
@@ -13927,6 +16213,10 @@ await check('a shop stocking what its poll asked gives the voters first dibs, an
   assert.equal(notMine.status, 400);
   const shop = await (await getRepository()).getUserById('usr_demo');
   assert.ok(shop.badges.some((badge) => badge.kind === 'first_sale'), 'accepting orders earned the shop its first-sale badge');
+  // The badge, and the news of it, open the shop's own page with it up close - not the wallet.
+  const sale = shop.badges.find((badge) => badge.kind === 'first_sale');
+  assert.match(sale.link, /^\/[^/?]+\?badge=bdg_\w+$|^\/shop\?tab=storefront$/, sale.link);
+  assert.ok(!shop.badges.some((badge) => badge.link === '/wallet'), 'no sales badge points at the wallet');
 });
 
 await check('an account can delete itself with its password, but not while it holds money or a dispute', async () => {
@@ -14073,15 +16363,15 @@ await check('a shop changing its offers later cannot reprice an order already pl
   assert.equal(second.shipPerItemMinor, 50_000);
 });
 
-await check('pending reviews: a recent completed order is asked for once, on both sides, and stops when reviewed', async () => {
+await check('pending reviews: a completed order is asked for on both sides until reviewed, and let go after a month', async () => {
   const { pendingReviewsRoute: pendingReviews } = await import(new URL('order-routes.js', fns));
   const buyer = await newBuyer('Review Prompt Buyer');
   const listing = await offerListing('Review prompt figure');
   const placed = (await createOrder(req({ headers: buyer.headers, body: { listingId: listing.id } }), ctx)).jsonBody.order;
   const repo = await getRepository();
   const now = new Date().toISOString();
-  // Paid and delivered: an order still owing money cannot be reviewed yet, and is not asked about.
-  await repo.updateOrder({ ...placed, status: 'delivered', paymentStatus: 'paid', completedAt: now, updatedAt: now });
+  // Paid, delivered and confirmed by the buyer: an order still owing money cannot be reviewed yet, and is not asked about.
+  await repo.updateOrder({ ...placed, status: 'delivered', paymentStatus: 'paid', completedAt: now, receivedAt: now, updatedAt: now });
 
   const buyerSees = (await pendingReviews(req({ headers: buyer.headers }), ctx)).jsonBody;
   assert.equal(buyerSees.pending.length, 1);
@@ -14090,13 +16380,16 @@ await check('pending reviews: a recent completed order is asked for once, on bot
   const sellerSees = (await pendingReviews(req({ headers: auth }), ctx)).jsonBody;
   assert.ok(sellerSees.pending.some((row) => row.orderId === placed.id && row.side === 'seller'), 'the shop is asked to review the buyer too');
 
-  const reviewed = await reviewOrder(req({ headers: buyer.headers, params: { id: placed.id }, body: { rating: 5, body: 'Great.' } }), ctx);
+  const reviewed = await reviewOrder(req({ headers: buyer.headers, params: { id: placed.id }, body: { rating: 5, body: 'Great seller, fast and well packed.' } }), ctx);
   assert.equal(reviewed.status, 201, JSON.stringify(reviewed.jsonBody));
   assert.equal(reviewed.jsonBody.review.item.name, 'Review prompt figure', 'the review keeps the item it was about');
   assert.equal((await pendingReviews(req({ headers: buyer.headers }), ctx)).jsonBody.pending.length, 0, 'asked no more once reviewed');
 
-  // A week on, the app lets go of it.
-  const old = new Date(Date.now() - 9 * 86_400_000).toISOString();
+  // It keeps asking until rated - a week on, still asked; a month on, the app lets go of it.
+  const weekOn = new Date(Date.now() - 9 * 86_400_000).toISOString();
+  await repo.updateOrder({ ...(await repo.getOrder(placed.id)), completedAt: weekOn });
+  assert.equal((await pendingReviews(req({ headers: auth }), ctx)).jsonBody.pending.some((row) => row.orderId === placed.id), true, 'still unrated, still asked');
+  const old = new Date(Date.now() - 31 * 86_400_000).toISOString();
   await repo.updateOrder({ ...(await repo.getOrder(placed.id)), completedAt: old });
   assert.equal((await pendingReviews(req({ headers: auth }), ctx)).jsonBody.pending.some((row) => row.orderId === placed.id), false);
 });
@@ -14178,6 +16471,156 @@ await check('naming somebody who never signed up to handle parcels gives them no
   assert.equal(tagged.status, 200, JSON.stringify(tagged.jsonBody));
   assert.equal(tagged.jsonBody.lot.handler.handlerUserId, null, 'the name stays, the seat does not');
   assert.ok(tagged.jsonBody.lot.handler.name, 'their name is still on the lot');
+});
+
+/* ── setting the item aside before a direct payment ────────────────────── */
+console.log('\nsetting the item aside before paying the seller directly');
+
+await check('two buyers after the last one: one gets it set aside, the other is told before paying anything', async () => {
+  const one = await newBuyer('Hold First');
+  const two = await newBuyer('Hold Second');
+  const listing = (await createListing(req({
+    headers: auth, body: { title: 'Only one of these', priceMinor: 30_000, sourcing: 'in_hand', quantityAvailable: 1 },
+  }), ctx)).jsonBody.listing;
+  const open = async (buyer) => (await openCheckout(req({ headers: buyer.headers, body: { listingId: listing.id, quantity: 1 } }), ctx)).jsonBody.order;
+  const [a, b] = [await open(one), await open(two)];
+
+  // Both press at the same moment.
+  const [first, second] = await Promise.all([
+    holdForPayment(req({ headers: one.headers, params: { id: a.id } }), ctx),
+    holdForPayment(req({ headers: two.headers, params: { id: b.id } }), ctx),
+  ]);
+  const won = [first, second].filter((r) => r.status === 200);
+  const lost = [first, second].filter((r) => r.status === 409);
+  assert.equal(won.length, 1, 'exactly one gets it');
+  assert.equal(lost.length, 1);
+  assert.ok(won[0].jsonBody.sellerPayment, 'the winner is shown where to pay');
+  assert.ok(Date.parse(won[0].jsonBody.until) - Date.now() > 7 * 60_000, 'for about eight minutes');
+  assert.match(lost[0].jsonBody.message, /Someone is buying this right now/);
+  assert.equal(lost[0].jsonBody.sellerPayment, undefined, 'the loser never sees where to send money');
+  assert.ok(lost[0].jsonBody.heldUntil, 'and is told when it may come back');
+
+  const [winner, loser, winnerOrder, loserOrder] = first.status === 200 ? [one, two, a, b] : [two, one, b, a];
+  const quote = (await checkout(req({ headers: loser.headers, params: { id: loserOrder.id } }), ctx)).jsonBody;
+  assert.ok(quote.heldUntil, 'the loser\'s checkout says it is held');
+  assert.equal(quote.directReady, true);
+  assert.equal(quote.sellerPayment, null, 'a checkout without a hold does not carry where to send money');
+
+  // Still on show to everybody, with the message.
+  const page = (await listingDetail(req({ headers: loser.headers, params: { id: listing.id } }), ctx)).jsonBody;
+  assert.equal(page.listing.status, 'active', 'not shown as sold out');
+  assert.equal(page.stockHold.blocked, true);
+  assert.equal(page.stockHold.mine, false);
+  assert.equal(page.listing.stockHolds, undefined, 'who holds it is not shown');
+  const mine = (await listingDetail(req({ headers: winner.headers, params: { id: listing.id } }), ctx)).jsonBody;
+  assert.equal(mine.stockHold.mine, true);
+
+  // The loser cannot pay around the hold either.
+  const sneak = await claimPayment(req({ headers: loser.headers, params: { id: loserOrder.id }, body: { reference: 'UTR-LOSER' } }), ctx);
+  assert.equal(sneak.status, 409);
+
+  // The loser asks to be told.
+  const alert = await restockAlert(req({ headers: loser.headers, params: { id: listing.id }, body: { on: true } }), ctx);
+  assert.equal(alert.status, 200, JSON.stringify(alert.jsonBody));
+  assert.equal(alert.jsonBody.on, true);
+
+  // The winner pays and claims: the order goes through on the stock that was set aside.
+  const claimed = await claimPayment(req({ headers: winner.headers, params: { id: winnerOrder.id }, body: { reference: 'UTR-WINNER' } }), ctx);
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.jsonBody));
+  const repository = await getRepository();
+  const after = await repository.getListing(listing.id);
+  assert.equal(after.quantityAvailable, 0);
+  assert.equal(after.status, 'sold_out');
+  assert.equal((after.stockHolds ?? []).length, 0, 'the hold is spent by the sale');
+  assert.ok(after.restockWatch.includes(loser.id), 'the loser waits for the seller to put it on sale again');
+});
+
+await check('no response anywhere says who an item is set aside for or who is waiting on it', async () => {
+  const { json: respond } = await import(new URL('http.js', fns));
+  const sent = respond(200, { listings: [{ id: 'x', stockHolds: [{ buyerId: 'u1' }], restockWatch: ['u2'], nested: { restockWatch: ['u3'] } }] }).jsonBody;
+  assert.deepEqual(sent, { listings: [{ id: 'x', nested: {} }] });
+});
+
+await check('asking again while it is held gives the same hold, never a longer one', async () => {
+  const buyer = await newBuyer('Hold Again');
+  const listing = (await createListing(req({
+    headers: auth, body: { title: 'Held twice', priceMinor: 12_000, sourcing: 'in_hand', quantityAvailable: 1 },
+  }), ctx)).jsonBody.listing;
+  const order = (await openCheckout(req({ headers: buyer.headers, body: { listingId: listing.id, quantity: 1 } }), ctx)).jsonBody.order;
+  const first = await holdForPayment(req({ headers: buyer.headers, params: { id: order.id } }), ctx);
+  const again = await holdForPayment(req({ headers: buyer.headers, params: { id: order.id } }), ctx);
+  assert.equal(first.status, 200);
+  assert.equal(again.jsonBody.until, first.jsonBody.until);
+});
+
+await check('a hold that runs out puts the item back on sale and tells whoever asked', async () => {
+  const holder = await newBuyer('Hold Lapses');
+  const waiter = await newBuyer('Hold Waits');
+  const listing = (await createListing(req({
+    headers: auth, body: { title: 'Back if unpaid', priceMinor: 15_000, sourcing: 'in_hand', quantityAvailable: 1 },
+  }), ctx)).jsonBody.listing;
+  const order = (await openCheckout(req({ headers: holder.headers, body: { listingId: listing.id, quantity: 1 } }), ctx)).jsonBody.order;
+  assert.equal((await holdForPayment(req({ headers: holder.headers, params: { id: order.id } }), ctx)).status, 200);
+  assert.equal((await restockAlert(req({ headers: waiter.headers, params: { id: listing.id }, body: { on: true } }), ctx)).status, 200);
+
+  // Time passes: the hold runs out.
+  const repository = await getRepository();
+  await repository.changeListing(listing.id, listing.sellerId, (current) => ({
+    ...current, stockHolds: current.stockHolds.map((hold) => ({ ...hold, until: new Date(Date.now() - 1000).toISOString() })),
+  }));
+  const before = (await repository.listNotifications?.(waiter.id))?.length ?? null;
+  assert.ok(await sweepLapsedHolds(repository) >= 1);
+  const stored = await repository.getListing(listing.id);
+  assert.deepEqual(stored.stockHolds, [], 'the told hold is gone');
+  assert.deepEqual(stored.restockWatch, [], 'whoever asked was told');
+  if (before !== null) assert.ok((await repository.listNotifications(waiter.id)).length > before);
+  assert.equal(await sweepLapsedHolds(repository), 0, 'and only once');
+
+  // Anybody can set it aside now, the waiter included.
+  const theirs = (await openCheckout(req({ headers: waiter.headers, body: { listingId: listing.id, quantity: 1 } }), ctx)).jsonBody.order;
+  assert.equal((await holdForPayment(req({ headers: waiter.headers, params: { id: theirs.id } }), ctx)).status, 200);
+});
+
+await check('taking it out of the cart gives the hold back at once', async () => {
+  const buyer = await newBuyer('Hold Discards');
+  const other = await newBuyer('Hold Next');
+  const listing = (await createListing(req({
+    headers: auth, body: { title: 'Changed my mind', priceMinor: 9_000, sourcing: 'in_hand', quantityAvailable: 1 },
+  }), ctx)).jsonBody.listing;
+  const order = (await openCheckout(req({ headers: buyer.headers, body: { listingId: listing.id, quantity: 1 } }), ctx)).jsonBody.order;
+  assert.equal((await holdForPayment(req({ headers: buyer.headers, params: { id: order.id } }), ctx)).status, 200);
+  assert.equal((await discardCheckout(req({ headers: buyer.headers, params: { id: order.id }, body: {} }), ctx)).status, 200);
+  const theirs = (await openCheckout(req({ headers: other.headers, body: { listingId: listing.id, quantity: 1 } }), ctx)).jsonBody.order;
+  assert.equal((await holdForPayment(req({ headers: other.headers, params: { id: theirs.id } }), ctx)).status, 200);
+});
+
+await check('one buyer cannot keep more than three items off sale at once', async () => {
+  const buyer = await newBuyer('Hold Hoarder');
+  for (let index = 0; index < 4; index += 1) {
+    const listing = (await createListing(req({
+      headers: auth, body: { title: `Hoarded ${index}`, priceMinor: 5_000, sourcing: 'in_hand', quantityAvailable: 1 },
+    }), ctx)).jsonBody.listing;
+    const order = (await openCheckout(req({ headers: buyer.headers, body: { listingId: listing.id, quantity: 1 } }), ctx)).jsonBody.order;
+    const held = await holdForPayment(req({ headers: buyer.headers, params: { id: order.id } }), ctx);
+    if (index < 3) assert.equal(held.status, 200, JSON.stringify(held.jsonBody));
+    else assert.equal(held.jsonBody.error, 'too_many_holds');
+  }
+});
+
+await check('with two left, one held still leaves one to buy', async () => {
+  const one = await newBuyer('Hold Of Two');
+  const two = await newBuyer('Hold Other Of Two');
+  const listing = (await createListing(req({
+    headers: auth, body: { title: 'Two of these', priceMinor: 8_000, sourcing: 'in_hand', quantityAvailable: 2 },
+  }), ctx)).jsonBody.listing;
+  const a = (await openCheckout(req({ headers: one.headers, body: { listingId: listing.id, quantity: 1 } }), ctx)).jsonBody.order;
+  assert.equal((await holdForPayment(req({ headers: one.headers, params: { id: a.id } }), ctx)).status, 200);
+  const page = (await listingDetail(req({ headers: two.headers, params: { id: listing.id } }), ctx)).jsonBody;
+  assert.equal(page.stockHold, null, 'nothing to say: one is free');
+  const b = (await openCheckout(req({ headers: two.headers, body: { listingId: listing.id, quantity: 2 } }), ctx)).jsonBody.order;
+  const both = await holdForPayment(req({ headers: two.headers, params: { id: b.id } }), ctx);
+  assert.equal(both.status, 409);
+  assert.match(both.jsonBody.message, /Only 1 left right now/);
 });
 
 console.log(`\n${passed} checks passed`);

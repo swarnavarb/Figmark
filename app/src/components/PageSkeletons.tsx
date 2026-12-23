@@ -285,7 +285,7 @@ function ThreadBody() {
  */
 
 /** A line of text inside a sentence that has not arrived: "3 on Figmark". */
-export function SkelInline({ w = 90, h = 10 }: { w?: number; h?: number }) {
+export function SkelInline({ w = 90, h = 10 }: { w?: number | string; h?: number }) {
   return <span className="skel psk-inline" style={{ width: w, height: h }} aria-hidden="true" />;
 }
 
@@ -321,6 +321,46 @@ export function SkelCards({ n = 2, h = 110, mark = true, chips = 2 }: { n?: numb
       ))}
     </div>
   );
+}
+
+/**
+ * My Purchases below its header: a row of boxes on their way, then items
+ * straight from a shop, each a thumb, a status and a note - the sections the
+ * page opens with most often, in the page's own section classes.
+ */
+function PurchasesBody() {
+  // The page's section spacing, written in: its stylesheet loads with the page, after this shows.
+  const section: CSSProperties = { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 'var(--s3)', minWidth: 0 };
+  const heading: CSSProperties = { display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: 'var(--s1) 10px' };
+  return (
+    <div className="stack" style={{ gap: 22, minWidth: 0 }} aria-hidden="true">
+      <section style={section}>
+        <span style={heading}><S w={190} h={20} /><S w={120} h={11} /></span>
+        <div className="lot-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: '30px var(--s3)', paddingTop: 20 }}>
+          {Array.from({ length: 2 }, (_, i) => <S key={i} h={168} r={18} />)}
+        </div>
+      </section>
+      <section style={section}>
+        <span style={heading}><S w={210} h={20} /></span>
+        <div className="stack" style={{ gap: 10 }}>
+          {Array.from({ length: 2 }, (_, i) => (
+            <div key={i} className="card card--pad psk-card">
+              <span className="psk-row">
+                <S w={52} h={52} r={12} />
+                <span className="psk-lines" style={{ flex: 1 }}><S w="58%" h={14} /><S w="40%" h={10} /><S w="74%" h={10} /></span>
+              </span>
+              <S h={8} r={999} />
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/** My Purchases while its lists load, under the header the page already shows. */
+export function SkelPurchases() {
+  return <div role="status" aria-label="Loading your purchases"><PurchasesBody /></div>;
 }
 
 /** Number tiles in a grid, before their numbers are known. */
@@ -380,6 +420,16 @@ export function SkelGrid({ n = 4 }: { n?: number }) {
 
 /* ── The pages ─────────────────────────────────────────────────────────── */
 
+/** The loot of the day, while the items it is picked from are read. */
+export function FeedDailySkeleton() {
+  return (
+    <div className="psk-feed__daily">
+      <S className="psk-feed__flip" w={86} h={118} r={12} />
+      <span className="psk-lines" style={{ flex: 1, maxWidth: 420 }}><S w="62%" h={10} /><S w="78%" h={18} /><S w="54%" h={10} /><S w={112} h={34} r={10} /></span>
+    </div>
+  );
+}
+
 /**
  * The shop's feed below its quest bar: the daily pick, the drops, the zones,
  * the filters and the grid. The route's skeleton and the feed's own wait for
@@ -389,12 +439,7 @@ export function SkelGrid({ n = 4 }: { n?: number }) {
 export function FeedSkeletonParts({ daily = true }: { daily?: boolean }) {
   return (
     <>
-      {daily && (
-      <div className="psk-feed__daily">
-        <S className="psk-feed__flip" w={86} h={118} r={12} />
-        <span className="psk-lines" style={{ flex: 1, maxWidth: 420 }}><S w="62%" h={10} /><S w="78%" h={18} /><S w="54%" h={10} /><S w={112} h={34} r={10} /></span>
-      </div>
-      )}
+      {daily && <FeedDailySkeleton />}
       <S className="psk-feed__stage" h={265} r={22} />
       <span className="psk-row psk-scroll psk-feed__zones">
         {Array.from({ length: 8 }, (_, i) => <span key={i} className="psk-feed__zone"><S w={58} h={58} r={18} /><S w={50} h={9} /></span>)}
@@ -432,11 +477,13 @@ const SHAPES = {
         <span className="psk-row psk-photo__chips"><S w={44} h={22} r={999} /><S w={44} h={22} r={999} /><S w={58} h={22} r={999} /></span>
       </div>
       <span className="psk-lines"><S w="88%" h={24} /><S w="56%" h={24} /></span>
-      <div className="psk-kv">{['Condition', 'Original or copy', 'What kind?', 'Scale', 'Release'].map((label) => <span key={label}><span className="muted">{label}</span><S w={70} /></span>)}</div>
+      {/* Bars, not named rows: which facts a listing has depends on its
+          category and its age, and a row promised here that never comes reads as lost. */}
+      <div className="psk-kv">{[64, 96, 52].map((width) => <span key={width}><S w={width} /><S w={70} /></span>)}</div>
     </main>
   ),
   sell: () => (
-    <main className="page tab-view psk">
+    <main className="page psk">
       <BackTitle title="List an item" />
       <S w="70%" h={11} />
       <Card h={128}><span className="psk-row"><S w={30} h={30} r={8} /><span className="psk-lines" style={{ flex: 1 }}><S w="40%" /><S w="80%" h={9} /></span></span><S w={120} h={30} r={999} /></Card>
@@ -445,7 +492,7 @@ const SHAPES = {
     </main>
   ),
   shop: () => (
-    <main className="page tab-view psk">
+    <main className="page psk">
       <Card><S w={110} h={10} /><div className="psk-tiles2">{Array.from({ length: 4 }, (_, i) => <span key={i} className="psk-tile"><S w={26} h={20} /><S w="60%" h={9} /></span>)}</div><Lines n={2} h={9} /></Card>
       <S h={48} r={12} />
       <div className="psk-tiles3">{Array.from({ length: 3 }, (_, i) => <span key={i} className="psk-tile psk-tile--tall"><S w={26} h={26} /><S w="80%" h={9} /><S w="50%" h={9} /></span>)}</div>
@@ -454,7 +501,7 @@ const SHAPES = {
     </main>
   ),
   lotboard: () => (
-    <main className="page tab-view psk">
+    <main className="page psk">
       <Back text="Track" />
       <span className="psk-row"><S w={80} h={24} /><S w={84} h={22} r={8} /><S w={56} h={22} r={999} /><S w={66} h={22} r={999} /></span>
       <S w={110} h={10} />
@@ -491,7 +538,7 @@ const SHAPES = {
     </main>
   ),
   services: () => (
-    <main className="page tab-view psk">
+    <main className="page psk">
       <Head title="Services" sub={2} />
       <Hero h={170} />
       <Hero h={170} />
@@ -589,7 +636,7 @@ const SHAPES = {
     </main>
   ),
   social: () => (
-    <main className="page tab-view social psk">
+    <main className="page social psk">
       <div className="psk-tiles5">{Array.from({ length: 5 }, (_, i) => <S key={i} h={58} r={14} />)}</div>
       <Card h={110}><span className="psk-row"><S w={40} h={40} r="50%" /><S h={40} r={999} style={{ flex: 1 }} /></span><span className="psk-row psk-row--between"><S w={60} /><S w={40} /><S w={60} /><S w={56} /></span></Card>
       <span className="psk-row psk-scroll"><S w={96} h={34} r={999} /><S w={150} h={34} r={999} /><S w={84} h={34} r={999} /></span>
@@ -627,7 +674,7 @@ const SHAPES = {
     </main>
   ),
   dispute: () => (
-    <main className="page tab-view psk">
+    <main className="page psk">
       <Back />
       <div className="page__head psk-lines">
         <S w={170} h={9} />
@@ -653,7 +700,7 @@ const SHAPES = {
     </main>
   ),
   community: () => (
-    <main className="page tab-view psk">
+    <main className="page psk">
       <BackTitle title="Community Service" />
       <S w="74%" h={11} />
       <S w={150} h={34} r={999} />
@@ -680,10 +727,7 @@ const SHAPES = {
   purchases: () => (
     <main className="page psk">
       <Hero h={150} />
-      <S h={46} r={12} />
-      <S h={60} r={12} />
-      <S w={110} h={18} />
-      <div className="psk-tiles3">{Array.from({ length: 3 }, (_, i) => <span key={i} className="psk-shelf"><S w={62} h={62} r={12} /><S w="80%" h={9} /><S w="50%" h={9} /></span>)}</div>
+      <PurchasesBody />
     </main>
   ),
   cart: () => (

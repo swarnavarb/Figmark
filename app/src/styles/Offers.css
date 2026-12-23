@@ -1,17 +1,7 @@
 /*
- * Shipping tags and offers: the chips on a card, the shipping line and the
+ * Shipping tags and offers: the shipping line and the
  * sideways-scrolling offers row on an item, and the seller's offer editor.
  */
-
-/* ── On a card ─────────────────────────────────────────────────────────── */
-.offr-chip {
-  display: inline-flex; align-items: center; padding: 2px var(--s2); border-radius: var(--r-pill);
-  font-size: var(--t-xs); font-weight: var(--w-semi); white-space: nowrap;
-  background: var(--surface-2); color: var(--text-dim); box-shadow: inset 0 0 0 1px var(--border);
-}
-.offr-chip--free { background: var(--ok-soft); color: var(--ok); box-shadow: inset 0 0 0 1px var(--ok); }
-.offr-chip--wholesale { background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent-line); }
-
 /* ── Shipping, under the price on the item ─────────────────────────────── */
 .offr-ship { display: grid; gap: 2px; font-size: var(--t-sm); }
 .offr-ship__fee { color: var(--text-dim); font-weight: var(--w-semi); }
@@ -49,8 +39,12 @@
 .offr-sum { display: grid; gap: var(--s1); font-size: var(--t-sm); }
 .offr-sum__row { display: flex; justify-content: space-between; gap: var(--s3); }
 .offr-sum__row--off { color: var(--ok); }
+.offr-sum__items { display: grid; gap: 2px; }
+.offr-sum__row--piece { padding-left: var(--s3); color: var(--text-dim); font-size: var(--t-xs); }
+.offr-sum__row--piece span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .offr-sum__row--loyal { color: var(--gold); font-weight: var(--w-semi); }
 .offr-sum__row--total { font-weight: var(--w-bold); border-top: 1px solid var(--border); padding-top: var(--s1); }
+.offr-sum__row--fills { color: var(--accent-text); font-size: var(--t-xs); }
 
 /* ── The seller's editor ───────────────────────────────────────────────── */
 .offr-edit { display: grid; gap: var(--s3); min-width: 0; }

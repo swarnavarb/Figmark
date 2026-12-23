@@ -1,10 +1,10 @@
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { isPersonFollow, reviewSide } from '../../../shared/storefront.js';
 import type { Dispute, QuestState, User } from '../../../shared/models.js';
-import { isCancelledLike, isPlaced, reviewRevealed, scoreFrom } from '../../../shared/orders.js';
+import { countsAsSale, reviewRevealed, scoreFrom } from '../../../shared/orders.js';
 import {
   DETAILED_REVIEW_CHARS, EARLY_BACK_HOURS, autoCollect, claimKey, dayKey, emptyQuestState, questView, streakRepairFor,
-  tidyQuestState, type QuestFacts, type QuestView,
+  tidyQuestState, currentWantTally, wantTallyFrom, type QuestFacts, type QuestView,
 } from '../../../shared/quest.js';
 import { currentBoards } from '../../../shared/boards.js';
 import { getAuthService } from '../auth/index.js';
@@ -25,22 +25,34 @@ import { error, handler, json } from './http.js';
 
 type Repo = Awaited<ReturnType<typeof getRepository>>;
 
+/**
+ * Save the game's changes to a person. The hunt count is kept as it is now in
+ * the database rather than as it was when this request read the person: a hunt
+ * posted meanwhile counted itself there.
+ */
+async function saveQuest(repository: Repo, user: User): Promise<void> {
+  const latest = (await repository.getUserById(user.id))?.quest?.wantTally;
+  if (latest && user.quest) user.quest = { ...user.quest, wantTally: latest };
+  await repository.updateUser(user);
+}
+
 /** Everything the rules count, read from the rows rather than from a tally. */
 export async function factsFor(repository: Repo, user: User): Promise<QuestFacts> {
-  const [allOrders, likes, follows, posts, wants, pledged, reviewsAbout, pageReviews, invitedSellers] = await Promise.all([
+  const [allOrders, likes, follows, posts, wants, reviewsAbout, pageReviews, invitedSellers] = await Promise.all([
     repository.listOrdersForBuyer(user.id),
     repository.listLikesBy(user.id),
     repository.listFollowsBy(user.id),
     repository.listPostsByAuthor(user.id),
-    repository.listWantsBy(user.id),
-    repository.listPledgedListingIds(user.id),
+    // Read only for somebody whose hunts were never counted (see wantTally).
+    user.quest?.wantTally ? Promise.resolve([]) : repository.listWantsBy(user.id),
     repository.listReviewsAbout(user.id),
     repository.listStoreReviews(user.id),
     invitedSellerCount(repository, user),
   ]);
 
-  // Pressing Buy is not an order, and an order called off is not one either.
-  const orders = allOrders.filter((order) => isPlaced(order) && !isCancelledLike(order.status));
+  // Pressing Buy is not an order, and an order called off is not one either -
+  // nor is an "I paid" the seller has not confirmed yet.
+  const orders = allOrders.filter(countsAsSale);
 
   // A pre-order is a fact about the item, so it is read off the listing.
   const listingIds = [...new Set(orders.map((order) => order.listingId))];
@@ -82,8 +94,9 @@ export async function factsFor(repository: Repo, user: User): Promise<QuestFacts
     likes: likes.map((like) => ({ createdAt: like.createdAt })),
     follows: follows.filter((follow) => !isPersonFollow(follow.sellerId)).map((follow) => ({ createdAt: follow.createdAt })),
     posts: posts.map((post) => ({ createdAt: post.createdAt })),
-    wants: wants.map((want) => ({ createdAt: want.createdAt })),
-    pledges: pledged.length,
+    wants: user.quest?.wantTally
+      ? currentWantTally(user.quest.wantTally)
+      : wantTallyFrom(wants.map((want) => want.createdAt)),
     disputesLost: user.buyerTrust?.disputesLost ?? 0,
     penaltyXp: user.standing?.xpPenalty ?? 0,
     collection: (user.collection ?? []).map((item) => ({ addedAt: item.addedAt })),
@@ -147,7 +160,7 @@ async function viewAndCollect(repository: Repo, user: User, given: QuestState = 
   if (collected.length || state.xpCache !== view.xp || state.levelCache !== view.level) {
     user.quest = tidyQuestState({ ...state, xpCache: view.xp, levelCache: view.level, computedAt: new Date(now).toISOString() });
     user.updatedAt = new Date(now).toISOString();
-    await repository.updateUser(user);
+    await saveQuest(repository, user);
   }
   return { view, collected };
 }
@@ -169,7 +182,7 @@ async function signedIn(request: HttpRequest) {
 async function commit(repository: Repo, user: User, before: QuestView, next: QuestState, extra: object = {}, now = Date.now()) {
   user.quest = tidyQuestState(next);
   user.updatedAt = new Date(now).toISOString();
-  await repository.updateUser(user);
+  await saveQuest(repository, user);
   const view = await viewFor(repository, user, user.quest, now);
   return json(200, {
     ...extra,
@@ -329,7 +342,7 @@ async function collector(request: HttpRequest, _context: InvocationContext) {
   const state = user.quest ?? emptyQuestState();
   if (state.xpCache !== view.xp || state.levelCache !== view.level) {
     user.quest = tidyQuestState({ ...state, xpCache: view.xp, levelCache: view.level, computedAt: new Date().toISOString() });
-    await repository.updateUser(user);
+    await saveQuest(repository, user);
   }
 
   const visible = reviews.filter((review) => reviewRevealed(review, false));

@@ -2,7 +2,8 @@ import { takeFeeOnRelease } from './billing.js';
 import { rupees } from '../../shared/payments.js';
 import { inLot } from '../../shared/fulfilment.js';
 import type { Order, StageEvent } from '../../shared/models.js';
-import { autoReleaseDue, awaitingAcceptance, daysFrom, isStopped } from '../../shared/orders.js';
+import { CONFIRM_PROMPT_AFTER_DAYS, autoReleaseDue, awaitingBuyerConfirm, closesAt, daysFrom, daysLeft, isStopped } from '../../shared/orders.js';
+import { autoReleaseDays } from './settings.js';
 import { coarseStage, lotEndIndex, routeOf } from '../../shared/routes.js';
 import type { getRepository } from './data/index.js';
 import { possessive } from '../../shared/notifications.js';
@@ -53,9 +54,7 @@ export interface DeliverOptions {
  * does not move the day a collection card says it arrived.
  */
 export function deliver(order: Order, options: DeliverOptions): boolean {
-  if (isStopped(order.status)) return false;
-  // Backstop for every way in: a booking nobody accepted is not delivered.
-  if (awaitingAcceptance(order)) return false;
+  if (isStopped(order.status) || order.managerClosure) return false;
   const now = options.now ?? new Date().toISOString();
   order.status = 'delivered';
   order.stage = 'delivered';
@@ -64,6 +63,8 @@ export function deliver(order: Order, options: DeliverOptions): boolean {
   // Held money waits for the buyer, or for the window. If nothing opened the
   // window (the item was never ticked dispatched), delivery opens it, so the
   // payment can never sit held forever with nobody left to press anything.
+  // The clock runs from dispatch: the seller saying "delivered" does not move
+  // it - it only asks the buyer to confirm.
   if (order.hold.state === 'held' && !order.hold.autoReleaseAt) {
     order.hold = { ...order.hold, autoReleaseAt: daysFrom(options.releaseDays, new Date(now)) };
   }
@@ -171,23 +172,28 @@ export async function countCompleted(order: Order, repository: Repo): Promise<vo
 }
 
 /**
- * After an order has been marked delivered and saved: count it if there is no
- * money left to wait for, and tell the buyer what to do next.
+ * After an order has been marked delivered and saved: refresh the shop's
+ * numbers and tell the buyer what to do next. It does not close the order.
  */
-export async function afterDelivered(order: Order, repository: Repo, by: string): Promise<Order> {
-  let saved = order;
-  // Only an order with no money in play is finished by arriving. Held money
-  // counts when released; disputed money counts when the dispute settles.
-  if (order.hold.state === 'none' && !order.trustCountedAt) {
-    await countCompleted(order, repository);
-    saved = await repository.updateOrder(order);
-  }
+export async function afterDelivered(
+  order: Order, repository: Repo, by: string,
+  /** Held while the delivery can still be undone: sent once that time has passed, withdrawn if it is undone. */
+  hold?: { notBefore: string; undoId: string },
+  /** A box's press: the box tells the buyer once, about every order in it (setBox). */
+  options: { quiet?: boolean } = {},
+): Promise<Order> {
+  const saved = order;
+  // Marking it delivered is the seller's word, not the buyer's: it does not
+  // close the order. Held money counts when released, disputed money when the
+  // dispute settles, and an order with nothing held when the buyer confirms it
+  // arrived - or when the auto-release window passes without a word (settleDue).
   // The shop's on-time and repeat numbers move with every arrival.
   await refreshSellerStats(repository, order.sellerId).catch(() => null);
   // A delivered order stamps the buyer's loyalty cards with this shop.
   await import('./loyalty.js').then(({ syncLoyalty }) => syncLoyalty(repository, order.buyerId, order.sellerId)).catch(() => null);
   // The buyer's hobby leaderboards move with every arrival, not an hour later.
   await import('./functions/board-routes.js').then(({ refreshScores }) => refreshScores(repository, order.buyerId)).catch(() => null);
+  if (options.quiet) return saved;
   const held = order.hold.state === 'held';
   const named = await orderNames(repository, order);
   await notify(
@@ -197,11 +203,11 @@ export async function afterDelivered(order: Order, repository: Repo, by: string)
       kind: 'order_delivered',
       title: `Your order from ${named.shop} was delivered`,
       body: held
-        ? `${order.itemName}. Tap "Yes, it arrived" once it is in your hands to release the payment, or open a dispute if something is wrong. Confirming promptly and leaving a review raises your trust and reputation.`
-        : `${order.itemName}. Tap "I received it" once it is in your hands, then leave a review - it raises your trust and reputation.`,
+        ? `${order.itemName}. Tap "Yes, it arrived" once it is in your hands to release the payment, or open a dispute if something is wrong. Confirming counts as a completed order on your record.`
+        : `${order.itemName}. Tap "I received it" once it is in your hands - it counts as a completed order on your record - then rate the shop.`,
       link: `/order/${encodeURIComponent(order.id)}`,
     },
-    { except: by },
+    { except: by, ...(hold ?? {}) },
   );
   return saved;
 }
@@ -219,6 +225,7 @@ export async function releaseHeld(order: Order, reason: string, by: string, repo
   const wasHeld = order.hold.state === 'held';
   if (wasHeld) order.hold = { ...order.hold, state: 'released', releasedAt: now };
   const newlyDelivered = order.status !== 'delivered' && deliver(order, { by, now, releaseDays: 0 });
+  order.completedAt = order.completedAt ?? now;
   order.updatedAt = now;
   appendEvent(order, { note: reason, by, now });
   await countCompleted(order, repository);
@@ -256,7 +263,7 @@ export async function releaseHeld(order: Order, reason: string, by: string, repo
  * "released unless the buyer disputed" is the rule without saying it twice.
  */
 export async function settleDue(order: Order, repository: Repo): Promise<Order> {
-  if (!autoReleaseDue(order)) return order;
+  if (!autoReleaseDue(order)) return closeIfQuiet(order, repository);
   // Worded without a number: the window this order was given may have been
   // set before an operator changed the setting.
   return releaseHeld(
@@ -265,6 +272,71 @@ export async function settleDue(order: Order, repository: Repo): Promise<Order> 
     'system',
     repository,
   );
+}
+
+/**
+ * Closes a delivered order with nothing held once the buyer has had the
+ * auto-release window to say otherwise and said nothing: the seller marked it
+ * delivered, and silence that long is as good as "I received it". Until then
+ * the seller's own Delivered does not finish it.
+ */
+async function closeIfQuiet(order: Order, repository: Repo): Promise<Order> {
+  if ((order.status !== 'shipped' && order.status !== 'delivered') || !awaitingBuyerConfirm(order)) return order;
+  // Counted from dispatch, whether or not the seller also said it was delivered.
+  const sentAt = order.checkpoints?.dispatched ?? order.checkpoints?.delivered ?? order.completedAt;
+  if (!sentAt) return order;
+  const days = (await autoReleaseDays(repository)) + (order.closeExtraDays ?? 0);
+  if (Date.parse(sentAt) + days * 86_400_000 > Date.now()) return order;
+  const now = new Date().toISOString();
+  const newlyDelivered = order.status !== 'delivered' && deliver(order, { by: 'system', now, releaseDays: 0 });
+  appendEvent(order, { note: `Closed automatically: the buyer reported no problem within ${days} days of dispatch.`, by: 'system', now });
+  order.completedAt = order.completedAt ?? now;
+  order.updatedAt = now;
+  await countCompleted(order, repository);
+  let saved = await repository.updateOrder(order);
+  if (newlyDelivered && inLot(saved)) {
+    await syncLotDelivery(saved, repository);
+    saved = (await repository.getOrder(saved.id)) ?? saved;
+  }
+  return saved;
+}
+
+/** How long after one closing reminder the next may go: a day, give or take a run of the clock. */
+const REMIND_EVERY_MS = 20 * 3_600_000;
+
+/**
+ * The buyer's daily word that an order closes on its own soon: "closes in N
+ * days - tell us if it arrived". One row per order in their bell, the latest
+ * count on top, until they confirm, say it has not come, or it closes.
+ * Returns how many were sent.
+ */
+export async function sendClosingReminders(repository: Repo, now = Date.now()): Promise<number> {
+  const days = await autoReleaseDays(repository);
+  let sent = 0;
+  for (const waiting of await repository.listOrdersAwaitingBuyerWord()) {
+    const order = await settleDue(waiting, repository);
+    const closes = closesAt(order, days);
+    if (!closes || Date.parse(closes) <= now) continue;
+    // Asked from the third day after dispatch; before that it may simply still be on its way.
+    const sentAt = order.checkpoints?.dispatched ?? order.checkpoints?.delivered;
+    if (sentAt && now - Date.parse(sentAt) < CONFIRM_PROMPT_AFTER_DAYS * 86_400_000) continue;
+    if (order.closeRemindedAt && now - Date.parse(order.closeRemindedAt) < REMIND_EVERY_MS) continue;
+    const left = Math.max(1, daysLeft(closes, now));
+    const named = await orderNames(repository, order);
+    const held = order.hold.state === 'held';
+    const title = `Your order from ${named.shop} closes in ${left} ${left === 1 ? 'day' : 'days'}`;
+    await notify(repository, [order.buyerId], {
+      kind: 'order_closing',
+      title,
+      body: `${order.itemName}. Did it arrive? Tap "${held ? 'Yes, it arrived' : 'I received it'}", or "Not received yet" if it has not - `
+        + `${held ? 'otherwise the payment goes to the seller' : 'otherwise it closes as received'}. Something wrong? Raise a dispute.`,
+      link: `/order/${encodeURIComponent(order.id)}`,
+      group: { key: `closing:${order.id}`, actor: named.shop, title: () => title },
+    });
+    await repository.updateOrder({ ...order, closeRemindedAt: new Date(now).toISOString() });
+    sent += 1;
+  }
+  return sent;
 }
 
 /** Settles every order in a list whose window has run out, keeping the order of the list. */

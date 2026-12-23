@@ -1,5 +1,5 @@
 /* Moved from styles.css: rules only this chunk's code can match. */
-.blot__front::before { content: ''; position: absolute; top: 0; left: 50%; width: 30px; height: 14px; transform: translateX(-50%); background: var(--tape); }
+.blot__front::before { content: ''; position: absolute; top: 0; left: 50%; width: 30px; height: 18px; transform: translateX(-50%); background: linear-gradient(90deg, rgba(255, 255, 255, 0.25), transparent 40%), var(--tape); clip-path: polygon(0 0, 100% 0, 100% 80%, 82% 100%, 66% 84%, 48% 100%, 30% 86%, 14% 100%, 0 84%); }
 .inside__body { display: grid; gap: 3px; min-width: 0; }
 
 /*
@@ -9,37 +9,167 @@
  */
 /* The lot from inside: the box open, its name on the front. */
 .blot { display: grid; gap: 18px; }
-.blot__hero { position: relative; padding-top: 18px; --card: #F4E6C8; --card-ink: #362A1A; --card-dim: #7D6A50; --tape: rgba(234, 200, 115, 0.85); }
+.blot__hero {
+  position: relative; padding-top: 58px;
+  --lid: var(--violet); --card: #F4E6C8; --card-ink: #362A1A; --card-dim: #7D6A50; --tape: rgba(234, 200, 115, 0.9);
+}
+.blot__hero.lotbox--violet { --lid: var(--violet); }
+.blot__hero.lotbox--coral { --lid: var(--coral); }
+.blot__hero.lotbox--aqua { --lid: var(--aqua); }
+.blot__hero.lotbox--blue { --lid: var(--blue); }
+.blot__hero.lotbox--pink { --lid: var(--pink); }
+.blot__hero.lotbox--lime { --lid: var(--lime); }
+/* The box, opened: its lid hinged at the back-left corner and tipped up,
+   in the same hue, gradient and tape as the box on the purchases list,
+   with the dark inside of the carton showing in the gap beneath it. */
 .blot__lid {
-  position: absolute; z-index: 1; top: 0; left: 0; right: 0; height: 26px;
-  border-radius: 8px 8px 3px 3px; background: var(--lid, var(--violet));
-  box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.18), 0 3px 6px rgba(0, 0, 0, 0.28);
-  transform-origin: 0% 100%; transform: rotate(-4deg) translateY(-6px);
+  position: absolute; z-index: 2; top: 30px; left: -5px; right: -5px; height: 28px;
+  border-radius: 6px 6px 3px 3px;
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.14), transparent 8%, transparent 92%, rgba(0, 0, 0, 0.14)),
+    linear-gradient(180deg, color-mix(in srgb, var(--lid) 82%, #fff) 0%, var(--lid) 50%, color-mix(in srgb, var(--lid) 86%, #000) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 -3px 0 rgba(0, 0, 0, 0.2), 0 8px 12px -4px rgba(0, 0, 0, 0.45);
+  transform-origin: 1% 100%; transform: rotate(-4deg);
+  animation: blot-lid 760ms cubic-bezier(0.34, 1.45, 0.64, 1) 120ms both;
+}
+/* The lid's top face, caught in the light. */
+.blot__lid-top {
+  position: absolute; top: -4px; left: 3px; right: 3px; height: 5px; border-radius: 4px 4px 0 0;
+  background: color-mix(in srgb, var(--lid) 62%, #fff);
+}
+/* Tape slit down the middle when it was opened: one torn half stays on the lid. */
+.blot__lid-tape {
+  position: absolute; top: -4px; bottom: 0; left: 50%; width: 30px; transform: translateX(-50%);
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.25), transparent 40%), var(--tape);
+  box-shadow: inset 0 0 0 1px rgba(120, 90, 30, 0.15);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 85% 88%, 70% 100%, 52% 86%, 36% 100%, 18% 88%, 0 100%);
+}
+/* The wedge of dark carton seen under the raised lid. */
+.blot__gap {
+  position: absolute; z-index: 1; top: 30px; left: 0; right: 0; height: 28px;
+  clip-path: polygon(0 100%, 100% 0, 100% 100%);
+  background: linear-gradient(180deg, #2E2010, #5E4424 60%, #8A6A3E);
+  animation: blot-gap 760ms ease-out 120ms both;
 }
 .blot__front {
-  position: relative; display: grid; gap: 10px; justify-items: start;
-  padding: 22px 18px 18px; border-radius: 3px 3px 14px 14px;
+  position: relative; z-index: 1; display: grid; gap: 10px; justify-items: start;
+  padding: 22px 18px 18px; border-radius: 2px 2px 14px 14px;
   background:
-    linear-gradient(180deg, rgba(0, 0, 0, 0.08), transparent 16px),
-    linear-gradient(90deg, rgba(90, 60, 20, 0.12), transparent 12px, transparent calc(100% - 12px), rgba(90, 60, 20, 0.12)),
+    linear-gradient(180deg, rgba(0, 0, 0, 0.12), transparent 18px),
+    linear-gradient(90deg, rgba(90, 60, 20, 0.14), transparent 14px, transparent calc(100% - 14px), rgba(90, 60, 20, 0.14)),
+    repeating-linear-gradient(90deg, rgba(120, 90, 40, 0.035) 0 2px, transparent 2px 5px),
+    radial-gradient(120% 90% at 30% 20%, rgba(255, 255, 255, 0.22), transparent 60%),
     var(--card);
-  color: var(--card-ink); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+  color: var(--card-ink);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.5), inset 0 -2px 0 rgba(90, 60, 20, 0.12),
+    0 1px 2px rgba(0, 0, 0, 0.3), 0 14px 30px rgba(0, 0, 0, 0.45);
 }
+@keyframes blot-lid { from { transform: rotate(0deg); } 60% { transform: rotate(-6deg); } to { transform: rotate(-4deg); } }
+@keyframes blot-gap { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .blot__lid, .blot__gap { animation: none; } }
 .blot__front .ptrack { width: 100%; color: var(--card-ink); margin-top: var(--s1); }
 .blot__name { margin: 0; font-size: var(--t-xl, 24px); line-height: 1.15; letter-spacing: -0.02em; }
 .blot__ids { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s3); font-size: var(--t-xs); color: var(--card-dim); }
 .blot__ids .lotname__no { opacity: 1; }
 .blot__hint { margin: 0; font-size: var(--t-sm); color: var(--card-dim); }
+.blot__phase { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); width: 100%; }
+.blot__mine { font-size: var(--t-sm); color: var(--card-dim); white-space: nowrap; }
 .blot__facts { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
 .blot__front .lotphase { background: rgba(124, 58, 237, 0.12); color: #5B21B6; border-color: rgba(124, 58, 237, 0.35); }
-.blot__front .lotphase--filling { background: rgba(217, 119, 6, 0.14); color: #8A4B05; border-color: rgba(217, 119, 6, 0.35); }
+.blot__front .lotphase--filling, .blot__front .lotphase--reopened { background: rgba(217, 119, 6, 0.14); color: #8A4B05; border-color: rgba(217, 119, 6, 0.35); }
 .blot__front .lotphase--in_transit { background: rgba(37, 99, 235, 0.12); color: #1E4FB8; border-color: rgba(37, 99, 235, 0.35); }
 .blot__front .lotphase--received { background: rgba(5, 150, 105, 0.13); color: #05684A; border-color: rgba(5, 150, 105, 0.35); }
 .blot__h { margin: 0; font-size: var(--t-lg); }
-.blot__now { margin: 0; font-size: var(--t-sm); color: var(--text-dim); }
 .inside__main { display: grid; grid-template-columns: 56px 1fr; gap: var(--s3); align-items: center; }
 .inside__status { font-size: var(--t-xs); color: var(--text-dim); }
 .inside__step { font-size: var(--t-xs); color: var(--text-faint); }
 .inside__acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .inside__link { margin-left: auto; font-size: var(--t-xs); color: var(--accent-text); text-decoration: none; }
 .inside__track { border-top: 1px dashed var(--border); padding-top: 10px; }
+
+/* The lot's route: a bold line from the shop to the buyer's door, with
+   only a hint of the water it crosses behind it. */
+.lroute {
+  --gold: #F5A524;
+  position: relative; display: grid; overflow: hidden;
+  border-radius: 18px; border: 1px solid var(--border);
+  background: radial-gradient(120% 80% at 50% 0%, rgba(255, 255, 255, 0.04), transparent 70%), var(--surface);
+}
+.lroute--ended .lroute__scene { filter: grayscale(1); opacity: 0.7; }
+.lroute__scene { position: relative; aspect-ratio: 360 / 100; user-select: none; -webkit-user-select: none; }
+.lroute__art { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: visible; }
+.lroute__road { fill: none; stroke: rgba(255, 255, 255, 0.22); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 0.1 7; }
+.lroute__road--done {
+  stroke: var(--gold); stroke-width: 4; stroke-dasharray: none;
+  filter: drop-shadow(0 0 4px rgba(245, 165, 36, 0.45));
+  transition: clip-path 900ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lroute__stop {
+  position: absolute; z-index: 1; transform: translate(-50%, -50%); display: grid; justify-items: center;
+  padding: 0; border: 0; background: none; cursor: pointer; color: inherit; font: inherit;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+}
+.lroute__pin {
+  display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%;
+  background: var(--surface-2); border: 2px solid var(--border); font-size: var(--t-md);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); transition: transform 160ms ease-out;
+}
+.lroute__label {
+  position: absolute; top: 40px; white-space: nowrap; max-width: 80px; overflow: hidden; text-overflow: ellipsis;
+  font-size: var(--t-2xs); font-weight: 600; color: var(--text-dim);
+}
+.lroute__stop.is-done .lroute__pin { border-color: var(--gold); background: color-mix(in srgb, var(--gold) 14%, var(--surface-2)); }
+.lroute__stop.is-now .lroute__pin { border-color: var(--gold); animation: lroute-ping 2.2s ease-out infinite; }
+.lroute__stop.is-now .lroute__label { color: var(--text); font-weight: 800; }
+.lroute__stop.is-next .lroute__pin { opacity: 0.55; filter: grayscale(0.6); }
+.lroute__stop.is-next .lroute__label { color: var(--text-faint); }
+.lroute__stop:active .lroute__pin, .lroute__stop.is-open .lroute__pin { transform: scale(1.12); }
+@media (hover: hover) { .lroute__stop:hover .lroute__pin { transform: scale(1.08); } }
+.lroute__stop:focus-visible .lroute__pin { outline: 2px solid var(--violet-text); outline-offset: 2px; }
+
+.lroute__rider {
+  position: absolute; z-index: 2; transform: translate(-50%, -100%) translateY(-14px);
+  padding: 0; border: 0; background: none; cursor: pointer; font-size: var(--t-lg); line-height: 1;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+  transition: left 900ms cubic-bezier(0.22, 1, 0.36, 1), top 900ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.lroute__rider.is-flying { transform: translate(-50%, -50%); }
+.lroute__rider.is-afloat { transform: translate(-50%, -72%); }
+.lroute__craft { display: block; width: 38px; height: auto; overflow: visible; }
+.lroute__rider-face { display: block; animation: lroute-bob 2.4s ease-in-out infinite; filter: drop-shadow(0 4px 4px rgba(0, 0, 0, 0.45)); }
+.lroute__rider.is-waiting .lroute__rider-face { animation-duration: 4s; }
+.lroute__rider.is-hop .lroute__rider-face { animation: lroute-hop 520ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+.lroute__zz { position: absolute; top: -10px; right: -12px; font-size: var(--t-2xs); font-weight: 800; color: #E9E4FF; animation: lroute-zz 2.6s ease-in-out infinite; }
+.lroute__zz i { font-size: var(--t-2xs); font-style: normal; }
+
+.lroute__foot { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: 10px 14px 12px; border-top: 1px solid var(--border); }
+.lroute__now { margin: 0; font-weight: 700; font-size: var(--t-sm); }
+.lroute__count { flex: none; font-size: var(--t-xs); font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(245, 165, 36, 0.16); color: #F5B83D; }
+.lroute__bubble {
+  display: grid; gap: 6px; margin: 0 12px 12px; padding: 10px 12px; border-radius: 12px;
+  background: var(--surface-2); border: 1px solid var(--border);
+  font-size: var(--t-sm); animation: lroute-pop 180ms ease-out;
+}
+.lroute__bubble ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 3px; color: var(--text-dim); }
+.lroute__bubble li.is-done { color: var(--text-faint); }
+.lroute__bubble li.is-now { color: var(--text); font-weight: 700; }
+.lroute__bubble .faint { font-size: var(--t-xs); }
+
+@keyframes lroute-ping { 0% { box-shadow: 0 0 0 0 rgba(245, 165, 36, 0.55), 0 2px 8px rgba(0, 0, 0, 0.35); } 100% { box-shadow: 0 0 0 10px rgba(245, 165, 36, 0), 0 2px 8px rgba(0, 0, 0, 0.35); } }
+@keyframes lroute-bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -3px; } }
+@keyframes lroute-hop { 0% { transform: translateY(0) rotate(0); } 40% { transform: translateY(-18px) rotate(-12deg); } 100% { transform: translateY(0) rotate(0); } }
+@keyframes lroute-zz { 0% { opacity: 0; transform: translate(0, 4px); } 40% { opacity: 1; } 100% { opacity: 0; transform: translate(6px, -8px); } }
+@keyframes lroute-pop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .lroute__rider-face, .lroute__zz, .lroute__stop.is-now .lroute__pin { animation: none; }
+  .lroute__rider, .lroute__road--done { transition: none; }
+}
+
+/* Each order's reference, under its name: tap to copy. */
+.inside__ref {
+  justify-self: start; display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none;
+  font: inherit; font-size: var(--t-xs); color: var(--text-dim); cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.inside__ref .lotname__no { opacity: 1; color: var(--text); letter-spacing: 0.04em; }
+.inside__copied { color: var(--violet-text); font-size: var(--t-2xs); }

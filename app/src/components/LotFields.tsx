@@ -1,6 +1,8 @@
+import { HAS_KEYBOARD } from '../keyboard';
+import { LOT_NAME_MAX } from '@shared/routes';
 import type { ReactNode } from 'react';
 import type { Lot } from '@shared/models';
-import { COUNTRIES } from '@shared/countries';
+import { COUNTRY_CHOICES } from '@shared/countries';
 import type { LotDetails } from '../api';
 import { Modal as SharedModal } from './ui';
 import { Select } from './Select';
@@ -35,8 +37,12 @@ export function LotDetailFields({ value, onChange, compact = false }: {
       <label className="field">
         <span>Lot name *</span>
         <input value={value.name} onChange={(e) => set('name', e.target.value)}
-          placeholder="Guangzhou run — October" required autoFocus />
-        <span className="field__hint">The only thing you must fill in. Buyers never see it.</span>
+          placeholder="GZ Oct run" required autoFocus={HAS_KEYBOARD} aria-invalid={value.name.length > LOT_NAME_MAX ? true : undefined} />
+        <span className="field__hint">
+          {value.name.length > LOT_NAME_MAX
+            ? <b>{value.name.length - LOT_NAME_MAX} characters too long - up to {LOT_NAME_MAX}.</b>
+            : <>Up to {LOT_NAME_MAX} characters ({value.name.length} so far). Buyers never see it.</>}
+        </span>
       </label>
 
       <label className="field">
@@ -53,7 +59,7 @@ export function LotDetailFields({ value, onChange, compact = false }: {
           <Select value={value.originCountry ?? ''} required
             onChange={(e) => set('originCountry', e.target.value)}>
             <option value="" disabled>Country</option>
-            {COUNTRIES.map((country) => <option key={country} value={country}>{country}</option>)}
+            {COUNTRY_CHOICES.map((country) => <option key={country} value={country}>{country}</option>)}
           </Select>
         </label>
         <label className="field" style={{ flex: 1 }}>
@@ -61,7 +67,7 @@ export function LotDetailFields({ value, onChange, compact = false }: {
           <Select value={value.destinationCountry ?? ''} required
             onChange={(e) => set('destinationCountry', e.target.value)}>
             <option value="" disabled>Country</option>
-            {COUNTRIES.map((country) => <option key={country} value={country}>{country}</option>)}
+            {COUNTRY_CHOICES.map((country) => <option key={country} value={country}>{country}</option>)}
           </Select>
         </label>
       </div>

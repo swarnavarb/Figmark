@@ -1,146 +1,32 @@
 import { formatCount } from '../format';
 import {
-  createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode,
+  useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode,
 } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  RARITY_LABELS, STICKER_TIER_NAMES, titleFor, type QuestView, type RarityTier, type StickerView,
+  RARITY_LABELS, STICKER_TIER_NAMES, titleFor, type RarityTier, type StickerView,
 } from '@shared/quest';
-import { ApiRequestError, api, type QuestResult } from '../api';
+import { api } from '../api';
 import { useSession } from '../session';
-import { useToast } from './Feedback';
 import { Confetti } from './Confetti';
 import { Modal } from './ui';
-import { useShareSheet, type ShareSpec } from './ShareKit';
+import type { Celebration } from './QuestContext';
+
+import { useQuest } from './QuestContext';
+
+export { useQuest };
+import { ShareSheet, useShareSheet, type ShareSpec } from './ShareKit';
 import { reducedMotion } from '../motion';
+import { springKeyframes, Velocity } from '../spring';
 
 /*
  * The collector game's shared pieces.
  *
  * Everything the gamified Buy tab, the Quests page and the collector profile
  * draw with lives here, so an honour or a level ring looks the same on
- * every screen - and so the one piece of global state the game has (your own
- * quest view, and the celebration when it moves) is held in one place.
+ * every screen. Your own quest view, which every page holds, is in
+ * QuestContext, so a page that only needs that does not fetch all of this.
  */
-
-/* ── Your own quest state ──────────────────────────────────────────────── */
-
-interface Celebration {
-  run: number;
-  levelBefore: number;
-  levelAfter: number;
-  gained: number;
-  title: string;
-}
-
-interface QuestContextValue {
-  view: QuestView | null;
-  refresh: () => Promise<void>;
-  /** Runs a game write and celebrates whatever it earned. Null back when it failed. */
-  act: (write: () => Promise<QuestResult>, title?: string) => Promise<QuestResult | null>;
-}
-
-const QuestContext = createContext<QuestContextValue>({
-  view: null,
-  refresh: async () => {},
-  act: async () => null,
-});
-
-export function useQuest() {
-  return useContext(QuestContext);
-}
-
-const LEVEL_KEY = 'figmark.level';
-
-/**
- * Holds the signed-in person's quest view and throws the parties.
- *
- * A level can go up from somewhere that is not a game screen - an order
- * placed, a review written - so the last level seen is remembered and a jump
- * is celebrated the next time the view is read, wherever that happens.
- */
-export function QuestProvider({ children }: { children: ReactNode }) {
-  const { user } = useSession();
-  const toast = useToast();
-  const [view, setView] = useState<QuestView | null>(null);
-  const [party, setParty] = useState<Celebration | null>(null);
-
-  const noticeLevel = useCallback((next: QuestView) => {
-    let seen = 0;
-    try {
-      seen = Number(window.localStorage.getItem(LEVEL_KEY) ?? 0);
-      window.localStorage.setItem(LEVEL_KEY, String(next.level));
-    } catch {
-      return;
-    }
-    if (seen > 0 && next.level > seen) {
-      setParty((current) => ({
-        run: (current?.run ?? 0) + 1,
-        levelBefore: seen,
-        levelAfter: next.level,
-        gained: 0,
-        title: 'Level up',
-      }));
-    }
-  }, []);
-
-  const refresh = useCallback(async () => {
-    if (!user) return;
-    try {
-      const { view: next, autoCollected } = await api.quest();
-      setView(next);
-      noticeLevel(next);
-      // Quests finished in a day, week or month that ended before they were tapped.
-      if (autoCollected?.length) {
-        const xp = autoCollected.reduce((sum, task) => sum + task.xp, 0);
-        toast(autoCollected.length === 1
-          ? `Collected "${autoCollected[0]!.title}" for you: +${xp} XP`
-          : `Collected ${autoCollected.length} finished quests for you: +${xp} XP`, 'ok');
-      }
-    } catch {
-      // The game is a layer over the market: if it cannot load, the market still works.
-    }
-  }, [user, noticeLevel, toast]);
-
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
-
-  const act = useCallback<QuestContextValue['act']>(async (write, title) => {
-    try {
-      const result = await write();
-      setView(result.view);
-      try {
-        window.localStorage.setItem(LEVEL_KEY, String(result.view.level));
-      } catch {
-        // See above.
-      }
-      if (result.levelAfter > result.levelBefore) {
-        setParty((current) => ({
-          run: (current?.run ?? 0) + 1,
-          levelBefore: result.levelBefore,
-          levelAfter: result.levelAfter,
-          gained: result.gained,
-          title: 'Level up',
-        }));
-      } else if (result.gained > 0) {
-        toast(`+${result.gained} XP`, 'ok');
-      }
-      return result;
-    } catch (err) {
-      toast(err instanceof ApiRequestError ? err.message : 'That did not go through.', 'error');
-      return null;
-    }
-  }, [toast]);
-
-  const value = useMemo(() => ({ view, refresh, act }), [view, refresh, act]);
-  return (
-    <QuestContext.Provider value={value}>
-      {children}
-      {party && <CelebrationModal party={party} onClose={() => setParty(null)} />}
-    </QuestContext.Provider>
-  );
-}
 
 /** What a celebration looks like as a picture to share: the level reached. */
 function celebrationSpec(party: Celebration): ShareSpec | null {
@@ -160,7 +46,7 @@ function celebrationSpec(party: Celebration): ShareSpec | null {
   return null;
 }
 
-function CelebrationModal({ party, onClose }: { party: Celebration; onClose: () => void }) {
+export function CelebrationModal({ party, onClose }: { party: Celebration; onClose: () => void }) {
   const { open, sheet } = useShareSheet();
   const spec = celebrationSpec(party);
   const levelled = party.levelAfter > party.levelBefore;
@@ -218,7 +104,7 @@ export function LevelRing({ level, progress, size = 40 }: { level: number; progr
 export function XpBar({ progress, tone = 'violet' }: { progress: number; tone?: 'violet' | 'gold' }) {
   return (
     <span className={`qxp qxp--${tone}`} aria-hidden="true">
-      <span style={{ width: `${Math.round(Math.min(1, Math.max(0, progress)) * 100)}%` }} />
+      <span style={{ '--p': `${Math.round(Math.min(1, Math.max(0, progress)) * 100)}%` } as CSSProperties} />
     </span>
   );
 }
@@ -350,7 +236,7 @@ export function Sticker({ sticker, onOpen }: { sticker: StickerView; onOpen?: ()
   );
   const className = `qsticker${sticker.earned ? '' : ' is-locked'}`;
   return onOpen ? (
-    <button type="button" className={`${className} qsticker--tap`} onClick={onOpen} aria-label={`${sticker.name}: ${STICKER_TIER_NAMES[sticker.tier]}`}>
+    <button type="button" className={`${className} qsticker--tap`} onClick={onOpen} aria-label={`${sticker.name}: ${!sticker.earned ? 'Locked' : sticker.tiers.length > 1 ? STICKER_TIER_NAMES[sticker.tier] : 'Earned'}`}>
       {body}
     </button>
   ) : (
@@ -373,6 +259,7 @@ export function Spin({ spinKey, children, back }: {
   const node = useRef<HTMLDivElement>(null);
   const angle = useRef(0);
   const drag = useRef<{ x: number; from: number; moved: boolean } | null>(null);
+  const speed = useRef(new Velocity());
   const still = reducedMotion();
 
   const turnTo = useCallback((to: number, from: number, ms: number) => {
@@ -401,6 +288,7 @@ export function Spin({ spinKey, children, back }: {
     const live = matrix ? (Math.atan2(-matrix.m13, matrix.m11) * 180) / Math.PI : angle.current;
     el.getAnimations().forEach((animation) => animation.cancel());
     drag.current = { x: event.clientX, from: live, moved: false };
+    speed.current.reset(live, event.timeStamp);
     el.style.transform = `rotateY(${live}deg)`;
     event.currentTarget.setPointerCapture(event.pointerId);
   }
@@ -412,10 +300,11 @@ export function Spin({ spinKey, children, back }: {
     const dx = event.clientX - held.x;
     if (Math.abs(dx) > 4) held.moved = true;
     angle.current = held.from + dx * 0.9;
+    speed.current.track(angle.current, event.timeStamp);
     el.style.transform = `rotateY(${angle.current}deg)`;
   }
 
-  function up() {
+  function up(event: React.PointerEvent<HTMLDivElement>) {
     const held = drag.current;
     drag.current = null;
     if (!held) return;
@@ -424,10 +313,22 @@ export function Spin({ spinKey, children, back }: {
       turnTo(Math.round(at / 360) * 360 + 360, at, 1000);
       return;
     }
-    // Carry on the way it was flicked, one more full turn, landing face up.
-    const way = at >= held.from ? 1 : -1;
-    const rest = way > 0 ? (Math.floor(at / 360) + 2) * 360 : (Math.ceil(at / 360) - 2) * 360;
-    turnTo(rest, at, 1100);
+    // Coast as far as the flick would carry it, then settle on the nearest
+    // face up: a light flick only rocks it, a firm one turns it once, a very
+    // hard one twice. A spring takes the speed it was let go at, so it never
+    // stops dead and starts again.
+    const perSecond = Math.max(-4500, Math.min(4500, speed.current.at(event.timeStamp) * 1000));
+    const rest = Math.round((at + perSecond * 0.15) / 360) * 360;
+    const el = node.current;
+    if (!el || still) {
+      turnTo(rest, at, 1100);
+      return;
+    }
+    el.getAnimations().forEach((animation) => animation.cancel());
+    angle.current = rest;
+    el.style.transform = `rotateY(${rest}deg)`;
+    const { keyframes, ms } = springKeyframes(at, rest, perSecond, (deg) => `rotateY(${deg}deg)`, { duration: 0.7, bounce: 0.15 });
+    el.animate(keyframes, { duration: ms, easing: 'linear' });
   }
 
   return (
@@ -441,14 +342,42 @@ export function Spin({ spinKey, children, back }: {
   );
 }
 
+/** Whose page an honour is on, so sharing it links there. */
+export interface HonourPage {
+  handle: string;
+  name: string;
+}
+
+/** An earned honour as a picture to share, linking to the page it is on. */
+function honourShareSpec(sticker: StickerView, page: HonourPage, mine: boolean): ShareSpec {
+  const tier = sticker.tiers.length > 1 ? STICKER_TIER_NAMES[sticker.tier] : null;
+  const what = tier ? `${tier} in ${sticker.name}` : `the ${sticker.name} honour`;
+  const headline = mine ? `I earned ${what}` : `${page.name} earned ${what}`;
+  return {
+    kind: 'badge',
+    moment: { headline, title: sticker.name, detail: tier ?? sticker.meaning, emblem: '🏅' },
+    link: { to: 'page', handle: page.handle },
+    caption: `🏅 ${headline} on Figmark!`,
+    target: sticker.id,
+    postPicture: true,
+  };
+}
+
 /** What an honour means, how to earn it, and how far along its tiers somebody is. */
-export function StickerSheet({ sticker, whose, onClose }: {
+export function StickerSheet({ sticker, whose, onClose, page = null }: {
   sticker: StickerView;
   whose: 'mine' | 'theirs';
   onClose: () => void;
+  /** Whose page; your own is known without it. Earned honours can be shared from here. */
+  page?: HonourPage | null;
 }) {
+  const { user } = useSession();
+  const [sharing, setSharing] = useState(false);
+  const where = page ?? (whose === 'mine' && user?.username ? { handle: user.username, name: user.displayName } : null);
+  const share = sticker.earned && where ? () => setSharing(true) : undefined;
+  if (sharing && where) return <ShareSheet spec={honourShareSpec(sticker, where, whose === 'mine')} onClose={onClose} />;
   return (
-    <Modal title={sticker.name} onClose={onClose}>
+    <Modal title={sticker.name} onClose={onClose} onShare={share}>
       <div className="qsheet">
         <Spin spinKey={sticker.id}>
           <span className={`qsticker__hex qsticker__hex--big qhue--${sticker.hue} qtier--${sticker.tier}`}>
@@ -494,14 +423,15 @@ export function StickerSheet({ sticker, whose, onClose }: {
  * Every honour, in one sheet, opened from a profile's showcase. Earned ones
  * first, highest tier first; tap one to read what it means.
  */
-export function ShowcaseModal({ stickers, whose, onClose }: {
+export function ShowcaseModal({ stickers, whose, onClose, page = null }: {
   stickers: StickerView[];
   whose: 'mine' | 'theirs';
   onClose: () => void;
+  page?: HonourPage | null;
 }) {
   const [opened, setOpened] = useState<StickerView | null>(null);
   const sorted = [...stickers].sort((a, b) => b.tier - a.tier);
-  if (opened) return <StickerSheet sticker={opened} whose={whose} onClose={() => setOpened(null)} />;
+  if (opened) return <StickerSheet sticker={opened} whose={whose} page={page} onClose={() => setOpened(null)} />;
   return (
     <Modal title={`Honours · ${stickers.filter((sticker) => sticker.earned).length}/${stickers.length}`} onClose={onClose}>
       <div className="stack qsheet__scroll">

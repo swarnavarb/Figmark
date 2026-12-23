@@ -1,22 +1,25 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { ReviewWords, reviewWordsOk } from './ReviewWords';
 import { Link } from 'react-router-dom';
 import { REVIEW_PHOTO_MAX } from '@shared/models';
 import type { StickerView } from '@shared/quest';
 import type { MergedRating, StoreLevel } from '@shared/storefront';
 import {
-  ApiRequestError, api,
+  ApiRequestError, FOLLOW_EVENT, api,
   type Credit, type FollowRow, type PageReviews, type PageSide, type PublicProfile, type ReviewsAbout,
 } from '../api';
 import { formatMoney, timeAgo, formatCount } from '../format';
 import { useSession } from '../session';
-import { EarnPill, earnOf } from './Affiliate';
+import { EarnPill, earnOf } from './EarnPill';
 import { SkeletonText, useToast } from './Feedback';
 import { useShareSheet, type ShareSpec } from './ShareKit';
 import { Icon } from './Icon';
+import { ReviewWhen } from './ReviewKind';
 import { StarRow } from './ListingBlocks';
-import { Glyph, LevelRing, ShowcaseModal, Sticker, StickerSheet, XpBar } from './Quest';
-import { ReviewPhotoPicker, ReviewPhotoStrip } from './ReviewPhotos';
+import type { HonourPage } from './Quest';
+import { ReviewPhotoPicker, ReviewPhotoStrip, keepReviewPhotos } from './ReviewPhotos';
 import { ReportButton } from './ReportButton';
+import { SaveStoreButton } from './SaveStore';
 import { Avatar, ErrorNotice, Modal, PersonLink, Thumb, leadPhoto } from './ui';
 import '../styles/CollectorProfile.css';
 
@@ -82,7 +85,7 @@ type SharedProfile = Pick<PublicProfile, 'sellerId' | 'isStore' | 'handle' | 'di
  */
 function profileShareSpec(profile: SharedProfile, isMe: boolean): ShareSpec {
   const level = `Level ${profile.levelTag.level} ${profile.levelTag.title}`;
-  const followers = profile.followerCount > 0 ? ` · ${formatCount(profile.followerCount)} followers` : '';
+  const followers = profile.followerCount > 0 ? ` · ${formatCount(profile.followerCount)} ${profile.followerCount === 1 ? 'follower' : 'followers'}` : '';
   if (profile.isStore) {
     return {
       kind: 'shop',
@@ -141,6 +144,7 @@ export function PageActions({ profile, isMe, edit, onFollow }: {
           <FollowButton id={profile.isStore ? profile.sellerId : `person:${profile.sellerId}`}
             following={profile.following} onChange={onFollow} />
           <MessagePill handle={profile.handle} />
+          {profile.isStore && <SaveStoreButton kind="shop" ownerId={profile.sellerId} variant="icon" />}
         </>
       )}
       <ShareProfileButton profile={profile} isMe={isMe} />
@@ -176,7 +180,7 @@ export function Bio({ text }: { text: string }) {
 
 /** A score out of 100 as a word; "unrated" is a real answer that 0 is not. */
 export function gradeFor(average: number | null): string {
-  if (average === null) return 'Unrated';
+  if (average === null) return 'New';
   if (average >= 90) return 'Excellent';
   if (average >= 75) return 'Good';
   if (average >= 55) return 'Mixed';
@@ -197,12 +201,17 @@ export function RatingSlab({ rating, side, onOpen }: { rating: MergedRating; sid
       <button type="button" className="rslab__top" onClick={onOpen}
         aria-label={`${side === 'store' ? 'Seller' : 'Buyer'} rating ${score?.toFixed(1) ?? 'unrated'}. Show details`}>
         <span className="rslab__score">
-          <b>{score?.toFixed(1) ?? '—'}</b>
-          <StarRow value={score ?? 0} size={13} />
+          {score === null ? (
+            // Nobody has rated them: said as new, not drawn as five empty stars.
+            <><b className="rslab__new">New</b><small className="faint">just opened</small></>
+          ) : (
+            <><b>{score.toFixed(1)}</b><StarRow value={score} size={13} /></>
+          )}
         </span>
         <span className="rslab__mid">
-          <b>{gradeFor(rating.average)} <span>{side === 'store' ? 'seller' : 'buyer'}</span></b>
-          <small>{rating.count ? `${rating.count} ${rating.count === 1 ? 'rating' : 'ratings'} · orders and page` : 'No ratings yet'}</small>
+          <b>{rating.average === null ? 'Brand-new' : gradeFor(rating.average)} <span>{side === 'store' ? 'seller' : 'buyer'}</span></b>
+          <small>{rating.count ? `${rating.count} ${rating.count === 1 ? 'rating' : 'ratings'} · orders and page`
+            : side === 'store' ? 'First reviews on the way' : 'First ratings on the way'}</small>
         </span>
         <span className="rslab__bars" aria-hidden="true">
           {rating.stars.map((count, i) => (
@@ -235,23 +244,25 @@ export function RatingSheet({ profile, rating, onClose, onReviews, record: given
   const score = stars(rating.average);
   // A shop's record is shares, never counts: buyers are not told how much a shop has sold.
   const pct = (value: number | null) => (value === null ? '—' : `${value}%`);
+  // Disputes are counted here as they end, won or lost: nobody flags them by hand.
   const record = credit && (profile.isStore
     ? [['Delivered', pct(credit.asSeller.deliveredRate)], ['Rated 4★+', pct(credit.asSeller.goodRate)],
-      ['Disputes lost', credit.asSeller.disputes]]
+      ['Reviews after orders', credit.asSeller.reviewed ?? rating.trade.count],
+      ['Disputes won', credit.asSeller.disputesWon ?? 0], ['Disputes lost', credit.asSeller.disputes]]
     : [['Bought', credit.asBuyer.bought], ['Received', credit.asBuyer.completed],
-      ['Rated 4★+', credit.asBuyer.praised], ['Disputes lost', credit.asBuyer.disputes]]) as [string, number | string][] | null;
+      ['Rated 4★+', credit.asBuyer.praised], ['Reviews after orders', credit.asBuyer.rated],
+      ['Disputes won', credit.asBuyer.disputesWon ?? 0], ['Disputes lost', credit.asBuyer.disputes]]) as [string, number | string][] | null;
 
   return (
     <Modal title={profile.isStore ? 'Seller rating' : 'Buyer rating'} onClose={onClose}>
       <div className="rsheet">
         <div className="rsheet__hero">
           <span className="rsheet__ring" style={{ ['--p' as string]: `${((score ?? 0) / 5) * 100}%` }}>
-            <b>{score?.toFixed(1) ?? '—'}</b>
-            <small>of 5</small>
+            {score === null ? <b className="rsheet__new">New</b> : <><b>{score.toFixed(1)}</b><small>of 5</small></>}
           </span>
           <span className="rsheet__sum">
             <b>{gradeFor(rating.average)}</b>
-            <StarRow value={score ?? 0} size={18} />
+            {score !== null && <StarRow value={score} size={18} />}
             <small className="faint">
               {rating.count ? `${rating.count} ${rating.count === 1 ? 'rating' : 'ratings'}` : 'Nobody has rated yet'}
               {profile.isStore ? ' as a seller' : ' as a buyer'}
@@ -282,7 +293,7 @@ export function RatingSheet({ profile, rating, onClose, onReviews, record: given
           {error && <ErrorNotice message={error} />}
           {given ?? (
             <div className="rsheet__record">
-              {(record ?? [['', 0], ['', 0], ['', 0], ['', 0]] as [string, number | string][]).map(([label, value], i) => (
+              {(record ?? [['', 0], ['', 0], ['', 0], ['', 0], ['', 0], ['', 0]] as [string, number | string][]).map(([label, value], i) => (
                 <span key={i} className={`rsheet__stat${record ? '' : ' is-loading'}${label === 'Disputes lost' && Number(value) > 0 ? ' is-bad' : ''}`}>
                   <b>{record ? value : ' '}</b><small>{label || ' '}</small>
                 </span>
@@ -340,67 +351,8 @@ function RatingPart({ icon, title, sub, part }: {
 
 /* ── Level and honours: one card for a shop and a person ──────────────── */
 
-/**
- * The level ring, the XP bar, and every honour in a row - earned ones lit,
- * the rest greyed - with "n/m earned" opening the whole showcase.
- *
- * A shop's page and a person's page show the same card, so a buyer reads
- * both the same way. `how` is the "How levels work" body: a shop's carries
- * where every point came from.
- */
-export function HonoursCard({ level, title, progress, line, stickers, whose = 'theirs', how, note }: {
-  level: number;
-  title: string;
-  progress: number;
-  /** Under the title: points or XP, and what the next level needs. */
-  line: string;
-  stickers: StickerView[];
-  whose?: 'mine' | 'theirs';
-  /** What goes under "How levels work". */
-  how?: ReactNode;
-  /** One line under the stickers - XP lost, top-3 finishes. */
-  note?: ReactNode;
-}) {
-  const [open, setOpen] = useState<StickerView | null>(null);
-  const [showcase, setShowcase] = useState(false);
-  const earned = stickers.filter((sticker) => sticker.earned).length;
-  // Earned first, highest tier first; a stable sort keeps the server's order within that.
-  const sorted = [...stickers].sort((a, b) => Number(b.earned) - Number(a.earned) || b.tier - a.tier);
-  return (
-    <section className="slevel" aria-label="Level and honours">
-      <div className="slevel__head">
-        <span className="slevel__ring"><LevelRing level={level} progress={progress} size={58} /></span>
-        <span className="slevel__who">
-          <b>Level {level} · {title}</b>
-          <small className="faint">{line}</small>
-          <XpBar progress={progress} tone="gold" />
-        </span>
-        <button type="button" className="slevel__count" onClick={() => setShowcase(true)}
-          aria-label={`${earned} of ${stickers.length} honours earned. Open all honours`}>
-          <b>{earned}</b><small>of {stickers.length}<br />honours</small>
-        </button>
-      </div>
-      <h3 className="slevel__bartitle"><Glyph name="crown" size={14} /> Honours</h3>
-      {stickers.length > 0 && (
-        <div className="qstickers qstickers--row slevel__stickers" role="group" aria-label="Honours" tabIndex={0}>
-          {sorted.map((sticker) => <Sticker key={sticker.id} sticker={sticker} onOpen={() => setOpen(sticker)} />)}
-        </div>
-      )}
-      {earned === 0 && (
-        <p className="faint slevel__empty">Nothing earned yet. Honours come from buying, reviewing, backing pre-orders, winning and trading well.</p>
-      )}
-      {note}
-      {how && (
-        <details className="slevel__how">
-          <summary>How levels work</summary>
-          {how}
-        </details>
-      )}
-      {open && <StickerSheet sticker={open} whose={whose} onClose={() => setOpen(null)} />}
-      {showcase && <ShowcaseModal stickers={stickers} whose={whose} onClose={() => setShowcase(false)} />}
-    </section>
-  );
-}
+export { HonoursCard } from './HonoursCard';
+import { HonoursCard } from './HonoursCard';
 
 /** Shops and buyers level on one scale: said the same on both pages. */
 export const LEVELS_EXPLAINED = (
@@ -411,9 +363,16 @@ export const LEVELS_EXPLAINED = (
   </p>
 );
 
-export function StoreLevelCard({ level, stickers }: { level: StoreLevel; stickers: StickerView[] }) {
+export function StoreLevelCard({ level, stickers, page = null, whose = 'theirs', lead = null }: {
+  level: StoreLevel;
+  stickers: StickerView[];
+  page?: HonourPage | null;
+  whose?: 'mine' | 'theirs';
+  /** First in the honours row: the shop's sales badge. */
+  lead?: ReactNode;
+}) {
   return (
-    <HonoursCard level={level.level} title={level.title} progress={level.progress} stickers={stickers}
+    <HonoursCard level={level.level} title={level.title} progress={level.progress} stickers={stickers} page={page} whose={whose} lead={lead}
       line={level.next === null ? `${level.points} points · top level` : `${level.points} points · ${level.next - level.points} to level ${level.level + 1}`}
       how={(
         <>
@@ -433,7 +392,7 @@ export function StoreLevelCard({ level, stickers }: { level: StoreLevel; sticker
 
 /* ── The shelf ─────────────────────────────────────────────────────────── */
 
-const STAMPS = { sold: 'Sold out', expired: 'Expired' } as const;
+const STAMPS = { reserved: 'Reserved', sold: 'Sold out', expired: 'Expired' } as const;
 
 export function ShelfCard({ listing, index }: { listing: PublicProfile['listings'][number]; index: number }) {
   const over = listing.state !== 'active';
@@ -456,6 +415,37 @@ export function ShelfCard({ listing, index }: { listing: PublicProfile['listings
           <span className="faint">♥ {listing.likeCount}</span>
           {!over && <span className="faint">{listing.quantityAvailable} left</span>}
         </div>
+      </div>
+    </Link>
+  );
+}
+
+/**
+ * An item that has ended, beside live loot cards on a shop's page: the same
+ * frame and proportions, greyed, with the stamp across its picture and its
+ * state where the live card's details would be - so the row stays even
+ * rather than a bare card stretched to its neighbour's height.
+ */
+export function EndedLootCard({ listing, index }: { listing: PublicProfile['listings'][number]; index: number }) {
+  const state = listing.state === 'sold' || listing.state === 'reserved' ? listing.state : 'expired';
+  return (
+    <Link to={`/listing/${listing.id}`} style={{ ['--i' as string]: Math.min(index, 12) }}
+      className={`qloot qloot--plain qloot--ended qloot--ended-${state}`}>
+      <Thumb seed={listing.id} label={listing.title} photo={leadPhoto(listing)} className="thumb qloot__art">
+        <span className="qgrade" title="Condition">{listing.condition}</span>
+        <span className={`stamp stamp--${state}`}><span>{STAMPS[state]}</span></span>
+      </Thumb>
+      <div className="qloot__body">
+        <span className="qloot__title">{listing.title}</span>
+        <span className="qloot__price qloot__price--ended">{formatMoney(listing.priceMinor, listing.currency)}</span>
+        <span className="qloot__meta">
+          {state === 'reserved' ? 'Reserved - the shop is checking a payment'
+            : state === 'sold' ? 'Sold out - ask the shop about a restock' : 'Ended - no longer on sale'}
+        </span>
+        <span className="qloot__foot qloot__endedfoot">
+          <span>{STAMPS[state]}</span>
+          <span><Icon name="heart" size={12} /> {formatCount(listing.likeCount)}</span>
+        </span>
       </div>
     </Link>
   );
@@ -485,6 +475,9 @@ export function ReviewsTab({ profile, canWrite, onWritten }: {
 
   const direction = profile.isStore ? 'buyer_to_seller' : 'seller_to_buyer';
   const listed = trade?.reviews.filter((review) => review.direction === direction) ?? [];
+  // Forwarders and artists rate the customers they served: shown on a person's page.
+  const served = profile.isStore ? [] : trade?.fromStores ?? [];
+  const pageKind = profile.isStore ? 'shop' : 'profile';
 
   if (!trade || !page) return <SkeletonText lines={4} />;
 
@@ -492,10 +485,10 @@ export function ReviewsTab({ profile, canWrite, onWritten }: {
     <div className="stack">
       <section className="stack">
         <h3 className="revhead">After orders <span className="badge badge--ok">Verified</span></h3>
-        {listed.length === 0 ? (
+        {listed.length === 0 && served.length === 0 ? (
           <p className="faint">
             No reviews yet{profile.isStore ? ' as a seller' : ' as a buyer'}.
-            {trade.pending > 0 && ` ${trade.pending} written and waiting on the other side.`}
+            {trade.pending > 0 && ` ${trade.pending} held while a dispute is sorted.`}
           </p>
         ) : (
           <div className="revlist">
@@ -505,7 +498,7 @@ export function ReviewsTab({ profile, canWrite, onWritten }: {
                   <Avatar name={review.author.name} size={36} />
                   <span className="revcard__who">
                     <PersonLink party={review.author} />
-                    <span className="faint">{timeAgo(review.createdAt)}</span>
+                    <span className="faint"><ReviewWhen kind={pageKind}>{timeAgo(review.createdAt)}</ReviewWhen></span>
                   </span>
                   <StarRow value={review.rating} />
                 </div>
@@ -528,7 +521,21 @@ export function ReviewsTab({ profile, canWrite, onWritten }: {
                 </div>
               </article>
             ))}
-            {trade.pending > 0 && <p className="faint">{trade.pending} more hidden until both sides have rated.</p>}
+            {served.map((rating, i) => (
+              <article key={rating.id} className="revcard" style={{ ['--i' as string]: listed.length + i }}>
+                <div className="revcard__head">
+                  <Avatar name={rating.storeName} size={36} />
+                  <span className="revcard__who">
+                    <Link to={`/services/${rating.kind}/${encodeURIComponent(rating.storeSlug)}`}>{rating.storeName}</Link>
+                    <span className="faint"><ReviewWhen kind="profile">{timeAgo(rating.createdAt)}</ReviewWhen></span>
+                  </span>
+                  <StarRow value={rating.rating} />
+                </div>
+                {rating.body && <p className="revcard__body">{rating.body}</p>}
+                <div className="revcard__foot"><span className="faint">{rating.kind === 'forwarder' ? 'Shipped' : 'Commissioned'} · {rating.about}</span></div>
+              </article>
+            ))}
+            {trade.pending > 0 && <p className="faint">{trade.pending} more held while a dispute is sorted.</p>}
           </div>
         )}
       </section>
@@ -552,7 +559,7 @@ export function ReviewsTab({ profile, canWrite, onWritten }: {
                       <PersonLink party={{ name: review.authorName, handle: review.authorHandle }} />
                       {review.mine && <span className="badge" style={{ marginLeft: 8 }}>yours</span>}
                     </span>
-                    <span className="faint">{timeAgo(review.createdAt)}</span>
+                    <span className="faint"><ReviewWhen kind={pageKind}>{timeAgo(review.createdAt)}</ReviewWhen></span>
                   </span>
                   <StarRow value={review.rating} />
                 </div>
@@ -583,7 +590,7 @@ function PageReviewForm({ subjectId, side, existing, onWritten }: {
 }) {
   const { user, gate } = useSession();
   const [open, setOpen] = useState(false);
-  const [rating, setRating] = useState(existing ?? 5);
+  const [rating, setRating] = useState(existing ?? 0);
   const [body, setBody] = useState('');
   const [photos, setPhotos] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -594,6 +601,7 @@ function PageReviewForm({ subjectId, side, existing, onWritten }: {
     setError(null);
     try {
       await api.writePageReview(subjectId, { rating, body: body.trim(), side, photoUrls: photos });
+      keepReviewPhotos(photos);
       setOpen(false);
       setBody('');
       setPhotos([]);
@@ -640,18 +648,15 @@ function PageReviewForm({ subjectId, side, existing, onWritten }: {
           ))}
         </div>
       </div>
-      <label className="field">
-        <span>What you want to say</span>
-        <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={3}
-          placeholder={side === 'store' ? 'Quick to reply, packs well, knows the range…' : 'Paid on time, easy to deal with…'} />
-      </label>
+      <ReviewWords value={body} onChange={setBody} max={600} label="What you want to say"
+        placeholder={side === 'store' ? 'Quick to reply, packs well, knows the range…' : 'Paid on time, easy to deal with…'} />
       <div className="field">
         <span>Photos <small className="faint">· optional, up to {REVIEW_PHOTO_MAX}</small></span>
         <ReviewPhotoPicker value={photos} onChange={setPhotos} disabled={busy} />
       </div>
       {error && <ErrorNotice message={error} />}
       <div className="row">
-        <button className="btn" disabled={busy || body.trim().length < 4} onClick={() => void submit()}>
+        <button className="btn" disabled={busy || rating === 0 || !reviewWordsOk(body)} onClick={() => void submit()}>
           {busy ? 'Saving…' : 'Post it'}
         </button>
         <button type="button" className="btn btn--quiet" onClick={() => setOpen(false)}>Cancel</button>
@@ -675,6 +680,13 @@ export function FollowCounts({ userId, followerCount, isStore }: { userId: strin
     setData(null);
     void api.follows(userId, isStore ? 'store' : 'person').then(setData).catch(() => setData(null));
   }, [userId, isStore, followerCount]);
+  // Your own "following" changes whenever you follow somebody, anywhere.
+  useEffect(() => {
+    if (isStore) return undefined;
+    const heard = () => void api.follows(userId, 'person').then(setData).catch(() => undefined);
+    window.addEventListener(FOLLOW_EVENT, heard);
+    return () => window.removeEventListener(FOLLOW_EVENT, heard);
+  }, [userId, isStore]);
   // The count the follow itself keeps, the one every other screen shows - not
   // the length of the list fetched for the sheet, which can be a partial page.
   const followers = followerCount;

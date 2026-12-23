@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { DISPUTE_STATUS_LABELS } from '@shared/enums';
-import { ApiRequestError, api, type CommunityDesk } from '../api';
+import { ApiRequestError, api, type CommunityAppeal, type CommunityDesk } from '../api';
 import { EmptyState, ErrorNotice, PageError } from '../components/ui';
 import { formatDateOrdinal, formatMoney } from '../format';
 import { WorkSwitcher } from '../components/WorkSwitcher';
@@ -59,7 +59,7 @@ export function CommunityServicePage() {
   }
 
   return (
-    <main className="page tab-view">
+    <main className="page">
       <WorkSwitcher />
       <div className="page__head">
         <div>
@@ -78,7 +78,7 @@ export function CommunityServicePage() {
 
       <div className="card card--pad" style={{ marginBottom: 18 }}>
         <div className="tiles tiles--big">
-          <Tile value={String(waiting.length)} label="Need your decision" />
+          <Tile value={String(waiting.length + (desk.appeals?.length ?? 0))} label="Need your decision" />
           <Tile value={String(desk.openCases)} label="Open cases" />
           <Tile value={formatMoney(desk.earnings.totalMinor, 'INR')} label="Earned" />
         </div>
@@ -88,6 +88,16 @@ export function CommunityServicePage() {
           {' '}· {desk.stats.overturned} overturned on escalation
         </p>
       </div>
+
+      {(desk.appeals?.length ?? 0) > 0 && (
+        <section id="appeals" className="stack" style={{ marginBottom: 18 }}>
+          <h2 style={{ margin: 0 }}>Appeals to decide</h2>
+          <p className="faint" style={{ margin: 0 }}>
+            Members paused or warned for a pattern who paid to appeal. Look at what they sent and their record, then decide. They are sent your note.
+          </p>
+          {desk.appeals!.map((appeal) => <AppealCard key={appeal.userId} appeal={appeal} onDone={() => void load()} />)}
+        </section>
+      )}
 
       <div className="tabs" style={{ marginBottom: 14 }}>
         <button type="button" className={`tab${tab === 'waiting' ? ' is-on' : ''}`} onClick={() => setTab('waiting')}>
@@ -114,15 +124,17 @@ export function CommunityServicePage() {
           );
         }
         return (
-          <ul className="rfhist">
+          <ul className="rfhist cmdesk">
             {rows.map((row) => (
               <li key={row.id} className={`rfhist__row rfhist__row--${row.waitingOnMe ? 'not_received' : 'received'}`}>
                 <span className="rfhist__icon" aria-hidden="true">⚖️</span>
                 <span className="rfhist__body">
-                  <b><Link to={`/dispute/${row.id}`}>{row.about}{row.protected ? ' · protected' : ''}</Link></b>
+                  {/* The whole row opens the case: the title alone was too small a target to find. */}
+                  <b><Link to={`/dispute/${row.id}`} className="rfhist__open">{row.about}{row.protected ? ' · protected' : ''}</Link></b>
                   <small>{row.raiser} vs {row.respondent} · round {row.round}{row.myRounds.length > 0 && ` (you: ${row.myRounds.join(', ')})`}</small>
                   <small>“{row.reason}”</small>
                   {row.decideBy && <small className={row.overdue ? 'is-danger' : ''}>{row.releaseDue ? 'Release by' : 'Decide by'} {formatDateOrdinal(row.decideBy)}{row.overdue ? ' - overdue' : ''}</small>}
+                  <small className="rfhist__cta">Open the case chat →</small>
                 </span>
                 <span className="rfhist__side">
                   <span className={`badge ${row.waitingOnMe ? 'badge--danger' : row.result ? 'badge--ok' : ''}`}>
@@ -147,7 +159,7 @@ export function CommunityServicePage() {
             <li key={entry.id} className="rfhist__row rfhist__row--received">
               <span className="rfhist__icon" aria-hidden="true">₹</span>
               <span className="rfhist__body">
-                <b>{entry.kind === 'protection' ? 'Buyer protection' : entry.kind === 'escalation' ? 'Escalation' : 'Dispute'} fee</b>
+                <b>{entry.kind === 'protection' ? 'Buyer protection' : entry.kind === 'escalation' ? 'Escalation' : entry.kind === 'appeal' ? 'Appeal' : 'Dispute'} fee</b>
                 <small>{formatDateOrdinal(entry.paidAt)} · paid {formatMoney(entry.amountMinor, entry.currency)}</small>
               </span>
               <span className="rfhist__side"><b>{formatMoney(entry.shareMinor, entry.currency)}</b></span>
@@ -156,6 +168,72 @@ export function CommunityServicePage() {
         </ul>
       ))}
     </main>
+  );
+}
+
+/** One paid appeal: what stands, what they wrote and sent, and the decision. */
+function AppealCard({ appeal, onDone }: { appeal: CommunityAppeal; onDone: () => void }) {
+  const toast = useToast();
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const what = appeal.paused.buy && appeal.paused.sell ? 'Buying and selling paused'
+    : appeal.paused.buy ? 'Buying paused' : appeal.paused.sell ? 'Selling paused' : 'Warned';
+
+  async function decide(outcome: 'restore' | 'keep') {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await api.decideCommunityAppeal(appeal.userId, outcome, note.trim());
+      toast(outcome === 'restore' ? `Handed back to ${appeal.name}` : `Kept as it is; ${appeal.name} is told`, 'ok');
+      onDone();
+    } catch (err) {
+      setProblem(err instanceof ApiRequestError ? err.message : 'That did not save.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="card card--pad stack" style={{ gap: 10 }}>
+      <div className="row row--between" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <b>{appeal.name}</b>
+        <span className={`badge ${appeal.overdue ? 'badge--danger' : ''}`}>
+          {appeal.decideBy ? `Decide by ${formatDateOrdinal(appeal.decideBy)}${appeal.overdue ? ' - overdue' : ''}` : 'Your decision'}
+        </span>
+      </div>
+      <small className="faint">
+        {what}{appeal.paused.reason ? `: “${appeal.paused.reason}”` : ''} · appeal {appeal.appealNumber} · raised {formatDateOrdinal(appeal.at)}
+      </small>
+      {appeal.warnings.length > 0 && (
+        <small className="faint">{appeal.warnings.map((w) => `${w.label}: ${w.count} (limit ${w.limit})`).join(' · ')}</small>
+      )}
+      <blockquote style={{ margin: 0 }}>“{appeal.text}”</blockquote>
+      {appeal.attachments.length > 0 && (
+        <div className="shots__grid">
+          {appeal.attachments.map((file, index) => (
+            <a key={file.url} className="shots__item" href={file.url} target="_blank" rel="noreferrer noopener">
+              <img loading="lazy" decoding="async" src={file.url} alt={file.caption || `Attachment ${index + 1}`} />
+              {file.caption && <small>{file.caption}</small>}
+            </a>
+          ))}
+        </div>
+      )}
+      <label className="field">
+        <span>Your note to them (required)</span>
+        <textarea rows={3} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)}
+          placeholder="What you found, and why you decided this way" />
+      </label>
+      {problem && <p className="notice notice--error" style={{ margin: 0 }}>{problem}</p>}
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <button type="button" className="btn btn--sm" disabled={busy || note.trim().length < 10} onClick={() => void decide('restore')}>
+          Hand back buying and selling
+        </button>
+        <button type="button" className="btn btn--sm btn--ghost" disabled={busy || note.trim().length < 10} onClick={() => void decide('keep')}>
+          Keep as it is
+        </button>
+      </div>
+    </div>
   );
 }
 

@@ -5,7 +5,7 @@ import type { ApiError } from '../../../shared/contracts.js';
 import { AuthError } from '../auth/errors.js';
 import { StaleWriteError } from '../data/concurrency.js';
 import { getRepository } from '../data/index.js';
-import { writeBackstop } from '../rate-limit.js';
+import { readBackstop, writeBackstop } from '../rate-limit.js';
 import { syncRouteWords } from '../route-library.js';
 
 /**
@@ -39,8 +39,16 @@ export function json(status: number, body: unknown, cookies: string[] = []): Htt
  * an account keeps for the server alone - its password hash and its search
  * words. Routes map accounts to what each screen shows; this is the net under
  * that, so a route that forgets cannot send a hash to the browser.
+ *
+ * And who is waiting on an item: the accounts that asked to be told when it is
+ * back (`restockWatch`), and the buyer it is set aside for while they pay
+ * (`stockHolds`). Feeds and searches send whole listings, so this is where
+ * those are kept in. Readers get counts and "someone is buying this" instead.
  */
-const STORE_FIELDS = new Set(['_rid', '_self', '_etag', '_attachments', '_ts', '_parts', 'passwordHash', 'searchKey', 'mfa', 'challenges', 'viewLog']);
+const STORE_FIELDS = new Set([
+  '_rid', '_self', '_etag', '_attachments', '_ts', '_parts', 'passwordHash', 'searchKey', 'mfa', 'challenges', 'viewLog',
+  'restockWatch', 'stockHolds',
+]);
 
 /**
  * The body with Cosmos's own fields taken out, at any depth. Routes return
@@ -149,6 +157,42 @@ function oversized(request: unknown): HttpResponseInit | null {
 }
 
 /**
+ * The same cap for a body that does not say how long it is (sent in chunks):
+ * read here and counted as it comes, and given up on the moment it is over.
+ * Null when it is too large, else the request to answer, body in hand.
+ */
+async function measured<T>(request: T): Promise<T | null> {
+  const req = request as unknown as { headers?: { get?: (name: string) => string | null }; body?: { getReader?: () => ReadableStreamDefaultReader<Uint8Array> } | null } | undefined;
+  if (typeof req?.headers?.get !== 'function' || req.headers.get('content-length') !== null || typeof req.body?.getReader !== 'function') return request;
+  const chunks: Buffer[] = [];
+  let size = 0;
+  const reader = req.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BODY_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(Buffer.from(value));
+  }
+  const bytes = Buffer.concat(chunks);
+  const read: Record<string, unknown> = {
+    text: async () => bytes.toString('utf8'),
+    json: async () => JSON.parse(bytes.toString('utf8')) as unknown,
+    arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+  };
+  return new Proxy(request as object, {
+    get(target, key) {
+      if (typeof key === 'string' && key in read) return read[key];
+      const value = Reflect.get(target, key, target) as unknown;
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  }) as T;
+}
+
+/**
  * A write sent the way only a cross-site form or a no-CORS request could.
  *
  * Browsers let another page post a form - urlencoded, multipart or plain text
@@ -182,6 +226,13 @@ function backstop(request: unknown): HttpResponseInit | null {
   const req = request as { headers?: { get?: unknown } } | undefined;
   if (typeof req?.headers?.get !== 'function') return null;
   return writeBackstop(request as HttpRequest);
+}
+
+/** The read backstop and scraper refusal: once per browser request, never for a route another calls in-process. */
+function readCeiling(request: unknown): HttpResponseInit | null {
+  const req = request as { headers?: { get?: unknown } } | undefined;
+  if (typeof req?.headers?.get !== 'function') return null;
+  return readBackstop(request as HttpRequest);
 }
 
 /**
@@ -255,7 +306,11 @@ export function handler<Args extends unknown[]>(
   return async (...args) => {
     // Called from inside another route: answer as before, for that route to read.
     if (answering.getStore()) return answer(...args);
-    const response = await answering.run(true, () => answer(...args));
+    const tooMany = readCeiling(args[0]);
+    if (tooMany) return tooMany;
+    const sized = await measured(args[0]);
+    if (sized === null) return error(413, 'body_too_large', 'That is more than Figmark accepts in one go. Send something smaller.');
+    const response = await answering.run(true, () => answer(...([sized, ...args.slice(1)] as unknown as typeof args)));
     return compressed(args[0], response);
   };
 }

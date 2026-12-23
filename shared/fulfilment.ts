@@ -25,36 +25,57 @@ export function lotIsDone(lot: Pick<Lot, 'status' | 'stage'>): boolean {
  * still being filled, has been shut and is getting ready to go, is on its
  * way, or has arrived - not which of the seller's eleven steps it is on.
  */
-export type LotBuyerPhase = 'filling' | 'closed' | 'in_transit' | 'received' | 'cancelled';
+export type LotBuyerPhase = 'filling' | 'reopened' | 'closed' | 'in_transit' | 'received' | 'cancelled';
 
 export const LOT_PHASE_LABELS: Record<LotBuyerPhase, string> = {
   filling: 'Filling',
+  reopened: 'Reopened',
   closed: 'Closed',
   in_transit: 'In transit',
   received: 'Received',
   cancelled: 'Called off',
 };
 
-/** The four a lot goes through, in order - the stops on a buyer's track. */
+/**
+ * The four a lot goes through, in order - the stops on a buyer's track.
+ * Reopened is not a stop of its own: it is the first stop again.
+ */
 export const LOT_PHASES: readonly LotBuyerPhase[] = ['filling', 'closed', 'in_transit', 'received'];
 
 /** What each one means, in a line a buyer reads under it. */
 export const LOT_PHASE_HINTS: Record<LotBuyerPhase, string> = {
   filling: 'Still taking orders - the box is filling up.',
+  reopened: 'The seller opened it again for a few more orders. It closes again before it ships.',
   closed: 'Sealed and taped - being prepped for dispatch.',
   in_transit: 'On its way across.',
   received: 'Landed - items are being sent out to their buyers.',
   cancelled: 'This lot was called off.',
 };
 
-export function lotPhase(lot: Pick<Lot, 'status' | 'stage' | 'route' | 'currentStep'>): LotBuyerPhase {
+export function lotPhase(
+  lot: Pick<Lot, 'status' | 'stage' | 'route' | 'currentStep'> & { stageHistory?: readonly StageEvent[] },
+  /** Read for a buyer: a close the seller can still take back has not happened yet for them. */
+  options: { asBuyer?: boolean; now?: number } = {},
+): LotBuyerPhase {
   if (lot.status === 'cancelled') return 'cancelled';
   if (lot.stage === 'delivered' || lot.status === 'closed') return 'received';
   const route = routeOf(lot);
   const at = currentStepOf(lot);
   const offset = lotOffset(route);
   // Not one of its own steps taken: still filling, unless the seller shut it.
-  if (at < offset) return lot.status === 'filled' ? 'closed' : 'filling';
+  if (at < offset) {
+    if (lot.status !== 'filled') {
+      const history = lot.stageHistory ?? [];
+      // A reopen the seller can still take back has not happened yet for a buyer: still closed.
+      if (options.asBuyer && history.some((event) => event.reopenedLot && isPendingUndo(event, options.now))) return 'closed';
+      return wasReopened(history) ? 'reopened' : 'filling';
+    }
+    const history = lot.stageHistory ?? [];
+    const pending = (event: StageEvent) => Boolean(event.closedLot) && isPendingUndo(event, options.now);
+    if (!options.asBuyer || !history.some(pending)) return 'closed';
+    // Not closed yet for a buyer: as it stood before the close.
+    return wasReopened(history.filter((event) => !pending(event))) ? 'reopened' : 'filling';
+  }
   /* The steps are the seller's own words, so where the lot is is read from
      what the steps it has taken say: nothing about leaving yet is a box shut
      and waiting; anything about arriving is a box that has landed. Past the
@@ -66,8 +87,26 @@ export function lotPhase(lot: Pick<Lot, 'status' | 'stage' | 'route' | 'currentS
   return 'closed';
 }
 
+/** Still taking orders: filling for the first time, or opened again after a close. */
+export function lotTakesOrders(phase: LotBuyerPhase): boolean {
+  return phase === 'filling' || phase === 'reopened';
+}
+
+/** The last close or reopen in a lot's history was a reopen. */
+function wasReopened(history: readonly StageEvent[]): boolean {
+  for (let index = history.length - 1; index >= 0; index -= 1) {
+    const event = history[index]!;
+    if (event.reopenedLot || event.note === 'Lot reopened for orders.') return true;
+    if (event.closedLot || event.note === 'Lot closed – prepping for dispatch.') return false;
+  }
+  return false;
+}
+
 const LEFT = /dispatch|ship|transit|sail|flight|flown|fly|depart|forwards?\b|on (its|the) way|left/i;
 const ARRIVED = /receiv|land|arriv|customs|clear|destination warehouse/i;
+
+/** Said wherever something is added to a lot that is closed. */
+export const LOT_CLOSED_MESSAGE = 'This lot is closed, so nothing can be added to it. Reopen the lot to add orders - its customers are told it reopened, and it shows on their tracking.';
 
 /** How long a step forward can be taken back before it shows on the timeline. */
 export const UNDO_WINDOW_MS = 3 * 60 * 1000;
@@ -163,22 +202,6 @@ export function labelFor(stage: FulfilmentStage): string {
     (DIRECT_STAGE_LABELS as Record<string, string>)[stage] ??
     stage
   );
-}
-
-/**
- * How far through its pipeline an order is, 0-1.
- *
- * Read from the order's own history rather than its current stage, so an item
- * moved into a later shipment does not appear to go backwards: progress is the
- * furthest stage it has ever reached.
- */
-export function progressOf(order: Pick<Order, 'lotId' | 'stage' | 'stageHistory'>): number {
-  const stages = stagesFor(order);
-  const reached = [order.stage, ...order.stageHistory.map((event) => event.stage)]
-    .map((stage) => stages.indexOf(stage))
-    .filter((index) => index >= 0);
-  if (reached.length === 0) return 0;
-  return (Math.max(...reached) + 1) / stages.length;
 }
 
 /** The furthest stage the order has reached, for rendering the timeline. */

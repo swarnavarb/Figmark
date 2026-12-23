@@ -1,10 +1,12 @@
-import { lotNo } from '@shared/routes';
+import type { OrderStatus } from '@shared/enums';
+import { isStopped } from '@shared/orders';
+import { lotNo, lotTag } from '@shared/routes';
 import { daysLeftRange } from '@shared/step-days';
 import { DaysChip, useShopDays } from './StepDays';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { countryFlag } from '@shared/countries';
-import { LOT_PHASES, LOT_PHASE_HINTS, LOT_PHASE_LABELS, type LotBuyerPhase } from '@shared/fulfilment';
+import { LOT_PHASES, LOT_PHASE_HINTS, LOT_PHASE_LABELS, lotTakesOrders, type LotBuyerPhase } from '@shared/fulfilment';
 import type { ItemGroup } from '../api';
 import { formatMoney } from '../format';
 import { buyerStatus, type StatusFacts } from './OrderStatus';
@@ -25,6 +27,7 @@ export type BuyerItem = ItemGroup['items'][number];
 
 const PHASE_STOP: Record<LotBuyerPhase, { icon: string; short: string }> = {
   filling: { icon: '📥', short: 'Filling' },
+  reopened: { icon: '🔓', short: 'Reopened' },
   closed: { icon: '📦', short: 'Closed' },
   in_transit: { icon: '🚚', short: 'In transit' },
   received: { icon: '🏁', short: 'Received' },
@@ -33,28 +36,33 @@ const PHASE_STOP: Record<LotBuyerPhase, { icon: string; short: string }> = {
 
 /** The four stops a lot passes, with the box sitting on the one it is at. */
 export function PhaseTrack({ phase, size = 'sm' }: { phase: LotBuyerPhase; size?: 'sm' | 'lg' }) {
-  const at = LOT_PHASES.indexOf(phase);
+  // Reopened sits on the first stop again, named for what happened.
+  const at = LOT_PHASES.indexOf(phase === 'reopened' ? 'filling' : phase);
+  const here = (stop: LotBuyerPhase) => (stop === 'filling' && phase === 'reopened' ? 'reopened' : stop);
   return (
     <ol className={`ptrack ptrack--${size}`} aria-label={`Lot status: ${LOT_PHASE_LABELS[phase]}`}>
       {LOT_PHASES.map((stop, index) => (
         <li key={stop} className={`ptrack__stop${index < at ? ' is-done' : ''}${index === at ? ' is-here' : ''}`}
           aria-current={index === at ? 'step' : undefined}>
-          <span className="ptrack__dot" aria-hidden="true">{index === at ? PHASE_STOP[stop].icon : index < at ? '✓' : ''}</span>
-          <span className="ptrack__label">{PHASE_STOP[stop].short}</span>
+          <span className="ptrack__dot" aria-hidden="true">{index === at ? PHASE_STOP[here(stop)].icon : index < at ? '✓' : ''}</span>
+          <span className="ptrack__label">{PHASE_STOP[here(stop)].short}</span>
         </li>
       ))}
     </ol>
   );
 }
 
-/** The money on one item, said in the fewest words: paid, booked, or what is due. */
+/** The money on one item, said in the fewest words: paid, or what is due. */
 export function PayChip({ item }: { item: BuyerItem }) {
   if (item.closure) {
     return <span className="paychip paychip--info">🔒 Closed · {formatMoney(item.closure.owedMinor, item.currency)} unpaid</span>;
   }
-  if (item.outstandingMinor > 0 && item.paidMinor === 0 && item.bookingOnly) {
-    return <span className="paychip paychip--info">🔖 Booked · {formatMoney(item.outstandingMinor, item.currency)} to pay</span>;
+  if (item.managerClosure) {
+    return <span className="paychip paychip--info">🔒 Closed{item.outstandingMinor > 0 ? ` · ${formatMoney(item.outstandingMinor, item.currency)} unpaid` : ''}</span>;
   }
+  // Paid and waiting on the seller to see the money arrive: nothing is due
+  // from the buyer, so it must not read as owed.
+  if (item.paymentStatus === 'claimed') return <span className="paychip paychip--info">⏳ Paid · seller confirming</span>;
   if (item.outstandingMinor > 0) {
     return <span className="paychip paychip--due">💳 {formatMoney(item.outstandingMinor, item.currency)} due</span>;
   }
@@ -68,7 +76,6 @@ export function factsOf(item: BuyerItem): StatusFacts {
     placed: item.placed,
     status: item.status,
     paymentStatus: item.paymentStatus,
-    bookingOnly: item.bookingOnly,
     accepted: item.accepted,
     canPay: item.canPay,
     claimDenied: item.claimDenied,
@@ -80,11 +87,39 @@ export function factsOf(item: BuyerItem): StatusFacts {
     inHand: item.inHand,
     disputed: item.disputed,
     closure: item.closure,
+    managerClosure: item.managerClosure ?? null,
   };
 }
 
+/** The things one order carries: its pieces, a set's contents, times quantity. */
+export function piecesOf(item: BuyerItem): number {
+  return Math.max(1, item.pieceCount ?? item.quantity ?? 1);
+}
+
+/** "2 items" - how many things one order carries. */
+export function piecesWords(item: BuyerItem): string {
+  const count = piecesOf(item);
+  return `${count} ${count === 1 ? 'item' : 'items'}`;
+}
+
+/** "2 orders · 7 items of yours": orders, and the things they come to. */
+export function yoursWords(items: readonly BuyerItem[]): { orders: number; pieces: number; text: string } {
+  const orders = items.length;
+  const pieces = items.reduce((total, item) => total + piecesOf(item), 0);
+  return {
+    orders,
+    pieces,
+    text: `${orders} ${orders === 1 ? 'order' : 'orders'} · ${pieces} ${pieces === 1 ? 'item' : 'items'} of yours`,
+  };
+}
+
+/** What the buyer still has to pay on one item: nothing while a payment they sent awaits the seller. */
+export function dueOf(item: Pick<BuyerItem, 'outstandingMinor' | 'paymentStatus'>): number {
+  return item.paymentStatus === 'claimed' ? 0 : item.outstandingMinor;
+}
+
 function due(items: readonly BuyerItem[]): number {
-  return items.reduce((sum, item) => sum + item.outstandingMinor, 0);
+  return items.reduce((sum, item) => sum + dueOf(item), 0);
 }
 
 /** A lot as a lane of two flags, or nothing when the shop never said. */
@@ -123,7 +158,7 @@ export function BuyerLotBox({ group, onOpen }: { group: ItemGroup; onOpen: () =>
   }
 
   return (
-    <article role="button" tabIndex={0} aria-label={`Look inside ${lot.name}`}
+    <article role="button" tabIndex={0} aria-label={`Look inside ${lotTag(lot.name)}`}
       className={`lotbox lotbox--buyer lotbox--${hueOfLot(lot.id)}${opening ? ' is-opening' : ''}`}
       onClick={open}
       onKeyDown={(event) => {
@@ -139,7 +174,7 @@ export function BuyerLotBox({ group, onOpen }: { group: ItemGroup; onOpen: () =>
       <span className="lotbox__glow" aria-hidden="true" />
       <span className="lotbox__lid" aria-hidden="true"><span className="lotbox__tape" /></span>
       <div className="lotbox__body">
-        <span className="lotbox__name">{lot.name}</span>
+        <span className="lotbox__name">{lotTag(lot.name)}</span>
         <span className="lotbox__meta">
           <span className="lotname__no">LOT {lotNo(lot.number)}</span>
           {lane && <span className="lotbox__lane">{lane}</span>}
@@ -147,10 +182,11 @@ export function BuyerLotBox({ group, onOpen }: { group: ItemGroup; onOpen: () =>
         <span className="lotbox__store">from {group.sellerName}</span>
         <PhaseTrack phase={lot.phase} />
         <span className="lotbox__count">
-          {group.items.length === 1 ? '1 of yours' : `${group.items.length} of yours`}
+          {yoursWords(group.items).text}
           {others > 0 ? ` · ${others} ${others === 1 ? 'other' : 'others'} in it` : ''}
         </span>
         {owed > 0 && <span className="paychip paychip--due">💳 {formatMoney(owed, group.items[0]?.currency)} due</span>}
+        {group.items.some((item) => item.canConfirm) && <span className="paychip paychip--ok">📬 Arrived? Confirm it inside</span>}
       </div>
     </article>
   );
@@ -169,7 +205,7 @@ export function LotPeek({ group, onClose, onPayMore }: {
   const owing = group.items.some((item) => item.canPayMore);
   const shopDays = useShopDays(group.sellerId);
   return (
-    <Modal title={`📦 ${lot.name}`} onClose={onClose}>
+    <Modal title={`📦 ${lotTag(lot.name)}`} onClose={onClose}>
       <div className="stack peek">
         <div className="peek__head">
           <span className="lotname__no">LOT {lotNo(lot.number)}</span>
@@ -180,7 +216,7 @@ export function LotPeek({ group, onClose, onPayMore }: {
         {(() => {
           /* How long each step usually takes, measured by the system, added
              up from where the lot is: a rough arrival, never a promise. */
-          if (lot.phase === 'filling') return null;
+          if (lotTakesOrders(lot.phase)) return null;
           const left = daysLeftRange(lot.steps, lot.lotStep, shopDays?.steps);
           return left !== null && left.high > 0
             ? <p className="peek__eta"><DaysChip range={{ ...left, low: Math.max(1, left.low) }} lead="About" /> more</p>
@@ -196,7 +232,7 @@ export function LotPeek({ group, onClose, onPayMore }: {
                 <Thumb seed={item.id} label={item.itemName} photo={item.photo ? { url: item.photo } : null} />
                 <span className="peek__body">
                   <b>{item.itemName}{item.quantity > 1 ? ` ×${item.quantity}` : ''}</b>
-                  <span className="peek__status">{line.icon} {line.title}</span>
+                  <span className="peek__status">{piecesWords(item)} · {line.icon} {line.title}</span>
                   <PayChip item={item} />
                 </span>
                 {item.canPay
@@ -219,14 +255,16 @@ export function LotPeek({ group, onClose, onPayMore }: {
 }
 
 /** One item outside any box: on a shelf, or waiting for a lot to be opened. */
-export function ItemRow({ item, note }: { item: BuyerItem; note?: string }) {
+export function ItemRow({ item, note, seller }: { item: BuyerItem; note?: string; seller?: string }) {
   const line = buyerStatus(factsOf(item));
+  // Name who the money went to, when we know: "Payment sent to Axis Twelve".
+  const title = seller && line.title === 'Payment sent' ? `Payment sent to ${seller}` : line.title;
   return (
     <Link to={`/order/${item.id}`} className={`irow irow--${line.tone}`}>
       <Thumb seed={item.id} label={item.itemName} photo={item.photo ? { url: item.photo } : null} />
       <span className="irow__body">
         <b>{item.itemName}{item.quantity > 1 ? ` ×${item.quantity}` : ''}</b>
-        <span className="irow__status">{line.icon} {line.title}</span>
+        <span className="irow__status">{line.icon} {title}</span>
         {note && <span className="irow__note">{note}</span>}
         <PayChip item={item} />
       </span>
@@ -240,6 +278,8 @@ export function ItemRow({ item, note }: { item: BuyerItem; note?: string }) {
  * three stops of its own instead of a box.
  */
 export function ShelfTrack({ item }: { item: BuyerItem }) {
+  // Called off: there is nothing on its way to track.
+  if (isStopped(item.status as OrderStatus)) return null;
   const stops = [
     { key: 'ready', label: 'Packing', done: true },
     { key: 'sent', label: 'Sent', done: item.status === 'shipped' || Boolean(item.checkpoints.dispatched) || item.status === 'delivered' },

@@ -1,11 +1,14 @@
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
-import type { Notification, NotificationPrefs } from '../../../shared/models.js';
+import { WHATSAPP_UPDATES_CONSENT, type Notification, type NotificationPrefs } from '../../../shared/models.js';
 import {
-  categoryOf, isCategory, NOTIFICATION_CATEGORIES, type NotificationCategory,
+  currentNoticeBody, noticeIdentity, type NoticeContext, categoryOf, isCategory, NOTIFICATION_CATEGORIES, type NotificationCategory,
 } from '../../../shared/notifications.js';
 import { getAuthService } from '../auth/index.js';
 import { getRepository } from '../data/index.js';
+import { badgeIdOf, badgePagePath } from '../play.js';
+import { BADGE_META, SALE_MILESTONES } from '../../../shared/play.js';
 import { isVisibleNotice, sendHeldPushesSoon } from '../push.js';
+import { whatsappUpdatesAllowed, whatsappUpdatesEnabled } from '../whatsapp-updates.js';
 import { error, handler, json } from './http.js';
 
 /**
@@ -27,30 +30,64 @@ const SCAN_PASSES = 4;
 const UNREAD_WINDOW = 100;
 
 /**
- * The newest row of each group, the rest dropped.
+ * The newest row of each group, the rest dropped - counting the unread ones
+ * it stands for.
  *
  * New events fold into one row per thing (see notify.ts), but rows written
  * before that rule - or past how far back it looks - can leave a conversation
- * on several lines. Newest first in, so the one kept is the latest.
+ * on several lines, and so does a notice held while its step can be undone,
+ * which is written as its own row because it cannot fold into a row the buyer
+ * may not see yet. Newest first in, so the one kept is the latest; while it is
+ * unread its count takes in the unread rows under it, so three steps sent one
+ * after another read "3 updates", not one update and two lost.
  */
 function oneEach(rows: readonly Notification[]): Notification[] {
-  const seen = new Set<string>();
-  return rows.filter((row) => {
-    if (!row.group) return true;
-    if (seen.has(row.group)) return false;
-    seen.add(row.group);
-    return true;
-  });
+  const kept = new Map<string, Notification>();
+  const out: Notification[] = [];
+  for (const row of rows) {
+    if (!row.group) {
+      out.push(row);
+      continue;
+    }
+    const top = kept.get(row.group);
+    if (!top) {
+      const copy = { ...row };
+      kept.set(row.group, copy);
+      out.push(copy);
+    } else if (top.readAt === null && row.readAt === null) {
+      top.count = (top.count ?? 1) + (row.count ?? 1);
+    }
+  }
+  return out;
 }
 
-function wire(row: Notification) {
+/** "New badge: 🛍️ First sale" sent when sales badges still lived in the wallet. */
+function isOldSaleBadgeNews(row: Notification): boolean {
+  if ((row.kind !== 'prize_won' && row.kind !== 'shop_badge') || row.link !== '/wallet' || !row.title.startsWith('New badge:')) return false;
+  return SALE_MILESTONES.some((step) => row.title.endsWith(BADGE_META[step.kind].label)) || /\b100 sales$/.test(row.title);
+}
+
+/** A shop's sales badge, told before it had a kind of its own: shop news, filed with orders. */
+function isSaleBadgeNews(row: Notification): boolean {
+  if (row.kind !== 'prize_won' || !row.title.startsWith('New badge:')) return false;
+  return SALE_MILESTONES.some((step) => row.title.endsWith(BADGE_META[step.kind].label)) || /\b100 sales$/.test(row.title);
+}
+
+/** Where a stored notice is filed, old sale-badge news included. */
+function rowCategory(row: Notification) {
+  return isSaleBadgeNews(row) ? 'orders' as const : categoryOf(row.kind);
+}
+
+function wire(row: Notification, ctx: NoticeContext) {
   return {
     id: row.id,
     kind: row.kind,
-    category: categoryOf(row.kind),
+    category: rowCategory(row),
     title: row.title,
-    body: row.body,
+    body: currentNoticeBody(row.body),
     link: row.link,
+    /** Which of the person's identities it is for - profile, shop, forwarder or artist - for the mark beside its time. */
+    identity: noticeIdentity(row, ctx),
     read: row.readAt !== null,
     count: row.count ?? 1,
     /** What it is about, when it stands for a run of events: one row per group. */
@@ -102,6 +139,37 @@ function changedSince(seen: BellVersion, stamp: { count: number; lastWriteAt: nu
  * `{ unchanged: true }` from one small read when nothing has been written
  * since - which is what most polls find - instead of filling a page again.
  */
+/**
+ * What a page of notices needs to say whose each one is: the person's handles,
+ * and for each order or dispute it links to, whether they sold or bought.
+ */
+async function noticeContext(repository: Awaited<ReturnType<typeof getRepository>>, userId: string, page: Notification[]): Promise<NoticeContext> {
+  const idAfter = (prefix: string) => [...new Set(page
+    .map((row) => row.link.split('?')[0]!)
+    .filter((path) => path.startsWith(prefix))
+    .map((path) => { try { return decodeURIComponent(path.slice(prefix.length).split('/')[0]!); } catch { return ''; } })
+    .filter(Boolean))];
+  const sideIn = (order: { buyerId: string; sellerId: string } | null) =>
+    order?.sellerId === userId ? 'seller' as const : order?.buyerId === userId ? 'buyer' as const : null;
+  const [person, orders, disputes] = await Promise.all([
+    repository.getUserById(userId).catch(() => null),
+    Promise.all(idAfter('/order/').map(async (id) => [id, await repository.getOrder(id).catch(() => null)] as const)),
+    Promise.all(idAfter('/dispute/').map(async (id) => {
+      const dispute = await repository.getDisputeById(id).catch(() => null);
+      return [id, dispute ? await repository.getOrder(dispute.orderId).catch(() => null) : null] as const;
+    })),
+  ]);
+  const sides = (rows: readonly (readonly [string, { buyerId: string; sellerId: string } | null])[]) =>
+    new Map(rows.flatMap(([id, order]) => { const s = sideIn(order); return s ? [[id, s] as const] : []; }));
+  return {
+    userId,
+    personHandle: person?.username ?? null,
+    shopHandle: person?.sellerProfile?.username ?? null,
+    orderSide: sides(orders),
+    disputeSide: sides(disputes),
+  };
+}
+
 async function list(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   const user = await auth.requireAuth(request);
@@ -139,7 +207,7 @@ async function list(request: HttpRequest, _context: InvocationContext) {
   const unreadRows = oneEach(latest.filter((row) => isVisibleNotice(row, now))).filter((row) => row.readAt === null);
   const unreadByCategory: Partial<Record<NotificationCategory, number>> = {};
   for (const row of unreadRows) {
-    const key = categoryOf(row.kind);
+    const key = rowCategory(row);
     unreadByCategory[key] = (unreadByCategory[key] ?? 0) + 1;
   }
 
@@ -147,22 +215,27 @@ async function list(request: HttpRequest, _context: InvocationContext) {
      The cursor is the stored time of the last row looked at, so the next page
      carries on from exactly there, whatever this one skipped. */
   const page: Notification[] = [];
-  const groups = new Set<string>();
+  const groups = new Map<string, Notification>();
   let cursor = before;
   let more = false;
   let resume: string | null = null;
   for (let pass = 0; pass < SCAN_PASSES; pass += 1) {
     const batch = await repository.listNotifications(user.id, SCAN_BATCH, cursor);
     for (const row of batch) {
-      if (isVisibleNotice(row, now) && (!category || categoryOf(row.kind) === category)
-        && !(row.group && groups.has(row.group))) {
+      const shown = isVisibleNotice(row, now) && (!category || rowCategory(row) === category);
+      const top = shown && row.group ? groups.get(row.group) : undefined;
+      if (top) {
+        // Under its group's line: an unread one adds to the line's count (see oneEach).
+        if (top.readAt === null && row.readAt === null) top.count = (top.count ?? 1) + (row.count ?? 1);
+      } else if (shown) {
         // One more than fits: there is a next page, starting with this row.
         if (page.length === limit) {
           more = true;
           break;
         }
-        page.push(row);
-        if (row.group) groups.add(row.group);
+        const copy = { ...row };
+        page.push(copy);
+        if (row.group) groups.set(row.group, copy);
       }
       resume = row.createdAt;
     }
@@ -173,9 +246,18 @@ async function list(request: HttpRequest, _context: InvocationContext) {
   }
   const nextBefore = more ? resume : null;
 
+  // A sales badge's news from before it moved to the shop's page pointed at the
+  // wallet; it opens the shop's page with the badge up close, like news since.
+  if (page.some(isOldSaleBadgeNews)) {
+    const shopHandle = (await repository.getUserById(user.id))?.sellerProfile?.username;
+    const to = badgePagePath(shopHandle, badgeIdOf('first_sale'));
+    if (to) for (const row of page) if (isOldSaleBadgeNews(row)) row.link = to;
+  }
+
+  const ctx = await noticeContext(repository, user.id, page);
   return json(200, {
     notifications: page
-      .map(wire)
+      .map((row) => wire(row, ctx))
       // Sorted by when they became visible, so a held notice lands at the top
       // when it appears rather than three minutes down.
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
@@ -213,7 +295,7 @@ async function markRead(request: HttpRequest, _context: InvocationContext) {
   const rows = (await repository.listNotifications(user.id, UNREAD_WINDOW))
     .filter((row) => isVisibleNotice(row));
   const named = rows.filter((row) =>
-    (!ids || ids.includes(row.id)) && (!category || categoryOf(row.kind) === category));
+    (!ids || ids.includes(row.id)) && (!category || rowCategory(row) === category));
   if (typeof body.id === 'string' && named.length === 0) return error(404, 'not_found', 'No such notification.');
   // A row is its whole group: reading the line for a conversation reads any
   // older line for it too, or that one would surface the moment this one did.
@@ -234,7 +316,8 @@ function prefsOf(prefs: NotificationPrefs | undefined): NotificationPrefs {
   return {
     pushOff: prefs?.pushOff ?? [], quietHours: prefs?.quietHours ?? false, timeZone: prefs?.timeZone ?? null,
     shopMessagesOff: prefs?.shopMessagesOff ?? false,
-    whatsappUpdatesOff: prefs?.whatsappUpdatesOff ?? false,
+    whatsappUpdatesOff: !whatsappUpdatesAllowed(prefs),
+    whatsappUpdatesConsent: whatsappUpdatesAllowed(prefs) ? prefs!.whatsappUpdatesConsent! : null,
   };
 }
 
@@ -255,7 +338,8 @@ async function settings(request: HttpRequest, _context: InvocationContext) {
   const repository = await getRepository();
   const me = await repository.getUserById(user.id);
   if (!me) return error(404, 'not_found', 'No such account.');
-  return json(200, { prefs: prefsOf(me.notificationPrefs) });
+  // Whether WhatsApp sending is set up here at all: off, the app shows no switch for it.
+  return json(200, { prefs: prefsOf(me.notificationPrefs), whatsappUpdates: whatsappUpdatesEnabled() });
 }
 
 /**
@@ -264,13 +348,18 @@ async function settings(request: HttpRequest, _context: InvocationContext) {
  * `{ pushOff?: category[], quietHours?: boolean, timeZone?: string }`. What
  * is left out stays as it was. The bell gets everything either way: this is
  * only about the lock screen.
+ *
+ * Turning WhatsApp updates on (`whatsappUpdatesOff: false`) also needs
+ * `whatsappConsent: true`, sent only by the switch that shows the words of
+ * WHATSAPP_UPDATES_CONSENT; the time and those words are stored as the record
+ * of the yes. Turning them off drops it.
  */
 async function saveSettings(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   const user = await auth.requireAuth(request);
   const repository = await getRepository();
 
-  let body: { pushOff?: unknown; quietHours?: unknown; timeZone?: unknown; shopMessagesOff?: unknown; whatsappUpdatesOff?: unknown };
+  let body: { pushOff?: unknown; quietHours?: unknown; timeZone?: unknown; shopMessagesOff?: unknown; whatsappUpdatesOff?: unknown; whatsappConsent?: unknown };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -288,6 +377,12 @@ async function saveSettings(request: HttpRequest, _context: InvocationContext) {
   if (body.whatsappUpdatesOff !== undefined && typeof body.whatsappUpdatesOff !== 'boolean') {
     return error(400, 'invalid_settings', 'WhatsApp updates are on or off.');
   }
+  if (body.whatsappUpdatesOff === false && !whatsappUpdatesEnabled()) {
+    return error(400, 'whatsapp_updates_unavailable', 'WhatsApp updates are not available yet.');
+  }
+  if (body.whatsappUpdatesOff === false && body.whatsappConsent !== true) {
+    return error(400, 'consent_required', 'Agree to get shipment updates on WhatsApp to turn them on.');
+  }
 
   const me = await repository.getUserById(user.id);
   if (!me) return error(404, 'not_found', 'No such account.');
@@ -300,6 +395,10 @@ async function saveSettings(request: HttpRequest, _context: InvocationContext) {
     timeZone: validTimeZone(body.timeZone) ?? current.timeZone,
     shopMessagesOff: typeof body.shopMessagesOff === 'boolean' ? body.shopMessagesOff : current.shopMessagesOff,
     whatsappUpdatesOff: typeof body.whatsappUpdatesOff === 'boolean' ? body.whatsappUpdatesOff : current.whatsappUpdatesOff,
+    whatsappUpdatesConsent: body.whatsappUpdatesOff === false
+      // Already on: keep the original record rather than a fresh time.
+      ? current.whatsappUpdatesConsent ?? { at: new Date().toISOString(), wording: WHATSAPP_UPDATES_CONSENT }
+      : body.whatsappUpdatesOff === true ? null : current.whatsappUpdatesConsent,
   };
   await repository.updateUser({ ...me, notificationPrefs: next, updatedAt: new Date().toISOString() });
   return json(200, { prefs: next });

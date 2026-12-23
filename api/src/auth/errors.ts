@@ -38,7 +38,7 @@ export class AuthError extends Error {
     return new AuthError(
       401,
       'no_session',
-      'No session was sent with this request. If you signed in just now, the browser was not given a session cookie.',
+      'Please sign in to do that.',
     );
   }
 
@@ -53,14 +53,14 @@ export class AuthError extends Error {
     return new AuthError(
       401,
       'session_unverified',
-      'This session was not issued by this server, so it has been cleared. Sign in again.',
+      "You've been signed out. Please sign in again.",
       cookies,
     );
   }
 
   /** An ordinary end of session: the token was ours, and its time ran out. */
   static sessionExpired(cookies: string[] = []): AuthError {
-    return new AuthError(401, 'session_expired', 'This session has expired. Sign in again.', cookies);
+    return new AuthError(401, 'session_expired', "You've been signed out because it has been a while. Please sign in again.", cookies);
   }
 
   /** A valid token whose session was explicitly ended. */
@@ -68,7 +68,7 @@ export class AuthError extends Error {
     return new AuthError(
       401,
       'session_ended',
-      'This session was signed out. Sign in again.',
+      "You've been signed out. Please sign in again.",
       cookies,
     );
   }
@@ -92,7 +92,7 @@ export class AuthError extends Error {
     return new AuthError(
       401,
       'account_unavailable',
-      'Your account is no longer available on this server. Accounts are not durable until a database is configured.',
+      "We couldn't find your account. Please sign in again, or create a new account.",
       cookies,
     );
   }
@@ -135,6 +135,28 @@ export class AuthError extends Error {
         ? `To ${what} on Figmark, verify ${list} first (Profile → Verification).`
           + (selling && !done.aadhaar ? ' Your Aadhaar-linked mobile must be the same number as your WhatsApp.' : '')
         : `Your account cannot ${what} yet. Open Profile → Verification to see why.`,
+    );
+  }
+
+  /**
+   * Buying or selling an operator has paused: said as that, with their reason,
+   * not as missing verification the person has already done. Null when the
+   * refusal is not a pause.
+   */
+  static tradePaused(
+    user: { tradePause?: { buy: boolean; sell: boolean; reason: string } | null },
+    capabilities: readonly string[],
+  ): AuthError | null {
+    const pause = user.tradePause;
+    if (!pause) return null;
+    const buying = capabilities.includes('buy') && pause.buy;
+    const selling = capabilities.includes('sell') && pause.sell;
+    if (!buying && !selling) return null;
+    const what = buying && selling ? 'buying and selling' : buying ? 'buying' : 'selling';
+    return new AuthError(
+      403,
+      'trade_paused',
+      `Figmark's team has paused your ${what}.${pause.reason ? ` ${pause.reason}` : ''} If you think it is a mistake, raise an appeal from the notice at the top of the app.`,
     );
   }
 

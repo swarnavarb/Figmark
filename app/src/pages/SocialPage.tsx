@@ -1,3 +1,4 @@
+import { HAS_KEYBOARD } from '../keyboard';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { CommunityNotices } from '../components/CommunityAlerts';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
@@ -15,8 +16,10 @@ import { WantedPage } from './WantedPage';
 import { VerifyNudge } from '../components/VerifyNudges';
 import { useToast } from '../components/Feedback';
 import { Spinner } from '../components/Spinner';
+import { DeskColumns } from '../components/DeskColumns';
 import { FollowSuggestions } from '../components/FollowSuggestions';
 import { useSession } from '../session';
+import { PostDna } from '../components/DnaKit';
 import '../styles/SocialPage.css';
 
 /**
@@ -46,9 +49,9 @@ export function SocialPage() {
       <div className="social socialtab">
         <SocialTop view={view} onView={setView} />
         <VerifyNudge />
-        <main className="page tab-view social">
+        <main className="page social">
           <div className="tab-view" key={view}>
-            {view === 'feed' && <><CommunityNotices /><FollowingFeed /></>}
+            {view === 'feed' && <DeskColumns><CommunityNotices /><FollowingFeed /></DeskColumns>}
             {view === 'wanted' && <WantedPage />}
             {view === 'channels' && <ChannelList />}
             {view === 'forums' && <Forums />}
@@ -280,6 +283,14 @@ function FollowingFeed() {
     }
   }, [as, filter, load]);
 
+  // Somebody was just followed: read the feed now, and once more a moment
+  // later - the follow may not have reached every server the first read can
+  // land on, and a feed still saying "quiet" after a follow reads as broken.
+  const refollowed = useCallback(() => {
+    void load();
+    window.setTimeout(() => void load(), 1500);
+  }, [load]);
+
   const reachEnd = useNearScreen(!own && next && !error ? loadMore : null);
 
   // A channel message is said to the room, never to the feed - whatever the
@@ -332,15 +343,18 @@ function FollowingFeed() {
         <FeedSkeleton />
       ) : filter === 'all' && shown.length === 0 && !next ? (
         <>
-          <EmptyState title="Your feed is quiet">
-            This is where the shops, collectors and groups you follow post their drops, unboxings and flexes.
-            Follow a few and it fills up.
-            <span className="feed__empty-go">
+          <div className="feed__start">
+            <p className="feed__starttext">
+              <strong>Nothing from people you follow yet.</strong> Follow shops, collectors and groups to see their
+              drops, unboxings and flexes first. Until then, here's what's happening across Figmark.
+            </p>
+            <span className="feed__start-go">
               <Link to="/discover" className="btn btn--sm">Find people in Discover</Link>
               <Link to="/social?view=forums" className="btn btn--quiet btn--sm">Browse forums</Link>
             </span>
-          </EmptyState>
-          <FollowSuggestions title="Start with these" onFollowed={() => void load()} />
+          </div>
+          <FollowSuggestions title="Start with these" onFollowed={refollowed} />
+          <AfterFollowing exclude={[]} empty />
         </>
       ) : shown.length === 0 ? (
         filter === 'saved' ? (
@@ -361,7 +375,7 @@ function FollowingFeed() {
         )
       ) : (
         <>
-          {starting && filter === 'all' && <FollowSuggestions title="Follow a few more" onFollowed={() => void load()} />}
+          {starting && filter === 'all' && <FollowSuggestions title="Follow a few more" onFollowed={refollowed} />}
           {entries.map((entry, index) => (
             <FeedItem key={entry.kind === 'post' ? `${as ?? 'me'}-${entry.card.post.id}` : `run-${entry.cards[0]!.post.id}`}
               entry={entry} caughtUp={index === caughtUpAt} onRemoved={remove} onReposted={repost} />
@@ -381,12 +395,18 @@ function FollowingFeed() {
 }
 
 /**
- * Under the last post from the people followed: Discover, carrying on.
+ * Under the last post from the people followed: Discover, carrying on. With
+ * nothing followed (a brand-new account), it is the feed itself, so the page
+ * is never empty.
  *
  * Only what is new to Discover is shown here - when Discover starts going
  * round again with older favourites, this stops and points there instead.
  */
-function AfterFollowing({ exclude }: { exclude: readonly PostCard[] }) {
+function AfterFollowing({ exclude, empty = false }: {
+  exclude: readonly PostCard[];
+  /** Nothing from the people followed at all: Discover is the feed, not an epilogue to it. */
+  empty?: boolean;
+}) {
   const [cards, setCards] = useState<PostCard[]>([]);
   /** Undefined before the first page; null when there is nothing more. */
   const [cursor, setCursor] = useState<string | null | undefined>(undefined);
@@ -410,10 +430,12 @@ function AfterFollowing({ exclude }: { exclude: readonly PostCard[] }) {
   const reach = useNearScreen(cursor === null ? null : pull);
   return (
     <section className="feed__after" aria-label="More from across Figmark">
-      <div className="feed__caught" role="separator">
-        <Icon name="check" size={14} /> <span>You've seen everything from people you follow</span>
-      </div>
-      {cards.length > 0 && <h2 className="feed__aftertitle">More from across Figmark</h2>}
+      {!empty && (
+        <div className="feed__caught" role="separator">
+          <Icon name="check" size={14} /> <span>You've seen everything from people you follow</span>
+        </div>
+      )}
+      {cards.length > 0 && <h2 className="feed__aftertitle">{empty ? 'Happening across Figmark' : 'More from across Figmark'}</h2>}
       {cards.map((card) => <SocialPostCard key={`after-${card.post.id}`} card={card} />)}
       {cursor !== null ? (
         <div ref={reach} className="feed__afterload"><Spinner size={14} label="Loading" /></div>
@@ -623,6 +645,8 @@ function PostPageBody() {
         ) : (
           <SocialPostCard key={voice.storeId ?? 'me'} card={card} openComments onRemoved={() => setGone(true)} />
         ))}
+        {/* The products this post shows or names, each its own Product DNA. */}
+        {card && !gone && <PostDna channelId={card.post.channelId} postId={card.post.id} about={card.post.body} />}
       </main>
     </div>
   );
@@ -736,7 +760,7 @@ function Forums() {
 
       {creating && (
         <form className="forumnew" onSubmit={create}>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name it - Customs and duty" required autoFocus
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name it - Customs and duty" required autoFocus={HAS_KEYBOARD}
             aria-label="Forum name" />
           <input value={description} onChange={(e) => setDescription(e.target.value)}
             placeholder="One line on what it is for" aria-label="What it is for" />

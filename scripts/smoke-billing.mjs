@@ -121,6 +121,51 @@ await check('pricing an operator sends is checked: bands rise, percentages are c
   assert.equal(fine.pricing.pro.plans.length, 3, 'every plan is kept; the ones not sent keep their defaults');
 });
 
+await check('a seller is flagged for cancelling only after the admin\'s count of cancellations, and the rate', () => {
+  const now = Date.parse('2026-11-20T12:00:00Z');
+  const order = (cancelled) => ({ placedAt: '2026-11-10T10:00:00Z', sellerCancelledAt: cancelled ? '2026-11-11T10:00:00Z' : null });
+  const shop = (orders, cancels) => [...Array(orders - cancels).fill(0).map(() => order(false)), ...Array(cancels).fill(0).map(() => order(true))];
+  const rules = B.DEFAULT_PRICING.cancels;
+  assert.equal(rules.minCancels, 10, 'ten by default');
+  assert.equal(B.cancelStats(shop(8, 2), rules, now).over, false, 'two cancellations on a quiet shop (25%) are not a pattern');
+  assert.equal(B.cancelStats(shop(40, 9), rules, now).over, false, 'nine is still under the count');
+  assert.equal(B.cancelStats(shop(40, 10), rules, now).over, true, 'ten at 25% is flagged');
+  assert.equal(B.cancelStats(shop(100, 10), rules, now).over, false, 'ten at 10% is under the rate');
+  assert.equal(B.cancelStats(shop(8, 2), { ...rules, minCancels: 2 }, now).over, true, 'the admin can lower the count');
+  assert.equal(B.cleanPricing({ cancels: { minCancels: 3 } }).pricing.cancels.minCancels, 3);
+  assert.match(B.cleanPricing({ cancels: { minCancels: 0 } }).error, /1 to 1,000 cancellations/);
+  assert.equal(B.cleanPricing({ cancels: { maxPct: 30 } }).pricing.cancels.minCancels, 10, 'a stored copy from before the setting keeps the default');
+});
+
+await check('warning signs count what the operators set, over their window', async () => {
+  const W = await import(new URL('shared/behaviour.js', dist));
+  const now = Date.parse('2026-11-20T12:00:00Z');
+  const rules = B.DEFAULT_PRICING.behaviour;
+  assert.deepEqual([rules.windowDays, rules.fakeClaims, rules.unpaidOrders, rules.waitlistNoShows, rules.refundOverdueDays], [30, 5, 3, 2, 7]);
+  const counts = W.countBehaviour({
+    purchases: [
+      { id: 'a', placedAt: 'x', status: 'pending_payment', paidMinor: 0, claimsDeniedAt: ['2026-11-01T00:00:00Z', '2026-11-02T00:00:00Z'] },
+      { id: 'b', placedAt: 'x', status: 'confirmed', paidMinor: 500, claimsDeniedAt: ['2026-11-03T00:00:00Z'] },
+      { id: 'c', placedAt: 'x', status: 'pending_payment', paidMinor: 0, claimsDeniedAt: ['2026-09-01T00:00:00Z'] },
+      { id: 'held-then-bought', placedAt: '2026-11-05T00:00:00Z', status: 'confirmed', paidMinor: 500 },
+    ],
+    sales: [
+      { id: 's1', status: 'payment_reversal_pending', paidMinor: 500, reversal: { initiatedAt: '2026-11-01T00:00:00Z' } },
+      { id: 's2', status: 'payment_reversal_pending', paidMinor: 500, reversal: { initiatedAt: '2026-11-18T00:00:00Z' } },
+    ],
+    entries: [{ rejectedWhy: 'lapsed', rejectedAt: '2026-11-10T00:00:00Z' }, { rejectedWhy: 'seller', rejectedAt: '2026-11-10T00:00:00Z' }],
+    holds: [{ orderId: 'gone', at: '2026-11-04T00:00:00Z' }, { orderId: 'held-then-bought', at: '2026-11-04T00:00:00Z' }],
+  }, rules, now);
+  assert.deepEqual(counts, { fake_claims: 2, unpaid_orders: 1, waitlist_no_shows: 1, unreturned_refunds: 1, denied_payments: 0 },
+    'a paid order and an old denial do not count; a bought hold does not; only the overdue refund counts');
+  const warnings = W.warningsFor({ ...counts, fake_claims: 5 }, rules, [{ kind: 'fake_claims', count: 4, limit: 5, at: 'earlier' }], 'now');
+  assert.deepEqual(warnings.map((w) => [w.kind, w.at]), [['fake_claims', 'earlier'], ['unreturned_refunds', 'now']]);
+  assert.deepEqual(W.warningsFor(counts, { ...rules, enabled: false }, [], 'now'), [], 'switched off warns nobody');
+  assert.equal(B.cleanPricing({ behaviour: { fakeClaims: 5 } }).pricing.behaviour.fakeClaims, 5);
+  assert.match(B.cleanPricing({ behaviour: { waitlistNoShows: 0 } }).error, /waitlist/);
+  assert.match(B.cleanPricing({ behaviour: { refundOverdueDays: 90 } }).error, /1 to 60 days/);
+});
+
 /* ── The console ───────────────────────────────────────────────────────── */
 console.log('pricing in the console');
 
@@ -137,6 +182,12 @@ await check('anybody reads the pricing; only an operator changes it, and a bad c
   assert.equal(saved.jsonBody.graceDays, 5);
   assert.equal(saved.jsonBody.fees.forwarderPerKgMinor, 1_500);
   assert.equal(saved.jsonBody.fees.shop.length, 2, 'what was not sent is kept');
+  assert.deepEqual(saved.jsonBody.fees.artist, [{ upToMinor: null, mode: 'percent', value: 100 }], 'artists pay 1% by default');
+  {
+    const { platformFee, feeTermsFor } = await import(new URL('shared/billing.js', dist));
+    const terms = feeTermsFor(saved.jsonBody, 'forwarder', null);
+    assert.equal(platformFee(terms, { amountMinor: 8_20_000, kg: 4 }).feeMinor, 6_000, 'a forwarder parcel pays per chargeable kg');
+  }
 });
 
 /* ── Pro ───────────────────────────────────────────────────────────────── */
@@ -177,6 +228,19 @@ await check('a voucher an operator made gives its days once per account, and sto
   assert.equal((await billing.opsMakeVouchersRoute(req({ headers: shop.headers, body: { days: 30, code: 'LAUNCH-30' } }), ctx)).status, 409, 'a code is unique');
   const one = await newPerson('Voucher One');
   const two = await newPerson('Voucher Two');
+  const untilBefore = (await repository.getUserById(one.id)).pro?.until ?? null;
+  const plain = await billing.checkVoucherRoute(req({ headers: one.headers, body: { code: 'launch-30' } }), ctx);
+  assert.equal(plain.status, 200, JSON.stringify(plain.jsonBody));
+  assert.equal(plain.jsonBody.voucher.title, '30 days of Pro, free', 'no words set: a plain line from the days');
+  assert.equal(plain.jsonBody.voucher.redeemed, undefined, 'the popup never shows who used a code');
+  const edited = await billing.opsEditVoucherRoute(req({ headers: shop.headers, params: { code: 'LAUNCH-30' }, body: { title: 'Launch gift', details: 'A month of Pro, on us.' } }), ctx);
+  assert.equal(edited.status, 200, JSON.stringify(edited.jsonBody));
+  const read = (await billing.checkVoucherRoute(req({ headers: one.headers, body: { code: 'LAUNCH-30' } }), ctx)).jsonBody.voucher;
+  assert.equal(read.title, 'Launch gift');
+  assert.equal(read.details, 'A month of Pro, on us.');
+  assert.equal(read.days, 30);
+  assert.equal((await repository.getUserById(one.id)).pro?.until ?? null, untilBefore, 'checking a code spends nothing');
+  assert.equal((await billing.checkVoucherRoute(req({ headers: one.headers, body: { code: 'NOPE' } }), ctx)).status, 400);
   const redeemed = await billing.redeemVoucherRoute(req({ headers: one.headers, body: { code: ' launch-30 ' } }), ctx);
   assert.equal(redeemed.status, 200, JSON.stringify(redeemed.jsonBody));
   assert.equal(redeemed.jsonBody.active, true);
@@ -339,24 +403,29 @@ console.log('cancellations');
 await check('a seller over the limit is flagged, told, and direct buying pauses; an appeal reaches the console, which clears it', async () => {
   const seller = await newPerson('Cancels A Lot');
   const ids = [];
-  for (let index = 0; index < 6; index += 1) {
-    const id = `ord_cx_${index}_${seller.id.slice(-4)}`;
-    await repository.createOrder({
-      ...structuredClone(anyOrder), id, sellerId: seller.id, placedAt: ago(2), createdAt: ago(2), updatedAt: ago(2),
-      status: index < 2 ? 'cancelled' : 'confirmed', sellerCancelledAt: index < 2 ? ago(1) : null, feeTerms: terms,
-    });
-    ids.push(id);
-  }
+  const addOrders = async (from, count, cancelled) => {
+    for (let index = from; index < from + count; index += 1) {
+      const id = `ord_cx_${index}_${seller.id.slice(-4)}`;
+      const off = index - from < cancelled;
+      await repository.createOrder({
+        ...structuredClone(anyOrder), id, sellerId: seller.id, placedAt: ago(2), createdAt: ago(2), updatedAt: ago(2),
+        status: off ? 'cancelled' : 'confirmed', sellerCancelledAt: off ? ago(1) : null, feeTerms: terms,
+      });
+      ids.push(id);
+    }
+  };
+  await addOrders(0, 6, 2);
   await billing.opsFeesRoute(req({ headers: shop.headers }), ctx);
   const { noteFeeAccount } = await import(new URL('api/src/billing.js', dist));
   await noteFeeAccount(repository, seller.id, 'Cancels A Lot');
+  // Two cancellations on a quiet shop (33%) are under the admin's count of ten.
+  assert.equal(await noteSellerCancel(repository, seller.id), null, '2 of 6 is not flagged any more');
+  assert.equal(await directRefusal(repository, seller.id), null, 'direct buying stays on');
+  await addOrders(6, 34, 8);
   const flag = await noteSellerCancel(repository, seller.id);
-  assert.equal(flag.status, 'flagged', '2 of 6 is 33%, over 20%');
+  assert.equal(flag.status, 'flagged', '10 of 40 is ten cancellations at 25%, over 20%');
   assert.equal(flag.directPaused, true);
   assert.ok(await directRefusal(repository, seller.id), 'direct buying refused');
-  const mine = (await cancels.myCancelsRoute(req({ headers: seller.headers }), ctx)).jsonBody;
-  assert.equal(mine.directPaused, true);
-  assert.equal(mine.stats.cancelled, 2);
   assert.equal((await cancels.cancelAppealRoute(req({ headers: seller.headers, body: { text: 'short' } }), ctx)).status, 400);
   const appealed = await cancels.cancelAppealRoute(req({ headers: seller.headers, body: { text: 'A supplier shipment was lost at customs.' } }), ctx);
   assert.equal(appealed.jsonBody.flag.status, 'appealed');
@@ -553,6 +622,108 @@ await check('a percentage can be capped: "10% off up to ₹120" stops at ₹120,
   assert.equal(loyal.rewardOffMinor(card.card.rewards[0], 500_000), 12_000);
   assert.equal(loyal.percentReward(card.card.rewards[1], 500_000), 25_000, 'no cap');
   assert.equal(loyal.rewardWords(card.card.rewards[0], (m) => `₹${m / 100}`), '10% off up to ₹120');
+});
+
+await check('two items paid in full with shipping, filed into one lot later: free shipping on 2+ owes the shipping back', async () => {
+  const { repriceBasket } = await import(new URL('api/src/offers.js', dist));
+  const { orderTotalMinor } = await import(new URL('shared/service-stores.js', dist));
+  const buyer = await newPerson('Lot Shipping Buyer');
+  const base = await repository.getListing(anyOrder.listingId);
+  const offer = { id: 'fs2', kind: 'free_shipping', minItems: 2, scope: 'lot' };
+  const listing = { ...structuredClone(base), id: `lst_ship_${buyer.id.slice(-4)}`, sellerId: shop.id, quantityAvailable: 50, status: 'active', shippingMinor: 5_000, offers: [offer] };
+  await repository.createListing(listing);
+  const at = new Date().toISOString();
+  const paid = async (tag) => {
+    const order = {
+      ...structuredClone(anyOrder), id: `ord_ship_${tag}_${buyer.id.slice(-4)}`, sellerId: shop.id, buyerId: buyer.id, listingId: listing.id,
+      status: 'confirmed', placedAt: at, createdAt: at, updatedAt: at, completedAt: null, quantity: 1, unitPriceMinor: 1_00_000,
+      shippingMinor: 5_000, shipPerItemMinor: 5_000, offerRules: [offer], appliedOffers: [], offerDiscountMinor: 0, loyaltyOffMinor: 0,
+      paymentStatus: 'paid', paidInFull: true, lotId: 'awaiting_lot', hold: { state: 'none' }, credits: [], closure: null,
+      payments: [{ id: `pay_${tag}`, at, kind: 'full', method: 'upi', amountMinor: 1_05_000, batchId: null, batchTotalMinor: null, reference: null, recordedBy: buyer.id }],
+    };
+    await repository.createOrder(order);
+    return order.id;
+  };
+  // Bought one at a time, each paid in full with its ₹50 shipping: no lot yet, so no offer.
+  const first = await paid('a');
+  await repriceBasket(repository, shop.id, buyer.id, 'ordered', { quiet: true });
+  const second = await paid('b');
+  await repriceBasket(repository, shop.id, buyer.id, 'ordered', { quiet: true });
+  for (const id of [first, second]) assert.equal((await repository.getOrder(id)).shippingMinor, 5_000, 'shipping charged while apart');
+  // The shop files both into one lot, as the lot screen does, and the basket is priced again.
+  for (const id of [first, second]) await repository.updateOrder({ ...(await repository.getOrder(id)), lotId: 'lot_ship_test' });
+  await repriceBasket(repository, shop.id, buyer.id, 'lot', { quiet: true });
+  for (const id of [first, second]) {
+    const order = await repository.getOrder(id);
+    assert.equal(order.shippingMinor, 0, 'shipping is free once they share a lot');
+    assert.equal(orderTotalMinor(order), 1_00_000);
+    assert.equal(order.offerRefundDueMinor, 5_000, 'the ₹50 shipping each paid is owed back');
+    assert.equal(order.paymentStatus, 'paid');
+    const choice = order.credits.find((credit) => credit.origin === 'offer');
+    assert.equal(choice?.status, 'choosing', 'the buyer chooses how it comes back');
+    assert.equal(choice.amountMinor, 5_000);
+    assert.equal(choice.storeCreditOfferMinor, 5_000, 'credit offered starts at what is owed');
+  }
+  // Priced again with nothing new: still one choice each, not a second.
+  await repriceBasket(repository, shop.id, buyer.id, 'lot', { quiet: true });
+  for (const id of [first, second]) {
+    assert.equal((await repository.getOrder(id)).credits.filter((credit) => credit.origin === 'offer').length, 1);
+  }
+
+  const orders = await import(new URL('order-routes.js', fns));
+  const creditOf = async (id) => (await repository.getOrder(id)).credits.find((credit) => credit.origin === 'offer');
+  // The shop offers more store credit on the first; never less, never by the buyer.
+  const c1 = await creditOf(first);
+  const less = await orders.offerMoreCreditRoute(req({ headers: shop.headers, params: { id: first }, body: { creditId: c1.id, amountMinor: 4_000 } }), ctx);
+  assert.equal(less.status, 400, 'an offer below what is owed is refused');
+  const byBuyer = await orders.offerMoreCreditRoute(req({ headers: buyer.headers, params: { id: first }, body: { creditId: c1.id, amountMinor: 8_000 } }), ctx);
+  assert.equal(byBuyer.status, 403);
+  const more = await orders.offerMoreCreditRoute(req({ headers: shop.headers, params: { id: first }, body: { creditId: c1.id, amountMinor: 8_000 } }), ctx);
+  assert.equal(more.status, 200, JSON.stringify(more.jsonBody));
+  assert.equal((await creditOf(first)).storeCreditOfferMinor, 8_000);
+  // While the buyer is choosing, the shop cannot refund or keep it.
+  assert.ok(!(await repository.getOrder(first)).credits.some((credit) => credit.status === 'open'));
+
+  // The buyer takes the store credit on the first: ₹80 in their wallet, the refund settled.
+  const took = await orders.chooseOfferRefundRoute(req({ headers: buyer.headers, params: { id: first }, body: { creditId: c1.id, choice: 'store_credit' } }), ctx);
+  assert.equal(took.status, 200, JSON.stringify(took.jsonBody));
+  const afterCredit = await repository.getOrder(first);
+  const settled = afterCredit.credits.find((credit) => credit.id === c1.id);
+  assert.equal(settled.status, 'refunded');
+  assert.equal(settled.chosen, 'store_credit');
+  assert.equal(settled.refundLog.at(-1).storeCreditMinor, 8_000);
+  assert.equal(afterCredit.offerRefundDueMinor, 0);
+  const wallet = (await repository.getUserById(buyer.id)).storeCredits.find((credit) => credit.id === `ofr_${c1.id}`);
+  assert.equal(wallet?.amountMinor, 8_000);
+  assert.equal(wallet.refund, true, 'never lapses');
+  const again = await orders.chooseOfferRefundRoute(req({ headers: buyer.headers, params: { id: first }, body: { creditId: c1.id, choice: 'refund' } }), ctx);
+  assert.equal(again.status, 409, 'chosen once');
+
+  // The second, a refund: an ordinary refund the shop sends and the buyer confirms.
+  const c2 = await creditOf(second);
+  const refund = await orders.chooseOfferRefundRoute(req({ headers: buyer.headers, params: { id: second }, body: { creditId: c2.id, choice: 'refund' } }), ctx);
+  assert.equal(refund.status, 200);
+  const open = (await creditOf(second));
+  assert.equal(open.status, 'open');
+  assert.equal(open.chosen, 'refund');
+  const sent = await orders.refundCreditRoute(req({ headers: shop.headers, params: { id: second }, body: { creditId: c2.id, reference: 'UTR123456', inPerson: true } }), ctx);
+  assert.equal(sent.status, 200, JSON.stringify(sent.jsonBody));
+  assert.equal((await creditOf(second)).status, 'refund_pending');
+
+  // Priced again later: what was chosen is not owed a second time.
+  await repriceBasket(repository, shop.id, buyer.id, 'lot', { quiet: true });
+  for (const id of [first, second]) {
+    const order = await repository.getOrder(id);
+    assert.equal(order.offerRefundDueMinor, 0, 'nothing owed twice');
+    assert.equal(order.credits.filter((credit) => credit.origin === 'offer').length, 1);
+    assert.equal(order.paymentStatus, 'paid');
+  }
+
+  // Both refunds are on the buyer's Refunds screen.
+  const mine = await orders.myRefundsRoute(req({ headers: buyer.headers }), ctx);
+  const rows = mine.jsonBody.refunds.filter((row) => row.origin === 'offer');
+  assert.equal(rows.length, 2);
+  assert.ok(rows.some((row) => row.chosen === 'store_credit' && row.leftMinor === 0));
 });
 
 console.log(`\n${passed} billing checks passed`);

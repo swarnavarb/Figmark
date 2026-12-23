@@ -1,7 +1,7 @@
 /* Moved from styles.css: rules only this chunk's code can match. */
 .discitem__photo .ctype {
   position: absolute; top: 8px; left: 8px;
-  background: rgba(8, 11, 18, 0.72); backdrop-filter: blur(6px);
+  background: rgba(8, 11, 18, 0.72);
 }
 
 /* Discover: the public side, ranked. */
@@ -46,11 +46,10 @@
 .dischero__stat strong { font-family: var(--display); }
 .dischero__btn {
   color: var(--text); border-color: var(--border);
-  background: color-mix(in srgb, var(--surface) 70%, transparent);
-  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  background: color-mix(in srgb, var(--surface) 97%, transparent);
 }
 @media (hover: hover) and (pointer: fine) { .dischero__btn:hover:not(.is-on) { border-color: var(--border-strong); } }
-.dischero__btn.is-on { background: var(--grad-hero); color: #fff; border-color: transparent; box-shadow: var(--shadow-violet); }
+.dischero__btn.is-on { background: var(--chalk); color: var(--ink-black); border-color: transparent; box-shadow: none; }
 /* Live: a lit dot, the colour of "now", breathing. */
 .dischero__pulse {
   position: relative; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
@@ -79,8 +78,7 @@
 }
 .dischero__kicker {
   font-family: var(--mono); font-size: var(--t-2xs); font-weight: var(--w-semi);
-  letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-dim);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); line-height: 1.35;
 }
 /* A guest's way in: one quiet line, all of it the button. */
 .dischero__guest {
@@ -190,16 +188,15 @@
 }
 .spotcard__left {
   padding: 3px 9px; border-radius: var(--r-pill); background: rgba(4, 6, 12, 0.6);
-  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
   font-size: var(--t-2xs); font-weight: var(--w-bold); color: #fff; white-space: nowrap;
 }
-.spotcard__left.is-soon { background: var(--coral); }
+.spotcard__left.is-soon { background: var(--coral); color: var(--coral-ink); }
 .spotcard__shade { position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, transparent 30%, rgba(4, 6, 12, 0.88) 100%); }
 .spotcard__body { display: grid; gap: 6px; padding: var(--s4); min-width: 0; }
 .spotcard__kind {
   display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
   padding: var(--s1) 10px; border-radius: var(--r-pill);
-  background: rgba(255, 255, 255, 0.16); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  background: rgba(255, 255, 255, 0.16);
   font-size: var(--t-2xs); font-weight: var(--w-bold); letter-spacing: 0.04em;
 }
 .spotcard__title {
@@ -216,7 +213,7 @@
 .spotdeck__dots { display: flex; align-items: center; gap: 2px; }
 /* Each dot is a 24px target around a 6px mark. */
 .spotdeck__dots button {
-  position: relative; width: 20px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer;
+  position: relative; width: 24px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer;
 }
 .spotdeck__dots button::before {
   content: ''; position: absolute; top: 50%; left: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px;
@@ -241,14 +238,14 @@
   position: sticky; top: var(--nav-h); z-index: var(--z-popover);
   display: flex; gap: 6px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
   margin-inline: calc(var(--page-pad) * -1); padding: var(--s2) var(--page-pad);
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
-  backdrop-filter: blur(24px) saturate(1.4); -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  /* Near solid, not frosted: under the header the blur hid little, and it was
+     redrawn on every frame of every animation scrolling beneath it. */
+  background: color-mix(in srgb, var(--bg) 97%, transparent);
   /* It sticks under the header, and to the very top while the header is
      away. Its stuck place moves rather than the bar itself: a bar shifted up
      before it has stuck would leave a gap where it was. */
   transition: top 280ms var(--ease);
 }
-:root[data-bars='hidden'] .dislens { top: env(safe-area-inset-top, 0px); }
 .dislens::-webkit-scrollbar { display: none; }
 /* Six lenses fit a phone's width without scrolling: the marks go, the words stay. */
 @media (max-width: 479px) {
@@ -296,7 +293,7 @@
 .contestcard__art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .contestcard__phase {
   position: absolute; top: 8px; left: 8px; padding: 3px 9px; border-radius: var(--r-pill);
-  background: rgba(0, 0, 0, 0.65); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  background: rgba(0, 0, 0, 0.65);
   font-size: var(--t-2xs); font-weight: var(--w-bold); color: #fff;
 }
 .contestcard__phase--entries { color: var(--lime); }
@@ -307,7 +304,7 @@
 .contestcard__body .faint { font-size: var(--t-xs); }
 .contestcard__prize { font-size: var(--t-sm); font-weight: var(--w-semi); color: var(--warn); }
 
-@keyframes disc-in { from { opacity: 0; transform: translateY(10px); } }
+@keyframes disc-in { from { opacity: var(--enter, 0); transform: translateY(var(--enter-y, 10px)); } }
 
 /* Items are simply there. They used to rise in on a scroll-driven timeline from
    opacity 0, which left the whole stream - and its loading skeleton - invisible
@@ -322,6 +319,14 @@
 }
 
 .discover__stream { display: grid; gap: 14px; }
+/* Speed: what is far off screen is not laid out or painted at all until the
+   reader scrolls near it (the browser keeps its last height, so nothing
+   jumps). A post with its menu open draws as usual, so the menu is never cut. */
+.discover__stream > .spost:not(:has(.spost__menu)),
+.discover__stream > .story {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 440px;
+}
 
 /* A rail of finds between posts: sideways on a phone, a row of four wider. */
 .discrail { display: grid; gap: var(--s2); }
@@ -347,9 +352,15 @@
   border: 1px solid var(--border); border-radius: var(--r-lg);
   background: color-mix(in srgb, var(--surface) 86%, transparent);
   color: inherit; text-decoration: none;
-  transition: border-color var(--dur-1) var(--ease), transform var(--dur-1) var(--ease);
+  transition: border-color var(--dur-1) var(--ease), transform var(--spring-bouncy-dur) var(--spring-bouncy);
+  -webkit-tap-highlight-color: transparent;
 }
 .discitem:hover { border-color: var(--border-strong); transform: translateY(-1px); }
+/* A tap presses the card in, fast; letting go springs it back. */
+.discitem:active { border-color: var(--border-strong); transform: scale(0.96); transition: border-color var(--dur-1) var(--ease), transform 120ms var(--ease-out); }
+@media (prefers-reduced-motion: reduce) {
+  .discitem:active { transform: none; opacity: 0.8; }
+}
 /* The picture holds its square whatever the photo's shape: a tall photo used
    to stretch it and push the price out of the card. */
 .discitem__art { position: relative; display: block; }
@@ -363,7 +374,7 @@
 .discitem__cat { font-size: var(--t-xs); font-weight: var(--w-semi); color: var(--text-dim); }
 .discitem__save {
   position: absolute; top: 6px; right: 6px; display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0;
-  border: 0; border-radius: 50%; background: rgba(8, 11, 18, 0.6); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  border: 0; border-radius: 50%; background: rgba(8, 11, 18, 0.6);
   color: #fff; cursor: pointer; transition: transform var(--dur-1) var(--ease-out);
 }
 .discitem__save:active { transform: scale(0.9); }
@@ -403,7 +414,7 @@
 }
 .distopic:hover { border-color: var(--accent-line); background: var(--accent-soft); }
 .distopic--more { background: none; color: var(--text-dim); font: inherit; font-size: var(--t-xs); font-weight: var(--w-semi); cursor: pointer; }
-.livecard__left.is-soon { color: #fff; background: var(--coral); padding: 0 6px; border-radius: var(--r-pill); }
+.livecard__left.is-soon { color: var(--coral-ink); background: var(--coral); padding: 0 6px; border-radius: var(--r-pill); }
 .discend p { margin: 0; }
 
 /* Where a guest's scrolling stops: laid over the last posts, which fade under
@@ -532,3 +543,12 @@ a.discweek__row:active { transform: scale(0.99); }
 .spreadhero__stats { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; font-size: var(--t-xs); color: var(--text-dim); }
 .spreadhero__stats b { color: var(--text); font-variant-numeric: tabular-nums; }
 .spreadhero__stats .spreadhero__mine { color: var(--ok); }
+
+@media (pointer: coarse) {
+  /* 16px or iOS zooms the page when the field takes focus. */
+  .discsearch__field input { font-size: max(16px, calc(16px * var(--text-scale))); }
+}
+
+/* As tall as the spotlight with its heading and dots. */
+.deckhold { height: 400px; padding: 34px 0 66px; }
+.deckhold .skel { display: block; height: 100%; border-radius: var(--r-xl); }

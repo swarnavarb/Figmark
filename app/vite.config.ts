@@ -1,8 +1,111 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath, URL } from 'node:url';
 import react from '@vitejs/plugin-react';
-import type { AtRule, Plugin as PostcssPlugin } from 'postcss';
+import postcss, { type AtRule, type Plugin as PostcssPlugin, type Root, type Rule } from 'postcss';
 import { defineConfig, type Plugin } from 'vite';
+import { HOME_IS_OPEN, firstScreen } from './vite.first-screen';
+
+/** The pages people arrive on from outside, and the file each is written in. */
+const ARRIVALS: [path: string, module: string][] = [
+  ['^/$', 'FeedPage.tsx'],
+  ['^/discover', 'DiscoverPage.tsx'],
+  ['^/listing/', 'ListingPage.tsx'],
+  ['^/shop$', 'ShopPage.tsx'],
+  ['^/social$', 'SocialPage.tsx'],
+  ['^/order/', 'OrderPage.tsx'],
+  ['^/purchases$', 'PurchasesPage.tsx'],
+  ['^/services', 'ServicesPage.tsx'],
+];
+
+/**
+ * A page's own code is asked for with the app's, not after it.
+ *
+ * Each page is a chunk the app imports once it is running, so on a phone the
+ * page's files were not even requested for the first two seconds. This writes
+ * /boot/pages.js, which knows the files of the pages above and starts fetching
+ * the one being opened straight away, with the answers it opens on; the app's
+ * import and requests then find them there.
+ * A file of its own, as the rest of /boot is, because the CSP refuses inline script.
+ */
+function pagesFirst(): Plugin {
+  return {
+    name: 'figmark-pages-first',
+    enforce: 'post',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler: (html, context) => (context.filename.endsWith('index.html')
+        ? html.replace('<script src="/boot/tone.js"></script>', '<script src="/boot/tone.js"></script>\n    <script src="/boot/pages.js"></script>')
+        : html),
+    },
+    generateBundle(_, bundle) {
+      const chunks = Object.values(bundle).flatMap((item) => (item.type === 'chunk' ? [item] : []));
+      const named = new Map(chunks.map((chunk) => [chunk.fileName, chunk]));
+      const reach = (from: string, seen = new Set<string>()): Set<string> => {
+        if (seen.has(from)) return seen;
+        seen.add(from);
+        for (const next of named.get(from)?.imports ?? []) reach(next, seen);
+        return seen;
+      };
+      const main = chunks.find((chunk) => chunk.isEntry && chunk.name === 'main');
+      const already = main ? reach(main.fileName) : new Set<string>();
+      const pages = ARRIVALS.map(([path, module]) => {
+        const home = chunks.find((chunk) => Object.keys(chunk.modules).some((id) => id.endsWith(`/src/pages/${module}`)));
+        if (!home) this.error(`boot/pages.js: no chunk holds ${module}`);
+        const js = [...reach(home!.fileName)].filter((name) => !already.has(name));
+        const css = js.flatMap((name) => [...(named.get(name)?.viteMetadata?.importedCss ?? [])]);
+        return [path, js, css];
+      });
+      const source = `(function () {
+  var pages = ${JSON.stringify(pages)};
+  var add = function (rel, href, as) {
+    var link = document.createElement('link');
+    link.rel = rel; link.href = '/' + href; link.crossOrigin = '';
+    if (as) link.as = as;
+    document.head.appendChild(link);
+  };
+  document.documentElement.setAttribute('data-opening', '');
+  // Home's own first screen is in the page (vite.first-screen.ts): shown in the logo's place.
+  if (${HOME_IS_OPEN} && document.querySelector('meta[name="figmark-first"]')) {
+    document.documentElement.setAttribute('data-first', '');
+    try { if (localStorage.getItem('figmark:member') === '1') document.documentElement.setAttribute('data-member', ''); } catch (e) { /* Storage refused: a guest's screen. */ }
+  }
+  // The answers the page starts with, asked for now rather than once it runs.
+  add('preload', 'api/bootstrap', 'fetch');
+  if (location.pathname === '/' && !location.search) add('preload', 'api/feed?sort=newest', 'fetch');
+  // An item's own address, spelled as the app spells it (warmListingRead in
+  // src/pageLoaders.ts, viewSourceFor in src/cameFrom.ts): any difference would
+  // be a second request, and count the view twice.
+  var item = /^\\/listing\\/([^/]+)/.exec(location.pathname);
+  if (item) {
+    try {
+      var asked = new URLSearchParams(location.search), sent = new URLSearchParams(), ref = asked.get('ref'), from = 'direct';
+      if (ref) { sent.set('ref', ref); from = 'affiliate'; }
+      else if (asked.get('post')) from = 'channel';
+      else if (asked.get('via')) from = 'share';
+      else if (document.referrer && new URL(document.referrer).host !== location.host) from = 'external';
+      sent.set('from', from);
+      add('preload', 'api/listings/' + encodeURIComponent(decodeURIComponent(item[1])) + '?' + sent, 'fetch');
+    } catch (e) { /* An address the app will refuse too. */ }
+  }
+  if (/^\\/discover\\/?$/.test(location.pathname)) {
+    var plain = true;
+    try { plain = (localStorage.getItem('figmark.discover.interests') || '[]') === '[]'; } catch (e) { /* Storage refused: nothing stored. */ }
+    if (plain) add('preload', 'api/social/discover?stream=1', 'fetch');
+    add('preload', 'api/social/discover?lists=1', 'fetch');
+  }
+  pages.some(function (page) {
+    if (!new RegExp(page[0]).test(location.pathname)) return false;
+    page[1].forEach(function (file) { add('modulepreload', file); });
+    page[2].forEach(function (file) { add('preload', file, 'style'); });
+    return true;
+  });
+})();
+`;
+      this.emitFile({ type: 'asset', fileName: 'boot/pages.js', source });
+    },
+  };
+}
 
 /**
  * The loading screen paints before anything else has arrived.
@@ -89,16 +192,64 @@ const motionFollowsChoice: PostcssPlugin = {
   },
 };
 
+/**
+ * Hover belongs to a mouse.
+ *
+ * A phone has no hover, but it fakes one on every tap and keeps it until the
+ * next tap somewhere else: a card tapped to open it stays lifted when you come
+ * back, a button stays lit after its job is done. So every `:hover` rule moves
+ * under `@media (hover: hover) and (pointer: fine)`, here at build time rather
+ * than by hand in each of the stylesheets' ~180 hover rules, and a new one is
+ * covered without anyone remembering to.
+ *
+ * Only the `:hover` selectors move. In `.x:hover, .x:active { … }` the
+ * `:active` half stays where it was, so a finger still gets press feedback and
+ * a keyboard still gets `:focus-visible`. The moved copy goes straight after
+ * the rule it came from, so source order, and with it the cascade, is
+ * unchanged. Rules already inside a hover query are left alone.
+ */
+const HOVER_QUERY = '(hover: hover) and (pointer: fine)';
+const hoverMoved = new WeakSet<Rule>();
+
+function insideHoverQuery(rule: Rule): boolean {
+  for (let node: Rule['parent'] | Root['parent'] = rule.parent; node; node = node.parent) {
+    if (node.type !== 'atrule') continue;
+    const at = node as AtRule;
+    if (/keyframes$/i.test(at.name)) return true;
+    if (at.name === 'media' && /\bhover\b/.test(at.params)) return true;
+  }
+  return false;
+}
+
+const hoverNeedsAPointer: PostcssPlugin = {
+  postcssPlugin: 'figmark-hover-needs-a-pointer',
+  Rule(rule) {
+    if (hoverMoved.has(rule) || !rule.selector.includes(':hover') || insideHoverQuery(rule)) return;
+    const hover = rule.selectors.filter((selector) => selector.includes(':hover'));
+    const rest = rule.selectors.filter((selector) => !selector.includes(':hover'));
+    const moved = rule.clone({ selectors: hover });
+    hoverMoved.add(moved);
+    const query = postcss.atRule({ name: 'media', params: HOVER_QUERY });
+    query.append(moved);
+    rule.after(query);
+    if (rest.length) rule.selectors = rest;
+    else rule.remove();
+  },
+};
+
 export default defineConfig({
-  plugins: [react(), bootFirst()],
+  plugins: [react(), bootFirst(), pagesFirst(), firstScreen()],
   css: {
-    postcss: { plugins: [motionFollowsChoice] },
+    postcss: { plugins: [motionFollowsChoice, hoverNeedsAPointer] },
   },
   resolve: {
     alias: {
       // The domain model is shared with the API rather than duplicated, so a
       // change to a wire contract breaks the typecheck on both sides at once.
       '@shared': fileURLToPath(new URL('../shared', import.meta.url)),
+      // MediaPipe's WebAssembly, which its package does not export: imported
+      // with ?url, so it is served from this site under a hashed name.
+      '@mediapipe-wasm': fileURLToPath(new URL('node_modules/@mediapipe/tasks-vision/wasm', import.meta.url)),
     },
   },
   server: {
@@ -126,6 +277,9 @@ export default defineConfig({
         admin: fileURLToPath(new URL('admin.html', import.meta.url)),
       },
       output: {
+        // Dozens of one-kilobyte files each cost a trip: small ones that are
+        // always wanted together travel together.
+        experimentalMinChunkSize: 4_000,
         // React and the router change far less often than the app: kept in a
         // chunk of their own, a deploy of the app leaves them cached.
         manualChunks(id) {

@@ -9,7 +9,7 @@ type Editable = Exclude<keyof MarketSettings, 'updatedAt' | 'updatedBy' | 'audit
 /** How each number is typed in: rupees, percent or days, stored as minor units, basis points or days. */
 const FIELDS: { key: Editable; unit: 'rupees' | 'percent' | 'days'; hint: string }[] = [
   { key: 'protectionFeeMinor', unit: 'rupees', hint: 'A flat amount per protected order, paid by the buyer on top of it (never more than the order). Covers round one of any dispute on the purchase.' },
-  { key: 'disputeFeeMinor', unit: 'rupees', hint: 'Paid by whoever raises a dispute (round one). Not charged on a purchase still under buyer protection.' },
+  { key: 'disputeFeeMinor', unit: 'rupees', hint: 'Paid by whoever raises a dispute (round one). Not charged on a purchase still under buyer protection. Also charged for an appeal against a pause or warning, from the second appeal on - the first is free.' },
   { key: 'escalationFeeMinor', unit: 'rupees', hint: 'Paid by whoever escalates to round two.' },
   { key: 'secondEscalationFeeMinor', unit: 'rupees', hint: 'Paid by whoever escalates to round three.' },
   { key: 'commissionBasisPoints', unit: 'percent', hint: 'Figmark\'s cut of every fee above. The rest goes to the community manager on the case.' },

@@ -5,8 +5,13 @@ import { ApiRequestError, api, type FeedListing, type ShopCard, type SocialSearc
 import { useSession } from '../session';
 import { formatMoney } from '../format';
 import { compressImage } from '../imageCompress';
+import { warmDetector } from '../photoDetect';
+
+/** How large a photo searched with may be: more than a listing's 90 KB, so its detail survives. */
+const SEARCH_PHOTO_BYTES = 250 * 1024;
 import { Avatar, Icon, Thumb, leadPhoto } from './ui';
 import { SocialMatches, useSearchSheet } from './SocialChrome';
+import '../styles/MarketSearch.css';
 
 /** Items shown in the sheet; the rest are a tap away on the catalogue. */
 const ITEMS_SHOWN = 6;
@@ -46,7 +51,11 @@ async function itemsFor(needle: string): Promise<FeedListing[]> {
   const same = typed.get(needle);
   if (same) return same.listings;
   for (const [before, entry] of typed) {
-    if (entry.complete && narrows(before, needle)) return entry.listings.filter((listing) => matchesSearch(listing, needle));
+    if (!entry.complete || !narrows(before, needle)) continue;
+    const kept = entry.listings.filter((listing) => matchesSearch(listing, needle));
+    // Nothing left may be a typo the server can still read through.
+    if (kept.length > 0) return kept;
+    break;
   }
   const found = await api.feed({ q: needle });
   if (typed.size >= TYPED_MAX) typed.delete(typed.keys().next().value!);
@@ -54,7 +63,7 @@ async function itemsFor(needle: string): Promise<FeedListing[]> {
   return found.listings;
 }
 
-const NOBODY: SocialSearchResult = { people: [], shops: [], forums: [] };
+const NOBODY: SocialSearchResult = { people: [], shops: [], forums: [], stores: [] };
 
 export function MarketSearch({ initial, onClose, onSubmit, onPhoto }: {
   initial: string;
@@ -62,7 +71,7 @@ export function MarketSearch({ initial, onClose, onSubmit, onPhoto }: {
   /** Show every item matching the words on the catalogue. */
   onSubmit: (term: string) => void;
   /** Show the catalogue ranked against this photo, as a data URL. Never uploaded or stored. */
-  onPhoto: (dataUrl: string) => void;
+  onPhoto: (dataUrl: string, original: Blob) => void;
 }) {
   const navigate = useNavigate();
   const { user } = useSession();
@@ -84,7 +93,8 @@ export function MarketSearch({ initial, onClose, onSubmit, onPhoto }: {
     if (!file) return;
     setReading(true);
     try {
-      onPhoto(await compressImage(file));
+      // Sent at a little more than a listing photo: the search reads its detail.
+      onPhoto(await compressImage(file, SEARCH_PHOTO_BYTES), file);
     } catch {
       setError('Could not read that photo. Try another one.');
       setReading(false);
@@ -143,7 +153,7 @@ export function MarketSearch({ initial, onClose, onSubmit, onPhoto }: {
 
   const needle = q.trim();
   const found = (items?.length ?? 0) + (shops?.length ?? 0)
-    + (others ? others.people.length + others.shops.length + others.forums.length : 0);
+    + (others ? others.people.length + others.shops.length + others.forums.length + (others.stores?.length ?? 0) : 0);
   const settled = needle && !busy && items !== null;
 
   return (
@@ -161,7 +171,11 @@ export function MarketSearch({ initial, onClose, onSubmit, onPhoto }: {
           )}
           {!q && !reading && (
             <button type="button" className="mktsearch__camera" aria-label="Search with a photo"
-              onClick={() => picker.current?.click()}>
+              onClick={() => {
+                // The detector downloads while the shopper picks a photo.
+                warmDetector();
+                picker.current?.click();
+              }}>
               <Icon name="camera" size={18} />
             </button>
           )}

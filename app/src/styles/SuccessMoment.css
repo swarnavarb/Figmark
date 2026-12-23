@@ -1,0 +1,81 @@
+/* Only components/SuccessMoment.tsx draws these, so they load with it. */
+
+.smo {
+  position: fixed; inset: 0; z-index: var(--z-lightbox);
+  display: grid; place-items: center; padding: 20px;
+  background: rgba(4, 7, 14, 0.72);
+  backdrop-filter: blur(6px);
+  animation: smo-fade 220ms var(--ease-out) both;
+}
+.smo:has(~ .modal) { z-index: var(--z-sheet); }
+.smo__card {
+  /* Scrolls inside the screen when a quick question makes it tall. */
+  position: relative; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+  max-height: calc(100dvh - 40px);
+  width: min(400px, 100%);
+  display: grid; justify-items: center; gap: 6px;
+  padding: 30px 22px 20px;
+  border: 1px solid var(--border-strong); border-radius: var(--r-xl);
+  background:
+    radial-gradient(120% 70% at 50% 0%, rgba(52, 211, 153, 0.16), transparent 70%),
+    var(--surface);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
+  text-align: center;
+  animation: smo-rise 420ms var(--ease-out) both;
+}
+.smo__card--pending {
+  background:
+    radial-gradient(120% 70% at 50% 0%, rgba(245, 158, 11, 0.16), transparent 70%),
+    var(--surface);
+}
+.smo__card:focus { outline: none; }
+.smo__title {
+  margin: 10px 0 0; font-size: var(--t-xl); font-weight: 800; letter-spacing: -0.02em;
+  animation: smo-up 380ms 420ms var(--ease-out) both;
+}
+.smo__detail {
+  margin: 0; padding: 4px 12px; border-radius: var(--r-pill);
+  background: var(--surface-2); color: var(--text); font-weight: 700; font-size: var(--t-base);
+  animation: smo-up 380ms 500ms var(--ease-out) both;
+}
+.smo__body {
+  margin: 4px 0 0; color: var(--text-dim); font-size: var(--t-base); line-height: 1.5; max-width: 32ch;
+  animation: smo-up 380ms 560ms var(--ease-out) both;
+}
+.smo__actions {
+  width: 100%; display: grid; gap: 8px; margin-top: 16px;
+  animation: smo-up 380ms 640ms var(--ease-out) both;
+}
+
+.smark { position: relative; display: grid; place-items: center; flex: none; }
+.smark svg { position: relative; overflow: visible; }
+.smark__disc { fill: rgba(52, 211, 153, 0.12); transform-origin: 50% 50%; animation: smark-pop 520ms var(--ease-out) both; }
+.smark__ring {
+  fill: none; stroke: var(--ok); stroke-width: 5; stroke-linecap: round;
+  stroke-dasharray: 100; stroke-dashoffset: 100;
+  transform: rotate(-90deg); transform-origin: 50% 50%;
+  animation: smark-draw 520ms 80ms var(--ease-out) forwards;
+}
+.smark__tick {
+  fill: none; stroke: var(--ok); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round;
+  stroke-dasharray: 100; stroke-dashoffset: 100;
+  animation: smark-draw 360ms 480ms cubic-bezier(0.65, 0, 0.35, 1) forwards;
+}
+.smark--success svg { animation: smark-bounce 420ms 760ms var(--ease-out) both; }
+.smark__burst {
+  position: absolute; inset: 0; border-radius: 50%;
+  box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.55);
+  animation: smark-burst 900ms 700ms var(--ease-out) both;
+}
+.smark--pending .smark__disc { fill: rgba(245, 158, 11, 0.12); }
+.smark--pending .smark__ring, .smark--pending .smark__tick { stroke: var(--gold); }
+.smark--pending .smark__tick { stroke-width: 4.5; }
+.smark--pending .smark__burst { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.45); }
+.smark__sand { fill: var(--gold); opacity: 0; animation: smo-fade 300ms 860ms both; }
+.smark--pending svg { animation: smark-turn 900ms 1200ms var(--ease) both; }
+@media (prefers-reduced-motion: reduce) {
+  .smo, .smo__card, .smo__title, .smo__detail, .smo__body, .smo__actions,
+  .smark svg, .smark__disc, .smark__burst, .smark__sand { animation: none; }
+  .smark__ring, .smark__tick { animation: none; stroke-dashoffset: 0; }
+  .smark__sand { opacity: 1; }
+}

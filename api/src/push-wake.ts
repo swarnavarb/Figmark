@@ -17,8 +17,15 @@ if (wakeQueueName()) {
     queueName: '%PUSH_WAKE_QUEUE%',
     connection: 'PUSH_WAKE_STORAGE',
     handler: async (_message: unknown, context: InvocationContext) => {
-      const sent = await sendHeldPushes(await getRepository());
-      if (sent > 0) context.log(`push-wake: sent ${sent} held notice(s)`);
+      // Never thrown back to the queue: a thrown message is delivered again (up
+      // to five times), each try another run, for work the five-minute clock
+      // redoes anyway. One try per wake-up, and a log line if it failed.
+      try {
+        const sent = await sendHeldPushes(await getRepository());
+        if (sent > 0) context.log(`push-wake: sent ${sent} held notice(s)`);
+      } catch (err) {
+        context.error('push-wake failed; the clock will retry', err);
+      }
     },
   });
 }

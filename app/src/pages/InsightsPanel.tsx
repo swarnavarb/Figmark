@@ -1,5 +1,6 @@
+import { INSIGHT_HOME as _home, type InsightCategory } from '../insightHome';
 import { ProGate } from '../components/Billing';
-import { SkelFigures, SkelRows } from '../components/PageSkeletons';
+import { SkelFigures, SkelInline, SkelRows } from '../components/PageSkeletons';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import type { StoreAccess } from '@shared/stores';
@@ -16,6 +17,9 @@ import { Bundles, Digest, Forecast, Loyalty, Pricing, Reminders, Returns } from 
 import { ProfitBook, bookTotals } from './ProfitBook';
 import { CalcIcon } from '../components/CalcIcon';
 import { tagPath } from '../components/ShopCards';
+import { PlacesBreakdown } from '../components/Shipping';
+import type { PlacesView } from '../api';
+import '../styles/InsightsPanel.css';
 
 
 /**
@@ -30,7 +34,7 @@ import { tagPath } from '../components/ShopCards';
 
 export type Category =
   | 'saved' | 'checkout' | 'funnel' | 'trending' | 'market' | 'customers' | 'leads' | 'packing' | 'lots' | 'timing'
-  | 'profit' | 'loyalty' | 'pricing' | 'forecast' | 'reminders' | 'bundles' | 'returns' | 'tags';
+  | 'profit' | 'loyalty' | 'pricing' | 'forecast' | 'reminders' | 'bundles' | 'returns' | 'tags' | 'places';
 
 const CATEGORIES: { id: Category; icon: string; label: string; tone: string }[] = [
   { id: 'profit', icon: '💰', label: 'Real profit', tone: 'gold' },
@@ -41,6 +45,7 @@ const CATEGORIES: { id: Category; icon: string; label: string; tone: string }[] 
   { id: 'checkout', icon: '🛒', label: 'Stopped at Buy', tone: 'warn' },
   { id: 'funnel', icon: '📈', label: 'Funnel', tone: 'violet' },
   { id: 'customers', icon: '👥', label: 'Customers', tone: 'ok' },
+  { id: 'places', icon: '📍', label: 'Where orders come from', tone: 'aqua' },
   { id: 'leads', icon: '💬', label: 'Worth a message', tone: 'aqua' },
   { id: 'packing', icon: '📦', label: 'Packing', tone: 'warn' },
   { id: 'lots', icon: '🚚', label: 'Lots', tone: 'violet' },
@@ -55,22 +60,10 @@ const CATEGORIES: { id: Category; icon: string; label: string; tone: string }[] 
 
 const DEEP_VIEWS: Category[] = ['loyalty', 'pricing', 'forecast', 'reminders', 'bundles', 'returns'];
 
-/**
- * Which Data section each view now lives under. The Insights tab became five
- * sections (Overview, Customers, Items, Operations, Money); every view it had
- * is still here, filed under the job it helps with, and an old link to
- * `?tab=insights&view=…` lands in the right one.
- */
-export const INSIGHT_HOME: Record<Category, 'customers' | 'itemdata' | 'operations' | 'analytics'> = {
-  saved: 'customers', checkout: 'customers', customers: 'customers', leads: 'customers', loyalty: 'customers', reminders: 'customers',
-  trending: 'itemdata', market: 'itemdata', tags: 'itemdata', funnel: 'itemdata', pricing: 'itemdata', bundles: 'itemdata',
-  returns: 'itemdata', timing: 'itemdata',
-  packing: 'operations', lots: 'operations', forecast: 'operations',
-  profit: 'analytics',
-};
-
-export const isInsightCategory = (value: string | null): value is Category =>
-  value !== null && CATEGORIES.some((entry) => entry.id === value);
+/** Compile-time guard: the home map must cover exactly the categories listed here. */
+const _homeCovers: Record<Category, unknown> = _home satisfies Record<InsightCategory, unknown>;
+void _homeCovers;
+export { INSIGHT_HOME, isInsightCategory } from '../insightHome';
 
 const HOUR = (hour: number) => `${hour % 12 || 12}${hour < 12 ? 'am' : 'pm'}`;
 
@@ -91,9 +84,11 @@ function InsightsPanelOpen({ store, only, title }: {
   title?: string;
 }) {
   const [data, setData] = useState<InterestResponse | null>(null);
-  const [lots, setLots] = useState<InsightsResponse | null>(null);
-  const [deep, setDeep] = useState<DeepResponse | null>(null);
-  const [costs, setCosts] = useState<CostsResponse | null>(null);
+  // The second reads: undefined while asked, null if they failed - so a view
+  // waits on a skeleton instead of saying "nothing yet" before it knows.
+  const [lots, setLots] = useState<InsightsResponse | null | undefined>(undefined);
+  const [deep, setDeep] = useState<DeepResponse | null | undefined>(undefined);
+  const [costs, setCosts] = useState<CostsResponse | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [params, setParams] = useSearchParams();
   const { pathname } = useLocation();
@@ -155,13 +150,18 @@ function InsightsPanelOpen({ store, only, title }: {
         {view === 'trending' && <Trending data={data} />}
         {view === 'market' && <Market shop={shop} />}
         {view === 'tags' && <Tags shop={shop} />}
-        {view === 'customers' && <Customers data={data} lots={lots} />}
+        {view === 'customers' && <Customers data={data} lots={lots ?? null} />}
+        {view === 'places' && <Places shop={shop} />}
         {view === 'leads' && <Leads data={data} />}
-        {view === 'packing' && <Packing data={lots} />}
-        {view === 'lots' && <Lots data={lots} />}
+        {(view === 'packing' || view === 'lots') && lots === undefined && <SkelFigures />}
+        {view === 'packing' && lots !== undefined && <Packing data={lots} />}
+        {view === 'lots' && lots !== undefined && <Lots data={lots} />}
         {view === 'timing' && <Timing data={data} />}
-        {view === 'profit' && <ProfitBook shop={shop} data={costs} reload={reloadCosts} />}
-        {DEEP_VIEWS.includes(view) && !deep && <SkelFigures />}
+        {view === 'profit' && (costs === null
+          ? <ErrorNotice message="Could not load your profit book." />
+          : <ProfitBook shop={shop} data={costs ?? null} reload={reloadCosts} />)}
+        {DEEP_VIEWS.includes(view) && deep === undefined && <SkelFigures />}
+        {DEEP_VIEWS.includes(view) && deep === null && <ErrorNotice message="Could not load these figures." />}
         {deep && view === 'loyalty' && <Loyalty deep={deep} />}
         {deep && view === 'pricing' && <Pricing deep={deep} />}
         {deep && view === 'forecast' && <Forecast deep={deep} />}
@@ -172,7 +172,13 @@ function InsightsPanelOpen({ store, only, title }: {
     );
   }
 
-  return <Dashboard data={data} lots={lots} deep={deep} costs={costs} open={open} only={only} title={title} />;
+  // Tiles whose figures are still being read show a shimmer, not a zero that then jumps.
+  const pending = new Set<Category>([
+    ...(lots === undefined ? ['packing', 'lots'] as Category[] : []),
+    ...(deep === undefined ? DEEP_VIEWS : []),
+    ...(costs === undefined ? ['profit'] as Category[] : []),
+  ]);
+  return <Dashboard data={data} lots={lots ?? null} deep={deep ?? null} costs={costs ?? null} pending={pending} open={open} only={only} title={title} />;
 }
 
 /** A week's change as an arrow and a percentage. */
@@ -202,8 +208,9 @@ function Spark({ values, tone = 'violet' }: { values: number[]; tone?: string })
  * category with the one thing worth knowing from it. Everything deeper is a
  * tap away rather than stacked on one long page.
  */
-function Dashboard({ data, lots, deep, costs, open, only, title }: {
+function Dashboard({ data, lots, deep, costs, pending, open, only, title }: {
   data: InterestResponse; lots: InsightsResponse | null; deep: DeepResponse | null; costs: CostsResponse | null;
+  pending: ReadonlySet<Category>;
   open: (next: Category) => void;
   only?: Category[];
   title?: string;
@@ -254,6 +261,7 @@ function Dashboard({ data, lots, deep, costs, open, only, title }: {
     funnel: { big: summary.placedPercent === null ? '—' : `${summary.placedPercent}%`, line: 'of Buy presses became orders' },
     customers: { big: String(customers.total), line: customers.repeatPercent === null ? 'No customers yet' : `${customers.repeatPercent}% come back` },
     leads: { big: String(data.leads.length), line: 'interested, never ordered' },
+    places: { big: '📍', line: 'The states, cities and PINs that order most' },
     packing: { big: String(boxes), line: lots && lots.boxes.openLots ? `boxes across ${lots.boxes.openLots} lot${lots.boxes.openLots === 1 ? '' : 's'}` : 'Nothing to pack' },
     lots: { big: String(lots?.headline.openLots ?? 0), line: lots ? `${formatMoney(lots.headline.valueInFlightMinor)} moving` : 'No lots yet' },
     timing: { big: peakHour === null ? '—' : HOUR(peakHour), line: 'your busiest hour' },
@@ -306,8 +314,11 @@ function Dashboard({ data, lots, deep, costs, open, only, title }: {
           {CATEGORIES.filter((entry) => only.includes(entry.id)).map((entry) => (
             <button key={entry.id} type="button" className={`instile instile--${entry.tone}`} onClick={() => open(entry.id)}>
               <span className="instile__head"><span aria-hidden="true">{entry.icon}</span> {entry.label}</span>
-              <b className="instile__big">{preview[entry.id].big}</b>
-              <small className="instile__line">{preview[entry.id].line}</small>
+              {pending.has(entry.id) ? (
+                <><b className="instile__big"><SkelInline w={48} h={22} /></b><small className="instile__line"><SkelInline w="80%" /></small></>
+              ) : (
+                <><b className="instile__big">{preview[entry.id].big}</b><small className="instile__line">{preview[entry.id].line}</small></>
+              )}
             </button>
           ))}
         </div>
@@ -362,8 +373,11 @@ function Dashboard({ data, lots, deep, costs, open, only, title }: {
         {CATEGORIES.map((entry) => (
           <button key={entry.id} type="button" className={`instile instile--${entry.tone}`} onClick={() => open(entry.id)}>
             <span className="instile__head"><span aria-hidden="true">{entry.icon}</span> {entry.label}</span>
-            <b className="instile__big">{preview[entry.id].big}</b>
-            <small className="instile__line">{preview[entry.id].line}</small>
+            {pending.has(entry.id) ? (
+              <><b className="instile__big"><SkelInline w={48} h={22} /></b><small className="instile__line"><SkelInline w="80%" /></small></>
+            ) : (
+              <><b className="instile__big">{preview[entry.id].big}</b><small className="instile__line">{preview[entry.id].line}</small></>
+            )}
           </button>
         ))}
         <Link to="/shop?tab=calculator" className="instile instile--gold">
@@ -548,7 +562,7 @@ function Bar({ label, value, max, tone }: { label: string; value: number; max: n
   return (
     <div className="insbar">
       <span>{label}</span>
-      <span className="insbar__track"><span className={`insbar__fill insbar__fill--${tone}`} style={{ width: `${width}%` }} /></span>
+      <span className="insbar__track"><span className={`insbar__fill insbar__fill--${tone}`} style={{ ['--w' as string]: `${width}%` }} /></span>
       <b>{value}</b>
     </div>
   );
@@ -747,8 +761,8 @@ function Trending({ data }: { data: InterestResponse }) {
             <div key={row.category} className="inscatrow">
               <span className="inscatrow__name">{row.category}</span>
               <span className="inscatrow__bars">
-                <span className="insbar__track"><span className="insbar__fill insbar__fill--violet" style={{ width: `${Math.round((row.before / peakCategory) * 100)}%` }} /></span>
-                <span className="insbar__track"><span className="insbar__fill insbar__fill--ok" style={{ width: `${Math.round((row.score / peakCategory) * 100)}%` }} /></span>
+                <span className="insbar__track"><span className="insbar__fill insbar__fill--violet" style={{ ['--w' as string]: `${Math.round((row.before / peakCategory) * 100)}%` }} /></span>
+                <span className="insbar__track"><span className="insbar__fill insbar__fill--ok" style={{ ['--w' as string]: `${Math.round((row.score / peakCategory) * 100)}%` }} /></span>
               </span>
               <Delta now={row.score} before={row.before} />
             </div>
@@ -1178,7 +1192,7 @@ function Lots({ data }: { data: InsightsResponse | null }) {
                 <span className="badge">{row.progress}%</span>
               </div>
               <span className="faint">{PHASE_LABELS[row.phase]}</span>
-              <span className="ins__track"><span className="ins__fill" style={{ width: `${row.progress}%` }} /></span>
+              <span className="ins__track"><span className="ins__fill" style={{ ['--w' as string]: `${row.progress}%` }} /></span>
               <div className="ins__meta">
                 <span>{formatMoney(row.valueMinor)}</span>
                 <span className="faint">
@@ -1206,7 +1220,7 @@ function Lots({ data }: { data: InsightsResponse | null }) {
             </div>
           )}
           {preOrders.map((row) => {
-            const percent = Math.min(100, Math.round(((row.booked + row.pledged) / Math.max(1, row.threshold)) * 100));
+            const percent = Math.min(100, Math.round((row.booked / Math.max(1, row.threshold)) * 100));
             return (
               <div key={row.listingId} className="ins__lot">
                 <div className="ins__row">
@@ -1215,9 +1229,9 @@ function Lots({ data }: { data: InsightsResponse | null }) {
                     {row.filled ? 'Filled' : row.closedShort ? 'Closed short' : `${percent}%`}
                   </span>
                 </div>
-                <span className="ins__track"><span className="ins__fill" style={{ width: `${percent}%` }} /></span>
+                <span className="ins__track"><span className="ins__fill" style={{ ['--w' as string]: `${percent}%` }} /></span>
                 <span className="faint">
-                  {row.booked} paid{row.pledged > 0 && ` · ${row.pledged} pledged`} of {row.threshold} needed
+                  {row.booked} paid of {row.threshold} needed{row.waitlist > 0 && ` · ${row.waitlist} on the waitlist`}
                 </span>
               </div>
             );
@@ -1225,5 +1239,35 @@ function Lots({ data }: { data: InsightsResponse | null }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** Where this shop's orders are delivered: by state, city, locality and PIN, from the addresses on them. */
+function Places({ shop }: { shop?: string }) {
+  const [days, setDays] = useState(90);
+  const [data, setData] = useState<PlacesView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    setData(null);
+    void api.shopPlaces(days, shop).then(setData)
+      .catch((err: unknown) => setError(err instanceof ApiRequestError ? err.message : 'Could not load where orders come from.'));
+  }, [days, shop]);
+  return (
+    <section className="card card--pad stack">
+      <p className="muted" style={{ margin: 0 }}>
+        From the delivery addresses on your orders. Use it to pick courier partners, plan shipping prices, and aim posts at
+        the places that buy most.
+      </p>
+      <div className="places__tabs" role="group" aria-label="Period">
+        {[30, 90, 365].map((n) => (
+          <button key={n} type="button" className={`chip${days === n ? ' is-on' : ''}`} aria-pressed={days === n} onClick={() => setDays(n)}>
+            {n === 365 ? '1 year' : `${n} days`}
+          </button>
+        ))}
+      </div>
+      {error ? <ErrorNotice message={error} /> : !data ? <SkelRows /> : (
+        <PlacesBreakdown places={data} empty="No orders with a delivery address in this period yet." />
+      )}
+    </section>
   );
 }

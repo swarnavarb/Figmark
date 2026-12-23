@@ -1,4 +1,5 @@
 import { isProActive } from '../../../shared/billing.js';
+import { isShareCaption } from '../../../shared/share-captions.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
 import { FORUM_CAP, FORUM_MODERATORS_MAX, FORUM_UNLOCK_LEVELS, forumLockedMessage, forumSlotsAt } from '../../../shared/enums.js';
@@ -48,7 +49,7 @@ import {
   type DebatePrize, type PollStyle, type PostBlur, type PostCompare, type PostQuestion, type VoterReward,
 } from '../../../shared/social.js';
 import { verifiedChecks } from '../../../shared/verification.js';
-import { gameAudience, gameWhat, isDue, milestone, payContest, payDebate, payGuess, settlePlay } from '../play.js';
+import { badgeIdOf, badgePagePath, gameAudience, gameWhat, isDue, milestone, payContest, payDebate, payGuess, settlePlay } from '../play.js';
 import {
   REFERRAL_DEFAULT_PER_PERSON, REFERRAL_LEADERS, REFERRAL_MAX_HOURS, REFERRAL_MAX_PER_PERSON, REFERRAL_MAX_SHARERS, REFERRAL_MIN_HOURS,
   REFERRAL_MAX_MILESTONES, goalCount, isReferralTiming, milestonesFrom, referralLeaders, referralPhase,
@@ -56,6 +57,7 @@ import {
 } from '../../../shared/referral.js';
 import { finishesAt, firstDropAt } from './power-sale.js';
 import { ownPhotoName } from '../storage/index.js';
+import { photoDnaRecord, savePhotoDna } from '../photo-dna-gate.js';
 import { likeness, storedFingerprint } from '../image-hash.js';
 import { pictureMatches } from '../photo-search.js';
 import { rankFinds, type FindWhy } from '../../../shared/discover-finds.js';
@@ -348,7 +350,7 @@ function saleState(listing: Listing) {
     left: !multiple && !pre && listing.quantityAvailable <= 10 ? listing.quantityAvailable : null,
     fill: pre && pre.fillThreshold > 0
       ? {
-          joined: Math.min(pre.fillThreshold, pre.filledCount + (pre.pledgedCount ?? 0)),
+          joined: Math.min(pre.fillThreshold, pre.filledCount),
           total: pre.fillThreshold,
           cutoffAt: pre.cutoffAt,
         }
@@ -663,23 +665,6 @@ const shopsStayHome = () => error(403, 'people_only', 'Only people read and writ
 const shopInSomebodyElsesRoom = (post: Post, actor: Actor) =>
   post.channel === 'seller' && post.reach === 'channel' && Boolean(actor.storeId) && actor.storeId !== post.channelId;
 
-/** GET /api/social/feed - posts from everyone you follow, newest first. */
-async function socialFeed(request: HttpRequest, _context: InvocationContext) {
-  const auth = await getAuthService();
-  const user = await auth.requireAuth(request);
-  const repository = await getRepository();
-  const actor = await actorFor(request, user, repository);
-  if (!actor) return notYours();
-
-  const followed = await repository.listFollowedSellerIds(user.id);
-  const channelIds = [...new Set([...followed, user.id])];
-  const posts = await repository.listPostsForChannels(channelIds, 60, { feedOnly: true });
-  // Channel messages stay in their channel. A post written before the two were
-  // separate carries no reach and was a broadcast, so absent reads as 'feed'.
-  const broadcast = posts.filter((post) => (post.reach ?? 'feed') === 'feed');
-  return json(200, { posts: await decorate(broadcast, repository, actor, { followed: new Set(followed) }) });
-}
-
 /**
  * How much is happening on a post, discounted by age.
  *
@@ -855,21 +840,12 @@ function bucket(postId: string, viewerId: string): number {
 export const isBroadcast = (post: Post) =>
   post.channel === 'seller' && (post.reach ?? 'feed') === 'feed' && !post.wallOf;
 
-/** How many of the hottest posts count as trending. */
-const TRENDING_SIZE = 12;
-/**
- * And never more than this share of the posts anybody engaged with: on a quiet
- * day the top twelve is most of them, and a lightning on everything means nothing.
- */
-const TRENDING_SHARE = 0.25;
 /** How long a post counts as new, and so may rise. */
 const RISING_WINDOW_MS = 48 * 3_600_000;
 /** Different people engaging before a new post is shown to everyone. */
 const RISING_GRADUATE = 3;
 /** Followed posts per page of the home feed. */
 const HOME_PAGE = 40;
-/** One followed post, then one found post, in this rhythm. */
-const DISCOVER_EVERY = 3;
 /** How long after a debate closes its result is put back in front of the people who voted. */
 const RESULT_WINDOW_MS = 72 * 3_600_000;
 
@@ -888,17 +864,6 @@ interface Reader {
   screen: FeedScreen;
   /** Forums they joined. */
   forums: ReadonlySet<string>;
-}
-
-/** Channels whose posts this reader reacted to, commented on or voted in, lately. */
-function affinityOf(recent: readonly Post[], reader: Reader): Set<string> {
-  const affinity = new Set<string>();
-  if (!reader.userId) return affinity;
-  for (const post of recent) {
-    const who = engagedActors(post);
-    if (who.has(reader.userId) || (reader.actorKey && who.has(reader.actorKey))) affinity.add(post.channelId);
-  }
-  return affinity;
 }
 
 const followedActed = (post: Post, watched: ReadonlySet<string>) =>
@@ -1014,85 +979,46 @@ async function settleDebates(recent: Post[], repository: Repo): Promise<Post[]> 
   return recent.map((post) => fresh.get(post.id) ?? post);
 }
 
-/**
- * GET /api/social/home - one feed: who you follow, with what is catching on mixed in.
- *
- * Followed posts keep their order, newest first, so "what did my people say"
- * stays reliable; every few of them, one post from outside is slotted in. Two
- * kinds come from outside, and each carries a badge saying why it is there:
- *
- * - trending: among the liveliest posts anywhere right now (see `heat`).
- * - rising: see `risingFor`.
- *
- * A followed post that is also trending or rising stays where it is and gets
- * the badge, rather than showing twice. A debate the viewer voted in that has
- * closed comes back once, on top, badged as its result.
- *
- * The first page also says where the viewer read up to last time
- * (`lastVisit`) and moves that mark to the newest post shown now, so the app
- * can draw "You're all caught up" between the new and the already seen.
- */
-async function home(request: HttpRequest, _context: InvocationContext) {
-  return feedFor(request, false);
-}
-
-/** GET /api/social/following - the Social tab: the people and shops followed, newest first, and nobody else. */
-async function following(request: HttpRequest, _context: InvocationContext) {
-  return feedFor(request, true);
-}
-
 /** How long the reader's own post keeps the top of their feed over a debate result. */
 const OWN_ON_TOP_MS = 24 * 3_600_000;
 
-async function feedFor(request: HttpRequest, followingOnly: boolean) {
+/** GET /api/social/following - the Social tab: the people and shops followed, newest first, and nobody else. */
+async function following(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   const user = await auth.requireAuth(request);
   const repository = await getRepository();
   const actor = await actorFor(request, user, repository);
   if (!actor) return notYours();
 
-  // `before` is the next page: older followed posts only. What is catching on
-  // is chosen once, on the first page, so it is not offered twice.
+  // `before` is the next page: older followed posts. New posts from people
+  // the reader does not follow are mixed in by time (see `othersFor`), so a
+  // new voice is seen here before Discover has had a chance to promote it.
   const before = parseFeedCursor(request.query?.get('before'));
-  // The Social tab (`/social/following`, or `following=1`): who you chose, in
-  // order, and nobody else. Finding new people is Discover's job.
-  const onlyFollowed = followingOnly || request.query?.get('following') === '1';
-  const findNew = !before && !onlyFollowed;
   const limit = pageSizeOf(request.query?.get('limit'));
   const kind = feedKindOf(request.query?.get('kind'));
-  // One read of who they follow - shops and people both - serves the page,
-  // the ranking and the cards.
+  // One read of who they follow - shops and people both - serves the page and the cards.
   const [watched, me] = await Promise.all([watchedBy(user.id, repository), repository.getUserById(user.id)]);
   const screen = screenOf(me);
   const channelIds = [...watched, user.id];
   // The first unfiltered page also carries the results of debates this person
-  // voted in. Those, and what is catching on, come from the recent window -
-  // one read every feed on this instance shares for a few seconds.
+  // voted in, from the recent window - one read every feed on this instance
+  // shares for a few seconds.
   const wantResults = !before && !kind;
-  const [paged, recentRead, liked] = await Promise.all([
+  const now = Date.now();
+  const [paged, recent, others] = await Promise.all([
     followedPage(repository, channelIds, limit, before, kind, screen),
     wantResults ? repository.listRecentPosts(200) : Promise.resolve([] as Post[]),
-    findNew ? repository.listLikedListingIds(user.id) : Promise.resolve([] as string[]),
+    kind ? Promise.resolve([] as Post[]) : othersFor(user.id, me, watched, screen, repository, now),
   ]);
-  const now = Date.now();
-  // Games that have come due are settled before they are drawn. The home feed
-  // ranks the whole window, so settles it all; the Social tab settles only what
-  // it is about to show.
-  const ownFeed = await settleDue(paged.posts, now, repository);
-  const recent = findNew ? await settleDebates(recentRead, repository) : recentRead;
-  const reader: Reader = { userId: user.id, actorKey: actor.key, watched, wished: new Set(liked), screen, forums: new Set() };
-  const scores = new Map(recent.map((post) => [post.id, heat(post, now)]));
-
-  const trendingIds = new Set<string>();
-  const risingIds = new Set<string>();
-  if (findNew) {
-    const lively = recent.filter((post) => isBroadcast(post) && scores.get(post.id)! > 0 && !screens(screen, post));
-    lively
-      .sort((a, b) => scores.get(b.id)! - scores.get(a.id)!)
-      .slice(0, Math.min(TRENDING_SIZE, Math.ceil(lively.length * TRENDING_SHARE)))
-      .forEach((post) => trendingIds.add(post.id));
-    risingFor(recent, reader, now, affinityOf(recent, reader)).forEach((id) => risingIds.add(id));
-  }
+  // The others that fall between this page's followed posts - or, on the
+  // last page, everything older too - so each turns up once, in its place.
+  const oldest = paged.posts.at(-1)?.createdAt ?? null;
+  const othersHere = others.filter((post) => (!before || post.createdAt < before.at)
+    && (paged.next === null || !oldest || post.createdAt >= oldest));
+  const otherIds = new Set(othersHere.map((post) => post.id));
+  // Games that have come due are settled before they are drawn: only what is about to be shown.
+  const ownFeed = await settleDue([...paged.posts, ...othersHere]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)), now, repository);
 
   // Debates this viewer voted in, closed lately: the ending of an argument
   // they took part in is news, wherever it was had.
@@ -1101,64 +1027,97 @@ async function feedFor(request: HttpRequest, followingOnly: boolean) {
     && now - Date.parse(post.poll.closesAt) < RESULT_WINDOW_MS
     && post.poll.options.some((option) => option.voterIds.includes(user.id))
     && !screen.hidden.has(post.id));
-  const results = findNew ? voted : await settleDue(voted, now, repository);
+  const results = await settleDue(voted, now, repository);
   const resultIds = new Set(results.map((post) => post.id));
 
   const followedPosts = ownFeed.filter((post) => !resultIds.has(post.id));
-  const inFeed = new Set(followedPosts.map((post) => post.id));
-  // Trending first, hottest first; then rising, proven before merely tried.
-  // Somebody marked "not interested" sinks to the end of what is found.
-  const sink = (post: Post) => (lessFrom(screen, post) ? 1 : 0);
-  const found = [
-    ...recent.filter((post) => trendingIds.has(post.id))
-      .sort((a, b) => sink(a) - sink(b) || scores.get(b.id)! - scores.get(a.id)!),
-    ...recent.filter((post) => risingIds.has(post.id) && !trendingIds.has(post.id))
-      .sort((a, b) => sink(a) - sink(b) || engagedActors(b).size - engagedActors(a).size || b.createdAt.localeCompare(a.createdAt)),
-  ].filter((post) => !inFeed.has(post.id) && !resultIds.has(post.id) && post.authorId !== user.id && post.channelId !== user.id);
-
   // What the reader has just said themselves stays where they left it, on
   // top: a debate result is news, but not above their own fresh post.
   const ownFirst = results.length === 0 ? 0
     : followedPosts.findIndex((post) => post.authorId !== user.id || now - Date.parse(post.createdAt) > OWN_ON_TOP_MS);
   const leading = followedPosts.slice(0, ownFirst === -1 ? followedPosts.length : ownFirst);
-  const merged: Post[] = [...leading, ...results];
-  let next = 0;
-  followedPosts.slice(leading.length).forEach((post, index) => {
-    merged.push(post);
-    if ((index + 1) % DISCOVER_EVERY === 0 && next < found.length) merged.push(found[next++]!);
-  });
-  merged.push(...found.slice(next));
+  const merged: Post[] = [...leading, ...results, ...followedPosts.slice(leading.length)];
 
   // Where the reader got up to: read before it moves, moved on the first
   // unfiltered page only, and written only when it actually moves.
   const lastVisit = me?.feedPrefs?.seenFeedAt ?? null;
-  const newest = !before && !kind ? followedPosts.find((post) => post.authorId !== user.id)?.createdAt ?? null : null;
+  const newest = !before && !kind ? followedPosts.find((post) => post.authorId !== user.id && !otherIds.has(post.id))?.createdAt ?? null : null;
   // Only a bookmark: two loads of the feed at once both move it, and the one
   // that loses must still show its page rather than "someone else changed this".
   if (me && newest && (!lastVisit || newest > lastVisit)) {
     await repository.updateUser({ ...me, feedPrefs: { ...me.feedPrefs, seenFeedAt: newest } }).catch(() => undefined);
   }
 
-  // The Live strip rides on the first page: the same cards, one decorate.
-  const live = findNew ? liveFor(recent.filter((post) => !screens(screen, post)), user.id, now, (post) => scores.get(post.id) ?? 0) : [];
-  const shown = new Set(merged.map((post) => post.id));
-  const cards = await decorate([...merged, ...live.filter((post) => !shown.has(post.id))], repository, actor, {
-    followed: watched, watched, me,
-  });
-  const cardById = new Map(cards.map((card) => [card.post.id, card]));
+  const cards = await decorate(merged, repository, actor, { followed: watched, watched, me });
   return json(200, {
-    live: live.map((post) => cardById.get(post.id)).filter((card): card is PostCard => Boolean(card)),
     /** Pass back as `before` for the next page; null when there is none. */
     next: paged.next,
     lastVisit: before ? null : lastVisit,
-    posts: merged.map((post) => cardById.get(post.id)).filter((card): card is PostCard => Boolean(card)).map((card) => {
-      const badges: Boost[] = [];
-      if (resultIds.has(card.post.id)) badges.push('result');
-      if (trendingIds.has(card.post.id)) badges.push('trending');
-      if (risingIds.has(card.post.id)) badges.push('rising');
-      return badges.length ? { ...card, badges } : card;
-    }),
+    posts: cards.map((card) => (resultIds.has(card.post.id) ? { ...card, badges: ['result' as Boost] }
+      : otherIds.has(card.post.id) ? { ...card, why: OTHERS_WHY } : card)),
   });
+}
+
+/** How far back the home feed looks for posts from people the reader does not follow. */
+const OTHERS_WINDOW_MS = 3 * 86_400_000;
+/** Recent posts read to find them: the same read Discover's stream shares on this instance. */
+const OTHERS_READ = DISCOVER_TUNING.window;
+/**
+ * At or under this many such posts, every one is shown: a quiet Figmark
+ * should never look emptier than it is. Over it, only this many - the ones
+ * that suit the reader best - so the people they chose still lead the feed.
+ */
+const OTHERS_ALL = 30;
+const OTHERS_WHY: DiscoverWhy = { kind: 'new', label: 'New on Figmark' };
+/**
+ * Of those places, how many are kept for the newest posts few people have
+ * seen yet: those have had no time to earn reactions, and are exactly what
+ * Discover has not shown around.
+ */
+const OTHERS_UNSEEN = 10;
+
+/**
+ * New public posts from people and shops the reader does not follow, newest
+ * first. All of them when there are few; when there are many, the ones this
+ * reader is likeliest to care about - Discover's own ranking of how lively a
+ * post is, lifted by the topics, formats and shops they engage with and what
+ * people they follow took part in - then put back in time order.
+ */
+async function othersFor(
+  userId: string, me: User | null, watched: ReadonlySet<string>, screen: FeedScreen, repository: Repo, now: number,
+): Promise<Post[]> {
+  const [recent, moderated] = await Promise.all([repository.listRecentPosts(OTHERS_READ), moderation(repository)]);
+  const fresh = recent.filter((post) => !post.repostOf && !post.wallOf
+    // Feed posts only: a forum's talk stays in the forum and in Discover.
+    && post.channel !== 'forum' && (post.reach ?? 'feed') === 'feed'
+    && post.authorId !== userId && post.channelId !== userId
+    && !watched.has(post.channelId) && !watched.has(post.authorId)
+    && now - Date.parse(post.createdAt) < OTHERS_WINDOW_MS
+    && !moderated.isRemoved('post', post.id) && !screens(screen, post));
+  if (fresh.length <= OTHERS_ALL) return fresh;
+  const index = indexOf(recent, engagedActors, topicKeysOf);
+  const byId = new Map(recent.map((post) => [post.id, post]));
+  const reader: Reader = { userId, actorKey: null, watched, wished: new Set(), screen, forums: new Set() };
+  const taken = engagedBy(reader, index, byId);
+  const tasted = tasteLiftFor(tasteAt(me?.feedPrefs?.taste, now), taken, screen);
+  const L = DISCOVER_TUNING.lift;
+  const worth = (post: Post) => excitement(post, now, heat(post, now))
+    * tasted(post, index.topics.get(post.id) ?? [])
+    * (taken.channels.has(post.channelId) ? L.affinity : 1)
+    * (followedActed(post, watched) ? L.followedActed : 1)
+    * lessFromLift(screen, post);
+  const newestFirst = (a: Post, b: Post) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id);
+  const unseen = fresh.filter((post) => (post.views ?? 0) < DISCOVER_TUNING.explore.undiscoveredViews)
+    .sort((a, b) => tasted(b, index.topics.get(b.id) ?? []) * lessFromLift(screen, b) - tasted(a, index.topics.get(a.id) ?? []) * lessFromLift(screen, a)
+      || newestFirst(a, b))
+    .slice(0, OTHERS_UNSEEN);
+  const kept = new Set(unseen.map((post) => post.id));
+  const best = fresh.filter((post) => !kept.has(post.id))
+    .map((post) => ({ post, score: worth(post) }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, OTHERS_ALL - unseen.length)
+    .map((entry) => entry.post);
+  return [...unseen, ...best].sort(newestFirst);
 }
 
 /** Followed posts per page of the home feed, unless the app asks for fewer. */
@@ -1181,11 +1140,6 @@ function feedKindOf(raw: string | null | undefined): FeedKind | null {
 
 /** Where a feed page stopped: the last post's time, and its id to break a tie. */
 export interface FeedCursor { at: string; id?: string }
-
-/** `<time>|<id>`; a bare time - what older apps send - still pages, without the tie-break. */
-export function feedCursorOf(post: Pick<Post, 'createdAt' | 'id'>): string {
-  return `${post.createdAt}|${post.id}`;
-}
 
 export function parseFeedCursor(raw: string | null | undefined): FeedCursor | null {
   if (!raw) return null;
@@ -1276,8 +1230,6 @@ const DISCOVER_FLEXES = 10;
 const DISCOVER_RISING = 10;
 /** Pages of Discover there are at most: past this, it is the archive, not discovery. */
 const DISCOVER_PAGES = 10;
-/** Posts Discover ranks from. */
-const DISCOVER_WINDOW = 500;
 /** Comments before a conversation counts as a hot debate. */
 const HOT_THREAD_COMMENTS = 3;
 /**
@@ -1285,8 +1237,6 @@ const HOT_THREAD_COMMENTS = 3;
  * twice as far: so one busy shop cannot fill a page, without dropping it.
  */
 const SPREAD_GAP = 6;
-/** How far down a post under an open report sits until somebody decides. */
-const REPORTED_LIFT = 0.3;
 /** Topic chips, hunts and spotted items on the first page. */
 const DISCOVER_TOPICS = 24;
 /** Listings read for Discover's finds: the most wanted, the newest, and the reader's own categories. */
@@ -2163,6 +2113,10 @@ async function createPost(request: HttpRequest, _context: InvocationContext) {
     body?: string; forumId?: string; listingId?: string; storeId?: string;
     /** Somebody else's shop channel, which a follower may speak in. */
     channelId?: string;
+    /** Say it as the person, even in a channel they could speak in as the shop. */
+    asMe?: boolean;
+    /** The photo is a share card Figmark drew - a medal, a rank - with no product in it. */
+    card?: boolean;
     /** Mark it as something followers should not miss. Shops only. */
     announcement?: boolean;
     /** Uploaded photos, in order. Several make a carousel. */
@@ -2469,7 +2423,7 @@ async function createPost(request: HttpRequest, _context: InvocationContext) {
     const owner = await repository.getUserById(body.channelId);
     if (!owner?.sellerProfile) return error(404, 'not_found', 'Only a shop has a channel.');
     channelId = owner.id;
-    if (can(owner, user.id, 'posts')) {
+    if (can(owner, user.id, 'posts') && body.asMe !== true) {
       authorName = owner.sellerProfile.storefrontName;
       voice = 'store';
       shop = { id: owner.id, name: authorName };
@@ -2724,6 +2678,8 @@ async function createPost(request: HttpRequest, _context: InvocationContext) {
   }
   const saved = await repository.createPost(post);
   await claimPhotos([...photoUrls, ...optionPhotos], `post:${saved.id}`);
+  // A share card holds no product: it never carries Product DNA, and is never scanned for one.
+  if (body.card === true || isShareCaption(text)) await markCards(repository, photoUrls, text, user.id);
   if (forumName && post.wallPostId) {
     await repository.createPost({
       ...post,
@@ -3579,7 +3535,8 @@ async function acceptAnswer(request: HttpRequest, _context: InvocationContext) {
       const count = (writer.helpfulAnswers ?? 0) + 1;
       await repository.updateUser({ ...writer, helpfulAnswers: count });
       for (const step of HELPFUL_MILESTONES.filter((entry) => entry.count === count)) {
-        await milestone(repository, writer.id, step, linkTo(post));
+        // The news opens their page with the badge up close; the badge itself still points at the answer.
+        await milestone(repository, writer.id, step, linkTo(post), { open: badgePagePath(writer.username, badgeIdOf(step.kind)) ?? undefined });
       }
     }
   }
@@ -3636,9 +3593,13 @@ async function listForums(request: HttpRequest, _context: InvocationContext) {
   const user = await auth.requireAuth(request);
   const repository = await getRepository();
   const forums = await repository.listForums();
+  // Counted from the posts the forum itself shows - the same read, the same
+  // filter - so the list never says 2 for a room that opens with 1. The stored
+  // tally only ever went up: a deleted post, or one in a shop's name that the
+  // room hides, stayed in it.
   const rows = await Promise.all(forums.map(async (forum) => {
-    const [latest] = await withoutShops(await repository.listPosts(forum.id, 5), repository);
-    return forumRow(forum, user.id, latest ?? null);
+    const shown = await withoutShops(await repository.listPosts(forum.id, 100), repository);
+    return { ...forumRow(forum, user.id, shown[0] ?? null), postCount: shown.length };
   }));
   rows.sort((a, b) => Number(b.member) - Number(a.member) || (b.lastPostAt ?? '').localeCompare(a.lastPostAt ?? ''));
   const me = await repository.getUserById(user.id);
@@ -3706,13 +3667,17 @@ async function search(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   const user = await auth.requireAuth(request);
   const needle = (request.query?.get('q') ?? '').trim().toLowerCase().replace(/^@/, '');
-  if (needle.length < 1) return json(200, { people: [], shops: [], forums: [] });
+  if (needle.length < 1) return json(200, { people: [], shops: [], forums: [], stores: [] });
   const repository = await getRepository();
   // A bounded, filtered read rather than every account: twelve of each are shown.
-  const [everyone, followed, forums] = await Promise.all([
+  const [everyone, followed, forums, forwarders, artists] = await Promise.all([
     repository.searchUsers(needle, 60),
     repository.listFollowedSellerIds(user.id),
     repository.listForums(),
+    // Forwarders and studios go by their company's name, which is not on the
+    // account the people search reads - so they are looked for on their own.
+    repository.listForwarders(),
+    repository.listServiceStoreOwners('artist'),
   ]);
   const following = new Set(followed);
   const hit = (...fields: (string | null | undefined)[]) =>
@@ -3753,7 +3718,21 @@ async function search(request: HttpRequest, _context: InvocationContext) {
     .filter((forum) => hit(forum.name, forum.description))
     .map((forum) => forumRow(forum, user.id))
     .slice(0, 6);
-  return json(200, { people, shops, forums: rooms });
+  const stores = ([...forwarders.map((owner) => ['forwarder', owner] as const), ...artists.map((owner) => ['artist', owner] as const)])
+    .flatMap(([kind, owner]) => {
+      const store = storeOf(owner, kind);
+      // Only the stores a customer could find in the directory: live, listed, not suspended.
+      if (!store || !storeIsLive(store) || !store.listedInDirectory || owner.suspended) return [];
+      if (!hit(store.companyName, store.directorySlug, store.tagline)) return [];
+      return [{
+        kind, ownerId: owner.id, name: store.companyName, slug: store.directorySlug, tagline: store.tagline ?? '',
+        logoUrl: store.logoUrl ?? null, accent: store.accent ?? (kind === 'artist' ? 'pink' : 'aqua'),
+        mine: rightsIn(owner, kind, user.id).length > 0,
+      }];
+    })
+    .sort((a, b) => rank(a.name, a.slug) - rank(b.name, b.slug) || a.name.localeCompare(b.name))
+    .slice(0, 12);
+  return json(200, { people, shops, forums: rooms, stores });
 }
 
 /**
@@ -4026,7 +4005,8 @@ async function follows(request: HttpRequest, _context: InvocationContext) {
   const store = request.query?.get('kind') === 'store';
   const [followerIds, followed] = await Promise.all([
     repository.listFollowerIds(store ? id : `${PERSON_FOLLOW}${id}`),
-    store ? Promise.resolve([] as string[]) : repository.listFollowedSellerIds(id),
+    // Every follow, people as well as shops: listFollowedSellerIds is shops only.
+    store ? Promise.resolve([] as string[]) : repository.listFollowsBy(id).then((rows) => rows.map((row) => row.sellerId)),
   ]);
   const targets = followed.map((entry) => ({ id: entry.startsWith(PERSON_FOLLOW) ? entry.slice(PERSON_FOLLOW.length) : entry, asStore: !entry.startsWith(PERSON_FOLLOW) }));
   const people = new Map((await repository.listUsersByIds([...new Set([...followerIds, ...targets.map((t) => t.id)])])).map((p) => [p.id, p]));
@@ -4041,17 +4021,26 @@ async function follows(request: HttpRequest, _context: InvocationContext) {
   });
 }
 
-export const socialFeedRoute = handler(socialFeed);
 export const myPostsRoute = handler(myPosts);
 export const personPostsRoute = handler(personPosts);
 export const channelsRoute = handler(channels);
 export const channelThreadRoute = handler(channelThread);
+/** Each share-card photo of a post, closed to Product DNA - unless staff already decided about it. */
+async function markCards(repository: Awaited<ReturnType<typeof getRepository>>, urls: string[], about: string, by: string) {
+  await Promise.all(urls.map(async (url) => {
+    const blobName = await ownPhotoName(url);
+    if (!blobName) return;
+    const current = await photoDnaRecord(repository, blobName);
+    if (current?.decidedBy) return;
+    await savePhotoDna(repository, { blobName, url, state: 'card', why: 'Share card', about: about.slice(0, 300), by, decidedBy: null });
+  })).catch(() => undefined);
+}
+
 export const createPostRoute = handler(createPost);
 export const listForumsRoute = handler(listForums);
 export const createForumRoute = handler(createForum);
 export const readPostRoute = handler(readPost);
 export const trendingRoute = handler(trending);
-export const homeRoute = handler(home);
 export const followingRoute = handler(following);
 export const shareableRoute = handler(shareable);
 export const reactRoute = handler(react);
@@ -4443,7 +4432,6 @@ export const shopSpreadRoute = handler(shopSpread);
 export const allSpreadsRoute = handler(allSpreads);
 app.http('me-posts', { ...anon, methods: ['GET'], route: 'me/posts', handler: myPostsRoute });
 app.http('person-posts', { ...anon, methods: ['GET'], route: 'users/{id}/posts', handler: personPostsRoute });
-app.http('social-feed', { ...anon, methods: ['GET'], route: 'social/feed', handler: socialFeedRoute });
 app.http('social-channels', { ...anon, methods: ['GET'], route: 'social/channels', handler: channelsRoute });
 app.http('social-channel', { ...anon, methods: ['GET'], route: 'social/channels/{id}', handler: channelThreadRoute });
 app.http('social-post', { ...anon, methods: ['POST'], route: 'social/posts', handler: createPostRoute });
@@ -4460,7 +4448,6 @@ app.http('social-post-share', { ...anon, methods: ['POST'], route: 'social/posts
 app.http('social-post-vote', { ...anon, methods: ['POST'], route: 'social/posts/{channel}/{id}/vote', handler: voteRoute });
 app.http('social-post-delete', { ...anon, methods: ['POST'], route: 'social/posts/{channel}/{id}/delete', handler: removePostRoute });
 app.http('social-trending', { ...anon, methods: ['GET'], route: 'social/trending', handler: trendingRoute });
-app.http('social-home', { ...anon, methods: ['GET'], route: 'social/home', handler: homeRoute });
 app.http('social-following', { ...anon, methods: ['GET'], route: 'social/following', handler: followingRoute });
 app.http('social-home-new', { ...anon, methods: ['GET'], route: 'social/home/new', handler: homeNewRoute });
 app.http('social-discover', { ...anon, methods: ['GET'], route: 'social/discover', handler: discoverRoute });

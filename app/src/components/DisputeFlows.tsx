@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useState } from 'react';
 import { SkelRows } from './PageSkeletons';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
@@ -7,9 +7,9 @@ import { REASON_MIN, type ReportTarget } from '@shared/moderation';
 import { ApiRequestError, api, type DisputeTarget, type EvidenceDraft, type ManagerOption } from '../api';
 import { formatMoney } from '../format';
 import { useToast } from './Feedback';
-import { ManagerMark } from './ManagerBadge';
 import { Modal } from './LotFields';
 import { shrink } from './PhotoManager';
+import { useDraftUploads } from '../draft-uploads';
 import { Select } from './Select';
 
 /**
@@ -30,6 +30,7 @@ export function ScreenshotPicker({ value, onChange, max = 6 }: {
   onChange: (next: EvidenceDraft[]) => void;
   max?: number;
 }) {
+  const uploads = useDraftUploads();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -40,7 +41,7 @@ export function ScreenshotPicker({ value, onChange, max = 6 }: {
     try {
       const added: EvidenceDraft[] = [];
       for (const file of [...files].slice(0, max - value.length)) {
-        const { url } = await api.uploadPhoto(await shrink(file));
+        const { url } = await uploads.upload(await shrink(file));
         added.push({ url, caption: '' });
       }
       onChange([...value, ...added]);
@@ -61,7 +62,7 @@ export function ScreenshotPicker({ value, onChange, max = 6 }: {
               <input value={item.caption} placeholder="What it shows" maxLength={200}
                 onChange={(e) => onChange(value.map((entry, i) => (i === index ? { ...entry, caption: e.target.value } : entry)))} />
               <button type="button" className="btn btn--quiet btn--sm"
-                onClick={() => onChange(value.filter((_, i) => i !== index))}>Remove</button>
+                onClick={() => { uploads.discard(item.url); onChange(value.filter((_, i) => i !== index)); }}>Remove</button>
             </figure>
           ))}
         </div>
@@ -136,26 +137,38 @@ export function ReportModal({ targetType, targetId, parentId, kind, onClose, onS
  * and nothing to pay - its assigned manager hears it - but the reason is one of the
  * structured ones, because that decides what happens to the held money.
  */
-export function RaiseDisputeModal({ target, onClose, protectedOrder, side, orderSubject, nothingPaid }: {
+export function RaiseDisputeModal({ target, onClose, protectedOrder, side, orderSubject, paymentSubject, nothingPaid, claimWaiting, reasonChoices, initialReason }: {
   target: DisputeTarget;
+  /** A list of its own to pick from (a parcel's), with the one its stage points to already picked. */
+  reasonChoices?: { code: string; label: string }[];
+  initialReason?: string;
   onClose: () => void;
   /** On an order: the particular rejected payment or refund being disputed. */
   orderSubject?: string;
+  /**
+   * On a purchase: the payment the seller said never arrived, if there is one
+   * still to dispute. Picking "Payment dispute" raises it about that payment.
+   */
+  paymentSubject?: string;
   /** A purchase whose protection is still holding the payment. */
   protectedOrder?: boolean;
   /** For a purchase: which end of it the raiser is. */
   side?: 'buyer' | 'seller';
   /** A purchase nothing was paid on: there is no money to get back. */
   nothingPaid?: boolean;
+  /** The buyer said they paid and the seller has not confirmed it yet. */
+  claimWaiting?: boolean;
 }) {
   const navigate = useNavigate();
   const toast = useToast();
   const [reason, setReason] = useState('');
-  const [reasonCode, setReasonCode] = useState('');
+  // Opened about a payment the seller turned down: it is a payment dispute
+  // until the raiser says otherwise.
+  const aboutPayment = Boolean(orderSubject && orderSubject === paymentSubject);
+  const [reasonCode, setReasonCode] = useState(initialReason ?? (aboutPayment ? 'payment_not_accepted' : ''));
   const [shots, setShots] = useState<EvidenceDraft[]>([]);
   const [managers, setManagers] = useState<ManagerOption[] | null>(null);
   const [fee, setFee] = useState<{ feeMinor: number; currency: string } | null>(null);
-  const [managerId, setManagerId] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -169,20 +182,29 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
     if (free) return;
     api.communityManagers(target.againstId)
       .then((body) => {
+        // Only to know someone is free to hear it: the system assigns the
+        // manager, never the raiser.
         setManagers(body.managers);
-        // One manager is no choice: picked already, so the button is not
-        // left waiting on a tap nobody would think to make.
-        if (body.managers.length === 1) setManagerId(body.managers[0]!.id);
         setFee({ feeMinor: body.feeMinor, currency: body.currency });
       })
       .catch((err: unknown) => setError(err instanceof ApiRequestError ? err.message : 'Could not load the community managers.'));
   }, [free, target.againstId]);
 
-  const reasons = side === 'seller' ? SELLER_DISPUTE_REASONS : BUYER_DISPUTE_REASONS;
-  // An order dispute that is not about a specific rejected payment says what
-  // went wrong from a list, the same as a protection claim does.
-  const picksReason = claim || (target.type === 'order' && !orderSubject);
-  const ready = reason.trim().length >= REASON_MIN && (!picksReason || Boolean(reasonCode)) && (free || Boolean(managerId));
+  // A protection claim is about money Figmark already holds, so the seller
+  // cannot have turned the payment down: no payment dispute there.
+  const reasons = (side === 'seller' ? SELLER_DISPUTE_REASONS : BUYER_DISPUTE_REASONS)
+    .filter((code) => !(claim && code === 'payment_not_accepted'));
+  // An order dispute says what went wrong from a list, the same as a
+  // protection claim does - including one opened about a turned-down
+  // payment, where the payment dispute is already picked. A refund or
+  // reversal the other side turned down needs no list: it says itself.
+  const picksReason = Boolean(reasonChoices) || claim || (target.type === 'order' && (!orderSubject || aboutPayment));
+  // The payment dispute is about the turned-down payment; anything else
+  // picked instead is about the order as a whole.
+  const subject = aboutPayment || (!orderSubject && paymentSubject)
+    ? (reasonCode === 'payment_not_accepted' ? paymentSubject : undefined)
+    : orderSubject;
+  const ready = reason.trim().length >= REASON_MIN && (!picksReason || Boolean(reasonCode)) && (free || Boolean(managers?.length));
   /** A buyer who paid the seller directly, raising one about the purchase. */
   const directBuyer = target.type === 'order' && side === 'buyer' && !free;
 
@@ -196,16 +218,16 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
         id = claim
           ? (await api.openDispute(target.id, { reasonCode, reason: reason.trim(), evidence })).dispute.id
           : (await api.flagDispute(target.id, {
-            subject: orderSubject, reason: reason.trim(), reasonCode: reasonCode || undefined,
-            managerId: free ? undefined : managerId, evidence,
+            subject, reason: reason.trim(), reasonCode: reasonCode || undefined,
+            evidence,
           })).dispute.id;
       } else {
         id = (await api.raiseCommunityDispute({
           subject: { type: target.type, id: target.id, parentId: target.parentId },
-          reason: reason.trim(), managerId, evidence,
+          reason: reason.trim(), evidence, ...(reasonChoices ? { reasonCode } : {}),
         })).dispute.id;
       }
-      toast(free ? 'Dispute raised with the community manager on your purchase' : 'Paid and raised - it is in My Disputes', 'ok');
+      toast(free ? 'Dispute raised with the community manager on your purchase' : 'Dispute raised - it is in My Disputes', 'ok');
       onClose();
       navigate(`/dispute/${id}`);
     } catch (err) {
@@ -224,14 +246,19 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
           <label className="field">
             <span>What went wrong</span>
             <Select value={reasonCode} onChange={(e) => setReasonCode(e.target.value)}>
-              <option value="">Pick one…</option>
-              {reasons.map((code) => <option key={code} value={code}>{DISPUTE_REASON_LABELS[code]}</option>)}
-              {!claim && <option value="other">{DISPUTE_REASON_LABELS.other}</option>}
+              {!reasonCode && <option value="">Pick one…</option>}
+              {reasonChoices
+                ? reasonChoices.map((choice) => <option key={choice.code} value={choice.code}>{choice.label}</option>)
+                : <>
+                  {reasons.map((code) => <option key={code} value={code}>{DISPUTE_REASON_LABELS[code]}</option>)}
+                  {!claim && <option value="other">{DISPUTE_REASON_LABELS.other}</option>}
+                </>}
             </Select>
+            {reasonChoices && initialReason && reasonCode === initialReason && <span className="field__hint">Picked from where it stands now - change it if it is something else.</span>}
           </label>
         )}
 
-        {directBuyer && <DirectDealNote nothingPaid={nothingPaid} />}
+        {directBuyer && <DirectDealNote nothingPaid={nothingPaid} claimWaiting={claimWaiting} />}
 
         <label className="field">
           <span>What happened</span>
@@ -252,31 +279,20 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
           </p>
         ) : (
           <>
-            <div className="field">
-              <span>Community manager</span>
-              {managers === null ? <SkelRows n={2} /> : managers.length === 0 ? (
-                <p className="faint">No community manager is taking new disputes right now. Try again soon.</p>
-              ) : (
-                <div className="raise__managers" role="radiogroup" aria-label="Community manager">
-                  {managers.map((manager) => (
-                    <label key={manager.id} className={`raise__manager${managerId === manager.id ? ' is-on' : ''}`}>
-                      <input type="radio" name="manager" value={manager.id} checked={managerId === manager.id}
-                        onChange={() => setManagerId(manager.id)} />
-                      <b>{manager.name}<ManagerMark always /></b>
-                      <span className="faint">{manager.openCases} open case{manager.openCases === 1 ? '' : 's'}</span>
-                    </label>
-                  ))}
-                </div>
-              )}
-            </div>
+            {managers === null ? <SkelRows n={1} /> : managers.length === 0 ? (
+              <p className="faint">No community manager is taking new disputes right now. Try again soon.</p>
+            ) : (
+              <p className="faint" style={{ margin: 0 }}>
+                Figmark assigns a community manager who is neither of you, by who is free. Neither side picks who decides it.
+              </p>
+            )}
             {fee && (
               <div className="raise__pay">
-                <div className="kv"><dt>Dispute fee</dt><dd>{formatMoney(fee.feeMinor, fee.currency)}</dd></div>
+                <dl className="kv"><dt>Dispute fee</dt><dd>{formatMoney(fee.feeMinor, fee.currency)}</dd></dl>
                 <p className="faint" style={{ margin: 0 }}>
-                  Collected by Figmark when you press the button below, never paid to a person. While no payment
-                  provider is connected it is recorded, not charged. It is not refunded, whatever the result. If you
-                  are not happy with the decision you can escalate it twice, each time to another manager, for the
-                  escalation fee.
+                  No payment provider is connected yet, so nothing is charged now: the fee is recorded against you and
+                  collected by Figmark later, never paid to a person. It is not refunded, whatever the result. If you are
+                  not happy with the decision you can escalate it twice, each time to another manager.
                 </p>
               </div>
             )}
@@ -285,7 +301,7 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
 
         {error && <p className="notice notice--warn" style={{ margin: 0 }}>{error}</p>}
         <button type="button" className="btn btn--block" disabled={busy || !ready} onClick={() => void submit()}>
-          {busy ? 'Raising…' : free ? 'Raise dispute' : fee ? `Pay ${formatMoney(fee.feeMinor, fee.currency)} and raise` : 'Raise dispute'}
+          {busy ? 'Raising…' : free || !fee ? 'Raise dispute' : `Raise dispute · ${formatMoney(fee.feeMinor, fee.currency)} fee recorded`}
         </button>
       </div>
     </Modal>,
@@ -301,112 +317,33 @@ export function RaiseDisputeModal({ target, onClose, protectedOrder, side, order
  * make them pay it back. Holding the money so it can be returned is what
  * Buyer Protection, chosen at checkout, is for.
  */
-export function DirectDealNote({ nothingPaid = false }: { nothingPaid?: boolean }) {
+export function DirectDealNote({ nothingPaid = false, claimWaiting = false }: {
+  nothingPaid?: boolean; claimWaiting?: boolean;
+}) {
+  if (claimWaiting) {
+    return (
+      <p className="notice notice--warn" style={{ margin: 0 }}>
+        <b>You said you paid, and the shop has not confirmed it arrived.</b> A community manager hears both of you and
+        can ask Figmark to act on the shop's page - a warning, a lower rating, an alert, lost XP - and a loss shows on
+        it either way, but nobody can make them pay you back: Figmark never held the money.
+      </p>
+    );
+  }
   if (nothingPaid) {
     return (
       <p className="notice notice--warn" style={{ margin: 0 }}>
         <b>Nothing was paid on this order, so there is nothing to pay out.</b> A community manager hears both of you
-        and can act against the seller - a warning, a lower rating, a "dispute lost" flag, an alert on their page, lost
-        XP - but no money moves either way.
+        and can ask Figmark to act on the shop's page - a warning, a lower rating, an alert, lost XP - and a loss shows
+        on it either way, but no money moves.
       </p>
     );
   }
   return (
     <p className="notice notice--warn" style={{ margin: 0 }}>
-      <b>You paid this seller directly.</b> A community manager hears both of you and can act against the seller -
-      a warning, a lower rating, a "dispute lost" flag, an alert on their page, lost XP - but cannot make them pay you
-      back: Figmark never held the money. Buyer Protection, chosen at checkout, is the way to have it held and
+      <b>You paid this seller directly.</b> A community manager hears both of you and can ask Figmark to act on the
+      shop's page - a warning, a lower rating, an alert, lost XP - and a loss shows on it either way, but nobody can
+      make them pay you back: Figmark never held the money. Buyer Protection, chosen at checkout, is the way to have it held and
       returned.
     </p>
-  );
-}
-
-/**
- * The ⋯ on a review, comment or post: "Report now" and "Raise a dispute".
- * On your own words, the one thing you can ask for is validation.
- */
-export function ContentMenu({ targetType, targetId, parentId, authorId, label, mine, reported, onReported, onDelete }: {
-  targetType: ReportTarget;
-  targetId: string;
-  parentId: string;
-  authorId?: string;
-  /** What the dispute popup says it is about. */
-  label: string;
-  mine: boolean;
-  /** This viewer already has an open report on it. */
-  reported?: boolean;
-  onReported?: () => void;
-  /** Offered first when the viewer may delete it, so a row needs one menu rather than a menu and a button. */
-  onDelete?: () => void;
-}) {
-  const [menu, setMenu] = useState(false);
-  const [open, setOpen] = useState<'report' | 'validate' | 'dispute' | null>(null);
-  const [place, setPlace] = useState<CSSProperties>({});
-  const button = useRef<HTMLButtonElement>(null);
-  const list = useRef<HTMLSpanElement>(null);
-
-  // Fixed to the viewport, not the comment: the ⋮ often sits at a thread's
-  // left edge, and a neighbouring comment would otherwise paint over it.
-  function toggle() {
-    if (!menu && button.current) {
-      const rect = button.current.getBoundingClientRect();
-      const width = 200;
-      const left = Math.min(Math.max(8, rect.right - width), window.innerWidth - width - 8);
-      const below = window.innerHeight - rect.bottom > 120;
-      setPlace(below ? { left, top: rect.bottom + 4 } : { left, bottom: window.innerHeight - rect.top + 4 });
-    }
-    setMenu(!menu);
-  }
-
-  useEffect(() => {
-    if (!menu) return;
-    const close = (event: Event) => {
-      if (event.type === 'scroll' || !(event.target instanceof Node)
-        || !(list.current?.contains(event.target) || button.current?.contains(event.target))) setMenu(false);
-    };
-    window.addEventListener('pointerdown', close);
-    window.addEventListener('scroll', close, true);
-    window.addEventListener('resize', close);
-    return () => {
-      window.removeEventListener('pointerdown', close);
-      window.removeEventListener('scroll', close, true);
-      window.removeEventListener('resize', close);
-    };
-  }, [menu]);
-
-  return (
-    <span className="cmenu">
-      <button ref={button} type="button" className="iconbtn cmenu__btn" aria-label="More" aria-haspopup="menu" aria-expanded={menu}
-        onClick={toggle}>
-        ⋮
-      </button>
-      {menu && createPortal(
-        <span ref={list} className="cmenu__list" role="menu" style={place}>
-          {onDelete && (
-            <button type="button" role="menuitem" onClick={() => { setMenu(false); onDelete(); }}>🗑️ Delete</button>
-          )}
-          {mine ? (
-            <button type="button" role="menuitem" onClick={() => { setMenu(false); setOpen('validate'); }}>✅ Ask to validate</button>
-          ) : (
-            <>
-              <button type="button" role="menuitem" disabled={reported}
-                onClick={() => { setMenu(false); setOpen('report'); }}>
-                ⚠️ {reported ? 'Reported · under review' : 'Report now'}
-              </button>
-              <button type="button" role="menuitem" onClick={() => { setMenu(false); setOpen('dispute'); }}>⚖️ Raise a dispute</button>
-            </>
-          )}
-        </span>,
-        document.body,
-      )}
-      {(open === 'report' || open === 'validate') && (
-        <ReportModal targetType={targetType} targetId={targetId} parentId={parentId} kind={open}
-          onClose={() => setOpen(null)} onSent={onReported} />
-      )}
-      {open === 'dispute' && (
-        <RaiseDisputeModal onClose={() => setOpen(null)}
-          target={{ type: targetType, id: targetId, parentId, againstId: authorId, label }} />
-      )}
-    </span>
   );
 }

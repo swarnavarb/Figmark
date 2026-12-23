@@ -1,4 +1,5 @@
 import type { Listing, Post } from '../../../shared/models.js';
+import type { ListingDraft } from '../../../shared/templates.js';
 import type { Repository } from '../data/repository.js';
 import { getPhotoStore, ownPhotoName } from './index.js';
 
@@ -57,6 +58,18 @@ export async function discardUpload(userId: string, entry: string): Promise<Disc
   return 'discarded';
 }
 
+/** Deletes the named photos no record anywhere still mentions. */
+async function removeUnnamed(names: Set<string>, repository: Repository): Promise<number> {
+  if (names.size === 0) return 0;
+  const stillUsed = await repository.blobReferences();
+  const store = await getPhotoStore();
+  let removed = 0;
+  for (const name of names) {
+    if (!stillUsed.has(name) && await store.remove('public', name)) removed += 1;
+  }
+  return removed;
+}
+
 /**
  * Release the photos of listings that have just been deleted.
  *
@@ -75,20 +88,48 @@ export async function releaseListingPhotos(deleted: Listing[], repository: Repos
         }
       }
     }
-    if (names.size === 0) return 0;
-    const stillUsed = await repository.blobReferences();
-    const store = await getPhotoStore();
-    let removed = 0;
-    for (const name of names) {
-      if (!stillUsed.has(name) && await store.remove('public', name)) removed += 1;
-    }
-    return removed;
+    return await removeUnnamed(names, repository);
   } catch {
     return 0;
   }
 }
 
-const carriesPhotos =(post: Post) => Boolean(post.photoUrl) || (post.photoUrls?.length ?? 0) > 0;
+/** Every photo address a draft's saved form carries, wherever in the form it sits. */
+function draftPhotoEntries(draft: ListingDraft): string[] {
+  const found: string[] = [];
+  if (draft.photoUrl) found.push(draft.photoUrl);
+  const photos = (draft.form as { photos?: unknown }).photos;
+  if (Array.isArray(photos)) {
+    for (const photo of photos as { url?: unknown; thumbUrl?: unknown; blobName?: unknown }[]) {
+      for (const entry of [photo?.url, photo?.thumbUrl, photo?.blobName]) if (typeof entry === 'string') found.push(entry);
+    }
+  }
+  return found;
+}
+
+/**
+ * Delete the photos of drafts that have just been deleted.
+ *
+ * A draft that was published handed its photos to the listing, and a listing
+ * names them, so they stay. Only a photo nothing else in the database names
+ * goes - checked after the drafts are gone, against everything kept.
+ */
+export async function releaseDraftPhotos(deleted: ListingDraft[], repository: Repository): Promise<number> {
+  try {
+    const names = new Set<string>();
+    for (const draft of deleted) {
+      for (const entry of draftPhotoEntries(draft)) {
+        const name = await nameOf(entry);
+        if (name) names.add(name);
+      }
+    }
+    return await removeUnnamed(names, repository);
+  } catch {
+    return 0;
+  }
+}
+
+const carriesPhotos = (post: Post) => Boolean(post.photoUrl) || (post.photoUrls?.length ?? 0) > 0;
 
 /**
  * Release the photos of posts that have just been deleted.
@@ -128,6 +169,27 @@ export async function releasePostPhotos(deleted: Post[], repository: Repository)
     for (const name of names) {
       const info = await store.publicInfo(name);
       if (info?.attachedTo && owners.has(info.attachedTo) && await store.remove('public', name)) removed += 1;
+    }
+    return removed;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Release the photos a hunt uploaded, once the hunt is deleted. Only photos the
+ * hunt itself claimed: a hunt started from a Product DNA shows a listing's
+ * photo, which stays with the listing.
+ */
+export async function releaseWantPhotos(want: { id: string; photoUrls?: string[] }): Promise<number> {
+  try {
+    const store = await getPhotoStore();
+    let removed = 0;
+    for (const entry of want.photoUrls ?? []) {
+      const name = await nameOf(entry);
+      if (!name) continue;
+      const info = await store.publicInfo(name);
+      if (info?.attachedTo === `want:${want.id}` && await store.remove('public', name)) removed += 1;
     }
     return removed;
   } catch {

@@ -234,11 +234,6 @@ async function ensure(repository: Repo, kind: StoreKind, member: User): Promise<
   return { kind, slug: store.directorySlug, ownerId: id, name: store.companyName };
 }
 
-/** One demo store, with this person on its team. */
-export async function createDemoStore(repository: Repo, kind: StoreKind, member: User) {
-  return ensure(repository, kind, member);
-}
-
 export async function createDemoStores(repository: Repo, member: User) {
   return [await ensure(repository, 'forwarder', member), await ensure(repository, 'artist', member)];
 }

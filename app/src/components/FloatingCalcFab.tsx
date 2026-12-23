@@ -1,4 +1,3 @@
-import { ProGate } from './Billing';
 import { SkelBlock } from './PageSkeletons';
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { useDialog } from './ui';
@@ -12,10 +11,17 @@ import { CalcIcon } from './CalcIcon';
  * the cost sheet - is fetched the first time it is opened, so a screen that
  * never opens it does not wait for it to download.
  */
+const ProGate = lazy(() => import('./Billing').then((module) => ({ default: module.ProGate })));
 const QuickCalc = lazy(() => import('./FloatingCalc').then((module) => ({ default: module.QuickCalc })));
 
 const FLOAT_KEY = 'figmark:float-calc';
 const FLOAT_EVENT = 'figmark:float-calc';
+const OPEN_EVENT = 'figmark:float-calc-open';
+
+/** Opens the calculator over the page from anywhere - even with the floating button switched off. */
+export function openFloatingCalc() {
+  window.dispatchEvent(new Event(OPEN_EVENT));
+}
 
 function readFloating() {
   try {
@@ -69,6 +75,11 @@ export function FloatingCalc() {
   const [on] = useFloatingCalc();
   const [open, setOpen] = useState(false);
   const [closing, setClosing] = useState(false);
+  useEffect(() => {
+    const show = () => setOpen(true);
+    window.addEventListener(OPEN_EVENT, show);
+    return () => window.removeEventListener(OPEN_EVENT, show);
+  }, []);
 
   function close() {
     // The sheet folds back into the button before it goes.
@@ -76,13 +87,13 @@ export function FloatingCalc() {
     window.setTimeout(() => { setOpen(false); setClosing(false); }, 220);
   }
 
-  if (!on) return null;
+  if (!on && !open) return null;
   return (
     <>
-      <button type="button" className={`fcalc__fab${open ? ' is-open' : ''}`} aria-label={open ? 'Close the calculator' : 'Open the calculator'}
+      {on && <button type="button" className={`fcalc__fab${open ? ' is-open' : ''}`} aria-label={open ? 'Close the calculator' : 'Open the calculator'}
         aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}>
         <CalcIcon size={22} open={open} />
-      </button>
+      </button>}
       {open && (
         <div className={`fcalc${closing ? ' is-closing' : ''}`}>
           <button type="button" className="fcalc__scrim" aria-label="Close the calculator" onClick={close} />

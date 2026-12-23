@@ -1,4 +1,4 @@
-import { lotNo } from '@shared/routes';
+import { lotNo, lotTag } from '@shared/routes';
 import { useCallback, useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { BackLink } from '../components/ScrollManager';
@@ -42,11 +42,11 @@ export function LotBoardPage() {
   const { lot, tally } = data;
 
   return (
-    <main className="page tab-view">
+    <main className="page">
       <BackLink to="/shop?tab=lots">Track</BackLink>
 
       <div className="lothead">
-        <span className="lothead__name">{lot.name}</span>
+        <span className="lothead__name">{lotTag(lot.name)}</span>
         {lot.lotNumber && <span className="lothead__no">LOT {lotNo(lot.lotNumber)}</span>}
         <span className="badge">{tally.customers} cust</span>
         <span className="badge">{tally.orders} orders</span>

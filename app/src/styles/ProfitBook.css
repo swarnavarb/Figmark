@@ -1,0 +1,185 @@
+/* The real profit book: loaded with the screen, not with the shop console. */
+.pbook__lothead { display: flex; align-items: center; gap: var(--s3); min-width: 0; }
+.pbook__table { border-collapse: collapse; min-width: 100%; font-size: var(--t-xs); }
+.pbook__tools .btn.is-on { border-color: var(--chalk); color: var(--ink-black); background: var(--chalk); }
+.pbook__static .field { flex: 1 1 160px; }
+.pbook__splitrow > *, .pbook__formularow > * { min-width: 0; }
+.pbook__lot { width: 100%; font: inherit; color: inherit; text-align: left; cursor: pointer; border: 0; }
+.pbook__lot:hover { background: var(--surface-hover); }
+.pbook__lotrow { grid-template-columns: minmax(0, 1fr) auto; }
+.pbook__lotrow > span:first-child { display: grid; gap: 2px; min-width: 0; }
+.pbook__lothead small { color: var(--text-dim); font-size: var(--t-xs); }
+.pbook__num { font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.pbook__num.is-loss { color: var(--coral-pale); }
+.pbook__num.is-owed { color: var(--warn); }
+.pbook__tools { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pbook__addcol input { width: 160px; padding: 6px 10px; border-radius: var(--r-sm); border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text); font: inherit; }
+.pbook__sheet { padding: 0; overflow: hidden; scroll-margin-top: calc(var(--nav-h, 56px) + 12px); }
+.pbook__who { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: var(--s3) 14px; border-bottom: 1px solid var(--border); }
+.pbook__whofacts { display: flex; align-items: center; gap: 10px; font-size: var(--t-xs); color: var(--text-dim); }
+.pbook__scroll { overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; }
+.pbook__table th, .pbook__table td { padding: var(--s1) 6px; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); white-space: nowrap; }
+.pbook__table th:last-child, .pbook__table td:last-child { border-right: 0; }
+.pbook__table th { font-size: var(--t-2xs); text-transform: uppercase; letter-spacing: 0.03em; line-height: 1.2; color: var(--text-faint); font-weight: var(--w-semi); text-align: right; background: var(--surface-2); }
+.pbook__table tfoot td { font-weight: var(--w-bold); background: var(--surface-2); border-bottom: 0; }
+.pbook__table th.pbook__item, .pbook__table td.pbook__item {
+  position: sticky; left: 0; z-index: 1; text-align: left; background: var(--surface); min-width: 96px; max-width: 130px;
+  white-space: normal; box-shadow: 1px 0 0 var(--border);
+}
+.pbook__table th.pbook__item, .pbook__table tfoot td.pbook__item { background: var(--surface-2); }
+.pbook__table th.pbook__costhead { white-space: normal; max-width: 84px; text-transform: none; letter-spacing: 0; font-size: var(--t-xs); }
+.pbook__drop {
+  margin-top: 2px; padding: 0 var(--s1); border: 0; border-radius: var(--r-sm); background: none; color: var(--text-faint);
+  font: inherit; font-size: var(--t-2xs); line-height: 16px; cursor: pointer;
+}
+.pbook__drop:hover { color: var(--coral-pale); background: rgba(244, 63, 94, 0.12); }
+.pbook__drop.is-asking { color: #fff; background: var(--danger-solid); }
+.pbook__cell { padding: 0; }
+.pbook__table td.pbook__cell { padding: 0; }
+.pbook__input {
+  width: 58px; padding: 6px var(--s1); border: 0; background: transparent; color: var(--text); text-align: right;
+  font-family: var(--mono); font-size: var(--t-xs);
+}
+.pbook__input:focus { outline: 2px solid var(--accent-line, var(--blue-text)); outline-offset: -2px; background: var(--surface-2); }
+.pbook__reset { margin-top: 2px; padding: 0; border: 0; background: none; color: var(--text-faint); font-size: var(--t-2xs); cursor: pointer; }
+.pbook__reset:hover { color: var(--text); }
+.pbook__addcost {
+  display: block; margin-top: 4px; padding: 2px 8px; border: 1px dashed var(--blue-text); border-radius: 999px;
+  background: none; color: var(--blue-text); font-size: var(--t-2xs); font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.pbook__addcost:hover { background: rgba(59, 130, 246, 0.12); }
+.pbook__undo { margin-left: 6px; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-faint); font-size: var(--t-xs); display: inline-block; vertical-align: bottom; }
+.pbook__tools { justify-content: flex-start; }
+.pbook__help { margin: 0; padding-left: 1.1em; display: grid; gap: 4px; }
+.pbook__cols { display: grid; gap: 10px; font-size: var(--t-xs); }
+.pbook__headtools { display: flex; justify-content: flex-end; gap: 2px; }
+.pbook__pick { margin: 0 6px 0 0; vertical-align: middle; accent-color: var(--blue-text); }
+.pbook__itemname .pbook__pick { margin-top: 2px; flex: none; }
+.pbook__table tr.is-picked td { background: rgba(59, 130, 246, 0.14); }
+.pbook__fx {
+  display: block; width: 100%; padding: 0 var(--s1) 3px; border: 0; background: none; text-align: right; cursor: pointer;
+  font-family: var(--mono); font-size: var(--t-2xs); line-height: 13px; color: var(--text-faint); opacity: 0.55;
+}
+.pbook__fx:hover, .pbook__fx:focus-visible { opacity: 1; color: var(--blue-pale); }
+.pbook__fx.has-formula { opacity: 1; color: var(--blue-pale); }
+.pbook__formula { gap: var(--s3); }
+.pbook__formularow, .pbook__splitrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; }
+.pbook__split { border: 1px solid rgba(96, 165, 250, 0.4); }
+.pbook__tone--0 { --tone: var(--blue-pale); --tone-tint: rgba(147, 197, 253, 0.07); --tone-line: rgba(147, 197, 253, 0.55); }
+.pbook__tone--1 { --tone: #FCD34D; --tone-tint: rgba(252, 211, 77, 0.07); --tone-line: rgba(252, 211, 77, 0.55); }
+.pbook__tone--2 { --tone: #86EFAC; --tone-tint: rgba(134, 239, 172, 0.07); --tone-line: rgba(134, 239, 172, 0.55); }
+.pbook__tone--3 { --tone: var(--pink-pale); --tone-tint: rgba(249, 168, 212, 0.07); --tone-line: rgba(249, 168, 212, 0.55); }
+.pbook__tone--4 { --tone: var(--violet-pale); --tone-tint: rgba(196, 181, 253, 0.07); --tone-line: rgba(196, 181, 253, 0.55); }
+.pbook__tone--5 { --tone: #5EEAD4; --tone-tint: rgba(94, 234, 212, 0.07); --tone-line: rgba(94, 234, 212, 0.55); }
+.pbook__table th.pbook__costhead { color: var(--tone, var(--blue-pale)); box-shadow: inset 0 2px 0 var(--tone-line, transparent); }
+.pbook__table td.pbook__cell { background: var(--tone-tint, rgba(59, 130, 246, 0.05)); }
+.pbook__cur { font-weight: var(--w-bold); opacity: 0.85; }
+.pbook__numcell { display: flex; align-items: center; }
+.pbook__numcell .pbook__cur { padding-left: var(--s1); font-size: var(--t-2xs); color: var(--tone, var(--text-faint)); }
+.pbook__input:disabled { opacity: 0.85; }
+.pbook__cell.is-loss .pbook__input { color: var(--coral-pale); }
+.pbook__cell.is-own .pbook__input { color: var(--warn); font-weight: var(--w-semi); }
+.pbook__cell.is-own .pbook__numcell::before { content: '✎'; padding-left: var(--s1); font-size: var(--t-2xs); color: var(--warn); }
+.pbook__failed { position: sticky; top: calc(var(--nav-h, 64px) + 8px); z-index: 3; }
+.pbook__failed .notice { margin: 0; box-shadow: var(--shadow); }
+.pbook__hiddennote { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0; }
+.pbook__fx:disabled { visibility: hidden; }
+.pbook__chip.is-on { border-color: var(--tone-line); color: var(--tone); }
+.pbook__money {
+  display: flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: var(--r-md); border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+}
+.pbook__money b { color: var(--tone, var(--text-dim)); font-family: var(--mono); }
+.field .pbook__money input { border: 0; background: transparent; padding-left: 0; box-shadow: none; }
+.pbook__sum {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); padding: 10px; border-radius: var(--r-md);
+  background: var(--surface-2); border: 1px solid var(--border); font-family: var(--mono); font-size: var(--t-sm);
+}
+.pbook__sum input {
+  min-width: 2.5ch; width: auto; padding: 3px 5px; border-radius: var(--r-sm); border: 1px solid var(--border-strong);
+  background: var(--surface); color: var(--text); font: inherit; text-align: center;
+}
+.pbook__x { display: inline-flex; align-items: center; gap: 2px; color: #FCD34D; font-weight: var(--w-bold); }
+.pbook__x input { border-color: rgba(252, 211, 77, 0.6); color: #FCD34D; }
+.pbook__sign { color: var(--text-dim); }
+.pbook__term { color: #BFDBFE; }
+.pbook__answer { color: #86EFAC; }
+.pbook__working { margin: var(--s1) 0 0; padding-left: 20px; font-family: var(--mono); font-size: var(--t-xs); color: var(--text-dim); display: grid; gap: 2px; }
+.pbook__working b { color: var(--text); font-weight: var(--w-semi); }
+.field .pbook__exprinput { font-family: var(--mono); }
+.pbook__rewrite { justify-self: start; }
+.pbook__static { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; padding-top: var(--s3); border-top: 1px solid var(--border); }
+.pbook__split { display: grid; gap: 10px; }
+.pbook__money input { flex: 1 1 auto; min-width: 0; width: 100%; }
+.pbook__split { overflow: hidden; }
+.pbook__step { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
+.field .pbook__step select, .field .pbook__step .fmselect { width: auto; flex: 0 1 auto; }
+.pbook__name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.pbook__find {
+  width: 100%; padding: 10px 14px; border-radius: var(--r-md); border: 1px solid var(--border-strong); background: var(--surface-2);
+  color: var(--text); font: inherit;
+}
+.pbook__meter { display: block; height: 3px; margin-top: 10px; border-radius: 2px; background: var(--border); overflow: hidden; }
+.pbook__table tfoot td.pbook__num { color: var(--text-dim); }
+.pbook__table td.pbook__na { background: repeating-linear-gradient(135deg, transparent 0 6px, rgba(255, 255, 255, 0.025) 6px 12px); }
+.pbook__calc { display: block; margin-top: 2px; color: var(--text-faint); font-size: var(--t-2xs); line-height: 1.3; }
+.pbook__table { font-size: var(--t-xs); }
+.pbook__table th, .pbook__table td { padding: 6px 8px; border-color: rgba(255, 255, 255, 0.05); vertical-align: middle; }
+.pbook__table th {
+  white-space: normal; min-width: 0; padding-top: 8px; padding-bottom: 8px; vertical-align: bottom;
+  font-size: calc(9.5px * var(--text-scale)); letter-spacing: 0.06em; line-height: 1.25; color: var(--text-faint);
+  background: linear-gradient(180deg, var(--surface-2), var(--surface));
+}
+.pbook__table th.pbook__costhead { max-width: 76px; font-size: var(--t-2xs); line-height: 1.2; }
+.pbook__table th.pbook__item, .pbook__table td.pbook__item {
+  --w: var(--pbook-item-w, 148px); min-width: var(--w); width: var(--w); max-width: var(--w);
+}
+.pbook__itemname { display: flex; align-items: flex-start; gap: 4px; min-width: calc(var(--w) - 16px); }
+.pbook__table th.pbook__item { position: sticky; }
+.pbook__resize {
+  position: absolute; top: 0; right: -9px; bottom: 0; z-index: 2; width: 18px; cursor: col-resize;
+  touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.pbook__resize::after {
+  content: ''; position: absolute; top: 6px; bottom: 6px; left: 8px; width: 2px; border-radius: 2px;
+  background: var(--border-strong); transition: background-color 120ms ease;
+}
+.pbook__resize:hover::after, .pbook__resize:active::after, .pbook__resize:focus-visible::after { background: var(--blue-text); }
+.pbook__resize:focus-visible { outline: none; }
+.pbook__resize--row::after { top: 0; bottom: 0; background: transparent; }
+.pbook__itemname > a { flex: 1; min-width: 0; }
+.pbook__costs {
+  flex: none; display: grid; place-items: center; width: 26px; height: 26px; margin: -4px -4px 0 0; padding: 0;
+  border: 0; border-radius: var(--r-sm); background: none; color: var(--blue-text); cursor: pointer; opacity: 0.75;
+}
+.pbook__costs:hover, .pbook__costs:focus-visible { opacity: 1; background: rgba(59, 130, 246, 0.12); }
+.pbook__table th.pbook__item, .pbook__table td.pbook__item, .pbook__table tfoot td.pbook__item { box-shadow: 1px 0 0 var(--border), 8px 0 12px -8px rgba(0, 0, 0, 0.7); }
+.pbook__table td.pbook__item .pbook__itemname > a {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  font-size: var(--t-xs); font-weight: var(--w-semi); line-height: 1.3; overflow-wrap: anywhere;
+}
+.pbook__table td.pbook__item .pbook__calc { margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(10px * var(--text-scale)); }
+.pbook__addcost { margin-top: 5px; padding: 1px 7px; font-size: calc(10px * var(--text-scale)); }
+.pbook__table td.pbook__cell { padding: 0 2px; text-align: right; }
+.pbook__numcell { justify-content: flex-end; }
+.pbook__input { width: auto; min-width: 3ch; padding: 7px 4px; font-size: var(--t-xs); font-variant-numeric: tabular-nums; }
+.pbook__input::placeholder { color: var(--text-faint); opacity: 0.5; }
+.pbook__fx { padding: 0 4px 3px; font-size: calc(9.5px * var(--text-scale)); line-height: 11px; opacity: 0.4; }
+.pbook__num.is-zero { color: var(--text-faint); opacity: 0.6; }
+.pbook__num.is-gain, .pbook__profit.is-gain .pbook__input { color: var(--ok-pale); }
+.pbook__profit.is-loss .pbook__input { color: var(--coral-pale); }
+.pbook__table td.pbook__profit { background: rgba(52, 211, 153, 0.04); }
+.pbook__table td.pbook__profit.is-loss { background: rgba(244, 63, 94, 0.06); }
+.pbook__profit--total .pbook__input, .pbook__table tfoot td.pbook__profit--total { font-weight: var(--w-bold); }
+.pbook__table tfoot td { padding-top: 9px; padding-bottom: 9px; border-top: 1px solid var(--border-strong); }
+.pbook__table tfoot td.pbook__num.is-gain { color: var(--ok-pale); }
+.pbook__table tfoot td.pbook__num.is-loss { color: var(--coral-pale); }
+.pbook__table tr.pbook__order td { padding: 5px 10px; font-size: var(--t-2xs); background: rgba(255, 255, 255, 0.025); }
+.pbook__table tbody tr:not(.pbook__order):hover td:not(.pbook__item) { background-color: rgba(255, 255, 255, 0.02); }
+.pbook__who { padding: 12px 14px; }
+.pbook__whofacts b.is-gain { color: var(--ok-pale); }
+
+.pbook__table tr.pbook__order td { background: var(--surface-2); padding: 6px 10px; border-right: 0; }
+.pbook__orderid { position: sticky; left: 10px; display: inline-flex; align-items: baseline; gap: 8px; font-weight: var(--w-semi); }
+.pbook__orderid a { color: var(--text); }
+.pbook__orderid small { color: var(--text-faint); font-weight: normal; }

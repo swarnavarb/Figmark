@@ -148,7 +148,7 @@ export function Forecast({ deep }: { deep: DeepResponse }) {
     <div className="stack">
       <p className="faint">
         How many to bring in the next lot: the last 4 weeks' sales carried over your usual {cycleDays}-day gap between lots,
-        plus {conversionPercent}% of the people who saved it and have not bought (your save-to-order rate), plus pledges.
+        plus {conversionPercent}% of the people who saved it and have not bought (your save-to-order rate), plus anyone on a pre-order waitlist.
       </p>
       <ul className="insleads">
         {rows.map((row) => (
@@ -156,7 +156,7 @@ export function Forecast({ deep }: { deep: DeepResponse }) {
             <span className="insleads__who">
               <Link to={`/listing/${row.listingId}`}>{row.title}</Link>
               <small>
-                {row.perWeek}/wk · {row.waiting} waiting{row.pledged ? ` · ${row.pledged} pledged` : ''}
+                {row.perWeek}/wk · {row.waiting} waiting{row.waitlisted ? ` · ${row.waitlisted} on a waitlist` : ''}
                 {row.inStock !== null ? ` · ${row.inStock} in stock` : ''}
               </small>
             </span>
@@ -248,7 +248,7 @@ export function Returns({ deep }: { deep: DeepResponse }) {
           <div key={row.category} className="insbar">
             <span>{row.category}</span>
             <span className="insbar__track">
-              <span className={`insbar__fill insbar__fill--${row.ratePercent >= 20 ? 'warn' : 'violet'}`} style={{ width: `${Math.max(row.ratePercent ? 3 : 0, row.ratePercent)}%` }} />
+              <span className={`insbar__fill insbar__fill--${row.ratePercent >= 20 ? 'warn' : 'violet'}`} style={{ ['--w' as string]: `${Math.max(row.ratePercent ? 3 : 0, row.ratePercent)}%` }} />
             </span>
             <b>{row.ratePercent}%</b>
           </div>

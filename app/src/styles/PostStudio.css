@@ -98,9 +98,9 @@
   min-height: 36px; padding: 0 13px; border-radius: var(--r-pill);
   border: 1px solid var(--border); background: var(--surface-2); color: var(--text-dim);
   font: inherit; font-size: var(--t-sm); font-weight: var(--w-semi); cursor: pointer;
-  transition: background-color var(--dur-1) ease, color var(--dur-1) ease, border-color var(--dur-1) ease, transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: background-color var(--dur-1) ease, color var(--dur-1) ease, border-color var(--dur-1) ease, transform var(--spring-bouncy-dur) var(--spring-bouncy);
 }
-.pstudio__mode > span { display: inline-block; transition: transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+.pstudio__mode > span { display: inline-block; transition: transform var(--spring-bouncy-dur) var(--spring-bouncy); }
 .pstudio__mode:active { transform: scale(0.94); }
 .pstudio__mode.is-on { background: var(--grad-hero); border-color: transparent; color: #fff; box-shadow: var(--shadow-violet); }
 .pstudio__mode.is-on > span { transform: scale(1.25) rotate(-8deg); }
@@ -139,6 +139,16 @@
 .pstudio__herocopy { display: grid; gap: 2px; min-width: 0; }
 .pstudio__herocopy strong { font: var(--w-bold) var(--t-md)/1.2 var(--display); color: var(--text); }
 .pstudio__herocopy span { font-size: var(--t-sm); color: var(--text-dim); line-height: 1.35; }
+.pstudio__herocopy { flex: 1; }
+.pstudio__info {
+  position: relative; flex: none; align-self: flex-start; display: grid; place-items: center; width: 28px; height: 28px; padding: 0;
+  border-radius: 50%; border: 1px solid color-mix(in srgb, var(--hero) 55%, transparent); background: var(--surface);
+  color: var(--text); font: italic 700 14px/1 Georgia, 'Times New Roman', serif; cursor: pointer;
+  transition: background var(--dur-1) ease, border-color var(--dur-1) ease;
+}
+.pstudio__info::before { content: ''; position: absolute; inset: -8px; }
+.pstudio__info:hover { background: color-mix(in srgb, var(--hero) 25%, var(--surface)); }
+.pstudio__info:focus-visible { outline: 2px solid var(--violet-lit); outline-offset: 2px; }
 
 /* Edit and preview: a two-way switch whose highlight slides. */
 .pstudio__view {
@@ -154,7 +164,7 @@
 .pstudio__viewthumb {
   position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px); border-radius: var(--r-pill);
   background: var(--grad-hero); box-shadow: var(--shadow-violet);
-  transition: transform 380ms cubic-bezier(0.34, 1.4, 0.64, 1);
+  transition: transform var(--spring-bouncy-dur) var(--spring-bouncy);
 }
 .pstudio__viewthumb--preview { transform: translateX(100%); }
 .pstudio__preview { display: grid; gap: var(--s3); animation: pstudio-flip 360ms cubic-bezier(0.34, 1.3, 0.64, 1) both; }
@@ -386,7 +396,7 @@
   margin: 0 -18px -18px; padding: var(--s3) 18px calc(var(--s3) + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid var(--border); background: var(--surface);
 }
-.pstudio__go { background: var(--grad-hero); border-color: transparent; color: #fff; }
+.pstudio__go { background: var(--acid); border-color: transparent; color: var(--ink-black); }
 
 @media (prefers-reduced-motion: reduce) {
   .pstudio__hero, .pstudio__heroemoji, .pstudio__preview, .ppreview__options li, .pstudio__store { animation: fade-in 160ms ease both; }
@@ -441,3 +451,41 @@
 }
 .pstudio__perkideas { display: flex; flex-wrap: wrap; gap: 6px; }
 .pstudio__perkideas .chip { font-size: var(--t-xs); }
+
+@media (pointer: coarse) {
+  /* 16px or iOS zooms the page when the field takes focus. */
+  .pstudio__terms textarea { font-size: max(16px, calc(16px * var(--text-scale))); }
+}
+
+/* Where a drive doubles up on the shop's item offers: the shop picks what to keep. */
+.pstudio__clashes { display: grid; gap: var(--s2); }
+.pstudio__clash {
+  display: grid; gap: 6px; padding: var(--s3); border-radius: var(--r-md);
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  background: var(--warn-soft);
+}
+.pstudio__clash p { margin: 0; font-size: var(--t-sm); color: var(--text-dim); }
+.pstudio__clashpick { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 6px; }
+.pstudio__clashbtn {
+  display: grid; gap: 2px; text-align: left; padding: 8px 10px; border-radius: var(--r-sm);
+  border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; cursor: pointer;
+}
+.pstudio__clashbtn:hover { border-color: var(--accent); }
+.pstudio__clashbtn span { font-size: var(--t-xs); color: var(--text-dim); }
+
+/* The drive priced on every listed item, and the amounts the planner suggests. */
+.pstudio__check { display: grid; gap: 6px; padding: var(--s3); border-radius: var(--r-md); border: 1px solid var(--border); background: var(--surface); }
+.pstudio__checkhead { display: grid; gap: 2px; margin: 0; }
+.pstudio__checkhead span { font-size: var(--t-xs); color: var(--text-dim); }
+.pstudio__checkok { margin: 0; font-size: var(--t-sm); color: var(--text); }
+.pstudio__checklow { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: var(--t-sm); }
+.pstudio__checklow li { display: flex; justify-content: space-between; gap: var(--s2); }
+.pstudio__checklow li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); }
+.pstudio__checklow li b { color: var(--warn); white-space: nowrap; }
+.pstudio__checklow li.is-loss b { color: var(--danger-text); }
+.pstudio__sug {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2); align-items: center;
+  padding: 8px 10px; border-radius: var(--r-sm); background: var(--accent-soft);
+}
+.pstudio__sug > span { display: grid; gap: 2px; font-size: var(--t-sm); }
+.pstudio__sug small { font-size: var(--t-xs); color: var(--text-dim); }

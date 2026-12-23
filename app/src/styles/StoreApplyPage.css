@@ -70,6 +70,7 @@
 .sa-step.is-on { border-color: var(--sk); color: var(--text); background: var(--sk-soft); }
 .sa-step.is-on .sa-step__dot { background: var(--sk); color: #0a0f1a; }
 .sa-step.is-done .sa-step__dot { background: var(--ok); color: var(--ok-ink); }
+.sa-step.is-owing .sa-step__dot { background: var(--warn-soft); color: var(--warn); font-weight: var(--w-bold); }
 .sa-nav { display: flex; align-items: center; gap: var(--s3); padding-top: 14px; border-top: 1px solid var(--border); }
 .sa-progress { flex: 1; height: 4px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }
 .sa-gaps { padding: 14px var(--s4); border-radius: var(--r-md); background: var(--warn-soft); color: var(--warn); font-size: var(--t-sm); }
@@ -118,3 +119,37 @@
 .sf-choice { display: grid; gap: 6px; }
 .sf-choice__row { align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-md); font-size: var(--t-sm); }
 .sf-choice__row.is-on { border-color: var(--sk, var(--accent)); }
+
+/* What a step or the whole application still lacks */
+.sa-hints { display: grid; gap: var(--s2); margin-top: var(--s4); }
+.sa-hints__group, .sa-suggest {
+  display: grid; gap: 6px; padding: var(--s3) var(--s4); border-radius: var(--r-md);
+  background: var(--surface-2); border: 1px solid var(--border); font-size: var(--t-sm); color: var(--text-dim);
+}
+.sa-hints__group--needed { background: var(--warn-soft); border-color: transparent; color: var(--warn); }
+.sa-hints__group b, .sa-suggest b { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
+.sa-hints__group--needed b { color: var(--warn); }
+.sa-hints ul { margin: 0; padding-left: 1.1em; display: grid; gap: 4px; }
+.sa-checks { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.sa-check { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
+.sa-check .btn { flex: none; white-space: nowrap; }
+
+.sa-kept { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: -4px 0 12px; font-size: var(--t-xs); }
+.sa-kept .btn { margin-left: auto; }
+
+/* One portfolio piece in the editor: its picture beside what it is and whether it sells. */
+.sf-piece { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 14px; padding: 12px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface-2); }
+.sf-piece__pic { width: 96px; }
+.sf-piece__fields { display: grid; gap: 10px; }
+@media (max-width: 560px) { .sf-piece { grid-template-columns: 1fr; } .sf-piece__pic { width: 100%; max-width: 220px; } }
+
+/* One way to pay, in the payments editor: a card per UPI app or bank account. */
+.sf-payway { padding: 12px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface-2); gap: 10px; }
+.sf-payway > .row { gap: 8px; flex-wrap: nowrap; }
+.sf-payway__label { flex: 1; min-width: 0; font-weight: 700; }
+
+/* The store's username: an @ in front of the box, like a shop's. */
+.sf-handle { display: flex; align-items: center; gap: 0; border: 1px solid var(--border); border-radius: var(--r-md, 10px); background: var(--surface); }
+.sf-handle > span { padding: 0 2px 0 12px; color: var(--text-faint); font-weight: 700; }
+.sf-handle > input { flex: 1; min-width: 0; border: 0; background: transparent; }
+.sf-handle__bad { color: var(--danger); }

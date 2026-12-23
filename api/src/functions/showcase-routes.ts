@@ -1,5 +1,5 @@
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
-import { lotIsDone, lotPhase } from '../../../shared/fulfilment.js';
+import { lotIsDone, lotPhase, lotTakesOrders } from '../../../shared/fulfilment.js';
 import { lotNo, lotNumberFrom } from '../../../shared/routes.js';
 import { isCancelledLike } from '../../../shared/orders.js';
 import type { Lot, Post, PowerSale, User } from '../../../shared/models.js';
@@ -50,7 +50,7 @@ function capPerShop<T extends { sellerId: string }>(rows: T[]): T[] {
 /** GET /api/showcase/lots - lots still filling that something can be bought into. */
 async function fillingLots(_request: HttpRequest, _context: InvocationContext) {
   const repository = await getRepository();
-  const lots = (await repository.listLots()).filter((lot) => !lotIsDone(lot) && lotPhase(lot) === 'filling');
+  const lots = (await repository.listLots()).filter((lot) => !lotIsDone(lot) && lotTakesOrders(lotPhase(lot)));
 
   const rows: {
     lot: Lot;

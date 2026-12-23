@@ -43,7 +43,7 @@ export const CONTAINERS = {
     excludedPaths: [
       '/verification/*', '/buyerTrust/*', '/sellerTrust/*', '/notificationPrefs/*', '/standing/*',
       '/challenges/*', '/reversalDetails/*', '/tradeOverride/*', '/bio/?', '/coverUrl/?',
-      '/messageBlocks/*', '/mutedThreads/*', '/invitedBy/*',
+      '/messageBlocks/*', '/shopBans/*', '/mutedThreads/*', '/invitedBy/*',
       '/collection/*', '/collectionGroups/*', '/shareOpens/*', '/shareLog/*', '/invitees/*',
       '/referrals/*', '/affiliateOrderIds/*', '/affiliateLinks/*', '/clientDevices/*',
       '/pushEndpoints/*', '/profitTemplates/*', '/savedCalcs/*', '/podiums/*',
@@ -158,12 +158,11 @@ export const CONTAINERS = {
       'Opinions left on somebody\'s page, read as "everything said about this account", which is exactly one partition. Separate from `reviews` because these are not earned by a transaction and must never be averaged in with the ones that are - and because the unique key differs: one per author here, one per order there.',
     uniqueKeyPaths: [['/authorId']],
   },
-  pledges: {
-    name: 'pledges',
+  waitlist: {
+    name: 'waitlist',
     partitionKeyPath: '/listingId',
     rationale:
-      'A campaign and everyone in it are read together - to draw the meter, to name the roster, and to call the pledges in when it fills - which is exactly one partition. One per person per campaign, enforced by the unique key rather than by remembering to check: a bar anyone can push twice measures enthusiasm, not demand.',
-    uniqueKeyPaths: [['/userId']],
+      'A full pre-order and everyone waiting on it are read together - to count the waitlist, to show the seller who is waiting, and to accept or reject them - which is exactly one partition. One entry per person per pre-order, by its id rather than a unique key, so somebody turned away can join again on the same document.',
   },
   routes: {
     name: 'routes',
@@ -268,28 +267,6 @@ export const CONTAINERS = {
 } as const satisfies Record<string, ContainerDefinition>;
 
 export const CONTAINER_LIST: ContainerDefinition[] = Object.values(CONTAINERS);
-
-/**
- * Containers the schema no longer defines, which still count towards the
- * 25-container ceiling until they are deleted from the database.
- *
- * `npm run azure:provision` copies whatever is still live out of each one and
- * then deletes it, before it creates anything new - so the slot is free by the
- * time the container that replaces it is created.
- */
-export const RETIRED_CONTAINERS = [
-  {
-    name: 'sessions',
-    /** Where its rows went. */
-    movedTo: 'siteContent',
-    /**
-     * Revocations are copied under `revoked:<digest>` with what is left of
-     * their TTL. Rate-limit counters are not copied: each is a window of at
-     * most a day that simply starts again.
-     */
-    revocationPrefix: 'revoked:',
-  },
-] as const;
 
 /** Blob container holding listing and condition photos. */
 export const PHOTO_CONTAINER_NAME = 'listing-photos';

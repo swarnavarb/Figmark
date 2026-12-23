@@ -81,7 +81,7 @@ export function PostPreview({ draft }: { draft: PreviewDraft }) {
           <div className="ppreview__compare">
             {[0, 1].map((side) => (
               <figure key={side}>
-                {draft.photos[side] ? <img src={draft.photos[side]} alt="" /> : <span className="ppreview__hole" />}
+                {draft.photos[side] ? <img src={draft.photos[side]} alt="" loading="lazy" decoding="async" /> : <span className="ppreview__hole" />}
                 <figcaption>{draft.compareLabels?.[side] || (side === 0 ? 'Before' : 'After')}</figcaption>
               </figure>
             ))}
@@ -95,13 +95,13 @@ export function PostPreview({ draft }: { draft: PreviewDraft }) {
 
         {((draft.mode === 'photo' && !draft.spots?.length) || draft.mode === 'question' || draft.mode === 'contest' || draft.mode === 'spread' || (voting && face === 'rating')) && lead && (
           <div className={`ppreview__photos ppreview__photos--${Math.min(draft.photos.length, 4)}`}>
-            {draft.photos.slice(0, draft.mode === 'photo' || draft.mode === 'question' ? 4 : 1).map((url) => <img key={url} src={url} alt="" />)}
+            {draft.photos.slice(0, draft.mode === 'photo' || draft.mode === 'question' ? 4 : 1).map((url) => <img key={url} src={url} alt="" loading="lazy" decoding="async" />)}
           </div>
         )}
 
         {draft.mode === 'guess' && (
           <div className="ppreview__guess">
-            {lead && <img src={lead} alt="" />}
+            {lead && <img src={lead} alt="" loading="lazy" decoding="async" />}
             <span className="ppreview__sealed">₹ ? ? ?</span>
             <span className="faint">{draft.revealLabel ? `The price is out in ${draft.revealLabel}` : 'Sealed until the reveal'}</span>
           </div>
@@ -111,7 +111,7 @@ export function PostPreview({ draft }: { draft: PreviewDraft }) {
           <div className="ppreview__versus">
             {answers.slice(0, 2).map((entry, index) => (
               <span key={index} className={`ppreview__side ppreview__side--${index === 0 ? 'a' : 'b'}`}>
-                {entry.photo ? <img src={entry.photo} alt="" /> : <span className="ppreview__hole" />}
+                {entry.photo ? <img src={entry.photo} alt="" loading="lazy" decoding="async" /> : <span className="ppreview__hole" />}
                 <strong>{entry.label}</strong>
               </span>
             ))}
@@ -122,7 +122,7 @@ export function PostPreview({ draft }: { draft: PreviewDraft }) {
           <div className="ppreview__photoopts">
             {answers.map((entry, index) => (
               <span key={index}>
-                {entry.photo ? <img src={entry.photo} alt="" /> : <span className="ppreview__hole" />}
+                {entry.photo ? <img src={entry.photo} alt="" loading="lazy" decoding="async" /> : <span className="ppreview__hole" />}
                 <strong>{entry.label}</strong>
               </span>
             ))}

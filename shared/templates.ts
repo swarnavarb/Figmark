@@ -70,6 +70,8 @@ export interface TemplateTerms {
   quantityMode: 'fixed' | 'multiple';
   quantity: number;
   advancePercent: number | null;
+  /** A flat advance per item, in paise, in place of the percentage; absent on older quick fills. */
+  advanceFlatMinor?: number | null;
   /** A limited time deal's length in days; null when it is not one. */
   limitedDays: number | null;
   /** Days from order to delivery the filled items promise; absent on older quick fills. */
@@ -101,7 +103,7 @@ export const BUILT_IN_PRE_LOT_ROUTE: LotRoute = {
     { id: 'pre_placed', name: 'Order placed', description: '', position: 0 },
     {
       id: 'pre_warehouse',
-      name: 'Received at China / international warehouse',
+      name: 'Received at {origin} warehouse',
       description: '',
       position: 1,
     },
@@ -170,8 +172,39 @@ export interface ListingDraft extends BaseDocument {
   form: Record<string, unknown>;
   /** Who was typing: the owner, or a manager with the listings right. */
   savedBy: string;
+  /** Made from a spreadsheet row: counted against the import allowance, not the 5 hand-started drafts. */
+  imported?: boolean;
 }
 
 /** How many drafts one shop keeps, and how big one may be. */
-export const MAX_LISTING_DRAFTS = 50;
+export const MAX_LISTING_DRAFTS = 5;
+/**
+ * Drafts made by the spreadsheet importer, kept apart from the 5: a sheet of
+ * 30 rows is the whole point of importing, and each row still needs its photo.
+ */
+export const MAX_IMPORTED_DRAFTS = 40;
 export const MAX_DRAFT_BYTES = 60_000;
+
+/**
+ * How long a draft is kept, from when it was first saved. After that it is
+ * deleted for good - the record, everything typed in it, and its photos - so
+ * a half-written listing never sits in the database forever.
+ */
+export const DRAFT_KEEP_DAYS = 90;
+const DAY_MS = 86_400_000;
+
+/** When a draft is deleted, from when it was first saved. */
+export function draftDeletesAt(createdAt: string): string {
+  return new Date(Date.parse(createdAt) + DRAFT_KEEP_DAYS * DAY_MS).toISOString();
+}
+
+/** Whole days left before a draft is deleted; 0 on its last day. */
+export function draftDaysLeft(createdAt: string, now = Date.now()): number {
+  return Math.max(0, Math.ceil((Date.parse(draftDeletesAt(createdAt)) - now) / DAY_MS) - 1);
+}
+
+/** "Deletes in 12 days", "Deletes tomorrow", "Deletes today". */
+export function draftExpiryWords(createdAt: string, now = Date.now()): string {
+  const left = draftDaysLeft(createdAt, now);
+  return left === 0 ? 'Deletes today' : left === 1 ? 'Deletes tomorrow' : `Deletes in ${left} days`;
+}

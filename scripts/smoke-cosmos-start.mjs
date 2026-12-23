@@ -165,6 +165,11 @@ function repositoryOn(containers, { reachable = true } = {}) {
         policies.set(id, body);
         return { resource: body };
       },
+      async delete() {
+        calls.writes += 1;
+        containers.delete(id);
+        return {};
+      },
     }),
   };
   repository.client = { database: () => database };
@@ -207,7 +212,7 @@ function populated() {
   for (const [name, items] of [
     ['lots', [...set.routedLots, ...set.lots]], ['orders', set.orders], ['powerSales', set.powerSales],
     ['comments', set.comments], ['forums', set.forums], ['posts', set.posts], ['reviews', set.reviews],
-    ['disputes', set.disputes], ['wants', set.wants], ['wantOffers', set.wantOffers], ['pledges', set.pledges],
+    ['disputes', set.disputes], ['wants', set.wants], ['wantOffers', set.wantOffers], ['waitlist', set.waitlist],
   ]) {
     for (const item of items) put(name, structuredClone(item));
   }

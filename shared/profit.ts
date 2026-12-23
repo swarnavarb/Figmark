@@ -35,7 +35,7 @@ export type CostKind = 'per_item' | 'per_shipment' | 'per_kg' | 'percent';
 
 export const KIND_LABELS: Record<CostKind, string> = {
   per_item: 'Fixed, per item',
-  per_shipment: 'Fixed, per shipment (split across the items)',
+  per_shipment: 'Fixed, per order (split across its items)',
   per_kg: 'Per kg',
   percent: 'Percent',
 };

@@ -1,3 +1,4 @@
+import { HAS_KEYBOARD } from '../keyboard';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import type { DemoAccount } from '@shared/contracts';
 import { checkUsername, suggestUsername, USERNAME_PROBLEMS } from '@shared/handles';
@@ -420,7 +421,7 @@ function AuthCard({ initialMode = 'signin' }: { initialMode?: Mode }) {
             {mode === 'signin' && askOtp && (
               <label className="field">
                 <span>Code from your authenticator app</span>
-                <input value={otp} onChange={(e) => setOtp(e.target.value.slice(0, 16))} autoFocus
+                <input value={otp} onChange={(e) => setOtp(e.target.value.slice(0, 16))} autoFocus={HAS_KEYBOARD}
                   inputMode="text" autoComplete="one-time-code" placeholder="123456" required />
                 <span className="field__hint">Lost your phone? Enter one of your recovery codes instead.</span>
               </label>

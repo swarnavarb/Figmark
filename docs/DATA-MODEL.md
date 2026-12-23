@@ -95,8 +95,8 @@ container, which fits the Cosmos free tier exactly.
 - **Deleting takes the leftovers along.** Deleting an account deletes its
   notifications, saves (dropping each listing's saved count), follows both ways
   (dropping follower counts), hunts with their answers and seekers, and the
-  reviews on its page. Deleting a listing deletes its comments, pledges and
-  saves. Pledges, answers and reviews the account left on other people's pages
+  reviews on its page. Deleting a listing deletes its comments, waitlist and
+  saves. Waitlist places, answers and reviews the account left on other people's pages
   stay, like its orders. A one-off pass on start-up removed what deletions
   before this left behind, along with withdrawn notices and audit days older
   than 90 days.

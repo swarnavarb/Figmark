@@ -1,6 +1,8 @@
 import { useState } from 'react';
-import { ApiRequestError, api } from '../api';
+import { ApiRequestError } from '../api';
 import { shrink } from './PhotoManager';
+import { useDraftUploads } from '../draft-uploads';
+import { Lightbox } from './Lightbox';
 
 /**
  * Attach a screenshot of a transfer.
@@ -14,15 +16,18 @@ export function ProofPicker({ value, onChange }: {
   value: string | null;
   onChange: (url: string | null) => void;
 }) {
+  const uploads = useDraftUploads();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [viewing, setViewing] = useState(false);
 
   async function pick(file: File | undefined) {
     if (!file) return;
     setBusy(true);
     setError(null);
     try {
-      onChange((await api.uploadPhoto(await shrink(file))).url);
+      if (value) uploads.discard(value);
+      onChange((await uploads.upload(await shrink(file))).url);
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'That screenshot did not upload.');
     } finally {
@@ -34,10 +39,10 @@ export function ProofPicker({ value, onChange }: {
     <div className="proofpick">
       {value ? (
         <div className="proofpick__done">
-          <a href={value} target="_blank" rel="noopener noreferrer">
-            <img loading="lazy" decoding="async" src={value} alt="Transfer screenshot" className="proofpick__img" />
-          </a>
-          <button type="button" className="btn btn--quiet btn--sm" onClick={() => onChange(null)}>Remove</button>
+          <button type="button" className="proofpick__view" onClick={() => setViewing(true)} aria-label="View the screenshot">
+            <img decoding="async" src={value} alt="Transfer screenshot" className="proofpick__img" />
+          </button>
+          <button type="button" className="btn btn--quiet btn--sm" onClick={() => { uploads.discard(value); onChange(null); }}>Remove</button>
         </div>
       ) : (
         <label className={`proofpick__add${busy ? ' is-busy' : ''}`}>
@@ -46,6 +51,7 @@ export function ProofPicker({ value, onChange }: {
           <span>{busy ? 'Uploading…' : '📎 Attach screenshot'}</span>
         </label>
       )}
+      {viewing && value && <Lightbox photos={[value]} start={0} plain onClose={() => setViewing(false)} />}
       {error && <span className="field__hint" style={{ color: 'var(--danger-text)' }}>{error}</span>}
     </div>
   );

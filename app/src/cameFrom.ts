@@ -7,16 +7,34 @@ import type { ViewSource } from '@shared/seller-data';
  * `previous()` is still the screen they left.
  */
 let last: { path: string; search: string } | null = null;
+/** The screen before `last`, for when `last` is already the screen being opened. */
+let before: { path: string; search: string } | null = null;
 
 export function notePath(path: string, search: string): void {
+  if (last && last.path === path && last.search === search) return;
+  before = last;
   last = { path, search };
+}
+
+/**
+ * Where the reader was before the screen at this address. While a screen's
+ * code is still downloading the shell has already drawn and noted the new
+ * address, so `last` can be the screen itself - then the one before it is
+ * where they came from. Either way the answer is the same whenever it is
+ * asked, which lets a read started ahead of the screen (pageLoaders) carry
+ * the same address as the screen's own.
+ */
+function previous(): { path: string; search: string } | null {
+  const here = typeof window === 'undefined' ? null : window.location;
+  return last && here && last.path === here.pathname && last.search === here.search ? before : last;
 }
 
 /** Where a view of an item came from, said in the words the API counts. */
 export function viewSourceFor(params: URLSearchParams): ViewSource {
   if (params.get('ref')) return 'affiliate';
   if (params.get('via') || params.get('post')) return params.get('post') ? 'channel' : 'share';
-  if (!last) {
+  const came = previous();
+  if (!came) {
     try {
       const referrer = document.referrer ? new URL(document.referrer) : null;
       return referrer && referrer.host !== window.location.host ? 'external' : 'direct';
@@ -24,7 +42,7 @@ export function viewSourceFor(params: URLSearchParams): ViewSource {
       return 'direct';
     }
   }
-  const { path, search } = last;
+  const { path, search } = came;
   if (path === '/') return new URLSearchParams(search).get('q') ? 'search' : 'feed';
   if (path.startsWith('/discover') || path.startsWith('/tags/')) return 'discover';
   if (path.startsWith('/listing/')) return 'similar';

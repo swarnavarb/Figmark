@@ -21,6 +21,8 @@ export interface StatusLine {
   icon: string;
   title: string;
   note?: string;
+  /** The other side's own words, quoted under the note on the order itself. */
+  quote?: { who: string; text: string } | null;
 }
 
 /** What the status line is worked out from - the same few facts on both screens. */
@@ -28,12 +30,13 @@ export interface StatusFacts {
   placed: boolean;
   status: string;
   paymentStatus: string;
-  bookingOnly: boolean;
   accepted: boolean;
   /** The buyer may pay for it now. */
   canPay: boolean;
   /** The seller said a claimed payment never arrived. */
   claimDenied: boolean;
+  /** What the seller wrote when they said it never arrived. */
+  claimDeniedReason?: string | null;
   outstandingMinor: number;
   currency: string;
   dispatched: boolean;
@@ -50,8 +53,16 @@ export interface StatusFacts {
   reversalDisputed?: boolean;
   /** The seller closed it delivered but unpaid, and why. */
   closure?: { reason: string; owedMinor: number } | null;
+  /** Closed by the community manager on its dispute; reopens if the dispute is escalated. */
+  managerClosure?: { round: number; byName: string } | null;
   /** Cancelled, and the seller is keeping the money as credit instead of reversing it. */
   keptCreditMinor?: number;
+  /**
+   * A pre-order spot, and where its campaign is: still filling, going ahead
+   * (the seller orders from the supplier), or released. Absent on any other
+   * order. Changes "ship it" into the step a pre-order is actually at.
+   */
+  preOrder?: { stage: 'filling' | 'going' | 'released' | 'closed' | 'deciding'; release?: string | null } | null;
 }
 
 /** The facts, read off a whole order and what this viewer may do to it. */
@@ -60,10 +71,10 @@ export function factsFromOrder(order: Order, actions: readonly OrderAction[]): S
     placed: order.placedAt !== null,
     status: order.status,
     paymentStatus: order.paymentStatus,
-    bookingOnly: order.bookingOnly ?? false,
     accepted: order.accepted ?? false,
     canPay: actions.includes('pay'),
     claimDenied: order.paymentClaim?.decision === 'denied' && order.paymentStatus !== 'paid',
+    claimDeniedReason: order.paymentClaim?.decision === 'denied' ? order.paymentClaim.decidedReason ?? null : null,
     outstandingMinor: orderMoney(order).outstandingMinor,
     currency: order.currency,
     dispatched: Boolean(order.checkpoints?.dispatched) || order.status === 'shipped',
@@ -75,6 +86,7 @@ export function factsFromOrder(order: Order, actions: readonly OrderAction[]): S
     reversalAnswer: order.reversal?.buyerResponse ?? null,
     reversalDisputed: Boolean(order.reversal?.disputeRaisedAt),
     closure: order.closure ?? null,
+    managerClosure: order.managerClosure ?? null,
     keptCreditMinor: keptCreditMinor(order),
   };
 }
@@ -86,6 +98,15 @@ function courierLine(shipment: OrderShipment | null): string | undefined {
 
 /** The way it ended, when it did not end with the buyer holding it. */
 function stopped(f: StatusFacts, side: 'buyer' | 'seller'): StatusLine | null {
+  if (f.managerClosure) {
+    return {
+      tone: 'quiet', icon: '🔒',
+      title: f.outstandingMinor > 0
+        ? `Closed by the community manager — ${formatMoney(f.outstandingMinor, f.currency)} unpaid`
+        : 'Closed by the community manager',
+      note: `${f.managerClosure.byName} closed it after the round ${f.managerClosure.round} decision. It reopens if the dispute is escalated.`,
+    };
+  }
   switch (f.status) {
     case 'rejected':
       return side === 'buyer'
@@ -139,7 +160,7 @@ export function buyerStatus(f: StatusFacts): StatusLine {
   if (f.status === 'delivered') {
     if (f.closure) {
       return {
-        tone: 'quiet', icon: '🔒', title: `Closed by the seller — ${formatMoney(f.closure.owedMinor, f.currency)} was not paid`,
+        tone: 'quiet', icon: '🔒', title: `Closed by the seller — ${formatMoney(f.closure.owedMinor, f.currency)} unpaid`,
         note: `“${f.closure.reason}”`,
       };
     }
@@ -165,28 +186,45 @@ export function buyerStatus(f: StatusFacts): StatusLine {
     return { tone: 'info', icon: '🚚', title: 'On its way to you', note: courierLine(f.shipment) };
   }
   if (f.paymentStatus === 'claimed') {
-    return { tone: 'sent', icon: '📨', title: 'Payment sent', note: 'Waiting for the seller to confirm it arrived.' };
+    return f.preOrder
+      ? { tone: 'sent', icon: '📨', title: 'Payment sent — waiting for the seller', note: 'Your spot counts as booked once the seller confirms the money arrived.' }
+      : { tone: 'sent', icon: '📨', title: 'Payment sent', note: 'Waiting for the seller to confirm it arrived.' };
   }
   if (f.claimDenied) {
-    return { tone: 'danger', icon: '⚠️', title: 'The seller has not received your payment', note: 'Check it and send it again.' };
+    return {
+      tone: 'danger', icon: '⚠️', title: 'The seller has not accepted your payment',
+      note: 'They say it has not reached them. Pay again below and send the screenshot and transaction ID (UTR), or raise a payment dispute.',
+      quote: f.claimDeniedReason?.trim() ? { who: 'Seller', text: f.claimDeniedReason.trim() } : null,
+    };
   }
   if (f.canPay && f.accepted) {
     return { tone: 'urgent', icon: '🔔', title: 'Seller accepted — pay now!', note: 'Pay to lock it in. The seller is waiting on you.' };
   }
-  if (f.bookingOnly && !f.accepted && f.paymentStatus === 'unpaid') {
-    return { tone: 'wait', icon: '⏳', title: 'Booked — the seller is deciding', note: 'They will accept or decline it. No payment needed yet.' };
-  }
   if (f.canPay) {
-    return { tone: 'urgent', icon: '💳', title: 'Payment needed', note: 'Pay to confirm your order.' };
+    return f.preOrder
+      ? { tone: 'urgent', icon: '💳', title: 'Pay to book your spot', note: 'Nothing is booked until the seller has your payment.' }
+      : { tone: 'urgent', icon: '💳', title: 'Payment needed', note: 'Pay to confirm your order.' };
   }
   if (f.paymentStatus === 'partially_paid') {
+    if (f.preOrder?.stage === 'filling') {
+      return { tone: 'sent', icon: '🎟', title: `Deposit paid — spot booked · ${formatMoney(f.outstandingMinor, f.currency)} later`, note: 'Pay the rest once it goes ahead. If it does not, your deposit comes back in full.' };
+    }
     return {
       tone: 'sent', icon: '💳', title: `Advance paid · ${formatMoney(f.outstandingMinor, f.currency)} left`,
       note: 'The seller has your advance. Pay the rest any time.',
     };
   }
   if (f.paymentStatus === 'paid') {
-    return { tone: 'ok', icon: '✅', title: 'Paid — the seller has your payment', note: 'They are getting it ready to ship.' };
+    if (f.preOrder?.stage === 'filling') {
+      return { tone: 'ok', icon: '🎟', title: 'Paid — your spot is booked', note: 'The seller orders it once the pre-order fills. If it does not, you are refunded in full.' };
+    }
+    if (f.preOrder?.stage === 'going') {
+      return { tone: 'ok', icon: '✅', title: 'Paid — the pre-order is going ahead', note: f.preOrder.release ? `The seller is ordering it. Expected around ${f.preOrder.release}.` : 'The seller is ordering it from the supplier.' };
+    }
+    if (f.preOrder?.stage === 'deciding') {
+      return { tone: 'wait', icon: '⏳', title: 'Paid — the seller is deciding', note: 'It came up short. If the seller does not go ahead, you are refunded in full.' };
+    }
+    return { tone: 'ok', icon: '✅', title: 'Paid — the seller has your payment', note: f.inHand ? 'They are getting it ready to ship.' : 'They are getting it on its way to you.' };
   }
   return { tone: 'wait', icon: '⏳', title: 'Waiting for the seller' };
 }
@@ -200,7 +238,7 @@ export function sellerStatus(f: StatusFacts & { claimOpen: boolean }): StatusLin
   if (f.status === 'delivered') {
     if (f.closure) {
       return {
-        tone: 'quiet', icon: '🔒', title: `You closed it — ${formatMoney(f.closure.owedMinor, f.currency)} was not paid`,
+        tone: 'quiet', icon: '🔒', title: `You closed it — ${formatMoney(f.closure.owedMinor, f.currency)} unpaid`,
         note: `“${f.closure.reason}”`,
       };
     }
@@ -224,12 +262,6 @@ export function sellerStatus(f: StatusFacts & { claimOpen: boolean }): StatusLin
   if (f.claimDenied && f.status === 'pending_payment') {
     return { tone: 'wait', icon: '⏳', title: 'You said the payment did not arrive', note: 'Waiting for the customer to pay again or raise a dispute.' };
   }
-  const fresh = f.status === 'pending_payment' && f.paymentStatus === 'unpaid' && !f.accepted;
-  if (fresh) {
-    return f.bookingOnly
-      ? { tone: 'urgent', icon: '📘', title: 'New booking — accept or decline' }
-      : { tone: 'urgent', icon: '🆕', title: 'New order — accept or decline' };
-  }
   if (f.dispatched && f.paymentStatus !== 'paid' && f.outstandingMinor > 0) {
     return {
       tone: 'urgent', icon: '🚚', title: `Dispatched — ${formatMoney(f.outstandingMinor, f.currency)} not paid yet`,
@@ -243,9 +275,18 @@ export function sellerStatus(f: StatusFacts & { claimOpen: boolean }): StatusLin
     return { tone: 'info', icon: '🚚', title: 'Dispatched', note: courierLine(f.shipment) ?? (f.inHand ? 'Add the courier and AWB so the customer can track it.' : undefined) };
   }
   if (f.paymentStatus === 'partially_paid') {
-    return { tone: 'sent', icon: '💳', title: `Advance received · ${formatMoney(f.outstandingMinor, f.currency)} still due` };
+    return { tone: 'sent', icon: '💳', title: `${f.preOrder ? 'Deposit' : 'Advance'} received · ${formatMoney(f.outstandingMinor, f.currency)} still due`, note: f.preOrder?.stage === 'filling' ? 'The spot is booked. Order from your supplier once the pre-order fills.' : undefined };
   }
   if (f.paymentStatus === 'paid') {
+    if (f.preOrder?.stage === 'filling') {
+      return { tone: 'ok', icon: '🎟', title: 'Payment received — spot booked', note: 'Nothing to ship yet: order from your supplier once the pre-order fills.' };
+    }
+    if (f.preOrder?.stage === 'deciding') {
+      return { tone: 'wait', icon: '⏳', title: 'Payment received — it came up short', note: 'Go ahead, give it more time, or cancel and refund from the pre-order panel on the item.' };
+    }
+    if (f.preOrder?.stage === 'going') {
+      return { tone: 'ok', icon: '📦', title: 'Payment received — place your supplier order', note: f.preOrder.release ? `Expected release ${f.preOrder.release}. Move it along the route as it travels.` : 'Move it along the route as it travels.' };
+    }
     return {
       tone: 'ok', icon: '✅', title: 'Payment received — ship it!',
       note: f.inHand ? 'Mark it dispatched and add the courier and AWB.' : undefined,
@@ -270,6 +311,9 @@ export function StatusBanner({ line, compact = false, children }: {
       <span className="sbanner__text">
         <b className="sbanner__title">{line.title}</b>
         {line.note && <span className="sbanner__note">{line.note}</span>}
+        {line.quote && !compact && (
+          <span className="sbanner__quote"><b>{line.quote.who}:</b> “{line.quote.text}”</span>
+        )}
       </span>
       {children}
     </div>

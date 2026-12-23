@@ -155,7 +155,7 @@ export async function recordOpen(
 
 const KINDS: readonly ShareKind[] = [
   'item', 'fill', 'booked', 'purchased', 'delivered', 'sold', 'filled',
-  'level', 'shop', 'invite', 'invite_seller', 'profile',
+  'level', 'shop', 'invite', 'invite_seller', 'profile', 'medal', 'badge',
 ];
 const VIAS: readonly ShareEvent['via'][] = ['whatsapp', 'native', 'download', 'copy', 'post'];
 
@@ -211,11 +211,6 @@ export async function resolveInvite(repository: Repo, code: string): Promise<Use
 export function inviteCookie(code: string, seller: boolean, drive: string | null = null): string {
   const value = drive ? `${code}~${seller ? 's' : ''}~${drive}` : seller ? `${code}~s` : code;
   return cookie(INVITE_COOKIE, value, COOKIE_DAYS);
-}
-
-/** The drive an invite cookie carries, if any. */
-export function heldDrive(request: HttpRequest): string | null {
-  return readCookie(request, INVITE_COOKIE)?.split('~')[2] || null;
 }
 
 /**
