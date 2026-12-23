@@ -7,6 +7,7 @@ import { haptic } from '../haptics';
 import { ApiRequestError, api } from '../api';
 import { readQrFrame, readQrPicture } from '../qr-reader';
 import { hasOnboarded, markOnboarded, readWelcomeDraft, saveWelcomeDraft } from '../onboarding';
+import { WelcomeStory } from './WelcomeStory';
 import '../styles/Welcome.css';
 
 /**
@@ -62,10 +63,11 @@ const EMPTY: Draft = { step: 'slides', name: '', email: '', phone: '', phoneVeri
 export function WelcomePage() {
   const { user } = useSession();
   const navigate = useNavigate();
-  // ver 2 tells the same tour as scenes (/welcome?v=2), to compare with the
-  // feature slides. Keep whichever wins and delete the other.
+  // Three tours to compare: the feature slides, scenes (/welcome?v=2) and one
+  // story from first page to last (/welcome?v=3). Keep one, delete the others.
   const [params] = useSearchParams();
-  const scenes = params.get('v') === '2';
+  const version = params.get('v');
+  const scenes = version === '2';
   const [draft, setDraft] = useState<Draft>(() => {
     const saved = readWelcomeDraft<Draft>();
     if (saved && saved.step !== 'slides') return { ...EMPTY, ...saved };
@@ -94,7 +96,8 @@ export function WelcomePage() {
     <div className="wel">
       <div className="wel__aura" aria-hidden="true" />
       <div className="wel__frame">
-        {draft.step === 'slides' && <Slides slides={scenes ? SCENES : SLIDES} label={scenes ? 'ver 2' : undefined} onSignIn={goSignIn} />}
+        {draft.step === 'slides' && version === '3' && <WelcomeStory onSignIn={goSignIn} />}
+        {draft.step === 'slides' && version !== '3' && <Slides slides={scenes ? SCENES : SLIDES} label={scenes ? 'ver 2' : undefined} onSignIn={goSignIn} />}
         {draft.step === 'google' && (
           <StepShell step="google" onBack={back} backLabel="See the tour">
             <GoogleStep initial={draft} onDone={(name, email) => patch({ name, email, step: 'whatsapp' })} />
