@@ -11,6 +11,7 @@ import { warmDetector } from '../photoDetect';
 const SEARCH_PHOTO_BYTES = 250 * 1024;
 import { Avatar, Icon, Thumb, leadPhoto } from './ui';
 import { SocialMatches, useSearchSheet } from './SocialChrome';
+import '../styles/MarketSearch.css';
 
 /** Items shown in the sheet; the rest are a tap away on the catalogue. */
 const ITEMS_SHOWN = 6;

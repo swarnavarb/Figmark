@@ -2,13 +2,13 @@ import { CreditChip, ProBadge } from '../components/Billing';
 import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { FREIGHT_MODE_LABELS, STORE_KIND_LABELS, laneLabel, minKgLabel, transitLabel, type FreightMode, type StoreKind } from '@shared/service-stores';
-import { batteryRuleOf, fromPriceMinor, laneFromMinor } from '@shared/service-work';
+import { batteryRuleOf, laneFromMinor } from '@shared/service-work';
 import { ApiRequestError, api, type QuoteRow, type StorePageView } from '../api';
 import { useSession } from '../session';
 import { BackLink } from '../components/ScrollManager';
 import { EmptyState, ErrorNotice, Icon } from '../components/ui';
 import { formatMoney } from '../format';
-import { PortfolioGrid, StatusPill, StoreCover, StoreMark, accentStyle } from '../components/StoreKit';
+import { OfferingRows, PortfolioGrid, StatusPill, StoreCover, StoreMark, accentStyle } from '../components/StoreKit';
 import { QuoteAskSheet, QuoteRowCard, StandingChips, Stars, StoreChannel, StoreReviews } from '../components/ServiceWorkKit';
 import { PageLoading } from '../components/Feedback';
 import { ServiceRecordCard } from '../components/ServiceRecord';
@@ -231,22 +231,7 @@ export function StorePage() {
               {store.portfolio.length > 0 && <PortfolioGrid pieces={store.portfolio} strip />}
               <section className="stack">
                 {!store.acceptingWork && <span className="badge badge--warn">Queue full — not taking new work</span>}
-                <div className="sp-rows">
-                  {store.offerings.map((offering) => {
-                    const from = fromPriceMinor(offering.priceFromMinor, offering.products);
-                    return (
-                      <Link key={offering.id} to={`/services/artist/${store.slug}/service/${offering.id}`} className="sp-row"
-                        onPointerEnter={warmDetail} onTouchStart={warmDetail} onFocus={warmDetail}>
-                        <span className="sp-row__body">
-                          <b>{offering.name}</b>
-                          <span className="faint">{offering.turnaroundDays ? `About ${offering.turnaroundDays} days` : offering.description}</span>
-                        </span>
-                        {from > 0 && <span className="sp-row__price">from <b>{formatMoney(from)}</b></span>}
-                        <Icon name="right" size={14} />
-                      </Link>
-                    );
-                  })}
-                </div>
+                <OfferingRows store={store} onWarm={warmDetail} />
               </section>
             </>
           ))}

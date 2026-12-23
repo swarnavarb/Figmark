@@ -144,11 +144,6 @@ export function sanctionLabel(kind: DisputeSanctionKind, shop = false): string {
   return SANCTION_LABELS[kind];
 }
 
-/** Every action against a person waits for an admin: the manager requests, Figmark decides. */
-export const NEEDS_ADMIN: readonly DisputeSanctionKind[] = [
-  'warning_post', 'flag', 'rating_reduction', 'alert_banner', 'xp_deduction',
-];
-
 /** Actions an admin must put words to before approving, if the manager left none. */
 export const NEEDS_WORDS: readonly DisputeSanctionKind[] = ['warning_post', 'alert_banner'];
 

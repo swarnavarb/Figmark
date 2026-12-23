@@ -43,6 +43,7 @@ function useSavedStore(kind: SavedStoreKind, ownerId: string) {
     listeners.add(listener);
     if (user) void load(user.id);
     return () => { listeners.delete(listener); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once per account, not per refresh of it
   }, [user?.id]);
   return { saved: Boolean(user && loadedFor === user.id && keys?.has(key)), key };
 }

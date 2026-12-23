@@ -46,6 +46,7 @@ import type { StickerView } from '../../../shared/quest.js';
 import { ownPhotoName, ownPhotos } from '../storage/index.js';
 import { claimPhotos } from '../storage/release.js';
 import { REVIEW_PHOTO_MAX } from '../../../shared/models.js';
+import { money, text } from './fields.js';
 
 /**
  * Service stores: applying for one, running one, and the people it serves.
@@ -75,11 +76,6 @@ async function body<T>(request: HttpRequest): Promise<T | null> {
   }
 }
 
-const text = (value: unknown, max: number): string => (typeof value === 'string' ? value.trim().slice(0, max) : '');
-const money = (value: unknown): number => {
-  const amount = Math.round(Number(value));
-  return Number.isFinite(amount) && amount > 0 ? Math.min(amount, 1_000_000_000) : 0;
-};
 const count = (value: unknown, max = 365): number => {
   const amount = Math.round(Number(value));
   return Number.isFinite(amount) && amount > 0 ? Math.min(amount, max) : 0;

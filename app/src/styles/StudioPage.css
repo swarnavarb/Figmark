@@ -64,7 +64,7 @@
 .atl-piece:hover .atl-piece__frame .atl-img { transform: scale(1.04); }
 .atl-piece__frame::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, transparent 55%, rgba(0, 0, 0, 0.55)); }
 .atl-piece__state { position: absolute; z-index: 1; top: 10px; left: 10px; padding: 4px 10px; border-radius: var(--r-pill);
-  background: rgba(10, 10, 14, 0.55); backdrop-filter: blur(8px); color: #fff; font-size: var(--t-2xs); font-weight: var(--w-semi); letter-spacing: 0.04em; text-transform: uppercase; }
+  background: rgba(10, 10, 14, 0.55); color: #fff; font-size: var(--t-2xs); font-weight: var(--w-semi); letter-spacing: 0.04em; text-transform: uppercase; }
 .atl-piece--ready .atl-piece__state { background: color-mix(in srgb, var(--ok) 80%, #000); }
 .atl-piece--reserved .atl-piece__state { background: color-mix(in srgb, var(--warn) 75%, #000); }
 .atl-piece--on_request .atl-piece__state { background: color-mix(in srgb, var(--sk) 75%, #000); }
@@ -100,7 +100,7 @@
 .atl-steps { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
 @media (min-width: 560px) { .atl-steps { grid-template-columns: 1fr 1fr; } }
 .atl-steps li { position: relative; display: grid; gap: 6px; padding: 16px; border: 1px solid var(--border); border-radius: var(--r-lg);
-  background: color-mix(in srgb, var(--surface-2) 75%, transparent); backdrop-filter: blur(6px); }
+  background: color-mix(in srgb, var(--surface-2) 97%, transparent); }
 .atl-steps li b { font-size: var(--t-base); }
 .atl-steps li > span:last-child { color: var(--text-dim); font-size: var(--t-sm); line-height: 1.5; }
 .atl-steps__n { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--sk); color: #fff; font-family: var(--display); font-weight: var(--w-bold); }
@@ -127,7 +127,7 @@
 @keyframes atl-pop { from { opacity: 0; transform: translateY(16px) scale(0.98); } }
 @media (min-width: 820px) { .atl-view__panel { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); overflow: hidden; } }
 .atl-view__close { position: absolute; z-index: 2; top: 12px; right: 12px; display: grid; place-items: center; width: 38px; height: 38px; border: 0; border-radius: 50%;
-  background: rgba(10, 10, 14, 0.6); color: #fff; cursor: pointer; backdrop-filter: blur(6px); }
+  background: rgba(10, 10, 14, 0.6); color: #fff; cursor: pointer; }
 .atl-view__art { display: grid; gap: 10px; align-content: center; padding: 18px; background: radial-gradient(circle at 50% 40%, var(--sk-soft), transparent 70%), #0b0b10; }
 .atl-view__stage { display: grid; place-items: center; animation: atl-fade 260ms ease-out; }
 .atl-view__stage .atl-img { max-height: min(70dvh, 640px); width: auto; max-width: 100%; border-radius: var(--r-md); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6); }

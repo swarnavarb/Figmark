@@ -5,7 +5,7 @@ import { ManagerMark } from '../components/ManagerBadge';
 import { DISPUTE_REASON_LABELS } from '@shared/enums';
 import {
   DISPUTE_SUBJECT_LABELS, DISPUTE_TOPIC_LABELS, MAX_ROUNDS, REQUESTABLE_SANCTIONS, disputeStatusLabel, sanctionLabel,
-  subjectTakenDown,
+  
 } from '@shared/disputes';
 import type { DisputeRound, DisputeSanction, DisputeSanctionKind } from '@shared/models';
 import { orderMoney } from '@shared/payments';
@@ -15,6 +15,7 @@ import { Avatar, ErrorNotice, useConfirm, PageError } from '../components/ui';
 import { formatDateOrdinal, formatMoney, timeAgo } from '../format';
 import { PageLoading } from '../components/Feedback';
 import '../styles/DisputePage.css';
+import { HAS_KEYBOARD } from '../keyboard';
 
 /**
  * One dispute: a three-way thread between the person who raised it, the
@@ -575,7 +576,7 @@ function DisputeActions({ view, onDone }: { view: DisputeView; onDone: () => Pro
                 <label className="field">
                   <span>Back to the buyer</span>
                   <input value={refund} onChange={(e) => setRefund(e.target.value)} inputMode="decimal"
-                    placeholder={String(view.heldMinor / 100)} autoFocus />
+                    placeholder={String(view.heldMinor / 100)} autoFocus={HAS_KEYBOARD} />
                   <span className="field__hint">
                     Between nothing and {formatMoney(view.heldMinor, view.currency)}. Paid out through the gateway the moment it is accepted.
                   </span>

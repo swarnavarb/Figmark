@@ -2,12 +2,13 @@ import { Suspense, lazy, useState } from 'react';
 import type { PhotoAudience, StepPhoto } from '@shared/models';
 import { compressImage } from '../imageCompress';
 import { Icon } from './ui';
+import '../styles/StepPhoto.css';
 
 const WHO: Record<PhotoAudience, string> = { buyer: 'Customer', supplier: 'Supplier', handler: 'Handler' };
 
 /* The full-screen viewer is the feed's; loaded only when a photo is opened, so
    a timeline does not carry the whole feed in with it. */
-const Lightbox = lazy(() => import('./SocialPost').then((module) => ({ default: module.Lightbox })));
+const Lightbox = lazy(() => import('./Lightbox').then((module) => ({ default: module.Lightbox })));
 
 /**
  * A step's photo on the timeline: a small tilted print beside the line it

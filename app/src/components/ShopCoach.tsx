@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { CoachScope } from './CoachScope';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   AREA_NAMES, DID_YOU_KNOW, FIGGY, PRO_TOOLS, hourName, PRIVATE_ANSWER, TOOL_LABELS, answerOffline, autoPick, coachBrief, isPrivateQuestion,
   type CoachAnswer, type CoachFixKind, type CoachItem, type CoachPlan, type CoachSignals, type CoachTip, type CoachTool, type ReplyKind,
@@ -279,17 +279,26 @@ export function ShopCoach({ store }: { store: StoreAccess }) {
   // Start the read now; a shop without Prime is simply refused, and nothing shows it.
   useEffect(() => { if (prime?.open) void readCoach(store.ownerId).catch(() => undefined); }, [store.ownerId, prime?.open]);
   const [folded, setFolded] = useState(() => readFlag(HIDE_KEY, store.ownerId));
-  const fold = (next: boolean) => { setFolded(next); writeFlag(HIDE_KEY, store.ownerId, next); };
+  // On a phone the coach is one line on every section but the first, so the section's own work is on screen.
+  const { search } = useLocation();
+  const section = new URLSearchParams(search).get('tab') ?? 'items';
+  const [unfolded, setUnfolded] = useState<string | null>(null);
+  const slim = folded || (section !== 'items' && unfolded !== section && window.matchMedia('(max-width: 719px)').matches);
+  const fold = (next: boolean) => {
+    setUnfolded(next ? null : section);
+    setFolded(next);
+    writeFlag(HIDE_KEY, store.ownerId, next);
+  };
   // Platform fees sit in the coach for the owner, Prime or not: the money is theirs to see.
   const fees = useFeeDue(store.isOwner);
   if (prime === null) return null;
   // Open, the coach holds what needs the shop. Shut, the shop still sees the
   // listings Figmark sent back: they are not part of Prime.
-  if (prime.open) return <CoachCard store={store} prime={prime} folded={folded} onFold={fold} fees={fees} />;
+  if (prime.open) return <CoachCard store={store} prime={prime} folded={slim} onFold={fold} fees={fees} />;
   return (
     <>
       <NeedsAttention store={store} />
-      <PrimeLocked store={store} prime={prime} folded={folded} onFold={fold} fees={fees} />
+      <PrimeLocked store={store} prime={prime} folded={slim} onFold={fold} fees={fees} />
     </>
   );
 }

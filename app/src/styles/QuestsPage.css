@@ -51,7 +51,6 @@
 /* The rows as HUD panels over the starfield. */
 .qarcade .qtask {
   background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(167, 139, 250, 0.18);
-  backdrop-filter: blur(2px);
 }
 .qarcade .qtask:has(.qbtn-gold) { border-color: rgba(250, 204, 21, 0.6); }
 .qarcade .qtask.is-claimed { opacity: 1; background: rgba(34, 197, 94, 0.08); border-color: rgba(74, 222, 128, 0.3); }

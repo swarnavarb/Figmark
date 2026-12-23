@@ -59,14 +59,16 @@ import type { BuyerReversalDetails, Listing, Lot, OrderPhoto, PhotoAudience, Sel
 import { OrderPhotos } from '../components/OrderPhotos';
 import { ItemsByBuyer, PieceCount, pcs, pieceCount } from '../components/OrderItems';
 import { RestockChoice } from '../components/RestockChoice';
+import { HeldOpen } from '../components/HeldOpen';
 import { FreedSpotChoice, spotFor } from '../components/FreedSpotChoice';
 import { ConditionTag } from '../components/ConditionTag';
-import { EXPIRY_WARNING_HOURS, REFUND_ORIGIN_LABELS, expiresSoon, isExpired, isLowStock, isOffSale, upiProblem } from '@shared/payments';
+import { EXPIRY_WARNING_HOURS, REFUND_ORIGIN_LABELS, expiresSoon, isLowStock, isOffSale, upiProblem } from '@shared/payments';
 import { isOpen, waitingOnShop } from '../engage';
 import {
-  AdvanceStrip, DropTag, EditListingDialog, ExpiryChip, StockChip, TermsFields, termsDraft, termsFromTemplate, termsProblem, termsToTemplate,
+  EditListingDialog, TermsFields, termsDraft, termsFromTemplate, termsProblem, termsToTemplate,
   type TermsDraft,
 } from '../components/Buy';
+import { AdvanceStrip, DropTag, ExpiryChip, StockChip } from '../components/MoneyParts';
 import { ProofPicker } from '../components/ProofPicker';
 import type { StoreAccess } from '@shared/stores';
 import type { SavedCalc } from '@shared/profit';
@@ -592,10 +594,12 @@ function ShopConsole({ store, onChanged, justOpened = false }: { store: StoreAcc
         )}
       </header>
 
-      {!coachOpen && <NeedsYou store={store} todo={data?.todo ?? null} section={active} onGo={setSection} />}
+      <HeldOpen name={`shop-top:${active === 'items' ? 'full' : 'slim'}`} first={!coachShown ? 0 : active === 'items' ? 400 : 122}>
+        {!coachOpen && <NeedsYou store={store} todo={data?.todo ?? null} section={active} onGo={setSection} />}
 
-      {/* What needs the shop, what to do next and when, with a button into the tool for each. */}
-      {coachShown && <Suspense fallback={null}><ShopCoach store={store} /></Suspense>}
+        {/* What needs the shop, what to do next and when, with a button into the tool for each. */}
+        {coachShown && <Suspense fallback={null}><ShopCoach store={store} /></Suspense>}
+      </HeldOpen>
 
       <nav className="selltabs" data-shop-tabs="" role="tablist" aria-label="Shop">
         {groups.map((group) => (
@@ -1197,6 +1201,7 @@ function StorefrontEditor({ onSaved, wizard = false }: { onSaved?: () => void | 
       .catch((err: unknown) =>
         setError(err instanceof ApiRequestError ? err.message : 'Could not load your storefront.'),
       );
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on arrival
   }, []);
 
   const handle = draft?.username ?? '';
@@ -2318,7 +2323,6 @@ export function Orders({ store, lotId, onChanged, onTracking, onCrew }: {
   /** The lot's Crew, where a domestic handler is added - drawn inside the lot only. */
   onCrew?: () => void;
 }) {
-  const base = useShopBase();
   const [data, setData] = useState<SalesResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState<SaleRow | null>(null);

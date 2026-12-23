@@ -1,3 +1,4 @@
+import { HAS_KEYBOARD } from '../keyboard';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { PageSkeleton } from '../components/PageSkeletons';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -8,7 +9,7 @@ import { ApiRequestError, api, type Inbox, type Thread } from '../api';
 import { onThreadChanged } from '../live';
 import { MESSAGES_NEWS_EVENT } from '../components/Notifications';
 import { ManagerMark } from '../components/ManagerBadge';
-import { Avatar, EmptyState, ErrorNotice, Icon, LevelChip, useConfirm } from '../components/ui';
+import { ErrorNote, Avatar, EmptyState, ErrorNotice, Icon, LevelChip, useConfirm } from '../components/ui';
 import { SkeletonRows, useToast } from '../components/Feedback';
 import { haptic } from '../haptics';
 import { DealCard, DealForm, DealPicker, ItemRefCard, useMakeDeal } from '../components/PrivateDeal';
@@ -145,7 +146,7 @@ export function MessagesView() {
       {composing && (
         <form className="inbox__new" onSubmit={start}>
           <span className="inbox__newicon" aria-hidden="true">@</span>
-          <input autoFocus value={to} onChange={(e) => setTo(e.target.value)} placeholder="username"
+          <input autoFocus={HAS_KEYBOARD} value={to} onChange={(e) => setTo(e.target.value)} placeholder="username"
             aria-label="Message someone by username" />
           <button type="submit" className="inbox__go" disabled={!to.trim()} aria-label="Open conversation">
             <Icon name="send" size={15} />
@@ -312,6 +313,7 @@ export function ThreadPage() {
       if (offer > 0) setBody((now) => now || `I'd like to offer ${formatMoney(offer, listing.currency)} for this. Would you take it?`);
     }).catch(() => undefined);
     return () => { cancelled = true; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once per item asked about
   }, [aboutId]);
   const dropAbout = () => {
     setAbout(null);
@@ -360,6 +362,7 @@ export function ThreadPage() {
         return { ...current, messages: [...current.messages, ...fresh.messages.filter((message) => !known.has(message.id))] };
       });
     });
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- listens again only when the newest message moves, not on every read receipt
   }, [handle, as, latest, Boolean(data)]);
 
   /** The page before the first message here, kept in place on screen. */
@@ -442,6 +445,7 @@ export function ThreadPage() {
       }
       newest.current = last;
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the messages do
   }, [data?.messages, marker]);
 
   // Somebody reading the newest messages stays at them when the list
@@ -749,7 +753,7 @@ export function ThreadPage() {
 
       {data.blocked ? (
         <div className="cbar cbar--blocked">
-          {error && <p className="notice notice--error" onClick={() => setError(null)}>{error}</p>}
+          {error && <ErrorNote onClose={() => setError(null)}>{error}</ErrorNote>}
           <p>You blocked @{data.them.handle}. Neither of you can write here.</p>
           <button type="button" className="followbtn" onClick={() => void toggleBlock()}>Unblock</button>
         </div>
@@ -766,7 +770,7 @@ export function ThreadPage() {
         </div>
       ) : (
       <form className="cbar" onSubmit={(event) => void send(event)}>
-        {error && <p className="notice notice--error" onClick={() => setError(null)}>{error}</p>}
+        {error && <ErrorNote onClose={() => setError(null)}>{error}</ErrorNote>}
         {about && (
           <div className="cbar__about">
             <span className="cbar__aboutitem">

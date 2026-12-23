@@ -701,23 +701,3 @@ export function fillTierIndex(offers: readonly ListingOffer[] | null | undefined
   return [...offer.tiers].sort((a, b) => a.minQty - b.minQty).filter((tier) => booked >= tier.minQty).length - 1;
 }
 
-/**
- * What a spot costs now, and what it will cost at the next step and once the
- * pre-order fills - for the buyer to see what they stand to save.
- */
-export function fillTierOutlook(
-  offers: readonly ListingOffer[] | null | undefined,
-  unitPriceMinor: number,
-  booked: number,
-  threshold: number,
-): { nowMinor: number; next: { atCount: number; priceMinor: number; toGo: number } | null; atFillMinor: number } | null {
-  const steps = fillTierSteps(offers, unitPriceMinor);
-  if (steps.length === 0) return null;
-  const priceAt = (count: number) => steps.filter((step) => count >= step.atCount).pop()?.priceMinor ?? unitPriceMinor;
-  const upcoming = steps.find((step) => step.atCount > booked) ?? null;
-  return {
-    nowMinor: priceAt(booked),
-    next: upcoming ? { ...upcoming, toGo: upcoming.atCount - booked } : null,
-    atFillMinor: priceAt(Math.max(booked, threshold)),
-  };
-}

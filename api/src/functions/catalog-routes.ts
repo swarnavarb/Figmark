@@ -556,9 +556,13 @@ async function similarListings(request: HttpRequest, _context: InvocationContext
     .slice(0, 12)
     .map((pick) => pick.entry);
 
-  const sellers = await repository.listUsersByIds([...new Set(picks.map((entry) => entry.sellerId))]);
+  // Whose item it was, for the page an item leaves behind - never for a private deal.
+  const from = listing.privateFor ? null : listing.sellerId;
+  const sellers = await repository.listUsersByIds([...new Set([...picks.map((entry) => entry.sellerId), ...(from ? [from] : [])])]);
   const sellerById = new Map(sellers.map((seller) => [seller.id, toSellerCard(seller)]));
+  const shop = sellers.find((seller) => seller.id === from);
   return json(200, {
+    shop: shop?.username ? { handle: shop.username, name: shop.sellerProfile?.storefrontName ?? shop.displayName } : null,
     listings: picks.map((entry) => ({
       ...publicListing(entry),
       liked: false,

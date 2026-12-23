@@ -7,6 +7,7 @@ import { formatMoney } from '../format';
 import type { DnaSummary } from '@shared/dna';
 import { Icon } from './Icon';
 import { Avatar, Thumb, leadPhoto } from './ui';
+import '../styles/PhotoSales.css';
 
 /**
  * Product DNA for any photo: the button under it, and what the photo's own

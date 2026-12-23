@@ -310,13 +310,6 @@ export function creditExpiry(days: number | null | undefined, from = Date.now())
   return days ? new Date(from + days * 86_400_000).toISOString() : null;
 }
 
-/** "Lasts 30 days", "Never lapses". */
-export function creditLifeLabel(days: number | null | undefined): string {
-  if (!days) return 'Never lapses';
-  if (days % 365 === 0) return `Lasts ${days / 365} year${days === 365 ? '' : 's'}`;
-  return `Lasts ${days} day${days === 1 ? '' : 's'}`;
-}
-
 export const BADGE_KINDS = [
   'contest_winner', 'challenge_winner', 'debate_winner', 'guess_winner',
   'first_sale', 'sales_10', 'sales_50', 'hundred_sales', 'sales_500',

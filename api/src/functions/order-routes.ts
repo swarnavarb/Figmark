@@ -28,7 +28,6 @@ import {
 
   disputeSubjects,
   isCancelledLike,
-  REVIEW_PROMPT_DAYS,
   REVIEW_ASK_DAYS,
   NOT_RECEIVED_EXTRA_DAYS,
   NOT_RECEIVED_MAX,
@@ -52,7 +51,7 @@ import { getRepository } from '../data/index.js';
 import { confirmReceived, settleDue } from '../delivery.js';
 import { compressPhotoAsync } from '../storage/compress.js';
 import { autoReleaseDays, marketSettings } from '../settings.js';
-import { availableManagers, bringUpToDate, feeGst, managerName, pickManager, quoteFee, recordFee, type FeeInput } from '../community.js';
+import { availableManagers, bringUpToDate, feeGst, managerName, pickManager, quoteFee, recordFee } from '../community.js';
 import { actorName, gistOf, stars, toWhom } from '../../../shared/notifications.js';
 import { notify, orderNames, storeCrew } from './notify.js';
 import { openDisputeRecord } from './dispute-routes.js';
@@ -527,9 +526,7 @@ async function notReceived(request: HttpRequest, _context: InvocationContext) {
 /**
  * POST /api/orders/{id}/review - rate the other party.
  *
- * Blind: neither review is visible until both are written or the window passes.
- * A rating the counterparty can read before writing their own is a rating they
- * can answer, and retaliation is what makes two-sided feedback worthless.
+ * Public the moment it is written, whether or not the other side has said theirs.
  */
 /**
  * The news of an order review, to whoever it is about, with the stars: a

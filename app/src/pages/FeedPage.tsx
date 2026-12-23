@@ -10,7 +10,7 @@ import {
 } from 'react';
 import zoneSprite from '../assets/zones.webp';
 import { Link, useSearchParams } from 'react-router-dom';
-import { AdvanceStrip } from '../components/Buy';
+import { AdvanceStrip } from '../components/MoneyParts';
 import { SOURCING_LABELS } from '@shared/enums';
 import {
   CATALOG_KINDS, CATALOG_KIND_LABELS, CATALOG_SORTS, CATALOG_SORT_LABELS, CATEGORY_GROUPS, CONDITION_BUCKETS, categoriesIn, factsOf, filterOptions, matchesKind, priceCeiling,
@@ -35,6 +35,7 @@ import {
 import { DropsStage, FillingBoxes, useDrops, useFillingLots } from '../components/Showcase';
 import { SkeletonGrid } from '../components/Feedback';
 import { FeedSkeletonParts } from '../components/PageSkeletons';
+import { useSession } from '../session';
 import { CollectorChip, Glyph, RarityRibbon, StoreChip, XpBar, useQuest } from '../components/Quest';
 import { Svg } from '../components/ListingBlocks';
 import { buzzOf } from '../buzz';
@@ -280,6 +281,7 @@ export function useCatalog() {
     return () => {
       cancelled = true;
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- every filter the query is built from is listed
   }, [photoId, search, group, category, condition, type, size, authenticity, kind, sort, maxPrice, minPrice, minTrust, maxDays, pages]);
 
   /** Back to the ordinary catalogue, with the filters as they are. */
@@ -858,6 +860,7 @@ function QuestBar() {
  */
 function DailyDrop({ listings, now }: { listings: Rated[]; now: number }) {
   const { view, act } = useQuest();
+  const { user, promptAuth } = useSession();
   const [busy, setBusy] = useState(false);
   // Whether the flipped card is open in full; folded to a line unless opened.
   const [open, setOpen] = useState(false);
@@ -937,7 +940,8 @@ function DailyDrop({ listings, now }: { listings: Rated[]; now: number }) {
           <>
             <h3>Something rare is waiting</h3>
             <p className="qdrop__meta">Flip it for today&rsquo;s pick and +{XP.reveal} XP.</p>
-            <button type="button" className="btn btn--sm qbtn-gold" disabled={busy || !view} onClick={() => void reveal()}>
+            <button type="button" className="btn btn--sm qbtn-gold" disabled={busy || Boolean(user && !view)}
+              onClick={() => (user ? void reveal() : promptAuth("Sign in to flip today's pick and earn XP."))}>
               {busy ? 'Revealing…' : 'Reveal now'}
             </button>
           </>

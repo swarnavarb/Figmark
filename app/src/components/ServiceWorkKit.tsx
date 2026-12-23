@@ -15,6 +15,7 @@ import {
   needsDelivery, statusLabel, QUOTE_STATUS_LABELS, billQuote, type BillQuote, PARCEL_REMIND_AFTER_DAYS, parcelClosesAt,
   type AddressValue, type AnswerValue, type Answers, type ChannelMessage, type Dimensions, type Estimate, type ItemRow,
   type CustomQuote, type RequestAction, type RequestBill, type RequestPayment, type ServiceRequest, type Standing,
+  smallestPartMinor,
 } from '@shared/service-work';
 import { FREIGHT_MODE_LABELS, laneLabel, type FreightMode } from '@shared/service-stores';
 import { platformFee } from '@shared/billing';
@@ -26,7 +27,7 @@ import { JobFee } from './Billing';
 import { Spinner } from './Spinner';
 import { MoneyInput, Picture } from './StoreKit';
 import { markSeen } from './channelSeen';
-import { Lightbox } from './SocialPost';
+import { Lightbox } from './Lightbox';
 import { defaultAddress, type AddressInput as SavedAddressInput, type ShippingAddress } from '@shared/shipping';
 import { shrink } from './PhotoManager';
 import { ReviewWhen } from './ReviewKind';
@@ -821,11 +822,17 @@ export function RequestActions({ view, team, onChanged }: {
   const [error, setError] = useState<string | null>(null);
   const words = actionLabelsFor(request);
 
+  // Paying in parts: how much of it this transfer was.
+  const [part, setPart] = useState(false);
+  const [partMinor, setPartMinor] = useState(0);
+  const payMinor = part ? partMinor : view.left;
+  const partOk = !part || (payMinor >= smallestPartMinor(request) && payMinor <= view.left);
+
   async function act(action: RequestAction, extra: Record<string, unknown> = {}) {
     setBusy(true);
     setError(null);
     try {
-      const next = await api.actOnServiceRequest(kind, request.ownerId, request.id, { action, ...extra });
+      const next = await api.actOnServiceRequest(kind, request.ownerId, request.id, { action, ...(action === 'accept' ? { seenMinor: view.due } : {}), ...extra });
       if (action === 'review') keepReviewPhotos(extra.photoUrls as string[] | undefined);
       setNote('');
       if (action === 'address') setEditingAddress(false);
@@ -926,7 +933,7 @@ export function RequestActions({ view, team, onChanged }: {
         </div>
       )}
       {actions.includes('pay') && (
-        <form className="svk-acts__form" onSubmit={(event) => { if (!shot) { event.preventDefault(); return; } if (missingAddress) void remember(); submit('pay', missingAddress ? { reference, address, screenshotUrl: shot } : { reference, screenshotUrl: shot })(event); }}>
+        <form className="svk-acts__form" onSubmit={(event) => { if (!shot) { event.preventDefault(); return; } if (missingAddress) void remember(); submit('pay', { reference, screenshotUrl: shot, ...(missingAddress ? { address } : {}), ...(part ? { amountMinor: payMinor } : {}) })(event); }}>
           {missingAddress && (
             <div className="field svk-acts__wide"><span>Deliver to *</span>
               {savedPicker}
@@ -936,11 +943,22 @@ export function RequestActions({ view, team, onChanged }: {
                 ? ((book?.length ?? 0) >= 5 ? 'A new address for this parcel. Your address book is full (5), so it is not kept.' : 'A new address — fill it in, and tick "Save to my addresses" to keep it for next time.')
                 : book?.length ? 'From your saved addresses — pick another or add a new one above.' : 'Where it goes once you have paid.'}</span></div>
           )}
+          {smallestPartMinor(request) < view.left && (
+            <div className="field svk-acts__wide">
+              <label className="svk-part"><input type="checkbox" checked={part} onChange={(e) => { setPart(e.target.checked); setPartMinor(0); }} /> I paid part of it, not all {formatMoney(view.left)}</label>
+              {part && (
+                <>
+                  <MoneyInput label="How much you paid" value={partMinor} onChange={setPartMinor} />
+                  <span className="field__hint">At least {formatMoney(smallestPartMinor(request))}. They go ahead once the rest is paid too.</span>
+                </>
+              )}
+            </div>
+          )}
           <label className="field svk-acts__wide"><span>Payment reference</span>
             <input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="UPI ref / UTR" /></label>
           <div className="field svk-acts__wide"><span>Payment screenshot *</span><ProofPicker value={shot} onChange={setShot} />
             {!shot && <span className="field__hint">Attach the screenshot of your transfer so they can match it.</span>}</div>
-          <button type="submit" className="btn svk-acts__wide" disabled={busy || !shot || (missingAddress && !addressComplete(address))}>{words.pay} · {formatMoney(view.due)}</button>
+          <button type="submit" className="btn svk-acts__wide" disabled={busy || !shot || !partOk || (missingAddress && !addressComplete(address))}>{words.pay} · {formatMoney(payMinor)}</button>
         </form>
       )}
       {actions.includes('ship') && (

@@ -126,12 +126,6 @@ export function inspectSessionToken(token: string, secret: string): TokenInspect
   return { ok: true, payload };
 }
 
-/** Returns the payload when the signature is valid and unexpired, else null. */
-export function verifySessionToken(token: string, secret: string): SessionPayload | null {
-  const result = inspectSessionToken(token, secret);
-  return result.ok ? result.payload : null;
-}
-
 export const SESSION_COOKIE_NAME = 'figmark_session';
 
 /**

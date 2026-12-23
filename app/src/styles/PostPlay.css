@@ -43,7 +43,7 @@
 .pgrid__cell.is-leading .pgrid__pick { border-color: var(--warn); }
 .pgrid__pct {
   position: absolute; top: 6px; right: 6px; padding: 2px 7px; border-radius: var(--r-pill);
-  background: rgba(0, 0, 0, 0.66); backdrop-filter: blur(6px);
+  background: rgba(0, 0, 0, 0.66);
   font: var(--w-bold) var(--t-xs)/1.3 var(--mono);
   animation: pplay-pop 220ms var(--ease-out) both;
 }

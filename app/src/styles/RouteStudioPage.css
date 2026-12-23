@@ -216,7 +216,7 @@
 .rsbar {
   position: sticky; bottom: calc(var(--tabbar-h) + 10px); z-index: 6;
   display: flex; align-items: center; gap: var(--s2); padding: var(--s2); border-radius: var(--r-pill);
-  background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(14px);
+  background: color-mix(in srgb, var(--surface) 97%, transparent);
   box-shadow: inset 0 0 0 1px var(--border-strong), 0 10px 24px rgba(0, 0, 0, 0.3);
 }
 .rsbar__cancel { height: 44px; border-radius: var(--r-pill); padding: 0 var(--s4); }

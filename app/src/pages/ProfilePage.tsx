@@ -178,6 +178,7 @@ export function ProfilePage() {
     };
     const frame = requestAnimationFrame(find);
     return () => { cancelAnimationFrame(frame); window.clearTimeout(timer); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the ref is read when it runs
   }, [tab, deciding, location.hash, location.key]);
 
   useEffect(() => {

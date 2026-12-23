@@ -6,6 +6,7 @@ import { PageHero } from '../components/PageHero';
 import { AddressForm, AddressText, emptyAddressInput } from '../components/Shipping';
 import { ErrorNotice, PageError, useConfirm } from '../components/ui';
 import { PageLoading } from '../components/Feedback';
+import '../styles/ShippingPage.css';
 
 const LABEL_ICON: Record<string, IconName> = { Home: 'home', Office: 'bank' };
 

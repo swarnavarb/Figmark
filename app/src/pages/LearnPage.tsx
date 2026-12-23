@@ -4,7 +4,7 @@ import { useSearchParams } from 'react-router-dom';
 import type { LearnDoc, LearnTab } from '@shared/learn';
 import { ApiRequestError, api } from '../api';
 import { LearnText } from '../components/LearnText';
-import { Lightbox } from '../components/SocialPost';
+import { Lightbox } from '../components/Lightbox';
 import { PageError } from '../components/ui';
 import '../styles/LearnPage.css';
 
@@ -58,7 +58,7 @@ export function LearnPage() {
         <header className="learn__head">
           <span className="learn__bigicon" aria-hidden="true">{tab.icon}</span>
           <div>
-            <h1>{tab.title}</h1>
+            <h1>Learn: {tab.title}</h1>
             {tab.intro && <p className="learn__intro">{tab.intro}</p>}
           </div>
         </header>

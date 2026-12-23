@@ -6,7 +6,7 @@ import { FREIGHT_MODE_LABELS, STORE_KINDS, isLive, laneLabel, liveOfferings, liv
 import {
   ARRIVAL_MOVES, CHANNEL_MAX_CHARS, REQUEST_MOVES, answerFor, batteryContentOf, batteryFits, batteryRuleOf,
   billFor, bookingForm, checkAnswers, coverOwedMinor, estimate, followId, formOf, latestExpiry, planIsFree, quoteIsExpired, quoteIsUsable,
-  billQuote, quoteIsOpen, quoteNumber, quoteTerms, readWarehouses, requestActions, addressLine, deliveryOf, needsDelivery, withDelivery, shipsHome, pieceState, PIECE_HOLD_HOURS, PIECE_STATE_LABELS, requestDueMinor, requestLeftMinor, requestPartsMinor, smallestPartMinor, requestIsOpen, requestNumber, parcelLotNumber, PARCEL_AUTO_DELIVER_DAYS, PARCEL_REMIND_AFTER_DAYS, parcelClosesAt, lotStageLabel, LOT_STAGES, statusLabel, storeKey, warehousesOf,
+  billQuote, quoteIsOpen, quoteNumber, quoteTerms, readWarehouses, requestActions, addressLine, deliveryOf, needsDelivery, withDelivery, shipsHome, pieceState, PIECE_HOLD_HOURS, PIECE_STATE_LABELS, requestDueMinor, requestLeftMinor, smallestPartMinor, requestIsOpen, requestNumber, parcelLotNumber, PARCEL_AUTO_DELIVER_DAYS, PARCEL_REMIND_AFTER_DAYS, parcelClosesAt, lotStageLabel, LOT_STAGES, statusLabel, storeKey, warehousesOf,
   type ChannelMessage, type CustomQuote, type Dimensions, type ItemRow, type LotParcel, type LotStage, type LotTrack, type LotUpdate, type ParcelLot, type ParcelLotView, type RequestAction, type ServiceRequest, type ServiceWorkDoc, type StoreFollow,
 } from '../../../shared/service-work.js';
 import { getAuthService } from '../auth/index.js';
@@ -26,10 +26,12 @@ import { error, handler, json } from './http.js';
 import { isClosed, subjectPartition } from '../../../shared/disputes.js';
 import { NOT_RECEIVED_EXTRA_DAYS } from '../../../shared/orders.js';
 
-/** "24 Dec", in India's time. */
-const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
 import { forgetPageStats, lanesOf } from './store-routes.js';
 import { messageFromServiceStore, messagesBlocked } from './message-routes.js';
+import { money, text } from './fields.js';
+
+/** "24 Dec", in India's time. */
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
 
 /**
  * Customers working with a forwarder or an artist directly.
@@ -59,11 +61,6 @@ async function body<T>(request: HttpRequest): Promise<T | null> {
   }
 }
 
-const text = (value: unknown, max: number): string => (typeof value === 'string' ? value.trim().slice(0, max) : '');
-const money = (value: unknown): number => {
-  const amount = Math.round(Number(value));
-  return Number.isFinite(amount) && amount > 0 ? Math.min(amount, 1_000_000_000) : 0;
-};
 
 /** The store behind a URL, whoever is asking. */
 async function storeAt(repository: Repo, kindRaw: unknown, ownerId: unknown) {

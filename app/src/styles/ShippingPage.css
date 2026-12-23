@@ -1,0 +1,31 @@
+/* Only pages/ShippingPage.tsx draws these, so they load with it. */
+
+.shippage { display: grid; gap: var(--s4); max-width: 640px; margin: 0 auto; padding: var(--s3) var(--s3) var(--s5); }
+.shippage__done { display: flex; align-items: center; gap: var(--s2); margin: 0; }
+.shipmeter { display: inline-flex; align-items: center; gap: var(--s2); margin-top: 6px; color: var(--text-faint); font-size: var(--t-xs); font-weight: 600; }
+.shipmeter__dots { display: inline-flex; gap: 4px; }
+.shipmeter__dots i { width: 14px; height: 5px; border-radius: 3px; background: var(--border-strong); transition: background 200ms var(--ease-out); }
+.shipmeter__dots i.is-on { background: var(--lime); }
+.shiplist { display: grid; gap: var(--s3); margin: 0; padding: 0; list-style: none; }
+.shipadd {
+  display: flex; align-items: center; gap: var(--s3); width: 100%; padding: var(--s4); border: 1.5px dashed var(--border-strong);
+  border-radius: var(--r-lg); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer;
+  transition: border-color 140ms var(--ease-out), background 140ms var(--ease-out);
+}
+.shipadd:hover:not(:disabled) { border-color: var(--lime-line); background: var(--lime-soft); }
+.shipadd:disabled { opacity: 0.6; cursor: default; }
+.shipadd > span:last-child { display: grid; gap: 2px; }
+.shipadd small { color: var(--text-faint); font-size: var(--t-xs); }
+.shipadd__plus { display: inline-grid; flex: none; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--lime); color: var(--lime-ink); }
+.shipadd:disabled .shipadd__plus { background: var(--surface-2); color: var(--text-faint); }
+.shipempty {
+  display: grid; justify-items: center; gap: var(--s2); padding: var(--s6) var(--s4); border: 1.5px dashed var(--border-strong);
+  border-radius: var(--r-lg); text-align: center;
+}
+.shipempty p { max-width: 34ch; margin: 0; color: var(--text-dim); font-size: var(--t-sm); }
+.shipempty__icon { display: grid; place-items: center; width: 60px; height: 60px; margin-bottom: 4px; border-radius: 50%; background: var(--lime-soft); color: var(--lime); }
+.shipempty__add { margin-top: var(--s2); background: var(--lime); color: var(--lime-ink); border-color: transparent; }
+.shipedit { display: grid; gap: var(--s3); padding: var(--s4); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); }
+.shipedit__head { display: flex; align-items: center; gap: var(--s2); }
+.shipedit__head h2 { margin: 0; font-size: var(--t-lg); }
+.shippage__tip { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0; color: var(--text-faint); font-size: var(--t-xs); text-align: center; }

@@ -569,13 +569,6 @@ export function stepChoices(steps: readonly RouteStep[], at: number, zone: StepZ
 
 /* ── Where an item was received, before it had a lot ────────────────── */
 
-/** The places offered when the warehouse button is pressed for an item not yet in a lot. */
-export const RECEIVED_AS_OPTIONS = [
-  'Received at international warehouse',
-  "Received at freight forwarder's warehouse",
-  "Received at supplier's warehouse",
-] as const;
-
 /** The longest label a seller may type for it. */
 export const RECEIVED_AS_MAX = 60;
 

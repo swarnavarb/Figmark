@@ -1,5 +1,4 @@
 /* Offers & rewards: the summary on the item form and the popup it opens. */
-.ofc-open { flex: none; }
 .ofc-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .ofc-chips li {
   font-size: var(--t-xs); font-weight: 700; padding: 3px 10px; border-radius: 999px;
@@ -10,7 +9,7 @@
 .ofc-kept__row b { color: var(--text); font-size: var(--t-md); }
 .ofc-kept__row small { color: var(--text-dim); font-weight: 600; font-size: var(--t-xs); }
 .ofc-kept__bar { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
-.ofc-kept__bar span { display: block; height: 100%; border-radius: inherit; background: var(--ok); transition: width 240ms ease; }
+.ofc-kept__bar span { display: block; height: 100%; border-radius: inherit; background: var(--ok); clip-path: inset(0 calc(100% - var(--w, 0%)) 0 0 round 999px); transition: clip-path 240ms ease; }
 .ofc-kept--warn .ofc-kept__bar span { background: var(--warn); }
 .ofc-kept--danger .ofc-kept__bar span { background: var(--danger); }
 .ofc-flag, .ofc-tip {

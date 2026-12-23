@@ -2,7 +2,7 @@ import { Suspense, lazy, useEffect, useRef, useState, type FormEvent } from 'rea
 import { SkelRows } from './PageSkeletons';
 import { ApiRequestError, api, type ForumRow, type ShareableListing } from '../api';
 import type { Post } from '@shared/models';
-import { Thumb } from './ui';
+import { ErrorNote, Thumb } from './ui';
 import { Icon } from './Icon';
 import { Confetti } from './Confetti';
 import { VoiceAvatar, VoicePicker, useVoice } from './SocialVoice';
@@ -446,7 +446,7 @@ export function Composer({ onPosted, forum = null }: {
           e.target.value = '';
         }} />
 
-      {error && <p className="notice notice--error" onClick={() => setError(null)}>{error}</p>}
+      {error && <ErrorNote onClose={() => setError(null)}>{error}</ErrorNote>}
 
       <div className="writer__foot">
         {tools}

@@ -25,6 +25,7 @@ import { storeKey, type ServiceRequest } from '../../../shared/service-work.js';
 import { notify } from './notify.js';
 import { error, handler, json } from './http.js';
 import { simulatedMoneyRefused } from '../simulated-money.js';
+import { money as amountOf, text } from './fields.js';
 
 /**
  * Figmark's money, as the people paying it and the operators setting it see it:
@@ -48,11 +49,8 @@ async function body<T>(request: HttpRequest): Promise<T | null> {
   }
 }
 
-const text = (value: unknown, max: number): string => (typeof value === 'string' ? value.trim().slice(0, max) : '');
-const money = (value: unknown): number => {
-  const amount = Math.round(Number(value));
-  return Number.isFinite(amount) && amount > 0 ? Math.min(amount, 1_00_00_000) : 0;
-};
+/** No single platform payment is more than a crore of paise. */
+const money = (value: unknown): number => amountOf(value, 1_00_00_000);
 const gatewayRef = () => `gw_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
 
 /** Pro and platform fees are paid through a gateway that is simulated: refused on production (simulated-money.ts). */

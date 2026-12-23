@@ -7,10 +7,11 @@ import { REACTIONS, REACTION_META, type ReactionKind } from '@shared/social';
 import { isAnnouncement } from '@shared/posts';
 import { formatMoney, timeAgo } from '../format';
 import { useSession } from '../session';
-import { Avatar, EmptyState, ErrorNotice, PersonLink, Thumb, useConfirm } from './ui';
+import { ErrorNote, Avatar, EmptyState, ErrorNotice, PersonLink, Thumb, useConfirm } from './ui';
 import { Icon } from './Icon';
 import { shrink } from './PhotoManager';
-import { DropCard, Lightbox, Linked, copyLink, postHref, withReaction } from './SocialPost';
+import { Lightbox } from './Lightbox';
+import { DropCard, Linked, copyLink, postHref, withReaction } from './SocialPost';
 import { PhotoSales } from './PhotoSales';
 import { figmarkLink, LinkCard } from './LinkCard';
 import { PersonVoice, useVoice } from './SocialVoice';
@@ -34,6 +35,7 @@ import { OpeningCard } from './Showcase';
 export { forumHasNews, markSeen, seenMap, unreadOf } from './channelSeen';
 import { seenMap, markSeen, unreadOf } from './channelSeen';
 import { useDraftUploads } from '../draft-uploads';
+import '../styles/Channels.css';
 
 /* ── The list ──────────────────────────────────────────────────────────── */
 
@@ -867,7 +869,7 @@ function RoomComposer({ data, replyTo, onClearReply, onPosted }: {
 
   return (
     <div className="cbar" ref={bar}>
-      {error && <p className="notice notice--error" onClick={() => setError(null)}>{error}</p>}
+      {error && <ErrorNote onClose={() => setError(null)}>{error}</ErrorNote>}
 
       {replyTo && (
         <div className="cbar__reply">

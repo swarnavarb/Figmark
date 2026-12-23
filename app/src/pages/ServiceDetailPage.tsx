@@ -370,7 +370,7 @@ export function ServiceQuotePage() {
     setBusy(true);
     setError(null);
     try {
-      setView(await api.actOnQuote(quote.kind, quote.ownerId, quote.id, { action }));
+      setView(await api.actOnQuote(quote.kind, quote.ownerId, quote.id, { action, seenAt: offer?.sentAt }));
       toast(action === 'accept' ? 'Quote accepted — send your package whenever you are ready.' : 'Quote rejected.');
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'That did not go through.');

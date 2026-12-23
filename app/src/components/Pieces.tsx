@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ListingPiece } from '@shared/pieces';
 import type { ListingOffer } from '@shared/offers';
 import { isPieceSold, piecesLeft } from '@shared/pieces';
 import type { PhotoBox } from '../api';
 import { formatMoney } from '../format';
 import { haptic } from '../haptics';
-import { Modal } from './ui';
 import { Svg } from './ListingBlocks';
+import '../styles/Pieces.css';
 
 /*
  * One photo, many things for sale: what a buyer and a seller both look at.
@@ -63,6 +63,7 @@ export function PieceThumb({ src, box, size = 56, sold = false }: { src: string;
       context.drawImage(image, sx, sy, sw, sh, 0, 0, target.width, target.height);
     }).catch(() => undefined);
     return () => { live = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the box by its numbers: callers pass a new array each time
   }, [src, box?.join(','), size]);
   return (
     <span className={`pcs-thumb${sold ? ' is-sold' : ''}`} style={{ width: size, height: size }}>
@@ -223,93 +224,3 @@ export function PieceBoard({ src, pieces, title, onBuy, onCart, shippingMinor, o
   );
 }
 
-/**
- * What Buy opens on a listing sold piece by piece: every piece with its
- * photo, title and price; sold ones crossed out. The total, and the advance
- * when the shop takes one, follow what is ticked.
- */
-export function PiecePicker({ src, pieces, initial, advancePercent, shippingMinor, busy, onClose, onCheckout, cartLabel, describe }: {
-  src: string;
-  pieces: ListingPiece[];
-  initial?: readonly string[];
-  advancePercent?: number | null;
-  shippingMinor?: number | null;
-  busy?: boolean;
-  onClose: () => void;
-  onCheckout: (ids: string[], to: 'checkout' | 'cart') => void;
-  /** Shown as a second button when the item can go in the cart. */
-  cartLabel?: string;
-  /** Each item's own condition or original-or-copy, when the listing's is "Mixed". */
-  describe?: (piece: ListingPiece) => string;
-}) {
-  const left = useMemo(() => piecesLeft(pieces), [pieces]);
-  const [picked, setPicked] = useState<Set<string>>(() =>
-    new Set((initial ?? []).filter((id) => left.some((piece) => piece.id === id))));
-  const toggle = (id: string) => {
-    haptic('tap');
-    setPicked((now) => {
-      const next = new Set(now);
-      if (next.has(id)) next.delete(id); else next.add(id);
-      return next;
-    });
-  };
-  const chosen = pieces.filter((piece) => picked.has(piece.id));
-  const totalMinor = chosen.reduce((sum, piece) => sum + piece.priceMinor, 0);
-  // The advance is on what the checkout will charge: the items and their shipping.
-  const advanceMinor = advancePercent ? Math.round(((totalMinor + (shippingMinor ?? 0)) * advancePercent) / 100) : null;
-  const all = left.length > 0 && picked.size === left.length;
-
-  return (
-    <Modal title="Pick what you want" onClose={onClose} layout="panel">
-      <div className="pcs-pick">
-        <PiecePhoto src={src} pieces={pieces} picked={picked} onPick={toggle} alt="The photo" />
-        <div className="pcs-pick__tools">
-          <span>{left.length} of {pieces.length} still for sale</span>
-          {left.length > 1 && (
-            <button type="button" className="btn btn--quiet btn--sm"
-              onClick={() => setPicked(all ? new Set() : new Set(left.map((piece) => piece.id)))}>
-              {all ? 'Clear' : 'Pick all'}
-            </button>
-          )}
-        </div>
-        <ol className="pcs-list">
-          {pieces.map((piece, index) => {
-            const sold = isPieceSold(piece);
-            const on = picked.has(piece.id);
-            return (
-              <li key={piece.id}>
-                <label className={`pcs-row${sold ? ' is-sold' : ''}${on ? ' is-on' : ''}`}>
-                  <input type="checkbox" checked={on} disabled={sold} onChange={() => toggle(piece.id)} />
-                  <span className="pcs-row__n">{index + 1}</span>
-                  <PieceThumb src={src} box={piece.boxes[0] ?? null} sold={sold} />
-                  <PieceName title={piece.title} facts={describe?.(piece)} />
-                  <span className="pcs-row__price">{sold ? 'Sold' : formatMoney(piece.priceMinor)}</span>
-                </label>
-              </li>
-            );
-          })}
-        </ol>
-        <div className="pcs-pick__sum" aria-live="polite">
-          <div className="pcs-pick__lines">
-            <span>{picked.size === 0 ? 'Nothing picked yet' : `${picked.size} ${picked.size === 1 ? 'item' : 'items'}`}</span>
-            <b>{formatMoney(totalMinor)}</b>
-            {shippingMinor ? <span className="faint">+ {formatMoney(shippingMinor)} shipping</span> : null}
-            {advanceMinor !== null && totalMinor > 0 && (
-              <span className="pcs-pick__adv">or {formatMoney(advanceMinor)} now ({advancePercent}% advance), rest later</span>
-            )}
-          </div>
-          <div className="pcs-pick__go">
-            {cartLabel && (
-              <button type="button" className="btn btn--ghost" disabled={busy || picked.size === 0}
-                onClick={() => onCheckout([...picked], 'cart')}>{cartLabel}</button>
-            )}
-            <button type="button" className="btn" disabled={busy || picked.size === 0}
-              onClick={() => onCheckout([...picked], 'checkout')}>
-              {busy ? 'One moment…' : 'Checkout →'}
-            </button>
-          </div>
-        </div>
-      </div>
-    </Modal>
-  );
-}

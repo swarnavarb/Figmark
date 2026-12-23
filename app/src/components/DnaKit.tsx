@@ -1,3 +1,4 @@
+import { HAS_KEYBOARD } from '../keyboard';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { DnaSummary } from '@shared/dna';
@@ -452,7 +453,7 @@ export function DnaPicker({
         )}
         <label className="dnak__search">
           <Icon name="search" size={15} />
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name the product" aria-label="Product name" autoFocus={!tips.length} />
+          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name the product" aria-label="Product name" autoFocus={HAS_KEYBOARD && (!tips.length)} />
         </label>
         <ul className="dnak__results">
           {shown === undefined && <li className="dnak__hint">Looking…</li>}

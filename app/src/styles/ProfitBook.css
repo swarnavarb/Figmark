@@ -113,7 +113,7 @@
 .pbook__money input { flex: 1 1 auto; min-width: 0; width: 100%; }
 .pbook__split { overflow: hidden; }
 .pbook__step { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
-.field .pbook__sum select.pbook__of, .field .pbook__step select, .field .pbook__sum .fmselect.pbook__of, .field .pbook__step .fmselect { width: auto; flex: 0 1 auto; }
+.field .pbook__step select, .field .pbook__step .fmselect { width: auto; flex: 0 1 auto; }
 .pbook__name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .pbook__find {
   width: 100%; padding: 10px 14px; border-radius: var(--r-md); border: 1px solid var(--border-strong); background: var(--surface-2);

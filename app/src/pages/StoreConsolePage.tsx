@@ -14,6 +14,7 @@ import {
 } from '../api';
 import {
   BATTERY_RULE_LABELS, PARCEL_TAGS, parcelBatteryText, parcelItemsText, parcelItemsValueMinor, PARCEL_TAG_LABELS, parcelTag, QUOTE_MAX_DAYS, LOT_STAGE_LABELS, addressLine, coverOwedMinor, deliveryOf, lotStageLabel, requestIsOpen, type LotStage, type ParcelLotView, type ParcelTag, type ServiceRequest,
+  requestLeftMinor, requestPartsMinor,
 } from '@shared/service-work';
 import type { BatteryRule } from '@shared/models';
 import type { InsightRow, StoreInsights } from '@shared/service-insights';
@@ -413,7 +414,7 @@ function Overview({ kind, console, work, requests, onGo }: { kind: StoreKind; co
       <div className="sc-stats">
         <StatTile value={requests.filter((row) => requestIsOpen(row.request) && !['submitted', 'booked'].includes(row.request.status)).length} label="Requests on" tone="accent" />
         <StatTile value={requests.filter((row) => row.request.status === 'delivered').length} label="Delivered" tone="ok" />
-        <StatTile value={formatMoney(requests.filter((row) => row.request.payment?.confirmedAt).reduce((sum, row) => sum + row.request.payment!.amountMinor, 0))} label="Taken direct" />
+        <StatTile value={formatMoney(requests.reduce((sum, { request }) => sum + (request.payment?.confirmedAt ? request.payment.amountMinor : 0) + requestPartsMinor(request), 0))} label="Taken direct" />
         <StatTile value={(() => {
           const rated = requests.map((row) => row.request.review?.stars).filter((stars): stars is number => Boolean(stars));
           return rated.length ? `★ ${(rated.reduce((a, b) => a + b, 0) / rated.length).toFixed(1)}` : '—';
@@ -758,13 +759,19 @@ function RequestDetail({ kind, as, row, team, onChanged }: { kind: StoreKind; as
         </p>
       )}
       {request.bill && <BillCard bill={request.bill} />}
+      {(request.paidParts ?? []).map((paid) => (
+        <p key={paid.confirmedAt ?? paid.claimedAt} className="sc-req__pay is-ok">
+          <PaidLink payment={paid}>✓ Part payment confirmed {formatMoney(paid.amountMinor)}</PaidLink>
+          {paid.reference ? ` · ref ${paid.reference}` : ''}
+        </p>
+      ))}
       {request.payment && (
         <p className={`sc-req__pay${request.payment.confirmedAt ? ' is-ok' : ''}`}>
           <PaidLink payment={request.payment}>{request.payment.confirmedAt ? '✓ Payment confirmed' : 'Customer says they paid'} {formatMoney(request.payment.amountMinor)}</PaidLink>
           {request.payment.reference ? ` · ref ${request.payment.reference}` : ''}
         </p>
       )}
-      <RequestActions view={{ ...row, side: 'store', payTo: null, sendTo: [], coverDue: coverOwedMinor(request) }} team={team}
+      <RequestActions view={{ ...row, side: 'store', left: requestLeftMinor(request), payTo: null, sendTo: [], coverDue: coverOwedMinor(request) }} team={team}
         onChanged={(next) => onChanged({ request: next.request, actions: next.actions, due: next.due })} />
       <RequestLog request={request} />
     </div>

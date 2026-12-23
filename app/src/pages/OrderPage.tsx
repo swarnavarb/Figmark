@@ -1,3 +1,4 @@
+import { HAS_KEYBOARD } from '../keyboard';
 import { CreditChip } from '../components/Billing';
 import { ReviewWords, reviewWordsOk } from '../components/ReviewWords';
 import { REVIEWED_EVENT } from '../components/PendingReviewsPrompt';
@@ -13,7 +14,7 @@ import { ManagerMark } from '../components/ManagerBadge';
 import { compressImage } from '../imageCompress';
 import { OrderServices } from '../components/OrderServices';
 import { OfferRefundChoice } from '../components/OfferRefundChoice';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { FileIntoLot } from '../components/FileIntoLot';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { BackBar, canGoBack } from '../components/ScrollManager';
@@ -38,7 +39,7 @@ import { LotPhaseBadge } from '../components/LotName';
 import { Ladder } from '../components/Ladder';
 import { ReportButton } from '../components/ReportButton';
 import { ProofPicker } from '../components/ProofPicker';
-import { PaymentHistory } from '../components/Buy';
+import { PaymentHistory } from '../components/MoneyParts';
 import { creditLeft, orderMoney } from '@shared/payments';
 import { HOLD_MINUTES } from '@shared/stock-holds';
 import { ErrorNotice, Icon, LevelChip, Modal, PersonLink, PageError, useConfirm } from '../components/ui';
@@ -54,7 +55,7 @@ import { ItemCard, PriceChangeNote, Svg, Urgency } from '../components/ListingBl
 import type { Listing } from '@shared/models';
 import { formatDate, formatDateOrdinal, formatDateTime, formatMoney, timeAgo } from '../format';
 import { AffiliateOwed, ReferredBy } from '../components/Affiliate';
-import { MomentBanner, shopBadge, type ShareSpec } from '../components/ShareKit';
+import { shopBadge, type ShareSpec } from '../components/ShareKit';
 import { OrderPhotos } from '../components/OrderPhotos';
 import { PageLoading, useToast } from '../components/Feedback';
 import { SuccessMoment, firstTime } from '../components/SuccessMoment';
@@ -72,6 +73,10 @@ import { AddressText, ShipToPicker } from '../components/Shipping';
 import { TOGETHER_OFFER_KINDS, addressAskOpensAt, addressLines, defaultAddress } from '@shared/shipping';
 import { CustomerPopup } from '../components/CustomerPopup';
 import { movieKindFor, stepTitle, useStepMovieOnce } from '../components/StepMovieHost';
+
+/** The picture of the moment, drawn once the order itself is on screen. */
+const MomentPicture = lazy(() => import('../components/ShareSheet').then((module) => ({ default: module.MomentBanner })));
+const MomentBanner = (props: { spec: ShareSpec; title: string; note: string }) => <Suspense fallback={null}><MomentPicture {...props} /></Suspense>;
 
 /**
  * One order, as the buyer sees it.
@@ -769,7 +774,7 @@ function AskShopDialog({ order, shopName, shopHandle, onClose }: {
         {writing && (
           <label className="field">
             <span>Your message</span>
-            <textarea value={own} onChange={(event) => setOwn(event.target.value)} rows={3} maxLength={1000} autoFocus
+            <textarea value={own} onChange={(event) => setOwn(event.target.value)} rows={3} maxLength={1000} autoFocus={HAS_KEYBOARD}
               placeholder="Hi! Just checking on my order…" />
           </label>
         )}
@@ -2557,7 +2562,7 @@ function DisputeForm({ side, busy, onOpen, onCancel }: {
       <label className="field">
         <span>In your own words</span>
         <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3}
-          placeholder="What happened, and what you would like done about it." autoFocus />
+          placeholder="What happened, and what you would like done about it." autoFocus={HAS_KEYBOARD} />
         <span className="field__hint">
           The other side reads everything here, and so does whoever settles it if they cannot.
         </span>
@@ -2612,10 +2617,8 @@ export function EvidenceFields({ evidence, onChange }: {
 }
 
 /**
- * The two-sided review, and why the other one is not showing yet.
- *
- * Neither is visible until both are written, so the wait is explained rather
- * than looking like the counterparty said nothing.
+ * What each side said about the other. A review shows as soon as it is
+ * written; one side does not wait for the other.
  */
 function ReviewPanel({ state, onDone }: { state: OrderState; onDone: () => Promise<void> }) {
   const mine = state.myReview;

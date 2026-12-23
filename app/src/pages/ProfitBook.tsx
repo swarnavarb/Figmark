@@ -1,3 +1,4 @@
+import { HAS_KEYBOARD } from '../keyboard';
 import { lotTag } from '@shared/routes';
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { SkelCards } from '../components/PageSkeletons';
@@ -1004,7 +1005,7 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
           <button type="button" className="btn btn--ghost btn--sm" onClick={() => setAdding('')}>＋ Cost column</button>
         ) : (
           <form className="pbook__addcol" onSubmit={(event) => { event.preventDefault(); addColumn(); }}>
-            <input autoFocus value={adding} maxLength={80} placeholder="e.g. Packing" aria-label="New cost column"
+            <input autoFocus={HAS_KEYBOARD} value={adding} maxLength={80} placeholder="e.g. Packing" aria-label="New cost column"
               onChange={(event) => setAdding(event.target.value)} onBlur={addColumn} />
           </form>
         )}
@@ -1060,7 +1061,7 @@ function CustomerSheets({ title, rows: given, customers, shop, sheets, onItemCos
               <span>Paid</span>
               <span className={`pbook__money pbook__tone--${splitPart.tone}`}>
                 <b>{sym(splitPart.currency)}</b>
-                <input inputMode="decimal" autoFocus value={split.amount} placeholder="0"
+                <input inputMode="decimal" autoFocus={HAS_KEYBOARD} value={split.amount} placeholder="0"
                   onChange={(event) => setSplit({ ...split, amount: event.target.value })} />
               </span>
             </label>

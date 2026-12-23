@@ -7,7 +7,7 @@ import { VoiceProvider } from './components/SocialVoice';
 import { PageLoading, ToastHost } from './components/Feedback';
 import { UndoHost } from './components/Undo';
 import { StepMovieHost } from './components/StepMovieHost';
-import { QuestProvider } from './components/Quest';
+import { QuestProvider } from './components/QuestContext';
 import { GuestWall } from './components/GuestWall';
 import { registerServiceWorker } from './push';
 import { listenForInstallPrompt } from './device';
@@ -260,7 +260,8 @@ keepFresh();
 const container = document.getElementById('root');
 if (!container) throw new Error('Root element #root is missing from index.html.');
 
-liftBootScreen(warmTabsWhenIdle);
+// By then the header says whether anybody is signed in.
+liftBootScreen(() => warmTabsWhenIdle(!document.querySelector('.navlogin')));
 
 createRoot(container).render(
   <StrictMode>

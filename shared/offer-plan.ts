@@ -26,6 +26,7 @@ import { AFFILIATE_MIN_MINOR, affiliateUnitMinor, linkDiscountMinor } from './af
 import { rewardWords, type LoyaltyCard } from './loyalty.js';
 import type { Listing } from './models.js';
 import { OFFER_KIND_INFO, offerLabel, offerPerk, priceBasket, starterOffer, type ListingOffer, type OfferKind } from './offers.js';
+import { rupees } from './money.js';
 
 /** Below this share of the price kept, in the worst case, the planner warns. */
 export const KEEP_WARN_SHARE = 0.6;
@@ -164,7 +165,6 @@ export interface Plan {
 /* ── Money ──────────────────────────────────────────────────────────────── */
 
 /** Whole rupees: these are a plan's estimates, said in a sentence, not a bill. */
-const rupees = (minor: number): string => `₹${Math.round(minor / 100).toLocaleString('en-IN')}`;
 
 /** Rounded to whole rupees, to the nearest `step` rupees, never under `min` paise. */
 const roundRupees = (minor: number, step = 5, min = AFFILIATE_MIN_MINOR): number =>
