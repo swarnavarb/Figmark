@@ -1,6 +1,7 @@
 import { GiveMoneyPanel } from '../components/GiveMoney';
 import { ServiceRecordCard } from '../components/ServiceRecord';
-import { FeeHint, FeeLockBanner, JobFee, ProBadge } from '../components/Billing';
+import { FeeHint, FeeLockBanner, JobFee } from '../components/Billing';
+import { ProBadge } from '../components/ProBadge';
 import { isProActive } from '@shared/billing';
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode, type CSSProperties } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
@@ -29,7 +30,8 @@ import { SegPill } from '../components/SegPill';
 import { Spinner } from '../components/Spinner';
 import { paymentWays } from '@shared/payments';
 import { formatDate, formatMoney, formatWeight, plural, timeAgo } from '../format';
-import { MoneyInput, Picture, StatTile, StatusPill, StoreCover, StoreMark, accentStyle } from '../components/StoreKit';
+import { MoneyInput, Picture, StatTile, StatusPill, StoreCover, StoreMark } from '../components/StoreKit';
+import { accentStyle } from '../components/storeAccent';
 import {
   BasicsSection, BusinessSection, CoverSection, ExtrasSection, LanesSection, MenuSection, PaymentTermsSection, PortfolioSection,
   RequestFormSection, type SectionProps,

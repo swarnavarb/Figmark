@@ -9,8 +9,10 @@ import { BackLink } from '../components/ScrollManager';
 import { ErrorNotice, Icon } from '../components/ui';
 import { Spinner } from '../components/Spinner';
 import { formatMoney } from '../format';
-import { ProBadge, CreditChip } from '../components/Billing';
-import { ArtCanvas, OfferingRows, StatusPill, StoreMark, accentStyle, artAspect } from '../components/StoreKit';
+import { CreditChip } from '../components/Billing';
+import { ProBadge } from '../components/ProBadge';
+import { ArtCanvas, OfferingRows, StatusPill, StoreMark, artAspect } from '../components/StoreKit';
+import { accentStyle } from '../components/storeAccent';
 import { StandingChips, Stars, StoreChannel, StoreReviews } from '../components/ServiceWorkKit';
 import '../styles/StudioPage.css';
 

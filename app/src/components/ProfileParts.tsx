@@ -10,7 +10,7 @@ import {
 } from '../api';
 import { formatMoney, timeAgo, formatCount } from '../format';
 import { useSession } from '../session';
-import { EarnPill, earnOf } from './Affiliate';
+import { EarnPill, earnOf } from './EarnPill';
 import { SkeletonText, useToast } from './Feedback';
 import { useShareSheet, type ShareSpec } from './ShareKit';
 import { Icon } from './Icon';

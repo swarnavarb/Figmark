@@ -727,6 +727,9 @@ function RouteFade({ children }: { children: ReactNode }) {
   const first = useRef(true);
   useLayoutEffect(() => {
     if (first.current) { first.current = false; return; }
+    // Home opened already drawn, so without its entrances; from here on they play.
+    document.documentElement.removeAttribute('data-first');
+    document.documentElement.removeAttribute('data-opening');
     const element = ref.current;
     if (!element || typeof element.animate !== 'function') return;
     if (reducedMotion()) return;

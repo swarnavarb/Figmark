@@ -6,7 +6,8 @@ import { useSession } from '../session';
 import { BackLink } from '../components/ScrollManager';
 import { EmptyState, ErrorNotice, Icon } from '../components/ui';
 import { formatDate } from '../format';
-import { LaneTicket, OfferingCard, PlanCard, PortfolioGrid, StatusPill, StoreCover, StoreMark, accentStyle } from '../components/StoreKit';
+import { LaneTicket, OfferingCard, PlanCard, PortfolioGrid, StatusPill, StoreCover, StoreMark } from '../components/StoreKit';
+import { accentStyle } from '../components/storeAccent';
 import {
   BasicsSection, BusinessSection, CoverSection, LanesSection, MenuSection, PortfolioSection,
   emptyLane, storeUsernameOf, type SectionProps,

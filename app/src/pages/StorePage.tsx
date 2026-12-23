@@ -1,4 +1,5 @@
-import { CreditChip, ProBadge } from '../components/Billing';
+import { CreditChip } from '../components/Billing';
+import { ProBadge } from '../components/ProBadge';
 import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { FREIGHT_MODE_LABELS, STORE_KIND_LABELS, laneLabel, minKgLabel, transitLabel, type FreightMode, type StoreKind } from '@shared/service-stores';
@@ -8,7 +9,8 @@ import { useSession } from '../session';
 import { BackLink } from '../components/ScrollManager';
 import { EmptyState, ErrorNotice, Icon } from '../components/ui';
 import { formatMoney } from '../format';
-import { OfferingRows, PortfolioGrid, StatusPill, StoreCover, StoreMark, accentStyle } from '../components/StoreKit';
+import { OfferingRows, PortfolioGrid, StatusPill, StoreCover, StoreMark } from '../components/StoreKit';
+import { accentStyle } from '../components/storeAccent';
 import { QuoteAskSheet, QuoteRowCard, StandingChips, Stars, StoreChannel, StoreReviews } from '../components/ServiceWorkKit';
 import { PageLoading } from '../components/Feedback';
 import { ServiceRecordCard } from '../components/ServiceRecord';

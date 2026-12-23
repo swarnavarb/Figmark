@@ -13,7 +13,8 @@ import { formatMoney } from '../format';
 import { Icon } from './ui';
 import { PictureField } from './PageFields';
 import type { DraftUploads } from '../draft-uploads';
-import { LaneTicket, MoneyInput, OfferingCard, PlanCard, Picture, StoreCover, StoreMark, accentStyle } from './StoreKit';
+import { LaneTicket, MoneyInput, OfferingCard, PlanCard, Picture, StoreCover, StoreMark } from './StoreKit';
+import { accentStyle } from './storeAccent';
 import '../styles/StoreApplyPage.css';
 import '../styles/StoreForm.css';
 

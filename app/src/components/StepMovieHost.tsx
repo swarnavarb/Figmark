@@ -65,6 +65,7 @@ export function playStepMovie(movie: StepMovie): void {
   for (const listener of listeners) listener(movie);
 }
 
+const WARM_AFTER_MS = 5000;
 const loadScenes = () => import('./StepMovie');
 const Scenes = lazy(loadScenes);
 
@@ -83,13 +84,14 @@ export function StepMovieHost() {
     let n = 0;
     const listener: Listener = (movie) => setPlaying({ ...movie, n: ++n });
     listeners.add(listener);
-    /* Fetched once the page has settled, so the first press plays at once. */
+    /* Fetched once the page has settled, so the first press plays at once. Not
+       sooner: the browser is idle while the first screen downloads too. */
     const idle = (window as Window & { requestIdleCallback?: (fn: () => void) => number }).requestIdleCallback;
     const warm = () => void loadScenes().catch(() => undefined);
-    const handle = idle ? idle(warm) : window.setTimeout(warm, 2500);
+    const handle = window.setTimeout(() => (idle ? idle(warm) : warm()), WARM_AFTER_MS);
     return () => {
       listeners.delete(listener);
-      if (!idle) window.clearTimeout(handle);
+      window.clearTimeout(handle);
     };
   }, []);
 

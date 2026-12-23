@@ -842,7 +842,8 @@ const server = createServer((request, response) => {
     // which one the path belongs to - mirroring the rewrite in
     // staticwebapp.config.json rather than reimplementing a different rule.
     const relative = normalize(url.pathname).replace(/^(\.\.[/\\])+/, '');
-    let filePath = join(staticRoot, relative);
+    // `/` has a page of its own, with Home's first screen already in it.
+    let filePath = join(staticRoot, url.pathname === '/' ? 'home.html' : relative);
     const found = await stat(filePath).catch(() => null);
     if (!found?.isFile()) {
       const isOps = url.pathname === '/admin' || url.pathname.startsWith('/admin/');

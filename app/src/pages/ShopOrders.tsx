@@ -32,7 +32,7 @@ import { Avatar, EmptyState, ErrorNotice, Icon, Modal, Thumb, useConfirm } from 
 import { SegPill } from '../components/SegPill';
 import { SkelCards } from '../components/PageSkeletons';
 import { formatDate, formatMoney, formatTotals, timeAgo } from '../format';
-import { Svg } from '../components/ListingBlocks';
+import { Svg } from '../components/BlockIcons';
 import { MoreMenu } from '../components/MoreMenu';
 import { BuyerName, CustomerShop } from '../components/CustomerPopup';
 import {

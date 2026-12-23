@@ -37,6 +37,12 @@
       }
     },
     {
+      "route": "/home.html",
+      "headers": {
+        "Cache-Control": "no-cache"
+      }
+    },
+    {
       "route": "/index.html",
       "headers": {
         "Cache-Control": "no-cache"
@@ -44,6 +50,7 @@
     },
     {
       "route": "/",
+      "rewrite": "/home.html",
       "headers": {
         "Cache-Control": "no-cache"
       }

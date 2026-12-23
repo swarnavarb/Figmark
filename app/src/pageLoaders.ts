@@ -103,6 +103,26 @@ const BY_PATH: [(path: string) => boolean, LoaderName][] = [
   [(path) => path.startsWith('/i/') || path.startsWith('/s/'), 'invite'],
 ];
 
+type Loader = () => Promise<unknown>;
+
+/** Screens whose code is already here, by the loader that fetched it. */
+const here = new Map<Loader, unknown>();
+
+function fetchScreen(load: Loader): Promise<unknown> {
+  return load().then((module) => { here.set(load, module); return module; });
+}
+
+/**
+ * A screen for React.lazy. One already fetched is handed over on the spot
+ * rather than a promise later: a promise, even a settled one, makes React show
+ * the skeleton and then keep it up for up to half a second.
+ */
+export function screenCode<M>(load: () => Promise<M>): PromiseLike<M> {
+  const module = here.get(load) as M | undefined;
+  if (module === undefined) return fetchScreen(load) as Promise<M>;
+  return { then: (done: (value: M) => unknown) => { done(module); } } as unknown as PromiseLike<M>;
+}
+
 /**
  * Start fetching the screen an address opens, now.
  *
@@ -110,10 +130,10 @@ const BY_PATH: [(path: string) => boolean, LoaderName][] = [
  * used to be asked for only once that answer was back and the route drew,
  * one round trip after another. Now both travel together.
  */
-export function warmPage(path: string, search = ''): void {
+export function warmPage(path: string, search = ''): Promise<unknown> {
   const found = BY_PATH.find(([matches]) => matches(path));
-  if (!found) return;
-  void loaders[found[1]]().catch(() => undefined);
+  if (!found) return Promise.resolve();
+  const code = fetchScreen(loaders[found[1]] as Loader).catch(() => undefined);
   // The shop's reads too, while its code is on its way - only for the plain
   // catalogue, the one the Shop tab opens; a filtered address asks for its own.
   // After the first load, pressing Shop while on the Shop page warms nothing:
@@ -132,6 +152,7 @@ export function warmPage(path: string, search = ''): void {
   // and each used to start only once the page had drawn. They leave with its code.
   if (found[1] === 'shop') warmShopConsole();
   booted = true;
+  return code;
 }
 
 /** Whether the first screen's warm-up (main.tsx) has run. */

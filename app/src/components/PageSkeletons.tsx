@@ -420,6 +420,16 @@ export function SkelGrid({ n = 4 }: { n?: number }) {
 
 /* ── The pages ─────────────────────────────────────────────────────────── */
 
+/** The loot of the day, while the items it is picked from are read. */
+export function FeedDailySkeleton() {
+  return (
+    <div className="psk-feed__daily">
+      <S className="psk-feed__flip" w={86} h={118} r={12} />
+      <span className="psk-lines" style={{ flex: 1, maxWidth: 420 }}><S w="62%" h={10} /><S w="78%" h={18} /><S w="54%" h={10} /><S w={112} h={34} r={10} /></span>
+    </div>
+  );
+}
+
 /**
  * The shop's feed below its quest bar: the daily pick, the drops, the zones,
  * the filters and the grid. The route's skeleton and the feed's own wait for
@@ -429,12 +439,7 @@ export function SkelGrid({ n = 4 }: { n?: number }) {
 export function FeedSkeletonParts({ daily = true }: { daily?: boolean }) {
   return (
     <>
-      {daily && (
-      <div className="psk-feed__daily">
-        <S className="psk-feed__flip" w={86} h={118} r={12} />
-        <span className="psk-lines" style={{ flex: 1, maxWidth: 420 }}><S w="62%" h={10} /><S w="78%" h={18} /><S w="54%" h={10} /><S w={112} h={34} r={10} /></span>
-      </div>
-      )}
+      {daily && <FeedDailySkeleton />}
       <S className="psk-feed__stage" h={265} r={22} />
       <span className="psk-row psk-scroll psk-feed__zones">
         {Array.from({ length: 8 }, (_, i) => <span key={i} className="psk-feed__zone"><S w={58} h={58} r={18} /><S w={50} h={9} /></span>)}

@@ -1,4 +1,4 @@
-import { ProBadge } from './Billing';
+import { ProBadge } from './ProBadge';
 import { useToast } from './Feedback';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
@@ -15,7 +15,8 @@ import { DropCard, Linked, copyLink, postHref, withReaction } from './SocialPost
 import { PhotoSales } from './PhotoSales';
 import { figmarkLink, LinkCard } from './LinkCard';
 import { PersonVoice, useVoice } from './SocialVoice';
-import { RoomBar, useLongPress, useScrolledPast } from './SocialChrome';
+import { RoomBar, useScrolledPast } from './SocialChrome';
+import { useLongPress } from './useLongPress';
 import { useGoBack } from './ScrollManager';
 import { onChannelChanged } from '../live';
 import { OpeningCard } from './Showcase';

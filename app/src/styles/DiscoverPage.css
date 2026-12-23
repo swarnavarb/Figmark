@@ -304,7 +304,7 @@
 .contestcard__body .faint { font-size: var(--t-xs); }
 .contestcard__prize { font-size: var(--t-sm); font-weight: var(--w-semi); color: var(--warn); }
 
-@keyframes disc-in { from { opacity: 0; transform: translateY(10px); } }
+@keyframes disc-in { from { opacity: var(--enter, 0); transform: translateY(var(--enter-y, 10px)); } }
 
 /* Items are simply there. They used to rise in on a scroll-driven timeline from
    opacity 0, which left the whole stream - and its loading skeleton - invisible
