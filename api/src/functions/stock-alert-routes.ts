@@ -6,7 +6,7 @@ import { getRepository } from '../data/index.js';
 import { error, handler, json } from './http.js';
 import { notify } from './notify.js';
 import { noteUnpaidHolds } from '../behaviour-watch.js';
-import { freeUnits, heldPieceIds, otherHolds } from '../../../shared/stock-holds.js';
+import { blockedByHold, freeUnits, heldPieceIds, otherHolds } from '../../../shared/stock-holds.js';
 import { piecesLeft } from '../../../shared/pieces.js';
 import { BANNED_FROM_BUYING, isBanned } from '../../../shared/shop-bans.js';
 import { rupees } from '../../../shared/money.js';
@@ -232,6 +232,17 @@ export async function tellPriceDropped(repository: Repo, before: Listing, after:
 }
 
 /**
+ * Whether this buyer's own checkout of the item is waiting on somebody else's
+ * hold. Some of it may be free - another piece from the photo, or fewer than
+ * they want - while what they asked for is not, and their checkout says so.
+ */
+async function checkoutBlocked(repository: Repo, listing: Listing, buyerId: string): Promise<boolean> {
+  if (listing.status !== 'active' || otherHolds(listing, null).length === 0) return false;
+  return (await repository.listOrdersForBuyer(buyerId))
+    .some((order) => order.listingId === listing.id && order.placedAt === null && blockedByHold(listing, order));
+}
+
+/**
  * POST /api/listings/{id}/restock-alert - `{ on }`: be told when this item is
  * back, or stop. Not on your own item; only while it is sold out, or while
  * somebody else is paying for the last of it - then they are told if that
@@ -252,8 +263,8 @@ async function restockAlert(request: HttpRequest, _context: InvocationContext) {
     return error(400, 'invalid_body', 'Request body must be JSON.');
   }
   const on = body.on !== false;
-  // Sold out, or everything left is set aside for somebody paying for it right now.
-  if (on && listing.status !== 'sold_out' && !allHeld(listing)) return error(409, 'in_stock', 'It is on sale now - no need to wait.');
+  // Sold out, or what this buyer wants is set aside for somebody paying for it right now.
+  if (on && listing.status !== 'sold_out' && !allHeld(listing) && !await checkoutBlocked(repository, listing, user.id)) return error(409, 'in_stock', 'It is on sale now - no need to wait.');
   if (on && isBanned(await repository.getUserById(listing.sellerId), user.id, 'buy')) {
     return error(403, 'banned', BANNED_FROM_BUYING);
   }

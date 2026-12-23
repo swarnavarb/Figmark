@@ -19,7 +19,8 @@ const { loginRoute: login, signupRoute: rawSignup } = await import(new URL('auth
 const { verifiedSignup } = await import('./verified-signup.mjs');
 const signup = verifiedSignup(rawSignup);
 const { createListingRoute: createListing, createOrderRoute: openCheckout, listingDetailRoute: listingDetail } = await import(new URL('catalog-routes.js', fns));
-const { placeOrder } = await import(new URL('placement.js', fns));
+const { holdStock, placeOrder } = await import(new URL('placement.js', fns));
+const { restockAlertRoute: restockAlert } = await import(new URL('stock-alert-routes.js', fns));
 const { costsRoute, saveOrderCostsBatchRoute } = await import(new URL('pro-routes.js', fns));
 const { orderFeeLine } = await import(new URL('api/src/billing.js', dist));
 const { getRepository } = await import(new URL('api/src/data/index.js', dist));
@@ -171,6 +172,20 @@ await check('nobody else sees which order holds a piece', async () => {
 await check('a sold piece cannot be bought again', async () => {
   const again = await openCheckout(req({ headers: other.headers, body: { listingId: lot.id, pieceIds: [pieces[0].id] } }), ctx);
   assert.equal(again.status, 409);
+});
+
+await check('told your piece is being bought, you can ask to be told, though other pieces are free', async () => {
+  const shelf = await repository.createListing({ ...lot, id: 'held-piece-shelf', _etag: undefined, status: 'active', quantityAvailable: 3, pieces: pieces.map((piece) => ({ ...piece, soldAt: null, soldOrderId: null })), stockHolds: [], restockWatch: [] });
+  const open = async (who, piece) => (await openCheckout(req({ headers: who.headers, body: { listingId: shelf.id, pieceIds: [piece.id] } }), ctx)).jsonBody.order;
+  const ask = (who) => restockAlert(req({ headers: who.headers, params: { id: shelf.id }, body: { on: true } }), ctx);
+  const holding = await open(other, pieces[0]);
+  await open(buyer, pieces[0]);
+  assert.equal((await ask(buyer)).status, 409, 'nothing is held yet');
+  assert.ok((await holdStock(repository, holding)).until, 'somebody else is paying for it');
+  const asked = await ask(buyer);
+  assert.equal(asked.status, 200, JSON.stringify(asked.jsonBody));
+  assert.equal(asked.jsonBody.on, true);
+  assert.equal((await ask(other)).status, 409, 'not for the buyer holding it');
 });
 
 await check('two buyers at the same last piece: one gets it', async () => {
