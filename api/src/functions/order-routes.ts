@@ -62,7 +62,7 @@ import { releaseWindow } from '../../../shared/preorder.js';
 import { error, handler, json } from './http.js';
 import { simulatedMoneyRefused } from '../simulated-money.js';
 import { callOffOrder } from './call-off.js';
-import { checkBehaviour } from '../behaviour-watch.js';
+import { checkBehaviour, settleUnpaidHolds } from '../behaviour-watch.js';
 import { ownPhotoName, ownPhotos } from '../storage/index.js';
 import { dropPublicCopy, keepInlineProof, keepUploadedProof, orderProof } from '../storage/proofs.js';
 import { StaleWriteError } from '../data/concurrency.js';
@@ -1231,6 +1231,8 @@ async function settleClaim(request: HttpRequest, _context: InvocationContext) {
   // The same for the seller: payments denied to many buyers are worth a look.
   await checkBehaviour(repository, order.buyerId, Date.now(), 'fake_claims');
   await checkBehaviour(repository, order.sellerId, Date.now(), 'denied_payments');
+  // And one for letting this item run out before, if paying for it did not lift it already.
+  if (body.accept) await settleUnpaidHolds(repository, order);
 
   if (owedBack > 0) {
     const named = await orderNames(repository, order);

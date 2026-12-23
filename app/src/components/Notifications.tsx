@@ -101,6 +101,9 @@ const WHOLE = new Set<string>(['behaviour_warning', 'behaviour_review']);
 /** Warnings about the person's own behaviour: drawn to alarm, never to blend in. */
 const WARNINGS = new Set<string>(['behaviour_warning']);
 
+/** One taken back, or made less, is good news: never drawn or tagged as another warning. */
+const alarms = (row: Pick<AppNotification, 'kind' | 'title'>) => WARNINGS.has(row.kind) && !/^warning (cleared|reduced)/i.test(row.title);
+
 /** The words on a warning's tag: a pause and a final warning say so. */
 function warningTag(title: string): string {
   if (/has paused/i.test(title)) return 'Account paused';
@@ -283,19 +286,20 @@ export function Notifications() {
   const shownUnread = filter ? byCategory[filter] ?? 0 : unread;
   // Unread warnings first: they are the ones that must not be missed.
   const fresh = rows.filter((row) => !row.read)
-    .sort((a, b) => Number(WARNINGS.has(b.kind)) - Number(WARNINGS.has(a.kind)));
-  const warned = fresh.some((row) => WARNINGS.has(row.kind));
+    .sort((a, b) => Number(alarms(b)) - Number(alarms(a)));
+  const warned = fresh.some(alarms);
   const earlier = rows.filter((row) => row.read);
 
   const line = (row: AppNotification) => {
-    const warning = WARNINGS.has(row.kind);
+    const warning = alarms(row);
+    const lifted = !warning && WARNINGS.has(row.kind);
     return (
     <button key={row.id} type="button"
       className={`bell__row${row.read ? '' : ' is-unread'}${warning ? ' bell__row--warning' : ''}`}
       onClick={() => follow(row)}>
       {warning ? <span className="bell__warnglyph" aria-hidden="true">⚠️</span> : (
         <span className={`bell__glyph bell__glyph--${row.category}`} aria-hidden="true">
-          <Icon name={CATEGORY_ICON[row.category] ?? 'bell'} size={15} />
+          <Icon name={lifted ? 'check' : CATEGORY_ICON[row.category] ?? 'bell'} size={15} />
         </span>
       )}
       <span className="bell__text">
