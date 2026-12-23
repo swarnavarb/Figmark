@@ -1,6 +1,6 @@
 import {
   APPEAL_ATTACHMENTS_MAX, BEHAVIOUR_KINDS, BEHAVIOUR_LABELS, FREE_APPEAL_REVIEW_MINUTES, appealIsFree, behaviourLimit,
-  countBehaviour, needsReview, warningsFor,
+  countBehaviour, needsReview, sameItemAgain, warningsFor,
   type AppealAttachment, type BehaviourAppeal, type BehaviourDecision, type BehaviourKind, type BehaviourWatch,
 } from '../../shared/behaviour.js';
 import { inDays } from '../../shared/disputes.js';
@@ -107,15 +107,26 @@ export function warningNotice(kind: BehaviourKind, fresh: number, count: number,
 }
 
 /** The notice for a warning taken back, because what earned it was put right. */
-export function clearedNotice(kind: BehaviourKind, count: number, limit: number) {
+export function clearedNotice(kind: BehaviourKind, count: number, limit: number, item?: string) {
   const label = BEHAVIOUR_LABELS[kind].label.toLowerCase();
   return {
     title: count === 0 ? `Warning cleared: ${label} (0 of ${limit})` : `Warning reduced: ${label} (${count} of ${limit})`,
     body: kind === 'fake_claims'
       ? 'The seller has now confirmed your payment, so the earlier "payment not received" no longer counts against you.'
+      : kind === 'unpaid_orders'
+        ? `You went on to buy ${item ?? 'the item'}, so the time it ran out before you paid no longer counts against you.`
       : 'What it was about has been put right, so it no longer counts against you.',
     link: LINK[kind],
   };
+}
+
+/** Nothing of a kind stands any more: its unread warnings stop alarming the bell. */
+async function readWarnings(repository: Repo, userId: string, kind: BehaviourKind): Promise<void> {
+  const about = `Warning: ${BEHAVIOUR_LABELS[kind].label.toLowerCase()}`;
+  const readAt = new Date().toISOString();
+  const rows = (await repository.listNotifications(userId, 100))
+    .filter((row) => row.kind === 'behaviour_warning' && row.readAt === null && row.title.startsWith(about));
+  await Promise.all(rows.map((row) => repository.saveNotification({ ...row, readAt, updatedAt: readAt })));
 }
 
 const REVIEW_INDEX_ID = 'behaviour-reviews';
@@ -152,7 +163,7 @@ async function markReview(repository: Repo, userId: string, name: string, waitin
  * the counts were kept is not warned about all at once.
  */
 export async function checkBehaviour(
-  repository: Repo, userId: string, now = Date.now(), cause?: BehaviourKind,
+  repository: Repo, userId: string, now = Date.now(), cause?: BehaviourKind, item?: string,
 ): Promise<BehaviourWatch | null> {
   try {
     const user = await repository.getUserById(userId);
@@ -180,7 +191,8 @@ export async function checkBehaviour(
         // and the person is told the count is lower again. Not for counts
         // that only aged out of the window: nobody did anything to say so about.
         if (fresh < 0 && kind === cause && was?.counts?.[kind] !== undefined) {
-          await notify(repository, [userId], { kind: 'behaviour_warning', ...clearedNotice(kind, counts[kind], behaviourLimit(settings, kind)) });
+          await notify(repository, [userId], { kind: 'behaviour_warning', ...clearedNotice(kind, counts[kind], behaviourLimit(settings, kind), item) });
+          if (counts[kind] === 0) await readWarnings(repository, userId, kind);
           continue;
         }
         if (fresh <= 0) continue;
@@ -281,18 +293,62 @@ export async function decideBehaviour(
   return saved;
 }
 
+type UnpaidHold = NonNullable<User['unpaidHolds']>[number];
+
+/** Whether this order is the buyer going on to buy what that lapsed hold was for. */
+async function boughtBy(repository: Repo, hold: UnpaidHold, order: Order): Promise<boolean> {
+  if (hold.orderId === order.id) return true;
+  // Noted before the item was kept with it: the checkout it was on may still say.
+  const listingId = hold.listingId ?? (await repository.getOrder(hold.orderId))?.listingId;
+  if (!listingId) return false;
+  if (listingId === order.listingId) return true;
+  const [held, bought] = await Promise.all([repository.getListing(listingId), repository.getListing(order.listingId)]);
+  return Boolean(held && bought && sameItemAgain(held, bought));
+}
+
+/**
+ * A buyer paid for something: any time the same item ran out on them before
+ * stops counting, and they are told so. The payment may be on a new checkout,
+ * because the shop edited the deal or sent it again. Never throws.
+ */
+export async function settleUnpaidHolds(repository: Repo, order: Order): Promise<void> {
+  try {
+    const user = await repository.getUserById(order.buyerId);
+    const open = (user?.unpaidHolds ?? []).filter((hold) => !hold.boughtAt);
+    if (!user || open.length === 0) return;
+    const bought = new Set<UnpaidHold>();
+    for (const hold of open) if (await boughtBy(repository, hold, order)) bought.add(hold);
+    if (bought.size === 0) return;
+    const at = new Date().toISOString();
+    await repository.updateUser({
+      ...user, unpaidHolds: (user.unpaidHolds ?? []).map((hold) => (bought.has(hold) ? { ...hold, boughtAt: at } : hold)),
+    });
+    await checkBehaviour(repository, order.buyerId, Date.now(), 'unpaid_orders', order.itemName);
+  } catch {
+    // Tried again when the shop confirms the money.
+  }
+}
+
 /** Note items that were set aside for a buyer and ran out unpaid, then check them. */
-export async function noteUnpaidHolds(repository: Repo, holds: readonly { buyerId: string; orderId: string; at: string }[]): Promise<void> {
+export async function noteUnpaidHolds(
+  repository: Repo, holds: readonly { buyerId: string; orderId: string; at: string; listingId?: string }[],
+): Promise<void> {
   for (const buyerId of new Set(holds.map((hold) => hold.buyerId))) {
     try {
       const user = await repository.getUserById(buyerId);
       if (!user) continue;
       const known = new Set((user.unpaidHolds ?? []).map((hold) => hold.orderId + hold.at));
       const fresh = holds.filter((hold) => hold.buyerId === buyerId && !known.has(hold.orderId + hold.at))
-        .map(({ orderId, at }) => ({ orderId, at }));
+        .map(({ orderId, at, listingId }) => ({ orderId, at, ...(listingId ? { listingId } : {}) }) as UnpaidHold);
       if (fresh.length === 0) continue;
+      // The clock can get here after they bought it another way - the shop sent the deal again: never a warning then.
+      for (const order of (await repository.listOrdersForBuyer(buyerId)).filter((entry) => entry.placedAt)) {
+        for (const hold of fresh) {
+          if (!hold.boughtAt && order.placedAt! > hold.at && await boughtBy(repository, hold, order)) hold.boughtAt = order.placedAt!;
+        }
+      }
       await repository.updateUser({ ...user, unpaidHolds: [...(user.unpaidHolds ?? []), ...fresh].slice(-50) });
-      await checkBehaviour(repository, buyerId, Date.now(), 'unpaid_orders');
+      if (fresh.some((hold) => !hold.boughtAt)) await checkBehaviour(repository, buyerId, Date.now(), 'unpaid_orders');
     } catch {
       // The next lapse notes it again.
     }
