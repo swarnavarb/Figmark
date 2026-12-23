@@ -10874,7 +10874,9 @@ html[data-motion='reduced'] .pagehero, html[data-motion='reduced'] .shipcard { a
   .shell--social .soctop__in, .shell--social .soccompact__in { max-width: calc(1000px + 2 * var(--page-pad)); } }
 .qgap__shop { display: flex; flex-direction: column; gap: var(--s2); flex: none; text-decoration: none; color: inherit; }
 @media (max-width: 719px) {
-  .page.learn { display: block; } }
+  .page.learn { display: block; }
+  /* The row of tabs stays pinned under the header: a jump to a section stops below both. */
+  .learn__section { scroll-margin-top: calc(var(--nav-h) + 76px); } }
 body:has(.buybar) .sitefoot { padding-bottom: calc(var(--tabbar-h) + 24px + 76px); }
 .mktsearch__shop { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; flex: 0 0 auto; }
 .ofc-open { flex: none; }

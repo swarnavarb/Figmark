@@ -589,7 +589,10 @@ export function ProfileMenu({ name, onSignOut }: { name: string; onSignOut: () =
             <h3>Help</h3>
             <Link to="/learn" className="pmenu__row">
               <span className="pmenu__glyph hue-blue"><Icon name="book" size={15} /></span>
-              <span className="pmenu__label">Learn</span>
+              <span className="pmenu__label">
+                Learn
+                <small>How to buy, sell and stay safe</small>
+              </span>
               <Icon name="right" size={16} className="pmenu__go" />
             </Link>
             <Link to="/legal" className="pmenu__row">

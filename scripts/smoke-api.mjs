@@ -11850,13 +11850,33 @@ const {
   learnRoute: learnRead, opsLearnRoute: opsLearnRead, opsLearnSaveRoute: opsLearnSave, opsLearnResetRoute: opsLearnReset,
 } = await import(new URL('learn-routes.js', fns));
 
-await check('the guide ships with Buy, Sell, Services and Social, and anybody can read it', async () => {
+const GUIDE_TABS = ['start', 'buy', 'orders', 'sell', 'services', 'social', 'quests', 'help'];
+
+await check('the guide ships whole, and anybody can read it', async () => {
   const guide = (await learnRead(req(), ctx)).jsonBody;
-  assert.deepEqual(guide.tabs.map((tab) => tab.id), ['buy', 'sell', 'services', 'social']);
+  assert.deepEqual(guide.tabs.map((tab) => tab.id), GUIDE_TABS);
   assert.equal(guide.customised, false);
-  const buy = guide.tabs[0];
+  const buy = guide.tabs.find((tab) => tab.id === 'buy');
   assert.ok(buy.sections.length >= 8, 'the Buy guide is complete');
   assert.ok(buy.sections.some((section) => section.steps.some((entry) => entry.image?.startsWith('/learn/'))), 'with pictures');
+});
+
+await check('every picture and link in the guide goes somewhere', async () => {
+  const { access, readFile } = await import('node:fs/promises');
+  const app = new URL('../app/', import.meta.url);
+  const guide = (await learnRead(req(), ctx)).jsonBody;
+  for (const entry of guide.tabs.flatMap((tab) => tab.sections).flatMap((section) => section.steps)) {
+    if (entry.image) await access(new URL(`public${entry.image}`, app));
+  }
+  // The guide's own links, and the ones the app has into it.
+  const links = [JSON.stringify(guide), await readFile(new URL('src/components/Trust.tsx', app), 'utf8')]
+    .flatMap((text) => [...text.matchAll(/\/learn\?tab=([\w-]+)(?:#([\w-]+))?/g)]);
+  assert.ok(links.length > 0);
+  for (const [link, tabId, sectionId] of links) {
+    const tab = guide.tabs.find((one) => one.id === tabId);
+    assert.ok(tab, link);
+    if (sectionId) assert.ok(tab.sections.some((section) => section.id === sectionId), link);
+  }
 });
 
 await check('only an operator can change the guide', async () => {
@@ -11888,7 +11908,7 @@ await check('an operator can add a tab, hide one, and reset to the default', asy
 
   const back = (await opsLearnReset(req({ headers: auth }), ctx)).jsonBody;
   assert.equal(back.customised, false);
-  assert.deepEqual(back.tabs.map((tab) => tab.id), ['buy', 'sell', 'services', 'social']);
+  assert.deepEqual(back.tabs.map((tab) => tab.id), GUIDE_TABS);
 });
 
 await check('a guide that could not be drawn is refused with the reason', async () => {
