@@ -5882,6 +5882,10 @@ await check('a warning left standing by an edited deal already paid for is taken
   assert.equal(await count(), 0);
   const again = (await notifications(req({ headers: buyer.headers }), ctx)).jsonBody.notifications;
   assert.equal(again.filter((n) => /^Warning cleared/.test(n.title)).length, 1, 'said once');
+  const centre = await import(new URL('action-centre-routes.js', fns));
+  const history = (await centre.opsUserHistoryRoute(req({ headers: auth, params: { id: buyer.id } }), ctx)).jsonBody;
+  assert.equal(history.summary.warningsSent, 1, 'taking one back is not another warning');
+  assert.equal(history.events.find((event) => /Warning cleared/.test(event.text)).tone, 'good');
 });
 
 await check('accepted waitlist spots left unpaid warn the buyer at the limit', async () => {
