@@ -34,6 +34,8 @@ import {
   inspectSessionToken,
 } from './tokens.js';
 import type { AuthService, ClientContext } from './types.js';
+import type { GoogleIdentity } from './google.js';
+import { googleIdentifier } from '../data/memory-repository.js';
 import { forget, limited } from '../rate-limit.js';
 import { hashRecovery, matchStep, newRecoveryCodes, newSecret, otpauthUri } from './totp.js';
 import { VerificationError, consumePasswordResetCode, startPasswordReset } from '../verification/index.js';
@@ -332,6 +334,11 @@ export class MockAuthProvider implements AuthService {
     // twice is not held back by it.
     await forget(key, 'login_fail');
 
+    return this.sessionFor(user);
+  }
+
+  /** A fresh session for an account that has just proved who it is. */
+  private sessionFor(user: User): LoginResponse {
     const principal = toAuthUser(user);
     const { token, expiresAt } = createSessionToken(
       user.id,
@@ -340,6 +347,59 @@ export class MockAuthProvider implements AuthService {
       this.storeIsEphemeral ? principal : undefined,
     );
     return { user: principal, token, expiresAt: expiresAt.toISOString() };
+  }
+
+  /**
+   * Signs in with Google, or answers null when nobody has this Google account.
+   *
+   * Found by Google's own id for the person first. Failing that, by email -
+   * but an account that never confirmed that email is not opened: anybody
+   * could have typed it in, set a password and left the account waiting for
+   * its real owner to walk into.
+   */
+  async googleSignIn(who: GoogleIdentity, otp: string | undefined, client: ClientContext = {}): Promise<LoginResponse | null> {
+    this.requireSigningKey();
+    const linked = await this.repository.getUserByIdentifier(googleIdentifier(who.sub));
+    const user = linked ?? await this.repository.getUserByIdentifier(who.email);
+    if (!user) return null;
+    if (!linked) {
+      if (user.googleSub) {
+        throw new AuthError(409, 'google_other_account', 'This email signs in with a different Google account. Use that one, or your password.');
+      }
+      if (!who.ownsMailbox || user.verification.proofs?.email?.address?.toLowerCase() !== who.email) {
+        throw new AuthError(409, 'google_password_first',
+          'You already have a Figmark account with this email. Sign in with your password this time and confirm your email with the code we send.');
+      }
+    }
+    if (user.suspended) throw AuthError.suspended();
+
+    if (mfaOn(user)) {
+      const key = `google:${user.id}|${client.ip ?? 'unknown'}`;
+      if (await limited(key, 'login_fail', { count: false, force: true })) {
+        throw new AuthError(429, 'too_many_attempts', 'Too many failed sign-in attempts. Try again in a few minutes.');
+      }
+      if (!otp?.trim()) throw new AuthError(401, 'mfa_required', 'Enter the 6-digit code from your authenticator app.');
+      if (!(await this.spendSecondFactor(user, otp))) {
+        await limited(key, 'login_fail', { force: true });
+        throw new AuthError(401, 'mfa_invalid', 'That code is not right. Use the newest code in your app, or a recovery code.');
+      }
+      await forget(key, 'login_fail');
+    }
+    if (!linked && !(await this.repository.linkGoogle(user, who.sub))) {
+      throw new AuthError(409, 'google_other_account', 'That Google account already belongs to another Figmark account.');
+    }
+    return this.sessionFor(user);
+  }
+
+  /** Makes an account from a Google sign-in: no password, and no phone until the WhatsApp step. */
+  async googleSignUp(who: GoogleIdentity, body: { displayName?: string; acceptTerms?: boolean }): Promise<LoginResponse> {
+    this.requireSigningKey();
+    const displayName = (body.displayName ?? '').trim().slice(0, 80) || who.name;
+    if (!displayName) throw new AuthError(400, 'invalid_signup', 'Please enter your name.');
+    return this.register({
+      displayName, email: who.email, phone: null, passwordHash: null, googleSub: who.sub,
+      emailProved: who.ownsMailbox, username: null, usernameSuggested: true, acceptTerms: body.acceptTerms,
+    });
   }
 
   /** True when the device cookie shows this browser signed in to `user` since it last signed out everywhere. */
@@ -515,14 +575,7 @@ export class MockAuthProvider implements AuthService {
     user.updatedAt = new Date().toISOString();
     await this.repository.updateUser(user);
 
-    const principal = toAuthUser(user);
-    const { token, expiresAt } = createSessionToken(
-      user.id,
-      this.sessionSecret,
-      this.sessionTtlSeconds,
-      this.storeIsEphemeral ? principal : undefined,
-    );
-    return { user: principal, token, expiresAt: expiresAt.toISOString() };
+    return this.sessionFor(user);
   }
 
   /**
@@ -565,14 +618,7 @@ export class MockAuthProvider implements AuthService {
     await forget(`acct:${user.id}`, 'login_fail_account');
     await forget(`${named.toLowerCase()}|${client.ip ?? 'unknown'}`, 'login_fail');
 
-    const principal = toAuthUser(user);
-    const { token, expiresAt } = createSessionToken(
-      user.id,
-      this.sessionSecret,
-      this.sessionTtlSeconds,
-      this.storeIsEphemeral ? principal : undefined,
-    );
-    return { user: principal, token, expiresAt: expiresAt.toISOString() };
+    return this.sessionFor(user);
   }
 
   /**
@@ -643,9 +689,7 @@ export class MockAuthProvider implements AuthService {
     const phone = normalizeIndianMobile(request.phone);
 
     if (!displayName) throw new AuthError(400, 'invalid_signup', 'Please enter your name.');
-    if (request.acceptTerms !== true) {
-      throw new AuthError(400, 'terms_required', 'Agree to the Terms and the Privacy Policy to create an account.');
-    }
+    requireTerms(request.acceptTerms);
     if (!email || !email.includes('@')) {
       throw new AuthError(400, 'invalid_signup', 'Please enter a valid email address.');
     }
@@ -660,13 +704,27 @@ export class MockAuthProvider implements AuthService {
       email, username: request.username, displayName,
     }, { breachCheck: config.passwordBreachCheck });
     if (weak) throw new AuthError(400, 'invalid_signup', weak);
+    return this.register({
+      displayName, email, phone, passwordHash: await hashPasswordAsync(request.password), googleSub: null, emailProved: false,
+      username: request.username?.trim().toLowerCase() || null, usernameSuggested: request.usernameSuggested === true,
+      acceptTerms: request.acceptTerms,
+    });
+  }
 
+  /** The account itself, once whoever asked for it has been checked: the handle, the row, the session. */
+  private async register(details: {
+    displayName: string; email: string; phone: string | null;
+    passwordHash: string | null; googleSub: string | null; emailProved: boolean;
+    username: string | null; usernameSuggested: boolean; acceptTerms: boolean | undefined;
+  }): Promise<LoginResponse> {
+    requireTerms(details.acceptTerms);
+    const { displayName, email, phone } = details;
     // A handle is how this account is addressed and messaged, so it is picked
     // at sign-up rather than bolted on later. Offered as a suggestion from the
     // name, and typed over if they would rather.
-    const typed = request.username?.trim().toLowerCase() || null;
+    const typed = details.username;
     // A suggestion the form checked and showed is still ours, not theirs.
-    const chosen = request.usernameSuggested ? null : typed;
+    const chosen = details.usernameSuggested ? null : typed;
     let username = typed ?? suggestUsername(displayName).toLowerCase();
     const problem = checkUsername(username);
     if (problem) throw new AuthError(400, 'invalid_signup', USERNAME_PROBLEMS[problem]);
@@ -695,7 +753,7 @@ export class MockAuthProvider implements AuthService {
       // straight after sign-up, the phone over WhatsApp and the Aadhaar by its
       // signed QR - see api/src/verification.
       phone: 'unverified',
-      email: 'pending',
+      email: details.emailProved ? 'verified' : 'pending',
       governmentId: 'unverified',
       address: 'unverified',
       paymentMethod: 'unverified',
@@ -703,6 +761,8 @@ export class MockAuthProvider implements AuthService {
       businessRegistration: 'unverified',
       lastReviewedAt: null,
       lastReviewedBy: null,
+      // Google signed for the address, which is what the emailed code would have shown.
+      ...(details.emailProved ? { proofs: { email: { address: email, at: now } } } : {}),
     };
 
     let created: User;
@@ -714,7 +774,8 @@ export class MockAuthProvider implements AuthService {
         displayName,
         username,
         isAdmin: false,
-        passwordHash: await hashPasswordAsync(request.password),
+        passwordHash: details.passwordHash,
+        ...(details.googleSub ? { googleSub: details.googleSub } : {}),
         verification: blank,
         buyerTrust: { score: 0, completedTransactions: 0, disputesLost: 0, computedAt: null },
         sellerTrust: {
@@ -735,17 +796,8 @@ export class MockAuthProvider implements AuthService {
       throw new AuthError(409, 'identifier_taken', error instanceof Error ? error.message : 'That account already exists.');
     }
 
-    const principal = toAuthUser(created);
-    const { token, expiresAt } = createSessionToken(
-      created.id,
-      this.sessionSecret,
-      this.sessionTtlSeconds,
-      this.storeIsEphemeral ? principal : undefined,
-    );
     return {
-      user: principal,
-      token,
-      expiresAt: expiresAt.toISOString(),
+      ...this.sessionFor(created),
       // Told at the moment it matters, rather than discovered later when the
       // account has silently gone.
       ...(this.storeIsEphemeral
@@ -920,6 +972,7 @@ export function toAuthUser(user: User): AuthUser {
       }
       : null,
     mfaEnabled: mfaOn(user),
+    hasPassword: user.passwordHash !== null,
     mfaRequired: config.staffMfa && !mfaOn(user) && (operator || Boolean(user.managerRights)),
     bio: user.bio ?? '',
     photoUrl: user.photoUrl ?? null,
@@ -940,4 +993,11 @@ export function staffMfaMissing(): AuthError {
     'mfa_required_for_staff',
     'Turn on two-factor sign-in first (Profile → Settings → Two-factor sign-in). Operators and community managers need it to act.',
   );
+}
+
+/** No account without a yes to the Terms, whichever way it is made. */
+function requireTerms(accepted: boolean | undefined): void {
+  if (accepted !== true) {
+    throw new AuthError(400, 'terms_required', 'Agree to the Terms and the Privacy Policy to create an account.');
+  }
 }

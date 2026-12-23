@@ -82,7 +82,7 @@ function row(user: User) {
     sellerTrust: user.sellerTrust,
     // Whether they can be signed into at all. A catalog fixture is not an
     // account somebody lost access to, and the list should not read as if it is.
-    signInAccount: user.passwordHash !== null,
+    signInAccount: user.passwordHash !== null || Boolean(user.googleSub),
     // What they have proved, what that lets them do, and any operator say over it.
     verified: verifiedChecks(user),
     aadhaar: user.verification.proofs?.aadhaar

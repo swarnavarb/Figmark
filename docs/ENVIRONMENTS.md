@@ -163,6 +163,7 @@ Then, as each one is ready (full table in [OPERATIONS.md](OPERATIONS.md#1-produc
 
 - Email: `BREVO_API_KEY`, `EMAIL_FROM`. Without one nobody can verify an email, so nobody new can buy.
 - Billing: buying Pro and paying platform fees are refused on production (503) while payments are simulated. Leave `FIGMARK_SIMULATED_BILLING` unset until a payment gateway is connected; setting it to `on` grants Pro and clears fees without taking any money.
+- Google sign-in: `GOOGLE_CLIENT_ID`, production's own client (see [AUTH.md](AUTH.md#google-sign-in)).
 - WhatsApp: `WHATSAPP_BUSINESS_NUMBER`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`; for shipment updates also `WHATSAPP_UPDATES_TEMPLATE` (see OPERATIONS.md).
 - Aadhaar: `AADHAAR_QR_CERT`.
 - Push: `WEB_PUSH_PUBLIC_KEY`, `WEB_PUSH_PRIVATE_KEY`, `WEB_PUSH_SUBJECT` (new keys from `npm run push:keys`, not development's).
@@ -247,6 +248,9 @@ az staticwebapp hostname set -n stapp-figmark-prod -g rg-figmark-prod --hostname
 az staticwebapp hostname set -n stapp-figmark-prod -g rg-figmark-prod \
   --hostname figmark.in --validation-method dns-txt-token
 ```
+
+Then add `https://figmark.in` and `https://www.figmark.in` to production's Google
+client ([AUTH.md](AUTH.md#google-sign-in)): Google's button refuses any address not listed there.
 
 ## 9. Development on its own address
 

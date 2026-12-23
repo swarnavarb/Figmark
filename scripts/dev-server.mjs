@@ -31,7 +31,7 @@ if (process.argv.includes('--fixtures')) {
 
 const { healthRoute } = await import(new URL('health.js', apiRoot));
 const {
-  loginRoute, logoutRoute, logoutAllRoute, meRoute, signupRoute, usernameAvailableRoute, resetStartRoute, resetConfirmRoute, deleteMeRoute, changePasswordRoute,
+  loginRoute, googleAuthRoute, logoutRoute, logoutAllRoute, meRoute, signupRoute, usernameAvailableRoute, resetStartRoute, resetConfirmRoute, deleteMeRoute, changePasswordRoute,
   mfaSetupRoute, mfaEnableRoute, mfaDisableRoute,
 } = await import(new URL('auth-routes.js', apiRoot));
 const {
@@ -152,7 +152,7 @@ const {
 } = await import(new URL('service-growth-routes.js', apiRoot));
 const {
   creditRoute, pageReviewsRoute, writePageReviewRoute, tradeReviewsRoute,
-  saveReversalDetailsRoute, reversalDetailsRoute, saveProfileRoute,
+  saveReversalDetailsRoute, reversalDetailsRoute, saveProfileRoute, saveAboutRoute,
 } = await import(new URL('profile-routes.js', apiRoot));
 const {
   openDisputeRoute, readDisputeRoute, replyDisputeRoute, offerDisputeRoute,
@@ -212,6 +212,7 @@ const routes = [
   ['POST', '/api/auth/reset/start', resetStartRoute],
   ['POST', '/api/auth/reset/confirm', resetConfirmRoute],
   ['POST', '/api/me/delete', deleteMeRoute],
+  ['POST', '/api/me/about', saveAboutRoute],
   ['POST', '/api/me/password', changePasswordRoute],
   ['GET', '/api/me/export', exportMineRoute],
   ['GET', '/api/bootstrap', bootstrapRoute],
@@ -221,6 +222,7 @@ const routes = [
   ['POST', '/api/me/mfa/disable', mfaDisableRoute],
   ['GET', '/api/auth/username/:name', usernameAvailableRoute],
   ['POST', '/api/auth/signup', signupRoute],
+  ['POST', '/api/auth/google', googleAuthRoute],
   ['POST', '/api/auth/logout', logoutRoute],
   ['POST', '/api/auth/logout-all', logoutAllRoute],
   ['GET', '/api/verify/status', verifyStatusRoute],

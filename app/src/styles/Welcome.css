@@ -1,0 +1,298 @@
+/* ── Signing in, signing up and verifying ──────────────────────────────────
+ * The welcome steps are full screen, outside the app shell: one column, phone
+ * first, and on a wide screen the same column in a card over the backdrop.
+ * The sign-in popup and /verify draw the same pieces inside the app. */
+
+.wel--violet   { --tone: var(--violet-lit); --tone-text: var(--violet-pale); --tone-soft: var(--violet-soft); --tone-ink: var(--violet-ink); }
+.wel--blue     { --tone: var(--blue);       --tone-text: var(--blue-pale);   --tone-soft: var(--blue-soft);   --tone-ink: #FFFFFF; }
+.wel--whatsapp { --tone: #25D366;           --tone-text: #86EFAC;            --tone-soft: rgba(37, 211, 102, 0.16); --tone-ink: #052E16; }
+
+.wel {
+  position: relative;
+  isolation: isolate;
+  min-height: 100dvh;
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+  background: var(--bg);
+  overflow-x: hidden;
+}
+.wel__aura {
+  position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(60vmax 50vmax at 85% -10%, rgba(124, 58, 237, 0.28), transparent 60%),
+    radial-gradient(50vmax 40vmax at -10% 110%, rgba(236, 72, 153, 0.16), transparent 60%);
+}
+.wel__frame {
+  width: 100%;
+  max-width: 480px;
+  display: flex;
+  flex-direction: column;
+}
+@media (min-width: 720px) {
+  .wel { align-items: center; padding: 32px 16px; }
+  .wel__frame {
+    min-height: min(820px, calc(100dvh - 64px));
+    border: 1px solid var(--border);
+    border-radius: 28px;
+    background: color-mix(in srgb, var(--surface) 88%, transparent);
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5);
+    overflow: hidden;
+  }
+}
+
+/* ── Buttons ── */
+.welbtn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 46px; padding: 0 20px;
+  border: 0; border-radius: var(--r-pill);
+  font: inherit; font-weight: var(--w-bold); font-size: var(--t-base);
+  cursor: pointer;
+  transition: transform var(--dur-1) var(--ease), background-color var(--dur-2) var(--ease), opacity var(--dur-2) var(--ease);
+}
+.welbtn:active { transform: scale(0.97); }
+.welbtn:disabled { opacity: 0.6; cursor: progress; }
+.welbtn:focus-visible { outline: 2px solid var(--violet-pale); outline-offset: 2px; }
+.welbtn--primary { background: var(--text); color: var(--bg); }
+.welbtn--primary:hover { background: #FFFFFF; }
+.welbtn--wide { width: 100%; }
+.welbtn--ghost { background: transparent; color: var(--text-dim); padding: 0 12px; }
+.welbtn--ghost:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
+.welbtn--sm { min-height: 36px; font-size: var(--t-sm); }
+.welbtn--quiet { background: transparent; color: var(--text-dim); font-weight: var(--w-semi); min-height: 40px; }
+.welbtn--quiet:hover { color: var(--text); }
+.welbtn--link {
+  min-height: 0; padding: 0; background: none; color: var(--violet-pale);
+  font-weight: var(--w-semi); font-size: inherit; text-decoration: underline; text-underline-offset: 3px;
+}
+
+@keyframes wel-rise { from { opacity: 0; transform: translateY(12px); } }
+@keyframes wel-card-in { from { opacity: 0; transform: translateY(18px) scale(0.96); } }
+
+/* ── Sign-up steps ── */
+.welstep {
+  flex: 1; display: flex; flex-direction: column;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 16px calc(24px + env(safe-area-inset-bottom, 0px));
+}
+.welstep__bar { display: flex; align-items: center; justify-content: space-between; min-height: 40px; }
+.welstep__bar > .welbtn { margin-left: -12px; }
+.welstep__brand { display: inline-flex; align-items: center; gap: 8px; font-family: var(--display); font-weight: var(--w-bold); font-size: var(--t-md); }
+.welstep__mark { width: 24px; height: 24px; border-radius: 7px; }
+.welstep__count { color: var(--text-faint); font-size: var(--t-sm); font-weight: var(--w-semi); }
+.welstep__progress { list-style: none; margin: 8px 0 20px; padding: 0; display: grid; gap: 6px; }
+.welstep__progress li { display: grid; gap: 6px; }
+.welstep__track { height: 4px; border-radius: var(--r-pill); background: var(--border); position: relative; overflow: hidden; }
+.welstep__track::after {
+  content: ''; position: absolute; inset: 0; transform-origin: left; transform: scaleX(0);
+  background: var(--grad-cool); transition: transform 500ms var(--ease);
+}
+.welstep__progress li.is-done .welstep__track::after, .welstep__progress li.is-on .welstep__track::after { transform: scaleX(1); }
+.welstep__progress li.is-on .welstep__track::after { transform: scaleX(0.5); }
+.welstep__label { font-size: var(--t-2xs); color: var(--text-faint); font-weight: var(--w-semi); }
+.welstep__progress li.is-on .welstep__label, .welstep__progress li.is-done .welstep__label { color: var(--text); }
+.welstep__body { display: flex; flex-direction: column; gap: 16px; animation: wel-rise 420ms var(--ease-out) both; }
+
+.welhead { display: grid; justify-items: center; text-align: center; gap: 8px; }
+.welhead--left { justify-items: start; text-align: left; }
+.welhead h1 { margin: 6px 0 0; font-family: var(--display); font-size: var(--t-xl); line-height: 1.15; letter-spacing: -0.015em; }
+.welhead p { margin: 0; color: var(--text-dim); max-width: 36ch; text-wrap: pretty; }
+.welhead__icon {
+  width: 64px; height: 64px; border-radius: 20px; display: grid; place-items: center;
+  background: var(--tone-soft); color: var(--tone);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 40%, transparent), 0 12px 40px color-mix(in srgb, var(--tone) 30%, transparent);
+}
+.welhead__mark { width: 40px; height: 40px; border-radius: 12px; }
+
+.welform { display: grid; gap: 14px; }
+.welfield { display: grid; gap: 6px; min-width: 0; }
+.welfield__label { font-size: var(--t-sm); font-weight: var(--w-semi); color: var(--text-dim); }
+.welfaint { color: var(--text-faint); font-weight: var(--w-normal); }
+.welinput {
+  width: 100%; min-height: 48px; padding: 0 14px;
+  border: 1px solid var(--border-strong); border-radius: var(--r-md);
+  background: var(--surface); color: var(--text);
+  font: inherit; font-size: var(--t-md);
+  transition: border-color var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease);
+}
+.welinput:focus { outline: none; border-color: var(--violet-lit); box-shadow: 0 0 0 3px var(--violet-soft); }
+.welerror { margin: 0; padding: 10px 12px; border-radius: var(--r-md); background: var(--danger-soft); color: var(--danger-text); font-size: var(--t-sm); }
+.welfine { margin: 0; text-align: center; color: var(--text-faint); font-size: var(--t-sm); }
+.welfine a, .welcheck a { color: var(--violet-pale); }
+
+/* Google */
+.welgoogle { display: grid; gap: 14px; margin-top: 8px; }
+/* Google draws its own button here; the height is held so nothing jumps. */
+.welgoogle__gsi { display: flex; justify-content: center; min-height: 44px; color-scheme: light; }
+.welgoogle__gsi[aria-busy='true'] { opacity: 0.6; pointer-events: none; }
+.welgoogle__who {
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+  border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--border);
+  font-size: var(--t-sm); color: var(--text-dim);
+}
+.welgoogle__who > span { flex: 1; }
+
+/* Phone and OTP */
+.welphone { display: flex; gap: 8px; }
+.welphone__cc {
+  display: inline-flex; align-items: center; padding: 0 12px; min-height: 48px; flex: none;
+  border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface);
+  font-weight: var(--w-semi);
+}
+.welphone__input { letter-spacing: 0.04em; }
+.welotp { position: relative; display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; cursor: text; }
+.welotp__input { position: absolute; inset: 0; opacity: 0; width: 100%; font-size: var(--t-md); caret-color: transparent; }
+.welotp__box {
+  height: 56px; display: grid; place-items: center;
+  border-radius: var(--r-md); border: 1px solid var(--border-strong); background: var(--surface);
+  font-size: var(--t-lg); font-weight: var(--w-bold); font-variant-numeric: tabular-nums;
+  transition: border-color var(--dur-2) var(--ease), transform var(--dur-1) var(--ease);
+}
+.welotp__box.is-filled { border-color: var(--violet-lit); }
+.welotp:focus-within .welotp__box.is-cursor { border-color: var(--violet-pale); box-shadow: 0 0 0 3px var(--violet-soft); }
+
+/* The blue tick meter */
+.weltick {
+  display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: start;
+  padding: 14px; border-radius: var(--r-lg);
+  background: linear-gradient(135deg, rgba(29, 155, 240, 0.16), rgba(29, 155, 240, 0.04));
+  border: 1px solid rgba(29, 155, 240, 0.4);
+}
+.weltick__copy { display: grid; gap: 2px; line-height: 1.35; }
+.weltick__copy span { color: var(--text-dim); font-size: var(--t-sm); }
+.weltick__steps { grid-column: 2; list-style: none; margin: 6px 0 0; padding: 0; display: flex; gap: 8px; }
+.weltick__steps li {
+  padding: 3px 10px 3px 8px; border-radius: var(--r-pill); font-size: var(--t-xs); font-weight: var(--w-semi);
+  background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text-dim);
+}
+.weltick__steps li::before { content: '○ '; }
+.weltick__steps li.is-done { background: rgba(29, 155, 240, 0.22); color: #BAE6FD; }
+.weltick__steps li.is-done::before { content: '✓ '; }
+
+.welnote {
+  display: flex; gap: 10px; align-items: flex-start; padding: 12px;
+  border-radius: var(--r-md); background: var(--warn-soft); color: var(--text-dim); font-size: var(--t-sm); line-height: 1.45;
+}
+.welnote svg { flex: none; color: var(--warn); margin-top: 2px; }
+.welnote strong { color: var(--text); }
+.welcheck { display: flex; gap: 10px; align-items: flex-start; font-size: var(--t-sm); color: var(--text-dim); line-height: 1.45; cursor: pointer; }
+.welcheck input { width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--violet-lit); flex: none; }
+
+/* Blue tick earned */
+.welearned__burst {
+  position: absolute; top: -20px; left: 50%; width: 260px; height: 160px; transform: translateX(-50%); z-index: -1;
+  background: radial-gradient(closest-side, rgba(29, 155, 240, 0.4), transparent);
+  filter: blur(10px);
+}
+.welcard { display: grid; gap: 10px; padding: 14px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--border); }
+.welcard__title { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: var(--w-bold); }
+.welcard__rows { display: grid; gap: 8px; margin: 0; }
+.welcard__rows > div { display: flex; justify-content: space-between; gap: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.welcard__rows > div:last-child { border-bottom: 0; padding-bottom: 0; }
+.welcard__rows dt { color: var(--text-dim); }
+.welcard__rows dd { margin: 0; font-weight: var(--w-semi); text-align: right; }
+.welcard .welfine { text-align: left; }
+.welchip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text-dim);
+  font-size: var(--t-2xs); font-weight: var(--w-semi); letter-spacing: 0.02em; text-transform: none;
+}
+
+/* Profile */
+.welgroup { border: 0; margin: 0; padding: 0; display: grid; gap: 12px; min-width: 0; }
+.welgroup legend { display: flex; align-items: center; gap: 8px; padding: 0; margin-bottom: 10px; font-weight: var(--w-bold); font-size: var(--t-md); }
+.welhandle { display: flex; align-items: center; position: relative; }
+.welhandle > span { position: absolute; left: 14px; color: var(--text-faint); font-weight: var(--w-semi); }
+.welhandle .welinput { padding-left: 30px; }
+.welchips { display: flex; flex-wrap: wrap; gap: 8px; }
+.welpick {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px;
+  border-radius: var(--r-pill); border: 1px solid var(--border-strong); background: var(--surface); color: var(--text-dim);
+  font: inherit; font-weight: var(--w-semi); font-size: var(--t-sm); cursor: pointer;
+  transition: background-color var(--dur-2) var(--ease), border-color var(--dur-2) var(--ease), color var(--dur-2) var(--ease), transform var(--dur-1) var(--ease);
+}
+.welpick:active { transform: scale(0.96); }
+.welpick--sm { min-height: 34px; padding: 0 12px; }
+.welpick.is-on { background: var(--violet-soft); border-color: var(--violet-lit); color: var(--text); }
+
+/* Done */
+.weldone {
+  position: relative; isolation: isolate;
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 12px;
+  padding: 40px 16px calc(24px + env(safe-area-inset-bottom, 0px));
+}
+.weldone .welearned__burst { top: 12%; width: 340px; height: 260px; }
+.weldone h1 { margin: 12px 0 0; font-family: var(--display); font-size: var(--t-xl); }
+.weldone p { margin: 0 0 12px; color: var(--text-dim); max-width: 34ch; }
+.weldone__card {
+  display: grid; justify-items: center; gap: 4px; width: 100%; max-width: 300px; padding: 22px 16px 16px;
+  border-radius: 24px; background: var(--surface); border: 1px solid var(--border-strong);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+  animation: wel-card-in 600ms var(--ease-out) both;
+}
+.weldone__avatar {
+  width: 72px; height: 72px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 6px;
+  background: var(--grad-hero); color: #fff; font-family: var(--display); font-size: calc(30px * var(--text-scale)); font-weight: var(--w-bold);
+}
+.weldone__name { display: inline-flex; align-items: center; gap: 6px; font-size: var(--t-lg); }
+.weldone__handle { color: var(--text-faint); font-size: var(--t-sm); }
+.weldone__ticks { list-style: none; margin: 10px 0 0; padding: 0; display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+.weldone__ticks li {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 9px; border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text-faint); font-size: var(--t-xs); font-weight: var(--w-semi);
+}
+.weldone__ticks li.is-on { background: var(--ok-soft); color: var(--ok-pale); }
+
+.welbluetick { flex: none; vertical-align: middle; }
+
+/* Aadhaar by Secure QR: where to find it, the camera, the check. */
+.welbtn--outline { background: transparent; color: var(--text); border: 1px solid var(--border-strong); }
+.welbtn--outline:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.welbtn--outline.is-off { opacity: 0.5; cursor: not-allowed; }
+.welqrbtns { display: grid; gap: 8px; }
+.welqrwhere {
+  display: flex; gap: 12px; align-items: flex-start; padding: 12px;
+  border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--border);
+  color: var(--text-dim); font-size: var(--t-sm); line-height: 1.45;
+}
+.welqrwhere strong { color: var(--text); }
+.welqrwhere__code {
+  flex: none; width: 48px; height: 48px; border-radius: 12px; display: grid; place-items: center;
+  background: var(--blue-soft); color: var(--blue-pale);
+}
+.welcam { position: relative; border-radius: var(--r-lg); overflow: hidden; background: #000; aspect-ratio: 4 / 3; }
+.welcam video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.welcam__frame {
+  position: absolute; inset: 14% 22%; border-radius: 14px;
+  box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.45); border: 2px solid var(--blue-pale);
+  animation: wel-scan-pulse 1.6s ease-in-out infinite;
+}
+@keyframes wel-scan-pulse { 50% { border-color: var(--blue); } }
+.welcam__hint { position: absolute; left: 0; right: 0; bottom: 10px; text-align: center; color: #fff; font-size: var(--t-sm); font-weight: var(--w-semi); }
+.welcam__stop { position: absolute; top: 8px; right: 8px; background: rgba(0, 0, 0, 0.55); color: #fff; }
+.welchecking {
+  display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 52px;
+  border-radius: var(--r-pill); background: rgba(37, 211, 102, 0.14); color: #86EFAC; font-weight: var(--w-semi);
+}
+.welchecking__spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: wel-spin 0.8s linear infinite; }
+@keyframes wel-spin { to { transform: rotate(360deg); } }
+.welpaste { color: var(--text-dim); font-size: var(--t-sm); }
+.welpaste summary { cursor: pointer; padding: 4px 0; }
+.welpaste[open] { display: grid; gap: 8px; }
+.welpaste__box { min-height: 0; padding: 10px 14px; font-family: var(--mono); font-size: var(--t-sm); resize: vertical; }
+
+/* WhatsApp: the button in its own green, and the message to send by hand. */
+.welbtn--whatsapp { background: #25D366; color: #052E16; text-decoration: none; }
+.welbtn--whatsapp:hover { background: #3BE07A; }
+.welchecking--blue { background: var(--blue-soft); color: var(--blue-pale); }
+.welscan { display: grid; justify-items: center; gap: 8px; text-align: center; color: var(--text-dim); font-size: var(--t-sm); }
+.welscan img { border-radius: var(--r-md); background: #fff; }
+.welpaste__say { margin: 0; }
+.welpaste__code {
+  padding: 10px 12px; border-radius: var(--r-md); overflow-wrap: anywhere; user-select: all;
+  background: var(--surface); border: 1px solid var(--border); font-family: var(--mono); font-size: var(--t-sm); color: var(--text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .welstep__track::after { transition: none; }
+  .welstep__body, .weldone__card, .welcam__frame { animation: none; }
+}

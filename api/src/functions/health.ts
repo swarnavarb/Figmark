@@ -47,6 +47,7 @@ async function health(request: HttpRequest, _context: InvocationContext) {
       mode: auth.mode,
       demoAccounts: auth.listDemoAccounts(),
       captchaSiteKey: config.captcha?.siteKey ?? null,
+      googleClientId: config.googleClientId,
       sessionSecretSource: config.sessionSecretSource,
       // Accounts created at runtime only survive if something durable is behind
       // the repository; the in-memory store loses them on every restart.

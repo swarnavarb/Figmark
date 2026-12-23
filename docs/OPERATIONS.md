@@ -19,6 +19,7 @@ Set these as Static Web App application settings
 | `STAFF_MFA` | leave unset (on by default in Azure) | Operators and community managers must use two-factor sign-in. |
 | `PUBLIC_ORIGIN` | `https://your-domain` first, then the azurestaticapps.net address | Share cards and preview links use the first one. |
 | `BREVO_API_KEY` / `MAILJET_*` / `RESEND_API_KEY`, `EMAIL_FROM` | from the providers | Verification, password reset and email-change codes. **Without one, nobody can verify an email, so nobody new can buy.** |
+| `GOOGLE_CLIENT_ID` | Google Cloud console, production's own client ([AUTH.md](AUTH.md#google-sign-in)) | "Continue with Google". Without it, sign-in is email and password only. Not a secret. |
 | `WHATSAPP_BUSINESS_NUMBER`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | from Meta | Phone verification, needed to buy. |
 | `WHATSAPP_UPDATES_TEMPLATE`, `WHATSAPP_UPDATES_LANG` (default `en`), `SITE_ORIGIN` if `PUBLIC_ORIGINS` is unset | a Meta-approved template with two body variables: {{1}} the update ("Your item from Shop: Customs cleared"), {{2}} the order link | Shipment updates on WhatsApp when a lot moves. Needs the access token and phone number id above. Off until set; buyers can turn it off in their notification settings. |
 | `AADHAAR_QR_CERT` | UIDAI's offline-verification certificate | Needed to sell. |

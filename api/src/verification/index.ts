@@ -54,7 +54,7 @@ export interface VerificationStatus {
   /** Set while a WhatsApp code is waiting to be messaged in. */
   phoneChallenge: { expiresAt: string; error: string | null } | null;
   emailCodePending: boolean;
-  aadhaar: { name: string; last4: string; at: string } | null;
+  aadhaar: { name: string; dob: string; gender: string; last4: string; at: string } | null;
   /** Which pieces this deployment can actually run. */
   ready: { email: boolean; whatsapp: boolean; aadhaar: boolean };
   /** A manual review the person asked for and no operator has decided yet. */
@@ -77,7 +77,7 @@ export function statusOf(user: User): VerificationStatus {
     phone: user.phone,
     phoneChallenge: phone ? { expiresAt: phone.expiresAt, error: phone.error ?? null } : null,
     emailCodePending: Boolean(user.challenges?.email && Date.parse(user.challenges.email.expiresAt) > Date.now()),
-    aadhaar: aadhaar ? { name: aadhaar.name, last4: aadhaar.last4, at: aadhaar.at } : null,
+    aadhaar: aadhaar ? { name: aadhaar.name, dob: aadhaar.dob, gender: aadhaar.gender, last4: aadhaar.last4, at: aadhaar.at } : null,
     ready: {
       email: config.verification.email !== null || devCodesAllowed(),
       whatsapp: config.verification.whatsapp !== null,
