@@ -1,8 +1,8 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  PRO_FEATURES, bandFor, bandWords, gstSplit, platformFee,
-  type FeeKind, type FeeTerms, type Pricing, type ProFeatureId,
+  PRO_FEATURES, bandFor, bandWords, gstSplit, platformFee, type FeeKind, type FeeTerms, type Pricing,
+  type ProFeatureId,
 } from '@shared/billing';
 import type { PrimeStatus } from '@shared/prime';
 import { api, type ProStatus } from '../api';
@@ -11,6 +11,7 @@ import { formatMoney } from '../format';
 import { InfoTip } from './InfoTip';
 import { Icon, Modal } from './ui';
 import '../styles/Billing.css';
+import { ProBadge } from './ProBadge';
 
 /**
  * Figmark's money, wherever it shows on a screen: the Pro badge beside a
@@ -102,17 +103,6 @@ export function usePrime(ownerId?: string | null): PrimeStatus | null {
     return () => { live = false; };
   }, [owner]);
   return prime;
-}
-
-/* ── The badge ───────────────────────────────────────────────────────────── */
-
-/** PRO beside a store's name: slanted, striped, in motion. */
-export function ProBadge({ size = 'sm', title = 'Pro store' }: { size?: 'sm' | 'md'; title?: string }) {
-  return (
-    <span className={`probadge-sport probadge-sport--${size}`} role="img" title={title} aria-label={title}>
-      <span aria-hidden="true">PRO</span>
-    </span>
-  );
 }
 
 /**

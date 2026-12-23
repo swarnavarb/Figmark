@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react';
  * screen shows; this says why before anyone presses a button and wonders.
  */
 export function OfflineBar() {
-  const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine);
+  const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine !== false);
   const [back, setBack] = useState(false);
   const timer = useRef<number | null>(null);
 

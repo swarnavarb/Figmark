@@ -8,7 +8,7 @@ import {
 } from '@shared/profit';
 import { api } from '../api';
 import { formatMoney, formatRupees } from '../format';
-import { STAGE_TONES } from '../pages/ProfitCalculator';
+import { STAGE_TONES } from './stageTones';
 import { CalcIcon } from './CalcIcon';
 import { InfoTip } from './InfoTip';
 

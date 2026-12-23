@@ -1,4 +1,5 @@
-import { CreditChip, ProBadge } from '../components/Billing';
+import { CreditChip } from '../components/Billing';
+import { ProBadge } from '../components/ProBadge';
 import { PageLoading } from '../components/Feedback';
 import { rememberPageKind } from '../components/PageSkeletons';
 import { useEffect, useRef, useState } from 'react';
@@ -22,7 +23,8 @@ import {
   Bio, FollowCounts, PageActions, RatingSheet, RatingSlab, ReviewsTab, ShelfCard, EndedLootCard, StoreLevelCard,
 } from '../components/ProfileParts';
 import { CollectorProfile } from './CollectorProfile';
-import { ShopsForYou, shortName, tagPath, useShopsForYou } from '../components/ShopCards';
+import { ShopsForYou, shortName, tagPath } from '../components/ShopCards';
+import { useShopsForYou } from '../components/useShopsForYou';
 import { tagKey } from '@shared/shop-tags';
 import type { ShopStatusView } from '../api';
 import { ShopDriveBanner } from '../components/SpreadKit';

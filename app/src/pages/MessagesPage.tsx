@@ -16,7 +16,8 @@ import { DealCard, DealForm, DealPicker, ItemRefCard, useMakeDeal } from '../com
 import { formatMoney } from '../format';
 import { timeAgo } from '../format';
 import { VoicePicker, VoiceScope } from '../components/SocialVoice';
-import { RoomBar, useLongPress } from '../components/SocialChrome';
+import { RoomBar } from '../components/SocialChrome';
+import { useLongPress } from '../components/useLongPress';
 import { useGoBack } from '../components/ScrollManager';
 import { shrink } from '../components/PhotoManager';
 import { Spinner } from '../components/Spinner';

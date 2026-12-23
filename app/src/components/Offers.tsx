@@ -2,52 +2,14 @@ import { shippingModeOf, shippingSummary } from '@shared/shipping-bands';
 import { useState } from 'react';
 import {
   OFFER_KIND_INFO, OFFER_KINDS, MAX_OFFERS_PER_ITEM, MAX_WHOLESALE_TIERS, cleanOffers, nextStepFor, offerLabel,
-  offerSummary, offerTerms, wholesaleHint,
-  type AppliedOffer, type ListingOffer, type OfferKind, type OfferScope, type OfferValue, type WholesaleTier,
-  FREE_SHIPPING_TAKEN, freeShipShort, starterOffer, offersInOrder, givesFreeShipping, shippingOfferClash,
+  offerSummary, offerTerms, type AppliedOffer, type ListingOffer, type OfferKind, type OfferScope, type OfferValue,
+  type WholesaleTier, FREE_SHIPPING_TAKEN, starterOffer, offersInOrder, givesFreeShipping, shippingOfferClash,
   NOT_ON_PRE_ORDER, PRE_ORDER_REFUSES, STACKS_ON_WHOLESALE, preOrderOfferClash,
 } from '@shared/offers';
 import { formatMoney } from '../format';
 import { InfoTip } from './InfoTip';
 import { Modal } from './ui';
 import '../styles/Offers.css';
-
-/**
- * Shipping and offers, as a buyer reads them and a seller writes them.
- *
- * Every word on the buyer's side comes from `shared/offers.ts`, the same place
- * the server prices from, so what an offer says and what it does cannot drift.
- */
-
-/* ── Buyer side ─────────────────────────────────────────────────────────── */
-
-/**
- * "Free shipping" or "+ship" (shipping is extra): the small tag on a card,
- * short enough to share a line with the wholesale tag. When an offer
- * makes paid shipping free, that is said instead: "Free ship with offer",
- * with what it takes ("Free ship on 2+") on hover. Nothing when the shop said nothing.
- */
-export function ShippingChip({ shippingMinor, offers }: { shippingMinor?: number | null; offers?: ListingOffer[] }) {
-  if (shippingMinor === null || shippingMinor === undefined) return null;
-  if (shippingMinor === 0) return <span className="offr-chip offr-chip--free">Free shipping</span>;
-  const way = freeShipShort(offers);
-  return way
-    ? <span className="offr-chip offr-chip--free" title={`${way}. Shipping is extra on one item.`}>Free ship with offer</span>
-    : <span className="offr-chip" title="Shipping is extra">+ship</span>;
-}
-
-/** The small "Wholesale ₹…" highlight on a card, with the best bulk price ("from" it, on hover). */
-export function WholesaleChip({ offers, priceMinor, currency }: {
-  offers?: ListingOffer[]; priceMinor: number; currency: string;
-}) {
-  const hint = wholesaleHint(offers, priceMinor);
-  if (!hint) return null;
-  return (
-    <span className="offr-chip offr-chip--wholesale" title={`From ${formatMoney(hint.priceMinor, currency)} when you buy ${hint.minQty} or more`}>
-      Wholesale {formatMoney(hint.priceMinor, currency)}
-    </span>
-  );
-}
 
 /** Group offers in a short line: what it takes, and where the items have to be. */
 function groupLine(offer: ListingOffer): string | null {

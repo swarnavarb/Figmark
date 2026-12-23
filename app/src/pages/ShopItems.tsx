@@ -18,8 +18,8 @@ import { ApiRequestError, api, type DraftCard } from '../api';
 import { EmptyState, ErrorNotice, Icon, Modal, Thumb, leadPhoto } from '../components/ui';
 import { SkelCards } from '../components/PageSkeletons';
 import { formatMoney, timeAgo } from '../format';
-import { Svg } from '../components/ListingBlocks';
-import { EarnPill, earnOf } from '../components/Affiliate';
+import { Svg } from '../components/BlockIcons';
+import { EarnPill, earnOf } from '../components/EarnPill';
 import { Select } from '../components/Select';
 import { useShopBase, SegTabs, Later } from './ShopParts';
 

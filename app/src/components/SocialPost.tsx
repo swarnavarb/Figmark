@@ -3,9 +3,8 @@ import { askText } from './Ask';
 import { SkelRows } from './PageSkeletons';
 import { ReportButton } from './ReportButton';
 import { useNow } from '../clock';
-import { RaiseDisputeModal, ReportModal } from './DisputeFlows';
 import { useSession } from '../session';
-import { memo, useCallback, useMemo, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { Suspense, lazy, memo, useCallback, useMemo, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ApiRequestError, FOLLOW_EVENT, announceFollow, api, type FollowEventDetail, type PostBoost, type PostCard } from '../api';
 import {
@@ -39,6 +38,9 @@ import { tagKey, tagSlug } from '@shared/shop-tags';
 import { reducedMotion } from '../motion';
 import { FlexShelf } from './FlexShelf';
 import '../styles/SocialPost.css';
+
+const ReportModal = lazy(() => import('./DisputeFlows').then((module) => ({ default: module.ReportModal })));
+const RaiseDisputeModal = lazy(() => import('./DisputeFlows').then((module) => ({ default: module.RaiseDisputeModal })));
 
 /**
  * One post, and everything people do with it.
@@ -710,6 +712,7 @@ function SocialPostCardView({
         </div>
         {!nested && !menuInWhy && moreMenu}
       </header>
+      {objecting && <Suspense fallback={null}>
       {objecting === 'report' && (
         <ReportModal targetType={post.channel === 'forum' ? 'forum_post' : 'post'} targetId={post.id} parentId={post.channelId}
           kind="report" onClose={() => setObjecting(null)} />
@@ -721,6 +724,7 @@ function SocialPostCardView({
             againstId: post.authorId, label: `${post.channel === 'forum' ? 'Forum post' : 'Post'} by ${post.authorName}`,
           }} />
       )}
+      </Suspense>}
 
       {editing && (
         <div className="spost__editor">

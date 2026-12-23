@@ -4,9 +4,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import type { StoreAccess } from '@shared/stores';
 import {
-  BASIS_LABELS, COMMON_CURRENCIES, COST_STAGES, KIND_LABELS, SCENARIOS, STAGE_LABELS, calculateProfit, inrPerUnit, paysVia, stepsFromResult, symbolOf,
-  type CostBasis, type ProfitResult, type SavedCalc, type CostKind, type CostLine, type CostStage, type LineCurrency,
-  type ProfitInput, type ProfitTemplate, type Scenario,
+  BASIS_LABELS, COMMON_CURRENCIES, COST_STAGES, KIND_LABELS, SCENARIOS, STAGE_LABELS, calculateProfit, inrPerUnit,
+  paysVia, stepsFromResult, symbolOf, type CostBasis, type ProfitResult, type SavedCalc, type CostKind,
+  type CostLine, type CostStage, type LineCurrency, type ProfitInput, type ProfitTemplate, type Scenario,
 } from '@shared/profit';
 import { ApiRequestError, api, type SheetItem } from '../api';
 import { formatMoney, formatRupees } from '../format';
@@ -15,8 +15,8 @@ import { SavedCalcList, useFloatingCalc } from '../components/FloatingCalc';
 import { BackBar, scrollToTopOf, useGoBack } from '../components/ScrollManager';
 import { CalcIcon } from '../components/CalcIcon';
 import { PriceRoute } from '../components/CostSheetField';
-
 import { Select } from '../components/Select';
+import { STAGE_TONES } from '../components/stageTones';
 
 /**
  * The profit calculator (Pro).
@@ -31,10 +31,6 @@ import { Select } from '../components/Select';
 const STORAGE_KEY = 'figmark:profit-input';
 
 const BLANK_INPUT: ProfitInput = { itemPrice: 0, quantity: 1, weightKg: 0, sellingPrice: 0 };
-
-export const STAGE_TONES: Record<CostStage, string> = {
-  buying: 'pink', origin: 'aqua', international: 'violet', customs: 'warn', domestic: 'ok', selling: 'coral',
-};
 
 function readInput(): ProfitInput {
   try {

@@ -5,7 +5,8 @@ import { STORE_KIND_LABELS, type StoreKind } from '@shared/service-stores';
 import { ApiRequestError, admin } from './api';
 import type { OpsStoreRow } from '../api';
 import { formatDate, timeAgo } from '../format';
-import { LaneTicket, OfferingCard, PlanCard, PortfolioGrid, StatusPill, StoreCover, StoreMark, accentStyle } from '../components/StoreKit';
+import { LaneTicket, OfferingCard, PlanCard, PortfolioGrid, StatusPill, StoreCover, StoreMark } from '../components/StoreKit';
+import { accentStyle } from '../components/storeAccent';
 import { Timeline } from '../pages/StoreApplyPage';
 import { SkelRows } from '../components/PageSkeletons';
 

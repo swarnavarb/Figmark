@@ -7,7 +7,8 @@ import {
 import { ApiRequestError, api, type OrderServicesView } from '../api';
 import { formatMoney, timeAgo } from '../format';
 import { ErrorNotice, Icon } from './ui';
-import { PlanCard, Picture, StoreMark, accentStyle } from './StoreKit';
+import { PlanCard, Picture, StoreMark } from './StoreKit';
+import { accentStyle } from './storeAccent';
 import { PayWays } from './PayWays';
 
 /**

@@ -1,4 +1,5 @@
-import { CancelFlagBanner, FeeLockBanner, ProBadge, ProGate, ProOwnerProvider, usePrime, useProLocked } from '../components/Billing';
+import { CancelFlagBanner, FeeLockBanner, ProGate, ProOwnerProvider, usePrime, useProLocked } from '../components/Billing';
+import { ProBadge } from '../components/ProBadge';
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom';
 import { INSIGHT_HOME, isInsightCategory } from '../insightHome';

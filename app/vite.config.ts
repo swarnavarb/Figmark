@@ -3,6 +3,7 @@ import { fileURLToPath, URL } from 'node:url';
 import react from '@vitejs/plugin-react';
 import postcss, { type AtRule, type Plugin as PostcssPlugin, type Root, type Rule } from 'postcss';
 import { defineConfig, type Plugin } from 'vite';
+import { HOME_IS_OPEN, firstScreen } from './vite.first-screen';
 
 /** The pages people arrive on from outside, and the file each is written in. */
 const ARRIVALS: [path: string, module: string][] = [
@@ -55,21 +56,44 @@ function pagesFirst(): Plugin {
         const css = js.flatMap((name) => [...(named.get(name)?.viteMetadata?.importedCss ?? [])]);
         return [path, js, css];
       });
-      // The wave under Home's header: the largest thing on it, and only named in its styles.
-      const wave = Object.keys(bundle).find((name) => /buy-waves[^/]*\.svg$/.test(name));
-      if (!wave) this.error('boot/pages.js: no buy-waves.svg');
       const source = `(function () {
   var pages = ${JSON.stringify(pages)};
   var add = function (rel, href, as) {
     var link = document.createElement('link');
-    link.rel = rel; link.href = '/' + href; if (as !== 'image') link.crossOrigin = '';
+    link.rel = rel; link.href = '/' + href; link.crossOrigin = '';
     if (as) link.as = as;
     document.head.appendChild(link);
   };
+  document.documentElement.setAttribute('data-opening', '');
+  // Home's own first screen is in the page (vite.first-screen.ts): shown in the logo's place.
+  if (${HOME_IS_OPEN} && document.querySelector('meta[name="figmark-first"]')) {
+    document.documentElement.setAttribute('data-first', '');
+    try { if (localStorage.getItem('figmark:member') === '1') document.documentElement.setAttribute('data-member', ''); } catch (e) { /* Storage refused: a guest's screen. */ }
+  }
   // The answers the page starts with, asked for now rather than once it runs.
   add('preload', 'api/bootstrap', 'fetch');
   if (location.pathname === '/' && !location.search) add('preload', 'api/feed?sort=newest', 'fetch');
-  if (location.pathname === '/') add('preload', '${wave}', 'image');
+  // An item's own address, spelled as the app spells it (warmListingRead in
+  // src/pageLoaders.ts, viewSourceFor in src/cameFrom.ts): any difference would
+  // be a second request, and count the view twice.
+  var item = /^\\/listing\\/([^/]+)/.exec(location.pathname);
+  if (item) {
+    try {
+      var asked = new URLSearchParams(location.search), sent = new URLSearchParams(), ref = asked.get('ref'), from = 'direct';
+      if (ref) { sent.set('ref', ref); from = 'affiliate'; }
+      else if (asked.get('post')) from = 'channel';
+      else if (asked.get('via')) from = 'share';
+      else if (document.referrer && new URL(document.referrer).host !== location.host) from = 'external';
+      sent.set('from', from);
+      add('preload', 'api/listings/' + encodeURIComponent(decodeURIComponent(item[1])) + '?' + sent, 'fetch');
+    } catch (e) { /* An address the app will refuse too. */ }
+  }
+  if (/^\\/discover\\/?$/.test(location.pathname)) {
+    var plain = true;
+    try { plain = (localStorage.getItem('figmark.discover.interests') || '[]') === '[]'; } catch (e) { /* Storage refused: nothing stored. */ }
+    if (plain) add('preload', 'api/social/discover?stream=1', 'fetch');
+    add('preload', 'api/social/discover?lists=1', 'fetch');
+  }
   pages.some(function (page) {
     if (!new RegExp(page[0]).test(location.pathname)) return false;
     page[1].forEach(function (file) { add('modulepreload', file); });
@@ -214,7 +238,7 @@ const hoverNeedsAPointer: PostcssPlugin = {
 };
 
 export default defineConfig({
-  plugins: [react(), bootFirst(), pagesFirst()],
+  plugins: [react(), bootFirst(), pagesFirst(), firstScreen()],
   css: {
     postcss: { plugins: [motionFollowsChoice, hoverNeedsAPointer] },
   },

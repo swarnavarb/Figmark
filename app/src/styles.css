@@ -2987,7 +2987,7 @@ a.ins__name:hover, a.ins__who:hover { color: var(--accent-text); }
 /* The Buy tab (FeedPage): the page's own gaps between its sections. */
 .psk-feed { display: block; padding-top: 12px; }
 .psk-feed > * + * { margin-top: 14px; }
-.psk-feed__daily { display: flex; align-items: center; gap: var(--s4); min-height: 148px; padding: 14px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--border); }
+.psk-feed__daily { display: flex; align-items: center; gap: var(--s4); min-height: 149px; padding: 14px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--border); }
 .psk-feed__flip { flex: none; transform: rotate(-5deg); }
 .psk-feed__stage { display: block; }
 .psk-feed > .psk-feed__zones { margin-top: 20px; gap: 4px; padding: 8px 4px 6px; }
@@ -6285,7 +6285,10 @@ html:has(.shell--room), html:has(.shell--room) body { overscroll-behavior-y: non
 
 .lp { padding-top: 6px; --lp-ease: cubic-bezier(0.32, 0.72, 0, 1); --lp-bounce: cubic-bezier(0.34, 1.4, 0.64, 1); }
 .lp .rise { animation: lp-rise 600ms var(--lp-ease) both; animation-delay: calc(var(--i, 0) * 80ms); }
-@keyframes lp-rise { from { opacity: 0; transform: translateY(14px); } }
+/* The screen the app opens on stands still: on a slow phone an entrance is a
+   second of nothing where the page already is (boot/pages.js, Preloader.tsx). */
+[data-opening] { --enter: 1; --enter-y: 0px; --enter-scale: 1; }
+@keyframes lp-rise { from { opacity: var(--enter, 0); transform: translateY(var(--enter-y, 14px)); } }
 
 /* One card for everything on these pages: the app's surface with a hairline
    border drawn as a background, so it can carry a gradient. Colour lives in
@@ -8344,7 +8347,7 @@ html.is-installed, html.is-installed body { overscroll-behavior-y: none; }
 .vfy__paste { width: 100%; margin: var(--s2) 0; font-family: var(--mono, monospace); font-size: var(--t-xs); }
 .vfy label.btn.is-disabled { opacity: 0.5; pointer-events: none; }
 
-@keyframes svx-rise { from { opacity: 0; transform: translateY(14px) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes svx-rise { from { opacity: var(--enter, 0); transform: translateY(var(--enter-y, 14px)) scale(var(--enter-scale, 0.985)); } to { opacity: 1; transform: none; } }
 @keyframes svx-sheen { 0%, 100% { background-position: 100% 0; } 50% { background-position: 0% 0; } }
 @keyframes svx-bank { 0%, 100% { transform: rotate(-8deg) translateY(0); } 50% { transform: rotate(-3deg) translateY(-3px); } }
 @keyframes svx-blob {

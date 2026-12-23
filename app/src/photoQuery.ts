@@ -55,6 +55,8 @@ export function usePhotoQuery(id: string): PhotoQuery | null {
       return () => listeners.delete(listener);
     },
     () => current,
+    // None while the build draws the first screen.
+    () => null,
   );
   return id && photo?.id === id ? photo : null;
 }

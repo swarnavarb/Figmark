@@ -1,5 +1,6 @@
 import { HAS_KEYBOARD } from '../keyboard';
-import { CreditChip, ProBadge } from '../components/Billing';
+import { CreditChip } from '../components/Billing';
+import { ProBadge } from '../components/ProBadge';
 import { OffersBlock } from '../components/OffersBlock';
 import { viewSourceFor } from '../cameFrom';
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
@@ -15,13 +16,13 @@ import { ServiceNudge } from '../components/ServiceCards';
 import { haptic } from '../haptics';
 import { BackLink } from '../components/ScrollManager';
 import { useSave } from '../components/useSave';
-import { Canopy, DetailBlocks, Gallery, Svg, Urgency } from '../components/ListingBlocks';
+import { Canopy, DetailBlocks, Gallery, Urgency } from '../components/ListingBlocks';
+import { Svg } from '../components/BlockIcons';
 import { PieceBoard, piecesCount } from '../components/Pieces';
 import { HeartPop, PixelHeart } from '../components/PixelHeart';
 import { ProtectedNote, SellerTick } from '../components/Trust';
 import { ListingPosts } from '../components/ListingPosts';
 import { ListingDna } from '../components/DnaKit';
-import { DnaCheckFlow } from '../components/DnaCheck';
 import { cameFromListing } from '../dnaCameFrom';
 import { Glyph, RarityRibbon } from '../components/Quest';
 import { BumpHelp, InfoTip, useBump } from '../components/QuestKit';
@@ -39,6 +40,7 @@ import { FULL_RULE_LABELS, SHORT_RULE_LABELS, allowsMultiple, isTakingBookings, 
 import { PRE_BUTTON, PRE_CHIP, PreStatusLine, PriceMath, preModeOf, type PreMode } from '../components/PreOrderBits';
 import { ifItFills, priceLine } from '../preorderPrice';
 import { useSession } from '../session';
+import { useBelowLater } from '../belowLater';
 import { shopStatusMessage } from '@shared/shop-status';
 import { advanceDueMinor, hasAdvance, isExpired, isMultiple } from '@shared/payments';
 import { StockChip } from '../components/MoneyParts';
@@ -50,13 +52,15 @@ import { themeOf } from '../components/momentCard';
 import { ShopDriveBanner, SpreadNudge, SpreadStudio } from '../components/SpreadKit';
 import { PayCard } from '../components/PayClock';
 import { WaitlistDecide } from '../components/WaitlistDecide';
-import { ItemCostDialog } from '../components/ItemCostDialog';
 import { CalcIcon } from '../components/CalcIcon';
 import { openFloatingCalc, useFloatingCalc } from '../components/FloatingCalcFab';
 import { sheetTotal } from '@shared/profit';
 import '../styles/ListingPage.css';
 
 /** The shop's own editor: only fetched when the shop opens it. */
+/* The seller's own tools: nobody else's phone fetches them. */
+const DnaCheckFlow = lazy(() => import('../components/DnaCheck').then((module) => ({ default: module.DnaCheckFlow })));
+const ItemCostDialog = lazy(() => import('../components/ItemCostDialog').then((module) => ({ default: module.ItemCostDialog })));
 const EditListingDialog = lazy(() => import('../components/Buy').then((module) => ({ default: module.EditListingDialog })));
 
 /** What each verification tier means, in a line. */
@@ -87,6 +91,7 @@ function MissingItem({ id }: { id: string }) {
 
 export function ListingPage() {
   const { id = '' } = useParams();
+  const below = useBelowLater();
   const { user, gate } = useSession();
   const navigate = useNavigate();
   const bumpItem = useBump();
@@ -815,8 +820,8 @@ export function ListingPage() {
                   : 'Buyers can find it now. Share it yourself - or Spread the word, and pay your buyers store credit for every new buyer they bring.'}
                 primary={listing.privateFor ? undefined : { label: 'Share it', onClick: () => shareSheet.open(shareSpec) }}
                 secondary={listing.privateFor ? undefined : { label: '📣 Spread the word', onClick: () => setSpreading(true) }}
-                extra={listing.privateFor ? undefined : <DnaCheckFlow listingId={listing.id} title={listing.title} compact
-                  onEdit={() => { setLive(null); setEditing(true); }} />}
+                extra={listing.privateFor ? undefined : <Suspense fallback={null}><DnaCheckFlow listingId={listing.id} title={listing.title} compact
+                  onEdit={() => { setLive(null); setEditing(true); }} /></Suspense>}
                 onClose={() => setLive(null)} />
             )}
             {spreading && (
@@ -827,14 +832,14 @@ export function ListingPage() {
             )}
             <DetailBlocks listing={listing} />
             {/* Its Product DNA: every shop with this product, its prices, demand and owners' reviews. */}
-            {!listing.privateFor && <ListingDna listingId={listing.id} onFound={(dna) => {
+            {below && !listing.privateFor && <ListingDna listingId={listing.id} onFound={(dna) => {
               setDnaId(dna?.id ?? null);
               setDnaReviews(dna ? { average: dna.rating, count: dna.ratings } : null);
             }} />}
             {/* The shop's own check, once the "It's live!" moment is gone - or opened from a notification. */}
             {data.isOwn && !listing.privateFor && !live && (
-              <div ref={checkRef}><DnaCheckFlow listingId={listing.id} title={listing.title}
-                onEdit={() => setEditing(true)} /></div>
+              <div ref={checkRef}><Suspense fallback={null}><DnaCheckFlow listingId={listing.id} title={listing.title}
+                onEdit={() => setEditing(true)} /></Suspense></div>
             )}
             {/* A loose figure is where a restorer or a painter earns their keep: the studios that do it. */}
             {listing.condition === 'LOOSE' && !listing.privateFor && (
@@ -859,9 +864,9 @@ export function ListingPage() {
             </div>
           </div>
 
-          <ListingPosts listingId={listing.id} preOrder={Boolean(listing.preOrder)} sellerId={listing.sellerId} posts={comments}
+          {below && <ListingPosts listingId={listing.id} preOrder={Boolean(listing.preOrder)} sellerId={listing.sellerId} posts={comments}
             barred={barred.has('comment')} shopName={seller?.storefrontName} dnaId={listing.privateFor ? null : dnaId}
-            onChange={(posts) => setData((prev) => (prev ? { ...prev, comments: posts } : prev))} />
+            onChange={(posts) => setData((prev) => (prev ? { ...prev, comments: posts } : prev))} />}
         </div>
 
         {/* ── Purchase rail ── */}
@@ -975,7 +980,7 @@ export function ListingPage() {
           )}
         </aside>
       </div>
-      <SimilarItems listingId={listing.id} />
+      {below && <SimilarItems listingId={listing.id} />}
       {/* The price and Buy, kept in reach once the buy box has scrolled away.
           Sold piece by piece, Pick & buy floats from the start, until the photo
           to pick from is open: its own bar takes over from there. */}
@@ -1014,13 +1019,13 @@ export function ListingPage() {
           }} /></Suspense>
       )}
       {costing && data.isOwn && (
-        <ItemCostDialog listingId={listing.id} title={listing.title} priceMinor={listing.priceMinor} sheet={listing.costSheet}
+        <Suspense fallback={null}><ItemCostDialog listingId={listing.id} title={listing.title} priceMinor={listing.priceMinor} sheet={listing.costSheet}
           shop={listing.sellerId} onClose={() => setCosting(false)}
           onSaved={(sheet) => {
             setCosting(false);
             setData((prev) => (prev ? { ...prev, listing: { ...prev.listing, costSheet: sheet } } : prev));
             toast(sheet ? 'Costs saved. Every order of this item counts them.' : 'Costs removed.', 'ok');
-          }} />
+          }} /></Suspense>
       )}
     </main>
   );

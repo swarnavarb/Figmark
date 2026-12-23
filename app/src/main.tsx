@@ -22,7 +22,7 @@ import { listenForErrors } from './errors';
 import { listenForPresses } from './pressFeedback';
 import { pauseOffscreenAnimations } from './pauseOffscreen';
 import { primeStartupReads } from './api';
-import { loaders, warmPage, warmTabsWhenIdle } from './pageLoaders';
+import { loaders, screenCode, warmPage, warmTabsWhenIdle } from './pageLoaders';
 import './styles.css';
 import { watchMotion } from './motion';
 
@@ -32,7 +32,7 @@ applyDeferredStyles();
 primeStartupReads();
 loadRouteWords();
 // This address's screen, fetched alongside the session rather than after it.
-warmPage(location.pathname, location.search);
+const opening = warmPage(location.pathname, location.search);
 // An order link starts the order's code and both its reads the moment a finger
 // (or the mouse) lands on it - a beat before the tap completes - so the order
 // screen draws with its answers instead of a skeleton. Every order link in the
@@ -51,7 +51,10 @@ document.addEventListener('pointerdown', (event) => {
  * AppShell shows the loading mark in the page area while one arrives.
  */
 function page<M, K extends keyof M>(load: () => Promise<M>, name: K) {
-  return lazy(() => load().then((module) => ({ default: module[name] as ComponentType })));
+  return lazy(() => {
+    const code = screenCode(load);
+    return { then: (done, failed) => code.then((module) => done?.({ default: module[name] as ComponentType }), failed) } as Promise<{ default: ComponentType }>;
+  });
 }
 
 const FeedPage = page(loaders.feed, 'FeedPage');
@@ -263,7 +266,11 @@ if (!container) throw new Error('Root element #root is missing from index.html.'
 // By then the header says whether anybody is signed in.
 liftBootScreen(() => warmTabsWhenIdle(!document.querySelector('.navlogin')));
 
-createRoot(container).render(
+/** How long the first drawing waits for the opening screen's code, behind the loading screen. */
+const OPENING_WAIT_MS = 700;
+
+const root = createRoot(container);
+const draw = () => root.render(
   <StrictMode>
     <BrowserRouter>
       <SessionProvider>
@@ -283,3 +290,8 @@ createRoot(container).render(
     </BrowserRouter>
   </StrictMode>,
 );
+
+// Drawn once, whole, rather than the frame of the app with a skeleton in it and
+// the screen half a second later. The loading screen is up meanwhile; code that
+// takes longer than this gets the skeleton after all.
+void Promise.race([opening, new Promise((resolve) => { window.setTimeout(resolve, OPENING_WAIT_MS); })]).then(draw);
