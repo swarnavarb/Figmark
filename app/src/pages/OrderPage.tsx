@@ -1886,6 +1886,13 @@ function BuyPanel({ order, preOrder = null, busy, onDealMoved, onPaid }: {
         busy={busy === 'claim'}
         onPaid={(body) => onPaid({ ...body, plan })}
         onBack={() => { setLeftDirect(true); setRoute(null); }}
+        onRefresh={() => {
+          // Back to the ways to buy, on the checkout as it is now.
+          setLeftDirect(true);
+          setHeld(null);
+          setRoute(null);
+          recheckHold();
+        }}
       />
     );
   }
@@ -2029,7 +2036,7 @@ function BuyPanel({ order, preOrder = null, busy, onDealMoved, onPaid }: {
  * make the buyer's proof part of the order, because the screenshot is the whole
  * of their case if the seller later says nothing arrived.
  */
-function DirectPay({ orderId, quote, payment, until, busy, onPaid, onBack }: {
+function DirectPay({ orderId, quote, payment, until, busy, onPaid, onBack, onRefresh }: {
   /** Quoted in the payment note, so the seller can match the money to the order. */
   orderId: string;
   quote: Checkout;
@@ -2039,6 +2046,8 @@ function DirectPay({ orderId, quote, payment, until, busy, onPaid, onBack }: {
   busy: boolean;
   onPaid: (body: { reference: string; screenshot: string | null }) => void | Promise<void>;
   onBack: () => void;
+  /** Time ran out: read the checkout again, to buy it again. */
+  onRefresh: () => void;
 }) {
   const [reference, setReference] = useState('');
   const [screenshot, setScreenshot] = useState<string | null>(null);
@@ -2082,10 +2091,19 @@ function DirectPay({ orderId, quote, payment, until, busy, onPaid, onBack }: {
         <div className="notice notice--warn stack">
           <span>
             <b>Your {HOLD_MINUTES} minutes are up</b> and it is back on sale. If you have already sent the money,
-            tell the seller below straight away. If not, do not send it now.
+            tell the seller below straight away.
+          </span>
+          <span className="row" style={{ flexWrap: 'nowrap' }}>
+            <span>If not, refresh and buy again.</span>
+            <button type="button" className="iconbtn" aria-label="Refresh and buy again" title="Refresh and buy again" onClick={onRefresh}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7" />
+              </svg>
+            </button>
           </span>
           <span>
-            This counts as an item left unpaid, and you get a warning for it. Buying the same item removes the warning.
+            This counts as an item left unpaid, and you get a warning for it. Buying the same item, or telling the seller
+            below that you have sent the payment, removes the warning.
           </span>
         </div>
       ))}
