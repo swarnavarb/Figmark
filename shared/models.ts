@@ -301,7 +301,14 @@ export interface User extends BaseDocument {
   /** Warning signs standing at the last check: see behaviour.ts. */
   behaviour?: BehaviourWatch | null;
   /** Items set aside for them to pay the seller directly that ran out unpaid, newest last. Counted for warning signs. */
-  unpaidHolds?: { orderId: string; at: string }[];
+  unpaidHolds?: {
+    orderId: string;
+    at: string;
+    /** The item, so buying it later - even through a new checkout or a deal sent again - can be matched to this. */
+    listingId?: string;
+    /** When they bought it after all: from then on this counts for nothing. */
+    boughtAt?: string | null;
+  }[];
   /**
    * The shop's profit-calculator cost sheets (Pro). Stored beside the account
    * in its `profit` part (see api/src/data/user-parts.ts): a shop has a handful
