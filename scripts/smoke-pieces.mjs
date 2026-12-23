@@ -20,7 +20,7 @@ const { verifiedSignup } = await import('./verified-signup.mjs');
 const signup = verifiedSignup(rawSignup);
 const { createListingRoute: createListing, createOrderRoute: openCheckout, listingDetailRoute: listingDetail } = await import(new URL('catalog-routes.js', fns));
 const { holdStock, placeOrder } = await import(new URL('placement.js', fns));
-const { discardCheckoutRoute: discardCheckout } = await import(new URL('order-routes.js', fns));
+const { claimPaymentRoute: claimPayment, discardCheckoutRoute: discardCheckout } = await import(new URL('order-routes.js', fns));
 const { restockAlertRoute: restockAlert, sweepLapsedHolds, tellRestocked } = await import(new URL('stock-alert-routes.js', fns));
 const { costsRoute, saveOrderCostsBatchRoute } = await import(new URL('pro-routes.js', fns));
 const { orderFeeLine } = await import(new URL('api/src/billing.js', dist));
@@ -279,6 +279,20 @@ await check('setting an item aside again after the time ran out still counts as 
   const bought = await shelf.open(third, { pieceIds: [pieces[0].id] });
   assert.equal(await placeOrder(repository, bought, 'paid', third.id, { tellSeller: false }), null);
   assert.equal((await repository.getUserById(third.id)).behaviour.counts.unpaid_orders, 0);
+});
+
+await check('saying the payment was sent, after the time ran out, removes the warning', async () => {
+  const shelf = await heldShelf('Claim shelf');
+  const order = await shelf.hold(fourth, { pieceIds: [pieces[2].id] });
+  const count = async () => (await repository.getUserById(fourth.id)).behaviour?.counts?.unpaid_orders ?? 0;
+  await shelf.lapse(order);
+  await sweepLapsedHolds(repository);
+  assert.equal(await count(), 1);
+  const screenshot = `data:image/png;base64,${Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000100ffff03000006000557bfabd40000000049454e44ae426082', 'hex').toString('base64')}`;
+  const claimed = await claimPayment(req({ headers: fourth.headers, params: { id: order.id }, body: { reference: 'UTR-LATE', screenshot } }), ctx);
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.jsonBody));
+  assert.equal(await count(), 0);
+  assert.ok((await repository.listNotifications(fourth.id, 200)).some((n) => n.title.startsWith('Warning cleared: orders left unpaid')));
 });
 
 await check('two buyers at the same last piece: one gets it', async () => {
