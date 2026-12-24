@@ -88,7 +88,6 @@ function AuthCard({ initialMode = 'signin' }: { initialMode?: Mode }) {
   /** Empty means "use the suggestion", which is what the placeholder shows. */
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('');
   /** Whether the username field is unfolded; most people keep the one made from their name. */
   const [pickHandle, setPickHandle] = useState(false);
   /** Showing the password reset form in place of sign-in. */
@@ -160,8 +159,8 @@ function AuthCard({ initialMode = 'signin' }: { initialMode?: Mode }) {
     setError(null);
     try {
       if (mode === 'signin') await signIn(identifier, password, askOtp ? otp : undefined);
-      else if (username.trim()) await signUp({ displayName, username: username.trim(), email, phone, password, acceptTerms: agreed, captchaToken: captchaToken ?? undefined });
-      else await signUp({ displayName, username: suggested || undefined, usernameSuggested: true, email, phone, password, acceptTerms: agreed, captchaToken: captchaToken ?? undefined });
+      else if (username.trim()) await signUp({ displayName, username: username.trim(), email, password, acceptTerms: agreed, captchaToken: captchaToken ?? undefined });
+      else await signUp({ displayName, username: suggested || undefined, usernameSuggested: true, email, password, acceptTerms: agreed, captchaToken: captchaToken ?? undefined });
       haptic('success');
       const first = displayName.trim().split(/\s+/)[0];
       toast(mode === 'signin' ? 'Welcome back 👋' : `Welcome to Figmark${first ? `, ${first}` : ''}! 🎉`);
@@ -214,12 +213,6 @@ function AuthCard({ initialMode = 'signin' }: { initialMode?: Mode }) {
                   <span>Your name</span>
                   <input value={displayName} onChange={(e) => setDisplayName(e.target.value)}
                     autoComplete="name" placeholder="Arjun Mehta" required />
-                </label>
-                <label className="field">
-                  <span>Mobile (WhatsApp)</span>
-                  <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)}
-                    autoComplete="tel" inputMode="tel" placeholder="+91 98765 43210" required />
-                  <span className="field__hint">Use the number you have on WhatsApp.</span>
                 </label>
                 <label className="field">
                   <span>Email</span>

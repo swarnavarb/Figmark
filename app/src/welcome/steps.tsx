@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import type { Gender } from '@shared/models';
 import { ApiRequestError, api, type VerificationStatus } from '../api';
 import { Icon } from '../components/ui';
 import { haptic } from '../haptics';
@@ -141,6 +142,9 @@ export function WhatsAppStep({ status, onChange, onLater }: StepProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ready = status.ready.whatsapp;
+  const [putOff, setPutOff] = useState(false);
+  // Later still needs a number to go on with; one already saved is enough.
+  const later = onLater && (() => (status.phone ? onLater() : setPutOff(true)));
 
   const start = useCallback(async () => {
     setBusy(true);
@@ -225,6 +229,7 @@ export function WhatsAppStep({ status, onChange, onLater }: StepProps) {
 
   const stale = started !== null && expired(started);
   const problem = status.phoneChallenge?.error;
+  if (putOff && onLater) return <NumberForLater onChange={onChange} onSaved={onLater} onBack={ready ? () => setPutOff(false) : undefined} />;
   return (
     <>
       <div className="welhead">
@@ -234,7 +239,7 @@ export function WhatsAppStep({ status, onChange, onLater }: StepProps) {
           ? 'You need this to buy. Scan the code, then press send in WhatsApp. No code to type.'
           : 'You need this to buy. Tap the button, then press send in WhatsApp. No code to type.'}</p>
       </div>
-      {!ready ? <NotReady what="WhatsApp verification" onLater={onLater} /> : (
+      {!ready ? <NotReady what="WhatsApp verification" onLater={later} /> : (
         <div className="welform">
           <div className="welnote"><Icon name="phone" size={16} />
             <span>Planning to sell? Send it from the <strong>mobile linked to your Aadhaar</strong>. The two must match.</span></div>
@@ -268,9 +273,52 @@ export function WhatsAppStep({ status, onChange, onLater }: StepProps) {
               <code className="welpaste__code">{started.message}</code>
             </details>
           )}
-          {onLater && <button type="button" className="welbtn welbtn--quiet" onClick={onLater}>Do this later</button>}
+          {later && <button type="button" className="welbtn welbtn--quiet" onClick={later}>Do this later</button>}
         </div>
       )}
+    </>
+  );
+}
+
+/** Putting WhatsApp off: the number is typed instead, and stays unverified until the message is sent. */
+function NumberForLater({ onChange, onSaved, onBack }: { onChange: StepProps['onChange']; onSaved: () => void; onBack?: () => void }) {
+  const [phone, setPhone] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (!/^[6-9]\d{9}$/.test(phone)) return setError('Enter your 10-digit mobile number.');
+    setBusy(true);
+    setError(null);
+    try {
+      onChange((await api.changePhone(phone)).status);
+      onSaved();
+    } catch (err) {
+      setError(words(err, 'Could not save your number. Check your connection and try again.'));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <div className="welhead">
+        <span className="welhead__icon wel--whatsapp"><Icon name="phone" size={28} /></span>
+        <h1>Add your number for now</h1>
+        <p>You can verify it on WhatsApp later. You will need to before you buy.</p>
+      </div>
+      <form className="welform" onSubmit={(event) => void save(event)} noValidate>
+        <Field label="Mobile number" hint="10 digits">
+          <div className="welphone">
+            <span className="welphone__cc">🇮🇳 +91</span>
+            <input className="welinput welphone__input" type="tel" inputMode="numeric" autoComplete="tel-national" value={phone} placeholder="98765 43210"
+              onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').replace(/^(?:91|0)(?=\d{10})/, '').slice(0, 10))} />
+          </div>
+        </Field>
+        {error && <p className="welerror" role="alert">{error}</p>}
+        <button type="submit" className="welbtn welbtn--primary welbtn--wide" disabled={busy || phone.length !== 10}>{busy ? 'Saving…' : 'Save and continue'}</button>
+        {onBack && <button type="button" className="welbtn welbtn--quiet" onClick={onBack}>Verify on WhatsApp now</button>}
+      </form>
     </>
   );
 }
@@ -396,7 +444,7 @@ export function AadhaarStep({ status, onChange, onLater }: StepProps) {
           <label className="welcheck">
             <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
             <span>I agree to Figmark reading my Aadhaar Secure QR to verify who I am. Figmark keeps only my name, date of birth,
-              gender and the last 4 digits of my Aadhaar - never the full number, my address or my photo.</span>
+              gender and the last 4 digits of my Aadhaar, and fills in my profile from them - never the full number, my address or my photo.</span>
           </label>
 
           {scanning ? (
@@ -457,5 +505,75 @@ export function AadhaarCard({ aadhaar }: { aadhaar: NonNullable<VerificationStat
       </dl>
       <p className="welfine">Only you see this. We never keep the full number, your address or your photo.</p>
     </div>
+  );
+}
+
+/* ── Date of birth and gender ──────────────────────────────────────────── */
+
+export interface Details { dob: string; gender: Gender | null }
+
+const FROM_AADHAAR: Record<string, Gender> = { M: 'male', F: 'female', T: 'transgender' };
+const GENDER_CHOICES: [Gender, string][] = [['female', 'Female'], ['male', 'Male'], ['transgender', 'Transgender'], ['other', 'Other']];
+
+/** What to start the details with: their own if saved, else what the Aadhaar says. */
+export function firstDetails({ details, aadhaar }: VerificationStatus): Details {
+  const day = /^(\d{2})[-/](\d{2})[-/](\d{4})$/.exec(aadhaar?.dob.trim() ?? '');
+  return {
+    dob: details.dob ?? (day ? `${day[3]}-${day[2]}-${day[1]}` : ''),
+    gender: details.gender ?? FROM_AADHAAR[aadhaar?.gender.trim().toUpperCase() ?? ''] ?? null,
+  };
+}
+
+export function DetailsFields({ value, onChange, fromAadhaar }: { value: Details; onChange: (next: Details) => void; fromAadhaar: boolean }) {
+  return (
+    <>
+      <Field label="Date of birth" hint="Optional">
+        <input className="welinput" type="date" autoComplete="bday" min="1900-01-01" max={new Date().toISOString().slice(0, 10)} value={value.dob}
+          onChange={(e) => onChange({ ...value, dob: e.target.value })} />
+      </Field>
+      <fieldset className="welgroup">
+        <legend>Gender <span className="welfaint">Optional</span></legend>
+        <div className="welchips">
+          {GENDER_CHOICES.map(([id, label]) => (
+            <button key={id} type="button" className={`welpick welpick--sm${value.gender === id ? ' is-on' : ''}`} aria-pressed={value.gender === id}
+              onClick={() => onChange({ ...value, gender: value.gender === id ? null : id })}>{label}</button>
+          ))}
+        </div>
+      </fieldset>
+      {fromAadhaar && <p className="welfine">Filled in from your Aadhaar. You can change these; the Aadhaar details above stay on record as your verification.</p>}
+    </>
+  );
+}
+
+/** The same two, on their own, for whoever verifies after the welcome steps. */
+export function DetailsForm({ status, onChange }: StepProps) {
+  const [value, setValue] = useState(() => firstDetails(status));
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      await api.saveAbout(value);
+      onChange(await api.verifyStatus());
+      setNote('Saved.');
+    } catch (err) {
+      setError(words(err, 'Could not save that. Check your connection and try again.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="welform" onSubmit={(event) => void save(event)} noValidate>
+      <DetailsFields value={value} onChange={(next) => { setValue(next); setNote(null); }} fromAadhaar={status.aadhaar !== null} />
+      {error && <p className="welerror" role="alert">{error}</p>}
+      {note && <p className="welfine" role="status">{note}</p>}
+      <button type="submit" className="welbtn welbtn--outline welbtn--wide" disabled={busy}>{busy ? 'Saving…' : 'Save details'}</button>
+    </form>
   );
 }

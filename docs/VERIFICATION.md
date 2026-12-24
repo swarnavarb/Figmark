@@ -7,7 +7,7 @@ three checks below, or an operator's grant.
 | Check | How it is proved | Cost |
 |---|---|---|
 | Email | A 6-digit code is emailed at sign-up and typed back. | Free (Brevo: 300 emails/day) |
-| WhatsApp number | The person taps **Verify on WhatsApp**; WhatsApp opens with a message holding a one-time code; they send it to Figmark's WhatsApp number. WhatsApp tells us which number sent it, and that number becomes the account's verified number, replacing one typed at sign-up, unless another account has it. | Free (messages people send you cost nothing, and Figmark sends no reply) |
+| WhatsApp number | The person taps **Verify on WhatsApp**; WhatsApp opens with a message holding a one-time code; they send it to Figmark's WhatsApp number. WhatsApp tells us which number sent it, and that number becomes the account's verified number, unless another account has verified it (one only typed on another account moves). The sign-up form asks for no number; someone who puts this step off types their 10-digit number, which stays unverified. | Free (messages people send you cost nothing, and Figmark sends no reply) |
 | Aadhaar | The person scans their Aadhaar **Secure QR** (letter, e-Aadhaar PDF or mAadhaar). The API checks UIDAI's RSA signature offline, then matches the Aadhaar-linked mobile to the WhatsApp-verified number: QRs from 2022 on (V2, V3, V5) carry only its last 4 digits, which must be the same; older QRs carry a hash of the whole number, which the API recomputes the way UIDAI does. The proof records which (`mobileMatch`: `last4` or `hash`). | Free (offline, no licence) |
 
 **The WhatsApp number and the Aadhaar-linked mobile must be the same number.**
@@ -19,7 +19,8 @@ before it is verified (Verification → Change); changing it resets the phone an
 Aadhaar checks.
 
 Kept from the Aadhaar: name, date of birth, gender, last 4 digits, the matched
-number and the date. Never the full number, address or photo. Consent is a
+number and the date. The profile's date of birth and gender start from it and can be edited (`about.dob`,
+`about.gender`); the Aadhaar proof is not changed by that, and the consent box, the form and the privacy policy say so. Never the full number, address or photo. Consent is a
 required checkbox.
 
 Code: `shared/verification.ts` (the rules), `api/src/verification/` (email,

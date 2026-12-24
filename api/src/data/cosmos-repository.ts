@@ -805,6 +805,13 @@ export class CosmosRepository implements Repository {
     return this.moveIdentifier(user, user.phone, phone, () => { user.phone = phone; });
   }
 
+  async dropPhone(user: User): Promise<void> {
+    const previous = user.phone ? normaliseIdentifier(user.phone) : null;
+    user.phone = null;
+    await this.updateUser(user);
+    if (previous) await this.container('identifiers').item(previous, previous).delete().catch(() => {});
+  }
+
   async changeEmail(user: User, email: string): Promise<boolean> {
     return this.moveIdentifier(user, user.email, email, () => { user.email = email; });
   }

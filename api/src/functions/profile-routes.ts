@@ -2,7 +2,7 @@ import { tipReviewer } from '../habits.js';
 import { randomUUID } from 'node:crypto';
 import { reviewTextProblem, cleanReviewText } from '../../../shared/review-text.js';
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
-import { REVIEW_PHOTO_MAX, type Order, type Review, type StoreReview, type User } from '../../../shared/models.js';
+import { GENDERS, REVIEW_PHOTO_MAX, type Order, type Review, type StoreReview, type User } from '../../../shared/models.js';
 import { reviewRevealed, scoreFrom } from '../../../shared/orders.js';
 import { personRef } from '../../../shared/parties.js';
 import { actorName, gistOf, stars, toWhom, whose } from '../../../shared/notifications.js';
@@ -407,10 +407,18 @@ async function saveProfile(request: HttpRequest, _context: InvocationContext) {
 
 const HERE_TO = ['buy', 'sell', 'ship', 'create'] as const;
 
+/** YYYY-MM-DD, a day that exists, not in the future and not before 1900. */
+function isBirthDate(raw: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return false;
+  const day = new Date(`${raw}T00:00:00Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(raw) && raw >= '1900-01-01' && day.getTime() <= Date.now();
+}
+
 /**
  * POST /api/me/about - the last welcome step: what they came for, what they
- * like, and their PIN code. All optional; interests shape Discover, and the
- * PIN fills in most of their first delivery address.
+ * like, their PIN code, date of birth and gender. All optional, and one left
+ * out keeps what was saved; interests shape Discover, and the PIN fills in
+ * most of their first delivery address.
  */
 async function saveAbout(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
@@ -419,7 +427,7 @@ async function saveAbout(request: HttpRequest, _context: InvocationContext) {
   const record = await repository.getUserById(user.id);
   if (!record) return error(404, 'not_found', 'This account no longer exists.');
 
-  let body: { hereTo?: unknown; interests?: unknown; pincode?: unknown };
+  let body: { hereTo?: unknown; interests?: unknown; pincode?: unknown; dob?: unknown; gender?: unknown };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -428,12 +436,18 @@ async function saveAbout(request: HttpRequest, _context: InvocationContext) {
   const words = (value: unknown) => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []);
   const pincode = typeof body.pincode === 'string' ? body.pincode.trim() : '';
   if (pincode && !/^[1-9]\d{5}$/.test(pincode)) return error(400, 'invalid_pincode', 'A PIN code is 6 digits.');
+  const dob = typeof body.dob === 'string' ? body.dob.trim() : '';
+  if (dob && !isBirthDate(dob)) return error(400, 'invalid_dob', 'Enter a real date of birth.');
+  const gender = GENDERS.find((entry) => entry === body.gender) ?? null;
 
+  const was = record.about;
   const now = new Date().toISOString();
   record.about = {
-    hereTo: HERE_TO.filter((role) => words(body.hereTo).includes(role)),
-    interests: [...new Set(words(body.interests).map((item) => item.trim().slice(0, 40)).filter(Boolean))].slice(0, 12),
-    pincode: pincode || null,
+    hereTo: body.hereTo === undefined && was ? was.hereTo : HERE_TO.filter((role) => words(body.hereTo).includes(role)),
+    interests: body.interests === undefined && was ? was.interests : [...new Set(words(body.interests).map((item) => item.trim().slice(0, 40)).filter(Boolean))].slice(0, 12),
+    pincode: body.pincode === undefined ? was?.pincode ?? null : pincode || null,
+    dob: body.dob === undefined ? was?.dob ?? null : dob || null,
+    gender: body.gender === undefined ? was?.gender ?? null : gender,
     at: now,
   };
   record.updatedAt = now;

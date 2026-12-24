@@ -154,8 +154,15 @@ await check('the welcome questions are kept, and tidied', async () => {
   assert.equal(saved.status, 200);
   const { at, ...about } = saved.jsonBody.about;
   assert.ok(at);
-  assert.deepEqual(about, { hereTo: ['sell'], interests: ['Sneakers'], pincode: '411001' });
+  assert.deepEqual(about, { hereTo: ['sell'], interests: ['Sneakers'], pincode: '411001', dob: null, gender: null });
   assert.equal((await call(saveAboutRoute, { pincode: '12' }, made.token)).status, 400);
+  const born = await call(saveAboutRoute, { dob: '1994-02-28', gender: 'female' }, made.token);
+  assert.equal(born.jsonBody.about.dob, '1994-02-28');
+  assert.equal(born.jsonBody.about.gender, 'female');
+  assert.equal(born.jsonBody.about.pincode, '411001', 'what was left out is kept');
+  for (const dob of ['1994-02-30', '2999-01-01', '28-02-1994']) {
+    assert.equal((await call(saveAboutRoute, { dob }, made.token)).status, 400);
+  }
 });
 await check('no password opens it, and one can be set with an emailed code', async () => {
   for (const password of ['', 'anything at all 9']) {

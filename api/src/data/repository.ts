@@ -583,6 +583,8 @@ export interface Repository {
    * (false) with nothing changed; the old one is released after.
    */
   changePhone(user: User, phone: string): Promise<boolean>;
+  /** Takes the number off an account and lets it go, for whoever proved it is theirs. */
+  dropPhone(user: User): Promise<void>;
   /** The same for the account's email, the other sign-in identifier. */
   changeEmail(user: User, email: string): Promise<boolean>;
   /** The same for the Google account it signs in with, by Google's permanent id. */
