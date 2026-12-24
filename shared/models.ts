@@ -2562,6 +2562,8 @@ export interface OrderReversal {
   buyerRespondedAt: string | null;
   /** Set once the buyer raises a dispute over a reversal they say never arrived. */
   disputeRaisedAt: string | null;
+  /** A settlement agreed the money goes again, so this return no longer stands: the dispute that agreed it. */
+  redoneFor?: string | null;
 }
 
 /**
@@ -2968,6 +2970,12 @@ export interface DisputeOffer {
   note: string;
   /** The terms in words, for a settlement that moves no money. */
   terms?: string;
+  /** What is proposed. Absent on offers from before there was a choice. */
+  kind?: SettlementKind;
+  /** How much, for a refund or store credit, whoever holds the money. */
+  amountMinor?: number;
+  /** The buyer sends the item back as part of it. */
+  returnItem?: boolean;
   /**
    * A proposal from the community manager needs both parties: who has taken it
    * so far. A party's own offer needs only the other party, so this stays empty.
@@ -2975,6 +2983,17 @@ export interface DisputeOffer {
   acceptedBy?: string[];
   createdAt: string;
 }
+
+/**
+ * What a settlement does.
+ *
+ * - `refund` - money back the way it was paid: out of the payment Figmark
+ *   holds, or sent by the shop when it was paid directly.
+ * - `store_credit` - credit at the shop, in the buyer's wallet on acceptance.
+ * - `replacement` - the shop sends a replacement or the missing part.
+ * - `other` - no money back; whatever the terms say.
+ */
+export type SettlementKind = 'refund' | 'store_credit' | 'replacement' | 'other';
 
 /** How a dispute ended, and what happened to the money. */
 export interface DisputeResolution {
@@ -3134,7 +3153,7 @@ export interface DisputeRound {
   assignedAt: string;
   /** How the manager came to have it. */
   assignedBy: 'raiser' | 'protection' | 'system' | 'admin';
-  /** When their decision is due. Past it, an operator is asked; two days later the system reassigns. */
+  /** When their decision is due. Past it, an operator is asked; a day later the system reassigns. */
   decideBy: string;
   /** Who paid for this round: the raiser, the escalating party, or nobody on a protected purchase's first round. */
   payment: FeePayment | null;
@@ -3169,7 +3188,7 @@ export interface DisputeAgreement {
 
 /**
  * The community manager's last step on held money: releasing it as agreed.
- * Missed, the operators are told at `dueBy`; two days later it moves to
+ * Missed, the operators are told at `dueBy`; a day later it moves to
  * another active manager - the same clock a round's decision runs on.
  */
 export interface ReleaseDuty {

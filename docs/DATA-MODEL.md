@@ -222,7 +222,7 @@ carrier API pull yet.
   commission), hear any dispute on the purchase, and - once the buyer, the
   seller and the decision agree (`Dispute.agreements`, or a settlement) -
   release the held money as `Dispute.releaseDuty` says. A missed deadline,
-  to decide or to release, notifies the operators; two days later it moves to
+  to decide or to release, notifies the operators; a day later it moves to
   another active manager.
 
 ## Conventions

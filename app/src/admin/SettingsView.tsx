@@ -15,7 +15,7 @@ const FIELDS: { key: Editable; unit: 'rupees' | 'percent' | 'days'; hint: string
   { key: 'commissionBasisPoints', unit: 'percent', hint: 'Figmark\'s cut of every fee above. The rest goes to the community manager on the case.' },
   { key: 'autoReleaseDays', unit: 'days', hint: 'After an item leaves for the buyer, a protected payment goes to the seller if the buyer neither confirms nor disputes. Applies to clocks that start from now on.' },
   { key: 'responseDays', unit: 'days', hint: 'How long the other party has to answer a new dispute before the manager may decide without them.' },
-  { key: 'decisionDays', unit: 'days', hint: 'How long a community manager has to decide a round. Past it the round is flagged here; two days later it is reassigned automatically.' },
+  { key: 'decisionDays', unit: 'days', hint: 'How long a community manager has to decide a round. Past it the round is flagged here; a day later it is reassigned automatically, so 2 here means 3 days in all.' },
   { key: 'escalationWindowDays', unit: 'days', hint: 'How long the losing side has to escalate a decision before it is final.' },
 ];
 

@@ -59,7 +59,7 @@ import type {
   CommentThread, CompareKind, PollView, PostBlur, PostHotspot, PostSocial, ReactionKind, ReactionSummary, ReactorRow, Vibe,
   PollStyle,
 } from '@shared/social';
-import type { CommunityAction } from '@shared/disputes';
+import type { CommunityAction, DisputePurchase } from '@shared/disputes';
 import type { Allocation, OrderMoney } from '@shared/payments';
 import type { QuestView, StickerView } from '@shared/quest';
 import type { BoardInfo, BoardScope, BoardView } from '@shared/boards';
@@ -94,7 +94,7 @@ export interface EvidenceDraft {
 import type {
   BuyerReversalDetails, Dispute, DisputeDecision, DisputeSanction, DisputeSide, FeePayment, Forum, ForwarderProfile, Listing, ListingComment, Lot, Message,
   MessageDeal, MessageParty, Order, OrderShipment, PaymentClaim, PaymentMethod, Post, Review, SellerPaymentDetails, SellerProfile, StageEvent,
-  StoreManager, RefundLogEntry, RefundOrigin, CreditRecord, DisputeTopic,
+  SettlementKind, StoreManager, RefundLogEntry, RefundOrigin, CreditRecord, DisputeTopic,
   ArtistJob, ArtistOffering, ArtistProfile, FreightLane, InsurancePlan, OrderAddOn, StoreCore, StoreLink,
   StoreMember, StoreRight, StoreStatus, StoreWarehouse, ServiceFormField,
 } from '@shared/models';
@@ -1642,6 +1642,8 @@ export interface DisputeView {
   escalation: { open: boolean; nextRound: number | null; feeMinor: number | null; by: string | null };
   holdsMoney: boolean;
   heldMinor: number | null;
+  /** What was bought, paid and given back. Null when the dispute is not about an order. */
+  purchase: DisputePurchase | null;
   currency: string;
   parties: {
     /** `shop` when they are in it as the shop; `handle` opens their page. */
@@ -4226,8 +4228,8 @@ export const api = {
   dispute: (id: string) => request<DisputeView>(`/disputes/${encodeURIComponent(id)}`),
   disputeReply: (id: string, body: string, evidence: EvidenceDraft[]) =>
     post<{ dispute: Dispute }>(`/disputes/${encodeURIComponent(id)}/reply`, { body, evidence }),
-  disputeOffer: (id: string, refundMinor: number, terms: string) =>
-    post<{ dispute: Dispute }>(`/disputes/${encodeURIComponent(id)}/offer`, { refundMinor, terms }),
+  disputeOffer: (id: string, body: { kind: SettlementKind; amountMinor?: number; returnItem?: boolean; terms: string }) =>
+    post<{ dispute: Dispute }>(`/disputes/${encodeURIComponent(id)}/offer`, body),
   disputeAccept: (id: string, offerId?: string) =>
     post<{ dispute: Dispute; order: Order }>(`/disputes/${encodeURIComponent(id)}/accept`, { offerId }),
   disputeWithdraw: (id: string) =>

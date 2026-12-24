@@ -3970,7 +3970,7 @@ await check('a manager past their deadline is flagged, and an operator can reass
   assert.equal(now.reassigned.at(-1).fromId, before);
 });
 
-await check('two days past the deadline with no operator, the system reassigns it', async () => {
+await check('a day past the deadline with no operator, the system reassigns it', async () => {
   const opened = (await orderState(req({ headers: auth, params: { id: 'ord_2004' } }), ctx)).jsonBody;
   const id = opened.order.hold.disputeId;
   const record = await repository_dispute(id);
@@ -12892,7 +12892,7 @@ await check('both parties agreeing makes a decision final at once; the manager s
   assert.equal((await agreeDispute(req({ headers: auth, params: { id } }), ctx)).status, 409);
 });
 
-await check('a manager who does not release in time is reported, then replaced after two days', async () => {
+await check('a manager who does not release in time is reported, then replaced after a day', async () => {
   const repository = await getRepository();
   const order = await repository.getOrder('ord_1005');
   const id = order.hold.disputeId;
@@ -12907,7 +12907,7 @@ await check('a manager who does not release in time is reported, then replaced a
   assert.equal((await opsAlerts()).filter((alert) => alert.kind === 'dispute' && /released a held payment/.test(alert.title)).length > 0, true);
   assert.equal((await opsAlerts()).filter((alert) => alert.kind === 'dispute').length, alertsBefore + 1);
   assert.ok(!(await noticesFor('usr_demo')).some((notice) => notice.kind === 'dispute_overdue' && notice.link === `/dispute/${id}`));
-  assert.equal((await repository_dispute(id)).releaseDuty.managerId, first, 'not moved yet: the operators get their two days');
+  assert.equal((await repository_dispute(id)).releaseDuty.managerId, first, 'not moved yet: the operators get their day');
 
   const stale = await repository_dispute(id);
   stale.releaseDuty.dueBy = new Date(Date.now() - 3 * 86_400_000).toISOString();
@@ -12973,6 +12973,132 @@ await check('a settlement on held money waits for the manager to release the agr
     kaiju.managerRights = rights;
     await repository.updateUser(kaiju);
   }
+});
+
+/** A direct purchase, paid, with the buyer's dispute open on it. */
+async function directDispute(title, priceMinor, before = async () => {}) {
+  const { orderId, buyer } = await paidAcceptedOrder(title, priceMinor);
+  await before(orderId, buyer);
+  await new Promise((done) => setTimeout(done, 5));
+  const order = await (await getRepository()).getOrder(orderId);
+  const { openDisputeRecord } = await import(new URL('dispute-routes.js', fns));
+  const dispute = await openDisputeRecord(await getRepository(), order, {
+    raisedBy: buyer.id, side: 'buyer', topic: 'general', reasonCode: 'damaged', reason: 'The left arm is chipped.',
+  });
+  await (await getRepository()).updateOrder(order);
+  // Heard by the manager this suite signs in as, whoever was free.
+  Object.assign(dispute.rounds[0], { managerId: meeraId });
+  dispute.managerIds = [meeraId];
+  await (await getRepository()).updateDispute(dispute);
+  return { id: dispute.id, orderId, buyer };
+}
+await check('all three see the purchase, what was paid, and refunds from before and during the dispute', async () => {
+  const send = (orderId, amountMinor, reason) => startRefund(req({ headers: auth, params: { id: orderId },
+    body: { amountMinor, reason, reference: 'At the shop, today', inPerson: true } }), ctx);
+  const { id, orderId, buyer } = await directDispute('Seen by all three', 20_000, async (order) => {
+    assert.equal((await send(order, 1_000, 'Late dispatch')).status, 201);
+  });
+  await new Promise((done) => setTimeout(done, 5));
+  await ackCreditRefund(req({ headers: buyer.headers, params: { id: orderId }, body: { received: true } }), ctx);
+  assert.equal((await send(orderId, 2_000, 'For the arm')).status, 201);
+  for (const headers of [auth, buyer.headers, manager]) {
+    const view = (await readDispute(req({ headers, params: { id } }), ctx)).jsonBody;
+    const { purchase } = view;
+    assert.equal(purchase.itemName, 'Seen by all three');
+    assert.match(purchase.link, /^\/listing\//);
+    assert.deepEqual([purchase.totalMinor, purchase.paidMinor, purchase.outstandingMinor], [20_000, 20_000, 0]);
+    assert.ok(purchase.payments.length >= 1);
+    assert.deepEqual(purchase.back.map((entry) => [entry.amountMinor, entry.status, entry.during]),
+      [[1_000, 'received', false], [2_000, 'awaiting', true]]);
+    assert.equal(purchase.settle.maxMinor, 17_000, 'what is left to give back');
+    assert.ok(view.actions.includes('propose_settlement'), 'any of the three can propose');
+  }
+});
+
+await check('an agreed refund on a direct payment goes onto the shop\'s refunds, once', async () => {
+  const { id, orderId, buyer } = await directDispute('Settled by refund', 20_000);
+  const propose = (headers, body) => offerDispute(req({ headers, params: { id }, body }), ctx);
+  for (const bad of [{ kind: 'refund', amountMinor: 20_001 }, { kind: 'refund', amountMinor: 0 }, { kind: 'gold' }, { kind: 'replacement' }]) {
+    assert.equal((await propose(auth, bad)).status, 400, JSON.stringify(bad));
+  }
+  const offered = await propose(buyer.headers, { kind: 'refund', amountMinor: 8_000, returnItem: true });
+  assert.equal(offered.status, 200, JSON.stringify(offered.jsonBody));
+  assert.equal(offered.jsonBody.dispute.offer.refundMinor, 0, 'Figmark holds nothing to move');
+  assert.match(offered.jsonBody.dispute.messages.at(-1).body, /₹80 refund.*sends the item back/);
+  const taken = await acceptDispute(req({ headers: auth, params: { id }, body: { offerId: offered.jsonBody.dispute.offer.id } }), ctx);
+  assert.equal(taken.status, 200, JSON.stringify(taken.jsonBody));
+  const credits = (await (await getRepository()).getOrder(orderId)).credits;
+  assert.deepEqual(credits.map((entry) => [entry.amountMinor, entry.status, entry.origin]), [[8_000, 'open', 'manual']]);
+  assert.ok((await myRefunds(req({ headers: buyer.headers }), ctx)).jsonBody.refunds.some((row) => row.orderId === orderId && row.leftMinor === 8_000));
+});
+
+await check('store credit the manager proposed is in the wallet only once both sides accept', async () => {
+  const { id, orderId, buyer } = await directDispute('Settled by credit', 20_000);
+  const offered = await offerDispute(req({ headers: manager, params: { id }, body: { kind: 'store_credit', amountMinor: 5_000 } }), ctx);
+  assert.equal(offered.status, 200, JSON.stringify(offered.jsonBody));
+  const body = { offerId: offered.jsonBody.dispute.offer.id };
+  await acceptDispute(req({ headers: buyer.headers, params: { id }, body }), ctx);
+  assert.equal(((await repository_user(buyer.id)).storeCredits ?? []).length, 0, 'the shop has not agreed yet');
+  const taken = await acceptDispute(req({ headers: auth, params: { id }, body }), ctx);
+  assert.equal(taken.jsonBody.dispute.result.how, 'settled', JSON.stringify(taken.jsonBody));
+  const credits = (await repository_user(buyer.id)).storeCredits;
+  assert.deepEqual(credits.map((entry) => [entry.amountMinor, entry.expiresAt]), [[5_000, null]]);
+  const view = (await readDispute(req({ headers: manager, params: { id } }), ctx)).jsonBody;
+  assert.deepEqual(view.purchase.back.map((entry) => [entry.kind, entry.amountMinor, entry.status]), [['store_credit', 5_000, 'credited']]);
+  assert.equal((await (await getRepository()).getOrder(orderId)).credits[0].status, 'refunded', 'nothing left owing');
+});
+
+await check('a settlement cannot give back more than is left when it is accepted', async () => {
+  const { id, orderId, buyer } = await directDispute('Gone stale', 20_000);
+  const offered = await offerDispute(req({ headers: buyer.headers, params: { id }, body: { kind: 'refund', amountMinor: 20_000 } }), ctx);
+  await startRefund(req({ headers: auth, params: { id: orderId },
+    body: { amountMinor: 15_000, reason: 'Sent already', reference: 'Counter', inPerson: true } }), ctx);
+  const taken = await acceptDispute(req({ headers: auth, params: { id }, body: { offerId: offered.jsonBody.dispute.offer.id } }), ctx);
+  assert.equal(taken.status, 409);
+  assert.equal(taken.jsonBody.error, 'offer_stale');
+});
+
+await check('settling a cancelled order changes what is owed instead of adding to it', async () => {
+  const { refundableMinor } = await import(new URL('../../../shared/disputes.js', fns));
+  const { carryOutSettlement } = await import(new URL('../settlement.js', fns));
+  const repository = await getRepository();
+  for (const [title, lost] of [['Cancelled and owed', false], ['Cancelled, never arrived', true]]) {
+    const { orderId, buyer } = await paidAcceptedOrder(title, 10_000);
+    await cancelOrder(req({ headers: auth, params: { id: orderId }, body: { reason: 'Gone.' } }), ctx);
+    const order = await repository.getOrder(orderId);
+    if (lost) {
+      const now = new Date().toISOString();
+      Object.assign(order.credits[0], { refundedMinor: 10_000, status: 'refunded' });
+      order.reversal = { ...order.reversal, reversedAt: now, amountMinor: 10_000, buyerResponse: 'not_received', buyerRespondedAt: now };
+      await repository.updateOrder(order);
+    }
+    assert.equal(refundableMinor(order), 10_000, title);
+    await carryOutSettlement(repository, { id: `dsp_${orderId}`, orderId }, { kind: 'refund', amountMinor: 7_000, fromUserId: buyer.id }, false);
+    const after = await repository.getOrder(orderId);
+    assert.deepEqual(after.credits.map((entry) => [entry.amountMinor - entry.refundedMinor, entry.status]), [[7_000, 'open']], title);
+  }
+});
+
+await check('a round moves by itself three days after a manager is given it, the ones already open too', async () => {
+  const { id } = await contestedComment('Three days, not seven');
+  const repository = await getRepository();
+  const DAY = 86_400_000;
+  const held = async (days) => {
+    const record = await repository_dispute(id);
+    const round = record.rounds.at(-1);
+    // As a round handed over under the old five-day window was stored.
+    round.reassigned = [{ fromId: 'usr_gone', fromName: 'Gone', at: round.assignedAt, by: 'system' }];
+    round.assignedAt = new Date(Date.now() - days * DAY).toISOString();
+    round.decideBy = new Date(Date.now() + (5 - days) * DAY).toISOString();
+    await repository.updateDispute(record);
+    const holder = round.managerId;
+    const read = (await readDispute(req({ headers: auth, params: { id } }), ctx)).jsonBody.dispute.rounds.at(-1);
+    return { holder, read };
+  };
+  const early = await held(2.9);
+  assert.equal(early.read.managerId, early.holder, 'still theirs just before three days');
+  const late = await held(3.01);
+  assert.notEqual(late.read.managerId, late.holder, 'moved at three days');
 });
 
 await check('a manager past their decision deadline is reported to the operators', async () => {

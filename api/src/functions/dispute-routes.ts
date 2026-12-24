@@ -3,12 +3,12 @@ import { app, type HttpRequest, type InvocationContext, type Timer } from '@azur
 import { DISPUTE_REASONS, type DisputeReason } from '../../../shared/enums.js';
 import type {
   Dispute, DisputeEvidence, DisputeMessage, DisputeSanction, DisputeSanctionKind, DisputeSubjectRef,
-  DisputeSubjectType, DisputeTopic, Order, User,
+  DisputeSubjectType, DisputeTopic, Order, SettlementKind, User,
 } from '../../../shared/models.js';
 import {
   DECISION_SANCTIONS, DISPUTE_SUBJECT_LABELS, MAX_ROUNDS, bothAgreed, communityActionsFor, currentRound, decisionOverdue, escalationOpen, releaseOverdue,
   holdsMoney, inDays, isClosed, isParty, offerFromManager, reasonsFor, roundsOf, standingDecision, subjectPartition,
-  PARCEL_CUSTOMER_REASONS, PARCEL_STORE_REASONS, subjectIsContent,
+  PARCEL_CUSTOMER_REASONS, PARCEL_STORE_REASONS, settlementLine, settlementOptions, subjectIsContent,
 } from '../../../shared/disputes.js';
 import { REASON_MIN, REPORT_TARGETS, type ReportTarget } from '../../../shared/moderation.js';
 import { actionsFor, isStopped, sideOf } from '../../../shared/orders.js';
@@ -24,6 +24,8 @@ import {
   pickManagerFor, recordSettled, releaseOrderFromDispute,
 } from '../community.js';
 import { rupees } from '../../../shared/payments.js';
+import { carryOutSettlement } from '../settlement.js';
+import { disputePurchase } from '../dispute-purchase.js';
 import { marketSettings } from '../settings.js';
 import { capital, notify, notifySides, type OrderNames } from './notify.js';
 import { whose } from '../../../shared/notifications.js';
@@ -659,6 +661,7 @@ async function read(request: HttpRequest, _context: InvocationContext) {
     },
     holdsMoney: money,
     heldMinor: money ? order!.hold.amountMinor : null,
+    purchase: order ? await disputePurchase(repository, dispute, order, user.id) : null,
     currency: order?.currency ?? 'INR',
     parties: {
       raiser: partyOf(dispute.raisedBy, named.get(dispute.raisedBy), order),
@@ -716,7 +719,15 @@ async function reply(request: HttpRequest, _context: InvocationContext) {
 
 /* ── Settling between themselves ─────────────────────────────────────────── */
 
-/** POST /api/disputes/{id}/offer - propose a settlement the other side can take. */
+/**
+ * POST /api/disputes/{id}/offer - propose a settlement. Any of the three may:
+ * a party's own needs the other party to take it, the manager's needs both.
+ *
+ * `{ kind, amountMinor, returnItem, terms }`, where the kind is one the
+ * dispute can carry out (see `settlementOptions`). Without a kind it is read
+ * as it was before there was a choice: `refundMinor` out of held money, or
+ * terms alone.
+ */
 async function offer(request: HttpRequest, _context: InvocationContext) {
   const auth = await getAuthService();
   const user = await auth.requireAuth(request);
@@ -726,29 +737,53 @@ async function offer(request: HttpRequest, _context: InvocationContext) {
   if ('refusal' in found) return found.refusal;
   const { dispute, order } = found;
 
-  const body = await bodyOf<{ refundMinor?: number; note?: string; terms?: string }>(request);
+  const body = await bodyOf<{
+    refundMinor?: number; note?: string; terms?: string; kind?: string; amountMinor?: number; returnItem?: boolean;
+  }>(request);
   if (!body) return error(400, 'invalid_body', 'Request body must be JSON.');
 
   if (!communityActionsFor(dispute, user.id).includes('propose_settlement')) {
     return error(409, 'cannot_offer', 'This dispute is not open to an offer.');
   }
 
-  const money = Boolean(order) && holdsMoney(dispute) && order!.hold.state === 'disputed';
+  const options = settlementOptions(dispute, order);
+  const money = options.held;
   let refundMinor = 0;
-  if (money) {
+  let kind: SettlementKind | undefined;
+  let amountMinor: number | undefined;
+  if (body.kind !== undefined) {
+    if (!options.kinds.includes(body.kind as SettlementKind)) {
+      return error(400, 'invalid_offer', 'That is not something this dispute can settle with.');
+    }
+    kind = body.kind as SettlementKind;
+    if (kind === 'refund' || kind === 'store_credit') {
+      amountMinor = Math.round(Number(body.amountMinor));
+      if (!Number.isFinite(amountMinor) || amountMinor <= 0 || amountMinor > options.maxMinor) {
+        return error(400, 'invalid_offer', `Enter an amount up to ${rupees(options.maxMinor)}.`);
+      }
+      if (money && kind === 'refund') refundMinor = amountMinor;
+    }
+  } else if (money) {
     refundMinor = Math.round(Number(body.refundMinor));
     if (!Number.isFinite(refundMinor) || refundMinor < 0 || refundMinor > order!.hold.amountMinor) {
       return error(400, 'invalid_offer', 'Offer between nothing and the full amount held.');
     }
   }
   const terms = (body.terms ?? body.note ?? '').trim().slice(0, 500);
-  if (!money && terms.length < 4) return error(400, 'invalid_offer', 'Write the terms you are proposing.');
+  // An amount says it all; anything else has to be put into words.
+  if ((kind ? !amountMinor && !(money && kind === 'other') : !money) && terms.length < 4) {
+    return error(400, 'invalid_offer', 'Write the terms you are proposing.');
+  }
 
   const now = new Date().toISOString();
   const fromManager = !isParty(dispute, user.id);
   dispute.offer = {
     id: `off_${randomUUID().slice(0, 10)}`, fromUserId: user.id, refundMinor, note: terms, terms, acceptedBy: [], createdAt: now,
+    ...(kind ? { kind } : {}),
+    ...(amountMinor ? { amountMinor } : {}),
+    ...(amountMinor && body.returnItem === true ? { returnItem: true } : {}),
   };
+  const line = settlementLine(dispute.offer, money, order ? sellerRef(await repository.getUserById(order.sellerId)).name : 'the shop');
   // Only the other side answering turns a demand into a conversation: the
   // raiser making an offer must not cut short the time the other side has.
   if (dispute.status === 'awaiting_response' && user.id === dispute.againstUserId) {
@@ -758,7 +793,7 @@ async function offer(request: HttpRequest, _context: InvocationContext) {
   dispute.messages = [
     ...dispute.messages,
     message(user.id, voiceOf(dispute, order, user.id),
-      `Proposed ${fromManager ? 'to both of you ' : ''}a settlement${money ? ` with ${rupees(refundMinor)} back to the buyer` : ''}. ${terms}`.trim(), []),
+      `Proposed ${fromManager ? 'to both of you ' : ''}a settlement${line ? `: ${line}` : ''}. ${terms}`.trim(), []),
   ];
   dispute.updatedAt = now;
   const saved = await commit(repository, dispute);
@@ -770,7 +805,7 @@ async function offer(request: HttpRequest, _context: InvocationContext) {
   await notify(repository, [dispute.raisedBy, dispute.againstUserId, currentRound(dispute)?.managerId], {
     kind: 'dispute_replied',
     title: `${who} proposed a settlement`,
-    body: `${order?.itemName ?? dispute.subjectRef?.excerpt ?? 'Dispute'}: ${money ? `${rupees(refundMinor)} back to the buyer. ` : ''}${terms}`.slice(0, 160),
+    body: `${order?.itemName ?? dispute.subjectRef?.excerpt ?? 'Dispute'}: ${line ? `${line}. ` : ''}${terms}`.slice(0, 160),
     link: `/dispute/${dispute.id}`,
   }, { except: user.id });
 
@@ -807,8 +842,18 @@ async function accept(request: HttpRequest, _context: InvocationContext) {
   if ((proposed.id && seen !== proposed.id) || (!proposed.id && body?.refundMinor !== undefined && body.refundMinor !== proposed.refundMinor)) {
     return error(409, 'offer_changed', 'The offer changed since you read it. Look at it again before accepting.');
   }
+  // The money may have moved since it was proposed - a refund sent in the
+  // meantime - and nobody should agree to more than there is left to give.
+  const options = settlementOptions(dispute, order);
+  if ((proposed.kind === 'refund' || proposed.kind === 'store_credit')
+    && (proposed.amountMinor ?? 0) > options.maxMinor) {
+    return error(409, 'offer_stale', options.maxMinor > 0
+      ? `Only ${rupees(options.maxMinor)} is left to give back on this order now. Propose a new settlement.`
+      : 'Nothing is left to give back on this order now. Propose a new settlement.');
+  }
   const now = new Date().toISOString();
-  const terms = proposed.terms ?? proposed.note ?? '';
+  const line = settlementLine(proposed, options.held, order ? sellerRef(await repository.getUserById(order.sellerId)).name : 'the shop');
+  const terms = [proposed.kind ? line : '', proposed.terms ?? proposed.note ?? ''].filter(Boolean).join('. ');
 
   // The manager's proposal needs both of them. The first to take it is
   // recorded and the other is told; only the second settles it.
@@ -852,8 +897,9 @@ async function accept(request: HttpRequest, _context: InvocationContext) {
   dispute.updatedAt = now;
   let saved = await bringReleaseUpToDate(repository, await commit(repository, dispute));
   await recordSettled(repository, saved, order);
+  if (order && proposed.kind) await carryOutSettlement(repository, saved, proposed, options.held);
   saved = (await settleSubject(repository, saved, user.id, personName(await repository.getUserById(user.id)))) ?? saved;
-  order = await releaseOrderFromDispute(repository, saved, order);
+  order = await releaseOrderFromDispute(repository, saved, order && ((await repository.getOrder(order.id)) ?? order));
 
   if (order) await tellSettled(repository, order, dispute.id, 'settled', user.id);
   await notify(repository, [currentRound(dispute)?.managerId, dispute.raisedBy, dispute.againstUserId], {
@@ -1545,7 +1591,7 @@ async function standing(request: HttpRequest, _context: InvocationContext) {
 
 /**
  * Every hour, every open dispute is brought up to date: a manager past their
- * deadline is reported to the operators and, two days later, loses the round
+ * deadline is reported to the operators and, a day later, loses the round
  * to the next available one; a decision both parties agreed with, or whose
  * escalation window closed, becomes final; and a release left undone is
  * reported, then reassigned, the same way. Reads do the same, so this only

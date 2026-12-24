@@ -36,7 +36,11 @@ export interface MarketSettings {
   commissionBasisPoints: number;
   /** Days the other party has to answer a new dispute. */
   responseDays: number;
-  /** Days a community manager has to decide a round once it is theirs. */
+  /**
+   * Days a community manager has to decide a round once it is theirs. One day
+   * past it (REASSIGN_GRACE_DAYS) the round moves to another manager by itself,
+   * so the default of two means three days in all.
+   */
   decisionDays: number;
   /** Days the losing side has to escalate a decision before it is final. */
   escalationWindowDays: number;
@@ -66,7 +70,7 @@ export const DEFAULT_SETTINGS: MarketSettings = {
   secondEscalationFeeMinor: 29_900,
   commissionBasisPoints: 2_000,
   responseDays: 3,
-  decisionDays: 5,
+  decisionDays: 2,
   escalationWindowDays: 3,
   auditTrail: false,
 };

@@ -2,7 +2,7 @@ import { addOpsAlert, type OpsAlertKind } from './ops-inbox.js';
 import { randomUUID } from 'node:crypto';
 import {
   XP_PENALTY, inDays, autoReassignDue, currentRound, decisionOverdue, finalDue, holdsMoney, isClosed,
-  releaseOverdue, releaseReassignDue, roundsOf, standingDecision, subjectIsContent, subjectTakenDown,
+  releaseOverdue, releaseReassignDue, roundsOf, standingDecision, subjectIsContent, subjectTakenDown, tightenedDecideBy,
 } from '../../shared/disputes.js';
 import type { ContentReport, ReportTarget } from '../../shared/moderation.js';
 import type {
@@ -393,7 +393,7 @@ export async function notifyOperators(
  * Brings a dispute up to date with the clock before anybody reads or acts on it.
  *
  * Three things happen on their own. A manager past their deadline is reported
- * to the operators; two days later, if no operator has reassigned the round,
+ * to the operators; a day later, if no operator has reassigned the round,
  * it goes to another available manager. A decision both parties agreed with,
  * whose escalation window has closed, or which no further round could change
  * becomes final, and its consequences run.
@@ -418,6 +418,14 @@ export async function bringUpToDate(repository: Repo, dispute: Dispute, now = ne
   }
 
   const round = currentRound(dispute);
+  if (round && !round.decision) {
+    const due = tightenedDecideBy(round, await marketSettings(repository));
+    if (due !== round.decideBy) {
+      round.decideBy = due;
+      dispute.updatedAt = now.toISOString();
+      changed = true;
+    }
+  }
   // A manager whose appointment was taken away, or who was suspended, does not
   // keep the round until the grace days run out: it moves now.
   const gone = round && !round.decision && !isManager(await repository.getUserById(round.managerId));
@@ -428,7 +436,7 @@ export async function bringUpToDate(repository: Repo, dispute: Dispute, now = ne
       changed = true;
     }
   }
-  // Past the deadline: the operators hear about it once, and have two days to
+  // Past the deadline: the operators hear about it once, and have a day to
   // reassign it themselves before the system does.
   const late = currentRound(dispute);
   if (late && decisionOverdue(late, now) && !late.adminNotifiedAt) {
@@ -436,7 +444,7 @@ export async function bringUpToDate(repository: Repo, dispute: Dispute, now = ne
     dispute.updatedAt = now.toISOString();
     await notifyOperators(repository, {
       title: `${late.managerName} has not decided a dispute in time`,
-      body: `Round ${late.n} was due ${late.decideBy.slice(0, 10)}. Reassign it, or it moves to another manager in two days.`,
+      body: `Round ${late.n} was due ${late.decideBy.slice(0, 10)}. Reassign it, or it moves to another manager in a day.`,
       kind: 'dispute',
       link: 'disputes',
     });
@@ -628,7 +636,7 @@ export async function reassignRelease(repository: Repo, dispute: Dispute, to: Us
  * Once a result is agreed - both parties and the manager's decision, or a
  * settlement the parties made - the money is released by a community
  * manager, never on its own. The responsible manager is given the release
- * with the decision deadline; missed, the operators are told; two days later
+ * with the decision deadline; missed, the operators are told; a day later
  * it moves to another active manager.
  */
 export async function bringReleaseUpToDate(repository: Repo, dispute: Dispute, now = new Date()): Promise<Dispute> {
@@ -647,6 +655,12 @@ export async function bringReleaseUpToDate(repository: Repo, dispute: Dispute, n
     await assignRelease(repository, dispute, manager, null, now);
     changed = true;
   } else {
+    const due = inDays((await marketSettings(repository)).decisionDays, new Date(duty.assignedAt));
+    if (Date.parse(due) < Date.parse(duty.dueBy)) {
+      duty.dueBy = due;
+      dispute.updatedAt = now.toISOString();
+      changed = true;
+    }
     const gone = !isManager(await repository.getUserById(duty.managerId));
     if (gone || releaseReassignDue(duty, now)) {
       const next = await pickManager(repository, [...parties, duty.managerId]);
@@ -661,7 +675,7 @@ export async function bringReleaseUpToDate(repository: Repo, dispute: Dispute, n
       dispute.updatedAt = now.toISOString();
       await notifyOperators(repository, {
         title: `${current.managerName} has not released a held payment in time`,
-        body: `It was due ${current.dueBy.slice(0, 10)}. Reassign it, or it moves to another manager in two days.`,
+        body: `It was due ${current.dueBy.slice(0, 10)}. Reassign it, or it moves to another manager in a day.`,
         kind: 'dispute',
         link: 'disputes',
       });

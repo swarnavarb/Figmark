@@ -478,7 +478,7 @@ async function appointManager(request: HttpRequest, _context: InvocationContext)
  *
  * Community managers decide disputes; Figmark does not. What an operator
  * does here is watch the clock: a manager past their deadline is flagged
- * first, to be reassigned - and if nobody does within two days, the system
+ * first, to be reassigned - and if nobody does within a day, the system
  * reassigns it.
  */
 async function disputes(request: HttpRequest, _context: InvocationContext) {
