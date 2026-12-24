@@ -246,7 +246,7 @@ export interface ActionItem {
 export interface ActionCentre {
   at: string;
   items: ActionItem[];
-  health: { score: 'good' | 'watch' | 'bad'; items: { label: string; state: 'good' | 'watch' | 'bad'; says: string }[] };
+  health: { score: 'good' | 'watch' | 'bad'; items: { label: string; state: 'good' | 'watch' | 'bad'; says: string; todo?: string; link?: string }[] };
   totals: { people: number | null; waiting: number };
   charts: {
     days: number;
@@ -258,6 +258,9 @@ export interface ActionCentre {
     moneyMinor: number[] | null;
   };
 }
+
+/** A warning the system sent somebody. */
+export interface WarningSentRow { id: string; userId: string; name: string; title: string; body: string; at: string }
 
 /** An alert in the console's own inbox. */
 export interface OpsAlert {
@@ -349,6 +352,10 @@ export const admin = {
   actionCentre: () => request<ActionCentre>('/ops/action-centre'),
   /** The console's own alerts; never an operator's personal notifications. */
   inbox: () => request<{ items: OpsAlert[]; unread: number }>('/ops/inbox'),
+  /** Whose warnings wait for a decision, and the warnings lately sent. */
+  warnings: () => request<{ waiting: ActionItem[]; sent: WarningSentRow[] }>('/ops/warnings'),
+  /** A habit alert looked into, with nothing to decide. */
+  inboxDone: (id: string) => post<{ ok: true }>('/ops/inbox/done', { id }),
   /** Mark alerts read for this operator: the ones named, or all. */
   inboxRead: (ids?: string[]) => post<{ ok: true }>('/ops/inbox/read', ids ? { ids } : {}),
   /** What a person has done and what was done about them, newest first. */

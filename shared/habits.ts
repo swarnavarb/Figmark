@@ -33,6 +33,17 @@ export interface HabitRule {
   byPerson?: boolean;
 }
 
+/** What an operator should check first, for the kinds they are told about. */
+export const HABIT_ADVICE: Partial<Record<HabitKind, string>> = {
+  spam: 'Read their latest posts and chats. If it is the same message to many people, warn them or pause them.',
+  removed_content: 'Read what was taken down in their history. If it is abuse, not a one-off, send a final warning.',
+  referral_pair: 'Compare the two accounts: name, address and chats. If it is one person, warn them or pause their selling.',
+  store_denied_payments: 'Read the chats with those customers and ask for payment proof. If the money did arrive, tell the store to confirm it.',
+  parcels_not_received: 'Ask the store for proof of delivery on those parcels, and check in with the customers waiting.',
+  portfolio_copies: 'Compare the two photos and see who posted first. Ask the artist for a work-in-progress photo if unsure.',
+  review_burst: 'Check who left the ratings. If the accounts are new or linked, the store is being targeted: protect it, not punish it.',
+};
+
 /** What each kind is, with the numbers it starts from: operators change those (watch-limits.ts). */
 export const HABITS: Record<HabitKind, HabitRule> = {
   spam: { label: 'Posting or messaging too fast', hint: 'Stopped by the speed limit on posts, comments or messages, again and again.', days: 7, warnAt: 3, alertAt: 5 },
@@ -41,9 +52,9 @@ export const HABITS: Record<HabitKind, HabitRule> = {
   copied_photos: { label: 'Copied competition photos', hint: 'Entered a photo somebody else already put on Figmark.', days: 90, warnAt: 2, alertAt: null },
   referral_pair: { label: 'Same buyer through their link', hint: 'One buyer keeps buying through this person\'s affiliate link. It may be a second account.', days: 90, warnAt: null, alertAt: 3 },
   bill_over_estimate: { label: 'Bills far above the estimate', hint: 'Final parcel bills well above what the customer was shown when booking.', days: 30, warnAt: 3, alertAt: null },
-  store_denied_payments: { label: 'Store: payments denied to customers', hint: 'Different customers told their payment never arrived, and not confirmed since.', days: 30, warnAt: 2, alertAt: 3, byPerson: true },
+  store_denied_payments: { label: 'Payments denied to customers', hint: 'Different customers told their payment never arrived, and not confirmed since.', days: 30, warnAt: 2, alertAt: 3, byPerson: true },
   reused_tracking: { label: 'Tracking numbers reused', hint: 'Booked parcels with a tracking number already on another parcel.', days: 90, warnAt: 2, alertAt: null },
-  parcels_not_received: { label: 'Store: parcels not received', hint: 'Different customers say a dispatched parcel has not reached them.', days: 30, warnAt: null, alertAt: 3, byPerson: true },
+  parcels_not_received: { label: 'Parcels not received', hint: 'Different customers say a dispatched parcel has not reached them.', days: 30, warnAt: null, alertAt: 3, byPerson: true },
   portfolio_copies: { label: 'Portfolio photos seen elsewhere', hint: 'A portfolio photo matches one somebody else put on Figmark. They were asked whether it is theirs.', days: 90, warnAt: null, alertAt: 1 },
   review_burst: { label: 'Sudden run of ratings', hint: 'Many one-star or five-star page ratings in a short time. The store may be the victim.', days: 7, warnAt: null, alertAt: 1 },
 };

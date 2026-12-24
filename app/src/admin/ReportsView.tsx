@@ -3,6 +3,7 @@ import {
   DECISIONS_FOR, DECISION_LABELS, LISTING_DECISION_LABELS, REPORT_TARGET_LABELS, type ClaimRecord, type ContentReport, type ReportDecision,
 } from '@shared/moderation';
 import { ApiRequestError, admin } from './api';
+import { useOpsFocus, useOpsTarget } from './nav';
 import { timeAgo } from '../format';
 import { FixRequest } from './FixRequest';
 import { AdminPhotos } from './AdminPhotos';
@@ -27,6 +28,8 @@ export function ReportsView() {
   const [error, setError] = useState<string | null>(null);
   const [showDone, setShowDone] = useState(false);
 
+  useOpsFocus(useOpsTarget(), Boolean(rows));
+
   const load = useCallback(async () => {
     setError(null);
     try {
@@ -50,7 +53,7 @@ export function ReportsView() {
         {open.length} waiting · {done.length} decided
       </p>
       {open.length === 0 && <p className="muted">Nothing waiting. Nobody has disputed a review or comment.</p>}
-      {open.map((row) => <ReportCard key={row.id} row={row} onDone={load} />)}
+      {open.map((row) => <div key={row.id} id={`ops-${row.id}`}><ReportCard row={row} onDone={load} /></div>)}
       {done.length > 0 && (
         <button type="button" className="btn btn--quiet" style={{ justifySelf: 'start' }}
           onClick={() => setShowDone((now) => !now)}>

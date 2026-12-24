@@ -101,7 +101,7 @@ export function LimitsView() {
 
       <div className="card card--pad stack">
         <h2>Buying and selling</h2>
-        <p className="field__hint" style={{ margin: 0 }}>The person is warned each time. At the limit, they wait under People for your decision.</p>
+        <p className="field__hint" style={{ margin: 0 }}>The person is warned each time. At the limit, they wait under Alerts to admins for your decision.</p>
         <div className="warnlimits__grid">
           {SIGNS.map(([key, label]) => (
             <label key={key} className="field"><span>{label}</span>

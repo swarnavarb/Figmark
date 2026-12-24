@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { HabitKind } from '../../shared/habits.js';
 import type { getRepository } from './data/index.js';
 
 /**
@@ -23,6 +24,8 @@ export interface OpsAlert {
   link: string;
   /** About a habit (shared/habits.ts): the action centre asks for a decision until one is made. */
   habit?: boolean;
+  /** Which one, so the coach can say what to check. */
+  habitKind?: HabitKind;
   at: string;
   /** Operators who have read it. */
   readBy: string[];
@@ -43,13 +46,13 @@ export async function loadOpsInbox(repository: Repo): Promise<OpsAlert[]> {
 
 /** Raise an alert for every operator. Never throws. */
 export async function addOpsAlert(
-  repository: Repo, draft: { kind?: OpsAlertKind; title: string; body: string; link: string; habit?: boolean }, now = new Date(),
+  repository: Repo, draft: { kind?: OpsAlertKind; title: string; body: string; link: string; habit?: boolean; habitKind?: HabitKind }, now = new Date(),
 ): Promise<void> {
   try {
     const at = now.toISOString();
     const alert: OpsAlert = {
       id: `opsa_${randomUUID()}`, kind: draft.kind ?? 'other', title: draft.title.slice(0, 200),
-      body: draft.body.slice(0, 600), link: draft.link, ...(draft.habit ? { habit: true } : {}), at, readBy: [],
+      body: draft.body.slice(0, 600), link: draft.link, ...(draft.habit ? { habit: true } : {}), ...(draft.habitKind ? { habitKind: draft.habitKind } : {}), at, readBy: [],
     };
     await repository.mutateSiteContent(INBOX_ID, (current) => {
       const items = (current?.data as { items?: OpsAlert[] } | undefined)?.items ?? [];
@@ -86,6 +89,39 @@ export async function resolveOpsAlerts(repository: Repo, link: string, now = new
   } catch {
     // Left unread: the operator can still mark it.
   }
+}
+
+/** A warning the system sent somebody, as the console lists it. Their name is looked up when read. */
+export interface WarningSent { id: string; userId: string; title: string; body: string; at: string }
+
+const SENT_ID = 'ops-warnings-sent';
+const sentIn = (data: unknown) => (data as { items?: WarningSent[] } | undefined)?.items ?? [];
+
+export async function loadWarningsSent(repository: Repo): Promise<WarningSent[]> {
+  return sentIn((await repository.getSiteContent(SENT_ID))?.data);
+}
+
+async function changeSent(repository: Repo, change: (items: WarningSent[]) => WarningSent[]): Promise<void> {
+  const at = new Date().toISOString();
+  await repository.mutateSiteContent(SENT_ID, (current) => (
+    { id: SENT_ID, data: { items: change(sentIn(current?.data)) }, updatedBy: 'system', createdAt: current?.createdAt ?? at, updatedAt: at }));
+}
+
+/** Keep a warning just sent, and count it for the day. Never throws. */
+export async function noteWarningSent(repository: Repo, userId: string, notice: { title: string; body: string }, now = new Date()): Promise<void> {
+  try {
+    const row: WarningSent = { id: `warn_${randomUUID()}`, userId, title: notice.title, body: notice.body.slice(0, 600), at: now.toISOString() };
+    await changeSent(repository, (items) => [row, ...items].slice(0, KEEP));
+  } catch {
+    // The person has it either way; only the console's list is short of one.
+  }
+  await bumpOpsStat(repository, 'warnings', now);
+}
+
+/** Gone with the account they were sent to. */
+export async function eraseWarningsSent(repository: Repo, userId: string): Promise<void> {
+  if (!(await loadWarningsSent(repository)).some((row) => row.userId === userId)) return;
+  await changeSent(repository, (items) => items.filter((row) => row.userId !== userId));
 }
 
 export type OpsStat = 'alerts' | 'warnings' | 'decisions';

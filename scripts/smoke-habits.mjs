@@ -435,6 +435,24 @@ await check('an operator sees the habit on the account, and the warnings switch 
   const { opsActionCentreRoute: actionCentreRoute } = await import(new URL('action-centre-routes.js', fns));
   const waiting = async () => (await actionCentreRoute(req(seller.headers), ctx)).jsonBody.items.filter((item) => item.id.startsWith('habit:') && item.link === `users/${lotus}`).length;
   assert.equal(await waiting(), 1, 'two alerts about one account are one thing to do');
+  // The Warnings screen lists the same, and what people were sent.
+  const centre = await import(new URL('action-centre-routes.js', fns));
+  const screen = async (who = seller) => centre.opsWarningsRoute(req(who.headers), ctx);
+  assert.equal((await screen(buyer)).status, 403, 'operators only');
+  const shown = (await screen()).jsonBody;
+  assert.equal(shown.waiting.filter((item) => item.link === `users/${lotus}`).length, 1);
+  const told = shown.sent.find((entry) => entry.userId === lotus && /payments denied/.test(entry.title));
+  assert.match(told.body, /different customers/);
+  assert.ok(told.name && told.name !== 'Deleted account');
+  // One with nothing in it is closed without a decision; a crossed limit is not.
+  const calm = await member('Calm Alert');
+  await H.noteHabit(repository, calm.id, { kind: 'portfolio_copies', ref: 'one' });
+  const open = async () => (await screen()).jsonBody.waiting.find((item) => item.link === `users/${calm.id}`);
+  const alertId = (await open()).id.slice('habit:'.length);
+  assert.equal((await centre.opsInboxDoneRoute(req(buyer.headers, {}, { id: alertId }), ctx)).status, 403);
+  assert.equal((await centre.opsInboxDoneRoute(req(seller.headers, {}, { id: 'nope' }), ctx)).status, 404);
+  assert.equal((await centre.opsInboxDoneRoute(req(seller.headers, {}, { id: alertId }), ctx)).status, 200);
+  assert.equal(await open(), undefined);
   assert.equal((await admin.adminBehaviourReviewRoute(req(seller.headers, { id: lotus }, { decision: 'none' }), ctx)).status, 200);
   assert.equal(await waiting(), 0);
   const { loadPricing, savePricing } = await from('api/src/billing.js');
