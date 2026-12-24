@@ -58,7 +58,7 @@ const simulatedBillingRefused = simulatedMoneyRefused;
 
 /** What a visitor may read of the pricing: everything but who last edited it. */
 function publicPricing(pricing: Pricing) {
-  const { updatedBy: _by, ...rest } = pricing;
+  const { updatedBy: _by, limits: _limits, ...rest } = pricing;
   return rest;
 }
 
@@ -536,6 +536,13 @@ async function opsPricing(request: HttpRequest, _context: InvocationContext) {
   return json(200, await loadPricing(await getRepository()));
 }
 
+/** The limits saved, with whatever part of them was sent laid over; checked by cleanPricing after. */
+function mergeLimits(current: Pricing['limits'], sent: unknown) {
+  const input = (sent ?? {}) as { habits?: Record<string, object> };
+  const habits = Object.fromEntries(Object.entries(current.habits).map(([kind, row]) => [kind, { ...row, ...input.habits?.[kind] }]));
+  return { ...current, ...input, habits };
+}
+
 /** POST /api/ops/pricing/save - the whole document, or any part of it. */
 async function opsSavePricing(request: HttpRequest, _context: InvocationContext) {
   const user = await operator(request);
@@ -550,6 +557,8 @@ async function opsSavePricing(request: HttpRequest, _context: InvocationContext)
     gst: { ...current.gst, ...(input.gst as object | undefined), applyTo: { ...current.gst.applyTo, ...((input.gst as { applyTo?: object } | undefined)?.applyTo) } },
     pro: { ...current.pro, ...(input.pro as object | undefined), features: { ...current.pro.features, ...((input.pro as { features?: object } | undefined)?.features) } },
     cancels: { ...current.cancels, ...(input.cancels as object | undefined) },
+    behaviour: { ...current.behaviour, ...(input.behaviour as object | undefined) },
+    limits: mergeLimits(current.limits, input.limits),
     loyalty: {
       ...current.loyalty, ...(input.loyalty as object | undefined),
       rewardKinds: { ...current.loyalty.rewardKinds, ...((input.loyalty as { rewardKinds?: object } | undefined)?.rewardKinds) },

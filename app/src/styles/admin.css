@@ -463,3 +463,19 @@
 .feegrid__tag { justify-self: start; padding: 2px 8px; border-radius: 999px; font-size: var(--t-xs); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; background: color-mix(in srgb, var(--pink, #f0f) 18%, transparent); color: var(--pink, #f0f); }
 .feegrid__eg { display: grid; gap: 4px; padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, var(--ok) 8%, transparent); font-size: var(--t-xs); color: var(--text-dim); }
 .feegrid__eg b { color: var(--text); }
+
+/* Warning limits: each habit with its three numbers in line (LimitsView) */
+.limits { display: grid; }
+.limits__row { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 92px); gap: 6px 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--border); }
+.limits__row--head { padding: 0 0 6px; border-top: 0; font-size: var(--t-xs); font-weight: 700; color: var(--text-dim); }
+.limits__row label { display: grid; gap: 4px; }
+.limits__row label > span { display: none; font-size: var(--t-xs); color: var(--text-dim); }
+.limits__row input { width: 100%; }
+.limits__never { font-size: var(--t-xs); color: var(--text-dim); }
+.limits__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; align-items: end; }
+@media (max-width: 720px) {
+  .limits__row { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; }
+  .limits__row > :first-child { grid-column: 1 / -1; }
+  .limits__row--head { display: none; }
+  .limits__row label > span { display: block; }
+}

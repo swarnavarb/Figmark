@@ -1,7 +1,8 @@
 import {
-  HABITS, HABIT_KINDS, NEW_ACCOUNT_DAYS, addHabit, dropHabit, emptyHabits, givenReviews, habitCount, mostlyHarsh, reviewBurst, tipDue,
+  HABITS, HABIT_KINDS, addHabit, dropHabit, emptyHabits, givenReviews, habitCount, mostlyHarsh, reviewBurst, tipDue,
   type HabitKind, type HabitRecord,
 } from '../../shared/habits.js';
+import type { HabitLimit, WatchLimits } from '../../shared/watch-limits.js';
 import { loadPricing } from './billing.js';
 import { notifyOperators } from './community.js';
 import type { getRepository } from './data/index.js';
@@ -40,14 +41,14 @@ export async function eraseHabits(repository: Repo, userId: string): Promise<voi
 }
 
 /** What a warning says: what happened, and what to do. Kinds without one never warn the person. */
-const WORDS: Partial<Record<HabitKind, { title: string; body: (count: number, days: number) => string }>> = {
+const WORDS: Partial<Record<HabitKind, { title: string; body: (count: number, days: number, limits: WatchLimits) => string }>> = {
   spam: {
     title: 'Warning: posting or messaging too fast',
-    body: (n, days) => `You were stopped for sending too much at once ${n} times in ${days} days. Slow down, and do not send the same thing to many people. If it goes on, Figmark's team looks at your account.`,
+    body: (n, days) => `You were stopped for sending too much at once ${n} times in ${days} days. Slow down, and do not send the same thing to many people. If it goes on, Figmark's team may look at your account.`,
   },
   removed_content: {
     title: 'Warning: your posts or comments keep being removed',
-    body: (n, days) => `${n} things you wrote were taken down in ${days} days. Keep to what is true, respectful and about the item or trade. One more and Figmark's team looks at your account.`,
+    body: (n, days) => `${n} things you wrote were taken down in ${days} days. Keep to what is true, respectful and about the item or trade. If it goes on, Figmark's team may look at your account.`,
   },
   copied_photos: {
     title: 'Warning: that was not your photo',
@@ -55,7 +56,7 @@ const WORDS: Partial<Record<HabitKind, { title: string; body: (count: number, da
   },
   bill_over_estimate: {
     title: 'Warning: your bills keep coming out above the estimate',
-    body: (n, days) => `${n} parcels in ${days} days were billed 25% or more above what the customer saw when booking. Check your route prices and minimum weights, and tell customers about any extra charge before you bill it.`,
+    body: (n, days, limits) => `${n} parcels in ${days} days were billed ${limits.billFarPct}% or more above what the customer saw when booking. Check your route prices and minimum weights, and tell customers about any extra charge before you bill it.`,
   },
   store_denied_payments: {
     title: 'Warning: payments denied to several customers',
@@ -68,9 +69,8 @@ const WORDS: Partial<Record<HabitKind, { title: string; body: (count: number, da
 };
 
 /** What the operators are told. The person is not, beyond any warning above. */
-function alertBody(kind: HabitKind, count: number, detail: string): string {
-  const { hint, days } = HABITS[kind];
-  return `${hint} ${count} in ${days} days.${detail ? ` ${detail}` : ''} Nothing has been paused.`;
+function alertBody(kind: HabitKind, count: number, days: number, detail: string): string {
+  return `${HABITS[kind].hint} ${count} in ${days} days.${detail ? ` ${detail}` : ''} Nothing has been paused.`;
 }
 
 export interface HabitNote {
@@ -89,15 +89,16 @@ export interface HabitNote {
 export async function noteHabit(repository: Repo, userId: string | null | undefined, note: HabitNote, now = Date.now()): Promise<void> {
   if (!userId) return;
   try {
-    if (!(await loadPricing(repository)).behaviour.enabled) return;
+    const { behaviour, limits } = await loadPricing(repository);
+    if (!behaviour.enabled) return;
+    const limit = limits.habits[note.kind];
     const at = new Date(now).toISOString();
     let result: ReturnType<typeof addHabit> | null = null;
     await changeHabits(repository, userId, (record) => {
-      result = addHabit(record, note.kind, { at, ref: note.ref, ...(note.who ? { who: note.who } : {}) });
+      result = addHabit(record, note.kind, { at, ref: note.ref, ...(note.who ? { who: note.who } : {}) }, limit);
       return result.record;
     });
     const { count, warn, alert } = result!;
-    const rule = HABITS[note.kind];
     if (warn && note.kind === 'rejected_reports') {
       // A reminder of what the button is for, not a telling-off: reporting in good faith is wanted.
       await notify(repository, [userId], {
@@ -108,15 +109,15 @@ export async function noteHabit(repository: Repo, userId: string | null | undefi
       });
     } else if (warn && WORDS[note.kind]) {
       const words = WORDS[note.kind]!;
-      await notify(repository, [userId], { kind: 'behaviour_warning', title: words.title, body: words.body(count, rule.days), link: note.link ?? '/me' });
+      await notify(repository, [userId], { kind: 'behaviour_warning', title: words.title, body: words.body(count, limit.days, limits), link: note.link ?? '/me' });
       await bumpOpsStat(repository, 'warnings', new Date(now));
     }
     if (alert) {
       const person = await repository.getUserById(userId);
       await notifyOperators(repository, {
         kind: 'behaviour', habit: true,
-        title: `${person?.displayName ?? 'Someone'}: ${rule.label.toLowerCase()} (${count})`,
-        body: alertBody(note.kind, count, note.detail ?? ''),
+        title: `${person?.displayName ?? 'Someone'}: ${HABITS[note.kind].label.toLowerCase()} (${count})`,
+        body: alertBody(note.kind, count, limit.days, note.detail ?? ''),
         link: `users/${encodeURIComponent(userId)}`,
       });
     }
@@ -138,15 +139,17 @@ export async function forgetHabit(repository: Repo, userId: string, kind: HabitK
 
 /** The kinds that stand on one account, as the console lists them beside the shop-order counts. */
 export async function habitRows(repository: Repo, userId: string, now = Date.now()) {
-  const record = await loadHabits(repository, userId);
+  const [record, { limits }] = await Promise.all([loadHabits(repository, userId), loadPricing(repository)]);
   return HABIT_KINDS.map((kind) => {
-    const { label, hint, alertAt, warnAt, days } = HABITS[kind];
+    const { label, hint } = HABITS[kind];
+    const { alertAt, warnAt, days }: HabitLimit = limits.habits[kind];
     // A pair is as strong as its strongest: three buyers once each is ordinary.
     const count = kind === 'referral_pair'
-      ? Math.max(0, ...[...new Set((record.events[kind] ?? []).map((event) => event.who))].map((who) => habitCount(record, kind, now, who)))
-      : habitCount(record, kind, now);
-    return { kind, label: `${label} (${days} days)`, hint, count, limit: alertAt ?? warnAt ?? 1 };
-  }).filter((row) => row.count > 0);
+      ? Math.max(0, ...[...new Set((record.events[kind] ?? []).map((event) => event.who))].map((who) => habitCount(record, kind, now, days, who)))
+      : habitCount(record, kind, now, days);
+    return { kind, label: `${label} (${days} days)`, hint, count, limit: alertAt || warnAt || 0 };
+    // Turned off altogether is nothing to show.
+  }).filter((row) => row.count > 0 && row.limit > 0);
 }
 
 /* ── Too fast ────────────────────────────────────────────────────────── */
@@ -172,21 +175,22 @@ export async function noteTooFast(repository: Repo, userId: string, action: stri
 
 /**
  * After somebody leaves a low rating: if nearly everything they write is one
- * or two stars, a friendly word on balanced feedback, at most every 90 days.
+ * or two stars, a friendly word on balanced feedback, and not again for months.
  * It asks for fair, not for higher, and touches nothing on their account.
  */
 export async function tipReviewer(repository: Repo, authorId: string, stars: number, now = Date.now()): Promise<void> {
   if (stars > 2) return;
   try {
-    if (!tipDue(await loadHabits(repository, authorId), now)) return;
+    const { limits } = await loadPricing(repository);
+    if (!limits.tipMinReviews || !tipDue(await loadHabits(repository, authorId), now, limits.tipEveryDays)) return;
     const [trade, pages, requests] = await Promise.all([
       repository.listReviewsByAuthor(authorId), repository.listStoreReviewsByAuthor(authorId), repository.listServiceRequestsBy(authorId),
     ]);
-    if (!mostlyHarsh(givenReviews(trade, pages, requests), now)) return;
+    if (!mostlyHarsh(givenReviews(trade, pages, requests), now, limits)) return;
     // Asked again inside the write, so two reviews at once send one tip.
     let send = false;
     await changeHabits(repository, authorId, (record) => {
-      send = tipDue(record, now);
+      send = tipDue(record, now, limits.tipEveryDays);
       return send ? { ...record, tipAt: new Date(now).toISOString() } : record;
     });
     if (!send) return;
@@ -206,16 +210,17 @@ export async function watchPageRatings(
   repository: Repo, store: { ownerId: string; subjectId: string; name: string }, now = Date.now(),
 ): Promise<void> {
   try {
+    const { limits } = await loadPricing(repository);
     const reviews = await repository.listStoreReviews(store.subjectId);
-    const recent = reviews.filter((review) => Date.parse(review.createdAt) >= now - 3 * 86_400_000);
-    if (recent.length < 3) return;
+    const recent = reviews.filter((review) => Date.parse(review.createdAt) >= now - limits.burstHours * 3_600_000);
+    if (recent.length === 0) return;
     const authors = await repository.listUsersByIds([...new Set(recent.map((review) => review.authorId))]);
-    const fresh = new Set(authors.filter((user) => Date.parse(user.createdAt) >= now - NEW_ACCOUNT_DAYS * 86_400_000).map((user) => user.id));
-    const burst = reviewBurst(reviews, fresh, now);
+    const fresh = new Set(authors.filter((user) => Date.parse(user.createdAt) >= now - limits.newAccountDays * 86_400_000).map((user) => user.id));
+    const burst = reviewBurst(recent, fresh, now, limits);
     if (!burst) return;
     await noteHabit(repository, store.ownerId, {
       kind: 'review_burst', ref: `${store.subjectId}:${new Date(now).toISOString().slice(0, 10)}`,
-      detail: `${store.name} got ${burst.count} ${burst.stars}-star page ratings in two days, ${burst.fresh} from accounts under ${NEW_ACCOUNT_DAYS} days old.`,
+      detail: `${store.name} got ${burst.count} ${burst.stars}-star page ratings in ${limits.burstHours} hours, ${burst.fresh} from accounts under ${limits.newAccountDays} days old.`,
     }, now);
   } catch (err) {
     console.error('Could not check page ratings:', err);

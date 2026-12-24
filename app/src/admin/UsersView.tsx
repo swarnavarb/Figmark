@@ -717,7 +717,7 @@ function BehaviourPanel({ rows, user, onChanged }: {
         ))}
       </dl>
       <p className="field__hint" style={{ margin: 0 }}>
-        Shop orders are counted over the window set under Pricing, and they were warned each time. Rows that name their own days
+        Limits are set under Warning limits. Shop orders share one window, and they were warned each time. Rows that name their own days
         cover social, freight and studios. Possible fraud is told to you only.
       </p>
       {review && (

@@ -28,6 +28,7 @@ const DnaReportsView = lazy(() => import('./DnaReportsView').then((module) => ({
 const PhotoDnaView = lazy(() => import('./PhotoDnaView').then((module) => ({ default: module.PhotoDnaView })));
 const PhotoLearningView = lazy(() => import('./PhotoLearningView').then((module) => ({ default: module.PhotoLearningView })));
 const SettingsView = lazy(() => import('./SettingsView').then((module) => ({ default: module.SettingsView })));
+const LimitsView = lazy(() => import('./LimitsView').then((module) => ({ default: module.LimitsView })));
 const PricingView = lazy(() => import('./PricingView').then((module) => ({ default: module.PricingView })));
 const CancelsAdminView = lazy(() => import('./ProAdminView').then((module) => ({ default: module.CancelsAdminView })));
 const FeesAdminView = lazy(() => import('./ProAdminView').then((module) => ({ default: module.FeesAdminView })));
@@ -216,6 +217,7 @@ function Console() {
           : tab === 'challenge' ? <ChallengeView />
           : tab === 'settings' ? <SettingsView />
           : tab === 'pricing' ? <PricingView />
+          : tab === 'limits' ? <LimitsView />
           : tab === 'pro' ? <ProAdminView />
           : tab === 'fees' ? <FeesAdminView />
           : tab === 'places' ? <PlacesView />

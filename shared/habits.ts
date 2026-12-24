@@ -11,6 +11,7 @@
  */
 import type { Review, StoreReview } from './models.js';
 import type { ServiceRequest } from './service-work.js';
+import type { HabitLimit, WatchLimits } from './watch-limits.js';
 
 export const HABIT_KINDS = [
   'spam', 'removed_content', 'rejected_reports', 'copied_photos', 'referral_pair',
@@ -32,6 +33,7 @@ export interface HabitRule {
   byPerson?: boolean;
 }
 
+/** What each kind is, with the numbers it starts from: operators change those (watch-limits.ts). */
 export const HABITS: Record<HabitKind, HabitRule> = {
   spam: { label: 'Posting or messaging too fast', hint: 'Stopped by the speed limit on posts, comments or messages, again and again.', days: 7, warnAt: 3, alertAt: 5 },
   removed_content: { label: 'Posts or comments removed', hint: 'What they wrote was disputed and taken down.', days: 90, warnAt: 2, alertAt: 3 },
@@ -61,11 +63,13 @@ export interface HabitRecord {
 export const emptyHabits = (): HabitRecord => ({ events: {}, told: {}, tipAt: null });
 const HABIT_EVENTS_MAX = 60;
 const DAY_MS = 86_400_000;
+/** Kept this long whatever the window, so widening it finds what already happened. */
+const KEEP_DAYS = 180;
 
 /** How many of a kind stand in its window; `who` narrows a pair to one person. */
-export function habitCount(record: HabitRecord, kind: HabitKind, now: number, who?: string): number {
+export function habitCount(record: HabitRecord, kind: HabitKind, now: number, days: number, who?: string): number {
   const rule = HABITS[kind];
-  const from = now - rule.days * DAY_MS;
+  const from = now - days * DAY_MS;
   const live = (record.events[kind] ?? []).filter((event) => Date.parse(event.at) >= from && (who === undefined || event.who === who));
   return rule.byPerson ? new Set(live.map((event) => event.who ?? event.ref)).size : live.length;
 }
@@ -75,21 +79,21 @@ export function habitCount(record: HabitRecord, kind: HabitKind, now: number, wh
  * hears once per window, so a bad week is one message and not ten. Pure:
  * safe to run again when a write loses a race.
  */
-export function addHabit(record: HabitRecord, kind: HabitKind, event: HabitEvent): { record: HabitRecord; count: number; warn: boolean; alert: boolean } {
-  const rule = HABITS[kind];
+export function addHabit(record: HabitRecord, kind: HabitKind, event: HabitEvent, limit: HabitLimit): { record: HabitRecord; count: number; warn: boolean; alert: boolean } {
   const now = Date.parse(event.at);
   const pair = kind === 'referral_pair' ? event.who : undefined;
   const known = record.events[kind] ?? [];
-  if (known.some((row) => row.ref === event.ref)) return { record, count: habitCount(record, kind, now, pair), warn: false, alert: false };
-  const from = now - rule.days * DAY_MS;
-  const events = [...known.filter((row) => Date.parse(row.at) >= from), event].slice(-HABIT_EVENTS_MAX);
+  if (known.some((row) => row.ref === event.ref)) return { record, count: habitCount(record, kind, now, limit.days, pair), warn: false, alert: false };
+  const from = now - limit.days * DAY_MS;
+  const events = [...known.filter((row) => Date.parse(row.at) >= now - KEEP_DAYS * DAY_MS), event].slice(-HABIT_EVENTS_MAX);
   const next: HabitRecord = { ...record, events: { ...record.events, [kind]: events }, told: { ...record.told } };
-  const count = habitCount(next, kind, now, pair);
+  const count = habitCount(next, kind, now, limit.days, pair);
   const key = pair ? `${kind}:${pair}` : kind;
   const told = next.told[key] ?? {};
-  const due = (limit: number | null, last?: string) => limit !== null && count >= limit && !(last && Date.parse(last) >= from);
-  const warn = due(rule.warnAt, told.warnedAt);
-  const alert = due(rule.alertAt, told.alertedAt);
+  // Zero is off, like null.
+  const due = (times: number | null, last?: string) => Boolean(times) && count >= times! && !(last && Date.parse(last) >= from);
+  const warn = due(limit.warnAt, told.warnedAt);
+  const alert = due(limit.alertAt, told.alertedAt);
   if (warn || alert) next.told[key] = { ...told, ...(warn ? { warnedAt: event.at } : {}), ...(alert ? { alertedAt: event.at } : {}) };
   return { record: next, count, warn, alert };
 }
@@ -103,10 +107,6 @@ export function dropHabit(record: HabitRecord, kind: HabitKind, ref: string): Ha
 
 /* ── Reviews ─────────────────────────────────────────────────────────── */
 
-export const TIP_MIN_REVIEWS = 5;
-export const TIP_LOW_SHARE = 0.8;
-export const TIP_MIN_SUBJECTS = 3;
-export const TIP_EVERY_DAYS = 90;
 const TIP_LOOKBACK_DAYS = 365;
 
 export interface GivenReview { subjectId: string; stars: number; at: string }
@@ -116,15 +116,18 @@ export interface GivenReview { subjectId: string; stars: number; at: string }
  * shops. It earns a friendly tip and nothing else: no count against them, no
  * review hidden, no word to anybody. Some people really are unlucky.
  */
-export function mostlyHarsh(reviews: readonly GivenReview[], now: number): boolean {
+export function mostlyHarsh(
+  reviews: readonly GivenReview[], now: number, limits: Pick<WatchLimits, 'tipMinReviews' | 'tipLowPct' | 'tipMinShops'>,
+): boolean {
+  if (!limits.tipMinReviews) return false;
   const recent = reviews.filter((review) => Date.parse(review.at) >= now - TIP_LOOKBACK_DAYS * DAY_MS);
   const low = recent.filter((review) => review.stars <= 2);
-  return recent.length >= TIP_MIN_REVIEWS && low.length / recent.length >= TIP_LOW_SHARE
-    && new Set(low.map((review) => review.subjectId)).size >= TIP_MIN_SUBJECTS;
+  return recent.length >= limits.tipMinReviews && low.length * 100 >= limits.tipLowPct * recent.length
+    && new Set(low.map((review) => review.subjectId)).size >= limits.tipMinShops;
 }
 
-export const tipDue = (record: HabitRecord, now: number): boolean =>
-  !record.tipAt || now - Date.parse(record.tipAt) >= TIP_EVERY_DAYS * DAY_MS;
+export const tipDue = (record: HabitRecord, now: number, everyDays: number): boolean =>
+  !record.tipAt || now - Date.parse(record.tipAt) >= everyDays * DAY_MS;
 
 /** Everything one person wrote, in one shape. */
 export function givenReviews(trade: readonly Review[], pages: readonly StoreReview[], requests: readonly ServiceRequest[]): GivenReview[] {
@@ -136,30 +139,21 @@ export function givenReviews(trade: readonly Review[], pages: readonly StoreRevi
   ];
 }
 
-export const BURST_HOURS = 48;
-export const BURST_COUNT = 5;
-export const BURST_NEW_COUNT = 3;
-export const NEW_ACCOUNT_DAYS = 14;
-
-/** A run of same-way extreme page ratings: five in two days, or three from brand-new accounts. */
+/** A run of same-way extreme page ratings: enough of them close together, or fewer from brand-new accounts. */
 export function reviewBurst(
   reviews: readonly { authorId: string; rating: number; createdAt: string }[], newAuthors: ReadonlySet<string>, now: number,
+  limits: Pick<WatchLimits, 'burstHours' | 'burstCount' | 'burstNewCount'>,
 ): { stars: 1 | 5; count: number; fresh: number } | null {
-  const recent = reviews.filter((review) => Date.parse(review.createdAt) >= now - BURST_HOURS * 3_600_000);
+  const recent = reviews.filter((review) => Date.parse(review.createdAt) >= now - limits.burstHours * 3_600_000);
   for (const stars of [1, 5] as const) {
     const same = recent.filter((review) => review.rating === stars);
     const fresh = same.filter((review) => newAuthors.has(review.authorId)).length;
-    if (same.length >= BURST_COUNT || fresh >= BURST_NEW_COUNT) return { stars, count: same.length, fresh };
+    if ((limits.burstCount && same.length >= limits.burstCount) || (limits.burstNewCount && fresh >= limits.burstNewCount)) return { stars, count: same.length, fresh };
   }
   return null;
 }
 
 /* ── Bills ───────────────────────────────────────────────────────────── */
-
-/** Above this the customer is told how the bill compares. */
-export const BILL_TELL_PCT = 10;
-/** Above this it counts towards the forwarder's warning. */
-export const BILL_FAR_PCT = 25;
 
 /** How far a bill is above the estimate shown at booking, in whole percent; null when there was no fair estimate. */
 export function overEstimatePct(estimateMinor: number, billedMinor: number): number | null {

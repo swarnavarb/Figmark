@@ -17,7 +17,9 @@ import { SkelCards } from '../components/PageSkeletons';
  * the fee it was made on.
  */
 
-type Draft = Omit<Pricing, 'updatedAt' | 'updatedBy'>;
+/** Warnings have a screen of their own (LimitsView), so saving here never touches them. */
+type Draft = Omit<Pricing, 'updatedAt' | 'updatedBy' | 'behaviour' | 'limits'>;
+const draftOf = ({ updatedAt: _at, updatedBy: _by, behaviour: _signs, limits: _limits, ...rest }: Pricing): Draft => rest;
 const rupees = (minor: number) => String(minor / 100);
 const toMinor = (text: string) => Math.round(Number(text || 0) * 100);
 const pct = (bp: number) => String(bp / 100);
@@ -101,8 +103,7 @@ export function PricingView() {
 
   const fill = (pricing: Pricing) => {
     setSaved(pricing);
-    const { updatedAt: _at, updatedBy: _by, ...rest } = pricing;
-    setDraft(structuredClone(rest));
+    setDraft(structuredClone(draftOf(pricing)));
   };
   useEffect(() => {
     void admin.pricing().then(fill).catch((err) => setError(err instanceof ApiRequestError ? err.message : 'Could not load the pricing.'));
@@ -112,7 +113,7 @@ export function PricingView() {
   if (!draft) return <p className="notice notice--error">{error}</p>;
 
   const change = (next: Partial<Draft>) => { setDraft({ ...draft, ...next }); setOk(false); };
-  const changed = saved && JSON.stringify((({ updatedAt: _a, updatedBy: _b, ...rest }) => rest)(saved)) !== JSON.stringify(draft);
+  const changed = saved && JSON.stringify(draftOf(saved)) !== JSON.stringify(draft);
 
   async function save() {
     setBusy(true);
@@ -298,35 +299,6 @@ export function PricingView() {
           <input type="checkbox" checked={draft.cancels.pauseDirect} onChange={(e) => change({ cancels: { ...draft.cancels, pauseDirect: e.target.checked } })} />
           <span>Pause direct buying for a flagged seller - buyers can only pay through the gateway until it is cleared</span>
         </label>
-      </div>
-
-      <div className="card card--pad stack">
-        <h2>Warning signs</h2>
-        <p className="field__hint" style={{ margin: 0 }}>
-          Every time one of these happens the person is warned, with how many they have left. At the limit you are
-          notified and they wait under People for your decision: no action, a final warning, or a pause. Nothing is
-          paused unless you decide it.
-        </p>
-        <label className="row" style={{ gap: 8 }}>
-          <input type="checkbox" checked={draft.behaviour.enabled} onChange={(e) => change({ behaviour: { ...draft.behaviour, enabled: e.target.checked } })} />
-          <span>Warn about these patterns</span>
-        </label>
-        <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
-          {([
-            ['windowDays', 'Counted over (days)'],
-            ['fakeClaims', 'Payment claims not received'],
-            ['unpaidOrders', 'Items set aside and not paid'],
-            ['waitlistNoShows', 'Waitlist spots not paid'],
-            ['refundOverdueDays', 'Refund not returned after (days)'],
-            ['deniedPayments', 'Sellers: buyers told payment never arrived'],
-          ] as const).map(([key, label]) => (
-            <label key={key} className="field" style={{ maxWidth: 180 }}>
-              <span>{label}</span>
-              <input type="number" inputMode="numeric" value={draft.behaviour[key]}
-                onChange={(e) => change({ behaviour: { ...draft.behaviour, [key]: Math.round(Number(e.target.value) || 0) } })} />
-            </label>
-          ))}
-        </div>
       </div>
 
       <div className="card card--pad stack">
