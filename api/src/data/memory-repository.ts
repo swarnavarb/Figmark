@@ -705,6 +705,13 @@ export class MemoryRepository implements Repository {
     return true;
   }
 
+  async dropPhone(user: User): Promise<void> {
+    const previous = user.phone ? normaliseIdentifier(user.phone) : null;
+    user.phone = null;
+    await this.updateUser(user);
+    if (previous) this.identifiers.delete(previous);
+  }
+
   async linkGoogle(user: User, sub: string): Promise<boolean> {
     const next = googleIdentifier(sub);
     const holder = this.identifiers.get(next);

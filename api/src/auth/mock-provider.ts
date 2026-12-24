@@ -391,13 +391,13 @@ export class MockAuthProvider implements AuthService {
     return this.sessionFor(user);
   }
 
-  /** Makes an account from a Google sign-in: no password, and no phone until the WhatsApp step. */
+  /** Makes an account from a Google sign-in: no password. */
   async googleSignUp(who: GoogleIdentity, body: { displayName?: string; acceptTerms?: boolean }): Promise<LoginResponse> {
     this.requireSigningKey();
     const displayName = (body.displayName ?? '').trim().slice(0, 80) || who.name;
     if (!displayName) throw new AuthError(400, 'invalid_signup', 'Please enter your name.');
     return this.register({
-      displayName, email: who.email, phone: null, passwordHash: null, googleSub: who.sub,
+      displayName, email: who.email, passwordHash: null, googleSub: who.sub,
       emailProved: who.ownsMailbox, username: null, usernameSuggested: true, acceptTerms: body.acceptTerms,
     });
   }
@@ -684,28 +684,18 @@ export class MockAuthProvider implements AuthService {
     this.requireSigningKey();
     const displayName = request.displayName?.trim();
     const email = request.email?.trim().toLowerCase();
-    // One canonical form, so the WhatsApp sender and the Aadhaar hash can be
-    // compared with it exactly.
-    const phone = normalizeIndianMobile(request.phone);
 
     if (!displayName) throw new AuthError(400, 'invalid_signup', 'Please enter your name.');
     requireTerms(request.acceptTerms);
     if (!email || !email.includes('@')) {
       throw new AuthError(400, 'invalid_signup', 'Please enter a valid email address.');
     }
-    if (!phone) {
-      throw new AuthError(
-        400,
-        'invalid_signup',
-        'Please enter a valid Indian mobile number (10 digits) - the one linked to your Aadhaar and on WhatsApp.',
-      );
-    }
     const weak = await passwordProblem(request.password ?? '', {
       email, username: request.username, displayName,
     }, { breachCheck: config.passwordBreachCheck });
     if (weak) throw new AuthError(400, 'invalid_signup', weak);
     return this.register({
-      displayName, email, phone, passwordHash: await hashPasswordAsync(request.password), googleSub: null, emailProved: false,
+      displayName, email, passwordHash: await hashPasswordAsync(request.password), googleSub: null, emailProved: false,
       username: request.username?.trim().toLowerCase() || null, usernameSuggested: request.usernameSuggested === true,
       acceptTerms: request.acceptTerms,
     });
@@ -713,12 +703,12 @@ export class MockAuthProvider implements AuthService {
 
   /** The account itself, once whoever asked for it has been checked: the handle, the row, the session. */
   private async register(details: {
-    displayName: string; email: string; phone: string | null;
+    displayName: string; email: string;
     passwordHash: string | null; googleSub: string | null; emailProved: boolean;
     username: string | null; usernameSuggested: boolean; acceptTerms: boolean | undefined;
   }): Promise<LoginResponse> {
     requireTerms(details.acceptTerms);
-    const { displayName, email, phone } = details;
+    const { displayName, email } = details;
     // A handle is how this account is addressed and messaged, so it is picked
     // at sign-up rather than bolted on later. Offered as a suggestion from the
     // name, and typed over if they would rather.
@@ -770,7 +760,9 @@ export class MockAuthProvider implements AuthService {
       created = await this.repository.createUser({
         id: userId,
         email,
-        phone,
+        // No number is taken at sign-up: one typed in proves nothing, and would
+        // hold it against its real owner. The WhatsApp message brings it.
+        phone: null,
         displayName,
         username,
         isAdmin: false,

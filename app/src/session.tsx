@@ -33,7 +33,7 @@ interface SessionValue {
   signIn: (identifier: string, password: string, otp?: string) => Promise<void>;
   /** Sets a new password with an emailed code and signs in with it. */
   resetPassword: (identifier: string, code: string, password: string, otp?: string) => Promise<void>;
-  signUp: (body: { displayName: string; username?: string; usernameSuggested?: boolean; email: string; phone: string; password: string; acceptTerms: boolean; captchaToken?: string }) => Promise<void>;
+  signUp: (body: { displayName: string; username?: string; usernameSuggested?: boolean; email: string; password: string; acceptTerms: boolean; captchaToken?: string }) => Promise<void>;
   /** Google's ID token: signs in, makes an account when `create` is sent, or answers `new` and changes nothing. */
   withGoogle: (body: GoogleAuthRequest) => Promise<GoogleAuthResponse>;
   /** Google's client ID for this deployment; null when Google sign-in is off here, undefined until known. */

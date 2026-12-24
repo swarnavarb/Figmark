@@ -243,10 +243,9 @@ await check('creates an account and reserves both identifiers', async () => {
   assert.equal(created.user.capabilities.canBuy, false);
   assert.equal(created.user.verification.phone, 'unverified');
   assert.equal(created.user.verification.email, 'pending');
-  // Both identifiers must now resolve to the new account.
-  for (const id of ['priya@figmark.example', '+919777000111']) {
-    assert.equal((await repository.getUserByIdentifier(id)).id, created.user.id);
-  }
+  assert.equal((await repository.getUserByIdentifier('priya@figmark.example')).id, created.user.id);
+  // A number sent in is not kept: only a WhatsApp message puts one on the account.
+  assert.equal(await repository.getUserByIdentifier('+919777000111'), null);
 });
 
 await expectAuthError('refuses a duplicate identifier', 'identifier_taken', () =>

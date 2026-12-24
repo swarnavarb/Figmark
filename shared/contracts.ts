@@ -101,7 +101,6 @@ export interface SignupRequest {
    */
   usernameSuggested?: boolean;
   email: string;
-  phone: string;
   password: string;
   /** Ticked "I agree to the Terms and the Privacy Policy". Sign-up is refused without it. */
   acceptTerms?: boolean;

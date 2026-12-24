@@ -22,7 +22,7 @@ import type { NotificationCategory, ReviewKind } from '@shared/notifications';
 import type { FirstDibsView, NotificationPrefs, OrderPhoto, PhotoAudience } from '@shared/models';
 import type { BanScope } from '@shared/shop-bans';
 import type { VerifiedChecks } from '@shared/verification';
-import type { ReviewRequest, ReviewStep, SignupAbout } from '@shared/models';
+import type { Gender, ReviewRequest, ReviewStep, SignupAbout } from '@shared/models';
 import type {
   ApiError,
   AuthUser,
@@ -2962,6 +2962,8 @@ export interface VerificationStatus {
   phoneChallenge: { expiresAt: string; error: string | null } | null;
   emailCodePending: boolean;
   aadhaar: { name: string; dob: string; gender: string; last4: string; at: string } | null;
+  /** Their own date of birth and gender, as last saved. */
+  details: { dob: string | null; gender: Gender | null };
   ready: { email: boolean; whatsapp: boolean; aadhaar: boolean };
   /** A manual review asked for and not yet decided. */
   review: ReviewRequest | null;
@@ -3611,7 +3613,7 @@ export const api = {
   login: (identifier: string, password: string, otp?: string) =>
     post<LoginResponse>('/auth/login', { identifier, password, ...(otp ? { otp } : {}) }),
 
-  signup: (body: { displayName: string; username?: string; usernameSuggested?: boolean; email: string; phone: string; password: string; acceptTerms: boolean; captchaToken?: string }) =>
+  signup: (body: { displayName: string; username?: string; usernameSuggested?: boolean; email: string; password: string; acceptTerms: boolean; captchaToken?: string }) =>
     post<SignupResponse>('/auth/signup', body),
 
   /** Google's ID token, checked on the server: signs in, or answers `new` until `create` is sent. */
@@ -4410,7 +4412,7 @@ export const api = {
     post<{ review: PageReview }>(`/users/${encodeURIComponent(userId)}/page-reviews/new`, body),
   saveProfile: (body: { bio?: string; photoUrl?: string; coverUrl?: string; tags?: string[] }) =>
     post<{ profile: { bio: string; photoUrl: string | null; coverUrl: string | null; tags: string[] } }>('/me/profile', body),
-  saveAbout: (body: Partial<Pick<SignupAbout, 'hereTo' | 'interests' | 'pincode'>>) => post<{ about: SignupAbout }>('/me/about', body),
+  saveAbout: (body: Partial<Pick<SignupAbout, 'hereTo' | 'interests' | 'pincode' | 'dob' | 'gender'>>) => post<{ about: SignupAbout }>('/me/about', body),
   setUsername: (username: string) => post<{ username: string }>('/me/username', { username }),
 
   storefront: () =>
