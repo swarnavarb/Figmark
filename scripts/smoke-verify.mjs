@@ -559,8 +559,9 @@ await check('it goes with a lost check, with new details, and when taken back', 
   assert.equal(sellerTierOf({ verification: { ...row.verification, phone: 'unverified' } }), 'unverified');
   assert.equal((await decide(priya, { approve: false, note: 'GSTIN cancelled', askedAt })).status, 200);
   assert.equal(await tierOf(priya), 'verified');
-  const [notice] = await repository.listNotifications(priya.id, 5);
-  assert.match(notice.body, /GSTIN cancelled/);
+  // Looked for rather than read off the top: the approval can carry the same millisecond.
+  const notices = await repository.listNotifications(priya.id, 5);
+  assert.ok(notices.some((notice) => /GSTIN cancelled/.test(notice.body)), 'the reason reaches them');
   await sendBusiness(priya, DETAILS);
   assert.equal(await tierOf(priya), 'verified');
   const gone = await sendBusiness(priya, { withdraw: true });
