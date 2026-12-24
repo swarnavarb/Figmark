@@ -25,7 +25,7 @@ import { getRepository } from '../data/index.js';
 import { error, handler, json } from './http.js';
 import { SALE_MILESTONES, badgeDetail, topSaleBadge, type Badge, type BadgeKind } from '../../../shared/play.js';
 import { affiliateUnitMinor } from '../../../shared/affiliate.js';
-import { verifiedChecks } from '../../../shared/verification.js';
+import { sellerTierOf, verifiedChecks } from '../../../shared/verification.js';
 import { storeFactsFrom } from '../store-facts.js';
 import { realFollowerCount } from '../follower-count.js';
 import { getPhotoStore } from '../storage/index.js';
@@ -1281,7 +1281,7 @@ async function publicProfile(request: HttpRequest, _context: InvocationContext) 
     followerCount,
     following,
     rating,
-    tier: shop?.tier ?? null,
+    tier: shop ? sellerTierOf(user) : null,
     pro: isStore && isProActive(user.pro),
     // Open, paused (with when it lifts) or stopped for orders.
     orderStatus: isStore ? shopStatusOf(shop?.orderStatus) : null,

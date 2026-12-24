@@ -1,3 +1,4 @@
+import type { BusinessIdKind, BusinessRegistration, VerificationState } from '@shared/models';
 import type { CoachPlan, CoachPrefsView, CoachSignals } from '@shared/coach';
 import type { AddressInput, OrderPlaces, OrderShipTo, ShippingAddress } from '@shared/shipping';
 import type { OwnResults } from '@shared/coach-log';
@@ -2964,6 +2965,8 @@ export interface VerificationStatus {
   ready: { email: boolean; whatsapp: boolean; aadhaar: boolean };
   /** A manual review asked for and not yet decided. */
   review: ReviewRequest | null;
+  /** The business registration sent, if any, and where it stands. */
+  business: (Omit<BusinessRegistration, 'decidedBy'> & { status: VerificationState['businessRegistration'] }) | null;
   /** What the account may do now; `byOperator` when an operator decided it rather than the checks. */
   access: { canBuy: boolean; canSell: boolean; byOperator: boolean };
 }
@@ -3640,6 +3643,10 @@ export const api = {
   changePhone: (phone: string) => post<{ status: VerificationStatus }>('/verify/phone/number', { phone }),
   verifyAadhaar: (qr: string) => post<{ status: VerificationStatus }>('/verify/aadhaar', { qr, consent: true }),
   requestReview: (stuckOn: ReviewStep, note: string) => post<{ status: VerificationStatus }>('/verify/review', { stuckOn, note }),
+  /** Send a business registration to be checked for the green tick. */
+  requestBusiness: (body: { legalName: string; idKind: BusinessIdKind; idNumber: string; address: string }) =>
+    post<{ status: VerificationStatus }>('/verify/business', body),
+  withdrawBusiness: () => post<{ status: VerificationStatus }>('/verify/business', { withdraw: true }),
   withdrawReview: () => post<{ status: VerificationStatus }>('/verify/review', { withdraw: true }),
   /** TEMPORARY: the /verify/aadhaar-test page. Saves nothing. */
   testAadhaar: <T>(qr: string, phone: string, email: string) => post<T>('/verify/aadhaar/test', { qr, phone, email }),

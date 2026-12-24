@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { TradeRight } from '@shared/models';
+import { SELLER_TIER_LABELS, type SellerTier } from '@shared/enums';
+import { BUSINESS_IDS } from '@shared/verification';
 import { BEHAVIOUR_DECISIONS, BEHAVIOUR_LABELS, DECISION_LABELS, type BehaviourDecision } from '@shared/behaviour';
 import { backOps, goOps, useOpsFocus, useOpsPath } from './nav';
 import { ApiRequestError, admin, type AdminUserDetail, type AdminUserRow, type EmailProviderUsage } from './api';
@@ -32,6 +34,8 @@ export function UsersView() {
   // People stuck on a check who asked for a look: kept apart from the list so
   // they are not lost on page three of it.
   const [waiting, setWaiting] = useState<AdminUserRow[]>([]);
+  // Shops that sent a business registration for the green tick.
+  const [businesses, setBusinesses] = useState<AdminUserRow[]>([]);
   // Over a warning-sign limit with no decision yet: the operators' to-do.
   const [warned, setWarned] = useState<(AdminUserRow & { waitingSince: string | null })[]>([]);
 
@@ -39,6 +43,7 @@ export function UsersView() {
     setError(null);
     // The queue is a convenience on top of the list; it failing must not hide the list.
     admin.reviews().then((result) => setWaiting(result.users), () => setWaiting([]));
+    admin.businessRequests().then((result) => setBusinesses(result.users), () => setBusinesses([]));
     admin.behaviourReviews().then((result) => setWarned(result.users), () => setWarned([]));
     try {
       const result = await admin.users(query);
@@ -151,6 +156,22 @@ export function UsersView() {
                 </span>
               </div>
               <div className="userrow__tags"><VerifiedTags row={row} /></div>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {businesses.length > 0 && (
+        <div className="card card--pad stack">
+          <span className="card__title">Business registrations to check ({businesses.length})</span>
+          {businesses.map((row) => row.business && (
+            <button key={row.id} type="button" className="userrow" onClick={() => goOps(`users/${row.id}/business`)}>
+              <div className="userrow__main">
+                <span className="userrow__name">{row.business.legalName}</span>
+                <span className="userrow__meta">
+                  {row.displayName} · {BUSINESS_IDS[row.business.idKind].label} {row.business.idNumber} · asked {formatDate(row.business.askedAt)}
+                </span>
+              </div>
             </button>
           ))}
         </div>
@@ -274,7 +295,7 @@ function UserDetail({ id, part, onClose }: { id: string; /** The panel to open a
           <div className="kv"><dt>Joined</dt><dd>{formatDate(user.createdAt)}</dd></div>
           <div className="kv">
             <dt>Store</dt>
-            <dd>{user.store ? `${user.store.name} (${user.store.tier}, ${user.store.followerCount} follower${user.store.followerCount === 1 ? '' : 's'})` : 'None'}</dd>
+            <dd>{user.store ? `${user.store.name} (${SELLER_TIER_LABELS[user.store.tier as SellerTier]}, ${user.store.followerCount} follower${user.store.followerCount === 1 ? '' : 's'})` : 'None'}</dd>
           </div>
           <div className="kv">
             <dt>Orders</dt>
@@ -294,6 +315,8 @@ function UserDetail({ id, part, onClose }: { id: string; /** The panel to open a
       <ChatsPanel id={user.id} />
 
       <div id="ops-rights"><RightsPanel key={JSON.stringify(user.tradeOverride)} user={user} onChanged={load} /></div>
+
+      {user.business && <div id="ops-business"><BusinessPanel key={user.business.askedAt} user={user} business={user.business} onChanged={load} /></div>}
 
       <ManagerPanel user={user} onChanged={load} />
 
@@ -549,6 +572,82 @@ function RightsPanel({ user, onChanged }: { user: AdminUserRow; onChanged: () =>
         </button>
         {!unchanged && needsReason && <span className="faint">Say why first: it is kept with the decision.</span>}
       </div>
+    </div>
+  );
+}
+
+/** Where each number can be looked up by anybody. */
+const REGISTERS = {
+  gstin: 'the GST portal (Search Taxpayer)',
+  udyam: 'the Udyam portal (Verify Udyam Registration)',
+  cin: 'the MCA portal (Company Master Data)',
+} as const;
+
+/** The registration a shop sent for the green tick: check it, then say yes or no. */
+function BusinessPanel({ user, business, onChanged }: {
+  user: AdminUserRow;
+  business: NonNullable<AdminUserRow['business']>;
+  onChanged: () => Promise<void>;
+}) {
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function decide(approve: boolean) {
+    setBusy(true);
+    setError(null);
+    try {
+      await admin.decideBusiness(user.id, { approve, note, askedAt: business.askedAt });
+      setNote('');
+      await onChanged();
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? err.message : 'Could not save that.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="card card--pad stack">
+      <span className="card__title">Business registration</span>
+      <dl style={{ margin: 0 }}>
+        <div className="kv"><dt>Registered name</dt><dd>{business.legalName}</dd></div>
+        <div className="kv"><dt>{BUSINESS_IDS[business.idKind].label}</dt><dd>{business.idNumber}</dd></div>
+        <div className="kv"><dt>Address</dt><dd>{business.address}</dd></div>
+        <div className="kv"><dt>Name on Aadhaar</dt><dd>{user.aadhaar?.name ?? 'Not verified'}</dd></div>
+        <div className="kv"><dt>Sent</dt><dd>{formatDate(business.askedAt)}</dd></div>
+      </dl>
+      {business.status === 'pending' && (
+        <p className="notice notice--warn" style={{ margin: 0 }}>
+          Look the number up on {REGISTERS[business.idKind]}. It should be active, with the same name and address. The
+          numbers are public, so also make sure this person runs the business: their Aadhaar name should be its owner,
+          partner or director. If it is not, turn it down and ask for proof.
+        </p>
+      )}
+      {business.status === 'verified' && (
+        <p className="notice notice--ok" style={{ margin: 0 }}>
+          Approved{business.decidedAt && ` ${formatDate(business.decidedAt)}`}. The shop shows a green tick while the owner's own checks hold.
+        </p>
+      )}
+      {business.status === 'rejected' && <p className="faint" style={{ margin: 0 }}>Turned down: “{business.note}”</p>}
+      {(business.status === 'pending' || business.status === 'verified') && (
+        <>
+          <label className="field">
+            <span>Reason (needed to turn it down; they are sent it)</span>
+            <input value={note} maxLength={300} onChange={(event) => setNote(event.target.value)}
+              placeholder="e.g. The GSTIN is cancelled" />
+          </label>
+          {error && <p className="notice notice--error">{error}</p>}
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            {business.status === 'pending' && (
+              <button className="btn" disabled={busy} onClick={() => void decide(true)}>Approve: green tick</button>
+            )}
+            <button className="btn btn--ghost" disabled={busy || !note.trim()} onClick={() => void decide(false)}>
+              {business.status === 'verified' ? 'Take the tick back' : 'Turn down'}
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

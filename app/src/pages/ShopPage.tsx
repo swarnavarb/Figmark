@@ -795,7 +795,7 @@ function ShopFigures({ store, group, data, failed, onGo }: {
     tiles = [
       { label: 'Followers', value: count(it.followers), go: () => onGo('storefront') },
       { label: 'Crew', value: count(it.team + 1), go: () => onGo('people') },
-      { label: 'Tier', value: it.tier.charAt(0).toUpperCase() + it.tier.slice(1), go: () => onGo('storefront') },
+      { label: 'Tick', value: it.tier === 'pro' ? 'Business' : it.tier === 'verified' ? 'Verified' : 'None', go: () => onGo('storefront') },
       { label: 'Set up', value: `${ready}/${setup.length}`, go: () => onGo('storefront') },
     ];
     note = ready < setup.length ? setup.filter((step) => !step.done).map((step) => (

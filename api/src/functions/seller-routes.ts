@@ -1,4 +1,5 @@
 import { app, type HttpRequest, type InvocationContext } from '@azure/functions';
+import { sellerTierOf } from '../../../shared/verification.js';
 import { STORE_PERMISSIONS, type StorePermission } from '../../../shared/enums.js';
 import type { BuyerReversalDetails, Listing, Order, SellerProfile } from '../../../shared/models.js';
 import { awaitingLot, inLot, isDirect, lotIsDone } from '../../../shared/fulfilment.js';
@@ -90,7 +91,7 @@ async function getStorefront(request: HttpRequest, _context: InvocationContext) 
   if (!record) return error(404, 'not_found', 'This account no longer exists.');
 
   return json(200, {
-    storefront: record.sellerProfile,
+    storefront: record.sellerProfile && { ...record.sellerProfile, tier: sellerTierOf(record) },
     displayName: record.displayName,
   });
 }
@@ -291,7 +292,7 @@ async function updateStorefront(request: HttpRequest, _context: InvocationContex
   record.updatedAt = new Date().toISOString();
   const saved = await repository.updateUser(record);
   forgetIndex();
-  return json(200, { storefront: saved.sellerProfile });
+  return json(200, { storefront: saved.sellerProfile && { ...saved.sellerProfile, tier: sellerTierOf(saved) } });
 }
 
 /**
@@ -828,7 +829,7 @@ async function sellDashboard(request: HttpRequest, _context: InvocationContext) 
     shop: may('admin') ? {
       followers: profile.followerCount,
       team: (profile.managers ?? []).length,
-      tier: profile.tier,
+      tier: sellerTierOf(owner),
       setup: {
         photo: Boolean(profile.photoUrl),
         cover: Boolean(profile.coverUrl),

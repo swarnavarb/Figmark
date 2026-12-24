@@ -37,7 +37,7 @@ const {
 const {
   verifyStatusRoute, verifyEmailSendRoute, verifyEmailConfirmRoute, verifyPhoneStartRoute, verifyPhoneNumberRoute,
   verifyEmailChangeRoute, verifyEmailChangeConfirmRoute,
-  verifyAadhaarRoute, verifyReviewRoute, verifyAadhaarTestRoute, whatsappWebhookRoute,
+  verifyAadhaarRoute, verifyReviewRoute, verifyBusinessRoute, verifyAadhaarTestRoute, whatsappWebhookRoute,
 } = await import(new URL('verify-routes.js', apiRoot));
 const {
   feedRoute, listingDetailRoute, createListingRoute, toggleLikeRoute, bumpListingRoute,
@@ -163,7 +163,7 @@ const {
 const {
   adminUsersRoute, adminUserDetailRoute, adminSuspendRoute, adminDeleteUserRoute,
   adminDeleteResourceRoute, adminPhotoScanRoute, adminPhotoCleanupRoute, adminManagerRoute, adminRightsRoute, adminEmailUsageRoute, adminDisputesRoute,
-  adminReassignRoute, adminActionsRoute, adminDecideActionRoute, adminLedgerRoute, adminAuditRoute, adminReviewsRoute, adminBehaviourReviewsRoute, adminBehaviourReviewRoute,
+  adminReassignRoute, adminActionsRoute, adminDecideActionRoute, adminLedgerRoute, adminAuditRoute, adminReviewsRoute, adminBusinessRequestsRoute, adminBusinessRoute, adminBehaviourReviewsRoute, adminBehaviourReviewRoute,
 } = await import(new URL('admin-routes.js', apiRoot));
 const {
   questMeRoute, questCheckInRoute, questClaimRoute, questRevealRoute, questRepairRoute, collectorRoute,
@@ -235,6 +235,7 @@ const routes = [
   ['POST', '/api/verify/aadhaar/test', verifyAadhaarTestRoute],
   ['POST', '/api/verify/aadhaar', verifyAadhaarRoute],
   ['POST', '/api/verify/review', verifyReviewRoute],
+  ['POST', '/api/verify/business', verifyBusinessRoute],
   ['GET', '/api/verify/whatsapp/webhook', whatsappWebhookRoute],
   ['POST', '/api/verify/whatsapp/webhook', whatsappWebhookRoute],
   ['GET', '/api/feed', feedRoute],
@@ -474,6 +475,8 @@ const routes = [
   ['POST', '/api/ops/actions/:id/decide', adminDecideActionRoute],
   ['GET', '/api/ops/ledger', adminLedgerRoute],
   ['GET', '/api/ops/reviews', adminReviewsRoute],
+  ['GET', '/api/ops/business-requests', adminBusinessRequestsRoute],
+  ['POST', '/api/ops/users/:id/business', adminBusinessRoute],
   ['GET', '/api/ops/behaviour-reviews', adminBehaviourReviewsRoute],
   ['POST', '/api/ops/users/:id/behaviour-review', adminBehaviourReviewRoute],
   ['GET', '/api/pricing', pricingRoute],

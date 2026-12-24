@@ -1,4 +1,5 @@
 import { shippingBandsProblem } from '../../../shared/shipping-bands.js';
+import { sellerTierOf } from '../../../shared/verification.js';
 import { lockedChange } from '../../../shared/listing-lock.js';
 import {
   MAX_BUNDLE_COUNT, cleanBox, cleanPieces, cleanSetItems, fromPriceMinor, hasPieces, isPieceSold, mergePieces, piecesLeft, piecesName, publicPieces, spreadUnits,
@@ -113,7 +114,7 @@ function toSellerCard(user: SellerCardSource) {
     storefrontSlug: user.sellerProfile?.storefrontSlug ?? null,
     // The shop's own handle: where its page is, and where a message to it goes.
     username: user.sellerProfile?.username ?? null,
-    tier: user.sellerProfile?.tier ?? 'unverified',
+    tier: user.sellerProfile ? sellerTierOf(user) : 'unverified',
     // Pro, the subscription: the badge beside the shop's name.
     pro: isProActive(user.pro),
     dispatchRegion: user.sellerProfile?.dispatchRegion ?? null,

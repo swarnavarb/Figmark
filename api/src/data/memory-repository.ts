@@ -199,8 +199,8 @@ export class MemoryRepository implements Repository {
   }
 
   async listSellerCardsByIds(ids: readonly string[]): Promise<SellerCardSource[]> {
-    return (await this.listUsersByIds(ids)).map(({ id, displayName, createdAt, sellerProfile, sellerTrust, pro }) => ({
-      id, displayName, createdAt, sellerProfile, sellerTrust, pro,
+    return (await this.listUsersByIds(ids)).map(({ id, displayName, createdAt, sellerProfile, sellerTrust, pro, verification }) => ({
+      id, displayName, createdAt, sellerProfile, sellerTrust, pro, verification,
     }));
   }
 
@@ -1146,6 +1146,12 @@ export class MemoryRepository implements Repository {
     return [...this.users.values()]
       .filter((user) => user.reviewRequest)
       .sort((a, b) => (a.reviewRequest?.at ?? '').localeCompare(b.reviewRequest?.at ?? ''));
+  }
+
+  async listBusinessRequests(): Promise<User[]> {
+    return [...this.users.values()]
+      .filter((user) => user.verification.businessRegistration === 'pending')
+      .sort((a, b) => (a.verification.business?.askedAt ?? '').localeCompare(b.verification.business?.askedAt ?? ''));
   }
 
   async findStoreBySlug(kind: StoreKind, slug: string): Promise<User | null> {

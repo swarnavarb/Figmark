@@ -17,7 +17,7 @@ import { config } from '../config.js';
 import { AuthError } from './errors.js';
 import { USERNAME_PROBLEMS, checkUsername, handleShapeProblem, suggestUsername } from '../../../shared/handles.js';
 import { PASSWORD_MAX_LENGTH, hashPasswordAsync, passwordProblem, verifyPasswordAsync } from './passwords.js';
-import { normalizeIndianMobile, verifiedChecks } from '../../../shared/verification.js';
+import { sellerTierOf, normalizeIndianMobile, verifiedChecks } from '../../../shared/verification.js';
 import { LEGAL_VERSION } from '../../../shared/legal.js';
 import {
   SESSION_COOKIE_NAME,
@@ -947,7 +947,7 @@ export function toAuthUser(user: User): AuthUser {
     verification: user.verification,
     buyerTrust: user.buyerTrust,
     sellerTrust: user.sellerTrust,
-    sellerProfile: user.sellerProfile,
+    sellerProfile: user.sellerProfile && { ...user.sellerProfile, tier: sellerTierOf(user) },
     forwarderProfile: forwarderSummary(user.forwarderProfile),
     managerRights: user.managerRights ?? null,
     pro: user.pro ?? null,

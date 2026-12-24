@@ -6,10 +6,11 @@ import { getRepository } from '../data/index.js';
 import { tooFast } from '../rate-limit.js';
 import {
   VerificationError, changePhone, confirmEmail, confirmEmailChange, handleWhatsAppMessage, inboundMessages, startEmail,
-  requestReview, startEmailChange, startPhone, statusOf, verifyAadhaar, whatsappSignatureValid, withdrawReview,
+  requestBusiness, requestReview, startEmailChange, startPhone, statusOf, verifyAadhaar, whatsappSignatureValid, withdrawBusiness, withdrawReview,
 } from '../verification/index.js';
 import { MockAuthProvider } from '../auth/mock-provider.js';
 import { aadhaarTestAllowed, testAadhaarQr } from '../verification/aadhaar-test.js';
+import { forgetIndex } from '../shop-identity.js';
 import { error, handler, json } from './http.js';
 
 /**
@@ -175,6 +176,22 @@ async function review(request: HttpRequest) {
 }
 
 /**
+ * POST /api/verify/business - { legalName, idKind, idNumber, address }: send a
+ * business registration to be checked, or { withdraw: true } to remove it.
+ */
+async function business(request: HttpRequest) {
+  const user = await signedInRow(request);
+  const slow = await tooFast(user.id, 'verify_review');
+  if (slow) return slow;
+  const body = await readJson(request);
+  const repository = await getRepository();
+  if (body.withdraw === true) await withdrawBusiness(repository, user);
+  else await requestBusiness(repository, user, body);
+  forgetIndex();
+  return json(200, { status: statusOf(user) });
+}
+
+/**
  * GET|POST /api/verify/whatsapp/webhook - WhatsApp Cloud API.
  *
  * GET is Meta's one-time subscription handshake: echo the challenge when the
@@ -230,6 +247,7 @@ export const verifyPhoneStartRoute = verifying(phoneStart);
 export const verifyPhoneNumberRoute = verifying(phoneNumber);
 export const verifyAadhaarRoute = verifying(aadhaar);
 export const verifyReviewRoute = verifying(review);
+export const verifyBusinessRoute = verifying(business);
 export const verifyAadhaarTestRoute = verifying(aadhaarTest);
 export const whatsappWebhookRoute = handler(whatsappWebhook);
 
@@ -244,4 +262,5 @@ app.http('verify-phone-number', { ...anon, methods: ['POST'], route: 'verify/pho
 app.http('verify-aadhaar', { ...anon, methods: ['POST'], route: 'verify/aadhaar', handler: verifyAadhaarRoute });
 app.http('verify-aadhaar-test', { ...anon, methods: ['POST'], route: 'verify/aadhaar/test', handler: verifyAadhaarTestRoute });
 app.http('verify-review', { ...anon, methods: ['POST'], route: 'verify/review', handler: verifyReviewRoute });
+app.http('verify-business', { ...anon, methods: ['POST'], route: 'verify/business', handler: verifyBusinessRoute });
 app.http('verify-whatsapp-webhook', { ...anon, methods: ['GET', 'POST'], route: 'verify/whatsapp/webhook', handler: whatsappWebhookRoute });

@@ -1,4 +1,5 @@
-import type { VerificationState } from './models.js';
+import type { SellerTier } from './enums.js';
+import type { BusinessIdKind, VerificationState } from './models.js';
 
 /**
  * The three checks that unlock buying and selling, and what passing them means.
@@ -36,6 +37,30 @@ export function verifiedChecks(subject: { verification: VerificationState }): Ve
 export function fullyVerified(subject: { verification: VerificationState }): boolean {
   const checks = verifiedChecks(subject);
   return checks.email && checks.phone && checks.aadhaar;
+}
+
+/**
+ * What a shop's tick stands for: blue for its owner's own checks, green for a
+ * registered business on top of them. Read from the proofs every time, so a
+ * tick goes the moment a check no longer holds (a changed number, say).
+ */
+export function sellerTierOf(subject: { verification: VerificationState }): SellerTier {
+  if (!fullyVerified(subject)) return 'unverified';
+  const { businessRegistration, business } = subject.verification;
+  return businessRegistration === 'verified' && business ? 'pro' : 'verified';
+}
+
+/** The numbers a business can be checked by, and what each looks like. */
+export const BUSINESS_IDS: Record<BusinessIdKind, { label: string; example: string; pattern: RegExp }> = {
+  gstin: { label: 'GSTIN', example: '29ABCDE1234F1Z5', pattern: /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/ },
+  udyam: { label: 'Udyam number', example: 'UDYAM-KA-01-0012345', pattern: /^UDYAM-[A-Z]{2}-\d{2}-\d{7}$/ },
+  cin: { label: 'CIN (company)', example: 'U12345KA2020PTC123456', pattern: /^[LU]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}$/ },
+};
+
+/** A registration number as its register writes it, or null if it cannot be one. */
+export function cleanBusinessId(kind: BusinessIdKind, raw: string): string | null {
+  const value = raw.toUpperCase().replace(/\s+/g, '');
+  return BUSINESS_IDS[kind].pattern.test(value) ? value : null;
 }
 
 /**

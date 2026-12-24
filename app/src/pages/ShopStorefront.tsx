@@ -1,3 +1,4 @@
+import { SELLER_TIER_LABELS } from '@shared/enums';
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { CATEGORIES } from '@shared/catalog';
@@ -486,7 +487,7 @@ export function StorefrontEditor({ onSaved, wizard = false }: { onSaved?: () => 
           <span className="sfcard__also">Also sells {(draft.alsoSells ?? []).join(' · ')}</span>
         )}
         <div className="sfcard__meta">
-          <span className="sfcard__tier">{saved?.tier ?? 'unverified'}</span>
+          <span className="sfcard__tier">{SELLER_TIER_LABELS[saved?.tier ?? 'unverified']}</span>
           <span>{saved?.followerCount ?? 0} {saved?.followerCount === 1 ? 'follower' : 'followers'}</span>
           {draft.link && <span className="sfcard__link">{draft.link.replace(/^https?:\/\//, '')}</span>}
         </div>
