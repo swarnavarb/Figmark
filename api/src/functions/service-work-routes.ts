@@ -1,5 +1,6 @@
-import { BILL_FAR_PCT, BILL_TELL_PCT, overEstimatePct } from '../../../shared/habits.js';
+import { overEstimatePct } from '../../../shared/habits.js';
 import { noteUnpaidHolds, pieceHoldId, settlePieceHolds } from '../behaviour-watch.js';
+import { loadPricing } from '../billing.js';
 import { forgetHabit, noteHabit, tipReviewer } from '../habits.js';
 import { randomUUID } from 'node:crypto';
 import { reviewTextProblem, cleanReviewText } from '../../../shared/review-text.js';
@@ -793,8 +794,9 @@ async function actOnRequest(request: HttpRequest, _context: InvocationContext) {
       // Booked without a weight, the estimate was only the minimum: nothing fair to compare with.
       const guessed = Boolean(answerFor<number>(doc.fields, doc.answers, 'weight')) || Boolean(answerFor<Dimensions>(doc.fields, doc.answers, 'dimensions'));
       const over = guessed ? overEstimatePct(doc.estimateMinor, priced.totalMinor + upfront) : null;
-      const overPct = over !== null && over >= BILL_TELL_PCT ? over : null;
-      if (over !== null && over >= BILL_FAR_PCT) {
+      const { billTellPct, billFarPct } = (await loadPricing(repository)).limits;
+      const overPct = over !== null && billTellPct > 0 && over >= billTellPct ? over : null;
+      if (over !== null && over >= billFarPct) {
         after.push(() => noteHabit(repository, owner.id, { kind: 'bill_over_estimate', ref: doc.id, who: doc.customerId ?? doc.id, link: consoleLink(doc) }));
       } else after.push(() => forgetHabit(repository, owner.id, 'bill_over_estimate', doc.id));
       doc.bill = { weightKg, box, ...priced, overPct, photoUrls, note, at: now, byName, quote: billQuote(doc) };

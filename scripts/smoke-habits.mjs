@@ -27,6 +27,8 @@ const D = await from('api/src/deadlines.js');
 const H = await from('api/src/habits.js');
 const rules = await from('shared/habits.js');
 const dues = await from('shared/deadlines.js');
+const { DEFAULT_LIMITS } = await from('shared/watch-limits.js');
+const billing = await import(new URL('billing-routes.js', fns));
 const { bringUpToDate } = await from('api/src/community.js');
 const { loadOpsInbox } = await from('api/src/ops-inbox.js');
 const { resetRateLimits } = await from('api/src/rate-limit.js');
@@ -107,15 +109,15 @@ await check('a late order tells both sides once; an old one or a delivered one s
 await check('a new promised date starts its own reminder', () => {
   const now = Date.now();
   const row = { placedAt: ago(8.5), createdAt: ago(8.5), status: 'confirmed', paymentStatus: 'paid', hold: { state: 'none' }, deliveryEta: { minDays: 1, maxDays: 10 }, checkpoints: {} };
-  const first = dues.orderDueStage(row, now);
+  const first = dues.orderDueStage(row, now, 2);
   assert.equal(first.stage, 'soon');
   const told = dues.toldStage(null, first.due, 'soon', new Date(now).toISOString());
-  assert.equal(dues.orderDueStage({ ...row, dueTold: told }, now), null);
-  assert.equal(dues.orderDueStage({ ...row, dueTold: { ...told, due: '2020-01-01T00:00:00.000Z' } }, now).stage, 'soon');
+  assert.equal(dues.orderDueStage({ ...row, dueTold: told }, now, 2), null);
+  assert.equal(dues.orderDueStage({ ...row, dueTold: { ...told, due: '2020-01-01T00:00:00.000Z' } }, now, 2).stage, 'soon');
 });
 await check('an unsent refund is mentioned on day 3 and day 6, then left to the warning', async () => {
-  assert.deepEqual(dues.refundReminderDays(7), [3, 6]);
-  assert.deepEqual(dues.refundReminderDays(1), []);
+  assert.deepEqual(dues.refundReminderDays(7, DEFAULT_LIMITS), [3, 6]);
+  assert.deepEqual(dues.refundReminderDays(1, DEFAULT_LIMITS), []);
   const reversal = (days) => ({ reversal: { initiatedAt: ago(days), amountMinor: 1_200_00, reversedAt: null }, status: 'payment_reversal_pending' });
   await order('ref_new', reversal(1));
   await order('ref_three', reversal(3.2));
@@ -409,8 +411,8 @@ await check('five low reviews across shops earn one friendly tip, and nothing ag
   // One bad shop reviewed five times, or a fair mix, is nobody's habit.
   const now = Date.now();
   const given = (list) => list.map(([subjectId, stars]) => ({ subjectId, stars, at: ago(1) }));
-  assert.equal(rules.mostlyHarsh(given([['a', 1], ['a', 1], ['a', 1], ['a', 1], ['b', 1]]), now), false);
-  assert.equal(rules.mostlyHarsh(given([['a', 1], ['b', 1], ['c', 1], ['d', 5], ['e', 4]]), now), false);
+  assert.equal(rules.mostlyHarsh(given([['a', 1], ['a', 1], ['a', 1], ['a', 1], ['b', 1]]), now, DEFAULT_LIMITS), false);
+  assert.equal(rules.mostlyHarsh(given([['a', 1], ['b', 1], ['c', 1], ['d', 5], ['e', 4]]), now, DEFAULT_LIMITS), false);
 });
 await check('three one-star ratings from new accounts tell the team and never the store', async () => {
   const target = await member('Target Tara');
@@ -446,6 +448,38 @@ await check('an operator sees the habit on the account, and the warnings switch 
   assert.equal((await H.habitRows(repository, 'usr_kaiju')).length, 1);
   await H.eraseHabits(repository, lotus);
   assert.equal((await H.habitRows(repository, lotus)).length, 0);
+});
+
+await check('an operator changes the limits, and the next one counts by them; the public never sees them', async () => {
+  const save = (body, who = seller) => billing.opsSavePricingRoute(req(who.headers, {}, body), ctx);
+  const read = async () => (await billing.opsPricingRoute(req(seller.headers), ctx)).jsonBody;
+  const before = await read();
+  assert.deepEqual(before.limits, DEFAULT_LIMITS);
+  assert.equal((await save({ limits: { tipMinReviews: 9 } }, buyer)).status, 403, 'operators only');
+  assert.match((await save({ limits: { orderDueDays: 99 } })).jsonBody.message, /0 to 14 days/);
+  assert.match((await save({ limits: { habits: { spam: { warnAt: 2.5 } } } })).jsonBody.message, /too fast/);
+  assert.deepEqual((await read()).limits, DEFAULT_LIMITS, 'a refused change changes nothing');
+
+  assert.equal((await save({ behaviour: { fakeClaims: 7 } })).status, 200);
+  const done = await save({ limits: { orderDueDays: 5, billTellPct: 0, habits: { copied_photos: { warnAt: 1, alertAt: 4 }, spam: { warnAt: 0 } } } });
+  assert.equal(done.status, 200, JSON.stringify(done.jsonBody));
+  const { limits, behaviour, fees } = await read();
+  assert.deepEqual(limits.habits.copied_photos, { days: 90, warnAt: 1, alertAt: null }, 'the rest stays, and a kind the team is never told of stays so');
+  assert.equal(limits.workDueDays, 3);
+  assert.equal(behaviour.fakeClaims, 7, 'saving one part leaves the other');
+  assert.deepEqual(fees, before.fees);
+  assert.equal('limits' in (await billing.pricingRoute(req({}), ctx)).jsonBody, false);
+
+  const who = await member('New Limits');
+  await H.noteHabit(repository, who.id, { kind: 'copied_photos', ref: 'one' });
+  assert.equal((await notes(who.id, 'behaviour_warning')).length, 1, 'the first one warns now');
+  for (let burst = 0; burst < 4; burst += 1) await H.noteHabit(repository, who.id, { kind: 'spam', ref: `s${burst}` });
+  assert.equal((await notes(who.id, 'behaviour_warning')).length, 1, 'zero is off');
+  await order('early', { placedAt: ago(6.5), createdAt: ago(6.5), deliveryEta: { minDays: 5, maxDays: 10 } });
+  await D.sweepDueOrders(repository);
+  assert.equal((await notes(seller.id, 'order_due', /early/)).length, 1, 'four days ahead is inside five');
+  const quiet = await bill(who, await book(who), 9);
+  assert.equal(quiet.request.bill.overPct, null, 'the customer line is off');
 });
 
 console.log(`\n${passed} checks passed`);
