@@ -425,6 +425,13 @@ export class MemoryRepository implements Repository {
     return this.settled(listing);
   }
 
+  async listListingsByIds(ids: readonly string[]): Promise<Listing[]> {
+    return [...new Set(ids)].flatMap((id) => {
+      const listing = this.listings.get(id);
+      return listing ? [this.settled(listing)] : [];
+    });
+  }
+
   /** A listing at the price that applies now: a deal that has ended is at its full price, and kept so. */
   private settled(listing: Listing): Listing {
     const now = settleDeal(listing);

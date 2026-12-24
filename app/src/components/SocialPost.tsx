@@ -7,6 +7,7 @@ import { useSession } from '../session';
 import { Suspense, lazy, memo, useCallback, useMemo, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ApiRequestError, FOLLOW_EVENT, announceFollow, api, type FollowEventDetail, type PostBoost, type PostCard } from '../api';
+import { noteAway, noteCard } from '../cardMemory';
 import {
   BLUR_LABELS, POST_BLURS, REACTIONS, REACTION_META, VIBE_MAX_CHARS,
   type CommentThread, type CommentView, type PostBlur, type ReactionKind, type ReactionSummary,
@@ -360,11 +361,24 @@ function SocialPostCardView({
   const shell = useRef<HTMLElement>(null);
   useSeen(shell, initial.post, Boolean(user) && !nested);
 
+  /** The reader did something to this card, as opposed to it being read again. */
+  const touched = useRef(false);
+  const change = useCallback((next: (current: PostCard) => PostCard) => {
+    touched.current = true;
+    setCard(next);
+  }, []);
+
   useEffect(() => {
+    touched.current = false;
     setCard(initial);
     setFollowing(initial.following);
     setSaved(Boolean(initial.saved));
   }, [initial]);
+
+  // Kept for a list drawn from memory. Only as yourself: a shop's reaction is not yours.
+  useEffect(() => {
+    if (touched.current && !as) noteCard(card, saved);
+  }, [card, saved, as]);
 
   // Followed somewhere else on screen - the profile's own button, another
   // post by the same person: this card says so too.
@@ -397,15 +411,15 @@ function SocialPostCardView({
   const react = useCallback(async (kind: ReactionKind | null) => {
     const before = card.social.reactions;
     const optimistic = withReaction(before, kind);
-    setCard((current) => ({ ...current, social: { ...current.social, reactions: optimistic } }));
+    change((current) => ({ ...current, social: { ...current.social, reactions: optimistic } }));
     try {
       const { reactions } = await api.react(post.channelId, post.id, kind ?? before.mine, as);
-      setCard((current) => ({ ...current, social: { ...current.social, reactions } }));
+      change((current) => ({ ...current, social: { ...current.social, reactions } }));
     } catch (err) {
-      setCard((current) => ({ ...current, social: { ...current.social, reactions: before } }));
+      change((current) => ({ ...current, social: { ...current.social, reactions: before } }));
       setError(err instanceof ApiRequestError ? err.message : 'Could not react to that.');
     }
-  }, [card.social.reactions, post.channelId, post.id, as]);
+  }, [card.social.reactions, post.channelId, post.id, as, change]);
 
   // Double-tap a photo to love it, which never takes a love back: the gesture
   // means "more of this", and a second double-tap undoing the first would be a
@@ -423,6 +437,7 @@ function SocialPostCardView({
     if (!sure) return;
     try {
       await api.deletePost(post.channelId, post.id);
+      noteAway(post.id, true);
       onRemoved?.(post.id);
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : 'Could not delete that.');
@@ -435,6 +450,7 @@ function SocialPostCardView({
   async function toggleSave() {
     setMenu(false);
     const was = saved;
+    touched.current = true;
     setSaved(!was);
     try {
       setSaved((await api.savePost(post.channelId, post.id)).saved);
@@ -450,7 +466,7 @@ function SocialPostCardView({
     setError(null);
     try {
       const { card: next } = await api.editPost(post.channelId, post.id, { body: editing.body, blur: editing.blur }, as);
-      setCard((current) => ({ ...current, post: next.post }));
+      change((current) => ({ ...current, post: next.post }));
       setEditing(null);
       toast('Post updated');
     } catch (err) {
@@ -486,6 +502,7 @@ function SocialPostCardView({
     try {
       if (how === 'muted') await api.muteFeed(voiceId, true);
       else await api.hidePost(post.channelId, post.id, how === 'hidden' ? { notInterested: false } : { notInterested: true, scope: how === 'topic' ? 'topic' : 'author' });
+      noteAway(post.id, true);
     } catch (err) {
       setAway(null);
       setError(err instanceof ApiRequestError ? err.message : 'Could not do that.');
@@ -498,6 +515,7 @@ function SocialPostCardView({
     try {
       if (how === 'muted') await api.muteFeed(voiceId, false);
       else await api.hidePost(post.channelId, post.id, { undo: true });
+      noteAway(post.id, false);
     } catch (err) {
       setAway(how);
       setError(err instanceof ApiRequestError ? err.message : 'Could not undo that.');
@@ -770,7 +788,7 @@ function SocialPostCardView({
       {(() => {
         const vote = async (optionId: string) => {
           const { poll } = await api.votePoll(post.channelId, post.id, optionId, as);
-          setCard((current) => ({ ...current, social: { ...current.social, poll } }));
+          change((current) => ({ ...current, social: { ...current.social, poll } }));
         };
         if (post.contest) {
           return (
@@ -867,8 +885,8 @@ function SocialPostCardView({
           {showComments && (
             <Comments card={card}
               onCount={(commentCount, preview) =>
-                setCard((current) => ({ ...current, social: { ...current.social, commentCount, preview } }))}
-              onPost={(next) => setCard((current) => ({ ...current, post: { ...current.post, question: next.question } }))} />
+                change((current) => ({ ...current, social: { ...current.social, commentCount, preview } }))}
+              onPost={(next) => change((current) => ({ ...current, post: { ...current.post, question: next.question } }))} />
           )}
         </>
       )}
@@ -876,7 +894,7 @@ function SocialPostCardView({
       {sharing && (
         <PostShareSheet card={card} onClose={() => setSharing(false)}
           onShared={(shareCount, repost) => {
-            setCard((current) => ({ ...current, social: { ...current.social, shareCount } }));
+            change((current) => ({ ...current, social: { ...current.social, shareCount } }));
             if (repost) onReposted?.(repost);
           }} />
       )}

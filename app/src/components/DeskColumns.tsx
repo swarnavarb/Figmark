@@ -26,31 +26,43 @@ function useWide(): boolean {
  * is running and what people are hunting. A phone draws the feed alone and
  * reads nothing extra; its own rows already carry these.
  */
-export function DeskColumns({ children, topics = [] }: { children: ReactNode; topics?: { key: string; label: string; to: string; posts: number }[] }) {
+export function DeskColumns({ children, topics = [], hunts }: {
+  children: ReactNode;
+  topics?: { key: string; label: string; to: string; posts: number }[];
+  /** The hunts, from a page that reads them anyway (null until they are in). Read here when not given. */
+  hunts?: WantRow[] | null;
+}) {
   const wide = useWide();
   return (
     <div className="deskcols">
       <div className="deskcols__main">{children}</div>
-      {wide && <DeskSide topics={topics} />}
+      {wide && <DeskSide topics={topics} given={hunts} />}
     </div>
   );
 }
 
-/** One read for the visit: Discover and Social show the same column. */
+/** One read for the visit. */
 let huntsRead: Promise<WantRow[]> | null = null;
-const readHunts = () => (huntsRead ??= api.discoverLists().then((page) => page.wants ?? []).catch(() => {
+const readHunts = () => (huntsRead ??= api.discoverHunts().then((page) => page.wants).catch(() => {
   huntsRead = null;
   return [];
 }));
 
-function DeskSide({ topics }: { topics: { key: string; label: string; to: string; posts: number }[] }) {
+function DeskSide({ topics, given }: { topics: { key: string; label: string; to: string; posts: number }[]; given?: WantRow[] | null }) {
   const { user } = useSession();
-  const [hunts, setHunts] = useState<WantRow[]>([]);
+  const [read, setRead] = useState<WantRow[]>([]);
+  const hunts = (given === undefined ? read : given ?? []).slice(0, 5);
+  const ask = given === undefined;
   const [people, setPeople] = useState<FollowSuggestion[]>([]);
 
   useEffect(() => {
     let live = true;
-    void readHunts().then((rows) => { if (live) setHunts(rows.slice(0, 5)); });
+    if (ask) void readHunts().then((rows) => { if (live) setRead(rows); });
+    return () => { live = false; };
+  }, [ask]);
+
+  useEffect(() => {
+    let live = true;
     if (user) {
       api.followSuggestions()
         .then((found) => { if (live) setPeople(found.suggestions.slice(0, 5)); })

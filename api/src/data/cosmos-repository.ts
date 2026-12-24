@@ -59,6 +59,13 @@ const FEED_PARTITIONS_MAX = 40;
 /** Extra posts read past a page, so posts sharing a millisecond can be ordered by id before it is cut. */
 const FEED_TIE_SLACK = 5;
 const RECENT_TTL_MS = 15_000;
+/**
+ * Past its time, the window is still handed out for this long while a new one
+ * is read behind it, so no reader waits on the biggest query the feeds have.
+ */
+const RECENT_STALE_MS = 30_000;
+/** Posts always read at least, so a caller wanting few does not leave a window too short for the next. */
+const RECENT_MIN = 800;
 const FORUM_TTL_MS = 60_000;
 /** Accounts holding a service store of one kind, or of either. */
 const STORE_OWNERS: Record<StoreKind, string> = {
@@ -1735,6 +1742,7 @@ export class CosmosRepository implements Repository {
 
   async deletePost(channelId: string, id: string): Promise<void> {
     this.recentCache = null;
+    this.recentNext = null;
     await this.container('posts').item(id, channelId).delete().catch(() => {});
   }
 
@@ -1930,6 +1938,7 @@ export class CosmosRepository implements Repository {
 
   async createPost(post: Post): Promise<Post> {
     this.recentCache = null;
+    this.recentNext = null;
     if (post.channel === 'forum') this.forumCache = null;
     const { resource } = await this.container('posts').items.create(post);
     // The forum's own count is denormalised, so a room can show its size
@@ -1953,6 +1962,33 @@ export class CosmosRepository implements Repository {
    * instance clears it; one written elsewhere shows within the TTL.
    */
   private recentCache: { at: number; limit: number; posts: Promise<Post[]> } | null = null;
+  /** The window being read behind a stale one. Forgotten with the cache, so a post made meanwhile is never missing from it. */
+  private recentNext: { at: number; limit: number; posts: Promise<Post[]> } | null = null;
+
+  private readRecent(limit: number): { at: number; limit: number; posts: Promise<Post[]> } {
+    const posts = this.container('posts')
+      .items.query<Post>({
+        query: 'SELECT * FROM c ORDER BY c.createdAt DESC OFFSET 0 LIMIT @limit',
+        parameters: [{ name: '@limit', value: limit }],
+      })
+      .fetchAll()
+      .then(({ resources }) => resources);
+    return { at: Date.now(), limit, posts };
+  }
+
+  /** Read the window again behind the one being handed out, and swap it in when it lands. */
+  private refreshRecent(limit: number): void {
+    if (this.recentNext) return;
+    const next = this.readRecent(limit);
+    this.recentNext = next;
+    next.posts.then(() => {
+      if (this.recentNext?.at !== next.at) return;
+      this.recentCache = this.recentNext;
+      this.recentNext = null;
+    }, () => {
+      if (this.recentNext?.at === next.at) this.recentNext = null;
+    });
+  }
 
   /**
    * Swap one changed post into the recent-posts cache rather than dropping it.
@@ -1960,10 +1996,17 @@ export class CosmosRepository implements Repository {
    * the next feed for that would cost a query a hundred times the size.
    */
   private patchRecent(post: Post): void {
-    const cached = this.recentCache;
-    if (!cached) return;
     // A copy: whoever asked for the change keeps the one they were handed.
     const copy = structuredClone(post);
+    // One on its way may have been read before this change: patched the same.
+    if (this.recentNext) {
+      const posts = this.recentNext.posts.then((list) => list.map((entry) =>
+        (entry.id === post.id && entry.channelId === post.channelId ? copy : entry)));
+      posts.catch(() => undefined);
+      this.recentNext = { ...this.recentNext, posts };
+    }
+    const cached = this.recentCache;
+    if (!cached) return;
     const posts = cached.posts.then((list) => list.map((entry) =>
       (entry.id === post.id && entry.channelId === post.channelId ? copy : entry)));
     const entry = { ...cached, posts };
@@ -1975,22 +2018,18 @@ export class CosmosRepository implements Repository {
 
   async listRecentPosts(limit: number): Promise<Post[]> {
     const cached = this.recentCache;
-    if (cached && cached.limit >= limit && Date.now() - cached.at < RECENT_TTL_MS) {
+    const age = cached ? Date.now() - cached.at : Infinity;
+    if (cached && cached.limit >= limit && age < RECENT_STALE_MS) {
+      if (age >= RECENT_TTL_MS) this.refreshRecent(Math.max(limit, RECENT_MIN));
       return structuredClone((await cached.posts).slice(0, limit));
     }
-    const posts = this.container('posts')
-      .items.query<Post>({
-        query: 'SELECT * FROM c ORDER BY c.createdAt DESC OFFSET 0 LIMIT @limit',
-        parameters: [{ name: '@limit', value: limit }],
-      })
-      .fetchAll()
-      .then(({ resources }) => resources);
-    const entry = { at: Date.now(), limit, posts };
+    this.recentNext = null;
+    const entry = this.readRecent(Math.max(limit, RECENT_MIN));
     this.recentCache = entry;
-    posts.catch(() => {
+    entry.posts.catch(() => {
       if (this.recentCache === entry) this.recentCache = null;
     });
-    return structuredClone(await posts);
+    return structuredClone((await entry.posts).slice(0, limit));
   }
 
   async getPost(channelId: string, id: string): Promise<Post | null> {
@@ -2265,6 +2304,28 @@ export class CosmosRepository implements Repository {
     // At the price that applies now: a deal that has ended reads at its full price.
     const listing = await this.readById<Listing>('listings', id);
     return listing ? settleDeal(listing) : null;
+  }
+
+  /**
+   * Point reads for the listings whose shop is already known, and one query
+   * across partitions for all the rest - where asking one by one sent that
+   * query again for every item on a page of posts.
+   */
+  async listListingsByIds(ids: readonly string[]): Promise<Listing[]> {
+    const wanted = [...new Set(ids)];
+    const known = wanted.filter((id) => this.snapshots.whereIs('listings', id) !== undefined);
+    const unknown = wanted.filter((id) => this.snapshots.whereIs('listings', id) === undefined);
+    const [read, found] = await Promise.all([
+      Promise.all(known.map((id) => this.readById<Listing>('listings', id))),
+      unknown.length === 0 ? Promise.resolve([] as Listing[]) : this.container('listings')
+        .items.query<Listing>({
+          query: 'SELECT * FROM c WHERE ARRAY_CONTAINS(@ids, c.id)',
+          parameters: [{ name: '@ids', value: unknown }],
+        })
+        .fetchAll()
+        .then(({ resources }) => this.snapshots.rememberAll('listings', resources)),
+    ]);
+    return [...read.filter((listing): listing is Listing => listing !== null), ...found].map((listing) => settleDeal(listing));
   }
 
   async createListing(listing: Listing): Promise<Listing> {
